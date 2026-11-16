@@ -162,12 +162,23 @@ message ResourceType {
   // Declared derived-fact schema and link relations; absent from SDKs before v0.30.0.
   repeated FactField facts = 13;
   repeated string links = 14;
+  // Optional durable identity of the target behind this type. It is evidence for
+  // history and correlation only; it never grants authority or permission.
+  EnvironmentIdentity environment = 15;
 }
 
 message NativeAuthorityHint {
   string scheme = 1;
   string id = 2;
   string continuity = 3;
+}
+
+// EnvironmentIdentity is a plugin-declared fact about the real-world target
+// that equals itself across reconnects, profile edits and restarts. The host
+// never uses it as authority.
+message EnvironmentIdentity {
+  string scheme = 1;
+  string id = 2;
 }
 
 message Catalog {
