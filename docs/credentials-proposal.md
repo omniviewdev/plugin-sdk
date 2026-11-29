@@ -127,7 +127,7 @@ The source has three operations:
 | --- | --- |
 | `Get(ctx) (Lease, error)` | Return the current authorized lease from the host's single cache; do not retain a second token snapshot in the adapter. |
 | `Invalidate(ctx, lease, reason) error` | Report **which revision** the target rejected and a closed reason, not a response body. Coalesce concurrent rejections into at most one refresh. A late rejection must not evict its replacement. |
-| `Watch(ctx) (ReplacementStream, error)` | Notify the consumer of replacements. The notification contains a revision/status, never material. Call `Get` for the current replacement; also do so after a missed update. Cancel or close the stream on retirement. |
+| `Watch(ctx) (ReplacementStream, error)` | Notify the consumer of replacements. The notification contains a revision/status, never material. The stream's **first** notification is the current revision at subscription time, so a replacement made between an earlier `Get` and the subscription is not missed: compare it with the revision in hand and call `Get` if it differs. Call `Get` for each later replacement; also do so after a missed update. Cancel or close the stream on retirement. |
 
 An adapter may retry an operation once, only if safe to replay. Call `Invalidate` with the exact lease used, only on evidence that the target rejected **that credential**. An authorization denial or a network failure is not that evidence.
 
