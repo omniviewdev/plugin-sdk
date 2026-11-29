@@ -7,6 +7,8 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
+
+	"github.com/omniviewdev/plugin-sdk/internal/credentialwire"
 )
 
 const (
@@ -39,7 +41,8 @@ func ResourceDomainError(err error) error { return domainError(err) }
 
 func strictRoot(d protoreflect.MessageDescriptor) bool {
 	namespace := d.ParentFile().Package()
-	return namespace == resourceErrorDomain || namespace == "omniview.sdk.tools.v2" || namespace == "omniview.sdk.hostconnections.v1" || strictUtilityRoot(d)
+	return namespace == resourceErrorDomain || namespace == "omniview.sdk.tools.v2" ||
+		namespace == "omniview.sdk.hostconnections.v1" || namespace == credentialwire.Namespace || strictUtilityRoot(d)
 }
 
 // ValidateLegacyExecWire detects resource intent without discarding reserved fields.

@@ -3,9 +3,16 @@ package plugin
 import (
 	"testing"
 
+	"google.golang.org/grpc/encoding"
+	"google.golang.org/grpc/mem"
 	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
+	"github.com/omniviewdev/plugin-sdk/internal/credentialwire"
+	activitypb "github.com/omniviewdev/plugin-sdk/proto/v1/activity"
+	credentialpb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
+	hostpb "github.com/omniviewdev/plugin-sdk/proto/v1/hostconnections"
 	toolspb "github.com/omniviewdev/plugin-sdk/proto/v1/tools"
 )
 
@@ -51,6 +58,58 @@ func TestToolsV2RawWireAdmission(t *testing.T) {
 		data = protowire.AppendVarint(data, value)
 		if err := ValidateWire(data, annotations); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+// Registering another strict namespace must not impose its version, byte
+// ceiling, required fields or unknown-field policy on a sibling package.
+func TestCredentialAdmissionLeavesSiblingLanesUnchanged(t *testing.T) {
+	unknown := []byte{120, 1}
+	for _, tc := range []struct {
+		name   string
+		target proto.Message
+		data   []byte
+		ok     bool
+	}{
+		{"tools version stays independent", &toolspb.ListToolsRequest{}, []byte{8, 2}, true},
+		{"tools still rejects unknown", &toolspb.ListToolsRequest{}, unknown, false},
+		{"host callback still rejects unknown", &hostpb.CallRequest{}, unknown, false},
+		{"host callback needs no credential version", &hostpb.CallRequest{}, nil, true},
+		{"activity still accepts unknown", &activitypb.BindRequest{}, unknown, true},
+		{"tools retains larger byte budget", &toolspb.CallToolRequest{}, bytesField(2, make([]byte, (1<<20)+1)), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := encoding.GetCodecV2("proto").Unmarshal(mem.BufferSlice{mem.SliceBuffer(tc.data)}, tc.target)
+			if (err == nil) != tc.ok {
+				t.Fatalf("sibling admission changed: %v", err)
+			}
+		})
+	}
+}
+
+func TestCredentialEnvelopeCannotSelectLegacyAdmission(t *testing.T) {
+	codec := encoding.GetCodecV2("proto")
+	wrong := mem.BufferSlice{mem.SliceBuffer([]byte{8, 2})}
+	for _, e := range []*TransportEnvelope{
+		NewTransportEnvelope(&credentialpb.Version{}, true),
+		NewUtilityTransportEnvelope(&credentialpb.Version{}, func([]byte) error { return nil }),
+	} {
+		if err := codec.Unmarshal(wrong, e); err != nil || e.AdmissionError() == nil {
+			t.Fatalf("legacy wrapper did not retain credential version refusal: %v", err)
+		}
+	}
+}
+
+func TestCredentialDepthBudget(t *testing.T) {
+	// The v1 descriptor graph is acyclic and shallower than the ceiling. Start
+	// the shared raw walk at the last admitted depth to exercise its actual boundary.
+	b := wireBudget{credential: true}
+	d := (&credentialpb.Version{}).ProtoReflect().Descriptor()
+	for _, depth := range []int{credentialwire.MaxDepth, credentialwire.MaxDepth + 1} {
+		err := b.message([]byte{8, 1}, d, depth)
+		if (err == nil) != (depth == credentialwire.MaxDepth) {
+			t.Fatalf("unexpected credential nesting verdict at depth %d", depth)
 		}
 	}
 }

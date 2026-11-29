@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"time"
 	"unicode/utf8"
+
+	"github.com/omniviewdev/plugin-sdk/internal/identity"
 )
 
 // Connection metadata limits bound both admission and complete published snapshots.
@@ -159,7 +161,7 @@ func validateMetadataSnapshotAdmission(snapshot ConnectionMetadataSnapshot) erro
 }
 
 func validateMetadataSnapshotLimit(snapshot ConnectionMetadataSnapshot, limit int) error {
-	if len(snapshot.ConnectionID) > 4096 || len(snapshot.Generation) > 256 {
+	if len(snapshot.ConnectionID) > identity.MaxConnectionIDBytes || len(snapshot.Generation) > 256 {
 		return limited("connection metadata identity byte limit")
 	}
 	if err := text(snapshot.ConnectionID, true); err != nil {
