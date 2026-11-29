@@ -1,6 +1,6 @@
 # Let plugins issue and consume credentials
 
-**Status: accepted design for version 1; not yet implemented.**
+**Status: accepted design for version 1; [slice 1 (wire contracts)](#implementation-slices) implemented.**
 
 [Documentation home](README.md) · [Capabilities](capabilities.md) · [Native connections](connections.md) · [Resource contracts](resource-v2-contracts.md)
 
@@ -8,7 +8,7 @@
 
 Add one backend capability, `credential`. A plugin can define a credential type, issue credentials, consume credentials, or combine those roles. The host owns selection, grants, storage, the lease cache and interaction with the user. The provider still owns its native client and talks to its own backend.
 
-The baseline below is SDK **v0.24.0**. The Go and wire sketches describe version 1 of `credential`, not APIs available in that release. The design leaves existing resource messages, `types.Connection` and the `CreateClient` signature unchanged. It does not make a credential store a resource API, grant access between all installed plugins, or expose secrets to the frontend.
+The baseline below is SDK **v0.24.0**. The [wire descriptors](#version-1-package-and-contracts) implement the first slice; the Go author sketches describe later slices, not APIs available in that release. The design leaves existing resource messages, `types.Connection` and the `CreateClient` signature unchanged. It does not make a credential store a resource API, grant access between all installed plugins, or expose secrets to the frontend.
 
 ## Problem
 
@@ -342,125 +342,21 @@ Version 1 uses this sequence for `credential`:
 
 ### Version 1 package and contracts
 
-`proto/v1/credential/{credential,binding,host}.proto` share `omniview.sdk.credential.v1`; Go authors use `pkg/credential`, not generated messages. The following sketches form one package. `version` must equal 1 on each outer frame in either direction, including stream replies. Protocol version, type version and lease revision are independent. Feature negotiation admits behavior; it never relaxes byte-level admission.
+The descriptors in `omniview.sdk.credential.v1` are the wire contract. Slice 1 includes their generated Go messages and gRPC bindings; it does not register or serve the capability. The later `pkg/credential` author API does not require plugins to use generated messages directly.
 
-```proto
-syntax = "proto3";
-package omniview.sdk.credential.v1;
-option go_package = "github.com/omniviewdev/plugin-sdk/proto/v1/credential;credentialpb";
-import "google/protobuf/duration.proto";
-import "google/protobuf/empty.proto";
-import "google/protobuf/timestamp.proto";
+| Descriptor | Boundary |
+| --- | --- |
+| [`credential.proto`](../proto/v1/credential/credential.proto) | Host → plugin: negotiate features, read declarations, attach scoped sources and call declared type or issuer operations. Defines the shared version, schema, material, source, expiry and failure contracts. |
+| [`binding.proto`](../proto/v1/credential/binding.proto) | Host → plugin beside lifecycle: offer the dedicated callback broker ID. `Bind` requires a nonzero ID and an explicitly present, true `channel_authenticated`; the indication cannot replace independent verification of the intended mTLS peer. |
+| [`host.proto`](../proto/v1/credential/host.proto) | Plugin → host on the bound channel: `Get`, `Invalidate`, `Watch` and `Prompt`. `Watch` sends the current revision and status first, then replacements; only `Get` delivers material. |
 
-// Host -> plugin. AttachSources is SDK plumbing, not a plugin author callback.
-service CredentialPlugin {
-  rpc Negotiate(Features) returns (Features);
-  rpc Declarations(Version) returns (Inventory);
-  rpc AttachSources(SourceSet) returns (Version);
-  rpc Validate(TypedMaterial) returns (Version);
-  rpc Describe(TypedMaterial) returns (Description);
-  rpc Import(ImportRequest) returns (ImportDrafts);
-  rpc Discover(DiscoveryRequest) returns (Candidates);
-  rpc Issue(IssueRequest) returns (IssueResult);
-  rpc Renew(LeaseOperation) returns (IssueResult);
-  rpc Revoke(LeaseOperation) returns (Observation);
-  rpc Observe(LeaseOperation) returns (Observation);
-}
-// Host -> plugin, served beside lifecycle; plugin dials the offered broker ID.
-service CredentialBinding { rpc Bind(BindRequest) returns (Version); }
-// Plugin -> host, on the brokered backchannel. Only the host resolves refs.
-service CredentialHost {
-  rpc Get(SourceRequest) returns (LeaseReply);
-  rpc Invalidate(Rejection) returns (Version);
-  rpc Watch(SourceRequest) returns (stream Replacement);
-  rpc Prompt(PromptRequest) returns (PromptReply);
-}
-message Version { uint32 version = 1; }
-message Features { uint32 version = 1; repeated string features = 2; }
-message BindRequest { uint32 version = 1; uint32 broker_id = 2; optional bool channel_authenticated = 3; }
-message Slot { string name = 1; repeated string accepts = 2; }
-message Field { string name = 1; bool secret = 2; bool required = 3; string format = 4; bool multiline = 5; }
-message Type { string id = 1; optional string extends = 2; repeated Field fields = 3; bool imports = 4; bool describes = 5; }
-message Issuer {
-  string id = 1; string produces = 2; repeated Slot requires = 3; string revocation_class = 4;
-  repeated string interaction_kinds = 5; bool renews = 6; bool revokes = 7; bool observes = 8;
-}
-message Inventory { uint32 version = 1; repeated Type types = 2; repeated Issuer issuers = 3; repeated Slot slots = 4; }
-message Claim { string kind = 1; string value = 2; }
-message PrivilegeTier { string scale = 1; uint32 ordinal = 2; }
-message Metadata {
-  string type_id = 1; string identity_label = 2; PrivilegeTier privilege_tier = 3;
-  string provenance = 4; repeated Claim target_claims = 5;
-}
-message Material { map<string, bytes> fields = 1; }
-message TypedMaterial { uint32 version = 1; string type_id = 2; Material material = 3; }
-message Description { uint32 version = 1; Metadata metadata = 2; }
-message ImportRequest { uint32 version = 1; string type_id = 2; bytes document = 3; }
-message CredentialDraft { string local_key = 1; Metadata metadata = 2; Material material = 3; }
-message ConnectionDraft { string plugin = 1; string label = 2; string endpoint = 3; map<string,string> slot_draft_keys = 4; }
-message ImportDrafts { uint32 version = 1; repeated CredentialDraft credentials = 2; repeated ConnectionDraft connections = 3; }
-message DiscoveryRequest { uint32 version = 1; string issuer_id = 2; }
-message Candidate { string issuer_key = 1; Metadata metadata = 2; }
-message Candidates { uint32 version = 1; repeated Candidate candidates = 2; }
-```
+`version` must equal 1 on every outer request and reply, including each stream item. `CredentialFailure` is a typed gRPC status detail, not an outer frame, and has no version field. Protocol version, type version and lease revision are independent. Feature negotiation admits behavior; it never relaxes byte-level admission or grants access.
 
-```proto
-message Source { string slot = 1; bytes source_ref = 2; }
-message SourceSet { uint32 version = 1; string connection_id = 2; uint64 binding_revision = 3; repeated Source slots = 4; }
-message SourceRequest { uint32 version = 1; bytes source_ref = 2; }
-message Rejection { uint32 version = 1; bytes source_ref = 2; bytes lease_handle = 3; uint64 revision = 4; string reason = 5; }
-message IssueRequest {
-  uint32 version = 1; string issuer_id = 2; string candidate_key = 3; string operation_id = 4;
-  repeated Source inputs = 5; bool silent = 6; bytes pending_handle = 7; repeated Claim target = 8;
-  google.protobuf.Duration max_ttl = 9; bytes protected_prompt_answer = 10;
-}
-message Expiry {
-  oneof kind {
-    google.protobuf.Timestamp expires_at = 1;
-    google.protobuf.Empty unknown_until_rejected = 2;
-    google.protobuf.Empty static_expiry = 3;
-  }
-}
-message Issued {
-  Material material = 1; Expiry expiry = 2; google.protobuf.Timestamp renew_after = 3;
-  bool renewable = 4; bytes issuer_private_state = 5; google.protobuf.Duration max_ttl = 6;
-}
-message Pending { bytes handle = 1; google.protobuf.Duration retry_after = 2; }
-message IssueResult { uint32 version = 1; oneof outcome { Issued issued = 2; Pending pending = 3; } }
-message LeaseOperation {
-  uint32 version = 1; string issuer_id = 2; bytes lease_handle = 3; uint64 revision = 4;
-  bytes issuer_private_state = 5; string operation_id = 6; bool silent = 7; bytes pending_handle = 8;
-  repeated Source inputs = 9; google.protobuf.Duration max_ttl = 10; bytes protected_prompt_answer = 11;
-}
-message Observation { uint32 version = 1; string outcome = 2; google.protobuf.Timestamp observed_at = 3; }
-message IssuerRef { string plugin = 1; string issuer = 2; }
-message Principal { string kind = 1; string id = 2; }
-message HolderBinding { string method = 1; bytes public_key_thumbprint = 2; }
-message Envelope {
-  string type_id = 1; IssuerRef issuer = 2; bytes lease_handle = 3; uint64 revision = 4;
-  Expiry expiry = 5; google.protobuf.Timestamp renew_after = 6; bool renewable = 7;
-  google.protobuf.Duration max_ttl = 8; string revocation_class = 9; repeated bytes parent_leases = 10;
-  optional string grant_id = 11; repeated Principal principal_chain = 12; optional string tenant = 13;
-  string delivery_mode = 14; repeated string scope = 15; HolderBinding holder_binding = 16;
-}
-message LeaseReply { uint32 version = 1; Envelope envelope = 2; Material material = 3; }
-message Replacement { uint32 version = 1; uint64 revision = 2; string status = 3; }
-message DeviceCode { string verification_uri = 1; string user_code = 2; }
-message OpenURL { string authorization_uri = 1; string loopback_session = 2; }
-message Form { repeated Field fields = 1; }
-message ApprovalPending {}
-message PromptRequest {
-  uint32 version = 1; string operation_id = 2;
-  oneof kind { DeviceCode device_code = 3; OpenURL open_url = 4; Form form_mfa = 5; ApprovalPending approval_pending = 6; }
-}
-message PromptReply { uint32 version = 1; string disposition = 2; }
-// Typed gRPC status detail; never carry material, free text, native errors or handles here.
-message CredentialFailure { string code = 1; string slot = 2; IssuerRef suggested_issuer = 3; }
-```
+Only host-reviewed metadata and status are suitable for ordinary UI. The designated trusted sign-in surface can present a challenge, but has no readback for secrets. Material (including nonsecret schema fields), import documents, source references, lease handles, issuer-private and pending state, and submitted form answers stay on the protected path. Never echo rejected values.
 
-- `SourceSet` replaces the authorized slot set for one connection revision. Issue each `source_ref` for one authenticated process, connection, slot, binding revision and allowed target/grant. Reject a stale set, revoked reference, wrong caller or substitute lease. Never let a plugin select a credential by guessing its ID. For issuer inputs the host provides equivalent, operation-scoped source refs. A source ref is not issuer-private state.
-- Register strict admission for **this new package**, on both servers and clients. Validate frame size, nesting, counts, field types, uniqueness, required presence, exact version and supported variants before native dispatch or use of returned bytes. Bound per-field material, imports, lists, pending work and watch queues. A generated protobuf decoder alone is not this policy (compare [`strictRoot`][strictroot] and [`decodeResource`][codec]).
-- `delivery_mode` is an open enum with explicit `material` required in v1. Reserve `injected` and `identity`; do not deliver or reinterpret any unsupported mode. Define the envelope slots for `grant_id`, `principal_chain`, `tenant`, `scope` and holder binding **from the first descriptor**. Keep unused fields absent; negotiate their meaning before setting them. A protobuf `reserved` tag cannot later be used for a field, and silently dropping an unknown authority field is unsafe.
+- `SourceSet` replaces the authorized slot set for one connection revision. Issue each `source_ref` for one authenticated process, connection, slot, binding revision and allowed target/grant. Within a source set or an issuer's `Issue`/`Renew` input list, both the slot names and the reference bytes must be unique: `Get` identifies a source by its reference alone. Reject a stale set, revoked reference, wrong caller or substitute lease. Never let a plugin select a credential by guessing its ID. For issuer inputs the host provides equivalent, operation-scoped source refs. A source ref is not issuer-private state.
+- Both servers and clients must admit frames for **this new package** before native dispatch or use of returned bytes. Validate frame size, nesting, counts, field types, uniqueness, required presence, exact version and supported variants. Bound per-field material, imports, lists, pending work and watch queues. A generated protobuf decoder alone is not this policy (compare [`strictRoot`][strictroot] and [`decodeResource`][codec]).
+- `Envelope.delivery_mode` must explicitly be `material` in v1. Reject `injected`, `identity`, omission and all other modes; never downgrade to material. Fields `grant_id` (11), `principal_chain` (12), `tenant` (13), `scope` (15) and `holder_binding` (16) have descriptors from the start. They are reserved for future negotiated behavior, not protobuf `reserved` tags. No v1 feature admits them: reject **any** wire occurrence, even an empty value, rather than silently dropping an authority constraint.
 - Reserve the shape of `ACCESS_REQUIRED` with an optional suggested issuer now. A suggestion is a selectable, host-verified option, not a grant or permission to escalate. Reserve a later local helper surface for kubeconfig `exec`, AWS `credential_process` and registry credential helpers. It would authenticate the local caller, scope requests to authorized leases and inherit expiry/revocation. No external endpoint or unattended export is part of v1; do not embed material in those configuration files.
 
 ## Lifecycle and state machine
@@ -505,7 +401,7 @@ Expose these states as **credential status codes** associated with the binding. 
 
 1. **Separate storage from presentation.** Store long-lived material and sealed issuer state only in the host's protected store or with its issuer. Plaintext may reach the authorized issuer, type handler or consuming adapter only for its job. Never persist live material in connection data (public **or private**), settings, drafts for display, consumer-managed files or a second consumer cache. Limit its in-memory lifetime; revocation cannot recall bytes already disclosed to a process.
 2. **No secret egress to UI or observability.** No material, handles, provider responses, form answers or raw error text in UI return values, logs, error strings, events, traces, metrics, debug dumps or activity reports. Treat import documents as secret even before parsing. Use a trusted write-only host entry/prompt path for pasted input and MFA. Only the designated sign-in surface may render the short user-facing challenge; the device polling secret is never a display code. UI code gets safe metadata, status codes and host-authored text, never a read-back API for secrets.
-3. **Admit errors, not sentences.** Only the credential service carries `CREDENTIAL_REQUIRED` (no eligible binding), `REAUTHENTICATION_REQUIRED` (sign-in required) or `ACCESS_REQUIRED` (grant/approval required). Use domain-qualified `ErrorInfo` and bounded, typed `CredentialFailure`; preserve cancellation and deadlines. Unknown details cannot grant access or supply instructions. Do not put provider prose in a status or its details.
+3. **Admit errors, not sentences.** Only the credential service carries `CREDENTIAL_REQUIRED` (no eligible binding), `REAUTHENTICATION_REQUIRED` (sign-in required) or `ACCESS_REQUIRED` (grant/approval required). `CREDENTIAL_REQUIRED` must name the affected consumer slot or issuer input. The other two codes may omit the slot to refer to the operation's own issuer or credential. Admit the raw `CredentialFailure` from the status trailers and require a matching, domain-qualified `ErrorInfo`; use only the gRPC code if the details are absent, malformed or unrecognized. Preserve cancellation and deadlines. Do not put provider prose in a status or its details.
    If `SourceFor` or `Get` fails during `CreateClient`, map the first two codes to resource `UNAUTHORIZED` and the third to `FORBIDDEN`. Both are [reviewed resource codes][domainerror]; [`wireStatus`][statuscodec] maps them to gRPC `Unauthenticated` and `PermissionDenied`, respectively. The host correlates the resource failure with the precise credential-plane status for the same binding and start. No new resource error code, status detail or readiness phase is needed.
 4. **Bind to an authenticated principal.** Require mutually authenticated TLS on the primary and brokered channels with the intended peer/process. The host's bind indication and the credential server's own [peer TLS check][peercheck] are both required; neither can stand in for the other. Do not derive identity from caller-supplied plugin IDs, manifest strings, loopback location, diagnostic metadata or a broker ID alone. Do not downgrade to plaintext.
 5. **Authorize each use.** Check consumer process, slot, binding revision, type, target, policy/grant, parent dependencies, maximum TTL and interaction mode. Fence a result after upstream calls and at every watch delivery. Reject untrusted claim values or labels in UI metadata and do not copy material into either. A privilege tier is not an authorization input. Do not let an issuer select arbitrary inputs or a consumer use parent handles to retrieve upstream material.
@@ -529,7 +425,7 @@ Expose these states as **credential status codes** associated with the binding. 
 
 Each slice is one reviewed pull request, in this order. Do not tag a release until slice 4 is in.
 
-1. Add the proto package, generated code, strict admission, and version and feature negotiation.
+1. **Implemented:** the [proto package and generated bindings](#version-1-package-and-contracts), strict wire admission, and exact version and feature negotiation. No capability registration or service wiring is part of this slice.
 2. Add the `pkg/credential` author API and the plugin-side server for types and issuers.
 3. Bind the host callback, add `Source` and `SourceFor`, and attach source references per generation in the resource controller.
 4. Ship the standard-library HTTP adapter and the public `credentialtest` harness.

@@ -3,6 +3,7 @@ package state
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/omniviewdev/plugin-sdk/internal/identity"
 	"github.com/omniviewdev/plugin-sdk/pkg/profilecontract"
 )
 
@@ -135,26 +137,17 @@ func contained(root, path string) bool {
 
 // ValidateComponent rejects path syntax for plugin IDs and capability filenames.
 func ValidateComponent(name string) error {
-	if name == "" || name == "." || name == ".." || strings.TrimSpace(name) != name {
+	switch identity.ClassifyComponent(name) {
+	case identity.ComponentValid:
+		return nil
+	case identity.ComponentTrailingDot:
+		return errors.New("invalid trailing dot in state path component")
+	case identity.ComponentReserved:
+		return fmt.Errorf("reserved state path component %q", name)
+	case identity.ComponentInvalid:
 		return fmt.Errorf("invalid state path component %q", name)
 	}
-	for _, c := range name {
-		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') &&
-			c != '-' && c != '_' && c != '.' {
-			return fmt.Errorf("invalid state path component %q", name)
-		}
-	}
-	if strings.HasSuffix(name, ".") {
-		return fmt.Errorf("invalid trailing dot in state path component")
-	}
-	base, _, _ := strings.Cut(name, ".")
-	base = strings.ToUpper(base)
-	if base == "CON" || base == "PRN" || base == "AUX" || base == "NUL" ||
-		len(base) == 4 && (strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT")) && base[3] >= '1' &&
-			base[3] <= '9' {
-		return fmt.Errorf("reserved state path component %q", name)
-	}
-	return nil
+	return errors.New("unknown state path component classification")
 }
 
 // RejectSymlink refuses aliases between owned state paths. Root operations also

@@ -8,6 +8,7 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
+	"github.com/omniviewdev/plugin-sdk/internal/credentialwire"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/resource/v2/internal/wirecost"
 )
@@ -51,6 +52,7 @@ func unsupported(s string) error { return resourcev2.NewError("UNSUPPORTED", s) 
 // Nodes count raw protobuf message occurrences across the entire frame.
 type wireBudget struct {
 	fields, nodes, sourceBatchLimit int
+	credential                      bool
 	source                          bool
 }
 
@@ -60,6 +62,7 @@ func protoWireCost(m protoreflect.Message) (nodes, fields int) {
 
 type wireMessage struct {
 	descriptor protoreflect.MessageDescriptor
+	credential *credentialState
 
 	seen, selections uint64
 	version          uint64
@@ -78,14 +81,14 @@ type wireMessage struct {
 	source                       bool
 }
 
-// ValidateWire admits only the exact negotiated resource descriptor tree, before decoding.
+// ValidateWire admits a strict SDK descriptor tree before generated protobuf decoding.
 func ValidateWire(data []byte, descriptor protoreflect.MessageDescriptor) error {
 	return validateWire(data, descriptor, resourcev2.MaxSourceBatchItems)
 }
 
 func validateWire(data []byte, descriptor protoreflect.MessageDescriptor, sourceBatchLimit int) error {
-	if len(data) > MaxWireBytes {
-		return limited("resource message exceeds byte limit")
+	if err := admitFrameSize(len(data), descriptor); err != nil {
+		return err
 	}
 	if !strictRoot(descriptor) {
 		return unsupported("not a resource v2 message")
@@ -96,25 +99,45 @@ func validateWire(data []byte, descriptor protoreflect.MessageDescriptor, source
 			return err
 		}
 	}
-	b := wireBudget{sourceBatchLimit: sourceBatchLimit, source: descriptor.FullName() == "omniview.resource.v2.SourceOpenRequest" || descriptor.FullName() == "omniview.resource.v2.SourceFrame"}
+	b := wireBudget{
+		sourceBatchLimit: sourceBatchLimit,
+		credential:       descriptor.ParentFile().Package() == credentialwire.Namespace,
+		source: descriptor.FullName() == "omniview.resource.v2.SourceOpenRequest" ||
+			descriptor.FullName() == "omniview.resource.v2.SourceFrame",
+	}
 	return b.message(data, descriptor, 0)
 }
 
 func (b *wireBudget) message(data []byte, d protoreflect.MessageDescriptor, depth int) error {
-	if err := admitResourceContractVersion(data, d); err != nil {
+	maxDepth, maxNodes := MaxDepth, MaxNodes
+	if b.credential {
+		maxDepth, maxNodes = credentialwire.MaxDepth, credentialwire.MaxFrameNodes
+	} else if err := admitResourceContractVersion(data, d); err != nil {
 		return err
 	}
-	if depth > MaxDepth {
+	if depth > maxDepth {
 		return limited("resource nesting exceeds limit")
 	}
 	b.nodes++
-	if b.nodes > MaxNodes {
+	if b.nodes > maxNodes {
 		return limited("resource nodes exceed limit")
 	}
-	state := wireMessage{descriptor: d, versionField: utilityVersionField(d), sourceBatchLimit: b.sourceBatchLimit, source: b.source}
+	if b.credential {
+		return b.credentialMessage(data, d, depth)
+	}
+	state := wireMessage{descriptor: d, versionField: utilityVersionField(d),
+		sourceBatchLimit: b.sourceBatchLimit, source: b.source}
+	return b.walkFields(data, &state, depth)
+}
+
+func (b *wireBudget) walkFields(data []byte, state *wireMessage, depth int) error {
+	maxFields := MaxFields
+	if b.credential {
+		maxFields = credentialwire.MaxFrameFields
+	}
 	for len(data) > 0 {
 		b.fields++
-		if b.fields > MaxFields {
+		if b.fields > maxFields {
 			return limited("resource fields exceed limit")
 		}
 		number, wire, n, err := consumeWireTag(data)
@@ -122,14 +145,14 @@ func (b *wireBudget) message(data []byte, d protoreflect.MessageDescriptor, dept
 			return err
 		}
 		data = data[n:]
-		f := d.Fields().ByNumber(number)
+		f := state.descriptor.Fields().ByNumber(number)
 		if err = state.admitField(f); err != nil {
 			return err
 		}
 		if wire != fieldWireType(f.Kind()) {
 			return invalid("wrong protobuf wire type")
 		}
-		n, err = b.consumeField(data, wire, f, &state, depth)
+		n, err = b.consumeField(data, wire, f, state, depth)
 		if err != nil {
 			return err
 		}
@@ -162,7 +185,11 @@ func (s *wireMessage) admitField(f protoreflect.FieldDescriptor) error {
 	if f.Index() >= wirePresenceBits {
 		return unsupported("resource descriptor exceeds admitted field table")
 	}
-	if err := s.countRepeated(f.Number()); err != nil {
+	if s.credential != nil {
+		if err := s.credential.field(f); err != nil {
+			return err
+		}
+	} else if err := s.countRepeated(f.Number()); err != nil {
 		return err
 	}
 	mask := uint64(1) << f.Index()
@@ -281,6 +308,11 @@ func signedWireValue(v uint64) int64 {
 
 func (s *wireMessage) validateVarint(f protoreflect.FieldDescriptor, v uint64) error {
 	number := f.Number()
+	if s.credential != nil {
+		if err := s.credential.varint(f, v); err != nil {
+			return err
+		}
+	}
 	if s.versionField != 0 && number == s.versionField {
 		s.version = v
 	}
@@ -362,6 +394,9 @@ func (b *wireBudget) consumeBytes(
 }
 
 func (s *wireMessage) validateBytes(f protoreflect.FieldDescriptor, v []byte) error {
+	if s.credential != nil {
+		return s.credential.bytes(f, v, &s.keys)
+	}
 	if err := s.schemaContractBytes(f, v); err != nil {
 		return err
 	}
@@ -412,6 +447,9 @@ func (s *wireMessage) schemaBytes(number protoreflect.FieldNumber, v []byte) err
 
 func (s *wireMessage) validateChild(f protoreflect.FieldDescriptor, v []byte) error {
 	number := f.Number()
+	if s.credential != nil {
+		return s.credential.child(f, v, &s.keys)
+	}
 	if f.IsMap() && duplicateWireKey(&s.keys, number, rawEntryKey(v)) {
 		return invalid("duplicate protobuf map key")
 	}
@@ -448,6 +486,9 @@ func (s *wireMessage) validateDomainKey(number protoreflect.FieldNumber, v []byt
 }
 
 func (s *wireMessage) finish() error {
+	if s.credential != nil {
+		return s.credential.finish(s)
+	}
 	if s.descriptor.Name() == "ActionInput" {
 		reference := s.descriptor.Fields().ByName("reference")
 		typeTarget := s.descriptor.Fields().ByName("type_target")

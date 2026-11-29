@@ -1,0 +1,133 @@
+// Package credential defines the credential transport's version and feature negotiation.
+package credential
+
+import (
+	"slices"
+
+	"github.com/omniviewdev/plugin-sdk/internal/credentialwire"
+)
+
+// Version is the exact credential transport cohort, independent of type versions.
+const Version uint32 = credentialwire.Version
+
+// Feature is a credential transport trait, not a grant to use an operation.
+// A valid name has the form credential.<name>.vN: name starts with a lowercase
+// ASCII letter and uses lowercase letters, digits, and single interior hyphens;
+// N is positive decimal without a leading zero. Only the constants below are
+// known to this cohort. A well-formed future name can never enable behavior here.
+type Feature string
+
+const (
+	// FeatureMaterial is required on both peers before any credential operation.
+	FeatureMaterial Feature = "credential.material.v1"
+	// FeatureTypes advertises credential type operations.
+	FeatureTypes Feature = "credential.types.v1"
+	// FeatureIssuers advertises issuer operations.
+	FeatureIssuers Feature = "credential.issuers.v1"
+	// FeatureSlots advertises named consumer slots.
+	FeatureSlots Feature = "credential.slots.v1"
+	// FeatureHostCallback advertises the separate host callback protocol.
+	FeatureHostCallback Feature = "credential.host-callback.v1"
+	// FeaturePrompt advertises host-mediated interaction.
+	FeaturePrompt Feature = "credential.prompt.v1"
+)
+
+const featureCount = 6
+
+// knownFeatures fixes the lexical order of agreed names without shared mutable state.
+func knownFeatures() [featureCount]Feature {
+	return [...]Feature{
+		FeatureHostCallback, FeatureIssuers, FeatureMaterial, FeaturePrompt, FeatureSlots, FeatureTypes,
+	}
+}
+
+// NegotiationError classifies a failed handshake without retaining peer input.
+type NegotiationError uint8
+
+const (
+	// ErrUnsupportedVersion means at least one peer did not offer this SDK's Version.
+	ErrUnsupportedVersion NegotiationError = iota + 1
+	// ErrInvalidFeatures means a feature list exceeded the wire limit or a name was malformed.
+	ErrInvalidFeatures
+	// ErrRequiredFeature means a required trait, including material, was not mutually supported.
+	ErrRequiredFeature
+)
+
+// Error returns a fixed diagnostic, never an advertised name or other peer data.
+func (r NegotiationError) Error() string {
+	switch r {
+	case ErrUnsupportedVersion:
+		return "unsupported credential protocol version"
+	case ErrInvalidFeatures:
+		return "invalid credential feature set"
+	case ErrRequiredFeature:
+		return "required credential feature unavailable"
+	default:
+		return "credential negotiation refused"
+	}
+}
+
+// Negotiate returns the mutually advertised known features in lexical order.
+// Both versions must equal Version. FeatureMaterial is always required; every
+// other required feature must also be known and advertised by both peers.
+// Unknown, well-formed optional names add nothing. Lists have set semantics:
+// repetitions add no support, but count toward the input limit. Negotiation
+// neither replaces byte-level admission nor authorizes a bind or material use.
+// A refusal returns a nil set and a NegotiationError, never a partial result.
+func Negotiate(localVersion, remoteVersion uint32, local, remote, required []Feature) ([]Feature, error) {
+	if localVersion != Version || remoteVersion != Version {
+		return nil, ErrUnsupportedVersion
+	}
+	names := knownFeatures()
+	supported, _, err := readFeatures(&names, local)
+	if err != nil {
+		return nil, err
+	}
+	offered, _, err := readFeatures(&names, remote)
+	if err != nil {
+		return nil, err
+	}
+	needed, unknownRequired, err := readFeatures(&names, required)
+	if err != nil {
+		return nil, err
+	}
+	if unknownRequired {
+		return nil, ErrRequiredFeature
+	}
+	count := 0
+	for i := range names {
+		supported[i] = supported[i] && offered[i]
+		if supported[i] {
+			count++
+		} else if names[i] == FeatureMaterial || needed[i] {
+			return nil, ErrRequiredFeature
+		}
+	}
+	agreed := make([]Feature, 0, count)
+	for i, ok := range supported {
+		if ok {
+			agreed = append(agreed, names[i])
+		}
+	}
+	return agreed, nil
+}
+
+// readFeatures projects a bounded list onto the known vocabulary. It records
+// unknown names only as a bit; an unknown required name cannot be satisfied.
+func readFeatures(names *[featureCount]Feature, features []Feature) ([featureCount]bool, bool, error) {
+	var known [featureCount]bool
+	var unknown bool
+	if len(features) > credentialwire.MaxFeatures {
+		return known, false, ErrInvalidFeatures
+	}
+	for _, f := range features {
+		if i := slices.Index(names[:], f); i >= 0 {
+			known[i] = true
+		} else if !credentialwire.ValidFeature(string(f)) {
+			return known, false, ErrInvalidFeatures
+		} else {
+			unknown = true
+		}
+	}
+	return known, unknown, nil
+}

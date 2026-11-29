@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/protoadapt"
 
+	"github.com/omniviewdev/plugin-sdk/internal/credentialwire"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -28,7 +29,7 @@ type envelope struct {
 }
 type strictCodec struct{ fallback encoding.CodecV2 }
 
-// init installs raw-wire admission before gRPC can decode resource messages.
+// init installs raw-wire admission before gRPC can decode strict requests or replies.
 //
 //nolint:gochecknoinits // gRPC's process-wide codec registry must be set before either clients or servers start.
 func init() {
@@ -80,10 +81,11 @@ func strictDecode(p proto.Message, e *envelope, wrapped bool) bool {
 }
 
 func decodeResource(data mem.BufferSlice, p proto.Message, e *envelope, wrapped bool) error {
-	if data.Len() > MaxWireBytes {
-		return limited("resource message exceeds byte limit")
+	descriptor := p.ProtoReflect().Descriptor()
+	if err := admitFrameSize(data.Len(), descriptor); err != nil {
+		return err
 	}
-	switch p.ProtoReflect().Descriptor().FullName() {
+	switch descriptor.FullName() {
 	case "omniview.resource.v2.SourceOpenRequest":
 		if data.Len() > 256<<10 {
 			return limited("source open exceeds byte limit")
@@ -97,14 +99,17 @@ func decodeResource(data mem.BufferSlice, p proto.Message, e *envelope, wrapped 
 	defer buf.Free()
 	var err error
 	switch {
+	case wrapped && descriptor.ParentFile().Package() == credentialwire.Namespace:
+		// Credential frames have no legacy lane, even inside a utility envelope.
+		err = ValidateWire(buf.ReadOnlyData(), descriptor)
 	case wrapped && e.legacyValidator != nil:
 		err = e.legacyValidator(buf.ReadOnlyData())
 	case wrapped && e.legacyExec:
 		err = ValidateLegacyExecWire(buf.ReadOnlyData())
 	case wrapped && e.sourceBatchLimit > 0:
-		err = validateWire(buf.ReadOnlyData(), p.ProtoReflect().Descriptor(), e.sourceBatchLimit)
+		err = validateWire(buf.ReadOnlyData(), descriptor, e.sourceBatchLimit)
 	default:
-		err = ValidateWire(buf.ReadOnlyData(), p.ProtoReflect().Descriptor())
+		err = ValidateWire(buf.ReadOnlyData(), descriptor)
 	}
 	if err != nil {
 		return err
