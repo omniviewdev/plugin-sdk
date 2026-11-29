@@ -24,6 +24,7 @@ A Go backend plugin is an executable with metadata and one or more registered ca
 | Metrics | [`metric.RegisterPlugin`](../pkg/v1/metric/plugin.go) | Query, polling, and streaming handlers. |
 | Forwarding | [`networker.RegisterPlugin`](../pkg/v1/networker/plugin.go) | Resource or static port-forward handlers. |
 | Tools | [`tools.RegisterPlugin`](../pkg/v1/tools/plugin.go) | Named tools with schemas, scope, and result content. |
+| Credentials | [`credential.RegisterPlugin`](../pkg/credential/plugin.go) | Declarations for credential types, issuers and consumer slots; metadata-only candidate discovery. |
 | Commands | [`command.RegisterPlugin`](../pkg/v1/command/plugin.go) | Opaque target/payload command dispatch. |
 | Settings | `sdk.NewPlugin` and `PluginOpts.Settings` | Registered automatically; exposes settings and validation. |
 | Lifecycle | `plugin.Serve()` | Registered automatically; exposes plugin identity, protocol, and capabilities. |
@@ -31,6 +32,8 @@ A Go backend plugin is an executable with metadata and one or more registered ca
 The utility `RegisterPlugin` helpers above return errors; check them. `RegisterResourcePlugin` does not return an error and rejects nil arguments by panicking. Host support and UI integration are separate from registering a Go implementation.
 
 Package names such as `pkg/v1/exec` remain current utility paths. They do not mean that those calls use the removed resource-v1 contract.
+
+For `credential`, add the manifest capability and register at least one type, issuer or slot. The lifecycle service advertises only registered capabilities. The host negotiates version 1, pins the declarations to the installed plugin ID and can discover candidates. Protected calls remain closed until the authenticated host callback bind ships; do not put material in connection data as a fallback. See the [author API and canonical field table](credentials-proposal.md#author-experience).
 
 A forwarder states where it listens. `ForwarderResult.LocalHost` is the host its listener is bound to: an IP address (an IPv6 address may carry a zone of letters, digits, `.`, `_` and `-`) or `localhost` in any case. A forwarder that opens its own listeners reads it from their addresses with `networker.LocalHostOf`, and one that hands listening to a library states the address it asked the library to bind. The session carries it as `local_host` (`PortForwardSession.LocalHost`, protobuf field 10). Empty means the forwarder did not say: the SDK never fills it in (the local port it picked says nothing about where the forwarder listens). A value that cannot be stated (not UTF-8, longer than 255 bytes, a zone of other bytes, anything that is not an IP address or `localhost`) is dropped, so the session states none; the log records its length and which of these it was, never the value. A host that predates the field ignores it, and a plugin that predates it sends none.
 

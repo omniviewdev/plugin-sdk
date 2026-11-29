@@ -35,6 +35,8 @@ const (
 	NetworkerPlugin
 	// UIPlugin identifies the legacy frontend capability.
 	UIPlugin
+	// CredentialPlugin identifies the credential capability in legacy plugin metadata.
+	CredentialPlugin
 )
 
 // String returns the manifest capability name, or "unknown" for an unrecognized value.
@@ -58,6 +60,8 @@ func (pt PluginType) String() string {
 		return "networker"
 	case UIPlugin:
 		return "ui"
+	case CredentialPlugin:
+		return CapabilityCredential.String()
 	default:
 		return "unknown"
 	}

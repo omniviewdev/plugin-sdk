@@ -4,6 +4,8 @@ package credentialwire
 
 import (
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/omniviewdev/plugin-sdk/internal/identity"
 )
@@ -76,14 +78,71 @@ const (
 	MaxFrameFields = 16384
 	// MaxFrameNodes bounds the number of message nodes visited across an entire frame.
 	MaxFrameNodes = 4096
+	// MaxImportDrafts bounds each collection of proposals in one import preview.
+	MaxImportDrafts = 32
+	// MaxPromptKinds is the number of distinct v1 interaction variants.
+	MaxPromptKinds = 4
 )
+
+// V1 names shared by raw admission and native credential declarations.
+const (
+	Bearer        = "core.bearer/v1" // #nosec G101 -- Public schema ID, not a credential value.
+	Basic         = "core.basic/v1"
+	X509          = "core.x509/v1"
+	SSHKey        = "core.ssh-key/v1"
+	SSHCert       = "core.ssh-cert/v1"
+	OAuthTokenSet = "core.oauth-token-set/v1" // #nosec G101 -- Public schema ID, not a credential value.
+	Opaque        = "core.opaque/v1"
+
+	TTLBound = "ttl-bound"
+	Explicit = "explicit"
+	Verified = "verified"
+
+	DeviceCode      = "device-code"
+	OpenURL         = "open-url"
+	FormMFA         = "form-mfa"
+	ApprovalPending = "approval-pending"
+
+	Active      = "active"
+	Revoked     = "revoked"
+	Unknown     = "unknown"
+	Unavailable = "unavailable"
+
+	CredentialRequired       = "CREDENTIAL_REQUIRED" // #nosec G101 -- Public status classification.
+	ReauthenticationRequired = "REAUTHENTICATION_REQUIRED"
+	AccessRequired           = "ACCESS_REQUIRED"
+)
+
+// ValidPromptKind admits only a v1 interaction declaration, never a grant to prompt.
+func ValidPromptKind(kind string) bool {
+	switch kind {
+	case DeviceCode, OpenURL, FormMFA, ApprovalPending:
+		return true
+	default:
+		return false
+	}
+}
+
+// ValidText admits nonempty printable UTF-8. Callers impose the field's byte limit.
+func ValidText(value string) bool {
+	if value == "" {
+		return false
+	}
+	for len(value) != 0 {
+		r, n := utf8.DecodeRuneInString(value)
+		if r == utf8.RuneError && n == 1 || !unicode.IsPrint(r) {
+			return false
+		}
+		value = value[n:]
+	}
+	return true
+}
 
 // ValidTypeID accepts namespace.name/vN references. Only the seven canonical
 // v1 IDs below exist in the reserved core namespace; none can be declared.
 func ValidTypeID(id string) bool {
 	switch id {
-	case "core.bearer/v1", "core.basic/v1", "core.x509/v1", "core.ssh-key/v1",
-		"core.ssh-cert/v1", "core.oauth-token-set/v1", "core.opaque/v1":
+	case Bearer, Basic, X509, SSHKey, SSHCert, OAuthTokenSet, Opaque:
 		return true
 	default:
 		return ValidDeclaredTypeID(id)
@@ -175,7 +234,7 @@ func validVersionNumber(s string) bool {
 // ValidRevocation admits only the three defined revocation assurance classes.
 func ValidRevocation(class string) bool {
 	switch class {
-	case "ttl-bound", "explicit", "verified":
+	case TTLBound, Explicit, Verified:
 		return true
 	default:
 		return false
@@ -189,7 +248,7 @@ func ValidDelivery(mode string) bool { return mode == "material" }
 // ValidFailureCode admits only reviewed codes for a credential status detail.
 func ValidFailureCode(code string) bool {
 	switch code {
-	case "CREDENTIAL_REQUIRED", "REAUTHENTICATION_REQUIRED", "ACCESS_REQUIRED":
+	case CredentialRequired, ReauthenticationRequired, AccessRequired:
 		return true
 	default:
 		return false

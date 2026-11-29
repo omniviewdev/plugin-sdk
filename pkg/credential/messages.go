@@ -1,0 +1,210 @@
+package credential
+
+import (
+	"time"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/protobuf/types/known/durationpb"
+	"google.golang.org/protobuf/types/known/emptypb"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
+	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
+	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
+)
+
+// convertList is used only after bounding the native list or admitting the wire frame.
+func convertList[A, B any](src []A, convert func(A) B) []B {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make([]B, len(src))
+	for i, v := range src {
+		out[i] = convert(v)
+	}
+	return out
+}
+
+func versionFrame() *pb.Version { return &pb.Version{Version: protocol.Version} }
+func offered(f []protocol.Feature) []string {
+	return convertList(f, func(v protocol.Feature) string { return string(v) })
+}
+func features(f []string) []protocol.Feature {
+	return convertList(f, func(v string) protocol.Feature { return protocol.Feature(v) })
+}
+func duration(d time.Duration) *durationpb.Duration {
+	if d == 0 {
+		return nil
+	}
+	return durationpb.New(d)
+}
+
+// AsDuration saturates when protobuf's range exceeds Go's. Do not rewrite a
+// TTL or retry interval: reject a value that cannot be exactly represented.
+func readDuration(d *durationpb.Duration) (time.Duration, bool) {
+	if d == nil {
+		return 0, true
+	}
+	v := d.AsDuration()
+	return v, v > 0 && int64(v/time.Second) == d.GetSeconds() && int32(v%time.Second) == d.GetNanos()
+}
+
+func toClaim(c Claim) *pb.Claim   { return &pb.Claim{Kind: c.Kind, Value: c.Value} }
+func fromClaim(c *pb.Claim) Claim { return Claim{Kind: c.GetKind(), Value: c.GetValue()} }
+
+func toMetadata(m Metadata) *pb.Metadata {
+	if len(m.TargetClaims) > cw.MaxClaims {
+		return nil // A missing required metadata message fails admission.
+	}
+	out := &pb.Metadata{TypeId: m.Type, IdentityLabel: m.IdentityLabel, Provenance: m.Provenance,
+		TargetClaims: convertList(m.TargetClaims, toClaim)}
+	if tier := m.PrivilegeTier; tier != nil {
+		out.PrivilegeTier = &pb.PrivilegeTier{Scale: tier.Scale, Ordinal: tier.Ordinal}
+	}
+	return out
+}
+
+func fromMetadata(m *pb.Metadata) Metadata {
+	out := Metadata{Type: m.GetTypeId(), IdentityLabel: m.GetIdentityLabel(), Provenance: m.GetProvenance(),
+		TargetClaims: convertList(m.GetTargetClaims(), fromClaim)}
+	if tier := m.GetPrivilegeTier(); tier != nil {
+		out.PrivilegeTier = &PrivilegeTier{Scale: tier.GetScale(), Ordinal: tier.GetOrdinal()}
+	}
+	return out
+}
+
+func toCandidate(c Candidate) *pb.Candidate {
+	return &pb.Candidate{IssuerKey: c.Key, Metadata: toMetadata(c.Metadata)}
+}
+func fromCandidate(c *pb.Candidate) Candidate {
+	return Candidate{Key: c.GetIssuerKey(), Metadata: fromMetadata(c.GetMetadata())}
+}
+
+func toDraft(d CredentialDraft) *pb.CredentialDraft {
+	return &pb.CredentialDraft{LocalKey: d.Key, Metadata: toMetadata(d.Metadata),
+		Material: &pb.Material{Fields: d.Material}}
+}
+func fromDraft(d *pb.CredentialDraft) CredentialDraft {
+	return CredentialDraft{Key: d.GetLocalKey(), Metadata: fromMetadata(d.GetMetadata()),
+		Material: d.GetMaterial().GetFields()}
+}
+func toConnection(d ConnectionDraft) *pb.ConnectionDraft {
+	return &pb.ConnectionDraft{Plugin: d.Plugin, Label: d.Label, Endpoint: d.Endpoint, SlotDraftKeys: d.Slots}
+}
+func fromConnection(d *pb.ConnectionDraft) ConnectionDraft {
+	return ConnectionDraft{Plugin: d.GetPlugin(), Label: d.GetLabel(), Endpoint: d.GetEndpoint(),
+		Slots: d.GetSlotDraftKeys()}
+}
+
+func toOperation(r LeaseOperation) *pb.LeaseOperation {
+	return &pb.LeaseOperation{Version: protocol.Version, IssuerId: r.IssuerID, OperationId: r.OperationID,
+		LeaseHandle: r.LeaseHandle, Revision: r.Revision, IssuerPrivateState: r.IssuerPrivateState,
+		Silent: r.Silent, MaxTtl: duration(r.MaxTTL), PendingHandle: r.PendingHandle}
+}
+func fromOperation(r *pb.LeaseOperation) (LeaseOperation, error) {
+	ttl, ok := readDuration(r.GetMaxTtl())
+	if !ok || len(r.GetInputs()) != 0 || len(r.GetProtectedPromptAnswer()) != 0 {
+		return LeaseOperation{}, classError(codes.InvalidArgument)
+	}
+	return LeaseOperation{IssuerID: r.GetIssuerId(), OperationID: r.GetOperationId(), LeaseHandle: r.GetLeaseHandle(),
+		Revision: r.GetRevision(), IssuerPrivateState: r.GetIssuerPrivateState(), Silent: r.GetSilent(),
+		PendingHandle: r.GetPendingHandle(), MaxTTL: ttl}, nil
+}
+
+func toExpiry(e Expiry) *pb.Expiry {
+	if at, ok := e.ExpiresAt(); ok {
+		return &pb.Expiry{Kind: &pb.Expiry_ExpiresAt{ExpiresAt: timestamppb.New(at)}}
+	}
+	switch {
+	case e.IsStatic():
+		return &pb.Expiry{Kind: &pb.Expiry_StaticExpiry{StaticExpiry: &emptypb.Empty{}}}
+	case e.IsUnknownUntilRejected():
+		return &pb.Expiry{Kind: &pb.Expiry_UnknownUntilRejected{UnknownUntilRejected: &emptypb.Empty{}}}
+	default:
+		return nil
+	}
+}
+
+func fromExpiry(e *pb.Expiry) (Expiry, bool) {
+	switch k := e.GetKind().(type) {
+	case *pb.Expiry_ExpiresAt:
+		if k.ExpiresAt != nil && k.ExpiresAt.IsValid() {
+			return Until(k.ExpiresAt.AsTime()), true
+		}
+	case *pb.Expiry_StaticExpiry:
+		return Static(), k.StaticExpiry != nil
+	case *pb.Expiry_UnknownUntilRejected:
+		return UnknownUntilRejected(), k.UnknownUntilRejected != nil
+	}
+	return Expiry{}, false
+}
+
+func issuedFrame(v IssuedLease) *pb.IssueResult {
+	p := &pb.Issued{Material: &pb.Material{Fields: v.Material}, Expiry: toExpiry(v.Expiry), Renewable: v.Renewable,
+		IssuerPrivateState: v.IssuerPrivateState, MaxTtl: duration(v.MaxTTL)}
+	if !v.RenewAfter.IsZero() {
+		p.RenewAfter = timestamppb.New(v.RenewAfter)
+	}
+	return &pb.IssueResult{Version: protocol.Version, Outcome: &pb.IssueResult_Issued{Issued: p}}
+}
+
+func pendingFrame(p Pending) *pb.IssueResult {
+	return &pb.IssueResult{Version: protocol.Version, Outcome: &pb.IssueResult_Pending{Pending: &pb.Pending{
+		Handle: p.Handle, RetryAfter: duration(p.RetryAfter)}}}
+}
+
+func resultFrame(result IssueResult) *pb.IssueResult {
+	switch v := result.(type) {
+	case IssuedLease:
+		return issuedFrame(v)
+	case *IssuedLease:
+		if v != nil {
+			return issuedFrame(*v)
+		}
+	case Pending:
+		return pendingFrame(v)
+	case *Pending:
+		if v != nil {
+			return pendingFrame(*v)
+		}
+	}
+	return nil
+}
+
+// readResult checks the producer's declared schema and any requested or issuer
+// TTL. The plugin measures TTL from request receipt, before issuer work. The
+// host's authoritative remaining-TTL check uses response receipt for start and now.
+// It never clamps a result or treats an unbounded expiry as a finite lease.
+func readResult(
+	m *Manager, issuer *pb.Issuer, r *pb.IssueResult, start, now time.Time, ttl time.Duration,
+) (IssueResult, error) {
+	if p := r.GetPending(); p != nil {
+		after, ok := readDuration(p.GetRetryAfter())
+		if !ok || after == 0 || len(p.GetHandle()) == 0 || len(p.GetHandle()) > cw.MaxPendingBytes {
+			return nil, classError(codes.DataLoss)
+		}
+		return Pending{Handle: p.GetHandle(), RetryAfter: after}, nil
+	}
+	i := r.GetIssued()
+	if i == nil || i.GetMaterial() == nil || i.GetRenewable() && !issuer.GetRenews() ||
+		len(i.GetIssuerPrivateState()) > cw.MaxPrivateStateBytes ||
+		m.checkMaterial(issuer.GetProduces(), i.GetMaterial().GetFields()) != nil {
+		return nil, classError(codes.DataLoss)
+	}
+	expiry, ok := fromExpiry(i.GetExpiry())
+	if !ok {
+		return nil, classError(codes.DataLoss)
+	}
+	maxTTL, ok := readDuration(i.GetMaxTtl())
+	at, finite := expiry.ExpiresAt()
+	if !ok || finite && !at.After(now) || ttl > 0 && (!finite || at.After(start.Add(ttl)) || maxTTL > ttl) ||
+		maxTTL > 0 && (!finite || at.After(start.Add(maxTTL))) {
+		return nil, classError(codes.DataLoss)
+	}
+	v := Issued(i.GetMaterial().GetFields(), expiry)
+	v.Renewable, v.MaxTTL, v.IssuerPrivateState = i.GetRenewable(), maxTTL, i.GetIssuerPrivateState()
+	if hint := i.GetRenewAfter(); hint != nil {
+		v.RenewAfter = hint.AsTime()
+	}
+	return v, nil
+}

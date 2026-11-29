@@ -15,8 +15,9 @@ import (
 // StreamingMethodFilter returns an otelgrpc Filter that skips long-lived
 // streaming RPCs. These streams can run for the entire plugin lifetime and
 // would produce never-ending spans, so they are covered by manual open-phase
-// spans instead. Short-lived unary RPCs are always traced. It is the single
-// list used by both server and client stats handlers.
+// spans instead. Credential services also own their spans: the generic stats
+// handler observes peer status text before it can be admitted. Both server
+// and client use this filter; other unary RPCs retain their normal telemetry.
 func StreamingMethodFilter() otelgrpc.Filter {
 	skip := []string{
 		"/WatchConnections",
@@ -30,6 +31,11 @@ func StreamingMethodFilter() otelgrpc.Filter {
 		"/Run",
 	}
 	return func(info *stats.RPCTagInfo) bool {
+		if strings.HasPrefix(info.FullMethodName, "/omniview.sdk.credential.v1.CredentialPlugin/") ||
+			strings.HasPrefix(info.FullMethodName, "/omniview.sdk.credential.v1.CredentialBinding/") ||
+			strings.HasPrefix(info.FullMethodName, "/omniview.sdk.credential.v1.CredentialHost/") {
+			return false
+		}
 		for _, suffix := range skip {
 			if strings.HasSuffix(info.FullMethodName, suffix) {
 				return false

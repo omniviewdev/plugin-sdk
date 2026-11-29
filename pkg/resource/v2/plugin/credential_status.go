@@ -132,9 +132,9 @@ func credentialTransportStatus(err error) *status.Status {
 
 func credentialStatusCode(reason string) codes.Code {
 	switch reason {
-	case "CREDENTIAL_REQUIRED", "REAUTHENTICATION_REQUIRED":
+	case credentialwire.CredentialRequired, credentialwire.ReauthenticationRequired:
 		return codes.Unauthenticated
-	case "ACCESS_REQUIRED":
+	case credentialwire.AccessRequired:
 		return codes.PermissionDenied
 	default:
 		return codes.Internal

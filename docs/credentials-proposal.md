@@ -1,6 +1,6 @@
 # Let plugins issue and consume credentials
 
-**Status: accepted design for version 1; [slice 1 (wire contracts)](#implementation-slices) implemented.**
+**Status: accepted design for version 1; [slices 1 and 2](#implementation-slices) implemented.**
 
 [Documentation home](README.md) · [Capabilities](capabilities.md) · [Native connections](connections.md) · [Resource contracts](resource-v2-contracts.md)
 
@@ -8,7 +8,7 @@
 
 Add one backend capability, `credential`. A plugin can define a credential type, issue credentials, consume credentials, or combine those roles. The host owns selection, grants, storage, the lease cache and interaction with the user. The provider still owns its native client and talks to its own backend.
 
-The baseline below is SDK **v0.24.0**. The [wire descriptors](#version-1-package-and-contracts) implement the first slice; the Go author sketches describe later slices, not APIs available in that release. The design leaves existing resource messages, `types.Connection` and the `CreateClient` signature unchanged. It does not make a credential store a resource API, grant access between all installed plugins, or expose secrets to the frontend.
+The baseline below is SDK **v0.24.0**. The [wire descriptors](#version-1-package-and-contracts), [`pkg/credential` author API](../pkg/credential) and plugin transport now exist. Registration, negotiation, declaration discovery and metadata-only candidate discovery work. Protected RPCs remain closed until the authenticated host bind in slice 3. The design leaves resource messages, `types.Connection` and the `CreateClient` signature unchanged. It does not make a credential store a resource API, grant access between installed plugins, or expose secrets to the frontend.
 
 ## Problem
 
@@ -51,17 +51,17 @@ Register any nonempty combination of three optional parts under the same capabil
 - **Issuers:** declare `Produces`, named `Requires` inputs, revocation class (`ttl-bound`, `explicit`, `verified`) and supported interaction kinds. `Discover` is a bounded pull for candidate metadata, never material; v1 has no discovery watch. `Issue` returns an issued lease or `Pending`; `Renew`, `Revoke` and `Observe` depend on supported behavior. Do not advertise renewable or verified revocation without the corresponding implementation. The host resolves issuer inputs and rejects dependency cycles before issuing.
 - **Slots:** declare the names and types consumers actually support. The host may match an explicitly verified subtype to an accepted base; pass only the projection authorized for that slot. A schema or a matching claim is not permission to acquire, disclose or use material.
 
-These seven types are the **closed canonical set for v1**. The SDK fixes their field names and formats when `pkg/credential` ships; plugins define other types only in their own namespace. All material travels on the protected channel, including the nonsecret fields in these schemas.
+These are the **closed canonical v1 schemas** shipped by `pkg/credential`. Each value is a byte slice; every listed field is required unless marked optional. Formats describe the expected encoding, not proof of authenticity or matching keys. The [material API](../pkg/credential/material.go) provides corresponding constructors and readers. All fields, including nonsecret ones, travel only on the protected channel.
 
 | Canonical type | Material fields and formats |
 | --- | --- |
-| `core.bearer/v1` | `token`: secret bearer text; do not assume it is a JWT. |
-| `core.basic/v1` | `username`: text; `password`: secret text. |
-| `core.x509/v1` | `certificate_chain`: leaf-first PEM certificate chain; `private_key`: matching secret PEM key. |
-| `core.ssh-key/v1` | `private_key`: secret OpenSSH private key. |
-| `core.ssh-cert/v1` | `certificate`: OpenSSH user certificate; `private_key`: matching secret OpenSSH key. |
-| `core.oauth-token-set/v1` | `access_token` and optional `refresh_token`: secret token text; `token_type`: OAuth token type. Never automatically project this type to `core.bearer/v1`. |
-| `core.opaque/v1` | `value`: secret bytes. A slot must accept this type explicitly; it is not a wildcard. |
+| `core.bearer/v1` | `token`: `bearer-token`, secret; do not assume it is a JWT. |
+| `core.basic/v1` | `username`: `text`; `password`: `text`, secret. |
+| `core.x509/v1` | `certificate_chain`: `pem-certificate-chain`, leaf first; `private_key`: `pem-private-key`, matching secret key. Both multiline. |
+| `core.ssh-key/v1` | `private_key`: `openssh-private-key`, multiline secret. |
+| `core.ssh-cert/v1` | `certificate`: `openssh-user-certificate`; `private_key`: `openssh-private-key`, matching multiline secret key. |
+| `core.oauth-token-set/v1` | `access_token` and optional `refresh_token`: `oauth-token`, secret; `token_type`: `oauth-token-type`. No automatic bearer projection. |
+| `core.opaque/v1` | `value`: `bytes`, secret. This type is not a wildcard. |
 
 A privilege tier, if declared, is an ordinal on the issuer's own named scale. The host may display it and order candidates from the same issuer on the same scale, never compare tiers across issuers or use them for authorization.
 
@@ -69,11 +69,11 @@ A lease envelope distinguishes **expires at a timestamp**, **unknown until rejec
 
 ## Author experience
 
-These Go sketches show the accepted design, not runnable examples for v0.24.0. Each is an independent registration function. The plugin entrypoint supplies its real catalog, profile loader or native service, checks the returned error and serves only after all registrations succeed, as in [`tools.RegisterPlugin`][toolreg] and [`sdk.RegisterResourcePlugin`][resourceplugin]. The small Go interfaces below describe a provider's native dependencies; the SDK does not implement those providers.
+[`credential.RegisterPlugin`](../pkg/credential/plugin.go) validates any nonempty combination of types, issuers and slots, like [`tools.RegisterPlugin`][toolreg]. Check its error before `Serve`. Declarations are immutable; callbacks can run concurrently. `Discover` must return metadata only. Callback results and errors are checked before the SDK returns them to the host.
 
 ### Consume one slot in a managed HTTP client
 
-Keep the source, not the token. `SourceFor` gives access only to the named slot for the admitted generation. `Get` during construction makes a missing binding or required interaction visible to the start caller. The transport gets the current lease for each request; it never puts it in the profile.
+**Planned, not a slice-2 API:** the following consumer uses slice 3's `SourceFor` and slice 4's HTTP adapter. Keep the source, not the token. `Get` during construction makes a missing binding or required interaction visible to the start caller. The transport gets the current lease for each request; it never puts it in the profile.
 
 ```go
 package consumer
@@ -141,186 +141,72 @@ An adapter may retry an operation once, only if safe to replay. Call `Invalidate
 
 The last four adapters live in the consuming plugin first. Move one to a shared module only when two plugins need the same adapter. The core [`go.mod`][deps] already requires go-plugin, gRPC/protobuf and OpenTelemetry; it does not list client-go, a cloud SDK, a registry client or `golang.org/x/crypto` for SSH. Version 1 adds none of those dependencies.
 
-### Derive a registry login without interaction
+### Declare a root issuer
 
-The registry issuer gets one named input, not the user's credential inventory. In the sketches `OneCandidate` builds a metadata-only `Discover` for a fixed target. `Issued` builds the issuer's result; the host records actual input dependencies and stamps the consumer envelope. `ProviderError` retains cancellations and maps native failure to a reviewed code, without carrying native text.
+The native provider owns its credentials and produces a registry login. The SDK does not implement the provider. `Type` on candidate metadata is the exact declared output; a label is not a target or an access decision.
 
 ```go
-package registryissuer
-
-import (
-    "context"
-    "time"
-
-    "github.com/omniviewdev/plugin-sdk/pkg/credential"
-    "github.com/omniviewdev/plugin-sdk/pkg/sdk"
-)
-
-// Registry is configured for this registry, not an endpoint supplied by a caller.
 type Registry interface {
-    Login(context.Context, credential.Material) (user, password []byte, expires time.Time, err error)
+    Login(ctx context.Context, operationID string, maxTTL time.Duration) (user, pass []byte, expires time.Time, err error)
 }
 
 func Register(p *sdk.Plugin, registry Registry) error {
-    issuer := credential.Issuer{
-        ID: "registry-login", Produces: "core.basic/v1", Revocation: credential.TTLBound,
-        Requires: []credential.Slot{{Name: "cloud", Accepts: []string{"aws.sigv4/v1"}}},
-        Discover: credential.OneCandidate("release", "registry.example.test"),
+    login := credential.Issuer{
+        ID: "registry-login", Produces: credential.TypeBasic, Revocation: credential.TTLBound,
+        Discover: credential.OneCandidate("release", credential.Metadata{
+            Type: credential.TypeBasic, IdentityLabel: "Release robot",
+            TargetClaims: []credential.Claim{{Kind: "host", Value: "registry.example.test"}},
+        }),
         Issue: func(ctx context.Context, req credential.IssueRequest) (credential.IssueResult, error) {
-            cloud, err := req.Input(ctx, "cloud")
-            if err != nil { return nil, err }
-            user, password, expires, err := registry.Login(ctx, cloud.Material)
+            user, pass, expires, err := registry.Login(ctx, req.OperationID, req.MaxTTL)
             if err != nil { return nil, credential.ProviderError(err) }
-            return credential.Issued(credential.Basic(user, password), credential.Until(expires)), nil
+            return credential.Issued(credential.Basic(user, pass), credential.Until(expires)), nil
         },
     }
-    return credential.RegisterPlugin(p, credential.PluginOpts{Issuers: []credential.Issuer{issuer}})
+    return credential.RegisterPlugin(p, credential.PluginOpts{Issuers: []credential.Issuer{login}})
 }
 ```
 
-The consumer receives only the registry login. This issuer has no `Renew`; a new exchange is **re-issue**, not extension of the original grant.
+Honor a positive `req.MaxTTL` before creating a credential upstream: request a lease within the bound or fail before issuance if the provider cannot do so, because the SDK refuses an overlong lease rather than clamping it.
+
+`Issued` returns `IssuedLease`. Set `Renewable`, `RenewAfter`, `MaxTTL` and `IssuerPrivateState` only as applicable. Alternatively return `Pending{Handle, RetryAfter}`; the handle is secret. For `Issue` and `Renew`, a positive requested or issuer `MaxTTL` requires a future expiry timestamp. The plugin measures both bounds from request receipt, before calling the issuer. The host makes the authoritative check on response receipt: the remaining lifetime must not exceed either bound. The issuer's maximum must not exceed a positive requested maximum. Neither side shortens an overlong lease. `UnknownUntilRejected()` and `Static()` are distinct choices, not timestamp sentinels.
+
+### Derive a registry login without interaction
+
+Declare a named input with `Requires: []credential.Slot{{Name: "cloud", Accepts: []string{"aws.sigv4/v1"}}}`. The host will supply only that authorized input, not its inventory. Slice 2 declares these issuers but never calls their `Issue` or `Renew`: input resolution is slice 3. No `IssueRequest.Input` method exists yet.
 
 ### Request a device-code sign-in
 
-Only the user-facing code and verification URI go to the host's trusted sign-in surface. The IdP's device polling code is issuer-private. `Prompt` acknowledges presentation, not completion of sign-in. Return a continuation rather than waiting in the start call.
-
-```go
-package deviceissuer
-
-import (
-    "context"
-    "time"
-
-    "github.com/omniviewdev/plugin-sdk/pkg/credential"
-    "github.com/omniviewdev/plugin-sdk/pkg/sdk"
-)
-
-type Challenge struct {
-    VerificationURI, UserCode string
-    DeviceCode []byte
-    Interval time.Duration
-}
-type IdP interface {
-    Begin(context.Context, string) (Challenge, error)
-    Poll(context.Context, []byte) (token []byte, expires time.Time, waiting bool, next time.Duration, err error)
-}
-
-func Register(p *sdk.Plugin, idp IdP) error {
-    issue := func(ctx context.Context, req credential.IssueRequest) (credential.IssueResult, error) {
-        handle := req.PendingHandle
-        if len(handle) == 0 {
-            if req.Silent { return nil, credential.ErrInteractionRequired }
-            c, err := idp.Begin(ctx, req.OperationID)
-            if err != nil { return nil, credential.ProviderError(err) }
-            _, err = req.Prompt(ctx, credential.DeviceCode{VerificationURI: c.VerificationURI, UserCode: c.UserCode})
-            if err != nil { return nil, err }
-            return credential.Pending{Handle: c.DeviceCode, RetryAfter: c.Interval}, nil
-        }
-        token, expires, waiting, next, err := idp.Poll(ctx, handle)
-        if err != nil { return nil, credential.ProviderError(err) }
-        if waiting { return credential.Pending{Handle: handle, RetryAfter: next}, nil }
-        return credential.Issued(credential.Bearer(token), credential.Until(expires)), nil
-    }
-    return credential.RegisterPlugin(p, credential.PluginOpts{Issuers: []credential.Issuer{{
-        ID: "device", Produces: "core.bearer/v1", Revocation: credential.TTLBound,
-        Interaction: []credential.PromptKind{credential.KindDeviceCode},
-        Discover: credential.OneCandidate("account", "api.example.test"), Issue: issue,
-    }}})
-}
-```
+Declare `Interaction: []credential.PromptKind{credential.KindDeviceCode}`. In the planned prompt protocol, only the verification URI and user-facing code reach the trusted sign-in surface; the issuer's device polling code remains private. Never start hidden sign-in in silent mode. Slice 2 advertises no prompt feature, has no `IssueRequest.Prompt`, and refuses issuance or renewal for an issuer with any declared interaction kind.
+A prompt reply acknowledges presentation of the challenge, not successful sign-in.
 
 ### Resume an approval without holding an RPC open
 
-The external service owns the approval. The host seals its opaque ticket, schedules the next call and returns it to the same issuer. Neither a plugin restart nor resuming the call should submit another approval. Use the host operation ID as the upstream idempotency key.
-
-```go
-package approvalissuer
-
-import (
-    "context"
-    "time"
-
-    "github.com/omniviewdev/plugin-sdk/pkg/credential"
-    "github.com/omniviewdev/plugin-sdk/pkg/sdk"
-)
-
-type Approver interface {
-    Submit(ctx context.Context, operationID string) (ticket []byte, next time.Duration, err error)
-    Check(context.Context, []byte) (token []byte, expires time.Time, approved bool, next time.Duration, err error)
-}
-
-func Register(p *sdk.Plugin, approver Approver) error {
-    issue := func(ctx context.Context, req credential.IssueRequest) (credential.IssueResult, error) {
-        if len(req.PendingHandle) == 0 {
-            if req.Silent { return nil, credential.ErrInteractionRequired }
-            ticket, next, err := approver.Submit(ctx, req.OperationID)
-            if err != nil { return nil, credential.ProviderError(err) }
-            return credential.Pending{Handle: ticket, RetryAfter: next}, nil
-        }
-        token, expires, approved, next, err := approver.Check(ctx, req.PendingHandle)
-        if err != nil { return nil, credential.ProviderError(err) } // Includes denial or an expired ticket.
-        if !approved { return credential.Pending{Handle: req.PendingHandle, RetryAfter: next}, nil }
-        return credential.Issued(credential.Bearer(token), credential.Until(expires)), nil
-    }
-    return credential.RegisterPlugin(p, credential.PluginOpts{Issuers: []credential.Issuer{{
-        ID: "approved-access", Produces: "core.bearer/v1", Revocation: credential.TTLBound,
-        Interaction: []credential.PromptKind{credential.KindApprovalPending},
-        Discover: credential.OneCandidate("approved-session", "api.example.test"), Issue: issue,
-    }}})
-}
-```
+An issuer can declare `KindApprovalPending`; the same slice-2 guard applies. When bound interaction is available, submit at most once with `IssueRequest.OperationID`, return `Pending{Handle: ticket, RetryAfter: next}`, and resume from `IssueRequest.PendingHandle`. The host seals the opaque handle to that operation and issuer. Returning `ErrInteractionRequired` asks for sign-in, not permission to sign in.
 
 ### Import a type and propose a connection
 
-This importer accepts one pasted `.netrc` stanza for a known registry. It refuses other hosts and formats. The base supplies required `username` and secret `password` fields; the subtype adds a fixed target. A draft key is local to one import. Only the host stores material, previews safe draft metadata and applies the binding after confirmation.
+Declare `Type{ID, Extends, Fields, Validate, Import, Describe}`. `Validate(ctx, Material) error` runs after schema validation, with base validation first. `Import(ctx, ImportRequest) (ImportResult, error)` and `Describe(ctx, Material) (Metadata, error)` are optional. The importer must reject unsupported forms; it must not execute a helper, follow an external secret path, start a connection or infer consent.
+Only the installed owner may declare a type in its namespace. `Describe`, `Issue`, `Renew` and `Import` check material against the declared schema, but do not run the native `Validate` callbacks. Structural success is not proof of a matching key pair, the right target, or an authorization grant.
+
+For example, an importer that has parsed and validated a `.netrc` stanza for one fixed registry can return:
 
 ```go
-package registrytype
-
-import (
-    "bytes"
-    "context"
-
-    "github.com/omniviewdev/plugin-sdk/pkg/credential"
-    "github.com/omniviewdev/plugin-sdk/pkg/sdk"
-)
-
-const typeID = "registry.robot-basic/v1"
-const host = "registry.example.test"
-
-func validate(_ context.Context, m credential.Material) error {
-    if string(m["registry"]) != host || !bytes.HasPrefix(m["username"], []byte("robot-")) ||
-        len(m["username"]) <= len("robot-") || len(m["password"]) == 0 {
-        return credential.ErrInvalidMaterial
-    }
-    return nil
-}
-
-func importStanza(ctx context.Context, req credential.ImportRequest) (credential.ImportResult, error) {
-    f := bytes.Fields(req.Document)
-    if len(f) != 6 || string(f[0]) != "machine" || string(f[1]) != host ||
-        string(f[2]) != "login" || string(f[4]) != "password" {
-        return credential.ImportResult{}, credential.ErrInvalidMaterial
-    }
-    m := credential.Basic(f[3], f[5])
-    m["registry"] = []byte(host)
-    if err := validate(ctx, m); err != nil { return credential.ImportResult{}, err }
-    return credential.ImportResult{
-        Credentials: []credential.CredentialDraft{{Key: "robot", Type: typeID, Label: "Registry robot", Material: m}},
-        Connections: []credential.ConnectionDraft{{Plugin: "images", Label: "Release registry",
-            Endpoint: "https://" + host, Slots: map[string]string{"registry": "robot"}}},
-    }, nil
-}
-
-func Register(p *sdk.Plugin) error {
-    return credential.RegisterPlugin(p, credential.PluginOpts{Types: []credential.Type{{
-        ID: typeID, Extends: "core.basic/v1", Validate: validate, Import: importStanza,
-        Fields: []credential.Field{{Name: "registry", Required: true, Format: "hostname"}},
-    }}})
-}
+m := credential.Basic(username, password)
+m["registry"] = []byte("registry.example.test") // a required field declared by the subtype
+return credential.ImportResult{
+    Credentials: []credential.CredentialDraft{{
+        Key: "robot", Metadata: credential.Metadata{Type: "registry.robot-basic/v1", IdentityLabel: "Registry robot"},
+        Material: m,
+    }},
+    Connections: []credential.ConnectionDraft{{
+        Plugin: "images", Label: "Release registry", Endpoint: "https://registry.example.test",
+        Slots: map[string]string{"registry": "robot"},
+    }},
+}, nil
 ```
 
-A Kubernetes importer could similarly split an inline kubeconfig into credential drafts and cluster connection drafts. Importing must not execute a helper, resolve an external secret path, start a connection or infer consent. Reject unsupported forms instead. Material returned to the trusted host by `Import` must never appear in the preview sent to UI code.
+A draft key is local to one import. Only the host stores material, previews reviewed metadata and applies the binding after confirmation. Never send the `ImportResult` itself to the UI.
 
 ## Wire
 
@@ -337,12 +223,15 @@ Version 1 uses this sequence for `credential`:
 2. The host checks the lifecycle capability snapshot for `credential`. Only if advertised does it dispense the matching transport and send the **metadata-only** `Negotiate`: exact credential version `1` and host-supported features. The plugin returns the same version and its features. Negotiate `credential.material.v1` and the relevant roles/operations, including callback and prompt support, before use in either direction. Do not append a trait to the existing [closed resource feature list][features].
 3. Install the new package's `CredentialBinding` beside lifecycle, as with activity. After bilateral advertisement, `ServeCredentials` starts a **separate** bounded host callback server using `NextId`/`AcceptAndServe`. Call `Bind(version, broker_id, channel_authenticated)` and check the exact echoed version. Bind once per process; close at retirement; retire on ambiguous acceptance. Do not reuse the activity or host-connections broker ID, grant or binding.
 4. The host sets `channel_authenticated` true only for mutually authenticated TLS with the intended plugin. Before accepting material, the SDK credential server independently reads `peer.FromContext(ctx)` and requires `credentials.TLSInfo` with a nonempty verified chain **before decoding**, as [`relatedUnary`][peercheck] does. Require both the positive bind indication and the verified peer; if either is absent or fails, exchange no material. This includes type/import calls and the brokered callback path.
+   Negotiation is process-scoped: a second raw connection can read metadata after the first negotiates. In slice 3, bind the positive indication to the intended authenticated peer process and channel; never open protected calls for every connection to a listener.
 5. The host sends source references for admitted connection/slot bindings on the credential service, not in resource requests. The SDK snapshots these into the local generation context when constructing a client. This requires explicit integration: [`startSlotLocked`][generation] creates a child of the controller context and copies a `Session`, not arbitrary start-RPC context values; [`startClient`][startctx] constructs the hook context. Installing a value only in an incoming gRPC interceptor would not work.
 6. Now a plugin may call the bound host service with an opaque scoped source, or the host may call a declared type or issuer operation. Discovery and binding are not permission to issue, disclose or prompt. Recheck authorization and binding revision at delivery, including after an upstream call.
 
 ### Version 1 package and contracts
 
-The descriptors in `omniview.sdk.credential.v1` are the wire contract. Slice 1 includes their generated Go messages and gRPC bindings; it does not register or serve the capability. The later `pkg/credential` author API does not require plugins to use generated messages directly.
+The descriptors in `omniview.sdk.credential.v1` are the wire contract. Slice 1 supplies generated messages, gRPC bindings and strict admission. Slice 2 registers the plugin service and supplies Go types for authors and hosts; neither needs to handle protobuf messages directly. `AttachSources` is unimplemented. No `CredentialBinding` or `CredentialHost` service is installed.
+
+Metadata-only programs import [`pkg/credential/protocol`](../pkg/credential/protocol) for `Version`, `Feature` and `Negotiate`. It has no gRPC codec or SDK registration dependency. The author/host package imports `pkg/sdk` and therefore links the same existing strict codec as the SDK; it changes no installation trigger or input policy for existing services.
 
 | Descriptor | Boundary |
 | --- | --- |
@@ -401,12 +290,16 @@ Expose these states as **credential status codes** associated with the binding. 
 
 1. **Separate storage from presentation.** Store long-lived material and sealed issuer state only in the host's protected store or with its issuer. Plaintext may reach the authorized issuer, type handler or consuming adapter only for its job. Never persist live material in connection data (public **or private**), settings, drafts for display, consumer-managed files or a second consumer cache. Limit its in-memory lifetime; revocation cannot recall bytes already disclosed to a process.
 2. **No secret egress to UI or observability.** No material, handles, provider responses, form answers or raw error text in UI return values, logs, error strings, events, traces, metrics, debug dumps or activity reports. Treat import documents as secret even before parsing. Use a trusted write-only host entry/prompt path for pasted input and MFA. Only the designated sign-in surface may render the short user-facing challenge; the device polling secret is never a display code. UI code gets safe metadata, status codes and host-authored text, never a read-back API for secrets.
+   Credential RPCs forward cancellation, deadlines and trace identity only, not the caller's selected connection, requester, resource key, baggage or application headers. Their SDK spans contain the RPC method, gRPC class and, when admitted, credential failure code. Never pass whole protected values to a logging sink or reflection-based serializer.
 3. **Admit errors, not sentences.** Only the credential service carries `CREDENTIAL_REQUIRED` (no eligible binding), `REAUTHENTICATION_REQUIRED` (sign-in required) or `ACCESS_REQUIRED` (grant/approval required). `CREDENTIAL_REQUIRED` must name the affected consumer slot or issuer input. The other two codes may omit the slot to refer to the operation's own issuer or credential. Admit the raw `CredentialFailure` from the status trailers and require a matching, domain-qualified `ErrorInfo`; use only the gRPC code if the details are absent, malformed or unrecognized. Preserve cancellation and deadlines. Do not put provider prose in a status or its details.
+   For plugin issuer calls, only that issuer's declared `Requires` inputs are in scope for a slot-specific failure. The plugin and host each discard the whole detail and keep only the gRPC class if an explicit slot is not declared for that call; neither may treat it as a slotless request about the issuer itself.
    If `SourceFor` or `Get` fails during `CreateClient`, map the first two codes to resource `UNAUTHORIZED` and the third to `FORBIDDEN`. Both are [reviewed resource codes][domainerror]; [`wireStatus`][statuscodec] maps them to gRPC `Unauthenticated` and `PermissionDenied`, respectively. The host correlates the resource failure with the precise credential-plane status for the same binding and start. No new resource error code, status detail or readiness phase is needed.
 4. **Bind to an authenticated principal.** Require mutually authenticated TLS on the primary and brokered channels with the intended peer/process. The host's bind indication and the credential server's own [peer TLS check][peercheck] are both required; neither can stand in for the other. Do not derive identity from caller-supplied plugin IDs, manifest strings, loopback location, diagnostic metadata or a broker ID alone. Do not downgrade to plaintext.
 5. **Authorize each use.** Check consumer process, slot, binding revision, type, target, policy/grant, parent dependencies, maximum TTL and interaction mode. Fence a result after upstream calls and at every watch delivery. Reject untrusted claim values or labels in UI metadata and do not copy material into either. A privilege tier is not an authorization input. Do not let an issuer select arbitrary inputs or a consumer use parent handles to retrieve upstream material.
 6. **Callbacks must be reentrant.** A host may be inside a plugin RPC when the same plugin calls `Get`. Its callback handler must need **no lock held by the host across that outbound call**. This includes connection load, profile save, watch refresh and start, and a plugin that is both issuer and consumer. Snapshot authorized state under a short lock, release before plugin calls, then fence before publishing. Do not require an already-started native client to authorize its own bootstrap. Discovery without a selected profile must not silently pick one ([`Controller.LoadConnections`][load]).
 7. **Bound interaction and invalidate honestly.** Require explicit interactive intent and trusted, constrained destinations. Validate HTTPS origins and loopback state/redirects; never open arbitrary plugin URLs or run pasted commands. Stop serving on revocation or target rejection; an `Observe` failure is unknown, not success. Keep all parent dependencies for invalidation and reauthorization. Cache state never proves that the external connection or lease is live.
+8. **Treat the host as the trust boundary.** The plugin SDK checks what an author's callback returns: declared types, material schemas, sizes, lease expiry and metadata-only discovery. It sanitizes callback errors before returning to middleware. A plugin's gRPC interceptors are its own code; rewriting the request or reply is the plugin choosing different data. The host independently admits the bytes it receives, checks the decoded result against its negotiated roles and pinned declarations, and refuses any mismatch. It does not rely on checks in the plugin process.
+   The host caps requests it sends and replies it accepts at 1 MiB; on the server, credential admission refuses requests larger than 1 MiB after receipt, so the existing 32 MiB server-wide receive limit bounds the frame buffered first. Credential methods do not use per-method server limits because of a separately tracked data race in the transport's per-method abort path.
 
 ## Compatibility and rollout order
 
@@ -426,7 +319,7 @@ Expose these states as **credential status codes** associated with the binding. 
 Each slice is one reviewed pull request, in this order. Do not tag a release until slice 4 is in.
 
 1. **Implemented:** the [proto package and generated bindings](#version-1-package-and-contracts), strict wire admission, and exact version and feature negotiation. No capability registration or service wiring is part of this slice.
-2. Add the `pkg/credential` author API and the plugin-side server for types and issuers.
+2. **Implemented:** the [`pkg/credential` author API](../pkg/credential), plugin-side type/issuer handlers, matching host client and `credential` capability vocabulary. A host can negotiate, pin declarations to the installed owner and discover candidates. Production cannot validate, describe, import, issue, renew, revoke or observe: these methods reject before decoding until the authenticated callback bind can open the gate. A plugin that does not register the capability does not advertise it.
 3. Bind the host callback, add `Source` and `SourceFor`, and attach source references per generation in the resource controller.
 4. Ship the standard-library HTTP adapter and the public `credentialtest` harness.
 5. Implement the host outside this repository.
@@ -456,7 +349,7 @@ Ship a public `credentialtest` harness: a fake host using the real admission/cac
 
 ## Decisions for version 1 and what stays open
 
-- **Canonical types:** The [seven core schemas](#model-and-terms) are the closed v1 set; the shipping SDK fixes their fields and formats. No automatic OAuth token-set projection to bearer.
+- **Canonical types:** The [seven core schemas](#model-and-terms) fix the v1 field names and formats. No automatic OAuth token-set projection to bearer.
 - **Privilege tier:** An issuer may declare an ordinal in its own named scale. Use it for display and for ordering candidates within that issuer and scale, never for authorization.
 - **Discovery:** `Discover` is a bounded pull, with no discovery watch. `Source.Watch` is for replacements of an authorized lease.
 - **Manifest and refusal:** Add only the `credential` capability name, no new manifest block. Release the host first, negotiate at runtime and fail an unnegotiated required slot with `CREDENTIAL_REQUIRED`.

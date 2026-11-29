@@ -55,7 +55,7 @@ func (m *PluginMeta) HasUICapabilities() bool {
 
 // HasBackendCapabilities checks if the plugin has any backend capabilities.
 func (m *PluginMeta) HasBackendCapabilities() bool {
-	caps := []string{"resource", "exec", "networker", "settings", "log", "metric", "tools"}
+	caps := []string{"resource", "exec", "networker", "settings", "log", "metric", "tools", "credential"}
 
 	for _, capability := range m.Capabilities {
 		if slices.Contains(caps, capability) {
