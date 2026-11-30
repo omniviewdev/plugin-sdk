@@ -1,0 +1,123 @@
+package credentialtest
+
+import (
+	"time"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
+)
+
+// Option adjusts one Mount. Supply each kind at most once. A malformed or conflicting option
+// fails the test at Mount with a message naming the problem. The zero Option is invalid.
+type Option struct{ apply func(*mountConfig) }
+
+type mountConfig struct {
+	clock    *timeutil.FakeClock
+	start    time.Time
+	startSet bool
+	err      string // The first problem found. Fixed text, never caller data.
+}
+
+func (c *mountConfig) fail(msg string) {
+	if c.err == "" {
+		c.err = msg
+	}
+}
+
+// The mounted clock accepts instants from minYear through maxYear-1 (UTC). The range is far wider
+// than any credential lifetime. It keeps the clock exact: the fake clock moves by at most about
+// 292 years per step, a start reached in several steps is verified, never approximated, and the
+// peers' certificates stay encodable.
+const (
+	minYear       = 1000
+	maxYear       = 9000
+	clockProbes   = 1000 // Reads which must all agree before a clock counts as frozen.
+	maxClockSteps = 32   // 32 steps of about 292 years cover the whole supported range.
+)
+
+func supported(at time.Time) bool {
+	year := at.UTC().Year()
+	return year >= minYear && year < maxYear
+}
+
+// frozen reports whether clock holds still. A zero-value FakeClock and NewInstantFakeClock follow
+// the wall clock, so successive reads differ; a frozen clock returns the same instant every time.
+func frozen(clock *timeutil.FakeClock) bool {
+	first := clock.Now()
+	for range clockProbes {
+		if !clock.Now().Equal(first) {
+			return false
+		}
+	}
+	return true
+}
+
+// WithClock mounts both peers on clock instead of a clock the harness owns. Give the same clock to
+// an issuer under test so its expiry calculations follow Harness.Advance. The clock must be an
+// initialised, frozen fake clock (timeutil.NewFakeClock): a nil, zero-value or instant
+// (timeutil.NewInstantFakeClock) clock follows the wall clock, so Mount fails the test instead of
+// accepting it. Move the clock only through Harness.Advance: replacements and expiries scripted
+// for the new time run only there, and time must never move backwards. The mount does not take
+// ownership of the clock, and one clock must not be shared by two mounts (each Advance would move
+// the other's time). WithClock cannot be combined with WithStartTime.
+func WithClock(clock *timeutil.FakeClock) Option {
+	return Option{func(c *mountConfig) {
+		switch {
+		case clock == nil:
+			c.fail("credentialtest: WithClock needs a clock, not nil")
+		case c.clock != nil:
+			c.fail("credentialtest: WithClock was given twice")
+		case c.startSet:
+			c.fail("credentialtest: WithClock and WithStartTime cannot be combined")
+		case !frozen(clock):
+			c.fail("credentialtest: WithClock needs an initialised frozen clock (timeutil.NewFakeClock); " +
+				"a zero-value or instant clock follows the wall clock")
+		case !supported(clock.Now()):
+			c.fail("credentialtest: WithClock reads an instant outside the supported years 1000 through 8999")
+		default:
+			c.clock = clock
+		}
+	}}
+}
+
+// WithStartTime starts the harness-owned clock at exactly the given instant instead of the
+// wall-clock instant of Mount. The clock stays frozen there until Advance. It accepts years 1000
+// through 8999 (UTC); Mount fails the test for any other instant, including the zero time, rather
+// than starting somewhere else. It cannot be combined with WithClock.
+func WithStartTime(at time.Time) Option {
+	return Option{func(c *mountConfig) {
+		switch {
+		case at.IsZero():
+			c.fail("credentialtest: WithStartTime needs a non-zero time")
+		case !supported(at):
+			c.fail("credentialtest: WithStartTime is outside the supported years 1000 through 8999")
+		case c.startSet:
+			c.fail("credentialtest: WithStartTime was given twice")
+		case c.clock != nil:
+			c.fail("credentialtest: WithClock and WithStartTime cannot be combined")
+		default:
+			c.start, c.startSet = at, true
+		}
+	}}
+}
+
+// frozenClock returns the caller's clock, or a new frozen one started at exactly the requested
+// instant (the wall-clock instant of the call by default). It reports false only if the instant
+// could not be reached exactly, which the supported range rules out.
+func (c *mountConfig) frozenClock() (*timeutil.FakeClock, bool) {
+	if c.clock != nil {
+		return c.clock, true
+	}
+	start := c.start
+	if !c.startSet {
+		start = time.Now()
+	}
+	clock := timeutil.NewFakeClock() // Anchored at a fixed date; move it to the requested instant.
+	for range maxClockSteps {
+		step := start.Sub(clock.Now()) // Saturates beyond about 292 years; the next step continues.
+		if step == 0 {
+			break
+		}
+		clock.Advance(step)
+	}
+	return clock, clock.Now().Equal(start)
+}

@@ -41,6 +41,15 @@ type Source interface {
 
 // SourceError classifies a local source lookup or lifetime failure. It carries
 // no rejected name, reference, peer text or material. Match with errors.Is.
+//
+// A source can permanently lose its authority in two ways, and the caller sees
+// a different error for each. Removal of its profile or a rebind retires the
+// generation: Get, Invalidate, Watch and an open HTTP response then fail with
+// ErrSourceRetired. Loss of the authenticated bind itself (the host retiring
+// the pair, or either original transport ending) is not ErrSourceRetired:
+// those calls fail with a gRPC Unauthenticated status, which errors.Is does
+// not match to this type; use status.Code. Neither failure is retryable on
+// the same source.
 type SourceError uint8
 
 const (
@@ -48,7 +57,8 @@ const (
 	ErrNoSourceContext SourceError = iota + 1
 	// ErrUnknownSlot means the name is not a declared consumer slot or issuer input.
 	ErrUnknownSlot
-	// ErrSourceRetired means this generation or binding can no longer serve the caller.
+	// ErrSourceRetired means this source's generation was retired by removal of its profile or a
+	// rebind. Loss of the authenticated bind is reported as Unauthenticated instead.
 	ErrSourceRetired
 	// ErrLeaseExpired means a finite lease reached its expiry before local delivery.
 	ErrLeaseExpired
