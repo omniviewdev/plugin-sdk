@@ -52,6 +52,8 @@ type Manager struct {
 	features    []protocol.Feature
 	schemas     map[string]*materialSchema
 	issuerDecls map[string]*pb.Issuer
+	sources     *sourceStore
+	binding     pluginBinding
 }
 
 // NewManager validates declarations against the installed plugin ID. It does
@@ -190,7 +192,7 @@ func compileInventory(owner string, inventory *pb.Inventory, local *PluginOpts) 
 		}
 	}
 	typeDecls, issuerDecls := inventory.GetTypes(), inventory.GetIssuers()
-	const declarationFeatures = 4 // Material plus the three v1 declaration roles.
+	const declarationFeatures = 6 // Material, callback, three roles and optional prompts.
 	m := &Manager{
 		inventory:   inventory,
 		types:       make(map[string]Type, len(typeDecls)),
@@ -207,7 +209,9 @@ func compileInventory(owner string, inventory *pb.Inventory, local *PluginOpts) 
 		}
 		m.types[t.ID] = t
 	}
+	var prompts bool
 	for i, d := range issuerDecls {
+		prompts = prompts || len(d.GetInteractionKinds()) != 0
 		issuer := Issuer{
 			ID:          d.GetId(),
 			Produces:    d.GetProduces(),
@@ -225,12 +229,15 @@ func compileInventory(owner string, inventory *pb.Inventory, local *PluginOpts) 
 	if err := m.compileSchemas(); err != nil {
 		return nil, err
 	}
-	// Lexical order, like Negotiate. Input and interaction declarations do not
-	// imply that this slice implements the callback or prompt protocols.
+	// Predict the exact advertisement from the same pinned declarations on both sides.
+	m.features = append(m.features, protocol.FeatureHostCallback)
 	if len(m.issuers) != 0 {
 		m.features = append(m.features, protocol.FeatureIssuers)
 	}
 	m.features = append(m.features, protocol.FeatureMaterial)
+	if prompts {
+		m.features = append(m.features, protocol.FeaturePrompt)
+	}
 	if len(inventory.GetSlots()) != 0 {
 		m.features = append(m.features, protocol.FeatureSlots)
 	}

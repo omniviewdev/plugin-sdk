@@ -37,7 +37,8 @@ func TestCredentialImportGraph(t *testing.T) {
 	}
 	for dep := range strings.FieldsSeq(string(deps)) {
 		switch dep {
-		case "github.com/omniviewdev/plugin-sdk/pkg/sdk", "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin":
+		case "github.com/omniviewdev/plugin-sdk/pkg/sdk", "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin",
+			"github.com/omniviewdev/plugin-sdk/internal/credentialwire/channel", "google.golang.org/grpc":
 			t.Fatalf("negotiation imports %s", dep)
 		}
 	}

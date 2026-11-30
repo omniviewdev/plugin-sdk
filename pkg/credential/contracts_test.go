@@ -273,7 +273,7 @@ func requireCanaryRedacted(t *testing.T, values ...any) {
 	}
 }
 
-func TestIssuerInputsAndInteractionFailClosed(t *testing.T) {
+func TestIssuerInputsAndInteractionRequireNegotiatedCallbacks(t *testing.T) {
 	clock := timeutil.NewFakeClock()
 	for _, mode := range []string{"input", "interaction"} {
 		t.Run(mode, func(t *testing.T) {
@@ -292,17 +292,38 @@ func TestIssuerInputsAndInteractionFailClosed(t *testing.T) {
 				calls.Add(1)
 				return nil, errors.New(canary)
 			}
-			f := newFixture(t, clock, opts, fixtureConfig{bound: true})
-			d := handshake(t, f.client)
+			f := newBrokerFixture(t, clock, opts)
+			ctx := t.Context()
+			roles := []protocol.Feature{protocol.FeatureMaterial, protocol.FeatureIssuers}
+			want := codes.Unauthenticated // Without host callbacks even the bind is unavailable.
+			if mode == "interaction" {
+				roles = append(roles, protocol.FeatureHostCallback)
+				want = codes.FailedPrecondition // The bind alone cannot enable prompts.
+			}
+			_, err := f.client.Negotiate(ctx, roles)
+			require.NoError(t, err)
+			d, err := f.client.Declarations(ctx, fixtureOwner)
+			require.NoError(t, err)
 			require.Equal(t, opts.Issuers[0].Requires, d.Issuers[0].Requires)
 			require.Equal(t, opts.Issuers[0].Interaction, d.Issuers[0].Interaction)
-			_, err := f.wire.Issue(t.Context(), &pb.IssueRequest{
+			stop, bindErr := f.client.ServeCredentials(ctx, rejectCallbacks{})
+			if mode == "interaction" {
+				require.NoError(t, bindErr)
+				t.Cleanup(stop)
+			} else {
+				require.Error(t, bindErr)
+			}
+			_, err = f.client.Issue(ctx, testIssue())
+			require.Equal(t, want, status.Code(err))
+			_, err = f.client.Renew(ctx, testOperation())
+			require.Equal(t, want, status.Code(err))
+			_, err = f.wire.Issue(ctx, &pb.IssueRequest{
 				Version: protocol.Version, IssuerId: fixtureIssuer, CandidateKey: "candidate", OperationId: "attempt",
 			})
-			require.Equal(t, codes.FailedPrecondition, status.Code(err))
+			require.Equal(t, want, status.Code(err))
 			require.Empty(t, status.Convert(err).Message())
 			_, err = f.wire.Renew(t.Context(), toOperation(testOperation()))
-			require.Equal(t, codes.FailedPrecondition, status.Code(err))
+			require.Equal(t, want, status.Code(err))
 			require.Zero(t, calls.Load())
 		})
 	}
@@ -448,7 +469,7 @@ func TestServerNegotiationCommitsOnlyTheReceivedIntersection(t *testing.T) {
 
 func TestMutualRoleRequired(t *testing.T) {
 	clock := timeutil.NewFakeClock()
-	f := newFixture(t, clock, testOpts(clock), fixtureConfig{bound: true})
+	f := newFixture(t, clock, testOpts(clock), fixtureConfig{})
 	_, err := f.client.Negotiate(t.Context(), []protocol.Feature{protocol.FeatureMaterial, protocol.FeatureSlots})
 	require.NoError(t, err)
 	_, err = f.client.Declarations(t.Context(), fixtureOwner)

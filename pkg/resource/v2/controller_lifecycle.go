@@ -336,6 +336,9 @@ func (c *Controller[T]) startSlotLocked(
 	session, _ := SessionFromContext(ctx)
 	session.Connection = nil
 	s.ctx = WithSession(s.ctx, session)
+	if c.credentials != nil {
+		s.credentials = c.credentials.SnapshotCredentialSources(s.ctx, connection.ID)
+	}
 	c.clients[connection.ID] = s
 	delete(c.failedStarts, connection.ID)
 	return s, true, nil
@@ -534,6 +537,11 @@ func (c *Controller[T]) Close() error {
 		c.mu.Lock()
 		c.closed = true
 		c.cancel()
+		if c.credentials != nil {
+			for id := range c.connections {
+				c.credentials.RetireCredentialSources(id)
+			}
+		}
 		slots := make([]*clientSlot[T], 0, len(c.clients))
 		for _, s := range c.clients {
 			c.metadataStopLocked(s)

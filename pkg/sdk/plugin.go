@@ -2,6 +2,7 @@ package sdk
 
 import (
 	"context"
+	"io"
 	"maps"
 	"math"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
 
+	credchannel "github.com/omniviewdev/plugin-sdk/internal/credentialwire/channel"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 
@@ -22,6 +24,7 @@ import (
 	rp "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/state"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostconnections"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/lifecycle"
@@ -183,7 +186,23 @@ func (p *Plugin) RegisterCapability(capability string, registration plugin.Plugi
 	}); ok {
 		consumer.BindHostConnections(p.hostConnections)
 	}
+	// Registration is replaceable before Serve. Detach the old pair even
+	// when its successor is not a managed resource or consumes no slots.
+	type credentialConsumer interface{ BindCredentialSources(resourcev2.Provider) }
+	pairChanged := capability == "resource" || capability == "credential"
+	if pairChanged && p.pluginMap[capability] != nil {
+		if old, ok := p.pluginMap["credential"].(credentialConsumer); ok {
+			old.BindCredentialSources(nil)
+		}
+	}
 	p.pluginMap[capability] = registration
+	if pairChanged {
+		resource, managed := p.pluginMap["resource"].(*rp.GRPCPlugin)
+		sources, consumes := p.pluginMap["credential"].(credentialConsumer)
+		if managed && consumes {
+			sources.BindCredentialSources(resource.Impl)
+		}
+	}
 	p.bindConnectionContexts()
 }
 
@@ -273,6 +292,9 @@ func (p *Plugin) Serve() {
 	}
 	defer p.hostConnections.Close()
 	defer p.activities.Close()
+	if binding, ok := p.pluginMap[types.CapabilityCredential.String()].(io.Closer); ok {
+		defer binding.Close()
+	}
 	defer p.profiler.Close()
 
 	telemetryProvider, err := telemetry.InitFromEnv()
@@ -295,9 +317,16 @@ func (p *Plugin) Serve() {
 			p.effectiveProtocolVersion(): p.pluginMap,
 		},
 		GRPCServer: func(opts []grpc.ServerOption) *grpc.Server {
-			return GRPCServerFactoryWithLogger(p.Log, opts)
+			return GRPCServerFactoryWithLogger(p.Log, p.credentialServerOptions(opts))
 		},
 	})
+}
+
+func (p *Plugin) credentialServerOptions(opts []grpc.ServerOption) []grpc.ServerOption {
+	if p.pluginMap[types.CapabilityCredential.String()] == nil {
+		return opts
+	}
+	return append(opts, grpc.StatsHandler(credchannel.ConnectionObserver{}))
 }
 
 // registerLifecycle auto-registers the PluginLifecycle gRPC service.

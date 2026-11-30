@@ -225,7 +225,12 @@ func (c *Controller[T]) acquire(
 	}()
 	span := trace.SpanFromContext(spanCtx)
 	span.AddEvent("create_client")
-	res.client, res.err = c.cfg.Lifecycle.CreateClient(ctx, connection)
+	var hookCtx context.Context = ctx
+	if s.credentials != nil {
+		deadline, _ := spanCtx.Deadline()
+		hookCtx = s.credentials(ctx, deadline)
+	}
+	res.client, res.err = c.cfg.Lifecycle.CreateClient(hookCtx, connection)
 	if res.err == nil && res.client == nil {
 		res.err = NewError("INTERNAL", "CreateClient returned a nil client.")
 	}
@@ -238,7 +243,10 @@ func (c *Controller[T]) acquire(
 	}
 	if res.err == nil && c.cfg.Lifecycle.OnStart != nil {
 		span.AddEvent("on_start")
-		res.err = c.cfg.Lifecycle.OnStart(ctx, connection, res.client)
+		res.err = c.cfg.Lifecycle.OnStart(hookCtx, connection, res.client)
+	}
+	if res.err != nil && s.credentials != nil {
+		res.err = c.credentials.CredentialStartError(res.err)
 	}
 	if res.err == nil {
 		res.err = s.ctx.Err()

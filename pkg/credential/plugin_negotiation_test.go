@@ -102,6 +102,19 @@ func TestHostNegotiatesOnlyTheKnownIntersection(t *testing.T) {
 	require.Zero(t, peer.discoveries.Load())
 }
 
+func TestPromptAdvertisementNeedsPinnedInteractionDeclaration(t *testing.T) {
+	offer := []protocol.Feature{protocol.FeatureMaterial, protocol.FeatureHostCallback, protocol.FeaturePrompt}
+	peer := negotiationProbe{reply: &pb.Features{Version: protocol.Version, Features: offered(offer)}}
+	peer.replace.Store(true)
+	client := negotiationClient(t, peer.intercept)
+	agreed, err := client.Negotiate(t.Context(), offer)
+	require.NoError(t, err)
+	require.ElementsMatch(t, offer, agreed)
+	_, err = client.Declarations(t.Context(), fixtureOwner)
+	require.Equal(t, codes.DataLoss, status.Code(err), "no issuer in this inventory declared interaction")
+	requireDiscoveryClosed(t, client)
+}
+
 func TestHostRefusedReofferRetiresAgreementAndPin(t *testing.T) {
 	all := testRoles()
 	frame := func(roles ...protocol.Feature) *pb.Features {
@@ -110,7 +123,7 @@ func TestHostRefusedReofferRetiresAgreementAndPin(t *testing.T) {
 	wrongVersion := frame(all...)
 	wrongVersion.Version++
 	materialOnly := []protocol.Feature{protocol.FeatureMaterial}
-	unimplemented := []protocol.Feature{protocol.FeatureMaterial, protocol.FeaturePrompt}
+	unimplemented := []protocol.Feature{protocol.FeatureMaterial, "credential.future.v1"}
 	denied := rp.CredentialRPCError(&pb.CredentialFailure{Code: cw.AccessRequired})
 	for _, tc := range []struct {
 		name  string
@@ -208,7 +221,7 @@ func TestRefusalRetiresInFlightHostNegotiationAndDeclarations(t *testing.T) {
 		}
 	}
 	hold.Store(false)
-	_, err = client.Negotiate(ctx, []protocol.Feature{protocol.FeaturePrompt})
+	_, err = client.Negotiate(ctx, []protocol.Feature{"credential.future.v1"})
 	require.Equal(t, codes.InvalidArgument, status.Code(err))
 	requireAgreementClosed(t, client)
 	_, err = client.Negotiate(ctx, testRoles()) // Same roles, but neither old reply belongs to this agreement.
@@ -266,7 +279,7 @@ func TestInFlightHostFailureCannotBorrowLaterInventory(t *testing.T) {
 	handshake(t, client)
 	wire := client.rpc
 	client.rpc = beforeDiscover{wire, func() {
-		_, refuse := client.Negotiate(ctx, []protocol.Feature{protocol.FeaturePrompt})
+		_, refuse := client.Negotiate(ctx, []protocol.Feature{"credential.future.v1"})
 		require.Equal(t, codes.InvalidArgument, status.Code(refuse))
 		useRevised.Store(true)
 		handshake(t, client)

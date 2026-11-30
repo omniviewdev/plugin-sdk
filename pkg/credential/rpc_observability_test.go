@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -22,6 +23,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
+	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/log/logtest"
 	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
@@ -37,8 +39,10 @@ import (
 type rpcMetrics struct {
 	noop.MeterProvider
 	mu      sync.Mutex
-	records []string
+	records []rpcMetricRecord
 }
+
+type rpcMetricRecord struct{ service, method, attributes string }
 
 func (m *rpcMetrics) Meter(name string, opts ...metric.MeterOption) metric.Meter {
 	return durationMeter{Meter: m.MeterProvider.Meter(name, opts...), metrics: m}
@@ -67,10 +71,13 @@ func (h durationHistogram) Record(_ context.Context, _ float64, opts ...metric.R
 	attrs := metric.NewRecordConfig(opts).Attributes()
 	h.metrics.mu.Lock()
 	defer h.metrics.mu.Unlock()
-	h.metrics.records = append(h.metrics.records, h.name+":"+fmt.Sprint(attrs.ToSlice()))
+	service, _ := attrs.Value(attribute.Key("rpc.service"))
+	method, _ := attrs.Value(attribute.Key("rpc.method"))
+	record := rpcMetricRecord{service.AsString(), method.AsString(), h.name + ":" + fmt.Sprint(attrs.ToSlice())}
+	h.metrics.records = append(h.metrics.records, record)
 }
 
-func (m *rpcMetrics) snapshot() []string {
+func (m *rpcMetrics) snapshot() []rpcMetricRecord {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return slices.Clone(m.records)
@@ -143,7 +150,8 @@ func TestForeignPeerCannotSendProseToHostTelemetry(t *testing.T) {
 	}
 	require.Len(t, headers.Get(traceparent), 1)
 	require.NotContains(t, fmt.Sprint(headers), canary)
-	assertDiscoverTelemetry(t, obs, []trace.SpanKind{trace.SpanKindClient}, codes.Unavailable, "")
+	assertCredentialTelemetry(t, obs, credentialService+"Discover",
+		[]trace.SpanKind{trace.SpanKindClient}, codes.Unavailable, "")
 }
 
 func TestCredentialServerTelemetryUsesOnlyAdmittedCodes(t *testing.T) {
@@ -159,17 +167,19 @@ func TestCredentialServerTelemetryUsesOnlyAdmittedCodes(t *testing.T) {
 	require.ErrorIs(t, err, ErrAccessRequired)
 	require.Empty(t, status.Convert(err).Message())
 	require.NotContains(t, err.Error(), canary)
-	assertDiscoverTelemetry(t, obs, []trace.SpanKind{trace.SpanKindClient, trace.SpanKindServer},
-		codes.PermissionDenied, ErrAccessRequired.Error())
+	assertCredentialTelemetry(t, obs, credentialService+"Discover",
+		[]trace.SpanKind{trace.SpanKindClient, trace.SpanKindServer}, codes.PermissionDenied, ErrAccessRequired.Error())
 	require.Contains(t, fmt.Sprint(obs.sink.Records()), "rpc call completed with error")
 }
 
-func assertDiscoverTelemetry(t *testing.T, obs rpcRecorder, expected []trace.SpanKind, code codes.Code, reason string) {
+func assertCredentialTelemetry(t *testing.T, obs rpcRecorder, name string, expected []trace.SpanKind,
+	code codes.Code, reason string,
+) {
 	t.Helper()
 	var found []trace.SpanKind
 	for _, s := range obs.spans.GetSpans() {
 		require.NotContains(t, fmt.Sprint(s.Name, s.Status, s.Events, s.Attributes), canary)
-		if s.Name != credentialService+"Discover" {
+		if s.Name != name {
 			continue
 		}
 		found = append(found, s.SpanKind)
@@ -183,7 +193,13 @@ func assertDiscoverTelemetry(t *testing.T, obs rpcRecorder, expected []trace.Spa
 		require.ElementsMatch(t, want, s.Attributes)
 	}
 	require.ElementsMatch(t, expected, found)
-	require.Empty(t, obs.metrics.snapshot(), "generic credential stats must be filtered before recording")
+	for _, record := range obs.metrics.snapshot() {
+		credentialMethod := strings.HasPrefix(strings.TrimPrefix(record.method, "/"), cw.Namespace+".") ||
+			strings.HasPrefix(record.service, cw.Namespace+".")
+		require.False(t, credentialMethod, "credential method recorded by generic instrument: %s/%s",
+			record.service, record.method)
+		require.NotContains(t, record.attributes, canary)
+	}
 	records := obs.sink.Records()
 	require.NotEmpty(t, records)
 	require.NotContains(t, fmt.Sprint(records), canary)
@@ -214,20 +230,29 @@ type spanShape struct {
 
 func TestToolsSpansAndAmbientContextAreUnchanged(t *testing.T) {
 	var baseline []spanShape
-	for _, sdkFilter := range []bool{false, true} {
+	var ordinary []rpcMetricRecord
+	for _, mode := range []struct{ sdkFilter, observer bool }{{false, false}, {true, false}, {true, true}} {
 		obs := installRPCRecorder(t)
-		shapes := recordToolsCall(t, obs, sdkFilter)
+		shapes := recordToolsCall(t, obs, mode.sdkFilter, mode.observer)
 		require.Len(t, shapes, 2)
-		require.NotEmpty(t, obs.metrics.snapshot(), "duration recorder must actually receive unfiltered RPC metrics")
-		if !sdkFilter {
+		metrics := obs.metrics.snapshot()
+		require.True(t, slices.ContainsFunc(metrics, func(r rpcMetricRecord) bool {
+			return strings.HasSuffix(r.method, "ListTools")
+		}), "the unfiltered RPC must produce a duration with its method")
+		if !mode.sdkFilter {
 			baseline = shapes
 		} else {
 			require.ElementsMatch(t, baseline, shapes, "existing Tools client and server span names and attributes")
+			if mode.observer {
+				require.ElementsMatch(t, ordinary, metrics, "the credential option must neither add nor change Tools metrics")
+			} else {
+				ordinary = metrics
+			}
 		}
 	}
 }
 
-func recordToolsCall(t *testing.T, obs rpcRecorder, sdkFilter bool) []spanShape {
+func recordToolsCall(t *testing.T, obs rpcRecorder, sdkFilter, observer bool) []spanShape {
 	t.Helper()
 	transport := testTLS(t, timeutil.NewFakeClock())
 	var server *grpc.Server
@@ -240,6 +265,9 @@ func recordToolsCall(t *testing.T, obs rpcRecorder, sdkFilter bool) []spanShape 
 		server = grpc.NewServer(grpc.Creds(transport), grpc.StatsHandler(otelgrpc.NewServerHandler()))
 		dial = []grpc.DialOption{grpc.WithStatsHandler(otelgrpc.NewClientHandler())}
 	}
+	if observer {
+		dial = append(dial, new(Plugin).GRPCDialOption())
+	}
 	peer := toolsProbe{received: make(chan *types.PluginContext, 1)}
 	toolspb.RegisterToolsPluginServer(server, peer)
 	conn := connectFixture(t, server, transport, dial)
@@ -249,7 +277,7 @@ func recordToolsCall(t *testing.T, obs rpcRecorder, sdkFilter bool) []spanShape 
 	})
 	require.NoError(t, err)
 	server.GracefulStop() // Wait for server End stats, not a duration-based verdict.
-	pc := <-peer.received
+	pc := awaitValue(t, peer.received, "ordinary Tools context")
 	if sdkFilter {
 		require.NotNil(t, pc)
 		require.Equal(t, canary, pc.Connection.ID)

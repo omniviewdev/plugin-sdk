@@ -56,7 +56,7 @@ The [quickstart](quickstart.md) walks through these files and their expected out
 Most authors should start with the guides above. Use these when working on host integration or reviewing the candidate API:
 
 - [Advanced resource contracts](resource-v2-contracts.md): admission, mutable ownership, utility lifetimes, and transport bounds.
-- [Credential capability design](credentials-proposal.md): accepted version 1 design for host-managed credential issuance, binding and delivery; not yet implemented.
+- [Credential capability](credentials-proposal.md): version 1 declarations, authenticated bind, live sources, issuer inputs and host integration requirements.
 - [Provider-neutral conformance](provider-neutral-conformance.md): executable boundary coverage and its limits.
 - [Specification and acceptance review](resource-v2-spec-review.md): current contract choices, historical review context, and dated verification receipts.
 - [MCP integration landing plan](mcp-v2-integration-plan.md): source-linked SDK, host, and Kubernetes work catalog and evidence; not release approval.

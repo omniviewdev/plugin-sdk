@@ -211,6 +211,15 @@ func (c *Controller[T]) applyInventory(
 		err = NewError("CANCELLED", "Provider is closed.")
 	}
 	if err == nil {
+		// Teardown retires native clients even on failure. Their attachment,
+		// however, belongs to the desired profile, which changes only here.
+		if c.credentials != nil {
+			for _, id := range changed {
+				if _, existed := c.connections[id]; existed {
+					c.credentials.RetireCredentialSources(id)
+				}
+			}
+		}
 		previousIDs := make(map[string]bool, len(c.connections))
 		nextIDs := make(map[string]bool, len(effective))
 		for id := range c.connections {

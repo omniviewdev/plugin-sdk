@@ -44,6 +44,7 @@ type Controller[ClientT any] struct {
 	disabled          map[string]struct{}
 	changing          map[string]bool
 	clients           map[string]*clientSlot[ClientT]
+	credentials       CredentialGenerationProvider
 	// relatedReaders holds physical native reads, not merely live RPCs. A
 	// canceled handler keeps its window's slot until native work returns.
 	relatedReaders map[string]struct{}
@@ -72,6 +73,45 @@ type clientSlot[T any] struct {
 	destroy      sync.Once
 	destroyErr   error
 	catalogNonce [32]byte
+	credentials  func(context.Context, time.Time) context.Context
+}
+
+// CredentialGenerationProvider is for internal SDK registration only. Snapshot
+// and retirement run under the registry lock: they must only access local state,
+// never call the host, run a native callback or reenter the controller.
+type CredentialGenerationProvider interface {
+	// Snapshot the binding at generation creation. Decorate the acquisition
+	// context later, with the initiating caller's deadline (zero if absent).
+	SnapshotCredentialSources(context.Context, string) func(context.Context, time.Time) context.Context
+	// Retire sources when their configured profile changes or disappears.
+	RetireCredentialSources(string)
+	// Map credential failures leaving native hooks to reviewed resource classes.
+	CredentialStartError(error) error
+}
+
+// BindCredentialGenerationProvider is for internal SDK registration only.
+// Install the optional hook before serving; pass nil to unregister it. The
+// returned publisher shares the generation registry lock and must only update
+// local SDK state. A controller without managed clients installs no hook.
+func (c *Controller[T]) BindCredentialGenerationProvider(
+	provider CredentialGenerationProvider,
+) func(string, func()) bool {
+	if c.cfg.Lifecycle == nil {
+		return nil
+	}
+	c.credentials = provider
+	if provider == nil {
+		return nil
+	}
+	return func(id string, publish func()) bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if _, ok := c.connections[id]; !ok || c.closed || c.changing[id] {
+			return false
+		}
+		publish()
+		return true
+	}
 }
 
 // NewController constructs the optional controller without starting connections.

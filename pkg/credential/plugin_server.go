@@ -55,6 +55,9 @@ func (s *pluginServer) Describe(ctx context.Context, r *pb.TypedMaterial) (*pb.D
 	if s.manager.checkMaterial(id, m) != nil {
 		return nil, ErrInvalidMaterial
 	}
+	if err := checkProtectedDispatch(ctx); err != nil {
+		return nil, err
+	}
 	meta, err := typ.Describe(ctx, m)
 	if err != nil {
 		return nil, err
@@ -73,7 +76,11 @@ func (s *pluginServer) Import(ctx context.Context, r *pb.ImportRequest) (*pb.Imp
 	if typ.Import == nil {
 		return nil, classError(codes.Unimplemented)
 	}
-	result, err := typ.Import(ctx, ImportRequest{Type: typ.ID, Document: r.GetDocument()})
+	req := ImportRequest{Type: typ.ID, Document: r.GetDocument()}
+	if err := checkProtectedDispatch(ctx); err != nil {
+		return nil, err
+	}
+	result, err := typ.Import(ctx, req)
 	if err != nil {
 		return nil, err
 	}
@@ -123,25 +130,26 @@ func (s *pluginServer) Issue(ctx context.Context, r *pb.IssueRequest) (*pb.Issue
 	if d == nil {
 		return nil, classError(codes.NotFound)
 	}
-	if issuerNeedsHost(d) {
-		return nil, classError(codes.FailedPrecondition)
-	}
 	ttl, ok := readDuration(r.GetMaxTtl())
-	if !ok || len(r.GetInputs()) != 0 || len(r.GetProtectedPromptAnswer()) != 0 {
+	if !ok {
 		return nil, classError(codes.InvalidArgument)
 	}
-	return issueReply(s.manager.issuers[d.GetId()].Issue(ctx, IssueRequest{IssuerID: d.GetId(),
-		CandidateKey: r.GetCandidateKey(), OperationID: r.GetOperationId(), Silent: r.GetSilent(),
-		PendingHandle: r.GetPendingHandle(), Target: convertList(r.GetTarget(), fromClaim), MaxTTL: ttl}))
+	callbacks, err := s.issuerCallbacks(ctx, d, r)
+	if err != nil {
+		return nil, err
+	}
+	req := IssueRequest{callbacks: callbacks, IssuerID: d.GetId(), CandidateKey: r.GetCandidateKey(),
+		OperationID: r.GetOperationId(), Silent: r.GetSilent(), PendingHandle: r.GetPendingHandle(),
+		ProtectedPromptAnswer: r.GetProtectedPromptAnswer(), Target: convertList(r.GetTarget(), fromClaim), MaxTTL: ttl}
+	return issueReply(callbacks.invoke(func() (IssueResult, error) {
+		return s.manager.issuers[d.GetId()].Issue(ctx, req)
+	}))
 }
 
 func (s *pluginServer) Renew(ctx context.Context, r *pb.LeaseOperation) (*pb.IssueResult, error) {
 	d := s.manager.issuerDeclaration(r.GetIssuerId())
 	if d == nil {
 		return nil, classError(codes.NotFound)
-	}
-	if issuerNeedsHost(d) {
-		return nil, classError(codes.FailedPrecondition)
 	}
 	if !d.GetRenews() {
 		return nil, classError(codes.Unimplemented)
@@ -150,7 +158,13 @@ func (s *pluginServer) Renew(ctx context.Context, r *pb.LeaseOperation) (*pb.Iss
 	if err != nil {
 		return nil, err
 	}
-	return issueReply(s.manager.issuers[op.IssuerID].Renew(ctx, op))
+	op.callbacks, err = s.issuerCallbacks(ctx, d, r)
+	if err != nil {
+		return nil, err
+	}
+	return issueReply(op.callbacks.invoke(func() (IssueResult, error) {
+		return s.manager.issuers[op.IssuerID].Renew(ctx, op)
+	}))
 }
 
 func issueReply(result IssueResult, err error) (*pb.IssueResult, error) {
@@ -192,8 +206,14 @@ func (s *pluginServer) observation(ctx context.Context, r *pb.LeaseOperation, re
 	if fn == nil {
 		return nil, classError(codes.Unimplemented)
 	}
+	if len(r.GetInputs()) != 0 || len(r.GetProtectedPromptAnswer()) != 0 {
+		return nil, classError(codes.InvalidArgument)
+	}
 	op, err := fromOperation(r)
 	if err != nil {
+		return nil, err
+	}
+	if err = checkProtectedDispatch(ctx); err != nil {
 		return nil, err
 	}
 	v, err := fn(ctx, op)

@@ -31,9 +31,13 @@ func StreamingMethodFilter() otelgrpc.Filter {
 		"/Run",
 	}
 	return func(info *stats.RPCTagInfo) bool {
-		if strings.HasPrefix(info.FullMethodName, "/omniview.sdk.credential.v1.CredentialPlugin/") ||
-			strings.HasPrefix(info.FullMethodName, "/omniview.sdk.credential.v1.CredentialBinding/") ||
-			strings.HasPrefix(info.FullMethodName, "/omniview.sdk.credential.v1.CredentialHost/") {
+		// Both unary and stream credentials own terminal status admission.
+		// Match the exact service, not a method suffix shared by other APIs.
+		full := strings.TrimPrefix(info.FullMethodName, "/")
+		service, _, _ := strings.Cut(full, "/")
+		switch service {
+		case "omniview.sdk.credential.v1.CredentialPlugin", "omniview.sdk.credential.v1.CredentialBinding",
+			"omniview.sdk.credential.v1.CredentialHost":
 			return false
 		}
 		for _, suffix := range skip {
