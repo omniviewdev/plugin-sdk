@@ -84,7 +84,7 @@ func newPrimaryReplyEndpoint(t *testing.T, method string) *primaryReplyEndpoint 
 	cfg := brokerConfig{fixtureConfig: fixtureConfig{interceptor: intercept}, stats: ownershipStats{method, &e.attempt}}
 	e.brokerFixture = configuredBrokerFixture(t, clock, opts, cfg)
 	if method == pb.CredentialPlugin_AttachSources_FullMethodName {
-		(&Plugin{Impl: e.manager}).BindCredentialSources(sourceController(t, func(context.Context) (*nativeConsumer, error) {
+		(&Plugin{Impl: e.manager}).bindCredentialSources(sourceController(t, func(context.Context) (*nativeConsumer, error) {
 			return &nativeConsumer{}, nil
 		}, nil))
 	}

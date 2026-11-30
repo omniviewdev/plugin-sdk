@@ -70,7 +70,7 @@ func serverCallbackFixture(
 	opts := testOpts(clock)
 	opts.Slots = append(opts.Slots, Slot{Name: "mirror", Accepts: []string{TypeBearer}})
 	f := newBrokerFixture(t, clock, opts)
-	(&Plugin{Impl: f.manager}).BindCredentialSources(sourceController(t, func(context.Context) (*nativeConsumer, error) {
+	(&Plugin{Impl: f.manager}).bindCredentialSources(sourceController(t, func(context.Context) (*nativeConsumer, error) {
 		return &nativeConsumer{}, nil
 	}, nil))
 	handshake(t, f.client)

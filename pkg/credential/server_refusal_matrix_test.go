@@ -233,7 +233,7 @@ func (c serverRefusalCase) exercise(t *testing.T) {
 	}
 	f := configuredBrokerFixture(t, clock, opts, brokerConfig{fixtureConfig: fixtureConfig{interceptor: countDispatch}})
 	if c.gate == refusalMissingScope && c.method != pb.CredentialHost_Prompt_FullMethodName {
-		(&Plugin{Impl: f.manager}).BindCredentialSources(sourceController(t, func(context.Context) (*nativeConsumer, error) {
+		(&Plugin{Impl: f.manager}).bindCredentialSources(sourceController(t, func(context.Context) (*nativeConsumer, error) {
 			return &nativeConsumer{}, nil
 		}, nil))
 	}

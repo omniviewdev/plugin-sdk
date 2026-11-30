@@ -168,7 +168,7 @@ func TestSourceWireLifetimesDuringAcquisition(t *testing.T) {
 		}, nil)
 		m, err := NewManager(fixtureOwner, PluginOpts{Slots: []Slot{{Name: "api", Accepts: []string{TypeBearer}}}})
 		require.NoError(t, err)
-		(&Plugin{Impl: m}).BindCredentialSources(c)
+		(&Plugin{Impl: m}).bindCredentialSources(c)
 		refs, err := m.sources.bindings([]*pb.Source{{Slot: "api", SourceRef: []byte("scope")}})
 		require.NoError(t, err)
 		// No RPC in this test: exercise only registry publication and context construction.

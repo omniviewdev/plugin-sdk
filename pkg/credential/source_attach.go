@@ -10,6 +10,7 @@ import (
 
 	"google.golang.org/grpc/codes"
 
+	"github.com/omniviewdev/plugin-sdk/internal/credentialgen"
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -144,35 +145,40 @@ type sourceEntry struct {
 // All access to entries is serialized by the *same* registry lock as native
 // generation creation. No reverse lock order, native callback or RPC here.
 type sourceStore struct {
-	registry sourceRegistry
+	registry resourcev2.Provider
 	slots    []*pb.Slot
 	publish  func(string, func()) bool
 	entries  map[string]sourceEntry
 }
 
-type sourceRegistry interface {
-	BindCredentialGenerationProvider(resourcev2.CredentialGenerationProvider) func(string, func()) bool
+// sourceBinder is the static binder named by the plugin's consumer marker.
+type sourceBinder struct{} //nolint:unused // Named by the marker's type argument.
+
+// BindSources is reached only through credentialgen. It reaches any value that
+// embeds the plugin, so a decorating wrapper is bound as the plugin itself is.
+func (sourceBinder) BindSources(consumer, host any) { //nolint:unused // Named by the marker's type argument.
+	provider, _ := host.(resourcev2.Provider)
+	if p, ok := consumer.(interface{ bindCredentialSources(resourcev2.Provider) }); ok {
+		p.bindCredentialSources(provider)
+	}
 }
 
-// BindCredentialSources is internal SDK registration wiring. Call only before
-// Serve. A nil provider uninstalls this capability from its previous registry.
-func (p *Plugin) BindCredentialSources(provider resourcev2.Provider) {
+// bindCredentialSources is internal SDK registration wiring, reached only through
+// credentialgen. Call only before Serve. A nil provider uninstalls this
+// capability from its previous registry.
+func (p *Plugin) bindCredentialSources(provider resourcev2.Provider) {
 	if p.Impl == nil {
 		return
 	}
 	if old := p.Impl.sources; old != nil {
-		old.registry.BindCredentialGenerationProvider(nil)
+		credentialgen.Bind(old.registry, nil)
 		p.Impl.sources = nil
 	}
 	if len(p.Impl.inventory.GetSlots()) == 0 {
 		return
 	}
-	registry, ok := provider.(sourceRegistry)
-	if !ok {
-		return
-	}
-	store := &sourceStore{registry: registry, slots: p.Impl.inventory.GetSlots()}
-	store.publish = registry.BindCredentialGenerationProvider(store)
+	store := &sourceStore{registry: provider, slots: p.Impl.inventory.GetSlots()}
+	store.publish = credentialgen.Bind(provider, store)
 	if store.publish != nil {
 		p.Impl.sources = store
 	}

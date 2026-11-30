@@ -103,7 +103,7 @@ func newReceiptFixture(
 		sources <- s
 		return &nativeConsumer{source: s}, nil
 	}, nil)
-	(&Plugin{Impl: f.manager}).BindCredentialSources(f.controller)
+	(&Plugin{Impl: f.manager}).bindCredentialSources(f.controller)
 	handshake(t, f.client)
 	host := &callbackTestHost{get: func(context.Context, []byte) (Lease, error) {
 		return *f.lease.Load(), nil
