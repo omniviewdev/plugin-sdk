@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"google.golang.org/protobuf/encoding/protowire"
@@ -103,13 +102,13 @@ func (c *credentialState) bytes(f protoreflect.FieldDescriptor, v []byte, keys *
 	}
 	switch f.Name() {
 	case "code":
-		c.accessFailure = string(v) == "ACCESS_REQUIRED"
-		c.slotRequired = string(v) == "CREDENTIAL_REQUIRED"
+		c.accessFailure = string(v) == cw.AccessRequired
+		c.slotRequired = string(v) == cw.CredentialRequired
 	case "slot":
 		c.slotNamed = len(v) != 0
 	case "revocation_class":
-		c.needsObserve = string(v) == "verified"
-		c.needsRevoke = c.needsObserve || string(v) == "explicit"
+		c.needsObserve = string(v) == cw.Verified
+		c.needsRevoke = c.needsObserve || string(v) == cw.Explicit
 	}
 	if !f.IsList() {
 		return nil
@@ -303,22 +302,11 @@ func credentialText(maxSize int, valid func(string) bool) credentialCheck {
 		if len(v) > maxSize {
 			return limited("credential text exceeds field limit")
 		}
-		if len(v) == 0 || !printableCredentialText(v) || valid != nil && !valid(string(v)) {
+		if !cw.ValidText(string(v)) || valid != nil && !valid(string(v)) {
 			return invalid("invalid credential text field")
 		}
 		return nil
 	}
-}
-
-func printableCredentialText(v []byte) bool {
-	for len(v) != 0 {
-		r, w := utf8.DecodeRune(v)
-		if r == utf8.RuneError && w == 1 || !unicode.IsPrint(r) {
-			return false
-		}
-		v = v[w:]
-	}
-	return true
 }
 
 func credentialChoices(values ...string) credentialCheck {

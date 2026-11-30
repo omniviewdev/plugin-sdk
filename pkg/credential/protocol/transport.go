@@ -1,14 +1,15 @@
-// Package credential defines the credential transport's version and feature negotiation.
-package credential
+// Package protocol defines credential wire versions and feature negotiation.
+// It does not register a service or install a gRPC codec.
+package protocol
 
 import (
 	"slices"
 
-	"github.com/omniviewdev/plugin-sdk/internal/credentialwire"
+	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
 )
 
 // Version is the exact credential transport cohort, independent of type versions.
-const Version uint32 = credentialwire.Version
+const Version uint32 = cw.Version
 
 // Feature is a credential transport trait, not a grant to use an operation.
 // A valid name has the form credential.<name>.vN: name starts with a lowercase
@@ -117,13 +118,13 @@ func Negotiate(localVersion, remoteVersion uint32, local, remote, required []Fea
 func readFeatures(names *[featureCount]Feature, features []Feature) ([featureCount]bool, bool, error) {
 	var known [featureCount]bool
 	var unknown bool
-	if len(features) > credentialwire.MaxFeatures {
+	if len(features) > cw.MaxFeatures {
 		return known, false, ErrInvalidFeatures
 	}
 	for _, f := range features {
 		if i := slices.Index(names[:], f); i >= 0 {
 			known[i] = true
-		} else if !credentialwire.ValidFeature(string(f)) {
+		} else if !cw.ValidFeature(string(f)) {
 			return known, false, ErrInvalidFeatures
 		} else {
 			unknown = true

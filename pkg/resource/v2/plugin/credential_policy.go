@@ -6,13 +6,6 @@ import (
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
 )
 
-const (
-	// Imports are previews, not bulk inventory or a credential-store backup.
-	maxImportDrafts = 32
-	// There are four typed prompt variants; an issuer can declare each once.
-	maxPromptKinds = 4
-)
-
 type credentialCheck func([]byte) error
 
 type credentialField struct {
@@ -86,7 +79,7 @@ func credentialContracts() map[protoreflect.Name]credentialShape {
 	renewable := optional("renewable", nil)
 	plugin := necessary("plugin", credentialText(cw.MaxPluginIDBytes, cw.ValidPluginID))
 	heading := necessary("type_id", typeID)
-	kinds := credentialChoices("device-code", "open-url", "form-mfa", "approval-pending")
+	kinds := credentialText(cw.MaxIDBytes, cw.ValidPromptKind)
 	features := optional("features", credentialText(cw.MaxIDBytes, cw.ValidFeature)).list(cw.MaxFeatures)
 	contracts := map[protoreflect.Name]credentialShape{
 		"Version":     shape(version),
@@ -100,7 +93,7 @@ func credentialContracts() map[protoreflect.Name]credentialShape {
 			optional("imports", nil), optional("describes", nil)),
 		"Issuer": shape(necessary("id", issuer), necessary("produces", typeID),
 			optional("requires", nil).list(cw.MaxParentLeases), revocation,
-			optional("interaction_kinds", kinds).list(maxPromptKinds),
+			optional("interaction_kinds", kinds).list(cw.MaxPromptKinds),
 			optional("renews", nil), optional("revokes", nil), optional("observes", nil)),
 		"Inventory": shape(version, optional("types", nil).list(cw.MaxTypes), optional("issuers", nil).list(cw.MaxIssuers),
 			optional("slots", nil).list(cw.MaxSlots)),
@@ -116,8 +109,8 @@ func credentialContracts() map[protoreflect.Name]credentialShape {
 		"CredentialDraft":    shape(necessary("local_key", id), metadata, material),
 		"ConnectionDraft":    connectionDraftShape(plugin, label),
 		"SlotDraftKeysEntry": shape(necessary("key", slot), necessary("value", id)),
-		"ImportDrafts": shape(version, optional("credentials", nil).list(maxImportDrafts),
-			optional("connections", nil).list(maxImportDrafts)),
+		"ImportDrafts": shape(version, optional("credentials", nil).list(cw.MaxImportDrafts),
+			optional("connections", nil).list(cw.MaxImportDrafts)),
 		"DiscoveryRequest": shape(version, issuerID),
 		"Candidate":        shape(necessary("issuer_key", id), metadata),
 		"Candidates":       shape(version, optional("candidates", nil).list(cw.MaxCandidates)),
@@ -137,7 +130,8 @@ func credentialContracts() map[protoreflect.Name]credentialShape {
 		"IssueResult": shape(version, optional("issued", nil), optional("pending", nil)),
 		"LeaseOperation": shape(version, issuerID, leaseHandle, revision, privateState,
 			opID, silent, pending, inputs, ttl, answer),
-		"Observation": shape(version, necessary("outcome", credentialChoices("active", "revoked", "unknown", "unavailable")),
+		"Observation": shape(version,
+			necessary("outcome", credentialChoices(cw.Active, cw.Revoked, cw.Unknown, cw.Unavailable)),
 			necessary("observed_at", nil)),
 		"IssuerRef":     shape(plugin, necessary("issuer", issuer)),
 		"Principal":     shape(necessary("kind", id), necessary("id", id)),

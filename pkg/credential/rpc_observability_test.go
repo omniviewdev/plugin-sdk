@@ -1,0 +1,265 @@
+package credential //nolint:testpackage // Uses the private mTLS fixture and SDK registration.
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"sync"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/metric/noop"
+	"go.opentelemetry.io/otel/propagation"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
+
+	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/log/logtest"
+	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
+	"github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
+	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
+	toolspb "github.com/omniviewdev/plugin-sdk/proto/v1/tools"
+)
+
+// Observe the SDK's gRPC duration instruments through the existing metric API,
+// without adding an exporter/metric SDK to the module's dependency contract.
+type rpcMetrics struct {
+	noop.MeterProvider
+	mu      sync.Mutex
+	records []string
+}
+
+func (m *rpcMetrics) Meter(name string, opts ...metric.MeterOption) metric.Meter {
+	return durationMeter{Meter: m.MeterProvider.Meter(name, opts...), metrics: m}
+}
+
+type durationMeter struct {
+	metric.Meter
+	metrics *rpcMetrics
+}
+
+func (m durationMeter) Float64Histogram(
+	name string, opts ...metric.Float64HistogramOption,
+) (metric.Float64Histogram, error) {
+	h, err := m.Meter.Float64Histogram(name, opts...)
+	return durationHistogram{Float64Histogram: h, name: name, metrics: m.metrics}, err
+}
+
+type durationHistogram struct {
+	metric.Float64Histogram
+	name    string
+	metrics *rpcMetrics
+}
+
+func (durationHistogram) Enabled(context.Context) bool { return true }
+func (h durationHistogram) Record(_ context.Context, _ float64, opts ...metric.RecordOption) {
+	attrs := metric.NewRecordConfig(opts).Attributes()
+	h.metrics.mu.Lock()
+	defer h.metrics.mu.Unlock()
+	h.metrics.records = append(h.metrics.records, h.name+":"+fmt.Sprint(attrs.ToSlice()))
+}
+
+func (m *rpcMetrics) snapshot() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.records)
+}
+
+type rpcRecorder struct {
+	spans   *tracetest.InMemoryExporter
+	metrics *rpcMetrics
+	sink    *logtest.RecordingSink
+	log     logging.Logger
+}
+
+func installRPCRecorder(t *testing.T) rpcRecorder {
+	t.Helper()
+	exporter := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	metrics, sink := &rpcMetrics{}, &logtest.RecordingSink{}
+	prevTracer, prevMeter, prevProp := otel.GetTracerProvider(), otel.GetMeterProvider(), otel.GetTextMapPropagator()
+	otel.SetTracerProvider(tp)
+	otel.SetMeterProvider(metrics)
+	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(propagation.TraceContext{}, propagation.Baggage{}))
+	t.Cleanup(func() {
+		otel.SetTracerProvider(prevTracer)
+		otel.SetMeterProvider(prevMeter)
+		otel.SetTextMapPropagator(prevProp)
+		require.NoError(t, tp.Shutdown(context.Background()))
+	})
+	return rpcRecorder{spans: exporter, metrics: metrics, sink: sink, log: logging.New(logging.Config{
+		Backend: logging.NewSinkBackend(sink), Level: logging.NewLevelController(logging.LevelTrace),
+	})}
+}
+
+type tracedForeignPeer struct {
+	pb.UnimplementedCredentialPluginServer
+	inventory *pb.Inventory
+	headers   chan metadata.MD
+}
+
+func (p tracedForeignPeer) Negotiate(_ context.Context, req *pb.Features) (*pb.Features, error) {
+	return req, nil
+}
+func (p tracedForeignPeer) Declarations(context.Context, *pb.Version) (*pb.Inventory, error) {
+	return p.inventory, nil
+}
+func (p tracedForeignPeer) Discover(ctx context.Context, _ *pb.DiscoveryRequest) (*pb.Candidates, error) {
+	md, _ := metadata.FromIncomingContext(ctx)
+	p.headers <- md
+	return nil, status.Error(codes.Unavailable, canary)
+}
+
+func TestForeignPeerCannotSendProseToHostTelemetry(t *testing.T) {
+	obs := installRPCRecorder(t)
+	clock := timeutil.NewFakeClock()
+	opts := testOpts(clock)
+	m, err := NewManager(fixtureOwner, opts)
+	require.NoError(t, err)
+	peer := tracedForeignPeer{inventory: m.inventory, headers: make(chan metadata.MD, 1)}
+	f := newFixture(t, clock, opts, fixtureConfig{logger: obs.log, foreign: peer})
+	handshake(t, f.client)
+	ctx, parent := otel.Tracer("test").Start(t.Context(), "discovery-parent")
+	_, err = f.client.Discover(ambientContext(ctx), fixtureIssuer)
+	parent.End()
+	require.Equal(t, codes.Unavailable, status.Code(err))
+	require.Empty(t, status.Convert(err).Message())
+	require.NotContains(t, err.Error(), canary)
+	headers := <-peer.headers
+	for _, key := range []string{sdk.MDKeyRequestID, sdk.MDKeyRequesterID, sdk.MDKeyConnectionID,
+		sdk.MDKeyConnectionData, sdk.MDKeyResourceKey, sdk.MDKeyProtocolVersion, applicationHeader, "baggage", "tracestate"} {
+		require.Empty(t, headers.Get(key), key)
+	}
+	require.Len(t, headers.Get(traceparent), 1)
+	require.NotContains(t, fmt.Sprint(headers), canary)
+	assertDiscoverTelemetry(t, obs, []trace.SpanKind{trace.SpanKindClient}, codes.Unavailable, "")
+}
+
+func TestCredentialServerTelemetryUsesOnlyAdmittedCodes(t *testing.T) {
+	obs := installRPCRecorder(t)
+	clock := timeutil.NewFakeClock()
+	opts := testOpts(clock)
+	opts.Issuers[0].Discover = func(context.Context) ([]Candidate, error) {
+		return nil, fmt.Errorf("%s: %w", canary, ErrAccessRequired)
+	}
+	f := newFixture(t, clock, opts, fixtureConfig{logger: obs.log})
+	handshake(t, f.client)
+	_, err := f.client.Discover(t.Context(), fixtureIssuer)
+	require.ErrorIs(t, err, ErrAccessRequired)
+	require.Empty(t, status.Convert(err).Message())
+	require.NotContains(t, err.Error(), canary)
+	assertDiscoverTelemetry(t, obs, []trace.SpanKind{trace.SpanKindClient, trace.SpanKindServer},
+		codes.PermissionDenied, ErrAccessRequired.Error())
+	require.Contains(t, fmt.Sprint(obs.sink.Records()), "rpc call completed with error")
+}
+
+func assertDiscoverTelemetry(t *testing.T, obs rpcRecorder, expected []trace.SpanKind, code codes.Code, reason string) {
+	t.Helper()
+	var found []trace.SpanKind
+	for _, s := range obs.spans.GetSpans() {
+		require.NotContains(t, fmt.Sprint(s.Name, s.Status, s.Events, s.Attributes), canary)
+		if s.Name != credentialService+"Discover" {
+			continue
+		}
+		found = append(found, s.SpanKind)
+		require.Equal(t, credentialScope, s.InstrumentationScope.Name)
+		require.Empty(t, s.Status.Description)
+		require.Empty(t, s.Events)
+		want := []attribute.KeyValue{attribute.Int(codeAttribute, int(code))}
+		if reason != "" {
+			want = append(want, attribute.String(failureAttribute, reason))
+		}
+		require.ElementsMatch(t, want, s.Attributes)
+	}
+	require.ElementsMatch(t, expected, found)
+	require.Empty(t, obs.metrics.snapshot(), "generic credential stats must be filtered before recording")
+	records := obs.sink.Records()
+	require.NotEmpty(t, records)
+	require.NotContains(t, fmt.Sprint(records), canary)
+	for _, record := range records {
+		for _, field := range record.Fields {
+			if err, ok := field.Value.(error); ok {
+				require.NotContains(t, status.Convert(err).Proto().String(), canary)
+			}
+		}
+	}
+}
+
+type toolsProbe struct {
+	toolspb.UnimplementedToolsPluginServer
+	received chan *types.PluginContext
+}
+
+func (t toolsProbe) ListTools(ctx context.Context, req *toolspb.ListToolsRequest) (*toolspb.ListToolsResponse, error) {
+	t.received <- types.PluginContextFromContext(ctx)
+	return &toolspb.ListToolsResponse{ContractVersion: req.GetContractVersion()}, nil
+}
+
+type spanShape struct {
+	name, scope string
+	kind        trace.SpanKind
+	attrs       []attribute.KeyValue
+}
+
+func TestToolsSpansAndAmbientContextAreUnchanged(t *testing.T) {
+	var baseline []spanShape
+	for _, sdkFilter := range []bool{false, true} {
+		obs := installRPCRecorder(t)
+		shapes := recordToolsCall(t, obs, sdkFilter)
+		require.Len(t, shapes, 2)
+		require.NotEmpty(t, obs.metrics.snapshot(), "duration recorder must actually receive unfiltered RPC metrics")
+		if !sdkFilter {
+			baseline = shapes
+		} else {
+			require.ElementsMatch(t, baseline, shapes, "existing Tools client and server span names and attributes")
+		}
+	}
+}
+
+func recordToolsCall(t *testing.T, obs rpcRecorder, sdkFilter bool) []spanShape {
+	t.Helper()
+	transport := testTLS(t, timeutil.NewFakeClock())
+	var server *grpc.Server
+	var dial []grpc.DialOption
+	if sdkFilter {
+		server = sdk.GRPCServerFactoryWithLogger(obs.log, []grpc.ServerOption{grpc.Creds(transport)})
+		dial = sdk.GRPCDialOptionsWithLogger(obs.log)
+	} else {
+		// The control is the same pinned otelgrpc handler with its unfiltered unary behavior.
+		server = grpc.NewServer(grpc.Creds(transport), grpc.StatsHandler(otelgrpc.NewServerHandler()))
+		dial = []grpc.DialOption{grpc.WithStatsHandler(otelgrpc.NewClientHandler())}
+	}
+	peer := toolsProbe{received: make(chan *types.PluginContext, 1)}
+	toolspb.RegisterToolsPluginServer(server, peer)
+	conn := connectFixture(t, server, transport, dial)
+	ctx := ambientContext(t.Context())
+	_, err := toolspb.NewToolsPluginClient(conn).ListTools(ctx, &toolspb.ListToolsRequest{
+		ContractVersion: tools.ContractVersion,
+	})
+	require.NoError(t, err)
+	server.GracefulStop() // Wait for server End stats, not a duration-based verdict.
+	pc := <-peer.received
+	if sdkFilter {
+		require.NotNil(t, pc)
+		require.Equal(t, canary, pc.Connection.ID)
+		require.Equal(t, canary, pc.Connection.Data["profile"])
+		require.Equal(t, canary, pc.RequesterID)
+		require.Equal(t, canary, pc.ResourceContext.Key)
+	}
+	var shapes []spanShape
+	for _, s := range obs.spans.GetSpans() {
+		shapes = append(shapes, spanShape{s.Name, s.InstrumentationScope.Name, s.SpanKind, s.Attributes})
+	}
+	return shapes
+}

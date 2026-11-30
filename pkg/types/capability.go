@@ -21,6 +21,8 @@ const (
 	CapabilitySettings Capability = "settings"
 	// CapabilityTools enables tool execution.
 	CapabilityTools Capability = "tools"
+	// CapabilityCredential enables credential type, issuer, or consumer slot declarations.
+	CapabilityCredential Capability = "credential"
 	// CapabilityUI enables frontend components without requiring a backend process.
 	CapabilityUI Capability = "ui"
 )
@@ -29,7 +31,7 @@ const (
 func (c Capability) IsBackend() bool {
 	switch c {
 	case CapabilityResource, CapabilityExec, CapabilityNetworker,
-		CapabilityLog, CapabilityMetric, CapabilitySettings, CapabilityTools:
+		CapabilityLog, CapabilityMetric, CapabilitySettings, CapabilityTools, CapabilityCredential:
 		return true
 	case CapabilityUI:
 		return false
@@ -53,6 +55,7 @@ func AllCapabilities() []Capability {
 		CapabilityMetric,
 		CapabilitySettings,
 		CapabilityTools,
+		CapabilityCredential,
 		CapabilityUI,
 	}
 }
@@ -61,11 +64,8 @@ func AllCapabilities() []Capability {
 // Returns the Capability and true if valid, or empty and false if unknown.
 func ParseCapability(s string) (Capability, bool) {
 	c := Capability(s)
-	switch c {
-	case CapabilityResource, CapabilityExec, CapabilityNetworker,
-		CapabilityLog, CapabilityMetric, CapabilitySettings, CapabilityTools, CapabilityUI:
+	if c.IsBackend() || c == CapabilityUI {
 		return c, true
-	default:
-		return "", false
 	}
+	return "", false
 }
