@@ -202,7 +202,7 @@ func TestPrimaryDispatchCanceledAttachmentLeavesRevisionAvailable(t *testing.T) 
 	clock := timeutil.NewFakeClock()
 	cfg := brokerConfig{fixtureConfig: fixtureConfig{interceptor: replace}}
 	f := configuredBrokerFixture(t, clock, testOpts(clock), cfg)
-	(&Plugin{Impl: f.manager}).BindCredentialSources(sourceController(t, func(context.Context) (*nativeConsumer, error) {
+	(&Plugin{Impl: f.manager}).bindCredentialSources(sourceController(t, func(context.Context) (*nativeConsumer, error) {
 		return &nativeConsumer{}, nil
 	}, nil))
 	handshake(t, f.client)

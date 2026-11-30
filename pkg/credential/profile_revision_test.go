@@ -171,7 +171,7 @@ func checkRecreatedProfileGrant(t *testing.T, replacementFirst bool) {
 		}
 		return &nativeConsumer{source: a.source}, nil
 	}, nil)
-	(&Plugin{Impl: f.manager}).BindCredentialSources(controller)
+	(&Plugin{Impl: f.manager}).bindCredentialSources(controller)
 	handshake(t, f.client)
 	host := &profileGrantHost{}
 	stop, err := f.client.ServeCredentials(t.Context(), host)

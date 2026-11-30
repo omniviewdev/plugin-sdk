@@ -84,7 +84,7 @@ func TestCredentialStartProjectionPreservesOrdinaryErrorIdentity(t *testing.T) {
 		_, lookup = SourceFor(ctx, "api")
 		return nil, native
 	}, nil)
-	(&Plugin{Impl: hostClientManager(t, TypeBearer)}).BindCredentialSources(c)
+	(&Plugin{Impl: hostClientManager(t, TypeBearer)}).bindCredentialSources(c)
 	_, err := c.StartConnection(t.Context(), sourceConnection)
 	require.ErrorIs(t, lookup, ErrCredentialRequired)
 	var restored *resourcev2.ResourceOperationError
@@ -197,4 +197,43 @@ func TestCanceledProfileChangeKeepsAttachmentForNextStart(t *testing.T) {
 	requireRetiredSource(t, fresh)
 	_, err = f.controller.StartConnection(ctx, sourceConnection)
 	requireNativeCredentialClass(t, err, "UNAUTHORIZED")
+}
+
+// decoratedCredential is the usual go-plugin way to decorate a capability.
+type decoratedCredential struct{ *Plugin }
+
+func TestCredentialRegistrationBindsAWrapperEmbeddingThePlugin(t *testing.T) {
+	for _, resourceFirst := range []bool{true, false} {
+		t.Run(fmt.Sprintf("resourceFirst=%v", resourceFirst), func(t *testing.T) {
+			p := &sdk.Plugin{}
+			var hook context.Context
+			c := sourceController(t, func(ctx context.Context) (*nativeConsumer, error) {
+				hook = ctx
+				return &nativeConsumer{}, nil
+			}, nil)
+			consumer := hostClientManager(t, TypeBearer)
+			register := func() { p.RegisterCapability(PluginID, &decoratedCredential{&Plugin{Impl: consumer}}) }
+			if resourceFirst {
+				sdk.RegisterResourcePlugin(p, c)
+				register()
+			} else {
+				register()
+				sdk.RegisterResourcePlugin(p, c)
+			}
+			require.NotNil(t, consumer.sources, "the wrapped plugin was not bound to the controller")
+
+			_, err := c.StartConnection(t.Context(), sourceConnection)
+			require.NoError(t, err)
+			_, err = SourceFor(hook, "api")
+			require.ErrorIs(t, err, ErrCredentialRequired, "the declared slot is unattached, not absent")
+
+			// Replacing the wrapped capability detaches it exactly as for a bare plugin.
+			opts := testOpts(timeutil.NewFakeClock())
+			opts.Slots = nil
+			issuer, err := NewManager(fixtureOwner, opts)
+			require.NoError(t, err)
+			p.RegisterCapability(PluginID, &Plugin{Impl: issuer})
+			require.Nil(t, consumer.sources)
+		})
+	}
 }

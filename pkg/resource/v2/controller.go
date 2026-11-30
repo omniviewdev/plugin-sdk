@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/omniviewdev/plugin-sdk/internal/credentialgen"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
@@ -44,7 +45,9 @@ type Controller[ClientT any] struct {
 	disabled          map[string]struct{}
 	changing          map[string]bool
 	clients           map[string]*clientSlot[ClientT]
-	credentials       CredentialGenerationProvider
+	credentials       credentialgen.Provider
+	// credentialHook is the module-internal slot for the credential capability.
+	credentialHook
 	// relatedReaders holds physical native reads, not merely live RPCs. A
 	// canceled handler keeps its window's slot until native work returns.
 	relatedReaders map[string]struct{}
@@ -76,26 +79,34 @@ type clientSlot[T any] struct {
 	credentials  func(context.Context, time.Time) context.Context
 }
 
-// CredentialGenerationProvider is for internal SDK registration only. Snapshot
-// and retirement run under the registry lock: they must only access local state,
-// never call the host, run a native callback or reenter the controller.
-type CredentialGenerationProvider interface {
-	// Snapshot the binding at generation creation. Decorate the acquisition
-	// context later, with the initiating caller's deadline (zero if absent).
-	SnapshotCredentialSources(context.Context, string) func(context.Context, time.Time) context.Context
-	// Retire sources when their configured profile changes or disappears.
-	RetireCredentialSources(string)
-	// Map credential failures leaving native hooks to reviewed resource classes.
-	CredentialStartError(error) error
+// credentialHook embeds a private slot; only the module-internal credential
+// capability can reach it. Its binder is chosen at compile time.
+type credentialHook = credentialgen.Slot[credentialBinder]
+
+// credentialBinder reaches the controller's unexported bind function for the
+// credentialgen seam. It is zero-size, so installing it allocates nothing.
+type credentialBinder struct{}
+
+// credentialBinding is satisfied by every Controller instantiation.
+type credentialBinding interface {
+	bindCredentials(credentialgen.Provider) credentialgen.Publisher
 }
 
-// BindCredentialGenerationProvider is for internal SDK registration only.
-// Install the optional hook before serving; pass nil to unregister it. The
-// returned publisher shares the generation registry lock and must only update
-// local SDK state. A controller without managed clients installs no hook.
-func (c *Controller[T]) BindCredentialGenerationProvider(
-	provider CredentialGenerationProvider,
-) func(string, func()) bool {
+// BindCredentials is reached only through credentialgen.
+func (credentialBinder) BindCredentials(host any, provider credentialgen.Provider) credentialgen.Publisher {
+	c, ok := host.(credentialBinding)
+	if !ok {
+		return nil
+	}
+	return c.bindCredentials(provider)
+}
+
+// bindCredentials installs the optional credential-generation hook; nil
+// uninstalls it. The returned publisher shares the generation registry lock and
+// must only update local SDK state. A controller without managed clients
+// installs no hook. Only the module-internal credentialgen seam calls it, before
+// serving.
+func (c *Controller[T]) bindCredentials(provider credentialgen.Provider) credentialgen.Publisher {
 	if c.cfg.Lifecycle == nil {
 		return nil
 	}
@@ -178,6 +189,7 @@ func NewController[T any](cfg Config[T]) (*Controller[T], error) {
 	//nolint:gosec // G118: Close cancels the owned controller lifetime.
 	controller.ctx, controller.cancel = context.WithCancel(context.Background())
 	controller.catalogNonce = nonce
+	credentialgen.Install(&controller.credentialHook, controller)
 	return controller, nil
 }
 

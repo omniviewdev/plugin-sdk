@@ -26,6 +26,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 
+	"github.com/omniviewdev/plugin-sdk/internal/credentialgen"
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/internal/instanceclock"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
@@ -41,14 +42,19 @@ const PluginID = "credential"
 // transportClock embeds a private per-instance clock slot; only the in-module harness can set it.
 type transportClock = instanceclock.Slot
 
+// sourceConsumer marks the plugin as a consumer of credential sources; only the
+// module-internal SDK registration can reach it.
+type sourceConsumer = credentialgen.Consumer[sourceBinder] //nolint:unused // Marker method only credentialgen sees.
+
 // Plugin exposes an immutable manager through go-plugin. On the host, use one
 // instance per process and install its GRPCDialOption before dialing. Do not
 // copy or reuse an instance after use.
 type Plugin struct {
 	plugin.NetRPCUnsupportedPlugin
 	transportClock
-	Impl     *Manager
-	observer dialObserver
+	sourceConsumer //nolint:unused // See the alias.
+	Impl           *Manager
+	observer       dialObserver
 }
 
 // GRPCDialOption observes the lifetime of this process's primary connection.

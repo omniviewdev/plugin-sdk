@@ -12,6 +12,7 @@ import (
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
 
+	"github.com/omniviewdev/plugin-sdk/internal/credentialgen"
 	credchannel "github.com/omniviewdev/plugin-sdk/internal/credentialwire/channel"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
@@ -188,19 +189,14 @@ func (p *Plugin) RegisterCapability(capability string, registration plugin.Plugi
 	}
 	// Registration is replaceable before Serve. Detach the old pair even
 	// when its successor is not a managed resource or consumes no slots.
-	type credentialConsumer interface{ BindCredentialSources(resourcev2.Provider) }
 	pairChanged := capability == "resource" || capability == "credential"
 	if pairChanged && p.pluginMap[capability] != nil {
-		if old, ok := p.pluginMap["credential"].(credentialConsumer); ok {
-			old.BindCredentialSources(nil)
-		}
+		credentialgen.BindSources(p.pluginMap["credential"], nil)
 	}
 	p.pluginMap[capability] = registration
 	if pairChanged {
-		resource, managed := p.pluginMap["resource"].(*rp.GRPCPlugin)
-		sources, consumes := p.pluginMap["credential"].(credentialConsumer)
-		if managed && consumes {
-			sources.BindCredentialSources(resource.Impl)
+		if resource, managed := p.pluginMap["resource"].(*rp.GRPCPlugin); managed {
+			credentialgen.BindSources(p.pluginMap["credential"], resource.Impl)
 		}
 	}
 	p.bindConnectionContexts()
