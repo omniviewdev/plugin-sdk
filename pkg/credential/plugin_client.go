@@ -4,10 +4,12 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"time"
 
+	"github.com/hashicorp/go-plugin"
+	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/proto"
 
@@ -21,23 +23,91 @@ import (
 // All generated client calls cross this one terminal boundary. A trailer is
 // local to exactly one Invoke, even when requests on the connection race.
 // CredentialPlugin defines no stream; do not expose a raw streaming lane.
-type credentialConn struct{ grpc.ClientConnInterface }
+type credentialConn struct {
+	grpc.ClientConnInterface
+	client *PluginClient
+}
 
 // Carry the exact declaration admitted by the typed issuer method across
 // the generated client. A concurrent refusal and re-pin cannot lend it slots.
 type pinnedIssuer struct {
 	grpc.EmptyCallOption
 	declaration *pb.Issuer
+	receipt     *issuerReceipt
+}
+
+// Per-call ownership; only the invoking goroutine touches it. Release the
+// authority at actual RPC completion, before clocks and synchronous telemetry.
+type issuerReceipt struct {
+	revoke   context.CancelFunc
+	end      func()
+	received time.Time
+}
+
+func (r *issuerReceipt) close() {
+	if r != nil && r.revoke != nil {
+		r.revoke()
+		r.revoke = nil
+	}
+	if r != nil && r.end != nil {
+		r.end()
+		r.end = nil
+	}
+}
+
+// Negotiation may retire a previously authorized pair. The typed method
+// therefore owns span completion, after processing the peer's actual refusal.
+type negotiationTrace struct {
+	grpc.EmptyCallOption
+	span trace.Span
 }
 
 func (c *credentialConn) Invoke(ctx context.Context, method string, args, reply any, opts ...grpc.CallOption) error {
 	ctx, span := startClientTrace(ctx, method)
-	err := c.invoke(ctx, method, args, reply, opts...)
+	var issuer pinnedIssuer
+	for _, opt := range opts {
+		switch pin := opt.(type) {
+		case pinnedIssuer:
+			issuer = pin
+		case *negotiationTrace:
+			pin.span = span
+			return c.invoke(ctx, pinnedIssuer{}, method, args, reply, opts...)
+		}
+	}
+	err := c.invoke(ctx, issuer, method, args, reply, opts...)
+	issuer.receipt.close() // Also cover refusals before dispatch.
 	finishCredentialSpan(span, err)
 	return err
 }
 
-func (c *credentialConn) invoke(ctx context.Context, method string, args, reply any, opts ...grpc.CallOption) error {
+func (c *credentialConn) invoke(
+	ctx context.Context, issuer pinnedIssuer, method string, args, reply any, opts ...grpc.CallOption,
+) error {
+	switch method {
+	case pb.CredentialPlugin_Negotiate_FullMethodName, pb.CredentialPlugin_Declarations_FullMethodName,
+		pb.CredentialPlugin_Discover_FullMethodName:
+		// Process metadata needs no authenticated bind.
+	case pb.CredentialBinding_Bind_FullMethodName:
+		// Verify and pin the actual subchannel before the positive assertion leaves.
+		opts = append(opts, grpc.PerRPCCredentials(channelCheck(c.client.capturePrimary)))
+	default:
+		g := c.client.currentBind()
+		if err := g.check(); err != nil {
+			return err
+		}
+		call, cancel := followRetirement(ctx, g.lifetime)
+		defer cancel()
+		opts = append(opts, grpc.PerRPCCredentials(channelCheck(c.client.checkPrimary)))
+		err := c.invokeFrame(call, issuer, method, args, reply, opts...)
+		_, err = deliverProtected(g, reply, reply, err)
+		return err
+	}
+	return c.invokeFrame(ctx, issuer, method, args, reply, opts...)
+}
+
+func (c *credentialConn) invokeFrame(
+	ctx context.Context, issuer pinnedIssuer, method string, args, reply any, opts ...grpc.CallOption,
+) error {
 	in, ok := args.(proto.Message)
 	if !ok || !admitFrame(in) {
 		return classError(codes.InvalidArgument)
@@ -46,16 +116,23 @@ func (c *credentialConn) invoke(ctx context.Context, method string, args, reply 
 	var trailer metadata.MD
 	opts = append(opts, admission, grpc.Trailer(&trailer),
 		grpc.MaxCallRecvMsgSize(cw.MaxFrameBytes), grpc.MaxCallSendMsgSize(cw.MaxFrameBytes))
-	if err := c.ClientConnInterface.Invoke(ctx, method, args, reply, opts...); err != nil {
-		if failure, admitted := rp.CredentialFailureFromError(err, trailer); admitted {
-			for _, opt := range opts {
-				if scope, pinned := opt.(pinnedIssuer); pinned {
-					return admittedFailure(failure, scope.declaration.GetRequires())
-				}
-			}
-			return admittedFailure(failure, nil)
+	err := c.ClientConnInterface.Invoke(ctx, method, args, reply, opts...)
+	if r := issuer.receipt; r != nil {
+		if r.revoke != nil {
+			r.revoke() // Disable this attempt immediately, without waiting for the scope index.
+			r.revoke = nil
 		}
-		return ProviderError(err)
+		if err == nil {
+			r.received = c.client.clock.Now()
+		}
+		r.close() // Index cleanup can block; it cannot move the maximum-TTL receipt horizon.
+	}
+	if err != nil {
+		result := credentialCallError(err, trailer, issuer.declaration.GetRequires())
+		if method == pb.CredentialBinding_Bind_FullMethodName {
+			return ProviderError(result) // Binding never carries an actionable credential instruction.
+		}
+		return result
 	}
 	if verdict() != nil {
 		return classError(codes.DataLoss)
@@ -73,19 +150,6 @@ func (*credentialConn) NewStream(
 	return nil, classError(codes.Unimplemented)
 }
 
-// gRPC supplies the *actual selected subchannel's* transport auth information
-// before transmitting the call. Checking a previous RPC's peer is not enough.
-type protectedCall struct{}
-
-func (protectedCall) RequireTransportSecurity() bool { return true }
-func (protectedCall) GetRequestMetadata(ctx context.Context, _ ...string) (map[string]string, error) {
-	info, ok := credentials.RequestInfoFromContext(ctx)
-	if !ok || !verifiedPeer(info.AuthInfo) {
-		return nil, classError(codes.Unauthenticated)
-	}
-	return nil, nil //nolint:nilnil // gRPC expects no headers when only transport authentication is required.
-}
-
 // PluginClient calls a single plugin process over its go-plugin connection.
 // It is safe for concurrent calls. Negotiate first, then pin Declarations to
 // the expected installed plugin ID. No bytes are sent by a protected method
@@ -96,9 +160,14 @@ func (protectedCall) GetRequestMetadata(ctx context.Context, _ ...string) (map[s
 // A gRPC frame-limit status can report numeric sizes but never payload or
 // provider text; PluginClient returns only its ResourceExhausted class.
 type PluginClient struct {
-	rpc   pb.CredentialPluginClient
-	gate  channelGate
-	clock timeutil.Clock
+	rpc      pb.CredentialPluginClient
+	bindRPC  pb.CredentialBindingClient
+	primary  *grpc.ClientConn
+	observer *dialObserver
+	broker   *plugin.GRPCBroker
+	clock    timeutil.Clock
+	scopes   callbackScopes
+	lifetime context.Context // go-plugin cancels this when the process exits
 
 	// A refusal retires the agreement and its inventory together. Only calls
 	// that started after that refusal may install either one again.
@@ -107,6 +176,7 @@ type PluginClient struct {
 	features   []protocol.Feature
 	owner      string
 	manager    *Manager
+	binding    *hostBinding // nil until the single attempt; protected by mu
 }
 
 // Negotiate offers the host-supported subset of this cohort's implemented
@@ -117,34 +187,65 @@ func (p *PluginClient) Negotiate(ctx context.Context, supported []protocol.Featu
 	p.mu.RLock()
 	generation := p.generation
 	p.mu.RUnlock()
-	agreed, err := p.exchangeFeatures(ctx, supported)
+	var receipt negotiationTrace
+	agreed, err := p.exchangeFeatures(ctx, supported, &receipt)
+	err = p.settleOffer(generation, agreed, err)
+	if receipt.span != nil {
+		finishCredentialSpan(receipt.span, err)
+	}
+	if err == nil {
+		p.mu.RLock()
+		current := p.generation == generation
+		p.mu.RUnlock()
+		if !current {
+			err = classError(codes.FailedPrecondition)
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	return agreed, nil
+}
 
+func (p *PluginClient) settleOffer(generation uint64, agreed []protocol.Feature, err error) error {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	current := generation == p.generation
 	if err == nil && (!current || p.features != nil && !slices.Equal(p.features, agreed)) {
 		err = classError(codes.FailedPrecondition)
 	}
 	if err != nil {
+		var retire *hostBinding
 		if current { // A stale reply cannot revive or retire a later handshake.
+			retire = p.binding
+			if retire != nil {
+				retire.gen.retire() // Fence even delayed local conversion before publishing the refusal.
+			}
 			p.generation++
 			p.features, p.owner, p.manager = nil, "", nil
 		}
-		return nil, err
+		p.mu.Unlock()
+		if retire != nil {
+			retire.stop() // Cancel outstanding watches and calls without holding the inventory lock.
+		}
+		return err
 	}
 	if p.features == nil {
 		p.features = slices.Clone(agreed)
 	}
-	return agreed, nil
+	p.mu.Unlock()
+	return nil
 }
 
-func (p *PluginClient) exchangeFeatures(ctx context.Context, supported []protocol.Feature) ([]protocol.Feature, error) {
+func (p *PluginClient) exchangeFeatures(
+	ctx context.Context, supported []protocol.Feature, receipt *negotiationTrace,
+) ([]protocol.Feature, error) {
 	var local [cw.MaxFeatures]protocol.Feature
 	if len(supported) > len(local) {
 		return nil, classError(codes.InvalidArgument)
 	}
 	implemented := [...]protocol.Feature{
 		protocol.FeatureMaterial, protocol.FeatureTypes, protocol.FeatureIssuers, protocol.FeatureSlots,
+		protocol.FeatureHostCallback, protocol.FeaturePrompt,
 	}
 	// Retain the offer sent on this call, not the caller's slice across the RPC.
 	offer := local[:len(supported)]
@@ -154,7 +255,7 @@ func (p *PluginClient) exchangeFeatures(ctx context.Context, supported []protoco
 		}
 		offer[i] = f
 	}
-	r, err := p.rpc.Negotiate(ctx, &pb.Features{Version: protocol.Version, Features: offered(offer)})
+	r, err := p.rpc.Negotiate(ctx, &pb.Features{Version: protocol.Version, Features: offered(offer)}, receipt)
 	if err != nil {
 		return nil, err
 	}
@@ -216,7 +317,7 @@ func (p *PluginClient) inventoryFor(role protocol.Feature, protected bool) (*Man
 	if p.manager == nil || !slices.Contains(p.features, role) {
 		return nil, classError(codes.FailedPrecondition)
 	}
-	if protected && !p.gate.bound {
+	if protected && !p.boundLocked() {
 		return nil, classError(codes.Unauthenticated)
 	}
 	return p.manager, nil
@@ -242,7 +343,9 @@ func (p *PluginClient) Validate(ctx context.Context, id string, material Materia
 	if err != nil {
 		return err
 	}
-	_, err = p.rpc.Validate(ctx, r, grpc.PerRPCCredentials(protectedCall{}))
+	g := p.currentBind()
+	_, err = p.rpc.Validate(ctx, r)
+	_, err = deliverProtected(g, nil, struct{}{}, err)
 	return err
 }
 
@@ -257,14 +360,16 @@ func (p *PluginClient) Describe(ctx context.Context, id string, material Materia
 	if !m.typeDeclaration(id).GetDescribes() {
 		return Metadata{}, classError(codes.Unimplemented)
 	}
-	v, err := p.rpc.Describe(ctx, r, grpc.PerRPCCredentials(protectedCall{}))
-	if err != nil {
-		return Metadata{}, err
+	g := p.currentBind()
+	v, err := p.rpc.Describe(ctx, r)
+	if err == nil && v.GetMetadata().GetTypeId() != id {
+		err = classError(codes.DataLoss)
 	}
-	if v.GetMetadata().GetTypeId() != id {
-		return Metadata{}, classError(codes.DataLoss)
+	var meta Metadata
+	if err == nil {
+		meta = fromMetadata(v.GetMetadata())
 	}
-	return fromMetadata(v.GetMetadata()), nil
+	return deliverProtected(g, v, meta, err)
 }
 
 // Import sends a protected document to its declared importer. Drafts are not a
@@ -284,19 +389,19 @@ func (p *PluginClient) Import(ctx context.Context, r ImportRequest) (ImportResul
 		return ImportResult{}, classError(codes.Unimplemented)
 	}
 	req := &pb.ImportRequest{Version: protocol.Version, TypeId: r.Type, Document: r.Document}
-	v, err := p.rpc.Import(ctx, req, grpc.PerRPCCredentials(protectedCall{}))
+	g := p.currentBind()
+	v, err := p.rpc.Import(ctx, req)
 	if err != nil {
-		return ImportResult{}, err
+		return deliverProtected(g, v, ImportResult{}, err)
 	}
 	for _, draft := range v.GetCredentials() {
 		if m.checkMaterial(draft.GetMetadata().GetTypeId(), draft.GetMaterial().GetFields()) != nil {
-			return ImportResult{}, classError(codes.DataLoss)
+			return deliverProtected(g, v, ImportResult{}, classError(codes.DataLoss))
 		}
 	}
-	return ImportResult{
-		Credentials: convertList(v.GetCredentials(), fromDraft),
-		Connections: convertList(v.GetConnections(), fromConnection),
-	}, nil
+	result := ImportResult{Credentials: convertList(v.GetCredentials(), fromDraft),
+		Connections: convertList(v.GetConnections(), fromConnection)}
+	return deliverProtected(g, v, result, nil)
 }
 
 func (p *PluginClient) issuer(id string, protected bool) (*Manager, *pb.Issuer, error) {
@@ -334,7 +439,7 @@ func (p *PluginClient) Discover(ctx context.Context, issuer string) ([]Candidate
 	return convertList(v.GetCandidates(), fromCandidate), nil
 }
 
-// Issue obtains an issued result or a private continuation from a root issuer.
+// Issue obtains an issued result or a private continuation from a declared issuer.
 // Issued material conforms to the declared schema; the SDK does not run
 // native Validate. Success neither verifies the target nor authorizes delivery.
 // The host checks remaining TTL on receipt, independently of the plugin's
@@ -344,21 +449,22 @@ func (p *PluginClient) Issue(ctx context.Context, r IssueRequest) (IssueResult, 
 	if err != nil {
 		return nil, err
 	}
-	if issuerNeedsHost(d) {
-		return nil, classError(codes.FailedPrecondition)
-	}
-	if len(r.Target) > cw.MaxClaims {
+	if len(r.Target) > cw.MaxClaims || len(r.Inputs) > cw.MaxParentLeases {
 		return nil, classError(codes.InvalidArgument)
 	}
 	req := &pb.IssueRequest{Version: protocol.Version, IssuerId: r.IssuerID, CandidateKey: r.CandidateKey,
 		OperationId: r.OperationID, Target: convertList(r.Target, toClaim), Silent: r.Silent,
-		PendingHandle: r.PendingHandle, MaxTtl: duration(r.MaxTTL)}
-	v, err := p.rpc.Issue(ctx, req, pinnedIssuer{declaration: d}, grpc.PerRPCCredentials(protectedCall{}))
+		PendingHandle: r.PendingHandle, MaxTtl: duration(r.MaxTTL), Inputs: sourceFrames(r.Inputs),
+		ProtectedPromptAnswer: r.ProtectedPromptAnswer}
+	g := p.currentBind()
+	var receipt issuerReceipt
+	receipt.end, err = p.beginIssuerCall(ctx, m, d, r.Inputs, req, &receipt)
 	if err != nil {
 		return nil, err
 	}
-	received := p.clock.Now()
-	return readResult(m, d, v, received, received, r.MaxTTL)
+	defer receipt.close() // Includes a panic or pre-dispatch client refusal.
+	v, err := p.rpc.Issue(ctx, req, pinnedIssuer{declaration: d, receipt: &receipt})
+	return p.issuedResult(g, m, d, v, receipt.received, r.MaxTTL, err)
 }
 
 // Renew extends the identified lease revision, not a replacement grant.
@@ -370,18 +476,41 @@ func (p *PluginClient) Renew(ctx context.Context, op LeaseOperation) (IssueResul
 	if err != nil {
 		return nil, err
 	}
-	if issuerNeedsHost(d) {
-		return nil, classError(codes.FailedPrecondition)
-	}
 	if !d.GetRenews() {
 		return nil, classError(codes.Unimplemented)
 	}
-	v, err := p.rpc.Renew(ctx, toOperation(op), pinnedIssuer{declaration: d}, grpc.PerRPCCredentials(protectedCall{}))
+	if len(op.Inputs) > cw.MaxParentLeases {
+		return nil, classError(codes.InvalidArgument)
+	}
+	req := toOperation(op)
+	req.Inputs, req.ProtectedPromptAnswer = sourceFrames(op.Inputs), op.ProtectedPromptAnswer
+	g := p.currentBind()
+	var receipt issuerReceipt
+	receipt.end, err = p.beginIssuerCall(ctx, m, d, op.Inputs, req, &receipt)
 	if err != nil {
 		return nil, err
 	}
-	received := p.clock.Now()
-	return readResult(m, d, v, received, received, op.MaxTTL)
+	defer receipt.close()
+	v, err := p.rpc.Renew(ctx, req, pinnedIssuer{declaration: d, receipt: &receipt})
+	return p.issuedResult(g, m, d, v, receipt.received, op.MaxTTL, err)
+}
+
+func (p *PluginClient) issuedResult(g *bindGeneration, m *Manager, d *pb.Issuer, v *pb.IssueResult,
+	received time.Time, ttl time.Duration, err error,
+) (IssueResult, error) {
+	var result IssueResult
+	if err == nil {
+		result, err = readResult(m, d, v, received, received, ttl)
+	}
+	err = g.result(err, func() error {
+		if lease, ok := result.(IssuedLease); ok {
+			if at, finite := lease.Expiry.ExpiresAt(); finite && !at.After(p.clock.Now()) {
+				return ErrLeaseExpired
+			}
+		}
+		return nil
+	})
+	return checkedResult(v, result, err)
 }
 
 // Revoke asks the issuer to revoke this lease. An uncertain result is not confirmation.
@@ -406,13 +535,19 @@ func (p *PluginClient) observe(ctx context.Context, op LeaseOperation, revoke bo
 	if revoke && !d.GetRevokes() || !revoke && !d.GetObserves() {
 		return Observation{}, classError(codes.Unimplemented)
 	}
-	v, err := fn(ctx, toOperation(op), pinnedIssuer{declaration: d}, grpc.PerRPCCredentials(protectedCall{}))
-	if err != nil {
-		return Observation{}, err
+	if len(op.Inputs) != 0 || len(op.ProtectedPromptAnswer) != 0 {
+		return Observation{}, classError(codes.InvalidArgument)
 	}
-	at, ok := observationTime(v.GetObservedAt())
-	if !ok {
-		return Observation{}, classError(codes.DataLoss)
+	g := p.currentBind()
+	v, err := fn(ctx, toOperation(op), pinnedIssuer{declaration: d})
+	var result Observation
+	if err == nil {
+		at, ok := observationTime(v.GetObservedAt())
+		if !ok {
+			err = classError(codes.DataLoss)
+		} else {
+			result = Observation{Outcome: ObservationOutcome(v.GetOutcome()), ObservedAt: at}
+		}
 	}
-	return Observation{Outcome: ObservationOutcome(v.GetOutcome()), ObservedAt: at}, nil
+	return deliverProtected(g, v, result, err)
 }

@@ -57,7 +57,9 @@ func startClientTrace(ctx context.Context, method string) (context.Context, trac
 	carrier := propagation.MapCarrier{}
 	propagation.TraceContext{}.Inject(ctx, carrier)
 	if parent := carrier.Get(traceparent); parent != "" {
-		ctx = metadata.AppendToOutgoingContext(ctx, traceparent, parent)
+		// Construct an allowlist. In particular, never reattach baggage or
+		// tracestate even when the shared otelgrpc propagator supports them.
+		ctx = metadata.NewOutgoingContext(ctx, metadata.Pairs(traceparent, parent))
 	}
 	return ctx, span
 }
@@ -68,7 +70,11 @@ func startServerTrace(ctx context.Context, method string) (context.Context, trac
 	if len(parents) == 1 {
 		clean = propagation.TraceContext{}.Extract(clean, propagation.MapCarrier{traceparent: parents[0]})
 	}
-	return otel.Tracer(credentialScope).Start(clean, credentialService+method, trace.WithSpanKind(trace.SpanKindServer))
+	name, full := strings.CutPrefix(method, "/")
+	if !full {
+		name = credentialService + method
+	}
+	return otel.Tracer(credentialScope).Start(clean, name, trace.WithSpanKind(trace.SpanKindServer))
 }
 
 // Only the terminal wrapper's own sanitized result can annotate this span.

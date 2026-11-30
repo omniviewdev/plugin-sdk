@@ -183,28 +183,42 @@ type ConnectionDraft struct {
 }
 
 // IssueRequest asks the issuer to issue or resume one selected candidate.
-// OperationID remains stable on resume. Silent forbids interaction. A positive
-// MaxTTL bounds expiry from request receipt at the plugin, before issuer work.
+// Silent forbids interaction. A positive MaxTTL bounds expiry from request
+// receipt at the plugin, before issuer work.
 // Zero means the bound was not supplied, not an unlimited grant.
 // Honor a positive bound before issuing upstream, or fail without issuing;
 // the SDK rejects an overlong lease rather than shortening it.
+// Inputs is host-side only: issuer callbacks receive a nil Inputs slice and
+// use [IssueRequest.Input] to obtain an authorized input lease. A nonempty
+// ProtectedPromptAnswer is secret and belongs only to this authorized resume.
 type IssueRequest struct {
 	protectedRendering
-	IssuerID      string
-	CandidateKey  string
+	callbacks    *issuerCallbacks
+	IssuerID     string
+	CandidateKey string
+	// OperationID identifies this attempt. The host must mint a fresh ID
+	// for every Issue, including a resume. PendingHandle carries continuity.
 	OperationID   string
 	Silent        bool
 	PendingHandle []byte `json:"-"`
 	Target        []Claim
 	MaxTTL        time.Duration
+
+	Inputs                []SourceRef `json:"-"`
+	ProtectedPromptAnswer []byte      `json:"-"`
 }
 
 // LeaseOperation addresses an exact lease revision for renewal, revocation,
 // or observation. Only the originating issuer may receive its sealed state.
 // On renewal, MaxTTL has the same meaning as in [IssueRequest].
+// Inputs is host-side only and nil in native callbacks; call [LeaseOperation.Input]
+// during Renew. Inputs and ProtectedPromptAnswer are refused on Revoke and Observe.
 type LeaseOperation struct {
 	protectedRendering
-	IssuerID           string
+	callbacks *issuerCallbacks
+	IssuerID  string
+	// OperationID is fresh for every Renew attempt, including a resume.
+	// Use PendingHandle, not a previous ID, to continue pending work.
 	OperationID        string
 	LeaseHandle        []byte `json:"-"`
 	IssuerPrivateState []byte `json:"-"`
@@ -212,6 +226,9 @@ type LeaseOperation struct {
 	Revision           uint64
 	Silent             bool
 	MaxTTL             time.Duration
+
+	Inputs                []SourceRef `json:"-"`
+	ProtectedPromptAnswer []byte      `json:"-"`
 }
 
 // IssueResult is an issued lease or a pending continuation, never both.

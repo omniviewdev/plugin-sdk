@@ -103,12 +103,12 @@ func toOperation(r LeaseOperation) *pb.LeaseOperation {
 }
 func fromOperation(r *pb.LeaseOperation) (LeaseOperation, error) {
 	ttl, ok := readDuration(r.GetMaxTtl())
-	if !ok || len(r.GetInputs()) != 0 || len(r.GetProtectedPromptAnswer()) != 0 {
+	if !ok {
 		return LeaseOperation{}, classError(codes.InvalidArgument)
 	}
 	return LeaseOperation{IssuerID: r.GetIssuerId(), OperationID: r.GetOperationId(), LeaseHandle: r.GetLeaseHandle(),
 		Revision: r.GetRevision(), IssuerPrivateState: r.GetIssuerPrivateState(), Silent: r.GetSilent(),
-		PendingHandle: r.GetPendingHandle(), MaxTTL: ttl}, nil
+		PendingHandle: r.GetPendingHandle(), ProtectedPromptAnswer: r.GetProtectedPromptAnswer(), MaxTTL: ttl}, nil
 }
 
 func toExpiry(e Expiry) *pb.Expiry {

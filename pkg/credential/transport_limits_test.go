@@ -76,7 +76,7 @@ func TestCredentialReplyLimitPrecedesResponseAdmission(t *testing.T) {
 	})
 	handshake(t, fixture.client)
 	probe := &replyDecodeProbe{ClientConnInterface: fixture.conn}
-	fixture.client.rpc = pb.NewCredentialPluginClient(&credentialConn{probe})
+	fixture.client.rpc = pb.NewCredentialPluginClient(&credentialConn{ClientConnInterface: probe, client: fixture.client})
 	for _, tc := range []struct {
 		name    string
 		reply   *wrapperspb.BytesValue
@@ -157,7 +157,8 @@ func TestCredentialRequestFrameLimits(t *testing.T) {
 		require.Zero(t, calls.Load())
 	}
 
-	f.client.rpc = pb.NewCredentialPluginClient(&credentialConn{replacedFrameConn{f.conn, in}})
+	transport := &credentialConn{ClientConnInterface: replacedFrameConn{f.conn, in}, client: f.client}
+	f.client.rpc = pb.NewCredentialPluginClient(transport)
 	err = f.client.Validate(t.Context(), fixtureType, testMaterial())
 	require.EqualError(t, err, codes.ResourceExhausted.String()) // The host did not send the oversized frame.
 	require.Empty(t, status.Convert(err).Message())

@@ -1489,7 +1489,8 @@ type IssueRequest struct {
 	IssuerId string `protobuf:"bytes,2,opt,name=issuer_id,json=issuerId,proto3" json:"issuer_id,omitempty"`
 	// Public metadata: required issuer-local key of the selected candidate.
 	CandidateKey string `protobuf:"bytes,3,opt,name=candidate_key,json=candidateKey,proto3" json:"candidate_key,omitempty"`
-	// Public metadata: required host operation ID; preserve it on resume for idempotency.
+	// Public metadata: required host operation ID. Mint a fresh, never-reused ID for
+	// each attempt, including a resume. The sealed pending_handle carries continuity.
 	OperationId string `protobuf:"bytes,4,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
 	// Protected: each input has a distinct declared name and a distinct scoped
 	// reference. Empty for a root. No parent material is pushed in this request.
@@ -1982,7 +1983,8 @@ type LeaseOperation struct {
 	// Protected: optional secret state from this issuer for this lease.
 	// Omitted or explicitly empty means no state.
 	IssuerPrivateState []byte `protobuf:"bytes,5,opt,name=issuer_private_state,json=issuerPrivateState,proto3" json:"issuer_private_state,omitempty"`
-	// Public metadata: required host operation ID; retain it when resuming the operation.
+	// Public metadata: required host operation ID. Mint a fresh, never-reused ID for
+	// each attempt, including a resumed renewal. The sealed pending_handle carries continuity.
 	OperationId string `protobuf:"bytes,6,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
 	// Public metadata: true forbids prompting or interactive sign-in during this operation.
 	Silent bool `protobuf:"varint,7,opt,name=silent,proto3" json:"silent,omitempty"`

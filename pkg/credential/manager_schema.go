@@ -205,28 +205,33 @@ func (m *Manager) validateLevel(ctx context.Context, material Material, s, leaf 
 	if validate == nil {
 		return ErrInvalidMaterial // A host-side inventory cannot validate as the author.
 	}
-	if s == leaf {
-		return validate(ctx, material)
-	}
-	// Parent code receives neither subtype-only fields nor mutable aliases
-	// into the next validator's input. A parent may even wipe its projection.
-	projected := make(Material, len(s.fields))
-	n := 0
-	for _, f := range s.fields {
-		if v, present := material[f.Name]; present {
-			projected[f.Name] = v
-			n += len(v)
+	if s != leaf {
+		// Parent code receives neither subtype-only fields nor mutable aliases
+		// into the next validator's input. A parent may even wipe its projection.
+		projected := make(Material, len(s.fields))
+		n := 0
+		for _, f := range s.fields {
+			if v, present := material[f.Name]; present {
+				projected[f.Name] = v
+				n += len(v)
+			}
 		}
+		// Keep the backing store separate from the callback-owned map: cleanup
+		// cannot miss a deleted entry or wipe a value supplied by the callback.
+		store := make([]byte, n)
+		defer clear(store)
+		off := 0
+		for name, v := range projected {
+			end := off + copy(store[off:], v)
+			projected[name] = store[off:end:end]
+			off = end
+		}
+		material = projected
 	}
-	// Keep the backing store separate from the callback-owned map: cleanup
-	// cannot miss a deleted entry or wipe a value supplied by the callback.
-	store := make([]byte, n)
-	defer clear(store)
-	off := 0
-	for name, v := range projected {
-		end := off + copy(store[off:], v)
-		projected[name] = store[off:end:end]
-		off = end
+	// An earlier validator may have retired the bind. Check each native
+	// entry, after building its projection, without holding the generation.
+	if err := checkProtectedDispatch(ctx); err != nil {
+		return err
 	}
-	return validate(ctx, projected)
+	return validate(ctx, material)
 }

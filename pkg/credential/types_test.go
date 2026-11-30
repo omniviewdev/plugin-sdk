@@ -110,10 +110,18 @@ func TestProtectedAuthorRendering(t *testing.T) {
 	imp := credential.ImportRequest{Type: credential.TypeBearer, Document: data}
 	draft := credential.CredentialDraft{Key: "draft", Material: m}
 	drafts := credential.ImportResult{Credentials: []credential.CredentialDraft{draft}}
-	issue := credential.IssueRequest{IssuerID: "issuer", PendingHandle: data}
-	op := credential.LeaseOperation{LeaseHandle: data, IssuerPrivateState: data, PendingHandle: data}
+	ref := credential.SourceRef{Slot: "api", Ref: data}
+	refs := []credential.SourceRef{ref}
+	issue := credential.IssueRequest{IssuerID: "issuer", PendingHandle: data, Inputs: refs, ProtectedPromptAnswer: data}
+	op := credential.LeaseOperation{LeaseHandle: data, IssuerPrivateState: data, PendingHandle: data,
+		Inputs: refs, ProtectedPromptAnswer: data}
 	lease := credential.IssuedLease{Material: m, IssuerPrivateState: data}
 	pending := credential.Pending{Handle: data}
+	consumer := credential.Lease{Handle: data, ParentLeases: [][]byte{data}, Material: m}
+	device := credential.DeviceCodePrompt{VerificationURI: protectedKeyCanary, UserCode: protectedDataCanary}
+	url := credential.OpenURLPrompt{AuthorizationURI: protectedKeyCanary, LoopbackSession: protectedDataCanary}
+	form := credential.FormPrompt{Fields: []credential.Field{{Name: protectedKeyCanary, Format: protectedDataCanary}}}
+	approval := credential.ApprovalPendingPrompt{}
 	for _, tc := range []struct {
 		name       string
 		value, ptr gob.GobEncoder
@@ -121,6 +129,8 @@ func TestProtectedAuthorRendering(t *testing.T) {
 		{"material", m, &m}, {"import request", imp, &imp}, {"credential draft", draft, &draft},
 		{"import result", drafts, &drafts}, {"issue request", issue, &issue}, {"lease operation", op, &op},
 		{"issued", lease, &lease}, {"pending", pending, &pending},
+		{"source ref", ref, &ref}, {"consumer lease", consumer, &consumer}, {"device code", device, &device},
+		{"open URL", url, &url}, {"form", form, &form}, {"approval", approval, &approval},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			requireProtectedValue(t, tc.value)

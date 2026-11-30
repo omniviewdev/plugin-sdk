@@ -2,6 +2,7 @@ package credential //nolint:testpackage // Drives the private generated client t
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -208,8 +209,15 @@ func TestFailureNeedsPinnedInputBeforeBecomingActionable(t *testing.T) {
 	opts := testOpts(clock)
 	opts.Issuers[0].Requires = []Slot{{Name: "cloud", Accepts: []string{TypeOpaque}}}
 	paired := foreignStatus(t, FailureError{Kind: ErrCredentialRequired, Slot: "cloud"})
-	opts.Types[0].Describe = func(context.Context, Material) (Metadata, error) { return Metadata{}, paired }
-	f := foreignFixture(t, clock, opts, func(context.Context, string) error { return paired })
+	var described atomic.Int32
+	opts.Types[0].Describe = func(context.Context, Material) (Metadata, error) {
+		described.Add(1)
+		return Metadata{}, paired
+	}
+	peer := foreignFailures{pluginServer: uncheckedPeer(t, clock, opts),
+		discover: func(context.Context, string) error { return paired }}
+	f := configuredBrokerFixture(t, clock, opts, brokerConfig{fixtureConfig: fixtureConfig{foreign: peer}})
+	require.Nil(t, f.client.manager, "exercise a genuinely unpinned host")
 	// Even a generated call below the public role gate cannot infer a slot from the peer's error.
 	_, err := f.client.rpc.Discover(t.Context(), &pb.DiscoveryRequest{
 		Version: protocol.Version, IssuerId: fixtureIssuer,
@@ -218,11 +226,15 @@ func TestFailureNeedsPinnedInputBeforeBecomingActionable(t *testing.T) {
 	handshake(t, f.client)
 	_, err = f.client.Discover(t.Context(), fixtureIssuer)
 	wantFailure{code: codes.Unauthenticated, kind: ErrCredentialRequired, slot: "cloud"}.host(t, err)
+	stop, err := f.client.ServeCredentials(t.Context(), rejectCallbacks{})
+	require.NoError(t, err)
+	t.Cleanup(stop)
 	// This type call has the same pinned inventory, authenticated peer and paired
 	// error, but no issuer. It cannot borrow the input from Discover.
 	_, err = f.client.rpc.Describe(t.Context(), &pb.TypedMaterial{Version: protocol.Version, TypeId: fixtureType,
-		Material: &pb.Material{Fields: testMaterial()}}, grpc.PerRPCCredentials(protectedCall{}))
+		Material: &pb.Material{Fields: testMaterial()}})
 	wantFailure{code: codes.Unauthenticated}.host(t, err)
+	require.Equal(t, int32(1), described.Load(), "bound Describe reached the foreign handler returning the paired slot")
 }
 
 func TestHostPairsEachTerminalVerdictWithItsOwnTrailer(t *testing.T) {

@@ -187,17 +187,20 @@ func TestManagerRequiresInstalledOwner(t *testing.T) {
 	}
 }
 
-func TestManagerFeaturesMatchRolesOnly(t *testing.T) {
+func TestManagerFeaturesMatchDeclarations(t *testing.T) {
 	for mask := 1; mask < 8; mask++ {
 		opts := registryOptions()
 		opts.Issuers[0].Produces = TypeBasic
-		var want []protocol.Feature
+		want := []protocol.Feature{protocol.FeatureHostCallback}
 		if mask&1 == 0 {
 			opts.Issuers = nil
 		} else {
 			want = append(want, protocol.FeatureIssuers)
 		}
 		want = append(want, protocol.FeatureMaterial)
+		if len(opts.Issuers) != 0 {
+			want = append(want, protocol.FeaturePrompt)
+		}
 		if mask&2 == 0 {
 			opts.Slots = nil
 		} else {

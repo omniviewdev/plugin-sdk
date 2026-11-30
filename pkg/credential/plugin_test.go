@@ -41,6 +41,7 @@ const (
 func testRoles() []protocol.Feature {
 	return []protocol.Feature{
 		protocol.FeatureMaterial, protocol.FeatureTypes, protocol.FeatureIssuers, protocol.FeatureSlots,
+		protocol.FeatureHostCallback,
 	}
 }
 func testMaterial() Material { return Material{"token": []byte(canary)} }
@@ -101,6 +102,11 @@ func testOpts(clock timeutil.Clock) PluginOpts {
 // certificate time. A real gRPC handshake, not synthetic peer metadata, drives the gate.
 func testTLS(t *testing.T, clock timeutil.Clock) credentials.TransportCredentials {
 	t.Helper()
+	return credentials.NewTLS(testTLSConfig(t, clock))
+}
+
+func testTLSConfig(t *testing.T, clock timeutil.Clock) *tls.Config {
+	t.Helper()
 	pub, key, err := ed25519.GenerateKey(rand.Reader)
 	require.NoError(t, err)
 	template := &x509.Certificate{SerialNumber: big.NewInt(1), IsCA: true, BasicConstraintsValid: true,
@@ -112,9 +118,9 @@ func testTLS(t *testing.T, clock timeutil.Clock) credentials.TransportCredential
 	require.NoError(t, err)
 	roots := x509.NewCertPool()
 	roots.AddCert(cert)
-	return credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS13, ServerName: fixtureOwner,
+	return &tls.Config{MinVersion: tls.VersionTLS13, ServerName: fixtureOwner,
 		RootCAs: roots, ClientCAs: roots, ClientAuth: tls.RequireAndVerifyClientCert, Time: clock.Now,
-		Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}})
+		Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key, Leaf: cert}}}
 }
 
 type wireFixture struct {
@@ -161,6 +167,14 @@ func TestDeclarationsReturnDetachedMessages(t *testing.T) {
 
 func newFixture(t *testing.T, clock timeutil.Clock, opts PluginOpts, cfg fixtureConfig) wireFixture {
 	t.Helper()
+	if cfg.bound {
+		f := configuredBrokerFixture(t, clock, opts, brokerConfig{fixtureConfig: cfg})
+		handshake(t, f.client)
+		stop, err := f.client.ServeCredentials(t.Context(), rejectCallbacks{})
+		require.NoError(t, err)
+		t.Cleanup(stop)
+		return f.wireFixture
+	}
 	m, err := NewManager(fixtureOwner, opts)
 	require.NoError(t, err)
 	transport := insecure.NewCredentials()
@@ -182,12 +196,9 @@ func newFixture(t *testing.T, clock timeutil.Clock, opts PluginOpts, cfg fixture
 		server = grpc.NewServer(options...) // The hostile peer does not run SDK middleware.
 	}
 	p := &Plugin{Impl: m}
-	switch {
-	case cfg.foreign != nil:
+	if cfg.foreign != nil {
 		pb.RegisterCredentialPluginServer(server, cfg.foreign)
-	case cfg.bound:
-		registerServer(server, &pluginServer{manager: m, clock: clock, gate: channelGate{bound: true}})
-	default:
+	} else {
 		require.NoError(t, p.GRPCServer(nil, server))
 	}
 	conn := connectFixture(t, server, transport, sdk.GRPCDialOptionsWithLogger(log))
@@ -195,7 +206,7 @@ func newFixture(t *testing.T, clock timeutil.Clock, opts PluginOpts, cfg fixture
 	require.NoError(t, err)
 	client, ok := v.(*PluginClient)
 	require.True(t, ok)
-	client.clock, client.gate.bound = clock, cfg.bound
+	client.clock = clock
 	return wireFixture{client: client, conn: conn, wire: pb.NewCredentialPluginClient(conn)}
 }
 
@@ -265,7 +276,7 @@ func TestCredentialRPCRoundTrip(t *testing.T) {
 	_, err = fixture.wire.AttachSources(ctx, &pb.SourceSet{
 		Version: protocol.Version, ConnectionId: "conn", BindingRevision: 1,
 	})
-	require.Equal(t, codes.Unimplemented, status.Code(err))
+	require.Equal(t, codes.FailedPrecondition, status.Code(err), "no resource controller owns this connection")
 }
 
 func TestMetadataAndPredecodeGate(t *testing.T) {
@@ -273,8 +284,8 @@ func TestMetadataAndPredecodeGate(t *testing.T) {
 	fixture := newFixture(t, clock, testOpts(clock), fixtureConfig{})
 	ctx := t.Context()
 	const path = "/omniview.sdk.credential.v1.CredentialPlugin/"
-	methods := []string{"Validate", "Describe", "Import", "Issue", "Renew", "Revoke", "Observe"}
-	for _, method := range append([]string{"Declarations", "Discover", "AttachSources"}, methods...) {
+	methods := []string{"Validate", "Describe", "Import", "Issue", "Renew", "Revoke", "Observe", "AttachSources"}
+	for _, method := range append([]string{"Declarations", "Discover"}, methods...) {
 		err := fixture.conn.Invoke(ctx, path+method, &pb.Version{}, &pb.Version{})
 		require.Equal(t, codes.FailedPrecondition, status.Code(err), method)
 	}
@@ -306,8 +317,8 @@ func TestGuardedChecksBindBeforeDecode(t *testing.T) {
 
 	for _, method := range pb.CredentialPlugin_ServiceDesc.Methods {
 		switch method.MethodName {
-		case "Negotiate", "Discover", "AttachSources":
-			continue // Declarations is the admitted metadata control; AttachSources is reserved.
+		case "Negotiate", "Discover":
+			continue // Declarations is the admitted metadata control.
 		}
 		t.Run(method.MethodName, func(t *testing.T) {
 			calls := 0
@@ -328,9 +339,19 @@ func TestGuardedChecksBindBeforeDecode(t *testing.T) {
 
 func TestPositiveBindDoesNotSubstituteForMTLS(t *testing.T) {
 	clock := timeutil.NewFakeClock()
-	fixture := newFixture(t, clock, testOpts(clock), fixtureConfig{bound: true, plaintext: true})
-	handshake(t, fixture.client)
-	_, err := fixture.wire.Validate(t.Context(), &pb.TypedMaterial{
+	bound := newBrokerFixture(t, clock, testOpts(clock))
+	handshake(t, bound.client)
+	stop, err := bound.client.ServeCredentials(t.Context(), rejectCallbacks{})
+	require.NoError(t, err)
+	t.Cleanup(stop)
+	// Same live manager and negotiated role, but a different, plaintext socket.
+	server := grpc.NewServer()
+	require.NoError(t, (&Plugin{Impl: bound.manager}).GRPCServer(nil, server))
+	plain := connectFixture(t, server, insecure.NewCredentials(), nil)
+	wire := pb.NewCredentialPluginClient(plain)
+	_, err = wire.Negotiate(t.Context(), &pb.Features{Version: protocol.Version, Features: offered(testRoles())})
+	require.NoError(t, err)
+	_, err = wire.Validate(t.Context(), &pb.TypedMaterial{
 		Version: protocol.Version, TypeId: fixtureType, Material: &pb.Material{Fields: testMaterial()},
 	})
 	require.Equal(t, codes.Unauthenticated, status.Code(err))
@@ -349,13 +370,9 @@ func TestTypedClientRefusesPlaintextBeforeSendingValidate(t *testing.T) {
 	}))
 	pb.RegisterCredentialPluginServer(server, uncheckedPeer(t, clock, testOpts(clock)))
 	conn := connectFixture(t, server, insecure.NewCredentials(), nil)
-	v, err := (&Plugin{}).GRPCClient(ctx, nil, conn)
-	require.NoError(t, err)
-	client, ok := v.(*PluginClient)
-	require.True(t, ok)
-	client.gate.bound = true
-	handshake(t, client)
-	_, err = pb.NewCredentialPluginClient(conn).Validate(ctx, &pb.TypedMaterial{
+	client := newFixture(t, clock, testOpts(clock), fixtureConfig{bound: true}).client
+	client.rpc = pb.NewCredentialPluginClient(&credentialConn{ClientConnInterface: conn, client: client})
+	_, err := pb.NewCredentialPluginClient(conn).Validate(ctx, &pb.TypedMaterial{
 		Version: protocol.Version, TypeId: fixtureType, Material: &pb.Material{Fields: testMaterial()},
 	})
 	require.NoError(t, err)
