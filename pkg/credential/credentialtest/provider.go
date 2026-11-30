@@ -1,0 +1,813 @@
+package credentialtest
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"maps"
+	"reflect"
+	"slices"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
+	"github.com/omniviewdev/plugin-sdk/pkg/credential"
+)
+
+// Attempt grants host callbacks for one Issue, Renew or Resume RPC. The zero
+// value is silent, with no inputs. Inputs are borrowed for this call only.
+//
+// The harness dispatches with exactly the inputs the test supplies, as a host may. A declared
+// input the test leaves out is not delivered, so the issuer's own handling of it is what the test
+// observes: it receives the typed credential.ErrCredentialRequired naming the slot, an issuer with
+// a legitimate fallback (or a silent renewal which needs no input) succeeds, and one which hides
+// that failure is judged by the SDK's real adapter, as it would be behind a real host. A supplied
+// input must be well formed: a type its slot accepts, material which is present and within the
+// SDK's limits, and a live expiry within any maximum lifetime. Otherwise the attempt is refused
+// without calling the plugin: an unaccepted type, malformed or oversized material or an overlong
+// lease is credential.ErrInvalidMaterial, an expired one credential.ErrLeaseExpired, and a name
+// the issuer does not declare credential.ErrUnknownSlot.
+//
+// Renew and resume keep the identity of the inputs they started with. An omitted
+// input handle or revision repeats the first attempt's; an explicit handle, type
+// or issuer that differs, or a revision lower than one already delivered, is
+// refused. A revision may advance. Each attempt still gets fresh source
+// references and a fresh operation ID. Prompts must match in order.
+// Target applies only to Issue. A resume retains its original target and
+// MaxTTL; leave them unset or repeat them exactly.
+//
+// To inspect the actual projection, set Lease to an exclusively owned, zero
+// credential.Lease. An issued result transfers its material and detached
+// handles to that destination; pending or failed attempts leave it unchanged.
+// Wipe the lease after use. To exercise both roles, pass it explicitly to
+// Bind, keep it immutable until Retire returns, then wipe it. Neither the
+// issuer receipt nor a later renewal redirects an existing consumer binding.
+//
+// Treat an Attempt and its fields as protected. Do not mutate them during a
+// call or pass them to a logger, even though normal formatting is redacted.
+type Attempt struct {
+	redacted
+	Interactive bool
+	Inputs      map[string]credential.Lease `json:"-"`
+	Prompts     []PromptReply               `json:"-"`
+	Target      []credential.Claim          `json:"-"`
+	MaxTTL      time.Duration
+	Lease       *credential.Lease `json:"-"`
+}
+
+// IssuerResult is a material-free receipt from one Harness. Status is Active
+// or PendingApproval. RetryAfter is positive only for pending work. Revision
+// is zero until first issue, and increases on successful renewal. Pass the
+// unmodified receipt back to the same harness; never reconstruct it.
+type IssuerResult struct {
+	Status     credential.ReplacementStatus
+	Revision   uint64
+	RetryAfter time.Duration
+	seal       *atomic.Bool // Unique identity; terminal timeout bit, never protected state.
+}
+
+var (
+	errProviderReceipt  = errors.New("credentialtest: issuer receipt is stale, busy, or belongs to another operation")
+	errProviderRetired  = errors.New("credentialtest: provider retired")
+	errProviderAttempt  = errors.New("credentialtest: attempt does not match the authorized operation")
+	errUnknownCandidate = errors.New("credentialtest: candidate key was not returned by Discover for this issuer")
+)
+
+// A pending chain has a bounded number of polls and a bounded fake-clock
+// lifetime. No timer or goroutine keeps an author test open waiting for input.
+const (
+	maxProviderResumes = 8
+	maxProviderPending = time.Hour
+)
+
+type providerState struct {
+	redacted
+	mu       sync.Mutex
+	retired  bool
+	receipts map[IssuerResult]*providerWork
+	prompts  map[string]*promptAttempt
+	inflight map[*providerWork]flightFacts // Taken receipts whose RPC has not stored them back.
+}
+
+// flightFacts is what the fence needs of work whose RPC is running: digests only, never the
+// work's own bytes, which its owner may wipe at any moment.
+type flightFacts struct {
+	handle  [sha256.Size]byte
+	issued  bool
+	parents [][sha256.Size]byte
+}
+
+func factsOf(w *providerWork) flightFacts {
+	f := flightFacts{parents: slices.Clone(w.parents)}
+	if len(w.handle) != 0 {
+		f.handle, f.issued = sha256.Sum256(w.handle), true
+	}
+	return f
+}
+
+// One goroutine owns the work while an RPC is running. Neither retirement nor
+// another RPC can wipe its buffers during a send. At rest the receipt index
+// owns it; a pending renewal can have both an active and a pending receipt.
+type providerWork struct {
+	redacted
+	issuer    *credential.IssuerDeclaration
+	candidate string
+	target    []credential.Claim
+	maxTTL    time.Duration
+	inputs    map[string]*inputSelection
+	parents   [][sha256.Size]byte // Withdrawals affecting the issued revision.
+
+	active    IssuerResult
+	handle    []byte
+	private   []byte
+	renewable bool
+	withdrawn bool
+
+	pending        IssuerResult
+	ticket         []byte
+	answer         []byte
+	retryAt        time.Time
+	until          time.Time
+	resumes        int
+	pendingParents [][sha256.Size]byte
+}
+
+// The identity of one issuer input across a continuation chain: the exact type
+// and issuer, the handle actually delivered (an omitted caller handle is minted
+// once, then repeated) and the highest revision delivered. Never material.
+type inputSelection struct {
+	typ      string
+	issuer   credential.IssuerRef
+	handle   []byte
+	revision uint64
+}
+
+// continued fills what a continuation may omit (the handle and revision it started
+// with) and reports whether l still is that input: the same type, issuer and handle,
+// at a revision which has not moved back.
+func (pin *inputSelection) continued(l credential.Lease) (credential.Lease, bool) {
+	if len(l.Handle) == 0 {
+		l.Handle = bytes.Clone(pin.handle)
+	}
+	if l.Revision == 0 {
+		l.Revision = pin.revision
+	}
+	keeps := l.Type == pin.typ && l.Issuer == pin.issuer && bytes.Equal(l.Handle, pin.handle) &&
+		l.Revision >= pin.revision
+	return l, keeps
+}
+
+func undeclaredInput(requires []credential.Slot, supplied map[string]credential.Lease) bool {
+	for name := range supplied {
+		if !slices.ContainsFunc(requires, func(s credential.Slot) bool { return s.Name == name }) {
+			return true
+		}
+	}
+	return false
+}
+
+// admitAttempt applies what a real host guarantees before it calls an issuer:
+// every declared input is supplied with an accepted type and valid material,
+// and a continuation keeps the input identity it began with while the revision
+// only advances. It returns the normalized inputs to install and never changes
+// w, so a refusal leaves a pending continuation spendable.
+func (h *Harness) admitAttempt(
+	w *providerWork, supplied map[string]credential.Lease,
+) (map[string]credential.Lease, error) {
+	if undeclaredInput(w.issuer.Requires, supplied) {
+		return nil, credential.ErrUnknownSlot
+	}
+	now := h.Now()
+	inputs := make(map[string]credential.Lease, len(w.issuer.Requires))
+	for _, slot := range w.issuer.Requires {
+		l, ok := supplied[slot.Name]
+		if !ok {
+			continue // Left unbound, as a host may: the issuer's own handling of the missing input decides.
+		}
+		if l.Issuer == (credential.IssuerRef{}) {
+			l.Issuer = scriptIssuer()
+		}
+		if pin := w.inputs[slot.Name]; pin != nil {
+			var keeps bool
+			if l, keeps = pin.continued(l); !keeps {
+				return nil, errProviderAttempt
+			}
+		}
+		if err := h.checkScript("input "+strconv.Quote(slot.Name), slot.Accepts, l, true, now); err != nil {
+			return nil, err
+		}
+		inputs[slot.Name] = l
+	}
+	return inputs, nil
+}
+
+// pinInputs remembers each delivered input's identity and raises its revision
+// watermark. The snapshot's order is the sorted slot order of the attempt.
+func (w *providerWork) pinInputs(slots []string, delivered []credential.Lease) {
+	if w.inputs == nil && len(slots) != 0 {
+		w.inputs = make(map[string]*inputSelection, len(slots))
+	}
+	for i, slot := range slots {
+		l := delivered[i]
+		if pin := w.inputs[slot]; pin != nil {
+			pin.revision = max(pin.revision, l.Revision)
+			continue
+		}
+		w.inputs[slot] = &inputSelection{typ: l.Type, issuer: l.Issuer, handle: bytes.Clone(l.Handle), revision: l.Revision}
+	}
+}
+
+func parentDigests(inputs []credential.Lease) [][sha256.Size]byte {
+	n := len(inputs)
+	for _, l := range inputs {
+		n += len(l.ParentLeases)
+	}
+	out := make([][sha256.Size]byte, 0, n)
+	for _, l := range inputs {
+		out = append(out, sha256.Sum256(l.Handle))
+		for _, parent := range l.ParentLeases {
+			out = append(out, sha256.Sum256(parent))
+		}
+	}
+	return out
+}
+
+func (w *providerWork) clearPending() {
+	clear(w.ticket)
+	clear(w.answer)
+	w.ticket, w.answer = nil, nil
+	w.pending = IssuerResult{}
+	w.pendingParents = nil
+	w.retryAt = time.Time{}
+}
+
+func (w *providerWork) wipe() {
+	w.clearPending()
+	clear(w.handle)
+	clear(w.private)
+	for _, pin := range w.inputs {
+		clear(pin.handle) // Our own copy; never the caller's script.
+	}
+	*w = providerWork{}
+}
+
+func (w *providerWork) expirePending() {
+	w.pending.seal.Store(true)
+	w.clearPending()
+}
+
+// Called under h.mu by Advance. An in-flight RPC owns its own work and
+// performs the same lifetime check before restoring it to the index.
+func (h *Harness) expireProviderLocked(now time.Time) {
+	s := &h.provider
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for r, w := range s.receipts {
+		if r == w.pending && !now.Before(w.until) {
+			delete(s.receipts, r)
+			w.expirePending()
+			if w.active.seal == nil {
+				w.wipe()
+			}
+		}
+	}
+}
+
+func (h *Harness) retireProvider() {
+	s := &h.provider
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.retired = true
+	for _, work := range s.receipts {
+		work.wipe()
+	}
+	s.receipts, s.inflight = nil, nil
+	for _, attempt := range s.prompts {
+		attempt.close()
+	}
+	s.prompts = nil
+}
+
+func (h *Harness) providerIssuer(id string) *credential.IssuerDeclaration {
+	for i := range h.inventory.Issuers {
+		d := &h.inventory.Issuers[i]
+		if d.ID == id {
+			return d
+		}
+	}
+	return nil
+}
+
+// Validate runs the schema and native validators on the mounted type handler.
+// Only a call that reaches the plugin is recorded.
+func (h *Harness) Validate(ctx context.Context, id string, material credential.Material) error {
+	return h.client.Validate(ctx, id, material)
+}
+
+// Describe asks the mounted type handler for metadata, not native validation.
+func (h *Harness) Describe(ctx context.Context, id string, material credential.Material) (credential.Metadata, error) {
+	return h.client.Describe(ctx, id, material)
+}
+
+// Import sends a protected document to its mounted handler. The caller owns
+// any returned draft material and should wipe it after its assertions.
+func (h *Harness) Import(ctx context.Context, request credential.ImportRequest) (credential.ImportResult, error) {
+	return h.client.Import(ctx, request)
+}
+
+// Discover obtains the issuer's metadata-only candidate snapshot. Issue accepts
+// only a key from the latest snapshot returned for the same issuer, as a host
+// offers only keys an issuer has just discovered.
+func (h *Harness) Discover(ctx context.Context, issuer string) ([]credential.Candidate, error) {
+	candidates, err := h.client.Discover(ctx, issuer)
+	if err == nil && h.providerIssuer(issuer) != nil {
+		keys := make(map[string]struct{}, len(candidates))
+		for _, c := range candidates {
+			keys[c.Key] = struct{}{}
+		}
+		h.mu.Lock()
+		if h.discovered == nil {
+			h.discovered = make(map[string]map[string]struct{})
+		}
+		h.discovered[issuer] = keys
+		h.mu.Unlock()
+	}
+	return candidates, err
+}
+
+func (h *Harness) discoveredKey(issuer, key string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	_, ok := h.discovered[issuer][key]
+	return ok
+}
+
+// Issue calls the mounted issuer for the selected candidate. The harness keeps
+// only the protected state needed to continue the lifecycle, not a second copy
+// of the material. A pending result authorizes no lease delivery. The candidate
+// must come from Discover and every declared input must be supplied (see
+// Attempt); a refusal on either count calls no plugin code.
+func (h *Harness) Issue(ctx context.Context, issuer, candidate string, a Attempt) (IssuerResult, error) {
+	if err := checkAttempt(ctx, a); err != nil {
+		return IssuerResult{}, err
+	}
+	d := h.providerIssuer(issuer)
+	if d == nil {
+		return IssuerResult{}, errProviderAttempt
+	}
+	if !h.discoveredKey(issuer, candidate) {
+		return IssuerResult{}, errUnknownCandidate
+	}
+	w := &providerWork{issuer: d, candidate: candidate, target: slices.Clone(a.Target), maxTTL: a.MaxTTL}
+	inputs, err := h.admitAttempt(w, a.Inputs)
+	if err != nil {
+		return IssuerResult{}, err
+	}
+	a.Inputs = inputs
+	return h.issueAttempt(ctx, w, a)
+}
+
+// Resume spends a pending receipt once on a fresh attempt of the same Issue or
+// Renew. Advance past the retry hint to poll, or present a scripted form or
+// loopback answer immediately on an explicitly interactive resume. Neither a
+// silent call nor another receipt can receive that answer. A chain permits at
+// most eight resumes in one hour of harness time.
+func (h *Harness) Resume(ctx context.Context, result IssuerResult, a Attempt) (IssuerResult, error) {
+	if err := checkAttempt(ctx, a); err != nil {
+		return IssuerResult{}, err
+	}
+	w, err := h.take(result, "Resume")
+	if err != nil {
+		return IssuerResult{}, err
+	}
+	now := h.Now()
+	switch {
+	case !now.Before(w.until) || w.resumes >= maxProviderResumes:
+		w.expirePending()
+		return IssuerResult{}, h.store(w, context.DeadlineExceeded)
+	case len(w.answer) != 0 && !a.Interactive,
+		len(w.answer) == 0 && now.Before(w.retryAt),
+		a.MaxTTL != 0 && a.MaxTTL != w.maxTTL,
+		len(a.Target) != 0 && !slices.Equal(a.Target, w.target):
+		return IssuerResult{}, h.store(w, errProviderAttempt)
+	}
+	inputs, err := h.admitAttempt(w, a.Inputs)
+	if err != nil {
+		return IssuerResult{}, h.store(w, err)
+	}
+	a.Inputs = inputs
+	w.resumes++
+	return h.issueAttempt(ctx, w, a)
+}
+
+// Renew extends one issued revision. The host handle is unchanged on success;
+// the old receipt cannot address the replacement revision. A pending renewal
+// leaves its old receipt available for Observe or Revoke between attempts.
+func (h *Harness) Renew(ctx context.Context, result IssuerResult, a Attempt) (IssuerResult, error) {
+	if err := checkAttempt(ctx, a); err != nil {
+		return IssuerResult{}, err
+	}
+	if len(a.Target) != 0 {
+		return IssuerResult{}, errProviderAttempt
+	}
+	w, err := h.take(result, "Renew")
+	if err != nil {
+		return IssuerResult{}, err
+	}
+	inputs, err := h.admitAttempt(w, a.Inputs)
+	if err != nil {
+		return IssuerResult{}, h.store(w, err)
+	}
+	a.Inputs = inputs
+	w.maxTTL, w.resumes, w.until = a.MaxTTL, 0, time.Time{}
+	return h.issueAttempt(ctx, w, a)
+}
+
+func checkAttempt(ctx context.Context, a Attempt) error {
+	if err := ctx.Err(); err != nil {
+		return credential.ProviderError(err)
+	}
+	if a.MaxTTL < 0 || len(a.Target) > cw.MaxClaims || len(a.Inputs) > cw.MaxParentLeases {
+		return errProviderAttempt
+	}
+	if a.Lease != nil && !reflect.ValueOf(a.Lease).Elem().IsZero() {
+		return errors.New("credentialtest: lease destination is not empty")
+	}
+	return nil
+}
+
+// take removes every alias before releasing the lock. Simultaneous use fails
+// closed without holding any lock needed by a reentrant callback.
+func (h *Harness) take(result IssuerResult, method string) (*providerWork, error) {
+	s := &h.provider
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.retired {
+		return nil, errProviderRetired
+	}
+	w := s.receipts[result]
+	if w == nil {
+		if method == "Resume" && result.seal != nil && result.seal.Load() {
+			return nil, context.DeadlineExceeded
+		}
+		return nil, errProviderReceipt
+	}
+	if method == "Resume" {
+		if result != w.pending {
+			return nil, errProviderReceipt
+		}
+	} else if result != w.active || method == "Renew" && (!w.renewable || w.withdrawn || w.pending.seal != nil) {
+		return nil, errProviderReceipt
+	}
+	delete(s.receipts, w.active)
+	delete(s.receipts, w.pending)
+	// The RPC owns the work until it is stored back. Keep its handle and ancestry visible to the
+	// fence, as digests, so a withdrawal during the RPC still reaches the work's descendants.
+	if s.inflight == nil {
+		s.inflight = make(map[*providerWork]flightFacts)
+	}
+	s.inflight[w] = factsOf(w)
+	return w, nil
+}
+
+// store transfers ownership back to the index or clears terminal state. The
+// end of a successful issued RPC wins a later caller cancellation: its lease
+// can still be addressed for observation or cleanup on a healthy mount.
+func (h *Harness) store(w *providerWork, err error) error {
+	// Cache -> provider. Retire and Advance fence publication on the cache
+	// lock; neither lock spans an RPC, author callback, or event recorder.
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	s := &h.provider
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return h.storeLocked(w, err)
+}
+
+func (h *Harness) storeLocked(w *providerWork, err error) error {
+	s := &h.provider
+	delete(s.inflight, w)
+	if h.retired || s.retired {
+		w.wipe()
+		return errProviderRetired
+	}
+	if w.pending.seal != nil && !h.Now().Before(w.until) {
+		w.expirePending()
+	}
+	if w.active.seal == nil && w.pending.seal == nil {
+		w.wipe()
+		return err
+	}
+	if s.receipts == nil {
+		s.receipts = make(map[IssuerResult]*providerWork)
+	}
+	if w.active.seal != nil {
+		s.receipts[w.active] = w
+	}
+	if w.pending.seal != nil {
+		s.receipts[w.pending] = w
+	}
+	return err
+}
+
+func (w *providerWork) operation(id string) credential.LeaseOperation {
+	return credential.LeaseOperation{IssuerID: w.issuer.ID, OperationID: id, LeaseHandle: w.handle,
+		Revision: w.active.Revision, IssuerPrivateState: w.private}
+}
+
+// Reauthorize at admission and at publication, including after a reentrant
+// issuer has advanced the clock or withdrawn a parent. An input script never
+// lends its mutable bytes to the retained provider work.
+func (h *Harness) issuerGrantLocked(w *providerWork, inputs []credential.Lease, now time.Time) error {
+	if h.retired {
+		return errProviderRetired
+	}
+	if len(w.handle) != 0 && h.denied[sha256.Sum256(w.handle)] {
+		return credential.ErrAccessRequired
+	}
+	for _, deps := range [][][sha256.Size]byte{w.parents, w.pendingParents} {
+		for _, digest := range deps {
+			if h.denied[digest] {
+				return credential.ErrAccessRequired
+			}
+		}
+	}
+	if !w.until.IsZero() && !now.Before(w.until) {
+		return context.DeadlineExceeded
+	}
+	for _, l := range inputs {
+		if at, finite := l.Expiry.ExpiresAt(); finite && !now.Before(at) {
+			return credential.ErrLeaseExpired
+		}
+		if len(l.Handle) == 0 || len(l.Handle) > cw.MaxHandleBytes || len(l.ParentLeases) > cw.MaxParentLeases ||
+			h.refs[string(l.Handle)] != nil || h.blocked(l) {
+			return credential.ErrAccessRequired
+		}
+	}
+	return nil
+}
+
+// rpcResult is what one issuer RPC produced. dispatched reports whether its
+// frame crossed the authenticated connection: a failure before that spent nothing.
+type rpcResult struct {
+	out        credential.IssueResult
+	answer     []byte
+	inputs     []credential.Lease
+	dispatched bool
+}
+
+func (h *Harness) issueRPC(ctx context.Context, w *providerWork, a Attempt) (rpcResult, error) {
+	id := h.fresh("attempt")
+	method := "Issue"
+	if w.active.seal != nil {
+		method = "Renew"
+	}
+	refs, release, err := h.installInputs(w.issuer.Requires, a.Inputs)
+	if err != nil {
+		return rpcResult{}, err
+	}
+	defer release()
+	prompt := &promptAttempt{issuer: w.issuer.ID, interactive: a.Interactive, steps: a.Prompts,
+		done: ctx.Done(), work: w}
+	s := &h.provider
+	h.mu.Lock()
+	// Snapshot the installed, normalized envelope: an omitted input handle
+	// was minted by installInputs, or repeated from the first attempt. No
+	// material or callback authority is kept.
+	inputs := make([]credential.Lease, len(refs))
+	for i, ref := range refs {
+		b := h.refs[string(ref.Ref)]
+		if b == nil || b.current.Revision == 0 {
+			h.mu.Unlock()
+			return rpcResult{}, credential.ErrAccessRequired
+		}
+		l := &b.current
+		inputs[i] = credential.Lease{Type: l.Type, Issuer: l.Issuer, Handle: l.Handle, Revision: l.Revision,
+			ParentLeases: l.ParentLeases, Expiry: l.Expiry}
+	}
+	if err = h.issuerGrantLocked(w, inputs, h.Now()); err != nil {
+		h.mu.Unlock()
+		return rpcResult{}, err
+	}
+	s.mu.Lock()
+	if s.retired {
+		s.mu.Unlock()
+		h.mu.Unlock()
+		return rpcResult{}, errProviderRetired
+	}
+	if s.prompts == nil {
+		s.prompts = make(map[string]*promptAttempt)
+	}
+	prompt.inputs = inputs
+	s.prompts[id] = prompt
+	s.mu.Unlock()
+	h.mu.Unlock()
+	// The plugin's server records the call, and this operation, once it admits the frame.
+	if h.beforeSend != nil {
+		h.beforeSend() // Test barrier; only in-package tests set it.
+	}
+	var out credential.IssueResult
+	if method == "Issue" {
+		out, err = h.client.Issue(ctx, credential.IssueRequest{IssuerID: w.issuer.ID, CandidateKey: w.candidate,
+			OperationID: id, Target: w.target, MaxTTL: w.maxTTL, Silent: !a.Interactive, Inputs: refs,
+			PendingHandle: w.ticket, ProtectedPromptAnswer: w.answer})
+	} else {
+		op := w.operation(id)
+		op.MaxTTL, op.Silent, op.Inputs = w.maxTTL, !a.Interactive, refs
+		op.PendingHandle, op.ProtectedPromptAnswer = w.ticket, w.answer
+		out, err = h.client.Renew(ctx, op)
+	}
+	dispatched := h.takeReached(id)
+	s.mu.Lock()
+	delete(s.prompts, id)
+	answer := prompt.answer
+	prompt.answer = nil
+	if err == nil {
+		err = prompt.failure
+		if err == nil && prompt.next != len(prompt.steps) {
+			err = errPromptScript
+		}
+	}
+	prompt.close()
+	s.mu.Unlock()
+	return rpcResult{out: out, answer: answer, inputs: inputs, dispatched: dispatched}, err
+}
+
+func (h *Harness) issueAttempt(ctx context.Context, w *providerWork, a Attempt) (IssuerResult, error) {
+	rpc, err := h.issueRPC(ctx, w, a)
+	issued, received := rpc.out.(credential.IssuedLease)
+	if received && a.Lease == nil {
+		issued.Material.Wipe()
+		issued.Material = nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.provider.mu.Lock()
+	defer h.provider.mu.Unlock()
+	if err != nil && !rpc.dispatched {
+		// Refused before the plugin was called: nothing was spent. The continuation, its
+		// sealed answer and its resume budget stay as they were, as for any other pre-dispatch refusal.
+		w.resumes = max(w.resumes-1, 0)
+		return IssuerResult{}, h.storeLocked(w, err)
+	}
+	now := h.Now()
+	if err == nil {
+		err = h.issuerGrantLocked(w, rpc.inputs, now)
+	}
+	w.clearPending() // Includes the previous challenge, never the caller's storage.
+	if err == nil {
+		w.pinInputs(slices.Sorted(maps.Keys(a.Inputs)), rpc.inputs)
+	}
+	receipt, err := h.settleIssuerReplyLocked(w, rpc.out, rpc.answer, rpc.inputs, now, err)
+	if err = h.storeLocked(w, err); err != nil {
+		issued.Material.Wipe()
+		return IssuerResult{}, err
+	}
+	if received && a.Lease != nil {
+		*a.Lease = w.project(h.owner, issued, rpc.inputs)
+	}
+	return receipt, nil
+}
+
+// Move only accepted state into the work. Clear every unclaimed reply buffer;
+// the separate material projection is handed off only after storeLocked.
+func (h *Harness) settleIssuerReplyLocked(
+	w *providerWork, out credential.IssueResult, answer []byte, inputs []credential.Lease, now time.Time, err error,
+) (IssuerResult, error) {
+	switch v := out.(type) {
+	case credential.Pending:
+		if err == nil && w.resumes >= maxProviderResumes {
+			err = context.DeadlineExceeded
+		}
+		if err == nil {
+			if w.until.IsZero() {
+				w.until = now.Add(maxProviderPending)
+			}
+			w.pending = IssuerResult{Status: credential.StatusPendingApproval, Revision: w.active.Revision,
+				RetryAfter: v.RetryAfter, seal: new(atomic.Bool)}
+			w.retryAt = now.Add(v.RetryAfter)
+			w.ticket, w.answer, w.pendingParents = v.Handle, answer, parentDigests(inputs)
+			return w.pending, nil
+		}
+		clear(v.Handle)
+	case credential.IssuedLease:
+		if err == nil && len(answer) != 0 {
+			err = errPromptScript // Presentation cannot stand in for an answer.
+		}
+		if err == nil {
+			err = h.acceptIssuerLeaseLocked(w, v, inputs, now)
+		}
+		if err == nil {
+			return w.active, nil
+		}
+		clear(v.IssuerPrivateState)
+	default:
+		if err == nil {
+			err = errProviderAttempt
+		}
+	}
+	clear(answer)
+	return IssuerResult{}, err
+}
+
+func (h *Harness) acceptIssuerLeaseLocked(
+	w *providerWork, v credential.IssuedLease, inputs []credential.Lease, now time.Time,
+) error {
+	if w.handle == nil {
+		w.handle = []byte(h.fresh("lease"))
+	}
+	if h.denied[sha256.Sum256(w.handle)] || h.refs[string(w.handle)] != nil {
+		return errProviderAttempt
+	}
+	for _, input := range inputs {
+		if bytes.Equal(input.Handle, w.handle) {
+			return errProviderAttempt
+		}
+	}
+	if at, finite := v.Expiry.ExpiresAt(); finite && !now.Before(at) {
+		return credential.ErrLeaseExpired
+	}
+	clear(w.private)
+	w.private, w.renewable = v.IssuerPrivateState, v.Renewable
+	w.active = IssuerResult{Status: credential.StatusActive, Revision: w.active.Revision + 1, seal: new(atomic.Bool)}
+	w.parents = parentDigests(inputs)
+	w.candidate, w.target = "", nil
+	return nil
+}
+
+func (w *providerWork) project(
+	owner string, issued credential.IssuedLease, inputs []credential.Lease,
+) credential.Lease {
+	var parents [][]byte
+	if len(inputs) != 0 {
+		parents = make([][]byte, len(inputs))
+		for i := range inputs {
+			parents[i] = bytes.Clone(inputs[i].Handle)
+		}
+	}
+	return credential.Lease{
+		Type: w.issuer.Produces, Issuer: credential.IssuerRef{Plugin: owner, Issuer: w.issuer.ID},
+		Handle: bytes.Clone(w.handle), Revision: w.active.Revision, ParentLeases: parents, Revocation: w.issuer.Revocation,
+		Expiry: issued.Expiry, Renewable: issued.Renewable, RenewAfter: issued.RenewAfter, MaxTTL: issued.MaxTTL,
+		Material: issued.Material,
+	}
+}
+
+// Revoke stops local delivery of this handle and its dependants before
+// contacting the issuer, even if it has no remote kill switch. It abandons
+// pending renewal. An uncertain result is not confirmation; a verified issuer
+// retains its private state until Observe confirms revocation.
+func (h *Harness) Revoke(ctx context.Context, result IssuerResult) (credential.Observation, error) {
+	return h.observeIssuer(ctx, result, true)
+}
+
+// Observe queries the issuer, not a cached status. A confirmed revocation
+// retires the receipt and clears its host-owned handle and private state.
+func (h *Harness) Observe(ctx context.Context, result IssuerResult) (credential.Observation, error) {
+	return h.observeIssuer(ctx, result, false)
+}
+
+func (h *Harness) withdrawIssuerHandle(handle []byte) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.retired {
+		h.denied[sha256.Sum256(handle)] = true
+		h.fenceChildrenLocked()
+	}
+}
+
+func (h *Harness) observeIssuer(ctx context.Context, result IssuerResult, revoke bool) (credential.Observation, error) {
+	if err := ctx.Err(); err != nil {
+		return credential.Observation{}, credential.ProviderError(err)
+	}
+	method, rpc := "Observe", h.client.Observe
+	if revoke {
+		method, rpc = "Revoke", h.client.Revoke
+	}
+	w, err := h.take(result, method)
+	if err != nil {
+		return credential.Observation{}, err
+	}
+	if revoke {
+		w.withdrawn = true
+		w.clearPending()
+		h.withdrawIssuerHandle(w.handle)
+	}
+	// The interceptor records this only if it passes client-side admission and reaches the wire.
+	obs, err := rpc(ctx, w.operation(h.fresh("attempt")))
+	confirmed := err == nil && obs.Outcome == credential.ObservationRevoked
+	if !revoke && confirmed {
+		h.withdrawIssuerHandle(w.handle)
+	}
+	localOnly := revoke && !w.issuer.Revokes && !w.issuer.Observes
+	if localOnly || confirmed && (!revoke || w.issuer.Revocation != credential.Verified) {
+		w.wipe()
+	}
+	if err = h.store(w, err); err != nil {
+		return credential.Observation{}, err
+	}
+	return obs, nil
+}

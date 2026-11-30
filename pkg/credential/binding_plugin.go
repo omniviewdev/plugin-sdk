@@ -211,6 +211,8 @@ func (s *bindingServer) connect(
 		_ = b.close()
 		return nil, err
 	}
+	// The proof RPC can finish before ClientConn publishes Ready to observe.
+	observer.awaitReady(ctx, conn)
 	b.mu.Lock()
 	if b.closed || ctx.Err() != nil || !gen.observe(socket, observer.original(), conn) {
 		cause := ctx.Err()

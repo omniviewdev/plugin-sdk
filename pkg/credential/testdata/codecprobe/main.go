@@ -1,5 +1,5 @@
-// Build this probe with exactly one of sdk.go and author.go. Its common
-// imports are generated messages and gRPC, not any SDK service implementation.
+// Build this probe with exactly one import: sdk.go, author.go or harness.go.
+// Its common imports are generated messages and gRPC, not any SDK service implementation.
 package main
 
 import (

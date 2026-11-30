@@ -2,10 +2,12 @@ package credential_test
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/omniviewdev/plugin-sdk/internal/testutil"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -60,9 +62,8 @@ func newRegistrationPlugin(t *testing.T) *sdk.Plugin {
 	return sdk.NewPlugin(sdk.PluginOpts{ID: id})
 }
 
-// Go imports initialize once per process. These two production binaries share
-// the same generated messages, but link different SDK packages. Re-running
-// the current test executable with a flag would link both and prove nothing.
+// Each cold binary links identical probe messages with a different SDK import.
+// Re-running the current test executable would initialize every import at once.
 func TestCredentialAuthorImportMatchesSDKCodec(t *testing.T) {
 	sdkAdmission := codecProbe(t, "sdk.go")
 	if !bytes.Contains(sdkAdmission, []byte("omniview.sdk.tools.v2.ListToolsRequest accepted=false retained=false")) ||
@@ -73,13 +74,25 @@ func TestCredentialAuthorImportMatchesSDKCodec(t *testing.T) {
 	if !bytes.Equal(authorAdmission, sdkAdmission) {
 		t.Fatalf("credential import changed SDK admission:\ncredential:\n%s\nSDK:\n%s", authorAdmission, sdkAdmission)
 	}
+	if harnessAdmission := codecProbe(t, "harness.go"); !bytes.Equal(harnessAdmission, sdkAdmission) {
+		t.Fatalf("unmounted harness changed admission:\nharness:\n%s\nSDK:\n%s", harnessAdmission, sdkAdmission)
+	}
 }
+
+// A hang guard for a cold build, not a verdict. A healthy probe finishes in seconds.
+const probeHangGuard = 10 * time.Minute
+
+// How long to wait for the pipes after the deadline killed the go command.
+const probeWaitDelay = 10 * time.Second
 
 func codecProbe(t *testing.T, imports string) []byte {
 	t.Helper()
 	const dir = "testdata/codecprobe/"
-	cmd := exec.CommandContext(t.Context(), "go", "run", dir+"main.go", dir+imports)
+	ctx, cancel := context.WithTimeout(t.Context(), probeHangGuard)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "go", "run", dir+"main.go", dir+imports)
 	cmd.Env = append(cmd.Environ(), "GOWORK=off", "GOTOOLCHAIN=local")
+	cmd.WaitDelay = probeWaitDelay // A killed go command can leave its child holding the pipes.
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

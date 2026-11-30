@@ -2,11 +2,7 @@ package credential //nolint:testpackage // Only an in-package test can satisfy t
 
 import (
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"crypto/tls"
-	"crypto/x509"
-	"math/big"
 	"net"
 	"sync/atomic"
 	"testing"
@@ -25,6 +21,8 @@ import (
 
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/credential/internal/instanceclock"
+	"github.com/omniviewdev/plugin-sdk/pkg/credential/internal/testbroker"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
@@ -107,20 +105,7 @@ func testTLS(t *testing.T, clock timeutil.Clock) credentials.TransportCredential
 
 func testTLSConfig(t *testing.T, clock timeutil.Clock) *tls.Config {
 	t.Helper()
-	pub, key, err := ed25519.GenerateKey(rand.Reader)
-	require.NoError(t, err)
-	template := &x509.Certificate{SerialNumber: big.NewInt(1), IsCA: true, BasicConstraintsValid: true,
-		DNSNames: []string{fixtureOwner}, KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
-		NotBefore: clock.Now().Add(-time.Hour), NotAfter: clock.Now().Add(time.Hour)}
-	der, err := x509.CreateCertificate(rand.Reader, template, template, pub, key)
-	require.NoError(t, err)
-	cert, err := x509.ParseCertificate(der)
-	require.NoError(t, err)
-	roots := x509.NewCertPool()
-	roots.AddCert(cert)
-	return &tls.Config{MinVersion: tls.VersionTLS13, ServerName: fixtureOwner,
-		RootCAs: roots, ClientCAs: roots, ClientAuth: tls.RequireAndVerifyClientCert, Time: clock.Now,
-		Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key, Leaf: cert}}}
+	return testbroker.Identity(t, fixtureOwner, clock)
 }
 
 type wireFixture struct {
@@ -196,6 +181,7 @@ func newFixture(t *testing.T, clock timeutil.Clock, opts PluginOpts, cfg fixture
 		server = grpc.NewServer(options...) // The hostile peer does not run SDK middleware.
 	}
 	p := &Plugin{Impl: m}
+	instanceclock.Set(p, clock)
 	if cfg.foreign != nil {
 		pb.RegisterCredentialPluginServer(server, cfg.foreign)
 	} else {
@@ -206,7 +192,6 @@ func newFixture(t *testing.T, clock timeutil.Clock, opts PluginOpts, cfg fixture
 	require.NoError(t, err)
 	client, ok := v.(*PluginClient)
 	require.True(t, ok)
-	client.clock = clock
 	return wireFixture{client: client, conn: conn, wire: pb.NewCredentialPluginClient(conn)}
 }
 
@@ -215,12 +200,21 @@ func connectFixture(t *testing.T, server *grpc.Server, transport credentials.Tra
 ) *grpc.ClientConn {
 	t.Helper()
 	listener := bufconn.Listen(cw.MaxFrameBytes)
-	go func() { _ = server.Serve(listener) }()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = server.Serve(listener)
+	}()
+	t.Cleanup(func() {
+		server.Stop()
+		_ = listener.Close()
+		awaitSignal(t, done, "in-memory gRPC server exit")
+	})
 	opts = append(opts, grpc.WithTransportCredentials(transport),
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }))
 	conn, err := grpc.NewClient("passthrough:///registry", opts...)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close(); server.Stop(); _ = listener.Close() })
+	t.Cleanup(func() { _ = conn.Close() })
 	return conn
 }
 

@@ -2,6 +2,9 @@
 // their go-plugin transport. Importing it links the same strict codec as
 // importing pkg/sdk. Programs that need only metadata negotiation should
 // import pkg/credential/protocol; that leaf does not install a codec.
+// A plugin module outside this SDK must also select the SDK's gRPC fork with a
+// replace directive, which Go does not inherit; see docs/resource-v2-api.md,
+// "Source-session transport".
 //
 // The server checks callback results against declared types, schemas, limits
 // and TTLs, keeps discovery metadata-only, and sanitizes callback errors.
@@ -24,6 +27,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
+	"github.com/omniviewdev/plugin-sdk/pkg/credential/internal/instanceclock"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	rp "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
@@ -34,11 +38,15 @@ import (
 // PluginID identifies the credential capability in the lifecycle inventory.
 const PluginID = "credential"
 
+// transportClock embeds a private per-instance clock slot; only the in-module harness can set it.
+type transportClock = instanceclock.Slot
+
 // Plugin exposes an immutable manager through go-plugin. On the host, use one
 // instance per process and install its GRPCDialOption before dialing. Do not
 // copy or reuse an instance after use.
 type Plugin struct {
 	plugin.NetRPCUnsupportedPlugin
+	transportClock
 	Impl     *Manager
 	observer dialObserver
 }
@@ -75,7 +83,7 @@ func RegisterPlugin(p *sdk.Plugin, opts PluginOpts) error {
 // chain, then checks protected replies against the original request at delivery.
 // The host independently admits the bytes it receives and checks the contract.
 func (p *Plugin) GRPCServer(broker *plugin.GRPCBroker, s *grpc.Server) error {
-	return p.registerServices(broker, s, timeutil.RealClock{})
+	return p.registerServices(broker, s, instanceclock.Get(&p.transportClock))
 }
 
 func (p *Plugin) registerServices(broker *plugin.GRPCBroker, s *grpc.Server, clock timeutil.Clock) error {
@@ -92,7 +100,7 @@ func (p *Plugin) registerServices(broker *plugin.GRPCBroker, s *grpc.Server, clo
 // read Declarations using the expected installed owner before invoking a role.
 func (p *Plugin) GRPCClient(lifetime context.Context, broker *plugin.GRPCBroker, c *grpc.ClientConn) (any, error) {
 	client := &PluginClient{lifetime: lifetime, primary: c, observer: &p.observer,
-		broker: broker, clock: timeutil.RealClock{}}
+		broker: broker, clock: instanceclock.Get(&p.transportClock)}
 	conn := &credentialConn{ClientConnInterface: c, client: client}
 	client.rpc = pb.NewCredentialPluginClient(conn)
 	client.bindRPC = pb.NewCredentialBindingClient(conn)
