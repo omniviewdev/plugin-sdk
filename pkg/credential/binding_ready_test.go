@@ -196,22 +196,49 @@ func (c *gapResolverConn) UpdateState(s resolver.State) error {
 	return c.ClientConn.UpdateState(s)
 }
 
-var gapRegistration sync.Once //nolint:gochecknoglobals // The gRPC registries are process-wide; extend them once.
+// grpc documents balancer.Register and resolver.Register as init-time only and not thread-safe, so the
+// wrappers are registered here, before any test runs, never lazily by whichever test arms a gate first. They
+// stay inert until a gate is armed: the balancer wrapper only forwards, and the resolver wrapper acts only
+// while a gate is armed.
+//
+//nolint:gochecknoinits // The gRPC registries accept registrations only during initialization.
+func init() {
+	if inner := balancer.Get("pick_first"); inner != nil {
+		balancer.Register(gapBuilder{inner})
+	}
+	if inner := resolver.Get("passthrough"); inner != nil {
+		resolver.Register(gapResolverBuilder{inner})
+	}
+}
 
+func wrappersRegistered() bool {
+	_, balancerWrapped := balancer.Get("pick_first").(gapBuilder)
+	_, resolverWrapped := resolver.Get("passthrough").(gapResolverBuilder)
+	return balancerWrapped && resolverWrapped
+}
+
+// An armed gate holds back the first connection which starts connecting while it is armed, whichever test
+// made that connection: no test in this package may run in parallel with one which arms a gate, and none does.
 func armGap(t *testing.T) *readyGate {
 	t.Helper()
-	gapRegistration.Do(func() {
-		if inner := balancer.Get("pick_first"); inner != nil {
-			balancer.Register(gapBuilder{inner})
-		}
-		if inner := resolver.Get("passthrough"); inner != nil {
-			resolver.Register(gapResolverBuilder{inner})
-		}
-	})
+	if !wrappersRegistered() {
+		t.Fatal("the gRPC pick_first or passthrough builder was not wrapped at init")
+	}
 	g := &readyGate{installed: make(chan struct{}), release: make(chan struct{}), published: make(chan struct{})}
 	armedGate.Store(g)
 	t.Cleanup(func() { armedGate.CompareAndSwap(g, nil); g.open() })
 	return g
+}
+
+// The registries are initialization-time only, so the wrappers must already be in place when the first
+// test of the process starts, and inert until a gate is armed.
+func TestGapWrappersAreRegisteredAtInit(t *testing.T) {
+	if !wrappersRegistered() {
+		t.Fatal("the gate's gRPC wrappers were not registered by init")
+	}
+	if armedGate.Load() != nil {
+		t.Fatal("a gate was armed before any test asked for one")
+	}
 }
 
 // Only a hang guard for the state barriers below, never a verdict.
@@ -254,6 +281,26 @@ func untilWaitLeft(t *testing.T) {
 	for inAwaitReady() {
 		if time.Now().After(deadline) {
 			t.Fatal("a goroutine is still inside the readiness wait")
+		}
+		runtime.Gosched()
+	}
+}
+
+// untilClosed is a state barrier: the plugin's binding has been closed. The host's bind result does not
+// order the plugin's own handler. With the primary connection closed or the host cancelled, the host sees
+// the failure at once while the handler is still on its way from the end of the wait to its close.
+func untilClosed(t *testing.T, b *pluginBinding) {
+	t.Helper()
+	deadline := time.Now().Add(gapWatchdog)
+	for {
+		b.mu.RLock()
+		closed := b.closed
+		b.mu.RUnlock()
+		if closed {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the plugin never closed its binding")
 		}
 		runtime.Gosched()
 	}
@@ -316,6 +363,7 @@ func TestBindInterruptedWhileWaitingForReadyFailsClosed(t *testing.T) {
 			}
 			r = awaitValue(t, ch, "bind result")
 			untilWaitLeft(t)
+			untilClosed(t, &f.manager.binding)
 			g.open() // Ready is published only now, after the interruption.
 			awaitSignal(t, g.published, "late Ready publication")
 			f.manager.binding.mu.RLock()

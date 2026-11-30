@@ -36,6 +36,12 @@ type Source interface {
 	// same current revision, end the stream with DataLoss. Watch never sends
 	// a deadline to its host. Caller cancellation, deadline or retirement still
 	// end it locally. A successful acquisition sheds its temporary deadline.
+	// A call which races the host's revocation or rebinding of the source ends
+	// with ErrSourceRetired or a gRPC PermissionDenied status: a Recv parked on
+	// the stream, and a Get, Invalidate or Watch begun before the plugin applied
+	// the change (a Watch reports it at its first Recv). Loss of the bind is
+	// Unauthenticated. See SourceError. Each means the source is gone: do not
+	// subscribe again on it.
 	Watch(context.Context) (ReplacementStream, error)
 }
 
@@ -44,12 +50,22 @@ type Source interface {
 //
 // A source can permanently lose its authority in two ways, and the caller sees
 // a different error for each. Removal of its profile or a rebind retires the
-// generation: Get, Invalidate, Watch and an open HTTP response then fail with
-// ErrSourceRetired. Loss of the authenticated bind itself (the host retiring
-// the pair, or either original transport ending) is not ErrSourceRetired:
-// those calls fail with a gRPC Unauthenticated status, which errors.Is does
-// not match to this type; use status.Code. Neither failure is retryable on
-// the same source.
+// generation and the host revokes the source's reference. A call begun after
+// the plugin applied that change, and an open HTTP response, fail with
+// ErrSourceRetired. A call which races the change can end differently: a Recv
+// parked on an open Watch, and a Get, Invalidate or the first Recv of a Watch
+// begun before the plugin applied it, can fail with a gRPC PermissionDenied
+// status instead. The host's revocation of the reference and the plugin's
+// retirement of the generation reach the call separately, a caller cannot know
+// which came first, and PermissionDenied is the more common outcome for a
+// parked Recv. A caller which matches only ErrSourceRetired misses that case:
+// check status.Code as well.
+// Loss of the authenticated bind itself (the host retiring the pair, or either
+// original transport ending) is never ErrSourceRetired: every such call, parked
+// or started afterwards, fails with a gRPC Unauthenticated status, which
+// errors.Is does not match to this type; use status.Code. Each of these means
+// the source is gone. None is retryable on the same source, and a caller must
+// not subscribe again on it: take a new Source from SourceFor in the next generation.
 type SourceError uint8
 
 const (
@@ -58,7 +74,9 @@ const (
 	// ErrUnknownSlot means the name is not a declared consumer slot or issuer input.
 	ErrUnknownSlot
 	// ErrSourceRetired means this source's generation was retired by removal of its profile or a
-	// rebind. Loss of the authenticated bind is reported as Unauthenticated instead.
+	// rebind. A call which raced that change, or a Recv parked on the host at that moment, can
+	// instead end with a gRPC PermissionDenied status, and loss of the authenticated bind is
+	// reported as Unauthenticated: see SourceError.
 	ErrSourceRetired
 	// ErrLeaseExpired means a finite lease reached its expiry before local delivery.
 	ErrLeaseExpired

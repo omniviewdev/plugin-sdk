@@ -6,11 +6,20 @@
 // What is real: the broker, mutual TLS, bind proof, raw-frame admission and the
 // SDK's delivery checks run unchanged. What is scripted: the host's decisions (which
 // leases a slot holds, which inputs an issuer receives, what a prompt answers). The
-// harness applies the host prerequisites it can express: scripts must be valid, an input the
-// test supplies to an issuer must be well formed and of an accepted type, an input it leaves
-// out is simply not delivered, and an issuer is only asked to issue for a key Discover
-// returned. It does not implement a production host's grants, storage or policy, so a passing
+// harness applies the host prerequisites it can express: a script bound to a consumer slot must be
+// valid, and an issuer is only asked to issue for a key Discover returned. What the test supplies to
+// an issuer as an input is handed over as given: the SDK's adapter refuses a defective one (a wrong
+// type, malformed material, an expired or overlong lease, an undefined revocation class) only when
+// the issuer fetches it, so the harness does not refuse it first; an input the test leaves out is simply
+// not delivered. It does not implement a production host's grants, storage or policy, so a passing
 // test shows a plugin handles the host contract, not that a particular host would authorize it.
+//
+// The outcome of a cancelled or timed-out Issue, Renew or Resume is unknown, here as behind a real
+// host: the issuer may have run, may still be running, or may start after the call returned. A pending
+// ticket is therefore spent as soon as its request is handed to the transport, whatever follows, and
+// restored only after a refusal the harness made itself before handing anything over. An issuer must
+// make a repeated resume of the same pending handle safe, because a real host may deliver one again,
+// with a fresh operation ID.
 //
 // Importing this package mounts nothing and installs no clock, broker or hook. It links
 // the same packages as pkg/credential, and so the strict gRPC codec those register
@@ -99,14 +108,21 @@ func knownMethod(name string) bool {
 }
 
 // Call describes an operation that reached the mounted plugin or a host callback, never its
-// material, references, prompt contents or answer. An operation the SDK or this harness
-// refused before it left the host (an undeclared issuer or type, an unsupported renewal or
-// revocation, an invalid script, a stale receipt) is not recorded: the history counts
-// dispatches, not attempts. A plugin operation counts once the plugin's server has admitted its
-// frame, so one cancelled before its frame was sent is not counted. Slot and Issuer are declared
-// names, not opaque IDs or values
-// from a peer failure. The blank first field makes a positional literal fail to compile: write the
-// field names, because later releases may add fields.
+// material, references, prompt contents or answer. A plugin operation is recorded when the plugin's
+// server admits its frame, before any author code runs, and only then. One the SDK or this harness
+// refused before anything left the host (an undeclared issuer or type, an unsupported renewal or
+// revocation, an invalid script, a stale receipt, a context which had already ended) is never
+// recorded: the history counts what reached the plugin, not attempts. A frame the host stopped waiting
+// for (a cancelled or timed-out Issue, Renew or Resume) is recorded whenever the plugin admits it, even
+// after that call returned. The issuer may still run for it: the request can reach the plugin, and the
+// issuer can start, after the host stopped waiting; if the frame is still parked when the plugin sees
+// the cancellation it is refused at native entry and the issuer does not run, and the host cannot tell
+// which. The history therefore does not say whether a pending ticket is spent: the ticket is spent once
+// its request was handed to the transport, and after a cancellation the outcome is unknown, so wait for
+// the issuer's own signal rather than for a count.
+// Slot and Issuer are declared names, not opaque IDs or values from a peer failure. The blank first
+// field makes a positional literal fail to compile: write the field names, because later releases
+// may add fields.
 type Call struct {
 	_        struct{} // Keeps every literal keyed, so a later field cannot break a test which lists calls.
 	Method   string
@@ -144,18 +160,23 @@ type Harness struct {
 	slots    map[string]*binding
 	refs     map[string]*binding
 	denied   map[[32]byte]bool
+	// What Advance has resolved but not yet announced while it runs; nil otherwise.
+	tick *tickState
 	// The latest Discover snapshot per issuer: the only keys Issue accepts.
 	discovered map[string]map[string]struct{}
 
 	eventsMu sync.Mutex
 	events   []Call
 
-	reachedMu sync.Mutex
-	reached   map[string]struct{} // Operation IDs whose frames the plugin admitted.
-
-	// beforeSend is a test barrier: an in-package test sets it to act after an attempt was
-	// admitted and before its frame is sent. Nil otherwise.
-	beforeSend func()
+	// Test barriers. An in-package test sets one to act at a precise point; each is nil otherwise.
+	// beforeSend runs after an attempt was registered and before the harness's last check, then its
+	// hand-over to the transport. beforePublish runs in Bind after the script was validated and the
+	// previous profile ended, before the new references publish. beforeAdmit runs in the plugin's
+	// interceptor, on the plugin's goroutine, before an Issue or Renew frame is recorded and handed
+	// to the issuer.
+	beforeSend    func()
+	beforePublish func()
+	beforeAdmit   atomic.Pointer[func()]
 }
 
 // Mount registers the supplied declarations as one installed plugin. An invalid

@@ -40,12 +40,21 @@ func (h *Harness) beginProfile() error {
 // Supply each declared slot's leases in delivery order; an undeclared slot
 // is credential.ErrUnknownSlot. Every lease needs a type its slot accepts,
 // material which is present, within the SDK's size limits and, for a canonical
-// type, complete, and an expiry (Until, Static or UnknownUntilRejected).
+// type, complete, an expiry (Until, Static or UnknownUntilRejected) and, if it
+// names one, a revocation class the SDK defines.
 // Revisions must strictly increase. A handle or parent that an earlier
-// withdrawal or replacement denied is refused. A script that breaks a rule fails
+// withdrawal or replacement denied is refused, including one denied while Bind
+// runs: the check is repeated where the references publish, under the lock the
+// withdrawal takes, so Bind never succeeds for a lease whose parent is denied.
+// A script that breaks a rule fails
 // here, naming the lease's position and the rule, never later as an opaque delivery
 // failure. An omitted handle, revision, issuer or revocation class defaults
 // to a fresh handle, the next revision, the test issuer or TTLBound respectively.
+// Not every lease the SDK can never deliver is caught here: one whose expiry lies beyond its maximum
+// lifetime when it is delivered, whose renew-after hint lies beyond its expiry, or whose issuer reference
+// names no plugin or no issuer passes Bind and fails every Get with the Internal class.
+// These are the rules of a consumer's script. The leases a test hands an issuer as Attempt.Inputs are
+// not checked this way: the SDK's adapter refuses a defective input only when the issuer fetches it.
 // The fake host borrows the supplied lease bytes read-only until Retire returns;
 // the real transport delivers fresh caller-owned bytes on every successful Get.
 func (h *Harness) Bind(ctx context.Context, slots map[string][]credential.Lease) error {
@@ -80,14 +89,24 @@ func (h *Harness) Bind(ctx context.Context, slots map[string][]credential.Lease)
 	if _, err := h.controller.StopConnection(ctx, profile); err != nil {
 		return resourceError(err)
 	}
+	if h.beforePublish != nil {
+		h.beforePublish() // Test barrier; only in-package tests set it.
+	}
 	h.mu.Lock()
 	if h.retired {
 		h.mu.Unlock()
 		return credential.ErrSourceRetired
 	}
+	h.started = false // StopConnection above ended the old generation.
+	// A withdrawal can land between the script's checks and this publication. It takes h.mu, as this does,
+	// and fences only references already in the index, so recheck here, under the same lock, before any
+	// reference of the new binding is installed: a Bind never succeeds for a lease whose parent is denied.
+	if err := h.deniedScriptLocked(names, bindings); err != nil {
+		h.mu.Unlock()
+		return err
+	}
 	h.revision++
 	revision := h.revision
-	h.started = false // StopConnection above ended the old generation.
 	h.slots, h.bound = bindings, len(refs) != 0
 	for _, b := range bindings {
 		h.refs[b.ref] = b
@@ -197,14 +216,15 @@ func (h *Harness) detach(ctx context.Context) error {
 // StopConnection) and Remove (after the profile is gone) clear it.
 func (h *Harness) clearProfileLocked() {
 	for _, b := range h.slots {
-		h.dropLocked(b.ref, b, credential.ErrSourceRetired)
+		h.dropLocked(b.ref, b, revoked())
 	}
 	h.slots = nil
 }
 
 // installInputs creates fresh one-attempt references for inputs which already
-// passed admitAttempt. The real RPC scope still validates the issuer's declared
-// slot, type, operation and Get-only authority independently.
+// passed admitAttempt. An input is installed as supplied: the SDK's adapter judges
+// its type, material, expiry and revocation class when the issuer fetches it, and the
+// real RPC scope validates the issuer's declared slot, operation and Get-only authority.
 func (h *Harness) installInputs(
 	requires []credential.Slot, inputs map[string]credential.Lease,
 ) ([]credential.SourceRef, func(), error) {
@@ -235,7 +255,7 @@ func (h *Harness) installInputs(
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		for _, b := range bindings {
-			h.dropLocked(b.ref, b, credential.ErrSourceRetired)
+			h.dropLocked(b.ref, b, revoked())
 		}
 	}, nil
 }
