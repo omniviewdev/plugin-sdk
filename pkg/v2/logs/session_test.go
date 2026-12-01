@@ -250,3 +250,32 @@ func TestCloseSessionForgetsTheSessionEvenWhenAStreamDoesNotReturn(t *testing.T)
 	}
 	t.Fatal("CloseSession did not give up on a stream that does not return")
 }
+
+// The input loop of the stream serves its commands in order: a close command for a session whose
+// plugin code does not return must not hold up the commands after it.
+func TestAStreamCommandThatClosesASessionDoesNotHoldUpTheCommandsAfterIt(t *testing.T) {
+	r := newRig(t, []LogSource{src("a", 1)})
+	stuck := make(chan struct{})
+	t.Cleanup(func() { close(stuck) })
+	r.kind.onOpen = func(_ *types.PluginContext, req OpenRequest, _ int) (io.ReadCloser, error) {
+		if req.Origin.ResourceID == "stuck" {
+			<-stuck // a plugin that does not honour its context
+			return nil, errors.New("late")
+		}
+		return nil, nil
+	}
+	stuckSession := r.start(withFollow(false), withOrigin("stuck"))
+	okSession := r.start(withFollow(false), withOrigin("ok"))
+	r.waitOpens("a", 2)
+	for _, id := range []string{stuckSession.ID, okSession.ID} {
+		select {
+		case r.in <- StreamInput{SessionID: id, Command: StreamCommandClose}:
+		case <-time.After(mustHappen):
+			t.Fatal("the input loop of the stream is held up by an earlier command")
+		}
+	}
+	r.pollUntil("the second session to be closed", func() bool {
+		_, err := r.m.GetSession(r.pctx(), okSession.ID)
+		return err != nil
+	})
+}
