@@ -457,6 +457,10 @@ func (s *scheduler) onDone(m msgDone) {
 	case e.src.Instance != "" && e.src.Instance != m.r.instance:
 		// The source has a new instance: it opens from its start, in the slot it holds.
 		s.requeue(e)
+	case e.src.Instance == "":
+		// Rule 6: a source without an instance is pending and holds no slot, whatever its stream did.
+		s.freeSlot(e)
+		s.setState(e, StatePending)
 	case errors.Is(m.err, errResumeCut):
 		// The stream did not reach where the source stopped: it opens with its tail.
 		e.tailNext = true
@@ -466,11 +470,7 @@ func (s *scheduler) onDone(m msgDone) {
 		s.setState(e, StatePending)
 	case isCleanEnd(m.err):
 		s.freeSlot(e)
-		if e.src.Instance == "" {
-			s.setState(e, StatePending)
-		} else {
-			s.setState(e, StateEnded)
-		}
+		s.setState(e, StateEnded)
 	default:
 		code, permanent := classify(m.err)
 		if permanent {

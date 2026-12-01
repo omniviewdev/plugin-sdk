@@ -484,6 +484,11 @@ func (s *scheduler) place(e *entry) {
 		}
 		s.clearFailure(e)
 		s.setState(e, StateAvailable)
+	case e.slot && e.run == nil && e.src.Instance == "":
+		// Rule 6: a source without an instance holds no slot, even while it waits for its start
+		// or its retry.
+		s.release(e)
+		s.setState(e, StatePending)
 	case e.slot && !e.stopping, e.state == StateFailed:
 	case e.state == StateEnded && (e.src.Instance == "" || e.src.Instance == e.openedInstance):
 	case e.src.Instance == "":
