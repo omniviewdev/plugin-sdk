@@ -138,6 +138,7 @@ func TestASourceWhoseTextIsNotUTF8OrIsTooLargeIsNeverStored(t *testing.T) {
 				}
 				r := newRig(t, []LogSource{plain("known")})
 				r.start()
+				r.waitState("known", StateStreaming)
 				before := r.info("known")
 				r.update(plain("known", past))
 				r.sync()

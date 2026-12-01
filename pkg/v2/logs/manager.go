@@ -136,35 +136,60 @@ func defaultJitter(d time.Duration) time.Duration {
 	return d - time.Duration(spread) + time.Duration(rand.Int64N(2*spread+1))
 }
 
+// validateRegistration refuses a registration that cannot work: a resource without a resolver, a
+// kind that cannot open, a key that is empty, repeated or not UTF-8 text within its bound.
 func validateRegistration(resources map[string]LogResource, kinds map[string]SourceKind) error {
 	for key, r := range resources {
-		if key == "" {
-			return resourceError("INVALID_REQUEST", "A log resource requires a key.")
-		}
-		if r.Resolve == nil {
-			return resourceError("INVALID_REQUEST", fmt.Sprintf("Log resource %q requires a resolver.", key))
-		}
-		if r.LimitCeiling < 0 {
-			return resourceError("INVALID_REQUEST", fmt.Sprintf("Log resource %q has a negative limit ceiling.", key))
-		}
-		seen := make(map[string]struct{}, len(r.Dimensions))
-		for _, d := range r.Dimensions {
-			if _, dup := seen[d.Key]; d.Key == "" || dup {
-				return resourceError("INVALID_REQUEST", fmt.Sprintf("Log resource %q has an empty or repeated dimension.", key))
-			}
-			seen[d.Key] = struct{}{}
-		}
-		kindsSeen := make(map[OptionKind]struct{}, len(r.Options))
-		for _, o := range r.Options {
-			if _, dup := kindsSeen[o.Kind]; dup || o.Kind < OptionSince || o.Kind > OptionTail {
-				return resourceError("INVALID_REQUEST", fmt.Sprintf("Log resource %q has an unknown or repeated option.", key))
-			}
-			kindsSeen[o.Kind] = struct{}{}
+		if err := validateResource(key, &r); err != nil {
+			return err
 		}
 	}
 	for key, k := range kinds {
 		if key == "" || k.Open == nil {
-			return resourceError("INVALID_REQUEST", fmt.Sprintf("Source kind %q requires a key and an Open function.", key))
+			return resourceError("INVALID_REQUEST", fmt.Sprintf("Source kind %s requires a key and an Open function.", clip(key)))
+		}
+		if err := registrationText("The key of a source kind", key, MaxKindKeyBytes); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateResource refuses a log resource whose resolver, ceiling, dimensions or options cannot work.
+func validateResource(key string, r *LogResource) error {
+	if key == "" {
+		return resourceError("INVALID_REQUEST", "A log resource requires a key.")
+	}
+	if err := registrationText("The key of a log resource", key, MaxResourceKeyBytes); err != nil {
+		return err
+	}
+	if r.Resolve == nil {
+		return resourceError("INVALID_REQUEST", fmt.Sprintf("Log resource %q requires a resolver.", key))
+	}
+	if r.LimitCeiling < 0 {
+		return resourceError("INVALID_REQUEST", fmt.Sprintf("Log resource %q has a negative limit ceiling.", key))
+	}
+	seen := make(map[string]struct{}, len(r.Dimensions))
+	for _, d := range r.Dimensions {
+		if _, dup := seen[d.Key]; d.Key == "" || dup {
+			return resourceError("INVALID_REQUEST", fmt.Sprintf("Log resource %q has an empty or repeated dimension.", key))
+		}
+		seen[d.Key] = struct{}{}
+		if err := registrationText(fmt.Sprintf("The key of a dimension of log resource %q", key), d.Key, MaxDimensionKeyBytes); err != nil {
+			return err
+		}
+		if err := registrationText(fmt.Sprintf("The label of a dimension of log resource %q", key), d.Label, MaxDisplayLabelBytes); err != nil {
+			return err
+		}
+	}
+	kindsSeen := make(map[OptionKind]struct{}, len(r.Options))
+	for _, o := range r.Options {
+		if _, dup := kindsSeen[o.Kind]; dup || o.Kind < OptionSince || o.Kind > OptionTail {
+			return resourceError("INVALID_REQUEST", fmt.Sprintf("Log resource %q has an unknown or repeated option.", key))
+		}
+		kindsSeen[o.Kind] = struct{}{}
+		if err := registrationText(fmt.Sprintf("The label of an option of log resource %q", key), o.Label, MaxDisplayLabelBytes); err != nil {
+			return err
 		}
 	}
 	return nil

@@ -246,14 +246,24 @@ func (s *scheduler) handleEvent(ev SourceEvent, ok bool) {
 }
 
 // init loads the catalog the resolver listed and gives the sources that are selected their
-// first state.
+// first state. A source that is not within the bounds of a description is dropped, and the
+// session says so once.
 func (s *scheduler) init() {
 	s.initializing = true
+	dropped, firstID, firstProblem := 0, "", ""
 	for _, src := range s.listed.Sources {
-		if src.ID == "" {
+		if problem := sourceProblem(&src); problem != "" {
+			if dropped == 0 {
+				firstID, firstProblem = clip(src.ID), problem
+			}
+			dropped++
 			continue
 		}
 		s.upsert(normalizeSource(src), "")
+	}
+	if dropped > 0 {
+		s.log.Warnw(s.ctx, "dropped sources that the resolver described out of bounds",
+			"dropped", dropped, "first_id", firstID, "first_problem", firstProblem)
 	}
 	s.applySelection()
 	s.reconcile()
@@ -284,15 +294,23 @@ func (s *scheduler) afterChange() bool {
 // ---------------------------------------------------------------------------------------
 // catalog
 
+// applyEvent applies a change of the catalog that the resolver reported. A source that is not
+// within the bounds of a description is dropped, and an update that is out of bounds leaves the
+// source as it was.
 func (s *scheduler) applyEvent(ev SourceEvent) {
-	if ev.Source.ID == "" {
-		return
-	}
 	switch ev.Type {
 	case SourceAdded, SourceUpdated:
-		s.upsert(normalizeSource(ev.Source), ev.Reason)
+		if problem := sourceProblem(&ev.Source); problem != "" {
+			s.log.Warnw(s.ctx, "dropped a source that the resolver described out of bounds",
+				"id", clip(ev.Source.ID), "problem", problem)
+			return
+		}
+		s.upsert(normalizeSource(ev.Source), cleanReason(ev.Reason))
 	case SourceRemoved:
-		s.remove(ev.Source.ID, ev.Reason)
+		if ev.Source.ID == "" {
+			return
+		}
+		s.remove(ev.Source.ID, cleanReason(ev.Reason))
 	}
 	s.reconcile()
 }

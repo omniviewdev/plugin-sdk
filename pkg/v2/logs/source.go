@@ -39,22 +39,31 @@ type SourceOrigin struct {
 // LogSource is one log-producing entity of an origin. A resolver describes it; the
 // SDK never changes it. Treat a LogSource as a value: the SDK copies its maps and slices
 // when it stores it.
+//
+// Every text of a source is UTF-8 and bounded, because it travels in the messages of each session
+// that lists, selects or reports the source, and a message that holds text that is not UTF-8 cannot
+// be sent. A plugin whose names can hold other bytes, file paths for one, must escape them. The SDK
+// drops a source that is beyond the bounds below, when the resolver lists it or reports it in an
+// event, and logs that it did: the source is never stored, and an update that is out of bounds
+// leaves the source as it was.
 type LogSource struct {
-	// ID is unique inside its origin and opaque.
+	// ID is unique inside its origin and opaque. It is not empty, and at most MaxSourceIDBytes bytes.
 	ID string
-	// Kind selects the SourceKind that opens the source.
+	// Kind selects the SourceKind that opens the source. At most MaxSourceKindBytes bytes.
 	Kind string
-	// Label is the full display name: tooltip, copy, export.
+	// Label is the full display name: tooltip, copy, export. At most MaxSourceLabelBytes bytes.
 	Label string
-	// Labels holds the values of the resource's dimensions.
+	// Labels holds the values of the resource's dimensions: at most MaxSourceLabels entries, a key at
+	// most MaxSourceLabelKeyBytes bytes long and a value at most MaxSourceLabelValueBytes.
 	Labels map[string]string
 	// Rank orders the sources that compete for slots, lexicographically and computed
-	// from this source alone; lower streams first. A rank change never stops a stream.
+	// from this source alone; lower streams first. A rank change never stops a stream. At most
+	// MaxSourceRank values.
 	Rank []int64
 	// Default is false for a source outside the default rule.
 	Default bool
 	// Instance is opaque. Empty means the source cannot be opened yet. A new value is a
-	// new stream of the same source (a restarted container).
+	// new stream of the same source (a restarted container). At most MaxSourceInstanceBytes bytes.
 	Instance string
 }
 
@@ -76,7 +85,9 @@ type SourceEvent struct {
 	Source LogSource
 	// Reason is optional public-safe text. When the event gives a streaming source a new
 	// Instance, the SDK writes it in the system line that precedes the new instance's
-	// lines; for a removal, in the line that tells the source left.
+	// lines; for a removal, in the line that tells the source left. It is UTF-8 of at most
+	// MaxReasonBytes bytes: the SDK replaces bytes that are not UTF-8 and cuts a longer text where
+	// a character ends.
 	Reason string
 }
 
