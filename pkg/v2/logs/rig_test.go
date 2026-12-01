@@ -13,6 +13,7 @@ import (
 	"time"
 
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 )
@@ -368,6 +369,9 @@ type rig struct {
 	events chan SourceEvent
 	in     chan StreamInput
 	rawOut <-chan StreamOutput
+	lease  *fakeLease
+	// cancelStream ends the rig's stream, as a host that drops it does.
+	cancelStream context.CancelFunc
 
 	mu       sync.Mutex
 	initial  []LogSource
@@ -432,6 +436,7 @@ func newRig(t *testing.T, sources []LogSource, opts ...rigOption) *rig {
 	if cfg.replayCount {
 		kind.ReplayCount = r.kind.replayCount
 	}
+	r.lease = &fakeLease{returned: make(chan struct{})}
 	m, err := NewManager(ManagerConfig{
 		Logger: logging.NewNop(),
 		Resources: map[string]LogResource{"workload": {
@@ -449,8 +454,10 @@ func newRig(t *testing.T, sources []LogSource, opts ...rigOption) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
+	m.BindConnectionContextProvider(r.lease)
 	r.m = m
 	ctx, cancel := context.WithCancel(context.Background())
+	r.cancelStream = cancel
 	out, err := m.Stream(ctx, r.in)
 	if err != nil {
 		t.Fatal(err)
@@ -488,7 +495,8 @@ func (r *rig) resolve(_ *types.PluginContext, req ResolveRequest) (*ResolveResul
 }
 
 type startConfig struct {
-	opts CreateSessionOptions
+	opts       CreateSessionOptions
+	connection bool
 }
 
 type startOption func(*startConfig)
@@ -507,6 +515,14 @@ func withSince(at time.Time) startOption {
 func withPrevious() startOption { return func(c *startConfig) { c.opts.Options.Previous = true } }
 func withReplayMarkers() startOption {
 	return func(c *startConfig) { c.opts.Options.ReplayMarkers = true }
+}
+
+// withConnection opens the session on a configured connection, through the rig's lease.
+func withConnection() startOption {
+	return func(c *startConfig) {
+		c.connection = true
+		c.opts.Origins[0].Route = &resourcev2.AccessRoute{Connection: "c1"}
+	}
 }
 
 // start opens a following session on the one workload origin with the default selection.
@@ -528,7 +544,11 @@ func (r *rig) tryStart(opts ...startOption) (*Session, error) {
 	for _, o := range opts {
 		o(&cfg)
 	}
-	s, err := r.m.CreateSession(types.NewPluginContext(context.Background(), "log", nil, nil, nil), cfg.opts)
+	pc := types.NewPluginContext(context.Background(), "log", nil, nil, nil)
+	if cfg.connection {
+		pc.Connection = &types.Connection{ID: "c1"}
+	}
+	s, err := r.m.CreateSession(pc, cfg.opts)
 	if err == nil {
 		r.mu.Lock()
 		r.session = s.ID
@@ -745,3 +765,34 @@ func micros(sec int, nanos int) int64 {
 }
 
 func joinLines(lines []string) string { return strings.Join(lines, "|") }
+
+// fakeLease is the connection registry of the tests: it leases a connection for the length
+// of a call and lets the test retire it.
+type fakeLease struct {
+	mu       sync.Mutex
+	retire   context.CancelFunc
+	entered  int
+	returned chan struct{}
+}
+
+func (f *fakeLease) WithConnection(
+	ctx context.Context, route resourcev2.AccessRoute, fn func(context.Context, types.Connection) error,
+) error {
+	bound, cancel := context.WithCancel(ctx)
+	defer cancel()
+	f.mu.Lock()
+	f.retire = cancel
+	f.entered++
+	f.mu.Unlock()
+	err := fn(bound, types.Connection{ID: route.Connection, Data: map[string]any{"configured": true}})
+	close(f.returned)
+	return err
+}
+
+// retireConnection retires the leased connection, as a stop of the connection does.
+func (f *fakeLease) retireConnection() {
+	f.mu.Lock()
+	cancel := f.retire
+	f.mu.Unlock()
+	cancel()
+}
