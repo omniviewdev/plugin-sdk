@@ -196,9 +196,7 @@ func TestASourceWhoseInstanceWentEmptyWhileItStreamedIsPendingWhenItsStreamBreak
 	if got := r.state("a"); got != StatePending {
 		t.Fatalf("a is %v after %d openings, want pending", got, len(r.kind.opened("a")))
 	}
-	if got := r.state("w"); got != StateStreaming {
-		t.Fatalf("w is %v: the slot of a is free", got)
-	}
+	r.waitState("w", StateStreaming) // the slot of a is free; w opens on its own goroutine
 	// An instance makes it openable again.
 	r.update(src("a", 1, withInstance("i-2")))
 	if got := r.state("a"); got != StateWaiting {
