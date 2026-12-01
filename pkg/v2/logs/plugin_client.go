@@ -88,13 +88,9 @@ func (c *PluginClient) CreateSession(pc *types.PluginContext, opts CreateSession
 	if err != nil {
 		return nil, err
 	}
-	admission, admissionError := resourceplugin.ResponseAdmission()
-	reply, err := c.client.CreateSession(rpcContext, request, append(wireSize(), admission)...)
+	reply, err := c.client.CreateSession(rpcContext, request, wireSize()...)
 	if err != nil {
 		return nil, callError(err)
-	}
-	if err = admissionError(); err != nil {
-		return nil, err
 	}
 	session, err := sessionResult(reply.GetSession())
 	if err != nil {

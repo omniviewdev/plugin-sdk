@@ -107,9 +107,12 @@ func strictUtilityRoot(d protoreflect.MessageDescriptor) bool {
 	return false
 }
 
-// logsV2Package is the log contract that has no legacy lane. Its create request carries
-// resource bodies, a route and a selection, and its reply a session: both are admitted whole,
-// before generated decoding, by every codec in the process.
+// logsV2Package is the log contract that has no legacy lane. The requests that create or change a
+// session carry resource bodies, a route and a selection: they are admitted whole, before
+// generated decoding, by every codec in the process, and a plugin refuses a field it does not
+// know with UNSUPPORTED, so a host sets a new field only for a plugin that advertises it. What a
+// plugin sends, a reply and every message of the stream, is read leniently: a plugin may add a
+// field at any time.
 const logsV2Package = "omniview.sdk.logs.v2"
 
 func strictLogsV2Root(d protoreflect.MessageDescriptor) bool {
@@ -117,7 +120,7 @@ func strictLogsV2Root(d protoreflect.MessageDescriptor) bool {
 		return false
 	}
 	switch d.Name() {
-	case "CreateSessionRequest", "CreateSessionResponse":
+	case "CreateSessionRequest", "UpdateSelectionRequest":
 		return true
 	}
 	return false

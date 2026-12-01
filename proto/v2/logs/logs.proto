@@ -17,6 +17,15 @@ import "proto/resource/v2/domain.proto";
 //
 // This package is independent of omniview.sdk.logs.v1: a v1 message is never decoded
 // as a v2 message, and a plugin registers one of the two.
+//
+// Evolution. A message that a host sends to create or change a session (CreateSessionRequest,
+// UpdateSelectionRequest) is strict: a plugin refuses a field it does not know with UNSUPPORTED,
+// instead of dropping it, because a field a newer host adds may restrict what the plugin does.
+// A host therefore sets a new field only for a resource whose ResourceInfo says that it is
+// supported, and the field and its advertisement are added in the same change. Everything a
+// plugin sends, the replies and every message of the stream, is lenient: a reader skips a field
+// it does not know, so a plugin may add one at any time, and a reader treats an enum value it does
+// not know as unknown, never as a known one. A field number is never reused.
 
 // ===================== ENUMS ===================== //
 
