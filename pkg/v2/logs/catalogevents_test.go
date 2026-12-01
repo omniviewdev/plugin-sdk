@@ -141,6 +141,7 @@ func TestARemovedSourceIsKeptInTheCatalogAndComesBackWhenItIsAddedAgain(t *testi
 	if page, _ := r.m.ListSources(r.pctx(), r.snapshot().ID, ListSourcesRequest{}); len(page.Sources) != 0 {
 		t.Fatal("a removed source is listed unless asked for")
 	}
+	r.flushUntil("a", 2) // the line of the removal goes with the event that reports it, to the consumer
 	if got := r.rec.texts("a"); len(got) != 2 || got[1] != "removed" {
 		t.Fatalf("lines %q: the removal is a line after the last one", got)
 	}

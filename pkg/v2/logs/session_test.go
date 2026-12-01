@@ -265,7 +265,11 @@ func TestCloseSessionForgetsTheSessionEvenWhenAStreamDoesNotReturn(t *testing.T)
 	r.waitOpens("a", 1)
 	done := make(chan error, 1)
 	go func() { done <- r.m.CloseSession(r.pctx(), s.ID) }()
-	for range 1000 {
+	// The goroutine that closes the session registers its timeout on the clock when it gets to run,
+	// which may be after any number of looks here: the loop is bounded by wall-clock time, and each
+	// look moves the clock past the timeout, so that the one that comes after the registration fires it.
+	deadline := time.Now().Add(mustHappen)
+	for time.Now().Before(deadline) {
 		select {
 		case err := <-done:
 			if err != nil {
