@@ -12,6 +12,13 @@ const (
 	StartBurst = 10
 	// StartInterval is the time between the openings of a session after its burst: ten each second.
 	StartInterval = 100 * time.Millisecond
+	// ReconnectInitialDelay is the first backoff of a source that reconnects.
+	ReconnectInitialDelay = time.Second
+	// ReconnectMaxDelay is the longest backoff.
+	ReconnectMaxDelay = 30 * time.Second
+	// StableAfter is how long a stream must have been open for its next failure to start the
+	// backoff over.
+	StableAfter = 30 * time.Second
 )
 
 // startBucket limits the openings of a session.

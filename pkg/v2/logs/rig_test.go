@@ -380,12 +380,18 @@ type rigConfig struct {
 	ceiling     int32
 	replayCount bool
 	noRecorder  bool
+	jitter      func(time.Duration) time.Duration
 }
 
 type rigOption func(*rigConfig)
 
 func withCeiling(n int32) rigOption { return func(c *rigConfig) { c.ceiling = n } }
 func withReplayCount() rigOption    { return func(c *rigConfig) { c.replayCount = true } }
+
+// withJitter spreads reconnect delays; the default leaves them as they are.
+func withJitter(fn func(time.Duration) time.Duration) rigOption {
+	return func(c *rigConfig) { c.jitter = fn }
+}
 
 // withoutRecorder leaves the output unread until the test starts a recorder.
 func withoutRecorder() rigOption { return func(c *rigConfig) { c.noRecorder = true } }
@@ -418,6 +424,10 @@ func newRig(t *testing.T, sources []LogSource, opts ...rigOption) *rig {
 		t: t, sig: sig, clock: timeutil.NewFakeClock(), kind: newFakeKind(sig),
 		events: make(chan SourceEvent), in: make(chan StreamInput), initial: sources,
 	}
+	jitter := cfg.jitter
+	if jitter == nil {
+		jitter = func(d time.Duration) time.Duration { return d }
+	}
 	kind := SourceKind{Open: r.kind.open}
 	if cfg.replayCount {
 		kind.ReplayCount = r.kind.replayCount
@@ -434,7 +444,7 @@ func newRig(t *testing.T, sources []LogSource, opts ...rigOption) *rig {
 		}},
 		Kinds:  map[string]SourceKind{"container": kind},
 		Clock:  r.clock,
-		Jitter: func(d time.Duration) time.Duration { return d },
+		Jitter: jitter,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -627,6 +637,31 @@ func (r *rig) info(id string) SourceInfo {
 	}
 	r.t.Fatalf("source %q is not in the catalog", id)
 	return SourceInfo{}
+}
+
+// waitRetry waits until the scheduler has scheduled the next try of a source that reconnects,
+// and returns how long from now it is due.
+func (r *rig) waitRetry(id string) time.Duration {
+	r.t.Helper()
+	deadline := time.Now().Add(mustHappen)
+	for {
+		var at, now time.Time
+		if err := r.sched().call(func() {
+			if e := r.sched().catalog[SourceRef{ID: id}]; e != nil {
+				at = e.retryAt
+			}
+			now = r.clock.Now()
+		}); err != nil {
+			r.t.Fatalf("waitRetry: %v", err)
+		}
+		if !at.IsZero() {
+			return at.Sub(now)
+		}
+		if time.Now().After(deadline) {
+			r.t.Fatalf("timed out waiting for %s to be scheduled for a retry", id)
+		}
+		runtime.Gosched()
+	}
 }
 
 // state returns the state a source has now.
