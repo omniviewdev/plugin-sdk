@@ -615,6 +615,32 @@ func (r *rig) advance(d time.Duration) {
 	r.sync()
 }
 
+// flushUntil moves the fake clock in steps of a batch delay until a source has delivered n lines.
+func (r *rig) flushUntil(id string, n int) {
+	r.t.Helper()
+	for range 2000 {
+		if len(r.rec.texts(id)) >= n {
+			return
+		}
+		r.advance(BatchDelay)
+		runtime.Gosched()
+	}
+	r.t.Fatalf("%s delivered %d of %d lines", id, len(r.rec.texts(id)), n)
+}
+
+// pollUntil waits for a condition on state that nothing announces, giving other goroutines the
+// processor between looks.
+func (r *rig) pollUntil(what string, cond func() bool) {
+	r.t.Helper()
+	deadline := time.Now().Add(mustHappen)
+	for !cond() {
+		if time.Now().After(deadline) {
+			r.t.Fatalf("timed out waiting for %s", what)
+		}
+		runtime.Gosched()
+	}
+}
+
 // waitPending waits until the scheduler holds n lines it has not yet sent in a batch.
 func (r *rig) waitPending(n int) {
 	r.t.Helper()

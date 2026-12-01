@@ -24,8 +24,9 @@ import (
 const (
 	// sessionCloseTimeout bounds how long CloseSession waits for a session's goroutines.
 	sessionCloseTimeout = 10 * time.Second
-	// streamOutputBuffer is the room of the output the sessions share.
-	streamOutputBuffer = 64
+	// streamOutputBuffer is the room of the output the sessions share. It is small on purpose:
+	// a batch is up to 1 MiB, and what the output holds is not held by the flow budget.
+	streamOutputBuffer = 4
 )
 
 // Why a session's context ended. A cause that is none of these is the end of the connection
