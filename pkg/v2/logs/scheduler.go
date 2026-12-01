@@ -312,7 +312,8 @@ func (s *scheduler) upsert(src LogSource, reason string) {
 	s.changedCatalog()
 	s.touch(e)
 	s.setSelectedFor(e)
-	if instanceChanged && reason != "" {
+	if instanceChanged {
+		// The reason, empty or not, is the one of this instance: an earlier instance's is not shown for it.
 		e.restartReason = reason
 	}
 	s.place(e)
