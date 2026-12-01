@@ -737,19 +737,20 @@ func (s *scheduler) systemLine(e *entry, level LogLevel, text string) {
 	now := s.clock.Now()
 	s.addLine(e, s.numberFor(e), LogLine{
 		TimestampMicros: now.UnixMicro(), Content: []byte(text), Level: level, Origin: LogLineOriginSystem,
-	}, false, now)
+	}, 0, false, now)
 }
 
 // addLine appends a line of a source to the batch, describing the source's n when this is
-// the first line that uses it.
-func (s *scheduler) addLine(e *entry, n uint32, line LogLine, replayTable bool, now time.Time) {
+// the first line that uses it. credit is the flow credit its reader acquired for it; a line the
+// scheduler wrote itself has none.
+func (s *scheduler) addLine(e *entry, n uint32, line LogLine, credit int64, replayTable bool, now time.Time) {
 	line.N = n
 	var desc *SourceEntry
 	if _, tabled := s.tabled[n]; !tabled {
 		s.tabled[n] = struct{}{}
 		desc = &SourceEntry{N: n, Ref: e.ref, Label: e.src.Label, Labels: e.src.Labels, Replay: replayTable}
 	}
-	for _, batch := range s.batch.add(line, desc, now) {
+	for _, batch := range s.batch.add(line, credit, desc, now) {
 		s.pushBatch(batch)
 	}
 }

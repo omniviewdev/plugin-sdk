@@ -389,7 +389,7 @@ func (s *scheduler) onChunk(m msgChunk) {
 	for _, l := range m.lines {
 		s.addLine(e, m.r.n, LogLine{
 			TimestampMicros: l.ts, Content: l.content, Origin: origin, Replay: l.replay,
-		}, m.r.replayTable, now)
+		}, lineCredit(len(l.content)), m.r.replayTable, now)
 		if l.last {
 			s.caughtUp(m.r)
 		}

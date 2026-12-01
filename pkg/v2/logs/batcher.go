@@ -24,9 +24,10 @@ type batcher struct {
 	firstAt time.Time
 }
 
-// add appends a line, with the entry of its n when the line is the first to use it, and
+// add appends a line, with the flow credit its reader acquired for it (zero for a line the
+// scheduler wrote itself) and the entry of its n when the line is the first to use it, and
 // returns the batches that this completes, in order.
-func (b *batcher) add(line LogLine, entry *SourceEntry, now time.Time) []sealed {
+func (b *batcher) add(line LogLine, credit int64, entry *SourceEntry, now time.Time) []sealed {
 	var out []sealed
 	if len(b.cur.Lines) > 0 && b.bytes+len(line.Content) > MaxBatchBytes {
 		out = append(out, b.seal())
@@ -39,7 +40,7 @@ func (b *batcher) add(line LogLine, entry *SourceEntry, now time.Time) []sealed 
 	}
 	b.cur.Lines = append(b.cur.Lines, line)
 	b.bytes += len(line.Content)
-	b.credit += lineCredit(len(line.Content))
+	b.credit += credit
 	if len(b.cur.Lines) >= MaxBatchLines || b.bytes >= MaxBatchBytes {
 		out = append(out, b.seal())
 	}
