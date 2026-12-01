@@ -105,3 +105,32 @@ func TestACallDoesNotWaitOnOutputThatNobodyReads(t *testing.T) {
 		}
 	}
 }
+
+// A system line is the scheduler's own: the readers acquired no credit for it, so sending it
+// must not give any back, or every marker widens the bound for the life of the session.
+func TestSystemLinesLeaveTheFlowBudgetAsTheyFoundIt(t *testing.T) {
+	r := newRig(t, []LogSource{src("a", 1), src("b", 2)})
+	r.start(withLimit(1))
+	r.waitState("a", StateStreaming)
+	r.kind.stream("a", 0).End(nil)
+	r.waitState("b", StateStreaming)
+	for i := 1; i <= 5; i++ {
+		r.remove("b") // a line the scheduler writes
+		r.flushUntil("b", i)
+		r.add(src("b", 2))
+		r.waitState("b", StateStreaming)
+	}
+	r.advance(time.Second)
+	var used int64
+	if err := r.sched().call(func() {
+		f := r.sched().flow
+		f.mu.Lock()
+		used = f.used
+		f.mu.Unlock()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if used != 0 {
+		t.Fatalf("the flow holds %d with nothing in flight (lines of b: %q)", used, r.rec.texts("b"))
+	}
+}
