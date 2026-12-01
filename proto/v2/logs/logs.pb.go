@@ -1319,9 +1319,14 @@ type SessionSummary struct {
 	Ceiling      int32  `protobuf:"varint,9,opt,name=ceiling,proto3" json:"ceiling,omitempty"`
 	// Counts the changes of the selection, the limit and the catalog. A state change
 	// does not count.
-	Revision      uint64 `protobuf:"varint,10,opt,name=revision,proto3" json:"revision,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Revision uint64 `protobuf:"varint,10,opt,name=revision,proto3" json:"revision,omitempty"`
+	// The plugin has stopped following its catalog: the resolver of a session that follows closed
+	// its events, so a source that comes or goes from now on is not seen and the list is no longer
+	// live. The sources that stream keep streaming. It stays set for the rest of the session. A
+	// summary that leaves it out says the catalog is followed.
+	CatalogStopped bool `protobuf:"varint,11,opt,name=catalog_stopped,json=catalogStopped,proto3" json:"catalog_stopped,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *SessionSummary) Reset() {
@@ -1422,6 +1427,13 @@ func (x *SessionSummary) GetRevision() uint64 {
 		return x.Revision
 	}
 	return 0
+}
+
+func (x *SessionSummary) GetCatalogStopped() bool {
+	if x != nil {
+		return x.CatalogStopped
+	}
+	return false
 }
 
 type Session struct {
@@ -3110,7 +3122,7 @@ const file_proto_v2_logs_logs_proto_rawDesc = "" +
 	"\n" +
 	"since_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tsinceTime\x12\x1a\n" +
 	"\bprevious\x18\x04 \x01(\bR\bprevious\x12%\n" +
-	"\x0ereplay_markers\x18\x05 \x01(\bR\rreplayMarkers\"\xf0\x02\n" +
+	"\x0ereplay_markers\x18\x05 \x01(\bR\rreplayMarkers\"\x99\x03\n" +
 	"\x0eSessionSummary\x12\x19\n" +
 	"\x05total\x18\x01 \x01(\rH\x00R\x05total\x88\x01\x01\x12\x1f\n" +
 	"\bselected\x18\x02 \x01(\rH\x01R\bselected\x88\x01\x01\x12\x1c\n" +
@@ -3122,7 +3134,8 @@ const file_proto_v2_logs_logs_proto_rawDesc = "" +
 	"\x05limit\x18\b \x01(\x05R\x05limit\x12\x18\n" +
 	"\aceiling\x18\t \x01(\x05R\aceiling\x12\x1a\n" +
 	"\brevision\x18\n" +
-	" \x01(\x04R\brevisionB\b\n" +
+	" \x01(\x04R\brevision\x12'\n" +
+	"\x0fcatalog_stopped\x18\v \x01(\bR\x0ecatalogStoppedB\b\n" +
 	"\x06_totalB\v\n" +
 	"\t_selectedB\n" +
 	"\n" +

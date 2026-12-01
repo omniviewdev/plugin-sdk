@@ -224,6 +224,7 @@ func summaryToProto(s Summary) *logsv2pb.SessionSummary {
 		Total: countToProto(s.Total), Selected: countToProto(s.Selected), Streaming: uint32(max(s.Streaming, 0)),
 		Waiting: countToProto(s.Waiting), Pending: countToProto(s.Pending), Failed: countToProto(s.Failed),
 		FailureClass: s.FailureClass, Limit: s.Limit, Ceiling: s.Ceiling, Revision: s.Revision,
+		CatalogStopped: s.CatalogStopped,
 	}
 }
 
@@ -237,6 +238,7 @@ func summaryFromProto(p *logsv2pb.SessionSummary) Summary {
 		Total: countFromProto(p.Total), Selected: countFromProto(p.Selected), Streaming: int(p.GetStreaming()),
 		Waiting: countFromProto(p.Waiting), Pending: countFromProto(p.Pending), Failed: countFromProto(p.Failed),
 		FailureClass: p.GetFailureClass(), Limit: p.GetLimit(), Ceiling: p.GetCeiling(), Revision: p.GetRevision(),
+		CatalogStopped: p.GetCatalogStopped(),
 	}
 }
 

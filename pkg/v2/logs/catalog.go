@@ -110,6 +110,11 @@ type Summary struct {
 	Ceiling      int32
 	// Revision counts the changes of the selection, the limit and the catalog; it starts at 1.
 	Revision uint64
+	// CatalogStopped is true once the resolver of a session that follows has closed its events: the
+	// SDK no longer sees the sources that come or go, so the list is not live. The sources that
+	// stream keep streaming. It stays true for the rest of the session. False is a catalog that is
+	// followed, and is what a plugin that does not say it means.
+	CatalogStopped bool
 }
 
 // ListSourcesRequest asks for a page of the catalog.

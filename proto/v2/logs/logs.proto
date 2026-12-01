@@ -251,6 +251,11 @@ message SessionSummary {
     // Counts the changes of the selection, the limit and the catalog. A state change
     // does not count.
     uint64 revision = 10;
+    // The plugin has stopped following its catalog: the resolver of a session that follows closed
+    // its events, so a source that comes or goes from now on is not seen and the list is no longer
+    // live. The sources that stream keep streaming. It stays set for the rest of the session. A
+    // summary that leaves it out says the catalog is followed.
+    bool catalog_stopped = 11;
 }
 
 message Session {

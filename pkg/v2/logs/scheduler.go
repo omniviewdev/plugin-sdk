@@ -108,6 +108,9 @@ type scheduler struct {
 	view         *catalogView
 	viewDirty    bool
 
+	// catalogStopped is set when the resolver of a session that follows closed its events.
+	catalogStopped bool
+
 	waiting      waitHeap
 	waitingPins  int
 	holders      map[*entry]struct{}
@@ -240,9 +243,23 @@ func (s *scheduler) handleCtl(m any) {
 func (s *scheduler) handleEvent(ev SourceEvent, ok bool) {
 	if !ok {
 		s.events = nil
+		s.stopCatalog()
 		return
 	}
 	s.applyEvent(ev)
+}
+
+// stopCatalog notes that the resolver closed its events, which a session that follows takes as
+// the resolver giving up: the catalog is not followed any more, and the summary says so. A
+// resolver also closes its events when its context ends, and the scheduler may see the close
+// before it sees the end: that is no catalog that stopped. A session that does not follow
+// asked for no events.
+func (s *scheduler) stopCatalog() {
+	if !s.options.Follow || s.ctx.Err() != nil || s.catalogStopped {
+		return
+	}
+	s.catalogStopped = true
+	s.summaryDirty = true
 }
 
 // init loads the catalog the resolver listed and gives the sources that are selected their
@@ -675,13 +692,14 @@ func (s *scheduler) summary() Summary {
 		Selected: new(s.nSelected),
 		Streaming: s.counts[StateConnecting] + s.counts[StateStreaming] +
 			s.counts[StateReconnecting],
-		Waiting:      new(s.counts[StateWaiting]),
-		Pending:      new(s.counts[StatePending]),
-		Failed:       new(s.counts[StateFailed]),
-		FailureClass: s.failureClass(),
-		Limit:        int32(s.limit),
-		Ceiling:      int32(s.ceiling),
-		Revision:     s.revision,
+		Waiting:        new(s.counts[StateWaiting]),
+		Pending:        new(s.counts[StatePending]),
+		Failed:         new(s.counts[StateFailed]),
+		FailureClass:   s.failureClass(),
+		Limit:          int32(s.limit),
+		Ceiling:        int32(s.ceiling),
+		Revision:       s.revision,
+		CatalogStopped: s.catalogStopped,
 	}
 }
 

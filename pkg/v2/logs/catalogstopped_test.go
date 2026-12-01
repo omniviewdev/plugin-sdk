@@ -59,8 +59,12 @@ func TestTheEventsOfAResolverThatClosedWithoutAStoppedCatalogAreNotReportedAsOne
 			t.Fatal(err)
 		}
 		r.waitEvent("the end", EventSessionEnded, 1)
-		if got, err := r.m.GetSession(r.pctx(), s.ID); err != nil || got.Summary.CatalogStopped {
-			t.Fatalf("the session that ended reports a catalog that stopped: %+v %v", got, err)
+		got, err := r.m.GetSession(r.pctx(), s.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Summary.CatalogStopped {
+			t.Fatal("the session that ended reports a catalog that stopped")
 		}
 		for _, summary := range summaries(r) {
 			if summary.CatalogStopped {
