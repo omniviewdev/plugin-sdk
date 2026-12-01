@@ -58,7 +58,7 @@ func (s *scheduler) active() int { return len(s.holders) - s.stoppingN }
 //   - lowering the limit stops unpinned sources, lowest first, then pins, until the sources that
 //     stream fit the limit (rule 4);
 //   - a pin takes a free slot, and when none is free stops the lowest-ordered unpinned source,
-//     never a pin (rule 2);
+//     never a pin (rule 2); under an open breaker it stops none, because nothing would start in its place;
 //   - free slots go to the waiting sources in order: pin, rank, id (rule 3).
 //
 // A source that streams keeps streaming: nothing here compares ranks of sources that hold slots (rule 1).
@@ -70,7 +70,7 @@ func (s *scheduler) reconcile() {
 		}
 		s.preempt(victim)
 	}
-	for s.waitingPins > 0 && s.limit-s.active() < s.waitingPins {
+	for s.waitingPins > 0 && !s.breakerOpen() && s.limit-s.active() < s.waitingPins {
 		victim := s.victim(false)
 		if victim == nil {
 			break
