@@ -106,6 +106,7 @@ func TestStreamingMethodFilterSkipsLongLivedStreams(t *testing.T) {
 		"/omniview.resource.v2.ResourceAncillary/WatchConnectionMetadata",
 		"/omniview.settings.SettingsPlugin/CommitSettings",
 		"/omniview.resource.v2.ResourceAncillary/WatchConnections",
+		"/omniview.resource.v2.ResourceAncillary/WatchScopeValues",
 		"/omniview.metric.MetricPlugin/StreamMetrics",
 		"/omniview.sdk.credential.v1.CredentialPlugin/Discover",
 		"/omniview.sdk.credential.v1.CredentialBinding/Bind",

@@ -196,10 +196,12 @@ func (c *Client) openStream(ctx context.Context, index int, method string, reque
 	if err != nil {
 		return nil, domainError(err)
 	}
-	if err = s.SendMsg(request); err != nil {
-		return nil, domainError(err)
+	// io.EOF from a send means the server already ended the stream, as one does
+	// that has no such method: the first RecvMsg returns its status.
+	if err = s.SendMsg(request); err == nil {
+		err = s.CloseSend()
 	}
-	if err = s.CloseSend(); err != nil {
+	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, domainError(err)
 	}
 	return s, nil

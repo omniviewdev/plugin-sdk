@@ -37,6 +37,35 @@ type ScopeValuesProvider interface {
 	ScopeValues(context.Context, AccessRoute, string) ([]string, error)
 }
 
+// ScopeValuesWatcher optionally tells the host that the values of a scope
+// dimension changed on an explicit route, so it reads ScopeValues again. It is an
+// invalidation signal, never a second copy of the list: ScopeValues stays the one
+// source of truth, with its admission and its limits, so a watcher is also a
+// ScopeValuesProvider.
+//
+// WatchScopeValues blocks until ctx ends or the watch cannot continue. It returns
+// ctx's error on cancellation; a nil return before that ends the watch, and the
+// host may open it again. changed belongs to the caller: it never blocks, any
+// goroutine may call it, and once the watch has ended it does nothing. Calls
+// coalesce: the host is told at least once after the last call, not once per
+// call, and a slow host never delays the provider. Call changed once the watch is
+// live, and again after each change, once ScopeValues returns the new values. The
+// host reads on every signal, so the first call is its read after the
+// subscription and a change that lands in between is not lost; a missing call
+// leaves a stale list, an extra one costs a read.
+//
+// Return UNSUPPORTED for a dimension the provider cannot watch, as ScopeValues
+// does. When the SDK serves the watch to a host, a panic in it ends the watch with
+// INTERNAL and not the plugin process. Release native watches before returning.
+// Calls may overlap, one per host subscription: synchronize shared state. Errors
+// follow Provider's public-safe contract. Remote callers must negotiate
+// FeatureScopeValuesWatch rather than infer support from a transport client's
+// static method set.
+type ScopeValuesWatcher interface {
+	ScopeValuesProvider
+	WatchScopeValues(ctx context.Context, route AccessRoute, dimension string, changed func()) error
+}
+
 // PresentationProvider supplies optional grouping and display metadata for an
 // explicit route and type. It does not advertise finite resource capabilities
 // or replace the canonical catalog. Empty groups may be returned as a nil slice;

@@ -87,6 +87,17 @@
 // revisions numerically within a provider registration, and treat transport loss
 // as unknown rather than current proof. Metadata does not grant authorization.
 //
+// # Scope value changes
+//
+// ScopeValuesProvider lists the values of a scope dimension once. A
+// ScopeValuesWatcher also says when they change: it calls the changed callback it
+// is given once its watch is live and after each change, never sends values, and
+// the host reads ScopeValues again. Calls coalesce and never block the provider.
+// Consumers negotiate FeatureScopeValuesWatch. A plugin states a trait outside the
+// list SDK v0.26.0 validates only to a host that announced it, because a host built
+// on that release or an earlier one refuses a trait list it does not know, and then
+// does not start the plugin.
+//
 // # Honest results
 //
 // SourcePage is a finite acquisition page, not a final host query page. Unknown

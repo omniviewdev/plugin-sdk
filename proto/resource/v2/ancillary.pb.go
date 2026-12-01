@@ -1511,6 +1511,52 @@ func (x *ConnectionStreamEvent) GetConnectionsJson() []byte {
 	return nil
 }
 
+// ScopeValuesStreamEvent says the values of the watched scope dimension
+// changed. It carries no values; the receiver reads scopeValues again.
+type ScopeValuesStreamEvent struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Version       uint32                 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ScopeValuesStreamEvent) Reset() {
+	*x = ScopeValuesStreamEvent{}
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ScopeValuesStreamEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ScopeValuesStreamEvent) ProtoMessage() {}
+
+func (x *ScopeValuesStreamEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ScopeValuesStreamEvent.ProtoReflect.Descriptor instead.
+func (*ScopeValuesStreamEvent) Descriptor() ([]byte, []int) {
+	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *ScopeValuesStreamEvent) GetVersion() uint32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
 var File_proto_resource_v2_ancillary_proto protoreflect.FileDescriptor
 
 const file_proto_resource_v2_ancillary_proto_rawDesc = "" +
@@ -1627,12 +1673,15 @@ const file_proto_resource_v2_ancillary_proto_rawDesc = "" +
 	"\ractivity_json\x18\x05 \x01(\fR\factivityJson\"\\\n" +
 	"\x15ConnectionStreamEvent\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12)\n" +
-	"\x10connections_json\x18\x02 \x01(\fR\x0fconnectionsJson2\xaf\x03\n" +
+	"\x10connections_json\x18\x02 \x01(\fR\x0fconnectionsJson\"2\n" +
+	"\x16ScopeValuesStreamEvent\x12\x18\n" +
+	"\aversion\x18\x01 \x01(\rR\aversion2\x9b\x04\n" +
 	"\x11ResourceAncillary\x12W\n" +
 	"\x04Call\x12&.omniview.resource.v2.AncillaryRequest\x1a'.omniview.resource.v2.AncillaryResponse\x12i\n" +
 	"\x10WatchConnections\x12&.omniview.resource.v2.AncillaryRequest\x1a+.omniview.resource.v2.ConnectionStreamEvent0\x01\x12d\n" +
 	"\fStreamAction\x12).omniview.resource.v2.ActionStreamRequest\x1a'.omniview.resource.v2.ActionStreamEvent0\x01\x12p\n" +
-	"\x17WatchConnectionMetadata\x12&.omniview.resource.v2.AncillaryRequest\x1a+.omniview.resource.v2.ConnectionStreamEvent0\x01B@Z>github.com/omniviewdev/plugin-sdk/proto/resource/v2;resourcepbb\x06proto3"
+	"\x17WatchConnectionMetadata\x12&.omniview.resource.v2.AncillaryRequest\x1a+.omniview.resource.v2.ConnectionStreamEvent0\x01\x12j\n" +
+	"\x10WatchScopeValues\x12&.omniview.resource.v2.AncillaryRequest\x1a,.omniview.resource.v2.ScopeValuesStreamEvent0\x01B@Z>github.com/omniviewdev/plugin-sdk/proto/resource/v2;resourcepbb\x06proto3"
 
 var (
 	file_proto_resource_v2_ancillary_proto_rawDescOnce sync.Once
@@ -1646,7 +1695,7 @@ func file_proto_resource_v2_ancillary_proto_rawDescGZIP() []byte {
 	return file_proto_resource_v2_ancillary_proto_rawDescData
 }
 
-var file_proto_resource_v2_ancillary_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
+var file_proto_resource_v2_ancillary_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
 var file_proto_resource_v2_ancillary_proto_goTypes = []any{
 	(*RelationshipResolutionInput)(nil), // 0: omniview.resource.v2.RelationshipResolutionInput
 	(*AncillaryRequest)(nil),            // 1: omniview.resource.v2.AncillaryRequest
@@ -1669,69 +1718,72 @@ var file_proto_resource_v2_ancillary_proto_goTypes = []any{
 	(*ActionStreamRequest)(nil),         // 18: omniview.resource.v2.ActionStreamRequest
 	(*ActionStreamEvent)(nil),           // 19: omniview.resource.v2.ActionStreamEvent
 	(*ConnectionStreamEvent)(nil),       // 20: omniview.resource.v2.ConnectionStreamEvent
-	(*GetInput)(nil),                    // 21: omniview.resource.v2.GetInput
-	(*ReadTarget)(nil),                  // 22: omniview.resource.v2.ReadTarget
-	(*AccessRoute)(nil),                 // 23: omniview.resource.v2.AccessRoute
-	(*Value)(nil),                       // 24: omniview.resource.v2.Value
-	(*SchemaDocumentReference)(nil),     // 25: omniview.resource.v2.SchemaDocumentReference
-	(*SchemaDocument)(nil),              // 26: omniview.resource.v2.SchemaDocument
-	(*SchemaBinding)(nil),               // 27: omniview.resource.v2.SchemaBinding
-	(*Representation)(nil),              // 28: omniview.resource.v2.Representation
-	(*ResourceReference)(nil),           // 29: omniview.resource.v2.ResourceReference
-	(*ScopeEntry)(nil),                  // 30: omniview.resource.v2.ScopeEntry
-	(*TimestampValue)(nil),              // 31: omniview.resource.v2.TimestampValue
-	(*ActionInput)(nil),                 // 32: omniview.resource.v2.ActionInput
+	(*ScopeValuesStreamEvent)(nil),      // 21: omniview.resource.v2.ScopeValuesStreamEvent
+	(*GetInput)(nil),                    // 22: omniview.resource.v2.GetInput
+	(*ReadTarget)(nil),                  // 23: omniview.resource.v2.ReadTarget
+	(*AccessRoute)(nil),                 // 24: omniview.resource.v2.AccessRoute
+	(*Value)(nil),                       // 25: omniview.resource.v2.Value
+	(*SchemaDocumentReference)(nil),     // 26: omniview.resource.v2.SchemaDocumentReference
+	(*SchemaDocument)(nil),              // 27: omniview.resource.v2.SchemaDocument
+	(*SchemaBinding)(nil),               // 28: omniview.resource.v2.SchemaBinding
+	(*Representation)(nil),              // 29: omniview.resource.v2.Representation
+	(*ResourceReference)(nil),           // 30: omniview.resource.v2.ResourceReference
+	(*ScopeEntry)(nil),                  // 31: omniview.resource.v2.ScopeEntry
+	(*TimestampValue)(nil),              // 32: omniview.resource.v2.TimestampValue
+	(*ActionInput)(nil),                 // 33: omniview.resource.v2.ActionInput
 }
 var file_proto_resource_v2_ancillary_proto_depIdxs = []int32{
-	21, // 0: omniview.resource.v2.RelationshipResolutionInput.source:type_name -> omniview.resource.v2.GetInput
-	22, // 1: omniview.resource.v2.RelationshipResolutionInput.targets:type_name -> omniview.resource.v2.ReadTarget
-	23, // 2: omniview.resource.v2.AncillaryRequest.route:type_name -> omniview.resource.v2.AccessRoute
-	21, // 3: omniview.resource.v2.AncillaryRequest.get:type_name -> omniview.resource.v2.GetInput
-	24, // 4: omniview.resource.v2.AncillaryRequest.value:type_name -> omniview.resource.v2.Value
-	25, // 5: omniview.resource.v2.AncillaryRequest.document_ref:type_name -> omniview.resource.v2.SchemaDocumentReference
+	22, // 0: omniview.resource.v2.RelationshipResolutionInput.source:type_name -> omniview.resource.v2.GetInput
+	23, // 1: omniview.resource.v2.RelationshipResolutionInput.targets:type_name -> omniview.resource.v2.ReadTarget
+	24, // 2: omniview.resource.v2.AncillaryRequest.route:type_name -> omniview.resource.v2.AccessRoute
+	22, // 3: omniview.resource.v2.AncillaryRequest.get:type_name -> omniview.resource.v2.GetInput
+	25, // 4: omniview.resource.v2.AncillaryRequest.value:type_name -> omniview.resource.v2.Value
+	26, // 5: omniview.resource.v2.AncillaryRequest.document_ref:type_name -> omniview.resource.v2.SchemaDocumentReference
 	0,  // 6: omniview.resource.v2.AncillaryRequest.relationship_resolution:type_name -> omniview.resource.v2.RelationshipResolutionInput
 	5,  // 7: omniview.resource.v2.AncillaryRequest.schema_request:type_name -> omniview.resource.v2.SchemaRequest
 	10, // 8: omniview.resource.v2.AncillaryResponse.relationships:type_name -> omniview.resource.v2.RelationshipDescriptors
 	13, // 9: omniview.resource.v2.AncillaryResponse.resolved:type_name -> omniview.resource.v2.ResolvedRelationships
 	7,  // 10: omniview.resource.v2.AncillaryResponse.health:type_name -> omniview.resource.v2.OptionalHealth
 	17, // 11: omniview.resource.v2.AncillaryResponse.events:type_name -> omniview.resource.v2.ResourceEvents
-	26, // 12: omniview.resource.v2.AncillaryResponse.document:type_name -> omniview.resource.v2.SchemaDocument
-	27, // 13: omniview.resource.v2.AncillaryResponse.schema_binding:type_name -> omniview.resource.v2.SchemaBinding
-	28, // 14: omniview.resource.v2.SchemaTarget.representation:type_name -> omniview.resource.v2.Representation
+	27, // 12: omniview.resource.v2.AncillaryResponse.document:type_name -> omniview.resource.v2.SchemaDocument
+	28, // 13: omniview.resource.v2.AncillaryResponse.schema_binding:type_name -> omniview.resource.v2.SchemaBinding
+	29, // 14: omniview.resource.v2.SchemaTarget.representation:type_name -> omniview.resource.v2.Representation
 	4,  // 15: omniview.resource.v2.SchemaTarget.auxiliary:type_name -> omniview.resource.v2.AuxiliarySchemaTarget
-	29, // 16: omniview.resource.v2.AuxiliarySchemaTarget.reference:type_name -> omniview.resource.v2.ResourceReference
-	23, // 17: omniview.resource.v2.SchemaRequest.route:type_name -> omniview.resource.v2.AccessRoute
+	30, // 16: omniview.resource.v2.AuxiliarySchemaTarget.reference:type_name -> omniview.resource.v2.ResourceReference
+	24, // 17: omniview.resource.v2.SchemaRequest.route:type_name -> omniview.resource.v2.AccessRoute
 	3,  // 18: omniview.resource.v2.SchemaRequest.target:type_name -> omniview.resource.v2.SchemaTarget
 	5,  // 19: omniview.resource.v2.SchemaDocumentRequest.request:type_name -> omniview.resource.v2.SchemaRequest
-	25, // 20: omniview.resource.v2.SchemaDocumentRequest.reference:type_name -> omniview.resource.v2.SchemaDocumentReference
+	26, // 20: omniview.resource.v2.SchemaDocumentRequest.reference:type_name -> omniview.resource.v2.SchemaDocumentReference
 	15, // 21: omniview.resource.v2.OptionalHealth.health:type_name -> omniview.resource.v2.ResourceHealth
-	30, // 22: omniview.resource.v2.RelationshipDescriptor.target_scope:type_name -> omniview.resource.v2.ScopeEntry
+	31, // 22: omniview.resource.v2.RelationshipDescriptor.target_scope:type_name -> omniview.resource.v2.ScopeEntry
 	9,  // 23: omniview.resource.v2.RelationshipDescriptor.scope_extractors:type_name -> omniview.resource.v2.ScopeExtractor
 	8,  // 24: omniview.resource.v2.RelationshipDescriptors.descriptors:type_name -> omniview.resource.v2.RelationshipDescriptor
-	29, // 25: omniview.resource.v2.RelationshipTarget.reference:type_name -> omniview.resource.v2.ResourceReference
-	23, // 26: omniview.resource.v2.RelationshipTarget.route:type_name -> omniview.resource.v2.AccessRoute
+	30, // 25: omniview.resource.v2.RelationshipTarget.reference:type_name -> omniview.resource.v2.ResourceReference
+	24, // 26: omniview.resource.v2.RelationshipTarget.route:type_name -> omniview.resource.v2.AccessRoute
 	8,  // 27: omniview.resource.v2.ResolvedRelationship.descriptor:type_name -> omniview.resource.v2.RelationshipDescriptor
 	11, // 28: omniview.resource.v2.ResolvedRelationship.targets:type_name -> omniview.resource.v2.RelationshipTarget
 	12, // 29: omniview.resource.v2.ResolvedRelationships.relationships:type_name -> omniview.resource.v2.ResolvedRelationship
-	31, // 30: omniview.resource.v2.HealthCondition.last_probe_time:type_name -> omniview.resource.v2.TimestampValue
-	31, // 31: omniview.resource.v2.HealthCondition.last_transition_time:type_name -> omniview.resource.v2.TimestampValue
-	31, // 32: omniview.resource.v2.ResourceHealth.since:type_name -> omniview.resource.v2.TimestampValue
+	32, // 30: omniview.resource.v2.HealthCondition.last_probe_time:type_name -> omniview.resource.v2.TimestampValue
+	32, // 31: omniview.resource.v2.HealthCondition.last_transition_time:type_name -> omniview.resource.v2.TimestampValue
+	32, // 32: omniview.resource.v2.ResourceHealth.since:type_name -> omniview.resource.v2.TimestampValue
 	14, // 33: omniview.resource.v2.ResourceHealth.conditions:type_name -> omniview.resource.v2.HealthCondition
-	31, // 34: omniview.resource.v2.ResourceEvent.first_seen:type_name -> omniview.resource.v2.TimestampValue
-	31, // 35: omniview.resource.v2.ResourceEvent.last_seen:type_name -> omniview.resource.v2.TimestampValue
+	32, // 34: omniview.resource.v2.ResourceEvent.first_seen:type_name -> omniview.resource.v2.TimestampValue
+	32, // 35: omniview.resource.v2.ResourceEvent.last_seen:type_name -> omniview.resource.v2.TimestampValue
 	16, // 36: omniview.resource.v2.ResourceEvents.events:type_name -> omniview.resource.v2.ResourceEvent
-	32, // 37: omniview.resource.v2.ActionStreamRequest.action:type_name -> omniview.resource.v2.ActionInput
-	24, // 38: omniview.resource.v2.ActionStreamEvent.data:type_name -> omniview.resource.v2.Value
+	33, // 37: omniview.resource.v2.ActionStreamRequest.action:type_name -> omniview.resource.v2.ActionInput
+	25, // 38: omniview.resource.v2.ActionStreamEvent.data:type_name -> omniview.resource.v2.Value
 	1,  // 39: omniview.resource.v2.ResourceAncillary.Call:input_type -> omniview.resource.v2.AncillaryRequest
 	1,  // 40: omniview.resource.v2.ResourceAncillary.WatchConnections:input_type -> omniview.resource.v2.AncillaryRequest
 	18, // 41: omniview.resource.v2.ResourceAncillary.StreamAction:input_type -> omniview.resource.v2.ActionStreamRequest
 	1,  // 42: omniview.resource.v2.ResourceAncillary.WatchConnectionMetadata:input_type -> omniview.resource.v2.AncillaryRequest
-	2,  // 43: omniview.resource.v2.ResourceAncillary.Call:output_type -> omniview.resource.v2.AncillaryResponse
-	20, // 44: omniview.resource.v2.ResourceAncillary.WatchConnections:output_type -> omniview.resource.v2.ConnectionStreamEvent
-	19, // 45: omniview.resource.v2.ResourceAncillary.StreamAction:output_type -> omniview.resource.v2.ActionStreamEvent
-	20, // 46: omniview.resource.v2.ResourceAncillary.WatchConnectionMetadata:output_type -> omniview.resource.v2.ConnectionStreamEvent
-	43, // [43:47] is the sub-list for method output_type
-	39, // [39:43] is the sub-list for method input_type
+	1,  // 43: omniview.resource.v2.ResourceAncillary.WatchScopeValues:input_type -> omniview.resource.v2.AncillaryRequest
+	2,  // 44: omniview.resource.v2.ResourceAncillary.Call:output_type -> omniview.resource.v2.AncillaryResponse
+	20, // 45: omniview.resource.v2.ResourceAncillary.WatchConnections:output_type -> omniview.resource.v2.ConnectionStreamEvent
+	19, // 46: omniview.resource.v2.ResourceAncillary.StreamAction:output_type -> omniview.resource.v2.ActionStreamEvent
+	20, // 47: omniview.resource.v2.ResourceAncillary.WatchConnectionMetadata:output_type -> omniview.resource.v2.ConnectionStreamEvent
+	21, // 48: omniview.resource.v2.ResourceAncillary.WatchScopeValues:output_type -> omniview.resource.v2.ScopeValuesStreamEvent
+	44, // [44:49] is the sub-list for method output_type
+	39, // [39:44] is the sub-list for method input_type
 	39, // [39:39] is the sub-list for extension type_name
 	39, // [39:39] is the sub-list for extension extendee
 	0,  // [0:39] is the sub-list for field type_name
@@ -1763,7 +1815,7 @@ func file_proto_resource_v2_ancillary_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_resource_v2_ancillary_proto_rawDesc), len(file_proto_resource_v2_ancillary_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   21,
+			NumMessages:   22,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

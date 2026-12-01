@@ -334,6 +334,7 @@ Negotiate remote features through [`FeatureNegotiator`](../pkg/resource/v2/featu
 | --- | --- | --- |
 | Show connection inventory UI | `ConnectionBrowser` in [ancillary.go](../pkg/resource/v2/ancillary.go) | Discovery does not start clients |
 | Discover dimension values | `ScopeValuesProvider` in [ancillary.go](../pkg/resource/v2/ancillary.go) | Values do not grant or constrain acquisition |
+| Learn that dimension values changed | `ScopeValuesWatcher` in [ancillary.go](../pkg/resource/v2/ancillary.go) | A signal, never a list: call `changed`, and the host reads `ScopeValues` again |
 | Add display metadata | `PresentationProvider` in [ancillary.go](../pkg/resource/v2/ancillary.go) | Does not replace catalog capability declarations |
 | Resolve one selected schema and held documents | `SchemaResolver`, `SchemaDocumentProvider` in [ancillary.go](../pkg/resource/v2/ancillary.go) | Explicit target; preserve absence/failure; exact-reference document lookup |
 | Resolve native links | `RelationshipProvider` in [ancillary.go](../pkg/resource/v2/ancillary.go) | Explicit target routes, authorities, scopes, and observations |
@@ -388,6 +389,34 @@ Source admission also requires an SDK-owned `CatalogBindingEpoch`; custom provid
 Resource wire version `3` explicitly rejects incompatible version-`2` cohorts before changed payload interpretation. The old bare-route catalog request tag, schema-bearing representation tag, compact schema-revision tag, and bulk editor-list result tag are retired, not reinterpreted. Independently supported host v1/finite adapters must normalize to this contract and demand schemas separately; they do not fabricate source-session support.
 
 Framework owns stream channels and completion. Send events and return; never close framework-owned channels. See [stream lifetime contracts](resource-v2-contracts.md#utility-and-stream-lifetime).
+
+### Scope value change signals
+
+`ScopeValuesProvider` answers once. A provider that also implements `ScopeValuesWatcher` tells the host when the answer changed, so a picker shows the values that exist now and notices that a chosen value is gone. The watch is an invalidation signal, not a second copy of the list: it carries no values, the host reads `ScopeValues` again, and `ScopeValues` keeps its admission and its limits.
+
+```go
+func (p *provider) WatchScopeValues(ctx context.Context, route resourcev2.AccessRoute, dimension string, changed func()) error {
+	if dimension != "zones" {
+		return resourcev2.NewError("UNSUPPORTED", "dimension cannot be watched")
+	}
+	changes, stop := p.subscribe(route) // subscribe before the first signal
+	defer stop()
+	changed() // the watch is live: the host reads now
+	for {
+		select {
+		case <-changes:
+			changed() // after ScopeValues would return the new values
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+```
+
+- **Provider.** Call `changed` once the watch is live and after each change, once `ScopeValues` returns the new values. The host reads on every signal, so the first call is its read after the subscription and a change that lands in between is not lost. A missing call leaves a stale list; an extra one costs a read. `changed` never blocks, any goroutine may call it, and it does nothing once the watch has ended. Calls coalesce: the host is told at least once after the last call, not once per call, and a slow host never delays the provider. Return when `ctx` ends; return `UNSUPPORTED` for a dimension the provider cannot watch. A nil return before cancellation ends the watch and the host may open it again. A panic in `WatchScopeValues` ends that watch with `INTERNAL` and never the plugin process; the SDK logs only the Go type of the panic and the stack, and sends the host fixed text. The SDK joins the provider on every exit, so a provider that ignores cancellation holds its stream.
+- **Negotiation.** `FeatureScopeValuesWatch` (`scopeValuesWatch`) is advertised only for a provider that implements `ScopeValuesWatcher`, which includes `ScopeValuesProvider`, and not when an explicit `FeatureNegotiator` leaves it out. A host built on SDK v0.26.0 or earlier refuses a trait list it does not know and then does not start the plugin, so a plugin states a trait outside the v0.26.0 list (the baseline, which is frozen) only to a host that announced it. `Client.Features` announces by sending the request metadata `omniview-resource-feature-extensions`: a comma-separated list of the trait names it understands, in values of at most 1024 bytes each. A plugin ignores a longer value whole, a name it does not know and a value it cannot read, so an announcement never fails the call. A plugin built before the watch is admitted unchanged by a host that has it, which finds no trait and never opens the watch. A plugin that has the watch works with a host that does not: that host is told the trait list it always was.
+- **Host.** Negotiate first, then open one `Client.WatchScopeValues(ctx, route, dimension, changed)` per route and dimension, under the accepted catalog observation that `ScopeValues` uses for that route; the watch is fenced once, when it opens. The callback runs on the stream's goroutine and must not block. Read `ScopeValues` on each call, one read at a time, with one more read if signals arrived meanwhile. A watch that ends because `ctx` did returns `ctx`'s error, so `errors.Is(err, context.Canceled)` holds after a cancel; cancel `ctx` to stop the watch. `UNSUPPORTED` means the plugin does not serve the watch for that dimension: do not retry it. Any other end, whether the stream failed, the provider panicked (`INTERNAL`) or the plugin ended the watch, loses the signal source and not the plugin: read `ScopeValues` again, then reopen with backoff.
+- **Wire.** `ResourceAncillary/WatchScopeValues` takes the `AncillaryRequest` of `scopeValues` (operation `watchScopeValues`, route, and the dimension in `type`) and streams `ScopeValuesStreamEvent`, which holds the wire version and nothing else.
 
 ### Source-session transport
 

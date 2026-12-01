@@ -43,7 +43,8 @@ func ancillaryRoutes(r *resourcepb.AncillaryRequest) []*resourcepb.AccessRoute {
 		ancillaryGroups,
 		ancillaryDefinition,
 		ancillaryActions,
-		ancillaryRelationships:
+		ancillaryRelationships,
+		ancillaryWatchScopeValues:
 		return []*resourcepb.AccessRoute{r.Route}
 	case ancillaryResolveSchema:
 		return []*resourcepb.AccessRoute{r.GetSchemaRequest().GetRoute()}

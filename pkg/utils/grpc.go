@@ -26,6 +26,7 @@ func StreamingMethodFilter() otelgrpc.Filter {
 		"/StreamMetrics",
 		"/StreamResourceMetrics",
 		"/WatchConnectionMetadata",
+		"/WatchScopeValues",
 		"/CommitSettings",
 		"/StreamAction",
 		"/Run",
