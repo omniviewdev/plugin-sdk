@@ -372,6 +372,7 @@ type rig struct {
 	lease  *fakeLease
 	// cancelStream ends the rig's stream, as a host that drops it does.
 	cancelStream context.CancelFunc
+	recorderOn   atomic.Bool
 
 	mu       sync.Mutex
 	initial  []LogSource
@@ -470,13 +471,19 @@ func newRig(t *testing.T, sources []LogSource, opts ...rigOption) *rig {
 	}
 	t.Cleanup(func() {
 		cancel()
+		if cfg.noRecorder && !r.recorderOn.Load() {
+			go r.rec.run(r.rawOut) // so that the sessions can say how they ended
+		}
 		m.Close()
 	})
 	return r
 }
 
 // startRecorder reads the output of a rig built withoutRecorder.
-func (r *rig) startRecorder() { go r.rec.run(r.rawOut) }
+func (r *rig) startRecorder() {
+	r.recorderOn.Store(true)
+	go r.rec.run(r.rawOut)
+}
 
 func (r *rig) resolve(_ *types.PluginContext, req ResolveRequest) (*ResolveResult, error) {
 	r.mu.Lock()
