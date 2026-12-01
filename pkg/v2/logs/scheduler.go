@@ -723,23 +723,22 @@ func (s *scheduler) popFrame() {
 
 // systemLine writes a lifecycle marker for a source in the order of its lines.
 func (s *scheduler) systemLine(e *entry, level LogLevel, text string) {
-	s.addLine(e, LogLine{
+	s.addLine(e, s.numberFor(e), LogLine{
 		Content: []byte(text), Level: level, Origin: LogLineOriginSystem,
-	}, false)
+	}, false, s.clock.Now())
 }
 
 // addLine appends a line of a source to the batch, describing the source's n when this is
 // the first line that uses it.
-func (s *scheduler) addLine(e *entry, line LogLine, replayTable bool) {
-	n := s.numberFor(e)
+func (s *scheduler) addLine(e *entry, n uint32, line LogLine, replayTable bool, now time.Time) {
 	line.N = n
-	var entryDesc *SourceEntry
+	var desc *SourceEntry
 	if _, tabled := s.tabled[n]; !tabled {
 		s.tabled[n] = struct{}{}
-		entryDesc = &SourceEntry{N: n, Ref: e.ref, Label: e.src.Label, Labels: e.src.Labels, Replay: replayTable}
+		desc = &SourceEntry{N: n, Ref: e.ref, Label: e.src.Label, Labels: e.src.Labels, Replay: replayTable}
 	}
-	for _, sealedBatch := range s.batch.add(line, entryDesc, s.clock.Now()) {
-		s.pushBatch(sealedBatch)
+	for _, batch := range s.batch.add(line, desc, now) {
+		s.pushBatch(batch)
 	}
 }
 
@@ -837,6 +836,10 @@ func (s *scheduler) snapshot() *Session {
 // finish ends the session: it stops the readers, publishes the last picture, tells the
 // consumer how the session ended and waits, for a while, for it to take what is queued.
 func (s *scheduler) finish() {
+	if s.ctx.Err() == nil {
+		// The session ran out of work: end what it holds.
+		s.cancel(errSessionCompleted)
+	}
 	s.stopReaders()
 	s.wg.Wait()
 	cause := context.Cause(s.ctx)
@@ -854,6 +857,8 @@ func (s *scheduler) finish() {
 // endCauseOf says why a session ended, from the cause of its context.
 func endCauseOf(cause error) (EndCause, string) {
 	switch {
+	case errors.Is(cause, errSessionCompleted):
+		return EndCompleted, "Every source has finished."
 	case errors.Is(cause, errSessionClosed), errors.Is(cause, errStreamClosed):
 		return EndClosed, "Log session closed."
 	case errors.Is(cause, errPluginStopped):
@@ -882,7 +887,3 @@ func (s *scheduler) drainOnEnd() {
 		}
 	}
 }
-
-// stopReaders tells every reader to stop; the session's context has ended already, so this
-// only has to mark them.
-func (s *scheduler) stopReaders() {}

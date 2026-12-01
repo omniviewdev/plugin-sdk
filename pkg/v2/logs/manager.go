@@ -34,6 +34,8 @@ var (
 	errSessionClosed = errors.New("log session closed")
 	errPluginStopped = errors.New("log plugin stopped")
 	errStreamClosed  = errors.New("log stream closed")
+	// errSessionCompleted is the cause the scheduler gives its own end when it ran out of work.
+	errSessionCompleted = errors.New("log session completed")
 )
 
 // ManagerConfig configures the Manager.

@@ -1,6 +1,9 @@
 package logsv2
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 const (
 	// BreakerThreshold is how many permanent failures of one class in a row hold promotions back.
@@ -16,17 +19,139 @@ type startBucket struct{}
 
 func newStartBucket() startBucket { return startBucket{} }
 
-// reader is the goroutine that opens and reads one source.
-type reader struct{}
+// active counts the sources that hold a slot and are not being stopped.
+func (s *scheduler) active() int { return len(s.holders) - s.stoppingN }
 
-// reconcile brings the slots in line with the selection and the limit.
-func (s *scheduler) reconcile() {}
+// reconcile brings the slots in line with the selection, the pins and the limit:
+//
+//   - lowering the limit stops unpinned sources, lowest first, then pins, until the sources that
+//     stream fit the limit (rule 4);
+//   - a pin takes a free slot, and when none is free stops the lowest-ordered unpinned source,
+//     never a pin (rule 2);
+//   - free slots go to the waiting sources in order: pin, rank, id (rule 3).
+//
+// A source that streams keeps streaming: nothing here compares ranks of sources that hold slots (rule 1).
+func (s *scheduler) reconcile() {
+	for s.active() > s.limit {
+		victim := s.victim(true)
+		if victim == nil {
+			break
+		}
+		s.preempt(victim)
+	}
+	for s.waitingPins > 0 && s.limit-s.active() < s.waitingPins {
+		victim := s.victim(false)
+		if victim == nil {
+			break
+		}
+		s.preempt(victim)
+	}
+	s.promote()
+	s.drainStarts()
+}
+
+// victim picks the source to stop: the lowest-ordered one that is not pinned or, when pins may
+// be stopped too and nothing else is left, the lowest-ordered pin.
+func (s *scheduler) victim(allowPins bool) *entry {
+	var pick *entry
+	for e := range s.holders {
+		if e.stopping || (e.pinned && !allowPins) {
+			continue
+		}
+		switch {
+		case pick == nil,
+			pick.pinned && !e.pinned,
+			pick.pinned == e.pinned && pick.before(e):
+			pick = e
+		}
+	}
+	return pick
+}
+
+// preempt takes a slot from a source, which waits for another.
+func (s *scheduler) preempt(e *entry) {
+	s.leaveQueues(e)
+	s.stopSlot(e)
+	s.setWaiting(e)
+}
+
+// promote gives free slots to the waiting sources in order.
+func (s *scheduler) promote() {
+	var aside []*entry
+	for len(s.holders) < s.limit && s.waiting.Len() > 0 && !s.breakerOpen() {
+		e := s.waiting.pop()
+		if e.pinned {
+			s.waitingPins--
+		}
+		if e.run != nil {
+			// Its reader has not returned yet: it waits for it.
+			aside = append(aside, e)
+			continue
+		}
+		s.assignSlot(e)
+	}
+	for _, e := range aside {
+		s.waiting.push(e)
+		if e.pinned {
+			s.waitingPins++
+		}
+	}
+}
+
+// assignSlot gives a slot to a waiting source; its stream opens as soon as a start is allowed.
+func (s *scheduler) assignSlot(e *entry) {
+	e.slot = true
+	s.holders[e] = struct{}{}
+	s.setState(e, StateConnecting)
+	e.queued = true
+	s.startQueue = append(s.startQueue, e)
+}
+
+// freeSlot takes a slot back from a source whose reader has returned.
+func (s *scheduler) freeSlot(e *entry) {
+	e.slot = false
+	delete(s.holders, e)
+}
+
+// stopSlot makes a source give up its slot: its reader is told to stop and the slot is free
+// when the reader has returned; a source without a reader gives it up at once.
+func (s *scheduler) stopSlot(e *entry) {
+	if !e.slot {
+		return
+	}
+	if e.run == nil {
+		s.freeSlot(e)
+		return
+	}
+	if !e.stopping {
+		e.stopping = true
+		s.stoppingN++
+		e.run.cancel()
+	}
+}
 
 // release stops whatever a source that is no longer selected, or has left the catalog, holds.
-func (s *scheduler) release(e *entry) { s.leaveQueues(e) }
+func (s *scheduler) release(e *entry) {
+	s.leaveQueues(e)
+	s.stopSlot(e)
+}
+
+// drainStarts opens the sources that were given a slot, the one that streams first before the others.
+func (s *scheduler) drainStarts() {
+	for len(s.startQueue) > 0 {
+		best := 0
+		for i, e := range s.startQueue {
+			if e.before(s.startQueue[best]) {
+				best = i
+			}
+		}
+		e := s.startQueue[best]
+		s.startQueue = slices.Delete(s.startQueue, best, best+1)
+		e.queued = false
+		s.startReader(e)
+	}
+}
 
 func (s *scheduler) slotDeadline() (time.Time, bool) { return time.Time{}, false }
 
 func (s *scheduler) onSlotTimer(time.Time) {}
-
-func (s *scheduler) handleIn(any) {}
