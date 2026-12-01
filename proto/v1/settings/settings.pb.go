@@ -139,7 +139,7 @@ func (x VisualResourceComponent_ComponentType) Number() protoreflect.EnumNumber 
 
 // Deprecated: Use VisualResourceComponent_ComponentType.Descriptor instead.
 func (VisualResourceComponent_ComponentType) EnumDescriptor() ([]byte, []int) {
-	return file_proto_v1_settings_settings_proto_rawDescGZIP(), []int{15, 0}
+	return file_proto_v1_settings_settings_proto_rawDescGZIP(), []int{17, 0}
 }
 
 type SettingsCategory struct {
@@ -721,8 +721,10 @@ func (*CommitSettingsRequest_Proposal) isCommitSettingsRequest_Phase() {}
 func (*CommitSettingsRequest_Persisted) isCommitSettingsRequest_Phase() {}
 
 type SettingsValues struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Values        map[string]*anypb.Any  `protobuf:"bytes,1,rep,name=values,proto3" json:"values,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Values map[string]*anypb.Any  `protobuf:"bytes,1,rep,name=values,proto3" json:"values,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// Present: the complete per-connection table, and values is empty. Unknown to SDKs before v0.28.0.
+	Overrides     *ConnectionOverrides `protobuf:"bytes,2,opt,name=overrides,proto3" json:"overrides,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -764,6 +766,102 @@ func (x *SettingsValues) GetValues() map[string]*anypb.Any {
 	return nil
 }
 
+func (x *SettingsValues) GetOverrides() *ConnectionOverrides {
+	if x != nil {
+		return x.Overrides
+	}
+	return nil
+}
+
+// ConnectionOverrides holds the values of each connection, by connection ID.
+type ConnectionOverrides struct {
+	state         protoimpl.MessageState     `protogen:"open.v1"`
+	Connections   map[string]*OverrideValues `protobuf:"bytes,1,rep,name=connections,proto3" json:"connections,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ConnectionOverrides) Reset() {
+	*x = ConnectionOverrides{}
+	mi := &file_proto_v1_settings_settings_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConnectionOverrides) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConnectionOverrides) ProtoMessage() {}
+
+func (x *ConnectionOverrides) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_settings_settings_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConnectionOverrides.ProtoReflect.Descriptor instead.
+func (*ConnectionOverrides) Descriptor() ([]byte, []int) {
+	return file_proto_v1_settings_settings_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *ConnectionOverrides) GetConnections() map[string]*OverrideValues {
+	if x != nil {
+		return x.Connections
+	}
+	return nil
+}
+
+type OverrideValues struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Values        map[string]*anypb.Any  `protobuf:"bytes,1,rep,name=values,proto3" json:"values,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OverrideValues) Reset() {
+	*x = OverrideValues{}
+	mi := &file_proto_v1_settings_settings_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OverrideValues) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OverrideValues) ProtoMessage() {}
+
+func (x *OverrideValues) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_settings_settings_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OverrideValues.ProtoReflect.Descriptor instead.
+func (*OverrideValues) Descriptor() ([]byte, []int) {
+	return file_proto_v1_settings_settings_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *OverrideValues) GetValues() map[string]*anypb.Any {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
 type CommitSettingsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Phase:
@@ -777,7 +875,7 @@ type CommitSettingsResponse struct {
 
 func (x *CommitSettingsResponse) Reset() {
 	*x = CommitSettingsResponse{}
-	mi := &file_proto_v1_settings_settings_proto_msgTypes[9]
+	mi := &file_proto_v1_settings_settings_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -789,7 +887,7 @@ func (x *CommitSettingsResponse) String() string {
 func (*CommitSettingsResponse) ProtoMessage() {}
 
 func (x *CommitSettingsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_settings_settings_proto_msgTypes[9]
+	mi := &file_proto_v1_settings_settings_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -802,7 +900,7 @@ func (x *CommitSettingsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommitSettingsResponse.ProtoReflect.Descriptor instead.
 func (*CommitSettingsResponse) Descriptor() ([]byte, []int) {
-	return file_proto_v1_settings_settings_proto_rawDescGZIP(), []int{9}
+	return file_proto_v1_settings_settings_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *CommitSettingsResponse) GetPhase() isCommitSettingsResponse_Phase {
@@ -857,7 +955,7 @@ type CommitSettingsResult struct {
 
 func (x *CommitSettingsResult) Reset() {
 	*x = CommitSettingsResult{}
-	mi := &file_proto_v1_settings_settings_proto_msgTypes[10]
+	mi := &file_proto_v1_settings_settings_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -869,7 +967,7 @@ func (x *CommitSettingsResult) String() string {
 func (*CommitSettingsResult) ProtoMessage() {}
 
 func (x *CommitSettingsResult) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_settings_settings_proto_msgTypes[10]
+	mi := &file_proto_v1_settings_settings_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -882,7 +980,7 @@ func (x *CommitSettingsResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommitSettingsResult.ProtoReflect.Descriptor instead.
 func (*CommitSettingsResult) Descriptor() ([]byte, []int) {
-	return file_proto_v1_settings_settings_proto_rawDescGZIP(), []int{10}
+	return file_proto_v1_settings_settings_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *CommitSettingsResult) GetCommitted() bool {
@@ -915,7 +1013,7 @@ type ListSettingsResponse struct {
 
 func (x *ListSettingsResponse) Reset() {
 	*x = ListSettingsResponse{}
-	mi := &file_proto_v1_settings_settings_proto_msgTypes[11]
+	mi := &file_proto_v1_settings_settings_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -927,7 +1025,7 @@ func (x *ListSettingsResponse) String() string {
 func (*ListSettingsResponse) ProtoMessage() {}
 
 func (x *ListSettingsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_settings_settings_proto_msgTypes[11]
+	mi := &file_proto_v1_settings_settings_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -940,7 +1038,7 @@ func (x *ListSettingsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSettingsResponse.ProtoReflect.Descriptor instead.
 func (*ListSettingsResponse) Descriptor() ([]byte, []int) {
-	return file_proto_v1_settings_settings_proto_rawDescGZIP(), []int{11}
+	return file_proto_v1_settings_settings_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ListSettingsResponse) GetSettings() map[string]*Setting {
@@ -960,7 +1058,7 @@ type ValidateSettingRequest struct {
 
 func (x *ValidateSettingRequest) Reset() {
 	*x = ValidateSettingRequest{}
-	mi := &file_proto_v1_settings_settings_proto_msgTypes[12]
+	mi := &file_proto_v1_settings_settings_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -972,7 +1070,7 @@ func (x *ValidateSettingRequest) String() string {
 func (*ValidateSettingRequest) ProtoMessage() {}
 
 func (x *ValidateSettingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_settings_settings_proto_msgTypes[12]
+	mi := &file_proto_v1_settings_settings_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -985,7 +1083,7 @@ func (x *ValidateSettingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValidateSettingRequest.ProtoReflect.Descriptor instead.
 func (*ValidateSettingRequest) Descriptor() ([]byte, []int) {
-	return file_proto_v1_settings_settings_proto_rawDescGZIP(), []int{12}
+	return file_proto_v1_settings_settings_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ValidateSettingRequest) GetId() string {
@@ -1013,7 +1111,7 @@ type ValidateSettingResponse struct {
 
 func (x *ValidateSettingResponse) Reset() {
 	*x = ValidateSettingResponse{}
-	mi := &file_proto_v1_settings_settings_proto_msgTypes[13]
+	mi := &file_proto_v1_settings_settings_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1025,7 +1123,7 @@ func (x *ValidateSettingResponse) String() string {
 func (*ValidateSettingResponse) ProtoMessage() {}
 
 func (x *ValidateSettingResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_settings_settings_proto_msgTypes[13]
+	mi := &file_proto_v1_settings_settings_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1038,7 +1136,7 @@ func (x *ValidateSettingResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValidateSettingResponse.ProtoReflect.Descriptor instead.
 func (*ValidateSettingResponse) Descriptor() ([]byte, []int) {
-	return file_proto_v1_settings_settings_proto_rawDescGZIP(), []int{13}
+	return file_proto_v1_settings_settings_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ValidateSettingResponse) GetValid() bool {
@@ -1073,7 +1171,7 @@ type VisualComponentList struct {
 
 func (x *VisualComponentList) Reset() {
 	*x = VisualComponentList{}
-	mi := &file_proto_v1_settings_settings_proto_msgTypes[14]
+	mi := &file_proto_v1_settings_settings_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1085,7 +1183,7 @@ func (x *VisualComponentList) String() string {
 func (*VisualComponentList) ProtoMessage() {}
 
 func (x *VisualComponentList) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_settings_settings_proto_msgTypes[14]
+	mi := &file_proto_v1_settings_settings_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1098,7 +1196,7 @@ func (x *VisualComponentList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VisualComponentList.ProtoReflect.Descriptor instead.
 func (*VisualComponentList) Descriptor() ([]byte, []int) {
-	return file_proto_v1_settings_settings_proto_rawDescGZIP(), []int{14}
+	return file_proto_v1_settings_settings_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *VisualComponentList) GetResource() []*VisualResourceComponent {
@@ -1126,7 +1224,7 @@ type VisualResourceComponent struct {
 
 func (x *VisualResourceComponent) Reset() {
 	*x = VisualResourceComponent{}
-	mi := &file_proto_v1_settings_settings_proto_msgTypes[15]
+	mi := &file_proto_v1_settings_settings_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1138,7 +1236,7 @@ func (x *VisualResourceComponent) String() string {
 func (*VisualResourceComponent) ProtoMessage() {}
 
 func (x *VisualResourceComponent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_settings_settings_proto_msgTypes[15]
+	mi := &file_proto_v1_settings_settings_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1151,7 +1249,7 @@ func (x *VisualResourceComponent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VisualResourceComponent.ProtoReflect.Descriptor instead.
 func (*VisualResourceComponent) Descriptor() ([]byte, []int) {
-	return file_proto_v1_settings_settings_proto_rawDescGZIP(), []int{15}
+	return file_proto_v1_settings_settings_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *VisualResourceComponent) GetId() string {
@@ -1236,9 +1334,20 @@ const file_proto_v1_settings_settings_proto_rawDesc = "" +
 	"\x15CommitSettingsRequest\x12F\n" +
 	"\bproposal\x18\x01 \x01(\v2(.omniview.sdk.settings.v1.SettingsValuesH\x00R\bproposal\x12\x1e\n" +
 	"\tpersisted\x18\x02 \x01(\bH\x00R\tpersistedB\a\n" +
-	"\x05phase\"\xaf\x01\n" +
+	"\x05phase\"\xfc\x01\n" +
 	"\x0eSettingsValues\x12L\n" +
-	"\x06values\x18\x01 \x03(\v24.omniview.sdk.settings.v1.SettingsValues.ValuesEntryR\x06values\x1aO\n" +
+	"\x06values\x18\x01 \x03(\v24.omniview.sdk.settings.v1.SettingsValues.ValuesEntryR\x06values\x12K\n" +
+	"\toverrides\x18\x02 \x01(\v2-.omniview.sdk.settings.v1.ConnectionOverridesR\toverrides\x1aO\n" +
+	"\vValuesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12*\n" +
+	"\x05value\x18\x02 \x01(\v2\x14.google.protobuf.AnyR\x05value:\x028\x01\"\xe1\x01\n" +
+	"\x13ConnectionOverrides\x12`\n" +
+	"\vconnections\x18\x01 \x03(\v2>.omniview.sdk.settings.v1.ConnectionOverrides.ConnectionsEntryR\vconnections\x1ah\n" +
+	"\x10ConnectionsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12>\n" +
+	"\x05value\x18\x02 \x01(\v2(.omniview.sdk.settings.v1.OverrideValuesR\x05value:\x028\x01\"\xaf\x01\n" +
+	"\x0eOverrideValues\x12L\n" +
+	"\x06values\x18\x01 \x03(\v24.omniview.sdk.settings.v1.OverrideValues.ValuesEntryR\x06values\x1aO\n" +
 	"\vValuesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12*\n" +
 	"\x05value\x18\x02 \x01(\v2\x14.google.protobuf.AnyR\x05value:\x028\x01\"\xb3\x01\n" +
@@ -1306,7 +1415,7 @@ func file_proto_v1_settings_settings_proto_rawDescGZIP() []byte {
 }
 
 var file_proto_v1_settings_settings_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_proto_v1_settings_settings_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
+var file_proto_v1_settings_settings_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
 var file_proto_v1_settings_settings_proto_goTypes = []any{
 	(SettingType)(0), // 0: omniview.sdk.settings.v1.SettingType
 	(VisualResourceComponent_ComponentType)(0), // 1: omniview.sdk.settings.v1.VisualResourceComponent.ComponentType
@@ -1319,54 +1428,63 @@ var file_proto_v1_settings_settings_proto_goTypes = []any{
 	(*GetSettingValueResponse)(nil),            // 8: omniview.sdk.settings.v1.GetSettingValueResponse
 	(*CommitSettingsRequest)(nil),              // 9: omniview.sdk.settings.v1.CommitSettingsRequest
 	(*SettingsValues)(nil),                     // 10: omniview.sdk.settings.v1.SettingsValues
-	(*CommitSettingsResponse)(nil),             // 11: omniview.sdk.settings.v1.CommitSettingsResponse
-	(*CommitSettingsResult)(nil),               // 12: omniview.sdk.settings.v1.CommitSettingsResult
-	(*ListSettingsResponse)(nil),               // 13: omniview.sdk.settings.v1.ListSettingsResponse
-	(*ValidateSettingRequest)(nil),             // 14: omniview.sdk.settings.v1.ValidateSettingRequest
-	(*ValidateSettingResponse)(nil),            // 15: omniview.sdk.settings.v1.ValidateSettingResponse
-	(*VisualComponentList)(nil),                // 16: omniview.sdk.settings.v1.VisualComponentList
-	(*VisualResourceComponent)(nil),            // 17: omniview.sdk.settings.v1.VisualResourceComponent
-	nil,                                        // 18: omniview.sdk.settings.v1.SettingsCategory.SettingsEntry
-	nil,                                        // 19: omniview.sdk.settings.v1.SettingsValues.ValuesEntry
-	nil,                                        // 20: omniview.sdk.settings.v1.ListSettingsResponse.SettingsEntry
-	(*anypb.Any)(nil),                          // 21: google.protobuf.Any
-	(*emptypb.Empty)(nil),                      // 22: google.protobuf.Empty
+	(*ConnectionOverrides)(nil),                // 11: omniview.sdk.settings.v1.ConnectionOverrides
+	(*OverrideValues)(nil),                     // 12: omniview.sdk.settings.v1.OverrideValues
+	(*CommitSettingsResponse)(nil),             // 13: omniview.sdk.settings.v1.CommitSettingsResponse
+	(*CommitSettingsResult)(nil),               // 14: omniview.sdk.settings.v1.CommitSettingsResult
+	(*ListSettingsResponse)(nil),               // 15: omniview.sdk.settings.v1.ListSettingsResponse
+	(*ValidateSettingRequest)(nil),             // 16: omniview.sdk.settings.v1.ValidateSettingRequest
+	(*ValidateSettingResponse)(nil),            // 17: omniview.sdk.settings.v1.ValidateSettingResponse
+	(*VisualComponentList)(nil),                // 18: omniview.sdk.settings.v1.VisualComponentList
+	(*VisualResourceComponent)(nil),            // 19: omniview.sdk.settings.v1.VisualResourceComponent
+	nil,                                        // 20: omniview.sdk.settings.v1.SettingsCategory.SettingsEntry
+	nil,                                        // 21: omniview.sdk.settings.v1.SettingsValues.ValuesEntry
+	nil,                                        // 22: omniview.sdk.settings.v1.ConnectionOverrides.ConnectionsEntry
+	nil,                                        // 23: omniview.sdk.settings.v1.OverrideValues.ValuesEntry
+	nil,                                        // 24: omniview.sdk.settings.v1.ListSettingsResponse.SettingsEntry
+	(*anypb.Any)(nil),                          // 25: google.protobuf.Any
+	(*emptypb.Empty)(nil),                      // 26: google.protobuf.Empty
 }
 var file_proto_v1_settings_settings_proto_depIdxs = []int32{
-	18, // 0: omniview.sdk.settings.v1.SettingsCategory.settings:type_name -> omniview.sdk.settings.v1.SettingsCategory.SettingsEntry
+	20, // 0: omniview.sdk.settings.v1.SettingsCategory.settings:type_name -> omniview.sdk.settings.v1.SettingsCategory.SettingsEntry
 	0,  // 1: omniview.sdk.settings.v1.Setting.type:type_name -> omniview.sdk.settings.v1.SettingType
-	21, // 2: omniview.sdk.settings.v1.Setting.value:type_name -> google.protobuf.Any
-	21, // 3: omniview.sdk.settings.v1.Setting.default:type_name -> google.protobuf.Any
+	25, // 2: omniview.sdk.settings.v1.Setting.value:type_name -> google.protobuf.Any
+	25, // 3: omniview.sdk.settings.v1.Setting.default:type_name -> google.protobuf.Any
 	4,  // 4: omniview.sdk.settings.v1.Setting.options:type_name -> omniview.sdk.settings.v1.SettingOption
 	5,  // 5: omniview.sdk.settings.v1.Setting.file_selection:type_name -> omniview.sdk.settings.v1.SettingFileSelection
-	21, // 6: omniview.sdk.settings.v1.SettingOption.value:type_name -> google.protobuf.Any
-	21, // 7: omniview.sdk.settings.v1.GetSettingValueResponse.value:type_name -> google.protobuf.Any
+	25, // 6: omniview.sdk.settings.v1.SettingOption.value:type_name -> google.protobuf.Any
+	25, // 7: omniview.sdk.settings.v1.GetSettingValueResponse.value:type_name -> google.protobuf.Any
 	10, // 8: omniview.sdk.settings.v1.CommitSettingsRequest.proposal:type_name -> omniview.sdk.settings.v1.SettingsValues
-	19, // 9: omniview.sdk.settings.v1.SettingsValues.values:type_name -> omniview.sdk.settings.v1.SettingsValues.ValuesEntry
-	10, // 10: omniview.sdk.settings.v1.CommitSettingsResponse.prepared:type_name -> omniview.sdk.settings.v1.SettingsValues
-	12, // 11: omniview.sdk.settings.v1.CommitSettingsResponse.result:type_name -> omniview.sdk.settings.v1.CommitSettingsResult
-	20, // 12: omniview.sdk.settings.v1.ListSettingsResponse.settings:type_name -> omniview.sdk.settings.v1.ListSettingsResponse.SettingsEntry
-	21, // 13: omniview.sdk.settings.v1.ValidateSettingRequest.value:type_name -> google.protobuf.Any
-	17, // 14: omniview.sdk.settings.v1.VisualComponentList.resource:type_name -> omniview.sdk.settings.v1.VisualResourceComponent
-	1,  // 15: omniview.sdk.settings.v1.VisualResourceComponent.type:type_name -> omniview.sdk.settings.v1.VisualResourceComponent.ComponentType
-	3,  // 16: omniview.sdk.settings.v1.SettingsCategory.SettingsEntry.value:type_name -> omniview.sdk.settings.v1.Setting
-	21, // 17: omniview.sdk.settings.v1.SettingsValues.ValuesEntry.value:type_name -> google.protobuf.Any
-	3,  // 18: omniview.sdk.settings.v1.ListSettingsResponse.SettingsEntry.value:type_name -> omniview.sdk.settings.v1.Setting
-	22, // 19: omniview.sdk.settings.v1.SettingsPlugin.ListSettings:input_type -> google.protobuf.Empty
-	6,  // 20: omniview.sdk.settings.v1.SettingsPlugin.GetSetting:input_type -> omniview.sdk.settings.v1.GetSettingRequest
-	7,  // 21: omniview.sdk.settings.v1.SettingsPlugin.GetSettingValue:input_type -> omniview.sdk.settings.v1.GetSettingValueRequest
-	14, // 22: omniview.sdk.settings.v1.SettingsPlugin.ValidateSetting:input_type -> omniview.sdk.settings.v1.ValidateSettingRequest
-	9,  // 23: omniview.sdk.settings.v1.SettingsPlugin.CommitSettings:input_type -> omniview.sdk.settings.v1.CommitSettingsRequest
-	13, // 24: omniview.sdk.settings.v1.SettingsPlugin.ListSettings:output_type -> omniview.sdk.settings.v1.ListSettingsResponse
-	3,  // 25: omniview.sdk.settings.v1.SettingsPlugin.GetSetting:output_type -> omniview.sdk.settings.v1.Setting
-	8,  // 26: omniview.sdk.settings.v1.SettingsPlugin.GetSettingValue:output_type -> omniview.sdk.settings.v1.GetSettingValueResponse
-	15, // 27: omniview.sdk.settings.v1.SettingsPlugin.ValidateSetting:output_type -> omniview.sdk.settings.v1.ValidateSettingResponse
-	11, // 28: omniview.sdk.settings.v1.SettingsPlugin.CommitSettings:output_type -> omniview.sdk.settings.v1.CommitSettingsResponse
-	24, // [24:29] is the sub-list for method output_type
-	19, // [19:24] is the sub-list for method input_type
-	19, // [19:19] is the sub-list for extension type_name
-	19, // [19:19] is the sub-list for extension extendee
-	0,  // [0:19] is the sub-list for field type_name
+	21, // 9: omniview.sdk.settings.v1.SettingsValues.values:type_name -> omniview.sdk.settings.v1.SettingsValues.ValuesEntry
+	11, // 10: omniview.sdk.settings.v1.SettingsValues.overrides:type_name -> omniview.sdk.settings.v1.ConnectionOverrides
+	22, // 11: omniview.sdk.settings.v1.ConnectionOverrides.connections:type_name -> omniview.sdk.settings.v1.ConnectionOverrides.ConnectionsEntry
+	23, // 12: omniview.sdk.settings.v1.OverrideValues.values:type_name -> omniview.sdk.settings.v1.OverrideValues.ValuesEntry
+	10, // 13: omniview.sdk.settings.v1.CommitSettingsResponse.prepared:type_name -> omniview.sdk.settings.v1.SettingsValues
+	14, // 14: omniview.sdk.settings.v1.CommitSettingsResponse.result:type_name -> omniview.sdk.settings.v1.CommitSettingsResult
+	24, // 15: omniview.sdk.settings.v1.ListSettingsResponse.settings:type_name -> omniview.sdk.settings.v1.ListSettingsResponse.SettingsEntry
+	25, // 16: omniview.sdk.settings.v1.ValidateSettingRequest.value:type_name -> google.protobuf.Any
+	19, // 17: omniview.sdk.settings.v1.VisualComponentList.resource:type_name -> omniview.sdk.settings.v1.VisualResourceComponent
+	1,  // 18: omniview.sdk.settings.v1.VisualResourceComponent.type:type_name -> omniview.sdk.settings.v1.VisualResourceComponent.ComponentType
+	3,  // 19: omniview.sdk.settings.v1.SettingsCategory.SettingsEntry.value:type_name -> omniview.sdk.settings.v1.Setting
+	25, // 20: omniview.sdk.settings.v1.SettingsValues.ValuesEntry.value:type_name -> google.protobuf.Any
+	12, // 21: omniview.sdk.settings.v1.ConnectionOverrides.ConnectionsEntry.value:type_name -> omniview.sdk.settings.v1.OverrideValues
+	25, // 22: omniview.sdk.settings.v1.OverrideValues.ValuesEntry.value:type_name -> google.protobuf.Any
+	3,  // 23: omniview.sdk.settings.v1.ListSettingsResponse.SettingsEntry.value:type_name -> omniview.sdk.settings.v1.Setting
+	26, // 24: omniview.sdk.settings.v1.SettingsPlugin.ListSettings:input_type -> google.protobuf.Empty
+	6,  // 25: omniview.sdk.settings.v1.SettingsPlugin.GetSetting:input_type -> omniview.sdk.settings.v1.GetSettingRequest
+	7,  // 26: omniview.sdk.settings.v1.SettingsPlugin.GetSettingValue:input_type -> omniview.sdk.settings.v1.GetSettingValueRequest
+	16, // 27: omniview.sdk.settings.v1.SettingsPlugin.ValidateSetting:input_type -> omniview.sdk.settings.v1.ValidateSettingRequest
+	9,  // 28: omniview.sdk.settings.v1.SettingsPlugin.CommitSettings:input_type -> omniview.sdk.settings.v1.CommitSettingsRequest
+	15, // 29: omniview.sdk.settings.v1.SettingsPlugin.ListSettings:output_type -> omniview.sdk.settings.v1.ListSettingsResponse
+	3,  // 30: omniview.sdk.settings.v1.SettingsPlugin.GetSetting:output_type -> omniview.sdk.settings.v1.Setting
+	8,  // 31: omniview.sdk.settings.v1.SettingsPlugin.GetSettingValue:output_type -> omniview.sdk.settings.v1.GetSettingValueResponse
+	17, // 32: omniview.sdk.settings.v1.SettingsPlugin.ValidateSetting:output_type -> omniview.sdk.settings.v1.ValidateSettingResponse
+	13, // 33: omniview.sdk.settings.v1.SettingsPlugin.CommitSettings:output_type -> omniview.sdk.settings.v1.CommitSettingsResponse
+	29, // [29:34] is the sub-list for method output_type
+	24, // [24:29] is the sub-list for method input_type
+	24, // [24:24] is the sub-list for extension type_name
+	24, // [24:24] is the sub-list for extension extendee
+	0,  // [0:24] is the sub-list for field type_name
 }
 
 func init() { file_proto_v1_settings_settings_proto_init() }
@@ -1379,7 +1497,7 @@ func file_proto_v1_settings_settings_proto_init() {
 		(*CommitSettingsRequest_Proposal)(nil),
 		(*CommitSettingsRequest_Persisted)(nil),
 	}
-	file_proto_v1_settings_settings_proto_msgTypes[9].OneofWrappers = []any{
+	file_proto_v1_settings_settings_proto_msgTypes[11].OneofWrappers = []any{
 		(*CommitSettingsResponse_Prepared)(nil),
 		(*CommitSettingsResponse_Result)(nil),
 	}
@@ -1389,7 +1507,7 @@ func file_proto_v1_settings_settings_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_v1_settings_settings_proto_rawDesc), len(file_proto_v1_settings_settings_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   19,
+			NumMessages:   23,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
