@@ -137,8 +137,8 @@ func TestCreateSessionReturnsASnapshotOfTheCatalog(t *testing.T) {
 		t.Fatalf("session %+v", s)
 	}
 	sum := s.Summary
-	if sum.Total != 3 || sum.Selected != 2 || sum.Limit != DefaultLimit || sum.Ceiling != SDKLimitCeiling {
-		t.Fatalf("summary %+v", sum)
+	if known(sum.Total) != 3 || known(sum.Selected) != 2 || sum.Limit != DefaultLimit || sum.Ceiling != SDKLimitCeiling {
+		t.Fatalf("summary %s limit %d ceiling %d", describeCounts(sum), sum.Limit, sum.Ceiling)
 	}
 	if len(s.Sources) != 3 {
 		t.Fatalf("the snapshot lists %d sources, want the whole catalog of 3", len(s.Sources))
@@ -218,8 +218,8 @@ func TestUpdateSelectionReturnsTheAppliedRevisionAndLimit(t *testing.T) {
 	if err != nil || raised.Limit != 10 || raised.Revision <= same.Revision {
 		t.Fatalf("a raised limit: %+v %v", raised, err)
 	}
-	if got := r.snapshot().Summary; got.Revision != raised.Revision || got.Limit != 10 || got.Selected != 1 {
-		t.Fatalf("summary after the updates %+v", got)
+	if got := r.snapshot().Summary; got.Revision != raised.Revision || got.Limit != 10 || known(got.Selected) != 1 {
+		t.Fatalf("summary after the updates %s revision %d limit %d", describeCounts(got), got.Revision, got.Limit)
 	}
 }
 
@@ -239,7 +239,7 @@ func TestUpdateSelectionRefusesWhatCannotBeApplied(t *testing.T) {
 	if _, err := r.m.UpdateSelection(r.pctx(), s.ID, SourceSelection{Include: refs}, 0); resourcev2.ErrorCode(err) != "RESOURCE_LIMIT" {
 		t.Errorf("a selection of %d refs: %v", len(refs), err)
 	}
-	if got := r.snapshot().Summary.Selected; got != 1 {
+	if got := known(r.snapshot().Summary.Selected); got != 1 {
 		t.Errorf("a refused update changed the selection: %d selected", got)
 	}
 }

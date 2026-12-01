@@ -151,7 +151,7 @@ func TestAClientDrivesASessionOverGRPCFromItsCreationToItsEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if session.ID == "" || session.Summary.Limit != 3 || session.Summary.Total != 2 || session.Summary.Selected != 1 ||
+	if session.ID == "" || session.Summary.Limit != 3 || known(session.Summary.Total) != 2 || known(session.Summary.Selected) != 1 ||
 		len(session.Sources) != 2 || session.Options.TailBudget != 300 || session.Options.SinceTime == nil ||
 		!session.Options.SinceTime.Equal(since) || session.CreatedAt.IsZero() ||
 		len(session.Origins) != 1 || session.Origins[0].ResourceID != "w1" {
@@ -210,7 +210,7 @@ func TestAClientDrivesASessionOverGRPCFromItsCreationToItsEnd(t *testing.T) {
 	}
 	r.waitOpens("b", 1)
 	col.until("the summary of the update", func(outputs []StreamOutput) bool {
-		return hasEvent(outputs, EventSummary, func(e Event) bool { return e.Summary.Revision >= res.Revision && e.Summary.Selected == 2 })
+		return hasEvent(outputs, EventSummary, func(e Event) bool { return e.Summary.Revision >= res.Revision && known(e.Summary.Selected) == 2 })
 	})
 
 	// The catalog, paged, with facets, and the values of a dimension.
@@ -220,11 +220,11 @@ func TestAClientDrivesASessionOverGRPCFromItsCreationToItsEnd(t *testing.T) {
 		t.Fatalf("page %+v %v", page, err)
 	}
 	values, err := client.ListFacetValues(pctx, session.ID, FacetValuesRequest{Key: "pod"})
-	if err != nil || !slices.Equal(values.Values, []FacetValue{{"a", 1}, {"b", 1}}) {
-		t.Fatalf("values %+v %v", values, err)
+	if err != nil || !reflect.DeepEqual(values.Values, []FacetValue{facetValue("a", 1), facetValue("b", 1)}) {
+		t.Fatalf("values %v %v", describeFacetValues(values.Values), err)
 	}
 	snapshot, err := client.GetSession(pctx, session.ID)
-	if err != nil || snapshot.Summary.Selected != 2 || snapshot.Status == SessionEnded {
+	if err != nil || known(snapshot.Summary.Selected) != 2 || snapshot.Status == SessionEnded {
 		t.Fatalf("snapshot %+v %v", snapshot, err)
 	}
 	if all, err := client.ListSessions(pctx); err != nil || len(all) != 1 || all[0].ID != session.ID {
@@ -518,7 +518,10 @@ func TestAStreamMessageCarriesEveryFieldOfALineAndAnEvent(t *testing.T) {
 			WaitingReason: WaitingBreaker, FailureCode: "FORBIDDEN", FailureMessage: "m", Selected: true, Pinned: true,
 		}},
 		{Type: EventSourceCaughtUp, Ref: SourceRef{Origin: 1, ID: "a"}},
-		{Type: EventSummary, Summary: Summary{Total: 1, Selected: 2, Streaming: 3, Waiting: 4, Pending: 5, Failed: 6, FailureClass: "c", Limit: 7, Ceiling: 8, Revision: 9}},
+		{Type: EventSummary, Summary: Summary{
+			Total: new(1), Selected: new(2), Streaming: 3, Waiting: new(4), Pending: new(5), Failed: new(6),
+			FailureClass: "c", Limit: 7, Ceiling: 8, Revision: 9,
+		}},
 		{Type: EventSessionReady},
 		{Type: EventSessionEnded, Cause: EndConnectionLost, Message: "gone"},
 	} {

@@ -75,7 +75,7 @@ func TestASummaryThatIsStillQueuedIsReplacedByTheNextOne(t *testing.T) {
 	r.startRecorder()
 	r.sig.await(t, "the summary of the last change", func() bool {
 		all := summaries(r)
-		return len(all) > 0 && all[len(all)-1].Total == changes
+		return len(all) > 0 && known(all[len(all)-1].Total) == changes
 	})
 }
 
@@ -107,8 +107,8 @@ func TestTheFinalSummaryIsSentBeforeTheEndOfTheSessionWhateverTheThrottleSays(t 
 	if lastSummary < 0 || ended < 0 || lastSummary > ended {
 		t.Fatalf("the last summary is frame %d, the end frame %d", lastSummary, ended)
 	}
-	if got := r.rec.frames[lastSummary].Event.Summary; got.Total != 3 || got.Streaming != 0 {
-		t.Fatalf("the last summary %+v is not the last picture: three sources, none streaming", got)
+	if got := r.rec.frames[lastSummary].Event.Summary; known(got.Total) != 3 || got.Streaming != 0 {
+		t.Fatalf("the last summary (%s) is not the last picture: three sources, none streaming", describeCounts(got))
 	}
 }
 

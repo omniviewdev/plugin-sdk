@@ -201,18 +201,39 @@ func sessionOptionsFromProto(p *logsv2pb.LogSessionOptions) LogSessionOptions {
 	return o
 }
 
+// countToProto encodes a count that may be unknown: an unknown count stays absent.
+func countToProto(n *int) *uint32 {
+	if n == nil {
+		return nil
+	}
+	return new(uint32(max(*n, 0)))
+}
+
+// countFromProto decodes a count that may be absent: an absent count is unknown, never zero.
+func countFromProto(n *uint32) *int {
+	if n == nil {
+		return nil
+	}
+	return new(int(*n))
+}
+
 func summaryToProto(s Summary) *logsv2pb.SessionSummary {
 	return &logsv2pb.SessionSummary{
-		Total: uint32(max(s.Total, 0)), Selected: uint32(max(s.Selected, 0)), Streaming: uint32(max(s.Streaming, 0)),
-		Waiting: uint32(max(s.Waiting, 0)), Pending: uint32(max(s.Pending, 0)), Failed: uint32(max(s.Failed, 0)),
+		Total: countToProto(s.Total), Selected: countToProto(s.Selected), Streaming: uint32(max(s.Streaming, 0)),
+		Waiting: countToProto(s.Waiting), Pending: countToProto(s.Pending), Failed: countToProto(s.Failed),
 		FailureClass: s.FailureClass, Limit: s.Limit, Ceiling: s.Ceiling, Revision: s.Revision,
 	}
 }
 
+// summaryFromProto decodes a summary. A summary that is missing is one with no count: a reply of a
+// plugin that does not know them.
 func summaryFromProto(p *logsv2pb.SessionSummary) Summary {
+	if p == nil {
+		return Summary{}
+	}
 	return Summary{
-		Total: int(p.GetTotal()), Selected: int(p.GetSelected()), Streaming: int(p.GetStreaming()),
-		Waiting: int(p.GetWaiting()), Pending: int(p.GetPending()), Failed: int(p.GetFailed()),
+		Total: countFromProto(p.Total), Selected: countFromProto(p.Selected), Streaming: int(p.GetStreaming()),
+		Waiting: countFromProto(p.Waiting), Pending: countFromProto(p.Pending), Failed: countFromProto(p.Failed),
 		FailureClass: p.GetFailureClass(), Limit: p.GetLimit(), Ceiling: p.GetCeiling(), Revision: p.GetRevision(),
 	}
 }
@@ -400,17 +421,14 @@ func listSourcesRequestFromProto(p *logsv2pb.ListSourcesRequest) ListSourcesRequ
 }
 
 func sourcePageToProto(page *SourcePage) *logsv2pb.ListSourcesResponse {
-	p := &logsv2pb.ListSourcesResponse{Sources: infosToProto(page.Sources), Next: page.Next, Revision: page.Revision}
-	if page.Total != nil {
-		p.Total = proto.Uint32(uint32(max(*page.Total, 0)))
-	}
-	if page.Matching != nil {
-		p.Matching = proto.Uint32(uint32(max(*page.Matching, 0)))
+	p := &logsv2pb.ListSourcesResponse{
+		Sources: infosToProto(page.Sources), Next: page.Next, Revision: page.Revision,
+		Total: countToProto(page.Total), Matching: countToProto(page.Matching),
 	}
 	for _, f := range page.Facets {
 		facet := &logsv2pb.Facet{Key: f.Key, More: f.More}
 		for _, v := range f.Values {
-			facet.Values = append(facet.Values, &logsv2pb.FacetValue{Value: v.Value, Count: uint32(max(v.Count, 0))})
+			facet.Values = append(facet.Values, &logsv2pb.FacetValue{Value: v.Value, Count: countToProto(v.Count)})
 		}
 		p.Facets = append(p.Facets, facet)
 	}
@@ -418,19 +436,14 @@ func sourcePageToProto(page *SourcePage) *logsv2pb.ListSourcesResponse {
 }
 
 func sourcePageFromProto(p *logsv2pb.ListSourcesResponse) *SourcePage {
-	page := &SourcePage{Sources: infosFromProto(p.GetSources()), Next: p.GetNext(), Revision: p.GetRevision()}
-	if p.Total != nil {
-		n := int(p.GetTotal())
-		page.Total = &n
-	}
-	if p.Matching != nil {
-		n := int(p.GetMatching())
-		page.Matching = &n
+	page := &SourcePage{
+		Sources: infosFromProto(p.GetSources()), Next: p.GetNext(), Revision: p.GetRevision(),
+		Total: countFromProto(p.Total), Matching: countFromProto(p.Matching),
 	}
 	for _, f := range p.GetFacets() {
 		facet := Facet{Key: f.GetKey(), More: f.GetMore()}
 		for _, v := range f.GetValues() {
-			facet.Values = append(facet.Values, FacetValue{Value: v.GetValue(), Count: int(v.GetCount())})
+			facet.Values = append(facet.Values, FacetValue{Value: v.GetValue(), Count: countFromProto(v.Count)})
 		}
 		page.Facets = append(page.Facets, facet)
 	}
@@ -450,7 +463,7 @@ func facetValuesRequestFromProto(p *logsv2pb.ListFacetValuesRequest) FacetValues
 func facetValuesToProto(page *FacetValuePage) *logsv2pb.ListFacetValuesResponse {
 	p := &logsv2pb.ListFacetValuesResponse{Next: page.Next}
 	for _, v := range page.Values {
-		p.Values = append(p.Values, &logsv2pb.FacetValue{Value: v.Value, Count: uint32(max(v.Count, 0))})
+		p.Values = append(p.Values, &logsv2pb.FacetValue{Value: v.Value, Count: countToProto(v.Count)})
 	}
 	return p
 }
@@ -458,7 +471,7 @@ func facetValuesToProto(page *FacetValuePage) *logsv2pb.ListFacetValuesResponse 
 func facetValuesFromProto(p *logsv2pb.ListFacetValuesResponse) *FacetValuePage {
 	page := &FacetValuePage{Next: p.GetNext()}
 	for _, v := range p.GetValues() {
-		page.Values = append(page.Values, FacetValue{Value: v.GetValue(), Count: int(v.GetCount())})
+		page.Values = append(page.Values, FacetValue{Value: v.GetValue(), Count: countFromProto(v.Count)})
 	}
 	return page
 }

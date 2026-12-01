@@ -664,15 +664,16 @@ func (s *scheduler) flushEntryEvents() {
 	s.dirty = append(s.dirty[:0], s.dirty[n:]...)
 }
 
+// summary counts the sources of the session. The scheduler knows every count.
 func (s *scheduler) summary() Summary {
 	return Summary{
-		Total:    len(s.catalog) - s.counts[StateRemoved],
-		Selected: s.nSelected,
+		Total:    new(len(s.catalog) - s.counts[StateRemoved]),
+		Selected: new(s.nSelected),
 		Streaming: s.counts[StateConnecting] + s.counts[StateStreaming] +
 			s.counts[StateReconnecting],
-		Waiting:      s.counts[StateWaiting],
-		Pending:      s.counts[StatePending],
-		Failed:       s.counts[StateFailed],
+		Waiting:      new(s.counts[StateWaiting]),
+		Pending:      new(s.counts[StatePending]),
+		Failed:       new(s.counts[StateFailed]),
 		FailureClass: s.failureClass(),
 		Limit:        int32(s.limit),
 		Ceiling:      int32(s.ceiling),

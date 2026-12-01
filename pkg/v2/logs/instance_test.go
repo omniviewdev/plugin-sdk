@@ -20,8 +20,8 @@ func TestASourceWithoutAnInstanceIsPendingAndTakesNoSlot(t *testing.T) {
 	if r.state("p") != StatePending || len(r.kind.opened("p")) != 0 {
 		t.Fatalf("p is %v after %d openings", r.state("p"), len(r.kind.opened("p")))
 	}
-	if sum := r.summary(); sum.Pending != 1 || sum.Streaming != 1 {
-		t.Fatalf("summary %+v", sum)
+	if sum := r.summary(); known(sum.Pending) != 1 || sum.Streaming != 1 {
+		t.Fatalf("summary %s", describeCounts(sum))
 	}
 	// An instance makes it openable: it waits for a slot like any source.
 	r.update(src("p", 1, withInstance("i-1")))
@@ -44,8 +44,8 @@ func TestASourceThatIsNotReadyWhenOpenedIsPendingAndTakesNoSlot(t *testing.T) {
 	// s gives its slot back, and no failure is counted against it.
 	r.waitState("s", StatePending)
 	r.waitState("w", StateStreaming)
-	if sum := r.summary(); sum.Failed != 0 || sum.Pending != 1 {
-		t.Fatalf("summary %+v", sum)
+	if sum := r.summary(); known(sum.Failed) != 0 || known(sum.Pending) != 1 {
+		t.Fatalf("summary %s", describeCounts(sum))
 	}
 	// Another description of the source asks for another try.
 	r.kind.stream("w", 0).End(nil)
@@ -215,7 +215,7 @@ func TestASourceInItsBackoffWhoseInstanceWentEmptyIsPendingAndGivesUpItsSlot(t *
 	if got := r.state("a"); got != StatePending {
 		t.Fatalf("a is %v after %d openings, want pending", got, len(r.kind.opened("a")))
 	}
-	if got := r.summary(); got.Streaming != 1 || got.Pending != 1 {
-		t.Fatalf("summary %+v", got)
+	if got := r.summary(); got.Streaming != 1 || known(got.Pending) != 1 {
+		t.Fatalf("summary %s", describeCounts(got))
 	}
 }

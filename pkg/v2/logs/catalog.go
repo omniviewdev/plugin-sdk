@@ -17,7 +17,8 @@ const (
 	MaxPageSize = 200
 	// MaxFacetValues is the most values a facet lists.
 	MaxFacetValues = 20
-	// SnapshotWholeMax is the most sources a catalog may hold for a snapshot to list it whole.
+	// SnapshotWholeMax is the most sources a catalog may hold for a snapshot to list it whole. The
+	// rule applies only when the total is known: a plugin that does not know it lists the selected sources.
 	SnapshotWholeMax = 50
 	// SnapshotSelectedExtra is how many sources a snapshot lists beyond the limit when the
 	// catalog is too large to list whole: only the selected ones.
@@ -87,21 +88,24 @@ type SourceInfo struct {
 	Pinned bool
 }
 
-// Summary counts the sources of a session.
+// Summary counts the sources of a session. Total, Selected, Waiting, Pending and Failed are nil
+// when the plugin does not know the count, as one whose catalog is paged by its provider may not:
+// a count that is absent is unknown, never zero. The manager of this SDK knows them all, and a
+// host must not assume that every plugin does.
 type Summary struct {
-	Total    int
-	Selected int
+	Total    *int
+	Selected *int
 	// Streaming counts the sources that hold a slot: connecting, streaming or reconnecting.
 	Streaming int
-	Waiting   int
-	Pending   int
-	Failed    int
+	Waiting   *int
+	Pending   *int
+	Failed    *int
 	// FailureClass is the class of the failure that holds promotions back, or of the latest
 	// failed source.
 	FailureClass string
 	Limit        int32
 	Ceiling      int32
-	// Revision counts the changes of the selection, the limit and the catalog.
+	// Revision counts the changes of the selection, the limit and the catalog; it starts at 1.
 	Revision uint64
 }
 
@@ -140,10 +144,11 @@ type Facet struct {
 	More bool
 }
 
-// FacetValue is one value of a dimension and how many sources have it.
+// FacetValue is one value of a dimension and how many sources have it. Count is nil when the plugin
+// does not know it.
 type FacetValue struct {
 	Value string
-	Count int
+	Count *int
 }
 
 // FacetValuesRequest asks for a page of the values of one dimension.
@@ -377,12 +382,9 @@ func (v *catalogView) facetsOf(f *filter) (matching int, facets []Facet) {
 	}
 	facets = make([]Facet, len(v.dims))
 	for d := range v.dims {
-		values := make([]FacetValue, 0, len(counts[d]))
-		for value, n := range counts[d] {
-			values = append(values, FacetValue{Value: value, Count: n})
-		}
+		values := facetValuesOf(counts[d])
 		slices.SortFunc(values, func(a, b FacetValue) int {
-			return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.Value, b.Value))
+			return cmp.Or(cmp.Compare(*b.Count, *a.Count), cmp.Compare(a.Value, b.Value))
 		})
 		facets[d] = Facet{Key: v.dims[d].Key, Values: values}
 		if len(values) > MaxFacetValues {
@@ -390,6 +392,18 @@ func (v *catalogView) facetsOf(f *filter) (matching int, facets []Facet) {
 		}
 	}
 	return matching, facets
+}
+
+// facetValuesOf lists the values of a dimension with how many sources have each, in no order. The
+// counts are held in one allocation.
+func facetValuesOf(counts map[string]int) []FacetValue {
+	held := make([]int, 0, len(counts))
+	values := make([]FacetValue, 0, len(counts))
+	for value, n := range counts {
+		held = append(held, n)
+		values = append(values, FacetValue{Value: value, Count: &held[len(held)-1]})
+	}
+	return values
 }
 
 // valuesOf lists every value of a dimension among the sources that are not removed, in
@@ -409,10 +423,7 @@ func (v *catalogView) valuesOf(key string) []FacetValue {
 			counts[value]++
 		}
 	}
-	values := make([]FacetValue, 0, len(counts))
-	for value, n := range counts {
-		values = append(values, FacetValue{Value: value, Count: n})
-	}
+	values := facetValuesOf(counts)
 	slices.SortFunc(values, func(a, b FacetValue) int { return cmp.Compare(a.Value, b.Value) })
 	if v.facets == nil {
 		v.facets = make(map[string][]FacetValue)

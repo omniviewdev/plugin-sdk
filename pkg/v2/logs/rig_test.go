@@ -816,6 +816,33 @@ func (r *rig) summary() Summary { return r.snapshot().Summary }
 // holders counts the sources that hold a slot.
 func (r *rig) holders() int { return r.summary().Streaming }
 
+// known reads a count of a summary that a manager of this SDK made, which knows every count; -1
+// when the count is absent.
+func known(p *int) int {
+	if p == nil {
+		return -1
+	}
+	return *p
+}
+
+// describeCounts describes the counts of a summary, which print as addresses when they are pointers.
+func describeCounts(s Summary) string {
+	return fmt.Sprintf("total %d selected %d streaming %d waiting %d pending %d failed %d",
+		known(s.Total), known(s.Selected), s.Streaming, known(s.Waiting), known(s.Pending), known(s.Failed))
+}
+
+// facetValue is a value of a dimension with the number of sources that have it.
+func facetValue(value string, n int) FacetValue { return FacetValue{Value: value, Count: &n} }
+
+// describeFacetValues lists values with their counts, which print as addresses when they are pointers.
+func describeFacetValues(values []FacetValue) string {
+	parts := make([]string, len(values))
+	for i, v := range values {
+		parts[i] = fmt.Sprintf("%s=%d", v.Value, known(v.Count))
+	}
+	return fmt.Sprint(parts)
+}
+
 // timestamped builds a line that starts with an RFC 3339 timestamp.
 func timestamped(sec int, nanos int, text string) string {
 	return fmt.Sprintf("2026-01-01T00:00:%02d.%09dZ %s", sec, nanos, text)

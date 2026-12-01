@@ -31,8 +31,8 @@ func TestCatalogChangesReachTheViewAsOneSummaryEventInEvery250Milliseconds(t *te
 	}
 	r.advance(time.Millisecond)
 	got := r.waitEvent("the second summary", EventSummary, 2)
-	if last := got[1].Summary; last.Total != 3 || last.Selected != 0 {
-		t.Fatalf("summary %+v, want the three sources", last)
+	if last := got[1].Summary; known(last.Total) != 3 || known(last.Selected) != 0 {
+		t.Fatalf("summary %s, want the three sources", describeCounts(last))
 	}
 	// Quiet again: no event without a change.
 	r.advance(10 * SummaryInterval)
@@ -73,8 +73,8 @@ func TestAnAddedEventForAKnownSourceIsAnUpdateAndAnUpdatedEventForAnUnknownOneIs
 	if got := r.info("a").Label; got != "A, renamed" {
 		t.Fatalf("label %q", got)
 	}
-	if got := r.summary(); got.Total != 2 {
-		t.Fatalf("summary %+v", got)
+	if got := r.summary(); known(got.Total) != 2 {
+		t.Fatalf("summary %s", describeCounts(got))
 	}
 }
 
@@ -134,7 +134,7 @@ func TestARemovedSourceIsKeptInTheCatalogAndComesBackWhenItIsAddedAgain(t *testi
 	if got := r.info("a"); got.State != StateRemoved {
 		t.Fatalf("a is %v", got.State)
 	}
-	if r.summary().Total != 0 {
+	if known(r.summary().Total) != 0 {
 		t.Fatal("a removed source is counted in the catalog")
 	}
 	if page, _ := r.m.ListSources(r.pctx(), r.snapshot().ID, ListSourcesRequest{}); len(page.Sources) != 0 {

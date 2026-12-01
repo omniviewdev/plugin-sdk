@@ -229,13 +229,15 @@ message LogSessionOptions {
 }
 
 message SessionSummary {
-    uint32 total = 1;
-    uint32 selected = 2;
-    // Sources that hold a slot: connecting, streaming or reconnecting.
+    // The counts of sources are optional. A plugin whose catalog is paged by its provider may not
+    // know them: an absent count is unknown, never zero.
+    optional uint32 total = 1;
+    optional uint32 selected = 2;
+    // Sources that hold a slot: connecting, streaming or reconnecting. Always known.
     uint32 streaming = 3;
-    uint32 waiting = 4;
-    uint32 pending = 5;
-    uint32 failed = 6;
+    optional uint32 waiting = 4;
+    optional uint32 pending = 5;
+    optional uint32 failed = 6;
     // The class of the failure that holds promotions back, or of the latest failed source.
     string failure_class = 7;
     int32 limit = 8;
@@ -253,7 +255,7 @@ message Session {
     SessionEndCause end_cause = 5;
     string end_message = 6;
     SessionSummary summary = 7;
-    // The whole catalog while it holds at most 50 sources, otherwise the selected
+    // The whole catalog while the total is known and at most 50 sources, otherwise the selected
     // sources: every source that holds a slot, then the rest in streaming order, at
     // most limit + 100 in all.
     repeated SourceInfo sources = 8;
@@ -323,7 +325,9 @@ message ListSourcesRequest {
 
 message FacetValue {
     string value = 1;
-    uint32 count = 2;
+    // How many sources have the value; absent when the plugin does not know. Optional like the
+    // counts of the summary.
+    optional uint32 count = 2;
 }
 
 // The values of one dimension among the sources that match every filter but the

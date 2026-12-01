@@ -1290,14 +1290,16 @@ func (x *LogSessionOptions) GetReplayMarkers() bool {
 }
 
 type SessionSummary struct {
-	state    protoimpl.MessageState `protogen:"open.v1"`
-	Total    uint32                 `protobuf:"varint,1,opt,name=total,proto3" json:"total,omitempty"`
-	Selected uint32                 `protobuf:"varint,2,opt,name=selected,proto3" json:"selected,omitempty"`
-	// Sources that hold a slot: connecting, streaming or reconnecting.
-	Streaming uint32 `protobuf:"varint,3,opt,name=streaming,proto3" json:"streaming,omitempty"`
-	Waiting   uint32 `protobuf:"varint,4,opt,name=waiting,proto3" json:"waiting,omitempty"`
-	Pending   uint32 `protobuf:"varint,5,opt,name=pending,proto3" json:"pending,omitempty"`
-	Failed    uint32 `protobuf:"varint,6,opt,name=failed,proto3" json:"failed,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The counts of sources are optional. A plugin whose catalog is paged by its provider may not
+	// know them: an absent count is unknown, never zero.
+	Total    *uint32 `protobuf:"varint,1,opt,name=total,proto3,oneof" json:"total,omitempty"`
+	Selected *uint32 `protobuf:"varint,2,opt,name=selected,proto3,oneof" json:"selected,omitempty"`
+	// Sources that hold a slot: connecting, streaming or reconnecting. Always known.
+	Streaming uint32  `protobuf:"varint,3,opt,name=streaming,proto3" json:"streaming,omitempty"`
+	Waiting   *uint32 `protobuf:"varint,4,opt,name=waiting,proto3,oneof" json:"waiting,omitempty"`
+	Pending   *uint32 `protobuf:"varint,5,opt,name=pending,proto3,oneof" json:"pending,omitempty"`
+	Failed    *uint32 `protobuf:"varint,6,opt,name=failed,proto3,oneof" json:"failed,omitempty"`
 	// The class of the failure that holds promotions back, or of the latest failed source.
 	FailureClass string `protobuf:"bytes,7,opt,name=failure_class,json=failureClass,proto3" json:"failure_class,omitempty"`
 	Limit        int32  `protobuf:"varint,8,opt,name=limit,proto3" json:"limit,omitempty"`
@@ -1340,15 +1342,15 @@ func (*SessionSummary) Descriptor() ([]byte, []int) {
 }
 
 func (x *SessionSummary) GetTotal() uint32 {
-	if x != nil {
-		return x.Total
+	if x != nil && x.Total != nil {
+		return *x.Total
 	}
 	return 0
 }
 
 func (x *SessionSummary) GetSelected() uint32 {
-	if x != nil {
-		return x.Selected
+	if x != nil && x.Selected != nil {
+		return *x.Selected
 	}
 	return 0
 }
@@ -1361,22 +1363,22 @@ func (x *SessionSummary) GetStreaming() uint32 {
 }
 
 func (x *SessionSummary) GetWaiting() uint32 {
-	if x != nil {
-		return x.Waiting
+	if x != nil && x.Waiting != nil {
+		return *x.Waiting
 	}
 	return 0
 }
 
 func (x *SessionSummary) GetPending() uint32 {
-	if x != nil {
-		return x.Pending
+	if x != nil && x.Pending != nil {
+		return *x.Pending
 	}
 	return 0
 }
 
 func (x *SessionSummary) GetFailed() uint32 {
-	if x != nil {
-		return x.Failed
+	if x != nil && x.Failed != nil {
+		return *x.Failed
 	}
 	return 0
 }
@@ -1418,7 +1420,7 @@ type Session struct {
 	EndCause   SessionEndCause        `protobuf:"varint,5,opt,name=end_cause,json=endCause,proto3,enum=omniview.sdk.logs.v2.SessionEndCause" json:"end_cause,omitempty"`
 	EndMessage string                 `protobuf:"bytes,6,opt,name=end_message,json=endMessage,proto3" json:"end_message,omitempty"`
 	Summary    *SessionSummary        `protobuf:"bytes,7,opt,name=summary,proto3" json:"summary,omitempty"`
-	// The whole catalog while it holds at most 50 sources, otherwise the selected
+	// The whole catalog while the total is known and at most 50 sources, otherwise the selected
 	// sources: every source that holds a slot, then the rest in streaming order, at
 	// most limit + 100 in all.
 	Sources []*SourceInfo `protobuf:"bytes,8,rep,name=sources,proto3" json:"sources,omitempty"`
@@ -2025,9 +2027,11 @@ func (x *ListSourcesRequest) GetLimit() int32 {
 }
 
 type FacetValue struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Value         string                 `protobuf:"bytes,1,opt,name=value,proto3" json:"value,omitempty"`
-	Count         uint32                 `protobuf:"varint,2,opt,name=count,proto3" json:"count,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Value string                 `protobuf:"bytes,1,opt,name=value,proto3" json:"value,omitempty"`
+	// How many sources have the value; absent when the plugin does not know. Optional like the
+	// counts of the summary.
+	Count         *uint32 `protobuf:"varint,2,opt,name=count,proto3,oneof" json:"count,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2070,8 +2074,8 @@ func (x *FacetValue) GetValue() string {
 }
 
 func (x *FacetValue) GetCount() uint32 {
-	if x != nil {
-		return x.Count
+	if x != nil && x.Count != nil {
+		return *x.Count
 	}
 	return 0
 }
@@ -3088,19 +3092,26 @@ const file_proto_v2_logs_logs_proto_rawDesc = "" +
 	"\n" +
 	"since_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tsinceTime\x12\x1a\n" +
 	"\bprevious\x18\x04 \x01(\bR\bprevious\x12%\n" +
-	"\x0ereplay_markers\x18\x05 \x01(\bR\rreplayMarkers\"\x9d\x02\n" +
-	"\x0eSessionSummary\x12\x14\n" +
-	"\x05total\x18\x01 \x01(\rR\x05total\x12\x1a\n" +
-	"\bselected\x18\x02 \x01(\rR\bselected\x12\x1c\n" +
-	"\tstreaming\x18\x03 \x01(\rR\tstreaming\x12\x18\n" +
-	"\awaiting\x18\x04 \x01(\rR\awaiting\x12\x18\n" +
-	"\apending\x18\x05 \x01(\rR\apending\x12\x16\n" +
-	"\x06failed\x18\x06 \x01(\rR\x06failed\x12#\n" +
+	"\x0ereplay_markers\x18\x05 \x01(\bR\rreplayMarkers\"\xf0\x02\n" +
+	"\x0eSessionSummary\x12\x19\n" +
+	"\x05total\x18\x01 \x01(\rH\x00R\x05total\x88\x01\x01\x12\x1f\n" +
+	"\bselected\x18\x02 \x01(\rH\x01R\bselected\x88\x01\x01\x12\x1c\n" +
+	"\tstreaming\x18\x03 \x01(\rR\tstreaming\x12\x1d\n" +
+	"\awaiting\x18\x04 \x01(\rH\x02R\awaiting\x88\x01\x01\x12\x1d\n" +
+	"\apending\x18\x05 \x01(\rH\x03R\apending\x88\x01\x01\x12\x1b\n" +
+	"\x06failed\x18\x06 \x01(\rH\x04R\x06failed\x88\x01\x01\x12#\n" +
 	"\rfailure_class\x18\a \x01(\tR\ffailureClass\x12\x14\n" +
 	"\x05limit\x18\b \x01(\x05R\x05limit\x12\x18\n" +
 	"\aceiling\x18\t \x01(\x05R\aceiling\x12\x1a\n" +
 	"\brevision\x18\n" +
-	" \x01(\x04R\brevision\"\x98\x04\n" +
+	" \x01(\x04R\brevisionB\b\n" +
+	"\x06_totalB\v\n" +
+	"\t_selectedB\n" +
+	"\n" +
+	"\b_waitingB\n" +
+	"\n" +
+	"\b_pendingB\t\n" +
+	"\a_failed\"\x98\x04\n" +
 	"\aSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12:\n" +
 	"\aorigins\x18\x02 \x03(\v2 .omniview.sdk.logs.v2.OriginInfoR\aorigins\x12A\n" +
@@ -3147,11 +3158,12 @@ const file_proto_v2_logs_logs_proto_rawDesc = "" +
 	"\x05where\x18\x03 \x03(\v2%.omniview.sdk.logs.v2.DimensionFilterR\x05where\x129\n" +
 	"\x06states\x18\x04 \x03(\x0e2!.omniview.sdk.logs.v2.SourceStateR\x06states\x12\x16\n" +
 	"\x06cursor\x18\x05 \x01(\tR\x06cursor\x12\x14\n" +
-	"\x05limit\x18\x06 \x01(\x05R\x05limit\"8\n" +
+	"\x05limit\x18\x06 \x01(\x05R\x05limit\"G\n" +
 	"\n" +
 	"FacetValue\x12\x14\n" +
-	"\x05value\x18\x01 \x01(\tR\x05value\x12\x14\n" +
-	"\x05count\x18\x02 \x01(\rR\x05count\"g\n" +
+	"\x05value\x18\x01 \x01(\tR\x05value\x12\x19\n" +
+	"\x05count\x18\x02 \x01(\rH\x00R\x05count\x88\x01\x01B\b\n" +
+	"\x06_count\"g\n" +
 	"\x05Facet\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x128\n" +
 	"\x06values\x18\x02 \x03(\v2 .omniview.sdk.logs.v2.FacetValueR\x06values\x12\x12\n" +
@@ -3431,6 +3443,8 @@ func file_proto_v2_logs_logs_proto_init() {
 	if File_proto_v2_logs_logs_proto != nil {
 		return
 	}
+	file_proto_v2_logs_logs_proto_msgTypes[12].OneofWrappers = []any{}
+	file_proto_v2_logs_logs_proto_msgTypes[23].OneofWrappers = []any{}
 	file_proto_v2_logs_logs_proto_msgTypes[25].OneofWrappers = []any{}
 	file_proto_v2_logs_logs_proto_msgTypes[37].OneofWrappers = []any{
 		(*StreamOutput_Batch)(nil),

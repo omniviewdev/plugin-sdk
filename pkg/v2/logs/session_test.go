@@ -175,7 +175,7 @@ func TestASessionThatDoesNotFollowCompletesWhenEverySelectedSourceHasEnded(t *te
 	}
 	// The session stays, as it ended, until it is closed.
 	got, err := r.m.GetSession(r.pctx(), s.ID)
-	if err != nil || got.Status != SessionEnded || got.EndCause != EndCompleted || got.Summary.Total != 2 {
+	if err != nil || got.Status != SessionEnded || got.EndCause != EndCompleted || known(got.Summary.Total) != 2 {
 		t.Fatalf("session %+v %v", got, err)
 	}
 	if page, err := r.m.ListSources(r.pctx(), s.ID, ListSourcesRequest{}); err != nil || len(page.Sources) != 2 {

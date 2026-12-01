@@ -158,8 +158,8 @@ func TestASessionThatDoesNotFollowEndsWhenTheBreakerHoldsTheRestBack(t *testing.
 	if !strings.Contains(got.EndMessage, "1 source was not read") || !strings.Contains(got.EndMessage, "FORBIDDEN") {
 		t.Fatalf("the end says %q", got.EndMessage)
 	}
-	if got.Summary.Waiting != 1 || got.Summary.Failed != 3 {
-		t.Fatalf("summary %+v", got.Summary)
+	if known(got.Summary.Waiting) != 1 || known(got.Summary.Failed) != 3 {
+		t.Fatalf("summary %s", describeCounts(got.Summary))
 	}
 	if len(r.kind.opened("d")) != 0 {
 		t.Fatal("d was opened: the breaker holds it back")

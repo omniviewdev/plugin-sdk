@@ -46,8 +46,8 @@ func TestAPermanentFailureFailsTheSourceAtOnceReleasesItsSlotAndIsNotRetried(t *
 				t.Fatalf("a failed source was opened %d times", n)
 			}
 			// A failed source never changes the status of the session.
-			if got := r.snapshot(); got.Status != SessionActive || got.Summary.Failed != 1 || got.Summary.FailureClass != code {
-				t.Fatalf("session %v %+v", got.Status, got.Summary)
+			if got := r.snapshot(); got.Status != SessionActive || known(got.Summary.Failed) != 1 || got.Summary.FailureClass != code {
+				t.Fatalf("session %v %s class %q", got.Status, describeCounts(got.Summary), got.Summary.FailureClass)
 			}
 			// The failure is a line in the order of the others.
 			r.waitLines("a", 1)
@@ -217,8 +217,8 @@ func TestThreePermanentFailuresOfOneClassInARowHoldBackTheWaitingSources(t *test
 	if info.State != StateWaiting || info.WaitingReason != WaitingBreaker {
 		t.Fatalf("d is %v for %v, want waiting for the breaker", info.State, info.WaitingReason)
 	}
-	if got := r.summary(); got.FailureClass != "FORBIDDEN" || got.Failed != 3 || got.Waiting != 1 {
-		t.Fatalf("summary %+v", got)
+	if got := r.summary(); got.FailureClass != "FORBIDDEN" || known(got.Failed) != 3 || known(got.Waiting) != 1 {
+		t.Fatalf("summary %s class %q", describeCounts(got), got.FailureClass)
 	}
 }
 
@@ -338,8 +338,8 @@ func TestASessionThatDoesNotFollowGivesATransientlyFailingSourceFiveAttemptsAndT
 	}
 	// Failing a does not count as a run of permanent failures, and b goes on: the session
 	// completes when b has ended.
-	if got := r.snapshot(); got.Summary.Failed != 1 || got.Status == SessionEnded {
-		t.Fatalf("session %v %+v", got.Status, got.Summary)
+	if got := r.snapshot(); known(got.Summary.Failed) != 1 || got.Status == SessionEnded {
+		t.Fatalf("session %v %s", got.Status, describeCounts(got.Summary))
 	}
 	r.kind.stream("b", 0).End(nil)
 	if ended := r.waitEvent("the end", EventSessionEnded, 1)[0]; ended.Cause != EndCompleted {

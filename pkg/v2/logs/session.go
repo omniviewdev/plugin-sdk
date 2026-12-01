@@ -73,9 +73,9 @@ type Session struct {
 	EndCause   EndCause
 	EndMessage string
 	Summary    Summary
-	// Sources is the whole catalog while it holds at most SnapshotWholeMax sources, otherwise
-	// the selected sources: those that hold a slot, then the others in streaming order, at most
-	// limit plus SnapshotSelectedExtra.
+	// Sources is the whole catalog while the total is known and at most SnapshotWholeMax sources,
+	// otherwise the selected sources: those that hold a slot, then the others in streaming order,
+	// at most limit plus SnapshotSelectedExtra.
 	Sources []SourceInfo
 	// ReplayMarkers is true when the plugin accepted the request for replay markers.
 	ReplayMarkers bool

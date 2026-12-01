@@ -2,6 +2,7 @@ package logsv2
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -211,12 +212,12 @@ func TestFacetCountsLeaveOutTheFiltersOfTheirOwnDimension(t *testing.T) {
 		t.Fatalf("facets %v, want pod then container", page.Facets)
 	}
 	// pod: counted among the sources that satisfy the container filter.
-	if got, want := page.Facets[0].Values, []FacetValue{{"p2", 2}, {"p1", 1}}; !slices.Equal(got, want) {
-		t.Errorf("pod facet %v, want %v", got, want)
+	if got, want := page.Facets[0].Values, []FacetValue{facetValue("p2", 2), facetValue("p1", 1)}; !reflect.DeepEqual(got, want) {
+		t.Errorf("pod facet %s, want %s", describeFacetValues(got), describeFacetValues(want))
 	}
 	// container: counted among every source, its own filter left out.
-	if got, want := page.Facets[1].Values, []FacetValue{{"nginx", 3}, {"sidecar", 1}}; !slices.Equal(got, want) {
-		t.Errorf("container facet %v, want %v", got, want)
+	if got, want := page.Facets[1].Values, []FacetValue{facetValue("nginx", 3), facetValue("sidecar", 1)}; !reflect.DeepEqual(got, want) {
+		t.Errorf("container facet %s, want %s", describeFacetValues(got), describeFacetValues(want))
 	}
 	if page.Facets[0].More || page.Facets[1].More {
 		t.Error("a facet that lists every value says there are more")
@@ -239,8 +240,8 @@ func TestAFacetListsAtMostTwentyValuesAndSaysThereAreMore(t *testing.T) {
 	if len(facet.Values) != MaxFacetValues || !facet.More {
 		t.Fatalf("facet lists %d values, more %v", len(facet.Values), facet.More)
 	}
-	if facet.Values[0] != (FacetValue{"v20", 21}) || facet.Values[MaxFacetValues-1] != (FacetValue{"v01", 2}) {
-		t.Fatalf("facet order: first %v last %v", facet.Values[0], facet.Values[MaxFacetValues-1])
+	if !reflect.DeepEqual(facet.Values[0], facetValue("v20", 21)) || !reflect.DeepEqual(facet.Values[MaxFacetValues-1], facetValue("v01", 2)) {
+		t.Fatalf("facet order: first %v last %v", describeFacetValues(facet.Values[:1]), describeFacetValues(facet.Values[MaxFacetValues-1:]))
 	}
 }
 
@@ -257,22 +258,22 @@ func TestListFacetValuesPagesTheValuesOfOneDimension(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []FacetValue{{"db-1", 1}, {"web-1", 1}}; !slices.Equal(all.Values, want) || all.Next == "" {
-		t.Fatalf("first page %v next %q, want %v and a next", all.Values, all.Next, want)
+	if want := []FacetValue{facetValue("db-1", 1), facetValue("web-1", 1)}; !reflect.DeepEqual(all.Values, want) || all.Next == "" {
+		t.Fatalf("first page %s next %q, want %s and a next", describeFacetValues(all.Values), all.Next, describeFacetValues(want))
 	}
 	rest, err := v.facetValues(FacetValuesRequest{Key: "pod", Limit: 2, Cursor: all.Next})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []FacetValue{{"web-2", 2}}; !slices.Equal(rest.Values, want) || rest.Next != "" {
-		t.Fatalf("second page %v next %q, want %v and none", rest.Values, rest.Next, want)
+	if want := []FacetValue{facetValue("web-2", 2)}; !reflect.DeepEqual(rest.Values, want) || rest.Next != "" {
+		t.Fatalf("second page %s next %q, want %s and none", describeFacetValues(rest.Values), rest.Next, describeFacetValues(want))
 	}
 	matching, err := v.facetValues(FacetValuesRequest{Key: "pod", Text: "WEB"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []FacetValue{{"web-1", 1}, {"web-2", 2}}; !slices.Equal(matching.Values, want) {
-		t.Fatalf("values that hold the text %v, want %v", matching.Values, want)
+	if want := []FacetValue{facetValue("web-1", 1), facetValue("web-2", 2)}; !reflect.DeepEqual(matching.Values, want) {
+		t.Fatalf("values that hold the text %s, want %s", describeFacetValues(matching.Values), describeFacetValues(want))
 	}
 }
 
