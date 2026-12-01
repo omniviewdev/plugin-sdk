@@ -50,7 +50,8 @@ type CreateSessionOptions struct {
 	Options LogSessionOptions
 }
 
-// SessionStatus is the state of a session as a whole. A failed source never changes it.
+// SessionStatus is the state of a session as a whole. A failed source never changes it. A status
+// that a newer plugin sends and this SDK does not know is kept as it came, and the zero value is none.
 type SessionStatus int
 
 const (

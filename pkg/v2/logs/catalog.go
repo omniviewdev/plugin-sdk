@@ -24,7 +24,9 @@ const (
 	SnapshotSelectedExtra = 100
 )
 
-// SourceState is the state of one source, owned by the session scheduler.
+// SourceState is the state of one source, owned by the session scheduler. Its values are the numbers
+// of the proto enum and start at 1: the zero value is no state. A state that a newer plugin sends
+// and this SDK does not know is kept as it came, so it equals none of the constants below.
 type SourceState int
 
 const (
@@ -54,7 +56,9 @@ func (s SourceState) holdsSlot() bool {
 	return s == StateConnecting || s == StateStreaming || s == StateReconnecting
 }
 
-// WaitingReason says why a selected source has no slot.
+// WaitingReason says why a selected source has no slot. A reason that a newer plugin sends and this
+// SDK does not know is kept as it came: it equals none of the constants below, not even WaitingNone,
+// so a host shows the source as waiting for a reason it cannot name.
 type WaitingReason int
 
 const (

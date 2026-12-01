@@ -15,221 +15,38 @@ const originBodyField protowire.Number = 3
 // ---------------------------------------------------------------------------------------
 // enums
 
-func sourceStateToProto(s SourceState) logsv2pb.SourceState {
-	switch s {
-	case StateAvailable:
-		return logsv2pb.SourceState_SOURCE_STATE_AVAILABLE
-	case StateWaiting:
-		return logsv2pb.SourceState_SOURCE_STATE_WAITING
-	case StatePending:
-		return logsv2pb.SourceState_SOURCE_STATE_PENDING
-	case StateConnecting:
-		return logsv2pb.SourceState_SOURCE_STATE_CONNECTING
-	case StateStreaming:
-		return logsv2pb.SourceState_SOURCE_STATE_STREAMING
-	case StateReconnecting:
-		return logsv2pb.SourceState_SOURCE_STATE_RECONNECTING
-	case StateEnded:
-		return logsv2pb.SourceState_SOURCE_STATE_ENDED
-	case StateFailed:
-		return logsv2pb.SourceState_SOURCE_STATE_FAILED
-	case StateRemoved:
-		return logsv2pb.SourceState_SOURCE_STATE_REMOVED
-	}
-	return logsv2pb.SourceState_SOURCE_STATE_UNSPECIFIED
-}
+// The enums of this package have the numbers of the enums of the proto, so a conversion is the
+// number itself. A number that the SDK does not know stays as it came, in either direction, and
+// equals none of the constants: it is not read as a value the SDK knows (the contract's rule for
+// enums, see logs.proto), and a test pins the numbers of every constant to the proto's.
 
-// sourceStateFromProto decodes a state; one this SDK does not know is not a state.
-func sourceStateFromProto(s logsv2pb.SourceState) SourceState {
-	switch s {
-	case logsv2pb.SourceState_SOURCE_STATE_AVAILABLE:
-		return StateAvailable
-	case logsv2pb.SourceState_SOURCE_STATE_WAITING:
-		return StateWaiting
-	case logsv2pb.SourceState_SOURCE_STATE_PENDING:
-		return StatePending
-	case logsv2pb.SourceState_SOURCE_STATE_CONNECTING:
-		return StateConnecting
-	case logsv2pb.SourceState_SOURCE_STATE_STREAMING:
-		return StateStreaming
-	case logsv2pb.SourceState_SOURCE_STATE_RECONNECTING:
-		return StateReconnecting
-	case logsv2pb.SourceState_SOURCE_STATE_ENDED:
-		return StateEnded
-	case logsv2pb.SourceState_SOURCE_STATE_FAILED:
-		return StateFailed
-	case logsv2pb.SourceState_SOURCE_STATE_REMOVED:
-		return StateRemoved
-	case logsv2pb.SourceState_SOURCE_STATE_UNSPECIFIED:
-	}
-	return 0
-}
+func sourceStateToProto(s SourceState) logsv2pb.SourceState { return logsv2pb.SourceState(s) }
 
-func waitingReasonToProto(w WaitingReason) logsv2pb.WaitingReason {
-	switch w {
-	case WaitingLimit:
-		return logsv2pb.WaitingReason_WAITING_REASON_LIMIT
-	case WaitingBreaker:
-		return logsv2pb.WaitingReason_WAITING_REASON_BREAKER
-	case WaitingNone:
-	}
-	return logsv2pb.WaitingReason_WAITING_REASON_UNSPECIFIED
-}
+func sourceStateFromProto(s logsv2pb.SourceState) SourceState { return SourceState(s) }
 
-func waitingReasonFromProto(w logsv2pb.WaitingReason) WaitingReason {
-	switch w {
-	case logsv2pb.WaitingReason_WAITING_REASON_LIMIT:
-		return WaitingLimit
-	case logsv2pb.WaitingReason_WAITING_REASON_BREAKER:
-		return WaitingBreaker
-	case logsv2pb.WaitingReason_WAITING_REASON_UNSPECIFIED:
-	}
-	return WaitingNone
-}
+func waitingReasonToProto(w WaitingReason) logsv2pb.WaitingReason { return logsv2pb.WaitingReason(w) }
 
-func optionKindToProto(k OptionKind) logsv2pb.LogOptionKind {
-	switch k {
-	case OptionSince:
-		return logsv2pb.LogOptionKind_LOG_OPTION_KIND_SINCE
-	case OptionPrevious:
-		return logsv2pb.LogOptionKind_LOG_OPTION_KIND_PREVIOUS
-	case OptionTail:
-		return logsv2pb.LogOptionKind_LOG_OPTION_KIND_TAIL
-	}
-	return logsv2pb.LogOptionKind_LOG_OPTION_KIND_UNSPECIFIED
-}
+func waitingReasonFromProto(w logsv2pb.WaitingReason) WaitingReason { return WaitingReason(w) }
 
-func optionKindFromProto(k logsv2pb.LogOptionKind) OptionKind {
-	switch k {
-	case logsv2pb.LogOptionKind_LOG_OPTION_KIND_SINCE:
-		return OptionSince
-	case logsv2pb.LogOptionKind_LOG_OPTION_KIND_PREVIOUS:
-		return OptionPrevious
-	case logsv2pb.LogOptionKind_LOG_OPTION_KIND_TAIL:
-		return OptionTail
-	case logsv2pb.LogOptionKind_LOG_OPTION_KIND_UNSPECIFIED:
-	}
-	return 0
-}
+func optionKindToProto(k OptionKind) logsv2pb.LogOptionKind { return logsv2pb.LogOptionKind(k) }
 
-func sessionStatusToProto(s SessionStatus) logsv2pb.SessionStatus {
-	switch s {
-	case SessionInitializing:
-		return logsv2pb.SessionStatus_SESSION_STATUS_INITIALIZING
-	case SessionActive:
-		return logsv2pb.SessionStatus_SESSION_STATUS_ACTIVE
-	case SessionEnded:
-		return logsv2pb.SessionStatus_SESSION_STATUS_ENDED
-	}
-	return logsv2pb.SessionStatus_SESSION_STATUS_UNSPECIFIED
-}
+func optionKindFromProto(k logsv2pb.LogOptionKind) OptionKind { return OptionKind(k) }
 
-func sessionStatusFromProto(s logsv2pb.SessionStatus) SessionStatus {
-	switch s {
-	case logsv2pb.SessionStatus_SESSION_STATUS_INITIALIZING:
-		return SessionInitializing
-	case logsv2pb.SessionStatus_SESSION_STATUS_ACTIVE:
-		return SessionActive
-	case logsv2pb.SessionStatus_SESSION_STATUS_ENDED:
-		return SessionEnded
-	case logsv2pb.SessionStatus_SESSION_STATUS_UNSPECIFIED:
-	}
-	return 0
-}
+func sessionStatusToProto(s SessionStatus) logsv2pb.SessionStatus { return logsv2pb.SessionStatus(s) }
 
-func endCauseToProto(c EndCause) logsv2pb.SessionEndCause {
-	switch c {
-	case EndClosed:
-		return logsv2pb.SessionEndCause_SESSION_END_CAUSE_CLOSED
-	case EndCompleted:
-		return logsv2pb.SessionEndCause_SESSION_END_CAUSE_COMPLETED
-	case EndPluginStopped:
-		return logsv2pb.SessionEndCause_SESSION_END_CAUSE_PLUGIN_STOPPED
-	case EndConnectionLost:
-		return logsv2pb.SessionEndCause_SESSION_END_CAUSE_CONNECTION_LOST
-	case EndFailed:
-		return logsv2pb.SessionEndCause_SESSION_END_CAUSE_FAILED
-	}
-	return logsv2pb.SessionEndCause_SESSION_END_CAUSE_UNSPECIFIED
-}
+func sessionStatusFromProto(s logsv2pb.SessionStatus) SessionStatus { return SessionStatus(s) }
 
-func endCauseFromProto(c logsv2pb.SessionEndCause) EndCause {
-	switch c {
-	case logsv2pb.SessionEndCause_SESSION_END_CAUSE_CLOSED:
-		return EndClosed
-	case logsv2pb.SessionEndCause_SESSION_END_CAUSE_COMPLETED:
-		return EndCompleted
-	case logsv2pb.SessionEndCause_SESSION_END_CAUSE_PLUGIN_STOPPED:
-		return EndPluginStopped
-	case logsv2pb.SessionEndCause_SESSION_END_CAUSE_CONNECTION_LOST:
-		return EndConnectionLost
-	case logsv2pb.SessionEndCause_SESSION_END_CAUSE_FAILED:
-		return EndFailed
-	case logsv2pb.SessionEndCause_SESSION_END_CAUSE_UNSPECIFIED:
-	}
-	return 0
-}
+func endCauseToProto(c EndCause) logsv2pb.SessionEndCause { return logsv2pb.SessionEndCause(c) }
 
-func lineOriginToProto(o LogLineOrigin) logsv2pb.LogLineOrigin {
-	switch o {
-	case LogLineOriginCurrent:
-		return logsv2pb.LogLineOrigin_LOG_LINE_ORIGIN_CURRENT
-	case LogLineOriginPrevious:
-		return logsv2pb.LogLineOrigin_LOG_LINE_ORIGIN_PREVIOUS
-	case LogLineOriginSystem:
-		return logsv2pb.LogLineOrigin_LOG_LINE_ORIGIN_SYSTEM
-	}
-	return logsv2pb.LogLineOrigin_LOG_LINE_ORIGIN_CURRENT
-}
+func endCauseFromProto(c logsv2pb.SessionEndCause) EndCause { return EndCause(c) }
 
-func lineOriginFromProto(o logsv2pb.LogLineOrigin) LogLineOrigin {
-	switch o {
-	case logsv2pb.LogLineOrigin_LOG_LINE_ORIGIN_PREVIOUS:
-		return LogLineOriginPrevious
-	case logsv2pb.LogLineOrigin_LOG_LINE_ORIGIN_SYSTEM:
-		return LogLineOriginSystem
-	case logsv2pb.LogLineOrigin_LOG_LINE_ORIGIN_CURRENT:
-	}
-	return LogLineOriginCurrent
-}
+func lineOriginToProto(o LogLineOrigin) logsv2pb.LogLineOrigin { return logsv2pb.LogLineOrigin(o) }
 
-func levelToProto(l LogLevel) logsv2pb.LogLevel {
-	switch l {
-	case LogLevelTrace:
-		return logsv2pb.LogLevel_LOG_LEVEL_TRACE
-	case LogLevelDebug:
-		return logsv2pb.LogLevel_LOG_LEVEL_DEBUG
-	case LogLevelInfo:
-		return logsv2pb.LogLevel_LOG_LEVEL_INFO
-	case LogLevelWarn:
-		return logsv2pb.LogLevel_LOG_LEVEL_WARN
-	case LogLevelError:
-		return logsv2pb.LogLevel_LOG_LEVEL_ERROR
-	case LogLevelFatal:
-		return logsv2pb.LogLevel_LOG_LEVEL_FATAL
-	case LogLevelUnspecified:
-	}
-	return logsv2pb.LogLevel_LOG_LEVEL_UNSPECIFIED
-}
+func lineOriginFromProto(o logsv2pb.LogLineOrigin) LogLineOrigin { return LogLineOrigin(o) }
 
-func levelFromProto(l logsv2pb.LogLevel) LogLevel {
-	switch l {
-	case logsv2pb.LogLevel_LOG_LEVEL_TRACE:
-		return LogLevelTrace
-	case logsv2pb.LogLevel_LOG_LEVEL_DEBUG:
-		return LogLevelDebug
-	case logsv2pb.LogLevel_LOG_LEVEL_INFO:
-		return LogLevelInfo
-	case logsv2pb.LogLevel_LOG_LEVEL_WARN:
-		return LogLevelWarn
-	case logsv2pb.LogLevel_LOG_LEVEL_ERROR:
-		return LogLevelError
-	case logsv2pb.LogLevel_LOG_LEVEL_FATAL:
-		return LogLevelFatal
-	case logsv2pb.LogLevel_LOG_LEVEL_UNSPECIFIED:
-	}
-	return LogLevelUnspecified
-}
+func levelToProto(l LogLevel) logsv2pb.LogLevel { return logsv2pb.LogLevel(l) }
+
+func levelFromProto(l logsv2pb.LogLevel) LogLevel { return LogLevel(l) }
 
 // ---------------------------------------------------------------------------------------
 // sources and selections
@@ -650,19 +467,11 @@ func facetValuesFromProto(p *logsv2pb.ListFacetValuesResponse) *FacetValuePage {
 // the stream
 
 func streamInputToProto(in StreamInput) *logsv2pb.StreamInput {
-	p := &logsv2pb.StreamInput{SessionId: in.SessionID}
-	if in.Command == StreamCommandClose {
-		p.Command = logsv2pb.StreamCommand_STREAM_COMMAND_CLOSE
-	}
-	return p
+	return &logsv2pb.StreamInput{SessionId: in.SessionID, Command: logsv2pb.StreamCommand(in.Command)}
 }
 
 func streamInputFromProto(p *logsv2pb.StreamInput) StreamInput {
-	in := StreamInput{SessionID: p.GetSessionId()}
-	if p.GetCommand() == logsv2pb.StreamCommand_STREAM_COMMAND_CLOSE {
-		in.Command = StreamCommandClose
-	}
-	return in
+	return StreamInput{SessionID: p.GetSessionId(), Command: StreamCommand(p.GetCommand())}
 }
 
 // batchToProto encodes a batch. Its lines share one allocation: the generated messages are

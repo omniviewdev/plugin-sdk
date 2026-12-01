@@ -15,19 +15,24 @@ const (
 	MaxLineBytes = 1 << 20
 )
 
-// LogLineOrigin tells where a line comes from.
+// LogLineOrigin tells where a line comes from. Its values are the numbers of the proto enum: a
+// number that a newer plugin sends and this SDK does not know is kept as it came, so it equals none
+// of the constants below, and a reader treats it as an origin it does not know, not as the nearest one.
 type LogLineOrigin int32
 
 const (
+	// LogLineOriginUnspecified is the zero value: the plugin did not say where the line comes from.
+	LogLineOriginUnspecified LogLineOrigin = iota
 	// LogLineOriginCurrent is a line of the source's current instance.
-	LogLineOriginCurrent LogLineOrigin = iota
+	LogLineOriginCurrent
 	// LogLineOriginPrevious is a line of the source's previous instance.
 	LogLineOriginPrevious
 	// LogLineOriginSystem is a line the SDK wrote: a lifecycle marker.
 	LogLineOriginSystem
 )
 
-// LogLevel is the severity of a line.
+// LogLevel is the severity of a line. A level that a newer plugin sends and this SDK does not
+// know is kept as it came.
 type LogLevel int
 
 const (
@@ -97,7 +102,8 @@ const (
 	EventSessionEnded
 )
 
-// EndCause says why a session ended.
+// EndCause says why a session ended. A cause that a newer plugin sends and this SDK does not know
+// is kept as it came, and the zero value is none.
 type EndCause int
 
 const (
@@ -127,7 +133,8 @@ type Event struct {
 	Message string
 }
 
-// StreamCommand is a command on the stream's input.
+// StreamCommand is a command on the stream's input. A command that a newer host sends and this
+// SDK does not know is kept as it came, and a plugin ignores it.
 type StreamCommand int
 
 const (

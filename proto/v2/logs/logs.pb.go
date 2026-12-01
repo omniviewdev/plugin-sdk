@@ -24,27 +24,32 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// Every enum has an unspecified zero, so that a message that leaves a field out is never read as
+// a value. A number that a reader does not know is kept as it came; see the evolution rule above.
 type LogLineOrigin int32
 
 const (
-	LogLineOrigin_LOG_LINE_ORIGIN_CURRENT  LogLineOrigin = 0
-	LogLineOrigin_LOG_LINE_ORIGIN_PREVIOUS LogLineOrigin = 1
-	// A line the SDK wrote itself (a lifecycle marker): joined, resumed, restarted,
-	// removed, failed, a gap. It carries the n of the source it is about.
-	LogLineOrigin_LOG_LINE_ORIGIN_SYSTEM LogLineOrigin = 2
+	LogLineOrigin_LOG_LINE_ORIGIN_UNSPECIFIED LogLineOrigin = 0
+	LogLineOrigin_LOG_LINE_ORIGIN_CURRENT     LogLineOrigin = 1
+	LogLineOrigin_LOG_LINE_ORIGIN_PREVIOUS    LogLineOrigin = 2
+	// A line the SDK wrote itself (a lifecycle marker): resumed, restarted, removed, failed or
+	// a gap. It carries the n of the source it is about.
+	LogLineOrigin_LOG_LINE_ORIGIN_SYSTEM LogLineOrigin = 3
 )
 
 // Enum value maps for LogLineOrigin.
 var (
 	LogLineOrigin_name = map[int32]string{
-		0: "LOG_LINE_ORIGIN_CURRENT",
-		1: "LOG_LINE_ORIGIN_PREVIOUS",
-		2: "LOG_LINE_ORIGIN_SYSTEM",
+		0: "LOG_LINE_ORIGIN_UNSPECIFIED",
+		1: "LOG_LINE_ORIGIN_CURRENT",
+		2: "LOG_LINE_ORIGIN_PREVIOUS",
+		3: "LOG_LINE_ORIGIN_SYSTEM",
 	}
 	LogLineOrigin_value = map[string]int32{
-		"LOG_LINE_ORIGIN_CURRENT":  0,
-		"LOG_LINE_ORIGIN_PREVIOUS": 1,
-		"LOG_LINE_ORIGIN_SYSTEM":   2,
+		"LOG_LINE_ORIGIN_UNSPECIFIED": 0,
+		"LOG_LINE_ORIGIN_CURRENT":     1,
+		"LOG_LINE_ORIGIN_PREVIOUS":    2,
+		"LOG_LINE_ORIGIN_SYSTEM":      3,
 	}
 )
 
@@ -2431,7 +2436,7 @@ func (x *LogLine) GetOrigin() LogLineOrigin {
 	if x != nil {
 		return x.Origin
 	}
-	return LogLineOrigin_LOG_LINE_ORIGIN_CURRENT
+	return LogLineOrigin_LOG_LINE_ORIGIN_UNSPECIFIED
 }
 
 func (x *LogLine) GetReplay() bool {
@@ -3213,11 +3218,12 @@ const file_proto_v2_logs_logs_proto_rawDesc = "" +
 	"\asummary\x18\x05 \x01(\v2\".omniview.sdk.logs.v2.SummaryEventH\x00R\asummary\x12?\n" +
 	"\x05ready\x18\x06 \x01(\v2'.omniview.sdk.logs.v2.SessionReadyEventH\x00R\x05ready\x12?\n" +
 	"\x05ended\x18\a \x01(\v2'.omniview.sdk.logs.v2.SessionEndedEventH\x00R\x05endedB\t\n" +
-	"\apayload*f\n" +
-	"\rLogLineOrigin\x12\x1b\n" +
-	"\x17LOG_LINE_ORIGIN_CURRENT\x10\x00\x12\x1c\n" +
-	"\x18LOG_LINE_ORIGIN_PREVIOUS\x10\x01\x12\x1a\n" +
-	"\x16LOG_LINE_ORIGIN_SYSTEM\x10\x02*\xa1\x01\n" +
+	"\apayload*\x87\x01\n" +
+	"\rLogLineOrigin\x12\x1f\n" +
+	"\x1bLOG_LINE_ORIGIN_UNSPECIFIED\x10\x00\x12\x1b\n" +
+	"\x17LOG_LINE_ORIGIN_CURRENT\x10\x01\x12\x1c\n" +
+	"\x18LOG_LINE_ORIGIN_PREVIOUS\x10\x02\x12\x1a\n" +
+	"\x16LOG_LINE_ORIGIN_SYSTEM\x10\x03*\xa1\x01\n" +
 	"\bLogLevel\x12\x19\n" +
 	"\x15LOG_LEVEL_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fLOG_LEVEL_TRACE\x10\x01\x12\x13\n" +

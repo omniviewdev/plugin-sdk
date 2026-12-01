@@ -124,7 +124,8 @@ type SourceDimension struct {
 	Label string
 }
 
-// OptionKind names an option of a resource's logs.
+// OptionKind names an option of a resource's logs. A kind that a newer plugin sends and this SDK
+// does not know is kept as it came, and the zero value is none.
 type OptionKind int
 
 const (

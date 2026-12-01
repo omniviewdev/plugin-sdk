@@ -24,17 +24,21 @@ import "proto/resource/v2/domain.proto";
 // A host therefore sets a new field only for a resource whose ResourceInfo says that it is
 // supported, and the field and its advertisement are added in the same change. Everything a
 // plugin sends, the replies and every message of the stream, is lenient: a reader skips a field
-// it does not know, so a plugin may add one at any time, and a reader treats an enum value it does
-// not know as unknown, never as a known one. A field number is never reused.
+// it does not know, so a plugin may add one at any time, and a reader that meets an enum number it
+// does not know keeps the number as it came, never reads it as a known value. A field number is
+// never reused, and neither is the number of an enum value.
 
 // ===================== ENUMS ===================== //
 
+// Every enum has an unspecified zero, so that a message that leaves a field out is never read as
+// a value. A number that a reader does not know is kept as it came; see the evolution rule above.
 enum LogLineOrigin {
-    LOG_LINE_ORIGIN_CURRENT = 0;
-    LOG_LINE_ORIGIN_PREVIOUS = 1;
-    // A line the SDK wrote itself (a lifecycle marker): joined, resumed, restarted,
-    // removed, failed, a gap. It carries the n of the source it is about.
-    LOG_LINE_ORIGIN_SYSTEM = 2;
+    LOG_LINE_ORIGIN_UNSPECIFIED = 0;
+    LOG_LINE_ORIGIN_CURRENT = 1;
+    LOG_LINE_ORIGIN_PREVIOUS = 2;
+    // A line the SDK wrote itself (a lifecycle marker): resumed, restarted, removed, failed or
+    // a gap. It carries the n of the source it is about.
+    LOG_LINE_ORIGIN_SYSTEM = 3;
 }
 
 enum LogLevel {
