@@ -93,9 +93,10 @@
 // ScopeValuesWatcher also says when they change: it calls the changed callback it
 // is given once its watch is live and after each change, never sends values, and
 // the host reads ScopeValues again. Calls coalesce and never block the provider.
-// Consumers negotiate FeatureScopeValuesWatch. A plugin states that trait only to a
-// host that announced it, because a host built before the trait refuses a trait list
-// it does not know.
+// Consumers negotiate FeatureScopeValuesWatch. A plugin states a trait outside the
+// list SDK v0.26.0 validates only to a host that announced it, because a host built
+// on that release or an earlier one refuses a trait list it does not know, and then
+// does not start the plugin.
 //
 // # Honest results
 //

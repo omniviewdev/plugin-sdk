@@ -55,10 +55,12 @@ type ScopeValuesProvider interface {
 // leaves a stale list, an extra one costs a read.
 //
 // Return UNSUPPORTED for a dimension the provider cannot watch, as ScopeValues
-// does. Release native watches before returning. Calls may overlap, one per host
-// subscription: synchronize shared state. Errors follow Provider's public-safe
-// contract. Remote callers must negotiate FeatureScopeValuesWatch rather than
-// infer support from a transport client's static method set.
+// does. When the SDK serves the watch to a host, a panic in it ends the watch with
+// INTERNAL and not the plugin process. Release native watches before returning.
+// Calls may overlap, one per host subscription: synchronize shared state. Errors
+// follow Provider's public-safe contract. Remote callers must negotiate
+// FeatureScopeValuesWatch rather than infer support from a transport client's
+// static method set.
 type ScopeValuesWatcher interface {
 	ScopeValuesProvider
 	WatchScopeValues(ctx context.Context, route AccessRoute, dimension string, changed func()) error

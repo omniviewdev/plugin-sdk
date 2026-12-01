@@ -11,15 +11,32 @@ import (
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
 
-// extensionFeatures are the traits introduced after hosts began to refuse a trait
-// they do not know: ValidateFeatures reports one as UNSUPPORTED, and a host that
-// cannot validate what a plugin advertises does not start the plugin. A plugin
-// states an extension trait only to a host that announced it in the metadata of
-// its Features call, so a host built before the trait is told what it always was
-// and the trait cannot cost it the plugin. Add a trait here when it is introduced.
+// baselineFeatures is the trait list every host can read: exactly what
+// ValidateFeatures accepted in SDK v0.26.0, the last release before extension
+// traits. A host refuses a trait it does not know with UNSUPPORTED, and a host that
+// cannot validate what a plugin advertises does not start the plugin, so a trait
+// outside this list is stated only to a host that announced it. The list is frozen:
+// never add to it, whatever the age of a trait. A trait missing from it is merely
+// withheld from hosts that do not announce it; one added to it wrongly would cost
+// every older host its plugin.
+var baselineFeatures = []resourcev2.Feature{
+	"connections", "connectionReadiness", "connectionBrowser", "connectionOverlay", "scopeValues",
+	"presentation", "schemaResolver", "schemaDocuments", "relationships", "health", "actionCatalog",
+	"streamingActions", "sourceSessions", "bestEffortUpdates", "connectionMetadata",
+}
+
+// extensionFeatures are the traits beyond the baseline that this client announces it
+// understands: every trait ValidateFeatures accepts that v0.26.0 did not. A trait
+// added later is added here once this SDK's host side can use it. Forgetting to is
+// safe, since a plugin withholds every trait outside the baseline that the host did
+// not announce: the trait is merely never stated.
 var extensionFeatures = []resourcev2.Feature{resourcev2.FeatureScopeValuesWatch}
 
 const (
+	// featureExtensionsMetadata is the request metadata of a Features call that carries
+	// the announcement: a comma-separated list of trait names. A plugin reads at most
+	// maxFeatureExtensionsBytes of a value and ignores a longer one whole, as it ignores
+	// a name it does not know, so no announcement can fail the call.
 	featureExtensionsMetadata = "omniview-resource-feature-extensions"
 	maxFeatureExtensionsBytes = 1024
 )
@@ -75,19 +92,21 @@ func announceFeatureExtensions(ctx context.Context) context.Context {
 	return metadata.AppendToOutgoingContext(ctx, featureExtensionsMetadata, strings.Join(names, ","))
 }
 
-// withAnnouncedExtensions drops the extension traits the host did not announce.
-// An announcement it cannot read counts as none: it never fails the call, and it
-// never costs the host a trait list it can validate.
+// withAnnouncedExtensions drops every trait outside the baseline that the host did
+// not announce, whatever the trait is called. An announcement it cannot read counts
+// as none: it never fails the call, and it never costs the host a trait list it can
+// validate. f is the provider's own list and is never rewritten.
 func withAnnouncedExtensions(ctx context.Context, f resourcev2.FeatureSet) resourcev2.FeatureSet {
+	md, _ := metadata.FromIncomingContext(ctx)
+	announced := md.Get(featureExtensionsMetadata)
 	f.Traits = slices.DeleteFunc(slices.Clone(f.Traits), func(trait resourcev2.Feature) bool {
-		return slices.Contains(extensionFeatures, trait) && !hostAnnounced(ctx, trait)
+		return !slices.Contains(baselineFeatures, trait) && !announcedIn(announced, trait)
 	})
 	return f
 }
 
-func hostAnnounced(ctx context.Context, trait resourcev2.Feature) bool {
-	md, _ := metadata.FromIncomingContext(ctx)
-	for _, value := range md.Get(featureExtensionsMetadata) {
+func announcedIn(values []string, trait resourcev2.Feature) bool {
+	for _, value := range values {
 		if len(value) > maxFeatureExtensionsBytes {
 			continue
 		}

@@ -167,3 +167,12 @@ func TestTheClientAnnouncesOnlyExtensionsThisSDKUnderstandsWithinTheCap(t *testi
 		}
 	}
 }
+
+// The baseline is the v0.26.0 trait set and nothing else: a trait added to it would
+// be stated to hosts that refuse it, and one dropped from it withheld from hosts
+// that read it.
+func TestTheBaselineIsTheTraitSetOfSDKv0_26_0(t *testing.T) {
+	if got, want := slices.Sorted(slices.Values(baselineFeatures)), slices.Sorted(slices.Values(legacyFeatureNames)); !slices.Equal(got, want) {
+		t.Fatalf("the baseline is %v, want the traits SDK v0.26.0 accepts: %v", got, want)
+	}
+}

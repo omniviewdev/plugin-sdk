@@ -3,8 +3,12 @@ package plugin
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"runtime/debug"
 
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -87,7 +91,7 @@ func watchScopeValuesHandler(srv any, stream grpc.ServerStream) error {
 		}
 	}
 	done := make(chan error, 1)
-	go func() { done <- p.WatchScopeValues(ctx, route, r.Type, signal) }()
+	go func() { done <- runScopeValuesWatch(ctx, p, route, r.Type, signal) }()
 
 	send := func(struct{}) error {
 		return sendResource(stream, &resourcepb.ScopeValuesStreamEvent{Version: resourcev2.WireVersion})
@@ -100,14 +104,47 @@ func watchScopeValuesHandler(srv any, stream grpc.ServerStream) error {
 	return relayAncillaryEvents(ctx, cancel, changed, done, send, finish, "scope values")
 }
 
+// runScopeValuesWatch runs the provider's watch and ends it with INTERNAL if it
+// panics. The watch runs on a goroutine of its own, which no stream interceptor
+// covers: a panic there would end the plugin process, and every connection it
+// serves with it. As for every provider panic the SDK recovers, only the Go type of
+// the panic and the stack are logged, because the panic value may carry provider
+// data, and what the host is told is fixed text.
+func runScopeValuesWatch(
+	ctx context.Context,
+	p resourcev2.ScopeValuesWatcher,
+	route resourcev2.AccessRoute,
+	dimension string,
+	changed func(),
+) (err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			panicType := fmt.Sprintf("%T", recovered)
+			logging.Default().Errorw(ctx, "provider handler panicked",
+				"operation", "watch_scope_values",
+				"panic_type", panicType,
+				"stack", string(debug.Stack()),
+			)
+			trace.SpanFromContext(ctx).AddEvent("panic_recovered", trace.WithAttributes(
+				attribute.String("operation", "watch_scope_values"),
+				attribute.String("panic_type", panicType),
+			))
+			err = resourcev2.NewError("INTERNAL", "scope value watch failed")
+		}
+	}()
+	return p.WatchScopeValues(ctx, route, dimension, changed)
+}
+
 // WatchScopeValues forwards the provider's change signals for one dimension on
 // the route until the stream completes or ctx ends. It admits the watch as
 // ScopeValues is admitted: the caller's accepted catalog observation fences it.
 // changed runs on the calling goroutine, one call at a time, while the stream is
 // not read: it must not block, and it should hand the work to the host's own
 // goroutine. Signals carry no values; read ScopeValues after each. Negotiate
-// FeatureScopeValuesWatch first. A plugin that does not serve the watch answers
-// UNSUPPORTED, and one that ended it on its own makes this return nil.
+// FeatureScopeValuesWatch first. A watch that ends because ctx did returns ctx's
+// error. A plugin that does not serve the watch answers UNSUPPORTED, one whose
+// provider panicked answers INTERNAL, and one that ended the watch on its own makes
+// this return nil.
 func (c *Client) WatchScopeValues(
 	ctx context.Context,
 	route resourcev2.AccessRoute,
@@ -116,6 +153,9 @@ func (c *Client) WatchScopeValues(
 ) error {
 	if changed == nil {
 		return invalid("missing scope values callback")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	p, err := ancillaryRoute(route)
 	if err != nil {
@@ -132,7 +172,7 @@ func (c *Client) WatchScopeValues(
 		},
 	)
 	if err != nil {
-		return err
+		return scopeWatchEnd(ctx, err)
 	}
 	for {
 		event := &resourcepb.ScopeValuesStreamEvent{}
@@ -141,10 +181,7 @@ func (c *Client) WatchScopeValues(
 			if errors.Is(err, io.EOF) {
 				return nil
 			}
-			if ctx.Err() != nil {
-				return domainError(ctx.Err())
-			}
-			return scopeWatchError(domainError(err))
+			return scopeWatchEnd(ctx, domainError(err))
 		}
 		if e.err != nil {
 			return e.err
@@ -156,10 +193,15 @@ func (c *Client) WatchScopeValues(
 	}
 }
 
-// scopeWatchError reports a plugin that serves no scope watch as UNSUPPORTED,
-// whether it is built on this SDK and implements none, or predates the stream and
-// answers that it has no such method.
-func scopeWatchError(err error) error {
+// scopeWatchEnd reports how a watch that failed ended. One that ends because its
+// caller's context did reports that context's error, as ScopeValuesWatcher promises,
+// and not the transport's status for it. A plugin that serves no scope watch is
+// UNSUPPORTED, whether it is built on this SDK and implements none, or predates the
+// stream and answers that it has no such method.
+func scopeWatchEnd(ctx context.Context, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
 	var typed *resourcev2.ResourceOperationError
 	if !errors.As(err, &typed) && status.Code(err) == codes.Unimplemented {
 		return unsupported("scope value watch unsupported")
