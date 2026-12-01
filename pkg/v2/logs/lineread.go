@@ -62,9 +62,11 @@ func (s *splitter) cut(line []byte) bool {
 // scanLines reads r to its end, or its first error, and calls emit for every line: its
 // timestamp in epoch microseconds, zero when it has none, and its content without the
 // timestamp, the line break or a carriage return. The content is only valid until emit
-// returns. A line longer than MaxLineBytes comes as several lines. beforeRead is called each
-// time the scanner needs more bytes, so that the caller can pass on what it holds before a
-// read blocks. emit returns false to stop the scan, which then returns errScanStopped.
+// returns. A line longer than MaxLineBytes comes as several lines. The last line of a stream
+// that ends without a line break is delivered at its end; the head of a line that an error cut
+// off is not, because the stream that goes on from there gives the line whole. beforeRead is
+// called each time the scanner needs more bytes, so that the caller can pass on what it holds
+// before a read blocks. emit returns false to stop the scan, which then returns errScanStopped.
 func scanLines(r io.Reader, beforeRead func(), emit func(ts int64, content []byte) bool) error {
 	br := bufio.NewReaderSize(&hookReader{r: r, before: beforeRead}, scanBufferSize)
 	s := splitter{emit: emit}
@@ -91,16 +93,16 @@ func scanLines(r io.Reader, beforeRead func(), emit func(ts int64, content []byt
 				carry = carry[MaxLineBytes:]
 			}
 		default:
+			if !errors.Is(err, io.EOF) {
+				return err
+			}
 			if len(carry) > 0 || len(part) > 0 {
 				carry = append(carry, part...)
 				if !s.cut(carry) {
 					return errScanStopped
 				}
 			}
-			if errors.Is(err, io.EOF) {
-				return nil
-			}
-			return err
+			return nil
 		}
 	}
 }
