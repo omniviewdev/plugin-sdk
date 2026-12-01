@@ -30,6 +30,65 @@ type reader struct {
 	req      OpenRequest
 	// openedAt is when the stream opened, on the scheduler's clock; zero until it did.
 	openedAt time.Time
+	mode     openMode
+	// skip drops the lines of a resumed stream that were delivered before.
+	skip *skipper
+	// cut is set by the goroutine when a resume could not reach its point.
+	cut bool
+}
+
+// openMode says what an opening of a source is for.
+type openMode int
+
+const (
+	// openFirst is the first opening of a source: the last lines it holds.
+	openFirst openMode = iota
+	// openResume opens again where the stream stopped.
+	openResume
+	// openRestart opens a new instance of the source from its start.
+	openRestart
+	// openTail opens a source that cannot be resumed with its tail: a gap is possible.
+	openTail
+)
+
+// errResumeCut is what a reader returns when the stream of a resume did not reach the point
+// where the source stopped within the bounds of a resume.
+var errResumeCut = errors.New("resume cut")
+
+// skipper drops the lines of a resumed stream that came before the resume point: the lines
+// before After, and the first SkipAt lines at After, the ones that were delivered already.
+// It gives up when that takes more than ResumeMaxLines lines or ResumeMaxBytes bytes, or when
+// a line has no timestamp to compare.
+type skipper struct {
+	after   int64
+	skipAt  int
+	skipped int
+	lines   int
+	bytes   int
+	done    bool
+}
+
+// filter decides what to do with the next line of the stream: keep it, drop it, or cut the resume.
+func (k *skipper) filter(ts int64, size int) (keep, cut bool) {
+	if k.done {
+		return true, false
+	}
+	if ts == 0 {
+		return false, true
+	}
+	if ts > k.after || ts == k.after && k.skipped >= k.skipAt {
+		k.done = true
+		return true, false
+	}
+	if k.lines >= ResumeMaxLines || k.bytes+size > ResumeMaxBytes {
+		return false, true
+	}
+	k.lines++
+	k.bytes += size
+	if ts == k.after {
+		k.skipped++
+	}
+	return false, false
 }
 
 // rawLine is a line a reader read.
@@ -54,22 +113,77 @@ type msgDone struct {
 	err error
 }
 
+// modeFor says what the next opening of a source is for.
+func (s *scheduler) modeFor(e *entry) openMode {
+	switch {
+	case e.tailNext:
+		return openTail
+	case !e.everOpened:
+		return openFirst
+	case e.openedInstance != e.src.Instance:
+		return openRestart
+	case e.delivered == 0:
+		// Nothing was delivered: there is nothing to go on from.
+		return openFirst
+	case e.lastTS != 0:
+		return openResume
+	}
+	return openTail
+}
+
+// tailShare is the source's share of the session's tail budget: the budget divided among
+// the sources that stream, and at least MinTailLines. Zero when the session has no budget.
+func (s *scheduler) tailShare() int64 {
+	if s.options.TailBudget <= 0 {
+		return 0
+	}
+	share := int64(max(1, min(s.limit, s.nSelected)))
+	return max(MinTailLines, s.options.TailBudget/share)
+}
+
 // openRequest describes the stream to open for a source.
-func (s *scheduler) openRequest(e *entry) OpenRequest {
-	req := OpenRequest{Ref: e.ref, Origin: s.origin, Source: e.src, Follow: s.options.Follow}
-	if e.everOpened && e.delivered > 0 && e.lastTS != 0 && e.openedInstance == e.src.Instance {
-		req.Resume = &Resume{After: time.UnixMicro(e.lastTS), SkipAt: e.skipAt}
+func (s *scheduler) openRequest(e *entry, mode openMode) OpenRequest {
+	req := OpenRequest{
+		Ref: e.ref, Origin: s.origin, Source: e.src, Follow: s.options.Follow, Previous: s.options.Previous,
+	}
+	if s.options.SinceTime != nil {
+		since := *s.options.SinceTime
+		req.SinceTime = &since
+	}
+	switch mode {
+	case openResume:
+		after := time.UnixMicro(e.lastTS)
+		req.TailLines = ResumeMaxLines
+		req.SinceTime = &after
+		req.Resume = &Resume{After: after, SkipAt: e.skipAt}
+	case openRestart:
+	case openFirst, openTail:
+		req.TailLines = s.tailShare()
 	}
 	return req
 }
 
 // startReader starts the goroutine that opens and reads a source that holds a slot.
 func (s *scheduler) startReader(e *entry) {
+	mode := s.modeFor(e)
+	e.tailNext = false
+	switch mode {
+	case openTail:
+		s.systemLine(e, LogLevelWarn, "some lines may be missing")
+	case openFirst:
+		if _, atStart := s.startSet[e]; !e.everOpened && !atStart {
+			s.systemLine(e, LogLevelInfo, "joined")
+		}
+	case openResume, openRestart:
+	}
 	s.nextGen++
 	ctx, cancel := context.WithCancel(s.ctx)
 	r := &reader{
 		e: e, gen: s.nextGen, n: s.numberFor(e), instance: e.src.Instance, ctx: ctx, cancel: cancel,
-		kind: s.kinds[e.src.Kind], req: s.openRequest(e),
+		kind: s.kinds[e.src.Kind], req: s.openRequest(e, mode), mode: mode,
+	}
+	if mode == openResume {
+		r.skip = &skipper{after: e.lastTS, skipAt: e.skipAt}
 	}
 	e.run = r
 	s.wg.Add(1)
@@ -153,6 +267,16 @@ func (s *scheduler) consume(r *reader, rc io.Reader) error {
 		if r.ctx.Err() != nil {
 			return false
 		}
+		if r.skip != nil {
+			keep, cut := r.skip.filter(ts, len(content))
+			if cut {
+				r.cut = true
+				return false
+			}
+			if !keep {
+				return true
+			}
+		}
 		lines = append(lines, rawLine{ts: ts, content: bytes.Clone(content)})
 		size += len(content)
 		credit += lineCredit(len(content))
@@ -162,6 +286,9 @@ func (s *scheduler) consume(r *reader, rc io.Reader) error {
 		return true
 	})
 	if errors.Is(err, errScanStopped) {
+		if r.cut {
+			return errResumeCut
+		}
 		return r.ctx.Err()
 	}
 	if !flush() {
@@ -197,6 +324,9 @@ func (s *scheduler) onOpened(r *reader) {
 	// A source that opens ends the run of failures and the reconnection of everything else.
 	s.permClass, s.permRun, s.transient = "", 0, ""
 	s.setState(e, StateStreaming)
+	if r.mode == openResume {
+		s.systemLine(e, LogLevelInfo, "resumed")
+	}
 	s.reconcile()
 }
 
@@ -204,10 +334,12 @@ func (s *scheduler) onOpened(r *reader) {
 func (s *scheduler) onChunk(m msgChunk) {
 	e := m.r.e
 	now := s.clock.Now()
+	origin := LogLineOriginCurrent
+	if s.options.Previous {
+		origin = LogLineOriginPrevious
+	}
 	for _, l := range m.lines {
-		s.addLine(e, m.r.n, LogLine{
-			TimestampMicros: l.ts, Content: l.content, Origin: LogLineOriginCurrent,
-		}, false, now)
+		s.addLine(e, m.r.n, LogLine{TimestampMicros: l.ts, Content: l.content, Origin: origin}, false, now)
 		e.delivered++
 		switch {
 		case l.ts > e.lastTS:
@@ -236,6 +368,10 @@ func (s *scheduler) onDone(m msgDone) {
 	case e.src.Instance != "" && e.src.Instance != m.r.instance:
 		// The source has a new instance: it opens from its start, in the slot it holds.
 		s.restart(e)
+	case errors.Is(m.err, errResumeCut):
+		// The stream did not reach where the source stopped: it opens with its tail.
+		e.tailNext = true
+		s.requeue(e)
 	case errors.Is(m.err, ErrSourceNotReady):
 		s.freeSlot(e)
 		s.setState(e, StatePending)
@@ -325,6 +461,11 @@ func (s *scheduler) restart(e *entry) {
 	}
 	e.restartReason = ""
 	s.systemLine(e, LogLevelWarn, text)
+	s.requeue(e)
+}
+
+// requeue has a source that keeps its slot open its stream again, as far as the start rate allows.
+func (s *scheduler) requeue(e *entry) {
 	s.setState(e, StateConnecting)
 	e.queued = true
 	s.startQueue = append(s.startQueue, e)

@@ -131,6 +131,9 @@ func (s *scheduler) promote() {
 
 // assignSlot gives a slot to a waiting source; its stream opens as soon as a start is allowed.
 func (s *scheduler) assignSlot(e *entry) {
+	if s.initializing {
+		s.startSet[e] = struct{}{}
+	}
 	e.slot = true
 	s.holders[e] = struct{}{}
 	s.setState(e, StateConnecting)

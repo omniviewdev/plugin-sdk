@@ -103,22 +103,23 @@ type scheduler struct {
 	view         *catalogView
 	viewDirty    bool
 
-	waiting     waitHeap
-	waitingPins int
-	holders     map[*entry]struct{}
-	stoppingN   int
-	startQueue  []*entry
-	startSet    map[*entry]struct{}
-	readySent   bool
-	bucket      startBucket
-	nextGen     uint64
-	nextN       uint32
-	tabled      map[uint32]struct{}
-	failed      map[*entry]struct{}
-	failSeq     uint64
-	permClass   string
-	permRun     int
-	transient   string
+	waiting      waitHeap
+	waitingPins  int
+	holders      map[*entry]struct{}
+	stoppingN    int
+	startQueue   []*entry
+	startSet     map[*entry]struct{}
+	initializing bool
+	readySent    bool
+	bucket       startBucket
+	nextGen      uint64
+	nextN        uint32
+	tabled       map[uint32]struct{}
+	failed       map[*entry]struct{}
+	failSeq      uint64
+	permClass    string
+	permRun      int
+	transient    string
 
 	removedQueue  []*entry
 	pinnedRemoved map[*entry]struct{}
@@ -234,6 +235,7 @@ func (s *scheduler) handleEvent(ev SourceEvent, ok bool) {
 // init loads the catalog the resolver listed and gives the sources that are selected their
 // first state.
 func (s *scheduler) init() {
+	s.initializing = true
 	for _, src := range s.listed.Sources {
 		if src.ID == "" {
 			continue
@@ -242,9 +244,7 @@ func (s *scheduler) init() {
 	}
 	s.applySelection()
 	s.reconcile()
-	for e := range s.holders {
-		s.startSet[e] = struct{}{}
-	}
+	s.initializing = false
 	for _, e := range s.catalog {
 		e.emitted, e.emittedValid = s.infoOf(e), true
 	}
@@ -483,7 +483,7 @@ func (s *scheduler) place(e *entry) {
 		}
 		s.clearFailure(e)
 		s.setState(e, StateAvailable)
-	case e.slot, e.state == StateFailed:
+	case e.slot && !e.stopping, e.state == StateFailed:
 	case e.state == StateEnded && (e.src.Instance == "" || e.src.Instance == e.openedInstance):
 	case e.src.Instance == "":
 		s.leaveQueues(e)

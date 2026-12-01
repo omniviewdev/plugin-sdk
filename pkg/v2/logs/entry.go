@@ -53,6 +53,8 @@ type entry struct {
 	retryAt  time.Time // zero: no retry is scheduled
 	// restartReason is the plugin's text for the restart a new instance asked for.
 	restartReason string
+	// tailNext makes the next opening one with the source's tail: a resume was cut.
+	tailNext bool
 
 	evicted bool
 
