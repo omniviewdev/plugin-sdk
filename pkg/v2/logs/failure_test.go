@@ -2,6 +2,7 @@ package logsv2
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -308,5 +309,75 @@ func TestAPinOnAFailedSourceAsksForAnotherTry(t *testing.T) {
 	r.waitState("a", StateStreaming)
 	if info := r.info("a"); info.FailureCode != "" || len(r.kind.opened("a")) != 2 {
 		t.Fatalf("a: failure %q, %d openings", info.FailureCode, len(r.kind.opened("a")))
+	}
+}
+
+// A session that follows retries a source that fails with a transient error for as long as it is
+// selected. One that does not follow has no one to wait for it: it gives the source five attempts
+// and then fails it, so that the session can complete.
+func TestASessionThatDoesNotFollowGivesATransientlyFailingSourceFiveAttemptsAndThenFailsIt(t *testing.T) {
+	const attempts = 5
+	r := newRig(t, []LogSource{src("a", 1), src("b", 2)})
+	r.kind.onOpen = failing(errors.New("down"), "a")
+	r.start(withFollow(false))
+	for i := 1; i < attempts; i++ {
+		r.waitOpens("a", i)
+		r.advance(r.waitRetry("a"))
+	}
+	r.waitOpens("a", attempts)
+	r.sig.await(t, "the last attempt to fail a", func() bool {
+		info, _ := r.rec.stateOf("a")
+		return info.State == StateFailed || info.State == StateReconnecting && len(r.kind.opened("a")) >= attempts
+	})
+	if got := r.state("a"); got != StateFailed {
+		t.Fatalf("a is %v after %d attempts, want failed", got, len(r.kind.opened("a")))
+	}
+	r.advance(time.Hour)
+	if n := len(r.kind.opened("a")); n != attempts {
+		t.Fatalf("a was opened %d times", n)
+	}
+	// Failing a does not count as a run of permanent failures, and b goes on: the session
+	// completes when b has ended.
+	if got := r.snapshot(); got.Summary.Failed != 1 || got.Status == SessionEnded {
+		t.Fatalf("session %v %+v", got.Status, got.Summary)
+	}
+	r.kind.stream("b", 0).End(nil)
+	if ended := r.waitEvent("the end", EventSessionEnded, 1)[0]; ended.Cause != EndCompleted {
+		t.Fatalf("end %+v", ended)
+	}
+}
+
+// sentinel changes the label of a selected source and waits for the event that says so. The
+// events before it in the output have been recorded when it returns.
+func (r *rig) sentinel(id string, rank int64, n int) {
+	r.t.Helper()
+	label := fmt.Sprint("sentinel-", n)
+	s := src(id, rank)
+	s.Label = label
+	r.update(s)
+	r.sig.await(r.t, "the sentinel event of "+id, func() bool {
+		info, ok := r.rec.stateOf(id)
+		return ok && info.Label == label
+	})
+}
+
+// A waiting source says why it waits, and is told again when that changes: the limit, or the
+// breaker while every source that holds a slot is reconnecting.
+func TestAWaitingSourceIsToldWhenItsReasonChangesBetweenTheLimitAndTheBreaker(t *testing.T) {
+	r := newRig(t, []LogSource{src("a", 1), src("b", 2), src("w", 3)})
+	r.start(withLimit(1))
+	r.waitState("a", StateStreaming)
+	a := r.waitStreams("a", 1)
+	a.End(errors.New("down")) // every source that holds a slot reconnects: the breaker is open
+	r.waitState("a", StateReconnecting)
+	r.sentinel("w", 3, 1)
+	if got, _ := r.rec.stateOf("b"); got.State != StateWaiting || got.WaitingReason != WaitingBreaker {
+		t.Fatalf("b was told %v for %v while the breaker is open", got.State, got.WaitingReason)
+	}
+	r.advance(r.waitRetry("a"))
+	r.waitState("a", StateStreaming) // a source opens: the breaker is closed, and the limit holds b
+	r.sentinel("w", 3, 2)
+	if got, _ := r.rec.stateOf("b"); got.State != StateWaiting || got.WaitingReason != WaitingLimit {
+		t.Fatalf("b was told %v for %v once the breaker closed", got.State, got.WaitingReason)
 	}
 }
