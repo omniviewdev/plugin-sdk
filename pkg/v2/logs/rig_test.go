@@ -481,7 +481,23 @@ func newRig(t testing.TB, sources []LogSource, opts ...rigOption) *rig {
 		if cfg.noRecorder && !cfg.noStream && !r.recorderOn.Load() {
 			go r.rec.run(r.rawOut) // so that the sessions can say how they ended
 		}
+		// A session whose consumer is gone waits, as it ends, for a grace that the fake clock
+		// measures. It passes while Close waits, so that a test that failed does not hang here.
+		closed := make(chan struct{})
+		go func() {
+			tick := time.NewTicker(time.Millisecond)
+			defer tick.Stop()
+			for {
+				select {
+				case <-closed:
+					return
+				case <-tick.C:
+					r.clock.Advance(endGrace)
+				}
+			}
+		}()
 		m.Close()
+		close(closed)
 	})
 	return r
 }
