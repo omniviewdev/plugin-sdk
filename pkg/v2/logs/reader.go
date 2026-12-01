@@ -32,6 +32,8 @@ type reader struct {
 	// openedAt is when the stream opened, on the scheduler's clock; zero until it did.
 	openedAt time.Time
 	mode     openMode
+	// reason is the plugin's text for the restart this opening is, when it gave one.
+	reason string
 	// skip drops the lines of a resumed stream that were delivered before.
 	skip *skipper
 	// cut is set by the goroutine when a resume could not reach its point.
@@ -180,15 +182,11 @@ func (s *scheduler) openRequest(e *entry, mode openMode) OpenRequest {
 // startReader starts the goroutine that opens and reads a source that holds a slot.
 func (s *scheduler) startReader(e *entry) {
 	mode := s.modeFor(e)
-	e.tailNext = false
-	if mode == openTail {
-		s.systemLine(e, LogLevelWarn, "some lines may be missing")
-	}
 	s.nextGen++
 	ctx, cancel := context.WithCancel(s.ctx)
 	r := &reader{
 		e: e, gen: s.nextGen, n: s.numberFor(e), instance: e.src.Instance, ctx: ctx, cancel: cancel,
-		kind: s.kinds[e.src.Kind], req: s.openRequest(e, mode), mode: mode,
+		kind: s.kinds[e.src.Kind], req: s.openRequest(e, mode), mode: mode, reason: e.restartReason,
 	}
 	if mode == openResume {
 		r.skip = &skipper{after: e.lastTS, skipAt: e.skipAt}
@@ -363,13 +361,37 @@ func (s *scheduler) onOpened(m msgOpened) {
 	// A source that opens ends the run of failures and the reconnection of everything else.
 	s.permClass, s.permRun, s.transient = "", 0, ""
 	s.setState(e, StateStreaming)
-	if r.mode == openResume {
-		s.systemLine(e, LogLevelInfo, "resumed")
-	}
+	s.openingLine(r)
 	if m.caughtUp {
 		s.caughtUp(r)
 	}
 	s.reconcile()
+}
+
+// openingLine writes the lifecycle line that an opening calls for ahead of the lines of its
+// stream: resumed when the source goes on where it stopped, restarted, with the plugin's reason
+// when it gave one, for a new instance, and a gap when the opening could not go on where the
+// source stopped. It is written once the stream is open, under the n and the replay flag of the
+// reader: it is the first line of the n of a new instance, and the entry of the n is made from it.
+func (s *scheduler) openingLine(r *reader) {
+	e := r.e
+	switch r.mode {
+	case openResume:
+		s.marker(e, r.n, r.replayTable, LogLevelInfo, "resumed")
+	case openRestart:
+		text := "restarted"
+		if r.reason != "" {
+			text += ": " + r.reason
+		}
+		s.marker(e, r.n, r.replayTable, LogLevelWarn, text)
+		if r.instance == e.src.Instance {
+			e.restartReason = ""
+		}
+	case openTail:
+		s.marker(e, r.n, r.replayTable, LogLevelWarn, "some lines may be missing")
+		e.tailNext = false
+	case openFirst:
+	}
 }
 
 // caughtUp reports that the replay of a source's opening has been delivered.
@@ -425,7 +447,7 @@ func (s *scheduler) onDone(m msgDone) {
 	switch {
 	case e.src.Instance != "" && e.src.Instance != m.r.instance:
 		// The source has a new instance: it opens from its start, in the slot it holds.
-		s.restart(e)
+		s.requeue(e)
 	case errors.Is(m.err, errResumeCut):
 		// The stream did not reach where the source stopped: it opens with its tail.
 		e.tailNext = true
@@ -508,18 +530,6 @@ func publicMessage(code string, err error) string {
 		return "Logs are not supported for this source."
 	}
 	return "The logs of the source could not be read."
-}
-
-// restart opens the new instance of a source after the reader of the old one has returned.
-// A system line, with the plugin's reason when it gave one, comes before the new lines.
-func (s *scheduler) restart(e *entry) {
-	text := "restarted"
-	if e.restartReason != "" {
-		text += ": " + e.restartReason
-	}
-	e.restartReason = ""
-	s.systemLine(e, LogLevelWarn, text)
-	s.requeue(e)
 }
 
 // requeue has a source that keeps its slot open its stream again, as far as the start rate allows.

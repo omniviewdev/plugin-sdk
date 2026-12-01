@@ -731,13 +731,21 @@ func (s *scheduler) popFrame() {
 	}
 }
 
-// systemLine writes a lifecycle marker for a source in the order of its lines. It carries the
-// time it was written, on the session's clock, so that a viewer can place it.
+// systemLine writes a lifecycle marker for a source in the order of its lines, under the n of
+// its current instance.
 func (s *scheduler) systemLine(e *entry, level LogLevel, text string) {
+	s.marker(e, s.numberFor(e), false, level, text)
+}
+
+// marker writes a lifecycle line of a source under the n of one of its instances; replayTable
+// says whether the lines of that instance carry the replay flag, for the entry of the n when
+// this is its first line. It carries the time it was written, on the session's clock, so that a
+// viewer can place it.
+func (s *scheduler) marker(e *entry, n uint32, replayTable bool, level LogLevel, text string) {
 	now := s.clock.Now()
-	s.addLine(e, s.numberFor(e), LogLine{
+	s.addLine(e, n, LogLine{
 		TimestampMicros: now.UnixMicro(), Content: []byte(text), Level: level, Origin: LogLineOriginSystem,
-	}, 0, false, now)
+	}, 0, replayTable, now)
 }
 
 // addLine appends a line of a source to the batch, describing the source's n when this is
