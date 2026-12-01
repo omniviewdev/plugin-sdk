@@ -147,6 +147,8 @@ Creation/admission and accepted session lifetime differ by utility; do not infer
 
 Action streams emit exactly one `ready` only after native establishment and before output/progress/completion. Return pre-establishment errors without ready. Framework handles producer return separately from channel closure; successful return without ready is `PROVIDER_ERROR`. Remote metric streams also complete open/ready admission before exposing output. A remote client's broad static Go method set does not prove support: use `FeatureNegotiator` before optional ancillary startup.
 
+Scope value watches (`ScopeValuesWatcher`) are admitted once, when they open, with the catalog fence that `ScopeValues` has. A later catalog change does not end one: a signal carries no data, and the host's re-read is admitted afresh. The handler joins the provider on every exit: cancellation reaches the provider's context, and the handler returns only after the provider does, so a provider that ignores cancellation holds its handler. `changed` is one pending signal: it never blocks the provider, a burst of calls is one more frame, and a call after the watch ended does nothing. The SDK adds no timer, so a host that must bound a silent watch sets its own.
+
 Action parameter and output schemas require unique names in each `required` list, including nested object schemas. Nil or empty lists impose no required fields. A required name need not appear in `properties`; that JSON Schema behavior remains valid. Duplicate names fail descriptor validation with `INVALID_REQUEST` before publication.
 
 ## Results and errors

@@ -207,6 +207,7 @@ func (s *server) dispatchFeatures(ctx context.Context) (*resourcepb.Response, er
 	if err != nil {
 		return nil, err
 	}
+	features = withAnnouncedExtensions(ctx, features)
 	p := &resourcepb.FeatureSet{Traits: make([]string, len(features.Traits))}
 	for i, trait := range features.Traits {
 		p.Traits[i] = string(trait)

@@ -79,6 +79,7 @@ func ValidateFeatures(f FeatureSet) error {
 			FeatureConnectionBrowser,
 			FeatureConnectionOverlay,
 			FeatureScopeValues,
+			FeatureScopeValuesWatch,
 			FeaturePresentation,
 			FeatureSchemaResolver,
 			FeatureSchemaDocuments,
@@ -100,7 +101,9 @@ func ValidateFeatures(f FeatureSet) error {
 }
 
 // DetectFeatures derives real optional interfaces unless a configurable provider
-// explicitly reports which of its transport traits are installed.
+// explicitly reports which of its transport traits are installed. A declared
+// SchemaResolver or ScopeValuesWatch trait whose interface the provider does not
+// implement is withdrawn, and the provider's own trait list is never rewritten.
 func DetectFeatures(ctx context.Context, p Provider) (FeatureSet, error) {
 	if explicit, ok := p.(FeatureNegotiator); ok {
 		f, err := explicit.Features(ctx)
@@ -110,10 +113,11 @@ func DetectFeatures(ctx context.Context, p Provider) (FeatureSet, error) {
 		if err := ValidateFeatures(f); err != nil {
 			return f, admissionRejected(ctx, "detect_features", err)
 		}
-		if _, installed := p.(SchemaResolver); !installed && f.Has(FeatureSchemaResolver) {
-			f.Traits = slices.DeleteFunc(slices.Clone(f.Traits), func(trait Feature) bool {
-				return trait == FeatureSchemaResolver
-			})
+		if _, installed := p.(SchemaResolver); !installed {
+			f = withoutTrait(f, FeatureSchemaResolver)
+		}
+		if _, installed := p.(ScopeValuesWatcher); !installed {
+			f = withoutTrait(f, FeatureScopeValuesWatch)
 		}
 		return f, nil
 	}
@@ -132,6 +136,9 @@ func DetectFeatures(ctx context.Context, p Provider) (FeatureSet, error) {
 	}
 	if _, ok := p.(ScopeValuesProvider); ok {
 		f.Traits = append(f.Traits, FeatureScopeValues)
+	}
+	if _, ok := p.(ScopeValuesWatcher); ok {
+		f.Traits = append(f.Traits, FeatureScopeValuesWatch)
 	}
 	if _, ok := p.(PresentationProvider); ok {
 		f.Traits = append(f.Traits, FeaturePresentation)
@@ -161,4 +168,12 @@ func DetectFeatures(ctx context.Context, p Provider) (FeatureSet, error) {
 		f.Traits = append(f.Traits, FeatureConnectionMetadata)
 	}
 	return f, nil
+}
+
+// withoutTrait returns f without trait, on a copy of the trait list.
+func withoutTrait(f FeatureSet, trait Feature) FeatureSet {
+	if f.Has(trait) {
+		f.Traits = slices.DeleteFunc(slices.Clone(f.Traits), func(t Feature) bool { return t == trait })
+	}
+	return f
 }

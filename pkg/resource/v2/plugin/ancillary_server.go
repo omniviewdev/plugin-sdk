@@ -23,6 +23,7 @@ const (
 	ancillaryHealth               = "health"
 	ancillaryEvents               = "events"
 	ancillarySchemaDocument       = "schemaDocument"
+	ancillaryWatchScopeValues     = "watchScopeValues"
 )
 
 type ancillaryServer struct {
@@ -38,6 +39,7 @@ func registerAncillary(s *grpc.Server, owner *server) {
 		{StreamName: "WatchConnections", Handler: watchConnectionsHandler, ServerStreams: true},
 		{StreamName: "StreamAction", Handler: streamActionHandler, ServerStreams: true},
 		connectionMetadataStream,
+		{StreamName: "WatchScopeValues", Handler: watchScopeValuesHandler, ServerStreams: true},
 	}
 	s.RegisterService(&d, &ancillaryServer{owner: owner})
 }

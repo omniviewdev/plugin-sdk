@@ -85,7 +85,7 @@ func Reject(ctx context.Context, log logging.Logger, operation, code string, kv 
 
 func StreamOpened(op string) func() {
 	switch op {
-	case "source", "watch_connections", "watch_metadata", "stream_action", "log_stream", "exec_stream", "metric_stream":
+	case "source", "watch_connections", "watch_metadata", "watch_scope_values", "stream_action", "log_stream", "exec_stream", "metric_stream":
 	default:
 		op = "other"
 	}
