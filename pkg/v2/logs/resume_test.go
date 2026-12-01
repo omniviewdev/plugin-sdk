@@ -69,7 +69,10 @@ func TestAReconnectResumesAfterTheLastTimestampAndSkipsWhatWasDelivered(t *testi
 	}
 }
 
-func TestAResumeThatTheStreamStartsAfterDropsNothing(t *testing.T) {
+// A kind asks its source for the lines since the resume point, with a tail. A source that wrote
+// more than the tail meanwhile gives a stream that starts after the point, and the lines between
+// are lost: the SDK cannot see them go, but sees that the line at the point did not come back.
+func TestAResumeWhoseStreamStartsAfterItsPointSaysThereIsAGap(t *testing.T) {
 	r := newRig(t, []LogSource{src("a", 1)})
 	r.start()
 	r.waitState("a", StateStreaming)
@@ -77,7 +80,38 @@ func TestAResumeThatTheStreamStartsAfterDropsNothing(t *testing.T) {
 	r.deliver("a", first, lineAt(2, 0, "two"))
 	second := r.breakAndReconnect("a", first, 2)
 	r.deliver("a", second, lineAt(2, 1, "later"), lineAt(3, 0, "three"))
-	if got, want := r.rec.texts("a"), []string{"two", "resumed", "later", "three"}; !slices.Equal(got, want) {
+	got := r.rec.texts("a")
+	if len(got) != 5 || got[0] != "two" || got[1] != "resumed" || !strings.Contains(got[2], "missing") || got[3] != "later" || got[4] != "three" {
+		t.Fatalf("lines %q: the gap is a line before the first line that came after it", got)
+	}
+	if lines := r.rec.allLines(); lines[2].Origin != LogLineOriginSystem || lines[2].N != lines[0].N {
+		t.Fatalf("the gap is %+v, and the lines of the source have n %d", lines[2], lines[0].N)
+	}
+}
+
+func TestAResumeThatGetsFewerLinesAtItsPointThanWereDeliveredSaysThereIsAGap(t *testing.T) {
+	r := newRig(t, []LogSource{src("a", 1)})
+	r.start()
+	r.waitState("a", StateStreaming)
+	first := r.waitStreams("a", 1)
+	r.deliver("a", first, lineAt(2, 0, "two"), lineAt(2, 0, "two-b"))
+	second := r.breakAndReconnect("a", first, 2)
+	r.deliver("a", second, lineAt(2, 0, "two"), lineAt(3, 0, "three"))
+	got := r.rec.texts("a")
+	if len(got) != 5 || got[2] != "resumed" || !strings.Contains(got[3], "missing") || got[4] != "three" {
+		t.Fatalf("lines %q", got)
+	}
+}
+
+func TestAResumeThatGetsEveryLineAtItsPointBackSaysNothingOfAGap(t *testing.T) {
+	r := newRig(t, []LogSource{src("a", 1)})
+	r.start()
+	r.waitState("a", StateStreaming)
+	first := r.waitStreams("a", 1)
+	r.deliver("a", first, lineAt(2, 0, "two"), lineAt(2, 0, "two-b"))
+	second := r.breakAndReconnect("a", first, 2)
+	r.deliver("a", second, lineAt(1, 0, "one"), lineAt(2, 0, "two"), lineAt(2, 0, "two-b"), lineAt(3, 0, "three"))
+	if got, want := r.rec.texts("a"), []string{"two", "two-b", "resumed", "three"}; !slices.Equal(got, want) {
 		t.Fatalf("lines %q, want %q", got, want)
 	}
 }
