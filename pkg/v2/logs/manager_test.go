@@ -115,7 +115,8 @@ func TestCreateSessionRefusesAResourceKindWithoutLogs(t *testing.T) {
 
 func TestCreateSessionClampsTheLimitToTheResourceCeiling(t *testing.T) {
 	r := newRig(t, []LogSource{src("a", 1)}, withCeiling(5))
-	for _, c := range []struct{ asked, want int32 }{{0, DefaultLimit}, {3, 3}, {50, 5}} {
+	// The default limit is clamped like any other.
+	for _, c := range []struct{ asked, want int32 }{{0, 5}, {3, 3}, {50, 5}} {
 		s := r.start(withLimit(c.asked))
 		if s.Summary.Limit != c.want || s.Summary.Ceiling != 5 {
 			t.Errorf("asked %d: limit %d ceiling %d, want %d and 5", c.asked, s.Summary.Limit, s.Summary.Ceiling, c.want)

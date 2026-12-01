@@ -1,6 +1,7 @@
 package logsv2
 
 import (
+	"maps"
 	"slices"
 	"strings"
 )
@@ -141,4 +142,21 @@ func (m *matcher) selected(ref SourceRef, src *LogSource, text string) bool {
 func (m *matcher) pinned(ref SourceRef) bool {
 	_, included := m.include[ref]
 	return included
+}
+
+// equal reports whether two compiled selections select the same way.
+func (m *matcher) equal(o *matcher) bool {
+	if len(m.rules) != len(o.rules) || !maps.Equal(m.include, o.include) || !maps.Equal(m.exclude, o.exclude) {
+		return false
+	}
+	for i := range m.rules {
+		a, b := &m.rules[i], &o.rules[i]
+		if a.defaultsOnly != b.defaultsOnly || a.needle != b.needle ||
+			!slices.EqualFunc(a.where, b.where, func(x, y DimensionFilter) bool {
+				return x.Key == y.Key && x.Not == y.Not && slices.Equal(x.Values, y.Values)
+			}) {
+			return false
+		}
+	}
+	return true
 }

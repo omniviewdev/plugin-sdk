@@ -1,11 +1,19 @@
 package logsv2
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
+	"maps"
+	"math/rand/v2"
+	"slices"
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
+
+	"github.com/omniviewdev/plugin-sdk/internal/producers"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -13,7 +21,20 @@ import (
 	"github.com/omniviewdev/plugin-sdk/settings"
 )
 
-var errNotImplemented = errors.New("not implemented")
+const (
+	// sessionCloseTimeout bounds how long CloseSession waits for a session's goroutines.
+	sessionCloseTimeout = 10 * time.Second
+	// streamOutputBuffer is the room of the output the sessions share.
+	streamOutputBuffer = 64
+)
+
+// Why a session's context ended. A cause that is none of these is the end of the connection
+// the session ran on.
+var (
+	errSessionClosed = errors.New("log session closed")
+	errPluginStopped = errors.New("log plugin stopped")
+	errStreamClosed  = errors.New("log stream closed")
+)
 
 // ManagerConfig configures the Manager.
 type ManagerConfig struct {
@@ -29,69 +50,505 @@ type ManagerConfig struct {
 
 // Manager runs the log sessions of a plugin process.
 type Manager struct {
+	log                logging.Logger
+	settings           settings.Provider
+	resources          map[string]LogResource
+	kinds              map[string]SourceKind
+	clock              timeutil.Clock
+	jitter             func(time.Duration) time.Duration
+	connectionProvider resourcev2.ConnectionContextProvider
+
 	mu       sync.RWMutex
 	sessions map[string]*session
+	closed   bool // set by Close and Wait: no session is admitted from then on
+	out      chan StreamOutput
+
+	// running counts the sessions that were admitted and have not finished, started under mu
+	// with the check of closed, so that Close and Wait cannot miss a session or race one.
+	running producers.Group
 }
-
-type session struct{ sched *scheduler }
-
-type scheduler struct{}
-
-func (s *scheduler) call(func()) error { return errNotImplemented }
 
 var _ Provider = (*Manager)(nil)
 
+// session is a session as the manager holds it: its scheduler and, once the scheduler has
+// ended, the last picture of it.
+type session struct {
+	id    string
+	sched *scheduler
+}
+
 // NewManager checks the configuration and returns a manager.
-func NewManager(cfg ManagerConfig) (*Manager, error) { return &Manager{}, nil }
+func NewManager(cfg ManagerConfig) (*Manager, error) {
+	if err := validateRegistration(cfg.Resources, cfg.Kinds); err != nil {
+		return nil, err
+	}
+	logger := cfg.Logger
+	if logger == nil {
+		logger = logging.NewNop()
+	}
+	clock := cfg.Clock
+	if clock == nil {
+		clock = timeutil.RealClock{}
+	}
+	jitter := cfg.Jitter
+	if jitter == nil {
+		jitter = defaultJitter
+	}
+	return &Manager{
+		log:       logger.Named("logs.v2.manager"),
+		settings:  cfg.Settings,
+		resources: maps.Clone(cfg.Resources),
+		kinds:     maps.Clone(cfg.Kinds),
+		clock:     clock,
+		jitter:    jitter,
+		sessions:  make(map[string]*session),
+		out:       make(chan StreamOutput, streamOutputBuffer),
+	}, nil
+}
+
+// defaultJitter spreads a delay by up to 20% either way.
+func defaultJitter(d time.Duration) time.Duration {
+	spread := int64(d / 5)
+	if spread <= 0 {
+		return d
+	}
+	return d - time.Duration(spread) + time.Duration(rand.Int64N(2*spread+1))
+}
+
+func validateRegistration(resources map[string]LogResource, kinds map[string]SourceKind) error {
+	for key, r := range resources {
+		if key == "" {
+			return resourceError("INVALID_REQUEST", "A log resource requires a key.")
+		}
+		if r.Resolve == nil {
+			return resourceError("INVALID_REQUEST", fmt.Sprintf("Log resource %q requires a resolver.", key))
+		}
+		if r.LimitCeiling < 0 {
+			return resourceError("INVALID_REQUEST", fmt.Sprintf("Log resource %q has a negative limit ceiling.", key))
+		}
+		seen := make(map[string]struct{}, len(r.Dimensions))
+		for _, d := range r.Dimensions {
+			if _, dup := seen[d.Key]; d.Key == "" || dup {
+				return resourceError("INVALID_REQUEST", fmt.Sprintf("Log resource %q has an empty or repeated dimension.", key))
+			}
+			seen[d.Key] = struct{}{}
+		}
+		kindsSeen := make(map[OptionKind]struct{}, len(r.Options))
+		for _, o := range r.Options {
+			if _, dup := kindsSeen[o.Kind]; dup || o.Kind < OptionSince || o.Kind > OptionTail {
+				return resourceError("INVALID_REQUEST", fmt.Sprintf("Log resource %q has an unknown or repeated option.", key))
+			}
+			kindsSeen[o.Kind] = struct{}{}
+		}
+	}
+	for key, k := range kinds {
+		if key == "" || k.Open == nil {
+			return resourceError("INVALID_REQUEST", fmt.Sprintf("Source kind %q requires a key and an Open function.", key))
+		}
+	}
+	return nil
+}
+
+// effectiveCeiling is the highest limit a resource accepts.
+func effectiveCeiling(r LogResource) int32 {
+	if r.LimitCeiling > 0 {
+		return r.LimitCeiling
+	}
+	return SDKLimitCeiling
+}
 
 // BindConnectionContextProvider binds sessions to the active source generation.
-func (m *Manager) BindConnectionContextProvider(provider resourcev2.ConnectionContextProvider) {}
+func (m *Manager) BindConnectionContextProvider(provider resourcev2.ConnectionContextProvider) {
+	m.connectionProvider = provider
+}
 
 // GetSupportedResources lists every resource kind with its dimensions, ceiling and options.
 func (m *Manager) GetSupportedResources(*types.PluginContext) ([]ResourceInfo, error) {
-	return nil, errNotImplemented
+	out := make([]ResourceInfo, 0, len(m.resources))
+	for _, key := range slices.Sorted(maps.Keys(m.resources)) {
+		r := m.resources[key]
+		out = append(out, ResourceInfo{
+			Resource:     key,
+			Dimensions:   slices.Clone(r.Dimensions),
+			LimitCeiling: effectiveCeiling(r),
+			Options:      slices.Clone(r.Options),
+		})
+	}
+	return out, nil
 }
 
-// CreateSession opens a session.
-func (m *Manager) CreateSession(*types.PluginContext, CreateSessionOptions) (*Session, error) {
-	return nil, errNotImplemented
+// CreateSession opens a session on one origin. It returns once the origin's catalog has been
+// listed, with a snapshot of it. The session outlives the call: its lifetime is the lease on
+// the connection it runs on, and it ends with CloseSession, the retirement of the connection
+// or the manager.
+//
+// The lease on the configured connection is held until the session's scheduler and every
+// stream it opened have returned. Retirement cancels the session, but cannot destroy a client
+// that is still in use.
+func (m *Manager) CreateSession(pluginctx *types.PluginContext, opts CreateSessionOptions) (*Session, error) {
+	if pluginctx == nil {
+		return nil, resourceError("INVALID_REQUEST", "Plugin context is required.")
+	}
+	if len(opts.Origins) != 1 {
+		return nil, resourceError("INVALID_REQUEST", "A log session takes exactly one origin.")
+	}
+	if err := opts.Validate(); err != nil {
+		return nil, err
+	}
+	origin := opts.Origins[0]
+	if err := validateRoute(pluginctx, origin); err != nil {
+		return nil, err
+	}
+	if _, ok := m.resources[origin.ResourceKey]; !ok {
+		return nil, resourceError("UNSUPPORTED", "Logs are not supported for this resource kind.")
+	}
+
+	type result struct {
+		session *Session
+		err     error
+	}
+	accepted := make(chan result, 1)
+	copyContext := *pluginctx
+	if copyContext.Context == nil {
+		copyContext.Context = context.Background()
+	}
+	// Creation cancellation reaches the listing of the catalog; it is cut at acceptance, when
+	// the lease, not the call, takes over the lifetime.
+	creation := copyContext.Context
+	acquisition, cancelAcquisition := context.WithCancel(context.WithoutCancel(creation))
+	stopCreation := context.AfterFunc(creation, cancelAcquisition)
+	copyContext.Context = acquisition
+	go func() {
+		defer cancelAcquisition()
+		defer stopCreation()
+		published := false
+		err := resourcev2.WithUtilityConnection(
+			&copyContext, m.connectionProvider, origin.Reference, origin.Route,
+			func(bound *types.PluginContext) error {
+				sess, snapshot, err := m.startSession(bound, opts)
+				if err != nil {
+					return err
+				}
+				if !stopCreation() || creation.Err() != nil {
+					cancelAcquisition()
+					m.discard(sess)
+					return creation.Err()
+				}
+				accepted <- result{session: snapshot}
+				published = true
+				<-sess.sched.done
+				return nil
+			},
+		)
+		if !published {
+			accepted <- result{err: err}
+		}
+	}()
+	res := <-accepted
+	return res.session, res.err
 }
 
-// UpdateSelection replaces the selection and the limit of a session.
-func (m *Manager) UpdateSelection(*types.PluginContext, string, SourceSelection, int32) (SelectionResult, error) {
-	return SelectionResult{}, errNotImplemented
+// startSession lists the origin's catalog, registers the session and starts its scheduler.
+func (m *Manager) startSession(pluginctx *types.PluginContext, opts CreateSessionOptions) (*session, *Session, error) {
+	origin := opts.Origins[0]
+	resource := m.resources[origin.ResourceKey]
+	sessionID := opts.SessionID
+	if sessionID == "" {
+		sessionID = uuid.NewString()
+	}
+	m.mu.RLock()
+	_, exists := m.sessions[sessionID]
+	closed := m.closed
+	m.mu.RUnlock()
+	if closed {
+		return nil, nil, closedError()
+	}
+	if exists {
+		return nil, nil, resourceError("CONFLICT", "Log session ID already exists.")
+	}
+	sel, err := compileSelection(opts.Selection)
+	if err != nil {
+		return nil, nil, err
+	}
+	ceiling := effectiveCeiling(resource)
+	limit := opts.Limit
+	if limit == 0 {
+		limit = DefaultLimit
+	}
+	limit = min(limit, ceiling)
+
+	parent := pluginctx.Context
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancelCause(parent)
+	pctx := *pluginctx
+	pctx.Context = ctx
+	if m.settings != nil {
+		pctx.SetSettingsProvider(m.settings)
+	}
+	logger := m.log.With(logging.String("session_id", sessionID), logging.String("resource_key", origin.ResourceKey))
+	pctx.Logger = logger
+
+	listed, err := resource.Resolve(&pctx, ResolveRequest{Origin: origin, Watch: opts.Options.Follow})
+	if err != nil {
+		cancel(err)
+		return nil, nil, err
+	}
+	if listed == nil {
+		listed = &ResolveResult{}
+	}
+	sched := newScheduler(schedulerConfig{
+		manager: m, id: sessionID, ctx: ctx, cancel: cancel, pctx: &pctx, origin: origin,
+		dims: resource.Dimensions, ceiling: int(ceiling), limit: int(limit), options: opts.Options,
+		selection: sel, listed: listed, logger: logger,
+	})
+	sess := &session{id: sessionID, sched: sched}
+
+	m.mu.Lock()
+	switch {
+	case m.closed:
+		m.mu.Unlock()
+		cancel(errPluginStopped)
+		return nil, nil, closedError()
+	case m.sessions[sessionID] != nil:
+		m.mu.Unlock()
+		cancel(errSessionClosed)
+		return nil, nil, resourceError("CONFLICT", "Log session ID already exists.")
+	}
+	if !m.running.Start(1) {
+		// Not reachable: the group ends only after Close or Wait has set closed, checked above.
+		m.mu.Unlock()
+		cancel(errPluginStopped)
+		return nil, nil, closedError()
+	}
+	m.sessions[sessionID] = sess
+	m.mu.Unlock()
+
+	go func() {
+		defer m.running.Done()
+		sched.run()
+	}()
+	snapshot, err := sess.snapshot()
+	if err != nil {
+		return nil, nil, err
+	}
+	return sess, snapshot, nil
+}
+
+// discard ends a session that was started and never accepted.
+func (m *Manager) discard(sess *session) {
+	sess.sched.cancel(errSessionClosed)
+	m.mu.Lock()
+	if m.sessions[sess.id] == sess {
+		delete(m.sessions, sess.id)
+	}
+	m.mu.Unlock()
+	<-sess.sched.done
+}
+
+func (m *Manager) session(id string) (*session, error) {
+	m.mu.RLock()
+	sess, ok := m.sessions[id]
+	m.mu.RUnlock()
+	if !ok {
+		return nil, resourceError("NOT_FOUND", "Log session was not found.")
+	}
+	return sess, nil
+}
+
+// snapshot returns the session as it is now, or as it ended.
+func (s *session) snapshot() (*Session, error) {
+	var out *Session
+	if err := s.sched.call(func() { out = s.sched.snapshot() }); err != nil {
+		if final := s.sched.final.Load(); final != nil {
+			return final.session, nil
+		}
+		return nil, err
+	}
+	return out, nil
+}
+
+// view returns the catalog of the session as it is now, or as it ended.
+func (s *session) view() (*catalogView, error) {
+	var out *catalogView
+	if err := s.sched.call(func() { out = s.sched.currentView() }); err != nil {
+		if final := s.sched.final.Load(); final != nil {
+			return final.view, nil
+		}
+		return nil, err
+	}
+	return out, nil
+}
+
+// UpdateSelection replaces the selection of a session, and its limit unless limit is zero. It
+// returns the applied revision and never waits on output.
+func (m *Manager) UpdateSelection(
+	_ *types.PluginContext, sessionID string, selection SourceSelection, limit int32,
+) (SelectionResult, error) {
+	sess, err := m.session(sessionID)
+	if err != nil {
+		return SelectionResult{}, err
+	}
+	if limit < 0 {
+		return SelectionResult{}, resourceError("INVALID_REQUEST", "The limit must not be negative.")
+	}
+	if err = resourcev2.ValidateMetadata(selection); err != nil {
+		return SelectionResult{}, err
+	}
+	sel, err := compileSelection(selection)
+	if err != nil {
+		return SelectionResult{}, err
+	}
+	var result SelectionResult
+	if err = sess.sched.call(func() { result = sess.sched.updateSelection(sel, int(limit)) }); err != nil {
+		return SelectionResult{}, sessionEndedError()
+	}
+	return result, nil
+}
+
+// sessionEndedError is what an update gets from a session that has ended.
+func sessionEndedError() error {
+	return resourceError("CONFLICT", "Log session has ended; its selection can no longer change.")
 }
 
 // ListSources pages the catalog of a session.
-func (m *Manager) ListSources(*types.PluginContext, string, ListSourcesRequest) (*SourcePage, error) {
-	return nil, errNotImplemented
+func (m *Manager) ListSources(_ *types.PluginContext, sessionID string, req ListSourcesRequest) (*SourcePage, error) {
+	sess, err := m.session(sessionID)
+	if err != nil {
+		return nil, err
+	}
+	view, err := sess.view()
+	if err != nil {
+		return nil, err
+	}
+	return view.list(req)
 }
 
 // ListFacetValues pages the values of one dimension of a session's catalog.
-func (m *Manager) ListFacetValues(*types.PluginContext, string, FacetValuesRequest) (*FacetValuePage, error) {
-	return nil, errNotImplemented
+func (m *Manager) ListFacetValues(_ *types.PluginContext, sessionID string, req FacetValuesRequest) (*FacetValuePage, error) {
+	sess, err := m.session(sessionID)
+	if err != nil {
+		return nil, err
+	}
+	view, err := sess.view()
+	if err != nil {
+		return nil, err
+	}
+	return view.facetValues(req)
 }
 
 // GetSession returns a snapshot of a session.
-func (m *Manager) GetSession(*types.PluginContext, string) (*Session, error) {
-	return nil, errNotImplemented
+func (m *Manager) GetSession(_ *types.PluginContext, sessionID string) (*Session, error) {
+	sess, err := m.session(sessionID)
+	if err != nil {
+		return nil, err
+	}
+	return sess.snapshot()
 }
 
-// ListSessions returns snapshots of every session.
-func (m *Manager) ListSessions(*types.PluginContext) ([]*Session, error) {
-	return nil, errNotImplemented
+// ListSessions returns snapshots of every session, by ID.
+func (m *Manager) ListSessions(_ *types.PluginContext) ([]*Session, error) {
+	m.mu.RLock()
+	sessions := make([]*session, 0, len(m.sessions))
+	for _, s := range m.sessions {
+		sessions = append(sessions, s)
+	}
+	m.mu.RUnlock()
+	slices.SortFunc(sessions, func(a, b *session) int { return cmp.Compare(a.id, b.id) })
+	out := make([]*Session, 0, len(sessions))
+	for _, s := range sessions {
+		snapshot, err := s.snapshot()
+		if err != nil {
+			continue
+		}
+		out = append(out, snapshot)
+	}
+	return out, nil
 }
 
-// CloseSession ends a session.
-func (m *Manager) CloseSession(*types.PluginContext, string) error { return errNotImplemented }
+// CloseSession ends a session, and waits up to the shutdown timeout for what it holds to be
+// released. It forgets the session even when the wait runs out.
+func (m *Manager) CloseSession(_ *types.PluginContext, sessionID string) error {
+	m.mu.Lock()
+	sess, ok := m.sessions[sessionID]
+	if !ok {
+		m.mu.Unlock()
+		return resourceError("NOT_FOUND", "Log session was not found.")
+	}
+	delete(m.sessions, sessionID)
+	m.mu.Unlock()
 
-// Stream carries the output of every session.
-func (m *Manager) Stream(context.Context, <-chan StreamInput) (<-chan StreamOutput, error) {
-	return nil, errNotImplemented
+	sess.sched.cancel(errSessionClosed)
+	select {
+	case <-sess.sched.done:
+	case <-m.clock.After(sessionCloseTimeout):
+		m.log.Warnw(context.Background(), "CloseSession timed out waiting for the session", "session_id", sessionID)
+	}
+	return nil
 }
 
-// Wait stops the manager from taking sessions and blocks until the sessions have finished.
-func (m *Manager) Wait() {}
+// Stream returns the output every session shares. A context that ends, or an input that
+// closes, closes every session; a StreamInput with the close command closes one.
+func (m *Manager) Stream(ctx context.Context, in <-chan StreamInput) (<-chan StreamOutput, error) {
+	go m.handleInput(ctx, in)
+	return m.out, nil
+}
 
-// Close refuses every later session, closes the active ones and waits for them.
-func (m *Manager) Close() {}
+func (m *Manager) handleInput(ctx context.Context, in <-chan StreamInput) {
+	for {
+		select {
+		case <-ctx.Done():
+			m.cancelAll(errStreamClosed)
+			return
+		case input, ok := <-in:
+			if !ok {
+				m.cancelAll(errStreamClosed)
+				return
+			}
+			if input.Command == StreamCommandClose {
+				if err := m.CloseSession(nil, input.SessionID); err != nil {
+					m.log.Debugw(ctx, "stream close command failed", "session_id", input.SessionID)
+				}
+			}
+		}
+	}
+}
+
+// cancelAll ends every session for a cause and forgets them.
+func (m *Manager) cancelAll(cause error) {
+	m.mu.Lock()
+	for id, s := range m.sessions {
+		s.sched.cancel(cause)
+		delete(m.sessions, id)
+	}
+	m.mu.Unlock()
+}
+
+// Wait stops the manager from taking sessions and blocks until the sessions it holds have
+// finished. Unlike Close it cancels none of them. A start that comes after Wait began is
+// refused with a CONNECTION_ERROR.
+func (m *Manager) Wait() {
+	m.mu.Lock()
+	m.closed = true
+	m.mu.Unlock()
+	m.running.Wait()
+}
+
+// Close refuses every later session, ends the active ones and waits for them. It may be
+// called more than once, and concurrently, as may Wait.
+func (m *Manager) Close() {
+	m.mu.Lock()
+	m.closed = true
+	for id, s := range m.sessions {
+		s.sched.cancel(errPluginStopped)
+		delete(m.sessions, id)
+	}
+	m.mu.Unlock()
+	m.running.Wait()
+}
+
+// closedError is what a start gets from a manager that has been closed, or has begun to wait.
+func closedError() error {
+	return resourceError("CONNECTION_ERROR", "Log manager is closed.")
+}
