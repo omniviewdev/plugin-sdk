@@ -241,11 +241,23 @@ func TestPersistReceivesACopyOfTheTable(t *testing.T) {
 	assert.Equal(t, map[string]any{"k": "v"}, blob, "what persist did to its table did not reach the published one")
 }
 
-func TestOverrideFieldIsAQuotedPathIntoTheTable(t *testing.T) {
-	assert.Equal(t, `overrides.connections["c1"]`, OverrideField("c1", ""))
+func TestFieldsAreQuotedPathsIntoTheTable(t *testing.T) {
+	assert.Equal(t, `overrides.connections["c1"]`, ConnectionField("c1"))
 	assert.Equal(t, `overrides.connections["c1"].values["image"]`, OverrideField("c1", "image"))
+	assert.Equal(t, `overrides.connections["c1"].values[""]`, OverrideField("c1", ""), "an empty setting ID is still one")
 	assert.Equal(t, `overrides.connections["a].values[\"b"].values["x\"y"]`, OverrideField(`a].values["b`, `x"y`),
 		"keys are quoted, so no key can pass for part of the path")
+}
+
+func TestRefusedEntryIsNamedAtItsOwnLevel(t *testing.T) {
+	p := newOverridable(t, nil)
+	_, err := p.CommitOverrides(t.Context(), Overrides{"": {"text": "x"}, "c1": {"": "x"}}, nil)
+	var invalid *ValidationError
+	require.ErrorAs(t, err, &invalid)
+	assert.Equal(t, []FieldViolation{
+		{ConnectionField(""), "invalid connection ID"},
+		{OverrideField("c1", ""), "unknown setting"},
+	}, invalid.Violations, "an empty setting ID is named as a setting, never as its connection")
 }
 
 func as[T any](t *testing.T, v any) T {

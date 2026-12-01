@@ -49,14 +49,16 @@ type OverridesProvider interface {
 // FieldViolation is a field that a refused commit named, and why. The reason is fixed text, never a value.
 type FieldViolation struct{ Field, Description string }
 
-// OverrideField is the field that names an entry of a table in a FieldViolation:
-// overrides.connections["<connection>"].values["<setting>"], without the setting for the connection itself.
+// ConnectionField is the field that names a connection of a table in a FieldViolation:
+// overrides.connections["<connection>"].
+func ConnectionField(connection string) string {
+	return fmt.Sprintf("overrides.connections[%q]", connection)
+}
+
+// OverrideField is the field that names a setting's entry for a connection in a FieldViolation:
+// overrides.connections["<connection>"].values["<setting>"], whatever the setting ID, an empty one included.
 func OverrideField(connection, setting string) string {
-	path := fmt.Sprintf("overrides.connections[%q]", connection)
-	if setting != "" {
-		path += fmt.Sprintf(".values[%q]", setting)
-	}
-	return path
+	return ConnectionField(connection) + fmt.Sprintf(".values[%q]", setting)
 }
 
 // ForConnection reads settings as one connection sees them: its own value when the setting allows
@@ -136,8 +138,8 @@ func (p *provider) normalizeOverrides(table Overrides) (Overrides, error) {
 	}
 	normalized, refused := make(Overrides, len(table)), &ValidationError{}
 	var names []string // the setting IDs and reasons for the message: never a value or a connection ID
-	refuse := func(conn, id, reason string) {
-		refused.Violations = append(refused.Violations, FieldViolation{OverrideField(conn, id), reason})
+	refuse := func(field, id, reason string) {
+		refused.Violations = append(refused.Violations, FieldViolation{field, reason})
 		if id != "" {
 			reason = fmt.Sprintf("%.64q: %s", id, reason)
 		}
@@ -148,7 +150,7 @@ func (p *provider) normalizeOverrides(table Overrides) (Overrides, error) {
 			break
 		}
 		if conn == "" || len(conn) > MaxConnectionIDBytes || strings.ContainsFunc(conn, unicode.IsControl) {
-			refuse(conn, "", "invalid connection ID")
+			refuse(ConnectionField(conn), "", "invalid connection ID")
 			continue
 		}
 		normalized[conn] = make(map[string]any, len(table[conn]))
@@ -159,11 +161,11 @@ func (p *provider) normalizeOverrides(table Overrides) (Overrides, error) {
 			setting, err := p.GetSetting(id)
 			switch {
 			case err != nil:
-				refuse(conn, id, "unknown setting")
+				refuse(OverrideField(conn, id), id, "unknown setting")
 			case !setting.Overridable():
-				refuse(conn, id, "not overridable")
+				refuse(OverrideField(conn, id), id, "not overridable")
 			case setting.SetValue(table[conn][id]) != nil: // which also leaves the normalized value in setting
-				refuse(conn, id, "invalid value")
+				refuse(OverrideField(conn, id), id, "invalid value")
 			default:
 				normalized[conn][id] = setting.Value
 			}

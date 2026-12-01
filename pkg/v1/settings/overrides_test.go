@@ -258,7 +258,7 @@ func namedFields(t *testing.T, err error) []string {
 // dropNamed is what a host does with a refusal: it removes exactly the entries the refusal names.
 func dropNamed(table base.Overrides, named []string) {
 	for conn, values := range table {
-		if slices.Contains(named, base.OverrideField(conn, "")) {
+		if slices.Contains(named, base.ConnectionField(conn)) {
 			delete(table, conn)
 			continue
 		}
@@ -273,14 +273,14 @@ func dropNamed(table base.Overrides, named []string) {
 func TestRefusedTableNamesItsOffendersAndTheHostDropsExactlyThose(t *testing.T) {
 	provider := overridable()
 	client, _ := commitClient(t, &settings.SettingsPluginServer{Impl: settings.NewProviderWrapper(provider)})
-	table := base.Overrides{"c-ok": {"image": "fine"}, "": {"image": "x"}}
-	want := []string{base.OverrideField("", "")} // offenders are named in sorted order
+	table := base.Overrides{"c-ok": {"image": "fine", "": "x"}, "": {"image": "x"}}
+	want := []string{base.ConnectionField(""), base.OverrideField("c-ok", "")} // offenders are named in sorted order
 	for i := range 20 {
 		conn := fmt.Sprintf("c%02d", i)
 		table[conn] = map[string]any{"plain": "secret-value"}
 		want = append(want, base.OverrideField(conn, "plain"))
 	}
-	for _, round := range []int{16, 5} { // 21 offenders: 16 are named, then the rest once those are dropped
+	for _, round := range []int{16, 6} { // 22 offenders: 16 are named, then the rest once those are dropped
 		_, err := client.CommitOverrides(t.Context(), table, func(base.Overrides) error {
 			t.Error("persisted a refused table")
 			return nil

@@ -196,14 +196,15 @@ A table is bounded: `settings.MaxOverrideConnections` (1,024) connections, conne
 refuses (an unknown setting, one that is not `Overridable`, a value that does not normalize or validate), is
 refused whole: nothing is persisted or applied. The refusal is a `*settings.ValidationError`. For a refused
 entry its `Violations` name up to 16 offenders in sorted order (connection ID, then setting ID), each as a
-field `settings.OverrideField(connection, setting)` with a fixed reason. They never hold a value, and the
+field with a fixed reason: `settings.ConnectionField(connection)` for an invalid connection ID,
+`settings.OverrideField(connection, setting)` for a setting's entry. They never hold a value, and the
 message names setting IDs but not connection IDs. A table past a limit carries the reason only.
 
 On the wire the table is `SettingsValues.overrides` (field 2) of a `CommitSettings` proposal, with `values`
 empty, and the plugin echoes its normalized table as the prepared reply. `Client.CommitOverrides` sends it,
 passes the echo to `persist`, then acknowledges, and the plugin publishes only then. A refusal is an
 `InvalidArgument` status whose `errdetails.BadRequest` carries the same field violations: a host computes
-`settings.OverrideField` for each of its own entries, drops exactly those named and resends; any that follow
+the same fields for each of its own entries, drops exactly those named and resends; any that follow
 are named in the next refusal. A plugin that cannot hold a table gives `ErrOverridesUnsupported`, with
 `persist` not called and nothing changed: an SDK before v0.28.0, whose reply carries none, or a provider
 without one, which answers `Unimplemented`. A proposal without field 2 is a plugin-level commit and never
