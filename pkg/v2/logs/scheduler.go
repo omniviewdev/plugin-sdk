@@ -22,6 +22,10 @@ const (
 	MaxRemovedEntries = 1000
 	// endGrace is how long a session that ends waits for its consumer to take what is queued.
 	endGrace = 2 * time.Second
+	// maxQueuedFrames is how many frames may wait in the queue of a session before the events of
+	// its sources are held back: the sources stay on the list of those that changed, which the
+	// catalog bounds, and their events go when the queue has gone down.
+	maxQueuedFrames = 64
 )
 
 var errSessionEnded = errors.New("log session has ended")
@@ -131,13 +135,15 @@ type scheduler struct {
 	removedQueue  []*entry
 	pinnedRemoved map[*entry]struct{}
 
-	batch    batcher
-	outq     []frame
-	outHead  int
-	timerCh  <-chan time.Time
-	timerAt  time.Time
-	endCause EndCause
-	endMsg   string
+	batch   batcher
+	outq    []frame
+	outHead int
+	// queuedSummary is the summary event that is in the queue and has not been sent, if there is one.
+	queuedSummary *Event
+	timerCh       <-chan time.Time
+	timerAt       time.Time
+	endCause      EndCause
+	endMsg        string
 }
 
 func newScheduler(cfg schedulerConfig) *scheduler {
@@ -616,9 +622,12 @@ func (s *scheduler) infoOf(e *entry) SourceInfo {
 
 // flushEntryEvents reports the sources whose state changed. Only a selected source gets an
 // event, or one that was when the stream last spoke of it: the view learns of the rest from
-// the summary and the catalog calls.
+// the summary and the catalog calls. While more than maxQueuedFrames frames wait for the
+// output the sources stay on the list, and the events come when the queue has gone down.
 func (s *scheduler) flushEntryEvents() {
-	for _, e := range s.dirty {
+	n := 0
+	for ; n < len(s.dirty) && len(s.outq)-s.outHead < maxQueuedFrames; n++ {
+		e := s.dirty[n]
 		e.dirty = false
 		if e.evicted {
 			continue
@@ -634,7 +643,7 @@ func (s *scheduler) flushEntryEvents() {
 		}
 		s.emit(Event{Type: EventSourceState, Source: info})
 	}
-	s.dirty = s.dirty[:0]
+	s.dirty = append(s.dirty[:0], s.dirty[n:]...)
 }
 
 func (s *scheduler) summary() Summary {
@@ -686,7 +695,23 @@ func (s *scheduler) emitSummary() {
 	}
 	s.summaryDirty = false
 	s.nextSummary = now.Add(SummaryInterval)
+	s.pushSummary()
+}
+
+// pushSummary queues the summary in place of one that is still queued: a consumer that is behind
+// needs the latest counts, not every picture on the way. It goes after the lines that came before it.
+func (s *scheduler) pushSummary() {
+	if s.queuedSummary != nil {
+		for i := s.outHead; i < len(s.outq); i++ {
+			if s.outq[i].out.Event == s.queuedSummary {
+				s.outq = slices.Delete(s.outq, i, i+1)
+				break
+			}
+		}
+		s.queuedSummary = nil
+	}
 	s.emit(Event{Type: EventSummary, Summary: s.summary()})
+	s.queuedSummary = s.outq[len(s.outq)-1].out.Event
 }
 
 // checkReady reports the session ready once every source given a slot at the start has
@@ -767,6 +792,9 @@ func (s *scheduler) outHeadChan() (chan<- StreamOutput, StreamOutput) {
 // popFrame drops the frame that was just sent and gives its credit back.
 func (s *scheduler) popFrame() {
 	f := s.outq[s.outHead]
+	if f.out.Event != nil && f.out.Event == s.queuedSummary {
+		s.queuedSummary = nil
+	}
 	s.outq[s.outHead] = frame{}
 	s.outHead++
 	s.flow.release(f.credit)
