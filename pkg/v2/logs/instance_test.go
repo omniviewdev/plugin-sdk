@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -175,5 +176,48 @@ func TestTheReasonOfAnInstanceThatWasReplacedBeforeTheSourceReopenedIsNotShownFo
 	r.deliver("s", second, lineAt(5, 0, "new"))
 	if got, want := r.rec.texts("s"), []string{"old", "restarted", "new"}; !slices.Equal(got, want) {
 		t.Fatalf("lines %q, want %q", got, want)
+	}
+}
+
+// Rule 6 holds for a source that already has a slot: when its instance goes empty it is pending
+// and keeps no slot, whether its stream is running, broke, or waits for a retry.
+func TestASourceWhoseInstanceWentEmptyWhileItStreamedIsPendingWhenItsStreamBreaks(t *testing.T) {
+	r := newRig(t, []LogSource{src("a", 1), src("w", 2)})
+	r.start(withLimit(1))
+	r.waitState("a", StateStreaming)
+	stream := r.waitStreams("a", 1)
+	r.update(src("a", 1, withInstance("")))
+	stream.End(errors.New("connection reset"))
+	r.sig.await(t, "a to leave streaming", func() bool {
+		info, _ := r.rec.stateOf("a")
+		return info.State != StateStreaming
+	})
+	r.advance(time.Hour)
+	if got := r.state("a"); got != StatePending {
+		t.Fatalf("a is %v after %d openings, want pending", got, len(r.kind.opened("a")))
+	}
+	if got := r.state("w"); got != StateStreaming {
+		t.Fatalf("w is %v: the slot of a is free", got)
+	}
+	// An instance makes it openable again.
+	r.update(src("a", 1, withInstance("i-2")))
+	if got := r.state("a"); got != StateWaiting {
+		t.Fatalf("a is %v, want waiting for a slot", got)
+	}
+}
+
+func TestASourceInItsBackoffWhoseInstanceWentEmptyIsPendingAndGivesUpItsSlot(t *testing.T) {
+	r := newRig(t, []LogSource{src("a", 1), src("w", 2)})
+	r.start(withLimit(1))
+	r.waitState("a", StateStreaming)
+	r.kind.stream("a", 0).End(errors.New("connection reset"))
+	r.waitState("a", StateReconnecting)
+	r.update(src("a", 1, withInstance("")))
+	r.advance(time.Hour)
+	if got := r.state("a"); got != StatePending {
+		t.Fatalf("a is %v after %d openings, want pending", got, len(r.kind.opened("a")))
+	}
+	if got := r.summary(); got.Streaming != 1 || got.Pending != 1 {
+		t.Fatalf("summary %+v", got)
 	}
 }
