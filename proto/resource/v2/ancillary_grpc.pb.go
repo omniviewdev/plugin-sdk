@@ -23,6 +23,7 @@ const (
 	ResourceAncillary_WatchConnections_FullMethodName        = "/omniview.resource.v2.ResourceAncillary/WatchConnections"
 	ResourceAncillary_StreamAction_FullMethodName            = "/omniview.resource.v2.ResourceAncillary/StreamAction"
 	ResourceAncillary_WatchConnectionMetadata_FullMethodName = "/omniview.resource.v2.ResourceAncillary/WatchConnectionMetadata"
+	ResourceAncillary_WatchScopeValues_FullMethodName        = "/omniview.resource.v2.ResourceAncillary/WatchScopeValues"
 )
 
 // ResourceAncillaryClient is the client API for ResourceAncillary service.
@@ -33,6 +34,7 @@ type ResourceAncillaryClient interface {
 	WatchConnections(ctx context.Context, in *AncillaryRequest, opts ...grpc.CallOption) (ResourceAncillary_WatchConnectionsClient, error)
 	StreamAction(ctx context.Context, in *ActionStreamRequest, opts ...grpc.CallOption) (ResourceAncillary_StreamActionClient, error)
 	WatchConnectionMetadata(ctx context.Context, in *AncillaryRequest, opts ...grpc.CallOption) (ResourceAncillary_WatchConnectionMetadataClient, error)
+	WatchScopeValues(ctx context.Context, in *AncillaryRequest, opts ...grpc.CallOption) (ResourceAncillary_WatchScopeValuesClient, error)
 }
 
 type resourceAncillaryClient struct {
@@ -148,6 +150,38 @@ func (x *resourceAncillaryWatchConnectionMetadataClient) Recv() (*ConnectionStre
 	return m, nil
 }
 
+func (c *resourceAncillaryClient) WatchScopeValues(ctx context.Context, in *AncillaryRequest, opts ...grpc.CallOption) (ResourceAncillary_WatchScopeValuesClient, error) {
+	stream, err := c.cc.NewStream(ctx, &ResourceAncillary_ServiceDesc.Streams[3], ResourceAncillary_WatchScopeValues_FullMethodName, opts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &resourceAncillaryWatchScopeValuesClient{stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+type ResourceAncillary_WatchScopeValuesClient interface {
+	Recv() (*ScopeValuesStreamEvent, error)
+	grpc.ClientStream
+}
+
+type resourceAncillaryWatchScopeValuesClient struct {
+	grpc.ClientStream
+}
+
+func (x *resourceAncillaryWatchScopeValuesClient) Recv() (*ScopeValuesStreamEvent, error) {
+	m := new(ScopeValuesStreamEvent)
+	if err := x.ClientStream.RecvMsg(m); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
 // ResourceAncillaryServer is the server API for ResourceAncillary service.
 // All implementations should embed UnimplementedResourceAncillaryServer
 // for forward compatibility
@@ -156,6 +190,7 @@ type ResourceAncillaryServer interface {
 	WatchConnections(*AncillaryRequest, ResourceAncillary_WatchConnectionsServer) error
 	StreamAction(*ActionStreamRequest, ResourceAncillary_StreamActionServer) error
 	WatchConnectionMetadata(*AncillaryRequest, ResourceAncillary_WatchConnectionMetadataServer) error
+	WatchScopeValues(*AncillaryRequest, ResourceAncillary_WatchScopeValuesServer) error
 }
 
 // UnimplementedResourceAncillaryServer should be embedded to have forward compatible implementations.
@@ -173,6 +208,9 @@ func (UnimplementedResourceAncillaryServer) StreamAction(*ActionStreamRequest, R
 }
 func (UnimplementedResourceAncillaryServer) WatchConnectionMetadata(*AncillaryRequest, ResourceAncillary_WatchConnectionMetadataServer) error {
 	return status.Errorf(codes.Unimplemented, "method WatchConnectionMetadata not implemented")
+}
+func (UnimplementedResourceAncillaryServer) WatchScopeValues(*AncillaryRequest, ResourceAncillary_WatchScopeValuesServer) error {
+	return status.Errorf(codes.Unimplemented, "method WatchScopeValues not implemented")
 }
 
 // UnsafeResourceAncillaryServer may be embedded to opt out of forward compatibility for this service.
@@ -267,6 +305,27 @@ func (x *resourceAncillaryWatchConnectionMetadataServer) Send(m *ConnectionStrea
 	return x.ServerStream.SendMsg(m)
 }
 
+func _ResourceAncillary_WatchScopeValues_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(AncillaryRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(ResourceAncillaryServer).WatchScopeValues(m, &resourceAncillaryWatchScopeValuesServer{stream})
+}
+
+type ResourceAncillary_WatchScopeValuesServer interface {
+	Send(*ScopeValuesStreamEvent) error
+	grpc.ServerStream
+}
+
+type resourceAncillaryWatchScopeValuesServer struct {
+	grpc.ServerStream
+}
+
+func (x *resourceAncillaryWatchScopeValuesServer) Send(m *ScopeValuesStreamEvent) error {
+	return x.ServerStream.SendMsg(m)
+}
+
 // ResourceAncillary_ServiceDesc is the grpc.ServiceDesc for ResourceAncillary service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -293,6 +352,11 @@ var ResourceAncillary_ServiceDesc = grpc.ServiceDesc{
 		{
 			StreamName:    "WatchConnectionMetadata",
 			Handler:       _ResourceAncillary_WatchConnectionMetadata_Handler,
+			ServerStreams: true,
+		},
+		{
+			StreamName:    "WatchScopeValues",
+			Handler:       _ResourceAncillary_WatchScopeValues_Handler,
 			ServerStreams: true,
 		},
 	},

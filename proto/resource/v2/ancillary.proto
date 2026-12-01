@@ -14,6 +14,8 @@ import "proto/resource/v2/domain.proto";
 // watchConnectionMetadata carries no input and streams event JSON, preserving
 // explicit null entry values. ConnectionStreamEvent.connections_json carries
 // the complete metadata event for WatchConnectionMetadata.
+// watchScopeValues uses route/type like scopeValues and streams
+// ScopeValuesStreamEvent: a signal that the values changed, never the values.
 // Results correspond respectively to health/events/resolved/document/
 // relationships/schema_binding; presentation and connection results use json.
 // OptionalHealth with absent health represents unavailable health, not success
@@ -171,9 +173,16 @@ message ConnectionStreamEvent {
   bytes connections_json = 2;
 }
 
+// ScopeValuesStreamEvent says the values of the watched scope dimension
+// changed. It carries no values; the receiver reads scopeValues again.
+message ScopeValuesStreamEvent {
+  uint32 version = 1;
+}
+
 service ResourceAncillary {
  rpc Call(AncillaryRequest) returns (AncillaryResponse);
  rpc WatchConnections(AncillaryRequest) returns (stream ConnectionStreamEvent);
  rpc StreamAction(ActionStreamRequest) returns (stream ActionStreamEvent);
  rpc WatchConnectionMetadata(AncillaryRequest) returns (stream ConnectionStreamEvent);
+ rpc WatchScopeValues(AncillaryRequest) returns (stream ScopeValuesStreamEvent);
 }
