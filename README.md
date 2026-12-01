@@ -179,6 +179,14 @@ replaces the whole `settings.Overrides` table (connection ID, then setting ID), 
 longer fits its setting is ignored and logged by setting ID. The flag is field 13 of the `Setting` message:
 older readers skip it, and a setting from an older plugin is not overridable.
 
+On the wire the table is `SettingsValues.overrides` (field 2) of a `CommitSettings` proposal, with `values` empty,
+and the plugin echoes its normalized table as the prepared reply. `Client.CommitOverrides` sends it, passes the
+echo to `persist`, then acknowledges; the plugin publishes only then, and a failing `persist` keeps the old table.
+A table replaces the old one whole, so a connection left out loses its overrides. A reply without a table comes
+from an SDK before v0.28.0: the client aborts without calling `persist` and returns `ErrOverridesUnsupported`.
+A proposal without field 2 is a plugin-level commit and never touches the table. A `Reader` from `ForConnection`
+reads the current table on every call, so it sees later commits.
+
 ## Application state and workspace isolation
 
 The SDK resolves all owned plugin configuration and capability stores through
