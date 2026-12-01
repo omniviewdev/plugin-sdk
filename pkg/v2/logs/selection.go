@@ -1,5 +1,10 @@
 package logsv2
 
+import (
+	"slices"
+	"strings"
+)
+
 // MaxSelectionRefs bounds Include plus Exclude of one selection.
 const MaxSelectionRefs = 5000
 
@@ -54,23 +59,86 @@ type matcher struct {
 }
 
 // foldNeedle prepares a text to be matched.
-func foldNeedle(s string) string { return s }
+func foldNeedle(s string) string { return strings.ToLower(s) }
 
 // searchText is the text a source is searched in: its label, id and dimension values,
-// folded.
-func searchText(src *LogSource) string { return "" }
+// folded, with a separator between them so that a needle does not match across two fields.
+func searchText(src *LogSource) string {
+	var b strings.Builder
+	b.WriteString(src.Label)
+	b.WriteByte(0)
+	b.WriteString(src.ID)
+	for _, v := range src.Labels {
+		b.WriteByte(0)
+		b.WriteString(v)
+	}
+	return strings.ToLower(b.String())
+}
 
 // matchText reports whether text, from searchText, holds needle, from foldNeedle.
-func matchText(text, needle string) bool { return false }
+func matchText(text, needle string) bool { return strings.Contains(text, needle) }
 
 // matchWhere reports whether labels satisfy every filter.
-func matchWhere(labels map[string]string, where []DimensionFilter) bool { return false }
+func matchWhere(labels map[string]string, where []DimensionFilter) bool {
+	for i := range where {
+		if !matchFilter(labels, &where[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func matchFilter(labels map[string]string, f *DimensionFilter) bool {
+	value, has := labels[f.Key]
+	listed := has && slices.Contains(f.Values, value)
+	return listed != f.Not
+}
 
 // compileSelection prepares a selection for matching, and refuses one that is too large.
-func compileSelection(sel SourceSelection) (*matcher, error) { return &matcher{}, nil }
+func compileSelection(sel SourceSelection) (*matcher, error) {
+	if len(sel.Include)+len(sel.Exclude) > MaxSelectionRefs {
+		return nil, resourceError("RESOURCE_LIMIT", "A selection names too many sources.")
+	}
+	m := &matcher{
+		rules:   make([]compiledRule, len(sel.Rules)),
+		include: make(map[SourceRef]struct{}, len(sel.Include)),
+		exclude: make(map[SourceRef]struct{}, len(sel.Exclude)),
+	}
+	for i, r := range sel.Rules {
+		m.rules[i] = compiledRule{defaultsOnly: r.DefaultsOnly, needle: foldNeedle(r.Text), where: r.Where}
+	}
+	for _, ref := range sel.Include {
+		m.include[ref] = struct{}{}
+	}
+	for _, ref := range sel.Exclude {
+		m.exclude[ref] = struct{}{}
+	}
+	return m, nil
+}
+
+// matches reports whether the source satisfies every part of the rule.
+func (r *compiledRule) matches(src *LogSource, text string) bool {
+	return (!r.defaultsOnly || src.Default) && matchText(text, r.needle) && matchWhere(src.Labels, r.where)
+}
 
 // selected reports whether the selection covers the source.
-func (m *matcher) selected(ref SourceRef, src *LogSource, text string) bool { return false }
+func (m *matcher) selected(ref SourceRef, src *LogSource, text string) bool {
+	if _, excluded := m.exclude[ref]; excluded {
+		return false
+	}
+	if _, included := m.include[ref]; included {
+		return true
+	}
+	for i := range m.rules {
+		if m.rules[i].matches(src, text) {
+			return true
+		}
+	}
+	return false
+}
 
 // pinned reports whether the selection includes the source.
-func (m *matcher) pinned(ref SourceRef) bool { return false }
+func (m *matcher) pinned(ref SourceRef) bool {
+	_, included := m.include[ref]
+	return included
+}
