@@ -16,6 +16,10 @@ const (
 	ReconnectInitialDelay = time.Second
 	// ReconnectMaxDelay is the longest backoff.
 	ReconnectMaxDelay = 30 * time.Second
+	// MaxAttemptsWithoutFollow is how many attempts a session that does not follow gives a source
+	// that keeps failing with a transient error before it fails the source; a session that follows
+	// retries for as long as the source is selected.
+	MaxAttemptsWithoutFollow = 5
 	// ResumeMaxLines and ResumeMaxBytes bound a resume: the lines a resumed source may be
 	// asked for, and the lines and bytes that are dropped to find the point where it stopped.
 	ResumeMaxLines = 1000

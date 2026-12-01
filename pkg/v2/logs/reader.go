@@ -509,15 +509,26 @@ func (s *scheduler) onDone(m msgDone) {
 		if permanent {
 			s.failSource(e, code, m.err)
 		} else {
-			s.reconnect(e, code, m.r)
+			s.reconnect(e, code, m.err, m.r)
 		}
 	}
 	s.reconcile()
 }
 
 // failSource ends a source for good: it keeps no slot and is not tried again, unless it is
-// pinned anew.
+// pinned anew. A permanent failure counts in the run that holds the breaker.
 func (s *scheduler) failSource(e *entry, code string, err error) {
+	s.markFailed(e, code, err)
+	if code == s.permClass {
+		s.permRun++
+	} else {
+		s.permClass, s.permRun = code, 1
+	}
+}
+
+// markFailed puts a source in the failed state with its class and message, and writes the line
+// that says so.
+func (s *scheduler) markFailed(e *entry, code string, err error) {
 	s.freeSlot(e)
 	s.failSeq++
 	e.failCode, e.failMsg, e.failSeq = code, publicMessage(code, err), s.failSeq
@@ -529,20 +540,21 @@ func (s *scheduler) failSource(e *entry, code string, err error) {
 		text += ": " + e.failMsg
 	}
 	s.systemLine(e, LogLevelError, text)
-	if code == s.permClass {
-		s.permRun++
-	} else {
-		s.permClass, s.permRun = code, 1
-	}
 }
 
-// reconnect keeps a source's slot and opens its stream again after a backoff.
-func (s *scheduler) reconnect(e *entry, code string, r *reader) {
+// reconnect keeps a source's slot and opens its stream again after a backoff. A session that does
+// not follow gives it MaxAttemptsWithoutFollow attempts, and then fails it, so that the session
+// can complete; that failure is not a run of permanent ones, and does not hold the breaker.
+func (s *scheduler) reconnect(e *entry, code string, err error, r *reader) {
 	now := s.clock.Now()
 	if !r.openedAt.IsZero() && now.Sub(r.openedAt) >= StableAfter {
 		e.attempts = 0
 	}
 	e.attempts++
+	if !s.options.Follow && e.attempts >= MaxAttemptsWithoutFollow {
+		s.markFailed(e, code, err)
+		return
+	}
 	s.transient = code
 	e.retryAt = now.Add(s.backoff(e.attempts))
 	s.setState(e, StateReconnecting)
