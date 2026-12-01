@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"io"
 	"slices"
 	"strings"
 	"sync"
@@ -10,7 +11,9 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protowire"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -558,6 +561,58 @@ func TestScopeValuesWatchHostAdmitsOnlyConformingEvents(t *testing.T) {
 			)
 			if got := resourcev2.ErrorCode(err); got != "UNSUPPORTED" {
 				t.Fatalf("watch answered %s: %v", got, err)
+			}
+		})
+	}
+}
+
+// endedStreamConn is a connection whose server ended every stream before the
+// request could be sent, as a server does that has no such method: gRPC reports
+// io.EOF from the send and keeps the status for the first receive.
+type endedStreamConn struct {
+	grpc.ClientConnInterface
+
+	status error
+}
+
+func (c endedStreamConn) NewStream(
+	context.Context,
+	*grpc.StreamDesc,
+	string,
+	...grpc.CallOption,
+) (grpc.ClientStream, error) {
+	return endedStream{status: c.status}, nil
+}
+
+type endedStream struct {
+	grpc.ClientStream
+
+	status error
+}
+
+func (endedStream) SendMsg(any) error { return io.EOF }
+
+func (endedStream) CloseSend() error { return nil }
+
+func (s endedStream) RecvMsg(any) error { return s.status }
+
+func TestScopeValuesWatchReportsTheStatusOfAStreamTheServerEndedFirst(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status error
+		want   string
+	}{
+		{"no such method", status.Error(codes.Unimplemented, "unknown method WatchScopeValues"), "UNSUPPORTED"},
+		{"a classified refusal", legacyWire(t, "RESET_REQUIRED", codes.FailedPrecondition), "RESET_REQUIRED"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := NewClient(endedStreamConn{status: tc.status})
+			err := c.WatchScopeValues(
+				context.Background(), resourcev2.AccessRoute{Connection: "explicit"}, "zones",
+				func() { t.Error("an ended stream signalled") },
+			)
+			if got := resourcev2.ErrorCode(err); got != tc.want {
+				t.Fatalf("watch answered %s, want %s: %v", got, tc.want, err)
 			}
 		})
 	}
