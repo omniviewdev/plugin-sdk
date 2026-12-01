@@ -107,7 +107,7 @@ func TestANewInstanceOfAStreamingSourceWaitsForItsReaderThenOpensAfterASystemLin
 	}
 	next := r.waitStreams("s", 2)
 	next.Feed(timestamped(2, 0, "from the new instance"))
-	r.waitPending(2)
+	r.waitPending(1) // the old line and the marker went with the event that the restart caused
 	r.advance(BatchDelay)
 	r.waitLines("s", 3)
 

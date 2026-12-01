@@ -209,7 +209,7 @@ func (s *scheduler) onChunk(m msgChunk) {
 	}
 }
 
-// onDone handles a reader that has returned: its slot is free.
+// onDone handles a reader that has returned.
 func (s *scheduler) onDone(m msgDone) {
 	e := m.r.e
 	if e.run != m.r {
@@ -223,9 +223,35 @@ func (s *scheduler) onDone(m msgDone) {
 		s.reconcile()
 		return
 	}
-	s.freeSlot(e)
-	s.setState(e, StateEnded)
+	switch {
+	case errors.Is(m.err, ErrSourceNotReady):
+		s.freeSlot(e)
+		s.setState(e, StatePending)
+	case e.src.Instance != "" && e.src.Instance != m.r.instance:
+		// The source has a new instance: it opens from its start, in the slot it holds.
+		s.restart(e)
+	default:
+		s.freeSlot(e)
+		if e.src.Instance == "" {
+			s.setState(e, StatePending)
+		} else {
+			s.setState(e, StateEnded)
+		}
+	}
 	s.reconcile()
+}
+
+// restart opens the new instance of a source after the reader of the old one has returned.
+// A system line, with the plugin's reason when it gave one, comes before the new lines.
+func (s *scheduler) restart(e *entry) {
+	text := "restarted"
+	if e.restartReason != "" {
+		text += ": " + e.restartReason
+	}
+	e.restartReason = ""
+	s.systemLine(e, LogLevelWarn, text)
+	s.setState(e, StateConnecting)
+	s.startReader(e)
 }
 
 // stopReaders tells every reader to stop.
