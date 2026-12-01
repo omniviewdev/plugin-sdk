@@ -198,3 +198,25 @@ func TestASessionThatDoesNotFollowFlagsEveryLineAsReplayAndIsCaughtUpAtTheEnd(t 
 		t.Fatal("a finite stream was counted")
 	}
 }
+
+// A source that is stopped while its replay is still coming has no more of it to deliver: it
+// is caught up when it stops, and not again when it resumes.
+func TestASourceStoppedInTheMiddleOfItsReplayIsCaughtUpWhenItStops(t *testing.T) {
+	r := newRig(t, []LogSource{src("a", 1), src("b", 2)}, withReplayCount())
+	r.kind.count = func(OpenRequest) (int64, error) { return 5, nil }
+	r.start(withLimit(2), withReplayMarkers())
+	r.waitState("b", StateStreaming)
+	b := r.waitStreams("b", 1)
+	r.deliver("b", b, lineAt(1, 0, "r1"), lineAt(2, 0, "r2"))
+	r.updateSelection(DefaultSelection(), 1) // b is the lowest-ordered: it is stopped in its replay
+	r.waitClosed(b)
+	r.updateSelection(DefaultSelection(), 2) // it gets a slot again and resumes, with no replay
+	b2 := r.waitStreams("b", 2)
+	r.deliver("b", b2, lineAt(3, 0, "live"))
+	if got := caughtUpEvents(r, "b"); got != 1 {
+		t.Fatalf("%d caught-up events for b; lines %q, replay flags %v", got, r.rec.texts("b"), replayFlags(r, "b"))
+	}
+	if got, want := replayFlags(r, "b"), []bool{true, true, false}; !slices.Equal(got, want) {
+		t.Fatalf("flags %v, want %v", got, want)
+	}
+}
