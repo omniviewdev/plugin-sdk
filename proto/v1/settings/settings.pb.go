@@ -234,8 +234,10 @@ type Setting struct {
 	Sensitive       *bool `protobuf:"varint,10,opt,name=sensitive,proto3,oneof" json:"sensitive,omitempty"`
 	RequiresRestart bool  `protobuf:"varint,11,opt,name=requires_restart,json=requiresRestart,proto3" json:"requires_restart,omitempty"`
 	PendingRestart  bool  `protobuf:"varint,12,opt,name=pending_restart,json=pendingRestart,proto3" json:"pending_restart,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// A connection may hold its own value. Never set for sensitive, password or restart settings.
+	ConnectionOverridable bool `protobuf:"varint,13,opt,name=connection_overridable,json=connectionOverridable,proto3" json:"connection_overridable,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *Setting) Reset() {
@@ -348,6 +350,13 @@ func (x *Setting) GetRequiresRestart() bool {
 func (x *Setting) GetPendingRestart() bool {
 	if x != nil {
 		return x.PendingRestart
+	}
+	return false
+}
+
+func (x *Setting) GetConnectionOverridable() bool {
+	if x != nil {
+		return x.ConnectionOverridable
 	}
 	return false
 }
@@ -1186,7 +1195,7 @@ const file_proto_v1_settings_settings_proto_rawDesc = "" +
 	"\bsettings\x18\x05 \x03(\v28.omniview.sdk.settings.v1.SettingsCategory.SettingsEntryR\bsettings\x1a^\n" +
 	"\rSettingsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x127\n" +
-	"\x05value\x18\x02 \x01(\v2!.omniview.sdk.settings.v1.SettingR\x05value:\x028\x01\"\xba\x04\n" +
+	"\x05value\x18\x02 \x01(\v2!.omniview.sdk.settings.v1.SettingR\x05value:\x028\x01\"\xf1\x04\n" +
 	"\aSetting\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12 \n" +
@@ -1200,7 +1209,8 @@ const file_proto_v1_settings_settings_proto_rawDesc = "" +
 	"\tsensitive\x18\n" +
 	" \x01(\bH\x01R\tsensitive\x88\x01\x01\x12)\n" +
 	"\x10requires_restart\x18\v \x01(\bR\x0frequiresRestart\x12'\n" +
-	"\x0fpending_restart\x18\f \x01(\bR\x0ependingRestartB\x11\n" +
+	"\x0fpending_restart\x18\f \x01(\bR\x0ependingRestart\x125\n" +
+	"\x16connection_overridable\x18\r \x01(\bR\x15connectionOverridableB\x11\n" +
 	"\x0f_file_selectionB\f\n" +
 	"\n" +
 	"_sensitive\"s\n" +

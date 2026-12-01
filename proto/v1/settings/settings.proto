@@ -41,6 +41,8 @@ message Setting {
   optional bool sensitive = 10;
   bool requires_restart = 11;
   bool pending_restart = 12;
+  // A connection may hold its own value. Never set for sensitive, password or restart settings.
+  bool connection_overridable = 13;
 }
 
 message SettingOption {

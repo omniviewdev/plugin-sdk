@@ -41,6 +41,13 @@ type Setting struct {
 	RequiresRestart bool `json:"requiresRestart"`
 	// PendingRestart is host snapshot projection, not provider-owned state.
 	PendingRestart bool `json:"pendingRestart"`
+	// ConnectionOverridable lets each connection hold its own value. Read it with ForConnection.
+	ConnectionOverridable bool `json:"connectionOverridable"`
+}
+
+// Overridable is the flag, except that Sensitive, Password and RequiresRestart settings never qualify.
+func (s *Setting) Overridable() bool {
+	return s.ConnectionOverridable && !s.Sensitive && s.Type != Password && !s.RequiresRestart
 }
 
 // clone returns a copy of the Setting with deep-copied mutable fields.
@@ -151,7 +158,7 @@ func (s *Setting) ResetValue() {
 }
 
 // NormalizeValue converts supported JSON and typed values to the setting's canonical shape.
-// It does not invoke custom validation or mutate the setting.
+// It does not invoke custom validation or mutate the setting. The result shares no map or slice with value.
 func (s *Setting) NormalizeValue(value any) (any, error) {
 	schema := s.Default
 	if schema == nil {
@@ -164,7 +171,7 @@ func (s *Setting) NormalizeValue(value any) (any, error) {
 	if kind == Select || kind == "" {
 		kind = scalarKind(schema, kind)
 		if kind == "" {
-			return CloneValue(value), nil
+			return detach(value), nil
 		}
 	}
 	return normalizeScalar(kind, value)
