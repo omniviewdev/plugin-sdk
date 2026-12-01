@@ -286,7 +286,6 @@ func TestAClientTellsTheHostThatItsStreamBroke(t *testing.T) {
 type fakeProvider struct {
 	Provider
 	mu       sync.Mutex
-	session  *Session
 	create   func(CreateSessionOptions) (*Session, error)
 	closed   []string
 	closeErr error

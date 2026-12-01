@@ -6,7 +6,6 @@ import (
 	"io"
 	"runtime"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -246,7 +245,7 @@ type recLine struct {
 
 // recorder consumes the output of a manager and checks the invariants of the wire as it goes.
 type recorder struct {
-	t       *testing.T
+	t       testing.TB
 	sig     *signal
 	mu      sync.Mutex
 	frames  []StreamOutput
@@ -257,7 +256,7 @@ type recorder struct {
 	batches int
 }
 
-func newRecorder(t *testing.T, sig *signal) *recorder {
+func newRecorder(t testing.TB, sig *signal) *recorder {
 	return &recorder{t: t, sig: sig, table: map[uint32]SourceEntry{}, state: map[string]SourceInfo{}}
 }
 
@@ -346,12 +345,6 @@ func (r *recorder) eventsOf(t EventType) []Event {
 	return out
 }
 
-func (r *recorder) allEvents() []Event {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return slices.Clone(r.events)
-}
-
 func (r *recorder) batchCount() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -360,7 +353,7 @@ func (r *recorder) batchCount() int {
 
 // rig mounts a real manager on a fake clock with a recording consumer of its output.
 type rig struct {
-	t      *testing.T
+	t      testing.TB
 	sig    *signal
 	clock  *timeutil.FakeClock
 	m      *Manager
@@ -418,7 +411,7 @@ func src(id string, rank int64, mods ...func(*LogSource)) LogSource {
 func withInstance(v string) func(*LogSource) { return func(s *LogSource) { s.Instance = v } }
 func notDefault(s *LogSource)                { s.Default = false }
 
-func newRig(t *testing.T, sources []LogSource, opts ...rigOption) *rig {
+func newRig(t testing.TB, sources []LogSource, opts ...rigOption) *rig {
 	t.Helper()
 	cfg := rigConfig{}
 	for _, o := range opts {
@@ -796,8 +789,6 @@ func timestamped(sec int, nanos int, text string) string {
 func micros(sec int, nanos int) int64 {
 	return time.Date(2026, 1, 1, 0, 0, sec, nanos, time.UTC).UnixMicro()
 }
-
-func joinLines(lines []string) string { return strings.Join(lines, "|") }
 
 // fakeLease is the connection registry of the tests: it leases a connection for the length
 // of a call and lets the test retire it.

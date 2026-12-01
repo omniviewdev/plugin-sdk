@@ -1,7 +1,6 @@
 package logsv2
 
 import (
-	"context"
 	"errors"
 	"io"
 
@@ -32,8 +31,3 @@ func classify(err error) (code string, permanent bool) {
 
 // isCleanEnd reports whether a reader's result is the end of its stream.
 func isCleanEnd(err error) bool { return err == nil || errors.Is(err, io.EOF) }
-
-// isCancellation reports whether an error is only the end of a context.
-func isCancellation(err error) bool {
-	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
-}

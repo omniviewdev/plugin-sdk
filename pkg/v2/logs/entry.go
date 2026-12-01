@@ -46,7 +46,6 @@ type entry struct {
 	delivered      int64
 	everOpened     bool
 	openedInstance string
-	openedAt       time.Time
 
 	// retry state of a source that reconnects.
 	attempts int
