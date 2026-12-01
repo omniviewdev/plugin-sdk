@@ -117,6 +117,7 @@ func (s *scheduler) assignSlot(e *entry) {
 // freeSlot takes a slot back from a source whose reader has returned.
 func (s *scheduler) freeSlot(e *entry) {
 	e.slot = false
+	e.retryAt = time.Time{}
 	delete(s.holders, e)
 }
 
@@ -159,6 +160,32 @@ func (s *scheduler) drainStarts() {
 	}
 }
 
-func (s *scheduler) slotDeadline() (time.Time, bool) { return time.Time{}, false }
+// slotDeadline is when the next source that reconnects is due.
+func (s *scheduler) slotDeadline() (time.Time, bool) {
+	var at time.Time
+	have := false
+	for e := range s.holders {
+		if e.state == StateReconnecting && !e.retryAt.IsZero() && (!have || e.retryAt.Before(at)) {
+			at, have = e.retryAt, true
+		}
+	}
+	return at, have
+}
 
-func (s *scheduler) onSlotTimer(time.Time) {}
+// onSlotTimer opens again the sources whose backoff is over.
+func (s *scheduler) onSlotTimer(now time.Time) {
+	var due []*entry
+	for e := range s.holders {
+		if e.state == StateReconnecting && !e.retryAt.IsZero() && !e.retryAt.After(now) {
+			due = append(due, e)
+		}
+	}
+	slices.SortFunc(due, func(a, b *entry) int {
+		return compareStreamingOrder(a.pinned, a.src.Rank, a.ref, b.pinned, b.src.Rank, b.ref)
+	})
+	for _, e := range due {
+		e.retryAt = time.Time{}
+		s.setState(e, StateConnecting)
+		s.startReader(e)
+	}
+}

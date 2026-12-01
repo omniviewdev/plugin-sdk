@@ -118,8 +118,10 @@ func TestBackoffDoublesFromOneSecondToThirtyWithNoAttemptCap(t *testing.T) {
 		}
 		r.advance(delay)
 	}
-	if r.state("a") != StateReconnecting {
-		t.Fatalf("a is %v after %d attempts, want reconnecting", r.state("a"), len(want))
+	r.waitOpens("a", len(want)+1)
+	r.waitRetry("a")
+	if got := r.state("a"); got != StateReconnecting {
+		t.Fatalf("a is %v after %d attempts, want reconnecting", got, len(want)+1)
 	}
 }
 

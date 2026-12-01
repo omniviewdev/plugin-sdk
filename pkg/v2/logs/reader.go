@@ -6,6 +6,9 @@ import (
 	"errors"
 	"io"
 	"time"
+	"unicode/utf8"
+
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 const (
@@ -25,6 +28,8 @@ type reader struct {
 	cancel   context.CancelFunc
 	kind     SourceKind
 	req      OpenRequest
+	// openedAt is when the stream opened, on the scheduler's clock; zero until it did.
+	openedAt time.Time
 }
 
 // rawLine is a line a reader read.
@@ -188,7 +193,11 @@ func (s *scheduler) onOpened(r *reader) {
 	e := r.e
 	e.everOpened = true
 	e.openedInstance = r.instance
+	r.openedAt = s.clock.Now()
+	// A source that opens ends the run of failures and the reconnection of everything else.
+	s.permClass, s.permRun, s.transient = "", 0, ""
 	s.setState(e, StateStreaming)
+	s.reconcile()
 }
 
 // onChunk adds the lines a reader read to the batch, and moves the source's resume point.
@@ -224,21 +233,87 @@ func (s *scheduler) onDone(m msgDone) {
 		return
 	}
 	switch {
-	case errors.Is(m.err, ErrSourceNotReady):
-		s.freeSlot(e)
-		s.setState(e, StatePending)
 	case e.src.Instance != "" && e.src.Instance != m.r.instance:
 		// The source has a new instance: it opens from its start, in the slot it holds.
 		s.restart(e)
-	default:
+	case errors.Is(m.err, ErrSourceNotReady):
+		s.freeSlot(e)
+		s.setState(e, StatePending)
+	case isCleanEnd(m.err):
 		s.freeSlot(e)
 		if e.src.Instance == "" {
 			s.setState(e, StatePending)
 		} else {
 			s.setState(e, StateEnded)
 		}
+	default:
+		code, permanent := classify(m.err)
+		if permanent {
+			s.failSource(e, code, m.err)
+		} else {
+			s.reconnect(e, code, m.r)
+		}
 	}
 	s.reconcile()
+}
+
+// failSource ends a source for good: it keeps no slot and is not tried again, unless it is
+// pinned anew.
+func (s *scheduler) failSource(e *entry, code string, err error) {
+	s.freeSlot(e)
+	s.failSeq++
+	e.failCode, e.failMsg, e.failSeq = code, publicMessage(code, err), s.failSeq
+	s.failed[e] = struct{}{}
+	e.attempts = 0
+	s.setState(e, StateFailed)
+	text := "failed: " + code
+	if e.failMsg != "" {
+		text += ": " + e.failMsg
+	}
+	s.systemLine(e, LogLevelError, text)
+	if code == s.permClass {
+		s.permRun++
+	} else {
+		s.permClass, s.permRun = code, 1
+	}
+}
+
+// reconnect keeps a source's slot and opens its stream again after a backoff.
+func (s *scheduler) reconnect(e *entry, code string, r *reader) {
+	now := s.clock.Now()
+	if !r.openedAt.IsZero() && now.Sub(r.openedAt) >= StableAfter {
+		e.attempts = 0
+	}
+	e.attempts++
+	s.transient = code
+	e.retryAt = now.Add(s.backoff(e.attempts))
+	s.setState(e, StateReconnecting)
+}
+
+// backoff is the delay before the nth try: one second doubling to thirty, spread by the jitter.
+func (s *scheduler) backoff(attempts int) time.Duration {
+	d := min(ReconnectInitialDelay<<min(attempts-1, 5), ReconnectMaxDelay)
+	return min(max(s.jitter(d), ReconnectInitialDelay), ReconnectMaxDelay)
+}
+
+// publicMessage is the text a failed source shows: the plugin's own when its error carries
+// one, which is public by contract, and otherwise one of the class. It never carries the
+// text of a native error.
+func publicMessage(code string, err error) string {
+	var op *resourcev2.ResourceOperationError
+	if errors.As(err, &op) && op != nil && op.Message != "" && len(op.Message) <= 256 &&
+		utf8.ValidString(op.Message) && resourcev2.IsErrorCode(op.Code) {
+		return op.Message
+	}
+	switch code {
+	case "FORBIDDEN", "PERMISSION_DENIED", "UNAUTHORIZED":
+		return "Access to the logs of the source was denied."
+	case "NOT_FOUND":
+		return "The source was not found."
+	case "UNSUPPORTED":
+		return "Logs are not supported for this source."
+	}
+	return "The logs of the source could not be read."
 }
 
 // restart opens the new instance of a source after the reader of the old one has returned.
