@@ -226,7 +226,9 @@ func TestPreviousAsksForThePreviousInstanceAndMarksItsLines(t *testing.T) {
 	}
 }
 
-func TestASourceThatJoinsAfterTheStartWritesAJoinedLine(t *testing.T) {
+// The viewer writes the marker of a source that starts late itself, because it knows the replay
+// block; the SDK writes none.
+func TestASourceThatStartsAfterTheStartWritesNoLineOfItsOwn(t *testing.T) {
 	r := newRig(t, []LogSource{src("a", 1), src("b", 2)})
 	r.start(withLimit(1))
 	r.waitState("a", StateStreaming)
@@ -236,10 +238,10 @@ func TestASourceThatJoinsAfterTheStartWritesAJoinedLine(t *testing.T) {
 	r.waitState("b", StateStreaming)
 	b := r.waitStreams("b", 1)
 	r.deliver("b", b, "b's line")
-	if got, want := r.rec.texts("b"), []string{"joined", "b's line"}; !slices.Equal(got, want) {
+	if got, want := r.rec.texts("b"), []string{"b's line"}; !slices.Equal(got, want) {
 		t.Fatalf("b's lines %q, want %q", got, want)
 	}
 	if got := r.rec.texts("a"); len(got) != 1 {
-		t.Fatalf("a was there at the start and writes no joined line: %q", got)
+		t.Fatalf("a's lines %q", got)
 	}
 }
