@@ -73,3 +73,17 @@ func TestToProtoSettingClampsConnectionOverridable(t *testing.T) {
 		assert.False(t, wire(s).GetConnectionOverridable(), "%+v", s)
 	}
 }
+
+func TestFromProtoSettingClampsConnectionOverridable(t *testing.T) {
+	flagged := func(change func(*settingspb.Setting)) bool {
+		wire := ToProtoSetting(pkgsettings.Setting{})
+		wire.ConnectionOverridable = true // whatever the sender says
+		change(wire)
+		return FromProtoSetting(wire).ConnectionOverridable
+	}
+	assert.True(t, flagged(func(*settingspb.Setting) {}))
+	assert.False(t, flagged(func(w *settingspb.Setting) { w.Sensitive = proto.Bool(true) }))
+	assert.False(t, flagged(func(w *settingspb.Setting) { w.Type = settingspb.SettingType_SETTING_TYPE_PASSWORD }))
+	assert.False(t, flagged(func(w *settingspb.Setting) { w.RequiresRestart = true }))
+	assert.False(t, flagged(func(w *settingspb.Setting) { w.Sensitive = nil }), "unclassified")
+}

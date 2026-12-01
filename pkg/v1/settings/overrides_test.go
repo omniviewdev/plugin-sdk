@@ -2,6 +2,7 @@ package settings_test
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -21,6 +23,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/settings"
 	settingspb "github.com/omniviewdev/plugin-sdk/proto/v1/settings"
 	base "github.com/omniviewdev/plugin-sdk/settings"
+	"github.com/omniviewdev/plugin-sdk/settings/settingstest"
 )
 
 // overridable is a plugin provider with two settings that connections may override and one they may not.
@@ -76,14 +79,15 @@ func TestCommitOverridesRefusesAWholeTableBeforePersisting(t *testing.T) {
 	_, err := client.CommitOverrides(t.Context(), base.Overrides{"c1": {"image": "kept"}}, nil)
 	require.NoError(t, err)
 	tooMany := base.Overrides{}
-	for i := range 1025 {
+	for i := range base.MaxOverrideConnections + 1 {
 		tooMany[strconv.Itoa(i)] = nil
 	}
 	for name, table := range map[string]base.Overrides{
 		"not overridable": {"c1": {"image": "new"}, "c2": {"plain": "x"}},
 		"unknown setting": {"c1": {"image": "new"}, "c2": {"nope": "x"}},
 		"wrong type":      {"c1": {"image": "new"}, "c2": {"count": "x"}},
-		"long connection": {"c1": {"image": "new"}, strings.Repeat("c", 257): {"image": "x"}},
+		"long connection": {"c1": {"image": "new"}, strings.Repeat("c", base.MaxConnectionIDBytes+1): {"image": "x"}},
+		"too large":       {"c1": {"image": strings.Repeat("x", base.MaxOverridesBytes)}},
 		"too many":        tooMany,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -95,18 +99,6 @@ func TestCommitOverridesRefusesAWholeTableBeforePersisting(t *testing.T) {
 			require.Equal(t, "kept", image(provider, "c1"), "no entry of a refused table is applied")
 		})
 	}
-}
-
-func TestCommitOverridesReportsDurableDisconnectAsUncertainSuccess(t *testing.T) {
-	client, _ := commitClient(t, &disconnectCommitServer{})
-	persisted := false
-	result, err := client.CommitOverrides(t.Context(), base.Overrides{"c1": {"image": "a"}}, func(base.Overrides) error {
-		persisted = true
-		return nil
-	})
-	require.NoError(t, err)
-	require.True(t, persisted)
-	require.Equal(t, base.CommitResult{Committed: true, Uncertain: true}, result)
 }
 
 // oldPlugin is a v0.27.0 plugin: its parser skips field 2 of SettingsValues, so the real server code sees a
@@ -209,9 +201,17 @@ func TestServerRefusesTablesItCannotCommit(t *testing.T) {
 	require.Equal(t, codes.InvalidArgument, status.Code(err), "values and a table in one proposal")
 	require.Equal(t, "base", image(provider, "c1"))
 
-	client, _ := commitClient(t, &settings.SettingsPluginServer{Impl: struct{ settings.Provider }{wrapper}})
-	_, err = client.CommitOverrides(t.Context(), base.Overrides{}, nil)
-	require.Equal(t, codes.FailedPrecondition, status.Code(err), "a provider that holds no table")
+	for name, impl := range map[string]settings.Provider{
+		"no commit method":   struct{ settings.Provider }{wrapper},
+		"base without table": settings.NewProviderWrapper(&settingstest.StubProvider{}),
+	} {
+		client, _ := commitClient(t, &settings.SettingsPluginServer{Impl: impl})
+		_, err = client.CommitOverrides(t.Context(), base.Overrides{}, func(base.Overrides) error {
+			t.Error("persisted for a plugin that cannot hold a table")
+			return nil
+		})
+		require.ErrorIs(t, err, settings.ErrOverridesUnsupported, name)
+	}
 }
 
 func TestTableFieldIsUnknownToV027Parsers(t *testing.T) {
@@ -235,4 +235,212 @@ func TestTableFieldIsUnknownToV027Parsers(t *testing.T) {
 	require.NoError(t, proto.Unmarshal(wire, old))
 	require.Zero(t, old.Get(old.Descriptor().Fields().ByName("values")).Map().Len())
 	require.Equal(t, wire, []byte(old.GetUnknown()), "v0.27.0 keeps the table as unknown field 2 and reads no value")
+}
+
+// namedFields lists the fields a refused CommitOverrides names, in the order the plugin named them.
+func namedFields(t *testing.T, err error) []string {
+	t.Helper()
+	require.Equal(t, codes.InvalidArgument, status.Code(err))
+	var fields []string
+	for _, detail := range status.Convert(err).Details() {
+		bad, ok := detail.(*errdetails.BadRequest)
+		require.True(t, ok)
+		for _, v := range bad.GetFieldViolations() {
+			fields = append(fields, v.GetField())
+		}
+	}
+	return fields
+}
+
+// dropNamed is what a host does with a refusal: it removes exactly the entries the refusal names.
+func dropNamed(table base.Overrides, named []string) {
+	for conn, values := range table {
+		if slices.Contains(named, base.OverrideField(conn, "")) {
+			delete(table, conn)
+			continue
+		}
+		for id := range values {
+			if slices.Contains(named, base.OverrideField(conn, id)) {
+				delete(values, id)
+			}
+		}
+	}
+}
+
+func TestRefusedTableNamesItsOffendersAndTheHostDropsExactlyThose(t *testing.T) {
+	provider := overridable()
+	client, _ := commitClient(t, &settings.SettingsPluginServer{Impl: settings.NewProviderWrapper(provider)})
+	table := base.Overrides{"c-ok": {"image": "fine"}, "": {"image": "x"}}
+	want := []string{base.OverrideField("", "")} // offenders are named in sorted order
+	for i := range 20 {
+		conn := fmt.Sprintf("c%02d", i)
+		table[conn] = map[string]any{"plain": "secret-value"}
+		want = append(want, base.OverrideField(conn, "plain"))
+	}
+	for _, round := range []int{16, 5} { // 21 offenders: 16 are named, then the rest once those are dropped
+		_, err := client.CommitOverrides(t.Context(), table, func(base.Overrides) error {
+			t.Error("persisted a refused table")
+			return nil
+		})
+		named := namedFields(t, err)
+		require.Equal(t, want[:round], named)
+		require.NotContains(t, err.Error(), "secret-value", "a value is never in the error")
+		dropNamed(table, named)
+		want = want[round:]
+	}
+	_, err := client.CommitOverrides(t.Context(), table, nil)
+	require.NoError(t, err)
+	require.Equal(t, "fine", image(provider, "c-ok"), "the entries it did not name were applied")
+}
+
+func TestOverLimitTablesAreRefusedBeforeAnyValueIsDecoded(t *testing.T) {
+	_, wire := commitClient(t, &settings.SettingsPluginServer{Impl: settings.NewProviderWrapper(overridable())})
+	undecodable := &anypb.Any{TypeUrl: "type.googleapis.com/nope", Value: []byte{1}}
+	many := map[string]*settingspb.OverrideValues{}
+	for i := range base.MaxOverrideConnections + 1 {
+		many[strconv.Itoa(i)] = &settingspb.OverrideValues{Values: map[string]*anypb.Any{"image": undecodable}}
+	}
+	huge := &anypb.Any{TypeUrl: "type.googleapis.com/nope", Value: make([]byte, base.MaxOverridesBytes)}
+	for name, tc := range map[string]struct {
+		table  map[string]*settingspb.OverrideValues
+		reason string
+	}{
+		"connections": {many, "over the limit of " + strconv.Itoa(base.MaxOverrideConnections)},
+		"bytes": {
+			map[string]*settingspb.OverrideValues{"c1": {Values: map[string]*anypb.Any{"image": huge}}},
+			"over the limit of " + strconv.Itoa(base.MaxOverridesBytes),
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			stream, err := wire.CommitSettings(t.Context())
+			require.NoError(t, err)
+			require.NoError(t, stream.Send(&settingspb.CommitSettingsRequest{
+				Phase: &settingspb.CommitSettingsRequest_Proposal{Proposal: &settingspb.SettingsValues{
+					Overrides: &settingspb.ConnectionOverrides{Connections: tc.table},
+				}},
+			}))
+			_, err = stream.Recv()
+			require.Equal(t, codes.InvalidArgument, status.Code(err))
+			require.Contains(t, status.Convert(err).Message(), tc.reason)
+		})
+	}
+}
+
+// lossyPlugin runs the real server but loses the host's acknowledgement or the plugin's result.
+type lossyPlugin struct {
+	settingspb.UnimplementedSettingsPluginServer
+	real                *settings.SettingsPluginServer
+	loseAck, loseResult bool
+}
+
+type lossyStream struct {
+	settingspb.SettingsPlugin_CommitSettingsServer
+	plugin *lossyPlugin
+	recvs  int
+}
+
+func (s *lossyStream) Recv() (*settingspb.CommitSettingsRequest, error) {
+	request, err := s.SettingsPlugin_CommitSettingsServer.Recv()
+	if s.recvs++; s.recvs == 2 && s.plugin.loseAck {
+		return nil, status.Error(codes.Unavailable, "ack lost")
+	}
+	return request, err
+}
+
+func (s *lossyStream) Send(r *settingspb.CommitSettingsResponse) error {
+	if r.GetResult() != nil && s.plugin.loseResult {
+		return status.Error(codes.Unavailable, "result lost")
+	}
+	return s.SettingsPlugin_CommitSettingsServer.Send(r)
+}
+
+func (p *lossyPlugin) CommitSettings(stream settingspb.SettingsPlugin_CommitSettingsServer) error {
+	return p.real.CommitSettings(&lossyStream{SettingsPlugin_CommitSettingsServer: stream, plugin: p})
+}
+
+// An uncertain commit leaves host and plugin apart only until the host resends the same table.
+func TestUncertainTableCommitIsRecoveredByResendingTheSameTable(t *testing.T) {
+	for _, lost := range []string{"ack", "result"} {
+		t.Run(lost, func(t *testing.T) {
+			provider := overridable()
+			plugin := &lossyPlugin{real: &settings.SettingsPluginServer{Impl: settings.NewProviderWrapper(provider)}}
+			client, _ := commitClient(t, plugin)
+			_, err := client.CommitOverrides(t.Context(), base.Overrides{"c1": {"image": "T1"}}, nil)
+			require.NoError(t, err)
+			plugin.loseAck, plugin.loseResult = lost == "ack", lost == "result"
+			table := base.Overrides{"c1": {"image": "T2"}}
+			result, err := client.CommitOverrides(t.Context(), table, func(base.Overrides) error { return nil })
+			require.NoError(t, err)
+			require.True(t, result.Committed && result.Uncertain && !result.Applied, "%+v", result)
+			plugin.loseAck, plugin.loseResult = false, false
+			result, err = client.CommitOverrides(t.Context(), table, func(base.Overrides) error { return nil })
+			require.NoError(t, err)
+			require.Equal(t, base.CommitResult{Committed: true, Applied: true}, result)
+			require.Equal(t, "T2", image(provider, "c1"))
+		})
+	}
+}
+
+// undecodableEcho prepares a reply whose value cannot be decoded and reports what the client sends next.
+type undecodableEcho struct {
+	settingspb.UnimplementedSettingsPluginServer
+	table bool
+	next  chan *settingspb.CommitSettingsRequest
+}
+
+func (u *undecodableEcho) CommitSettings(stream settingspb.SettingsPlugin_CommitSettingsServer) error {
+	defer close(u.next)
+	if _, err := stream.Recv(); err != nil {
+		return err
+	}
+	bad := map[string]*anypb.Any{"image": {TypeUrl: "type.googleapis.com/nope", Value: []byte{1}}}
+	prepared := &settingspb.SettingsValues{Values: bad}
+	if u.table {
+		prepared = &settingspb.SettingsValues{Overrides: &settingspb.ConnectionOverrides{
+			Connections: map[string]*settingspb.OverrideValues{"c1": {Values: bad}}}}
+	}
+	if err := stream.Send(&settingspb.CommitSettingsResponse{
+		Phase: &settingspb.CommitSettingsResponse_Prepared{Prepared: prepared}}); err != nil {
+		return err
+	}
+	next, err := stream.Recv()
+	if err != nil {
+		return err
+	}
+	u.next <- next
+	return nil
+}
+
+func TestUndecodableEchoIsAbortedNotPersisted(t *testing.T) {
+	for _, table := range []bool{false, true} {
+		t.Run(map[bool]string{false: "values", true: "table"}[table], func(t *testing.T) {
+			server := &undecodableEcho{table: table, next: make(chan *settingspb.CommitSettingsRequest, 1)}
+			client, _ := commitClient(t, server)
+			persist := func() { t.Error("persisted an undecodable echo") }
+			var err error
+			if table {
+				_, err = client.CommitOverrides(t.Context(), base.Overrides{"c1": {"image": "x"}},
+					func(base.Overrides) error { persist(); return nil })
+			} else {
+				_, err = client.CommitSettings(t.Context(), map[string]any{"image": "x"},
+					func(map[string]any) error { persist(); return nil })
+			}
+			require.Error(t, err)
+			next, sent := <-server.next
+			require.True(t, sent, "the client aborts instead of cancelling the stream")
+			require.False(t, next.GetPersisted())
+		})
+	}
+}
+
+func TestEmptyTableClearsEveryOverride(t *testing.T) {
+	provider := overridable()
+	client, _ := commitClient(t, &settings.SettingsPluginServer{Impl: settings.NewProviderWrapper(provider)})
+	for _, empty := range []base.Overrides{{}, nil} {
+		_, err := client.CommitOverrides(t.Context(), base.Overrides{"c1": {"image": "a"}}, nil)
+		require.NoError(t, err)
+		_, err = client.CommitOverrides(t.Context(), empty, nil)
+		require.NoError(t, err)
+		require.Equal(t, "base", image(provider, "c1"))
+	}
 }

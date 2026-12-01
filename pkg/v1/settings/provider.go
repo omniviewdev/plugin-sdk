@@ -31,6 +31,8 @@ type provider struct {
 	base settings.Provider
 }
 
+var _ OverridesCommitter = (*provider)(nil)
+
 // NewProviderWrapper wraps the settings provider to allow for the scoped
 // semantics of using the same setting provider for the core and for the
 // plugins
@@ -79,9 +81,7 @@ func (p *provider) CommitSettings(
 
 // CommitOverrides forwards a whole-table commit to a base provider that holds one. Setting IDs stay opaque.
 func (p *provider) CommitOverrides(
-	ctx context.Context,
-	table settings.Overrides,
-	persist func(settings.Overrides) error,
+	ctx context.Context, table settings.Overrides, persist settings.OverridesPersistFunc,
 ) (settings.CommitResult, error) {
 	base, ok := p.base.(settings.OverridesProvider)
 	if !ok {

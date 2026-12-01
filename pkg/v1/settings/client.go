@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"time"
 
@@ -22,9 +23,10 @@ type Client struct {
 }
 
 var _ Provider = (*Client)(nil)
+var _ OverridesCommitter = (*Client)(nil)
 
-// ErrOverridesUnsupported reports a plugin that cannot hold per-connection values: its prepared reply held
-// no table, as an SDK before v0.28.0 sends.
+// ErrOverridesUnsupported reports a plugin that cannot hold per-connection values: it answered with Unimplemented,
+// or its prepared reply held no table, as an SDK before v0.28.0 sends.
 var ErrOverridesUnsupported = errors.New("plugin does not support per-connection settings")
 
 // ListSettings returns remote metadata, or nil when the RPC fails.
@@ -77,34 +79,36 @@ func (c *Client) CommitSettings(
 	if err != nil {
 		return settings.CommitResult{}, err
 	}
-	return c.commit(ctx, encoded, persistWith(decodeValues, persist))
+	return commit(ctx, c.client, encoded, decodeValues, persist)
 }
 
-// CommitOverrides replaces the plugin's whole per-connection table, persisting like CommitSettings. A prepared
-// reply without a table comes from an SDK before v0.28.0: the commit is aborted, persist is not called and
-// ErrOverridesUnsupported is returned.
+// CommitOverrides replaces the plugin's whole per-connection table, persisting like CommitSettings. A plugin that
+// cannot hold one is not changed, persist is not called and ErrOverridesUnsupported is returned. A refused table
+// is an InvalidArgument status whose BadRequest detail names its offenders: see settings.OverrideField.
 func (c *Client) CommitOverrides(
-	ctx context.Context,
-	table settings.Overrides,
-	persist func(settings.Overrides) error,
+	ctx context.Context, table settings.Overrides, persist settings.OverridesPersistFunc,
 ) (settings.CommitResult, error) {
 	encoded, err := encodeOverrides(table)
 	if err != nil {
 		return settings.CommitResult{}, err
 	}
-	return c.commit(ctx, encoded, persistWith(decodeOverrides, persist))
+	result, err := commit(ctx, c.client, encoded, decodeOverrides, persist)
+	if status.Code(err) == codes.Unimplemented {
+		return settings.CommitResult{}, ErrOverridesUnsupported
+	}
+	return result, err
 }
 
-// commit runs the proposal, prepared, acknowledgement and result phases; onPrepared persists the prepared reply.
-func (c *Client) commit(
-	ctx context.Context,
-	encoded *settingspb.SettingsValues,
-	onPrepared func(*settingspb.SettingsValues) error,
+// commit runs the proposal, prepared, acknowledgement and result phases. It decodes the prepared reply and hands it
+// to persist, which may be nil; a failure of either aborts the commit before anything is acknowledged.
+func commit[T any](
+	ctx context.Context, rpc settingspb.SettingsPluginClient, encoded *settingspb.SettingsValues,
+	decode func(*settingspb.SettingsValues) (T, error), persist func(T) error,
 ) (settings.CommitResult, error) {
 	const commitTimeout = 30 * time.Second
 	ctx, cancel := context.WithTimeout(ctx, commitTimeout)
 	defer cancel()
-	stream, err := c.client.CommitSettings(ctx)
+	stream, err := rpc.CommitSettings(ctx)
 	if err != nil {
 		return settings.CommitResult{}, err
 	}
@@ -121,7 +125,11 @@ func (c *Client) commit(
 	if response.GetPrepared() == nil {
 		return settings.CommitResult{}, errors.New("settings commit did not prepare values")
 	}
-	if err = onPrepared(response.GetPrepared()); err != nil {
+	prepared, err := decode(response.GetPrepared())
+	if err == nil && persist != nil {
+		err = persist(prepared)
+	}
+	if err != nil {
 		if sendErr := stream.Send(&settingspb.CommitSettingsRequest{
 			Phase: &settingspb.CommitSettingsRequest_Persisted{Persisted: false},
 		}); sendErr != nil {
@@ -156,19 +164,6 @@ func (c *Client) commit(
 		Applied:   result.GetApplied(),
 		Uncertain: result.GetUncertain(),
 	}, nil
-}
-
-// persistWith decodes the prepared reply and hands it to persist, which may be nil.
-func persistWith[T any](
-	decode func(*settingspb.SettingsValues) (T, error), persist func(T) error,
-) func(*settingspb.SettingsValues) error {
-	return func(prepared *settingspb.SettingsValues) error {
-		decoded, err := decode(prepared)
-		if err != nil || persist == nil {
-			return err
-		}
-		return persist(decoded)
-	}
 }
 
 // ValidateSetting runs remote validation without mutation and bounds the RPC lifetime.

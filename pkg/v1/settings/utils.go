@@ -2,6 +2,7 @@ package settings
 
 import (
 	"encoding/json"
+	"fmt"
 
 	grpcproto "google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/anypb"
@@ -191,7 +192,7 @@ func FromProtoSetting(s *settingspb.Setting) settings.Setting {
 			return settings.Setting{Sensitive: true}
 		}
 	}
-	return settings.Setting{
+	setting := settings.Setting{
 		ID:              s.GetId(),
 		Label:           s.GetLabel(),
 		Description:     s.GetDescription(),
@@ -208,6 +209,9 @@ func FromProtoSetting(s *settingspb.Setting) settings.Setting {
 			s.GetType() == settingspb.SettingType_SETTING_TYPE_PASSWORD,
 		ConnectionOverridable: s.GetConnectionOverridable(),
 	}
+	// Whatever the sender says, the flag holds only where ToProtoSetting would send it.
+	setting.ConnectionOverridable = setting.Overridable()
+	return setting
 }
 
 func encodeValues(values map[string]any) (*settingspb.SettingsValues, error) {
@@ -246,13 +250,21 @@ func encodeOverrides(table settings.Overrides) (*settingspb.SettingsValues, erro
 	return &settingspb.SettingsValues{Overrides: &settingspb.ConnectionOverrides{Connections: connections}}, nil
 }
 
-// decodeOverrides reads the table of a proposal or a prepared reply; a message without one has no table to read.
+// decodeOverrides reads the table of a proposal or a prepared reply. A message without one has no table to read,
+// and one over the limits is refused before any value is decoded.
 func decodeOverrides(encoded *settingspb.SettingsValues) (settings.Overrides, error) {
-	if encoded.GetOverrides() == nil {
+	wire := encoded.GetOverrides()
+	if wire == nil {
 		return nil, ErrOverridesUnsupported
 	}
-	table := make(settings.Overrides, len(encoded.GetOverrides().GetConnections()))
-	for conn, entry := range encoded.GetOverrides().GetConnections() {
+	if n := len(wire.GetConnections()); n > settings.MaxOverrideConnections {
+		return nil, fmt.Errorf("overrides name %d connections, over the limit of %d", n, settings.MaxOverrideConnections)
+	}
+	if n := grpcproto.Size(wire); n > settings.MaxOverridesBytes {
+		return nil, fmt.Errorf("overrides are %d bytes, over the limit of %d", n, settings.MaxOverridesBytes)
+	}
+	table := make(settings.Overrides, len(wire.GetConnections()))
+	for conn, entry := range wire.GetConnections() {
 		values, err := decodeValues(&settingspb.SettingsValues{Values: entry.GetValues()})
 		if err != nil {
 			return nil, err

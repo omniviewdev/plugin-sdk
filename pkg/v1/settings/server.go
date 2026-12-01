@@ -8,6 +8,7 @@ import (
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils"
 
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -96,21 +97,26 @@ func (s *SettingsPluginServer) CommitSettings(stream settingspb.SettingsPlugin_C
 		return status.Error(codes.InvalidArgument, "invalid settings proposal")
 	}
 	obsStream.OpenDone()
+	countKey, count := "value_count", len(values)
 	var result settings.CommitResult
-	if request.GetProposal().GetOverrides() != nil {
+	if table := request.GetProposal().GetOverrides(); table != nil {
+		countKey, count = "connection_count", len(table.GetConnections())
 		result, err = s.commitOverrides(stream, request.GetProposal())
 	} else {
 		result, err = s.Impl.CommitSettings(stream.Context(), values, exchange(stream, encodeValues))
 	}
 	if err != nil {
+		if errors.Is(err, ErrOverridesUnsupported) {
+			return status.Error(codes.Unimplemented, err.Error())
+		}
 		var validationErr *settings.ValidationError
 		if errors.As(err, &validationErr) {
 			logging.Default().Named("settings.plugin.server").Debugw(ctx, "settings commit rejected",
-				"error_code", "validation", "value_count", len(values))
-			return status.Errorf(codes.InvalidArgument, "settings commit rejected: %s", err)
+				"error_code", "validation", countKey, count)
+			return rejection(err, validationErr)
 		}
 		logging.Default().Named("settings.plugin.server").Warnw(ctx, "settings commit failed",
-			"error_code", obs.ErrorCode(err, ""), "error_type", fmt.Sprintf("%T", err), "value_count", len(values))
+			"error_code", obs.ErrorCode(err, ""), "error_type", fmt.Sprintf("%T", err), countKey, count)
 		return status.Errorf(codes.FailedPrecondition, "settings commit rejected: %s", err)
 	}
 	return stream.Send(&settingspb.CommitSettingsResponse{
@@ -124,16 +130,35 @@ func (s *SettingsPluginServer) CommitSettings(stream settingspb.SettingsPlugin_C
 	})
 }
 
-// overridesCommitter is what the wire needs of a settings.OverridesProvider.
-type overridesCommitter interface {
-	CommitOverrides(context.Context, settings.Overrides, func(settings.Overrides) error) (settings.CommitResult, error)
+// rejection is the InvalidArgument status of a refused commit. A refused table also names its offenders, as the
+// field violations of a BadRequest detail.
+func rejection(err error, invalid *settings.ValidationError) error {
+	st := status.New(codes.InvalidArgument, "settings commit rejected: "+err.Error())
+	if len(invalid.Violations) == 0 {
+		return st.Err()
+	}
+	bad := &errdetails.BadRequest{}
+	for _, v := range invalid.Violations {
+		bad.FieldViolations = append(bad.FieldViolations,
+			&errdetails.BadRequest_FieldViolation{Field: v.Field, Description: v.Description})
+	}
+	if detailed, detailErr := st.WithDetails(bad); detailErr == nil {
+		st = detailed
+	}
+	return st.Err()
+}
+
+// OverridesCommitter is the commit half of settings.OverridesProvider: what the wire needs of a provider that
+// holds a per-connection table. The provider NewProviderWrapper returns implements it when its base does.
+type OverridesCommitter interface {
+	CommitOverrides(context.Context, settings.Overrides, settings.OverridesPersistFunc) (settings.CommitResult, error)
 }
 
 // commitOverrides replaces the whole per-connection table, through the same exchange as a plugin-level commit.
 func (s *SettingsPluginServer) commitOverrides(
 	stream settingspb.SettingsPlugin_CommitSettingsServer, proposal *settingspb.SettingsValues,
 ) (settings.CommitResult, error) {
-	committer, ok := s.Impl.(overridesCommitter)
+	committer, ok := s.Impl.(OverridesCommitter)
 	if !ok {
 		return settings.CommitResult{}, ErrOverridesUnsupported
 	}
