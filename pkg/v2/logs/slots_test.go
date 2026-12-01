@@ -285,3 +285,22 @@ func TestASlotIsFreeOnlyWhenItsReaderHasReturned(t *testing.T) {
 		t.Fatalf("a is %v, want waiting", r.state("a"))
 	}
 }
+
+func TestASourceThatIsSelectedAgainWhileItsReaderIsReturningWaitsForItsSlot(t *testing.T) {
+	r := newRig(t, []LogSource{src("a", 1), src("b", 2)})
+	release := r.kind.holdClose("b")
+	t.Cleanup(release)
+	r.start()
+	r.waitState("b", StateStreaming)
+	b := r.kind.stream("b", 0)
+
+	r.updateSelection(SourceSelection{Rules: []SourceRule{{Text: "a"}}}, 0) // b is turned off
+	r.waitClosed(b)
+	r.updateSelection(DefaultSelection(), 0) // and on again, while its reader is still returning
+	if got := r.state("b"); got != StateWaiting {
+		t.Fatalf("b is %v, want waiting", got)
+	}
+	release()
+	r.waitOpens("b", 2)
+	r.waitState("b", StateStreaming)
+}
