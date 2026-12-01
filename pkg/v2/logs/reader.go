@@ -181,14 +181,8 @@ func (s *scheduler) openRequest(e *entry, mode openMode) OpenRequest {
 func (s *scheduler) startReader(e *entry) {
 	mode := s.modeFor(e)
 	e.tailNext = false
-	switch mode {
-	case openTail:
+	if mode == openTail {
 		s.systemLine(e, LogLevelWarn, "some lines may be missing")
-	case openFirst:
-		if _, atStart := s.startSet[e]; !e.everOpened && !atStart {
-			s.systemLine(e, LogLevelInfo, "joined")
-		}
-	case openResume, openRestart:
 	}
 	s.nextGen++
 	ctx, cancel := context.WithCancel(s.ctx)
