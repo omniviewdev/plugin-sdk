@@ -117,7 +117,7 @@ func hasEvent(outputs []StreamOutput, t EventType, match func(Event) bool) bool 
 }
 
 func TestAClientDrivesASessionOverGRPCFromItsCreationToItsEnd(t *testing.T) {
-	r := newRig(t, []LogSource{src("a", 1), src("b", 2, notDefault)}, withoutRecorder())
+	r := newRig(t, []LogSource{src("a", 1), src("b", 2, notDefault)}, withoutStream())
 	conn := grpcConn(t, func(s *grpc.Server) { RegisterLogPluginServer(s, &PluginServer{Impl: r.m}) })
 	client := NewPluginClient(conn)
 	pctx := types.NewPluginContext(context.Background(), "log", nil, nil, nil)
@@ -250,7 +250,7 @@ func TestAClientDrivesASessionOverGRPCFromItsCreationToItsEnd(t *testing.T) {
 }
 
 func TestAClientTellsTheHostThatItsStreamBroke(t *testing.T) {
-	r := newRig(t, []LogSource{src("a", 1)}, withoutRecorder())
+	r := newRig(t, []LogSource{src("a", 1)}, withoutStream())
 	server := grpc.NewServer()
 	RegisterLogPluginServer(server, &PluginServer{Impl: r.m})
 	listener := bufconn.Listen(1 << 20)
@@ -509,4 +509,46 @@ func TestAStreamMessageCarriesEveryFieldOfALineAndAnEvent(t *testing.T) {
 	if proto.Size(streamOutputToProto(&StreamOutput{SessionID: "s", Event: &Event{Type: EventSessionReady}})) == 0 {
 		t.Fatal("a ready event encodes to nothing")
 	}
+}
+
+// A host that opens a second stream while one is open is refused, with the class that says so,
+// and the first stream keeps its sessions.
+func TestASecondStreamOverGRPCIsRefusedWithItsClassAndTheFirstKeepsItsSessions(t *testing.T) {
+	r := newRig(t, []LogSource{src("a", 1)}, withoutStream())
+	conn := grpcConn(t, func(s *grpc.Server) { RegisterLogPluginServer(s, &PluginServer{Impl: r.m}) })
+	client := NewPluginClient(conn)
+	pctx := types.NewPluginContext(context.Background(), "log", nil, nil, nil)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	first, err := client.Stream(ctx, make(chan StreamInput))
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := client.CreateSession(pctx, CreateSessionOptions{
+		Origins: []SourceOrigin{{ResourceKey: "workload", ResourceID: "w1"}}, Selection: DefaultSelection(),
+		Options: LogSessionOptions{Follow: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	second, err := client.Stream(ctx2, make(chan StreamInput))
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case o, ok := <-second:
+		if !ok || resourcev2.ErrorCode(o.Err) != "CONFLICT" {
+			t.Fatalf("the second stream got %+v (open: %v), want an error of the class CONFLICT", o, ok)
+		}
+	case <-time.After(mustHappen):
+		t.Fatal("the second stream was neither served nor refused")
+	}
+	cancel2()
+	if _, err := client.GetSession(pctx, session.ID); err != nil {
+		t.Fatalf("the end of the refused stream closed the session of the first: %v", err)
+	}
+	_ = first
 }

@@ -272,3 +272,43 @@ func TestAManagerThatIsClosedTakesNoSession(t *testing.T) {
 		t.Fatal("a closed manager answers with a cancellation")
 	}
 }
+
+// One stream carries the output of every session: a second reader of the same output would take
+// frames from the first, and the end of either would close the sessions of both.
+func TestASecondStreamIsRefusedWhileOneIsOpenAndTheFirstIsNotTouchedByIt(t *testing.T) {
+	r := newRig(t, []LogSource{src("a", 1)})
+	s := r.start()
+	r.waitState("a", StateStreaming)
+	ctx, cancel := context.WithCancel(context.Background())
+	out, err := r.m.Stream(ctx, make(chan StreamInput))
+	if resourcev2.ErrorCode(err) != "CONFLICT" || out != nil {
+		t.Fatalf("a second stream: %v, output %v; want CONFLICT", err, out)
+	}
+	cancel() // the end of the refused stream is nothing to the sessions of the first
+	r.sync()
+	if _, err := r.m.GetSession(r.pctx(), s.ID); err != nil {
+		t.Fatalf("the sessions of the first stream were closed: %v", err)
+	}
+}
+
+func TestAStreamMayOpenOnceTheOneBeforeItHasEnded(t *testing.T) {
+	r := newRig(t, []LogSource{src("a", 1)})
+	s := r.start()
+	r.cancelStream()
+	r.pollUntil("the sessions to be closed", func() bool {
+		_, err := r.m.GetSession(r.pctx(), s.ID)
+		return err != nil
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if _, err := r.m.Stream(ctx, make(chan StreamInput)); err != nil {
+		t.Fatalf("a stream after the end of the first: %v", err)
+	}
+	// A stream whose context has ended is over, even before its input loop has noticed.
+	cancel()
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	defer cancel2()
+	if _, err := r.m.Stream(ctx2, make(chan StreamInput)); err != nil {
+		t.Fatalf("a stream after one whose context ended: %v", err)
+	}
+}

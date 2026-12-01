@@ -385,6 +385,7 @@ type rigConfig struct {
 	ceiling     int32
 	replayCount bool
 	noRecorder  bool
+	noStream    bool
 	jitter      func(time.Duration) time.Duration
 }
 
@@ -400,6 +401,10 @@ func withJitter(fn func(time.Duration) time.Duration) rigOption {
 
 // withoutRecorder leaves the output unread until the test starts a recorder.
 func withoutRecorder() rigOption { return func(c *rigConfig) { c.noRecorder = true } }
+
+// withoutStream leaves the manager without an open stream, for a test that carries the output
+// on one of its own: a manager has one stream, and a second is refused.
+func withoutStream() rigOption { return func(c *rigConfig) { c.noStream = true } }
 
 // src is a source of the tests: one container whose id, label and pod are id.
 func src(id string, rank int64, mods ...func(*LogSource)) LogSource {
@@ -459,19 +464,21 @@ func newRig(t testing.TB, sources []LogSource, opts ...rigOption) *rig {
 	r.m = m
 	ctx, cancel := context.WithCancel(context.Background())
 	r.cancelStream = cancel
-	out, err := m.Stream(ctx, r.in)
-	if err != nil {
-		t.Fatal(err)
-	}
 	r.rec = newRecorder(t, sig)
-	if !cfg.noRecorder {
-		go r.rec.run(out)
-	} else {
-		r.rawOut = out
+	if !cfg.noStream {
+		out, streamErr := m.Stream(ctx, r.in)
+		if streamErr != nil {
+			t.Fatal(streamErr)
+		}
+		if !cfg.noRecorder {
+			go r.rec.run(out)
+		} else {
+			r.rawOut = out
+		}
 	}
 	t.Cleanup(func() {
 		cancel()
-		if cfg.noRecorder && !r.recorderOn.Load() {
+		if cfg.noRecorder && !cfg.noStream && !r.recorderOn.Load() {
 			go r.rec.run(r.rawOut) // so that the sessions can say how they ended
 		}
 		m.Close()
@@ -530,6 +537,11 @@ func withConnection() startOption {
 		c.connection = true
 		c.opts.Origins[0].Route = &resourcev2.AccessRoute{Connection: "c1"}
 	}
+}
+
+// withOrigin opens the session on the origin with this resource ID.
+func withOrigin(id string) startOption {
+	return func(c *startConfig) { c.opts.Origins[0].ResourceID = id }
 }
 
 // start opens a following session on the one workload origin with the default selection.
