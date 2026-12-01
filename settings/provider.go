@@ -91,6 +91,35 @@ func CloneValue(v any) any {
 	}
 }
 
+// detach deep-copies maps and slices of any type, through interfaces, so the result shares none with value.
+// Pointers and structs are shared, as CloneValue shares them.
+func detach(value any) any {
+	if value == nil {
+		return nil
+	}
+	return detachValue(reflect.ValueOf(value)).Interface()
+}
+
+func detachValue(v reflect.Value) reflect.Value {
+	switch {
+	case v.Kind() == reflect.Interface && !v.IsNil():
+		return detachValue(v.Elem())
+	case v.Kind() == reflect.Map && !v.IsNil():
+		out := reflect.MakeMapWithSize(v.Type(), v.Len())
+		for it := v.MapRange(); it.Next(); {
+			out.SetMapIndex(it.Key(), detachValue(it.Value()))
+		}
+		return out
+	case v.Kind() == reflect.Slice && !v.IsNil():
+		out := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
+		for i := range v.Len() {
+			out.Index(i).Set(detachValue(v.Index(i)))
+		}
+		return out
+	}
+	return v
+}
+
 // ValidationError rejects a proposed transaction before persistence.
 type ValidationError struct {
 	Err error

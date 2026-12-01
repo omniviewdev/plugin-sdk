@@ -186,6 +186,47 @@ func TestCommitOverridesPersistsNormalizedTableBeforePublishing(t *testing.T) {
 	assert.Equal(t, 7, count(), "a failed persist publishes nothing")
 }
 
+func as[T any](t *testing.T, v any) T {
+	t.Helper()
+	typed, ok := v.(T)
+	require.True(t, ok)
+	return typed
+}
+
+// An untyped setting takes a value of any Go type, so the table must detach every map and slice, however
+// nested, and hand out copies too.
+func TestOverridesShareNoMapOrSliceWithCallerOrReader(t *testing.T) {
+	for name, tc := range map[string]struct {
+		value  any
+		mutate func(*testing.T, any)
+	}{
+		"map[string]string": {map[string]string{"k": "mine"}, func(t *testing.T, v any) {
+			as[map[string]string](t, v)["k"] = "edited"
+		}},
+		"nested in any": {map[string]any{"m": map[string]int{"x": 1}}, func(t *testing.T, v any) {
+			as[map[string]int](t, as[map[string]any](t, v)["m"])["x"] = 2
+		}},
+		"slice of maps": {[]map[string]string{{"k": "mine"}}, func(t *testing.T, v any) {
+			as[[]map[string]string](t, v)[0]["k"] = "edited"
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newOverridable(t, nil)
+			want := fmt.Sprint(tc.value)
+			_, err := p.CommitOverrides(t.Context(), Overrides{"c1": {"blob": tc.value}}, nil)
+			require.NoError(t, err)
+			tc.mutate(t, tc.value) // the caller edits what it passed in
+			got, err := ForConnection(p, "c1").GetSettingValue("blob")
+			require.NoError(t, err)
+			assert.Equal(t, want, fmt.Sprint(got), "the table kept the caller's value")
+			tc.mutate(t, got) // a reader edits what it was handed
+			again, err := ForConnection(p, "c1").GetSettingValue("blob")
+			require.NoError(t, err)
+			assert.Equal(t, want, fmt.Sprint(again), "the table handed out its stored value")
+		})
+	}
+}
+
 func TestForConnectionIgnoresOverrideThatNoLongerFits(t *testing.T) {
 	core, logs := observer.New(zap.WarnLevel)
 	p := newOverridable(t, zap.New(core).Sugar())

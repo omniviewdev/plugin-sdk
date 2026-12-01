@@ -158,7 +158,7 @@ func (s *Setting) ResetValue() {
 }
 
 // NormalizeValue converts supported JSON and typed values to the setting's canonical shape.
-// It does not invoke custom validation or mutate the setting.
+// It does not invoke custom validation or mutate the setting. The result shares no map or slice with value.
 func (s *Setting) NormalizeValue(value any) (any, error) {
 	schema := s.Default
 	if schema == nil {
@@ -171,7 +171,7 @@ func (s *Setting) NormalizeValue(value any) (any, error) {
 	if kind == Select || kind == "" {
 		kind = scalarKind(schema, kind)
 		if kind == "" {
-			return CloneValue(value), nil
+			return detach(value), nil
 		}
 	}
 	return normalizeScalar(kind, value)
