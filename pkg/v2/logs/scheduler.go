@@ -125,6 +125,8 @@ type scheduler struct {
 	probeAt   time.Time
 	probe     *entry
 	transient string
+	// breakerSeen is whether the breaker was open when the waiting sources were last told.
+	breakerSeen bool
 
 	removedQueue  []*entry
 	pinnedRemoved map[*entry]struct{}
@@ -260,11 +262,13 @@ func (s *scheduler) init() {
 	s.summaryDirty = false
 }
 
-// afterChange settles what a message changed: it reports the sources whose state changed,
+// afterChange settles what a message changed: it lets the open breaker arm its probe, tells the
+// waiting sources when the breaker opened or closed, reports the sources whose state changed,
 // the summary when its window allows, and the readiness and the end of the session. It
 // reports whether the session has run out of work.
 func (s *scheduler) afterChange() bool {
 	s.settleProbe()
+	s.syncBreaker()
 	s.flushEntryEvents()
 	s.checkReady()
 	s.emitSummary()
@@ -578,6 +582,21 @@ func (s *scheduler) allReconnecting() bool {
 func (s *scheduler) resetBreaker() {
 	s.permClass, s.permRun = "", 0
 	s.probeAt, s.probe = time.Time{}, nil
+}
+
+// syncBreaker notes that the breaker opened or closed. The reason a source waits is the breaker
+// while it is open and the limit otherwise, so the waiting sources are due an event, and the
+// summary, which carries the class, is out of date.
+func (s *scheduler) syncBreaker() {
+	open := s.breakerOpen()
+	if open == s.breakerSeen {
+		return
+	}
+	s.breakerSeen = open
+	for _, e := range s.waiting {
+		s.touch(e)
+	}
+	s.summaryDirty = true
 }
 
 // infoOf describes a source as the session reports it.
