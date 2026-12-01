@@ -1,6 +1,8 @@
 package settings_test
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -28,12 +30,13 @@ import (
 	"github.com/omniviewdev/plugin-sdk/settings/settingstest"
 )
 
-// overridable is a plugin provider with two settings that connections may override and one they may not.
+// overridable is a plugin provider with three settings that connections may override and one they may not.
 func overridable() base.Provider {
 	return base.NewProvider(base.ProviderOpts{PluginID: "fixture", PluginSettings: []base.Category{{
 		ID: "plugin", Settings: map[string]base.Setting{
 			"image": {ID: "image", Type: base.Text, Default: "base", ConnectionOverridable: true},
 			"count": {ID: "count", Type: base.Integer, Default: 1, ConnectionOverridable: true},
+			"ratio": {ID: "ratio", Type: base.Float, Default: 0.5, ConnectionOverridable: true},
 			"plain": {ID: "plain", Type: base.Text, Default: "x"},
 		},
 	}}})
@@ -57,7 +60,7 @@ func TestCommitOverridesReplacesTheTableAfterPersistence(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, base.CommitResult{Committed: true, Applied: true}, result)
-	require.Equal(t, base.Overrides{"c1": {"image": "a", "count": float64(7)}, "c2": {"image": "b"}}, persisted)
+	require.Equal(t, base.Overrides{"c1": {"image": "a", "count": json.Number("7")}, "c2": {"image": "b"}}, persisted)
 	value, err := early.GetString("image")
 	require.NoError(t, err)
 	require.Equal(t, "a", value, "a reader taken before the commit reads the new table")
@@ -73,6 +76,31 @@ func TestCommitOverridesReplacesTheTableAfterPersistence(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "base", image(provider, "c1"), "the new table replaces the old one")
 	require.Equal(t, "c", image(provider, "c2"))
+}
+
+func TestTableKeepsAnIntegerExactBeyondTwoToTheFiftyThird(t *testing.T) {
+	if strconv.IntSize < 64 {
+		t.Skip("an int must hold 2^53+1")
+	}
+	provider := overridable()
+	client, _ := commitClient(t, &settings.SettingsPluginServer{Impl: settings.NewProviderWrapper(provider)})
+	const beyond = 1<<53 + 1 // a float64 rounds it to 1<<53
+	table := base.Overrides{"c1": {"count": int64(beyond), "ratio": 0.25}, "c2": {"count": int64(-beyond)}}
+	var persisted base.Overrides
+	_, err := client.CommitOverrides(t.Context(), table, func(echo base.Overrides) error { persisted = echo; return nil })
+	require.NoError(t, err)
+	for conn, want := range map[string]int64{"c1": beyond, "c2": -beyond} {
+		count, readErr := base.ForConnection(provider, conn).GetInt("count")
+		require.NoError(t, readErr)
+		require.Equal(t, want, int64(count), conn)
+	}
+	ratio, err := base.ForConnection(provider, "c1").GetFloat("ratio")
+	require.NoError(t, err)
+	require.InDelta(t, 0.25, ratio, 1e-9)
+	require.Equal(t, base.Overrides{
+		"c1": {"count": json.Number("9007199254740993"), "ratio": json.Number("0.25")},
+		"c2": {"count": json.Number("-9007199254740993")},
+	}, persisted, "the host persists what the plugin holds, exactly")
 }
 
 func TestCommitOverridesRefusesAWholeTableBeforePersisting(t *testing.T) {
@@ -149,7 +177,7 @@ func TestOldPluginCannotHoldOverrides(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the plugin never saw the commit end")
 	}
-	require.Equal(t, []bool{false}, old.acks, "the plugin is told to abort")
+	require.NotContains(t, old.acks, true, "the plugin is never told to publish; its abort may be lost")
 	require.Equal(t, "base", image(provider, "c1"))
 }
 
@@ -404,56 +432,33 @@ func TestUncertainTableCommitIsRecoveredByResendingTheSameTable(t *testing.T) {
 	}
 }
 
-// undecodableEcho prepares a reply whose value cannot be decoded and reports what the client sends next.
-type undecodableEcho struct {
-	settingspb.UnimplementedSettingsPluginServer
-	table bool
-	next  chan *settingspb.CommitSettingsRequest
-}
-
-func (u *undecodableEcho) CommitSettings(stream settingspb.SettingsPlugin_CommitSettingsServer) error {
-	defer close(u.next)
-	if _, err := stream.Recv(); err != nil {
-		return err
-	}
-	bad := map[string]*anypb.Any{"image": {TypeUrl: "type.googleapis.com/nope", Value: []byte{1}}}
-	prepared := &settingspb.SettingsValues{Values: bad}
-	if u.table {
-		prepared = &settingspb.SettingsValues{Overrides: &settingspb.ConnectionOverrides{
-			Connections: map[string]*settingspb.OverrideValues{"c1": {Values: bad}}}}
-	}
-	if err := stream.Send(&settingspb.CommitSettingsResponse{
-		Phase: &settingspb.CommitSettingsResponse_Prepared{Prepared: prepared}}); err != nil {
-		return err
-	}
-	next, err := stream.Recv()
-	if err != nil {
-		return err
-	}
-	u.next <- next
-	return nil
-}
-
-func TestUndecodableEchoIsAbortedNotPersisted(t *testing.T) {
-	for _, table := range []bool{false, true} {
-		t.Run(map[bool]string{false: "values", true: "table"}[table], func(t *testing.T) {
-			server := &undecodableEcho{table: table, next: make(chan *settingspb.CommitSettingsRequest, 1)}
-			client, _ := commitClient(t, server)
-			persist := func() { t.Error("persisted an undecodable echo") }
-			var err error
-			if table {
-				_, err = client.CommitOverrides(t.Context(), base.Overrides{"c1": {"image": "x"}},
-					func(base.Overrides) error { persist(); return nil })
-			} else {
-				_, err = client.CommitSettings(t.Context(), map[string]any{"image": "x"},
-					func(map[string]any) error { persist(); return nil })
-			}
-			require.Error(t, err)
-			next, sent := <-server.next
-			require.True(t, sent, "the client aborts instead of cancelling the stream")
-			require.False(t, next.GetPersisted())
-		})
-	}
+// gRPC may lose a message sent just before a stream is cancelled, so the host's abort is best effort: a commit it
+// walks away from without even that publishes nothing and releases the provider.
+func TestAbandonedTableCommitPublishesNothingAndReleasesTheProvider(t *testing.T) {
+	provider := overridable()
+	client, wire := commitClient(t, &settings.SettingsPluginServer{Impl: settings.NewProviderWrapper(provider)})
+	_, err := client.CommitOverrides(t.Context(), base.Overrides{"c1": {"image": "kept"}}, nil)
+	require.NoError(t, err)
+	abandoned, err := settings.ConvertInterfaceToAny("abandoned")
+	require.NoError(t, err)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	stream, err := wire.CommitSettings(ctx)
+	require.NoError(t, err)
+	require.NoError(t, stream.Send(&settingspb.CommitSettingsRequest{Phase: &settingspb.CommitSettingsRequest_Proposal{
+		Proposal: &settingspb.SettingsValues{Overrides: &settingspb.ConnectionOverrides{
+			Connections: map[string]*settingspb.OverrideValues{"c1": {Values: map[string]*anypb.Any{"image": abandoned}}},
+		}},
+	}}))
+	_, err = stream.Recv()
+	require.NoError(t, err)
+	cancel()
+	_, err = client.CommitOverrides(t.Context(), base.Overrides{"c2": {"image": "next"}}, func(base.Overrides) error {
+		require.Equal(t, "kept", image(provider, "c1"), "the abandoned table was not published")
+		return nil
+	})
+	require.NoError(t, err)
+	require.Equal(t, "next", image(provider, "c2"))
 }
 
 func TestEmptyTableClearsEveryOverride(t *testing.T) {

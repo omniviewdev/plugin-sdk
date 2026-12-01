@@ -1,8 +1,11 @@
 package settings
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 
 	grpcproto "google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/anypb"
@@ -227,9 +230,13 @@ func encodeValues(values map[string]any) (*settingspb.SettingsValues, error) {
 }
 
 func decodeValues(encoded *settingspb.SettingsValues) (map[string]any, error) {
-	values := make(map[string]any, len(encoded.GetValues()))
-	for id, wire := range encoded.GetValues() {
-		value, err := ConvertAnyToInterface(wire)
+	return decodeEach(encoded.GetValues(), ConvertAnyToInterface)
+}
+
+func decodeEach(wire map[string]*anypb.Any, decode func(*anypb.Any) (any, error)) (map[string]any, error) {
+	values := make(map[string]any, len(wire))
+	for id, raw := range wire {
+		value, err := decode(raw)
 		if err != nil {
 			return nil, err
 		}
@@ -250,8 +257,8 @@ func encodeOverrides(table settings.Overrides) (*settingspb.SettingsValues, erro
 	return &settingspb.SettingsValues{Overrides: &settingspb.ConnectionOverrides{Connections: connections}}, nil
 }
 
-// decodeOverrides reads the table of a proposal or a prepared reply. A message without one has no table to read,
-// and one over the limits is refused before any value is decoded.
+// decodeOverrides reads the table of a proposal or a prepared reply, its values with decodeExact. A message without
+// one has no table to read, and one over the limits is refused before any value is decoded.
 func decodeOverrides(encoded *settingspb.SettingsValues) (settings.Overrides, error) {
 	wire := encoded.GetOverrides()
 	if wire == nil {
@@ -265,11 +272,30 @@ func decodeOverrides(encoded *settingspb.SettingsValues) (settings.Overrides, er
 	}
 	table := make(settings.Overrides, len(wire.GetConnections()))
 	for conn, entry := range wire.GetConnections() {
-		values, err := decodeValues(&settingspb.SettingsValues{Values: entry.GetValues()})
+		values, err := decodeEach(entry.GetValues(), decodeExact)
 		if err != nil {
 			return nil, err
 		}
 		table[conn] = values
 	}
 	return table, nil
+}
+
+// decodeExact is ConvertAnyToInterface for the values of a table: JSON numbers stay json.Number, so that an integer
+// a float64 would round arrives exactly.
+func decodeExact(anyValue *anypb.Any) (any, error) {
+	bytesValue := &wrapperspb.BytesValue{}
+	if err := anypb.UnmarshalTo(anyValue, bytesValue, grpcproto.UnmarshalOptions{}); err != nil {
+		return nil, err
+	}
+	decoder := json.NewDecoder(bytes.NewReader(bytesValue.GetValue()))
+	decoder.UseNumber()
+	var value any
+	if err := decoder.Decode(&value); err != nil {
+		return nil, err
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return nil, errors.New("unexpected data after the JSON value")
+	}
+	return value, nil
 }

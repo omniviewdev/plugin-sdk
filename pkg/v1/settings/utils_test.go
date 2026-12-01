@@ -1,11 +1,13 @@
 package settings
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/anypb"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	settingspb "github.com/omniviewdev/plugin-sdk/proto/v1/settings"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
@@ -133,4 +135,22 @@ func TestLegacySettingWithoutDefaultStillDecodesFailClosed(t *testing.T) {
 	require.Equal(t, "legacy-value", decoded.Value)
 	require.Nil(t, decoded.Default)
 	require.True(t, decoded.Sensitive)
+}
+
+func TestDecodeExactKeepsEveryNumberExact(t *testing.T) {
+	decode := func(text string) (any, error) {
+		wire, err := anypb.New(wrapperspb.Bytes([]byte(text)))
+		require.NoError(t, err)
+		return decodeExact(wire)
+	}
+	got, err := decode(`{"a":[1,9007199254740993,{"b":-9007199254740993}],"c":0.50,"d":null,"e":"s"}`)
+	require.NoError(t, err)
+	require.Equal(t, map[string]any{
+		"a": []any{json.Number("1"), json.Number("9007199254740993"), map[string]any{"b": json.Number("-9007199254740993")}},
+		"c": json.Number("0.50"), "d": nil, "e": "s",
+	}, got)
+	for _, bad := range []string{"", "{", "1 2"} {
+		_, err = decode(bad)
+		require.Error(t, err, "%q", bad)
+	}
 }

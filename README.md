@@ -211,6 +211,10 @@ without one, which answers `Unimplemented`. A proposal without field 2 is a plug
 touches the table. A lost acknowledgement or result is durable success with `Uncertain` set, as for
 plugin-level commits: resend the same table. Tables need v0.28.0 on both sides.
 
+A number in a table decodes as `json.Number`, not as the `float64` of plugin-level values, so that an integer
+beyond 2^53 reaches the setting, and the echo that `persist` receives, exactly. A typed setting normalizes it
+as usual; an untyped value keeps the `json.Number`.
+
 ## Application state and workspace isolation
 
 The SDK resolves all owned plugin configuration and capability stores through
