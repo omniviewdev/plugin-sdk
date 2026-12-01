@@ -327,9 +327,25 @@ func (s *scheduler) applyEvent(ev SourceEvent) {
 		if ev.Source.ID == "" {
 			return
 		}
+		s.deliverQueued(ev.Source.ID)
 		s.remove(ev.Source.ID, cleanReason(ev.Reason))
 	}
 	s.reconcile()
+}
+
+// deliverQueued handles what the readers had already handed the scheduler when a source is
+// removed, so that what the source read comes ahead of the line that says it was removed. The
+// removal stops the reader of the source, and the chunks of a reader that was stopped are dropped:
+// without this the last lines of a pod that was deleted, which are the ones that say why, would be
+// lost. Only the messages that are queued now are handled, in the order they came. A message of a
+// reader never applies an event or runs a call, so nothing here can apply the removal again.
+func (s *scheduler) deliverQueued(id string) {
+	if e := s.catalog[SourceRef{ID: id}]; e == nil || e.run == nil {
+		return
+	}
+	for n := len(s.in); n > 0; n-- {
+		s.handleIn(<-s.in)
+	}
 }
 
 // upsert puts a source in the catalog, or replaces the one with its ID.
