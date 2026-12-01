@@ -177,13 +177,16 @@ type OpenRequest struct {
 	// Resume is set when the stream opens again where an earlier one stopped. The SDK drops
 	// the lines before Resume.After and the first Resume.SkipAt at After, so a kind that
 	// cannot use it may ignore it; a kind that can asks its source for the lines since
-	// After, which makes the stream short.
+	// After, After included, which makes the stream short. A stream that starts after After
+	// with fewer lines at After than were delivered there is read as one that lost lines (the
+	// source wrote more than the tail meanwhile), and the viewer is told that lines may be
+	// missing; a source whose since is exclusive must be asked from just before After.
 	Resume *Resume
 }
 
 // Resume is the point an interrupted source goes on from.
 type Resume struct {
-	// After is the timestamp of the last line delivered.
+	// After is the timestamp of the last line delivered; the stream must include the lines at it.
 	After time.Time
 	// SkipAt is how many lines at After were delivered already.
 	SkipAt int

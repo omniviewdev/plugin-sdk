@@ -295,7 +295,7 @@ func TestEverySystemLineCarriesTheTimeItWasWritten(t *testing.T) {
 	r.deliver("a", first, lineAt(1, 0, "one"))
 	second := r.breakAndReconnect("a", first, 2)
 	resumedAt := r.clock.Now().UnixMicro()
-	r.deliver("a", second, lineAt(2, 0, "two"))
+	r.deliver("a", second, lineAt(1, 0, "one"), lineAt(2, 0, "two"))
 	r.waitLines("f", 1)
 
 	want := map[string]int64{"f": failedAt, "a": resumedAt}

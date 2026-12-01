@@ -79,26 +79,29 @@ type skipper struct {
 }
 
 // filter decides what to do with the next line of the stream: keep it, drop it, or cut the resume.
-func (k *skipper) filter(ts int64, size int) (keep, cut bool) {
+// A line that is kept after fewer lines at the resume point than were delivered there means the
+// stream started after the point, because a tail of the plugin's source cut it: the lines in
+// between are lost, and the line is kept with gap set.
+func (k *skipper) filter(ts int64, size int) (keep, gap, cut bool) {
 	if k.done {
-		return true, false
+		return true, false, false
 	}
 	if ts == 0 {
-		return false, true
+		return false, false, true
 	}
 	if ts > k.after || ts == k.after && k.skipped >= k.skipAt {
 		k.done = true
-		return true, false
+		return true, k.skipped < k.skipAt, false
 	}
 	if k.lines >= ResumeMaxLines || k.bytes+size > ResumeMaxBytes {
-		return false, true
+		return false, false, true
 	}
 	k.lines++
 	k.bytes += size
 	if ts == k.after {
 		k.skipped++
 	}
-	return false, false
+	return false, false, false
 }
 
 // rawLine is a line a reader read.
@@ -107,6 +110,7 @@ type rawLine struct {
 	content []byte
 	replay  bool // one of the lines the source already held when the stream opened
 	last    bool // the last of them
+	gap     bool // the first line of a resume that the stream started after its point
 }
 
 // msgOpened tells the scheduler that a reader's stream is open. caughtUp is set when the
@@ -302,8 +306,10 @@ func (s *scheduler) consume(r *reader, rc io.Reader) error {
 		if r.ctx.Err() != nil {
 			return false
 		}
+		gap := false
 		if r.skip != nil {
-			keep, cut := r.skip.filter(ts, len(content))
+			var keep, cut bool
+			keep, gap, cut = r.skip.filter(ts, len(content))
 			if cut {
 				r.cut = true
 				return false
@@ -313,7 +319,7 @@ func (s *scheduler) consume(r *reader, rc io.Reader) error {
 			}
 		}
 		replay, last := r.replay.take()
-		lines = append(lines, rawLine{ts: ts, content: bytes.Clone(content), replay: replay, last: last})
+		lines = append(lines, rawLine{ts: ts, content: bytes.Clone(content), replay: replay, last: last, gap: gap})
 		size += len(content)
 		credit += lineCredit(len(content))
 		if len(lines) >= maxChunkLines || size >= maxChunkBytes {
@@ -409,6 +415,9 @@ func (s *scheduler) onChunk(m msgChunk) {
 		origin = LogLineOriginPrevious
 	}
 	for _, l := range m.lines {
+		if l.gap {
+			s.marker(e, m.r.n, m.r.replayTable, LogLevelWarn, "some lines may be missing")
+		}
 		s.addLine(e, m.r.n, LogLine{
 			TimestampMicros: l.ts, Content: l.content, Origin: origin, Replay: l.replay,
 		}, lineCredit(len(l.content)), m.r.replayTable, now)
