@@ -2,6 +2,7 @@ package logsv2
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 )
@@ -148,6 +149,54 @@ func TestARemovedSourceIsKeptInTheCatalogAndComesBackWhenItIsAddedAgain(t *testi
 	if req := r.kind.opened("a")[1]; req.Resume == nil {
 		t.Fatal("a source that came back did not resume")
 	}
+}
+
+// What a source had read when the resolver removed it is delivered, ahead of the line that says it
+// was removed: the last lines of a pod that was deleted are the ones that say why. The reader had
+// handed its lines over, so they are queued for the scheduler when the removal comes; the test
+// holds the scheduler inside a call until they are, and then has it apply the removal.
+func TestTheLinesASourceHadReadWhenItWasRemovedComeBeforeTheLineThatSaysItWasRemoved(t *testing.T) {
+	r := newRig(t, []LogSource{src("a", 1)})
+	r.start()
+	r.waitState("a", StateStreaming)
+	stream := r.waitStreams("a", 1)
+	sched := r.sched()
+
+	held, release, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		done <- sched.call(func() {
+			close(held)
+			<-release
+			sched.handleEvent(SourceEvent{Type: SourceRemoved, Source: LogSource{ID: "a"}, Reason: "pod deleted"}, true)
+		})
+	}()
+	<-held
+	stream.FeedRaw([]byte("one\ntwo\n")) // both lines are read together, and handed over in one chunk
+	r.pollUntil("the reader to hand over its lines", func() bool { return len(sched.in) > 0 })
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+
+	r.advance(BatchDelay)
+	r.sig.await(t, "the line of the removal", func() bool { return slices.Contains(r.rec.texts("a"), "removed: pod deleted") })
+	want := []string{"one", "two", "removed: pod deleted"}
+	if got := r.rec.texts("a"); !slices.Equal(got, want) {
+		t.Fatalf("lines %q, want %q", got, want)
+	}
+	lines := r.rec.allLines()
+	if lines[0].N == 0 || lines[0].N != lines[1].N || lines[1].N != lines[2].N || lines[2].Origin != LogLineOriginSystem {
+		t.Fatalf("lines %+v: the line of the removal belongs to the n of the lines it follows", lines)
+	}
+	if got := r.info("a").State; got != StateRemoved {
+		t.Fatalf("a is %v", got)
+	}
+	// The credit that the lines held is given back once, when their batch has gone.
+	r.pollUntil("the credit of the lines to be given back", func() bool {
+		sched.flow.mu.Lock()
+		defer sched.flow.mu.Unlock()
+		return sched.flow.used == 0
+	})
 }
 
 func TestTheCatalogKeepsAThousandRemovedSourcesAndEveryPinnedOne(t *testing.T) {
