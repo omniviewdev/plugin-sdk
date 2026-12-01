@@ -188,8 +188,41 @@ func (p *PluginClient) ServeCredentials(ctx context.Context, service HostService
 		return nil, classError(codes.Unauthenticated)
 	}
 	b.live, b.cancel = true, nil
+	p.bound.Store(b)
 	p.mu.Unlock()
 	return b.stop, nil
+}
+
+// BindDone returns a channel that is closed when the bind that a successful
+// ServeCredentials established has ended, for any reason: the host called the
+// returned stop, either original connection of the bound pair ended as the host
+// side observed it, a negotiation refusal or renegotiation retired the
+// agreement, or the plugin process was retired. An idle bind is otherwise
+// silent: protected calls on a dead bind are refused inside the SDK and never
+// reach the HostService. A host that sees the channel close MUST retire the
+// plugin process and not reuse it; the bind cannot be replaced.
+//
+// The channel is closed only after the SDK's own fence is in effect: any
+// protected call, in either direction, that starts after the close is refused.
+// Ordinary call failures never close it. It carries no reason and no peer text.
+//
+// Call it after ServeCredentials has returned a nil error. Before that, and
+// after a ServeCredentials that failed, it returns nil. A nil channel never
+// becomes ready, so a client that was never bound cannot be read as one that
+// lost its bind; the failed call's own error already told the host that the
+// bind is terminal. A PluginClient binds at most once (a second ServeCredentials
+// is refused), so the signal is one-shot: once closed it stays closed.
+//
+// Every call returns the same channel. It is safe for concurrent use, takes no
+// lock and starts no goroutine.
+func (p *PluginClient) BindDone() <-chan struct{} {
+	if p == nil {
+		return nil
+	}
+	if b := p.bound.Load(); b != nil {
+		return b.done
+	}
+	return nil
 }
 
 func (b *hostBinding) stop() {
