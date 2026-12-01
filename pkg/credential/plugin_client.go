@@ -178,6 +178,7 @@ type PluginClient struct {
 	owner      string
 	manager    *Manager
 	binding    *hostBinding // nil until the single attempt; protected by mu
+	fenced     bool         // Fence ran before any bind attempt: this client never binds; protected by mu
 
 	// The binding ServeCredentials established, set once under mu and read
 	// without it by BindDone. Nil until then and after a failed bind.

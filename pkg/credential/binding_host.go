@@ -19,6 +19,8 @@ import (
 
 // The client lock protects the offer, both channel pins and lifetime. An
 // invalidated agreement cannot revive a bind by negotiating the same roles.
+// fenced ends the bind's authority and closes done; stopped records that one
+// caller owns the slow teardown. Both only change under that lock, fenced first.
 type hostBinding struct {
 	owner      *PluginClient
 	manager    *Manager
@@ -27,6 +29,7 @@ type hostBinding struct {
 	channels   channelPair
 	callback   context.Context // tagged lifetime of the socket that proved the callback
 	live       bool
+	fenced     bool
 	stopped    bool
 	server     *grpc.Server
 	done       chan struct{}
@@ -36,7 +39,7 @@ type hostBinding struct {
 
 func (p *PluginClient) pinnedLocked() bool {
 	b := p.binding
-	return b != nil && !b.stopped && b.generation == p.generation && b.manager == p.manager && p.manager != nil &&
+	return b != nil && !b.fenced && b.generation == p.generation && b.manager == p.manager && p.manager != nil &&
 		p.owner != "" && slices.Contains(p.features, protocol.FeatureMaterial) &&
 		slices.Contains(p.features, protocol.FeatureHostCallback)
 }
@@ -102,11 +105,12 @@ func missingHostService(service HostService) bool {
 // installed-owner declaration pin. Both ends must verify mutual TLS on both
 // exact connections. Binding authorizes no source, lease or prompt.
 //
-// The context bounds the handshake, not the callback service. Call the
-// idempotent stop at process retirement. Once binding starts, any failure is
-// terminal: the plugin may have accepted even when its reply was lost. Stop
-// using and retire that plugin process; do not retry, re-dispense or reuse it
-// after an uncertain bind, connection loss or invalidated agreement.
+// The context bounds the handshake, not the callback service. To retire the
+// bind, call Fence first (synchronous, cheap) and the idempotent stop after it,
+// on its own goroutine: stop may wait for the peer. Once binding starts, any
+// failure is terminal: the plugin may have accepted even when its reply was
+// lost. Stop using and retire that plugin process; do not retry, re-dispense or
+// reuse it after an uncertain bind, connection loss or invalidated agreement.
 func (p *PluginClient) ServeCredentials(ctx context.Context, service HostService) (func(), error) {
 	if p == nil || p.primary == nil || p.broker == nil || p.bindRPC == nil || missingHostService(service) {
 		return nil, classError(codes.FailedPrecondition)
@@ -117,8 +121,8 @@ func (p *PluginClient) ServeCredentials(ctx context.Context, service HostService
 		return nil, ProviderError(err)
 	}
 	p.mu.Lock()
-	if p.binding != nil || p.manager == nil || p.owner == "" || !slices.Contains(p.features, protocol.FeatureMaterial) ||
-		!slices.Contains(p.features, protocol.FeatureHostCallback) {
+	if p.binding != nil || p.fenced || p.manager == nil || p.owner == "" ||
+		!slices.Contains(p.features, protocol.FeatureMaterial) || !slices.Contains(p.features, protocol.FeatureHostCallback) {
 		p.mu.Unlock()
 		return nil, classError(codes.FailedPrecondition)
 	}
@@ -194,9 +198,9 @@ func (p *PluginClient) ServeCredentials(ctx context.Context, service HostService
 }
 
 // BindDone returns a channel that is closed when the bind that a successful
-// ServeCredentials established has ended, for any reason: the host called the
-// returned stop, either original connection of the bound pair ended as the host
-// side observed it, a negotiation refusal or renegotiation retired the
+// ServeCredentials established has ended, for any reason: the host called Fence
+// or the returned stop, either original connection of the bound pair ended as
+// the host side observed it, a negotiation refusal or renegotiation retired the
 // agreement, or the plugin process was retired. An idle bind is otherwise
 // silent: protected calls on a dead bind are refused inside the SDK and never
 // reach the HostService. A host that sees the channel close MUST retire the
@@ -225,18 +229,94 @@ func (p *PluginClient) BindDone() <-chan struct{} {
 	return nil
 }
 
+// Fence retires the bind synchronously, ahead of the slow teardown that the
+// stop function returned by ServeCredentials performs.
+//
+// Each protected result and request has a last check before it leaves. A result,
+// in either direction (a HostService reply, a Watch notification, the plugin's
+// result of a host call), has the SDK's final check, the last one before the
+// SDK publishes it. A request that the host sends to the plugin has the send
+// check, which gRPC runs on the selected connection just before it writes the
+// call's headers. The guarantee ends at those checks. After Fence returns the
+// host can rely on this:
+//
+//   - nothing that has not yet passed its last check leaves or is delivered.
+//     That includes a HostService reply that the host's handler already returned
+//     but the SDK has not yet published: the SDK refuses it and wipes the bytes
+//     it holds for it, never a lease the host returned (see LeaseReleaser);
+//   - no new protected call is admitted: a callback that arrives afterwards
+//     never reaches the host's handler, and no new call to the plugin starts;
+//   - if a bind had been established, BindDone is closed. A client that was
+//     fenced before its bind went live never binds, and BindDone stays nil.
+//
+// What has already passed its last check is not recalled, in either direction:
+// a reply, a Watch notification or a request may still be written after Fence
+// returns, with the material it carries. Each check runs under a lock that Fence
+// also takes, so each result or request either passed before Fence took effect
+// or is refused. Treat one that passed as delivered. A callback that passed its
+// entry check just before Fence can also enter the host's handler after Fence
+// has returned: its result is refused, but its side effects, such as an
+// Invalidate or a Prompt, happen.
+//
+// Fence only changes state under the client's own locks and cancels contexts. It
+// does not wait for the peer, the network, an in-flight HostService handler (its
+// context is canceled, asynchronously, but the handler may keep running) or the
+// teardown. The SDK also starts that teardown in the background, as for any
+// other retirement; calling stop afterwards, even concurrently, is correct and
+// idempotent, and returns at once when a teardown is already under way.
+//
+// Call Fence at the moment the host decides to retire the bind, before closing
+// or revoking host state that its handlers consult. A reply that is delivered
+// after that point passed the final check while that state was still in place.
+// A fenced bind cannot be replaced; retire the plugin process, as after any
+// lost bind.
+//
+// Fence on a client that has not started to bind makes a later ServeCredentials
+// fail: a fenced client never binds. Fence on a client whose bind is still being
+// established ends that attempt: ServeCredentials returns an error, but the
+// plugin may already have accepted the bind, so retire the process, as after any
+// uncertain bind. It is safe for concurrent use, idempotent, safe from inside a
+// HostService callback and a no-op on a nil client.
+func (p *PluginClient) Fence() {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.binding == nil {
+		p.fenced = true
+		return
+	}
+	p.binding.fenceLocked()
+}
+
+// fenceLocked retires the generation and clears the channel pair before it
+// closes done, so a host that sees done closed can rely on the refusal at each
+// last check (see Fence). Only state changes and context cancellation happen
+// here: nothing waits on the peer, the network or a handler. The client lock is
+// held.
+func (b *hostBinding) fenceLocked() {
+	if b.fenced {
+		return
+	}
+	b.gen.retire()
+	b.fenced, b.live = true, false
+	b.channels, b.callback = channelPair{}, nil
+	close(b.done)
+}
+
+// stop fences first and only then does the work that can block.
 func (b *hostBinding) stop() {
 	p := b.owner
 	p.mu.Lock()
+	b.fenceLocked()
 	if b.stopped {
 		p.mu.Unlock()
 		return
 	}
-	b.gen.retire()
-	b.stopped, b.live = true, false
+	b.stopped = true
 	server, cancel, unfollow := b.server, b.cancel, b.unfollow
-	b.server, b.cancel, b.unfollow, b.channels, b.callback = nil, nil, nil, channelPair{}, nil
-	close(b.done)
+	b.server, b.cancel, b.unfollow = nil, nil, nil
 	p.mu.Unlock()
 	if unfollow != nil {
 		unfollow()
