@@ -313,3 +313,19 @@ func TestEverySystemLineCarriesTheTimeItWasWritten(t *testing.T) {
 		t.Fatalf("%d system lines, want the failure of f and the resumption of a", system)
 	}
 }
+
+// A connection that breaks in the middle of a line leaves the head of the line: it is not a
+// line, and the resume gets the whole line from the stream again.
+func TestAConnectionThatBreaksInTheMiddleOfALineDeliversTheWholeLineAfterTheResume(t *testing.T) {
+	r := newRig(t, []LogSource{src("a", 1)})
+	r.start()
+	r.waitState("a", StateStreaming)
+	first := r.waitStreams("a", 1)
+	r.deliver("a", first, lineAt(1, 0, "one"))
+	first.FeedRaw([]byte(lineAt(2, 0, "hello wo"))) // no line break: the connection breaks here
+	second := r.breakAndReconnect("a", first, 2)
+	r.deliver("a", second, lineAt(1, 0, "one"), lineAt(2, 0, "hello world"), lineAt(3, 0, "three"))
+	if got, want := r.rec.texts("a"), []string{"one", "resumed", "hello world", "three"}; !slices.Equal(got, want) {
+		t.Fatalf("lines %q, want %q", got, want)
+	}
+}

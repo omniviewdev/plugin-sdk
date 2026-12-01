@@ -154,7 +154,7 @@ func TestScanLinesStopsWhenEmitSaysSo(t *testing.T) {
 	}
 }
 
-func TestScanLinesReturnsTheErrorOfTheRead(t *testing.T) {
+func TestScanLinesReturnsTheErrorOfTheReadAndDropsTheLineThatWasCutOff(t *testing.T) {
 	boom := errors.New("boom")
 	var lines []string
 	err := scanLines(io.MultiReader(strings.NewReader("a\npartial"), errReader{boom}), nil, func(_ int64, content []byte) bool {
@@ -164,8 +164,19 @@ func TestScanLinesReturnsTheErrorOfTheRead(t *testing.T) {
 	if !errors.Is(err, boom) {
 		t.Fatalf("err %v, want boom", err)
 	}
-	if !slices.Equal(lines, []string{"a", "partial"}) {
-		t.Fatalf("lines %q: what was read before the error is delivered", lines)
+	if !slices.Equal(lines, []string{"a"}) {
+		t.Fatalf("lines %q: the head of a line that a broken stream cut off is not a line; a resume delivers it whole", lines)
+	}
+}
+
+func TestScanLinesDeliversTheLastLineOfAStreamThatEndsWithoutALineBreak(t *testing.T) {
+	var lines []string
+	err := scanLines(strings.NewReader("a\nlast"), nil, func(_ int64, content []byte) bool {
+		lines = append(lines, string(bytes.Clone(content)))
+		return true
+	})
+	if err != nil || !slices.Equal(lines, []string{"a", "last"}) {
+		t.Fatalf("lines %q, err %v", lines, err)
 	}
 }
 
