@@ -20,6 +20,8 @@ const (
 	FeatureConnectionOverlay Feature = "connectionOverlay"
 	// FeatureScopeValues enables discovery of values for declared scope dimensions.
 	FeatureScopeValues Feature = "scopeValues"
+	// FeatureScopeValuesWatch enables change signals for the values of a scope dimension.
+	FeatureScopeValuesWatch Feature = "scopeValuesWatch"
 	// FeaturePresentation enables resource presentation metadata.
 	FeaturePresentation Feature = "presentation"
 	// FeatureSchemaResolver enables targeted schema resolution.

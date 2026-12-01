@@ -25,3 +25,22 @@ func TestEndDoesNotExportErrorText(t *testing.T) {
 		t.Fatal("span contains secret")
 	}
 }
+
+func TestStreamOpenedCountsAScopeValueWatchOnItsOwn(t *testing.T) {
+	count := func(operation string) int {
+		streamMu.Lock()
+		defer streamMu.Unlock()
+		return streamCounts[operation]
+	}
+	other := count("other")
+	closeStream := StreamOpened("watch_scope_values")
+	t.Cleanup(closeStream)
+	if count("watch_scope_values") != 1 || count("other") != other {
+		t.Fatalf("a scope value watch was counted as %d of its own and %d of other", count("watch_scope_values"), count("other")-other)
+	}
+	closeStream()
+	closeStream()
+	if count("watch_scope_values") != 0 {
+		t.Fatalf("a closed watch is still counted: %d", count("watch_scope_values"))
+	}
+}
