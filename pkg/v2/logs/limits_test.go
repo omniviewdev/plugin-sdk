@@ -307,3 +307,27 @@ func TestASourceWithATextThatIsNotUTF8DoesNotEndTheStreamOrAnyOfItsSessions(t *t
 		return seen[first.ID] && seen[second.ID]
 	})
 }
+
+// The snapshot of a session lists the sources that hold a slot, and the limit is at most the
+// ceiling of the resource, so a ceiling that a plugin could set as high as it liked would leave the
+// reply that holds the snapshot without a bound. The ceiling is at most a thousand.
+func TestALimitCeilingAboveAThousandIsRefusedWhenTheManagerIsMade(t *testing.T) {
+	for ceiling, accepted := range map[int32]bool{1: true, 1000: true, 1001: false, 100000: false} {
+		_, err := NewManager(ManagerConfig{
+			Resources: map[string]LogResource{"workload": {Resolve: okResolve, LimitCeiling: ceiling}},
+			Kinds:     map[string]SourceKind{"container": {Open: okOpen}},
+		})
+		switch {
+		case accepted && err != nil:
+			t.Errorf("a ceiling of %d was refused: %v", ceiling, err)
+		case !accepted && resourcev2.ErrorCode(err) != "INVALID_REQUEST":
+			t.Errorf("a ceiling of %d: got %v, want INVALID_REQUEST", ceiling, err)
+		}
+	}
+
+	// A session on a resource with the highest ceiling is limited by it.
+	r := newRig(t, nil, withCeiling(1000))
+	if got := r.start(withLimit(5000)).Summary; got.Limit != 1000 || got.Ceiling != 1000 {
+		t.Fatalf("limit %d ceiling %d, want 1000 and 1000", got.Limit, got.Ceiling)
+	}
+}

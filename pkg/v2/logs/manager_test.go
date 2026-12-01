@@ -312,3 +312,38 @@ func TestAStreamMayOpenOnceTheOneBeforeItHasEnded(t *testing.T) {
 		t.Fatalf("a stream after one whose context ended: %v", err)
 	}
 }
+
+// ListSessions is not paged, and a snapshot lists up to a limit plus a hundred sources: a reply
+// that held the sources of every session would grow with the sessions, and fail as a whole once it
+// passed the wire limit. It carries the session, its options and its counts; the sources of a
+// session are what GetSession and ListSources give.
+func TestListSessionsLeavesOutTheSourcesAndGetSessionKeepsThem(t *testing.T) {
+	r := newRig(t, []LogSource{src("a", 1), src("c", 3, notDefault)})
+	live := r.start(withLimit(1))
+	r.waitStreams("a", 1)
+	finished := r.start(withLimit(1), withFollow(false))
+	r.waitStreams("a", 2).End(nil) // the second stream is the one of the session that does not follow
+	r.waitEvent("the end of the session", EventSessionEnded, 1)
+
+	all, err := r.m.ListSessions(r.pctx())
+	if err != nil || len(all) != 2 {
+		t.Fatalf("sessions %d, %v", len(all), err)
+	}
+	for _, listed := range all {
+		if len(listed.Sources) != 0 {
+			t.Errorf("session %s is listed with %d sources", listed.ID, len(listed.Sources))
+		}
+		if listed.Status == 0 || known(listed.Summary.Total) != 2 || listed.Summary.Limit != 1 || len(listed.Origins) != 1 {
+			t.Errorf("session %s is listed without its counts: %+v", listed.ID, listed)
+		}
+	}
+	for name, id := range map[string]string{"a live session": live.ID, "an ended session": finished.ID} {
+		got, err := r.m.GetSession(r.pctx(), id)
+		if err != nil || len(got.Sources) != 2 {
+			t.Errorf("GetSession of %s: %d sources, %v", name, len(got.Sources), err)
+		}
+	}
+	if finishedAgain, _ := r.m.GetSession(r.pctx(), finished.ID); finishedAgain.Status != SessionEnded {
+		t.Fatalf("the second session is %v, want ended", finishedAgain.Status)
+	}
+}
