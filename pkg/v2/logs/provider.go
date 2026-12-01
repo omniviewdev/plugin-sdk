@@ -27,7 +27,8 @@ type Provider interface {
 	ListFacetValues(ctx *types.PluginContext, sessionID string, req FacetValuesRequest) (*FacetValuePage, error)
 	// GetSession returns a snapshot of a session.
 	GetSession(ctx *types.PluginContext, sessionID string) (*Session, error)
-	// ListSessions returns snapshots of every session.
+	// ListSessions returns snapshots of every session, without their sources: the list is not
+	// paged. GetSession gives the sources of one session, and ListSources pages them.
 	ListSessions(ctx *types.PluginContext) ([]*Session, error)
 	// CloseSession ends a session and releases everything it holds.
 	CloseSession(ctx *types.PluginContext, sessionID string) error

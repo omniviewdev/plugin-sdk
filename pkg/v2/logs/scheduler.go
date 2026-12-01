@@ -934,8 +934,10 @@ func (s *scheduler) currentView() *catalogView {
 	return s.view
 }
 
-func (s *scheduler) snapshot() *Session {
-	return &Session{
+// snapshot describes the session as it is now. The sources of the catalog are part of it only
+// when withSources is set: building them means building the view of the catalog.
+func (s *scheduler) snapshot(withSources bool) *Session {
+	snap := &Session{
 		ID:            s.id,
 		Origins:       []OriginInfo{{ResourceKey: s.origin.ResourceKey, ResourceID: s.origin.ResourceID}},
 		Options:       s.options,
@@ -943,10 +945,13 @@ func (s *scheduler) snapshot() *Session {
 		EndCause:      s.endCause,
 		EndMessage:    s.endMsg,
 		Summary:       s.summary(),
-		Sources:       s.currentView().snapshot(s.limit),
 		ReplayMarkers: s.replayAccepts,
 		CreatedAt:     s.createdAt,
 	}
+	if withSources {
+		snap.Sources = s.currentView().snapshot(s.limit)
+	}
+	return snap
 }
 
 // ---------------------------------------------------------------------------------------
@@ -968,7 +973,7 @@ func (s *scheduler) finish() {
 	s.stopReaders()
 	s.endSources()
 	s.status = SessionEnded
-	s.final.Store(&finalState{session: s.snapshot(), view: s.currentView()})
+	s.final.Store(&finalState{session: s.snapshot(true), view: s.currentView()})
 	close(s.stopped)
 	s.drainOnEnd()
 	s.wg.Wait()

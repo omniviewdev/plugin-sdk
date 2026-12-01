@@ -75,7 +75,8 @@ type Session struct {
 	Summary    Summary
 	// Sources is the whole catalog while the total is known and at most SnapshotWholeMax sources,
 	// otherwise the selected sources: those that hold a slot, then the others in streaming order,
-	// at most limit plus SnapshotSelectedExtra.
+	// at most limit plus SnapshotSelectedExtra. CreateSession and GetSession carry it; ListSessions,
+	// which is not paged, leaves it out, and ListSources pages the catalog of a session.
 	Sources []SourceInfo
 	// ReplayMarkers is true when the plugin accepted the request for replay markers.
 	ReplayMarkers bool

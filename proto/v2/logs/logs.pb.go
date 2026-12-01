@@ -601,7 +601,7 @@ type ResourceInfo struct {
 	Resource string `protobuf:"bytes,1,opt,name=resource,proto3" json:"resource,omitempty"`
 	// Label keys the UI may group and filter by, in order.
 	Dimensions []*SourceDimension `protobuf:"bytes,2,rep,name=dimensions,proto3" json:"dimensions,omitempty"`
-	// The highest limit a session of this resource accepts.
+	// The highest limit a session of this resource accepts: at most 1000.
 	LimitCeiling  int32        `protobuf:"varint,3,opt,name=limit_ceiling,json=limitCeiling,proto3" json:"limit_ceiling,omitempty"`
 	Options       []*LogOption `protobuf:"bytes,4,rep,name=options,proto3" json:"options,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -1435,7 +1435,8 @@ type Session struct {
 	Summary    *SessionSummary        `protobuf:"bytes,7,opt,name=summary,proto3" json:"summary,omitempty"`
 	// The whole catalog while the total is known and at most 50 sources, otherwise the selected
 	// sources: every source that holds a slot, then the rest in streaming order, at
-	// most limit + 100 in all.
+	// most limit + 100 in all. The replies of CreateSession and GetSession carry it; ListSessions
+	// leaves it out, and ListSources pages the catalog.
 	Sources []*SourceInfo `protobuf:"bytes,8,rep,name=sources,proto3" json:"sources,omitempty"`
 	// The plugin accepted the request for replay markers.
 	ReplayMarkers bool                   `protobuf:"varint,9,opt,name=replay_markers,json=replayMarkers,proto3" json:"replay_markers,omitempty"`
@@ -1755,6 +1756,9 @@ func (x *GetSessionResponse) GetSession() *Session {
 	return nil
 }
 
+// The snapshots of every session of the plugin, without their sources: the call is not paged, and
+// a list that held the sources of every session would grow with the sessions and their catalogs.
+// GetSession gives the sources of one session, and ListSources pages its catalog.
 type ListSessionsResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Sessions      []*Session             `protobuf:"bytes,1,rep,name=sessions,proto3" json:"sessions,omitempty"`

@@ -170,7 +170,7 @@ func (c *PluginClient) GetSession(pc *types.PluginContext, sessionID string) (*S
 	return sessionResult(reply.GetSession())
 }
 
-// ListSessions returns snapshots of the sessions of the plugin.
+// ListSessions returns snapshots of the sessions of the plugin, without their sources.
 func (c *PluginClient) ListSessions(pc *types.PluginContext) ([]*Session, error) {
 	reply, err := c.client.ListSessions(clientContext(pc), &emptypb.Empty{}, wireSize()...)
 	if err != nil {

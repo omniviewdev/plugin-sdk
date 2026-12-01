@@ -166,8 +166,8 @@ func validateResource(key string, r *LogResource) error {
 	if r.Resolve == nil {
 		return resourceError("INVALID_REQUEST", fmt.Sprintf("Log resource %q requires a resolver.", key))
 	}
-	if r.LimitCeiling < 0 {
-		return resourceError("INVALID_REQUEST", fmt.Sprintf("Log resource %q has a negative limit ceiling.", key))
+	if r.LimitCeiling < 0 || r.LimitCeiling > MaxLimitCeiling {
+		return resourceError("INVALID_REQUEST", fmt.Sprintf("Log resource %q has a limit ceiling that is not between 0 and %d.", key, MaxLimitCeiling))
 	}
 	seen := make(map[string]struct{}, len(r.Dimensions))
 	for _, d := range r.Dimensions {
@@ -375,7 +375,7 @@ func (m *Manager) startSession(pluginctx *types.PluginContext, opts CreateSessio
 		defer m.running.Done()
 		sched.run()
 	}()
-	snapshot, err := sess.snapshot()
+	snapshot, err := sess.snapshot(true)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -403,12 +403,18 @@ func (m *Manager) session(id string) (*session, error) {
 	return sess, nil
 }
 
-// snapshot returns the session as it is now, or as it ended.
-func (s *session) snapshot() (*Session, error) {
+// snapshot returns the session as it is now, or as it ended. The sources of the catalog are part of
+// it only when withSources is set: a list of the sessions must not grow with the catalog of each.
+func (s *session) snapshot(withSources bool) (*Session, error) {
 	var out *Session
-	if err := s.sched.call(func() { out = s.sched.snapshot() }); err != nil {
+	if err := s.sched.call(func() { out = s.sched.snapshot(withSources) }); err != nil {
 		if final := s.sched.final.Load(); final != nil {
-			return final.session, nil
+			if withSources {
+				return final.session, nil
+			}
+			listed := *final.session
+			listed.Sources = nil
+			return &listed, nil
 		}
 		return nil, err
 	}
@@ -484,16 +490,18 @@ func (m *Manager) ListFacetValues(_ *types.PluginContext, sessionID string, req 
 	return view.facetValues(req)
 }
 
-// GetSession returns a snapshot of a session.
+// GetSession returns a snapshot of a session, with the sources of its catalog that a snapshot lists.
 func (m *Manager) GetSession(_ *types.PluginContext, sessionID string) (*Session, error) {
 	sess, err := m.session(sessionID)
 	if err != nil {
 		return nil, err
 	}
-	return sess.snapshot()
+	return sess.snapshot(true)
 }
 
-// ListSessions returns snapshots of every session, by ID.
+// ListSessions returns snapshots of every session, by ID, without their sources: the list is not
+// paged, so it would grow with the catalog of every session. GetSession and ListSources give the
+// sources of one.
 func (m *Manager) ListSessions(_ *types.PluginContext) ([]*Session, error) {
 	m.mu.RLock()
 	sessions := make([]*session, 0, len(m.sessions))
@@ -504,7 +512,7 @@ func (m *Manager) ListSessions(_ *types.PluginContext) ([]*Session, error) {
 	slices.SortFunc(sessions, func(a, b *session) int { return cmp.Compare(a.id, b.id) })
 	out := make([]*Session, 0, len(sessions))
 	for _, s := range sessions {
-		snapshot, err := s.snapshot()
+		snapshot, err := s.snapshot(false)
 		if err != nil {
 			continue
 		}

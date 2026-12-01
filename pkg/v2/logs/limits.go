@@ -44,6 +44,10 @@ const (
 	MaxDimensionKeyBytes = MaxSourceLabelKeyBytes
 	// MaxDisplayLabelBytes bounds the label of a dimension and of an option: the text the UI shows.
 	MaxDisplayLabelBytes = 256
+	// MaxLimitCeiling bounds LogResource.LimitCeiling. The snapshot of a session lists at most its
+	// limit plus SnapshotSelectedExtra sources, and the limit is at most the ceiling, so the ceiling
+	// bounds the reply that holds a snapshot, which must fit the wire.
+	MaxLimitCeiling = 1000
 )
 
 // clipBytes is how much of a text of a plugin goes into a log line.

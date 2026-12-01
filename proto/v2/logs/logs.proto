@@ -138,7 +138,7 @@ message ResourceInfo {
     string resource = 1;
     // Label keys the UI may group and filter by, in order.
     repeated SourceDimension dimensions = 2;
-    // The highest limit a session of this resource accepts.
+    // The highest limit a session of this resource accepts: at most 1000.
     int32 limit_ceiling = 3;
     repeated LogOption options = 4;
 }
@@ -263,7 +263,8 @@ message Session {
     SessionSummary summary = 7;
     // The whole catalog while the total is known and at most 50 sources, otherwise the selected
     // sources: every source that holds a slot, then the rest in streaming order, at
-    // most limit + 100 in all.
+    // most limit + 100 in all. The replies of CreateSession and GetSession carry it; ListSessions
+    // leaves it out, and ListSources pages the catalog.
     repeated SourceInfo sources = 8;
     // The plugin accepted the request for replay markers.
     bool replay_markers = 9;
@@ -293,6 +294,9 @@ message GetSessionResponse {
     Session session = 1;
 }
 
+// The snapshots of every session of the plugin, without their sources: the call is not paged, and
+// a list that held the sources of every session would grow with the sessions and their catalogs.
+// GetSession gives the sources of one session, and ListSources pages its catalog.
 message ListSessionsResponse {
     repeated Session sessions = 1;
 }
