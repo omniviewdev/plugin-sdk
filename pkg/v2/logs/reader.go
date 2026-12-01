@@ -394,7 +394,8 @@ func (s *scheduler) onOpened(m msgOpened) {
 	e.openedInstance = r.instance
 	r.openedAt = s.clock.Now()
 	// A source that opens ends the run of failures and the reconnection of everything else.
-	s.permClass, s.permRun, s.transient = "", 0, ""
+	s.resetBreaker()
+	s.transient = ""
 	s.setState(e, StateStreaming)
 	s.openingLine(r)
 	if m.caughtUp {

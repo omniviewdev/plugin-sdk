@@ -106,10 +106,24 @@ func (s *scheduler) preempt(e *entry) {
 	s.setWaiting(e)
 }
 
-// promote gives free slots to the waiting sources in order.
+// promote gives free slots to the waiting sources in order, while the breaker is closed.
 func (s *scheduler) promote() {
+	for !s.breakerOpen() {
+		if s.promoteNext() == nil {
+			return
+		}
+	}
+}
+
+// promoteNext gives a free slot, if there is one, to the waiting source that streams first. A
+// waiting source whose reader has not returned yet waits for it, and the next one is taken.
+func (s *scheduler) promoteNext() *entry {
+	if len(s.holders) >= s.limit {
+		return nil
+	}
 	var aside []*entry
-	for len(s.holders) < s.limit && s.waiting.Len() > 0 && !s.breakerOpen() {
+	var promoted *entry
+	for promoted == nil && s.waiting.Len() > 0 {
 		e := s.waiting.pop()
 		if e.pinned {
 			s.waitingPins--
@@ -120,12 +134,47 @@ func (s *scheduler) promote() {
 			continue
 		}
 		s.assignSlot(e)
+		promoted = e
 	}
 	for _, e := range aside {
 		s.waiting.push(e)
 		if e.pinned {
 			s.waitingPins++
 		}
+	}
+	return promoted
+}
+
+// The breaker is half open (rule 7). After BreakerThreshold permanent failures of one class in a
+// row no waiting source is promoted, so that sources that cannot be read are not asked for again
+// and again. A breaker that only a source that opens could close would hold the rest back for
+// ever when nothing is left to open, though: so, once it has been open for a backoff, one waiting
+// source is let through. The backoff doubles with every failure that repeats the run. A source that
+// opens closes the breaker; one that fails the same way arms the next probe.
+
+// probeBusy reports whether the source that was let through still holds its slot: it has neither
+// opened, which would have closed the breaker, nor failed.
+func (s *scheduler) probeBusy() bool { return s.probe != nil && s.probe.slot }
+
+// settleProbe arms the probe of an open breaker while a waiting source could take a free slot,
+// and disarms it when none could.
+func (s *scheduler) settleProbe() {
+	if s.permRun < BreakerThreshold || s.waiting.Len() == 0 || len(s.holders) >= s.limit || s.probeBusy() {
+		s.probeAt = time.Time{}
+		return
+	}
+	if s.probeAt.IsZero() {
+		s.probeAt = s.clock.Now().Add(s.backoff(s.permRun - BreakerThreshold + 1))
+	}
+}
+
+// letOneThrough gives a free slot to the waiting source that streams first, past the breaker.
+func (s *scheduler) letOneThrough() {
+	if s.permRun < BreakerThreshold {
+		return
+	}
+	if e := s.promoteNext(); e != nil {
+		s.probe = e
 	}
 }
 
@@ -192,13 +241,16 @@ func (s *scheduler) drainStarts() {
 	}
 }
 
-// slotDeadline is when the next source that reconnects is due, or the next start is allowed
-// for the sources that wait for one.
+// slotDeadline is when the next source that reconnects is due, when the next start is allowed
+// for the sources that wait for one, or when the open breaker lets a source through.
 func (s *scheduler) slotDeadline() (time.Time, bool) {
 	var at time.Time
 	have := false
 	if len(s.startQueue) > 0 {
 		at, have = s.bucket.nextAt(), true
+	}
+	if !s.probeAt.IsZero() && (!have || s.probeAt.Before(at)) {
+		at, have = s.probeAt, true
 	}
 	for e := range s.holders {
 		if e.state == StateReconnecting && !e.retryAt.IsZero() && (!have || e.retryAt.Before(at)) {
@@ -208,8 +260,13 @@ func (s *scheduler) slotDeadline() (time.Time, bool) {
 	return at, have
 }
 
-// onSlotTimer queues the sources whose backoff is over for a start, and starts what the rate allows.
+// onSlotTimer lets a source through an open breaker whose backoff is over, queues the sources
+// whose backoff is over for a start, and starts what the rate allows.
 func (s *scheduler) onSlotTimer(now time.Time) {
+	if !s.probeAt.IsZero() && !s.probeAt.After(now) {
+		s.probeAt = time.Time{}
+		s.letOneThrough()
+	}
 	var due []*entry
 	for e := range s.holders {
 		if e.state == StateReconnecting && !e.retryAt.IsZero() && !e.retryAt.After(now) {

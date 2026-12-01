@@ -3,6 +3,7 @@ package logsv2
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -119,7 +120,11 @@ type scheduler struct {
 	failSeq      uint64
 	permClass    string
 	permRun      int
-	transient    string
+	// probeAt is when the open breaker next lets one waiting source through; zero when it is not
+	// armed. probe is the source that was let through last.
+	probeAt   time.Time
+	probe     *entry
+	transient string
 
 	removedQueue  []*entry
 	pinnedRemoved map[*entry]struct{}
@@ -259,6 +264,7 @@ func (s *scheduler) init() {
 // the summary when its window allows, and the readiness and the end of the session. It
 // reports whether the session has run out of work.
 func (s *scheduler) afterChange() bool {
+	s.settleProbe()
 	s.flushEntryEvents()
 	s.checkReady()
 	s.emitSummary()
@@ -568,8 +574,10 @@ func (s *scheduler) allReconnecting() bool {
 	return s.counts[StateReconnecting] > 0 && s.counts[StateConnecting] == 0 && s.counts[StateStreaming] == 0
 }
 
+// resetBreaker gives the breaker a fresh start: no run of failures, no probe.
 func (s *scheduler) resetBreaker() {
 	s.permClass, s.permRun = "", 0
+	s.probeAt, s.probe = time.Time{}, nil
 }
 
 // infoOf describes a source as the session reports it.
@@ -681,15 +689,29 @@ func (s *scheduler) checkReady() {
 }
 
 // checkComplete reports whether a session that does not follow has run out of work: no source
-// holds a slot or waits for one, so every selected source has ended, failed or is pending.
+// holds a slot or is about to, and none waits for one, so every selected source has ended,
+// failed or is pending. Sources that wait behind an open breaker count as work that will not be
+// done: a session that does not follow has no one to wait for the probes of the breaker, so it
+// ends and says how many sources it did not read.
 func (s *scheduler) checkComplete() bool {
 	if s.options.Follow || !s.readySent {
 		return false
 	}
-	if len(s.holders) > 0 || s.waiting.Len() > 0 || len(s.startQueue) > 0 {
+	if len(s.holders) > 0 || len(s.startQueue) > 0 {
 		return false
 	}
-	s.endCause, s.endMsg = EndCompleted, "Every source has finished."
+	msg := "Every source has finished."
+	if n := s.waiting.Len(); n > 0 {
+		if s.permRun < BreakerThreshold {
+			return false // a slot is free, and the next promotion is theirs
+		}
+		verb := "sources were"
+		if n == 1 {
+			verb = "source was"
+		}
+		msg = fmt.Sprintf("%d %s not read: %d in a row failed with %s.", n, verb, s.permRun, s.permClass)
+	}
+	s.endCause, s.endMsg = EndCompleted, msg
 	return true
 }
 
