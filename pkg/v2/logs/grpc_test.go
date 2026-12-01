@@ -517,6 +517,9 @@ func TestAStreamMessageCarriesEveryFieldOfALineAndAnEvent(t *testing.T) {
 			Ref: SourceRef{ID: "a"}, Kind: "k", Label: "l", Labels: map[string]string{"a": "b"}, Default: true, State: StateFailed,
 			WaitingReason: WaitingBreaker, FailureCode: "FORBIDDEN", FailureMessage: "m", Selected: true, Pinned: true,
 		}},
+		{Type: EventSourceState, Source: SourceInfo{
+			Ref: SourceRef{ID: "b"}, Kind: "k", Label: "l", State: StateEnded, EndedMessage: "No previous instance", Selected: true,
+		}},
 		{Type: EventSourceCaughtUp, Ref: SourceRef{Origin: 1, ID: "a"}},
 		{Type: EventSummary, Summary: Summary{
 			Total: new(1), Selected: new(2), Streaming: 3, Waiting: new(4), Pending: new(5), Failed: new(6),
