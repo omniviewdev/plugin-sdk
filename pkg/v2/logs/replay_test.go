@@ -220,3 +220,51 @@ func TestASourceStoppedInTheMiddleOfItsReplayIsCaughtUpWhenItStops(t *testing.T)
 		t.Fatalf("flags %v, want %v", got, want)
 	}
 }
+
+// A source that starts after the session did describes its n as replay when its lines are, and
+// so does a new instance of a source: the entry travels with the first line of the n, which may
+// be a marker the SDK wrote.
+func TestTheEntryOfASourceThatStartsAfterTheSessionSaysReplayWhenItsLinesAre(t *testing.T) {
+	r := newRig(t, []LogSource{src("a", 1), src("b", 2)}, withReplayCount())
+	r.kind.count = func(OpenRequest) (int64, error) { return 1, nil }
+	r.start(withLimit(1), withReplayMarkers())
+	r.waitState("a", StateStreaming)
+	r.kind.stream("a", 0).End(nil)
+	r.waitState("b", StateStreaming)
+	b := r.waitStreams("b", 1)
+	r.deliver("b", b, "old line", "live line")
+	r.waitEvent("b caught up", EventSourceCaughtUp, 1)
+	n, flagged := firstLineOf(r, "b", "old line")
+	if !flagged || !r.rec.entry(n).Replay {
+		t.Fatalf("the line is replay: %v; its entry says %+v", flagged, r.rec.entry(n))
+	}
+}
+
+func TestTheEntryOfARestartedInstanceSaysReplayWhenItsLinesAre(t *testing.T) {
+	r := newRig(t, []LogSource{src("s", 1)}, withReplayCount())
+	r.kind.count = func(OpenRequest) (int64, error) { return 1, nil }
+	r.start(withReplayMarkers())
+	r.waitState("s", StateStreaming)
+	first := r.waitStreams("s", 1)
+	r.deliver("s", first, "old replay", "old live")
+	r.send(SourceEvent{Type: SourceUpdated, Source: src("s", 1, withInstance("i-v2")), Reason: "OOMKilled"})
+	first.End(nil)
+	second := r.waitStreams("s", 2)
+	r.deliver("s", second, "new replay", "new live")
+	r.waitEvent("two caught-ups", EventSourceCaughtUp, 2)
+	n, flagged := firstLineOf(r, "s", "new replay")
+	if !flagged || !r.rec.entry(n).Replay {
+		t.Fatalf("the line is replay: %v; its entry says %+v; lines %q", flagged, r.rec.entry(n), r.rec.texts("s"))
+	}
+}
+
+// firstLineOf finds a line of a source by its text, and says whether it carries the replay flag.
+func firstLineOf(r *rig, id, text string) (n uint32, replay bool) {
+	for _, l := range r.rec.allLines() {
+		if l.Ref.ID == id && l.Text == text {
+			return l.N, l.Replay
+		}
+	}
+	r.t.Fatalf("no line %q of %s: %q", text, id, r.rec.texts(id))
+	return 0, false
+}

@@ -1,7 +1,9 @@
 package logsv2
 
 import (
+	"errors"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 
@@ -131,5 +133,47 @@ func TestANewInstanceOfAStreamingSourceWaitsForItsReaderThenOpensAfterASystemLin
 	}
 	if s[0].Text != "from the old instance" || s[2].Text != "from the new instance" || s[2].Origin != LogLineOriginCurrent {
 		t.Errorf("lines %+v", s)
+	}
+}
+
+// The marker of a restart is written when the new instance opens, whatever the old stream did
+// first: it ended, it broke, or the source was waiting for a slot.
+func TestANewInstanceThatArrivesAfterTheOldStreamEndedWritesItsRestartLine(t *testing.T) {
+	r := newRig(t, []LogSource{src("s", 1)})
+	r.start()
+	r.waitState("s", StateStreaming)
+	first := r.waitStreams("s", 1)
+	r.deliver("s", first, lineAt(1, 0, "old"))
+	first.End(nil) // the container exits: its stream ends before the new instance is announced
+	r.waitState("s", StateEnded)
+	r.send(SourceEvent{Type: SourceUpdated, Source: src("s", 1, withInstance("i-v2")), Reason: "OOMKilled, exit code 137"})
+	second := r.waitStreams("s", 2)
+	r.deliver("s", second, lineAt(5, 0, "new"))
+	if got, want := r.rec.texts("s"), []string{"old", "restarted: OOMKilled, exit code 137", "new"}; !slices.Equal(got, want) {
+		t.Fatalf("lines %q, want %q", got, want)
+	}
+	lines := r.rec.allLines()
+	if lines[0].N == lines[1].N || lines[1].N != lines[2].N {
+		t.Fatalf("n of the old line %d, of the marker %d, of the new line %d", lines[0].N, lines[1].N, lines[2].N)
+	}
+}
+
+// The reason that came with an instance is the reason of that instance: when another instance
+// replaces it before the source reopened, its reason is not shown for the next one.
+func TestTheReasonOfAnInstanceThatWasReplacedBeforeTheSourceReopenedIsNotShownForTheNextOne(t *testing.T) {
+	r := newRig(t, []LogSource{src("s", 1)})
+	r.start()
+	r.waitState("s", StateStreaming)
+	first := r.waitStreams("s", 1)
+	r.deliver("s", first, lineAt(1, 0, "old"))
+	first.End(errors.New("connection reset"))
+	r.waitState("s", StateReconnecting)
+	r.send(SourceEvent{Type: SourceUpdated, Source: src("s", 1, withInstance("i-v2")), Reason: "OOMKilled"})
+	r.update(src("s", 1, withInstance("i-v3"))) // replaces i-v2 before the source reopens
+	r.advance(r.waitRetry("s"))
+	second := r.waitStreams("s", 2)
+	r.deliver("s", second, lineAt(5, 0, "new"))
+	if got, want := r.rec.texts("s"), []string{"old", "restarted", "new"}; !slices.Equal(got, want) {
+		t.Fatalf("lines %q, want %q", got, want)
 	}
 }

@@ -316,6 +316,13 @@ func (r *recorder) stateOf(id string) (SourceInfo, bool) {
 	return info, ok
 }
 
+// entry returns the table entry that a batch gave an n.
+func (r *recorder) entry(n uint32) SourceEntry {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.table[n]
+}
+
 func (r *recorder) allLines() []recLine {
 	r.mu.Lock()
 	defer r.mu.Unlock()
