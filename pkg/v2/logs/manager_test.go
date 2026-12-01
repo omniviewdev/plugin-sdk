@@ -1,0 +1,273 @@
+package logsv2
+
+import (
+	"context"
+	"errors"
+	"io"
+	"slices"
+	"testing"
+
+	logging "github.com/omniviewdev/plugin-sdk/log"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
+)
+
+func okResolve(*types.PluginContext, ResolveRequest) (*ResolveResult, error) {
+	return &ResolveResult{}, nil
+}
+
+func okOpen(*types.PluginContext, OpenRequest) (io.ReadCloser, error) { return nil, nil }
+
+func TestNewManagerRefusesAnIncompleteRegistration(t *testing.T) {
+	valid := func() ManagerConfig {
+		return ManagerConfig{
+			Logger:    logging.NewNop(),
+			Resources: map[string]LogResource{"workload": {Resolve: okResolve}},
+			Kinds:     map[string]SourceKind{"container": {Open: okOpen}},
+		}
+	}
+	if _, err := NewManager(valid()); err != nil {
+		t.Fatalf("a complete registration was refused: %v", err)
+	}
+	cases := map[string]func(*ManagerConfig){
+		"a resource without a resolver": func(c *ManagerConfig) { c.Resources["workload"] = LogResource{} },
+		"a kind that cannot open":       func(c *ManagerConfig) { c.Kinds["container"] = SourceKind{} },
+		"an empty resource key":         func(c *ManagerConfig) { c.Resources[""] = LogResource{Resolve: okResolve} },
+		"an empty kind key":             func(c *ManagerConfig) { c.Kinds[""] = SourceKind{Open: okOpen} },
+		"a dimension without a key": func(c *ManagerConfig) {
+			c.Resources["workload"] = LogResource{Resolve: okResolve, Dimensions: []SourceDimension{{}}}
+		},
+		"a dimension twice": func(c *ManagerConfig) {
+			c.Resources["workload"] = LogResource{Resolve: okResolve, Dimensions: []SourceDimension{{Key: "pod"}, {Key: "pod"}}}
+		},
+		"an unknown option": func(c *ManagerConfig) {
+			c.Resources["workload"] = LogResource{Resolve: okResolve, Options: []LogOption{{Kind: 99}}}
+		},
+		"an option twice": func(c *ManagerConfig) {
+			c.Resources["workload"] = LogResource{Resolve: okResolve, Options: []LogOption{{Kind: OptionTail}, {Kind: OptionTail}}}
+		},
+		"a negative ceiling": func(c *ManagerConfig) {
+			c.Resources["workload"] = LogResource{Resolve: okResolve, LimitCeiling: -1}
+		},
+	}
+	for name, mutate := range cases {
+		cfg := valid()
+		mutate(&cfg)
+		if _, err := NewManager(cfg); resourcev2.ErrorCode(err) != "INVALID_REQUEST" {
+			t.Errorf("%s: got %v, want INVALID_REQUEST", name, err)
+		}
+	}
+}
+
+func TestGetSupportedResourcesReportsEveryKindWithItsDimensionsCeilingAndOptions(t *testing.T) {
+	r := newRig(t, nil, withCeiling(40))
+	got, err := r.m.GetSupportedResources(r.pctx())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Resource != "workload" || got[0].LimitCeiling != 40 {
+		t.Fatalf("resources %+v", got)
+	}
+	if want := []string{"pod", "container", "node"}; !slices.Equal(dimensionKeys(got[0].Dimensions), want) {
+		t.Fatalf("dimensions %v, want %v", got[0].Dimensions, want)
+	}
+	if len(got[0].Options) != 3 || got[0].Options[1].Kind != OptionPrevious || got[0].Options[1].Label != "Previous container" {
+		t.Fatalf("options %+v", got[0].Options)
+	}
+	// A resource that declares no ceiling gets the SDK's.
+	r = newRig(t, nil)
+	if got, _ = r.m.GetSupportedResources(r.pctx()); got[0].LimitCeiling != SDKLimitCeiling {
+		t.Fatalf("ceiling %d, want %d", got[0].LimitCeiling, SDKLimitCeiling)
+	}
+}
+
+func dimensionKeys(dims []SourceDimension) []string {
+	out := make([]string, len(dims))
+	for i, d := range dims {
+		out[i] = d.Key
+	}
+	return out
+}
+
+func TestCreateSessionTakesExactlyOneOrigin(t *testing.T) {
+	r := newRig(t, []LogSource{src("a", 1)})
+	for name, origins := range map[string][]SourceOrigin{
+		"none": nil,
+		"two":  {{ResourceKey: "workload", ResourceID: "w1"}, {ResourceKey: "workload", ResourceID: "w2"}},
+	} {
+		_, err := r.m.CreateSession(r.pctx(), CreateSessionOptions{Origins: origins})
+		if resourcev2.ErrorCode(err) != "INVALID_REQUEST" {
+			t.Errorf("%s origins: got %v, want INVALID_REQUEST", name, err)
+		}
+	}
+	if sessions, _ := r.m.ListSessions(r.pctx()); len(sessions) != 0 {
+		t.Fatalf("a refused session is held: %d", len(sessions))
+	}
+}
+
+func TestCreateSessionRefusesAResourceKindWithoutLogs(t *testing.T) {
+	r := newRig(t, nil)
+	_, err := r.m.CreateSession(r.pctx(), CreateSessionOptions{Origins: []SourceOrigin{{ResourceKey: "other", ResourceID: "x"}}})
+	if resourcev2.ErrorCode(err) != "UNSUPPORTED" {
+		t.Fatalf("got %v, want UNSUPPORTED", err)
+	}
+}
+
+func TestCreateSessionClampsTheLimitToTheResourceCeiling(t *testing.T) {
+	r := newRig(t, []LogSource{src("a", 1)}, withCeiling(5))
+	for _, c := range []struct{ asked, want int32 }{{0, DefaultLimit}, {3, 3}, {50, 5}} {
+		s := r.start(withLimit(c.asked))
+		if s.Summary.Limit != c.want || s.Summary.Ceiling != 5 {
+			t.Errorf("asked %d: limit %d ceiling %d, want %d and 5", c.asked, s.Summary.Limit, s.Summary.Ceiling, c.want)
+		}
+		if err := r.m.CloseSession(r.pctx(), s.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := r.tryStart(withLimit(-1)); resourcev2.ErrorCode(err) != "INVALID_REQUEST" {
+		t.Fatalf("a negative limit: %v", err)
+	}
+}
+
+func TestCreateSessionReturnsASnapshotOfTheCatalog(t *testing.T) {
+	r := newRig(t, []LogSource{src("a", 1), src("b", 2), src("c", 3, notDefault)})
+	s := r.start()
+	if s.Status == SessionEnded || len(s.Origins) != 1 || s.Origins[0].ResourceKey != "workload" {
+		t.Fatalf("session %+v", s)
+	}
+	sum := s.Summary
+	if sum.Total != 3 || sum.Selected != 2 || sum.Limit != DefaultLimit || sum.Ceiling != SDKLimitCeiling {
+		t.Fatalf("summary %+v", sum)
+	}
+	if len(s.Sources) != 3 {
+		t.Fatalf("the snapshot lists %d sources, want the whole catalog of 3", len(s.Sources))
+	}
+	byID := map[string]SourceInfo{}
+	for _, info := range s.Sources {
+		byID[info.Ref.ID] = info
+	}
+	if !byID["a"].Selected || byID["c"].Selected || byID["c"].State != StateAvailable {
+		t.Fatalf("selection in the snapshot: %+v", byID)
+	}
+}
+
+func TestCreateSessionAskedToWatchOnlyWhenItFollows(t *testing.T) {
+	for _, follow := range []bool{true, false} {
+		r := newRig(t, []LogSource{src("a", 1)})
+		r.start(withFollow(follow))
+		r.mu.Lock()
+		got := r.requests[0]
+		r.mu.Unlock()
+		if got.Watch != follow || got.Origin.ResourceKey != "workload" || got.Origin.ResourceID != "w1" {
+			t.Errorf("follow %v: resolver asked %+v", follow, got)
+		}
+	}
+}
+
+func TestCreateSessionFailsWithTheResolversErrorAndLeavesNothingBehind(t *testing.T) {
+	r := newRig(t, nil)
+	r.failWith = resourcev2.NewError("FORBIDDEN", "No access.")
+	_, err := r.tryStart()
+	if resourcev2.ErrorCode(err) != "FORBIDDEN" {
+		t.Fatalf("got %v, want FORBIDDEN", err)
+	}
+	if sessions, _ := r.m.ListSessions(r.pctx()); len(sessions) != 0 {
+		t.Fatalf("a failed session is held: %d", len(sessions))
+	}
+}
+
+func TestCreateSessionUsesTheIDItIsGivenAndRefusesItTwice(t *testing.T) {
+	r := newRig(t, []LogSource{src("a", 1)})
+	const id = "7b6e1a52-3f0c-4f6a-9d65-5b0b4a1f2c11"
+	s, err := r.m.CreateSession(r.pctx(), CreateSessionOptions{
+		SessionID: id, Origins: []SourceOrigin{{ResourceKey: "workload", ResourceID: "w1"}},
+	})
+	if err != nil || s.ID != id {
+		t.Fatalf("session %v %v", s, err)
+	}
+	_, err = r.m.CreateSession(r.pctx(), CreateSessionOptions{
+		SessionID: id, Origins: []SourceOrigin{{ResourceKey: "workload", ResourceID: "w1"}},
+	})
+	if resourcev2.ErrorCode(err) != "CONFLICT" {
+		t.Fatalf("a second session with the same ID: %v", err)
+	}
+	_, err = r.m.CreateSession(r.pctx(), CreateSessionOptions{
+		SessionID: "not-a-uuid", Origins: []SourceOrigin{{ResourceKey: "workload", ResourceID: "w1"}},
+	})
+	if resourcev2.ErrorCode(err) != "INVALID_REQUEST" {
+		t.Fatalf("a session ID that is not a UUID: %v", err)
+	}
+}
+
+func TestUpdateSelectionReturnsTheAppliedRevisionAndLimit(t *testing.T) {
+	r := newRig(t, []LogSource{src("a", 1), src("b", 2)}, withCeiling(10))
+	s := r.start(withLimit(4))
+	first, err := r.m.UpdateSelection(r.pctx(), s.ID, SourceSelection{Include: []SourceRef{{ID: "a"}}}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Revision <= s.Summary.Revision || first.Limit != 4 {
+		t.Fatalf("first update %+v after revision %d", first, s.Summary.Revision)
+	}
+	same, err := r.m.UpdateSelection(r.pctx(), s.ID, SourceSelection{Include: []SourceRef{{ID: "a"}}}, 0)
+	if err != nil || same.Revision != first.Revision {
+		t.Fatalf("an update that changes nothing moved the revision: %+v %v", same, err)
+	}
+	raised, err := r.m.UpdateSelection(r.pctx(), s.ID, SourceSelection{Include: []SourceRef{{ID: "a"}}}, 999)
+	if err != nil || raised.Limit != 10 || raised.Revision <= same.Revision {
+		t.Fatalf("a raised limit: %+v %v", raised, err)
+	}
+	if got := r.snapshot().Summary; got.Revision != raised.Revision || got.Limit != 10 || got.Selected != 1 {
+		t.Fatalf("summary after the updates %+v", got)
+	}
+}
+
+func TestUpdateSelectionRefusesWhatCannotBeApplied(t *testing.T) {
+	r := newRig(t, []LogSource{src("a", 1)})
+	s := r.start()
+	if _, err := r.m.UpdateSelection(r.pctx(), "missing", SourceSelection{}, 0); resourcev2.ErrorCode(err) != "NOT_FOUND" {
+		t.Errorf("an unknown session: %v", err)
+	}
+	if _, err := r.m.UpdateSelection(r.pctx(), s.ID, SourceSelection{}, -1); resourcev2.ErrorCode(err) != "INVALID_REQUEST" {
+		t.Errorf("a negative limit: %v", err)
+	}
+	refs := make([]SourceRef, MaxSelectionRefs+1)
+	for i := range refs {
+		refs[i] = SourceRef{ID: string(rune(0x100 + i))}
+	}
+	if _, err := r.m.UpdateSelection(r.pctx(), s.ID, SourceSelection{Include: refs}, 0); resourcev2.ErrorCode(err) != "RESOURCE_LIMIT" {
+		t.Errorf("a selection of %d refs: %v", len(refs), err)
+	}
+	if got := r.snapshot().Summary.Selected; got != 1 {
+		t.Errorf("a refused update changed the selection: %d selected", got)
+	}
+}
+
+func TestCloseSessionForgetsTheSession(t *testing.T) {
+	r := newRig(t, []LogSource{src("a", 1)})
+	s := r.start()
+	if err := r.m.CloseSession(r.pctx(), s.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.m.GetSession(r.pctx(), s.ID); resourcev2.ErrorCode(err) != "NOT_FOUND" {
+		t.Errorf("a closed session is still held: %v", err)
+	}
+	if err := r.m.CloseSession(r.pctx(), s.ID); resourcev2.ErrorCode(err) != "NOT_FOUND" {
+		t.Errorf("closing twice: %v", err)
+	}
+	if _, err := r.m.UpdateSelection(r.pctx(), s.ID, SourceSelection{}, 0); resourcev2.ErrorCode(err) != "NOT_FOUND" {
+		t.Errorf("updating a closed session: %v", err)
+	}
+}
+
+func TestAManagerThatIsClosedTakesNoSession(t *testing.T) {
+	r := newRig(t, []LogSource{src("a", 1)})
+	r.m.Close()
+	_, err := r.tryStart()
+	if resourcev2.ErrorCode(err) != "CONNECTION_ERROR" {
+		t.Fatalf("got %v, want CONNECTION_ERROR", err)
+	}
+	if errors.Is(err, context.Canceled) {
+		t.Fatal("a closed manager answers with a cancellation")
+	}
+}
