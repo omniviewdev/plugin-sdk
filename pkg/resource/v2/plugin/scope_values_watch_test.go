@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"errors"
 	"io"
 	"slices"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
 
@@ -260,18 +262,14 @@ func TestScopeValuesWatchCancelStopsTheStreamAndTheProvider(t *testing.T) {
 }
 
 func TestScopeValuesWatchEndsWithTheProvider(t *testing.T) {
-	t.Run("a nil return completes the stream after the pending signal", func(t *testing.T) {
+	t.Run("a nil return completes the stream", func(t *testing.T) {
 		p := newScopeWatchProvider()
 		c, route := scopeWatchPair(t, p, newScopeWatchHooks())
 		run := startScopeWatch(t, c, route, "zones")
-		open := awaitEvent(t, p.opened, "open watch")
-		open.changed()
+		awaitEvent(t, p.opened, "open watch")
 		close(p.end)
 		if err := run.wait(t); err != nil {
 			t.Fatal(err)
-		}
-		if got := len(run.signals); got != 1 {
-			t.Fatalf("host was told %d times, want the change made before the provider returned", got)
 		}
 	})
 	t.Run("an error reaches the host classified", func(t *testing.T) {
@@ -285,6 +283,37 @@ func TestScopeValuesWatchEndsWithTheProvider(t *testing.T) {
 			t.Fatalf("watch ended with %s", got)
 		}
 	})
+}
+
+// The relay finds a signal still queued and the provider's return ready together
+// when it is busy sending the first signal as the provider signals again and
+// returns, and it then takes either at random. The change queued last must reach
+// the host whichever it takes, so the watch is run in that order 64 times: a
+// relay that dropped the change on one of the two choices gets through all of
+// them with probability 2^-64. TestRelayDeliversWhatTheProducerLeftPendingWhenItReturns
+// pins the relay itself.
+func TestScopeValuesWatchDeliversTheChangeQueuedWhenTheProviderReturns(t *testing.T) {
+	for n := range 64 {
+		p := newScopeWatchProvider()
+		p.joined = make(chan struct{})
+		hooks := newScopeWatchHooks()
+		hooks.hold(t)
+		c, route := scopeWatchPair(t, p, hooks)
+		run := startScopeWatch(t, c, route, "zones")
+		open := awaitEvent(t, p.opened, "open watch")
+		open.changed() // the relay takes it and waits at the transport with it: the host is slow
+		awaitEvent(t, hooks.entered, "first frame at the transport")
+		open.changed() // queued behind it
+		close(p.end)   // and the provider returns
+		awaitEvent(t, p.joined, "provider returning")
+		hooks.release()
+		if err := run.wait(t); err != nil {
+			t.Fatalf("run %d: %v", n, err)
+		}
+		if got := len(run.signals); got != 2 {
+			t.Fatalf("run %d: host was told %d times, want the first change and the one queued before the provider returned", n, got)
+		}
+	}
 }
 
 func TestScopeValuesWatchUnsupportedProviderAnswersUnsupported(t *testing.T) {
@@ -568,7 +597,8 @@ func TestScopeValuesWatchHostAdmitsOnlyConformingEvents(t *testing.T) {
 
 // endedStreamConn is a connection whose server ended every stream before the
 // request could be sent, as a server does that has no such method: gRPC reports
-// io.EOF from the send and keeps the status for the first receive.
+// io.EOF from the send and keeps the status for the first receive. Unary calls go
+// to the real connection beneath it.
 type endedStreamConn struct {
 	grpc.ClientConnInterface
 
@@ -596,22 +626,56 @@ func (endedStream) CloseSend() error { return nil }
 
 func (s endedStream) RecvMsg(any) error { return s.status }
 
-func TestScopeValuesWatchReportsTheStatusOfAStreamTheServerEndedFirst(t *testing.T) {
+// endedClass is how a watch's error reads to a host: its resource classification,
+// or the code of the bare transport status a watch passes on when the server
+// gave it none.
+func endedClass(err error) string {
+	var typed *resourcev2.ResourceOperationError
+	if errors.As(err, &typed) {
+		return resourcev2.ErrorCode(err)
+	}
+	return status.Code(err).String()
+}
+
+// Every watch opens its stream through openStream, and a server that ended the
+// stream first makes the send report io.EOF: the status of the stream is the
+// receive's to tell, for each of them.
+func TestWatchesReportTheStatusOfAStreamTheServerEndedFirst(t *testing.T) {
+	route := resourcev2.AccessRoute{Connection: "explicit"}
+	openScopeValues := func(t *testing.T, c *Client) error {
+		return c.WatchScopeValues(context.Background(), route, "zones", func() { t.Error("an ended stream signalled") })
+	}
+	openConnections := func(_ *testing.T, c *Client) error {
+		return c.WatchConnections(context.Background(), make(chan []types.Connection, 1))
+	}
+	openActions := func(t *testing.T, c *Client) error {
+		return c.StreamAction(
+			acceptedCatalogContext(context.Background(), t, c, actionInput().Route),
+			actionInput(),
+			make(chan resourcev2.ActionEvent, 1),
+		)
+	}
+	missing := status.Error(codes.Unimplemented, "unknown method")
+	refused := legacyWire(t, "RESET_REQUIRED", codes.FailedPrecondition)
 	for _, tc := range []struct {
 		name   string
+		open   func(*testing.T, *Client) error
 		status error
 		want   string
 	}{
-		{"no such method", status.Error(codes.Unimplemented, "unknown method WatchScopeValues"), "UNSUPPORTED"},
-		{"a classified refusal", legacyWire(t, "RESET_REQUIRED", codes.FailedPrecondition), "RESET_REQUIRED"},
+		{"scope values, no such method", openScopeValues, missing, "UNSUPPORTED"},
+		{"scope values, a classified refusal", openScopeValues, refused, "RESET_REQUIRED"},
+		{"connections, no such method", openConnections, missing, "Unimplemented"},
+		{"connections, a classified refusal", openConnections, refused, "RESET_REQUIRED"},
+		{"actions, no such method", openActions, missing, "Unimplemented"},
+		{"actions, a classified refusal", openActions, refused, "RESET_REQUIRED"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c := NewClient(endedStreamConn{status: tc.status})
-			err := c.WatchScopeValues(
-				context.Background(), resourcev2.AccessRoute{Connection: "explicit"}, "zones",
-				func() { t.Error("an ended stream signalled") },
-			)
-			if got := resourcev2.ErrorCode(err); got != tc.want {
+			s := grpc.NewServer()
+			RegisterServer(s, &streamProvider{})
+			c := NewClient(endedStreamConn{ClientConnInterface: pipe(t, s), status: tc.status})
+			err := tc.open(t, c)
+			if got := endedClass(err); got != tc.want {
 				t.Fatalf("watch answered %s, want %s: %v", got, tc.want, err)
 			}
 		})
