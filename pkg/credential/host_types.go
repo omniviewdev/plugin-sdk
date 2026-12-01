@@ -28,7 +28,10 @@ type HostService interface {
 	// Get returns the current authorized projection, not issuer-private state.
 	// Its handle and each parent handle must differ from every active source
 	// reference on this bind. A lease cannot be its own parent. A replacement
-	// with a different handle or status requires a new revision.
+	// with a different handle or status requires a new revision. The returned
+	// value stays the host's: the SDK reads it, sends copies and never retains,
+	// mutates or wipes it, so a host may return bytes it still serves from a
+	// cache. Implement LeaseReleaser to learn when the SDK has finished with it.
 	Get(ctx context.Context, sourceRef []byte) (Lease, error)
 	// Invalidate reports exactly the presented handle and revision. A stale
 	// rejection must not evict a replacement. Never accept target response text.
@@ -51,9 +54,41 @@ type HostService interface {
 	Prompt(ctx context.Context, operationID string, prompt Prompt) (PromptDisposition, error)
 }
 
+// LeaseReleaser is an optional interface of a HostService. It tells the host
+// when the SDK has finished with a Lease that Get returned. The SDK cannot wipe
+// that value itself: the host may have returned bytes it still serves from a
+// cache, and a host cannot otherwise tell when the SDK is done with it.
+//
+// ReleaseLease is called exactly once for each Get that returned a nil error,
+// with the Lease value Get returned (the same backing bytes), after the SDK's
+// last read of it. The SDK has copied what it needs by then, so releasing,
+// wiping or reusing the value changes nothing that is delivered. Every path ends
+// in that one call: the reply is delivered, refused because the SDK does not
+// accept the lease, withheld because the bind was fenced or the source was
+// withdrawn while the handler ran, or the SDK fails internally. It runs before
+// the reply is published, so a host cannot learn from it that delivery happened.
+//
+// A Get that returned an error is never released, and neither is a callback
+// that was refused before it reached Get: the SDK took no value from the host.
+// Wipe the value if Get returned a private copy; drop a pin or reference if it
+// returned shared bytes. ReleaseLease runs on the goroutine that serves Get,
+// with no lock of the SDK held, and may run concurrently with other callbacks.
+// A panic in it fails the callback with an internal-class error, and the SDK
+// withholds the reply and wipes its own copy.
+//
+// The SDK finds the hook by a type assertion on the value given to
+// ServeCredentials. A wrapper around the service, such as a logging, metrics or
+// authorization decorator, must implement ReleaseLease and forward it to the
+// service it wraps; otherwise the hook is never called.
+type LeaseReleaser interface {
+	ReleaseLease(lease Lease)
+}
+
 // Lease is the host-authorized material projection for a single revision.
-// Its bytes belong to the Get caller. Keep handles, parents and all material
-// off logs, profiles and UI paths. See Material for rendering limits.
+// Its bytes belong to the caller of Source.Get; a lease that a HostService
+// returns from Get stays the host's (see LeaseReleaser). Keep handles, parents
+// and all material off logs, profiles and UI paths. See Material for rendering
+// limits.
 type Lease struct {
 	protectedRendering
 	Type         string

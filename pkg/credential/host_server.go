@@ -22,18 +22,20 @@ import (
 
 type hostServer struct {
 	pb.UnimplementedCredentialHostServer
-	service HostService
-	gen     *bindGeneration
-	admits  func(context.Context) bool
-	scope   *callbackScopes
-	manager *Manager
-	clock   timeutil.Clock
+	service  HostService
+	releaser LeaseReleaser // The service's optional release hook; nil when it has none.
+	gen      *bindGeneration
+	admits   func(context.Context) bool
+	scope    *callbackScopes
+	manager  *Manager
+	clock    timeutil.Clock
 }
 
 func registerHostServer(reg grpc.ServiceRegistrar, service HostService, admits func(context.Context) bool,
 	scope *callbackScopes, manager *Manager, clock timeutil.Clock, gen *bindGeneration,
 ) {
 	s := &hostServer{service: service, admits: admits, scope: scope, manager: manager, clock: clock, gen: gen}
+	s.releaser, _ = service.(LeaseReleaser)
 	d := pb.CredentialHost_ServiceDesc
 	d.Methods, d.Streams = slices.Clone(d.Methods), slices.Clone(d.Streams)
 	for i, m := range d.Methods {
@@ -389,17 +391,51 @@ func (s *hostServer) Get(ctx context.Context, r *pb.SourceRequest) (*pb.LeaseRep
 	if err != nil {
 		return nil, err
 	}
-	slots := s.scope.forSource(r.GetSourceRef())
+	return s.frameLease(r.GetSourceRef(), l)
+}
+
+// frameLease is the only place the SDK reads the host's lease. It checks it and
+// copies what it sends, then hands the value back to the host exactly once, on
+// every exit including a panic, as the last thing it does with it. The reply
+// never shares storage with the host's value. A release that fails withholds
+// the reply and wipes the SDK's own copy.
+func (s *hostServer) frameLease(
+	ref []byte, l Lease,
+) (reply *pb.LeaseReply, err error) { //nolint:nonamedreturns // The release runs on every exit, even a panic.
+	defer func() {
+		if s.release(l) != nil {
+			if reply != nil {
+				wipeProtectedMessage(reply)
+			}
+			reply, err = nil, classError(codes.Internal)
+		}
+	}()
+	slots := s.scope.forSource(ref)
 	if len(slots) != 1 {
 		return nil, classError(codes.PermissionDenied)
 	}
 	if !s.scope.admitsHandles(l.Handle, l.ParentLeases) || !s.manager.acceptsSourceLease(slots[0], l, s.clock.Now()) {
 		return nil, classError(codes.Internal)
 	}
-	if reply := leaseFrame(l); reply != nil {
+	if reply = leaseFrame(l); reply != nil {
 		return reply, nil
 	}
 	return nil, classError(codes.Internal)
+}
+
+// release returns the host's value through its optional LeaseReleaser. A panic
+// in host code must not skip the caller's cleanup: report it as a failure.
+func (s *hostServer) release(l Lease) (err error) {
+	if s.releaser == nil {
+		return nil
+	}
+	defer func() {
+		if recover() != nil {
+			err = classError(codes.Internal)
+		}
+	}()
+	s.releaser.ReleaseLease(l)
+	return nil
 }
 
 func (s *hostServer) Invalidate(ctx context.Context, r *pb.Rejection) (*pb.Version, error) {
