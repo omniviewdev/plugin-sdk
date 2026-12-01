@@ -1,6 +1,14 @@
 package logsv2
 
-import "sync"
+import (
+	"cmp"
+	"encoding/base64"
+	"encoding/binary"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+)
 
 const (
 	// DefaultPageSize is the page of a catalog call that does not ask for one.
@@ -161,8 +169,8 @@ type row struct {
 // catalogView is an immutable picture of a session's catalog that the catalog calls read
 // without the scheduler.
 type catalogView struct {
-	rows     []row // label, id, origin
-	live     int   // rows that are not removed
+	rows     []*row // label, id, origin
+	live     int    // rows that are not removed
 	revision uint64
 	dims     []SourceDimension
 
@@ -170,22 +178,326 @@ type catalogView struct {
 	facets  map[string][]FacetValue
 }
 
-// newCatalogView sorts rows into a view.
+// compareRows orders rows by label, then id, then origin.
+func compareRows(a, b *row) int {
+	return cmp.Or(
+		cmp.Compare(a.info.Label, b.info.Label),
+		cmp.Compare(a.info.Ref.ID, b.info.Ref.ID),
+		cmp.Compare(a.info.Ref.Origin, b.info.Ref.Origin),
+	)
+}
+
+// newCatalogView sorts rows into a view. The view keeps rows; the caller must not touch it
+// afterwards.
 func newCatalogView(rows []row, revision uint64, dims []SourceDimension) *catalogView {
-	return &catalogView{rows: rows, revision: revision, dims: dims}
+	sorted := make([]*row, len(rows))
+	live := 0
+	for i := range rows {
+		sorted[i] = &rows[i]
+		if rows[i].info.State != StateRemoved {
+			live++
+		}
+	}
+	slices.SortFunc(sorted, compareRows)
+	return &catalogView{rows: sorted, live: live, revision: revision, dims: dims}
+}
+
+func pageLimit(n int) int {
+	switch {
+	case n <= 0:
+		return DefaultPageSize
+	case n > MaxPageSize:
+		return MaxPageSize
+	}
+	return n
+}
+
+// encodeRowCursor names a row's place in the order of a view.
+func encodeRowCursor(r *row) string {
+	b := binary.AppendUvarint(nil, uint64(len(r.info.Label)))
+	b = append(b, r.info.Label...)
+	b = binary.AppendUvarint(b, uint64(len(r.info.Ref.ID)))
+	b = append(b, r.info.Ref.ID...)
+	b = binary.AppendUvarint(b, uint64(r.info.Ref.Origin))
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+func invalidCursor() error {
+	return resourceError("INVALID_REQUEST", "The cursor is not one this call issued.")
+}
+
+// decodeRowCursor returns the row a cursor names; only its label, id and origin are set.
+func decodeRowCursor(cursor string) (row, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(cursor)
+	if err != nil {
+		return row{}, invalidCursor()
+	}
+	var r row
+	text := func() (string, bool) {
+		n, k := binary.Uvarint(raw)
+		if k <= 0 || n > uint64(len(raw)-k) {
+			return "", false
+		}
+		s := string(raw[k : k+int(n)])
+		raw = raw[k+int(n):]
+		return s, true
+	}
+	var ok bool
+	if r.info.Label, ok = text(); !ok {
+		return row{}, invalidCursor()
+	}
+	if r.info.Ref.ID, ok = text(); !ok {
+		return row{}, invalidCursor()
+	}
+	origin, k := binary.Uvarint(raw)
+	if k <= 0 || k != len(raw) || origin > uint64(^uint32(0)) {
+		return row{}, invalidCursor()
+	}
+	r.info.Ref.Origin = uint32(origin)
+	return r, nil
+}
+
+// filter keeps the rows a catalog call is about.
+type filter struct {
+	needle string
+	where  []DimensionFilter
+	states map[SourceState]struct{} // nil: every state but removed
+}
+
+func newFilter(text string, where []DimensionFilter, states []SourceState) filter {
+	f := filter{needle: foldNeedle(text), where: where}
+	if len(states) > 0 {
+		f.states = make(map[SourceState]struct{}, len(states))
+		for _, s := range states {
+			f.states[s] = struct{}{}
+		}
+	}
+	return f
+}
+
+// inScope reports whether the row passes the filter's text and states: the parts that
+// facets do not leave out.
+func (f *filter) inScope(r *row) bool {
+	if f.states == nil {
+		if r.info.State == StateRemoved {
+			return false
+		}
+	} else if _, ok := f.states[r.info.State]; !ok {
+		return false
+	}
+	return matchText(r.text, f.needle)
+}
+
+func (f *filter) keeps(r *row) bool {
+	return f.inScope(r) && matchWhere(r.info.Labels, f.where)
 }
 
 // list returns a page of the catalog.
 func (v *catalogView) list(req ListSourcesRequest) (*SourcePage, error) {
-	return &SourcePage{}, nil
+	f := newFilter(req.Text, req.Where, req.States)
+	limit := pageLimit(req.Limit)
+	start := 0
+	if req.Cursor != "" {
+		after, err := decodeRowCursor(req.Cursor)
+		if err != nil {
+			return nil, err
+		}
+		start = sort.Search(len(v.rows), func(i int) bool { return compareRows(v.rows[i], &after) > 0 })
+	}
+	page := &SourcePage{Revision: v.revision, Sources: make([]SourceInfo, 0, min(limit, len(v.rows)-start))}
+	var last *row
+	for i := start; i < len(v.rows); i++ {
+		r := v.rows[i]
+		if !f.keeps(r) {
+			continue
+		}
+		if len(page.Sources) == limit {
+			page.Next = encodeRowCursor(last)
+			break
+		}
+		page.Sources = append(page.Sources, r.info)
+		last = r
+	}
+	if req.Cursor == "" {
+		total := v.live
+		page.Total = &total
+		matching, facets := v.facetsOf(&f)
+		page.Matching = &matching
+		page.Facets = facets
+	}
+	return page, nil
+}
+
+// facetsOf counts the sources that match the filter and, for each declared dimension, the
+// values of the sources that match every filter but the dimension's own.
+func (v *catalogView) facetsOf(f *filter) (matching int, facets []Facet) {
+	counts := make([]map[string]int, len(v.dims))
+	for i := range counts {
+		counts[i] = make(map[string]int)
+	}
+	for i := range v.rows {
+		r := v.rows[i]
+		if !f.inScope(r) {
+			continue
+		}
+		failing, anyFail := "", false
+		multiple := false
+		for j := range f.where {
+			if matchFilter(r.info.Labels, &f.where[j]) {
+				continue
+			}
+			if !anyFail {
+				anyFail, failing = true, f.where[j].Key
+			} else if f.where[j].Key != failing {
+				multiple = true
+				break
+			}
+		}
+		if multiple {
+			continue
+		}
+		if !anyFail {
+			matching++
+		}
+		for d := range v.dims {
+			if anyFail && v.dims[d].Key != failing {
+				continue
+			}
+			if value, ok := r.info.Labels[v.dims[d].Key]; ok {
+				counts[d][value]++
+			}
+		}
+	}
+	if len(v.dims) == 0 {
+		return matching, nil
+	}
+	facets = make([]Facet, len(v.dims))
+	for d := range v.dims {
+		values := make([]FacetValue, 0, len(counts[d]))
+		for value, n := range counts[d] {
+			values = append(values, FacetValue{Value: value, Count: n})
+		}
+		slices.SortFunc(values, func(a, b FacetValue) int {
+			return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.Value, b.Value))
+		})
+		facets[d] = Facet{Key: v.dims[d].Key, Values: values}
+		if len(values) > MaxFacetValues {
+			facets[d].Values, facets[d].More = values[:MaxFacetValues], true
+		}
+	}
+	return matching, facets
+}
+
+// valuesOf lists every value of a dimension among the sources that are not removed, in
+// value order. The list is made once for each view.
+func (v *catalogView) valuesOf(key string) []FacetValue {
+	v.facetMu.Lock()
+	defer v.facetMu.Unlock()
+	if values, ok := v.facets[key]; ok {
+		return values
+	}
+	counts := make(map[string]int)
+	for i := range v.rows {
+		if v.rows[i].info.State == StateRemoved {
+			continue
+		}
+		if value, ok := v.rows[i].info.Labels[key]; ok {
+			counts[value]++
+		}
+	}
+	values := make([]FacetValue, 0, len(counts))
+	for value, n := range counts {
+		values = append(values, FacetValue{Value: value, Count: n})
+	}
+	slices.SortFunc(values, func(a, b FacetValue) int { return cmp.Compare(a.Value, b.Value) })
+	if v.facets == nil {
+		v.facets = make(map[string][]FacetValue)
+	}
+	v.facets[key] = values
+	return values
 }
 
 // facetValues returns a page of the values of one dimension.
 func (v *catalogView) facetValues(req FacetValuesRequest) (*FacetValuePage, error) {
-	return &FacetValuePage{}, nil
+	if !slices.ContainsFunc(v.dims, func(d SourceDimension) bool { return d.Key == req.Key }) {
+		return nil, resourceError("INVALID_REQUEST", "The resource has no such dimension.")
+	}
+	values := v.valuesOf(req.Key)
+	start := 0
+	if req.Cursor != "" {
+		raw, err := base64.RawURLEncoding.DecodeString(req.Cursor)
+		if err != nil {
+			return nil, invalidCursor()
+		}
+		after := string(raw)
+		start = sort.Search(len(values), func(i int) bool { return values[i].Value > after })
+	}
+	needle := foldNeedle(req.Text)
+	limit := pageLimit(req.Limit)
+	page := &FacetValuePage{}
+	for i := start; i < len(values); i++ {
+		if !strings.Contains(strings.ToLower(values[i].Value), needle) {
+			continue
+		}
+		if len(page.Values) == limit {
+			page.Next = base64.RawURLEncoding.EncodeToString([]byte(page.Values[limit-1].Value))
+			break
+		}
+		page.Values = append(page.Values, values[i])
+	}
+	return page, nil
 }
 
 // snapshot lists the sources a session snapshot carries: the whole catalog while it holds at
 // most SnapshotWholeMax sources, otherwise the selected sources, those that hold a slot
 // first, at most limit plus SnapshotSelectedExtra.
-func (v *catalogView) snapshot(limit int) []SourceInfo { return nil }
+func (v *catalogView) snapshot(limit int) []SourceInfo {
+	if v.live <= SnapshotWholeMax {
+		out := make([]SourceInfo, 0, v.live)
+		for i := range v.rows {
+			if v.rows[i].info.State != StateRemoved {
+				out = append(out, v.rows[i].info)
+			}
+		}
+		return out
+	}
+	selected := make([]*row, 0, limit+SnapshotSelectedExtra)
+	for i := range v.rows {
+		if r := v.rows[i]; r.info.Selected && r.info.State != StateRemoved {
+			selected = append(selected, r)
+		}
+	}
+	slices.SortFunc(selected, func(a, b *row) int {
+		if a.info.State.holdsSlot() != b.info.State.holdsSlot() {
+			if a.info.State.holdsSlot() {
+				return -1
+			}
+			return 1
+		}
+		return compareStreamingOrder(a.info.Pinned, a.rank, a.info.Ref, b.info.Pinned, b.rank, b.info.Ref)
+	})
+	if n := limit + SnapshotSelectedExtra; len(selected) > n {
+		selected = selected[:n]
+	}
+	out := make([]SourceInfo, len(selected))
+	for i, r := range selected {
+		out[i] = r.info
+	}
+	return out
+}
+
+// compareStreamingOrder orders sources that compete for slots: pins first, then rank,
+// lexicographically, then id and origin.
+func compareStreamingOrder(aPinned bool, aRank []int64, aRef SourceRef, bPinned bool, bRank []int64, bRef SourceRef) int {
+	if aPinned != bPinned {
+		if aPinned {
+			return -1
+		}
+		return 1
+	}
+	return cmp.Or(
+		slices.Compare(aRank, bRank),
+		cmp.Compare(aRef.ID, bRef.ID),
+		cmp.Compare(aRef.Origin, bRef.Origin),
+	)
+}
