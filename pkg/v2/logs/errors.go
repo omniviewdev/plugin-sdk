@@ -31,3 +31,17 @@ func classify(err error) (code string, permanent bool) {
 
 // isCleanEnd reports whether a reader's result is the end of its stream.
 func isCleanEnd(err error) bool { return err == nil || errors.Is(err, io.EOF) }
+
+// endedReason reports whether err is, or wraps, an EndedError, and gives its reason as the plugin
+// wrote it. A kind may return the error as a value or as a pointer.
+func endedReason(err error) (string, bool) {
+	var value EndedError
+	if errors.As(err, &value) {
+		return value.Reason, true
+	}
+	var pointer *EndedError
+	if errors.As(err, &pointer) && pointer != nil {
+		return pointer.Reason, true
+	}
+	return "", false
+}

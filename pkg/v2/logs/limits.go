@@ -28,8 +28,8 @@ const (
 	MaxSourceRank = 16
 	// MaxSourceInstanceBytes bounds LogSource.Instance.
 	MaxSourceInstanceBytes = 1024
-	// MaxReasonBytes bounds SourceEvent.Reason, the text a plugin gives for a change of its catalog.
-	// Text beyond it is cut where a character ends.
+	// MaxReasonBytes bounds the text a plugin gives for a change of its catalog or for the end of a
+	// source: SourceEvent.Reason and EndedError.Reason. Text beyond it is cut where a character ends.
 	MaxReasonBytes = 256
 )
 

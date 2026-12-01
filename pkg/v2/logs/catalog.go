@@ -82,6 +82,9 @@ type SourceInfo struct {
 	WaitingReason  WaitingReason
 	FailureCode    string
 	FailureMessage string
+	// EndedMessage says why an ended source has no stream, when its kind said so with an
+	// EndedError. It is empty in every other state and for a stream that finished on its own.
+	EndedMessage string
 	// Selected is true when the session's selection covers the source.
 	Selected bool
 	// Pinned is true when the selection includes the source.

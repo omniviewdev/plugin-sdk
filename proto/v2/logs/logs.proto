@@ -36,8 +36,8 @@ enum LogLineOrigin {
     LOG_LINE_ORIGIN_UNSPECIFIED = 0;
     LOG_LINE_ORIGIN_CURRENT = 1;
     LOG_LINE_ORIGIN_PREVIOUS = 2;
-    // A line the SDK wrote itself (a lifecycle marker): resumed, restarted, removed, failed or
-    // a gap. It carries the n of the source it is about.
+    // A line the SDK wrote itself (a lifecycle marker): resumed, restarted, removed, failed, ended
+    // or a gap. It carries the n of the source it is about.
     LOG_LINE_ORIGIN_SYSTEM = 3;
 }
 
@@ -65,7 +65,9 @@ enum SourceState {
     SOURCE_STATE_STREAMING = 5;
     // Holds a slot; its stream broke with a transient failure and opens again.
     SOURCE_STATE_RECONNECTING = 6;
-    // The stream finished on its own.
+    // The source has no stream to give: its stream finished on its own, or its kind said that it
+    // has none and will have none (ended_message says why, and a system line "ended: <reason>"
+    // follows the lines of the source). Not a failure; the source holds no slot and is not tried again.
     SOURCE_STATE_ENDED = 7;
     // A permanent failure; failure_code and failure_message say which.
     SOURCE_STATE_FAILED = 8;
@@ -170,6 +172,10 @@ message SourceInfo {
     bool selected = 10;
     // The source is named in the selection's include list.
     bool pinned = 11;
+    // Set only in the state ENDED, and only when the plugin said why the source has no stream, as a
+    // source kind does when it has none to give: public text, valid UTF-8 and at most 256 bytes.
+    // Empty for a stream that finished on its own.
+    string ended_message = 12;
 }
 
 // OR inside values, AND across filters. A source without the key fails a positive

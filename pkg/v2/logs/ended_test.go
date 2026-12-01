@@ -93,7 +93,7 @@ func TestAnEndedErrorIsKnownAsAValueAsAPointerAndWrapped(t *testing.T) {
 	for name, err := range map[string]error{
 		"a value":   EndedError{Reason: "gone"},
 		"a pointer": &EndedError{Reason: "gone"},
-		"wrapped":   fmt.Errorf("opening: %w", &EndedError{Reason: "gone"}),
+		"wrapped":   fmt.Errorf("opening: %w", EndedError{Reason: "gone"}),
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t, []LogSource{src("a", 1)})

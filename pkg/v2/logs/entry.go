@@ -21,6 +21,9 @@ type entry struct {
 	// failure is the cause of a failed source.
 	failCode, failMsg string
 	failSeq           uint64
+	// endedMsg is the reason a kind gave when it ended the source with an EndedError; it is
+	// reported while the source is ended, and forgotten when it leaves that state.
+	endedMsg string
 
 	selected, pinned bool
 
@@ -87,8 +90,8 @@ func sourceEqual(a, b *LogSource) bool {
 func infoEqual(a, b *SourceInfo) bool {
 	return a.Ref == b.Ref && a.Kind == b.Kind && a.Label == b.Label && a.Default == b.Default &&
 		a.State == b.State && a.WaitingReason == b.WaitingReason && a.FailureCode == b.FailureCode &&
-		a.FailureMessage == b.FailureMessage && a.Selected == b.Selected && a.Pinned == b.Pinned &&
-		maps.Equal(a.Labels, b.Labels)
+		a.FailureMessage == b.FailureMessage && a.EndedMessage == b.EndedMessage && a.Selected == b.Selected &&
+		a.Pinned == b.Pinned && maps.Equal(a.Labels, b.Labels)
 }
 
 // before reports whether a streams before b: pins first, then rank, then id.

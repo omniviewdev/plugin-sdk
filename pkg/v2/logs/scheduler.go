@@ -576,6 +576,9 @@ func (s *scheduler) setState(e *entry, st SourceState) {
 	if e.state != 0 {
 		s.counts[e.state]--
 	}
+	if e.state == StateEnded {
+		e.endedMsg = ""
+	}
 	e.state = st
 	s.counts[st]++
 	s.touch(e)
@@ -627,7 +630,8 @@ func (s *scheduler) syncBreaker() {
 func (s *scheduler) infoOf(e *entry) SourceInfo {
 	info := SourceInfo{
 		Ref: e.ref, Kind: e.src.Kind, Label: e.src.Label, Labels: e.src.Labels, Default: e.src.Default,
-		State: e.state, FailureCode: e.failCode, FailureMessage: e.failMsg, Selected: e.selected, Pinned: e.pinned,
+		State: e.state, FailureCode: e.failCode, FailureMessage: e.failMsg, EndedMessage: e.endedMsg,
+		Selected: e.selected, Pinned: e.pinned,
 	}
 	if e.state == StateWaiting {
 		info.WaitingReason = WaitingLimit

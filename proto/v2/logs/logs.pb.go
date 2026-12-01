@@ -32,8 +32,8 @@ const (
 	LogLineOrigin_LOG_LINE_ORIGIN_UNSPECIFIED LogLineOrigin = 0
 	LogLineOrigin_LOG_LINE_ORIGIN_CURRENT     LogLineOrigin = 1
 	LogLineOrigin_LOG_LINE_ORIGIN_PREVIOUS    LogLineOrigin = 2
-	// A line the SDK wrote itself (a lifecycle marker): resumed, restarted, removed, failed or
-	// a gap. It carries the n of the source it is about.
+	// A line the SDK wrote itself (a lifecycle marker): resumed, restarted, removed, failed, ended
+	// or a gap. It carries the n of the source it is about.
 	LogLineOrigin_LOG_LINE_ORIGIN_SYSTEM LogLineOrigin = 3
 )
 
@@ -157,7 +157,9 @@ const (
 	SourceState_SOURCE_STATE_STREAMING  SourceState = 5
 	// Holds a slot; its stream broke with a transient failure and opens again.
 	SourceState_SOURCE_STATE_RECONNECTING SourceState = 6
-	// The stream finished on its own.
+	// The source has no stream to give: its stream finished on its own, or its kind said that it
+	// has none and will have none (ended_message says why, and a system line "ended: <reason>"
+	// follows the lines of the source). Not a failure; the source holds no slot and is not tried again.
 	SourceState_SOURCE_STATE_ENDED SourceState = 7
 	// A permanent failure; failure_code and failure_message say which.
 	SourceState_SOURCE_STATE_FAILED SourceState = 8
@@ -778,7 +780,11 @@ type SourceInfo struct {
 	// The session's selection covers the source.
 	Selected bool `protobuf:"varint,10,opt,name=selected,proto3" json:"selected,omitempty"`
 	// The source is named in the selection's include list.
-	Pinned        bool `protobuf:"varint,11,opt,name=pinned,proto3" json:"pinned,omitempty"`
+	Pinned bool `protobuf:"varint,11,opt,name=pinned,proto3" json:"pinned,omitempty"`
+	// Set only in the state ENDED, and only when the plugin said why the source has no stream, as a
+	// source kind does when it has none to give: public text, valid UTF-8 and at most 256 bytes.
+	// Empty for a stream that finished on its own.
+	EndedMessage  string `protobuf:"bytes,12,opt,name=ended_message,json=endedMessage,proto3" json:"ended_message,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -888,6 +894,13 @@ func (x *SourceInfo) GetPinned() bool {
 		return x.Pinned
 	}
 	return false
+}
+
+func (x *SourceInfo) GetEndedMessage() string {
+	if x != nil {
+		return x.EndedMessage
+	}
+	return ""
 }
 
 // OR inside values, AND across filters. A source without the key fails a positive
@@ -3041,7 +3054,7 @@ const file_proto_v2_logs_logs_proto_rawDesc = "" +
 	"\tresources\x18\x01 \x03(\v2\".omniview.sdk.logs.v2.ResourceInfoR\tresources\"3\n" +
 	"\tSourceRef\x12\x16\n" +
 	"\x06origin\x18\x01 \x01(\rR\x06origin\x12\x0e\n" +
-	"\x02id\x18\x02 \x01(\tR\x02id\"\x8e\x04\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\"\xb3\x04\n" +
 	"\n" +
 	"SourceInfo\x121\n" +
 	"\x03ref\x18\x01 \x01(\v2\x1f.omniview.sdk.logs.v2.SourceRefR\x03ref\x12\x12\n" +
@@ -3056,7 +3069,8 @@ const file_proto_v2_logs_logs_proto_rawDesc = "" +
 	"\x0ffailure_message\x18\t \x01(\tR\x0efailureMessage\x12\x1a\n" +
 	"\bselected\x18\n" +
 	" \x01(\bR\bselected\x12\x16\n" +
-	"\x06pinned\x18\v \x01(\bR\x06pinned\x1a9\n" +
+	"\x06pinned\x18\v \x01(\bR\x06pinned\x12#\n" +
+	"\rended_message\x18\f \x01(\tR\fendedMessage\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"M\n" +

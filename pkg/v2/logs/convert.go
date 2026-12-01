@@ -85,7 +85,8 @@ func infoToProto(i SourceInfo) *logsv2pb.SourceInfo {
 	return &logsv2pb.SourceInfo{
 		Ref: refToProto(i.Ref), Kind: i.Kind, Label: i.Label, Labels: i.Labels, IsDefault: i.Default,
 		State: sourceStateToProto(i.State), WaitingReason: waitingReasonToProto(i.WaitingReason),
-		FailureCode: i.FailureCode, FailureMessage: i.FailureMessage, Selected: i.Selected, Pinned: i.Pinned,
+		FailureCode: i.FailureCode, FailureMessage: i.FailureMessage, EndedMessage: i.EndedMessage,
+		Selected: i.Selected, Pinned: i.Pinned,
 	}
 }
 
@@ -94,7 +95,8 @@ func infoFromProto(p *logsv2pb.SourceInfo) SourceInfo {
 		Ref: refFromProto(p.GetRef()), Kind: p.GetKind(), Label: p.GetLabel(), Labels: p.GetLabels(),
 		Default: p.GetIsDefault(), State: sourceStateFromProto(p.GetState()),
 		WaitingReason: waitingReasonFromProto(p.GetWaitingReason()), FailureCode: p.GetFailureCode(),
-		FailureMessage: p.GetFailureMessage(), Selected: p.GetSelected(), Pinned: p.GetPinned(),
+		FailureMessage: p.GetFailureMessage(), EndedMessage: p.GetEndedMessage(),
+		Selected: p.GetSelected(), Pinned: p.GetPinned(),
 	}
 }
 

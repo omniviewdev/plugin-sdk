@@ -483,6 +483,7 @@ func (s *scheduler) onDone(m msgDone) {
 		s.reconcile()
 		return
 	}
+	reason, ended := endedReason(m.err)
 	switch {
 	case e.src.Instance != "" && e.src.Instance != m.r.instance:
 		// The source has a new instance: it opens from its start, in the slot it holds.
@@ -501,6 +502,8 @@ func (s *scheduler) onDone(m msgDone) {
 	case errors.Is(m.err, ErrSourceNotReady):
 		s.freeSlot(e)
 		s.setState(e, StatePending)
+	case ended:
+		s.endSource(e, m.r, reason)
 	case isCleanEnd(m.err):
 		s.freeSlot(e)
 		s.setState(e, StateEnded)
@@ -513,6 +516,23 @@ func (s *scheduler) onDone(m msgDone) {
 		}
 	}
 	s.reconcile()
+}
+
+// endSource ends a source whose kind said, with an EndedError, that it has no stream to give and will
+// have none. It is not a failure: no failure is counted and the breaker is left as it was. The
+// source is ended for its instance, so that a change of its description does not open it again and
+// a new instance does.
+func (s *scheduler) endSource(e *entry, r *reader, reason string) {
+	reason = cleanReason(reason)
+	s.freeSlot(e)
+	e.openedInstance = r.instance
+	e.endedMsg = reason
+	s.setState(e, StateEnded)
+	text := "ended"
+	if reason != "" {
+		text += ": " + reason
+	}
+	s.systemLine(e, LogLevelInfo, text)
 }
 
 // failSource ends a source for good: it keeps no slot and is not tried again, unless it is

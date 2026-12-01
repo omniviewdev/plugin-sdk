@@ -18,6 +18,30 @@ var ErrSourceNotReady = errors.New("log source is not ready")
 // lines of a stream are replay: the opening carries no replay flags and no caught-up event.
 var ErrReplayUnknown = errors.New("log replay is unknown")
 
+// EndedError is what a source kind returns from Open, or from the Read of its stream, when the
+// source has no stream to give and will have none: the previous container of one that never
+// restarted, say. It is neither a failure nor a break that opens again. The source turns ended:
+// its slot is free, it is not tried again, it counts for nothing in the breaker, and the view is
+// told why, in the ended message of the source and in a system line "ended: <reason>" after the
+// lines it delivered. A new Instance opens an ended source again. When the Read of a stream
+// returns it, the stream has ended with that reason, and the last line that has no line break is
+// still delivered, as it is at io.EOF.
+//
+// Reason is public text, as the reason of a SourceEvent is: valid UTF-8 and at most MaxReasonBytes
+// bytes. The SDK replaces bytes that are not UTF-8 and cuts a longer text where a character ends.
+// An EndedError may be returned as a value or as a pointer, and may be wrapped.
+type EndedError struct {
+	Reason string
+}
+
+// Error describes the end for a log; the view is told the reason as the SDK cleans it.
+func (e EndedError) Error() string {
+	if e.Reason == "" {
+		return "log source ended"
+	}
+	return "log source ended: " + e.Reason
+}
+
 // SourceRef names a source: the index of its origin in the session's origins and the
 // source's ID inside that origin.
 type SourceRef struct {
