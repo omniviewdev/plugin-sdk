@@ -137,10 +137,11 @@ func TestTheBreakerClosesAfterTheOnlySourceThatStreamedLeaves(t *testing.T) {
 	for range 24 {
 		r.advance(time.Hour)
 	}
-	if r.state("e") != StateStreaming && r.state("f") != StateStreaming {
-		t.Fatalf("nothing streams after a day: e=%v (%v) f=%v, summary %+v",
-			r.state("e"), r.info("e").WaitingReason, r.state("f"), r.summary())
+	if r.state("e") == StateWaiting && r.state("f") == StateWaiting {
+		t.Fatalf("nothing was let through after a day: e is waiting for %v, summary %+v", r.info("e").WaitingReason, r.summary())
 	}
+	r.waitState("e", StateStreaming) // the probe opens, which closes the breaker: f goes with it
+	r.waitState("f", StateStreaming)
 }
 
 // A session that does not follow has no one to wait for the probes: when the breaker holds the
