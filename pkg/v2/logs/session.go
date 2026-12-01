@@ -98,15 +98,6 @@ type ResourceInfo struct {
 	Options      []LogOption
 }
 
-func (o CreateSessionOptions) hasOriginBody() bool {
-	for i := range o.Origins {
-		if o.Origins[i].ResourceData != nil {
-			return true
-		}
-	}
-	return false
-}
-
 // Validate checks the options without a live connection: canonical metadata, values, bindings.
 func (o CreateSessionOptions) Validate() error {
 	if o.SessionID != "" {
@@ -170,6 +161,16 @@ func (o SourceOrigin) validate() error {
 	}
 	if o.ResourceData != nil {
 		return resourcev2.ValidateValue(*o.ResourceData)
+	}
+	return nil
+}
+
+// validateRoutes checks that every route of the options names the connection the call came on.
+func (o CreateSessionOptions) validateRoutes(ctx *types.PluginContext) error {
+	for i := range o.Origins {
+		if err := validateRoute(ctx, o.Origins[i]); err != nil {
+			return err
+		}
 	}
 	return nil
 }

@@ -16,6 +16,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/interceptors"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -379,6 +380,30 @@ func TestTheServerAdmitsTheWireOfACreateRequestBeforeItIsDecoded(t *testing.T) {
 		if got != c.want {
 			t.Errorf("%s: got %q (%v), want %q", name, got, err, c.want)
 		}
+	}
+}
+
+// repliesWithAField is a server that answers a create request with a session and a field that
+// the contract does not have.
+type repliesWithAField struct {
+	logsv2pb.UnimplementedLogPluginServer
+}
+
+func (repliesWithAField) CreateSession(context.Context, *logsv2pb.CreateSessionRequest) (*logsv2pb.CreateSessionResponse, error) {
+	reply := &logsv2pb.CreateSessionResponse{Session: &logsv2pb.Session{
+		Id: "44444444-4444-4444-8444-444444444444", CreatedAt: timestamppb.Now(),
+	}}
+	reply.ProtoReflect().SetUnknown([]byte{0xf8, 0x07, 0x01})
+	return reply, nil
+}
+
+func TestTheClientAdmitsTheWireOfAReplyBeforeItIsDecoded(t *testing.T) {
+	conn := grpcConn(t, func(s *grpc.Server) { logsv2pb.RegisterLogPluginServer(s, repliesWithAField{}) })
+	_, err := NewPluginClient(conn).CreateSession(connectionContext("c1"), CreateSessionOptions{
+		Origins: []SourceOrigin{{ResourceKey: "workload", ResourceID: "w"}},
+	})
+	if resourcev2.ErrorCode(err) != "UNSUPPORTED" {
+		t.Fatalf("got %v, want UNSUPPORTED", err)
 	}
 }
 
