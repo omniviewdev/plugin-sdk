@@ -173,11 +173,47 @@ with `settings.ForConnection(provider, connectionID)`: the connection's value, e
 (the default until changed). The result has `Provider`'s getters. A provider without overrides, an unknown
 connection and an empty connection ID all read the plugin-level value. `Setting.Overridable` is never true
 for Sensitive, Password or `RequiresRestart` settings, and `sdk.NewPlugin` panics when one of them sets the
-flag. The provider from `NewProvider` implements `settings.OverridesProvider`, whose `CommitOverrides`
-replaces the whole `settings.Overrides` table (connection ID, then setting ID), validating each value as
-`CommitSettings` does and publishing only after its `persist` callback succeeds. A stored value that no
-longer fits its setting is ignored and logged by setting ID. The flag is field 13 of the `Setting` message:
-older readers skip it, and a setting from an older plugin is not overridable.
+flag. The flag is field 13 of the `Setting` message: older readers skip it, a setting from an older plugin is
+not overridable, and a receiver clears the flag on a setting that cannot be overridden.
+
+A `Reader` from `ForConnection` is live: every read looks at the current table, so it sees later commits, and
+two reads of related settings (an image and a namespace, say) can straddle a commit. There is no snapshot API.
+A stored value that no longer fits its setting is ignored on read and logged by setting ID; so is one for a
+setting that stopped being overridable, without the log. Either way the plugin-level value is read.
+
+The provider from `NewProvider` implements `settings.OverridesProvider`. `CommitOverrides(ctx, table, persist)`
+replaces the whole `settings.Overrides` table (connection ID, then setting ID): a connection left out loses its
+overrides, and an empty or nil table clears them all. Each value is normalized and validated as `CommitSettings`
+does. `persist`, a `settings.OverridesPersistFunc`, receives a copy of the normalized table, and the table is
+published only after `persist` succeeds, so a `persist` that fails or panics leaves the current table in force.
+Table commits and plugin-level commits share one write lock. No change handler fires on a table commit: read an
+overridable setting at use, through `ForConnection`. The table is held in memory only. Persisting it is the
+host's job, and the host resends it after each plugin start.
+
+A table is bounded: `settings.MaxOverrideConnections` (1,024) connections, connection IDs of 1 to
+`settings.MaxConnectionIDBytes` (256) bytes with no control characters, and, on the wire,
+`settings.MaxOverridesBytes` (1 MiB) for the whole table. A table over a limit, or with any entry the provider
+refuses (an unknown setting, one that is not `Overridable`, a value that does not normalize or validate), is
+refused whole: nothing is persisted or applied. The refusal is a `*settings.ValidationError`. For a refused
+entry its `Violations` name up to 16 offenders in sorted order (connection ID, then setting ID), each as a
+field with a fixed reason: `settings.ConnectionField(connection)` for an invalid connection ID,
+`settings.OverrideField(connection, setting)` for a setting's entry. They never hold a value, and the
+message names setting IDs but not connection IDs. A table past a limit carries the reason only.
+
+On the wire the table is `SettingsValues.overrides` (field 2) of a `CommitSettings` proposal, with `values`
+empty, and the plugin echoes its normalized table as the prepared reply. `Client.CommitOverrides` sends it,
+passes the echo to `persist`, then acknowledges, and the plugin publishes only then. A refusal is an
+`InvalidArgument` status whose `errdetails.BadRequest` carries the same field violations: a host computes
+the same fields for each of its own entries, drops exactly those named and resends; any that follow
+are named in the next refusal. A plugin that cannot hold a table gives `ErrOverridesUnsupported`, with
+`persist` not called and nothing changed: an SDK before v0.28.0, whose reply carries none, or a provider
+without one, which answers `Unimplemented`. A proposal without field 2 is a plugin-level commit and never
+touches the table. A lost acknowledgement or result is durable success with `Uncertain` set, as for
+plugin-level commits: resend the same table. Tables need v0.28.0 on both sides.
+
+A number in a table decodes as `json.Number`, not as the `float64` of plugin-level values, so that an integer
+beyond 2^53 reaches the setting, and the echo that `persist` receives, exactly. A typed setting normalizes it
+as usual; an untyped value keeps the `json.Number`.
 
 ## Application state and workspace isolation
 

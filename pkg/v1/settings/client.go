@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"time"
 
@@ -22,6 +23,11 @@ type Client struct {
 }
 
 var _ Provider = (*Client)(nil)
+var _ OverridesCommitter = (*Client)(nil)
+
+// ErrOverridesUnsupported reports a plugin that cannot hold per-connection values: it answered with Unimplemented,
+// or its prepared reply held no table, as an SDK before v0.28.0 sends.
+var ErrOverridesUnsupported = errors.New("plugin does not support per-connection settings")
 
 // ListSettings returns remote metadata, or nil when the RPC fails.
 func (c *Client) ListSettings() map[string]settings.Setting {
@@ -69,14 +75,47 @@ func (c *Client) CommitSettings(
 	values map[string]any,
 	persist settings.PersistFunc,
 ) (settings.CommitResult, error) {
-	const commitTimeout = 30 * time.Second
-	ctx, cancel := context.WithTimeout(ctx, commitTimeout)
-	defer cancel()
 	encoded, err := encodeValues(values)
 	if err != nil {
 		return settings.CommitResult{}, err
 	}
-	stream, err := c.client.CommitSettings(ctx)
+	return commit(ctx, c.client, encoded, decodeValues, persist)
+}
+
+// CommitOverrides replaces the plugin's whole per-connection table, persisting like CommitSettings. A plugin that
+// cannot hold one is not changed, persist is not called and ErrOverridesUnsupported is returned. A refused table
+// is an InvalidArgument status whose BadRequest detail names its offenders: see settings.ConnectionField and
+// settings.OverrideField.
+func (c *Client) CommitOverrides(
+	ctx context.Context, table settings.Overrides, persist settings.OverridesPersistFunc,
+) (settings.CommitResult, error) {
+	encoded, err := encodeOverrides(table)
+	if err != nil {
+		return settings.CommitResult{}, err
+	}
+	var failure error // persist's own error, which is never the plugin's Unimplemented answer
+	result, err := commit(ctx, c.client, encoded, decodeOverrides, func(echo settings.Overrides) error {
+		if persist != nil {
+			failure = persist(echo)
+		}
+		return failure
+	})
+	if failure == nil && status.Code(err) == codes.Unimplemented {
+		return settings.CommitResult{}, ErrOverridesUnsupported
+	}
+	return result, err
+}
+
+// commit runs the proposal, prepared, acknowledgement and result phases. It decodes the prepared reply and hands it
+// to persist, which may be nil; a failure of either aborts the commit before anything is acknowledged.
+func commit[T any](
+	ctx context.Context, rpc settingspb.SettingsPluginClient, encoded *settingspb.SettingsValues,
+	decode func(*settingspb.SettingsValues) (T, error), persist func(T) error,
+) (settings.CommitResult, error) {
+	const commitTimeout = 30 * time.Second
+	ctx, cancel := context.WithTimeout(ctx, commitTimeout)
+	defer cancel()
+	stream, err := rpc.CommitSettings(ctx)
 	if err != nil {
 		return settings.CommitResult{}, err
 	}
@@ -93,21 +132,19 @@ func (c *Client) CommitSettings(
 	if response.GetPrepared() == nil {
 		return settings.CommitResult{}, errors.New("settings commit did not prepare values")
 	}
-	normalized, err := decodeValues(response.GetPrepared())
-	if err != nil {
-		return settings.CommitResult{}, err
+	prepared, err := decode(response.GetPrepared())
+	if err == nil && persist != nil {
+		err = persist(prepared)
 	}
-	if persist != nil {
-		if err = persist(normalized); err != nil {
-			if sendErr := stream.Send(&settingspb.CommitSettingsRequest{
-				Phase: &settingspb.CommitSettingsRequest_Persisted{Persisted: false},
-			}); sendErr != nil {
-				settingsClientLog().Debugw(ctx, "settings persist abort send failed",
-					"grpc_code", status.Code(sendErr).String())
-			}
-			settingsClientLog().Warnw(ctx, "settings persistence failed", "error_type", fmt.Sprintf("%T", err))
-			return settings.CommitResult{}, err
+	if err != nil {
+		if sendErr := stream.Send(&settingspb.CommitSettingsRequest{
+			Phase: &settingspb.CommitSettingsRequest_Persisted{Persisted: false},
+		}); sendErr != nil {
+			settingsClientLog().Debugw(ctx, "settings persist abort send failed",
+				"grpc_code", status.Code(sendErr).String())
 		}
+		settingsClientLog().Warnw(ctx, "settings persistence failed", "error_type", fmt.Sprintf("%T", err))
+		return settings.CommitResult{}, err
 	}
 	uncertain := settings.CommitResult{Committed: true, Uncertain: true}
 	ack := &settingspb.CommitSettingsRequest{

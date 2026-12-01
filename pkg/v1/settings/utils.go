@@ -1,7 +1,11 @@
 package settings
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 
 	grpcproto "google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/anypb"
@@ -191,7 +195,7 @@ func FromProtoSetting(s *settingspb.Setting) settings.Setting {
 			return settings.Setting{Sensitive: true}
 		}
 	}
-	return settings.Setting{
+	setting := settings.Setting{
 		ID:              s.GetId(),
 		Label:           s.GetLabel(),
 		Description:     s.GetDescription(),
@@ -208,6 +212,9 @@ func FromProtoSetting(s *settingspb.Setting) settings.Setting {
 			s.GetType() == settingspb.SettingType_SETTING_TYPE_PASSWORD,
 		ConnectionOverridable: s.GetConnectionOverridable(),
 	}
+	// Whatever the sender says, the flag holds only where ToProtoSetting would send it.
+	setting.ConnectionOverridable = setting.Overridable()
+	return setting
 }
 
 func encodeValues(values map[string]any) (*settingspb.SettingsValues, error) {
@@ -223,13 +230,72 @@ func encodeValues(values map[string]any) (*settingspb.SettingsValues, error) {
 }
 
 func decodeValues(encoded *settingspb.SettingsValues) (map[string]any, error) {
-	values := make(map[string]any, len(encoded.GetValues()))
-	for id, wire := range encoded.GetValues() {
-		value, err := ConvertAnyToInterface(wire)
+	return decodeEach(encoded.GetValues(), ConvertAnyToInterface)
+}
+
+func decodeEach(wire map[string]*anypb.Any, decode func(*anypb.Any) (any, error)) (map[string]any, error) {
+	values := make(map[string]any, len(wire))
+	for id, raw := range wire {
+		value, err := decode(raw)
 		if err != nil {
 			return nil, err
 		}
 		values[id] = value
 	}
 	return values, nil
+}
+
+func encodeOverrides(table settings.Overrides) (*settingspb.SettingsValues, error) {
+	connections := make(map[string]*settingspb.OverrideValues, len(table))
+	for conn, values := range table {
+		encoded, err := encodeValues(values)
+		if err != nil {
+			return nil, err
+		}
+		connections[conn] = &settingspb.OverrideValues{Values: encoded.GetValues()}
+	}
+	return &settingspb.SettingsValues{Overrides: &settingspb.ConnectionOverrides{Connections: connections}}, nil
+}
+
+// decodeOverrides reads the table of a proposal or a prepared reply, its values with decodeExact. A message without
+// one has no table to read, and one over the limits is refused before any value is decoded.
+func decodeOverrides(encoded *settingspb.SettingsValues) (settings.Overrides, error) {
+	wire := encoded.GetOverrides()
+	if wire == nil {
+		return nil, ErrOverridesUnsupported
+	}
+	if n := len(wire.GetConnections()); n > settings.MaxOverrideConnections {
+		return nil, fmt.Errorf("overrides name %d connections, over the limit of %d", n, settings.MaxOverrideConnections)
+	}
+	if n := grpcproto.Size(wire); n > settings.MaxOverridesBytes {
+		return nil, fmt.Errorf("overrides are %d bytes, over the limit of %d", n, settings.MaxOverridesBytes)
+	}
+	table := make(settings.Overrides, len(wire.GetConnections()))
+	for conn, entry := range wire.GetConnections() {
+		values, err := decodeEach(entry.GetValues(), decodeExact)
+		if err != nil {
+			return nil, err
+		}
+		table[conn] = values
+	}
+	return table, nil
+}
+
+// decodeExact is ConvertAnyToInterface for the values of a table: JSON numbers stay json.Number, so that an integer
+// a float64 would round arrives exactly.
+func decodeExact(anyValue *anypb.Any) (any, error) {
+	bytesValue := &wrapperspb.BytesValue{}
+	if err := anypb.UnmarshalTo(anyValue, bytesValue, grpcproto.UnmarshalOptions{}); err != nil {
+		return nil, err
+	}
+	decoder := json.NewDecoder(bytes.NewReader(bytesValue.GetValue()))
+	decoder.UseNumber()
+	var value any
+	if err := decoder.Decode(&value); err != nil {
+		return nil, err
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return nil, errors.New("unexpected data after the JSON value")
+	}
+	return value, nil
 }

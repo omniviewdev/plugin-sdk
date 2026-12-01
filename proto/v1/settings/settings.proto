@@ -82,6 +82,17 @@ message CommitSettingsRequest {
 
 message SettingsValues {
   map<string, google.protobuf.Any> values = 1;
+  // Present: the complete per-connection table, and values is empty. Unknown to SDKs before v0.28.0.
+  ConnectionOverrides overrides = 2;
+}
+
+// ConnectionOverrides holds the values of each connection, by connection ID.
+message ConnectionOverrides {
+  map<string, OverrideValues> connections = 1;
+}
+
+message OverrideValues {
+  map<string, google.protobuf.Any> values = 1;
 }
 
 message CommitSettingsResponse {

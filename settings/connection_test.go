@@ -7,7 +7,9 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -50,6 +52,8 @@ func newOverridable(t *testing.T, logger *zap.SugaredLogger) *provider {
 
 func TestForConnectionPrefersOverrideThenPluginValue(t *testing.T) {
 	p := newOverridable(t, nil)
+	schema := p.ListSettings()["plugin"].Settings
+	assert.True(t, schema["text"].Overridable(), "callable on a value: a map element is not addressable")
 	require.NoError(t, p.SetSetting("text", "plugin"))
 	tags := []string{"x"}
 	table := Overrides{"c1": {"text": "mine", "tags": tags, "blob": map[string]any{"k": "mine"}}}
@@ -121,32 +125,37 @@ func TestCommitOverridesRefusesAndKeepsTable(t *testing.T) {
 	_, err := p.CommitOverrides(t.Context(), Overrides{"c1": {"text": "kept"}}, nil)
 	require.NoError(t, err)
 	tooMany := Overrides{}
-	for i := range maxOverrideConnections + 1 {
+	for i := range MaxOverrideConnections + 1 {
 		tooMany[strconv.Itoa(i+1)] = nil
 	}
 	for name, tc := range map[string]struct {
-		table Overrides
-		is    error
+		table  Overrides
+		reason string // of the offender the refusal names; empty for a table refused past the limits
 	}{
-		"unknown setting":      {Overrides{"c1": {"nope": "x"}}, ErrSettingNotFound},
-		"not flagged":          {Overrides{"c1": {"plain": "x"}}, ErrNotOverridable},
-		"sensitive":            {Overrides{"c1": {"secret": "x"}}, ErrNotOverridable},
-		"password":             {Overrides{"c1": {"pass": "x"}}, ErrNotOverridable},
-		"requires restart":     {Overrides{"c1": {"restart": "x"}}, ErrNotOverridable},
-		"wrong type":           {Overrides{"c1": {"count": "x"}}, nil},
-		"validator":            {Overrides{"c1": {"text": "bad"}}, nil},
-		"empty connection":     {Overrides{"": {"text": "x"}}, nil},
-		"long connection":      {Overrides{strings.Repeat("c", maxConnectionIDBytes+1): {"text": "x"}}, nil},
-		"control character":    {Overrides{"c\n1": {"text": "x"}}, nil},
-		"too many connections": {tooMany, nil},
+		"unknown setting":  {Overrides{"c1": {"nope": "x"}}, "unknown setting"},
+		"not flagged":      {Overrides{"c1": {"plain": "x"}}, "not overridable"},
+		"sensitive":        {Overrides{"c1": {"secret": "x"}}, "not overridable"},
+		"password":         {Overrides{"c1": {"pass": "x"}}, "not overridable"},
+		"requires restart": {Overrides{"c1": {"restart": "x"}}, "not overridable"},
+		"wrong type":       {Overrides{"c1": {"count": "x"}}, "invalid value"},
+		"validator":        {Overrides{"c1": {"text": "bad"}}, "invalid value"},
+		"empty connection": {Overrides{"": {"text": "x"}}, "invalid connection ID"},
+		"long connection": {
+			Overrides{strings.Repeat("c", MaxConnectionIDBytes+1): {"text": "x"}}, "invalid connection ID",
+		},
+		"control character":    {Overrides{"c\n1": {"text": "x"}}, "invalid connection ID"},
+		"too many connections": {tooMany, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			persisted := false
 			_, commitErr := p.CommitOverrides(t.Context(), tc.table, func(Overrides) error { persisted = true; return nil })
 			var invalid *ValidationError
 			require.ErrorAs(t, commitErr, &invalid)
-			if tc.is != nil {
-				require.ErrorIs(t, commitErr, tc.is)
+			if tc.reason == "" {
+				require.Empty(t, invalid.Violations)
+			} else {
+				require.Len(t, invalid.Violations, 1)
+				require.Equal(t, tc.reason, invalid.Violations[0].Description)
 			}
 			value, _ := ForConnection(p, "c1").GetString("text")
 			assert.Equal(t, "kept", value, "the previous table stays in force")
@@ -154,12 +163,42 @@ func TestCommitOverridesRefusesAndKeepsTable(t *testing.T) {
 		})
 	}
 
-	limits := Overrides{strings.Repeat("c", maxConnectionIDBytes): nil}
-	for i := range maxOverrideConnections - 1 {
+	limits := Overrides{strings.Repeat("c", MaxConnectionIDBytes): nil}
+	for i := range MaxOverrideConnections - 1 {
 		limits[strconv.Itoa(i+1)] = nil
 	}
 	_, err = p.CommitOverrides(t.Context(), limits, nil)
 	require.NoError(t, err, "the limits themselves are allowed")
+}
+
+func TestRefusedTableNamesTheFirstOffendersInOrderAndNoValues(t *testing.T) {
+	p := newOverridable(t, nil)
+	table := Overrides{"c-ok": {"text": "fine"}}
+	for i := range 20 {
+		table[fmt.Sprintf("c%02d", 19-i)] = map[string]any{"plain": "secret-value"}
+	}
+	// c14 holds the 16th offender and a 17th, which is not named; the invalid IDs sort after every named one.
+	table["c05"]["nope"], table["c14"]["nope"] = "secret-value", "secret-value"
+	table["z\n"], table["z\r"] = nil, nil
+	_, err := p.CommitOverrides(t.Context(), table, nil)
+	var invalid *ValidationError
+	require.ErrorAs(t, err, &invalid)
+	var got, want []string
+	for _, v := range invalid.Violations {
+		got = append(got, v.Field)
+	}
+	for _, entry := range []string{
+		"c00/plain", "c01/plain", "c02/plain", "c03/plain", "c04/plain", "c05/nope", "c05/plain", "c06/plain",
+		"c07/plain", "c08/plain", "c09/plain", "c10/plain", "c11/plain", "c12/plain", "c13/plain", "c14/nope",
+	} {
+		conn, setting, _ := strings.Cut(entry, "/")
+		want = append(want, OverrideField(conn, setting))
+	}
+	assert.Equal(t, want, got, "sorted, and at most 16")
+	assert.Contains(t, err.Error(), `"nope": unknown setting; "plain": not overridable`)
+	for _, hidden := range []string{"secret-value", "c00", "c05"} {
+		assert.NotContains(t, err.Error(), hidden, "setting IDs are named, never values or connections")
+	}
 }
 
 func TestCommitOverridesPersistsNormalizedTableBeforePublishing(t *testing.T) {
@@ -184,6 +223,41 @@ func TestCommitOverridesPersistsNormalizedTableBeforePublishing(t *testing.T) {
 	_, err = p.CommitOverrides(t.Context(), Overrides{"c1": {"count": 9}}, func(Overrides) error { return failure })
 	require.ErrorIs(t, err, failure)
 	assert.Equal(t, 7, count(), "a failed persist publishes nothing")
+}
+
+func TestPersistReceivesACopyOfTheTable(t *testing.T) {
+	p := newOverridable(t, nil)
+	_, err := p.CommitOverrides(t.Context(), Overrides{"c1": {"count": 3, "blob": map[string]any{"k": "v"}}},
+		func(table Overrides) error {
+			table["c1"]["count"] = 99
+			as[map[string]any](t, table["c1"]["blob"])["k"] = "edited"
+			delete(table, "c1")
+			return nil
+		})
+	require.NoError(t, err)
+	count, _ := ForConnection(p, "c1").GetInt("count")
+	blob, _ := ForConnection(p, "c1").GetSettingValue("blob")
+	assert.Equal(t, 3, count)
+	assert.Equal(t, map[string]any{"k": "v"}, blob, "what persist did to its table did not reach the published one")
+}
+
+func TestFieldsAreQuotedPathsIntoTheTable(t *testing.T) {
+	assert.Equal(t, `overrides.connections["c1"]`, ConnectionField("c1"))
+	assert.Equal(t, `overrides.connections["c1"].values["image"]`, OverrideField("c1", "image"))
+	assert.Equal(t, `overrides.connections["c1"].values[""]`, OverrideField("c1", ""), "an empty setting ID is still one")
+	assert.Equal(t, `overrides.connections["a].values[\"b"].values["x\"y"]`, OverrideField(`a].values["b`, `x"y`),
+		"keys are quoted, so no key can pass for part of the path")
+}
+
+func TestRefusedEntryIsNamedAtItsOwnLevel(t *testing.T) {
+	p := newOverridable(t, nil)
+	_, err := p.CommitOverrides(t.Context(), Overrides{"": {"text": "x"}, "c1": {"": "x"}}, nil)
+	var invalid *ValidationError
+	require.ErrorAs(t, err, &invalid)
+	assert.Equal(t, []FieldViolation{
+		{ConnectionField(""), "invalid connection ID"},
+		{OverrideField("c1", ""), "unknown setting"},
+	}, invalid.Violations, "an empty setting ID is named as a setting, never as its connection")
 }
 
 func as[T any](t *testing.T, v any) T {
@@ -284,4 +358,58 @@ func TestCommitOverridesHonorsCancellationBeforePersist(t *testing.T) {
 		return nil
 	})
 	require.ErrorIs(t, err, context.Canceled)
+}
+
+// Table commits and plugin-level commits share one write lock: their persist callbacks never overlap.
+func TestCommitsOfBothKindsAreSerialized(t *testing.T) {
+	p := newOverridable(t, nil)
+	var running, peak atomic.Int32
+	overlap := func() {
+		n := running.Add(1)
+		for m := peak.Load(); n > m; m = peak.Load() {
+			if peak.CompareAndSwap(m, n) {
+				break
+			}
+		}
+		time.Sleep(200 * time.Microsecond)
+		running.Add(-1)
+	}
+	var writers sync.WaitGroup
+	for w := range 4 {
+		writers.Go(func() {
+			for i := range 40 {
+				var err error
+				if w%2 == 0 {
+					_, err = p.CommitOverrides(t.Context(), Overrides{fmt.Sprint("c", w): {"count": i}},
+						func(Overrides) error { overlap(); return nil })
+				} else {
+					_, err = p.CommitSettings(t.Context(), map[string]any{"text": strconv.Itoa(i)},
+						func(map[string]any) error { overlap(); return nil })
+				}
+				assert.NoError(t, err)
+			}
+		})
+	}
+	writers.Wait()
+	assert.EqualValues(t, 1, peak.Load())
+}
+
+func TestPanickingPersistKeepsTableAndReleasesTheWriteLock(t *testing.T) {
+	p := newOverridable(t, nil)
+	_, err := p.CommitOverrides(t.Context(), Overrides{"c1": {"text": "kept"}}, nil)
+	require.NoError(t, err)
+	require.PanicsWithValue(t, "boom", func() {
+		_, _ = p.CommitOverrides(t.Context(), Overrides{"c1": {"text": "new"}}, func(Overrides) error { panic("boom") })
+	})
+	require.PanicsWithValue(t, "boom", func() {
+		_, _ = p.CommitSettings(t.Context(), map[string]any{"text": "plugin"}, func(map[string]any) error { panic("boom") })
+	})
+	value, _ := ForConnection(p, "c1").GetString("text")
+	assert.Equal(t, "kept", value)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	_, err = p.CommitOverrides(ctx, Overrides{"c1": {"text": "after"}}, nil)
+	require.NoError(t, err)
+	_, err = p.CommitSettings(ctx, map[string]any{"text": "plugin"}, nil)
+	require.NoError(t, err)
 }

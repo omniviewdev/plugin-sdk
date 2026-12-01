@@ -22,8 +22,6 @@ var (
 	ErrSettingCategoryNotFound = errors.New("setting category not found")
 	// ErrInvalidSettingID reports an ID without nonempty category and setting components.
 	ErrInvalidSettingID = errors.New("invalid setting ID")
-	// ErrNotOverridable reports an override for a setting that no connection may override.
-	ErrNotOverridable = errors.New("setting is not overridable")
 )
 
 //nolint:gochecknoglobals // don't want to have to specify this in every function
@@ -92,7 +90,7 @@ func CloneValue(v any) any {
 }
 
 // detach deep-copies maps and slices of any type, through interfaces, so the result shares none with value.
-// Pointers and structs are shared, as CloneValue shares them.
+// A pointer, and what a struct or array holds, is shared, as CloneValue shares it.
 func detach(value any) any {
 	if value == nil {
 		return nil
@@ -123,6 +121,8 @@ func detachValue(v reflect.Value) reflect.Value {
 // ValidationError rejects a proposed transaction before persistence.
 type ValidationError struct {
 	Err error
+	// Violations names what a refused table was refused for. It is not set for plugin-level values.
+	Violations []FieldViolation
 }
 
 func (e *ValidationError) Error() string { return e.Err.Error() }
@@ -422,8 +422,10 @@ func (p *provider) CommitSettings(
 	if err := p.writeMu.lock(ctx); err != nil {
 		return CommitResult{}, err
 	}
-	result, changed, err := p.commitSettings(ctx, values, persist)
-	p.writeMu.Unlock()
+	result, changed, err := func() (CommitResult, map[string]struct{}, error) {
+		defer p.writeMu.Unlock() // so that a panicking validator or persist cannot wedge every later commit
+		return p.commitSettings(ctx, values, persist)
+	}()
 	if err == nil {
 		p.notifyChangeHandlers(changed)
 	}
