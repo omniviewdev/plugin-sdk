@@ -43,6 +43,38 @@ func TestTheSessionIsReadyWhenEverySourceGivenASlotAtTheStartHasOpenedEndedFaile
 	}
 }
 
+// A source that was given a slot at the start and turns pending, because its kind says it is not
+// ready, has settled as far as readiness goes: it holds no slot and has nothing left to open. The
+// session is ready when the other source, which is still opening, has opened.
+func TestASourceGivenASlotAtTheStartThatTurnedPendingDoesNotKeepTheSessionFromBeingReady(t *testing.T) {
+	r := newRig(t, []LogSource{src("a", 1), src("b", 2)})
+	gate := make(chan struct{})
+	r.kind.onOpen = func(ctx *types.PluginContext, req OpenRequest, _ int) (io.ReadCloser, error) {
+		switch req.Ref.ID {
+		case "a":
+			return nil, ErrSourceNotReady
+		case "b":
+			select {
+			case <-gate:
+			case <-ctx.Context.Done():
+				return nil, ctx.Context.Err()
+			}
+		}
+		return nil, nil
+	}
+	r.start(withLimit(2))
+	r.waitState("a", StatePending)
+	r.sync()
+	if len(r.rec.eventsOf(EventSessionReady)) != 0 || r.snapshot().Status != SessionInitializing {
+		t.Fatal("the session is ready while a source given a slot at the start is still opening")
+	}
+	close(gate)
+	r.waitEvent("ready", EventSessionReady, 1)
+	if got := r.snapshot().Status; got != SessionActive {
+		t.Fatalf("status %v, want active", got)
+	}
+}
+
 func TestASourceThatReconnectsBeforeItEverOpenedKeepsTheSessionFromBeingReady(t *testing.T) {
 	r := newRig(t, []LogSource{src("a", 1)})
 	r.kind.onOpen = failing(errors.New("down"), "a")
