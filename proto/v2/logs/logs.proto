@@ -16,7 +16,7 @@ import "proto/resource/v2/domain.proto";
 // CreateSessionRequest.origins, id is the plugin's opaque id inside that origin.
 //
 // This package is independent of omniview.sdk.logs.v1: a v1 message is never decoded
-// as a v2 message, and a plugin registers one of the two.
+// as a v2 message, and a plugin registers either or both.
 //
 // Evolution. A message that a host sends to create or change a session (CreateSessionRequest,
 // UpdateSelectionRequest) is strict: a plugin refuses a field it does not know with UNSUPPORTED,

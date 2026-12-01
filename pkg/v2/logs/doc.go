@@ -9,6 +9,6 @@
 // the only writer of the session's output.
 //
 // v1 (package pkg/v1/logs) stays as it is and keeps serving old plugins. A plugin
-// registers one of the two; the host asks for v2 first. A v1 message is never decoded
+// registers either or both; the host asks for v2 first. A v1 message is never decoded
 // as a v2 message.
 package logsv2
