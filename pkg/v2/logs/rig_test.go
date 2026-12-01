@@ -676,7 +676,10 @@ func (r *rig) pollUntil(what string, cond func() bool) {
 	}
 }
 
-// waitPending waits until the scheduler holds n lines it has not yet sent in a batch.
+// waitPending waits until the scheduler holds n lines it has not yet sent in a batch. An event
+// sends the batch that is being built, ahead of itself, so the lines are no longer pending once one
+// comes: call it only when every source that is to open has been seen to open (the session is
+// ready) and no change of the catalog is on its way.
 func (r *rig) waitPending(n int) {
 	r.t.Helper()
 	deadline := time.Now().Add(mustHappen)

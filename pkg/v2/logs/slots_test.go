@@ -231,7 +231,10 @@ func TestLoweringTheLimitStopsUnpinnedSourcesLowestFirstThenPins(t *testing.T) {
 func TestAStoppedSourceKeepsItsResumePointAndGoesOnFromItWhenItGetsASlotAgain(t *testing.T) {
 	r := newRig(t, []LogSource{src("a", 1), src("b", 2)})
 	r.start(withLimit(2))
-	r.waitState("b", StateStreaming)
+	// The lines of b are awaited as pending in the batch, and every event sends the batch that is
+	// being built, ahead of itself: a, which may open after b's lines have come, would send them. The
+	// session is ready when both have opened, and no event is on its way then.
+	r.waitEvent("the session to be ready", EventSessionReady, 1)
 	b := r.waitStreams("b", 1)
 	b.Feed(timestamped(5, 0, "one"), timestamped(7, 500000, "two"), timestamped(7, 500000, "three"))
 	r.waitPending(3)
