@@ -1,0 +1,198 @@
+package logsv2
+
+import (
+	"errors"
+	"io"
+	"time"
+
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
+)
+
+// ErrSourceNotReady is what Open returns for a source that cannot be opened yet: the
+// source turns pending, takes no slot and no failure is counted. An Updated event with
+// a non-empty Instance for the source opens it again.
+var ErrSourceNotReady = errors.New("log source is not ready")
+
+// ErrReplayUnknown is what ReplayCount returns when it cannot tell how many of the first
+// lines of a stream are replay: the opening carries no replay flags and no caught-up event.
+var ErrReplayUnknown = errors.New("log replay is unknown")
+
+// SourceRef names a source: the index of its origin in the session's origins and the
+// source's ID inside that origin.
+type SourceRef struct {
+	Origin uint32
+	ID     string
+}
+
+// SourceOrigin is what a session shows logs for: a resource. The index of an origin in
+// CreateSessionOptions.Origins is its origin number in every SourceRef.
+type SourceOrigin struct {
+	ResourceKey  string
+	ResourceID   string
+	ResourceData *resourcev2.Value
+	// Reference and Route are the caller's actual bindings; see v1's CreateSessionOptions.
+	Reference *resourcev2.ResourceReference
+	Route     *resourcev2.AccessRoute
+}
+
+// LogSource is one log-producing entity of an origin. A resolver describes it; the
+// SDK never changes it. Treat a LogSource as a value: the SDK copies its maps and slices
+// when it stores it.
+type LogSource struct {
+	// ID is unique inside its origin and opaque.
+	ID string
+	// Kind selects the SourceKind that opens the source.
+	Kind string
+	// Label is the full display name: tooltip, copy, export.
+	Label string
+	// Labels holds the values of the resource's dimensions.
+	Labels map[string]string
+	// Rank orders the sources that compete for slots, lexicographically and computed
+	// from this source alone; lower streams first. A rank change never stops a stream.
+	Rank []int64
+	// Default is false for a source outside the default rule.
+	Default bool
+	// Instance is opaque. Empty means the source cannot be opened yet. A new value is a
+	// new stream of the same source (a restarted container).
+	Instance string
+}
+
+// SourceEventType tells what a SourceEvent did to the catalog.
+type SourceEventType int
+
+const (
+	// SourceAdded puts a source in the catalog; for an ID the catalog knows it is an update.
+	SourceAdded SourceEventType = iota
+	// SourceUpdated replaces the source with the same ID.
+	SourceUpdated
+	// SourceRemoved takes the source out of the catalog.
+	SourceRemoved
+)
+
+// SourceEvent is a change of the catalog.
+type SourceEvent struct {
+	Type   SourceEventType
+	Source LogSource
+	// Reason is optional public-safe text. When the event gives a streaming source a new
+	// Instance, the SDK writes it in the system line that precedes the new instance's
+	// lines; for a removal, in the line that tells the source left.
+	Reason string
+}
+
+// ResolveRequest asks a resolver for the sources of one origin.
+type ResolveRequest struct {
+	// Origin is the resource whose sources are wanted, with its data and bindings.
+	Origin SourceOrigin
+	// Watch asks for Events: the session follows its sources.
+	Watch bool
+}
+
+// OriginInfo names the resource of an origin; it is what a session reports of it.
+type OriginInfo struct {
+	ResourceKey string
+	ResourceID  string
+}
+
+// ResolveResult is the current catalog of one origin and, when the request watched, the
+// stream of its changes. Events must carry every change made after Sources was listed,
+// and must stop, and be closed, when the call's context ends.
+type ResolveResult struct {
+	Sources []LogSource
+	Events  <-chan SourceEvent
+}
+
+// SourceResolver lists, and watches, the sources of one origin. The context is the
+// session's: it carries the connection and ends with the session.
+type SourceResolver func(ctx *types.PluginContext, req ResolveRequest) (*ResolveResult, error)
+
+// SourceDimension names a label key the UI may group and filter by.
+type SourceDimension struct {
+	Key string
+	// Label is what the UI shows.
+	Label string
+}
+
+// OptionKind names an option of a resource's logs.
+type OptionKind int
+
+const (
+	// OptionSince lets the user ask for the lines since a time.
+	OptionSince OptionKind = iota + 1
+	// OptionPrevious lets the user ask for the previous instance of a source.
+	OptionPrevious
+	// OptionTail lets the user ask for the last lines of each source.
+	OptionTail
+)
+
+// LogOption declares an option a resource supports, with the label the UI shows.
+type LogOption struct {
+	Kind  OptionKind
+	Label string
+}
+
+// LogResource describes the logs of one resource kind.
+type LogResource struct {
+	// Resolve lists, and watches, the sources of one origin.
+	Resolve SourceResolver
+	// Dimensions are the label keys the UI may group and filter by, in order.
+	Dimensions []SourceDimension
+	// LimitCeiling is the highest limit a session of the resource accepts; zero: the
+	// SDK ceiling (SDKLimitCeiling).
+	LimitCeiling int32
+	// Options say which of since, previous and tail the resource supports.
+	Options []LogOption
+}
+
+// OpenFunc opens the stream of one source. The reader yields the source's lines; a line
+// starts with an RFC 3339 timestamp and a space when the source can supply one, and the
+// SDK reads it as the line's timestamp. The SDK closes the reader.
+type OpenFunc func(ctx *types.PluginContext, req OpenRequest) (io.ReadCloser, error)
+
+// ReplayCountFunc tells how many of the first lines of the stream Open will open for req
+// are replay: lines the source already held. It may return ErrReplayUnknown.
+type ReplayCountFunc func(ctx *types.PluginContext, req OpenRequest) (int64, error)
+
+// SourceKind opens the sources of one kind.
+type SourceKind struct {
+	Open OpenFunc
+	// ReplayCount is optional. The SDK calls it, for a session that asked for replay markers,
+	// before the first opening of an instance; a resumed opening skips it.
+	ReplayCount ReplayCountFunc
+}
+
+// OpenRequest asks a source kind to open one source's stream.
+type OpenRequest struct {
+	Ref    SourceRef
+	Origin SourceOrigin
+	Source LogSource
+	// Follow keeps the stream open for the lines that come.
+	Follow bool
+	// Previous asks for the previous instance of the source.
+	Previous bool
+	// TailLines is the number of last lines wanted; zero: no limit set.
+	TailLines int64
+	// SinceTime asks for the lines since a time.
+	SinceTime *time.Time
+	// Resume is set when the stream opens again where an earlier one stopped. The SDK drops
+	// the lines before Resume.After and the first Resume.SkipAt at After, so a kind that
+	// cannot use it may ignore it; a kind that can asks its source for the lines since
+	// After, which makes the stream short.
+	Resume *Resume
+}
+
+// Resume is the point an interrupted source goes on from.
+type Resume struct {
+	// After is the timestamp of the last line delivered.
+	After time.Time
+	// SkipAt is how many lines at After were delivered already.
+	SkipAt int
+}
+
+// PluginOpts registers log resources and the kinds of source that serve them.
+type PluginOpts struct {
+	// Resources maps a resource kind to its description.
+	Resources map[string]LogResource
+	// Kinds maps a source kind to the code that opens it.
+	Kinds map[string]SourceKind
+}
