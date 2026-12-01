@@ -674,8 +674,18 @@ func (s *scheduler) checkReady() {
 	s.emit(Event{Type: EventSessionReady})
 }
 
-// checkComplete reports whether a session that does not follow has run out of work.
-func (s *scheduler) checkComplete() bool { return false }
+// checkComplete reports whether a session that does not follow has run out of work: no source
+// holds a slot or waits for one, so every selected source has ended, failed or is pending.
+func (s *scheduler) checkComplete() bool {
+	if s.options.Follow || !s.readySent {
+		return false
+	}
+	if len(s.holders) > 0 || s.waiting.Len() > 0 || len(s.startQueue) > 0 {
+		return false
+	}
+	s.endCause, s.endMsg = EndCompleted, "Every source has finished."
+	return true
+}
 
 // ---------------------------------------------------------------------------------------
 // output
@@ -834,24 +844,33 @@ func (s *scheduler) snapshot() *Session {
 // end
 
 // finish ends the session: it stops the readers, publishes the last picture, tells the
-// consumer how the session ended and waits, for a while, for it to take what is queued.
+// consumer how the session ended and waits, for a while, for it to take what is queued. The
+// session is done, and the connection it ran on is released, only when the readers have
+// returned; the consumer does not wait for them.
 func (s *scheduler) finish() {
 	if s.ctx.Err() == nil {
 		// The session ran out of work: end what it holds.
 		s.cancel(errSessionCompleted)
 	}
-	s.stopReaders()
-	s.wg.Wait()
 	cause := context.Cause(s.ctx)
 	if s.endCause == 0 {
 		s.endCause, s.endMsg = endCauseOf(cause)
 	}
+	s.stopReaders()
+	s.endSources()
 	s.status = SessionEnded
 	s.final.Store(&finalState{session: s.snapshot(), view: s.currentView()})
 	close(s.stopped)
-	s.cancel(cause)
 	s.drainOnEnd()
+	s.wg.Wait()
 	close(s.done)
+}
+
+// endSources marks the sources that held a slot as ended: their streams are being closed.
+func (s *scheduler) endSources() {
+	for e := range s.holders {
+		s.setState(e, StateEnded)
+	}
 }
 
 // endCauseOf says why a session ended, from the cause of its context.
