@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 const (
@@ -35,6 +36,13 @@ type reader struct {
 	skip *skipper
 	// cut is set by the goroutine when a resume could not reach its point.
 	cut bool
+	// replay counts the replay of the opening, when the plugin said how much there is;
+	// replayTable says so in the source's table entry. The goroutine sets both before it
+	// reports the stream open; afterwards only the scheduler reads them.
+	replay      *replayCount
+	replayTable bool
+	// caughtUp is set by the scheduler when it reported the end of the replay.
+	caughtUp bool
 }
 
 // openMode says what an opening of a source is for.
@@ -95,10 +103,16 @@ func (k *skipper) filter(ts int64, size int) (keep, cut bool) {
 type rawLine struct {
 	ts      int64
 	content []byte
+	replay  bool // one of the lines the source already held when the stream opened
+	last    bool // the last of them
 }
 
-// msgOpened tells the scheduler that a reader's stream is open.
-type msgOpened struct{ r *reader }
+// msgOpened tells the scheduler that a reader's stream is open. caughtUp is set when the
+// source had no replay to deliver.
+type msgOpened struct {
+	r        *reader
+	caughtUp bool
+}
 
 // msgChunk hands the scheduler lines in the order they were read.
 type msgChunk struct {
@@ -214,6 +228,9 @@ func (s *scheduler) readSource(r *reader) error {
 	}
 	pctx := *s.pctx
 	pctx.Context = r.ctx
+	if err := s.countReplay(r, &pctx); err != nil {
+		return err
+	}
 	rc, err := r.kind.Open(&pctx, r.req)
 	if err != nil {
 		return err
@@ -221,7 +238,7 @@ func (s *scheduler) readSource(r *reader) error {
 	if rc == nil {
 		return resourceError("INTERNAL", "A source returned no stream.")
 	}
-	if !s.post(msgOpened{r: r}) {
+	if !s.post(msgOpened{r: r, caughtUp: r.replay.empty()}) {
 		_ = rc.Close()
 		return r.ctx.Err()
 	}
@@ -238,6 +255,32 @@ func (s *scheduler) readSource(r *reader) error {
 		_ = rc.Close()
 	}
 	return err
+}
+
+// countReplay asks the source's kind how many of the first lines of the stream it is about to
+// open are replay, for a session whose plugin accepted replay markers. A resumed opening has no
+// replay, and a stream that does not follow is all replay: neither is counted. A count that
+// cannot be given fails the attempt as a failed open does; ErrReplayUnknown only leaves the
+// opening without markers.
+func (s *scheduler) countReplay(r *reader, pctx *types.PluginContext) error {
+	if !s.replayAccepts || r.kind.ReplayCount == nil || r.mode == openResume {
+		return nil
+	}
+	if !r.req.Follow {
+		r.replay, r.replayTable = &replayCount{finite: true}, true
+		return nil
+	}
+	n, err := r.kind.ReplayCount(pctx, r.req)
+	switch {
+	case errors.Is(err, ErrReplayUnknown):
+		return nil
+	case err != nil:
+		return err
+	case n < 0:
+		return resourceError("PROVIDER_ERROR", "A replay count must not be negative.")
+	}
+	r.replay, r.replayTable = &replayCount{remaining: n}, true
+	return nil
 }
 
 // consume reads lines and hands them to the scheduler in chunks. The credit of a chunk is
@@ -277,7 +320,8 @@ func (s *scheduler) consume(r *reader, rc io.Reader) error {
 				return true
 			}
 		}
-		lines = append(lines, rawLine{ts: ts, content: bytes.Clone(content)})
+		replay, last := r.replay.take()
+		lines = append(lines, rawLine{ts: ts, content: bytes.Clone(content), replay: replay, last: last})
 		size += len(content)
 		credit += lineCredit(len(content))
 		if len(lines) >= maxChunkLines || size >= maxChunkBytes {
@@ -303,7 +347,7 @@ func (s *scheduler) handleIn(m any) {
 	switch m := m.(type) {
 	case msgOpened:
 		if m.r.e.run == m.r && !m.r.e.stopping {
-			s.onOpened(m.r)
+			s.onOpened(m)
 		}
 	case msgChunk:
 		if m.r.e.run != m.r || m.r.e.stopping {
@@ -316,7 +360,8 @@ func (s *scheduler) handleIn(m any) {
 	}
 }
 
-func (s *scheduler) onOpened(r *reader) {
+func (s *scheduler) onOpened(m msgOpened) {
+	r := m.r
 	e := r.e
 	e.everOpened = true
 	e.openedInstance = r.instance
@@ -327,7 +372,16 @@ func (s *scheduler) onOpened(r *reader) {
 	if r.mode == openResume {
 		s.systemLine(e, LogLevelInfo, "resumed")
 	}
+	if m.caughtUp {
+		s.caughtUp(r)
+	}
 	s.reconcile()
+}
+
+// caughtUp reports that the replay of a source's opening has been delivered.
+func (s *scheduler) caughtUp(r *reader) {
+	r.caughtUp = true
+	s.emit(Event{Type: EventSourceCaughtUp, Ref: r.e.ref})
 }
 
 // onChunk adds the lines a reader read to the batch, and moves the source's resume point.
@@ -339,7 +393,12 @@ func (s *scheduler) onChunk(m msgChunk) {
 		origin = LogLineOriginPrevious
 	}
 	for _, l := range m.lines {
-		s.addLine(e, m.r.n, LogLine{TimestampMicros: l.ts, Content: l.content, Origin: origin}, false, now)
+		s.addLine(e, m.r.n, LogLine{
+			TimestampMicros: l.ts, Content: l.content, Origin: origin, Replay: l.replay,
+		}, m.r.replayTable, now)
+		if l.last {
+			s.caughtUp(m.r)
+		}
 		e.delivered++
 		switch {
 		case l.ts > e.lastTS:
@@ -363,6 +422,10 @@ func (s *scheduler) onDone(m msgDone) {
 		s.freeSlot(e)
 		s.reconcile()
 		return
+	}
+	if m.r.replay != nil && !m.r.caughtUp {
+		// The stream ended before its replay was counted out: this opening has no more to replay.
+		s.caughtUp(m.r)
 	}
 	switch {
 	case e.src.Instance != "" && e.src.Instance != m.r.instance:
