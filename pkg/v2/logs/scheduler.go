@@ -972,10 +972,16 @@ func endCauseOf(cause error) (EndCause, string) {
 	return EndConnectionLost, "The connection of the session ended."
 }
 
-// drainOnEnd queues the end of the session and gives the consumer a while to take what is
-// queued. Lines that have not gone are dropped when the session ends.
+// drainOnEnd queues the last summary, when the counts changed since the one that went last, and
+// the end of the session, and gives the consumer a while to take what is queued. The last
+// summary is not held by the throttle: it is the last picture of the session. Lines that have not
+// gone are dropped when the session ends.
 func (s *scheduler) drainOnEnd() {
 	ended := Event{Type: EventSessionEnded, Cause: s.endCause, Message: s.endMsg}
+	if s.summaryDirty {
+		s.summaryDirty = false
+		s.pushSummary()
+	}
 	s.sealBatch()
 	s.push(frame{out: StreamOutput{SessionID: s.id, Event: &ended}})
 	var grace <-chan time.Time
