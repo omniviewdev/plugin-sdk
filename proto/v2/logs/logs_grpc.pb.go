@@ -43,6 +43,9 @@ type LogPluginClient interface {
 	GetSession(ctx context.Context, in *SessionByIdRequest, opts ...grpc.CallOption) (*GetSessionResponse, error)
 	ListSessions(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*ListSessionsResponse, error)
 	CloseSession(ctx context.Context, in *SessionByIdRequest, opts ...grpc.CallOption) (*CloseSessionResponse, error)
+	// The output of every session of the plugin, and the close command for one. A plugin has at
+	// most one Stream open: a second one while one is open is refused with the class CONFLICT. The
+	// end of the stream, when the host closes its side or the RPC ends, closes every session.
 	Stream(ctx context.Context, opts ...grpc.CallOption) (LogPlugin_StreamClient, error)
 }
 
@@ -169,6 +172,9 @@ type LogPluginServer interface {
 	GetSession(context.Context, *SessionByIdRequest) (*GetSessionResponse, error)
 	ListSessions(context.Context, *emptypb.Empty) (*ListSessionsResponse, error)
 	CloseSession(context.Context, *SessionByIdRequest) (*CloseSessionResponse, error)
+	// The output of every session of the plugin, and the close command for one. A plugin has at
+	// most one Stream open: a second one while one is open is refused with the class CONFLICT. The
+	// end of the stream, when the host closes its side or the RPC ends, closes every session.
 	Stream(LogPlugin_StreamServer) error
 }
 

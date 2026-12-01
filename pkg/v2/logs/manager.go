@@ -97,7 +97,8 @@ type outputStream struct {
 	done  chan struct{}
 }
 
-// NewManager checks the configuration and returns a manager.
+// NewManager checks the registration and the configuration and returns a manager. A registration
+// that is beyond the bounds of PluginOpts is refused with the class INVALID_REQUEST.
 func NewManager(cfg ManagerConfig) (*Manager, error) {
 	if err := validateRegistration(cfg.Resources, cfg.Kinds); err != nil {
 		return nil, err
@@ -434,7 +435,8 @@ func (s *session) view() (*catalogView, error) {
 }
 
 // UpdateSelection replaces the selection of a session, and its limit unless limit is zero. It
-// returns the applied revision and never waits on output.
+// returns the applied revision and never waits on output. The zero selection selects nothing: it
+// deselects every source and stops every stream.
 func (m *Manager) UpdateSelection(
 	_ *types.PluginContext, sessionID string, selection SourceSelection, limit int32,
 ) (SelectionResult, error) {

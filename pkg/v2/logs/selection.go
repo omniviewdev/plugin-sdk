@@ -32,15 +32,18 @@ type SourceRule struct {
 // SourceSelection says which sources of a session are selected: not excluded and either
 // included, which pins them, or kept by a rule (the rules are alternatives: OR). Exclude
 // wins over everything. A selection with no rule is fixed: sources that join the catalog
-// later are not selected. Include plus Exclude hold at most MaxSelectionRefs refs.
+// later are not selected. Include plus Exclude hold at most MaxSelectionRefs refs. The zero
+// selection selects nothing, and so does an absent one on the wire: UpdateSelection with it
+// deselects every source and stops every stream, and a session created with it streams nothing.
+// DefaultSelection is the one for the sources inside the default rule.
 type SourceSelection struct {
 	Rules   []SourceRule
 	Include []SourceRef
 	Exclude []SourceRef
 }
 
-// DefaultSelection is the selection of a session that has not been given one: the sources
-// inside the default rule.
+// DefaultSelection is the selection of the sources inside the default rule. A host sends it for a
+// session that is to show its default sources: a session that is given no selection selects none.
 func DefaultSelection() SourceSelection {
 	return SourceSelection{Rules: []SourceRule{{DefaultsOnly: true}}}
 }

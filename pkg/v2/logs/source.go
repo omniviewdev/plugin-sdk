@@ -143,8 +143,10 @@ type SourceResolver func(ctx *types.PluginContext, req ResolveRequest) (*Resolve
 
 // SourceDimension names a label key the UI may group and filter by.
 type SourceDimension struct {
+	// Key is a key of LogSource.Labels: UTF-8, not empty, not repeated within a resource and at most
+	// MaxDimensionKeyBytes bytes.
 	Key string
-	// Label is what the UI shows.
+	// Label is what the UI shows: UTF-8, at most MaxDisplayLabelBytes bytes.
 	Label string
 }
 
@@ -163,33 +165,55 @@ const (
 
 // LogOption declares an option a resource supports, with the label the UI shows.
 type LogOption struct {
-	Kind  OptionKind
+	Kind OptionKind
+	// Label is what the UI shows: UTF-8, at most MaxDisplayLabelBytes bytes.
 	Label string
 }
 
-// LogResource describes the logs of one resource kind.
+// LogResource describes the logs of one resource kind. The key it is registered under in
+// PluginOpts.Resources is the resource kind: UTF-8, not empty and at most MaxResourceKeyBytes bytes.
 type LogResource struct {
 	// Resolve lists, and watches, the sources of one origin.
 	Resolve SourceResolver
 	// Dimensions are the label keys the UI may group and filter by, in order.
 	Dimensions []SourceDimension
 	// LimitCeiling is the highest limit a session of the resource accepts; zero: the
-	// SDK ceiling (SDKLimitCeiling).
+	// SDK ceiling (SDKLimitCeiling). It is at most MaxLimitCeiling.
 	LimitCeiling int32
-	// Options say which of since, previous and tail the resource supports.
+	// Options say which of since, previous and tail the resource supports: at most one of each kind.
 	Options []LogOption
 }
 
 // OpenFunc opens the stream of one source. The reader yields the source's lines; a line
 // starts with an RFC 3339 timestamp and a space when the source can supply one, and the
-// SDK reads it as the line's timestamp. The SDK closes the reader.
+// SDK reads it as the line's timestamp. The SDK closes the reader. See SourceKind for what the
+// function owes its context, and for its errors.
 type OpenFunc func(ctx *types.PluginContext, req OpenRequest) (io.ReadCloser, error)
 
 // ReplayCountFunc tells how many of the first lines of the stream Open will open for req
 // are replay: lines the source already held. It may return ErrReplayUnknown.
 type ReplayCountFunc func(ctx *types.PluginContext, req OpenRequest) (int64, error)
 
-// SourceKind opens the sources of one kind.
+// SourceKind opens the sources of one kind. The key it is registered under in PluginOpts.Kinds is
+// the value of LogSource.Kind: UTF-8, not empty and at most MaxKindKeyBytes bytes.
+//
+// The context that each function gets is the one of the reader of one source. It ends when the
+// source is stopped (deselected, preempted by a pin or a lowered limit, removed) and when the session
+// ends, and every function must honour it: one that does not return when its context ends holds the
+// slot of its source, and with it the session and the lease on its connection, for ever. The session
+// then never finishes: CloseSession gives up after ten seconds, and Manager.Close and Manager.Wait
+// never return. The SDK stops a stream that is open by closing it, so the Close of the stream that
+// Open returns must make a Read that is blocked return.
+//
+// An error from Open, ReplayCount or Read is classified by the class it carries: an error made with
+// resourcev2.NewError, or one that wraps it. NOT_FOUND, FORBIDDEN, PERMISSION_DENIED, UNAUTHORIZED,
+// INVALID_REQUEST, INVALID_INPUT and UNSUPPORTED are permanent: the source fails at once and is not
+// tried again. Every other class, and every error that carries none (a raw error of the provider or
+// of the network), is transient: the source reconnects after a backoff, holding its slot, for as long
+// as it stays selected; a session that does not follow gives it MaxAttemptsWithoutFollow attempts. A
+// kind therefore returns a classified error for what trying again cannot cure: a raw 403 of the
+// provider would be retried for ever. ErrSourceNotReady, EndedError and ErrReplayUnknown are the
+// errors that are not failures.
 type SourceKind struct {
 	Open OpenFunc
 	// ReplayCount is optional. The SDK calls it, for a session that asked for replay markers,
@@ -206,7 +230,9 @@ type OpenRequest struct {
 	Follow bool
 	// Previous asks for the previous instance of the source.
 	Previous bool
-	// TailLines is the number of last lines wanted; zero: no limit set.
+	// TailLines is the number of last lines wanted. Zero means that no limit is set, not that no
+	// lines are wanted: the stream opens as it does for a source that is asked for no tail, which for
+	// a kind that reads a log is all of it. There is no value yet for no backlog.
 	TailLines int64
 	// SinceTime asks for the lines since a time.
 	SinceTime *time.Time
@@ -228,7 +254,11 @@ type Resume struct {
 	SkipAt int
 }
 
-// PluginOpts registers log resources and the kinds of source that serve them.
+// PluginOpts registers log resources and the kinds of source that serve them. A registration that
+// cannot work is refused when the manager is made, and RegisterPlugin returns the error: a resource
+// without a resolver, a kind without an Open function, a key that is empty or not UTF-8 or is longer
+// than its bound, a ceiling beyond MaxLimitCeiling, and a dimension or an option that is empty,
+// repeated or unknown, or whose label is not UTF-8 or is longer than MaxDisplayLabelBytes.
 type PluginOpts struct {
 	// Resources maps a resource kind to its description.
 	Resources map[string]LogResource

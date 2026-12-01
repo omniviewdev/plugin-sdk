@@ -24,7 +24,10 @@ type LogSessionOptions struct {
 	// Follow keeps the streams open for the lines that come, and watches the catalog.
 	Follow bool
 	// TailBudget is the number of last lines wanted for the whole view; each source's share is
-	// max(MinTailLines, TailBudget / min(limit, selected sources)) at its first open. Zero: no tail.
+	// max(MinTailLines, TailBudget / min(limit, selected sources)) at its first open. Zero means that
+	// no limit is set, not that no lines are wanted: a source is opened with OpenRequest.TailLines
+	// zero, and what that gives is for its kind to say (a kind that reads a log may send all of it).
+	// There is no value yet for no backlog, what kubectl logs --tail=0 gives.
 	TailBudget int64
 	// SinceTime asks for the lines since a time, one absolute time for the whole session.
 	SinceTime *time.Time
@@ -38,11 +41,14 @@ type LogSessionOptions struct {
 // CreateSessionOptions describe a session to open.
 type CreateSessionOptions struct {
 	// SessionID is optional: a host-generated UUID that correlates acceptance and cleanup if
-	// the reply is lost. It confers no authority and does not make creation idempotent.
+	// the reply is lost. It confers no authority and does not make creation idempotent. The output
+	// of the session can reach the host on the stream before CreateSession returns, so a host that
+	// wants it from the first frame sets the ID and registers it before it calls.
 	SessionID string
 	// Origins are the resources whose sources the session streams. The manager takes exactly one.
 	Origins []SourceOrigin
-	// Selection is which sources stream; the zero value selects none (a fixed selection).
+	// Selection is which sources stream; the zero value selects none (a fixed selection). The
+	// default selection is DefaultSelection().
 	Selection SourceSelection
 	// Limit is how many sources stream at once: zero is DefaultLimit, and a limit above the
 	// resource's ceiling is clamped.

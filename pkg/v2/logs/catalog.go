@@ -108,7 +108,8 @@ type Summary struct {
 	FailureClass string
 	Limit        int32
 	Ceiling      int32
-	// Revision counts the changes of the selection, the limit and the catalog; it starts at 1.
+	// Revision counts the changes of the selection, the limit and the catalog; it starts at 1, and
+	// 0 is never sent. A change of the state of a source does not count.
 	Revision uint64
 	// CatalogStopped is true once the resolver of a session that follows has closed its events: the
 	// SDK no longer sees the sources that come or go, so the list is not live. The sources that
@@ -122,9 +123,11 @@ type ListSourcesRequest struct {
 	// Text is the same matcher as SourceRule.Text.
 	Text  string
 	Where []DimensionFilter
-	// States keeps the sources in one of these states; empty: every state but removed.
+	// States keeps the sources in one of these states; empty: every state but removed. A removed
+	// source is listed only when StateRemoved is asked for.
 	States []SourceState
-	// Cursor is the Next of the previous page.
+	// Cursor is the Next of the previous page of a call with the same text, filters and states;
+	// empty for the first page. See SourcePage.Next.
 	Cursor string
 	// Limit is the page size: at most MaxPageSize; zero: DefaultPageSize.
 	Limit int
@@ -133,8 +136,14 @@ type ListSourcesRequest struct {
 // SourcePage is a page of the catalog in label order, then id.
 type SourcePage struct {
 	Sources []SourceInfo
-	// Next is empty on the last page.
-	Next     string
+	// Next is empty on the last page, and otherwise a cursor. A cursor is opaque text that names a
+	// position in the order of the catalog, the label and the id of the last source of the page, and
+	// not a snapshot: it does not expire when the catalog changes, and a source that joins before the
+	// position is not seen by the walk that holds it. It is good for the session that issued it for as
+	// long as the session lasts. It holds the label and the id, so it is as long as they are: at most
+	// about 4.2 KB. A host keeps it whole.
+	Next string
+	// Revision is the revision of the catalog the page was made from; see Summary.Revision.
 	Revision uint64
 	// Total and Matching, and Facets, are optional and come with the first page.
 	Total    *int
@@ -163,7 +172,9 @@ type FacetValue struct {
 type FacetValuesRequest struct {
 	Key string
 	// Text keeps the values that hold it, case-insensitively.
-	Text   string
+	Text string
+	// Cursor is the Next of the previous page of a call with the same key and text; empty for the
+	// first page. See FacetValuePage.Next.
 	Cursor string
 	// Limit is the page size: at most MaxPageSize; zero: DefaultPageSize.
 	Limit int
@@ -172,7 +183,10 @@ type FacetValuesRequest struct {
 // FacetValuePage is a page of the values of a dimension in value order.
 type FacetValuePage struct {
 	Values []FacetValue
-	// Next is empty on the last page.
+	// Next is empty on the last page, and otherwise a cursor: opaque text that names the last value
+	// of the page in the order of the values. It is good for the session that issued it for as long
+	// as the session lasts, and it is as long as the value, at most about 700 bytes. A host keeps it
+	// whole.
 	Next string
 }
 

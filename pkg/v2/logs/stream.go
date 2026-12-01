@@ -52,7 +52,8 @@ const (
 	LogLevelFatal
 )
 
-// LogLine is one line of a source. N names the source and instance in the session's table.
+// LogLine is one line of a source. N names the source and instance in the session's table; it
+// starts at 1, and 0 is never sent.
 type LogLine struct {
 	N uint32
 	// TimestampMicros is in epoch microseconds; zero means the line has none.
@@ -66,7 +67,8 @@ type LogLine struct {
 }
 
 // SourceEntry names one source's instance. A batch carries an entry for each n it uses for
-// the first time in the session. One n belongs to one (source, instance) and is never reused.
+// the first time in the session. One n belongs to one (source, instance) and is never reused. An
+// n starts at 1, and 0 is never sent.
 type SourceEntry struct {
 	N      uint32
 	Ref    SourceRef
@@ -79,7 +81,10 @@ type SourceEntry struct {
 
 // LogLineBatch is what the plugin sends for the lines of a session: at most MaxBatchLines
 // lines, MaxBatchBytes of content or BatchDelay of lines; an oversized line travels alone.
-// Sources holds the entries of the n that the lines use for the first time.
+// Sources holds the entries of the n that the lines use for the first time. A host that drops a
+// batch it cannot take, to bound its memory, must still keep the Sources of the batch: an n is
+// described once, in the first batch that uses it, so the lines that use it later have no label
+// without it.
 type LogLineBatch struct {
 	Sources []SourceEntry
 	Lines   []LogLine
@@ -151,6 +156,11 @@ type StreamInput struct {
 // StreamOutput is a message from the plugin to the host on the stream: a batch of lines or
 // an event of one session. A client's output also ends with a message whose Err is set when
 // the stream broke; it never travels on the wire.
+//
+// A message with no Batch, no Event and no Err carries a payload that this SDK does not know, which
+// a newer plugin sent: a consumer ignores it. It is not an error, and it is not a batch with no
+// lines. The SessionID can be that of a session that CreateSession has not returned for yet: the
+// output of a session can reach the host before the reply to its creation does.
 type StreamOutput struct {
 	SessionID string
 	Batch     *LogLineBatch

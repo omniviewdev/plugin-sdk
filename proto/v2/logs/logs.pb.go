@@ -491,8 +491,10 @@ func (StreamCommand) EnumDescriptor() ([]byte, []int) {
 
 type SourceDimension struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	Key   string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
-	// What the UI shows for the dimension.
+	// A key of the labels of a source. UTF-8, not empty, not repeated within a resource and at most
+	// 64 bytes.
+	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	// What the UI shows for the dimension. UTF-8, at most 256 bytes.
 	Label         string `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -545,7 +547,7 @@ func (x *SourceDimension) GetLabel() string {
 type LogOption struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Kind  LogOptionKind          `protobuf:"varint,1,opt,name=kind,proto3,enum=omniview.sdk.logs.v2.LogOptionKind" json:"kind,omitempty"`
-	// What the UI shows for the option.
+	// What the UI shows for the option. UTF-8, at most 256 bytes.
 	Label         string `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -595,14 +597,17 @@ func (x *LogOption) GetLabel() string {
 	return ""
 }
 
+// What a plugin registered for the logs of one resource kind. A registration whose text is not
+// UTF-8 or is longer than its bound is refused when the plugin starts.
 type ResourceInfo struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The resource kind the plugin can show logs for.
+	// The resource kind the plugin can show logs for. UTF-8, not empty, at most 256 bytes.
 	Resource string `protobuf:"bytes,1,opt,name=resource,proto3" json:"resource,omitempty"`
 	// Label keys the UI may group and filter by, in order.
 	Dimensions []*SourceDimension `protobuf:"bytes,2,rep,name=dimensions,proto3" json:"dimensions,omitempty"`
 	// The highest limit a session of this resource accepts: at most 1000.
-	LimitCeiling  int32        `protobuf:"varint,3,opt,name=limit_ceiling,json=limitCeiling,proto3" json:"limit_ceiling,omitempty"`
+	LimitCeiling int32 `protobuf:"varint,3,opt,name=limit_ceiling,json=limitCeiling,proto3" json:"limit_ceiling,omitempty"`
+	// At most one option of each kind.
 	Options       []*LogOption `protobuf:"bytes,4,rep,name=options,proto3" json:"options,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1028,7 +1033,10 @@ func (x *SourceRule) GetWhere() []*DimensionFilter {
 }
 
 // A source is selected when it is not excluded and is included or matches a rule.
-// A selection without a rule is fixed: new sources do not join it.
+// A selection without a rule is fixed: new sources do not join it. A selection with nothing in it
+// selects nothing, and so does an absent one: an UpdateSelectionRequest that leaves the selection
+// out deselects every source and stops every stream, and a CreateSessionRequest that leaves it out
+// opens a session that streams nothing. The default selection is one rule with defaults_only set.
 type SourceSelection struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// OR.
@@ -1224,8 +1232,12 @@ func (x *OriginInfo) GetResourceId() string {
 type LogSessionOptions struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Follow bool                   `protobuf:"varint,1,opt,name=follow,proto3" json:"follow,omitempty"`
-	// Lines for the whole view; each source's share is
-	// max(50, tail_budget / min(limit, selected)) at its first open. Zero: no tail.
+	// Lines wanted for the whole view; each source's share is
+	// max(50, tail_budget / min(limit, selected)) at its first open. Zero means that no limit is
+	// set, not that no lines are wanted: every source is opened with no limit on its tail, and what
+	// that gives is for its kind to say (a kind that reads a log may send all of it). There is no
+	// value yet for "no backlog", what kubectl logs --tail=0 gives: a host that wants it cannot ask
+	// for it, and must not read zero as it.
 	TailBudget int64 `protobuf:"varint,2,opt,name=tail_budget,json=tailBudget,proto3" json:"tail_budget,omitempty"`
 	// One absolute time.
 	SinceTime *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=since_time,json=sinceTime,proto3" json:"since_time,omitempty"`
@@ -1317,8 +1329,8 @@ type SessionSummary struct {
 	FailureClass string `protobuf:"bytes,7,opt,name=failure_class,json=failureClass,proto3" json:"failure_class,omitempty"`
 	Limit        int32  `protobuf:"varint,8,opt,name=limit,proto3" json:"limit,omitempty"`
 	Ceiling      int32  `protobuf:"varint,9,opt,name=ceiling,proto3" json:"ceiling,omitempty"`
-	// Counts the changes of the selection, the limit and the catalog. A state change
-	// does not count.
+	// Counts the changes of the selection, the limit and the catalog. It starts at 1, and 0 is never
+	// sent. A state change does not count.
 	Revision uint64 `protobuf:"varint,10,opt,name=revision,proto3" json:"revision,omitempty"`
 	// The plugin has stopped following its catalog: the resolver of a session that follows closed
 	// its events, so a source that comes or goes from now on is not seen and the list is no longer
@@ -1559,10 +1571,14 @@ func (x *Session) GetCreatedAt() *timestamppb.Timestamp {
 
 type CreateSessionRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Optional host-generated UUID that correlates acceptance and cleanup if the reply is lost.
+	// Optional host-generated UUID that correlates acceptance and cleanup if the reply is lost. The
+	// frames of the session can reach the host on the stream before the reply to this call does, so
+	// a host that wants them sets it, and registers it before it makes the call.
 	SessionId string `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
 	// Exactly one origin until several origins are supported.
-	Origins   []*SourceOrigin  `protobuf:"bytes,2,rep,name=origins,proto3" json:"origins,omitempty"`
+	Origins []*SourceOrigin `protobuf:"bytes,2,rep,name=origins,proto3" json:"origins,omitempty"`
+	// Absent: selects nothing, see SourceSelection. The default selection is one rule with
+	// defaults_only set.
 	Selection *SourceSelection `protobuf:"bytes,3,opt,name=selection,proto3" json:"selection,omitempty"`
 	// Zero: the default. Above the ceiling: clamped.
 	Limit         int32              `protobuf:"varint,4,opt,name=limit,proto3" json:"limit,omitempty"`
@@ -1854,7 +1870,8 @@ func (*CloseSessionResponse) Descriptor() ([]byte, []int) {
 type UpdateSelectionRequest struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	SessionId string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	Selection *SourceSelection       `protobuf:"bytes,2,opt,name=selection,proto3" json:"selection,omitempty"`
+	// Replaces the selection. Absent: selects nothing, see SourceSelection.
+	Selection *SourceSelection `protobuf:"bytes,2,opt,name=selection,proto3" json:"selection,omitempty"`
 	// Zero keeps the current limit.
 	Limit         int32 `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -1973,9 +1990,11 @@ type ListSourcesRequest struct {
 	// The same matcher as SourceRule.text.
 	Text  string             `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
 	Where []*DimensionFilter `protobuf:"bytes,3,rep,name=where,proto3" json:"where,omitempty"`
-	// Only sources in one of these states. Empty: any.
+	// Only sources in one of these states. Empty: every state but removed; a removed source is
+	// listed only when SOURCE_STATE_REMOVED is asked for.
 	States []SourceState `protobuf:"varint,4,rep,packed,name=states,proto3,enum=omniview.sdk.logs.v2.SourceState" json:"states,omitempty"`
-	// Opaque; the next of the previous page.
+	// The next of the previous page of a call with the same text, filters and states; empty for the
+	// first page. See ListSourcesResponse.next.
 	Cursor string `protobuf:"bytes,5,opt,name=cursor,proto3" json:"cursor,omitempty"`
 	// At most 200; zero: 50.
 	Limit         int32 `protobuf:"varint,6,opt,name=limit,proto3" json:"limit,omitempty"`
@@ -2177,8 +2196,14 @@ type ListSourcesResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// In label order, then id.
 	Sources []*SourceInfo `protobuf:"bytes,1,rep,name=sources,proto3" json:"sources,omitempty"`
-	// Empty on the last page.
-	Next     string `protobuf:"bytes,2,opt,name=next,proto3" json:"next,omitempty"`
+	// Empty on the last page. Otherwise a cursor. A cursor is opaque text that names a position in
+	// the order of the catalog, the label and the id of the last source of the page, and not a
+	// snapshot: it does not expire when the catalog changes, and a source that joins before the
+	// position is not seen by the walk that holds it. It is good for the session that issued it for
+	// as long as the session lasts. It holds the label and the id, so it is as long as they are: at
+	// most about 4.2 KB. A host keeps it whole.
+	Next string `protobuf:"bytes,2,opt,name=next,proto3" json:"next,omitempty"`
+	// The revision of the catalog the page was made from; see SessionSummary.revision.
 	Revision uint64 `protobuf:"varint,3,opt,name=revision,proto3" json:"revision,omitempty"`
 	// Counts and facets are optional and come with the first page.
 	Total         *uint32  `protobuf:"varint,4,opt,name=total,proto3,oneof" json:"total,omitempty"`
@@ -2265,7 +2290,9 @@ type ListFacetValuesRequest struct {
 	SessionId string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
 	Key       string                 `protobuf:"bytes,2,opt,name=key,proto3" json:"key,omitempty"`
 	// Case-insensitive substring over the value.
-	Text   string `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	Text string `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	// The next of the previous page of a call with the same key and text; empty for the first
+	// page. See ListFacetValuesResponse.next.
 	Cursor string `protobuf:"bytes,4,opt,name=cursor,proto3" json:"cursor,omitempty"`
 	// At most 200; zero: 50.
 	Limit         int32 `protobuf:"varint,5,opt,name=limit,proto3" json:"limit,omitempty"`
@@ -2341,8 +2368,11 @@ func (x *ListFacetValuesRequest) GetLimit() int32 {
 type ListFacetValuesResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// In value order.
-	Values        []*FacetValue `protobuf:"bytes,1,rep,name=values,proto3" json:"values,omitempty"`
-	Next          string        `protobuf:"bytes,2,opt,name=next,proto3" json:"next,omitempty"`
+	Values []*FacetValue `protobuf:"bytes,1,rep,name=values,proto3" json:"values,omitempty"`
+	// Empty on the last page. Otherwise a cursor: opaque text that names the last value of the page
+	// in the order of the values. It is good for the session that issued it for as long as the
+	// session lasts, and it is as long as the value, at most about 700 bytes. A host keeps it whole.
+	Next          string `protobuf:"bytes,2,opt,name=next,proto3" json:"next,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2393,7 +2423,7 @@ func (x *ListFacetValuesResponse) GetNext() string {
 
 type LogLine struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Names the line's source and instance in the batch's table.
+	// Names the line's source and instance in the batch's table. It starts at 1: 0 is never sent.
 	N uint32 `protobuf:"varint,1,opt,name=n,proto3" json:"n,omitempty"`
 	// Epoch microseconds; zero: the line has none.
 	TimestampUs int64         `protobuf:"varint,2,opt,name=timestamp_us,json=timestampUs,proto3" json:"timestamp_us,omitempty"`
@@ -2480,7 +2510,8 @@ func (x *LogLine) GetReplay() bool {
 }
 
 // Names one source's instance. A batch carries an entry for each n it uses for the
-// first time in the session. One n belongs to one (source, instance) and is never reused.
+// first time in the session. One n belongs to one (source, instance) and is never reused. An n
+// starts at 1, and 0 is never sent.
 type SourceEntry struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	N      uint32                 `protobuf:"varint,1,opt,name=n,proto3" json:"n,omitempty"`
@@ -2566,7 +2597,10 @@ func (x *SourceEntry) GetReplay() bool {
 	return false
 }
 
-// At most 100 lines, 1 MiB of content or 20 ms of lines; an oversized line travels alone.
+// At most 100 lines, 1 MiB of content or 20 ms of lines; an oversized line travels alone. A host
+// that drops a batch it cannot take, to bound its memory, must still keep the sources table of the
+// batch: an n is described once, in the first batch that uses it, so the lines that use it later
+// have no label without it.
 type LogLineBatch struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Sources       []*SourceEntry         `protobuf:"bytes,1,rep,name=sources,proto3" json:"sources,omitempty"`
@@ -2894,9 +2928,14 @@ func (x *StreamInput) GetCommand() StreamCommand {
 	return StreamCommand_STREAM_COMMAND_UNSPECIFIED
 }
 
+// A message of the stream. A message with none of the members of the payload set carries a payload
+// of a newer plugin that this reader does not know, and a reader ignores it: it is not an error,
+// and it is not a batch with no lines.
 type StreamOutput struct {
-	state     protoimpl.MessageState `protogen:"open.v1"`
-	SessionId string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The session the message is about. It can be a session that CreateSession has not returned
+	// for yet.
+	SessionId string `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
 	// Types that are valid to be assigned to Payload:
 	//
 	//	*StreamOutput_Batch

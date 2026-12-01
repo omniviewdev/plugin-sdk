@@ -49,7 +49,8 @@ func (p *Plugin) GRPCClient(_ context.Context, _ *plugin.GRPCBroker, c *grpc.Cli
 	return client, nil
 }
 
-// RegisterPlugin registers the log capability, contract v2, with the plugin system.
+// RegisterPlugin registers the log capability, contract v2, with the plugin system. It returns an
+// error, with the class INVALID_REQUEST, for a registration that is beyond the bounds of PluginOpts.
 func RegisterPlugin(p *sdk.Plugin, opts PluginOpts) error {
 	if p == nil {
 		return errors.New("plugin is nil")

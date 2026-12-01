@@ -14,10 +14,13 @@ type Provider interface {
 	GetSupportedResources(ctx *types.PluginContext) ([]ResourceInfo, error)
 	// CreateSession opens a session. It returns once the catalog of the session's origin has
 	// been listed, with a snapshot that carries the summary and the sources. The session
-	// outlives the call.
+	// outlives the call. The output of the session can reach the host on the stream before the
+	// call returns, so a host that wants it from the first frame sets CreateSessionOptions.SessionID
+	// and registers it before it calls.
 	CreateSession(ctx *types.PluginContext, opts CreateSessionOptions) (*Session, error)
 	// UpdateSelection replaces the selection, and the limit unless it is zero. It returns the
-	// applied revision and never waits on output.
+	// applied revision and never waits on output. The zero selection selects nothing: it
+	// deselects every source.
 	UpdateSelection(
 		ctx *types.PluginContext, sessionID string, selection SourceSelection, limit int32,
 	) (SelectionResult, error)

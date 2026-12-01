@@ -27,6 +27,28 @@ import "proto/resource/v2/domain.proto";
 // it does not know, so a plugin may add one at any time, and a reader that meets an enum number it
 // does not know keeps the number as it came, never reads it as a known value. A field number is
 // never reused, and neither is the number of an enum value.
+//
+// One stream. Every session of a plugin sends its output on one Stream, and a plugin has at most one
+// open at a time: a second Stream while one is open is refused with the class CONFLICT, because two
+// readers of one output would split its frames between them. The end of the stream closes every
+// session of the plugin.
+//
+// Output before the reply. The frames of a session can reach the host on the stream before the
+// reply to its CreateSession does: the stream and the call are two channels, and the first lines of
+// a source may be read before the reply is sent. A host therefore generates the id of the session,
+// sends it as session_id and registers it before it makes the call, so that what arrives first has a
+// place; one that leaves it out has to hold the frames of ids it does not know yet. A frame that
+// arrives early must not be dropped, because the table of an n (see SourceEntry) is sent once.
+//
+// Text. Every string that describes a source or a registration is UTF-8 and bounded, because it
+// travels in the messages of every session that lists, selects or reports the source, and a message
+// that holds text that is not UTF-8 cannot be sent. A source: an id that is not empty and at most
+// 1024 bytes, a kind of at most 64, a label of at most 2048, at most 16 labels with a key of at
+// most 64 bytes and a value of at most 512; a reason or a message of at most 256. A registration: a
+// resource key of at most 256 bytes, a source kind key and a dimension key of at most 64, a display
+// label of at most 256. A plugin whose names can hold other bytes escapes them. A source beyond the
+// bounds is dropped where it enters a session, and a registration beyond them is refused when the
+// plugin starts.
 
 // ===================== ENUMS ===================== //
 
@@ -122,24 +144,29 @@ enum StreamCommand {
 // ===================== SUPPORTED RESOURCES ===================== //
 
 message SourceDimension {
+    // A key of the labels of a source. UTF-8, not empty, not repeated within a resource and at most
+    // 64 bytes.
     string key = 1;
-    // What the UI shows for the dimension.
+    // What the UI shows for the dimension. UTF-8, at most 256 bytes.
     string label = 2;
 }
 
 message LogOption {
     LogOptionKind kind = 1;
-    // What the UI shows for the option.
+    // What the UI shows for the option. UTF-8, at most 256 bytes.
     string label = 2;
 }
 
+// What a plugin registered for the logs of one resource kind. A registration whose text is not
+// UTF-8 or is longer than its bound is refused when the plugin starts.
 message ResourceInfo {
-    // The resource kind the plugin can show logs for.
+    // The resource kind the plugin can show logs for. UTF-8, not empty, at most 256 bytes.
     string resource = 1;
     // Label keys the UI may group and filter by, in order.
     repeated SourceDimension dimensions = 2;
     // The highest limit a session of this resource accepts: at most 1000.
     int32 limit_ceiling = 3;
+    // At most one option of each kind.
     repeated LogOption options = 4;
 }
 
@@ -195,7 +222,10 @@ message SourceRule {
 }
 
 // A source is selected when it is not excluded and is included or matches a rule.
-// A selection without a rule is fixed: new sources do not join it.
+// A selection without a rule is fixed: new sources do not join it. A selection with nothing in it
+// selects nothing, and so does an absent one: an UpdateSelectionRequest that leaves the selection
+// out deselects every source and stops every stream, and a CreateSessionRequest that leaves it out
+// opens a session that streams nothing. The default selection is one rule with defaults_only set.
 message SourceSelection {
     // OR.
     repeated SourceRule rules = 1;
@@ -223,8 +253,12 @@ message OriginInfo {
 // Options fixed for the life of the session. Changing one means a new session.
 message LogSessionOptions {
     bool follow = 1;
-    // Lines for the whole view; each source's share is
-    // max(50, tail_budget / min(limit, selected)) at its first open. Zero: no tail.
+    // Lines wanted for the whole view; each source's share is
+    // max(50, tail_budget / min(limit, selected)) at its first open. Zero means that no limit is
+    // set, not that no lines are wanted: every source is opened with no limit on its tail, and what
+    // that gives is for its kind to say (a kind that reads a log may send all of it). There is no
+    // value yet for "no backlog", what kubectl logs --tail=0 gives: a host that wants it cannot ask
+    // for it, and must not read zero as it.
     int64 tail_budget = 2;
     // One absolute time.
     google.protobuf.Timestamp since_time = 3;
@@ -248,8 +282,8 @@ message SessionSummary {
     string failure_class = 7;
     int32 limit = 8;
     int32 ceiling = 9;
-    // Counts the changes of the selection, the limit and the catalog. A state change
-    // does not count.
+    // Counts the changes of the selection, the limit and the catalog. It starts at 1, and 0 is never
+    // sent. A state change does not count.
     uint64 revision = 10;
     // The plugin has stopped following its catalog: the resolver of a session that follows closed
     // its events, so a source that comes or goes from now on is not seen and the list is no longer
@@ -277,10 +311,14 @@ message Session {
 }
 
 message CreateSessionRequest {
-    // Optional host-generated UUID that correlates acceptance and cleanup if the reply is lost.
+    // Optional host-generated UUID that correlates acceptance and cleanup if the reply is lost. The
+    // frames of the session can reach the host on the stream before the reply to this call does, so
+    // a host that wants them sets it, and registers it before it makes the call.
     string session_id = 1;
     // Exactly one origin until several origins are supported.
     repeated SourceOrigin origins = 2;
+    // Absent: selects nothing, see SourceSelection. The default selection is one rule with
+    // defaults_only set.
     SourceSelection selection = 3;
     // Zero: the default. Above the ceiling: clamped.
     int32 limit = 4;
@@ -310,6 +348,7 @@ message CloseSessionResponse {}
 
 message UpdateSelectionRequest {
     string session_id = 1;
+    // Replaces the selection. Absent: selects nothing, see SourceSelection.
     SourceSelection selection = 2;
     // Zero keeps the current limit.
     int32 limit = 3;
@@ -330,9 +369,11 @@ message ListSourcesRequest {
     // The same matcher as SourceRule.text.
     string text = 2;
     repeated DimensionFilter where = 3;
-    // Only sources in one of these states. Empty: any.
+    // Only sources in one of these states. Empty: every state but removed; a removed source is
+    // listed only when SOURCE_STATE_REMOVED is asked for.
     repeated SourceState states = 4;
-    // Opaque; the next of the previous page.
+    // The next of the previous page of a call with the same text, filters and states; empty for the
+    // first page. See ListSourcesResponse.next.
     string cursor = 5;
     // At most 200; zero: 50.
     int32 limit = 6;
@@ -358,8 +399,14 @@ message Facet {
 message ListSourcesResponse {
     // In label order, then id.
     repeated SourceInfo sources = 1;
-    // Empty on the last page.
+    // Empty on the last page. Otherwise a cursor. A cursor is opaque text that names a position in
+    // the order of the catalog, the label and the id of the last source of the page, and not a
+    // snapshot: it does not expire when the catalog changes, and a source that joins before the
+    // position is not seen by the walk that holds it. It is good for the session that issued it for
+    // as long as the session lasts. It holds the label and the id, so it is as long as they are: at
+    // most about 4.2 KB. A host keeps it whole.
     string next = 2;
+    // The revision of the catalog the page was made from; see SessionSummary.revision.
     uint64 revision = 3;
     // Counts and facets are optional and come with the first page.
     optional uint32 total = 4;
@@ -372,6 +419,8 @@ message ListFacetValuesRequest {
     string key = 2;
     // Case-insensitive substring over the value.
     string text = 3;
+    // The next of the previous page of a call with the same key and text; empty for the first
+    // page. See ListFacetValuesResponse.next.
     string cursor = 4;
     // At most 200; zero: 50.
     int32 limit = 5;
@@ -380,13 +429,16 @@ message ListFacetValuesRequest {
 message ListFacetValuesResponse {
     // In value order.
     repeated FacetValue values = 1;
+    // Empty on the last page. Otherwise a cursor: opaque text that names the last value of the page
+    // in the order of the values. It is good for the session that issued it for as long as the
+    // session lasts, and it is as long as the value, at most about 700 bytes. A host keeps it whole.
     string next = 2;
 }
 
 // ===================== STREAM ===================== //
 
 message LogLine {
-    // Names the line's source and instance in the batch's table.
+    // Names the line's source and instance in the batch's table. It starts at 1: 0 is never sent.
     uint32 n = 1;
     // Epoch microseconds; zero: the line has none.
     int64 timestamp_us = 2;
@@ -399,7 +451,8 @@ message LogLine {
 }
 
 // Names one source's instance. A batch carries an entry for each n it uses for the
-// first time in the session. One n belongs to one (source, instance) and is never reused.
+// first time in the session. One n belongs to one (source, instance) and is never reused. An n
+// starts at 1, and 0 is never sent.
 message SourceEntry {
     uint32 n = 1;
     uint32 origin = 2;
@@ -410,7 +463,10 @@ message SourceEntry {
     bool replay = 6;
 }
 
-// At most 100 lines, 1 MiB of content or 20 ms of lines; an oversized line travels alone.
+// At most 100 lines, 1 MiB of content or 20 ms of lines; an oversized line travels alone. A host
+// that drops a batch it cannot take, to bound its memory, must still keep the sources table of the
+// batch: an n is described once, in the first batch that uses it, so the lines that use it later
+// have no label without it.
 message LogLineBatch {
     repeated SourceEntry sources = 1;
     repeated LogLine lines = 2;
@@ -443,7 +499,12 @@ message StreamInput {
     StreamCommand command = 2;
 }
 
+// A message of the stream. A message with none of the members of the payload set carries a payload
+// of a newer plugin that this reader does not know, and a reader ignores it: it is not an error,
+// and it is not a batch with no lines.
 message StreamOutput {
+    // The session the message is about. It can be a session that CreateSession has not returned
+    // for yet.
     string session_id = 1;
     oneof payload {
         LogLineBatch batch = 2;
@@ -466,5 +527,8 @@ service LogPlugin {
     rpc GetSession(SessionByIdRequest) returns (GetSessionResponse);
     rpc ListSessions(google.protobuf.Empty) returns (ListSessionsResponse);
     rpc CloseSession(SessionByIdRequest) returns (CloseSessionResponse);
+    // The output of every session of the plugin, and the close command for one. A plugin has at
+    // most one Stream open: a second one while one is open is refused with the class CONFLICT. The
+    // end of the stream, when the host closes its side or the RPC ends, closes every session.
     rpc Stream(stream StreamInput) returns (stream StreamOutput);
 }
