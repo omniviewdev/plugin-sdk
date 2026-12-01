@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -136,6 +137,8 @@ type fakeKind struct {
 	opens       map[string][]OpenRequest
 	streams     map[string][]*fakeStream
 	replayCalls map[string][]OpenRequest
+	holds       map[string]chan struct{}
+	order       []string
 	// onOpen decides an opening; a nil reader and a nil error leave it to the default, a
 	// fresh stream. attempt counts the source's openings from zero.
 	onOpen func(ctx *types.PluginContext, req OpenRequest, attempt int) (io.ReadCloser, error)
@@ -149,7 +152,18 @@ func newFakeKind(sig *signal) *fakeKind {
 		opens:       map[string][]OpenRequest{},
 		streams:     map[string][]*fakeStream{},
 		replayCalls: map[string][]OpenRequest{},
+		holds:       map[string]chan struct{}{},
 	}
+}
+
+// holdClose makes the streams of a source slow to return from a read that a close
+// interrupts: they return when the returned function is called.
+func (k *fakeKind) holdClose(id string) (release func()) {
+	ch := make(chan struct{})
+	k.mu.Lock()
+	k.holds[id] = ch
+	k.mu.Unlock()
+	return sync.OnceFunc(func() { close(ch) })
 }
 
 func (k *fakeKind) open(ctx *types.PluginContext, req OpenRequest) (io.ReadCloser, error) {
@@ -157,6 +171,7 @@ func (k *fakeKind) open(ctx *types.PluginContext, req OpenRequest) (io.ReadClose
 	id := req.Ref.ID
 	attempt := len(k.opens[id])
 	k.opens[id] = append(k.opens[id], req)
+	k.order = append(k.order, id)
 	hook := k.onOpen
 	k.mu.Unlock()
 	k.sig.broadcast()
@@ -167,6 +182,7 @@ func (k *fakeKind) open(ctx *types.PluginContext, req OpenRequest) (io.ReadClose
 	}
 	s := newFakeStream(k.sig)
 	k.mu.Lock()
+	s.hold = k.holds[id]
 	k.streams[id] = append(k.streams[id], s)
 	k.mu.Unlock()
 	k.sig.broadcast()
@@ -188,6 +204,13 @@ func (k *fakeKind) opened(id string) []OpenRequest {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	return slices.Clone(k.opens[id])
+}
+
+// openOrder lists the source of every opening, in the order they came.
+func (k *fakeKind) openOrder() []string {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return slices.Clone(k.order)
 }
 
 func (k *fakeKind) streamCount(id string) int {
@@ -541,20 +564,85 @@ func (r *rig) remove(id string) {
 	r.send(SourceEvent{Type: SourceRemoved, Source: LogSource{ID: id}})
 }
 
-// sync returns once the scheduler has handled everything that was handed to it before.
+// sync returns once the scheduler has handled everything that was handed to it before and
+// has armed its timer for what it knows: the second call is handled after the loop went
+// round, which is where the timer is armed.
 func (r *rig) sync() {
 	r.t.Helper()
-	if err := r.sched().call(func() {}); err != nil {
-		r.t.Fatalf("sync: %v", err)
+	for range 2 {
+		if err := r.sched().call(func() {}); err != nil {
+			r.t.Fatalf("sync: %v", err)
+		}
 	}
 }
 
-// advance moves the fake clock and returns once the scheduler has handled the timers that
-// this made due.
+// advance moves the fake clock, once the scheduler has armed its timers, and returns once
+// the scheduler has handled the timers that this made due.
 func (r *rig) advance(d time.Duration) {
 	r.t.Helper()
+	r.sync()
 	r.clock.Advance(d)
 	r.sync()
+}
+
+// waitPending waits until the scheduler holds n lines it has not yet sent in a batch.
+func (r *rig) waitPending(n int) {
+	r.t.Helper()
+	deadline := time.Now().Add(mustHappen)
+	for {
+		var have int
+		if err := r.sched().call(func() { have = len(r.sched().batch.cur.Lines) }); err != nil {
+			r.t.Fatalf("waitPending: %v", err)
+		}
+		if have >= n {
+			return
+		}
+		if time.Now().After(deadline) {
+			r.t.Fatalf("timed out waiting for %d pending lines, have %d", n, have)
+		}
+		runtime.Gosched()
+	}
+}
+
+// allStates lists every state, removed included.
+var allStates = []SourceState{
+	StateAvailable, StateWaiting, StatePending, StateConnecting, StateStreaming,
+	StateReconnecting, StateEnded, StateFailed, StateRemoved,
+}
+
+// info returns what the session knows of a source now.
+func (r *rig) info(id string) SourceInfo {
+	r.t.Helper()
+	r.mu.Lock()
+	sid := r.session
+	r.mu.Unlock()
+	page, err := r.m.ListSources(r.pctx(), sid, ListSourcesRequest{States: allStates, Limit: MaxPageSize})
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	for _, info := range page.Sources {
+		if info.Ref.ID == id {
+			return info
+		}
+	}
+	r.t.Fatalf("source %q is not in the catalog", id)
+	return SourceInfo{}
+}
+
+// state returns the state a source has now.
+func (r *rig) state(id string) SourceState { r.t.Helper(); return r.info(id).State }
+
+// updateSelection replaces the session's selection and limit.
+func (r *rig) updateSelection(sel SourceSelection, limit int32) SelectionResult {
+	r.t.Helper()
+	r.mu.Lock()
+	id := r.session
+	r.mu.Unlock()
+	res, err := r.m.UpdateSelection(r.pctx(), id, sel, limit)
+	if err != nil {
+		r.t.Fatalf("update selection: %v", err)
+	}
+	return res
 }
 
 func (r *rig) waitState(id string, want SourceState) {
