@@ -410,16 +410,17 @@ func (s *scheduler) onDone(m msgDone) {
 		return
 	}
 	e.run = nil
+	if m.r.replay != nil && !m.r.caughtUp {
+		// The stream ended, or was stopped, before its replay was counted out: this opening has
+		// no more to replay.
+		s.caughtUp(m.r)
+	}
 	if e.stopping {
 		e.stopping = false
 		s.stoppingN--
 		s.freeSlot(e)
 		s.reconcile()
 		return
-	}
-	if m.r.replay != nil && !m.r.caughtUp {
-		// The stream ended before its replay was counted out: this opening has no more to replay.
-		s.caughtUp(m.r)
 	}
 	switch {
 	case e.src.Instance != "" && e.src.Instance != m.r.instance:
