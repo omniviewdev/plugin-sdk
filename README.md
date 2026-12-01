@@ -166,6 +166,19 @@ serialized host copies. Rebuild plugins and the
 host against the updated SDK to use this RPC. Older plugin processes report an
 unsupported RPC instead of approving unvalidated drafts.
 
+## Per-connection setting values
+
+Set `Setting.ConnectionOverridable` so each connection may hold its own value for a setting, and read it
+with `settings.ForConnection(provider, connectionID)`: the connection's value, else the plugin-level value
+(the default until changed). The result has `Provider`'s getters. A provider without overrides, an unknown
+connection and an empty connection ID all read the plugin-level value. `Setting.Overridable` is never true
+for Sensitive, Password or `RequiresRestart` settings, and `sdk.NewPlugin` panics when one of them sets the
+flag. The provider from `NewProvider` implements `settings.OverridesProvider`, whose `CommitOverrides`
+replaces the whole `settings.Overrides` table (connection ID, then setting ID), validating each value as
+`CommitSettings` does and publishing only after its `persist` callback succeeds. A stored value that no
+longer fits its setting is ignored and logged by setting ID. The flag is field 13 of the `Setting` message:
+older readers skip it, and a setting from an older plugin is not overridable.
+
 ## Application state and workspace isolation
 
 The SDK resolves all owned plugin configuration and capability stores through

@@ -103,6 +103,9 @@ func NewPlugin(opts PluginOpts) *Plugin {
 	// convert the plugin settings to a map
 	settings := make(map[string]pkgsettings.Setting)
 	for i := range opts.Settings {
+		if s := &opts.Settings[i]; s.ConnectionOverridable && !s.Overridable() {
+			panic("setting " + s.ID + " cannot be ConnectionOverridable: it is Sensitive, a Password or RequiresRestart")
+		}
 		settings[opts.Settings[i].ID] = opts.Settings[i]
 	}
 

@@ -22,6 +22,8 @@ var (
 	ErrSettingCategoryNotFound = errors.New("setting category not found")
 	// ErrInvalidSettingID reports an ID without nonempty category and setting components.
 	ErrInvalidSettingID = errors.New("invalid setting ID")
+	// ErrNotOverridable reports an override for a setting that no connection may override.
+	ErrNotOverridable = errors.New("setting is not overridable")
 )
 
 //nolint:gochecknoglobals // don't want to have to specify this in every function
@@ -204,6 +206,7 @@ type provider struct {
 	writeMu          cancelableMutex
 	storeMu          sync.RWMutex
 	store            Store
+	overrides        Overrides // replaced whole by CommitOverrides; guarded by storeMu
 	changeHandlersMu sync.RWMutex
 	changeHandlers   map[string]CategoryChangeFunc
 }
@@ -656,14 +659,20 @@ func (p *provider) parseSettingIDLocked(id string) (string, string, error) {
 
 // ============================================= UTILS ============================================= //
 
-// GetString returns the value of the setting by ID as a string.
-func (p *provider) GetString(id string) (string, error) {
-	p.storeMu.RLock()
-	defer p.storeMu.RUnlock()
-	setting, err := p.getSettingLocked(id)
+// read resolves id with get and converts the value with of; providers and views share the converters.
+func read[T any](get func(string) (Setting, error), id string, of func(Setting) (T, error)) (T, error) {
+	setting, err := get(id)
 	if err != nil {
-		return "", err
+		var zero T
+		return zero, err
 	}
+	return of(setting)
+}
+
+// GetString returns the value of the setting by ID as a string.
+func (p *provider) GetString(id string) (string, error) { return read(p.GetSetting, id, stringOf) }
+
+func stringOf(setting Setting) (string, error) {
 	if setting.Type != Text && setting.Type != Select {
 		return "", ErrSettingTypeMismatch
 	}
@@ -676,12 +685,10 @@ func (p *provider) GetString(id string) (string, error) {
 
 // GetStringSlice returns the value of the setting by ID as a string slice.
 func (p *provider) GetStringSlice(id string) ([]string, error) {
-	p.storeMu.RLock()
-	defer p.storeMu.RUnlock()
-	setting, err := p.getSettingLocked(id)
-	if err != nil {
-		return nil, err
-	}
+	return read(p.GetSetting, id, stringSliceOf)
+}
+
+func stringSliceOf(setting Setting) ([]string, error) {
 	if setting.Type != Text && setting.Type != MultiSelect {
 		return nil, ErrSettingTypeMismatch
 	}
@@ -705,13 +712,9 @@ func (p *provider) GetStringSlice(id string) ([]string, error) {
 }
 
 // GetInt returns the value of the setting by ID as an int.
-func (p *provider) GetInt(id string) (int, error) {
-	p.storeMu.RLock()
-	defer p.storeMu.RUnlock()
-	setting, err := p.getSettingLocked(id)
-	if err != nil {
-		return 0, err
-	}
+func (p *provider) GetInt(id string) (int, error) { return read(p.GetSetting, id, intOf) }
+
+func intOf(setting Setting) (int, error) {
 	if setting.Type != Integer {
 		return 0, ErrSettingTypeMismatch
 	}
@@ -723,13 +726,9 @@ func (p *provider) GetInt(id string) (int, error) {
 }
 
 // GetIntSlice returns the value of the setting by ID as an int slice.
-func (p *provider) GetIntSlice(id string) ([]int, error) {
-	p.storeMu.RLock()
-	defer p.storeMu.RUnlock()
-	setting, err := p.getSettingLocked(id)
-	if err != nil {
-		return nil, err
-	}
+func (p *provider) GetIntSlice(id string) ([]int, error) { return read(p.GetSetting, id, intSliceOf) }
+
+func intSliceOf(setting Setting) ([]int, error) {
 	if setting.Type != Integer {
 		return nil, ErrSettingTypeMismatch
 	}
@@ -769,13 +768,9 @@ func (p *provider) GetIntSlice(id string) ([]int, error) {
 }
 
 // GetFloat returns the value of the setting by ID as a float64.
-func (p *provider) GetFloat(id string) (float64, error) {
-	p.storeMu.RLock()
-	defer p.storeMu.RUnlock()
-	setting, err := p.getSettingLocked(id)
-	if err != nil {
-		return 0, err
-	}
+func (p *provider) GetFloat(id string) (float64, error) { return read(p.GetSetting, id, floatOf) }
+
+func floatOf(setting Setting) (float64, error) {
 	if setting.Type != Float {
 		return 0, ErrSettingTypeMismatch
 	}
@@ -788,12 +783,10 @@ func (p *provider) GetFloat(id string) (float64, error) {
 
 // GetFloatSlice returns the value of the setting by ID as a float64 slice.
 func (p *provider) GetFloatSlice(id string) ([]float64, error) {
-	p.storeMu.RLock()
-	defer p.storeMu.RUnlock()
-	setting, err := p.getSettingLocked(id)
-	if err != nil {
-		return nil, err
-	}
+	return read(p.GetSetting, id, floatSliceOf)
+}
+
+func floatSliceOf(setting Setting) ([]float64, error) {
 	if setting.Type != Float {
 		return nil, ErrSettingTypeMismatch
 	}
@@ -821,13 +814,9 @@ func (p *provider) GetFloatSlice(id string) ([]float64, error) {
 }
 
 // GetBool returns the value of the setting by ID as a bool.
-func (p *provider) GetBool(id string) (bool, error) {
-	p.storeMu.RLock()
-	defer p.storeMu.RUnlock()
-	setting, err := p.getSettingLocked(id)
-	if err != nil {
-		return false, err
-	}
+func (p *provider) GetBool(id string) (bool, error) { return read(p.GetSetting, id, boolOf) }
+
+func boolOf(setting Setting) (bool, error) {
 	if setting.Type != Toggle {
 		return false, ErrSettingTypeMismatch
 	}

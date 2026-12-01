@@ -41,6 +41,13 @@ type Setting struct {
 	RequiresRestart bool `json:"requiresRestart"`
 	// PendingRestart is host snapshot projection, not provider-owned state.
 	PendingRestart bool `json:"pendingRestart"`
+	// ConnectionOverridable lets each connection hold its own value. Read it with ForConnection.
+	ConnectionOverridable bool `json:"connectionOverridable"`
+}
+
+// Overridable is the flag, except that Sensitive, Password and RequiresRestart settings never qualify.
+func (s *Setting) Overridable() bool {
+	return s.ConnectionOverridable && !s.Sensitive && s.Type != Password && !s.RequiresRestart
 }
 
 // clone returns a copy of the Setting with deep-copied mutable fields.

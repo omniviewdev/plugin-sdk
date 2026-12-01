@@ -160,6 +160,8 @@ func ToProtoSetting(s settings.Setting) *settingspb.Setting {
 		Sensitive:       grpcproto.Bool(s.Sensitive || s.Type == settings.Password),
 		RequiresRestart: s.RequiresRestart,
 		PendingRestart:  s.PendingRestart,
+		// Clamped: the flag never travels for a setting that cannot be overridden.
+		ConnectionOverridable: s.Overridable(),
 	}
 }
 
@@ -204,6 +206,7 @@ func FromProtoSetting(s *settingspb.Setting) settings.Setting {
 		// Missing sensitivity metadata is legacy/unknown, never explicit public.
 		Sensitive: s.Sensitive == nil || s.GetSensitive() ||
 			s.GetType() == settingspb.SettingType_SETTING_TYPE_PASSWORD,
+		ConnectionOverridable: s.GetConnectionOverridable(),
 	}
 }
 
