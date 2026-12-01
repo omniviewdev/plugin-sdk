@@ -10,11 +10,12 @@ import (
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 // PluginID is the key the capability is registered under, beside "log", the key of
 // contract v1. A plugin registers the contract it serves; the host asks for this one first.
-const PluginID = "log.v2"
+const PluginID = string(types.CapabilityLogV2)
 
 // Plugin implements the hashicorp go-plugin interfaces for the log capability, contract v2.
 type Plugin struct {
