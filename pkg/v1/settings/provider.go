@@ -77,6 +77,19 @@ func (p *provider) CommitSettings(
 	return p.base.CommitSettings(ctx, values, save)
 }
 
+// CommitOverrides forwards a whole-table commit to a base provider that holds one. Setting IDs stay opaque.
+func (p *provider) CommitOverrides(
+	ctx context.Context,
+	table settings.Overrides,
+	persist func(settings.Overrides) error,
+) (settings.CommitResult, error) {
+	base, ok := p.base.(settings.OverridesProvider)
+	if !ok {
+		return settings.CommitResult{}, ErrOverridesUnsupported
+	}
+	return base.CommitOverrides(ctx, table, persist)
+}
+
 func (p *provider) ValidateSetting(id string, value any) (settings.ValidationResult, error) {
 	setting, err := p.base.GetSetting(id)
 	if err != nil {

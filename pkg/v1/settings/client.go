@@ -23,6 +23,10 @@ type Client struct {
 
 var _ Provider = (*Client)(nil)
 
+// ErrOverridesUnsupported reports a plugin that cannot hold per-connection values: its prepared reply held
+// no table, as an SDK before v0.28.0 sends.
+var ErrOverridesUnsupported = errors.New("plugin does not support per-connection settings")
+
 // ListSettings returns remote metadata, or nil when the RPC fails.
 func (c *Client) ListSettings() map[string]settings.Setting {
 	resp, err := c.client.ListSettings(context.Background(), &emptypb.Empty{})
@@ -69,13 +73,37 @@ func (c *Client) CommitSettings(
 	values map[string]any,
 	persist settings.PersistFunc,
 ) (settings.CommitResult, error) {
-	const commitTimeout = 30 * time.Second
-	ctx, cancel := context.WithTimeout(ctx, commitTimeout)
-	defer cancel()
 	encoded, err := encodeValues(values)
 	if err != nil {
 		return settings.CommitResult{}, err
 	}
+	return c.commit(ctx, encoded, persistWith(decodeValues, persist))
+}
+
+// CommitOverrides replaces the plugin's whole per-connection table, persisting like CommitSettings. A prepared
+// reply without a table comes from an SDK before v0.28.0: the commit is aborted, persist is not called and
+// ErrOverridesUnsupported is returned.
+func (c *Client) CommitOverrides(
+	ctx context.Context,
+	table settings.Overrides,
+	persist func(settings.Overrides) error,
+) (settings.CommitResult, error) {
+	encoded, err := encodeOverrides(table)
+	if err != nil {
+		return settings.CommitResult{}, err
+	}
+	return c.commit(ctx, encoded, persistWith(decodeOverrides, persist))
+}
+
+// commit runs the proposal, prepared, acknowledgement and result phases; onPrepared persists the prepared reply.
+func (c *Client) commit(
+	ctx context.Context,
+	encoded *settingspb.SettingsValues,
+	onPrepared func(*settingspb.SettingsValues) error,
+) (settings.CommitResult, error) {
+	const commitTimeout = 30 * time.Second
+	ctx, cancel := context.WithTimeout(ctx, commitTimeout)
+	defer cancel()
 	stream, err := c.client.CommitSettings(ctx)
 	if err != nil {
 		return settings.CommitResult{}, err
@@ -93,21 +121,15 @@ func (c *Client) CommitSettings(
 	if response.GetPrepared() == nil {
 		return settings.CommitResult{}, errors.New("settings commit did not prepare values")
 	}
-	normalized, err := decodeValues(response.GetPrepared())
-	if err != nil {
-		return settings.CommitResult{}, err
-	}
-	if persist != nil {
-		if err = persist(normalized); err != nil {
-			if sendErr := stream.Send(&settingspb.CommitSettingsRequest{
-				Phase: &settingspb.CommitSettingsRequest_Persisted{Persisted: false},
-			}); sendErr != nil {
-				settingsClientLog().Debugw(ctx, "settings persist abort send failed",
-					"grpc_code", status.Code(sendErr).String())
-			}
-			settingsClientLog().Warnw(ctx, "settings persistence failed", "error_type", fmt.Sprintf("%T", err))
-			return settings.CommitResult{}, err
+	if err = onPrepared(response.GetPrepared()); err != nil {
+		if sendErr := stream.Send(&settingspb.CommitSettingsRequest{
+			Phase: &settingspb.CommitSettingsRequest_Persisted{Persisted: false},
+		}); sendErr != nil {
+			settingsClientLog().Debugw(ctx, "settings persist abort send failed",
+				"grpc_code", status.Code(sendErr).String())
 		}
+		settingsClientLog().Warnw(ctx, "settings persistence failed", "error_type", fmt.Sprintf("%T", err))
+		return settings.CommitResult{}, err
 	}
 	uncertain := settings.CommitResult{Committed: true, Uncertain: true}
 	ack := &settingspb.CommitSettingsRequest{
@@ -134,6 +156,19 @@ func (c *Client) CommitSettings(
 		Applied:   result.GetApplied(),
 		Uncertain: result.GetUncertain(),
 	}, nil
+}
+
+// persistWith decodes the prepared reply and hands it to persist, which may be nil.
+func persistWith[T any](
+	decode func(*settingspb.SettingsValues) (T, error), persist func(T) error,
+) func(*settingspb.SettingsValues) error {
+	return func(prepared *settingspb.SettingsValues) error {
+		decoded, err := decode(prepared)
+		if err != nil || persist == nil {
+			return err
+		}
+		return persist(decoded)
+	}
 }
 
 // ValidateSetting runs remote validation without mutation and bounds the RPC lifetime.

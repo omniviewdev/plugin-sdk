@@ -233,3 +233,31 @@ func decodeValues(encoded *settingspb.SettingsValues) (map[string]any, error) {
 	}
 	return values, nil
 }
+
+func encodeOverrides(table settings.Overrides) (*settingspb.SettingsValues, error) {
+	connections := make(map[string]*settingspb.OverrideValues, len(table))
+	for conn, values := range table {
+		encoded, err := encodeValues(values)
+		if err != nil {
+			return nil, err
+		}
+		connections[conn] = &settingspb.OverrideValues{Values: encoded.GetValues()}
+	}
+	return &settingspb.SettingsValues{Overrides: &settingspb.ConnectionOverrides{Connections: connections}}, nil
+}
+
+// decodeOverrides reads the table of a proposal or a prepared reply; a message without one has no table to read.
+func decodeOverrides(encoded *settingspb.SettingsValues) (settings.Overrides, error) {
+	if encoded.GetOverrides() == nil {
+		return nil, ErrOverridesUnsupported
+	}
+	table := make(settings.Overrides, len(encoded.GetOverrides().GetConnections()))
+	for conn, entry := range encoded.GetOverrides().GetConnections() {
+		values, err := decodeValues(&settingspb.SettingsValues{Values: entry.GetValues()})
+		if err != nil {
+			return nil, err
+		}
+		table[conn] = values
+	}
+	return table, nil
+}

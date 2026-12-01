@@ -96,29 +96,12 @@ func (s *SettingsPluginServer) CommitSettings(stream settingspb.SettingsPlugin_C
 		return status.Error(codes.InvalidArgument, "invalid settings proposal")
 	}
 	obsStream.OpenDone()
-	result, err := s.Impl.CommitSettings(stream.Context(), values, func(normalized map[string]any) error {
-		if contextErr := stream.Context().Err(); contextErr != nil {
-			return contextErr
-		}
-		prepared, encodeErr := encodeValues(normalized)
-		if encodeErr != nil {
-			return encodeErr
-		}
-		response := &settingspb.CommitSettingsResponse{
-			Phase: &settingspb.CommitSettingsResponse_Prepared{Prepared: prepared},
-		}
-		if sendErr := stream.Send(response); sendErr != nil {
-			return sendErr
-		}
-		ack, receiveErr := stream.Recv()
-		if receiveErr != nil {
-			return receiveErr
-		}
-		if _, ok := ack.GetPhase().(*settingspb.CommitSettingsRequest_Persisted); !ok || !ack.GetPersisted() {
-			return status.Error(codes.Aborted, "settings persistence aborted")
-		}
-		return nil
-	})
+	var result settings.CommitResult
+	if request.GetProposal().GetOverrides() != nil {
+		result, err = s.commitOverrides(stream, request.GetProposal())
+	} else {
+		result, err = s.Impl.CommitSettings(stream.Context(), values, exchange(stream, encodeValues))
+	}
 	if err != nil {
 		var validationErr *settings.ValidationError
 		if errors.As(err, &validationErr) {
@@ -139,6 +122,59 @@ func (s *SettingsPluginServer) CommitSettings(stream settingspb.SettingsPlugin_C
 			},
 		},
 	})
+}
+
+// overridesCommitter is what the wire needs of a settings.OverridesProvider.
+type overridesCommitter interface {
+	CommitOverrides(context.Context, settings.Overrides, func(settings.Overrides) error) (settings.CommitResult, error)
+}
+
+// commitOverrides replaces the whole per-connection table, through the same exchange as a plugin-level commit.
+func (s *SettingsPluginServer) commitOverrides(
+	stream settingspb.SettingsPlugin_CommitSettingsServer, proposal *settingspb.SettingsValues,
+) (settings.CommitResult, error) {
+	committer, ok := s.Impl.(overridesCommitter)
+	if !ok {
+		return settings.CommitResult{}, ErrOverridesUnsupported
+	}
+	table, err := decodeOverrides(proposal)
+	if err == nil && len(proposal.GetValues()) != 0 {
+		err = errors.New("proposal holds both values and overrides")
+	}
+	if err != nil {
+		return settings.CommitResult{}, &settings.ValidationError{Err: err}
+	}
+	return committer.CommitOverrides(stream.Context(), table, exchange(stream, encodeOverrides))
+}
+
+// exchange sends the normalized changes to the host as the prepared reply and waits for its acknowledgement
+// that they are persisted.
+func exchange[T any](
+	stream settingspb.SettingsPlugin_CommitSettingsServer, encode func(T) (*settingspb.SettingsValues, error),
+) func(T) error {
+	return func(normalized T) error {
+		if contextErr := stream.Context().Err(); contextErr != nil {
+			return contextErr
+		}
+		prepared, encodeErr := encode(normalized)
+		if encodeErr != nil {
+			return encodeErr
+		}
+		response := &settingspb.CommitSettingsResponse{
+			Phase: &settingspb.CommitSettingsResponse_Prepared{Prepared: prepared},
+		}
+		if sendErr := stream.Send(response); sendErr != nil {
+			return sendErr
+		}
+		ack, receiveErr := stream.Recv()
+		if receiveErr != nil {
+			return receiveErr
+		}
+		if _, ok := ack.GetPhase().(*settingspb.CommitSettingsRequest_Persisted); !ok || !ack.GetPersisted() {
+			return status.Error(codes.Aborted, "settings persistence aborted")
+		}
+		return nil
+	}
 }
 
 // ValidateSetting executes registered callbacks in the plugin, without mutating values.
