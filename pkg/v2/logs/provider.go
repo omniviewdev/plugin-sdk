@@ -33,6 +33,8 @@ type Provider interface {
 	CloseSession(ctx *types.PluginContext, sessionID string) error
 	// Stream carries the lines and events of every session until ctx ends or in closes; either
 	// closes every session. Closing the input is the end of the stream; a StreamInput with the
-	// close command closes one session.
+	// close command closes one session without waiting for it. A provider has one stream: a
+	// second Stream while one is open is refused with the class CONFLICT, and a host that wants
+	// another opens it once the first has ended.
 	Stream(ctx context.Context, in <-chan StreamInput) (<-chan StreamOutput, error)
 }

@@ -66,6 +66,7 @@ type Manager struct {
 	sessions map[string]*session
 	closed   bool // set by Close and Wait: no session is admitted from then on
 	out      chan StreamOutput
+	stream   *outputStream // the stream that carries the output, nil when none is open
 
 	// running counts the sessions that were admitted and have not finished, started under mu
 	// with the check of closed, so that Close and Wait cannot miss a session or race one.
@@ -79,6 +80,13 @@ var _ Provider = (*Manager)(nil)
 type session struct {
 	id    string
 	sched *scheduler
+}
+
+// outputStream is the stream that carries the output of every session; a manager has at most one.
+type outputStream struct {
+	ctx context.Context
+	// ended is set, under the manager's lock, by whoever ends the stream first.
+	ended bool
 }
 
 // NewManager checks the configuration and returns a manager.
@@ -474,16 +482,10 @@ func (m *Manager) ListSessions(_ *types.PluginContext) ([]*Session, error) {
 // CloseSession ends a session, and waits up to the shutdown timeout for what it holds to be
 // released. It forgets the session even when the wait runs out.
 func (m *Manager) CloseSession(_ *types.PluginContext, sessionID string) error {
-	m.mu.Lock()
-	sess, ok := m.sessions[sessionID]
-	if !ok {
-		m.mu.Unlock()
-		return resourceError("NOT_FOUND", "Log session was not found.")
+	sess, err := m.endSession(sessionID)
+	if err != nil {
+		return err
 	}
-	delete(m.sessions, sessionID)
-	m.mu.Unlock()
-
-	sess.sched.cancel(errSessionClosed)
 	select {
 	case <-sess.sched.done:
 	case <-m.clock.After(sessionCloseTimeout):
@@ -492,41 +494,78 @@ func (m *Manager) CloseSession(_ *types.PluginContext, sessionID string) error {
 	return nil
 }
 
-// Stream returns the output every session shares. A context that ends, or an input that
-// closes, closes every session; a StreamInput with the close command closes one.
+// endSession forgets a session and tells its scheduler to end. It does not wait for it.
+func (m *Manager) endSession(sessionID string) (*session, error) {
+	m.mu.Lock()
+	sess, ok := m.sessions[sessionID]
+	if !ok {
+		m.mu.Unlock()
+		return nil, resourceError("NOT_FOUND", "Log session was not found.")
+	}
+	delete(m.sessions, sessionID)
+	m.mu.Unlock()
+	sess.sched.cancel(errSessionClosed)
+	return sess, nil
+}
+
+// Stream returns the output every session shares. One stream carries all of it: a second one while
+// one is open is refused with CONFLICT, because two readers of one output would split its frames
+// between them, and the end of either would close the sessions of both. A context that ends, or
+// an input that closes, ends the stream and closes every session; a StreamInput with the close
+// command closes one, without waiting for it.
 func (m *Manager) Stream(ctx context.Context, in <-chan StreamInput) (<-chan StreamOutput, error) {
-	go m.handleInput(ctx, in)
+	m.mu.Lock()
+	if open := m.stream; open != nil {
+		if open.ctx.Err() == nil {
+			m.mu.Unlock()
+			return nil, resourceError("CONFLICT", "A log stream is already open: the sessions of a plugin share one.")
+		}
+		m.endStreamLocked(open) // its context ended, and its input loop has not noticed yet
+	}
+	st := &outputStream{ctx: ctx}
+	m.stream = st
+	m.mu.Unlock()
+	go m.handleInput(st, in)
 	return m.out, nil
 }
 
-func (m *Manager) handleInput(ctx context.Context, in <-chan StreamInput) {
+func (m *Manager) handleInput(st *outputStream, in <-chan StreamInput) {
+	defer func() {
+		m.mu.Lock()
+		m.endStreamLocked(st)
+		m.mu.Unlock()
+	}()
 	for {
 		select {
-		case <-ctx.Done():
-			m.cancelAll(errStreamClosed)
+		case <-st.ctx.Done():
 			return
 		case input, ok := <-in:
 			if !ok {
-				m.cancelAll(errStreamClosed)
 				return
 			}
 			if input.Command == StreamCommandClose {
-				if err := m.CloseSession(nil, input.SessionID); err != nil {
-					m.log.Debugw(ctx, "stream close command failed", "session_id", input.SessionID)
+				if _, err := m.endSession(input.SessionID); err != nil {
+					m.log.Debugw(st.ctx, "stream close command failed", "session_id", input.SessionID)
 				}
 			}
 		}
 	}
 }
 
-// cancelAll ends every session for a cause and forgets them.
-func (m *Manager) cancelAll(cause error) {
-	m.mu.Lock()
+// endStreamLocked ends a stream and closes every session. Whoever ends a stream first does it: a
+// stream that was ended already leaves the sessions of the one after it alone.
+func (m *Manager) endStreamLocked(st *outputStream) {
+	if st.ended {
+		return
+	}
+	st.ended = true
+	if m.stream == st {
+		m.stream = nil
+	}
 	for id, s := range m.sessions {
-		s.sched.cancel(cause)
+		s.sched.cancel(errStreamClosed)
 		delete(m.sessions, id)
 	}
-	m.mu.Unlock()
 }
 
 // Wait stops the manager from taking sessions and blocks until the sessions it holds have
