@@ -16,6 +16,11 @@ const (
 	ReconnectInitialDelay = time.Second
 	// ReconnectMaxDelay is the longest backoff.
 	ReconnectMaxDelay = 30 * time.Second
+	// ResumeMaxLines and ResumeMaxBytes bound a resume: the lines a resumed source may be
+	// asked for, and the lines and bytes that are dropped to find the point where it stopped.
+	ResumeMaxLines = 1000
+	// ResumeMaxBytes is the other bound of a resume.
+	ResumeMaxBytes = 1 << 20
 	// StableAfter is how long a stream must have been open for its next failure to start the
 	// backoff over.
 	StableAfter = 30 * time.Second
