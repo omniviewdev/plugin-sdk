@@ -131,10 +131,26 @@ func TestMissingDeclaredInputIsLeftToTheIssuer(t *testing.T) {
 	})
 }
 
-// An open watch ends with the contract of what was lost: ErrSourceRetired when its generation or
-// source goes away, the unauthenticated class when the bind itself is lost. Whether the watcher is
-// already blocked in Recv when that happens must not matter.
+// sourceRevoked reports whether err is one of the two documented ends of a subscription whose source the
+// host revoked or rebound: ErrSourceRetired, or a gRPC PermissionDenied status.
+func sourceRevoked(err error) bool {
+	return errors.Is(err, credential.ErrSourceRetired) || status.Code(err) == codes.PermissionDenied
+}
+
+// bindLost reports whether err is the one documented end of a subscription whose authenticated bind was
+// lost: the unauthenticated class, never ErrSourceRetired.
+func bindLost(err error) bool {
+	return !errors.Is(err, credential.ErrSourceRetired) && status.Code(err) == codes.Unauthenticated
+}
+
+// An open watch ends with the contract of what was lost. When the host revokes or rebinds its source, a
+// parked Recv ends with ErrSourceRetired or a gRPC PermissionDenied status: the revocation of the reference
+// and the retirement of the generation reach the plugin separately, so which one comes first is not defined
+// and the test accepts the pair, over several rounds so that both are reached. When the bind itself is lost
+// it ends with the unauthenticated class alone. Whether the watcher is already blocked in Recv when that
+// happens must not matter.
 func TestOpenWatchEndsWithTheContractOfWhatWasLost(t *testing.T) {
+	const rounds = 12
 	ctx := providerContext(t)
 	for _, tc := range []struct {
 		name    string
@@ -148,32 +164,38 @@ func TestOpenWatchEndsWithTheContractOfWhatWasLost(t *testing.T) {
 		{"retired mount", func(_ *testing.T, h *credentialtest.Harness) { h.Retire() }, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := bearerConsumer(t, "api")
-			providerOK(t, "bind", h.Bind(ctx, map[string][]credential.Lease{"api": {token("a")}}))
-			stream, err := startSource(ctx, t, h, "api").Watch(ctx)
-			providerOK(t, "watch", err)
-			defer stream.Close()
-			expectWatch(t, stream, 1, credential.StatusActive)
-			ended := make(chan error, 1)
-			go func() { _, recvErr := stream.Recv(); ended <- recvErr }()
-			tc.end(t, h)
-			var got error
-			select {
-			case got = <-ended:
-			case <-time.After(providerWatchdog):
-				t.Fatal("the open watch did not end")
+			seen := make(map[string]int)
+			for range rounds {
+				h := bearerConsumer(t, "api")
+				providerOK(t, "bind", h.Bind(ctx, map[string][]credential.Lease{"api": {token("a")}}))
+				stream, err := startSource(ctx, t, h, "api").Watch(ctx)
+				providerOK(t, "watch", err)
+				expectWatch(t, stream, 1, credential.StatusActive)
+				ended := make(chan error, 1)
+				go func() { _, recvErr := stream.Recv(); ended <- recvErr }()
+				tc.end(t, h)
+				var got error
+				select {
+				case got = <-ended:
+				case <-time.After(providerWatchdog):
+					t.Fatal("the open watch did not end")
+				}
+				switch {
+				case got == nil:
+					t.Fatal("an open watch survived the loss of its authority")
+				case tc.retired && !sourceRevoked(got):
+					t.Fatalf("a revoked source ended the watch with neither ErrSourceRetired nor PermissionDenied: %v", got)
+				case !tc.retired && !bindLost(got):
+					t.Fatalf("a lost bind did not end the watch with the unauthenticated class: %v", got)
+				}
+				label := status.Code(got).String()
+				if errors.Is(got, credential.ErrSourceRetired) {
+					label = "ErrSourceRetired"
+				}
+				seen[label]++
+				_ = stream.Close()
 			}
-			switch {
-			case got == nil:
-				t.Fatal("an open watch survived the loss of its authority")
-			case tc.retired && (status.Code(got) == codes.Unauthenticated ||
-				!errors.Is(got, credential.ErrSourceRetired) && status.Code(got) != codes.PermissionDenied):
-				// The bind stayed intact: ErrSourceRetired, or PermissionDenied when the host's revocation of
-				// the reference reaches the stream first. Never the bind-loss class.
-				t.Fatalf("a retired generation ended the watch with the wrong class: %v", got)
-			case !tc.retired && (errors.Is(got, credential.ErrSourceRetired) || status.Code(got) != codes.Unauthenticated):
-				t.Fatalf("a lost bind did not end the watch with the unauthenticated class: %v", got)
-			}
+			t.Logf("%d rounds ended with %v", rounds, seen)
 		})
 	}
 }
@@ -318,6 +340,8 @@ func TestWithdrawalFencesDescendantsOfWorkStillInFlight(t *testing.T) {
 		return func() {}, nil
 	}))
 	live := <-sources
+	// Control: the tip is deliverable, with its own token at revision 1, before anything is withdrawn.
+	expectToken(ctx, t, live["last"], "tip-"+providerMarker, 1)
 	renewed := make(chan error, 1)
 	go func() {
 		_, renewErr := h.Renew(ctx, issued, credentialtest.Attempt{Inputs: rootInput})

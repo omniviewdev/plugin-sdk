@@ -13,7 +13,10 @@ import (
 
 // credential.SourceError documents two permanent failures: ErrSourceRetired
 // once the generation was removed or rebound, and an Unauthenticated status
-// once the authenticated bind itself ended. Each source operation reports both.
+// once the authenticated bind itself ended. Each source operation started
+// after the change reports the one which applies. A Recv already parked when
+// the host revokes the source is the other case, covered by
+// TestOpenWatchEndsWithTheContractOfWhatWasLost: it may end with PermissionDenied too.
 func TestSourceReportsRetiredGenerationDifferentlyFromLostBind(t *testing.T) {
 	ctx := providerContext(t)
 	for _, tc := range []struct {

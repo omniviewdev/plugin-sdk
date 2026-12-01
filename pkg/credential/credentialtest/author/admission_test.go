@@ -8,6 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/credentialtest"
 )
@@ -29,10 +32,12 @@ func upstream(h *credentialtest.Harness, mutate func(*credential.Lease)) credent
 	return credentialtest.Attempt{Inputs: map[string]credential.Lease{"parent": l}}
 }
 
-// A real host resolves every declared input before it calls an issuer. This
-// issuer, like a simple plugin under test, never fetches its input, so only
-// the host's own prerequisites can refuse a bad one. Each refusal must happen
-// before the plugin is called, with the class a host adapter would report.
+// A real host resolves every declared input before it calls an issuer. This issuer, like a simple
+// plugin under test, never fetches its input, so only the host's own prerequisites can refuse one
+// before the plugin is called: a name the issuer does not declare. Whether the input itself is
+// defective (its type, its material, its expiry or lifetime, its revocation class) is not one of
+// them: the SDK's adapter judges that only when the issuer fetches it, see
+// TestDefectiveInputIsRefusedOnlyWhenFetched.
 func TestIssuerInputsAreResolvedLikeAHost(t *testing.T) {
 	issuer := credential.Issuer{ID: "derive", Produces: credential.TypeBearer, Revocation: credential.TTLBound,
 		Requires: bearerInput(), Discover: credential.OneCandidate("only", bearerMeta("Derived")),
@@ -45,47 +50,87 @@ func TestIssuerInputsAreResolvedLikeAHost(t *testing.T) {
 	if _, err := h.Discover(ctx, "derive"); err != nil {
 		t.Fatal("discovery did not complete")
 	}
-	oversized := make([]byte, 64<<10+1)
-	for _, tc := range []struct {
-		name  string
-		a     credentialtest.Attempt
-		class error
-	}{
-		{"undeclared input", credentialtest.Attempt{Inputs: map[string]credential.Lease{"other": {}}},
-			credential.ErrUnknownSlot},
-		{"wrong type", upstream(h, func(l *credential.Lease) {
-			l.Type, l.Material = credential.TypeBasic, credential.Basic([]byte("user"), []byte("pass"))
-		}), credential.ErrInvalidMaterial},
-		{"missing token", upstream(h, func(l *credential.Lease) { l.Material = credential.Bearer(nil) }),
-			credential.ErrInvalidMaterial},
-		{"undeclared field", upstream(h, func(l *credential.Lease) { l.Material["extra"] = []byte("x") }),
-			credential.ErrInvalidMaterial},
-		{"oversized material", upstream(h, func(l *credential.Lease) { l.Material = credential.Bearer(oversized) }),
-			credential.ErrInvalidMaterial},
-		{"overlong lease", upstream(h, func(l *credential.Lease) {
-			l.MaxTTL, l.Expiry = time.Minute, credential.Until(h.Now().Add(time.Hour))
-		}), credential.ErrInvalidMaterial},
-		{"expired input", upstream(h, func(l *credential.Lease) { l.Expiry = credential.Until(h.Now()) }),
-			credential.ErrLeaseExpired},
-		{"unspecified expiry", upstream(h, func(l *credential.Lease) { l.Expiry = credential.Expiry{} }), nil},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			result, err := h.Issue(ctx, "derive", "only", tc.a)
-			if err == nil || result != (credentialtest.IssuerResult{}) || strings.Contains(err.Error(), providerMarker) ||
-				tc.class != nil && !errors.Is(err, tc.class) {
-				t.Fatalf("a bad input was admitted or lost its class: %v", err)
-			}
-		})
+	issues := func() int { return h.Count(credentialtest.Call{Method: credentialtest.MethodIssue, Issuer: "derive"}) }
+	result, err := h.Issue(ctx, "derive", "only", credentialtest.Attempt{
+		Inputs: map[string]credential.Lease{"other": {}}})
+	if !errors.Is(err, credential.ErrUnknownSlot) || result != (credentialtest.IssuerResult{}) {
+		t.Fatalf("an undeclared input was not refused as an unknown slot: %v", err)
 	}
-	if h.Count(credentialtest.Call{Method: credentialtest.MethodIssue, Issuer: "derive"}) != 0 {
+	if issues() != 0 {
 		t.Fatal("a refused attempt reached the plugin")
 	}
-	result, err := h.Issue(ctx, "derive", "only", upstream(h, nil))
+	result, err = h.Issue(ctx, "derive", "only", upstream(h, nil))
 	if err != nil || result.Status != credential.StatusActive {
 		t.Fatal("the control attempt with a valid input was refused")
 	}
-	if h.Count(credentialtest.Call{Method: credentialtest.MethodIssue, Issuer: "derive"}) != 1 {
+	if issues() != 1 {
 		t.Fatal("the admitted attempt was not counted exactly once")
+	}
+}
+
+// The SDK's host adapter refuses a defective input only when the issuer fetches it, so the harness
+// dispatches every kind of defective input rather than refusing it first: an issuer which never fetches
+// it still runs and succeeds, one which does is refused with the Internal class. The twin test in the
+// harness package compares each of these outcomes with the real adapters.
+func TestDefectiveInputIsRefusedOnlyWhenFetched(t *testing.T) {
+	issuer := func(id string, fetch bool) credential.Issuer {
+		return credential.Issuer{ID: id, Produces: credential.TypeBearer, Revocation: credential.TTLBound,
+			Requires: bearerInput(), Discover: credential.OneCandidate("only", bearerMeta(id)),
+			Issue: func(ctx context.Context, r credential.IssueRequest) (credential.IssueResult, error) {
+				if fetch {
+					l, err := r.Input(ctx, "parent")
+					if err != nil {
+						return nil, err
+					}
+					l.Wipe()
+				}
+				return credential.Issued(credential.Bearer([]byte(providerMarker)), credential.Static()), nil
+			},
+		}
+	}
+	h := credentialtest.Mount(t, "derive", credential.PluginOpts{
+		Issuers: []credential.Issuer{issuer("idle", false), issuer("fetching", true)}})
+	ctx := providerContext(t)
+	for _, id := range []string{"idle", "fetching"} {
+		if _, err := h.Discover(ctx, id); err != nil {
+			t.Fatal("discovery did not complete")
+		}
+	}
+	issues := func(id string) int {
+		return h.Count(credentialtest.Call{Method: credentialtest.MethodIssue, Issuer: id})
+	}
+	oversized := make([]byte, 64<<10+1)
+	for _, tc := range []struct {
+		name   string
+		mutate func(*credential.Lease)
+	}{
+		{"wrong type", func(l *credential.Lease) {
+			l.Type, l.Material = credential.TypeBasic, credential.Basic([]byte("user"), []byte(providerMarker))
+		}},
+		{"undefined revocation class", func(l *credential.Lease) { l.Revocation = "not-a-class" }},
+		{"missing token", func(l *credential.Lease) { l.Material = credential.Bearer(nil) }},
+		{"undeclared field", func(l *credential.Lease) { l.Material["extra"] = []byte("x") }},
+		{"oversized material", func(l *credential.Lease) { l.Material = credential.Bearer(oversized) }},
+		{"overlong lease", func(l *credential.Lease) {
+			l.MaxTTL, l.Expiry = time.Minute, credential.Until(h.Now().Add(time.Hour))
+		}},
+		{"expired", func(l *credential.Lease) { l.Expiry = credential.Until(h.Now()) }},
+		{"unspecified expiry", func(l *credential.Lease) { l.Expiry = credential.Expiry{} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			defective := upstream(h, tc.mutate)
+			idleBefore, fetchingBefore := issues("idle"), issues("fetching")
+			if result, err := h.Issue(ctx, "idle", "only", defective); err != nil ||
+				result.Status != credential.StatusActive || issues("idle") != idleBefore+1 {
+				t.Fatalf("an issuer which never fetches its defective input was refused: %v", err)
+			}
+			_, err := h.Issue(ctx, "fetching", "only", defective)
+			if err == nil || status.Code(err) != codes.Internal || errors.Is(err, credential.ErrInvalidMaterial) ||
+				errors.Is(err, credential.ErrLeaseExpired) || strings.Contains(err.Error(), providerMarker) ||
+				issues("fetching") != fetchingBefore+1 {
+				t.Fatalf("fetching a defective input was not refused with the Internal class by the adapter: %v", err)
+			}
+		})
 	}
 }
 
@@ -160,13 +205,6 @@ func TestContinuationKeepsInputIdentityAndNeverMovesItsRevisionBack(t *testing.T
 	}
 	if _, err = h.Resume(ctx, pending, input("different", 8)); err == nil {
 		t.Fatal("a resume switched to another input lease")
-	}
-	malformed := input("stable", 8) // The identity matches; only the delivered material is unusable.
-	l := malformed.Inputs["parent"]
-	l.Material = credential.Bearer(nil)
-	malformed.Inputs["parent"] = l
-	if _, err = h.Resume(ctx, pending, malformed); !errors.Is(err, credential.ErrInvalidMaterial) {
-		t.Fatalf("a resume with a malformed input was admitted: %v", err)
 	}
 	if issues() != before {
 		t.Fatal("a refused resume reached the plugin")

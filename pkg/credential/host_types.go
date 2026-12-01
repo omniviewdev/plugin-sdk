@@ -36,9 +36,11 @@ type HostService interface {
 	// Watch atomically subscribes and snapshots the current revision/status.
 	// Return that snapshot separately from subsequent, strictly newer updates.
 	// Recheck live authorization for each update. Replacing or withdrawing the
-	// source cancels its subscription. Both context cancellation and closing
-	// the returned stream must unblock Recv. The SDK buffers at most
-	// eight waiting updates. Overflow stops upstream work and ends the RPC with
+	// source cancels its subscription: end it with a gRPC PermissionDenied status.
+	// The adapter forwards the class it is given, so ErrSourceRetired would reach
+	// the plugin as FailedPrecondition, outside the pair its Source documents.
+	// Both context cancellation and closing the returned stream must unblock Recv.
+	// The SDK buffers at most eight waiting updates. Overflow stops upstream work and ends the RPC with
 	// ResourceExhausted once any in-flight send unblocks. Resubscribe for a
 	// new snapshot and Get the current material.
 	Watch(ctx context.Context, sourceRef []byte) (Replacement, ReplacementStream, error)

@@ -30,8 +30,7 @@ func (c *mountConfig) fail(msg string) {
 const (
 	minYear       = 1000
 	maxYear       = 9000
-	clockProbes   = 1000 // Reads which must all agree before a clock counts as frozen.
-	maxClockSteps = 32   // 32 steps of about 292 years cover the whole supported range.
+	maxClockSteps = 32 // 32 steps of about 292 years cover the whole supported range.
 )
 
 func supported(at time.Time) bool {
@@ -39,26 +38,27 @@ func supported(at time.Time) bool {
 	return year >= minYear && year < maxYear
 }
 
-// frozen reports whether clock holds still. A zero-value FakeClock and NewInstantFakeClock follow
-// the wall clock, so successive reads differ; a frozen clock returns the same instant every time.
+// frozen reports whether clock is a frozen fake clock rather than one that follows the wall clock
+// (timeutil.NewInstantFakeClock, or a zero-value FakeClock). It decides by how the clock's instant is
+// made, never by watching it move, because watching depends on how finely the wall clock ticks. A frozen
+// clock's instants are built from a UTC date: they carry no monotonic reading and are in UTC. The other
+// kinds hand out time.Now, which carries a monotonic reading and is in the local zone. Either sign is
+// enough to refuse a clock, so neither a platform nor a time zone can make the two kinds look alike.
 func frozen(clock *timeutil.FakeClock) bool {
-	first := clock.Now()
-	for range clockProbes {
-		if !clock.Now().Equal(first) {
-			return false
-		}
-	}
-	return true
+	at := clock.Now()
+	// Round(0) strips a monotonic reading and nothing else. == is deliberate: Equal ignores that reading.
+	return at == at.Round(0) && at.Location() == time.UTC //nolint:staticcheck // QF1009: Equal would hide the reading.
 }
 
 // WithClock mounts both peers on clock instead of a clock the harness owns. Give the same clock to
 // an issuer under test so its expiry calculations follow Harness.Advance. The clock must be an
-// initialised, frozen fake clock (timeutil.NewFakeClock): a nil, zero-value or instant
-// (timeutil.NewInstantFakeClock) clock follows the wall clock, so Mount fails the test instead of
-// accepting it. Move the clock only through Harness.Advance: replacements and expiries scripted
-// for the new time run only there, and time must never move backwards. The mount does not take
-// ownership of the clock, and one clock must not be shared by two mounts (each Advance would move
-// the other's time). WithClock cannot be combined with WithStartTime.
+// initialised, frozen fake clock (timeutil.NewFakeClock) reading an instant in years 1000 through
+// 8999 (UTC), as WithStartTime requires: a nil, zero-value or instant (timeutil.NewInstantFakeClock)
+// clock follows the wall clock, so Mount fails the test instead of accepting it. Move the clock only
+// through Harness.Advance: replacements and expiries scripted for the new time run only there, and
+// time must never move backwards. The mount does not take ownership of the clock, and one clock must
+// not be shared by two mounts (each Advance would move the other's time). WithClock cannot be
+// combined with WithStartTime.
 func WithClock(clock *timeutil.FakeClock) Option {
 	return Option{func(c *mountConfig) {
 		switch {

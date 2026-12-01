@@ -85,10 +85,55 @@ const probeHangGuard = 10 * time.Minute
 // How long to wait for the pipes after the deadline killed the go command.
 const probeWaitDelay = 10 * time.Second
 
+// How long a killed probe needs after that to report itself.
+const probeReportReserve = 5 * time.Second
+
+// probeDeadline is when a probe which started at start must be killed: after the hang guard, but never so
+// late that the test binary's own deadline (go test's -timeout, ten minutes by default for the whole package)
+// fires before the killed command was waited for and the failure was reported. A binary which panics on its
+// deadline names no probe at all.
+func probeDeadline(start time.Time, guard time.Duration, testEnd time.Time, limited bool) time.Time {
+	deadline := start.Add(guard)
+	if limited {
+		if latest := testEnd.Add(-(probeWaitDelay + probeReportReserve)); latest.Before(deadline) {
+			deadline = latest
+		}
+	}
+	return deadline
+}
+
+func TestProbeDeadlineLeavesRoomToKillWaitAndReport(t *testing.T) {
+	start := time.Date(2030, time.January, 1, 0, 0, 0, 0, time.UTC)
+	reserve := probeWaitDelay + probeReportReserve
+	for _, tc := range []struct {
+		name    string
+		end     time.Time
+		limited bool
+		want    time.Time
+	}{
+		{"no test deadline", time.Time{}, false, start.Add(probeHangGuard)},
+		{"distant test deadline", start.Add(time.Hour), true, start.Add(probeHangGuard)},
+		{"the default ten minutes", start.Add(10 * time.Minute), true, start.Add(10*time.Minute - reserve)},
+		{"a near test deadline", start.Add(time.Minute), true, start.Add(time.Minute - reserve)},
+		{"no room left", start.Add(5 * time.Second), true, start.Add(5*time.Second - reserve)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := probeDeadline(start, probeHangGuard, tc.end, tc.limited)
+			if !got.Equal(tc.want) {
+				t.Fatalf("the probe would be killed at %v, want %v", got.Sub(start), tc.want.Sub(start))
+			}
+			if tc.limited && got.After(tc.end.Add(-reserve)) {
+				t.Fatal("the probe is killed too late for its cleanup and report to fit before the test deadline")
+			}
+		})
+	}
+}
+
 func codecProbe(t *testing.T, imports string) []byte {
 	t.Helper()
 	const dir = "testdata/codecprobe/"
-	ctx, cancel := context.WithTimeout(t.Context(), probeHangGuard)
+	testEnd, limited := t.Deadline()
+	ctx, cancel := context.WithDeadline(t.Context(), probeDeadline(time.Now(), probeHangGuard, testEnd, limited))
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "go", "run", dir+"main.go", dir+imports)
 	cmd.Env = append(cmd.Environ(), "GOWORK=off", "GOTOOLCHAIN=local")
@@ -97,6 +142,9 @@ func codecProbe(t *testing.T, imports string) []byte {
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
+		if ctx.Err() != nil {
+			t.Fatalf("cold %s probe did not finish before its deadline (%v):\n%s", imports, ctx.Err(), stderr.Bytes())
+		}
 		t.Fatalf("cold %s probe: %v\n%s", imports, err, stderr.Bytes())
 	}
 	return out

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
-	"time"
+	"strconv"
 
 	"google.golang.org/protobuf/encoding/protowire"
 
@@ -115,20 +115,23 @@ func (h *Harness) materialReason(typ string, m credential.Material) string {
 	return ""
 }
 
-// checkScript applies the rules a bound or issuer-input lease must satisfy to
-// be delivered. An immediate lease reaches an issuer within this attempt, so
-// its time rules are judged now. A bound lease is judged when it is delivered:
-// binding one that is already expired is a legitimate way to test expiry.
-func (h *Harness) checkScript(
-	where string, accepts []string, l credential.Lease, immediate bool, now time.Time,
-) error {
+// checkScript applies the rules a lease bound to a consumer slot must satisfy to be delivered by its
+// source. A script which breaks one fails at Bind, naming the lease's position and the rule, instead of
+// failing every Get later as an opaque delivery refusal. A bound lease is judged when it is delivered:
+// binding one that is already expired is a legitimate way to test expiry. These are the rules of a
+// consumer's script, not of an issuer input: an input is handed over as supplied, and the SDK's adapter
+// refuses a defective one only when the issuer fetches it.
+func (h *Harness) checkScript(where string, accepts []string, l credential.Lease) error {
 	if !slices.Contains(accepts, l.Type) {
 		return scriptError(credential.ErrInvalidMaterial, where, "the slot does not accept the lease type")
+	}
+	if l.Revocation != "" && !cw.ValidRevocation(string(l.Revocation)) {
+		return scriptError(errScript, where, "the revocation class is not one the SDK defines")
 	}
 	if reason := h.materialReason(l.Type, l.Material); reason != "" {
 		return scriptError(credential.ErrInvalidMaterial, where, reason)
 	}
-	at, finite := l.Expiry.ExpiresAt()
+	_, finite := l.Expiry.ExpiresAt()
 	switch {
 	case !finite && !l.Expiry.IsStatic() && !l.Expiry.IsUnknownUntilRejected():
 		return scriptError(errScript, where, "expiry is required (Until, Static or UnknownUntilRejected)")
@@ -142,19 +145,14 @@ func (h *Harness) checkScript(
 			return scriptError(errScript, where, "a parent handle is empty, too long or the lease itself")
 		}
 	}
-	if immediate {
-		switch {
-		case finite && !at.After(now):
-			return scriptError(credential.ErrLeaseExpired, where, "the input has expired")
-		case l.MaxTTL != 0 && at.After(now.Add(l.MaxTTL)):
-			return scriptError(credential.ErrInvalidMaterial, where, "the lease outlives its maximum lifetime")
-		}
-		return nil
-	}
 	if h.withdrawn(l) {
-		return scriptError(errScript, where, "a handle was withdrawn earlier in this test; use a new handle")
+		return withdrawnError(where)
 	}
 	return nil
+}
+
+func withdrawnError(where string) error {
+	return scriptError(errScript, where, "a handle was withdrawn earlier in this test; use a new handle")
 }
 
 // withdrawn reports whether the lease or any parent names an already denied handle.
@@ -162,6 +160,23 @@ func (h *Harness) withdrawn(l credential.Lease) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.blocked(l)
+}
+
+// deniedScriptLocked repeats the withdrawal check of checkScript for every lease of the new bindings,
+// in slot order, where they publish. A bound script is judged by position within its slot.
+func (h *Harness) deniedScriptLocked(names []string, bindings map[string]*binding) error {
+	for _, name := range names {
+		b := bindings[name]
+		if h.blocked(b.current) {
+			return withdrawnError("lease 0")
+		}
+		for i := range b.next {
+			if h.blocked(b.next[i]) {
+				return withdrawnError("lease " + strconv.Itoa(i+1))
+			}
+		}
+	}
+	return nil
 }
 
 // maxRevision is reserved for a terminal withdrawal notification.

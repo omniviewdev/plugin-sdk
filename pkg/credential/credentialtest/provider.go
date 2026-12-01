@@ -8,7 +8,6 @@ import (
 	"maps"
 	"reflect"
 	"slices"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -24,17 +23,30 @@ import (
 // input the test leaves out is not delivered, so the issuer's own handling of it is what the test
 // observes: it receives the typed credential.ErrCredentialRequired naming the slot, an issuer with
 // a legitimate fallback (or a silent renewal which needs no input) succeeds, and one which hides
-// that failure is judged by the SDK's real adapter, as it would be behind a real host. A supplied
-// input must be well formed: a type its slot accepts, material which is present and within the
-// SDK's limits, and a live expiry within any maximum lifetime. Otherwise the attempt is refused
-// without calling the plugin: an unaccepted type, malformed or oversized material or an overlong
-// lease is credential.ErrInvalidMaterial, an expired one credential.ErrLeaseExpired, and a name
-// the issuer does not declare credential.ErrUnknownSlot.
+// that failure is judged by the SDK's real adapter, as it would be behind a real host.
+//
+// A supplied input is handed over as given. The harness does not judge its type, its material, its
+// expiry or lifetime or its revocation class: the SDK's host adapter judges all of them only when the
+// issuer fetches the input, and refuses a defective one with the Internal class, exactly as behind a
+// real host. An issuer which never fetches a defective input succeeds; one which fetches it is refused.
+// (The leases of a consumer's Bind script are a different contract: a script which breaks a rule
+// fails at Bind.) What the harness refuses before calling the plugin are the host's own prerequisites:
+// a name the issuer does not declare (credential.ErrUnknownSlot), more inputs than a frame carries, an
+// input whose identity changed or whose revision went back since an earlier attempt of the same chain,
+// and an input which a withdrawal denied (credential.ErrAccessRequired). An input which expires while
+// the attempt runs withholds the issued lease (credential.ErrLeaseExpired), as a host which rechecks
+// its grants after an upstream call would.
+//
+// Four fields are filled when omitted, as Bind fills them: a handle, revision 1, the test issuer and
+// TTLBound. A real host which hands over the same lease with one of them missing is refused at fetch, so
+// set all four to see that outcome.
 //
 // Renew and resume keep the identity of the inputs they started with. An omitted
 // input handle or revision repeats the first attempt's; an explicit handle, type
-// or issuer that differs, or a revision lower than one already delivered, is
-// refused. A revision may advance. Each attempt still gets fresh source
+// or issuer that differs, or a revision lower than one already given to the plugin
+// by an earlier attempt (whether or not its issuer then succeeded), is
+// refused. A revision may advance. An omitted issuer does not repeat: it is the test issuer again, so a
+// continuation of an input which named another issuer must name it again. Each attempt still gets fresh source
 // references and a fresh operation ID. Prompts must match in order.
 // Target applies only to Issue. A resume retains its original target and
 // MaxTTL; leave them unset or repeat them exactly.
@@ -118,7 +130,7 @@ type providerWork struct {
 	target    []credential.Claim
 	maxTTL    time.Duration
 	inputs    map[string]*inputSelection
-	parents   [][sha256.Size]byte // Withdrawals affecting the issued revision.
+	parents   [][sha256.Size]byte // Every ancestor any issued revision was derived from; see keepAncestry.
 
 	active    IssuerResult
 	handle    []byte
@@ -169,10 +181,11 @@ func undeclaredInput(requires []credential.Slot, supplied map[string]credential.
 	return false
 }
 
-// admitAttempt applies what a real host guarantees before it calls an issuer:
-// every declared input is supplied with an accepted type and valid material,
-// and a continuation keeps the input identity it began with while the revision
-// only advances. It returns the normalized inputs to install and never changes
+// admitAttempt applies what a real host guarantees before it calls an issuer: every input the test
+// supplies is one the issuer declares, and a continuation keeps the input identity it began with
+// while the revision only advances. A declared input left out is simply not delivered, and a
+// supplied input is not judged here at all (see Attempt): its defects are the SDK adapter's to
+// refuse when the issuer fetches it. It returns the normalized inputs to install and never changes
 // w, so a refusal leaves a pending continuation spendable.
 func (h *Harness) admitAttempt(
 	w *providerWork, supplied map[string]credential.Lease,
@@ -180,7 +193,6 @@ func (h *Harness) admitAttempt(
 	if undeclaredInput(w.issuer.Requires, supplied) {
 		return nil, credential.ErrUnknownSlot
 	}
-	now := h.Now()
 	inputs := make(map[string]credential.Lease, len(w.issuer.Requires))
 	for _, slot := range w.issuer.Requires {
 		l, ok := supplied[slot.Name]
@@ -195,9 +207,6 @@ func (h *Harness) admitAttempt(
 			if l, keeps = pin.continued(l); !keeps {
 				return nil, errProviderAttempt
 			}
-		}
-		if err := h.checkScript("input "+strconv.Quote(slot.Name), slot.Accepts, l, true, now); err != nil {
-			return nil, err
 		}
 		inputs[slot.Name] = l
 	}
@@ -233,6 +242,19 @@ func parentDigests(inputs []credential.Lease) [][sha256.Size]byte {
 		}
 	}
 	return out
+}
+
+// keepAncestry adds this revision's inputs, and the parents they name, to the ancestry the fence
+// consults. It never drops one: a consumer may still be bound to an earlier revision of this handle,
+// whose projection names only its own direct inputs, and the withdrawal of any older ancestor must
+// keep stopping it however many renewals, with or without inputs, came after. The public envelope
+// of a lease still lists direct parents only.
+func (w *providerWork) keepAncestry(inputs []credential.Lease) {
+	for _, digest := range parentDigests(inputs) {
+		if !slices.Contains(w.parents, digest) {
+			w.parents = append(w.parents, digest)
+		}
+	}
 }
 
 func (w *providerWork) clearPending() {
@@ -370,11 +392,22 @@ func (h *Harness) Issue(ctx context.Context, issuer, candidate string, a Attempt
 	return h.issueAttempt(ctx, w, a)
 }
 
-// Resume spends a pending receipt once on a fresh attempt of the same Issue or
+// Resume spends a pending receipt on a fresh attempt of the same Issue or
 // Renew. Advance past the retry hint to poll, or present a scripted form or
 // loopback answer immediately on an explicitly interactive resume. Neither a
 // silent call nor another receipt can receive that answer. A chain permits at
-// most eight resumes in one hour of harness time.
+// most eight resumes in one hour of harness time; a resume the harness refuses itself does not count.
+//
+// The receipt is spent as soon as the request is handed to the transport, whatever follows: success,
+// failure, cancellation, a deadline, an issuer which never started. The outcome of a cancelled or
+// timed-out attempt is unknown here as it is for a real host (the issuer may have run, may still be
+// running, or may start after the call returned), so the same ticket is never offered again. Only a
+// refusal the harness makes itself before handing anything over leaves the receipt unspent: an input
+// it refuses, a retry hint which is not yet due, an answer for a silent resume, a changed target or
+// lifetime, or a context which had already ended. An issuer must still make a repeated resume of the
+// same pending handle safe, because a real host may deliver one again, with a fresh operation ID. The
+// harness never offers a spent ticket again, and refuses its receipt like any stale one: after a
+// cancellation start a new Issue to run the flow again.
 func (h *Harness) Resume(ctx context.Context, result IssuerResult, a Attempt) (IssuerResult, error) {
 	if err := checkAttempt(ctx, a); err != nil {
 		return IssuerResult{}, err
@@ -405,7 +438,10 @@ func (h *Harness) Resume(ctx context.Context, result IssuerResult, a Attempt) (I
 
 // Renew extends one issued revision. The host handle is unchanged on success;
 // the old receipt cannot address the replacement revision. A pending renewal
-// leaves its old receipt available for Observe or Revoke between attempts.
+// leaves its old receipt available for Observe or Revoke between attempts, and
+// so does a renewal whose outcome is unknown (cancelled or timed out): only the
+// pending ticket it may have produced is spent, as Resume describes. That old receipt may be passed to
+// Renew, Observe or Revoke again.
 func (h *Harness) Renew(ctx context.Context, result IssuerResult, a Attempt) (IssuerResult, error) {
 	if err := checkAttempt(ctx, a); err != nil {
 		return IssuerResult{}, err
@@ -542,21 +578,32 @@ func (h *Harness) issuerGrantLocked(w *providerWork, inputs []credential.Lease, 
 		if at, finite := l.Expiry.ExpiresAt(); finite && !now.Before(at) {
 			return credential.ErrLeaseExpired
 		}
-		if len(l.Handle) == 0 || len(l.Handle) > cw.MaxHandleBytes || len(l.ParentLeases) > cw.MaxParentLeases ||
-			h.refs[string(l.Handle)] != nil || h.blocked(l) {
+		if h.refs[string(l.Handle)] != nil || h.blocked(l) {
 			return credential.ErrAccessRequired
 		}
 	}
 	return nil
 }
 
-// rpcResult is what one issuer RPC produced. dispatched reports whether its
-// frame crossed the authenticated connection: a failure before that spent nothing.
+// liveExpiry is the part of an input's expiry which the host still authorizes against while an attempt
+// runs. An input which had already expired when the attempt was handed over is not judged again: the SDK
+// adapter refuses it when the issuer fetches it. One which expires during the attempt withholds the result.
+func liveExpiry(e credential.Expiry, dispatchedAt time.Time) credential.Expiry {
+	if at, finite := e.ExpiresAt(); finite && !at.After(dispatchedAt) {
+		return credential.Static()
+	}
+	return e
+}
+
+// rpcResult is what one issuer RPC produced. handed reports whether the request was handed to the
+// transport. A failure before that was a refusal the harness made itself, deterministically, and spent
+// nothing. From then on the outcome is unknown whatever the call returned: the issuer may have run, may
+// still be running, or may start after the call returned.
 type rpcResult struct {
-	out        credential.IssueResult
-	answer     []byte
-	inputs     []credential.Lease
-	dispatched bool
+	out    credential.IssueResult
+	answer []byte
+	inputs []credential.Lease
+	handed bool
 }
 
 func (h *Harness) issueRPC(ctx context.Context, w *providerWork, a Attempt) (rpcResult, error) {
@@ -576,7 +623,9 @@ func (h *Harness) issueRPC(ctx context.Context, w *providerWork, a Attempt) (rpc
 	h.mu.Lock()
 	// Snapshot the installed, normalized envelope: an omitted input handle
 	// was minted by installInputs, or repeated from the first attempt. No
-	// material or callback authority is kept.
+	// material or callback authority is kept. Of an expiry only the part the host still authorizes
+	// against is kept (see liveExpiry).
+	dispatchNow := h.Now()
 	inputs := make([]credential.Lease, len(refs))
 	for i, ref := range refs {
 		b := h.refs[string(ref.Ref)]
@@ -586,9 +635,9 @@ func (h *Harness) issueRPC(ctx context.Context, w *providerWork, a Attempt) (rpc
 		}
 		l := &b.current
 		inputs[i] = credential.Lease{Type: l.Type, Issuer: l.Issuer, Handle: l.Handle, Revision: l.Revision,
-			ParentLeases: l.ParentLeases, Expiry: l.Expiry}
+			ParentLeases: l.ParentLeases, Expiry: liveExpiry(l.Expiry, dispatchNow)}
 	}
-	if err = h.issuerGrantLocked(w, inputs, h.Now()); err != nil {
+	if err = h.issuerGrantLocked(w, inputs, dispatchNow); err != nil {
 		h.mu.Unlock()
 		return rpcResult{}, err
 	}
@@ -605,22 +654,28 @@ func (h *Harness) issueRPC(ctx context.Context, w *providerWork, a Attempt) (rpc
 	s.prompts[id] = prompt
 	s.mu.Unlock()
 	h.mu.Unlock()
-	// The plugin's server records the call, and this operation, once it admits the frame.
 	if h.beforeSend != nil {
 		h.beforeSend() // Test barrier; only in-package tests set it.
 	}
+	// The last refusal the harness can make itself: a caller who gave up before the request was handed
+	// over spent nothing. From the next line on the outcome is unknown, whatever the call returns.
+	handed := false
 	var out credential.IssueResult
-	if method == "Issue" {
+	switch {
+	case ctx.Err() != nil:
+		err = credential.ProviderError(ctx.Err())
+	case method == "Issue":
+		handed = true
 		out, err = h.client.Issue(ctx, credential.IssueRequest{IssuerID: w.issuer.ID, CandidateKey: w.candidate,
 			OperationID: id, Target: w.target, MaxTTL: w.maxTTL, Silent: !a.Interactive, Inputs: refs,
 			PendingHandle: w.ticket, ProtectedPromptAnswer: w.answer})
-	} else {
+	default:
+		handed = true
 		op := w.operation(id)
 		op.MaxTTL, op.Silent, op.Inputs = w.maxTTL, !a.Interactive, refs
 		op.PendingHandle, op.ProtectedPromptAnswer = w.ticket, w.answer
 		out, err = h.client.Renew(ctx, op)
 	}
-	dispatched := h.takeReached(id)
 	s.mu.Lock()
 	delete(s.prompts, id)
 	answer := prompt.answer
@@ -633,7 +688,7 @@ func (h *Harness) issueRPC(ctx context.Context, w *providerWork, a Attempt) (rpc
 	}
 	prompt.close()
 	s.mu.Unlock()
-	return rpcResult{out: out, answer: answer, inputs: inputs, dispatched: dispatched}, err
+	return rpcResult{out: out, answer: answer, inputs: inputs, handed: handed}, err
 }
 
 func (h *Harness) issueAttempt(ctx context.Context, w *providerWork, a Attempt) (IssuerResult, error) {
@@ -647,20 +702,22 @@ func (h *Harness) issueAttempt(ctx context.Context, w *providerWork, a Attempt) 
 	defer h.mu.Unlock()
 	h.provider.mu.Lock()
 	defer h.provider.mu.Unlock()
-	if err != nil && !rpc.dispatched {
-		// Refused before the plugin was called: nothing was spent. The continuation, its
-		// sealed answer and its resume budget stay as they were, as for any other pre-dispatch refusal.
+	if err != nil && !rpc.handed {
+		// Refused here, before anything was handed to the transport: nothing was spent. The continuation, its
+		// sealed answer and its resume budget stay as they were, as for any other refusal made before the hand-over.
 		w.resumes = max(w.resumes-1, 0)
 		return IssuerResult{}, h.storeLocked(w, err)
 	}
+	// From here on the request was handed to the transport and its outcome is unknown, whatever the call
+	// returned: the ticket is spent and never restored.
 	now := h.Now()
 	if err == nil {
 		err = h.issuerGrantLocked(w, rpc.inputs, now)
 	}
-	w.clearPending() // Includes the previous challenge, never the caller's storage.
-	if err == nil {
-		w.pinInputs(slices.Sorted(maps.Keys(a.Inputs)), rpc.inputs)
-	}
+	w.clearPending() // Spends the ticket and the previous challenge, never the caller's storage.
+	// The plugin may have been given these inputs, whatever the issuer then did with them (or whether the
+	// call was cancelled): a later attempt may not go back to an earlier revision of any input.
+	w.pinInputs(slices.Sorted(maps.Keys(a.Inputs)), rpc.inputs)
 	receipt, err := h.settleIssuerReplyLocked(w, rpc.out, rpc.answer, rpc.inputs, now, err)
 	if err = h.storeLocked(w, err); err != nil {
 		issued.Material.Wipe()
@@ -733,7 +790,7 @@ func (h *Harness) acceptIssuerLeaseLocked(
 	clear(w.private)
 	w.private, w.renewable = v.IssuerPrivateState, v.Renewable
 	w.active = IssuerResult{Status: credential.StatusActive, Revision: w.active.Revision + 1, seal: new(atomic.Bool)}
-	w.parents = parentDigests(inputs)
+	w.keepAncestry(inputs)
 	w.candidate, w.target = "", nil
 	return nil
 }

@@ -23,14 +23,26 @@ type subscription struct {
 	err     error // protected by h.mu
 }
 
-func (b *binding) notifyLocked() {
+// notifyLocked publishes state to every watcher of b. A watcher whose queue is full ends and must
+// subscribe again for a fresh snapshot.
+func (b *binding) notifyLocked(state credential.Replacement) {
 	for watcher := range b.watchers {
 		select {
-		case watcher.updates <- b.state:
+		case watcher.updates <- state:
 		default:
 			watcher.endLocked(status.Error(codes.ResourceExhausted, ""))
 		}
 	}
+}
+
+// announceLocked publishes b's new state, or holds it until the end of the tick Advance is resolving, so
+// that what a watcher hears depends on where the tick ends and not on the order its parts ran in.
+func (h *Harness) announceLocked(b *binding) {
+	if h.tick != nil {
+		h.tick.held[b] = append(h.tick.held[b], heldNotice{state: b.state, parents: b.current.ParentLeases})
+		return
+	}
+	b.notifyLocked(b.state)
 }
 
 func (s *subscription) endLocked(err error) {

@@ -10,21 +10,33 @@ import (
 
 // admitted is a unary server interceptor on the mounted plugin's primary gRPC server. It runs
 // after the plugin admitted a frame (authenticated bind, strict admission, decoding) and before
-// any author code, so it is the evidence that an operation reached the plugin. The host's intent
-// to send is not: a cancellation can still stop the frame leaving. It records the Call and marks
-// the attempt's operation ID, so a caller can tell an attempt which never arrived (nothing was
-// spent) from one which did, whatever its result. Every refusal before the wire (an undeclared
-// issuer or type, an unsupported renewal or revocation, a schema failure, a lost bind) happens
-// before this interceptor and is never counted. The record is made before the plugin can run, so
-// it precedes any callback the operation makes.
+// any author code, so it is the evidence that an operation reached the plugin: it records the Call
+// there, and exactly there. The host's intent to send is not that evidence, and neither is its call
+// having returned: a frame the host stopped waiting for (a cancelled or timed-out Issue, Renew or
+// Resume) is recorded whenever it arrives, even after that call returned. The issuer may still run for
+// it, as it may behind a real host: the request can reach the plugin, and the issuer can start, after
+// the host stopped waiting; if the frame is still parked when the plugin sees the cancellation, the SDK
+// refuses it at native entry and the issuer does not run. A host cannot tell which, so this record
+// does not decide whether a pending ticket is spent; the host-side rule does (see Harness.Resume).
+// Every refusal before anything left the host (an undeclared issuer or type, an unsupported renewal
+// or revocation, a schema failure, a lost bind, a context which had already ended) happens before
+// this interceptor and is never counted. The record is made before the plugin can run, so it
+// precedes any callback the operation makes.
 func (h *Harness) admitted(
 	ctx context.Context, req any, info *grpc.UnaryServerInfo, next grpc.UnaryHandler,
 ) (any, error) {
 	if call, ok := wireCall(info.FullMethod, req); ok {
+		if hold := h.beforeAdmit.Load(); hold != nil && issuance(info.FullMethod) {
+			(*hold)() // Test barrier; only in-package tests set it.
+		}
 		h.record(call)
-		h.markReached(wireOperation(req))
 	}
 	return next(ctx, req)
+}
+
+// issuance reports whether the method asks an issuer to issue or renew a lease.
+func issuance(method string) bool {
+	return method == pb.CredentialPlugin_Issue_FullMethodName || method == pb.CredentialPlugin_Renew_FullMethodName
 }
 
 // wireCall derives the recorded Call from the admitted request itself, so it
@@ -59,36 +71,4 @@ func wireCall(method string, req any) (Call, bool) {
 		return call, true
 	}
 	return Call{}, false
-}
-
-// wireOperation is the operation ID the Issue or Renew frame carries, if it carries one.
-func wireOperation(req any) string {
-	switch m := req.(type) {
-	case *pb.IssueRequest:
-		return m.GetOperationId()
-	case *pb.LeaseOperation:
-		return m.GetOperationId()
-	}
-	return ""
-}
-
-func (h *Harness) markReached(id string) {
-	if id == "" {
-		return
-	}
-	h.reachedMu.Lock()
-	defer h.reachedMu.Unlock()
-	if h.reached == nil {
-		h.reached = make(map[string]struct{})
-	}
-	h.reached[id] = struct{}{}
-}
-
-// takeReached reports whether the plugin admitted the attempt's frame, and forgets the mark.
-func (h *Harness) takeReached(id string) bool {
-	h.reachedMu.Lock()
-	defer h.reachedMu.Unlock()
-	_, ok := h.reached[id]
-	delete(h.reached, id)
-	return ok
 }

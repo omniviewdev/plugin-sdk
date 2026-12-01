@@ -60,6 +60,9 @@ func TestBindRejectsScriptsTheSDKWouldRefuseLater(t *testing.T) {
 		{"lease as its own parent", map[string][]credential.Lease{"api": {valid(func(l *credential.Lease) {
 			l.Handle, l.ParentLeases = []byte("same"), [][]byte{[]byte("same")}
 		})}}, nil, "the lease itself"},
+		{"unknown revocation class", map[string][]credential.Lease{"api": {valid(func(l *credential.Lease) {
+			l.Revocation = "not-a-class"
+		})}}, nil, "revocation class"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := h.Bind(ctx, tc.slots)
@@ -92,4 +95,16 @@ func TestBindRefusesAHandleWithdrawnEarlier(t *testing.T) {
 	lease.Handle = []byte("fresh-handle")
 	providerOK(t, "bind with a new handle", h.Bind(ctx, map[string][]credential.Lease{"api": {lease}}))
 	expectToken(ctx, t, startSource(ctx, t, h, "api"), providerMarker, 1)
+}
+
+// Only an undefined class is a script error: each of the SDK's three classes binds and delivers.
+func TestBindAcceptsEveryDefinedRevocationClass(t *testing.T) {
+	h := bearerConsumer(t, "api")
+	ctx := providerContext(t)
+	for _, class := range []credential.RevocationClass{credential.TTLBound, credential.Explicit, credential.Verified} {
+		lease := token(providerMarker)
+		lease.Revocation = class
+		providerOK(t, "bind a "+string(class)+" lease", h.Bind(ctx, map[string][]credential.Lease{"api": {lease}}))
+		expectToken(ctx, t, startSource(ctx, t, h, "api"), providerMarker, 1)
+	}
 }
