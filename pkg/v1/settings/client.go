@@ -84,7 +84,8 @@ func (c *Client) CommitSettings(
 
 // CommitOverrides replaces the plugin's whole per-connection table, persisting like CommitSettings. A plugin that
 // cannot hold one is not changed, persist is not called and ErrOverridesUnsupported is returned. A refused table
-// is an InvalidArgument status whose BadRequest detail names its offenders: see settings.OverrideField.
+// is an InvalidArgument status whose BadRequest detail names its offenders: see settings.ConnectionField and
+// settings.OverrideField.
 func (c *Client) CommitOverrides(
 	ctx context.Context, table settings.Overrides, persist settings.OverridesPersistFunc,
 ) (settings.CommitResult, error) {
@@ -92,8 +93,14 @@ func (c *Client) CommitOverrides(
 	if err != nil {
 		return settings.CommitResult{}, err
 	}
-	result, err := commit(ctx, c.client, encoded, decodeOverrides, persist)
-	if status.Code(err) == codes.Unimplemented {
+	var failure error // persist's own error, which is never the plugin's Unimplemented answer
+	result, err := commit(ctx, c.client, encoded, decodeOverrides, func(echo settings.Overrides) error {
+		if persist != nil {
+			failure = persist(echo)
+		}
+		return failure
+	})
+	if failure == nil && status.Code(err) == codes.Unimplemented {
 		return settings.CommitResult{}, ErrOverridesUnsupported
 	}
 	return result, err

@@ -18,6 +18,7 @@ import (
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	settingspb "github.com/omniviewdev/plugin-sdk/proto/v1/settings"
+	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 )
 
 type settingValueWireServer struct {
@@ -123,5 +124,98 @@ func waitForSettingsConnection(t *testing.T, connection *grpc.ClientConn) {
 			return
 		}
 		require.True(t, connection.WaitForStateChange(ctx, state), "settings RPC connection did not become ready")
+	}
+}
+
+// scriptedPlugin answers a commit with one canned reply and records the frames the client sends. gRPC does not
+// promise that the plugin reads a frame sent just before the client cancels, so what the client emits is checked
+// here, on its side of the stream.
+type scriptedPlugin struct {
+	settingspb.SettingsPluginClient
+	answer *settingspb.CommitSettingsResponse
+	err    error
+	frames []string
+}
+
+func (p *scriptedPlugin) CommitSettings(
+	context.Context, ...grpc.CallOption,
+) (settingspb.SettingsPlugin_CommitSettingsClient, error) {
+	return &scriptedStream{plugin: p}, nil
+}
+
+type scriptedStream struct {
+	grpc.ClientStream
+	plugin *scriptedPlugin
+}
+
+func (s *scriptedStream) Send(request *settingspb.CommitSettingsRequest) error {
+	frame := "proposal"
+	if _, ok := request.GetPhase().(*settingspb.CommitSettingsRequest_Persisted); ok {
+		frame = map[bool]string{false: "abort", true: "ack"}[request.GetPersisted()]
+	}
+	s.plugin.frames = append(s.plugin.frames, frame)
+	return nil
+}
+
+func (s *scriptedStream) Recv() (*settingspb.CommitSettingsResponse, error) {
+	return s.plugin.answer, s.plugin.err
+}
+
+func TestClientAbortsWhatItCannotPersistAndMapsOnlyThePluginsUnimplemented(t *testing.T) {
+	good, encodeErr := ConvertInterfaceToAny("x")
+	require.NoError(t, encodeErr)
+	undecodable := &anypb.Any{TypeUrl: "type.googleapis.com/nope", Value: []byte{1}}
+	failure := errors.New("disk unavailable")
+	storage := status.Error(codes.Unimplemented, "the store lacks this operation") // persist's failure, not the plugin's
+	for kind, table := range map[string]bool{"values": false, "table": true} {
+		reply := func(value *anypb.Any) *settingspb.CommitSettingsResponse {
+			echo := &settingspb.SettingsValues{Values: map[string]*anypb.Any{"image": value}}
+			if table {
+				echo = &settingspb.SettingsValues{Overrides: &settingspb.ConnectionOverrides{
+					Connections: map[string]*settingspb.OverrideValues{"c1": {Values: echo.GetValues()}},
+				}}
+			}
+			return &settingspb.CommitSettingsResponse{Phase: &settingspb.CommitSettingsResponse_Prepared{Prepared: echo}}
+		}
+		run := func(plugin *scriptedPlugin, persistErr error) (bool, error) {
+			client, persisted := &Client{client: plugin}, false
+			var err error
+			if table {
+				_, err = client.CommitOverrides(t.Context(), pkgsettings.Overrides{"c1": {"image": "x"}},
+					func(pkgsettings.Overrides) error { persisted = true; return persistErr })
+			} else {
+				_, err = client.CommitSettings(t.Context(), map[string]any{"image": "x"},
+					func(map[string]any) error { persisted = true; return persistErr })
+			}
+			return persisted, err
+		}
+		t.Run(kind, func(t *testing.T) {
+			plugin := &scriptedPlugin{answer: reply(undecodable)}
+			persisted, err := run(plugin, nil)
+			require.Error(t, err)
+			require.False(t, persisted, "an echo that cannot be decoded is not persisted")
+			require.Equal(t, []string{"proposal", "abort"}, plugin.frames)
+
+			plugin = &scriptedPlugin{answer: reply(good)}
+			persisted, err = run(plugin, failure)
+			require.ErrorIs(t, err, failure)
+			require.True(t, persisted)
+			require.Equal(t, []string{"proposal", "abort"}, plugin.frames)
+
+			plugin = &scriptedPlugin{answer: reply(good)}
+			_, err = run(plugin, storage)
+			require.Equal(t, storage, err, "an Unimplemented that persist returned is its failure, unchanged")
+			require.Equal(t, []string{"proposal", "abort"}, plugin.frames)
+
+			plugin = &scriptedPlugin{err: status.Error(codes.Unimplemented, "no such method")}
+			persisted, err = run(plugin, nil)
+			require.False(t, persisted)
+			require.Equal(t, []string{"proposal"}, plugin.frames)
+			if table {
+				require.ErrorIs(t, err, ErrOverridesUnsupported, "the plugin's own Unimplemented is the sentinel")
+			} else {
+				require.Equal(t, codes.Unimplemented, status.Code(err), "only a table commit maps it")
+			}
+		})
 	}
 }
