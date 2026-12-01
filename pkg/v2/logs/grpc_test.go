@@ -290,6 +290,7 @@ type fakeProvider struct {
 	closed   []string
 	closeErr error
 	created  []CreateSessionOptions
+	updated  []string
 }
 
 func (f *fakeProvider) CreateSession(_ *types.PluginContext, opts CreateSessionOptions) (*Session, error) {
@@ -304,6 +305,13 @@ func (f *fakeProvider) CloseSession(_ *types.PluginContext, id string) error {
 	defer f.mu.Unlock()
 	f.closed = append(f.closed, id)
 	return f.closeErr
+}
+
+func (f *fakeProvider) UpdateSelection(_ *types.PluginContext, id string, _ SourceSelection, _ int32) (SelectionResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.updated = append(f.updated, id)
+	return SelectionResult{Revision: 2, Limit: 20}, nil
 }
 
 func okSession(id string) *Session {
@@ -396,13 +404,31 @@ func (repliesWithAField) CreateSession(context.Context, *logsv2pb.CreateSessionR
 	return reply, nil
 }
 
-func TestTheClientAdmitsTheWireOfAReplyBeforeItIsDecoded(t *testing.T) {
+// A plugin newer than its host may add a field to a session; the reply of a create call is read
+// like every other reply, leniently.
+func TestTheClientReadsAReplyThatCarriesAFieldItDoesNotKnow(t *testing.T) {
 	conn := grpcConn(t, func(s *grpc.Server) { logsv2pb.RegisterLogPluginServer(s, repliesWithAField{}) })
-	_, err := NewPluginClient(conn).CreateSession(connectionContext("c1"), CreateSessionOptions{
+	session, err := NewPluginClient(conn).CreateSession(connectionContext("c1"), CreateSessionOptions{
 		Origins: []SourceOrigin{{ResourceKey: "workload", ResourceID: "w"}},
 	})
-	if resourcev2.ErrorCode(err) != "UNSUPPORTED" {
-		t.Fatalf("got %v, want UNSUPPORTED", err)
+	if err != nil || session.ID != "44444444-4444-4444-8444-444444444444" {
+		t.Fatalf("session %+v, err %v", session, err)
+	}
+}
+
+// A host newer than its plugin may set a field that restricts a selection: an update that the
+// plugin cannot read whole is refused, not applied without it.
+func TestAnUpdateRequestWithAFieldThePluginDoesNotKnowIsRefusedAndNotApplied(t *testing.T) {
+	provider := &fakeProvider{}
+	raw, _ := rawClient(t, provider)
+	req := &logsv2pb.UpdateSelectionRequest{SessionId: "s"}
+	req.ProtoReflect().SetUnknown([]byte{0xf8, 0x07, 0x01})
+	_, err := raw.UpdateSelection(context.Background(), req)
+	if got := resourcev2.ErrorCode(resourceplugin.ResourceDomainError(err)); got != "UNSUPPORTED" {
+		t.Fatalf("got %q (%v), want UNSUPPORTED", got, err)
+	}
+	if len(provider.updated) != 0 {
+		t.Fatal("an update the plugin could not read whole was applied")
 	}
 }
 

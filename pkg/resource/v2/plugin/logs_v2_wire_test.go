@@ -23,16 +23,14 @@ func logsV2Create(t *testing.T) []byte {
 	return data
 }
 
-// The create messages of the logs contract v2 have no legacy lane: their wire is admitted
-// whole, in both directions, and nothing else of that contract is.
-func TestTheCreateMessagesOfLogsV2AreStrictRoots(t *testing.T) {
+// The requests that create or change a session have no legacy lane: their wire is admitted
+// whole. What a plugin sends is read leniently, so that a plugin may add a field at any time.
+func TestTheRequestsOfLogsV2AreStrictRootsAndItsRepliesAreNot(t *testing.T) {
 	request := (&logsv2pb.CreateSessionRequest{}).ProtoReflect().Descriptor()
+	update := (&logsv2pb.UpdateSelectionRequest{}).ProtoReflect().Descriptor()
 	reply := (&logsv2pb.CreateSessionResponse{}).ProtoReflect().Descriptor()
 	if err := ValidateWire(logsV2Create(t), request); err != nil {
 		t.Fatalf("a valid request is refused: %v", err)
-	}
-	if err := ValidateWire(nil, reply); err != nil {
-		t.Fatalf("an empty reply is refused: %v", err)
 	}
 
 	// A singular field twice (the limit), and a field the contract lacks.
@@ -45,9 +43,15 @@ func TestTheCreateMessagesOfLogsV2AreStrictRoots(t *testing.T) {
 	if got := resourcev2.ErrorCode(ValidateWire(unknown, request)); got != "UNSUPPORTED" {
 		t.Fatalf("a field the contract lacks: %q", got)
 	}
-	// The other messages of the contract keep the generated decoding.
-	other := (&logsv2pb.UpdateSelectionRequest{}).ProtoReflect().Descriptor()
-	if strictRoot(other) {
-		t.Fatal("the update request is a strict root")
+	// The update request is strict too: a field that restricts the selection must not be dropped.
+	if !strictRoot(update) {
+		t.Fatal("the update request is not a strict root")
+	}
+	if got := resourcev2.ErrorCode(ValidateWire(unknown, update)); got != "UNSUPPORTED" {
+		t.Fatalf("a field the contract lacks in an update: %q", got)
+	}
+	// A reply is not: a plugin newer than its host may add a field to a session.
+	if strictRoot(reply) {
+		t.Fatal("the create reply is a strict root")
 	}
 }
