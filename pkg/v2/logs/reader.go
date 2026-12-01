@@ -326,7 +326,8 @@ func (s *scheduler) restart(e *entry) {
 	e.restartReason = ""
 	s.systemLine(e, LogLevelWarn, text)
 	s.setState(e, StateConnecting)
-	s.startReader(e)
+	e.queued = true
+	s.startQueue = append(s.startQueue, e)
 }
 
 // stopReaders tells every reader to stop.

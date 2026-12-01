@@ -21,10 +21,29 @@ const (
 	StableAfter = 30 * time.Second
 )
 
-// startBucket limits the openings of a session.
-type startBucket struct{}
+// startBucket limits the openings of a session to StartBurst at once and then one every
+// StartInterval: the generic cell rate algorithm, with the time at which the bucket would be
+// empty as its only state.
+type startBucket struct{ empty time.Time }
 
 func newStartBucket() startBucket { return startBucket{} }
+
+// allow spends a start if one is available.
+func (b *startBucket) allow(now time.Time) bool {
+	if b.empty.Before(now) {
+		b.empty = now
+	}
+	if b.empty.Sub(now) > (StartBurst-1)*StartInterval {
+		return false
+	}
+	b.empty = b.empty.Add(StartInterval)
+	return true
+}
+
+// nextAt is when the next start is allowed.
+func (b *startBucket) nextAt() time.Time {
+	return b.empty.Add(-(StartBurst - 1) * StartInterval)
+}
 
 // active counts the sources that hold a slot and are not being stopped.
 func (s *scheduler) active() int { return len(s.holders) - s.stoppingN }
@@ -144,9 +163,14 @@ func (s *scheduler) release(e *entry) {
 	s.stopSlot(e)
 }
 
-// drainStarts opens the sources that were given a slot, the one that streams first before the others.
+// drainStarts opens the sources that were given a slot, the one that streams first before the
+// others, as far as the start rate allows.
 func (s *scheduler) drainStarts() {
+	now := s.clock.Now()
 	for len(s.startQueue) > 0 {
+		if !s.bucket.allow(now) {
+			return
+		}
 		best := 0
 		for i, e := range s.startQueue {
 			if e.before(s.startQueue[best]) {
@@ -160,10 +184,14 @@ func (s *scheduler) drainStarts() {
 	}
 }
 
-// slotDeadline is when the next source that reconnects is due.
+// slotDeadline is when the next source that reconnects is due, or the next start is allowed
+// for the sources that wait for one.
 func (s *scheduler) slotDeadline() (time.Time, bool) {
 	var at time.Time
 	have := false
+	if len(s.startQueue) > 0 {
+		at, have = s.bucket.nextAt(), true
+	}
 	for e := range s.holders {
 		if e.state == StateReconnecting && !e.retryAt.IsZero() && (!have || e.retryAt.Before(at)) {
 			at, have = e.retryAt, true
@@ -172,7 +200,7 @@ func (s *scheduler) slotDeadline() (time.Time, bool) {
 	return at, have
 }
 
-// onSlotTimer opens again the sources whose backoff is over.
+// onSlotTimer queues the sources whose backoff is over for a start, and starts what the rate allows.
 func (s *scheduler) onSlotTimer(now time.Time) {
 	var due []*entry
 	for e := range s.holders {
@@ -186,6 +214,8 @@ func (s *scheduler) onSlotTimer(now time.Time) {
 	for _, e := range due {
 		e.retryAt = time.Time{}
 		s.setState(e, StateConnecting)
-		s.startReader(e)
+		e.queued = true
+		s.startQueue = append(s.startQueue, e)
 	}
+	s.drainStarts()
 }
