@@ -177,7 +177,9 @@ func TestRefusedTableNamesTheFirstOffendersInOrderAndNoValues(t *testing.T) {
 	for i := range 20 {
 		table[fmt.Sprintf("c%02d", 19-i)] = map[string]any{"plain": "secret-value"}
 	}
-	table["c05"]["nope"] = "secret-value"
+	// c14 holds the 16th offender and a 17th, which is not named; the invalid IDs sort after every named one.
+	table["c05"]["nope"], table["c14"]["nope"] = "secret-value", "secret-value"
+	table["z\n"], table["z\r"] = nil, nil
 	_, err := p.CommitOverrides(t.Context(), table, nil)
 	var invalid *ValidationError
 	require.ErrorAs(t, err, &invalid)
@@ -187,7 +189,7 @@ func TestRefusedTableNamesTheFirstOffendersInOrderAndNoValues(t *testing.T) {
 	}
 	for _, entry := range []string{
 		"c00/plain", "c01/plain", "c02/plain", "c03/plain", "c04/plain", "c05/nope", "c05/plain", "c06/plain",
-		"c07/plain", "c08/plain", "c09/plain", "c10/plain", "c11/plain", "c12/plain", "c13/plain", "c14/plain",
+		"c07/plain", "c08/plain", "c09/plain", "c10/plain", "c11/plain", "c12/plain", "c13/plain", "c14/nope",
 	} {
 		conn, setting, _ := strings.Cut(entry, "/")
 		want = append(want, OverrideField(conn, setting))
@@ -237,6 +239,13 @@ func TestPersistReceivesACopyOfTheTable(t *testing.T) {
 	blob, _ := ForConnection(p, "c1").GetSettingValue("blob")
 	assert.Equal(t, 3, count)
 	assert.Equal(t, map[string]any{"k": "v"}, blob, "what persist did to its table did not reach the published one")
+}
+
+func TestOverrideFieldIsAQuotedPathIntoTheTable(t *testing.T) {
+	assert.Equal(t, `overrides.connections["c1"]`, OverrideField("c1", ""))
+	assert.Equal(t, `overrides.connections["c1"].values["image"]`, OverrideField("c1", "image"))
+	assert.Equal(t, `overrides.connections["a].values[\"b"].values["x\"y"]`, OverrideField(`a].values["b`, `x"y`),
+		"keys are quoted, so no key can pass for part of the path")
 }
 
 func as[T any](t *testing.T, v any) T {

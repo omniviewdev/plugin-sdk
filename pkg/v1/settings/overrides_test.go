@@ -20,6 +20,8 @@ import (
 	"google.golang.org/protobuf/types/dynamicpb"
 	"google.golang.org/protobuf/types/known/anypb"
 
+	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/log/logtest"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/settings"
 	settingspb "github.com/omniviewdev/plugin-sdk/proto/v1/settings"
 	base "github.com/omniviewdev/plugin-sdk/settings"
@@ -86,6 +88,7 @@ func TestCommitOverridesRefusesAWholeTableBeforePersisting(t *testing.T) {
 		"not overridable": {"c1": {"image": "new"}, "c2": {"plain": "x"}},
 		"unknown setting": {"c1": {"image": "new"}, "c2": {"nope": "x"}},
 		"wrong type":      {"c1": {"image": "new"}, "c2": {"count": "x"}},
+		"empty ID":        {"c1": {"image": "new"}, "": {}},
 		"long connection": {"c1": {"image": "new"}, strings.Repeat("c", base.MaxConnectionIDBytes+1): {"image": "x"}},
 		"too large":       {"c1": {"image": strings.Repeat("x", base.MaxOverridesBytes)}},
 		"too many":        tooMany,
@@ -324,6 +327,26 @@ func TestOverLimitTablesAreRefusedBeforeAnyValueIsDecoded(t *testing.T) {
 			require.Contains(t, status.Convert(err).Message(), tc.reason)
 		})
 	}
+}
+
+func TestRefusedTableLogsItsConnectionCount(t *testing.T) {
+	sink, previous := &logtest.RecordingSink{}, logging.Default()
+	logging.SetDefault(logging.New(logging.Config{
+		Backend: logging.NewSinkBackend(sink), Level: logging.NewLevelController(logging.LevelDebug),
+	}))
+	t.Cleanup(func() { logging.SetDefault(previous) })
+	client, _ := commitClient(t, &settings.SettingsPluginServer{Impl: settings.NewProviderWrapper(overridable())})
+	_, err := client.CommitOverrides(t.Context(), base.Overrides{"c1": {"nope": "x"}, "c2": {"nope": "x"}}, nil)
+	require.Equal(t, codes.InvalidArgument, status.Code(err))
+	var logged []map[string]any
+	for _, record := range sink.Records() {
+		if record.Message == "settings commit rejected" {
+			logged = append(logged, record.ToMap())
+		}
+	}
+	require.Len(t, logged, 1)
+	require.EqualValues(t, 2, logged[0]["connection_count"])
+	require.NotContains(t, logged[0], "value_count")
 }
 
 // lossyPlugin runs the real server but loses the host's acknowledgement or the plugin's result.
