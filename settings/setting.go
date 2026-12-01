@@ -46,7 +46,7 @@ type Setting struct {
 }
 
 // Overridable is the flag, except that Sensitive, Password and RequiresRestart settings never qualify.
-func (s *Setting) Overridable() bool {
+func (s Setting) Overridable() bool {
 	return s.ConnectionOverridable && !s.Sensitive && s.Type != Password && !s.RequiresRestart
 }
 
@@ -157,8 +157,9 @@ func (s *Setting) ResetValue() {
 	s.Value = CloneValue(s.Default)
 }
 
-// NormalizeValue converts supported JSON and typed values to the setting's canonical shape.
-// It does not invoke custom validation or mutate the setting. The result shares no map or slice with value.
+// NormalizeValue converts supported JSON and typed values to the setting's canonical shape. It does not invoke
+// custom validation or mutate the setting. Maps and slices of value, however nested in maps, slices and
+// interfaces, are copied; a pointer, and what a struct or array holds, is shared with value.
 func (s *Setting) NormalizeValue(value any) (any, error) {
 	schema := s.Default
 	if schema == nil {
