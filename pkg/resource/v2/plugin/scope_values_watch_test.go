@@ -188,8 +188,8 @@ func TestScopeValuesWatchDeliversEachChangeToTheHost(t *testing.T) {
 		awaitEvent(t, run.signals, "signal for a change")
 	}
 	run.cancel()
-	if got := testErrorClass(run.wait(t)); got != "CANCELLED" {
-		t.Fatalf("watch ended with %s", got)
+	if err := run.wait(t); !errors.Is(err, context.Canceled) {
+		t.Fatalf("watch ended with %v (class %s), want its caller's cancellation", err, resourcev2.ErrorCode(err))
 	}
 }
 
@@ -252,12 +252,43 @@ func TestScopeValuesWatchCancelStopsTheStreamAndTheProvider(t *testing.T) {
 	run := startScopeWatch(t, c, route, "zones")
 	awaitEvent(t, p.opened, "open watch")
 	run.cancel()
-	if got := testErrorClass(run.wait(t)); got != "CANCELLED" {
-		t.Fatalf("watch ended with %s", got)
+	if err := run.wait(t); !errors.Is(err, context.Canceled) {
+		t.Fatalf("watch ended with %v (class %s), want its caller's cancellation", err, resourcev2.ErrorCode(err))
 	}
 	awaitEvent(t, p.joined, "provider returning")
 	if got := testErrorClass(awaitEvent(t, hooks.returned, "watch handler returning")); got != "CANCELLED" {
 		t.Fatalf("handler ended with %s", got)
+	}
+}
+
+// A watch that ends because its caller's context did reports that context's error,
+// as ScopeValuesWatcher promises and Client.Features does, and not the transport's
+// status for it, which no caller can match with errors.Is.
+func TestScopeValuesWatchReportsTheCallersOwnContextError(t *testing.T) {
+	p := newScopeWatchProvider()
+	c, route := scopeWatchPair(t, p, newScopeWatchHooks())
+	accepted := acceptedCatalogContext(context.Background(), t, c, route)
+	watch := func(ctx context.Context, t *testing.T) error {
+		return c.WatchScopeValues(ctx, route, "zones", func() { t.Error("a watch that never opened signalled") })
+	}
+	t.Run("cancelled before it opens", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(accepted)
+		cancel()
+		err := watch(ctx, t)
+		if !errors.Is(err, context.Canceled) || resourcev2.ErrorCode(err) != "CANCELLED" {
+			t.Fatalf("watch ended with %v (class %s)", err, resourcev2.ErrorCode(err))
+		}
+	})
+	t.Run("past its deadline before it opens", func(t *testing.T) {
+		ctx, cancel := context.WithDeadline(accepted, time.Now().Add(-time.Second))
+		defer cancel()
+		err := watch(ctx, t)
+		if !errors.Is(err, context.DeadlineExceeded) || resourcev2.ErrorCode(err) != "TIMEOUT" {
+			t.Fatalf("watch ended with %v (class %s)", err, resourcev2.ErrorCode(err))
+		}
+	})
+	if p.starts.Load() != 0 {
+		t.Fatal("a watch whose context had ended reached the provider")
 	}
 }
 
@@ -404,24 +435,6 @@ func TestScopeValuesWatchIsNegotiatedOnlyWhenImplemented(t *testing.T) {
 	}
 }
 
-// legacyValidateFeatures is resourcev2.ValidateFeatures as every SDK up to
-// v0.26.0 ships it, and the reader of a host built on one: it refuses a trait it
-// does not know, and a host that cannot validate what a plugin advertises does
-// not start the plugin.
-func legacyValidateFeatures(f resourcev2.FeatureSet) error {
-	known := []resourcev2.Feature{
-		"connections", "connectionReadiness", "connectionBrowser", "connectionOverlay", "scopeValues",
-		"presentation", "schemaResolver", "schemaDocuments", "relationships", "health", "actionCatalog",
-		"streamingActions", "sourceSessions", "bestEffortUpdates", "connectionMetadata",
-	}
-	for _, trait := range f.Traits {
-		if !slices.Contains(known, trait) {
-			return resourcev2.NewError("UNSUPPORTED", "unknown ancillary feature")
-		}
-	}
-	return nil
-}
-
 // rawFeatures is the Features call of a host that does not use this package's
 // Client: it announces exactly the metadata it is given.
 func rawFeatures(t *testing.T, conn grpc.ClientConnInterface, announced ...string) []resourcev2.Feature {
@@ -479,6 +492,13 @@ func TestScopeValuesWatchTraitReachesOnlyAHostThatAnnouncedIt(t *testing.T) {
 	}
 }
 
+// announcementOf is an announcement of the watch trait that is exactly size bytes
+// long, as a host that pads its announcement with names this plugin does not know.
+func announcementOf(size int) string {
+	const name = ",scopeValuesWatch"
+	return strings.Repeat("x", size-len(name)) + name
+}
+
 func TestFeatureAnnouncementIsReadLeniently(t *testing.T) {
 	s := grpc.NewServer()
 	RegisterServer(s, newScopeWatchProvider())
@@ -496,6 +516,8 @@ func TestFeatureAnnouncementIsReadLeniently(t *testing.T) {
 		{"on a second header", []string{"futureTrait", "scopeValuesWatch"}, true},
 		{"another case", []string{"SCOPEVALUESWATCH"}, false},
 		{"far too long", []string{strings.Repeat("x", 64<<10) + ",scopeValuesWatch"}, false},
+		{"at the documented cap of 1024 bytes", []string{announcementOf(1024)}, true},
+		{"a byte over the cap", []string{announcementOf(1025)}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := rawFeatures(t, conn, tc.announced...)
