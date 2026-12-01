@@ -107,6 +107,22 @@ func strictUtilityRoot(d protoreflect.MessageDescriptor) bool {
 	return false
 }
 
+// logsV2Package is the log contract that has no legacy lane. Its create request carries
+// resource bodies, a route and a selection, and its reply a session: both are admitted whole,
+// before generated decoding, by every codec in the process.
+const logsV2Package = "omniview.sdk.logs.v2"
+
+func strictLogsV2Root(d protoreflect.MessageDescriptor) bool {
+	if d.ParentFile().Package() != logsV2Package {
+		return false
+	}
+	switch d.Name() {
+	case "CreateSessionRequest", "CreateSessionResponse":
+		return true
+	}
+	return false
+}
+
 func legacyUtilityRequest(d protoreflect.MessageDescriptor) bool {
 	if !utilityPackage(d) {
 		return false
