@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // Rule 9.
@@ -243,5 +245,37 @@ func TestASourceThatStartsAfterTheStartWritesNoLineOfItsOwn(t *testing.T) {
 	}
 	if got := r.rec.texts("a"); len(got) != 1 {
 		t.Fatalf("a's lines %q", got)
+	}
+}
+
+// A system line is placed by the viewer with the lines of its source: it carries the time the
+// SDK wrote it, on the session's clock.
+func TestEverySystemLineCarriesTheTimeItWasWritten(t *testing.T) {
+	r := newRig(t, []LogSource{src("a", 1), src("f", 2)})
+	r.kind.onOpen = failing(resourcev2.NewError("NOT_FOUND", "Gone."), "f")
+	r.clock.Advance(90 * time.Minute) // not the starting time of the fake clock
+	failedAt := r.clock.Now().UnixMicro()
+	r.start()
+	r.waitState("f", StateFailed)
+	first := r.waitStreams("a", 1)
+	r.deliver("a", first, lineAt(1, 0, "one"))
+	second := r.breakAndReconnect("a", first, 2)
+	resumedAt := r.clock.Now().UnixMicro()
+	r.deliver("a", second, lineAt(2, 0, "two"))
+	r.waitLines("f", 1)
+
+	want := map[string]int64{"f": failedAt, "a": resumedAt}
+	system := 0
+	for _, l := range r.rec.allLines() {
+		if l.Origin != LogLineOriginSystem {
+			continue
+		}
+		system++
+		if l.TS != want[l.Ref.ID] {
+			t.Errorf("system line %q of %s is stamped %d, want %d", l.Text, l.Ref.ID, l.TS, want[l.Ref.ID])
+		}
+	}
+	if system != 2 {
+		t.Fatalf("%d system lines, want the failure of f and the resumption of a", system)
 	}
 }
