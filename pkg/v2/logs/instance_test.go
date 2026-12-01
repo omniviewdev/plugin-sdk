@@ -1,0 +1,135 @@
+package logsv2
+
+import (
+	"io"
+	"strings"
+	"testing"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
+)
+
+// Rule 6.
+
+func TestASourceWithoutAnInstanceIsPendingAndTakesNoSlot(t *testing.T) {
+	r := newRig(t, []LogSource{src("p", 1, withInstance("")), src("a", 2)})
+	r.start(withLimit(1))
+	r.waitState("a", StateStreaming)
+	if r.state("p") != StatePending || len(r.kind.opened("p")) != 0 {
+		t.Fatalf("p is %v after %d openings", r.state("p"), len(r.kind.opened("p")))
+	}
+	if sum := r.summary(); sum.Pending != 1 || sum.Streaming != 1 {
+		t.Fatalf("summary %+v", sum)
+	}
+	// An instance makes it openable: it waits for a slot like any source.
+	r.update(src("p", 1, withInstance("i-1")))
+	if r.state("p") != StateWaiting {
+		t.Fatalf("p is %v, want waiting", r.state("p"))
+	}
+	r.kind.stream("a", 0).End(nil)
+	r.waitState("p", StateStreaming)
+}
+
+func TestASourceThatIsNotReadyWhenOpenedIsPendingAndTakesNoSlot(t *testing.T) {
+	r := newRig(t, []LogSource{src("s", 1), src("w", 2)})
+	r.kind.onOpen = func(_ *types.PluginContext, req OpenRequest, attempt int) (io.ReadCloser, error) {
+		if req.Ref.ID == "s" && attempt == 0 {
+			return nil, ErrSourceNotReady
+		}
+		return nil, nil
+	}
+	r.start(withLimit(1))
+	// s gives its slot back, and no failure is counted against it.
+	r.waitState("s", StatePending)
+	r.waitState("w", StateStreaming)
+	if sum := r.summary(); sum.Failed != 0 || sum.Pending != 1 {
+		t.Fatalf("summary %+v", sum)
+	}
+	// Another description of the source asks for another try.
+	r.kind.stream("w", 0).End(nil)
+	r.waitState("w", StateEnded)
+	r.update(src("s", 1))
+	r.waitState("s", StateStreaming)
+	if len(r.kind.opened("s")) != 2 {
+		t.Fatalf("s was opened %d times, want 2", len(r.kind.opened("s")))
+	}
+}
+
+func TestANewInstanceOpensAnEndedSourceFromItsStart(t *testing.T) {
+	r := newRig(t, []LogSource{src("s", 1)})
+	r.start()
+	r.waitState("s", StateStreaming)
+	first := r.waitStreams("s", 1)
+	first.Feed(timestamped(1, 0, "old"))
+	r.waitPending(1)
+	first.End(nil)
+	r.waitState("s", StateEnded)
+
+	// The same instance with another label does not open it again.
+	relabelled := src("s", 1)
+	relabelled.Label = "renamed"
+	r.update(relabelled)
+	r.sync()
+	if len(r.kind.opened("s")) != 1 || r.state("s") != StateEnded {
+		t.Fatalf("an update that kept the instance reopened the source: %d openings, %v", len(r.kind.opened("s")), r.state("s"))
+	}
+
+	r.update(src("s", 1, withInstance("i-v2")))
+	r.waitOpens("s", 2)
+	second := r.kind.opened("s")[1]
+	if second.Source.Instance != "i-v2" || second.Resume != nil || second.TailLines != 0 {
+		t.Fatalf("second opening %+v: a new instance opens from its start", second)
+	}
+	r.waitState("s", StateStreaming)
+}
+
+func TestANewInstanceOfAStreamingSourceWaitsForItsReaderThenOpensAfterASystemLine(t *testing.T) {
+	r := newRig(t, []LogSource{src("s", 1), src("w", 2)})
+	r.start(withLimit(1))
+	r.waitState("s", StateStreaming)
+	old := r.waitStreams("s", 1)
+	old.Feed(timestamped(1, 0, "from the old instance"))
+	r.waitPending(1)
+
+	r.send(SourceEvent{Type: SourceUpdated, Source: src("s", 1, withInstance("i-v2")), Reason: "OOMKilled, exit code 137"})
+	r.sync()
+	if len(r.kind.opened("s")) != 1 || old.Closed() {
+		t.Fatal("the new instance did not wait for the current reader to finish")
+	}
+
+	old.End(nil)
+	r.waitOpens("s", 2)
+	second := r.kind.opened("s")[1]
+	if second.Source.Instance != "i-v2" || second.Resume != nil || second.TailLines != 0 {
+		t.Fatalf("second opening %+v: a new instance opens from its start", second)
+	}
+	if len(r.kind.opened("w")) != 0 {
+		t.Fatal("the restart gave up the slot of the source")
+	}
+	next := r.waitStreams("s", 2)
+	next.Feed(timestamped(2, 0, "from the new instance"))
+	r.waitPending(2)
+	r.advance(BatchDelay)
+	r.waitLines("s", 3)
+
+	lines := r.rec.allLines()
+	var s []recLine
+	for _, l := range lines {
+		if l.Ref.ID == "s" {
+			s = append(s, l)
+		}
+	}
+	if len(s) != 3 {
+		t.Fatalf("lines %+v", s)
+	}
+	marker := s[1]
+	if marker.Origin != LogLineOriginSystem || !strings.Contains(marker.Text, "OOMKilled, exit code 137") ||
+		!strings.Contains(marker.Text, "restarted") {
+		t.Errorf("marker %+v", marker)
+	}
+	if s[0].N == s[1].N || s[1].N != s[2].N {
+		t.Errorf("n of the old line %d, of the marker %d, of the new line %d: a new instance has a new n", s[0].N, s[1].N, s[2].N)
+	}
+	if s[0].Text != "from the old instance" || s[2].Text != "from the new instance" || s[2].Origin != LogLineOriginCurrent {
+		t.Errorf("lines %+v", s)
+	}
+}
