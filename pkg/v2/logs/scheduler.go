@@ -731,11 +731,13 @@ func (s *scheduler) popFrame() {
 	}
 }
 
-// systemLine writes a lifecycle marker for a source in the order of its lines.
+// systemLine writes a lifecycle marker for a source in the order of its lines. It carries the
+// time it was written, on the session's clock, so that a viewer can place it.
 func (s *scheduler) systemLine(e *entry, level LogLevel, text string) {
+	now := s.clock.Now()
 	s.addLine(e, s.numberFor(e), LogLine{
-		Content: []byte(text), Level: level, Origin: LogLineOriginSystem,
-	}, false, s.clock.Now())
+		TimestampMicros: now.UnixMicro(), Content: []byte(text), Level: level, Origin: LogLineOriginSystem,
+	}, false, now)
 }
 
 // addLine appends a line of a source to the batch, describing the source's n when this is
