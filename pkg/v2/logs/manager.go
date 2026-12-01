@@ -68,6 +68,13 @@ type Manager struct {
 	out      chan StreamOutput
 	stream   *outputStream // the stream that carries the output, nil when none is open
 
+	// late holds the ended frames of the sessions whose consumer did not take them within the
+	// grace of the end. The stream sends them as the consumer comes back; lateWake tells it there
+	// is one.
+	lateMu   sync.Mutex
+	late     []StreamOutput
+	lateWake chan struct{}
+
 	// running counts the sessions that were admitted and have not finished, started under mu
 	// with the check of closed, so that Close and Wait cannot miss a session or race one.
 	running producers.Group
@@ -85,8 +92,9 @@ type session struct {
 // outputStream is the stream that carries the output of every session; a manager has at most one.
 type outputStream struct {
 	ctx context.Context
-	// ended is set, under the manager's lock, by whoever ends the stream first.
+	// ended is set, under the manager's lock, by whoever ends the stream first; done is closed then.
 	ended bool
+	done  chan struct{}
 }
 
 // NewManager checks the configuration and returns a manager.
@@ -115,6 +123,7 @@ func NewManager(cfg ManagerConfig) (*Manager, error) {
 		jitter:    jitter,
 		sessions:  make(map[string]*session),
 		out:       make(chan StreamOutput, streamOutputBuffer),
+		lateWake:  make(chan struct{}, 1),
 	}, nil
 }
 
@@ -522,10 +531,11 @@ func (m *Manager) Stream(ctx context.Context, in <-chan StreamInput) (<-chan Str
 		}
 		m.endStreamLocked(open) // its context ended, and its input loop has not noticed yet
 	}
-	st := &outputStream{ctx: ctx}
+	st := &outputStream{ctx: ctx, done: make(chan struct{})}
 	m.stream = st
 	m.mu.Unlock()
 	go m.handleInput(st, in)
+	go m.forwardLate(st)
 	return m.out, nil
 }
 
@@ -559,6 +569,7 @@ func (m *Manager) endStreamLocked(st *outputStream) {
 		return
 	}
 	st.ended = true
+	close(st.done)
 	if m.stream == st {
 		m.stream = nil
 	}
@@ -566,6 +577,57 @@ func (m *Manager) endStreamLocked(st *outputStream) {
 		s.sched.cancel(errStreamClosed)
 		delete(m.sessions, id)
 	}
+	// Nobody reads what a session could not deliver any more.
+	m.lateMu.Lock()
+	m.late = nil
+	m.lateMu.Unlock()
+}
+
+// deliverLate takes the end of a session that its consumer was too slow to take. The scheduler
+// of a session that ends gives the consumer a grace to take what is queued, and cannot wait
+// beyond it: the connection the session ran on is released when it returns. The frame that says
+// how the session ended must reach the consumer all the same, so the stream sends it, in the order
+// the sessions ended, when the consumer reads. There is at most one for each session.
+func (m *Manager) deliverLate(f StreamOutput) {
+	m.lateMu.Lock()
+	m.late = append(m.late, f)
+	m.lateMu.Unlock()
+	select {
+	case m.lateWake <- struct{}{}:
+	default:
+	}
+}
+
+// forwardLate sends the late ended frames to the output for as long as the stream lasts.
+func (m *Manager) forwardLate(st *outputStream) {
+	for {
+		f, ok := m.nextLate()
+		if !ok {
+			select {
+			case <-m.lateWake:
+				continue
+			case <-st.done:
+				return
+			}
+		}
+		select {
+		case m.out <- f:
+		case <-st.done:
+			return
+		}
+	}
+}
+
+func (m *Manager) nextLate() (StreamOutput, bool) {
+	m.lateMu.Lock()
+	defer m.lateMu.Unlock()
+	if len(m.late) == 0 {
+		return StreamOutput{}, false
+	}
+	f := m.late[0]
+	m.late[0] = StreamOutput{}
+	m.late = m.late[1:]
+	return f, true
 }
 
 // Wait stops the manager from taking sessions and blocks until the sessions it holds have

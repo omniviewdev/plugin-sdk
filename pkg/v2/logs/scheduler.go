@@ -994,6 +994,12 @@ func (s *scheduler) drainOnEnd() {
 		case out <- head:
 			s.popFrame()
 		case <-grace:
+			// The consumer did not take what is queued in time. The lines and the events are
+			// dropped; the end is not, because it is the only message that says how the session
+			// ended. A session that ended with its stream has no consumer left to tell.
+			if !errors.Is(context.Cause(s.ctx), errStreamClosed) {
+				s.m.deliverLate(StreamOutput{SessionID: s.id, Event: &ended})
+			}
 			return
 		}
 	}
