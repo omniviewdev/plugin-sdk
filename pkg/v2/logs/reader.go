@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"runtime/debug"
 	"time"
 	"unicode/utf8"
 
@@ -64,6 +66,10 @@ const (
 // errResumeCut is what a reader returns when the stream of a resume did not reach the point
 // where the source stopped within the bounds of a resume.
 var errResumeCut = errors.New("resume cut")
+
+// errPanicked is what a reader returns when the plugin's code panicked: the source fails for
+// good, with a message that says nothing of the panic.
+var errPanicked = resourceError("INTERNAL", "The log source failed unexpectedly.")
 
 // skipper drops the lines of a resumed stream that came before the resume point: the lines
 // before After, and the first SkipAt lines at After, the ones that were delivered already.
@@ -213,8 +219,30 @@ func (s *scheduler) post(m any) bool {
 func (s *scheduler) runReader(r *reader) {
 	defer s.wg.Done()
 	defer r.cancel()
-	err := s.readSource(r)
-	s.post(msgDone{r: r, err: err})
+	s.post(msgDone{r: r, err: s.guardedRead(r)})
+}
+
+// guardedRead reads a source, and turns a panic of the plugin's code into errPanicked: the
+// panic and its stack are logged, and never reach the host or end the plugin.
+func (s *scheduler) guardedRead(r *reader) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			s.log.Errorw(s.ctx, "a log source panicked", "source_id", r.e.ref.ID, "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
+			err = errPanicked
+		}
+	}()
+	return s.readSource(r)
+}
+
+// closeStream closes a source's stream. A panic in the plugin's Close is logged and no more:
+// the stream is closed as far as the SDK can tell.
+func (s *scheduler) closeStream(r *reader, rc io.Closer) {
+	defer func() {
+		if p := recover(); p != nil {
+			s.log.Errorw(s.ctx, "the close of a log stream panicked", "source_id", r.e.ref.ID, "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
+		}
+	}()
+	_ = rc.Close()
 }
 
 // readSource opens the source's stream and reads it to its end. A nil error is the end of the stream.
@@ -235,22 +263,23 @@ func (s *scheduler) readSource(r *reader) error {
 		return resourceError("INTERNAL", "A source returned no stream.")
 	}
 	if !s.post(msgOpened{r: r, caughtUp: r.replay.empty()}) {
-		_ = rc.Close()
+		s.closeStream(r, rc)
 		return r.ctx.Err()
 	}
 	// Closing the stream interrupts a blocked read when the reader is stopped.
 	closed := make(chan struct{})
 	stop := context.AfterFunc(r.ctx, func() {
-		_ = rc.Close()
-		close(closed)
+		defer close(closed)
+		s.closeStream(r, rc)
 	})
-	err = s.consume(r, rc)
-	if !stop() {
-		<-closed
-	} else {
-		_ = rc.Close()
-	}
-	return err
+	defer func() {
+		if !stop() {
+			<-closed
+		} else {
+			s.closeStream(r, rc)
+		}
+	}()
+	return s.consume(r, rc)
 }
 
 // countReplay asks the source's kind how many of the first lines of the stream it is about to
@@ -461,6 +490,9 @@ func (s *scheduler) onDone(m msgDone) {
 		// Rule 6: a source without an instance is pending and holds no slot, whatever its stream did.
 		s.freeSlot(e)
 		s.setState(e, StatePending)
+	case errors.Is(m.err, errPanicked):
+		// The plugin's code panicked: the source fails for good.
+		s.failSource(e, "INTERNAL", m.err)
 	case errors.Is(m.err, errResumeCut):
 		// The stream did not reach where the source stopped: it opens with its tail.
 		e.tailNext = true

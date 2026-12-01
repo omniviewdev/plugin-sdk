@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"math/rand/v2"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"time"
@@ -293,7 +294,7 @@ func (m *Manager) startSession(pluginctx *types.PluginContext, opts CreateSessio
 	logger := m.log.With(logging.String("session_id", sessionID), logging.String("resource_key", origin.ResourceKey))
 	pctx.Logger = logger
 
-	listed, err := resource.Resolve(&pctx, ResolveRequest{Origin: origin, Watch: opts.Options.Follow})
+	listed, err := m.resolve(resource, &pctx, logger, ResolveRequest{Origin: origin, Watch: opts.Options.Follow})
 	if err != nil {
 		cancel(err)
 		return nil, nil, err
@@ -554,4 +555,18 @@ func (m *Manager) Close() {
 // closedError is what a start gets from a manager that has been closed, or has begun to wait.
 func closedError() error {
 	return resourceError("CONNECTION_ERROR", "Log manager is closed.")
+}
+
+// resolve calls the plugin's resolver. A panic in it is an INTERNAL error of the creation, with
+// the panic and its stack in the log: it never ends the plugin.
+func (m *Manager) resolve(
+	resource LogResource, pctx *types.PluginContext, logger logging.Logger, req ResolveRequest,
+) (result *ResolveResult, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			logger.Errorw(pctx.Context, "a log resolver panicked", "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
+			result, err = nil, resourceError("INTERNAL", "The log resolver failed unexpectedly.")
+		}
+	}()
+	return resource.Resolve(pctx, req)
 }

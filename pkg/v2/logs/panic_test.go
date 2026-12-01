@@ -30,8 +30,8 @@ func (c closePanics) Close() error {
 }
 
 // failedWithAFixedMessage checks that a source failed for good, with the class INTERNAL and a
-// message that says nothing of the panic.
-func failedWithAFixedMessage(t *testing.T, r *rig, id string) {
+// message that says nothing of the panic, and that it was opened opens times and no more.
+func failedWithAFixedMessage(t *testing.T, r *rig, id string, opens int) {
 	t.Helper()
 	r.waitState(id, StateFailed)
 	info := r.info(id)
@@ -39,8 +39,8 @@ func failedWithAFixedMessage(t *testing.T, r *rig, id string) {
 		t.Fatalf("%s failed with %q %q", id, info.FailureCode, info.FailureMessage)
 	}
 	r.advance(time.Hour)
-	if n := len(r.kind.opened(id)); n != 1 {
-		t.Fatalf("%s was opened %d times: a source that panicked is not tried again", id, n)
+	if n := len(r.kind.opened(id)); n != opens {
+		t.Fatalf("%s was opened %d times, want %d: a source that panicked is not tried again", id, n, opens)
 	}
 }
 
@@ -53,7 +53,7 @@ func TestAPanicInOpenFailsTheSourceAndLeavesTheOthersStreaming(t *testing.T) {
 		return nil, nil
 	}
 	r.start()
-	failedWithAFixedMessage(t, r, "a")
+	failedWithAFixedMessage(t, r, "a", 1)
 	r.waitState("b", StateStreaming)
 	if got := r.rec.texts("a"); len(got) != 1 || !strings.HasPrefix(got[0], "failed: INTERNAL") {
 		t.Fatalf("lines of a: %q", got)
@@ -69,7 +69,7 @@ func TestAPanicWhileReadingFailsTheSource(t *testing.T) {
 		return nil, nil
 	}
 	r.start()
-	failedWithAFixedMessage(t, r, "a")
+	failedWithAFixedMessage(t, r, "a", 1)
 	r.waitState("b", StateStreaming)
 }
 
@@ -77,7 +77,7 @@ func TestAPanicInTheCountOfAReplayFailsTheSource(t *testing.T) {
 	r := newRig(t, []LogSource{src("a", 1)}, withReplayCount())
 	r.kind.count = func(OpenRequest) (int64, error) { panic("count boom") }
 	r.start(withReplayMarkers())
-	failedWithAFixedMessage(t, r, "a")
+	failedWithAFixedMessage(t, r, "a", 0) // the count came before the opening
 	if n := r.kind.replayCalled("a"); n != 1 {
 		t.Fatalf("the count was asked %d times", n)
 	}
