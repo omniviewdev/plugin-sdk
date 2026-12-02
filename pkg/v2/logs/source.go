@@ -239,7 +239,9 @@ type OpenRequest struct {
 	TailLines int64
 	// SinceTime asks for the lines since a time.
 	SinceTime *time.Time
-	// Resume is set when the stream opens again where an earlier one stopped. The SDK drops
+	// Resume is set when the stream opens again where an earlier one stopped. The point belongs to
+	// one instance of the source: a new instance has none until it has delivered a line of its own,
+	// and opens from its start, with no Resume and no TailLines, until then. The SDK drops
 	// the lines before Resume.After and the first Resume.SkipAt at After, so a kind that
 	// cannot use it may ignore it; a kind that can asks its source for the lines since
 	// After, After included, which makes the stream short. A stream that starts after After

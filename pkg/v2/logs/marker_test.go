@@ -30,8 +30,8 @@ func (r *rig) waitOpened(id, instance string) {
 	})
 }
 
-// waitDelivered waits until the scheduler has written n lines that a source's streams delivered,
-// and whatever it wrote ahead of them.
+// waitDelivered waits until the scheduler has written n lines that the streams of the instance a
+// source opened last delivered, and whatever it wrote ahead of them. A new instance starts at none.
 func (r *rig) waitDelivered(id string, n int64) {
 	r.t.Helper()
 	r.pollUntil(fmt.Sprintf("%d lines of %s to be written", n, id), func() bool {
@@ -96,7 +96,7 @@ func TestTheRestartLineAheadOfALineWithoutATimestampCarriesTheTimeItWasWritten(t
 	r.advance(7 * time.Second) // the stream has been open for a while when its first line comes
 	wroteAt := r.clock.Now().UnixMicro()
 	second.Feed("a line with no timestamp")
-	r.waitDelivered("s", 2) // before the clock moves again
+	r.waitDelivered("s", 1) // before the clock moves again
 	r.flushUntil("s", 3)
 
 	if got, want := r.rec.texts("s"), []string{"old", "restarted: OOMKilled, exit code 137", "a line with no timestamp"}; !slices.Equal(got, want) {

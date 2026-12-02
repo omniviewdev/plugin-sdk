@@ -73,7 +73,8 @@ const (
 	openFirst openMode = iota
 	// openResume opens again where the stream stopped.
 	openResume
-	// openRestart opens a new instance of the source from its start.
+	// openRestart opens a new instance of the source from its start, and opens it from its start again
+	// while it has delivered no line.
 	openRestart
 	// openTail opens a source that cannot be resumed with its tail: a gap is possible.
 	openTail
@@ -163,6 +164,10 @@ func (s *scheduler) modeFor(e *entry) openMode {
 	case !e.everOpened:
 		return openFirst
 	case e.openedInstance != e.src.Instance:
+		return openRestart
+	case e.delivered == 0 && e.fromStart:
+		// A new instance has no resume point until it has delivered a line of its own: it opens from
+		// its start again.
 		return openRestart
 	case e.delivered == 0:
 		// Nothing was delivered: there is nothing to go on from.
@@ -406,14 +411,21 @@ func (s *scheduler) handleIn(m any) {
 func (s *scheduler) onOpened(m msgOpened) {
 	r := m.r
 	e := r.e
+	newInstance := r.instance != e.openedInstance
 	e.everOpened = true
 	e.openedInstance = r.instance
+	if newInstance {
+		// The point of the instance that was open is of no use to the new one: it has none until it
+		// has delivered a line of its own, and a restart reads it from its start again until then.
+		e.lastTS, e.skipAt, e.delivered = 0, 0, 0
+		e.fromStart = r.mode == openRestart
+	}
 	r.openedAt = s.clock.Now()
 	// A source that opens ends the run of failures and the reconnection of everything else.
 	s.resetBreaker()
 	s.transient = ""
 	s.setState(e, StateStreaming)
-	s.oweOpeningLines(r)
+	s.oweOpeningLines(r, newInstance)
 	if m.caughtUp {
 		s.caughtUp(r)
 	}
@@ -425,20 +437,24 @@ func (s *scheduler) onOpened(m msgOpened) {
 // when it gave one, for a new instance, and a gap when the opening could not go on where the
 // source stopped. They are written by writeOwed, ahead of the first line the opening delivers or
 // when it ends, under the n and the replay flag of the reader: the first of them is the first line
-// of the n of a new instance, and the entry of the n is made from it.
-func (s *scheduler) oweOpeningLines(r *reader) {
+// of the n of a new instance, and the entry of the n is made from it. The opening that begins an
+// instance says that it restarted, once: a later opening of an instance that delivered no line is a
+// restart too, and says nothing more.
+func (s *scheduler) oweOpeningLines(r *reader, newInstance bool) {
 	e := r.e
 	switch r.mode {
 	case openResume:
 		r.owed = append(r.owed, owedLine{level: LogLevelInfo, text: "resumed"})
 	case openRestart:
-		text := "restarted"
-		if r.reason != "" {
-			text += ": " + r.reason
-		}
-		r.owed = append(r.owed, owedLine{level: LogLevelWarn, text: text, atEnd: true})
-		if r.instance == e.src.Instance {
-			e.restartReason = ""
+		if newInstance {
+			text := "restarted"
+			if r.reason != "" {
+				text += ": " + r.reason
+			}
+			r.owed = append(r.owed, owedLine{level: LogLevelWarn, text: text, atEnd: true})
+			if r.instance == e.src.Instance {
+				e.restartReason = ""
+			}
 		}
 	case openTail:
 		r.owed = append(r.owed, owedLine{level: LogLevelWarn, text: "some lines may be missing", atEnd: true})

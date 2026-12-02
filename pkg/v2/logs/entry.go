@@ -43,10 +43,14 @@ type entry struct {
 	n         uint32
 	nInstance string
 
-	// What a resume needs.
-	lastTS         int64 // epoch microseconds of the last timestamped line delivered
-	skipAt         int   // lines delivered at lastTS
-	delivered      int64
+	// What a resume needs: the lines the source delivered of the instance it opened last. A new
+	// instance starts with none of it, and has no resume point until it has delivered a line of its own.
+	lastTS    int64 // epoch microseconds of the last timestamped line delivered
+	skipAt    int   // lines delivered at lastTS
+	delivered int64
+	// fromStart is set when the instance opened last opened as a restart, a later instance of the
+	// source: while it has delivered no line its openings read it from its start.
+	fromStart      bool
 	everOpened     bool
 	openedInstance string
 
