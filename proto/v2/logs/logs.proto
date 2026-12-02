@@ -1,0 +1,534 @@
+syntax = "proto3";
+package omniview.sdk.logs.v2;
+
+option go_package = "github.com/omniviewdev/plugin-sdk/proto/v2/logs;logsv2pb";
+
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+import "proto/resource/v2/domain.proto";
+
+// Log contract v2: logs for a set of sources.
+//
+// A session streams the sources of one or more origins (resources). The plugin
+// owns the catalog of sources, the selection that decides which of them stream, the
+// limit on how many stream at once and the state of every source. A source is
+// always named by SourceRef{origin, id}: origin is the index of the origin in
+// CreateSessionRequest.origins, id is the plugin's opaque id inside that origin.
+//
+// This package is independent of omniview.sdk.logs.v1: a v1 message is never decoded
+// as a v2 message, and a plugin registers either or both.
+//
+// Evolution. A message that a host sends to create or change a session (CreateSessionRequest,
+// UpdateSelectionRequest) is strict: a plugin refuses a field it does not know with UNSUPPORTED,
+// instead of dropping it, because a field a newer host adds may restrict what the plugin does.
+// A host therefore sets a new field only for a resource whose ResourceInfo says that it is
+// supported, and the field and its advertisement are added in the same change. Everything a
+// plugin sends, the replies and every message of the stream, is lenient: a reader skips a field
+// it does not know, so a plugin may add one at any time, and a reader that meets an enum number it
+// does not know keeps the number as it came, never reads it as a known value. A field number is
+// never reused, and neither is the number of an enum value.
+//
+// One stream. Every session of a plugin sends its output on one Stream, and a plugin has at most one
+// open at a time: a second Stream while one is open is refused with the class CONFLICT, because two
+// readers of one output would split its frames between them. The end of the stream closes every
+// session of the plugin.
+//
+// Output before the reply. The frames of a session can reach the host on the stream before the
+// reply to its CreateSession does: the stream and the call are two channels, and the first lines of
+// a source may be read before the reply is sent. A host therefore generates the id of the session,
+// sends it as session_id and registers it before it makes the call, so that what arrives first has a
+// place; one that leaves it out has to hold the frames of ids it does not know yet. A frame that
+// arrives early must not be dropped, because the table of an n (see SourceEntry) is sent once.
+//
+// Text. Every string that describes a source or a registration is UTF-8 and bounded, because it
+// travels in the messages of every session that lists, selects or reports the source, and a message
+// that holds text that is not UTF-8 cannot be sent. A source: an id that is not empty and at most
+// 1024 bytes, a kind of at most 64, a label of at most 2048, at most 16 labels with a key of at
+// most 64 bytes and a value of at most 512; a reason or a message of at most 256. A registration: a
+// resource key of at most 256 bytes, a source kind key and a dimension key of at most 64, a display
+// label of at most 256. A plugin whose names can hold other bytes escapes them. A source beyond the
+// bounds is dropped where it enters a session, and a registration beyond them is refused when the
+// plugin starts.
+
+// ===================== ENUMS ===================== //
+
+// Every enum has an unspecified zero, so that a message that leaves a field out is never read as
+// a value. A number that a reader does not know is kept as it came; see the evolution rule above.
+enum LogLineOrigin {
+    LOG_LINE_ORIGIN_UNSPECIFIED = 0;
+    LOG_LINE_ORIGIN_CURRENT = 1;
+    LOG_LINE_ORIGIN_PREVIOUS = 2;
+    // A line the SDK wrote itself (a lifecycle marker): resumed, restarted, removed, failed, ended
+    // or a gap. It carries the n of the source it is about.
+    LOG_LINE_ORIGIN_SYSTEM = 3;
+}
+
+enum LogLevel {
+    LOG_LEVEL_UNSPECIFIED = 0;
+    LOG_LEVEL_TRACE = 1;
+    LOG_LEVEL_DEBUG = 2;
+    LOG_LEVEL_INFO = 3;
+    LOG_LEVEL_WARN = 4;
+    LOG_LEVEL_ERROR = 5;
+    LOG_LEVEL_FATAL = 6;
+}
+
+// The state of one source, owned by the session scheduler.
+enum SourceState {
+    SOURCE_STATE_UNSPECIFIED = 0;
+    // In the catalog and not selected.
+    SOURCE_STATE_AVAILABLE = 1;
+    // Selected and without a slot; waiting_reason says why.
+    SOURCE_STATE_WAITING = 2;
+    // Selected and not openable yet (it has no instance).
+    SOURCE_STATE_PENDING = 3;
+    // Holds a slot; its stream is being opened.
+    SOURCE_STATE_CONNECTING = 4;
+    SOURCE_STATE_STREAMING = 5;
+    // Holds a slot; its stream broke with a transient failure and opens again.
+    SOURCE_STATE_RECONNECTING = 6;
+    // The source has no stream to give: its stream finished on its own, or its kind said that it
+    // has none and will have none (ended_message says why, and a system line "ended: <reason>"
+    // follows the lines of the source). Not a failure; the source holds no slot and is not tried again.
+    SOURCE_STATE_ENDED = 7;
+    // A permanent failure; failure_code and failure_message say which.
+    SOURCE_STATE_FAILED = 8;
+    // Left the catalog.
+    SOURCE_STATE_REMOVED = 9;
+}
+
+enum WaitingReason {
+    WAITING_REASON_UNSPECIFIED = 0;
+    // Every slot of the session's limit is taken.
+    WAITING_REASON_LIMIT = 1;
+    // Repeated failures hold promotions back; the summary carries the class.
+    WAITING_REASON_BREAKER = 2;
+}
+
+// An option of a resource kind that the UI may offer.
+enum LogOptionKind {
+    LOG_OPTION_KIND_UNSPECIFIED = 0;
+    LOG_OPTION_KIND_SINCE = 1;
+    LOG_OPTION_KIND_PREVIOUS = 2;
+    LOG_OPTION_KIND_TAIL = 3;
+}
+
+enum SessionStatus {
+    SESSION_STATUS_UNSPECIFIED = 0;
+    // The sources given a slot at the start have not all opened yet.
+    SESSION_STATUS_INITIALIZING = 1;
+    SESSION_STATUS_ACTIVE = 2;
+    SESSION_STATUS_ENDED = 3;
+}
+
+enum SessionEndCause {
+    SESSION_END_CAUSE_UNSPECIFIED = 0;
+    // CloseSession was called.
+    SESSION_END_CAUSE_CLOSED = 1;
+    // A session that does not follow ran out of work.
+    SESSION_END_CAUSE_COMPLETED = 2;
+    // The plugin is stopping.
+    SESSION_END_CAUSE_PLUGIN_STOPPED = 3;
+    // The connection the session ran on was retired.
+    SESSION_END_CAUSE_CONNECTION_LOST = 4;
+    // The session cannot go on.
+    SESSION_END_CAUSE_FAILED = 5;
+}
+
+enum StreamCommand {
+    STREAM_COMMAND_UNSPECIFIED = 0;
+    // Same effect as CloseSession, on the open stream.
+    STREAM_COMMAND_CLOSE = 1;
+}
+
+// ===================== SUPPORTED RESOURCES ===================== //
+
+message SourceDimension {
+    // A key of the labels of a source. UTF-8, not empty, not repeated within a resource and at most
+    // 64 bytes.
+    string key = 1;
+    // What the UI shows for the dimension. UTF-8, at most 256 bytes.
+    string label = 2;
+}
+
+message LogOption {
+    LogOptionKind kind = 1;
+    // What the UI shows for the option. UTF-8, at most 256 bytes.
+    string label = 2;
+}
+
+// What a plugin registered for the logs of one resource kind. A registration whose text is not
+// UTF-8 or is longer than its bound is refused when the plugin starts.
+message ResourceInfo {
+    // The resource kind the plugin can show logs for. UTF-8, not empty, at most 256 bytes.
+    string resource = 1;
+    // Label keys the UI may group and filter by, in order.
+    repeated SourceDimension dimensions = 2;
+    // The highest limit a session of this resource accepts: at most 1000.
+    int32 limit_ceiling = 3;
+    // At most one option of each kind.
+    repeated LogOption options = 4;
+}
+
+message GetSupportedResourcesResponse {
+    repeated ResourceInfo resources = 1;
+}
+
+// ===================== SOURCES AND SELECTION ===================== //
+
+message SourceRef {
+    uint32 origin = 1;
+    string id = 2;
+}
+
+// One source as the catalog and the scheduler know it.
+message SourceInfo {
+    SourceRef ref = 1;
+    string kind = 2;
+    // Full display name: tooltip, copy, export.
+    string label = 3;
+    // Dimension values.
+    map<string, string> labels = 4;
+    // True when the source is inside the default rule.
+    bool is_default = 5;
+    SourceState state = 6;
+    WaitingReason waiting_reason = 7;
+    string failure_code = 8;
+    string failure_message = 9;
+    // The session's selection covers the source.
+    bool selected = 10;
+    // The source is named in the selection's include list.
+    bool pinned = 11;
+    // Set only in the state ENDED, and only when the plugin said why the source has no stream, as a
+    // source kind does when it has none to give: public text, valid UTF-8 and at most 256 bytes.
+    // Empty for a stream that finished on its own.
+    string ended_message = 12;
+}
+
+// OR inside values, AND across filters. A source without the key fails a positive
+// filter and passes a not filter.
+message DimensionFilter {
+    string key = 1;
+    repeated string values = 2;
+    bool not = 3;
+}
+
+// A source matches when every part that is set matches.
+message SourceRule {
+    bool defaults_only = 1;
+    // Case-insensitive substring over label, id and dimension values.
+    string text = 2;
+    repeated DimensionFilter where = 3;
+}
+
+// A source is selected when it is not excluded and is included or matches a rule.
+// A selection without a rule is fixed: new sources do not join it. A selection with nothing in it
+// selects nothing, and so does an absent one: an UpdateSelectionRequest that leaves the selection
+// out deselects every source and stops every stream, and a CreateSessionRequest that leaves it out
+// opens a session that streams nothing. The default selection is one rule with defaults_only set.
+message SourceSelection {
+    // OR.
+    repeated SourceRule rules = 1;
+    repeated SourceRef include = 2;
+    repeated SourceRef exclude = 3;
+}
+
+// ===================== SESSION ===================== //
+
+// What a session shows logs for. The index of an origin in the list is its origin number.
+message SourceOrigin {
+    string resource_key = 1;
+    string resource_id = 2;
+    omniview.resource.v2.Value resource_data = 3;
+    omniview.resource.v2.ResourceReference reference = 4;
+    omniview.resource.v2.AccessRoute route = 5;
+}
+
+// An origin as a session reports it: the body is not echoed.
+message OriginInfo {
+    string resource_key = 1;
+    string resource_id = 2;
+}
+
+// Options fixed for the life of the session. Changing one means a new session.
+message LogSessionOptions {
+    bool follow = 1;
+    // Lines wanted for the whole view; each source's share is
+    // max(50, tail_budget / min(limit, selected)) at its first open. Zero means that no limit is
+    // set, not that no lines are wanted: every source is opened with no limit on its tail, and what
+    // that gives is for its kind to say (a kind that reads a log may send all of it). There is no
+    // value yet for "no backlog", what kubectl logs --tail=0 gives: a host that wants it cannot ask
+    // for it, and must not read zero as it.
+    int64 tail_budget = 2;
+    // One absolute time.
+    google.protobuf.Timestamp since_time = 3;
+    bool previous = 4;
+    // Ask for replay markers: the replay flag on the lines a source already held when
+    // its stream opened, and a SourceCaughtUpEvent after them.
+    bool replay_markers = 5;
+}
+
+message SessionSummary {
+    // The counts of sources are optional. A plugin whose catalog is paged by its provider may not
+    // know them: an absent count is unknown, never zero.
+    optional uint32 total = 1;
+    optional uint32 selected = 2;
+    // Sources that hold a slot: connecting, streaming or reconnecting. Always known.
+    uint32 streaming = 3;
+    optional uint32 waiting = 4;
+    optional uint32 pending = 5;
+    optional uint32 failed = 6;
+    // The class of the failure that holds promotions back, or of the latest failed source.
+    string failure_class = 7;
+    int32 limit = 8;
+    int32 ceiling = 9;
+    // Counts the changes of the selection, the limit and the catalog. It starts at 1, and 0 is never
+    // sent. A state change does not count.
+    uint64 revision = 10;
+    // The plugin has stopped following its catalog: the resolver of a session that follows closed
+    // its events, so a source that comes or goes from now on is not seen and the list is no longer
+    // live. The sources that stream keep streaming. It stays set for the rest of the session. A
+    // summary that leaves it out says the catalog is followed.
+    bool catalog_stopped = 11;
+}
+
+message Session {
+    string id = 1;
+    repeated OriginInfo origins = 2;
+    LogSessionOptions options = 3;
+    SessionStatus status = 4;
+    SessionEndCause end_cause = 5;
+    string end_message = 6;
+    SessionSummary summary = 7;
+    // The whole catalog while the total is known and at most 50 sources, otherwise the selected
+    // sources: every source that holds a slot, then the rest in streaming order, at
+    // most limit + 100 in all. The replies of CreateSession and GetSession carry it; ListSessions
+    // leaves it out, and ListSources pages the catalog.
+    repeated SourceInfo sources = 8;
+    // The plugin accepted the request for replay markers.
+    bool replay_markers = 9;
+    google.protobuf.Timestamp created_at = 10;
+}
+
+message CreateSessionRequest {
+    // Optional host-generated UUID that correlates acceptance and cleanup if the reply is lost. The
+    // frames of the session can reach the host on the stream before the reply to this call does, so
+    // a host that wants them sets it, and registers it before it makes the call.
+    string session_id = 1;
+    // Exactly one origin until several origins are supported.
+    repeated SourceOrigin origins = 2;
+    // Absent: selects nothing, see SourceSelection. The default selection is one rule with
+    // defaults_only set.
+    SourceSelection selection = 3;
+    // Zero: the default. Above the ceiling: clamped.
+    int32 limit = 4;
+    LogSessionOptions options = 5;
+}
+
+message CreateSessionResponse {
+    Session session = 1;
+}
+
+message SessionByIdRequest {
+    string session_id = 1;
+}
+
+message GetSessionResponse {
+    Session session = 1;
+}
+
+// The snapshots of every session of the plugin, without their sources: the call is not paged, and
+// a list that held the sources of every session would grow with the sessions and their catalogs.
+// GetSession gives the sources of one session, and ListSources pages its catalog.
+message ListSessionsResponse {
+    repeated Session sessions = 1;
+}
+
+message CloseSessionResponse {}
+
+message UpdateSelectionRequest {
+    string session_id = 1;
+    // Replaces the selection. Absent: selects nothing, see SourceSelection.
+    SourceSelection selection = 2;
+    // Zero keeps the current limit.
+    int32 limit = 3;
+}
+
+message UpdateSelectionResponse {
+    // The revision the update produced; a summary with this revision or a later one
+    // reflects it.
+    uint64 revision = 1;
+    // The limit after clamping.
+    int32 limit = 2;
+}
+
+// ===================== CATALOG ===================== //
+
+message ListSourcesRequest {
+    string session_id = 1;
+    // The same matcher as SourceRule.text.
+    string text = 2;
+    repeated DimensionFilter where = 3;
+    // Only sources in one of these states. Empty: every state but removed; a removed source is
+    // listed only when SOURCE_STATE_REMOVED is asked for.
+    repeated SourceState states = 4;
+    // The next of the previous page of a call with the same text, filters and states; empty for the
+    // first page. See ListSourcesResponse.next.
+    string cursor = 5;
+    // At most 200; zero: 50.
+    int32 limit = 6;
+}
+
+message FacetValue {
+    string value = 1;
+    // How many sources have the value; absent when the plugin does not know. Optional like the
+    // counts of the summary.
+    optional uint32 count = 2;
+}
+
+// The values of one dimension among the sources that match every filter but the
+// dimension's own.
+message Facet {
+    string key = 1;
+    // At most 20, most frequent first.
+    repeated FacetValue values = 2;
+    // There are more values than listed.
+    bool more = 3;
+}
+
+message ListSourcesResponse {
+    // In label order, then id.
+    repeated SourceInfo sources = 1;
+    // Empty on the last page. Otherwise a cursor. A cursor is opaque text that names a position in
+    // the order of the catalog, the label and the id of the last source of the page, and not a
+    // snapshot: it does not expire when the catalog changes, and a source that joins before the
+    // position is not seen by the walk that holds it. It is good for the session that issued it for
+    // as long as the session lasts. It holds the label and the id, so it is as long as they are: at
+    // most about 4.2 KB. A host keeps it whole.
+    string next = 2;
+    // The revision of the catalog the page was made from; see SessionSummary.revision.
+    uint64 revision = 3;
+    // Counts and facets are optional and come with the first page.
+    optional uint32 total = 4;
+    optional uint32 matching = 5;
+    repeated Facet facets = 6;
+}
+
+message ListFacetValuesRequest {
+    string session_id = 1;
+    string key = 2;
+    // Case-insensitive substring over the value.
+    string text = 3;
+    // The next of the previous page of a call with the same key and text; empty for the first
+    // page. See ListFacetValuesResponse.next.
+    string cursor = 4;
+    // At most 200; zero: 50.
+    int32 limit = 5;
+}
+
+message ListFacetValuesResponse {
+    // In value order.
+    repeated FacetValue values = 1;
+    // Empty on the last page. Otherwise a cursor: opaque text that names the last value of the page
+    // in the order of the values. It is good for the session that issued it for as long as the
+    // session lasts, and it is as long as the value, at most about 700 bytes. A host keeps it whole.
+    string next = 2;
+}
+
+// ===================== STREAM ===================== //
+
+message LogLine {
+    // Names the line's source and instance in the batch's table. It starts at 1: 0 is never sent.
+    uint32 n = 1;
+    // Epoch microseconds; zero: the line has none.
+    int64 timestamp_us = 2;
+    bytes content = 3;
+    LogLevel level = 4;
+    LogLineOrigin origin = 5;
+    // One of the lines the source already held when its stream opened, up to its
+    // SourceCaughtUpEvent. Set only when the source's entry says replay.
+    bool replay = 6;
+}
+
+// Names one source's instance. A batch carries an entry for each n it uses for the
+// first time in the session. One n belongs to one (source, instance) and is never reused. An n
+// starts at 1, and 0 is never sent.
+message SourceEntry {
+    uint32 n = 1;
+    uint32 origin = 2;
+    string id = 3;
+    string label = 4;
+    map<string, string> labels = 5;
+    // The source's lines carry the replay flag and a SourceCaughtUpEvent follows its replay.
+    bool replay = 6;
+}
+
+// At most 100 lines, 1 MiB of content or 20 ms of lines; an oversized line travels alone. A host
+// that drops a batch it cannot take, to bound its memory, must still keep the sources table of the
+// batch: an n is described once, in the first batch that uses it, so the lines that use it later
+// have no label without it.
+message LogLineBatch {
+    repeated SourceEntry sources = 1;
+    repeated LogLine lines = 2;
+}
+
+message SourceStateEvent {
+    SourceInfo source = 1;
+}
+
+// A source's replay has been delivered: the lines it sends after this are live.
+message SourceCaughtUpEvent {
+    SourceRef ref = 1;
+}
+
+// The catalog or the counts changed. At most one every 250 ms.
+message SummaryEvent {
+    SessionSummary summary = 1;
+}
+
+// Every source given a slot at the start has opened, ended, failed or turned pending.
+message SessionReadyEvent {}
+
+message SessionEndedEvent {
+    SessionEndCause cause = 1;
+    string message = 2;
+}
+
+message StreamInput {
+    string session_id = 1;
+    StreamCommand command = 2;
+}
+
+// A message of the stream. A message with none of the members of the payload set carries a payload
+// of a newer plugin that this reader does not know, and a reader ignores it: it is not an error,
+// and it is not a batch with no lines.
+message StreamOutput {
+    // The session the message is about. It can be a session that CreateSession has not returned
+    // for yet.
+    string session_id = 1;
+    oneof payload {
+        LogLineBatch batch = 2;
+        SourceStateEvent source_state = 3;
+        SourceCaughtUpEvent caught_up = 4;
+        SummaryEvent summary = 5;
+        SessionReadyEvent ready = 6;
+        SessionEndedEvent ended = 7;
+    }
+}
+
+// ===================== SERVICE ===================== //
+
+service LogPlugin {
+    rpc GetSupportedResources(google.protobuf.Empty) returns (GetSupportedResourcesResponse);
+    rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse);
+    rpc UpdateSelection(UpdateSelectionRequest) returns (UpdateSelectionResponse);
+    rpc ListSources(ListSourcesRequest) returns (ListSourcesResponse);
+    rpc ListFacetValues(ListFacetValuesRequest) returns (ListFacetValuesResponse);
+    rpc GetSession(SessionByIdRequest) returns (GetSessionResponse);
+    rpc ListSessions(google.protobuf.Empty) returns (ListSessionsResponse);
+    rpc CloseSession(SessionByIdRequest) returns (CloseSessionResponse);
+    // The output of every session of the plugin, and the close command for one. A plugin has at
+    // most one Stream open: a second one while one is open is refused with the class CONFLICT. The
+    // end of the stream, when the host closes its side or the RPC ends, closes every session.
+    rpc Stream(stream StreamInput) returns (stream StreamOutput);
+}

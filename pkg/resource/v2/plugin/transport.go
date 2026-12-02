@@ -42,7 +42,8 @@ func ResourceDomainError(err error) error { return domainError(err) }
 func strictRoot(d protoreflect.MessageDescriptor) bool {
 	namespace := d.ParentFile().Package()
 	return namespace == resourceErrorDomain || namespace == "omniview.sdk.tools.v2" ||
-		namespace == "omniview.sdk.hostconnections.v1" || namespace == credentialwire.Namespace || strictUtilityRoot(d)
+		namespace == "omniview.sdk.hostconnections.v1" || namespace == credentialwire.Namespace || strictUtilityRoot(d) ||
+		strictLogsV2Root(d)
 }
 
 // ValidateLegacyExecWire detects resource intent without discarding reserved fields.

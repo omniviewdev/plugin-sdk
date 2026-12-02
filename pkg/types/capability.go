@@ -15,6 +15,9 @@ const (
 	CapabilityNetworker Capability = "networker"
 	// CapabilityLog enables log streaming.
 	CapabilityLog Capability = "log"
+	// CapabilityLogV2 enables log streaming for a set of sources, contract v2 (package
+	// pkg/v2/logs). A plugin registers it beside "log", or instead of it.
+	CapabilityLogV2 Capability = "log.v2"
 	// CapabilityMetric enables metric queries.
 	CapabilityMetric Capability = "metric"
 	// CapabilitySettings enables plugin settings.
@@ -31,7 +34,7 @@ const (
 func (c Capability) IsBackend() bool {
 	switch c {
 	case CapabilityResource, CapabilityExec, CapabilityNetworker,
-		CapabilityLog, CapabilityMetric, CapabilitySettings, CapabilityTools, CapabilityCredential:
+		CapabilityLog, CapabilityLogV2, CapabilityMetric, CapabilitySettings, CapabilityTools, CapabilityCredential:
 		return true
 	case CapabilityUI:
 		return false
@@ -52,6 +55,7 @@ func AllCapabilities() []Capability {
 		CapabilityExec,
 		CapabilityNetworker,
 		CapabilityLog,
+		CapabilityLogV2,
 		CapabilityMetric,
 		CapabilitySettings,
 		CapabilityTools,
