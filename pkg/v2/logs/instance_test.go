@@ -277,8 +277,8 @@ func TestANewInstanceOfASourceInItsBackoffOpensAtOnceAndNotWhenTheBackoffEnds(t 
 	if got, want := r.rec.texts("s"), []string{"old", "restarted: OOMKilled, exit code 137", "new"}; !slices.Equal(got, want) {
 		t.Fatalf("lines %q, want %q", got, want)
 	}
-	if elapsed := r.clock.Now().Sub(startedAt); elapsed >= time.Second {
-		t.Fatalf("the new instance was read %v into the fake clock", elapsed)
+	if elapsed := r.clock.Now().Sub(startedAt); elapsed >= ReconnectMaxDelay {
+		t.Fatalf("the new instance was read %v into the fake clock, after the backoff it did not wait for", elapsed)
 	}
 
 	// The backoff is over for good: the source does not open again when it was due.
