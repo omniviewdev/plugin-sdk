@@ -282,9 +282,10 @@ func TestASourceThatStartsAfterTheStartWritesNoLineOfItsOwn(t *testing.T) {
 	}
 }
 
-// A system line is placed by the viewer with the lines of its source: it carries the time the
-// SDK wrote it, on the session's clock.
-func TestEverySystemLineCarriesTheTimeItWasWritten(t *testing.T) {
+// A system line is placed by the viewer with the lines of its source. One that does not go ahead of
+// a line carries the time the SDK wrote it, on the session's clock; one that does carries the
+// timestamp of the line it goes ahead of.
+func TestASystemLineCarriesTheTimeItWasWrittenUnlessItGoesAheadOfALine(t *testing.T) {
 	r := newRig(t, []LogSource{src("a", 1), src("f", 2)})
 	r.kind.onOpen = failing(resourcev2.NewError("NOT_FOUND", "Gone."), "f")
 	r.clock.Advance(90 * time.Minute) // not the starting time of the fake clock
@@ -295,15 +296,14 @@ func TestEverySystemLineCarriesTheTimeItWasWritten(t *testing.T) {
 	r.deliver("a", first, lineAt(1, 0, "one"))
 	second := r.breakAndReconnect("a", first, 2)
 	// The line is read, and the second stream breaks, before the clock moves: the resumed line
-	// is stamped when it is written, ahead of the first line the opening delivers.
+	// is written ahead of the first line the opening delivers, when the clock says another time.
 	second.Feed(lineAt(1, 0, "one"), lineAt(2, 0, "two"))
 	second.End(errors.New("connection reset"))
 	r.waitState("a", StateReconnecting)
-	resumedAt := r.clock.Now().UnixMicro()
 	r.flushUntil("a", 3)
 	r.waitLines("f", 1)
 
-	want := map[string]int64{"f": failedAt, "a": resumedAt}
+	want := map[string]int64{"f": failedAt, "a": micros(2, 0)}
 	system := 0
 	for _, l := range r.rec.allLines() {
 		if l.Origin != LogLineOriginSystem {
