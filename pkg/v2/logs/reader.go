@@ -47,9 +47,22 @@ type reader struct {
 	replayTable bool
 	// caughtUp is set by the scheduler when it reported the end of the replay.
 	caughtUp bool
-	// resumedPending is set by the scheduler when a resumed opening has yet to write its
-	// resumed line, which goes ahead of the first line the opening delivers.
-	resumedPending bool
+	// owed is what the opening has yet to write ahead of the first line it delivers; the scheduler
+	// sets it when the stream opens.
+	owed []owedLine
+}
+
+// owedLine is a lifecycle line that an opening writes ahead of the first line it delivers, with that
+// line's timestamp. The lines of an opening are older than the moment the SDK noticed it, and a
+// line stamped with the time it is written would sit after them in a view that places lines by
+// their timestamp.
+type owedLine struct {
+	level LogLevel
+	text  string
+	// atEnd is set for a line that an opening which ends before it delivers a line writes when it
+	// ends, with the time of the write: a restart and a gap are not to go unsaid. The resumed line
+	// is not set: an opening that delivers no line writes none.
+	atEnd bool
 }
 
 // openMode says what an opening of a source is for.
@@ -400,38 +413,52 @@ func (s *scheduler) onOpened(m msgOpened) {
 	s.resetBreaker()
 	s.transient = ""
 	s.setState(e, StateStreaming)
-	s.openingLine(r)
+	s.oweOpeningLines(r)
 	if m.caughtUp {
 		s.caughtUp(r)
 	}
 	s.reconcile()
 }
 
-// openingLine writes the lifecycle line that an opening calls for ahead of the lines of its
-// stream: restarted, with the plugin's reason when it gave one, for a new instance, and a gap
-// when the opening could not go on where the source stopped. It is written once the stream is
-// open, under the n and the replay flag of the reader: it is the first line of the n of a new
-// instance, and the entry of the n is made from it. A resumed opening writes its line lazily,
-// ahead of the first line it delivers (see onChunk): one that delivers none writes none.
-func (s *scheduler) openingLine(r *reader) {
+// oweOpeningLines notes the lifecycle lines that an opening calls for ahead of the lines of its
+// stream: resumed when the source goes on where it stopped, restarted, with the plugin's reason
+// when it gave one, for a new instance, and a gap when the opening could not go on where the
+// source stopped. They are written by writeOwed, ahead of the first line the opening delivers or
+// when it ends, under the n and the replay flag of the reader: the first of them is the first line
+// of the n of a new instance, and the entry of the n is made from it.
+func (s *scheduler) oweOpeningLines(r *reader) {
 	e := r.e
 	switch r.mode {
 	case openResume:
-		r.resumedPending = true
+		r.owed = append(r.owed, owedLine{level: LogLevelInfo, text: "resumed"})
 	case openRestart:
 		text := "restarted"
 		if r.reason != "" {
 			text += ": " + r.reason
 		}
-		s.marker(e, r.n, r.replayTable, LogLevelWarn, text)
+		r.owed = append(r.owed, owedLine{level: LogLevelWarn, text: text, atEnd: true})
 		if r.instance == e.src.Instance {
 			e.restartReason = ""
 		}
 	case openTail:
-		s.marker(e, r.n, r.replayTable, LogLevelWarn, "some lines may be missing")
+		r.owed = append(r.owed, owedLine{level: LogLevelWarn, text: "some lines may be missing", atEnd: true})
 		e.tailNext = false
 	case openFirst:
 	}
+}
+
+// writeOwed writes the lines an opening owes, in the order they were noted, under its n and its
+// replay flag. Ahead of the first line the opening delivers they carry that line's timestamp ts,
+// and a gap that the stream itself puts ahead of the line comes after them (see onChunk): restarted,
+// resumed, gap, then the line. When the opening ends before it delivers a line, withLine is false:
+// only the lines that are not to go unsaid are written, with the time of the write.
+func (s *scheduler) writeOwed(r *reader, ts int64, withLine bool) {
+	for _, o := range r.owed {
+		if withLine || o.atEnd {
+			s.marker(r.e, r.n, r.replayTable, o.level, o.text, ts)
+		}
+	}
+	r.owed = nil
 }
 
 // caughtUp reports that the replay of a source's opening has been delivered.
@@ -449,12 +476,11 @@ func (s *scheduler) onChunk(m msgChunk) {
 		origin = LogLineOriginPrevious
 	}
 	for _, l := range m.lines {
-		if m.r.resumedPending {
-			m.r.resumedPending = false
-			s.marker(e, m.r.n, m.r.replayTable, LogLevelInfo, "resumed")
+		if len(m.r.owed) > 0 {
+			s.writeOwed(m.r, l.ts, true)
 		}
 		if l.gap {
-			s.marker(e, m.r.n, m.r.replayTable, LogLevelWarn, "some lines may be missing")
+			s.marker(e, m.r.n, m.r.replayTable, LogLevelWarn, "some lines may be missing", l.ts)
 		}
 		s.addLine(e, m.r.n, LogLine{
 			TimestampMicros: l.ts, Content: l.content, Origin: origin, Replay: l.replay,
@@ -479,6 +505,7 @@ func (s *scheduler) onDone(m msgDone) {
 		return
 	}
 	e.run = nil
+	s.writeOwed(m.r, 0, false)
 	if m.r.replay != nil && !m.r.caughtUp {
 		// The stream ended, or was stopped, before its replay was counted out: this opening has
 		// no more to replay.

@@ -86,8 +86,10 @@ type LogSource struct {
 	Rank []int64
 	// Default is false for a source outside the default rule.
 	Default bool
-	// Instance is opaque. Empty means the source cannot be opened yet. A new value is a
-	// new stream of the same source (a restarted container). At most MaxSourceInstanceBytes bytes.
+	// Instance is opaque. Empty means the source cannot be opened yet. A new value is a new stream
+	// of the same source (a restarted container): it opens from its start once the current stream has
+	// finished, and at once, as far as the start rate allows, when the source waits to reconnect.
+	// At most MaxSourceInstanceBytes bytes.
 	Instance string
 }
 
@@ -107,9 +109,10 @@ const (
 type SourceEvent struct {
 	Type   SourceEventType
 	Source LogSource
-	// Reason is optional public-safe text. When the event gives a streaming source a new
-	// Instance, the SDK writes it in the system line that precedes the new instance's
-	// lines; for a removal, in the line that tells the source left. It is UTF-8 of at most
+	// Reason is optional public-safe text. When the event gives a source that was opened a new
+	// Instance, the SDK writes it in the system line ("restarted: <reason>") that goes ahead of the
+	// first line the new instance delivers, with that line's timestamp, or when its stream ends if it
+	// delivers none; for a removal, in the line that tells the source left. It is UTF-8 of at most
 	// MaxReasonBytes bytes: the SDK replaces bytes that are not UTF-8 and cuts a longer text where
 	// a character ends.
 	Reason string

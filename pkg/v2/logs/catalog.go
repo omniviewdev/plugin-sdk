@@ -42,7 +42,7 @@ const (
 	// StateStreaming is a source whose stream is open.
 	StateStreaming
 	// StateReconnecting is a source that holds a slot and whose stream opens again after a
-	// transient failure.
+	// transient failure: after a backoff, or at once when the plugin reports a new instance of it.
 	StateReconnecting
 	// StateEnded is a source whose stream finished on its own.
 	StateEnded

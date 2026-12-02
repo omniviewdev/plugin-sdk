@@ -27,7 +27,10 @@ const (
 	LogLineOriginCurrent
 	// LogLineOriginPrevious is a line of the source's previous instance.
 	LogLineOriginPrevious
-	// LogLineOriginSystem is a line the SDK wrote: a lifecycle marker.
+	// LogLineOriginSystem is a line the SDK wrote: a lifecycle marker. A restarted, resumed or gap
+	// line goes ahead of the first line its stream delivers and carries that line's timestamp, so that
+	// it sits among the lines it is about. Every other system line carries the time it was written, and
+	// so does one of these when that line has no timestamp or its stream ended before it delivered one.
 	LogLineOriginSystem
 )
 

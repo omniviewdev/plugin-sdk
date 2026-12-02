@@ -398,6 +398,10 @@ func (s *scheduler) remove(id, reason string) {
 	if e == nil || e.state == StateRemoved {
 		return
 	}
+	if e.run != nil {
+		// What the opening of the source owes comes ahead of the line that says it was removed.
+		s.writeOwed(e.run, 0, false)
+	}
 	if e.n != 0 {
 		text := "removed"
 		if reason != "" {
@@ -868,19 +872,22 @@ func (s *scheduler) popFrame() {
 }
 
 // systemLine writes a lifecycle marker for a source in the order of its lines, under the n of
-// its current instance.
+// its current instance, with the time it was written.
 func (s *scheduler) systemLine(e *entry, level LogLevel, text string) {
-	s.marker(e, s.numberFor(e), false, level, text)
+	s.marker(e, s.numberFor(e), false, level, text, 0)
 }
 
 // marker writes a lifecycle line of a source under the n of one of its instances; replayTable
 // says whether the lines of that instance carry the replay flag, for the entry of the n when
-// this is its first line. It carries the time it was written, on the session's clock, so that a
-// viewer can place it.
-func (s *scheduler) marker(e *entry, n uint32, replayTable bool, level LogLevel, text string) {
+// this is its first line. It carries the timestamp ts, that of the line it goes ahead of, or, when
+// ts is zero, the time it was written, on the session's clock: either way a viewer can place it.
+func (s *scheduler) marker(e *entry, n uint32, replayTable bool, level LogLevel, text string, ts int64) {
 	now := s.clock.Now()
+	if ts == 0 {
+		ts = now.UnixMicro()
+	}
 	s.addLine(e, n, LogLine{
-		TimestampMicros: now.UnixMicro(), Content: []byte(text), Level: level, Origin: LogLineOriginSystem,
+		TimestampMicros: ts, Content: []byte(text), Level: level, Origin: LogLineOriginSystem,
 	}, 0, replayTable, now)
 }
 
