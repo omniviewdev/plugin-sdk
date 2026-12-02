@@ -621,6 +621,16 @@ func (s *scheduler) requeue(e *entry) {
 	s.startQueue = append(s.startQueue, e)
 }
 
+// reopenNow ends the backoff of a source that waits to reconnect and has it open as soon as the start
+// rate allows. A new instance asks for it: what the backoff waited for, a container that is to be
+// started, is there. The resume point of the old instance is of no use to the new one, which opens
+// from its start as a restart does.
+func (s *scheduler) reopenNow(e *entry) {
+	e.retryAt = time.Time{}
+	e.tailNext = false
+	s.requeue(e)
+}
+
 // stopReaders tells every reader to stop.
 func (s *scheduler) stopReaders() {
 	for e := range s.holders {

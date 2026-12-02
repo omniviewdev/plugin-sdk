@@ -384,6 +384,10 @@ func (s *scheduler) upsert(src LogSource, reason string) {
 		e.restartReason = reason
 	}
 	s.place(e)
+	if instanceChanged && e.state == StateReconnecting {
+		// The backoff waits for a stream of an instance that is gone: the new one opens at once.
+		s.reopenNow(e)
+	}
 }
 
 // remove takes a source out of the catalog. The entry stays, as a removed one, so that what
