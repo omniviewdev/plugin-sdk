@@ -329,3 +329,48 @@ func TestAConnectionThatBreaksInTheMiddleOfALineDeliversTheWholeLineAfterTheResu
 		t.Fatalf("lines %q, want %q", got, want)
 	}
 }
+
+// The resumed line is written before the first line a resumed opening delivers, not when it opens.
+
+func TestReconnectsThatDeliverNothingWriteNoResumedLineAndTheFirstThatDeliversWritesOne(t *testing.T) {
+	r := newRig(t, []LogSource{src("a", 1)})
+	r.start()
+	r.waitState("a", StateStreaming)
+	s := r.waitStreams("a", 1)
+	r.deliver("a", s, lineAt(2, 0, "two"))
+	for opening := 2; opening <= 4; opening++ {
+		s = r.breakAndReconnect("a", s, opening)
+		r.waitState("a", StateStreaming)
+	}
+	r.advance(BatchDelay)
+	runtime.Gosched()
+	if got, want := r.rec.texts("a"), []string{"two"}; !slices.Equal(got, want) {
+		t.Fatalf("lines %q after three reconnects that delivered nothing, want %q", got, want)
+	}
+	s = r.breakAndReconnect("a", s, 5)
+	r.deliver("a", s, lineAt(3, 0, "three"))
+	if got, want := r.rec.texts("a"), []string{"two", "resumed", "three"}; !slices.Equal(got, want) {
+		t.Fatalf("lines %q, want %q", got, want)
+	}
+}
+
+func TestAResumedOpeningWhoseOnlyLinesWereDeliveredBeforeWritesNoResumedLine(t *testing.T) {
+	r := newRig(t, []LogSource{src("a", 1)})
+	r.start()
+	r.waitState("a", StateStreaming)
+	first := r.waitStreams("a", 1)
+	r.deliver("a", first, lineAt(2, 0, "two"))
+	second := r.breakAndReconnect("a", first, 2)
+	r.waitState("a", StateStreaming)
+	second.Feed(lineAt(1, 0, "old"), lineAt(2, 0, "two"))
+	third := r.breakAndReconnect("a", second, 3) // the lines of the second were read before it broke
+	r.advance(BatchDelay)
+	runtime.Gosched()
+	if got, want := r.rec.texts("a"), []string{"two"}; !slices.Equal(got, want) {
+		t.Fatalf("lines %q, want %q: the second opening delivered nothing", got, want)
+	}
+	r.deliver("a", third, lineAt(3, 0, "three"))
+	if got, want := r.rec.texts("a"), []string{"two", "resumed", "three"}; !slices.Equal(got, want) {
+		t.Fatalf("lines %q, want %q", got, want)
+	}
+}
