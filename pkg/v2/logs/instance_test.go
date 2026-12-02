@@ -219,3 +219,222 @@ func TestASourceInItsBackoffWhoseInstanceWentEmptyIsPendingAndGivesUpItsSlot(t *
 		t.Fatalf("summary %s", describeCounts(got))
 	}
 }
+
+// A source in its backoff holds its slot and has no stream. A plugin that reports a new instance of
+// it says that what the backoff waits for, the container that was to be started, is there: the new
+// instance opens at once, as far as the start rate allows, and not when the backoff ends. It opens
+// as a restart does, from its start, behind a line that carries the plugin's reason.
+
+func TestANewInstanceOfASourceInItsBackoffOpensAtOnceAndNotWhenTheBackoffEnds(t *testing.T) {
+	r := newRig(t, []LogSource{src("s", 1)}, withJitter(func(time.Duration) time.Duration { return ReconnectMaxDelay }))
+	startedAt := r.clock.Now()
+	r.start()
+	r.waitState("s", StateStreaming)
+	first := r.waitStreams("s", 1)
+	r.deliver("s", first, lineAt(1, 0, "old"))
+	first.End(errors.New("connection reset")) // the container exits and waits to be started again
+	r.waitState("s", StateReconnecting)
+	if d := r.waitRetry("s"); d != ReconnectMaxDelay {
+		t.Fatalf("backoff %v, want %v", d, ReconnectMaxDelay)
+	}
+
+	r.send(SourceEvent{Type: SourceUpdated, Source: src("s", 1, withInstance("i-v2")), Reason: "OOMKilled, exit code 137"})
+	if got := r.state("s"); got == StateReconnecting {
+		t.Fatalf("s waits for its backoff after the plugin reported a new instance of it")
+	}
+	// The fake clock has not moved towards the end of the backoff: only the start rate is in the way.
+	r.waitOpens("s", 2)
+	second := r.kind.opened("s")[1]
+	if second.Source.Instance != "i-v2" || second.Resume != nil || second.TailLines != 0 {
+		t.Fatalf("second opening %+v: a new instance opens from its start", second)
+	}
+	next := r.waitStreams("s", 2)
+	r.deliver("s", next, lineAt(5, 0, "new"))
+	if got, want := r.rec.texts("s"), []string{"old", "restarted: OOMKilled, exit code 137", "new"}; !slices.Equal(got, want) {
+		t.Fatalf("lines %q, want %q", got, want)
+	}
+	if elapsed := r.clock.Now().Sub(startedAt); elapsed >= time.Second {
+		t.Fatalf("the new instance was read %v into the fake clock", elapsed)
+	}
+
+	// The backoff is over for good: the source does not open again when it was due.
+	r.advance(ReconnectMaxDelay)
+	if n := len(r.kind.opened("s")); n != 2 || r.state("s") != StateStreaming {
+		t.Fatalf("s was opened %d times and is %v after the backoff it had left", n, r.state("s"))
+	}
+}
+
+func TestANewInstanceOfASourceInItsBackoffOpensAsTheStartRateAllows(t *testing.T) {
+	r := newRig(t, manySources(11), withJitter(func(time.Duration) time.Duration { return ReconnectMaxDelay }))
+	r.start(withLimit(11))
+	r.waitTotalOpens(StartBurst) // s01 to s10 open at once; s11 waits for its start
+	r.waitStreams("s01", 1).End(errors.New("connection reset"))
+	r.waitState("s01", StateReconnecting)
+	if d := r.waitRetry("s01"); d != ReconnectMaxDelay {
+		t.Fatalf("backoff %v, want %v", d, ReconnectMaxDelay)
+	}
+
+	r.update(src("s01", 1, withInstance("i-v2")))
+	if got := r.state("s01"); got != StateConnecting {
+		t.Fatalf("s01 is %v, want connecting: it waits for a start, not for its backoff", got)
+	}
+	r.advance(StartInterval - time.Millisecond)
+	if n := len(r.kind.opened("s01")); n != 1 {
+		t.Fatalf("s01 was opened %d times before the start rate allowed it", n)
+	}
+	r.advance(time.Millisecond)
+	r.waitOpens("s01", 2)
+	if got := r.kind.opened("s01")[1].Source.Instance; got != "i-v2" {
+		t.Fatalf("s01 opened its instance %q", got)
+	}
+	if n := len(r.kind.opened("s11")); n != 0 {
+		t.Fatalf("s11 was opened ahead of s01, which streams first")
+	}
+	r.advance(StartInterval)
+	r.waitOpens("s11", 1)
+}
+
+// A resume point belongs to the instance it was taken from: a new instance of a source that waits
+// to open its tail opens from its start, as a restart, and neither asks for a tail nor says that
+// lines may be missing.
+func TestANewInstanceOfASourceThatWaitsToOpenItsTailOpensAsARestart(t *testing.T) {
+	r := newRig(t, []LogSource{src("a", 1)})
+	r.kind.onOpen = func(_ *types.PluginContext, _ OpenRequest, attempt int) (io.ReadCloser, error) {
+		if attempt == 2 { // the tail opening that follows the resume that was cut
+			return nil, errors.New("connection reset")
+		}
+		return nil, nil
+	}
+	r.start(withTail(100))
+	r.waitState("a", StateStreaming)
+	first := r.waitStreams("a", 1)
+	r.deliver("a", first, lineAt(5, 0, "five"))
+	second := r.breakAndReconnect("a", first, 2)
+	old := make([]string, ResumeMaxLines+1)
+	for i := range old {
+		old[i] = lineAt(1, i, "old")
+	}
+	second.Feed(old...)
+	r.pollUntil("a to wait for the next try of its tail", func() bool {
+		return len(r.kind.opened("a")) == 3 && r.state("a") == StateReconnecting
+	})
+
+	r.send(SourceEvent{Type: SourceUpdated, Source: src("a", 1, withInstance("i-v2")), Reason: "OOMKilled"})
+	r.waitOpens("a", 4)
+	if fourth := r.kind.opened("a")[3]; fourth.Source.Instance != "i-v2" || fourth.Resume != nil || fourth.TailLines != 0 {
+		t.Fatalf("fourth opening %+v: a new instance opens from its start", fourth)
+	}
+	stream := r.waitStreams("a", 3)
+	r.deliver("a", stream, lineAt(9, 0, "new"))
+	if got, want := r.rec.texts("a"), []string{"five", "restarted: OOMKilled", "new"}; !slices.Equal(got, want) {
+		t.Fatalf("lines %q, want %q", got, want)
+	}
+}
+
+// What an update that is not a new instance does to a backoff: nothing.
+
+func TestAnUpdateThatKeepsTheInstanceNeitherResetsNorShortensTheBackoff(t *testing.T) {
+	r := newRig(t, []LogSource{src("s", 1)})
+	r.start()
+	r.waitState("s", StateStreaming)
+	r.waitStreams("s", 1).End(errors.New("connection reset"))
+	r.waitState("s", StateReconnecting)
+	if d := r.waitRetry("s"); d != time.Second {
+		t.Fatalf("backoff %v, want 1s", d)
+	}
+	r.advance(400 * time.Millisecond)
+
+	relabelled := src("s", 1)
+	relabelled.Label = "renamed"
+	r.update(relabelled)
+	reranked := src("s", 2)
+	reranked.Label = "renamed again"
+	r.update(reranked)
+	if d := r.waitRetry("s"); d != 600*time.Millisecond || r.state("s") != StateReconnecting {
+		t.Fatalf("%v to go and %v after two updates that kept the instance, want 600ms and reconnecting", d, r.state("s"))
+	}
+	r.advance(599 * time.Millisecond)
+	if n := len(r.kind.opened("s")); n != 1 {
+		t.Fatalf("s was opened %d times before its backoff was over", n)
+	}
+	r.advance(time.Millisecond)
+	r.waitOpens("s", 2)
+}
+
+// The instance of an opening that failed is not the one the source opened last, and an update that
+// repeats it is not a new instance either.
+func TestAnUpdateThatRepeatsTheInstanceOfAnOpeningThatFailedDoesNotShortenItsBackoff(t *testing.T) {
+	r := newRig(t, []LogSource{src("s", 1)})
+	r.kind.onOpen = func(_ *types.PluginContext, req OpenRequest, _ int) (io.ReadCloser, error) {
+		if req.Source.Instance == "i-v2" {
+			return nil, errors.New("container is waiting to start")
+		}
+		return nil, nil
+	}
+	r.start()
+	r.waitState("s", StateStreaming)
+	first := r.waitStreams("s", 1)
+	r.deliver("s", first, lineAt(1, 0, "old"))
+	first.End(errors.New("connection reset"))
+	r.waitState("s", StateReconnecting)
+
+	r.update(src("s", 1, withInstance("i-v2"))) // opens at once, and fails
+	r.waitOpens("s", 2)
+	r.pollUntil("s to wait for its second try", func() bool { return r.state("s") == StateReconnecting })
+	if d := r.waitRetry("s"); d != 2*time.Second {
+		t.Fatalf("backoff %v, want 2s: the second failure in a row", d)
+	}
+	r.advance(time.Second)
+	repeated := src("s", 1, withInstance("i-v2"))
+	repeated.Label = "renamed"
+	r.update(repeated)
+	if n := len(r.kind.opened("s")); n != 2 {
+		t.Fatalf("s was opened %d times: an update that repeated the instance ended the backoff", n)
+	}
+	if d := r.waitRetry("s"); d != time.Second {
+		t.Fatalf("%v to go after an update that repeated the instance, want 1s", d)
+	}
+	r.advance(time.Second - time.Millisecond)
+	if n := len(r.kind.opened("s")); n != 2 {
+		t.Fatalf("s was opened %d times before its backoff was over", n)
+	}
+	r.advance(time.Millisecond)
+	r.waitOpens("s", 3)
+}
+
+// A new instance of a source that waits for a start, or for a slot, goes the way it always went:
+// the source keeps its place, and opens, once, with the new instance when it is its turn.
+
+func TestANewInstanceOfASourceThatWaitsForItsStartOpensOnceAtItsStart(t *testing.T) {
+	r := newRig(t, manySources(11))
+	r.start(withLimit(11))
+	r.waitTotalOpens(StartBurst)
+	if got := r.state("s11"); got != StateConnecting {
+		t.Fatalf("s11 is %v, want connecting", got)
+	}
+	r.update(src("s11", 11, withInstance("i-v2")))
+	r.advance(StartInterval)
+	r.waitOpens("s11", 1)
+	r.advance(time.Second)
+	got := r.kind.opened("s11")
+	if len(got) != 1 || got[0].Source.Instance != "i-v2" {
+		t.Fatalf("s11 was opened %d times: %+v", len(got), got)
+	}
+}
+
+func TestANewInstanceOfAWaitingSourceWaitsForItsSlotAndOpensOnce(t *testing.T) {
+	r := newRig(t, []LogSource{src("a", 1), src("w", 2)})
+	r.start(withLimit(1))
+	r.waitState("a", StateStreaming)
+	r.update(src("w", 2, withInstance("i-v2")))
+	if got := r.state("w"); got != StateWaiting || len(r.kind.opened("w")) != 0 {
+		t.Fatalf("w is %v after %d openings, want waiting", got, len(r.kind.opened("w")))
+	}
+	r.kind.stream("a", 0).End(nil)
+	r.waitOpens("w", 1)
+	r.advance(time.Second)
+	got := r.kind.opened("w")
+	if len(got) != 1 || got[0].Source.Instance != "i-v2" {
+		t.Fatalf("w was opened %d times: %+v", len(got), got)
+	}
+}
