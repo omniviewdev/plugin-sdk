@@ -160,8 +160,29 @@ func TestANewInstanceThatArrivesAfterTheOldStreamEndedWritesItsRestartLine(t *te
 }
 
 // The reason that came with an instance is the reason of that instance: when another instance
-// replaces it before the source reopened, its reason is not shown for the next one.
+// replaces it before the source reopened, its reason is not shown for the next one. A source that
+// waits for its start, behind the start rate, has not reopened.
 func TestTheReasonOfAnInstanceThatWasReplacedBeforeTheSourceReopenedIsNotShownForTheNextOne(t *testing.T) {
+	r := newRig(t, manySources(11))
+	r.start(withLimit(11))
+	r.waitTotalOpens(StartBurst) // s01 to s10 open at once; s11 waits for its start
+	r.waitStreams("s01", 1).End(nil)
+	r.waitState("s01", StateEnded)
+	r.send(SourceEvent{Type: SourceUpdated, Source: src("s01", 1, withInstance("i-v2")), Reason: "OOMKilled"})
+	r.update(src("s01", 1, withInstance("i-v3"))) // replaces i-v2 before s01 reopens
+	if got := r.state("s01"); got != StateConnecting {
+		t.Fatalf("s01 is %v, want connecting: it waits for a start", got)
+	}
+	r.advance(StartInterval)
+	second := r.waitStreams("s01", 2)
+	r.deliver("s01", second, lineAt(5, 0, "new"))
+	if got, want := r.rec.texts("s01"), []string{"restarted", "new"}; !slices.Equal(got, want) {
+		t.Fatalf("lines %q, want %q", got, want)
+	}
+}
+
+// An instance that a source in its backoff opens at once shows its own reason, and the next one its own.
+func TestEachInstanceOfASourceInItsBackoffShowsItsOwnReason(t *testing.T) {
 	r := newRig(t, []LogSource{src("s", 1)})
 	r.start()
 	r.waitState("s", StateStreaming)
@@ -170,11 +191,14 @@ func TestTheReasonOfAnInstanceThatWasReplacedBeforeTheSourceReopenedIsNotShownFo
 	first.End(errors.New("connection reset"))
 	r.waitState("s", StateReconnecting)
 	r.send(SourceEvent{Type: SourceUpdated, Source: src("s", 1, withInstance("i-v2")), Reason: "OOMKilled"})
-	r.update(src("s", 1, withInstance("i-v3"))) // replaces i-v2 before the source reopens
-	r.advance(r.waitRetry("s"))
 	second := r.waitStreams("s", 2)
-	r.deliver("s", second, lineAt(5, 0, "new"))
-	if got, want := r.rec.texts("s"), []string{"old", "restarted", "new"}; !slices.Equal(got, want) {
+	r.deliver("s", second, lineAt(5, 0, "second"))
+	r.send(SourceEvent{Type: SourceUpdated, Source: src("s", 1, withInstance("i-v3")), Reason: "Error, exit code 1"})
+	second.End(nil)
+	third := r.waitStreams("s", 3)
+	r.deliver("s", third, lineAt(9, 0, "third"))
+	want := []string{"old", "restarted: OOMKilled", "second", "restarted: Error, exit code 1", "third"}
+	if got := r.rec.texts("s"); !slices.Equal(got, want) {
 		t.Fatalf("lines %q, want %q", got, want)
 	}
 }
