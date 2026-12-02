@@ -157,7 +157,7 @@ func TestAResumeThatCannotReachItsPointInOneThousandLinesOpensWithItsTailAndSays
 	third := r.waitStreams("a", 3)
 	r.deliver("a", third, lineAt(9, 0, "tail-1"), lineAt(9, 1, "tail-2"))
 	got := r.rec.texts("a")
-	if len(got) != 5 || got[0] != "five" || got[1] != "resumed" || !strings.Contains(got[2], "missing") || got[3] != "tail-1" || got[4] != "tail-2" {
+	if len(got) != 4 || got[0] != "five" || !strings.Contains(got[1], "missing") || got[2] != "tail-1" || got[3] != "tail-2" {
 		t.Fatalf("lines %q", got)
 	}
 }
@@ -294,8 +294,13 @@ func TestEverySystemLineCarriesTheTimeItWasWritten(t *testing.T) {
 	first := r.waitStreams("a", 1)
 	r.deliver("a", first, lineAt(1, 0, "one"))
 	second := r.breakAndReconnect("a", first, 2)
+	// The line is read, and the second stream breaks, before the clock moves: the resumed line
+	// is stamped when it is written, ahead of the first line the opening delivers.
+	second.Feed(lineAt(1, 0, "one"), lineAt(2, 0, "two"))
+	second.End(errors.New("connection reset"))
+	r.waitState("a", StateReconnecting)
 	resumedAt := r.clock.Now().UnixMicro()
-	r.deliver("a", second, lineAt(1, 0, "one"), lineAt(2, 0, "two"))
+	r.flushUntil("a", 3)
 	r.waitLines("f", 1)
 
 	want := map[string]int64{"f": failedAt, "a": resumedAt}
@@ -348,7 +353,7 @@ func TestReconnectsThatDeliverNothingWriteNoResumedLineAndTheFirstThatDeliversWr
 		t.Fatalf("lines %q after three reconnects that delivered nothing, want %q", got, want)
 	}
 	s = r.breakAndReconnect("a", s, 5)
-	r.deliver("a", s, lineAt(3, 0, "three"))
+	r.deliver("a", s, lineAt(2, 0, "two"), lineAt(3, 0, "three"))
 	if got, want := r.rec.texts("a"), []string{"two", "resumed", "three"}; !slices.Equal(got, want) {
 		t.Fatalf("lines %q, want %q", got, want)
 	}
@@ -369,7 +374,7 @@ func TestAResumedOpeningWhoseOnlyLinesWereDeliveredBeforeWritesNoResumedLine(t *
 	if got, want := r.rec.texts("a"), []string{"two"}; !slices.Equal(got, want) {
 		t.Fatalf("lines %q, want %q: the second opening delivered nothing", got, want)
 	}
-	r.deliver("a", third, lineAt(3, 0, "three"))
+	r.deliver("a", third, lineAt(2, 0, "two"), lineAt(3, 0, "three"))
 	if got, want := r.rec.texts("a"), []string{"two", "resumed", "three"}; !slices.Equal(got, want) {
 		t.Fatalf("lines %q, want %q", got, want)
 	}

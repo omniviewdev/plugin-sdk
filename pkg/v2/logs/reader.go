@@ -47,6 +47,9 @@ type reader struct {
 	replayTable bool
 	// caughtUp is set by the scheduler when it reported the end of the replay.
 	caughtUp bool
+	// resumedPending is set by the scheduler when a resumed opening has yet to write its
+	// resumed line, which goes ahead of the first line the opening delivers.
+	resumedPending bool
 }
 
 // openMode says what an opening of a source is for.
@@ -405,15 +408,16 @@ func (s *scheduler) onOpened(m msgOpened) {
 }
 
 // openingLine writes the lifecycle line that an opening calls for ahead of the lines of its
-// stream: resumed when the source goes on where it stopped, restarted, with the plugin's reason
-// when it gave one, for a new instance, and a gap when the opening could not go on where the
-// source stopped. It is written once the stream is open, under the n and the replay flag of the
-// reader: it is the first line of the n of a new instance, and the entry of the n is made from it.
+// stream: restarted, with the plugin's reason when it gave one, for a new instance, and a gap
+// when the opening could not go on where the source stopped. It is written once the stream is
+// open, under the n and the replay flag of the reader: it is the first line of the n of a new
+// instance, and the entry of the n is made from it. A resumed opening writes its line lazily,
+// ahead of the first line it delivers (see onChunk): one that delivers none writes none.
 func (s *scheduler) openingLine(r *reader) {
 	e := r.e
 	switch r.mode {
 	case openResume:
-		s.marker(e, r.n, r.replayTable, LogLevelInfo, "resumed")
+		r.resumedPending = true
 	case openRestart:
 		text := "restarted"
 		if r.reason != "" {
@@ -445,6 +449,10 @@ func (s *scheduler) onChunk(m msgChunk) {
 		origin = LogLineOriginPrevious
 	}
 	for _, l := range m.lines {
+		if m.r.resumedPending {
+			m.r.resumedPending = false
+			s.marker(e, m.r.n, m.r.replayTable, LogLevelInfo, "resumed")
+		}
 		if l.gap {
 			s.marker(e, m.r.n, m.r.replayTable, LogLevelWarn, "some lines may be missing")
 		}
