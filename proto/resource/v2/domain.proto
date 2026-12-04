@@ -123,9 +123,8 @@ message Dimension {
   bool allow_empty = 2;
 }
 
-// Finite write operations are independently declared as create, mutationUpdate,
-// and delete. The update operation exclusively describes advisory watches.
-// Each declaration owns its scope; no coarse mutation fallback exists.
+// Finite write operations are independently scoped. Apply is distinct from
+// create, mutationUpdate, delete, and advisory watches.
 message Capability {
   string operation = 1;
   QueryScope scope = 2;
@@ -263,9 +262,9 @@ message FeatureSet {
 }
 
 // Call response correspondence: catalog -> catalog; get/mutate -> record;
-// enumerate/native_query -> page; action -> value; connection -> connection;
-// features -> features. Connection load/get/stop use connection_json;
-// state/start/check use status_json.
+// apply -> apply; enumerate/native_query -> page; action -> value;
+// connection -> connection; features -> features. Connection load/get/stop
+// use connection_json; state/start/check use status_json.
 message Request {
   uint32 version = 1;
   reserved 2;
@@ -279,6 +278,7 @@ message Request {
     ActionInput action = 7;
     ConnectionInput connection = 8;
     FeatureRequest features = 9;
+    ApplyInput apply = 11;
   }
 }
 
@@ -302,7 +302,31 @@ message Response {
     Value value = 5;
     ConnectionOutput connection = 6;
     FeatureSet features = 7;
+    ApplyOutput apply = 8;
   }
+}
+
+message ApplyInput {
+  enum Mode {
+    MODE_UNSPECIFIED = 0;
+    MODE_PREVIEW = 1;
+    MODE_COMMIT = 2;
+  }
+
+  Mode mode = 1;
+  AccessRoute route = 2;
+  ResourceReference reference = 3;
+  string expected_revision = 4;
+  Representation representation = 5;
+  Value input = 6;
+  // Required for commit and absent for preview.
+  optional string intent_digest = 7;
+}
+
+message ApplyOutput {
+  Record record = 1;
+  // Required for preview and absent for commit.
+  optional string intent_digest = 2;
 }
 
 service ResourceProvider {

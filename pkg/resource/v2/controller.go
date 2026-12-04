@@ -148,6 +148,9 @@ func NewController[T any](cfg Config[T]) (*Controller[T], error) {
 	if cfg.DynamicSources && cfg.ResolveRegistration == nil {
 		return nil, NewError("INVALID_REQUEST", "Dynamic sources require an exact registration resolver.")
 	}
+	if cfg.DynamicApply && cfg.ResolveRegistration == nil {
+		return nil, NewError("INVALID_REQUEST", "Dynamic apply requires an exact registration resolver.")
+	}
 	for _, r := range cfg.Registrations {
 		if r.Type == "" {
 			return nil, NewError("INVALID_REQUEST", "Registration requires an exact type.")
@@ -266,11 +269,16 @@ func (c *Controller[T]) Features(ctx context.Context) (FeatureSet, error) {
 		features.Traits = append(features.Traits, FeatureConnectionMetadata)
 	}
 	actionCatalog := c.cfg.ResolveRegistration != nil
+	apply := c.cfg.DynamicApply
 	for _, registration := range c.cfg.Registrations {
 		actionCatalog = actionCatalog || len(registration.Actions) != 0
+		apply = apply || handles(registration, OperationApply)
 	}
 	if actionCatalog {
 		features.Traits = append(features.Traits, FeatureActionCatalog)
+	}
+	if apply {
+		features.Traits = append(features.Traits, FeatureApply)
 	}
 	sources := c.cfg.DynamicSources
 	for _, registration := range c.cfg.Registrations {

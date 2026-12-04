@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	goplugin "github.com/hashicorp/go-plugin"
@@ -147,7 +148,15 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 	}
 	out.Version = resourcev2.WireVersion
 	if err = responseError(out, nil); err != nil {
+		if out.GetApply() != nil {
+			return nil, rpcError(invalidApplyReply())
+		}
 		return nil, rpcError(err)
+	}
+	if apply := r.GetApply(); apply != nil {
+		if err := applyReplyContextError(ctx, apply.Mode == resourcepb.ApplyInput_MODE_COMMIT); err != nil {
+			return nil, rpcError(err)
+		}
 	}
 	return out, nil
 }
@@ -188,6 +197,8 @@ func (s *server) dispatch(ctx context.Context, r *resourcepb.Request) (*resource
 		return s.dispatchNativeQuery(ctx, op)
 	case *resourcepb.Request_Mutate:
 		return s.dispatchMutate(ctx, op)
+	case *resourcepb.Request_Apply:
+		return s.dispatchApply(ctx, op)
 	case *resourcepb.Request_Action:
 		return s.dispatchAction(ctx, op)
 	case *resourcepb.Request_Connection:
@@ -226,12 +237,25 @@ func (s *server) dispatchCatalog(ctx context.Context, op *resourcepb.Request_Cat
 	if err != nil {
 		return nil, err
 	}
-	if err = resourcev2.ValidateProviderCatalog(ctx, s.impl, value); err != nil {
+	features, err := resourcev2.DetectFeatures(ctx, s.impl)
+	if err != nil {
+		return nil, err
+	}
+	if err = resourcev2.ValidateCatalogFeatures(value, features); err != nil {
 		return nil, err
 	}
 	p, err := resourcev2.ToProtoCatalog(value)
 	if err != nil {
 		return nil, err
+	}
+	// Older hosts reject unknown capability names even though the protobuf is
+	// unchanged. Filter only the independently owned wire catalog.
+	if !features.Has(resourcev2.FeatureApply) || !clientAnnouncedExtension(ctx, resourcev2.FeatureApply) {
+		for _, typ := range p.Types {
+			typ.Capabilities = slices.DeleteFunc(typ.Capabilities, func(capability *resourcepb.Capability) bool {
+				return capability.Operation == string(resourcev2.OperationApply)
+			})
+		}
 	}
 	out.Result = &resourcepb.Response_Catalog{Catalog: p}
 	return out, nil
@@ -345,6 +369,39 @@ func (s *server) dispatchMutate(ctx context.Context, op *resourcepb.Request_Muta
 	}
 	return finiteServerOperation(ctx, s, op.Mutate, resourcev2.FromProtoMutationRequest,
 		provider.Mutate, encodeRecordResponse)
+}
+
+func (s *server) dispatchApply(ctx context.Context, op *resourcepb.Request_Apply) (*resourcepb.Response, error) {
+	provider, ok := s.impl.(resourcev2.Applier)
+	if !ok || !clientAnnouncedExtension(ctx, resourcev2.FeatureApply) {
+		return nil, unsupported("Apply is not negotiated")
+	}
+	return finiteServerOperation(ctx, s, op.Apply, resourcev2.FromProtoApplyRequest,
+		func(ctx context.Context, in resourcev2.ApplyRequest) (resourcev2.ApplyResult, error) {
+			if err := ctx.Err(); err != nil {
+				return resourcev2.ApplyResult{}, err
+			}
+			value, err := provider.Apply(ctx, in)
+			commit := in.Mode == resourcev2.ApplyCommit
+			if err := applyReplyContextError(ctx, commit); err != nil {
+				return resourcev2.ApplyResult{}, err
+			}
+			if s.checkCatalogRoute(ctx, op.Apply.GetRoute()) != nil {
+				return resourcev2.ApplyResult{}, invalidApplyReply()
+			}
+			if err := applyReplyContextError(ctx, commit); err != nil {
+				return resourcev2.ApplyResult{}, err
+			}
+			return value, err
+		}, encodeApplyResponse)
+}
+
+func encodeApplyResponse(value resourcev2.ApplyResult) (*resourcepb.Response, error) {
+	p, err := resourcev2.ToProtoApplyResult(value)
+	if err != nil {
+		return nil, invalidApplyReply()
+	}
+	return &resourcepb.Response{Result: &resourcepb.Response_Apply{Apply: p}}, nil
 }
 
 func (s *server) dispatchAction(ctx context.Context, op *resourcepb.Request_Action) (*resourcepb.Response, error) {

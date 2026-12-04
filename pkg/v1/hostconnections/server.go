@@ -2,6 +2,7 @@ package hostconnections
 
 import (
 	"context"
+	"slices"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	rp "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
@@ -134,6 +135,13 @@ func (s *server) Call(ctx context.Context, req *pb.CallRequest) (out *pb.CallRes
 			p, e := resourcev2.ToProtoCatalog(result)
 			if e != nil {
 				return nil, e
+			}
+			// Delegation has no Apply lane or feature negotiation. Filter only
+			// the owned wire catalog so older consumers can still decode reads.
+			for _, typ := range p.Types {
+				typ.Capabilities = slices.DeleteFunc(typ.Capabilities, func(capability *resourcepb.Capability) bool {
+					return capability.Operation == string(resourcev2.OperationApply)
+				})
 			}
 			r.Result = &resourcepb.Response_Catalog{Catalog: p}
 		case *resourcepb.Request_Get:

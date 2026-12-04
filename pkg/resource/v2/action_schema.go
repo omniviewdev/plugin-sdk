@@ -163,16 +163,7 @@ func (c *Controller[T]) resolveActionDescriptor(
 	var registration *Registration[T]
 	defer c.guardContext(ctx, "resolve_action_descriptor", &registration, &err)
 	target := actionOperationTarget(request)
-	registration, _, err = c.resolve(
-		ctx,
-		target.route,
-		target.provider,
-		target.typ,
-		"",
-		target.scope,
-		target.address,
-		OperationAction,
-	)
+	registration, _, err = c.resolve(ctx, target)
 	if err != nil {
 		return descriptor, err
 	}

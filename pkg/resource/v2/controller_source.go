@@ -51,7 +51,10 @@ func (c *Controller[T]) OpenSource(ctx context.Context, request SourceOpenReques
 		operation = OperationNativeQuery
 	}
 	target := request.Target
-	registration, descriptor, err := c.resolve(ctx, target.Route, target.Provider, target.Type, target.Representation, target.Scope, nil, operation)
+	registration, descriptor, err := c.resolve(ctx, operationTarget{
+		route: target.Route, provider: target.Provider, typ: target.Type,
+		representation: target.Representation, scope: target.Scope, operation: operation,
+	})
 	if err != nil {
 		return err
 	}

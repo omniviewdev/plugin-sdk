@@ -30,7 +30,7 @@ var baselineFeatures = []resourcev2.Feature{
 // added later is added here once this SDK's host side can use it. Forgetting to is
 // safe, since a plugin withholds every trait outside the baseline that the host did
 // not announce: the trait is merely never stated.
-var extensionFeatures = []resourcev2.Feature{resourcev2.FeatureScopeValuesWatch}
+const extensionFeatures = string(resourcev2.FeatureScopeValuesWatch) + "," + string(resourcev2.FeatureApply)
 
 const (
 	// featureExtensionsMetadata is the request metadata of a Features call that carries
@@ -85,11 +85,7 @@ func (c *Client) setFeatureMode(features *resourcev2.FeatureSet) {
 // announceFeatureExtensions tells the plugin which extension traits this client
 // understands. A plugin that predates the announcement ignores the metadata.
 func announceFeatureExtensions(ctx context.Context) context.Context {
-	names := make([]string, len(extensionFeatures))
-	for i, trait := range extensionFeatures {
-		names[i] = string(trait)
-	}
-	return metadata.AppendToOutgoingContext(ctx, featureExtensionsMetadata, strings.Join(names, ","))
+	return metadata.AppendToOutgoingContext(ctx, featureExtensionsMetadata, extensionFeatures)
 }
 
 // withAnnouncedExtensions drops every trait outside the baseline that the host did
@@ -103,6 +99,11 @@ func withAnnouncedExtensions(ctx context.Context, f resourcev2.FeatureSet) resou
 		return !slices.Contains(baselineFeatures, trait) && !announcedIn(announced, trait)
 	})
 	return f
+}
+
+func clientAnnouncedExtension(ctx context.Context, feature resourcev2.Feature) bool {
+	md, _ := metadata.FromIncomingContext(ctx)
+	return announcedIn(md.Get(featureExtensionsMetadata), feature)
 }
 
 func announcedIn(values []string, trait resourcev2.Feature) bool {

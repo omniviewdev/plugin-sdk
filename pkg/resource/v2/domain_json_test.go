@@ -52,6 +52,11 @@ func TestDomainJSONTaggedValueDepthBoundary(t *testing.T) {
 		{"native query", NativeQueryRequest{Target: target, Language: "native.v1", Query: body, PageSize: 1}, &NativeQueryRequest{}},
 		{"action", ActionRequest{Route: route, Reference: record.Reference, Action: "inspect", Input: body}, &ActionRequest{}},
 		{"mutation", MutationRequest{Route: route, Reference: record.Reference, Operation: "patch", Input: body}, &MutationRequest{}},
+		{"apply request", ApplyRequest{
+			Route: route, Reference: record.Reference, Mode: ApplyPreview, ExpectedRevision: *record.SourceRevision,
+			Representation: record.Representation, Input: body,
+		}, &ApplyRequest{}},
+		{"apply result", ApplyResult{Record: record}, &ApplyResult{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			data, err := json.Marshal(tc.input)
