@@ -47,7 +47,7 @@ func (p *countProvider) Catalog(context.Context, resourcev2.CatalogRequest) (res
 	}, nil
 }
 
-func pipe(t *testing.T, s *grpc.Server) *grpc.ClientConn {
+func pipe(t *testing.T, s *grpc.Server, extraOptions ...grpc.DialOption) *grpc.ClientConn {
 	t.Helper()
 	l := bufconn.Listen(1 << 20)
 	go func() {
@@ -63,11 +63,11 @@ func pipe(t *testing.T, s *grpc.Server) *grpc.ClientConn {
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	c, err := grpc.NewClient(
-		"passthrough:///resource",
+	opts := []grpc.DialOption{
 		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return l.Dial() }),
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
-	)
+	}
+	c, err := grpc.NewClient("passthrough:///resource", append(opts, extraOptions...)...)
 	if err != nil {
 		t.Fatal(err)
 	}

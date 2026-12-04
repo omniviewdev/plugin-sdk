@@ -182,38 +182,11 @@ func wireStatus(ctx context.Context, operation string, err error, carrySentence 
 		err = resourcev2.NewError("PROVIDER_ERROR", "resource operation failed")
 	}
 	code := resourcev2.ErrorCode(err)
-	grpcCode := codes.Internal
-	switch code {
-	case "INVALID_REQUEST", "INVALID_INPUT", "FILTER_UNKNOWN_FIELD", "FILTER_INVALID_OPERATOR":
-		grpcCode = codes.InvalidArgument
-	case "UNSUPPORTED":
-		grpcCode = codes.Unimplemented
-	case "RESOURCE_LIMIT":
-		grpcCode = codes.ResourceExhausted
-	case "NOT_FOUND":
-		grpcCode = codes.NotFound
-	case "ALREADY_EXISTS":
-		grpcCode = codes.AlreadyExists
-	case "UNAUTHORIZED":
-		grpcCode = codes.Unauthenticated
-	case "FORBIDDEN", "PERMISSION_DENIED":
-		grpcCode = codes.PermissionDenied
-	case "CONFLICT":
-		grpcCode = codes.Aborted
-	case "UNAVAILABLE", "CONNECTION_ERROR", "CERTIFICATE_ERROR":
-		grpcCode = codes.Unavailable
-	case "CONTINUATION_EXPIRED", "RESET_REQUIRED", "PARTIAL_RESULT":
-		grpcCode = codes.FailedPrecondition
-	case "CANCELLED":
-		grpcCode = codes.Canceled
-	case "TIMEOUT":
-		grpcCode = codes.DeadlineExceeded
-	}
 	details := []protoadapt.MessageV1{&errdetails.ErrorInfo{Reason: code, Domain: resourceErrorDomain}}
 	if sentence := carriedMessage(typed); carrySentence && sentence != "" {
 		details = append(details, &errdetails.LocalizedMessage{Locale: errorMessageLocale, Message: sentence})
 	}
-	s := status.New(grpcCode, "resource operation failed")
+	s := status.New(resourceGRPCCode(code), "resource operation failed")
 	detailed, e := s.WithDetails(details...)
 	if e != nil {
 		return s.Err()
@@ -221,7 +194,44 @@ func wireStatus(ctx context.Context, operation string, err error, carrySentence 
 	return detailed.Err()
 }
 
+func resourceGRPCCode(code string) codes.Code {
+	switch code {
+	case "INVALID_REQUEST", "INVALID_INPUT", "FILTER_UNKNOWN_FIELD", "FILTER_INVALID_OPERATOR":
+		return codes.InvalidArgument
+	case "UNSUPPORTED":
+		return codes.Unimplemented
+	case "RESOURCE_LIMIT":
+		return codes.ResourceExhausted
+	case "NOT_FOUND":
+		return codes.NotFound
+	case "ALREADY_EXISTS":
+		return codes.AlreadyExists
+	case "UNAUTHORIZED":
+		return codes.Unauthenticated
+	case "FORBIDDEN", "PERMISSION_DENIED":
+		return codes.PermissionDenied
+	case "CONFLICT":
+		return codes.Aborted
+	case "UNAVAILABLE", "CONNECTION_ERROR", "CERTIFICATE_ERROR":
+		return codes.Unavailable
+	case "CONTINUATION_EXPIRED", "RESET_REQUIRED", "PARTIAL_RESULT":
+		return codes.FailedPrecondition
+	case "CANCELLED":
+		return codes.Canceled
+	case "TIMEOUT":
+		return codes.DeadlineExceeded
+	default:
+		return codes.Internal
+	}
+}
+
 func domainError(err error) error {
+	return decodeDomainError(err, false)
+}
+
+// Apply requires the encoder's exact detail shape before a peer's status may
+// become a typed provider error. Other resource calls retain legacy decoding.
+func decodeDomainError(err error, strict bool) error {
 	if err == nil {
 		return nil
 	}
@@ -241,20 +251,33 @@ func domainError(err error) error {
 	for _, d := range st.Details() {
 		switch detail := d.(type) {
 		case *errdetails.ErrorInfo:
+			if strict && (info != nil || detail.Domain != resourceErrorDomain) {
+				return invalidApplyReply()
+			}
 			if info == nil && detail.Domain == resourceErrorDomain {
 				info = detail
 			}
 		case *errdetails.LocalizedMessage:
+			if strict && (sawMessage || detail.GetLocale() != errorMessageLocale) {
+				return invalidApplyReply()
+			}
 			if !sawMessage && detail.GetLocale() == errorMessageLocale {
 				// The first English sentence decides, even when it is dropped: a later
 				// one never takes its place.
 				sawMessage = true
 				message = boundedMessage(detail.GetMessage())
 			}
+		default:
+			if strict {
+				return invalidApplyReply()
+			}
 		}
 	}
 	if info != nil {
-		if !resourcev2.IsErrorCode(info.Reason) {
+		if !resourcev2.IsErrorCode(info.Reason) || (strict && resourceGRPCCode(info.Reason) != st.Code()) {
+			if strict {
+				return invalidApplyReply()
+			}
 			return status.Error(codes.Internal, "invalid resource error classification")
 		}
 		return &resourcev2.ResourceOperationError{Err: err, Code: info.Reason, Message: message}

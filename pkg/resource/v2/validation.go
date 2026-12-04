@@ -115,6 +115,7 @@ var metadataFieldPlans = buildMetadataFieldPlans(
 	reflect.TypeFor[Catalog](), reflect.TypeFor[CatalogRequest](),
 	reflect.TypeFor[GetRequest](), reflect.TypeFor[EnumerateRequest](),
 	reflect.TypeFor[NativeQueryRequest](), reflect.TypeFor[MutationRequest](),
+	reflect.TypeFor[ApplyRequest](),
 	reflect.TypeFor[ActionRequest](), reflect.TypeFor[SourcePage](),
 	reflect.TypeFor[SchemaBinding](), reflect.TypeFor[SchemaDocument](),
 	reflect.TypeFor[SchemaRequest](), reflect.TypeFor[SchemaDocumentRequest](),
@@ -1088,6 +1089,75 @@ func ValidateMutationRequest(v MutationRequest) error {
 		return err
 	}
 	return ValidateValue(v.Input)
+}
+
+// ValidateApplyRequest requires an explicit phase, identity and representation
+// pins, and a lossless object. It does not verify the provider's native intent.
+func ValidateApplyRequest(v ApplyRequest) error {
+	if err := admission(v); err != nil {
+		return err
+	}
+	if err := validateRoute(v.Route); err != nil {
+		return err
+	}
+	if err := validateReference(v.Reference); err != nil {
+		return err
+	}
+	if v.Reference.Incarnation == nil {
+		return invalid("apply requires an incarnation")
+	}
+	if err := text(v.ExpectedRevision, true); err != nil {
+		return err
+	}
+	if err := validateRepresentation(v.Representation); err != nil {
+		return err
+	}
+	switch v.Mode {
+	case ApplyPreview:
+		if v.IntentDigest != "" {
+			return invalid("apply preview forbids an intent digest")
+		}
+	case ApplyCommit:
+		if !isApplyIntentDigest(v.IntentDigest) {
+			return invalid("apply commit requires a valid intent digest")
+		}
+	default:
+		return invalid("invalid apply mode")
+	}
+	if v.Input.Kind != valueKindMap {
+		return invalid("apply input must be an object")
+	}
+	return ValidateValue(v.Input)
+}
+
+func isApplyIntentDigest(digest string) bool {
+	if len(digest) != 64 {
+		return false
+	}
+	for i := range len(digest) {
+		c := digest[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+func validateApplyResult(v ApplyResult) error {
+	if err := validateApplyResultEvidence(v); err != nil {
+		return err
+	}
+	return ValidateRecord(v.Record)
+}
+
+func validateApplyResultEvidence(v ApplyResult) error {
+	if v.IntentDigest != "" && !isApplyIntentDigest(v.IntentDigest) {
+		return invalid("invalid apply intent digest")
+	}
+	if v.Record.Reference.Incarnation == nil || v.Record.SourceRevision == nil || v.Record.Coverage.Kind != "complete" {
+		return invalid("apply result requires a complete pinned record")
+	}
+	return nil
 }
 
 // ValidateActionRequest checks exactly one target, route, action token, and tagged input.

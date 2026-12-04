@@ -22,12 +22,16 @@ type Client struct {
 func NewClient(c grpc.ClientConnInterface) *Client { return &Client{conn: c} }
 
 func (c *Client) call(ctx context.Context, r *resourcepb.Request) (*resourcepb.Response, error) {
-	finiteOrCatalog := r.GetCatalogRequest() != nil || r.GetGet() != nil || r.GetEnumerate() != nil ||
+	apply, catalog := r.GetApply() != nil, r.GetCatalogRequest() != nil
+	finiteOrCatalog := catalog || apply || r.GetGet() != nil || r.GetEnumerate() != nil ||
 		r.GetNativeQuery() != nil || r.GetMutate() != nil
 	if finiteOrCatalog && c.featureMode.Load() == 0 {
 		if _, err := c.Features(ctx); err != nil {
 			return nil, err
 		}
+	}
+	if catalog || apply {
+		ctx = announceFeatureExtensions(ctx)
 	}
 	var err error
 	ctx, err = outgoingSession(ctx)
@@ -37,20 +41,30 @@ func (c *Client) call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 	r.Version = resourcev2.WireVersion
 	out := &resourcepb.Response{}
 	e := &envelope{message: out}
+	opts := []grpc.CallOption{grpc.MaxCallRecvMsgSize(MaxWireBytes), grpc.MaxCallSendMsgSize(MaxWireBytes)}
+	if apply {
+		// A sent Apply request must not be replayed by a configured gRPC retry policy.
+		opts = append(opts, grpc.MaxRetryRPCBufferSize(0))
+	}
 	if err := c.conn.Invoke(
 		ctx,
 		resourcepb.ResourceProvider_Call_FullMethodName,
 		r,
 		e,
-		grpc.MaxCallRecvMsgSize(MaxWireBytes),
-		grpc.MaxCallSendMsgSize(MaxWireBytes),
+		opts...,
 	); err != nil {
-		return nil, domainError(err)
+		return nil, decodeDomainError(err, apply)
 	}
 	if e.err != nil {
+		if apply {
+			return nil, invalidApplyReply()
+		}
 		return nil, e.err
 	}
 	if out.Version != resourcev2.WireVersion {
+		if apply {
+			return nil, invalidApplyReply()
+		}
 		return nil, unsupported("unsupported response wire version")
 	}
 	return out, nil
@@ -183,6 +197,42 @@ func (c *Client) Mutate(ctx context.Context, in resourcev2.MutationRequest) (res
 		func(p *resourcepb.MutationInput) *resourcepb.Request {
 			return &resourcepb.Request{Operation: &resourcepb.Request_Mutate{Mutate: p}}
 		}, decodeRecordResponse)
+}
+
+// Apply dispatches only after feature negotiation and exact catalog admission.
+// A commit error without a definitive rejection must not be replayed.
+func (c *Client) Apply(ctx context.Context, in resourcev2.ApplyRequest) (resourcev2.ApplyResult, error) {
+	result, err := finiteClientOperation(ctx, c, in, resourcev2.ToProtoApplyRequest,
+		func(p *resourcepb.ApplyInput) *resourcepb.Request {
+			return &resourcepb.Request{Operation: &resourcepb.Request_Apply{Apply: p}}
+		}, decodeApplyResponse)
+	if err != nil {
+		return resourcev2.ApplyResult{}, err
+	}
+	if err := applyReplyContextError(ctx, in.Mode == resourcev2.ApplyCommit); err != nil {
+		return resourcev2.ApplyResult{}, err
+	}
+	return result, nil
+}
+
+func decodeApplyResponse(out *resourcepb.Response) (resourcev2.ApplyResult, error) {
+	value, err := resourcev2.FromProtoApplyResult(out.GetApply())
+	if err != nil {
+		return resourcev2.ApplyResult{}, invalidApplyReply()
+	}
+	return value, nil
+}
+
+func applyReplyContextError(ctx context.Context, commit bool) error {
+	err := ctx.Err()
+	if err != nil && commit {
+		return invalidApplyReply()
+	}
+	return err
+}
+
+func invalidApplyReply() error {
+	return resourcev2.NewError("INTERNAL", "Apply result could not be confirmed.")
 }
 
 // Action invokes a finite provider action under the accepted catalog observation.

@@ -42,6 +42,8 @@ const (
 	FeatureSourceSessions Feature = "sourceSessions"
 	// featureLegacyBestEffortUpdates is accepted for old providers but grants no transport.
 	featureLegacyBestEffortUpdates Feature = "bestEffortUpdates"
+	// FeatureApply enables the distinct preview/commit wire operation, not scoped support.
+	FeatureApply Feature = "apply"
 )
 
 // FeatureSet lists ancillary traits available on this provider or transport.
@@ -88,6 +90,7 @@ func ValidateFeatures(f FeatureSet) error {
 			FeatureActionCatalog,
 			FeatureStreamingActions,
 			FeatureSourceSessions,
+			FeatureApply,
 			featureLegacyBestEffortUpdates,
 			FeatureConnectionMetadata:
 		default:
@@ -102,8 +105,8 @@ func ValidateFeatures(f FeatureSet) error {
 
 // DetectFeatures derives real optional interfaces unless a configurable provider
 // explicitly reports which of its transport traits are installed. A declared
-// SchemaResolver or ScopeValuesWatch trait whose interface the provider does not
-// implement is withdrawn, and the provider's own trait list is never rewritten.
+// trait that requires an absent interface is withdrawn without rewriting the
+// provider's own trait list.
 func DetectFeatures(ctx context.Context, p Provider) (FeatureSet, error) {
 	if explicit, ok := p.(FeatureNegotiator); ok {
 		f, err := explicit.Features(ctx)
@@ -118,6 +121,9 @@ func DetectFeatures(ctx context.Context, p Provider) (FeatureSet, error) {
 		}
 		if _, installed := p.(ScopeValuesWatcher); !installed {
 			f = withoutTrait(f, FeatureScopeValuesWatch)
+		}
+		if _, installed := p.(Applier); !installed {
+			f = withoutTrait(f, FeatureApply)
 		}
 		return f, nil
 	}
@@ -166,6 +172,9 @@ func DetectFeatures(ctx context.Context, p Provider) (FeatureSet, error) {
 	}
 	if _, ok := p.(ConnectionMetadataProvider); ok {
 		f.Traits = append(f.Traits, FeatureConnectionMetadata)
+	}
+	if _, ok := p.(Applier); ok {
+		f.Traits = append(f.Traits, FeatureApply)
 	}
 	return f, nil
 }

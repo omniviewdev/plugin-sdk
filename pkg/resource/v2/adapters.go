@@ -270,6 +270,33 @@ func toMutationRequest(v MutationRequest) *resourcepb.MutationInput {
 	}
 }
 
+func toApplyRequest(v ApplyRequest) *resourcepb.ApplyInput {
+	mode := resourcepb.ApplyInput_MODE_PREVIEW
+	if v.Mode == ApplyCommit {
+		mode = resourcepb.ApplyInput_MODE_COMMIT
+	}
+	p := &resourcepb.ApplyInput{
+		Mode:             mode,
+		Route:            toAccessRoute(v.Route),
+		Reference:        toResourceReference(v.Reference),
+		ExpectedRevision: v.ExpectedRevision,
+		Representation:   toRepresentation(v.Representation),
+		Input:            toValue(v.Input),
+	}
+	if digest := v.IntentDigest; digest != "" {
+		p.IntentDigest = &digest
+	}
+	return p
+}
+
+func toApplyResult(v ApplyResult) *resourcepb.ApplyOutput {
+	p := &resourcepb.ApplyOutput{Record: toRecord(v.Record)}
+	if digest := v.IntentDigest; digest != "" {
+		p.IntentDigest = &digest
+	}
+	return p
+}
+
 func toActionRequest(v ActionRequest) *resourcepb.ActionInput {
 	p := &resourcepb.ActionInput{
 		Route:  toAccessRoute(v.Route),
@@ -616,6 +643,45 @@ func (d *adapterDecoder) mutation(p *resourcepb.MutationInput) MutationRequest {
 	}
 }
 
+func (d *adapterDecoder) apply(p *resourcepb.ApplyInput) ApplyRequest {
+	if p == nil {
+		d.fail("missing apply request")
+		return ApplyRequest{}
+	}
+	var mode ApplyMode
+	switch p.Mode {
+	case resourcepb.ApplyInput_MODE_PREVIEW:
+		mode = ApplyPreview
+	case resourcepb.ApplyInput_MODE_COMMIT:
+		mode = ApplyCommit
+	default:
+		d.fail("invalid apply mode")
+	}
+	if p.IntentDigest != nil && *p.IntentDigest == "" {
+		d.fail("empty apply intent digest")
+	}
+	return ApplyRequest{
+		Mode:             mode,
+		Route:            d.route(p.Route),
+		Reference:        d.reference(p.Reference),
+		ExpectedRevision: p.ExpectedRevision,
+		Representation:   d.representation(p.Representation),
+		Input:            d.value(p.Input),
+		IntentDigest:     p.GetIntentDigest(),
+	}
+}
+
+func (d *adapterDecoder) applyResult(p *resourcepb.ApplyOutput) ApplyResult {
+	if p == nil {
+		d.fail("missing apply result")
+		return ApplyResult{}
+	}
+	if p.IntentDigest != nil && *p.IntentDigest == "" {
+		d.fail("empty apply intent digest")
+	}
+	return ApplyResult{Record: d.record(p.Record), IntentDigest: p.GetIntentDigest()}
+}
+
 func (d *adapterDecoder) action(p *resourcepb.ActionInput) ActionRequest {
 	if p == nil {
 		d.fail("missing action request")
@@ -665,6 +731,7 @@ func validateCapability(v Capability) error {
 		OperationCreate,
 		OperationMutationUpdate,
 		OperationDelete,
+		OperationApply,
 		OperationAction:
 		if v.Guarantee != "" {
 			return invalid("finite capability has update guarantee")
@@ -837,6 +904,27 @@ func ToProtoMutationRequest(v MutationRequest) (*resourcepb.MutationInput, error
 // It rejects nil or invalid messages; successful output owns mutable storage.
 func FromProtoMutationRequest(p *resourcepb.MutationInput) (MutationRequest, error) {
 	return fromProto(p, (*adapterDecoder).mutation, ValidateMutationRequest)
+}
+
+// ToProtoApplyRequest encodes the exact apply target, phase, and tagged input.
+func ToProtoApplyRequest(v ApplyRequest) (*resourcepb.ApplyInput, error) {
+	return toProto(v, ValidateApplyRequest, toApplyRequest)
+}
+
+// FromProtoApplyRequest decodes an independently owned, phase-checked request.
+func FromProtoApplyRequest(p *resourcepb.ApplyInput) (ApplyRequest, error) {
+	return fromProto(p, (*adapterDecoder).apply, ValidateApplyRequest)
+}
+
+// ToProtoApplyResult encodes the record and optional prepared-intent digest.
+func ToProtoApplyResult(v ApplyResult) (*resourcepb.ApplyOutput, error) {
+	return toProto(v, validateApplyResult, toApplyResult)
+}
+
+// FromProtoApplyResult decodes an independently owned apply result.
+// ValidateOperationResult checks it against the request phase and target.
+func FromProtoApplyResult(p *resourcepb.ApplyOutput) (ApplyResult, error) {
+	return fromProto(p, (*adapterDecoder).applyResult, validateApplyResult)
 }
 
 // ToProtoActionRequest encodes action intent and canonical input without authorization or execution.
