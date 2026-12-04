@@ -52,7 +52,10 @@ func (c *Controller[T]) OpenSource(ctx context.Context, request SourceOpenReques
 		operation = OperationNativeQuery
 	}
 	target := request.Target
-	registration, descriptor, err := c.resolve(ctx, target.Route, target.Provider, target.Type, target.Representation, target.Scope, nil, operation)
+	registration, descriptor, err := c.resolve(ctx, operationTarget{
+		route: target.Route, provider: target.Provider, typ: target.Type,
+		representation: target.Representation, scope: target.Scope, operation: operation,
+	})
 	if err != nil {
 		return err
 	}
@@ -228,7 +231,7 @@ func admitRecordDerived(ctx context.Context, operation string, descriptor Resour
 	return record
 }
 
-// admitRecordResult checks a Get or Mutate record with check after admitting
+// admitRecordResult checks a finite result record with check after admitting
 // its derived facts. A Derived without which a failing record passes, or that
 // alone takes the record's response past the wire's byte limit, is dropped
 // with a log: derived facts never fail the record carrying them.

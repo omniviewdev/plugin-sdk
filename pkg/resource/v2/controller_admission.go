@@ -22,6 +22,9 @@ func (c *Controller[T]) registrations(ctx context.Context, route AccessRoute, ty
 			return nil, NewError("INTERNAL", "Dynamic registration changed the requested type or route.")
 		}
 		r.Actions = cloneActionDescriptors(r.Actions)
+		if !c.cfg.DynamicApply {
+			r.Apply = nil
+		}
 		result = append(result, r)
 	}
 	return result, nil
@@ -37,6 +40,8 @@ func handles[T any](r Registration[T], op Operation) bool {
 		return r.NativeQuery != nil
 	case OperationCreate, OperationMutationUpdate, OperationDelete:
 		return r.Mutate != nil
+	case OperationApply:
+		return r.Apply != nil
 	case OperationAction:
 		return r.Action != nil || r.StreamAction != nil
 	case OperationSourceUpdates:
@@ -289,13 +294,14 @@ func identityWithinQueryScope(address ResourceAddress, scope QueryScope) bool {
 }
 
 type operationTarget struct {
-	route          AccessRoute
-	provider       string
-	typ            string
-	representation string
-	scope          QueryScope
-	address        *ResourceAddress
-	operation      Operation
+	route                  AccessRoute
+	provider               string
+	typ                    string
+	representation         string
+	representationRevision string
+	scope                  QueryScope
+	address                *ResourceAddress
+	operation              Operation
 	// actionScope is set for an action only. A connection action names a route and
 	// no type, and a plugin action neither: no catalog capability admits them.
 	actionScope ActionScope
@@ -327,7 +333,11 @@ func admitTarget(catalog Catalog, target operationTarget) (ResourceType, QuerySc
 	} else if err := ValidateScope(scope, descriptor.QueryDimensions); err != nil {
 		return ResourceType{}, nil, err
 	}
-	if target.representation != "" && !declaresRepresentation(descriptor, target.representation) {
+	if target.representationRevision != "" {
+		if !slices.Contains(descriptor.Representations, Representation{ID: target.representation, Revision: target.representationRevision}) {
+			return ResourceType{}, nil, NewError("RESET_REQUIRED", "Apply representation changed.")
+		}
+	} else if target.representation != "" && !declaresRepresentation(descriptor, target.representation) {
 		return ResourceType{}, nil, NewError("UNSUPPORTED", "Representation is not declared by the route catalog.")
 	}
 	for _, capability := range descriptor.Capabilities {
@@ -423,6 +433,17 @@ func describeOperation(request any) (operationTarget, error) {
 			address:   &a,
 			operation: mutationOperation(request.Operation),
 		}, validationErr
+	case ApplyRequest:
+		a := request.Reference.Address
+		return operationTarget{
+			route:                  request.Route,
+			provider:               a.Provider,
+			typ:                    a.Type,
+			representation:         request.Representation.ID,
+			representationRevision: request.Representation.Revision,
+			address:                &a,
+			operation:              OperationApply,
+		}, ValidateApplyRequest(request)
 	case ActionRequest:
 		target := actionOperationTarget(request)
 		return target, ValidateActionRequest(request)
@@ -475,6 +496,8 @@ func AdmitOperation(ctx context.Context, provider Provider, request any) (descri
 		_, supported = provider.(NativeQuerier)
 	case OperationCreate, OperationMutationUpdate, OperationDelete:
 		_, supported = provider.(Mutator)
+	case OperationApply:
+		_, supported = provider.(Applier)
 	case OperationAction:
 		_, supported = provider.(Actioner)
 	case OperationSourceUpdates:
@@ -558,6 +581,17 @@ func admitRouteCatalog(ctx context.Context, provider Provider, target operationT
 	if err := ctx.Err(); err != nil {
 		return Catalog{}, &ResourceOperationError{Code: ErrorCode(err), Err: err}
 	}
+	var applyFeatures FeatureSet
+	var err error
+	if target.operation == OperationApply {
+		applyFeatures, err = DetectFeatures(ctx, provider)
+		if err != nil {
+			return Catalog{}, err
+		}
+		if !applyFeatures.Has(FeatureApply) {
+			return Catalog{}, NewError("UNSUPPORTED", "Apply is not negotiated by the provider.")
+		}
+	}
 	catalog, err := provider.Catalog(ctx, CatalogRequest{Route: target.route})
 	if err != nil {
 		return Catalog{}, err
@@ -565,7 +599,12 @@ func admitRouteCatalog(ctx context.Context, provider Provider, target operationT
 	if err = ctx.Err(); err != nil {
 		return Catalog{}, &ResourceOperationError{Code: ErrorCode(err), Err: err}
 	}
-	if err = ValidateProviderCatalog(ctx, provider, catalog); err != nil {
+	if target.operation == OperationApply {
+		err = ValidateCatalogFeatures(catalog, applyFeatures)
+	} else {
+		err = ValidateProviderCatalog(ctx, provider, catalog)
+	}
+	if err != nil {
 		return Catalog{}, err
 	}
 	if err = CheckCatalogRevisionForRoute(ctx, catalog, target.route); err != nil {
@@ -607,6 +646,28 @@ func ValidateOperationResult(request any, result any, descriptor ResourceType) e
 		}
 		a := request.Reference.Address
 		return checkRecord(record, descriptor, a.Provider, a.Authority, "", &request.Reference, nil)
+	case ApplyRequest:
+		value, ok := result.(ApplyResult)
+		if !ok || validateApplyResultEvidence(value) != nil || value.Record.Representation != request.Representation {
+			return NewError("INTERNAL", "Apply returned an invalid result.")
+		}
+		switch request.Mode {
+		case ApplyPreview:
+			if value.IntentDigest == "" {
+				return NewError("INTERNAL", "Apply preview result lacks an intent digest.")
+			}
+		case ApplyCommit:
+			if value.IntentDigest != "" {
+				return NewError("INTERNAL", "Apply commit result must omit the intent digest.")
+			}
+		default:
+			return NewError("INTERNAL", "Apply result has no valid request mode.")
+		}
+		a := request.Reference.Address
+		if err := checkRecord(value.Record, descriptor, a.Provider, a.Authority, request.Representation.ID, &request.Reference, nil); err != nil {
+			return NewError("INTERNAL", "Apply result does not match its admitted request.")
+		}
+		return nil
 	case ActionRequest:
 		value, ok := result.(Value)
 		if !ok {
@@ -647,41 +708,23 @@ func (c *Controller[T]) admitCatalog(ctx context.Context, provider string, route
 	return catalog, nil
 }
 
-func (c *Controller[T]) resolve(
-	ctx context.Context,
-	route AccessRoute,
-	provider, typ, representation string,
-	scope QueryScope,
-	address *ResourceAddress,
-	op Operation,
-) (*Registration[T], ResourceType, error) {
-	catalog, err := c.admitCatalog(ctx, provider, route)
+func (c *Controller[T]) resolve(ctx context.Context, target operationTarget) (*Registration[T], ResourceType, error) {
+	catalog, err := c.admitCatalog(ctx, target.provider, target.route)
 	if err != nil {
 		return nil, ResourceType{}, err
 	}
-	descriptor, scope, err := admitTarget(
-		catalog,
-		operationTarget{
-			route:          route,
-			provider:       provider,
-			typ:            typ,
-			representation: representation,
-			scope:          scope,
-			address:        address,
-			operation:      op,
-		},
-	)
+	descriptor, scope, err := admitTarget(catalog, target)
 	if err != nil {
 		return nil, ResourceType{}, admissionRejected(ctx, "resolve", err)
 	}
-	registrations, err := c.registrations(ctx, route, typ)
+	registrations, err := c.registrations(ctx, target.route, target.typ)
 	if err != nil {
 		return nil, ResourceType{}, err
 	}
 	var selected *Registration[T]
 	for i := range registrations {
 		r := &registrations[i]
-		if handles(*r, op) && scopeContains(r.Scope, scope) {
+		if handles(*r, target.operation) && scopeContains(r.Scope, scope) {
 			if selected != nil {
 				return nil, ResourceType{}, admissionRejected(ctx, "resolve", NewError("INTERNAL", "Operation has overlapping registrations."))
 			}
@@ -775,6 +818,17 @@ func AdmitOperationResult[O any](ctx context.Context, request any, result O, des
 		admitted, err = admitRecordResult(ctx, "mutate", descriptor, record, func(r Record) error {
 			return checkRecord(r, descriptor, a.Provider, a.Authority, "", &request.Reference, nil)
 		})
+	case ApplyRequest:
+		value, ok := any(result).(ApplyResult)
+		if !ok {
+			return result, NewError("INTERNAL", "Apply returned an invalid result.")
+		}
+		value.Record, err = admitRecordResult(ctx, string(OperationApply), descriptor, value.Record, func(r Record) error {
+			checked := value
+			checked.Record = r
+			return ValidateOperationResult(request, checked, descriptor)
+		})
+		admitted = value
 	case EnumerateRequest:
 		page, ok := any(result).(SourcePage)
 		if !ok {

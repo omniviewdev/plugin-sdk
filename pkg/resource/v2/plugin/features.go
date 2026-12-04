@@ -30,10 +30,12 @@ var baselineFeatures = []resourcev2.Feature{
 // added later is added here once this SDK's host side can use it. Forgetting to is
 // safe, since a plugin withholds every trait outside the baseline that the host did
 // not announce: the trait is merely never stated.
-var extensionFeatures = []resourcev2.Feature{
-	resourcev2.FeatureScopeValuesWatch, resourcev2.FeatureDerivedFacts, resourcev2.FeatureEnvironmentIdentity,
-	resourcev2.FeatureHistoryDeclarations, resourcev2.FeatureActionCancellation,
-}
+const extensionFeatures = string(resourcev2.FeatureScopeValuesWatch) + "," +
+	string(resourcev2.FeatureDerivedFacts) + "," +
+	string(resourcev2.FeatureEnvironmentIdentity) + "," +
+	string(resourcev2.FeatureHistoryDeclarations) + "," +
+	string(resourcev2.FeatureActionCancellation) + "," +
+	string(resourcev2.FeatureApply)
 
 const (
 	// featureExtensionsMetadata is the request metadata of every call and source open
@@ -87,15 +89,10 @@ func (c *Client) setFeatureMode(features *resourcev2.FeatureSet) {
 
 // announceFeatureExtensions tells the plugin which extension traits this client
 // understands. Client announces on every call and source open, since a plugin
-// withholds what a call did not announce: traits, derived facts, environment
-// fingerprints, history declarations and action cancellation. A plugin that
-// predates the announcement ignores the metadata.
+// withholds traits and fields the host did not announce. A plugin that predates
+// the announcement ignores the metadata.
 func announceFeatureExtensions(ctx context.Context) context.Context {
-	names := make([]string, len(extensionFeatures))
-	for i, trait := range extensionFeatures {
-		names[i] = string(trait)
-	}
-	return metadata.AppendToOutgoingContext(ctx, featureExtensionsMetadata, strings.Join(names, ","))
+	return metadata.AppendToOutgoingContext(ctx, featureExtensionsMetadata, extensionFeatures)
 }
 
 // announcesDerivedFacts reports whether the caller of an incoming call or source
@@ -149,6 +146,11 @@ func withAnnouncedExtensions(ctx context.Context, f resourcev2.FeatureSet) resou
 		return !slices.Contains(baselineFeatures, trait) && !announcedIn(announced, trait)
 	})
 	return f
+}
+
+func clientAnnouncedExtension(ctx context.Context, feature resourcev2.Feature) bool {
+	md, _ := metadata.FromIncomingContext(ctx)
+	return announcedIn(md.Get(featureExtensionsMetadata), feature)
 }
 
 func announcedIn(values []string, trait resourcev2.Feature) bool {

@@ -49,6 +49,9 @@ type Config[ClientT any] struct {
 	// a route nor a resource type, discovered for an empty route and an empty type.
 	// Nil declares none.
 	PluginActions *PluginActionRegistration
+	// DynamicApply enables Apply callbacks returned by ResolveRegistration.
+	// Each target still requires catalog and callback admission.
+	DynamicApply bool
 	// ErrorClassifier runs after a registration classifier declines the error.
 	// Existing typed errors and context cancellation retain their classes.
 	ErrorClassifier ErrorClassifier
@@ -78,6 +81,7 @@ type Registration[ClientT any] struct {
 	Enumerate   func(context.Context, *ClientT, EnumerateRequest) (SourcePage, error)
 	NativeQuery func(context.Context, *ClientT, NativeQueryRequest) (SourcePage, error)
 	Mutate      func(context.Context, *ClientT, MutationRequest) (Record, error)
+	Apply       func(context.Context, *ClientT, ApplyRequest) (ApplyResult, error)
 	Action      func(context.Context, *ClientT, ActionRequest) (Value, error)
 	// StreamAction serves the actions whose descriptor is Streaming. It sends events
 	// on the framework-owned channel and returns, as StreamingActioner describes. A

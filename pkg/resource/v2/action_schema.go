@@ -244,16 +244,7 @@ func (c *Controller[T]) selectAction(
 	default:
 		target := actionOperationTarget(request)
 		var err error
-		registration, _, err = c.resolve(
-			ctx,
-			target.route,
-			target.provider,
-			target.typ,
-			"",
-			target.scope,
-			target.address,
-			OperationAction,
-		)
+		registration, _, err = c.resolve(ctx, target)
 		if err != nil {
 			return nil, nil, err
 		}

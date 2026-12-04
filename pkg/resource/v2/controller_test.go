@@ -914,6 +914,96 @@ func TestControllerDynamicSourceFeatureRequiresExplicitConfiguration(t *testing.
 	}
 }
 
+func TestControllerDynamicApplyRequiresOptInAndFencesCommit(t *testing.T) {
+	cfg := controllerConfig()
+	baseCatalog := cfg.Catalog
+	retired := false
+	cfg.Catalog = func(ctx context.Context, req CatalogRequest) (Catalog, error) {
+		if retired {
+			return Catalog{}, NewError("FORBIDDEN", "Catalog became unreadable.")
+		}
+		catalog, err := baseCatalog(ctx, req)
+		catalog.Types[0].Capabilities = append(catalog.Types[0].Capabilities, Capability{Operation: OperationApply, Scope: QueryScope{}})
+		return catalog, err
+	}
+	record := controllerRecord()
+	record.Reference.Incarnation = new("uid")
+	record.SourceRevision = new("revision")
+	request := ApplyRequest{
+		Route: controllerTarget().Route, Mode: ApplyPreview, Reference: record.Reference,
+		ExpectedRevision: *record.SourceRevision, Representation: record.Representation, Input: record.Body,
+	}
+	cfg.ResolveRegistration = func(_ context.Context, _ AccessRoute, typ string) (Registration[string], error) {
+		return Registration[string]{
+			Type: typ,
+			Apply: func(_ context.Context, _ *string, in ApplyRequest) (ApplyResult, error) {
+				if in.Mode == ApplyCommit {
+					retired = true
+					return ApplyResult{Record: record}, nil
+				}
+				return ApplyResult{Record: record, IntentDigest: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}, nil
+			},
+		}, nil
+	}
+	disabled := newTestController(t, cfg)
+	_, err := disabled.Apply(acceptedControllerContext(t.Context(), t, disabled), request)
+	assertControllerCode(t, err, "UNSUPPORTED")
+	cfg.DynamicApply = true
+	enabled := newTestController(t, cfg)
+	ctx := acceptedControllerContext(t.Context(), t, enabled)
+	if _, err := AdmitOperation(ctx, enabled, request); err != nil {
+		t.Fatalf("declared dynamic Apply lost support: %v", err)
+	}
+	preview, err := enabled.Apply(ctx, request)
+	if err != nil {
+		t.Fatalf("declared dynamic Apply did not dispatch: %v", err)
+	}
+	request.Mode, request.IntentDigest = ApplyCommit, preview.IntentDigest
+	_, err = enabled.Apply(ctx, request)
+	assertControllerCode(t, err, "INTERNAL") // The catalog error followed dispatch, not a definite write rejection.
+}
+
+func TestControllerApplyDoesNotDispatchWhenFinalResolverCancels(t *testing.T) {
+	cfg := controllerConfig()
+	cfg.DynamicApply = true
+	catalog := cfg.Catalog
+	cfg.Catalog = func(ctx context.Context, req CatalogRequest) (Catalog, error) {
+		v, err := catalog(ctx, req)
+		v.Types[0].Capabilities = []Capability{{Operation: OperationApply, Scope: QueryScope{}}}
+		return v, err
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	registrationCalls, commitCalls := 0, 0
+	cfg.ResolveRegistration = func(_ context.Context, _ AccessRoute, typ string) (Registration[string], error) {
+		registrationCalls++
+		if registrationCalls == 2 {
+			cancel()
+		}
+		return Registration[string]{
+			Type: typ,
+			Apply: func(context.Context, *string, ApplyRequest) (ApplyResult, error) {
+				commitCalls++
+				return ApplyResult{}, nil
+			},
+		}, nil
+	}
+	controller := newTestController(t, cfg)
+	ctx = acceptedControllerContext(ctx, t, controller)
+	registrationCalls = 0 // Apply qualifies the catalog, then resolves its callback.
+	record := controllerRecord()
+	record.Reference.Incarnation = new("uid")
+	_, err := controller.Apply(ctx, ApplyRequest{
+		Route: controllerTarget().Route, Mode: ApplyCommit, Reference: record.Reference,
+		ExpectedRevision: "revision", Representation: record.Representation, Input: record.Body,
+		IntentDigest: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+	})
+	assertControllerCode(t, err, "CANCELLED")
+	if commitCalls != 0 {
+		t.Fatal("commit ran after the resolver cancelled its request")
+	}
+}
+
 func TestControllerConnectionUpsertCreatesExplicitManagedRoute(t *testing.T) {
 	cfg := controllerConfig()
 	var destroyed atomic.Int32

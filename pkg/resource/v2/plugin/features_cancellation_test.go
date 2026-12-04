@@ -43,7 +43,7 @@ func TestActionCancellationIsStatedOnlyToAHostThatAnnouncesIt(t *testing.T) {
 				{"a host that announces it", []string{"actionCancellation"}, true},
 				{"a host that announces it among others", []string{"scopeValuesWatch, actionCancellation"}, true},
 				{"a host that announces it on a second header", []string{"scopeValuesWatch", "actionCancellation"}, true},
-				{"this SDK's client", []string{thisSDKAnnounces}, true},
+				{"a host of SDK v0.36", []string{sdkV036Announces}, true},
 			} {
 				told := rawFeatures(t, conn, host.announced...)
 				if got := slices.Contains(told, resourcev2.FeatureActionCancellation); got != host.stated {
