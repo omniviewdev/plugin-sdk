@@ -137,6 +137,14 @@ message NativeQueryDescriptor {
   string description = 3;
 }
 
+// FactField declares one derived fact a provider may emit for observations of
+// a type. Kind is one of string, strings, stringMap, bool or number.
+message FactField {
+  string name = 1;
+  string kind = 2;
+  string description = 3;
+}
+
 message ResourceType {
   string type = 1;
   string display_name = 2;
@@ -151,6 +159,9 @@ message ResourceType {
   bool acquire_on_connect = 11;
   // Optional descriptive metadata; does not grant capability.
   string description = 12;
+  // Declared derived-fact schema and link relations; absent from SDKs before v0.30.0.
+  repeated FactField facts = 13;
+  repeated string links = 14;
 }
 
 message NativeAuthorityHint {
@@ -213,12 +224,35 @@ message Count {
   optional string value = 2;
 }
 
+// Derived facts are bounded provider metadata about an object, derived while
+// the provider builds its record or observation and read by host derivation
+// (visuals, future projections); they never alter the record. Fact entries,
+// map entries and parts are unique by name; a value holds one selection.
+message FactStrings { repeated string values = 1; }
+message FactMapEntry { string key = 1; string value = 2; }
+message FactStringMap { repeated FactMapEntry entries = 1; }
+message FactValue {
+  oneof value {
+    string string_value = 1;
+    FactStrings strings_value = 2;
+    FactStringMap string_map_value = 3;
+    bool bool_value = 4;
+    double number_value = 5;
+  }
+}
+message FactEntry { string name = 1; FactValue value = 2; }
+message DerivedPart { string category = 1; string name = 2; repeated FactEntry facts = 3; }
+message DerivedLink { string relation = 1; ResourceReference target = 2; string uid = 3; repeated FactEntry facts = 4; }
+message DerivedFacts { repeated FactEntry facts = 1; repeated DerivedPart parts = 2; repeated DerivedLink links = 3; }
+
 message Record {
   ResourceReference reference = 1;
   Value body = 2;
   Representation representation = 3;
   Coverage coverage = 4;
   optional string source_revision = 5;
+  // Absent from SDKs before v0.30.0.
+  DerivedFacts derived = 6;
 }
 
 message SourcePage {

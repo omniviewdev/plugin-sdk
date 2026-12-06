@@ -42,6 +42,11 @@ const (
 	FeatureSourceSessions Feature = "sourceSessions"
 	// featureLegacyBestEffortUpdates is accepted for old providers but grants no transport.
 	featureLegacyBestEffortUpdates Feature = "bestEffortUpdates"
+	// FeatureDerivedFacts is announced by a host that reads derived facts:
+	// ResourceType.Facts and Links, Record.Derived and SourceObservation.Derived.
+	// A plugin sends them only on calls that announce it, so a host that predates
+	// them never receives fields its strict admission would refuse.
+	FeatureDerivedFacts Feature = "derivedFacts"
 )
 
 // FeatureSet lists ancillary traits available on this provider or transport.
@@ -89,6 +94,7 @@ func ValidateFeatures(f FeatureSet) error {
 			FeatureStreamingActions,
 			FeatureSourceSessions,
 			featureLegacyBestEffortUpdates,
+			FeatureDerivedFacts,
 			FeatureConnectionMetadata:
 		default:
 			return NewError("UNSUPPORTED", "unknown ancillary feature")

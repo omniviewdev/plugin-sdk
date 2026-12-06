@@ -110,6 +110,9 @@ type SourceObservation struct {
 	Metadata         *ResourceMetadata `json:"metadata,omitempty"`
 	DisplayName      *string           `json:"displayName,omitempty"`
 	DocumentCoverage DocumentCoverage  `json:"documentCoverage"`
+	// Derived carries facts the provider derived from the native object while
+	// it built this observation (see FactExtractor). Nil means none.
+	Derived *DerivedFacts `json:"derived,omitempty"`
 }
 
 type SourceChange struct {

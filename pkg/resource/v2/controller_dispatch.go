@@ -40,6 +40,7 @@ func (c *Controller[T]) Get(ctx context.Context, request GetRequest) (record Rec
 		err = c.fenceCatalog(ctx, request.Route)
 	}
 	if err == nil {
+		record = admitRecordDerived(ctx, "get", descriptor, record)
 		err = checkRecord(record, descriptor, a.Provider, a.Authority, request.Representation, &request.Reference, nil)
 	}
 	return record, err
@@ -117,6 +118,7 @@ func (c *Controller[T]) dispatchPage(
 		err = c.fenceCatalog(ctx, target.Route)
 	}
 	if err == nil {
+		page = admitPageDerived(ctx, string(operation), descriptor, page)
 		err = checkPage(ctx, page, descriptor, target, size)
 	}
 	return page, err
@@ -160,6 +162,7 @@ func (c *Controller[T]) Mutate(ctx context.Context, request MutationRequest) (re
 		err = c.fenceCatalog(ctx, request.Route)
 	}
 	if err == nil {
+		record = admitRecordDerived(ctx, "mutate", descriptor, record)
 		err = checkRecord(record, descriptor, a.Provider, a.Authority, "", &request.Reference, nil)
 	}
 	return record, err

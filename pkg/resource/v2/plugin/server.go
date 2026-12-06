@@ -146,6 +146,9 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 		return nil, rpcErrorContext(ctx, "call", s.classify(err))
 	}
 	out.Version = resourcev2.WireVersion
+	if !announcesDerivedFacts(ctx) {
+		withoutDerivedFacts(out)
+	}
 	if err = responseError(out, nil); err != nil {
 		return nil, rpcError(err)
 	}

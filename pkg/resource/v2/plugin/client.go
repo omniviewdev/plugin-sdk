@@ -30,7 +30,7 @@ func (c *Client) call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 		}
 	}
 	var err error
-	ctx, err = outgoingSession(ctx)
+	ctx, err = outgoingSession(announceFeatureExtensions(ctx))
 	if err != nil {
 		return nil, err
 	}

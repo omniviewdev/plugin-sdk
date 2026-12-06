@@ -2,6 +2,7 @@ package resourcev2
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -126,6 +127,7 @@ func (c *Controller[T]) OpenSource(ctx context.Context, request SourceOpenReques
 			}
 			return err
 		}
+		page = admitPageDerived(ctx, string(operation), descriptor, page)
 		if err = checkPage(ctx, page, descriptor, target, size); err != nil {
 			return err
 		}
@@ -163,7 +165,7 @@ func (c *Controller[T]) OpenSource(ctx context.Context, request SourceOpenReques
 				sourceResetRequired(ctx, "record_representation_changed")
 				return NewError("RESET_REQUIRED", "Source binding changed.")
 			}
-			observations[i] = SourceObservation{Record: CompactSourceRecord(page.Records[i])}
+			observations[i] = SourceObservation{Record: CompactSourceRecord(page.Records[i]), Derived: page.Records[i].Derived}
 		}
 		snapshotItems += len(observations)
 		if len(observations) != 0 {
@@ -198,6 +200,65 @@ type controllerSourceEmitter[T any] struct {
 	updates          bool
 	mu               sync.Mutex
 	nextCatalogCheck time.Time
+	derivedDropped   atomic.Bool
+}
+
+// admitDerived reports whether derived fits the admitted type's declared facts,
+// link relations and bounds. A provider's Derived that does not is dropped with
+// a log and the observation still flows: derived facts never fail a source.
+// The first drop of a session logs a warning, later ones debug.
+func (e *controllerSourceEmitter[T]) admitDerived(ctx context.Context, derived DerivedFacts) bool {
+	err := ValidateDerivedFacts(e.descriptor, derived)
+	if err == nil {
+		return true
+	}
+	logDerivedDrop(ctx, e.derivedDropped.CompareAndSwap(false, true), "source", e.descriptor, err, "source_id", e.request.SessionID)
+	return false
+}
+
+// admitRecordDerived drops a record's Derived that fails the descriptor's
+// declared facts, link relations or bounds; the record itself is kept.
+func admitRecordDerived(ctx context.Context, operation string, descriptor ResourceType, record Record) Record {
+	if record.Derived == nil {
+		return record
+	}
+	if err := ValidateDerivedFacts(descriptor, *record.Derived); err != nil {
+		logDerivedDrop(ctx, true, operation, descriptor, err)
+		record.Derived = nil
+	}
+	return record
+}
+
+// admitPageDerived drops record Derived values that fail the descriptor,
+// logging once per page. The provider's records are never modified: a page
+// with a drop gets its own record slice.
+func admitPageDerived(ctx context.Context, operation string, descriptor ResourceType, page SourcePage) SourcePage {
+	copied := false
+	for i := range page.Records {
+		derived := page.Records[i].Derived
+		if derived == nil {
+			continue
+		}
+		err := ValidateDerivedFacts(descriptor, *derived)
+		if err == nil {
+			continue
+		}
+		if !copied {
+			page.Records, copied = slices.Clone(page.Records), true
+			logDerivedDrop(ctx, true, operation, descriptor, err)
+		}
+		page.Records[i].Derived = nil
+	}
+	return page
+}
+
+func logDerivedDrop(ctx context.Context, warn bool, operation string, descriptor ResourceType, err error, extra ...any) {
+	fields := append([]any{"operation", operation, "resource_type", descriptor.Type, "error_code", ErrorCode(err), "reason", err.Error()}, extra...)
+	if warn {
+		lifecycleLogger().Warnw(ctx, "provider derived facts dropped", fields...)
+	} else {
+		lifecycleLogger().Debugw(ctx, "provider derived facts dropped", fields...)
+	}
 }
 
 func (e *controllerSourceEmitter[T]) bindingReset(ctx context.Context) error {
@@ -246,16 +307,23 @@ func (e *controllerSourceEmitter[T]) Snapshot(ctx context.Context, observations 
 		return err
 	}
 	expected := e.binding
-	for _, observation := range observations {
-		if observation.Record.Representation != expected {
+	admitted, copied := observations, false
+	for i := range observations {
+		if observations[i].Record.Representation != expected {
 			sourceResetRequired(ctx, "record_representation_changed")
 			return NewError("RESET_REQUIRED", "Source binding changed.")
 		}
-		if err := checkSourceObservation(e.descriptor, e.target, observation); err != nil {
+		if derived := observations[i].Derived; derived != nil && !e.admitDerived(ctx, *derived) {
+			if !copied {
+				admitted, copied = slices.Clone(observations), true
+			}
+			admitted[i].Derived = nil
+		}
+		if err := checkSourceObservation(e.descriptor, e.target, admitted[i]); err != nil {
 			return err
 		}
 	}
-	return e.emitter.Snapshot(ctx, observations)
+	return e.emitter.Snapshot(ctx, admitted)
 }
 func (e *controllerSourceEmitter[T]) EndSnapshot(ctx context.Context, coverage SourceCoverage, continuity string) error {
 	if err := e.fence(ctx); err != nil {
@@ -268,7 +336,8 @@ func (e *controllerSourceEmitter[T]) Changes(ctx context.Context, changes []Sour
 		return err
 	}
 	expected := e.binding
-	for _, change := range changes {
+	admitted, copied := changes, false
+	for i, change := range changes {
 		switch change.Kind {
 		case SourceChangeUpsert:
 			if change.Observation == nil || change.Reference != nil || change.SourceRevision != nil {
@@ -278,7 +347,16 @@ func (e *controllerSourceEmitter[T]) Changes(ctx context.Context, changes []Sour
 				sourceResetRequired(ctx, "record_representation_changed")
 				return NewError("RESET_REQUIRED", "Source binding changed.")
 			}
-			if err := checkSourceObservation(e.descriptor, e.target, *change.Observation); err != nil {
+			observation := change.Observation
+			if observation.Derived != nil && !e.admitDerived(ctx, *observation.Derived) {
+				if !copied {
+					admitted, copied = slices.Clone(changes), true
+				}
+				stripped := *observation
+				stripped.Derived = nil
+				admitted[i].Observation, observation = &stripped, &stripped
+			}
+			if err := checkSourceObservation(e.descriptor, e.target, *observation); err != nil {
 				return err
 			}
 		case SourceChangeRemove:
@@ -295,7 +373,7 @@ func (e *controllerSourceEmitter[T]) Changes(ctx context.Context, changes []Sour
 			return NewError("PROVIDER_ERROR", "invalid source change")
 		}
 	}
-	return e.emitter.Changes(ctx, changes, coverage)
+	return e.emitter.Changes(ctx, admitted, coverage)
 }
 func (e *controllerSourceEmitter[T]) Reset(ctx context.Context, reason, message string) error {
 	if err := e.fence(ctx); err != nil {

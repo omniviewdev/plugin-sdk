@@ -273,6 +273,11 @@ func (e *sourceEmitter) send(ctx context.Context, f resourcev2.SourceFrame) erro
 		return err
 	}
 	f.SessionID, f.Generation, f.Sequence = e.request.SessionID, e.request.Generation, e.sequence+1
+	if f.Changes != nil && !announcesDerivedFacts(e.ctx) {
+		changes := *f.Changes
+		changes.Changes = changesWithoutDerived(changes.Changes)
+		f.Changes = &changes
+	}
 	if f.Changes != nil {
 		size, err := resourcev2.SourceChangesWireSize(*f.Changes)
 		if err != nil {
@@ -367,6 +372,9 @@ func (e *sourceEmitter) Snapshot(ctx context.Context, observations []resourcev2.
 	}
 	if err := e.begin(ctx); err != nil {
 		return err
+	}
+	if !announcesDerivedFacts(e.ctx) {
+		observations = observationsWithoutDerived(observations)
 	}
 	for len(observations) > 0 {
 		if err := ctx.Err(); err != nil {

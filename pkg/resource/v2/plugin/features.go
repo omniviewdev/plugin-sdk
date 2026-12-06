@@ -30,13 +30,13 @@ var baselineFeatures = []resourcev2.Feature{
 // added later is added here once this SDK's host side can use it. Forgetting to is
 // safe, since a plugin withholds every trait outside the baseline that the host did
 // not announce: the trait is merely never stated.
-var extensionFeatures = []resourcev2.Feature{resourcev2.FeatureScopeValuesWatch}
+var extensionFeatures = []resourcev2.Feature{resourcev2.FeatureScopeValuesWatch, resourcev2.FeatureDerivedFacts}
 
 const (
-	// featureExtensionsMetadata is the request metadata of a Features call that carries
-	// the announcement: a comma-separated list of trait names. A plugin reads at most
-	// maxFeatureExtensionsBytes of a value and ignores a longer one whole, as it ignores
-	// a name it does not know, so no announcement can fail the call.
+	// featureExtensionsMetadata is the request metadata of every call and source open
+	// that carries the announcement: a comma-separated list of trait names. A plugin
+	// reads at most maxFeatureExtensionsBytes of a value and ignores a longer one whole,
+	// as it ignores a name it does not know, so no announcement can fail the call.
 	featureExtensionsMetadata = "omniview-resource-feature-extensions"
 	maxFeatureExtensionsBytes = 1024
 )
@@ -51,7 +51,7 @@ func (c *Client) Features(ctx context.Context) (resourcev2.FeatureSet, error) {
 		return resourcev2.FeatureSet{Traits: slices.Clone(cached.Traits)}, nil
 	}
 	out, err := c.call(
-		announceFeatureExtensions(ctx),
+		ctx,
 		&resourcepb.Request{Operation: &resourcepb.Request_Features{Features: &resourcepb.FeatureRequest{}}},
 	)
 	if err != nil {
@@ -83,13 +83,22 @@ func (c *Client) setFeatureMode(features *resourcev2.FeatureSet) {
 }
 
 // announceFeatureExtensions tells the plugin which extension traits this client
-// understands. A plugin that predates the announcement ignores the metadata.
+// understands. Client announces on every call and source open, since a plugin
+// withholds what a call did not announce: traits and derived facts. A plugin that
+// predates the announcement ignores the metadata.
 func announceFeatureExtensions(ctx context.Context) context.Context {
 	names := make([]string, len(extensionFeatures))
 	for i, trait := range extensionFeatures {
 		names[i] = string(trait)
 	}
 	return metadata.AppendToOutgoingContext(ctx, featureExtensionsMetadata, strings.Join(names, ","))
+}
+
+// announcesDerivedFacts reports whether the caller of an incoming call or source
+// open announced FeatureDerivedFacts.
+func announcesDerivedFacts(ctx context.Context) bool {
+	md, _ := metadata.FromIncomingContext(ctx)
+	return announcedIn(md.Get(featureExtensionsMetadata), resourcev2.FeatureDerivedFacts)
 }
 
 // withAnnouncedExtensions drops every trait outside the baseline that the host did
