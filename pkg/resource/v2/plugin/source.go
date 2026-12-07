@@ -274,10 +274,16 @@ func (e *sourceEmitter) send(ctx context.Context, f resourcev2.SourceFrame) erro
 		return err
 	}
 	f.SessionID, f.Generation, f.Sequence = e.request.SessionID, e.request.Generation, e.sequence+1
-	if f.Changes != nil && !announcesDerivedFacts(e.ctx) {
-		changes := *f.Changes
-		changes.Changes = changesWithoutDerived(changes.Changes)
-		f.Changes = &changes
+	if f.Changes != nil {
+		if !announcesDerivedFacts(e.ctx) {
+			changes := *f.Changes
+			changes.Changes = changesWithoutDerived(changes.Changes)
+			f.Changes = &changes
+		} else if admitted, dropped := e.admitChangesDerived(ctx, f.Changes.Changes); dropped {
+			changes := *f.Changes
+			changes.Changes = admitted
+			f.Changes = &changes
+		}
 	}
 	p, err := e.encodeFrame(f)
 	if err != nil && f.Changes != nil && changesCarryDerived(f.Changes.Changes) {
@@ -407,10 +413,12 @@ func (e *sourceEmitter) Snapshot(ctx context.Context, observations []resourcev2.
 	if err := e.begin(ctx); err != nil {
 		return err
 	}
+	owned := false
 	if !announcesDerivedFacts(e.ctx) {
 		observations = observationsWithoutDerived(observations)
+	} else {
+		observations, owned = e.admitDerived(ctx, observations)
 	}
-	owned := false
 	for len(observations) > 0 {
 		if err := ctx.Err(); err != nil {
 			return err

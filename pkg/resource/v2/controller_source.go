@@ -229,8 +229,9 @@ func admitRecordDerived(ctx context.Context, operation string, descriptor Resour
 }
 
 // admitRecordResult checks a Get or Mutate record with check after admitting
-// its derived facts. A Derived without which a failing record passes is
-// dropped with a log: derived facts never fail the record carrying them.
+// its derived facts. A Derived without which a failing record passes, or that
+// alone takes the record's response past the wire's byte limit, is dropped
+// with a log: derived facts never fail the record carrying them.
 func admitRecordResult(
 	ctx context.Context,
 	operation string,
@@ -240,16 +241,28 @@ func admitRecordResult(
 ) (Record, error) {
 	record = admitRecordDerived(ctx, operation, descriptor, record)
 	err := check(record)
+	if err == nil && record.Derived != nil {
+		err = recordFrameBudget(record)
+	}
 	if err == nil || record.Derived == nil {
 		return record, err
 	}
 	base := record
 	base.Derived = nil
-	if check(base) != nil {
+	if check(base) != nil || recordFrameBudget(base) != nil {
 		return record, err
 	}
 	logDerivedDrop(ctx, true, operation, descriptor, err)
 	return base, nil
+}
+
+// recordFrameBudget checks that the Response carrying record, version and
+// record field included, fits the wire's byte limit.
+func recordFrameBudget(record Record) error {
+	if 2+messageFieldSize(recordWireSize(record)) > MaxMessageBytes {
+		return limited("record frame byte limit")
+	}
+	return nil
 }
 
 // admitPageDerived drops record Derived values that fail the descriptor,

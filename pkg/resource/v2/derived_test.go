@@ -520,3 +520,23 @@ func TestDecodeDropsMalformedDerivedFacts(t *testing.T) {
 		}
 	}
 }
+
+// A Get whose record fits its response only without its derived facts, as with
+// a source revision near the wire's byte limit, returns the record without them.
+func TestAdmitOperationResultFitsRecordResponse(t *testing.T) {
+	record := controllerRecord()
+	revision := strings.Repeat("r", MaxMessageBytes-2-messageFieldSize(recordWireSize(record))-64)
+	record.SourceRevision = &revision
+	if recordFrameBudget(record) != nil {
+		t.Fatal("the record must fit its response without derived facts")
+	}
+	record.Derived = &DerivedFacts{Facts: map[string]FactValue{"images": StringsFact([]string{strings.Repeat("i", MaxFactTextBytes)})}}
+	get := GetRequest{Reference: record.Reference, Representation: record.Representation.ID}
+	got, err := AdmitOperationResult(context.Background(), get, record, derivedDescriptor())
+	if err != nil || got.Derived != nil {
+		t.Fatalf("error %v, derived kept %v", err, got.Derived != nil)
+	}
+	if _, err = ToProtoRecord(got); err != nil {
+		t.Fatalf("the admitted record does not encode: %v", err)
+	}
+}

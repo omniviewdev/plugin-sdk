@@ -148,6 +148,8 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 	out.Version = resourcev2.WireVersion
 	if !announcesDerivedFacts(ctx) {
 		withoutDerivedFacts(out)
+	} else {
+		fitDerivedFacts(ctx, out)
 	}
 	if err = responseError(out, nil); err != nil {
 		return nil, rpcError(err)
