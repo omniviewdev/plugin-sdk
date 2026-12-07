@@ -115,7 +115,7 @@ func finiteClientOperation[I, P, O any](
 	}
 	value, err := decode(out)
 	if err == nil {
-		err = resourcev2.ValidateOperationResult(in, value, descriptor)
+		value, err = resourcev2.AdmitOperationResult(ctx, in, value, descriptor)
 	}
 	if err == nil {
 		if _, ok := any(in).(resourcev2.ActionRequest); ok {

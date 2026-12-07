@@ -701,10 +701,64 @@ func checkRecord(
 	return NewError("INTERNAL", "Provider response representation is not catalog-bound.")
 }
 
+// AdmitOperationResult checks a finite operation result like
+// ValidateOperationResult after admitting its records' derived facts, and
+// returns the result to deliver. A Derived that fails the descriptor's declared
+// facts, link relations or bounds, or that alone fails its record or page, is
+// dropped with a log: derived facts never fail the result carrying them. The
+// provider's records are never modified.
+func AdmitOperationResult[O any](ctx context.Context, request any, result O, descriptor ResourceType) (O, error) {
+	var admitted any
+	var err error
+	switch request := request.(type) {
+	case GetRequest:
+		record, ok := any(result).(Record)
+		if !ok {
+			return result, NewError("INTERNAL", "Get returned the wrong result type.")
+		}
+		a := request.Reference.Address
+		admitted, err = admitRecordResult(ctx, string(OperationGet), descriptor, record, func(r Record) error {
+			return checkRecord(r, descriptor, a.Provider, a.Authority, request.Representation, &request.Reference, nil)
+		})
+	case MutationRequest:
+		record, ok := any(result).(Record)
+		if !ok {
+			return result, NewError("INTERNAL", "Mutation returned the wrong result type.")
+		}
+		a := request.Reference.Address
+		admitted, err = admitRecordResult(ctx, "mutate", descriptor, record, func(r Record) error {
+			return checkRecord(r, descriptor, a.Provider, a.Authority, "", &request.Reference, nil)
+		})
+	case EnumerateRequest:
+		page, ok := any(result).(SourcePage)
+		if !ok {
+			return result, NewError("INTERNAL", "Enumeration returned the wrong result type.")
+		}
+		admitted, err = admitPage(ctx, string(OperationEnumerate), page, descriptor, request.Target, request.PageSize)
+	case NativeQueryRequest:
+		page, ok := any(result).(SourcePage)
+		if !ok {
+			return result, NewError("INTERNAL", "Native query returned the wrong result type.")
+		}
+		admitted, err = admitPage(ctx, string(OperationNativeQuery), page, descriptor, request.Target, request.PageSize)
+	default:
+		return result, ValidateOperationResult(request, result, descriptor)
+	}
+	if err != nil {
+		return result, err
+	}
+	return admitted.(O), nil
+}
+
 func checkPage(ctx context.Context, page SourcePage, descriptor ResourceType, target ReadTarget, size uint32) error {
 	if err := ValidateSourcePage(page); err != nil {
 		return admissionPageInvalid(ctx, target, "page_shape", err)
 	}
+	return checkPageRecords(ctx, page, descriptor, target, size)
+}
+
+// checkPageRecords checks a valid page's length and records against its read target.
+func checkPageRecords(ctx context.Context, page SourcePage, descriptor ResourceType, target ReadTarget, size uint32) error {
 	if size != 0 && len(page.Records) > int(size) {
 		return admissionPageInvalid(ctx, target, "page_size_exceeded", NewError("INTERNAL", "Provider response exceeded requested source page size."))
 	}

@@ -40,6 +40,8 @@ const (
 	MaxFactListItems     = 64
 	MaxFactMapEntries    = 64
 	maxFactDescription   = 1024
+	MaxDerivedBytes      = 1 << 20 // encoded bytes of one record's or observation's derived facts
+	MaxDerivedNodes      = 1 << 16 // protobuf messages of one record's or observation's derived facts
 )
 
 // FactField declares one derived fact a provider may emit for a resource type:
@@ -485,6 +487,10 @@ func validateDerivedFacts(d DerivedFacts) error {
 		if err := validateFactMap(link.Facts); err != nil {
 			return err
 		}
+	}
+	// The per-field bounds alone allow far more than any frame holds.
+	if DerivedWireSize(d) > MaxDerivedBytes || derivedWireNodes(d) > MaxDerivedNodes {
+		return limited("derived facts aggregate limit")
 	}
 	return nil
 }

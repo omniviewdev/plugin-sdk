@@ -78,10 +78,14 @@ func (d *adapterDecoder) factValue(p *resourcepb.FactValue) FactValue {
 	}
 	switch x := p.GetValue().(type) {
 	case *resourcepb.FactValue_StringValue:
+		if x == nil {
+			d.fail("missing fact string")
+			return FactValue{}
+		}
 		s := x.StringValue
 		return FactValue{String: &s}
 	case *resourcepb.FactValue_StringsValue:
-		if x.StringsValue == nil {
+		if x == nil || x.StringsValue == nil {
 			d.fail("missing fact strings")
 			return FactValue{}
 		}
@@ -91,7 +95,7 @@ func (d *adapterDecoder) factValue(p *resourcepb.FactValue) FactValue {
 		}
 		return FactValue{Strings: copyStrings(x.StringsValue.GetValues())}
 	case *resourcepb.FactValue_StringMapValue:
-		if x.StringMapValue == nil {
+		if x == nil || x.StringMapValue == nil {
 			d.fail("missing fact string map")
 			return FactValue{}
 		}
@@ -114,9 +118,17 @@ func (d *adapterDecoder) factValue(p *resourcepb.FactValue) FactValue {
 		}
 		return FactValue{StringMap: values}
 	case *resourcepb.FactValue_BoolValue:
+		if x == nil {
+			d.fail("missing fact bool")
+			return FactValue{}
+		}
 		b := x.BoolValue
 		return FactValue{Bool: &b}
 	case *resourcepb.FactValue_NumberValue:
+		if x == nil {
+			d.fail("missing fact number")
+			return FactValue{}
+		}
 		n := x.NumberValue
 		return FactValue{Number: &n}
 	default:
@@ -218,6 +230,21 @@ func (d *adapterDecoder) derivedFacts(p *resourcepb.DerivedFacts) DerivedFacts {
 	return v
 }
 
+// decodeDerivedFacts decodes derived facts with a decoder of their own: facts
+// that do not decode or fail their bounds are dropped, never the record or
+// observation carrying them.
+func decodeDerivedFacts(p *resourcepb.DerivedFacts) *DerivedFacts {
+	if p == nil {
+		return nil
+	}
+	d := &adapterDecoder{}
+	v := d.derivedFacts(p)
+	if d.err != nil || validateDerivedFacts(v) != nil {
+		return nil
+	}
+	return &v
+}
+
 // DerivedWireSize reports the protobuf bytes of a DerivedFacts message body
 // without encoding it, so a provider can budget the facts it attaches. It
 // does not validate; an invalid value's size is meaningless.
@@ -240,6 +267,33 @@ func factEntriesWireSize(facts map[string]FactValue) int {
 		size += messageFieldSize(stringFieldSize(name) + messageFieldSize(factValueWireSize(value)))
 	}
 	return size
+}
+
+// derivedWireNodes counts the protobuf messages of a DerivedFacts message body.
+func derivedWireNodes(v DerivedFacts) int {
+	nodes := factEntriesWireNodes(v.Facts)
+	for i := range v.Parts {
+		nodes += 1 + factEntriesWireNodes(v.Parts[i].Facts)
+	}
+	for i := range v.Links {
+		link := &v.Links[i]
+		// DerivedLink, ResourceReference, ResourceAddress and its scope entries.
+		nodes += 3 + len(link.Target.Address.Scope) + factEntriesWireNodes(link.Facts)
+	}
+	return nodes
+}
+
+func factEntriesWireNodes(facts map[string]FactValue) int {
+	nodes := 0
+	for _, value := range facts {
+		nodes += 2 // FactEntry, FactValue
+		if kind := value.Kind(); kind == FactKindStrings {
+			nodes++
+		} else if kind == FactKindStringMap {
+			nodes += 1 + len(value.StringMap)
+		}
+	}
+	return nodes
 }
 
 // factValueWireSize counts the oneof member even when it holds a zero value:

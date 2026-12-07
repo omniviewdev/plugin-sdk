@@ -60,3 +60,23 @@ func changesWithoutDerived(changes []resourcev2.SourceChange) []resourcev2.Sourc
 	}
 	return out
 }
+
+// withoutDerivedAt drops observation i's derived facts, copying observations on
+// the first drop (owned false) so the provider's slice is never rewritten.
+func withoutDerivedAt(observations []resourcev2.SourceObservation, i int, owned bool) ([]resourcev2.SourceObservation, bool) {
+	if !owned {
+		observations = slices.Clone(observations)
+	}
+	observations[i].Derived = nil
+	return observations, true
+}
+
+// changesCarryDerived reports whether an upsert in changes carries derived facts.
+func changesCarryDerived(changes []resourcev2.SourceChange) bool {
+	for i := range changes {
+		if observation := changes[i].Observation; observation != nil && observation.Derived != nil {
+			return true
+		}
+	}
+	return false
+}

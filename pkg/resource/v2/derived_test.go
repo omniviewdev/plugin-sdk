@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"google.golang.org/protobuf/proto"
+
+	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
 
 func derivedFixture() DerivedFacts {
@@ -382,5 +384,139 @@ func TestDeriveReturnsNilWhenNothingDerived(t *testing.T) {
 	derived := Derive[[]int](extractor, []int{1, 2})
 	if derived == nil || *derived.Facts["size"].Number != 2 || extractor.calls != 2 {
 		t.Fatalf("derivation = %+v after %d calls", derived, extractor.calls)
+	}
+}
+
+// memberLink is a declared member link to id carrying facts.
+func memberLink(id string, facts map[string]FactValue) DerivedLink {
+	target := controllerAddress()
+	target.ID = id
+	return DerivedLink{Relation: LinkRelationMember, Target: ResourceReference{Address: target}, Facts: facts}
+}
+
+// fullFacts are declared facts at their per-field bounds, about 34 KB.
+func fullFacts() map[string]FactValue {
+	items := make([]string, MaxFactListItems)
+	labels := make(map[string]string, MaxFactMapEntries)
+	for i := range items {
+		items[i] = strings.Repeat("i", MaxFactTextBytes)
+		labels[fmt.Sprint("k", i)] = strings.Repeat("v", MaxFactTextBytes)
+	}
+	return map[string]FactValue{"images": StringsFact(items), "labels2": StringMapFact(labels)}
+}
+
+// linksOver returns member links carrying facts, just past limit by measure.
+func linksOver(facts map[string]FactValue, limit int, measure func(DerivedFacts) int) DerivedFacts {
+	one := measure(DerivedFacts{Links: []DerivedLink{memberLink("member-0", facts)}})
+	derived := DerivedFacts{Links: make([]DerivedLink, limit/one+1)}
+	for i := range derived.Links {
+		derived.Links[i] = memberLink(fmt.Sprint("member-", i), facts)
+	}
+	return derived
+}
+
+// The per-field bounds allow derived facts far larger than a frame, so one
+// record's or observation's facts are bounded as a whole.
+func TestDerivedFactsAggregateBounds(t *testing.T) {
+	flags := make(map[string]FactValue, MaxDerivedFacts)
+	for i := range MaxDerivedFacts {
+		flags[fmt.Sprint("flag", i)] = BoolFact(true)
+	}
+	nodes := linksOver(flags, MaxDerivedNodes, derivedWireNodes)
+	if DerivedWireSize(nodes) > MaxDerivedBytes {
+		t.Fatal("the node case must stay within the byte bound")
+	}
+	for name, derived := range map[string]DerivedFacts{"bytes": linksOver(fullFacts(), MaxDerivedBytes, DerivedWireSize), "nodes": nodes} {
+		if err := validateDerivedFacts(derived); ErrorCode(err) != "RESOURCE_LIMIT" {
+			t.Fatalf("%s past the aggregate bound: %v, want RESOURCE_LIMIT", name, err)
+		}
+	}
+}
+
+// Derived facts never fail the Get or page carrying them: facts that fail the
+// descriptor or a bound, or that alone take a page over its budget, are
+// dropped and the provider's records stay untouched.
+func TestAdmitOperationResultDropsDerivedFacts(t *testing.T) {
+	ctx := context.Background()
+	descriptor := derivedDescriptor()
+	facts := fullFacts()
+	valid := derivedFixture()
+	undeclared := derivedFixture()
+	undeclared.Facts["other"] = BoolFact(true)
+	over := linksOver(facts, MaxDerivedBytes, DerivedWireSize)
+	record := controllerRecord()
+	get := GetRequest{Reference: record.Reference, Representation: record.Representation.ID}
+	for name, tc := range map[string]struct {
+		derived *DerivedFacts
+		kept    bool
+	}{"declared": {&valid, true}, "undeclared": {&undeclared, false}, "past the aggregate bound": {&over, false}} {
+		record.Derived = tc.derived
+		got, err := AdmitOperationResult(ctx, get, record, descriptor)
+		if err != nil || (got.Derived != nil) != tc.kept {
+			t.Fatalf("%s: error %v, derived kept %v, want %v", name, err, got.Derived != nil, tc.kept)
+		}
+	}
+
+	member := linksOver(facts, MaxDerivedBytes/2, DerivedWireSize)
+	size := DerivedWireSize(member)
+	page := SourcePage{Count: Count{Kind: "unknown"}, Coverage: Coverage{Kind: "complete", Paths: []string{}}, Consistency: ConsistencyPointInTime}
+	for len(page.Records)*size <= MaxMessageBytes {
+		r := controllerRecord()
+		r.Reference.Address.ID = fmt.Sprint("record-", len(page.Records))
+		r.Derived = &member
+		page.Records = append(page.Records, r)
+	}
+	if err := ValidateSourcePage(page); ErrorCode(err) != "RESOURCE_LIMIT" {
+		t.Fatalf("page carrying its derived facts: %v, want RESOURCE_LIMIT", err)
+	}
+	got, err := AdmitOperationResult(ctx, EnumerateRequest{Target: controllerTarget()}, page, descriptor)
+	if err != nil || len(got.Records) != len(page.Records) {
+		t.Fatalf("page failed on derived facts: %v", err)
+	}
+	for i := range got.Records {
+		if got.Records[i].Derived != nil || page.Records[i].Derived != &member {
+			t.Fatalf("record %d kept derived facts or the provider's record changed", i)
+		}
+	}
+}
+
+// A Derived that does not decode or fails its bounds drops only the derived
+// facts: the record or observation carrying it still decodes.
+func TestDecodeDropsMalformedDerivedFacts(t *testing.T) {
+	text := func(s string) *resourcepb.FactValue {
+		return &resourcepb.FactValue{Value: &resourcepb.FactValue_StringValue{StringValue: s}}
+	}
+	cases := map[string]*resourcepb.DerivedFacts{
+		"duplicate fact":    {Facts: []*resourcepb.FactEntry{{Name: "group", Value: text("a")}, {Name: "group", Value: text("b")}}},
+		"invalid fact name": {Facts: []*resourcepb.FactEntry{{Name: "Not A Fact", Value: text("a")}}},
+	}
+	for name, value := range map[string]*resourcepb.FactValue{
+		"nil string wrapper":     {Value: (*resourcepb.FactValue_StringValue)(nil)},
+		"nil strings wrapper":    {Value: (*resourcepb.FactValue_StringsValue)(nil)},
+		"nil string map wrapper": {Value: (*resourcepb.FactValue_StringMapValue)(nil)},
+		"nil bool wrapper":       {Value: (*resourcepb.FactValue_BoolValue)(nil)},
+		"nil number wrapper":     {Value: (*resourcepb.FactValue_NumberValue)(nil)},
+	} {
+		cases[name] = &resourcepb.DerivedFacts{Parts: []*resourcepb.DerivedPart{{Category: "container", Name: "web", Facts: []*resourcepb.FactEntry{{Name: "image", Value: value}}}}}
+	}
+	for name, derived := range cases {
+		record, err := ToProtoRecord(codecRecord())
+		if err != nil {
+			t.Fatal(err)
+		}
+		record.Derived = derived
+		decoded, err := FromProtoRecord(record)
+		if err != nil || decoded.Derived != nil {
+			t.Fatalf("%s: record error %v, derived %+v", name, err, decoded.Derived)
+		}
+		observation, err := ToProtoSourceObservation(SourceObservation{Record: CompactSourceRecord(codecRecord())})
+		if err != nil {
+			t.Fatal(err)
+		}
+		observation.Derived = derived
+		decodedObservation, err := FromProtoSourceObservation(observation)
+		if err != nil || decodedObservation.Derived != nil {
+			t.Fatalf("%s: observation error %v, derived %+v", name, err, decodedObservation.Derived)
+		}
 	}
 }

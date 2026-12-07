@@ -2098,8 +2098,9 @@ func (x *Count) GetValue() string {
 
 // Derived facts are bounded provider metadata about an object, derived while
 // the provider builds its record or observation and read by host derivation
-// (visuals, future projections); they never alter the record. Fact entries,
-// map entries and parts are unique by name; a value holds one selection.
+// (visuals, future projections); they never alter the record. Fact entries are
+// unique by name, map entries by key and parts by (category, name); a value
+// holds one selection.
 type FactStrings struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Values        []string               `protobuf:"bytes,1,rep,name=values,proto3" json:"values,omitempty"`

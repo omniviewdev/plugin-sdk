@@ -269,7 +269,7 @@ func finiteServerOperation[P, I, O any](
 	if err != nil {
 		return nil, err
 	}
-	if err = resourcev2.ValidateOperationResult(in, value, descriptor); err != nil {
+	if value, err = resourcev2.AdmitOperationResult(ctx, in, value, descriptor); err != nil {
 		return nil, err
 	}
 	if _, ok := any(in).(resourcev2.ActionRequest); ok {

@@ -127,8 +127,7 @@ func (c *Controller[T]) OpenSource(ctx context.Context, request SourceOpenReques
 			}
 			return err
 		}
-		page = admitPageDerived(ctx, string(operation), descriptor, page)
-		if err = checkPage(ctx, page, descriptor, target, size); err != nil {
+		if page, err = admitPage(ctx, string(operation), page, descriptor, target, size); err != nil {
 			return err
 		}
 		pages++
@@ -229,6 +228,30 @@ func admitRecordDerived(ctx context.Context, operation string, descriptor Resour
 	return record
 }
 
+// admitRecordResult checks a Get or Mutate record with check after admitting
+// its derived facts. A Derived without which a failing record passes is
+// dropped with a log: derived facts never fail the record carrying them.
+func admitRecordResult(
+	ctx context.Context,
+	operation string,
+	descriptor ResourceType,
+	record Record,
+	check func(Record) error,
+) (Record, error) {
+	record = admitRecordDerived(ctx, operation, descriptor, record)
+	err := check(record)
+	if err == nil || record.Derived == nil {
+		return record, err
+	}
+	base := record
+	base.Derived = nil
+	if check(base) != nil {
+		return record, err
+	}
+	logDerivedDrop(ctx, true, operation, descriptor, err)
+	return base, nil
+}
+
 // admitPageDerived drops record Derived values that fail the descriptor,
 // logging once per page. The provider's records are never modified: a page
 // with a drop gets its own record slice.
@@ -250,6 +273,50 @@ func admitPageDerived(ctx context.Context, operation string, descriptor Resource
 		page.Records[i].Derived = nil
 	}
 	return page
+}
+
+// admitPage checks a provider page like checkPage after admitting its records'
+// derived facts. When derived facts alone take the page over its budget, every
+// record's are dropped with a log: derived facts never fail the page.
+func admitPage(
+	ctx context.Context,
+	operation string,
+	page SourcePage,
+	descriptor ResourceType,
+	target ReadTarget,
+	size uint32,
+) (SourcePage, error) {
+	page = admitPageDerived(ctx, operation, descriptor, page)
+	err := ValidateSourcePage(page)
+	if err != nil {
+		if base, carried := pageWithoutDerived(page); carried && ValidateSourcePage(base) == nil {
+			logDerivedDrop(ctx, true, operation, descriptor, err)
+			page, err = base, nil
+		}
+	}
+	if err != nil {
+		return SourcePage{}, admissionPageInvalid(ctx, target, "page_shape", err)
+	}
+	if err = checkPageRecords(ctx, page, descriptor, target, size); err != nil {
+		return SourcePage{}, err
+	}
+	return page, nil
+}
+
+// pageWithoutDerived returns page without its records' derived facts and
+// whether any record carried them; the provider's records are never modified.
+func pageWithoutDerived(page SourcePage) (SourcePage, bool) {
+	carried := false
+	for i := range page.Records {
+		if page.Records[i].Derived == nil {
+			continue
+		}
+		if !carried {
+			page.Records, carried = slices.Clone(page.Records), true
+		}
+		page.Records[i].Derived = nil
+	}
+	return page, carried
 }
 
 func logDerivedDrop(ctx context.Context, warn bool, operation string, descriptor ResourceType, err error, extra ...any) {

@@ -334,10 +334,7 @@ func (d *adapterDecoder) sourceObservation(p *resourcepb.SourceObservation) Sour
 		m := d.metadata(p.GetMetadata())
 		v.Metadata = &m
 	}
-	if p.GetDerived() != nil {
-		derived := d.derivedFacts(p.GetDerived())
-		v.Derived = &derived
-	}
+	v.Derived = decodeDerivedFacts(p.GetDerived())
 	return v
 }
 func toSourceChange(v SourceChange) *resourcepb.SourceChange {

@@ -585,10 +585,7 @@ func (d *adapterDecoder) record(p *resourcepb.Record) Record {
 		Coverage:       d.coverage(p.Coverage),
 		SourceRevision: copyToken(p.SourceRevision),
 	}
-	if p.GetDerived() != nil {
-		derived := d.derivedFacts(p.GetDerived())
-		v.Derived = &derived
-	}
+	v.Derived = decodeDerivedFacts(p.GetDerived())
 	return v
 }
 
