@@ -251,7 +251,8 @@ func (p *PluginClient) exchangeFeatures(
 	}
 	implemented := [...]protocol.Feature{
 		protocol.FeatureMaterial, protocol.FeatureTypes, protocol.FeatureIssuers, protocol.FeatureSlots,
-		protocol.FeatureHostCallback, protocol.FeaturePrompt,
+		protocol.FeatureHostCallback, protocol.FeaturePrompt, protocol.FeatureTarget, protocol.FeatureAudience,
+		protocol.FeatureParameters, protocol.FeatureLeaseInputs, protocol.FeatureAWSCredentials,
 	}
 	// Retain the offer sent on this call, not the caller's slice across the RPC.
 	offer := local[:len(supported)]
@@ -298,10 +299,15 @@ func (p *PluginClient) Declarations(ctx context.Context, owner string) (Inventor
 	if err != nil {
 		return Inventory{}, classError(codes.DataLoss)
 	}
+	// The plugin's claim must follow from its declarations, and its declarations must
+	// not use an extension that was not negotiated: this host cannot read it.
 	for _, f := range features {
-		if !slices.Contains(m.features, f) {
+		if !m.implies(f) {
 			return Inventory{}, classError(codes.DataLoss)
 		}
+	}
+	if !m.usableWith(features) {
+		return Inventory{}, classError(codes.DataLoss)
 	}
 	p.mu.Lock()
 	// Even the same roles in a fresh agreement require a fresh inventory.
@@ -327,6 +333,13 @@ func (p *PluginClient) inventoryFor(role protocol.Feature, protected bool) (*Man
 		return nil, classError(codes.Unauthenticated)
 	}
 	return p.manager, nil
+}
+
+// agrees reports whether the negotiated agreement includes the feature.
+func (p *PluginClient) agrees(f protocol.Feature) bool {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return slices.Contains(p.features, f)
 }
 
 func (p *PluginClient) typed(id string, material Material) (*Manager, *pb.TypedMaterial, error) {
@@ -401,7 +414,8 @@ func (p *PluginClient) Import(ctx context.Context, r ImportRequest) (ImportResul
 		return deliverProtected(g, v, ImportResult{}, err)
 	}
 	for _, draft := range v.GetCredentials() {
-		if m.checkMaterial(draft.GetMetadata().GetTypeId(), draft.GetMaterial().GetFields()) != nil {
+		if m.checkMaterial(draft.GetMetadata().GetTypeId(), draft.GetMaterial().GetFields()) != nil ||
+			draft.GetMetadata().GetTypeId() == cw.AWSCredentials && !p.agrees(protocol.FeatureAWSCredentials) {
 			return deliverProtected(g, v, ImportResult{}, classError(codes.DataLoss))
 		}
 	}
@@ -455,13 +469,13 @@ func (p *PluginClient) Issue(ctx context.Context, r IssueRequest) (IssueResult, 
 	if err != nil {
 		return nil, err
 	}
-	if len(r.Target) > cw.MaxClaims || len(r.Inputs) > cw.MaxParentLeases {
+	if len(r.Target) > cw.MaxClaims || len(r.Inputs) > cw.MaxParentLeases || !admitsParameters(d, r.Parameters) {
 		return nil, classError(codes.InvalidArgument)
 	}
 	req := &pb.IssueRequest{Version: protocol.Version, IssuerId: r.IssuerID, CandidateKey: r.CandidateKey,
 		OperationId: r.OperationID, Target: convertList(r.Target, toClaim), Silent: r.Silent,
 		PendingHandle: r.PendingHandle, MaxTtl: duration(r.MaxTTL), Inputs: sourceFrames(r.Inputs),
-		ProtectedPromptAnswer: r.ProtectedPromptAnswer}
+		ProtectedPromptAnswer: r.ProtectedPromptAnswer, Parameters: parameterFrame(r.Parameters)}
 	g := p.currentBind()
 	var receipt issuerReceipt
 	receipt.end, err = p.beginIssuerCall(ctx, m, d, r.Inputs, req, &receipt)
@@ -505,6 +519,9 @@ func (p *PluginClient) issuedResult(g *bindGeneration, m *Manager, d *pb.Issuer,
 	received time.Time, ttl time.Duration, err error,
 ) (IssueResult, error) {
 	var result IssueResult
+	if err == nil && len(v.GetIssued().GetTarget()) != 0 && !p.agrees(protocol.FeatureAudience) {
+		err = classError(codes.DataLoss) // This host did not negotiate an audience: the plugin may not state one.
+	}
 	if err == nil {
 		result, err = readResult(m, d, v, received, received, ttl)
 	}
@@ -530,7 +547,7 @@ func (p *PluginClient) Observe(ctx context.Context, op LeaseOperation) (Observat
 }
 
 func (p *PluginClient) observe(ctx context.Context, op LeaseOperation, revoke bool) (Observation, error) {
-	_, d, err := p.issuer(op.IssuerID, true)
+	m, d, err := p.issuer(op.IssuerID, true)
 	if err != nil {
 		return Observation{}, err
 	}
@@ -541,11 +558,25 @@ func (p *PluginClient) observe(ctx context.Context, op LeaseOperation, revoke bo
 	if revoke && !d.GetRevokes() || !revoke && !d.GetObserves() {
 		return Observation{}, classError(codes.Unimplemented)
 	}
-	if len(op.Inputs) != 0 || len(op.ProtectedPromptAnswer) != 0 {
+	// An answer to a challenge never belongs here, and inputs only after the extension.
+	if len(op.ProtectedPromptAnswer) != 0 || len(op.Inputs) > cw.MaxParentLeases ||
+		len(op.Inputs) != 0 && !p.agrees(protocol.FeatureLeaseInputs) {
 		return Observation{}, classError(codes.InvalidArgument)
 	}
+	req, call := toOperation(op), pinnedIssuer{declaration: d}
 	g := p.currentBind()
-	v, err := fn(ctx, toOperation(op), pinnedIssuer{declaration: d})
+	if len(op.Inputs) != 0 {
+		var receipt issuerReceipt
+		req.Inputs = sourceFrames(op.Inputs)
+		issuer := leaseOperationIssuer(d) // Neither can prompt, so the interaction kinds do not apply.
+		receipt.end, err = p.beginIssuerCall(ctx, m, issuer, op.Inputs, silentCall{req}, &receipt)
+		if err != nil {
+			return Observation{}, err
+		}
+		defer receipt.close() // Includes a panic or pre-dispatch client refusal.
+		call.receipt = &receipt
+	}
+	v, err := fn(ctx, req, call)
 	var result Observation
 	if err == nil {
 		at, ok := observationTime(v.GetObservedAt())

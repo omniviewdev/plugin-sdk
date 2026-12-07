@@ -18,6 +18,12 @@ const Version uint32 = cw.Version
 // known to this cohort. A well-formed future name can never enable behavior here.
 type Feature string
 
+// The six features below are roles and behaviors of the first release. A plugin
+// advertises the roles its declarations imply. The five after them are extensions,
+// each admitting fields or behavior added after that release. A host offers the
+// extensions it supports; a plugin names an extension only in answer to an offer,
+// and only one that refines a role it declares. A peer which predates an extension
+// offers none and is never sent what the extension admits.
 const (
 	// FeatureMaterial is required on both peers before any credential operation.
 	FeatureMaterial Feature = "credential.material.v1"
@@ -31,14 +37,33 @@ const (
 	FeatureHostCallback Feature = "credential.host-callback.v1"
 	// FeaturePrompt advertises host-mediated interaction.
 	FeaturePrompt Feature = "credential.prompt.v1"
+
+	// FeatureTarget admits the target a consumer reports on a source request. It
+	// refines the slots role: without it a source sends no target.
+	FeatureTarget Feature = "credential.target.v1"
+	// FeatureAudience admits the audience (target claims) an issuer states on an
+	// issued lease. It refines the issuers role.
+	FeatureAudience Feature = "credential.audience.v1"
+	// FeatureParameters admits issuer parameters: their declarations and the values
+	// of an Issue request. It refines the issuers role. A plugin which declares a
+	// parameter is not served its declarations by a peer that did not negotiate it.
+	FeatureParameters Feature = "credential.parameters.v1"
+	// FeatureLeaseInputs admits operation-scoped inputs on Revoke and Observe, as
+	// Renew already takes them. It refines the issuers role.
+	FeatureLeaseInputs Feature = "credential.lease-inputs.v1"
+	// FeatureAWSCredentials admits the core.aws-credentials/v1 type ID in
+	// declarations and drafts. It refines every role. A plugin which declares the
+	// type is not served its declarations by a peer that did not negotiate it.
+	FeatureAWSCredentials Feature = "credential.aws-credentials.v1"
 )
 
-const featureCount = 6
+const featureCount = 11
 
 // knownFeatures fixes the lexical order of agreed names without shared mutable state.
 func knownFeatures() [featureCount]Feature {
 	return [...]Feature{
-		FeatureHostCallback, FeatureIssuers, FeatureMaterial, FeaturePrompt, FeatureSlots, FeatureTypes,
+		FeatureAudience, FeatureAWSCredentials, FeatureHostCallback, FeatureIssuers, FeatureLeaseInputs,
+		FeatureMaterial, FeatureParameters, FeaturePrompt, FeatureSlots, FeatureTarget, FeatureTypes,
 	}
 }
 

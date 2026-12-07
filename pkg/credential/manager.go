@@ -31,11 +31,13 @@ type TypeDeclaration struct {
 }
 
 // IssuerDeclaration describes one issuer, not a candidate or an issued lease.
-// Renews advertises extension of an existing grant, not re-issue.
+// Renews advertises extension of an existing grant, not re-issue. Parameters
+// are the typed settings a host collects and supplies with every Issue.
 type IssuerDeclaration struct {
 	ID          string
 	Produces    string
 	Requires    []Slot
+	Parameters  []Field
 	Revocation  RevocationClass
 	Interaction []PromptKind
 	Renews      bool
@@ -46,10 +48,16 @@ type IssuerDeclaration struct {
 // Manager holds a validated, immutable declaration snapshot and, on the
 // plugin side only, the author callbacks. Build it before serving requests.
 type Manager struct {
-	types       map[string]Type
-	issuers     map[string]Issuer
-	inventory   *pb.Inventory
+	types     map[string]Type
+	issuers   map[string]Issuer
+	inventory *pb.Inventory
+	// features are the first release's features the declarations imply; extensions are the
+	// later ones this SDK implements for those roles, offered only in answer to an offer. needs
+	// are the extensions the declarations themselves use: a peer which did not negotiate one
+	// is not shown them. Both lists are in lexical order.
 	features    []protocol.Feature
+	extensions  []protocol.Feature
+	needs       []protocol.Feature
 	schemas     map[string]*materialSchema
 	issuerDecls map[string]*pb.Issuer
 	sources     *sourceStore
@@ -136,6 +144,8 @@ func authorInventory(opts PluginOpts) (*pb.Inventory, error) {
 			return nil, fmt.Errorf("issuers[%d].issue: callback is required", i)
 		case len(issuer.Requires) > cw.MaxParentLeases:
 			return nil, fmt.Errorf("issuers[%d].requires: too many input slots", i)
+		case len(issuer.Parameters) > cw.MaxParameters:
+			return nil, fmt.Errorf("issuers[%d].parameters: too many fields", i)
 		case len(issuer.Interaction) > cw.MaxPromptKinds:
 			return nil, fmt.Errorf("issuers[%d].interaction: too many prompt kinds", i)
 		}
@@ -148,6 +158,7 @@ func authorInventory(opts PluginOpts) (*pb.Inventory, error) {
 			Renews:           issuer.Renew != nil,
 			Revokes:          issuer.Revoke != nil,
 			Observes:         issuer.Observe != nil,
+			Parameters:       convertList(issuer.Parameters, toField),
 		}
 	}
 	out.Slots = convertList(opts.Slots, toSlot)
@@ -216,6 +227,7 @@ func compileInventory(owner string, inventory *pb.Inventory, local *PluginOpts) 
 			ID:          d.GetId(),
 			Produces:    d.GetProduces(),
 			Requires:    convertList(d.GetRequires(), fromSlot),
+			Parameters:  convertList(d.GetParameters(), fromField),
 			Revocation:  RevocationClass(d.GetRevocationClass()),
 			Interaction: convertList(d.GetInteractionKinds(), func(k string) PromptKind { return PromptKind(k) }),
 		}
@@ -244,7 +256,72 @@ func compileInventory(owner string, inventory *pb.Inventory, local *PluginOpts) 
 	if len(m.types) != 0 {
 		m.features = append(m.features, protocol.FeatureTypes)
 	}
+	m.extensions, m.needs = extensionsFor(inventory)
 	return m, nil
+}
+
+// extensionsFor lists, in lexical order, the extensions this SDK implements for the
+// declared roles and the subset the declarations themselves use. An extension refines
+// a role and is listed only with it; the AWS type refines every role. Both peers
+// derive the same lists from the same pinned declarations.
+func extensionsFor(inventory *pb.Inventory) (implemented, needed []protocol.Feature) {
+	issuers := len(inventory.GetIssuers()) != 0
+	if issuers {
+		implemented = append(implemented, protocol.FeatureAudience)
+	}
+	implemented = append(implemented, protocol.FeatureAWSCredentials)
+	if issuers {
+		implemented = append(implemented, protocol.FeatureLeaseInputs, protocol.FeatureParameters)
+	}
+	if len(inventory.GetSlots()) != 0 {
+		implemented = append(implemented, protocol.FeatureTarget)
+	}
+	if referencesType(inventory, cw.AWSCredentials) {
+		needed = append(needed, protocol.FeatureAWSCredentials)
+	}
+	if slices.ContainsFunc(inventory.GetIssuers(), func(d *pb.Issuer) bool { return len(d.GetParameters()) != 0 }) {
+		needed = append(needed, protocol.FeatureParameters)
+	}
+	return implemented, needed
+}
+
+// referencesType reports whether any declaration names the exact type ID: a base,
+// an issuer's output or an accepted type of a consumer slot or issuer input.
+func referencesType(inventory *pb.Inventory, id string) bool {
+	accepts := func(slots []*pb.Slot) bool {
+		return slices.ContainsFunc(slots, func(s *pb.Slot) bool { return slices.Contains(s.GetAccepts(), id) })
+	}
+	return accepts(inventory.GetSlots()) ||
+		slices.ContainsFunc(inventory.GetTypes(), func(d *pb.Type) bool { return d.GetExtends() == id }) ||
+		slices.ContainsFunc(inventory.GetIssuers(), func(d *pb.Issuer) bool {
+			return d.GetProduces() == id || accepts(d.GetRequires())
+		})
+}
+
+// advertise lists the features a plugin names in answer to a host's offer: the
+// first release's features its declarations imply, exactly as it always did, and
+// each extension the host offered that the plugin implements. A host which
+// predates the extensions offers none, so it hears no name it does not know.
+func (m *Manager) advertise(offer []protocol.Feature) []protocol.Feature {
+	out := slices.Clone(m.features)
+	for _, f := range m.extensions {
+		if slices.Contains(offer, f) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// implies reports whether these declarations can support the feature: a role they
+// declare or an extension that refines one.
+func (m *Manager) implies(f protocol.Feature) bool {
+	return slices.Contains(m.features, f) || slices.Contains(m.extensions, f)
+}
+
+// usableWith reports whether every extension the declarations use was negotiated.
+// A peer for which it is false is not shown the declarations.
+func (m *Manager) usableWith(agreed []protocol.Feature) bool {
+	return !slices.ContainsFunc(m.needs, func(f protocol.Feature) bool { return !slices.Contains(agreed, f) })
 }
 
 // Both lookups return internal, read-only declarations; canonical types have
@@ -274,6 +351,7 @@ func (m *Manager) declarations() Inventory {
 			issuer := m.issuers[d.GetId()]
 			return IssuerDeclaration{
 				ID: issuer.ID, Produces: issuer.Produces, Requires: convertList(d.GetRequires(), snapshotSlot),
+				Parameters: slices.Clone(issuer.Parameters),
 				Revocation: issuer.Revocation, Interaction: slices.Clone(issuer.Interaction),
 				Renews: d.GetRenews(), Revokes: d.GetRevokes(), Observes: d.GetObserves(),
 			}

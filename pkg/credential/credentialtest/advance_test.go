@@ -122,7 +122,7 @@ func advanceRound(t *testing.T) {
 		h.mu.Lock()
 		ref := []byte(h.slots[e.slot].ref)
 		h.mu.Unlock()
-		snapshot, stream, err := callbacks{h}.Watch(ctx, ref)
+		snapshot, stream, err := callbacks{h}.Watch(ctx, ref, nil)
 		if err != nil || snapshot != (credential.Replacement{Revision: 1, Status: credential.StatusActive}) {
 			t.Fatal("could not open a watch on the host")
 		}

@@ -48,8 +48,8 @@ import (
 // refused. A revision may advance. An omitted issuer does not repeat: it is the test issuer again, so a
 // continuation of an input which named another issuer must name it again. Each attempt still gets fresh source
 // references and a fresh operation ID. Prompts must match in order.
-// Target applies only to Issue. A resume retains its original target and
-// MaxTTL; leave them unset or repeat them exactly.
+// Target and Parameters apply only to Issue. A resume retains its original target, parameters and
+// MaxTTL; leave them unset or repeat them exactly. Renew refuses both.
 //
 // To inspect the actual projection, set Lease to an exclusively owned, zero
 // credential.Lease. An issued result transfers its material and detached
@@ -66,6 +66,7 @@ type Attempt struct {
 	Inputs      map[string]credential.Lease `json:"-"`
 	Prompts     []PromptReply               `json:"-"`
 	Target      []credential.Claim          `json:"-"`
+	Parameters  map[string]string           `json:"-"` // Values for the issuer's declared parameters; never secrets.
 	MaxTTL      time.Duration
 	Lease       *credential.Lease `json:"-"`
 }
@@ -125,12 +126,14 @@ func factsOf(w *providerWork) flightFacts {
 // owns it; a pending renewal can have both an active and a pending receipt.
 type providerWork struct {
 	redacted
-	issuer    *credential.IssuerDeclaration
-	candidate string
-	target    []credential.Claim
-	maxTTL    time.Duration
-	inputs    map[string]*inputSelection
-	parents   [][sha256.Size]byte // Every ancestor any issued revision was derived from; see keepAncestry.
+	issuer     *credential.IssuerDeclaration
+	candidate  string
+	target     []credential.Claim
+	parameters map[string]string
+	audience   []credential.Claim // What the issuer last reported as the lease's audience.
+	maxTTL     time.Duration
+	inputs     map[string]*inputSelection
+	parents    [][sha256.Size]byte // Every ancestor any issued revision was derived from; see keepAncestry.
 
 	active    IssuerResult
 	handle    []byte
@@ -383,7 +386,8 @@ func (h *Harness) Issue(ctx context.Context, issuer, candidate string, a Attempt
 	if !h.discoveredKey(issuer, candidate) {
 		return IssuerResult{}, errUnknownCandidate
 	}
-	w := &providerWork{issuer: d, candidate: candidate, target: slices.Clone(a.Target), maxTTL: a.MaxTTL}
+	w := &providerWork{issuer: d, candidate: candidate, target: slices.Clone(a.Target), maxTTL: a.MaxTTL,
+		parameters: maps.Clone(a.Parameters)}
 	inputs, err := h.admitAttempt(w, a.Inputs)
 	if err != nil {
 		return IssuerResult{}, err
@@ -424,7 +428,8 @@ func (h *Harness) Resume(ctx context.Context, result IssuerResult, a Attempt) (I
 	case len(w.answer) != 0 && !a.Interactive,
 		len(w.answer) == 0 && now.Before(w.retryAt),
 		a.MaxTTL != 0 && a.MaxTTL != w.maxTTL,
-		len(a.Target) != 0 && !slices.Equal(a.Target, w.target):
+		len(a.Target) != 0 && !slices.Equal(a.Target, w.target),
+		len(a.Parameters) != 0 && !maps.Equal(a.Parameters, w.parameters):
 		return IssuerResult{}, h.store(w, errProviderAttempt)
 	}
 	inputs, err := h.admitAttempt(w, a.Inputs)
@@ -446,7 +451,7 @@ func (h *Harness) Renew(ctx context.Context, result IssuerResult, a Attempt) (Is
 	if err := checkAttempt(ctx, a); err != nil {
 		return IssuerResult{}, err
 	}
-	if len(a.Target) != 0 {
+	if len(a.Target) != 0 || len(a.Parameters) != 0 {
 		return IssuerResult{}, errProviderAttempt
 	}
 	w, err := h.take(result, "Renew")
@@ -462,11 +467,25 @@ func (h *Harness) Renew(ctx context.Context, result IssuerResult, a Attempt) (Is
 	return h.issueAttempt(ctx, w, a)
 }
 
+// Audience returns the target claims the issuer reported for the active lease the receipt addresses, as
+// the SDK delivered them to the host. It is nil when the issuer reported none and for a stale receipt.
+func (h *Harness) Audience(result IssuerResult) []credential.Claim {
+	s := &h.provider
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w := s.receipts[result]
+	if w == nil || result != w.active {
+		return nil
+	}
+	return slices.Clone(w.audience)
+}
+
 func checkAttempt(ctx context.Context, a Attempt) error {
 	if err := ctx.Err(); err != nil {
 		return credential.ProviderError(err)
 	}
-	if a.MaxTTL < 0 || len(a.Target) > cw.MaxClaims || len(a.Inputs) > cw.MaxParentLeases {
+	if a.MaxTTL < 0 || len(a.Target) > cw.MaxClaims || len(a.Inputs) > cw.MaxParentLeases ||
+		len(a.Parameters) > cw.MaxParameters {
 		return errProviderAttempt
 	}
 	if a.Lease != nil && !reflect.ValueOf(a.Lease).Elem().IsZero() {
@@ -668,7 +687,7 @@ func (h *Harness) issueRPC(ctx context.Context, w *providerWork, a Attempt) (rpc
 		handed = true
 		out, err = h.client.Issue(ctx, credential.IssueRequest{IssuerID: w.issuer.ID, CandidateKey: w.candidate,
 			OperationID: id, Target: w.target, MaxTTL: w.maxTTL, Silent: !a.Interactive, Inputs: refs,
-			PendingHandle: w.ticket, ProtectedPromptAnswer: w.answer})
+			PendingHandle: w.ticket, ProtectedPromptAnswer: w.answer, Parameters: w.parameters})
 	default:
 		handed = true
 		op := w.operation(id)
@@ -791,7 +810,7 @@ func (h *Harness) acceptIssuerLeaseLocked(
 	w.private, w.renewable = v.IssuerPrivateState, v.Renewable
 	w.active = IssuerResult{Status: credential.StatusActive, Revision: w.active.Revision + 1, seal: new(atomic.Bool)}
 	w.keepAncestry(inputs)
-	w.candidate, w.target = "", nil
+	w.candidate, w.target, w.parameters, w.audience = "", nil, nil, slices.Clone(v.Target)
 	return nil
 }
 

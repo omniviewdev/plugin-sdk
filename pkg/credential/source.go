@@ -80,6 +80,9 @@ const (
 	ErrSourceRetired
 	// ErrLeaseExpired means a finite lease reached its expiry before local delivery.
 	ErrLeaseExpired
+	// ErrInvalidTarget means a target is not one the peers admit: the claims given to WithTarget, or the
+	// value given to Origin. At most 32 claims, none repeated, each a [ClaimOrigin] claim in canonical form.
+	ErrInvalidTarget
 )
 
 // Error returns a fixed diagnostic.
@@ -93,6 +96,8 @@ func (e SourceError) Error() string {
 		return "credential source retired"
 	case ErrLeaseExpired:
 		return "credential lease expired"
+	case ErrInvalidTarget:
+		return "invalid credential source target"
 	default:
 		return "invalid credential source error"
 	}
@@ -101,7 +106,7 @@ func (e SourceError) Error() string {
 // GRPCStatus reports a class only, never an actionable instruction about a different slot.
 func (e SourceError) GRPCStatus() *status.Status {
 	switch e {
-	case ErrUnknownSlot:
+	case ErrUnknownSlot, ErrInvalidTarget:
 		return status.New(codes.InvalidArgument, "")
 	case ErrNoSourceContext, ErrSourceRetired:
 		return status.New(codes.FailedPrecondition, "")
@@ -122,10 +127,33 @@ type generationSources struct {
 	live        []liveSource
 }
 
+// SourceOption adjusts the Source that SourceFor returns.
+type SourceOption func(*sourceOptions)
+
+type sourceOptions struct{ target []Claim }
+
+// WithTarget reports where the consumer will send the credential the Source
+// returns, as [ClaimOrigin] claims built with [Origin]. The Source sends them with
+// every Get and Watch, so the host can compare them with the target it authorized
+// for this binding. They are the plugin's own statement, not proof; the host
+// decides what a mismatch means. They are public: never put a secret in a claim.
+// They go only to a host which negotiated credential.target.v1: any other host
+// receives nothing and the Source behaves as without them. For a slot which has
+// a binding, SourceFor returns ErrInvalidTarget for claims the peers do not
+// admit: more than 32, a repeated claim, another kind, or a value which is not a
+// canonical origin. A slot with no binding fails first, with ErrCredentialRequired.
+// Several WithTarget options add their claims together.
+// With this option the Source is distinct from the slot's plain Source: it takes
+// back only the leases it delivered and shares no in-flight rejection with it,
+// while both observe the same revisions.
+func WithTarget(claims ...Claim) SourceOption {
+	return func(o *sourceOptions) { o.target = append(o.target, claims...) }
+}
+
 // SourceFor returns the named slot snapshotted for CreateClient and OnStart.
 // A declared but unattached slot returns ErrCredentialRequired with its name;
 // discovery, ordinary RPC contexts and undeclared names cannot select a source.
-func SourceFor(ctx context.Context, slot string) (Source, error) {
+func SourceFor(ctx context.Context, slot string, opts ...SourceOption) (Source, error) {
 	if ctx == nil {
 		return nil, ErrNoSourceContext
 	}
@@ -144,13 +172,34 @@ func SourceFor(ctx context.Context, slot string) (Source, error) {
 		return nil, err
 	}
 	if live != nil {
-		return live, nil
+		var o sourceOptions
+		for _, opt := range opts {
+			if opt != nil {
+				opt(&o)
+			}
+		}
+		if len(o.target) == 0 {
+			return live, nil
+		}
+		return live.reporting(o.target)
 	}
 	declared := declaredSourceSlot(g.slots, slot)
 	if declared == nil {
 		return nil, ErrUnknownSlot
 	}
 	return nil, &FailureError{Kind: ErrCredentialRequired, Slot: declared.GetName()}
+}
+
+// reporting is a Source of the same slot, generation and observed revisions that
+// sends the consumer's target with every call to the host.
+func (s *liveSource) reporting(claims []Claim) (Source, error) {
+	if !admitsTarget(claims) {
+		return nil, ErrInvalidTarget
+	}
+	return &liveSource{generation: s.generation, cursor: sourceCursor{
+		slot: s.cursor.slot, ref: s.cursor.ref, target: convertList(claims, toClaim),
+		sharedRevision: s.cursor.sharedRevision,
+	}}, nil
 }
 
 // A native acquisition removes its deadline on success. Its creator's earlier

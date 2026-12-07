@@ -146,7 +146,7 @@ type retirementHost struct {
 	late, entered, canceled, release chan struct{}
 }
 
-func (h retirementHost) Get(ctx context.Context, _ []byte) (Lease, error) {
+func (h retirementHost) Get(ctx context.Context, _ []byte, _ []Claim) (Lease, error) {
 	select {
 	case <-h.late:
 		close(h.entered)
@@ -177,7 +177,7 @@ func (s retirementStream) Recv() (Replacement, error) {
 
 func (s retirementStream) Close() error { s.close(); return nil }
 
-func (h retirementHost) Watch(ctx context.Context, _ []byte) (Replacement, ReplacementStream, error) {
+func (h retirementHost) Watch(ctx context.Context, _ []byte, _ []Claim) (Replacement, ReplacementStream, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	return Replacement{Revision: 1, Status: StatusActive}, retirementStream{h.wait, ctx, cancel}, nil
 }

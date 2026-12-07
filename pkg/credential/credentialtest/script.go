@@ -51,6 +51,8 @@ func coreSchema(typ string) ([]credential.Field, bool) {
 		return append(required("access_token", "token_type"), credential.Field{Name: "refresh_token"}), true
 	case credential.TypeOpaque:
 		return required("value"), true
+	case credential.TypeAWSCredentials:
+		return append(required("access_key_id", "secret_access_key"), credential.Field{Name: "session_token"}), true
 	default:
 		return nil, false
 	}

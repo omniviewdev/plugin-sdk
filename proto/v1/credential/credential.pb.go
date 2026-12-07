@@ -81,7 +81,12 @@ type Features struct {
 	// Public metadata: distinct feature names. V1 defines credential.material.v1,
 	// credential.types.v1, credential.issuers.v1, credential.slots.v1,
 	// credential.host-callback.v1 and credential.prompt.v1. Material exchange needs
-	// the material feature and the features for the requested behavior.
+	// the material feature and the features for the requested behavior. Five more
+	// admit fields and behavior added after the first release: credential.target.v1,
+	// credential.audience.v1, credential.parameters.v1, credential.lease-inputs.v1
+	// and credential.aws-credentials.v1. A host offers each one it supports and a
+	// plugin names one only in answer to an offer. A peer never sends what a feature
+	// admits to a peer which did not negotiate it, and refuses it from one which does.
 	Features      []string `protobuf:"bytes,2,rep,name=features,proto3" json:"features,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -274,8 +279,9 @@ func (x *Field) GetMultiline() bool {
 // Public metadata: Type declares a plugin-owned schema. All type references in
 // this protocol name exact, namespaced, versioned IDs. Valid v1 core references
 // are core.bearer/v1, core.basic/v1, core.x509/v1, core.ssh-key/v1,
-// core.ssh-cert/v1, core.oauth-token-set/v1 and core.opaque/v1. No automatic
-// OAuth token-set to bearer projection is permitted.
+// core.ssh-cert/v1, core.oauth-token-set/v1 and core.opaque/v1, and, once
+// credential.aws-credentials.v1 was negotiated, core.aws-credentials/v1. No
+// automatic OAuth token-set to bearer projection is permitted.
 type Type struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Public metadata: namespace.name/vN, where namespace is the installed plugin
@@ -381,7 +387,14 @@ type Issuer struct {
 	// Public metadata: true if Revoke is implemented; required for explicit or verified revocation.
 	Revokes bool `protobuf:"varint,7,opt,name=revokes,proto3" json:"revokes,omitempty"`
 	// Public metadata: true if Observe is implemented; required for verified revocation.
-	Observes      bool `protobuf:"varint,8,opt,name=observes,proto3" json:"observes,omitempty"`
+	Observes bool `protobuf:"varint,8,opt,name=observes,proto3" json:"observes,omitempty"`
+	// Public metadata: typed settings the host collects from the user and supplies
+	// with every Issue of this issuer, validated against these declarations on both
+	// peers. A parameter is never secret and takes one line of printable text: a
+	// field marked secret or multiline is refused. Admitted only after
+	// credential.parameters.v1 was negotiated, so a plugin that declares any is not
+	// served its declarations by a peer that did not. Empty means none.
+	Parameters    []*Field `protobuf:"bytes,9,rep,name=parameters,proto3" json:"parameters,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -470,6 +483,13 @@ func (x *Issuer) GetObserves() bool {
 		return x.Observes
 	}
 	return false
+}
+
+func (x *Issuer) GetParameters() []*Field {
+	if x != nil {
+		return x.Parameters
+	}
+	return nil
 }
 
 // Public metadata: Inventory is the immutable declaration snapshot. At least
@@ -1511,8 +1531,13 @@ type IssueRequest struct {
 	// Omitted or explicitly empty means no answer. Form/MFA answers are secret,
 	// never display data or a PromptReply payload.
 	ProtectedPromptAnswer []byte `protobuf:"bytes,10,opt,name=protected_prompt_answer,json=protectedPromptAnswer,proto3" json:"protected_prompt_answer,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// Protected: values of the issuer's declared parameters, by declared name.
+	// Every name is declared, every required parameter is present and each value is
+	// one nonempty line of printable text within the SDK limit; both peers check.
+	// Omitted means none. Admitted only after credential.parameters.v1 was negotiated.
+	Parameters    *Material `protobuf:"bytes,11,opt,name=parameters,proto3" json:"parameters,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *IssueRequest) Reset() {
@@ -1611,6 +1636,13 @@ func (x *IssueRequest) GetMaxTtl() *durationpb.Duration {
 func (x *IssueRequest) GetProtectedPromptAnswer() []byte {
 	if x != nil {
 		return x.ProtectedPromptAnswer
+	}
+	return nil
+}
+
+func (x *IssueRequest) GetParameters() *Material {
+	if x != nil {
+		return x.Parameters
 	}
 	return nil
 }
@@ -1738,7 +1770,13 @@ type Issued struct {
 	// replaces it atomically; consumers never receive it.
 	IssuerPrivateState []byte `protobuf:"bytes,5,opt,name=issuer_private_state,json=issuerPrivateState,proto3" json:"issuer_private_state,omitempty"`
 	// Public metadata: optional positive maximum TTL applicable to this lease.
-	MaxTtl        *durationpb.Duration `protobuf:"bytes,6,opt,name=max_ttl,json=maxTtl,proto3" json:"max_ttl,omitempty"`
+	MaxTtl *durationpb.Duration `protobuf:"bytes,6,opt,name=max_ttl,json=maxTtl,proto3" json:"max_ttl,omitempty"`
+	// Public metadata: optional claims naming the targets this lease is valid for
+	// (its audience). The issuer's own statement: the host compares it with the
+	// target it authorized and refuses a lease which does not cover it. It is neither
+	// proof of identity nor a grant. Admitted only after credential.audience.v1 was
+	// negotiated. Omitted means the issuer states none.
+	Target        []*Claim `protobuf:"bytes,7,rep,name=target,proto3" json:"target,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1811,6 +1849,13 @@ func (x *Issued) GetIssuerPrivateState() []byte {
 func (x *Issued) GetMaxTtl() *durationpb.Duration {
 	if x != nil {
 		return x.MaxTtl
+	}
+	return nil
+}
+
+func (x *Issued) GetTarget() []*Claim {
+	if x != nil {
+		return x.Target
 	}
 	return nil
 }
@@ -1992,7 +2037,8 @@ type LeaseOperation struct {
 	// Omitted or explicitly empty means no continuation.
 	PendingHandle []byte `protobuf:"bytes,8,opt,name=pending_handle,json=pendingHandle,proto3" json:"pending_handle,omitempty"`
 	// Protected: each renewal input has a distinct declared name and a distinct
-	// operation-scoped reference. Empty when no input is needed.
+	// operation-scoped reference. Empty when no input is needed. Revoke and Observe
+	// carry none unless credential.lease-inputs.v1 was negotiated.
 	Inputs []*Source `protobuf:"bytes,9,rep,name=inputs,proto3" json:"inputs,omitempty"`
 	// Public metadata: optional positive maximum TTL authorized for renewal.
 	MaxTtl *durationpb.Duration `protobuf:"bytes,10,opt,name=max_ttl,json=maxTtl,proto3" json:"max_ttl,omitempty"`
@@ -2327,7 +2373,7 @@ const file_proto_v1_credential_credential_proto_rawDesc = "" +
 	"\aimports\x18\x04 \x01(\bR\aimports\x12\x1c\n" +
 	"\tdescribes\x18\x05 \x01(\bR\tdescribesB\n" +
 	"\n" +
-	"\b_extends\"\x98\x02\n" +
+	"\b_extends\"\xdb\x02\n" +
 	"\x06Issuer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\bproduces\x18\x02 \x01(\tR\bproduces\x12<\n" +
@@ -2336,7 +2382,10 @@ const file_proto_v1_credential_credential_proto_rawDesc = "" +
 	"\x11interaction_kinds\x18\x05 \x03(\tR\x10interactionKinds\x12\x16\n" +
 	"\x06renews\x18\x06 \x01(\bR\x06renews\x12\x18\n" +
 	"\arevokes\x18\a \x01(\bR\arevokes\x12\x1a\n" +
-	"\bobserves\x18\b \x01(\bR\bobserves\"\xd3\x01\n" +
+	"\bobserves\x18\b \x01(\bR\bobserves\x12A\n" +
+	"\n" +
+	"parameters\x18\t \x03(\v2!.omniview.sdk.credential.v1.FieldR\n" +
+	"parameters\"\xd3\x01\n" +
 	"\tInventory\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x126\n" +
 	"\x05types\x18\x02 \x03(\v2 .omniview.sdk.credential.v1.TypeR\x05types\x12<\n" +
@@ -2409,7 +2458,7 @@ const file_proto_v1_credential_credential_proto_rawDesc = "" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12#\n" +
 	"\rconnection_id\x18\x02 \x01(\tR\fconnectionId\x12)\n" +
 	"\x10binding_revision\x18\x03 \x01(\x04R\x0fbindingRevision\x128\n" +
-	"\x05slots\x18\x04 \x03(\v2\".omniview.sdk.credential.v1.SourceR\x05slots\"\xaf\x03\n" +
+	"\x05slots\x18\x04 \x03(\v2\".omniview.sdk.credential.v1.SourceR\x05slots\"\xf5\x03\n" +
 	"\fIssueRequest\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12\x1b\n" +
 	"\tissuer_id\x18\x02 \x01(\tR\bissuerId\x12#\n" +
@@ -2421,13 +2470,16 @@ const file_proto_v1_credential_credential_proto_rawDesc = "" +
 	"\x06target\x18\b \x03(\v2!.omniview.sdk.credential.v1.ClaimR\x06target\x122\n" +
 	"\amax_ttl\x18\t \x01(\v2\x19.google.protobuf.DurationR\x06maxTtl\x126\n" +
 	"\x17protected_prompt_answer\x18\n" +
-	" \x01(\fR\x15protectedPromptAnswer\"\xdc\x01\n" +
+	" \x01(\fR\x15protectedPromptAnswer\x12D\n" +
+	"\n" +
+	"parameters\x18\v \x01(\v2$.omniview.sdk.credential.v1.MaterialR\n" +
+	"parameters\"\xdc\x01\n" +
 	"\x06Expiry\x12;\n" +
 	"\n" +
 	"expires_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampH\x00R\texpiresAt\x12N\n" +
 	"\x16unknown_until_rejected\x18\x02 \x01(\v2\x16.google.protobuf.EmptyH\x00R\x14unknownUntilRejected\x12=\n" +
 	"\rstatic_expiry\x18\x03 \x01(\v2\x16.google.protobuf.EmptyH\x00R\fstaticExpiryB\x06\n" +
-	"\x04kind\"\xc7\x02\n" +
+	"\x04kind\"\x82\x03\n" +
 	"\x06Issued\x12@\n" +
 	"\bmaterial\x18\x01 \x01(\v2$.omniview.sdk.credential.v1.MaterialR\bmaterial\x12:\n" +
 	"\x06expiry\x18\x02 \x01(\v2\".omniview.sdk.credential.v1.ExpiryR\x06expiry\x12;\n" +
@@ -2435,7 +2487,8 @@ const file_proto_v1_credential_credential_proto_rawDesc = "" +
 	"renewAfter\x12\x1c\n" +
 	"\trenewable\x18\x04 \x01(\bR\trenewable\x120\n" +
 	"\x14issuer_private_state\x18\x05 \x01(\fR\x12issuerPrivateState\x122\n" +
-	"\amax_ttl\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\x06maxTtl\"]\n" +
+	"\amax_ttl\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\x06maxTtl\x129\n" +
+	"\x06target\x18\a \x03(\v2!.omniview.sdk.credential.v1.ClaimR\x06target\"]\n" +
 	"\aPending\x12\x16\n" +
 	"\x06handle\x18\x01 \x01(\fR\x06handle\x12:\n" +
 	"\vretry_after\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\n" +
@@ -2537,66 +2590,69 @@ var file_proto_v1_credential_credential_proto_goTypes = []any{
 var file_proto_v1_credential_credential_proto_depIdxs = []int32{
 	3,  // 0: omniview.sdk.credential.v1.Type.fields:type_name -> omniview.sdk.credential.v1.Field
 	2,  // 1: omniview.sdk.credential.v1.Issuer.requires:type_name -> omniview.sdk.credential.v1.Slot
-	4,  // 2: omniview.sdk.credential.v1.Inventory.types:type_name -> omniview.sdk.credential.v1.Type
-	5,  // 3: omniview.sdk.credential.v1.Inventory.issuers:type_name -> omniview.sdk.credential.v1.Issuer
-	2,  // 4: omniview.sdk.credential.v1.Inventory.slots:type_name -> omniview.sdk.credential.v1.Slot
-	8,  // 5: omniview.sdk.credential.v1.Metadata.privilege_tier:type_name -> omniview.sdk.credential.v1.PrivilegeTier
-	7,  // 6: omniview.sdk.credential.v1.Metadata.target_claims:type_name -> omniview.sdk.credential.v1.Claim
-	31, // 7: omniview.sdk.credential.v1.Material.fields:type_name -> omniview.sdk.credential.v1.Material.FieldsEntry
-	10, // 8: omniview.sdk.credential.v1.TypedMaterial.material:type_name -> omniview.sdk.credential.v1.Material
-	9,  // 9: omniview.sdk.credential.v1.Description.metadata:type_name -> omniview.sdk.credential.v1.Metadata
-	9,  // 10: omniview.sdk.credential.v1.CredentialDraft.metadata:type_name -> omniview.sdk.credential.v1.Metadata
-	10, // 11: omniview.sdk.credential.v1.CredentialDraft.material:type_name -> omniview.sdk.credential.v1.Material
-	32, // 12: omniview.sdk.credential.v1.ConnectionDraft.slot_draft_keys:type_name -> omniview.sdk.credential.v1.ConnectionDraft.SlotDraftKeysEntry
-	14, // 13: omniview.sdk.credential.v1.ImportDrafts.credentials:type_name -> omniview.sdk.credential.v1.CredentialDraft
-	15, // 14: omniview.sdk.credential.v1.ImportDrafts.connections:type_name -> omniview.sdk.credential.v1.ConnectionDraft
-	9,  // 15: omniview.sdk.credential.v1.Candidate.metadata:type_name -> omniview.sdk.credential.v1.Metadata
-	18, // 16: omniview.sdk.credential.v1.Candidates.candidates:type_name -> omniview.sdk.credential.v1.Candidate
-	20, // 17: omniview.sdk.credential.v1.SourceSet.slots:type_name -> omniview.sdk.credential.v1.Source
-	20, // 18: omniview.sdk.credential.v1.IssueRequest.inputs:type_name -> omniview.sdk.credential.v1.Source
-	7,  // 19: omniview.sdk.credential.v1.IssueRequest.target:type_name -> omniview.sdk.credential.v1.Claim
-	33, // 20: omniview.sdk.credential.v1.IssueRequest.max_ttl:type_name -> google.protobuf.Duration
-	34, // 21: omniview.sdk.credential.v1.Expiry.expires_at:type_name -> google.protobuf.Timestamp
-	35, // 22: omniview.sdk.credential.v1.Expiry.unknown_until_rejected:type_name -> google.protobuf.Empty
-	35, // 23: omniview.sdk.credential.v1.Expiry.static_expiry:type_name -> google.protobuf.Empty
-	10, // 24: omniview.sdk.credential.v1.Issued.material:type_name -> omniview.sdk.credential.v1.Material
-	23, // 25: omniview.sdk.credential.v1.Issued.expiry:type_name -> omniview.sdk.credential.v1.Expiry
-	34, // 26: omniview.sdk.credential.v1.Issued.renew_after:type_name -> google.protobuf.Timestamp
-	33, // 27: omniview.sdk.credential.v1.Issued.max_ttl:type_name -> google.protobuf.Duration
-	33, // 28: omniview.sdk.credential.v1.Pending.retry_after:type_name -> google.protobuf.Duration
-	24, // 29: omniview.sdk.credential.v1.IssueResult.issued:type_name -> omniview.sdk.credential.v1.Issued
-	25, // 30: omniview.sdk.credential.v1.IssueResult.pending:type_name -> omniview.sdk.credential.v1.Pending
-	20, // 31: omniview.sdk.credential.v1.LeaseOperation.inputs:type_name -> omniview.sdk.credential.v1.Source
-	33, // 32: omniview.sdk.credential.v1.LeaseOperation.max_ttl:type_name -> google.protobuf.Duration
-	34, // 33: omniview.sdk.credential.v1.Observation.observed_at:type_name -> google.protobuf.Timestamp
-	29, // 34: omniview.sdk.credential.v1.CredentialFailure.suggested_issuer:type_name -> omniview.sdk.credential.v1.IssuerRef
-	1,  // 35: omniview.sdk.credential.v1.CredentialPlugin.Negotiate:input_type -> omniview.sdk.credential.v1.Features
-	0,  // 36: omniview.sdk.credential.v1.CredentialPlugin.Declarations:input_type -> omniview.sdk.credential.v1.Version
-	21, // 37: omniview.sdk.credential.v1.CredentialPlugin.AttachSources:input_type -> omniview.sdk.credential.v1.SourceSet
-	11, // 38: omniview.sdk.credential.v1.CredentialPlugin.Validate:input_type -> omniview.sdk.credential.v1.TypedMaterial
-	11, // 39: omniview.sdk.credential.v1.CredentialPlugin.Describe:input_type -> omniview.sdk.credential.v1.TypedMaterial
-	13, // 40: omniview.sdk.credential.v1.CredentialPlugin.Import:input_type -> omniview.sdk.credential.v1.ImportRequest
-	17, // 41: omniview.sdk.credential.v1.CredentialPlugin.Discover:input_type -> omniview.sdk.credential.v1.DiscoveryRequest
-	22, // 42: omniview.sdk.credential.v1.CredentialPlugin.Issue:input_type -> omniview.sdk.credential.v1.IssueRequest
-	27, // 43: omniview.sdk.credential.v1.CredentialPlugin.Renew:input_type -> omniview.sdk.credential.v1.LeaseOperation
-	27, // 44: omniview.sdk.credential.v1.CredentialPlugin.Revoke:input_type -> omniview.sdk.credential.v1.LeaseOperation
-	27, // 45: omniview.sdk.credential.v1.CredentialPlugin.Observe:input_type -> omniview.sdk.credential.v1.LeaseOperation
-	1,  // 46: omniview.sdk.credential.v1.CredentialPlugin.Negotiate:output_type -> omniview.sdk.credential.v1.Features
-	6,  // 47: omniview.sdk.credential.v1.CredentialPlugin.Declarations:output_type -> omniview.sdk.credential.v1.Inventory
-	0,  // 48: omniview.sdk.credential.v1.CredentialPlugin.AttachSources:output_type -> omniview.sdk.credential.v1.Version
-	0,  // 49: omniview.sdk.credential.v1.CredentialPlugin.Validate:output_type -> omniview.sdk.credential.v1.Version
-	12, // 50: omniview.sdk.credential.v1.CredentialPlugin.Describe:output_type -> omniview.sdk.credential.v1.Description
-	16, // 51: omniview.sdk.credential.v1.CredentialPlugin.Import:output_type -> omniview.sdk.credential.v1.ImportDrafts
-	19, // 52: omniview.sdk.credential.v1.CredentialPlugin.Discover:output_type -> omniview.sdk.credential.v1.Candidates
-	26, // 53: omniview.sdk.credential.v1.CredentialPlugin.Issue:output_type -> omniview.sdk.credential.v1.IssueResult
-	26, // 54: omniview.sdk.credential.v1.CredentialPlugin.Renew:output_type -> omniview.sdk.credential.v1.IssueResult
-	28, // 55: omniview.sdk.credential.v1.CredentialPlugin.Revoke:output_type -> omniview.sdk.credential.v1.Observation
-	28, // 56: omniview.sdk.credential.v1.CredentialPlugin.Observe:output_type -> omniview.sdk.credential.v1.Observation
-	46, // [46:57] is the sub-list for method output_type
-	35, // [35:46] is the sub-list for method input_type
-	35, // [35:35] is the sub-list for extension type_name
-	35, // [35:35] is the sub-list for extension extendee
-	0,  // [0:35] is the sub-list for field type_name
+	3,  // 2: omniview.sdk.credential.v1.Issuer.parameters:type_name -> omniview.sdk.credential.v1.Field
+	4,  // 3: omniview.sdk.credential.v1.Inventory.types:type_name -> omniview.sdk.credential.v1.Type
+	5,  // 4: omniview.sdk.credential.v1.Inventory.issuers:type_name -> omniview.sdk.credential.v1.Issuer
+	2,  // 5: omniview.sdk.credential.v1.Inventory.slots:type_name -> omniview.sdk.credential.v1.Slot
+	8,  // 6: omniview.sdk.credential.v1.Metadata.privilege_tier:type_name -> omniview.sdk.credential.v1.PrivilegeTier
+	7,  // 7: omniview.sdk.credential.v1.Metadata.target_claims:type_name -> omniview.sdk.credential.v1.Claim
+	31, // 8: omniview.sdk.credential.v1.Material.fields:type_name -> omniview.sdk.credential.v1.Material.FieldsEntry
+	10, // 9: omniview.sdk.credential.v1.TypedMaterial.material:type_name -> omniview.sdk.credential.v1.Material
+	9,  // 10: omniview.sdk.credential.v1.Description.metadata:type_name -> omniview.sdk.credential.v1.Metadata
+	9,  // 11: omniview.sdk.credential.v1.CredentialDraft.metadata:type_name -> omniview.sdk.credential.v1.Metadata
+	10, // 12: omniview.sdk.credential.v1.CredentialDraft.material:type_name -> omniview.sdk.credential.v1.Material
+	32, // 13: omniview.sdk.credential.v1.ConnectionDraft.slot_draft_keys:type_name -> omniview.sdk.credential.v1.ConnectionDraft.SlotDraftKeysEntry
+	14, // 14: omniview.sdk.credential.v1.ImportDrafts.credentials:type_name -> omniview.sdk.credential.v1.CredentialDraft
+	15, // 15: omniview.sdk.credential.v1.ImportDrafts.connections:type_name -> omniview.sdk.credential.v1.ConnectionDraft
+	9,  // 16: omniview.sdk.credential.v1.Candidate.metadata:type_name -> omniview.sdk.credential.v1.Metadata
+	18, // 17: omniview.sdk.credential.v1.Candidates.candidates:type_name -> omniview.sdk.credential.v1.Candidate
+	20, // 18: omniview.sdk.credential.v1.SourceSet.slots:type_name -> omniview.sdk.credential.v1.Source
+	20, // 19: omniview.sdk.credential.v1.IssueRequest.inputs:type_name -> omniview.sdk.credential.v1.Source
+	7,  // 20: omniview.sdk.credential.v1.IssueRequest.target:type_name -> omniview.sdk.credential.v1.Claim
+	33, // 21: omniview.sdk.credential.v1.IssueRequest.max_ttl:type_name -> google.protobuf.Duration
+	10, // 22: omniview.sdk.credential.v1.IssueRequest.parameters:type_name -> omniview.sdk.credential.v1.Material
+	34, // 23: omniview.sdk.credential.v1.Expiry.expires_at:type_name -> google.protobuf.Timestamp
+	35, // 24: omniview.sdk.credential.v1.Expiry.unknown_until_rejected:type_name -> google.protobuf.Empty
+	35, // 25: omniview.sdk.credential.v1.Expiry.static_expiry:type_name -> google.protobuf.Empty
+	10, // 26: omniview.sdk.credential.v1.Issued.material:type_name -> omniview.sdk.credential.v1.Material
+	23, // 27: omniview.sdk.credential.v1.Issued.expiry:type_name -> omniview.sdk.credential.v1.Expiry
+	34, // 28: omniview.sdk.credential.v1.Issued.renew_after:type_name -> google.protobuf.Timestamp
+	33, // 29: omniview.sdk.credential.v1.Issued.max_ttl:type_name -> google.protobuf.Duration
+	7,  // 30: omniview.sdk.credential.v1.Issued.target:type_name -> omniview.sdk.credential.v1.Claim
+	33, // 31: omniview.sdk.credential.v1.Pending.retry_after:type_name -> google.protobuf.Duration
+	24, // 32: omniview.sdk.credential.v1.IssueResult.issued:type_name -> omniview.sdk.credential.v1.Issued
+	25, // 33: omniview.sdk.credential.v1.IssueResult.pending:type_name -> omniview.sdk.credential.v1.Pending
+	20, // 34: omniview.sdk.credential.v1.LeaseOperation.inputs:type_name -> omniview.sdk.credential.v1.Source
+	33, // 35: omniview.sdk.credential.v1.LeaseOperation.max_ttl:type_name -> google.protobuf.Duration
+	34, // 36: omniview.sdk.credential.v1.Observation.observed_at:type_name -> google.protobuf.Timestamp
+	29, // 37: omniview.sdk.credential.v1.CredentialFailure.suggested_issuer:type_name -> omniview.sdk.credential.v1.IssuerRef
+	1,  // 38: omniview.sdk.credential.v1.CredentialPlugin.Negotiate:input_type -> omniview.sdk.credential.v1.Features
+	0,  // 39: omniview.sdk.credential.v1.CredentialPlugin.Declarations:input_type -> omniview.sdk.credential.v1.Version
+	21, // 40: omniview.sdk.credential.v1.CredentialPlugin.AttachSources:input_type -> omniview.sdk.credential.v1.SourceSet
+	11, // 41: omniview.sdk.credential.v1.CredentialPlugin.Validate:input_type -> omniview.sdk.credential.v1.TypedMaterial
+	11, // 42: omniview.sdk.credential.v1.CredentialPlugin.Describe:input_type -> omniview.sdk.credential.v1.TypedMaterial
+	13, // 43: omniview.sdk.credential.v1.CredentialPlugin.Import:input_type -> omniview.sdk.credential.v1.ImportRequest
+	17, // 44: omniview.sdk.credential.v1.CredentialPlugin.Discover:input_type -> omniview.sdk.credential.v1.DiscoveryRequest
+	22, // 45: omniview.sdk.credential.v1.CredentialPlugin.Issue:input_type -> omniview.sdk.credential.v1.IssueRequest
+	27, // 46: omniview.sdk.credential.v1.CredentialPlugin.Renew:input_type -> omniview.sdk.credential.v1.LeaseOperation
+	27, // 47: omniview.sdk.credential.v1.CredentialPlugin.Revoke:input_type -> omniview.sdk.credential.v1.LeaseOperation
+	27, // 48: omniview.sdk.credential.v1.CredentialPlugin.Observe:input_type -> omniview.sdk.credential.v1.LeaseOperation
+	1,  // 49: omniview.sdk.credential.v1.CredentialPlugin.Negotiate:output_type -> omniview.sdk.credential.v1.Features
+	6,  // 50: omniview.sdk.credential.v1.CredentialPlugin.Declarations:output_type -> omniview.sdk.credential.v1.Inventory
+	0,  // 51: omniview.sdk.credential.v1.CredentialPlugin.AttachSources:output_type -> omniview.sdk.credential.v1.Version
+	0,  // 52: omniview.sdk.credential.v1.CredentialPlugin.Validate:output_type -> omniview.sdk.credential.v1.Version
+	12, // 53: omniview.sdk.credential.v1.CredentialPlugin.Describe:output_type -> omniview.sdk.credential.v1.Description
+	16, // 54: omniview.sdk.credential.v1.CredentialPlugin.Import:output_type -> omniview.sdk.credential.v1.ImportDrafts
+	19, // 55: omniview.sdk.credential.v1.CredentialPlugin.Discover:output_type -> omniview.sdk.credential.v1.Candidates
+	26, // 56: omniview.sdk.credential.v1.CredentialPlugin.Issue:output_type -> omniview.sdk.credential.v1.IssueResult
+	26, // 57: omniview.sdk.credential.v1.CredentialPlugin.Renew:output_type -> omniview.sdk.credential.v1.IssueResult
+	28, // 58: omniview.sdk.credential.v1.CredentialPlugin.Revoke:output_type -> omniview.sdk.credential.v1.Observation
+	28, // 59: omniview.sdk.credential.v1.CredentialPlugin.Observe:output_type -> omniview.sdk.credential.v1.Observation
+	49, // [49:60] is the sub-list for method output_type
+	38, // [38:49] is the sub-list for method input_type
+	38, // [38:38] is the sub-list for extension type_name
+	38, // [38:38] is the sub-list for extension extendee
+	0,  // [0:38] is the sub-list for field type_name
 }
 
 func init() { file_proto_v1_credential_credential_proto_init() }

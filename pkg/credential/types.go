@@ -59,10 +59,24 @@ type Slot struct {
 // The SDK checks issued and renewed material against the declared schema, but
 // does not run native Validate. Success does not prove key validity, target
 // identity, or authorization to deliver the material.
+//
+// Parameters declare the typed settings the host collects from the user and
+// supplies with every Issue, such as a secrets engine's mount or a role to
+// assume. Each is a Field: its Name, whether it is Required and its Format.
+// A parameter is never secret and takes one short line of printable text, so
+// registration refuses a Secret or Multiline parameter and an issuer which
+// declares more than 16. Both peers check the values against these
+// declarations (see [IssueRequest.Parameters]). A plugin which declares any
+// needs a host that negotiated credential.parameters.v1; a host that did not
+// is refused the plugin's declarations rather than sent a field it cannot read.
+//
+// The ID "stored" is reserved for the leases a host serves from its own store:
+// registration refuses an issuer with that ID.
 type Issuer struct {
 	ID          string
 	Produces    string
 	Requires    []Slot
+	Parameters  []Field
 	Revocation  RevocationClass
 	Interaction []PromptKind
 	Discover    func(context.Context) ([]Candidate, error)
@@ -99,6 +113,14 @@ const (
 )
 
 // Claim describes a target for host review. It is not proof of identity or authorization.
+//
+// A claim is public: a host displays and compares it. Never put a secret, a user name or a request
+// path or query in one, and keep its value short: the wire refuses a value over 512 bytes.
+//
+// The target a consumer reports ([WithTarget]) and the audience an issuer names (IssuedLease.Target) use
+// one kind, [ClaimOrigin], with the value [Origin] builds in canonical form; a peer which negotiated
+// either feature refuses another kind or spelling. The claims in a candidate's [Metadata] and in an
+// [IssueRequest] keep their free-form kinds.
 type Claim struct {
 	Kind  string
 	Value string
@@ -202,7 +224,14 @@ type IssueRequest struct {
 	Silent        bool
 	PendingHandle []byte `json:"-"`
 	Target        []Claim
-	MaxTTL        time.Duration
+	// Parameters holds the values of the issuer's declared [Issuer.Parameters],
+	// by name. The SDK has checked them on both peers before the issuer runs:
+	// every name is declared, every required parameter is present, and each value
+	// is nonempty, one line of printable text and at most 2,048 bytes. A
+	// parameter is a setting, never a secret. A host sets it from what the user
+	// entered; a resume repeats the first attempt's values.
+	Parameters map[string]string
+	MaxTTL     time.Duration
 
 	Inputs                []SourceRef `json:"-"`
 	ProtectedPromptAnswer []byte      `json:"-"`
@@ -212,7 +241,9 @@ type IssueRequest struct {
 // or observation. Only the originating issuer may receive its sealed state.
 // On renewal, MaxTTL has the same meaning as in [IssueRequest].
 // Inputs is host-side only and nil in native callbacks; call [LeaseOperation.Input]
-// during Renew. Inputs and ProtectedPromptAnswer are refused on Revoke and Observe.
+// during Renew, and during Revoke or Observe once the host and plugin negotiated
+// credential.lease-inputs.v1. Without it, Inputs is refused on Revoke and
+// Observe. ProtectedPromptAnswer is always refused there, and neither can prompt.
 type LeaseOperation struct {
 	protectedRendering
 	callbacks *issuerCallbacks
@@ -241,6 +272,18 @@ type IssueResult interface {
 // MaxTTL are optional; their zero values mean absent. A positive MaxTTL
 // bounds expiry from request receipt at the plugin and cannot exceed a
 // positive requested MaxTTL. The host checks remaining TTL on response receipt.
+//
+// Target names the targets this lease is valid for, its audience, so that the
+// host can compare it with the target it authorized. It is the issuer's own
+// statement, neither proof of identity nor a grant, and it is public: never put
+// a secret in it. It reaches a host that negotiated credential.audience.v1;
+// toward any other host the SDK omits it, whatever it holds, and issuance
+// proceeds as without it. Toward a host that negotiated it, at most 32 distinct
+// [ClaimOrigin] claims in canonical form (see [Origin]) are admitted: anything
+// else fails Issue or Renew with the DataLoss class and the lease is not
+// delivered. (A lease whose material breaks its schema, or which has already
+// expired, is refused with Internal.) The issuer never sees this failure: the
+// SDK raises it after the issuer returns, and no error value crosses to the host.
 type IssuedLease struct {
 	protectedRendering
 	Material           Material `json:"-"`
@@ -249,6 +292,7 @@ type IssuedLease struct {
 	Renewable          bool
 	IssuerPrivateState []byte `json:"-"`
 	MaxTTL             time.Duration
+	Target             []Claim
 }
 
 func (IssuedLease) issueResult() {}

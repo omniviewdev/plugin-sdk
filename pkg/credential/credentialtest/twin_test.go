@@ -31,7 +31,7 @@ type bareHost struct{}
 
 var errNoSource = errors.New("this host holds no sources")
 
-func (bareHost) Get(context.Context, []byte) (credential.Lease, error) {
+func (bareHost) Get(context.Context, []byte, []credential.Claim) (credential.Lease, error) {
 	return credential.Lease{}, errNoSource
 }
 
@@ -39,7 +39,9 @@ func (bareHost) Invalidate(context.Context, []byte, []byte, uint64, credential.R
 	return errNoSource
 }
 
-func (bareHost) Watch(context.Context, []byte) (credential.Replacement, credential.ReplacementStream, error) {
+func (bareHost) Watch(
+	context.Context, []byte, []credential.Claim,
+) (credential.Replacement, credential.ReplacementStream, error) {
 	return credential.Replacement{}, nil, errNoSource
 }
 
@@ -254,7 +256,7 @@ func (h *leaseHost) set(build func() credential.Lease) {
 	h.build = build
 }
 
-func (h *leaseHost) Get(context.Context, []byte) (credential.Lease, error) {
+func (h *leaseHost) Get(context.Context, []byte, []credential.Claim) (credential.Lease, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.build(), nil

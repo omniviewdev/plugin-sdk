@@ -130,6 +130,7 @@ func (p *PluginClient) ServeCredentials(ctx context.Context, service HostService
 		done: make(chan struct{}), cancel: cancel}
 	p.binding = b
 	b.unfollow = context.AfterFunc(b.gen.lifetime, b.stop)
+	agreed := slices.Clone(p.features) // The callback server enforces what this bind negotiated.
 	p.mu.Unlock()
 
 	id := p.broker.NextId()
@@ -146,7 +147,7 @@ func (p *PluginClient) ServeCredentials(ctx context.Context, service HostService
 			// method uses a transport-level per-method receive override.
 			s := grpc.NewServer(append(opts, grpc.StatsHandler(channel.ConnectionObserver{}),
 				grpc.MaxRecvMsgSize(rp.MaxWireBytes), grpc.MaxSendMsgSize(rp.MaxWireBytes))...)
-			registerHostServer(s, service, p.admitsCallback, &p.scopes, b.manager, p.clock, b.gen)
+			registerHostServer(s, service, p.admitsCallback, &p.scopes, b.manager, p.clock, b.gen, withAgreement(agreed))
 			b.registerProbe(s)
 			p.mu.Lock()
 			stopped := b.stopped

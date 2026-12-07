@@ -26,8 +26,11 @@ func (r IssueRequest) Prompt(ctx context.Context, p Prompt) (PromptDisposition, 
 	return r.callbacks.prompt(ctx, p)
 }
 
-// Input has the same contract as [IssueRequest.Input] during Renew. Revoke and
-// Observe receive no input authority, even for an issuer that declares inputs.
+// Input has the same contract as [IssueRequest.Input] during Renew. During Revoke
+// and Observe it works only once the host and plugin negotiated
+// credential.lease-inputs.v1, and returns ErrCredentialRequired naming the input
+// when the host bound none. Without the extension those operations receive no
+// input authority, even for an issuer that declares inputs.
 func (r LeaseOperation) Input(ctx context.Context, name string) (Lease, error) {
 	return r.callbacks.input(ctx, name)
 }
@@ -38,9 +41,23 @@ func (r LeaseOperation) Prompt(ctx context.Context, p Prompt) (PromptDisposition
 	return r.callbacks.prompt(ctx, p)
 }
 
-// Only Issue and Renew admit operation-scoped references or an answer. A
-// challenge that produced the answer is not encoded on this request: the host
-// must bind it to the outstanding operation and issuer before resuming.
+// A Revoke or Observe never prompts, whatever its silent flag says: it is
+// presented to the callback machinery as a silent operation.
+type silentCall struct{ issuerCallFrame }
+
+func (silentCall) GetSilent() bool { return true }
+
+// leaseOperationIssuer is the issuer as a Revoke or Observe sees it: its inputs
+// and no interaction. Neither can prompt, so neither depends on a peer that
+// supports prompts. It shares the declaration's input slots.
+func leaseOperationIssuer(d *pb.Issuer) *pb.Issuer {
+	return &pb.Issuer{Id: d.GetId(), Requires: d.GetRequires()}
+}
+
+// Issue and Renew admit operation-scoped references and an answer. Revoke and
+// Observe admit references only after credential.lease-inputs.v1, and never an
+// answer. A challenge that produced the answer is not encoded on this request: the
+// host must bind it to the outstanding operation and issuer before resuming.
 type issuerCallFrame interface {
 	proto.Message
 	GetOperationId() string

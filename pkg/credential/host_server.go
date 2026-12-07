@@ -29,12 +29,23 @@ type hostServer struct {
 	scope    *callbackScopes
 	manager  *Manager
 	clock    timeutil.Clock
+	agreed   []protocol.Feature // The features negotiated for this bind; none beyond the first release by default.
+}
+
+// hostServerOption adjusts one host callback server.
+type hostServerOption func(*hostServer)
+
+func withAgreement(features []protocol.Feature) hostServerOption {
+	return func(s *hostServer) { s.agreed = features }
 }
 
 func registerHostServer(reg grpc.ServiceRegistrar, service HostService, admits func(context.Context) bool,
-	scope *callbackScopes, manager *Manager, clock timeutil.Clock, gen *bindGeneration,
+	scope *callbackScopes, manager *Manager, clock timeutil.Clock, gen *bindGeneration, opts ...hostServerOption,
 ) {
 	s := &hostServer{service: service, admits: admits, scope: scope, manager: manager, clock: clock, gen: gen}
+	for _, opt := range opts {
+		opt(s)
+	}
 	s.releaser, _ = service.(LeaseReleaser)
 	d := pb.CredentialHost_ServiceDesc
 	d.Methods, d.Streams = slices.Clone(d.Methods), slices.Clone(d.Streams)
@@ -45,6 +56,29 @@ func registerHostServer(reg grpc.ServiceRegistrar, service HostService, admits f
 		d.Streams[i].Handler = s.guardStream(m.Handler, "/"+d.ServiceName+"/"+m.StreamName)
 	}
 	reg.RegisterService(&d, s)
+}
+
+// targetAllowed reports whether a request's target is one this bind admits: none, or claims which the
+// plugin negotiated credential.target.v1 to send and which the peers admit (the one kind origin, in
+// canonical form). A host that predates the feature would not read the field at all.
+func (s *hostServer) targetAllowed(r *pb.SourceRequest) bool {
+	return len(r.GetTarget()) == 0 ||
+		slices.Contains(s.agreed, protocol.FeatureTarget) && admitsWireTarget(r.GetTarget())
+}
+
+// requestDecoder admits a callback frame and then refuses a target this bind does not admit: an invalid
+// argument before the scope index or the host's service sees the request.
+func (s *hostServer) requestDecoder(dec func(any) error) func(any) error {
+	admit := credentialDecoder(dec)
+	return func(v any) error {
+		if err := admit(v); err != nil {
+			return err
+		}
+		if r, ok := v.(*pb.SourceRequest); ok && !s.targetAllowed(r) {
+			return classError(codes.InvalidArgument)
+		}
+		return nil
+	}
 }
 
 // Neither the bind indication nor the broker ID proves who sent this RPC.
@@ -78,7 +112,7 @@ func (s *hostServer) guardUnary(method grpc.MethodDesc, path string) grpc.Method
 		}
 		clean, cancel := followRetirement(clean, s.gen.lifetime)
 		defer cancel()
-		out, err = method.Handler(srv, clean, credentialDecoder(dec), s.intercept(ctx, outer, &pin, middleware))
+		out, err = method.Handler(srv, clean, s.requestDecoder(dec), s.intercept(ctx, outer, &pin, middleware))
 		return out, err
 	}
 }
@@ -227,6 +261,7 @@ type hostCallScope struct {
 	life      context.Context
 	slots     []*pb.Slot
 	operation *callbackOperation
+	input     bool // An issuer input: it reports no target.
 }
 
 func wirePromptKind(r *pb.PromptRequest) PromptKind {
@@ -264,7 +299,7 @@ func sourceCallScope(pin *scopedRef) (hostCallScope, bool) {
 	if pin == nil {
 		return hostCallScope{}, false
 	}
-	return hostCallScope{life: pin.life, slots: pin.slot[:]}, true
+	return hostCallScope{life: pin.life, slots: pin.slot[:], input: pin.issuerInput}, true
 }
 
 // Compare installations, not names. A new binding or a resumed operation
@@ -329,6 +364,11 @@ func (p hostCallScope) dispatch(ctx hostDispatchLifetime, server *hostServer, in
 	if !p.current(server.scope, in) {
 		return nil, scopeRefusal(p.life)
 	}
+	// The decoder checked the target before any middleware ran: check the request which reaches the
+	// host's service, whoever changed it. An issuer input reports no target at all.
+	if r, ok := in.(*pb.SourceRequest); ok && (!server.targetAllowed(r) || p.input && len(r.GetTarget()) != 0) {
+		return nil, classError(codes.InvalidArgument)
+	}
 	out, err := h(ctx, in)
 	if !p.current(server.scope, in) {
 		wipeProtectedMessage(out)
@@ -384,10 +424,11 @@ func checkHostNative(ctx context.Context) error {
 
 func (s *hostServer) Get(ctx context.Context, r *pb.SourceRequest) (*pb.LeaseReply, error) {
 	ref := bytes.Clone(r.GetSourceRef())
+	target := convertList(r.GetTarget(), fromClaim) // Nil when the consumer reports none.
 	if err := checkHostNative(ctx); err != nil {
 		return nil, err
 	}
-	l, err := s.service.Get(ctx, ref)
+	l, err := s.service.Get(ctx, ref, target)
 	if err != nil {
 		return nil, err
 	}
@@ -481,11 +522,12 @@ type admittedHostStream struct {
 	grpc.ServerStream
 	ctx    *watchDeliveryContext
 	admits func(context.Context) bool
+	decode func(func(any) error) func(any) error
 }
 
 func (s *admittedHostStream) Context() context.Context { return s.ctx }
 func (s *admittedHostStream) RecvMsg(v any) error {
-	return credentialDecoder(s.ServerStream.RecvMsg)(v)
+	return s.decode(s.ServerStream.RecvMsg)(v)
 }
 
 func (s *admittedHostStream) SendMsg(v any) error {
@@ -554,7 +596,7 @@ func (s *hostServer) guardStream(next grpc.StreamHandler, path string) grpc.Stre
 		}
 		// The generated handler's first operation is RecvMsg. Never call it
 		// on the raw stream, even for an already authenticated principal.
-		return next(srv, &admittedHostStream{ServerStream: raw, ctx: delivery, admits: s.admits})
+		return next(srv, &admittedHostStream{ServerStream: raw, ctx: delivery, admits: s.admits, decode: s.requestDecoder})
 	}
 }
 
@@ -586,10 +628,11 @@ func (s *hostServer) Watch(r *pb.SourceRequest, stream pb.CredentialHost_WatchSe
 	ctx, cancel := followRetirement(linkedLifetime(stream.Context()), pin.life)
 	defer cancel()
 	nativeRef := bytes.Clone(ref)
+	target := convertList(r.GetTarget(), fromClaim) // Nil when the consumer reports none.
 	if err = delivery.check(); err != nil {
 		return err
 	}
-	first, updates, err := s.service.Watch(ctx, nativeRef)
+	first, updates, err := s.service.Watch(ctx, nativeRef, target)
 	var readerDone chan struct{}
 	defer func() {
 		if readerDone != nil {

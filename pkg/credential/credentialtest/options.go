@@ -1,8 +1,10 @@
 package credentialtest
 
 import (
+	"slices"
 	"time"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 )
 
@@ -11,10 +13,39 @@ import (
 type Option struct{ apply func(*mountConfig) }
 
 type mountConfig struct {
-	clock    *timeutil.FakeClock
-	start    time.Time
-	startSet bool
-	err      string // The first problem found. Fixed text, never caller data.
+	clock      *timeutil.FakeClock
+	start      time.Time
+	startSet   bool
+	without    []protocol.Feature
+	withoutSet bool
+	err        string // The first problem found. Fixed text, never caller data.
+}
+
+// extensionFeatures are the features which refine a role: a Mount offers all of them unless
+// WithoutFeatures withholds some, so the plugin is judged against a current host by default.
+var extensionFeatures = [...]protocol.Feature{protocol.FeatureTarget, protocol.FeatureAudience,
+	protocol.FeatureParameters, protocol.FeatureLeaseInputs, protocol.FeatureAWSCredentials}
+
+// WithoutFeatures mounts the scripted host as one which predates the named extensions: it does not
+// offer them, so the pair does not negotiate them, the plugin sends nothing they add and a plugin whose
+// declarations need one fails Mount. Name extensions only (target, audience, parameters, lease-inputs,
+// aws-credentials): a role or an unknown feature fails the test at Mount. Name all five to mount a host which
+// offers none of them. Supply it at most once.
+func WithoutFeatures(features ...protocol.Feature) Option {
+	return Option{apply: func(c *mountConfig) {
+		if c.withoutSet {
+			c.fail("credentialtest: WithoutFeatures was supplied more than once")
+			return
+		}
+		c.withoutSet = true
+		for _, f := range features {
+			if !slices.Contains(extensionFeatures[:], f) {
+				c.fail("credentialtest: WithoutFeatures names a feature which is not an extension")
+				return
+			}
+		}
+		c.without = slices.Clone(features)
+	}}
 }
 
 func (c *mountConfig) fail(msg string) {

@@ -31,7 +31,13 @@ type SourceRequest struct {
 	Version uint32 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
 	// Protected: required opaque reference supplied in Source. A stale, revoked
 	// or wrong-caller reference cannot select or watch a lease.
-	SourceRef     []byte `protobuf:"bytes,2,opt,name=source_ref,json=sourceRef,proto3" json:"source_ref,omitempty"`
+	SourceRef []byte `protobuf:"bytes,2,opt,name=source_ref,json=sourceRef,proto3" json:"source_ref,omitempty"`
+	// Public metadata: optional claims naming where the consumer will send the
+	// credential. The consumer's own report, neither proof nor a grant: compare it
+	// with the target the host authorized for this binding and never widen a grant
+	// from it. Admitted only after credential.target.v1 was negotiated. Omitted
+	// means the consumer reports none. Issuer inputs report none.
+	Target        []*Claim `protobuf:"bytes,3,rep,name=target,proto3" json:"target,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -76,6 +82,13 @@ func (x *SourceRequest) GetVersion() uint32 {
 func (x *SourceRequest) GetSourceRef() []byte {
 	if x != nil {
 		return x.SourceRef
+	}
+	return nil
+}
+
+func (x *SourceRequest) GetTarget() []*Claim {
+	if x != nil {
+		return x.Target
 	}
 	return nil
 }
@@ -1001,11 +1014,12 @@ var File_proto_v1_credential_host_proto protoreflect.FileDescriptor
 
 const file_proto_v1_credential_host_proto_rawDesc = "" +
 	"\n" +
-	"\x1eproto/v1/credential/host.proto\x12\x1aomniview.sdk.credential.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a$proto/v1/credential/credential.proto\"H\n" +
+	"\x1eproto/v1/credential/host.proto\x12\x1aomniview.sdk.credential.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a$proto/v1/credential/credential.proto\"\x83\x01\n" +
 	"\rSourceRequest\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12\x1d\n" +
 	"\n" +
-	"source_ref\x18\x02 \x01(\fR\tsourceRef\"\x9b\x01\n" +
+	"source_ref\x18\x02 \x01(\fR\tsourceRef\x129\n" +
+	"\x06target\x18\x03 \x03(\v2!.omniview.sdk.credential.v1.ClaimR\x06target\"\x9b\x01\n" +
 	"\tRejection\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12\x1d\n" +
 	"\n" +
@@ -1105,41 +1119,43 @@ var file_proto_v1_credential_host_proto_goTypes = []any{
 	(*ApprovalPending)(nil),       // 10: omniview.sdk.credential.v1.ApprovalPending
 	(*PromptRequest)(nil),         // 11: omniview.sdk.credential.v1.PromptRequest
 	(*PromptReply)(nil),           // 12: omniview.sdk.credential.v1.PromptReply
-	(*IssuerRef)(nil),             // 13: omniview.sdk.credential.v1.IssuerRef
-	(*Expiry)(nil),                // 14: omniview.sdk.credential.v1.Expiry
-	(*timestamppb.Timestamp)(nil), // 15: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),   // 16: google.protobuf.Duration
-	(*Material)(nil),              // 17: omniview.sdk.credential.v1.Material
-	(*Field)(nil),                 // 18: omniview.sdk.credential.v1.Field
-	(*Version)(nil),               // 19: omniview.sdk.credential.v1.Version
+	(*Claim)(nil),                 // 13: omniview.sdk.credential.v1.Claim
+	(*IssuerRef)(nil),             // 14: omniview.sdk.credential.v1.IssuerRef
+	(*Expiry)(nil),                // 15: omniview.sdk.credential.v1.Expiry
+	(*timestamppb.Timestamp)(nil), // 16: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),   // 17: google.protobuf.Duration
+	(*Material)(nil),              // 18: omniview.sdk.credential.v1.Material
+	(*Field)(nil),                 // 19: omniview.sdk.credential.v1.Field
+	(*Version)(nil),               // 20: omniview.sdk.credential.v1.Version
 }
 var file_proto_v1_credential_host_proto_depIdxs = []int32{
-	13, // 0: omniview.sdk.credential.v1.Envelope.issuer:type_name -> omniview.sdk.credential.v1.IssuerRef
-	14, // 1: omniview.sdk.credential.v1.Envelope.expiry:type_name -> omniview.sdk.credential.v1.Expiry
-	15, // 2: omniview.sdk.credential.v1.Envelope.renew_after:type_name -> google.protobuf.Timestamp
-	16, // 3: omniview.sdk.credential.v1.Envelope.max_ttl:type_name -> google.protobuf.Duration
-	2,  // 4: omniview.sdk.credential.v1.Envelope.principal_chain:type_name -> omniview.sdk.credential.v1.Principal
-	3,  // 5: omniview.sdk.credential.v1.Envelope.holder_binding:type_name -> omniview.sdk.credential.v1.HolderBinding
-	4,  // 6: omniview.sdk.credential.v1.LeaseReply.envelope:type_name -> omniview.sdk.credential.v1.Envelope
-	17, // 7: omniview.sdk.credential.v1.LeaseReply.material:type_name -> omniview.sdk.credential.v1.Material
-	18, // 8: omniview.sdk.credential.v1.Form.fields:type_name -> omniview.sdk.credential.v1.Field
-	7,  // 9: omniview.sdk.credential.v1.PromptRequest.device_code:type_name -> omniview.sdk.credential.v1.DeviceCode
-	8,  // 10: omniview.sdk.credential.v1.PromptRequest.open_url:type_name -> omniview.sdk.credential.v1.OpenURL
-	9,  // 11: omniview.sdk.credential.v1.PromptRequest.form_mfa:type_name -> omniview.sdk.credential.v1.Form
-	10, // 12: omniview.sdk.credential.v1.PromptRequest.approval_pending:type_name -> omniview.sdk.credential.v1.ApprovalPending
-	0,  // 13: omniview.sdk.credential.v1.CredentialHost.Get:input_type -> omniview.sdk.credential.v1.SourceRequest
-	1,  // 14: omniview.sdk.credential.v1.CredentialHost.Invalidate:input_type -> omniview.sdk.credential.v1.Rejection
-	0,  // 15: omniview.sdk.credential.v1.CredentialHost.Watch:input_type -> omniview.sdk.credential.v1.SourceRequest
-	11, // 16: omniview.sdk.credential.v1.CredentialHost.Prompt:input_type -> omniview.sdk.credential.v1.PromptRequest
-	5,  // 17: omniview.sdk.credential.v1.CredentialHost.Get:output_type -> omniview.sdk.credential.v1.LeaseReply
-	19, // 18: omniview.sdk.credential.v1.CredentialHost.Invalidate:output_type -> omniview.sdk.credential.v1.Version
-	6,  // 19: omniview.sdk.credential.v1.CredentialHost.Watch:output_type -> omniview.sdk.credential.v1.Replacement
-	12, // 20: omniview.sdk.credential.v1.CredentialHost.Prompt:output_type -> omniview.sdk.credential.v1.PromptReply
-	17, // [17:21] is the sub-list for method output_type
-	13, // [13:17] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	13, // 0: omniview.sdk.credential.v1.SourceRequest.target:type_name -> omniview.sdk.credential.v1.Claim
+	14, // 1: omniview.sdk.credential.v1.Envelope.issuer:type_name -> omniview.sdk.credential.v1.IssuerRef
+	15, // 2: omniview.sdk.credential.v1.Envelope.expiry:type_name -> omniview.sdk.credential.v1.Expiry
+	16, // 3: omniview.sdk.credential.v1.Envelope.renew_after:type_name -> google.protobuf.Timestamp
+	17, // 4: omniview.sdk.credential.v1.Envelope.max_ttl:type_name -> google.protobuf.Duration
+	2,  // 5: omniview.sdk.credential.v1.Envelope.principal_chain:type_name -> omniview.sdk.credential.v1.Principal
+	3,  // 6: omniview.sdk.credential.v1.Envelope.holder_binding:type_name -> omniview.sdk.credential.v1.HolderBinding
+	4,  // 7: omniview.sdk.credential.v1.LeaseReply.envelope:type_name -> omniview.sdk.credential.v1.Envelope
+	18, // 8: omniview.sdk.credential.v1.LeaseReply.material:type_name -> omniview.sdk.credential.v1.Material
+	19, // 9: omniview.sdk.credential.v1.Form.fields:type_name -> omniview.sdk.credential.v1.Field
+	7,  // 10: omniview.sdk.credential.v1.PromptRequest.device_code:type_name -> omniview.sdk.credential.v1.DeviceCode
+	8,  // 11: omniview.sdk.credential.v1.PromptRequest.open_url:type_name -> omniview.sdk.credential.v1.OpenURL
+	9,  // 12: omniview.sdk.credential.v1.PromptRequest.form_mfa:type_name -> omniview.sdk.credential.v1.Form
+	10, // 13: omniview.sdk.credential.v1.PromptRequest.approval_pending:type_name -> omniview.sdk.credential.v1.ApprovalPending
+	0,  // 14: omniview.sdk.credential.v1.CredentialHost.Get:input_type -> omniview.sdk.credential.v1.SourceRequest
+	1,  // 15: omniview.sdk.credential.v1.CredentialHost.Invalidate:input_type -> omniview.sdk.credential.v1.Rejection
+	0,  // 16: omniview.sdk.credential.v1.CredentialHost.Watch:input_type -> omniview.sdk.credential.v1.SourceRequest
+	11, // 17: omniview.sdk.credential.v1.CredentialHost.Prompt:input_type -> omniview.sdk.credential.v1.PromptRequest
+	5,  // 18: omniview.sdk.credential.v1.CredentialHost.Get:output_type -> omniview.sdk.credential.v1.LeaseReply
+	20, // 19: omniview.sdk.credential.v1.CredentialHost.Invalidate:output_type -> omniview.sdk.credential.v1.Version
+	6,  // 20: omniview.sdk.credential.v1.CredentialHost.Watch:output_type -> omniview.sdk.credential.v1.Replacement
+	12, // 21: omniview.sdk.credential.v1.CredentialHost.Prompt:output_type -> omniview.sdk.credential.v1.PromptReply
+	18, // [18:22] is the sub-list for method output_type
+	14, // [14:18] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_proto_v1_credential_host_proto_init() }

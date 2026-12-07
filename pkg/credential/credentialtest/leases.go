@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"maps"
+	"slices"
 	"strconv"
 	"time"
 
@@ -267,7 +268,7 @@ func (h *Harness) eligibleLocked(b *binding) error {
 	return nil
 }
 
-func (cb callbacks) Get(ctx context.Context, ref []byte) (credential.Lease, error) {
+func (cb callbacks) Get(ctx context.Context, ref []byte, target []credential.Claim) (credential.Lease, error) {
 	h := cb.h
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -275,15 +276,86 @@ func (cb callbacks) Get(ctx context.Context, ref []byte) (credential.Lease, erro
 	if b == nil {
 		return credential.Lease{}, revoked()
 	}
+	pinned := h.reportLocked(b, target)
 	err := h.eligibleLocked(b)
 	h.record(Call{Method: MethodGet, Slot: b.name, Revision: b.state.Revision})
 	if err != nil {
 		return credential.Lease{}, err
 	}
+	if pinned != nil {
+		return credential.Lease{}, pinned
+	}
 	if err = ctx.Err(); err != nil {
 		return credential.Lease{}, err
 	}
 	return b.current, nil
+}
+
+// reportLocked records the target a Get or Watch of a consumer slot reported, and applies the target a test
+// pinned for the slot as a host which authorized exactly that target would. An issuer input reports none.
+func (h *Harness) reportLocked(b *binding, target []credential.Claim) error {
+	if b.input {
+		return nil
+	}
+	if h.reported == nil {
+		h.reported = make(map[string][][]credential.Claim)
+	}
+	h.reported[b.name] = append(h.reported[b.name], slices.Clone(target))
+	if want, ok := h.pinned[b.name]; ok && !sameClaims(want, target) {
+		return &credential.FailureError{Kind: credential.ErrAccessRequired, Slot: b.name}
+	}
+	return nil
+}
+
+func sameClaims(a, b []credential.Claim) bool {
+	for _, c := range a {
+		if !slices.Contains(b, c) {
+			return false
+		}
+	}
+	for _, c := range b {
+		if !slices.Contains(a, c) {
+			return false
+		}
+	}
+	return true
+}
+
+// ReportedTargets returns the target each Get and Watch of the consumer slot reported, oldest first, as the SDK
+// sent it to the scripted host. A call which reported none is an empty entry. It never holds material or references.
+func (h *Harness) ReportedTargets(slot string) [][]credential.Claim {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make([][]credential.Claim, len(h.reported[slot]))
+	for i, claims := range h.reported[slot] {
+		out[i] = slices.Clone(claims)
+	}
+	return out
+}
+
+// PinTarget makes the scripted host act as one which authorized exactly this target for the consumer slot: a
+// Get or Watch which reports any other set of claims (order and repeats do not matter), or none, fails with
+// credential.ErrAccessRequired, as a host which compares the report with its authorization would. With no
+// claims it removes the pin. The pin survives Bind. An undeclared slot is credential.ErrUnknownSlot. Build the
+// claims with credential.Origin: the peers admit one spelling only, so a host compares them byte for byte.
+func (h *Harness) PinTarget(slot string, claims ...credential.Claim) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.retired {
+		return credential.ErrSourceRetired
+	}
+	if !slices.ContainsFunc(h.inventory.Slots, func(s credential.Slot) bool { return s.Name == slot }) {
+		return credential.ErrUnknownSlot
+	}
+	if len(claims) == 0 {
+		delete(h.pinned, slot)
+		return nil
+	}
+	if h.pinned == nil {
+		h.pinned = make(map[string][]credential.Claim)
+	}
+	h.pinned[slot] = slices.Clone(claims)
+	return nil
 }
 
 func (cb callbacks) Invalidate(

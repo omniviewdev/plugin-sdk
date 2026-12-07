@@ -32,7 +32,7 @@ type callbackTestHost struct {
 	prompt     func(context.Context, string, Prompt) (PromptDisposition, error)
 }
 
-func (h *callbackTestHost) Get(ctx context.Context, ref []byte) (Lease, error) {
+func (h *callbackTestHost) Get(ctx context.Context, ref []byte, _ []Claim) (Lease, error) {
 	return h.get(ctx, ref)
 }
 func (h *callbackTestHost) Invalidate(ctx context.Context, ref, handle []byte, rev uint64,
@@ -40,7 +40,7 @@ func (h *callbackTestHost) Invalidate(ctx context.Context, ref, handle []byte, r
 ) error {
 	return h.invalidate(ctx, ref, handle, rev, reason)
 }
-func (h *callbackTestHost) Watch(ctx context.Context, ref []byte) (Replacement, ReplacementStream, error) {
+func (h *callbackTestHost) Watch(ctx context.Context, ref []byte, _ []Claim) (Replacement, ReplacementStream, error) {
 	return h.watch(ctx, ref)
 }
 func (h *callbackTestHost) Prompt(ctx context.Context, op string, p Prompt) (PromptDisposition, error) {

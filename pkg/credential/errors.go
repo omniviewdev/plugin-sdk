@@ -92,6 +92,21 @@ func (k RequirementError) grpcCode() codes.Code {
 // ErrInvalidMaterial rejects a schema value or import document without naming it.
 var ErrInvalidMaterial = errors.New("invalid credential material")
 
+// ErrInvalidParameters rejects issuer parameter values without naming them: an
+// undeclared name, a missing required parameter or a value that is empty, over
+// its limit or not one line of printable text. An issuer may return it for a
+// combination of values it cannot accept.
+var ErrInvalidParameters = errors.New("invalid credential issuer parameters")
+
+// errInvalidAudience is why Issue or Renew fails, toward a host which negotiated credential.audience.v1,
+// when IssuedLease.Target is not one the peers admit: more than 32 claims, a repeated claim, a kind other
+// than [ClaimOrigin] or a value which is not an origin in canonical form (see [Origin]). It is not
+// exported because no one can match it: the SDK raises it after the issuer returned, and nothing but the
+// class crosses to the host, which receives DataLoss, the class it gives a reply it cannot accept. (The
+// plugin refuses an issuer's lease whose material breaks its schema, or which has already expired, with
+// Internal.) Toward any other host the audience is omitted, whatever it holds, and the issuance proceeds.
+var errInvalidAudience = errors.New("invalid credential audience")
+
 // ProviderError discards the native error and all its text and details. It
 // preserves cancellation, deadlines and non-OK gRPC classes. Unclassified
 // provider failures become Internal. Nil remains nil.
@@ -130,8 +145,11 @@ func contextClass(err error) codes.Code {
 }
 
 func providerClass(err error) codes.Code {
-	if errors.Is(err, ErrInvalidMaterial) {
+	if errors.Is(err, ErrInvalidMaterial) || errors.Is(err, ErrInvalidParameters) {
 		return codes.InvalidArgument
+	}
+	if errors.Is(err, errInvalidAudience) {
+		return codes.DataLoss
 	}
 	// Do not invoke err.Error(), including indirectly via status.FromError on
 	// a wrapped peer error: it may format protected material or native text.

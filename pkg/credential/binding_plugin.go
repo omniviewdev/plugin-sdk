@@ -226,6 +226,7 @@ func (s *bindingServer) connect(
 	}
 	b.channels, b.conn, b.cancel = channels, conn, nil
 	b.client = newHostClient(conn, m, s.plugin.clock, channelCheck(b.checkCallback), gen)
+	b.client.agreed = s.plugin.agreement.snapshot()
 	context.AfterFunc(gen.lifetime, func() { _ = b.close() })
 	b.mu.Unlock()
 	return gen, nil

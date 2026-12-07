@@ -20,7 +20,7 @@ import (
 
 type telemetryHost struct{ contexts chan context.Context }
 
-func (h telemetryHost) Get(ctx context.Context, _ []byte) (Lease, error) {
+func (h telemetryHost) Get(ctx context.Context, _ []byte, _ []Claim) (Lease, error) {
 	h.contexts <- ctx
 	return Lease{Type: TypeBearer, Issuer: IssuerRef{Plugin: fixtureOwner, Issuer: fixtureIssuer},
 		Handle: []byte("lease-" + canary), Revision: 1, Expiry: Static(), Revocation: TTLBound, Material: testMaterial()}, nil
@@ -31,7 +31,7 @@ func (h telemetryHost) Invalidate(ctx context.Context, _, _ []byte, _ uint64, _ 
 	panic(canary) // SDK recovery must run before generic middleware sees this.
 }
 
-func (h telemetryHost) Watch(ctx context.Context, _ []byte) (Replacement, ReplacementStream, error) {
+func (h telemetryHost) Watch(ctx context.Context, _ []byte, _ []Claim) (Replacement, ReplacementStream, error) {
 	h.contexts <- ctx
 	return Replacement{Revision: 1, Status: StatusActive}, telemetryUpdates{}, nil
 }
