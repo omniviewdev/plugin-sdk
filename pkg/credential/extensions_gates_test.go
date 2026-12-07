@@ -457,8 +457,9 @@ func TestHostRefusesAnAudienceOutsideTheVocabulary(t *testing.T) {
 }
 
 // A host matches on the class of a failed issuance, so the classes are part of the contract: an audience the
-// peers do not admit is DataLoss, while a lease whose material breaks its schema, or which has already
-// expired, is refused by the plugin with Internal. No error value crosses to the host in any of them.
+// peers do not admit, a lease whose material breaks its schema and a lease which has already expired are
+// all refused by the plugin with DataLoss, which the host does not retry. No error value crosses to the
+// host in any of them.
 func TestUndeliverableLeasesAreRefusedWithTheirOwnClasses(t *testing.T) {
 	clock := timeutil.NewFakeClock()
 	valid := func() IssuedLease { return Issued(testMaterial(), Until(clock.Now().Add(time.Minute))) }
@@ -469,10 +470,10 @@ func TestUndeliverableLeasesAreRefusedWithTheirOwnClasses(t *testing.T) {
 	}{
 		{"material which breaks the schema", func() IssuedLease {
 			return Issued(Material{"other": []byte("x")}, Until(clock.Now().Add(time.Minute)))
-		}, codes.Internal},
+		}, codes.DataLoss},
 		{"a lease which has expired", func() IssuedLease {
 			return Issued(testMaterial(), Until(clock.Now().Add(-time.Minute)))
-		}, codes.Internal},
+		}, codes.DataLoss},
 		{"an audience the peers do not admit", func() IssuedLease {
 			lease := valid()
 			lease.Target = []Claim{{Kind: "host", Value: "registry.example.test"}}

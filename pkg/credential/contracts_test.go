@@ -365,14 +365,14 @@ func TestAuthorOutputEnforcement(t *testing.T) {
 		r.OperationID = key
 		result, err := f.client.Issue(t.Context(), r)
 		require.Nil(t, result, key)
-		require.Equal(t, codes.Internal, status.Code(err), key)
+		require.Equal(t, codes.DataLoss, status.Code(err), key)
 	}
 	_, err := f.client.Describe(t.Context(), fixtureType, testMaterial())
 	require.Equal(t, codes.Internal, status.Code(err))
 	_, err = f.client.Import(t.Context(), ImportRequest{Type: fixtureType, Document: []byte(canary)})
 	require.Equal(t, codes.Internal, status.Code(err))
 	_, err = f.client.Discover(t.Context(), fixtureIssuer)
-	require.Equal(t, codes.Internal, status.Code(err))
+	require.Equal(t, codes.DataLoss, status.Code(err))
 }
 
 // Simulate a peer that bypasses SDK output checks. Type/schema substitutions

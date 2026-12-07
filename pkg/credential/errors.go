@@ -102,9 +102,9 @@ var ErrInvalidParameters = errors.New("invalid credential issuer parameters")
 // when IssuedLease.Target is not one the peers admit: more than 32 claims, a repeated claim, a kind other
 // than [ClaimOrigin] or a value which is not an origin in canonical form (see [Origin]). It is not
 // exported because no one can match it: the SDK raises it after the issuer returned, and nothing but the
-// class crosses to the host, which receives DataLoss, the class it gives a reply it cannot accept. (The
-// plugin refuses an issuer's lease whose material breaks its schema, or which has already expired, with
-// Internal.) Toward any other host the audience is omitted, whatever it holds, and the issuance proceeds.
+// class crosses to the host, which receives DataLoss, the class it gives a reply it cannot accept. The
+// plugin refuses every other lease it will not deliver with the same class. Toward any other host the
+// audience is omitted, whatever it holds, and the issuance proceeds.
 var errInvalidAudience = errors.New("invalid credential audience")
 
 // ProviderError discards the native error and all its text and details. It

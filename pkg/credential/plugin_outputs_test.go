@@ -33,7 +33,7 @@ func replaceOperationReply(frame func(string) proto.Message) grpc.UnaryServerInt
 
 func checkOutputPeers(
 	t *testing.T, clock timeutil.Clock, author, peer PluginOpts, frame func(string) proto.Message,
-	check func(*testing.T, *PluginClient, codes.Code),
+	check func(t *testing.T, client *PluginClient, invalid codes.Code, author bool),
 ) {
 	t.Helper()
 	for _, side := range []struct {
@@ -42,7 +42,7 @@ func checkOutputPeers(
 		interceptor grpc.UnaryServerInterceptor
 		invalid     codes.Code
 	}{
-		{"author", author, nil, codes.Internal},
+		{"author", author, nil, codes.DataLoss},
 		{"peer", peer, replaceOperationReply(frame), codes.DataLoss},
 	} {
 		t.Run(side.name, func(t *testing.T) {
@@ -52,7 +52,7 @@ func checkOutputPeers(
 			}
 			client := newFixture(t, clock, side.opts, cfg).client
 			handshake(t, client)
-			check(t, client, side.invalid)
+			check(t, client, side.invalid, side.name == "author")
 		})
 	}
 }
@@ -133,7 +133,7 @@ func TestIssueAndRenewOutputContracts(t *testing.T) {
 	clock := timeutil.NewFakeClock()
 	cases := leaseOutputCases(clock.Now())
 	result := func(id string) IssueResult { return cases[id].result }
-	checkLeasePeers(t, clock, true, result, func(t *testing.T, client *PluginClient, invalid codes.Code) {
+	checkLeasePeers(t, clock, true, result, func(t *testing.T, client *PluginClient, invalid codes.Code, author bool) {
 		for _, method := range leaseOutputMethods(client) {
 			for id, tc := range cases {
 				t.Run(method.name+"/"+id, func(t *testing.T) {
@@ -171,7 +171,7 @@ func leaseOutputOpts(clock timeutil.Clock, renews bool, result func(string) Issu
 
 func checkLeasePeers(
 	t *testing.T, clock timeutil.Clock, renews bool, result func(string) IssueResult,
-	check func(*testing.T, *PluginClient, codes.Code),
+	check func(t *testing.T, client *PluginClient, invalid codes.Code, author bool),
 ) {
 	t.Helper()
 	author := leaseOutputOpts(clock, renews, result)
@@ -215,10 +215,10 @@ func TestLeaseTTLUsesLocalReceipt(t *testing.T) {
 		author, peer codes.Code
 	}{
 		"at-bound":   {0, 0, codes.OK, codes.OK},
-		"over-bound": {time.Nanosecond, 0, codes.Internal, codes.DataLoss},
+		"over-bound": {time.Nanosecond, 0, codes.DataLoss, codes.DataLoss},
 		// Issuer work cannot extend the plugin's bound. The same raw reply
 		// fits the host's remaining-TTL bound when it arrives a second later.
-		"issuer-work": {time.Nanosecond, time.Second, codes.Internal, codes.OK},
+		"issuer-work": {time.Nanosecond, time.Second, codes.DataLoss, codes.OK},
 	}
 	result := func(id string) IssueResult {
 		tc := cases[id]
@@ -228,7 +228,7 @@ func TestLeaseTTLUsesLocalReceipt(t *testing.T) {
 		hostClock.Advance(transit + tc.work)
 		return lease
 	}
-	checkLeasePeers(t, pluginClock, true, result, func(t *testing.T, client *PluginClient, invalid codes.Code) {
+	checkLeasePeers(t, pluginClock, true, result, func(t *testing.T, client *PluginClient, invalid codes.Code, author bool) {
 		client.clock = hostClock
 		for _, method := range leaseOutputMethods(client) {
 			for id, tc := range cases {
@@ -237,7 +237,7 @@ func TestLeaseTTLUsesLocalReceipt(t *testing.T) {
 					pluginClock.Advance(transit) // Plugin receives at sent+1s; host still sends at sent.
 					got, err := method.call(t.Context(), id, ttl)
 					want := tc.author
-					if invalid == codes.DataLoss {
+					if !author {
 						want = tc.peer
 					}
 					require.Equal(t, want, status.Code(err))
@@ -261,7 +261,7 @@ func TestRenewableOutputRequiresDeclaredRenew(t *testing.T) {
 		v.Renewable = id == "renewable"
 		return v
 	}
-	checkLeasePeers(t, clock, false, result, func(t *testing.T, client *PluginClient, invalid codes.Code) {
+	checkLeasePeers(t, clock, false, result, func(t *testing.T, client *PluginClient, invalid codes.Code, author bool) {
 		r := testIssue()
 		r.MaxTTL, r.OperationID = 0, "fixed"
 		_, err := client.Issue(t.Context(), r)

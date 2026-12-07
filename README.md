@@ -456,6 +456,20 @@ with `GOWORK=off GOFLAGS= GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.or
 Consumers must pin the new version, update `go.sum`, and pass their own checks
 without a local SDK replacement before their releases are published.
 
+### Issuer results the SDK refuses
+
+An issuer plugin whose own result the SDK refuses to deliver now answers the host with the `DataLoss`
+class; it answered `Internal` before. The refusals are a finite expiry beyond the request's cap or the
+issuer's own `MaxTTL`, a lease which has expired on arrival, material which breaks the declared schema,
+a lease or pending handle outside its limits, a result with no outcome, an audience the peers do not
+admit, an observation without a valid time, and discovery which returns too many candidates or a
+candidate of another type. A host which takes `Internal` for transient failed these for ever, and every
+retry of `Issue` or `Renew` made the issuer mint another credential upstream; the host takes `DataLoss`
+as permanent. A panic or an unclassified error in the issuer's own code is still `Internal`. Nothing on
+the wire changes, so there is nothing to negotiate; no host built on `v0.32.0` or earlier calls an
+issuer. See [Failure classes of an issuer call](docs/credentials-proposal.md#failure-classes-of-an-issuer-call).
+`credentialtest` reports the same classes.
+
 ### v0.31.0 credential additions
 
 `v0.31.0` extends the credential wire (`omniview.sdk.credential.v1`, version `1`) with five features. Each
