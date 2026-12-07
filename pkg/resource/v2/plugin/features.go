@@ -30,7 +30,9 @@ var baselineFeatures = []resourcev2.Feature{
 // added later is added here once this SDK's host side can use it. Forgetting to is
 // safe, since a plugin withholds every trait outside the baseline that the host did
 // not announce: the trait is merely never stated.
-var extensionFeatures = []resourcev2.Feature{resourcev2.FeatureScopeValuesWatch, resourcev2.FeatureDerivedFacts}
+var extensionFeatures = []resourcev2.Feature{
+	resourcev2.FeatureScopeValuesWatch, resourcev2.FeatureDerivedFacts, resourcev2.FeatureEnvironmentIdentity,
+}
 
 const (
 	// featureExtensionsMetadata is the request metadata of every call and source open
@@ -84,8 +86,8 @@ func (c *Client) setFeatureMode(features *resourcev2.FeatureSet) {
 
 // announceFeatureExtensions tells the plugin which extension traits this client
 // understands. Client announces on every call and source open, since a plugin
-// withholds what a call did not announce: traits and derived facts. A plugin that
-// predates the announcement ignores the metadata.
+// withholds what a call did not announce: traits, derived facts and environment
+// fingerprints. A plugin that predates the announcement ignores the metadata.
 func announceFeatureExtensions(ctx context.Context) context.Context {
 	names := make([]string, len(extensionFeatures))
 	for i, trait := range extensionFeatures {
@@ -99,6 +101,13 @@ func announceFeatureExtensions(ctx context.Context) context.Context {
 func announcesDerivedFacts(ctx context.Context) bool {
 	md, _ := metadata.FromIncomingContext(ctx)
 	return announcedIn(md.Get(featureExtensionsMetadata), resourcev2.FeatureDerivedFacts)
+}
+
+// announcesEnvironmentIdentity reports whether the caller of an incoming call
+// announced FeatureEnvironmentIdentity.
+func announcesEnvironmentIdentity(ctx context.Context) bool {
+	md, _ := metadata.FromIncomingContext(ctx)
+	return announcedIn(md.Get(featureExtensionsMetadata), resourcev2.FeatureEnvironmentIdentity)
 }
 
 // withAnnouncedExtensions drops every trait outside the baseline that the host did
