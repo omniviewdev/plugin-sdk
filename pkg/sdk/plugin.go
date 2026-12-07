@@ -295,6 +295,10 @@ func (p *Plugin) Serve() {
 		defer binding.Close()
 	}
 	defer p.profiler.Close()
+	// Settings handlers end with the plugin: none runs once Serve returns.
+	if closer, ok := p.SettingsProvider.(io.Closer); ok {
+		defer closer.Close()
+	}
 
 	telemetryProvider, err := telemetry.InitFromEnv()
 	if err != nil {

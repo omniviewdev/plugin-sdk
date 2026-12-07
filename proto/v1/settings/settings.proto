@@ -43,6 +43,9 @@ message Setting {
   bool pending_restart = 12;
   // A connection may hold its own value. Never set for sensitive, password or restart settings.
   bool connection_overridable = 13;
+  // The subsystems that react when this setting changes, such as "connections.discovery". The host acts on the
+  // names it knows and ignores the rest. Unknown to SDKs and hosts before the reactive settings change.
+  repeated string effects = 14;
 }
 
 message SettingOption {
@@ -84,6 +87,10 @@ message SettingsValues {
   map<string, google.protobuf.Any> values = 1;
   // Present: the complete per-connection table, and values is empty. Unknown to SDKs before v0.28.0.
   ConnectionOverrides overrides = 2;
+  // Proposal only. True when the values are the ones already in effect, as when the host hands a plugin its stored
+  // values at start: the commit sets them and tells no change subscriber. An SDK that does not know the field
+  // treats the commit as an ordinary change, so its subscribers see one extra delivery at start.
+  bool baseline = 3;
 }
 
 // ConnectionOverrides holds the values of each connection, by connection ID.

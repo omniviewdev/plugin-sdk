@@ -79,6 +79,9 @@ func (c *Client) CommitSettings(
 	if err != nil {
 		return settings.CommitResult{}, err
 	}
+	// The plugin tells its change subscribers nothing for values that are already in effect. A plugin built
+	// before the field existed ignores it and tells them once.
+	encoded.Baseline = settings.IsBaseline(ctx)
 	return commit(ctx, c.client, encoded, decodeValues, persist)
 }
 

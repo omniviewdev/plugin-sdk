@@ -166,6 +166,7 @@ func ToProtoSetting(s settings.Setting) *settingspb.Setting {
 		PendingRestart:  s.PendingRestart,
 		// Clamped: the flag never travels for a setting that cannot be overridden.
 		ConnectionOverridable: s.Overridable(),
+		Effects:               effectsToProto(s.Effects),
 	}
 }
 
@@ -211,6 +212,7 @@ func FromProtoSetting(s *settingspb.Setting) settings.Setting {
 		Sensitive: s.Sensitive == nil || s.GetSensitive() ||
 			s.GetType() == settingspb.SettingType_SETTING_TYPE_PASSWORD,
 		ConnectionOverridable: s.GetConnectionOverridable(),
+		Effects:               effectsFromProto(s.GetEffects()),
 	}
 	// Whatever the sender says, the flag holds only where ToProtoSetting would send it.
 	setting.ConnectionOverridable = setting.Overridable()
@@ -298,4 +300,26 @@ func decodeExact(anyValue *anypb.Any) (any, error) {
 		return nil, errors.New("unexpected data after the JSON value")
 	}
 	return value, nil
+}
+
+func effectsToProto(effects []settings.Effect) []string {
+	if len(effects) == 0 {
+		return nil
+	}
+	out := make([]string, len(effects))
+	for i, effect := range effects {
+		out[i] = string(effect)
+	}
+	return out
+}
+
+func effectsFromProto(effects []string) []settings.Effect {
+	if len(effects) == 0 {
+		return nil
+	}
+	out := make([]settings.Effect, len(effects))
+	for i, effect := range effects {
+		out[i] = settings.Effect(effect)
+	}
+	return out
 }
