@@ -909,6 +909,9 @@ func ValidateCatalog(c Catalog) error {
 		if err := validateEnvironment(t.Environment); err != nil {
 			return err
 		}
+		if err := validateHistory(t.History); err != nil {
+			return err
+		}
 		if err := text(t.Type, true); err != nil {
 			return err
 		}

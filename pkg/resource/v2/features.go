@@ -54,6 +54,14 @@ const (
 	// it with every call, and a plugin built on one that does not ignores the
 	// announcement.
 	FeatureEnvironmentIdentity Feature = "environmentIdentity"
+	// FeatureHistoryDeclarations is announced by a host that reads history
+	// declarations: ResourceType.History and FactField.Track. A plugin sends them
+	// only on calls that announce it, so a host that predates them never receives
+	// a field its strict admission would refuse, and a host that announces
+	// FeatureDerivedFacts alone still receives the facts without their tracking.
+	// A host built on an SDK that has them announces it with every call, and a
+	// plugin built on one that does not ignores the announcement.
+	FeatureHistoryDeclarations Feature = "historyDeclarations"
 )
 
 // FeatureSet lists ancillary traits available on this provider or transport.
@@ -103,6 +111,7 @@ func ValidateFeatures(f FeatureSet) error {
 			featureLegacyBestEffortUpdates,
 			FeatureDerivedFacts,
 			FeatureEnvironmentIdentity,
+			FeatureHistoryDeclarations,
 			FeatureConnectionMetadata:
 		default:
 			return NewError("UNSUPPORTED", "unknown ancillary feature")

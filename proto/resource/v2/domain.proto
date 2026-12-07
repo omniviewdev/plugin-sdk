@@ -143,6 +143,11 @@ message FactField {
   string name = 1;
   string kind = 2;
   string description = 3;
+  // How a host that keeps resource history treats the fact: "changes", "latest"
+  // or "none"; empty leaves the choice to the default. Sent only on calls that
+  // announce the historyDeclarations feature, so a receiver that predates the
+  // field never sees it.
+  string track = 4;
 }
 
 message ResourceType {
@@ -167,6 +172,10 @@ message ResourceType {
   // Sent only on calls that announce the environmentIdentity feature, so a
   // receiver that predates the field never sees it.
   repeated EnvironmentIdentity environment = 15;
+  // What a host that keeps resource history may record of this type. Absent
+  // declares nothing. Sent only on calls that announce the historyDeclarations
+  // feature, so a receiver that predates the field never sees it.
+  HistoryPolicy history = 16;
 }
 
 message NativeAuthorityHint {
@@ -186,6 +195,18 @@ message EnvironmentIdentity {
   string strength = 3;
   // One environment has exactly one value of this scheme at a time.
   bool exclusive = 4;
+}
+
+// HistoryPolicy is what a plugin declares about the history a host keeps of one
+// type: whether the type is sensitive, and which label values the host must not
+// record. The host never treats it as authority or permission.
+message HistoryPolicy {
+  // The type's labels and declared facts are never recorded; its identity,
+  // relationships and timestamps are.
+  bool sensitive = 1;
+  // Label-key patterns (exact, prefix*, *suffix or *contains*) whose values are
+  // not recorded; the keys still are.
+  repeated string withhold_label_values = 2;
 }
 
 message Catalog {

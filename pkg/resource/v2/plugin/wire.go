@@ -79,6 +79,7 @@ type wireMessage struct {
 	records, relationshipTargets int
 	derived                      [3]int
 	environment                  int
+	historyPatterns              int
 	sourceBatchLimit             int
 	source                       bool
 }
@@ -252,6 +253,12 @@ func (s *wireMessage) countRepeated(number protoreflect.FieldNumber) error {
 		s.environment++
 		if s.environment > resourcev2.MaxEnvironmentIdentities {
 			return limited("environment fingerprints exceed limit")
+		}
+	}
+	if s.descriptor.Name() == "HistoryPolicy" && number == 2 {
+		s.historyPatterns++
+		if s.historyPatterns > resourcev2.MaxHistoryLabelPatterns {
+			return limited("history label patterns exceed limit")
 		}
 	}
 	if limit, slot := derivedWireLimit(s.descriptor.Name(), number); limit != 0 {

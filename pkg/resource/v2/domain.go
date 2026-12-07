@@ -220,6 +220,11 @@ type ResourceType struct {
 	// type, as evidence for history and correlation. It is never authority. A
 	// plugin sends it only to a host that announced FeatureEnvironmentIdentity.
 	Environment []EnvironmentIdentity `json:"environment,omitempty"`
+	// History optionally declares what a host that keeps resource history may
+	// record of this type: whether it is sensitive and which label values to
+	// withhold. Nil declares nothing, which is safe: see HistoryPolicy. A plugin
+	// sends it only to a host that announced FeatureHistoryDeclarations.
+	History *HistoryPolicy `json:"history,omitempty"`
 }
 
 // CatalogRequest observes support through one explicit access route. Refresh
