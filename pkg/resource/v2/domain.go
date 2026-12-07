@@ -209,6 +209,13 @@ type ResourceType struct {
 	Capabilities        []Capability            `json:"capabilities"`
 	NativeAuthorityHint *NativeAuthorityHint    `json:"nativeAuthorityHint,omitempty"`
 	AcquireOnConnect    bool                    `json:"acquireOnConnect"`
+	// Facts declares the derived facts observations of this type may carry
+	// (SourceObservation.Derived): entity, part and link facts in one namespace.
+	// Like Description it is descriptive metadata, not a source contract.
+	Facts []FactField `json:"facts,omitempty"`
+	// Links declares the DerivedLink relations observations of this type may
+	// carry, such as LinkRelationController or LinkRelationMember.
+	Links []string `json:"links,omitempty"`
 }
 
 // CatalogRequest observes support through one explicit access route. Refresh
@@ -317,6 +324,10 @@ type Record struct {
 	// SourceRevision optionally observes native content state. Nil makes no
 	// revision claim; a token is opaque and is neither identity nor incarnation.
 	SourceRevision *string `json:"sourceRevision,omitempty"`
+	// Derived carries facts the provider derived from the native object while
+	// it built this record (see FactExtractor). A source observation built from
+	// the record carries them. Nil means none.
+	Derived *DerivedFacts `json:"derived,omitempty"`
 }
 
 // SourcePage is a bounded acquisition page, never a final host query page.

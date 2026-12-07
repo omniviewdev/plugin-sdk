@@ -176,6 +176,9 @@ func SourceObservationWireSize(observation SourceObservation) (int, error) {
 		}
 		size += messageFieldSize(metadata)
 	}
+	if observation.Derived != nil {
+		size += messageFieldSize(DerivedWireSize(*observation.Derived))
+	}
 	coverage := 0
 	for _, path := range observation.DocumentCoverage.KnownAbsent {
 		pathSize := 0

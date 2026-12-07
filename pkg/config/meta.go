@@ -43,9 +43,18 @@ type PluginMeta struct {
 	SDKProtocolVersion int                `json:"sdk_protocol_version" yaml:"sdk_protocol_version,omitempty"`
 	Exports            *ExportsSpec       `json:"exports,omitempty" yaml:"exports,omitempty"`
 	Requires           *RequiresSpec      `json:"requires,omitempty" yaml:"requires,omitempty"`
+	// Visuals lists the declarative visual packs the plugin ships. A plugin may
+	// ship packs and nothing else: no binary and no UI.
+	Visuals *VisualsSpec `json:"visuals,omitempty" yaml:"visuals,omitempty"`
 	// StateIsolation is inspectable before launch; only a trusted builder's
 	// attestation may authorize isolated startup, never self-asserted YAML.
 	StateIsolation *StateIsolationProvenance `json:"state_isolation,omitempty" yaml:"state_isolation,omitempty"`
+}
+
+// VisualsSpec lists the declarative visual packs a plugin ships. Each entry is
+// a pack file path relative to the plugin bundle root; the host validates them.
+type VisualsSpec struct {
+	Packs []string `json:"packs,omitempty" yaml:"packs,omitempty"`
 }
 
 // HasUICapabilities checks if the plugin has UI capabilities.

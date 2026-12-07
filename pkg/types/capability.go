@@ -28,6 +28,9 @@ const (
 	CapabilityCredential Capability = "credential"
 	// CapabilityUI enables frontend components without requiring a backend process.
 	CapabilityUI Capability = "ui"
+	// CapabilityVisuals ships declarative visual packs (plugin.yaml visuals.packs).
+	// It requires neither a backend process nor frontend components.
+	CapabilityVisuals Capability = "visuals"
 )
 
 // IsBackend returns true if this capability requires a backend plugin process.
@@ -36,7 +39,7 @@ func (c Capability) IsBackend() bool {
 	case CapabilityResource, CapabilityExec, CapabilityNetworker,
 		CapabilityLog, CapabilityLogV2, CapabilityMetric, CapabilitySettings, CapabilityTools, CapabilityCredential:
 		return true
-	case CapabilityUI:
+	case CapabilityUI, CapabilityVisuals:
 		return false
 	default:
 		return false
@@ -61,6 +64,7 @@ func AllCapabilities() []Capability {
 		CapabilityTools,
 		CapabilityCredential,
 		CapabilityUI,
+		CapabilityVisuals,
 	}
 }
 
@@ -68,7 +72,7 @@ func AllCapabilities() []Capability {
 // Returns the Capability and true if valid, or empty and false if unknown.
 func ParseCapability(s string) (Capability, bool) {
 	c := Capability(s)
-	if c.IsBackend() || c == CapabilityUI {
+	if c.IsBackend() || c == CapabilityUI || c == CapabilityVisuals {
 		return c, true
 	}
 	return "", false

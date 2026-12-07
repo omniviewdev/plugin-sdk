@@ -41,6 +41,8 @@ message SourceObservation {
   ResourceMetadata metadata = 2;
   optional string display_name = 3;
   DocumentCoverage document_coverage = 4;
+  // Absent from SDKs before v0.30.0.
+  DerivedFacts derived = 6;
 }
 message SourceCoverage { string enumeration = 1; string consistency = 2; repeated string limitations = 3; }
 message SourceBegin { string mode = 1; }

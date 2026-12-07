@@ -77,6 +77,7 @@ type wireMessage struct {
 	keys map[wireKey]struct{}
 
 	records, relationshipTargets int
+	derived                      [3]int
 	sourceBatchLimit             int
 	source                       bool
 }
@@ -246,7 +247,36 @@ func (s *wireMessage) countRepeated(number protoreflect.FieldNumber) error {
 			return limited("relationship target bindings exceed limit")
 		}
 	}
+	if limit, slot := derivedWireLimit(s.descriptor.Name(), number); limit != 0 {
+		s.derived[slot]++
+		if s.derived[slot] > limit {
+			return limited("derived facts exceed limit")
+		}
+	}
 	return nil
+}
+
+// derivedWireLimit bounds the repeated fields of derived facts and their
+// declarations before decoding. Slot separates the counters of one message's
+// bounded repeated fields.
+func derivedWireLimit(name protoreflect.Name, number protoreflect.FieldNumber) (limit, slot int) {
+	switch {
+	case name == "DerivedFacts" && number == 1, name == "DerivedPart" && number == 3, name == "DerivedLink" && number == 4:
+		return resourcev2.MaxDerivedFacts, 0
+	case name == "DerivedFacts" && number == 2:
+		return resourcev2.MaxDerivedParts, 1
+	case name == "DerivedFacts" && number == 3:
+		return resourcev2.MaxDerivedLinks, 2
+	case name == "FactStrings" && number == 1:
+		return resourcev2.MaxFactListItems, 0
+	case name == "FactStringMap" && number == 1:
+		return resourcev2.MaxFactMapEntries, 0
+	case name == "ResourceType" && number == 13:
+		return resourcev2.MaxFactFields, 0
+	case name == "ResourceType" && number == 14:
+		return resourcev2.MaxLinkRelations, 1
+	}
+	return 0, 0
 }
 
 func fieldWireType(kind protoreflect.Kind) protowire.Type {

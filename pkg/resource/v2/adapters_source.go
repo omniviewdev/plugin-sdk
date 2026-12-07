@@ -104,6 +104,11 @@ func validateSourceObservationAdapter(v SourceObservation) error {
 			return err
 		}
 	}
+	if v.Derived != nil {
+		if err := validateDerivedFacts(*v.Derived); err != nil {
+			return err
+		}
+	}
 	if v.DisplayName != nil {
 		return text(*v.DisplayName, false)
 	}
@@ -309,6 +314,9 @@ func toSourceObservation(v SourceObservation) *resourcepb.SourceObservation {
 	if v.Metadata != nil {
 		p.Metadata = toResourceMetadata(*v.Metadata)
 	}
+	if v.Derived != nil {
+		p.Derived = toDerivedFacts(*v.Derived)
+	}
 	return p
 }
 func (d *adapterDecoder) sourceObservation(p *resourcepb.SourceObservation) SourceObservation {
@@ -326,6 +334,7 @@ func (d *adapterDecoder) sourceObservation(p *resourcepb.SourceObservation) Sour
 		m := d.metadata(p.GetMetadata())
 		v.Metadata = &m
 	}
+	v.Derived = decodeDerivedFacts(p.GetDerived())
 	return v
 }
 func toSourceChange(v SourceChange) *resourcepb.SourceChange {

@@ -2,6 +2,7 @@ package resourcev2
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -126,7 +127,7 @@ func (c *Controller[T]) OpenSource(ctx context.Context, request SourceOpenReques
 			}
 			return err
 		}
-		if err = checkPage(ctx, page, descriptor, target, size); err != nil {
+		if page, err = admitPage(ctx, string(operation), page, descriptor, target, size); err != nil {
 			return err
 		}
 		pages++
@@ -163,7 +164,7 @@ func (c *Controller[T]) OpenSource(ctx context.Context, request SourceOpenReques
 				sourceResetRequired(ctx, "record_representation_changed")
 				return NewError("RESET_REQUIRED", "Source binding changed.")
 			}
-			observations[i] = SourceObservation{Record: CompactSourceRecord(page.Records[i])}
+			observations[i] = SourceObservation{Record: CompactSourceRecord(page.Records[i]), Derived: page.Records[i].Derived}
 		}
 		snapshotItems += len(observations)
 		if len(observations) != 0 {
@@ -198,6 +199,146 @@ type controllerSourceEmitter[T any] struct {
 	updates          bool
 	mu               sync.Mutex
 	nextCatalogCheck time.Time
+	derivedDropped   atomic.Bool
+}
+
+// admitDerived reports whether derived fits the admitted type's declared facts,
+// link relations and bounds. A provider's Derived that does not is dropped with
+// a log and the observation still flows: derived facts never fail a source.
+// The first drop of a session logs a warning, later ones debug.
+func (e *controllerSourceEmitter[T]) admitDerived(ctx context.Context, derived DerivedFacts) bool {
+	err := ValidateDerivedFacts(e.descriptor, derived)
+	if err == nil {
+		return true
+	}
+	logDerivedDrop(ctx, e.derivedDropped.CompareAndSwap(false, true), "source", e.descriptor, err, "source_id", e.request.SessionID)
+	return false
+}
+
+// admitRecordDerived drops a record's Derived that fails the descriptor's
+// declared facts, link relations or bounds; the record itself is kept.
+func admitRecordDerived(ctx context.Context, operation string, descriptor ResourceType, record Record) Record {
+	if record.Derived == nil {
+		return record
+	}
+	if err := ValidateDerivedFacts(descriptor, *record.Derived); err != nil {
+		logDerivedDrop(ctx, true, operation, descriptor, err)
+		record.Derived = nil
+	}
+	return record
+}
+
+// admitRecordResult checks a Get or Mutate record with check after admitting
+// its derived facts. A Derived without which a failing record passes, or that
+// alone takes the record's response past the wire's byte limit, is dropped
+// with a log: derived facts never fail the record carrying them.
+func admitRecordResult(
+	ctx context.Context,
+	operation string,
+	descriptor ResourceType,
+	record Record,
+	check func(Record) error,
+) (Record, error) {
+	record = admitRecordDerived(ctx, operation, descriptor, record)
+	err := check(record)
+	if err == nil && record.Derived != nil {
+		err = recordFrameBudget(record)
+	}
+	if err == nil || record.Derived == nil {
+		return record, err
+	}
+	base := record
+	base.Derived = nil
+	if check(base) != nil || recordFrameBudget(base) != nil {
+		return record, err
+	}
+	logDerivedDrop(ctx, true, operation, descriptor, err)
+	return base, nil
+}
+
+// recordFrameBudget checks that the Response carrying record, version and
+// record field included, fits the wire's byte limit.
+func recordFrameBudget(record Record) error {
+	if 2+messageFieldSize(recordWireSize(record)) > MaxMessageBytes {
+		return limited("record frame byte limit")
+	}
+	return nil
+}
+
+// admitPageDerived drops record Derived values that fail the descriptor,
+// logging once per page. The provider's records are never modified: a page
+// with a drop gets its own record slice.
+func admitPageDerived(ctx context.Context, operation string, descriptor ResourceType, page SourcePage) SourcePage {
+	copied := false
+	for i := range page.Records {
+		derived := page.Records[i].Derived
+		if derived == nil {
+			continue
+		}
+		err := ValidateDerivedFacts(descriptor, *derived)
+		if err == nil {
+			continue
+		}
+		if !copied {
+			page.Records, copied = slices.Clone(page.Records), true
+			logDerivedDrop(ctx, true, operation, descriptor, err)
+		}
+		page.Records[i].Derived = nil
+	}
+	return page
+}
+
+// admitPage checks a provider page like checkPage after admitting its records'
+// derived facts. When derived facts alone take the page over its budget, every
+// record's are dropped with a log: derived facts never fail the page.
+func admitPage(
+	ctx context.Context,
+	operation string,
+	page SourcePage,
+	descriptor ResourceType,
+	target ReadTarget,
+	size uint32,
+) (SourcePage, error) {
+	page = admitPageDerived(ctx, operation, descriptor, page)
+	err := ValidateSourcePage(page)
+	if err != nil {
+		if base, carried := pageWithoutDerived(page); carried && ValidateSourcePage(base) == nil {
+			logDerivedDrop(ctx, true, operation, descriptor, err)
+			page, err = base, nil
+		}
+	}
+	if err != nil {
+		return SourcePage{}, admissionPageInvalid(ctx, target, "page_shape", err)
+	}
+	if err = checkPageRecords(ctx, page, descriptor, target, size); err != nil {
+		return SourcePage{}, err
+	}
+	return page, nil
+}
+
+// pageWithoutDerived returns page without its records' derived facts and
+// whether any record carried them; the provider's records are never modified.
+func pageWithoutDerived(page SourcePage) (SourcePage, bool) {
+	carried := false
+	for i := range page.Records {
+		if page.Records[i].Derived == nil {
+			continue
+		}
+		if !carried {
+			page.Records, carried = slices.Clone(page.Records), true
+		}
+		page.Records[i].Derived = nil
+	}
+	return page, carried
+}
+
+func logDerivedDrop(ctx context.Context, warn bool, operation string, descriptor ResourceType, err error, extra ...any) {
+	fields := append([]any{"operation", operation, "resource_type", descriptor.Type, "error_code", ErrorCode(err), "reason", err.Error()}, extra...)
+	if warn {
+		lifecycleLogger().Warnw(ctx, "provider derived facts dropped", fields...)
+	} else {
+		lifecycleLogger().Debugw(ctx, "provider derived facts dropped", fields...)
+	}
 }
 
 func (e *controllerSourceEmitter[T]) bindingReset(ctx context.Context) error {
@@ -246,16 +387,23 @@ func (e *controllerSourceEmitter[T]) Snapshot(ctx context.Context, observations 
 		return err
 	}
 	expected := e.binding
-	for _, observation := range observations {
-		if observation.Record.Representation != expected {
+	admitted, copied := observations, false
+	for i := range observations {
+		if observations[i].Record.Representation != expected {
 			sourceResetRequired(ctx, "record_representation_changed")
 			return NewError("RESET_REQUIRED", "Source binding changed.")
 		}
-		if err := checkSourceObservation(e.descriptor, e.target, observation); err != nil {
+		if derived := observations[i].Derived; derived != nil && !e.admitDerived(ctx, *derived) {
+			if !copied {
+				admitted, copied = slices.Clone(observations), true
+			}
+			admitted[i].Derived = nil
+		}
+		if err := checkSourceObservation(e.descriptor, e.target, admitted[i]); err != nil {
 			return err
 		}
 	}
-	return e.emitter.Snapshot(ctx, observations)
+	return e.emitter.Snapshot(ctx, admitted)
 }
 func (e *controllerSourceEmitter[T]) EndSnapshot(ctx context.Context, coverage SourceCoverage, continuity string) error {
 	if err := e.fence(ctx); err != nil {
@@ -268,7 +416,8 @@ func (e *controllerSourceEmitter[T]) Changes(ctx context.Context, changes []Sour
 		return err
 	}
 	expected := e.binding
-	for _, change := range changes {
+	admitted, copied := changes, false
+	for i, change := range changes {
 		switch change.Kind {
 		case SourceChangeUpsert:
 			if change.Observation == nil || change.Reference != nil || change.SourceRevision != nil {
@@ -278,7 +427,16 @@ func (e *controllerSourceEmitter[T]) Changes(ctx context.Context, changes []Sour
 				sourceResetRequired(ctx, "record_representation_changed")
 				return NewError("RESET_REQUIRED", "Source binding changed.")
 			}
-			if err := checkSourceObservation(e.descriptor, e.target, *change.Observation); err != nil {
+			observation := change.Observation
+			if observation.Derived != nil && !e.admitDerived(ctx, *observation.Derived) {
+				if !copied {
+					admitted, copied = slices.Clone(changes), true
+				}
+				stripped := *observation
+				stripped.Derived = nil
+				admitted[i].Observation, observation = &stripped, &stripped
+			}
+			if err := checkSourceObservation(e.descriptor, e.target, *observation); err != nil {
 				return err
 			}
 		case SourceChangeRemove:
@@ -295,7 +453,7 @@ func (e *controllerSourceEmitter[T]) Changes(ctx context.Context, changes []Sour
 			return NewError("PROVIDER_ERROR", "invalid source change")
 		}
 	}
-	return e.emitter.Changes(ctx, changes, coverage)
+	return e.emitter.Changes(ctx, admitted, coverage)
 }
 func (e *controllerSourceEmitter[T]) Reset(ctx context.Context, reason, message string) error {
 	if err := e.fence(ctx); err != nil {

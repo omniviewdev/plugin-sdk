@@ -45,6 +45,7 @@ type sourceEmitter struct {
 	stalled          chan struct{}
 	sequence         uint64
 	ended, terminal  bool
+	derivedDropped   bool
 }
 
 func sourceAdmission(ctx context.Context, p resourcev2.Provider, r resourcev2.SourceOpenRequest) (resourcev2.ResourceType, error) {
@@ -274,32 +275,76 @@ func (e *sourceEmitter) send(ctx context.Context, f resourcev2.SourceFrame) erro
 	}
 	f.SessionID, f.Generation, f.Sequence = e.request.SessionID, e.request.Generation, e.sequence+1
 	if f.Changes != nil {
+		if !announcesDerivedFacts(e.ctx) {
+			changes := *f.Changes
+			changes.Changes = changesWithoutDerived(changes.Changes)
+			f.Changes = &changes
+		} else if admitted, dropped := e.admitChangesDerived(ctx, f.Changes.Changes); dropped {
+			changes := *f.Changes
+			changes.Changes = admitted
+			f.Changes = &changes
+		}
+	}
+	p, err := e.encodeFrame(f)
+	if err != nil && f.Changes != nil && changesCarryDerived(f.Changes.Changes) {
+		changes := *f.Changes
+		changes.Changes = changesWithoutDerived(changes.Changes)
+		base := f
+		base.Changes = &changes
+		if encoded, baseErr := e.encodeFrame(base); baseErr == nil {
+			// Derived facts never fail a source: send the changes without them.
+			e.logDerivedDrop(ctx, err)
+			f, p, err = base, encoded, nil
+		}
+	}
+	if err != nil {
+		return err
+	}
+	return e.sendEncoded(f, p)
+}
+
+// encodeFrame encodes f, holding a changes frame to the session's frame byte
+// and wire budgets.
+func (e *sourceEmitter) encodeFrame(f resourcev2.SourceFrame) (*resourcepb.SourceFrame, error) {
+	if f.Changes != nil {
 		size, err := resourcev2.SourceChangesWireSize(*f.Changes)
 		if err != nil {
 			if resourcev2.ErrorCode(err) == "RESOURCE_LIMIT" {
-				return limited("source changes exceed frame limit")
+				return nil, limited("source changes exceed frame limit")
 			}
-			return resourcev2.NewError("PROVIDER_ERROR", "invalid source frame")
+			return nil, resourcev2.NewError("PROVIDER_ERROR", "invalid source frame")
 		}
 		header := &resourcepb.SourceFrame{Version: resourcev2.WireVersion, SessionId: f.SessionID, Generation: f.Generation, Sequence: f.Sequence}
 		if proto.Size(header)+protowire.SizeTag(8)+protowire.SizeBytes(size) > int(e.request.Limits.MaxFrameBytes) {
-			return limited("source changes exceed frame limit")
+			return nil, limited("source changes exceed frame limit")
 		}
 	}
 	p, err := resourcev2.ToProtoSourceFrame(f)
 	if err != nil {
 		if f.Changes != nil && resourcev2.ErrorCode(err) == "RESOURCE_LIMIT" {
-			return limited("source changes exceed frame limit")
+			return nil, limited("source changes exceed frame limit")
 		}
-		return resourcev2.NewError("PROVIDER_ERROR", "invalid source frame")
+		return nil, resourcev2.NewError("PROVIDER_ERROR", "invalid source frame")
 	}
 	if f.Changes != nil {
 		nodes, fields := protoWireCost(p.ProtoReflect())
 		if nodes > MaxNodes || fields > MaxFields {
-			return limited("source changes exceed frame limit")
+			return nil, limited("source changes exceed frame limit")
 		}
 	}
-	return e.sendEncoded(f, p)
+	return p, nil
+}
+
+// logDerivedDrop logs derived facts dropped so an observation still flows: a
+// warning for the session's first drop, debug after.
+func (e *sourceEmitter) logDerivedDrop(ctx context.Context, err error) {
+	fields := []any{"source_id", e.request.SessionID, "resource_type", e.descriptor.Type, "error_code", resourcev2.ErrorCode(err), "reason", err.Error()}
+	if e.derivedDropped {
+		logging.Default().Debugw(ctx, "provider derived facts dropped", fields...)
+		return
+	}
+	e.derivedDropped = true
+	logging.Default().Warnw(ctx, "provider derived facts dropped", fields...)
 }
 
 func (e *sourceEmitter) sendEncoded(f resourcev2.SourceFrame, p *resourcepb.SourceFrame) error {
@@ -368,6 +413,12 @@ func (e *sourceEmitter) Snapshot(ctx context.Context, observations []resourcev2.
 	if err := e.begin(ctx); err != nil {
 		return err
 	}
+	owned := false
+	if !announcesDerivedFacts(e.ctx) {
+		observations = observationsWithoutDerived(observations)
+	} else {
+		observations, owned = e.admitDerived(ctx, observations)
+	}
 	for len(observations) > 0 {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -384,7 +435,18 @@ func (e *sourceEmitter) Snapshot(ctx context.Context, observations []resourcev2.
 		snapshot := &resourcepb.SourceSnapshot{}
 		payloadSize := 0
 		for len(snapshot.Observations) < len(observations) && len(snapshot.Observations) < int(e.request.Limits.MaxBatchItems) {
-			itemSize, err := resourcev2.SourceObservationWireSize(observations[len(snapshot.Observations)])
+			i := len(snapshot.Observations)
+			itemSize, err := resourcev2.SourceObservationWireSize(observations[i])
+			if err != nil && observations[i].Derived != nil {
+				base := observations[i]
+				base.Derived = nil
+				if _, baseErr := resourcev2.SourceObservationWireSize(base); baseErr == nil {
+					// Derived facts never fail a source: send the observation without them.
+					e.logDerivedDrop(ctx, err)
+					observations, owned = withoutDerivedAt(observations, i, owned)
+					continue
+				}
+			}
 			if err != nil {
 				if resourcev2.ErrorCode(err) == "RESOURCE_LIMIT" {
 					return limited("source observation exceeds frame limit")
@@ -413,7 +475,13 @@ func (e *sourceEmitter) Snapshot(ctx context.Context, observations []resourcev2.
 		}
 		n := len(snapshot.Observations)
 		if n == 0 {
-			return limited("source observation exceeds frame limit")
+			if observations[0].Derived == nil {
+				return limited("source observation exceeds frame limit")
+			}
+			// Derived facts never fail a source: send the observation without them.
+			e.logDerivedDrop(ctx, limited("source observation exceeds frame limit"))
+			observations, owned = withoutDerivedAt(observations, 0, owned)
+			continue
 		}
 		f.Snapshot = &resourcev2.SourceSnapshot{Observations: observations[:n]}
 		p.Payload = &resourcepb.SourceFrame_Snapshot{Snapshot: snapshot}

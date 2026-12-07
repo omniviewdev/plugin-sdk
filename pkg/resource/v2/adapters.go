@@ -147,6 +147,8 @@ func toResourceType(v ResourceType) *resourcepb.ResourceType {
 		QueryDimensions:       make([]*resourcepb.Dimension, len(v.QueryDimensions)),
 		Representations:       make([]*resourcepb.Representation, len(v.Representations)),
 		Capabilities:          make([]*resourcepb.Capability, len(v.Capabilities)),
+		Facts:                 toFactFields(v.Facts),
+		Links:                 copyLinkRelations(v.Links),
 	}
 	if len(v.NativeQueries) > 0 {
 		p.NativeQueries = make([]*resourcepb.NativeQueryDescriptor, len(v.NativeQueries))
@@ -236,13 +238,17 @@ func toCount(v Count) *resourcepb.Count {
 }
 
 func toRecord(v Record) *resourcepb.Record {
-	return &resourcepb.Record{
+	p := &resourcepb.Record{
 		Reference:      toResourceReference(v.Reference),
 		Body:           toValue(v.Body),
 		Representation: toRepresentation(v.Representation),
 		Coverage:       toCoverage(v.Coverage),
 		SourceRevision: copyToken(v.SourceRevision),
 	}
+	if v.Derived != nil {
+		p.Derived = toDerivedFacts(*v.Derived)
+	}
+	return p
 }
 
 func toSourcePage(v SourcePage) *resourcepb.SourcePage {
@@ -445,6 +451,8 @@ func (d *adapterDecoder) resourceType(p *resourcepb.ResourceType) ResourceType {
 		QueryDimensions:       make([]Dimension, len(p.QueryDimensions)),
 		Representations:       make([]Representation, len(p.Representations)),
 		Capabilities:          make([]Capability, len(p.Capabilities)),
+		Facts:                 d.factFields(p.Facts),
+		Links:                 copyLinkRelations(p.Links),
 	}
 	if len(p.NativeQueries) > 0 {
 		v.NativeQueries = make([]NativeQueryDescriptor, len(p.NativeQueries))
@@ -570,13 +578,15 @@ func (d *adapterDecoder) record(p *resourcepb.Record) Record {
 		d.fail("missing record")
 		return Record{}
 	}
-	return Record{
+	v := Record{
 		Reference:      d.reference(p.Reference),
 		Body:           d.value(p.Body),
 		Representation: d.representation(p.Representation),
 		Coverage:       d.coverage(p.Coverage),
 		SourceRevision: copyToken(p.SourceRevision),
 	}
+	v.Derived = decodeDerivedFacts(p.GetDerived())
+	return v
 }
 
 func (d *adapterDecoder) page(p *resourcepb.SourcePage) SourcePage {

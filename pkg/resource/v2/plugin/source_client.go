@@ -149,7 +149,7 @@ func (c *Client) OpenSourceStream(ctx context.Context, r resourcev2.SourceOpenRe
 		}
 		return nil, err
 	}
-	streamCtx, err := outgoingSession(ctx)
+	streamCtx, err := outgoingSession(announceFeatureExtensions(ctx))
 	if err != nil {
 		return nil, err
 	}

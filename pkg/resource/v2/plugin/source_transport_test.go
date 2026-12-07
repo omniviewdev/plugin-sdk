@@ -35,6 +35,8 @@ type transportSourceProvider struct {
 	capabilities    []resourcev2.Capability
 	features        *resourcev2.FeatureSet
 	noSourceUpdates bool
+	facts           []resourcev2.FactField
+	links           []string
 }
 
 func (p *transportSourceProvider) Features(context.Context) (resourcev2.FeatureSet, error) {
@@ -54,6 +56,7 @@ func (p *transportSourceProvider) Catalog(ctx context.Context, r resourcev2.Cata
 		c.Types[0].QueryDimensions = []resourcev2.Dimension{{Name: "region"}}
 		c.Types[0].Capabilities = p.capabilities
 	}
+	c.Types[0].Facts, c.Types[0].Links = p.facts, p.links
 	if err != nil {
 		return resourcev2.Catalog{}, err
 	}

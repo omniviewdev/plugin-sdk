@@ -977,6 +977,9 @@ func validateResourceType(t *ResourceType) error {
 	if err := validateNativeQueryDescriptors(t.NativeQueries); err != nil {
 		return err
 	}
+	if err := validateDerivedSchema(t); err != nil {
+		return err
+	}
 	hasSourceUpdates := false
 	for _, capability := range t.Capabilities {
 		if err := validateCapability(capability); err != nil {
@@ -1146,6 +1149,11 @@ func ValidateRecord(r Record) error {
 	}
 	if err := validateCoverage(r.Coverage); err != nil {
 		return err
+	}
+	if r.Derived != nil {
+		if err := validateDerivedFacts(*r.Derived); err != nil {
+			return err
+		}
 	}
 	return token(r.SourceRevision)
 }
@@ -1401,7 +1409,7 @@ func recordWireSize(r Record) int {
 	) + stringFieldSize(
 		r.Representation.Revision,
 	)
-	return messageFieldSize(
+	size := messageFieldSize(
 		referenceWireSize(r.Reference),
 	) + messageFieldSize(
 		valueWireSize(r.Body),
@@ -1412,6 +1420,10 @@ func recordWireSize(r Record) int {
 	) + optionalStringFieldSize(
 		r.SourceRevision,
 	)
+	if r.Derived != nil {
+		size += messageFieldSize(DerivedWireSize(*r.Derived))
+	}
+	return size
 }
 
 // RecordWireSize reports exact protobuf Record bytes without building a second

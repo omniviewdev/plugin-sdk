@@ -146,6 +146,11 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 		return nil, rpcErrorContext(ctx, "call", s.classify(err))
 	}
 	out.Version = resourcev2.WireVersion
+	if !announcesDerivedFacts(ctx) {
+		withoutDerivedFacts(out)
+	} else {
+		fitDerivedFacts(ctx, out)
+	}
 	if err = responseError(out, nil); err != nil {
 		return nil, rpcError(err)
 	}
@@ -266,7 +271,7 @@ func finiteServerOperation[P, I, O any](
 	if err != nil {
 		return nil, err
 	}
-	if err = resourcev2.ValidateOperationResult(in, value, descriptor); err != nil {
+	if value, err = resourcev2.AdmitOperationResult(ctx, in, value, descriptor); err != nil {
 		return nil, err
 	}
 	if _, ok := any(in).(resourcev2.ActionRequest); ok {
