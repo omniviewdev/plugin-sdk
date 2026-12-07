@@ -7,6 +7,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 	grpcproto "google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protodesc"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
+	"google.golang.org/protobuf/types/dynamicpb"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/settings"
 	settingspb "github.com/omniviewdev/plugin-sdk/proto/v1/settings"
@@ -40,12 +44,51 @@ func TestEffectsRoundTripAndLegacyMetadataDeclaresNone(t *testing.T) {
 	require.NoError(t, grpcproto.Unmarshal(encoded, decoded))
 	require.Empty(t, settings.FromProtoSetting(decoded).Effects)
 
-	// What a current plugin sends to a host that does not know the field: an unknown field it skips, intact.
-	full, err := grpcproto.Marshal(wire)
+}
+
+// previousDescriptor is the settings messages as a peer built before this change knows them: no Setting.effects and no
+// SettingsValues.baseline.
+func previousDescriptor(t *testing.T, message string) protoreflect.MessageDescriptor {
+	t.Helper()
+	file := protodesc.ToFileDescriptorProto(settingspb.File_proto_v1_settings_settings_proto)
+	for _, m := range file.MessageType {
+		kept := m.Field[:0]
+		for _, f := range m.Field {
+			if (m.GetName() == "Setting" && f.GetName() == "effects") || (m.GetName() == "SettingsValues" && f.GetName() == "baseline") {
+				continue
+			}
+			kept = append(kept, f)
+		}
+		m.Field = kept
+	}
+	old, err := protodesc.NewFile(file, protoregistry.GlobalFiles)
 	require.NoError(t, err)
-	var unknown = &settingspb.Setting{}
-	require.NoError(t, grpcproto.Unmarshal(full, unknown))
-	require.Equal(t, wire.GetId(), unknown.GetId())
+	found := old.Messages().ByName(protoreflect.Name(message))
+	require.NotNil(t, found)
+	return found
+}
+
+// A peer from before the change decodes what a current peer sends, keeps the new fields as unknown ones and sends them on intact.
+func TestPreviousPeerSkipsTheNewFieldsAndKeepsThem(t *testing.T) {
+	setting := settings.ToProtoSetting(base.Setting{ID: "paths", Type: base.Text, Default: []string{"a"}, Effects: []base.Effect{base.EffectConnectionDiscovery}})
+	encoded, err := grpcproto.Marshal(setting)
+	require.NoError(t, err)
+	old := dynamicpb.NewMessage(previousDescriptor(t, "Setting"))
+	require.NoError(t, grpcproto.Unmarshal(encoded, old))
+	require.Equal(t, "paths", old.Get(old.Descriptor().Fields().ByName("id")).String())
+	require.NotEmpty(t, old.GetUnknown(), "effects (14) is carried as an unknown field")
+	again, err := grpcproto.Marshal(old)
+	require.NoError(t, err)
+	roundTrip := &settingspb.Setting{}
+	require.NoError(t, grpcproto.Unmarshal(again, roundTrip))
+	require.Equal(t, []string{"connections.discovery"}, roundTrip.GetEffects())
+
+	values := &settingspb.SettingsValues{Baseline: true}
+	encodedValues, err := grpcproto.Marshal(values)
+	require.NoError(t, err)
+	oldValues := dynamicpb.NewMessage(previousDescriptor(t, "SettingsValues"))
+	require.NoError(t, grpcproto.Unmarshal(encodedValues, oldValues))
+	require.NotEmpty(t, oldValues.GetUnknown(), "baseline (3) is carried as an unknown field")
 }
 
 type told struct {
@@ -74,7 +117,7 @@ func reactiveFixture(t *testing.T) (*settings.Client, settingspb.SettingsPluginC
 			"theme": {ID: "theme", Type: base.Text, Default: "light"},
 		}}},
 	})
-	t.Cleanup(func() { provider.(interface{ Close() }).Close() })
+	t.Cleanup(func() { _ = provider.(interface{ Close() error }).Close() })
 	recorder := &told{}
 	cancel := provider.Subscribe(base.Keys("paths"), recorder.record)
 	t.Cleanup(cancel)

@@ -24,7 +24,7 @@ func newTestProvider(t *testing.T, declared ...settings.Setting) settings.Provid
 		PluginID:       "test",
 		PluginSettings: []settings.Category{{ID: "plugin", Settings: byID}},
 	})
-	t.Cleanup(func() { p.(interface{ Close() }).Close() })
+	t.Cleanup(func() { _ = p.(interface{ Close() error }).Close() })
 	return p
 }
 
@@ -167,7 +167,7 @@ func TestEveryDeliveryIsOrdered(t *testing.T) {
 	t.Cleanup(n.Close)
 	var mu sync.Mutex
 	last := 0
-	var concurrent, overlap atomic.Int32
+	var concurrent, overlap, disordered atomic.Int32
 	n.Subscribe(settings.AnyKey(), func(_ context.Context, set settings.ChangeSet) {
 		if concurrent.Add(1) > 1 {
 			overlap.Add(1)
@@ -176,7 +176,9 @@ func TestEveryDeliveryIsOrdered(t *testing.T) {
 		change, _ := set.Get("k")
 		mu.Lock()
 		defer mu.Unlock()
-		require.Greater(t, change.New.(int), last, "a later value never arrives before an earlier one")
+		if change.New.(int) <= last {
+			disordered.Add(1)
+		}
 		last = change.New.(int)
 	})
 	for i := 1; i <= 200; i++ {
@@ -187,6 +189,7 @@ func TestEveryDeliveryIsOrdered(t *testing.T) {
 	defer mu.Unlock()
 	require.Equal(t, 200, last, "the last value is never lost")
 	require.Zero(t, overlap.Load())
+	require.Zero(t, disordered.Load(), "a later value never arrives before an earlier one")
 }
 
 func TestCloseWaitsForHandlerAndNothingRunsAfter(t *testing.T) {
@@ -253,4 +256,39 @@ func TestResetSettingTellsSubscribers(t *testing.T) {
 	require.Len(t, *got, 1)
 	change, _ := (*got)[0].Get("theme")
 	require.Equal(t, settings.Change{Old: "dark", New: "light"}, change)
+}
+
+// Commits race on the provider; whatever order they apply in, the subscriber ends on the value the provider holds.
+func TestConcurrentCommitsNeverLoseTheFinalValue(t *testing.T) {
+	for round := 0; round < 400; round++ {
+		p := settings.NewProvider(settings.ProviderOpts{
+			PluginID:       "test",
+			PluginSettings: []settings.Category{{ID: "plugin", Settings: map[string]settings.Setting{"n": {ID: "n", Type: settings.Integer, Default: 0}}}},
+		})
+		var mu sync.Mutex
+		var seen any
+		cancel := p.Subscribe(settings.Keys("n"), func(_ context.Context, set settings.ChangeSet) {
+			change, _ := set.Get("n")
+			mu.Lock()
+			seen = change.New
+			mu.Unlock()
+		})
+		var wg sync.WaitGroup
+		for i := 1; i <= 16; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				_ = p.SetSetting("n", i)
+			}()
+		}
+		wg.Wait()
+		require.NoError(t, p.(interface{ Flush(context.Context) error }).Flush(t.Context()))
+		held, err := p.GetSettingValue("n")
+		require.NoError(t, err)
+		mu.Lock()
+		require.Equal(t, held, seen, "round %d: the subscriber's last value is the provider's", round)
+		mu.Unlock()
+		cancel()
+		p.(interface{ Close() error }).Close()
+	}
 }
