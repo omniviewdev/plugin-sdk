@@ -564,7 +564,7 @@ func TestScopeValuesWatchAgainstAPluginThatPredatesIt(t *testing.T) {
 	if err != nil || !features.Has(resourcev2.FeatureScopeValues) || features.Has(resourcev2.FeatureScopeValuesWatch) {
 		t.Fatalf("the plugin was not admitted as it is: %v, %v", features.Traits, err)
 	}
-	if got := awaitEvent(t, plugin.announced, "Features call"); !slices.Equal(got, []string{"scopeValuesWatch,derivedFacts"}) {
+	if got := awaitEvent(t, plugin.announced, "Features call"); !slices.Equal(got, []string{"scopeValuesWatch,derivedFacts,environmentIdentity"}) {
 		t.Fatalf("the host announced %v to the plugin", got)
 	}
 	err = c.WatchScopeValues(

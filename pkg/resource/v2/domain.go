@@ -217,7 +217,8 @@ type ResourceType struct {
 	// carry, such as LinkRelationController or LinkRelationMember.
 	Links []string `json:"links,omitempty"`
 	// Environment optionally declares fingerprints of the target behind this
-	// type, as evidence for history and correlation. It is never authority.
+	// type, as evidence for history and correlation. It is never authority. A
+	// plugin sends it only to a host that announced FeatureEnvironmentIdentity.
 	Environment []EnvironmentIdentity `json:"environment,omitempty"`
 }
 

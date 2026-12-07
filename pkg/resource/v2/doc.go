@@ -33,7 +33,8 @@
 // history and correlation, and SameEnvironment decides when two declarations
 // name one environment. They never replace authority, which stays the only
 // identity used for authorization, and equal values never permit sharing or
-// grant access.
+// grant access. A plugin sends them only to a host that announced
+// FeatureEnvironmentIdentity.
 //
 // CatalogRequest observes installed support by default. Refresh explicitly asks
 // for eligible discovery; schema acquisition is never catalog readiness work.

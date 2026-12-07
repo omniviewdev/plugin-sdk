@@ -1394,6 +1394,8 @@ type ResourceType struct {
 	Links []string     `protobuf:"bytes,14,rep,name=links,proto3" json:"links,omitempty"`
 	// Optional fingerprints of the target behind this type. They are evidence for
 	// history and correlation only; they never grant authority or permission.
+	// Sent only on calls that announce the environmentIdentity feature, so a
+	// receiver that predates the field never sees it.
 	Environment   []*EnvironmentIdentity `protobuf:"bytes,15,rep,name=environment,proto3" json:"environment,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

@@ -164,6 +164,8 @@ message ResourceType {
   repeated string links = 14;
   // Optional fingerprints of the target behind this type. They are evidence for
   // history and correlation only; they never grant authority or permission.
+  // Sent only on calls that announce the environmentIdentity feature, so a
+  // receiver that predates the field never sees it.
   repeated EnvironmentIdentity environment = 15;
 }
 

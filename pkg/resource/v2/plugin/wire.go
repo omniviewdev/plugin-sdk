@@ -78,6 +78,7 @@ type wireMessage struct {
 
 	records, relationshipTargets int
 	derived                      [3]int
+	environment                  int
 	sourceBatchLimit             int
 	source                       bool
 }
@@ -245,6 +246,12 @@ func (s *wireMessage) countRepeated(number protoreflect.FieldNumber) error {
 		s.relationshipTargets++
 		if s.relationshipTargets > resourcev2.MaxRelationshipTargets {
 			return limited("relationship target bindings exceed limit")
+		}
+	}
+	if s.descriptor.Name() == "ResourceType" && number == 15 {
+		s.environment++
+		if s.environment > resourcev2.MaxEnvironmentIdentities {
+			return limited("environment fingerprints exceed limit")
 		}
 	}
 	if limit, slot := derivedWireLimit(s.descriptor.Name(), number); limit != 0 {

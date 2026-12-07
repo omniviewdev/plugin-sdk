@@ -151,6 +151,9 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 	} else {
 		fitDerivedFacts(ctx, out)
 	}
+	if !announcesEnvironmentIdentity(ctx) {
+		withoutEnvironmentIdentity(out)
+	}
 	if err = responseError(out, nil); err != nil {
 		return nil, rpcError(err)
 	}
