@@ -126,11 +126,11 @@ func (s *pluginServer) Discover(ctx context.Context, r *pb.DiscoveryRequest) (*p
 		return nil, err
 	}
 	if len(candidates) > cw.MaxCandidates {
-		return nil, classError(codes.Internal)
+		return nil, classError(codes.DataLoss)
 	}
 	for _, c := range candidates {
 		if c.Metadata.Type != issuer.Produces {
-			return nil, classError(codes.Internal)
+			return nil, classError(codes.DataLoss)
 		}
 	}
 	return &pb.Candidates{Version: protocol.Version, Candidates: convertList(candidates, toCandidate)}, nil
@@ -303,7 +303,7 @@ func (s *pluginServer) observation(ctx context.Context, r *pb.LeaseOperation, re
 	}
 	at := timestamppb.New(v.ObservedAt)
 	if _, valid := observationTime(at); !valid {
-		return nil, classError(codes.Internal)
+		return nil, classError(codes.DataLoss)
 	}
 	return &pb.Observation{Version: protocol.Version, Outcome: string(v.Outcome), ObservedAt: at}, nil
 }

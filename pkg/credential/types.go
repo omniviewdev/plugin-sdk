@@ -281,9 +281,11 @@ type IssueResult interface {
 // proceeds as without it. Toward a host that negotiated it, at most 32 distinct
 // [ClaimOrigin] claims in canonical form (see [Origin]) are admitted: anything
 // else fails Issue or Renew with the DataLoss class and the lease is not
-// delivered. (A lease whose material breaks its schema, or which has already
-// expired, is refused with Internal.) The issuer never sees this failure: the
-// SDK raises it after the issuer returns, and no error value crosses to the host.
+// delivered. So does every other lease the SDK refuses to deliver (material which
+// breaks its schema, an expiry beyond the bound asked for, a lease which has
+// already expired); a panic, or an unclassified error, in the issuer's own code is Internal. The
+// issuer never sees this failure: the SDK raises it after the issuer returns,
+// and no error value crosses to the host.
 type IssuedLease struct {
 	protectedRendering
 	Material           Material `json:"-"`

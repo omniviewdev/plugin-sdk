@@ -552,19 +552,31 @@ func (s *pluginServer) safeDispatch(
 		return nil, serverError(err, issuer.GetRequires())
 	}
 	if lease, ok := out.(*pb.IssueResult); ok && !s.admitsLease(issuer, in, lease, pin.received) {
-		return nil, classError(codes.Internal)
+		return nil, classError(codes.DataLoss)
 	}
 	if pin.method != "" {
 		// Check the author's complete frame before detaching it, without
 		// serializing material merely to validate the Go projection.
 		if interceptedReplyAdmission(pin.method, out) != nil {
-			return nil, classError(codes.Internal)
+			return nil, refusedResult(pin.method == methodIssue || pin.method == methodRenew ||
+				pin.method == methodRevoke || pin.method == methodObserve)
 		}
 	} else if msg, ok := out.(proto.Message); !ok || !admitFrame(msg) {
-		return nil, classError(codes.Internal)
+		_, discovered := out.(*pb.Candidates)
+		return nil, refusedResult(discovered)
 	}
 	detachNativeReply(out)
 	return out, nil
+}
+
+// refusedResult is the class of a result the SDK refuses to deliver. An issuer's own result is never one
+// the host can get by asking again, so it is DataLoss, the class the host's SDK uses for an issued result
+// it refuses. Anything else here is a fault of the SDK, which stays Internal.
+func refusedResult(issuerResult bool) error {
+	if issuerResult {
+		return classError(codes.DataLoss)
+	}
+	return classError(codes.Internal)
 }
 
 // admitFrame checks locally built messages, never marshaling an oversized one.
