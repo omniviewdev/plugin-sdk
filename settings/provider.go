@@ -273,7 +273,7 @@ func (p *provider) Flush(ctx context.Context) error { return p.changes().Flush(c
 
 // Close ends every subscription and waits for the handlers that run to return. A provider keeps working
 // after it, without telling anyone.
-func (p *provider) Close() { p.changes().Close() }
+func (p *provider) Close() error { p.changes().Close(); return nil }
 
 // cancelableMutex serializes mutations without retaining canceled queued callers.
 // Its zero value is ready for use, including providers built directly in tests.
@@ -457,20 +457,18 @@ func (p *provider) CommitSettings(
 	if err := p.writeMu.lock(ctx); err != nil {
 		return CommitResult{}, err
 	}
-	var moved ChangeSet
 	result, changed, err := func() (CommitResult, map[string]struct{}, error) {
 		defer p.writeMu.Unlock() // so that a panicking validator or persist cannot wedge every later commit
-		var res CommitResult
-		var cats map[string]struct{}
-		var err error
-		res, cats, moved, err = p.commitSettings(ctx, values, persist)
-		return res, cats, err
+		res, cats, moved, commitErr := p.commitSettings(ctx, values, persist)
+		// Published before the next commit can apply, so subscribers see the changes in the order they happened.
+		// Publish never waits for a handler.
+		if commitErr == nil && !IsBaseline(ctx) {
+			p.changes().Publish(moved)
+		}
+		return res, cats, commitErr
 	}()
 	if err == nil {
 		p.notifyChangeHandlers(changed)
-		if !IsBaseline(ctx) {
-			p.changes().Publish(moved)
-		}
 	}
 	return result, err
 }
@@ -552,12 +550,11 @@ func (p *provider) ResetSetting(id string) error {
 	old := setting.Value
 	setting.ResetValue()
 	p.store[category].Settings[settingKey] = setting
-	reset := NewChangeSet(map[string]Change{p.changeID(category, settingKey): {Old: old, New: CloneValue(setting.Value)}})
+	p.changes().Publish(NewChangeSet(map[string]Change{p.changeID(category, settingKey): {Old: old, New: CloneValue(setting.Value)}}))
 	p.storeMu.Unlock()
 	p.writeMu.Unlock()
 
 	p.notifyChangeHandlers(map[string]struct{}{category: {}})
-	p.changes().Publish(reset)
 	return nil
 }
 
