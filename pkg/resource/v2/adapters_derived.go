@@ -14,7 +14,7 @@ func toFactFields(fields []FactField) []*resourcepb.FactField {
 	}
 	p := make([]*resourcepb.FactField, len(fields))
 	for i, f := range fields {
-		p[i] = &resourcepb.FactField{Name: f.Name, Kind: string(f.Kind), Description: f.Description}
+		p[i] = &resourcepb.FactField{Name: f.Name, Kind: string(f.Kind), Description: f.Description, Track: string(f.Track)}
 	}
 	return p
 }
@@ -33,7 +33,7 @@ func (d *adapterDecoder) factFields(p []*resourcepb.FactField) []FactField {
 			d.fail("missing fact field")
 			return nil
 		}
-		fields[i] = FactField{Name: f.GetName(), Kind: FactKind(f.GetKind()), Description: f.GetDescription()}
+		fields[i] = FactField{Name: f.GetName(), Kind: FactKind(f.GetKind()), Description: f.GetDescription(), Track: FactTrack(f.GetTrack())}
 	}
 	return fields
 }

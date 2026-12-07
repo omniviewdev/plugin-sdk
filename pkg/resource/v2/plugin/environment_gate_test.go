@@ -272,7 +272,7 @@ func TestAnAnnouncingHostReadsAPluginThatPredatesEnvironmentFingerprints(t *test
 		}
 	}
 	for range 2 { // the feature negotiation and the catalog
-		if announced := awaitEvent(t, plugin.announced, "call"); !slices.Equal(announced, []string{"scopeValuesWatch,derivedFacts,environmentIdentity"}) {
+		if announced := awaitEvent(t, plugin.announced, "call"); !slices.Equal(announced, []string{thisSDKAnnounces}) {
 			t.Fatalf("the host announced %v to the plugin", announced)
 		}
 	}

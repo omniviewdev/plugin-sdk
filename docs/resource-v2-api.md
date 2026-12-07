@@ -16,6 +16,7 @@ Use this page to find interfaces, request fields, capabilities, values, and erro
 | Build exact bodies | `Value`, `JSONToValue`, `ValueFromNative`, `NativeFromValue`, `TimestampValue` | [value_json.go](../pkg/resource/v2/value_json.go), [domain.go](../pkg/resource/v2/domain.go) |
 | Classify failures | `ResourceOperationError`, `NewError`, `ErrorClassifier`, `ErrorCode` | [errors.go](../pkg/resource/v2/errors.go) |
 | Add metadata or streams | Optional ancillary and update interfaces | [Optional extensions](#optional-extensions) |
+| Declare what history may record | `ResourceType.History`, `FactField.Track`, `HistoryPolicy.LabelDisposition` | [History declarations](#history-declarations), [history.go](../pkg/resource/v2/history.go) |
 | Register plugin process | `sdk.RegisterResourcePlugin` | [Runnable quickstart](quickstart.md) |
 | Add exec, logs, metrics, forwarding, tools, or commands | SDK capability registration | [SDK capabilities](capabilities.md) |
 
@@ -169,6 +170,68 @@ Never derive a fingerprint from a local path, a profile or connection name, an e
 Equal durable identities are correlation evidence only. They never permit sharing a body, cache, grant or projection between routes, and they never grant access: a reader may see history for an (environment, type, scope) population only if the reader's own current route is permitted to read that type and scope now. An open source session keeps one environment for its whole life: `EnvironmentContinuous` is true while a declaration gains, loses or changes fingerprints but still refers to the same environment, and a session whose declaration stops being continuous is retired like one whose `NativeAuthorityHint` changed.
 
 `environment` is an optional repeated protobuf field (15) of `ResourceType`; `WireVersion` is unchanged. It travels under the announced extension feature `environmentIdentity` (`FeatureEnvironmentIdentity`): `Client` announces it on every call with the other extension features it understands, and a plugin sends the field only on a call that announced it. A host built on an SDK that has no such field never announces it, so it never receives a field its strict unknown-field admission would refuse, and a plugin built on such an SDK declares none and ignores the announcement. Host and plugin can be upgraded in either order; a type has a durable identity once both have the field. A plugin still fences its own source sessions on the continuity of the declaration, whatever a host announced.
+
+### History declarations
+
+A host can keep the history of what it observes: the identity, relationships and timestamps of each object, and its labels and declared facts as they change. It never records a record's body, and nothing below licenses it to. The user is not asked what is safe to record. You declare it once, in the catalog, and every host applies it the same way; declare nothing and the defaults apply.
+
+| You declare | On | The host then | When undeclared |
+| --- | --- | --- | --- |
+| `Sensitive` | `ResourceType.History` | Records the type's identity, relationships and timestamps, and no label and no fact | The type is not sensitive |
+| `WithholdLabelValues` | `ResourceType.History` | Records the key and not the value of each label whose key matches a pattern | No pattern; the built-in guard below still applies |
+| `Track` | `FactField` | Records the fact as every change (`changes`), as its latest value only (`latest`) or not at all (`none`) | `latest` |
+
+```go
+secrets.History = &resourcev2.HistoryPolicy{Sensitive: true}
+pods.History = &resourcev2.HistoryPolicy{WithholdLabelValues: []string{"owner", "example.com/contact-*"}}
+pods.Facts = []resourcev2.FactField{
+	{Name: "phase", Kind: resourcev2.FactKindString, Track: resourcev2.FactTrackChanges},
+	{Name: "restarts", Kind: resourcev2.FactKindNumber},                                   // latest, the default
+	{Name: "chartIcon", Kind: resourcev2.FactKindString, Track: resourcev2.FactTrackNone}, // shown, never kept
+}
+```
+
+**Sensitivity.** Declare `Sensitive` on a type that holds credentials, secret material or arbitrary user configuration, such as Kubernetes Secrets and ConfigMaps. Its relationships stay history, because who uses a Secret is not secret, and what it holds is never recorded. An undeclared type is not sensitive, and that is safe: a host records an attribute of a type only from a fact the plugin declared (it wrote an extractor to emit it), records no body, and withholds a label that looks like a credential. What is left is what the plugin itself publishes as a fact or a label, which `Sensitive`, `FactTrackNone` and `WithholdLabelValues` are for.
+
+**Labels.** Labels carry what selectors match on, so a host records label values by default and the plugin withholds. The alternative, recording values only for keys on an allow-list, leaves history with keys alone unless a plugin lists every key its objects use, which an open key space cannot (Kubernetes `app`, `tier`, `pod-template-hash`, `app.kubernetes.io/*`, and any key a user invents). The cost of the default is a credential in a label, which the built-in guard and the plugin's patterns exist for. `HistoryPolicy.LabelDisposition(key, value)` is the one rule every host applies, a pure function that allocates nothing:
+
+| Result | The host records | When |
+| --- | --- | --- |
+| `LabelDrop` | Nothing of the label | The type is sensitive, or the key is empty, longer than `MaxHistoryLabelKeyBytes`, not valid UTF-8 or holds a control character |
+| `LabelKeyOnly` | The key, not the value | The key matches `WithholdLabelValues` or names a credential (`password`, `secret`, `token`, `api-key` and the like); or the value is longer than `MaxHistoryLabelValueBytes`, is not printable UTF-8, or looks like a credential: a well-known token prefix, an AWS access key ID, a JSON Web Token, PEM armor, a `bearer` credential, a URL with credentials, or `password=`-style assignments |
+| `LabelRecord` | The key and the value | Anything else |
+
+A pattern in `WithholdLabelValues` is a label key, prefix included, written exactly (`owner`), with a trailing `*` (`example.com/*`), a leading `*` (`*-hash`) or both (`*token*`), or `*` alone for every key. ASCII letters match in either case, and there is no other syntax: no regular expression and no `*` inside a pattern, so no label value is ever matched against a pattern a stranger wrote. A plugin may declare at most `MaxHistoryLabelPatterns` patterns of at most `MaxHistoryPatternBytes` bytes. Patterns add to the guard and never relax it. The guard is a safety net for the accident of a credential in a label, not a promise: no heuristic finds every one, and the declaration is the control.
+
+**Facts.** Declare in `FactField.Track` what is worth keeping of each fact, wherever it appears (on the object, its parts and its links):
+
+| `Track` | The host | Use it for |
+| --- | --- | --- |
+| `changes` | Records every change of the value with its time, so history shows the value at any moment | A fact that changes a few times in an object's life and whose changes people look for: a phase, an image, a desired replica count, a chart version |
+| `latest` (default) | Keeps the latest value only, in place; a change does not start a new version of the object, and a version that ends for another reason keeps the last value it saw | A counter or gauge that moves often and is useful as last known context, such as a restart count. It cannot flood history, which is why it is the default |
+| `none` | Records nothing | A fact that is only shown (an icon URL), never changes (it restates the type) or is too volatile or large to keep |
+
+`FactField.Tracking` resolves the default, and `ResourceType.FactTracking(name)` also applies the type's sensitivity and answers `none` for a fact the type does not declare, so every host reads the declarations alike:
+
+```go
+policy := descriptor.History // nil when undeclared; the methods accept it
+for key, value := range observation.Metadata.Labels {
+	switch policy.LabelDisposition(key, value) {
+	case resourcev2.LabelRecord: // record the key and the value
+	case resourcev2.LabelKeyOnly: // record the key
+	} // LabelDrop: record nothing
+}
+for name, value := range observation.Derived.Facts {
+	switch descriptor.FactTracking(name) {
+	case resourcev2.FactTrackChanges: // record each change
+	case resourcev2.FactTrackLatest: // update the value in place
+	} // FactTrackNone: record nothing
+}
+```
+
+A plugin that declares nothing, or is built on an SDK without these fields, gets the defaults: no type is sensitive, every fact is `latest`, and the guard judges every label. A host applies the declaration it read last from the next observation on; one that becomes stricter should also remove what the host recorded under the looser one. Changing a declaration never changes a source session's contract, so it resets nothing.
+
+`history` is an optional message field (16) of `ResourceType` and `track` an optional string field (4) of `FactField`; `WireVersion` is unchanged. They travel under the announced extension feature `historyDeclarations` (`FeatureHistoryDeclarations`), independent of `derivedFacts` and `environmentIdentity`: `Client` announces it on every call with the other extension features it understands, and a plugin sends the fields only on a call that announced it. A host built on an SDK that has no such fields never announces it, so it never receives a field its strict unknown-field admission would refuse, whatever else it announced, and a plugin built on such an SDK declares none and ignores the announcement. Host and plugin can be upgraded in either order; a type is recorded under its declarations once both have the fields.
 
 ### Scope lookup
 
