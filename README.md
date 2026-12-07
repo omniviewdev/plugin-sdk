@@ -456,6 +456,60 @@ with `GOWORK=off GOFLAGS= GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.or
 Consumers must pin the new version, update `go.sum`, and pass their own checks
 without a local SDK replacement before their releases are published.
 
+### v0.31.0 credential additions
+
+`v0.31.0` extends the credential wire (`omniview.sdk.credential.v1`, version `1`) with five features. Each
+is negotiated by name and refused by a peer that did not agree to it, so an unupgraded host or plugin is
+never sent a new field: `credential.target.v1` (a consumer reports the target it sends a credential to),
+`credential.audience.v1` (an issuer names the audience of an issued lease), `credential.parameters.v1`
+(an issuer declares non-secret parameters which a host sets for an issuance),
+`credential.lease-inputs.v1` (`Revoke` and `Observe` take declared inputs) and
+`credential.aws-credentials.v1` (the canonical `core.aws-credentials/v1` type). The issuer ID `stored`
+is reserved. The added fields are `SourceRequest.target` (3), `Issued.target` (7), `Issuer.parameters` (9)
+and `IssueRequest.parameters` (11); the other two features add no field. Toward a host which does not
+offer them, a `v0.31.0` plugin whose declarations need none of them (no issuer parameters, no AWS
+type) is wire-identical to `v0.30.0`; one whose declarations do is not described to that host and
+fails `Declarations` with `FailedPrecondition`. See
+[Extending version 1](docs/credentials-proposal.md#extending-version-1).
+
+The target a consumer reports and the audience an issuer names carry claims of one kind, `origin`, whose
+value is `scheme://host:port` in canonical form: lowercase, an international host name in its ASCII form,
+the port always written, and no user information, path, query or fragment. `credential.Origin` builds it;
+both peers refuse any other kind or spelling once the feature is negotiated, so a host compares claims byte
+for byte. A claim is public: never put a secret in one. Toward a host which did not negotiate the audience
+it is dropped, whatever it holds; toward one that did, an audience the peers do not admit fails `Issue` or
+`Renew`, and the host receives the `DataLoss` class (no error value crosses to it). See
+[Claims and origins](docs/credentials-proposal.md#claims-and-origins).
+
+Two Go API changes stop code from compiling:
+
+- `credential.HostService.Get` and `Watch` take a third argument, `target []credential.Claim`: the
+  consumer's own report of where it sends the credential. It is nil when the consumer reports none, for an
+  issuer input and when the bind did not negotiate the feature, and it is a statement, not a grant. Every
+  implementation of `HostService`, test doubles included, stops satisfying the interface until it adds the
+  parameter; a host which ignores the value behaves as before.
+
+  ```go
+  func (h *host) Get(ctx context.Context, sourceRef []byte, target []credential.Claim) (credential.Lease, error)
+  func (h *host) Watch(ctx context.Context, sourceRef []byte, target []credential.Claim) (credential.Replacement, credential.ReplacementStream, error)
+  ```
+
+- `credential.SourceFor` is variadic: `SourceFor(ctx, slot string, opts ...SourceOption)`. Every call
+  compiles unchanged. What breaks is a function value of the old type: assigning `credential.SourceFor` to a
+  variable, field or parameter of type `func(context.Context, string) (credential.Source, error)`. Wrap it,
+  `func(ctx context.Context, slot string) (credential.Source, error) { return credential.SourceFor(ctx, slot) }`,
+  or change the type.
+
+Adding fields to `Issuer`, `IssuerDeclaration`, `IssueRequest`, `IssuedLease` and `credentialtest.Attempt`
+also breaks unkeyed struct literals of them; name the fields. Everything else is additive.
+
+A plugin built on `v0.30.0` which declares an issuer named `stored` is refused by a host built on `v0.31.0`
+(`DataLoss` at `Declarations`): rename the issuer before the host adopts this release.
+
+`credentialtest.Mount` offers every extension by default. `WithoutFeatures` withholds some of them; naming
+all five mounts a host which offers none, to test a plugin against an older host. It also gains
+`Harness.ReportedTargets`, `PinTarget`, `Audience` and `Attempt.Parameters`.
+
 ### v0.20.0 coordinated resource release
 
 The `v0.20.0` tag targets Omniview `v0.36.0` and rebuilt resource plugins,

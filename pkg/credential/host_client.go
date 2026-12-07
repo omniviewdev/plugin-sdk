@@ -30,6 +30,7 @@ import (
 type sourceCursor struct {
 	slot           *pb.Slot
 	ref            []byte
+	target         []*pb.Claim // What the consumer reports it sends this credential to; immutable once set.
 	sharedRevision *sourceProgress
 	revision       sourceProgress
 }
@@ -117,8 +118,9 @@ type hostClient struct {
 	manager    *Manager
 	clock      timeutil.Clock
 	auth       credentials.PerRPCCredentials
-	generation *bindGeneration // Immutable identity of this callback client.
-	refs       receiverRefs    // Shared by all installed attachments and issuer attempts on this bind.
+	generation *bindGeneration    // Immutable identity of this callback client.
+	refs       receiverRefs       // Shared by all installed attachments and issuer attempts on this bind.
+	agreed     []protocol.Feature // Set before the client is published; none beyond the first release by default.
 }
 
 func newHostClient(
@@ -126,6 +128,17 @@ func newHostClient(
 	generation *bindGeneration,
 ) *hostClient {
 	return &hostClient{conn: conn, manager: manager, clock: clock, auth: auth, generation: generation}
+}
+
+// sourceRequest is the request for one source call. The consumer's target is sent
+// only to a host that negotiated credential.target.v1; any other host is never
+// sent a field it cannot read, and the call proceeds as without a target.
+func (h *hostClient) sourceRequest(c *sourceCursor) *pb.SourceRequest {
+	r := c.request()
+	if len(c.target) != 0 && slices.Contains(h.agreed, protocol.FeatureTarget) {
+		r.Target = c.target
+	}
+	return r
 }
 
 // Use the actual subchannel's bind credential on every call, including
@@ -320,7 +333,8 @@ func (h *hostClient) getLease(
 	var keys leaseHandleKeys
 	p := c.progress()
 	candidate := leasePublication{host: h}
-	err := h.unary(ctx, pb.CredentialHost_Get_FullMethodName, c.request(), &reply, []*pb.Slot{c.slot}, d, func() error {
+	request := h.sourceRequest(c)
+	err := h.unary(ctx, pb.CredentialHost_Get_FullMethodName, request, &reply, []*pb.Slot{c.slot}, d, func() error {
 		var err error
 		lease, err = h.acceptLease(c, &reply, h.clock.Now(), &keys)
 		if err != nil {
@@ -444,7 +458,7 @@ func (h *hostClient) openWatch(
 	ctx context.Context, c *sourceCursor, d callbackHandoff,
 ) (ReplacementStream, error) {
 	call, span := startClientTrace(withoutSourceDeadline{ctx}, pb.CredentialHost_Watch_FullMethodName)
-	req := c.request()
+	req := h.sourceRequest(c)
 	fail := func(err error) (ReplacementStream, error) {
 		d.settle()
 		err = d.check(err)

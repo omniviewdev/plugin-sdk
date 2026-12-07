@@ -133,7 +133,7 @@ func issuedWireAdmission(r *pb.IssueResult) error {
 			return err
 		}
 		issued := &pb.Issued{Material: m, Expiry: i.GetExpiry(), RenewAfter: i.GetRenewAfter(),
-			Renewable: i.GetRenewable(), MaxTtl: i.GetMaxTtl()}
+			Renewable: i.GetRenewable(), MaxTtl: i.GetMaxTtl(), Target: i.GetTarget()}
 		if len(i.GetIssuerPrivateState()) != 0 {
 			issued.IssuerPrivateState = []byte{0}
 		}

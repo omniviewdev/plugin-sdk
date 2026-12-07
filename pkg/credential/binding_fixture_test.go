@@ -27,7 +27,7 @@ import (
 // tests install their own HostService on exactly the same real broker fixture.
 type rejectCallbacks struct{}
 
-func (rejectCallbacks) Get(context.Context, []byte) (Lease, error) {
+func (rejectCallbacks) Get(context.Context, []byte, []Claim) (Lease, error) {
 	return Lease{}, classError(codes.PermissionDenied)
 }
 
@@ -35,7 +35,7 @@ func (rejectCallbacks) Invalidate(context.Context, []byte, []byte, uint64, Rejec
 	return classError(codes.PermissionDenied)
 }
 
-func (rejectCallbacks) Watch(context.Context, []byte) (Replacement, ReplacementStream, error) {
+func (rejectCallbacks) Watch(context.Context, []byte, []Claim) (Replacement, ReplacementStream, error) {
 	return Replacement{}, nil, classError(codes.PermissionDenied)
 }
 

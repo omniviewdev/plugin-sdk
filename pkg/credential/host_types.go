@@ -24,6 +24,15 @@ import (
 // references, not their history; it cannot enforce this host requirement.
 // Contexts carry cancellation, deadlines and trace identity, not ambient values.
 // Keep returned lease data immutable; the SDK detaches it before delivery.
+//
+// Get and Watch take the target the consumer reports it will send the credential
+// to (see [WithTarget]): claims, or nil when the consumer reports none, when the
+// reference is an issuer input, or when this bind did not negotiate
+// credential.target.v1. The SDK has already checked them: at most 32 distinct
+// [ClaimOrigin] claims in canonical form (see [Origin]), so compare them byte for
+// byte. They are the plugin's own statement, never proof and never a grant. Compare
+// them with the target the host authorized for this binding, as the host's policy
+// requires, and never widen access from them. The slice is the host's.
 type HostService interface {
 	// Get returns the current authorized projection, not issuer-private state.
 	// Its handle and each parent handle must differ from every active source
@@ -32,7 +41,7 @@ type HostService interface {
 	// value stays the host's: the SDK reads it, sends copies and never retains,
 	// mutates or wipes it, so a host may return bytes it still serves from a
 	// cache. Implement LeaseReleaser to learn when the SDK has finished with it.
-	Get(ctx context.Context, sourceRef []byte) (Lease, error)
+	Get(ctx context.Context, sourceRef []byte, target []Claim) (Lease, error)
 	// Invalidate reports exactly the presented handle and revision. A stale
 	// rejection must not evict a replacement. Never accept target response text.
 	Invalidate(ctx context.Context, sourceRef, leaseHandle []byte, revision uint64, reason RejectionReason) error
@@ -46,7 +55,7 @@ type HostService interface {
 	// The SDK buffers at most eight waiting updates. Overflow stops upstream work and ends the RPC with
 	// ResourceExhausted once any in-flight send unblocks. Resubscribe for a
 	// new snapshot and Get the current material.
-	Watch(ctx context.Context, sourceRef []byte) (Replacement, ReplacementStream, error)
+	Watch(ctx context.Context, sourceRef []byte, target []Claim) (Replacement, ReplacementStream, error)
 	// Prompt presents a challenge only for this authorized interactive issue or
 	// renewal. Constrain destinations and verify loopback state at presentation.
 	// The host must mint a never-reused operation ID per attempt, including a resume.

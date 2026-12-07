@@ -8,15 +8,18 @@ import (
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
 )
 
-// Exact canonical type IDs. Only the SDK owns the core namespace.
+// Exact canonical type IDs. Only the SDK owns the core namespace. Every one but
+// TypeAWSCredentials was admitted by the first release: a peer sends the AWS ID
+// only after both negotiated credential.aws-credentials.v1.
 const (
-	TypeBearer        = cw.Bearer
-	TypeBasic         = cw.Basic
-	TypeX509          = cw.X509
-	TypeSSHKey        = cw.SSHKey
-	TypeSSHCert       = cw.SSHCert
-	TypeOAuthTokenSet = cw.OAuthTokenSet
-	TypeOpaque        = cw.Opaque
+	TypeBearer         = cw.Bearer
+	TypeBasic          = cw.Basic
+	TypeX509           = cw.X509
+	TypeSSHKey         = cw.SSHKey
+	TypeSSHCert        = cw.SSHCert
+	TypeOAuthTokenSet  = cw.OAuthTokenSet
+	TypeOpaque         = cw.Opaque
+	TypeAWSCredentials = cw.AWSCredentials
 )
 
 const (
@@ -30,6 +33,9 @@ const (
 	fieldRefreshToken     = "refresh_token"
 	fieldTokenType        = "token_type"
 	fieldValue            = "value"
+	fieldAccessKeyID      = "access_key_id"
+	fieldSecretAccessKey  = "secret_access_key"
+	fieldSessionToken     = "session_token"
 )
 
 // canonicalFields returns the SDK-owned base schema, not a plugin declaration.
@@ -65,6 +71,12 @@ func canonicalFields(id string) ([]Field, bool) {
 		}, true
 	case TypeOpaque:
 		return []Field{{Name: fieldValue, Secret: true, Required: true, Format: "bytes"}}, true
+	case TypeAWSCredentials:
+		return []Field{
+			{Name: fieldAccessKeyID, Required: true, Format: "aws-access-key-id"},
+			{Name: fieldSecretAccessKey, Secret: true, Required: true, Format: "aws-secret-access-key"},
+			{Name: fieldSessionToken, Secret: true, Format: "aws-session-token"},
+		}, true
 	default:
 		return nil, false
 	}
@@ -85,6 +97,8 @@ func canonicalFields(id string) ([]Field, bool) {
 //	core.oauth-token-set/v1  access_token: oauth-token (secret); refresh_token: oauth-token (optional, secret);
 //	                         token_type: oauth-token-type
 //	core.opaque/v1      value: bytes (secret)
+//	core.aws-credentials/v1  access_key_id: aws-access-key-id; secret_access_key: aws-secret-access-key (secret);
+//	                         session_token: aws-session-token (optional, secret)
 //
 // Read helpers require the nonempty canonical fields but allow subtype fields.
 // They do not determine a material's type, validate cryptographic encodings,
@@ -220,6 +234,28 @@ func Opaque(value []byte) Material { return Material{fieldValue: value} }
 
 // ReadOpaque reads only the opaque value field, not arbitrary material.
 func ReadOpaque(m Material) ([]byte, error) { return readField(m, fieldValue) }
+
+// AWSCredentials packages an AWS access key ID, its secret access key and,
+// for temporary credentials, a session token. A nil or empty session token is
+// omitted. The material is only an access key pair: it names no region, role
+// or signing scheme. The type needs credential.aws-credentials.v1 on both peers.
+func AWSCredentials(accessKeyID, secretAccessKey, sessionToken []byte) Material {
+	m := Material{fieldAccessKeyID: accessKeyID, fieldSecretAccessKey: secretAccessKey}
+	if len(sessionToken) != 0 {
+		m[fieldSessionToken] = sessionToken
+	}
+	return m
+}
+
+// ReadAWSCredentials returns the access key ID, the secret access key and the
+// session token, in that order. An absent session token is returned as nil.
+func ReadAWSCredentials(m Material) ([]byte, []byte, []byte, error) {
+	accessKeyID, secretAccessKey, err := readFieldPair(m, fieldAccessKeyID, fieldSecretAccessKey)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return accessKeyID, secretAccessKey, m[fieldSessionToken], nil
+}
 
 func readField(m Material, name string) ([]byte, error) {
 	v := m[name]

@@ -111,6 +111,63 @@ func fromOperation(r *pb.LeaseOperation) (LeaseOperation, error) {
 		PendingHandle: r.GetPendingHandle(), ProtectedPromptAnswer: r.GetProtectedPromptAnswer(), MaxTTL: ttl}, nil
 }
 
+// admitsParameters checks the values of an Issue request against the issuer's
+// declared parameters, as both peers do: every name is declared, every required
+// parameter is present, and each value is nonempty, one line of printable text
+// and within the limit. It never says which name or value failed.
+func admitsParameters[V ~string | ~[]byte](d *pb.Issuer, values map[string]V) bool {
+	declared := d.GetParameters()
+	if len(values) > len(declared) {
+		return false
+	}
+	found := 0
+	for _, f := range declared {
+		v, present := values[f.GetName()]
+		if !present {
+			if f.GetRequired() {
+				return false
+			}
+			continue
+		}
+		found++
+		if len(v) == 0 || len(v) > cw.MaxParameterBytes || !cw.ValidText(string(v)) {
+			return false
+		}
+	}
+	return found == len(values)
+}
+
+// issueParameters admits the parameters an Issue request carries and returns the
+// author's copy; nil when it carries none.
+func issueParameters(d *pb.Issuer, r *pb.IssueRequest) (map[string]string, error) {
+	fields := r.GetParameters().GetFields()
+	if !admitsParameters(d, fields) {
+		return nil, classError(codes.InvalidArgument)
+	}
+	var out map[string]string
+	if len(fields) != 0 {
+		out = make(map[string]string, len(fields))
+		for name, v := range fields {
+			out[name] = string(v)
+		}
+	}
+	return out, nil
+}
+
+// parameterFrame is the wire form of an Issue request's parameter values. With
+// none it is nil: an empty message would still be a field that a peer which
+// predates parameters refuses.
+func parameterFrame(values map[string]string) *pb.Material {
+	if len(values) == 0 {
+		return nil
+	}
+	fields := make(map[string][]byte, len(values))
+	for name, v := range values {
+		fields[name] = []byte(v)
+	}
+	return &pb.Material{Fields: fields}
+}
+
 func toExpiry(e Expiry) *pb.Expiry {
 	if at, ok := e.ExpiresAt(); ok {
 		return &pb.Expiry{Kind: &pb.Expiry_ExpiresAt{ExpiresAt: timestamppb.New(at)}}
@@ -139,9 +196,11 @@ func fromExpiry(e *pb.Expiry) (Expiry, bool) {
 	return Expiry{}, false
 }
 
+// issuedFrame is the frame of an issued lease whose audience withAudience already settled: at most 32
+// claims, and none at all toward a host which did not negotiate one.
 func issuedFrame(v IssuedLease) *pb.IssueResult {
 	p := &pb.Issued{Material: &pb.Material{Fields: v.Material}, Expiry: toExpiry(v.Expiry), Renewable: v.Renewable,
-		IssuerPrivateState: v.IssuerPrivateState, MaxTtl: duration(v.MaxTTL)}
+		IssuerPrivateState: v.IssuerPrivateState, MaxTtl: duration(v.MaxTTL), Target: convertList(v.Target, toClaim)}
 	if !v.RenewAfter.IsZero() {
 		p.RenewAfter = timestamppb.New(v.RenewAfter)
 	}
@@ -203,6 +262,10 @@ func readResult(
 	}
 	v := Issued(i.GetMaterial().GetFields(), expiry)
 	v.Renewable, v.MaxTTL, v.IssuerPrivateState = i.GetRenewable(), maxTTL, i.GetIssuerPrivateState()
+	v.Target = convertList(i.GetTarget(), fromClaim)
+	if !admitsTarget(v.Target) {
+		return nil, classError(codes.DataLoss) // An audience of a kind or spelling the peers do not admit.
+	}
 	if hint := i.GetRenewAfter(); hint != nil {
 		v.RenewAfter = hint.AsTime()
 	}

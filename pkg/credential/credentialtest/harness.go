@@ -164,6 +164,10 @@ type Harness struct {
 	tick *tickState
 	// The latest Discover snapshot per issuer: the only keys Issue accepts.
 	discovered map[string]map[string]struct{}
+	// What each consumer slot's Get and Watch reported as the consumer's target, oldest first, and the
+	// target a test pinned for it. Both are guarded by mu and survive Bind.
+	reported map[string][][]credential.Claim
+	pinned   map[string][]credential.Claim
 
 	eventsMu sync.Mutex
 	events   []Call
@@ -247,6 +251,11 @@ func Mount(t testing.TB, owner string, opts credential.PluginOpts, options ...Op
 	defer cancel()
 	features := []protocol.Feature{protocol.FeatureMaterial, protocol.FeatureTypes, protocol.FeatureIssuers,
 		protocol.FeatureSlots, protocol.FeatureHostCallback, protocol.FeaturePrompt}
+	for _, f := range extensionFeatures {
+		if !slices.Contains(cfg.without, f) {
+			features = append(features, f)
+		}
+	}
 	if _, err = h.client.Negotiate(ctx, features); err != nil {
 		t.Fatal("credential test peers did not negotiate")
 	}

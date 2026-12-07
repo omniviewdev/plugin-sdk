@@ -323,7 +323,7 @@ func hostWatchEnd(t *testing.T, end func(*Harness)) error {
 	h.mu.Lock()
 	ref := []byte(h.slots["api"].ref)
 	h.mu.Unlock()
-	_, stream, err := callbacks{h}.Watch(t.Context(), ref)
+	_, stream, err := callbacks{h}.Watch(t.Context(), ref, nil)
 	if err != nil {
 		t.Fatal("could not open a watch on the host")
 	}

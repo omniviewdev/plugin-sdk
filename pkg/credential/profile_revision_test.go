@@ -65,7 +65,7 @@ func (h *profileGrantHost) takeCalls() []string {
 	return calls
 }
 
-func (h *profileGrantHost) Get(_ context.Context, ref []byte) (Lease, error) {
+func (h *profileGrantHost) Get(_ context.Context, ref []byte, _ []Claim) (Lease, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	g := h.lookup("Get", ref)
@@ -95,7 +95,7 @@ func (h *profileGrantHost) Invalidate(_ context.Context, ref, handle []byte, rev
 	return nil
 }
 
-func (h *profileGrantHost) Watch(ctx context.Context, ref []byte) (Replacement, ReplacementStream, error) {
+func (h *profileGrantHost) Watch(ctx context.Context, ref []byte, _ []Claim) (Replacement, ReplacementStream, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	g := h.lookup("Watch", ref)

@@ -54,7 +54,7 @@ func (s *subscription) endLocked(err error) {
 }
 
 func (cb callbacks) Watch(
-	ctx context.Context, ref []byte,
+	ctx context.Context, ref []byte, target []credential.Claim,
 ) (credential.Replacement, credential.ReplacementStream, error) {
 	h := cb.h
 	h.mu.Lock()
@@ -64,6 +64,10 @@ func (cb callbacks) Watch(
 		return credential.Replacement{}, nil, status.Error(codes.PermissionDenied, "")
 	}
 	if err := ctx.Err(); err != nil {
+		return credential.Replacement{}, nil, err
+	}
+	if err := h.reportLocked(b, target); err != nil {
+		h.record(Call{Method: MethodWatch, Slot: b.name, Revision: b.state.Revision})
 		return credential.Replacement{}, nil, err
 	}
 	_ = h.eligibleLocked(b) // Watch can report expiration even when Get cannot deliver.

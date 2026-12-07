@@ -75,24 +75,44 @@ func checkType(owner string, d *pb.Type) error {
 }
 
 func checkFields(fields []*pb.Field) error {
-	if len(fields) > cw.MaxMaterialFields {
-		return errors.New("fields: too many fields")
+	return checkFieldList("fields", cw.MaxMaterialFields, fields)
+}
+
+// checkFieldList validates one list of field declarations. path is the static
+// diagnostic name of the list; a diagnostic never quotes a peer's text.
+func checkFieldList(path string, limit int, fields []*pb.Field) error {
+	if len(fields) > limit {
+		return errors.New(path + ": too many fields")
 	}
 	seen := make(map[string]struct{}, len(fields))
 	for i, f := range fields {
 		name := f.GetName()
 		if !cw.ValidFieldName(name) {
-			return fmt.Errorf("fields[%d].name: invalid field name", i)
+			return fmt.Errorf("%s[%d].name: invalid field name", path, i)
 		}
 		if len(f.ProtoReflect().GetUnknown()) != 0 {
-			return fmt.Errorf("fields[%d]: unparsed wire fields", i)
+			return fmt.Errorf("%s[%d]: unparsed wire fields", path, i)
 		}
 		if _, exists := seen[name]; exists {
-			return fmt.Errorf("fields[%d].name: duplicate field name", i)
+			return fmt.Errorf("%s[%d].name: duplicate field name", path, i)
 		}
 		seen[name] = struct{}{}
 		if v := f.GetFormat(); len(v) > cw.MaxIDBytes || v != "" && !cw.ValidText(v) {
-			return fmt.Errorf("fields[%d].format: invalid format identifier", i)
+			return fmt.Errorf("%s[%d].format: invalid format identifier", path, i)
+		}
+	}
+	return nil
+}
+
+// A parameter is a setting, never a secret, and takes one short line of text.
+// A secret or multiline declaration would describe a value the SDK must refuse.
+func checkParameterDeclarations(parameters []*pb.Field) error {
+	if err := checkFieldList("parameters", cw.MaxParameters, parameters); err != nil {
+		return err
+	}
+	for i, f := range parameters {
+		if f.GetSecret() || f.GetMultiline() {
+			return fmt.Errorf("parameters[%d]: a parameter is neither secret nor multiline", i)
 		}
 	}
 	return nil
@@ -103,6 +123,8 @@ func (index declarationIndex) checkIssuer(d *pb.Issuer) error {
 	switch {
 	case !cw.ValidIssuer(d.GetId()):
 		return errors.New("id: invalid local issuer ID")
+	case d.GetId() == cw.StoredIssuer:
+		return errors.New("id: reserved issuer ID")
 	case len(d.ProtoReflect().GetUnknown()) != 0:
 		return errors.New("descriptor: unparsed wire fields")
 	case !cw.ValidTypeID(d.GetProduces()):
@@ -125,6 +147,9 @@ func (index declarationIndex) checkIssuer(d *pb.Issuer) error {
 		if slices.Contains(kinds[:i], kind) {
 			return fmt.Errorf("interaction[%d]: duplicate prompt kind", i)
 		}
+	}
+	if err := checkParameterDeclarations(d.GetParameters()); err != nil {
+		return err
 	}
 	return index.checkSlots("requires", inputs)
 }

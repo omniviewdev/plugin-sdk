@@ -82,6 +82,11 @@ const (
 	MaxImportDrafts = 32
 	// MaxPromptKinds is the number of distinct v1 interaction variants.
 	MaxPromptKinds = 4
+	// MaxParameters bounds the typed parameters one issuer declares.
+	MaxParameters = 16
+	// MaxParameterBytes bounds one parameter value. A parameter is a short setting,
+	// never bulk data; a URL (MaxURLBytes) or an AWS role ARN fits.
+	MaxParameterBytes = 2 << 10
 )
 
 // V1 names shared by raw admission and native credential declarations.
@@ -93,10 +98,16 @@ const (
 	SSHCert       = "core.ssh-cert/v1"
 	OAuthTokenSet = "core.oauth-token-set/v1" // #nosec G101 -- Public schema ID, not a credential value.
 	Opaque        = "core.opaque/v1"
+	// AWSCredentials is admitted only by a peer that negotiated credential.aws-credentials.v1.
+	AWSCredentials = "core.aws-credentials/v1" // #nosec G101 -- Public schema ID, not a credential value.
 
 	TTLBound = "ttl-bound"
 	Explicit = "explicit"
 	Verified = "verified"
+
+	// StoredIssuer is the issuer name a host stamps on a lease from its protected
+	// store. It is a valid issuer name on a lease, never a declarable one.
+	StoredIssuer = "stored"
 
 	DeviceCode      = "device-code"
 	OpenURL         = "open-url"
@@ -138,11 +149,13 @@ func ValidText(value string) bool {
 	return true
 }
 
-// ValidTypeID accepts namespace.name/vN references. Only the seven canonical
-// v1 IDs below exist in the reserved core namespace; none can be declared.
+// ValidTypeID accepts namespace.name/vN references. Only the eight canonical
+// v1 IDs below exist in the reserved core namespace; none can be declared. The
+// eighth, AWSCredentials, was added after the first release: this syntax admits
+// it, and a peer sends it only after negotiating credential.aws-credentials.v1.
 func ValidTypeID(id string) bool {
 	switch id {
-	case Bearer, Basic, X509, SSHKey, SSHCert, OAuthTokenSet, Opaque:
+	case Bearer, Basic, X509, SSHKey, SSHCert, OAuthTokenSet, Opaque, AWSCredentials:
 		return true
 	default:
 		return ValidDeclaredTypeID(id)

@@ -2,6 +2,7 @@ package credential
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -15,20 +16,28 @@ import (
 )
 
 func (s *pluginServer) Negotiate(_ context.Context, r *pb.Features) (*pb.Features, error) {
-	local := s.manager.features
-	agreed, err := protocol.Negotiate(protocol.Version, r.GetVersion(), local, features(r.GetFeatures()), nil)
+	offer := features(r.GetFeatures())
+	local := s.manager.advertise(offer)
+	agreed, err := protocol.Negotiate(protocol.Version, r.GetVersion(), local, offer, nil)
 	if err != nil {
 		return nil, classError(codes.FailedPrecondition)
 	}
-	// Commit the intersection but advertise all available roles: the host
-	// computes the same intersection from its offer without trusting ours.
+	// Commit the intersection but advertise all available roles, and the extensions the
+	// host offered: the host computes the same intersection from its offer without
+	// trusting ours, and a host which predates an extension is never told its name.
 	if err = s.agreement.install(agreed); err != nil {
 		return nil, err
 	}
 	return &pb.Features{Version: protocol.Version, Features: offered(local)}, nil
 }
 
+// Declarations are shown only to a host that negotiated every extension they
+// use: it cannot read a parameter or the AWS type ID without one, and the pin
+// it takes of the inventory is for good.
 func (s *pluginServer) Declarations(context.Context, *pb.Version) (*pb.Inventory, error) {
+	if !s.manager.usableWith(s.agreement.snapshot()) {
+		return nil, classError(codes.FailedPrecondition)
+	}
 	return proto.CloneOf(s.manager.inventory), nil
 }
 
@@ -91,6 +100,9 @@ func (s *pluginServer) Import(ctx context.Context, r *pb.ImportRequest) (*pb.Imp
 		if s.manager.checkMaterial(draft.Metadata.Type, draft.Material) != nil {
 			return nil, classError(codes.Internal)
 		}
+		if draft.Metadata.Type == cw.AWSCredentials && !s.agreement.has(protocol.FeatureAWSCredentials) {
+			return nil, classError(codes.Internal) // The host cannot read the type ID.
+		}
 	}
 	for _, conn := range result.Connections {
 		if len(conn.Slots) > cw.MaxSlots {
@@ -105,6 +117,9 @@ func (s *pluginServer) Discover(ctx context.Context, r *pb.DiscoveryRequest) (*p
 	issuer, ok := s.manager.issuers[r.GetIssuerId()]
 	if !ok {
 		return nil, classError(codes.NotFound)
+	}
+	if err := s.issuerAgreed(s.manager.issuerDeclaration(issuer.ID)); err != nil {
+		return nil, err
 	}
 	candidates, err := issuer.Discover(ctx)
 	if err != nil {
@@ -125,14 +140,33 @@ func issuerNeedsHost(d *pb.Issuer) bool {
 	return len(d.GetRequires()) != 0 || len(d.GetInteractionKinds()) != 0
 }
 
+// An issuer whose output or an input is the AWS type is not served to a peer
+// that did not negotiate the type: it could not read the ID in its replies.
+func (s *pluginServer) issuerAgreed(d *pb.Issuer) error {
+	usesAWS := d.GetProduces() == cw.AWSCredentials || slices.ContainsFunc(d.GetRequires(), func(slot *pb.Slot) bool {
+		return slices.Contains(slot.GetAccepts(), cw.AWSCredentials)
+	})
+	if usesAWS && !s.agreement.has(protocol.FeatureAWSCredentials) {
+		return classError(codes.FailedPrecondition)
+	}
+	return nil
+}
+
 func (s *pluginServer) Issue(ctx context.Context, r *pb.IssueRequest) (*pb.IssueResult, error) {
 	d := s.manager.issuerDeclaration(r.GetIssuerId())
 	if d == nil {
 		return nil, classError(codes.NotFound)
 	}
+	if err := s.issuerAgreed(d); err != nil {
+		return nil, err
+	}
 	ttl, ok := readDuration(r.GetMaxTtl())
 	if !ok {
 		return nil, classError(codes.InvalidArgument)
+	}
+	parameters, err := issueParameters(d, r)
+	if err != nil {
+		return nil, err
 	}
 	callbacks, err := s.issuerCallbacks(ctx, d, r)
 	if err != nil {
@@ -140,9 +174,10 @@ func (s *pluginServer) Issue(ctx context.Context, r *pb.IssueRequest) (*pb.Issue
 	}
 	req := IssueRequest{callbacks: callbacks, IssuerID: d.GetId(), CandidateKey: r.GetCandidateKey(),
 		OperationID: r.GetOperationId(), Silent: r.GetSilent(), PendingHandle: r.GetPendingHandle(),
-		ProtectedPromptAnswer: r.GetProtectedPromptAnswer(), Target: convertList(r.GetTarget(), fromClaim), MaxTTL: ttl}
+		ProtectedPromptAnswer: r.GetProtectedPromptAnswer(), Target: convertList(r.GetTarget(), fromClaim),
+		Parameters: parameters, MaxTTL: ttl}
 	return issueReply(callbacks.invoke(func() (IssueResult, error) {
-		return s.manager.issuers[d.GetId()].Issue(ctx, req)
+		return s.withAudience(s.manager.issuers[d.GetId()].Issue(ctx, req))
 	}))
 }
 
@@ -154,6 +189,9 @@ func (s *pluginServer) Renew(ctx context.Context, r *pb.LeaseOperation) (*pb.Iss
 	if !d.GetRenews() {
 		return nil, classError(codes.Unimplemented)
 	}
+	if err := s.issuerAgreed(d); err != nil {
+		return nil, err
+	}
 	op, err := fromOperation(r)
 	if err != nil {
 		return nil, err
@@ -163,8 +201,38 @@ func (s *pluginServer) Renew(ctx context.Context, r *pb.LeaseOperation) (*pb.Iss
 		return nil, err
 	}
 	return issueReply(op.callbacks.invoke(func() (IssueResult, error) {
-		return s.manager.issuers[op.IssuerID].Renew(ctx, op)
+		return s.withAudience(s.manager.issuers[op.IssuerID].Renew(ctx, op))
 	}))
+}
+
+// withAudience applies the host's agreement to the audience an issuer named, before the result is
+// framed. Toward a host which did not negotiate credential.audience.v1 it is dropped, whatever it
+// holds, so that host is never sent a field it cannot read and the issuance proceeds as it did before
+// audiences existed. Toward one which did, an audience the peers do not admit fails the issuance, with
+// the DataLoss class, instead of reaching the host's own check.
+func (s *pluginServer) withAudience(result IssueResult, err error) (IssueResult, error) {
+	var lease IssuedLease
+	switch v := result.(type) {
+	case IssuedLease:
+		lease = v
+	case *IssuedLease:
+		if v == nil {
+			return result, err
+		}
+		lease = *v
+	default:
+		return result, err
+	}
+	switch {
+	case err != nil || len(lease.Target) == 0:
+		return result, err
+	case !s.agreement.has(protocol.FeatureAudience):
+		lease.Target = nil // A copy: the issuer's own value is not changed.
+		return lease, nil
+	case !admitsTarget(lease.Target):
+		return nil, errInvalidAudience
+	}
+	return result, nil
 }
 
 func issueReply(result IssueResult, err error) (*pb.IssueResult, error) {
@@ -206,12 +274,25 @@ func (s *pluginServer) observation(ctx context.Context, r *pb.LeaseOperation, re
 	if fn == nil {
 		return nil, classError(codes.Unimplemented)
 	}
-	if len(r.GetInputs()) != 0 || len(r.GetProtectedPromptAnswer()) != 0 {
+	d := s.manager.issuerDeclaration(issuer.ID)
+	if err := s.issuerAgreed(d); err != nil {
+		return nil, err
+	}
+	// Inputs need the extension; an answer to a challenge never belongs here: neither can prompt.
+	if len(r.GetProtectedPromptAnswer()) != 0 || len(r.GetInputs()) != 0 && !s.agreement.has(protocol.FeatureLeaseInputs) {
 		return nil, classError(codes.InvalidArgument)
 	}
 	op, err := fromOperation(r)
 	if err != nil {
 		return nil, err
+	}
+	// An issuer with inputs can ask for one whenever the extension is negotiated; the host
+	// may have bound none, which Input reports as a missing credential, as for Renew.
+	if len(r.GetInputs()) != 0 || s.agreement.has(protocol.FeatureLeaseInputs) && len(d.GetRequires()) != 0 {
+		if op.callbacks, err = s.issuerCallbacks(ctx, leaseOperationIssuer(d), silentCall{r}); err != nil {
+			return nil, err
+		}
+		defer op.callbacks.cancel() // Authority ends with this call, however it ends.
 	}
 	if err = checkProtectedDispatch(ctx); err != nil {
 		return nil, err

@@ -48,6 +48,15 @@ func shape(fields ...credentialField) credentialShape {
 // Each credential field is deliberately admitted or refused. No default rule
 // admits a future descriptor. WKT children share the strict timestamp/duration checks.
 //
+// A row is also half of the rule for extending the wire. A field added after the
+// first release takes a row here, because this table admits no field it does not
+// list, and a feature in pkg/credential/protocol, which the peers must negotiate:
+// a sender includes the field only for a peer that did, and a receiver refuses it
+// from one that did not. This table admits bytes and cannot know a negotiation, so
+// the receivers in pkg/credential make that refusal before native dispatch. A row
+// fixes a field's shape and its list limit only; what the values may be (a
+// parameter's value, a claim's kind and spelling) the same receivers check.
+//
 //nolint:gochecknoglobals // Immutable descriptor policy, built once rather than per frame.
 var credentialShapes = credentialContracts()
 
@@ -94,7 +103,8 @@ func credentialContracts() map[protoreflect.Name]credentialShape {
 		"Issuer": shape(necessary("id", issuer), necessary("produces", typeID),
 			optional("requires", nil).list(cw.MaxParentLeases), revocation,
 			optional("interaction_kinds", kinds).list(cw.MaxPromptKinds),
-			optional("renews", nil), optional("revokes", nil), optional("observes", nil)),
+			optional("renews", nil), optional("revokes", nil), optional("observes", nil),
+			optional("parameters", nil).list(cw.MaxParameters)),
 		"Inventory": shape(version, optional("types", nil).list(cw.MaxTypes), optional("issuers", nil).list(cw.MaxIssuers),
 			optional("slots", nil).list(cw.MaxSlots)),
 		"Claim":         shape(necessary("kind", id), necessary("value", credentialText(cw.MaxClaimBytes, nil))),
@@ -117,14 +127,15 @@ func credentialContracts() map[protoreflect.Name]credentialShape {
 		"Source":           shape(necessary("slot", slot), sourceRef),
 		"SourceSet": shape(version, necessary("connection_id", credentialConnectionID),
 			necessary("binding_revision", nil), optional("slots", nil).list(cw.MaxSources)),
-		"SourceRequest": shape(version, sourceRef),
+		"SourceRequest": shape(version, sourceRef, optional("target", nil).list(cw.MaxClaims)),
 		"Rejection": shape(version, sourceRef, leaseHandle, revision,
 			necessary("reason", credentialChoices("target-rejected"))),
 		"IssueRequest": shape(version, issuerID, necessary("candidate_key", id), opID, inputs, silent, pending,
-			optional("target", nil).list(cw.MaxClaims), ttl, answer),
+			optional("target", nil).list(cw.MaxClaims), ttl, answer, optional("parameters", nil)),
 		"Expiry": shape(optional("expires_at", nil), optional("unknown_until_rejected", nil),
 			optional("static_expiry", nil)),
-		"Issued": shape(material, expiry, renewAfter, renewable, privateState, ttl),
+		"Issued": shape(material, expiry, renewAfter, renewable, privateState, ttl,
+			optional("target", nil).list(cw.MaxClaims)),
 		"Pending": shape(necessary("handle", credentialBytes(cw.MaxPendingBytes, false)),
 			necessary("retry_after", nil)),
 		"IssueResult": shape(version, optional("issued", nil), optional("pending", nil)),

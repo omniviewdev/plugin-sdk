@@ -136,6 +136,13 @@ func (a *agreement) has(feature protocol.Feature) bool {
 	return slices.Contains(a.features, feature)
 }
 
+// snapshot returns an independent copy of the agreed features, nil before the first offer.
+func (a *agreement) snapshot() []protocol.Feature {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return slices.Clone(a.features)
+}
+
 type pluginServer struct {
 	pb.UnimplementedCredentialPluginServer
 	manager   *Manager
@@ -223,7 +230,8 @@ func (s *pluginServer) guarded(method grpc.MethodDesc) grpc.MethodHandler {
 			return nil, gateErr
 		}
 		if g != nil {
-			pin.method = method.MethodName
+			pin.method, pin.audience = method.MethodName, s.agreement.has(protocol.FeatureAudience)
+			pin.aws = s.agreement.has(protocol.FeatureAWSCredentials)
 			var cancel context.CancelFunc
 			clean, cancel = followRetirement(clean, g.lifetime)
 			defer cancel()
@@ -232,13 +240,38 @@ func (s *pluginServer) guarded(method grpc.MethodDesc) grpc.MethodHandler {
 			}
 		}
 		intercept := s.callbackInterceptor(ctx, outer, g, middleware, &pin)
-		out, err = method.Handler(srv, clean, credentialDecoder(dec), intercept)
+		out, err = method.Handler(srv, clean, s.requestDecoder(method.MethodName, dec), intercept)
 		// A refusal on an unrelated connection must not revoke another
 		// socket's authority. Confirm the actual TLS pin, not its certificate.
 		if err != nil && method.MethodName == methodNegotiate && s.manager.binding.primaryGeneration(ctx) != nil {
 			_ = s.manager.binding.close()
 		}
 		return out, err
+	}
+}
+
+// requestDecoder admits a request frame and then refuses what this plugin did not
+// negotiate with the host, as a peer that predates the feature would: a field the
+// agreement does not admit is an invalid argument before any native code runs.
+func (s *pluginServer) requestDecoder(method string, dec func(any) error) func(any) error {
+	admit := credentialDecoder(dec)
+	return func(v any) error {
+		if err := admit(v); err != nil {
+			return err
+		}
+		switch r := v.(type) {
+		case *pb.IssueRequest:
+			if r.GetParameters() != nil && !s.agreement.has(protocol.FeatureParameters) {
+				return classError(codes.InvalidArgument)
+			}
+		case *pb.LeaseOperation:
+			// Renew has always taken inputs. Revoke and Observe take them only by agreement.
+			if len(r.GetInputs()) != 0 && (method == methodRevoke || method == methodObserve) &&
+				!s.agreement.has(protocol.FeatureLeaseInputs) {
+				return classError(codes.InvalidArgument)
+			}
+		}
+		return nil
 	}
 }
 
@@ -280,6 +313,8 @@ type primaryReplyPin struct {
 	received time.Time
 	ttl      time.Duration
 	allowed  bool
+	audience bool // The host negotiated credential.audience.v1.
+	aws      bool // The host negotiated credential.aws-credentials.v1.
 }
 
 // A successful interceptor shortcut cannot borrow another type's handler,
@@ -303,7 +338,7 @@ func (p *primaryReplyPin) requestAllowed(s *pluginServer, req any) bool {
 			return p.issuer.GetRenews() && p.issuerRequestAllowed(s, r)
 		}
 		_, valid := readDuration(r.GetMaxTtl())
-		return valid && len(r.GetInputs()) == 0 && len(r.GetProtectedPromptAnswer()) == 0 &&
+		return valid && len(r.GetProtectedPromptAnswer()) == 0 && p.leaseInputsAllowed(s, r) &&
 			(p.method == methodRevoke && p.issuer.GetRevokes() || p.method == methodObserve && p.issuer.GetObserves())
 	}
 	return false
@@ -311,9 +346,20 @@ func (p *primaryReplyPin) requestAllowed(s *pluginServer, req any) bool {
 
 func (p *primaryReplyPin) issuerRequestAllowed(s *pluginServer, r issuerCallFrame) bool {
 	d := p.issuer
+	if issue, ok := r.(*pb.IssueRequest); ok && d != nil && !admitsParameters(d, issue.GetParameters().GetFields()) {
+		return false
+	}
 	return d != nil && checkIssuerCall(d, r) == nil && declaresRequestSources(d.GetRequires(), r.GetInputs()) &&
 		(!issuerNeedsHost(d) || s.agreement.has(protocol.FeatureHostCallback)) &&
 		(len(d.GetInteractionKinds()) == 0 || s.agreement.has(protocol.FeaturePrompt))
+}
+
+// Revoke and Observe take inputs only after credential.lease-inputs.v1, and only
+// those the issuer declares; they need the host callback for them, as Renew does.
+func (p *primaryReplyPin) leaseInputsAllowed(s *pluginServer, r *pb.LeaseOperation) bool {
+	return len(r.GetInputs()) == 0 ||
+		s.agreement.has(protocol.FeatureLeaseInputs) && s.agreement.has(protocol.FeatureHostCallback) &&
+			p.issuer != nil && declaresRequestSources(p.issuer.GetRequires(), r.GetInputs())
 }
 
 func declaresRequestSources(slots []*pb.Slot, sources []*pb.Source) bool {
@@ -334,6 +380,9 @@ func (p *primaryReplyPin) interceptedError(m *Manager, out any) error {
 	}
 	switch r := out.(type) {
 	case *pb.IssueResult:
+		if len(r.GetIssued().GetTarget()) != 0 && !p.audience {
+			return classError(codes.DataLoss) // The host did not negotiate an audience.
+		}
 		// Enforce both TTL horizons from original request receipt. The bind
 		// fence separately checks the remaining lifetime at publication.
 		_, err := readResult(m, p.issuer, r, p.received, p.received, p.ttl)
@@ -345,7 +394,8 @@ func (p *primaryReplyPin) interceptedError(m *Manager, out any) error {
 	case *pb.ImportDrafts:
 		// An importer can propose several types, including canonical ones.
 		for _, draft := range r.GetCredentials() {
-			if m.checkMaterial(draft.GetMetadata().GetTypeId(), draft.GetMaterial().GetFields()) != nil {
+			typeID := draft.GetMetadata().GetTypeId()
+			if m.checkMaterial(typeID, draft.GetMaterial().GetFields()) != nil || typeID == cw.AWSCredentials && !p.aws {
 				return classError(codes.DataLoss)
 			}
 		}
