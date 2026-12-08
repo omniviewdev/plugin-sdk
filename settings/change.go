@@ -285,23 +285,22 @@ func (n *Notifier) Flush(ctx context.Context) error {
 func (n *Notifier) Close() {
 	n.mu.Lock()
 	n.closed = true
-	subs := make([]*subscription, 0, len(n.subs))
+	// Close each subscription under n.mu: a timer that fired before this point has started its handler
+	// (and added to wg) by the time sub.close returns, and none starts after, so wg.Wait sees them all.
 	for sub := range n.subs {
-		subs = append(subs, sub)
+		sub.close()
 	}
 	n.subs = make(map[*subscription]struct{})
 	n.mu.Unlock()
-	for _, sub := range subs {
-		sub.close()
-	}
 	n.wg.Wait()
 }
 
 func (n *Notifier) remove(sub *subscription) {
+	// Close under n.mu so a concurrent Close either finds the subscription or sees it already closed.
 	n.mu.Lock()
 	delete(n.subs, sub)
-	n.mu.Unlock()
 	sub.close()
+	n.mu.Unlock()
 }
 
 type subscription struct {

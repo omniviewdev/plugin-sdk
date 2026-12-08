@@ -550,8 +550,11 @@ func (p *provider) ResetSetting(id string) error {
 	old := setting.Value
 	setting.ResetValue()
 	p.store[category].Settings[settingKey] = setting
-	p.changes().Publish(NewChangeSet(map[string]Change{p.changeID(category, settingKey): {Old: old, New: CloneValue(setting.Value)}}))
+	moved := NewChangeSet(map[string]Change{p.changeID(category, settingKey): {Old: old, New: CloneValue(setting.Value)}})
 	p.storeMu.Unlock()
+	// Published under writeMu, as commits are, so subscribers see changes in the order they happened.
+	// Publish never waits for a handler, and the store lock is free.
+	p.changes().Publish(moved)
 	p.writeMu.Unlock()
 
 	p.notifyChangeHandlers(map[string]struct{}{category: {}})

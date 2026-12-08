@@ -216,6 +216,35 @@ func TestCloseWaitsForHandlerAndNothingRunsAfter(t *testing.T) {
 	require.Zero(t, after.Load(), "no handler starts after Close")
 }
 
+func TestCancelRacingCloseNeverStartsHandlerAfterClose(t *testing.T) {
+	for range 200 {
+		n := settings.NewNotifier(settings.NotifierOptions{Debounce: time.Microsecond})
+		var closed, late atomic.Bool
+		cancels := make([]func(), 0, 4)
+		for range 4 {
+			cancels = append(cancels, n.Subscribe(settings.AnyKey(), func(context.Context, settings.ChangeSet) {
+				if closed.Load() {
+					late.Store(true)
+				}
+			}))
+		}
+		n.Publish(settings.NewChangeSet(map[string]settings.Change{"k": {Old: 1, New: 2}}))
+		var wg sync.WaitGroup
+		for _, cancel := range cancels {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				cancel()
+			}()
+		}
+		n.Close()
+		closed.Store(true)
+		wg.Wait()
+		time.Sleep(time.Millisecond) // a timer that escaped Close would start its handler (and panic the WaitGroup) here
+		require.False(t, late.Load(), "no handler runs after Close returned")
+	}
+}
+
 func TestCancelStopsOnlyThatSubscription(t *testing.T) {
 	n := settings.NewNotifier(settings.NotifierOptions{Debounce: quick})
 	t.Cleanup(n.Close)
