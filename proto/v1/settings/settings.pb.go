@@ -236,8 +236,11 @@ type Setting struct {
 	PendingRestart  bool  `protobuf:"varint,12,opt,name=pending_restart,json=pendingRestart,proto3" json:"pending_restart,omitempty"`
 	// A connection may hold its own value. Never set for sensitive, password or restart settings.
 	ConnectionOverridable bool `protobuf:"varint,13,opt,name=connection_overridable,json=connectionOverridable,proto3" json:"connection_overridable,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// The subsystems that react when this setting changes, such as "connections.discovery". The host acts on the
+	// names it knows and ignores the rest. Unknown to SDKs and hosts before the reactive settings change.
+	Effects       []string `protobuf:"bytes,14,rep,name=effects,proto3" json:"effects,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Setting) Reset() {
@@ -359,6 +362,13 @@ func (x *Setting) GetConnectionOverridable() bool {
 		return x.ConnectionOverridable
 	}
 	return false
+}
+
+func (x *Setting) GetEffects() []string {
+	if x != nil {
+		return x.Effects
+	}
+	return nil
 }
 
 type SettingOption struct {
@@ -724,7 +734,11 @@ type SettingsValues struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Values map[string]*anypb.Any  `protobuf:"bytes,1,rep,name=values,proto3" json:"values,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// Present: the complete per-connection table, and values is empty. Unknown to SDKs before v0.28.0.
-	Overrides     *ConnectionOverrides `protobuf:"bytes,2,opt,name=overrides,proto3" json:"overrides,omitempty"`
+	Overrides *ConnectionOverrides `protobuf:"bytes,2,opt,name=overrides,proto3" json:"overrides,omitempty"`
+	// Proposal only. True when the values are the ones already in effect, as when the host hands a plugin its stored
+	// values at start: the commit sets them and tells no change subscriber. An SDK that does not know the field
+	// treats the commit as an ordinary change, so its subscribers see one extra delivery at start.
+	Baseline      bool `protobuf:"varint,3,opt,name=baseline,proto3" json:"baseline,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -771,6 +785,13 @@ func (x *SettingsValues) GetOverrides() *ConnectionOverrides {
 		return x.Overrides
 	}
 	return nil
+}
+
+func (x *SettingsValues) GetBaseline() bool {
+	if x != nil {
+		return x.Baseline
+	}
+	return false
 }
 
 // ConnectionOverrides holds the values of each connection, by connection ID.
@@ -1293,7 +1314,7 @@ const file_proto_v1_settings_settings_proto_rawDesc = "" +
 	"\bsettings\x18\x05 \x03(\v28.omniview.sdk.settings.v1.SettingsCategory.SettingsEntryR\bsettings\x1a^\n" +
 	"\rSettingsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x127\n" +
-	"\x05value\x18\x02 \x01(\v2!.omniview.sdk.settings.v1.SettingR\x05value:\x028\x01\"\xf1\x04\n" +
+	"\x05value\x18\x02 \x01(\v2!.omniview.sdk.settings.v1.SettingR\x05value:\x028\x01\"\x8b\x05\n" +
 	"\aSetting\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12 \n" +
@@ -1308,7 +1329,8 @@ const file_proto_v1_settings_settings_proto_rawDesc = "" +
 	" \x01(\bH\x01R\tsensitive\x88\x01\x01\x12)\n" +
 	"\x10requires_restart\x18\v \x01(\bR\x0frequiresRestart\x12'\n" +
 	"\x0fpending_restart\x18\f \x01(\bR\x0ependingRestart\x125\n" +
-	"\x16connection_overridable\x18\r \x01(\bR\x15connectionOverridableB\x11\n" +
+	"\x16connection_overridable\x18\r \x01(\bR\x15connectionOverridable\x12\x18\n" +
+	"\aeffects\x18\x0e \x03(\tR\aeffectsB\x11\n" +
 	"\x0f_file_selectionB\f\n" +
 	"\n" +
 	"_sensitive\"s\n" +
@@ -1334,10 +1356,11 @@ const file_proto_v1_settings_settings_proto_rawDesc = "" +
 	"\x15CommitSettingsRequest\x12F\n" +
 	"\bproposal\x18\x01 \x01(\v2(.omniview.sdk.settings.v1.SettingsValuesH\x00R\bproposal\x12\x1e\n" +
 	"\tpersisted\x18\x02 \x01(\bH\x00R\tpersistedB\a\n" +
-	"\x05phase\"\xfc\x01\n" +
+	"\x05phase\"\x98\x02\n" +
 	"\x0eSettingsValues\x12L\n" +
 	"\x06values\x18\x01 \x03(\v24.omniview.sdk.settings.v1.SettingsValues.ValuesEntryR\x06values\x12K\n" +
-	"\toverrides\x18\x02 \x01(\v2-.omniview.sdk.settings.v1.ConnectionOverridesR\toverrides\x1aO\n" +
+	"\toverrides\x18\x02 \x01(\v2-.omniview.sdk.settings.v1.ConnectionOverridesR\toverrides\x12\x1a\n" +
+	"\bbaseline\x18\x03 \x01(\bR\bbaseline\x1aO\n" +
 	"\vValuesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12*\n" +
 	"\x05value\x18\x02 \x01(\v2\x14.google.protobuf.AnyR\x05value:\x028\x01\"\xe1\x01\n" +

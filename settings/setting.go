@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"slices"
 	"strconv"
 )
 
@@ -43,6 +44,10 @@ type Setting struct {
 	PendingRestart bool `json:"pendingRestart"`
 	// ConnectionOverridable lets each connection hold its own value. Read it with ForConnection.
 	ConnectionOverridable bool `json:"connectionOverridable"`
+	// Effects names the subsystems that react when this setting changes (see Effect). The host runs the
+	// reaction after the new value is in effect in the plugin; the plugin declares it and writes no code.
+	// A subsystem the receiver does not know is ignored.
+	Effects []Effect `json:"effects,omitempty"`
 }
 
 // Overridable is the flag, except that Sensitive, Password and RequiresRestart settings never qualify.
@@ -65,6 +70,7 @@ func (s Setting) clone() Setting {
 		}
 		s.Options = opts
 	}
+	s.Effects = slices.Clone(s.Effects)
 	if s.FileSelection != nil {
 		fsCopy := *s.FileSelection
 		if fsCopy.Extensions != nil {

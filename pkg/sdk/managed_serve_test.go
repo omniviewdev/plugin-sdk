@@ -15,6 +15,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/lifecycle"
+	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 )
 
 // This helper runs only as the managed client's disposable child, never against
@@ -28,7 +29,25 @@ func TestManagedServeHelperProcess(t *testing.T) {
 	_, err = store.WriteString("workspace sentinel")
 	require.NoError(t, err)
 	require.NoError(t, store.Close())
-	NewPlugin(PluginOpts{ID: "managed-test-plugin"}).Serve()
+	p := NewPlugin(PluginOpts{
+		ID:       "managed-test-plugin",
+		Settings: []pkgsettings.Setting{{ID: "probe", Type: pkgsettings.Text, Default: "a"}},
+	})
+	// A handler that has run holds the context that Serve's teardown must end.
+	handlerCtx := make(chan context.Context, 1)
+	p.SettingsProvider.Subscribe(pkgsettings.Keys("probe"), func(ctx context.Context, _ pkgsettings.ChangeSet) {
+		handlerCtx <- ctx
+	})
+	require.NoError(t, p.SettingsProvider.SetSetting("probe", "b"))
+	ctx := <-handlerCtx
+	p.Serve()
+	if marker := os.Getenv("OMNIVIEW_SDK_CLOSE_MARKER"); marker != "" {
+		result := "open"
+		if ctx.Err() != nil {
+			result = "closed"
+		}
+		require.NoError(t, os.WriteFile(marker, []byte(result), 0o600))
+	}
 }
 
 func TestManagedServePreservesLegacyDiscoveryAndProductionState(t *testing.T) {
@@ -57,7 +76,8 @@ func TestManagedServePreservesLegacyDiscoveryAndProductionState(t *testing.T) {
 	require.NoError(t, os.WriteFile(productionPath, []byte("production sentinel"), 0o600))
 
 	cmd := exec.Command(os.Args[0], "-test.run=^TestManagedServeHelperProcess$")
-	cmd.Env = append(os.Environ(), "OMNIVIEW_SDK_MANAGED_TEST_CHILD=1", "GOWORK=off")
+	marker := filepath.Join(t.TempDir(), "close-marker")
+	cmd.Env = append(os.Environ(), "OMNIVIEW_SDK_MANAGED_TEST_CHILD=1", "GOWORK=off", "OMNIVIEW_SDK_CLOSE_MARKER="+marker)
 	meta := config.PluginMeta{ID: "managed-test-plugin"}
 	client := plugin.NewClient(&plugin.ClientConfig{
 		HandshakeConfig: meta.GenerateHandshakeConfig(),
@@ -84,6 +104,12 @@ func TestManagedServePreservesLegacyDiscoveryAndProductionState(t *testing.T) {
 	require.NoError(t, err)
 
 	client.Kill()
+
+	// The plugin's settings handlers end with Serve: none can run once it returned.
+	require.Eventually(t, func() bool {
+		closed, readErr := os.ReadFile(marker)
+		return readErr == nil && string(closed) == "closed"
+	}, 5*time.Second, 20*time.Millisecond, "Serve must close the settings provider when it returns")
 
 	data, err := os.ReadFile(legacyPath)
 	require.NoError(t, err)

@@ -32,6 +32,7 @@ type StubProvider struct {
 
 	mu       sync.Mutex
 	handlers map[string]settings.CategoryChangeFunc
+	notifier *settings.Notifier
 }
 
 // ListSettings returns no metadata; configure typed value maps for getter tests.
@@ -102,6 +103,28 @@ func (s *StubProvider) RegisterChangeHandler(categoryID string, fn settings.Cate
 		s.handlers = make(map[string]settings.CategoryChangeFunc)
 	}
 	s.handlers[categoryID] = fn
+}
+
+// Subscribe registers fn on the stub's notifier. The stub never commits values, so the subscription fires
+// only for what a test publishes through Publish.
+func (s *StubProvider) Subscribe(match settings.Matcher, fn settings.ChangeHandler) (cancel func()) {
+	return s.changes().Subscribe(match, fn)
+}
+
+// Publish delivers a change to the subscribers of the stub and waits until their handlers have run.
+func (s *StubProvider) Publish(ctx context.Context, set settings.ChangeSet) error {
+	n := s.changes()
+	n.Publish(set)
+	return n.Flush(ctx)
+}
+
+func (s *StubProvider) changes() *settings.Notifier {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.notifier == nil {
+		s.notifier = settings.NewNotifier(settings.NotifierOptions{})
+	}
+	return s.notifier
 }
 
 // TriggerChange invokes the registered change handler for the given category

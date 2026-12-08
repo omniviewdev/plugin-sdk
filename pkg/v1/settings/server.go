@@ -103,7 +103,11 @@ func (s *SettingsPluginServer) CommitSettings(stream settingspb.SettingsPlugin_C
 		countKey, count = "connection_count", len(table.GetConnections())
 		result, err = s.commitOverrides(stream, request.GetProposal())
 	} else {
-		result, err = s.Impl.CommitSettings(stream.Context(), values, exchange(stream, encodeValues))
+		commitCtx := stream.Context()
+		if request.GetProposal().GetBaseline() {
+			commitCtx = settings.WithBaseline(commitCtx)
+		}
+		result, err = s.Impl.CommitSettings(commitCtx, values, exchange(stream, encodeValues))
 	}
 	if err != nil {
 		if errors.Is(err, ErrOverridesUnsupported) {

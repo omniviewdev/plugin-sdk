@@ -196,6 +196,13 @@ type Provider interface {
 	// RegisterChangeHandler registers a callback that fires after settings in the
 	// given category are saved. Only one handler per category.
 	RegisterChangeHandler(categoryID string, fn CategoryChangeFunc)
+
+	// Subscribe calls fn after a commit moves one of the settings the matcher accepts. The handler is
+	// told what moved (old and new value), only for the settings it asked for, in order, one call at a
+	// time, with changes that arrive close together folded into one call. A commit that leaves a value
+	// as it was, and a baseline commit (see WithBaseline), tell nobody. Nothing else is affected: no
+	// restart and no reload. The returned function cancels the subscription without waiting.
+	Subscribe(match Matcher, fn ChangeHandler) (cancel func())
 }
 
 // CategoryChangeFunc is called after settings in a category are saved.
@@ -238,7 +245,35 @@ type provider struct {
 	overrides        Overrides // replaced whole by CommitOverrides; guarded by storeMu
 	changeHandlersMu sync.RWMutex
 	changeHandlers   map[string]CategoryChangeFunc
+	notifierOnce     sync.Once
+	notifier         *Notifier
 }
+
+func (p *provider) changes() *Notifier {
+	p.notifierOnce.Do(func() { p.notifier = NewNotifier(NotifierOptions{Logger: p.logger}) })
+	return p.notifier
+}
+
+// Subscribe implements Provider.
+func (p *provider) Subscribe(match Matcher, fn ChangeHandler) (cancel func()) {
+	return p.changes().Subscribe(match, fn)
+}
+
+// changeID is the ID subscriptions see: what the provider takes in GetSetting, which is opaque inside a plugin
+// and category.setting for the host's own settings.
+func (p *provider) changeID(category, key string) string {
+	if p.pluginID != "" {
+		return key
+	}
+	return category + "." + key
+}
+
+// Flush delivers the changes that are pending now and waits until every handler is idle, or ctx ends.
+func (p *provider) Flush(ctx context.Context) error { return p.changes().Flush(ctx) }
+
+// Close ends every subscription and waits for the handlers that run to return. A provider keeps working
+// after it, without telling anyone.
+func (p *provider) Close() error { p.changes().Close(); return nil }
 
 // cancelableMutex serializes mutations without retaining canceled queued callers.
 // Its zero value is ready for use, including providers built directly in tests.
@@ -424,7 +459,13 @@ func (p *provider) CommitSettings(
 	}
 	result, changed, err := func() (CommitResult, map[string]struct{}, error) {
 		defer p.writeMu.Unlock() // so that a panicking validator or persist cannot wedge every later commit
-		return p.commitSettings(ctx, values, persist)
+		res, cats, moved, commitErr := p.commitSettings(ctx, values, persist)
+		// Published before the next commit can apply, so subscribers see the changes in the order they happened.
+		// Publish never waits for a handler.
+		if commitErr == nil && !IsBaseline(ctx) {
+			p.changes().Publish(moved)
+		}
+		return res, cats, commitErr
 	}()
 	if err == nil {
 		p.notifyChangeHandlers(changed)
@@ -435,7 +476,7 @@ func (p *provider) CommitSettings(
 // commitSettings runs under writeMu, leaving storeMu free during callbacks.
 func (p *provider) commitSettings(
 	ctx context.Context, values map[string]any, persist PersistFunc,
-) (CommitResult, map[string]struct{}, error) {
+) (CommitResult, map[string]struct{}, ChangeSet, error) {
 	type preparedSetting struct {
 		id       string
 		category string
@@ -448,30 +489,33 @@ func (p *provider) commitSettings(
 		setting, err := p.getSettingLocked(id)
 		if err != nil {
 			p.storeMu.RUnlock()
-			return CommitResult{}, nil, &ValidationError{Err: err}
+			return CommitResult{}, nil, ChangeSet{}, &ValidationError{Err: err}
 		}
 		category, key, err := p.parseSettingIDLocked(id)
 		if err != nil {
 			p.storeMu.RUnlock()
-			return CommitResult{}, nil, &ValidationError{Err: err}
+			return CommitResult{}, nil, ChangeSet{}, &ValidationError{Err: err}
 		}
 		entries = append(entries, preparedSetting{id, category, key, setting})
 	}
 	p.storeMu.RUnlock()
 	normalized := make(map[string]any, len(entries))
+	moved := make(map[string]Change, len(entries))
 	for i := range entries {
 		entry := &entries[i]
+		old := entry.setting.Value
 		if err := entry.setting.SetValue(values[entry.id]); err != nil {
-			return CommitResult{}, nil, &ValidationError{Err: err}
+			return CommitResult{}, nil, ChangeSet{}, &ValidationError{Err: err}
 		}
 		normalized[entry.category+"."+entry.key] = CloneValue(entry.setting.Value)
+		moved[p.changeID(entry.category, entry.key)] = Change{Old: old, New: CloneValue(entry.setting.Value)}
 	}
 	if err := ctx.Err(); err != nil {
-		return CommitResult{}, nil, err
+		return CommitResult{}, nil, ChangeSet{}, err
 	}
 	if persist != nil {
 		if err := persist(normalized); err != nil {
-			return CommitResult{}, nil, err
+			return CommitResult{}, nil, ChangeSet{}, err
 		}
 	}
 	changed := make(map[string]struct{}, len(entries))
@@ -482,7 +526,7 @@ func (p *provider) commitSettings(
 		changed[entry.category] = struct{}{}
 	}
 	p.storeMu.Unlock()
-	return CommitResult{Committed: true, Applied: true}, changed, nil
+	return CommitResult{Committed: true, Applied: true}, changed, NewChangeSet(moved), nil
 }
 
 // ResetSetting resets the value of the setting by ID to the default value.
@@ -503,9 +547,14 @@ func (p *provider) ResetSetting(id string) error {
 		p.writeMu.Unlock()
 		return ErrSettingNotFound
 	}
+	old := setting.Value
 	setting.ResetValue()
 	p.store[category].Settings[settingKey] = setting
+	moved := NewChangeSet(map[string]Change{p.changeID(category, settingKey): {Old: old, New: CloneValue(setting.Value)}})
 	p.storeMu.Unlock()
+	// Published under writeMu, as commits are, so subscribers see changes in the order they happened.
+	// Publish never waits for a handler, and the store lock is free.
+	p.changes().Publish(moved)
 	p.writeMu.Unlock()
 
 	p.notifyChangeHandlers(map[string]struct{}{category: {}})
