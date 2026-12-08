@@ -53,6 +53,11 @@ type FactField struct {
 	Name        string   `json:"name"`
 	Kind        FactKind `json:"kind"`
 	Description string   `json:"description,omitempty"`
+	// Track optionally says what a host that keeps resource history does with
+	// the fact: FactTrackChanges, FactTrackLatest or FactTrackNone. Empty is the
+	// default, FactTrackLatest. A plugin sends it only to a host that announced
+	// FeatureHistoryDeclarations.
+	Track FactTrack `json:"track,omitempty"`
 }
 
 // FactValue holds exactly one value. A non-nil empty Strings or StringMap is a
@@ -354,6 +359,9 @@ func validateDerivedSchema(t *ResourceType) error {
 		}
 		if !validFactKind(f.Kind) {
 			return invalid("invalid fact kind")
+		}
+		if !validFactTrack(f.Track) {
+			return invalid("invalid fact tracking")
 		}
 		if len(f.Description) > maxFactDescription {
 			return limited("fact description limit")

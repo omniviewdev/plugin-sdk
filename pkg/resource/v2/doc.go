@@ -36,6 +36,15 @@
 // grant access. A plugin sends them only to a host that announced
 // FeatureEnvironmentIdentity.
 //
+// ResourceType.History and FactField.Track optionally declare what a host that
+// keeps resource history may record, so the user never has to maintain a list of
+// what is safe: HistoryPolicy marks a type sensitive (its labels and facts are
+// never recorded) and lists the label keys whose values are withheld, and Track
+// says whether a fact is kept as every change, as its latest value or not at all.
+// HistoryPolicy.LabelDisposition and ResourceType.FactTracking give every host the
+// same answer, and a plugin that declares nothing gets safe defaults. A plugin
+// sends them only to a host that announced FeatureHistoryDeclarations.
+//
 // CatalogRequest observes installed support by default. Refresh explicitly asks
 // for eligible discovery; schema acquisition is never catalog readiness work.
 // Representation contains only body-format ID and revision for finite and source

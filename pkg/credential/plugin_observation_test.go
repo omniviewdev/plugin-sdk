@@ -76,20 +76,20 @@ func TestObserveAndRevokeRequireObservationTime(t *testing.T) {
 		tc := cases[id]
 		return &pb.Observation{Version: protocol.Version, Outcome: string(tc.outcome), ObservedAt: tc.stamp.at}
 	}
-	check := func(t *testing.T, client *PluginClient, bad codes.Code) {
-		t.Run("Observe", func(t *testing.T) { checkObservationReplies(t, client.Observe, cases, bad) })
-		t.Run("Revoke", func(t *testing.T) { checkObservationReplies(t, client.Revoke, cases, bad) })
+	check := func(t *testing.T, client *PluginClient, bad codes.Code, author bool) {
+		t.Run("Observe", func(t *testing.T) { checkObservationReplies(t, client.Observe, cases, bad, author) })
+		t.Run("Revoke", func(t *testing.T) { checkObservationReplies(t, client.Revoke, cases, bad, author) })
 	}
 	checkOutputPeers(t, clock, author, testOpts(clock), frame, check)
 }
 
 func checkObservationReplies(
 	t *testing.T, call func(context.Context, LeaseOperation) (Observation, error),
-	cases map[string]observationReplyCase, invalid codes.Code,
+	cases map[string]observationReplyCase, invalid codes.Code, author bool,
 ) {
 	t.Helper()
 	for id, tc := range cases {
-		if tc.stamp.wireOnly && invalid == codes.Internal {
+		if tc.stamp.wireOnly && author {
 			continue // Only a foreign wire reply can express this defect.
 		}
 		t.Run(id, func(t *testing.T) {

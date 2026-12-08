@@ -164,6 +164,7 @@ func toResourceType(v ResourceType) *resourcepb.ResourceType {
 			}
 		}
 	}
+	p.History = toHistoryPolicy(v.History)
 	for i, query := range v.NativeQueries {
 		schema, _ := json.Marshal(query.InputSchema)
 		p.NativeQueries[i] = &resourcepb.NativeQueryDescriptor{
@@ -481,6 +482,7 @@ func (d *adapterDecoder) resourceType(p *resourcepb.ResourceType) ResourceType {
 			}
 		}
 	}
+	v.History = d.historyPolicy(p.History)
 	for i, query := range p.NativeQueries {
 		if query == nil {
 			d.fail("missing native query descriptor")

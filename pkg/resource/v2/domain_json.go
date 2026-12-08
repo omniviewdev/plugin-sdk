@@ -492,6 +492,21 @@ func (v *EnvironmentIdentity) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// UnmarshalJSON decodes HistoryPolicy, rejecting duplicate members, unknown fields, and invalid domain values.
+func (v *HistoryPolicy) UnmarshalJSON(data []byte) error {
+	type plain HistoryPolicy
+	var out plain
+	if _, err := decodeDomainObject(data, &out); err != nil {
+		return err
+	}
+	value := HistoryPolicy(out)
+	if err := validateHistory(&value); err != nil {
+		return err
+	}
+	*v = value
+	return nil
+}
+
 // UnmarshalJSON decodes DurableAddress, rejecting duplicate members, unknown fields, and invalid domain values.
 func (v *DurableAddress) UnmarshalJSON(data []byte) error {
 	type plain DurableAddress
@@ -649,7 +664,7 @@ func (v *ResourceType) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := rejectNullTokens(object, "nativeAuthorityHint", "nativeQueries", "modelRepresentation", "description", "environment"); err != nil {
+	if err := rejectNullTokens(object, "nativeAuthorityHint", "nativeQueries", "modelRepresentation", "description", "environment", "history"); err != nil {
 		return err
 	}
 	value := ResourceType(out)

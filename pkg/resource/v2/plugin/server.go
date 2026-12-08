@@ -154,6 +154,9 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 	if !announcesEnvironmentIdentity(ctx) {
 		withoutEnvironmentIdentity(out)
 	}
+	if !announcesHistoryDeclarations(ctx) {
+		withoutHistoryDeclarations(out)
+	}
 	if err = responseError(out, nil); err != nil {
 		return nil, rpcError(err)
 	}
