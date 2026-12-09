@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"reflect"
 	"testing"
 	"time"
 
@@ -138,7 +139,7 @@ func (s interactiveAttempt) host(gets chan<- issuerGetSeen, prompts chan<- issue
 				return "", classError(codes.Internal)
 			}
 			f, ok := p.(FormPrompt)
-			if !ok || len(f.Fields) != 1 || f.Fields[0] != s.form.Fields[0] {
+			if !ok || len(f.Fields) != 1 || !reflect.DeepEqual(f.Fields[0], s.form.Fields[0]) {
 				return "", classError(codes.InvalidArgument)
 			}
 			switch id {

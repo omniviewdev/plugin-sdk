@@ -3,9 +3,19 @@ package credential //nolint:testpackage // The canonical schema and its ownershi
 import (
 	"bytes"
 	"errors"
-	"slices"
+	"reflect"
 	"testing"
 )
+
+// schemaOf keeps what a material check reads. The presentation of the canonical fields is pinned by
+// the tests of CanonicalTypes.
+func schemaOf(fields []Field) []Field {
+	out := make([]Field, len(fields))
+	for i, f := range fields {
+		out[i] = Field{Name: f.Name, Secret: f.Secret, Required: f.Required, Format: f.Format, Multiline: f.Multiline}
+	}
+	return out
+}
 
 func TestCanonicalMaterialSchemas(t *testing.T) {
 	for _, tc := range []struct {
@@ -42,12 +52,12 @@ func TestCanonicalMaterialSchemas(t *testing.T) {
 	} {
 		t.Run(tc.wireID, func(t *testing.T) {
 			got, ok := canonicalFields(tc.id)
-			if !ok || tc.id != tc.wireID || !slices.Equal(got, tc.fields) {
+			if !ok || tc.id != tc.wireID || !reflect.DeepEqual(schemaOf(got), tc.fields) {
 				t.Fatal("canonical schema changed")
 			}
 			got[0] = Field{}
 			again, _ := canonicalFields(tc.id)
-			if !slices.Equal(again, tc.fields) {
+			if !reflect.DeepEqual(schemaOf(again), tc.fields) {
 				t.Fatal("lookup exposed mutable SDK schema")
 			}
 		})

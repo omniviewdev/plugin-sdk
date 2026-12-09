@@ -456,6 +456,49 @@ with `GOWORK=off GOFLAGS= GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.or
 Consumers must pin the new version, update `go.sum`, and pass their own checks
 without a local SDK replacement before their releases are published.
 
+### v0.35.0 credential presentation
+
+`v0.35.0` adds `credential.presentation.v1` to the credential wire (`omniview.sdk.credential.v1`, version
+`1`): what a host needs to draw a credentials page in the plugin's own words. A type and an issuer gain a
+`Title`, a `Description`, a `Category` (one of a closed list) and an `Icon` (the ID of a glyph, never a URL
+or an image); a type gains `Groups`; a field, and a parameter of an issuer, gain a `Label`, `Help`,
+`Placeholder`, `Default`, `Order` and `Choices` (a field of a type also a `Group`); a slot, a consumer's or an
+issuer's input, gains a `Title` and a `Description`. Everything is optional plain text with limits: one line of
+printable UTF-8 with no markup characters, at most 64 bytes for a title or label, 256 for a description or
+help, 128 for a placeholder and 256 for a default, at most 32 choices and 8 groups. A subtype inherits a base
+field's presentation member by member where it states none. The added fields are `Type.title` (6) to
+`Type.groups` (10), `Field.label` (6) to `Field.choices` (12), `Issuer.title` (10) to `Issuer.icon` (13) and
+`Slot.title` (3) and `Slot.description` (4), with the messages `FieldGroup` and `Choice`.
+
+Presentation is no condition of loading. Toward a host which did not negotiate the feature a plugin which
+declares it omits all of it and is described exactly as a plugin built on `v0.34.0` is; one which declares none
+is wire-identical to `v0.34.0`. A host which negotiated it refuses presentation from a plugin which did not
+(`DataLoss` at `Declarations`), and refuses any which breaks the rules, as it refuses any declaration the
+peers refuse. A host is expected to show what the plugin declared first, the canonical table second and words
+made from identifiers last. The fields of a `FormPrompt` carry no presentation: the prompt is the host's trusted
+entry surface, so a form field with any is refused with `InvalidArgument`.
+
+`credential.CanonicalTypes()` returns the eight canonical `core.*` types with their schema and English
+presentation (a title, a description, a category, an icon and a label for every field): the one source of the
+SDK's own material checks, so a host which keeps a copy of the schema or a table of words can delete it. The
+categories (`credential.Category*`) and the format vocabulary (`credential.Format*`) are named constants,
+documented in
+[Describe types, fields, issuers and slots](docs/credentials-proposal.md#describe-types-fields-issuers-and-slots).
+The format vocabulary stays open: a format a host does not know is plain text.
+
+`credentialtest.Mount` offers the feature by default. `WithoutFeatures(protocol.FeaturePresentation)` mounts a
+host which predates it, and naming all six extensions mounts a host which offers none. `Harness.Declarations`
+returns the declarations the scripted host was told.
+
+Go API changes which stop code from compiling:
+
+- `credential.Field` is no longer comparable, because it holds `Choices []Choice`. `==` on fields, a field as
+  a map key and `slices.Equal` of fields stop compiling; compare field by field or with `reflect.DeepEqual`.
+- Adding fields to `Type`, `TypeDeclaration`, `Field`, `Slot`, `Issuer` and `IssuerDeclaration` breaks unkeyed
+  struct literals of them; name the fields.
+
+Everything else is additive.
+
 ### Issuer results the SDK refuses
 
 An issuer plugin whose own result the SDK refuses to deliver now answers the host with the `DataLoss`

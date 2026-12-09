@@ -10,12 +10,14 @@ import (
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
 )
 
-// fields is the effective schema, including inherited constraints. Canonical
-// schemas have neither a plugin-owned declaration nor an author callback.
+// fields is the effective schema, including inherited constraints and presentation, and groups
+// the effective groups of the type, declared or inherited. Canonical schemas have neither a
+// plugin-owned declaration nor an author callback.
 type materialSchema struct {
 	declaration *pb.Type
 	base        *materialSchema
 	fields      []Field
+	groups      []FieldGroup
 }
 
 type schemaResolver struct {
@@ -67,7 +69,8 @@ func (r *schemaResolver) resolve(i int) (*materialSchema, error) {
 		return nil, fmt.Errorf("types[%d].extends: inheritance cycle", i)
 	}
 	r.visiting[i] = true
-	fields := r.manager.types[typeID].Fields
+	own := r.manager.types[typeID]
+	fields, groups := own.Fields, own.Groups
 	var base *materialSchema
 	if baseID := d.GetExtends(); baseID != "" {
 		var err error
@@ -76,11 +79,17 @@ func (r *schemaResolver) resolve(i int) (*materialSchema, error) {
 			return nil, err
 		}
 		fields, err = mergeFields(base.fields, fields)
+		if err == nil {
+			groups, err = mergeGroups(base.groups, groups)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("types[%d].%w", i, err)
 		}
 	}
-	s := &materialSchema{declaration: d, base: base, fields: fields}
+	if err := checkGroupReferences(own.Fields, groups); err != nil {
+		return nil, fmt.Errorf("types[%d].%w", i, err)
+	}
+	s := &materialSchema{declaration: d, base: base, fields: fields, groups: groups}
 	r.manager.schemas[typeID] = s
 	r.visiting[i] = false
 	return s, nil
@@ -98,7 +107,9 @@ func (r *schemaResolver) resolveBase(i int, id string) (*materialSchema, error) 
 
 // A subtype may add a field or tighten a declaration. Repeating an inherited
 // field cannot remove its secret/required flags or substitute another format.
-// An omitted format inherits; multiline is only a presentation hint.
+// An omitted format inherits; multiline is only a presentation hint. So is the
+// rest of the presentation: the repeated field inherits each member it leaves
+// empty, and one it states replaces the base's. The result must still agree with itself.
 func mergeFields(base, own []Field) ([]Field, error) {
 	if len(base) == 0 {
 		return own, nil
@@ -134,6 +145,10 @@ func mergeFields(base, own []Field) ([]Field, error) {
 			f.Format = old.Format
 		}
 		f.Multiline = f.Multiline || old.Multiline
+		f = inheritPresentation(f, old)
+		if err := checkFieldCoherence(f); err != nil {
+			return nil, fmt.Errorf("fields[%d].%w", i, err)
+		}
 		out[j] = f
 	}
 	return out, nil

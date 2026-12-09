@@ -60,6 +60,8 @@ func credentialFixtures() map[string][]byte {
 	m["BindRequest"] = cat(v, uintField(2, 42), uintField(3, 1))
 	m["Slot"] = cat(text(1, "api"), text(2, typeID))
 	m["Field"] = cat(text(1, "token_value"), uintField(2, 1), uintField(3, 1), text(4, "bytes"), uintField(5, 1))
+	m["Choice"] = cat(text(1, "verify-full"), text(2, "Verify the host and its name"))
+	m["FieldGroup"] = cat(text(1, "access-keys"), text(2, "Access keys"), uintField(3, 1))
 	m["Type"] = cat(text(1, "example.key/v1"), text(2, typeID), blob(3, m["Field"]), uintField(4, 1), uintField(5, 1))
 	m["Issuer"] = cat(text(1, "login"), text(2, typeID), blob(3, m["Slot"]), text(4, "verified"),
 		text(5, "device-code"), uintField(6, 1), uintField(7, 1), uintField(8, 1))
@@ -281,12 +283,18 @@ func checkCredentialRPC(t *testing.T, rpc protoreflect.MethodDescriptor) {
 func TestCredentialFailureShape(t *testing.T) {
 	c := newCredentialCases(t)
 	freeText := strings.Fields("error message detail description cause stack debug summary explanation diagnostic text")
+	// Presentation text is bounded plain text a plugin declares for a person to read, not a failure: the
+	// descriptions of a type, an issuer and a slot are the only fields of this package named for prose.
+	presentation := map[protoreflect.FullName]bool{
+		credentialPackage + ".Type.description": true, credentialPackage + ".Issuer.description": true,
+		credentialPackage + ".Slot.description": true,
+	}
 	for _, typ := range c.types {
 		d := typ.Descriptor()
 		for i := range d.Fields().Len() {
 			f := d.Fields().Get(i)
 			for _, word := range freeText {
-				if strings.Contains(string(f.Name()), word) {
+				if strings.Contains(string(f.Name()), word) && !presentation[f.FullName()] {
 					t.Fatalf("free-text error field in credential protocol: %s", f.FullName())
 				}
 			}

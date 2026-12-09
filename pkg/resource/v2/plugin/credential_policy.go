@@ -90,21 +90,39 @@ func credentialContracts() map[protoreflect.Name]credentialShape {
 	heading := necessary("type_id", typeID)
 	kinds := credentialText(cw.MaxIDBytes, cw.ValidPromptKind)
 	features := optional("features", credentialText(cw.MaxIDBytes, cw.ValidFeature)).list(cw.MaxFeatures)
+	// Presentation text is plain text for a person: what a member may hold, beyond its limit, is the
+	// same for all of them (cw.ValidPresentation). Whether a peer may send any is a negotiation, which
+	// the receivers in pkg/credential check; this table admits the shape.
+	short := credentialText(cw.MaxTitleBytes, cw.ValidPresentation)
+	long := credentialText(cw.MaxHelpBytes, cw.ValidPresentation)
+	title, description := optional("title", short), optional("description", long)
+	category := optional("category", credentialText(cw.MaxIDBytes, cw.ValidCategory))
+	icon := optional("icon", credentialText(cw.MaxIconBytes, cw.ValidIconID))
+	groupName := credentialText(cw.MaxGroupBytes, cw.ValidGroupName)
 	contracts := map[protoreflect.Name]credentialShape{
 		"Version":     shape(version),
 		"Features":    shape(version, features),
 		"BindRequest": shape(version, necessary("broker_id", nil), necessary("channel_authenticated", nil)),
-		"Slot":        shape(necessary("name", slot), necessary("accepts", typeID).list(cw.MaxTypes)),
+		"Slot":        shape(necessary("name", slot), necessary("accepts", typeID).list(cw.MaxTypes), title, description),
 		"Field": shape(necessary("name", name), optional("secret", nil), optional("required", nil),
-			optional("format", id), optional("multiline", nil)),
+			optional("format", id), optional("multiline", nil),
+			optional("label", short), optional("help", long),
+			optional("placeholder", credentialText(cw.MaxPlaceholderBytes, cw.ValidPresentation)),
+			optional("group", groupName),
+			optional("default_value", credentialText(cw.MaxDefaultBytes, cw.ValidPresentation)),
+			optional("order", nil), optional("choices", nil).list(cw.MaxChoices)),
+		"Choice": shape(necessary("value", credentialText(cw.MaxChoiceValueBytes, cw.ValidPresentation)),
+			necessary("label", short)),
+		"FieldGroup": shape(necessary("name", groupName), necessary("title", short), optional("collapsed", nil)),
 		"Type": shape(necessary("id", credentialText(cw.MaxTypeIDBytes, cw.ValidDeclaredTypeID)),
 			optional("extends", typeID), optional("fields", nil).list(cw.MaxMaterialFields),
-			optional("imports", nil), optional("describes", nil)),
+			optional("imports", nil), optional("describes", nil), title, description, category, icon,
+			optional("groups", nil).list(cw.MaxGroups)),
 		"Issuer": shape(necessary("id", issuer), necessary("produces", typeID),
 			optional("requires", nil).list(cw.MaxParentLeases), revocation,
 			optional("interaction_kinds", kinds).list(cw.MaxPromptKinds),
 			optional("renews", nil), optional("revokes", nil), optional("observes", nil),
-			optional("parameters", nil).list(cw.MaxParameters)),
+			optional("parameters", nil).list(cw.MaxParameters), title, description, category, icon),
 		"Inventory": shape(version, optional("types", nil).list(cw.MaxTypes), optional("issuers", nil).list(cw.MaxIssuers),
 			optional("slots", nil).list(cw.MaxSlots)),
 		"Claim":         shape(necessary("kind", id), necessary("value", credentialText(cw.MaxClaimBytes, nil))),

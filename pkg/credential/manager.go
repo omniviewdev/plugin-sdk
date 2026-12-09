@@ -22,17 +22,29 @@ type Inventory struct {
 
 // TypeDeclaration describes a type's own fields. Its exact base supplies the
 // inherited fields. Imports and Describes advertise optional implementations.
+// Title, Description, Category, Icon and Groups are the type's own presentation,
+// as declared; they are empty when the plugin declared none or the peers did not
+// negotiate credential.presentation.v1. Presentation is not inherited by a type:
+// only its fields inherit, from their base (see [Field]).
 type TypeDeclaration struct {
 	ID        string
 	Extends   string
 	Fields    []Field
 	Imports   bool
 	Describes bool
+
+	Title       string
+	Description string
+	Category    string
+	Icon        string
+	Groups      []FieldGroup
 }
 
 // IssuerDeclaration describes one issuer, not a candidate or an issued lease.
 // Renews advertises extension of an existing grant, not re-issue. Parameters
-// are the typed settings a host collects and supplies with every Issue.
+// are the typed settings a host collects and supplies with every Issue. Title,
+// Description, Category and Icon are its presentation, empty unless the peers
+// negotiated credential.presentation.v1 and the plugin declared it.
 type IssuerDeclaration struct {
 	ID          string
 	Produces    string
@@ -43,6 +55,11 @@ type IssuerDeclaration struct {
 	Renews      bool
 	Revokes     bool
 	Observes    bool
+
+	Title       string
+	Description string
+	Category    string
+	Icon        string
 }
 
 // Manager holds a validated, immutable declaration snapshot and, on the
@@ -62,6 +79,11 @@ type Manager struct {
 	issuerDecls map[string]*pb.Issuer
 	sources     *sourceStore
 	binding     pluginBinding
+	// presents is whether the declarations carry presentation; plain is the inventory shown to a
+	// peer which did not negotiate credential.presentation.v1: the same without it, and the
+	// inventory itself when it carries none. A host's manager keeps the inventory it was sent.
+	presents bool
+	plain    *pb.Inventory
 }
 
 // NewManager validates declarations against the installed plugin ID. It does
@@ -128,8 +150,16 @@ func authorInventory(opts PluginOpts) (*pb.Inventory, error) {
 		if len(t.Fields) > cw.MaxMaterialFields {
 			return nil, fmt.Errorf("types[%d].fields: too many fields", i)
 		}
+		if len(t.Groups) > cw.MaxGroups {
+			return nil, fmt.Errorf("types[%d].groups: too many groups", i)
+		}
+		if err := boundPresentation(fmt.Sprintf("types[%d].fields", i), t.Fields); err != nil {
+			return nil, err
+		}
 		d := &pb.Type{
 			Id: t.ID, Fields: convertList(t.Fields, toField), Imports: t.Import != nil, Describes: t.Describe != nil,
+			Title: t.Title, Description: t.Description, Category: t.Category, Icon: t.Icon,
+			Groups: convertList(t.Groups, toGroup),
 		}
 		if t.Extends != "" {
 			d.Extends = proto.String(t.Extends)
@@ -149,6 +179,9 @@ func authorInventory(opts PluginOpts) (*pb.Inventory, error) {
 		case len(issuer.Interaction) > cw.MaxPromptKinds:
 			return nil, fmt.Errorf("issuers[%d].interaction: too many prompt kinds", i)
 		}
+		if err := boundPresentation(fmt.Sprintf("issuers[%d].parameters", i), issuer.Parameters); err != nil {
+			return nil, err
+		}
 		out.Issuers[i] = &pb.Issuer{
 			Id:               issuer.ID,
 			Produces:         issuer.Produces,
@@ -159,6 +192,10 @@ func authorInventory(opts PluginOpts) (*pb.Inventory, error) {
 			Revokes:          issuer.Revoke != nil,
 			Observes:         issuer.Observe != nil,
 			Parameters:       convertList(issuer.Parameters, toField),
+			Title:            issuer.Title,
+			Description:      issuer.Description,
+			Category:         issuer.Category,
+			Icon:             issuer.Icon,
 		}
 	}
 	out.Slots = convertList(opts.Slots, toSlot)
@@ -166,18 +203,29 @@ func authorInventory(opts PluginOpts) (*pb.Inventory, error) {
 }
 
 func toField(f Field) *pb.Field {
-	return &pb.Field{Name: f.Name, Secret: f.Secret, Required: f.Required, Format: f.Format, Multiline: f.Multiline}
+	return &pb.Field{
+		Name: f.Name, Secret: f.Secret, Required: f.Required, Format: f.Format, Multiline: f.Multiline,
+		Label: f.Label, Help: f.Help, Placeholder: f.Placeholder, Group: f.Group, DefaultValue: f.Default,
+		Order: f.Order, Choices: convertList(f.Choices, toChoice),
+	}
 }
 
 func fromField(f *pb.Field) Field {
 	return Field{
 		Name: f.GetName(), Secret: f.GetSecret(), Required: f.GetRequired(),
 		Format: f.GetFormat(), Multiline: f.GetMultiline(),
+		Label: f.GetLabel(), Help: f.GetHelp(), Placeholder: f.GetPlaceholder(), Group: f.GetGroup(),
+		Default: f.GetDefaultValue(), Order: f.GetOrder(), Choices: convertList(f.GetChoices(), fromChoice),
 	}
 }
 
-func toSlot(s Slot) *pb.Slot   { return &pb.Slot{Name: s.Name, Accepts: s.Accepts} }
-func fromSlot(s *pb.Slot) Slot { return Slot{Name: s.GetName(), Accepts: s.GetAccepts()} }
+func toSlot(s Slot) *pb.Slot {
+	return &pb.Slot{Name: s.Name, Accepts: s.Accepts, Title: s.Title, Description: s.Description}
+}
+
+func fromSlot(s *pb.Slot) Slot {
+	return Slot{Name: s.GetName(), Accepts: s.GetAccepts(), Title: s.GetTitle(), Description: s.GetDescription()}
+}
 
 func detachAccepts(slots []*pb.Slot) {
 	for _, s := range slots {
@@ -213,7 +261,11 @@ func compileInventory(owner string, inventory *pb.Inventory, local *PluginOpts) 
 		features:    make([]protocol.Feature, 0, declarationFeatures),
 	}
 	for i, d := range typeDecls {
-		t := Type{ID: d.GetId(), Extends: d.GetExtends(), Fields: convertList(d.GetFields(), fromField)}
+		t := Type{
+			ID: d.GetId(), Extends: d.GetExtends(), Fields: convertList(d.GetFields(), fromField),
+			Title: d.GetTitle(), Description: d.GetDescription(), Category: d.GetCategory(), Icon: d.GetIcon(),
+			Groups: convertList(d.GetGroups(), fromGroup),
+		}
 		if local != nil {
 			author := &local.Types[i]
 			t.Validate, t.Import, t.Describe = author.Validate, author.Import, author.Describe
@@ -230,6 +282,10 @@ func compileInventory(owner string, inventory *pb.Inventory, local *PluginOpts) 
 			Parameters:  convertList(d.GetParameters(), fromField),
 			Revocation:  RevocationClass(d.GetRevocationClass()),
 			Interaction: convertList(d.GetInteractionKinds(), func(k string) PromptKind { return PromptKind(k) }),
+			Title:       d.GetTitle(),
+			Description: d.GetDescription(),
+			Category:    d.GetCategory(),
+			Icon:        d.GetIcon(),
 		}
 		if local != nil {
 			author := &local.Issuers[i]
@@ -257,13 +313,18 @@ func compileInventory(owner string, inventory *pb.Inventory, local *PluginOpts) 
 		m.features = append(m.features, protocol.FeatureTypes)
 	}
 	m.extensions, m.needs = extensionsFor(inventory)
+	m.presents, m.plain = inventoryPresents(inventory), inventory
+	if local != nil && m.presents {
+		m.plain = withoutPresentation(inventory)
+	}
 	return m, nil
 }
 
 // extensionsFor lists, in lexical order, the extensions this SDK implements for the
 // declared roles and the subset the declarations themselves use. An extension refines
-// a role and is listed only with it; the AWS type refines every role. Both peers
-// derive the same lists from the same pinned declarations.
+// a role and is listed only with it; the AWS type and presentation refine every role.
+// Presentation is never needed: a peer which did not negotiate it is shown the
+// declarations without it. Both peers derive the same lists from the same pinned declarations.
 func extensionsFor(inventory *pb.Inventory) (implemented, needed []protocol.Feature) {
 	issuers := len(inventory.GetIssuers()) != 0
 	if issuers {
@@ -273,6 +334,7 @@ func extensionsFor(inventory *pb.Inventory) (implemented, needed []protocol.Feat
 	if issuers {
 		implemented = append(implemented, protocol.FeatureLeaseInputs, protocol.FeatureParameters)
 	}
+	implemented = append(implemented, protocol.FeaturePresentation)
 	if len(inventory.GetSlots()) != 0 {
 		implemented = append(implemented, protocol.FeatureTarget)
 	}
@@ -343,17 +405,20 @@ func (m *Manager) declarations() Inventory {
 		Types: convertList(m.inventory.GetTypes(), func(d *pb.Type) TypeDeclaration {
 			t := m.types[d.GetId()]
 			return TypeDeclaration{
-				ID: t.ID, Extends: t.Extends, Fields: slices.Clone(t.Fields),
+				ID: t.ID, Extends: t.Extends, Fields: cloneFields(t.Fields),
 				Imports: d.GetImports(), Describes: d.GetDescribes(),
+				Title: t.Title, Description: t.Description, Category: t.Category, Icon: t.Icon,
+				Groups: slices.Clone(t.Groups),
 			}
 		}),
 		Issuers: convertList(m.inventory.GetIssuers(), func(d *pb.Issuer) IssuerDeclaration {
 			issuer := m.issuers[d.GetId()]
 			return IssuerDeclaration{
 				ID: issuer.ID, Produces: issuer.Produces, Requires: convertList(d.GetRequires(), snapshotSlot),
-				Parameters: slices.Clone(issuer.Parameters),
+				Parameters: cloneFields(issuer.Parameters),
 				Revocation: issuer.Revocation, Interaction: slices.Clone(issuer.Interaction),
 				Renews: d.GetRenews(), Revokes: d.GetRevokes(), Observes: d.GetObserves(),
+				Title: issuer.Title, Description: issuer.Description, Category: issuer.Category, Icon: issuer.Icon,
 			}
 		}),
 		Slots: convertList(m.inventory.GetSlots(), snapshotSlot),
@@ -361,5 +426,7 @@ func (m *Manager) declarations() Inventory {
 }
 
 func snapshotSlot(s *pb.Slot) Slot {
-	return Slot{Name: s.GetName(), Accepts: slices.Clone(s.GetAccepts())}
+	return Slot{
+		Name: s.GetName(), Accepts: slices.Clone(s.GetAccepts()), Title: s.GetTitle(), Description: s.GetDescription(),
+	}
 }

@@ -33,6 +33,9 @@ type credentialState struct {
 	handles                                      [][]byte
 	slotRequired, slotNamed, accessFailure       bool
 	needsRevoke, needsObserve, revokes, observes bool
+	// A Field which is secret or multiline, and one which has a default value, for the rule that the
+	// two do not meet. The choices are counted with every other list.
+	hidden, defaulted bool
 }
 
 func (b *wireBudget) credentialMessage(data []byte, d protoreflect.MessageDescriptor, depth int) error {
@@ -76,6 +79,12 @@ func (c *credentialState) varint(f protoreflect.FieldDescriptor, v uint64) error
 		if v != uint64(cw.Version) {
 			return unsupported("unsupported credential wire version")
 		}
+	case "secret", "multiline":
+		c.hidden = c.hidden || v == 1
+	case "order":
+		if v > cw.MaxFieldOrder {
+			return limited("credential field order exceeds limit")
+		}
 	case "broker_id", "revision", "binding_revision", "channel_authenticated":
 		if v == 0 {
 			return invalid("zero credential binding, revision or authentication indication")
@@ -99,6 +108,9 @@ func (c *credentialState) bytes(f protoreflect.FieldDescriptor, v []byte, keys *
 		if err := check(v); err != nil {
 			return err
 		}
+	}
+	if f.Name() == "default_value" {
+		c.defaulted = true
 	}
 	switch f.Name() {
 	case "code":
@@ -241,6 +253,12 @@ func (c *credentialState) finish(s *wireMessage) error {
 	case "Issuer":
 		if c.needsRevoke && !c.revokes || c.needsObserve && !c.observes {
 			return invalid("issuer revocation class lacks its declared operations")
+		}
+	case "Field":
+		// A default or choices need a form control which shows them; a secret or multiline one has none.
+		choices := s.descriptor.Fields().ByName("choices")
+		if c.hidden && (c.defaulted || c.counts[choices.Index()] != 0) {
+			return invalid("secret or multiline credential field with a default or choices")
 		}
 	case "CredentialFailure":
 		if c.slotRequired && !c.slotNamed {

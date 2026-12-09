@@ -20,7 +20,7 @@ import (
 func extensionFeatures() []protocol.Feature {
 	return []protocol.Feature{
 		protocol.FeatureTarget, protocol.FeatureAudience, protocol.FeatureParameters,
-		protocol.FeatureLeaseInputs, protocol.FeatureAWSCredentials,
+		protocol.FeatureLeaseInputs, protocol.FeatureAWSCredentials, protocol.FeaturePresentation,
 	}
 }
 
@@ -62,9 +62,9 @@ func TestPluginNamesAnExtensionOnlyToAHostThatOfferedIt(t *testing.T) {
 		{"old host", full, testRoles(), nil},
 		{"everything offered", full, currentOffer(), sortedNames(extensionFeatures()...)},
 		{"consumer slots only", consumer, currentOffer(),
-			sortedNames(protocol.FeatureTarget, protocol.FeatureAWSCredentials)},
+			sortedNames(protocol.FeatureTarget, protocol.FeatureAWSCredentials, protocol.FeaturePresentation)},
 		{"issuers only", issuer, currentOffer(), sortedNames(protocol.FeatureAudience, protocol.FeatureParameters,
-			protocol.FeatureLeaseInputs, protocol.FeatureAWSCredentials)},
+			protocol.FeatureLeaseInputs, protocol.FeatureAWSCredentials, protocol.FeaturePresentation)},
 		{"only what was offered", full, append(testRoles(), protocol.FeatureAudience),
 			sortedNames(protocol.FeatureAudience)},
 	} {

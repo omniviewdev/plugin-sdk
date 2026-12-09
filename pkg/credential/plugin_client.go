@@ -253,6 +253,7 @@ func (p *PluginClient) exchangeFeatures(
 		protocol.FeatureMaterial, protocol.FeatureTypes, protocol.FeatureIssuers, protocol.FeatureSlots,
 		protocol.FeatureHostCallback, protocol.FeaturePrompt, protocol.FeatureTarget, protocol.FeatureAudience,
 		protocol.FeatureParameters, protocol.FeatureLeaseInputs, protocol.FeatureAWSCredentials,
+		protocol.FeaturePresentation,
 	}
 	// Retain the offer sent on this call, not the caller's slice across the RPC.
 	offer := local[:len(supported)]
@@ -307,6 +308,11 @@ func (p *PluginClient) Declarations(ctx context.Context, owner string) (Inventor
 		}
 	}
 	if !m.usableWith(features) {
+		return Inventory{}, classError(codes.DataLoss)
+	}
+	// Presentation is no condition of loading, but it is never sent unasked: a plugin which
+	// describes itself beyond the agreement is refused, as for any extension.
+	if m.presents && !slices.Contains(features, protocol.FeaturePresentation) {
 		return Inventory{}, classError(codes.DataLoss)
 	}
 	p.mu.Lock()

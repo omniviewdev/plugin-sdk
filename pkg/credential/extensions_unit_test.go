@@ -100,7 +100,7 @@ func TestAWSCredentialsSchema(t *testing.T) {
 		{Name: "access_key_id", Required: true, Format: "aws-access-key-id"},
 		{Name: "secret_access_key", Secret: true, Required: true, Format: "aws-secret-access-key"},
 		{Name: "session_token", Secret: true, Format: "aws-session-token"},
-	}, fields)
+	}, schemaOf(fields))
 }
 
 // What the peers refuse for a target, SourceFor refuses first and names it.

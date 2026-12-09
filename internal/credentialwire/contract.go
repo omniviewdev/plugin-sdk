@@ -87,6 +87,28 @@ const (
 	// MaxParameterBytes bounds one parameter value. A parameter is a short setting,
 	// never bulk data; a URL (MaxURLBytes) or an AWS role ARN fits.
 	MaxParameterBytes = 2 << 10
+	// MaxTitleBytes bounds the title of a type, issuer, slot or group and the label of a field
+	// or choice: presentation text a person reads at a glance.
+	MaxTitleBytes = 64
+	// MaxHelpBytes bounds a description or the help of a field.
+	MaxHelpBytes = 256
+	// MaxPlaceholderBytes bounds the example of a field's value.
+	MaxPlaceholderBytes = 128
+	// MaxDefaultBytes bounds a field's default value. It fits MaxParameterBytes, so the default of
+	// a parameter is always a value the peers admit for it.
+	MaxDefaultBytes = 256
+	// MaxChoiceValueBytes bounds the value of one choice.
+	MaxChoiceValueBytes = 128
+	// MaxChoices bounds the choices of one field.
+	MaxChoices = 32
+	// MaxGroups bounds the groups of one type, declared or inherited.
+	MaxGroups = 8
+	// MaxGroupBytes bounds the name of a group.
+	MaxGroupBytes = 64
+	// MaxIconBytes bounds a glyph ID.
+	MaxIconBytes = 32
+	// MaxFieldOrder bounds the position of a field among those shown together.
+	MaxFieldOrder = 1000
 )
 
 // V1 names shared by raw admission and native credential declarations.
@@ -124,6 +146,20 @@ const (
 	AccessRequired           = "ACCESS_REQUIRED"
 )
 
+// The closed list of categories a type or an issuer may name, admitted only after
+// credential.presentation.v1 was negotiated. A new category needs a new feature version.
+const (
+	CategoryToken         = "token"
+	CategoryLogin         = "login"
+	CategoryCertificate   = "certificate"
+	CategorySSH           = "ssh"
+	CategoryCloud         = "cloud"
+	CategoryKubernetes    = "kubernetes"
+	CategoryDatabase      = "database"
+	CategorySourceControl = "source-control"
+	CategoryOther         = "other"
+)
+
 // ValidPromptKind admits only a v1 interaction declaration, never a grant to prompt.
 func ValidPromptKind(kind string) bool {
 	switch kind {
@@ -148,6 +184,30 @@ func ValidText(value string) bool {
 	}
 	return true
 }
+
+// ValidPresentation admits plain text for a person to read: nonempty printable UTF-8 on one line,
+// with no leading or trailing space and no angle bracket, which would open or close markup. A host
+// draws it as text and never interprets it. Callers impose the member's byte limit.
+func ValidPresentation(value string) bool {
+	return ValidText(value) && value[0] != ' ' && value[len(value)-1] != ' ' && !strings.ContainsAny(value, "<>")
+}
+
+// ValidCategory admits only the closed list of categories.
+func ValidCategory(category string) bool {
+	switch category {
+	case CategoryToken, CategoryLogin, CategoryCertificate, CategorySSH, CategoryCloud, CategoryKubernetes,
+		CategoryDatabase, CategorySourceControl, CategoryOther:
+		return true
+	default:
+		return false
+	}
+}
+
+// ValidIconID admits the ID of a glyph, never a URL or a path: slot-name syntax, up to MaxIconBytes.
+func ValidIconID(icon string) bool { return len(icon) <= MaxIconBytes && validName(icon, false) }
+
+// ValidGroupName admits the name of a field group: slot-name syntax, up to MaxGroupBytes.
+func ValidGroupName(name string) bool { return len(name) <= MaxGroupBytes && validName(name, false) }
 
 // ValidTypeID accepts namespace.name/vN references. Only the eight canonical
 // v1 IDs below exist in the reserved core namespace; none can be declared. The
