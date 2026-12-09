@@ -34,8 +34,12 @@ func TestActionActivitySurvivesProtobufWire(t *testing.T) {
 		t.Fatalf("lost typed activity: %#v", event)
 	}
 	received.Type = "output"
-	if _, err := decodeActionEvent(&received, &ready); err == nil {
-		t.Fatal("presentation replaced required business output")
+	if _, err := decodeActionEvent(&received, &ready); resourcev2.ErrorCode(err) != "INVALID_REQUEST" {
+		t.Fatalf("the removed output event was admitted: %v", err)
+	}
+	received.Type = "complete"
+	if completed, err := decodeActionEvent(&received, &ready); err != nil || completed.Data != nil || completed.Activity == nil {
+		t.Fatalf("a final presentation without data did not complete: %#v, %v", completed, err)
 	}
 	ready = false
 	received.Type = "progress"

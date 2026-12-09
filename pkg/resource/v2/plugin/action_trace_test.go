@@ -68,7 +68,9 @@ func TestActionStreamTracePropagationAndRedaction(t *testing.T) {
 			ctx := acceptedCatalogContext(context.Background(), t, client, request.Route)
 			out := make(chan resourcev2.ActionEvent, 4)
 			err := client.StreamAction(ctx, request, out)
-			if tc.eventError {
+			if tc.ready {
+				// After readiness the outcome is an error event, whether the producer sent
+				// it or returned the error and the SDK sent it: the stream itself succeeds.
 				if err != nil {
 					t.Fatalf("error event changed stream result: %v", err)
 				}
@@ -114,7 +116,7 @@ func TestActionStreamTracePropagationAndRedaction(t *testing.T) {
 				}
 			}
 			eventName := "action.provider.failure"
-			if tc.eventError {
+			if tc.ready {
 				eventName = "action.provider.error"
 			}
 			if !strings.Contains(fmt.Sprint(serverSpan.Events()), eventName) {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"runtime/debug"
 	"sync"
 
 	"github.com/omniviewdev/plugin-sdk/internal/obs"
@@ -35,6 +36,10 @@ type Binding struct {
 	mu    sync.RWMutex
 	conn  *grpc.ClientConn
 	bound bool
+
+	// cancels holds each cancellable task's OnCancel, wrapped to run once, by task id.
+	cancelMu sync.Mutex
+	cancels  map[string]func()
 }
 
 func (b *Binding) Bind(conn *grpc.ClientConn) error {
@@ -54,6 +59,9 @@ func (b *Binding) Close() error {
 	b.conn = nil
 	b.bound = true
 	b.mu.Unlock()
+	b.cancelMu.Lock()
+	b.cancels = nil
+	b.cancelMu.Unlock()
 	if conn != nil {
 		return conn.Close()
 	}
@@ -103,8 +111,56 @@ func (b *Binding) call(ctx context.Context, operation string, request any) (Reco
 	return record, nil
 }
 
-func (b *Binding) BeginTask(ctx context.Context, v Spec) (Record, error) {
-	return b.call(ctx, "begin-task", v)
+// BeginTask begins a task. With Cancellation, the binding keeps OnCancel until
+// FinishTask succeeds, for Cancel.
+func (b *Binding) BeginTask(ctx context.Context, v BeginTaskRequest) (Record, error) {
+	if (v.Cancellation == "") != (v.OnCancel == nil) {
+		return Record{}, resourcev2.NewError("INVALID_REQUEST", "Invalid activity report.")
+	}
+	record, err := b.call(ctx, "begin-task", v)
+	if err != nil || v.OnCancel == nil {
+		return record, err
+	}
+	b.cancelMu.Lock()
+	defer b.cancelMu.Unlock()
+	if b.cancels == nil {
+		b.cancels = make(map[string]func())
+	}
+	b.cancels[record.ID] = sync.OnceFunc(v.OnCancel)
+	return record, nil
+}
+
+// Cancel runs the OnCancel of a task this process began, once, on its own goroutine,
+// and reports whether the task is still running: false for a task this process did
+// not begin with Cancellation, or that FinishTask already finished. It may race a
+// FinishTask that is on its way: OnCancel can run while FinishTask is in flight, or
+// just after it returned, so OnCancel must tolerate work that has already finished.
+// A panic in OnCancel is recovered and logged.
+func (b *Binding) Cancel(taskID string) bool {
+	if b == nil {
+		return false
+	}
+	b.cancelMu.Lock()
+	onCancel, ok := b.cancels[taskID]
+	b.cancelMu.Unlock()
+	if ok {
+		go runOnCancel(onCancel)
+	}
+	return ok
+}
+
+// runOnCancel runs a plugin's OnCancel on the goroutine Cancel started. A panic of
+// the plugin's code ends the callback, not the plugin process.
+func runOnCancel(onCancel func()) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			logging.Default().Named("activity.client").Errorw(context.Background(), "OnCancel panicked",
+				"panic_type", fmt.Sprintf("%T", recovered),
+				"stack", string(debug.Stack()),
+			)
+		}
+	}()
+	onCancel()
 }
 
 func (b *Binding) ReportTask(ctx context.Context, v ReportTaskRequest) (Record, error) {
@@ -112,7 +168,13 @@ func (b *Binding) ReportTask(ctx context.Context, v ReportTaskRequest) (Record, 
 }
 
 func (b *Binding) FinishTask(ctx context.Context, v FinishTaskRequest) (Record, error) {
-	return b.call(ctx, "finish-task", v)
+	record, err := b.call(ctx, "finish-task", v)
+	if err == nil {
+		b.cancelMu.Lock()
+		delete(b.cancels, v.ID)
+		b.cancelMu.Unlock()
+	}
+	return record, err
 }
 
 func (b *Binding) PublishMessage(ctx context.Context, v Spec) (Record, error) {
@@ -174,7 +236,7 @@ func (s *reporterServer) Report(ctx context.Context, req *pb.ReportRequest) (*pb
 	}
 	switch req.Operation {
 	case "begin-task":
-		var v Spec
+		var v BeginTaskRequest
 		invoke(&v, func() (Record, error) {
 			return s.reporter.BeginTask(ctx, v)
 		})
@@ -217,7 +279,7 @@ func (s *reporterServer) Report(ctx context.Context, req *pb.ReportRequest) (*pb
 			"error_code", "invalid_request", "error_type", fmt.Sprintf("%T", err))
 		return nil, status.Error(codes.InvalidArgument, "Activity report rejected.")
 	}
-	data, err := json.Marshal(record)
+	data, err := json.Marshal(replyRecord(record))
 	if err != nil || len(data) > maxResponseBytes {
 		log.Warnw(ctx, "activity response unavailable", "operation", req.Operation, "response_bytes", len(data))
 		return nil, status.Error(codes.Internal, "Activity response unavailable.")
@@ -225,9 +287,26 @@ func (s *reporterServer) Report(ctx context.Context, req *pb.ReportRequest) (*pb
 	return &pb.ReportResponse{Record: data}, nil
 }
 
+// replyRecord is the record a plugin is told. It leaves out the members SDK v0.34
+// does not know (FinishedAt, Action, Data and Task.CancelEffect), which a v0.34
+// decoder of the reply refuses. The reporter's own record is not changed.
+func replyRecord(record Record) Record {
+	record.FinishedAt = ""
+	record.Action = nil
+	record.Data = nil
+	if record.Task != nil {
+		task := *record.Task
+		task.CancelEffect = ""
+		record.Task = &task
+	}
+	return record
+}
+
 func indirect(v any) any {
 	switch v := v.(type) {
 	case *Spec:
+		return *v
+	case *BeginTaskRequest:
 		return *v
 	case *ReportTaskRequest:
 		return *v
@@ -249,6 +328,20 @@ func ValidateRequest(operation string, request any) error {
 	presentation := func(p Presentation) error {
 		return resourcev2.ValidateActivityPresentation(p)
 	}
+	// data checks a typed value and its encoded size against MaxRecordDataBytes.
+	data := func(v *resourcev2.Value) error {
+		if v == nil {
+			return nil
+		}
+		if err := resourcev2.ValidateValue(*v); err != nil {
+			return bad()
+		}
+		encoded, err := json.Marshal(v)
+		if err != nil || len(encoded) > MaxRecordDataBytes {
+			return bad()
+		}
+		return nil
+	}
 	spec := func(v Spec) error {
 		if v.Severity != "" && v.Severity != "info" && v.Severity != "success" && v.Severity != "warning" && v.Severity != "error" {
 			return bad()
@@ -257,18 +350,29 @@ func ValidateRequest(operation string, request any) error {
 	}
 	switch v := request.(type) {
 	case Spec:
-		if operation != "begin-task" && operation != "publish-message" {
+		if operation != "publish-message" {
 			return bad()
 		}
 		return spec(v)
+	case BeginTaskRequest:
+		if operation != "begin-task" || (v.Cancellation != "" && v.Cancellation != "stop" && v.Cancellation != "detach") {
+			return bad()
+		}
+		return spec(v.Spec)
 	case ReportTaskRequest:
 		if operation != "report-task" || v.ID == "" || (v.State != "" && v.State != "running" && v.State != "paused") {
 			return bad()
+		}
+		if err := data(v.Data); err != nil {
+			return err
 		}
 		return presentation(v.Presentation)
 	case FinishTaskRequest:
 		if operation != "finish-task" || v.ID == "" || (v.State != "succeeded" && v.State != "failed" && v.State != "cancelled" && v.State != "unknown") {
 			return bad()
+		}
+		if err := data(v.Data); err != nil {
+			return err
 		}
 		if v.Presentation != nil {
 			return presentation(*v.Presentation)

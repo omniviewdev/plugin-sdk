@@ -285,18 +285,26 @@ func toMutationRequest(v MutationRequest) *resourcepb.MutationInput {
 	}
 }
 
+// toActionRequest writes the target of the request's scope and nothing else: a
+// reference only for an instance action, a type target only for a type action,
+// and no route for a plugin action. Callers validate the request first.
 func toActionRequest(v ActionRequest) *resourcepb.ActionInput {
 	p := &resourcepb.ActionInput{
-		Route:  toAccessRoute(v.Route),
-		Action: v.Action,
-		Input:  toValue(v.Input),
+		Action:      v.Action,
+		Input:       toValue(v.Input),
+		OperationId: v.OperationID,
 	}
-	if v.TypeTarget != nil {
+	scope := v.Scope()
+	if scope != ActionScopePlugin {
+		p.Route = toAccessRoute(v.Route)
+	}
+	switch scope {
+	case ActionScopeType:
 		t := v.TypeTarget
 		p.TypeTarget = &resourcepb.TypeActionTarget{
 			Provider: t.Provider, Authority: t.Authority, Type: t.Type, Scope: toQueryScope(t.Scope),
 		}
-	} else {
+	case ActionScopeInstance:
 		p.Reference = toResourceReference(v.Reference)
 	}
 	if v.ExpectedDescriptor != nil {
@@ -654,12 +662,24 @@ func (d *adapterDecoder) action(p *resourcepb.ActionInput) ActionRequest {
 		return ActionRequest{}
 	}
 	v := ActionRequest{
-		Route:  d.route(p.Route),
-		Action: p.Action,
-		Input:  d.value(p.Input),
+		Action:      p.Action,
+		Input:       d.value(p.Input),
+		OperationID: p.OperationId,
+	}
+	// A missing route is the empty route of a plugin action. A message that carries
+	// a target or route it leaves empty is not the form the encoder writes: refuse it
+	// rather than read it as another scope.
+	if p.Route != nil {
+		v.Route = d.route(p.Route)
+		if v.Route.Connection == "" {
+			d.fail("empty action route")
+		}
 	}
 	if p.Reference != nil {
 		v.Reference = d.reference(p.Reference)
+		if zeroReference(v.Reference) {
+			d.fail("empty action reference")
+		}
 	}
 	if p.TypeTarget != nil {
 		t := p.TypeTarget
@@ -675,8 +695,8 @@ func (d *adapterDecoder) action(p *resourcepb.ActionInput) ActionRequest {
 			v.ExpectedDescriptor = &descriptor
 		}
 	}
-	if (p.Reference == nil) == (p.TypeTarget == nil) {
-		d.fail("action requires exactly one target")
+	if p.Reference != nil && p.TypeTarget != nil {
+		d.fail("action allows at most one target")
 	}
 	return v
 }

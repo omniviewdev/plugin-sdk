@@ -23,7 +23,7 @@ import (
 
 // thisSDKAnnounces is what Client announces on every call: every extension trait
 // this SDK's host side understands.
-const thisSDKAnnounces = "scopeValuesWatch,derivedFacts,environmentIdentity,historyDeclarations"
+const thisSDKAnnounces = "scopeValuesWatch,derivedFacts,environmentIdentity,historyDeclarations,actionCancellation"
 
 const (
 	// historyField is ResourceType.history on the wire. 13 and 14 carry the derived

@@ -7,7 +7,10 @@ import "proto/resource/v2/domain.proto";
 // Operation names determine payloads: health uses get/value; events uses get/
 // limit. resolveRelationships uses relationship_resolution, not legacy get.
 // schemaDocument uses route/document_ref; resolveSchema uses schema_request.
-// relationships/actions/scopeValues/definition use route/type; groups uses route.
+// relationships/scopeValues/definition use route/type; groups uses route; actions
+// uses route/type: a type with its route lists the actions of that type, an empty
+// type with a route those of the connection, and no route with an empty type those
+// of the plugin itself.
 // updateConnection/applyConnectionOverlay use connection_json; deleteConnection uses id.
 // listConnections/nativeConnections carry no operation-specific input.
 // getConnectionMetadata/refreshConnectionMetadata use id and return snapshot JSON.
@@ -158,14 +161,35 @@ message ActionStreamRequest {
   ActionInput action = 2;
 }
 
-// First event has type="ready" exactly once after native establishment.
-// Readiness carries no error; output before readiness and EOF without it fail.
+// An action stream is exactly one ready event after native establishment, then
+// progress events, then exactly one terminal event: complete, error, cancelled or
+// unknown. Readiness carries no error; an event before readiness, an event after
+// the terminal event, and the types of no other event fail. EOF after readiness
+// with no terminal event is an outcome that is not known.
 message ActionStreamEvent {
   uint32 version = 1;
   string type = 2;
   Value data = 3;
   string error_code = 4;
   bytes activity_json = 5;
+  // error_message is the public sentence of error_code. It is present only with a
+  // registered error_code, and is at most 2048 bytes of UTF-8.
+  string error_message = 6;
+}
+
+// CancelActionRequest asks the plugin to cancel the action it runs under
+// operation_id (1 to 64 of [A-Za-z0-9._-]), on either lane.
+message CancelActionRequest {
+  uint32 version = 1;
+  string operation_id = 2;
+}
+
+// CancelActionResponse says whether an action was running under that id. false is
+// no error: the action may not have registered yet, or it has returned and its
+// outcome is on its way.
+message CancelActionResponse {
+  uint32 version = 1;
+  bool found = 2;
 }
 
 message ConnectionStreamEvent {
@@ -185,4 +209,5 @@ service ResourceAncillary {
  rpc StreamAction(ActionStreamRequest) returns (stream ActionStreamEvent);
  rpc WatchConnectionMetadata(AncillaryRequest) returns (stream ConnectionStreamEvent);
  rpc WatchScopeValues(AncillaryRequest) returns (stream ScopeValuesStreamEvent);
+ rpc CancelAction(CancelActionRequest) returns (CancelActionResponse);
 }

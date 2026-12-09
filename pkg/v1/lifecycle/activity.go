@@ -38,6 +38,46 @@ func (s *activityBindingServer) Bind(_ context.Context, req *pb.BindRequest) (*p
 	return &pb.BindResponse{Version: activity.Version}, nil
 }
 
+// CancelTask runs the OnCancel of a task this process began with Cancellation, and
+// answers whether the task was still running. The host asks only for tasks it was
+// told were cancellable.
+func (s *activityBindingServer) CancelTask(_ context.Context, req *pb.CancelTaskRequest) (*pb.CancelTaskResponse, error) {
+	if req.Version != activity.Version {
+		return nil, status.Error(codes.FailedPrecondition, "Unsupported activity binding.")
+	}
+	if req.TaskId == "" {
+		return nil, status.Error(codes.InvalidArgument, "Task id is required.")
+	}
+	owner := s.owner
+	owner.mu.Lock()
+	reporter := owner.Activities
+	owner.mu.Unlock()
+	if reporter == nil {
+		return nil, status.Error(codes.FailedPrecondition, "Activity reporter is unavailable.")
+	}
+	return &pb.CancelTaskResponse{Version: activity.Version, Found: reporter.Cancel(req.TaskId)}, nil
+}
+
+// CancelTask asks the plugin to cancel a task it reported itself and reports whether
+// the plugin still had the task running. A plugin built before SDK v0.35 answers
+// Unimplemented: it never begins a cancellable task.
+func (c *Client) CancelTask(ctx context.Context, taskID string) (found bool, err error) {
+	if c == nil || c.activityClient == nil {
+		return false, errors.New("activity broker is unavailable")
+	}
+	response, err := c.activityClient.CancelTask(ctx, &pb.CancelTaskRequest{
+		Version: activity.Version,
+		TaskId:  taskID,
+	})
+	if err != nil {
+		return false, err
+	}
+	if response.Version != activity.Version {
+		return false, errors.New("unsupported activity version")
+	}
+	return response.Found, nil
+}
+
 // ServeActivities negotiates a process-scoped reporting backchannel independent of
 // delegated host connections. Context bounds negotiation only. Call stop when the
 // process retires. An uncertain binding failure requires retiring the process.

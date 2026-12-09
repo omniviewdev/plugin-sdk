@@ -140,8 +140,8 @@ func (s Schema) Ptr() *Schema { return &s }
 // PtrFloat64 distinguishes a present numeric bound, including zero, from absence.
 func PtrFloat64(v float64) *float64 { return &v }
 
-// ActionScope distinguishes object actions from type-level actions. It is
-// descriptive metadata, not authority to widen a request's admitted reference.
+// ActionScope says what an action's target is. It is descriptive metadata, not
+// authority to widen a request's admitted reference.
 type ActionScope string
 
 const (
@@ -149,10 +149,73 @@ const (
 	ActionScopeInstance ActionScope = "instance"
 	// ActionScopeType associates an action with a resource type rather than an instance.
 	ActionScopeType ActionScope = "type"
+	// ActionScopeConnection associates an action with one connection route, with no resource type.
+	ActionScopeConnection ActionScope = "connection"
+	// ActionScopePlugin associates an action with the plugin itself, with no route.
+	ActionScopePlugin ActionScope = "plugin"
 )
+
+// ActionCancellation says what cancelling a running action does. The empty
+// value offers no Cancel. Neither value claims to roll back what was done.
+type ActionCancellation string
+
+const (
+	// ActionCancellationStop interrupts the action; what was done stays done.
+	ActionCancellationStop ActionCancellation = "stop"
+	// ActionCancellationDetach stops following the action; the native work goes on.
+	ActionCancellationDetach ActionCancellation = "detach"
+)
+
+// MaxActionDeadlineSeconds is the longest deadline an action descriptor may declare.
+const MaxActionDeadlineSeconds = 21600
+
+// Availability condition operators.
+const (
+	// ActionConditionEquals holds when the field exists and has the same kind and value.
+	ActionConditionEquals = "equals"
+	// ActionConditionNotEquals is the negation of equals, so a missing field holds.
+	ActionConditionNotEquals = "notEquals"
+	// ActionConditionPresent holds for a field that exists and is not null.
+	ActionConditionPresent = "present"
+	// ActionConditionAbsent holds for a missing or null field.
+	ActionConditionAbsent = "absent"
+)
+
+// ActionConfirmation is what the person is asked before an action runs. {name}
+// in Title and Message is replaced by the target's name; no other placeholder exists.
+type ActionConfirmation struct {
+	Title   string `json:"title"`
+	Message string `json:"message,omitempty"`
+	Label   string `json:"label"`
+}
+
+// ActionAvailability says when an instance action can be used, as conditions on
+// the body of the record the person sees. It is a hint, never authority: the
+// provider still refuses what it cannot do.
+type ActionAvailability struct {
+	// Representation is the representation ID the fields belong to. A record in
+	// another representation is not evaluated: the action is offered.
+	Representation string `json:"representation"`
+	// When holds 1 to 8 conditions; all must hold.
+	When []ActionCondition `json:"when"`
+	// Reason is what the person reads when a condition does not hold (1 to 200 bytes).
+	Reason string `json:"reason"`
+}
+
+// ActionCondition is one test on a field of a record body.
+type ActionCondition struct {
+	// Field is a path of map keys from the body's root: 1 to 8 keys of 1 to 128 bytes. No list index.
+	Field []string `json:"field"`
+	// Op is "equals", "notEquals", "present" or "absent".
+	Op string `json:"op"`
+	// Value is a scalar (null, bool, string, int64, uint64, double): required for
+	// equals and notEquals, absent for present and absent.
+	Value *Value `json:"value,omitempty"`
+}
 
 // ActionDescriptor advertises one named action's presentation and input/output
 // hints. Catalog action capability and invocation admission remain independent.
+// Every member after Streaming is optional and omitted from JSON when empty.
 type ActionDescriptor struct {
 	ID          string      `json:"id"`
 	Label       string      `json:"label"`
@@ -163,20 +226,58 @@ type ActionDescriptor struct {
 	// Nil schemas mean no schema was supplied, not that all inputs or outputs
 	// have been validated. Dispatch does not fill defaults from these schemas.
 	ParamsSchema *Schema `json:"paramsSchema,omitempty"`
+	// OutputSchema validates the finite result and the complete event's Data.
 	OutputSchema *Schema `json:"outputSchema,omitempty"`
 	// Dangerous is a UI warning hint, never an authorization decision.
 	Dangerous bool `json:"dangerous,omitempty"`
+	// Hidden marks a utility action: callable, never listed as a command and
+	// never started as an operation.
+	Hidden bool `json:"hidden,omitempty"`
+	// Group is the id of the group a menu draws the action in: empty, or 1 to 64 of [a-z0-9-].
+	Group string `json:"group,omitempty"`
+	// Order is the action's place in its group, ascending.
+	Order int32 `json:"order,omitempty"`
+	// Confirmation is what the person is asked before the action runs.
+	Confirmation *ActionConfirmation `json:"confirmation,omitempty"`
+	// Availability says when an instance action can be used on an object.
+	Availability *ActionAvailability `json:"availability,omitempty"`
+	// Cancellation says what cancelling does; empty offers no Cancel.
+	Cancellation ActionCancellation `json:"cancellation,omitempty"`
+	// DeadlineSeconds is the most time the action may run; 0 means 600.
+	DeadlineSeconds uint32 `json:"deadlineSeconds,omitempty"`
+	// ProgressSchema validates progress event Data; streaming actions only.
+	ProgressSchema *Schema `json:"progressSchema,omitempty"`
 }
 
+// ActionEventType names one event of an action stream: exactly one ready, then
+// progress events, then exactly one terminal event (complete, error, cancelled
+// or unknown), after which the producer returns.
+type ActionEventType string
+
+const (
+	// ActionEventReady reports that the native work is established.
+	ActionEventReady ActionEventType = "ready"
+	// ActionEventProgress reports progress data, a presentation, or both.
+	ActionEventProgress ActionEventType = "progress"
+	// ActionEventComplete ends the stream with the action's outcome data.
+	ActionEventComplete ActionEventType = "complete"
+	// ActionEventError ends the stream with a typed public-safe error.
+	ActionEventError ActionEventType = "error"
+	// ActionEventCancelled ends the stream after a cancellation.
+	ActionEventCancelled ActionEventType = "cancelled"
+	// ActionEventUnknown ends the stream when the outcome is not known.
+	ActionEventUnknown ActionEventType = "unknown"
+)
+
 // ActionEvent carries native readiness or subsequent action output.
-// Emit exactly one ready before progress/output; output requires Data, while
-// progress may carry Data, Activity, or both.
+// Emit exactly one ready before progress; progress may carry Data, Activity, or
+// both, and exactly one terminal event follows.
 // Return setup errors before readiness rather than claiming native establishment.
 // Errors use typed public-safe classification, never raw diagnostics in Data.
 // Producers must not mutate nested Data or Activity after sending or close
 // caller-owned channels; observe cancellation while sending and return to complete.
 type ActionEvent struct {
-	Type     string                  `json:"type"`
+	Type     ActionEventType         `json:"type"`
 	Data     *Value                  `json:"data,omitempty"`
 	Error    *ResourceOperationError `json:"error,omitempty"`
 	Activity *ActivityPresentation   `json:"activity,omitempty"`

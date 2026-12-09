@@ -16,7 +16,7 @@ func presentationJSON(value any) (*resourcepb.AncillaryResponse, error) {
 	case []resourcev2.ResourceGroup:
 		err = resourcev2.ValidateResourceGroups(v)
 	case []resourcev2.ActionDescriptor:
-		err = resourcev2.ValidateActionDescriptors(v)
+		err = resourcev2.ValidateActionCatalog(v)
 	default:
 		err = resourcev2.ValidateMetadata(value)
 	}
@@ -187,7 +187,7 @@ func (s *ancillaryServer) actionCatalog(
 	route resourcev2.AccessRoute,
 ) (*resourcepb.AncillaryResponse, error) {
 	impl := s.owner.impl
-	if route.Connection == "" || r.Type == "" {
+	if r.Type != "" && route.Connection == "" {
 		return nil, invalid("missing action catalog target")
 	}
 	p, ok := impl.(resourcev2.ActionCatalog)

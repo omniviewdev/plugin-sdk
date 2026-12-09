@@ -187,6 +187,11 @@ func (c *Client) Mutate(ctx context.Context, in resourcev2.MutationRequest) (res
 
 // Action invokes a finite provider action under the accepted catalog observation.
 func (c *Client) Action(ctx context.Context, in resourcev2.ActionRequest) (resourcev2.Value, error) {
+	if in.OperationID != "" {
+		if err := c.requireActionCancellation(ctx); err != nil {
+			return resourcev2.Value{}, err
+		}
+	}
 	return finiteClientOperation(ctx, c, in, resourcev2.ToProtoActionRequest,
 		func(p *resourcepb.ActionInput) *resourcepb.Request {
 			return &resourcepb.Request{Operation: &resourcepb.Request_Action{Action: p}}

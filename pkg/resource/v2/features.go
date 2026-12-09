@@ -62,6 +62,14 @@ const (
 	// A host built on an SDK that has them announces it with every call, and a
 	// plugin built on one that does not ignores the announcement.
 	FeatureHistoryDeclarations Feature = "historyDeclarations"
+	// FeatureActionCancellation is stated by a plugin whose SDK serves CancelAction,
+	// honours ActionRequest.OperationID and the deadline of an action descriptor, and
+	// sends a terminal event after ready. A host that reads action events announces it
+	// with every call, and a plugin states it only to a host that announced it, so a
+	// host that predates it, which refuses a trait it does not know and does not start
+	// the plugin, is never told. A host offers Cancel on an action, and sends an
+	// operation ID, only to a plugin that states it.
+	FeatureActionCancellation Feature = "actionCancellation"
 )
 
 // FeatureSet lists ancillary traits available on this provider or transport.
@@ -112,6 +120,7 @@ func ValidateFeatures(f FeatureSet) error {
 			FeatureDerivedFacts,
 			FeatureEnvironmentIdentity,
 			FeatureHistoryDeclarations,
+			FeatureActionCancellation,
 			FeatureConnectionMetadata:
 		default:
 			return NewError("UNSUPPORTED", "unknown ancillary feature")

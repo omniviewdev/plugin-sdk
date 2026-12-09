@@ -34,6 +34,27 @@ func cloneSchemaProperties(properties map[string]SchemaProperty) map[string]Sche
 func cloneActionDescriptor(descriptor ActionDescriptor) ActionDescriptor {
 	descriptor.ParamsSchema = cloneAncillarySchema(descriptor.ParamsSchema)
 	descriptor.OutputSchema = cloneAncillarySchema(descriptor.OutputSchema)
+	descriptor.ProgressSchema = cloneAncillarySchema(descriptor.ProgressSchema)
+	if descriptor.Confirmation != nil {
+		confirmation := *descriptor.Confirmation
+		descriptor.Confirmation = &confirmation
+	}
+	if descriptor.Availability != nil {
+		availability := *descriptor.Availability
+		availability.When = make([]ActionCondition, len(descriptor.Availability.When))
+		for i, condition := range descriptor.Availability.When {
+			condition.Field = slices.Clone(condition.Field)
+			if condition.Value != nil {
+				value := *condition.Value
+				condition.Value = &value
+			}
+			availability.When[i] = condition
+		}
+		if descriptor.Availability.When == nil {
+			availability.When = nil
+		}
+		descriptor.Availability = &availability
+	}
 	return descriptor
 }
 

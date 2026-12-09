@@ -221,6 +221,110 @@ func (x *ReportResponse) GetRecord() []byte {
 	return nil
 }
 
+type CancelTaskRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Version       uint32                 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
+	TaskId        string                 `protobuf:"bytes,2,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CancelTaskRequest) Reset() {
+	*x = CancelTaskRequest{}
+	mi := &file_proto_v1_activity_activity_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CancelTaskRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CancelTaskRequest) ProtoMessage() {}
+
+func (x *CancelTaskRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_activity_activity_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CancelTaskRequest.ProtoReflect.Descriptor instead.
+func (*CancelTaskRequest) Descriptor() ([]byte, []int) {
+	return file_proto_v1_activity_activity_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *CancelTaskRequest) GetVersion() uint32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *CancelTaskRequest) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+type CancelTaskResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Version       uint32                 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
+	Found         bool                   `protobuf:"varint,2,opt,name=found,proto3" json:"found,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CancelTaskResponse) Reset() {
+	*x = CancelTaskResponse{}
+	mi := &file_proto_v1_activity_activity_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CancelTaskResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CancelTaskResponse) ProtoMessage() {}
+
+func (x *CancelTaskResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_activity_activity_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CancelTaskResponse.ProtoReflect.Descriptor instead.
+func (*CancelTaskResponse) Descriptor() ([]byte, []int) {
+	return file_proto_v1_activity_activity_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *CancelTaskResponse) GetVersion() uint32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *CancelTaskResponse) GetFound() bool {
+	if x != nil {
+		return x.Found
+	}
+	return false
+}
+
 var File_proto_v1_activity_activity_proto protoreflect.FileDescriptor
 
 const file_proto_v1_activity_activity_proto_rawDesc = "" +
@@ -236,9 +340,17 @@ const file_proto_v1_activity_activity_proto_rawDesc = "" +
 	"\toperation\x18\x02 \x01(\tR\toperation\x12\x18\n" +
 	"\apayload\x18\x03 \x01(\fR\apayload\"(\n" +
 	"\x0eReportResponse\x12\x16\n" +
-	"\x06record\x18\x01 \x01(\fR\x06record2`\n" +
+	"\x06record\x18\x01 \x01(\fR\x06record\"F\n" +
+	"\x11CancelTaskRequest\x12\x18\n" +
+	"\aversion\x18\x01 \x01(\rR\aversion\x12\x17\n" +
+	"\atask_id\x18\x02 \x01(\tR\x06taskId\"D\n" +
+	"\x12CancelTaskResponse\x12\x18\n" +
+	"\aversion\x18\x01 \x01(\rR\aversion\x12\x14\n" +
+	"\x05found\x18\x02 \x01(\bR\x05found2\xc1\x01\n" +
 	"\x0fActivityBinding\x12M\n" +
-	"\x04Bind\x12!.omniview.activity.v1.BindRequest\x1a\".omniview.activity.v1.BindResponse2g\n" +
+	"\x04Bind\x12!.omniview.activity.v1.BindRequest\x1a\".omniview.activity.v1.BindResponse\x12_\n" +
+	"\n" +
+	"CancelTask\x12'.omniview.activity.v1.CancelTaskRequest\x1a(.omniview.activity.v1.CancelTaskResponse2g\n" +
 	"\x10ActivityReporter\x12S\n" +
 	"\x06Report\x12#.omniview.activity.v1.ReportRequest\x1a$.omniview.activity.v1.ReportResponseB@Z>github.com/omniviewdev/plugin-sdk/proto/v1/activity;activitypbb\x06proto3"
 
@@ -254,20 +366,24 @@ func file_proto_v1_activity_activity_proto_rawDescGZIP() []byte {
 	return file_proto_v1_activity_activity_proto_rawDescData
 }
 
-var file_proto_v1_activity_activity_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_proto_v1_activity_activity_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_proto_v1_activity_activity_proto_goTypes = []any{
-	(*BindRequest)(nil),    // 0: omniview.activity.v1.BindRequest
-	(*BindResponse)(nil),   // 1: omniview.activity.v1.BindResponse
-	(*ReportRequest)(nil),  // 2: omniview.activity.v1.ReportRequest
-	(*ReportResponse)(nil), // 3: omniview.activity.v1.ReportResponse
+	(*BindRequest)(nil),        // 0: omniview.activity.v1.BindRequest
+	(*BindResponse)(nil),       // 1: omniview.activity.v1.BindResponse
+	(*ReportRequest)(nil),      // 2: omniview.activity.v1.ReportRequest
+	(*ReportResponse)(nil),     // 3: omniview.activity.v1.ReportResponse
+	(*CancelTaskRequest)(nil),  // 4: omniview.activity.v1.CancelTaskRequest
+	(*CancelTaskResponse)(nil), // 5: omniview.activity.v1.CancelTaskResponse
 }
 var file_proto_v1_activity_activity_proto_depIdxs = []int32{
 	0, // 0: omniview.activity.v1.ActivityBinding.Bind:input_type -> omniview.activity.v1.BindRequest
-	2, // 1: omniview.activity.v1.ActivityReporter.Report:input_type -> omniview.activity.v1.ReportRequest
-	1, // 2: omniview.activity.v1.ActivityBinding.Bind:output_type -> omniview.activity.v1.BindResponse
-	3, // 3: omniview.activity.v1.ActivityReporter.Report:output_type -> omniview.activity.v1.ReportResponse
-	2, // [2:4] is the sub-list for method output_type
-	0, // [0:2] is the sub-list for method input_type
+	4, // 1: omniview.activity.v1.ActivityBinding.CancelTask:input_type -> omniview.activity.v1.CancelTaskRequest
+	2, // 2: omniview.activity.v1.ActivityReporter.Report:input_type -> omniview.activity.v1.ReportRequest
+	1, // 3: omniview.activity.v1.ActivityBinding.Bind:output_type -> omniview.activity.v1.BindResponse
+	5, // 4: omniview.activity.v1.ActivityBinding.CancelTask:output_type -> omniview.activity.v1.CancelTaskResponse
+	3, // 5: omniview.activity.v1.ActivityReporter.Report:output_type -> omniview.activity.v1.ReportResponse
+	3, // [3:6] is the sub-list for method output_type
+	0, // [0:3] is the sub-list for method input_type
 	0, // [0:0] is the sub-list for extension type_name
 	0, // [0:0] is the sub-list for extension extendee
 	0, // [0:0] is the sub-list for field type_name
@@ -284,7 +400,7 @@ func file_proto_v1_activity_activity_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_v1_activity_activity_proto_rawDesc), len(file_proto_v1_activity_activity_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   4,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

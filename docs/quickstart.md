@@ -32,12 +32,45 @@ from delegated host connections and does not need a delegation token. The host
 injects plugin identity and enforces ownership; payload identity is not authority.
 Old SDKs return gRPC `Unimplemented` during activity negotiation.
 
-Resource action streams may attach `*resourcev2.ActivityPresentation` to
-`ActionEvent.Activity`. Presentation is validated separately from business
-`Data`; a progress event may carry presentation alone, while output still needs
-its typed business value. Presentations contain plain text, typed navigation or
-resource action intents, metrics, and progress, never callbacks or executable
-URLs. Unit counts and bounded step indices both use decimal strings.
+`BeginTask` takes an `activity.BeginTaskRequest`: a `Spec` plus, optionally,
+`Cancellation` and `OnCancel`. `Cancellation` says what Cancel does: `"stop"`
+interrupts the work and what was done stays; `"detach"` stops following while the
+native work goes on. Neither claims a rollback. With `Cancellation` you must pass
+`OnCancel`, and `OnCancel` is refused without it. Without both, the host offers no
+Cancel. When the person cancels, the SDK runs `OnCancel` once on its own
+goroutine; it must return quickly. It does not finish the task: report the outcome
+with `FinishTask` (state `"cancelled"` when the work stopped). `OnCancel` stays
+registered until a `FinishTask` succeeds; after that, a cancel finds nothing.
+Binding `Cancel(taskID)` reports whether the task was still running. `OnCancel` can
+run while a `FinishTask` of the same task is in flight, or just after it returned.
+A panic in `OnCancel` is recovered and logged.
+
+`Cancellation`, `OnCancel` and `Data` need a host of v0.35 or later. An older host
+refuses them ("Activity report rejected."), so the whole `BeginTask` fails, and a
+plugin cannot tell the host's version beforehand: pass them only when the plugin
+requires that host version.
+
+`ReportTask` and `FinishTask` may carry `Data`, a typed `resourcev2.Value` (at most
+`activity.MaxRecordDataBytes` encoded). The host keeps the latest data on the
+record: a progress report's, then the result's.
+
+The reply to a report is the host's record without the members only the host's
+windows read: `finishedAt`, `action`, `data` and `task.cancelEffect`. A plugin does
+not see them, and a reply that carries them would be refused by an SDK that
+predates them.
+
+Resource action streams follow one protocol: exactly one `ready`, then `progress`
+events, then exactly one terminal event (`complete`, `error`, `cancelled` or
+`unknown`), after which the producer returns. The SDK sends the terminal event a
+producer did not send, from what the producer returned. A progress event carries
+typed `Data` (validated by the descriptor's `ProgressSchema`), a
+`*resourcev2.ActivityPresentation` in `ActionEvent.Activity`, or both; it needs
+one of them. `complete` may carry the result as `Data`, validated by
+`OutputSchema`. An `error` event carries the registered code and the public
+sentence in its `Message`. Presentation is validated separately from business
+`Data`. Presentations contain plain text, typed navigation or resource action
+intents, metrics, and progress, never callbacks or executable URLs. Unit counts
+and bounded step indices both use decimal strings. There are no `output` events.
 Hiding a notification does not cancel work. Only report terminal cancellation
 after the producer observes that outcome.
 

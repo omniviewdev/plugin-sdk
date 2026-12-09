@@ -8,7 +8,7 @@ func (v *ActionDescriptor) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := rejectNullTokens(object, "paramsSchema", "outputSchema"); err != nil {
+	if err := rejectNullTokens(object, "paramsSchema", "outputSchema", "progressSchema", "availability", "confirmation"); err != nil {
 		return err
 	}
 	value := ActionDescriptor(out)

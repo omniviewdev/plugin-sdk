@@ -326,6 +326,9 @@ message ActionInput {
   Value input = 4;
   TypeActionTarget type_target = 5;
   bytes expected_descriptor_json = 6;
+  // operation_id names this run for CancelAction: empty, or 1 to 64 of
+  // [A-Za-z0-9._-]. A host sends it only to a plugin that states actionCancellation.
+  string operation_id = 7;
 }
 
 // Every call negotiates resource wire version independently of utility transports.

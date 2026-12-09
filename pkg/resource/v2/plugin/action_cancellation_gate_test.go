@@ -1,0 +1,153 @@
+package plugin
+
+import (
+	"context"
+	"sync/atomic"
+	"testing"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/metadata"
+
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
+)
+
+// rawStreamErrorMessage opens a failing action stream with the given feature
+// announcement (none when empty) and returns the error_message the server sent.
+func rawStreamErrorMessage(t *testing.T, announced string) string {
+	t.Helper()
+	failure := resourcev2.NewError("UNAVAILABLE", "The cluster is unreachable.")
+	c := scriptedPair(t, &scriptedActions{
+		descriptors: []resourcev2.ActionDescriptor{scriptedStreaming()},
+		stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- resourcev2.ActionEvent) error {
+			if err := emit(ctx, out, readyEvent()); err != nil {
+				return err
+			}
+			return failure
+		},
+	})
+	request := scriptedRequest("stream", "")
+	p, err := resourcev2.ToProtoActionRequest(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := acceptedCatalogContext(t.Context(), t, c, request.Route)
+	if announced != "" {
+		ctx = metadata.AppendToOutgoingContext(ctx, featureExtensionsMetadata, announced)
+	}
+	ctx, err = outgoingSession(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Open the stream without the client's own announcement, as an older host does.
+	stream, err := c.conn.NewStream(
+		ctx, &resourcepb.ResourceAncillary_ServiceDesc.Streams[1],
+		resourcepb.ResourceAncillary_StreamAction_FullMethodName,
+		grpc.MaxCallRecvMsgSize(MaxWireBytes), grpc.MaxCallSendMsgSize(MaxWireBytes),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = stream.SendMsg(&resourcepb.ActionStreamRequest{Version: resourcev2.WireVersion, Action: p}); err != nil {
+		t.Fatal(err)
+	}
+	if err = stream.CloseSend(); err != nil {
+		t.Fatal(err)
+	}
+	var last *resourcepb.ActionStreamEvent
+	for {
+		event := &resourcepb.ActionStreamEvent{}
+		e := &envelope{message: event}
+		if err = stream.RecvMsg(e); err != nil {
+			break
+		}
+		last = event
+	}
+	if last == nil || last.Type != "error" || last.ErrorCode != "UNAVAILABLE" {
+		t.Fatalf("the stream ended with %v, want the UNAVAILABLE error event", last)
+	}
+	return last.ErrorMessage
+}
+
+// A host that did not announce actionCancellation refuses a field it does not know, so
+// error_message crosses only to a host that did.
+func TestErrorMessageCrossesOnlyToAHostThatAnnouncedActionCancellation(t *testing.T) {
+	if got := rawStreamErrorMessage(t, string(resourcev2.FeatureActionCancellation)); got != "The cluster is unreachable." {
+		t.Fatalf("a host that announced it read %q", got)
+	}
+	for _, announced := range []string{"", "derivedFacts,historyDeclarations"} {
+		if got := rawStreamErrorMessage(t, announced); got != "" {
+			t.Fatalf("a host that announced %q was sent the sentence %q", announced, got)
+		}
+	}
+}
+
+// The client announces the trait on action streams too, so a plugin may send the sentence.
+func TestStreamActionAnnouncesActionCancellation(t *testing.T) {
+	c := scriptedPair(t, &scriptedActions{
+		descriptors: []resourcev2.ActionDescriptor{scriptedStreaming()},
+		stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- resourcev2.ActionEvent) error {
+			if err := emit(ctx, out, readyEvent()); err != nil {
+				return err
+			}
+			return resourcev2.NewError("UNAVAILABLE", "The cluster is unreachable.")
+		},
+	})
+	events, err := runStream(t, c, scriptedRequest("stream", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := events[len(events)-1]; last.Error == nil || last.Error.Message != "The cluster is unreachable." {
+		t.Fatalf("the host read %#v", last.Error)
+	}
+}
+
+// A client refuses, before any call, an operation ID or a CancelAction that a plugin
+// not stating actionCancellation would fail unclearly.
+func TestClientRefusesCancellationOfAPluginThatDoesNotStateIt(t *testing.T) {
+	var ran atomic.Int32
+	// An older plugin sees no announcement, so its SDK states no actionCancellation.
+	strip := func(ctx context.Context) context.Context {
+		md, _ := metadata.FromIncomingContext(ctx)
+		md = md.Copy()
+		md.Delete(featureExtensionsMetadata)
+		return metadata.NewIncomingContext(ctx, md)
+	}
+	c := scriptedPair(t, &scriptedActions{
+		descriptors: []resourcev2.ActionDescriptor{scriptedStreaming(), scriptedFinite()},
+		finite: func(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error) {
+			ran.Add(1)
+			return resourcev2.Value{Kind: "string", String: "done"}, nil
+		},
+		stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- resourcev2.ActionEvent) error {
+			ran.Add(1)
+			return emitAll(ctx, out, readyEvent(), completeEvent("done"))
+		},
+	},
+		grpc.ChainUnaryInterceptor(func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, h grpc.UnaryHandler) (any, error) {
+			return h(strip(ctx), req)
+		}),
+	)
+	features, err := c.Features(t.Context())
+	if err != nil || features.Has(resourcev2.FeatureActionCancellation) {
+		t.Fatalf("the plugin stated %v, %v: the test needs one that does not state actionCancellation", features.Traits, err)
+	}
+	ctx := acceptedCatalogContext(t.Context(), t, c, actionInput().Route)
+
+	if _, err := c.Action(ctx, scriptedRequest("finite", "op-1")); resourcev2.ErrorCode(err) != "UNSUPPORTED" {
+		t.Fatalf("a finite action with an operation ID: %v, want UNSUPPORTED", err)
+	}
+	if err := c.StreamAction(ctx, scriptedRequest("stream", "op-2"), make(chan resourcev2.ActionEvent, 4)); resourcev2.ErrorCode(err) != "UNSUPPORTED" {
+		t.Fatalf("a streaming action with an operation ID: %v, want UNSUPPORTED", err)
+	}
+	if found, err := c.CancelAction(ctx, "op-3"); found || resourcev2.ErrorCode(err) != "UNSUPPORTED" {
+		t.Fatalf("CancelAction found=%v, err=%v, want UNSUPPORTED", found, err)
+	}
+	if got := ran.Load(); got != 0 {
+		t.Fatalf("%d actions reached the plugin", got)
+	}
+	// An action without an operation ID is as before.
+	if _, err := c.Action(ctx, scriptedRequest("finite", "")); err != nil {
+		t.Fatalf("a finite action without an operation ID: %v", err)
+	}
+}

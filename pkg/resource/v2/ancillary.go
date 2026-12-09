@@ -128,27 +128,54 @@ type HealthProvider interface {
 	GetResourceEvents(context.Context, GetRequest, uint32) ([]ResourceEvent, error)
 }
 
-// ActionCatalog lists optional actions for an explicit route and resource type.
-// Descriptors do not implement execution: Actioner or StreamingActioner and exact
-// catalog capability admission are independently required. Nil slices mean no
-// actions, not discovery failure. Calls may run concurrently; honor cancellation,
-// return stable containers, and keep error text public-safe.
+// ActionCatalog lists optional actions of the scope its arguments name: an explicit
+// route and resource type give the instance and type actions of that type, a route
+// and an empty type the connection actions of that route, and an empty route and
+// an empty type the actions of the plugin itself. A type needs a route.
+// Descriptors do not implement execution: Actioner or StreamingActioner and
+// admission are independently required. Admission is the exact catalog capability
+// for an instance or type action, the route's catalog revision for a connection
+// action, and the advertised descriptor alone for a plugin action. Nil slices mean
+// no actions, not discovery failure. Calls may run concurrently; honor
+// cancellation, return stable containers, and keep error text public-safe.
 type ActionCatalog interface {
 	GetActions(context.Context, AccessRoute, string) ([]ActionDescriptor, error)
 }
 
 // StreamingActioner supplies independently optional action execution with native
-// readiness. The framework owns the output channel and completion; producers send
+// readiness. The framework owns the event channel and completion; producers send
 // events and return, never close the channel. Emit exactly one ready event after
-// native establishment and before output, progress, or completion. Establishment
-// failure returns an error without ready; success without ready is invalid.
+// native establishment, then progress events, then exactly one terminal event
+// (complete, error, cancelled or unknown) and return. A producer that returns
+// without a terminal event gets the one its return and the end of its context call
+// for: complete for a nil return, cancelled when the host cancelled the action,
+// error with TIMEOUT at the descriptor's deadline, and the classified error for any
+// other return while its context is live. Establishment failure returns an error
+// without ready; success without ready is invalid.
 //
-// Honor cancellation for establishment, event sends, and teardown. Calls may run
-// concurrently; synchronize shared state and do not mutate request or event
-// containers while the framework consumes them. Return public-safe errors.
-// A streaming implementation does not require Actioner, but still requires exact
-// action catalog admission. Remote callers negotiate FeatureStreamingActions;
-// a transport client's static Go method set alone is not evidence of support.
+// Honor cancellation for establishment, event sends, and teardown: the context
+// ends when the host cancels the action, at the descriptor's deadline, and when
+// the call or its generation ends. It also ends when the host reads the terminal
+// event: the host's client leaves there, which ends the call. A producer that
+// still has work to do after it sent the terminal event, such as releasing a
+// native watch, must not run it on that context but on one derived with
+// context.WithoutCancel. Calls may run concurrently; synchronize shared state and
+// do not mutate request or event containers while the framework consumes them.
+// Return public-safe errors. A streaming implementation does not require
+// Actioner, but still requires exact action admission. Remote callers negotiate
+// FeatureStreamingActions; a transport client's static Go method set alone is not
+// evidence of support.
 type StreamingActioner interface {
 	StreamAction(context.Context, ActionRequest, chan<- ActionEvent) error
+}
+
+// ActionCanceller cancels the action a plugin runs under an OperationID, on either
+// lane. It is implemented by the SDK's transport client and answered by the SDK's
+// server for every provider, which implements nothing: a streaming action ends
+// with a cancelled event, a finite action with a CANCELLED error. found is false
+// when no action is running under the ID, either because it has not registered yet
+// or because it has returned and its outcome is on its way; that is no error. A
+// plugin that does not state FeatureActionCancellation does not serve it.
+type ActionCanceller interface {
+	CancelAction(ctx context.Context, operationID string) (found bool, err error)
 }

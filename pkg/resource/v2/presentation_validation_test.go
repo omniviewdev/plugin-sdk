@@ -52,7 +52,7 @@ func TestPresentationRejectsDuplicateDescriptors(t *testing.T) {
 	)
 	action := ActionDescriptor{ID: "restart", Scope: ActionScopeInstance}
 	require.NoError(t, ValidateActionDescriptors([]ActionDescriptor{action}))
-	require.Equal(t, "INVALID_REQUEST", ErrorCode(ValidateActionDescriptors([]ActionDescriptor{action, action})))
+	require.Equal(t, "INVALID_REQUEST", ErrorCode(ValidateActionCatalog([]ActionDescriptor{action, action})))
 	action.Scope = "unknown"
 	require.Equal(t, "INVALID_REQUEST", ErrorCode(ValidateActionDescriptors([]ActionDescriptor{action})))
 }

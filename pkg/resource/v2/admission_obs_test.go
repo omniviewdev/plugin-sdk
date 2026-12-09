@@ -63,11 +63,11 @@ func TestAdmitStreamingActionRejectionIsObservable(t *testing.T) {
 		Action:    "stream",
 		Input:     Value{Kind: "null"},
 	}
-	// A plain controller does not implement StreamingActioner.
-	controller := newTestController(t, controllerConfig())
+	// A provider that is only a Provider does not implement StreamingActioner.
+	provider := struct{ Provider }{newTestController(t, controllerConfig())}
 	before := admissionRejectionTotal()
 	ctx, span := otel.Tracer("test").Start(context.Background(), "test.parent")
-	_, err := AdmitStreamingAction(ctx, controller, request)
+	_, err := AdmitStreamingAction(ctx, provider, request)
 	span.End()
 	assertControllerCode(t, err, "UNSUPPORTED")
 

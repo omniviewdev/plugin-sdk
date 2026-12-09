@@ -56,8 +56,9 @@ func RegisterServer(s *grpc.Server, p resourcev2.Provider) { register(s, p, nil)
 type server struct {
 	resourcepb.UnimplementedResourceProviderServer
 
-	impl     resourcev2.Provider
-	settings pkgsettings.Provider
+	impl       resourcev2.Provider
+	settings   pkgsettings.Provider
+	operations operationRegistry
 }
 
 func register(s *grpc.Server, p resourcev2.Provider, settings pkgsettings.Provider) {
@@ -127,7 +128,7 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 		*resourcepb.Request_NativeQuery,
 		*resourcepb.Request_Mutate,
 		*resourcepb.Request_Action:
-		if routeErr := s.checkCatalogRoute(ctx, finiteRoute(r)); routeErr != nil {
+		if routeErr := s.checkFiniteRoute(ctx, r); routeErr != nil {
 			return nil, rpcErrorContext(ctx, "call", s.classify(routeErr))
 		}
 	}
@@ -138,7 +139,7 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 		*resourcepb.Request_NativeQuery,
 		*resourcepb.Request_Mutate,
 		*resourcepb.Request_Action:
-		if fenceErr := s.checkCatalogRoute(ctx, finiteRoute(r)); fenceErr != nil {
+		if fenceErr := s.checkFiniteRoute(ctx, r); fenceErr != nil {
 			return nil, rpcErrorContext(ctx, "call", s.classify(fenceErr))
 		}
 	}
@@ -218,7 +219,7 @@ func (s *server) dispatchFeatures(ctx context.Context) (*resourcepb.Response, er
 	if err != nil {
 		return nil, err
 	}
-	features = withAnnouncedExtensions(ctx, features)
+	features = withAnnouncedExtensions(ctx, withActionCancellation(features))
 	p := &resourcepb.FeatureSet{Traits: make([]string, len(features.Traits))}
 	for i, trait := range features.Traits {
 		p.Traits[i] = string(trait)
@@ -267,13 +268,25 @@ func finiteServerOperation[P, I, O any](
 		return nil, err
 	}
 	var actionDescriptor *resourcev2.ActionDescriptor
+	var op *operation
+	dispatchCtx := ctx
 	if action, ok := any(in).(resourcev2.ActionRequest); ok {
 		actionDescriptor, err = resourcev2.ResolveActionDescriptor(ctx, s.impl, action, false)
 		if err != nil {
 			return nil, err
 		}
+		// A finite action is an operation too: CancelAction can end it by its ID, and
+		// it ends at the deadline of its descriptor.
+		if op, err = s.operations.start(ctx, action.OperationID, actionDescriptor); err != nil {
+			return nil, err
+		}
+		defer op.end() // Releases the ID when the provider panics; a second call changes nothing.
+		dispatchCtx = op.ctx
 	}
-	value, err := dispatch(ctx, in)
+	value, err := dispatch(dispatchCtx, in)
+	if op != nil {
+		err = finiteActionFailure(op.end(), err)
+	}
 	if err != nil {
 		return nil, err
 	}

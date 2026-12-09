@@ -172,19 +172,79 @@ func (c *Client) ResolveSchema(
 	return resourcev2.FromProtoSchemaBinding(r.GetSchemaBinding())
 }
 
-// GetActions returns validated action descriptors for one resource type.
+// GetActions returns validated action descriptors of the scope the arguments name:
+// the instance and type actions of a resource type, the connection actions of a route
+// (an empty type), or the plugin's own actions (an empty route and an empty type, which
+// send no route). A type needs a route.
 func (c *Client) GetActions(
 	ctx context.Context,
 	route resourcev2.AccessRoute,
 	key string,
 ) ([]resourcev2.ActionDescriptor, error) {
 	var out []resourcev2.ActionDescriptor
-	p, err := ancillaryRoute(route)
-	if err != nil {
-		return out, err
+	var p *resourcepb.AccessRoute
+	if route.Connection != "" || key != "" {
+		var err error
+		if p, err = ancillaryRoute(route); err != nil {
+			return out, err
+		}
 	}
-	err = c.ancillaryJSON(ctx, &resourcepb.AncillaryRequest{Operation: ancillaryActions, Route: p, Type: key}, &out)
+	err := c.ancillaryJSON(ctx, &resourcepb.AncillaryRequest{Operation: ancillaryActions, Route: p, Type: key}, &out)
 	return out, err
+}
+
+var _ resourcev2.ActionCanceller = (*Client)(nil)
+
+// requireActionCancellation refuses with UNSUPPORTED when the plugin does not state
+// FeatureActionCancellation: it would fail an action that carries an operation ID, or a
+// CancelAction, with an unclear error.
+func (c *Client) requireActionCancellation(ctx context.Context) error {
+	features, err := c.Features(ctx)
+	if err != nil {
+		return err
+	}
+	if !features.Has(resourcev2.FeatureActionCancellation) {
+		return unsupported("action cancellation unsupported")
+	}
+	return nil
+}
+
+// CancelAction asks the plugin to cancel the action it runs under operationID, on
+// either lane: a streaming action ends with a cancelled event, a finite action with a
+// CANCELLED error. found is false, with no error, when no action is running under the
+// ID: it has not registered yet, or it has returned and its outcome is on its way. Call
+// it only on a plugin that states FeatureActionCancellation; for any other the client
+// answers UNSUPPORTED without a call.
+func (c *Client) CancelAction(ctx context.Context, operationID string) (found bool, err error) {
+	if err = resourcev2.ValidateOperationID(operationID); err != nil {
+		return false, err
+	}
+	if err = c.requireActionCancellation(ctx); err != nil {
+		return false, err
+	}
+	ctx, err = outgoingSession(ctx)
+	if err != nil {
+		return false, err
+	}
+	out := &resourcepb.CancelActionResponse{}
+	e := &envelope{message: out}
+	if err = c.conn.Invoke(
+		ctx,
+		resourcepb.ResourceAncillary_CancelAction_FullMethodName,
+		&resourcepb.CancelActionRequest{Version: resourcev2.WireVersion, OperationId: operationID},
+		e,
+		grpc.MaxCallRecvMsgSize(MaxWireBytes),
+		grpc.MaxCallSendMsgSize(MaxWireBytes),
+	); err != nil {
+		return false, domainError(err)
+	}
+	if e.err != nil {
+		return false, e.err
+	}
+	if out.Version != resourcev2.WireVersion {
+		return false, unsupported("unsupported cancel action response version")
+	}
+	return out.Found, nil
 }
 
 // GetRelationships returns relationship descriptors for one resource type.

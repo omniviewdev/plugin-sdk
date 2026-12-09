@@ -19,6 +19,13 @@ func (c *Controller[T]) routeContext(
 	if route.Connection == "" {
 		return nil, nil, NewError("INVALID_REQUEST", "An explicit connection route is required.")
 	}
+	return c.controllerContext(ctx)
+}
+
+// controllerContext derives a context that also ends when the controller closes.
+// It refuses a closed controller and a context that already ended. The cancel
+// function releases it and must be called.
+func (c *Controller[T]) controllerContext(ctx context.Context) (context.Context, context.CancelFunc, error) {
 	c.mu.Lock()
 	closed := c.closed
 	c.mu.Unlock()

@@ -75,7 +75,7 @@ Support requires both a positive, matching scoped catalog capability and an impl
 | `OperationCreate` (`create`) | `Mutator` | `Registration.Mutate` | `MutationRequest{Operation: "create"}` → `Record` |
 | `OperationMutationUpdate` (`mutationUpdate`) | `Mutator` | `Registration.Mutate` | `MutationRequest{Operation: "update"}` → `Record` |
 | `OperationDelete` (`delete`) | `Mutator` | `Registration.Mutate` | `MutationRequest{Operation: "delete"}` → `Record` |
-| `OperationAction` (`action`) | `Actioner` or `StreamingActioner` | `Registration.Action` for finite actions | `ActionRequest` → `Value` or action events |
+| `OperationAction` (`action`) | `Actioner` or `StreamingActioner` | `Registration.Action` for finite actions, `Registration.StreamAction` for streaming ones | `ActionRequest` → `Value` or action events |
 | `OperationSourceUpdates` (`sourceUpdates`) | `SourceProvider` | `Registration.Source` | `SourceOpenRequest` → snapshot and changes |
 
 Create, mutation update, and delete are independent. Source updates never admit a write. Discovered actions also need action descriptors; action discovery remains optional for native callers.
@@ -88,13 +88,18 @@ Create, mutation update, and delete are independent. Source updates never admit 
 | `Config.Registrations` | Exact-type callback registrations |
 | `Config.ResolveRegistration` | Optional dynamic resolver; return the requested type and matching route |
 | `Config.DynamicSources` | Advertise dynamically resolved source callbacks during feature negotiation |
+| `Config.DynamicStreamingActions` | Advertise dynamically resolved `StreamAction` callbacks during feature negotiation |
+| `Config.ConnectionActions` | Actions of a connection, which have no resource type: descriptors with `connection` scope and their `Action` and `StreamAction` handlers, which receive the route's leased client |
+| `Config.PluginActions` | Actions of the plugin itself, which have no route: descriptors with `plugin` scope and their `Action` and `StreamAction` handlers, which receive no client |
 | `Config.Lifecycle` | Optional configured-client ownership; [setup](connections.md#choose-client-ownership) |
 | `Config.ErrorClassifier` | Fallback classification after registration classifier declines |
 | `Registration.Type` | Exact opaque type, never a wildcard |
 | `Registration.Connection` | Restrict to one explicit route; empty permits any explicitly supplied route |
 | `Registration.Scope` | Optional additional scope restriction; nil does not bypass catalog admission |
 | `Registration.Source` | Emit the snapshot boundary and subsequent changes for an admitted source |
-| `Registration.Actions` | Optional finite-action descriptors; when supplied, undeclared action names are rejected |
+| `Registration.Action` | Serves the finite actions (`Streaming: false`) of the type |
+| `Registration.StreamAction` | Serves the streaming actions (`Streaming: true`) of the type; a streaming request to a registration without it is `UNSUPPORTED` |
+| `Registration.Actions` | Optional descriptors of the type's instance and type actions, each on the lane its descriptor names; when supplied, undeclared action names are rejected |
 
 Overlapping registrations for the same operation fail at dispatch. Keep registration scopes and lifecycle configuration immutable after construction.
 
@@ -294,6 +299,21 @@ Action discovery preserves nil (unknown metadata) versus a nonnil empty list (ex
 
 Disjoint scoped registrations may reuse an action ID with identical descriptors; route/type discovery emits it once. If descriptors for that ID differ, unscoped discovery omits that ID rather than advertising a wider schema. Request admission still resolves the exact scoped controller registration and validates its descriptor.
 
+### Action scopes, lanes, events and cancellation
+
+An action descriptor's `Scope` is `instance` (target: `Reference`), `type` (target: `TypeTarget`), `connection` (route only) or `plugin` (no target and no route). `Registration.Actions` declares instance and type actions; `Config.ConnectionActions` and `Config.PluginActions` declare the others. Discovery takes an empty type for connection actions and an empty route and type for plugin actions. `ActionRequest.Scope()` names the scope a request targets and must equal the descriptor's.
+
+`Streaming` picks the lane: `Registration.Action` serves `Streaming: false`, `Registration.StreamAction` serves `Streaming: true`. Either lane can be an operation: a host that starts it records a task, sends its id as `ActionRequest.OperationID` (empty for plain calls) and can cancel it. `ActionDescriptor.Hidden` marks a utility action: callable, never listed as a command and never started as an operation.
+
+A connection action has no resource type, so the route's accepted catalog revision admits it, and a plugin action has no route either, so its descriptor alone admits it: neither is dispatched unless discovery advertises it, and a provider that describes no actions leaves them `UNSUPPORTED`. A connection action runs under the route's leased client; a plugin action runs under no lease and its context ends with the call or the controller. `NewController` checks what a controller declares and refuses a configuration with authoring errors instead of failing when a host first asks: every `Registration.Actions`, `ConnectionActions` and `PluginActions` descriptor list must pass `ValidateActionCatalog`; a registration declares only `instance` and `type` actions; connection and plugin descriptors have their own scope and a handler for their lane. An action ID that two descriptors share is ambiguous and refused when it is resolved.
+
+A streaming action sends exactly one `ready`, then `progress` events, then exactly one terminal event, and returns: `complete` (optional `Data`, validated by `OutputSchema`), `error` (a registered code; `Message` is the public sentence), `cancelled` or `unknown`. `progress` carries `Data` (validated by `ProgressSchema`), `Activity`, or both. A second terminal event, or any event after one, is `INVALID_REQUEST` and ends the stream. When a producer returns without a terminal event after `ready`, the SDK sends one: `complete` for a nil return; `cancelled` when the host cancelled; `error` with `TIMEOUT` at the descriptor's deadline; `error` with the classified error for any other return while the context is live; nothing when the generation retired or the host closed the stream, which the host records as `unknown`. An error before `ready` ends the stream with its status. There is no `output` event.
+
+The host's client leaves at a stream's terminal event, which ends the call and cancels the producer's context. A producer that has work left after it sent the terminal event runs it on a context derived with `context.WithoutCancel`.
+
+`Cancellation` says what cancelling does: `stop` interrupts the work (what was done stays) and `detach` stops following while the native work goes on; neither claims a rollback, and empty offers no Cancel. `detach` requires `Streaming`. The host cancels with `ResourceAncillary.CancelAction(operationId)`, which ends the producer's context with a cancel cause and answers `found` (false for an id that is not running). Providers implement nothing for it: observe the context. `DeadlineSeconds` (0 is 600, at most 21600) bounds the producer's context in both lanes. The SDK states `actionCancellation` only to a host that announced it; an older host never sends an operation id.
+
+
 This is a transport discovery limitation: action discovery accepts only route and type, not query scope. Ambiguous scoped IDs are therefore not remotely discoverable or dispatchable through catalog-driven transport consumers. Direct controller callers can still dispatch an explicit scoped target and receive validation against its selected registration. Use distinct action IDs or identical descriptors when those actions must be exposed remotely.
 
 Ancillary `Schema` is deliberately an object-root subset, not full JSON Schema. It supports property types, required properties, string enums, numeric minimum/maximum, and nested object properties/required lists. Array item constraints and other undeclared constraints are unsupported. Declarations reject unknown fields and invalid combinations rather than dropping assertions. Input and output validation preserves canonical `Value` kinds and exact integers. Defaults are rejected and never applied; no coercion occurs. Nil action schemas mean no supplied constraint claim, not successful schema validation.
@@ -434,7 +454,7 @@ Negotiate remote features through [`FeatureNegotiator`](../pkg/resource/v2/featu
 | Resolve one selected schema and held documents | `SchemaResolver`, `SchemaDocumentProvider` in [ancillary.go](../pkg/resource/v2/ancillary.go) | Explicit target; preserve absence/failure; exact-reference document lookup |
 | Resolve native links | `RelationshipProvider` in [ancillary.go](../pkg/resource/v2/ancillary.go) | Explicit target routes, authorities, scopes, and observations |
 | Report resource health/events | `HealthProvider` in [ancillary.go](../pkg/resource/v2/ancillary.go) | Resource health is not connection health |
-| Describe/stream actions | `ActionCatalog`, `StreamingActioner` in [ancillary.go](../pkg/resource/v2/ancillary.go) | Exactly one `ready` after native establishment, before output |
+| Describe/stream actions | `ActionCatalog`, `StreamingActioner` in [ancillary.go](../pkg/resource/v2/ancillary.go) | Exactly one `ready` after native establishment, then progress, then exactly one terminal event |
 | Publish source sessions | `SourceProvider`, `SourceEmitter` in [source.go](../pkg/resource/v2/source.go) | Emit snapshot, snapshot boundary, then changes; declare honest continuity |
 
 An installed owner can separately opt in to the native `omniview.extension.v1.Owner`

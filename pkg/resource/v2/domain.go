@@ -430,17 +430,57 @@ type TypeActionTarget struct {
 	Scope     QueryScope `json:"scope"`
 }
 
-// ActionRequest invokes an independently declared named operation on exactly one target.
-// Input preserves canonical Value scalar kinds and remains borrowed for the call.
+// ActionRequest invokes an independently declared named operation on one of four
+// targets, which Scope tells apart: an instance action names a Reference, a type
+// action a TypeTarget, a connection action only its Route, and a plugin action
+// neither a target nor a route. Input preserves canonical Value scalar kinds and
+// remains borrowed for the call.
 type ActionRequest struct {
-	Route      AccessRoute       `json:"route"`
-	Reference  ResourceReference `json:"reference"`
+	// Route is the explicit connection of an instance, type or connection action.
+	// A plugin action has no connection: its Route is empty.
+	Route AccessRoute `json:"route"`
+	// Reference names the object of an instance action; it is zero for the others.
+	Reference ResourceReference `json:"reference"`
+	// TypeTarget names the type of a type action; it is nil for the others.
 	TypeTarget *TypeActionTarget `json:"typeTarget,omitempty"`
 	Action     string            `json:"action"`
 	Input      Value             `json:"input"`
 	// ExpectedDescriptor retains an advertised action observation across transport.
 	// Nil supplies no expectation; replacement metadata requires rediscovery.
 	ExpectedDescriptor *ActionDescriptor `json:"expectedDescriptor,omitempty"`
+	// OperationID names this run for ActionCanceller: empty, or 1 to 64 of
+	// [A-Za-z0-9._-]. A host sets it, to its own task ID, for an action it runs as an
+	// operation of a plugin that states FeatureActionCancellation. It is empty for
+	// calls the host does not track and for a plugin without the trait, which
+	// refuses it. The SDK server registers the run under it, on either lane;
+	// a provider implements nothing for it.
+	OperationID string `json:"operationId,omitempty"`
+}
+
+// Scope is the scope the request targets: type when it carries a TypeTarget,
+// instance when it carries a Reference, connection when it carries neither and
+// names a route, and plugin when it carries none of the three. A descriptor
+// admits a request only when its Scope is this one. A request that carries both
+// targets reports type, and ValidateActionRequest refuses it.
+func (r ActionRequest) Scope() ActionScope {
+	switch {
+	case r.TypeTarget != nil:
+		return ActionScopeType
+	case !zeroReference(r.Reference):
+		return ActionScopeInstance
+	case r.Route.Connection != "":
+		return ActionScopeConnection
+	default:
+		return ActionScopePlugin
+	}
+}
+
+// zeroReference reports whether r names no object, as the Reference of an action
+// that is not an instance action does.
+func zeroReference(r ResourceReference) bool {
+	a := r.Address
+	return a.Provider == "" && a.Authority == "" && a.Type == "" && a.ID == "" && len(a.Scope) == 0 &&
+		r.Incarnation == nil
 }
 
 // Provider requires only connection-qualified catalog discovery. Finite

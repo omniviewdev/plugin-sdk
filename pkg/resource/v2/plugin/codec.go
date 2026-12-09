@@ -162,28 +162,52 @@ func rpcErrorContext(ctx context.Context, operation string, err error) error {
 	return wireStatus(ctx, operation, err, true)
 }
 
+// wireFailure is a provider's error as the transport carries it: a bare gRPC
+// status, for a cancellation, a timeout or a transport failure that has no resource
+// classification, or a reviewed class with the sentence that may cross.
+type wireFailure struct {
+	bare     error
+	code     string
+	sentence string
+}
+
+// classifyWire decides what of err crosses the transport: its class and, when
+// carrySentence is set and the class is reviewed, its sentence. What the provider
+// did not classify is masked as PROVIDER_ERROR with no sentence, and the mask is
+// recorded on the span in ctx.
+func classifyWire(ctx context.Context, operation string, err error, carrySentence bool) wireFailure {
+	var typed *resourcev2.ResourceOperationError
+	if !errors.As(err, &typed) || typed == nil {
+		if errors.Is(err, context.Canceled) {
+			return wireFailure{bare: status.Error(codes.Canceled, "resource call cancelled")}
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			return wireFailure{bare: status.Error(codes.DeadlineExceeded, "resource call timed out")}
+		}
+		if st, ok := status.FromError(err); ok {
+			recordErrorMasked(ctx, operation, err, st.Code().String(), "")
+			return wireFailure{bare: status.Error(st.Code(), "resource transport failed")}
+		}
+		recordErrorMasked(ctx, operation, err, "", "PROVIDER_ERROR")
+		return wireFailure{code: "PROVIDER_ERROR"}
+	}
+	failure := wireFailure{code: resourcev2.ErrorCode(err)}
+	if carrySentence {
+		failure.sentence = carriedMessage(typed)
+	}
+	return failure
+}
+
 func wireStatus(ctx context.Context, operation string, err error, carrySentence bool) error {
 	if err == nil {
 		return nil
 	}
-	var typed *resourcev2.ResourceOperationError
-	if !errors.As(err, &typed) || typed == nil {
-		if errors.Is(err, context.Canceled) {
-			return status.Error(codes.Canceled, "resource call cancelled")
-		}
-		if errors.Is(err, context.DeadlineExceeded) {
-			return status.Error(codes.DeadlineExceeded, "resource call timed out")
-		}
-		if st, ok := status.FromError(err); ok {
-			recordErrorMasked(ctx, operation, err, st.Code().String(), "")
-			return status.Error(st.Code(), "resource transport failed")
-		}
-		recordErrorMasked(ctx, operation, err, "", "PROVIDER_ERROR")
-		err = resourcev2.NewError("PROVIDER_ERROR", "resource operation failed")
+	failure := classifyWire(ctx, operation, err, carrySentence)
+	if failure.bare != nil {
+		return failure.bare
 	}
-	code := resourcev2.ErrorCode(err)
 	grpcCode := codes.Internal
-	switch code {
+	switch failure.code {
 	case "INVALID_REQUEST", "INVALID_INPUT", "FILTER_UNKNOWN_FIELD", "FILTER_INVALID_OPERATOR":
 		grpcCode = codes.InvalidArgument
 	case "UNSUPPORTED":
@@ -209,9 +233,9 @@ func wireStatus(ctx context.Context, operation string, err error, carrySentence 
 	case "TIMEOUT":
 		grpcCode = codes.DeadlineExceeded
 	}
-	details := []protoadapt.MessageV1{&errdetails.ErrorInfo{Reason: code, Domain: resourceErrorDomain}}
-	if sentence := carriedMessage(typed); carrySentence && sentence != "" {
-		details = append(details, &errdetails.LocalizedMessage{Locale: errorMessageLocale, Message: sentence})
+	details := []protoadapt.MessageV1{&errdetails.ErrorInfo{Reason: failure.code, Domain: resourceErrorDomain}}
+	if failure.sentence != "" {
+		details = append(details, &errdetails.LocalizedMessage{Locale: errorMessageLocale, Message: failure.sentence})
 	}
 	s := status.New(grpcCode, "resource operation failed")
 	detailed, e := s.WithDetails(details...)
@@ -219,6 +243,27 @@ func wireStatus(ctx context.Context, operation string, err error, carrySentence 
 		return s.Err()
 	}
 	return detailed.Err()
+}
+
+// actionFailure is the error an error event carries for err, which the producer of
+// a streaming action returned: the classification the status of the same error
+// would carry and, when its class is reviewed and the text may cross, its sentence.
+// A cancellation and a timeout keep their class. What the provider did not classify
+// is PROVIDER_ERROR with no sentence, as it is in a status. Title and Suggestions
+// never cross.
+func actionFailure(ctx context.Context, err error) *resourcev2.ResourceOperationError {
+	failure := classifyWire(ctx, "stream_action", err, true)
+	if failure.bare == nil {
+		return &resourcev2.ResourceOperationError{Code: failure.code, Message: failure.sentence}
+	}
+	code := status.Code(failure.bare)
+	if code == codes.Canceled {
+		return &resourcev2.ResourceOperationError{Code: "CANCELLED"}
+	}
+	if code == codes.DeadlineExceeded {
+		return &resourcev2.ResourceOperationError{Code: "TIMEOUT"}
+	}
+	return &resourcev2.ResourceOperationError{Code: "PROVIDER_ERROR"}
 }
 
 func domainError(err error) error {

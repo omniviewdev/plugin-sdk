@@ -3100,8 +3100,11 @@ type ActionInput struct {
 	Input                  *Value                 `protobuf:"bytes,4,opt,name=input,proto3" json:"input,omitempty"`
 	TypeTarget             *TypeActionTarget      `protobuf:"bytes,5,opt,name=type_target,json=typeTarget,proto3" json:"type_target,omitempty"`
 	ExpectedDescriptorJson []byte                 `protobuf:"bytes,6,opt,name=expected_descriptor_json,json=expectedDescriptorJson,proto3" json:"expected_descriptor_json,omitempty"`
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	// operation_id names this run for CancelAction: empty, or 1 to 64 of
+	// [A-Za-z0-9._-]. A host sends it only to a plugin that states actionCancellation.
+	OperationId   string `protobuf:"bytes,7,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ActionInput) Reset() {
@@ -3174,6 +3177,13 @@ func (x *ActionInput) GetExpectedDescriptorJson() []byte {
 		return x.ExpectedDescriptorJson
 	}
 	return nil
+}
+
+func (x *ActionInput) GetOperationId() string {
+	if x != nil {
+		return x.OperationId
+	}
+	return ""
 }
 
 // Every call negotiates resource wire version independently of utility transports.
@@ -3941,7 +3951,7 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x1c\n" +
 	"\tauthority\x18\x02 \x01(\tR\tauthority\x12\x12\n" +
 	"\x04type\x18\x03 \x01(\tR\x04type\x126\n" +
-	"\x05scope\x18\x04 \x01(\v2 .omniview.resource.v2.QueryScopeR\x05scope\"\xdb\x02\n" +
+	"\x05scope\x18\x04 \x01(\v2 .omniview.resource.v2.QueryScopeR\x05scope\"\xfe\x02\n" +
 	"\vActionInput\x127\n" +
 	"\x05route\x18\x01 \x01(\v2!.omniview.resource.v2.AccessRouteR\x05route\x12E\n" +
 	"\treference\x18\x02 \x01(\v2'.omniview.resource.v2.ResourceReferenceR\treference\x12\x16\n" +
@@ -3949,7 +3959,8 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"\x05input\x18\x04 \x01(\v2\x1b.omniview.resource.v2.ValueR\x05input\x12G\n" +
 	"\vtype_target\x18\x05 \x01(\v2&.omniview.resource.v2.TypeActionTargetR\n" +
 	"typeTarget\x128\n" +
-	"\x18expected_descriptor_json\x18\x06 \x01(\fR\x16expectedDescriptorJson\"\x10\n" +
+	"\x18expected_descriptor_json\x18\x06 \x01(\fR\x16expectedDescriptorJson\x12!\n" +
+	"\foperation_id\x18\a \x01(\tR\voperationId\"\x10\n" +
 	"\x0eFeatureRequest\"$\n" +
 	"\n" +
 	"FeatureSet\x12\x16\n" +

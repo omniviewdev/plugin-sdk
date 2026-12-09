@@ -38,7 +38,7 @@ func handles[T any](r Registration[T], op Operation) bool {
 	case OperationCreate, OperationMutationUpdate, OperationDelete:
 		return r.Mutate != nil
 	case OperationAction:
-		return r.Action != nil
+		return r.Action != nil || r.StreamAction != nil
 	case OperationSourceUpdates:
 		return r.Source != nil
 	default:
@@ -296,9 +296,15 @@ type operationTarget struct {
 	scope          QueryScope
 	address        *ResourceAddress
 	operation      Operation
+	// actionScope is set for an action only. A connection action names a route and
+	// no type, and a plugin action neither: no catalog capability admits them.
+	actionScope ActionScope
 }
 
 func admitTarget(catalog Catalog, target operationTarget) (ResourceType, QueryScope, error) {
+	if target.actionScope == ActionScopeConnection || target.actionScope == ActionScopePlugin {
+		return ResourceType{}, nil, NewError("UNSUPPORTED", "Action scope is not declared by the route catalog.")
+	}
 	if catalog.Provider != target.provider {
 		return ResourceType{}, nil, NewError("INVALID_REQUEST", "Request provider does not match the route catalog.")
 	}
@@ -355,13 +361,17 @@ func mutationOperation(verb string) Operation {
 	}
 }
 
+// actionOperationTarget is what admission reads of an action request: its type or
+// object for a type or instance action, the route alone for a connection action
+// and nothing for a plugin action.
 func actionOperationTarget(request ActionRequest) operationTarget {
-	target := operationTarget{route: request.Route, operation: OperationAction}
-	if request.TypeTarget != nil {
+	target := operationTarget{route: request.Route, operation: OperationAction, actionScope: request.Scope()}
+	switch target.actionScope {
+	case ActionScopeType:
 		target.provider = request.TypeTarget.Provider
 		target.typ = request.TypeTarget.Type
 		target.scope = request.TypeTarget.Scope
-	} else {
+	case ActionScopeInstance:
 		a := request.Reference.Address
 		target.provider, target.typ, target.address = a.Provider, a.Type, &a
 	}
@@ -433,6 +443,9 @@ func describeOperation(request any) (operationTarget, error) {
 
 // AdmitOperation is shared by controller and transport admission. Direct
 // providers must declare the route/type/scope and implement the optional method.
+// A connection action has no type: the route's accepted catalog observation alone
+// admits it. A plugin action has no route either, so no catalog applies and its
+// descriptor alone admits it; the provider's discovery must advertise it.
 // Requests are domain values, not generated transport messages or pointers.
 // Use a nonnil provider and context. Finite request values, not pointers, are
 // accepted; unsupported shapes or missing optional traits return UNSUPPORTED.
@@ -487,7 +500,9 @@ func AdmitOperation(ctx context.Context, provider Provider, request any) (descri
 
 // AdmitStreamingAction admits the independent streaming action interface without
 // requiring a finite Action method or fabricating finite action support.
-// It requires a nonnil provider/context and an accepted route catalog observation.
+// It requires a nonnil provider/context and an accepted route catalog observation,
+// except for a plugin action, which has no route: its descriptor alone admits it.
+// A connection action needs the route's observation alone, with no type.
 // It calls Catalog but not StreamAction, acquires no lasting lease, and grants no
 // authority. Admission success cannot replace a result or generation fence.
 func AdmitStreamingAction(
@@ -514,29 +529,49 @@ func AdmitStreamingAction(
 	return descriptor, err
 }
 
+// admitProviderTarget admits the target against the provider's current catalog for
+// the route. A connection action has no type and is admitted by that route
+// observation alone, and a plugin action has no route and no catalog to pin: its
+// descriptor alone admits it, which ResolveActionDescriptor checks.
 func admitProviderTarget(ctx context.Context, provider Provider, target operationTarget) (ResourceType, error) {
-	revision, _ := CatalogRevisionForRouteFromContext(ctx, target.provider, target.route)
-	if err := ValidateCatalogRevision(revision); err != nil {
-		return ResourceType{}, err
+	if target.actionScope == ActionScopePlugin {
+		return ResourceType{}, nil
 	}
-	if err := ctx.Err(); err != nil {
-		return ResourceType{}, &ResourceOperationError{Code: ErrorCode(err), Err: err}
-	}
-	catalog, err := provider.Catalog(ctx, CatalogRequest{Route: target.route})
+	catalog, err := admitRouteCatalog(ctx, provider, target)
 	if err != nil {
 		return ResourceType{}, err
 	}
-	if err = ctx.Err(); err != nil {
-		return ResourceType{}, &ResourceOperationError{Code: ErrorCode(err), Err: err}
-	}
-	if err = ValidateProviderCatalog(ctx, provider, catalog); err != nil {
-		return ResourceType{}, err
-	}
-	if err = CheckCatalogRevisionForRoute(ctx, catalog, target.route); err != nil {
-		return ResourceType{}, err
+	if target.actionScope == ActionScopeConnection {
+		return ResourceType{}, nil
 	}
 	descriptor, _, err := admitTarget(catalog, target)
 	return descriptor, admissionRejected(ctx, "admit_provider_target", err)
+}
+
+// admitRouteCatalog checks the caller's accepted observation of the target's route
+// catalog: present and well formed, and still the provider's current one.
+func admitRouteCatalog(ctx context.Context, provider Provider, target operationTarget) (Catalog, error) {
+	revision, _ := CatalogRevisionForRouteFromContext(ctx, target.provider, target.route)
+	if err := ValidateCatalogRevision(revision); err != nil {
+		return Catalog{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return Catalog{}, &ResourceOperationError{Code: ErrorCode(err), Err: err}
+	}
+	catalog, err := provider.Catalog(ctx, CatalogRequest{Route: target.route})
+	if err != nil {
+		return Catalog{}, err
+	}
+	if err = ctx.Err(); err != nil {
+		return Catalog{}, &ResourceOperationError{Code: ErrorCode(err), Err: err}
+	}
+	if err = ValidateProviderCatalog(ctx, provider, catalog); err != nil {
+		return Catalog{}, err
+	}
+	if err = CheckCatalogRevisionForRoute(ctx, catalog, target.route); err != nil {
+		return Catalog{}, err
+	}
+	return catalog, nil
 }
 
 // ValidateOperationResult binds finite provider output to its admitted request
@@ -594,6 +629,24 @@ func (c *Controller[T]) fenceCatalog(ctx context.Context, route AccessRoute) err
 	return CheckCatalogRevisionForRoute(ctx, catalog, route)
 }
 
+// admitCatalog checks the caller's accepted observation of the route's catalog:
+// present and well formed, and still the current one. It returns that catalog.
+// provider is the provider the request names, empty for a connection action.
+func (c *Controller[T]) admitCatalog(ctx context.Context, provider string, route AccessRoute) (Catalog, error) {
+	revision, _ := CatalogRevisionForRouteFromContext(ctx, provider, route)
+	if err := ValidateCatalogRevision(revision); err != nil {
+		return Catalog{}, err
+	}
+	catalog, err := c.Catalog(ctx, CatalogRequest{Route: route})
+	if err != nil {
+		return Catalog{}, err
+	}
+	if err = CheckCatalogRevisionForRoute(ctx, catalog, route); err != nil {
+		return Catalog{}, err
+	}
+	return catalog, nil
+}
+
 func (c *Controller[T]) resolve(
 	ctx context.Context,
 	route AccessRoute,
@@ -602,15 +655,8 @@ func (c *Controller[T]) resolve(
 	address *ResourceAddress,
 	op Operation,
 ) (*Registration[T], ResourceType, error) {
-	revision, _ := CatalogRevisionForRouteFromContext(ctx, provider, route)
-	if err := ValidateCatalogRevision(revision); err != nil {
-		return nil, ResourceType{}, err
-	}
-	catalog, err := c.Catalog(ctx, CatalogRequest{Route: route})
+	catalog, err := c.admitCatalog(ctx, provider, route)
 	if err != nil {
-		return nil, ResourceType{}, err
-	}
-	if err = CheckCatalogRevisionForRoute(ctx, catalog, route); err != nil {
 		return nil, ResourceType{}, err
 	}
 	descriptor, scope, err := admitTarget(
@@ -788,6 +834,8 @@ func checkPageRecords(ctx context.Context, page SourcePage, descriptor ResourceT
 // discovery RPC. A ReadTarget requests source update capability admission.
 // It validates domain request values against declared support only; it neither
 // checks a provider's optional Go traits nor an accepted/current revision pair.
+// A catalog declares resource types, so a connection or plugin action, which has
+// none, is UNSUPPORTED here: only discovery advertises it.
 // No native work, lasting lease, or access authorization occurs. Keep catalog
 // containers stable while using the returned descriptor, which can share them.
 func AdmitCatalogOperation(catalog Catalog, request any) (ResourceType, error) {

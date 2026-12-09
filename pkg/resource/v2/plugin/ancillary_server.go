@@ -34,7 +34,10 @@ type ancillaryServer struct {
 
 func registerAncillary(s *grpc.Server, owner *server) {
 	d := resourcepb.ResourceAncillary_ServiceDesc
-	d.Methods = []grpc.MethodDesc{{MethodName: rpcCallMethod, Handler: ancillaryCallHandler}}
+	d.Methods = []grpc.MethodDesc{
+		{MethodName: rpcCallMethod, Handler: ancillaryCallHandler},
+		{MethodName: "CancelAction", Handler: cancelActionHandler},
+	}
 	d.Streams = []grpc.StreamDesc{
 		{StreamName: "WatchConnections", Handler: watchConnectionsHandler, ServerStreams: true},
 		{StreamName: "StreamAction", Handler: streamActionHandler, ServerStreams: true},

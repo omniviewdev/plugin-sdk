@@ -1099,19 +1099,43 @@ func ValidateMutationRequest(v MutationRequest) error {
 	return ValidateValue(v.Input)
 }
 
-// ValidateActionRequest checks exactly one target, route, action token, and tagged input.
+// MaxOperationIDBytes bounds the ID an action runs under.
+const MaxOperationIDBytes = 64
+
+// ValidateOperationID checks the ID an action runs under, and that CancelAction
+// names: 1 to MaxOperationIDBytes of [A-Za-z0-9._-].
+func ValidateOperationID(id string) error {
+	if id == "" || len(id) > MaxOperationIDBytes {
+		return invalid("invalid operation id")
+	}
+	for i := range len(id) {
+		switch c := id[i]; {
+		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9', c == '.', c == '_', c == '-':
+		default:
+			return invalid("invalid operation id")
+		}
+	}
+	return nil
+}
+
+// ValidateActionRequest checks the target of one of the four scopes (at most one
+// of a reference and a type target, and a route unless the action is the
+// plugin's, which has none), the action token, the optional operation ID, and the
+// tagged input.
 func ValidateActionRequest(v ActionRequest) error {
 	if err := admission(v); err != nil {
 		return err
 	}
-	if err := validateRoute(v.Route); err != nil {
-		return err
+	scope := v.Scope()
+	if scope != ActionScopePlugin {
+		if err := validateRoute(v.Route); err != nil {
+			return err
+		}
 	}
-	if v.TypeTarget != nil {
-		a := v.Reference.Address
-		if a.Provider != "" || a.Authority != "" || a.Type != "" || a.ID != "" || len(a.Scope) != 0 ||
-			v.Reference.Incarnation != nil {
-			return invalid("action requires exactly one target")
+	switch scope {
+	case ActionScopeType:
+		if !zeroReference(v.Reference) {
+			return invalid("action allows at most one target")
 		}
 		t := v.TypeTarget
 		for _, value := range []string{t.Provider, t.Authority, t.Type} {
@@ -1122,11 +1146,18 @@ func ValidateActionRequest(v ActionRequest) error {
 		if err := ValidateScope(t.Scope); err != nil {
 			return err
 		}
-	} else if err := validateReference(v.Reference); err != nil {
-		return err
+	case ActionScopeInstance:
+		if err := validateReference(v.Reference); err != nil {
+			return err
+		}
 	}
 	if err := text(v.Action, true); err != nil {
 		return err
+	}
+	if v.OperationID != "" {
+		if err := ValidateOperationID(v.OperationID); err != nil {
+			return err
+		}
 	}
 	if v.ExpectedDescriptor != nil {
 		if err := ValidateActionDescriptors([]ActionDescriptor{*v.ExpectedDescriptor}); err != nil {

@@ -349,34 +349,43 @@ func (v *MutationRequest) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// MarshalJSON omits the unused instance reference for type-scoped actions.
+// MarshalJSON writes the target of the request's scope and nothing else: no
+// reference unless the action is an instance action, and no route for a plugin
+// action, which has none.
 func (v ActionRequest) MarshalJSON() ([]byte, error) {
 	if err := ValidateActionRequest(v); err != nil {
 		return nil, err
 	}
+	scope := v.Scope()
+	var route *AccessRoute
+	if scope != ActionScopePlugin {
+		route = &v.Route
+	}
 	var reference *ResourceReference
-	if v.TypeTarget == nil {
+	if scope == ActionScopeInstance {
 		reference = &v.Reference
 	}
 	return json.Marshal(struct {
-		Route              AccessRoute        `json:"route"`
+		Route              *AccessRoute       `json:"route,omitempty"`
 		Reference          *ResourceReference `json:"reference,omitempty"`
 		TypeTarget         *TypeActionTarget  `json:"typeTarget,omitempty"`
 		Action             string             `json:"action"`
 		Input              Value              `json:"input"`
 		ExpectedDescriptor *ActionDescriptor  `json:"expectedDescriptor,omitempty"`
-	}{v.Route, reference, v.TypeTarget, v.Action, v.Input, v.ExpectedDescriptor})
+		OperationID        string             `json:"operationId,omitempty"`
+	}{route, reference, v.TypeTarget, v.Action, v.Input, v.ExpectedDescriptor, v.OperationID})
 }
 
 // UnmarshalJSON decodes ActionRequest, rejecting duplicate members, unknown fields, and invalid domain values.
+// A missing route is the empty route of a plugin action; ValidateActionRequest refuses it for every other scope.
 func (v *ActionRequest) UnmarshalJSON(data []byte) error {
 	type plain ActionRequest
 	var out plain
-	object, err := decodeDomainValueObject(data, &out, "route", "action", "input")
+	object, err := decodeDomainValueObject(data, &out, "action", "input")
 	if err != nil {
 		return err
 	}
-	if err := rejectNullTokens(object, "expectedDescriptor"); err != nil {
+	if err := rejectNullTokens(object, "expectedDescriptor", "operationId"); err != nil {
 		return err
 	}
 	value := ActionRequest(out)

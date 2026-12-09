@@ -32,7 +32,7 @@ var baselineFeatures = []resourcev2.Feature{
 // not announce: the trait is merely never stated.
 var extensionFeatures = []resourcev2.Feature{
 	resourcev2.FeatureScopeValuesWatch, resourcev2.FeatureDerivedFacts, resourcev2.FeatureEnvironmentIdentity,
-	resourcev2.FeatureHistoryDeclarations,
+	resourcev2.FeatureHistoryDeclarations, resourcev2.FeatureActionCancellation,
 }
 
 const (
@@ -88,8 +88,8 @@ func (c *Client) setFeatureMode(features *resourcev2.FeatureSet) {
 // announceFeatureExtensions tells the plugin which extension traits this client
 // understands. Client announces on every call and source open, since a plugin
 // withholds what a call did not announce: traits, derived facts, environment
-// fingerprints and history declarations. A plugin that predates the announcement
-// ignores the metadata.
+// fingerprints, history declarations and action cancellation. A plugin that
+// predates the announcement ignores the metadata.
 func announceFeatureExtensions(ctx context.Context) context.Context {
 	names := make([]string, len(extensionFeatures))
 	for i, trait := range extensionFeatures {
@@ -117,6 +117,25 @@ func announcesEnvironmentIdentity(ctx context.Context) bool {
 func announcesHistoryDeclarations(ctx context.Context) bool {
 	md, _ := metadata.FromIncomingContext(ctx)
 	return announcedIn(md.Get(featureExtensionsMetadata), resourcev2.FeatureHistoryDeclarations)
+}
+
+// announcesActionCancellation reports whether the caller of an incoming call announced
+// FeatureActionCancellation: a host that reads the error_message field of an action
+// event. An older host refuses a resource message with a field it does not know.
+func announcesActionCancellation(ctx context.Context) bool {
+	md, _ := metadata.FromIncomingContext(ctx)
+	return announcedIn(md.Get(featureExtensionsMetadata), resourcev2.FeatureActionCancellation)
+}
+
+// withActionCancellation adds the trait this server states for every provider: its
+// SDK serves CancelAction and honours operation IDs, deadlines and terminal events
+// whatever the provider implements. f is the provider's own list and is never
+// rewritten. The caller still withholds the trait from a host that did not announce it.
+func withActionCancellation(f resourcev2.FeatureSet) resourcev2.FeatureSet {
+	if !f.Has(resourcev2.FeatureActionCancellation) {
+		f.Traits = append(slices.Clone(f.Traits), resourcev2.FeatureActionCancellation)
+	}
+	return f
 }
 
 // withAnnouncedExtensions drops every trait outside the baseline that the host did
