@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"runtime/debug"
 	"sync"
 
 	"github.com/omniviewdev/plugin-sdk/internal/obs"
@@ -131,7 +132,10 @@ func (b *Binding) BeginTask(ctx context.Context, v BeginTaskRequest) (Record, er
 
 // Cancel runs the OnCancel of a task this process began, once, on its own goroutine,
 // and reports whether the task is still running: false for a task this process did
-// not begin with Cancellation, or that FinishTask already finished.
+// not begin with Cancellation, or that FinishTask already finished. It may race a
+// FinishTask that is on its way: OnCancel can run while FinishTask is in flight, or
+// just after it returned, so OnCancel must tolerate work that has already finished.
+// A panic in OnCancel is recovered and logged.
 func (b *Binding) Cancel(taskID string) bool {
 	if b == nil {
 		return false
@@ -140,9 +144,23 @@ func (b *Binding) Cancel(taskID string) bool {
 	onCancel, ok := b.cancels[taskID]
 	b.cancelMu.Unlock()
 	if ok {
-		go onCancel()
+		go runOnCancel(onCancel)
 	}
 	return ok
+}
+
+// runOnCancel runs a plugin's OnCancel on the goroutine Cancel started. A panic of
+// the plugin's code ends the callback, not the plugin process.
+func runOnCancel(onCancel func()) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			logging.Default().Named("activity.client").Errorw(context.Background(), "OnCancel panicked",
+				"panic_type", fmt.Sprintf("%T", recovered),
+				"stack", string(debug.Stack()),
+			)
+		}
+	}()
+	onCancel()
 }
 
 func (b *Binding) ReportTask(ctx context.Context, v ReportTaskRequest) (Record, error) {

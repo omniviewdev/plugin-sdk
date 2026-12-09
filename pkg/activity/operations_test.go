@@ -5,8 +5,9 @@ import (
 	"encoding/json"
 	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
-	"time"
+	"testing/synctest"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/activity"
@@ -66,11 +67,11 @@ func titled() Spec { return Spec{Presentation: Presentation{Title: "Restart"}} }
 func TestCancelRunsOnCancelOnceAndAnswersFound(t *testing.T) {
 	reporter := &fixedReporter{record: Record{ID: "task-1", Task: &Task{State: "running"}}}
 	binding := boundBinding(t, reporter)
-	ran := make(chan struct{}, 8)
+	var runs atomic.Int32
 	if _, err := binding.BeginTask(context.Background(), BeginTaskRequest{
 		Spec:         titled(),
 		Cancellation: "detach",
-		OnCancel:     func() { ran <- struct{}{} },
+		OnCancel:     func() { runs.Add(1) },
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -80,24 +81,47 @@ func TestCancelRunsOnCancelOnceAndAnswersFound(t *testing.T) {
 	if reporter.begun[0].Cancellation != "detach" {
 		t.Fatalf("cancellation did not cross: %q", reporter.begun[0].Cancellation)
 	}
-	for i := range 3 {
-		if !binding.Cancel("task-1") {
-			t.Fatalf("cancel %d of a live task answered not found", i)
+	// Cancel starts a goroutine of its own: inside the bubble, Wait returns once every
+	// one of them has returned, so a second run would show without any real delay.
+	synctest.Test(t, func(t *testing.T) {
+		for i := range 3 {
+			if !binding.Cancel("task-1") {
+				t.Fatalf("cancel %d of a live task answered not found", i)
+			}
 		}
+		synctest.Wait()
+		if got := runs.Load(); got != 1 {
+			t.Fatalf("OnCancel ran %d times, want 1", got)
+		}
+		if binding.Cancel("never-begun") {
+			t.Fatal("an unknown task was found")
+		}
+	})
+}
+
+// A panic in OnCancel is the plugin's: it ends the callback, and the plugin process and
+// the binding stay up.
+func TestCancelRecoversAPanicInOnCancel(t *testing.T) {
+	reporter := &fixedReporter{record: Record{ID: "task-1", Task: &Task{State: "running"}}}
+	binding := boundBinding(t, reporter)
+	var runs atomic.Int32
+	if _, err := binding.BeginTask(context.Background(), BeginTaskRequest{
+		Spec: titled(), Cancellation: "stop", OnCancel: func() { runs.Add(1); panic("boom") },
+	}); err != nil {
+		t.Fatal(err)
 	}
-	select {
-	case <-ran:
-	case <-time.After(5 * time.Second):
-		t.Fatal("OnCancel never ran")
-	}
-	select {
-	case <-ran:
-		t.Fatal("OnCancel ran twice")
-	case <-time.After(50 * time.Millisecond):
-	}
-	if binding.Cancel("never-begun") {
-		t.Fatal("an unknown task was found")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		if !binding.Cancel("task-1") {
+			t.Fatal("a live task answered not found")
+		}
+		synctest.Wait()
+		if runs.Load() != 1 {
+			t.Fatalf("OnCancel ran %d times, want 1", runs.Load())
+		}
+		if !binding.Cancel("task-1") {
+			t.Fatal("the task was lost after the panic")
+		}
+	})
 }
 
 func TestCancelIsFalseAfterFinishTask(t *testing.T) {

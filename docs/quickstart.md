@@ -41,7 +41,14 @@ Cancel. When the person cancels, the SDK runs `OnCancel` once on its own
 goroutine; it must return quickly. It does not finish the task: report the outcome
 with `FinishTask` (state `"cancelled"` when the work stopped). `OnCancel` stays
 registered until a `FinishTask` succeeds; after that, a cancel finds nothing.
-Binding `Cancel(taskID)` reports whether the task was still running.
+Binding `Cancel(taskID)` reports whether the task was still running. `OnCancel` can
+run while a `FinishTask` of the same task is in flight, or just after it returned.
+A panic in `OnCancel` is recovered and logged.
+
+`Cancellation`, `OnCancel` and `Data` need a host of v0.35 or later. An older host
+refuses them ("Activity report rejected."), so the whole `BeginTask` fails, and a
+plugin cannot tell the host's version beforehand: pass them only when the plugin
+requires that host version.
 
 `ReportTask` and `FinishTask` may carry `Data`, a typed `resourcev2.Value` (at most
 `activity.MaxRecordDataBytes` encoded). The host keeps the latest data on the

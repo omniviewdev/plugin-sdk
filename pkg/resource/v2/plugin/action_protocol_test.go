@@ -800,6 +800,11 @@ func TestClientAdmitsTheEventsOfAnyPlugin(t *testing.T) {
 		event.ErrorCode, event.ErrorMessage = code, message
 		return event
 	}
+	unknownWith := func(code string) *resourcepb.ActionStreamEvent {
+		event := wireEvent("unknown")
+		event.ErrorCode = code
+		return event
+	}
 	for _, tc := range []struct {
 		name    string
 		sent    []*resourcepb.ActionStreamEvent
@@ -822,6 +827,12 @@ func TestClientAdmitsTheEventsOfAnyPlugin(t *testing.T) {
 			[]*resourcepb.ActionStreamEvent{wireEvent("ready"), failed("UNAVAILABLE", "")},
 			[]resourcev2.ActionEventType{resourcev2.ActionEventReady, resourcev2.ActionEventError}, "",
 			genericActionFailure,
+		},
+		{
+			"an unknown event with a classification and no sentence",
+			[]*resourcepb.ActionStreamEvent{wireEvent("ready"), unknownWith("UNAVAILABLE")},
+			[]resourcev2.ActionEventType{resourcev2.ActionEventReady, resourcev2.ActionEventUnknown}, "",
+			unknownActionOutcome,
 		},
 		{
 			"an error event whose sentence is over the bound",

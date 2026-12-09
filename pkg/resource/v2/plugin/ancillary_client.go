@@ -195,14 +195,31 @@ func (c *Client) GetActions(
 
 var _ resourcev2.ActionCanceller = (*Client)(nil)
 
+// requireActionCancellation refuses with UNSUPPORTED when the plugin does not state
+// FeatureActionCancellation: it would fail an action that carries an operation ID, or a
+// CancelAction, with an unclear error.
+func (c *Client) requireActionCancellation(ctx context.Context) error {
+	features, err := c.Features(ctx)
+	if err != nil {
+		return err
+	}
+	if !features.Has(resourcev2.FeatureActionCancellation) {
+		return unsupported("action cancellation unsupported")
+	}
+	return nil
+}
+
 // CancelAction asks the plugin to cancel the action it runs under operationID, on
 // either lane: a streaming action ends with a cancelled event, a finite action with a
 // CANCELLED error. found is false, with no error, when no action is running under the
 // ID: it has not registered yet, or it has returned and its outcome is on its way. Call
-// it only on a plugin that states FeatureActionCancellation; any other answers
-// Unimplemented.
+// it only on a plugin that states FeatureActionCancellation; for any other the client
+// answers UNSUPPORTED without a call.
 func (c *Client) CancelAction(ctx context.Context, operationID string) (found bool, err error) {
 	if err = resourcev2.ValidateOperationID(operationID); err != nil {
+		return false, err
+	}
+	if err = c.requireActionCancellation(ctx); err != nil {
 		return false, err
 	}
 	ctx, err = outgoingSession(ctx)

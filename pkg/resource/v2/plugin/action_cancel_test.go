@@ -13,8 +13,6 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protowire"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -583,14 +581,26 @@ func TestCancelActionAdmitsOnlyAValidRequest(t *testing.T) {
 	}
 }
 
-// A plugin that does not serve CancelAction (one that predates it) answers
-// Unimplemented: that is why a host offers Cancel only to a plugin that states the
-// trait, and a client that asks anyway gets no found.
-func TestCancelActionOfAPluginThatPredatesItIsUnimplemented(t *testing.T) {
-	s := grpc.NewServer()
-	resourcepb.RegisterResourceAncillaryServer(s, &unknownActionCodeServer{})
-	found, err := NewClient(pipe(t, s)).CancelAction(t.Context(), "op-1")
-	if found || status.Code(err) != codes.Unimplemented {
-		t.Fatalf("found=%v, err=%v, want Unimplemented", found, err)
+// A cancel that races the producer's return is consistent: when CancelAction found the
+// action, the producer reads errCancelRequested as the cause of its context's end, and
+// when the producer's return came first, CancelAction finds nothing and the cause is
+// not a cancellation. A registry that cancels after it unlocks, or reads the cause
+// before it releases the ID, breaks this.
+func TestCancelRacingTheProducersReturnIsConsistent(t *testing.T) {
+	var registry operationRegistry
+	for i := range 20000 {
+		op, err := registry.start(context.Background(), "race", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var found bool
+		var wg sync.WaitGroup
+		wg.Add(1)
+		go func() { defer wg.Done(); found = registry.cancel("race") }()
+		cause := op.end()
+		wg.Wait()
+		if found != errors.Is(cause, errCancelRequested) {
+			t.Fatalf("iteration %d: found=%v, cause %v", i, found, cause)
+		}
 	}
 }

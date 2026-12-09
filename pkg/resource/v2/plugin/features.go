@@ -119,6 +119,14 @@ func announcesHistoryDeclarations(ctx context.Context) bool {
 	return announcedIn(md.Get(featureExtensionsMetadata), resourcev2.FeatureHistoryDeclarations)
 }
 
+// announcesActionCancellation reports whether the caller of an incoming call announced
+// FeatureActionCancellation: a host that reads the error_message field of an action
+// event. An older host refuses a resource message with a field it does not know.
+func announcesActionCancellation(ctx context.Context) bool {
+	md, _ := metadata.FromIncomingContext(ctx)
+	return announcedIn(md.Get(featureExtensionsMetadata), resourcev2.FeatureActionCancellation)
+}
+
 // withActionCancellation adds the trait this server states for every provider: its
 // SDK serves CancelAction and honours operation IDs, deadlines and terminal events
 // whatever the provider implements. f is the provider's own list and is never

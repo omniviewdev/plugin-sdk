@@ -259,7 +259,7 @@ func (a *actionRelay) statusFailure(ctx context.Context, err error) error {
 }
 
 func (c *Client) openStream(ctx context.Context, index int, method string, request any) (grpc.ClientStream, error) {
-	ctx, err := outgoingSession(ctx)
+	ctx, err := outgoingSession(announceFeatureExtensions(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -346,6 +346,11 @@ func (c *Client) StreamAction(
 	}()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	if in.OperationID != "" {
+		if err := c.requireActionCancellation(ctx); err != nil {
+			return err
+		}
+	}
 	if _, err := resourcev2.AdmitStreamingAction(ctx, c, in); err != nil {
 		return err
 	}
@@ -475,7 +480,11 @@ func (s *ancillaryServer) sendActionEvent(
 	}
 	if v.Error != nil {
 		out.ErrorCode = resourcev2.ErrorCode(v.Error)
-		out.ErrorMessage = carriedMessage(v.Error)
+		// A host that did not announce the trait refuses a field it does not know,
+		// and would turn the real error into UNSUPPORTED.
+		if announcesActionCancellation(ctx) {
+			out.ErrorMessage = carriedMessage(v.Error)
+		}
 	}
 	if v.Data != nil {
 		p, err := resourcev2.ToProtoValue(*v.Data)
@@ -553,6 +562,10 @@ func drainAncillaryEvents[T any](
 // older than the sentences, or an error whose class carries none.
 const genericActionFailure = "action operation failed"
 
+// unknownActionOutcome is the sentence of an unknown event whose plugin sent none: the
+// action did not fail as far as anyone knows, its outcome is not known.
+const unknownActionOutcome = "action outcome is not known"
+
 func decodeActionEvent(p *resourcepb.ActionStreamEvent, ready *bool) (resourcev2.ActionEvent, error) {
 	if p.Version != resourcev2.WireVersion {
 		return resourcev2.ActionEvent{}, unsupported("unsupported stream response version")
@@ -595,6 +608,9 @@ func decodeActionEvent(p *resourcepb.ActionStreamEvent, ready *bool) (resourcev2
 		message := boundedMessage(p.ErrorMessage)
 		if message == "" {
 			message = genericActionFailure
+			if p.Type == string(resourcev2.ActionEventUnknown) {
+				message = unknownActionOutcome
+			}
 		}
 		v.Error = &resourcev2.ResourceOperationError{Code: p.ErrorCode, Message: message}
 	} else if p.ErrorMessage != "" {

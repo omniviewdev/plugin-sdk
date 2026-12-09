@@ -116,7 +116,9 @@ type BeginTaskRequest struct {
 	Cancellation string `json:"cancellation,omitempty"`
 	// OnCancel runs once when the person asks, on a goroutine of the SDK. It must
 	// return quickly; the producer reports the outcome with FinishTask (state
-	// "cancelled" when it stopped). Required with Cancellation, and refused without it.
+	// "cancelled" when it stopped). It may run while a FinishTask of the same task is in
+	// flight, or just after it returned. A panic in it is recovered and logged.
+	// Required with Cancellation, and refused without it.
 	OnCancel func() `json:"-"`
 }
 
