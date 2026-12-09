@@ -11,8 +11,9 @@ func TestCredentialRequiredFields(t *testing.T) {
 	c := newCredentialCases(t)
 	// Version omissions are exercised for every RPC type by TestCredentialFrames.
 	for name, required := range map[string][]protowire.Number{
-		"BindRequest": {2, 3}, "Slot": {1, 2}, "Field": {1}, "Type": {1}, "Issuer": {1, 2, 4},
-		"Claim": {1, 2}, "PrivilegeTier": {1}, "Metadata": {1, 2}, "FieldsEntry": {1, 2},
+		"BindRequest": {2, 3}, "Slot": {1, 2}, "Field": {1}, "Choice": {1, 2}, "FieldGroup": {1, 2}, "Type": {1},
+		"Issuer": {1, 2, 4},
+		"Claim":  {1, 2}, "PrivilegeTier": {1}, "Metadata": {1, 2}, "FieldsEntry": {1, 2},
 		"TypedMaterial": {2, 3}, "Description": {2}, "ImportRequest": {2, 3},
 		"CredentialDraft": {1, 2, 3}, "ConnectionDraft": {1, 2}, "SlotDraftKeysEntry": {1, 2},
 		"DiscoveryRequest": {2}, "Candidate": {1, 2}, "Source": {1, 2}, "SourceSet": {2, 3},

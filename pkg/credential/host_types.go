@@ -3,6 +3,7 @@ package credential
 import (
 	"bytes"
 	"context"
+	"slices"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -192,7 +193,11 @@ type OpenURLPrompt struct {
 
 func (OpenURLPrompt) kind() PromptKind { return KindOpenURL }
 
-// FormPrompt describes trusted-entry fields. It carries no defaults or answers.
+// FormPrompt describes trusted-entry fields. It carries no defaults or answers,
+// and no presentation: a plugin's text does not reach the host's trusted entry
+// surface. A field with a Label, Help, Placeholder, Group, Default, Order or
+// Choices is refused with InvalidArgument, on the sender before it is sent and on
+// the host which receives it.
 type FormPrompt struct {
 	protectedRendering
 	Fields []Field `json:"-"`
@@ -258,7 +263,7 @@ func promptFrame(operation string, p Prompt) *pb.PromptRequest {
 		r.Kind = &pb.PromptRequest_OpenUrl{OpenUrl: &pb.OpenURL{
 			AuthorizationUri: v.AuthorizationURI, LoopbackSession: v.LoopbackSession}}
 	case FormPrompt:
-		if len(v.Fields) > cw.MaxMaterialFields {
+		if len(v.Fields) > cw.MaxMaterialFields || slices.ContainsFunc(v.Fields, Field.presents) {
 			return nil
 		}
 		r.Kind = &pb.PromptRequest_FormMfa{FormMfa: &pb.Form{Fields: convertList(v.Fields, toField)}}
@@ -281,6 +286,9 @@ func readPrompt(r *pb.PromptRequest) (Prompt, error) {
 		v := r.GetOpenUrl()
 		return OpenURLPrompt{AuthorizationURI: v.GetAuthorizationUri(), LoopbackSession: v.GetLoopbackSession()}, nil
 	case r.GetFormMfa() != nil:
+		if slices.ContainsFunc(r.GetFormMfa().GetFields(), fieldPresents) {
+			return nil, classError(codes.InvalidArgument)
+		}
 		return FormPrompt{Fields: convertList(r.GetFormMfa().GetFields(), fromField)}, nil
 	case r.GetApprovalPending() != nil:
 		return ApprovalPendingPrompt{}, nil

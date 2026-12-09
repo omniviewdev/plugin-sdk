@@ -1,6 +1,6 @@
 # Let plugins issue and consume credentials
 
-**Status: accepted version 1 design; [SDK slices 1–4](#implementation-slices) implemented, and [extended in v0.31.0](#extending-version-1). Host implementation remains separate.**
+**Status: accepted version 1 design; [SDK slices 1–4](#implementation-slices) implemented, and extended in [v0.31.0 and v0.35.0](#extending-version-1). Host implementation remains separate.**
 
 [Documentation home](README.md) · [Capabilities](capabilities.md) · [Native connections](connections.md) · [Resource contracts](resource-v2-contracts.md)
 
@@ -63,6 +63,8 @@ These are the **closed canonical v1 schemas** shipped by `pkg/credential`. Each 
 | `core.oauth-token-set/v1` | `access_token` and optional `refresh_token`: `oauth-token`, secret; `token_type`: `oauth-token-type`. No automatic bearer projection. |
 | `core.opaque/v1` | `value`: `bytes`, secret. This type is not a wildcard. |
 | `core.aws-credentials/v1` | `access_key_id`: `aws-access-key-id`; `secret_access_key`: `aws-secret-access-key`, secret; optional `session_token`: `aws-session-token`, secret. Static keys or one session. A profile name, region or endpoint is not a credential and has no field. Needs `credential.aws-credentials.v1` ([Extending version 1](#extending-version-1)). |
+
+Each canonical type also has English presentation in [`credential.CanonicalTypes()`](../pkg/credential/canonical.go): a title, a description, a category, an icon and a label for every field, so that a host draws a canonical credential without a table of its own. See [Describe types, fields, issuers and slots](#describe-types-fields-issuers-and-slots).
 
 A privilege tier, if declared, is an ordinal on the issuer's own named scale. The host may display it and order candidates from the same issuer on the same scale, never compare tiers across issuers or use them for authorization.
 
@@ -262,6 +264,115 @@ return credential.ImportResult{
 
 A draft key is local to one import. Only the host stores material, previews reviewed metadata and applies the binding after confirmation. Never send the `ImportResult` itself to the UI.
 
+### Describe types, fields, issuers and slots
+
+A declaration can say how a person should see it, so that a host which draws a credentials page (a list of credentials, a form to enter one, a picker for an issuer) shows the plugin's own words instead of inventing them from identifiers. Every member is optional presentation: it is never part of the material, and it changes nothing which the SDK checks or a host authorizes.
+
+```go
+credential.Type{
+    ID: "acme.login/v1", Extends: credential.TypeBasic, Validate: validate,
+    Title: "Acme login", Description: "An account of the Acme service.",
+    Category: credential.CategoryLogin, Icon: "lock",
+    Groups: []credential.FieldGroup{{Name: "account", Title: "Account"}},
+    Fields: []credential.Field{
+        {Name: "username", Required: true, Label: "Account name", Group: "account", Order: 1},
+        {
+            Name: "region", Format: credential.FormatAWSRegion, Label: "Region", Help: "Where the account lives.",
+            Placeholder: "us-east-1", Group: "account", Default: "us-east-1", Order: 2,
+            Choices: []credential.Choice{{Value: "us-east-1", Label: "US East"}, {Value: "eu-west-1", Label: "EU West"}},
+        },
+    },
+}
+```
+
+| Declaration | Presentation |
+| --- | --- |
+| `Type` | `Title`, `Description`, `Category`, `Icon` and `Groups`: a `FieldGroup` is a `Name`, a `Title` and `Collapsed`. |
+| A field of a type | `Label`, `Help`, `Placeholder`, `Group`, `Default`, `Order` and `Choices` (a `Choice` is a `Value` and a `Label`), beside the `Format`. |
+| `Issuer` | `Title`, `Description`, `Category` and `Icon`. |
+| A parameter of an issuer | The members of a field, except `Group`: parameters have no groups. |
+| `Slot`, a consumer's or an issuer's input | `Title` and `Description`. |
+
+**Text.** Presentation text is plain text, which a host draws and never interprets: one line of printable UTF-8, with no leading or trailing space and no `<` or `>`. There is no markup, link or image. The SDK refuses a control character, a line break, a bidirectional override and either angle bracket on both peers, with a diagnostic which names the member and never quotes its text.
+
+| Member | Limit |
+| --- | --- |
+| `Title`, a field's or a choice's `Label`, a group's `Title` | 64 bytes |
+| `Description`, `Help` | 256 bytes |
+| `Placeholder` | 128 bytes |
+| `Default` | 256 bytes |
+| A choice's `Value` | 128 bytes; at most 32 choices for a field, no two with the same value |
+| A group's `Name` | 64 bytes of lowercase letters and digits with single hyphens; at most 8 groups for a type, those it inherits included |
+| `Icon` | 32 bytes of lowercase letters and digits with single hyphens |
+| `Order` | 1 to 1000 |
+
+A group needs a `Title` and a choice needs a `Label`: each exists to carry that text. Every other member may be left out.
+
+**Categories.** `Category` is one of a closed list, so that a host never meets one it does not know. A new category needs a new feature version ([Extending version 1](#extending-version-1)). A host groups credentials by it and draws a glyph for it.
+
+| Category | Constant | For |
+| --- | --- | --- |
+| `token` | `CategoryToken` | Bearer and OAuth tokens and other single secret strings. |
+| `login` | `CategoryLogin` | A user name and password. |
+| `certificate` | `CategoryCertificate` | Certificates and their keys. |
+| `ssh` | `CategorySSH` | SSH keys and certificates. |
+| `cloud` | `CategoryCloud` | The credentials of a cloud provider. |
+| `kubernetes` | `CategoryKubernetes` | The credentials of a Kubernetes cluster. |
+| `database` | `CategoryDatabase` | The credentials of a database or a message broker. |
+| `source-control` | `CategorySourceControl` | The credentials of a code host or a registry. |
+| `other` | `CategoryOther` | Whatever no other category fits. |
+
+**Icons.** An `Icon` is the ID of a glyph, such as `key-round` or `shield-check`, which the host maps to its own picture; an ID it does not know means its default glyph. No URL, path or image crosses the wire and nothing is fetched, so a plugin cannot make a host load or draw anything of its own. Marks and colours stay the host's choice.
+
+**Defaults, choices and order.** `Default` and `Choices` are hints for the form a host draws. The SDK never checks material or a parameter's value against them and never supplies them for a caller: an optional parameter which is left out stays left out, and the plugin's own `Validate` and issuer keep the last word. A secret or multiline field has neither, since a form shows them in a control which such a field does not have, and a `Default` beside `Choices` is one of them. `Group` names a group of the type, and a form shows the groups in the order of the type's groups. An `Order` puts a field before those of its group which have none, lowest first; the others follow in declaration order, a base's fields before a subtype's.
+
+**Inheritance.** A subtype inherits the presentation of a base field as it inherits its format. A subtype which repeats an inherited field (to tighten `Required`, say) and leaves a member empty has the base's; a member which it states replaces the base's, and `Choices` replace the whole list. An `Order` of zero is empty. A canonical type is a base like any other: a type which extends `core.oauth-token-set/v1` inherits the label, the help and the `Bearer` default of `token_type`. The presentation of a type itself (`Title`, `Description`, `Category`, `Icon`) is not inherited, because it names the type and a subtype is another one. The groups of a subtype are its base's and its own, one of its own replacing a base's of the same name, at most eight; a field may name any of them. The effective field must still agree with itself: a default which it inherits must be among the choices it states. A field which a subtype makes secret or multiline inherits no default and no choices, so a declaration which made `token_type` secret before the feature existed is still valid, while one which states a default or choices for such a field is refused. A host applies the same rules to the declarations it reads.
+
+**Negotiation.** Presentation is the extension `credential.presentation.v1`. A plugin names it in answer to an offer, whatever it declares. Toward a host which negotiated it, the declarations are sent as authored. Toward a host which did not, the SDK omits all presentation and still describes the plugin, with exactly the declarations of a plugin built before the feature: presentation is no condition of loading. A host refuses presentation from a plugin which did not negotiate it (`DataLoss` at `Declarations`), as it refuses any declaration which the peers refuse. The fields of a `FormPrompt` carry none: a prompt is the host's trusted entry surface, and a plugin's text does not reach it, so a form field with any is refused with `InvalidArgument`.
+
+**Canonical types.** `credential.CanonicalTypes()` returns the eight canonical types with their schema and English presentation: a title, a description, a category and an icon for the type, and a label for every field, with help, a placeholder or a default where it helps. It is also the one source of the SDK's own material checks. No plugin can change it, because the namespace is the SDK's, and a plugin's own types carry their own presentation. The result belongs to the caller. A host shows the presentation a plugin declared first, the canonical table second for a `core` type, and words made from identifiers last.
+
+| Type | Title | Category | Icon |
+| --- | --- | --- | --- |
+| `core.bearer/v1` | Bearer token | `token` | `key-round` |
+| `core.basic/v1` | Username and password | `login` | `lock` |
+| `core.x509/v1` | X.509 certificate | `certificate` | `shield-check` |
+| `core.ssh-key/v1` | SSH key | `ssh` | `square-terminal` |
+| `core.ssh-cert/v1` | SSH certificate | `ssh` | `square-terminal` |
+| `core.oauth-token-set/v1` | OAuth tokens | `token` | `globe` |
+| `core.opaque/v1` | Opaque value | `other` | `scroll-text` |
+| `core.aws-credentials/v1` | AWS credentials | `cloud` | `cloud` |
+
+**Formats.** A field's `Format` names the kind of value it holds, so that a host draws the right control and may warn about what a person typed. The registered vocabulary is the `Format` constants of the package. A host treats a format as a hint: a check which it makes on one is a warning, and its own check of the material and the plugin's `Validate` have the last word. A format which the host does not know, including any which a plugin makes up (`vault-token`, say), is plain text, so the SDK admits any format which is one line of printable text of at most 128 bytes, and a plugin written before this list is unaffected. The canonical types use the first twelve.
+
+| Format | Names |
+| --- | --- |
+| `text` | One line of text with no further structure. |
+| `bytes` | An uninterpreted value which may span lines. |
+| `bearer-token` | A bearer token: one line, no whitespace. |
+| `oauth-token` | An OAuth access or refresh token. |
+| `oauth-token-type` | The type of an OAuth token, usually `Bearer`. |
+| `pem-certificate-chain` | PEM certificates, the leaf first. |
+| `pem-private-key` | A PEM private key. |
+| `openssh-private-key` | An OpenSSH private key. |
+| `openssh-user-certificate` | An OpenSSH user certificate on one line. |
+| `aws-access-key-id` | The ID of an AWS access key: 20 characters, `AKIA` for a long-lived key and `ASIA` for a temporary one. |
+| `aws-secret-access-key` | The secret of an AWS access key: 40 characters. |
+| `aws-session-token` | The session token of temporary AWS credentials. |
+| `url` | An `http` or `https` URL. |
+| `uri` | A URI of any scheme, such as a connection string. It may carry a secret, so a host never echoes one. |
+| `host` | A host name or an IP address, without a scheme, a port or a path. |
+| `port` | A TCP or UDP port number, 1 to 65535. |
+| `email` | An email address. |
+| `uuid` | A UUID in its 8-4-4-4-12 hexadecimal form. |
+| `duration` | A length of time, such as `15m` or `1h`, or a number of seconds. |
+| `json` | A JSON document. |
+| `pem-certificate` | One PEM certificate. |
+| `openssh-public-key` | An OpenSSH public key on one line. |
+| `aws-arn` | An Amazon Resource Name. |
+| `aws-region` | The name of an AWS region, such as `us-east-1`. |
+| `aws-account-id` | An AWS account ID: 12 digits. |
+
 ## Wire
 
 ### Bind and negotiate
@@ -309,7 +420,7 @@ Only host-reviewed metadata and status are suitable for ordinary UI. The designa
 
 The wire stays strict: a reader refuses an unknown field, even one protobuf calls optional, and nothing here relaxes that. A field added after the first release therefore follows one rule. It is admitted only behind a new, named feature. Both peers must negotiate the feature before either sends the field. A sender never emits it to a peer that did not agree, and a receiver refuses it without the agreement (`InvalidArgument` for a request, `DataLoss` for a reply) before native code runs. Byte-level admission learns only the field's shape and its list limit, in the same table as every other field, so a message from an unupgraded peer still fails closed; what the values may be (a parameter's value, a claim's kind and spelling) is checked by the SDK on both peers, before native code runs. A closed vocabulary which comes with a feature is part of that version: a new value or a new spelling needs a new feature. Every added field ships with its feature, its admission row, a test that an old peer never receives it and a test that it is refused without the agreement.
 
-A plugin names an extension only in answer to a host which offered it, and only if its declarations use what the extension refines: target needs slots; audience, parameters and lease inputs need issuers; the AWS type needs nothing. A host which predates an extension therefore never hears its name. A host refuses a plugin which advertises an extension its declarations do not support. A plugin whose declarations use parameters or the AWS type is not described to a host which did not negotiate them (`FailedPrecondition`), and a host refuses such a description (`DataLoss`).
+A plugin names an extension only in answer to a host which offered it, and only if its declarations use what the extension refines: target needs slots; audience, parameters and lease inputs need issuers; the AWS type and presentation need nothing. A host which predates an extension therefore never hears its name. A host refuses a plugin which advertises an extension its declarations do not support. A plugin whose declarations use parameters or the AWS type is not described to a host which did not negotiate them (`FailedPrecondition`), and a host refuses such a description (`DataLoss`). Presentation is the other way round: a plugin which declares it is still described to a host which did not negotiate it, without it, and a host refuses presentation from a plugin which did not negotiate it (`DataLoss`).
 
 | Feature | Adds | Wire | Without the agreement |
 | --- | --- | --- | --- |
@@ -318,6 +429,7 @@ A plugin names an extension only in answer to a host which offered it, and only 
 | `credential.parameters.v1` | An issuer declares non-secret parameters and a host sets them. | `Issuer.parameters` (9), at most 16 fields; `IssueRequest.parameters` (11), a `Material`. | The plugin is not described to the host. The plugin refuses a request which carries them. |
 | `credential.lease-inputs.v1` | `Revoke` and `Observe` take declared inputs. | No new field: `LeaseOperation.inputs` (9) on two more methods. | The host sends none. The plugin refuses them. |
 | `credential.aws-credentials.v1` | The canonical `core.aws-credentials/v1` type. | No new field: a new type ID. | A declaration or an import draft of the type is refused. |
+| `credential.presentation.v1` | Titles, descriptions, categories, icons, groups and, for a field, a label, help, a placeholder, a default, choices and an order, for a person to read ([Describe types, fields, issuers and slots](#describe-types-fields-issuers-and-slots)). | `Type` 6–10, `Field` 6–12, `Issuer` 10–13 and `Slot` 3–4, and the messages `FieldGroup` and `Choice`; a limit on each member and a closed list of categories. | The plugin omits all of it and is still described, as a plugin built before the feature would be. The host refuses any (`DataLoss`). |
 
 ### Host integration
 
@@ -401,6 +513,8 @@ Expose these states as **credential status codes** associated with the binding. 
 | Both support the same version | Enable only mutually advertised features, independently per process and role. A successful handshake is not an access decision. Unrelated capabilities are unchanged. |
 | Old host, new plugin, extension | The host offers no extension, so the plugin names none, sends none of their fields and refuses them from the host. A plugin whose declarations need one (issuer parameters, the AWS type) is not described to that host: it fails closed at `Declarations`, not later. |
 | New host, old plugin, extension | The plugin names no extension: the host sends none of their fields, refuses one which arrives and uses only what the first release declares. |
+| Old host, new plugin, presentation | The host offers no presentation, so the plugin names none and describes itself without any: exactly the declarations of a plugin built before the feature. It loads, since presentation is no condition of loading, and the host uses its own words. |
+| New host, old plugin, presentation | The plugin names none and sends none; the host shows what the plugin declared, which is nothing, and uses the canonical table for a `core` type and its own words for the rest. A host refuses presentation from a plugin which did not negotiate it (`DataLoss`). |
 | Old host, new plugin, the issuer's result refused by the SDK | The plugin answers with `DataLoss`, where a plugin built on `v0.32.0` or earlier answered `Internal`. No field or feature is involved, so there is nothing to negotiate. No host built on `v0.32.0` or earlier calls an issuer: it offers no issuer role, so a plugin is never asked. A host which serves issuers maps `DataLoss` to a permanent refusal and parks the recipe. |
 | Old plugin which declares an issuer named `stored` | A host built on this SDK refuses its inventory (`DataLoss` at `Declarations`): `stored` names the host's own store, and the first release did not reserve it. Rename the issuer in the plugin before the host adopts this SDK. A host on the first release still accepts it. |
 
@@ -417,7 +531,8 @@ Each slice is one reviewed pull request, in this order. Do not tag a release unt
 3. **Implemented:** the authenticated, channel-bound host callback, `AttachSources`, `Source`/`SourceFor`, generation snapshots, and scoped issuer inputs and prompts. Material remains unavailable without a bind.
 4. **Implemented:** the standard-library [HTTP adapter](../pkg/credential/credentialhttp) and public [credentialtest harness](../pkg/credential/credentialtest).
 5. **Implemented in v0.31.0:** the [extensions](#extending-version-1): consumer target, issuer audience and parameters, inputs on `Revoke` and `Observe`, the AWS canonical type and the reserved `stored` issuer ID, each behind a negotiated feature, with harness support.
-6. Implement the host outside this repository.
+6. **Implemented in v0.35.0:** [presentation](#describe-types-fields-issuers-and-slots) behind `credential.presentation.v1`, with `credential.CanonicalTypes()` holding the English presentation of every canonical type, and harness support.
+7. Implement the host outside this repository.
 
 ## Testing
 
@@ -427,7 +542,7 @@ Importing the package mounts nothing and installs no clock, broker or hook. It l
 
 **Time moves only through `Advance`.** The mounted clock starts at the wall-clock instant of `Mount` (or at exactly the `WithStartTime` instant, years 1000 through 8999; `Mount` refuses anything else, and a nil, zero-value or instant `WithClock` clock), stays frozen, and every mounted peer reads it, never `time.Now`. An issuer under test which computes expiry from `time.Now` is therefore judged against a clock that does not follow it once `Advance` has moved the harness: after `Advance`, use `Harness.Now`, or give the issuer the fake clock you pass to `WithClock` (the pattern of [`exectest.WithClock`][exectest]). `Mount(t, owner, opts, ...Option)` takes options so mount policy can grow without a second constructor. A plugin built outside this module needs the SDK's gRPC fork replacement (see [Source-session transport](resource-v2-api.md#source-session-transport)).
 
-`Mount` offers every [extension](#extending-version-1) by default; `WithoutFeatures(protocol.FeatureTarget, …)` mounts a host which predates some of them, to see how a plugin behaves against it. To mount a host which offers none, name all five: `WithoutFeatures(protocol.FeatureTarget, protocol.FeatureAudience, protocol.FeatureParameters, protocol.FeatureLeaseInputs, protocol.FeatureAWSCredentials)`; a plugin whose declarations need one of them then fails `Mount`, as it fails `Declarations` against such a host. `Harness.ReportedTargets(slot)` returns the target each `Get` and `Watch` of a consumer slot reported, and `PinTarget(slot, claims...)` makes the scripted host refuse, with `credential.ErrAccessRequired`, a report which differs from the one it pins, as a host which authorized one target would. For an issuer, `Attempt.Parameters` supplies the parameter values of an `Issue`, which the SDK validates as in production, so a set which breaks the declaration fails before the issuer runs; `Harness.Audience(result)` returns the audience the issuer reported. `ExampleMount_target` and `ExampleMount_parameters` show both.
+`Mount` offers every [extension](#extending-version-1) by default; `WithoutFeatures(protocol.FeatureTarget, …)` mounts a host which predates some of them, to see how a plugin behaves against it. To mount a host which offers none, name all six: `WithoutFeatures(protocol.FeatureTarget, protocol.FeatureAudience, protocol.FeatureParameters, protocol.FeatureLeaseInputs, protocol.FeatureAWSCredentials, protocol.FeaturePresentation)`; a plugin whose declarations need one of them (all but presentation) then fails `Mount`, as it fails `Declarations` against such a host. `Harness.ReportedTargets(slot)` returns the target each `Get` and `Watch` of a consumer slot reported, and `PinTarget(slot, claims...)` makes the scripted host refuse, with `credential.ErrAccessRequired`, a report which differs from the one it pins, as a host which authorized one target would. For an issuer, `Attempt.Parameters` supplies the parameter values of an `Issue`, which the SDK validates as in production, so a set which breaks the declaration fails before the issuer runs; `Harness.Audience(result)` returns the audience the issuer reported. `Harness.Declarations()` returns the declarations the scripted host received, so a test sees a plugin as a host does: with its presentation on a host which offers `credential.presentation.v1`, and without it, but still loaded, on one mounted with `WithoutFeatures(protocol.FeaturePresentation)`. `ExampleMount_target`, `ExampleMount_parameters` and `ExampleMount_presentation` show them.
 
 `ExampleMount_provider` and `ExampleMount_consumer` in [`credentialtest`](../pkg/credential/credentialtest) show a provider whose issuer needs one input and a prompt, and a managed consumer reaching `httptest.NewTLSServer`; the [author tests](../pkg/credential/credentialtest/author) cover both in depth. Mount real `PluginOpts` callbacks to script provider results. For a consumer, `Bind` attaches ordered leases to declared slots (the mount itself already ran the protocol bind) and `Start` runs a real managed generation. A lease script which breaks a rule (an undeclared slot, a type the slot does not accept, missing or oversized material, no expiry, an undefined revocation class, a non-increasing revision, a handle which an earlier withdrawal denied, including one denied while `Bind` was running) fails at `Bind` with a clear error, not later as an opaque delivery failure. Three kinds of script which the SDK can never deliver are not yet caught there and fail every `Get` with `Internal`: a renew-after hint beyond the lease's expiry, and an issuer reference with no plugin or no issuer. So does a lease whose expiry lies beyond its maximum lifetime when it is delivered. Those are the rules of a consumer's `Bind` script; an issuer input is a different contract (below). `Advance`, `Rotate` and `Withdraw` drive expiration, replacement and local withdrawal without wall time; withdrawing a lease fences every lease issued through it, including through an issued intermediate that no slot holds and every revision of an issued lease which a slot may still serve after later renewals. `Advance` resolves a whole tick before it announces any of it, so a watcher hears the same sequence whatever order the harness visits the bindings in. A replacement is never announced as active if a parent of it is gone when the tick ends: one which a withdrawal before the tick already denied ends the binding unbound, as `Rotate` leaves it, and one whose parent expires or is withdrawn in the same tick is not announced either. `Remove` revokes old references before removing the profile; `Retire` ends the bind. An open watch ends as it would behind a real host: when its profile is removed or rebound, with `ErrSourceRetired` or a gRPC `PermissionDenied` status (both mean that the source is gone, so a test asserts the pair, not one value; a `Get`, `Invalidate` or first `Recv` which races the revocation ends with the same pair), and with the unauthenticated class when `Retire` ends the bind. `Calls`, `Count` and `AssertCalls` expose only operation names (the exported `Method` constants; an unknown name fails the test), declared slots/issuers, prompt kinds and revisions, not protected arguments. The history counts what reached the plugin or a host callback, recorded when the plugin admits a frame and before any author code runs: a refusal the harness or the SDK made before anything left the host is not an operation and is not recorded, and a frame the host stopped waiting for (a cancelled or timed-out `Issue`, `Renew` or `Resume`) is recorded whenever the plugin admits it, even after that call returned. The issuer may still run for it: the request can reach the plugin, and the issuer can start, after the host stopped waiting; if the frame is still parked when the plugin sees the cancellation it is refused at native entry and the issuer does not run, and the host cannot tell which. So the history does not say whether a pending receipt is spent (below). `Call` cannot be written positionally. No keychain, browser or sleep is required.
 
@@ -455,6 +570,7 @@ Use `Validate`, `Describe` and `Import` for type handlers. `Discover`, `Issue`, 
 ## Decisions for version 1 and what stays open
 
 - **Canonical types:** The [eight core schemas](#model-and-terms) fix the v1 field names and formats. No automatic OAuth token-set projection to bearer. `core.aws-credentials/v1` needs `credential.aws-credentials.v1`.
+- **Presentation:** Titles, descriptions, categories, icons, groups and the labels, help, placeholders, defaults, choices and order of fields are [optional, plain text with limits](#describe-types-fields-issuers-and-slots) behind `credential.presentation.v1`. The categories are a closed list and an icon is a glyph ID, never a URL or an image. Presentation is omitted toward a host which did not negotiate it, is no condition of loading, and is inherited by a subtype field by field. The canonical types have English presentation in the SDK, which a host uses for a `core` type; a plugin cannot change it.
 - **Privilege tier:** An issuer may declare an ordinal in its own named scale. Use it for display and for ordering candidates within that issuer and scale, never for authorization.
 - **Discovery:** `Discover` is a bounded pull, with no discovery watch. `Source.Watch` is for replacements of an authorized lease.
 - **Manifest and refusal:** Add only the `credential` capability name, no new manifest block. Release the host first, negotiate at runtime and fail an unnegotiated required slot with `CREDENTIAL_REQUIRED`.

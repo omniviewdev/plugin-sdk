@@ -38,50 +38,6 @@ const (
 	fieldSessionToken     = "session_token"
 )
 
-// canonicalFields returns the SDK-owned base schema, not a plugin declaration.
-// The caller owns the slice; merging a subtype cannot mutate the next lookup.
-func canonicalFields(id string) ([]Field, bool) {
-	switch id {
-	case TypeBearer:
-		return []Field{{Name: fieldToken, Secret: true, Required: true, Format: "bearer-token"}}, true
-	case TypeBasic:
-		return []Field{
-			{Name: fieldUsername, Required: true, Format: "text"},
-			{Name: fieldPassword, Secret: true, Required: true, Format: "text"},
-		}, true
-	case TypeX509:
-		return []Field{
-			{Name: fieldCertificateChain, Required: true, Format: "pem-certificate-chain", Multiline: true},
-			{Name: fieldPrivateKey, Secret: true, Required: true, Format: "pem-private-key", Multiline: true},
-		}, true
-	case TypeSSHKey:
-		return []Field{
-			{Name: fieldPrivateKey, Secret: true, Required: true, Format: "openssh-private-key", Multiline: true},
-		}, true
-	case TypeSSHCert:
-		return []Field{
-			{Name: fieldCertificate, Required: true, Format: "openssh-user-certificate"},
-			{Name: fieldPrivateKey, Secret: true, Required: true, Format: "openssh-private-key", Multiline: true},
-		}, true
-	case TypeOAuthTokenSet:
-		return []Field{
-			{Name: fieldAccessToken, Secret: true, Required: true, Format: "oauth-token"},
-			{Name: fieldRefreshToken, Secret: true, Format: "oauth-token"},
-			{Name: fieldTokenType, Required: true, Format: "oauth-token-type"},
-		}, true
-	case TypeOpaque:
-		return []Field{{Name: fieldValue, Secret: true, Required: true, Format: "bytes"}}, true
-	case TypeAWSCredentials:
-		return []Field{
-			{Name: fieldAccessKeyID, Required: true, Format: "aws-access-key-id"},
-			{Name: fieldSecretAccessKey, Secret: true, Required: true, Format: "aws-secret-access-key"},
-			{Name: fieldSessionToken, Secret: true, Format: "aws-session-token"},
-		}, true
-	default:
-		return nil, false
-	}
-}
-
 // Material holds the protected bytes of an authorized schema projection. Every
 // value is protected, even a username or certificate. Constructors and readers
 // share byte slices with their caller; they neither copy nor normalize data.

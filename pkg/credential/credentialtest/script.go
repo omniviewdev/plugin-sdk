@@ -23,39 +23,16 @@ func scriptError(cause error, where, reason string) error {
 	return fmt.Errorf("%w: %s: %s", cause, where, reason)
 }
 
-const fieldPrivateKey = "private_key"
-
 // coreSchema returns the canonical v1 material schemas, which the SDK treats as
 // closed. The SDK checks every delivery against its own copy; this one lets a
 // script fail when it is written, not later as an opaque delivery refusal.
 func coreSchema(typ string) ([]credential.Field, bool) {
-	required := func(names ...string) []credential.Field {
-		fields := make([]credential.Field, len(names))
-		for i, name := range names {
-			fields[i] = credential.Field{Name: name, Required: true}
+	for _, d := range credential.CanonicalTypes() {
+		if d.ID == typ {
+			return d.Fields, true
 		}
-		return fields
 	}
-	switch typ {
-	case credential.TypeBearer:
-		return required("token"), true
-	case credential.TypeBasic:
-		return required("username", "password"), true
-	case credential.TypeX509:
-		return required("certificate_chain", fieldPrivateKey), true
-	case credential.TypeSSHKey:
-		return required(fieldPrivateKey), true
-	case credential.TypeSSHCert:
-		return required("certificate", fieldPrivateKey), true
-	case credential.TypeOAuthTokenSet:
-		return append(required("access_token", "token_type"), credential.Field{Name: "refresh_token"}), true
-	case credential.TypeOpaque:
-		return required("value"), true
-	case credential.TypeAWSCredentials:
-		return append(required("access_key_id", "secret_access_key"), credential.Field{Name: "session_token"}), true
-	default:
-		return nil, false
-	}
+	return nil, false
 }
 
 // schemaFields returns every field a type declares, inherited ones included.

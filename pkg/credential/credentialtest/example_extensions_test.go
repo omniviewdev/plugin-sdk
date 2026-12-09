@@ -8,6 +8,7 @@ import (
 
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/credentialtest"
+	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 )
 
 // mustOrigin builds a target claim: the one kind a consumer may report and an issuer may name, in the form
@@ -97,4 +98,32 @@ func ExampleMount_parameters() {
 	// Output:
 	// ACTIVE <nil> [{origin https://vault.example.test:8200}]
 	// InvalidArgument 1
+}
+
+// A plugin describes its types, fields, issuers and slots for a person: the titles, labels, help and the rest a
+// host draws on its credentials page. The scripted host offers the feature as a current host does and reports what
+// it was told; a host which predates the feature is mounted with WithoutFeatures, is told the plugin without any
+// of it and still loads the plugin.
+func ExampleMount_presentation() {
+	t := newExampleT() // An Example has no *testing.T; in a test, pass your own.
+	defer t.Close()
+
+	opts := credential.PluginOpts{Types: []credential.Type{{
+		ID: "acme.login/v1", Extends: credential.TypeBasic, Title: "Acme login",
+		Category: credential.CategoryLogin, Icon: "lock",
+		Fields: []credential.Field{{
+			Name: "username", Required: true, Label: "Account name", Help: "The name you sign in with.",
+		}},
+		Validate: func(context.Context, credential.Material) error { return nil },
+	}}}
+
+	current := credentialtest.Mount(t, "acme", opts).Declarations().Types[0]
+	fmt.Println(current.Title, "|", current.Fields[0].Label, "|", current.Fields[0].Help)
+
+	older := credentialtest.Mount(t, "acme", opts,
+		credentialtest.WithoutFeatures(protocol.FeaturePresentation)).Declarations().Types[0]
+	fmt.Printf("%q %q %q\n", older.Title, older.Fields[0].Label, older.Fields[0].Name)
+	// Output:
+	// Acme login | Account name | The name you sign in with.
+	// "" "" "username"
 }

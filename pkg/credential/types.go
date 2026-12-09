@@ -28,6 +28,15 @@ type PluginOpts struct {
 // native validators base first. Describe and Import are optional; neither may
 // put material into metadata. The SDK checks Describe inputs and imported
 // drafts structurally without running Validate or authorizing their use.
+//
+// Title, Description, Category and Icon describe the type to a person, and Groups
+// name the sections of its form, which a Field names in its Group. All are
+// optional presentation: see [Field] for its rules. Category is one of the
+// Category constants. Icon is the ID of a glyph the host maps to its own picture:
+// lowercase letters and digits with single interior hyphens, at most 32 bytes,
+// never a URL or an image. A subtype states its own: only its fields inherit
+// presentation from the base. The groups of a type are those it declares and
+// those it inherits, at most eight.
 type Type struct {
 	ID       string
 	Extends  string
@@ -35,22 +44,68 @@ type Type struct {
 	Validate func(context.Context, Material) error
 	Import   func(context.Context, ImportRequest) (ImportResult, error)
 	Describe func(context.Context, Material) (Metadata, error)
+
+	Title       string
+	Description string
+	Category    string
+	Icon        string
+	Groups      []FieldGroup
 }
 
 // Field describes a material field, not its value. Even nonsecret fields stay
 // on the protected channel. Multiline is a presentation hint.
+//
+// Label, Help, Placeholder, Group, Default, Order and Choices are presentation:
+// what the form a host draws shows for the field. All are optional, and none is
+// ever part of the material. Presentation text is plain text which a host draws
+// and never interprets: one line of printable UTF-8 with no leading or trailing
+// space and no < or >. A Label is at most 64 bytes, Help 256, Placeholder 128 and
+// Default 256. Group names a [FieldGroup] of the type, declared by it or inherited;
+// a form shows the groups in the order of the type's groups. An Order from 1 to
+// 1000 puts the field before those of its group which have none, lowest first;
+// the others follow in declaration order, a base's fields before a subtype's.
+// Choices, at most 32, are the values a person may pick: each has a Value of at
+// most 128 bytes and a Label of at most 64, and no two share a Value. Default and
+// Choices are hints for a form: the SDK never checks material against them and
+// never supplies them for a caller. A secret or multiline field has neither, and
+// a Default beside Choices is one of them. The parameters of an issuer take the
+// same presentation, except a Group.
+//
+// A subtype which repeats an inherited field states only what it changes. It
+// inherits every presentation member it leaves empty (an Order of zero is empty)
+// and what it states replaces the base's, Choices as a whole list. A field which
+// it makes secret or multiline inherits no Default and no Choices.
+//
+// Format is not presentation text: it names a kind of value from the vocabulary
+// of the Format constants, and a host which does not know one treats the field as
+// plain text.
+//
+// Presentation reaches a host which negotiated credential.presentation.v1. Toward
+// any other host the SDK omits all of it and still describes the plugin. The
+// fields of a [FormPrompt] carry none: such a form is refused.
 type Field struct {
 	Name      string
 	Secret    bool
 	Required  bool
 	Format    string
 	Multiline bool
+
+	Label       string
+	Help        string
+	Placeholder string
+	Group       string
+	Default     string
+	Order       uint32
+	Choices     []Choice
 }
 
-// Slot names one consumer or issuer input and the exact types it accepts.
+// Slot names one consumer or issuer input and the exact types it accepts. Title
+// and Description name its purpose to a person: presentation text, see [Field].
 type Slot struct {
-	Name    string
-	Accepts []string
+	Name        string
+	Accepts     []string
+	Title       string
+	Description string
 }
 
 // Issuer produces leases of exactly one type. Discover returns only metadata;
@@ -62,13 +117,19 @@ type Slot struct {
 //
 // Parameters declare the typed settings the host collects from the user and
 // supplies with every Issue, such as a secrets engine's mount or a role to
-// assume. Each is a Field: its Name, whether it is Required and its Format.
+// assume. Each is a Field: its Name, whether it is Required and its Format, and
+// as presentation its Label, Help, Placeholder, Order, Default and Choices.
 // A parameter is never secret and takes one short line of printable text, so
 // registration refuses a Secret or Multiline parameter and an issuer which
 // declares more than 16. Both peers check the values against these
-// declarations (see [IssueRequest.Parameters]). A plugin which declares any
+// declarations (see [IssueRequest.Parameters]); a Default or Choices is only a
+// hint for the form which collects them. A plugin which declares any
 // needs a host that negotiated credential.parameters.v1; a host that did not
 // is refused the plugin's declarations rather than sent a field it cannot read.
+//
+// Title, Description, Category and Icon describe the issuer to a person, as for a
+// [Type]: optional presentation, which reaches a host that negotiated
+// credential.presentation.v1 and is omitted toward any other.
 //
 // The ID "stored" is reserved for the leases a host serves from its own store:
 // registration refuses an issuer with that ID.
@@ -84,6 +145,11 @@ type Issuer struct {
 	Renew       func(context.Context, LeaseOperation) (IssueResult, error)
 	Revoke      func(context.Context, LeaseOperation) (Observation, error)
 	Observe     func(context.Context, LeaseOperation) (Observation, error)
+
+	Title       string
+	Description string
+	Category    string
+	Icon        string
 }
 
 // RevocationClass is the assurance an issuer can provide about upstream revocation.

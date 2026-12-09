@@ -36,7 +36,7 @@ func TestCredentialExtensionFields(t *testing.T) {
 		{"issuer with too many parameters", "Issuer", cat(f["Issuer"], distinct(17, 9, parameter)), false},
 		{"issuer repeating a parameter", "Issuer", cat(f["Issuer"], blob(9, f["Field"]), blob(9, f["Field"])), false},
 		{"issuer parameter which is not a field", "Issuer", cat(f["Issuer"], blob(9, []byte{255})), false},
-		{"issuer field after the parameters", "Issuer", cat(f["Issuer"], text(10, "x")), false},
+		{"issuer field after the presentation", "Issuer", cat(f["Issuer"], text(14, "x")), false},
 
 		{"issue request parameters", "IssueRequest", cat(f["IssueRequest"], blob(11, f["Material"])), true},
 		{"issue request with repeated parameters", "IssueRequest",

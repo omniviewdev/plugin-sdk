@@ -81,12 +81,13 @@ type Features struct {
 	// Public metadata: distinct feature names. V1 defines credential.material.v1,
 	// credential.types.v1, credential.issuers.v1, credential.slots.v1,
 	// credential.host-callback.v1 and credential.prompt.v1. Material exchange needs
-	// the material feature and the features for the requested behavior. Five more
+	// the material feature and the features for the requested behavior. Six more
 	// admit fields and behavior added after the first release: credential.target.v1,
-	// credential.audience.v1, credential.parameters.v1, credential.lease-inputs.v1
-	// and credential.aws-credentials.v1. A host offers each one it supports and a
-	// plugin names one only in answer to an offer. A peer never sends what a feature
-	// admits to a peer which did not negotiate it, and refuses it from one which does.
+	// credential.audience.v1, credential.parameters.v1, credential.lease-inputs.v1,
+	// credential.aws-credentials.v1 and credential.presentation.v1. A host offers each
+	// one it supports and a plugin names one only in answer to an offer. A peer never
+	// sends what a feature admits to a peer which did not negotiate it, and refuses it
+	// from one which did not.
 	Features      []string `protobuf:"bytes,2,rep,name=features,proto3" json:"features,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -144,7 +145,14 @@ type Slot struct {
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// Public metadata: nonempty set of distinct exact type IDs. The host may admit
 	// a verified subtype projection; core.opaque/v1 is not a wildcard.
-	Accepts       []string `protobuf:"bytes,2,rep,name=accepts,proto3" json:"accepts,omitempty"`
+	Accepts []string `protobuf:"bytes,2,rep,name=accepts,proto3" json:"accepts,omitempty"`
+	// Public metadata: optional name for a person to read: presentation text (see
+	// Field.label) of at most 64 bytes. Admitted only after credential.presentation.v1
+	// was negotiated. Omitted or explicitly empty means none.
+	Title string `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
+	// Public metadata: optional explanation for a person to read: presentation text of
+	// at most 256 bytes. Admitted only after credential.presentation.v1 was negotiated.
+	Description   string `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -193,7 +201,23 @@ func (x *Slot) GetAccepts() []string {
 	return nil
 }
 
+func (x *Slot) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *Slot) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
 // Public metadata: Field describes a schema member or form control, never its value.
+// The members after multiline are presentation, admitted only after
+// credential.presentation.v1 was negotiated and never on a form control.
 type Field struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Public metadata: required schema-local name, unique within the schema or form.
@@ -206,7 +230,27 @@ type Field struct {
 	// Public metadata: optional format identifier. Omitted or explicitly empty means no format.
 	Format string `protobuf:"bytes,4,opt,name=format,proto3" json:"format,omitempty"`
 	// Public metadata: true hints that the entry surface should accept multiple lines.
-	Multiline     bool `protobuf:"varint,5,opt,name=multiline,proto3" json:"multiline,omitempty"`
+	Multiline bool `protobuf:"varint,5,opt,name=multiline,proto3" json:"multiline,omitempty"`
+	// Public metadata: optional name of the field for a person to read, at most 64 bytes.
+	// Presentation text is plain text, one line of printable UTF-8 with no leading or
+	// trailing space and no < or >. Omitted or explicitly empty means none.
+	Label string `protobuf:"bytes,6,opt,name=label,proto3" json:"label,omitempty"`
+	// Public metadata: optional explanation of the field: presentation text of at most 256 bytes.
+	Help string `protobuf:"bytes,7,opt,name=help,proto3" json:"help,omitempty"`
+	// Public metadata: optional example of a value: presentation text of at most 128 bytes.
+	Placeholder string `protobuf:"bytes,8,opt,name=placeholder,proto3" json:"placeholder,omitempty"`
+	// Public metadata: optional name of a group of the type (Type.groups), declared by it or
+	// inherited from its base. A parameter names none.
+	Group string `protobuf:"bytes,9,opt,name=group,proto3" json:"group,omitempty"`
+	// Public metadata: optional initial value for a form: presentation text of at most 256
+	// bytes. Refused on a secret or multiline field. A hint: the SDK never supplies it.
+	DefaultValue string `protobuf:"bytes,10,opt,name=default_value,json=defaultValue,proto3" json:"default_value,omitempty"`
+	// Public metadata: optional position among the fields of its group, 1 to 1000, lowest
+	// first. Zero means none: such fields follow the ordered ones, in declaration order.
+	Order uint32 `protobuf:"varint,11,opt,name=order,proto3" json:"order,omitempty"`
+	// Public metadata: optional distinct values a person may pick from, at most 32. Refused
+	// on a secret or multiline field. A hint, never a constraint on the value.
+	Choices       []*Choice `protobuf:"bytes,12,rep,name=choices,proto3" json:"choices,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -276,6 +320,176 @@ func (x *Field) GetMultiline() bool {
 	return false
 }
 
+func (x *Field) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *Field) GetHelp() string {
+	if x != nil {
+		return x.Help
+	}
+	return ""
+}
+
+func (x *Field) GetPlaceholder() string {
+	if x != nil {
+		return x.Placeholder
+	}
+	return ""
+}
+
+func (x *Field) GetGroup() string {
+	if x != nil {
+		return x.Group
+	}
+	return ""
+}
+
+func (x *Field) GetDefaultValue() string {
+	if x != nil {
+		return x.DefaultValue
+	}
+	return ""
+}
+
+func (x *Field) GetOrder() uint32 {
+	if x != nil {
+		return x.Order
+	}
+	return 0
+}
+
+func (x *Field) GetChoices() []*Choice {
+	if x != nil {
+		return x.Choices
+	}
+	return nil
+}
+
+// Public metadata: Choice is one value a person may pick for a field, with its name.
+type Choice struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Public metadata: required value: presentation text of at most 128 bytes, unique within its field.
+	Value string `protobuf:"bytes,1,opt,name=value,proto3" json:"value,omitempty"`
+	// Public metadata: required name of the choice for a person to read: presentation text of at most 64 bytes.
+	Label         string `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Choice) Reset() {
+	*x = Choice{}
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Choice) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Choice) ProtoMessage() {}
+
+func (x *Choice) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Choice.ProtoReflect.Descriptor instead.
+func (*Choice) Descriptor() ([]byte, []int) {
+	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *Choice) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+func (x *Choice) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+// Public metadata: FieldGroup names a section of a type's form.
+type FieldGroup struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Public metadata: required name, unique within the type: lowercase letters and digits
+	// with single interior hyphens, at most 64 bytes.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// Public metadata: required heading of the section for a person to read: presentation
+	// text of at most 64 bytes.
+	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	// Public metadata: true hints that a form should show the section folded.
+	Collapsed     bool `protobuf:"varint,3,opt,name=collapsed,proto3" json:"collapsed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FieldGroup) Reset() {
+	*x = FieldGroup{}
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FieldGroup) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FieldGroup) ProtoMessage() {}
+
+func (x *FieldGroup) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FieldGroup.ProtoReflect.Descriptor instead.
+func (*FieldGroup) Descriptor() ([]byte, []int) {
+	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *FieldGroup) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *FieldGroup) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *FieldGroup) GetCollapsed() bool {
+	if x != nil {
+		return x.Collapsed
+	}
+	return false
+}
+
 // Public metadata: Type declares a plugin-owned schema. All type references in
 // this protocol name exact, namespaced, versioned IDs. Valid v1 core references
 // are core.bearer/v1, core.basic/v1, core.x509/v1, core.ssh-key/v1,
@@ -295,14 +509,30 @@ type Type struct {
 	// Public metadata: true if the type implements Import for foreign documents.
 	Imports bool `protobuf:"varint,4,opt,name=imports,proto3" json:"imports,omitempty"`
 	// Public metadata: true if the type implements Describe for allowlisted metadata.
-	Describes     bool `protobuf:"varint,5,opt,name=describes,proto3" json:"describes,omitempty"`
+	Describes bool `protobuf:"varint,5,opt,name=describes,proto3" json:"describes,omitempty"`
+	// Public metadata: optional name of the type for a person to read: presentation text
+	// (see Field.label) of at most 64 bytes. Admitted only after credential.presentation.v1
+	// was negotiated. Omitted or explicitly empty means none.
+	Title string `protobuf:"bytes,6,opt,name=title,proto3" json:"title,omitempty"`
+	// Public metadata: optional explanation of the type: presentation text of at most 256 bytes.
+	Description string `protobuf:"bytes,7,opt,name=description,proto3" json:"description,omitempty"`
+	// Public metadata: optional category from the closed list token, login, certificate,
+	// ssh, cloud, kubernetes, database, source-control and other.
+	Category string `protobuf:"bytes,8,opt,name=category,proto3" json:"category,omitempty"`
+	// Public metadata: optional ID of a glyph the host maps to its own picture: lowercase
+	// letters and digits with single interior hyphens, at most 32 bytes. Never a URL or an
+	// image; one the host does not know means its default.
+	Icon string `protobuf:"bytes,9,opt,name=icon,proto3" json:"icon,omitempty"`
+	// Public metadata: optional sections of the type's form, at most 8, with distinct names.
+	// A subtype inherits those of its base.
+	Groups        []*FieldGroup `protobuf:"bytes,10,rep,name=groups,proto3" json:"groups,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Type) Reset() {
 	*x = Type{}
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[4]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -314,7 +544,7 @@ func (x *Type) String() string {
 func (*Type) ProtoMessage() {}
 
 func (x *Type) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[4]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -327,7 +557,7 @@ func (x *Type) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Type.ProtoReflect.Descriptor instead.
 func (*Type) Descriptor() ([]byte, []int) {
-	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{4}
+	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *Type) GetId() string {
@@ -365,6 +595,41 @@ func (x *Type) GetDescribes() bool {
 	return false
 }
 
+func (x *Type) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *Type) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *Type) GetCategory() string {
+	if x != nil {
+		return x.Category
+	}
+	return ""
+}
+
+func (x *Type) GetIcon() string {
+	if x != nil {
+		return x.Icon
+	}
+	return ""
+}
+
+func (x *Type) GetGroups() []*FieldGroup {
+	if x != nil {
+		return x.Groups
+	}
+	return nil
+}
+
 // Public metadata: Issuer declares how one plugin issues leases of one type.
 // The declaration does not identify the holder of any material or grant any use.
 type Issuer struct {
@@ -394,14 +659,24 @@ type Issuer struct {
 	// field marked secret or multiline is refused. Admitted only after
 	// credential.parameters.v1 was negotiated, so a plugin that declares any is not
 	// served its declarations by a peer that did not. Empty means none.
-	Parameters    []*Field `protobuf:"bytes,9,rep,name=parameters,proto3" json:"parameters,omitempty"`
+	Parameters []*Field `protobuf:"bytes,9,rep,name=parameters,proto3" json:"parameters,omitempty"`
+	// Public metadata: optional name of the issuer for a person to read: presentation text
+	// (see Field.label) of at most 64 bytes. Admitted only after credential.presentation.v1
+	// was negotiated. Omitted or explicitly empty means none.
+	Title string `protobuf:"bytes,10,opt,name=title,proto3" json:"title,omitempty"`
+	// Public metadata: optional explanation of the issuer: presentation text of at most 256 bytes.
+	Description string `protobuf:"bytes,11,opt,name=description,proto3" json:"description,omitempty"`
+	// Public metadata: optional category from the same closed list as Type.category.
+	Category string `protobuf:"bytes,12,opt,name=category,proto3" json:"category,omitempty"`
+	// Public metadata: optional glyph ID, as Type.icon.
+	Icon          string `protobuf:"bytes,13,opt,name=icon,proto3" json:"icon,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Issuer) Reset() {
 	*x = Issuer{}
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[5]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -413,7 +688,7 @@ func (x *Issuer) String() string {
 func (*Issuer) ProtoMessage() {}
 
 func (x *Issuer) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[5]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -426,7 +701,7 @@ func (x *Issuer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Issuer.ProtoReflect.Descriptor instead.
 func (*Issuer) Descriptor() ([]byte, []int) {
-	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{5}
+	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Issuer) GetId() string {
@@ -492,6 +767,34 @@ func (x *Issuer) GetParameters() []*Field {
 	return nil
 }
 
+func (x *Issuer) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *Issuer) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *Issuer) GetCategory() string {
+	if x != nil {
+		return x.Category
+	}
+	return ""
+}
+
+func (x *Issuer) GetIcon() string {
+	if x != nil {
+		return x.Icon
+	}
+	return ""
+}
+
 // Public metadata: Inventory is the immutable declaration snapshot. At least
 // one role must be nonempty; unused role collections are empty.
 type Inventory struct {
@@ -510,7 +813,7 @@ type Inventory struct {
 
 func (x *Inventory) Reset() {
 	*x = Inventory{}
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[6]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -522,7 +825,7 @@ func (x *Inventory) String() string {
 func (*Inventory) ProtoMessage() {}
 
 func (x *Inventory) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[6]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -535,7 +838,7 @@ func (x *Inventory) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Inventory.ProtoReflect.Descriptor instead.
 func (*Inventory) Descriptor() ([]byte, []int) {
-	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{6}
+	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *Inventory) GetVersion() uint32 {
@@ -580,7 +883,7 @@ type Claim struct {
 
 func (x *Claim) Reset() {
 	*x = Claim{}
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[7]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -592,7 +895,7 @@ func (x *Claim) String() string {
 func (*Claim) ProtoMessage() {}
 
 func (x *Claim) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[7]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -605,7 +908,7 @@ func (x *Claim) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Claim.ProtoReflect.Descriptor instead.
 func (*Claim) Descriptor() ([]byte, []int) {
-	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{7}
+	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *Claim) GetKind() string {
@@ -636,7 +939,7 @@ type PrivilegeTier struct {
 
 func (x *PrivilegeTier) Reset() {
 	*x = PrivilegeTier{}
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[8]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -648,7 +951,7 @@ func (x *PrivilegeTier) String() string {
 func (*PrivilegeTier) ProtoMessage() {}
 
 func (x *PrivilegeTier) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[8]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -661,7 +964,7 @@ func (x *PrivilegeTier) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PrivilegeTier.ProtoReflect.Descriptor instead.
 func (*PrivilegeTier) Descriptor() ([]byte, []int) {
-	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{8}
+	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *PrivilegeTier) GetScale() string {
@@ -698,7 +1001,7 @@ type Metadata struct {
 
 func (x *Metadata) Reset() {
 	*x = Metadata{}
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[9]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -710,7 +1013,7 @@ func (x *Metadata) String() string {
 func (*Metadata) ProtoMessage() {}
 
 func (x *Metadata) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[9]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -723,7 +1026,7 @@ func (x *Metadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Metadata.ProtoReflect.Descriptor instead.
 func (*Metadata) Descriptor() ([]byte, []int) {
-	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{9}
+	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Metadata) GetTypeId() string {
@@ -775,7 +1078,7 @@ type Material struct {
 
 func (x *Material) Reset() {
 	*x = Material{}
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[10]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -787,7 +1090,7 @@ func (x *Material) String() string {
 func (*Material) ProtoMessage() {}
 
 func (x *Material) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[10]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -800,7 +1103,7 @@ func (x *Material) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Material.ProtoReflect.Descriptor instead.
 func (*Material) Descriptor() ([]byte, []int) {
-	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{10}
+	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *Material) GetFields() map[string][]byte {
@@ -825,7 +1128,7 @@ type TypedMaterial struct {
 
 func (x *TypedMaterial) Reset() {
 	*x = TypedMaterial{}
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[11]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -837,7 +1140,7 @@ func (x *TypedMaterial) String() string {
 func (*TypedMaterial) ProtoMessage() {}
 
 func (x *TypedMaterial) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[11]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -850,7 +1153,7 @@ func (x *TypedMaterial) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TypedMaterial.ProtoReflect.Descriptor instead.
 func (*TypedMaterial) Descriptor() ([]byte, []int) {
-	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{11}
+	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *TypedMaterial) GetVersion() uint32 {
@@ -887,7 +1190,7 @@ type Description struct {
 
 func (x *Description) Reset() {
 	*x = Description{}
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[12]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -899,7 +1202,7 @@ func (x *Description) String() string {
 func (*Description) ProtoMessage() {}
 
 func (x *Description) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[12]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -912,7 +1215,7 @@ func (x *Description) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Description.ProtoReflect.Descriptor instead.
 func (*Description) Descriptor() ([]byte, []int) {
-	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{12}
+	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *Description) GetVersion() uint32 {
@@ -945,7 +1248,7 @@ type ImportRequest struct {
 
 func (x *ImportRequest) Reset() {
 	*x = ImportRequest{}
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[13]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -957,7 +1260,7 @@ func (x *ImportRequest) String() string {
 func (*ImportRequest) ProtoMessage() {}
 
 func (x *ImportRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[13]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -970,7 +1273,7 @@ func (x *ImportRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportRequest.ProtoReflect.Descriptor instead.
 func (*ImportRequest) Descriptor() ([]byte, []int) {
-	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{13}
+	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ImportRequest) GetVersion() uint32 {
@@ -1010,7 +1313,7 @@ type CredentialDraft struct {
 
 func (x *CredentialDraft) Reset() {
 	*x = CredentialDraft{}
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[14]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1022,7 +1325,7 @@ func (x *CredentialDraft) String() string {
 func (*CredentialDraft) ProtoMessage() {}
 
 func (x *CredentialDraft) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[14]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1035,7 +1338,7 @@ func (x *CredentialDraft) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CredentialDraft.ProtoReflect.Descriptor instead.
 func (*CredentialDraft) Descriptor() ([]byte, []int) {
-	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{14}
+	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *CredentialDraft) GetLocalKey() string {
@@ -1079,7 +1382,7 @@ type ConnectionDraft struct {
 
 func (x *ConnectionDraft) Reset() {
 	*x = ConnectionDraft{}
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[15]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1091,7 +1394,7 @@ func (x *ConnectionDraft) String() string {
 func (*ConnectionDraft) ProtoMessage() {}
 
 func (x *ConnectionDraft) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[15]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1104,7 +1407,7 @@ func (x *ConnectionDraft) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectionDraft.ProtoReflect.Descriptor instead.
 func (*ConnectionDraft) Descriptor() ([]byte, []int) {
-	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{15}
+	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ConnectionDraft) GetPlugin() string {
@@ -1151,7 +1454,7 @@ type ImportDrafts struct {
 
 func (x *ImportDrafts) Reset() {
 	*x = ImportDrafts{}
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[16]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1163,7 +1466,7 @@ func (x *ImportDrafts) String() string {
 func (*ImportDrafts) ProtoMessage() {}
 
 func (x *ImportDrafts) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[16]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1176,7 +1479,7 @@ func (x *ImportDrafts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportDrafts.ProtoReflect.Descriptor instead.
 func (*ImportDrafts) Descriptor() ([]byte, []int) {
-	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{16}
+	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ImportDrafts) GetVersion() uint32 {
@@ -1213,7 +1516,7 @@ type DiscoveryRequest struct {
 
 func (x *DiscoveryRequest) Reset() {
 	*x = DiscoveryRequest{}
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[17]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1225,7 +1528,7 @@ func (x *DiscoveryRequest) String() string {
 func (*DiscoveryRequest) ProtoMessage() {}
 
 func (x *DiscoveryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[17]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1238,7 +1541,7 @@ func (x *DiscoveryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscoveryRequest.ProtoReflect.Descriptor instead.
 func (*DiscoveryRequest) Descriptor() ([]byte, []int) {
-	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{17}
+	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *DiscoveryRequest) GetVersion() uint32 {
@@ -1269,7 +1572,7 @@ type Candidate struct {
 
 func (x *Candidate) Reset() {
 	*x = Candidate{}
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[18]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1281,7 +1584,7 @@ func (x *Candidate) String() string {
 func (*Candidate) ProtoMessage() {}
 
 func (x *Candidate) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[18]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1294,7 +1597,7 @@ func (x *Candidate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Candidate.ProtoReflect.Descriptor instead.
 func (*Candidate) Descriptor() ([]byte, []int) {
-	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{18}
+	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *Candidate) GetIssuerKey() string {
@@ -1324,7 +1627,7 @@ type Candidates struct {
 
 func (x *Candidates) Reset() {
 	*x = Candidates{}
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[19]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1336,7 +1639,7 @@ func (x *Candidates) String() string {
 func (*Candidates) ProtoMessage() {}
 
 func (x *Candidates) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[19]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1349,7 +1652,7 @@ func (x *Candidates) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Candidates.ProtoReflect.Descriptor instead.
 func (*Candidates) Descriptor() ([]byte, []int) {
-	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{19}
+	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *Candidates) GetVersion() uint32 {
@@ -1382,7 +1685,7 @@ type Source struct {
 
 func (x *Source) Reset() {
 	*x = Source{}
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[20]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1394,7 +1697,7 @@ func (x *Source) String() string {
 func (*Source) ProtoMessage() {}
 
 func (x *Source) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[20]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1407,7 +1710,7 @@ func (x *Source) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Source.ProtoReflect.Descriptor instead.
 func (*Source) Descriptor() ([]byte, []int) {
-	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{20}
+	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *Source) GetSlot() string {
@@ -1443,7 +1746,7 @@ type SourceSet struct {
 
 func (x *SourceSet) Reset() {
 	*x = SourceSet{}
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[21]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1455,7 +1758,7 @@ func (x *SourceSet) String() string {
 func (*SourceSet) ProtoMessage() {}
 
 func (x *SourceSet) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[21]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1468,7 +1771,7 @@ func (x *SourceSet) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SourceSet.ProtoReflect.Descriptor instead.
 func (*SourceSet) Descriptor() ([]byte, []int) {
-	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{21}
+	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *SourceSet) GetVersion() uint32 {
@@ -1542,7 +1845,7 @@ type IssueRequest struct {
 
 func (x *IssueRequest) Reset() {
 	*x = IssueRequest{}
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[22]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1554,7 +1857,7 @@ func (x *IssueRequest) String() string {
 func (*IssueRequest) ProtoMessage() {}
 
 func (x *IssueRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[22]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1567,7 +1870,7 @@ func (x *IssueRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IssueRequest.ProtoReflect.Descriptor instead.
 func (*IssueRequest) Descriptor() ([]byte, []int) {
-	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{22}
+	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *IssueRequest) GetVersion() uint32 {
@@ -1665,7 +1968,7 @@ type Expiry struct {
 
 func (x *Expiry) Reset() {
 	*x = Expiry{}
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[23]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1677,7 +1980,7 @@ func (x *Expiry) String() string {
 func (*Expiry) ProtoMessage() {}
 
 func (x *Expiry) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[23]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1690,7 +1993,7 @@ func (x *Expiry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Expiry.ProtoReflect.Descriptor instead.
 func (*Expiry) Descriptor() ([]byte, []int) {
-	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{23}
+	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *Expiry) GetKind() isExpiry_Kind {
@@ -1783,7 +2086,7 @@ type Issued struct {
 
 func (x *Issued) Reset() {
 	*x = Issued{}
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[24]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1795,7 +2098,7 @@ func (x *Issued) String() string {
 func (*Issued) ProtoMessage() {}
 
 func (x *Issued) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[24]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1808,7 +2111,7 @@ func (x *Issued) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Issued.ProtoReflect.Descriptor instead.
 func (*Issued) Descriptor() ([]byte, []int) {
-	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{24}
+	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *Issued) GetMaterial() *Material {
@@ -1875,7 +2178,7 @@ type Pending struct {
 
 func (x *Pending) Reset() {
 	*x = Pending{}
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[25]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1887,7 +2190,7 @@ func (x *Pending) String() string {
 func (*Pending) ProtoMessage() {}
 
 func (x *Pending) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[25]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1900,7 +2203,7 @@ func (x *Pending) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Pending.ProtoReflect.Descriptor instead.
 func (*Pending) Descriptor() ([]byte, []int) {
-	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{25}
+	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *Pending) GetHandle() []byte {
@@ -1935,7 +2238,7 @@ type IssueResult struct {
 
 func (x *IssueResult) Reset() {
 	*x = IssueResult{}
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[26]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1947,7 +2250,7 @@ func (x *IssueResult) String() string {
 func (*IssueResult) ProtoMessage() {}
 
 func (x *IssueResult) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[26]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1960,7 +2263,7 @@ func (x *IssueResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IssueResult.ProtoReflect.Descriptor instead.
 func (*IssueResult) Descriptor() ([]byte, []int) {
-	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{26}
+	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *IssueResult) GetVersion() uint32 {
@@ -2052,7 +2355,7 @@ type LeaseOperation struct {
 
 func (x *LeaseOperation) Reset() {
 	*x = LeaseOperation{}
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[27]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2064,7 +2367,7 @@ func (x *LeaseOperation) String() string {
 func (*LeaseOperation) ProtoMessage() {}
 
 func (x *LeaseOperation) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[27]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2077,7 +2380,7 @@ func (x *LeaseOperation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeaseOperation.ProtoReflect.Descriptor instead.
 func (*LeaseOperation) Descriptor() ([]byte, []int) {
-	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{27}
+	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *LeaseOperation) GetVersion() uint32 {
@@ -2174,7 +2477,7 @@ type Observation struct {
 
 func (x *Observation) Reset() {
 	*x = Observation{}
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[28]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2186,7 +2489,7 @@ func (x *Observation) String() string {
 func (*Observation) ProtoMessage() {}
 
 func (x *Observation) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[28]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2199,7 +2502,7 @@ func (x *Observation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Observation.ProtoReflect.Descriptor instead.
 func (*Observation) Descriptor() ([]byte, []int) {
-	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{28}
+	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *Observation) GetVersion() uint32 {
@@ -2236,7 +2539,7 @@ type IssuerRef struct {
 
 func (x *IssuerRef) Reset() {
 	*x = IssuerRef{}
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[29]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2248,7 +2551,7 @@ func (x *IssuerRef) String() string {
 func (*IssuerRef) ProtoMessage() {}
 
 func (x *IssuerRef) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[29]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2261,7 +2564,7 @@ func (x *IssuerRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IssuerRef.ProtoReflect.Descriptor instead.
 func (*IssuerRef) Descriptor() ([]byte, []int) {
-	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{29}
+	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *IssuerRef) GetPlugin() string {
@@ -2298,7 +2601,7 @@ type CredentialFailure struct {
 
 func (x *CredentialFailure) Reset() {
 	*x = CredentialFailure{}
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[30]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2310,7 +2613,7 @@ func (x *CredentialFailure) String() string {
 func (*CredentialFailure) ProtoMessage() {}
 
 func (x *CredentialFailure) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_credential_credential_proto_msgTypes[30]
+	mi := &file_proto_v1_credential_credential_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2323,7 +2626,7 @@ func (x *CredentialFailure) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CredentialFailure.ProtoReflect.Descriptor instead.
 func (*CredentialFailure) Descriptor() ([]byte, []int) {
-	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{30}
+	return file_proto_v1_credential_credential_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *CredentialFailure) GetCode() string {
@@ -2356,24 +2659,48 @@ const file_proto_v1_credential_credential_proto_rawDesc = "" +
 	"\aversion\x18\x01 \x01(\rR\aversion\"@\n" +
 	"\bFeatures\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12\x1a\n" +
-	"\bfeatures\x18\x02 \x03(\tR\bfeatures\"4\n" +
+	"\bfeatures\x18\x02 \x03(\tR\bfeatures\"l\n" +
 	"\x04Slot\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
-	"\aaccepts\x18\x02 \x03(\tR\aaccepts\"\x85\x01\n" +
+	"\aaccepts\x18\x02 \x03(\tR\aaccepts\x12\x14\n" +
+	"\x05title\x18\x03 \x01(\tR\x05title\x12 \n" +
+	"\vdescription\x18\x04 \x01(\tR\vdescription\"\xe0\x02\n" +
 	"\x05Field\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
 	"\x06secret\x18\x02 \x01(\bR\x06secret\x12\x1a\n" +
 	"\brequired\x18\x03 \x01(\bR\brequired\x12\x16\n" +
 	"\x06format\x18\x04 \x01(\tR\x06format\x12\x1c\n" +
-	"\tmultiline\x18\x05 \x01(\bR\tmultiline\"\xb4\x01\n" +
+	"\tmultiline\x18\x05 \x01(\bR\tmultiline\x12\x14\n" +
+	"\x05label\x18\x06 \x01(\tR\x05label\x12\x12\n" +
+	"\x04help\x18\a \x01(\tR\x04help\x12 \n" +
+	"\vplaceholder\x18\b \x01(\tR\vplaceholder\x12\x14\n" +
+	"\x05group\x18\t \x01(\tR\x05group\x12#\n" +
+	"\rdefault_value\x18\n" +
+	" \x01(\tR\fdefaultValue\x12\x14\n" +
+	"\x05order\x18\v \x01(\rR\x05order\x12<\n" +
+	"\achoices\x18\f \x03(\v2\".omniview.sdk.credential.v1.ChoiceR\achoices\"4\n" +
+	"\x06Choice\x12\x14\n" +
+	"\x05value\x18\x01 \x01(\tR\x05value\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\"T\n" +
+	"\n" +
+	"FieldGroup\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1c\n" +
+	"\tcollapsed\x18\x03 \x01(\bR\tcollapsed\"\xdc\x02\n" +
 	"\x04Type\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\aextends\x18\x02 \x01(\tH\x00R\aextends\x88\x01\x01\x129\n" +
 	"\x06fields\x18\x03 \x03(\v2!.omniview.sdk.credential.v1.FieldR\x06fields\x12\x18\n" +
 	"\aimports\x18\x04 \x01(\bR\aimports\x12\x1c\n" +
-	"\tdescribes\x18\x05 \x01(\bR\tdescribesB\n" +
+	"\tdescribes\x18\x05 \x01(\bR\tdescribes\x12\x14\n" +
+	"\x05title\x18\x06 \x01(\tR\x05title\x12 \n" +
+	"\vdescription\x18\a \x01(\tR\vdescription\x12\x1a\n" +
+	"\bcategory\x18\b \x01(\tR\bcategory\x12\x12\n" +
+	"\x04icon\x18\t \x01(\tR\x04icon\x12>\n" +
+	"\x06groups\x18\n" +
+	" \x03(\v2&.omniview.sdk.credential.v1.FieldGroupR\x06groupsB\n" +
 	"\n" +
-	"\b_extends\"\xdb\x02\n" +
+	"\b_extends\"\xc3\x03\n" +
 	"\x06Issuer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\bproduces\x18\x02 \x01(\tR\bproduces\x12<\n" +
@@ -2385,7 +2712,12 @@ const file_proto_v1_credential_credential_proto_rawDesc = "" +
 	"\bobserves\x18\b \x01(\bR\bobserves\x12A\n" +
 	"\n" +
 	"parameters\x18\t \x03(\v2!.omniview.sdk.credential.v1.FieldR\n" +
-	"parameters\"\xd3\x01\n" +
+	"parameters\x12\x14\n" +
+	"\x05title\x18\n" +
+	" \x01(\tR\x05title\x12 \n" +
+	"\vdescription\x18\v \x01(\tR\vdescription\x12\x1a\n" +
+	"\bcategory\x18\f \x01(\tR\bcategory\x12\x12\n" +
+	"\x04icon\x18\r \x01(\tR\x04icon\"\xd3\x01\n" +
 	"\tInventory\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x126\n" +
 	"\x05types\x18\x02 \x03(\v2 .omniview.sdk.credential.v1.TypeR\x05types\x12<\n" +
@@ -2548,111 +2880,115 @@ func file_proto_v1_credential_credential_proto_rawDescGZIP() []byte {
 	return file_proto_v1_credential_credential_proto_rawDescData
 }
 
-var file_proto_v1_credential_credential_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
+var file_proto_v1_credential_credential_proto_msgTypes = make([]protoimpl.MessageInfo, 35)
 var file_proto_v1_credential_credential_proto_goTypes = []any{
 	(*Version)(nil),               // 0: omniview.sdk.credential.v1.Version
 	(*Features)(nil),              // 1: omniview.sdk.credential.v1.Features
 	(*Slot)(nil),                  // 2: omniview.sdk.credential.v1.Slot
 	(*Field)(nil),                 // 3: omniview.sdk.credential.v1.Field
-	(*Type)(nil),                  // 4: omniview.sdk.credential.v1.Type
-	(*Issuer)(nil),                // 5: omniview.sdk.credential.v1.Issuer
-	(*Inventory)(nil),             // 6: omniview.sdk.credential.v1.Inventory
-	(*Claim)(nil),                 // 7: omniview.sdk.credential.v1.Claim
-	(*PrivilegeTier)(nil),         // 8: omniview.sdk.credential.v1.PrivilegeTier
-	(*Metadata)(nil),              // 9: omniview.sdk.credential.v1.Metadata
-	(*Material)(nil),              // 10: omniview.sdk.credential.v1.Material
-	(*TypedMaterial)(nil),         // 11: omniview.sdk.credential.v1.TypedMaterial
-	(*Description)(nil),           // 12: omniview.sdk.credential.v1.Description
-	(*ImportRequest)(nil),         // 13: omniview.sdk.credential.v1.ImportRequest
-	(*CredentialDraft)(nil),       // 14: omniview.sdk.credential.v1.CredentialDraft
-	(*ConnectionDraft)(nil),       // 15: omniview.sdk.credential.v1.ConnectionDraft
-	(*ImportDrafts)(nil),          // 16: omniview.sdk.credential.v1.ImportDrafts
-	(*DiscoveryRequest)(nil),      // 17: omniview.sdk.credential.v1.DiscoveryRequest
-	(*Candidate)(nil),             // 18: omniview.sdk.credential.v1.Candidate
-	(*Candidates)(nil),            // 19: omniview.sdk.credential.v1.Candidates
-	(*Source)(nil),                // 20: omniview.sdk.credential.v1.Source
-	(*SourceSet)(nil),             // 21: omniview.sdk.credential.v1.SourceSet
-	(*IssueRequest)(nil),          // 22: omniview.sdk.credential.v1.IssueRequest
-	(*Expiry)(nil),                // 23: omniview.sdk.credential.v1.Expiry
-	(*Issued)(nil),                // 24: omniview.sdk.credential.v1.Issued
-	(*Pending)(nil),               // 25: omniview.sdk.credential.v1.Pending
-	(*IssueResult)(nil),           // 26: omniview.sdk.credential.v1.IssueResult
-	(*LeaseOperation)(nil),        // 27: omniview.sdk.credential.v1.LeaseOperation
-	(*Observation)(nil),           // 28: omniview.sdk.credential.v1.Observation
-	(*IssuerRef)(nil),             // 29: omniview.sdk.credential.v1.IssuerRef
-	(*CredentialFailure)(nil),     // 30: omniview.sdk.credential.v1.CredentialFailure
-	nil,                           // 31: omniview.sdk.credential.v1.Material.FieldsEntry
-	nil,                           // 32: omniview.sdk.credential.v1.ConnectionDraft.SlotDraftKeysEntry
-	(*durationpb.Duration)(nil),   // 33: google.protobuf.Duration
-	(*timestamppb.Timestamp)(nil), // 34: google.protobuf.Timestamp
-	(*emptypb.Empty)(nil),         // 35: google.protobuf.Empty
+	(*Choice)(nil),                // 4: omniview.sdk.credential.v1.Choice
+	(*FieldGroup)(nil),            // 5: omniview.sdk.credential.v1.FieldGroup
+	(*Type)(nil),                  // 6: omniview.sdk.credential.v1.Type
+	(*Issuer)(nil),                // 7: omniview.sdk.credential.v1.Issuer
+	(*Inventory)(nil),             // 8: omniview.sdk.credential.v1.Inventory
+	(*Claim)(nil),                 // 9: omniview.sdk.credential.v1.Claim
+	(*PrivilegeTier)(nil),         // 10: omniview.sdk.credential.v1.PrivilegeTier
+	(*Metadata)(nil),              // 11: omniview.sdk.credential.v1.Metadata
+	(*Material)(nil),              // 12: omniview.sdk.credential.v1.Material
+	(*TypedMaterial)(nil),         // 13: omniview.sdk.credential.v1.TypedMaterial
+	(*Description)(nil),           // 14: omniview.sdk.credential.v1.Description
+	(*ImportRequest)(nil),         // 15: omniview.sdk.credential.v1.ImportRequest
+	(*CredentialDraft)(nil),       // 16: omniview.sdk.credential.v1.CredentialDraft
+	(*ConnectionDraft)(nil),       // 17: omniview.sdk.credential.v1.ConnectionDraft
+	(*ImportDrafts)(nil),          // 18: omniview.sdk.credential.v1.ImportDrafts
+	(*DiscoveryRequest)(nil),      // 19: omniview.sdk.credential.v1.DiscoveryRequest
+	(*Candidate)(nil),             // 20: omniview.sdk.credential.v1.Candidate
+	(*Candidates)(nil),            // 21: omniview.sdk.credential.v1.Candidates
+	(*Source)(nil),                // 22: omniview.sdk.credential.v1.Source
+	(*SourceSet)(nil),             // 23: omniview.sdk.credential.v1.SourceSet
+	(*IssueRequest)(nil),          // 24: omniview.sdk.credential.v1.IssueRequest
+	(*Expiry)(nil),                // 25: omniview.sdk.credential.v1.Expiry
+	(*Issued)(nil),                // 26: omniview.sdk.credential.v1.Issued
+	(*Pending)(nil),               // 27: omniview.sdk.credential.v1.Pending
+	(*IssueResult)(nil),           // 28: omniview.sdk.credential.v1.IssueResult
+	(*LeaseOperation)(nil),        // 29: omniview.sdk.credential.v1.LeaseOperation
+	(*Observation)(nil),           // 30: omniview.sdk.credential.v1.Observation
+	(*IssuerRef)(nil),             // 31: omniview.sdk.credential.v1.IssuerRef
+	(*CredentialFailure)(nil),     // 32: omniview.sdk.credential.v1.CredentialFailure
+	nil,                           // 33: omniview.sdk.credential.v1.Material.FieldsEntry
+	nil,                           // 34: omniview.sdk.credential.v1.ConnectionDraft.SlotDraftKeysEntry
+	(*durationpb.Duration)(nil),   // 35: google.protobuf.Duration
+	(*timestamppb.Timestamp)(nil), // 36: google.protobuf.Timestamp
+	(*emptypb.Empty)(nil),         // 37: google.protobuf.Empty
 }
 var file_proto_v1_credential_credential_proto_depIdxs = []int32{
-	3,  // 0: omniview.sdk.credential.v1.Type.fields:type_name -> omniview.sdk.credential.v1.Field
-	2,  // 1: omniview.sdk.credential.v1.Issuer.requires:type_name -> omniview.sdk.credential.v1.Slot
-	3,  // 2: omniview.sdk.credential.v1.Issuer.parameters:type_name -> omniview.sdk.credential.v1.Field
-	4,  // 3: omniview.sdk.credential.v1.Inventory.types:type_name -> omniview.sdk.credential.v1.Type
-	5,  // 4: omniview.sdk.credential.v1.Inventory.issuers:type_name -> omniview.sdk.credential.v1.Issuer
-	2,  // 5: omniview.sdk.credential.v1.Inventory.slots:type_name -> omniview.sdk.credential.v1.Slot
-	8,  // 6: omniview.sdk.credential.v1.Metadata.privilege_tier:type_name -> omniview.sdk.credential.v1.PrivilegeTier
-	7,  // 7: omniview.sdk.credential.v1.Metadata.target_claims:type_name -> omniview.sdk.credential.v1.Claim
-	31, // 8: omniview.sdk.credential.v1.Material.fields:type_name -> omniview.sdk.credential.v1.Material.FieldsEntry
-	10, // 9: omniview.sdk.credential.v1.TypedMaterial.material:type_name -> omniview.sdk.credential.v1.Material
-	9,  // 10: omniview.sdk.credential.v1.Description.metadata:type_name -> omniview.sdk.credential.v1.Metadata
-	9,  // 11: omniview.sdk.credential.v1.CredentialDraft.metadata:type_name -> omniview.sdk.credential.v1.Metadata
-	10, // 12: omniview.sdk.credential.v1.CredentialDraft.material:type_name -> omniview.sdk.credential.v1.Material
-	32, // 13: omniview.sdk.credential.v1.ConnectionDraft.slot_draft_keys:type_name -> omniview.sdk.credential.v1.ConnectionDraft.SlotDraftKeysEntry
-	14, // 14: omniview.sdk.credential.v1.ImportDrafts.credentials:type_name -> omniview.sdk.credential.v1.CredentialDraft
-	15, // 15: omniview.sdk.credential.v1.ImportDrafts.connections:type_name -> omniview.sdk.credential.v1.ConnectionDraft
-	9,  // 16: omniview.sdk.credential.v1.Candidate.metadata:type_name -> omniview.sdk.credential.v1.Metadata
-	18, // 17: omniview.sdk.credential.v1.Candidates.candidates:type_name -> omniview.sdk.credential.v1.Candidate
-	20, // 18: omniview.sdk.credential.v1.SourceSet.slots:type_name -> omniview.sdk.credential.v1.Source
-	20, // 19: omniview.sdk.credential.v1.IssueRequest.inputs:type_name -> omniview.sdk.credential.v1.Source
-	7,  // 20: omniview.sdk.credential.v1.IssueRequest.target:type_name -> omniview.sdk.credential.v1.Claim
-	33, // 21: omniview.sdk.credential.v1.IssueRequest.max_ttl:type_name -> google.protobuf.Duration
-	10, // 22: omniview.sdk.credential.v1.IssueRequest.parameters:type_name -> omniview.sdk.credential.v1.Material
-	34, // 23: omniview.sdk.credential.v1.Expiry.expires_at:type_name -> google.protobuf.Timestamp
-	35, // 24: omniview.sdk.credential.v1.Expiry.unknown_until_rejected:type_name -> google.protobuf.Empty
-	35, // 25: omniview.sdk.credential.v1.Expiry.static_expiry:type_name -> google.protobuf.Empty
-	10, // 26: omniview.sdk.credential.v1.Issued.material:type_name -> omniview.sdk.credential.v1.Material
-	23, // 27: omniview.sdk.credential.v1.Issued.expiry:type_name -> omniview.sdk.credential.v1.Expiry
-	34, // 28: omniview.sdk.credential.v1.Issued.renew_after:type_name -> google.protobuf.Timestamp
-	33, // 29: omniview.sdk.credential.v1.Issued.max_ttl:type_name -> google.protobuf.Duration
-	7,  // 30: omniview.sdk.credential.v1.Issued.target:type_name -> omniview.sdk.credential.v1.Claim
-	33, // 31: omniview.sdk.credential.v1.Pending.retry_after:type_name -> google.protobuf.Duration
-	24, // 32: omniview.sdk.credential.v1.IssueResult.issued:type_name -> omniview.sdk.credential.v1.Issued
-	25, // 33: omniview.sdk.credential.v1.IssueResult.pending:type_name -> omniview.sdk.credential.v1.Pending
-	20, // 34: omniview.sdk.credential.v1.LeaseOperation.inputs:type_name -> omniview.sdk.credential.v1.Source
-	33, // 35: omniview.sdk.credential.v1.LeaseOperation.max_ttl:type_name -> google.protobuf.Duration
-	34, // 36: omniview.sdk.credential.v1.Observation.observed_at:type_name -> google.protobuf.Timestamp
-	29, // 37: omniview.sdk.credential.v1.CredentialFailure.suggested_issuer:type_name -> omniview.sdk.credential.v1.IssuerRef
-	1,  // 38: omniview.sdk.credential.v1.CredentialPlugin.Negotiate:input_type -> omniview.sdk.credential.v1.Features
-	0,  // 39: omniview.sdk.credential.v1.CredentialPlugin.Declarations:input_type -> omniview.sdk.credential.v1.Version
-	21, // 40: omniview.sdk.credential.v1.CredentialPlugin.AttachSources:input_type -> omniview.sdk.credential.v1.SourceSet
-	11, // 41: omniview.sdk.credential.v1.CredentialPlugin.Validate:input_type -> omniview.sdk.credential.v1.TypedMaterial
-	11, // 42: omniview.sdk.credential.v1.CredentialPlugin.Describe:input_type -> omniview.sdk.credential.v1.TypedMaterial
-	13, // 43: omniview.sdk.credential.v1.CredentialPlugin.Import:input_type -> omniview.sdk.credential.v1.ImportRequest
-	17, // 44: omniview.sdk.credential.v1.CredentialPlugin.Discover:input_type -> omniview.sdk.credential.v1.DiscoveryRequest
-	22, // 45: omniview.sdk.credential.v1.CredentialPlugin.Issue:input_type -> omniview.sdk.credential.v1.IssueRequest
-	27, // 46: omniview.sdk.credential.v1.CredentialPlugin.Renew:input_type -> omniview.sdk.credential.v1.LeaseOperation
-	27, // 47: omniview.sdk.credential.v1.CredentialPlugin.Revoke:input_type -> omniview.sdk.credential.v1.LeaseOperation
-	27, // 48: omniview.sdk.credential.v1.CredentialPlugin.Observe:input_type -> omniview.sdk.credential.v1.LeaseOperation
-	1,  // 49: omniview.sdk.credential.v1.CredentialPlugin.Negotiate:output_type -> omniview.sdk.credential.v1.Features
-	6,  // 50: omniview.sdk.credential.v1.CredentialPlugin.Declarations:output_type -> omniview.sdk.credential.v1.Inventory
-	0,  // 51: omniview.sdk.credential.v1.CredentialPlugin.AttachSources:output_type -> omniview.sdk.credential.v1.Version
-	0,  // 52: omniview.sdk.credential.v1.CredentialPlugin.Validate:output_type -> omniview.sdk.credential.v1.Version
-	12, // 53: omniview.sdk.credential.v1.CredentialPlugin.Describe:output_type -> omniview.sdk.credential.v1.Description
-	16, // 54: omniview.sdk.credential.v1.CredentialPlugin.Import:output_type -> omniview.sdk.credential.v1.ImportDrafts
-	19, // 55: omniview.sdk.credential.v1.CredentialPlugin.Discover:output_type -> omniview.sdk.credential.v1.Candidates
-	26, // 56: omniview.sdk.credential.v1.CredentialPlugin.Issue:output_type -> omniview.sdk.credential.v1.IssueResult
-	26, // 57: omniview.sdk.credential.v1.CredentialPlugin.Renew:output_type -> omniview.sdk.credential.v1.IssueResult
-	28, // 58: omniview.sdk.credential.v1.CredentialPlugin.Revoke:output_type -> omniview.sdk.credential.v1.Observation
-	28, // 59: omniview.sdk.credential.v1.CredentialPlugin.Observe:output_type -> omniview.sdk.credential.v1.Observation
-	49, // [49:60] is the sub-list for method output_type
-	38, // [38:49] is the sub-list for method input_type
-	38, // [38:38] is the sub-list for extension type_name
-	38, // [38:38] is the sub-list for extension extendee
-	0,  // [0:38] is the sub-list for field type_name
+	4,  // 0: omniview.sdk.credential.v1.Field.choices:type_name -> omniview.sdk.credential.v1.Choice
+	3,  // 1: omniview.sdk.credential.v1.Type.fields:type_name -> omniview.sdk.credential.v1.Field
+	5,  // 2: omniview.sdk.credential.v1.Type.groups:type_name -> omniview.sdk.credential.v1.FieldGroup
+	2,  // 3: omniview.sdk.credential.v1.Issuer.requires:type_name -> omniview.sdk.credential.v1.Slot
+	3,  // 4: omniview.sdk.credential.v1.Issuer.parameters:type_name -> omniview.sdk.credential.v1.Field
+	6,  // 5: omniview.sdk.credential.v1.Inventory.types:type_name -> omniview.sdk.credential.v1.Type
+	7,  // 6: omniview.sdk.credential.v1.Inventory.issuers:type_name -> omniview.sdk.credential.v1.Issuer
+	2,  // 7: omniview.sdk.credential.v1.Inventory.slots:type_name -> omniview.sdk.credential.v1.Slot
+	10, // 8: omniview.sdk.credential.v1.Metadata.privilege_tier:type_name -> omniview.sdk.credential.v1.PrivilegeTier
+	9,  // 9: omniview.sdk.credential.v1.Metadata.target_claims:type_name -> omniview.sdk.credential.v1.Claim
+	33, // 10: omniview.sdk.credential.v1.Material.fields:type_name -> omniview.sdk.credential.v1.Material.FieldsEntry
+	12, // 11: omniview.sdk.credential.v1.TypedMaterial.material:type_name -> omniview.sdk.credential.v1.Material
+	11, // 12: omniview.sdk.credential.v1.Description.metadata:type_name -> omniview.sdk.credential.v1.Metadata
+	11, // 13: omniview.sdk.credential.v1.CredentialDraft.metadata:type_name -> omniview.sdk.credential.v1.Metadata
+	12, // 14: omniview.sdk.credential.v1.CredentialDraft.material:type_name -> omniview.sdk.credential.v1.Material
+	34, // 15: omniview.sdk.credential.v1.ConnectionDraft.slot_draft_keys:type_name -> omniview.sdk.credential.v1.ConnectionDraft.SlotDraftKeysEntry
+	16, // 16: omniview.sdk.credential.v1.ImportDrafts.credentials:type_name -> omniview.sdk.credential.v1.CredentialDraft
+	17, // 17: omniview.sdk.credential.v1.ImportDrafts.connections:type_name -> omniview.sdk.credential.v1.ConnectionDraft
+	11, // 18: omniview.sdk.credential.v1.Candidate.metadata:type_name -> omniview.sdk.credential.v1.Metadata
+	20, // 19: omniview.sdk.credential.v1.Candidates.candidates:type_name -> omniview.sdk.credential.v1.Candidate
+	22, // 20: omniview.sdk.credential.v1.SourceSet.slots:type_name -> omniview.sdk.credential.v1.Source
+	22, // 21: omniview.sdk.credential.v1.IssueRequest.inputs:type_name -> omniview.sdk.credential.v1.Source
+	9,  // 22: omniview.sdk.credential.v1.IssueRequest.target:type_name -> omniview.sdk.credential.v1.Claim
+	35, // 23: omniview.sdk.credential.v1.IssueRequest.max_ttl:type_name -> google.protobuf.Duration
+	12, // 24: omniview.sdk.credential.v1.IssueRequest.parameters:type_name -> omniview.sdk.credential.v1.Material
+	36, // 25: omniview.sdk.credential.v1.Expiry.expires_at:type_name -> google.protobuf.Timestamp
+	37, // 26: omniview.sdk.credential.v1.Expiry.unknown_until_rejected:type_name -> google.protobuf.Empty
+	37, // 27: omniview.sdk.credential.v1.Expiry.static_expiry:type_name -> google.protobuf.Empty
+	12, // 28: omniview.sdk.credential.v1.Issued.material:type_name -> omniview.sdk.credential.v1.Material
+	25, // 29: omniview.sdk.credential.v1.Issued.expiry:type_name -> omniview.sdk.credential.v1.Expiry
+	36, // 30: omniview.sdk.credential.v1.Issued.renew_after:type_name -> google.protobuf.Timestamp
+	35, // 31: omniview.sdk.credential.v1.Issued.max_ttl:type_name -> google.protobuf.Duration
+	9,  // 32: omniview.sdk.credential.v1.Issued.target:type_name -> omniview.sdk.credential.v1.Claim
+	35, // 33: omniview.sdk.credential.v1.Pending.retry_after:type_name -> google.protobuf.Duration
+	26, // 34: omniview.sdk.credential.v1.IssueResult.issued:type_name -> omniview.sdk.credential.v1.Issued
+	27, // 35: omniview.sdk.credential.v1.IssueResult.pending:type_name -> omniview.sdk.credential.v1.Pending
+	22, // 36: omniview.sdk.credential.v1.LeaseOperation.inputs:type_name -> omniview.sdk.credential.v1.Source
+	35, // 37: omniview.sdk.credential.v1.LeaseOperation.max_ttl:type_name -> google.protobuf.Duration
+	36, // 38: omniview.sdk.credential.v1.Observation.observed_at:type_name -> google.protobuf.Timestamp
+	31, // 39: omniview.sdk.credential.v1.CredentialFailure.suggested_issuer:type_name -> omniview.sdk.credential.v1.IssuerRef
+	1,  // 40: omniview.sdk.credential.v1.CredentialPlugin.Negotiate:input_type -> omniview.sdk.credential.v1.Features
+	0,  // 41: omniview.sdk.credential.v1.CredentialPlugin.Declarations:input_type -> omniview.sdk.credential.v1.Version
+	23, // 42: omniview.sdk.credential.v1.CredentialPlugin.AttachSources:input_type -> omniview.sdk.credential.v1.SourceSet
+	13, // 43: omniview.sdk.credential.v1.CredentialPlugin.Validate:input_type -> omniview.sdk.credential.v1.TypedMaterial
+	13, // 44: omniview.sdk.credential.v1.CredentialPlugin.Describe:input_type -> omniview.sdk.credential.v1.TypedMaterial
+	15, // 45: omniview.sdk.credential.v1.CredentialPlugin.Import:input_type -> omniview.sdk.credential.v1.ImportRequest
+	19, // 46: omniview.sdk.credential.v1.CredentialPlugin.Discover:input_type -> omniview.sdk.credential.v1.DiscoveryRequest
+	24, // 47: omniview.sdk.credential.v1.CredentialPlugin.Issue:input_type -> omniview.sdk.credential.v1.IssueRequest
+	29, // 48: omniview.sdk.credential.v1.CredentialPlugin.Renew:input_type -> omniview.sdk.credential.v1.LeaseOperation
+	29, // 49: omniview.sdk.credential.v1.CredentialPlugin.Revoke:input_type -> omniview.sdk.credential.v1.LeaseOperation
+	29, // 50: omniview.sdk.credential.v1.CredentialPlugin.Observe:input_type -> omniview.sdk.credential.v1.LeaseOperation
+	1,  // 51: omniview.sdk.credential.v1.CredentialPlugin.Negotiate:output_type -> omniview.sdk.credential.v1.Features
+	8,  // 52: omniview.sdk.credential.v1.CredentialPlugin.Declarations:output_type -> omniview.sdk.credential.v1.Inventory
+	0,  // 53: omniview.sdk.credential.v1.CredentialPlugin.AttachSources:output_type -> omniview.sdk.credential.v1.Version
+	0,  // 54: omniview.sdk.credential.v1.CredentialPlugin.Validate:output_type -> omniview.sdk.credential.v1.Version
+	14, // 55: omniview.sdk.credential.v1.CredentialPlugin.Describe:output_type -> omniview.sdk.credential.v1.Description
+	18, // 56: omniview.sdk.credential.v1.CredentialPlugin.Import:output_type -> omniview.sdk.credential.v1.ImportDrafts
+	21, // 57: omniview.sdk.credential.v1.CredentialPlugin.Discover:output_type -> omniview.sdk.credential.v1.Candidates
+	28, // 58: omniview.sdk.credential.v1.CredentialPlugin.Issue:output_type -> omniview.sdk.credential.v1.IssueResult
+	28, // 59: omniview.sdk.credential.v1.CredentialPlugin.Renew:output_type -> omniview.sdk.credential.v1.IssueResult
+	30, // 60: omniview.sdk.credential.v1.CredentialPlugin.Revoke:output_type -> omniview.sdk.credential.v1.Observation
+	30, // 61: omniview.sdk.credential.v1.CredentialPlugin.Observe:output_type -> omniview.sdk.credential.v1.Observation
+	51, // [51:62] is the sub-list for method output_type
+	40, // [40:51] is the sub-list for method input_type
+	40, // [40:40] is the sub-list for extension type_name
+	40, // [40:40] is the sub-list for extension extendee
+	0,  // [0:40] is the sub-list for field type_name
 }
 
 func init() { file_proto_v1_credential_credential_proto_init() }
@@ -2660,13 +2996,13 @@ func file_proto_v1_credential_credential_proto_init() {
 	if File_proto_v1_credential_credential_proto != nil {
 		return
 	}
-	file_proto_v1_credential_credential_proto_msgTypes[4].OneofWrappers = []any{}
-	file_proto_v1_credential_credential_proto_msgTypes[23].OneofWrappers = []any{
+	file_proto_v1_credential_credential_proto_msgTypes[6].OneofWrappers = []any{}
+	file_proto_v1_credential_credential_proto_msgTypes[25].OneofWrappers = []any{
 		(*Expiry_ExpiresAt)(nil),
 		(*Expiry_UnknownUntilRejected)(nil),
 		(*Expiry_StaticExpiry)(nil),
 	}
-	file_proto_v1_credential_credential_proto_msgTypes[26].OneofWrappers = []any{
+	file_proto_v1_credential_credential_proto_msgTypes[28].OneofWrappers = []any{
 		(*IssueResult_Issued)(nil),
 		(*IssueResult_Pending)(nil),
 	}
@@ -2676,7 +3012,7 @@ func file_proto_v1_credential_credential_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_v1_credential_credential_proto_rawDesc), len(file_proto_v1_credential_credential_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   33,
+			NumMessages:   35,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -38,11 +38,70 @@ func TestCredentialBudgetValues(t *testing.T) {
 		{"installed plugin ID bytes", credentialwire.MaxPluginIDBytes, 255},
 		{"complete type ID bytes", credentialwire.MaxTypeIDBytes, 512},
 		{"ordinary ID bytes", credentialwire.MaxIDBytes, 128},
+		{"presentation title and label bytes", credentialwire.MaxTitleBytes, 64},
+		{"presentation description and help bytes", credentialwire.MaxHelpBytes, 256},
+		{"placeholder bytes", credentialwire.MaxPlaceholderBytes, 128},
+		{"default value bytes", credentialwire.MaxDefaultBytes, 256},
+		{"choice value bytes", credentialwire.MaxChoiceValueBytes, 128},
+		{"choices per field", credentialwire.MaxChoices, 32},
+		{"groups per type", credentialwire.MaxGroups, 8},
+		{"group name bytes", credentialwire.MaxGroupBytes, 64},
+		{"icon ID bytes", credentialwire.MaxIconBytes, 32},
+		{"field order", credentialwire.MaxFieldOrder, 1000},
 	} {
 		if tc.got != tc.want {
 			t.Errorf("%s: got %d, want %d", tc.name, tc.got, tc.want)
 		}
 	}
+}
+
+// A default and a choice are offered to a person as the value of a parameter, so each must be one the peers
+// admit for it.
+func TestPresentationValuesFitAParameter(t *testing.T) {
+	if credentialwire.MaxDefaultBytes > credentialwire.MaxParameterBytes ||
+		credentialwire.MaxChoiceValueBytes > credentialwire.MaxParameterBytes {
+		t.Fatal("a default or a choice could exceed what a parameter admits")
+	}
+}
+
+func TestPresentationText(t *testing.T) {
+	valid := []string{
+		"a", "Access key ID", "Sent as given. It does not have to be a JWT.", "us-east-1", "a  b", "100%",
+		"ssh-ed25519-cert-v01@openssh.com AAAA...", "-----BEGIN CERTIFICATE-----", "Verify host & name",
+		"résumé", "日本語", "key=value; other", "(optional)", "a-b_c.d/e",
+	}
+	invalid := []string{
+		"", " ", " a", "a ", "  a  ", "a\nb", "a\r\nb", "a\tb", "a\x00b", "a\x1bb", "a\x7fb",
+		"<b>bold</b>", "a<b", "a>b", "<", ">", "a\u202eb", "a\u00a0b", "a\u2028b", "a\u0085b", "\u200b",
+		"a\xffb", "a\xc3",
+	}
+	checkGrammar(t, credentialwire.ValidPresentation, valid, invalid)
+}
+
+func TestPresentationIdentifiers(t *testing.T) {
+	t.Run("category", func(t *testing.T) {
+		checkGrammar(t, credentialwire.ValidCategory, []string{
+			"token", "login", "certificate", "ssh", "cloud", "kubernetes", "database", "source-control", "other",
+		}, []string{
+			"", "Token", "tokens", "token ", "cloud\n", "source_control", "sourcecontrol", "git", "aws", "default",
+			"other\x00",
+		})
+	})
+	t.Run("icon", func(t *testing.T) {
+		checkGrammar(t, credentialwire.ValidIconID, []string{
+			"key-round", "a", "shield-check", "square-terminal", "git-branch", "x1", strings.Repeat("a", 32),
+		}, []string{
+			"", "Key", "key_round", "key round", "https://example.test/i.svg", "//example.test/i", "../x", "a/b",
+			"a.svg", "-a", "a-", "a--b", "1a", "é", "data:image/png;base64,AAAA", "a\n", strings.Repeat("a", 33),
+		})
+	})
+	t.Run("group", func(t *testing.T) {
+		checkGrammar(t, credentialwire.ValidGroupName, []string{
+			"access-keys", "a", "connection", strings.Repeat("a", 64),
+		}, []string{
+			"", "Access", "a_b", "a b", "-a", "a-", "a--b", "0a", strings.Repeat("a", 65), "a\n",
+		})
+	})
 }
 
 func TestPluginID(t *testing.T) {

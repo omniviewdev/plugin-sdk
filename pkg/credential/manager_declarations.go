@@ -71,16 +71,23 @@ func checkType(owner string, d *pb.Type) error {
 	if d.Extends != nil && !cw.ValidTypeID(d.GetExtends()) {
 		return errors.New("extends: invalid exact base type ID")
 	}
+	if err := checkHeading(d.GetTitle(), d.GetDescription(), d.GetCategory(), d.GetIcon()); err != nil {
+		return err
+	}
+	if err := checkGroups(d.GetGroups()); err != nil {
+		return err
+	}
 	return checkFields(d.GetFields())
 }
 
 func checkFields(fields []*pb.Field) error {
-	return checkFieldList("fields", cw.MaxMaterialFields, fields)
+	return checkFieldList("fields", cw.MaxMaterialFields, fields, true)
 }
 
 // checkFieldList validates one list of field declarations. path is the static
-// diagnostic name of the list; a diagnostic never quotes a peer's text.
-func checkFieldList(path string, limit int, fields []*pb.Field) error {
+// diagnostic name of the list; a diagnostic never quotes a peer's text. groups
+// says whether the fields may name a group, as those of a type may.
+func checkFieldList(path string, limit int, fields []*pb.Field, groups bool) error {
 	if len(fields) > limit {
 		return errors.New(path + ": too many fields")
 	}
@@ -100,6 +107,9 @@ func checkFieldList(path string, limit int, fields []*pb.Field) error {
 		if v := f.GetFormat(); len(v) > cw.MaxIDBytes || v != "" && !cw.ValidText(v) {
 			return fmt.Errorf("%s[%d].format: invalid format identifier", path, i)
 		}
+		if err := checkFieldPresentation(f, groups); err != nil {
+			return fmt.Errorf("%s[%d].%w", path, i, err)
+		}
 	}
 	return nil
 }
@@ -107,7 +117,7 @@ func checkFieldList(path string, limit int, fields []*pb.Field) error {
 // A parameter is a setting, never a secret, and takes one short line of text.
 // A secret or multiline declaration would describe a value the SDK must refuse.
 func checkParameterDeclarations(parameters []*pb.Field) error {
-	if err := checkFieldList("parameters", cw.MaxParameters, parameters); err != nil {
+	if err := checkFieldList("parameters", cw.MaxParameters, parameters, false); err != nil {
 		return err
 	}
 	for i, f := range parameters {
@@ -140,6 +150,9 @@ func (index declarationIndex) checkIssuer(d *pb.Issuer) error {
 	case len(kinds) > cw.MaxPromptKinds:
 		return errors.New("interaction: too many prompt kinds")
 	}
+	if err := checkHeading(d.GetTitle(), d.GetDescription(), d.GetCategory(), d.GetIcon()); err != nil {
+		return err
+	}
 	for i, kind := range kinds {
 		if !cw.ValidPromptKind(kind) {
 			return fmt.Errorf("interaction[%d]: unknown prompt kind", i)
@@ -170,6 +183,9 @@ func (index declarationIndex) checkSlots(list string, slots []*pb.Slot) error {
 			return fmt.Errorf("%s[%d].name: duplicate slot name", list, i)
 		}
 		names[name] = struct{}{}
+		if err := checkSlotPresentation(s); err != nil {
+			return fmt.Errorf("%s[%d].%w", list, i, err)
+		}
 		if err := index.checkAccepts(s.GetAccepts()); err != nil {
 			return fmt.Errorf("%s[%d].%w", list, i, err)
 		}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
@@ -149,7 +150,7 @@ func matchPrompt(got, want credential.Prompt) (credential.PromptKind, bool) {
 		if p, ptr := want.(*credential.FormPrompt); ptr && p != nil {
 			w, ok = *p, true
 		}
-		return credential.KindFormMFA, ok && slices.Equal(v.Fields, w.Fields)
+		return credential.KindFormMFA, ok && slices.EqualFunc(v.Fields, w.Fields, sameField)
 	case credential.ApprovalPendingPrompt:
 		_, ok := want.(credential.ApprovalPendingPrompt)
 		p, ptr := want.(*credential.ApprovalPendingPrompt)
@@ -157,4 +158,14 @@ func matchPrompt(got, want credential.Prompt) (credential.PromptKind, bool) {
 	default:
 		return "", false
 	}
+}
+
+// sameField compares two form fields member by member. A form field carries no presentation, but a
+// script may spell the absence of choices as an empty list, which crosses the wire as none.
+func sameField(a, b credential.Field) bool {
+	if !slices.Equal(a.Choices, b.Choices) {
+		return false
+	}
+	a.Choices, b.Choices = nil, nil
+	return reflect.DeepEqual(a, b)
 }

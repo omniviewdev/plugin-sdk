@@ -306,6 +306,20 @@ func (h *Harness) mountController() {
 	}
 }
 
+// Declarations returns the plugin's declarations as the scripted host received them, under the features
+// this mount negotiated: what a host which offered exactly those is told. Presentation (titles, labels,
+// help, categories and the rest) is present only if the mount offered credential.presentation.v1, which
+// it does unless WithoutFeatures withholds it; a plugin is then described as a host which predates the
+// feature sees it. Each call returns an independent copy.
+func (h *Harness) Declarations() credential.Inventory {
+	h.t.Helper()
+	inventory, err := h.client.Declarations(h.t.Context(), h.owner)
+	if err != nil {
+		h.t.Fatal("credential test declarations could not be read")
+	}
+	return inventory
+}
+
 // Now returns this harness's current simulated time, including in provider callbacks. It
 // starts at the wall-clock instant of Mount (or the WithStartTime instant) and moves only
 // through Advance. Issuer code under test that reads time.Now instead does not follow it.

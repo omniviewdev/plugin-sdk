@@ -24,13 +24,15 @@ type mountConfig struct {
 // extensionFeatures are the features which refine a role: a Mount offers all of them unless
 // WithoutFeatures withholds some, so the plugin is judged against a current host by default.
 var extensionFeatures = [...]protocol.Feature{protocol.FeatureTarget, protocol.FeatureAudience,
-	protocol.FeatureParameters, protocol.FeatureLeaseInputs, protocol.FeatureAWSCredentials}
+	protocol.FeatureParameters, protocol.FeatureLeaseInputs, protocol.FeatureAWSCredentials,
+	protocol.FeaturePresentation}
 
 // WithoutFeatures mounts the scripted host as one which predates the named extensions: it does not
 // offer them, so the pair does not negotiate them, the plugin sends nothing they add and a plugin whose
 // declarations need one fails Mount. Name extensions only (target, audience, parameters, lease-inputs,
-// aws-credentials): a role or an unknown feature fails the test at Mount. Name all five to mount a host which
-// offers none of them. Supply it at most once.
+// aws-credentials, presentation): a role or an unknown feature fails the test at Mount. Name all six to
+// mount a host which offers none of them. A plugin which declares presentation still mounts without that
+// feature, described to the host without it (see Harness.Declarations). Supply it at most once.
 func WithoutFeatures(features ...protocol.Feature) Option {
 	return Option{apply: func(c *mountConfig) {
 		if c.withoutSet {
