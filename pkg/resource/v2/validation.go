@@ -1099,7 +1099,27 @@ func ValidateMutationRequest(v MutationRequest) error {
 	return ValidateValue(v.Input)
 }
 
-// ValidateActionRequest checks exactly one target, route, action token, and tagged input.
+// MaxOperationIDBytes bounds the ID an action runs under.
+const MaxOperationIDBytes = 64
+
+// ValidateOperationID checks the ID an action runs under, and that CancelAction
+// names: 1 to MaxOperationIDBytes of [A-Za-z0-9._-].
+func ValidateOperationID(id string) error {
+	if id == "" || len(id) > MaxOperationIDBytes {
+		return invalid("invalid operation id")
+	}
+	for i := range len(id) {
+		switch c := id[i]; {
+		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9', c == '.', c == '_', c == '-':
+		default:
+			return invalid("invalid operation id")
+		}
+	}
+	return nil
+}
+
+// ValidateActionRequest checks exactly one target, route, action token, optional
+// operation ID, and tagged input.
 func ValidateActionRequest(v ActionRequest) error {
 	if err := admission(v); err != nil {
 		return err
@@ -1127,6 +1147,11 @@ func ValidateActionRequest(v ActionRequest) error {
 	}
 	if err := text(v.Action, true); err != nil {
 		return err
+	}
+	if v.OperationID != "" {
+		if err := ValidateOperationID(v.OperationID); err != nil {
+			return err
+		}
 	}
 	if v.ExpectedDescriptor != nil {
 		if err := ValidateActionDescriptors([]ActionDescriptor{*v.ExpectedDescriptor}); err != nil {

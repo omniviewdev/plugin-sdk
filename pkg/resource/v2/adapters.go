@@ -287,9 +287,10 @@ func toMutationRequest(v MutationRequest) *resourcepb.MutationInput {
 
 func toActionRequest(v ActionRequest) *resourcepb.ActionInput {
 	p := &resourcepb.ActionInput{
-		Route:  toAccessRoute(v.Route),
-		Action: v.Action,
-		Input:  toValue(v.Input),
+		Route:       toAccessRoute(v.Route),
+		Action:      v.Action,
+		Input:       toValue(v.Input),
+		OperationId: v.OperationID,
 	}
 	if v.TypeTarget != nil {
 		t := v.TypeTarget
@@ -654,9 +655,10 @@ func (d *adapterDecoder) action(p *resourcepb.ActionInput) ActionRequest {
 		return ActionRequest{}
 	}
 	v := ActionRequest{
-		Route:  d.route(p.Route),
-		Action: p.Action,
-		Input:  d.value(p.Input),
+		Route:       d.route(p.Route),
+		Action:      p.Action,
+		Input:       d.value(p.Input),
+		OperationID: p.OperationId,
 	}
 	if p.Reference != nil {
 		v.Reference = d.reference(p.Reference)

@@ -158,14 +158,35 @@ message ActionStreamRequest {
   ActionInput action = 2;
 }
 
-// First event has type="ready" exactly once after native establishment.
-// Readiness carries no error; output before readiness and EOF without it fail.
+// An action stream is exactly one ready event after native establishment, then
+// progress events, then exactly one terminal event: complete, error, cancelled or
+// unknown. Readiness carries no error; an event before readiness, an event after
+// the terminal event, and the types of no other event fail. EOF after readiness
+// with no terminal event is an outcome that is not known.
 message ActionStreamEvent {
   uint32 version = 1;
   string type = 2;
   Value data = 3;
   string error_code = 4;
   bytes activity_json = 5;
+  // error_message is the public sentence of error_code. It is present only with a
+  // registered error_code, and is at most 2048 bytes of UTF-8.
+  string error_message = 6;
+}
+
+// CancelActionRequest asks the plugin to cancel the action it runs under
+// operation_id (1 to 64 of [A-Za-z0-9._-]), on either lane.
+message CancelActionRequest {
+  uint32 version = 1;
+  string operation_id = 2;
+}
+
+// CancelActionResponse says whether an action was running under that id. false is
+// no error: the action may not have registered yet, or it has returned and its
+// outcome is on its way.
+message CancelActionResponse {
+  uint32 version = 1;
+  bool found = 2;
 }
 
 message ConnectionStreamEvent {
@@ -185,4 +206,5 @@ service ResourceAncillary {
  rpc StreamAction(ActionStreamRequest) returns (stream ActionStreamEvent);
  rpc WatchConnectionMetadata(AncillaryRequest) returns (stream ConnectionStreamEvent);
  rpc WatchScopeValues(AncillaryRequest) returns (stream ScopeValuesStreamEvent);
+ rpc CancelAction(CancelActionRequest) returns (CancelActionResponse);
 }

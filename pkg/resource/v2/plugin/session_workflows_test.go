@@ -166,7 +166,7 @@ func TestDiagnosticsCrossAncillaryLifecycleAndActionStreams(t *testing.T) {
 	if err := c.WatchConnections(ctx, make(chan []types.Connection, 1)); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.StreamAction(ctx, actionInput(), make(chan resourcev2.ActionEvent, 1)); err != nil {
+	if err := c.StreamAction(ctx, actionInput(), make(chan resourcev2.ActionEvent, 2)); err != nil { // ready, then the SDK's complete
 		t.Fatal(err)
 	}
 	if _, err := c.ResolveRelationships(ctx, relationshipFixtureRequest()); err != nil {

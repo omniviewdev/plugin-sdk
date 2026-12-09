@@ -24,6 +24,7 @@ const (
 	ResourceAncillary_StreamAction_FullMethodName            = "/omniview.resource.v2.ResourceAncillary/StreamAction"
 	ResourceAncillary_WatchConnectionMetadata_FullMethodName = "/omniview.resource.v2.ResourceAncillary/WatchConnectionMetadata"
 	ResourceAncillary_WatchScopeValues_FullMethodName        = "/omniview.resource.v2.ResourceAncillary/WatchScopeValues"
+	ResourceAncillary_CancelAction_FullMethodName            = "/omniview.resource.v2.ResourceAncillary/CancelAction"
 )
 
 // ResourceAncillaryClient is the client API for ResourceAncillary service.
@@ -35,6 +36,7 @@ type ResourceAncillaryClient interface {
 	StreamAction(ctx context.Context, in *ActionStreamRequest, opts ...grpc.CallOption) (ResourceAncillary_StreamActionClient, error)
 	WatchConnectionMetadata(ctx context.Context, in *AncillaryRequest, opts ...grpc.CallOption) (ResourceAncillary_WatchConnectionMetadataClient, error)
 	WatchScopeValues(ctx context.Context, in *AncillaryRequest, opts ...grpc.CallOption) (ResourceAncillary_WatchScopeValuesClient, error)
+	CancelAction(ctx context.Context, in *CancelActionRequest, opts ...grpc.CallOption) (*CancelActionResponse, error)
 }
 
 type resourceAncillaryClient struct {
@@ -182,6 +184,15 @@ func (x *resourceAncillaryWatchScopeValuesClient) Recv() (*ScopeValuesStreamEven
 	return m, nil
 }
 
+func (c *resourceAncillaryClient) CancelAction(ctx context.Context, in *CancelActionRequest, opts ...grpc.CallOption) (*CancelActionResponse, error) {
+	out := new(CancelActionResponse)
+	err := c.cc.Invoke(ctx, ResourceAncillary_CancelAction_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ResourceAncillaryServer is the server API for ResourceAncillary service.
 // All implementations should embed UnimplementedResourceAncillaryServer
 // for forward compatibility
@@ -191,6 +202,7 @@ type ResourceAncillaryServer interface {
 	StreamAction(*ActionStreamRequest, ResourceAncillary_StreamActionServer) error
 	WatchConnectionMetadata(*AncillaryRequest, ResourceAncillary_WatchConnectionMetadataServer) error
 	WatchScopeValues(*AncillaryRequest, ResourceAncillary_WatchScopeValuesServer) error
+	CancelAction(context.Context, *CancelActionRequest) (*CancelActionResponse, error)
 }
 
 // UnimplementedResourceAncillaryServer should be embedded to have forward compatible implementations.
@@ -211,6 +223,9 @@ func (UnimplementedResourceAncillaryServer) WatchConnectionMetadata(*AncillaryRe
 }
 func (UnimplementedResourceAncillaryServer) WatchScopeValues(*AncillaryRequest, ResourceAncillary_WatchScopeValuesServer) error {
 	return status.Errorf(codes.Unimplemented, "method WatchScopeValues not implemented")
+}
+func (UnimplementedResourceAncillaryServer) CancelAction(context.Context, *CancelActionRequest) (*CancelActionResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method CancelAction not implemented")
 }
 
 // UnsafeResourceAncillaryServer may be embedded to opt out of forward compatibility for this service.
@@ -326,6 +341,24 @@ func (x *resourceAncillaryWatchScopeValuesServer) Send(m *ScopeValuesStreamEvent
 	return x.ServerStream.SendMsg(m)
 }
 
+func _ResourceAncillary_CancelAction_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CancelActionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ResourceAncillaryServer).CancelAction(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ResourceAncillary_CancelAction_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ResourceAncillaryServer).CancelAction(ctx, req.(*CancelActionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ResourceAncillary_ServiceDesc is the grpc.ServiceDesc for ResourceAncillary service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -336,6 +369,10 @@ var ResourceAncillary_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Call",
 			Handler:    _ResourceAncillary_Call_Handler,
+		},
+		{
+			MethodName: "CancelAction",
+			Handler:    _ResourceAncillary_CancelAction_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

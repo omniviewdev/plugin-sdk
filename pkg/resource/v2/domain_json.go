@@ -365,7 +365,8 @@ func (v ActionRequest) MarshalJSON() ([]byte, error) {
 		Action             string             `json:"action"`
 		Input              Value              `json:"input"`
 		ExpectedDescriptor *ActionDescriptor  `json:"expectedDescriptor,omitempty"`
-	}{v.Route, reference, v.TypeTarget, v.Action, v.Input, v.ExpectedDescriptor})
+		OperationID        string             `json:"operationId,omitempty"`
+	}{v.Route, reference, v.TypeTarget, v.Action, v.Input, v.ExpectedDescriptor, v.OperationID})
 }
 
 // UnmarshalJSON decodes ActionRequest, rejecting duplicate members, unknown fields, and invalid domain values.
@@ -376,7 +377,7 @@ func (v *ActionRequest) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := rejectNullTokens(object, "expectedDescriptor"); err != nil {
+	if err := rejectNullTokens(object, "expectedDescriptor", "operationId"); err != nil {
 		return err
 	}
 	value := ActionRequest(out)

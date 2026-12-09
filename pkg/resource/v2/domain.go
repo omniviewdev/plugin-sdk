@@ -441,6 +441,13 @@ type ActionRequest struct {
 	// ExpectedDescriptor retains an advertised action observation across transport.
 	// Nil supplies no expectation; replacement metadata requires rediscovery.
 	ExpectedDescriptor *ActionDescriptor `json:"expectedDescriptor,omitempty"`
+	// OperationID names this run for ActionCanceller: empty, or 1 to 64 of
+	// [A-Za-z0-9._-]. A host sets it, to its own task ID, for an action it runs as an
+	// operation of a plugin that states FeatureActionCancellation. It is empty for
+	// calls the host does not track and for a plugin without the trait, which
+	// refuses it. The SDK server registers the run under it, on either lane;
+	// a provider implements nothing for it.
+	OperationID string `json:"operationId,omitempty"`
 }
 
 // Provider requires only connection-qualified catalog discovery. Finite
@@ -483,6 +490,17 @@ type Mutator interface {
 // not advertise action capability or establish permission to invoke an action.
 type Actioner interface {
 	Action(context.Context, ActionRequest) (Value, error)
+}
+
+// ActionCanceller cancels the action a plugin runs under an OperationID, on either
+// lane. It is implemented by the SDK's transport client and answered by the SDK's
+// server for every provider, which implements nothing: a streaming action ends
+// with a cancelled event, a finite action with a CANCELLED error. found is false
+// when no action is running under the ID, either because it has not registered yet
+// or because it has returned and its outcome is on its way; that is no error. A
+// plugin that does not state FeatureActionCancellation does not serve it.
+type ActionCanceller interface {
+	CancelAction(ctx context.Context, operationID string) (found bool, err error)
 }
 
 // ConnectionLifecycle is independent of finite operations and best-effort

@@ -51,7 +51,7 @@ func (p *streamProvider) StreamAction(
 	case "failed":
 		return resourcev2.NewError("UNAVAILABLE", "native establishment failed")
 	case "earlyData":
-		out <- resourcev2.ActionEvent{Type: "output", Data: &resourcev2.Value{Kind: "string", String: "x"}}
+		out <- resourcev2.ActionEvent{Type: "progress", Data: &resourcev2.Value{Kind: "string", String: "x"}}
 		return nil
 	}
 	select {
@@ -72,7 +72,7 @@ func (p *streamProvider) StreamAction(
 		return ctx.Err()
 	}
 	select {
-	case out <- resourcev2.ActionEvent{Type: "output", Data: &resourcev2.Value{Kind: "int64", Int: "9223372036854775807"}}:
+	case out <- resourcev2.ActionEvent{Type: "complete", Data: &resourcev2.Value{Kind: "int64", Int: "9223372036854775807"}}:
 	case <-ctx.Done():
 		return ctx.Err()
 	}

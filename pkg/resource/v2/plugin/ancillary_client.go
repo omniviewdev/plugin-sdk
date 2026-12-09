@@ -187,6 +187,43 @@ func (c *Client) GetActions(
 	return out, err
 }
 
+var _ resourcev2.ActionCanceller = (*Client)(nil)
+
+// CancelAction asks the plugin to cancel the action it runs under operationID, on
+// either lane: a streaming action ends with a cancelled event, a finite action with a
+// CANCELLED error. found is false, with no error, when no action is running under the
+// ID: it has not registered yet, or it has returned and its outcome is on its way. Call
+// it only on a plugin that states FeatureActionCancellation; any other answers
+// Unimplemented.
+func (c *Client) CancelAction(ctx context.Context, operationID string) (found bool, err error) {
+	if err = resourcev2.ValidateOperationID(operationID); err != nil {
+		return false, err
+	}
+	ctx, err = outgoingSession(ctx)
+	if err != nil {
+		return false, err
+	}
+	out := &resourcepb.CancelActionResponse{}
+	e := &envelope{message: out}
+	if err = c.conn.Invoke(
+		ctx,
+		resourcepb.ResourceAncillary_CancelAction_FullMethodName,
+		&resourcepb.CancelActionRequest{Version: resourcev2.WireVersion, OperationId: operationID},
+		e,
+		grpc.MaxCallRecvMsgSize(MaxWireBytes),
+		grpc.MaxCallSendMsgSize(MaxWireBytes),
+	); err != nil {
+		return false, domainError(err)
+	}
+	if e.err != nil {
+		return false, e.err
+	}
+	if out.Version != resourcev2.WireVersion {
+		return false, unsupported("unsupported cancel action response version")
+	}
+	return out.Found, nil
+}
+
 // GetRelationships returns relationship descriptors for one resource type.
 func (c *Client) GetRelationships(
 	ctx context.Context,
