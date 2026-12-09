@@ -430,11 +430,18 @@ type TypeActionTarget struct {
 	Scope     QueryScope `json:"scope"`
 }
 
-// ActionRequest invokes an independently declared named operation on exactly one target.
-// Input preserves canonical Value scalar kinds and remains borrowed for the call.
+// ActionRequest invokes an independently declared named operation on one of four
+// targets, which Scope tells apart: an instance action names a Reference, a type
+// action a TypeTarget, a connection action only its Route, and a plugin action
+// neither a target nor a route. Input preserves canonical Value scalar kinds and
+// remains borrowed for the call.
 type ActionRequest struct {
-	Route      AccessRoute       `json:"route"`
-	Reference  ResourceReference `json:"reference"`
+	// Route is the explicit connection of an instance, type or connection action.
+	// A plugin action has no connection: its Route is empty.
+	Route AccessRoute `json:"route"`
+	// Reference names the object of an instance action; it is zero for the others.
+	Reference ResourceReference `json:"reference"`
+	// TypeTarget names the type of a type action; it is nil for the others.
 	TypeTarget *TypeActionTarget `json:"typeTarget,omitempty"`
 	Action     string            `json:"action"`
 	Input      Value             `json:"input"`
@@ -448,6 +455,32 @@ type ActionRequest struct {
 	// refuses it. The SDK server registers the run under it, on either lane;
 	// a provider implements nothing for it.
 	OperationID string `json:"operationId,omitempty"`
+}
+
+// Scope is the scope the request targets: type when it carries a TypeTarget,
+// instance when it carries a Reference, connection when it carries neither and
+// names a route, and plugin when it carries none of the three. A descriptor
+// admits a request only when its Scope is this one. A request that carries both
+// targets reports type, and ValidateActionRequest refuses it.
+func (r ActionRequest) Scope() ActionScope {
+	switch {
+	case r.TypeTarget != nil:
+		return ActionScopeType
+	case !zeroReference(r.Reference):
+		return ActionScopeInstance
+	case r.Route.Connection != "":
+		return ActionScopeConnection
+	default:
+		return ActionScopePlugin
+	}
+}
+
+// zeroReference reports whether r names no object, as the Reference of an action
+// that is not an instance action does.
+func zeroReference(r ResourceReference) bool {
+	a := r.Address
+	return a.Provider == "" && a.Authority == "" && a.Type == "" && a.ID == "" && len(a.Scope) == 0 &&
+		r.Incarnation == nil
 }
 
 // Provider requires only connection-qualified catalog discovery. Finite
@@ -490,17 +523,6 @@ type Mutator interface {
 // not advertise action capability or establish permission to invoke an action.
 type Actioner interface {
 	Action(context.Context, ActionRequest) (Value, error)
-}
-
-// ActionCanceller cancels the action a plugin runs under an OperationID, on either
-// lane. It is implemented by the SDK's transport client and answered by the SDK's
-// server for every provider, which implements nothing: a streaming action ends
-// with a cancelled event, a finite action with a CANCELLED error. found is false
-// when no action is running under the ID, either because it has not registered yet
-// or because it has returned and its outcome is on its way; that is no error. A
-// plugin that does not state FeatureActionCancellation does not serve it.
-type ActionCanceller interface {
-	CancelAction(ctx context.Context, operationID string) (found bool, err error)
 }
 
 // ConnectionLifecycle is independent of finite operations and best-effort

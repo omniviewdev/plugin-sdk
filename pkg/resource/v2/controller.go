@@ -33,7 +33,12 @@ import (
 // an operation that does so. Callbacks may run concurrently across requests and
 // connections; shared provider state needs its own synchronization.
 type Controller[ClientT any] struct {
-	cfg               Config[ClientT]
+	cfg Config[ClientT]
+	// connectionActions and pluginActions are the registrations of
+	// Config.ConnectionActions and Config.PluginActions in the form dispatch selects:
+	// owned copies of the descriptors with the handlers. Nil when none is declared.
+	connectionActions *Registration[ClientT]
+	pluginActions     *Registration[ClientT]
 	ctx               context.Context
 	cancel            context.CancelFunc
 	mu                sync.Mutex
@@ -126,12 +131,15 @@ func (c *Controller[T]) bindCredentials(provider credentialgen.Provider) credent
 }
 
 // NewController constructs the optional controller without starting connections.
-// It copies the registration slice, but retains nested registration scopes,
-// lifecycle configuration and callback-owned state. Callers must keep these
-// retained inputs immutable after construction; callbacks remain responsible
-// for synchronizing their own mutable implementation state.
+// It copies the registration slice and the action descriptors of every
+// registration, but retains nested registration scopes, lifecycle configuration
+// and callback-owned state. Callers must keep these retained inputs immutable
+// after construction; callbacks remain responsible for synchronizing their own
+// mutable implementation state.
 // Catalog is required. A nonnil Lifecycle requires load, create, and destroy
-// callbacks; dynamic source declarations require ResolveRegistration. Invalid
+// callbacks; dynamic source and streaming action declarations require
+// ResolveRegistration. ConnectionActions and PluginActions must declare valid
+// descriptors of their own scope, each with a handler for its lane. Invalid
 // construction inputs return an error and no controller. Connections remain
 // absent until explicitly loaded/applied, and unstarted until explicitly started.
 func NewController[T any](cfg Config[T]) (*Controller[T], error) {
@@ -148,6 +156,9 @@ func NewController[T any](cfg Config[T]) (*Controller[T], error) {
 	if cfg.DynamicSources && cfg.ResolveRegistration == nil {
 		return nil, NewError("INVALID_REQUEST", "Dynamic sources require an exact registration resolver.")
 	}
+	if cfg.DynamicStreamingActions && cfg.ResolveRegistration == nil {
+		return nil, NewError("INVALID_REQUEST", "Dynamic streaming actions require an exact registration resolver.")
+	}
 	for _, r := range cfg.Registrations {
 		if r.Type == "" {
 			return nil, NewError("INVALID_REQUEST", "Registration requires an exact type.")
@@ -157,10 +168,25 @@ func NewController[T any](cfg Config[T]) (*Controller[T], error) {
 				return nil, err
 			}
 		}
+		if err := validateRegistrationActions(r.Actions); err != nil {
+			return nil, err
+		}
 	}
 	cfg.Registrations = append([]Registration[T](nil), cfg.Registrations...)
 	for i := range cfg.Registrations {
 		cfg.Registrations[i].Actions = cloneActionDescriptors(cfg.Registrations[i].Actions)
+	}
+	var connectionActions, pluginActions *Registration[T]
+	var err error
+	if cfg.ConnectionActions != nil {
+		if connectionActions, err = connectionActionRegistration(cfg.ConnectionActions); err != nil {
+			return nil, err
+		}
+	}
+	if cfg.PluginActions != nil {
+		if pluginActions, err = pluginActionRegistration[T](cfg.PluginActions); err != nil {
+			return nil, err
+		}
 	}
 	reads, err := prepareRelatedReads(cfg.RelatedReads, cfg.Lifecycle != nil)
 	if err != nil {
@@ -173,6 +199,8 @@ func NewController[T any](cfg Config[T]) (*Controller[T], error) {
 	}
 	controller := &Controller[T]{
 		cfg:               cfg,
+		connectionActions: connectionActions,
+		pluginActions:     pluginActions,
 		connections:       make(map[string]types.Connection),
 		nativeConnections: make(map[string]types.Connection),
 		overrides:         make(map[string]types.Connection),
@@ -266,11 +294,22 @@ func (c *Controller[T]) Features(ctx context.Context) (FeatureSet, error) {
 		features.Traits = append(features.Traits, FeatureConnectionMetadata)
 	}
 	actionCatalog := c.cfg.ResolveRegistration != nil
+	streamingActions := c.cfg.DynamicStreamingActions
 	for _, registration := range c.cfg.Registrations {
 		actionCatalog = actionCatalog || len(registration.Actions) != 0
+		streamingActions = streamingActions || registration.StreamAction != nil
+	}
+	for _, registration := range []*Registration[T]{c.connectionActions, c.pluginActions} {
+		if registration != nil {
+			actionCatalog = actionCatalog || len(registration.Actions) != 0
+			streamingActions = streamingActions || registration.StreamAction != nil
+		}
 	}
 	if actionCatalog {
 		features.Traits = append(features.Traits, FeatureActionCatalog)
+	}
+	if streamingActions {
+		features.Traits = append(features.Traits, FeatureStreamingActions)
 	}
 	sources := c.cfg.DynamicSources
 	for _, registration := range c.cfg.Registrations {

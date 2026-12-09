@@ -20,6 +20,25 @@ func (s *server) checkCatalogRoute(ctx context.Context, route *resourcepb.Access
 	return resourcev2.CheckCatalogRevisionForRoute(ctx, catalog, in)
 }
 
+// checkActionRoute fences the catalog route of an action message. A plugin action
+// names no route and so has no catalog to fence: the decoder refuses a message
+// without a route unless it targets the plugin, so a nil route reaches no other
+// scope.
+func (s *server) checkActionRoute(ctx context.Context, route *resourcepb.AccessRoute) error {
+	if route == nil {
+		return nil
+	}
+	return s.checkCatalogRoute(ctx, route)
+}
+
+// checkFiniteRoute fences the catalog route of a finite request.
+func (s *server) checkFiniteRoute(ctx context.Context, r *resourcepb.Request) error {
+	if r.GetAction() != nil {
+		return s.checkActionRoute(ctx, finiteRoute(r))
+	}
+	return s.checkCatalogRoute(ctx, finiteRoute(r))
+}
+
 func finiteRoute(r *resourcepb.Request) *resourcepb.AccessRoute {
 	switch op := r.Operation.(type) {
 	case *resourcepb.Request_Get:
@@ -38,11 +57,17 @@ func finiteRoute(r *resourcepb.Request) *resourcepb.AccessRoute {
 
 func ancillaryRoutes(r *resourcepb.AncillaryRequest) []*resourcepb.AccessRoute {
 	switch r.Operation {
+	case ancillaryActions:
+		// Discovery of the plugin's own actions names no route, so no catalog is
+		// fenced for it; actionCatalog refuses a type without a route.
+		if r.Route == nil {
+			return nil
+		}
+		return []*resourcepb.AccessRoute{r.Route}
 	case ancillaryScopeValues,
 		ancillarySchemaDocument,
 		ancillaryGroups,
 		ancillaryDefinition,
-		ancillaryActions,
 		ancillaryRelationships,
 		ancillaryWatchScopeValues:
 		return []*resourcepb.AccessRoute{r.Route}

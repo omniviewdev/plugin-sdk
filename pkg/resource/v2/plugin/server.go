@@ -128,7 +128,7 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 		*resourcepb.Request_NativeQuery,
 		*resourcepb.Request_Mutate,
 		*resourcepb.Request_Action:
-		if routeErr := s.checkCatalogRoute(ctx, finiteRoute(r)); routeErr != nil {
+		if routeErr := s.checkFiniteRoute(ctx, r); routeErr != nil {
 			return nil, rpcErrorContext(ctx, "call", s.classify(routeErr))
 		}
 	}
@@ -139,7 +139,7 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 		*resourcepb.Request_NativeQuery,
 		*resourcepb.Request_Mutate,
 		*resourcepb.Request_Action:
-		if fenceErr := s.checkCatalogRoute(ctx, finiteRoute(r)); fenceErr != nil {
+		if fenceErr := s.checkFiniteRoute(ctx, r); fenceErr != nil {
 			return nil, rpcErrorContext(ctx, "call", s.classify(fenceErr))
 		}
 	}

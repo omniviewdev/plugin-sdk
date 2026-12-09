@@ -7,7 +7,10 @@ import "proto/resource/v2/domain.proto";
 // Operation names determine payloads: health uses get/value; events uses get/
 // limit. resolveRelationships uses relationship_resolution, not legacy get.
 // schemaDocument uses route/document_ref; resolveSchema uses schema_request.
-// relationships/actions/scopeValues/definition use route/type; groups uses route.
+// relationships/scopeValues/definition use route/type; groups uses route; actions
+// uses route/type: a type with its route lists the actions of that type, an empty
+// type with a route those of the connection, and no route with an empty type those
+// of the plugin itself.
 // updateConnection/applyConnectionOverlay use connection_json; deleteConnection uses id.
 // listConnections/nativeConnections carry no operation-specific input.
 // getConnectionMetadata/refreshConnectionMetadata use id and return snapshot JSON.

@@ -37,6 +37,18 @@ type Config[ClientT any] struct {
 	// DynamicSources declares that ResolveRegistration installs source callbacks.
 	// Each target still requires catalog and callback admission.
 	DynamicSources bool
+	// DynamicStreamingActions declares that ResolveRegistration installs StreamAction
+	// callbacks, so that feature negotiation states streaming actions before any
+	// type has been resolved. Each action still needs catalog admission and a
+	// streaming descriptor.
+	DynamicStreamingActions bool
+	// ConnectionActions declares the actions of a connection: actions with no
+	// resource type, discovered for a route and an empty type. Nil declares none.
+	ConnectionActions *ConnectionActionRegistration[ClientT]
+	// PluginActions declares the actions of the plugin itself: actions with neither
+	// a route nor a resource type, discovered for an empty route and an empty type.
+	// Nil declares none.
+	PluginActions *PluginActionRegistration
 	// ErrorClassifier runs after a registration classifier declines the error.
 	// Existing typed errors and context cancellation retain their classes.
 	ErrorClassifier ErrorClassifier
@@ -67,11 +79,46 @@ type Registration[ClientT any] struct {
 	NativeQuery func(context.Context, *ClientT, NativeQueryRequest) (SourcePage, error)
 	Mutate      func(context.Context, *ClientT, MutationRequest) (Record, error)
 	Action      func(context.Context, *ClientT, ActionRequest) (Value, error)
-	// Actions declares the finite actions handled by Action, including schemas.
+	// StreamAction serves the actions whose descriptor is Streaming. It sends events
+	// on the framework-owned channel and returns, as StreamingActioner describes. A
+	// streaming request to a registration without it is UNSUPPORTED.
+	StreamAction func(context.Context, *ClientT, ActionRequest, chan<- ActionEvent) error
+	// Actions declares the actions handled by Action and StreamAction, each on the
+	// lane its descriptor names.
 	Actions []ActionDescriptor
 	// Source supplies a snapshot and subsequent updates.
 	Source          func(context.Context, *ClientT, SourceRequest, SourceEmitter) error
 	ErrorClassifier ErrorClassifier
+}
+
+// ConnectionActionRegistration binds the actions of a connection: ActionScopeConnection
+// actions, whose request names a route and no target. Discovery answers them for a
+// route and an empty type. A request is admitted by the route's catalog revision and
+// the action's descriptor, with no type capability, and runs under the route's
+// leased client (nil without Lifecycle).
+//
+// Every descriptor in Actions has ActionScopeConnection and a handler for its lane:
+// Action serves the finite ones and StreamAction the streaming ones. Callbacks
+// follow Registration's ownership and concurrency rules.
+type ConnectionActionRegistration[ClientT any] struct {
+	Actions      []ActionDescriptor
+	Action       func(context.Context, *ClientT, ActionRequest) (Value, error)
+	StreamAction func(context.Context, *ClientT, ActionRequest, chan<- ActionEvent) error
+}
+
+// PluginActionRegistration binds the actions of the plugin itself: ActionScopePlugin
+// actions, whose request names neither a route nor a target. Discovery answers them
+// for an empty route and an empty type. A request is admitted by the action's
+// descriptor alone: there is no catalog to pin and no client to lease, so the
+// callbacks receive none. Their context ends with the call or the controller.
+//
+// Every descriptor in Actions has ActionScopePlugin and a handler for its lane:
+// Action serves the finite ones and StreamAction the streaming ones. Callbacks
+// follow Registration's ownership and concurrency rules.
+type PluginActionRegistration struct {
+	Actions      []ActionDescriptor
+	Action       func(context.Context, ActionRequest) (Value, error)
+	StreamAction func(context.Context, ActionRequest, chan<- ActionEvent) error
 }
 
 // Lifecycle owns configured profiles and native client generations. When supplied,

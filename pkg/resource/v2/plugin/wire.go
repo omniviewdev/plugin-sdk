@@ -541,8 +541,9 @@ func (s *wireMessage) finish() error {
 		}
 		hasReference := s.seen&(uint64(1)<<reference.Index()) != 0
 		hasTypeTarget := s.seen&(uint64(1)<<typeTarget.Index()) != 0
-		if hasReference == hasTypeTarget {
-			return invalid("action requires exactly one target")
+		// A connection or plugin action carries neither target; two are ambiguous.
+		if hasReference && hasTypeTarget {
+			return invalid("action allows at most one target")
 		}
 	}
 	if s.schemaReason && !s.schemaUnavailable {

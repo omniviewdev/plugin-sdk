@@ -115,7 +115,7 @@ func streamActionHandler(srv any, stream grpc.ServerStream) (result error) {
 	}()
 	ctx, cancel := context.WithCancel(base)
 	defer cancel()
-	if fenceErr := s.owner.checkCatalogRoute(ctx, a.route); fenceErr != nil {
+	if fenceErr := s.owner.checkActionRoute(ctx, a.route); fenceErr != nil {
 		actionRejected(ctx, span, "fence", fenceErr)
 		return rpcErrorContext(ctx, "stream_action", s.owner.classify(fenceErr))
 	}
@@ -432,9 +432,10 @@ func receiveActionEvent(
 	return v, nil
 }
 
-// sendActionEvent sends one event the protocol allows: the catalog route still holds,
-// ready comes first and once, the event has the shape of its type, and its data meets
-// the constraint the descriptor declares. A descriptor is nil when the action is not described.
+// sendActionEvent sends one event the protocol allows: the catalog route still holds
+// (a plugin action has none), ready comes first and once, the event has the shape of
+// its type, and its data meets the constraint the descriptor declares. A descriptor is
+// nil when the action is not described.
 func (s *ancillaryServer) sendActionEvent(
 	ctx context.Context,
 	stream grpc.ServerStream,
@@ -443,7 +444,7 @@ func (s *ancillaryServer) sendActionEvent(
 	descriptor *resourcev2.ActionDescriptor,
 	v resourcev2.ActionEvent,
 ) error {
-	if err := s.owner.checkCatalogRoute(ctx, route); err != nil {
+	if err := s.owner.checkActionRoute(ctx, route); err != nil {
 		return err
 	}
 	if v.Type == resourcev2.ActionEventReady {

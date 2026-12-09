@@ -172,18 +172,24 @@ func (c *Client) ResolveSchema(
 	return resourcev2.FromProtoSchemaBinding(r.GetSchemaBinding())
 }
 
-// GetActions returns validated action descriptors for one resource type.
+// GetActions returns validated action descriptors of the scope the arguments name:
+// the instance and type actions of a resource type, the connection actions of a route
+// (an empty type), or the plugin's own actions (an empty route and an empty type, which
+// send no route). A type needs a route.
 func (c *Client) GetActions(
 	ctx context.Context,
 	route resourcev2.AccessRoute,
 	key string,
 ) ([]resourcev2.ActionDescriptor, error) {
 	var out []resourcev2.ActionDescriptor
-	p, err := ancillaryRoute(route)
-	if err != nil {
-		return out, err
+	var p *resourcepb.AccessRoute
+	if route.Connection != "" || key != "" {
+		var err error
+		if p, err = ancillaryRoute(route); err != nil {
+			return out, err
+		}
 	}
-	err = c.ancillaryJSON(ctx, &resourcepb.AncillaryRequest{Operation: ancillaryActions, Route: p, Type: key}, &out)
+	err := c.ancillaryJSON(ctx, &resourcepb.AncillaryRequest{Operation: ancillaryActions, Route: p, Type: key}, &out)
 	return out, err
 }
 

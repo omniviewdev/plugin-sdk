@@ -169,51 +169,100 @@ func (c *Controller[T]) Mutate(ctx context.Context, request MutationRequest) (re
 	return record, err
 }
 
-// Action dispatches a finite action under exact catalog/registration admission and
-// a native lease, then fences the catalog and validates the returned Value.
-// StreamingActioner is independent and is not invoked here. Inputs/results follow
-// Registration's ownership rules. An error can follow a native side effect and is
-// not evidence that replay is safe; ignore the returned Value on error.
+// Action dispatches a finite action under admission and a native lease, then
+// fences the catalog and validates the returned Value. Instance and type actions
+// need the exact catalog and registration of their type. A connection action is
+// admitted by its route's catalog revision alone and served by
+// Config.ConnectionActions, and a plugin action by its descriptor alone and
+// served by Config.PluginActions, with no route, lease or catalog. The registration
+// must hold the finite handler. StreamAction is the streaming lane and is not
+// invoked here. Inputs/results follow Registration's ownership rules. An error
+// can follow a native side effect and is not evidence that replay is safe; ignore
+// the returned Value on error.
 func (c *Controller[T]) Action(ctx context.Context, request ActionRequest) (value Value, err error) {
 	var r *Registration[T]
 	defer c.guardContext(ctx, "action", &r, &err)
-	if err = ValidateActionRequest(request); err != nil {
-		return value, err
-	}
-	ctx, client, done, err := c.lease(ctx, request.Route)
+	run, err := c.beginAction(ctx, request, false)
+	r = run.registration
 	if err != nil {
 		return value, err
 	}
-	defer done()
-	target := actionOperationTarget(request)
-	r, _, err = c.resolve(
-		ctx,
-		target.route,
-		target.provider,
-		target.typ,
-		"",
-		target.scope,
-		target.address,
-		OperationAction,
-	)
-	if err != nil {
-		return value, err
-	}
-	var descriptor *ActionDescriptor
-	if r.Actions == nil {
-		descriptor, err = unavailableActionDescriptor(request)
-	} else {
-		descriptor, err = selectActionDescriptor(request, r.Actions, false)
-	}
-	if err != nil {
-		return value, err
-	}
-	value, err = r.Action(ctx, client, request)
+	defer run.done()
+	value, err = r.Action(run.ctx, run.client, request)
 	if err == nil {
-		err = c.fenceCatalog(ctx, request.Route)
+		err = c.fenceAction(run.ctx, request)
 	}
 	if err == nil {
-		err = ValidateResolvedActionOutput(descriptor, value)
+		err = ValidateResolvedActionOutput(run.descriptor, value)
 	}
 	return value, err
+}
+
+// StreamAction dispatches a streaming action, the twin of Action: the same
+// admission, scopes and lease, held until the registration's StreamAction returns,
+// and the same catalog fence after a return without error. The registration's
+// StreamAction sends events on events, which the framework owns and the producer
+// never closes, and follows StreamingActioner's protocol; a registration without
+// one is UNSUPPORTED. The SDK server gives the producer's terminal event and its
+// deadline and cancellation, so this method adds none.
+func (c *Controller[T]) StreamAction(ctx context.Context, request ActionRequest, events chan<- ActionEvent) (err error) {
+	var r *Registration[T]
+	defer c.guardContext(ctx, "stream_action", &r, &err)
+	run, err := c.beginAction(ctx, request, true)
+	r = run.registration
+	if err != nil {
+		return err
+	}
+	defer run.done()
+	err = r.StreamAction(run.ctx, run.client, request, events)
+	if err == nil {
+		err = c.fenceAction(run.ctx, request)
+	}
+	return err
+}
+
+// actionRun is an action request admitted on a lane: the context it runs under,
+// the native client leased for it, the registration that serves it and the
+// descriptor that admits it. registration is set even when admission failed after
+// selecting it, so that its classifier sees the error.
+type actionRun[T any] struct {
+	ctx          context.Context //nolint:containedctx // The context is the run's lease, handed to the handler.
+	client       *T
+	done         func()
+	registration *Registration[T]
+	descriptor   *ActionDescriptor
+}
+
+// beginAction validates the request, takes what its scope runs under (the route's
+// client lease, or for a plugin action, which has no route, the controller's own
+// lifetime) and selects the registration and descriptor that admit it on the lane.
+// On success the caller calls done when the handler returns.
+func (c *Controller[T]) beginAction(ctx context.Context, request ActionRequest, streaming bool) (run actionRun[T], err error) {
+	if err = ValidateActionRequest(request); err != nil {
+		return run, err
+	}
+	if request.Scope() == ActionScopePlugin {
+		var cancel context.CancelFunc
+		run.ctx, cancel, err = c.controllerContext(ctx)
+		run.done = cancel
+	} else {
+		run.ctx, run.client, run.done, err = c.lease(ctx, request.Route)
+	}
+	if err != nil {
+		return run, err
+	}
+	run.registration, run.descriptor, err = c.selectAction(run.ctx, request, streaming)
+	if err != nil {
+		run.done()
+	}
+	return run, err
+}
+
+// fenceAction rejects a result the admitted catalog no longer backs. A plugin
+// action has no catalog.
+func (c *Controller[T]) fenceAction(ctx context.Context, request ActionRequest) error {
+	if request.Scope() == ActionScopePlugin {
+		return nil
+	}
+	return c.fenceCatalog(ctx, request.Route)
 }
