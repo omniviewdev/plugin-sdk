@@ -75,7 +75,7 @@ Support requires both a positive, matching scoped catalog capability and an impl
 | `OperationCreate` (`create`) | `Mutator` | `Registration.Mutate` | `MutationRequest{Operation: "create"}` → `Record` |
 | `OperationMutationUpdate` (`mutationUpdate`) | `Mutator` | `Registration.Mutate` | `MutationRequest{Operation: "update"}` → `Record` |
 | `OperationDelete` (`delete`) | `Mutator` | `Registration.Mutate` | `MutationRequest{Operation: "delete"}` → `Record` |
-| `OperationAction` (`action`) | `Actioner` or `StreamingActioner` | `Registration.Action` for finite actions | `ActionRequest` → `Value` or action events |
+| `OperationAction` (`action`) | `Actioner` or `StreamingActioner` | `Registration.Action` for finite actions, `Registration.StreamAction` for streaming ones | `ActionRequest` → `Value` or action events |
 | `OperationSourceUpdates` (`sourceUpdates`) | `SourceProvider` | `Registration.Source` | `SourceOpenRequest` → snapshot and changes |
 
 Create, mutation update, and delete are independent. Source updates never admit a write. Discovered actions also need action descriptors; action discovery remains optional for native callers.
@@ -294,6 +294,17 @@ Action discovery preserves nil (unknown metadata) versus a nonnil empty list (ex
 
 Disjoint scoped registrations may reuse an action ID with identical descriptors; route/type discovery emits it once. If descriptors for that ID differ, unscoped discovery omits that ID rather than advertising a wider schema. Request admission still resolves the exact scoped controller registration and validates its descriptor.
 
+### Action scopes, lanes, events and cancellation
+
+An action descriptor's `Scope` is `instance` (target: `Reference`), `type` (target: `TypeTarget`), `connection` (route only) or `plugin` (no target and no route). `Registration.Actions` declares instance and type actions; `Config.ConnectionActions` and `Config.PluginActions` declare the others. Discovery takes an empty type for connection actions and an empty route and type for plugin actions. `ActionRequest.Scope()` names the scope a request targets and must equal the descriptor's.
+
+`Streaming` picks the lane: `Registration.Action` serves `Streaming: false`, `Registration.StreamAction` serves `Streaming: true`. Either lane can be an operation: a host that starts it records a task, sends its id as `ActionRequest.OperationID` (empty for plain calls) and can cancel it. `ActionDescriptor.Hidden` marks a utility action: callable, never listed as a command and never started as an operation.
+
+A streaming action sends exactly one `ready`, then `progress` events, then exactly one terminal event, and returns: `complete` (optional `Data`, validated by `OutputSchema`), `error` (a registered code; `Message` is the public sentence), `cancelled` or `unknown`. `progress` carries `Data` (validated by `ProgressSchema`), `Activity`, or both. A second terminal event, or any event after one, is `INVALID_REQUEST` and ends the stream. When a producer returns without a terminal event after `ready`, the SDK sends one: `complete` for a nil return; `cancelled` when the host cancelled; `error` with `TIMEOUT` at the descriptor's deadline; `error` with the classified error for any other return while the context is live; nothing when the generation retired or the host closed the stream, which the host records as `unknown`. An error before `ready` ends the stream with its status. There is no `output` event.
+
+`Cancellation` says what cancelling does: `stop` interrupts the work (what was done stays) and `detach` stops following while the native work goes on; neither claims a rollback, and empty offers no Cancel. `detach` requires `Streaming`. The host cancels with `ResourceAncillary.CancelAction(operationId)`, which ends the producer's context with a cancel cause and answers `found` (false for an id that is not running). Providers implement nothing for it: observe the context. `DeadlineSeconds` (0 is 600, at most 21600) bounds the producer's context in both lanes. The SDK states `actionCancellation` only to a host that announced it; an older host never sends an operation id.
+
+
 This is a transport discovery limitation: action discovery accepts only route and type, not query scope. Ambiguous scoped IDs are therefore not remotely discoverable or dispatchable through catalog-driven transport consumers. Direct controller callers can still dispatch an explicit scoped target and receive validation against its selected registration. Use distinct action IDs or identical descriptors when those actions must be exposed remotely.
 
 Ancillary `Schema` is deliberately an object-root subset, not full JSON Schema. It supports property types, required properties, string enums, numeric minimum/maximum, and nested object properties/required lists. Array item constraints and other undeclared constraints are unsupported. Declarations reject unknown fields and invalid combinations rather than dropping assertions. Input and output validation preserves canonical `Value` kinds and exact integers. Defaults are rejected and never applied; no coercion occurs. Nil action schemas mean no supplied constraint claim, not successful schema validation.
@@ -434,7 +445,7 @@ Negotiate remote features through [`FeatureNegotiator`](../pkg/resource/v2/featu
 | Resolve one selected schema and held documents | `SchemaResolver`, `SchemaDocumentProvider` in [ancillary.go](../pkg/resource/v2/ancillary.go) | Explicit target; preserve absence/failure; exact-reference document lookup |
 | Resolve native links | `RelationshipProvider` in [ancillary.go](../pkg/resource/v2/ancillary.go) | Explicit target routes, authorities, scopes, and observations |
 | Report resource health/events | `HealthProvider` in [ancillary.go](../pkg/resource/v2/ancillary.go) | Resource health is not connection health |
-| Describe/stream actions | `ActionCatalog`, `StreamingActioner` in [ancillary.go](../pkg/resource/v2/ancillary.go) | Exactly one `ready` after native establishment, before output |
+| Describe/stream actions | `ActionCatalog`, `StreamingActioner` in [ancillary.go](../pkg/resource/v2/ancillary.go) | Exactly one `ready` after native establishment, then progress, then exactly one terminal event |
 | Publish source sessions | `SourceProvider`, `SourceEmitter` in [source.go](../pkg/resource/v2/source.go) | Emit snapshot, snapshot boundary, then changes; declare honest continuity |
 
 An installed owner can separately opt in to the native `omniview.extension.v1.Owner`

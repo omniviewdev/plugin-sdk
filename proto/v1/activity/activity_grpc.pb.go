@@ -19,7 +19,8 @@ import (
 const _ = grpc.SupportPackageIsVersion7
 
 const (
-	ActivityBinding_Bind_FullMethodName = "/omniview.activity.v1.ActivityBinding/Bind"
+	ActivityBinding_Bind_FullMethodName       = "/omniview.activity.v1.ActivityBinding/Bind"
+	ActivityBinding_CancelTask_FullMethodName = "/omniview.activity.v1.ActivityBinding/CancelTask"
 )
 
 // ActivityBindingClient is the client API for ActivityBinding service.
@@ -27,6 +28,7 @@ const (
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type ActivityBindingClient interface {
 	Bind(ctx context.Context, in *BindRequest, opts ...grpc.CallOption) (*BindResponse, error)
+	CancelTask(ctx context.Context, in *CancelTaskRequest, opts ...grpc.CallOption) (*CancelTaskResponse, error)
 }
 
 type activityBindingClient struct {
@@ -46,11 +48,21 @@ func (c *activityBindingClient) Bind(ctx context.Context, in *BindRequest, opts 
 	return out, nil
 }
 
+func (c *activityBindingClient) CancelTask(ctx context.Context, in *CancelTaskRequest, opts ...grpc.CallOption) (*CancelTaskResponse, error) {
+	out := new(CancelTaskResponse)
+	err := c.cc.Invoke(ctx, ActivityBinding_CancelTask_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ActivityBindingServer is the server API for ActivityBinding service.
 // All implementations should embed UnimplementedActivityBindingServer
 // for forward compatibility
 type ActivityBindingServer interface {
 	Bind(context.Context, *BindRequest) (*BindResponse, error)
+	CancelTask(context.Context, *CancelTaskRequest) (*CancelTaskResponse, error)
 }
 
 // UnimplementedActivityBindingServer should be embedded to have forward compatible implementations.
@@ -59,6 +71,9 @@ type UnimplementedActivityBindingServer struct {
 
 func (UnimplementedActivityBindingServer) Bind(context.Context, *BindRequest) (*BindResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method Bind not implemented")
+}
+func (UnimplementedActivityBindingServer) CancelTask(context.Context, *CancelTaskRequest) (*CancelTaskResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method CancelTask not implemented")
 }
 
 // UnsafeActivityBindingServer may be embedded to opt out of forward compatibility for this service.
@@ -90,6 +105,24 @@ func _ActivityBinding_Bind_Handler(srv interface{}, ctx context.Context, dec fun
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ActivityBinding_CancelTask_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CancelTaskRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ActivityBindingServer).CancelTask(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ActivityBinding_CancelTask_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ActivityBindingServer).CancelTask(ctx, req.(*CancelTaskRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ActivityBinding_ServiceDesc is the grpc.ServiceDesc for ActivityBinding service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -100,6 +133,10 @@ var ActivityBinding_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Bind",
 			Handler:    _ActivityBinding_Bind_Handler,
+		},
+		{
+			MethodName: "CancelTask",
+			Handler:    _ActivityBinding_CancelTask_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

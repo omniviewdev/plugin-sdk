@@ -17,10 +17,10 @@ import (
 
 type recordingReporter struct {
 	Reporter
-	received Spec
+	received BeginTaskRequest
 }
 
-func (r *recordingReporter) BeginTask(_ context.Context, v Spec) (Record, error) {
+func (r *recordingReporter) BeginTask(_ context.Context, v BeginTaskRequest) (Record, error) {
 	r.received = v
 	return Record{
 		ID:           "host-id",
@@ -50,7 +50,7 @@ func TestReporterRoundTripAndRetirement(t *testing.T) {
 	if err := binding.Bind(conn); err != nil {
 		t.Fatal(err)
 	}
-	spec := Spec{Presentation: Presentation{
+	spec := BeginTaskRequest{Spec: Spec{Presentation: Presentation{
 		Title: "Copy",
 		Progress: &resourcev2.ActivityProgress{
 			Kind:    "units",
@@ -58,7 +58,7 @@ func TestReporterRoundTripAndRetirement(t *testing.T) {
 			Total:   "18446744073709551615",
 			Unit:    "bytes",
 		},
-	}}
+	}}}
 	record, err := binding.BeginTask(context.Background(), spec)
 	if err != nil {
 		t.Fatal(err)
@@ -100,7 +100,9 @@ type budgetReporter struct {
 	record Record
 }
 
-func (r *budgetReporter) BeginTask(context.Context, Spec) (Record, error)      { return r.record, nil }
+func (r *budgetReporter) BeginTask(context.Context, BeginTaskRequest) (Record, error) {
+	return r.record, nil
+}
 func (r *budgetReporter) PublishMessage(context.Context, Spec) (Record, error) { return r.record, nil }
 func (r *budgetReporter) ReportTask(context.Context, ReportTaskRequest) (Record, error) {
 	return r.record, nil
@@ -124,7 +126,7 @@ func TestAllReporterResponsesReservePersistedMetadata(t *testing.T) {
 	}}
 	server := &reporterServer{reporter: reporter}
 	for operation, request := range map[string]any{
-		"begin-task":      Spec{Presentation: Presentation{Title: "Copy"}},
+		"begin-task":      BeginTaskRequest{Spec: Spec{Presentation: Presentation{Title: "Copy"}}},
 		"publish-message": Spec{Presentation: Presentation{Title: "Copy"}},
 		"report-task":     ReportTaskRequest{ID: "persisted-task", Presentation: Presentation{Title: "Copy"}},
 		"finish-task":     FinishTaskRequest{ID: "persisted-task", State: "succeeded"},
