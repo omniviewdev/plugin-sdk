@@ -376,7 +376,7 @@ func (s *ancillaryServer) sendActionEvent(
 		actionReadinessViolation(ctx, "event_before_ready")
 		return invalid("action event before native readiness")
 	}
-	out := &resourcepb.ActionStreamEvent{Version: resourcev2.WireVersion, Type: v.Type}
+	out := &resourcepb.ActionStreamEvent{Version: resourcev2.WireVersion, Type: string(v.Type)}
 	if v.Activity != nil {
 		if err := resourcev2.ValidateActivityPresentation(*v.Activity); err != nil {
 			return err
@@ -481,7 +481,7 @@ func decodeActionEvent(p *resourcepb.ActionStreamEvent, ready *bool) (resourcev2
 	if (p.Type == "progress" && p.Data == nil && len(p.ActivityJson) == 0) || (p.Type == actionEventOutput && p.Data == nil) {
 		return resourcev2.ActionEvent{}, invalid("action data required")
 	}
-	v := resourcev2.ActionEvent{Type: p.Type}
+	v := resourcev2.ActionEvent{Type: resourcev2.ActionEventType(p.Type)}
 	if len(p.ActivityJson) != 0 {
 		if len(p.ActivityJson) > resourcev2.MaxActivityPresentationBytes {
 			return resourcev2.ActionEvent{}, invalid("activity presentation exceeds limit")

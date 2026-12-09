@@ -3,6 +3,8 @@ package resourcev2
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 )
 
@@ -24,6 +26,21 @@ func ValidateActionDescriptorRequest(request ActionRequest, descriptor ActionDes
 		return NewError(errorCodeUnsupported, "Action execution lane is unsupported.")
 	}
 	return ValidateActionInput(descriptor, request.Input)
+}
+
+// ActionDescriptorDigest returns the lowercase hex SHA-256 of the descriptor's
+// JSON after its shape is validated. Equal descriptors have equal digests
+// across marshal round trips, so a host can pin the descriptor an action ran under.
+func ActionDescriptorDigest(d ActionDescriptor) (string, error) {
+	if err := ValidateActionDescriptors([]ActionDescriptor{d}); err != nil {
+		return "", err
+	}
+	data, err := json.Marshal(d)
+	if err != nil {
+		return "", invalid("invalid action descriptor JSON")
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:]), nil
 }
 
 func equalActionDescriptors(a, b ActionDescriptor) bool {
@@ -124,7 +141,7 @@ func mergeScopedActionDescriptors[T any](registrations []Registration[T]) ([]Act
 	positions := make(map[string]int)
 	conflicts := make(map[string]bool)
 	for _, registration := range registrations {
-		if err := ValidateActionDescriptors(registration.Actions); err != nil {
+		if err := ValidateActionCatalog(registration.Actions); err != nil {
 			return nil, err
 		}
 		if registration.Actions != nil && out == nil {
