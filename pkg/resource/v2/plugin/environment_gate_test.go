@@ -272,8 +272,8 @@ func TestAnAnnouncingHostReadsAPluginThatPredatesEnvironmentFingerprints(t *test
 		}
 	}
 	for range 2 { // the feature negotiation and the catalog
-		if announced := awaitEvent(t, plugin.announced, "call"); !slices.Equal(announced, []string{thisSDKAnnounces}) {
-			t.Fatalf("the host announced %v to the plugin", announced)
+		if announced := awaitEvent(t, plugin.announced, "call"); !announcedIn(announced, resourcev2.FeatureEnvironmentIdentity) {
+			t.Fatalf("the host did not announce environmentIdentity: %v", announced)
 		}
 	}
 }

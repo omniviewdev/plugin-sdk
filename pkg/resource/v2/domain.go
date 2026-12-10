@@ -165,6 +165,8 @@ const (
 	OperationMutationUpdate Operation = "mutationUpdate"
 	// OperationDelete admits only the delete mutation verb.
 	OperationDelete Operation = "delete"
+	// OperationApply admits only preview or commit of a conditional, non-forcing apply.
+	OperationApply Operation = "apply"
 	// OperationAction advertises action dispatch; action descriptors define available actions.
 	OperationAction Operation = "action"
 	// OperationSourceUpdates advertises a source session that follows changes after its snapshot.
@@ -421,6 +423,39 @@ type MutationRequest struct {
 	ExpectedRevision *string `json:"expectedRevision,omitempty"`
 }
 
+// ApplyMode selects either a non-persisting preview or a conditional commit.
+// The zero value is invalid and never defaults to commit.
+type ApplyMode string
+
+const (
+	ApplyPreview ApplyMode = "preview"
+	ApplyCommit  ApplyMode = "commit"
+)
+
+// ApplyRequest selects non-forcing apply of an existing incarnation in an exact
+// representation. The provider must enforce the native incarnation and revision
+// at the write itself, and must not fall back to create, replace, or force.
+// Input is a borrowed, lossless object. IntentDigest is absent for preview and
+// must be the provider's preview digest for commit.
+type ApplyRequest struct {
+	Mode             ApplyMode         `json:"mode"`
+	Route            AccessRoute       `json:"route"`
+	Reference        ResourceReference `json:"reference"`
+	ExpectedRevision string            `json:"expectedRevision"`
+	Representation   Representation    `json:"representation"`
+	Input            Value             `json:"input"`
+	IntentDigest     string            `json:"intentDigest,omitempty"`
+}
+
+// ApplyResult contains the complete predicted or committed record. Preview also
+// returns a lowercase hex SHA-256 digest binding the exact prepared native
+// intent. Commit omits the digest. The digest is private to the host/provider
+// protocol; it is not authorization or a user confirmation ticket.
+type ApplyResult struct {
+	Record       Record `json:"record"`
+	IntentDigest string `json:"intentDigest,omitempty"`
+}
+
 // TypeActionTarget selects a resource type without inventing an object identity.
 // Authority is host-issued; Scope selects declared query dimensions.
 type TypeActionTarget struct {
@@ -517,6 +552,15 @@ type NativeQuerier interface {
 // catalog capability; implementing this interface does not imply CRUD support.
 type Mutator interface {
 	Mutate(context.Context, MutationRequest) (Record, error)
+}
+
+// Applier is independent of Mutator. Preview must never persist a change.
+// Before dispatching a commit, the provider must verify that the prepared
+// native intent has the digest from preview, and must enforce the same native
+// preconditions as preview. Both phases require scoped capability and native
+// authorization. A commit error without a known rejection does not permit replay.
+type Applier interface {
+	Apply(context.Context, ApplyRequest) (ApplyResult, error)
 }
 
 // Actioner supplies finite named actions. An interface implementation alone does

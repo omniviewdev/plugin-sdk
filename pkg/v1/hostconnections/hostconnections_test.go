@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"reflect"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -110,6 +111,82 @@ func TestCallbackSchemaAndAdmission(t *testing.T) {
 	_, err = binding.Context(context.Background(), "owner", route, nil)
 	require.ErrorIs(t, err, ErrHostConnectionsUnavailable)
 	require.Error(t, binding.Bind(conn))
+}
+
+type delegatedCatalogService struct {
+	testService
+	catalog resourcev2.Catalog
+	updated atomic.Bool
+}
+
+func (s *delegatedCatalogService) Catalog(context.Context, []byte, string, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	return s.catalog, nil
+}
+
+func (s *delegatedCatalogService) Update(context.Context, []byte, string, string, resourcev2.MutationRequest) (resourcev2.Record, error) {
+	s.updated.Store(true)
+	return resourcev2.Record{}, invalid()
+}
+
+func TestDelegatedCatalogHidesApplyWithoutBreakingLegacyReads(t *testing.T) {
+	get := resourcev2.Capability{Operation: "get", Scope: resourcev2.QueryScope{}}
+	enumerate := resourcev2.Capability{Operation: "enumerate", Scope: resourcev2.QueryScope{}}
+	apply := resourcev2.Capability{Operation: resourcev2.OperationApply, Scope: resourcev2.QueryScope{}}
+	representation := resourcev2.Representation{ID: "document", Revision: "r1"}
+	service := &delegatedCatalogService{catalog: resourcev2.Catalog{
+		Provider: "owner", Revision: "catalog-1", Coverage: resourcev2.Coverage{Kind: "complete"},
+		Types: []resourcev2.ResourceType{{
+			Type: "objects", Representations: []resourcev2.Representation{representation},
+			Capabilities: []resourcev2.Capability{get, apply, enumerate},
+		}},
+	}}
+	listener := bufconn.Listen(1024 * 1024)
+	server := grpc.NewServer()
+	RegisterServer(server, service)
+	go server.Serve(listener)
+	defer server.Stop()
+	conn, err := grpc.NewClient("passthrough:///delegated-apply", grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
+		return listener.DialContext(ctx)
+	}))
+	require.NoError(t, err)
+	defer conn.Close()
+	binding := &Binding{}
+	require.NoError(t, binding.Bind(conn))
+	route := resourcev2.AccessRoute{Connection: "route"}
+	ctx, err := binding.Context(t.Context(), "owner", route, []byte("token"))
+	require.NoError(t, err)
+	client, err := FromContext(ctx)
+	require.NoError(t, err)
+	result, err := client.Catalog(ctx, "owner", resourcev2.CatalogRequest{Route: route})
+	require.NoError(t, err)
+	require.Equal(t, []resourcev2.Capability{get, enumerate}, result.Types[0].Capabilities)
+	require.Equal(t, []resourcev2.Capability{get, apply, enumerate}, service.catalog.Types[0].Capabilities)
+
+	in := resourcev2.ApplyRequest{
+		Mode: resourcev2.ApplyPreview, Route: route, ExpectedRevision: "rv", Representation: representation,
+		Reference: resourcev2.ResourceReference{
+			Address:     resourcev2.ResourceAddress{Provider: "owner", Authority: "authority", Type: "objects", ID: "object"},
+			Incarnation: new("uid"),
+		},
+		Input: resourcev2.Value{Kind: "map"},
+	}
+	raw := pb.NewHostConnectionsClient(conn)
+	for _, mode := range []resourcev2.ApplyMode{resourcev2.ApplyPreview, resourcev2.ApplyCommit} {
+		in.Mode = mode
+		if mode == resourcev2.ApplyCommit {
+			in.IntentDigest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+		}
+		wire, err := resourcev2.ToProtoApplyRequest(in)
+		require.NoError(t, err)
+		_, err = raw.Call(ctx, &pb.CallRequest{
+			OwnerPlugin: "owner", TargetId: "target", DelegationToken: []byte("token"),
+			Operation: &pb.CallRequest_Resource{Resource: &resourcepb.Request{
+				Version: resourcev2.WireVersion, Operation: &resourcepb.Request_Apply{Apply: wire},
+			}},
+		})
+		require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(rp.ResourceDomainError(err)))
+	}
+	require.False(t, service.updated.Load())
 }
 
 type recordService struct {

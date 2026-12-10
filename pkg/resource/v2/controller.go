@@ -137,7 +137,7 @@ func (c *Controller[T]) bindCredentials(provider credentialgen.Provider) credent
 // after construction; callbacks remain responsible for synchronizing their own
 // mutable implementation state.
 // Catalog is required. A nonnil Lifecycle requires load, create, and destroy
-// callbacks; dynamic source and streaming action declarations require
+// callbacks; dynamic source, streaming action, and Apply declarations require
 // ResolveRegistration. ConnectionActions and PluginActions must declare valid
 // descriptors of their own scope, each with a handler for its lane. Invalid
 // construction inputs return an error and no controller. Connections remain
@@ -158,6 +158,9 @@ func NewController[T any](cfg Config[T]) (*Controller[T], error) {
 	}
 	if cfg.DynamicStreamingActions && cfg.ResolveRegistration == nil {
 		return nil, NewError("INVALID_REQUEST", "Dynamic streaming actions require an exact registration resolver.")
+	}
+	if cfg.DynamicApply && cfg.ResolveRegistration == nil {
+		return nil, NewError("INVALID_REQUEST", "Dynamic apply requires an exact registration resolver.")
 	}
 	for _, r := range cfg.Registrations {
 		if r.Type == "" {
@@ -295,9 +298,11 @@ func (c *Controller[T]) Features(ctx context.Context) (FeatureSet, error) {
 	}
 	actionCatalog := c.cfg.ResolveRegistration != nil
 	streamingActions := c.cfg.DynamicStreamingActions
+	apply := c.cfg.DynamicApply
 	for _, registration := range c.cfg.Registrations {
 		actionCatalog = actionCatalog || len(registration.Actions) != 0
 		streamingActions = streamingActions || registration.StreamAction != nil
+		apply = apply || handles(registration, OperationApply)
 	}
 	for _, registration := range []*Registration[T]{c.connectionActions, c.pluginActions} {
 		if registration != nil {
@@ -310,6 +315,9 @@ func (c *Controller[T]) Features(ctx context.Context) (FeatureSet, error) {
 	}
 	if streamingActions {
 		features.Traits = append(features.Traits, FeatureStreamingActions)
+	}
+	if apply {
+		features.Traits = append(features.Traits, FeatureApply)
 	}
 	sources := c.cfg.DynamicSources
 	for _, registration := range c.cfg.Registrations {

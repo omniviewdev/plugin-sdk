@@ -63,6 +63,7 @@ type everyOptionalInterface struct {
 	resourcev2.StreamingActioner
 	resourcev2.SourceProvider
 	resourcev2.ConnectionMetadataProvider
+	resourcev2.Applier
 }
 
 // Whatever a plugin implements, a host that announced nothing is told a list its own
@@ -74,7 +75,7 @@ func TestAnOldHostIsToldOnlyWhatItCanReadWhateverThePluginImplements(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	const optionalInterfaces = 15
+	const optionalInterfaces = 16
 	if len(detected.Traits) != optionalInterfaces {
 		t.Fatalf("the provider implements %d of the %d optional interfaces: %v", len(detected.Traits), optionalInterfaces, detected.Traits)
 	}

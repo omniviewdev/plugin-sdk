@@ -21,9 +21,8 @@ import (
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
 
-// thisSDKAnnounces is what Client announces on every call: every extension trait
-// this SDK's host side understands.
-const thisSDKAnnounces = "scopeValuesWatch,derivedFacts,environmentIdentity,historyDeclarations,actionCancellation"
+// sdkV036Announces is the extension list sent by released SDK v0.36 hosts.
+const sdkV036Announces = "scopeValuesWatch,derivedFacts,environmentIdentity,historyDeclarations,actionCancellation"
 
 const (
 	// historyField is ResourceType.history on the wire. 13 and 14 carry the derived
@@ -100,7 +99,7 @@ func TestHistoryDeclarationsReachOnlyHostsThatAnnouncedThem(t *testing.T) {
 		{"a host of SDK v0.30", []string{"scopeValuesWatch,derivedFacts"}, true, false, false},
 		{"a host of SDK v0.32", []string{"scopeValuesWatch,derivedFacts,environmentIdentity"}, true, true, false},
 		{"a host that announces only history", []string{"historyDeclarations"}, false, false, true},
-		{"this SDK's client", []string{thisSDKAnnounces}, true, true, true},
+		{"a host of SDK v0.36", []string{sdkV036Announces}, true, true, true},
 		{"two headers", []string{"derivedFacts", "historyDeclarations"}, true, false, true},
 		{"another case", []string{"HISTORYDECLARATIONS"}, false, false, false},
 		{"at the cap of 1024 bytes", []string{strings.Repeat("x", 1024-len(suffix)) + suffix}, false, false, true},
@@ -165,7 +164,7 @@ func TestHistoryDeclarationsAreWithheldOverTheTransport(t *testing.T) {
 		history   bool
 	}{
 		{"scopeValuesWatch,derivedFacts,environmentIdentity", false},
-		{thisSDKAnnounces, true},
+		{sdkV036Announces, true},
 	} {
 		ctx := metadata.AppendToOutgoingContext(context.Background(), featureExtensionsMetadata, tc.announced)
 		var out resourcepb.Response
@@ -285,8 +284,8 @@ func TestAnAnnouncingHostReadsAPluginThatPredatesHistoryDeclarations(t *testing.
 		}
 	}
 	for range 2 { // the feature negotiation and the catalog
-		if announced := awaitEvent(t, plugin.announced, "call"); !slices.Equal(announced, []string{thisSDKAnnounces}) {
-			t.Fatalf("the host announced %v to the plugin", announced)
+		if announced := awaitEvent(t, plugin.announced, "call"); !announcedIn(announced, resourcev2.FeatureHistoryDeclarations) {
+			t.Fatalf("the host did not announce historyDeclarations: %v", announced)
 		}
 	}
 }

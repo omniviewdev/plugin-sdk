@@ -22,16 +22,10 @@ func (c *Controller[T]) Get(ctx context.Context, request GetRequest) (record Rec
 	defer done()
 	a := request.Reference.Address
 	var descriptor ResourceType
-	r, descriptor, err = c.resolve(
-		ctx,
-		request.Route,
-		a.Provider,
-		a.Type,
-		request.Representation,
-		nil,
-		&a,
-		OperationGet,
-	)
+	r, descriptor, err = c.resolve(ctx, operationTarget{
+		route: request.Route, provider: a.Provider, typ: a.Type,
+		representation: request.Representation, address: &a, operation: OperationGet,
+	})
 	if err != nil {
 		return record, err
 	}
@@ -107,9 +101,10 @@ func (c *Controller[T]) dispatchPage(
 		return SourcePage{}, err
 	}
 	defer done()
-	selected, descriptor, err := c.resolve(
-		ctx, target.Route, target.Provider, target.Type, target.Representation, target.Scope, nil, operation,
-	)
+	selected, descriptor, err := c.resolve(ctx, operationTarget{
+		route: target.Route, provider: target.Provider, typ: target.Type,
+		representation: target.Representation, scope: target.Scope, operation: operation,
+	})
 	*registration = selected
 	if err != nil {
 		return SourcePage{}, err
@@ -144,16 +139,10 @@ func (c *Controller[T]) Mutate(ctx context.Context, request MutationRequest) (re
 	defer done()
 	a := request.Reference.Address
 	var descriptor ResourceType
-	r, descriptor, err = c.resolve(
-		ctx,
-		request.Route,
-		a.Provider,
-		a.Type,
-		"",
-		nil,
-		&a,
-		mutationOperation(request.Operation),
-	)
+	r, descriptor, err = c.resolve(ctx, operationTarget{
+		route: request.Route, provider: a.Provider, typ: a.Type,
+		address: &a, operation: mutationOperation(request.Operation),
+	})
 	if err != nil {
 		return record, err
 	}
@@ -167,6 +156,63 @@ func (c *Controller[T]) Mutate(ctx context.Context, request MutationRequest) (re
 		})
 	}
 	return record, err
+}
+
+// Apply leases the admitted native generation and invokes only its Apply
+// callback. The provider owns the native preconditions and intent digest.
+// An error after dispatch does not imply that a commit failed.
+func (c *Controller[T]) Apply(ctx context.Context, request ApplyRequest) (result ApplyResult, err error) {
+	var r *Registration[T]
+	defer c.guardContext(ctx, "apply", &r, &err)
+	target, err := describeOperation(request)
+	if err != nil {
+		return ApplyResult{}, err
+	}
+	ctx, client, done, err := c.lease(ctx, request.Route)
+	if err != nil {
+		return ApplyResult{}, err
+	}
+	defer done()
+	var descriptor ResourceType
+	r, descriptor, err = c.resolve(ctx, target)
+	if err != nil {
+		return ApplyResult{}, err
+	}
+	if err := c.applyLeaseError(ctx); err != nil {
+		return ApplyResult{}, err
+	}
+	result, err = r.Apply(ctx, client, request)
+	if err != nil {
+		return ApplyResult{}, err
+	}
+	if err := c.fenceCatalog(ctx, request.Route); err != nil {
+		return ApplyResult{}, NewError("INTERNAL", "Apply result could not be confirmed against the admitted catalog.")
+	}
+	if result, err = AdmitOperationResult(ctx, request, result, descriptor); err != nil {
+		return ApplyResult{}, err
+	}
+	if err := c.applyLeaseError(ctx); err != nil {
+		if request.Mode == ApplyCommit {
+			return ApplyResult{}, NewError("INTERNAL", "Apply result could not be confirmed.")
+		}
+		return ApplyResult{}, err
+	}
+	return result, nil
+}
+
+func (c *Controller[T]) applyLeaseError(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// Controller and generation cancellation reach the lease through AfterFunc.
+	// Check their sources instead of waiting for propagation.
+	if err := c.ctx.Err(); err != nil {
+		return err
+	}
+	if slot, ok := ctx.Value(catalogSlotKey{}).(*clientSlot[T]); ok {
+		return slot.ctx.Err()
+	}
+	return nil
 }
 
 // Action dispatches a finite action under admission and a native lease, then

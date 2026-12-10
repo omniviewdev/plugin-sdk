@@ -349,6 +349,44 @@ func (v *MutationRequest) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// UnmarshalJSON decodes ApplyRequest and enforces the phase-specific input shape.
+func (v *ApplyRequest) UnmarshalJSON(data []byte) error {
+	type plain ApplyRequest
+	var out plain
+	object, err := decodeDomainValueObject(data, &out, "mode", "route", "reference", "expectedRevision", "representation", "input")
+	if err != nil {
+		return err
+	}
+	if _, present := object["intentDigest"]; present && out.IntentDigest == "" {
+		return invalid("empty apply intent digest")
+	}
+	value := ApplyRequest(out)
+	if err := ValidateApplyRequest(value); err != nil {
+		return err
+	}
+	*v = value
+	return nil
+}
+
+// UnmarshalJSON decodes an ApplyResult without accepting unknown or duplicate members.
+func (v *ApplyResult) UnmarshalJSON(data []byte) error {
+	type plain ApplyResult
+	var out plain
+	object, err := decodeDomainValueObject(data, &out, "record")
+	if err != nil {
+		return err
+	}
+	if _, present := object["intentDigest"]; present && out.IntentDigest == "" {
+		return invalid("empty apply intent digest")
+	}
+	value := ApplyResult(out)
+	if err := validateApplyResult(value); err != nil {
+		return err
+	}
+	*v = value
+	return nil
+}
+
 // MarshalJSON writes the target of the request's scope and nothing else: no
 // reference unless the action is an instance action, and no route for a plugin
 // action, which has none.

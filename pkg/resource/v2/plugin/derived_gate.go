@@ -20,12 +20,19 @@ func withoutDerivedFacts(out *resourcepb.Response) {
 	for _, t := range out.GetCatalog().GetTypes() {
 		t.Facts, t.Links = nil, nil
 	}
-	if record := out.GetRecord(); record != nil {
+	if record := finiteResultRecord(out); record != nil {
 		record.Derived = nil
 	}
 	for _, record := range out.GetPage().GetRecords() {
 		record.Derived = nil
 	}
+}
+
+func finiteResultRecord(out *resourcepb.Response) *resourcepb.Record {
+	if apply := out.GetApply(); apply != nil {
+		return apply.GetRecord()
+	}
+	return out.GetRecord()
 }
 
 // observationsWithoutDerived returns observations without derived facts. It
@@ -91,7 +98,7 @@ func changesCarryDerived(changes []resourcev2.SourceChange) bool {
 // limit (every node takes at least two bytes) is not walked.
 func fitDerivedFacts(ctx context.Context, out *resourcepb.Response) {
 	records := out.GetPage().GetRecords()
-	if record := out.GetRecord(); record != nil {
+	if record := finiteResultRecord(out); record != nil {
 		records = []*resourcepb.Record{record}
 	}
 	if !slices.ContainsFunc(records, func(record *resourcepb.Record) bool { return record.GetDerived() != nil }) {
