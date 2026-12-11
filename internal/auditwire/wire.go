@@ -84,9 +84,16 @@ func Decode(data mem.BufferSlice, message proto.Message, frameLimit int) error {
 	}
 	buf := data.MaterializeToBuffer(mem.DefaultBufferPool())
 	defer buf.Free()
+	descriptor := message.ProtoReflect().Descriptor()
 	remaining := maxFields
+	if descriptor.FullName() == namespace+".Description" {
+		// Full connector inventories can have more tags than an evidence page.
+		// Every counted field takes at least a tag byte and a value or length
+		// byte, even when nested, so the description frame bounds the walk.
+		remaining = MaxDescriptionBytes / 2
+	}
 	b := buf.ReadOnlyData()
-	if !walk(b, message.ProtoReflect().Descriptor(), 0, &remaining) ||
+	if !walk(b, descriptor, 0, &remaining) ||
 		(proto.UnmarshalOptions{DiscardUnknown: true, RecursionLimit: maxDepth + 1}).Unmarshal(b, message) != nil {
 		return status.Error(codes.InvalidArgument, "invalid audit evidence frame")
 	}

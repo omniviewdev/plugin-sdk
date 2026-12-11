@@ -239,3 +239,64 @@ func TestNativeManagedReclassificationRejectsLegacyTransactions(t *testing.T) {
 		})
 	}
 }
+
+type reclassifyingReadAdapter struct {
+	settings.Provider
+	reclassify func() error
+}
+
+func (a reclassifyingReadAdapter) GetSetting(id string) (base.Setting, error) {
+	checked, err := a.Provider.GetSetting(id)
+	if err == nil && id == nativeSettingID && !checked.NativeManaged {
+		// The provider's ordinary snapshot is already captured. Any subsequent
+		// value or validation lookup will see a different, native field.
+		err = a.reclassify()
+	}
+	return checked, err
+}
+
+func TestNativeManagedReadsUseCheckedSnapshotThroughAdapter(t *testing.T) {
+	const ordinaryValue, nativeValue = "ordinary value", "native value"
+	for _, method := range []string{"value", "validation"} {
+		t.Run(method, func(t *testing.T) {
+			var nativeValidations atomic.Int32
+			provider := nativeFixture(base.Setting{
+				ID: nativeSettingID, Type: base.Text, Default: ordinaryValue,
+				Validator: func(any) base.ValidationResult {
+					return base.ValidationResult{Valid: true, Code: "ordinary_validation"}
+				},
+			})
+			legacy, trusted, _ := nativeClients(t, reclassifyingReadAdapter{
+				Provider: settings.NewProviderWrapper(provider),
+				reclassify: func() error {
+					return provider.RegisterSetting("plugin", base.Setting{
+						ID: nativeSettingID, Type: base.Select, Default: nativeValue, NativeManaged: true,
+						Validator: func(any) base.ValidationResult {
+							nativeValidations.Add(1)
+							return base.ValidationResult{Valid: true, Code: "native_validation"}
+						},
+					})
+				},
+			})
+			switch method {
+			case "value":
+				value, err := legacy.GetSettingValue(nativeSettingID)
+				require.NoError(t, err)
+				require.Equal(t, ordinaryValue, value)
+				value, err = trusted.GetSettingValue(nativeSettingID)
+				require.NoError(t, err)
+				require.Equal(t, nativeValue, value)
+				_, err = legacy.GetSettingValue(nativeSettingID)
+				require.Equal(t, codes.NotFound, status.Code(err))
+			case "validation":
+				result, err := legacy.ValidateSetting(nativeSettingID, ordinaryValue)
+				require.NoError(t, err)
+				require.Equal(t, "ordinary_validation", result.Code)
+				require.Zero(t, nativeValidations.Load(), "legacy validation must not invoke the native callback")
+				result, err = trusted.ValidateSetting(nativeSettingID, nativeValue)
+				require.NoError(t, err)
+				require.Equal(t, "native_validation", result.Code)
+			}
+		})
+	}
+}

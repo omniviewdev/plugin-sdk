@@ -99,17 +99,11 @@ func (s *SettingsPluginServer) GetSettingValue(
 }
 
 func (s *SettingsPluginServer) settingValue(id string, allowNative bool) (any, error) {
-	if !allowNative {
-		setting, err := s.visibleSetting(id, false)
-		if err != nil {
-			return nil, err
-		}
-		// The SDK wrapper carries the value and its access flag in one snapshot.
-		if _, wrapped := s.Impl.(*provider); wrapped {
-			return setting.Value, nil
-		}
+	if allowNative {
+		return s.Impl.GetSettingValue(id)
 	}
-	return s.Impl.GetSettingValue(id)
+	setting, err := s.visibleSetting(id, false)
+	return setting.Value, err
 }
 
 // CommitSettings keeps validation, persistence and publication in one provider transaction.
@@ -284,10 +278,10 @@ func (s *SettingsPluginServer) ValidateSetting(
 		return nil, status.Error(codes.InvalidArgument, "invalid validation input")
 	}
 	var result settings.ValidationResult
-	if _, wrapped := s.Impl.(*provider); wrapped && !allowNative {
-		result = checked.Validation(value)
-	} else {
+	if allowNative {
 		result, err = s.Impl.ValidateSetting(id, value)
+	} else {
+		result = checked.Validation(value)
 	}
 	if err != nil {
 		return nil, status.Error(codes.NotFound, "setting validation unavailable")

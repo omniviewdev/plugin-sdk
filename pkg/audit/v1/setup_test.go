@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"math/big"
 	"net"
 	"path/filepath"
@@ -19,13 +20,15 @@ import (
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/proto"
+
+	"github.com/omniviewdev/plugin-sdk/internal/auditwire"
 )
 
 func TestAuditSetupMaterializesOnlyDeclaredNativeOverrides(t *testing.T) {
 	r, connector, result := setupFixture(t)
 	source := setupSource()
 	source.SetupConnectors, source.SetupEnabledKey = []*SetupConnector{connector}, "enabled"
-	provider := &auditSetupFixture{legacyAuditFixture: legacyAuditFixture{source}, result: result, seen: make(chan *MaterializeRequest, 1)}
+	provider := &auditSetupFixture{legacyAuditFixture: legacyAuditFixture{sources: []*Source{source}}, result: result, seen: make(chan *MaterializeRequest, 1)}
 	c := setupTestClient(t, provider)
 	d, err := c.Describe(t.Context(), &DescribeRequest{SupportedMajors: []uint32{Major}})
 	if err != nil {
@@ -47,7 +50,7 @@ func TestAuditSetupMaterializesOnlyDeclaredNativeOverrides(t *testing.T) {
 
 func TestAuditSetupRefusesMissingSetupAndUnknownConnector(t *testing.T) {
 	r, connector, result := setupFixture(t)
-	legacy := setupTestClient(t, &legacyAuditFixture{setupSource()})
+	legacy := setupTestClient(t, &legacyAuditFixture{sources: []*Source{setupSource()}})
 	d, err := legacy.Describe(t.Context(), &DescribeRequest{SupportedMajors: []uint32{Major}})
 	if err != nil || len(d.GetSources()) != 1 || len(d.Sources[0].GetSetupConnectors()) != 0 {
 		t.Fatalf("provider without setup failed inventory: %v", err)
@@ -58,7 +61,7 @@ func TestAuditSetupRefusesMissingSetupAndUnknownConnector(t *testing.T) {
 
 	source := setupSource()
 	source.SetupConnectors, source.SetupEnabledKey = []*SetupConnector{connector}, "enabled"
-	provider := &auditSetupFixture{legacyAuditFixture: legacyAuditFixture{source}, result: result, seen: make(chan *MaterializeRequest, 1)}
+	provider := &auditSetupFixture{legacyAuditFixture: legacyAuditFixture{sources: []*Source{source}}, result: result, seen: make(chan *MaterializeRequest, 1)}
 	c := setupTestClient(t, provider)
 	unknown := proto.CloneOf(connector)
 	unknown.Id, r.ConnectorId = "undeclared", "undeclared"
@@ -89,7 +92,7 @@ func TestAuditSetupRefusesUnvalidatedPatch(t *testing.T) {
 			tc.edit(result)
 			source := setupSource()
 			source.SetupConnectors, source.SetupEnabledKey = []*SetupConnector{connector}, "enabled"
-			p := &auditSetupFixture{legacyAuditFixture: legacyAuditFixture{source}, result: result}
+			p := &auditSetupFixture{legacyAuditFixture: legacyAuditFixture{sources: []*Source{source}}, result: result}
 			c := setupTestClient(t, p)
 			if got, err := c.Materialize(t.Context(), r, connector); !errors.Is(err, ErrInvalidEvidence) || got != nil {
 				t.Fatalf("invalid patch was not rejected: %v", err)
@@ -115,6 +118,40 @@ func TestAuditSetupInventoryRefusesSharedEnableKey(t *testing.T) {
 	}
 }
 
+func TestAuditSetupInventoryRoundTripsAtDeclaredMaximum(t *testing.T) {
+	want := &Description{Major: Major, Sources: make([]*Source, auditwire.MaxSources)}
+	for i := range want.Sources {
+		source := setupSource()
+		source.Id, source.Label = fmt.Sprintf("records-%d", i), fmt.Sprintf("Audit records %d", i)
+		source.Modes = []Mode{Mode_RESOURCE, Mode_ACTOR_REF, Mode_LITERAL_EXACT}
+		source.SetupEnabledKey = fmt.Sprintf("on%d", i)
+		specs := make([]*SetupOverrideSpec, auditwire.MaxSetupOverrides)
+		specs[0] = &SetupOverrideSpec{Key: source.SetupEnabledKey, Kind: SetupOverrideKind_TOGGLE}
+		specs[1] = &SetupOverrideSpec{Key: "file", Kind: SetupOverrideKind_SELECTED_FILE}
+		for j := 2; j < len(specs); j++ {
+			specs[j] = &SetupOverrideSpec{Key: fmt.Sprintf("p%d", j), Kind: SetupOverrideKind_TEXT}
+		}
+		source.SetupConnectors = make([]*SetupConnector, auditwire.MaxSetupConnectors)
+		for j := range source.SetupConnectors {
+			source.SetupConnectors[j] = &SetupConnector{Id: fmt.Sprintf("file-%d", j), Label: fmt.Sprintf("Audit file %d", j),
+				FileKind: SetupFileKind_AUDIT_LOG, OverrideSpecs: specs}
+		}
+		want.Sources[i] = source
+	}
+	request := &DescribeRequest{SupportedMajors: []uint32{Major}}
+	if err := ValidateDescription(request, want); err != nil {
+		t.Fatalf("invalid discovery fixture (%d bytes): %v", proto.Size(want), err)
+	}
+	client := setupTestClient(t, &legacyAuditFixture{sources: want.Sources})
+	got, err := client.Describe(t.Context(), request)
+	if err != nil {
+		t.Fatalf("valid discovery inventory rejected by transport: %v", err)
+	}
+	if !proto.Equal(got, want) {
+		t.Fatal("discovery inventory changed in transit")
+	}
+}
+
 func setupFixture(t *testing.T) (*MaterializeRequest, *SetupConnector, *Materialization) {
 	t.Helper()
 	return &MaterializeRequest{SourceId: "records", ConnectorId: "file", ConnectionId: "owner", ProfileId: "profile",
@@ -134,10 +171,10 @@ func setupSource() *Source {
 		MaxRangeSeconds: 60, MaxRows: 2}
 }
 
-type legacyAuditFixture struct{ source *Source }
+type legacyAuditFixture struct{ sources []*Source }
 
 func (p *legacyAuditFixture) Describe(context.Context, *DescribeRequest) (*Description, error) {
-	return &Description{Major: Major, Sources: []*Source{p.source}}, nil
+	return &Description{Major: Major, Sources: p.sources}, nil
 }
 
 func (*legacyAuditFixture) Query(context.Context, *QueryRequest, *PageWriter) error {
