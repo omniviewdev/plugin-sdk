@@ -11,6 +11,8 @@ import (
 	"sync"
 
 	"go.uber.org/zap"
+
+	"github.com/omniviewdev/plugin-sdk/internal/settingswire"
 )
 
 var (
@@ -243,6 +245,8 @@ type provider struct {
 	storeMu          sync.RWMutex
 	store            Store
 	overrides        Overrides // replaced whole by CommitOverrides; guarded by storeMu
+	overrideRevisions map[overrideKey]uint64 // live entries only; guarded by storeMu
+	overrideSerial    uint64
 	changeHandlersMu sync.RWMutex
 	changeHandlers   map[string]CategoryChangeFunc
 	notifierOnce     sync.Once
@@ -484,9 +488,13 @@ func (p *provider) commitSettings(
 		setting  Setting
 	}
 	entries := make([]preparedSetting, 0, len(values))
+	legacy := settingswire.IsLegacy(ctx)
 	p.storeMu.RLock()
 	for id := range values {
 		setting, err := p.getSettingLocked(id)
+		if err == nil && legacy && setting.NativeManaged {
+			err = ErrSettingNotFound
+		}
 		if err != nil {
 			p.storeMu.RUnlock()
 			return CommitResult{}, nil, ChangeSet{}, &ValidationError{Err: err}

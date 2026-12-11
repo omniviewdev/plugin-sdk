@@ -238,7 +238,9 @@ type Setting struct {
 	ConnectionOverridable bool `protobuf:"varint,13,opt,name=connection_overridable,json=connectionOverridable,proto3" json:"connection_overridable,omitempty"`
 	// The subsystems that react when this setting changes, such as "connections.discovery". The host acts on the
 	// names it knows and ignores the rest. Unknown to SDKs and hosts before the reactive settings change.
-	Effects       []string `protobuf:"bytes,14,rep,name=effects,proto3" json:"effects,omitempty"`
+	Effects []string `protobuf:"bytes,14,rep,name=effects,proto3" json:"effects,omitempty"`
+	// Generic settings editors must not read or write this setting.
+	NativeManaged bool `protobuf:"varint,15,opt,name=native_managed,json=nativeManaged,proto3" json:"native_managed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -369,6 +371,13 @@ func (x *Setting) GetEffects() []string {
 		return x.Effects
 	}
 	return nil
+}
+
+func (x *Setting) GetNativeManaged() bool {
+	if x != nil {
+		return x.NativeManaged
+	}
+	return false
 }
 
 type SettingOption struct {
@@ -1314,7 +1323,7 @@ const file_proto_v1_settings_settings_proto_rawDesc = "" +
 	"\bsettings\x18\x05 \x03(\v28.omniview.sdk.settings.v1.SettingsCategory.SettingsEntryR\bsettings\x1a^\n" +
 	"\rSettingsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x127\n" +
-	"\x05value\x18\x02 \x01(\v2!.omniview.sdk.settings.v1.SettingR\x05value:\x028\x01\"\x8b\x05\n" +
+	"\x05value\x18\x02 \x01(\v2!.omniview.sdk.settings.v1.SettingR\x05value:\x028\x01\"\xb2\x05\n" +
 	"\aSetting\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12 \n" +
@@ -1330,7 +1339,8 @@ const file_proto_v1_settings_settings_proto_rawDesc = "" +
 	"\x10requires_restart\x18\v \x01(\bR\x0frequiresRestart\x12'\n" +
 	"\x0fpending_restart\x18\f \x01(\bR\x0ependingRestart\x125\n" +
 	"\x16connection_overridable\x18\r \x01(\bR\x15connectionOverridable\x12\x18\n" +
-	"\aeffects\x18\x0e \x03(\tR\aeffectsB\x11\n" +
+	"\aeffects\x18\x0e \x03(\tR\aeffects\x12%\n" +
+	"\x0enative_managed\x18\x0f \x01(\bR\rnativeManagedB\x11\n" +
 	"\x0f_file_selectionB\f\n" +
 	"\n" +
 	"_sensitive\"s\n" +

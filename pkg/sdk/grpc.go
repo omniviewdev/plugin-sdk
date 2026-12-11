@@ -12,6 +12,7 @@ import (
 	"google.golang.org/grpc"
 	grpcMetadata "google.golang.org/grpc/metadata"
 
+	"github.com/omniviewdev/plugin-sdk/internal/auditwire"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils"
@@ -78,6 +79,9 @@ func ClientPluginContextInterceptor(log logging.Logger) grpc.UnaryClientIntercep
 		invoker grpc.UnaryInvoker,
 		opts ...grpc.CallOption,
 	) error {
+		if auditwire.IsMethod(method) {
+			return invoker(ctx, method, req, reply, cc, opts...)
+		}
 		ctx, err := UseClientPluginContext(ctx)
 		if err != nil {
 			if !errors.Is(err, ErrNoPluginContext) {

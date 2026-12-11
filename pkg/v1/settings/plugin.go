@@ -5,9 +5,24 @@ import (
 
 	"github.com/hashicorp/go-plugin"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/metadata"
 
 	settingspb "github.com/omniviewdev/plugin-sdk/proto/v1/settings"
 )
+
+const nativeManagedMetadata = "omniview-settings-native-managed"
+
+func nativeManagedAnnounced(ctx context.Context) bool {
+	values := metadata.ValueFromIncomingContext(ctx, nativeManagedMetadata)
+	return len(values) == 1 && values[0] == "1"
+}
+
+func (c *Client) requestContext(ctx context.Context) context.Context {
+	if !c.allowNativeManaged {
+		return ctx
+	}
+	return metadata.AppendToOutgoingContext(ctx, nativeManagedMetadata, "1")
+}
 
 // SettingsPlugin serves or consumes settings through [plugin.Plugin] gRPC integration.
 type SettingsPlugin struct {
@@ -16,6 +31,12 @@ type SettingsPlugin struct {
 	// Concrete implementation, written in Go. This is only used for plugins
 	// that are written in Go.
 	Impl Provider
+
+	// AllowNativeManaged opts this client into settings reserved for trusted
+	// native configuration. Only set it on a host that protects these fields
+	// from generic settings readers and writers. The flag does not authenticate
+	// a peer; go-plugin handles transport authentication separately.
+	AllowNativeManaged bool
 }
 
 // GRPCServer registers the supplied provider on the plugin-owned gRPC server.
@@ -30,5 +51,5 @@ func (p *SettingsPlugin) GRPCClient(
 	_ *plugin.GRPCBroker,
 	c *grpc.ClientConn,
 ) (any, error) {
-	return &Client{client: settingspb.NewSettingsPluginClient(c)}, nil
+	return &Client{client: settingspb.NewSettingsPluginClient(c), allowNativeManaged: p.AllowNativeManaged}, nil
 }

@@ -413,3 +413,33 @@ func TestPanickingPersistKeepsTableAndReleasesTheWriteLock(t *testing.T) {
 	_, err = p.CommitSettings(ctx, map[string]any{"text": "plugin"}, nil)
 	require.NoError(t, err)
 }
+
+func TestConnectionOverridesFenceExactlyTheApprovedEntries(t *testing.T) {
+	p := newOverridable(t, nil)
+	require.NoError(t, p.SetSetting("text", "global"))
+	require.Empty(t, ConnectionOverrides(p, "owner", "text"), "global settings cannot mint an override")
+	config := Overrides{"owner": {"text": "local", "tags": []string{"one"}}}
+	_, err := p.CommitOverrides(t.Context(), config, nil)
+	require.NoError(t, err)
+	got := ConnectionOverrides(p, "owner", "text", "tags", "count")
+	require.Len(t, got, 2)
+	require.Equal(t, "local", got["text"].Value)
+	revision := got["text"].Revision
+	require.NotZero(t, revision)
+	got["tags"].Value.([]string)[0] = "mutated"
+	require.Equal(t, []string{"one"}, ConnectionOverrides(p, "owner", "tags")["tags"].Value)
+
+	config["other"] = map[string]any{"text": "not owner"}
+	_, err = p.CommitOverrides(t.Context(), config, nil)
+	require.NoError(t, err)
+	require.Equal(t, revision, ConnectionOverrides(p, "owner", "text")["text"].Revision)
+	_, err = p.CommitOverrides(t.Context(), Overrides{}, nil)
+	require.NoError(t, err)
+	require.Empty(t, ConnectionOverrides(p, "owner", "text"))
+	_, err = p.CommitOverrides(t.Context(), config, nil)
+	require.NoError(t, err)
+	value, next, ok := ConnectionOverride(p, "owner", "text")
+	require.True(t, ok)
+	require.Equal(t, "local", value)
+	require.Greater(t, next, revision, "clear and identical regrant must retire the old receipt")
+}

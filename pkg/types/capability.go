@@ -26,6 +26,8 @@ const (
 	CapabilityTools Capability = "tools"
 	// CapabilityCredential enables credential type, issuer, or consumer slot declarations.
 	CapabilityCredential Capability = "credential"
+	// CapabilityAuditEvidence enables finite, typed audit evidence reads.
+	CapabilityAuditEvidence Capability = "audit.evidence"
 	// CapabilityUI enables frontend components without requiring a backend process.
 	CapabilityUI Capability = "ui"
 	// CapabilityVisuals ships declarative visual packs (plugin.yaml visuals.packs).
@@ -37,7 +39,7 @@ const (
 func (c Capability) IsBackend() bool {
 	switch c {
 	case CapabilityResource, CapabilityExec, CapabilityNetworker,
-		CapabilityLog, CapabilityLogV2, CapabilityMetric, CapabilitySettings, CapabilityTools, CapabilityCredential:
+		CapabilityLog, CapabilityLogV2, CapabilityMetric, CapabilitySettings, CapabilityTools, CapabilityCredential, CapabilityAuditEvidence:
 		return true
 	case CapabilityUI, CapabilityVisuals:
 		return false
@@ -63,6 +65,7 @@ func AllCapabilities() []Capability {
 		CapabilitySettings,
 		CapabilityTools,
 		CapabilityCredential,
+		CapabilityAuditEvidence,
 		CapabilityUI,
 		CapabilityVisuals,
 	}
