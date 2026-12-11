@@ -25,6 +25,15 @@ func commitClient(
 	server settingspb.SettingsPluginServer,
 ) (*settings.Client, settingspb.SettingsPluginClient) {
 	t.Helper()
+	conn := settingsWire(t, server)
+	plugin := &settings.SettingsPlugin{}
+	client, err := plugin.GRPCClient(context.Background(), nil, conn)
+	require.NoError(t, err)
+	return client.(*settings.Client), settingspb.NewSettingsPluginClient(conn)
+}
+
+func settingsWire(t *testing.T, server settingspb.SettingsPluginServer) *grpc.ClientConn {
+	t.Helper()
 	listener := bufconn.Listen(1024 * 1024)
 	rpc := grpc.NewServer()
 	settingspb.RegisterSettingsPluginServer(rpc, server)
@@ -46,12 +55,7 @@ func commitClient(
 	)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, conn.Close()) })
-	plugin := &settings.SettingsPlugin{}
-	client, err := plugin.GRPCClient(context.Background(), nil, conn)
-	require.NoError(t, err)
-	typed, ok := client.(*settings.Client)
-	require.True(t, ok)
-	return typed, settingspb.NewSettingsPluginClient(conn)
+	return conn
 }
 
 func TestCommitPersistsBeforePublishAndValidatesOnce(t *testing.T) {

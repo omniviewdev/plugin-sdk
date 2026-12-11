@@ -19,7 +19,8 @@ import (
 // Client forwards settings operations over an existing gRPC connection.
 // Callers own the connection; commits honor caller cancellation and a bounded deadline.
 type Client struct {
-	client settingspb.SettingsPluginClient
+	client             settingspb.SettingsPluginClient
+	allowNativeManaged bool
 }
 
 var _ Provider = (*Client)(nil)
@@ -31,7 +32,7 @@ var ErrOverridesUnsupported = errors.New("plugin does not support per-connection
 
 // ListSettings returns remote metadata, or nil when the RPC fails.
 func (c *Client) ListSettings() map[string]settings.Setting {
-	resp, err := c.client.ListSettings(context.Background(), &emptypb.Empty{})
+	resp, err := c.client.ListSettings(c.requestContext(context.Background()), &emptypb.Empty{})
 	if err != nil {
 		// the receiver never emits an error, so a failure here is transport-level
 		settingsClientLog().Warnw(context.Background(), "settings list failed", "grpc_code", status.Code(err).String())
@@ -48,7 +49,7 @@ func (c *Client) ListSettings() map[string]settings.Setting {
 
 // GetSetting returns remote metadata or the RPC error.
 func (c *Client) GetSetting(id string) (settings.Setting, error) {
-	resp, err := c.client.GetSetting(context.Background(), &settingspb.GetSettingRequest{Id: id})
+	resp, err := c.client.GetSetting(c.requestContext(context.Background()), &settingspb.GetSettingRequest{Id: id})
 	if err != nil {
 		return settings.Setting{}, err
 	}
@@ -58,7 +59,7 @@ func (c *Client) GetSetting(id string) (settings.Setting, error) {
 // GetSettingValue decodes a remote value, returning RPC or conversion errors.
 func (c *Client) GetSettingValue(id string) (any, error) {
 	resp, err := c.client.GetSettingValue(
-		context.Background(),
+		c.requestContext(context.Background()),
 		&settingspb.GetSettingValueRequest{Id: id},
 	)
 	if err != nil {
@@ -82,7 +83,7 @@ func (c *Client) CommitSettings(
 	// The plugin tells its change subscribers nothing for values that are already in effect. A plugin built
 	// before the field existed ignores it and tells them once.
 	encoded.Baseline = settings.IsBaseline(ctx)
-	return commit(ctx, c.client, encoded, decodeValues, persist)
+	return commit(c.requestContext(ctx), c.client, encoded, decodeValues, persist)
 }
 
 // CommitOverrides replaces the plugin's whole per-connection table, persisting like CommitSettings. A plugin that
@@ -97,7 +98,7 @@ func (c *Client) CommitOverrides(
 		return settings.CommitResult{}, err
 	}
 	var failure error // persist's own error, which is never the plugin's Unimplemented answer
-	result, err := commit(ctx, c.client, encoded, decodeOverrides, func(echo settings.Overrides) error {
+	result, err := commit(c.requestContext(ctx), c.client, encoded, decodeOverrides, func(echo settings.Overrides) error {
 		if persist != nil {
 			failure = persist(echo)
 		}
@@ -185,7 +186,7 @@ func (c *Client) ValidateSetting(id string, value any) (settings.ValidationResul
 	const validationTimeout = 10 * time.Second
 	ctx, cancel := context.WithTimeout(context.Background(), validationTimeout)
 	defer cancel()
-	resp, err := c.client.ValidateSetting(ctx, &settingspb.ValidateSettingRequest{Id: id, Value: val})
+	resp, err := c.client.ValidateSetting(c.requestContext(ctx), &settingspb.ValidateSettingRequest{Id: id, Value: val})
 	if err != nil {
 		return settings.ValidationResult{}, err
 	}
