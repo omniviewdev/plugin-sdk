@@ -44,6 +44,9 @@ type Setting struct {
 	PendingRestart bool `json:"pendingRestart"`
 	// ConnectionOverridable lets each connection hold its own value. Read it with ForConnection.
 	ConnectionOverridable bool `json:"connectionOverridable"`
+	// NativeManaged reserves this setting for trusted native configuration.
+	// It stays available to the plugin and does not change Overridable.
+	NativeManaged bool `json:"-"`
 	// Effects names the subsystems that react when this setting changes (see Effect). The host runs the
 	// reaction after the new value is in effect in the plugin; the plugin declares it and writes no code.
 	// A subsystem the receiver does not know is ignored.

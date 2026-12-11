@@ -167,17 +167,19 @@ func ToProtoSetting(s settings.Setting) *settingspb.Setting {
 		// Clamped: the flag never travels for a setting that cannot be overridden.
 		ConnectionOverridable: s.Overridable(),
 		Effects:               effectsToProto(s.Effects),
+		NativeManaged:         s.NativeManaged,
 	}
 }
 
 // FromProtoSetting decodes metadata without restoring executable validators.
 // Invalid values yield a sensitive zero setting; absent sensitivity metadata stays private.
 func FromProtoSetting(s *settingspb.Setting) settings.Setting {
+	invalid := settings.Setting{Sensitive: true, NativeManaged: s.GetNativeManaged()}
 	options := make([]settings.SettingOption, 0, len(s.GetOptions()))
 	for _, o := range s.GetOptions() {
 		value, err := ConvertAnyToInterface(o.GetValue())
 		if err != nil {
-			return settings.Setting{Sensitive: true}
+			return invalid
 		}
 		options = append(options, settings.SettingOption{
 			Label:       o.GetLabel(),
@@ -187,13 +189,13 @@ func FromProtoSetting(s *settingspb.Setting) settings.Setting {
 	}
 	value, err := ConvertAnyToInterface(s.GetValue())
 	if err != nil {
-		return settings.Setting{Sensitive: true}
+		return invalid
 	}
 	var defaultValue any
 	if s.GetDefault() != nil {
 		defaultValue, err = ConvertAnyToInterface(s.GetDefault())
 		if err != nil {
-			return settings.Setting{Sensitive: true}
+			return invalid
 		}
 	}
 	setting := settings.Setting{
@@ -213,6 +215,7 @@ func FromProtoSetting(s *settingspb.Setting) settings.Setting {
 			s.GetType() == settingspb.SettingType_SETTING_TYPE_PASSWORD,
 		ConnectionOverridable: s.GetConnectionOverridable(),
 		Effects:               effectsFromProto(s.GetEffects()),
+		NativeManaged:         s.GetNativeManaged(),
 	}
 	// Whatever the sender says, the flag holds only where ToProtoSetting would send it.
 	setting.ConnectionOverridable = setting.Overridable()

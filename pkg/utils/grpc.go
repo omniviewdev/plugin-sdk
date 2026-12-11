@@ -7,6 +7,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/stats"
 
+	"github.com/omniviewdev/plugin-sdk/internal/auditwire"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/interceptors"
@@ -32,6 +33,9 @@ func StreamingMethodFilter() otelgrpc.Filter {
 		"/Run",
 	}
 	return func(info *stats.RPCTagInfo) bool {
+		if auditwire.IsMethod(info.FullMethodName) {
+			return false
+		}
 		// Both unary and stream credentials own terminal status admission.
 		// Match the exact service, not a method suffix shared by other APIs.
 		full := strings.TrimPrefix(info.FullMethodName, "/")

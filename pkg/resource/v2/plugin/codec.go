@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/protoadapt"
 
+	"github.com/omniviewdev/plugin-sdk/internal/auditwire"
 	"github.com/omniviewdev/plugin-sdk/internal/credentialwire"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -51,6 +52,11 @@ func (c strictCodec) Unmarshal(data mem.BufferSlice, v any) error {
 		p = e.message
 	} else {
 		p, _ = v.(proto.Message)
+	}
+	if p != nil {
+		if limit := auditwire.FrameLimit(p.ProtoReflect().Descriptor()); limit != 0 {
+			return auditwire.Decode(data, p, limit)
+		}
 	}
 	if !wrapped && p != nil && legacyUtilityRequest(p.ProtoReflect().Descriptor()) {
 		return c.fallback.Unmarshal(data, v)

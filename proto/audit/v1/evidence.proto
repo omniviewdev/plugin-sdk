@@ -1,0 +1,276 @@
+syntax = "proto3";
+
+package omniview.sdk.audit.v1;
+
+option go_package = "github.com/omniviewdev/plugin-sdk/proto/audit/v1;auditpb";
+
+import "google/protobuf/timestamp.proto";
+
+// AuditEvidence is the stable, local-only negotiation endpoint. A new query
+// major gets a separate service, not a change to this method's meaning.
+service AuditEvidence {
+  rpc Describe(DescribeRequest) returns (Description);
+}
+
+service AuditEvidenceV1 {
+  rpc Query(QueryRequest) returns (Page);
+}
+
+// Setup is optional, native-only and never part of a Query or a read grant.
+service AuditEvidenceSetupV1 {
+  rpc Materialize(MaterializeRequest) returns (Materialization);
+}
+
+message DescribeRequest {
+  repeated uint32 supported_majors = 1;
+  ProfileSelector profile = 2;
+}
+
+message ProfileSelector {
+  string source_id = 1;
+  string profile_id = 2;
+}
+
+message Description {
+  uint32 major = 1;
+  repeated Source sources = 2;
+  ProfileReceipt profile = 3;
+}
+
+message Source {
+  string id = 1;
+  string label = 2;
+  repeated Mode modes = 3;
+  MatchPrecision resource_match = 4;
+  uint32 max_range_seconds = 5;
+  uint32 max_rows = 6;
+  repeated SetupConnector setup_connectors = 7;
+  string setup_enabled_key = 8;
+}
+
+enum SetupFileKind {
+  SETUP_FILE_UNSPECIFIED = 0;
+  AUDIT_LOG = 1;
+  API_CREDENTIAL = 2;
+}
+
+// Connectors describe how a source is acquired, not which evidence modes it supports.
+message SetupConnector {
+  string id = 1;
+  string label = 2;
+  SetupFileKind file_kind = 3;
+  repeated SetupOverrideSpec override_specs = 4;
+}
+
+enum SetupOverrideKind {
+  SETUP_OVERRIDE_UNSPECIFIED = 0;
+  TOGGLE = 1;
+  TEXT = 2;
+  TEXT_LIST = 3;
+  SELECTED_FILE = 4;
+  SELECTED_PARENT = 5;
+  SELECTED_NAME = 6;
+}
+
+message SetupOverrideSpec {
+  string key = 1;
+  SetupOverrideKind kind = 2;
+}
+
+// The host supplies the admitted scope, the exact owner route and profile,
+// and a path returned by a native file chooser after explicit operator action.
+message MaterializeRequest {
+  string source_id = 1;
+  string connector_id = 2;
+  string connection_id = 3;
+  string profile_id = 4;
+  Scope scope = 5;
+  string file_path = 6;
+}
+
+// A dry-run patch for this connection profile; materialization never writes
+// settings or grants evidence reads. The host derives path settings itself.
+// Do not include tokens, identifiers of credentials in a host credential store,
+// file contents or any settings not declared on the selected connector.
+message Materialization {
+  repeated SetupOverride overrides = 1;
+}
+
+message SetupOverride {
+  string key = 1;
+  oneof value {
+    bool toggle = 2;
+    string text = 3;
+    SetupTextList text_list = 4;
+  }
+}
+
+message SetupTextList {
+  repeated string text_values = 1;
+}
+
+message ProfileReceipt {
+  string source_id = 1;
+  string profile_id = 2;
+  string revision = 3;
+  string label = 4;
+  repeated Mode modes = 5;
+  Scope scope = 6;
+  string actor_realm = 7;
+  MatchPrecision resource_match = 8;
+  uint32 max_range_seconds = 9;
+  uint32 max_rows = 10;
+}
+
+enum Mode {
+  MODE_UNSPECIFIED = 0;
+  RESOURCE = 1;
+  ACTOR_REF = 2;
+  LITERAL_EXACT = 3;
+}
+
+enum MatchPrecision {
+  MATCH_UNSPECIFIED = 0;
+  ADDRESS = 1;
+  INCARNATION = 2;
+}
+
+// Scope is an exact authority, a nonempty allowlist of types, and an explicit
+// allowlist of provider-qualified scope IDs. It has no wildcard semantics.
+message Scope {
+  string authority = 1;
+  repeated string types = 2;
+  repeated string scopes = 3;
+  bool include_unscoped = 4;
+}
+
+message Window {
+  google.protobuf.Timestamp from = 1;
+  google.protobuf.Timestamp to = 2;
+}
+
+message ResourceRef {
+  string provider = 1;
+  string authority = 2;
+  string type = 3;
+  string scope = 4;
+  string id = 5;
+  string incarnation = 6;
+}
+
+enum ActorRole {
+  ROLE_UNSPECIFIED = 0;
+  INITIATING = 1;
+  AUTHENTICATED = 2;
+  EFFECTIVE = 3;
+}
+
+message ActorRef {
+  string realm = 1;
+  string subject = 2;
+  ActorRole role = 3;
+  string label = 4;
+  // Only use a provider-approved exact search value. Never infer it from label.
+  string search_value = 5;
+}
+
+message LiteralSelector {
+  string value = 1;
+  ActorRole role = 2;
+}
+
+message QueryRequest {
+  uint32 major = 1;
+  string source_id = 2;
+  string profile_id = 3;
+  string profile_revision = 4;
+  Scope scope = 5;
+  Window window = 6;
+  uint32 limit = 7;
+  oneof selector {
+    ResourceRef resource = 8;
+    ActorRef actor = 9;
+    LiteralSelector literal = 10;
+  }
+  // Set both only when continuing the same approved immutable search.
+  string snapshot_id = 11;
+  bytes continuation = 12;
+}
+
+enum TimePrecision {
+  TIME_UNSPECIFIED = 0;
+  NANOSECOND = 1;
+  MICROSECOND = 2;
+  MILLISECOND = 3;
+  SECOND = 4;
+}
+
+enum Phase {
+  PHASE_UNSPECIFIED = 0;
+  ATTEMPT = 1;
+  DECISION = 2;
+  COMPLETION = 3;
+  UNCLASSIFIED = 4;
+}
+
+enum Outcome {
+  UNKNOWN = 0;
+  ALLOWED = 1;
+  DENIED = 2;
+  SUCCEEDED = 3;
+  FAILED = 4;
+}
+
+message Locator {
+  string kind = 1;
+  string ref = 2;
+}
+
+message Evidence {
+  string key = 1;
+  google.protobuf.Timestamp time = 2;
+  TimePrecision time_precision = 3;
+  string stage = 4;
+  string action = 5;
+  Phase phase = 6;
+  Outcome outcome = 7;
+  repeated ActorRef actors = 8;
+  ResourceRef target = 9;
+  MatchPrecision match = 10;
+  Locator locator = 11;
+  string correlation_id = 12;
+  // True attests dry-run; false does not attest that a change persisted.
+  bool dry_run = 13;
+  string subresource = 14;
+}
+
+enum GapReason {
+  GAP_REASON_UNKNOWN = 0;
+  RETENTION = 1;
+  SOURCE_FILTER = 2;
+  INCOMPLETE_ARCHIVE = 3;
+  MISSING_MATCH_FIELDS = 4;
+  QUERY_BUDGET = 5;
+}
+
+message Gap {
+  Window window = 1;
+  GapReason reason = 2;
+}
+
+message Coverage {
+  Window requested = 1;
+  repeated Window attested = 2;
+  repeated Gap gaps = 3;
+  google.protobuf.Timestamp watermark = 4;
+}
+
+message Page {
+  string source_id = 1;
+  string profile_id = 2;
+  string profile_revision = 3;
+  string snapshot_id = 4;
+  repeated Evidence rows = 5;
+  bytes continuation = 6;
+  Coverage coverage = 7;
+}

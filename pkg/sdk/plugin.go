@@ -12,6 +12,7 @@ import (
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
 
+	"github.com/omniviewdev/plugin-sdk/internal/auditwire"
 	"github.com/omniviewdev/plugin-sdk/internal/credentialgen"
 	credchannel "github.com/omniviewdev/plugin-sdk/internal/credentialwire/channel"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -242,9 +243,11 @@ func GRPCServerFactory(opts []grpc.ServerOption) *grpc.Server {
 	return GRPCServerFactoryWithLogger(logging.Default(), opts)
 }
 
-// GRPCServerFactoryWithLogger builds a server with resource wire limits and SDK middleware.
+// GRPCServerFactoryWithLogger builds a server with bounded capability transport and SDK middleware.
 func GRPCServerFactoryWithLogger(log logging.Logger, opts []grpc.ServerOption) *grpc.Server {
-	return grpc.NewServer(utils.RegisterServerOpts(append(opts, rp.ServerOptions()...), log)...)
+	opts = append(opts, rp.ServerOptions()...)
+	opts = append(opts, auditwire.ServerOptions()...)
+	return grpc.NewServer(utils.RegisterServerOpts(opts, log)...)
 }
 
 // GRPCDialOptions returns SDK context propagation and tracing options using the default logger.

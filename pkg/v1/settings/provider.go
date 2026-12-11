@@ -15,6 +15,9 @@ type Provider interface {
 
 	// GetSetting returns the setting by ID. This ID should be in the form of a dot separated string
 	// that represents the path to the setting. For example, "appearance.theme"
+	// On the server, GetSetting returns the current value and validator in
+	// the same snapshot as the access flag: legacy RPCs use that snapshot
+	// rather than performing a second value or validation lookup.
 	GetSetting(id string) (settings.Setting, error)
 
 	// GetSettingValue returns the value of the setting by ID

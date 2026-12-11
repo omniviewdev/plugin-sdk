@@ -46,6 +46,8 @@ message Setting {
   // The subsystems that react when this setting changes, such as "connections.discovery". The host acts on the
   // names it knows and ignores the rest. Unknown to SDKs and hosts before the reactive settings change.
   repeated string effects = 14;
+  // Generic settings editors must not read or write this setting.
+  bool native_managed = 15;
 }
 
 message SettingOption {

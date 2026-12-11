@@ -8,6 +8,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/omniviewdev/plugin-sdk/internal/auditwire"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 )
 
@@ -25,6 +26,11 @@ func UnaryPanicRecovery(log logging.Logger) grpc.UnaryServerInterceptor {
 	) (resp any, err error) {
 		defer func() {
 			if r := recover(); r != nil {
+				if auditwire.IsMethod(info.FullMethod) {
+					log.Errorw(ctx, "audit provider panic recovered", "method", info.FullMethod)
+					err = status.Error(codes.Internal, "audit evidence is unavailable")
+					return
+				}
 				stack := debug.Stack()
 				log.Errorw(ctx, "panic recovered in unary rpc",
 					"method", info.FullMethod,

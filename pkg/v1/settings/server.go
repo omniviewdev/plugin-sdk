@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
 	"github.com/omniviewdev/plugin-sdk/internal/obs"
+	"github.com/omniviewdev/plugin-sdk/internal/settingswire"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils"
 
@@ -26,14 +28,17 @@ type SettingsPluginServer struct {
 
 // ListSettings serializes provider metadata into a new response map.
 func (s *SettingsPluginServer) ListSettings(
-	_ context.Context,
+	ctx context.Context,
 	_ *emptypb.Empty,
 ) (*settingspb.ListSettingsResponse, error) {
 	resp := s.Impl.ListSettings()
 
 	settings := make(map[string]*settingspb.Setting)
-	for k := range resp {
-		settings[k] = ToProtoSetting(resp[k])
+	allowNative := nativeManagedAnnounced(ctx)
+	for id, setting := range resp {
+		if allowNative || !setting.NativeManaged {
+			settings[id] = ToProtoSetting(setting)
+		}
 	}
 
 	return &settingspb.ListSettingsResponse{
@@ -41,27 +46,42 @@ func (s *SettingsPluginServer) ListSettings(
 	}, nil
 }
 
-// GetSetting returns metadata or an Internal status when the provider fails.
+// GetSetting returns metadata for a setting the caller can see.
 func (s *SettingsPluginServer) GetSetting(
-	_ context.Context,
+	ctx context.Context,
 	in *settingspb.GetSettingRequest,
 ) (*settingspb.Setting, error) {
-	resp, err := s.Impl.GetSetting(in.GetId())
+	resp, err := s.visibleSetting(in.GetId(), nativeManagedAnnounced(ctx))
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "failed to get setting: %s", err.Error())
+		return nil, settingReadError("setting", err)
 	}
 
 	return ToProtoSetting(resp), nil
 }
 
-// GetSettingValue encodes the provider value or reports an Internal status.
+func (s *SettingsPluginServer) visibleSetting(id string, allowNative bool) (settings.Setting, error) {
+	setting, err := s.Impl.GetSetting(id)
+	if err == nil && setting.NativeManaged && !allowNative {
+		return settings.Setting{}, settings.ErrSettingNotFound
+	}
+	return setting, err
+}
+
+func settingReadError(subject string, err error) error {
+	if errors.Is(err, settings.ErrSettingNotFound) {
+		return status.Error(codes.NotFound, settings.ErrSettingNotFound.Error())
+	}
+	return status.Errorf(codes.Internal, "failed to get %s: %s", subject, err)
+}
+
+// GetSettingValue encodes the value of a setting the caller can see.
 func (s *SettingsPluginServer) GetSettingValue(
-	_ context.Context,
+	ctx context.Context,
 	in *settingspb.GetSettingValueRequest,
 ) (*settingspb.GetSettingValueResponse, error) {
-	resp, err := s.Impl.GetSettingValue(in.GetId())
+	resp, err := s.settingValue(in.GetId(), nativeManagedAnnounced(ctx))
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "failed to get setting value: %s", err.Error())
+		return nil, settingReadError("setting value", err)
 	}
 
 	value, err := ConvertInterfaceToAny(resp)
@@ -78,6 +98,14 @@ func (s *SettingsPluginServer) GetSettingValue(
 	}, nil
 }
 
+func (s *SettingsPluginServer) settingValue(id string, allowNative bool) (any, error) {
+	if allowNative {
+		return s.Impl.GetSettingValue(id)
+	}
+	setting, err := s.visibleSetting(id, false)
+	return setting.Value, err
+}
+
 // CommitSettings keeps validation, persistence and publication in one provider transaction.
 func (s *SettingsPluginServer) CommitSettings(stream settingspb.SettingsPlugin_CommitSettingsServer) (commitErr error) {
 	ctx, obsStream := utils.BeginStream(stream.Context(), logging.Default().Named("settings.plugin.server"), "settings", "commit_settings")
@@ -87,24 +115,38 @@ func (s *SettingsPluginServer) CommitSettings(stream settingspb.SettingsPlugin_C
 		obsStream.OpenFailed(ctx, err)
 		return err
 	}
-	if request.GetProposal() == nil {
+	proposal := request.GetProposal()
+	if proposal == nil {
 		obsStream.OpenFailed(ctx, status.Error(codes.InvalidArgument, "settings proposal required"))
 		return status.Error(codes.InvalidArgument, "settings proposal required")
 	}
-	values, err := decodeValues(request.GetProposal())
-	if err != nil {
-		obsStream.OpenFailed(ctx, err)
-		return status.Error(codes.InvalidArgument, "invalid settings proposal")
+	commitCtx := stream.Context()
+	if !nativeManagedAnnounced(commitCtx) {
+		commitCtx = settingswire.WithLegacy(commitCtx)
+		for id := range proposal.GetValues() {
+			if _, err := s.visibleSetting(id, false); errors.Is(err, settings.ErrSettingNotFound) {
+				obsStream.OpenFailed(ctx, err)
+				return rejection(err, &settings.ValidationError{Err: err})
+			}
+		}
+	}
+	table := proposal.GetOverrides()
+	var values map[string]any
+	if table == nil {
+		values, err = decodeValues(proposal)
+		if err != nil {
+			obsStream.OpenFailed(ctx, err)
+			return status.Error(codes.InvalidArgument, "invalid settings proposal")
+		}
 	}
 	obsStream.OpenDone()
 	countKey, count := "value_count", len(values)
 	var result settings.CommitResult
-	if table := request.GetProposal().GetOverrides(); table != nil {
+	if table != nil {
 		countKey, count = "connection_count", len(table.GetConnections())
-		result, err = s.commitOverrides(stream, request.GetProposal())
+		result, err = s.commitOverrides(commitCtx, stream, proposal)
 	} else {
-		commitCtx := stream.Context()
-		if request.GetProposal().GetBaseline() {
+		if proposal.GetBaseline() {
 			commitCtx = settings.WithBaseline(commitCtx)
 		}
 		result, err = s.Impl.CommitSettings(commitCtx, values, exchange(stream, encodeValues))
@@ -160,20 +202,30 @@ type OverridesCommitter interface {
 
 // commitOverrides replaces the whole per-connection table, through the same exchange as a plugin-level commit.
 func (s *SettingsPluginServer) commitOverrides(
-	stream settingspb.SettingsPlugin_CommitSettingsServer, proposal *settingspb.SettingsValues,
+	ctx context.Context, stream settingspb.SettingsPlugin_CommitSettingsServer, proposal *settingspb.SettingsValues,
 ) (settings.CommitResult, error) {
 	committer, ok := s.Impl.(OverridesCommitter)
 	if !ok {
 		return settings.CommitResult{}, ErrOverridesUnsupported
 	}
-	table, err := decodeOverrides(proposal)
-	if err == nil && len(proposal.GetValues()) != 0 {
-		err = errors.New("proposal holds both values and overrides")
+	if len(proposal.GetValues()) != 0 {
+		return settings.CommitResult{}, &settings.ValidationError{Err: errors.New("proposal holds both values and overrides")}
 	}
+	if settingswire.IsLegacy(ctx) {
+		// An old host only sends fields in its visible schema. An ordinary-only
+		// proposal can still discard native rows stored by the host, even before
+		// this plugin process has loaded any overrides.
+		for _, setting := range s.Impl.ListSettings() {
+			if setting.NativeManaged {
+				return settings.CommitResult{}, settingswire.ErrNativeOverrides
+			}
+		}
+	}
+	table, err := decodeOverrides(proposal)
 	if err != nil {
 		return settings.CommitResult{}, &settings.ValidationError{Err: err}
 	}
-	return committer.CommitOverrides(stream.Context(), table, exchange(stream, encodeOverrides))
+	return committer.CommitOverrides(ctx, table, exchange(stream, encodeOverrides))
 }
 
 // exchange sends the normalized changes to the host as the prepared reply and waits for its acknowledgement
@@ -208,14 +260,29 @@ func exchange[T any](
 
 // ValidateSetting executes registered callbacks in the plugin, without mutating values.
 func (s *SettingsPluginServer) ValidateSetting(
-	_ context.Context,
+	ctx context.Context,
 	in *settingspb.ValidateSettingRequest,
 ) (*settingspb.ValidateSettingResponse, error) {
+	id := in.GetId()
+	var checked settings.Setting
+	allowNative := nativeManagedAnnounced(ctx)
+	if !allowNative {
+		var err error
+		checked, err = s.visibleSetting(id, false)
+		if err != nil {
+			return nil, status.Error(codes.NotFound, "setting validation unavailable")
+		}
+	}
 	value, err := ConvertAnyToInterface(in.GetValue())
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, "invalid validation input")
 	}
-	result, err := s.Impl.ValidateSetting(in.GetId(), value)
+	var result settings.ValidationResult
+	if allowNative {
+		result, err = s.Impl.ValidateSetting(id, value)
+	} else {
+		result = checked.Validation(value)
+	}
 	if err != nil {
 		return nil, status.Error(codes.NotFound, "setting validation unavailable")
 	}

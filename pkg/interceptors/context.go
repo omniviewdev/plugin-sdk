@@ -8,6 +8,7 @@ import (
 	"github.com/grpc-ecosystem/go-grpc-middleware/v2/metadata"
 	"google.golang.org/grpc"
 
+	"github.com/omniviewdev/plugin-sdk/internal/auditwire"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -63,9 +64,12 @@ func UnaryPluginContext() grpc.UnaryServerInterceptor {
 	return func(
 		ctx context.Context,
 		req any,
-		_ *grpc.UnaryServerInfo,
+		info *grpc.UnaryServerInfo,
 		handler grpc.UnaryHandler,
 	) (any, error) {
+		if auditwire.IsMethod(info.FullMethod) {
+			return handler(ctx, req)
+		}
 		ctx, err := useServerPluginContext(ctx)
 		if err != nil {
 			logging.Default().Error(ctx, "failed to extract plugin context", logging.Error(err))

@@ -24,14 +24,14 @@ const v026Wire = "0a106e6f64655f7368656c6c5f696d61676512104e6f6465207368656c6c20
 	"2e676f6f676c65617069732e636f6d2f676f6f676c652e70726f746f6275662e427974657356616c756512120a102262" +
 	"757379626f783a312e33372e302248015000"
 
-// v026Message is the Setting message as v0.26.0 declares it: the current one without field 13.
-func v026Message(t *testing.T) *dynamicpb.Message {
+// previousSettingMessage is the Setting as a peer that only knows fields through lastField reads it.
+func previousSettingMessage(t *testing.T, lastField int32) *dynamicpb.Message {
 	t.Helper()
 	file := protodesc.ToFileDescriptorProto(settingspb.File_proto_v1_settings_settings_proto)
 	for _, message := range file.GetMessageType() {
 		if message.GetName() == "Setting" {
 			message.Field = slices.DeleteFunc(message.GetField(), func(f *descriptorpb.FieldDescriptorProto) bool {
-				return f.GetNumber() == 13
+				return f.GetNumber() > lastField
 			})
 		}
 	}
@@ -55,12 +55,38 @@ func TestConnectionOverridableWireIsCompatibleWithV026(t *testing.T) {
 	flagged, err := proto.Marshal(ToProtoSetting(setting))
 	require.NoError(t, err)
 	assert.Equal(t, append(slices.Clone(old), 0x68, 0x01), flagged, "field 13 is the only addition")
-	message := v026Message(t)
+	message := previousSettingMessage(t, 12)
 	require.NoError(t, proto.Unmarshal(flagged, message))
 	fields := message.Descriptor().Fields()
 	assert.Equal(t, "node_shell_image", message.Get(fields.ByName("id")).String())
 	assert.True(t, message.Get(fields.ByName("dev_only")).Bool())
 	assert.Equal(t, []byte{0x68, 0x01}, []byte(message.GetUnknown()), "v0.26.0 keeps field 13 unread")
+}
+
+func TestNativeManagedSettingsWirePreservesOverridableAndLegacyPeers(t *testing.T) {
+	ordinary := pkgsettings.Setting{ID: "picker_value", Default: "fixture", ConnectionOverridable: true}
+	legacy, err := proto.Marshal(ToProtoSetting(ordinary))
+	require.NoError(t, err)
+	var received settingspb.Setting
+	require.NoError(t, proto.Unmarshal(legacy, &received))
+	assert.False(t, FromProtoSetting(&received).NativeManaged)
+
+	ordinary.NativeManaged = true
+	flagged, err := proto.Marshal(ToProtoSetting(ordinary))
+	require.NoError(t, err)
+	assert.Equal(t, append(slices.Clone(legacy), 0x78, 0x01), flagged)
+	require.NoError(t, proto.Unmarshal(flagged, &received))
+	native := FromProtoSetting(&received)
+	assert.True(t, native.NativeManaged)
+	assert.True(t, native.Overridable(), "trusted connection transactions must still work")
+	assert.Equal(t, ordinary.Default, native.Default)
+
+	previous := previousSettingMessage(t, 14)
+	require.NoError(t, proto.Unmarshal(flagged, previous))
+	fields := previous.Descriptor().Fields()
+	assert.Equal(t, ordinary.ID, previous.Get(fields.ByName("id")).String())
+	assert.True(t, previous.Get(fields.ByName("connection_overridable")).Bool())
+	assert.Equal(t, []byte{0x78, 0x01}, []byte(previous.GetUnknown()))
 }
 
 func TestToProtoSettingClampsConnectionOverridable(t *testing.T) {

@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/omniviewdev/plugin-sdk/internal/settingswire"
 )
 
 // A table is bounded, so that a host cannot make the plugin hold or validate more than this.
@@ -70,6 +73,71 @@ func ForConnection(p Provider, connectionID string) Reader {
 	return p
 }
 
+// ConnectionOverride returns a detached normalized explicit override and
+// its process-local revision. Defaults and plugin-wide values never qualify.
+// Revisions are stable across unrelated commits; removing and re-adding an
+// entry gets a new revision even when the re-added value is identical.
+func ConnectionOverride(p Provider, connectionID, id string) (value any, revision uint64, ok bool) {
+	if p, ok := p.(interface {
+		ConnectionOverride(string, string) (any, uint64, bool)
+	}); ok {
+		return p.ConnectionOverride(connectionID, id)
+	}
+	return nil, 0, false
+}
+
+type overrideKey struct{ connection, setting string }
+
+func (p *provider) ConnectionOverride(connectionID, id string) (any, uint64, bool) {
+	p.storeMu.RLock()
+	value, ok := p.overrides[connectionID][id]
+	revision := p.overrideRevisions[overrideKey{connectionID, id}]
+	p.storeMu.RUnlock()
+	if !ok {
+		return nil, 0, false
+	}
+	// Published tables are immutable. Detach outside the lock.
+	return detach(value), revision, true
+}
+
+// OverrideValue is a detached explicit value and its process-local revision.
+type OverrideValue struct {
+	Value    any
+	Revision uint64
+}
+
+// ConnectionOverrides snapshots only the requested explicit values from a
+// single committed table. Absent keys are omitted, not inherited.
+func ConnectionOverrides(p Provider, connectionID string, ids ...string) map[string]OverrideValue {
+	if p, ok := p.(interface {
+		ConnectionOverrides(string, ...string) map[string]OverrideValue
+	}); ok {
+		return p.ConnectionOverrides(connectionID, ids...)
+	}
+	return nil
+}
+
+func (p *provider) ConnectionOverrides(connectionID string, ids ...string) map[string]OverrideValue {
+	var result map[string]OverrideValue
+	p.storeMu.RLock()
+	values := p.overrides[connectionID]
+	for _, id := range ids {
+		if value, ok := values[id]; ok {
+			if result == nil {
+				result = make(map[string]OverrideValue, min(len(ids), len(values)))
+			}
+			result[id] = OverrideValue{Value: value, Revision: p.overrideRevisions[overrideKey{connectionID, id}]}
+		}
+	}
+	p.storeMu.RUnlock()
+	// The table remains immutable; detach values without holding the lock.
+	for id, entry := range result {
+		entry.Value = detach(entry.Value)
+		result[id] = entry
+	}
+	return result
+}
+
 type view struct {
 	p  *provider
 	id string
@@ -112,6 +180,9 @@ func (p *provider) CommitOverrides(
 		return CommitResult{}, err
 	}
 	defer p.writeMu.Unlock()
+	if settingswire.IsLegacy(ctx) && p.declaresNativeManaged() {
+		return CommitResult{}, settingswire.ErrNativeOverrides
+	}
 	normalized, err := p.normalizeOverrides(table)
 	if err != nil {
 		return CommitResult{}, err
@@ -124,9 +195,42 @@ func (p *provider) CommitOverrides(
 		return CommitResult{}, err
 	}
 	p.storeMu.Lock()
+	for key := range p.overrideRevisions {
+		if _, kept := normalized[key.connection][key.setting]; !kept {
+			delete(p.overrideRevisions, key)
+		}
+	}
+	for connection, values := range normalized {
+		for id, value := range values {
+			old, had := p.overrides[connection][id]
+			if had && reflect.DeepEqual(old, value) {
+				continue
+			}
+			if p.overrideRevisions == nil {
+				p.overrideRevisions = make(map[overrideKey]uint64)
+			}
+			p.overrideSerial++
+			p.overrideRevisions[overrideKey{connection, id}] = p.overrideSerial
+		}
+	}
 	p.overrides = normalized
 	p.storeMu.Unlock()
 	return CommitResult{Committed: true, Applied: true}, nil
+}
+
+// declaresNativeManaged is checked while holding writeMu, so a re-registration
+// cannot introduce a native field after the wire adapter checks the schema.
+func (p *provider) declaresNativeManaged() bool {
+	p.storeMu.RLock()
+	defer p.storeMu.RUnlock()
+	for _, category := range p.store {
+		for _, setting := range category.Settings {
+			if setting.NativeManaged {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // normalizeOverrides validates outside storeMu, so validators may read the provider, and returns a detached
