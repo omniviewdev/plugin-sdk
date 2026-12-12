@@ -80,8 +80,7 @@ func utilityPackage(d protoreflect.MessageDescriptor) bool {
 	case "omniview.sdk.exec.v1",
 		"omniview.sdk.logs.v1",
 		"omniview.sdk.metric.v1",
-		"omniview.sdk.networker.v1",
-		"com.omniview.pluginsdk":
+		"omniview.sdk.networker.v1":
 		return true
 	}
 	return false
