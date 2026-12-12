@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://omniview.dev/schema/theme/lint/v1.json",
+  "title": "Omniview theme lint result",
+  "description": "Exit status 0 means no error findings. Status 1 means at least one error finding. Status 2 or 5 means lint could not produce a report.",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": ["findings"],
+      "additionalProperties": false,
+      "properties": {
+        "findings": { "type": "array", "items": { "$ref": "#/$defs/finding" } }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["error"],
+      "additionalProperties": false,
+      "properties": {
+        "error": {
+          "type": "object",
+          "required": ["code", "message"],
+          "additionalProperties": false,
+          "properties": {
+            "code": { "enum": ["usage", "theme_lint_failed"] },
+            "message": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "finding": {
+      "type": "object",
+      "required": ["file", "severity", "rule", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "file": { "type": "string" },
+        "variant": { "type": "string", "minLength": 1 },
+        "role": { "type": "string", "minLength": 1 },
+        "severity": { "enum": ["error", "warning", "info"] },
+        "rule": { "type": "string", "minLength": 1 },
+        "message": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

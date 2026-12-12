@@ -4,6 +4,8 @@
 
 A Go backend plugin is an executable with metadata and one or more registered capabilities. Register capabilities before calling `Serve`. This guide covers backend authoring; frontend bundles and UI-component loading belong to the host integration.
 
+A [theme-only plugin](themes.md) is different: declare `themes` and list its JSON family files in `plugin.yaml`. It has no process, no `Serve` call, and no UI bundle. A host must support theme packs to install it.
+
 ## The three pieces
 
 | Piece | What you write | SDK entrypoint |

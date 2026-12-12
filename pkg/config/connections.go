@@ -67,8 +67,11 @@ func validateConnectionLists(operations, patterns []string) error {
 	return nil
 }
 
-// Validate checks connection declarations only; absent declarations remain valid.
+// Validate checks theme, plugin role, and connection declarations.
 func (m PluginMeta) Validate() error {
+	if err := m.validateThemeDeclarations(); err != nil {
+		return err
+	}
 	if m.Exports != nil && m.Exports.Connections != nil {
 		if err := validateConnectionLists(m.Exports.Connections.Operations, m.Exports.Connections.ResourceTypes); err != nil {
 			return err
