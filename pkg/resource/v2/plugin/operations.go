@@ -8,6 +8,7 @@ import (
 
 	"google.golang.org/grpc"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -94,7 +95,7 @@ type operation struct {
 func (r *operationRegistry) start(
 	parent context.Context,
 	id string,
-	descriptor *resourcev2.ActionDescriptor,
+	descriptor *sdkaction.Descriptor,
 ) (*operation, error) {
 	ctx, cancel := context.WithCancelCause(parent)
 	ctx, stop := context.WithDeadlineCause(ctx, time.Now().Add(actionDeadline(descriptor)), errDeadline)
@@ -128,7 +129,7 @@ func (o *operation) end() error {
 
 // actionDeadline is how long the action of descriptor may run: its deadlineSeconds,
 // else 600 s. descriptor is nil when the provider does not describe its actions.
-func actionDeadline(descriptor *resourcev2.ActionDescriptor) time.Duration {
+func actionDeadline(descriptor *sdkaction.Descriptor) time.Duration {
 	if descriptor == nil || descriptor.DeadlineSeconds == 0 {
 		return defaultActionDeadline
 	}

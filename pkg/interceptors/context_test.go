@@ -33,7 +33,6 @@ func TestConnectionDataRoundTrip(t *testing.T) {
 		mdKeyRequesterID, "user-1",
 		mdKeyConnectionID, "conn-1",
 		mdKeyConnectionData, string(encoded),
-		mdKeyProtocolVersion, "2",
 	)
 
 	ctx, err = useServerPluginContext(ctx)
@@ -135,7 +134,6 @@ func TestUnaryPluginContext_ValidMetadata(t *testing.T) {
 	ctx := ctxWithMD(
 		mdKeyRequestID, "req-123",
 		mdKeyRequesterID, "user-456",
-		mdKeyProtocolVersion, "2",
 	)
 
 	var captured *types.PluginContext

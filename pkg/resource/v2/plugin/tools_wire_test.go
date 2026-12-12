@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"strings"
 	"testing"
 
 	"google.golang.org/grpc/encoding"
@@ -10,20 +11,22 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/omniviewdev/plugin-sdk/internal/credentialwire"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	activitypb "github.com/omniviewdev/plugin-sdk/proto/v1/activity"
 	credentialpb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
 	hostpb "github.com/omniviewdev/plugin-sdk/proto/v1/hostconnections"
 	toolspb "github.com/omniviewdev/plugin-sdk/proto/v1/tools"
 )
 
-func TestToolsV2RawWireAdmission(t *testing.T) {
+func TestToolsV3RawWireAdmission(t *testing.T) {
 	call := (&toolspb.CallToolRequest{}).ProtoReflect().Descriptor()
-	annotations := (&toolspb.ToolAnnotations{}).ProtoReflect().Descriptor()
-	if call.ParentFile().Package() != "omniview.sdk.tools.v2" {
-		t.Fatal("tools namespace is not v2")
+	response := (&toolspb.CallToolResponse{}).ProtoReflect().Descriptor()
+	if call.ParentFile().Package() != "omniview.sdk.tools.v3" {
+		t.Fatal("tools namespace is not v3")
 	}
 	version := protowire.AppendTag(nil, 4, protowire.VarintType)
-	version = protowire.AppendVarint(version, 2)
+	version = protowire.AppendVarint(version, 3)
+	digest := bytesField(6, []byte(strings.Repeat("a", 64)))
 	route := protowire.AppendTag(nil, 1, protowire.BytesType)
 	route = protowire.AppendString(route, "connection")
 	duplicateRoute := append(append([]byte{}, route...), route...)
@@ -31,8 +34,8 @@ func TestToolsV2RawWireAdmission(t *testing.T) {
 	nested = protowire.AppendBytes(nested, duplicateRoute)
 	unknown := protowire.AppendTag(nil, 100, protowire.VarintType)
 	unknown = protowire.AppendVarint(unknown, 0)
-	invalidBool := protowire.AppendTag(nil, 1, protowire.VarintType)
-	duplicateBool := protowire.AppendTag(nil, 1, protowire.VarintType)
+	invalidBool := protowire.AppendTag(nil, 3, protowire.VarintType)
+	duplicateBool := protowire.AppendTag(nil, 3, protowire.VarintType)
 	duplicateBool = protowire.AppendVarint(duplicateBool, 0)
 	duplicateBool = append(duplicateBool, duplicateBool...)
 	invalidBool = protowire.AppendVarint(invalidBool, 2)
@@ -40,25 +43,57 @@ func TestToolsV2RawWireAdmission(t *testing.T) {
 		name       string
 		data       []byte
 		descriptor protoreflect.MessageDescriptor
+		code       string
 	}{
-		{"duplicate version", append(append([]byte{}, version...), version...), call},
-		{"duplicate route", nested, call},
-		{"unknown field", unknown, call},
-		{"invalid annotation bool", invalidBool, annotations},
-		{"duplicate annotation bool", duplicateBool, annotations},
+		{"duplicate version", append(append([]byte{}, version...), version...), call, "INVALID_REQUEST"},
+		{"duplicate route", nested, call, "INVALID_REQUEST"},
+		{"duplicate descriptor digest", append(append([]byte{}, digest...), digest...), call, "INVALID_REQUEST"},
+		{"invalid descriptor digest UTF-8", bytesField(6, []byte{255}), call, "INVALID_REQUEST"},
+		{"unknown field", unknown, call, "UNSUPPORTED"},
+		{"invalid response bool", invalidBool, response, "INVALID_REQUEST"},
+		{"duplicate response bool", duplicateBool, response, "INVALID_REQUEST"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := ValidateWire(tc.data, tc.descriptor); err == nil {
-				t.Fatal("accepted malformed tools message")
+			if err := ValidateWire(tc.data, tc.descriptor); resourcev2.ErrorCode(err) != tc.code {
+				t.Fatalf("tools wire admission = %v, want %s", err, tc.code)
 			}
 		})
 	}
+	if err := ValidateWire(digest, call); err != nil {
+		t.Fatal(err)
+	}
 	for _, value := range []uint64{0, 1} {
-		data := protowire.AppendTag(nil, 1, protowire.VarintType)
+		data := protowire.AppendTag(nil, 3, protowire.VarintType)
 		data = protowire.AppendVarint(data, value)
-		if err := ValidateWire(data, annotations); err != nil {
+		if err := ValidateWire(data, response); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestToolsCatalogEntryLimitBeforeDecode(t *testing.T) {
+	entry := bytesField(1, nil)
+	overLimit := toolspb.MaxCatalogDescriptors + 1
+	frame := make([]byte, 0, 2+overLimit*len(entry))
+	frame = protowire.AppendVarint(protowire.AppendTag(frame, 2, protowire.VarintType), 3)
+	for range overLimit {
+		frame = append(frame, entry...)
+	}
+
+	var out toolspb.ListToolsResponse
+	if err := ValidateWire(frame[:len(frame)-len(entry)], out.ProtoReflect().Descriptor()); err != nil {
+		t.Fatalf("catalog with exactly %d entries rejected: %v", toolspb.MaxCatalogDescriptors, err)
+	}
+	envelope := NewTransportEnvelope(&out, false)
+	err := encoding.GetCodecV2("proto").Unmarshal(mem.BufferSlice{mem.SliceBuffer(frame)}, envelope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := envelope.AdmissionError(); resourcev2.ErrorCode(err) != "RESOURCE_LIMIT" {
+		t.Fatalf("catalog with %d entries: got %v, want RESOURCE_LIMIT", overLimit, err)
+	}
+	if len(out.GetDescriptorsJson()) != 0 || out.GetContractVersion() != 0 {
+		t.Fatal("over-budget catalog reached protobuf decoding")
 	}
 }
 
@@ -72,7 +107,7 @@ func TestCredentialAdmissionLeavesSiblingLanesUnchanged(t *testing.T) {
 		data   []byte
 		ok     bool
 	}{
-		{"tools version stays independent", &toolspb.ListToolsRequest{}, []byte{8, 2}, true},
+		{"tools version stays independent", &toolspb.ListToolsRequest{}, []byte{8, 3}, true},
 		{"tools still rejects unknown", &toolspb.ListToolsRequest{}, unknown, false},
 		{"host callback still rejects unknown", &hostpb.CallRequest{}, unknown, false},
 		{"host callback needs no credential version", &hostpb.CallRequest{}, nil, true},

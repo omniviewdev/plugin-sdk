@@ -10,6 +10,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -136,8 +137,8 @@ func (*unknownActionCodeServer) Call(
 	context.Context,
 	*resourcepb.AncillaryRequest,
 ) (*resourcepb.AncillaryResponse, error) {
-	return presentationJSON(
-		[]resourcev2.ActionDescriptor{{ID: "test", Scope: resourcev2.ActionScopeInstance, Streaming: true}},
+	return encodePresentationJSON(
+		[]sdkaction.Descriptor{{ID: "test", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead, Streaming: true}},
 	)
 }
 
@@ -155,7 +156,7 @@ func TestUnknownActionErrorCodeRejectedBeforeDelivery(t *testing.T) {
 	s := grpc.NewServer()
 	resourcepb.RegisterResourceProviderServer(s, &actionCatalogServer{})
 	resourcepb.RegisterResourceAncillaryServer(s, &unknownActionCodeServer{})
-	out := make(chan resourcev2.ActionEvent, 2)
+	out := make(chan sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation], 2)
 	client := NewClient(pipe(t, s))
 	ctx := acceptedCatalogContext(context.Background(), t, client, actionInput().Route)
 	err := client.StreamAction(ctx, actionInput(), out)

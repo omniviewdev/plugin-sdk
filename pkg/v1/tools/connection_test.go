@@ -14,6 +14,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
@@ -56,7 +57,7 @@ func toolRegistry(t *testing.T, destroy func(context.Context, *string) error) *r
 func TestToolNativeAdmission(t *testing.T) {
 	controller := toolRegistry(t, nil)
 	calls := 0
-	tool := validTool("scoped", ScopeConnection)
+	tool := validTool("scoped", sdkaction.ScopeConnection, sdkaction.EffectRead)
 	tool.Handler = func(pc *types.PluginContext, _ json.RawMessage) (*Result, error) {
 		calls++
 		require.Equal(t, "configured", pc.Connection.Data["endpoint"])
@@ -70,10 +71,15 @@ func TestToolNativeAdmission(t *testing.T) {
 		)
 		return TextResult("native"), err
 	}
-	manager, err := NewManager(logging.NewNop(), PluginOpts{Tools: []Tool{tool, validTool("plain", ScopePlugin)}})
+	plain := validTool("plain", sdkaction.ScopePlugin, sdkaction.EffectRead)
+	manager, err := NewManager(logging.NewNop(), PluginOpts{Tools: []Tool{tool, plain}})
 	require.NoError(t, err)
 	(&Plugin{Impl: manager}).BindConnectionContextProvider(controller)
 	client := newWireClient(t, manager)
+	digests := map[string]string{
+		tool.ID:  toolDigest(t, tool.Descriptor),
+		plain.ID: toolDigest(t, plain.Descriptor),
+	}
 	for _, wire := range []bool{false, true} {
 		call := manager.CallTool
 		if wire {
@@ -99,6 +105,7 @@ func TestToolNativeAdmission(t *testing.T) {
 			t.Run(tc.name+map[bool]string{false: "/direct", true: "/grpc"}[wire], func(t *testing.T) {
 				before := calls
 				tc.input.Arguments = json.RawMessage(`{}`)
+				tc.input.ExpectedDescriptorDigest = digests[tc.input.Name]
 				pc := types.NewPluginContextWithConnection(context.Background(), "tools-test", nil, nil, tc.connection)
 				result, callErr := call(pc, tc.input)
 				if tc.ok {
@@ -117,36 +124,33 @@ func TestToolNativeAdmission(t *testing.T) {
 	_, err = client.client.CallTool(
 		context.Background(),
 		&toolspb.CallToolRequest{
-			ContractVersion: ContractVersion,
-			Arguments:       []byte(`{}`),
-			Name:            "scoped",
-			Route:           &resourcepb.AccessRoute{},
+			ContractVersion:          ContractVersion,
+			Arguments:                []byte(`{}`),
+			Name:                     tool.ID,
+			Route:                    &resourcepb.AccessRoute{},
+			ExpectedDescriptorDigest: digests[tool.ID],
 		},
 	)
 	require.Error(t, err)
 	_, err = client.client.CallTool(
 		metadata.NewOutgoingContext(context.Background(), metadata.Pairs("omniview-connection-id", "")),
 		&toolspb.CallToolRequest{
-			ContractVersion: ContractVersion,
-			Arguments:       []byte(`{}`),
-			Name:            "scoped",
-			Route:           &resourcepb.AccessRoute{Connection: "conn-1"},
+			ContractVersion:          ContractVersion,
+			Arguments:                []byte(`{}`),
+			Name:                     tool.ID,
+			Route:                    &resourcepb.AccessRoute{Connection: "conn-1"},
+			ExpectedDescriptorDigest: digests[tool.ID],
 		},
 	)
 	require.Error(t, err)
-	unbound, err := NewManager(logging.NewNop(), PluginOpts{Tools: []Tool{tool, validTool("plain", ScopePlugin)}})
+	unbound, err := NewManager(logging.NewNop(), PluginOpts{Tools: []Tool{tool, plain}})
 	require.NoError(t, err)
-	result, err := unbound.CallTool(
-		nil,
-		CallInput{
-			Name:      "scoped",
-			Arguments: json.RawMessage(`{}`),
-			Route:     &resourcev2.AccessRoute{Connection: "conn-1"},
-		},
-	)
+	input := toolCall(t, tool.Descriptor, `{}`)
+	input.Route = &resourcev2.AccessRoute{Connection: "conn-1"}
+	result, err := unbound.CallTool(nil, input)
 	require.Error(t, err)
 	require.Nil(t, result)
-	_, err = unbound.CallTool(nil, CallInput{Name: "plain", Arguments: json.RawMessage(`{}`)})
+	_, err = unbound.CallTool(nil, toolCall(t, plain.Descriptor, `{}`))
 	require.NoError(t, err)
 }
 
@@ -158,7 +162,7 @@ func TestToolLeaseRejectsLateSuccess(t *testing.T) {
 			entered, canceled, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
 			releaseHandler := sync.OnceFunc(func() { close(release) })
 			t.Cleanup(releaseHandler)
-			tool := validTool("scoped", ScopeConnection)
+			tool := validTool("scoped", sdkaction.ScopeConnection, sdkaction.EffectRead)
 			tool.Handler = func(pc *types.PluginContext, _ json.RawMessage) (*Result, error) {
 				close(entered)
 				<-pc.Context.Done()
@@ -175,16 +179,11 @@ func TestToolLeaseRejectsLateSuccess(t *testing.T) {
 				result *Result
 				err    error
 			}
+			input := toolCall(t, tool.Descriptor, `{}`)
+			input.Route = &resourcev2.AccessRoute{Connection: "conn-1"}
 			done := make(chan outcome, 1)
 			go func() {
-				result, err := manager.CallTool(
-					&types.PluginContext{Context: ctx},
-					CallInput{
-						Name:      "scoped",
-						Arguments: json.RawMessage(`{}`),
-						Route:     &resourcev2.AccessRoute{Connection: "conn-1"},
-					},
-				)
+				result, err := manager.CallTool(&types.PluginContext{Context: ctx}, input)
 				done <- outcome{result, err}
 			}()
 			awaitToolSignal(t, entered)
@@ -223,8 +222,8 @@ func TestToolLeaseRejectsLateSuccess(t *testing.T) {
 
 func TestToolHandlerErrorDiscardsResult(t *testing.T) {
 	controller := toolRegistry(t, nil)
-	for _, scope := range []Scope{ScopePlugin, ScopeConnection} {
-		tool := validTool("failure", scope)
+	for _, scope := range []sdkaction.Scope{sdkaction.ScopePlugin, sdkaction.ScopeConnection} {
+		tool := validTool("failure", scope, sdkaction.EffectRead)
 		failure := errors.New("handler failed")
 		tool.Handler = func(*types.PluginContext, json.RawMessage) (*Result, error) {
 			return TextResult("must not escape"), failure
@@ -232,8 +231,8 @@ func TestToolHandlerErrorDiscardsResult(t *testing.T) {
 		manager, err := NewManager(logging.NewNop(), PluginOpts{Tools: []Tool{tool}})
 		require.NoError(t, err)
 		manager.BindConnectionContextProvider(controller)
-		input := CallInput{Name: "failure", Arguments: json.RawMessage(`{}`)}
-		if scope == ScopeConnection {
+		input := toolCall(t, tool.Descriptor, `{}`)
+		if scope == sdkaction.ScopeConnection {
 			input.Route = &resourcev2.AccessRoute{Connection: "conn-1"}
 		}
 		result, err := manager.CallTool(nil, input)
@@ -332,7 +331,7 @@ func startRawToolLifetime(
 			close(probe.release)
 		}
 	})
-	tool := validTool("scoped", ScopeConnection)
+	tool := validTool("scoped", sdkaction.ScopeConnection, sdkaction.EffectRead)
 	tool.Handler = func(pc *types.PluginContext, _ json.RawMessage) (*Result, error) {
 		require.Empty(t, pc.RequestID)
 		require.Equal(t, "configured", pc.Connection.Data["endpoint"])
@@ -352,11 +351,15 @@ func startRawToolLifetime(
 	client := newWireClient(t, manager)
 	ctx, cancel := newContext()
 	probe.cancel = cancel
+	digest := toolDigest(t, tool.Descriptor)
 	go func() {
 		// Bypass PluginClient: no PluginContext or request-ID metadata.
 		result, callErr := client.client.CallTool(ctx, &toolspb.CallToolRequest{
-			ContractVersion: ContractVersion, Arguments: []byte(`{}`),
-			Name: "scoped", Route: &resourcepb.AccessRoute{Connection: "conn-1"},
+			ContractVersion:          ContractVersion,
+			Arguments:                []byte(`{}`),
+			Name:                     tool.ID,
+			Route:                    &resourcepb.AccessRoute{Connection: "conn-1"},
+			ExpectedDescriptorDigest: digest,
 		})
 		if result != nil {
 			probe.done <- errors.New("canceled RPC accepted a result")

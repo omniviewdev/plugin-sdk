@@ -9,6 +9,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -25,7 +26,7 @@ func TestActionCancellationIsStatedOnlyToAHostThatAnnouncesIt(t *testing.T) {
 		name     string
 		provider resourcev2.Provider
 	}{
-		{"a plugin with actions", &scriptedActions{descriptors: []resourcev2.ActionDescriptor{scriptedStreaming()}}},
+		{"a plugin with actions", &scriptedActions{descriptors: []sdkaction.Descriptor{scriptedStreaming()}}},
 		{"a plugin without any", &countProvider{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

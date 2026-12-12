@@ -18,6 +18,7 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
+	"github.com/omniviewdev/plugin-sdk/internal/rpcmeta"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/resource/v2/internal/relatedwire"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -242,8 +243,8 @@ func (s *relatedOwnerServer) session(ctx context.Context, in resourcev2.RelatedR
 			if len(v) == 1 && v[0] == conn {
 				continue
 			}
-		case "omniview-protocol-version":
-			if len(v) == 1 && v[0] == "2" {
+		case rpcmeta.ProtocolVersionKey:
+			if len(v) == 1 && v[0] == rpcmeta.ProtocolVersion {
 				continue
 			}
 		}

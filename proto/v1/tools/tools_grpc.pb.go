@@ -19,8 +19,8 @@ import (
 const _ = grpc.SupportPackageIsVersion7
 
 const (
-	ToolsPlugin_ListTools_FullMethodName = "/omniview.sdk.tools.v2.ToolsPlugin/ListTools"
-	ToolsPlugin_CallTool_FullMethodName  = "/omniview.sdk.tools.v2.ToolsPlugin/CallTool"
+	ToolsPlugin_ListTools_FullMethodName = "/omniview.sdk.tools.v3.ToolsPlugin/ListTools"
+	ToolsPlugin_CallTool_FullMethodName  = "/omniview.sdk.tools.v3.ToolsPlugin/CallTool"
 )
 
 // ToolsPluginClient is the client API for ToolsPlugin service.
@@ -127,7 +127,7 @@ func _ToolsPlugin_CallTool_Handler(srv interface{}, ctx context.Context, dec fun
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
 var ToolsPlugin_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "omniview.sdk.tools.v2.ToolsPlugin",
+	ServiceName: "omniview.sdk.tools.v3.ToolsPlugin",
 	HandlerType: (*ToolsPluginServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{

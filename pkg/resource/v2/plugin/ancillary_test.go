@@ -9,6 +9,7 @@ import (
 
 	"google.golang.org/grpc"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -33,14 +34,14 @@ func (p *streamProvider) GetActions(
 	context.Context,
 	resourcev2.AccessRoute,
 	string,
-) ([]resourcev2.ActionDescriptor, error) {
-	return []resourcev2.ActionDescriptor{{ID: "test", Scope: resourcev2.ActionScopeInstance, Streaming: true}}, nil
+) ([]sdkaction.Descriptor, error) {
+	return []sdkaction.Descriptor{{ID: "test", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead, Streaming: true}}, nil
 }
 
 func (p *streamProvider) StreamAction(
 	ctx context.Context,
 	_ resourcev2.ActionRequest,
-	out chan<- resourcev2.ActionEvent,
+	out chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation],
 ) error {
 	if p.joined != nil {
 		defer close(p.joined)
@@ -51,17 +52,17 @@ func (p *streamProvider) StreamAction(
 	case "failed":
 		return resourcev2.NewError("UNAVAILABLE", "native establishment failed")
 	case "earlyData":
-		out <- resourcev2.ActionEvent{Type: "progress", Data: &resourcev2.Value{Kind: "string", String: "x"}}
+		out <- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{Type: "progress", Data: &resourcev2.Value{Kind: "string", String: "x"}}
 		return nil
 	}
 	select {
-	case out <- resourcev2.ActionEvent{Type: "ready"}:
+	case out <- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{Type: "ready"}:
 	case <-ctx.Done():
 		return ctx.Err()
 	}
 	if p.mode == "duplicate" {
 		select {
-		case out <- resourcev2.ActionEvent{Type: "ready"}:
+		case out <- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{Type: "ready"}:
 		case <-ctx.Done():
 			return ctx.Err()
 		}
@@ -72,7 +73,7 @@ func (p *streamProvider) StreamAction(
 		return ctx.Err()
 	}
 	select {
-	case out <- resourcev2.ActionEvent{Type: "complete", Data: &resourcev2.Value{Kind: "int64", Int: "9223372036854775807"}}:
+	case out <- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{Type: "complete", Data: &resourcev2.Value{Kind: "int64", Int: "9223372036854775807"}}:
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -96,7 +97,7 @@ func TestActualGRPCActionReadiness(t *testing.T) {
 			s := grpc.NewServer()
 			RegisterServer(s, p)
 			c := NewClient(pipe(t, s))
-			out := make(chan resourcev2.ActionEvent, 8)
+			out := make(chan sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation], 8)
 			err := c.StreamAction(
 				acceptedCatalogContext(context.Background(), t, c, actionInput().Route),
 				actionInput(),
@@ -115,7 +116,7 @@ func TestActualGRPCActionReadiness(t *testing.T) {
 				}
 			default:
 			}
-			out <- resourcev2.ActionEvent{Type: "caller-still-owns-channel"}
+			out <- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{Type: "caller-still-owns-channel"}
 		})
 	}
 }
@@ -126,7 +127,7 @@ func TestActionCancellationJoinsProducer(t *testing.T) {
 	RegisterServer(s, p)
 	c := NewClient(pipe(t, s))
 	ctx, cancel := context.WithCancel(acceptedCatalogContext(context.Background(), t, c, actionInput().Route))
-	out := make(chan resourcev2.ActionEvent, 1)
+	out := make(chan sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation], 1)
 	done := make(chan error, 1)
 	go func() { done <- c.StreamAction(ctx, actionInput(), out) }()
 	select {
@@ -214,7 +215,7 @@ func TestActualGRPCConnectionBrowser(t *testing.T) {
 	}
 }
 
-func assertValidActionEvents(t *testing.T, out <-chan resourcev2.ActionEvent) {
+func assertValidActionEvents(t *testing.T, out <-chan sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) {
 	t.Helper()
 	if len(out) != 2 {
 		t.Fatal("missing action events")

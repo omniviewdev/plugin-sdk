@@ -4,6 +4,7 @@ package activity
 import (
 	"context"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -50,12 +51,12 @@ const MaxRecordDataBytes = 16384
 
 // ActionPin names the action descriptor a resource action task ran.
 type ActionPin struct {
-	ID        string `json:"id"`
-	Label     string `json:"label"`
-	Streaming bool   `json:"streaming,omitempty"`
-	Dangerous bool   `json:"dangerous,omitempty"`
-	Scope     string `json:"scope"`
-	// Digest is the resourcev2.ActionDescriptorDigest of the descriptor that ran.
+	ID        string           `json:"id"`
+	Label     string           `json:"label"`
+	Streaming bool             `json:"streaming,omitempty"`
+	Effect    sdkaction.Effect `json:"effect"`
+	Scope     string           `json:"scope"`
+	// Digest is the action.DescriptorDigest of the descriptor that ran.
 	Digest string `json:"digest"`
 }
 

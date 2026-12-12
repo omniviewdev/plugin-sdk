@@ -4,6 +4,8 @@ import (
 	"context"
 	"reflect"
 	"testing"
+
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
 func scopedActionScope(region string) QueryScope {
@@ -11,7 +13,7 @@ func scopedActionScope(region string) QueryScope {
 	return QueryScope{{Dimension: "region", Match: ScopeOneOf, Values: &values}}
 }
 
-func scopedActionController(t *testing.T, west, east ActionDescriptor, calls *int) *Controller[string] {
+func scopedActionController(t *testing.T, west, east sdkaction.Descriptor, calls *int) *Controller[string] {
 	t.Helper()
 	cfg := controllerConfig()
 	original := cfg.Catalog
@@ -23,10 +25,10 @@ func scopedActionController(t *testing.T, west, east ActionDescriptor, calls *in
 		}
 		return catalog, err
 	}
-	for i, descriptor := range []ActionDescriptor{west, east} {
+	for i, descriptor := range []sdkaction.Descriptor{west, east} {
 		region := []string{"west", "east"}[i]
 		cfg.Registrations = append(cfg.Registrations, Registration[string]{
-			Type: "opaque/type", Scope: scopedActionScope(region), Actions: []ActionDescriptor{descriptor},
+			Type: "opaque/type", Scope: scopedActionScope(region), Actions: []sdkaction.Descriptor{descriptor},
 			Action: func(context.Context, *string, ActionRequest) (Value, error) {
 				(*calls)++
 				return Value{Kind: "null"}, nil
@@ -52,13 +54,13 @@ func scopedActionRequest(region string, input Value) ActionRequest {
 
 func TestScopedActionsDeduplicateIdenticalDiscovery(t *testing.T) {
 	calls := 0
-	descriptor := ActionDescriptor{ID: "run", Scope: ActionScopeType}
+	descriptor := sdkaction.Descriptor{ID: "run", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectRead}
 	controller := scopedActionController(t, descriptor, descriptor, &calls)
 	descriptors, err := controller.GetActions(context.Background(), controllerTarget().Route, "opaque/type")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(descriptors, []ActionDescriptor{descriptor}) {
+	if !reflect.DeepEqual(descriptors, []sdkaction.Descriptor{descriptor}) {
 		t.Fatalf("discovery = %#v", descriptors)
 	}
 	ctx := acceptedControllerContext(context.Background(), t, controller)
@@ -79,20 +81,20 @@ func TestScopedActionsDeduplicateIdenticalDiscovery(t *testing.T) {
 
 func TestScopedActionsKeepConflictingSchemasRequestSpecific(t *testing.T) {
 	calls := 0
-	descriptor := func(kind string) ActionDescriptor {
-		return ActionDescriptor{ID: "run", Scope: ActionScopeType, ParamsSchema: &Schema{
-			Properties: map[string]SchemaProperty{"input": {Type: SchemaType(kind)}}, Required: []string{"input"},
+	descriptor := func(kind string) sdkaction.Descriptor {
+		return sdkaction.Descriptor{ID: "run", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectRead, ParamsSchema: &sdkaction.Schema{
+			Properties: map[string]sdkaction.SchemaProperty{"input": {Type: sdkaction.SchemaType(kind)}}, Required: []string{"input"},
 		}}
 	}
 	west, east := descriptor("string"), descriptor("boolean")
 	controller := scopedActionController(t, west, east, &calls)
-	unrelated := ActionDescriptor{ID: "inspect", Scope: ActionScopeType}
+	unrelated := sdkaction.Descriptor{ID: "inspect", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectRead}
 	controller.cfg.Registrations[0].Actions = append(controller.cfg.Registrations[0].Actions, unrelated)
 	descriptors, err := controller.GetActions(context.Background(), controllerTarget().Route, "opaque/type")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(descriptors, []ActionDescriptor{unrelated}) {
+	if !reflect.DeepEqual(descriptors, []sdkaction.Descriptor{unrelated}) {
 		t.Fatalf("conflicting action widened or unrelated action lost: %#v", descriptors)
 	}
 	ctx := acceptedControllerContext(context.Background(), t, controller)

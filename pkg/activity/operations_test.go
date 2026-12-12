@@ -9,6 +9,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/activity"
 	"google.golang.org/grpc"
@@ -312,7 +313,7 @@ func TestReporterReplyLeavesOutRecordMembersOfV035(t *testing.T) {
 		FinishedAt:   "2026-12-09T10:00:05Z",
 		Presentation: Presentation{Title: "Restart"},
 		Task:         &Task{State: "succeeded", Cancellation: "unsupported", CancelEffect: "detach"},
-		Action:       &ActionPin{ID: "restart", Label: "Restart", Streaming: true, Scope: "instance", Digest: strings.Repeat("a", 64)},
+		Action:       &ActionPin{ID: "restart", Label: "Restart", Streaming: true, Effect: sdkaction.EffectWrite, Scope: "instance", Digest: strings.Repeat("a", 64)},
 		Data:         &data,
 	}
 	reporter := &budgetReporter{record: finished}
@@ -355,18 +356,21 @@ func TestReporterReplyLeavesOutRecordMembersOfV035(t *testing.T) {
 	}
 }
 
-func TestRecordCarriesV035MembersInJSON(t *testing.T) {
+func TestRecordCarriesActionPinEffectInJSON(t *testing.T) {
 	data := resourcev2.Value{Kind: "string", String: "v"}
 	record := Record{
 		ID:         "task-1",
 		FinishedAt: "2026-12-09T10:00:05Z",
 		Task:       &Task{State: "running", Cancellation: "available", CancelEffect: "stop"},
-		Action:     &ActionPin{ID: "restart", Label: "Restart", Streaming: true, Dangerous: true, Scope: "instance", Digest: "d"},
+		Action:     &ActionPin{ID: "restart", Label: "Restart", Streaming: true, Effect: sdkaction.EffectWrite, Scope: "instance", Digest: "d"},
 		Data:       &data,
 	}
 	encoded, err := json.Marshal(record)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !strings.Contains(string(encoded), `"effect":"write"`) || strings.Contains(string(encoded), `"dangerous"`) {
+		t.Fatalf("action pin did not carry its effect: %s", encoded)
 	}
 	var back Record
 	if err := decodeLimit(encoded, &back, maxResponseBytes); err != nil {

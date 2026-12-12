@@ -5,72 +5,58 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
-func actionBaselineExpansionSchema(b *testing.B, base json.RawMessage) json.RawMessage {
-	b.Helper()
-	// Ten doubling levels exceed the schema expansion budget while keeping
-	// the source document small. Keep the shared reason constraint alongside them.
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(doublingSchema(10), &members); err != nil {
-		b.Fatal(err)
-	}
-	if err := json.Unmarshal(base, &members); err != nil {
-		b.Fatal(err)
-	}
-	raw, err := json.Marshal(members)
-	if err != nil {
-		b.Fatal(err)
-	}
-	return raw
-}
-
 func BenchmarkActionBaselineToolsSchemaAdmission(b *testing.B) {
-	// Match the instance action's input schema. Tool scopes do not describe
-	// individual resource instances; only the schema is shared here.
-	withMembers := func(extra string) json.RawMessage {
-		return json.RawMessage(`{"type":"object","properties":{"reason":{"type":"string"}},"required":["reason"]` + extra + `}`)
+	// Match the instance action's reason parameter while using the unary tool scope.
+	base := `{"type":"object","properties":{"reason":{"type":"string"}},"required":["reason"]}`
+	withProperty := func(schema string) string {
+		return `{"type":"object","properties":{"reason":{"type":"string"},"value":` + schema + `},"required":["reason"]}`
 	}
-	base := withMembers("")
-
-	// These documents cross one decoder budget each without breaking JSON syntax.
-	overBytes := make(json.RawMessage, (1<<20)+1)
-	copy(overBytes, base)
-	for i := len(base); i < len(overBytes); i++ {
-		overBytes[i] = ' '
+	// Budget probes use only supported vocabulary and valid JSON.
+	overBytes := `{"type":"object","description":"` + strings.Repeat("x", 1<<20) + `"}`
+	overDepth := withProperty(strings.Repeat(`{"type":"array","items":`, 130) + `{"type":"integer"}` + strings.Repeat("}", 130))
+	var wide strings.Builder
+	wide.WriteString(`{"type":"object","properties":{"reason":{"type":"string"}`)
+	for i := range 5200 {
+		wide.WriteString(`,"n` + strconv.Itoa(i) + `":{"type":"string"}`)
 	}
-	// Root, 127 nested arrays, then null put the leaf at depth 129.
-	overDepth := withMembers(`,"examples":` + strings.Repeat("[", 127) + "null" + strings.Repeat("]", 127))
-	// Base has seven nodes; examples adds one array and 9,993 leaves.
-	overNodes := withMembers(`,"examples":[` + strings.Repeat("null,", 9992) + `null]`)
-	overExponent := withMembers(`,"examples":[1e` + strconv.Itoa(maxExactExponent+1) + `]`)
-	overNumberLength := withMembers(`,"examples":[1` + strings.Repeat("0", maxExactNumberLength) + `]`)
+	wide.WriteString(`},"required":["reason"]}`)
+	overExponent := withProperty(`{"type":"number","minimum":1e4097}`)
+	overNumberLength := withProperty(`{"type":"number","minimum":1` + strings.Repeat("0", 4096) + `}`)
 
 	for _, fixture := range []struct {
 		name   string
-		schema json.RawMessage
-		reject string
+		schema string
+		reject bool
 	}{
-		{"Valid", base, ""},
-		{"ValidClosedMinLength", json.RawMessage(`{"type":"object","properties":{"reason":{"type":"string","minLength":1}},"required":["reason"],"additionalProperties":false}`), ""},
-		{"RejectByteBudget", overBytes, "JSON exceeds byte budget"},
-		{"RejectDepthBudget", overDepth, "JSON exceeds structural budget"},
-		{"RejectNodeBudget", overNodes, "JSON exceeds structural budget"},
-		{"RejectExponentBudget", overExponent, "JSON exponent exceeds exact arithmetic budget"},
-		{"RejectNumberLengthBudget", overNumberLength, "JSON number exceeds exact arithmetic budget"},
-		{"RejectReferenceExpansionBudget", actionBaselineExpansionSchema(b, base), "schema reference expansion exceeds work budget"},
+		{"Valid", base, false},
+		{"ValidClosedMinLength", `{"type":"object","properties":{"reason":{"type":"string","minLength":1}},"required":["reason"],"additionalProperties":false}`, false},
+		{"RejectByteBudget", overBytes, true},
+		{"RejectDepthBudget", overDepth, true},
+		{"RejectNodeBudget", wide.String(), true},
+		{"RejectExponentBudget", overExponent, true},
+		{"RejectNumberLengthBudget", overNumberLength, true},
+		{"RejectLocalReference", localReferenceSchema, true},
 	} {
 		b.Run(fixture.name, func(b *testing.B) {
-			descriptor := Descriptor{Name: "restart", Title: "Restart", Scope: ScopePlugin, InputSchema: fixture.schema}
-			wantRejection := fixture.reject != ""
-			if err := ValidateDescriptor(descriptor); (err != nil) != wantRejection ||
-				(wantRejection && !strings.Contains(err.Error(), "input schema: "+fixture.reject)) {
-				b.Fatalf("want rejection %q, got %v", fixture.reject, err)
+			raw := wireToolDescriptor("restart", sdkaction.EffectWrite, fixture.schema, "")
+			admit := func() error {
+				var descriptor sdkaction.Descriptor
+				if err := json.Unmarshal(raw, &descriptor); err != nil {
+					return err
+				}
+				return validateToolLane(&descriptor)
+			}
+			if err := admit(); (err != nil) != fixture.reject {
+				b.Fatalf("tool schema rejection wanted %t, got %v", fixture.reject, err)
 			}
 			b.ReportAllocs()
 			for b.Loop() {
-				if err := ValidateDescriptor(descriptor); (err != nil) != wantRejection {
-					b.Fatalf("unexpected tools schema admission result: %v", err)
+				if err := admit(); (err != nil) != fixture.reject {
+					b.Fatalf("unexpected tool schema admission result: %v", err)
 				}
 			}
 			b.ReportMetric(float64(len(fixture.schema)), "schema-B/op")

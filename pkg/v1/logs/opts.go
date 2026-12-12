@@ -3,9 +3,9 @@ package logs
 import (
 	"io"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
-	commonpb "github.com/omniviewdev/plugin-sdk/proto/v1/common"
 	logspb "github.com/omniviewdev/plugin-sdk/proto/v1/logs"
 )
 
@@ -21,37 +21,6 @@ type PluginOpts struct {
 	SourceResolvers map[string]SourceResolver `json:"-"`
 }
 
-// ActionTargetBuilder builds a dynamic list of targets for an action.
-type ActionTargetBuilder struct {
-	Label         string            `json:"label"`
-	LabelSelector string            `json:"label_selector"`
-	Paths         []string          `json:"paths"`
-	Selectors     map[string]string `json:"selectors"`
-}
-
-// ToProto converts ActionTargetBuilder to its proto representation.
-func (a ActionTargetBuilder) ToProto() *commonpb.ActionTargetBuilder {
-	return &commonpb.ActionTargetBuilder{
-		Label:         a.Label,
-		LabelSelector: a.LabelSelector,
-		Paths:         a.Paths,
-		Selectors:     a.Selectors,
-	}
-}
-
-// ActionTargetBuilderFromProto converts a proto ActionTargetBuilder to the domain type.
-func ActionTargetBuilderFromProto(p *commonpb.ActionTargetBuilder) ActionTargetBuilder {
-	if p == nil {
-		return ActionTargetBuilder{}
-	}
-	return ActionTargetBuilder{
-		Label:         p.GetLabel(),
-		LabelSelector: p.GetLabelSelector(),
-		Paths:         p.GetPaths(),
-		Selectors:     p.GetSelectors(),
-	}
-}
-
 // SourceBuilderFunc builds LogSources from resource data for direct handler streaming.
 // Plugins implement this to translate their resource data into properly-labeled sources
 // that the LogHandlerFunc can consume. For example, a K8s plugin extracts pod name,
@@ -64,9 +33,9 @@ type SourceBuilderFunc func(
 
 // Handler describes a log handler for a specific resource type.
 type Handler struct {
-	Plugin        string              `json:"plugin"`
-	Resource      string              `json:"resource"`
-	TargetBuilder ActionTargetBuilder `json:"target_builder"`
+	Plugin        string                  `json:"plugin"`
+	Resource      string                  `json:"resource"`
+	TargetBuilder sdkaction.TargetBuilder `json:"target_builder"`
 	// Handler opens the one stream of a source: its replay and its live lines together.
 	Handler LogHandlerFunc `json:"-"`
 	// ReplayCount, when set, lets a reader that asks for replay markers (see
@@ -141,7 +110,7 @@ func HandlerFromProto(p *logspb.LogHandler) Handler {
 	return Handler{
 		Plugin:        p.GetPlugin(),
 		Resource:      p.GetResource(),
-		TargetBuilder: ActionTargetBuilderFromProto(p.GetTargetBuilder()),
+		TargetBuilder: sdkaction.TargetBuilderFromProto(p.GetTargetBuilder()),
 	}
 }
 

@@ -3,9 +3,12 @@ package resourcev2
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"sort"
 	"strings"
+
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
 // decodeDomainObject validates the original bytes without retaining child trees.
@@ -40,6 +43,9 @@ func decodeDomainObjectMode(data []byte, out any, mode jsonReadMode, required ..
 	decoder.UseNumber()
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(out); err != nil {
+		if errors.Is(err, sdkaction.ErrLimit) {
+			return nil, limited("action metadata limit")
+		}
 		if ErrorCode(err) != errorCodeInternal {
 			return nil, err
 		}
@@ -358,21 +364,21 @@ func (v ActionRequest) MarshalJSON() ([]byte, error) {
 	}
 	scope := v.Scope()
 	var route *AccessRoute
-	if scope != ActionScopePlugin {
+	if scope != sdkaction.ScopePlugin {
 		route = &v.Route
 	}
 	var reference *ResourceReference
-	if scope == ActionScopeInstance {
+	if scope == sdkaction.ScopeInstance {
 		reference = &v.Reference
 	}
 	return json.Marshal(struct {
-		Route              *AccessRoute       `json:"route,omitempty"`
-		Reference          *ResourceReference `json:"reference,omitempty"`
-		TypeTarget         *TypeActionTarget  `json:"typeTarget,omitempty"`
-		Action             string             `json:"action"`
-		Input              Value              `json:"input"`
-		ExpectedDescriptor *ActionDescriptor  `json:"expectedDescriptor,omitempty"`
-		OperationID        string             `json:"operationId,omitempty"`
+		Route              *AccessRoute          `json:"route,omitempty"`
+		Reference          *ResourceReference    `json:"reference,omitempty"`
+		TypeTarget         *TypeActionTarget     `json:"typeTarget,omitempty"`
+		Action             string                `json:"action"`
+		Input              Value                 `json:"input"`
+		ExpectedDescriptor *sdkaction.Descriptor `json:"expectedDescriptor,omitempty"`
+		OperationID        string                `json:"operationId,omitempty"`
 	}{route, reference, v.TypeTarget, v.Action, v.Input, v.ExpectedDescriptor, v.OperationID})
 }
 

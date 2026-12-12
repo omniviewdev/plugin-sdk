@@ -3,26 +3,28 @@ package resourcev2
 import (
 	"context"
 	"testing"
+
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
-type snapshotActionCatalog struct{ descriptor ActionDescriptor }
+type snapshotActionCatalog struct{ descriptor sdkaction.Descriptor }
 
-func (p *snapshotActionCatalog) GetActions(context.Context, AccessRoute, string) ([]ActionDescriptor, error) {
-	return []ActionDescriptor{p.descriptor}, nil
+func (p *snapshotActionCatalog) GetActions(context.Context, AccessRoute, string) ([]sdkaction.Descriptor, error) {
+	return []sdkaction.Descriptor{p.descriptor}, nil
 }
 
-func snapshotActionDescriptor() ActionDescriptor {
-	return ActionDescriptor{ID: "run", Scope: ActionScopeType, ParamsSchema: &Schema{
-		Properties: map[string]SchemaProperty{
+func snapshotActionDescriptor() sdkaction.Descriptor {
+	return sdkaction.Descriptor{ID: "run", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectRead, ParamsSchema: &sdkaction.Schema{
+		Properties: map[string]sdkaction.SchemaProperty{
 			"object": {
-				Type:       SchemaObject,
-				Properties: map[string]SchemaProperty{"name": {Type: SchemaString, Enum: []string{"first"}}},
+				Type:       sdkaction.SchemaObject,
+				Properties: map[string]sdkaction.SchemaProperty{"name": {Type: sdkaction.SchemaString, Enum: []string{"first"}}},
 				Required:   []string{"name"},
 			},
-			"count": {Type: SchemaInteger, Minimum: PtrFloat64(1)},
+			"count": {Type: sdkaction.SchemaInteger, Minimum: sdkaction.Number("1")},
 		},
 		Required: []string{"object"},
-	}, OutputSchema: &Schema{Properties: map[string]SchemaProperty{"status": {Type: SchemaString, Enum: []string{"ready"}}}}}
+	}, OutputSchema: &sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{"status": {Type: sdkaction.SchemaString, Enum: []string{"ready"}}}}}
 }
 
 func TestResolvedActionDescriptorOwnsSchemaSnapshot(t *testing.T) {
@@ -43,12 +45,12 @@ func TestResolvedActionDescriptorOwnsSchemaSnapshot(t *testing.T) {
 	nested.Properties["name"].Enum[0] = "changed"
 	nested.Required[0] = "other"
 	provider.descriptor.ParamsSchema.Required[0] = "other"
-	*provider.descriptor.ParamsSchema.Properties["count"].Minimum = 2
+	*provider.descriptor.ParamsSchema.Properties["count"].Minimum = "2"
 	provider.descriptor.OutputSchema.Properties["status"].Enum[0] = "changed"
 	if observed.ParamsSchema.Properties["object"].Properties["name"].Enum[0] != "first" ||
 		observed.ParamsSchema.Properties["object"].Required[0] != "name" ||
 		observed.ParamsSchema.Required[0] != "object" ||
-		*observed.ParamsSchema.Properties["count"].Minimum != 1 ||
+		*observed.ParamsSchema.Properties["count"].Minimum != "1" ||
 		observed.OutputSchema.Properties["status"].Enum[0] != "ready" {
 		t.Fatal("resolved descriptor shared mutable schema metadata")
 	}

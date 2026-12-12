@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"go.opentelemetry.io/otel"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -173,7 +174,7 @@ func TestInvalidSourcePageWarnsWithoutProviderText(t *testing.T) {
 func TestStreamingResolveActionDescriptorLaneRejectionIsObservable(t *testing.T) {
 	h := newAdmissionObsHarness(t)
 	calls := 0
-	descriptor := ActionDescriptor{ID: "run", Scope: ActionScopeType} // finite lane only
+	descriptor := sdkaction.Descriptor{ID: "run", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectRead} // finite lane only
 	controller := scopedActionController(t, descriptor, descriptor, &calls)
 	ctx := acceptedControllerContext(context.Background(), t, controller)
 	ctx, span := otel.Tracer("test").Start(ctx, "test.parent")

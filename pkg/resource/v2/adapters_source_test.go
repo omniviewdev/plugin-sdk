@@ -126,23 +126,25 @@ func TestSourceOpenAndWireVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.GetVersion() != WireVersion {
-		t.Fatal("open request version missing")
-	}
-	p.Version++
-	if _, err := FromProtoSourceOpenRequest(p); err == nil {
-		t.Fatal("accepted wrong open request version")
+	if got := p.GetVersion(); got != 4 {
+		t.Fatalf("open request version = %d, want 4", got)
 	}
 	frame, err := ToProtoSourceFrame(SourceFrame{SessionID: "session", Generation: "generation", Sequence: 1, Begin: &SourceBegin{Mode: SourceModeSnapshot}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if frame.GetVersion() != WireVersion {
-		t.Fatal("frame version missing")
+	if got := frame.GetVersion(); got != 4 {
+		t.Fatalf("frame version = %d, want 4", got)
 	}
-	frame.Version++
-	if _, err := FromProtoSourceFrame(frame); err == nil {
-		t.Fatal("accepted wrong frame version")
+	for _, version := range []uint32{0, 3, 5} {
+		p.Version = version
+		if _, err := FromProtoSourceOpenRequest(p); ErrorCode(err) != "INVALID_REQUEST" {
+			t.Fatalf("open request version %d: %v", version, err)
+		}
+		frame.Version = version
+		if _, err := FromProtoSourceFrame(frame); ErrorCode(err) != "INVALID_REQUEST" {
+			t.Fatalf("frame version %d: %v", version, err)
+		}
 	}
 }
 

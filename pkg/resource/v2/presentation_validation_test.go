@@ -3,6 +3,7 @@ package resourcev2
 import (
 	"testing"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/stretchr/testify/require"
 )
 
@@ -35,7 +36,7 @@ func TestPresentationLinksRequireExplicitCanonicalTypeSelection(t *testing.T) {
 	require.Equal(t, "INVALID_REQUEST", ErrorCode(ValidateResourceDefinition(conflict)))
 }
 
-func TestPresentationRejectsDuplicateDescriptors(t *testing.T) {
+func TestPresentationRejectsDuplicateResourceGroups(t *testing.T) {
 	require.Equal(
 		t,
 		"INVALID_REQUEST",
@@ -50,52 +51,30 @@ func TestPresentationRejectsDuplicateDescriptors(t *testing.T) {
 			),
 		),
 	)
-	action := ActionDescriptor{ID: "restart", Scope: ActionScopeInstance}
-	require.NoError(t, ValidateActionDescriptors([]ActionDescriptor{action}))
-	require.Equal(t, "INVALID_REQUEST", ErrorCode(ValidateActionCatalog([]ActionDescriptor{action, action})))
-	action.Scope = "unknown"
-	require.Equal(t, "INVALID_REQUEST", ErrorCode(ValidateActionDescriptors([]ActionDescriptor{action})))
 }
 
-func TestActionSchemaRequiredNames(t *testing.T) {
-	for _, tc := range []struct {
-		name     string
-		required []string
-		wantCode string
-	}{
-		{name: "nil"},
-		{name: "empty", required: []string{}},
-		{name: "singleton", required: []string{"undeclared"}},
-		{name: "empty property name", required: []string{""}, wantCode: "INVALID_REQUEST"},
-		{name: "distinct undeclared names", required: []string{"first", "second"}},
-		{name: "duplicate", required: []string{"first", "first"}, wantCode: "INVALID_REQUEST"},
-		{name: "nonadjacent duplicate", required: []string{"first", "second", "first"}, wantCode: "INVALID_REQUEST"},
+func TestActionSchemasRejectEmptyNames(t *testing.T) {
+	route := AccessRoute{Connection: "connection"}
+	for name, root := range map[string]sdkaction.Schema{
+		"property name": {Properties: map[string]sdkaction.SchemaProperty{"": {Type: sdkaction.SchemaString}}},
+		"required name": {Required: []string{""}},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			property := SchemaProperty{Type: SchemaObject, Required: tc.required}
-			for _, location := range []struct {
-				name   string
-				schema *Schema
-			}{
-				{name: "root", schema: &Schema{Required: tc.required}},
-				{name: "nested", schema: &Schema{Properties: map[string]SchemaProperty{"outer": property}}},
-				{
-					name: "deeply nested",
-					schema: &Schema{Properties: map[string]SchemaProperty{
-						"outer": {Type: SchemaObject, Properties: map[string]SchemaProperty{"inner": property}},
-					}},
-				},
+		nested := sdkaction.Schema{
+			Properties: map[string]sdkaction.SchemaProperty{
+				"object": {Type: sdkaction.SchemaObject, Properties: root.Properties, Required: root.Required},
+			},
+		}
+		for location, schema := range map[string]*sdkaction.Schema{"root": &root, "nested": &nested} {
+			for _, descriptor := range []sdkaction.Descriptor{
+				{ID: "params", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead, ParamsSchema: schema},
+				{ID: "output", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead, OutputSchema: schema},
 			} {
-				for _, action := range []ActionDescriptor{
-					{ID: "params", Scope: ActionScopeInstance, ParamsSchema: location.schema},
-					{ID: "output", Scope: ActionScopeInstance, OutputSchema: location.schema},
-				} {
-					t.Run(location.name+"/"+action.ID, func(t *testing.T) {
-						require.Equal(t, tc.wantCode, ErrorCode(ValidateActionDescriptors([]ActionDescriptor{action})))
-					})
-				}
+				t.Run(name+"/"+location+"/"+descriptor.ID, func(t *testing.T) {
+					err := ValidateActionCatalogResponse(route, "type", []sdkaction.Descriptor{descriptor})
+					require.Equal(t, "INVALID_REQUEST", ErrorCode(err), "%v", err)
+				})
 			}
-		})
+		}
 	}
 }
 

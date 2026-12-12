@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"encoding/json"
+	"errors"
 	"math"
 	"unicode/utf8"
 
@@ -9,8 +10,10 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/omniviewdev/plugin-sdk/internal/credentialwire"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/resource/v2/internal/wirecost"
+	toolspb "github.com/omniviewdev/plugin-sdk/proto/v1/tools"
 )
 
 // WirePolicy is an implementation-candidate transport ceiling, not predicate policy or an SLO.
@@ -23,7 +26,8 @@ const (
 	MaxBodyBytes = resourcev2.MaxDocumentBytes
 	// MaxDepth bounds nested protobuf messages, with the root at depth zero.
 	MaxDepth = resourcev2.MaxProtoDepth
-	// MaxNodes bounds raw message occurrences across one frame, including its root.
+	// MaxNodes bounds raw messages and tool catalog entries across one frame,
+	// including the root message.
 	MaxNodes = resourcev2.MaxValueNodes
 	// MaxFields bounds raw field occurrences across all messages in one frame.
 	MaxFields = resourcev2.MaxWireFields
@@ -48,6 +52,13 @@ const (
 func invalid(s string) error     { return resourcev2.NewError("INVALID_REQUEST", s) }
 func limited(s string) error     { return resourcev2.NewError("RESOURCE_LIMIT", s) }
 func unsupported(s string) error { return resourcev2.NewError("UNSUPPORTED", s) }
+
+func actionDescriptorJSONError(err error, message string) error {
+	if errors.Is(err, sdkaction.ErrLimit) {
+		return limited("action descriptor exceeds limit")
+	}
+	return invalid(message)
+}
 
 // Nodes count raw protobuf message occurrences across the entire frame.
 type wireBudget struct {
@@ -121,9 +132,8 @@ func (b *wireBudget) message(data []byte, d protoreflect.MessageDescriptor, dept
 	if depth > maxDepth {
 		return limited("resource nesting exceeds limit")
 	}
-	b.nodes++
-	if b.nodes > maxNodes {
-		return limited("resource nodes exceed limit")
+	if err := b.admitNode(maxNodes); err != nil {
+		return err
 	}
 	if b.credential {
 		return b.credentialMessage(data, d, depth)
@@ -131,6 +141,14 @@ func (b *wireBudget) message(data []byte, d protoreflect.MessageDescriptor, dept
 	state := wireMessage{descriptor: d, versionField: utilityVersionField(d),
 		sourceBatchLimit: b.sourceBatchLimit, source: b.source}
 	return b.walkFields(data, &state, depth)
+}
+
+func (b *wireBudget) admitNode(maxNodes int) error {
+	b.nodes++
+	if b.nodes > maxNodes {
+		return limited("resource nodes exceed limit")
+	}
+	return nil
 }
 
 func (b *wireBudget) walkFields(data []byte, state *wireMessage, depth int) error {
@@ -429,6 +447,15 @@ func (b *wireBudget) consumeBytes(
 		return 0, err
 	}
 	if f.Kind() != protoreflect.MessageKind {
+		// Count entries, even empty ones, before protobuf can allocate the list.
+		// They also consume the node budget, as the old nested descriptors did.
+		if f.FullName() == toolsWireNamespace+".ListToolsResponse.descriptors_json" {
+			s.records++
+			if s.records > toolspb.MaxCatalogDescriptors {
+				return 0, limited("tool catalog descriptors exceed limit")
+			}
+			return n, b.admitNode(MaxNodes)
+		}
 		return n, nil
 	}
 	if err := b.message(v, f.Message(), depth+1); err != nil {
@@ -458,12 +485,15 @@ func (s *wireMessage) validateBytes(f protoreflect.FieldDescriptor, v []byte) er
 		}
 	}
 	if s.descriptor.FullName() == "omniview.resource.v2.ActionInput" && f.Name() == "expected_descriptor_json" {
-		if len(v) == 0 || len(v) > MaxBodyBytes {
+		if len(v) == 0 {
 			return invalid("invalid expected action descriptor")
 		}
-		var descriptor resourcev2.ActionDescriptor
+		if len(v) > MaxBodyBytes {
+			return limited("action descriptor exceeds limit")
+		}
+		var descriptor sdkaction.Descriptor
 		if err := json.Unmarshal(v, &descriptor); err != nil {
-			return invalid("invalid expected action descriptor")
+			return actionDescriptorJSONError(err, "invalid expected action descriptor")
 		}
 	}
 	if len(v) > MaxBodyBytes && (f.Kind() != protoreflect.MessageKind || f.Message().Name() == "Value") {

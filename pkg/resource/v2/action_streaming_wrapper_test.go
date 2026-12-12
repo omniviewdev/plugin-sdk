@@ -3,6 +3,8 @@ package resourcev2
 import (
 	"context"
 	"testing"
+
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
 // streamingWrapper mirrors providers that embed *Controller to extend it, so the
@@ -11,7 +13,9 @@ type streamingWrapper struct {
 	*Controller[string]
 }
 
-func noopStream(context.Context, *string, ActionRequest, chan<- ActionEvent) error { return nil }
+func noopStream(context.Context, *string, ActionRequest, chan<- sdkaction.Event[Value, ResourceOperationError, ActivityPresentation]) error {
+	return nil
+}
 
 func noopAction(context.Context, *string, ActionRequest) (Value, error) {
 	return Value{Kind: "null"}, nil
@@ -30,9 +34,9 @@ func TestWrappedControllerResolvesActionDescriptorsOnEachLane(t *testing.T) {
 	cfg := controllerConfig()
 	cfg.Registrations = []Registration[string]{{
 		Type: "opaque/type",
-		Actions: []ActionDescriptor{
-			{ID: "stream", Scope: ActionScopeInstance, Streaming: true},
-			{ID: "run", Scope: ActionScopeInstance},
+		Actions: []sdkaction.Descriptor{
+			{ID: "stream", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead, Streaming: true},
+			{ID: "run", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead},
 		},
 		Action:       noopAction,
 		StreamAction: noopStream,
@@ -64,30 +68,30 @@ func TestWrappedControllerResolvesActionDescriptorsOnEachLane(t *testing.T) {
 func TestRegistrationWithoutTheHandlerOfALaneIsUnsupportedOnIt(t *testing.T) {
 	for name, tc := range map[string]struct {
 		registration Registration[string]
-		descriptor   ActionDescriptor
+		descriptor   sdkaction.Descriptor
 		streaming    bool
 	}{
 		"streaming action without StreamAction": {
 			registration: Registration[string]{Action: noopAction},
-			descriptor:   ActionDescriptor{ID: "go", Scope: ActionScopeInstance, Streaming: true},
+			descriptor:   sdkaction.Descriptor{ID: "go", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead, Streaming: true},
 			streaming:    true,
 		},
 		"finite action without Action": {
 			registration: Registration[string]{StreamAction: noopStream},
-			descriptor:   ActionDescriptor{ID: "go", Scope: ActionScopeInstance},
+			descriptor:   sdkaction.Descriptor{ID: "go", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := controllerConfig()
 			tc.registration.Type = "opaque/type"
-			tc.registration.Actions = []ActionDescriptor{tc.descriptor}
+			tc.registration.Actions = []sdkaction.Descriptor{tc.descriptor}
 			cfg.Registrations = []Registration[string]{tc.registration}
 			controller := newTestController(t, cfg)
 			ctx := acceptedControllerContext(context.Background(), t, controller)
 			_, err := ResolveActionDescriptor(ctx, controller, laneRequest("go"), tc.streaming)
 			assertControllerCode(t, err, "UNSUPPORTED")
 			if tc.streaming {
-				err = controller.StreamAction(ctx, laneRequest("go"), make(chan ActionEvent, 1))
+				err = controller.StreamAction(ctx, laneRequest("go"), make(chan sdkaction.Event[Value, ResourceOperationError, ActivityPresentation], 1))
 			} else {
 				_, err = controller.Action(ctx, laneRequest("go"))
 			}

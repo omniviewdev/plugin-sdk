@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"testing"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
 
@@ -25,12 +26,12 @@ func pluginActionRequest() ActionRequest {
 }
 
 // actionFormsByScope is one valid request of each of the four scopes.
-func actionFormsByScope() map[ActionScope]ActionRequest {
-	return map[ActionScope]ActionRequest{
-		ActionScopeInstance:   instanceActionRequest(""),
-		ActionScopeType:       typeActionRequest(),
-		ActionScopeConnection: connectionActionRequest(),
-		ActionScopePlugin:     pluginActionRequest(),
+func actionFormsByScope() map[sdkaction.Scope]ActionRequest {
+	return map[sdkaction.Scope]ActionRequest{
+		sdkaction.ScopeInstance:   instanceActionRequest(""),
+		sdkaction.ScopeType:       typeActionRequest(),
+		sdkaction.ScopeConnection: connectionActionRequest(),
+		sdkaction.ScopePlugin:     pluginActionRequest(),
 	}
 }
 
@@ -82,9 +83,9 @@ func TestActionRequestJSONOfEveryScope(t *testing.T) {
 		}
 		// The JSON carries the target of the scope and nothing else.
 		for member, want := range map[string]bool{
-			"route":      scope != ActionScopePlugin,
-			"reference":  scope == ActionScopeInstance,
-			"typeTarget": scope == ActionScopeType,
+			"route":      scope != sdkaction.ScopePlugin,
+			"reference":  scope == sdkaction.ScopeInstance,
+			"typeTarget": scope == sdkaction.ScopeType,
 		} {
 			if _, present := members[member]; present != want {
 				t.Fatalf("%s request: member %q present = %v, want %v: %s", scope, member, present, want, encoded)
@@ -117,9 +118,9 @@ func TestActionRequestProtoOfEveryScope(t *testing.T) {
 			t.Fatalf("%s: %v", scope, err)
 		}
 		// The message carries the target of the scope and nothing else.
-		if (wire.Route != nil) != (scope != ActionScopePlugin) ||
-			(wire.Reference != nil) != (scope == ActionScopeInstance) ||
-			(wire.TypeTarget != nil) != (scope == ActionScopeType) {
+		if (wire.Route != nil) != (scope != sdkaction.ScopePlugin) ||
+			(wire.Reference != nil) != (scope == sdkaction.ScopeInstance) ||
+			(wire.TypeTarget != nil) != (scope == sdkaction.ScopeType) {
 			t.Fatalf("%s request encoded route=%v reference=%v typeTarget=%v",
 				scope, wire.Route != nil, wire.Reference != nil, wire.TypeTarget != nil)
 		}

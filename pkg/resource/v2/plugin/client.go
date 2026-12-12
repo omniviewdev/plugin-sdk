@@ -6,6 +6,7 @@ import (
 
 	"google.golang.org/grpc"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -98,7 +99,7 @@ func finiteClientOperation[I, P, O any](
 	if err != nil {
 		return zero, err
 	}
-	var actionDescriptor *resourcev2.ActionDescriptor
+	var actionDescriptor *sdkaction.Descriptor
 	if action, ok := any(in).(resourcev2.ActionRequest); ok && action.ExpectedDescriptor != nil {
 		actionDescriptor, err = resourcev2.ResolveActionDescriptor(ctx, c, action, false)
 		if err != nil {

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -29,8 +31,8 @@ import (
 type scriptedActions struct {
 	streamProvider
 
-	descriptors []resourcev2.ActionDescriptor
-	stream      func(context.Context, resourcev2.ActionRequest, chan<- resourcev2.ActionEvent) error
+	descriptors []sdkaction.Descriptor
+	stream      func(context.Context, resourcev2.ActionRequest, chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error
 	finite      func(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error)
 }
 
@@ -38,14 +40,14 @@ func (p *scriptedActions) GetActions(
 	context.Context,
 	resourcev2.AccessRoute,
 	string,
-) ([]resourcev2.ActionDescriptor, error) {
+) ([]sdkaction.Descriptor, error) {
 	return p.descriptors, nil
 }
 
 func (p *scriptedActions) StreamAction(
 	ctx context.Context,
 	in resourcev2.ActionRequest,
-	out chan<- resourcev2.ActionEvent,
+	out chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation],
 ) error {
 	return p.stream(ctx, in, out)
 }
@@ -55,17 +57,17 @@ func (p *scriptedActions) Action(ctx context.Context, in resourcev2.ActionReques
 }
 
 // scriptedStreaming and scriptedFinite describe the one action on each lane.
-func scriptedStreaming() resourcev2.ActionDescriptor {
-	return resourcev2.ActionDescriptor{
-		ID: "stream", Scope: resourcev2.ActionScopeInstance, Streaming: true,
-		Cancellation: resourcev2.ActionCancellationStop,
+func scriptedStreaming() sdkaction.Descriptor {
+	return sdkaction.Descriptor{
+		ID: "stream", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead, Streaming: true,
+		Cancellation: sdkaction.CancellationStop,
 	}
 }
 
-func scriptedFinite() resourcev2.ActionDescriptor {
-	return resourcev2.ActionDescriptor{
-		ID: "finite", Scope: resourcev2.ActionScopeInstance,
-		Cancellation: resourcev2.ActionCancellationStop,
+func scriptedFinite() sdkaction.Descriptor {
+	return sdkaction.Descriptor{
+		ID: "finite", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead,
+		Cancellation: sdkaction.CancellationStop,
 	}
 }
 
@@ -84,26 +86,26 @@ func scriptedPair(t *testing.T, p *scriptedActions, opts ...grpc.ServerOption) *
 	return NewClient(pipe(t, s))
 }
 
-func readyEvent() resourcev2.ActionEvent {
-	return resourcev2.ActionEvent{Type: resourcev2.ActionEventReady}
+func readyEvent() sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation] {
+	return sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{Type: sdkaction.EventReady}
 }
 
-func progressEvent(message string) resourcev2.ActionEvent {
-	return resourcev2.ActionEvent{
-		Type: resourcev2.ActionEventProgress,
+func progressEvent(message string) sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation] {
+	return sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
+		Type: sdkaction.EventProgress,
 		Data: &resourcev2.Value{Kind: "string", String: message},
 	}
 }
 
-func completeEvent(message string) resourcev2.ActionEvent {
-	return resourcev2.ActionEvent{
-		Type: resourcev2.ActionEventComplete,
+func completeEvent(message string) sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation] {
+	return sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
+		Type: sdkaction.EventComplete,
 		Data: &resourcev2.Value{Kind: "string", String: message},
 	}
 }
 
 // emit sends one event, or returns the context's error when the action was stopped first.
-func emit(ctx context.Context, out chan<- resourcev2.ActionEvent, v resourcev2.ActionEvent) error {
+func emit(ctx context.Context, out chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation], v sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
 	select {
 	case out <- v:
 		return nil
@@ -113,7 +115,7 @@ func emit(ctx context.Context, out chan<- resourcev2.ActionEvent, v resourcev2.A
 }
 
 // emitAll sends the events in order, and stops at the first that cannot be sent.
-func emitAll(ctx context.Context, out chan<- resourcev2.ActionEvent, events ...resourcev2.ActionEvent) error {
+func emitAll(ctx context.Context, out chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation], events ...sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
 	for _, v := range events {
 		if err := emit(ctx, out, v); err != nil {
 			return err
@@ -122,8 +124,8 @@ func emitAll(ctx context.Context, out chan<- resourcev2.ActionEvent, events ...r
 	return nil
 }
 
-func eventTypes(events []resourcev2.ActionEvent) []resourcev2.ActionEventType {
-	out := make([]resourcev2.ActionEventType, len(events))
+func eventTypes(events []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) []sdkaction.EventType {
+	out := make([]sdkaction.EventType, len(events))
 	for i, v := range events {
 		out[i] = v.Type
 	}
@@ -140,7 +142,7 @@ func wireTypes(events []*resourcepb.ActionStreamEvent) []string {
 
 // liveStream is an action stream the test follows, event by event, while the action runs.
 type liveStream struct {
-	events chan resourcev2.ActionEvent
+	events chan sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]
 	done   chan error
 	cancel context.CancelFunc
 	// guard bounds a wait that an event ends, so that a broken stream fails the test
@@ -153,14 +155,14 @@ func startStream(t *testing.T, c *Client, request resourcev2.ActionRequest) *liv
 	ctx, cancel := context.WithCancel(acceptedCatalogContext(t.Context(), t, c, request.Route))
 	t.Cleanup(cancel)
 	l := &liveStream{
-		events: make(chan resourcev2.ActionEvent, 32), done: make(chan error, 1), cancel: cancel, guard: scopeWatchGuard,
+		events: make(chan sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation], 32), done: make(chan error, 1), cancel: cancel, guard: scopeWatchGuard,
 	}
 	go func() { l.done <- c.StreamAction(ctx, request, l.events) }()
 	return l
 }
 
 // next is the next event of the stream; the stream ending first fails the test.
-func (l *liveStream) next(t *testing.T) resourcev2.ActionEvent {
+func (l *liveStream) next(t *testing.T) sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation] {
 	t.Helper()
 	select {
 	case v := <-l.events:
@@ -180,12 +182,12 @@ func (l *liveStream) next(t *testing.T) resourcev2.ActionEvent {
 	case <-time.After(l.guard):
 		t.Fatal("the stream sent no event")
 	}
-	return resourcev2.ActionEvent{}
+	return sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{}
 }
 
 // finish waits for the stream to end, and returns every event the test did not read
 // with what the stream returned.
-func (l *liveStream) finish(t *testing.T) ([]resourcev2.ActionEvent, error) {
+func (l *liveStream) finish(t *testing.T) ([]sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation], error) {
 	t.Helper()
 	var err error
 	select {
@@ -193,7 +195,7 @@ func (l *liveStream) finish(t *testing.T) ([]resourcev2.ActionEvent, error) {
 	case <-time.After(l.guard):
 		t.Fatal("the stream did not end")
 	}
-	var rest []resourcev2.ActionEvent
+	var rest []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]
 	for {
 		select {
 		case v := <-l.events:
@@ -205,7 +207,7 @@ func (l *liveStream) finish(t *testing.T) ([]resourcev2.ActionEvent, error) {
 }
 
 // runStream runs a stream to its end and returns all of its events.
-func runStream(t *testing.T, c *Client, request resourcev2.ActionRequest) ([]resourcev2.ActionEvent, error) {
+func runStream(t *testing.T, c *Client, request resourcev2.ActionRequest) ([]sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation], error) {
 	t.Helper()
 	return startStream(t, c, request).finish(t)
 }
@@ -305,21 +307,21 @@ func TestStreamActionSendsTheTerminalEventTheProducerLeftOut(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		returned error
-		want     []resourcev2.ActionEventType
+		want     []sdkaction.EventType
 		code     string
 		sentence string
 	}{
 		{
 			name: "a producer that returns nil completes",
-			want: []resourcev2.ActionEventType{
-				resourcev2.ActionEventReady, resourcev2.ActionEventProgress, resourcev2.ActionEventComplete,
+			want: []sdkaction.EventType{
+				sdkaction.EventReady, sdkaction.EventProgress, sdkaction.EventComplete,
 			},
 		},
 		{
 			name:     "a producer that fails while its context is live fails",
 			returned: resourcev2.NewError("UNAVAILABLE", "The cluster is unreachable."),
-			want: []resourcev2.ActionEventType{
-				resourcev2.ActionEventReady, resourcev2.ActionEventProgress, resourcev2.ActionEventError,
+			want: []sdkaction.EventType{
+				sdkaction.EventReady, sdkaction.EventProgress, sdkaction.EventError,
 			},
 			code:     "UNAVAILABLE",
 			sentence: "The cluster is unreachable.",
@@ -327,8 +329,8 @@ func TestStreamActionSendsTheTerminalEventTheProducerLeftOut(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := scriptedPair(t, &scriptedActions{
-				descriptors: []resourcev2.ActionDescriptor{scriptedStreaming()},
-				stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- resourcev2.ActionEvent) error {
+				descriptors: []sdkaction.Descriptor{scriptedStreaming()},
+				stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
 					if err := emitAll(ctx, out, readyEvent(), progressEvent("working")); err != nil {
 						return err
 					}
@@ -361,16 +363,16 @@ func TestStreamActionSendsTheTerminalEventTheProducerLeftOut(t *testing.T) {
 func TestStreamActionKeepsTheProducersOwnTerminalEvent(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
-		terminal resourcev2.ActionEvent
+		terminal sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]
 		returned error
 	}{
 		{"complete and nil", completeEvent("done"), nil},
 		{"complete and a late error", completeEvent("done"), errors.New("cleanup failed")},
-		{"cancelled and a late error", resourcev2.ActionEvent{Type: resourcev2.ActionEventCancelled}, errors.New("stopped")},
+		{"cancelled and a late error", sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{Type: sdkaction.EventCancelled}, errors.New("stopped")},
 		{
 			"unknown and nil",
-			resourcev2.ActionEvent{
-				Type:  resourcev2.ActionEventUnknown,
+			sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
+				Type:  sdkaction.EventUnknown,
 				Error: &resourcev2.ResourceOperationError{Code: "UNAVAILABLE", Message: "The watch closed three times."},
 			},
 			nil,
@@ -378,8 +380,8 @@ func TestStreamActionKeepsTheProducersOwnTerminalEvent(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := scriptedPair(t, &scriptedActions{
-				descriptors: []resourcev2.ActionDescriptor{scriptedStreaming()},
-				stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- resourcev2.ActionEvent) error {
+				descriptors: []sdkaction.Descriptor{scriptedStreaming()},
+				stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
 					if err := emitAll(ctx, out, readyEvent(), tc.terminal); err != nil {
 						return err
 					}
@@ -404,8 +406,8 @@ func TestStreamActionKeepsTheProducersOwnTerminalEvent(t *testing.T) {
 func TestStreamActionEndsWithItsStatusWhenTheStreamWasClosed(t *testing.T) {
 	recorder := newWireRecorder()
 	c := scriptedPair(t, &scriptedActions{
-		descriptors: []resourcev2.ActionDescriptor{scriptedStreaming()},
-		stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- resourcev2.ActionEvent) error {
+		descriptors: []sdkaction.Descriptor{scriptedStreaming()},
+		stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
 			if err := emitAll(ctx, out, readyEvent(), progressEvent("working")); err != nil {
 				return err
 			}
@@ -439,24 +441,24 @@ func TestTerminalEventTable(t *testing.T) {
 		name     string
 		cause    error
 		returned error
-		want     resourcev2.ActionEventType // empty: no event, the stream ends with its status
+		want     sdkaction.EventType // empty: no event, the stream ends with its status
 		code     string
 		sentence string
 	}{
-		{"nil, context live", nil, nil, resourcev2.ActionEventComplete, "", ""},
-		{"nil, after the cancel", errCancelRequested, nil, resourcev2.ActionEventComplete, "", ""},
-		{"nil, after the deadline", errDeadline, nil, resourcev2.ActionEventComplete, "", ""},
-		{"nil, stream closed", context.Canceled, nil, resourcev2.ActionEventComplete, "", ""},
-		{"an error, after the host's cancel", errCancelRequested, failure, resourcev2.ActionEventCancelled, "", ""},
+		{"nil, context live", nil, nil, sdkaction.EventComplete, "", ""},
+		{"nil, after the cancel", errCancelRequested, nil, sdkaction.EventComplete, "", ""},
+		{"nil, after the deadline", errDeadline, nil, sdkaction.EventComplete, "", ""},
+		{"nil, stream closed", context.Canceled, nil, sdkaction.EventComplete, "", ""},
+		{"an error, after the host's cancel", errCancelRequested, failure, sdkaction.EventCancelled, "", ""},
 		{
 			"an error, after the deadline", errDeadline, failure,
-			resourcev2.ActionEventError, "TIMEOUT", "The action did not finish within its deadline.",
+			sdkaction.EventError, "TIMEOUT", "The action did not finish within its deadline.",
 		},
 		{"an error, stream closed", context.Canceled, failure, "", "", ""},
 		{"an error, generation retired", context.Cause(retiredContext()), failure, "", "", ""},
 		{
 			"an error, context live", nil, failure,
-			resourcev2.ActionEventError, "UNAVAILABLE", "The cluster is unreachable.",
+			sdkaction.EventError, "UNAVAILABLE", "The cluster is unreachable.",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -495,8 +497,8 @@ func retiredContext() context.Context {
 // cross before the terminal event, which only follows its return.
 func TestStreamActionRelaysTheLastEventsBeforeTheTerminalOne(t *testing.T) {
 	c := scriptedPair(t, &scriptedActions{
-		descriptors: []resourcev2.ActionDescriptor{scriptedStreaming()},
-		stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- resourcev2.ActionEvent) error {
+		descriptors: []sdkaction.Descriptor{scriptedStreaming()},
+		stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
 			if err := emitAll(ctx, out, readyEvent(), progressEvent("working")); err != nil {
 				return err
 			}
@@ -518,8 +520,8 @@ func TestStreamActionRelaysTheLastEventsBeforeTheTerminalOne(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []resourcev2.ActionEventType{
-		resourcev2.ActionEventProgress, resourcev2.ActionEventProgress, resourcev2.ActionEventCancelled,
+	want := []sdkaction.EventType{
+		sdkaction.EventProgress, sdkaction.EventProgress, sdkaction.EventCancelled,
 	}
 	if !slices.Equal(eventTypes(rest), want) {
 		t.Fatalf("events %v, want %v", eventTypes(rest), want)
@@ -538,62 +540,62 @@ func TestStreamActionRefusesWhatTheProtocolDoesNotAllow(t *testing.T) {
 	failure := &resourcev2.ResourceOperationError{Code: "UNAVAILABLE", Message: "failed"}
 	for _, tc := range []struct {
 		name   string
-		script []resourcev2.ActionEvent
+		script []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]
 		want   []string // what crossed before the refusal
 	}{
-		{"a second terminal event", []resourcev2.ActionEvent{
-			readyEvent(), completeEvent("done"), {Type: resourcev2.ActionEventError, Error: failure},
+		{"a second terminal event", []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
+			readyEvent(), completeEvent("done"), {Type: sdkaction.EventError, Error: failure},
 		}, []string{"ready", "complete"}},
-		{"a second complete event", []resourcev2.ActionEvent{
+		{"a second complete event", []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
 			readyEvent(), completeEvent("one"), completeEvent("two"),
 		}, []string{"ready", "complete"}},
-		{"progress after the terminal event", []resourcev2.ActionEvent{
-			readyEvent(), {Type: resourcev2.ActionEventCancelled}, progressEvent("late"),
+		{"progress after the terminal event", []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
+			readyEvent(), {Type: sdkaction.EventCancelled}, progressEvent("late"),
 		}, []string{"ready", "cancelled"}},
-		{"the removed output event", []resourcev2.ActionEvent{
+		{"the removed output event", []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
 			readyEvent(), {Type: "output", Data: data},
 		}, []string{"ready"}},
-		{"an event of no known type", []resourcev2.ActionEvent{
+		{"an event of no known type", []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
 			readyEvent(), {Type: "bogus"},
 		}, []string{"ready"}},
-		{"an event of no type", []resourcev2.ActionEvent{
+		{"an event of no type", []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
 			readyEvent(), {},
 		}, []string{"ready"}},
-		{"a second ready", []resourcev2.ActionEvent{readyEvent(), readyEvent()}, []string{"ready"}},
-		{"progress before ready", []resourcev2.ActionEvent{progressEvent("early")}, []string{}},
-		{"ready with data", []resourcev2.ActionEvent{{Type: resourcev2.ActionEventReady, Data: data}}, []string{}},
-		{"ready with an error", []resourcev2.ActionEvent{
-			{Type: resourcev2.ActionEventReady, Error: failure},
+		{"a second ready", []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{readyEvent(), readyEvent()}, []string{"ready"}},
+		{"progress before ready", []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{progressEvent("early")}, []string{}},
+		{"ready with data", []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{{Type: sdkaction.EventReady, Data: data}}, []string{}},
+		{"ready with an error", []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
+			{Type: sdkaction.EventReady, Error: failure},
 		}, []string{}},
-		{"progress with nothing to report", []resourcev2.ActionEvent{
-			readyEvent(), {Type: resourcev2.ActionEventProgress},
+		{"progress with nothing to report", []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
+			readyEvent(), {Type: sdkaction.EventProgress},
 		}, []string{"ready"}},
-		{"progress with an error", []resourcev2.ActionEvent{
-			readyEvent(), {Type: resourcev2.ActionEventProgress, Data: data, Error: failure},
+		{"progress with an error", []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
+			readyEvent(), {Type: sdkaction.EventProgress, Data: data, Error: failure},
 		}, []string{"ready"}},
-		{"complete with an error", []resourcev2.ActionEvent{
-			readyEvent(), {Type: resourcev2.ActionEventComplete, Error: failure},
+		{"complete with an error", []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
+			readyEvent(), {Type: sdkaction.EventComplete, Error: failure},
 		}, []string{"ready"}},
-		{"an error event without an error", []resourcev2.ActionEvent{
-			readyEvent(), {Type: resourcev2.ActionEventError},
+		{"an error event without an error", []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
+			readyEvent(), {Type: sdkaction.EventError},
 		}, []string{"ready"}},
-		{"an error event with data", []resourcev2.ActionEvent{
-			readyEvent(), {Type: resourcev2.ActionEventError, Data: data, Error: failure},
+		{"an error event with data", []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
+			readyEvent(), {Type: sdkaction.EventError, Data: data, Error: failure},
 		}, []string{"ready"}},
-		{"cancelled with data", []resourcev2.ActionEvent{
-			readyEvent(), {Type: resourcev2.ActionEventCancelled, Data: data},
+		{"cancelled with data", []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
+			readyEvent(), {Type: sdkaction.EventCancelled, Data: data},
 		}, []string{"ready"}},
-		{"cancelled with an error", []resourcev2.ActionEvent{
-			readyEvent(), {Type: resourcev2.ActionEventCancelled, Error: failure},
+		{"cancelled with an error", []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
+			readyEvent(), {Type: sdkaction.EventCancelled, Error: failure},
 		}, []string{"ready"}},
-		{"unknown with data", []resourcev2.ActionEvent{
-			readyEvent(), {Type: resourcev2.ActionEventUnknown, Data: data},
+		{"unknown with data", []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
+			readyEvent(), {Type: sdkaction.EventUnknown, Data: data},
 		}, []string{"ready"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := scriptedPair(t, &scriptedActions{
-				descriptors: []resourcev2.ActionDescriptor{scriptedStreaming()},
-				stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- resourcev2.ActionEvent) error {
+				descriptors: []sdkaction.Descriptor{scriptedStreaming()},
+				stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
 					return emitAll(ctx, out, tc.script...)
 				},
 			})
@@ -612,45 +614,45 @@ func TestStreamActionRefusesWhatTheProtocolDoesNotAllow(t *testing.T) {
 // data of the complete event against its outputSchema, before it leaves the plugin.
 func TestStreamActionValidatesEventDataAgainstTheDescriptor(t *testing.T) {
 	descriptor := scriptedStreaming()
-	descriptor.ProgressSchema = (&resourcev2.Schema{
-		Properties: map[string]resourcev2.SchemaProperty{"percent": {Type: resourcev2.SchemaInteger}},
+	descriptor.ProgressSchema = (&sdkaction.Schema{
+		Properties: map[string]sdkaction.SchemaProperty{"percent": {Type: sdkaction.SchemaInteger}},
 		Required:   []string{"percent"},
 	}).Ptr()
-	descriptor.OutputSchema = (&resourcev2.Schema{
-		Properties: map[string]resourcev2.SchemaProperty{"revision": {Type: resourcev2.SchemaString}},
+	descriptor.OutputSchema = (&sdkaction.Schema{
+		Properties: map[string]sdkaction.SchemaProperty{"revision": {Type: sdkaction.SchemaString}},
 		Required:   []string{"revision"},
 	}).Ptr()
 	object := func(key string, v resourcev2.Value) *resourcev2.Value {
 		return &resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{key: v}}
 	}
-	percent := func(v resourcev2.Value) resourcev2.ActionEvent {
-		return resourcev2.ActionEvent{Type: resourcev2.ActionEventProgress, Data: object("percent", v)}
+	percent := func(v resourcev2.Value) sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation] {
+		return sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{Type: sdkaction.EventProgress, Data: object("percent", v)}
 	}
-	revision := func(v resourcev2.Value) resourcev2.ActionEvent {
-		return resourcev2.ActionEvent{Type: resourcev2.ActionEventComplete, Data: object("revision", v)}
+	revision := func(v resourcev2.Value) sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation] {
+		return sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{Type: sdkaction.EventComplete, Data: object("revision", v)}
 	}
 	fifty := resourcev2.Value{Kind: "int64", Int: "50"}
 	text := resourcev2.Value{Kind: "string", String: "seven"}
 	for _, tc := range []struct {
 		name   string
-		script []resourcev2.ActionEvent
+		script []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]
 		want   []string
 		code   string
 	}{
-		{"data that meets both schemas", []resourcev2.ActionEvent{
+		{"data that meets both schemas", []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
 			readyEvent(), percent(fifty), revision(text),
 		}, []string{"ready", "progress", "complete"}, ""},
-		{"progress that breaks its schema", []resourcev2.ActionEvent{
+		{"progress that breaks its schema", []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
 			readyEvent(), percent(text),
 		}, []string{"ready"}, "INVALID_REQUEST"},
-		{"a result that breaks its schema", []resourcev2.ActionEvent{
+		{"a result that breaks its schema", []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
 			readyEvent(), revision(fifty),
 		}, []string{"ready"}, "INVALID_REQUEST"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := scriptedPair(t, &scriptedActions{
-				descriptors: []resourcev2.ActionDescriptor{descriptor},
-				stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- resourcev2.ActionEvent) error {
+				descriptors: []sdkaction.Descriptor{descriptor},
+				stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
 					return emitAll(ctx, out, tc.script...)
 				},
 			})
@@ -706,13 +708,13 @@ func TestErrorEventSentenceCrossesForARegisteredClassOnly(t *testing.T) {
 			t.Run(tc.name+", "+mode, func(t *testing.T) {
 				recorder := newWireRecorder()
 				c := scriptedPair(t, &scriptedActions{
-					descriptors: []resourcev2.ActionDescriptor{scriptedStreaming()},
-					stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- resourcev2.ActionEvent) error {
+					descriptors: []sdkaction.Descriptor{scriptedStreaming()},
+					stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
 						if err := emit(ctx, out, readyEvent()); err != nil {
 							return err
 						}
 						if mode == "sent" {
-							return emit(ctx, out, resourcev2.ActionEvent{Type: resourcev2.ActionEventError, Error: typed})
+							return emit(ctx, out, sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{Type: sdkaction.EventError, Error: typed})
 						}
 						return tc.failure
 					},
@@ -726,7 +728,7 @@ func TestErrorEventSentenceCrossesForARegisteredClassOnly(t *testing.T) {
 				if want == "" {
 					want = genericActionFailure
 				}
-				if last.Type != resourcev2.ActionEventError || last.Error == nil ||
+				if last.Type != sdkaction.EventError || last.Error == nil ||
 					last.Error.Code != tc.code || last.Error.Message != want {
 					t.Fatalf("the host read %#v, want %s: %q", last.Error, tc.code, want)
 				}
@@ -748,8 +750,53 @@ func TestErrorEventSentenceCrossesForARegisteredClassOnly(t *testing.T) {
 	}
 }
 
+func TestServerFencesExpectedActionDescriptors(t *testing.T) {
+	var dispatched atomic.Int32
+	finite, streaming := scriptedFinite(), scriptedStreaming()
+	c := scriptedPair(t, &scriptedActions{
+		descriptors: []sdkaction.Descriptor{finite, streaming},
+		finite: func(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error) {
+			dispatched.Add(1)
+			return resourcev2.Value{Kind: "null"}, nil
+		},
+		stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
+			dispatched.Add(1)
+			return emit(ctx, out, readyEvent())
+		},
+	})
+	for _, descriptor := range []sdkaction.Descriptor{finite, streaming} {
+		// Bypass client-side resolution: the server must catch the stale pin itself.
+		descriptor.Effect = sdkaction.EffectWrite
+		in := scriptedRequest(descriptor.ID, "")
+		in.ExpectedDescriptor = &descriptor
+		if descriptor.Streaming {
+			events, err := rawActionStream(t, c, in)
+			if resourcev2.ErrorCode(err) != "RESET_REQUIRED" || len(events) != 0 {
+				t.Fatalf("stale streaming pin produced %v, %v", events, err)
+			}
+			continue
+		}
+		wire, err := resourcev2.ToProtoActionRequest(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := acceptedCatalogContext(t.Context(), t, c, in.Route)
+		request := &resourcepb.Request{Operation: &resourcepb.Request_Action{Action: wire}}
+		if _, err = c.call(ctx, request); resourcev2.ErrorCode(err) != "RESET_REQUIRED" {
+			t.Fatalf("stale finite pin was not refused: %v", err)
+		}
+		wire.ExpectedDescriptorJson = []byte(`{"id":"finite","scope":"instance","streaming":false,"effect":"read","dangerous":false}`)
+		if _, err = c.call(ctx, request); resourcev2.ErrorCode(err) != "INVALID_REQUEST" {
+			t.Fatalf("legacy expected descriptor was not refused: %v", err)
+		}
+	}
+	if got := dispatched.Load(); got != 0 {
+		t.Fatalf("invalid or stale descriptor dispatched %d times", got)
+	}
+}
+
 // wireActionServer is a plugin that does not use this SDK's server: it sends the
-// events a test writes, the way a plugin of another SDK version might.
+// events a test writes so the client must enforce the protocol itself.
 type wireActionServer struct {
 	resourcepb.UnimplementedResourceAncillaryServer
 
@@ -760,8 +807,8 @@ func (*wireActionServer) Call(
 	context.Context,
 	*resourcepb.AncillaryRequest,
 ) (*resourcepb.AncillaryResponse, error) {
-	return presentationJSON(
-		[]resourcev2.ActionDescriptor{{ID: "test", Scope: resourcev2.ActionScopeInstance, Streaming: true}},
+	return encodePresentationJSON(
+		[]sdkaction.Descriptor{{ID: "test", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead, Streaming: true}},
 	)
 }
 
@@ -783,8 +830,8 @@ func wireEvent(eventType string) *resourcepb.ActionStreamEvent {
 
 // What the host's client admits of events a plugin sends: the removed output event and
 // malformed events are refused, a sentence that cannot cross is dropped with its
-// classification kept, an event without a sentence (a plugin older than them) reads with
-// the generic one, and the client leaves at the terminal event.
+// classification kept, an event without a sentence reads with the generic one,
+// and the client leaves at the terminal event.
 func TestClientAdmitsTheEventsOfAnyPlugin(t *testing.T) {
 	withData := func(eventType string) *resourcepb.ActionStreamEvent {
 		event := wireEvent(eventType)
@@ -808,30 +855,34 @@ func TestClientAdmitsTheEventsOfAnyPlugin(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		sent    []*resourcepb.ActionStreamEvent
-		want    []resourcev2.ActionEventType // what the client forwarded
-		code    string                       // how the call ended: empty is nil
-		message string                       // the sentence of the last forwarded error event
+		want    []sdkaction.EventType // what the client forwarded
+		code    string                // how the call ended: empty is nil
+		message string                // the sentence of the last forwarded error event
 	}{
 		{
+			"previous wire version", []*resourcepb.ActionStreamEvent{{Version: 3, Type: "ready"}},
+			nil, "UNSUPPORTED", "",
+		},
+		{
 			"the removed output event", []*resourcepb.ActionStreamEvent{wireEvent("ready"), withData("output")},
-			[]resourcev2.ActionEventType{resourcev2.ActionEventReady}, "INVALID_REQUEST", "",
+			[]sdkaction.EventType{sdkaction.EventReady}, "INVALID_REQUEST", "",
 		},
 		{
 			"an error event with its sentence",
 			[]*resourcepb.ActionStreamEvent{wireEvent("ready"), failed("UNAVAILABLE", "The cluster is unreachable.")},
-			[]resourcev2.ActionEventType{resourcev2.ActionEventReady, resourcev2.ActionEventError}, "",
+			[]sdkaction.EventType{sdkaction.EventReady, sdkaction.EventError}, "",
 			"The cluster is unreachable.",
 		},
 		{
 			"an error event without one",
 			[]*resourcepb.ActionStreamEvent{wireEvent("ready"), failed("UNAVAILABLE", "")},
-			[]resourcev2.ActionEventType{resourcev2.ActionEventReady, resourcev2.ActionEventError}, "",
+			[]sdkaction.EventType{sdkaction.EventReady, sdkaction.EventError}, "",
 			genericActionFailure,
 		},
 		{
 			"an unknown event with a classification and no sentence",
 			[]*resourcepb.ActionStreamEvent{wireEvent("ready"), unknownWith("UNAVAILABLE")},
-			[]resourcev2.ActionEventType{resourcev2.ActionEventReady, resourcev2.ActionEventUnknown}, "",
+			[]sdkaction.EventType{sdkaction.EventReady, sdkaction.EventUnknown}, "",
 			unknownActionOutcome,
 		},
 		{
@@ -839,40 +890,40 @@ func TestClientAdmitsTheEventsOfAnyPlugin(t *testing.T) {
 			[]*resourcepb.ActionStreamEvent{
 				wireEvent("ready"), failed("UNAVAILABLE", strings.Repeat("x", MaxErrorMessageBytes+1)),
 			},
-			[]resourcev2.ActionEventType{resourcev2.ActionEventReady, resourcev2.ActionEventError}, "",
+			[]sdkaction.EventType{sdkaction.EventReady, sdkaction.EventError}, "",
 			genericActionFailure,
 		},
 		{
 			"a sentence without a classification",
 			[]*resourcepb.ActionStreamEvent{wireEvent("ready"), failed("", "The cluster is unreachable.")},
-			[]resourcev2.ActionEventType{resourcev2.ActionEventReady}, "INVALID_REQUEST", "",
+			[]sdkaction.EventType{sdkaction.EventReady}, "INVALID_REQUEST", "",
 		},
 		{
 			"an error event that carries no error", []*resourcepb.ActionStreamEvent{wireEvent("ready"), wireEvent("error")},
-			[]resourcev2.ActionEventType{resourcev2.ActionEventReady}, "INVALID_REQUEST", "",
+			[]sdkaction.EventType{sdkaction.EventReady}, "INVALID_REQUEST", "",
 		},
 		{
 			"progress without data or a presentation",
 			[]*resourcepb.ActionStreamEvent{wireEvent("ready"), wireEvent("progress")},
-			[]resourcev2.ActionEventType{resourcev2.ActionEventReady}, "INVALID_REQUEST", "",
+			[]sdkaction.EventType{sdkaction.EventReady}, "INVALID_REQUEST", "",
 		},
 		{
 			"an event of no known type", []*resourcepb.ActionStreamEvent{wireEvent("ready"), wireEvent("bogus")},
-			[]resourcev2.ActionEventType{resourcev2.ActionEventReady}, "INVALID_REQUEST", "",
+			[]sdkaction.EventType{sdkaction.EventReady}, "INVALID_REQUEST", "",
 		},
 		{
 			"cancelled with data", []*resourcepb.ActionStreamEvent{wireEvent("ready"), withData("cancelled")},
-			[]resourcev2.ActionEventType{resourcev2.ActionEventReady}, "INVALID_REQUEST", "",
+			[]sdkaction.EventType{sdkaction.EventReady}, "INVALID_REQUEST", "",
 		},
 		{
 			"the stream is left at the terminal event",
 			[]*resourcepb.ActionStreamEvent{wireEvent("ready"), withData("complete"), wireEvent("bogus")},
-			[]resourcev2.ActionEventType{resourcev2.ActionEventReady, resourcev2.ActionEventComplete}, "", "",
+			[]sdkaction.EventType{sdkaction.EventReady, sdkaction.EventComplete}, "", "",
 		},
 		{
 			"a stream of a plugin that sends no terminal event",
 			[]*resourcepb.ActionStreamEvent{wireEvent("ready"), withData("progress")},
-			[]resourcev2.ActionEventType{resourcev2.ActionEventReady, resourcev2.ActionEventProgress}, "", "",
+			[]sdkaction.EventType{sdkaction.EventReady, sdkaction.EventProgress}, "", "",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

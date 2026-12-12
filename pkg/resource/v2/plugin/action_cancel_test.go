@@ -15,12 +15,13 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/encoding/protowire"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
 
 // untilStopped is a streaming action that is ready and then runs until it is stopped.
-func untilStopped(ctx context.Context, _ resourcev2.ActionRequest, out chan<- resourcev2.ActionEvent) error {
+func untilStopped(ctx context.Context, _ resourcev2.ActionRequest, out chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
 	if err := emit(ctx, out, readyEvent()); err != nil {
 		return err
 	}
@@ -62,11 +63,11 @@ func carriedSentence(err error) string {
 // action.
 func TestCancelActionEndsAStreamingActionWithACancelledEvent(t *testing.T) {
 	c := scriptedPair(t, &scriptedActions{
-		descriptors: []resourcev2.ActionDescriptor{scriptedStreaming()},
+		descriptors: []sdkaction.Descriptor{scriptedStreaming()},
 		stream:      untilStopped,
 	})
 	l := startStream(t, c, scriptedRequest("stream", "op-1"))
-	if ready := l.next(t); ready.Type != resourcev2.ActionEventReady {
+	if ready := l.next(t); ready.Type != sdkaction.EventReady {
 		t.Fatalf("first event %s", ready.Type)
 	}
 	found, err := c.CancelAction(t.Context(), "op-1")
@@ -77,7 +78,7 @@ func TestCancelActionEndsAStreamingActionWithACancelledEvent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []resourcev2.ActionEventType{resourcev2.ActionEventCancelled}; !slices.Equal(eventTypes(rest), want) {
+	if want := []sdkaction.EventType{sdkaction.EventCancelled}; !slices.Equal(eventTypes(rest), want) {
 		t.Fatalf("events %v, want %v", eventTypes(rest), want)
 	}
 	if rest[0].Data != nil || rest[0].Error != nil {
@@ -100,7 +101,7 @@ func TestCancelActionEndsAFiniteActionWithCancelled(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			started := make(chan struct{}, 1)
 			c := scriptedPair(t, &scriptedActions{
-				descriptors: []resourcev2.ActionDescriptor{scriptedFinite()},
+				descriptors: []sdkaction.Descriptor{scriptedFinite()},
 				finite: func(ctx context.Context, _ resourcev2.ActionRequest) (resourcev2.Value, error) {
 					started <- struct{}{}
 					<-ctx.Done()
@@ -130,7 +131,7 @@ func TestCancelActionEndsAFiniteActionWithCancelled(t *testing.T) {
 func TestCancelActionLeavesAFiniteResultAlone(t *testing.T) {
 	started, proceed := make(chan struct{}, 1), make(chan struct{})
 	c := scriptedPair(t, &scriptedActions{
-		descriptors: []resourcev2.ActionDescriptor{scriptedFinite()},
+		descriptors: []sdkaction.Descriptor{scriptedFinite()},
 		finite: func(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error) {
 			started <- struct{}{}
 			<-proceed // The provider does not look at its context: it finishes.
@@ -162,8 +163,8 @@ func TestCancelActionLeavesAFiniteResultAlone(t *testing.T) {
 // registered yet, or it has returned. An ID is free again once its action returned.
 func TestCancelActionOfAnIDThatIsNotRunningFindsNothing(t *testing.T) {
 	c := scriptedPair(t, &scriptedActions{
-		descriptors: []resourcev2.ActionDescriptor{scriptedStreaming(), scriptedFinite()},
-		stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- resourcev2.ActionEvent) error {
+		descriptors: []sdkaction.Descriptor{scriptedStreaming(), scriptedFinite()},
+		stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
 			return emit(ctx, out, readyEvent())
 		},
 		finite: func(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error) {
@@ -178,7 +179,7 @@ func TestCancelActionOfAnIDThatIsNotRunningFindsNothing(t *testing.T) {
 		for run := range 2 { // The second run finds the ID free.
 			if action == "stream" {
 				events, err := runStream(t, c, scriptedRequest(action, id))
-				if err != nil || events[len(events)-1].Type != resourcev2.ActionEventComplete {
+				if err != nil || events[len(events)-1].Type != sdkaction.EventComplete {
 					t.Fatalf("%s run %d: %v, %v", action, run, eventTypes(events), err)
 				}
 			} else {
@@ -206,7 +207,7 @@ func TestAnOperationIDThatIsRunningCannotBeRegisteredAgain(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			started := make(chan struct{}, 2)
 			c := scriptedPair(t, &scriptedActions{
-				descriptors: []resourcev2.ActionDescriptor{scriptedStreaming(), scriptedFinite()},
+				descriptors: []sdkaction.Descriptor{scriptedStreaming(), scriptedFinite()},
 				stream:      untilStopped,
 				finite:      blockingFinite(started),
 			})
@@ -241,7 +242,7 @@ func TestAnOperationIDThatIsRunningCannotBeRegisteredAgain(t *testing.T) {
 			}
 			if tc.first == "stream" {
 				rest, err := firstStream.finish(t)
-				if err != nil || !slices.Equal(eventTypes(rest), []resourcev2.ActionEventType{resourcev2.ActionEventCancelled}) {
+				if err != nil || !slices.Equal(eventTypes(rest), []sdkaction.EventType{sdkaction.EventCancelled}) {
 					t.Fatalf("the first stream: %v, %v", eventTypes(rest), err)
 				}
 			} else if got := resourcev2.ErrorCode(awaitEvent(t, firstFinite, "the first action's result")); got != "CANCELLED" {
@@ -262,7 +263,7 @@ type holdingStream struct {
 }
 
 func (s *holdingStream) SendMsg(m any) error {
-	if event, ok := m.(*resourcepb.ActionStreamEvent); ok && event.Type == string(resourcev2.ActionEventProgress) {
+	if event, ok := m.(*resourcepb.ActionStreamEvent); ok && event.Type == string(sdkaction.EventProgress) {
 		s.once.Do(func() { close(s.held) })
 		<-s.release
 	}
@@ -279,8 +280,8 @@ func TestCancelActionAfterTheProducerReturnedLeavesItsOutcome(t *testing.T) {
 		var once sync.Once
 		failure := resourcev2.NewError("UNAVAILABLE", "The cluster is unreachable.")
 		c := scriptedPair(t, &scriptedActions{
-			descriptors: []resourcev2.ActionDescriptor{scriptedStreaming()},
-			stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- resourcev2.ActionEvent) error {
+			descriptors: []sdkaction.Descriptor{scriptedStreaming()},
+			stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
 				if err := emitAll(ctx, out, readyEvent(), progressEvent("working")); err != nil {
 					return err
 				}
@@ -304,8 +305,8 @@ func TestCancelActionAfterTheProducerReturnedLeavesItsOutcome(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := []resourcev2.ActionEventType{
-			resourcev2.ActionEventReady, resourcev2.ActionEventProgress, resourcev2.ActionEventError,
+		want := []sdkaction.EventType{
+			sdkaction.EventReady, sdkaction.EventProgress, sdkaction.EventError,
 		}
 		if !slices.Equal(eventTypes(events), want) {
 			t.Fatalf("events %v, want %v: the late cancel changed the outcome", eventTypes(events), want)
@@ -325,8 +326,8 @@ func TestActionDeadlineEndsBothLanesWithTimeout(t *testing.T) {
 	streaming.DeadlineSeconds, finite.DeadlineSeconds = 30, 30
 	synctest.Test(t, func(t *testing.T) {
 		c := scriptedPair(t, &scriptedActions{
-			descriptors: []resourcev2.ActionDescriptor{streaming, finite},
-			stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- resourcev2.ActionEvent) error {
+			descriptors: []sdkaction.Descriptor{streaming, finite},
+			stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
 				if err := emitAll(ctx, out, readyEvent(), progressEvent("working")); err != nil {
 					return err
 				}
@@ -346,9 +347,9 @@ func TestActionDeadlineEndsBothLanesWithTimeout(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := []resourcev2.ActionEventType{
-			resourcev2.ActionEventReady, resourcev2.ActionEventProgress, resourcev2.ActionEventProgress,
-			resourcev2.ActionEventError,
+		want := []sdkaction.EventType{
+			sdkaction.EventReady, sdkaction.EventProgress, sdkaction.EventProgress,
+			sdkaction.EventError,
 		}
 		if !slices.Equal(eventTypes(events), want) {
 			t.Fatalf("stream events %v, want %v", eventTypes(events), want)
@@ -379,7 +380,7 @@ func TestActionDeadlineEndsBothLanesWithTimeout(t *testing.T) {
 func TestActionWithoutADeadlineHasSixHundredSeconds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := scriptedPair(t, &scriptedActions{
-			descriptors: []resourcev2.ActionDescriptor{scriptedStreaming()},
+			descriptors: []sdkaction.Descriptor{scriptedStreaming()},
 			stream:      untilStopped,
 		})
 		l := startStream(t, c, scriptedRequest("stream", ""))
@@ -396,7 +397,7 @@ func TestActionWithoutADeadlineHasSixHundredSeconds(t *testing.T) {
 		}
 		time.Sleep(time.Second)
 		rest, err := l.finish(t)
-		if err != nil || len(rest) != 1 || rest[0].Type != resourcev2.ActionEventError || rest[0].Error.Code != "TIMEOUT" {
+		if err != nil || len(rest) != 1 || rest[0].Type != sdkaction.EventError || rest[0].Error.Code != "TIMEOUT" {
 			t.Fatalf("after 600 s: %#v, %v", rest, err)
 		}
 	})
@@ -405,15 +406,15 @@ func TestActionWithoutADeadlineHasSixHundredSeconds(t *testing.T) {
 func TestActionDeadline(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
-		descriptor *resourcev2.ActionDescriptor
+		descriptor *sdkaction.Descriptor
 		want       time.Duration
 	}{
 		{"an action that is not described", nil, 600 * time.Second},
-		{"a descriptor with no deadline", &resourcev2.ActionDescriptor{}, 600 * time.Second},
-		{"one second", &resourcev2.ActionDescriptor{DeadlineSeconds: 1}, time.Second},
+		{"a descriptor with no deadline", &sdkaction.Descriptor{Effect: sdkaction.EffectRead}, 600 * time.Second},
+		{"one second", &sdkaction.Descriptor{Effect: sdkaction.EffectRead, DeadlineSeconds: 1}, time.Second},
 		{
-			"the longest", &resourcev2.ActionDescriptor{DeadlineSeconds: resourcev2.MaxActionDeadlineSeconds},
-			resourcev2.MaxActionDeadlineSeconds * time.Second,
+			"the longest", &sdkaction.Descriptor{Effect: sdkaction.EffectRead, DeadlineSeconds: sdkaction.MaxDeadlineSeconds},
+			sdkaction.MaxDeadlineSeconds * time.Second,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -554,7 +555,7 @@ func TestCancelActionAdmitsOnlyAValidRequest(t *testing.T) {
 		code string
 	}{
 		{"a valid request", frame(version(byte(resourcev2.WireVersion)), operation("ok")), ""},
-		{"another wire version", frame(version(2), operation("ok")), "UNSUPPORTED"},
+		{"previous wire version", frame(version(3), operation("ok")), "UNSUPPORTED"},
 		{"no version", operation("ok"), "UNSUPPORTED"},
 		{"an empty ID", frame(version(byte(resourcev2.WireVersion))), "INVALID_REQUEST"},
 		{"an ID of the wrong alphabet", frame(version(byte(resourcev2.WireVersion)), operation("a b")), "INVALID_REQUEST"},

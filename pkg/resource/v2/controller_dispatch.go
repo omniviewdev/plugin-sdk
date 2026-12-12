@@ -1,6 +1,10 @@
 package resourcev2
 
-import "context"
+import (
+	"context"
+
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+)
 
 // Get acquires one canonical record using an explicit representation and accepted
 // route catalog observation. It leases the native client, requires both catalog
@@ -205,7 +209,11 @@ func (c *Controller[T]) Action(ctx context.Context, request ActionRequest) (valu
 // never closes, and follows StreamingActioner's protocol; a registration without
 // one is UNSUPPORTED. The SDK server gives the producer's terminal event and its
 // deadline and cancellation, so this method adds none.
-func (c *Controller[T]) StreamAction(ctx context.Context, request ActionRequest, events chan<- ActionEvent) (err error) {
+func (c *Controller[T]) StreamAction(
+	ctx context.Context,
+	request ActionRequest,
+	events chan<- sdkaction.Event[Value, ResourceOperationError, ActivityPresentation],
+) (err error) {
 	var r *Registration[T]
 	defer c.guardContext(ctx, "stream_action", &r, &err)
 	run, err := c.beginAction(ctx, request, true)
@@ -230,7 +238,7 @@ type actionRun[T any] struct {
 	client       *T
 	done         func()
 	registration *Registration[T]
-	descriptor   *ActionDescriptor
+	descriptor   *sdkaction.Descriptor
 }
 
 // beginAction validates the request, takes what its scope runs under (the route's
@@ -241,7 +249,7 @@ func (c *Controller[T]) beginAction(ctx context.Context, request ActionRequest, 
 	if err = ValidateActionRequest(request); err != nil {
 		return run, err
 	}
-	if request.Scope() == ActionScopePlugin {
+	if request.Scope() == sdkaction.ScopePlugin {
 		var cancel context.CancelFunc
 		run.ctx, cancel, err = c.controllerContext(ctx)
 		run.done = cancel
@@ -261,7 +269,7 @@ func (c *Controller[T]) beginAction(ctx context.Context, request ActionRequest, 
 // fenceAction rejects a result the admitted catalog no longer backs. A plugin
 // action has no catalog.
 func (c *Controller[T]) fenceAction(ctx context.Context, request ActionRequest) error {
-	if request.Scope() == ActionScopePlugin {
+	if request.Scope() == sdkaction.ScopePlugin {
 		return nil
 	}
 	return c.fenceCatalog(ctx, request.Route)

@@ -2,10 +2,13 @@ package resourcev2
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
 // The tests below drive the controller's action dispatch: a registration's StreamAction
@@ -14,12 +17,12 @@ import (
 
 const actionWait = 3 * time.Second
 
-func connectionDescriptor(id string, streaming bool) ActionDescriptor {
-	return ActionDescriptor{ID: id, Scope: ActionScopeConnection, Streaming: streaming}
+func connectionDescriptor(id string, streaming bool) sdkaction.Descriptor {
+	return sdkaction.Descriptor{ID: id, Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead, Streaming: streaming}
 }
 
-func pluginDescriptor(id string, streaming bool) ActionDescriptor {
-	return ActionDescriptor{ID: id, Scope: ActionScopePlugin, Streaming: streaming}
+func pluginDescriptor(id string, streaming bool) sdkaction.Descriptor {
+	return sdkaction.Descriptor{ID: id, Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, Streaming: streaming}
 }
 
 func connectionRequest(action string) ActionRequest {
@@ -52,10 +55,10 @@ func TestRegistrationStreamActionRunsUnderTheClientLease(t *testing.T) {
 	var seen atomic.Pointer[ActionRequest]
 	cfg.Registrations = []Registration[string]{{
 		Type:    "opaque/type",
-		Actions: []ActionDescriptor{{ID: "watch", Scope: ActionScopeInstance, Streaming: true}},
-		StreamAction: func(ctx context.Context, client *string, request ActionRequest, events chan<- ActionEvent) error {
+		Actions: []sdkaction.Descriptor{{ID: "watch", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead, Streaming: true}},
+		StreamAction: func(ctx context.Context, client *string, request ActionRequest, events chan<- sdkaction.Event[Value, ResourceOperationError, ActivityPresentation]) error {
 			seen.Store(&request)
-			events <- ActionEvent{Type: ActionEventReady}
+			events <- sdkaction.Event[Value, ResourceOperationError, ActivityPresentation]{Type: sdkaction.EventReady}
 			entered <- client
 			<-ctx.Done()
 			return ctx.Err()
@@ -63,7 +66,7 @@ func TestRegistrationStreamActionRunsUnderTheClientLease(t *testing.T) {
 	}}
 	c := newTestController(t, cfg)
 	startTestConnection(t, c)
-	events := make(chan ActionEvent, 4)
+	events := make(chan sdkaction.Event[Value, ResourceOperationError, ActivityPresentation], 4)
 	done := make(chan error, 1)
 	go func() {
 		done <- c.StreamAction(acceptedControllerContext(context.Background(), t, c), laneRequest("watch"), events)
@@ -71,7 +74,7 @@ func TestRegistrationStreamActionRunsUnderTheClientLease(t *testing.T) {
 	if client := awaitSignal(t, entered, "the stream"); client == nil || *client != "explicit" {
 		t.Fatalf("the stream ran with client %v, want the route's", client)
 	}
-	if got := (<-events).Type; got != ActionEventReady {
+	if got := (<-events).Type; got != sdkaction.EventReady {
 		t.Fatalf("first event = %q, want ready", got)
 	}
 	if request := seen.Load(); request == nil || request.Action != "watch" {
@@ -107,27 +110,27 @@ func TestControllerStreamActionAdmissionAndOutcomes(t *testing.T) {
 	var behave func(context.Context) error
 	cfg.Registrations = []Registration[string]{{
 		Type: "opaque/type",
-		Actions: []ActionDescriptor{
-			{ID: "watch", Scope: ActionScopeInstance, Streaming: true},
-			{ID: "finite", Scope: ActionScopeInstance},
+		Actions: []sdkaction.Descriptor{
+			{ID: "watch", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead, Streaming: true},
+			{ID: "finite", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead},
 		},
 		Action: noopAction,
-		StreamAction: func(ctx context.Context, _ *string, _ ActionRequest, events chan<- ActionEvent) error {
+		StreamAction: func(ctx context.Context, _ *string, _ ActionRequest, events chan<- sdkaction.Event[Value, ResourceOperationError, ActivityPresentation]) error {
 			calls.Add(1)
-			events <- ActionEvent{Type: ActionEventReady}
+			events <- sdkaction.Event[Value, ResourceOperationError, ActivityPresentation]{Type: sdkaction.EventReady}
 			return behave(ctx)
 		},
 	}}
 	c := newTestController(t, cfg)
 	accepted := acceptedControllerContext(context.Background(), t, c)
 	run := func(ctx context.Context, request ActionRequest) error {
-		return c.StreamAction(ctx, request, make(chan ActionEvent, 4))
+		return c.StreamAction(ctx, request, make(chan sdkaction.Event[Value, ResourceOperationError, ActivityPresentation], 4))
 	}
 
 	invalidID := laneRequest("watch")
 	invalidID.OperationID = "not valid!"
 	expected := laneRequest("watch")
-	expected.ExpectedDescriptor = &ActionDescriptor{ID: "watch", Scope: ActionScopeInstance, Streaming: true, Group: "other"}
+	expected.ExpectedDescriptor = &sdkaction.Descriptor{ID: "watch", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead, Streaming: true, Group: "other"}
 	for name, tc := range map[string]struct {
 		ctx     context.Context
 		request ActionRequest
@@ -172,41 +175,41 @@ func TestControllerStreamActionAdmissionAndOutcomes(t *testing.T) {
 // resolver is declared to install them, and the action catalog for any declared
 // action of any scope.
 func TestControllerFeaturesStateActionTraits(t *testing.T) {
-	instance := ActionDescriptor{ID: "go", Scope: ActionScopeInstance}
+	instance := sdkaction.Descriptor{ID: "go", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead}
 	for name, tc := range map[string]struct {
 		configure          func(*Config[string])
 		catalog, streaming bool
 	}{
 		"nothing": {func(*Config[string]) {}, false, false},
 		"a registration with descriptors": {func(cfg *Config[string]) {
-			cfg.Registrations = []Registration[string]{{Type: "opaque/type", Action: noopAction, Actions: []ActionDescriptor{instance}}}
+			cfg.Registrations = []Registration[string]{{Type: "opaque/type", Action: noopAction, Actions: []sdkaction.Descriptor{instance}}}
 		}, true, false},
 		"a registration with StreamAction": {func(cfg *Config[string]) {
 			cfg.Registrations = []Registration[string]{{Type: "opaque/type", StreamAction: noopStream}}
 		}, false, true},
 		"a registration with both": {func(cfg *Config[string]) {
 			cfg.Registrations = []Registration[string]{{
-				Type: "opaque/type", StreamAction: noopStream, Actions: []ActionDescriptor{instance},
+				Type: "opaque/type", StreamAction: noopStream, Actions: []sdkaction.Descriptor{instance},
 			}}
 		}, true, true},
 		"connection actions": {func(cfg *Config[string]) {
 			cfg.ConnectionActions = &ConnectionActionRegistration[string]{
-				Actions: []ActionDescriptor{connectionDescriptor("go", false)}, Action: noopAction,
+				Actions: []sdkaction.Descriptor{connectionDescriptor("go", false)}, Action: noopAction,
 			}
 		}, true, false},
 		"streaming connection actions": {func(cfg *Config[string]) {
 			cfg.ConnectionActions = &ConnectionActionRegistration[string]{
-				Actions: []ActionDescriptor{connectionDescriptor("go", true)}, StreamAction: noopStream,
+				Actions: []sdkaction.Descriptor{connectionDescriptor("go", true)}, StreamAction: noopStream,
 			}
 		}, true, true},
 		"plugin actions": {func(cfg *Config[string]) {
 			cfg.PluginActions = &PluginActionRegistration{
-				Actions: []ActionDescriptor{pluginDescriptor("go", false)}, Action: noopPluginAction,
+				Actions: []sdkaction.Descriptor{pluginDescriptor("go", false)}, Action: noopPluginAction,
 			}
 		}, true, false},
 		"streaming plugin actions": {func(cfg *Config[string]) {
 			cfg.PluginActions = &PluginActionRegistration{
-				Actions: []ActionDescriptor{pluginDescriptor("go", true)}, StreamAction: noopPluginStream,
+				Actions: []sdkaction.Descriptor{pluginDescriptor("go", true)}, StreamAction: noopPluginStream,
 			}
 		}, true, true},
 		"a plugin registration with no descriptors": {func(cfg *Config[string]) {
@@ -237,73 +240,80 @@ func TestControllerFeaturesStateActionTraits(t *testing.T) {
 
 func noopPluginAction(context.Context, ActionRequest) (Value, error) { return Value{Kind: "null"}, nil }
 
-func noopPluginStream(context.Context, ActionRequest, chan<- ActionEvent) error { return nil }
+func noopPluginStream(context.Context, ActionRequest, chan<- sdkaction.Event[Value, ResourceOperationError, ActivityPresentation]) error {
+	return nil
+}
 
 func resolveNothing(_ context.Context, _ AccessRoute, typ string) (Registration[string], error) {
 	return Registration[string]{Type: typ}, nil
 }
 
 func TestControllerConstructionValidatesActionConfiguration(t *testing.T) {
-	confirmed := ActionConfirmation{Title: "Run", Label: "Run"}
+	confirmed := sdkaction.Confirmation{Title: "Drop", Message: "Drop the endpoint.", Label: "Drop"}
 	for name, configure := range map[string]func(*Config[string]){
 		"streaming actions declared without a resolver": func(cfg *Config[string]) { cfg.DynamicStreamingActions = true },
 		"a connection action of another scope": func(cfg *Config[string]) {
 			cfg.ConnectionActions = &ConnectionActionRegistration[string]{
-				Actions: []ActionDescriptor{pluginDescriptor("go", false)}, Action: noopAction,
+				Actions: []sdkaction.Descriptor{pluginDescriptor("go", false)}, Action: noopAction,
 			}
 		},
 		"a connection action of instance scope": func(cfg *Config[string]) {
 			cfg.ConnectionActions = &ConnectionActionRegistration[string]{
-				Actions: []ActionDescriptor{{ID: "go", Scope: ActionScopeInstance}}, Action: noopAction,
+				Actions: []sdkaction.Descriptor{{ID: "go", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead}}, Action: noopAction,
 			}
 		},
 		"a plugin action of another scope": func(cfg *Config[string]) {
 			cfg.PluginActions = &PluginActionRegistration{
-				Actions: []ActionDescriptor{connectionDescriptor("go", false)}, Action: noopPluginAction,
+				Actions: []sdkaction.Descriptor{connectionDescriptor("go", false)}, Action: noopPluginAction,
 			}
 		},
 		"a streaming connection action without StreamAction": func(cfg *Config[string]) {
 			cfg.ConnectionActions = &ConnectionActionRegistration[string]{
-				Actions: []ActionDescriptor{connectionDescriptor("go", true)}, Action: noopAction,
+				Actions: []sdkaction.Descriptor{connectionDescriptor("go", true)}, Action: noopAction,
 			}
 		},
 		"a finite connection action without Action": func(cfg *Config[string]) {
 			cfg.ConnectionActions = &ConnectionActionRegistration[string]{
-				Actions: []ActionDescriptor{connectionDescriptor("go", false)}, StreamAction: noopStream,
+				Actions: []sdkaction.Descriptor{connectionDescriptor("go", false)}, StreamAction: noopStream,
 			}
 		},
 		"a streaming plugin action without StreamAction": func(cfg *Config[string]) {
 			cfg.PluginActions = &PluginActionRegistration{
-				Actions: []ActionDescriptor{pluginDescriptor("go", true)}, Action: noopPluginAction,
+				Actions: []sdkaction.Descriptor{pluginDescriptor("go", true)}, Action: noopPluginAction,
 			}
 		},
 		"a finite plugin action without Action": func(cfg *Config[string]) {
 			cfg.PluginActions = &PluginActionRegistration{
-				Actions: []ActionDescriptor{pluginDescriptor("go", false)}, StreamAction: noopPluginStream,
+				Actions: []sdkaction.Descriptor{pluginDescriptor("go", false)}, StreamAction: noopPluginStream,
 			}
 		},
 		"duplicate connection actions": func(cfg *Config[string]) {
 			cfg.ConnectionActions = &ConnectionActionRegistration[string]{
-				Actions: []ActionDescriptor{connectionDescriptor("go", false), connectionDescriptor("go", false)},
+				Actions: []sdkaction.Descriptor{connectionDescriptor("go", false), connectionDescriptor("go", false)},
 				Action:  noopAction,
 			}
 		},
-		"a dangerous plugin action without a confirmation": func(cfg *Config[string]) {
+		"a destructive plugin action without a confirmation": func(cfg *Config[string]) {
 			danger := pluginDescriptor("go", false)
-			danger.Dangerous = true
-			cfg.PluginActions = &PluginActionRegistration{Actions: []ActionDescriptor{danger}, Action: noopPluginAction}
+			danger.Effect = sdkaction.EffectDestructive
+			cfg.PluginActions = &PluginActionRegistration{Actions: []sdkaction.Descriptor{danger}, Action: noopPluginAction}
 		},
 		"a connection confirmation that names a target": func(cfg *Config[string]) {
 			named := connectionDescriptor("go", false)
-			named.Dangerous = true
-			named.Confirmation = &ActionConfirmation{Title: "Run {name}", Label: "Run"}
+			named.Effect = sdkaction.EffectDestructive
+			named.Confirmation = &sdkaction.Confirmation{Title: "Run {name}", Message: "Remove the endpoint.", Label: "Run"}
 			cfg.ConnectionActions = &ConnectionActionRegistration[string]{
-				Actions: []ActionDescriptor{named}, Action: noopAction,
+				Actions: []sdkaction.Descriptor{named}, Action: noopAction,
+			}
+		},
+		"a plugin action without an effect": func(cfg *Config[string]) {
+			cfg.PluginActions = &PluginActionRegistration{
+				Actions: []sdkaction.Descriptor{{ID: "go", Scope: sdkaction.ScopePlugin}}, Action: noopPluginAction,
 			}
 		},
 		"a descriptor without an id": func(cfg *Config[string]) {
 			cfg.PluginActions = &PluginActionRegistration{
-				Actions: []ActionDescriptor{{Scope: ActionScopePlugin}}, Action: noopPluginAction,
+				Actions: []sdkaction.Descriptor{{Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead}}, Action: noopPluginAction,
 			}
 		},
 	} {
@@ -319,15 +329,15 @@ func TestControllerConstructionValidatesActionConfiguration(t *testing.T) {
 		})
 	}
 
-	// Valid declarations on both lanes, with a confirmation a dangerous action needs.
+	// Valid declarations on both lanes, with the confirmation a destructive action needs.
 	danger := connectionDescriptor("drop", false)
-	danger.Dangerous, danger.Confirmation = true, &confirmed
+	danger.Effect, danger.Confirmation = sdkaction.EffectDestructive, &confirmed
 	cfg := controllerConfig()
 	cfg.ConnectionActions = &ConnectionActionRegistration[string]{
-		Actions: []ActionDescriptor{danger, connectionDescriptor("watch", true)}, Action: noopAction, StreamAction: noopStream,
+		Actions: []sdkaction.Descriptor{danger, connectionDescriptor("watch", true)}, Action: noopAction, StreamAction: noopStream,
 	}
 	cfg.PluginActions = &PluginActionRegistration{
-		Actions: []ActionDescriptor{pluginDescriptor("ping", false), pluginDescriptor("tail", true)},
+		Actions: []sdkaction.Descriptor{pluginDescriptor("ping", false), pluginDescriptor("tail", true)},
 		Action:  noopPluginAction, StreamAction: noopPluginStream,
 	}
 	newTestController(t, cfg)
@@ -336,10 +346,10 @@ func TestControllerConstructionValidatesActionConfiguration(t *testing.T) {
 // Discovery answers the scope its arguments name, an owned copy of it.
 func TestControllerDiscoversEachScopeApart(t *testing.T) {
 	cfg := controllerConfig()
-	instance := ActionDescriptor{ID: "go", Scope: ActionScopeInstance}
-	cfg.Registrations = []Registration[string]{{Type: "opaque/type", Action: noopAction, Actions: []ActionDescriptor{instance}}}
-	connection := []ActionDescriptor{connectionDescriptor("ping", false), connectionDescriptor("watch", true)}
-	plugin := []ActionDescriptor{pluginDescriptor("status", false)}
+	instance := sdkaction.Descriptor{ID: "go", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead}
+	cfg.Registrations = []Registration[string]{{Type: "opaque/type", Action: noopAction, Actions: []sdkaction.Descriptor{instance}}}
+	connection := []sdkaction.Descriptor{connectionDescriptor("ping", false), connectionDescriptor("watch", true)}
+	plugin := []sdkaction.Descriptor{pluginDescriptor("status", false)}
 	cfg.ConnectionActions = &ConnectionActionRegistration[string]{
 		Actions: slices.Clone(connection), Action: noopAction, StreamAction: noopStream,
 	}
@@ -351,9 +361,9 @@ func TestControllerDiscoversEachScopeApart(t *testing.T) {
 	for name, tc := range map[string]struct {
 		route AccessRoute
 		typ   string
-		want  []ActionDescriptor
+		want  []sdkaction.Descriptor
 	}{
-		"a type":       {route, "opaque/type", []ActionDescriptor{instance}},
+		"a type":       {route, "opaque/type", []sdkaction.Descriptor{instance}},
 		"a connection": {route, "", connection},
 		"the plugin":   {AccessRoute{}, "", plugin},
 	} {
@@ -361,7 +371,7 @@ func TestControllerDiscoversEachScopeApart(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if !slices.EqualFunc(got, tc.want, equalActionDescriptors) {
+		if !reflect.DeepEqual(got, tc.want) {
 			t.Fatalf("%s: discovered %+v, want %+v", name, got, tc.want)
 		}
 	}
@@ -389,7 +399,7 @@ func TestControllerDiscoversEachScopeApart(t *testing.T) {
 func TestActionDescriptorAdmitsOnlyTheRequestsOfItsScope(t *testing.T) {
 	for descriptorScope := range actionFormsByScope() {
 		for requestScope, request := range actionFormsByScope() {
-			descriptor := ActionDescriptor{ID: request.Action, Scope: descriptorScope}
+			descriptor := sdkaction.Descriptor{ID: request.Action, Scope: descriptorScope, Effect: sdkaction.EffectRead}
 			err := ValidateActionDescriptorRequest(request, descriptor, false)
 			if matches := descriptorScope == requestScope; (err == nil) != matches {
 				t.Fatalf("%s descriptor, %s request: err = %v", descriptorScope, requestScope, err)
@@ -406,15 +416,15 @@ func TestConnectionActionsAreAdmittedAndDispatched(t *testing.T) {
 	var received atomic.Pointer[ActionRequest]
 	entered := make(chan *string, 1)
 	cfg.ConnectionActions = &ConnectionActionRegistration[string]{
-		Actions: []ActionDescriptor{connectionDescriptor("ping", false), connectionDescriptor("watch", true)},
+		Actions: []sdkaction.Descriptor{connectionDescriptor("ping", false), connectionDescriptor("watch", true)},
 		Action: func(_ context.Context, client *string, request ActionRequest) (Value, error) {
 			calls.Add(1)
 			received.Store(&request)
 			return Value{Kind: "string", String: *client}, nil
 		},
-		StreamAction: func(ctx context.Context, client *string, _ ActionRequest, events chan<- ActionEvent) error {
+		StreamAction: func(ctx context.Context, client *string, _ ActionRequest, events chan<- sdkaction.Event[Value, ResourceOperationError, ActivityPresentation]) error {
 			calls.Add(1)
-			events <- ActionEvent{Type: ActionEventReady}
+			events <- sdkaction.Event[Value, ResourceOperationError, ActivityPresentation]{Type: sdkaction.EventReady}
 			entered <- client
 			<-ctx.Done()
 			return ctx.Err()
@@ -435,7 +445,7 @@ func TestConnectionActionsAreAdmittedAndDispatched(t *testing.T) {
 	if err != nil || value.String != "explicit" {
 		t.Fatalf("connection action = %+v, %v", value, err)
 	}
-	if request := received.Load(); request == nil || request.Route != controllerTarget().Route || request.Scope() != ActionScopeConnection {
+	if request := received.Load(); request == nil || request.Route != controllerTarget().Route || request.Scope() != sdkaction.ScopeConnection {
 		t.Fatalf("the handler received %+v", request)
 	}
 	if _, err = AdmitOperation(accepted, c, connectionRequest("ping")); err != nil {
@@ -470,7 +480,7 @@ func TestConnectionActionsAreAdmittedAndDispatched(t *testing.T) {
 	} {
 		var err error
 		if tc.streaming {
-			err = c.StreamAction(accepted, tc.request, make(chan ActionEvent, 1))
+			err = c.StreamAction(accepted, tc.request, make(chan sdkaction.Event[Value, ResourceOperationError, ActivityPresentation], 1))
 		} else {
 			_, err = c.Action(accepted, tc.request)
 		}
@@ -483,7 +493,7 @@ func TestConnectionActionsAreAdmittedAndDispatched(t *testing.T) {
 	}
 
 	// The streaming lane holds the lease until it returns.
-	events := make(chan ActionEvent, 2)
+	events := make(chan sdkaction.Event[Value, ResourceOperationError, ActivityPresentation], 2)
 	done := make(chan error, 1)
 	go func() { done <- c.StreamAction(accepted, connectionRequest("watch"), events) }()
 	if client := awaitSignal(t, entered, "the connection stream"); client == nil || *client != "explicit" {
@@ -505,7 +515,7 @@ func TestUndeclaredConnectionAndPluginActionsAreUnsupported(t *testing.T) {
 		if _, err := c.Action(accepted, request); ErrorCode(err) != "UNSUPPORTED" {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if err := c.StreamAction(accepted, request, make(chan ActionEvent, 1)); ErrorCode(err) != "UNSUPPORTED" {
+		if err := c.StreamAction(accepted, request, make(chan sdkaction.Event[Value, ResourceOperationError, ActivityPresentation], 1)); ErrorCode(err) != "UNSUPPORTED" {
 			t.Fatalf("%s stream: %v", name, err)
 		}
 	}
@@ -517,14 +527,14 @@ func TestPluginActionsAreAdmittedByTheirDescriptorAndDispatched(t *testing.T) {
 	var received atomic.Pointer[ActionRequest]
 	started := make(chan struct{}, 1)
 	cfg.PluginActions = &PluginActionRegistration{
-		Actions: []ActionDescriptor{pluginDescriptor("ping", false), pluginDescriptor("tail", true)},
+		Actions: []sdkaction.Descriptor{pluginDescriptor("ping", false), pluginDescriptor("tail", true)},
 		Action: func(_ context.Context, request ActionRequest) (Value, error) {
 			calls.Add(1)
 			received.Store(&request)
 			return Value{Kind: "string", String: "pong"}, nil
 		},
-		StreamAction: func(ctx context.Context, _ ActionRequest, events chan<- ActionEvent) error {
-			events <- ActionEvent{Type: ActionEventReady}
+		StreamAction: func(ctx context.Context, _ ActionRequest, events chan<- sdkaction.Event[Value, ResourceOperationError, ActivityPresentation]) error {
+			events <- sdkaction.Event[Value, ResourceOperationError, ActivityPresentation]{Type: sdkaction.EventReady}
 			started <- struct{}{}
 			<-ctx.Done()
 			return ctx.Err()
@@ -538,20 +548,20 @@ func TestPluginActionsAreAdmittedByTheirDescriptorAndDispatched(t *testing.T) {
 	if err != nil || value.String != "pong" {
 		t.Fatalf("plugin action = %+v, %v", value, err)
 	}
-	if request := received.Load(); request == nil || request.Route != (AccessRoute{}) || request.Scope() != ActionScopePlugin {
+	if request := received.Load(); request == nil || request.Route != (AccessRoute{}) || request.Scope() != sdkaction.ScopePlugin {
 		t.Fatalf("the handler received %+v", request)
 	}
 	if _, err = AdmitOperation(ctx, c, pluginRequest("ping")); err != nil {
 		t.Fatalf("admission of a plugin action needs no catalog: %v", err)
 	}
 	descriptor, err := ResolveActionDescriptor(ctx, c, pluginRequest("ping"), false)
-	if err != nil || descriptor == nil || descriptor.Scope != ActionScopePlugin {
+	if err != nil || descriptor == nil || descriptor.Scope != sdkaction.ScopePlugin {
 		t.Fatalf("descriptor = %+v, %v", descriptor, err)
 	}
 
 	// The descriptor the caller saw is the one that must still be advertised.
 	changed := pluginRequest("ping")
-	changed.ExpectedDescriptor = &ActionDescriptor{ID: "ping", Scope: ActionScopePlugin, Group: "other"}
+	changed.ExpectedDescriptor = &sdkaction.Descriptor{ID: "ping", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, Group: "other"}
 	if _, err = c.Action(ctx, changed); ErrorCode(err) != "RESET_REQUIRED" {
 		t.Fatalf("a changed descriptor ran: %v", err)
 	}
@@ -570,7 +580,9 @@ func TestPluginActionsAreAdmittedByTheirDescriptorAndDispatched(t *testing.T) {
 
 	// The stream's context ends with the controller, and the closed controller refuses.
 	done := make(chan error, 1)
-	go func() { done <- c.StreamAction(ctx, pluginRequest("tail"), make(chan ActionEvent, 2)) }()
+	go func() {
+		done <- c.StreamAction(ctx, pluginRequest("tail"), make(chan sdkaction.Event[Value, ResourceOperationError, ActivityPresentation], 2))
+	}()
 	awaitSignal(t, started, "the plugin stream")
 	if err = c.Close(); err != nil {
 		t.Fatal(err)
@@ -588,7 +600,7 @@ func TestUndescribedConnectionAndPluginActionsAreRefused(t *testing.T) {
 	for name, provider := range map[string]any{
 		"a provider without discovery":              struct{}{},
 		"a provider whose discovery is unavailable": optionalActionCatalog{},
-		"a provider that does not advertise it":     optionalActionCatalog{descriptors: []ActionDescriptor{}},
+		"a provider that does not advertise it":     optionalActionCatalog{descriptors: []sdkaction.Descriptor{}},
 	} {
 		for scope, request := range map[string]ActionRequest{
 			"connection": connectionRequest("ping"),
@@ -597,14 +609,14 @@ func TestUndescribedConnectionAndPluginActionsAreRefused(t *testing.T) {
 			if descriptor, err := ResolveActionDescriptor(ctx, provider, request, false); ErrorCode(err) != "UNSUPPORTED" || descriptor != nil {
 				t.Fatalf("%s, %s action: %+v, %v", name, scope, descriptor, err)
 			}
-			request.ExpectedDescriptor = &ActionDescriptor{ID: "ping", Scope: request.Scope()}
+			request.ExpectedDescriptor = &sdkaction.Descriptor{ID: "ping", Scope: request.Scope(), Effect: sdkaction.EffectRead}
 			if _, err := ResolveActionDescriptor(ctx, provider, request, false); ErrorCode(err) != "RESET_REQUIRED" {
 				t.Fatalf("%s, %s action with an expectation: %v", name, scope, err)
 			}
 		}
 	}
 	// A provider that does advertise it is resolved.
-	advertised := optionalActionCatalog{descriptors: []ActionDescriptor{pluginDescriptor("ping", false)}}
+	advertised := optionalActionCatalog{descriptors: []sdkaction.Descriptor{pluginDescriptor("ping", false)}}
 	if descriptor, err := ResolveActionDescriptor(ctx, advertised, pluginRequest("ping"), false); err != nil || descriptor == nil {
 		t.Fatalf("an advertised plugin action: %+v, %v", descriptor, err)
 	}
@@ -625,7 +637,7 @@ func TestUndescribedConnectionAndPluginActionsAreRefused(t *testing.T) {
 func TestPluginActionErrorsKeepTheirClass(t *testing.T) {
 	cfg := controllerConfig()
 	cfg.PluginActions = &PluginActionRegistration{
-		Actions: []ActionDescriptor{pluginDescriptor("fail", false), pluginDescriptor("panic", false)},
+		Actions: []sdkaction.Descriptor{pluginDescriptor("fail", false), pluginDescriptor("panic", false)},
 		Action: func(_ context.Context, request ActionRequest) (Value, error) {
 			if request.Action == "panic" {
 				panic("native failure")
@@ -643,17 +655,17 @@ func TestPluginActionErrorsKeepTheirClass(t *testing.T) {
 // Authoring errors in what a registration declares fail when the controller is built,
 // as they do for connection and plugin actions, not when a host first asks.
 func TestControllerConstructionValidatesRegistrationActions(t *testing.T) {
-	instance := ActionDescriptor{ID: "go", Scope: ActionScopeInstance}
-	for name, actions := range map[string][]ActionDescriptor{
-		"duplicate action IDs":                      {instance, instance},
-		"a dangerous action without a confirmation": {{ID: "drop", Scope: ActionScopeType, Dangerous: true}},
+	instance := sdkaction.Descriptor{ID: "go", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead}
+	for name, actions := range map[string][]sdkaction.Descriptor{
+		"duplicate action IDs":                        {instance, instance},
+		"a destructive action without a confirmation": {{ID: "drop", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectDestructive}},
 		"a type confirmation that names a target": {{
-			ID: "rename", Scope: ActionScopeType, Confirmation: &ActionConfirmation{Title: "Rename {name}", Label: "Rename"},
+			ID: "rename", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectWrite, Confirmation: &sdkaction.Confirmation{Title: "Rename {name}", Label: "Rename"},
 		}},
 		"a connection action":        {connectionDescriptor("go", false)},
 		"a plugin action":            {pluginDescriptor("go", false)},
-		"a descriptor without an id": {{Scope: ActionScopeInstance}},
-		"a descriptor of no scope":   {{ID: "go"}},
+		"a descriptor without an id": {{Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead}},
+		"a descriptor of no scope":   {{ID: "go", Effect: sdkaction.EffectRead}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := controllerConfig()
@@ -668,22 +680,21 @@ func TestControllerConstructionValidatesRegistrationActions(t *testing.T) {
 	}
 
 	// What the rules allow is built: {name} in the confirmation of an instance action,
-	// a dangerous action that has one, an action nothing describes, and none at all.
+	// a destructive action that has one, an action nothing describes, and none at all.
 	cfg := controllerConfig()
 	cfg.Registrations = []Registration[string]{
-		{Type: "opaque/type", Action: noopAction, Actions: []ActionDescriptor{
-			{ID: "rename", Scope: ActionScopeInstance, Confirmation: &ActionConfirmation{Title: "Rename {name}", Label: "Rename"}},
-			{ID: "drop", Scope: ActionScopeType, Dangerous: true, Confirmation: &ActionConfirmation{Title: "Drop", Label: "Drop"}},
+		{Type: "opaque/type", Action: noopAction, Actions: []sdkaction.Descriptor{
+			{ID: "rename", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite, Confirmation: &sdkaction.Confirmation{Title: "Rename {name}", Label: "Rename"}},
+			{ID: "drop", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectDestructive,
+				Confirmation: &sdkaction.Confirmation{Title: "Drop", Message: "Drop the endpoint.", Label: "Drop"}},
 		}},
 		{Type: "other/type", Action: noopAction},
-		{Type: "third/type", Action: noopAction, Actions: []ActionDescriptor{}},
+		{Type: "third/type", Action: noopAction, Actions: []sdkaction.Descriptor{}},
 	}
 	newTestController(t, cfg)
 }
 
-// An ID that two descriptors share is ambiguous. A dynamic registration is only seen
-// when it is resolved, so discovery, resolution and dispatch each refuse it, and none
-// takes the first descriptor; an ID only one descriptor has is unaffected.
+// Admitting a dynamic registration rejects its entire catalog if any ID is ambiguous.
 func TestDynamicRegistrationWithADuplicateActionIDIsRefused(t *testing.T) {
 	var calls atomic.Int32
 	cfg := controllerConfig()
@@ -694,10 +705,10 @@ func TestDynamicRegistrationWithADuplicateActionIDIsRefused(t *testing.T) {
 				calls.Add(1)
 				return Value{Kind: "null"}, nil
 			},
-			Actions: []ActionDescriptor{
-				{ID: "go", Label: "First", Scope: ActionScopeInstance},
-				{ID: "go", Label: "Second", Scope: ActionScopeInstance},
-				{ID: "other", Scope: ActionScopeInstance},
+			Actions: []sdkaction.Descriptor{
+				{ID: "go", Label: "First", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead},
+				{ID: "go", Label: "Second", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead},
+				{ID: "other", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead},
 			},
 		}, nil
 	}
@@ -706,18 +717,17 @@ func TestDynamicRegistrationWithADuplicateActionIDIsRefused(t *testing.T) {
 
 	_, err := c.GetActions(context.Background(), controllerTarget().Route, "opaque/type")
 	assertControllerCode(t, err, "INVALID_REQUEST")
-	descriptor, err := ResolveActionDescriptor(ctx, c, laneRequest("go"), false)
-	assertControllerCode(t, err, "INVALID_REQUEST")
-	if descriptor != nil {
-		t.Fatalf("the first of two descriptors was resolved: %+v", descriptor)
+	for _, id := range []string{"go", "other"} {
+		descriptor, err := ResolveActionDescriptor(ctx, c, laneRequest(id), false)
+		assertControllerCode(t, err, "INVALID_REQUEST")
+		if descriptor != nil {
+			t.Fatalf("resolved %s from a malformed catalog: %+v", id, descriptor)
+		}
+		_, err = c.Action(ctx, laneRequest(id))
+		assertControllerCode(t, err, "INVALID_REQUEST")
 	}
-	_, err = c.Action(ctx, laneRequest("go"))
-	assertControllerCode(t, err, "INVALID_REQUEST")
 	if calls.Load() != 0 {
-		t.Fatalf("an ambiguous action reached its handler %d times", calls.Load())
-	}
-	if descriptor, err = ResolveActionDescriptor(ctx, c, laneRequest("other"), false); err != nil || descriptor == nil {
-		t.Fatalf("an unambiguous action was refused: %+v, %v", descriptor, err)
+		t.Fatalf("a malformed catalog dispatched to its handler %d times", calls.Load())
 	}
 }
 
@@ -725,18 +735,49 @@ func TestDynamicRegistrationWithADuplicateActionIDIsRefused(t *testing.T) {
 // through its discovery: the ambiguous ID is refused wherever it is resolved.
 func TestResolveActionDescriptorRefusesADuplicateID(t *testing.T) {
 	request := typeActionRequest()
-	run := func(label string) ActionDescriptor {
-		return ActionDescriptor{ID: "run", Label: label, Scope: ActionScopeType}
+	run := func(label string) sdkaction.Descriptor {
+		return sdkaction.Descriptor{ID: "run", Label: label, Scope: sdkaction.ScopeType, Effect: sdkaction.EffectRead}
 	}
-	provider := optionalActionCatalog{descriptors: []ActionDescriptor{run("first"), run("second")}}
-	descriptor, err := ResolveActionDescriptor(context.Background(), provider, request, false)
-	assertControllerCode(t, err, "INVALID_REQUEST")
-	if descriptor != nil {
-		t.Fatalf("the first of two descriptors was resolved: %+v", descriptor)
+	other := sdkaction.Descriptor{ID: "other", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectRead}
+	provider := optionalActionCatalog{descriptors: []sdkaction.Descriptor{run("first"), run("second"), other}}
+	for _, id := range []string{"run", "other"} {
+		request.Action = id
+		descriptor, err := ResolveActionDescriptor(context.Background(), provider, request, false)
+		assertControllerCode(t, err, "INVALID_REQUEST")
+		if descriptor != nil {
+			t.Fatalf("resolved %s from a malformed catalog: %+v", id, descriptor)
+		}
 	}
-	// One descriptor of the ID resolves, as before.
-	provider = optionalActionCatalog{descriptors: []ActionDescriptor{run("only")}}
-	if descriptor, err = ResolveActionDescriptor(context.Background(), provider, request, false); err != nil || descriptor.Label != "only" {
+	request.Action = "run"
+	provider = optionalActionCatalog{descriptors: []sdkaction.Descriptor{run("only"), other}}
+	if descriptor, err := ResolveActionDescriptor(context.Background(), provider, request, false); err != nil || descriptor == nil || descriptor.Label != "only" {
 		t.Fatalf("a single descriptor: %+v, %v", descriptor, err)
+	}
+}
+
+func TestControllerDoesNotDispatchOpenUI(t *testing.T) {
+	cfg := controllerConfig()
+	calls := 0
+	cfg.Registrations = []Registration[string]{{
+		Type:    "opaque/type",
+		Actions: []sdkaction.Descriptor{{ID: "open", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectOpenUI}},
+		Action: func(context.Context, *string, ActionRequest) (Value, error) {
+			calls++
+			return Value{Kind: "null"}, nil
+		},
+	}}
+	c := newTestController(t, cfg)
+	catalog, err := c.GetActions(context.Background(), controllerTarget().Route, "opaque/type")
+	if err != nil || len(catalog) != 1 || catalog[0].Effect != sdkaction.EffectOpenUI {
+		t.Fatalf("local action discovery: %+v, %v", catalog, err)
+	}
+	ctx := acceptedControllerContext(context.Background(), t, c)
+	request := laneRequest("open")
+	_, err = ResolveActionDescriptor(ctx, c, request, false)
+	assertControllerCode(t, err, "UNSUPPORTED")
+	_, err = c.Action(ctx, request)
+	assertControllerCode(t, err, "UNSUPPORTED")
+	if calls != 0 {
+		t.Fatalf("local action dispatched to native handler %d times", calls)
 	}
 }

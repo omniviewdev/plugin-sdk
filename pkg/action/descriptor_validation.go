@@ -1,0 +1,353 @@
+package action
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+const (
+	maxDescriptorBytes = 32 << 20
+	maxDescriptorNodes = 262144
+
+	maxGroupBytes               = 64
+	maxConfirmationTitleBytes   = 120
+	maxConfirmationMessageBytes = 1024
+	maxConfirmationLabelBytes   = 40
+	maxAvailabilityReasonBytes  = 200
+	maxAvailabilityConditions   = 8
+	maxConditionFieldKeys       = 8
+	maxConditionKeyBytes        = 128
+)
+
+// Validate admits a descriptor, including its schemas and authoring rules.
+// ErrLimit distinguishes budget failures from malformed declarations.
+func Validate(d Descriptor) error {
+	_, err := inspectDescriptor(&d)
+	return err
+}
+
+// DescriptorJSONSize validates d and reports the length of its compact
+// json.Marshal encoding without serializing it.
+func DescriptorJSONSize(d Descriptor) (int, error) {
+	size, err := inspectDescriptor(&d)
+	return size.bytes, err
+}
+
+// ValidateCatalog admits a catalog of uniquely named descriptors without
+// changing its order or contents.
+func ValidateCatalog(catalog []Descriptor) error {
+	var bytes int
+	for i := range catalog {
+		size, err := inspectDescriptor(&catalog[i])
+		if err != nil {
+			return err
+		}
+		if size.bytes > maxDescriptorBytes-bytes {
+			return limitError("action catalog byte limit")
+		}
+		bytes += size.bytes
+	}
+	if len(catalog) < 2 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(catalog))
+	for i := range catalog {
+		id := catalog[i].ID
+		if _, exists := seen[id]; exists {
+			return errors.New("duplicate action descriptor")
+		}
+		seen[id] = struct{}{}
+	}
+	return nil
+}
+
+// actionFootprint counts compact JSON before allocating an encoding. An
+// object's member names contribute bytes but not value nodes.
+type actionFootprint struct {
+	bytes int
+	nodes int
+}
+
+func actionContainer() actionFootprint { return actionFootprint{bytes: 2, nodes: 1} }
+
+func (s *actionFootprint) element(value actionFootprint) {
+	if s.nodes > 1 {
+		s.bytes++ // Comma between values.
+	}
+	s.bytes += value.bytes
+	s.nodes += value.nodes
+}
+
+func (s *actionFootprint) member(name string, value actionFootprint) {
+	value.bytes += len(name) + 3 // Quotes and colon; field names are fixed ASCII.
+	s.element(value)
+}
+
+func actionAtom(bytes int) actionFootprint { return actionFootprint{bytes: bytes, nodes: 1} }
+func actionText(s string) actionFootprint  { return actionAtom(quotedJSONSize(s)) }
+
+func actionBool(b bool) actionFootprint {
+	if b {
+		return actionAtom(len("true"))
+	}
+	return actionAtom(len("false"))
+}
+
+func inspectDescriptor(d *Descriptor) (actionFootprint, error) {
+	if d.ID == "" {
+		return actionFootprint{}, errors.New("action ID is required")
+	}
+	switch d.Scope {
+	case ScopeInstance, ScopeType, ScopeConnection, ScopePlugin:
+	default:
+		return actionFootprint{}, errors.New("unknown action scope")
+	}
+	switch d.Effect {
+	case EffectRead, EffectWrite, EffectDestructive, EffectOpenUI:
+	default:
+		return actionFootprint{}, errors.New("action requires a known effect")
+	}
+	if d.Effect == EffectOpenUI && (d.Streaming || d.Cancellation != "") {
+		return actionFootprint{}, errors.New("open-ui action cannot stream or declare cancellation")
+	}
+	if d.Bulk && d.Scope != ScopeInstance {
+		return actionFootprint{}, errors.New("bulk action requires instance scope")
+	}
+	if d.ConnectionOwner != "" && d.Scope != ScopeConnection {
+		return actionFootprint{}, errors.New("action connection owner requires connection scope")
+	}
+	if d.ProgressSchema != nil && !d.Streaming {
+		return actionFootprint{}, errors.New("action progress schema requires streaming")
+	}
+	switch d.Cancellation {
+	case "", CancellationStop:
+	case CancellationDetach:
+		if !d.Streaming {
+			return actionFootprint{}, errors.New("detach cancellation requires streaming")
+		}
+	default:
+		return actionFootprint{}, errors.New("unknown action cancellation")
+	}
+	if d.DeadlineSeconds > MaxDeadlineSeconds {
+		return actionFootprint{}, errors.New("action deadline exceeds limit")
+	}
+	if err := validateKeybinding(d.Keybinding); err != nil {
+		return actionFootprint{}, err
+	}
+	if err := validateGroup(d.Group); err != nil {
+		return actionFootprint{}, err
+	}
+
+	size := actionContainer()
+	for _, field := range [...]struct{ name, value string }{
+		{"id", d.ID}, {"label", d.Label}, {"description", d.Description}, {"icon", d.Icon}, {"connectionOwner", d.ConnectionOwner},
+	} {
+		if field.name == "connectionOwner" && field.value == "" {
+			continue
+		}
+		if len(field.value) > maxDescriptorBytes-size.bytes {
+			return actionFootprint{}, limitError("action descriptor byte limit")
+		}
+		if !utf8.ValidString(field.value) {
+			return actionFootprint{}, errors.New("invalid UTF-8 in action descriptor")
+		}
+		size.member(field.name, actionText(field.value))
+	}
+	size.member("scope", actionText(string(d.Scope)))
+	size.member("streaming", actionBool(d.Streaming))
+	size.member("effect", actionText(string(d.Effect)))
+	for _, field := range [...]struct {
+		name   string
+		schema *Schema
+	}{
+		{"paramsSchema", d.ParamsSchema}, {"outputSchema", d.OutputSchema}, {"progressSchema", d.ProgressSchema},
+	} {
+		if field.schema != nil {
+			budget, err := inspectSchema(*field.schema)
+			if err != nil {
+				return actionFootprint{}, fmt.Errorf("action %s: %w", field.name, err)
+			}
+			size.member(field.name, actionFootprint{bytes: budget.bytes, nodes: budget.nodes})
+		}
+	}
+	if err := inspectDescriptorMetadata(d, &size); err != nil {
+		return actionFootprint{}, err
+	}
+	if size.bytes > maxDescriptorBytes || size.nodes > maxDescriptorNodes {
+		return actionFootprint{}, limitError("action descriptor JSON limit")
+	}
+	return size, nil
+}
+
+func inspectDescriptorMetadata(d *Descriptor, size *actionFootprint) error {
+	c := d.Confirmation
+	if c != nil {
+		confirmation, err := inspectConfirmation(c, d.Scope)
+		if err != nil {
+			return err
+		}
+		size.member("confirmation", confirmation)
+	}
+	if d.Effect == EffectDestructive && (c == nil || strings.TrimSpace(c.Title) == "" ||
+		strings.TrimSpace(c.Message) == "" || strings.TrimSpace(c.Label) == "") {
+		return errors.New("destructive action requires confirmation title, message and label")
+	}
+	if d.Availability != nil {
+		if d.Scope != ScopeInstance {
+			return errors.New("action availability requires instance scope")
+		}
+		availability, err := inspectAvailability(d.Availability)
+		if err != nil {
+			return err
+		}
+		size.member("availability", availability)
+	}
+	if d.Presentation != nil {
+		p := actionContainer()
+		if d.Presentation.Primary {
+			p.member("primary", actionBool(true))
+		}
+		if d.Presentation.Palette != nil {
+			p.member("palette", actionBool(*d.Presentation.Palette))
+		}
+		if d.Presentation.Agent != nil {
+			p.member("agent", actionBool(*d.Presentation.Agent))
+		}
+		size.member("presentation", p)
+	}
+	for _, flag := range [...]struct {
+		name  string
+		value bool
+	}{
+		{"hidden", d.Hidden}, {"idempotent", d.Idempotent}, {"openWorld", d.OpenWorld}, {"bulk", d.Bulk},
+	} {
+		if flag.value {
+			size.member(flag.name, actionBool(true))
+		}
+	}
+	for _, field := range [...]struct{ name, value string }{
+		{"group", d.Group}, {"cancellation", string(d.Cancellation)}, {"keybinding", d.Keybinding},
+	} {
+		if field.value != "" {
+			size.member(field.name, actionText(field.value))
+		}
+	}
+	var integer [12]byte
+	if d.Order != 0 {
+		size.member("order", actionAtom(len(strconv.AppendInt(integer[:0], int64(d.Order), 10))))
+	}
+	if d.DeadlineSeconds != 0 {
+		size.member("deadlineSeconds", actionAtom(len(strconv.AppendUint(integer[:0], uint64(d.DeadlineSeconds), 10))))
+	}
+	return nil
+}
+
+func validateGroup(group string) error {
+	if len(group) > maxGroupBytes {
+		return errors.New("action group too long")
+	}
+	for i := range len(group) {
+		c := group[i]
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+			return errors.New("action group must use lowercase letters, digits or hyphens")
+		}
+	}
+	return nil
+}
+
+func validActionText(s string, minBytes, maxBytes int) bool {
+	return len(s) >= minBytes && len(s) <= maxBytes && utf8.ValidString(s)
+}
+
+func inspectConfirmation(c *Confirmation, scope Scope) (actionFootprint, error) {
+	if !validActionText(c.Title, 1, maxConfirmationTitleBytes) {
+		return actionFootprint{}, errors.New("invalid action confirmation title")
+	}
+	if !validActionText(c.Message, 0, maxConfirmationMessageBytes) {
+		return actionFootprint{}, errors.New("invalid action confirmation message")
+	}
+	if !validActionText(c.Label, 1, maxConfirmationLabelBytes) {
+		return actionFootprint{}, errors.New("invalid action confirmation label")
+	}
+	if scope != ScopeInstance && (strings.Contains(c.Title, "{name}") || strings.Contains(c.Message, "{name}")) {
+		return actionFootprint{}, errors.New("action confirmation names a target the scope does not have")
+	}
+	size := actionContainer()
+	size.member("title", actionText(c.Title))
+	if c.Message != "" {
+		size.member("message", actionText(c.Message))
+	}
+	size.member("label", actionText(c.Label))
+	return size, nil
+}
+
+func inspectAvailability(a *Availability) (actionFootprint, error) {
+	if len(a.Representation) > maxDescriptorBytes {
+		return actionFootprint{}, limitError("action availability byte limit")
+	}
+	if a.Representation == "" || !utf8.ValidString(a.Representation) {
+		return actionFootprint{}, errors.New("invalid action availability representation")
+	}
+	if !validActionText(a.Reason, 1, maxAvailabilityReasonBytes) {
+		return actionFootprint{}, errors.New("invalid action availability reason")
+	}
+	if len(a.When) == 0 || len(a.When) > maxAvailabilityConditions {
+		return actionFootprint{}, errors.New("action availability conditions out of range")
+	}
+	size := actionContainer()
+	size.member("representation", actionText(a.Representation))
+	size.member("reason", actionText(a.Reason))
+	when := actionContainer()
+	for i := range a.When {
+		condition, err := inspectCondition(&a.When[i])
+		if err != nil {
+			return actionFootprint{}, err
+		}
+		when.element(condition)
+		if when.bytes > maxDescriptorBytes-size.bytes {
+			return actionFootprint{}, limitError("action availability byte limit")
+		}
+	}
+	size.member("when", when)
+	return size, nil
+}
+
+func inspectCondition(c *Condition) (actionFootprint, error) {
+	if len(c.Field) == 0 || len(c.Field) > maxConditionFieldKeys {
+		return actionFootprint{}, errors.New("action availability condition field out of range")
+	}
+	path := actionContainer()
+	for _, key := range c.Field {
+		if !validActionText(key, 1, maxConditionKeyBytes) {
+			return actionFootprint{}, errors.New("invalid action availability condition key")
+		}
+		path.element(actionText(key))
+	}
+	size := actionContainer()
+	size.member("field", path)
+	switch c.Op {
+	case ConditionEquals, ConditionNotEquals:
+		if c.Value == nil {
+			return actionFootprint{}, errors.New("action availability condition requires a value")
+		}
+		if c.Value.Kind == scalarTimestamp {
+			return actionFootprint{}, errors.New("action availability condition does not accept timestamps")
+		}
+		value, err := inspectScalar(c.Value)
+		if err != nil {
+			return actionFootprint{}, err
+		}
+		size.member("value", value.size)
+	case ConditionPresent, ConditionAbsent:
+		if c.Value != nil {
+			return actionFootprint{}, errors.New("action availability condition takes no value")
+		}
+	default:
+		return actionFootprint{}, errors.New("unknown action availability condition operator")
+	}
+	size.member("op", actionText(c.Op))
+	return size, nil
+}
