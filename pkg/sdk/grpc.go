@@ -12,6 +12,7 @@ import (
 	"google.golang.org/grpc"
 	grpcMetadata "google.golang.org/grpc/metadata"
 
+	"github.com/omniviewdev/plugin-sdk/internal/rpcmeta"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils"
@@ -27,7 +28,7 @@ const (
 	MDKeyConnectionID    = "omniview-connection-id"
 	MDKeyConnectionData  = "omniview-connection-data"
 	MDKeyResourceKey     = "omniview-resource-key"
-	MDKeyProtocolVersion = "omniview-protocol-version"
+	MDKeyProtocolVersion = rpcmeta.ProtocolVersionKey
 )
 
 // UseClientPluginContext serializes the plugin context and injects it into
@@ -41,7 +42,7 @@ func UseClientPluginContext(ctx context.Context) (context.Context, error) {
 	pairs := []string{
 		MDKeyRequestID, pc.RequestID,
 		MDKeyRequesterID, pc.RequesterID,
-		MDKeyProtocolVersion, "2",
+		MDKeyProtocolVersion, rpcmeta.ProtocolVersion,
 	}
 
 	if pc.Connection != nil {

@@ -15,14 +15,16 @@ func presentationJSON(value any) (*resourcepb.AncillaryResponse, error) {
 		err = resourcev2.ValidateResourceDefinition(v)
 	case []resourcev2.ResourceGroup:
 		err = resourcev2.ValidateResourceGroups(v)
-	case []resourcev2.ActionDescriptor:
-		err = resourcev2.ValidateActionCatalog(v)
 	default:
 		err = resourcev2.ValidateMetadata(value)
 	}
 	if err != nil {
 		return nil, err
 	}
+	return encodePresentationJSON(value)
+}
+
+func encodePresentationJSON(value any) (*resourcepb.AncillaryResponse, error) {
 	data, err := json.Marshal(value)
 	if err != nil {
 		return nil, invalid("invalid presentation JSON")
@@ -198,5 +200,8 @@ func (s *ancillaryServer) actionCatalog(
 	if err != nil {
 		return nil, err
 	}
-	return presentationJSON(v)
+	if err = resourcev2.ValidateActionCatalogResponse(route, r.Type, v); err != nil {
+		return nil, err
+	}
+	return encodePresentationJSON(v)
 }

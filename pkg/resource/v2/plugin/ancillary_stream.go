@@ -12,6 +12,7 @@ import (
 
 	"github.com/omniviewdev/plugin-sdk/internal/obs"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
@@ -124,12 +125,12 @@ func streamActionHandler(srv any, stream grpc.ServerStream) (result error) {
 		return rpcErrorContext(ctx, "stream_action", err)
 	}
 	span.AddEvent("action.admitted")
-	a.descriptor, err = resourcev2.ResolveActionDescriptor(ctx, s.owner.impl, in, true)
+	descriptor, err := resourcev2.ResolveActionDescriptor(ctx, s.owner.impl, in, true)
 	if err != nil {
 		actionRejected(ctx, span, "descriptor", err)
 		return rpcErrorContext(ctx, "stream_action", err)
 	}
-	span.AddEvent("action.descriptor_resolved", trace.WithAttributes(attribute.Bool("described", a.descriptor != nil)))
+	span.AddEvent("action.descriptor_resolved", trace.WithAttributes(attribute.Bool("described", descriptor != nil)))
 	p, ok := s.owner.impl.(resourcev2.StreamingActioner)
 	if !ok {
 		unsupportedErr := unsupported("streaming action unsupported")
@@ -137,7 +138,11 @@ func streamActionHandler(srv any, stream grpc.ServerStream) (result error) {
 		actionRejected(ctx, span, "admission", unsupportedErr)
 		return rpcErrorContext(ctx, "stream_action", unsupportedErr)
 	}
-	op, err := s.owner.operations.start(ctx, in.OperationID, a.descriptor)
+	if a.validators, err = compileActionEventValidators(descriptor); err != nil {
+		actionRejected(ctx, span, "descriptor", err)
+		return rpcErrorContext(ctx, "stream_action", err)
+	}
+	op, err := s.owner.operations.start(ctx, in.OperationID, descriptor)
 	if err != nil {
 		actionRejected(ctx, span, "operation", err)
 		return rpcErrorContext(ctx, "stream_action", err)
@@ -145,7 +150,7 @@ func streamActionHandler(srv any, stream grpc.ServerStream) (result error) {
 	a.stage = "pre_ready"
 	closeStream := obs.StreamOpened("stream_action")
 	defer closeStream()
-	events := make(chan resourcev2.ActionEvent, 1)
+	events := make(chan sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation], 1)
 	done := make(chan error, 1)
 	go func() {
 		producerErr := p.StreamAction(op.ctx, in, events)
@@ -156,7 +161,9 @@ func streamActionHandler(srv any, stream grpc.ServerStream) (result error) {
 	}()
 	return relayAncillaryEvents(
 		ctx, cancel, events, done,
-		func(v resourcev2.ActionEvent) error { return a.send(ctx, v) },
+		func(v sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
+			return a.send(ctx, v)
+		},
 		func(err error) error { return a.finish(ctx, err) },
 		"action",
 	)
@@ -170,7 +177,7 @@ type actionRelay struct {
 	stream     grpc.ServerStream
 	route      *resourcepb.AccessRoute
 	span       trace.Span
-	descriptor *resourcev2.ActionDescriptor
+	validators actionEventValidators
 
 	stage          string
 	eventErrorCode string
@@ -182,14 +189,14 @@ type actionRelay struct {
 
 // send relays one event of the producer. It refuses an event after the terminal
 // event, and everything else the protocol does not allow, with INVALID_REQUEST.
-func (a *actionRelay) send(ctx context.Context, v resourcev2.ActionEvent) error {
+func (a *actionRelay) send(ctx context.Context, v sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
 	if a.terminal {
 		return invalid("action event after terminal event")
 	}
-	if err := a.s.sendActionEvent(ctx, a.stream, a.route, &a.ready, a.descriptor, v); err != nil {
+	if err := a.s.sendActionEvent(ctx, a.stream, a.route, &a.ready, a.validators, v); err != nil {
 		return err
 	}
-	if v.Type == resourcev2.ActionEventReady {
+	if v.Type == sdkaction.EventReady {
 		a.stage = "post_ready"
 		a.span.AddEvent("action.ready")
 		a.span.AddEvent("action.readiness", trace.WithAttributes(attribute.String("action_phase", a.stage)))
@@ -197,7 +204,7 @@ func (a *actionRelay) send(ctx context.Context, v resourcev2.ActionEvent) error 
 	if code := noteActionOutcome(a.span, a.stage, v); code != "" {
 		a.eventErrorCode = code
 	}
-	a.terminal = terminalActionEvent(v.Type)
+	_, a.terminal = v.Type.Outcome()
 	return nil
 }
 
@@ -228,22 +235,22 @@ func (a *actionRelay) finish(ctx context.Context, producerErr error) error {
 // with its status and no event, so that the host reads an outcome it does not know:
 // the producer's context ended for a reason that is neither the host's cancel nor
 // the deadline (the generation retired, the host closed the stream).
-func (a *actionRelay) terminalEvent(ctx context.Context, producerErr error) (event resourcev2.ActionEvent, sent bool) {
+func (a *actionRelay) terminalEvent(ctx context.Context, producerErr error) (event sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation], sent bool) {
 	switch {
 	case producerErr == nil:
-		return resourcev2.ActionEvent{Type: resourcev2.ActionEventComplete}, true
+		return sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{Type: sdkaction.EventComplete}, true
 	case errors.Is(a.cause, errCancelRequested):
-		return resourcev2.ActionEvent{Type: resourcev2.ActionEventCancelled}, true
+		return sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{Type: sdkaction.EventCancelled}, true
 	case errors.Is(a.cause, errDeadline):
-		return resourcev2.ActionEvent{
-			Type:  resourcev2.ActionEventError,
+		return sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
+			Type:  sdkaction.EventError,
 			Error: &resourcev2.ResourceOperationError{Code: "TIMEOUT", Message: actionDeadlineMessage},
 		}, true
 	case a.cause != nil:
-		return resourcev2.ActionEvent{}, false
+		return event, false
 	}
-	return resourcev2.ActionEvent{
-		Type:  resourcev2.ActionEventError,
+	return sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
+		Type:  sdkaction.EventError,
 		Error: actionFailure(ctx, a.s.owner.classify(producerErr)),
 	}, true
 }
@@ -326,13 +333,12 @@ func (c *Client) WatchConnections(ctx context.Context, out chan<- []types.Connec
 
 // StreamAction forwards the events of an action stream: exactly one ready event after
 // native establishment, progress events, then exactly one terminal event, after which it
-// returns nil. A stream that ends after ready with no terminal event returns nil as well,
-// and the caller reads that as an outcome it does not know, as every stream of a plugin
-// older than the terminal events ends. It leaves out open.
+// returns nil. EOF after ready without a terminal event also returns nil; the caller reads
+// that as an unknown outcome. StreamAction does not close the caller's channel.
 func (c *Client) StreamAction(
 	ctx context.Context,
 	in resourcev2.ActionRequest,
-	out chan<- resourcev2.ActionEvent,
+	out chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation],
 ) (result error) {
 	ctx, span := startActionTrace(ctx, "resource.action.stream.client", trace.SpanKindClient, in)
 	stage := "admission"
@@ -354,10 +360,13 @@ func (c *Client) StreamAction(
 	if _, err := resourcev2.AdmitStreamingAction(ctx, c, in); err != nil {
 		return err
 	}
-	var descriptor *resourcev2.ActionDescriptor
+	var validators actionEventValidators
 	if in.ExpectedDescriptor != nil {
-		var err error
-		descriptor, err = resourcev2.ResolveActionDescriptor(ctx, c, in, true)
+		descriptor, err := resourcev2.ResolveActionDescriptor(ctx, c, in, true)
+		if err != nil {
+			return err
+		}
+		validators, err = compileActionEventValidators(descriptor)
 		if err != nil {
 			return err
 		}
@@ -379,7 +388,7 @@ func (c *Client) StreamAction(
 	}
 	ready := false
 	for {
-		v, receiveErr := receiveActionEvent(s, &ready, descriptor)
+		v, receiveErr := receiveActionEvent(s, &ready, validators)
 		if receiveErr != nil {
 			if errors.Is(receiveErr, io.EOF) {
 				if !ready {
@@ -390,7 +399,7 @@ func (c *Client) StreamAction(
 			}
 			return receiveErr
 		}
-		if v.Type == resourcev2.ActionEventReady {
+		if v.Type == sdkaction.EventReady {
 			stage = "post_ready"
 			span.AddEvent("action.ready")
 		}
@@ -402,7 +411,7 @@ func (c *Client) StreamAction(
 		case <-ctx.Done():
 			return domainError(ctx.Err())
 		}
-		if terminalActionEvent(v.Type) {
+		if _, terminal := v.Type.Outcome(); terminal {
 			return nil
 		}
 	}
@@ -414,45 +423,45 @@ func (c *Client) StreamAction(
 func receiveActionEvent(
 	stream grpc.ClientStream,
 	ready *bool,
-	descriptor *resourcev2.ActionDescriptor,
-) (resourcev2.ActionEvent, error) {
+	validators actionEventValidators,
+) (sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation], error) {
+	var zero sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]
 	p := &resourcepb.ActionStreamEvent{}
 	e := &envelope{message: p}
 	if err := stream.RecvMsg(e); err != nil {
 		if errors.Is(err, io.EOF) {
-			return resourcev2.ActionEvent{}, err
+			return zero, err
 		}
-		return resourcev2.ActionEvent{}, domainError(err)
+		return zero, domainError(err)
 	}
 	if e.err != nil {
-		return resourcev2.ActionEvent{}, e.err
+		return zero, e.err
 	}
 	v, err := decodeActionEvent(p, ready)
 	if err != nil {
-		return resourcev2.ActionEvent{}, err
+		return zero, err
 	}
-	if err = validateActionEventData(descriptor, v); err != nil {
-		return resourcev2.ActionEvent{}, err
+	if err = validators.validateData(v); err != nil {
+		return zero, err
 	}
 	return v, nil
 }
 
 // sendActionEvent sends one event the protocol allows: the catalog route still holds
 // (a plugin action has none), ready comes first and once, the event has the shape of
-// its type, and its data meets the constraint the descriptor declares. A descriptor is
-// nil when the action is not described.
+// its type, and its data meets any declared constraint.
 func (s *ancillaryServer) sendActionEvent(
 	ctx context.Context,
 	stream grpc.ServerStream,
 	route *resourcepb.AccessRoute,
 	ready *bool,
-	descriptor *resourcev2.ActionDescriptor,
-	v resourcev2.ActionEvent,
+	validators actionEventValidators,
+	v sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation],
 ) error {
 	if err := s.owner.checkActionRoute(ctx, route); err != nil {
 		return err
 	}
-	if v.Type == resourcev2.ActionEventReady {
+	if v.Type == sdkaction.EventReady {
 		if *ready {
 			actionReadinessViolation(ctx, "duplicate_ready")
 			return invalid("duplicate action readiness")
@@ -464,7 +473,7 @@ func (s *ancillaryServer) sendActionEvent(
 	if err := validateActionEventShape(v); err != nil {
 		return err
 	}
-	if err := validateActionEventData(descriptor, v); err != nil {
+	if err := validators.validateData(v); err != nil {
 		return err
 	}
 	out := &resourcepb.ActionStreamEvent{Version: resourcev2.WireVersion, Type: string(v.Type)}
@@ -480,8 +489,7 @@ func (s *ancillaryServer) sendActionEvent(
 	}
 	if v.Error != nil {
 		out.ErrorCode = resourcev2.ErrorCode(v.Error)
-		// A host that did not announce the trait refuses a field it does not know,
-		// and would turn the real error into UNSUPPORTED.
+		// Carry the sentence only when the host announces the extension.
 		if announcesActionCancellation(ctx) {
 			out.ErrorMessage = carriedMessage(v.Error)
 		}
@@ -496,7 +504,7 @@ func (s *ancillaryServer) sendActionEvent(
 	if err := sendResource(stream, out); err != nil {
 		return err
 	}
-	if v.Type == resourcev2.ActionEventReady {
+	if v.Type == sdkaction.EventReady {
 		*ready = true
 	}
 	return nil
@@ -558,81 +566,77 @@ func drainAncillaryEvents[T any](
 	}
 }
 
-// genericActionFailure is the sentence of an error event whose plugin sent none: one
-// older than the sentences, or an error whose class carries none.
+// genericActionFailure is the fallback sentence when an error event carries none.
 const genericActionFailure = "action operation failed"
 
 // unknownActionOutcome is the sentence of an unknown event whose plugin sent none: the
 // action did not fail as far as anyone knows, its outcome is not known.
 const unknownActionOutcome = "action outcome is not known"
 
-func decodeActionEvent(p *resourcepb.ActionStreamEvent, ready *bool) (resourcev2.ActionEvent, error) {
+func decodeActionEvent(
+	p *resourcepb.ActionStreamEvent, ready *bool,
+) (sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation], error) {
+	var zero sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]
 	if p.Version != resourcev2.WireVersion {
-		return resourcev2.ActionEvent{}, unsupported("unsupported stream response version")
+		return zero, unsupported("unsupported stream response version")
 	}
-	if p.Type == string(resourcev2.ActionEventReady) {
+	if p.Type == string(sdkaction.EventReady) {
 		if *ready || p.ErrorCode != "" {
-			return resourcev2.ActionEvent{}, invalid("invalid action readiness")
+			return zero, invalid("invalid action readiness")
 		}
 		*ready = true
 	} else if !*ready {
 		actionReadinessViolation(context.Background(), "event_before_ready")
-		return resourcev2.ActionEvent{}, invalid("action event before native readiness")
+		return zero, invalid("action event before native readiness")
 	}
-	v := resourcev2.ActionEvent{Type: resourcev2.ActionEventType(p.Type)}
+	v := sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{Type: sdkaction.EventType(p.Type)}
 	if len(p.ActivityJson) != 0 {
 		if len(p.ActivityJson) > resourcev2.MaxActivityPresentationBytes {
-			return resourcev2.ActionEvent{}, invalid("activity presentation exceeds limit")
+			return zero, invalid("activity presentation exceeds limit")
 		}
 		var presentation resourcev2.ActivityPresentation
 		if err := json.Unmarshal(p.ActivityJson, &presentation); err != nil {
-			return resourcev2.ActionEvent{}, invalid("invalid activity presentation")
+			return zero, invalid("invalid activity presentation")
 		}
 		if err := resourcev2.ValidateActivityPresentation(presentation); err != nil {
-			return resourcev2.ActionEvent{}, err
+			return zero, err
 		}
 		v.Activity = &presentation
 	}
 	if p.Data != nil {
 		data, err := resourcev2.FromProtoValue(p.Data)
 		if err != nil {
-			return resourcev2.ActionEvent{}, err
+			return zero, err
 		}
 		v.Data = &data
 	}
 	if p.ErrorCode != "" && !resourcev2.IsErrorCode(p.ErrorCode) {
-		return resourcev2.ActionEvent{}, resourcev2.NewError("INTERNAL", "invalid action error classification")
+		return zero, resourcev2.NewError("INTERNAL", "invalid action error classification")
 	}
 	if p.ErrorCode != "" {
 		// A sentence that is too long, or not UTF-8, is dropped: the classification stands.
 		message := boundedMessage(p.ErrorMessage)
 		if message == "" {
 			message = genericActionFailure
-			if p.Type == string(resourcev2.ActionEventUnknown) {
+			if p.Type == string(sdkaction.EventUnknown) {
 				message = unknownActionOutcome
 			}
 		}
 		v.Error = &resourcev2.ResourceOperationError{Code: p.ErrorCode, Message: message}
 	} else if p.ErrorMessage != "" {
-		return resourcev2.ActionEvent{}, invalid("action error message without a classification")
+		return zero, invalid("action error message without a classification")
 	}
 	if err := validateActionEventShape(v); err != nil {
-		return resourcev2.ActionEvent{}, err
+		return zero, err
 	}
 	return v, nil
-}
-
-// terminalActionEvent reports whether t ends an action stream.
-func terminalActionEvent(t resourcev2.ActionEventType) bool {
-	return t == resourcev2.ActionEventComplete || t == resourcev2.ActionEventError ||
-		t == resourcev2.ActionEventCancelled || t == resourcev2.ActionEventUnknown
 }
 
 // noteActionOutcome records on span an event that fails or cancels the action, and
 // returns the class the trace of the stream carries for it: the code of the event's
 // error, or CANCELLED for the event that ends a cancelled action. It records nothing,
 // and returns "", for every other event.
-func noteActionOutcome(span trace.Span, stage string, v resourcev2.ActionEvent) string {
+func noteActionOutcome(span trace.Span, stage string, v sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) string {
 	if v.Error != nil {
 		code := resourcev2.ErrorCode(v.Error)
 		span.AddEvent("action.provider.error", trace.WithAttributes(
@@ -641,7 +645,7 @@ func noteActionOutcome(span trace.Span, stage string, v resourcev2.ActionEvent) 
 		))
 		return code
 	}
-	if v.Type == resourcev2.ActionEventCancelled {
+	if v.Type == sdkaction.EventCancelled {
 		span.AddEvent("action.cancelled", trace.WithAttributes(attribute.String("omniview.action.stage", stage)))
 		return "CANCELLED"
 	}
@@ -653,35 +657,35 @@ func noteActionOutcome(span trace.Span, stage string, v resourcev2.ActionEvent) 
 // complete carries no error; error carries an error and no data; cancelled carries
 // neither; unknown carries no data. Any other type, the removed output included, is
 // refused.
-func validateActionEventShape(v resourcev2.ActionEvent) error {
+func validateActionEventShape(v sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
 	switch v.Type {
-	case resourcev2.ActionEventReady:
+	case sdkaction.EventReady:
 		if v.Data != nil || v.Error != nil {
 			return invalid("ready event cannot carry data or error")
 		}
-	case resourcev2.ActionEventProgress:
+	case sdkaction.EventProgress:
 		if v.Error != nil {
 			return invalid("progress event cannot carry error")
 		}
 		if v.Data == nil && v.Activity == nil {
 			return invalid("action data required")
 		}
-	case resourcev2.ActionEventComplete:
+	case sdkaction.EventComplete:
 		if v.Error != nil {
 			return invalid("complete event cannot carry error")
 		}
-	case resourcev2.ActionEventError:
+	case sdkaction.EventError:
 		if v.Data != nil {
 			return invalid("error event cannot carry data")
 		}
 		if v.Error == nil {
 			return invalid("error event requires an error")
 		}
-	case resourcev2.ActionEventCancelled:
+	case sdkaction.EventCancelled:
 		if v.Data != nil || v.Error != nil {
 			return invalid("cancelled event cannot carry data or error")
 		}
-	case resourcev2.ActionEventUnknown:
+	case sdkaction.EventUnknown:
 		if v.Data != nil {
 			return invalid("unknown event cannot carry data")
 		}
@@ -693,22 +697,51 @@ func validateActionEventShape(v resourcev2.ActionEvent) error {
 	return nil
 }
 
-// validateActionEventData checks the data of a progress event against the
-// progressSchema of the action's descriptor, and the data of a complete event against
-// its outputSchema. A descriptor is nil when the action is not described, and data then
-// only has to be a valid Value.
-func validateActionEventData(descriptor *resourcev2.ActionDescriptor, v resourcev2.ActionEvent) error {
+// actionEventValidators retain a stream's immutable progress and output
+// assertions. A missing validator leaves data subject to tagged Value admission.
+type actionEventValidators struct {
+	progress *sdkaction.Validator
+	complete *sdkaction.Validator
+}
+
+func compileActionEventValidators(descriptor *sdkaction.Descriptor) (actionEventValidators, error) {
+	var validators actionEventValidators
+	if descriptor == nil {
+		return validators, nil
+	}
+	var err error
+	if descriptor.ProgressSchema != nil {
+		validators.progress, err = resourcev2.CompileSchema(*descriptor.ProgressSchema)
+		if err != nil {
+			return actionEventValidators{}, err
+		}
+	}
+	if descriptor.OutputSchema != nil {
+		validators.complete, err = resourcev2.CompileSchema(*descriptor.OutputSchema)
+		if err != nil {
+			return actionEventValidators{}, err
+		}
+	}
+	return validators, nil
+}
+
+func (validators actionEventValidators) validateData(
+	v sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation],
+) error {
 	if v.Data == nil {
 		return nil
 	}
-	if v.Type == resourcev2.ActionEventProgress {
-		if descriptor != nil && descriptor.ProgressSchema != nil {
-			return resourcev2.ValidateSchemaValue(*descriptor.ProgressSchema, *v.Data)
-		}
+	var validator *sdkaction.Validator
+	switch v.Type {
+	case sdkaction.EventProgress:
+		validator = validators.progress
+	case sdkaction.EventComplete:
+		validator = validators.complete
+	default:
+		return nil // Event shape validation has already refused unexpected data.
+	}
+	if validator == nil {
 		return resourcev2.ValidateValue(*v.Data)
 	}
-	if v.Type == resourcev2.ActionEventComplete {
-		return resourcev2.ValidateResolvedActionOutput(descriptor, *v.Data)
-	}
-	return nil
+	return resourcev2.ValidateCompiledSchemaValue(validator, *v.Data)
 }

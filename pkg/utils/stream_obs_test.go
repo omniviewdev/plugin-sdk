@@ -120,9 +120,9 @@ func TestStreamingMethodFilterSkipsLongLivedStreams(t *testing.T) {
 	}
 	for _, method := range []string{
 		"/omniview.metric.MetricPlugin/Query",
-		"/omniview.sdk.tools.v2.ToolsPlugin/ListTools",
+		"/omniview.sdk.tools.v3.ToolsPlugin/ListTools",
 		"/omniview.sdk.credential.v1.CredentialPluginExtension/Discover",
-		"/omniview.sdk.tools.v2.ToolsPlugin/Watch",
+		"/omniview.sdk.tools.v3.ToolsPlugin/Watch",
 	} {
 		if !filter(&stats.RPCTagInfo{FullMethodName: method}) {
 			t.Fatalf("%s must retain its generic otelgrpc span", method)

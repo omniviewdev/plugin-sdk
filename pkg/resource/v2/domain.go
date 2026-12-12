@@ -5,12 +5,13 @@ import (
 	"encoding/json"
 	"time"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 )
 
 // WireVersion identifies the resource transport contract, not a catalog revision.
-const WireVersion uint32 = 3
+const WireVersion uint32 = 4
 
 // ScopeEntry is one literal identity dimension, not a query constraint.
 // Empty Value is meaningful only when the declared dimension permits it.
@@ -183,9 +184,9 @@ type Capability struct {
 // NativeQueryDescriptor declares one provider-native language and its object input.
 // It does not grant query capability or change source-page semantics.
 type NativeQueryDescriptor struct {
-	Language    string `json:"language"`
-	Description string `json:"description,omitempty"`
-	InputSchema Schema `json:"inputSchema"`
+	Language    string           `json:"language"`
+	Description string           `json:"description,omitempty"`
+	InputSchema sdkaction.Schema `json:"inputSchema"`
 }
 
 // ResourceType declares identity, query space, formats, and independent support.
@@ -447,7 +448,7 @@ type ActionRequest struct {
 	Input      Value             `json:"input"`
 	// ExpectedDescriptor retains an advertised action observation across transport.
 	// Nil supplies no expectation; replacement metadata requires rediscovery.
-	ExpectedDescriptor *ActionDescriptor `json:"expectedDescriptor,omitempty"`
+	ExpectedDescriptor *sdkaction.Descriptor `json:"expectedDescriptor,omitempty"`
 	// OperationID names this run for ActionCanceller: empty, or 1 to 64 of
 	// [A-Za-z0-9._-]. A host sets it, to its own task ID, for an action it runs as an
 	// operation of a plugin that states FeatureActionCancellation. It is empty for
@@ -462,16 +463,16 @@ type ActionRequest struct {
 // names a route, and plugin when it carries none of the three. A descriptor
 // admits a request only when its Scope is this one. A request that carries both
 // targets reports type, and ValidateActionRequest refuses it.
-func (r ActionRequest) Scope() ActionScope {
+func (r ActionRequest) Scope() sdkaction.Scope {
 	switch {
 	case r.TypeTarget != nil:
-		return ActionScopeType
+		return sdkaction.ScopeType
 	case !zeroReference(r.Reference):
-		return ActionScopeInstance
+		return sdkaction.ScopeInstance
 	case r.Route.Connection != "":
-		return ActionScopeConnection
+		return sdkaction.ScopeConnection
 	default:
-		return ActionScopePlugin
+		return sdkaction.ScopePlugin
 	}
 }
 

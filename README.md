@@ -6,8 +6,8 @@ The SDK for creating plugins in Omniview, the Integrated DevOps Environment
 
 Start with the [plugin author guides](docs/README.md), or
 [run the read-only plugin quickstart](docs/quickstart.md).
-Use the [resource API reference](docs/resource-v2-api.md) for signatures and contracts,
-and the [migration guide](docs/sdk-v1-v2-overview.md) when moving from resource v1.
+Use the [resource API reference](docs/resource-v2-api.md) for signatures and
+contracts or the [tools guide](docs/tools.md) for custom tools.
 
 ## Internal Logging
 
@@ -361,8 +361,8 @@ to secret settings.
 
 ## Resource v2 boundary
 
-SDK v0.20.0 targets the coordinated resource-v2 cutover described below.
-Providers use handwritten `pkg/resource/v2` values and
+This source targets the coordinated SDK v0.37.0 action cutover; it does not
+announce a release. Providers use handwritten `pkg/resource/v2` values and
 `sdk.RegisterResourcePlugin(plugin, provider)`. Only catalog observation is required;
 finite operations, lifecycle, ancillary traits and source sessions are optional.
 Catalog declarations qualify each operation independently, including create,
@@ -376,24 +376,19 @@ The [Go package overview](pkg/resource/v2/doc.go) links those concepts to the
 [compiling public examples](pkg/resource/v2/example_test.go): catalog-only,
 get-only, controller lifecycle and custom-provider generation issuance.
 
-Resource RPC wire `3` separates support/body formats from optional targeted schemas.
-`Representation` is only `{ID, Revision}`; `SchemaResolver` resolves one selected target.
-`CatalogRequest.Refresh` requests discovery explicitly; ordinary observation performs no schema acquisition.
-Rebuild supported cohorts together; old schema-bearing shapes are rejected, not decoded as new shapes.
-Resource-aware utilities retain their independent wire `2`.
+Resource RPC wire `4` carries strict JSON action descriptors with a required
+effect. Resource actions and the separate tools contract `3` share
+[`pkg/action`](pkg/action) descriptors and schemas. Rebuild the host and plugins
+together; mismatched wire versions have no fallback. The host callback broker and
+resource-aware utility wire remain independently `2`; the plugin context metadata
+header remains `2`, distinct from go-plugin handshake `1`.
 
-Read the [code review](docs/resource-v2-code-review.md) and
-[specification comparison](docs/resource-v2-spec-review.md) before freezing or
-claiming approval. Connection routes and catalog pins are not permission grants;
-the host owns authority and public error policy. Generated messages and binary
-framing are transport details, not provider construction APIs.
-
-Providers must rebuild for the resource v2 contract. Existing nonresource utility
-engines remain; resource-bearing operations use canonical values and strict
-versioned admission without legacy-method fallback. Resource RPC wire version is
-`3`; host callback broker negotiation is `2`. Resource-aware utility lanes remain
-independently `2`, and the shared go-plugin transport remains `1`. Local
-replacements alone are not a consumable release receipt.
+Resource representation metadata is still `{ID, Revision}`; `SchemaResolver`
+resolves one selected target. `CatalogRequest.Refresh` requests discovery
+explicitly; ordinary observation performs no schema acquisition. Connection
+routes, catalog pins, and action effects do not grant permission; the host owns
+authority and public error policy. Generated messages and framing are transport
+details, not provider construction APIs.
 
 `buf.gen.yaml` pins protoc-gen-go `v1.36.11` and protoc-gen-go-grpc `v1.3.0`.
 Use `make proto` for regeneration; remote Buf generators require no ambient

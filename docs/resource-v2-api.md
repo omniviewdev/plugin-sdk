@@ -1,8 +1,8 @@
 # Resource v2 API reference
 
-**API status:** SDK v0.20.0 resource-v2 contract with resource RPC wire `3` and host callback broker `2`, targeting coordinated Omniview v0.36.0. Rebuild supported hosts and providers together; source documentation is not a publication or acceptance receipt.
+**API status:** This source contract targets SDK v0.37.0 with resource RPC wire `4` and host callback broker `2`. Rebuild hosts and providers together; this is not a release or acceptance receipt.
 
-[Documentation home](README.md) · [Quickstart](quickstart.md) · [Resource tasks](resources.md) · [Connections](connections.md) · [Migration](sdk-v1-v2-overview.md)
+[Documentation home](README.md) · [Quickstart](quickstart.md) · [Resource tasks](resources.md) · [Connections](connections.md) · [Custom tools](tools.md)
 
 Use this page to find interfaces, request fields, capabilities, values, and errors. Migrate and rebuild resource consumers together; no legacy resource-method fallback is provided. Use [advanced contracts](resource-v2-contracts.md) for admission edge cases, ownership, limits, and historical design rationale.
 
@@ -12,13 +12,14 @@ Use this page to find interfaces, request fields, capabilities, values, and erro
 | --- | --- | --- |
 | Discover types and support | `Provider`, `Catalog`, `ResourceType`, `Capability` | [domain.go](../pkg/resource/v2/domain.go) |
 | Implement finite operations | `Getter`, `Enumerator`, `NativeQuerier`, `Mutator`, `Actioner` | [domain.go](../pkg/resource/v2/domain.go) |
+| Declare actions and schemas | `action.Descriptor`, `action.Schema`, `action.Event` | [pkg/action](../pkg/action) |
 | Compose callbacks and clients | `NewController`, `Config`, `Registration`, `Lifecycle` | [provider_options.go](../pkg/resource/v2/provider_options.go), [connections](connections.md) |
 | Build exact bodies | `Value`, `JSONToValue`, `ValueFromNative`, `NativeFromValue`, `TimestampValue` | [value_json.go](../pkg/resource/v2/value_json.go), [domain.go](../pkg/resource/v2/domain.go) |
 | Classify failures | `ResourceOperationError`, `NewError`, `ErrorClassifier`, `ErrorCode` | [errors.go](../pkg/resource/v2/errors.go) |
 | Add metadata or streams | Optional ancillary and update interfaces | [Optional extensions](#optional-extensions) |
 | Declare what history may record | `ResourceType.History`, `FactField.Track`, `HistoryPolicy.LabelDisposition` | [History declarations](#history-declarations), [history.go](../pkg/resource/v2/history.go) |
 | Register plugin process | `sdk.RegisterResourcePlugin` | [Runnable quickstart](quickstart.md) |
-| Add exec, logs, metrics, forwarding, tools, or commands | SDK capability registration | [SDK capabilities](capabilities.md) |
+| Add exec, logs, metrics, forwarding, or tools | SDK capability registration | [SDK capabilities](capabilities.md) |
 
 Providers define native semantics. The host authorizes access, issues authority, and pins accepted catalog observations. Transport adapters and generated protobuf messages are not required in provider handlers.
 
@@ -262,7 +263,7 @@ All types below live in [domain.go](../pkg/resource/v2/domain.go). Request conta
 | `EnumerateRequest` | `Target`, `PageSize`, optional source `Cursor` |
 | `NativeQueryRequest` | `Target`, `Language`, typed `Query`, `PageSize`, optional `Cursor` |
 | `MutationRequest` | `Route`, `Reference`, `Operation`, typed `Input`, optional native `ExpectedRevision` |
-| `ActionRequest` | `Route`, exactly one of `Reference` or `TypeTarget`, action name `Action`, typed `Input` |
+| `ActionRequest` | Scope-specific route and target, action ID `Action`, typed `Input`, optional `ExpectedDescriptor` |
 
 `ExpectedRevision` is an optimistic-write observation, not a catalog pin. Canonical reads require an explicit representation. A host may resolve omitted UI selection only through the catalog's explicit `DefaultRepresentation`.
 
@@ -274,9 +275,9 @@ All types below live in [domain.go](../pkg/resource/v2/domain.go). Request conta
 descriptor.NativeQueries = []resourcev2.NativeQueryDescriptor{{
     Language: "labels.v1",
     Description: "Select objects using the provider's label expression syntax.",
-    InputSchema: resourcev2.Schema{
-        Properties: map[string]resourcev2.SchemaProperty{
-            "selector": {Type: resourcev2.SchemaString},
+    InputSchema: action.Schema{
+        Properties: map[string]action.SchemaProperty{
+            "selector": {Type: action.SchemaString},
         },
         Required: []string{"selector"},
     },
@@ -293,7 +294,7 @@ Instance actions use `ActionRequest.Reference`. Type actions leave `Reference` z
 
 Controller authors describe actions with `Registration.Actions`; direct providers optionally implement `ActionCatalog.GetActions`. When supplied, descriptors constrain the target, lane, input, and output. `Streaming: false` admits only the unary lane; `Streaming: true` requires the separate streaming interface and lane. Do not advertise streaming when only a unary callback exists. A nil registration descriptor list or absent optional discovery preserves native action dispatch without claiming schema validation; an explicitly empty descriptor list advertises no actions. MCP consumers omit actions without discovery metadata.
 
-`ActionRequest.ExpectedDescriptor` optionally retains the immutable advertised descriptor through transport. Model-generated calls supply it so changed action metadata cannot inherit earlier consent. Before native execution the selected descriptor must match; a changed or missing declaration returns `RESET_REQUIRED` and requires rediscovery, never an automatic write retry. Invalid present descriptors return `INVALID_REQUEST`. Nil means no advertised expectation, not permission or a schema claim.
+`ActionRequest.ExpectedDescriptor` is an optional `*action.Descriptor`. When invoking a discovered action, echo the descriptor returned by discovery unchanged, not a proposal or reconstructed metadata. Before native execution it must match the selected descriptor. A changed or missing declaration returns `RESET_REQUIRED` and requires rediscovery, never an automatic write retry. Invalid present descriptors return `INVALID_REQUEST`. Nil means no advertised expectation, not permission or a schema claim.
 
 Action discovery preserves nil (unknown metadata) versus a nonnil empty list (explicitly no advertised actions) across transport. Controller registration, discovery, and resolution own independent copies of nested ancillary schemas, so later caller mutations cannot change an accepted descriptor observation.
 
@@ -301,13 +302,15 @@ Disjoint scoped registrations may reuse an action ID with identical descriptors;
 
 ### Action scopes, lanes, events and cancellation
 
-An action descriptor's `Scope` is `instance` (target: `Reference`), `type` (target: `TypeTarget`), `connection` (route only) or `plugin` (no target and no route). `Registration.Actions` declares instance and type actions; `Config.ConnectionActions` and `Config.PluginActions` declare the others. Discovery takes an empty type for connection actions and an empty route and type for plugin actions. `ActionRequest.Scope()` names the scope a request targets and must equal the descriptor's.
+An `action.Descriptor` declares `ScopeInstance` (target: `Reference`), `ScopeType` (`TypeTarget`), `ScopeConnection` (route only), or `ScopePlugin` (no target or route). `Registration.Actions` declares instance and type actions; `Config.ConnectionActions` and `Config.PluginActions` declare the others for SDK callers. Discovery takes an empty type for connection actions and an empty route and type for plugin actions. `ActionRequest.Scope()` must match the selected descriptor. These SDK routing shapes do not imply that a host UI exposes every scope.
 
-`Streaming` picks the lane: `Registration.Action` serves `Streaming: false`, `Registration.StreamAction` serves `Streaming: true`. Either lane can be an operation: a host that starts it records a task, sends its id as `ActionRequest.OperationID` (empty for plain calls) and can cancel it. `ActionDescriptor.Hidden` marks a utility action: callable, never listed as a command and never started as an operation.
+Set `Effect` explicitly: `action.EffectRead`, `EffectWrite`, `EffectDestructive`, or `EffectOpenUI`. Destructive actions require a confirmation title, message, and button label. Local `open-ui` descriptors cannot stream, cancel, or dispatch backend work. `Hidden` affects discovery, not authority.
 
-A connection action has no resource type, so the route's accepted catalog revision admits it, and a plugin action has no route either, so its descriptor alone admits it: neither is dispatched unless discovery advertises it, and a provider that describes no actions leaves them `UNSUPPORTED`. A connection action runs under the route's leased client; a plugin action runs under no lease and its context ends with the call or the controller. `NewController` checks what a controller declares and refuses a configuration with authoring errors instead of failing when a host first asks: every `Registration.Actions`, `ConnectionActions` and `PluginActions` descriptor list must pass `ValidateActionCatalog`; a registration declares only `instance` and `type` actions; connection and plugin descriptors have their own scope and a handler for their lane. An action ID that two descriptors share is ambiguous and refused when it is resolved.
+`Streaming` picks the executable lane: use `Registration.Action` for unary handlers and `Registration.StreamAction` for streaming handlers. A host that tracks an operation sends its task ID in `ActionRequest.OperationID` (empty for plain calls).
 
-A streaming action sends exactly one `ready`, then `progress` events, then exactly one terminal event, and returns: `complete` (optional `Data`, validated by `OutputSchema`), `error` (a registered code; `Message` is the public sentence), `cancelled` or `unknown`. `progress` carries `Data` (validated by `ProgressSchema`), `Activity`, or both. A second terminal event, or any event after one, is `INVALID_REQUEST` and ends the stream. When a producer returns without a terminal event after `ready`, the SDK sends one: `complete` for a nil return; `cancelled` when the host cancelled; `error` with `TIMEOUT` at the descriptor's deadline; `error` with the classified error for any other return while the context is live; nothing when the generation retired or the host closed the stream, which the host records as `unknown`. An error before `ready` ends the stream with its status. There is no `output` event.
+The SDK admits connection actions against the route's captured catalog revision and runs them under the leased client. Plugin actions have no client lease and their context ends with the call or the controller. Both scopes require advertised descriptors. `NewController` validates each action catalog and checks handler consistency for connection and plugin actions. For instance and type actions, it validates descriptors at construction and rejects missing handlers at dispatch. An ID that resolves to more than one descriptor is refused as ambiguous.
+
+A streaming handler sends `action.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]`: exactly one `EventReady`, any `EventProgress`, then one terminal event and return. `EventProgress` carries `Data` (validated by `ProgressSchema`), `Activity`, or both. `EventComplete` may carry `Data` validated by `OutputSchema`; `EventError` carries a typed public-safe error. `EventCancelled` and `EventUnknown` are distinct. A second terminal event or any event after it is invalid. When a producer returns after readiness without a terminal event, the SDK derives one from the return and context: complete for a nil return, cancelled on host cancellation, or a classified error, including `TIMEOUT` at the deadline. Retirement or loss of the stream can leave the outcome unknown. Before readiness, return setup errors rather than emitting a terminal stream event. There is no `output` event.
 
 The host's client leaves at a stream's terminal event, which ends the call and cancels the producer's context. A producer that has work left after it sent the terminal event runs it on a context derived with `context.WithoutCancel`.
 
@@ -316,9 +319,7 @@ The host's client leaves at a stream's terminal event, which ends the call and c
 
 This is a transport discovery limitation: action discovery accepts only route and type, not query scope. Ambiguous scoped IDs are therefore not remotely discoverable or dispatchable through catalog-driven transport consumers. Direct controller callers can still dispatch an explicit scoped target and receive validation against its selected registration. Use distinct action IDs or identical descriptors when those actions must be exposed remotely.
 
-Ancillary `Schema` is deliberately an object-root subset, not full JSON Schema. It supports property types, required properties, string enums, numeric minimum/maximum, and nested object properties/required lists. Array item constraints and other undeclared constraints are unsupported. Declarations reject unknown fields and invalid combinations rather than dropping assertions. Input and output validation preserves canonical `Value` kinds and exact integers. Defaults are rejected and never applied; no coercion occurs. Nil action schemas mean no supplied constraint claim, not successful schema validation.
-
-Numeric bounds use finite Go `float64` values. JSON declarations must express those bounds exactly; declarations requiring rounding are rejected rather than silently changing a constraint. Canonical integer inputs are compared against the exact declared binary bound without conversion to floating point.
+`action.Schema` is a bounded Draft 2020-12 object-root subset shared with native queries and tools. It supports descriptions, nested `properties` and `required`, boolean `additionalProperties`, arrays with one optional `items` schema, string `enum` and `minLength`, and exact inclusive numeric bounds. Use `action.Number("9007199254740993")` for such bounds instead of converting through `float64`. Validation preserves tagged `Value` kinds. Unsupported keywords, including references, `format`, `default`, and `uniqueItems`, fail admission; no value is coerced. A nil action schema leaves that lane undeclared, not validated.
 
 Relationship bindings may include an explicit `any` query-only dimension absent from target identity. A restricted query-only dimension cannot be proven from identity alone and remains rejected.
 
@@ -501,7 +502,7 @@ Initial finite/source dispatch requires the exact accepted catalog observation. 
 
 Source admission also requires an SDK-owned `CatalogBindingEpoch`; custom providers issue and bind that epoch through the existing catalog helpers. A source-updates operation owns its snapshot and changes; it does not require or grant independent finite enumeration. Snapshot-only finite/native-query adapters still admit their actual acquisition operation, including opaque native-query contracts without schema metadata.
 
-Resource wire version `3` explicitly rejects incompatible version-`2` cohorts before changed payload interpretation. The old bare-route catalog request tag, schema-bearing representation tag, compact schema-revision tag, and bulk editor-list result tag are retired, not reinterpreted. Independently supported host v1/finite adapters must normalize to this contract and demand schemas separately; they do not fabricate source-session support.
+Resource wire version `4` rejects incompatible peers before interpreting changed payloads. Action descriptors still travel as JSON inside protobuf, but their vocabulary changed and `effect` is required. The retired bare-route catalog, schema-bearing representation, compact schema-revision, and bulk editor-list result tags are not reinterpreted. A finite adapter must demand schemas separately and must not fabricate source-session support.
 
 Framework owns stream channels and completion. Send events and return; never close framework-owned channels. See [stream lifetime contracts](resource-v2-contracts.md#utility-and-stream-lifetime).
 
@@ -600,5 +601,5 @@ The [advanced export inventory](resource-v2-contracts.md#export-inventory) separ
 
 - [Add a resource operation](resources.md).
 - [Own a native connection lifecycle](connections.md).
-- [Migrate an existing provider](sdk-v1-v2-overview.md).
+- [Expose a non-resource tool](tools.md).
 - Look up [concurrency and ownership](resource-v2-contracts.md#concurrency-and-ownership), [safety ceilings](resource-v2-contracts.md#safety-ceilings-and-exclusions), or [recorded boundary decisions](resource-v2-contracts.md#cleanup-contract-decisions).

@@ -4,8 +4,8 @@ import (
 	"io"
 	"os"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
-	commonpb "github.com/omniviewdev/plugin-sdk/proto/v1/common"
 	execpb "github.com/omniviewdev/plugin-sdk/proto/v1/exec"
 )
 
@@ -14,45 +14,14 @@ type PluginOpts struct {
 	Handlers []Handler `json:"handlers"`
 }
 
-// ActionTargetBuilder builds a dynamic list of targets for an action.
-type ActionTargetBuilder struct {
-	Label         string            `json:"label"`
-	LabelSelector string            `json:"label_selector"`
-	Paths         []string          `json:"paths"`
-	Selectors     map[string]string `json:"selectors"`
-}
-
-// ToProto converts ActionTargetBuilder to its proto representation.
-func (a ActionTargetBuilder) ToProto() *commonpb.ActionTargetBuilder {
-	return &commonpb.ActionTargetBuilder{
-		Label:         a.Label,
-		LabelSelector: a.LabelSelector,
-		Paths:         a.Paths,
-		Selectors:     a.Selectors,
-	}
-}
-
-// ActionTargetBuilderFromProto converts a proto ActionTargetBuilder to the domain type.
-func ActionTargetBuilderFromProto(p *commonpb.ActionTargetBuilder) ActionTargetBuilder {
-	if p == nil {
-		return ActionTargetBuilder{}
-	}
-	return ActionTargetBuilder{
-		Label:         p.GetLabel(),
-		LabelSelector: p.GetLabelSelector(),
-		Paths:         p.GetPaths(),
-		Selectors:     p.GetSelectors(),
-	}
-}
-
 // Handler handles running commands and creating sessions for a resource.
 type Handler struct {
-	Plugin         string              `json:"plugin"`
-	Resource       string              `json:"resource"`
-	TargetBuilder  ActionTargetBuilder `json:"target_builder"`
-	DefaultCommand []string            `json:"default_command"`
-	TTYHandler     TTYHandlerFunc      `json:"-"`
-	CommandHandler CommandHandler      `json:"-"`
+	Plugin         string                  `json:"plugin"`
+	Resource       string                  `json:"resource"`
+	TargetBuilder  sdkaction.TargetBuilder `json:"target_builder"`
+	DefaultCommand []string                `json:"default_command"`
+	TTYHandler     TTYHandlerFunc          `json:"-"`
+	CommandHandler CommandHandler          `json:"-"`
 	// NativeCommandHandler optionally plans a fresh process without a TTY callback.
 	NativeCommandHandler NativeCommandHandler `json:"-"`
 	// SupportsNativeCommand advertises planning support in remote metadata.
@@ -82,7 +51,7 @@ func HandlerFromProto(p *execpb.ExecHandler) Handler {
 	return Handler{
 		Plugin:                p.GetPlugin(),
 		Resource:              p.GetResource(),
-		TargetBuilder:         ActionTargetBuilderFromProto(p.GetTargetBuilder()),
+		TargetBuilder:         sdkaction.TargetBuilderFromProto(p.GetTargetBuilder()),
 		DefaultCommand:        p.GetDefaultCommand(),
 		SupportsNativeCommand: p.GetSupportsNativeCommand(),
 	}

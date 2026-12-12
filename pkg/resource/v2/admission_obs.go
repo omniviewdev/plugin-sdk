@@ -7,6 +7,7 @@ import (
 
 	"github.com/omniviewdev/plugin-sdk/internal/obs"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -53,8 +54,8 @@ func panicType(recovered any) string { return fmt.Sprintf("%T", recovered) }
 
 // admissionActionResult records rejected or unavailable (nil, nil) action
 // descriptor outcomes. It is curried so it can wrap a two-value call directly.
-func admissionActionResult(ctx context.Context, operation string) func(*ActionDescriptor, error) (*ActionDescriptor, error) {
-	return func(descriptor *ActionDescriptor, err error) (*ActionDescriptor, error) {
+func admissionActionResult(ctx context.Context, operation string) func(*sdkaction.Descriptor, error) (*sdkaction.Descriptor, error) {
+	return func(descriptor *sdkaction.Descriptor, err error) (*sdkaction.Descriptor, error) {
 		if err != nil {
 			return descriptor, admissionRejected(ctx, operation, err)
 		}

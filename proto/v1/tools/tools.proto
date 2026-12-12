@@ -1,5 +1,5 @@
 syntax = "proto3";
-package omniview.sdk.tools.v2;
+package omniview.sdk.tools.v3;
 
 option go_package = "github.com/omniviewdev/plugin-sdk/proto/v1/tools;toolspb";
 
@@ -12,41 +12,13 @@ service ToolsPlugin {
   rpc CallTool(CallToolRequest) returns (CallToolResponse);
 }
 
-enum ToolScope {
-  TOOL_SCOPE_UNSPECIFIED = 0;
-  // The tool acts on the plugin itself and needs no connection.
-  TOOL_SCOPE_PLUGIN = 1;
-  // The tool acts on one plugin connection; the host supplies it.
-  TOOL_SCOPE_CONNECTION = 2;
-}
-
-// ToolAnnotations mirror the MCP tool annotation hints.
-message ToolAnnotations {
-  optional bool read_only = 1;
-  optional bool destructive = 2;
-  optional bool idempotent = 3;
-  optional bool open_world = 4;
-}
-
-message ToolDescriptor {
-  string name = 1;
-  string title = 2;
-  string description = 3;
-  // JSON Schema (object) for the tool arguments, serialized as JSON.
-  bytes input_schema = 4;
-  // Optional JSON Schema for the structured result, serialized as JSON.
-  bytes output_schema = 5;
-  ToolScope scope = 6;
-  ToolAnnotations annotations = 7;
-  string connection_owner = 8;
-}
-
 message ListToolsRequest {
   uint32 contract_version = 1;
 }
 
 message ListToolsResponse {
-  repeated ToolDescriptor tools = 1;
+  // Each entry is a strict action.Descriptor JSON object.
+  repeated bytes descriptors_json = 1;
   uint32 contract_version = 2;
 }
 
@@ -57,6 +29,8 @@ message CallToolRequest {
   omniview.resource.v2.AccessRoute route = 3;
   uint32 contract_version = 4;
   bytes delegation_token = 5;
+  // Required digest of the action descriptor admitted by the caller.
+  string expected_descriptor_digest = 6;
 }
 
 message ToolContent {

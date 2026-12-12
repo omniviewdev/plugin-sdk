@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/plugin-sdk/internal/credentialgen"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
@@ -139,7 +140,7 @@ func (c *Controller[T]) bindCredentials(provider credentialgen.Provider) credent
 // Catalog is required. A nonnil Lifecycle requires load, create, and destroy
 // callbacks; dynamic source and streaming action declarations require
 // ResolveRegistration. ConnectionActions and PluginActions must declare valid
-// descriptors of their own scope, each with a handler for its lane. Invalid
+// descriptors of their own scope, with a handler for each executable lane. Invalid
 // construction inputs return an error and no controller. Connections remain
 // absent until explicitly loaded/applied, and unstarted until explicitly started.
 func NewController[T any](cfg Config[T]) (*Controller[T], error) {
@@ -168,7 +169,7 @@ func NewController[T any](cfg Config[T]) (*Controller[T], error) {
 				return nil, err
 			}
 		}
-		if err := validateRegistrationActions(r.Actions); err != nil {
+		if err := validateResourceActionCatalog(r.Actions, sdkaction.ScopeType); err != nil {
 			return nil, err
 		}
 	}

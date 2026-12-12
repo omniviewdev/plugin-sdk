@@ -2,63 +2,84 @@ package plugin
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
 
 	"google.golang.org/grpc"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
 
-var undeclaredDangerousCatalog = []resourcev2.ActionDescriptor{
-	{ID: "restart", Label: "Restart", Scope: resourcev2.ActionScopeInstance, Streaming: true, Dangerous: true},
-}
+type invalidActionCatalogProvider struct{ ancillaryFixtureProvider }
 
-type dangerousCatalogProvider struct{ ancillaryFixtureProvider }
-
-func (*dangerousCatalogProvider) GetActions(
+func (*invalidActionCatalogProvider) GetActions(
 	context.Context,
 	resourcev2.AccessRoute,
 	string,
-) ([]resourcev2.ActionDescriptor, error) {
-	return undeclaredDangerousCatalog, nil
+) ([]sdkaction.Descriptor, error) {
+	return []sdkaction.Descriptor{{
+		ID: "restart", Label: "Restart", Scope: sdkaction.ScopeInstance, Streaming: true,
+		Effect: sdkaction.EffectDestructive, Hidden: true,
+	}}, nil
 }
 
-// v034CatalogServer answers actions the way a v0.34 plugin does: no catalog rule ran on its side.
-type v034CatalogServer struct {
+// uncheckedActionCatalogServer bypasses SDK admission to test the client's own checks.
+type uncheckedActionCatalogServer struct {
 	resourcepb.UnimplementedResourceAncillaryServer
+	version uint32
+	catalog string
 }
 
-func (*v034CatalogServer) Call(context.Context, *resourcepb.AncillaryRequest) (*resourcepb.AncillaryResponse, error) {
-	data, err := json.Marshal(undeclaredDangerousCatalog)
-	if err != nil {
-		return nil, err
-	}
+func (s *uncheckedActionCatalogServer) Call(context.Context, *resourcepb.AncillaryRequest) (*resourcepb.AncillaryResponse, error) {
 	return &resourcepb.AncillaryResponse{
-		Version: resourcev2.WireVersion,
-		Result:  &resourcepb.AncillaryResponse_Json{Json: data},
+		Version: s.version,
+		Result:  &resourcepb.AncillaryResponse_Json{Json: []byte(s.catalog)},
 	}, nil
 }
 
 func TestServerRefusesCatalogThatBreaksAuthoringRules(t *testing.T) {
 	s := grpc.NewServer()
-	RegisterServer(s, &dangerousCatalogProvider{})
+	RegisterServer(s, &invalidActionCatalogProvider{})
 	c := NewClient(pipe(t, s))
 	ctx := acceptedRelationshipContext(context.Background(), t, c, relationshipFixtureRequest())
 	actions, err := c.GetActions(ctx, testGet().Route, "opaque/type")
 	if resourcev2.ErrorCode(err) != "INVALID_REQUEST" || len(actions) != 0 {
-		t.Fatalf("a dangerous action without confirmation was served: %v %v", actions, err)
+		t.Fatalf("a hidden destructive action without confirmation was served: %v %v", actions, err)
 	}
 }
 
-func TestClientStillDecodesCatalogThatBreaksAuthoringRules(t *testing.T) {
-	s := grpc.NewServer()
-	resourcepb.RegisterResourceAncillaryServer(s, &v034CatalogServer{})
-	c := NewClient(pipe(t, s))
-	actions, err := c.GetActions(context.Background(), testGet().Route, "opaque/type")
-	if err != nil || len(actions) != 1 || !actions[0].Dangerous || actions[0].Confirmation != nil {
-		t.Fatalf("a v0.34 catalog did not decode: %v %v", actions, err)
+func TestClientRefusesCatalogThatBreaksAuthoringRules(t *testing.T) {
+	const typ = "opaque/type"
+	const legacy = `[{"id":"restart","scope":"instance","streaming":false,"dangerous":true}]`
+	const valid = `{"id":"restart","scope":"instance","streaming":false,"effect":"write"}`
+	for _, tc := range []struct {
+		name    string
+		target  string
+		version uint32
+		catalog string
+		code    string
+	}{
+		{"old peer", typ, 3, legacy, "UNSUPPORTED"},
+		{"legacy descriptor", typ, resourcev2.WireVersion, legacy, "INVALID_REQUEST"},
+		{"missing effect", typ, resourcev2.WireVersion, `[{"id":"restart","scope":"instance","streaming":false}]`, "INVALID_REQUEST"},
+		{"legacy member despite explicit effect", typ, resourcev2.WireVersion, `[{"id":"restart","scope":"instance","streaming":false,"effect":"write","dangerous":true}]`, "INVALID_REQUEST"},
+		{"legacy schema root", typ, resourcev2.WireVersion, `[{"id":"restart","scope":"instance","streaming":false,"effect":"write","paramsSchema":{"properties":{"name":{"type":"string"}}}}]`, "INVALID_REQUEST"},
+		{"unsupported nested schema assertion", typ, resourcev2.WireVersion, `[{"id":"restart","scope":"instance","streaming":false,"effect":"write","paramsSchema":{"type":"object","properties":{"name":{"type":"string","format":"hostname"}}}}]`, "INVALID_REQUEST"},
+		{"destructive confirmation missing", typ, resourcev2.WireVersion, `[{"id":"restart","scope":"instance","streaming":false,"effect":"destructive","hidden":true}]`, "INVALID_REQUEST"},
+		{"duplicate IDs", typ, resourcev2.WireVersion, "[" + valid + "," + valid + "]", "INVALID_REQUEST"},
+		{"wrong scope", typ, resourcev2.WireVersion, `[{"id":"restart","scope":"plugin","streaming":false,"effect":"write"}]`, "INVALID_REQUEST"},
+		{"tool-only owner", "", resourcev2.WireVersion, `[{"id":"restart","scope":"connection","streaming":false,"effect":"write","connectionOwner":"owner"}]`, "INVALID_REQUEST"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := grpc.NewServer()
+			resourcepb.RegisterResourceAncillaryServer(s, &uncheckedActionCatalogServer{version: tc.version, catalog: tc.catalog})
+			c := NewClient(pipe(t, s))
+			actions, err := c.GetActions(t.Context(), testGet().Route, tc.target)
+			if resourcev2.ErrorCode(err) != tc.code || actions != nil {
+				t.Fatalf("action catalog = %v, error = %v; want %s", actions, err, tc.code)
+			}
+		})
 	}
 }
 

@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
-type optionalActionCatalog struct{ descriptors []ActionDescriptor }
+type optionalActionCatalog struct{ descriptors []sdkaction.Descriptor }
 
-func (p optionalActionCatalog) GetActions(context.Context, AccessRoute, string) ([]ActionDescriptor, error) {
+func (p optionalActionCatalog) GetActions(context.Context, AccessRoute, string) ([]sdkaction.Descriptor, error) {
 	return p.descriptors, nil
 }
 
@@ -18,7 +20,7 @@ func TestActionWithoutDiscoveryDoesNotInventDescriptor(t *testing.T) {
 	if err != nil || descriptor != nil {
 		t.Fatalf("unexpected discovery: %#v %v", descriptor, err)
 	}
-	request.ExpectedDescriptor = &ActionDescriptor{ID: request.Action, Scope: ActionScopeType}
+	request.ExpectedDescriptor = &sdkaction.Descriptor{ID: request.Action, Scope: sdkaction.ScopeType, Effect: sdkaction.EffectRead}
 	_, err = ResolveActionDescriptor(context.Background(), struct{}{}, request, false)
 	assertControllerCode(t, err, "RESET_REQUIRED")
 }
@@ -44,7 +46,7 @@ func TestNativeControllerActionWithoutDiscovery(t *testing.T) {
 	if _, err := controller.Action(ctx, request); err != nil {
 		t.Fatal(err)
 	}
-	request.ExpectedDescriptor = &ActionDescriptor{ID: request.Action, Scope: ActionScopeInstance}
+	request.ExpectedDescriptor = &sdkaction.Descriptor{ID: request.Action, Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead}
 	if _, err := controller.Action(ctx, request); ErrorCode(err) != "RESET_REQUIRED" {
 		t.Fatalf("missing expectation: %v", err)
 	}
@@ -54,23 +56,27 @@ func TestNativeControllerActionWithoutDiscovery(t *testing.T) {
 }
 
 func TestExpectedActionDescriptorJSONSemanticEquality(t *testing.T) {
-	actual := ActionDescriptor{
+	actual := sdkaction.Descriptor{
 		ID:           "run",
-		Scope:        ActionScopeType,
-		ParamsSchema: &Schema{Properties: map[string]SchemaProperty{}, Required: []string{}},
+		Scope:        sdkaction.ScopeType,
+		Effect:       sdkaction.EffectRead,
+		ParamsSchema: &sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{}, Required: []string{}},
 	}
 	encoded, err := json.Marshal(actual)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var expected ActionDescriptor
+	var expected sdkaction.Descriptor
 	if err = json.Unmarshal(encoded, &expected); err != nil {
 		t.Fatal(err)
+	}
+	if expected.ParamsSchema == nil || expected.ParamsSchema.Properties == nil || expected.ParamsSchema.Required == nil {
+		t.Fatal("JSON round trip lost explicitly empty schema members")
 	}
 	request := typeActionRequest()
 	request.Input = Value{Kind: "map", Map: map[string]Value{}}
 	request.ExpectedDescriptor = &expected
-	provider := optionalActionCatalog{descriptors: []ActionDescriptor{actual}}
+	provider := optionalActionCatalog{descriptors: []sdkaction.Descriptor{actual}}
 	if _, err = ResolveActionDescriptor(context.Background(), provider, request, false); err != nil {
 		t.Fatal(err)
 	}
@@ -80,16 +86,17 @@ func TestExpectedActionDescriptorJSONSemanticEquality(t *testing.T) {
 	if err != nil || len(discovered) != 1 {
 		t.Fatalf("semantic duplicates conflicted: %#v %v", discovered, err)
 	}
-	actual.Dangerous = true
-	provider.descriptors[0] = actual
-	if _, err = ResolveActionDescriptor(
-		context.Background(),
-		provider,
-		request,
-		false,
-	); ErrorCode(
-		err,
-	) != "RESET_REQUIRED" {
-		t.Fatalf("descriptor drift: %v", err)
+	for name, change := range map[string]func(*sdkaction.Descriptor){
+		"omitted properties": func(d *sdkaction.Descriptor) { d.ParamsSchema.Properties = nil },
+		"omitted required":   func(d *sdkaction.Descriptor) { d.ParamsSchema.Required = nil },
+		"changed effect":     func(d *sdkaction.Descriptor) { d.Effect = sdkaction.EffectWrite },
+	} {
+		t.Run(name, func(t *testing.T) {
+			drifted := actual.Clone()
+			change(&drifted)
+			provider.descriptors[0] = drifted
+			_, err := ResolveActionDescriptor(context.Background(), provider, request, false)
+			assertControllerCode(t, err, "RESET_REQUIRED")
+		})
 	}
 }

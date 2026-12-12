@@ -1,7 +1,7 @@
 package tools
 
-// ContractVersion identifies exclusive tools.v2 explicit-route/native-admission semantics.
-const ContractVersion uint32 = 2
+// ContractVersion identifies the tools.v3 descriptor and dispatch contract.
+const ContractVersion uint32 = 3
 
 // Safe error codes are a closed vocabulary. Diagnostic strings never cross this boundary.
 const (

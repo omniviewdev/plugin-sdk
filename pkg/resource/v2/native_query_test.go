@@ -2,10 +2,15 @@ package resourcev2
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
+
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
 func queryDescriptorFixture() ResourceType {
+	closed := false
+	minLength := uint64(2)
 	return ResourceType{
 		Type:                  "resource/type",
 		IdentityDimensions:    []Dimension{},
@@ -18,9 +23,10 @@ func queryDescriptorFixture() ResourceType {
 			{
 				Language:    "selector.v1",
 				Description: "Select native objects by labels.",
-				InputSchema: Schema{
-					Properties: map[string]SchemaProperty{"selector": {Type: SchemaString}},
-					Required:   []string{"selector"},
+				InputSchema: sdkaction.Schema{
+					Properties:           map[string]sdkaction.SchemaProperty{"selector": {Type: sdkaction.SchemaString, MinLength: &minLength}},
+					Required:             []string{"selector"},
+					AdditionalProperties: &closed,
 				},
 			},
 		},
@@ -49,13 +55,19 @@ func TestNativeQueryMetadataRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	if decoded.ModelRepresentation != "native" ||
-		decoded.NativeQueries[0].Description != descriptor.NativeQueries[0].Description {
+		!reflect.DeepEqual(decoded.NativeQueries, descriptor.NativeQueries) {
 		t.Fatal("lost discovery metadata")
 	}
 	for _, mutate := range []func(*ResourceType){
 		func(v *ResourceType) { v.ModelRepresentation = "missing" },
 		func(v *ResourceType) { v.DefaultRepresentation = "missing" },
 		func(v *ResourceType) { v.NativeQueries = append(v.NativeQueries, v.NativeQueries[0]) },
+		func(v *ResourceType) {
+			v.NativeQueries[0].InputSchema.Properties[""] = sdkaction.SchemaProperty{Type: sdkaction.SchemaString}
+		},
+		func(v *ResourceType) {
+			v.NativeQueries[0].InputSchema.Required = []string{""}
+		},
 	} {
 		value := queryDescriptorFixture()
 		mutate(&value)
@@ -86,13 +98,26 @@ func TestNativeQueryDeclaredLanguageAndInput(t *testing.T) {
 	if request.Query.Map["selector"].Int != "9007199254740993" {
 		t.Fatal("query coerced")
 	}
+	request.Query.Map["selector"] = Value{Kind: "string", String: "é"}
+	if err := ValidateNativeQueryInput(descriptor, request); ErrorCode(err) != "INVALID_REQUEST" {
+		t.Fatalf("short selector: %v", err)
+	}
+	request.Query.Map["selector"] = Value{Kind: "string", String: "app=api"}
+	request.Query.Map["extra"] = Value{Kind: "null"}
+	if err := ValidateNativeQueryInput(descriptor, request); ErrorCode(err) != "INVALID_REQUEST" {
+		t.Fatalf("extra query property: %v", err)
+	}
 }
 
-func TestNativeQueryDescriptorRejectsDuplicateSchemaFields(t *testing.T) {
+func TestNativeQueryDescriptorRejectsInvalidSchemaJSON(t *testing.T) {
 	for _, data := range []string{
 		`{"language":"x","language":"y","inputSchema":{"type":"object"}}`,
 		`{"language":"x","inputSchema":{"type":"object","properties":{"x":{"type":"string","type":"integer"}}}}`,
-		`{"language":"x","inputSchema":{"type":"object","additionalProperties":false}}`,
+		`{"language":"x","inputSchema":{"properties":{"x":{"type":"string"}}}}`,
+		`{"language":"x","inputSchema":{"type":"object","properties":{"":{"type":"string"}}}}`,
+		`{"language":"x","inputSchema":{"type":"object","required":[""]}}`,
+		`{"language":"x","inputSchema":{"type":"object","additionalProperties":{"type":"string"}}}`,
+		`{"language":"x","inputSchema":{"type":"object","properties":{"x":{"$ref":"#/$defs/x"}}}}`,
 	} {
 		var descriptor NativeQueryDescriptor
 		if err := json.Unmarshal([]byte(data), &descriptor); err == nil {

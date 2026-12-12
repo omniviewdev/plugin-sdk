@@ -3,6 +3,8 @@ package resourcev2
 import (
 	"context"
 	"testing"
+
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
 func TestSourceOperationalContractIgnoresUnselectedMetadata(t *testing.T) {
@@ -109,7 +111,7 @@ func TestSourceOperationalContractPreservesOpaqueNativeQuery(t *testing.T) {
 		t.Fatal("unchanged opaque native query contract was rejected")
 	}
 	constrained := descriptor
-	constrained.NativeQueries = []NativeQueryDescriptor{{Language: "opaque-native", InputSchema: Schema{}}}
+	constrained.NativeQueries = []NativeQueryDescriptor{{Language: "opaque-native", InputSchema: sdkaction.Schema{}}}
 	if SourceOperationalContractEqual(descriptor, constrained, request) {
 		t.Fatal("new query constraint inherited the opaque admission")
 	}

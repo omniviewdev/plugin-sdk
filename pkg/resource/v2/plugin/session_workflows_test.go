@@ -8,6 +8,7 @@ import (
 
 	"google.golang.org/grpc"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -27,8 +28,8 @@ func (p *workflowContextProvider) GetActions(
 	context.Context,
 	resourcev2.AccessRoute,
 	string,
-) ([]resourcev2.ActionDescriptor, error) {
-	return []resourcev2.ActionDescriptor{{ID: "test", Scope: resourcev2.ActionScopeInstance, Streaming: true}}, nil
+) ([]sdkaction.Descriptor, error) {
+	return []sdkaction.Descriptor{{ID: "test", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead, Streaming: true}}, nil
 }
 
 func (p *workflowContextProvider) observe(ctx context.Context, method string) {
@@ -120,11 +121,11 @@ func (p *workflowContextProvider) CheckConnection(context.Context, string) (type
 func (p *workflowContextProvider) StreamAction(
 	ctx context.Context,
 	_ resourcev2.ActionRequest,
-	out chan<- resourcev2.ActionEvent,
+	out chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation],
 ) error {
 	p.observe(ctx, "actionStream")
 	select {
-	case out <- resourcev2.ActionEvent{Type: "ready"}:
+	case out <- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{Type: "ready"}:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
@@ -166,7 +167,7 @@ func TestDiagnosticsCrossAncillaryLifecycleAndActionStreams(t *testing.T) {
 	if err := c.WatchConnections(ctx, make(chan []types.Connection, 1)); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.StreamAction(ctx, actionInput(), make(chan resourcev2.ActionEvent, 2)); err != nil { // ready, then the SDK's complete
+	if err := c.StreamAction(ctx, actionInput(), make(chan sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation], 2)); err != nil { // ready, then the SDK's complete
 		t.Fatal(err)
 	}
 	if _, err := c.ResolveRelationships(ctx, relationshipFixtureRequest()); err != nil {

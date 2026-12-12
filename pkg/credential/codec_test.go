@@ -66,7 +66,7 @@ func newRegistrationPlugin(t *testing.T) *sdk.Plugin {
 // Re-running the current test executable would initialize every import at once.
 func TestCredentialAuthorImportMatchesSDKCodec(t *testing.T) {
 	sdkAdmission := codecProbe(t, "sdk.go")
-	if !bytes.Contains(sdkAdmission, []byte("omniview.sdk.tools.v2.ListToolsRequest accepted=false retained=false")) ||
+	if !bytes.Contains(sdkAdmission, []byte("omniview.sdk.tools.v3.ListToolsRequest accepted=false retained=false")) ||
 		!bytes.Contains(sdkAdmission, []byte("omniview.activity.v1.BindRequest accepted=true retained=true")) {
 		t.Fatalf("SDK probe did not exercise both strict and stock decoder paths:\n%s", sdkAdmission)
 	}

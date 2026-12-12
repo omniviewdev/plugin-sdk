@@ -7,6 +7,7 @@ import (
 
 	"google.golang.org/grpc"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
@@ -60,8 +61,6 @@ func (c *Client) ancillaryJSON(ctx context.Context, in *resourcepb.AncillaryRequ
 		return resourcev2.ValidateResourceDefinition(*v)
 	case *[]resourcev2.ResourceGroup:
 		return resourcev2.ValidateResourceGroups(*v)
-	case *[]resourcev2.ActionDescriptor:
-		return resourcev2.ValidateActionDescriptors(*v)
 	}
 	return nil
 }
@@ -180,17 +179,33 @@ func (c *Client) GetActions(
 	ctx context.Context,
 	route resourcev2.AccessRoute,
 	key string,
-) ([]resourcev2.ActionDescriptor, error) {
-	var out []resourcev2.ActionDescriptor
+) ([]sdkaction.Descriptor, error) {
 	var p *resourcepb.AccessRoute
 	if route.Connection != "" || key != "" {
 		var err error
 		if p, err = ancillaryRoute(route); err != nil {
-			return out, err
+			return nil, err
 		}
 	}
-	err := c.ancillaryJSON(ctx, &resourcepb.AncillaryRequest{Operation: ancillaryActions, Route: p, Type: key}, &out)
-	return out, err
+	r, err := c.ancillary(ctx, &resourcepb.AncillaryRequest{Operation: ancillaryActions, Route: p, Type: key})
+	if err != nil {
+		return nil, err
+	}
+	payload, ok := r.Result.(*resourcepb.AncillaryResponse_Json)
+	if !ok {
+		return nil, invalid("unexpected ancillary result")
+	}
+	if err = resourcev2.ValidateJSON(payload.Json); err != nil {
+		return nil, err
+	}
+	var out []sdkaction.Descriptor
+	if err = json.Unmarshal(payload.Json, &out); err != nil {
+		return nil, actionDescriptorJSONError(err, "invalid action catalog JSON")
+	}
+	if err = resourcev2.ValidateActionCatalogResponse(route, key, out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 var _ resourcev2.ActionCanceller = (*Client)(nil)

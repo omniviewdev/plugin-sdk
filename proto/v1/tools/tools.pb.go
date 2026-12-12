@@ -22,228 +22,6 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-type ToolScope int32
-
-const (
-	ToolScope_TOOL_SCOPE_UNSPECIFIED ToolScope = 0
-	// The tool acts on the plugin itself and needs no connection.
-	ToolScope_TOOL_SCOPE_PLUGIN ToolScope = 1
-	// The tool acts on one plugin connection; the host supplies it.
-	ToolScope_TOOL_SCOPE_CONNECTION ToolScope = 2
-)
-
-// Enum value maps for ToolScope.
-var (
-	ToolScope_name = map[int32]string{
-		0: "TOOL_SCOPE_UNSPECIFIED",
-		1: "TOOL_SCOPE_PLUGIN",
-		2: "TOOL_SCOPE_CONNECTION",
-	}
-	ToolScope_value = map[string]int32{
-		"TOOL_SCOPE_UNSPECIFIED": 0,
-		"TOOL_SCOPE_PLUGIN":      1,
-		"TOOL_SCOPE_CONNECTION":  2,
-	}
-)
-
-func (x ToolScope) Enum() *ToolScope {
-	p := new(ToolScope)
-	*p = x
-	return p
-}
-
-func (x ToolScope) String() string {
-	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
-}
-
-func (ToolScope) Descriptor() protoreflect.EnumDescriptor {
-	return file_proto_v1_tools_tools_proto_enumTypes[0].Descriptor()
-}
-
-func (ToolScope) Type() protoreflect.EnumType {
-	return &file_proto_v1_tools_tools_proto_enumTypes[0]
-}
-
-func (x ToolScope) Number() protoreflect.EnumNumber {
-	return protoreflect.EnumNumber(x)
-}
-
-// Deprecated: Use ToolScope.Descriptor instead.
-func (ToolScope) EnumDescriptor() ([]byte, []int) {
-	return file_proto_v1_tools_tools_proto_rawDescGZIP(), []int{0}
-}
-
-// ToolAnnotations mirror the MCP tool annotation hints.
-type ToolAnnotations struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ReadOnly      *bool                  `protobuf:"varint,1,opt,name=read_only,json=readOnly,proto3,oneof" json:"read_only,omitempty"`
-	Destructive   *bool                  `protobuf:"varint,2,opt,name=destructive,proto3,oneof" json:"destructive,omitempty"`
-	Idempotent    *bool                  `protobuf:"varint,3,opt,name=idempotent,proto3,oneof" json:"idempotent,omitempty"`
-	OpenWorld     *bool                  `protobuf:"varint,4,opt,name=open_world,json=openWorld,proto3,oneof" json:"open_world,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ToolAnnotations) Reset() {
-	*x = ToolAnnotations{}
-	mi := &file_proto_v1_tools_tools_proto_msgTypes[0]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ToolAnnotations) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ToolAnnotations) ProtoMessage() {}
-
-func (x *ToolAnnotations) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_tools_tools_proto_msgTypes[0]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ToolAnnotations.ProtoReflect.Descriptor instead.
-func (*ToolAnnotations) Descriptor() ([]byte, []int) {
-	return file_proto_v1_tools_tools_proto_rawDescGZIP(), []int{0}
-}
-
-func (x *ToolAnnotations) GetReadOnly() bool {
-	if x != nil && x.ReadOnly != nil {
-		return *x.ReadOnly
-	}
-	return false
-}
-
-func (x *ToolAnnotations) GetDestructive() bool {
-	if x != nil && x.Destructive != nil {
-		return *x.Destructive
-	}
-	return false
-}
-
-func (x *ToolAnnotations) GetIdempotent() bool {
-	if x != nil && x.Idempotent != nil {
-		return *x.Idempotent
-	}
-	return false
-}
-
-func (x *ToolAnnotations) GetOpenWorld() bool {
-	if x != nil && x.OpenWorld != nil {
-		return *x.OpenWorld
-	}
-	return false
-}
-
-type ToolDescriptor struct {
-	state       protoimpl.MessageState `protogen:"open.v1"`
-	Name        string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Title       string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
-	Description string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
-	// JSON Schema (object) for the tool arguments, serialized as JSON.
-	InputSchema []byte `protobuf:"bytes,4,opt,name=input_schema,json=inputSchema,proto3" json:"input_schema,omitempty"`
-	// Optional JSON Schema for the structured result, serialized as JSON.
-	OutputSchema    []byte           `protobuf:"bytes,5,opt,name=output_schema,json=outputSchema,proto3" json:"output_schema,omitempty"`
-	Scope           ToolScope        `protobuf:"varint,6,opt,name=scope,proto3,enum=omniview.sdk.tools.v2.ToolScope" json:"scope,omitempty"`
-	Annotations     *ToolAnnotations `protobuf:"bytes,7,opt,name=annotations,proto3" json:"annotations,omitempty"`
-	ConnectionOwner string           `protobuf:"bytes,8,opt,name=connection_owner,json=connectionOwner,proto3" json:"connection_owner,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
-}
-
-func (x *ToolDescriptor) Reset() {
-	*x = ToolDescriptor{}
-	mi := &file_proto_v1_tools_tools_proto_msgTypes[1]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ToolDescriptor) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ToolDescriptor) ProtoMessage() {}
-
-func (x *ToolDescriptor) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_tools_tools_proto_msgTypes[1]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ToolDescriptor.ProtoReflect.Descriptor instead.
-func (*ToolDescriptor) Descriptor() ([]byte, []int) {
-	return file_proto_v1_tools_tools_proto_rawDescGZIP(), []int{1}
-}
-
-func (x *ToolDescriptor) GetName() string {
-	if x != nil {
-		return x.Name
-	}
-	return ""
-}
-
-func (x *ToolDescriptor) GetTitle() string {
-	if x != nil {
-		return x.Title
-	}
-	return ""
-}
-
-func (x *ToolDescriptor) GetDescription() string {
-	if x != nil {
-		return x.Description
-	}
-	return ""
-}
-
-func (x *ToolDescriptor) GetInputSchema() []byte {
-	if x != nil {
-		return x.InputSchema
-	}
-	return nil
-}
-
-func (x *ToolDescriptor) GetOutputSchema() []byte {
-	if x != nil {
-		return x.OutputSchema
-	}
-	return nil
-}
-
-func (x *ToolDescriptor) GetScope() ToolScope {
-	if x != nil {
-		return x.Scope
-	}
-	return ToolScope_TOOL_SCOPE_UNSPECIFIED
-}
-
-func (x *ToolDescriptor) GetAnnotations() *ToolAnnotations {
-	if x != nil {
-		return x.Annotations
-	}
-	return nil
-}
-
-func (x *ToolDescriptor) GetConnectionOwner() string {
-	if x != nil {
-		return x.ConnectionOwner
-	}
-	return ""
-}
-
 type ListToolsRequest struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	ContractVersion uint32                 `protobuf:"varint,1,opt,name=contract_version,json=contractVersion,proto3" json:"contract_version,omitempty"`
@@ -253,7 +31,7 @@ type ListToolsRequest struct {
 
 func (x *ListToolsRequest) Reset() {
 	*x = ListToolsRequest{}
-	mi := &file_proto_v1_tools_tools_proto_msgTypes[2]
+	mi := &file_proto_v1_tools_tools_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -265,7 +43,7 @@ func (x *ListToolsRequest) String() string {
 func (*ListToolsRequest) ProtoMessage() {}
 
 func (x *ListToolsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_tools_tools_proto_msgTypes[2]
+	mi := &file_proto_v1_tools_tools_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -278,7 +56,7 @@ func (x *ListToolsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListToolsRequest.ProtoReflect.Descriptor instead.
 func (*ListToolsRequest) Descriptor() ([]byte, []int) {
-	return file_proto_v1_tools_tools_proto_rawDescGZIP(), []int{2}
+	return file_proto_v1_tools_tools_proto_rawDescGZIP(), []int{0}
 }
 
 func (x *ListToolsRequest) GetContractVersion() uint32 {
@@ -289,16 +67,17 @@ func (x *ListToolsRequest) GetContractVersion() uint32 {
 }
 
 type ListToolsResponse struct {
-	state           protoimpl.MessageState `protogen:"open.v1"`
-	Tools           []*ToolDescriptor      `protobuf:"bytes,1,rep,name=tools,proto3" json:"tools,omitempty"`
-	ContractVersion uint32                 `protobuf:"varint,2,opt,name=contract_version,json=contractVersion,proto3" json:"contract_version,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Each entry is a strict action.Descriptor JSON object.
+	DescriptorsJson [][]byte `protobuf:"bytes,1,rep,name=descriptors_json,json=descriptorsJson,proto3" json:"descriptors_json,omitempty"`
+	ContractVersion uint32   `protobuf:"varint,2,opt,name=contract_version,json=contractVersion,proto3" json:"contract_version,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ListToolsResponse) Reset() {
 	*x = ListToolsResponse{}
-	mi := &file_proto_v1_tools_tools_proto_msgTypes[3]
+	mi := &file_proto_v1_tools_tools_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -310,7 +89,7 @@ func (x *ListToolsResponse) String() string {
 func (*ListToolsResponse) ProtoMessage() {}
 
 func (x *ListToolsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_tools_tools_proto_msgTypes[3]
+	mi := &file_proto_v1_tools_tools_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -323,12 +102,12 @@ func (x *ListToolsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListToolsResponse.ProtoReflect.Descriptor instead.
 func (*ListToolsResponse) Descriptor() ([]byte, []int) {
-	return file_proto_v1_tools_tools_proto_rawDescGZIP(), []int{3}
+	return file_proto_v1_tools_tools_proto_rawDescGZIP(), []int{1}
 }
 
-func (x *ListToolsResponse) GetTools() []*ToolDescriptor {
+func (x *ListToolsResponse) GetDescriptorsJson() [][]byte {
 	if x != nil {
-		return x.Tools
+		return x.DescriptorsJson
 	}
 	return nil
 }
@@ -348,13 +127,15 @@ type CallToolRequest struct {
 	Route           *v2.AccessRoute `protobuf:"bytes,3,opt,name=route,proto3" json:"route,omitempty"`
 	ContractVersion uint32          `protobuf:"varint,4,opt,name=contract_version,json=contractVersion,proto3" json:"contract_version,omitempty"`
 	DelegationToken []byte          `protobuf:"bytes,5,opt,name=delegation_token,json=delegationToken,proto3" json:"delegation_token,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Required digest of the action descriptor admitted by the caller.
+	ExpectedDescriptorDigest string `protobuf:"bytes,6,opt,name=expected_descriptor_digest,json=expectedDescriptorDigest,proto3" json:"expected_descriptor_digest,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
 }
 
 func (x *CallToolRequest) Reset() {
 	*x = CallToolRequest{}
-	mi := &file_proto_v1_tools_tools_proto_msgTypes[4]
+	mi := &file_proto_v1_tools_tools_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -366,7 +147,7 @@ func (x *CallToolRequest) String() string {
 func (*CallToolRequest) ProtoMessage() {}
 
 func (x *CallToolRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_tools_tools_proto_msgTypes[4]
+	mi := &file_proto_v1_tools_tools_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -379,7 +160,7 @@ func (x *CallToolRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CallToolRequest.ProtoReflect.Descriptor instead.
 func (*CallToolRequest) Descriptor() ([]byte, []int) {
-	return file_proto_v1_tools_tools_proto_rawDescGZIP(), []int{4}
+	return file_proto_v1_tools_tools_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *CallToolRequest) GetName() string {
@@ -417,6 +198,13 @@ func (x *CallToolRequest) GetDelegationToken() []byte {
 	return nil
 }
 
+func (x *CallToolRequest) GetExpectedDescriptorDigest() string {
+	if x != nil {
+		return x.ExpectedDescriptorDigest
+	}
+	return ""
+}
+
 type ToolContent struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Kind:
@@ -429,7 +217,7 @@ type ToolContent struct {
 
 func (x *ToolContent) Reset() {
 	*x = ToolContent{}
-	mi := &file_proto_v1_tools_tools_proto_msgTypes[5]
+	mi := &file_proto_v1_tools_tools_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -441,7 +229,7 @@ func (x *ToolContent) String() string {
 func (*ToolContent) ProtoMessage() {}
 
 func (x *ToolContent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_tools_tools_proto_msgTypes[5]
+	mi := &file_proto_v1_tools_tools_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -454,7 +242,7 @@ func (x *ToolContent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolContent.ProtoReflect.Descriptor instead.
 func (*ToolContent) Descriptor() ([]byte, []int) {
-	return file_proto_v1_tools_tools_proto_rawDescGZIP(), []int{5}
+	return file_proto_v1_tools_tools_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *ToolContent) GetKind() isToolContent_Kind {
@@ -496,7 +284,7 @@ type CallToolResponse struct {
 
 func (x *CallToolResponse) Reset() {
 	*x = CallToolResponse{}
-	mi := &file_proto_v1_tools_tools_proto_msgTypes[6]
+	mi := &file_proto_v1_tools_tools_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -508,7 +296,7 @@ func (x *CallToolResponse) String() string {
 func (*CallToolResponse) ProtoMessage() {}
 
 func (x *CallToolResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_tools_tools_proto_msgTypes[6]
+	mi := &file_proto_v1_tools_tools_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -521,7 +309,7 @@ func (x *CallToolResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CallToolResponse.ProtoReflect.Descriptor instead.
 func (*CallToolResponse) Descriptor() ([]byte, []int) {
-	return file_proto_v1_tools_tools_proto_rawDescGZIP(), []int{6}
+	return file_proto_v1_tools_tools_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *CallToolResponse) GetContent() []*ToolContent {
@@ -556,56 +344,31 @@ var File_proto_v1_tools_tools_proto protoreflect.FileDescriptor
 
 const file_proto_v1_tools_tools_proto_rawDesc = "" +
 	"\n" +
-	"\x1aproto/v1/tools/tools.proto\x12\x15omniview.sdk.tools.v2\x1a\x1eproto/resource/v2/domain.proto\"\xdf\x01\n" +
-	"\x0fToolAnnotations\x12 \n" +
-	"\tread_only\x18\x01 \x01(\bH\x00R\breadOnly\x88\x01\x01\x12%\n" +
-	"\vdestructive\x18\x02 \x01(\bH\x01R\vdestructive\x88\x01\x01\x12#\n" +
-	"\n" +
-	"idempotent\x18\x03 \x01(\bH\x02R\n" +
-	"idempotent\x88\x01\x01\x12\"\n" +
-	"\n" +
-	"open_world\x18\x04 \x01(\bH\x03R\topenWorld\x88\x01\x01B\f\n" +
-	"\n" +
-	"_read_onlyB\x0e\n" +
-	"\f_destructiveB\r\n" +
-	"\v_idempotentB\r\n" +
-	"\v_open_world\"\xd1\x02\n" +
-	"\x0eToolDescriptor\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
-	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
-	"\vdescription\x18\x03 \x01(\tR\vdescription\x12!\n" +
-	"\finput_schema\x18\x04 \x01(\fR\vinputSchema\x12#\n" +
-	"\routput_schema\x18\x05 \x01(\fR\foutputSchema\x126\n" +
-	"\x05scope\x18\x06 \x01(\x0e2 .omniview.sdk.tools.v2.ToolScopeR\x05scope\x12H\n" +
-	"\vannotations\x18\a \x01(\v2&.omniview.sdk.tools.v2.ToolAnnotationsR\vannotations\x12)\n" +
-	"\x10connection_owner\x18\b \x01(\tR\x0fconnectionOwner\"=\n" +
+	"\x1aproto/v1/tools/tools.proto\x12\x15omniview.sdk.tools.v3\x1a\x1eproto/resource/v2/domain.proto\"=\n" +
 	"\x10ListToolsRequest\x12)\n" +
-	"\x10contract_version\x18\x01 \x01(\rR\x0fcontractVersion\"{\n" +
-	"\x11ListToolsResponse\x12;\n" +
-	"\x05tools\x18\x01 \x03(\v2%.omniview.sdk.tools.v2.ToolDescriptorR\x05tools\x12)\n" +
-	"\x10contract_version\x18\x02 \x01(\rR\x0fcontractVersion\"\xd2\x01\n" +
+	"\x10contract_version\x18\x01 \x01(\rR\x0fcontractVersion\"i\n" +
+	"\x11ListToolsResponse\x12)\n" +
+	"\x10descriptors_json\x18\x01 \x03(\fR\x0fdescriptorsJson\x12)\n" +
+	"\x10contract_version\x18\x02 \x01(\rR\x0fcontractVersion\"\x90\x02\n" +
 	"\x0fCallToolRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
 	"\targuments\x18\x02 \x01(\fR\targuments\x127\n" +
 	"\x05route\x18\x03 \x01(\v2!.omniview.resource.v2.AccessRouteR\x05route\x12)\n" +
 	"\x10contract_version\x18\x04 \x01(\rR\x0fcontractVersion\x12)\n" +
-	"\x10delegation_token\x18\x05 \x01(\fR\x0fdelegationToken\"+\n" +
+	"\x10delegation_token\x18\x05 \x01(\fR\x0fdelegationToken\x12<\n" +
+	"\x1aexpected_descriptor_digest\x18\x06 \x01(\tR\x18expectedDescriptorDigest\"+\n" +
 	"\vToolContent\x12\x14\n" +
 	"\x04text\x18\x01 \x01(\tH\x00R\x04textB\x06\n" +
 	"\x04kind\"\xb9\x01\n" +
 	"\x10CallToolResponse\x12<\n" +
-	"\acontent\x18\x01 \x03(\v2\".omniview.sdk.tools.v2.ToolContentR\acontent\x12-\n" +
+	"\acontent\x18\x01 \x03(\v2\".omniview.sdk.tools.v3.ToolContentR\acontent\x12-\n" +
 	"\x12structured_content\x18\x02 \x01(\fR\x11structuredContent\x12\x19\n" +
 	"\bis_error\x18\x03 \x01(\bR\aisError\x12\x1d\n" +
 	"\n" +
-	"error_code\x18\x04 \x01(\tR\terrorCode*Y\n" +
-	"\tToolScope\x12\x1a\n" +
-	"\x16TOOL_SCOPE_UNSPECIFIED\x10\x00\x12\x15\n" +
-	"\x11TOOL_SCOPE_PLUGIN\x10\x01\x12\x19\n" +
-	"\x15TOOL_SCOPE_CONNECTION\x10\x022\xca\x01\n" +
+	"error_code\x18\x04 \x01(\tR\terrorCode2\xca\x01\n" +
 	"\vToolsPlugin\x12^\n" +
-	"\tListTools\x12'.omniview.sdk.tools.v2.ListToolsRequest\x1a(.omniview.sdk.tools.v2.ListToolsResponse\x12[\n" +
-	"\bCallTool\x12&.omniview.sdk.tools.v2.CallToolRequest\x1a'.omniview.sdk.tools.v2.CallToolResponseB:Z8github.com/omniviewdev/plugin-sdk/proto/v1/tools;toolspbb\x06proto3"
+	"\tListTools\x12'.omniview.sdk.tools.v3.ListToolsRequest\x1a(.omniview.sdk.tools.v3.ListToolsResponse\x12[\n" +
+	"\bCallTool\x12&.omniview.sdk.tools.v3.CallToolRequest\x1a'.omniview.sdk.tools.v3.CallToolResponseB:Z8github.com/omniviewdev/plugin-sdk/proto/v1/tools;toolspbb\x06proto3"
 
 var (
 	file_proto_v1_tools_tools_proto_rawDescOnce sync.Once
@@ -619,34 +382,27 @@ func file_proto_v1_tools_tools_proto_rawDescGZIP() []byte {
 	return file_proto_v1_tools_tools_proto_rawDescData
 }
 
-var file_proto_v1_tools_tools_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_proto_v1_tools_tools_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_proto_v1_tools_tools_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_proto_v1_tools_tools_proto_goTypes = []any{
-	(ToolScope)(0),            // 0: omniview.sdk.tools.v2.ToolScope
-	(*ToolAnnotations)(nil),   // 1: omniview.sdk.tools.v2.ToolAnnotations
-	(*ToolDescriptor)(nil),    // 2: omniview.sdk.tools.v2.ToolDescriptor
-	(*ListToolsRequest)(nil),  // 3: omniview.sdk.tools.v2.ListToolsRequest
-	(*ListToolsResponse)(nil), // 4: omniview.sdk.tools.v2.ListToolsResponse
-	(*CallToolRequest)(nil),   // 5: omniview.sdk.tools.v2.CallToolRequest
-	(*ToolContent)(nil),       // 6: omniview.sdk.tools.v2.ToolContent
-	(*CallToolResponse)(nil),  // 7: omniview.sdk.tools.v2.CallToolResponse
-	(*v2.AccessRoute)(nil),    // 8: omniview.resource.v2.AccessRoute
+	(*ListToolsRequest)(nil),  // 0: omniview.sdk.tools.v3.ListToolsRequest
+	(*ListToolsResponse)(nil), // 1: omniview.sdk.tools.v3.ListToolsResponse
+	(*CallToolRequest)(nil),   // 2: omniview.sdk.tools.v3.CallToolRequest
+	(*ToolContent)(nil),       // 3: omniview.sdk.tools.v3.ToolContent
+	(*CallToolResponse)(nil),  // 4: omniview.sdk.tools.v3.CallToolResponse
+	(*v2.AccessRoute)(nil),    // 5: omniview.resource.v2.AccessRoute
 }
 var file_proto_v1_tools_tools_proto_depIdxs = []int32{
-	0, // 0: omniview.sdk.tools.v2.ToolDescriptor.scope:type_name -> omniview.sdk.tools.v2.ToolScope
-	1, // 1: omniview.sdk.tools.v2.ToolDescriptor.annotations:type_name -> omniview.sdk.tools.v2.ToolAnnotations
-	2, // 2: omniview.sdk.tools.v2.ListToolsResponse.tools:type_name -> omniview.sdk.tools.v2.ToolDescriptor
-	8, // 3: omniview.sdk.tools.v2.CallToolRequest.route:type_name -> omniview.resource.v2.AccessRoute
-	6, // 4: omniview.sdk.tools.v2.CallToolResponse.content:type_name -> omniview.sdk.tools.v2.ToolContent
-	3, // 5: omniview.sdk.tools.v2.ToolsPlugin.ListTools:input_type -> omniview.sdk.tools.v2.ListToolsRequest
-	5, // 6: omniview.sdk.tools.v2.ToolsPlugin.CallTool:input_type -> omniview.sdk.tools.v2.CallToolRequest
-	4, // 7: omniview.sdk.tools.v2.ToolsPlugin.ListTools:output_type -> omniview.sdk.tools.v2.ListToolsResponse
-	7, // 8: omniview.sdk.tools.v2.ToolsPlugin.CallTool:output_type -> omniview.sdk.tools.v2.CallToolResponse
-	7, // [7:9] is the sub-list for method output_type
-	5, // [5:7] is the sub-list for method input_type
-	5, // [5:5] is the sub-list for extension type_name
-	5, // [5:5] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	5, // 0: omniview.sdk.tools.v3.CallToolRequest.route:type_name -> omniview.resource.v2.AccessRoute
+	3, // 1: omniview.sdk.tools.v3.CallToolResponse.content:type_name -> omniview.sdk.tools.v3.ToolContent
+	0, // 2: omniview.sdk.tools.v3.ToolsPlugin.ListTools:input_type -> omniview.sdk.tools.v3.ListToolsRequest
+	2, // 3: omniview.sdk.tools.v3.ToolsPlugin.CallTool:input_type -> omniview.sdk.tools.v3.CallToolRequest
+	1, // 4: omniview.sdk.tools.v3.ToolsPlugin.ListTools:output_type -> omniview.sdk.tools.v3.ListToolsResponse
+	4, // 5: omniview.sdk.tools.v3.ToolsPlugin.CallTool:output_type -> omniview.sdk.tools.v3.CallToolResponse
+	4, // [4:6] is the sub-list for method output_type
+	2, // [2:4] is the sub-list for method input_type
+	2, // [2:2] is the sub-list for extension type_name
+	2, // [2:2] is the sub-list for extension extendee
+	0, // [0:2] is the sub-list for field type_name
 }
 
 func init() { file_proto_v1_tools_tools_proto_init() }
@@ -654,8 +410,7 @@ func file_proto_v1_tools_tools_proto_init() {
 	if File_proto_v1_tools_tools_proto != nil {
 		return
 	}
-	file_proto_v1_tools_tools_proto_msgTypes[0].OneofWrappers = []any{}
-	file_proto_v1_tools_tools_proto_msgTypes[5].OneofWrappers = []any{
+	file_proto_v1_tools_tools_proto_msgTypes[3].OneofWrappers = []any{
 		(*ToolContent_Text)(nil),
 	}
 	type x struct{}
@@ -663,14 +418,13 @@ func file_proto_v1_tools_tools_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_v1_tools_tools_proto_rawDesc), len(file_proto_v1_tools_tools_proto_rawDesc)),
-			NumEnums:      1,
-			NumMessages:   7,
+			NumEnums:      0,
+			NumMessages:   5,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
 		GoTypes:           file_proto_v1_tools_tools_proto_goTypes,
 		DependencyIndexes: file_proto_v1_tools_tools_proto_depIdxs,
-		EnumInfos:         file_proto_v1_tools_tools_proto_enumTypes,
 		MessageInfos:      file_proto_v1_tools_tools_proto_msgTypes,
 	}.Build()
 	File_proto_v1_tools_tools_proto = out.File

@@ -24,6 +24,7 @@ import (
 	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
+	"github.com/omniviewdev/plugin-sdk/internal/rpcmeta"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/resource/v2/internal/relatedwire"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -129,6 +130,7 @@ func TestInstalledOwnerReadRPC(t *testing.T) {
 	}
 	md := metadata.Pairs("omniview-extension-owner-bin", "installed", "omniview-extension-connection-bin", "explicit", "omniview-request-id-bin", "request",
 		"omniview-requester-id-bin", testWindow, "omniview-resource-catalog-revision-bin", catalog.Revision)
+	md.Set(rpcmeta.ProtocolVersionKey, rpcmeta.ProtocolVersion)
 	ctx := metadata.NewOutgoingContext(t.Context(), md)
 	const root = `{"address":{"provider":"test","authority":"authority","type":"opaque/type","scope":[],"id":"opaque/id"},"incarnation":"native-uid"}`
 	const request = `{"operation":"installed/links@1","route":{"connection":"explicit"},"root":` + root
@@ -167,6 +169,13 @@ func TestInstalledOwnerReadRPC(t *testing.T) {
 			if _, err := invoke(metadata.NewOutgoingContext(t.Context(), bad), readRelatedMethod, read); status.Code(err) != codes.PermissionDenied || calls.Load() != 1 {
 				t.Fatalf("unbound metadata %s: %v", key, err)
 			}
+		}
+	}
+	for _, versions := range [][]string{{"1"}, {rpcmeta.ProtocolVersion, rpcmeta.ProtocolVersion}} {
+		bad := md.Copy()
+		bad.Set(rpcmeta.ProtocolVersionKey, versions...)
+		if _, err := invoke(metadata.NewOutgoingContext(t.Context(), bad), readRelatedMethod, read); status.Code(err) != codes.PermissionDenied || calls.Load() != 1 {
+			t.Fatalf("incompatible protocol metadata dispatched: %v", err)
 		}
 	}
 	stale := md.Copy()

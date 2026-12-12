@@ -4,6 +4,8 @@ import (
 	"context"
 	"reflect"
 	"slices"
+
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
 func (c *Controller[T]) registrations(ctx context.Context, route AccessRoute, typ string) ([]Registration[T], error) {
@@ -21,7 +23,6 @@ func (c *Controller[T]) registrations(ctx context.Context, route AccessRoute, ty
 		if r.Type != typ || (r.Connection != "" && r.Connection != route.Connection) {
 			return nil, NewError("INTERNAL", "Dynamic registration changed the requested type or route.")
 		}
-		r.Actions = cloneActionDescriptors(r.Actions)
 		result = append(result, r)
 	}
 	return result, nil
@@ -298,11 +299,11 @@ type operationTarget struct {
 	operation      Operation
 	// actionScope is set for an action only. A connection action names a route and
 	// no type, and a plugin action neither: no catalog capability admits them.
-	actionScope ActionScope
+	actionScope sdkaction.Scope
 }
 
 func admitTarget(catalog Catalog, target operationTarget) (ResourceType, QueryScope, error) {
-	if target.actionScope == ActionScopeConnection || target.actionScope == ActionScopePlugin {
+	if target.actionScope == sdkaction.ScopeConnection || target.actionScope == sdkaction.ScopePlugin {
 		return ResourceType{}, nil, NewError("UNSUPPORTED", "Action scope is not declared by the route catalog.")
 	}
 	if catalog.Provider != target.provider {
@@ -367,11 +368,11 @@ func mutationOperation(verb string) Operation {
 func actionOperationTarget(request ActionRequest) operationTarget {
 	target := operationTarget{route: request.Route, operation: OperationAction, actionScope: request.Scope()}
 	switch target.actionScope {
-	case ActionScopeType:
+	case sdkaction.ScopeType:
 		target.provider = request.TypeTarget.Provider
 		target.typ = request.TypeTarget.Type
 		target.scope = request.TypeTarget.Scope
-	case ActionScopeInstance:
+	case sdkaction.ScopeInstance:
 		a := request.Reference.Address
 		target.provider, target.typ, target.address = a.Provider, a.Type, &a
 	}
@@ -534,14 +535,14 @@ func AdmitStreamingAction(
 // observation alone, and a plugin action has no route and no catalog to pin: its
 // descriptor alone admits it, which ResolveActionDescriptor checks.
 func admitProviderTarget(ctx context.Context, provider Provider, target operationTarget) (ResourceType, error) {
-	if target.actionScope == ActionScopePlugin {
+	if target.actionScope == sdkaction.ScopePlugin {
 		return ResourceType{}, nil
 	}
 	catalog, err := admitRouteCatalog(ctx, provider, target)
 	if err != nil {
 		return ResourceType{}, err
 	}
-	if target.actionScope == ActionScopeConnection {
+	if target.actionScope == sdkaction.ScopeConnection {
 		return ResourceType{}, nil
 	}
 	descriptor, _, err := admitTarget(catalog, target)

@@ -13,12 +13,11 @@ import (
 )
 
 const (
-	mdKeyRequestID       = "omniview-request-id"
-	mdKeyRequesterID     = "omniview-requester-id"
-	mdKeyConnectionID    = "omniview-connection-id"
-	mdKeyConnectionData  = "omniview-connection-data"
-	mdKeyResourceKey     = "omniview-resource-key"
-	mdKeyProtocolVersion = "omniview-protocol-version"
+	mdKeyRequestID      = "omniview-request-id"
+	mdKeyRequesterID    = "omniview-requester-id"
+	mdKeyConnectionID   = "omniview-connection-id"
+	mdKeyConnectionData = "omniview-connection-data"
+	mdKeyResourceKey    = "omniview-resource-key"
 )
 
 // useServerPluginContext extracts the plugin context from gRPC metadata and

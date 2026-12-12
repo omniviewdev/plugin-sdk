@@ -1,0 +1,82 @@
+[
+  {
+    "id": "inspect",
+    "label": "Inspect",
+    "description": "",
+    "icon": "",
+    "scope": "plugin",
+    "streaming": false,
+    "effect": "read"
+  },
+  {
+    "id": "drain",
+    "label": "Drain",
+    "description": "Evict workloads.",
+    "icon": "node",
+    "scope": "instance",
+    "streaming": true,
+    "effect": "destructive",
+    "paramsSchema": {
+      "type": "object",
+      "properties": {
+        "graceSeconds": {"type": "integer", "minimum": 0, "maximum": 9007199254740993},
+        "mode": {"type": "string", "enum": ["safe", "force"], "minLength": 1},
+        "targets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {"uid": {"type": "string"}},
+            "required": ["uid"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["mode", "targets"],
+      "description": "Draining options.",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {"completed": {"type": "boolean"}},
+      "required": ["completed"]
+    },
+    "hidden": true,
+    "group": "maintenance-2",
+    "order": -7,
+    "confirmation": {"title": "Drain {name}?", "message": "Workloads will move.", "label": "Drain"},
+    "availability": {
+      "representation": "document",
+      "when": [
+        {"field": ["spec", "paused"], "op": "equals", "value": {"kind": "bool", "value": false}},
+        {"field": ["status", "observedGeneration"], "op": "notEquals", "value": {"kind": "int64", "value": "9007199254740993"}},
+        {"field": ["metadata", "uid"], "op": "present"},
+        {"field": ["metadata", "deletionTimestamp"], "op": "absent"}
+      ],
+      "reason": "Not available for this node."
+    },
+    "cancellation": "detach",
+    "deadlineSeconds": 21600,
+    "progressSchema": {
+      "type": "object",
+      "properties": {"accepted": {"type": "integer", "minimum": 0}},
+      "description": "Eviction progress."
+    },
+    "idempotent": true,
+    "openWorld": true,
+    "keybinding": "Mod+Shift+D",
+    "presentation": {"primary": true, "palette": false, "agent": true},
+    "bulk": true
+  },
+  {
+    "id": "lookup",
+    "label": "Lookup",
+    "description": "",
+    "icon": "",
+    "scope": "connection",
+    "streaming": false,
+    "effect": "read",
+    "paramsSchema": {"type": "object", "additionalProperties": false},
+    "presentation": {"palette": true, "agent": false},
+    "connectionOwner": "catalog-owner"
+  }
+]

@@ -59,20 +59,20 @@ windows read: `finishedAt`, `action`, `data` and `task.cancelEffect`. A plugin d
 not see them, and a reply that carries them would be refused by an SDK that
 predates them.
 
-Resource action streams follow one protocol: exactly one `ready`, then `progress`
-events, then exactly one terminal event (`complete`, `error`, `cancelled` or
-`unknown`), after which the producer returns. The SDK sends the terminal event a
-producer did not send, from what the producer returned. A progress event carries
-typed `Data` (validated by the descriptor's `ProgressSchema`), a
-`*resourcev2.ActivityPresentation` in `ActionEvent.Activity`, or both; it needs
-one of them. `complete` may carry the result as `Data`, validated by
-`OutputSchema`. An `error` event carries the registered code and the public
-sentence in its `Message`. Presentation is validated separately from business
-`Data`. Presentations contain plain text, typed navigation or resource action
-intents, metrics, and progress, never callbacks or executable URLs. Unit counts
-and bounded step indices both use decimal strings. There are no `output` events.
-Hiding a notification does not cancel work. Only report terminal cancellation
-after the producer observes that outcome.
+Resource action streams send
+`action.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]`.
+Emit `action.EventReady`, then any `action.EventProgress`, then exactly one
+terminal event (`EventComplete`, `EventError`, `EventCancelled`, or `EventUnknown`).
+Return after the terminal event; do not close the SDK's channel. If the producer
+returns after readiness without sending a terminal event, the SDK can derive
+the terminal outcome from the return and context. Progress carries `Data`
+(validated by `ProgressSchema`), `Activity`, or both. Completion may carry
+`Data` validated by `OutputSchema`. Errors carry a registered code and a public
+sentence in `Error.Message`. Presentation is validated separately. It contains
+plain text, typed navigation or action intents, metrics, and progress, never
+callbacks or executable URLs. Unit counts and bounded step indices use decimal
+strings. There is no `output` event. Hiding a notification does not cancel work,
+and lost observation does not mean the work stopped.
 
 ## Prerequisites
 
@@ -230,7 +230,11 @@ Before launching the default entrypoint, the host must:
 
 [`state.ResolveRoot`](../pkg/state/root.go) uses absolute `OMNIVIEW_STATE_DIR` when supplied. Without workspace context it falls back to `$HOME/.omniview`. With `OMNIVIEW_WORKSPACE_FILE`, the host must supply a matching resolved state root. Do not guess a development profile path or copy files into a different host profile.
 
-The manifest's `sdk_protocol_version: 1` describes SDK protocol metadata; it does not turn the resource API into v1. Resource wire negotiation is separate.
+The manifest's `sdk_protocol_version: 1` selects the SDK handshake. It is
+independent of the `omniview-protocol-version: 2` gRPC metadata header and the
+resource RPC wire version `4`. If you add tools, their separate contract is `3`.
+Rebuild against a matching host; a successful SDK handshake does not establish
+resource or tools compatibility.
 
 ## Next
 

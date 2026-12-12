@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
 // Keep the pre-plan traversal as an independent field-selection oracle.
@@ -31,7 +33,7 @@ func TestMetadataFieldPlanBudgetParity(t *testing.T) {
 	fixtures := []any{
 		SchemaBinding{}, SchemaBinding{Revision: &empty},
 		Coverage{Kind: "partial", Paths: []string{"/a", "/b"}, Reason: "bounded"},
-		ActionEvent{Data: &Value{Kind: "null", List: []Value{{Kind: "null"}}}},
+		sdkaction.Event[Value, ResourceOperationError, ActivityPresentation]{Data: &Value{Kind: "null", List: []Value{{Kind: "null"}}}},
 		ResourceHealth{}, ConnectionMetadataSnapshot{},
 	}
 	for _, fixture := range fixtures {
@@ -146,7 +148,7 @@ func TestMetadataFieldPlanTimestampAndInactiveValue(t *testing.T) {
 	if err := ValidateMetadata(v); ErrorCode(err) != "INVALID_REQUEST" {
 		t.Fatalf("invalid nested timestamp admitted: %v", err)
 	}
-	if err := ValidateMetadata(ActionEvent{Data: &Value{Kind: "null", String: string([]byte{0xff})}}); ErrorCode(err) != "INVALID_REQUEST" {
+	if err := ValidateMetadata(sdkaction.Event[Value, ResourceOperationError, ActivityPresentation]{Data: &Value{Kind: "null", String: string([]byte{0xff})}}); ErrorCode(err) != "INVALID_REQUEST" {
 		t.Fatalf("inactive Value payload admitted: %v", err)
 	}
 }

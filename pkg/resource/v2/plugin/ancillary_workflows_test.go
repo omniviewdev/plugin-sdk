@@ -7,6 +7,7 @@ import (
 
 	"google.golang.org/grpc"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -120,12 +121,15 @@ func (*ancillaryFixtureProvider) GetResourceEvents(
 }
 
 func (*ancillaryFixtureProvider) GetActions(
-	context.Context,
-	resourcev2.AccessRoute,
-	string,
-) ([]resourcev2.ActionDescriptor, error) {
-	return []resourcev2.ActionDescriptor{
-		{ID: "run", Label: "Run", Scope: resourcev2.ActionScopeInstance, Streaming: true},
+	_ context.Context,
+	_ resourcev2.AccessRoute,
+	typ string,
+) ([]sdkaction.Descriptor, error) {
+	if typ == "" {
+		return nil, nil // No connection or plugin actions are declared.
+	}
+	return []sdkaction.Descriptor{
+		{ID: "run", Label: "Run", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead, Streaming: true},
 	}, nil
 }
 
@@ -172,7 +176,7 @@ func TestActualGRPCCanonicalAncillaryWorkflows(t *testing.T) {
 		t.Fatalf("native timestamp event: %v %v", events, err)
 	}
 	actions, err := c.GetActions(ctx, route, "opaque/type")
-	if err != nil || len(actions) != 1 || !actions[0].Streaming {
+	if err != nil || len(actions) != 1 || !actions[0].Streaming || actions[0].Effect != sdkaction.EffectRead {
 		t.Fatalf("actions: %v %v", actions, err)
 	}
 }

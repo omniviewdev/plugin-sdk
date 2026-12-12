@@ -28,9 +28,6 @@ func (v *NativeQueryDescriptor) UnmarshalJSON(data []byte) error {
 	if err := text(out.Description, false); err != nil {
 		return err
 	}
-	if err := ValidateSchema(out.InputSchema); err != nil {
-		return err
-	}
 	*v = NativeQueryDescriptor(out)
 	return nil
 }

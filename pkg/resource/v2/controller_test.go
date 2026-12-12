@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
@@ -803,11 +804,11 @@ func (p controllerStreamOnly) Catalog(ctx context.Context, request CatalogReques
 	return p.catalog(ctx, request)
 }
 
-func (controllerStreamOnly) GetActions(context.Context, AccessRoute, string) ([]ActionDescriptor, error) {
-	return []ActionDescriptor{{ID: "stream", Scope: ActionScopeInstance, Streaming: true}}, nil
+func (controllerStreamOnly) GetActions(context.Context, AccessRoute, string) ([]sdkaction.Descriptor, error) {
+	return []sdkaction.Descriptor{{ID: "stream", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead, Streaming: true}}, nil
 }
 
-func (controllerStreamOnly) StreamAction(context.Context, ActionRequest, chan<- ActionEvent) error {
+func (controllerStreamOnly) StreamAction(context.Context, ActionRequest, chan<- sdkaction.Event[Value, ResourceOperationError, ActivityPresentation]) error {
 	return errors.New("admission must not dispatch the streaming action")
 }
 

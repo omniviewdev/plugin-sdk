@@ -8,6 +8,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -18,8 +19,8 @@ func rawStreamErrorMessage(t *testing.T, announced string) string {
 	t.Helper()
 	failure := resourcev2.NewError("UNAVAILABLE", "The cluster is unreachable.")
 	c := scriptedPair(t, &scriptedActions{
-		descriptors: []resourcev2.ActionDescriptor{scriptedStreaming()},
-		stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- resourcev2.ActionEvent) error {
+		descriptors: []sdkaction.Descriptor{scriptedStreaming()},
+		stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
 			if err := emit(ctx, out, readyEvent()); err != nil {
 				return err
 			}
@@ -39,7 +40,7 @@ func rawStreamErrorMessage(t *testing.T, announced string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Open the stream without the client's own announcement, as an older host does.
+	// Open the stream without the client's announcement.
 	stream, err := c.conn.NewStream(
 		ctx, &resourcepb.ResourceAncillary_ServiceDesc.Streams[1],
 		resourcepb.ResourceAncillary_StreamAction_FullMethodName,
@@ -85,8 +86,8 @@ func TestErrorMessageCrossesOnlyToAHostThatAnnouncedActionCancellation(t *testin
 // The client announces the trait on action streams too, so a plugin may send the sentence.
 func TestStreamActionAnnouncesActionCancellation(t *testing.T) {
 	c := scriptedPair(t, &scriptedActions{
-		descriptors: []resourcev2.ActionDescriptor{scriptedStreaming()},
-		stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- resourcev2.ActionEvent) error {
+		descriptors: []sdkaction.Descriptor{scriptedStreaming()},
+		stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
 			if err := emit(ctx, out, readyEvent()); err != nil {
 				return err
 			}
@@ -106,7 +107,7 @@ func TestStreamActionAnnouncesActionCancellation(t *testing.T) {
 // not stating actionCancellation would fail unclearly.
 func TestClientRefusesCancellationOfAPluginThatDoesNotStateIt(t *testing.T) {
 	var ran atomic.Int32
-	// An older plugin sees no announcement, so its SDK states no actionCancellation.
+	// Without the announcement, the SDK does not state actionCancellation.
 	strip := func(ctx context.Context) context.Context {
 		md, _ := metadata.FromIncomingContext(ctx)
 		md = md.Copy()
@@ -114,12 +115,12 @@ func TestClientRefusesCancellationOfAPluginThatDoesNotStateIt(t *testing.T) {
 		return metadata.NewIncomingContext(ctx, md)
 	}
 	c := scriptedPair(t, &scriptedActions{
-		descriptors: []resourcev2.ActionDescriptor{scriptedStreaming(), scriptedFinite()},
+		descriptors: []sdkaction.Descriptor{scriptedStreaming(), scriptedFinite()},
 		finite: func(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error) {
 			ran.Add(1)
 			return resourcev2.Value{Kind: "string", String: "done"}, nil
 		},
-		stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- resourcev2.ActionEvent) error {
+		stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
 			ran.Add(1)
 			return emitAll(ctx, out, readyEvent(), completeEvent("done"))
 		},
@@ -137,7 +138,7 @@ func TestClientRefusesCancellationOfAPluginThatDoesNotStateIt(t *testing.T) {
 	if _, err := c.Action(ctx, scriptedRequest("finite", "op-1")); resourcev2.ErrorCode(err) != "UNSUPPORTED" {
 		t.Fatalf("a finite action with an operation ID: %v, want UNSUPPORTED", err)
 	}
-	if err := c.StreamAction(ctx, scriptedRequest("stream", "op-2"), make(chan resourcev2.ActionEvent, 4)); resourcev2.ErrorCode(err) != "UNSUPPORTED" {
+	if err := c.StreamAction(ctx, scriptedRequest("stream", "op-2"), make(chan sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation], 4)); resourcev2.ErrorCode(err) != "UNSUPPORTED" {
 		t.Fatalf("a streaming action with an operation ID: %v, want UNSUPPORTED", err)
 	}
 	if found, err := c.CancelAction(ctx, "op-3"); found || resourcev2.ErrorCode(err) != "UNSUPPORTED" {

@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -16,96 +17,157 @@ func echoHandler(_ *types.PluginContext, arguments json.RawMessage) (*Result, er
 	return TextResult(string(arguments)), nil
 }
 
-func validTool(name string, scope Scope) Tool {
+func validTool(id string, scope sdkaction.Scope, effect sdkaction.Effect) Tool {
 	return Tool{
-		Descriptor: Descriptor{
-			Name:        name,
+		Descriptor: sdkaction.Descriptor{
+			ID:          id,
+			Label:       id,
 			Description: "test tool",
-			InputSchema: ObjectSchema(map[string]any{"x": map[string]any{"type": "string"}}),
-			Scope:       scope,
+			ParamsSchema: sdkaction.Schema{
+				Properties:           map[string]sdkaction.SchemaProperty{"x": {Type: sdkaction.SchemaString}},
+				AdditionalProperties: new(false),
+			}.Ptr(),
+			Scope:  scope,
+			Effect: effect,
 		},
 		Handler: echoHandler,
 	}
 }
 
+func toolDigest(t testing.TB, descriptor sdkaction.Descriptor) string {
+	t.Helper()
+	digest, err := sdkaction.DescriptorDigest(descriptor)
+	require.NoError(t, err)
+	return digest
+}
+
+func toolCall(t testing.TB, descriptor sdkaction.Descriptor, arguments string) CallInput {
+	t.Helper()
+	return CallInput{
+		Name:                     descriptor.ID,
+		Arguments:                json.RawMessage(arguments),
+		ExpectedDescriptorDigest: toolDigest(t, descriptor),
+	}
+}
+
 func TestNewManagerRejectsInvalidTools(t *testing.T) {
 	cases := []struct {
-		name string
-		tool Tool
-		want string
+		name   string
+		change func(*Tool)
 	}{
-		{"bad name", validTool("Bad-Name", ScopePlugin), "name must match"},
-		{"nil handler", Tool{Descriptor: validTool("ok", ScopePlugin).Descriptor}, "handler is nil"},
-		{"empty scope", validTool("ok", ""), "scope must be"},
-		{"schema not object", Tool{
-			Descriptor: Descriptor{Name: "ok", Scope: ScopePlugin, InputSchema: json.RawMessage(`{"type":"string"}`)},
-			Handler:    echoHandler,
-		}, `input schema type must be object`},
-		{"schema not json", Tool{
-			Descriptor: Descriptor{Name: "ok", Scope: ScopePlugin, InputSchema: json.RawMessage(`{`)},
-			Handler:    echoHandler,
-		}, "input schema"},
+		{"bad ID", func(tool *Tool) { tool.ID = "Bad-Name" }},
+		{"nil handler", func(tool *Tool) { tool.Handler = nil }},
+		{"empty scope", func(tool *Tool) { tool.Scope = "" }},
+		{"resource scope", func(tool *Tool) { tool.Scope = sdkaction.ScopeInstance }},
+		{"missing effect", func(tool *Tool) { tool.Effect = "" }},
+		{"unconfirmed destruction", func(tool *Tool) { tool.Effect = sdkaction.EffectDestructive }},
+		{"local UI", func(tool *Tool) { tool.Effect = sdkaction.EffectOpenUI }},
+		{"streaming", func(tool *Tool) { tool.Streaming = true }},
+		{"no parameter declaration", func(tool *Tool) { tool.ParamsSchema = nil }},
+		{"unsupported output type", func(tool *Tool) {
+			tool.OutputSchema = sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{"x": {Type: "null"}}}.Ptr()
+		}},
+		{"out-of-budget output exponent", func(tool *Tool) {
+			tool.OutputSchema = sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{
+				"x": {Type: sdkaction.SchemaNumber, Minimum: sdkaction.Number("1e1000001")},
+			}}.Ptr()
+		}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := NewManager(logging.NewNop(), PluginOpts{Tools: []Tool{tc.tool}})
-			require.ErrorContains(t, err, tc.want)
+			tool := validTool("test", sdkaction.ScopePlugin, sdkaction.EffectRead)
+			tc.change(&tool)
+			_, err := NewManager(logging.NewNop(), PluginOpts{Tools: []Tool{tool}})
+			require.Error(t, err)
+			if tool.Handler != nil {
+				require.Error(t, ValidateDescriptor(tool.Descriptor))
+			}
 		})
 	}
 }
 
-func TestNewManagerRejectsDuplicateNames(t *testing.T) {
+func TestNewManagerRejectsDuplicateIDs(t *testing.T) {
 	_, err := NewManager(logging.NewNop(), PluginOpts{Tools: []Tool{
-		validTool("same", ScopePlugin),
-		validTool("same", ScopeConnection),
+		validTool("same", sdkaction.ScopePlugin, sdkaction.EffectRead),
+		validTool("same", sdkaction.ScopeConnection, sdkaction.EffectRead),
 	}})
-	require.ErrorContains(t, err, "duplicate name")
+	require.Error(t, err)
 }
 
 func TestManagerListToolsKeepsRegistrationOrder(t *testing.T) {
 	m, err := NewManager(logging.NewNop(), PluginOpts{Tools: []Tool{
-		validTool("zeta", ScopePlugin),
-		validTool("alpha", ScopeConnection),
+		validTool("zeta", sdkaction.ScopePlugin, sdkaction.EffectRead),
+		validTool("alpha", sdkaction.ScopeConnection, sdkaction.EffectRead),
 	}})
 	require.NoError(t, err)
 	descriptors, err := m.ListTools(nil)
 	require.NoError(t, err)
-	require.Equal(t, []string{"zeta", "alpha"}, []string{descriptors[0].Name, descriptors[1].Name})
-	require.Equal(t, ScopeConnection, descriptors[1].Scope)
+	require.Equal(t, []string{"zeta", "alpha"}, []string{descriptors[0].ID, descriptors[1].ID})
+	require.Equal(t, sdkaction.ScopeConnection, descriptors[1].Scope)
+}
+
+func TestManagerOwnsThePinnedDescriptor(t *testing.T) {
+	tool := validTool("immutable", sdkaction.ScopePlugin, sdkaction.EffectRead)
+	tool.Presentation = &sdkaction.Presentation{Agent: new(true)}
+	minLength := uint64(2)
+	tool.ParamsSchema.Properties["x"] = sdkaction.SchemaProperty{Type: sdkaction.SchemaString, MinLength: &minLength}
+	tool.OutputSchema = tool.ParamsSchema
+	tool.Handler = func(_ *types.PluginContext, arguments json.RawMessage) (*Result, error) {
+		return &Result{StructuredContent: arguments}, nil
+	}
+	input := toolCall(t, tool.Descriptor, `{"x":"original"}`)
+	m, err := NewManager(logging.NewNop(), PluginOpts{Tools: []Tool{tool}})
+	require.NoError(t, err)
+
+	minLength = 0
+	delete(tool.ParamsSchema.Properties, "x")
+	listed, err := m.ListTools(nil)
+	require.NoError(t, err)
+	require.Equal(t, input.ExpectedDescriptorDigest, toolDigest(t, listed[0]))
+
+	listed[0].ParamsSchema.Properties["x"] = sdkaction.SchemaProperty{Type: sdkaction.SchemaInteger}
+	listed[0].OutputSchema.Properties["x"] = sdkaction.SchemaProperty{Type: sdkaction.SchemaInteger}
+	*listed[0].Presentation.Agent = false
+	short := input
+	short.Arguments = json.RawMessage(`{"x":"a"}`)
+	_, err = m.CallTool(nil, short)
+	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
+	result, err := m.CallTool(nil, input)
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+	require.Equal(t, `{"x":"original"}`, string(result.StructuredContent))
+
+	listed, err = m.ListTools(nil)
+	require.NoError(t, err)
+	require.Equal(t, input.ExpectedDescriptorDigest, toolDigest(t, listed[0]))
 }
 
 func TestManagerCallToolErrors(t *testing.T) {
-	m, err := NewManager(logging.NewNop(), PluginOpts{Tools: []Tool{
-		validTool("scoped", ScopeConnection),
-		validTool("plain", ScopePlugin),
-	}})
+	scoped := validTool("scoped", sdkaction.ScopeConnection, sdkaction.EffectRead)
+	plain := validTool("plain", sdkaction.ScopePlugin, sdkaction.EffectRead)
+	m, err := NewManager(logging.NewNop(), PluginOpts{Tools: []Tool{scoped, plain}})
 	require.NoError(t, err)
 	m.BindConnectionContextProvider(toolRegistry(t, nil))
 
-	_, err = m.CallTool(types.NewPluginContext(context.Background(), "t", nil, nil, nil), CallInput{Name: "missing"})
+	pc := types.NewPluginContext(context.Background(), "t", nil, nil, nil)
+	input := toolCall(t, scoped.Descriptor, `{"x":"1"}`)
+	input.Name = "missing"
+	_, err = m.CallTool(pc, input)
 	require.ErrorIs(t, err, ErrToolNotFound)
 
-	_, err = m.CallTool(
-		types.NewPluginContext(context.Background(), "t", nil, nil, nil),
-		CallInput{Name: "scoped", Arguments: json.RawMessage(`{}`)},
-	)
+	input.Name = scoped.ID
+	_, err = m.CallTool(pc, input)
 	require.ErrorIs(t, err, ErrConnectionRequired)
 
+	input.Route = &resourcev2.AccessRoute{Connection: "conn-1"}
 	res, err := m.CallTool(
 		types.NewPluginContextWithConnection(context.Background(), "t", nil, nil, &types.Connection{ID: "conn-1"}),
-		CallInput{
-			Name:      "scoped",
-			Arguments: json.RawMessage(`{"x":"1"}`),
-			Route:     &resourcev2.AccessRoute{Connection: "conn-1"},
-		},
+		input,
 	)
 	require.NoError(t, err)
 	require.JSONEq(t, `{"x":"1"}`, res.Content[0].Text)
 
-	res, err = m.CallTool(
-		types.NewPluginContext(context.Background(), "t", nil, nil, nil),
-		CallInput{Name: "plain", Arguments: json.RawMessage(`{}`)},
-	)
+	res, err = m.CallTool(pc, toolCall(t, plain.Descriptor, `{}`))
 	require.NoError(t, err)
 	require.False(t, res.IsError)
 }
@@ -120,25 +182,25 @@ func TestResultHelpers(t *testing.T) {
 	errRes := ErrorResult("bad %s", "thing")
 	require.True(t, errRes.IsError)
 	require.Equal(t, "bad thing", errRes.Content[0].Text)
-
-	var schema map[string]any
-	require.NoError(t, json.Unmarshal(ObjectSchema(nil), &schema))
-	require.Equal(t, "object", schema["type"])
-	require.Equal(t, false, schema["additionalProperties"])
-	require.Equal(t, []any{}, schema["required"])
 }
 
 func TestValidateDescriptorNeedsOnlyMetadataAndPreservesExactSchema(t *testing.T) {
-	descriptor := Descriptor{
-		Name:  "exact_metadata",
-		Scope: ScopePlugin,
-		InputSchema: json.RawMessage(
-			`{"type":"object","properties":{"n":{"type":"integer","minimum":9007199254740993,"maximum":9007199254740993}},"required":["n"]}`,
-		),
-		OutputSchema: json.RawMessage(
-			`{"type":"object","properties":{"n":{"const":9007199254740993}},"required":["n"]}`,
-		),
-		Annotations: Annotations{Destructive: boolPointer(false)},
+	exact := sdkaction.Schema{
+		Properties: map[string]sdkaction.SchemaProperty{
+			"n": {
+				Type:    sdkaction.SchemaInteger,
+				Minimum: sdkaction.Number("9007199254740993"),
+				Maximum: sdkaction.Number("9007199254740993"),
+			},
+		},
+		Required: []string{"n"},
+	}
+	descriptor := sdkaction.Descriptor{
+		ID:           "exact_metadata",
+		Scope:        sdkaction.ScopePlugin,
+		Effect:       sdkaction.EffectRead,
+		ParamsSchema: exact.Ptr(),
+		OutputSchema: exact.Ptr(),
 	}
 	original, err := json.Marshal(descriptor)
 	require.NoError(t, err)
@@ -158,54 +220,14 @@ func TestValidateDescriptorNeedsOnlyMetadataAndPreservesExactSchema(t *testing.T
 		},
 	}}})
 	require.NoError(t, err)
-	_, err = manager.CallTool(nil, CallInput{Name: descriptor.Name, Arguments: []byte(`{"n":9007199254740992}`)})
+	input := toolCall(t, descriptor, `{"n":9007199254740992}`)
+	_, err = manager.CallTool(nil, input)
 	require.Error(t, err)
 	require.Zero(t, calls)
-	result, err := manager.CallTool(nil, CallInput{Name: descriptor.Name, Arguments: []byte(`{"n":9007199254740993}`)})
+	input.Arguments = json.RawMessage(`{"n":9007199254740993}`)
+	result, err := manager.CallTool(nil, input)
 	require.NoError(t, err)
 	require.False(t, result.IsError)
 	require.Equal(t, 1, calls)
 	require.Equal(t, `{"n":9007199254740993}`, string(result.StructuredContent))
-}
-
-func TestValidateDescriptorRejectsUnpublishableMetadata(t *testing.T) {
-	for _, change := range []struct {
-		name  string
-		apply func(*Descriptor)
-	}{
-		{"name", func(d *Descriptor) { d.Name = "Invalid-Name" }},
-		{"scope", func(d *Descriptor) { d.Scope = "" }},
-		{"input duplicate", func(d *Descriptor) {
-			d.InputSchema = []byte(`{"type":"object","properties":{"x":{"type":"string","type":"number"}}}`)
-		}},
-		{"input declaration", func(d *Descriptor) { d.InputSchema = []byte(`{"type":"object","required":"x"}`) }},
-		{"output declaration", func(d *Descriptor) {
-			d.OutputSchema = []byte(`{"type":"object","properties":{"x":{"minimum":"wrong"}}}`)
-		}},
-		{"output root", func(d *Descriptor) { d.OutputSchema = []byte(`{"type":"array"}`) }},
-		{"output count overflow", func(d *Descriptor) { d.OutputSchema = []byte(`{"type":"object","minProperties":18446744073709551616}`) }},
-		{"output exponent", func(d *Descriptor) {
-			d.OutputSchema = []byte(`{"type":"object","properties":{"x":{"minimum":1e1000001}}}`)
-		}},
-		{"output dialect", func(d *Descriptor) {
-			d.OutputSchema = []byte(`{"type":"object","$schema":"http://json-schema.org/draft-07/schema#"}`)
-		}},
-		{"output format", func(d *Descriptor) {
-			d.OutputSchema = []byte(`{"type":"object","properties":{"x":{"format":"date-time"}}}`)
-		}},
-		{"output expansion", func(d *Descriptor) { d.OutputSchema = doublingSchema(30) }},
-	} {
-		t.Run(change.name, func(t *testing.T) {
-			descriptor := validTool("metadata", ScopePlugin).Descriptor
-			change.apply(&descriptor)
-			require.Error(t, ValidateDescriptor(descriptor))
-			peer := &outputToolsPeer{descriptor: descriptor}
-			_, err := (&PluginClient{client: peer}).CallTool(
-				nil,
-				CallInput{Name: descriptor.Name, Arguments: []byte(`{}`)},
-			)
-			require.Error(t, err)
-			require.Zero(t, peer.calls)
-		})
-	}
 }

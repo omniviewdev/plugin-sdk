@@ -13,6 +13,8 @@ import (
 	"unicode/utf8"
 
 	"google.golang.org/protobuf/encoding/protowire"
+
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
 // These finite ceilings apply independently of the host's predicate policy.
@@ -119,7 +121,8 @@ var metadataFieldPlans = buildMetadataFieldPlans(
 	reflect.TypeFor[SchemaBinding](), reflect.TypeFor[SchemaDocument](),
 	reflect.TypeFor[SchemaRequest](), reflect.TypeFor[SchemaDocumentRequest](),
 	reflect.TypeFor[ResourceGroup](), reflect.TypeFor[ResourceDefinition](),
-	reflect.TypeFor[ActionDescriptor](), reflect.TypeFor[ActionEvent](),
+	reflect.TypeFor[sdkaction.Descriptor](),
+	reflect.TypeFor[sdkaction.Event[Value, ResourceOperationError, ActivityPresentation]](),
 	reflect.TypeFor[ResourceHealth](), reflect.TypeFor[ResourceEvent](),
 	reflect.TypeFor[ResolvedRelationship](),
 	reflect.TypeFor[ConnectionMetadataSnapshot](),
@@ -137,7 +140,7 @@ func buildMetadataFieldPlans(roots ...reflect.Type) map[reflect.Type][]metadataF
 			add(t.Key())
 			add(t.Elem())
 		case reflect.Struct:
-			if t == reflect.TypeFor[time.Time]() || t == reflect.TypeFor[Value]() {
+			if t == reflect.TypeFor[time.Time]() || t == reflect.TypeFor[Value]() || t == reflect.TypeFor[sdkaction.Scalar]() {
 				return
 			}
 			if _, exists := plans[t]; exists {
@@ -220,6 +223,13 @@ func (b *metadataBudget) structFields(v reflect.Value, depth int) error {
 		}
 		return b.valueFields(value, depth)
 	}
+	if v.Type() == reflect.TypeFor[sdkaction.Scalar]() {
+		scalar, ok := reflect.TypeAssert[sdkaction.Scalar](v)
+		if !ok {
+			return invalid("invalid action scalar")
+		}
+		return b.scalarFields(scalar, depth)
+	}
 	if fields, ok := metadataFieldPlans[v.Type()]; ok {
 		for _, field := range fields {
 			value := v.Field(field.index)
@@ -248,13 +258,47 @@ func (b *metadataBudget) structFields(v reflect.Value, depth int) error {
 	return nil
 }
 
+func (b *metadataBudget) chargeValue() error {
+	b.values++
+	if b.values > maxDomainNodes {
+		return limited("aggregate value node limit")
+	}
+	return nil
+}
+
+// scalarFields charges the compact tagged JSON carried in a resource descriptor.
+// Scalar's selected payload is invisible to reflection because it uses json:"-".
+func (b *metadataBudget) scalarFields(s sdkaction.Scalar, depth int) error {
+	if err := b.chargeValue(); err != nil {
+		return err
+	}
+	if err := b.valueNode(depth + 1); err != nil { // Kind
+		return err
+	}
+	if s.Kind != valueKindNull {
+		if err := b.valueNode(depth + 1); err != nil { // Selected payload
+			return err
+		}
+	}
+	size, err := taggedJSONSize(Value{
+		Kind: s.Kind, Bool: s.Bool, String: s.String, Int: s.Int, Uint: s.Uint, Double: s.Double, Timestamp: s.Timestamp,
+	}, 0, &jsonValueBudget{})
+	if err != nil {
+		return err
+	}
+	b.bytes += size
+	if b.bytes > MaxMessageBytes {
+		return limited("domain byte limit")
+	}
+	return nil
+}
+
 // valueFields follows Value's declaration order, including inactive payloads.
 // The caller has already charged the struct node. Each field and container
 // retains the same bookkeeping as the generic reflection traversal.
 func (b *metadataBudget) valueFields(v Value, depth int) error {
-	b.values++
-	if b.values > maxDomainNodes {
-		return limited("aggregate value node limit")
+	if err := b.chargeValue(); err != nil {
+		return err
 	}
 	if err := b.valueString(v.Kind, depth+1); err != nil {
 		return err
@@ -1017,7 +1061,7 @@ func validateNativeQueryDescriptors(queries []NativeQueryDescriptor) error {
 			return invalid("duplicate native query language")
 		}
 		languages[query.Language] = true
-		if err := ValidateSchema(query.InputSchema); err != nil {
+		if err := actionValidationError(sdkaction.ValidateSchema(query.InputSchema)); err != nil {
 			return err
 		}
 	}
@@ -1121,19 +1165,20 @@ func ValidateOperationID(id string) error {
 // ValidateActionRequest checks the target of one of the four scopes (at most one
 // of a reference and a type target, and a route unless the action is the
 // plugin's, which has none), the action token, the optional operation ID, and the
-// tagged input.
+// tagged input. An expected descriptor must satisfy the resource declaration
+// contract; its match with the selected action is checked at dispatch.
 func ValidateActionRequest(v ActionRequest) error {
 	if err := admission(v); err != nil {
 		return err
 	}
 	scope := v.Scope()
-	if scope != ActionScopePlugin {
+	if scope != sdkaction.ScopePlugin {
 		if err := validateRoute(v.Route); err != nil {
 			return err
 		}
 	}
 	switch scope {
-	case ActionScopeType:
+	case sdkaction.ScopeType:
 		if !zeroReference(v.Reference) {
 			return invalid("action allows at most one target")
 		}
@@ -1146,7 +1191,7 @@ func ValidateActionRequest(v ActionRequest) error {
 		if err := ValidateScope(t.Scope); err != nil {
 			return err
 		}
-	case ActionScopeInstance:
+	case sdkaction.ScopeInstance:
 		if err := validateReference(v.Reference); err != nil {
 			return err
 		}
@@ -1160,7 +1205,7 @@ func ValidateActionRequest(v ActionRequest) error {
 		}
 	}
 	if v.ExpectedDescriptor != nil {
-		if err := ValidateActionDescriptors([]ActionDescriptor{*v.ExpectedDescriptor}); err != nil {
+		if err := validateResourceActionDescriptor(*v.ExpectedDescriptor); err != nil {
 			return err
 		}
 	}

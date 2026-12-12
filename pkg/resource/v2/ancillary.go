@@ -3,6 +3,7 @@ package resourcev2
 import (
 	"context"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
@@ -139,7 +140,7 @@ type HealthProvider interface {
 // no actions, not discovery failure. Calls may run concurrently; honor
 // cancellation, return stable containers, and keep error text public-safe.
 type ActionCatalog interface {
-	GetActions(context.Context, AccessRoute, string) ([]ActionDescriptor, error)
+	GetActions(context.Context, AccessRoute, string) ([]sdkaction.Descriptor, error)
 }
 
 // StreamingActioner supplies independently optional action execution with native
@@ -166,7 +167,7 @@ type ActionCatalog interface {
 // FeatureStreamingActions; a transport client's static Go method set alone is not
 // evidence of support.
 type StreamingActioner interface {
-	StreamAction(context.Context, ActionRequest, chan<- ActionEvent) error
+	StreamAction(context.Context, ActionRequest, chan<- sdkaction.Event[Value, ResourceOperationError, ActivityPresentation]) error
 }
 
 // ActionCanceller cancels the action a plugin runs under an OperationID, on either

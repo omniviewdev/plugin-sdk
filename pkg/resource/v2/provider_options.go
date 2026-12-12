@@ -3,6 +3,7 @@ package resourcev2
 import (
 	"context"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
@@ -32,7 +33,8 @@ type Config[ClientT any] struct {
 	// ResolveRegistration optionally supplements static registrations for each
 	// discovered type. It must return that exact Type and may restrict Connection
 	// to the requested route, never another route. It may run repeatedly and
-	// concurrently; returned scopes must remain stable during SDK use.
+	// concurrently; returned scopes and action declarations must remain stable
+	// during SDK use.
 	ResolveRegistration func(context.Context, AccessRoute, string) (Registration[ClientT], error)
 	// DynamicSources declares that ResolveRegistration installs source callbacks.
 	// Each target still requires catalog and callback admission.
@@ -82,43 +84,43 @@ type Registration[ClientT any] struct {
 	// StreamAction serves the actions whose descriptor is Streaming. It sends events
 	// on the framework-owned channel and returns, as StreamingActioner describes. A
 	// streaming request to a registration without it is UNSUPPORTED.
-	StreamAction func(context.Context, *ClientT, ActionRequest, chan<- ActionEvent) error
-	// Actions declares the actions handled by Action and StreamAction, each on the
-	// lane its descriptor names.
-	Actions []ActionDescriptor
+	StreamAction func(context.Context, *ClientT, ActionRequest, chan<- sdkaction.Event[Value, ResourceOperationError, ActivityPresentation]) error
+	// Actions declares instance and type actions on this type. Executable actions
+	// name the lane served by Action or StreamAction.
+	Actions []sdkaction.Descriptor
 	// Source supplies a snapshot and subsequent updates.
 	Source          func(context.Context, *ClientT, SourceRequest, SourceEmitter) error
 	ErrorClassifier ErrorClassifier
 }
 
-// ConnectionActionRegistration binds the actions of a connection: ActionScopeConnection
-// actions, whose request names a route and no target. Discovery answers them for a
+// ConnectionActionRegistration binds connection-scoped actions, whose requests
+// name a route and no target. Discovery answers them for a
 // route and an empty type. A request is admitted by the route's catalog revision and
 // the action's descriptor, with no type capability, and runs under the route's
 // leased client (nil without Lifecycle).
 //
-// Every descriptor in Actions has ActionScopeConnection and a handler for its lane:
-// Action serves the finite ones and StreamAction the streaming ones. Callbacks
-// follow Registration's ownership and concurrency rules.
+// Every descriptor in Actions has connection scope. Action serves executable
+// finite actions and StreamAction serves streaming actions. Callbacks follow
+// Registration's ownership and concurrency rules.
 type ConnectionActionRegistration[ClientT any] struct {
-	Actions      []ActionDescriptor
+	Actions      []sdkaction.Descriptor
 	Action       func(context.Context, *ClientT, ActionRequest) (Value, error)
-	StreamAction func(context.Context, *ClientT, ActionRequest, chan<- ActionEvent) error
+	StreamAction func(context.Context, *ClientT, ActionRequest, chan<- sdkaction.Event[Value, ResourceOperationError, ActivityPresentation]) error
 }
 
-// PluginActionRegistration binds the actions of the plugin itself: ActionScopePlugin
-// actions, whose request names neither a route nor a target. Discovery answers them
+// PluginActionRegistration binds plugin-scoped actions, whose requests name
+// neither a route nor a target. Discovery answers them
 // for an empty route and an empty type. A request is admitted by the action's
 // descriptor alone: there is no catalog to pin and no client to lease, so the
 // callbacks receive none. Their context ends with the call or the controller.
 //
-// Every descriptor in Actions has ActionScopePlugin and a handler for its lane:
-// Action serves the finite ones and StreamAction the streaming ones. Callbacks
-// follow Registration's ownership and concurrency rules.
+// Every descriptor in Actions has plugin scope. Action serves executable finite
+// actions and StreamAction serves streaming actions. Callbacks follow
+// Registration's ownership and concurrency rules.
 type PluginActionRegistration struct {
-	Actions      []ActionDescriptor
+	Actions      []sdkaction.Descriptor
 	Action       func(context.Context, ActionRequest) (Value, error)
-	StreamAction func(context.Context, ActionRequest, chan<- ActionEvent) error
+	StreamAction func(context.Context, ActionRequest, chan<- sdkaction.Event[Value, ResourceOperationError, ActivityPresentation]) error
 }
 
 // Lifecycle owns configured profiles and native client generations. When supplied,

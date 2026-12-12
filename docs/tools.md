@@ -18,7 +18,7 @@ Register only capabilities the plugin implements. MCP publication and permission
 
 ## Use another plugin's connection
 
-Set `Descriptor.ConnectionOwner` to the owner plugin ID and use `ScopeConnection`. Declare the required operations and resource types in the consumer manifest. The owner must export the same access. See [connection grants](connections.md#share-connection-access).
+Set `Descriptor.ConnectionOwner` to the owner plugin ID and use `action.ScopeConnection`. Declare the required operations and resource types in the consumer manifest. The owner must export the same access. See [connection grants](connections.md#share-connection-access).
 
 Inside the handler, call `hostconnections.FromContext(pc.Context)`. Use this client for catalog discovery, target resolution, schema documents, Get, Enumerate, and conditional Update. Update requires `Operation: "update"` and a nonempty expected revision.
 
@@ -28,7 +28,7 @@ Get and Update reject a response with a different resource address or a differen
 
 The callback does not transfer the owner's connection profile or native client. Do not put credentials in tool arguments or error messages. A callback binding lasts for one plugin process and closes at shutdown. Rebinding is not permitted.
 
-Hosts dispense the standard `lifecycle.Plugin` to obtain a lifecycle client with the process broker. Call `ServeHostConnections(ctx, service)` to register and bind a bounded callback server. This helper requires host connections version 1 and returns an idempotent stop function. Call stop when the consumer process or its grants retire. The context limits binding only; it does not own the accepted server's lifetime. The host service must bind caller identity to that consumer process.
+Hosts dispense the standard `lifecycle.Plugin` to obtain a lifecycle client with the process broker. Call `ServeHostConnections(ctx, service)` to register and bind a bounded callback server. This helper requires host connections version 2 and returns an idempotent stop function. Call stop when the consumer process or its grants retire. The context limits binding only; it does not own the accepted server's lifetime. The host service must bind caller identity to that consumer process.
 
 A binding error can occur after remote acceptance. Retire the consumer process after a binding error. Do not retry a binding with an uncertain result.
 
@@ -43,6 +43,7 @@ import (
     "encoding/json"
     "log"
 
+    "github.com/omniviewdev/plugin-sdk/pkg/action"
     "github.com/omniviewdev/plugin-sdk/pkg/sdk"
     "github.com/omniviewdev/plugin-sdk/pkg/types"
     "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
@@ -50,20 +51,24 @@ import (
 
 func main() {
     plugin := sdk.NewPlugin(sdk.PluginOpts{ID: "notes"})
-    readOnly := true
+    closed := false
 
     err := tools.RegisterPlugin(plugin, tools.PluginOpts{
         Tools: []tools.Tool{{
-            Descriptor: tools.Descriptor{
-                Name:        "version",
-                Title:       "Plugin version",
+            Descriptor: action.Descriptor{
+                ID:          "version",
+                Label:       "Plugin version",
                 Description: "Return this plugin's implementation version.",
-                Scope:       tools.ScopePlugin,
-                InputSchema: tools.ObjectSchema(nil),
-                OutputSchema: tools.ObjectSchema(map[string]any{
-                    "version": map[string]any{"type": "string"},
-                }, "version"),
-                Annotations: tools.Annotations{ReadOnly: &readOnly},
+                Scope:       action.ScopePlugin,
+                Effect:      action.EffectRead,
+                ParamsSchema: (action.Schema{AdditionalProperties: &closed}).Ptr(),
+                OutputSchema: (action.Schema{
+                    Properties: map[string]action.SchemaProperty{
+                        "version": {Type: action.SchemaString},
+                    },
+                    Required:             []string{"version"},
+                    AdditionalProperties: &closed,
+                }).Ptr(),
             },
             Handler: func(_ *types.PluginContext, _ json.RawMessage) (*tools.Result, error) {
                 return tools.JSONResult(map[string]any{"version": "development"})
@@ -81,7 +86,7 @@ A plugin-scoped call has no connection. Supplying a route or selected connection
 
 ## Use an admitted native connection
 
-Choose `tools.ScopeConnection` only when the operation needs a configured native connection.
+Choose `action.ScopeConnection` only when the operation needs a configured native connection.
 
 ```mermaid
 sequenceDiagram
@@ -92,7 +97,7 @@ sequenceDiagram
     participant Handler as Your handler
     Agent->>Host: Tool name and arguments
     Host->>Host: Authorize target and obtain required consent
-    Host->>SDK: CallInput with explicit AccessRoute
+    Host->>SDK: CallInput with explicit AccessRoute and expected descriptor digest
     SDK->>Registry: Lease configured generation
     Registry->>Handler: Admitted PluginContext
     Handler->>Registry: Borrow typed client with Controller.WithClient
@@ -116,39 +121,15 @@ An accepted asynchronous utility session has a different lifetime. Use the exist
 
 ## Define input and output honestly
 
-`InputSchema` and any `OutputSchema` must describe JSON objects. `StructuredContent`, when present, must also be an object. Use text content for results that are genuinely text rather than wrapping a scalar as invalid structured content.
+Tools require an explicit object-root `ParamsSchema`; `OutputSchema`, if present, also has an object root. The no-argument form in the example accepts only `{}`. `StructuredContent`, when present, must be an object even if `OutputSchema` is absent. Use text content for genuinely text results.
 
-Schemas use the SDK's bounded JSON Schema 2020-12 profile:
+Tools share `action.Schema` with [resource actions and native queries](resource-v2-api.md#action-scopes-lanes-events-and-cancellation). The bounded Draft 2020-12 subset supports descriptions, nested object properties and `required`, boolean `additionalProperties`, arrays with one optional `items` schema, string `enum` and `minLength`, and exact numeric bounds declared with `action.Number("…")`. References (including local ones), `format`, `default`, `uniqueItems`, and other unsupported assertions fail admission. JSON duplicates are rejected; no defaults or coercion change submitted values. Enforce any unsupported constraint explicitly in native validation before accepting the payload, or do not register the tool.
 
-| Concern | Contract |
-| --- | --- |
-| References | Static local pointers and anchors only; no network loading or recursive/dynamic references |
-| Dialect and formats | Other dialects and `format` keywords are rejected |
-| Defaults and coercion | Never applied |
-| JSON | Duplicate members are rejected at every depth; numbers stay exact |
-| Validation | Input before native admission; declared structured output before success |
-| Resource bounds | 1 MiB per schema/value, 10,000 nodes, depth 128, plus schema-expansion and validation-work budgets |
+The SDK tool manager compiles parameter and output schemas once at registration with `action.CompileSchema`. It validates arguments before native admission, and successful results against any declared output schema. The [capability guide](capabilities.md#choose-capabilities) lists the resource limits. For custom admission code, `tools.ValidateDescriptor` checks the tool lane and wire limits without requiring a handler; `action.CompileSchema` returns a reusable validator with `ValidateJSON`. These diagnostics are for local use, not model-facing messages.
 
-See [the complete bounded profile](capabilities.md#choose-capabilities) for numeric and work limits. Unsupported declarations fail registration; unsupported work fails validation rather than silently dropping assertions.
+## Declare the effect; leave authorization to the host
 
-Consumers inspecting tool metadata can call `tools.ValidateDescriptor(descriptor)`
-before publication or schema transformation. It uses registration's same bounded
-profile for both input and any declared output, requires no handler, and does not
-rewrite the descriptor or execute native work. Its diagnostics are local errors,
-not safe model-facing messages.
-
-## Treat annotations as hints
-
-Annotation booleans are optional pointers. Omission and explicit false remain distinct across the wire.
-
-| Hint | Omitted value |
-| --- | --- |
-| `ReadOnly` | `false` |
-| `Destructive` | `true` |
-| `Idempotent` | `false` |
-| `OpenWorld` | `true` |
-
-Use `Annotations.Resolve()` when consuming hints. A read-only annotation does not authorize execution or waive host consent. MCP custom tools require explicit user policy enablement; resource-read presets rely on host-known resource operations instead.
+Tools are unary and executable: use `action.EffectRead`, `action.EffectWrite`, or `action.EffectDestructive`; not `action.EffectOpenUI`. A destructive tool requires a confirmation title, message, and button label. `Idempotent` and `OpenWorld` are separate hints and default to false. A read effect neither authorizes execution nor waives consent. MCP custom tools remain subject to user policy. Hidden tools and tools with `Presentation.Agent` explicitly false cannot dispatch in the agent-only lane.
 
 ## Return safe failures
 
@@ -162,6 +143,8 @@ Retirement or timeout can reject a result after a native side effect has started
 
 ## Migrate callers together
 
-The tools service uses only `omniview.sdk.tools.v2` and contract version 2. Existing Go utility package paths remain unchanged; the service namespace is the wire contract.
+The Go registration package stays `pkg/v1/tools`; the RPC namespace is `omniview.sdk.tools.v3`, contract version `3`. `ListTools` returns `[]action.Descriptor`, encoded as strict descriptor JSON inside protobuf.
 
-Older metadata-only peers do not receive a fallback call. Upgrade the SDK and host consumer together using their declared dependencies. Do not assume an older published SDK tag contains these APIs.
+When calling a tool, set `CallInput.Name` to its descriptor's `ID` and `CallInput.ExpectedDescriptorDigest` to the value from `action.DescriptorDigest` of the exact descriptor you admitted. A missing or stale digest fails before handler dispatch. Rediscover and review a changed descriptor instead of automatically retrying a write. The digest does not replace route admission, delegation, or authorization.
+
+Rebuild the SDK and host consumer together. There is no legacy RPC or metadata-only route fallback.

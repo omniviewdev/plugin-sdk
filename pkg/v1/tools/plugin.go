@@ -7,7 +7,7 @@ import (
 	"github.com/hashicorp/go-plugin"
 	"google.golang.org/grpc"
 
-	logging "github.com/omniviewdev/plugin-sdk/log"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	_ "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin" // Install strict raw-wire admission.
 	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
@@ -21,10 +21,11 @@ const (
 	PluginID = "tools"
 )
 
-// Provider is the interface satisfied by the plugin server and client
-// to expose tools to the host.
+// Provider exposes tool discovery and dispatch to the host.
 type Provider interface {
-	ListTools(*types.PluginContext) ([]Descriptor, error)
+	// ListTools returns an owned snapshot of the available descriptors.
+	ListTools(*types.PluginContext) ([]sdkaction.Descriptor, error)
+	// CallTool must check the expected digest against the descriptor it dispatches.
 	CallTool(*types.PluginContext, CallInput) (*Result, error)
 }
 
@@ -63,10 +64,7 @@ func (p *Plugin) GRPCClient(
 	_ *plugin.GRPCBroker,
 	c *grpc.ClientConn,
 ) (any, error) {
-	return &PluginClient{
-		client: toolspb.NewToolsPluginClient(c),
-		log:    logging.Default().Named("tools.plugin.client"),
-	}, nil
+	return &PluginClient{client: toolspb.NewToolsPluginClient(c)}, nil
 }
 
 // PluginOpts lists the tools a plugin exposes.
@@ -80,7 +78,7 @@ func RegisterPlugin(p *sdk.Plugin, opts PluginOpts) error {
 		return errors.New("plugin is nil")
 	}
 
-	impl, err := NewManager(p.Log.Named("tools"), opts)
+	impl, err := NewManager(p.Log, opts)
 	if err != nil {
 		return err
 	}

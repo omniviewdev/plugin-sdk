@@ -4,62 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"google.golang.org/protobuf/encoding/protowire"
+
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	toolspb "github.com/omniviewdev/plugin-sdk/proto/v1/tools"
 )
-
-// Scope states what a tool acts on.
-type Scope string
-
-const (
-	// ScopePlugin tools act on the plugin itself and take no connection.
-	ScopePlugin Scope = "plugin"
-	// ScopeConnection tools act on one configured connection selected by an
-	// explicit CallInput route and admitted by the native connection registry.
-	ScopeConnection Scope = "connection"
-)
-
-// Annotations are the MCP tool annotation hints.
-type Annotations struct {
-	ReadOnly    *bool `json:"readOnly,omitempty"`
-	Destructive *bool `json:"destructive,omitempty"`
-	Idempotent  *bool `json:"idempotent,omitempty"`
-	OpenWorld   *bool `json:"openWorld,omitempty"`
-}
-
-// EffectiveAnnotations contains MCP defaults, not authorization decisions.
-type EffectiveAnnotations struct {
-	ReadOnly, Destructive, Idempotent, OpenWorld bool
-}
-
-// Resolve preserves explicit false values while applying MCP defaults.
-func (a Annotations) Resolve() EffectiveAnnotations {
-	value := func(p *bool, fallback bool) bool {
-		if p != nil {
-			return *p
-		}
-		return fallback
-	}
-	return EffectiveAnnotations{
-		value(a.ReadOnly, false),
-		value(a.Destructive, true),
-		value(a.Idempotent, false),
-		value(a.OpenWorld, true),
-	}
-}
-
-// Descriptor describes one tool to the host.
-type Descriptor struct {
-	Name            string          `json:"name"`
-	Title           string          `json:"title"`
-	Description     string          `json:"description"`
-	InputSchema     json.RawMessage `json:"inputSchema"`
-	OutputSchema    json.RawMessage `json:"outputSchema,omitempty"`
-	Scope           Scope           `json:"scope"`
-	Annotations     Annotations     `json:"annotations"`
-	ConnectionOwner string          `json:"connectionOwner,omitempty"`
-}
 
 // Content is one text block of a tool result.
 type Content struct {
@@ -75,12 +26,13 @@ type Result struct {
 	ErrorCode         string          `json:"errorCode,omitempty"`
 }
 
-// CallInput names the tool and carries its JSON object arguments.
+// CallInput invokes a tool against the descriptor previously admitted by the caller.
 type CallInput struct {
-	Name            string
-	Arguments       json.RawMessage
-	Route           *resourcev2.AccessRoute
-	DelegationToken []byte
+	Name                     string
+	Arguments                json.RawMessage
+	Route                    *resourcev2.AccessRoute
+	DelegationToken          []byte
+	ExpectedDescriptorDigest string // Required; computed with action.DescriptorDigest.
 }
 
 // Handler runs one tool call.
@@ -88,7 +40,7 @@ type Handler func(ctx *types.PluginContext, arguments json.RawMessage) (*Result,
 
 // Tool pairs a descriptor with its handler.
 type Tool struct {
-	Descriptor
+	sdkaction.Descriptor
 
 	Handler Handler
 }
@@ -122,94 +74,27 @@ func ErrorResult(format string, args ...any) *Result {
 	}
 }
 
-// ObjectSchema builds a closed JSON object schema.
-func ObjectSchema(properties map[string]any, required ...string) json.RawMessage {
-	if properties == nil {
-		properties = map[string]any{}
-	}
-	if required == nil {
-		required = []string{}
-	}
-	schema := map[string]any{
-		"type":                 "object",
-		"properties":           properties,
-		"required":             required,
-		"additionalProperties": false,
-	}
-	raw, err := json.Marshal(schema)
-	if err != nil {
-		panic(fmt.Sprintf("tools: marshal object schema: %v", err))
-	}
-	return raw
+// toolCatalogBudget counts ListToolsResponse exactly, reserving the contract
+// version field and charging the tag and length of each descriptor document.
+type toolCatalogBudget int
+
+func newToolCatalogBudget() toolCatalogBudget {
+	return toolCatalogBudget(resourcev2.MaxMessageBytes - protowire.SizeTag(2) - protowire.SizeVarint(uint64(ContractVersion)))
 }
 
-func scopeToProto(s Scope) toolspb.ToolScope {
-	switch s {
-	case ScopePlugin:
-		return toolspb.ToolScope_TOOL_SCOPE_PLUGIN
-	case ScopeConnection:
-		return toolspb.ToolScope_TOOL_SCOPE_CONNECTION
-	default:
-		return toolspb.ToolScope_TOOL_SCOPE_UNSPECIFIED
+func (b *toolCatalogBudget) add(size int) error {
+	if size > resourcev2.MaxDocumentBytes {
+		return fmt.Errorf("tool descriptor bytes: %w", sdkaction.ErrLimit)
 	}
-}
-
-func scopeFromProto(s toolspb.ToolScope) Scope {
-	switch s {
-	case toolspb.ToolScope_TOOL_SCOPE_PLUGIN:
-		return ScopePlugin
-	case toolspb.ToolScope_TOOL_SCOPE_CONNECTION:
-		return ScopeConnection
-	case toolspb.ToolScope_TOOL_SCOPE_UNSPECIFIED:
-		return ""
-	default:
-		return ""
+	wireBytes := toolCatalogBudget(protowire.SizeTag(1) + protowire.SizeBytes(size))
+	if wireBytes > *b {
+		return fmt.Errorf("tool catalog bytes: %w", sdkaction.ErrLimit)
 	}
-}
-
-func descriptorToProto(d Descriptor) *toolspb.ToolDescriptor {
-	return &toolspb.ToolDescriptor{
-		Name:            d.Name,
-		Title:           d.Title,
-		Description:     d.Description,
-		InputSchema:     d.InputSchema,
-		OutputSchema:    d.OutputSchema,
-		Scope:           scopeToProto(d.Scope),
-		ConnectionOwner: d.ConnectionOwner,
-		Annotations: &toolspb.ToolAnnotations{
-			ReadOnly:    d.Annotations.ReadOnly,
-			Destructive: d.Annotations.Destructive,
-			Idempotent:  d.Annotations.Idempotent,
-			OpenWorld:   d.Annotations.OpenWorld,
-		},
-	}
-}
-
-func descriptorFromProto(d *toolspb.ToolDescriptor) Descriptor {
-	out := Descriptor{
-		Name:            d.GetName(),
-		Title:           d.GetTitle(),
-		Description:     d.GetDescription(),
-		InputSchema:     d.GetInputSchema(),
-		OutputSchema:    d.GetOutputSchema(),
-		Scope:           scopeFromProto(d.GetScope()),
-		ConnectionOwner: d.GetConnectionOwner(),
-	}
-	if a := d.GetAnnotations(); a != nil {
-		out.Annotations = Annotations{
-			ReadOnly:    a.ReadOnly,
-			Destructive: a.Destructive,
-			Idempotent:  a.Idempotent,
-			OpenWorld:   a.OpenWorld,
-		}
-	}
-	return out
+	*b -= wireBytes
+	return nil
 }
 
 func resultToProto(r *Result) *toolspb.CallToolResponse {
-	if r == nil {
-		return &toolspb.CallToolResponse{}
-	}
 	out := &toolspb.CallToolResponse{
 		Content:           make([]*toolspb.ToolContent, 0, len(r.Content)),
 		StructuredContent: r.StructuredContent,

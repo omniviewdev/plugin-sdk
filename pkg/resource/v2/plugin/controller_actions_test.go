@@ -9,6 +9,7 @@ import (
 
 	"google.golang.org/grpc"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -48,7 +49,7 @@ func (f *controllerActions) saw(request resourcev2.ActionRequest) {
 func (f *controllerActions) stream(
 	ctx context.Context,
 	request resourcev2.ActionRequest,
-	events chan<- resourcev2.ActionEvent,
+	events chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation],
 ) error {
 	f.saw(request)
 	if err := emitAll(ctx, events, readyEvent(), progressEvent(request.Action)); err != nil {
@@ -64,7 +65,7 @@ func (f *controllerActions) stream(
 func newControllerActions(t *testing.T) *controllerActions {
 	t.Helper()
 	f := &controllerActions{route: testGet().Route, requests: make(chan resourcev2.ActionRequest, 32)}
-	stop := resourcev2.ActionCancellationStop
+	stop := sdkaction.CancellationStop
 	finite := func(result string) func(context.Context, *string, resourcev2.ActionRequest) (resourcev2.Value, error) {
 		return func(_ context.Context, _ *string, request resourcev2.ActionRequest) (resourcev2.Value, error) {
 			f.saw(request)
@@ -76,39 +77,39 @@ func newControllerActions(t *testing.T) *controllerActions {
 		Catalog: base.Catalog,
 		Registrations: []resourcev2.Registration[string]{{
 			Type: "opaque/type",
-			Actions: []resourcev2.ActionDescriptor{
-				{ID: "describe", Scope: resourcev2.ActionScopeInstance},
-				{ID: "restart", Scope: resourcev2.ActionScopeInstance, Streaming: true, Cancellation: stop},
+			Actions: []sdkaction.Descriptor{
+				{ID: "describe", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead},
+				{ID: "restart", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite, Streaming: true, Cancellation: stop},
 			},
 			Action: finite("described"),
 			StreamAction: func(
 				ctx context.Context,
 				_ *string,
 				request resourcev2.ActionRequest,
-				events chan<- resourcev2.ActionEvent,
+				events chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation],
 			) error {
 				return f.stream(ctx, request, events)
 			},
 		}},
 		ConnectionActions: &resourcev2.ConnectionActionRegistration[string]{
-			Actions: []resourcev2.ActionDescriptor{
-				{ID: "ping", Scope: resourcev2.ActionScopeConnection},
-				{ID: "watch", Scope: resourcev2.ActionScopeConnection, Streaming: true, Cancellation: stop},
+			Actions: []sdkaction.Descriptor{
+				{ID: "ping", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead},
+				{ID: "watch", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead, Streaming: true, Cancellation: stop},
 			},
 			Action: finite("pong"),
 			StreamAction: func(
 				ctx context.Context,
 				_ *string,
 				request resourcev2.ActionRequest,
-				events chan<- resourcev2.ActionEvent,
+				events chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation],
 			) error {
 				return f.stream(ctx, request, events)
 			},
 		},
 		PluginActions: &resourcev2.PluginActionRegistration{
-			Actions: []resourcev2.ActionDescriptor{
-				{ID: "status", Scope: resourcev2.ActionScopePlugin},
-				{ID: "tail", Scope: resourcev2.ActionScopePlugin, Streaming: true, Cancellation: stop},
+			Actions: []sdkaction.Descriptor{
+				{ID: "status", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead},
+				{ID: "tail", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, Streaming: true, Cancellation: stop},
 			},
 			Action: func(_ context.Context, request resourcev2.ActionRequest) (resourcev2.Value, error) {
 				f.saw(request)
@@ -146,7 +147,7 @@ func plugin(action string) resourcev2.ActionRequest {
 	return resourcev2.ActionRequest{Action: action, Input: resourcev2.Value{Kind: "null"}}
 }
 
-func descriptorIDs(descriptors []resourcev2.ActionDescriptor) []string {
+func descriptorIDs(descriptors []sdkaction.Descriptor) []string {
 	ids := make([]string, len(descriptors))
 	for i, descriptor := range descriptors {
 		ids[i] = descriptor.ID
@@ -222,15 +223,15 @@ func TestFiniteActionsOfEveryScopeRunOverGRPC(t *testing.T) {
 		ctx     context.Context //nolint:containedctx // The host's accepted observation, or none.
 		request resourcev2.ActionRequest
 		want    string
-		scope   resourcev2.ActionScope
+		scope   sdkaction.Scope
 	}{
-		{"an instance action", f.ctx, f.instance("describe"), "described:explicit", resourcev2.ActionScopeInstance},
-		{"a connection action", f.ctx, f.connection("ping"), "pong:explicit", resourcev2.ActionScopeConnection},
-		{"a plugin action", f.ctx, plugin("status"), "ok", resourcev2.ActionScopePlugin},
-		{"a plugin action, nothing pinned", context.Background(), plugin("status"), "ok", resourcev2.ActionScopePlugin},
+		{"an instance action", f.ctx, f.instance("describe"), "described:explicit", sdkaction.ScopeInstance},
+		{"a connection action", f.ctx, f.connection("ping"), "pong:explicit", sdkaction.ScopeConnection},
+		{"a plugin action", f.ctx, plugin("status"), "ok", sdkaction.ScopePlugin},
+		{"a plugin action, nothing pinned", context.Background(), plugin("status"), "ok", sdkaction.ScopePlugin},
 		{
 			"a plugin action, a stale pin ignored",
-			resourcev2.WithCatalogRevision(context.Background(), "stale"), plugin("status"), "ok", resourcev2.ActionScopePlugin,
+			resourcev2.WithCatalogRevision(context.Background(), "stale"), plugin("status"), "ok", sdkaction.ScopePlugin,
 		},
 	} {
 		value, err := f.client.Action(tc.ctx, tc.request)
@@ -254,8 +255,8 @@ func TestFiniteActionsOfEveryScopeRunOverGRPC(t *testing.T) {
 		t.Fatalf("a pinned connection action: %v", err)
 	}
 	f.ran.Store(0)
-	pinned.ExpectedDescriptor = &resourcev2.ActionDescriptor{
-		ID: "ping", Scope: resourcev2.ActionScopeConnection, Group: "other",
+	pinned.ExpectedDescriptor = &sdkaction.Descriptor{
+		ID: "ping", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead, Group: "other",
 	}
 	if _, err = f.client.Action(f.ctx, pinned); resourcev2.ErrorCode(err) != "RESET_REQUIRED" {
 		t.Fatalf("a changed descriptor ran: %v", err)
@@ -286,24 +287,24 @@ func TestFiniteActionsOfEveryScopeRunOverGRPC(t *testing.T) {
 	}
 }
 
-func eventTypeList(events []resourcev2.ActionEvent) []resourcev2.ActionEventType {
+func eventTypeList(events []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) []sdkaction.EventType {
 	return eventTypes(events)
 }
 
 func TestStreamingActionsOfEveryScopeRunOverGRPC(t *testing.T) {
 	f := newControllerActions(t)
-	want := []resourcev2.ActionEventType{
-		resourcev2.ActionEventReady, resourcev2.ActionEventProgress, resourcev2.ActionEventComplete,
+	want := []sdkaction.EventType{
+		sdkaction.EventReady, sdkaction.EventProgress, sdkaction.EventComplete,
 	}
 	for name, tc := range map[string]struct {
 		ctx     context.Context //nolint:containedctx // The host's accepted observation, or none.
 		request resourcev2.ActionRequest
-		scope   resourcev2.ActionScope
+		scope   sdkaction.Scope
 	}{
-		"an instance action":              {f.ctx, f.instance("restart"), resourcev2.ActionScopeInstance},
-		"a connection action":             {f.ctx, f.connection("watch"), resourcev2.ActionScopeConnection},
-		"a plugin action":                 {f.ctx, plugin("tail"), resourcev2.ActionScopePlugin},
-		"a plugin action, nothing pinned": {context.Background(), plugin("tail"), resourcev2.ActionScopePlugin},
+		"an instance action":              {f.ctx, f.instance("restart"), sdkaction.ScopeInstance},
+		"a connection action":             {f.ctx, f.connection("watch"), sdkaction.ScopeConnection},
+		"a plugin action":                 {f.ctx, plugin("tail"), sdkaction.ScopePlugin},
+		"a plugin action, nothing pinned": {context.Background(), plugin("tail"), sdkaction.ScopePlugin},
 	} {
 		events, err := startStreamIn(tc.ctx, t, f.client, tc.request).finish(t)
 		if err != nil {
@@ -352,7 +353,7 @@ func TestStreamingActionsOfEveryScopeAreCancelledByOperationID(t *testing.T) {
 		request.Input = holdInput()
 		request.OperationID = "task-" + request.Action
 		live := startStreamIn(tc.ctx, t, f.client, request)
-		if got := live.next(t).Type; got != resourcev2.ActionEventReady {
+		if got := live.next(t).Type; got != sdkaction.EventReady {
 			t.Fatalf("%s: first event %q", name, got)
 		}
 		live.next(t) // progress: the producer now holds until its context ends.
@@ -364,7 +365,7 @@ func TestStreamingActionsOfEveryScopeAreCancelledByOperationID(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if got := eventTypeList(events); !slices.Equal(got, []resourcev2.ActionEventType{resourcev2.ActionEventCancelled}) {
+		if got := eventTypeList(events); !slices.Equal(got, []sdkaction.EventType{sdkaction.EventCancelled}) {
 			t.Fatalf("%s: events after the cancel %v, want only cancelled", name, got)
 		}
 	}
@@ -440,7 +441,7 @@ func TestARoutelessMessageIsRefusedUnlessItTargetsThePlugin(t *testing.T) {
 			t.Fatal(err)
 		}
 		ready := false
-		if _, err = receiveActionEvent(stream, &ready, nil); resourcev2.ErrorCode(err) != "INVALID_REQUEST" {
+		if _, err = receiveActionEvent(stream, &ready, actionEventValidators{}); resourcev2.ErrorCode(err) != "INVALID_REQUEST" {
 			t.Fatalf("streaming %s action without a route: %v", name, err)
 		}
 	}
@@ -456,8 +457,8 @@ func TestProducerContextEndsWhenTheHostReadsTheTerminalEvent(t *testing.T) {
 	ended := make(chan struct{})
 	cleanupErr := make(chan error, 1)
 	c := scriptedPair(t, &scriptedActions{
-		descriptors: []resourcev2.ActionDescriptor{scriptedStreaming()},
-		stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- resourcev2.ActionEvent) error {
+		descriptors: []sdkaction.Descriptor{scriptedStreaming()},
+		stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
 			if err := emitAll(ctx, out, readyEvent(), completeEvent("done")); err != nil {
 				return err
 			}
@@ -472,8 +473,8 @@ func TestProducerContextEndsWhenTheHostReadsTheTerminalEvent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := eventTypes(events); !slices.Equal(got, []resourcev2.ActionEventType{
-		resourcev2.ActionEventReady, resourcev2.ActionEventComplete,
+	if got := eventTypes(events); !slices.Equal(got, []sdkaction.EventType{
+		sdkaction.EventReady, sdkaction.EventComplete,
 	}) {
 		t.Fatalf("events = %v", got)
 	}
@@ -494,7 +495,7 @@ func startStreamIn(ctx context.Context, t *testing.T, c *Client, request resourc
 	ctx, cancel := context.WithCancel(ctx)
 	t.Cleanup(cancel)
 	l := &liveStream{
-		events: make(chan resourcev2.ActionEvent, 32), done: make(chan error, 1), cancel: cancel, guard: scopeWatchGuard,
+		events: make(chan sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation], 32), done: make(chan error, 1), cancel: cancel, guard: scopeWatchGuard,
 	}
 	go func() { l.done <- c.StreamAction(ctx, request, l.events) }()
 	return l

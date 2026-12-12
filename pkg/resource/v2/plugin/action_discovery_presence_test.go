@@ -6,6 +6,7 @@ import (
 
 	"google.golang.org/grpc"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -54,14 +55,14 @@ func newActionDiscoveryFixture(t *testing.T, mode string) *actionDiscoveryFixtur
 	case "unknown":
 		cfg.Registrations = []resourcev2.Registration[string]{registration}
 	case "empty":
-		registration.Actions = []resourcev2.ActionDescriptor{}
+		registration.Actions = []sdkaction.Descriptor{}
 		cfg.Registrations = []resourcev2.Registration[string]{registration}
 	case "conflicting":
 		for _, region := range []string{"west", "east"} {
 			scoped := registration
 			scoped.Scope = scope(region)
-			scoped.Actions = []resourcev2.ActionDescriptor{
-				{ID: "run", Label: region, Scope: resourcev2.ActionScopeType},
+			scoped.Actions = []sdkaction.Descriptor{
+				{ID: "run", Label: region, Scope: sdkaction.ScopeType, Effect: sdkaction.EffectRead},
 			}
 			cfg.Registrations = append(cfg.Registrations, scoped)
 		}
@@ -121,7 +122,7 @@ func (f *actionDiscoveryFixture) assertTransitions(t *testing.T, mode string) {
 	} else if err != nil || f.calls != 1 {
 		t.Fatalf("native scoped action rejected: calls=%d err=%v", f.calls, err)
 	}
-	f.request.ExpectedDescriptor = &resourcev2.ActionDescriptor{ID: "run", Scope: resourcev2.ActionScopeType}
+	f.request.ExpectedDescriptor = &sdkaction.Descriptor{ID: "run", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectRead}
 	_, err = f.client.Action(f.ctx, f.request)
 	if resourcev2.ErrorCode(err) != "RESET_REQUIRED" {
 		t.Fatalf("missing advertised pin did not reset: %v", err)

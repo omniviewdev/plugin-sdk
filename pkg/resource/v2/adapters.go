@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strconv"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
 
@@ -295,16 +296,16 @@ func toActionRequest(v ActionRequest) *resourcepb.ActionInput {
 		OperationId: v.OperationID,
 	}
 	scope := v.Scope()
-	if scope != ActionScopePlugin {
+	if scope != sdkaction.ScopePlugin {
 		p.Route = toAccessRoute(v.Route)
 	}
 	switch scope {
-	case ActionScopeType:
+	case sdkaction.ScopeType:
 		t := v.TypeTarget
 		p.TypeTarget = &resourcepb.TypeActionTarget{
 			Provider: t.Provider, Authority: t.Authority, Type: t.Type, Scope: toQueryScope(t.Scope),
 		}
-	case ActionScopeInstance:
+	case sdkaction.ScopeInstance:
 		p.Reference = toResourceReference(v.Reference)
 	}
 	if v.ExpectedDescriptor != nil {
@@ -498,8 +499,8 @@ func (d *adapterDecoder) resourceType(p *resourcepb.ResourceType) ResourceType {
 		}
 		v.NativeQueries[i].Language = query.Language
 		v.NativeQueries[i].Description = query.Description
-		if err := json.Unmarshal(query.InputSchemaJson, &v.NativeQueries[i].InputSchema); err != nil {
-			d.fail("invalid native query input schema")
+		if err := json.Unmarshal(query.InputSchemaJson, &v.NativeQueries[i].InputSchema); err != nil && d.err == nil {
+			d.err = actionBoundaryError(err, "invalid native query input schema")
 		}
 	}
 	for i, p := range p.IdentityDimensions {
@@ -688,9 +689,11 @@ func (d *adapterDecoder) action(p *resourcepb.ActionInput) ActionRequest {
 		}
 	}
 	if p.ExpectedDescriptorJson != nil {
-		var descriptor ActionDescriptor
+		var descriptor sdkaction.Descriptor
 		if err := json.Unmarshal(p.ExpectedDescriptorJson, &descriptor); err != nil {
-			d.fail("invalid expected action descriptor")
+			if d.err == nil {
+				d.err = actionBoundaryError(err, "invalid expected action descriptor")
+			}
 		} else {
 			v.ExpectedDescriptor = &descriptor
 		}

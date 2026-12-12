@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
@@ -21,17 +22,17 @@ type traceFailureProvider struct {
 	eventError bool
 }
 
-func (p *traceFailureProvider) StreamAction(ctx context.Context, _ resourcev2.ActionRequest, out chan<- resourcev2.ActionEvent) error {
+func (p *traceFailureProvider) StreamAction(ctx context.Context, _ resourcev2.ActionRequest, out chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
 	if p.ready {
 		select {
-		case out <- resourcev2.ActionEvent{Type: "ready"}:
+		case out <- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{Type: "ready"}:
 		case <-ctx.Done():
 			return ctx.Err()
 		}
 	}
 	if p.eventError {
 		select {
-		case out <- resourcev2.ActionEvent{Type: "error", Error: &resourcev2.ResourceOperationError{Code: "UNAVAILABLE", Message: "event-secret-message"}}:
+		case out <- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{Type: "error", Error: &resourcev2.ResourceOperationError{Code: "UNAVAILABLE", Message: "event-secret-message"}}:
 			return nil
 		case <-ctx.Done():
 			return ctx.Err()
@@ -66,7 +67,7 @@ func TestActionStreamTracePropagationAndRedaction(t *testing.T) {
 			request := actionInput()
 			request.Input.Map["secret"] = resourcev2.Value{Kind: "string", String: "input-secret-value"}
 			ctx := acceptedCatalogContext(context.Background(), t, client, request.Route)
-			out := make(chan resourcev2.ActionEvent, 4)
+			out := make(chan sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation], 4)
 			err := client.StreamAction(ctx, request, out)
 			if tc.ready {
 				// After readiness the outcome is an error event, whether the producer sent

@@ -2,12 +2,12 @@ package tools
 
 import (
 	"context"
-	"fmt"
+	"encoding/json"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	logging "github.com/omniviewdev/plugin-sdk/log"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	toolspb "github.com/omniviewdev/plugin-sdk/proto/v1/tools"
@@ -16,7 +16,6 @@ import (
 // PluginClient calls a remote tools provider over gRPC.
 type PluginClient struct {
 	client toolspb.ToolsPluginClient
-	log    logging.Logger
 }
 
 var _ Provider = (*PluginClient)(nil)
@@ -38,7 +37,7 @@ func rpcContext(ctx *types.PluginContext) (context.Context, *types.PluginContext
 }
 
 // ListTools retrieves the remote tool descriptors using the caller's context.
-func (p *PluginClient) ListTools(ctx *types.PluginContext) ([]Descriptor, error) {
+func (p *PluginClient) ListTools(ctx *types.PluginContext) ([]sdkaction.Descriptor, error) {
 	grpcCtx, pctx := rpcContext(ctx)
 	resp, err := p.client.ListTools(
 		types.WithPluginContext(grpcCtx, pctx),
@@ -48,24 +47,45 @@ func (p *PluginClient) ListTools(ctx *types.PluginContext) ([]Descriptor, error)
 		return nil, status.Error(status.Code(err), "Tool discovery failed.")
 	}
 	if resp.GetContractVersion() != ContractVersion {
-		return nil, fmt.Errorf("unsupported tools contract")
+		return nil, status.Error(codes.FailedPrecondition, "Unsupported tools contract.")
 	}
-	out := make([]Descriptor, 0, len(resp.GetTools()))
-	for _, d := range resp.GetTools() {
-		if d == nil {
-			return nil, fmt.Errorf("invalid tool descriptor")
+	raw := resp.GetDescriptorsJson()
+	if err := validateWireCatalog(raw); err != nil {
+		return nil, toolCatalogStatus(err)
+	}
+	out := make([]sdkaction.Descriptor, len(raw))
+	admission := newToolCatalogAdmission(len(raw))
+	for i := range raw {
+		if err := json.Unmarshal(raw[i], &out[i]); err != nil {
+			return nil, status.Error(codes.Internal, "Invalid tool descriptor.")
 		}
-		descriptor := descriptorFromProto(d)
-		if err := ValidateDescriptor(descriptor); err != nil {
-			return nil, fmt.Errorf("invalid tool descriptor: %w", err)
+		if err := admission.admit(&out[i]); err != nil {
+			return nil, toolCatalogStatus(err)
 		}
-		out = append(out, descriptor)
 	}
 	return out, nil
 }
 
+// validateWireCatalog also protects typed callers that do not go through the
+// strict protobuf codec, before descriptor storage or JSON decoding.
+func validateWireCatalog(catalog [][]byte) error {
+	if err := validateToolCatalogCount(len(catalog)); err != nil {
+		return err
+	}
+	budget := newToolCatalogBudget()
+	for _, raw := range catalog {
+		if err := budget.add(len(raw)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // CallTool invokes a remote tool using the caller's cancellation and deadline.
 func (p *PluginClient) CallTool(ctx *types.PluginContext, input CallInput) (*Result, error) {
+	if input.ExpectedDescriptorDigest == "" {
+		return nil, status.Error(codes.FailedPrecondition, "Expected tool descriptor digest is required.")
+	}
 	if len(input.DelegationToken) != 0 && ctx != nil && ctx.Connection != nil {
 		copyContext := *ctx
 		copyContext.Connection = &types.Connection{ID: ctx.Connection.ID}
@@ -75,28 +95,28 @@ func (p *PluginClient) CallTool(ctx *types.PluginContext, input CallInput) (*Res
 	if err != nil {
 		return nil, err
 	}
-	var selected *Descriptor
-	for i := range descriptors {
-		if descriptors[i].Name == input.Name {
-			selected = &descriptors[i]
-			break
-		}
-	}
-	if selected == nil {
-		return nil, ErrToolNotFound
-	}
-	schema, err := compileSchema(selected.InputSchema)
+	selected, err := findToolDescriptor(descriptors, input.Name)
 	if err != nil {
 		return nil, err
 	}
-	if validationErr := validateJSON(schema, input.Arguments); validationErr != nil {
-		return nil, status.Error(codes.InvalidArgument, "Invalid tool arguments.")
+	digest, err := sdkaction.DescriptorDigest(*selected)
+	if err != nil {
+		return nil, status.Error(codes.Internal, "Invalid tool descriptor.")
+	}
+	if err := validateToolCall(selected, digest, input, nil); err != nil {
+		return nil, status.Error(grpcCodeForToolsError(err), err.Error())
 	}
 	if ctx != nil && ctx.Connection != nil && ctx.Connection.ID == "" {
 		return nil, resourcev2.NewError("INVALID_REQUEST", "Selected tool connection must not be empty.")
 	}
 	grpcCtx, pctx := rpcContext(ctx)
-	request := &toolspb.CallToolRequest{Name: input.Name, Arguments: input.Arguments, ContractVersion: ContractVersion, DelegationToken: input.DelegationToken}
+	request := &toolspb.CallToolRequest{
+		Name:                     input.Name,
+		Arguments:                input.Arguments,
+		ContractVersion:          ContractVersion,
+		DelegationToken:          input.DelegationToken,
+		ExpectedDescriptorDigest: input.ExpectedDescriptorDigest,
+	}
 	if input.Route != nil {
 		request.Route, err = resourcev2.ToProtoAccessRoute(*input.Route)
 		if err != nil {
@@ -107,16 +127,5 @@ func (p *PluginClient) CallTool(ctx *types.PluginContext, input CallInput) (*Res
 	if err != nil {
 		return nil, status.Error(status.Code(err), "Tool call failed.")
 	}
-	result := resultFromProto(resp)
-	if result.IsError {
-		return safeFailure(result), nil
-	}
-	var output *compiledSchema
-	if len(selected.OutputSchema) != 0 {
-		output, err = compileSchema(selected.OutputSchema)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return finishResult(result, output), nil
+	return finishDeclaredResult(resultFromProto(resp), selected.OutputSchema), nil
 }

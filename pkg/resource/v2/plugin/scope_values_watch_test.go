@@ -17,6 +17,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protowire"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
@@ -674,7 +675,7 @@ func TestWatchesReportTheStatusOfAStreamTheServerEndedFirst(t *testing.T) {
 		return c.StreamAction(
 			acceptedCatalogContext(context.Background(), t, c, actionInput().Route),
 			actionInput(),
-			make(chan resourcev2.ActionEvent, 1),
+			make(chan sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation], 1),
 		)
 	}
 	missing := status.Error(codes.Unimplemented, "unknown method")

@@ -3,6 +3,7 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -12,10 +13,11 @@ import (
 	"google.golang.org/grpc/status"
 
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostconnections"
-
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostconnections"
+	toolspb "github.com/omniviewdev/plugin-sdk/proto/v1/tools"
 )
 
 var (
@@ -26,48 +28,66 @@ var (
 	ErrConnectionRequired = errors.New("tool requires a connection")
 )
 
-var toolNamePattern = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
+var toolIDPattern = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
 
 // Manager holds the registered tools and dispatches calls to them.
 type Manager struct {
-	log                logging.Logger
-	tools              map[string]Tool
-	order              []string
+	catalog            []sdkaction.Descriptor
+	tools              map[string]registeredTool
 	connectionProvider resourcev2.ConnectionContextProvider
 	hostConnections    *hostconnections.Binding
-	inputs             map[string]*compiledSchema
-	outputs            map[string]*compiledSchema
+}
+
+type registeredTool struct {
+	descriptor    *sdkaction.Descriptor
+	handler       Handler
+	digest        string
+	input, output *sdkaction.Validator
 }
 
 var _ Provider = (*Manager)(nil)
 
-// NewManager validates every tool and returns the provider.
-func NewManager(log logging.Logger, opts PluginOpts) (*Manager, error) {
-	m := &Manager{
-		log:     log,
-		tools:   make(map[string]Tool, len(opts.Tools)),
-		order:   make([]string, 0, len(opts.Tools)),
-		inputs:  make(map[string]*compiledSchema),
-		outputs: make(map[string]*compiledSchema),
+// NewManager validates and owns immutable copies of the registered descriptors.
+func NewManager(_ logging.Logger, opts PluginOpts) (*Manager, error) {
+	if err := validateToolCatalogCount(len(opts.Tools)); err != nil {
+		return nil, err
 	}
+	catalog := make([]sdkaction.Descriptor, len(opts.Tools))
 	for i := range opts.Tools {
-		tool := &opts.Tools[i]
-		if tool.Handler == nil {
-			return nil, fmt.Errorf("tool %q: handler is nil", tool.Name)
+		if opts.Tools[i].Handler == nil {
+			return nil, fmt.Errorf("tool %q: handler is nil", opts.Tools[i].ID)
 		}
-		if _, exists := m.tools[tool.Name]; exists {
-			return nil, fmt.Errorf("tool %q: duplicate name", tool.Name)
-		}
-		input, output, err := compileDescriptor(tool.Descriptor)
+		catalog[i] = opts.Tools[i].Descriptor
+	}
+	if err := ValidateCatalog(catalog); err != nil {
+		return nil, err
+	}
+	m := &Manager{catalog: catalog, tools: make(map[string]registeredTool, len(catalog))}
+	for i := range catalog {
+		d := &catalog[i]
+		digest, err := sdkaction.DescriptorDigest(*d)
 		if err != nil {
-			return nil, fmt.Errorf("tool %q: %w", tool.Name, err)
+			return nil, fmt.Errorf("tool %q: %w", d.ID, err)
 		}
-		m.inputs[tool.Name] = input
-		if output != nil {
-			m.outputs[tool.Name] = output
+		input, err := sdkaction.CompileSchema(*d.ParamsSchema)
+		if err != nil {
+			return nil, fmt.Errorf("tool %q parameters: %w", d.ID, err)
 		}
-		m.tools[tool.Name] = *tool
-		m.order = append(m.order, tool.Name)
+		var output *sdkaction.Validator
+		if d.OutputSchema != nil {
+			output, err = sdkaction.CompileSchema(*d.OutputSchema)
+			if err != nil {
+				return nil, fmt.Errorf("tool %q output: %w", d.ID, err)
+			}
+		}
+		*d = d.Clone()
+		m.tools[d.ID] = registeredTool{
+			descriptor: d,
+			handler:    opts.Tools[i].Handler,
+			digest:     digest,
+			input:      input,
+			output:     output,
+		}
 	}
 	return m, nil
 }
@@ -81,76 +101,154 @@ func (m *Manager) BindConnectionContextProvider(provider resourcev2.ConnectionCo
 // BindHostConnections shares the process callback binding.
 func (m *Manager) BindHostConnections(binding *hostconnections.Binding) { m.hostConnections = binding }
 
-// ValidateDescriptor validates tool metadata without requiring a handler. It uses
-// the same bounded schema profile as registration, does not mutate the descriptor,
-// and performs no tool execution or native connection work. Returned diagnostics
-// are for local use, not model-facing presentation.
-func ValidateDescriptor(descriptor Descriptor) error {
-	_, _, err := compileDescriptor(descriptor)
-	return err
+// ValidateDescriptor validates a shared action descriptor for the unary tools lane.
+func ValidateDescriptor(descriptor sdkaction.Descriptor) error {
+	budget := newToolCatalogBudget()
+	return admitToolDescriptor(&descriptor, &budget)
 }
 
-func compileDescriptor(descriptor Descriptor) (*compiledSchema, *compiledSchema, error) {
-	if !toolNamePattern.MatchString(descriptor.Name) {
-		return nil, nil, errors.New("name must match ^[a-z0-9_]{1,64}$")
+func admitToolDescriptor(descriptor *sdkaction.Descriptor, budget *toolCatalogBudget) error {
+	if err := validateToolLane(descriptor); err != nil {
+		return err
+	}
+	size, err := sdkaction.DescriptorJSONSize(*descriptor)
+	if err != nil {
+		return err
+	}
+	return budget.add(size)
+}
+
+func validateToolLane(descriptor *sdkaction.Descriptor) error {
+	if !toolIDPattern.MatchString(descriptor.ID) {
+		return errors.New("tool ID must match ^[a-z0-9_]{1,64}$")
 	}
 	switch descriptor.Scope {
-	case ScopePlugin, ScopeConnection:
+	case sdkaction.ScopePlugin, sdkaction.ScopeConnection:
 	default:
-		return nil, nil, fmt.Errorf("scope must be %q or %q", ScopePlugin, ScopeConnection)
+		return fmt.Errorf("tool scope must be %q or %q", sdkaction.ScopePlugin, sdkaction.ScopeConnection)
 	}
-	if descriptor.ConnectionOwner != "" && descriptor.Scope != ScopeConnection {
-		return nil, nil, errors.New("connection owner requires connection scope")
+	if descriptor.Streaming || descriptor.Effect == sdkaction.EffectOpenUI {
+		return errors.New("tools must be unary executable actions")
 	}
-	input, err := compileSchema(descriptor.InputSchema)
-	if err != nil {
-		return nil, nil, fmt.Errorf("input schema: %w", err)
+	if descriptor.ParamsSchema == nil {
+		return errors.New("tool parameters require an explicit schema")
 	}
-	var output *compiledSchema
-	if len(descriptor.OutputSchema) != 0 {
-		output, err = compileSchema(descriptor.OutputSchema)
-		if err != nil {
-			return nil, nil, fmt.Errorf("output schema: %w", err)
-		}
-	}
-	return input, output, nil
+	return nil
 }
 
-// ListTools returns the descriptors in registration order.
-func (m *Manager) ListTools(_ *types.PluginContext) ([]Descriptor, error) {
-	out := make([]Descriptor, 0, len(m.order))
-	for _, name := range m.order {
-		out = append(out, m.tools[name].Descriptor)
+func validateToolCatalogCount(count int) error {
+	if count > toolspb.MaxCatalogDescriptors {
+		return fmt.Errorf("tool catalog count: %w", sdkaction.ErrLimit)
+	}
+	return nil
+}
+
+type toolCatalogAdmission struct {
+	budget toolCatalogBudget
+	seen   map[string]struct{}
+}
+
+// The caller must check the count before allocating admission state.
+func newToolCatalogAdmission(count int) toolCatalogAdmission {
+	return toolCatalogAdmission{budget: newToolCatalogBudget(), seen: make(map[string]struct{}, count)}
+}
+
+func (a *toolCatalogAdmission) admit(d *sdkaction.Descriptor) error {
+	if err := admitToolDescriptor(d, &a.budget); err != nil {
+		return fmt.Errorf("tool %q: %w", d.ID, err)
+	}
+	if _, found := a.seen[d.ID]; found {
+		return fmt.Errorf("tool %q: duplicate ID", d.ID)
+	}
+	a.seen[d.ID] = struct{}{}
+	return nil
+}
+
+// ValidateCatalog admits unique unary tool descriptors within the tools wire limits.
+func ValidateCatalog(catalog []sdkaction.Descriptor) error {
+	if err := validateToolCatalogCount(len(catalog)); err != nil {
+		return err
+	}
+	admission := newToolCatalogAdmission(len(catalog))
+	for i := range catalog {
+		if err := admission.admit(&catalog[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ListTools returns independent copies of descriptors in registration order.
+func (m *Manager) ListTools(_ *types.PluginContext) ([]sdkaction.Descriptor, error) {
+	out := make([]sdkaction.Descriptor, len(m.catalog))
+	for i := range m.catalog {
+		out[i] = m.catalog[i].Clone()
 	}
 	return out, nil
 }
 
-// CallTool dispatches the call to the named tool's handler.
+func findToolDescriptor(descriptors []sdkaction.Descriptor, id string) (*sdkaction.Descriptor, error) {
+	for i := range descriptors {
+		if descriptors[i].ID == id {
+			return &descriptors[i], nil
+		}
+	}
+	return nil, ErrToolNotFound
+}
+
+func validateToolCall(descriptor *sdkaction.Descriptor, digest string, input CallInput, validator *sdkaction.Validator) error {
+	if input.ExpectedDescriptorDigest != digest {
+		return resourcev2.NewError("RESET_REQUIRED", "Tool descriptor changed.")
+	}
+	// Agent-only tools honor exclusions; eligibility never grants authority.
+	if !descriptor.AgentEligible() {
+		return resourcev2.NewError(ErrorPermissionDenied, "Tool is not available to agents.")
+	}
+	var err error
+	if validator != nil {
+		err = validator.ValidateJSON(input.Arguments)
+	} else {
+		err = sdkaction.ValidateJSONValue(*descriptor.ParamsSchema, input.Arguments)
+	}
+	if err != nil {
+		return resourcev2.NewError("INVALID_REQUEST", "Tool arguments do not match the declared schema.")
+	}
+	return nil
+}
+
+func validateToolRoute(scope sdkaction.Scope, ctx *types.PluginContext, route *resourcev2.AccessRoute) error {
+	if scope == sdkaction.ScopePlugin {
+		if route != nil || (ctx != nil && ctx.Connection != nil) {
+			return resourcev2.NewError("INVALID_REQUEST", "Plugin-scoped tools require no route or selected connection.")
+		}
+		return nil
+	}
+	if route == nil || route.Connection == "" {
+		return ErrConnectionRequired
+	}
+	if ctx != nil && ctx.Connection != nil && ctx.Connection.ID != route.Connection {
+		return resourcev2.NewError("INVALID_REQUEST", "Tool route conflicts with selected connection.")
+	}
+	return nil
+}
+
+// CallTool dispatches only against the registered descriptor named and pinned by the call.
 func (m *Manager) CallTool(ctx *types.PluginContext, input CallInput) (*Result, error) {
 	tool, ok := m.tools[input.Name]
 	if !ok {
-		return nil, fmt.Errorf("%w: %s", ErrToolNotFound, input.Name)
+		return nil, ErrToolNotFound
 	}
-	if err := validateJSON(m.inputs[input.Name], input.Arguments); err != nil {
-		return nil, resourcev2.NewError("INVALID_REQUEST", "Tool arguments do not match the declared schema.")
+	if err := validateToolCall(tool.descriptor, tool.digest, input, tool.input); err != nil {
+		return nil, err
 	}
-	if tool.Scope == ScopePlugin {
-		if input.Route != nil || (ctx != nil && ctx.Connection != nil) {
-			return nil, resourcev2.NewError(
-				"INVALID_REQUEST",
-				"Plugin-scoped tools require no route or selected connection.",
-			)
-		}
-		return m.finish(tool, tool.Handler, ctx, input.Arguments)
+	if err := validateToolRoute(tool.descriptor.Scope, ctx, input.Route); err != nil {
+		return nil, err
 	}
-	if input.Route == nil || input.Route.Connection == "" {
-		return nil, fmt.Errorf("%w: %s", ErrConnectionRequired, input.Name)
+	if tool.descriptor.Scope == sdkaction.ScopePlugin {
+		return tool.finish(ctx, input.Arguments)
 	}
 	if _, err := resourcev2.ToProtoAccessRoute(*input.Route); err != nil {
 		return nil, err
-	}
-	if ctx != nil && ctx.Connection != nil && ctx.Connection.ID != input.Route.Connection {
-		return nil, resourcev2.NewError("INVALID_REQUEST", "Tool route conflicts with selected connection.")
 	}
 	// Metadata supplies only a selector. The lease replaces all caller profile data.
 	selected := types.PluginContext{}
@@ -158,19 +256,19 @@ func (m *Manager) CallTool(ctx *types.PluginContext, input CallInput) (*Result, 
 		selected = *ctx
 	}
 	selected.Connection = &types.Connection{ID: input.Route.Connection}
-	if tool.ConnectionOwner != "" {
-		bound, err := m.hostConnections.Context(selected.Context, tool.ConnectionOwner, *input.Route, input.DelegationToken)
+	if tool.descriptor.ConnectionOwner != "" {
+		bound, err := m.hostConnections.Context(selected.Context, tool.descriptor.ConnectionOwner, *input.Route, input.DelegationToken)
 		if err != nil {
 			return nil, err
 		}
 		selected.Context = bound
-		return m.finish(tool, tool.Handler, &selected, input.Arguments)
+		return tool.finish(&selected, input.Arguments)
 	}
 	var result *Result
 	err := resourcev2.WithUtilityConnection(&selected, m.connectionProvider, nil, input.Route,
 		func(bound *types.PluginContext) error {
 			var err error
-			result, err = m.finish(tool, tool.Handler, bound, input.Arguments)
+			result, err = tool.finish(bound, input.Arguments)
 			return err
 		})
 	if err != nil {
@@ -179,8 +277,8 @@ func (m *Manager) CallTool(ctx *types.PluginContext, input CallInput) (*Result, 
 	return result, nil
 }
 
-func (m *Manager) finish(tool Tool, handler Handler, ctx *types.PluginContext, arguments []byte) (*Result, error) {
-	result, err := handler(ctx, arguments)
+func (tool registeredTool) finish(ctx *types.PluginContext, arguments []byte) (*Result, error) {
+	result, err := tool.handler(ctx, arguments)
 	var classified *resourcev2.ResourceOperationError
 	if errors.As(err, &classified) && classified != nil {
 		switch classified.Code {
@@ -216,21 +314,35 @@ func (m *Manager) finish(tool Tool, handler Handler, ctx *types.PluginContext, a
 		}
 		return safeFailure(&Result{ErrorCode: code}), nil
 	}
-	return finishResult(result, m.outputs[tool.Name]), nil
+	if tool.output != nil {
+		return finishResult(result, tool.output.ValidateJSON), nil
+	}
+	return finishResult(result, nil), nil
+}
+
+func finishDeclaredResult(result *Result, output *sdkaction.Schema) *Result {
+	if output == nil {
+		return finishResult(result, nil)
+	}
+	return finishResult(result, func(raw []byte) error {
+		return sdkaction.ValidateJSONValue(*output, raw)
+	})
 }
 
 // finishResult projects tool execution and output failures into successful RPC
 // results. Invalid output never crosses the tool boundary.
-func finishResult(result *Result, output *compiledSchema) *Result {
+func finishResult(result *Result, validate func([]byte) error) *Result {
 	if result == nil || result.IsError {
 		return safeFailure(result)
 	}
-	if output != nil {
-		if err := validateJSON(output, result.StructuredContent); err != nil {
+	raw := result.StructuredContent
+	if validate != nil {
+		if err := validate(raw); err != nil {
 			return safeFailure(nil)
 		}
-	} else if len(result.StructuredContent) != 0 {
-		if _, err := decodeObject(result.StructuredContent); err != nil {
+	} else if len(raw) != 0 {
+		// Without a declaration, enforce the JSON object wire contract, not a schema.
+		if sdkaction.ValidateJSON(raw) != nil || !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
 			return safeFailure(nil)
 		}
 	}

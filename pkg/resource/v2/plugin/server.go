@@ -8,6 +8,7 @@ import (
 	goplugin "github.com/hashicorp/go-plugin"
 	"google.golang.org/grpc"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
@@ -267,7 +268,7 @@ func finiteServerOperation[P, I, O any](
 	if err != nil {
 		return nil, err
 	}
-	var actionDescriptor *resourcev2.ActionDescriptor
+	var actionDescriptor *sdkaction.Descriptor
 	var op *operation
 	dispatchCtx := ctx
 	if action, ok := any(in).(resourcev2.ActionRequest); ok {

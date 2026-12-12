@@ -1,24 +1,47 @@
-package resourcev2
+package action_test
 
 import (
 	"encoding/json"
+	"errors"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
-// Match the synthetic restart fixture used by the other action baseline probes.
-func actionBaselineCatalog(count int, tooDeep bool) []ActionDescriptor {
-	restart := ActionDescriptor{
-		ID:    "restart",
-		Label: "Restart",
-		Scope: ActionScopeInstance,
-		ParamsSchema: &Schema{
-			Properties: map[string]SchemaProperty{"reason": {Type: SchemaString}},
+func BenchmarkValidate(b *testing.B) {
+	d := richDescriptor()
+	b.SetBytes(int64(benchmarkDescriptorBytes(b, []action.Descriptor{d})))
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := action.Validate(d); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkDescriptorDigest(b *testing.B) {
+	d := richDescriptor()
+	b.SetBytes(int64(benchmarkDescriptorBytes(b, []action.Descriptor{d})))
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := action.DescriptorDigest(d); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// Match the P0 synthetic restart fixture, with the newly required explicit effect.
+func baselineActionCatalog(count int, tooDeep bool) []action.Descriptor {
+	restart := action.Descriptor{
+		ID: "restart", Label: "Restart", Scope: action.ScopeInstance, Effect: action.EffectWrite,
+		ParamsSchema: &action.Schema{
+			Properties: map[string]action.SchemaProperty{"reason": {Type: action.SchemaString}},
 			Required:   []string{"reason"},
 		},
 	}
-	catalog := make([]ActionDescriptor, count)
+	catalog := make([]action.Descriptor, count)
 	for i := range catalog {
 		catalog[i] = restart
 		if count > 1 {
@@ -27,19 +50,19 @@ func actionBaselineCatalog(count int, tooDeep bool) []ActionDescriptor {
 	}
 	if tooDeep {
 		schema := restart.ParamsSchema
-		for range MaxValueDepth + 1 {
-			schema = &Schema{Properties: map[string]SchemaProperty{"nested": {
-				Type:       SchemaObject,
+		for range 65 {
+			schema = &action.Schema{Properties: map[string]action.SchemaProperty{"nested": {
+				Type:       action.SchemaObject,
 				Properties: schema.Properties,
 				Required:   schema.Required,
 			}}}
 		}
-		catalog[len(catalog)-1].ParamsSchema = schema
+		catalog[count-1].ParamsSchema = schema
 	}
 	return catalog
 }
 
-func actionBaselineDescriptorBytes(b *testing.B, catalog []ActionDescriptor) int {
+func benchmarkDescriptorBytes(b *testing.B, catalog []action.Descriptor) int {
 	b.Helper()
 	var size int
 	for _, descriptor := range catalog {
@@ -54,7 +77,7 @@ func actionBaselineDescriptorBytes(b *testing.B, catalog []ActionDescriptor) int
 
 func requireActionBaselineDepthRejection(b *testing.B, err error) {
 	b.Helper()
-	if ErrorCode(err) != "RESOURCE_LIMIT" || !strings.Contains(err.Error(), "action schema depth limit") {
+	if !errors.Is(err, action.ErrLimit) || !strings.Contains(err.Error(), "depth") {
 		b.Fatalf("want schema depth rejection, got %v", err)
 	}
 }
@@ -70,16 +93,16 @@ func BenchmarkActionBaselineCatalogValidation(b *testing.B) {
 		{"Catalog500RejectLastDepth", 500, true},
 	} {
 		b.Run(fixture.name, func(b *testing.B) {
-			catalog := actionBaselineCatalog(fixture.count, fixture.tooDeep)
+			catalog := baselineActionCatalog(fixture.count, fixture.tooDeep)
 			var size int
 			if fixture.tooDeep {
-				requireActionBaselineDepthRejection(b, ValidateActionCatalog(catalog))
+				requireActionBaselineDepthRejection(b, action.ValidateCatalog(catalog))
 			} else {
-				size = actionBaselineDescriptorBytes(b, catalog)
+				size = benchmarkDescriptorBytes(b, catalog)
 			}
 			b.ReportAllocs()
 			for b.Loop() {
-				if err := ValidateActionCatalog(catalog); (err != nil) != fixture.tooDeep {
+				if err := action.ValidateCatalog(catalog); (err != nil) != fixture.tooDeep {
 					b.Fatalf("unexpected catalog validation result: %v", err)
 				}
 			}
@@ -102,21 +125,21 @@ func BenchmarkActionBaselineDescriptorDigest(b *testing.B) {
 		{"RejectDepth", 1, true},
 	} {
 		b.Run(fixture.name, func(b *testing.B) {
-			catalog := actionBaselineCatalog(fixture.count, fixture.tooDeep)
+			catalog := baselineActionCatalog(fixture.count, fixture.tooDeep)
 			var size int
 			if fixture.tooDeep {
-				digest, err := ActionDescriptorDigest(catalog[0])
+				digest, err := action.DescriptorDigest(catalog[0])
 				requireActionBaselineDepthRejection(b, err)
 				if digest != "" {
 					b.Fatalf("rejected descriptor produced a digest: %q", digest)
 				}
 			} else {
-				size = actionBaselineDescriptorBytes(b, catalog)
+				size = benchmarkDescriptorBytes(b, catalog)
 			}
 			b.ReportAllocs()
 			for b.Loop() {
 				for _, descriptor := range catalog {
-					if _, err := ActionDescriptorDigest(descriptor); (err != nil) != fixture.tooDeep {
+					if _, err := action.DescriptorDigest(descriptor); (err != nil) != fixture.tooDeep {
 						b.Fatalf("unexpected digest result for %s: %v", descriptor.ID, err)
 					}
 				}
