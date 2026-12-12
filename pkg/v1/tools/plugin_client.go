@@ -54,13 +54,14 @@ func (p *PluginClient) ListTools(ctx *types.PluginContext) ([]sdkaction.Descript
 		return nil, toolCatalogStatus(err)
 	}
 	out := make([]sdkaction.Descriptor, len(raw))
+	admission := newToolCatalogAdmission(len(raw))
 	for i := range raw {
 		if err := json.Unmarshal(raw[i], &out[i]); err != nil {
 			return nil, status.Error(codes.Internal, "Invalid tool descriptor.")
 		}
-	}
-	if err := ValidateCatalog(out); err != nil {
-		return nil, toolCatalogStatus(err)
+		if err := admission.admit(&out[i]); err != nil {
+			return nil, toolCatalogStatus(err)
+		}
 	}
 	return out, nil
 }

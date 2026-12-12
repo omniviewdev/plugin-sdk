@@ -143,22 +143,37 @@ func validateToolCatalogCount(count int) error {
 	return nil
 }
 
+type toolCatalogAdmission struct {
+	budget toolCatalogBudget
+	seen   map[string]struct{}
+}
+
+// The caller must check the count before allocating admission state.
+func newToolCatalogAdmission(count int) toolCatalogAdmission {
+	return toolCatalogAdmission{budget: newToolCatalogBudget(), seen: make(map[string]struct{}, count)}
+}
+
+func (a *toolCatalogAdmission) admit(d *sdkaction.Descriptor) error {
+	if err := admitToolDescriptor(d, &a.budget); err != nil {
+		return fmt.Errorf("tool %q: %w", d.ID, err)
+	}
+	if _, found := a.seen[d.ID]; found {
+		return fmt.Errorf("tool %q: duplicate ID", d.ID)
+	}
+	a.seen[d.ID] = struct{}{}
+	return nil
+}
+
 // ValidateCatalog admits unique unary tool descriptors within the tools wire limits.
 func ValidateCatalog(catalog []sdkaction.Descriptor) error {
 	if err := validateToolCatalogCount(len(catalog)); err != nil {
 		return err
 	}
-	budget := newToolCatalogBudget()
-	seen := make(map[string]struct{}, len(catalog))
+	admission := newToolCatalogAdmission(len(catalog))
 	for i := range catalog {
-		d := &catalog[i]
-		if err := admitToolDescriptor(d, &budget); err != nil {
-			return fmt.Errorf("tool %q: %w", d.ID, err)
+		if err := admission.admit(&catalog[i]); err != nil {
+			return err
 		}
-		if _, found := seen[d.ID]; found {
-			return fmt.Errorf("tool %q: duplicate ID", d.ID)
-		}
-		seen[d.ID] = struct{}{}
 	}
 	return nil
 }

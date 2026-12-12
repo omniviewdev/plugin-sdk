@@ -267,6 +267,18 @@ func TestClientChecksCanonicalCatalogSizeAfterDecoding(t *testing.T) {
 	require.Nil(t, result)
 }
 
+func TestClientRejectsDuplicateBeforeDecodingLaterDescriptors(t *testing.T) {
+	descriptor := wireToolDescriptor("duplicate", sdkaction.EffectRead, `{"type":"object"}`, "")
+	client := &PluginClient{client: &toolsPeer{catalog: &toolspb.ListToolsResponse{
+		ContractVersion: ContractVersion,
+		DescriptorsJson: [][]byte{descriptor, descriptor, []byte(`{`)},
+	}}}
+	result, err := client.ListTools(nil)
+	require.Equal(t, codes.Internal, status.Code(err))
+	require.Equal(t, "Invalid tool catalog.", status.Convert(err).Message())
+	require.Nil(t, result)
+}
+
 func TestClientRefusesOldPeerBeforeDispatch(t *testing.T) {
 	tool := validTool("side_effect", sdkaction.ScopePlugin, sdkaction.EffectWrite)
 	peer := structuredPeer(t, tool.Descriptor, nil)
