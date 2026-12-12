@@ -33,6 +33,7 @@ var baselineFeatures = []resourcev2.Feature{
 var extensionFeatures = []resourcev2.Feature{
 	resourcev2.FeatureScopeValuesWatch, resourcev2.FeatureDerivedFacts, resourcev2.FeatureEnvironmentIdentity,
 	resourcev2.FeatureHistoryDeclarations, resourcev2.FeatureActionCancellation,
+	resourcev2.FeaturePreparedActions,
 }
 
 const (
@@ -136,13 +137,16 @@ func announcesActionCancellation(ctx context.Context) bool {
 	return announcedIn(md.Get(featureExtensionsMetadata), resourcev2.FeatureActionCancellation)
 }
 
-// withActionCancellation adds the trait this server states for every provider: its
-// SDK serves CancelAction and honours operation IDs, deadlines and terminal events
-// whatever the provider implements. f is the provider's own list and is never
-// rewritten. The caller still withholds the trait from a host that did not announce it.
-func withActionCancellation(f resourcev2.FeatureSet) resourcev2.FeatureSet {
-	if !f.Has(resourcev2.FeatureActionCancellation) {
-		f.Traits = append(slices.Clone(f.Traits), resourcev2.FeatureActionCancellation)
+// serverFeatures combines the provider's announced traits with those served
+// by the action transport itself. It never modifies the provider's list.
+func serverFeatures(ctx context.Context, f resourcev2.FeatureSet) resourcev2.FeatureSet {
+	f = withAnnouncedExtensions(ctx, f)
+	md, _ := metadata.FromIncomingContext(ctx)
+	announced := md.Get(featureExtensionsMetadata)
+	for _, trait := range [...]resourcev2.Feature{resourcev2.FeatureActionCancellation, resourcev2.FeaturePreparedActions} {
+		if announcedIn(announced, trait) && !f.Has(trait) {
+			f.Traits = append(f.Traits, trait)
+		}
 	}
 	return f
 }

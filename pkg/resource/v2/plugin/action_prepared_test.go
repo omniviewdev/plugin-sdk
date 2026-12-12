@@ -10,6 +10,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/omniviewdev/plugin-sdk/internal/actionoutcome"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
@@ -20,20 +21,21 @@ type preparedTestEvent = sdkaction.Event[resourcev2.Value, resourcev2.ResourceOp
 type preparedCalls struct{ unary, finite, streams, features int32 }
 type preparedRPCs struct{ unary, finite, streams, features atomic.Int32 }
 
-func (p *preparedRPCs) server() *grpc.Server {
-	return grpc.NewServer(
-		grpc.UnaryInterceptor(func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
-			p.unary.Add(1)
-			if in, ok := req.(*resourcepb.Request); ok {
-				if in.GetFeatures() != nil {
-					p.features.Add(1)
-				}
-				if in.GetAction() != nil {
-					p.finite.Add(1)
-				}
+func (p *preparedRPCs) server(interceptors ...grpc.UnaryServerInterceptor) *grpc.Server {
+	countUnary := func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
+		p.unary.Add(1)
+		if in, ok := req.(*resourcepb.Request); ok {
+			if in.GetFeatures() != nil {
+				p.features.Add(1)
 			}
-			return next(ctx, req)
-		}),
+			if in.GetAction() != nil {
+				p.finite.Add(1)
+			}
+		}
+		return next(ctx, req)
+	}
+	return grpc.NewServer(
+		grpc.ChainUnaryInterceptor(append([]grpc.UnaryServerInterceptor{countUnary}, interceptors...)...),
 		grpc.StreamInterceptor(func(srv any, stream grpc.ServerStream, _ *grpc.StreamServerInfo, next grpc.StreamHandler) error {
 			p.streams.Add(1)
 			return next(srv, stream)
@@ -59,12 +61,13 @@ func onePreparedCall(streaming bool) preparedCalls {
 type preparedActionProvider struct {
 	streamProvider
 
-	descriptor sdkaction.Descriptor
-	started    chan struct{}
-	executions atomic.Int32
-	stale      atomic.Bool
-	changed    atomic.Bool
-	disallowed atomic.Bool
+	descriptor        sdkaction.Descriptor
+	started           chan struct{}
+	retireOnExecution bool
+	executions        atomic.Int32
+	stale             atomic.Bool
+	changed           atomic.Bool
+	disallowed        atomic.Bool
 }
 
 func (p *preparedActionProvider) Catalog(ctx context.Context, in resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
@@ -94,8 +97,15 @@ func preparedValue() resourcev2.Value {
 	}}
 }
 
-func (p *preparedActionProvider) Action(ctx context.Context, _ resourcev2.ActionRequest) (resourcev2.Value, error) {
+func (p *preparedActionProvider) recordExecution() {
 	p.executions.Add(1)
+	if p.retireOnExecution {
+		p.stale.Store(true)
+	}
+}
+
+func (p *preparedActionProvider) Action(ctx context.Context, _ resourcev2.ActionRequest) (resourcev2.Value, error) {
+	p.recordExecution()
 	if p.started != nil {
 		close(p.started)
 		<-ctx.Done()
@@ -105,7 +115,7 @@ func (p *preparedActionProvider) Action(ctx context.Context, _ resourcev2.Action
 }
 
 func (p *preparedActionProvider) StreamAction(ctx context.Context, _ resourcev2.ActionRequest, out chan<- preparedTestEvent) error {
-	p.executions.Add(1)
+	p.recordExecution()
 	if err := emit(ctx, out, readyEvent()); err != nil {
 		return err
 	}
@@ -172,6 +182,9 @@ func discoverPreparedAction(
 		t.Fatalf("discover %s action: %v, %v", d.Scope, actions, err)
 	}
 	in.ExpectedDescriptor = &actions[0]
+	if _, err := c.Features(ctx); err != nil {
+		t.Fatal(err)
+	}
 	in.OperationID = "prepared-test-run"
 	return ctx, in, typ
 }
@@ -241,10 +254,19 @@ func TestPreparedActionsUseOneRPCAndRetainServerFences(t *testing.T) {
 				}
 				calls.assertCalls(t, onePreparedCall(streaming))
 
+				if scope == sdkaction.ScopeConnection || scope == sdkaction.ScopePlugin {
+					stray := resourcev2.ResourceType{DefaultRepresentation: "undeclared"}
+					got := runPreparedAction(ctx, c, in, stray, streaming)
+					if resourcev2.ErrorCode(got.err) != "INVALID_REQUEST" {
+						t.Fatalf("nonzero type evidence for %s action: %v", scope, got.err)
+					}
+					calls.assertCalls(t, preparedCalls{})
+				}
+
 				assertServerRefused := func(reason, code string) {
 					t.Helper()
 					result := runPreparedAction(ctx, c, in, typ, streaming)
-					if resourcev2.ErrorCode(result.err) != code || len(result.events) != 0 {
+					if resourcev2.ErrorCode(result.err) != code || len(result.events) != 0 || actionoutcome.IsUnknown(result.err) {
 						t.Fatalf("%s: got %v, events %v; want %s before readiness", reason, result.err, eventTypes(result.events), code)
 					}
 					calls.assertCalls(t, onePreparedCall(streaming))
@@ -409,6 +431,14 @@ type uncheckedPreparedUnaryServer struct {
 }
 
 func (s *uncheckedPreparedUnaryServer) Call(_ context.Context, in *resourcepb.Request) (*resourcepb.Response, error) {
+	if in.GetFeatures() != nil {
+		return &resourcepb.Response{
+			Version: resourcev2.WireVersion,
+			Result: &resourcepb.Response_Features{Features: &resourcepb.FeatureSet{
+				Traits: []string{string(resourcev2.FeaturePreparedActions)},
+			}},
+		}, nil
+	}
 	if in.GetAction() == nil {
 		return nil, status.Error(codes.Unimplemented, "unexpected discovery")
 	}
@@ -432,8 +462,12 @@ func TestPreparedActionsValidateUntrustedResults(t *testing.T) {
 		in.ExpectedDescriptor = &d
 		ctx, cancel := context.WithTimeout(t.Context(), scopeWatchGuard)
 		defer cancel()
+		if _, err := c.Features(ctx); err != nil {
+			t.Fatal(err)
+		}
+		calls.assertCalls(t, preparedCalls{unary: 1, features: 1})
 		out, err := c.ActionPrepared(ctx, in, resourcev2.ResourceType{})
-		if resourcev2.ErrorCode(err) != "INVALID_REQUEST" || out.Kind != "" {
+		if resourcev2.ErrorCode(err) != "INVALID_REQUEST" || out.Kind != "" || !actionoutcome.IsUnknown(err) {
 			t.Fatalf("unary output = %+v, err = %v; want rejected output", out, err)
 		}
 		calls.assertCalls(t, onePreparedCall(false))
@@ -459,6 +493,7 @@ func TestPreparedActionsValidateUntrustedResults(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var calls preparedRPCs
 			s := calls.server()
+			resourcepb.RegisterResourceProviderServer(s, &uncheckedPreparedUnaryServer{})
 			resourcepb.RegisterResourceAncillaryServer(s, &wireActionServer{events: tc.sent})
 			c := NewClient(pipe(t, s))
 			d := preparedDescriptor(sdkaction.ScopePlugin, true)
@@ -466,8 +501,13 @@ func TestPreparedActionsValidateUntrustedResults(t *testing.T) {
 			in.ExpectedDescriptor = &d
 			ctx, cancel := context.WithTimeout(t.Context(), scopeWatchGuard)
 			defer cancel()
+			if _, err := c.Features(ctx); err != nil {
+				t.Fatal(err)
+			}
+			calls.assertCalls(t, preparedCalls{unary: 1, features: 1})
 			result := runPreparedAction(ctx, c, in, resourcev2.ResourceType{}, true)
-			if got := eventTypes(result.events); resourcev2.ErrorCode(result.err) != tc.code || !slices.Equal(got, tc.want) {
+			if got := eventTypes(result.events); resourcev2.ErrorCode(result.err) != tc.code || !slices.Equal(got, tc.want) ||
+				actionoutcome.IsUnknown(result.err) != (tc.code != "") {
 				t.Fatalf("stream events = %v, err = %v; want %v, %q", got, result.err, tc.want, tc.code)
 			}
 			calls.assertCalls(t, onePreparedCall(true))

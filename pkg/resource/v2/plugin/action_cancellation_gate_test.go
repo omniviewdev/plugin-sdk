@@ -107,11 +107,11 @@ func TestStreamActionAnnouncesActionCancellation(t *testing.T) {
 // not stating actionCancellation would fail unclearly.
 func TestClientRefusesCancellationOfAPluginThatDoesNotStateIt(t *testing.T) {
 	var ran atomic.Int32
-	// Without the announcement, the SDK does not state actionCancellation.
+	// Keep prepared dispatch available while withholding actionCancellation.
 	strip := func(ctx context.Context) context.Context {
 		md, _ := metadata.FromIncomingContext(ctx)
 		md = md.Copy()
-		md.Delete(featureExtensionsMetadata)
+		md.Set(featureExtensionsMetadata, string(resourcev2.FeaturePreparedActions))
 		return metadata.NewIncomingContext(ctx, md)
 	}
 	c := scriptedPair(t, &scriptedActions{
@@ -130,8 +130,8 @@ func TestClientRefusesCancellationOfAPluginThatDoesNotStateIt(t *testing.T) {
 		}),
 	)
 	features, err := c.Features(t.Context())
-	if err != nil || features.Has(resourcev2.FeatureActionCancellation) {
-		t.Fatalf("the plugin stated %v, %v: the test needs one that does not state actionCancellation", features.Traits, err)
+	if err != nil || features.Has(resourcev2.FeatureActionCancellation) || !features.Has(resourcev2.FeaturePreparedActions) {
+		t.Fatalf("the plugin stated %v, %v: want prepared actions without cancellation", features.Traits, err)
 	}
 	route := actionInput().Route
 	catalog, err := c.Catalog(t.Context(), resourcev2.CatalogRequest{Route: route})

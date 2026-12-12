@@ -306,9 +306,11 @@ After discovery, use `client.ActionPrepared(ctx, request, typ)` for unary action
 
 - Set `request.ExpectedDescriptor` to the unchanged descriptor from `GetActions`. Pass the observed `ResourceType` for instance and type actions, or a zero `ResourceType` for connection and plugin actions.
 - Pin the accepted catalog revision with `WithCatalogRevision` for routed actions. Instance and type actions also accept `WithCatalogRevisionForRoute` for the request's provider and route. Plugin actions need no catalog pin.
-- To send an `OperationID`, negotiate `FeatureActionCancellation` on the same client first. `Catalog` and nonempty `GetActions` warm the feature cache, or call `Features` explicitly during discovery. Prepared dispatch refuses the ID if support is absent or not yet known.
+- Call `Features` on the same client during discovery and confirm it advertises `FeaturePreparedActions`. `GetActions` does not negotiate features. Use cold methods for older peers that do not advertise prepared dispatch. Sending an `OperationID` also requires `FeatureActionCancellation`.
 
-Keep these observations immutable through the call. Prepared streams follow the `StreamAction` readiness and outcome protocol and do not close the caller's channel. The server independently checks the live catalog revision and descriptor before execution. On `RESET_REQUIRED`, rediscover and re-admit the action. Never automatically retry a write. Pins do not grant authority or replace confirmation. These methods use the existing wire protocol.
+Keep these observations immutable through the call. Prepared streams follow the `StreamAction` readiness and outcome protocol and do not close the caller's channel. The server checks the live revision, public descriptor, and exact scoped registration before execution. Pins do not grant authority or replace confirmation. These methods use the existing wire protocol.
+
+Use `errors.As` with `interface{ ActionOutcomeUnknown() bool }` to distinguish an uncertain outcome from a definite refusal. A malformed response may follow a successful native mutation. `RESET_REQUIRED` still invalidates the cached pin when the outcome is unknown. Rediscover and re-admit before a new attempt. Never automatically retry a write.
 
 ### Action scopes, lanes, events and cancellation
 

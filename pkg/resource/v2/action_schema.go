@@ -51,12 +51,34 @@ func ResolveActionDescriptor(
 	request ActionRequest,
 	streaming bool,
 ) (*sdkaction.Descriptor, error) {
+	return resolveActionObservation(ctx, provider, request, streaming, false)
+}
+
+// ResolveAdvertisedActionDescriptor resolves the exact action declaration and,
+// for pinned requests, also requires the same declaration in public discovery.
+// An unpinned request retains the provider's ordinary scoped resolution.
+func ResolveAdvertisedActionDescriptor(
+	ctx context.Context,
+	provider any,
+	request ActionRequest,
+	streaming bool,
+) (*sdkaction.Descriptor, error) {
+	return resolveActionObservation(ctx, provider, request, streaming, true)
+}
+
+func resolveActionObservation(
+	ctx context.Context,
+	provider any,
+	request ActionRequest,
+	streaming, requireAdvertisement bool,
+) (*sdkaction.Descriptor, error) {
 	if err := ValidateActionRequest(request); err != nil {
 		return nil, admissionRejected(ctx, "resolve_action_descriptor", err)
 	}
-	if resolver, ok := provider.(interface {
+	resolver, scoped := provider.(interface {
 		resolveActionDescriptor(context.Context, ActionRequest, bool) (*sdkaction.Descriptor, error)
-	}); ok {
+	})
+	if scoped && (!requireAdvertisement || request.ExpectedDescriptor == nil) {
 		return resolver.resolveActionDescriptor(ctx, request, streaming)
 	}
 	catalog, ok := provider.(ActionCatalog)
@@ -71,7 +93,11 @@ func ResolveActionDescriptor(
 		}
 		return nil, err
 	}
-	return admissionActionResult(ctx, "resolve_action_descriptor")(selectActionDescriptor(request, descriptors, streaming))
+	descriptor, err := admissionActionResult(ctx, "resolve_action_descriptor")(selectActionDescriptor(request, descriptors, streaming))
+	if err != nil || !scoped {
+		return descriptor, err
+	}
+	return resolver.resolveActionDescriptor(ctx, request, streaming)
 }
 
 // unavailableActionDescriptor is the outcome of a request no descriptor was found

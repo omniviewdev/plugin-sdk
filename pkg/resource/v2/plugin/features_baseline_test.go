@@ -92,16 +92,20 @@ func TestAnOldHostIsToldOnlyWhatItCanReadWhateverThePluginImplements(t *testing.
 				trait, slices.Contains(told, trait), readable)
 		}
 	}
-	if slices.Contains(told, resourcev2.FeatureActionCancellation) {
-		t.Errorf("a host that announced nothing was told %s, which it does not know", resourcev2.FeatureActionCancellation)
+	for _, trait := range []resourcev2.Feature{resourcev2.FeatureActionCancellation, resourcev2.FeaturePreparedActions} {
+		if slices.Contains(told, trait) {
+			t.Errorf("a host that announced nothing was told %s, which it does not know", trait)
+		}
 	}
 
 	got, err := NewClient(conn).Features(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The SDK's server states the trait it serves besides what the plugin implements.
-	want := slices.Sorted(slices.Values(append([]resourcev2.Feature{resourcev2.FeatureActionCancellation}, detected.Traits...)))
+	// The SDK's server states the traits it serves besides what the plugin implements.
+	want := slices.Sorted(slices.Values(append([]resourcev2.Feature{
+		resourcev2.FeatureActionCancellation, resourcev2.FeaturePreparedActions,
+	}, detected.Traits...)))
 	if !slices.Equal(slices.Sorted(slices.Values(got.Traits)), want) {
 		t.Fatalf("the SDK's own client was told %v, want everything the plugin implements and states: %v", got.Traits, want)
 	}

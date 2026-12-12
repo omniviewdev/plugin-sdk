@@ -3,6 +3,7 @@ package resourcev2
 import (
 	"context"
 
+	"github.com/omniviewdev/plugin-sdk/internal/actionoutcome"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
@@ -193,13 +194,18 @@ func (c *Controller[T]) Action(ctx context.Context, request ActionRequest) (valu
 	}
 	defer run.done()
 	value, err = r.Action(run.ctx, run.client, request)
-	if err == nil {
-		err = c.fenceAction(run.ctx, request)
+	if err != nil {
+		return value, err
 	}
-	if err == nil {
-		err = ValidateResolvedActionOutput(run.descriptor, value)
+	if err = c.fenceAction(run.ctx, request); err != nil {
+		return value, actionoutcome.MarkUnknown(err)
 	}
-	return value, err
+	if err = ValidateResolvedActionOutput(run.descriptor, value); err != nil {
+		return value, actionoutcome.MarkUnknown(&ResourceOperationError{
+			Code: "INTERNAL", Message: "Action returned an invalid result.", Err: err,
+		})
+	}
+	return value, nil
 }
 
 // StreamAction dispatches a streaming action, the twin of Action: the same
@@ -222,11 +228,13 @@ func (c *Controller[T]) StreamAction(
 		return err
 	}
 	defer run.done()
-	err = r.StreamAction(run.ctx, run.client, request, events)
-	if err == nil {
-		err = c.fenceAction(run.ctx, request)
+	if err = r.StreamAction(run.ctx, run.client, request, events); err != nil {
+		return err
 	}
-	return err
+	if err = c.fenceAction(run.ctx, request); err != nil {
+		return actionoutcome.MarkUnknown(err)
+	}
+	return nil
 }
 
 // actionRun is an action request admitted on a lane: the context it runs under,

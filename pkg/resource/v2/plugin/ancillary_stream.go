@@ -10,6 +10,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
 
+	"github.com/omniviewdev/plugin-sdk/internal/actionoutcome"
 	"github.com/omniviewdev/plugin-sdk/internal/obs"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -120,12 +121,14 @@ func streamActionHandler(srv any, stream grpc.ServerStream) (result error) {
 		actionRejected(ctx, span, "fence", fenceErr)
 		return rpcErrorContext(ctx, "stream_action", s.owner.classify(fenceErr))
 	}
-	if _, err = resourcev2.AdmitStreamingAction(ctx, s.owner.impl, in); err != nil {
+	admit := in
+	admit.ExpectedDescriptor = nil // The resolver below checks the actual pin against both declarations.
+	if _, err = resourcev2.AdmitStreamingAction(ctx, s.owner.impl, admit); err != nil {
 		actionRejected(ctx, span, "admission", err)
 		return rpcErrorContext(ctx, "stream_action", err)
 	}
 	span.AddEvent("action.admitted")
-	descriptor, err := resourcev2.ResolveActionDescriptor(ctx, s.owner.impl, in, true)
+	descriptor, err := resourcev2.ResolveAdvertisedActionDescriptor(ctx, s.owner.impl, in, true)
 	if err != nil {
 		actionRejected(ctx, span, "descriptor", err)
 		return rpcErrorContext(ctx, "stream_action", err)
@@ -191,10 +194,10 @@ type actionRelay struct {
 // event, and everything else the protocol does not allow, with INVALID_REQUEST.
 func (a *actionRelay) send(ctx context.Context, v sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
 	if a.terminal {
-		return invalid("action event after terminal event")
+		return actionoutcome.MarkUnknown(invalid("action event after terminal event"))
 	}
 	if err := a.s.sendActionEvent(ctx, a.stream, a.route, &a.ready, a.validators, v); err != nil {
-		return err
+		return actionoutcome.MarkUnknown(err)
 	}
 	if v.Type == sdkaction.EventReady {
 		a.stage = "post_ready"
@@ -218,7 +221,7 @@ func (a *actionRelay) finish(ctx context.Context, producerErr error) error {
 			return a.statusFailure(ctx, producerErr)
 		}
 		actionReadinessViolation(ctx, "completed_without_ready")
-		return rpcError(invalid("action completed without native readiness"))
+		return rpcError(actionoutcome.MarkUnknown(invalid("action completed without native readiness")))
 	}
 	if a.terminal {
 		return nil
@@ -248,6 +251,11 @@ func (a *actionRelay) terminalEvent(ctx context.Context, producerErr error) (eve
 		}, true
 	case a.cause != nil:
 		return event, false
+	case actionoutcome.IsUnknown(producerErr):
+		return sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
+			Type:  sdkaction.EventUnknown,
+			Error: actionFailure(ctx, a.s.owner.classify(producerErr)),
+		}, true
 	}
 	return sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
 		Type:  sdkaction.EventError,
@@ -387,7 +395,7 @@ func (c *Client) streamAction(
 			if errors.Is(receiveErr, io.EOF) {
 				if !ready {
 					actionReadinessViolation(ctx, "completed_without_ready")
-					return invalid("action completed without native readiness")
+					return actionoutcome.MarkUnknown(invalid("action completed without native readiness"))
 				}
 				return nil
 			}
@@ -429,14 +437,14 @@ func receiveActionEvent(
 		return zero, domainError(err)
 	}
 	if e.err != nil {
-		return zero, e.err
+		return zero, actionoutcome.MarkUnknown(e.err)
 	}
 	v, err := decodeActionEvent(p, ready)
 	if err != nil {
-		return zero, err
+		return zero, actionoutcome.MarkUnknown(err)
 	}
 	if err = validators.validateData(v); err != nil {
-		return zero, err
+		return zero, actionoutcome.MarkUnknown(err)
 	}
 	return v, nil
 }

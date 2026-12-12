@@ -2,7 +2,9 @@ package plugin
 
 import (
 	"context"
+	"reflect"
 
+	"github.com/omniviewdev/plugin-sdk/internal/actionoutcome"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
@@ -17,9 +19,11 @@ func (c *Client) Action(ctx context.Context, in resourcev2.ActionRequest) (resou
 // caller's admitted type and catalog revision, without client discovery. Pass
 // the observed typ for an instance or type action, and a zero ResourceType for
 // connection or plugin scope. Pin the routed catalog revision in ctx; use a
-// default revision for connection scope. Plugin scope needs no revision. An
-// operation ID requires FeatureActionCancellation already negotiated on c.
-// The server independently checks the current catalog and descriptor.
+// default revision for connection scope. Plugin scope needs no revision.
+// Negotiate FeaturePreparedActions on c before dispatch. An operation ID also
+// requires FeatureActionCancellation. The server independently checks the
+// current catalog and descriptor. Errors that cannot establish the native
+// outcome expose ActionOutcomeUnknown() bool through errors.As.
 func (c *Client) ActionPrepared(
 	ctx context.Context, in resourcev2.ActionRequest, typ resourcev2.ResourceType,
 ) (resourcev2.Value, error) {
@@ -54,10 +58,10 @@ func (c *Client) callAction(
 	}
 	value, err := decodeValueResponse(out)
 	if err != nil {
-		return resourcev2.Value{}, err
+		return resourcev2.Value{}, actionoutcome.MarkUnknown(err)
 	}
 	if err = resourcev2.ValidateResolvedActionOutput(descriptor, value); err != nil {
-		return resourcev2.Value{}, err
+		return resourcev2.Value{}, actionoutcome.MarkUnknown(err)
 	}
 	return value, nil
 }
@@ -77,28 +81,16 @@ func (c *Client) admitActionInput(
 		if err := validatePreparedAction(ctx, in, typ, streaming); err != nil {
 			return nil, nil, err
 		}
-		if in.OperationID != "" {
-			features := c.features.Load()
-			if features == nil {
-				return nil, nil, unsupported("negotiate features before preparing an action with an operation ID")
-			}
-			if !features.Has(resourcev2.FeatureActionCancellation) {
-				return nil, nil, unsupported("action cancellation unsupported")
-			}
+		features := c.features.Load()
+		if features == nil || !features.Has(resourcev2.FeaturePreparedActions) {
+			return nil, nil, unsupported("prepared actions were not negotiated")
+		}
+		if in.OperationID != "" && !features.Has(resourcev2.FeatureActionCancellation) {
+			return nil, nil, unsupported("action cancellation unsupported")
 		}
 	}
 	p, err := resourcev2.ToProtoActionRequest(in)
 	return p, descriptor, err
-}
-
-// coldActionProvider omits preparatory feature warmup during cold admission.
-// A cold plugin action without an operation ID has no feature dependency.
-type coldActionProvider struct{ *Client }
-
-func (p coldActionProvider) GetActions(
-	ctx context.Context, route resourcev2.AccessRoute, key string,
-) ([]sdkaction.Descriptor, error) {
-	return p.getActions(ctx, route, key)
 }
 
 func (c *Client) admitColdAction(
@@ -109,17 +101,16 @@ func (c *Client) admitColdAction(
 			return nil, err
 		}
 	}
-	provider := coldActionProvider{c}
 	var err error
 	if streaming {
-		_, err = resourcev2.AdmitStreamingAction(ctx, provider, in)
+		_, err = resourcev2.AdmitStreamingAction(ctx, c, in)
 	} else {
-		_, err = resourcev2.AdmitOperation(ctx, provider, in)
+		_, err = resourcev2.AdmitOperation(ctx, c, in)
 	}
 	if err != nil || in.ExpectedDescriptor == nil {
 		return nil, err
 	}
-	return resourcev2.ResolveActionDescriptor(ctx, provider, in, streaming)
+	return resourcev2.ResolveActionDescriptor(ctx, c, in, streaming)
 }
 
 func validatePreparedAction(
@@ -143,7 +134,7 @@ func validatePreparedAction(
 	case sdkaction.ScopeType:
 		provider = in.TypeTarget.Provider
 	default:
-		if typ.Type != "" {
+		if !reflect.ValueOf(typ).Elem().IsZero() {
 			return invalid("prepared connection or plugin action has a resource type")
 		}
 		if err := resourcev2.ValidateActionRequest(in); err != nil {

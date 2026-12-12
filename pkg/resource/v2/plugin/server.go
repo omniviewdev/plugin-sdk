@@ -8,7 +8,7 @@ import (
 	goplugin "github.com/hashicorp/go-plugin"
 	"google.golang.org/grpc"
 
-	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/internal/actionoutcome"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
@@ -138,8 +138,7 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 	case *resourcepb.Request_Get,
 		*resourcepb.Request_Enumerate,
 		*resourcepb.Request_NativeQuery,
-		*resourcepb.Request_Mutate,
-		*resourcepb.Request_Action:
+		*resourcepb.Request_Mutate:
 		if fenceErr := s.checkFiniteRoute(ctx, r); fenceErr != nil {
 			return nil, rpcErrorContext(ctx, "call", s.classify(fenceErr))
 		}
@@ -160,6 +159,9 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 		withoutHistoryDeclarations(out)
 	}
 	if err = responseError(out, nil); err != nil {
+		if r.GetAction() != nil {
+			err = invalidActionResponse(err)
+		}
 		return nil, rpcError(err)
 	}
 	return out, nil
@@ -181,7 +183,7 @@ func (s *server) classify(err error) (out error) {
 	}
 	if c, ok := s.impl.(resourcev2.ErrorClassifier); ok {
 		if classified := c.ClassifyError(err); classified != nil {
-			return classified
+			return actionoutcome.PreserveUnknown(err, classified)
 		}
 	}
 	return err
@@ -220,7 +222,7 @@ func (s *server) dispatchFeatures(ctx context.Context) (*resourcepb.Response, er
 	if err != nil {
 		return nil, err
 	}
-	features = withAnnouncedExtensions(ctx, withActionCancellation(features))
+	features = serverFeatures(ctx, features)
 	p := &resourcepb.FeatureSet{Traits: make([]string, len(features.Traits))}
 	for i, trait := range features.Traits {
 		p.Traits[i] = string(trait)
@@ -268,40 +270,12 @@ func finiteServerOperation[P, I, O any](
 	if err != nil {
 		return nil, err
 	}
-	var actionDescriptor *sdkaction.Descriptor
-	var op *operation
-	dispatchCtx := ctx
-	if action, ok := any(in).(resourcev2.ActionRequest); ok {
-		actionDescriptor, err = resourcev2.ResolveActionDescriptor(ctx, s.impl, action, false)
-		if err != nil {
-			return nil, err
-		}
-		// A finite action is an operation too: CancelAction can end it by its ID, and
-		// it ends at the deadline of its descriptor.
-		if op, err = s.operations.start(ctx, action.OperationID, actionDescriptor); err != nil {
-			return nil, err
-		}
-		defer op.end() // Releases the ID when the provider panics; a second call changes nothing.
-		dispatchCtx = op.ctx
-	}
-	value, err := dispatch(dispatchCtx, in)
-	if op != nil {
-		err = finiteActionFailure(op.end(), err)
-	}
+	value, err := dispatch(ctx, in)
 	if err != nil {
 		return nil, err
 	}
 	if value, err = resourcev2.AdmitOperationResult(ctx, in, value, descriptor); err != nil {
 		return nil, err
-	}
-	if _, ok := any(in).(resourcev2.ActionRequest); ok {
-		output, valid := any(value).(resourcev2.Value)
-		if !valid {
-			return nil, invalid("unexpected action output")
-		}
-		if err := resourcev2.ValidateResolvedActionOutput(actionDescriptor, output); err != nil {
-			return nil, err
-		}
 	}
 	return encode(value)
 }
@@ -377,6 +351,43 @@ func (s *server) dispatchAction(ctx context.Context, op *resourcepb.Request_Acti
 	if !ok {
 		return nil, unsupported("Action unsupported")
 	}
-	return finiteServerOperation(ctx, s, op.Action, resourcev2.FromProtoActionRequest,
-		provider.Action, encodeValueResponse)
+	in, err := resourcev2.FromProtoActionRequest(op.Action)
+	if err != nil {
+		return nil, err
+	}
+	admit := in
+	admit.ExpectedDescriptor = nil // The resolver below checks the actual pin against both declarations.
+	if _, err = resourcev2.AdmitOperation(ctx, s.impl, admit); err != nil {
+		return nil, err
+	}
+	descriptor, err := resourcev2.ResolveAdvertisedActionDescriptor(ctx, s.impl, in, false)
+	if err != nil {
+		return nil, err
+	}
+	run, err := s.operations.start(ctx, in.OperationID, descriptor)
+	if err != nil {
+		return nil, err
+	}
+	defer run.end() // Releases the ID when the provider panics.
+	value, err := provider.Action(run.ctx, in)
+	err = finiteActionFailure(run.end(), err)
+	var out *resourcepb.Response
+	if err == nil {
+		if err = resourcev2.ValidateResolvedActionOutput(descriptor, value); err == nil {
+			out, err = encodeValueResponse(value)
+		}
+		if err != nil {
+			err = invalidActionResponse(err)
+		}
+	}
+	if fenceErr := s.checkActionRoute(ctx, op.Action.GetRoute()); fenceErr != nil {
+		return nil, actionoutcome.MarkUnknown(fenceErr)
+	}
+	return out, err
+}
+
+func invalidActionResponse(err error) error {
+	return actionoutcome.MarkUnknown(&resourcev2.ResourceOperationError{
+		Code: "INTERNAL", Message: "Action returned an invalid result.", Err: err,
+	})
 }

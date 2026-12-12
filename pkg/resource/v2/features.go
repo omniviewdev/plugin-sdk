@@ -70,6 +70,10 @@ const (
 	// the plugin, is never told. A host offers Cancel on an action, and sends an
 	// operation ID, only to a plugin that states it.
 	FeatureActionCancellation Feature = "actionCancellation"
+	// FeaturePreparedActions states that the resource transport verifies both
+	// advertised membership and exact scoped admission for pinned actions.
+	// A host may skip client discovery only after its peer states this trait.
+	FeaturePreparedActions Feature = "preparedActions"
 )
 
 // FeatureSet lists ancillary traits available on this provider or transport.
@@ -121,6 +125,7 @@ func ValidateFeatures(f FeatureSet) error {
 			FeatureEnvironmentIdentity,
 			FeatureHistoryDeclarations,
 			FeatureActionCancellation,
+			FeaturePreparedActions,
 			FeatureConnectionMetadata:
 		default:
 			return NewError("UNSUPPORTED", "unknown ancillary feature")

@@ -174,27 +174,11 @@ func (c *Client) ResolveSchema(
 // GetActions returns validated action descriptors of the scope the arguments name:
 // the instance and type actions of a resource type, the connection actions of a route
 // (an empty type), or the plugin's own actions (an empty route and an empty type, which
-// send no route). A type needs a route. Nonempty discovery also negotiates features
-// if needed so prepared actions can use operation IDs without a discovery call.
+// send no route). A type needs a route.
 func (c *Client) GetActions(
 	ctx context.Context,
 	route resourcev2.AccessRoute,
 	key string,
-) ([]sdkaction.Descriptor, error) {
-	actions, err := c.getActions(ctx, route, key)
-	if err != nil {
-		return nil, err
-	}
-	if len(actions) != 0 && c.features.Load() == nil {
-		if _, err = c.negotiateFeatures(ctx); err != nil {
-			return nil, err
-		}
-	}
-	return actions, nil
-}
-
-func (c *Client) getActions(
-	ctx context.Context, route resourcev2.AccessRoute, key string,
 ) ([]sdkaction.Descriptor, error) {
 	var p *resourcepb.AccessRoute
 	if route.Connection != "" || key != "" {

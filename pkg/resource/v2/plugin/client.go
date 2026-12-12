@@ -6,6 +6,7 @@ import (
 
 	"google.golang.org/grpc"
 
+	"github.com/omniviewdev/plugin-sdk/internal/actionoutcome"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -47,11 +48,15 @@ func (c *Client) call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 	); err != nil {
 		return nil, domainError(err)
 	}
-	if e.err != nil {
-		return nil, e.err
+	err = e.err
+	if err == nil && out.Version != resourcev2.WireVersion {
+		err = unsupported("unsupported response wire version")
 	}
-	if out.Version != resourcev2.WireVersion {
-		return nil, unsupported("unsupported response wire version")
+	if err != nil {
+		if r.GetAction() != nil {
+			err = actionoutcome.MarkUnknown(err)
+		}
+		return nil, err
 	}
 	return out, nil
 }

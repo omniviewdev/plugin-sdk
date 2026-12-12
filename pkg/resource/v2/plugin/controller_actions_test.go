@@ -390,7 +390,8 @@ func TestFiniteActionsOfEveryScopeKeepTheirOperationID(t *testing.T) {
 }
 
 // The traits the SDK server states to a host of this SDK: streaming actions and the
-// action catalog come from the controller's configuration, and cancellation is the server's.
+// action catalog come from the controller's configuration. Prepared dispatch
+// and cancellation are supplied by the transport.
 func TestControllerStatesActionTraitsOverGRPC(t *testing.T) {
 	f := newControllerActions(t)
 	features, err := f.client.Features(context.Background())
@@ -398,7 +399,8 @@ func TestControllerStatesActionTraitsOverGRPC(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, trait := range []resourcev2.Feature{
-		resourcev2.FeatureActionCatalog, resourcev2.FeatureStreamingActions, resourcev2.FeatureActionCancellation,
+		resourcev2.FeatureActionCatalog, resourcev2.FeatureStreamingActions,
+		resourcev2.FeatureActionCancellation, resourcev2.FeaturePreparedActions,
 	} {
 		if !features.Has(trait) {
 			t.Fatalf("the controller did not state %s: %v", trait, features.Traits)
