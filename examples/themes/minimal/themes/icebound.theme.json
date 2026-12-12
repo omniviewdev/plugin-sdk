@@ -1,0 +1,35 @@
+{
+  "$schema": "https://omniview.dev/schema/theme/v1.json",
+  "schema": "omniview.theme/v1",
+  "contract": 3,
+  "id": "icebound",
+  "name": "Icebound",
+  "palette": {
+    "mist": "#98A4B0",
+    "slate": "#808A98",
+    "ice": "#56A8F5",
+    "water": "#2AACB8",
+    "sand": "#CF8E6D",
+    "snow": "#BCBEC4"
+  },
+  "variants": [
+    {
+      "id": "dark",
+      "name": "Icebound Dark",
+      "scheme": "dark",
+      "extends": "builtin:void",
+      "colors": {
+        "fg-secondary": "{palette.mist}",
+        "border-control": "{palette.slate}",
+        "syntax-keyword": "{palette.ice}",
+        "syntax-string": "{palette.water}",
+        "syntax-number": "{palette.sand}",
+        "syntax-comment": "{palette.slate}",
+        "syntax-function": "{palette.ice}",
+        "syntax-key": "{palette.snow}",
+        "syntax-type": "{palette.water}",
+        "syntax-annotation": "{palette.sand}"
+      }
+    }
+  ]
+}

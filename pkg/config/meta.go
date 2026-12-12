@@ -1,11 +1,16 @@
 package config
 
 import (
+	"encoding/json"
+	strictJSON "encoding/json/v2"
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"slices"
 
 	"github.com/hashicorp/go-plugin"
+	"github.com/omniviewdev/plugin-sdk/pkg/theme"
 	"gopkg.in/yaml.v3"
 )
 
@@ -37,7 +42,7 @@ type PluginMeta struct {
 	Tags               []string           `json:"tags"                 yaml:"tags"`
 	Dependencies       []string           `json:"dependencies"         yaml:"dependencies"`
 	Capabilities       []string           `json:"capabilities"         yaml:"capabilities"`
-	Theme              PluginTheme        `json:"theme"                yaml:"theme"`
+	Accent             PluginTheme        `json:"accent"               yaml:"accent"`
 	Components         PluginComponents   `json:"components"           yaml:"components"`
 	SchemaVersion      int                `json:"schema_version"       yaml:"schema_version,omitempty"`
 	SDKProtocolVersion int                `json:"sdk_protocol_version" yaml:"sdk_protocol_version,omitempty"`
@@ -46,6 +51,10 @@ type PluginMeta struct {
 	// Visuals lists the declarative visual packs the plugin ships. A plugin may
 	// ship packs and nothing else: no binary and no UI.
 	Visuals *VisualsSpec `json:"visuals,omitempty" yaml:"visuals,omitempty"`
+	// Themes lists declarative appearance theme families, separate from Accent branding.
+	Themes *ThemesSpec `json:"themes,omitempty" yaml:"themes,omitempty"`
+	// Roles declares plugin-owned colors that a window theme can override.
+	Roles []PluginRole `json:"roles,omitempty" yaml:"roles,omitempty"`
 	// StateIsolation is inspectable before launch; only a trusted builder's
 	// attestation may authorize isolated startup, never self-asserted YAML.
 	StateIsolation *StateIsolationProvenance `json:"state_isolation,omitempty" yaml:"state_isolation,omitempty"`
@@ -57,6 +66,43 @@ type VisualsSpec struct {
 	Packs []string `json:"packs,omitempty" yaml:"packs,omitempty"`
 }
 
+// ThemesSpec lists theme family file paths relative to the plugin bundle root.
+type ThemesSpec = theme.ThemesSpec
+
+// PluginRole declares a plugin-owned color that themes can override.
+type PluginRole = theme.PluginRole
+
+func (m *PluginMeta) validateThemeDeclarations() error {
+	hasThemes := slices.Contains(m.Capabilities, theme.Capability)
+	if err := theme.ValidateDeclarations(m.ID, hasThemes, m.Themes, m.Roles); err != nil {
+		return err
+	}
+	if !hasThemes {
+		return nil
+	}
+
+	onlyData := true
+	for i, capability := range m.Capabilities {
+		if slices.Contains(m.Capabilities[:i], capability) {
+			return fmt.Errorf("duplicate capability %q", capability)
+		}
+		switch capability {
+		case theme.Capability, "visuals":
+			continue
+		case "ui":
+		default:
+			if !isBackendCapability(capability) {
+				return fmt.Errorf("unknown capability %q", capability)
+			}
+		}
+		onlyData = false
+	}
+	if onlyData && m.Requires != nil && len(m.Requires.Connections) > 0 {
+		return errors.New("data-only themes cannot declare requires.connections")
+	}
+	return nil
+}
+
 // HasUICapabilities checks if the plugin has UI capabilities.
 func (m *PluginMeta) HasUICapabilities() bool {
 	return slices.Contains(m.Capabilities, "ui")
@@ -64,14 +110,16 @@ func (m *PluginMeta) HasUICapabilities() bool {
 
 // HasBackendCapabilities checks if the plugin has any backend capabilities.
 func (m *PluginMeta) HasBackendCapabilities() bool {
-	caps := []string{"resource", "exec", "networker", "settings", "log", "log.v2", "metric", "tools", "credential"}
+	return slices.ContainsFunc(m.Capabilities, isBackendCapability)
+}
 
-	for _, capability := range m.Capabilities {
-		if slices.Contains(caps, capability) {
-			return true
-		}
+func isBackendCapability(capability string) bool {
+	switch capability {
+	case "resource", "exec", "networker", "settings", "log", "log.v2", "metric", "tools", "credential":
+		return true
+	default:
+		return false
 	}
-	return false
 }
 
 // PluginMaintainer identifies a contact responsible for maintaining the plugin.
@@ -94,7 +142,7 @@ type PluginThemeColors struct {
 	Tertiary  string `json:"tertiary"  yaml:"tertiary"`
 }
 
-// PluginTheme supplies presentation defaults for the plugin's frontend.
+// PluginTheme supplies the plugin's branding colors, not a window theme.
 type PluginTheme struct {
 	Colors PluginThemeColors `json:"colors" yaml:"colors"`
 }
@@ -123,9 +171,123 @@ type PluginResourceComponent struct {
 	ExtensionPoint string              `json:"extension" yaml:"extension"`
 }
 
-// Load decodes one YAML manifest from reader into m, retaining decoder handling of omitted fields.
+const retiredThemeBranding = `plugin manifest key "theme" has been renamed to "accent"`
+
+// UnmarshalYAML checks the shape of theme declarations and rejects retired branding.
+// Use Validate to check declarations against the plugin ID and capabilities.
+func (m *PluginMeta) UnmarshalYAML(node *yaml.Node) error {
+	// yaml.v3 skips null when decoding a typed field. Read the nodes so null
+	// cannot erase a malformed declaration, and YAML merges cannot hide one.
+	var fields struct {
+		Theme        yaml.Node `yaml:"theme"`
+		Themes       yaml.Node `yaml:"themes"`
+		Roles        yaml.Node `yaml:"roles"`
+		Capabilities yaml.Node `yaml:"capabilities"`
+	}
+	if err := node.Decode(&fields); err != nil {
+		return err
+	}
+	if fields.Theme.Kind != 0 {
+		return errors.New(retiredThemeBranding)
+	}
+	if fields.Themes.Kind != 0 {
+		if fields.Themes.Kind != yaml.MappingNode {
+			return errors.New("themes must contain only a families list")
+		}
+		capabilities := &fields.Capabilities
+		if capabilities.Kind == yaml.AliasNode {
+			capabilities = capabilities.Alias
+		}
+		if capabilities.Kind == yaml.SequenceNode {
+			for _, capability := range capabilities.Content {
+				if capability.ShortTag() != "!!str" {
+					return errors.New("capabilities must be a list of strings")
+				}
+			}
+		}
+	}
+	if fields.Roles.Kind != 0 && fields.Roles.Kind != yaml.SequenceNode {
+		return errors.New("roles must be a list")
+	}
+	for _, role := range fields.Roles.Content {
+		if role.ShortTag() == "!!null" {
+			return errors.New("role must be a mapping")
+		}
+	}
+	type plain PluginMeta
+	next := plain(*m)
+	next.Capabilities, next.Themes, next.Roles = nil, nil, nil
+	if err := node.Decode(&next); err != nil {
+		return err
+	}
+	*m = PluginMeta(next)
+	return nil
+}
+
+// UnmarshalJSON checks the shape of theme declarations and rejects retired branding.
+// Use Validate to check declarations against the plugin ID and capabilities.
+func (m *PluginMeta) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		return errors.New("plugin manifest must be an object")
+	}
+	type plain PluginMeta
+	next := plain(*m)
+	next.Capabilities = nil
+	wire := struct {
+		*plain
+		Theme  json.RawMessage              `json:"theme"`
+		Themes themeJSONField[*ThemesSpec]  `json:"themes"`
+		Roles  themeJSONField[[]PluginRole] `json:"roles"`
+	}{plain: &next}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	if wire.Theme != nil {
+		return errors.New(retiredThemeBranding)
+	}
+	next.Themes, next.Roles = wire.Themes.value, wire.Roles.value
+	*m = PluginMeta(next)
+	return nil
+}
+
+type themeJSONField[T any] struct {
+	value T
+}
+
+func (f *themeJSONField[T]) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		return errors.New("theme declarations must not be null")
+	}
+	return strictJSON.Unmarshal(data, &f.value, strictJSON.RejectUnknownMembers(true))
+}
+
+// Load decodes one YAML manifest and checks its theme declarations.
+// Capabilities, themes, and roles must come from the same document.
 func (m *PluginMeta) Load(reader io.Reader) error {
-	return yaml.NewDecoder(reader).Decode(m)
+	decoder := yaml.NewDecoder(reader)
+	var document, extra yaml.Node
+	if err := decoder.Decode(&document); err != nil {
+		return err
+	}
+	err := decoder.Decode(&extra)
+	switch {
+	case err == nil:
+		return errors.New("unexpected second YAML document")
+	case !errors.Is(err, io.EOF):
+		return err
+	}
+	if len(document.Content) != 1 || document.Content[0].Kind != yaml.MappingNode {
+		return errors.New("plugin manifest must be a mapping")
+	}
+	next := *m
+	if err := document.Decode(&next); err != nil {
+		return err
+	}
+	if err := next.validateThemeDeclarations(); err != nil {
+		return err
+	}
+	*m = next
+	return nil
 }
 
 // LoadMarkdown loads a plugin Markdown file from a given path (if it exists)

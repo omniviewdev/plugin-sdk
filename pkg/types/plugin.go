@@ -6,8 +6,6 @@ import (
 	"os"
 	"slices"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
@@ -204,7 +202,7 @@ func decodePluginMetadata(configFile io.ReadCloser) (settings config.PluginMeta,
 		}
 	}()
 
-	if err = yaml.NewDecoder(configFile).Decode(&settings); err != nil {
+	if err = settings.Load(configFile); err != nil {
 		return config.PluginMeta{}, fmt.Errorf("error parsing plugin config file: %w", err)
 	}
 

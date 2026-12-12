@@ -79,6 +79,16 @@ func TestLoadPluginMetadata_ClosesItsFile(t *testing.T) {
 			files:   map[string]string{"plugin.yaml": "id: [unterminated\n"},
 			wantErr: "error parsing plugin config file",
 		},
+		{
+			name:    "undeclared theme capability",
+			files:   map[string]string{"plugin.yaml": "id: fixture\nthemes:\n  families: [themes/arctic.theme.json]\n"},
+			wantErr: "themes declaration requires the themes capability",
+		},
+		{
+			name:    "missing theme families",
+			files:   map[string]string{"plugin.yaml": "id: fixture\ncapabilities: [themes]\n"},
+			wantErr: "themes capability requires non-empty themes.families",
+		},
 		{name: "missing", wantErr: "error loading plugin config file"},
 	}
 	for _, tc := range cases {

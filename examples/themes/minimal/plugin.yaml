@@ -1,0 +1,9 @@
+id: icebound
+name: Icebound
+version: 0.1.0
+description: A small dark theme with a shared palette for editor syntax.
+capabilities:
+  - themes
+themes:
+  families:
+    - themes/icebound.theme.json

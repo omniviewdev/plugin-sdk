@@ -1,0 +1,9 @@
+id: windward
+name: Windward
+version: 0.1.0
+description: Four complete palettes for light, dark, and high-contrast appearance.
+capabilities:
+  - themes
+themes:
+  families:
+    - themes/windward.theme.json

@@ -4,6 +4,8 @@
 
 [Docs home](README.md) → Quickstart → [Resource tasks](resources.md)
 
+To change the window's colors without writing plugin code, use the [theme quickstart](themes.md#quickstart).
+
 ## Goal
 
 Run a plugin provider that reads an immutable JSON note. Then build its real host-facing entrypoint.

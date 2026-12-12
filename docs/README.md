@@ -3,7 +3,7 @@
 Use the Go SDK to expose resources, terminals, logs, metrics, forwarding, and tools from your backend.
 
 > [!IMPORTANT]
-> These guides describe the source contract targeting SDK v0.37.0. Resource RPC wire is `4`; custom tools use contract `3`. The host callback broker and resource-aware utility wire remain independently `2`. Rebuild peers together; this is a coordinated break, not a release announcement or compatibility layer.
+> SDK v0.38.0 adds declarative theme packs. For plugin branding, rename `theme:` to `accent:` and `PluginMeta.Theme` to `PluginMeta.Accent`. The resource RPC wire (`4`), custom tools contract (`3`), host callback broker (`2`), and resource-aware utility wire (`2`) are unchanged from v0.37.0.
 
 ## Start here
 
@@ -11,11 +11,16 @@ Use the Go SDK to expose resources, terminals, logs, metrics, forwarding, and to
 
 Create a read-only notes plugin, run it locally, and see an exact-value resource read succeed. No Kubernetes cluster, credentials, or running host are needed for the local smoke.
 
+**[Build your first theme plugin →](themes.md#quickstart)**
+
+Scaffold, lint, and install a declarative theme. No plugin backend or UI code is needed.
+
 ## Choose your next task
 
 | I want to… | Read |
 | --- | --- |
 | Choose which SDK capabilities my plugin exposes | [Plugin anatomy and capabilities](capabilities.md) |
+| Look up a theme color role and what it changes | [Theme color roles](theme-roles.md) |
 | Add a resource type, point reads, or source pages | [Expose resources](resources.md) |
 | Add a schema-validated, non-resource tool | [Expose a custom tool](tools.md) |
 | Open native clients and handle connection shutdown | [Manage connections](connections.md) |
