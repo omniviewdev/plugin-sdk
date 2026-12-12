@@ -370,7 +370,9 @@ func (s *server) dispatchAction(ctx context.Context, op *resourcepb.Request_Acti
 	}
 	defer run.end() // Releases the ID when the provider panics.
 	value, err := provider.Action(run.ctx, in)
-	err = finiteActionFailure(run.end(), err)
+	if cause := run.end(); err != nil && !actionoutcome.IsUnknown(err) {
+		err = finiteActionFailure(cause, err)
+	}
 	var out *resourcepb.Response
 	if err == nil {
 		if err = resourcev2.ValidateResolvedActionOutput(descriptor, value); err == nil {

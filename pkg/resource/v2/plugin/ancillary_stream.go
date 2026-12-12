@@ -242,6 +242,11 @@ func (a *actionRelay) terminalEvent(ctx context.Context, producerErr error) (eve
 	switch {
 	case producerErr == nil:
 		return sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{Type: sdkaction.EventComplete}, true
+	case actionoutcome.IsUnknown(producerErr):
+		return sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
+			Type:  sdkaction.EventUnknown,
+			Error: actionFailure(ctx, a.s.owner.classify(producerErr)),
+		}, true
 	case errors.Is(a.cause, errCancelRequested):
 		return sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{Type: sdkaction.EventCancelled}, true
 	case errors.Is(a.cause, errDeadline):
@@ -251,11 +256,6 @@ func (a *actionRelay) terminalEvent(ctx context.Context, producerErr error) (eve
 		}, true
 	case a.cause != nil:
 		return event, false
-	case actionoutcome.IsUnknown(producerErr):
-		return sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
-			Type:  sdkaction.EventUnknown,
-			Error: actionFailure(ctx, a.s.owner.classify(producerErr)),
-		}, true
 	}
 	return sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
 		Type:  sdkaction.EventError,
