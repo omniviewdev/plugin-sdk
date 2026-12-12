@@ -31,9 +31,8 @@ func TestActualGRPCFeaturesAreProviderTruth(t *testing.T) {
 			if features.Has(resourcev2.FeatureConnections) {
 				t.Fatal("unimplemented connection lifecycle advertised")
 			}
-			// Besides what the provider implements, the SDK's server states the trait it serves
-			// for every provider: CancelAction, operation IDs, deadlines and terminal events.
-			want := append([]resourcev2.Feature{resourcev2.FeatureActionCancellation}, tc.want...)
+			// The SDK's server also states the action transport traits it serves.
+			want := append([]resourcev2.Feature{resourcev2.FeatureActionCancellation, resourcev2.FeaturePreparedActions}, tc.want...)
 			if len(features.Traits) != len(want) {
 				t.Fatalf("traits %v want %v", features.Traits, want)
 			}

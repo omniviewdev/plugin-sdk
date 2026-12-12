@@ -300,6 +300,18 @@ Action discovery preserves nil (unknown metadata) versus a nonnil empty list (ex
 
 Disjoint scoped registrations may reuse an action ID with identical descriptors; route/type discovery emits it once. If descriptors for that ID differ, unscoped discovery omits that ID rather than advertising a wider schema. Request admission still resolves the exact scoped controller registration and validates its descriptor.
 
+### Prepared gRPC action dispatch
+
+After discovery, use `client.ActionPrepared(ctx, request, typ)` for unary actions or `client.StreamActionPrepared(ctx, request, typ, events)` for streaming actions. A valid dispatch issues one action RPC without client-side discovery. `Action` and `StreamAction` still perform cold admission.
+
+- Set `request.ExpectedDescriptor` to the unchanged descriptor from `GetActions`. Pass the observed `ResourceType` for instance and type actions, or a zero `ResourceType` for connection and plugin actions.
+- Pin the accepted catalog revision with `WithCatalogRevision` for routed actions. Instance and type actions also accept `WithCatalogRevisionForRoute` for the request's provider and route. Plugin actions need no catalog pin.
+- Call `Features` on the same client during discovery and confirm it advertises `FeaturePreparedActions`. `GetActions` does not negotiate features. Use cold methods for older peers that do not advertise prepared dispatch. Sending an `OperationID` also requires `FeatureActionCancellation`.
+
+Keep these observations immutable through the call. Prepared streams follow the `StreamAction` readiness and outcome protocol and do not close the caller's channel. The server checks the live revision, public descriptor, and exact scoped registration before execution. Pins do not grant authority or replace confirmation. These methods use the existing wire protocol.
+
+Use `errors.As` with `interface{ ActionOutcomeUnknown() bool }` to distinguish an uncertain outcome from a definite refusal. A malformed response may follow a successful native mutation. `RESET_REQUIRED` still invalidates the cached pin when the outcome is unknown. Rediscover and re-admit before a new attempt. Never automatically retry a write.
+
 ### Action scopes, lanes, events and cancellation
 
 An `action.Descriptor` declares `ScopeInstance` (target: `Reference`), `ScopeType` (`TypeTarget`), `ScopeConnection` (route only), or `ScopePlugin` (no target or route). `Registration.Actions` declares instance and type actions; `Config.ConnectionActions` and `Config.PluginActions` declare the others for SDK callers. Discovery takes an empty type for connection actions and an empty route and type for plugin actions. `ActionRequest.Scope()` must match the selected descriptor. These SDK routing shapes do not imply that a host UI exposes every scope.

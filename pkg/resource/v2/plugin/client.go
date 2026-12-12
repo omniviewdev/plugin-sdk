@@ -6,7 +6,7 @@ import (
 
 	"google.golang.org/grpc"
 
-	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/internal/actionoutcome"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -26,7 +26,7 @@ func (c *Client) call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 	finiteOrCatalog := r.GetCatalogRequest() != nil || r.GetGet() != nil || r.GetEnumerate() != nil ||
 		r.GetNativeQuery() != nil || r.GetMutate() != nil
 	if finiteOrCatalog && c.featureMode.Load() == 0 {
-		if _, err := c.Features(ctx); err != nil {
+		if _, err := c.negotiateFeatures(ctx); err != nil {
 			return nil, err
 		}
 	}
@@ -48,11 +48,15 @@ func (c *Client) call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 	); err != nil {
 		return nil, domainError(err)
 	}
-	if e.err != nil {
-		return nil, e.err
+	err = e.err
+	if err == nil && out.Version != resourcev2.WireVersion {
+		err = unsupported("unsupported response wire version")
 	}
-	if out.Version != resourcev2.WireVersion {
-		return nil, unsupported("unsupported response wire version")
+	if err != nil {
+		if r.GetAction() != nil {
+			err = actionoutcome.MarkUnknown(err)
+		}
+		return nil, err
 	}
 	return out, nil
 }
@@ -99,13 +103,6 @@ func finiteClientOperation[I, P, O any](
 	if err != nil {
 		return zero, err
 	}
-	var actionDescriptor *sdkaction.Descriptor
-	if action, ok := any(in).(resourcev2.ActionRequest); ok && action.ExpectedDescriptor != nil {
-		actionDescriptor, err = resourcev2.ResolveActionDescriptor(ctx, c, action, false)
-		if err != nil {
-			return zero, err
-		}
-	}
 	p, err := encode(in)
 	if err != nil {
 		return zero, err
@@ -115,18 +112,10 @@ func finiteClientOperation[I, P, O any](
 		return zero, err
 	}
 	value, err := decode(out)
-	if err == nil {
-		value, err = resourcev2.AdmitOperationResult(ctx, in, value, descriptor)
+	if err != nil {
+		return zero, err
 	}
-	if err == nil {
-		if _, ok := any(in).(resourcev2.ActionRequest); ok {
-			output, valid := any(value).(resourcev2.Value)
-			if !valid {
-				return zero, invalid("unexpected action output")
-			}
-			err = resourcev2.ValidateResolvedActionOutput(actionDescriptor, output)
-		}
-	}
+	value, err = resourcev2.AdmitOperationResult(ctx, in, value, descriptor)
 	if err != nil {
 		return zero, err
 	}
@@ -184,17 +173,4 @@ func (c *Client) Mutate(ctx context.Context, in resourcev2.MutationRequest) (res
 		func(p *resourcepb.MutationInput) *resourcepb.Request {
 			return &resourcepb.Request{Operation: &resourcepb.Request_Mutate{Mutate: p}}
 		}, decodeRecordResponse)
-}
-
-// Action invokes a finite provider action under the accepted catalog observation.
-func (c *Client) Action(ctx context.Context, in resourcev2.ActionRequest) (resourcev2.Value, error) {
-	if in.OperationID != "" {
-		if err := c.requireActionCancellation(ctx); err != nil {
-			return resourcev2.Value{}, err
-		}
-	}
-	return finiteClientOperation(ctx, c, in, resourcev2.ToProtoActionRequest,
-		func(p *resourcepb.ActionInput) *resourcepb.Request {
-			return &resourcepb.Request{Operation: &resourcepb.Request_Action{Action: p}}
-		}, decodeValueResponse)
 }

@@ -214,7 +214,7 @@ var _ resourcev2.ActionCanceller = (*Client)(nil)
 // FeatureActionCancellation: it would fail an action that carries an operation ID, or a
 // CancelAction, with an unclear error.
 func (c *Client) requireActionCancellation(ctx context.Context) error {
-	features, err := c.Features(ctx)
+	features, err := c.negotiateFeatures(ctx)
 	if err != nil {
 		return err
 	}

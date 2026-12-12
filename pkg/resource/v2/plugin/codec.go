@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/protoadapt"
 
+	"github.com/omniviewdev/plugin-sdk/internal/actionoutcome"
 	"github.com/omniviewdev/plugin-sdk/internal/credentialwire"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -129,6 +130,11 @@ const MaxErrorMessageBytes = 2048
 // it skips it.
 const errorMessageLocale = "en"
 
+// ErrorInfo metadata keeps uncertainty separate from the reason. In
+// particular, a post-dispatch RESET_REQUIRED still invalidates the old pin.
+const actionOutcomeMetadata = "action_outcome"
+const actionOutcomeUnknown = "unknown"
+
 // carriedMessage returns the sentence of a provider's classified error as it may
 // cross the transport. A nil error, an error without Message, and an error of a class
 // that is not reviewed (the encoder sends INTERNAL for it) carry none. Title and
@@ -233,7 +239,11 @@ func wireStatus(ctx context.Context, operation string, err error, carrySentence 
 	case "TIMEOUT":
 		grpcCode = codes.DeadlineExceeded
 	}
-	details := []protoadapt.MessageV1{&errdetails.ErrorInfo{Reason: failure.code, Domain: resourceErrorDomain}}
+	info := &errdetails.ErrorInfo{Reason: failure.code, Domain: resourceErrorDomain}
+	if actionoutcome.IsUnknown(err) {
+		info.Metadata = map[string]string{actionOutcomeMetadata: actionOutcomeUnknown}
+	}
+	details := []protoadapt.MessageV1{info}
 	if failure.sentence != "" {
 		details = append(details, &errdetails.LocalizedMessage{Locale: errorMessageLocale, Message: failure.sentence})
 	}
@@ -302,7 +312,11 @@ func domainError(err error) error {
 		if !resourcev2.IsErrorCode(info.Reason) {
 			return status.Error(codes.Internal, "invalid resource error classification")
 		}
-		return &resourcev2.ResourceOperationError{Err: err, Code: info.Reason, Message: message}
+		var result error = &resourcev2.ResourceOperationError{Err: err, Code: info.Reason, Message: message}
+		if info.Metadata[actionOutcomeMetadata] == actionOutcomeUnknown {
+			result = actionoutcome.MarkUnknown(result)
+		}
+		return result
 	}
 	recordErrorMasked(context.Background(), "client", err, st.Code().String(), "")
 	return status.Error(st.Code(), "resource transport failed")

@@ -33,6 +33,7 @@ var baselineFeatures = []resourcev2.Feature{
 var extensionFeatures = []resourcev2.Feature{
 	resourcev2.FeatureScopeValuesWatch, resourcev2.FeatureDerivedFacts, resourcev2.FeatureEnvironmentIdentity,
 	resourcev2.FeatureHistoryDeclarations, resourcev2.FeatureActionCancellation,
+	resourcev2.FeaturePreparedActions,
 }
 
 const (
@@ -46,35 +47,44 @@ const (
 
 // Features negotiates optional remote traits independently of Client's method set.
 func (c *Client) Features(ctx context.Context) (resourcev2.FeatureSet, error) {
-	if err := ctx.Err(); err != nil {
+	cached, err := c.negotiateFeatures(ctx)
+	if err != nil {
 		return resourcev2.FeatureSet{}, err
+	}
+	return resourcev2.FeatureSet{Traits: slices.Clone(cached.Traits)}, nil
+}
+
+// negotiateFeatures returns the client's immutable cached traits.
+func (c *Client) negotiateFeatures(ctx context.Context) (*resourcev2.FeatureSet, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	if cached := c.features.Load(); cached != nil {
 		c.setFeatureMode(cached)
-		return resourcev2.FeatureSet{Traits: slices.Clone(cached.Traits)}, nil
+		return cached, nil
 	}
 	out, err := c.call(
 		ctx,
 		&resourcepb.Request{Operation: &resourcepb.Request_Features{Features: &resourcepb.FeatureRequest{}}},
 	)
 	if err != nil {
-		return resourcev2.FeatureSet{}, err
+		return nil, err
 	}
 	p := out.GetFeatures()
 	if p == nil {
-		return resourcev2.FeatureSet{}, invalid("unexpected feature result")
+		return nil, invalid("unexpected feature result")
 	}
 	features := resourcev2.FeatureSet{Traits: make([]resourcev2.Feature, len(p.Traits))}
 	for i, trait := range p.Traits {
 		features.Traits[i] = resourcev2.Feature(trait)
 	}
 	if err := resourcev2.ValidateFeatures(features); err != nil {
-		return resourcev2.FeatureSet{}, err
+		return nil, err
 	}
 	c.features.CompareAndSwap(nil, &features)
 	cached := c.features.Load()
 	c.setFeatureMode(cached)
-	return resourcev2.FeatureSet{Traits: slices.Clone(cached.Traits)}, nil
+	return cached, nil
 }
 
 func (c *Client) setFeatureMode(features *resourcev2.FeatureSet) {
@@ -127,13 +137,16 @@ func announcesActionCancellation(ctx context.Context) bool {
 	return announcedIn(md.Get(featureExtensionsMetadata), resourcev2.FeatureActionCancellation)
 }
 
-// withActionCancellation adds the trait this server states for every provider: its
-// SDK serves CancelAction and honours operation IDs, deadlines and terminal events
-// whatever the provider implements. f is the provider's own list and is never
-// rewritten. The caller still withholds the trait from a host that did not announce it.
-func withActionCancellation(f resourcev2.FeatureSet) resourcev2.FeatureSet {
-	if !f.Has(resourcev2.FeatureActionCancellation) {
-		f.Traits = append(slices.Clone(f.Traits), resourcev2.FeatureActionCancellation)
+// serverFeatures combines the provider's announced traits with those served
+// by the action transport itself. It never modifies the provider's list.
+func serverFeatures(ctx context.Context, f resourcev2.FeatureSet) resourcev2.FeatureSet {
+	f = withAnnouncedExtensions(ctx, f)
+	md, _ := metadata.FromIncomingContext(ctx)
+	announced := md.Get(featureExtensionsMetadata)
+	for _, trait := range [...]resourcev2.Feature{resourcev2.FeatureActionCancellation, resourcev2.FeaturePreparedActions} {
+		if announcedIn(announced, trait) && !f.Has(trait) {
+			f.Traits = append(f.Traits, trait)
+		}
 	}
 	return f
 }

@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/omniviewdev/plugin-sdk/internal/actionoutcome"
 	"github.com/omniviewdev/plugin-sdk/internal/credentialgen"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -240,12 +241,12 @@ func (c *Controller[T]) classify(r *Registration[T], err error) (out error) {
 	}
 	if r != nil && r.ErrorClassifier != nil {
 		if out := r.ErrorClassifier.ClassifyError(err); out != nil {
-			return out
+			return actionoutcome.PreserveUnknown(err, out)
 		}
 	}
 	if c.cfg.ErrorClassifier != nil {
 		if out := c.cfg.ErrorClassifier.ClassifyError(err); out != nil {
-			return out
+			return actionoutcome.PreserveUnknown(err, out)
 		}
 	}
 	return err

@@ -21,9 +21,11 @@ import (
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
 
+const v037Announces = "scopeValuesWatch,derivedFacts,environmentIdentity,historyDeclarations,actionCancellation"
+
 // thisSDKAnnounces is what Client announces on every call: every extension trait
 // this SDK's host side understands.
-const thisSDKAnnounces = "scopeValuesWatch,derivedFacts,environmentIdentity,historyDeclarations,actionCancellation"
+const thisSDKAnnounces = v037Announces + ",preparedActions"
 
 const (
 	// historyField is ResourceType.history on the wire. 13 and 14 carry the derived

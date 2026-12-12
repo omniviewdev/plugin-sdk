@@ -88,18 +88,20 @@ func TestTheClientAnnouncesActionCancellation(t *testing.T) {
 	}
 }
 
-// The server states the trait for a provider that lists it too, once, and never rewrites
-// the provider's own list.
-func TestWithActionCancellationStatesTheTraitOnce(t *testing.T) {
-	own := resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeatureActionCatalog}}
-	stated := withActionCancellation(own)
-	if want := []resourcev2.Feature{resourcev2.FeatureActionCatalog, resourcev2.FeatureActionCancellation}; !slices.Equal(stated.Traits, want) {
+// The server states its action traits once, even when the provider also lists them.
+func TestSDKActionTraitsAreStatedOnce(t *testing.T) {
+	ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs(featureExtensionsMetadata, thisSDKAnnounces))
+	own := resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeatureActionCatalog, resourcev2.FeatureActionCancellation}}
+	stated := serverFeatures(ctx, own)
+	if want := []resourcev2.Feature{
+		resourcev2.FeatureActionCatalog, resourcev2.FeatureActionCancellation, resourcev2.FeaturePreparedActions,
+	}; !slices.Equal(stated.Traits, want) {
 		t.Fatalf("stated %v, want %v", stated.Traits, want)
 	}
-	if len(own.Traits) != 1 {
+	if len(own.Traits) != 2 {
 		t.Fatalf("the provider's own list was rewritten: %v", own.Traits)
 	}
-	if again := withActionCancellation(stated); !slices.Equal(again.Traits, stated.Traits) {
-		t.Fatalf("a provider that lists the trait was stated it twice: %v", again.Traits)
+	if again := serverFeatures(ctx, stated); !slices.Equal(again.Traits, stated.Traits) {
+		t.Fatalf("stated %v, want %v", again.Traits, stated.Traits)
 	}
 }

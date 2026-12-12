@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/encoding/protowire"
 
+	"github.com/omniviewdev/plugin-sdk/internal/actionoutcome"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
@@ -121,6 +122,72 @@ func TestCancelActionEndsAFiniteActionWithCancelled(t *testing.T) {
 			if got := carriedSentence(err); got != "The action was cancelled." {
 				t.Fatalf("the sentence was %q", got)
 			}
+		})
+	}
+}
+
+// Cancellation and deadlines do not establish an outcome when the provider's
+// post-dispatch fence could not validate it.
+func TestActionStopPreservesMarkedResetOnBothLanes(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		cancelHost bool
+	}{{"host cancel", true}, {"deadline", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				reset := actionoutcome.MarkUnknown(resourcev2.NewError("RESET_REQUIRED", "The accepted catalog revision changed."))
+				streaming, finite := scriptedStreaming(), scriptedFinite()
+				streaming.DeadlineSeconds, finite.DeadlineSeconds = 30, 30
+				started := make(chan struct{}, 1)
+				c := scriptedPair(t, &scriptedActions{
+					descriptors: []sdkaction.Descriptor{streaming, finite},
+					stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- preparedTestEvent) error {
+						if err := emit(ctx, out, readyEvent()); err != nil {
+							return err
+						}
+						<-ctx.Done()
+						return reset
+					},
+					finite: func(ctx context.Context, _ resourcev2.ActionRequest) (resourcev2.Value, error) {
+						started <- struct{}{}
+						<-ctx.Done()
+						return resourcev2.Value{}, reset
+					},
+				})
+				cancel := func(id string) {
+					t.Helper()
+					if found, err := c.CancelAction(t.Context(), id); err != nil || !found {
+						t.Fatalf("CancelAction(%q) found=%v, err=%v", id, found, err)
+					}
+				}
+
+				l := startStream(t, c, scriptedRequest("stream", "stream-reset"))
+				l.guard = time.Hour
+				if event := l.next(t); event.Type != sdkaction.EventReady {
+					t.Fatalf("first stream event = %s, want ready", event.Type)
+				}
+				if tc.cancelHost {
+					cancel("stream-reset")
+				}
+				events, err := l.finish(t)
+				if err != nil || len(events) != 1 || events[0].Type != sdkaction.EventUnknown || resourcev2.ErrorCode(events[0].Error) != "RESET_REQUIRED" {
+					t.Fatalf("stream after stop = %v, %v; want unknown RESET_REQUIRED", events, err)
+				}
+
+				request := scriptedRequest("finite", "finite-reset")
+				if tc.cancelHost {
+					done := runFinite(t, c, request)
+					awaitEvent(t, started, "the finite action starting")
+					cancel("finite-reset")
+					err = awaitEvent(t, done, "the finite action's result")
+				} else {
+					ctx := acceptedCatalogContext(t.Context(), t, c, request.Route)
+					_, err = c.Action(ctx, request)
+				}
+				if resourcev2.ErrorCode(err) != "RESET_REQUIRED" || !actionoutcome.IsUnknown(err) {
+					t.Fatalf("finite action after stop = %v; want marked RESET_REQUIRED", err)
+				}
+			})
 		})
 	}
 }

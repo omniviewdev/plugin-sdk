@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/omniviewdev/plugin-sdk/internal/actionoutcome"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
@@ -34,8 +35,12 @@ func TestControllerActionSchemaValidation(t *testing.T) {
 				Input:     Value{Kind: "map"},
 			}
 			_, err := controller.Action(acceptedControllerContext(context.Background(), t, controller), request)
-			if err == nil {
-				t.Fatal("schema violation succeeded")
+			want := "INTERNAL"
+			if invalidInput {
+				want = "INVALID_REQUEST"
+			}
+			if ErrorCode(err) != want || actionoutcome.IsUnknown(err) == invalidInput {
+				t.Fatalf("schema violation = %v, want %s (dispatched = %v)", err, want, !invalidInput)
 			}
 			if called == invalidInput {
 				t.Fatalf("wrong dispatch state: called=%v", called)

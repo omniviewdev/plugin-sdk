@@ -6,6 +6,7 @@ import (
 
 	"google.golang.org/grpc"
 
+	"github.com/omniviewdev/plugin-sdk/internal/actionoutcome"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -53,8 +54,12 @@ func TestActionTransportRejectsDeclaredSchemaViolations(t *testing.T) {
 			} else {
 				_, err = client.Action(ctx, input)
 			}
-			if resourcev2.ErrorCode(err) != "INVALID_REQUEST" {
-				t.Fatalf("invalid output succeeded: %v", err)
+			want := "INTERNAL"
+			if streaming {
+				want = "INVALID_REQUEST"
+			}
+			if resourcev2.ErrorCode(err) != want || !actionoutcome.IsUnknown(err) {
+				t.Fatalf("invalid output = %v, want %s and unknown outcome", err, want)
 			}
 		})
 	}
