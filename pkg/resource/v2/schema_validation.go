@@ -37,6 +37,12 @@ var valueSchemaAccessor = sdkaction.Accessor[Value]{
 	Double: func(v Value) float64 { return v.Double },
 }
 
+// CompileSchema prepares a shared schema for repeated resource value validation.
+func CompileSchema(s sdkaction.Schema) (*sdkaction.Validator, error) {
+	validator, err := sdkaction.CompileSchema(s)
+	return validator, actionValidationError(err)
+}
+
 // ValidateSchemaValue admits a tagged value and checks the shared schema
 // without changing the value or its numeric kind.
 func ValidateSchemaValue(s sdkaction.Schema, v Value) error {
@@ -44,6 +50,15 @@ func ValidateSchemaValue(s sdkaction.Schema, v Value) error {
 		return err
 	}
 	return actionValidationError(sdkaction.ValidateInstance(s, v, valueSchemaAccessor))
+}
+
+// ValidateCompiledSchemaValue admits a tagged value and applies an already
+// compiled schema without changing the value or its numeric kind.
+func ValidateCompiledSchemaValue(validator *sdkaction.Validator, v Value) error {
+	if err := ValidateValue(v); err != nil {
+		return err
+	}
+	return actionValidationError(sdkaction.ValidateCompiledInstance(validator, v, valueSchemaAccessor))
 }
 
 // ValidateActionInput checks declared action input without applying defaults.

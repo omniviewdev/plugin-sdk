@@ -610,8 +610,8 @@ func TestStreamActionRefusesWhatTheProtocolDoesNotAllow(t *testing.T) {
 	}
 }
 
-// Progress data is checked against the descriptor's progressSchema, and the
-// data of the complete event against its outputSchema, before it leaves the plugin.
+// The server validates event data before sending it, and a client with a pinned
+// descriptor checks the same progress and output constraints before forwarding it.
 func TestStreamActionValidatesEventDataAgainstTheDescriptor(t *testing.T) {
 	descriptor := scriptedStreaming()
 	descriptor.ProgressSchema = (&sdkaction.Schema{
@@ -632,6 +632,7 @@ func TestStreamActionValidatesEventDataAgainstTheDescriptor(t *testing.T) {
 		return sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{Type: sdkaction.EventComplete, Data: object("revision", v)}
 	}
 	fifty := resourcev2.Value{Kind: "int64", Int: "50"}
+	ninety := resourcev2.Value{Kind: "int64", Int: "90"}
 	text := resourcev2.Value{Kind: "string", String: "seven"}
 	for _, tc := range []struct {
 		name   string
@@ -640,28 +641,58 @@ func TestStreamActionValidatesEventDataAgainstTheDescriptor(t *testing.T) {
 		code   string
 	}{
 		{"data that meets both schemas", []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
-			readyEvent(), percent(fifty), revision(text),
-		}, []string{"ready", "progress", "complete"}, ""},
-		{"progress that breaks its schema", []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
-			readyEvent(), percent(text),
-		}, []string{"ready"}, "INVALID_REQUEST"},
+			readyEvent(), percent(fifty), percent(ninety), revision(text),
+		}, []string{"ready", "progress", "progress", "complete"}, ""},
+		{"later progress that breaks its schema", []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
+			readyEvent(), percent(fifty), percent(text),
+		}, []string{"ready", "progress"}, "INVALID_REQUEST"},
 		{"a result that breaks its schema", []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
-			readyEvent(), revision(fifty),
-		}, []string{"ready"}, "INVALID_REQUEST"},
+			readyEvent(), percent(fifty), revision(fifty),
+		}, []string{"ready", "progress"}, "INVALID_REQUEST"},
+		{"completion without data", []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
+			readyEvent(), percent(fifty), {Type: sdkaction.EventComplete},
+		}, []string{"ready", "progress", "complete"}, ""},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(tc.name+"/server", func(t *testing.T) {
 			c := scriptedPair(t, &scriptedActions{
 				descriptors: []sdkaction.Descriptor{descriptor},
 				stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
 					return emitAll(ctx, out, tc.script...)
 				},
 			})
-			events, err := rawActionStream(t, c, scriptedRequest("stream", ""))
+			events, err := rawActionStream(t, c, scriptedRequest(descriptor.ID, ""))
 			if resourcev2.ErrorCode(err) != tc.code {
 				t.Fatalf("the stream ended with %v, want %q", err, tc.code)
 			}
 			if got := wireTypes(events); !slices.Equal(got, tc.want) {
 				t.Fatalf("crossed %v, want %v", got, tc.want)
+			}
+		})
+		t.Run(tc.name+"/client", func(t *testing.T) {
+			wire := make([]*resourcepb.ActionStreamEvent, len(tc.script))
+			for i, event := range tc.script {
+				p := wireEvent(string(event.Type))
+				if event.Data != nil {
+					data, err := resourcev2.ToProtoValue(*event.Data)
+					if err != nil {
+						t.Fatal(err)
+					}
+					p.Data = data
+				}
+				wire[i] = p
+			}
+			s := grpc.NewServer()
+			resourcepb.RegisterResourceProviderServer(s, &actionCatalogServer{})
+			resourcepb.RegisterResourceAncillaryServer(s, &wireActionServer{descriptor: descriptor, events: wire})
+			request := scriptedRequest(descriptor.ID, "")
+			request.ExpectedDescriptor = &descriptor
+			events, err := runStream(t, NewClient(pipe(t, s)), request)
+			if resourcev2.ErrorCode(err) != tc.code {
+				t.Fatalf("the stream ended with %v, want %q", err, tc.code)
+			}
+			got := eventTypes(events)
+			if !slices.EqualFunc(got, tc.want, func(kind sdkaction.EventType, want string) bool { return string(kind) == want }) {
+				t.Fatalf("forwarded %v, want %v", got, tc.want)
 			}
 		})
 	}
@@ -800,16 +831,15 @@ func TestServerFencesExpectedActionDescriptors(t *testing.T) {
 type wireActionServer struct {
 	resourcepb.UnimplementedResourceAncillaryServer
 
-	events []*resourcepb.ActionStreamEvent
+	descriptor sdkaction.Descriptor
+	events     []*resourcepb.ActionStreamEvent
 }
 
-func (*wireActionServer) Call(
+func (s *wireActionServer) Call(
 	context.Context,
 	*resourcepb.AncillaryRequest,
 ) (*resourcepb.AncillaryResponse, error) {
-	return encodePresentationJSON(
-		[]sdkaction.Descriptor{{ID: "test", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead, Streaming: true}},
-	)
+	return encodePresentationJSON([]sdkaction.Descriptor{s.descriptor})
 }
 
 func (s *wireActionServer) StreamAction(
@@ -929,7 +959,12 @@ func TestClientAdmitsTheEventsOfAnyPlugin(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s := grpc.NewServer()
 			resourcepb.RegisterResourceProviderServer(s, &actionCatalogServer{})
-			resourcepb.RegisterResourceAncillaryServer(s, &wireActionServer{events: tc.sent})
+			resourcepb.RegisterResourceAncillaryServer(s, &wireActionServer{
+				descriptor: sdkaction.Descriptor{
+					ID: "test", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead, Streaming: true,
+				},
+				events: tc.sent,
+			})
 			c := NewClient(pipe(t, s))
 			events, err := runStream(t, c, actionInput())
 			if resourcev2.ErrorCode(err) != tc.code {

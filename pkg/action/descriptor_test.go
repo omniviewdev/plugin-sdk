@@ -279,7 +279,8 @@ func TestValidateKeybinding(t *testing.T) {
 	}
 	for _, chord := range []string{"Mod+K", "Control+K", "Meta+K", "Mod+W", "Mod+Shift+W", "Mod+Shift+T", "Mod+Shift+E", "Mod+Shift+F",
 		"Mod+J", "Mod+Shift+J", "Mod+9", "Mod+,", "Mod+Plus", "Control+Tab", "Control+Alt+ArrowLeft", "Alt+Meta+ArrowUp", "Escape",
-		"F6", "Shift+F6", "Backspace", "Mod+Alt+H", "Alt+Meta+H", "Mod+Alt+Shift+V", "Alt+Shift+Meta+V"} {
+		"F6", "Shift+F6", "Backspace", "Mod+Alt+H", "Alt+Meta+H", "Mod+Alt+Shift+V", "Alt+Shift+Meta+V",
+		"Mod+Alt+Shift+.", "Alt+Shift+Meta+.", "Mod+Alt+Shift+,", "Alt+Shift+Meta+,"} {
 		d := validDescriptor()
 		d.Keybinding = chord
 		require.ErrorContains(t, action.Validate(d), "reserved", chord)

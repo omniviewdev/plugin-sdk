@@ -441,7 +441,7 @@ func TestARoutelessMessageIsRefusedUnlessItTargetsThePlugin(t *testing.T) {
 			t.Fatal(err)
 		}
 		ready := false
-		if _, err = receiveActionEvent(stream, &ready, nil); resourcev2.ErrorCode(err) != "INVALID_REQUEST" {
+		if _, err = receiveActionEvent(stream, &ready, actionEventValidators{}); resourcev2.ErrorCode(err) != "INVALID_REQUEST" {
 			t.Fatalf("streaming %s action without a route: %v", name, err)
 		}
 	}

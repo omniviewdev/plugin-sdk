@@ -63,7 +63,7 @@ func (b *schemaBudget) property(p SchemaProperty, depth int, out *compiledNode) 
 	if out != nil {
 		out.typ = p.Type
 	}
-	if p.Description != "" {
+	if p.hasDescription() {
 		if err := b.add(depth+1, 1, len(`,"description":`)); err != nil {
 			return err
 		}

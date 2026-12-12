@@ -26,8 +26,8 @@ func CompileSchema(schema Schema) (*Validator, error) {
 // ValidateJSON validates one strict tools JSON value under the tools budgets.
 // Numeric lexemes remain exact even outside the tagged ranges.
 func (v *Validator) ValidateJSON(data []byte) error {
-	if v == nil || v.wireWork == 0 {
-		return errors.New("schema validator has not been compiled")
+	if err := v.checkCompiled(); err != nil {
+		return err
 	}
 	value, nodes, err := readJSON(data, toolJSONLimits, true)
 	if err != nil {
@@ -38,6 +38,13 @@ func (v *Validator) ValidateJSON(data []byte) error {
 	}
 	instance := instanceAssertions[any]{accessor: rawAccessor}
 	return instance.check(&v.root, value)
+}
+
+func (v *Validator) checkCompiled() error {
+	if v == nil || v.wireWork == 0 {
+		return errors.New("schema validator has not been compiled")
+	}
+	return nil
 }
 
 type compiledNode struct {

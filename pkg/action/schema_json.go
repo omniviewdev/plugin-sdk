@@ -5,18 +5,6 @@ import (
 	"errors"
 )
 
-// MarshalJSON emits the explicit object root and retains exact bound lexemes.
-func (s Schema) MarshalJSON() ([]byte, error) {
-	if err := ValidateSchema(s); err != nil {
-		return nil, err
-	}
-	type fields Schema
-	return json.Marshal(struct {
-		Type SchemaType `json:"type"`
-		fields
-	}{SchemaObject, fields(s)})
-}
-
 // UnmarshalJSON accepts only the object-root D4 vocabulary. It leaves the
 // receiver unchanged on failure.
 func (s *Schema) UnmarshalJSON(data []byte) error {
@@ -25,10 +13,11 @@ func (s *Schema) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	*s = Schema{
-		Properties:           root.Properties,
-		Required:             root.Required,
-		Description:          root.Description,
-		AdditionalProperties: root.AdditionalProperties,
+		Properties:               root.Properties,
+		Required:                 root.Required,
+		Description:              root.Description,
+		AdditionalProperties:     root.AdditionalProperties,
+		explicitEmptyDescription: root.explicitEmptyDescription,
 	}
 	return nil
 }
@@ -44,7 +33,7 @@ func (p *SchemaProperty) UnmarshalJSON(data []byte) error {
 }
 
 func readSchemaProperty(data []byte, objectRoot bool) (SchemaProperty, error) {
-	raw, nodes, err := readJSON(data, toolJSONLimits, true)
+	raw, _, err := readJSON(data, toolJSONLimits, true)
 	if err != nil {
 		return SchemaProperty{}, err
 	}
@@ -58,11 +47,6 @@ func readSchemaProperty(data []byte, objectRoot bool) (SchemaProperty, error) {
 	var budget schemaBudget
 	if err := budget.property(property, 1, nil); err != nil {
 		return SchemaProperty{}, err
-	}
-	// An explicit empty description costs a wire node even though the
-	// canonical Go declaration omits it. Bound both shapes.
-	if nodes+budget.schemas > maxSchemaExpansion {
-		return SchemaProperty{}, limitError("schema declaration exceeds work budget")
 	}
 	return property, nil
 }
@@ -86,6 +70,7 @@ func schemaPropertyFromJSON(raw any) (SchemaProperty, error) {
 				return SchemaProperty{}, errors.New("schema description must be a string")
 			}
 			p.Description = text
+			p.explicitEmptyDescription = text == ""
 		case "required", "enum":
 			list, err := schemaStrings(value)
 			if err != nil {

@@ -328,6 +328,14 @@ func TestCompiledSchemaIsIndependentOfDeclaration(t *testing.T) {
 	if err := validator.ValidateJSON([]byte(schemaTestNestedInput)); err != nil {
 		t.Fatalf("mutating declaration changed compiled assertions: %v", err)
 	}
+	value := schemaTestNestedValue()
+	if err := ValidateCompiledInstance(validator, value, schemaTestAccessor); err != nil {
+		t.Fatalf("compiled tagged assertions changed: %v", err)
+	}
+	value.object["items"].list[0].object["n"] = schemaTestTagged{kind: "uint64", text: "9007199254740992"}
+	if err := ValidateCompiledInstance(validator, value, schemaTestAccessor); err == nil {
+		t.Fatal("compiled tagged validator lost exact lower bound")
+	}
 	for _, raw := range []string{
 		`{"items":[{"name":"a😀","n":9007199254740993,"enabled":true}],"extra":null}`,
 		`{"items":[{"name":"a😀","n":9007199254740992,"enabled":true}]}`,

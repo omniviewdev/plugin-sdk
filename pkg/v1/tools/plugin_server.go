@@ -66,7 +66,7 @@ func (s *PluginServer) admittedCatalog(ctx *types.PluginContext) ([]sdkaction.De
 	if err != nil {
 		return nil, status.Error(grpcCodeForToolsError(err), "Tool discovery failed.")
 	}
-	if err := validateToolCatalog(catalog); err != nil {
+	if err := ValidateCatalog(catalog); err != nil {
 		return nil, toolCatalogStatus(err)
 	}
 	return catalog, nil

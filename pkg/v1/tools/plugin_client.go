@@ -54,15 +54,13 @@ func (p *PluginClient) ListTools(ctx *types.PluginContext) ([]sdkaction.Descript
 		return nil, toolCatalogStatus(err)
 	}
 	out := make([]sdkaction.Descriptor, len(raw))
-	seen := make(map[string]struct{}, len(raw))
 	for i := range raw {
-		if err := json.Unmarshal(raw[i], &out[i]); err != nil || validateToolLane(&out[i]) != nil {
+		if err := json.Unmarshal(raw[i], &out[i]); err != nil {
 			return nil, status.Error(codes.Internal, "Invalid tool descriptor.")
 		}
-		if _, exists := seen[out[i].ID]; exists {
-			return nil, status.Error(codes.Internal, "Duplicate tool descriptor.")
-		}
-		seen[out[i].ID] = struct{}{}
+	}
+	if err := ValidateCatalog(out); err != nil {
+		return nil, toolCatalogStatus(err)
 	}
 	return out, nil
 }

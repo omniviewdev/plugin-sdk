@@ -125,12 +125,12 @@ func streamActionHandler(srv any, stream grpc.ServerStream) (result error) {
 		return rpcErrorContext(ctx, "stream_action", err)
 	}
 	span.AddEvent("action.admitted")
-	a.descriptor, err = resourcev2.ResolveActionDescriptor(ctx, s.owner.impl, in, true)
+	descriptor, err := resourcev2.ResolveActionDescriptor(ctx, s.owner.impl, in, true)
 	if err != nil {
 		actionRejected(ctx, span, "descriptor", err)
 		return rpcErrorContext(ctx, "stream_action", err)
 	}
-	span.AddEvent("action.descriptor_resolved", trace.WithAttributes(attribute.Bool("described", a.descriptor != nil)))
+	span.AddEvent("action.descriptor_resolved", trace.WithAttributes(attribute.Bool("described", descriptor != nil)))
 	p, ok := s.owner.impl.(resourcev2.StreamingActioner)
 	if !ok {
 		unsupportedErr := unsupported("streaming action unsupported")
@@ -138,7 +138,11 @@ func streamActionHandler(srv any, stream grpc.ServerStream) (result error) {
 		actionRejected(ctx, span, "admission", unsupportedErr)
 		return rpcErrorContext(ctx, "stream_action", unsupportedErr)
 	}
-	op, err := s.owner.operations.start(ctx, in.OperationID, a.descriptor)
+	if a.validators, err = compileActionEventValidators(descriptor); err != nil {
+		actionRejected(ctx, span, "descriptor", err)
+		return rpcErrorContext(ctx, "stream_action", err)
+	}
+	op, err := s.owner.operations.start(ctx, in.OperationID, descriptor)
 	if err != nil {
 		actionRejected(ctx, span, "operation", err)
 		return rpcErrorContext(ctx, "stream_action", err)
@@ -173,7 +177,7 @@ type actionRelay struct {
 	stream     grpc.ServerStream
 	route      *resourcepb.AccessRoute
 	span       trace.Span
-	descriptor *sdkaction.Descriptor
+	validators actionEventValidators
 
 	stage          string
 	eventErrorCode string
@@ -189,7 +193,7 @@ func (a *actionRelay) send(ctx context.Context, v sdkaction.Event[resourcev2.Val
 	if a.terminal {
 		return invalid("action event after terminal event")
 	}
-	if err := a.s.sendActionEvent(ctx, a.stream, a.route, &a.ready, a.descriptor, v); err != nil {
+	if err := a.s.sendActionEvent(ctx, a.stream, a.route, &a.ready, a.validators, v); err != nil {
 		return err
 	}
 	if v.Type == sdkaction.EventReady {
@@ -356,10 +360,13 @@ func (c *Client) StreamAction(
 	if _, err := resourcev2.AdmitStreamingAction(ctx, c, in); err != nil {
 		return err
 	}
-	var descriptor *sdkaction.Descriptor
+	var validators actionEventValidators
 	if in.ExpectedDescriptor != nil {
-		var err error
-		descriptor, err = resourcev2.ResolveActionDescriptor(ctx, c, in, true)
+		descriptor, err := resourcev2.ResolveActionDescriptor(ctx, c, in, true)
+		if err != nil {
+			return err
+		}
+		validators, err = compileActionEventValidators(descriptor)
 		if err != nil {
 			return err
 		}
@@ -381,7 +388,7 @@ func (c *Client) StreamAction(
 	}
 	ready := false
 	for {
-		v, receiveErr := receiveActionEvent(s, &ready, descriptor)
+		v, receiveErr := receiveActionEvent(s, &ready, validators)
 		if receiveErr != nil {
 			if errors.Is(receiveErr, io.EOF) {
 				if !ready {
@@ -416,7 +423,7 @@ func (c *Client) StreamAction(
 func receiveActionEvent(
 	stream grpc.ClientStream,
 	ready *bool,
-	descriptor *sdkaction.Descriptor,
+	validators actionEventValidators,
 ) (sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation], error) {
 	var zero sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]
 	p := &resourcepb.ActionStreamEvent{}
@@ -434,7 +441,7 @@ func receiveActionEvent(
 	if err != nil {
 		return zero, err
 	}
-	if err = validateActionEventData(descriptor, v); err != nil {
+	if err = validators.validateData(v); err != nil {
 		return zero, err
 	}
 	return v, nil
@@ -442,14 +449,13 @@ func receiveActionEvent(
 
 // sendActionEvent sends one event the protocol allows: the catalog route still holds
 // (a plugin action has none), ready comes first and once, the event has the shape of
-// its type, and its data meets the constraint the descriptor declares. A descriptor is
-// nil when the action is not described.
+// its type, and its data meets any declared constraint.
 func (s *ancillaryServer) sendActionEvent(
 	ctx context.Context,
 	stream grpc.ServerStream,
 	route *resourcepb.AccessRoute,
 	ready *bool,
-	descriptor *sdkaction.Descriptor,
+	validators actionEventValidators,
 	v sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation],
 ) error {
 	if err := s.owner.checkActionRoute(ctx, route); err != nil {
@@ -467,7 +473,7 @@ func (s *ancillaryServer) sendActionEvent(
 	if err := validateActionEventShape(v); err != nil {
 		return err
 	}
-	if err := validateActionEventData(descriptor, v); err != nil {
+	if err := validators.validateData(v); err != nil {
 		return err
 	}
 	out := &resourcepb.ActionStreamEvent{Version: resourcev2.WireVersion, Type: string(v.Type)}
@@ -691,25 +697,51 @@ func validateActionEventShape(v sdkaction.Event[resourcev2.Value, resourcev2.Res
 	return nil
 }
 
-// validateActionEventData checks the data of a progress event against the
-// progressSchema of the action's descriptor, and the data of a complete event against
-// its outputSchema. A descriptor is nil when the action is not described, and data then
-// only has to be a valid Value.
-func validateActionEventData(
-	descriptor *sdkaction.Descriptor,
+// actionEventValidators retain a stream's immutable progress and output
+// assertions. A missing validator leaves data subject to tagged Value admission.
+type actionEventValidators struct {
+	progress *sdkaction.Validator
+	complete *sdkaction.Validator
+}
+
+func compileActionEventValidators(descriptor *sdkaction.Descriptor) (actionEventValidators, error) {
+	var validators actionEventValidators
+	if descriptor == nil {
+		return validators, nil
+	}
+	var err error
+	if descriptor.ProgressSchema != nil {
+		validators.progress, err = resourcev2.CompileSchema(*descriptor.ProgressSchema)
+		if err != nil {
+			return actionEventValidators{}, err
+		}
+	}
+	if descriptor.OutputSchema != nil {
+		validators.complete, err = resourcev2.CompileSchema(*descriptor.OutputSchema)
+		if err != nil {
+			return actionEventValidators{}, err
+		}
+	}
+	return validators, nil
+}
+
+func (validators actionEventValidators) validateData(
 	v sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation],
 ) error {
 	if v.Data == nil {
 		return nil
 	}
-	if v.Type == sdkaction.EventProgress {
-		if descriptor != nil && descriptor.ProgressSchema != nil {
-			return resourcev2.ValidateSchemaValue(*descriptor.ProgressSchema, *v.Data)
-		}
+	var validator *sdkaction.Validator
+	switch v.Type {
+	case sdkaction.EventProgress:
+		validator = validators.progress
+	case sdkaction.EventComplete:
+		validator = validators.complete
+	default:
+		return nil // Event shape validation has already refused unexpected data.
+	}
+	if validator == nil {
 		return resourcev2.ValidateValue(*v.Data)
 	}
-	if v.Type == sdkaction.EventComplete {
-		return resourcev2.ValidateResolvedActionOutput(descriptor, *v.Data)
-	}
-	return nil
+	return resourcev2.ValidateCompiledSchemaValue(validator, *v.Data)
 }

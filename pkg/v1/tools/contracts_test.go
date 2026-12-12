@@ -255,6 +255,18 @@ func TestClientChecksToolCatalogLimitsBeforeDecoding(t *testing.T) {
 	}
 }
 
+func TestClientChecksCanonicalCatalogSizeAfterDecoding(t *testing.T) {
+	// Each literal '<' becomes six bytes in the canonical descriptor JSON.
+	raw := wireToolDescriptor("expanded", sdkaction.EffectRead, `{"type":"object"}`, `,"description":"`+strings.Repeat("<", 3<<20)+`"`)
+	client := &PluginClient{client: &toolsPeer{catalog: &toolspb.ListToolsResponse{
+		ContractVersion: ContractVersion,
+		DescriptorsJson: [][]byte{raw},
+	}}}
+	result, err := client.ListTools(nil)
+	require.Equal(t, codes.ResourceExhausted, status.Code(err))
+	require.Nil(t, result)
+}
+
 func TestClientRefusesOldPeerBeforeDispatch(t *testing.T) {
 	tool := validTool("side_effect", sdkaction.ScopePlugin, sdkaction.EffectWrite)
 	peer := structuredPeer(t, tool.Descriptor, nil)

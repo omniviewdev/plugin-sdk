@@ -31,16 +31,26 @@ type SchemaProperty struct {
 	Required             []string                  `json:"required,omitzero"`
 	AdditionalProperties *bool                     `json:"additionalProperties,omitempty"`
 	Items                *SchemaProperty           `json:"items,omitempty"`
+
+	explicitEmptyDescription bool
+}
+
+func (p *SchemaProperty) hasDescription() bool {
+	return p.Description != "" || p.explicitEmptyDescription
 }
 
 // Schema is an object-root declaration. A zero Schema is an open object schema,
 // not an absent declaration. A closed object with no properties accepts only {}.
-// Explicit empty Properties and Required count toward the tools work budget.
+// Explicit empty fields count toward the tools work budget.
 type Schema struct {
 	Properties           map[string]SchemaProperty `json:"properties,omitzero"`
 	Required             []string                  `json:"required,omitzero"`
 	Description          string                    `json:"description,omitempty"`
 	AdditionalProperties *bool                     `json:"additionalProperties,omitempty"`
+
+	// A string's zero value remains absent for Go declarations. A decoded
+	// empty annotation retains presence because it costs a tools work node.
+	explicitEmptyDescription bool
 }
 
 // Ptr returns a shallow pointer copy of the declaration.
@@ -93,10 +103,11 @@ func cloneSchemaPointer[T any](p *T) *T {
 
 func (s Schema) root() SchemaProperty {
 	return SchemaProperty{
-		Type:                 SchemaObject,
-		Properties:           s.Properties,
-		Required:             s.Required,
-		Description:          s.Description,
-		AdditionalProperties: s.AdditionalProperties,
+		Type:                     SchemaObject,
+		Properties:               s.Properties,
+		Required:                 s.Required,
+		Description:              s.Description,
+		AdditionalProperties:     s.AdditionalProperties,
+		explicitEmptyDescription: s.explicitEmptyDescription,
 	}
 }

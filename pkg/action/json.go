@@ -208,21 +208,68 @@ func jsonCodeUnit(data []byte) (uint64, bool) {
 // quotedJSONSize returns the compact encoding/json size of a valid UTF-8 string.
 func quotedJSONSize(text string) int {
 	size := len(text) + 2
-	for i := 0; i < len(text); i++ {
-		c := text[i]
-		switch c {
-		case '"', '\\', '\b', '\f', '\n', '\r', '\t':
-			size++
-		case '<', '>', '&':
-			size += 5
+	for i := 0; i < len(text); {
+		escape, width := jsonQuoteEscape(text, i)
+		switch escape {
+		case 0:
+		case 'u':
+			size += 6 - width
 		default:
-			if c < 0x20 {
-				size += 5
-			} else if c == 0xe2 && i+2 < len(text) && text[i+1] == 0x80 && (text[i+2] == 0xa8 || text[i+2] == 0xa9) {
-				size += 3
-				i += 2
-			}
+			size++
 		}
+		i += width
 	}
 	return size
+}
+
+func appendQuotedJSON(dst []byte, text string) []byte {
+	const hex = "0123456789abcdef"
+	dst = append(dst, '"')
+	start := 0
+	for i := 0; i < len(text); {
+		escape, width := jsonQuoteEscape(text, i)
+		if escape != 0 {
+			dst = append(dst, text[start:i]...)
+			dst = append(dst, '\\', escape)
+			if escape == 'u' {
+				if width == 1 {
+					c := text[i]
+					dst = append(dst, '0', '0', hex[c>>4], hex[c&0xf])
+				} else {
+					dst = append(dst, '2', '0', '2', hex[text[i+2]&0xf])
+				}
+			}
+			start = i + width
+		}
+		i += width
+	}
+	return append(append(dst, text[start:]...), '"')
+}
+
+// jsonQuoteEscape reports the escape and how many source bytes it replaces.
+func jsonQuoteEscape(text string, i int) (byte, int) {
+	c := text[i]
+	switch c {
+	case '"', '\\':
+		return c, 1
+	case '\b':
+		return 'b', 1
+	case '\f':
+		return 'f', 1
+	case '\n':
+		return 'n', 1
+	case '\r':
+		return 'r', 1
+	case '\t':
+		return 't', 1
+	case '<', '>', '&':
+		return 'u', 1
+	}
+	if c < 0x20 {
+		return 'u', 1
+	}
+	if c == 0xe2 && i+2 < len(text) && text[i+1] == 0x80 && (text[i+2] == 0xa8 || text[i+2] == 0xa9) {
+		return 'u', 3
+	}
+	return 0, 1
 }

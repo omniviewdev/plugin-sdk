@@ -131,7 +131,7 @@ func reservedHostChord(modifiers int, key string) bool {
 			return true
 		}
 	case chordAlt | chordShift | chordMeta:
-		return key == "V"
+		return key == "V" || key == "." || key == ","
 	}
 	return false
 }

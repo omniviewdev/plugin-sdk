@@ -29,6 +29,15 @@ func ValidateInstance[V any](schema Schema, value V, accessor Accessor[V]) error
 	if err != nil {
 		return err
 	}
+	return ValidateCompiledInstance(validator, value, accessor)
+}
+
+// ValidateCompiledInstance validates an already domain-validated tagged value
+// against an admitted declaration without recompiling it.
+func ValidateCompiledInstance[V any](validator *Validator, value V, accessor Accessor[V]) error {
+	if err := validator.checkCompiled(); err != nil {
+		return err
+	}
 	instance := instanceAssertions[V]{accessor: accessor, tagged: true, remaining: maxTaggedAssertionWork}
 	return instance.check(&validator.root, value)
 }

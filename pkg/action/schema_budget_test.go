@@ -9,8 +9,13 @@ import (
 )
 
 func TestSchemaByteBudgetAccountsForJSONEscapes(t *testing.T) {
-	available := toolJSONLimits.bytes - len(`{"type":"object","description":""}`)
-	schema := Schema{Description: strings.Repeat("<", available/6) + strings.Repeat("a", available%6)}
+	text := "\"\\\b\f\n\r\t\x00\x1f<>&\u2028\u2029é😀"
+	quoted, err := json.Marshal(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	available := toolJSONLimits.bytes - len(`{"type":"object","description":""}`) - (len(quoted) - 2)
+	schema := Schema{Description: text + strings.Repeat("<", available/6) + strings.Repeat("a", available%6)}
 	encoded, err := json.Marshal(schema)
 	if err != nil || len(encoded) != toolJSONLimits.bytes {
 		t.Fatalf("want exact byte budget, got size=%d and %v", len(encoded), err)
@@ -18,6 +23,9 @@ func TestSchemaByteBudgetAccountsForJSONEscapes(t *testing.T) {
 	var decoded Schema
 	if err := json.Unmarshal(encoded, &decoded); err != nil {
 		t.Fatalf("encoded edge rejected: %v", err)
+	}
+	if decoded.Description != schema.Description {
+		t.Fatal("schema annotation changed through JSON escaping")
 	}
 	schema.Description += "a"
 	if err := ValidateSchema(schema); !errors.Is(err, ErrLimit) {
@@ -53,8 +61,8 @@ func TestSchemaDepthAndCycleBudget(t *testing.T) {
 }
 
 func TestSchemaExpansionCountsRawMembersAndSharedChildren(t *testing.T) {
-	// Empty annotations add raw syntax nodes, but not canonical Go nodes.
-	// Four work units per property and four for the root fit at this edge.
+	// Explicit empty annotations contribute a node. Four work units per
+	// property and four for the root fit at this edge.
 	for _, count := range []int{2499, 2500} {
 		var raw strings.Builder
 		raw.WriteString(`{"type":"object","properties":{`)
@@ -99,17 +107,20 @@ func TestSchemaGoNumberBudgets(t *testing.T) {
 	}
 }
 
-func TestSchemaEmptyObjectKeywordsRetainToolsWork(t *testing.T) {
+func TestSchemaExplicitEmptyKeywordsRetainToolsWork(t *testing.T) {
 	rootInstance := []byte(`{"opaque":` + schemaTestNullArray(499) + `}`)
-	nestedInstance := []byte(`{"child":{"opaque":` + schemaTestNullArray(347) + `}}`)
+	nestedInstance := []byte(`{"child":{"opaque":` + schemaTestNullArray(352) + `}}`)
 	for _, tc := range []struct {
 		name, absent, explicit string
 		instance               []byte
 	}{
 		{"properties", `{"type":"object"}`, `{"type":"object","properties":{}}`, rootInstance},
 		{"required", `{"type":"object"}`, `{"type":"object","required":[]}`, rootInstance},
-		{"nested", `{"type":"object","properties":{"child":{"type":"object"}}}`,
+		{"description", `{"type":"object"}`, `{"type":"object","description":""}`, rootInstance},
+		{"nested collections", `{"type":"object","properties":{"child":{"type":"object"}}}`,
 			`{"type":"object","properties":{"child":{"type":"object","properties":{},"required":[]}}}`, nestedInstance},
+		{"nested description", `{"type":"object","properties":{"child":{"type":"object"}}}`,
+			`{"type":"object","properties":{"child":{"type":"object","description":""}}}`, nestedInstance},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var schema Schema
@@ -166,6 +177,7 @@ func BenchmarkD4Validation(b *testing.B) {
 		{"ValidateRawExact", func() error { return ValidateJSONValue(schema, raw) }, false},
 		{"ValidateCompiledRawExact", func() error { return validator.ValidateJSON(raw) }, false},
 		{"ValidateTaggedExact", func() error { return ValidateInstance(schema, value, schemaTestAccessor) }, false},
+		{"ValidateCompiledTaggedExact", func() error { return ValidateCompiledInstance(validator, value, schemaTestAccessor) }, false},
 		{"RejectInstanceWorkBudget", func() error { return ValidateJSONValue(Schema{}, largeInstance) }, true},
 		{"RejectNumberBudget", func() error { return ValidateJSON(largeToken) }, true},
 	} {

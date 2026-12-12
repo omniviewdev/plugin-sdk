@@ -59,7 +59,7 @@ func NewManager(_ logging.Logger, opts PluginOpts) (*Manager, error) {
 		}
 		catalog[i] = opts.Tools[i].Descriptor
 	}
-	if err := validateToolCatalog(catalog); err != nil {
+	if err := ValidateCatalog(catalog); err != nil {
 		return nil, err
 	}
 	m := &Manager{catalog: catalog, tools: make(map[string]registeredTool, len(catalog))}
@@ -143,7 +143,8 @@ func validateToolCatalogCount(count int) error {
 	return nil
 }
 
-func validateToolCatalog(catalog []sdkaction.Descriptor) error {
+// ValidateCatalog admits unique unary tool descriptors within the tools wire limits.
+func ValidateCatalog(catalog []sdkaction.Descriptor) error {
 	if err := validateToolCatalogCount(len(catalog)); err != nil {
 		return err
 	}
