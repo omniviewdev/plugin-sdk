@@ -3,7 +3,7 @@
 Use the Go SDK to expose resources, terminals, logs, metrics, forwarding, and tools from your backend.
 
 > [!IMPORTANT]
-> SDK v0.38.0 adds declarative theme packs. For plugin branding, rename `theme:` to `accent:` and `PluginMeta.Theme` to `PluginMeta.Accent`. The resource RPC wire (`4`), custom tools contract (`3`), host callback broker (`2`), and resource-aware utility wire (`2`) are unchanged from v0.37.0.
+> SDK v0.39.0 adds declarative theme packs. For plugin branding, rename `theme:` to `accent:` and `PluginMeta.Theme` to `PluginMeta.Accent`. The resource RPC wire (`4`), custom tools contract (`3`), host callback broker (`2`), and resource-aware utility wire (`2`) are unchanged from v0.38.0.
 
 ## Start here
 
