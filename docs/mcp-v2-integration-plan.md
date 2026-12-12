@@ -17,7 +17,7 @@ This catalog follows [Alex Mononen’s PR21 comment][alex], [SDK issue25][sdk-is
 | --- | --- |
 | Understand the intended integration | [Target flow](#target-flow) |
 | Assign implementation ownership | [Work packages](#work-packages) |
-| Find decisions that need approval | [Contract decisions](#contract-decisions) |
+| Find open decisions or the v0.37 schema contract | [Contract decisions](#contract-decisions), [D4 schema policy](#d4--schema-policy-for-v037) |
 | Trace every original finding | [Source checklist](#source-checklist) |
 | Separate later AI work from landing | [Roadmap disposition](#roadmap-disposition) |
 | Plan execution and verification | [Landing order and evidence](#landing-order-and-evidence) |
@@ -96,11 +96,10 @@ Ownership below names repository roles, not assigned people. Source writers must
 
 **Evidence:** [SDK tool validation][tool-validation]; [resource error wire policy][wire-errors]; relay `catalog.go:99–166`, `server.go:370–482`; [MCP 2025-11-25 tools specification][mcp-tools].
 
-- Validate complete input/output schema declarations before publication. Validate inputs before native work and structured outputs against any declared output schema.
-- Preserve the existing restricted action schema honestly. It cannot recover absent `items`, unions, arbitrary enums, or other missing assertions. Do not silently drop constraints or invalid output schemas.
-- Decide supported dialects, reference resolution, and `format` policy. Do not fetch external schema references automatically. Do not apply defaults or coerce input values during validation.
-- Reject malformed/duplicate JSON independently from schema assertions. Preserve raw-wire/domain validation and protobuf presence distinctions for any accepted new fields.
-- Preserve remaining argument tokens when extracting `connection_id`. The relay currently decodes through `map[string]any` and re-marshals, which can alter large integers.
+- Validate complete input/output schema declarations before publication. Validate inputs before native work and structured outputs against any declared output schema. The [v0.37 D4 decision](#d4--schema-policy-for-v037) adds a shared vocabulary and covers declared progress payloads.
+- Project the existing restricted action schema faithfully until cutover. It cannot recover absent `items`, unions, arbitrary enums, or other missing assertions. Do not silently drop constraints or invalid output schemas.
+- Reject malformed or duplicate JSON independently from schema assertions. Preserve raw-wire/domain validation and protobuf presence distinctions for any accepted new fields.
+- Preserve exact numbers when extracting `connection_id`. Decoding through `map[string]any` without `UseNumber` was an audit-baseline gap; the later integration preserved exact custom JSON arguments.
 - Reserve injected arguments before mutation; validate the final exposed schema. Check built-in and custom names and report collisions explicitly. MCP itself does not reserve `connection_id`.
 - Preserve annotation absence versus explicit false. MCP defaults are read-only=false, destructive=true, idempotent=false, open-world=true. Choose the Go/wire presence shape explicitly; do not infer safety from `Dangerous:false`.
 - Carry reviewed custom-tool error classifications with safe host presentation. Keep raw diagnostics local. Distinguish protocol failures, transport failure, cancellation/deadline, and successful RPCs carrying tool execution errors.
@@ -130,7 +129,7 @@ Ownership below names repository roles, not assigned people. Source writers must
 - Preserve tagged `Value` kinds in resource inputs/results: signed/unsigned decimal strings, finite doubles including negative zero, nanosecond timestamps, null, and empty containers. Raw JSON bytes alone do not prove consumer fidelity.
 - Specify a host-owned resource result envelope: reference, route, representation, record/page source revisions, coverage, count kind/value, cursor, consistency, and explicit output truncation. Keep these revisions distinct from incarnation and host row keys.
 - Reauthorize cited resources on later graph/history traversal. Basic provenance is needed now; a full history adapter is not implied.
-- Advertise actions only with a faithful schema and supported dispatch lane. Type-scoped actions currently lack a type-only request shape; never fabricate an object ID. Streaming actions must not call unary dispatch.
+- Advertise actions only with a faithful schema and supported dispatch lane. For v0.37, require an explicit object input schema for agent projection and reject direct agent calls to unprojectable actions. Never fabricate an object ID for a type-scoped action or send a streaming action to unary dispatch.
 - Add bounded headless logs consumption through existing sessions, not a second logs engine. Resolve SDK issue23’s relevant lifetime decision before claiming retirement-safe parity.
 
 **Accept when:** two routes with different catalogs cannot borrow capabilities; stale advertisements fail rather than refresh silently; delete-only support exposes no other writes; exact scalar kinds survive a real MCP client; incomplete pages stay incomplete; finite logs close on completion, cancellation, errors, and limits.
@@ -197,7 +196,7 @@ Ownership below names repository roles, not assigned people. Source writers must
 - Record both committed dependencies and effective managed replacements. Relay requires SDK `v0.8.0`/Go `1.26.0`; committed host-v2 and Kubernetes-v2 require SDK `v0.7.1`/Go `1.25.0`. Existing tags do not constitute resource-v2 acceptance.
 - CI uses declared dependencies rather than a separate source approval gate. Ordinary host builds use `go.mod` and `go.sum`.
 - Workspace E2E resolves the SDK commit from the host `go.mod`, uses UI packages from the host lockfile, and uses Kubernetes from the host gitlink. Managed builds observe the selected SDK checkout commit and source digest.
-- Publication remains a separate release decision; update downstream declared dependencies when publishing compatible artifacts. This plan selects no next tag.
+- Publication remains a separate release decision; update downstream declared dependencies when publishing compatible artifacts. The v0.37 schema target does not authorize tagging or publication.
 - Name the relay as a consumer of existing resource/invocation seams in the roadmap. Do not retroactively mark query, history, diagnostics, or autonomous writes implemented.
 - Link later P01 acceptance where historical holds remain. Do not reopen accepted foundation decisions or require an upstream CLA/PR that later acceptance made optional.
 
@@ -212,7 +211,7 @@ The user accepted the SDK direction. The table below remains the implementation 
 | D1 — Caller ownership | Shared credential versus per-session/per-client principal; confirmation ownership; token/session retirement. |
 | D2 — Custom tool routes | Body route, metadata conflict/missing-context rules, plugin scope, registry-free tools, and native-only tools without a resource capability. |
 | D3 — Observations and refresh | Retained resource advertisement pins; custom discovery tokens only where needed; per-route schema variants; refresh signals and publication ordering. |
-| D4 — Schema policy | Honest restricted action projection versus expanded schema API; dialect/ref/format policy; absent-schema behavior; input/output validation. |
+| D4 — Schema policy | **Decided for SDK v0.37:** one bounded Draft 2020-12 object-root subset. See the [D4 contract and baseline](#d4--schema-policy-for-v037). |
 | D5 — Safety and consent | Annotation presence/defaults; trusted operation classification; consent recheck ordering; required agent-write preconditions and audit redaction. |
 | D6 — List parity | Source page versus host query, selector lowering, explicit API versions, projection/coverage, overall limits, and opaque names. |
 | D7 — Results | Tagged resource envelope and citations versus unchanged custom JSON results; truncation/count/cursor semantics. |
@@ -221,6 +220,34 @@ The user accepted the SDK direction. The table below remains the implementation 
 | D10 — CI and publication | Declared dependencies define CI inputs; publication remains a separate release decision. |
 | D11 — Confirmation windows | Visible workspace activation versus eligible panel ownership; truthful principal/target display. |
 | D12 — Legacy tool-peer admission | Negotiate the explicit-route/native-admission tool contract and reject unsupported peers; a new protobuf field alone does not establish support. |
+
+### D4 — Schema policy for v0.37
+
+**Decided for the v0.37 contract; not a claim of implementation or release.** Share a bounded [Draft 2020-12][json-schema-2020-12] vocabulary across SDK actions and custom tools. This is an allowlist for SDK declarations, not full Draft 2020-12 support or a restriction on host-owned MCP routing envelopes.
+
+| Current baseline (v0.36 SDK) | v0.37 target |
+| --- | --- |
+| [Resource actions and native queries][resource-schema] use a typed object-root subset. Nested `properties` and `required`, string enums, descriptions, and inclusive numeric bounds work. Undeclared properties and array elements are unconstrained. Bound fields are `float64`; tagged integers are compared to those bounds without first rounding the integers. | Use the shared subset below without flattening nested constraints. Keep resource values tagged and compare numbers exactly without rounding declaration bounds through `float64`. |
+| [Custom tools][tools-schema] require an explicit object input schema and accept an optional object output schema. Their broader bounded Draft 2020-12 profile permits static local references. It rejects external references, `format`, and duplicate JSON members and validates values without filling defaults. Devtools rely on `minLength`, numeric bounds, and closed objects. | Admit only the shared subset. Reject every reference, including local references, and reject `default` declarations instead of ignoring them. Preserve the devtools constraints. |
+| The relay can project a unary action without a parameter schema using a generic tagged-value argument schema. | A generic argument envelope is not a declared action schema. Require an explicit, valid object input schema for each projected action or tool. |
+
+**Supported vocabulary.** Each declaration has an explicit root `type: "object"`. Use a single type per schema node: `object`, `array`, `string`, `integer`, `number`, or `boolean`. `description` is optional annotation text. Apply the following constraints recursively:
+
+| Type | Supported constraints |
+| --- | --- |
+| `object` | `properties` maps names to nested schemas. `required` lists unique names. A required name need not also appear in `properties`. `additionalProperties` accepts only a boolean; `false` closes the object, and `true` or omission leaves extra properties unconstrained. |
+| `array` | `items` may be one nested schema for all elements. Omit `items` to leave elements unconstrained. Tuple and positional schemas are not supported. |
+| `string` | `enum` lists unique strings; `minLength` sets a nonnegative minimum character count under Draft 2020-12 semantics. |
+| `integer`, `number` | `minimum` and `maximum` are inclusive numeric bounds. `integer` accepts integral numeric values, not strings representing integers. |
+| `boolean` | No additional assertions. |
+
+Reject unsupported keywords at every schema node, including references and reference declarations, `format`, `default`, unions and schema composition. Never fetch, resolve or expand a reference. Reject malformed JSON and duplicate object members at every depth before schema assertions. Reject duplicate names in `required` and duplicate string enum members. Do not normalize invalid input into valid input through default insertion or coercion. Before cutover, inventory existing tools declarations and fixtures; migrate any declaration outside this subset without silently dropping its constraints.
+
+**Presence and validation.** Absence means undeclared, not an empty object schema or a validated payload. Continue normal wire and domain checks for undeclared payloads on supported non-agent paths. Declare a no-argument tool or action explicitly with `{"type":"object","additionalProperties":false}`. Omit actions without a projectable input schema from agent discovery, and reject direct calls through the grouped agent lane. Apply the constraint to the resolved action, not just the group envelope. Validate every supplied input, output, and progress declaration at admission. Reuse the admitted schema instead of compiling per invocation. Reject invalid inputs before native work. Validate declared structured outputs before reporting success and declared progress payloads before publication.
+
+**Exact values and limits.** Keep raw JSON numbers exact through decoding, comparison, and relay argument extraction. Validate resource arguments against their tagged values; preserve signed and unsigned integers and finite doubles, including negative zero. An integral tagged double may satisfy `integer` without changing its tag. Preserve the [existing tools budgets][tools-schema-budget]: JSON byte, depth and node limits; numeric token, exponent and count bounds; schema expansion and instance-validation work limits. Removing references does not remove the need to bound declaration complexity or validation work. Keep resource wire and tagged-value limits independent. Fail admission or validation on budget exhaustion rather than skipping assertions.
+
+**Native queries.** The shared validator must preserve [declared native-query semantics][native-query-schema]: when languages are advertised, validate the tagged query against the selected language's schema and reject undeclared languages. An empty discovery list still permits opaque native queries on the existing native path; it does not provide an agent schema or authorize advertising a query language. Keep route, language, paging and tagged values intact. This is not a new query engine.
 
 ### Historical first-wave decisions
 
@@ -245,7 +272,7 @@ The user authorized completing the remaining integration before any PR merges. T
 | Authorization | One invocation boundary admits the actual operation and target. Policy supplies restrictions; annotations never grant permission. Custom tools require explicit enablement and conservative consent. |
 | Consent | Bind immutable arguments and target observations. Recheck current policy and generation at dispatch under a defined ordering; cancel retired work and reject late results. |
 | Tool protocol | Use the exclusive `omniview.sdk.tools.v2` RPC namespace and explicit contract version 2. Unsupported peers cannot execute a fallback handler. The go-plugin protocol version is separate. |
-| Schemas | Validate JSON Schema 2020-12 with local references only, without coercion or defaults. Reject duplicate JSON fields separately. Preserve exact numbers and validate declared structured results. |
+| Schemas | Integration baseline: validate custom-tool JSON Schema 2020-12 with static local references only, without coercion or applying defaults. Reject duplicate JSON fields separately. Preserve exact numbers and validate declared structured results. The [v0.37 D4 target](#d4--schema-policy-for-v037) supersedes this reference policy at cutover. |
 | Annotation and error transport | Preserve optional booleans and MCP defaults. Expose reviewed error codes with fixed safe presentation; keep diagnostic text local. |
 | Resource discovery | Retain advertisement observations through admission. Names encode opaque tuple identity; schemas, handlers, and continuations remain route-specific. |
 | Query and representation metadata | Describe native query languages through generic catalog metadata. Keep UI representation defaults; declare a separate optional model representation rather than putting Kubernetes branches in the host. |
@@ -263,7 +290,7 @@ Native log APIs do not necessarily support atomic incarnation preconditions. Sup
 
 ## Source checklist
 
-**Implemented** means candidate code and focused regressions address the source item; final combined-cohort checks remain mandatory. **Roadmap** is explicitly outside the unary/five-tool landing contract. **Publication hold** requires later authorization, not more compatibility code. Historical checks below retain their original revision scope.
+**Implemented** means candidate code and focused regressions address the source item; final combined-cohort checks remain mandatory. **Roadmap** is explicitly outside the unary/five-tool landing contract. **Publication hold** requires later authorization, not more compatibility code. Historical checks below retain their original revision scope and do not establish the v0.37 D4 contract.
 
 ### SDK issue25
 
@@ -520,6 +547,11 @@ Source findings are revision-scoped, not claims about future branch heads. Exist
 [ci-comment]: https://github.com/omniviewdev/omniview/pull/218#issuecomment-6515110793
 [relay-review]: https://github.com/omniviewdev/omniview/pull/218#pullrequestreview-5706913275
 [mcp-tools]: https://modelcontextprotocol.io/specification/2025-11-25/server/tools
+[json-schema-2020-12]: https://json-schema.org/draft/2020-12
+[resource-schema]: ../pkg/resource/v2/schema_validation.go
+[tools-schema]: ../pkg/v1/tools/schema.go
+[tools-schema-budget]: ../pkg/v1/tools/schema_budget.go
+[native-query-schema]: ../pkg/resource/v2/native_query.go
 [logs-issue]: https://github.com/omniviewdev/plugin-sdk/issues/23
 [p01-acceptance]: https://github.com/omniviewdev/omniview/issues/80#issuecomment-6476688468
 [plans]: ../plans/resourcer-refactor
