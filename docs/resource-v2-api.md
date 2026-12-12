@@ -300,6 +300,16 @@ Action discovery preserves nil (unknown metadata) versus a nonnil empty list (ex
 
 Disjoint scoped registrations may reuse an action ID with identical descriptors; route/type discovery emits it once. If descriptors for that ID differ, unscoped discovery omits that ID rather than advertising a wider schema. Request admission still resolves the exact scoped controller registration and validates its descriptor.
 
+### Prepared gRPC action dispatch
+
+After discovery, use `client.ActionPrepared(ctx, request, typ)` for unary actions or `client.StreamActionPrepared(ctx, request, typ, events)` for streaming actions. A valid dispatch issues one action RPC without client-side discovery. `Action` and `StreamAction` still perform cold admission.
+
+- Set `request.ExpectedDescriptor` to the unchanged descriptor from `GetActions`. Pass the observed `ResourceType` for instance and type actions, or a zero `ResourceType` for connection and plugin actions.
+- Pin the accepted catalog revision with `WithCatalogRevision` for routed actions. Instance and type actions also accept `WithCatalogRevisionForRoute` for the request's provider and route. Plugin actions need no catalog pin.
+- To send an `OperationID`, negotiate `FeatureActionCancellation` on the same client first. `Catalog` and nonempty `GetActions` warm the feature cache, or call `Features` explicitly during discovery. Prepared dispatch refuses the ID if support is absent or not yet known.
+
+Keep these observations immutable through the call. Prepared streams follow the `StreamAction` readiness and outcome protocol and do not close the caller's channel. The server independently checks the live catalog revision and descriptor before execution. On `RESET_REQUIRED`, rediscover and re-admit the action. Never automatically retry a write. Pins do not grant authority or replace confirmation. These methods use the existing wire protocol.
+
 ### Action scopes, lanes, events and cancellation
 
 An `action.Descriptor` declares `ScopeInstance` (target: `Reference`), `ScopeType` (`TypeTarget`), `ScopeConnection` (route only), or `ScopePlugin` (no target or route). `Registration.Actions` declares instance and type actions; `Config.ConnectionActions` and `Config.PluginActions` declare the others for SDK callers. Discovery takes an empty type for connection actions and an empty route and type for plugin actions. `ActionRequest.Scope()` must match the selected descriptor. These SDK routing shapes do not imply that a host UI exposes every scope.

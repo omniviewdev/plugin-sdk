@@ -133,7 +133,12 @@ func TestClientRefusesCancellationOfAPluginThatDoesNotStateIt(t *testing.T) {
 	if err != nil || features.Has(resourcev2.FeatureActionCancellation) {
 		t.Fatalf("the plugin stated %v, %v: the test needs one that does not state actionCancellation", features.Traits, err)
 	}
-	ctx := acceptedCatalogContext(t.Context(), t, c, actionInput().Route)
+	route := actionInput().Route
+	catalog, err := c.Catalog(t.Context(), resourcev2.CatalogRequest{Route: route})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := resourcev2.WithCatalogRevision(t.Context(), catalog.Revision)
 
 	if _, err := c.Action(ctx, scriptedRequest("finite", "op-1")); resourcev2.ErrorCode(err) != "UNSUPPORTED" {
 		t.Fatalf("a finite action with an operation ID: %v, want UNSUPPORTED", err)
@@ -143,6 +148,18 @@ func TestClientRefusesCancellationOfAPluginThatDoesNotStateIt(t *testing.T) {
 	}
 	if found, err := c.CancelAction(ctx, "op-3"); found || resourcev2.ErrorCode(err) != "UNSUPPORTED" {
 		t.Fatalf("CancelAction found=%v, err=%v, want UNSUPPORTED", found, err)
+	}
+	actions, err := c.GetActions(ctx, route, catalog.Types[0].Type)
+	if err != nil || len(actions) != 2 {
+		t.Fatalf("discover cancellation test actions: %v, %v", actions, err)
+	}
+	for _, descriptor := range actions {
+		request := scriptedRequest(descriptor.ID, "op-4")
+		request.ExpectedDescriptor = &descriptor
+		result := runPreparedAction(ctx, c, request, catalog.Types[0], descriptor.Streaming)
+		if resourcev2.ErrorCode(result.err) != "UNSUPPORTED" {
+			t.Fatalf("prepared action %s with an operation ID: %v, want UNSUPPORTED", descriptor.ID, result.err)
+		}
 	}
 	if got := ran.Load(); got != 0 {
 		t.Fatalf("%d actions reached the plugin", got)

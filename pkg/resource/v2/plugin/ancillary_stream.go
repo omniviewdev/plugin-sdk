@@ -339,6 +339,15 @@ func (c *Client) StreamAction(
 	ctx context.Context,
 	in resourcev2.ActionRequest,
 	out chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation],
+) error {
+	return c.streamAction(ctx, in, nil, out)
+}
+
+func (c *Client) streamAction(
+	ctx context.Context,
+	in resourcev2.ActionRequest,
+	typ *resourcev2.ResourceType,
+	out chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation],
 ) (result error) {
 	ctx, span := startActionTrace(ctx, "resource.action.stream.client", trace.SpanKindClient, in)
 	stage := "admission"
@@ -352,26 +361,11 @@ func (c *Client) StreamAction(
 	}()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	if in.OperationID != "" {
-		if err := c.requireActionCancellation(ctx); err != nil {
-			return err
-		}
-	}
-	if _, err := resourcev2.AdmitStreamingAction(ctx, c, in); err != nil {
+	p, descriptor, err := c.admitActionInput(ctx, in, typ, true)
+	if err != nil {
 		return err
 	}
-	var validators actionEventValidators
-	if in.ExpectedDescriptor != nil {
-		descriptor, err := resourcev2.ResolveActionDescriptor(ctx, c, in, true)
-		if err != nil {
-			return err
-		}
-		validators, err = compileActionEventValidators(descriptor)
-		if err != nil {
-			return err
-		}
-	}
-	p, err := resourcev2.ToProtoActionRequest(in)
+	validators, err := compileActionEventValidators(descriptor)
 	if err != nil {
 		return err
 	}
