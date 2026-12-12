@@ -550,9 +550,9 @@ Source findings are revision-scoped, not claims about future branch heads. Exist
 [relay-review]: https://github.com/omniviewdev/omniview/pull/218#pullrequestreview-5706913275
 [mcp-tools]: https://modelcontextprotocol.io/specification/2025-11-25/server/tools
 [json-schema-2020-12]: https://json-schema.org/draft/2020-12
-[resource-schema]: ../pkg/resource/v2/schema_validation.go
-[tools-schema]: ../pkg/v1/tools/schema.go
-[tools-schema-budget]: ../pkg/v1/tools/schema_budget.go
+[resource-schema]: https://github.com/omniviewdev/plugin-sdk/blob/v0.36.0/pkg/resource/v2/schema_validation.go
+[tools-schema]: https://github.com/omniviewdev/plugin-sdk/blob/v0.36.0/pkg/v1/tools/schema.go
+[tools-schema-budget]: https://github.com/omniviewdev/plugin-sdk/blob/v0.36.0/pkg/v1/tools/schema_budget.go
 [native-query-schema]: ../pkg/resource/v2/native_query.go
 [logs-issue]: https://github.com/omniviewdev/plugin-sdk/issues/23
 [p01-acceptance]: https://github.com/omniviewdev/omniview/issues/80#issuecomment-6476688468

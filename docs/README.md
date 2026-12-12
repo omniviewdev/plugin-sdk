@@ -3,7 +3,7 @@
 Use the Go SDK to expose resources, terminals, logs, metrics, forwarding, and tools from your backend.
 
 > [!IMPORTANT]
-> These guides describe the resource-v2 contract for SDK v0.20.0, targeting coordinated Omniview v0.36.0 and rebuilt plugins. Resource RPC wire is `3`, host callback broker is `2`, and resource-aware utilities remain independently wire `2`. This is a breaking resource migration, not a compatibility layer for older resource cohorts.
+> These guides describe the source contract targeting SDK v0.37.0. Resource RPC wire is `4`; custom tools use contract `3`. The host callback broker and resource-aware utility wire remain independently `2`. Rebuild peers together; this is a coordinated break, not a release announcement or compatibility layer.
 
 ## Start here
 
@@ -20,7 +20,7 @@ Create a read-only notes plugin, run it locally, and see an exact-value resource
 | Add a schema-validated, non-resource tool | [Expose a custom tool](tools.md) |
 | Open native clients and handle connection shutdown | [Manage connections](connections.md) |
 | Look up interfaces, request types, and return contracts | [Resource API reference](resource-v2-api.md) |
-| Move an existing resource plugin to v2 | [Migrate from resource v1](sdk-v1-v2-overview.md) |
+| Declare effects, scopes, schemas, and action events | [Resource action contracts](resource-v2-api.md#action-targets-and-schemas) |
 | Configure internal runtime logging | [Internal logging](internal-logging.md) |
 
 ## Where your code runs

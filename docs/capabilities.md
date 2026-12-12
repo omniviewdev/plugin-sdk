@@ -23,14 +23,14 @@ A Go backend plugin is an executable with metadata and one or more registered ca
 | Logs | [`logs.RegisterPlugin`](../pkg/v1/logs/plugin.go) | Log handlers and source resolvers. Registered capability name is `log`. |
 | Metrics | [`metric.RegisterPlugin`](../pkg/v1/metric/plugin.go) | Query, polling, and streaming handlers. |
 | Forwarding | [`networker.RegisterPlugin`](../pkg/v1/networker/plugin.go) | Resource or static port-forward handlers. |
-| Tools | [`tools.RegisterPlugin`](../pkg/v1/tools/plugin.go) | Named tools with schemas, scope, and result content. |
+| Tools | [`tools.RegisterPlugin`](../pkg/v1/tools/plugin.go) | Unary non-resource tools with a shared [`action.Descriptor`](../pkg/action/descriptor.go) and typed schemas. |
 | Credentials | [`credential.RegisterPlugin`](../pkg/credential/plugin.go) | Credential types, issuers, discovery and generation-bound consumer slots; protected operations require an authenticated host callback. |
 | Settings | `sdk.NewPlugin` and `PluginOpts.Settings` | Registered automatically; exposes settings and validation. |
 | Lifecycle | `plugin.Serve()` | Registered automatically; exposes plugin identity, protocol, and capabilities. |
 
 The utility `RegisterPlugin` helpers above return errors; check them. `RegisterResourcePlugin` does not return an error and rejects nil arguments by panicking. Host support and UI integration are separate from registering a Go implementation.
 
-Package names such as `pkg/v1/exec` remain current utility paths. They do not mean that those calls use the removed resource-v1 contract.
+The Go package paths `pkg/v1/exec` and `pkg/v1/logs` are independent of the resource wire version. Both utilities use `action.TargetBuilder`. For opaque backend work without a resource type, use connection- or plugin-scoped actions; the old standalone command capability is not supported.
 
 For `credential`, add the manifest capability and register at least one type, issuer or slot. The lifecycle service advertises only registered capabilities. The host installs the per-process `(*credential.Plugin).GRPCDialOption()` before dialing, negotiates version 1, pins declarations to the installed plugin ID, and binds its callback service over mutually verified TLS before protected calls. Consume an attached slot with `credential.SourceFor` inside `CreateClient` or `OnStart`; never put material in connection data as a fallback. See the [author API](credentials-proposal.md#author-experience) and [host requirements](credentials-proposal.md#host-integration).
 
@@ -50,55 +50,24 @@ neither a route nor selected connection metadata and need no registry.
 
 Callers that previously supplied only connection metadata must migrate with the host: the SDK does not infer a missing body route. The handler still receives its admitted `PluginContext`; it does not construct a protobuf request or create a second client registry.
 
-Custom tools use only the `omniview.sdk.tools.v2` RPC namespace. Discovery and
-calls require contract version 2; there is no legacy namespace or metadata-route
-fallback. The SDK client negotiates discovery before dispatching a call.
+Custom tools use the `omniview.sdk.tools.v3` namespace and contract version `3`.
+There is no legacy namespace or metadata-route fallback. Discovery provides
+shared action descriptors; calls require the digest of the descriptor admitted
+by the caller. Effects and MCP hints do not grant access.
 
-Tool schemas use JSON Schema 2020-12. Registration validates declarations;
-arguments are validated before native connection admission or handler work, and
-declared structured outputs are validated before success. Numbers remain exact
-JSON numbers, and duplicate JSON members are rejected recursively. References
-must be local fragments. Other dialects, resource `$id` declarations, and all
-`format` keywords are rejected; express supported assertions with explicit
-constraints. Schema defaults and coercion are never applied. External reference
-loading is disabled.
-Input and declared output schemas require an object root. Structured content,
-when present, must be a JSON object even without an output schema.
+The tool manager admits and compiles the required `ParamsSchema` and any
+`OutputSchema` at registration. It validates arguments before native admission
+and checks declared structured output before success. See the [tool guide](tools.md)
+for the shared Draft 2020-12 subset, descriptor pins, and safe error contract.
 
-Tools accept a bounded JSON Schema 2020-12 profile, not arbitrary recursive
-schemas. Static local JSON-pointer and anchor references remain supported;
-cyclic references and dynamic/legacy recursive references or anchors are rejected.
-Legacy `dependencies`, `definitions`, `additionalItems`, and tuple-form `items`
-are rejected; use `dependentRequired`, `dependentSchemas`, `$defs`, and
-`prefixItems`. Preflight counts
-expanded static schema edges (including unused definitions) and declaration
-nodes before compiling. Their combined cost must not exceed 10,000. Before
-validation, this cost multiplied by the square of the instance node count must
-not exceed 1,000,000; the conservative square covers pairwise assertions such as
-`uniqueItems`. Unsupported work is rejected, never silently skipped.
-
-Each schema or JSON value is limited to 1 MiB, 10,000 value nodes, and nesting
-depth 128. Numeric tokens are limited to 4,096 characters and exponent magnitude
-4,096. Exact rational parsing must succeed before schema arithmetic; no float64
-conversion, rounding, or coercion occurs. These limits apply to declaration data
-and structured results as well as arguments.
-Count assertions (`minLength`, `maxLength`, `minItems`, `maxItems`,
-`minProperties`, `maxProperties`, `minContains`, `maxContains`) must be exact
-nonnegative integers representable by the runtime's platform `int`; larger
-declarations are rejected before compilation rather than overflowing.
-
-Annotation fields are optional `*bool` values. Use `Annotations.Resolve()` for
-effective MCP hints: read-only false, destructive true, idempotent false, and
-open-world true. Explicit false remains false. These hints never grant access.
-
-Handler errors and `IsError` results expose only a fixed safe message and a
-reviewed `ErrorCode`: `EXECUTION_FAILED`, `UNAVAILABLE`, or `PERMISSION_DENIED`.
-Unknown codes become `EXECUTION_FAILED`. Raw error text, failure content, and
-failure structured content never cross the tools result boundary. Keep diagnostic
-details in local logs, not model-facing content.
-Cancellation and deadline failures retain transport error semantics rather than
-becoming successful RPCs containing tool failures. Reviewed unavailable and
-permission-denied handler errors retain their safe classification.
+Schema JSON and raw tool values are bounded to 1 MiB, 10,000 JSON nodes, and
+depth 128. Schema declaration work (JSON nodes plus schema nodes) is bounded
+to 10,000; that work multiplied by the square of the raw instance node count
+must not exceed 1,000,000. Numbers remain exact, with a 4,096-character token
+limit and exponent magnitude at most 4,096. `minLength` is a nonnegative
+integer at most the platform's maximum `int`. Validation fails on budget
+exhaustion, duplicate JSON keys, or unsupported constraints rather than skipping
+assertions. References and coercion are not supported.
 
 ## Exec sessions: how they end
 
