@@ -4,7 +4,7 @@ A theme plugin can recolor the window, editor, terminal, charts, and other Omniv
 
 ## Quickstart
 
-Download `ov-theme` from the [SDK v0.38.0 release](https://github.com/omniviewdev/plugin-sdk/releases/tag/v0.38.0). Pick `ov-theme_0.38.0_<goos>_<goarch>.tar.gz` for macOS (`darwin`) or Linux (`linux`), or `ov-theme_0.38.0_windows_<goarch>.zip` for Windows. Use `amd64` for x86-64 or `arm64` for ARM64, including Apple silicon. Verify the archive against `SHA256SUMS`, extract it, and put `ov-theme` (or `ov-theme.exe`) on `PATH`.
+Download `ov-theme` from the [SDK v0.39.0 release](https://github.com/omniviewdev/plugin-sdk/releases/tag/v0.39.0). Pick `ov-theme_0.39.0_<goos>_<goarch>.tar.gz` for macOS (`darwin`) or Linux (`linux`), or `ov-theme_0.39.0_windows_<goarch>.zip` for Windows. Use `amd64` for x86-64 or `arm64` for ARM64, including Apple silicon. Verify the archive against `SHA256SUMS`, extract it, and put `ov-theme` (or `ov-theme.exe`) on `PATH`.
 
 To install from source, run this in the SDK checkout with the Go version in [`go.mod`](../go.mod), then put Go's binary install directory on `PATH`:
 
