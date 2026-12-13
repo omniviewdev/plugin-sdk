@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"unicode/utf8"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -283,7 +284,7 @@ func (tool registeredTool) finish(ctx *types.PluginContext, arguments []byte) (*
 	if errors.As(err, &classified) && classified != nil {
 		switch classified.Code {
 		case "GRANT_DENIED", "CONNECTION_NOT_STARTED", "OWNER_UNAVAILABLE", "DELEGATION_NOT_ACTIVE", "CONFLICT", "TIMEOUT", "UNSUPPORTED":
-			return safeFailure(&Result{ErrorCode: classified.Code}), nil
+			return safeFailure(classified.Code), nil
 		}
 	}
 	if errors.Is(err, context.Canceled) || status.Code(err) == codes.Canceled {
@@ -312,7 +313,7 @@ func (tool registeredTool) finish(ctx *types.PluginContext, arguments []byte) (*
 			codes.Unauthenticated:
 			// These statuses do not change the safe execution-failure projection.
 		}
-		return safeFailure(&Result{ErrorCode: code}), nil
+		return safeFailure(code), nil
 	}
 	if tool.output != nil {
 		return finishResult(result, tool.output.ValidateJSON), nil
@@ -320,7 +321,10 @@ func (tool registeredTool) finish(ctx *types.PluginContext, arguments []byte) (*
 	return finishResult(result, nil), nil
 }
 
-func finishDeclaredResult(result *Result, output *sdkaction.Schema) *Result {
+// NormalizeResult validates a provider reply against its declared output schema.
+// It replaces unusable success replies and explicit errors with safe results.
+// Call it only when the provider returned no Go error.
+func NormalizeResult(result *Result, output *sdkaction.Schema) *Result {
 	if output == nil {
 		return finishResult(result, nil)
 	}
@@ -329,21 +333,27 @@ func finishDeclaredResult(result *Result, output *sdkaction.Schema) *Result {
 	})
 }
 
-// finishResult projects tool execution and output failures into successful RPC
-// results. Invalid output never crosses the tool boundary.
 func finishResult(result *Result, validate func([]byte) error) *Result {
-	if result == nil || result.IsError {
-		return safeFailure(result)
+	if result == nil {
+		return safeFailure(ErrorOutcomeUnknown)
+	}
+	if result.IsError {
+		return safeFailure(result.ErrorCode)
 	}
 	raw := result.StructuredContent
 	if validate != nil {
 		if err := validate(raw); err != nil {
-			return safeFailure(nil)
+			return safeFailure(ErrorOutcomeUnknown)
 		}
 	} else if len(raw) != 0 {
 		// Without a declaration, enforce the JSON object wire contract, not a schema.
 		if sdkaction.ValidateJSON(raw) != nil || !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
-			return safeFailure(nil)
+			return safeFailure(ErrorOutcomeUnknown)
+		}
+	}
+	for _, content := range result.Content {
+		if !utf8.ValidString(content.Text) {
+			return safeFailure(ErrorOutcomeUnknown)
 		}
 	}
 	return result

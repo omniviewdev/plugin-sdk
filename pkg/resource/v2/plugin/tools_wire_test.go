@@ -25,7 +25,7 @@ func TestToolsV3RawWireAdmission(t *testing.T) {
 		t.Fatal("tools namespace is not v3")
 	}
 	version := protowire.AppendTag(nil, 4, protowire.VarintType)
-	version = protowire.AppendVarint(version, 3)
+	version = protowire.AppendVarint(version, 4)
 	digest := bytesField(6, []byte(strings.Repeat("a", 64)))
 	route := protowire.AppendTag(nil, 1, protowire.BytesType)
 	route = protowire.AppendString(route, "connection")
@@ -75,7 +75,7 @@ func TestToolsCatalogEntryLimitBeforeDecode(t *testing.T) {
 	entry := bytesField(1, nil)
 	overLimit := toolspb.MaxCatalogDescriptors + 1
 	frame := make([]byte, 0, 2+overLimit*len(entry))
-	frame = protowire.AppendVarint(protowire.AppendTag(frame, 2, protowire.VarintType), 3)
+	frame = protowire.AppendVarint(protowire.AppendTag(frame, 2, protowire.VarintType), 4)
 	for range overLimit {
 		frame = append(frame, entry...)
 	}
@@ -107,7 +107,7 @@ func TestCredentialAdmissionLeavesSiblingLanesUnchanged(t *testing.T) {
 		data   []byte
 		ok     bool
 	}{
-		{"tools version stays independent", &toolspb.ListToolsRequest{}, []byte{8, 3}, true},
+		{"tools version stays independent", &toolspb.ListToolsRequest{}, []byte{8, 4}, true},
 		{"tools still rejects unknown", &toolspb.ListToolsRequest{}, unknown, false},
 		{"host callback still rejects unknown", &hostpb.CallRequest{}, unknown, false},
 		{"host callback needs no credential version", &hostpb.CallRequest{}, nil, true},

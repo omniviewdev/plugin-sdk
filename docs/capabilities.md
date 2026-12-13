@@ -52,7 +52,7 @@ neither a route nor selected connection metadata and need no registry.
 
 Callers that previously supplied only connection metadata must migrate with the host: the SDK does not infer a missing body route. The handler still receives its admitted `PluginContext`; it does not construct a protobuf request or create a second client registry.
 
-Custom tools use the `omniview.sdk.tools.v3` namespace and contract version `3`.
+Custom tools use the `omniview.sdk.tools.v3` namespace and numeric contract version `4`.
 There is no legacy namespace or metadata-route fallback. Discovery provides
 shared action descriptors; calls require the digest of the descriptor admitted
 by the caller. Effects and MCP hints do not grant access.

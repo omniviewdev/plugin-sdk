@@ -1,25 +1,22 @@
 package tools
 
-// ContractVersion identifies the tools.v3 descriptor and dispatch contract.
-const ContractVersion uint32 = 3
+// ContractVersion identifies the numeric contract in the tools.v3 namespace.
+const ContractVersion uint32 = 4
 
 // Safe error codes are a closed vocabulary. Diagnostic strings never cross this boundary.
 const (
 	ErrorExecutionFailed  = "EXECUTION_FAILED"
 	ErrorUnavailable      = "UNAVAILABLE"
 	ErrorPermissionDenied = "PERMISSION_DENIED"
+	// ErrorOutcomeUnknown means no usable result was observed after dispatch.
+	ErrorOutcomeUnknown = "OUTCOME_UNKNOWN"
 )
 
-func safeFailure(result *Result) *Result {
-	code := ErrorExecutionFailed
-	if result != nil {
-		switch result.ErrorCode {
-		case ErrorUnavailable, ErrorPermissionDenied, "GRANT_DENIED", "CONNECTION_NOT_STARTED", "OWNER_UNAVAILABLE", "DELEGATION_NOT_ACTIVE", "CONFLICT", "TIMEOUT", "UNSUPPORTED":
-			code = result.ErrorCode
-		}
-	}
-	text := "Tool execution failed."
+func safeFailure(code string) *Result {
+	var text string
 	switch code {
+	case ErrorOutcomeUnknown:
+		text = "Tool execution outcome is unknown."
 	case ErrorUnavailable:
 		text = "Tool is unavailable."
 	case ErrorPermissionDenied:
@@ -38,6 +35,9 @@ func safeFailure(result *Result) *Result {
 		text = "The operation timed out."
 	case "UNSUPPORTED":
 		text = "The operation is not supported."
+	default:
+		code = ErrorExecutionFailed
+		text = "Tool execution failed."
 	}
 	return &Result{IsError: true, ErrorCode: code, Content: []Content{{Text: text}}}
 }

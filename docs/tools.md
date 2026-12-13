@@ -143,14 +143,16 @@ Classified `TIMEOUT` errors return a safe tool failure. Other reviewed codes are
 
 Failure results contain only the reviewed code and fixed public text. Raw diagnostics and structured failure content do not cross this boundary. Keep diagnostic causes in the local error wrapper.
 
-Retirement or timeout can reject a result after a native side effect has started. That rejection does not prove rollback. Do not automatically retry writes.
+A nil or malformed successful result after dispatch returns `OUTCOME_UNKNOWN`, not `EXECUTION_FAILED`. A result that fails its declared output schema is malformed. The SDK discards both text and structured output from such a result. An explicit execution failure still reports `EXECUTION_FAILED` or its reviewed code.
+
+An unknown outcome does not prove that the tool ran or that its effects were rolled back. Use a read to check the current state when possible. Do not automatically retry writes.
 
 ## Migrate callers together
 
-The Go registration package stays `pkg/v1/tools`; the RPC namespace is `omniview.sdk.tools.v3`, contract version `3`. `ListTools` returns `[]action.Descriptor`, encoded as strict descriptor JSON inside protobuf. The custom tools contract does not use resource wire `4` or its streaming receipt negotiation.
+The Go registration package stays `pkg/v1/tools`; the RPC namespace is `omniview.sdk.tools.v3`, with numeric contract version `4`. `ListTools` returns `[]action.Descriptor`, encoded as strict descriptor JSON inside protobuf. The custom tools contract does not use the resource RPC or its streaming receipt negotiation.
 
 When calling a tool, set `CallInput.Name` to its descriptor's `ID` and `CallInput.ExpectedDescriptorDigest` to the value from `action.DescriptorDigest` of the exact descriptor you admitted. A missing or stale digest fails before handler dispatch. Rediscover and review a changed descriptor instead of automatically retrying a write. The digest does not replace route admission, delegation, or authorization.
 
-SDK v0.41.0 adds `(*tools.PluginClient).CallToolWithDispatch`, which returns `(*tools.Result, bool, error)`. The SDK computes the dispatch flag locally: it is false if discovery or local validation rejects the call before the tool RPC, and true once the tool RPC starts. True does not prove the remote handler ran. If a reply is lost after dispatch, treat the native outcome as unknown. Do not replay the call. The `Provider.CallTool` interface and tools wire `3` are unchanged.
+SDK v0.41.0 added `(*tools.PluginClient).CallToolWithDispatch`, which returns `(*tools.Result, bool, error)`. The SDK computes the dispatch flag locally: it is false if discovery or local validation rejects the call before the tool RPC, and true once the tool RPC starts. True does not prove the remote handler ran. If a reply is lost after dispatch, treat the native outcome as unknown. Do not replay the call.
 
-Rebuild the SDK and host consumer together. There is no legacy RPC or metadata-only route fallback.
+SDK v0.42.0 adds `OUTCOME_UNKNOWN` to the safe result codes and bumps the numeric tools contract from `3` to `4`. Both peers must use contract `4` so an older peer cannot report an unknown outcome as a definite failure. Rebuild plugins with the matching SDK and host. The RPC namespace, protobuf messages, and `Provider.CallTool` interface are unchanged. There is no fallback to an older contract or metadata-only route.
