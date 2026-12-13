@@ -2,6 +2,8 @@ package action_test
 
 import (
 	"encoding/json"
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -16,6 +18,7 @@ func TestEventOutcome(t *testing.T) {
 	}{
 		{action.EventReady, "", false},
 		{action.EventProgress, "", false},
+		{action.EventAffected, "", false},
 		{action.EventComplete, "succeeded", true},
 		{action.EventError, "failed", true},
 		{action.EventCancelled, "cancelled", true},
@@ -29,6 +32,64 @@ func TestEventOutcome(t *testing.T) {
 		require.Equal(t, tc.outcome, got, string(tc.typeOf))
 	}
 	require.Equal(t, action.Outcome("denied"), action.OutcomeDenied)
+}
+
+func TestEventJSONPreservesCallerDecoding(t *testing.T) {
+	t.Run("use number", func(t *testing.T) {
+		decoder := json.NewDecoder(strings.NewReader(`{"type":"complete","data":9007199254740993}`))
+		decoder.UseNumber()
+		var event action.Event[any, struct{}, struct{}]
+		require.NoError(t, decoder.Decode(&event))
+		require.NotNil(t, event.Data)
+		require.Equal(t, json.Number("9007199254740993"), *event.Data)
+	})
+	t.Run("disallow unknown fields", func(t *testing.T) {
+		type result struct {
+			Accepted int `json:"accepted"`
+		}
+		decoder := json.NewDecoder(strings.NewReader(`{"type":"complete","data":{"accepted":2,"extra":true}}`))
+		decoder.DisallowUnknownFields()
+		var event action.Event[result, struct{}, struct{}]
+		require.ErrorContains(t, decoder.Decode(&event), `unknown field "extra"`)
+	})
+	t.Run("nullable data", func(t *testing.T) {
+		var data map[string]string
+		event := action.Event[map[string]string, struct{}, struct{}]{Type: action.EventComplete, Data: &data}
+		raw, err := json.Marshal(event)
+		require.NoError(t, err)
+		require.Equal(t, `{"type":"complete","data":null}`, string(raw))
+		require.NoError(t, json.Unmarshal(raw, &event))
+		require.Nil(t, event.Data)
+	})
+	t.Run("opaque data", func(t *testing.T) {
+		var event action.Event[json.RawMessage, struct{}, struct{}]
+		require.NoError(t, json.Unmarshal([]byte(`{"type":"complete","data":1e4097}`), &event))
+		require.NotNil(t, event.Data)
+		require.Equal(t, json.RawMessage("1e4097"), *event.Data)
+	})
+}
+
+type eventJSONProbe func() ([]byte, error)
+
+func (p eventJSONProbe) MarshalJSON() ([]byte, error) { return p() }
+
+func TestEventJSONReportsDataCycles(t *testing.T) {
+	event := action.Event[any, struct{}, struct{}]{Type: action.EventProgress}
+	calls := 0
+	var data any = []any{eventJSONProbe(func() ([]byte, error) {
+		// Stop runaway recursion if a regression bypasses the encoder's cycle check.
+		calls++
+		if calls > 4096 {
+			return nil, errors.New("event cycle was not detected")
+		}
+		return []byte(`true`), nil
+	}), &event}
+	event.Data = &data
+	_, err := json.Marshal(&event)
+	var cycle *json.UnsupportedValueError
+	if !errors.As(err, &cycle) {
+		t.Fatal("marshal did not report an event data cycle")
+	}
 }
 
 func TestEventWireGolden(t *testing.T) {
@@ -49,6 +110,19 @@ func TestEventWireGolden(t *testing.T) {
 		{
 			action.Event[result, publicError, progress]{Type: action.EventProgress, Data: &result{Accepted: 2}, Activity: &progress{Label: "Accepted"}},
 			`{"type":"progress","data":{"accepted":2},"activity":{"label":"Accepted"}}`,
+		},
+		{
+			action.Event[result, publicError, progress]{
+				Type: action.EventAffected,
+				Affected: &action.AffectedFrame{
+					Sequence: 1,
+					Resources: []action.AffectedResource{{
+						Type: "pods", Scope: []action.AffectedScope{}, ID: "pod", Incarnation: "uid",
+						Disposition: action.DispositionAccepted,
+					}},
+				},
+			},
+			`{"type":"affected","affected":` + affectedFrameJSON + `}`,
 		},
 		{
 			action.Event[result, publicError, progress]{Type: action.EventComplete, Data: &result{Accepted: 9007199254740993}},

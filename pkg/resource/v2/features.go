@@ -74,6 +74,10 @@ const (
 	// advertised membership and exact scoped admission for pinned actions.
 	// A host may skip client discovery only after its peer states this trait.
 	FeaturePreparedActions Feature = "preparedActions"
+	// FeatureActionReceipts enables affected-resource evidence on action streams.
+	// A plugin states it and sends affected events only to a host that announces it.
+	// It does not guarantee that a provider reports evidence for any given action.
+	FeatureActionReceipts Feature = "actionReceipts"
 )
 
 // FeatureSet lists ancillary traits available on this provider or transport.
@@ -126,6 +130,7 @@ func ValidateFeatures(f FeatureSet) error {
 			FeatureHistoryDeclarations,
 			FeatureActionCancellation,
 			FeaturePreparedActions,
+			FeatureActionReceipts,
 			FeatureConnectionMetadata:
 		default:
 			return NewError("UNSUPPORTED", "unknown ancillary feature")

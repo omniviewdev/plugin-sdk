@@ -33,7 +33,7 @@ var baselineFeatures = []resourcev2.Feature{
 var extensionFeatures = []resourcev2.Feature{
 	resourcev2.FeatureScopeValuesWatch, resourcev2.FeatureDerivedFacts, resourcev2.FeatureEnvironmentIdentity,
 	resourcev2.FeatureHistoryDeclarations, resourcev2.FeatureActionCancellation,
-	resourcev2.FeaturePreparedActions,
+	resourcev2.FeaturePreparedActions, resourcev2.FeatureActionReceipts,
 }
 
 const (
@@ -98,8 +98,8 @@ func (c *Client) setFeatureMode(features *resourcev2.FeatureSet) {
 // announceFeatureExtensions tells the plugin which extension traits this client
 // understands. Client announces on every call and source open, since a plugin
 // withholds what a call did not announce: traits, derived facts, environment
-// fingerprints, history declarations and action cancellation. A plugin that
-// predates the announcement ignores the metadata.
+// fingerprints, history declarations, action cancellation, and affected-resource
+// receipts. A plugin that predates the announcement ignores the metadata.
 func announceFeatureExtensions(ctx context.Context) context.Context {
 	names := make([]string, len(extensionFeatures))
 	for i, trait := range extensionFeatures {
@@ -137,13 +137,21 @@ func announcesActionCancellation(ctx context.Context) bool {
 	return announcedIn(md.Get(featureExtensionsMetadata), resourcev2.FeatureActionCancellation)
 }
 
+// announcesActionReceipts reports whether the caller can read affected events.
+func announcesActionReceipts(ctx context.Context) bool {
+	md, _ := metadata.FromIncomingContext(ctx)
+	return announcedIn(md.Get(featureExtensionsMetadata), resourcev2.FeatureActionReceipts)
+}
+
 // serverFeatures combines the provider's announced traits with those served
 // by the action transport itself. It never modifies the provider's list.
 func serverFeatures(ctx context.Context, f resourcev2.FeatureSet) resourcev2.FeatureSet {
 	f = withAnnouncedExtensions(ctx, f)
 	md, _ := metadata.FromIncomingContext(ctx)
 	announced := md.Get(featureExtensionsMetadata)
-	for _, trait := range [...]resourcev2.Feature{resourcev2.FeatureActionCancellation, resourcev2.FeaturePreparedActions} {
+	for _, trait := range [...]resourcev2.Feature{
+		resourcev2.FeatureActionCancellation, resourcev2.FeaturePreparedActions, resourcev2.FeatureActionReceipts,
+	} {
 		if announcedIn(announced, trait) && !f.Has(trait) {
 			f.Traits = append(f.Traits, trait)
 		}

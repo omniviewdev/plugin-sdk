@@ -496,6 +496,21 @@ func (s *wireMessage) validateBytes(f protoreflect.FieldDescriptor, v []byte) er
 			return actionDescriptorJSONError(err, "invalid expected action descriptor")
 		}
 	}
+	if f.FullName() == "omniview.resource.v2.ActionStreamEvent.affected_json" {
+		if len(v) == 0 {
+			return invalid("empty action affected frame")
+		}
+		if len(v) > sdkaction.MaxAffectedFrameBytes {
+			return limited("action affected frame exceeds limit")
+		}
+		var frame sdkaction.AffectedFrame
+		if err := json.Unmarshal(v, &frame); err != nil {
+			if errors.Is(err, sdkaction.ErrLimit) {
+				return limited("action affected frame exceeds limit")
+			}
+			return invalid("invalid action affected frame")
+		}
+	}
 	if len(v) > MaxBodyBytes && (f.Kind() != protoreflect.MessageKind || f.Message().Name() == "Value") {
 		return limited("resource document exceeds byte limit")
 	}
@@ -574,6 +589,17 @@ func (s *wireMessage) finish() error {
 		// A connection or plugin action carries neither target; two are ambiguous.
 		if hasReference && hasTypeTarget {
 			return invalid("action allows at most one target")
+		}
+	}
+	if s.descriptor.FullName() == "omniview.resource.v2.ActionStreamEvent" {
+		fields := s.descriptor.Fields()
+		if affected := fields.ByNumber(7); affected != nil && s.seen&(uint64(1)<<affected.Index()) != 0 {
+			// Generated proto3 decoding erases the presence of empty scalars.
+			for number := protoreflect.FieldNumber(3); number <= 6; number++ {
+				if field := fields.ByNumber(number); field != nil && s.seen&(uint64(1)<<field.Index()) != 0 {
+					return invalid("action affected frame must not include data, error, or activity fields")
+				}
+			}
 		}
 	}
 	if s.schemaReason && !s.schemaUnavailable {

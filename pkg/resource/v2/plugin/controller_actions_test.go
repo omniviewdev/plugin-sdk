@@ -390,8 +390,8 @@ func TestFiniteActionsOfEveryScopeKeepTheirOperationID(t *testing.T) {
 }
 
 // The traits the SDK server states to a host of this SDK: streaming actions and the
-// action catalog come from the controller's configuration. Prepared dispatch
-// and cancellation are supplied by the transport.
+// action catalog come from the controller's configuration. Prepared dispatch,
+// cancellation, and affected-resource receipts are supplied by the transport.
 func TestControllerStatesActionTraitsOverGRPC(t *testing.T) {
 	f := newControllerActions(t)
 	features, err := f.client.Features(context.Background())
@@ -400,7 +400,7 @@ func TestControllerStatesActionTraitsOverGRPC(t *testing.T) {
 	}
 	for _, trait := range []resourcev2.Feature{
 		resourcev2.FeatureActionCatalog, resourcev2.FeatureStreamingActions,
-		resourcev2.FeatureActionCancellation, resourcev2.FeaturePreparedActions,
+		resourcev2.FeatureActionCancellation, resourcev2.FeaturePreparedActions, resourcev2.FeatureActionReceipts,
 	} {
 		if !features.Has(trait) {
 			t.Fatalf("the controller did not state %s: %v", trait, features.Traits)
@@ -442,8 +442,8 @@ func TestARoutelessMessageIsRefusedUnlessItTargetsThePlugin(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ready := false
-		if _, err = receiveActionEvent(stream, &ready, actionEventValidators{}); resourcev2.ErrorCode(err) != "INVALID_REQUEST" {
+		var sequence actionStreamSequence
+		if _, err = receiveActionEvent(stream, &sequence, actionEventValidators{}); resourcev2.ErrorCode(err) != "INVALID_REQUEST" {
 			t.Fatalf("streaming %s action without a route: %v", name, err)
 		}
 	}

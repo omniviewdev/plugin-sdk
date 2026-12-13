@@ -88,18 +88,46 @@ func TestTheClientAnnouncesActionCancellation(t *testing.T) {
 	}
 }
 
+func TestActionReceiptsRequireAnIndependentAnnouncement(t *testing.T) {
+	s := grpc.NewServer()
+	RegisterServer(s, &countProvider{})
+	conn := pipe(t, s)
+
+	for _, host := range []struct {
+		name      string
+		announced []string
+		want      bool
+	}{
+		{name: "legacy"},
+		{name: "cancellation and prepared actions only", announced: []string{"actionCancellation,preparedActions"}},
+		{name: "unknown extension", announced: []string{"actionReceiptsV2"}},
+		{name: "receipts only", announced: []string{"actionReceipts"}, want: true},
+	} {
+		t.Run(host.name, func(t *testing.T) {
+			got := rawFeatures(t, conn, host.announced...)
+			if slices.Contains(got, resourcev2.FeatureActionReceipts) != host.want {
+				t.Fatalf("stated %v, want actionReceipts = %v", got, host.want)
+			}
+		})
+	}
+}
+
 // The server states its action traits once, even when the provider also lists them.
 func TestSDKActionTraitsAreStatedOnce(t *testing.T) {
 	ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs(featureExtensionsMetadata, thisSDKAnnounces))
-	own := resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeatureActionCatalog, resourcev2.FeatureActionCancellation}}
+	declared := []resourcev2.Feature{
+		resourcev2.FeatureActionCatalog, resourcev2.FeatureActionCancellation, resourcev2.FeatureActionReceipts,
+	}
+	own := resourcev2.FeatureSet{Traits: slices.Clone(declared)}
 	stated := serverFeatures(ctx, own)
-	if want := []resourcev2.Feature{
-		resourcev2.FeatureActionCatalog, resourcev2.FeatureActionCancellation, resourcev2.FeaturePreparedActions,
-	}; !slices.Equal(stated.Traits, want) {
+	if want := append(slices.Clone(declared), resourcev2.FeaturePreparedActions); !slices.Equal(stated.Traits, want) {
 		t.Fatalf("stated %v, want %v", stated.Traits, want)
 	}
-	if len(own.Traits) != 2 {
+	if !slices.Equal(own.Traits, declared) {
 		t.Fatalf("the provider's own list was rewritten: %v", own.Traits)
+	}
+	if legacy := serverFeatures(t.Context(), own); !slices.Equal(legacy.Traits, declared[:1]) {
+		t.Fatalf("stated %v to a host that did not announce extensions, want %v", legacy.Traits, declared[:1])
 	}
 	if again := serverFeatures(ctx, stated); !slices.Equal(again.Traits, stated.Traits) {
 		t.Fatalf("stated %v, want %v", again.Traits, stated.Traits)

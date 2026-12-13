@@ -2,9 +2,12 @@ package plugin
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
+	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,15 +19,14 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/omniviewdev/plugin-sdk/internal/actionoutcome"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
 
-// The tests below drive the action protocol of resource v2 (exactly one ready, then
-// progress events, then exactly one terminal event, which the SDK sends for a
-// producer that left it out) over a real gRPC pair: the SDK's server on one end and
-// its client on the other, as a plugin and its host have them.
+// These tests drive the resource v2 action protocol over a real gRPC pair: exactly
+// one ready event, then progress and affected events, then one terminal event.
 
 // scriptedActions is a provider whose actions, on both lanes, run what a test gives
 // them.
@@ -101,6 +103,33 @@ func completeEvent(message string) sdkaction.Event[resourcev2.Value, resourcev2.
 	return sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
 		Type: sdkaction.EventComplete,
 		Data: &resourcev2.Value{Kind: "string", String: message},
+	}
+}
+
+type receiptTestEvent = sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]
+
+func affectedEvent(sequence uint32, id, disposition string) receiptTestEvent {
+	return receiptTestEvent{
+		Type: sdkaction.EventAffected,
+		Affected: &sdkaction.AffectedFrame{
+			Sequence: sequence,
+			Resources: []sdkaction.AffectedResource{{
+				Type:        "pods",
+				Scope:       []sdkaction.AffectedScope{{Dimension: "namespace", Value: "default"}},
+				ID:          id,
+				Incarnation: "uid-" + id,
+				Disposition: disposition,
+			}},
+		},
+	}
+}
+
+func affectedWatermark(sequence uint32) receiptTestEvent {
+	return receiptTestEvent{
+		Type: sdkaction.EventAffected,
+		Affected: &sdkaction.AffectedFrame{
+			Sequence: sequence, Resources: []sdkaction.AffectedResource{}, Final: true,
+		},
 	}
 }
 
@@ -298,6 +327,189 @@ func (s *recordingStream) SendMsg(m any) error {
 		s.recorder.mu.Unlock()
 	}
 	return nil
+}
+
+func TestActionReceiptsCrossBothStreamLanes(t *testing.T) {
+	descriptor := preparedDescriptor(sdkaction.ScopeInstance, true)
+	data := preparedValue()
+	presentation := &resourcev2.ActivityPresentation{Title: "Working"}
+	script := func(id string) []receiptTestEvent {
+		return []receiptTestEvent{
+			readyEvent(),
+			affectedEvent(1, id+"-first", sdkaction.DispositionAccepted),
+			{Type: sdkaction.EventProgress, Data: &data, Activity: presentation},
+			affectedEvent(2, id+"-second", sdkaction.DispositionUncertain),
+			affectedWatermark(3),
+			{Type: sdkaction.EventProgress, Data: &data},
+			{Type: sdkaction.EventComplete, Data: &data},
+		}
+	}
+	resumeOrdinary := make(chan struct{})
+	c := scriptedPair(t, &scriptedActions{
+		descriptors: []sdkaction.Descriptor{descriptor},
+		stream: func(ctx context.Context, in resourcev2.ActionRequest, out chan<- receiptTestEvent) error {
+			if in.OperationID != "" {
+				return emitAll(ctx, out, script("prepared")...)
+			}
+			events := script("ordinary")
+			if err := emitAll(ctx, out, events[:2]...); err != nil {
+				return err
+			}
+			select {
+			case <-resumeOrdinary:
+				return emitAll(ctx, out, events[2:]...)
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		},
+	})
+	in, _ := preparedRequest(descriptor)
+	ordinary := startStream(t, c, in)
+	prefix := []receiptTestEvent{ordinary.next(t), ordinary.next(t)}
+	wantOrdinary := script("ordinary")
+	if !reflect.DeepEqual(prefix, wantOrdinary[:2]) {
+		t.Fatalf("ordinary prefix = %#v, want %#v", prefix, wantOrdinary[:2])
+	}
+
+	// Finish another stream while the ordinary stream still holds its first frame.
+	base, cancel := context.WithTimeout(t.Context(), scopeWatchGuard)
+	defer cancel()
+	ctx, in, typ := discoverPreparedAction(t, base, c, descriptor)
+	wantPrepared := script("prepared")
+	out := make(chan receiptTestEvent, len(wantPrepared)+1)
+	if err := c.StreamActionPrepared(ctx, in, typ, out); err != nil {
+		t.Fatal(err)
+	}
+	gotPrepared := make([]receiptTestEvent, 0, len(out))
+	for len(out) > 0 {
+		gotPrepared = append(gotPrepared, <-out)
+	}
+	if !reflect.DeepEqual(gotPrepared, wantPrepared) {
+		t.Fatalf("prepared stream = %#v, want %#v", gotPrepared, wantPrepared)
+	}
+
+	close(resumeOrdinary)
+	gotOrdinary, err := ordinary.finish(t)
+	if err != nil || !reflect.DeepEqual(gotOrdinary, wantOrdinary[2:]) {
+		t.Fatalf("rest of ordinary stream = %#v, %v, want %#v", gotOrdinary, err, wantOrdinary[2:])
+	}
+}
+
+func TestStreamActionKeepsAffectedPrefixOnFailureAndCancel(t *testing.T) {
+	for _, mode := range []string{"failure", "cancel"} {
+		t.Run(mode, func(t *testing.T) {
+			first := affectedEvent(1, "first", sdkaction.DispositionAccepted)
+			late := affectedEvent(2, "second", sdkaction.DispositionUncertain)
+			c := scriptedPair(t, &scriptedActions{
+				descriptors: []sdkaction.Descriptor{scriptedStreaming()},
+				stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- receiptTestEvent) error {
+					if err := emitAll(ctx, out, readyEvent(), first); err != nil {
+						return err
+					}
+					if mode == "failure" {
+						return resourcev2.NewError("UNAVAILABLE", "The cluster is unreachable.")
+					}
+					<-ctx.Done()
+					// CancelAction ends the operation, not delivery of the remaining evidence.
+					delivery, cancel := context.WithTimeout(context.WithoutCancel(ctx), scopeWatchGuard)
+					defer cancel()
+					if err := emit(delivery, out, late); err != nil {
+						return err
+					}
+					return ctx.Err()
+				},
+			})
+			stream := startStream(t, c, scriptedRequest("stream", mode))
+			var prefix []receiptTestEvent
+			want := []receiptTestEvent{readyEvent(), first}
+			if mode == "cancel" {
+				prefix = []receiptTestEvent{stream.next(t), stream.next(t)}
+				ctx, cancel := context.WithTimeout(t.Context(), scopeWatchGuard)
+				defer cancel()
+				if found, err := c.CancelAction(ctx, mode); err != nil || !found {
+					t.Fatalf("CancelAction found=%v, err=%v", found, err)
+				}
+				want = append(want, late, receiptTestEvent{Type: sdkaction.EventCancelled})
+			} else {
+				want = append(want, receiptTestEvent{
+					Type:  sdkaction.EventError,
+					Error: &resourcev2.ResourceOperationError{Code: "UNAVAILABLE", Message: "The cluster is unreachable."},
+				})
+			}
+			rest, err := stream.finish(t)
+			if got := append(prefix, rest...); err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("%s stream = %#v, %v, want %#v", mode, got, err, want)
+			}
+		})
+	}
+}
+
+func TestStreamActionSuppressesOnlyValidatedAffectedFrames(t *testing.T) {
+	oversize := affectedEvent(2, "extra", sdkaction.DispositionAccepted)
+	extra := oversize.Affected.Resources[0]
+	oversize.Affected.Resources = make([]sdkaction.AffectedResource, sdkaction.MaxAffectedResources+1)
+	for i := range oversize.Affected.Resources {
+		extra.ID = strconv.Itoa(i)
+		oversize.Affected.Resources[i] = extra
+	}
+	for _, tc := range []struct {
+		name string
+		last receiptTestEvent
+		want []string
+		code string
+	}{
+		{"valid", affectedWatermark(2), []string{"ready", "progress", "complete"}, ""},
+		{"sequence_gap", affectedWatermark(3), []string{"ready"}, "INVALID_REQUEST"},
+		{"invalid_utf8", affectedEvent(2, "bad\xff", sdkaction.DispositionAccepted), []string{"ready"}, "INVALID_REQUEST"},
+		{"oversize", oversize, []string{"ready"}, "RESOURCE_LIMIT"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := scriptedPair(t, &scriptedActions{
+				descriptors: []sdkaction.Descriptor{scriptedStreaming()},
+				stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- receiptTestEvent) error {
+					return emitAll(ctx, out, readyEvent(), affectedEvent(1, "first", sdkaction.DispositionAccepted),
+						tc.last, progressEvent("working"), completeEvent("done"))
+				},
+			})
+			in := scriptedRequest("stream", "")
+			request, err := resourcev2.ToProtoActionRequest(in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			base, cancel := context.WithTimeout(t.Context(), scopeWatchGuard)
+			defer cancel()
+			ctx, err := outgoingSession(acceptedCatalogContext(base, t, c, in.Route))
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The raw stub sends no extension announcement.
+			legacy := resourcepb.NewResourceAncillaryClient(c.conn)
+			stream, err := legacy.StreamAction(ctx, &resourcepb.ActionStreamRequest{Version: resourcev2.WireVersion, Action: request})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for {
+				event, err := stream.Recv()
+				if err != nil {
+					if errors.Is(err, io.EOF) && tc.code == "" {
+						break
+					}
+					if tc.code == "" || resourcev2.ErrorCode(domainError(err)) != tc.code {
+						t.Fatalf("legacy stream ended with %v, want %q", err, tc.code)
+					}
+					break
+				}
+				if len(event.AffectedJson) != 0 {
+					t.Fatal("affected payload crossed to an unannounced peer")
+				}
+				got = append(got, event.Type)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("legacy stream events = %v, want %v", got, tc.want)
+			}
+		})
+	}
 }
 
 // A producer that returns without a terminal event gets the one its return calls
@@ -538,6 +750,8 @@ func TestStreamActionRelaysTheLastEventsBeforeTheTerminalOne(t *testing.T) {
 func TestStreamActionRefusesWhatTheProtocolDoesNotAllow(t *testing.T) {
 	data := &resourcev2.Value{Kind: "string", String: "x"}
 	failure := &resourcev2.ResourceOperationError{Code: "UNAVAILABLE", Message: "failed"}
+	firstAffected := affectedEvent(1, "first", sdkaction.DispositionAccepted)
+	lateAffected := affectedEvent(3, "late", sdkaction.DispositionUncertain)
 	for _, tc := range []struct {
 		name   string
 		script []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]
@@ -591,6 +805,20 @@ func TestStreamActionRefusesWhatTheProtocolDoesNotAllow(t *testing.T) {
 		{"unknown with data", []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
 			readyEvent(), {Type: sdkaction.EventUnknown, Data: data},
 		}, []string{"ready"}},
+		{"affected before ready", []receiptTestEvent{firstAffected}, nil},
+		{"affected after terminal", []receiptTestEvent{readyEvent(), completeEvent("done"), firstAffected}, []string{"ready", "complete"}},
+		{"affected without a frame", []receiptTestEvent{readyEvent(), {Type: sdkaction.EventAffected}}, []string{"ready"}},
+		{"affected with data", []receiptTestEvent{readyEvent(), {Type: sdkaction.EventAffected, Affected: firstAffected.Affected, Data: data}}, []string{"ready"}},
+		{"affected with an error", []receiptTestEvent{readyEvent(), {Type: sdkaction.EventAffected, Affected: firstAffected.Affected, Error: failure}}, []string{"ready"}},
+		{"affected with a presentation", []receiptTestEvent{
+			readyEvent(), {Type: sdkaction.EventAffected, Affected: firstAffected.Affected, Activity: &resourcev2.ActivityPresentation{Title: "Working"}},
+		}, []string{"ready"}},
+		{"terminal carrying a frame", []receiptTestEvent{readyEvent(), {Type: sdkaction.EventComplete, Affected: firstAffected.Affected}}, []string{"ready"}},
+		{"invalid affected identity", []receiptTestEvent{readyEvent(), affectedEvent(1, "first", "not-a-disposition")}, []string{"ready"}},
+		{"repeated affected sequence", []receiptTestEvent{readyEvent(), firstAffected, firstAffected}, []string{"ready", "affected"}},
+		{"affected after final watermark", []receiptTestEvent{
+			readyEvent(), firstAffected, affectedWatermark(2), lateAffected,
+		}, []string{"ready", "affected", "affected"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := scriptedPair(t, &scriptedActions{
@@ -856,6 +1084,94 @@ func (s *wireActionServer) StreamAction(
 
 func wireEvent(eventType string) *resourcepb.ActionStreamEvent {
 	return &resourcepb.ActionStreamEvent{Version: resourcev2.WireVersion, Type: eventType}
+}
+
+func TestClientRejectsUntrustedAffectedFrames(t *testing.T) {
+	wireFrame := func(v receiptTestEvent) *resourcepb.ActionStreamEvent {
+		t.Helper()
+		p := wireEvent("affected")
+		var err error
+		p.AffectedJson, err = json.Marshal(v.Affected)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	ready, complete := wireEvent("ready"), wireEvent("complete")
+	first := wireFrame(affectedEvent(1, "first", sdkaction.DispositionAccepted))
+	watermark := wireFrame(affectedWatermark(2))
+	late := wireFrame(affectedEvent(3, "late", sdkaction.DispositionUncertain))
+	const diagnostic = "private-affected-diagnostic"
+	withData := wireEvent("affected")
+	withData.AffectedJson = first.AffectedJson
+	var err error
+	withData.Data, err = resourcev2.ToProtoValue(resourcev2.Value{Kind: "string", String: "unexpected"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	withActivity := wireEvent("affected")
+	withActivity.AffectedJson = first.AffectedJson
+	withActivity.ActivityJson = []byte(`{"title":"Working"}`)
+	withError := wireEvent("affected")
+	withError.AffectedJson, withError.ErrorCode, withError.ErrorMessage = first.AffectedJson, "UNAVAILABLE", diagnostic
+	withMessage := wireEvent("affected")
+	withMessage.AffectedJson, withMessage.ErrorMessage = first.AffectedJson, diagnostic
+	withFrame := wireEvent("complete")
+	withFrame.AffectedJson = first.AffectedJson
+	payload := func(raw string) *resourcepb.ActionStreamEvent {
+		p := wireEvent("affected")
+		p.AffectedJson = []byte(raw)
+		return p
+	}
+	for _, tc := range []struct {
+		name           string
+		prefix         []*resourcepb.ActionStreamEvent
+		bad            *resourcepb.ActionStreamEvent
+		ignoreAfterEnd bool
+	}{
+		{"before ready", nil, first, false},
+		{"missing frame", []*resourcepb.ActionStreamEvent{ready}, wireEvent("affected"), false},
+		{"mixed with data", []*resourcepb.ActionStreamEvent{ready}, withData, false},
+		{"mixed with presentation", []*resourcepb.ActionStreamEvent{ready}, withActivity, false},
+		{"mixed with error", []*resourcepb.ActionStreamEvent{ready}, withError, false},
+		{"mixed with error message", []*resourcepb.ActionStreamEvent{ready}, withMessage, false},
+		{"attached to terminal", []*resourcepb.ActionStreamEvent{ready}, withFrame, false},
+		{"null frame", []*resourcepb.ActionStreamEvent{ready}, payload(`null`), false},
+		{"null resources", []*resourcepb.ActionStreamEvent{ready}, payload(`{"sequence":1,"resources":null,"final":true}`), false},
+		{"duplicate sequence key", []*resourcepb.ActionStreamEvent{ready}, payload(`{"sequence":1,"sequence":1,"resources":[],"final":true}`), false},
+		{"untrusted authority", []*resourcepb.ActionStreamEvent{ready}, payload(`{"sequence":1,"resources":[],"final":true,"authority":"` + diagnostic + `"}`), false},
+		{"invalid UTF-8", []*resourcepb.ActionStreamEvent{ready}, payload(strings.Replace(string(first.AffectedJson), "uid-first", "bad\xff", 1)), false},
+		{"first sequence not one", []*resourcepb.ActionStreamEvent{ready}, watermark, false},
+		{"sequence gap", []*resourcepb.ActionStreamEvent{ready, first}, late, false},
+		{"repeated sequence", []*resourcepb.ActionStreamEvent{ready, first}, first, false},
+		{"frame after watermark", []*resourcepb.ActionStreamEvent{ready, first, watermark}, late, false},
+		{"watermark after watermark", []*resourcepb.ActionStreamEvent{ready, first, watermark}, wireFrame(affectedWatermark(3)), false},
+		{"after terminal", []*resourcepb.ActionStreamEvent{ready, complete}, first, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := grpc.NewServer()
+			resourcepb.RegisterResourceProviderServer(s, &actionCatalogServer{})
+			resourcepb.RegisterResourceAncillaryServer(s, &wireActionServer{
+				descriptor: scriptedStreaming(), events: append(slices.Clone(tc.prefix), tc.bad, complete),
+			})
+			events, err := runStream(t, NewClient(pipe(t, s)), scriptedRequest("stream", ""))
+			if tc.ignoreAfterEnd {
+				if err != nil {
+					t.Fatalf("trailing evidence changed the terminal result: %v", err)
+				}
+			} else if resourcev2.ErrorCode(err) != "INVALID_REQUEST" || !actionoutcome.IsUnknown(err) {
+				t.Fatalf("bad evidence ended the stream with %v, want INVALID_REQUEST and unknown outcome", err)
+			}
+			if err != nil && strings.Contains(err.Error(), diagnostic) {
+				t.Fatal("raw affected evidence appeared in the stream error")
+			}
+			if got, want := eventTypes(events), wireTypes(tc.prefix); !slices.EqualFunc(got, want, func(kind sdkaction.EventType, typ string) bool {
+				return string(kind) == typ
+			}) {
+				t.Fatalf("forwarded %v, want %v", got, want)
+			}
+		})
+	}
 }
 
 // What the host's client admits of events a plugin sends: the removed output event and

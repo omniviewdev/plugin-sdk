@@ -1381,10 +1381,10 @@ func (x *ActionStreamRequest) GetAction() *ActionInput {
 	return nil
 }
 
-// An action stream is exactly one ready event after native establishment, then
-// progress events, then exactly one terminal event: complete, error, cancelled or
-// unknown. Readiness carries no error; an event before readiness, an event after
-// the terminal event, and the types of no other event fail. EOF after readiness
+// An action stream emits exactly one ready event after native establishment,
+// then progress and negotiated affected events, then exactly one terminal
+// event: complete, error, cancelled or unknown. Readiness carries no error.
+// Events out of order or of another type are invalid. EOF after readiness
 // with no terminal event is an outcome that is not known.
 type ActionStreamEvent struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
@@ -1395,7 +1395,13 @@ type ActionStreamEvent struct {
 	ActivityJson []byte                 `protobuf:"bytes,5,opt,name=activity_json,json=activityJson,proto3" json:"activity_json,omitempty"`
 	// error_message is the public sentence of error_code. It is present only with a
 	// registered error_code, and is at most 2048 bytes of UTF-8.
-	ErrorMessage  string `protobuf:"bytes,6,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
+	ErrorMessage string `protobuf:"bytes,6,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
+	// affected_json contains one nonempty AffectedFrame JSON document of at most
+	// 64 KiB. It is present only for an affected event, with no data, error, or
+	// activity fields, and only to a caller that announced actionReceipts.
+	// Frames are contiguous from sequence 1. An empty final frame marks complete
+	// reporting. No affected events may follow that watermark.
+	AffectedJson  []byte `protobuf:"bytes,7,opt,name=affected_json,json=affectedJson,proto3" json:"affected_json,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1470,6 +1476,13 @@ func (x *ActionStreamEvent) GetErrorMessage() string {
 		return x.ErrorMessage
 	}
 	return ""
+}
+
+func (x *ActionStreamEvent) GetAffectedJson() []byte {
+	if x != nil {
+		return x.AffectedJson
+	}
+	return nil
 }
 
 // CancelActionRequest asks the plugin to cancel the action it runs under
@@ -1785,7 +1798,7 @@ const file_proto_resource_v2_ancillary_proto_rawDesc = "" +
 	"\x06events\x18\x01 \x03(\v2#.omniview.resource.v2.ResourceEventR\x06events\"j\n" +
 	"\x13ActionStreamRequest\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x129\n" +
-	"\x06action\x18\x02 \x01(\v2!.omniview.resource.v2.ActionInputR\x06action\"\xdb\x01\n" +
+	"\x06action\x18\x02 \x01(\v2!.omniview.resource.v2.ActionInputR\x06action\"\x80\x02\n" +
 	"\x11ActionStreamEvent\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x12/\n" +
@@ -1793,7 +1806,8 @@ const file_proto_resource_v2_ancillary_proto_rawDesc = "" +
 	"\n" +
 	"error_code\x18\x04 \x01(\tR\terrorCode\x12#\n" +
 	"\ractivity_json\x18\x05 \x01(\fR\factivityJson\x12#\n" +
-	"\rerror_message\x18\x06 \x01(\tR\ferrorMessage\"R\n" +
+	"\rerror_message\x18\x06 \x01(\tR\ferrorMessage\x12#\n" +
+	"\raffected_json\x18\a \x01(\fR\faffectedJson\"R\n" +
 	"\x13CancelActionRequest\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12!\n" +
 	"\foperation_id\x18\x02 \x01(\tR\voperationId\"F\n" +
