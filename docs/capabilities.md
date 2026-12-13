@@ -32,7 +32,7 @@ A [theme-only plugin](themes.md) is different: declare `themes` and list its JSO
 
 The utility `RegisterPlugin` helpers above return errors; check them. `RegisterResourcePlugin` does not return an error and rejects nil arguments by panicking. Host support and UI integration are separate from registering a Go implementation.
 
-The Go package paths `pkg/v1/exec` and `pkg/v1/logs` are independent of the resource wire version. Both utilities use `action.TargetBuilder`. For opaque backend work without a resource type, use connection- or plugin-scoped actions; the old standalone command capability is not supported.
+The Go package paths `pkg/v1/exec` and `pkg/v1/logs` are independent of resource RPC wire `4`. Both utilities use `action.TargetBuilder`. For backend work without a resource type, use [connection- or plugin-scoped actions](resource-v2-api.md#action-scopes-lanes-events-and-cancellation). Use a custom tool for agent-only work that does not belong to the resource action catalog.
 
 For `credential`, add the manifest capability and register at least one type, issuer or slot. The lifecycle service advertises only registered capabilities. The host installs the per-process `(*credential.Plugin).GRPCDialOption()` before dialing, negotiates version 1, pins declarations to the installed plugin ID, and binds its callback service over mutually verified TLS before protected calls. Consume an attached slot with `credential.SourceFor` inside `CreateClient` or `OnStart`; never put material in connection data as a fallback. See the [author API](credentials-proposal.md#author-experience) and [host requirements](credentials-proposal.md#host-integration).
 

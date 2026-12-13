@@ -3,7 +3,7 @@
 [Docs home](README.md) · [Quickstart](quickstart.md) · [API reference](resource-v2-api.md)
 
 > [!IMPORTANT]
-> This guide targets SDK v0.20.0 and coordinated Omniview v0.36.0. Resource RPC wire `3` is not a compatibility layer for older resource cohorts. Rebuild and migrate host/plugin consumers together.
+> This guide targets SDK v0.40.0. Resource RPC wire `4` has no fallback for older resource cohorts. Rebuild and migrate host and plugin consumers together.
 
 This guide covers the two removed resource stacks: `pkg/resource` and `pkg/v1/resource`. Utility packages such as `pkg/v1/exec` and `pkg/v1/metric` remain current.
 
@@ -19,6 +19,7 @@ This guide covers the two removed resource stacks: `pkg/resource` and `pkg/v1/re
 | List/Find and filtering extensions | Finite `Enumerate` and optional provider-language `NativeQuery` | Return honest source pages, not a replacement host query engine. |
 | SDK-managed watches/informers | Explicit source sessions | Snapshot boundaries and declared continuity replace advisory watch delivery. |
 | Schema-bearing format/catalog and bulk editor-schema list | One `{ID, Revision}` format plus optional targeted `SchemaResolver` | Remove schema fields from data records/catalogs; migrate active schema consumers to explicit targets. |
+| Resource-specific action metadata or opaque commands | Shared `action.Descriptor` and explicit instance, type, connection, or plugin scope | Declare an effect and use the matching callback and target. See [action targets and schemas](resource-v2-api.md#action-targets-and-schemas). |
 
 Old extensions such as watches, actions, schemas, and relationships were already optional. The old framework was Kubernetes-shaped, not Kubernetes-exclusive. See [historical v1 source](https://github.com/omniviewdev/plugin-sdk/blob/32a3358/pkg/v1/resource/resourcer.go) for the actual six-method core and extensions.
 
@@ -93,7 +94,8 @@ Use the [quickstart checkpoints](quickstart.md), existing native-boundary confor
 
 | Name | Current meaning |
 | --- | --- |
-| Resource wire version `3` | Schema-independent resource contract; rebuild incompatible version-`2` cohorts together |
+| Resource wire version `4` | Schema-independent resource contract with shared action descriptors; negotiate [optional action traits](resource-v2-api.md#action-feature-negotiation) on this wire |
+| Custom tools contract `3` | Separate unary tool protocol that uses the same descriptors and schema subset |
 | Shared SDK/go-plugin protocol `1` | Process/lifecycle transport version; not bumped merely by resource v2 |
 | `pkg/v1/exec`, `logs`, `metric`, … | Retained utility package paths |
 | Go module release tag | Coordinated publication decision; not inferred from the numbers above |

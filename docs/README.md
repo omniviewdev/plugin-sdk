@@ -3,7 +3,9 @@
 Use the Go SDK to expose resources, terminals, logs, metrics, forwarding, and tools from your backend.
 
 > [!IMPORTANT]
-> SDK v0.39.0 adds declarative theme packs. For plugin branding, rename `theme:` to `accent:` and `PluginMeta.Theme` to `PluginMeta.Accent`. The resource RPC wire (`4`), custom tools contract (`3`), host callback broker (`2`), and resource-aware utility wire (`2`) are unchanged from v0.38.0.
+> These guides target SDK v0.40.0: resource RPC wire `4`, custom tools contract `3`, host callback broker `2`, and resource-aware utility wire `2`. On resource wire `4`, negotiate optional action traits, including typed receipts on action streams.
+>
+> Declarative theme packs arrived in SDK v0.39.0. For plugin branding, rename `theme:` to `accent:` and `PluginMeta.Theme` to `PluginMeta.Accent`.
 
 ## Start here
 
@@ -26,6 +28,8 @@ Scaffold, lint, and install a declarative theme. No plugin backend or UI code is
 | Open native clients and handle connection shutdown | [Manage connections](connections.md) |
 | Look up interfaces, request types, and return contracts | [Resource API reference](resource-v2-api.md) |
 | Declare effects, scopes, schemas, and action events | [Resource action contracts](resource-v2-api.md#action-targets-and-schemas) |
+| Report resources affected by a streaming action | [Typed receipts](resource-v2-api.md#affected-resource-receipts) |
+| Negotiate prepared dispatch, cancellation, or receipt delivery | [Action feature negotiation](resource-v2-api.md#action-feature-negotiation) |
 | Configure internal runtime logging | [Internal logging](internal-logging.md) |
 
 ## Where your code runs

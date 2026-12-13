@@ -3,7 +3,7 @@
 [Docs home](README.md) · [Quickstart](quickstart.md) · [API reference](resource-v2-api.md)
 
 > [!IMPORTANT]
-> This guide describes the SDK v0.20.0 resource-v2 provider contract with resource RPC wire `3`. Adopt it with the coordinated Omniview v0.36.0 and rebuilt plugin releases.
+> This guide targets SDK v0.40.0 and resource RPC wire `4`. Rebuild hosts and plugins together when migrating from an older resource wire.
 
 Start with the [runnable notes plugin](../examples/resource-plugin). It advertises one type and implements only point reads. Add another operation only when your backend can honor its contract.
 
@@ -98,10 +98,16 @@ This independent helper uses the `resourcev2` import shown in the [example provi
 | Acquire a finite source page | `Enumerator` or `Enumerate` | `OperationEnumerate` |
 | Execute its own query language | `NativeQuerier` or `NativeQuery` | `OperationNativeQuery` |
 | Create, update, or delete | `Mutator` or `Mutate` | Each supported verb separately: `OperationCreate`, `OperationMutationUpdate`, `OperationDelete` |
-| Execute a named operation | `Actioner` or `Action` | `OperationAction` |
+| Execute a named operation | `Actioner` or `StreamingActioner`; controller `Action` or `StreamAction` | `OperationAction` and action descriptors |
 | Emit snapshot and changes | `SourceProvider` or `Registration.Source` | `OperationSourceUpdates` with `gapFree` or `bestEffort` continuity |
 
 **`OperationSourceUpdates` declares source continuity, not a write.** `MutationRequest.Operation` is still `"create"`, `"update"`, or `"delete"`.
+
+### Declare a resource action
+
+Register an `action.Descriptor` with an explicit `Scope` and `Effect`. For an instance or type action, supply `Registration.Actions`, the matching callback, and a scoped `OperationAction` capability. For an operation without a resource type, use `Config.ConnectionActions` or `Config.PluginActions` instead. The host owns authorization and confirmation; the callback owns native validation, including any identity or incarnation fence required by the backend.
+
+Use a streaming action when the host needs progress or [typed receipts for affected resources](resource-v2-api.md#affected-resource-receipts). Receipts are optional even when the host can receive them. See [action targets and schemas](resource-v2-api.md#action-targets-and-schemas) for dispatch and discovery.
 
 ### Enumeration returns source pages
 

@@ -1,6 +1,6 @@
 # Build a read-only resource plugin
 
-> **API candidate:** Resource v2 is an API candidate. Check this repository's contracts when upgrading.
+> This quickstart targets SDK v0.40.0 and resource RPC wire `4`. See the [resource API reference](resource-v2-api.md) when upgrading.
 
 [Docs home](README.md) → Quickstart → [Resource tasks](resources.md)
 
@@ -63,18 +63,15 @@ predates them.
 
 Resource action streams send
 `action.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]`.
-Emit `action.EventReady`, then any `action.EventProgress`, then exactly one
-terminal event (`EventComplete`, `EventError`, `EventCancelled`, or `EventUnknown`).
-Return after the terminal event; do not close the SDK's channel. If the producer
-returns after readiness without sending a terminal event, the SDK can derive
-the terminal outcome from the return and context. Progress carries `Data`
-(validated by `ProgressSchema`), `Activity`, or both. Completion may carry
+Emit `action.EventReady`, then optional progress and affected-resource receipts,
+then exactly one terminal event (`EventComplete`, `EventError`, `EventCancelled`,
+or `EventUnknown`). Return without closing the SDK's channel. Progress carries
+`Data` (validated by `ProgressSchema`), `Activity`, or both. Completion may carry
 `Data` validated by `OutputSchema`. Errors carry a registered code and a public
-sentence in `Error.Message`. Presentation is validated separately. It contains
-plain text, typed navigation or action intents, metrics, and progress, never
-callbacks or executable URLs. Unit counts and bounded step indices use decimal
-strings. There is no `output` event. Hiding a notification does not cancel work,
-and lost observation does not mean the work stopped.
+sentence in `Error.Message`. Presentation contains data only: plain text, typed
+navigation or action intents, metrics, and progress. Never include callbacks or
+executable URLs. Hiding a notification does not cancel work, and lost observation
+does not mean work stopped. See [streaming actions and receipts](resource-v2-api.md#action-scopes-lanes-events-and-cancellation).
 
 ## Prerequisites
 

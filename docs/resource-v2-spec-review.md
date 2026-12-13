@@ -1,6 +1,8 @@
 # Plugin SDK versus resource specification
 
-Status: **SDK direction accepted by the user; MCP alignment implementation authorized**. The earlier direction-review hold is superseded. The implemented candidate choices below describe current author contracts, not merge, release, tag, coordinated-publication, API-freeze, or SDK-completion approval. Dated receipts remain limited to the checks they explicitly record.
+Status at review: **SDK direction accepted by the user; MCP alignment implementation authorized**. The earlier direction-review hold was superseded. The candidate choices and dated receipts below record the contract and evidence at that review, not approval of a later release.
+
+For the SDK v0.40.0 contract, use the [resource API reference](resource-v2-api.md) and [custom tools guide](tools.md). They supersede this review's resource wire `3`, custom tools contract `2`, and separate schema profiles.
 
 ## Conclusion
 

@@ -362,10 +362,10 @@ to secret settings.
 
 ## Resource v2 boundary
 
-This source targets the coordinated SDK v0.37.0 action cutover; it does not
-announce a release. Providers use handwritten `pkg/resource/v2` values and
-`sdk.RegisterResourcePlugin(plugin, provider)`. Only catalog observation is required;
-finite operations, lifecycle, ancillary traits and source sessions are optional.
+This source targets SDK v0.40.0. Providers use handwritten `pkg/resource/v2`
+values and `sdk.RegisterResourcePlugin(plugin, provider)`. Only catalog observation
+is required; finite operations, lifecycle, ancillary traits and source sessions
+are optional.
 Catalog declarations qualify each operation independently, including create,
 mutation update and delete. `OperationSourceUpdates` never authorizes writes.
 
@@ -379,10 +379,19 @@ get-only, controller lifecycle and custom-provider generation issuance.
 
 Resource RPC wire `4` carries strict JSON action descriptors with a required
 effect. Resource actions and the separate tools contract `3` share
-[`pkg/action`](pkg/action) descriptors and schemas. Rebuild the host and plugins
-together; mismatched wire versions have no fallback. The host callback broker and
-resource-aware utility wire remain independently `2`; the plugin context metadata
-header remains `2`, distinct from go-plugin handshake `1`.
+[`pkg/action`](pkg/action) descriptors and schemas. Rebuild host and plugin
+consumers when moving from an older resource wire; mismatched versions have no
+fallback. The host callback broker and resource-aware utility wire remain
+independently `2`; the plugin context metadata header remains `2`, distinct
+from go-plugin handshake `1`.
+
+On wire `4`, negotiate optional traits separately from the wire version.
+`FeaturePreparedActions` enables dispatch with a pinned catalog and descriptor,
+and `FeatureActionCancellation` enables operation-ID cancellation.
+`FeatureActionReceipts` enables streaming actions to send typed receipts for
+native resource incarnations. Receipt reporting is optional for each action.
+See [affected-resource receipts](docs/resource-v2-api.md#affected-resource-receipts)
+and [action feature negotiation](docs/resource-v2-api.md#action-feature-negotiation).
 
 Resource representation metadata is still `{ID, Revision}`; `SchemaResolver`
 resolves one selected target. `CatalogRequest.Refresh` requests discovery
