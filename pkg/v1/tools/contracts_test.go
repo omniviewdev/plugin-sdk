@@ -155,8 +155,95 @@ func TestValidationPrecedesHandlerAndFencesBadOutputs(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, calls)
 	require.True(t, result.IsError)
+	require.Equal(t, ErrorOutcomeUnknown, result.ErrorCode)
 	require.Empty(t, result.StructuredContent)
 	require.NotContains(t, result.Content[0].Text, "secret")
+}
+
+func TestUnusableSuccessRemainsUnknownOverGRPC(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		result *Result
+		code   string
+		text   string
+	}{
+		{name: "missing result", code: ErrorOutcomeUnknown, text: "Tool execution outcome is unknown."},
+		{
+			name: "schema mismatch",
+			result: &Result{
+				Content: []Content{{Text: "secret output"}}, StructuredContent: []byte(`{"status":17}`),
+			},
+			code: ErrorOutcomeUnknown, text: "Tool execution outcome is unknown.",
+		},
+		{
+			name: "invalid UTF-8",
+			result: &Result{
+				Content: []Content{{Text: "secret\xff"}}, StructuredContent: []byte(`{"status":"ok"}`),
+			},
+			code: ErrorOutcomeUnknown, text: "Tool execution outcome is unknown.",
+		},
+		{
+			name: "explicit error with malformed content",
+			result: &Result{
+				Content: []Content{{Text: "secret output"}}, StructuredContent: []byte(`{`), IsError: true,
+			},
+			code: ErrorExecutionFailed, text: "Tool execution failed.",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tool := validTool("change", sdkaction.ScopePlugin, sdkaction.EffectWrite)
+			tool.OutputSchema = sdkaction.Schema{
+				Properties: map[string]sdkaction.SchemaProperty{"status": {Type: sdkaction.SchemaString}},
+				Required:   []string{"status"},
+			}.Ptr()
+			var calls atomic.Int32
+			tool.Handler = func(*types.PluginContext, json.RawMessage) (*Result, error) {
+				calls.Add(1)
+				return tc.result, nil
+			}
+			manager, err := NewManager(logging.NewNop(), PluginOpts{Tools: []Tool{tool}})
+			require.NoError(t, err)
+			for _, provider := range []Provider{manager, customProvider(tool)} {
+				client := newWireClient(t, provider)
+				input := toolCall(t, tool.Descriptor, `{}`)
+				wire, err := client.client.CallTool(t.Context(), &toolspb.CallToolRequest{
+					Name: input.Name, Arguments: input.Arguments, ContractVersion: ContractVersion,
+					ExpectedDescriptorDigest: input.ExpectedDescriptorDigest,
+				})
+				require.NoError(t, err)
+				require.True(t, wire.GetIsError())
+				require.Equal(t, tc.code, wire.GetErrorCode())
+				require.Empty(t, wire.GetStructuredContent())
+				require.Len(t, wire.GetContent(), 1)
+				require.Equal(t, tc.text, wire.GetContent()[0].GetText())
+
+				result, dispatched, err := client.CallToolWithDispatch(nil, input)
+				require.NoError(t, err)
+				require.True(t, dispatched)
+				require.Equal(t, &Result{Content: []Content{{Text: tc.text}}, IsError: true, ErrorCode: tc.code}, result)
+			}
+			require.EqualValues(t, 4, calls.Load())
+		})
+	}
+}
+
+func TestClientUnusablePeerResultIsUnknownAfterDispatch(t *testing.T) {
+	tool := validTool("change", sdkaction.ScopePlugin, sdkaction.EffectWrite)
+	for _, wire := range []*toolspb.CallToolResponse{
+		nil,
+		{Content: []*toolspb.ToolContent{{}}},
+	} {
+		peer := structuredPeer(t, tool.Descriptor, nil)
+		peer.result = wire
+		client := &PluginClient{client: peer}
+		result, dispatched, err := client.CallToolWithDispatch(nil, toolCall(t, tool.Descriptor, `{}`))
+		require.NoError(t, err)
+		require.True(t, dispatched)
+		require.Equal(t, &Result{
+			Content: []Content{{Text: "Tool execution outcome is unknown."}}, IsError: true, ErrorCode: ErrorOutcomeUnknown,
+		}, result)
+		require.Equal(t, 1, peer.calls)
+	}
 }
 
 func TestHandlerSecretsNeverCrossWire(t *testing.T) {
@@ -192,7 +279,7 @@ func TestUnsupportedContractRejectedBeforeSideEffects(t *testing.T) {
 	require.NoError(t, err)
 	client := newWireClient(t, manager)
 	digest := toolDigest(t, tool.Descriptor)
-	for _, version := range []uint32{0, 1, 2, 4} {
+	for _, version := range []uint32{0, 1, 2, 3, 5} {
 		_, callErr := client.client.CallTool(context.Background(), &toolspb.CallToolRequest{
 			ContractVersion: version, Name: tool.ID, Arguments: []byte(`{}`), ExpectedDescriptorDigest: digest,
 		})
@@ -287,10 +374,12 @@ func TestClientRejectsDuplicateBeforeDecodingLaterDescriptors(t *testing.T) {
 func TestClientRefusesOldPeerBeforeDispatch(t *testing.T) {
 	tool := validTool("side_effect", sdkaction.ScopePlugin, sdkaction.EffectWrite)
 	peer := structuredPeer(t, tool.Descriptor, nil)
-	peer.catalog.ContractVersion = 2
+	peer.catalog.ContractVersion = 3
 	client := &PluginClient{client: peer}
-	_, err := client.CallTool(nil, toolCall(t, tool.Descriptor, `{}`))
+	result, dispatched, err := client.CallToolWithDispatch(nil, toolCall(t, tool.Descriptor, `{}`))
 	require.Equal(t, codes.FailedPrecondition, status.Code(err))
+	require.Nil(t, result)
+	require.False(t, dispatched)
 	require.Zero(t, peer.calls)
 }
 
@@ -386,6 +475,7 @@ func TestStructuredOutputRequiresObjectAtBothBoundaries(t *testing.T) {
 				require.Equal(t, raw != "" || declared, result.IsError, "result %q, declared %t", raw, declared)
 				require.Empty(t, result.StructuredContent)
 				if result.IsError {
+					require.Equal(t, ErrorOutcomeUnknown, result.ErrorCode)
 					require.NotContains(t, result.Content[0].Text, "secret")
 				}
 			}
@@ -634,8 +724,10 @@ func TestWireDigestAndSchemaFences(t *testing.T) {
 			result, err := client.client.CallTool(ctx, req)
 			require.NoError(t, err)
 			require.True(t, result.GetIsError())
+			require.Equal(t, ErrorOutcomeUnknown, result.GetErrorCode())
 			require.Empty(t, result.GetStructuredContent())
-			require.Equal(t, "Tool execution failed.", result.GetContent()[0].GetText())
+			require.Len(t, result.GetContent(), 1)
+			require.Equal(t, "Tool execution outcome is unknown.", result.GetContent()[0].GetText())
 
 			req.Arguments = []byte(`{}`)
 			result, err = client.client.CallTool(ctx, req)

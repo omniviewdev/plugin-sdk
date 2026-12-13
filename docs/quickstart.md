@@ -1,6 +1,6 @@
 # Build a read-only resource plugin
 
-> This quickstart targets SDK v0.41.0 and resource RPC wire `4`. See the [resource API reference](resource-v2-api.md) when upgrading.
+> This quickstart targets SDK v0.42.0 and resource RPC wire `4`. See the [resource API reference](resource-v2-api.md) when upgrading.
 
 [Docs home](README.md) → Quickstart → [Resource tasks](resources.md)
 
@@ -231,7 +231,7 @@ Before launching the default entrypoint, the host must:
 
 The manifest's `sdk_protocol_version: 1` selects the SDK handshake. It is
 independent of the `omniview-protocol-version: 2` gRPC metadata header and the
-resource RPC wire version `4`. If you add tools, their separate contract is `3`.
+resource RPC wire version `4`. If you add tools, their separate contract is `4`.
 Rebuild against a matching host; a successful SDK handshake does not establish
 resource or tools compatibility.
 

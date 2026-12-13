@@ -139,5 +139,5 @@ func (p *PluginClient) CallToolWithDispatch(ctx *types.PluginContext, input Call
 	if err != nil {
 		return nil, true, status.Error(status.Code(err), "Tool call failed.")
 	}
-	return finishDeclaredResult(resultFromProto(resp), selected.OutputSchema), true, nil
+	return NormalizeResult(resultFromProto(resp), selected.OutputSchema), true, nil
 }

@@ -3,7 +3,7 @@
 [Docs home](README.md) · [Quickstart](quickstart.md) · [API reference](resource-v2-api.md)
 
 > [!IMPORTANT]
-> This guide targets SDK v0.41.0. Resource RPC wire `4` has no fallback for older resource cohorts. Rebuild and migrate host and plugin consumers together.
+> This guide targets SDK v0.42.0. Resource RPC wire `4` has no fallback for older resource cohorts. Rebuild and migrate host and plugin consumers together.
 
 This guide covers the two removed resource stacks: `pkg/resource` and `pkg/v1/resource`. Utility packages such as `pkg/v1/exec` and `pkg/v1/metric` remain current.
 
@@ -95,7 +95,7 @@ Use the [quickstart checkpoints](quickstart.md), existing native-boundary confor
 | Name | Current meaning |
 | --- | --- |
 | Resource wire version `4` | Schema-independent resource contract with shared action descriptors; negotiate [optional action traits](resource-v2-api.md#action-feature-negotiation) on this wire |
-| Custom tools contract `3` | Separate unary tool protocol that uses the same descriptors and schema subset |
+| Custom tools contract `4` | Separate unary tool protocol that uses the same descriptors and schema subset |
 | Shared SDK/go-plugin protocol `1` | Process/lifecycle transport version; not bumped merely by resource v2 |
 | `pkg/v1/exec`, `logs`, `metric`, … | Retained utility package paths |
 | Go module release tag | Coordinated publication decision; not inferred from the numbers above |

@@ -110,14 +110,24 @@ func resultToProto(r *Result) *toolspb.CallToolResponse {
 }
 
 func resultFromProto(r *toolspb.CallToolResponse) *Result {
-	out := &Result{
-		Content:           make([]Content, 0, len(r.GetContent())),
-		StructuredContent: r.GetStructuredContent(),
-		IsError:           r.GetIsError(),
-		ErrorCode:         r.GetErrorCode(),
+	if r == nil {
+		return nil
 	}
-	for _, c := range r.GetContent() {
-		out.Content = append(out.Content, Content{Text: c.GetText()})
+	if r.IsError {
+		// Only the code matters for explicit errors. Ignore all wire content.
+		return &Result{IsError: true, ErrorCode: r.ErrorCode}
+	}
+	out := &Result{
+		Content:           make([]Content, 0, len(r.Content)),
+		StructuredContent: r.StructuredContent,
+		ErrorCode:         r.ErrorCode,
+	}
+	for _, c := range r.Content {
+		text, ok := c.GetKind().(*toolspb.ToolContent_Text)
+		if !ok || text == nil {
+			return nil
+		}
+		out.Content = append(out.Content, Content{Text: text.Text})
 	}
 	return out
 }

@@ -167,5 +167,5 @@ func (s *PluginServer) callTool(ctx *types.PluginContext, input CallInput) (*Res
 	if err != nil {
 		return nil, err
 	}
-	return finishDeclaredResult(result, descriptor.OutputSchema), nil
+	return NormalizeResult(result, descriptor.OutputSchema), nil
 }
