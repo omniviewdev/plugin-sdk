@@ -1,6 +1,6 @@
 # Build a read-only resource plugin
 
-> This quickstart targets SDK v0.40.0 and resource RPC wire `4`. See the [resource API reference](resource-v2-api.md) when upgrading.
+> This quickstart targets SDK v0.41.0 and resource RPC wire `4`. See the [resource API reference](resource-v2-api.md) when upgrading.
 
 [Docs home](README.md) → Quickstart → [Resource tasks](resources.md)
 
