@@ -131,6 +131,10 @@ The SDK tool manager compiles parameter and output schemas once at registration 
 
 Tools are unary and executable: use `action.EffectRead`, `action.EffectWrite`, or `action.EffectDestructive`; not `action.EffectOpenUI`. A destructive tool requires a confirmation title, message, and button label. `Idempotent` and `OpenWorld` are separate hints and default to false. A read effect neither authorizes execution nor waives consent. MCP custom tools remain subject to user policy. Hidden tools and tools with `Presentation.Agent` explicitly false cannot dispatch in the agent-only lane.
 
+## Bound execution time
+
+Set `Descriptor.DeadlineSeconds` to limit tool execution. Zero means 600 seconds. Omniview applies this deadline at admission after any required confirmation, and honors an earlier caller deadline. Observe the cancellation context from the admitted `PluginContext` for all native work. A deadline ends the wait; it does not prove that native work stopped.
+
 ## Return safe failures
 
 Return context cancellation and deadline errors normally. They remain transport failures.
@@ -146,5 +150,7 @@ Retirement or timeout can reject a result after a native side effect has started
 The Go registration package stays `pkg/v1/tools`; the RPC namespace is `omniview.sdk.tools.v3`, contract version `3`. `ListTools` returns `[]action.Descriptor`, encoded as strict descriptor JSON inside protobuf. The custom tools contract does not use resource wire `4` or its streaming receipt negotiation.
 
 When calling a tool, set `CallInput.Name` to its descriptor's `ID` and `CallInput.ExpectedDescriptorDigest` to the value from `action.DescriptorDigest` of the exact descriptor you admitted. A missing or stale digest fails before handler dispatch. Rediscover and review a changed descriptor instead of automatically retrying a write. The digest does not replace route admission, delegation, or authorization.
+
+SDK v0.41.0 adds `(*tools.PluginClient).CallToolWithDispatch`, which returns `(*tools.Result, bool, error)`. The SDK computes the dispatch flag locally: it is false if discovery or local validation rejects the call before the tool RPC, and true once the tool RPC starts. True does not prove the remote handler ran. If a reply is lost after dispatch, treat the native outcome as unknown. Do not replay the call. The `Provider.CallTool` interface and tools wire `3` are unchanged.
 
 Rebuild the SDK and host consumer together. There is no legacy RPC or metadata-only route fallback.

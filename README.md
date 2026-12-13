@@ -362,7 +362,7 @@ to secret settings.
 
 ## Resource v2 boundary
 
-This source targets SDK v0.40.0. Providers use handwritten `pkg/resource/v2`
+This source targets SDK v0.41.0. Providers use handwritten `pkg/resource/v2`
 values and `sdk.RegisterResourcePlugin(plugin, provider)`. Only catalog observation
 is required; finite operations, lifecycle, ancillary traits and source sessions
 are optional.
@@ -384,6 +384,10 @@ consumers when moving from an older resource wire; mismatched versions have no
 fallback. The host callback broker and resource-aware utility wire remain
 independently `2`; the plugin context metadata header remains `2`, distinct
 from go-plugin handshake `1`.
+
+SDK v0.41.0 adds `(*tools.PluginClient).CallToolWithDispatch` so a host can tell
+whether a failed tool call reached the RPC boundary. The tools wire and
+`Provider.CallTool` are unchanged. See the [tools guide](docs/tools.md#migrate-callers-together).
 
 On wire `4`, negotiate optional traits separately from the wire version.
 `FeaturePreparedActions` enables dispatch with a pinned catalog and descriptor,

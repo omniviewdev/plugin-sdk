@@ -83,8 +83,16 @@ func validateWireCatalog(catalog [][]byte) error {
 
 // CallTool invokes a remote tool using the caller's cancellation and deadline.
 func (p *PluginClient) CallTool(ctx *types.PluginContext, input CallInput) (*Result, error) {
+	result, _, err := p.CallToolWithDispatch(ctx, input)
+	return result, err
+}
+
+// CallToolWithDispatch reports whether the client initiated the CallTool RPC.
+// Discovery and local validation do not count. Once the RPC starts, the client
+// cannot infer whether execution happened from a missing reply.
+func (p *PluginClient) CallToolWithDispatch(ctx *types.PluginContext, input CallInput) (result *Result, dispatched bool, err error) {
 	if input.ExpectedDescriptorDigest == "" {
-		return nil, status.Error(codes.FailedPrecondition, "Expected tool descriptor digest is required.")
+		return nil, false, status.Error(codes.FailedPrecondition, "Expected tool descriptor digest is required.")
 	}
 	if len(input.DelegationToken) != 0 && ctx != nil && ctx.Connection != nil {
 		copyContext := *ctx
@@ -93,21 +101,21 @@ func (p *PluginClient) CallTool(ctx *types.PluginContext, input CallInput) (*Res
 	}
 	descriptors, err := p.ListTools(ctx)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	selected, err := findToolDescriptor(descriptors, input.Name)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	digest, err := sdkaction.DescriptorDigest(*selected)
 	if err != nil {
-		return nil, status.Error(codes.Internal, "Invalid tool descriptor.")
+		return nil, false, status.Error(codes.Internal, "Invalid tool descriptor.")
 	}
 	if err := validateToolCall(selected, digest, input, nil); err != nil {
-		return nil, status.Error(grpcCodeForToolsError(err), err.Error())
+		return nil, false, status.Error(grpcCodeForToolsError(err), err.Error())
 	}
 	if ctx != nil && ctx.Connection != nil && ctx.Connection.ID == "" {
-		return nil, resourcev2.NewError("INVALID_REQUEST", "Selected tool connection must not be empty.")
+		return nil, false, resourcev2.NewError("INVALID_REQUEST", "Selected tool connection must not be empty.")
 	}
 	grpcCtx, pctx := rpcContext(ctx)
 	request := &toolspb.CallToolRequest{
@@ -120,12 +128,16 @@ func (p *PluginClient) CallTool(ctx *types.PluginContext, input CallInput) (*Res
 	if input.Route != nil {
 		request.Route, err = resourcev2.ToProtoAccessRoute(*input.Route)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
-	resp, err := p.client.CallTool(types.WithPluginContext(grpcCtx, pctx), request)
-	if err != nil {
-		return nil, status.Error(status.Code(err), "Tool call failed.")
+	grpcCtx = types.WithPluginContext(grpcCtx, pctx)
+	if err := grpcCtx.Err(); err != nil {
+		return nil, false, status.Error(status.FromContextError(err).Code(), "Tool call failed.")
 	}
-	return finishDeclaredResult(resultFromProto(resp), selected.OutputSchema), nil
+	resp, err := p.client.CallTool(grpcCtx, request)
+	if err != nil {
+		return nil, true, status.Error(status.Code(err), "Tool call failed.")
+	}
+	return finishDeclaredResult(resultFromProto(resp), selected.OutputSchema), true, nil
 }

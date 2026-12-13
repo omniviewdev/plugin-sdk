@@ -3,8 +3,10 @@ package plugin
 import (
 	"context"
 	"slices"
+	"strconv"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -160,7 +162,7 @@ func preparedRequest(d sdkaction.Descriptor) (in resourcev2.ActionRequest, key s
 }
 
 func discoverPreparedAction(
-	t *testing.T, ctx context.Context, c *Client, d sdkaction.Descriptor,
+	t testing.TB, ctx context.Context, c *Client, d sdkaction.Descriptor,
 ) (context.Context, resourcev2.ActionRequest, resourcev2.ResourceType) {
 	t.Helper()
 	in, key := preparedRequest(d)
@@ -209,6 +211,76 @@ func runPreparedAction(
 		events = append(events, <-out)
 	}
 	return preparedResult{events: events, err: err}
+}
+
+func BenchmarkActionProgressRPC(b *testing.B) {
+	const updates = 100
+	script := make([]preparedTestEvent, 0, updates+2)
+	script = append(script, readyEvent())
+	for i := range updates {
+		script = append(script, progressEvent(strconv.Itoa(i)))
+	}
+	script = append(script, completeEvent("finished"))
+
+	for _, tc := range []struct {
+		name  string
+		pause time.Duration
+	}{
+		{name: "normal"},
+		{name: "slow", pause: 100 * time.Microsecond},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			descriptor := scriptedStreaming()
+			descriptor.Effect = sdkaction.EffectWrite
+			var executions atomic.Int64
+			c := scriptedPair(b, &scriptedActions{
+				descriptors: []sdkaction.Descriptor{descriptor},
+				stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- preparedTestEvent) error {
+					executions.Add(1)
+					return emitAll(ctx, out, script...)
+				},
+			})
+			ctx, in, typ := discoverPreparedAction(b, b.Context(), c, descriptor)
+			in.OperationID = "" // This benchmark measures delivery, not operation registry churn.
+
+			b.ReportAllocs()
+			for b.Loop() {
+				callCtx, cancel := context.WithTimeout(ctx, scopeWatchGuard)
+				out := make(chan preparedTestEvent)
+				var streamErr error
+				go func() {
+					streamErr = c.StreamActionPrepared(callCtx, in, typ, out)
+					close(out)
+				}()
+				n := 0
+				for event := range out {
+					if n >= len(script) {
+						cancel()
+						b.Fatalf("unexpected extra event: %s", event.Type)
+					}
+					want := script[n]
+					if event.Type != want.Type || (want.Data != nil &&
+						(event.Data == nil || event.Data.Kind != want.Data.Kind || event.Data.String != want.Data.String)) {
+						cancel()
+						b.Fatalf("event %d = %s %+v, want %s %+v", n, event.Type, event.Data, want.Type, want.Data)
+					}
+					if tc.pause != 0 && event.Type == sdkaction.EventProgress && n%10 == 0 {
+						// Keep the caller channel unread while the next frame arrives.
+						time.Sleep(tc.pause)
+					}
+					n++
+				}
+				cancel()
+				if streamErr != nil || n != len(script) {
+					b.Fatalf("stream delivered %d of %d events: %v", n, len(script), streamErr)
+				}
+			}
+			if got := executions.Load(); got != int64(b.N) {
+				b.Fatalf("native action executed %d times, want %d", got, b.N)
+			}
+			b.ReportMetric(updates, "updates/op")
+		})
+	}
 }
 
 func testPreparedLanes(t *testing.T, test func(*testing.T, bool)) {

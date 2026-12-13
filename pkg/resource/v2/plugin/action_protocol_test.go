@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"google.golang.org/grpc"
@@ -81,7 +82,7 @@ func scriptedRequest(action, operationID string) resourcev2.ActionRequest {
 }
 
 // scriptedPair serves p over a real gRPC pair and returns the host's client.
-func scriptedPair(t *testing.T, p *scriptedActions, opts ...grpc.ServerOption) *Client {
+func scriptedPair(t testing.TB, p *scriptedActions, opts ...grpc.ServerOption) *Client {
 	t.Helper()
 	s := grpc.NewServer(opts...)
 	RegisterServer(s, p)
@@ -611,36 +612,76 @@ func TestStreamActionKeepsTheProducersOwnTerminalEvent(t *testing.T) {
 	}
 }
 
-// A producer whose context ended for a reason that is neither the host's cancel nor
-// the deadline (the host closed the stream, the generation retired) is sent no
-// terminal event: the stream ends with its status, and the host records an outcome
-// it does not know.
+// Closing the stream while the receiver is blocked must stop the producer and
+// return a transport cancellation, not announce a native action outcome.
 func TestStreamActionEndsWithItsStatusWhenTheStreamWasClosed(t *testing.T) {
-	recorder := newWireRecorder()
-	c := scriptedPair(t, &scriptedActions{
-		descriptors: []sdkaction.Descriptor{scriptedStreaming()},
-		stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
-			if err := emitAll(ctx, out, readyEvent(), progressEvent("working")); err != nil {
+	synctest.Test(t, func(t *testing.T) {
+		recorder := newWireRecorder()
+		descriptor := scriptedStreaming()
+		descriptor.Effect = sdkaction.EffectWrite
+		var executions atomic.Int32
+		var producerCancelled atomic.Bool
+		c := scriptedPair(t, &scriptedActions{
+			descriptors: []sdkaction.Descriptor{descriptor},
+			stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- receiptTestEvent) error {
+				executions.Add(1)
+				if err := emitAll(ctx, out, readyEvent(), progressEvent("working")); err != nil {
+					return err
+				}
+				<-ctx.Done()
+				err := ctx.Err()
+				producerCancelled.Store(errors.Is(err, context.Canceled))
 				return err
+			},
+		}, grpc.StreamInterceptor(recorder.intercept))
+		in := scriptedRequest(descriptor.ID, "")
+		ctx, cancel := context.WithCancel(acceptedCatalogContext(t.Context(), t, c, in.Route))
+		out := make(chan receiptTestEvent)
+		done := make(chan error, 1)
+		go func() {
+			done <- c.StreamAction(ctx, in, out)
+			close(out)
+		}()
+		defer func() {
+			cancel()
+			for range out {
+				// Release a blocked send if the cancellation assertion fails.
 			}
-			<-ctx.Done()
-			return ctx.Err()
-		},
-	}, grpc.StreamInterceptor(recorder.intercept))
-	l := startStream(t, c, scriptedRequest("stream", ""))
-	l.next(t) // ready
-	l.next(t) // progress
-	l.cancel()
-	end := awaitEvent(t, recorder.ended, "end of the server's stream")
-	if got := status.Code(end); got != codes.Canceled {
-		t.Fatalf("the stream ended with %v, want its status: Canceled", end)
-	}
-	if got, want := wireTypes(recorder.sent()), []string{"ready", "progress"}; !slices.Equal(got, want) {
-		t.Fatalf("the server sent %v, want %v: no terminal event", got, want)
-	}
-	if _, err := l.finish(t); testErrorClass(err) != "CANCELLED" {
-		t.Fatalf("the host's stream returned %v, want CANCELLED", err)
-	}
+		}()
+		if event := awaitEvent(t, out, "action readiness"); event.Type != sdkaction.EventReady {
+			t.Fatalf("first event = %s, want ready", event.Type)
+		}
+
+		// Do not receive again. The RPC has sent progress, but StreamAction
+		// cannot deliver it to the unbuffered receiver.
+		synctest.Wait()
+		want := []string{"ready", "progress"}
+		if got := wireTypes(recorder.sent()); !slices.Equal(got, want) {
+			t.Fatalf("wire events before cancellation = %v, want %v", got, want)
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("StreamAction returned before cancellation: %v", err)
+		default:
+		}
+
+		cancel()
+		if err := awaitEvent(t, done, "the client's cancellation"); testErrorClass(err) != "CANCELLED" {
+			t.Fatalf("StreamAction returned %v, want CANCELLED", err)
+		}
+		if err := awaitEvent(t, recorder.ended, "end of the server's stream"); status.Code(err) != codes.Canceled {
+			t.Fatalf("server stream ended with %v, want Canceled", err)
+		}
+		if !producerCancelled.Load() {
+			t.Fatal("the server did not cancel the running producer")
+		}
+		if got := wireTypes(recorder.sent()); !slices.Equal(got, want) {
+			t.Fatalf("wire events after cancellation = %v, want %v without a terminal event", got, want)
+		}
+		if got := executions.Load(); got != 1 {
+			t.Fatalf("native action executed %d times, want 1", got)
+		}
+	})
 }
 
 // terminalEvent is the whole synthesis table, in one place: what the SDK sends for a

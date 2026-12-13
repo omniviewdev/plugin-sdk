@@ -3,7 +3,7 @@
 [Docs home](README.md) · [Quickstart](quickstart.md) · [API reference](resource-v2-api.md)
 
 > [!IMPORTANT]
-> This guide targets SDK v0.40.0. Resource RPC wire `4` has no fallback for older resource cohorts. Rebuild and migrate host and plugin consumers together.
+> This guide targets SDK v0.41.0. Resource RPC wire `4` has no fallback for older resource cohorts. Rebuild and migrate host and plugin consumers together.
 
 This guide covers the two removed resource stacks: `pkg/resource` and `pkg/v1/resource`. Utility packages such as `pkg/v1/exec` and `pkg/v1/metric` remain current.
 

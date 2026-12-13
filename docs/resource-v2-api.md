@@ -1,6 +1,6 @@
 # Resource v2 API reference
 
-**API status:** This reference targets SDK v0.40.0 with resource RPC wire `4` and host callback broker `2`. Rebuild hosts and providers together when changing wire versions. Optional action features are negotiated separately on wire `4`.
+**API status:** This reference targets SDK v0.41.0 with resource RPC wire `4` and host callback broker `2`. Rebuild hosts and providers together when changing wire versions. Optional action features are negotiated separately on wire `4`.
 
 [Documentation home](README.md) · [Quickstart](quickstart.md) · [Resource tasks](resources.md) · [Connections](connections.md) · [Custom tools](tools.md)
 
