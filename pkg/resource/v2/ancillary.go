@@ -136,8 +136,9 @@ type HealthProvider interface {
 // Descriptors do not implement execution: Actioner or StreamingActioner and
 // admission are independently required. Admission is the exact catalog capability
 // for an instance or type action, the route's catalog revision for a connection
-// action, and the advertised descriptor alone for a plugin action. Nil slices mean
-// no actions, not discovery failure. Calls may run concurrently; honor
+// action, and the advertised descriptor alone for a plugin action. A nil slice
+// means action metadata is unknown; a nonnil empty slice advertises no actions.
+// Return an error for failed discovery. Calls may run concurrently; honor
 // cancellation, return stable containers, and keep error text public-safe.
 type ActionCatalog interface {
 	GetActions(context.Context, AccessRoute, string) ([]sdkaction.Descriptor, error)
@@ -146,10 +147,13 @@ type ActionCatalog interface {
 // StreamingActioner supplies independently optional action execution with native
 // readiness. The framework owns the event channel and completion; producers send
 // events and return, never close the channel. Emit exactly one ready event after
-// native establishment, then progress events, then exactly one terminal event
-// (complete, error, cancelled or unknown) and return. A producer that returns
-// without a terminal event gets the one its return and the end of its context call
-// for: complete for a nil return, cancelled when the host cancelled the action,
+// native establishment, then optional progress and affected-resource receipt
+// events, then exactly one terminal event (complete, error, cancelled or
+// unknown) and return. Only progress and a terminal event may follow a receipt
+// watermark. The transport sends receipts only to callers that announce
+// FeatureActionReceipts. If the producer returns without a terminal event, the
+// transport uses the return and context to choose an outcome:
+// complete for a nil return, cancelled when the host cancelled the action,
 // error with TIMEOUT at the descriptor's deadline, and the classified error for any
 // other return while its context is live. Establishment failure returns an error
 // without ready; success without ready is invalid.

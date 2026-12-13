@@ -1,6 +1,6 @@
 # Resource v2 API reference
 
-**API status:** This source contract targets SDK v0.37.0 with resource RPC wire `4` and host callback broker `2`. Rebuild hosts and providers together; this is not a release or acceptance receipt.
+**API status:** This reference targets SDK v0.40.0 with resource RPC wire `4` and host callback broker `2`. Rebuild hosts and providers together when changing wire versions. Optional action features are negotiated separately on wire `4`.
 
 [Documentation home](README.md) · [Quickstart](quickstart.md) · [Resource tasks](resources.md) · [Connections](connections.md) · [Custom tools](tools.md)
 
@@ -13,6 +13,7 @@ Use this page to find interfaces, request fields, capabilities, values, and erro
 | Discover types and support | `Provider`, `Catalog`, `ResourceType`, `Capability` | [domain.go](../pkg/resource/v2/domain.go) |
 | Implement finite operations | `Getter`, `Enumerator`, `NativeQuerier`, `Mutator`, `Actioner` | [domain.go](../pkg/resource/v2/domain.go) |
 | Declare actions and schemas | `action.Descriptor`, `action.Schema`, `action.Event` | [pkg/action](../pkg/action) |
+| Report affected native resources | `action.EventAffected`, `action.AffectedFrame`, `action.AffectedResource` | [Affected-resource receipts](#affected-resource-receipts) |
 | Compose callbacks and clients | `NewController`, `Config`, `Registration`, `Lifecycle` | [provider_options.go](../pkg/resource/v2/provider_options.go), [connections](connections.md) |
 | Build exact bodies | `Value`, `JSONToValue`, `ValueFromNative`, `NativeFromValue`, `TimestampValue` | [value_json.go](../pkg/resource/v2/value_json.go), [domain.go](../pkg/resource/v2/domain.go) |
 | Classify failures | `ResourceOperationError`, `NewError`, `ErrorClassifier`, `ErrorCode` | [errors.go](../pkg/resource/v2/errors.go) |
@@ -263,7 +264,7 @@ All types below live in [domain.go](../pkg/resource/v2/domain.go). Request conta
 | `EnumerateRequest` | `Target`, `PageSize`, optional source `Cursor` |
 | `NativeQueryRequest` | `Target`, `Language`, typed `Query`, `PageSize`, optional `Cursor` |
 | `MutationRequest` | `Route`, `Reference`, `Operation`, typed `Input`, optional native `ExpectedRevision` |
-| `ActionRequest` | Scope-specific route and target, action ID `Action`, typed `Input`, optional `ExpectedDescriptor` |
+| `ActionRequest` | Scope-specific route and target, action ID `Action`, typed `Input`, optional `ExpectedDescriptor` and `OperationID` |
 
 `ExpectedRevision` is an optimistic-write observation, not a catalog pin. Canonical reads require an explicit representation. A host may resolve omitted UI selection only through the catalog's explicit `DefaultRepresentation`.
 
@@ -298,7 +299,7 @@ Controller authors describe actions with `Registration.Actions`; direct provider
 
 Action discovery preserves nil (unknown metadata) versus a nonnil empty list (explicitly no advertised actions) across transport. Controller registration, discovery, and resolution own independent copies of nested ancillary schemas, so later caller mutations cannot change an accepted descriptor observation.
 
-Disjoint scoped registrations may reuse an action ID with identical descriptors; route/type discovery emits it once. If descriptors for that ID differ, unscoped discovery omits that ID rather than advertising a wider schema. Request admission still resolves the exact scoped controller registration and validates its descriptor.
+Disjoint scoped registrations may reuse an action ID with identical descriptors; route/type discovery emits it once. If descriptors for that ID differ, route/type discovery omits the ID: that API cannot express query scope. Catalog-driven remote consumers cannot dispatch an omitted action, but a direct controller caller can still dispatch an explicit scoped target. Use distinct IDs or identical descriptors when actions must be discoverable remotely.
 
 ### Prepared gRPC action dispatch
 
@@ -306,9 +307,9 @@ After discovery, use `client.ActionPrepared(ctx, request, typ)` for unary action
 
 - Set `request.ExpectedDescriptor` to the unchanged descriptor from `GetActions`. Pass the observed `ResourceType` for instance and type actions, or a zero `ResourceType` for connection and plugin actions.
 - Pin the accepted catalog revision with `WithCatalogRevision` for routed actions. Instance and type actions also accept `WithCatalogRevisionForRoute` for the request's provider and route. Plugin actions need no catalog pin.
-- Call `Features` on the same client during discovery and confirm it advertises `FeaturePreparedActions`. `GetActions` does not negotiate features. Use cold methods for older peers that do not advertise prepared dispatch. Sending an `OperationID` also requires `FeatureActionCancellation`.
+- Call `Features` on the same client during discovery and confirm `FeaturePreparedActions`. `GetActions` does not negotiate features. Use cold methods when a wire-`4` peer does not offer prepared dispatch. Sending an `OperationID` also requires `FeatureActionCancellation`.
 
-Keep these observations immutable through the call. Prepared streams follow the `StreamAction` readiness and outcome protocol and do not close the caller's channel. The server checks the live revision, public descriptor, and exact scoped registration before execution. Pins do not grant authority or replace confirmation. These methods use the existing wire protocol.
+Keep these observations immutable through the call. Both streaming methods use the same event protocol and leave the caller's channel open. The server checks the live revision, public descriptor, and exact scoped registration before execution. Pins do not grant authority or replace confirmation.
 
 Use `errors.As` with `interface{ ActionOutcomeUnknown() bool }` to distinguish an uncertain outcome from a definite refusal. A malformed response may follow a successful native mutation. `RESET_REQUIRED` still invalidates the cached pin when the outcome is unknown. Rediscover and re-admit before a new attempt. Never automatically retry a write.
 
@@ -318,20 +319,52 @@ An `action.Descriptor` declares `ScopeInstance` (target: `Reference`), `ScopeTyp
 
 Set `Effect` explicitly: `action.EffectRead`, `EffectWrite`, `EffectDestructive`, or `EffectOpenUI`. Destructive actions require a confirmation title, message, and button label. Local `open-ui` descriptors cannot stream, cancel, or dispatch backend work. `Hidden` affects discovery, not authority.
 
-`Streaming` picks the executable lane: use `Registration.Action` for unary handlers and `Registration.StreamAction` for streaming handlers. A host that tracks an operation sends its task ID in `ActionRequest.OperationID` (empty for plain calls).
+`Streaming` picks the executable lane: use `Registration.Action` for unary handlers and `Registration.StreamAction` for streaming handlers. After negotiating cancellation, a host can correlate a tracked run by sending its task ID in `ActionRequest.OperationID`. Leave it empty for plain calls.
 
 The SDK admits connection actions against the route's captured catalog revision and runs them under the leased client. Plugin actions have no client lease and their context ends with the call or the controller. Both scopes require advertised descriptors. `NewController` validates each action catalog and checks handler consistency for connection and plugin actions. For instance and type actions, it validates descriptors at construction and rejects missing handlers at dispatch. An ID that resolves to more than one descriptor is refused as ambiguous.
 
-A streaming handler sends `action.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]`: exactly one `EventReady`, any `EventProgress`, then one terminal event and return. `EventProgress` carries `Data` (validated by `ProgressSchema`), `Activity`, or both. `EventComplete` may carry `Data` validated by `OutputSchema`; `EventError` carries a typed public-safe error. `EventCancelled` and `EventUnknown` are distinct. A second terminal event or any event after it is invalid. When a producer returns after readiness without a terminal event, the SDK derives one from the return and context: complete for a nil return, cancelled on host cancellation, or a classified error, including `TIMEOUT` at the deadline. Retirement or loss of the stream can leave the outcome unknown. Before readiness, return setup errors rather than emitting a terminal stream event. There is no `output` event.
+A streaming handler sends `action.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]`. Emit exactly one `EventReady` after native establishment, then zero or more `EventProgress` and `EventAffected` events, then one terminal event and return. `EventProgress` carries `Data` (validated by `ProgressSchema`), `Activity`, or both. `EventComplete` may carry `Data` validated by `OutputSchema`; `EventError` carries a typed public-safe error. `EventCancelled` and `EventUnknown` are distinct. Do not close the framework-owned channel or send anything after a terminal event.
 
-The host's client leaves at a stream's terminal event, which ends the call and cancels the producer's context. A producer that has work left after it sent the terminal event runs it on a context derived with `context.WithoutCancel`.
+Return setup errors before readiness. After readiness, if the producer returns without a terminal event, the SDK may derive one from the return and context: complete for a nil return, cancelled on host cancellation, or a classified error such as `TIMEOUT` at the deadline. On the client, a nil `StreamAction` error does not prove success. Read the terminal event to determine the outcome; EOF after readiness without one means the outcome is unknown.
 
-`Cancellation` says what cancelling does: `stop` interrupts the work (what was done stays) and `detach` stops following while the native work goes on; neither claims a rollback, and empty offers no Cancel. `detach` requires `Streaming`. The host cancels with `ResourceAncillary.CancelAction(operationId)`, which ends the producer's context with a cancel cause and answers `found` (false for an id that is not running). Providers implement nothing for it: observe the context. `DeadlineSeconds` (0 is 600, at most 21600) bounds the producer's context in both lanes. The SDK states `actionCancellation` only to a host that announced it; an older host never sends an operation id.
+The host's client leaves at a stream's terminal event, which ends the call and cancels the producer's context. Use a context derived with `context.WithoutCancel` for required cleanup after sending the terminal event.
 
+`Cancellation` says what cancelling does: `stop` asks work to stop, and `detach` stops following while native work continues. Neither promises rollback. Empty offers no Cancel, and `detach` requires `Streaming`. The transport client calls `CancelAction(ctx, operationID)`, which ends the producer's context with a cancel cause and reports `found` (false if no action is running under that ID). Providers observe their context; they do not implement the cancel RPC. `DeadlineSeconds` bounds execution in both lanes: `0` means 600 seconds, with a maximum of 21600.
 
-This is a transport discovery limitation: action discovery accepts only route and type, not query scope. Ambiguous scoped IDs are therefore not remotely discoverable or dispatchable through catalog-driven transport consumers. Direct controller callers can still dispatch an explicit scoped target and receive validation against its selected registration. Use distinct action IDs or identical descriptors when those actions must be exposed remotely.
+The Omniview host uses [`activity.StartResourceActionRequest`](../pkg/activity/activity.go) for the tracked lane of its unified `actions.Service.Run` entrypoint. The type is not a separate `StartResourceAction` Wails method or a provider RPC.
 
 `action.Schema` is a bounded Draft 2020-12 object-root subset shared with native queries and tools. It supports descriptions, nested `properties` and `required`, boolean `additionalProperties`, arrays with one optional `items` schema, string `enum` and `minLength`, and exact inclusive numeric bounds. Use `action.Number("9007199254740993")` for such bounds instead of converting through `float64`. Validation preserves tagged `Value` kinds. Unsupported keywords, including references, `format`, `default`, and `uniqueItems`, fail admission; no value is coerced. A nil action schema leaves that lane undeclared, not validated.
+
+### Affected-resource receipts
+
+Use `EventAffected` to report evidence about native mutations on a streaming action. Set `Event.Affected` to an [`action.AffectedFrame`](../pkg/action/affected.go). Do not use `Data`, `Activity`, or `Error` on that event. Receipts are separate from business output and do not use the progress or output schemas.
+
+| Field | Contract |
+| --- | --- |
+| `Sequence` | Start at `1` and increment by one for each affected event, including the final watermark. Progress events do not count. |
+| `Resources` | A data frame carries 1–256 distinct native identities. Each `AffectedResource` supplies `Type`, `ID`, `Incarnation` and literal `Scope` pairs in increasing dimension order. Use the observed incarnation, not just the resource name. |
+| `Disposition` | `DispositionAccepted` means the native backend accepted the mutation. `DispositionUncertain` means dispatch may have caused the mutation. Neither means the whole action succeeded. |
+| `Final` | Send an empty final frame only when receipt reporting is complete. No affected event may follow it, but progress and a terminal event may. |
+
+Each frame is limited to 64 KiB of JSON. On the wire the typed frame is strict JSON in the `affected_json` protobuf field, not a generic action result. Receipts carry no provider, route, or authority: the host admits them against the original run context. Do not derive a receipt from planned targets or retry an uncertain mutation to obtain one.
+
+A final watermark reports completeness of the receipt stream, not completion of the action. No affected events means no coverage claim. Without the watermark, observed receipts may be incomplete even if a terminal event arrives. A consumer must not infer that unreported resources were untouched.
+
+### Action feature negotiation
+
+Call `Features` on the same `pkg/resource/v2/plugin.Client` you will use for the run. A Go method's presence does not prove remote support.
+
+| Trait | Meaning |
+| --- | --- |
+| `FeatureActionCatalog` (`actionCatalog`) | The provider advertises descriptors through `GetActions`. |
+| `FeatureStreamingActions` (`streamingActions`) | The provider can serve ready-gated action streams. Still check the selected descriptor's lane. |
+| `FeaturePreparedActions` (`preparedActions`) | The transport verifies advertised membership and scoped admission, so the client can dispatch without repeating discovery. |
+| `FeatureActionCancellation` (`actionCancellation`) | The transport supports `OperationID` and `CancelAction`. |
+| `FeatureActionReceipts` (`actionReceipts`) | The transport can deliver typed affected events. This does not promise that any action reports receipts. |
+
+The SDK client announces understood extensions with each request. The server advertises prepared dispatch, cancellation, and receipts only to callers that announce those traits. It validates producer receipts even when the caller did not announce `actionReceipts`, but then omits those events and still sends ordinary events. Treat missing receipt support as unavailable evidence. These traits are part of wire `4` negotiation, not a fallback for an incompatible wire version.
+
+### Operation results
 
 Relationship bindings may include an explicit `any` query-only dimension absent from target identity. A restricted query-only dimension cannot be proven from identity alone and remains rejected.
 
@@ -467,7 +500,7 @@ Negotiate remote features through [`FeatureNegotiator`](../pkg/resource/v2/featu
 | Resolve one selected schema and held documents | `SchemaResolver`, `SchemaDocumentProvider` in [ancillary.go](../pkg/resource/v2/ancillary.go) | Explicit target; preserve absence/failure; exact-reference document lookup |
 | Resolve native links | `RelationshipProvider` in [ancillary.go](../pkg/resource/v2/ancillary.go) | Explicit target routes, authorities, scopes, and observations |
 | Report resource health/events | `HealthProvider` in [ancillary.go](../pkg/resource/v2/ancillary.go) | Resource health is not connection health |
-| Describe/stream actions | `ActionCatalog`, `StreamingActioner` in [ancillary.go](../pkg/resource/v2/ancillary.go) | Exactly one `ready` after native establishment, then progress, then exactly one terminal event |
+| Describe/stream actions | `ActionCatalog`, `StreamingActioner` in [ancillary.go](../pkg/resource/v2/ancillary.go) | One `ready` after native establishment, optional progress and receipts, then one terminal event |
 | Publish source sessions | `SourceProvider`, `SourceEmitter` in [source.go](../pkg/resource/v2/source.go) | Emit snapshot, snapshot boundary, then changes; declare honest continuity |
 
 An installed owner can separately opt in to the native `omniview.extension.v1.Owner`

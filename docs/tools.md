@@ -10,9 +10,9 @@ Use a custom tool for work that is not already a resource operation. The host bu
 | --- | --- |
 | Read or enumerate resources | Resource catalog and optional provider operations |
 | Create, update, or delete resources | Independent resource capabilities and `Mutator` |
-| Run an operation on a resource type or instance | Action descriptor and matching action target |
+| Run a shared action for a resource, connection, or plugin target | [Resource action descriptor and matching target](resource-v2-api.md#action-scopes-lanes-events-and-cancellation) |
 | Read resource logs | Existing logs handler and source engine |
-| Inspect the plugin itself or run non-resource work | Custom `tools.Tool` |
+| Offer agent-only work outside the resource action catalog | Custom `tools.Tool` |
 
 Register only capabilities the plugin implements. MCP publication and permission are host decisions, not consequences of registration.
 
@@ -143,7 +143,7 @@ Retirement or timeout can reject a result after a native side effect has started
 
 ## Migrate callers together
 
-The Go registration package stays `pkg/v1/tools`; the RPC namespace is `omniview.sdk.tools.v3`, contract version `3`. `ListTools` returns `[]action.Descriptor`, encoded as strict descriptor JSON inside protobuf.
+The Go registration package stays `pkg/v1/tools`; the RPC namespace is `omniview.sdk.tools.v3`, contract version `3`. `ListTools` returns `[]action.Descriptor`, encoded as strict descriptor JSON inside protobuf. The custom tools contract does not use resource wire `4` or its streaming receipt negotiation.
 
 When calling a tool, set `CallInput.Name` to its descriptor's `ID` and `CallInput.ExpectedDescriptorDigest` to the value from `action.DescriptorDigest` of the exact descriptor you admitted. A missing or stale digest fails before handler dispatch. Rediscover and review a changed descriptor instead of automatically retrying a write. The digest does not replace route admission, delegation, or authorization.
 
