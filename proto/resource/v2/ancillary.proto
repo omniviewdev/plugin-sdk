@@ -161,10 +161,10 @@ message ActionStreamRequest {
   ActionInput action = 2;
 }
 
-// An action stream is exactly one ready event after native establishment, then
-// progress events, then exactly one terminal event: complete, error, cancelled or
-// unknown. Readiness carries no error; an event before readiness, an event after
-// the terminal event, and the types of no other event fail. EOF after readiness
+// An action stream emits exactly one ready event after native establishment,
+// then progress and negotiated affected events, then exactly one terminal
+// event: complete, error, cancelled or unknown. Readiness carries no error.
+// Events out of order or of another type are invalid. EOF after readiness
 // with no terminal event is an outcome that is not known.
 message ActionStreamEvent {
   uint32 version = 1;
@@ -175,6 +175,12 @@ message ActionStreamEvent {
   // error_message is the public sentence of error_code. It is present only with a
   // registered error_code, and is at most 2048 bytes of UTF-8.
   string error_message = 6;
+  // affected_json contains one nonempty AffectedFrame JSON document of at most
+  // 64 KiB. It is present only for an affected event, with no data, error, or
+  // activity fields, and only to a caller that announced actionReceipts.
+  // Frames are contiguous from sequence 1. An empty final frame marks complete
+  // reporting. No affected events may follow that watermark.
+  bytes affected_json = 7;
 }
 
 // CancelActionRequest asks the plugin to cancel the action it runs under

@@ -32,7 +32,9 @@ func TestActualGRPCFeaturesAreProviderTruth(t *testing.T) {
 				t.Fatal("unimplemented connection lifecycle advertised")
 			}
 			// The SDK's server also states the action transport traits it serves.
-			want := append([]resourcev2.Feature{resourcev2.FeatureActionCancellation, resourcev2.FeaturePreparedActions}, tc.want...)
+			want := append([]resourcev2.Feature{
+				resourcev2.FeatureActionCancellation, resourcev2.FeaturePreparedActions, resourcev2.FeatureActionReceipts,
+			}, tc.want...)
 			if len(features.Traits) != len(want) {
 				t.Fatalf("traits %v want %v", features.Traits, want)
 			}

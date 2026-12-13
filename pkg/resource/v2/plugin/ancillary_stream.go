@@ -75,13 +75,10 @@ func watchConnectionsHandler(srv any, stream grpc.ServerStream) error {
 	return relayAncillaryEvents(ctx, cancel, events, done, send, finish, "connection")
 }
 
-// streamActionHandler serves one action stream: exactly one ready event, then
-// progress events, then exactly one terminal event. A producer that returns
-// without sending a terminal event gets the one its return and the end of its
-// context call for (finish). The producer runs under its own context, which the
-// host's CancelAction and the deadline of the descriptor end; the relay keeps the
-// stream's context, so what the producer sent before it returned still crosses
-// before the terminal event.
+// streamActionHandler serves one ready event, then progress and affected events,
+// then one terminal event. The relay supplies a missing terminal event based on
+// the producer's return and context (finish). CancelAction or a descriptor deadline
+// ends the producer's context, not the relay's, so queued events still cross first.
 func streamActionHandler(srv any, stream grpc.ServerStream) (result error) {
 	s, ok := srv.(*ancillaryServer)
 	if !ok {
@@ -181,22 +178,22 @@ type actionRelay struct {
 	route      *resourcepb.AccessRoute
 	span       trace.Span
 	validators actionEventValidators
+	sequence   actionStreamSequence
 
 	stage          string
 	eventErrorCode string
-	ready          bool
 	terminal       bool
 	// cause is why the producer's context ended, read when the producer returned.
 	cause error
 }
 
 // send relays one event of the producer. It refuses an event after the terminal
-// event, and everything else the protocol does not allow, with INVALID_REQUEST.
+// event and any other violation of the stream protocol.
 func (a *actionRelay) send(ctx context.Context, v sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
 	if a.terminal {
 		return actionoutcome.MarkUnknown(invalid("action event after terminal event"))
 	}
-	if err := a.s.sendActionEvent(ctx, a.stream, a.route, &a.ready, a.validators, v); err != nil {
+	if err := a.s.sendActionEvent(ctx, a.stream, a.route, &a.sequence, a.validators, v); err != nil {
 		return actionoutcome.MarkUnknown(err)
 	}
 	if v.Type == sdkaction.EventReady {
@@ -216,7 +213,7 @@ func (a *actionRelay) send(ctx context.Context, v sdkaction.Event[resourcev2.Val
 // failure, and the stream ends with its status. After ready, the stream ends with
 // the producer's own terminal event, or else with the one terminalEvent names.
 func (a *actionRelay) finish(ctx context.Context, producerErr error) error {
-	if !a.ready {
+	if !a.sequence.ready {
 		if producerErr != nil {
 			return a.statusFailure(ctx, producerErr)
 		}
@@ -339,10 +336,11 @@ func (c *Client) WatchConnections(ctx context.Context, out chan<- []types.Connec
 	}
 }
 
-// StreamAction forwards the events of an action stream: exactly one ready event after
-// native establishment, progress events, then exactly one terminal event, after which it
-// returns nil. EOF after ready without a terminal event also returns nil; the caller reads
-// that as an unknown outcome. StreamAction does not close the caller's channel.
+// StreamAction forwards one ready event after native establishment, progress and
+// affected events in stream order, then one terminal event, after which it returns nil.
+// EOF after ready without a terminal event also returns nil; the caller reads that as
+// an unknown outcome. An affected watermark marks the end of evidence reporting,
+// not the outcome of the action. StreamAction does not close the caller's channel.
 func (c *Client) StreamAction(
 	ctx context.Context,
 	in resourcev2.ActionRequest,
@@ -388,12 +386,12 @@ func (c *Client) streamAction(
 	if err != nil {
 		return err
 	}
-	ready := false
+	var sequence actionStreamSequence
 	for {
-		v, receiveErr := receiveActionEvent(s, &ready, validators)
+		v, receiveErr := receiveActionEvent(s, &sequence, validators)
 		if receiveErr != nil {
 			if errors.Is(receiveErr, io.EOF) {
-				if !ready {
+				if !sequence.ready {
 					actionReadinessViolation(ctx, "completed_without_ready")
 					return actionoutcome.MarkUnknown(invalid("action completed without native readiness"))
 				}
@@ -419,12 +417,17 @@ func (c *Client) streamAction(
 	}
 }
 
-// receiveActionEvent admits one envelope, readiness transition, event shape, and the
-// data constraint the descriptor declares. EOF remains distinct for the stream's
-// completion check.
+type actionStreamSequence struct {
+	ready    bool
+	affected sdkaction.AffectedSequence
+}
+
+// receiveActionEvent admits one envelope, readiness transition, event shape, and
+// either an affected frame in sequence or data that meets the descriptor's constraint.
+// EOF remains distinct for the stream's completion check.
 func receiveActionEvent(
 	stream grpc.ClientStream,
-	ready *bool,
+	sequence *actionStreamSequence,
 	validators actionEventValidators,
 ) (sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation], error) {
 	var zero sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]
@@ -439,24 +442,27 @@ func receiveActionEvent(
 	if e.err != nil {
 		return zero, actionoutcome.MarkUnknown(e.err)
 	}
-	v, err := decodeActionEvent(p, ready)
+	v, err := decodeActionEvent(p, &sequence.ready)
 	if err != nil {
 		return zero, actionoutcome.MarkUnknown(err)
 	}
-	if err = validators.validateData(v); err != nil {
+	if v.Affected != nil {
+		if err = sequence.affected.Accept(v.Affected); err != nil {
+			return zero, actionoutcome.MarkUnknown(affectedFrameError(err))
+		}
+	} else if err = validators.validateData(v); err != nil {
 		return zero, actionoutcome.MarkUnknown(err)
 	}
 	return v, nil
 }
 
-// sendActionEvent sends one event the protocol allows: the catalog route still holds
-// (a plugin action has none), ready comes first and once, the event has the shape of
-// its type, and its data meets any declared constraint.
+// sendActionEvent checks the catalog route (a plugin action has none), readiness,
+// event shape, and the declared data constraint or affected frame sequence.
 func (s *ancillaryServer) sendActionEvent(
 	ctx context.Context,
 	stream grpc.ServerStream,
 	route *resourcepb.AccessRoute,
-	ready *bool,
+	sequence *actionStreamSequence,
 	validators actionEventValidators,
 	v sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation],
 ) error {
@@ -464,16 +470,32 @@ func (s *ancillaryServer) sendActionEvent(
 		return err
 	}
 	if v.Type == sdkaction.EventReady {
-		if *ready {
+		if sequence.ready {
 			actionReadinessViolation(ctx, "duplicate_ready")
 			return invalid("duplicate action readiness")
 		}
-	} else if !*ready {
+	} else if !sequence.ready {
 		actionReadinessViolation(ctx, "event_before_ready")
 		return invalid("action event before native readiness")
 	}
 	if err := validateActionEventShape(v); err != nil {
 		return err
+	}
+	if v.Affected != nil {
+		if err := sequence.affected.Accept(v.Affected); err != nil {
+			return affectedFrameError(err)
+		}
+		// Older peers cannot read this event or its payload.
+		if !announcesActionReceipts(ctx) {
+			return nil
+		}
+		payload, err := v.Affected.MarshalJSON()
+		if err != nil {
+			return affectedFrameError(err)
+		}
+		return sendResource(stream, &resourcepb.ActionStreamEvent{
+			Version: resourcev2.WireVersion, Type: string(v.Type), AffectedJson: payload,
+		})
 	}
 	if err := validators.validateData(v); err != nil {
 		return err
@@ -507,9 +529,16 @@ func (s *ancillaryServer) sendActionEvent(
 		return err
 	}
 	if v.Type == sdkaction.EventReady {
-		*ready = true
+		sequence.ready = true
 	}
 	return nil
+}
+
+func affectedFrameError(err error) error {
+	if errors.Is(err, sdkaction.ErrLimit) {
+		return limited("affected action frame exceeds limit")
+	}
+	return invalid("invalid affected action frame")
 }
 
 // relayAncillaryEvents cancels and joins the producer on every exit, draining queued events after completion.
@@ -586,12 +615,26 @@ func decodeActionEvent(
 		if *ready || p.ErrorCode != "" {
 			return zero, invalid("invalid action readiness")
 		}
-		*ready = true
 	} else if !*ready {
 		actionReadinessViolation(context.Background(), "event_before_ready")
 		return zero, invalid("action event before native readiness")
 	}
 	v := sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{Type: sdkaction.EventType(p.Type)}
+	if v.Type == sdkaction.EventAffected {
+		if len(p.AffectedJson) == 0 || p.Data != nil || len(p.ActivityJson) != 0 ||
+			p.ErrorCode != "" || p.ErrorMessage != "" {
+			return zero, invalid("affected action event requires only an affected frame")
+		}
+		var frame sdkaction.AffectedFrame
+		if err := frame.UnmarshalJSON(p.AffectedJson); err != nil {
+			return zero, affectedFrameError(err)
+		}
+		v.Affected = &frame
+		return v, nil
+	}
+	if len(p.AffectedJson) != 0 {
+		return zero, invalid("only affected action events can carry an affected frame")
+	}
 	if len(p.ActivityJson) != 0 {
 		if len(p.ActivityJson) > resourcev2.MaxActivityPresentationBytes {
 			return zero, invalid("activity presentation exceeds limit")
@@ -631,6 +674,9 @@ func decodeActionEvent(
 	if err := validateActionEventShape(v); err != nil {
 		return zero, err
 	}
+	if v.Type == sdkaction.EventReady {
+		*ready = true
+	}
 	return v, nil
 }
 
@@ -654,12 +700,18 @@ func noteActionOutcome(span trace.Span, stage string, v sdkaction.Event[resource
 	return ""
 }
 
-// validateActionEventShape checks what an event of each type may carry: ready carries
-// neither data nor error; progress carries data or a presentation, and no error;
-// complete carries no error; error carries an error and no data; cancelled carries
-// neither; unknown carries no data. Any other type, the removed output included, is
-// refused.
+// validateActionEventShape checks what an event of each type may carry. Only an
+// affected event carries an affected frame, which must be its sole payload.
 func validateActionEventShape(v sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
+	if v.Type == sdkaction.EventAffected {
+		if v.Affected == nil || v.Data != nil || v.Error != nil || v.Activity != nil {
+			return invalid("affected action event requires only an affected frame")
+		}
+		return nil
+	}
+	if v.Affected != nil {
+		return invalid("only affected action events can carry an affected frame")
+	}
 	switch v.Type {
 	case sdkaction.EventReady:
 		if v.Data != nil || v.Error != nil {
