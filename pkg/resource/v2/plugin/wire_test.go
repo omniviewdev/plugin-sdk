@@ -47,7 +47,7 @@ func (p *countProvider) Catalog(context.Context, resourcev2.CatalogRequest) (res
 	}, nil
 }
 
-func pipe(t *testing.T, s *grpc.Server) *grpc.ClientConn {
+func pipe(t testing.TB, s *grpc.Server) *grpc.ClientConn {
 	t.Helper()
 	l := bufconn.Listen(1 << 20)
 	go func() {
@@ -82,7 +82,7 @@ func pipe(t *testing.T, s *grpc.Server) *grpc.ClientConn {
 }
 
 // waitForPipeReady keeps fixture setup synchronous without deprecated blocking dial options.
-func waitForPipeReady(ctx context.Context, t *testing.T, c *grpc.ClientConn) {
+func waitForPipeReady(ctx context.Context, t testing.TB, c *grpc.ClientConn) {
 	t.Helper()
 	for {
 		state := c.GetState()

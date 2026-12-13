@@ -117,8 +117,9 @@ func TestClientRejectsLegacyAndMalformedDescriptorsBeforeDispatch(t *testing.T) 
 				ContractVersion: ContractVersion,
 				DescriptorsJson: [][]byte{[]byte(tc.raw)},
 			}}
-			_, err := (&PluginClient{client: peer}).CallTool(nil, input)
+			_, dispatched, err := (&PluginClient{client: peer}).CallToolWithDispatch(nil, input)
 			require.Equal(t, codes.Internal, status.Code(err))
+			require.False(t, dispatched)
 			require.Zero(t, peer.calls)
 		})
 	}
@@ -203,12 +204,16 @@ func TestUnsupportedContractRejectedBeforeSideEffects(t *testing.T) {
 }
 
 type toolsPeer struct {
-	catalog *toolspb.ListToolsResponse
-	result  *toolspb.CallToolResponse
-	calls   int
+	catalog  *toolspb.ListToolsResponse
+	result   *toolspb.CallToolResponse
+	listHook func()
+	calls    int
 }
 
 func (p *toolsPeer) ListTools(context.Context, *toolspb.ListToolsRequest, ...grpc.CallOption) (*toolspb.ListToolsResponse, error) {
+	if p.listHook != nil {
+		p.listHook()
+	}
 	return p.catalog, nil
 }
 
@@ -289,6 +294,20 @@ func TestClientRefusesOldPeerBeforeDispatch(t *testing.T) {
 	require.Zero(t, peer.calls)
 }
 
+func TestCancellationAtEndOfDiscoveryPreventsToolDispatch(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	tool := validTool("side_effect", sdkaction.ScopePlugin, sdkaction.EffectWrite)
+	peer := structuredPeer(t, tool.Descriptor, nil)
+	peer.listHook = cancel
+	client := &PluginClient{client: peer}
+	result, dispatched, err := client.CallToolWithDispatch(&types.PluginContext{Context: ctx}, toolCall(t, tool.Descriptor, `{}`))
+	require.Equal(t, codes.Canceled, status.Code(err))
+	require.Nil(t, result)
+	require.False(t, dispatched)
+	require.Zero(t, peer.calls)
+}
+
 func TestInvalidArgumentsPrecedeNativeAdmission(t *testing.T) {
 	tool := validTool("native", sdkaction.ScopeConnection, sdkaction.EffectRead)
 	calls := 0
@@ -318,8 +337,9 @@ func TestHandlerCancellationPreservesTransportSemantics(t *testing.T) {
 			require.ErrorIs(t, err, context.Canceled)
 		}
 		client := newWireClient(t, manager)
-		result, err = client.CallTool(nil, input)
+		result, dispatched, err := client.CallToolWithDispatch(nil, input)
 		require.Nil(t, result)
+		require.True(t, dispatched)
 		require.Equal(t, expected, status.Code(err))
 		require.NotContains(t, err.Error(), "secret")
 	}
@@ -439,8 +459,9 @@ func TestMinLengthCountsCharactersOverWire(t *testing.T) {
 	require.NoError(t, err)
 	client := newWireClient(t, manager)
 	input := toolCall(t, tool.Descriptor, `{"value":"🍎"}`)
-	_, err = client.CallTool(nil, input)
+	_, dispatched, err := client.CallToolWithDispatch(nil, input)
 	require.Equal(t, codes.InvalidArgument, status.Code(err))
+	require.False(t, dispatched)
 	input.Arguments = json.RawMessage(`{"value":"é🍎"}`)
 	result, err := client.CallTool(nil, input)
 	require.NoError(t, err)
@@ -592,8 +613,9 @@ func TestWireDigestAndSchemaFences(t *testing.T) {
 			old := tool.Descriptor.Clone()
 			old.Effect = sdkaction.EffectRead
 			stale := toolCall(t, old, `{}`)
-			_, err := client.CallTool(nil, stale)
+			_, dispatched, err := client.CallToolWithDispatch(nil, stale)
 			require.Equal(t, codes.FailedPrecondition, status.Code(err))
+			require.False(t, dispatched)
 
 			ctx := context.Background()
 			req := &toolspb.CallToolRequest{ContractVersion: ContractVersion, Name: tool.ID, Arguments: []byte(`{}`)}
