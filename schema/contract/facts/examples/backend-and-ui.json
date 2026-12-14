@@ -17,13 +17,19 @@
   "uses": [
     {
       "surface": "sdk/resource@4",
-      "required": 6,
+      "required": 5,
       "items": ["op:ancillary.describe", "trait:watchBookmarks"]
     },
     {
       "surface": "host/kit@0",
-      "required": 3,
+      "required": 0,
       "items": ["export:DataTable", "export:Stack"]
+    },
+    {
+      "surface": "host/access@1",
+      "required": 0,
+      "items": ["scope:connections.shared", "scope:graph.read"],
+      "digest": "sha256:2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6"
     }
   ],
   "offers": [{ "surface": "kubernetes/resource-links@1", "revision": 2 }]

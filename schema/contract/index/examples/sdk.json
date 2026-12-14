@@ -6,7 +6,7 @@
       "id": "sdk/resource@4",
       "native": "WireVersion 4",
       "revision": 7,
-      "kind": "wire-json",
+      "kind": ["wire-json", "proto"],
       "direction": "both",
       "items": [
         { "key": "op:ancillary.describe", "since": 0 },
@@ -17,7 +17,7 @@
       "id": "sdk/rpcmeta@2",
       "native": "header \"2\"",
       "revision": 0,
-      "kind": "header",
+      "kind": ["header"],
       "direction": "both",
       "items": [{ "key": "header:omniview-protocol-version", "since": 0 }]
     }
