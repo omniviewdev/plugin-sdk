@@ -113,12 +113,17 @@ Identity and access are separate:
 | --- | --- | --- |
 | `ResourceAddress` | `Provider`, host-issued `Authority`, opaque `Type`, identity `Scope`, opaque `ID` | A connection selector |
 | `ResourceReference` | `Address`; optional `Incarnation` observation | A source revision |
+| `Subject` | `Route`, `Reference`; optional `Part` (opaque `Kind` and `Name`) | An identity of its own: only the address of its `Reference` identifies |
 | `AccessRoute` | Explicit `Connection` | Identity, permission, or an implicit default |
 | `ReadTarget` | `Route`, `Provider`, `Authority`, `Type`, query `Scope`, `Representation` | A host query plan |
 | `EnvironmentIdentity` | `Scheme`, `ID`, `Strength`, optional `Exclusive`; a list is declared per `ResourceType` | Authority, permission, or a profile or endpoint name |
 | `DurableReference` | `Environment` fingerprints, `DurableAddress` (`Provider`, `Type`, `Scope`, `ID`); optional `Incarnation` | An authorization identity |
 
 `NativeAuthorityHint` is metadata only. Equal hints do not grant authority or establish sharing.
+
+`AddressKey(address)` encodes a `ResourceAddress` as one canonical string tagged `AddressKeyVersion` (`omniview.address.v1`): a JSON array of the version, `Provider`, `Authority`, `Type`, the scope as `[dimension, value]` pairs ordered by dimension, and `ID`, written without HTML escaping or a trailing newline. It fails for an address `ValidateAddress` refuses. The key includes the host-issued `Authority`, so it is the key for authorization and for identity inside a host window: it changes when the host retires an authority, and one object reached through two authorities has two keys. [`DurableAddress.Key`](#durable-identity) leaves the authority out and is the one that holds across connections. The incarnation is part of neither key. Equal keys never grant access and never permit sharing a body, cache or projection between routes.
+
+A `Subject` names what a caller points at: a `Route`, a `ResourceReference` and optionally one `Part` of the resource, such as a container of a pod or a condition of a node. `Part.Kind` and `Part.Name` are opaque text that the plugin owning the resource defines; the SDK never parses or validates them, and `Subject` has no validator of its own. Two subjects name the same resource when the `AddressKey` of their references' addresses is equal. A nil `Part` means the whole resource and is omitted from JSON.
 
 ```mermaid
 sequenceDiagram
@@ -173,6 +178,8 @@ History and correlation need an identity that survives those events. A provider 
 Never derive a fingerprint from a local path, a profile or connection name, an endpoint URL, or a credential; an identifier read only from local configuration may be a weak hint at most. A provider that cannot establish a fact omits it, and a type with no strong fingerprint has no durable identity. A provider that changes what an `ID` means must issue a new `Scheme`. `Environment` is limited to `MaxEnvironmentIdentities` entries.
 
 `NewDurableReference(environment, reference)` drops the authority and returns the `DurableReference` of a `ResourceReference`: the declared fingerprints, a `DurableAddress` (provider, type, scope ordered by dimension, native ID) and the optional `Incarnation`. It requires a strong fingerprint. `DurableAddress.Key` returns the canonical, version-tagged key of the object inside its environment; the store resolves the environment, so it is not part of the key. The incarnation is outside the key: deleting and recreating an object keeps its identity and changes its incarnation.
+
+`DurableAddress.Key` is the key across connections: it leaves out the host-issued authority as well as the environment. `AddressKey` keeps the authority, so it is the key for authorization and for identity inside a host window, and it changes when the host retires an authority. See [route-qualified admission](#route-qualified-admission).
 
 Equal durable identities are correlation evidence only. They never permit sharing a body, cache, grant or projection between routes, and they never grant access: a reader may see history for an (environment, type, scope) population only if the reader's own current route is permitted to read that type and scope now. An open source session keeps one environment for its whole life: `EnvironmentContinuous` is true while a declaration gains, loses or changes fingerprints but still refers to the same environment, and a session whose declaration stops being continuous is retired like one whose `NativeAuthorityHint` changed.
 

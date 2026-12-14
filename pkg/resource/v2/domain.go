@@ -47,6 +47,29 @@ type ResourceReference struct {
 	Incarnation *string         `json:"incarnation,omitempty"`
 }
 
+// Part names one part of a resource that has no address of its own, such as a
+// container of a pod or a condition of a node. Kind and Name are opaque text:
+// the SDK never splits, normalizes, case-folds or validates them, and the
+// plugin that owns the resource decides what they mean.
+type Part struct {
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+}
+
+// Subject names the thing a caller points at: a resource, reached through one
+// route, and optionally one Part of it. Only the address of the Reference is
+// identity (see AddressKey). Route says how the resource is reached, as it does
+// for any access route, and Part narrows what is meant. A nil Part means the
+// whole resource and is omitted from JSON. Subject has no validator of its own:
+// Route and Reference keep the checks of their own JSON encoding and decoding,
+// and Part is opaque. It defines no JSON methods, so a type that embeds it keeps
+// its own members in the same JSON object.
+type Subject struct {
+	Route     AccessRoute       `json:"route"`
+	Reference ResourceReference `json:"reference"`
+	Part      *Part             `json:"part,omitempty"`
+}
+
 // ScopeMatch chooses unrestricted matching or an explicit finite selection for
 // one dimension. A zero value is invalid, not an implicit wildcard.
 type ScopeMatch string
