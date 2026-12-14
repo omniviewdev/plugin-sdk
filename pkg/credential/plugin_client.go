@@ -315,6 +315,10 @@ func (p *PluginClient) Declarations(ctx context.Context, owner string) (Inventor
 	if m.presents && !slices.Contains(features, protocol.FeaturePresentation) {
 		return Inventory{}, classError(codes.DataLoss)
 	}
+	// Nor is the sign-in of an issuer, which only a host that presents prompts is shown.
+	if m.signsIn && !slices.Contains(features, protocol.FeaturePrompt) {
+		return Inventory{}, classError(codes.DataLoss)
+	}
 	p.mu.Lock()
 	// Even the same roles in a fresh agreement require a fresh inventory.
 	if p.generation != generation ||

@@ -620,9 +620,13 @@ type DeviceCode struct {
 	VerificationUri string `protobuf:"bytes,1,opt,name=verification_uri,json=verificationUri,proto3" json:"verification_uri,omitempty"`
 	// Protected: required short user-facing code. Render only on the trusted sign-in
 	// surface; never log it or substitute the issuer-private device polling code.
-	UserCode      string `protobuf:"bytes,2,opt,name=user_code,json=userCode,proto3" json:"user_code,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	UserCode string `protobuf:"bytes,2,opt,name=user_code,json=userCode,proto3" json:"user_code,omitempty"`
+	// Protected: optional URI that already carries the user code (RFC 8628
+	// verification_uri_complete), on the origin of verification_uri. A host opens it
+	// and shows the code only to compare; without it the person types the code.
+	VerificationUriComplete string `protobuf:"bytes,3,opt,name=verification_uri_complete,json=verificationUriComplete,proto3" json:"verification_uri_complete,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
 }
 
 func (x *DeviceCode) Reset() {
@@ -665,6 +669,13 @@ func (x *DeviceCode) GetVerificationUri() string {
 func (x *DeviceCode) GetUserCode() string {
 	if x != nil {
 		return x.UserCode
+	}
+	return ""
+}
+
+func (x *DeviceCode) GetVerificationUriComplete() string {
+	if x != nil {
+		return x.VerificationUriComplete
 	}
 	return ""
 }
@@ -1062,11 +1073,12 @@ const file_proto_v1_credential_host_proto_rawDesc = "" +
 	"\vReplacement\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\x04R\brevision\x12\x16\n" +
-	"\x06status\x18\x03 \x01(\tR\x06status\"T\n" +
+	"\x06status\x18\x03 \x01(\tR\x06status\"\x90\x01\n" +
 	"\n" +
 	"DeviceCode\x12)\n" +
 	"\x10verification_uri\x18\x01 \x01(\tR\x0fverificationUri\x12\x1b\n" +
-	"\tuser_code\x18\x02 \x01(\tR\buserCode\"a\n" +
+	"\tuser_code\x18\x02 \x01(\tR\buserCode\x12:\n" +
+	"\x19verification_uri_complete\x18\x03 \x01(\tR\x17verificationUriComplete\"a\n" +
 	"\aOpenURL\x12+\n" +
 	"\x11authorization_uri\x18\x01 \x01(\tR\x10authorizationUri\x12)\n" +
 	"\x10loopback_session\x18\x02 \x01(\tR\x0floopbackSession\"A\n" +

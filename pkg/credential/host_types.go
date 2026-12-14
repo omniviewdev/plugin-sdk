@@ -3,7 +3,9 @@ package credential
 import (
 	"bytes"
 	"context"
+	"net/url"
 	"slices"
+	"strings"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -176,10 +178,16 @@ type ReplacementStream interface {
 type Prompt interface{ kind() PromptKind }
 
 // DeviceCodePrompt contains the user-facing code, never the issuer's polling secret.
+// VerificationURIComplete is optional: the URI that already carries the code (RFC
+// 8628 verification_uri_complete), on the origin of VerificationURI. A host opens
+// it, and shows the code only for the person to compare; without it the person
+// types the code at VerificationURI. A prompt whose two URIs are of different
+// origins is refused with InvalidArgument, on the sender and on the host.
 type DeviceCodePrompt struct {
 	protectedRendering
-	VerificationURI string `json:"-"`
-	UserCode        string `json:"-"`
+	VerificationURI         string `json:"-"`
+	UserCode                string `json:"-"`
+	VerificationURIComplete string `json:"-"`
 }
 
 func (DeviceCodePrompt) kind() PromptKind { return KindDeviceCode }
@@ -257,8 +265,11 @@ func promptFrame(operation string, p Prompt) *pb.PromptRequest {
 	r := &pb.PromptRequest{Version: protocol.Version, OperationId: operation}
 	switch v := promptValue(p).(type) {
 	case DeviceCodePrompt:
+		if !sameOrigin(v.VerificationURI, v.VerificationURIComplete) {
+			return nil
+		}
 		r.Kind = &pb.PromptRequest_DeviceCode{DeviceCode: &pb.DeviceCode{
-			VerificationUri: v.VerificationURI, UserCode: v.UserCode}}
+			VerificationUri: v.VerificationURI, UserCode: v.UserCode, VerificationUriComplete: v.VerificationURIComplete}}
 	case OpenURLPrompt:
 		r.Kind = &pb.PromptRequest_OpenUrl{OpenUrl: &pb.OpenURL{
 			AuthorizationUri: v.AuthorizationURI, LoopbackSession: v.LoopbackSession}}
@@ -281,7 +292,13 @@ func readPrompt(r *pb.PromptRequest) (Prompt, error) {
 	switch {
 	case r.GetDeviceCode() != nil:
 		v := r.GetDeviceCode()
-		return DeviceCodePrompt{VerificationURI: v.GetVerificationUri(), UserCode: v.GetUserCode()}, nil
+		if !sameOrigin(v.GetVerificationUri(), v.GetVerificationUriComplete()) {
+			return nil, classError(codes.InvalidArgument)
+		}
+		return DeviceCodePrompt{
+			VerificationURI: v.GetVerificationUri(), UserCode: v.GetUserCode(),
+			VerificationURIComplete: v.GetVerificationUriComplete(),
+		}, nil
 	case r.GetOpenUrl() != nil:
 		v := r.GetOpenUrl()
 		return OpenURLPrompt{AuthorizationURI: v.GetAuthorizationUri(), LoopbackSession: v.GetLoopbackSession()}, nil
@@ -295,6 +312,19 @@ func readPrompt(r *pb.PromptRequest) (Prompt, error) {
 	default:
 		return nil, classError(codes.InvalidArgument)
 	}
+}
+
+// sameOrigin reports whether the complete verification URI of a device-code
+// prompt, when there is one, is on the origin of its verification URI: the same
+// scheme, host and port, so that the address a host opens is the one it shows.
+// Both are HTTPS on the wire, which admits nothing else.
+func sameOrigin(verification, complete string) bool {
+	if complete == "" {
+		return true
+	}
+	a, errA := url.Parse(verification)
+	b, errB := url.Parse(complete)
+	return errA == nil && errB == nil && strings.EqualFold(a.Scheme, b.Scheme) && strings.EqualFold(a.Host, b.Host)
 }
 
 func cloneLeaseMaterial(m Material) Material {

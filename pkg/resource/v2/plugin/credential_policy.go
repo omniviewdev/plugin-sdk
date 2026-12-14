@@ -122,7 +122,8 @@ func credentialContracts() map[protoreflect.Name]credentialShape {
 			optional("requires", nil).list(cw.MaxParentLeases), revocation,
 			optional("interaction_kinds", kinds).list(cw.MaxPromptKinds),
 			optional("renews", nil), optional("revokes", nil), optional("observes", nil),
-			optional("parameters", nil).list(cw.MaxParameters), title, description, category, icon),
+			optional("parameters", nil).list(cw.MaxParameters), title, description, category, icon,
+			optional("signs_in", nil)),
 		"Inventory": shape(version, optional("types", nil).list(cw.MaxTypes), optional("issuers", nil).list(cw.MaxIssuers),
 			optional("slots", nil).list(cw.MaxSlots)),
 		"Claim":         shape(necessary("kind", id), necessary("value", credentialText(cw.MaxClaimBytes, nil))),
@@ -193,7 +194,8 @@ func addPromptContracts(
 	contracts map[protoreflect.Name]credentialShape, version, opID credentialField, id credentialCheck,
 ) {
 	httpsURL := credentialURL(credentialHTTPS)
-	contracts["DeviceCode"] = shape(necessary("verification_uri", httpsURL), necessary("user_code", id))
+	contracts["DeviceCode"] = shape(necessary("verification_uri", httpsURL), necessary("user_code", id),
+		optional("verification_uri_complete", httpsURL))
 	contracts["OpenURL"] = shape(necessary("authorization_uri", httpsURL), necessary("loopback_session", id))
 	contracts["Form"] = shape(necessary("fields", nil).list(cw.MaxMaterialFields))
 	contracts["ApprovalPending"] = shape()

@@ -131,6 +131,19 @@ type Slot struct {
 // [Type]: optional presentation, which reaches a host that negotiated
 // credential.presentation.v1 and is omitted toward any other.
 //
+// SignsIn says that the issuer signs in the plugin's own connections, as a
+// command-line "login" does: the key of a candidate is the ID of the connection
+// that it signs in. When a start of that connection needs a person to sign in, a
+// host may sign it in by an interactive Issue of the candidate, whose prompts it
+// presents (see [IssueRequest.Prompt]), and start the connection again once the
+// Issue succeeded. The issuer keeps what the sign-in established where the
+// connection reads it (a tool's token cache, say): the lease of that Issue proves
+// the sign-in and is not served to the connection. Such an issuer declares at
+// least one Interaction kind, and no Requires and no Parameters, since the host
+// has neither to give it. SignsIn reaches a host that negotiated
+// credential.prompt.v1 and is omitted toward any other, where the issuer is an
+// ordinary one.
+//
 // The ID "stored" is reserved for the leases a host serves from its own store:
 // registration refuses an issuer with that ID.
 type Issuer struct {
@@ -140,6 +153,7 @@ type Issuer struct {
 	Parameters  []Field
 	Revocation  RevocationClass
 	Interaction []PromptKind
+	SignsIn     bool
 	Discover    func(context.Context) ([]Candidate, error)
 	Issue       func(context.Context, IssueRequest) (IssueResult, error)
 	Renew       func(context.Context, LeaseOperation) (IssueResult, error)

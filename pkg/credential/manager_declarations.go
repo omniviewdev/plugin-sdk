@@ -149,6 +149,10 @@ func (index declarationIndex) checkIssuer(d *pb.Issuer) error {
 		return errors.New("requires: too many input slots")
 	case len(kinds) > cw.MaxPromptKinds:
 		return errors.New("interaction: too many prompt kinds")
+	case d.GetSignsIn() && len(kinds) == 0:
+		return errors.New("signs_in: an issuer that signs in connections declares an interaction kind")
+	case d.GetSignsIn() && (len(inputs) != 0 || len(d.GetParameters()) != 0):
+		return errors.New("signs_in: an issuer that signs in connections takes no inputs and no parameters")
 	}
 	if err := checkHeading(d.GetTitle(), d.GetDescription(), d.GetCategory(), d.GetIcon()); err != nil {
 		return err
