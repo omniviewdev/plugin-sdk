@@ -18,7 +18,7 @@
       "rule": "K003",
       "severity": "error",
       "surface": "host/kit@0",
-      "item": "export:StatValue",
+      "item": "export:Chart",
       "message": "Needs host/kit@0 revision 4; this Omniview has 3. Update Omniview."
     },
     {

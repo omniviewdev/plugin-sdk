@@ -22,11 +22,15 @@
       "type": "object",
       "description": "The host or SDK build the subject was checked against; the build record of the index that was used.",
       "additionalProperties": false,
-      "required": ["owner", "version", "commit"],
+      "required": ["owner", "version"],
       "properties": {
         "owner": { "enum": ["host", "sdk"] },
         "version": { "type": "string", "minLength": 1 },
-        "commit": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" }
+        "commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{7,40}$",
+          "description": "Present when the index that was used was built with a commit stamp."
+        }
       }
     },
     "tier": { "enum": [1, 2, 3] },

@@ -11,11 +11,15 @@
     "build": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["owner", "version", "commit"],
+      "required": ["owner", "version"],
       "properties": {
         "owner": { "enum": ["host", "sdk"] },
         "version": { "type": "string", "minLength": 1 },
-        "commit": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" }
+        "commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{7,40}$",
+          "description": "Stamped at build time. Absent in the committed index, because a commit cannot contain its own hash."
+        }
       }
     },
     "surfaces": { "type": "array", "items": { "$ref": "#/$defs/surface" } }
@@ -30,7 +34,13 @@
         "native": { "type": "string", "minLength": 1, "description": "The spelling the owning code uses today, such as WireVersion 4 or omniview.view/v1." },
         "revision": { "type": "integer", "minimum": 0, "description": "A counter per major, starting at 0, bumped by the snapshot generator when items are added." },
         "kind": {
-          "enum": ["schema", "proto", "wire-json", "header", "frame", "traits", "enum", "css", "ts", "shared-module", "protocol"]
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "description": "One or more kinds; a surface that is a proto service plus a JSON payload inside bytes lists both.",
+          "items": {
+            "enum": ["schema", "proto", "wire-json", "header", "frame", "traits", "enum", "css", "ts", "shared-module", "protocol"]
+          }
         },
         "direction": {
           "enum": ["provided", "produced", "both"],

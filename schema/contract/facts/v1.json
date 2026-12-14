@@ -22,7 +22,11 @@
       "description": "Build record. A data-only or UI-only plugin has no binary and omits sdk, sdkIndex and go.",
       "additionalProperties": false,
       "properties": {
-        "sdk": { "type": "string", "pattern": "^v[0-9]+\\.[0-9]+\\.[0-9]+" },
+        "sdk": {
+          "type": "string",
+          "pattern": "^(v[0-9]+\\.[0-9]+\\.[0-9]+.*|\\(devel\\))$",
+          "description": "The SDK module version from Go build info. (devel) is a development build, as in devsdk workspace mode."
+        },
         "sdkIndex": { "$ref": "#/$defs/digest" },
         "go": { "type": "string", "pattern": "^go[0-9]" },
         "runtime": { "type": "string", "minLength": 1 },
@@ -57,7 +61,11 @@
             "minimum": 0,
             "description": "The highest since over the items below. Computed, never declared."
           },
-          "items": { "type": "array", "items": { "$ref": "#/$defs/itemKey" }, "uniqueItems": true }
+          "items": { "type": "array", "items": { "$ref": "#/$defs/itemKey" }, "uniqueItems": true },
+          "digest": {
+            "$ref": "#/$defs/digest",
+            "description": "Reserved for permissions Z2: on the host/access@1 entry, the digest of the requested scope set listed as scope: items, so a registry install's declared access is covered by the facts signature."
+          }
         }
       }
     },
