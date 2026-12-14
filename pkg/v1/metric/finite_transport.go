@@ -12,7 +12,8 @@ import (
 	"time"
 )
 
-const finiteWireVersion = 2
+// FiniteWireVersion is the finite-resource metrics wire the host and plugin must share.
+const FiniteWireVersion = 2
 
 func sourceToProto(s MetricSourceRef) *metricpb.MetricSourceRef {
 	return &metricpb.MetricSourceRef{PluginId: s.PluginID, ConnectionId: s.ConnectionID, DatasourceUid: s.DatasourceUID, DatasourceKind: s.DatasourceKind, Native: s.Native}
@@ -219,7 +220,7 @@ func (s *PluginServer) GetFiniteCapabilities(_ context.Context, _ *emptypb.Empty
 	}
 	var version uint32
 	if finite {
-		version = finiteWireVersion
+		version = FiniteWireVersion
 	}
 	return &metricpb.FiniteMetricCapabilities{Version: version, OwnerCatalog: owner}, nil
 }
@@ -283,7 +284,7 @@ func (c *PluginClient) negotiateFinite(ctx context.Context) error {
 	if err != nil {
 		return metricDomainError(err)
 	}
-	if p.GetVersion() != finiteWireVersion {
+	if p.GetVersion() != FiniteWireVersion {
 		return metricError("UNSUPPORTED", "Finite metric protocol version is unsupported.")
 	}
 	return nil

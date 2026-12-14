@@ -9,7 +9,7 @@ Start with the [runnable notes plugin](../examples/resource-plugin). It advertis
 
 ## 1. Declare the resource type
 
-In your catalog callback, describe the type, its available representation, and supported operations. From [`provider.go`](../examples/resource-plugin/provider.go), inside the catalog's `Types` slice:
+In your catalog callback, describe the type, its available representation, and supported operations. From [`pkg/provider.go`](../examples/resource-plugin/pkg/provider.go), inside the catalog's `Types` slice:
 
 ```go
 {
@@ -50,7 +50,7 @@ For a custom provider, implement the required `Catalog` method plus only the opt
 
 ## 3. Return the admitted resource
 
-The [Get callback](../examples/resource-plugin/provider.go) reads the fixed embedded file, converts it with `JSONToValue`, and returns this record:
+The [Get callback](../examples/resource-plugin/pkg/provider.go) reads the fixed embedded file, converts it with `JSONToValue`, and returns this record:
 
 ```go
 return resourcev2.Record{
@@ -88,7 +88,7 @@ func counterBody() (resourcev2.Value, error) {
 }
 ```
 
-This independent helper uses the `resourcev2` import shown in the [example provider](../examples/resource-plugin/provider.go). Resource bodies currently require a map root. A timestamp-looking JSON string stays a string; use `TimestampValue` when the native value is actually a timestamp.
+This independent helper uses the `resourcev2` import shown in the [example provider](../examples/resource-plugin/pkg/provider.go). Resource bodies currently require a map root. A timestamp-looking JSON string stays a string; use `TimestampValue` when the native value is actually a timestamp.
 
 ## 5. Add operations deliberately
 

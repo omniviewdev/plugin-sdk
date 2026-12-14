@@ -3,7 +3,7 @@
 Use the Go SDK to expose resources, terminals, logs, metrics, forwarding, and tools from your backend.
 
 > [!IMPORTANT]
-> These guides target SDK v0.42.0: resource RPC wire `4`, custom tools contract `3`, host callback broker `2`, and resource-aware utility wire `2`. On resource wire `4`, negotiate optional action traits, including typed receipts on action streams.
+> These guides target SDK v0.42.0: resource RPC wire `4`, custom tools contract `3`, host callback broker `2`, and resource-aware utility wire `2` (the [wire table](capabilities.md#wire-and-contract-versions) lists every version and the Go constant that holds it). On resource wire `4`, negotiate optional action traits, including typed receipts on action streams.
 >
 > Declarative theme packs arrived in SDK v0.39.0. For plugin branding, rename `theme:` to `accent:` and `PluginMeta.Theme` to `PluginMeta.Accent`.
 
@@ -11,7 +11,7 @@ Use the Go SDK to expose resources, terminals, logs, metrics, forwarding, and to
 
 **[Build your first resource plugin →](quickstart.md)**
 
-Create a read-only notes plugin, run it locally, and see an exact-value resource read succeed. No Kubernetes cluster, credentials, or running host are needed for the local smoke.
+Create a read-only notes plugin, run it locally, and see an exact-value resource read succeed, then link the same folder into Omniview. No Kubernetes cluster or credentials are needed, and the local smoke needs no running host.
 
 **[Build your first theme plugin →](themes.md#quickstart)**
 
@@ -21,7 +21,9 @@ Scaffold, lint, and install a declarative theme. No plugin backend or UI code is
 
 | I want to… | Read |
 | --- | --- |
+| Set up a plugin folder, `plugin.yaml` and the Go entry | [Plugin layout and entry](plugins/layout.md) |
 | Choose which SDK capabilities my plugin exposes | [Plugin anatomy and capabilities](capabilities.md) |
+| Check which wire and contract versions a host and plugin must share | [Wire and contract versions](capabilities.md#wire-and-contract-versions) |
 | Look up a theme color role and what it changes | [Theme color roles](theme-roles.md) |
 | Add a resource type, point reads, or source pages | [Expose resources](resources.md) |
 | Add a schema-validated, non-resource tool | [Expose a custom tool](tools.md) |
@@ -48,17 +50,18 @@ The SDK supplies the process boundary and capability contracts. Your provider tr
 
 ## Working example
 
-[`examples/resource-plugin`](../examples/resource-plugin) is a complete plugin entrypoint plus a local smoke harness:
+[`examples/resource-plugin`](../examples/resource-plugin) is a complete plugin plus a local smoke harness. Its Go entry sits in `pkg/`, which is where Omniview builds a linked plugin from (`go build ./pkg`):
 
 ```text
 examples/resource-plugin/
-├── main.go            # smoke mode or SDK registration and serving
-├── provider.go        # catalog and Get callback
-├── plugin.yaml        # plugin metadata
-└── data/welcome.json  # immutable source document
+├── plugin.yaml            # plugin metadata
+└── pkg/
+    ├── main.go            # smoke mode or SDK registration and serving
+    ├── provider.go        # catalog and Get callback
+    └── data/welcome.json  # immutable source document
 ```
 
-The [quickstart](quickstart.md) walks through these files and their expected output. The [resource guide](resources.md) shows how to extend the provider without advertising unsupported operations.
+The [quickstart](quickstart.md) walks through these files, their expected output and linking the plugin into Omniview. [Plugin layout and entry](plugins/layout.md) explains the folder rules. The [resource guide](resources.md) shows how to extend the provider without advertising unsupported operations.
 
 ## Deeper contracts and review status
 

@@ -18,7 +18,8 @@ import (
 )
 
 const (
-	resourceWireVersion  = 2
+	// ResourceWireVersion is the resource-aware port-forward wire the host and plugin must share.
+	ResourceWireVersion  = 2
 	resourceDataField    = 6
 	sessionResourceField = 20
 	optionsResourceField = 10
@@ -443,7 +444,7 @@ func (c *PortForwardResourceConnection) ToProto() (*networkerpb.PortForwardResou
 		PluginId:            c.PluginID,
 		ResourceId:          c.ResourceID,
 		ResourceKey:         c.ResourceKey,
-		ResourceWireVersion: resourceWireVersion,
+		ResourceWireVersion: ResourceWireVersion,
 	}
 	var err error
 	if c.Reference != nil {
@@ -492,7 +493,7 @@ func PortForwardResourceConnectionFromProto(
 	if err := validateFrame(o); err != nil {
 		return PortForwardResourceConnection{}, err
 	}
-	if o.ResourceWireVersion != resourceWireVersion {
+	if o.GetResourceWireVersion() != ResourceWireVersion {
 		return PortForwardResourceConnection{}, resourcev2.NewError(
 			"UNSUPPORTED",
 			"Resource wire version 2 is required.",

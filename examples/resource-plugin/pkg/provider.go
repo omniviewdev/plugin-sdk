@@ -50,7 +50,10 @@ func (p *noteProvider) Features(ctx context.Context) (resourcev2.FeatureSet, err
 
 // ResolveSchema positively knows that the embedded note format has no schema.
 // Other formats and auxiliary keys are unsupported, not fabricated absence.
-func (p *noteProvider) ResolveSchema(ctx context.Context, request resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+func (p *noteProvider) ResolveSchema(
+	ctx context.Context,
+	request resourcev2.SchemaRequest,
+) (resourcev2.SchemaBinding, error) {
 	if err := resourcev2.ValidateSchemaRequest(request); err != nil {
 		return resourcev2.SchemaBinding{}, err
 	}

@@ -1,4 +1,6 @@
-// Command resource-plugin serves an immutable embedded notes provider.
+// Command pkg is the entry of the notes example plugin. It serves an immutable
+// embedded notes provider. The host builds a plugin folder with `go build ./pkg`,
+// so this is the entry the host expects.
 package main
 
 import (
