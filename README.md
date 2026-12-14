@@ -362,7 +362,7 @@ to secret settings.
 
 ## Resource v2 boundary
 
-This source targets SDK v0.41.0. Providers use handwritten `pkg/resource/v2`
+This source targets SDK v0.42.0. Providers use handwritten `pkg/resource/v2`
 values and `sdk.RegisterResourcePlugin(plugin, provider)`. Only catalog observation
 is required; finite operations, lifecycle, ancillary traits and source sessions
 are optional.
@@ -388,6 +388,13 @@ from go-plugin handshake `1`.
 SDK v0.41.0 adds `(*tools.PluginClient).CallToolWithDispatch` so a host can tell
 whether a failed tool call reached the RPC boundary. The tools wire and
 `Provider.CallTool` are unchanged. See the [tools guide](docs/tools.md#migrate-callers-together).
+
+SDK v0.42.0 adds `Issuer.SignsIn`, an issuer that signs in the plugin's own
+connections when a host that negotiated `credential.prompt.v1` asks it to, and
+`DeviceCodePrompt.VerificationURIComplete`, the address that already carries a
+device code, on the origin of `VerificationURI`. Without prompts the issuer is an
+ordinary one; the resource, tools and broker wires are unchanged. See the
+[credential capability](docs/credentials-proposal.md#sign-a-connection-in).
 
 On wire `4`, negotiate optional traits separately from the wire version.
 `FeaturePreparedActions` enables dispatch with a pinned catalog and descriptor,
