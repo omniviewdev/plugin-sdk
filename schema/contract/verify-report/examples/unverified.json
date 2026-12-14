@@ -1,0 +1,15 @@
+{
+  "format": "omniview.verify-report/v1",
+  "subject": { "id": "kubernetes", "version": "0.21.2" },
+  "target": { "owner": "host", "version": "0.37.0", "commit": "4e7ded5" },
+  "tier": 1,
+  "verdict": "unverified",
+  "findings": [
+    {
+      "stage": "contract",
+      "rule": "K007",
+      "severity": "info",
+      "message": "Not verified for this Omniview version."
+    }
+  ]
+}

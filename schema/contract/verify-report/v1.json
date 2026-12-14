@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://omniview.dev/schema/contract/verify-report/v1.json",
+  "title": "Omniview verify report",
+  "description": "The compatibility checker's result: one shape for the CLI, the matrix script, install dialogs and the registry.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "subject", "target", "tier", "verdict", "findings"],
+  "properties": {
+    "format": { "const": "omniview.verify-report/v1" },
+    "subject": {
+      "type": "object",
+      "description": "The plugin that was checked.",
+      "additionalProperties": false,
+      "required": ["id", "version"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$" },
+        "version": { "type": "string", "minLength": 1 }
+      }
+    },
+    "target": {
+      "type": "object",
+      "description": "The host or SDK build the subject was checked against; the build record of the index that was used.",
+      "additionalProperties": false,
+      "required": ["owner", "version", "commit"],
+      "properties": {
+        "owner": { "enum": ["host", "sdk"] },
+        "version": { "type": "string", "minLength": 1 },
+        "commit": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" }
+      }
+    },
+    "tier": { "enum": [1, 2, 3] },
+    "verdict": {
+      "enum": ["pass", "fail", "unverified"],
+      "description": "fail when any finding has severity error. unverified when the archive has no facts."
+    },
+    "findings": { "type": "array", "items": { "$ref": "#/$defs/finding" } }
+  },
+  "$defs": {
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stage", "rule", "severity", "message"],
+      "properties": {
+        "stage": { "type": "string", "minLength": 1 },
+        "rule": {
+          "type": "string",
+          "pattern": "^(K[0-9]{3}|[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+)$",
+          "description": "A contract rule id such as K003, or the dotted id of another stage."
+        },
+        "severity": { "enum": ["error", "warning", "info"] },
+        "surface": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*@(0|[1-9][0-9]*)$" },
+        "item": { "type": "string", "pattern": "^[a-z][a-z0-9-]*:[^\\s]+$" },
+        "file": { "type": "string", "minLength": 1 },
+        "line": { "type": "integer", "minimum": 1 },
+        "message": { "type": "string", "minLength": 1 },
+        "hint": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

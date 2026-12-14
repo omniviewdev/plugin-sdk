@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://omniview.dev/schema/contract/facts/v1.json",
+  "title": "Omniview plugin facts",
+  "description": "contract.json inside a plugin archive: each surface the plugin uses and offers. Written by the build, never typed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "plugin", "uses"],
+  "properties": {
+    "format": { "const": "omniview.plugin-facts/v1" },
+    "plugin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$" },
+        "version": { "type": "string", "minLength": 1 }
+      }
+    },
+    "built": {
+      "type": "object",
+      "description": "Build record. A data-only or UI-only plugin has no binary and omits sdk, sdkIndex and go.",
+      "additionalProperties": false,
+      "properties": {
+        "sdk": { "type": "string", "pattern": "^v[0-9]+\\.[0-9]+\\.[0-9]+" },
+        "sdkIndex": { "$ref": "#/$defs/digest" },
+        "go": { "type": "string", "pattern": "^go[0-9]" },
+        "runtime": { "type": "string", "minLength": 1 },
+        "kit": { "type": "string", "minLength": 1 },
+        "vitePreset": { "type": "string", "minLength": 1 }
+      }
+    },
+    "manifestDigest": { "$ref": "#/$defs/digest" },
+    "binaries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["os", "arch", "sha256"],
+        "properties": {
+          "os": { "type": "string", "pattern": "^[a-z0-9]+$" },
+          "arch": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        }
+      }
+    },
+    "uses": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["surface", "required", "items"],
+        "properties": {
+          "surface": { "$ref": "#/$defs/surfaceId" },
+          "required": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The highest since over the items below. Computed, never declared."
+          },
+          "items": { "type": "array", "items": { "$ref": "#/$defs/itemKey" }, "uniqueItems": true }
+        }
+      }
+    },
+    "offers": {
+      "type": "array",
+      "description": "Plugin-owned surfaces this plugin serves to other plugins.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["surface", "revision"],
+        "properties": {
+          "surface": { "$ref": "#/$defs/surfaceId" },
+          "revision": { "type": "integer", "minimum": 0 }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "surfaceId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*@(0|[1-9][0-9]*)$",
+      "description": "owner/name@major"
+    },
+    "itemKey": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*:[^\\s]+$"
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    }
+  }
+}

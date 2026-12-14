@@ -1,5 +1,7 @@
 # 20: SDK Protocol Versioning — Rolling Forward Without Breaking Plugins
 
+> **Superseded (Dec 14, 2026).** This design is replaced by the stable contract model in [`docs/contract/README.md`](https://github.com/omniviewdev/omniview/blob/main/docs/contract/README.md) in the Omniview repository. The host keeps one major of each surface it owns, with no support window and no engine adapter layer, so the adapter design here (sections 5, 8.3, 11.2 and 13.5) is not built. Its support-window analysis (section 6.2) stays as background only. Breaking changes are recorded in `docs/contract/MIGRATING.md`.
+
 This document designs the versioning strategy for the resource plugin SDK protocol. The
 goal: when the SDK needs breaking interface changes in the future (v2, v3, ...), plugins
 built against older versions continue working alongside plugins built against the latest

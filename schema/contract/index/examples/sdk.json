@@ -1,0 +1,25 @@
+{
+  "format": "omniview.contract-index/v1",
+  "build": { "owner": "sdk", "version": "v0.44.0", "commit": "220cc97" },
+  "surfaces": [
+    {
+      "id": "sdk/resource@4",
+      "native": "WireVersion 4",
+      "revision": 7,
+      "kind": "wire-json",
+      "direction": "both",
+      "items": [
+        { "key": "op:ancillary.describe", "since": 0 },
+        { "key": "trait:watchBookmarks", "since": 5 }
+      ]
+    },
+    {
+      "id": "sdk/rpcmeta@2",
+      "native": "header \"2\"",
+      "revision": 0,
+      "kind": "header",
+      "direction": "both",
+      "items": [{ "key": "header:omniview-protocol-version", "since": 0 }]
+    }
+  ]
+}

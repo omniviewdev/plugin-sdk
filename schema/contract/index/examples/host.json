@@ -1,0 +1,37 @@
+{
+  "format": "omniview.contract-index/v1",
+  "build": { "owner": "host", "version": "0.37.0", "commit": "4e7ded5" },
+  "surfaces": [
+    {
+      "id": "host/kit@0",
+      "native": "@omniviewdev/kit 0.7.x",
+      "revision": 3,
+      "kind": "ts",
+      "direction": "provided",
+      "items": [
+        { "key": "export:DataTable", "since": 0 },
+        { "key": "export:Stack", "since": 0 },
+        { "key": "export:StatValue", "since": 3 }
+      ]
+    },
+    {
+      "id": "host/ui-contribution@1",
+      "native": "contributionV1 in @omniviewdev/runtime/ui/pages/v1",
+      "revision": 2,
+      "kind": "ts",
+      "direction": "produced",
+      "items": [
+        { "key": "member:contributionV1.pages", "since": 0 },
+        { "key": "member:contributionV1.actions", "since": 2 }
+      ]
+    },
+    {
+      "id": "host/css-tokens@1",
+      "native": "--ov-* custom properties",
+      "revision": 0,
+      "kind": "css",
+      "direction": "provided",
+      "items": []
+    }
+  ]
+}

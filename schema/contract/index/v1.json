@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://omniview.dev/schema/contract/index/v1.json",
+  "title": "Omniview contract index",
+  "description": "Every surface one host or SDK build offers, each with a major and a revision. Generated from code and committed; never typed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "build", "surfaces"],
+  "properties": {
+    "format": { "const": "omniview.contract-index/v1" },
+    "build": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["owner", "version", "commit"],
+      "properties": {
+        "owner": { "enum": ["host", "sdk"] },
+        "version": { "type": "string", "minLength": 1 },
+        "commit": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" }
+      }
+    },
+    "surfaces": { "type": "array", "items": { "$ref": "#/$defs/surface" } }
+  },
+  "$defs": {
+    "surface": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "native", "revision", "kind", "direction", "items"],
+      "properties": {
+        "id": { "$ref": "#/$defs/surfaceId" },
+        "native": { "type": "string", "minLength": 1, "description": "The spelling the owning code uses today, such as WireVersion 4 or omniview.view/v1." },
+        "revision": { "type": "integer", "minimum": 0, "description": "A counter per major, starting at 0, bumped by the snapshot generator when items are added." },
+        "kind": {
+          "enum": ["schema", "proto", "wire-json", "header", "frame", "traits", "enum", "css", "ts", "shared-module", "protocol"]
+        },
+        "direction": {
+          "enum": ["provided", "produced", "both"],
+          "description": "provided: the host or SDK supplies and the plugin consumes. produced: the plugin supplies and the host consumes."
+        },
+        "items": { "type": "array", "items": { "$ref": "#/$defs/item" } }
+      }
+    },
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "since"],
+      "properties": {
+        "key": { "$ref": "#/$defs/itemKey" },
+        "since": { "type": "integer", "minimum": 0, "description": "The revision that introduced the item." }
+      }
+    },
+    "surfaceId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*@(0|[1-9][0-9]*)$",
+      "description": "owner/name@major"
+    },
+    "itemKey": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*:[^\\s]+$",
+      "description": "A kind prefix and a name, such as op:ancillary.describe or export:DataTable."
+    }
+  }
+}

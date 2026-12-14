@@ -1,0 +1,12 @@
+{
+  "format": "omniview.plugin-facts/v1",
+  "plugin": { "id": "nord-pack", "version": "1.0.0" },
+  "manifestDigest": "sha256:3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+  "uses": [
+    {
+      "surface": "sdk/theme@3",
+      "required": 0,
+      "items": ["file:omniview.theme/v1"]
+    }
+  ]
+}
