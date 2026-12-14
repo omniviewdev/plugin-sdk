@@ -42,9 +42,11 @@ type TypeDeclaration struct {
 
 // IssuerDeclaration describes one issuer, not a candidate or an issued lease.
 // Renews advertises extension of an existing grant, not re-issue. Parameters
-// are the typed settings a host collects and supplies with every Issue. Title,
-// Description, Category and Icon are its presentation, empty unless the peers
-// negotiated credential.presentation.v1 and the plugin declared it.
+// are the typed settings a host collects and supplies with every Issue. SignsIn
+// says that the issuer signs in the plugin's own connections (see
+// [Issuer.SignsIn]); it is false unless the peers negotiated credential.prompt.v1.
+// Title, Description, Category and Icon are its presentation, empty unless the
+// peers negotiated credential.presentation.v1 and the plugin declared it.
 type IssuerDeclaration struct {
 	ID          string
 	Produces    string
@@ -52,6 +54,7 @@ type IssuerDeclaration struct {
 	Parameters  []Field
 	Revocation  RevocationClass
 	Interaction []PromptKind
+	SignsIn     bool
 	Renews      bool
 	Revokes     bool
 	Observes    bool
@@ -84,6 +87,9 @@ type Manager struct {
 	// inventory itself when it carries none. A host's manager keeps the inventory it was sent.
 	presents bool
 	plain    *pb.Inventory
+	// signsIn is whether an issuer signs in the plugin's connections, which only a peer that
+	// negotiated credential.prompt.v1 is shown.
+	signsIn bool
 }
 
 // NewManager validates declarations against the installed plugin ID. It does
@@ -188,6 +194,7 @@ func authorInventory(opts PluginOpts) (*pb.Inventory, error) {
 			Requires:         convertList(issuer.Requires, toSlot),
 			RevocationClass:  string(issuer.Revocation),
 			InteractionKinds: convertList(issuer.Interaction, func(k PromptKind) string { return string(k) }),
+			SignsIn:          issuer.SignsIn,
 			Renews:           issuer.Renew != nil,
 			Revokes:          issuer.Revoke != nil,
 			Observes:         issuer.Observe != nil,
@@ -275,6 +282,7 @@ func compileInventory(owner string, inventory *pb.Inventory, local *PluginOpts) 
 	var prompts bool
 	for i, d := range issuerDecls {
 		prompts = prompts || len(d.GetInteractionKinds()) != 0
+		m.signsIn = m.signsIn || d.GetSignsIn()
 		issuer := Issuer{
 			ID:          d.GetId(),
 			Produces:    d.GetProduces(),
@@ -282,6 +290,7 @@ func compileInventory(owner string, inventory *pb.Inventory, local *PluginOpts) 
 			Parameters:  convertList(d.GetParameters(), fromField),
 			Revocation:  RevocationClass(d.GetRevocationClass()),
 			Interaction: convertList(d.GetInteractionKinds(), func(k string) PromptKind { return PromptKind(k) }),
+			SignsIn:     d.GetSignsIn(),
 			Title:       d.GetTitle(),
 			Description: d.GetDescription(),
 			Category:    d.GetCategory(),
@@ -374,6 +383,24 @@ func (m *Manager) advertise(offer []protocol.Feature) []protocol.Feature {
 	return out
 }
 
+// shownTo returns a copy of the declarations as a peer with this agreement reads
+// them: without presentation unless it negotiated credential.presentation.v1, and
+// without the sign-in of an issuer unless it negotiated credential.prompt.v1. Each
+// is what a plugin built before it declared.
+func (m *Manager) shownTo(agreed []protocol.Feature) *pb.Inventory {
+	shown := m.inventory
+	if !slices.Contains(agreed, protocol.FeaturePresentation) {
+		shown = m.plain
+	}
+	shown = proto.CloneOf(shown)
+	if !slices.Contains(agreed, protocol.FeaturePrompt) {
+		for _, d := range shown.GetIssuers() {
+			d.SignsIn = false
+		}
+	}
+	return shown
+}
+
 // implies reports whether these declarations can support the feature: a role they
 // declare or an extension that refines one.
 func (m *Manager) implies(f protocol.Feature) bool {
@@ -416,7 +443,7 @@ func (m *Manager) declarations() Inventory {
 			return IssuerDeclaration{
 				ID: issuer.ID, Produces: issuer.Produces, Requires: convertList(d.GetRequires(), snapshotSlot),
 				Parameters: cloneFields(issuer.Parameters),
-				Revocation: issuer.Revocation, Interaction: slices.Clone(issuer.Interaction),
+				Revocation: issuer.Revocation, Interaction: slices.Clone(issuer.Interaction), SignsIn: issuer.SignsIn,
 				Renews: d.GetRenews(), Revokes: d.GetRevokes(), Observes: d.GetObserves(),
 				Title: issuer.Title, Description: issuer.Description, Category: issuer.Category, Icon: issuer.Icon,
 			}

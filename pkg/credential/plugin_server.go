@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"google.golang.org/grpc/codes"
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -33,19 +32,17 @@ func (s *pluginServer) Negotiate(_ context.Context, r *pb.Features) (*pb.Feature
 
 // Declarations are shown only to a host that negotiated every extension they
 // use: it cannot read a parameter or the AWS type ID without one, and the pin
-// it takes of the inventory is for good. Presentation is no such extension: a
-// host which did not negotiate credential.presentation.v1 is shown the same
-// declarations without it, exactly what a plugin built before it declared, so
-// presentation never decides whether a plugin loads.
+// it takes of the inventory is for good. Presentation and the sign-in of an
+// issuer are no such extension: a host which did not negotiate
+// credential.presentation.v1, or credential.prompt.v1, is shown the same
+// declarations without them, exactly what a plugin built before them declared,
+// so neither decides whether a plugin loads.
 func (s *pluginServer) Declarations(context.Context, *pb.Version) (*pb.Inventory, error) {
 	agreed := s.agreement.snapshot()
 	if !s.manager.usableWith(agreed) {
 		return nil, classError(codes.FailedPrecondition)
 	}
-	if !slices.Contains(agreed, protocol.FeaturePresentation) {
-		return proto.CloneOf(s.manager.plain), nil
-	}
-	return proto.CloneOf(s.manager.inventory), nil
+	return s.manager.shownTo(agreed), nil
 }
 
 func (s *pluginServer) Validate(ctx context.Context, r *pb.TypedMaterial) (*pb.Version, error) {

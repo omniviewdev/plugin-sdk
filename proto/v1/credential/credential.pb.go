@@ -669,7 +669,13 @@ type Issuer struct {
 	// Public metadata: optional category from the same closed list as Type.category.
 	Category string `protobuf:"bytes,12,opt,name=category,proto3" json:"category,omitempty"`
 	// Public metadata: optional glyph ID, as Type.icon.
-	Icon          string `protobuf:"bytes,13,opt,name=icon,proto3" json:"icon,omitempty"`
+	Icon string `protobuf:"bytes,13,opt,name=icon,proto3" json:"icon,omitempty"`
+	// Public metadata: true if the issuer signs in the declaring plugin's own
+	// connections: a candidate's key is the ID of the connection it signs in, and a
+	// host signs that connection in with an interactive Issue of it. Requires
+	// interaction kinds, no inputs and no parameters. Admitted only after
+	// credential.prompt.v1 was negotiated; a plugin omits it toward a peer that did not.
+	SignsIn       bool `protobuf:"varint,14,opt,name=signs_in,json=signsIn,proto3" json:"signs_in,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -793,6 +799,13 @@ func (x *Issuer) GetIcon() string {
 		return x.Icon
 	}
 	return ""
+}
+
+func (x *Issuer) GetSignsIn() bool {
+	if x != nil {
+		return x.SignsIn
+	}
+	return false
 }
 
 // Public metadata: Inventory is the immutable declaration snapshot. At least
@@ -2700,7 +2713,7 @@ const file_proto_v1_credential_credential_proto_rawDesc = "" +
 	"\x06groups\x18\n" +
 	" \x03(\v2&.omniview.sdk.credential.v1.FieldGroupR\x06groupsB\n" +
 	"\n" +
-	"\b_extends\"\xc3\x03\n" +
+	"\b_extends\"\xde\x03\n" +
 	"\x06Issuer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\bproduces\x18\x02 \x01(\tR\bproduces\x12<\n" +
@@ -2717,7 +2730,8 @@ const file_proto_v1_credential_credential_proto_rawDesc = "" +
 	" \x01(\tR\x05title\x12 \n" +
 	"\vdescription\x18\v \x01(\tR\vdescription\x12\x1a\n" +
 	"\bcategory\x18\f \x01(\tR\bcategory\x12\x12\n" +
-	"\x04icon\x18\r \x01(\tR\x04icon\"\xd3\x01\n" +
+	"\x04icon\x18\r \x01(\tR\x04icon\x12\x19\n" +
+	"\bsigns_in\x18\x0e \x01(\bR\asignsIn\"\xd3\x01\n" +
 	"\tInventory\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x126\n" +
 	"\x05types\x18\x02 \x03(\v2 .omniview.sdk.credential.v1.TypeR\x05types\x12<\n" +

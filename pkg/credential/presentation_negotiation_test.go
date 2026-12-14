@@ -71,7 +71,8 @@ func undeclared(opts PluginOpts) PluginOpts {
 }
 
 // Each message of the credential wire with the highest field number a plugin built before the extension sends.
-// Independent of the code which strips the extension: a field above these is the extension's.
+// Independent of the code which strips the extension: a field above these is the extension's, but for the
+// fields of credential.prompt.v1 (promptFields).
 func firstReleaseFields() map[protoreflect.FullName]protoreflect.FieldNumber {
 	const pkg = "omniview.sdk.credential.v1."
 	return map[protoreflect.FullName]protoreflect.FieldNumber{
@@ -79,12 +80,18 @@ func firstReleaseFields() map[protoreflect.FullName]protoreflect.FieldNumber {
 	}
 }
 
+// promptFields are the declaration fields added after presentation that are no presentation: the sign-in of an
+// issuer, which credential.prompt.v1 admits (sign_in_negotiation_test.go).
+func promptFields() map[protoreflect.FullName]bool {
+	return map[protoreflect.FullName]bool{"omniview.sdk.credential.v1.Issuer.signs_in": true}
+}
+
 // requireNoPresentation fails if the message, or any message in it, carries a field which only
 // credential.presentation.v1 admits.
 func requireNoPresentation(t *testing.T, m protoreflect.Message) {
 	t.Helper()
 	m.Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
-		if highest, known := firstReleaseFields()[m.Descriptor().FullName()]; known {
+		if highest, known := firstReleaseFields()[m.Descriptor().FullName()]; known && !promptFields()[fd.FullName()] {
 			require.LessOrEqual(t, fd.Number(), highest, "%s carries a presentation field", fd.FullName())
 		}
 		switch {
@@ -371,7 +378,7 @@ func TestPresentationHandlingCoversEveryFieldOfTheExtension(t *testing.T) {
 		found := 0
 		for i := range fields.Len() {
 			fd := fields.Get(i)
-			if fd.Number() <= highest {
+			if fd.Number() <= highest || promptFields()[fd.FullName()] {
 				continue
 			}
 			found++
