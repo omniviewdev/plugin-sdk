@@ -3,7 +3,7 @@
 [Docs home](README.md) · [Quickstart](quickstart.md) · [API reference](resource-v2-api.md)
 
 > [!IMPORTANT]
-> This guide targets SDK v0.41.0 and resource RPC wire `4`. Rebuild hosts and plugins together when migrating from an older resource wire.
+> This guide targets SDK v0.42.0 and resource RPC wire `4`. Rebuild hosts and plugins together when migrating from an older resource wire.
 
 Start with the [runnable notes plugin](../examples/resource-plugin). It advertises one type and implements only point reads. Add another operation only when your backend can honor its contract.
 
