@@ -51,18 +51,40 @@ func TestDeviceCodeWithItsCompleteAddressReachesTheHost(t *testing.T) {
 	require.Error(t, err, "a challenge without the complete address is not the one the issuer sent")
 }
 
-// An address to open on another origin than the one shown is refused before it is sent: the host never sees it.
-func TestDeviceCodeWithACompleteAddressElsewhereIsNotSent(t *testing.T) {
+// The default port written out is on the origin of an address that leaves it out (RFC 6454): the challenge is sent.
+func TestDeviceCodeWithTheDefaultPortWrittenOutReachesTheHost(t *testing.T) {
 	challenge := credential.DeviceCodePrompt{
 		VerificationURI: "https://device.example.test/", UserCode: "ABCD-EFGH",
-		VerificationURIComplete: "https://elsewhere.example.test/?user_code=ABCD-EFGH",
+		VerificationURIComplete: "https://device.example.test:443/?user_code=ABCD-EFGH",
 	}
 	h := credentialtest.Mount(t, "cloud", credential.PluginOpts{Issuers: []credential.Issuer{signInIssuer(challenge)}})
 	ctx := t.Context()
 	_, err := h.Discover(ctx, "login")
 	require.NoError(t, err)
-	_, err = h.Issue(ctx, "login", "prod", credentialtest.Attempt{Interactive: true,
+	result, err := h.Issue(ctx, "login", "prod", credentialtest.Attempt{Interactive: true,
 		Prompts: []credentialtest.PromptReply{{Challenge: challenge, Disposition: credential.PromptPresented}}})
-	require.Error(t, err)
-	require.Zero(t, h.Count(credentialtest.Call{Method: credentialtest.MethodPrompt, Issuer: "login", Prompt: credential.KindDeviceCode}))
+	require.NoError(t, err)
+	require.Equal(t, credential.StatusActive, result.Status)
+}
+
+// An address to open on another origin than the one shown is refused before it is sent: the host never sees it.
+func TestDeviceCodeWithACompleteAddressElsewhereIsNotSent(t *testing.T) {
+	for name, complete := range map[string]string{
+		"another host": "https://elsewhere.example.test/?user_code=ABCD-EFGH",
+		"another port": "https://device.example.test:8443/?user_code=ABCD-EFGH",
+	} {
+		t.Run(name, func(t *testing.T) {
+			challenge := credential.DeviceCodePrompt{
+				VerificationURI: "https://device.example.test/", UserCode: "ABCD-EFGH", VerificationURIComplete: complete,
+			}
+			h := credentialtest.Mount(t, "cloud", credential.PluginOpts{Issuers: []credential.Issuer{signInIssuer(challenge)}})
+			ctx := t.Context()
+			_, err := h.Discover(ctx, "login")
+			require.NoError(t, err)
+			_, err = h.Issue(ctx, "login", "prod", credentialtest.Attempt{Interactive: true,
+				Prompts: []credentialtest.PromptReply{{Challenge: challenge, Disposition: credential.PromptPresented}}})
+			require.Error(t, err)
+			require.Zero(t, h.Count(credentialtest.Call{Method: credentialtest.MethodPrompt, Issuer: "login", Prompt: credential.KindDeviceCode}))
+		})
+	}
 }

@@ -324,7 +324,17 @@ func sameOrigin(verification, complete string) bool {
 	}
 	a, errA := url.Parse(verification)
 	b, errB := url.Parse(complete)
-	return errA == nil && errB == nil && strings.EqualFold(a.Scheme, b.Scheme) && strings.EqualFold(a.Host, b.Host)
+	return errA == nil && errB == nil && strings.EqualFold(a.Scheme, b.Scheme) &&
+		strings.EqualFold(a.Hostname(), b.Hostname()) && originPort(a) == originPort(b)
+}
+
+// originPort is the port of the origin of an HTTPS URL: the one it names, else
+// 443, so that the default port written out and left out are one origin (RFC 6454).
+func originPort(u *url.URL) string {
+	if port := u.Port(); port != "" || !strings.EqualFold(u.Scheme, "https") {
+		return port
+	}
+	return "443"
 }
 
 func cloneLeaseMaterial(m Material) Material {
