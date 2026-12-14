@@ -91,7 +91,7 @@ From the repository root:
 GOWORK=off GOFLAGS= go run ./examples/resource-plugin/pkg --smoke
 ```
 
-The plugin's Go entry is the `pkg` folder because Omniview builds a linked plugin with `go build ./pkg`. Expected output:
+The plugin's Go entry is the `pkg` folder because Omniview builds a linked plugin with `go build -o <output> ./pkg`. Expected output:
 
 ```text
 catalog: provider=notes type=note representation=native get=true

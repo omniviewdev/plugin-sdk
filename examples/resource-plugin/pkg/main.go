@@ -1,5 +1,5 @@
 // Command pkg is the entry of the notes example plugin. It serves an immutable
-// embedded notes provider. The host builds a plugin folder with `go build ./pkg`,
+// embedded notes provider. The host builds a plugin folder with `go build -o <output> ./pkg`,
 // so this is the entry the host expects.
 package main
 

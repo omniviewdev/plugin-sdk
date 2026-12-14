@@ -20,7 +20,7 @@ A plugin that is only data, such as a [theme pack](../themes.md), has no process
 
 Omniview builds a linked plugin by running `go build -o <its own output> ./pkg` in the plugin folder, and it refuses a folder without a `pkg/` directory before the first build ("Plugin pkg/ directory does not exist"). Keep `package main` in `pkg/`: its `main` calls `sdk.NewPlugin`, registers the capabilities, and calls `plugin.Serve()`. The [quickstart](../quickstart.md) shows each step on the example, and its last step links the folder into Omniview.
 
-If a linked plugin does not start, open its **Development** card on the Plugins page and choose **Show build output**. To see the same error yourself, run `go build ./pkg` in the plugin folder. Omniview finds `go` on its `PATH`, or at **Settings → Developer → Go Path**.
+If a linked plugin does not start, open its **Development** card on the Plugins page and choose **Show build output**. To see the same error yourself, run `go build -o ./notes-plugin ./pkg` in the plugin folder (the `-o` is needed: the default output name `pkg` is the folder). Omniview finds `go` on its `PATH`, or at **Settings → Developer → Go Path**.
 
 ## `plugin.yaml`
 

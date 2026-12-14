@@ -50,7 +50,7 @@ The SDK supplies the process boundary and capability contracts. Your provider tr
 
 ## Working example
 
-[`examples/resource-plugin`](../examples/resource-plugin) is a complete plugin plus a local smoke harness. Its Go entry sits in `pkg/`, which is where Omniview builds a linked plugin from (`go build ./pkg`):
+[`examples/resource-plugin`](../examples/resource-plugin) is a complete plugin plus a local smoke harness. Its Go entry sits in `pkg/`, which is where Omniview builds a linked plugin from (`go build -o <output> ./pkg`; to try it yourself, run `go build -o ./notes-plugin ./pkg` in the plugin folder):
 
 ```text
 examples/resource-plugin/
