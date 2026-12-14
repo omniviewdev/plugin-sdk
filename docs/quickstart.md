@@ -8,7 +8,7 @@ To change the window's colors without writing plugin code, use the [theme quicks
 
 ## Goal
 
-Run a plugin provider that reads an immutable JSON note. Then build its real host-facing entrypoint.
+Run a plugin provider that reads an immutable JSON note. Then build its real host-facing entrypoint and link the plugin into Omniview.
 
 You will:
 
@@ -16,6 +16,7 @@ You will:
 2. Read `note/welcome` with a catalog revision pin.
 3. Preserve an integer larger than JavaScript's exact integer range.
 4. Build a binary that registers the provider and serves the SDK transport.
+5. Link the plugin folder into Omniview and check that it is Dev-linked, provides Resources, and shows Build: Ready.
 
 This example has no cloud service, Kubernetes dependency, client lifecycle, enumeration, writes, or watch stream. `native` means this provider's JSON representation.
 
@@ -78,6 +79,7 @@ does not mean work stopped. See [streaming actions and receipts](resource-v2-api
 - A checkout of this repository.
 - Go 1.27 or newer, matching [go.mod](../go.mod).
 - A terminal at the repository root. Go may download dependencies on the first run.
+- For the last step only: the Omniview desktop app.
 
 No running Omniview host or installed manifest is needed for the smoke path.
 
@@ -86,10 +88,10 @@ No running Omniview host or installed manifest is needed for the smoke path.
 From the repository root:
 
 ```sh
-GOWORK=off GOFLAGS= go run ./examples/resource-plugin --smoke
+GOWORK=off GOFLAGS= go run ./examples/resource-plugin/pkg --smoke
 ```
 
-Expected output:
+The plugin's Go entry is the `pkg` folder because Omniview builds a linked plugin with `go build -o <output> ./pkg`. Expected output:
 
 ```text
 catalog: provider=notes type=note representation=native get=true
@@ -107,19 +109,22 @@ Repository tree:
 
 ```text
 examples/resource-plugin/
-├── main.go             # Plugin registration and smoke harness
-├── provider.go         # Catalog and Get callbacks
-├── plugin.yaml         # Host-readable plugin metadata
-└── data/
-    └── welcome.json    # Immutable resource body
+├── plugin.yaml             # Host-readable plugin metadata
+└── pkg/
+    ├── main.go             # Plugin registration and smoke harness
+    ├── provider.go         # Catalog and Get callbacks
+    └── data/
+        └── welcome.json    # Immutable resource body
 ```
 
 | File | Read it for |
 | --- | --- |
-| [main.go](../examples/resource-plugin/main.go) | Process entrypoint, error handling, `Close`, and pinned smoke request |
-| [provider.go](../examples/resource-plugin/provider.go) | Lifecycle-free controller, scoped capability, embedded file read |
+| [pkg/main.go](../examples/resource-plugin/pkg/main.go) | Process entrypoint, error handling, `Close`, and pinned smoke request |
+| [pkg/provider.go](../examples/resource-plugin/pkg/provider.go) | Lifecycle-free controller, scoped capability, embedded file read |
 | [plugin.yaml](../examples/resource-plugin/plugin.yaml) | Plugin ID `notes`, resource capability, SDK protocol metadata |
-| [welcome.json](../examples/resource-plugin/data/welcome.json) | JSON strings, integer, boolean, list, and null |
+| [pkg/data/welcome.json](../examples/resource-plugin/pkg/data/welcome.json) | JSON strings, integer, boolean, list, and null |
+
+[Plugin layout and entry](plugins/layout.md) explains why the Go entry sits in `pkg/` and what else a plugin folder holds.
 
 ```mermaid
 sequenceDiagram
@@ -142,7 +147,7 @@ sequenceDiagram
 
 ## 3. Understand catalog and dispatch
 
-`provider.go` — contextual excerpt from [`newProvider`](../examples/resource-plugin/provider.go):
+`pkg/provider.go` — contextual excerpt from [`newProvider`](../examples/resource-plugin/pkg/provider.go):
 
 ```go
 func newProvider() (*resourcev2.Controller[struct{}], error) {
@@ -160,7 +165,7 @@ func newProvider() (*resourcev2.Controller[struct{}], error) {
 
 The private constants are `pluginID = "notes"`, `resourceTypeID = "note"`, and `representationID = "native"`.
 
-`provider.go` — contextual excerpt from [`catalog`](../examples/resource-plugin/provider.go):
+`pkg/provider.go` — contextual excerpt from [`catalog`](../examples/resource-plugin/pkg/provider.go):
 
 ```go
 Capabilities: []resourcev2.Capability{{
@@ -175,7 +180,7 @@ The controller manages catalog epochs. The smoke harness pins the returned revis
 
 ## 4. Follow the read
 
-`provider.go` — contextual excerpt from [`getNote`](../examples/resource-plugin/provider.go):
+`pkg/provider.go` — contextual excerpt from [`getNote`](../examples/resource-plugin/pkg/provider.go):
 
 ```go
 body, err := resourcev2.JSONToValue(data)
@@ -186,7 +191,7 @@ if err != nil {
 }
 ```
 
-`getNote` accepts only the fixed `welcome` ID, then reads `data/welcome.json` with `fs.ReadFile`. It never turns arbitrary IDs into filesystem paths.
+`getNote` accepts only the fixed `welcome` ID, then reads `pkg/data/welcome.json` (embedded as `data/welcome.json`) with `fs.ReadFile`. It never turns arbitrary IDs into filesystem paths.
 
 `JSONToValue` preserves supported scalar intent. Decoding through `map[string]any` first would turn numbers into `float64`. Native JSON strings stay strings, including timestamp-looking text.
 
@@ -199,13 +204,13 @@ The callback checks cancellation before work, after the file read, and after con
 From the repository root:
 
 ```sh
-GOWORK=off GOFLAGS= go build -o ./examples/resource-plugin/notes-plugin ./examples/resource-plugin
+GOWORK=off GOFLAGS= go build -o ./examples/resource-plugin/notes-plugin ./examples/resource-plugin/pkg
 ./examples/resource-plugin/notes-plugin --smoke
 ```
 
 Checkpoint: the built binary prints the same three smoke lines.
 
-`main.go` — contextual excerpt from [`run`](../examples/resource-plugin/main.go):
+`pkg/main.go` — contextual excerpt from [`run`](../examples/resource-plugin/pkg/main.go):
 
 ```go
 plugin := sdk.NewPlugin(sdk.PluginOpts{ID: pluginID})
@@ -217,7 +222,7 @@ Without `--smoke`, this is a host-launched plugin process, not a standalone HTTP
 
 ### Installation and launch boundary
 
-The SDK does not supply a host installer or UI launcher in this repository. Use your host's plugin installation and launch workflow; the build command alone does not install the plugin.
+The SDK does not supply a host installer or UI launcher in this repository. Use your host's plugin installation and launch workflow; the build command alone does not install the plugin. Step 6 links the folder into Omniview, which does the following for you.
 
 Before launching the default entrypoint, the host must:
 
@@ -235,8 +240,26 @@ resource RPC wire version `4`. If you add tools, their separate contract is `3`.
 Rebuild against a matching host; a successful SDK handshake does not establish
 resource or tools compatibility.
 
+## 6. Link the example into Omniview
+
+Linking points Omniview at the plugin's source folder. Omniview builds the folder itself, installs the manifest, starts the process, and rebuilds when you save a `.go` file under `pkg/`. This is why the entry is `pkg/main.go`: Omniview runs `go build -o <its own output> ./pkg` in the linked folder, and a folder without `pkg/` is refused before the first build.
+
+Linking is a step a person takes in the app, because Omniview builds and runs code from the folder and asks you to confirm. You need the Omniview desktop app, and `go` on its `PATH` (or set in **Settings → Developer → Go Path**).
+
+1. Open the **Plugins** page.
+2. Choose **Add a plugin** (the `+` beside the refresh button), then **Link a development folder…**. Only the desktop app's own window offers it.
+3. Pick `examples/resource-plugin` in your checkout: the folder that holds `plugin.yaml` and `pkg/`, not `pkg/` itself.
+4. Confirm **Link Embedded Notes?** with **Link folder**. The plugin ID `notes` must not be installed already.
+
+Checkpoint: the **Installed** list shows **Embedded Notes** with a **Dev-linked** chip. Its **Details** card gives the source as "Linked from a source folder" and says it provides **Resources**. Its **Development** card shows **Build: Ready**, with **Rebuild** and **Show build output** beside it. A failed build shows **Build: Failed**, and the output holds the compiler's error.
+
+The quickstart ends here, and the notes are not visible in the app: Omniview draws only the pages a plugin contributes, and this example is a Go provider with no UI, so no window lists `note/welcome`. What you can verify in the app is the checkpoint above (**Dev-linked**, **Resources**, **Build: Ready**); you read the record itself in the smoke run of step 1.
+
+A development build of Omniview offers the same link from a terminal (`omniview-dev plugin dev link --path <folder> --workspace <workspace> --wait`); see the [development CLI guide](https://github.com/omniviewdev/omniview/blob/main/docs/development-cli.md).
+
 ## Next
 
+- [Plugin layout and entry](plugins/layout.md): the folder, `plugin.yaml` and the rules the host applies to both.
 - [Resource tasks](resources.md): add operations and representations deliberately.
 - [Connections](connections.md): introduce a real client lifecycle when your provider needs one.
 - [Resource v2 API lookup](resource-v2-api.md): find request types and callback contracts.

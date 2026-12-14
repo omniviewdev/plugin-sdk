@@ -2,7 +2,7 @@
 
 ## 2026-11-10 targeted-schema cutover
 
-Current source fixtures now advertise only body formats, resolve schemas by explicit target, and serve exact held demanded references. Source fences retain selected operational contracts and native generation epochs. Retired schema/global-revision coupling tests were replaced with consumer-boundary safety cases. Resource RPC wire is `3`; utility wire remains independently `2`. No build/test/formatter ran in this implementation slice. Dated passing receipts below describe their original cohorts, not verification of this cutover.
+Current source fixtures now advertise only body formats, resolve schemas by explicit target, and serve exact held demanded references. Source fences retain selected operational contracts and native generation epochs. Retired schema/global-revision coupling tests were replaced with consumer-boundary safety cases. Resource RPC wire was `3` at this cutover and is `4` now (see the [wire table](capabilities.md#wire-and-contract-versions)); utility wire remains independently `2`. No build/test/formatter ran in this implementation slice. Dated passing receipts below describe their original cohorts, not verification of this cutover.
 
 ## P45 canonical boundary
 

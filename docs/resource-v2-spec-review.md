@@ -2,7 +2,7 @@
 
 Status at review: **SDK direction accepted by the user; MCP alignment implementation authorized**. The earlier direction-review hold was superseded. The candidate choices and dated receipts below record the contract and evidence at that review, not approval of a later release.
 
-For the SDK v0.40.0 contract, use the [resource API reference](resource-v2-api.md) and [custom tools guide](tools.md). They supersede this review's resource wire `3`, custom tools contract `2`, and separate schema profiles.
+For the current SDK contract, use the [resource API reference](resource-v2-api.md) and [custom tools guide](tools.md). They supersede this review's resource wire `3`, custom tools contract `2`, and separate schema profiles.
 
 ## Conclusion
 
@@ -23,7 +23,7 @@ The code-review follow-up keeps transport framing internal, reduces unused adapt
 | Optional action discovery | Nil means unknown metadata; nonnil empty means explicitly no advertised actions. Route/type discovery cannot express conflicting scope-specific descriptors: ambiguous IDs are omitted and cannot be remotely dispatched through catalog-driven consumers. Direct scoped controller dispatch remains available. |
 | Native lifetime fences | Existing configured-generation leases and retained observations fence cancellation/retirement and late results. These are not native rollback or automatic write-retry guarantees. |
 | Resource logs | The existing logs engine accepts an optional UUID correlation ID, not an idempotency or authority token. Acceptance is not readiness. Accepted producers outlive creation RPC cancellation and retain the native-generation lease until actual drain; close/retirement/shutdown cancels and fences output. Lost-response owners close their chosen ID. |
-| Schema ownership cutover | Resource wire `3` uses schema-independent `{ID, Revision}` formats and support-only catalogs. Optional targeted `SchemaResolver` replaces bulk editor lists. Selected source contracts and original native epochs replace global-revision lifetime coupling. The [P07/C04 revision](resource-v2-contracts.md#p07c04-schema-ownership-cutover) preserves authorization, privacy, raw-wire, continuity, and bounds. |
+| Schema ownership cutover | Resource wire `3` introduced schema-independent `{ID, Revision}` formats and support-only catalogs, which wire `4` keeps. Optional targeted `SchemaResolver` replaces bulk editor lists. Selected source contracts and original native epochs replace global-revision lifetime coupling. The [P07/C04 revision](resource-v2-contracts.md#p07c04-schema-ownership-cutover) preserves authorization, privacy, raw-wire, continuity, and bounds. |
 
 These are implementation choices within the accepted direction. Resource
 ancillary `Schema` remains an honestly restricted object-root subset, distinct

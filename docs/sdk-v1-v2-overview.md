@@ -33,7 +33,7 @@ sdk.RegisterResourcePlugin(plugin, provider)
 plugin.Serve()
 ```
 
-This contextual excerpt is from the complete [example entrypoint](../examples/resource-plugin/main.go). `pluginID` is `"notes"` and `provider` comes from its `newProvider` constructor. Do not register a separate plugin capability for each resource type.
+This contextual excerpt is from the complete [example entrypoint](../examples/resource-plugin/pkg/main.go). `pluginID` is `"notes"` and `provider` comes from its `newProvider` constructor. Do not register a separate plugin capability for each resource type.
 
 **Try first:** [run the read-only example](quickstart.md) before connecting your existing native client.
 
@@ -48,7 +48,7 @@ Capabilities: []resourcev2.Capability{{
 }},
 ```
 
-This excerpt matches [the example catalog](../examples/resource-plugin/provider.go). Add scopes and representations for your real backend, then register the matching callback.
+This excerpt matches [the example catalog](../examples/resource-plugin/pkg/provider.go). Add scopes and representations for your real backend, then register the matching callback.
 
 Create, mutation-update, and delete need separate declarations. `OperationSourceUpdates` declares source continuity; it is not the capability for a write.
 

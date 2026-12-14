@@ -260,7 +260,7 @@ func (s *PluginServer) StartResourcePortForwardSession(
 		return nil, resourceplugin.ResourceRPCError(err)
 	}
 	out := &networkerpb.ResourcePortForwardSessionResponse{
-		ResourceWireVersion: resourceWireVersion,
+		ResourceWireVersion: ResourceWireVersion,
 		Session:             wire,
 	}
 	if err = validateFrame(out); err != nil {
