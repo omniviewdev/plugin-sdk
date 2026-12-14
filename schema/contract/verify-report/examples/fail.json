@@ -1,0 +1,33 @@
+{
+  "format": "omniview.verify-report/v1",
+  "subject": { "id": "kubernetes", "version": "0.21.2" },
+  "target": { "owner": "host", "version": "0.37.0", "commit": "4e7ded5" },
+  "tier": 1,
+  "verdict": "fail",
+  "findings": [
+    {
+      "stage": "contract",
+      "rule": "K002",
+      "severity": "error",
+      "surface": "sdk/resource@4",
+      "message": "Built for sdk/resource@3; this Omniview has @4. See docs/contract/MIGRATING.md.",
+      "hint": "Rebuild the plugin against the current plugin SDK."
+    },
+    {
+      "stage": "contract",
+      "rule": "K003",
+      "severity": "error",
+      "surface": "host/kit@0",
+      "item": "export:StatValue",
+      "message": "Needs host/kit@0 revision 4; this Omniview has 3. Update Omniview."
+    },
+    {
+      "stage": "data-files",
+      "rule": "K010",
+      "severity": "error",
+      "file": "placements.v1.json",
+      "line": 12,
+      "message": "placements.v1.json: /placements/0/slot is not a known slot."
+    }
+  ]
+}

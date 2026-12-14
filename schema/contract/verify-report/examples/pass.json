@@ -1,0 +1,8 @@
+{
+  "format": "omniview.verify-report/v1",
+  "subject": { "id": "vault", "version": "0.1.0" },
+  "target": { "owner": "host", "version": "0.37.0", "commit": "4e7ded5" },
+  "tier": 1,
+  "verdict": "pass",
+  "findings": []
+}
