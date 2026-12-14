@@ -49,6 +49,35 @@ func TestExamplesValidate(t *testing.T) {
 	}
 }
 
+// object, list, text and whole narrow a decoded JSON value, failing the test on a mismatch.
+func object(t *testing.T, value any) map[string]any {
+	t.Helper()
+	result, ok := value.(map[string]any)
+	require.True(t, ok, "not an object: %v", value)
+	return result
+}
+
+func list(t *testing.T, value any) []any {
+	t.Helper()
+	result, ok := value.([]any)
+	require.True(t, ok, "not an array: %v", value)
+	return result
+}
+
+func text(t *testing.T, value any) string {
+	t.Helper()
+	result, ok := value.(string)
+	require.True(t, ok, "not a string: %v", value)
+	return result
+}
+
+func whole(t *testing.T, value any) int {
+	t.Helper()
+	result, ok := value.(float64)
+	require.True(t, ok, "not a number: %v", value)
+	return int(result)
+}
+
 // TestFactsRequiredMatchesIndex checks the rule the facts schema describes:
 // required is the highest since over the listed items. Every surface the
 // index examples define must also contain each listed item at a revision the
@@ -61,14 +90,14 @@ func TestFactsRequiredMatchesIndex(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, indexes)
 	for _, path := range indexes {
-		for _, s := range load(t, path)["surfaces"].([]any) {
-			surface := s.(map[string]any)
-			id := surface["id"].(string)
-			revision[id] = int(surface["revision"].(float64))
+		for _, s := range list(t, load(t, path)["surfaces"]) {
+			surface := object(t, s)
+			id := text(t, surface["id"])
+			revision[id] = whole(t, surface["revision"])
 			since[id] = map[string]int{}
-			for _, i := range surface["items"].([]any) {
-				item := i.(map[string]any)
-				since[id][item["key"].(string)] = int(item["since"].(float64))
+			for _, i := range list(t, surface["items"]) {
+				item := object(t, i)
+				since[id][text(t, item["key"])] = whole(t, item["since"])
 			}
 		}
 	}
@@ -77,21 +106,21 @@ func TestFactsRequiredMatchesIndex(t *testing.T) {
 	require.NotEmpty(t, examples)
 	checked := 0
 	for _, path := range examples {
-		for _, u := range load(t, path)["uses"].([]any) {
-			use := u.(map[string]any)
-			id := use["surface"].(string)
-			known, ok := since[id]
-			if !ok {
+		for _, u := range list(t, load(t, path)["uses"]) {
+			use := object(t, u)
+			id := text(t, use["surface"])
+			known, listed := since[id]
+			if !listed {
 				continue
 			}
 			highest := 0
-			for _, k := range use["items"].([]any) {
-				key := k.(string)
-				s, ok := known[key]
-				require.True(t, ok, "%s: %s is not an item of %s in the index examples", path, key, id)
-				highest = max(highest, s)
+			for _, k := range list(t, use["items"]) {
+				key := text(t, k)
+				introduced, found := known[key]
+				require.True(t, found, "%s: %s is not an item of %s in the index examples", path, key, id)
+				highest = max(highest, introduced)
 			}
-			require.Equal(t, highest, int(use["required"].(float64)), "%s: required for %s", path, id)
+			require.Equal(t, highest, whole(t, use["required"]), "%s: required for %s", path, id)
 			require.LessOrEqual(t, highest, revision[id], "%s: %s is above the index revision", path, id)
 			checked++
 		}
@@ -100,16 +129,27 @@ func TestFactsRequiredMatchesIndex(t *testing.T) {
 }
 
 func TestSchemasAccept(t *testing.T) {
+	const (
+		sdkIndex = "index/examples/sdk.json"
+		hostIdx  = "index/examples/host.json"
+		facts    = "facts/examples/backend-and-ui.json"
+	)
 	cases := []struct {
 		name    string
 		example string
-		mutate  func(map[string]any)
+		mutate  func(*testing.T, map[string]any)
 	}{
-		{"index: committed build without commit", "index/examples/sdk.json", func(d map[string]any) { delete(d["build"].(map[string]any), "commit") }},
-		{"index: combined kinds", "index/examples/host.json", func(d map[string]any) { first(d, "surfaces")["kind"] = []any{"proto", "traits", "frame"} }},
-		{"facts: development SDK build", "facts/examples/backend-and-ui.json", func(d map[string]any) { d["built"].(map[string]any)["sdk"] = "(devel)" }},
-		{"facts: pseudo-version SDK build", "facts/examples/backend-and-ui.json", func(d map[string]any) {
-			d["built"].(map[string]any)["sdk"] = "v0.44.1-0.20261201000000-220cc97abcde"
+		{"index: committed build without commit", sdkIndex, func(t *testing.T, d map[string]any) {
+			delete(object(t, d["build"]), "commit")
+		}},
+		{"index: combined kinds", hostIdx, func(_ *testing.T, d map[string]any) {
+			first(d, "surfaces")["kind"] = []any{"proto", "traits", "frame"}
+		}},
+		{"facts: development SDK build", facts, func(t *testing.T, d map[string]any) {
+			object(t, d["built"])["sdk"] = "(devel)"
+		}},
+		{"facts: pseudo-version SDK build", facts, func(t *testing.T, d map[string]any) {
+			object(t, d["built"])["sdk"] = "v0.44.1-0.20261201000000-220cc97abcde"
 		}},
 	}
 	schemas := map[string]*jsonschema.Schema{}
@@ -122,7 +162,7 @@ func TestSchemasAccept(t *testing.T) {
 				schemas[format] = schema
 			}
 			document := load(t, c.example)
-			c.mutate(document)
+			c.mutate(t, document)
 			require.NoError(t, schema.Validate(document))
 		})
 	}
@@ -131,6 +171,17 @@ func TestSchemasAccept(t *testing.T) {
 // first returns the first element of the array stored under key.
 func first(document map[string]any, key string) map[string]any {
 	return document[key].([]any)[0].(map[string]any)
+}
+
+// member returns the object stored under key, or the object at index path[0] of the array stored under key.
+func member(document map[string]any, key string, path ...int) map[string]any {
+	if len(path) == 0 {
+		result, _ := document[key].(map[string]any)
+		return result
+	}
+	elements, _ := document[key].([]any)
+	result, _ := elements[path[0]].(map[string]any)
+	return result
 }
 
 func TestSchemasRefuse(t *testing.T) {
@@ -146,13 +197,27 @@ func TestSchemasRefuse(t *testing.T) {
 		}},
 		{"index: negative revision", "index/examples/host.json", func(d map[string]any) { first(d, "surfaces")["revision"] = -1 }},
 		{"index: unknown direction", "index/examples/host.json", func(d map[string]any) { first(d, "surfaces")["direction"] = "sideways" }},
-		{"index: malformed build commit", "index/examples/sdk.json", func(d map[string]any) { d["build"].(map[string]any)["commit"] = "HEAD" }},
-		{"index: kind as a string", "index/examples/host.json", func(d map[string]any) { first(d, "surfaces")["kind"] = "ts" }},
-		{"index: empty kind list", "index/examples/host.json", func(d map[string]any) { first(d, "surfaces")["kind"] = []any{} }},
-		{"index: duplicate kind", "index/examples/host.json", func(d map[string]any) { first(d, "surfaces")["kind"] = []any{"ts", "ts"} }},
-		{"index: unknown kind", "index/examples/host.json", func(d map[string]any) { first(d, "surfaces")["kind"] = []any{"ts", "graphql"} }},
-		{"facts: sdk not a version", "facts/examples/backend-and-ui.json", func(d map[string]any) { d["built"].(map[string]any)["sdk"] = "latest" }},
-		{"facts: malformed access digest", "facts/examples/backend-and-ui.json", func(d map[string]any) { d["uses"].([]any)[2].(map[string]any)["digest"] = "sha256:abc" }},
+		{"index: malformed build commit", "index/examples/sdk.json", func(d map[string]any) {
+			member(d, "build")["commit"] = "HEAD"
+		}},
+		{"index: kind as a string", "index/examples/host.json", func(d map[string]any) {
+			first(d, "surfaces")["kind"] = "ts"
+		}},
+		{"index: empty kind list", "index/examples/host.json", func(d map[string]any) {
+			first(d, "surfaces")["kind"] = []any{}
+		}},
+		{"index: duplicate kind", "index/examples/host.json", func(d map[string]any) {
+			first(d, "surfaces")["kind"] = []any{"ts", "ts"}
+		}},
+		{"index: unknown kind", "index/examples/host.json", func(d map[string]any) {
+			first(d, "surfaces")["kind"] = []any{"ts", "graphql"}
+		}},
+		{"facts: sdk not a version", "facts/examples/backend-and-ui.json", func(d map[string]any) {
+			member(d, "built")["sdk"] = "latest"
+		}},
+		{"facts: malformed access digest", "facts/examples/backend-and-ui.json", func(d map[string]any) {
+			member(d, "uses", 2)["digest"] = "sha256:abc"
+		}},
 		{"facts: other format", "facts/examples/backend-and-ui.json", func(d map[string]any) { d["format"] = "omniview.plugin-facts/v2" }},
 		{"facts: uses entry without required", "facts/examples/backend-and-ui.json", func(d map[string]any) { delete(first(d, "uses"), "required") }},
 		{"facts: unknown field", "facts/examples/backend-and-ui.json", func(d map[string]any) { d["minIdeVersion"] = "0.30.0" }},
@@ -163,6 +228,12 @@ func TestSchemasRefuse(t *testing.T) {
 		{"report: unknown verdict", "verify-report/examples/fail.json", func(d map[string]any) { d["verdict"] = "incompatible" }},
 		{"report: tier out of range", "verify-report/examples/fail.json", func(d map[string]any) { d["tier"] = 4 }},
 		{"report: rule id", "verify-report/examples/fail.json", func(d map[string]any) { first(d, "findings")["rule"] = "surface-missing" }},
+		{"report: pass with an error finding", "verify-report/examples/fail.json", func(d map[string]any) {
+			d["verdict"] = "pass"
+		}},
+		{"report: unverified with an error finding", "verify-report/examples/fail.json", func(d map[string]any) {
+			d["verdict"] = "unverified"
+		}},
 		{"report: finding without message", "verify-report/examples/fail.json", func(d map[string]any) { delete(first(d, "findings"), "message") }},
 	}
 	schemas := map[string]*jsonschema.Schema{}

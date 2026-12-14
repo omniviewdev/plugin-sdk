@@ -40,6 +40,15 @@
     },
     "findings": { "type": "array", "items": { "$ref": "#/$defs/finding" } }
   },
+  "if": {
+    "required": ["findings"],
+    "properties": {
+      "findings": {
+        "contains": { "required": ["severity"], "properties": { "severity": { "const": "error" } } }
+      }
+    }
+  },
+  "then": { "properties": { "verdict": { "const": "fail" } } },
   "$defs": {
     "finding": {
       "type": "object",
