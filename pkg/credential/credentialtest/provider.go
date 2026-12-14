@@ -141,6 +141,14 @@ type providerWork struct {
 	renewable bool
 	withdrawn bool
 
+	// What the issuer returned to name the lease by on Revoke and Observe, when the mount negotiated
+	// credential.revocation-handle.v1 and the issuer declares revocation; nil otherwise. Kept beside the
+	// private state, as a host which needs both for the live lease would, never in its place.
+	revocation []byte
+	// The issuer stated, with the lease, that nothing can end it early: it has no revocation handle and a host
+	// does not call it to revoke. False unless the mount negotiated credential.revocation-handle.v1.
+	unrevocable bool
+
 	pending        IssuerResult
 	ticket         []byte
 	answer         []byte
@@ -273,6 +281,7 @@ func (w *providerWork) wipe() {
 	w.clearPending()
 	clear(w.handle)
 	clear(w.private)
+	clear(w.revocation)
 	for _, pin := range w.inputs {
 		clear(pin.handle) // Our own copy; never the caller's script.
 	}
@@ -480,6 +489,37 @@ func (h *Harness) Audience(result IssuerResult) []credential.Claim {
 	return slices.Clone(w.audience)
 }
 
+// RevocationHandle returns the revocation handle the issuer returned for the active lease the receipt
+// addresses, as the SDK delivered it to the host: what a host keeps to revoke the lease later, and what
+// Revoke and Observe send the issuer in place of its private state. It is nil for an issuer which
+// declares no revocation, for a lease the issuer stated unrevocable, for a stale receipt and unless the
+// mount offered credential.revocation-handle.v1 (see WithFeatures: the SDK omits the handle toward a
+// host which did not, whatever the issuer returned). The caller owns the returned bytes and should
+// wipe them.
+func (h *Harness) RevocationHandle(result IssuerResult) []byte {
+	s := &h.provider
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w := s.receipts[result]
+	if w == nil || result != w.active {
+		return nil
+	}
+	return bytes.Clone(w.revocation)
+}
+
+// Unrevocable reports whether the issuer stated, with the active lease the receipt addresses, that nothing
+// can end it early, as the SDK delivered the statement to the host: the lease has no revocation handle,
+// and the host settles it as revocation unknown without calling the issuer. It is false for a stale
+// receipt and unless the mount offered credential.revocation-handle.v1 (see WithFeatures): the SDK
+// omits the statement toward a host which did not.
+func (h *Harness) Unrevocable(result IssuerResult) bool {
+	s := &h.provider
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w := s.receipts[result]
+	return w != nil && result == w.active && w.unrevocable
+}
+
 func checkAttempt(ctx context.Context, a Attempt) error {
 	if err := ctx.Err(); err != nil {
 		return credential.ProviderError(err)
@@ -568,9 +608,23 @@ func (h *Harness) storeLocked(w *providerWork, err error) error {
 	return err
 }
 
+// operation is what the host sends of its lease to Renew: the lease's own handle and revision, and the
+// issuer's private state.
 func (w *providerWork) operation(id string) credential.LeaseOperation {
 	return credential.LeaseOperation{IssuerID: w.issuer.ID, OperationID: id, LeaseHandle: w.handle,
 		Revision: w.active.Revision, IssuerPrivateState: w.private}
+}
+
+// addressed is what the host sends of its lease to Revoke and Observe. Where the mount negotiated
+// credential.revocation-handle.v1 and the issuer declares revocation, the lease is named by the revocation
+// handle the issuer returned and not by its private state, which the scripted host does not send; anywhere
+// else it is named by the private state, as it always was.
+func (h *Harness) addressed(w *providerWork, id string) credential.LeaseOperation {
+	op := w.operation(id)
+	if h.handles && (w.issuer.Revocation == credential.Explicit || w.issuer.Revocation == credential.Verified) {
+		op.IssuerPrivateState, op.RevocationHandle = nil, w.revocation
+	}
+	return op
 }
 
 // Reauthorize at admission and at publication, including after a reentrant
@@ -780,6 +834,7 @@ func (h *Harness) settleIssuerReplyLocked(
 			return w.active, nil
 		}
 		clear(v.IssuerPrivateState)
+		clear(v.RevocationHandle)
 	default:
 		if err == nil {
 			err = errProviderAttempt
@@ -807,7 +862,9 @@ func (h *Harness) acceptIssuerLeaseLocked(
 		return credential.ErrLeaseExpired
 	}
 	clear(w.private)
+	clear(w.revocation)
 	w.private, w.renewable = v.IssuerPrivateState, v.Renewable
+	w.revocation, w.unrevocable = v.RevocationHandle, v.Unrevocable
 	w.active = IssuerResult{Status: credential.StatusActive, Revision: w.active.Revision + 1, seal: new(atomic.Bool)}
 	w.keepAncestry(inputs)
 	w.candidate, w.target, w.parameters, w.audience = "", nil, nil, slices.Clone(v.Target)
@@ -835,13 +892,21 @@ func (w *providerWork) project(
 // Revoke stops local delivery of this handle and its dependants before
 // contacting the issuer, even if it has no remote kill switch. It abandons
 // pending renewal. An uncertain result is not confirmation; a verified issuer
-// retains its private state until Observe confirms revocation.
+// retains its private state until Observe confirms revocation. The issuer is
+// sent the lease as the host the mount stands for sends it: with the revocation
+// handle and no private state where the mount offered
+// credential.revocation-handle.v1 (see WithFeatures), with the private state and
+// no handle otherwise. A lease the issuer stated unrevocable has no handle to
+// call it by: it is withdrawn locally and settled as unknown without calling the
+// issuer, as a host settles it.
 func (h *Harness) Revoke(ctx context.Context, result IssuerResult) (credential.Observation, error) {
 	return h.observeIssuer(ctx, result, true)
 }
 
 // Observe queries the issuer, not a cached status. A confirmed revocation
-// retires the receipt and clears its host-owned handle and private state.
+// retires the receipt and clears its host-owned handle and private state. It
+// names the lease as Revoke does; a lease the issuer stated unrevocable is
+// answered unknown without calling the issuer.
 func (h *Harness) Observe(ctx context.Context, result IssuerResult) (credential.Observation, error) {
 	return h.observeIssuer(ctx, result, false)
 }
@@ -872,8 +937,20 @@ func (h *Harness) observeIssuer(ctx context.Context, result IssuerResult, revoke
 		w.clearPending()
 		h.withdrawIssuerHandle(w.handle)
 	}
+	if w.unrevocable {
+		// The issuer stated that nothing can end this lease, so there is no handle to name it by and a
+		// host does not call it. Revoke has withdrawn it locally above, which retires the receipt.
+		obs := credential.Observation{Outcome: credential.ObservationUnknown, ObservedAt: h.Now()}
+		if revoke {
+			w.wipe()
+		}
+		if err = h.store(w, nil); err != nil {
+			return credential.Observation{}, err
+		}
+		return obs, nil
+	}
 	// The interceptor records this only if it passes client-side admission and reaches the wire.
-	obs, err := rpc(ctx, w.operation(h.fresh("attempt")))
+	obs, err := rpc(ctx, h.addressed(w, h.fresh("attempt")))
 	confirmed := err == nil && obs.Outcome == credential.ObservationRevoked
 	if !revoke && confirmed {
 		h.withdrawIssuerHandle(w.handle)

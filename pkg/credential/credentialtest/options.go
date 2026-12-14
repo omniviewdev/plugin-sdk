@@ -16,23 +16,64 @@ type mountConfig struct {
 	clock      *timeutil.FakeClock
 	start      time.Time
 	startSet   bool
+	with       []protocol.Feature
+	withSet    bool
 	without    []protocol.Feature
 	withoutSet bool
 	err        string // The first problem found. Fixed text, never caller data.
 }
 
-// extensionFeatures are the features which refine a role: a Mount offers all of them unless
-// WithoutFeatures withholds some, so the plugin is judged against a current host by default.
+// extensionFeatures are the features which refine a role. A Mount offers each of them, so the plugin is
+// judged against a current host, unless WithoutFeatures withholds it or it is opt-in (see isOptIn).
 var extensionFeatures = [...]protocol.Feature{protocol.FeatureTarget, protocol.FeatureAudience,
 	protocol.FeatureParameters, protocol.FeatureLeaseInputs, protocol.FeatureAWSCredentials,
-	protocol.FeaturePresentation}
+	protocol.FeaturePresentation, protocol.FeatureRevocationHandle}
+
+// isOptIn reports whether a Mount offers an extension only when WithFeatures names it, because no released
+// host offers it yet: a plugin is judged against the hosts it meets in the field unless a test asks for the host
+// which is coming. The revocation handle changes what an issuer's own Revoke receives, which the SDK cannot hide
+// from a plugin's tests, so a test chooses the host and does not inherit one.
+func isOptIn(f protocol.Feature) bool { return f == protocol.FeatureRevocationHandle }
+
+// WithFeatures mounts the scripted host as one which offers the named extensions which a Mount does not
+// offer by default. There is one, credential.revocation-handle.v1. No released host offers it yet, so a
+// Mount is the host a plugin meets in the field, which sends Revoke and Observe the issuer's private
+// state, and a test names the feature to be the host which is coming, which sends the revocation handle
+// instead and no state. An issuer reads its lease from one or the other, and the SDK cannot hide that
+// difference from the issuer's own code: test a plugin which declares revocation on both hosts. Name
+// extensions only: a role or an unknown feature fails the test at Mount, as does naming a feature which
+// WithoutFeatures names too. Naming one which a Mount offers by default changes nothing. Supply it at
+// most once.
+func WithFeatures(features ...protocol.Feature) Option {
+	return Option{apply: func(c *mountConfig) {
+		if c.withSet {
+			c.fail("credentialtest: WithFeatures was supplied more than once")
+			return
+		}
+		c.withSet = true
+		for _, f := range features {
+			switch {
+			case !slices.Contains(extensionFeatures[:], f):
+				c.fail("credentialtest: WithFeatures names a feature which is not an extension")
+				return
+			case slices.Contains(c.without, f):
+				c.fail("credentialtest: WithFeatures and WithoutFeatures name the same feature")
+				return
+			}
+		}
+		c.with = slices.Clone(features)
+	}}
+}
 
 // WithoutFeatures mounts the scripted host as one which predates the named extensions: it does not
 // offer them, so the pair does not negotiate them, the plugin sends nothing they add and a plugin whose
 // declarations need one fails Mount. Name extensions only (target, audience, parameters, lease-inputs,
-// aws-credentials, presentation): a role or an unknown feature fails the test at Mount. Name all six to
-// mount a host which offers none of them. A plugin which declares presentation still mounts without that
-// feature, described to the host without it (see Harness.Declarations). Supply it at most once.
+// aws-credentials, presentation, revocation-handle): a role or an unknown feature fails the test at
+// Mount. Name the first six to mount a host which offers none of the extensions a Mount offers by
+// default. A Mount does not offer revocation-handle by default (see WithFeatures), so naming it changes
+// nothing but says, in the test, that this is the host which predates it; naming it in WithFeatures as
+// well fails the test. A plugin which declares presentation still mounts without that feature, described
+// to the host without it (see Harness.Declarations). Supply it at most once.
 func WithoutFeatures(features ...protocol.Feature) Option {
 	return Option{apply: func(c *mountConfig) {
 		if c.withoutSet {
@@ -41,13 +82,33 @@ func WithoutFeatures(features ...protocol.Feature) Option {
 		}
 		c.withoutSet = true
 		for _, f := range features {
-			if !slices.Contains(extensionFeatures[:], f) {
+			switch {
+			case !slices.Contains(extensionFeatures[:], f):
 				c.fail("credentialtest: WithoutFeatures names a feature which is not an extension")
+				return
+			case slices.Contains(c.with, f):
+				c.fail("credentialtest: WithFeatures and WithoutFeatures name the same feature")
 				return
 			}
 		}
 		c.without = slices.Clone(features)
 	}}
+}
+
+// offered lists the extensions this mount offers the plugin: every one but those WithoutFeatures withholds
+// and the opt-in ones which WithFeatures does not name. The two options name no feature in common.
+func (c *mountConfig) offered() []protocol.Feature {
+	var out []protocol.Feature
+	for _, f := range extensionFeatures {
+		if isOptIn(f) {
+			if slices.Contains(c.with, f) {
+				out = append(out, f)
+			}
+		} else if !slices.Contains(c.without, f) {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 func (c *mountConfig) fail(msg string) {

@@ -125,7 +125,8 @@ func issuedWireAdmission(r *pb.IssueResult) error {
 		shape.Outcome = &pb.IssueResult_Pending{Pending: &pb.Pending{Handle: []byte{0}, RetryAfter: p.GetRetryAfter()}}
 	case r.GetIssued() != nil:
 		i := r.GetIssued()
-		if len(i.GetIssuerPrivateState()) > cw.MaxPrivateStateBytes {
+		if len(i.GetIssuerPrivateState()) > cw.MaxPrivateStateBytes ||
+			len(i.GetRevocationHandle()) > cw.MaxRevocationHandleBytes {
 			return classError(codes.DataLoss)
 		}
 		m, err := materialShape(i.GetMaterial())
@@ -133,9 +134,12 @@ func issuedWireAdmission(r *pb.IssueResult) error {
 			return err
 		}
 		issued := &pb.Issued{Material: m, Expiry: i.GetExpiry(), RenewAfter: i.GetRenewAfter(),
-			Renewable: i.GetRenewable(), MaxTtl: i.GetMaxTtl(), Target: i.GetTarget()}
+			Renewable: i.GetRenewable(), MaxTtl: i.GetMaxTtl(), Target: i.GetTarget(), Unrevocable: i.GetUnrevocable()}
 		if len(i.GetIssuerPrivateState()) != 0 {
 			issued.IssuerPrivateState = []byte{0}
+		}
+		if len(i.GetRevocationHandle()) != 0 {
+			issued.RevocationHandle = []byte{0}
 		}
 		shape.Outcome = &pb.IssueResult_Issued{Issued: issued}
 	default:

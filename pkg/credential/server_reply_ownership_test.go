@@ -165,22 +165,28 @@ func ownershipFixture(
 	}
 	opts := testOpts(clock)
 	issued := Issued(testMaterial(), Static())
-	issued.IssuerPrivateState = []byte("state-" + canary)
+	issued.IssuerPrivateState, issued.RevocationHandle = []byte("state-"+canary), []byte("handle-"+handleCanary)
 	opts.Issuers[0].Issue = func(context.Context, IssueRequest) (IssueResult, error) {
 		invoked.Add(1)
 		return issued, nil
 	}
 	config := brokerConfig{fixtureConfig: fixtureConfig{interceptor: intercept}, stats: observed}
 	f := configuredBrokerFixture(t, clock, opts, config)
-	handshake(t, f.client)
+	agreed, err := f.client.Negotiate(t.Context(), append(testRoles(), protocol.FeatureRevocationHandle))
+	require.NoError(t, err)
+	require.Contains(t, agreed, protocol.FeatureRevocationHandle)
+	_, err = f.client.Declarations(t.Context(), fixtureOwner)
+	require.NoError(t, err)
 	stop, err := f.client.ServeCredentials(t.Context(), rejectCallbacks{})
 	require.NoError(t, err)
 	t.Cleanup(stop)
 	g := f.manager.callbackClient().generation
-	return func(ctx context.Context, opts ...grpc.CallOption) (proto.Message, error) {
+	call := func(ctx context.Context, opts ...grpc.CallOption) (proto.Message, error) {
 		return f.wire.Issue(ctx, &pb.IssueRequest{Version: protocol.Version, IssuerId: fixtureIssuer,
 			OperationId: "ownership", CandidateKey: "candidate"}, opts...)
-	}, [][]byte{issued.Material["token"], issued.IssuerPrivateState}, func() error { g.retire(); return nil }
+	}
+	original := [][]byte{issued.Material["token"], issued.IssuerPrivateState, issued.RevocationHandle}
+	return call, original, func() error { g.retire(); return nil }
 }
 
 // Keep byte aliases, not protobufs or maps that a reset could make look empty.
@@ -188,7 +194,7 @@ func ownershipBytes(out proto.Message) [][]byte {
 	switch r := out.(type) {
 	case *pb.IssueResult:
 		i := r.GetIssued()
-		return [][]byte{i.GetMaterial().GetFields()["token"], i.GetIssuerPrivateState()}
+		return [][]byte{i.GetMaterial().GetFields()["token"], i.GetIssuerPrivateState(), i.GetRevocationHandle()}
 	case *pb.LeaseReply:
 		e := r.GetEnvelope()
 		return [][]byte{r.GetMaterial().GetFields()["token"], e.GetLeaseHandle(), e.GetParentLeases()[0]}
@@ -201,7 +207,7 @@ func replaceOwnershipBytes(out proto.Message, parts [][]byte) {
 	switch r := out.(type) {
 	case *pb.IssueResult:
 		i := r.GetIssued()
-		i.Material.Fields["token"], i.IssuerPrivateState = parts[0], parts[1]
+		i.Material.Fields["token"], i.IssuerPrivateState, i.RevocationHandle = parts[0], parts[1], parts[2]
 	case *pb.LeaseReply:
 		e := r.GetEnvelope()
 		r.Material.Fields["token"], e.LeaseHandle, e.ParentLeases[0] = parts[0], parts[1], parts[2]
@@ -437,7 +443,7 @@ type ownershipEndpoint struct {
 func (e *ownershipEndpoint) exercise(t *testing.T, tc ownershipCase, joined *bool) {
 	t.Helper()
 	p := ownershipProbe{ownershipCase: tc, method: e.method,
-		borrowed: [][]byte{[]byte("cached-" + canary), []byte("sealed-" + canary), []byte("parent-" + canary)}}
+		borrowed: [][]byte{[]byte("cached-" + canary), []byte("sealed-" + canary), []byte("parent-" + handleCanary)}}
 	before := convertList(p.borrowed, bytes.Clone)
 	type exportResult struct {
 		erased bool

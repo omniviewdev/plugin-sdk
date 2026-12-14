@@ -31,6 +31,8 @@ func TestCredentialBudgetValues(t *testing.T) {
 	}{
 		{"frame bytes", credentialwire.MaxFrameBytes, 1_048_576},
 		{"material bytes per field", credentialwire.MaxMaterialBytes, 65_536},
+		{"revocation handle bytes", credentialwire.MaxRevocationHandleBytes, 512},
+		{"shortest secret a revocation handle may not contain", credentialwire.MinSecretLeakBytes, 8},
 		{"material fields", credentialwire.MaxMaterialFields, 32},
 		{"import document bytes", credentialwire.MaxImportBytes, 524_288},
 		{"prompt answer bytes", credentialwire.MaxPromptAnswerBytes, 16_384},

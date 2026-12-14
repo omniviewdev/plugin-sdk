@@ -107,6 +107,14 @@ var ErrInvalidParameters = errors.New("invalid credential issuer parameters")
 // audience is omitted, whatever it holds, and the issuance proceeds.
 var errInvalidAudience = errors.New("invalid credential audience")
 
+// errInvalidRevocationHandle is why Issue or Renew fails, toward a host which negotiated
+// credential.revocation-handle.v1, when an issued lease does not say how it is revoked in the way the peers
+// admit: an issuer which declares revocation returned neither a handle nor IssuedLease.Unrevocable, both, or
+// a handle over 512 bytes, or an issuer which does not returned either. It is not exported for the reason
+// errInvalidAudience is not: the SDK raises it after the issuer returned, and nothing but the DataLoss class
+// crosses to the host. Toward any other host both are omitted, whatever they hold, and the issuance proceeds.
+var errInvalidRevocationHandle = errors.New("invalid credential revocation handle")
+
 // ProviderError discards the native error and all its text and details. It
 // preserves cancellation, deadlines and non-OK gRPC classes. Unclassified
 // provider failures become Internal. Nil remains nil.
@@ -148,7 +156,7 @@ func providerClass(err error) codes.Code {
 	if errors.Is(err, ErrInvalidMaterial) || errors.Is(err, ErrInvalidParameters) {
 		return codes.InvalidArgument
 	}
-	if errors.Is(err, errInvalidAudience) {
+	if errors.Is(err, errInvalidAudience) || errors.Is(err, errInvalidRevocationHandle) {
 		return codes.DataLoss
 	}
 	// Do not invoke err.Error(), including indirectly via status.FromError on

@@ -253,7 +253,7 @@ func (p *PluginClient) exchangeFeatures(
 		protocol.FeatureMaterial, protocol.FeatureTypes, protocol.FeatureIssuers, protocol.FeatureSlots,
 		protocol.FeatureHostCallback, protocol.FeaturePrompt, protocol.FeatureTarget, protocol.FeatureAudience,
 		protocol.FeatureParameters, protocol.FeatureLeaseInputs, protocol.FeatureAWSCredentials,
-		protocol.FeaturePresentation,
+		protocol.FeaturePresentation, protocol.FeatureRevocationHandle,
 	}
 	// Retain the offer sent on this call, not the caller's slice across the RPC.
 	offer := local[:len(supported)]
@@ -500,7 +500,8 @@ func (p *PluginClient) Issue(ctx context.Context, r IssueRequest) (IssueResult, 
 // Renew extends the identified lease revision, not a replacement grant.
 // As with Issue, the host checks remaining TTL on receipt and checks returned
 // material against the schema without native Validate. Success does not
-// authorize continued delivery.
+// authorize continued delivery. Renew takes the issuer's private state and never
+// a revocation handle: the handle of the lease is the one this renewal returns.
 func (p *PluginClient) Renew(ctx context.Context, op LeaseOperation) (IssueResult, error) {
 	m, d, err := p.issuer(op.IssuerID, true)
 	if err != nil {
@@ -509,7 +510,7 @@ func (p *PluginClient) Renew(ctx context.Context, op LeaseOperation) (IssueResul
 	if !d.GetRenews() {
 		return nil, classError(codes.Unimplemented)
 	}
-	if len(op.Inputs) > cw.MaxParentLeases {
+	if len(op.Inputs) > cw.MaxParentLeases || len(op.RevocationHandle) != 0 {
 		return nil, classError(codes.InvalidArgument)
 	}
 	req := toOperation(op)
@@ -533,7 +534,7 @@ func (p *PluginClient) issuedResult(g *bindGeneration, m *Manager, d *pb.Issuer,
 		err = classError(codes.DataLoss) // This host did not negotiate an audience: the plugin may not state one.
 	}
 	if err == nil {
-		result, err = readResult(m, d, v, received, received, ttl)
+		result, err = readResult(m, d, v, received, received, ttl, p.agrees(protocol.FeatureRevocationHandle))
 	}
 	err = g.result(err, func() error {
 		if lease, ok := result.(IssuedLease); ok {
@@ -547,11 +548,17 @@ func (p *PluginClient) issuedResult(g *bindGeneration, m *Manager, d *pb.Issuer,
 }
 
 // Revoke asks the issuer to revoke this lease. An uncertain result is not confirmation.
+// Name the lease as the agreement says. Once the peers negotiated credential.revocation-handle.v1,
+// a lease of an issuer which declares revocation is named by the revocation handle the issuer returned
+// with it (LeaseOperation.RevocationHandle) and by no private state, so a host which kept only the
+// handle can still revoke. Any other lease is named by its private state and carries no handle. A call
+// which does not fit is refused with the InvalidArgument class before anything is sent.
 func (p *PluginClient) Revoke(ctx context.Context, op LeaseOperation) (Observation, error) {
 	return p.observe(ctx, op, true)
 }
 
-// Observe asks the issuer about upstream state, never the host's lease cache.
+// Observe asks the issuer about upstream state, never the host's lease cache. It names its lease
+// as Revoke does.
 func (p *PluginClient) Observe(ctx context.Context, op LeaseOperation) (Observation, error) {
 	return p.observe(ctx, op, false)
 }
@@ -574,6 +581,9 @@ func (p *PluginClient) observe(ctx context.Context, op LeaseOperation, revoke bo
 		return Observation{}, classError(codes.InvalidArgument)
 	}
 	req, call := toOperation(op), pinnedIssuer{declaration: d}
+	if !admitsLeaseAddress(d, p.agrees(protocol.FeatureRevocationHandle), req) {
+		return Observation{}, classError(codes.InvalidArgument)
+	}
 	g := p.currentBind()
 	if len(op.Inputs) != 0 {
 		var receipt issuerReceipt

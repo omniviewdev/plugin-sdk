@@ -21,6 +21,7 @@ func extensionFeatures() []protocol.Feature {
 	return []protocol.Feature{
 		protocol.FeatureTarget, protocol.FeatureAudience, protocol.FeatureParameters,
 		protocol.FeatureLeaseInputs, protocol.FeatureAWSCredentials, protocol.FeaturePresentation,
+		protocol.FeatureRevocationHandle,
 	}
 }
 
@@ -64,7 +65,8 @@ func TestPluginNamesAnExtensionOnlyToAHostThatOfferedIt(t *testing.T) {
 		{"consumer slots only", consumer, currentOffer(),
 			sortedNames(protocol.FeatureTarget, protocol.FeatureAWSCredentials, protocol.FeaturePresentation)},
 		{"issuers only", issuer, currentOffer(), sortedNames(protocol.FeatureAudience, protocol.FeatureParameters,
-			protocol.FeatureLeaseInputs, protocol.FeatureAWSCredentials, protocol.FeaturePresentation)},
+			protocol.FeatureLeaseInputs, protocol.FeatureAWSCredentials, protocol.FeaturePresentation,
+			protocol.FeatureRevocationHandle)},
 		{"only what was offered", full, append(testRoles(), protocol.FeatureAudience),
 			sortedNames(protocol.FeatureAudience)},
 	} {
@@ -163,6 +165,7 @@ func TestHostRefusesAnExtensionTheDeclarationsDoNotSupport(t *testing.T) {
 		{"audience without issuers", protocol.FeatureAudience, codes.DataLoss},
 		{"parameters without issuers", protocol.FeatureParameters, codes.DataLoss},
 		{"lease inputs without issuers", protocol.FeatureLeaseInputs, codes.DataLoss},
+		{"revocation handle without issuers", protocol.FeatureRevocationHandle, codes.DataLoss},
 		{"target with slots", protocol.FeatureTarget, codes.OK},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

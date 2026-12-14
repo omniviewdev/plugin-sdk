@@ -19,7 +19,7 @@ const Version uint32 = cw.Version
 type Feature string
 
 // The six features below are roles and behaviors of the first release. A plugin
-// advertises the roles its declarations imply. The six after them are extensions,
+// advertises the roles its declarations imply. The seven after them are extensions,
 // each admitting fields or behavior added after that release. A host offers the
 // extensions it supports; a plugin names an extension only in answer to an offer,
 // and only one that refines a role it declares. A peer which predates an extension
@@ -62,16 +62,22 @@ const (
 	// negotiate it a plugin omits them and is still described; it is no condition of
 	// loading. A peer refuses presentation from one that did not negotiate it.
 	FeaturePresentation Feature = "credential.presentation.v1"
+	// FeatureRevocationHandle admits the revocation handle: the one value an issuer which declares
+	// revocation returns with each lease, or the statement that the lease is unrevocable in its place,
+	// and a host returns to it on Revoke and Observe in place of the issuer's private state. It refines
+	// the issuers role. A host then keeps in its durable revocation record only what Revoke needs, never
+	// the state which renews the lease, and serves a revoking issuer only on a bind which negotiated it.
+	FeatureRevocationHandle Feature = "credential.revocation-handle.v1"
 )
 
-const featureCount = 12
+const featureCount = 13
 
 // knownFeatures fixes the lexical order of agreed names without shared mutable state.
 func knownFeatures() [featureCount]Feature {
 	return [...]Feature{
 		FeatureAudience, FeatureAWSCredentials, FeatureHostCallback, FeatureIssuers, FeatureLeaseInputs,
-		FeatureMaterial, FeatureParameters, FeaturePresentation, FeaturePrompt, FeatureSlots, FeatureTarget,
-		FeatureTypes,
+		FeatureMaterial, FeatureParameters, FeaturePresentation, FeaturePrompt, FeatureRevocationHandle,
+		FeatureSlots, FeatureTarget, FeatureTypes,
 	}
 }
 

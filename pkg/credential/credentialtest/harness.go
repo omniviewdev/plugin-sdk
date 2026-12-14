@@ -142,6 +142,7 @@ type Harness struct {
 	clock      *timeutil.FakeClock
 	client     *credential.PluginClient
 	inventory  credential.Inventory
+	handles    bool // The mount negotiated credential.revocation-handle.v1; set once, before the harness is shared.
 	provider   providerState
 	controller *resourcev2.Controller[func()]
 	pair       *testbroker.Pair
@@ -186,7 +187,8 @@ type Harness struct {
 // Mount registers the supplied declarations as one installed plugin. An invalid
 // declaration, option, negotiation or bind fails the test. Test cleanup retires both peers.
 // Without options the mounted clock starts at the wall-clock instant of the call and then
-// moves only through Advance.
+// moves only through Advance, and the scripted host offers every extension but
+// credential.revocation-handle.v1, which no released host offers yet (see WithFeatures).
 func Mount(t testing.TB, owner string, opts credential.PluginOpts, options ...Option) *Harness {
 	t.Helper()
 	var cfg mountConfig
@@ -251,14 +253,12 @@ func Mount(t testing.TB, owner string, opts credential.PluginOpts, options ...Op
 	defer cancel()
 	features := []protocol.Feature{protocol.FeatureMaterial, protocol.FeatureTypes, protocol.FeatureIssuers,
 		protocol.FeatureSlots, protocol.FeatureHostCallback, protocol.FeaturePrompt}
-	for _, f := range extensionFeatures {
-		if !slices.Contains(cfg.without, f) {
-			features = append(features, f)
-		}
-	}
-	if _, err = h.client.Negotiate(ctx, features); err != nil {
+	features = append(features, cfg.offered()...)
+	agreed, err := h.client.Negotiate(ctx, features)
+	if err != nil {
 		t.Fatal("credential test peers did not negotiate")
 	}
+	h.handles = slices.Contains(agreed, protocol.FeatureRevocationHandle)
 	if h.inventory, err = h.client.Declarations(ctx, owner); err != nil {
 		t.Fatal("credential test declarations did not match the installed owner")
 	}

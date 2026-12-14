@@ -140,7 +140,7 @@ func primaryReplyBytes(reply proto.Message) [][]byte {
 		if p := r.GetPending(); p != nil {
 			return [][]byte{p.GetHandle()}
 		}
-		return ownershipBytes(r)
+		return ownershipBytes(r)[:2] // The token and the state: this endpoint negotiates no revocation handle.
 	case *pb.ImportDrafts:
 		return [][]byte{r.GetCredentials()[0].GetMaterial().GetFields()["token"]}
 	default:

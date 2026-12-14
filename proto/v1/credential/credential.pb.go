@@ -81,13 +81,14 @@ type Features struct {
 	// Public metadata: distinct feature names. V1 defines credential.material.v1,
 	// credential.types.v1, credential.issuers.v1, credential.slots.v1,
 	// credential.host-callback.v1 and credential.prompt.v1. Material exchange needs
-	// the material feature and the features for the requested behavior. Six more
+	// the material feature and the features for the requested behavior. Seven more
 	// admit fields and behavior added after the first release: credential.target.v1,
 	// credential.audience.v1, credential.parameters.v1, credential.lease-inputs.v1,
-	// credential.aws-credentials.v1 and credential.presentation.v1. A host offers each
-	// one it supports and a plugin names one only in answer to an offer. A peer never
-	// sends what a feature admits to a peer which did not negotiate it, and refuses it
-	// from one which did not.
+	// credential.aws-credentials.v1, credential.presentation.v1 and
+	// credential.revocation-handle.v1. A host offers each one it supports and a
+	// plugin names one only in answer to an offer. A peer never sends what a feature
+	// admits to a peer which did not negotiate it, and refuses it from one which did
+	// not.
 	Features      []string `protobuf:"bytes,2,rep,name=features,proto3" json:"features,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2092,7 +2093,27 @@ type Issued struct {
 	// target it authorized and refuses a lease which does not cover it. It is neither
 	// proof of identity nor a grant. Admitted only after credential.audience.v1 was
 	// negotiated. Omitted means the issuer states none.
-	Target        []*Claim `protobuf:"bytes,7,rep,name=target,proto3" json:"target,omitempty"`
+	Target []*Claim `protobuf:"bytes,7,rep,name=target,proto3" json:"target,omitempty"`
+	// Protected: optional revocation handle: the one value Revoke and Observe need to
+	// end or inspect this lease upstream, and nothing else. It is sensitive but never
+	// material, and it is not the renewal state in issuer_private_state: a host keeps
+	// the handle in its durable revocation record and the renewal state in memory
+	// only. At most 512 bytes. Admitted only after credential.revocation-handle.v1 was
+	// negotiated. It is then required, nonempty, from an issuer whose revocation_class
+	// is not ttl-bound, unless the lease is stated unrevocable, and refused from any
+	// other issuer. It must not contain the value of a secret field of this lease's own
+	// material. A renewal states it again and replaces the earlier one. Omitted or
+	// explicitly empty means none.
+	RevocationHandle []byte `protobuf:"bytes,8,opt,name=revocation_handle,json=revocationHandle,proto3" json:"revocation_handle,omitempty"`
+	// Public metadata: true states that nothing can end this lease before it expires,
+	// so there is nothing to revoke it by: it carries no revocation_handle, and its
+	// host settles it as revocation unknown without calling the issuer. It is the one
+	// alternative to a handle and is stated, not left empty, so that a handle which was
+	// merely forgotten is still refused. Admitted only after
+	// credential.revocation-handle.v1 was negotiated, and only from an issuer whose
+	// revocation_class is not ttl-bound. A renewal states it again and replaces the
+	// earlier statement.
+	Unrevocable   bool `protobuf:"varint,9,opt,name=unrevocable,proto3" json:"unrevocable,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2174,6 +2195,20 @@ func (x *Issued) GetTarget() []*Claim {
 		return x.Target
 	}
 	return nil
+}
+
+func (x *Issued) GetRevocationHandle() []byte {
+	if x != nil {
+		return x.RevocationHandle
+	}
+	return nil
+}
+
+func (x *Issued) GetUnrevocable() bool {
+	if x != nil {
+		return x.Unrevocable
+	}
+	return false
 }
 
 // Protected: Pending returns a secret continuation, not issued material, while
@@ -2341,8 +2376,10 @@ type LeaseOperation struct {
 	LeaseHandle []byte `protobuf:"bytes,3,opt,name=lease_handle,json=leaseHandle,proto3" json:"lease_handle,omitempty"`
 	// Public metadata: required nonzero lease revision. Fence stale operations.
 	Revision uint64 `protobuf:"varint,4,opt,name=revision,proto3" json:"revision,omitempty"`
-	// Protected: optional secret state from this issuer for this lease.
-	// Omitted or explicitly empty means no state.
+	// Protected: optional secret state from this issuer for this lease. Omitted or
+	// explicitly empty means no state. A Revoke or Observe of an issuer which declares
+	// revocation carries none once credential.revocation-handle.v1 was negotiated: it
+	// carries revocation_handle instead.
 	IssuerPrivateState []byte `protobuf:"bytes,5,opt,name=issuer_private_state,json=issuerPrivateState,proto3" json:"issuer_private_state,omitempty"`
 	// Public metadata: required host operation ID. Mint a fresh, never-reused ID for
 	// each attempt, including a resumed renewal. The sealed pending_handle carries continuity.
@@ -2362,8 +2399,15 @@ type LeaseOperation struct {
 	// explicitly empty means no answer. Only the authorized issuer may receive it,
 	// never via PromptReply or a consumer lease.
 	ProtectedPromptAnswer []byte `protobuf:"bytes,11,opt,name=protected_prompt_answer,json=protectedPromptAnswer,proto3" json:"protected_prompt_answer,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// Protected: optional revocation handle of this lease, as its issuer returned it.
+	// A Revoke or Observe of an issuer whose revocation_class is not ttl-bound must
+	// carry it, nonempty, once credential.revocation-handle.v1 was negotiated, and
+	// then carries no issuer_private_state. A lease its issuer stated unrevocable has
+	// none to carry and is never called. Every other call omits it. At most 512
+	// bytes. Omitted or explicitly empty means none.
+	RevocationHandle []byte `protobuf:"bytes,12,opt,name=revocation_handle,json=revocationHandle,proto3" json:"revocation_handle,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *LeaseOperation) Reset() {
@@ -2469,6 +2513,13 @@ func (x *LeaseOperation) GetMaxTtl() *durationpb.Duration {
 func (x *LeaseOperation) GetProtectedPromptAnswer() []byte {
 	if x != nil {
 		return x.ProtectedPromptAnswer
+	}
+	return nil
+}
+
+func (x *LeaseOperation) GetRevocationHandle() []byte {
+	if x != nil {
+		return x.RevocationHandle
 	}
 	return nil
 }
@@ -2825,7 +2876,7 @@ const file_proto_v1_credential_credential_proto_rawDesc = "" +
 	"expires_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampH\x00R\texpiresAt\x12N\n" +
 	"\x16unknown_until_rejected\x18\x02 \x01(\v2\x16.google.protobuf.EmptyH\x00R\x14unknownUntilRejected\x12=\n" +
 	"\rstatic_expiry\x18\x03 \x01(\v2\x16.google.protobuf.EmptyH\x00R\fstaticExpiryB\x06\n" +
-	"\x04kind\"\x82\x03\n" +
+	"\x04kind\"\xd1\x03\n" +
 	"\x06Issued\x12@\n" +
 	"\bmaterial\x18\x01 \x01(\v2$.omniview.sdk.credential.v1.MaterialR\bmaterial\x12:\n" +
 	"\x06expiry\x18\x02 \x01(\v2\".omniview.sdk.credential.v1.ExpiryR\x06expiry\x12;\n" +
@@ -2834,7 +2885,9 @@ const file_proto_v1_credential_credential_proto_rawDesc = "" +
 	"\trenewable\x18\x04 \x01(\bR\trenewable\x120\n" +
 	"\x14issuer_private_state\x18\x05 \x01(\fR\x12issuerPrivateState\x122\n" +
 	"\amax_ttl\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\x06maxTtl\x129\n" +
-	"\x06target\x18\a \x03(\v2!.omniview.sdk.credential.v1.ClaimR\x06target\"]\n" +
+	"\x06target\x18\a \x03(\v2!.omniview.sdk.credential.v1.ClaimR\x06target\x12+\n" +
+	"\x11revocation_handle\x18\b \x01(\fR\x10revocationHandle\x12 \n" +
+	"\vunrevocable\x18\t \x01(\bR\vunrevocable\"]\n" +
 	"\aPending\x12\x16\n" +
 	"\x06handle\x18\x01 \x01(\fR\x06handle\x12:\n" +
 	"\vretry_after\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\n" +
@@ -2843,7 +2896,7 @@ const file_proto_v1_credential_credential_proto_rawDesc = "" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12<\n" +
 	"\x06issued\x18\x02 \x01(\v2\".omniview.sdk.credential.v1.IssuedH\x00R\x06issued\x12?\n" +
 	"\apending\x18\x03 \x01(\v2#.omniview.sdk.credential.v1.PendingH\x00R\apendingB\t\n" +
-	"\aoutcome\"\xc2\x03\n" +
+	"\aoutcome\"\xef\x03\n" +
 	"\x0eLeaseOperation\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12\x1b\n" +
 	"\tissuer_id\x18\x02 \x01(\tR\bissuerId\x12!\n" +
@@ -2856,7 +2909,8 @@ const file_proto_v1_credential_credential_proto_rawDesc = "" +
 	"\x06inputs\x18\t \x03(\v2\".omniview.sdk.credential.v1.SourceR\x06inputs\x122\n" +
 	"\amax_ttl\x18\n" +
 	" \x01(\v2\x19.google.protobuf.DurationR\x06maxTtl\x126\n" +
-	"\x17protected_prompt_answer\x18\v \x01(\fR\x15protectedPromptAnswer\"~\n" +
+	"\x17protected_prompt_answer\x18\v \x01(\fR\x15protectedPromptAnswer\x12+\n" +
+	"\x11revocation_handle\x18\f \x01(\fR\x10revocationHandle\"~\n" +
 	"\vObservation\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12\x18\n" +
 	"\aoutcome\x18\x02 \x01(\tR\aoutcome\x12;\n" +

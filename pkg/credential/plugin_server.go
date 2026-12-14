@@ -181,7 +181,8 @@ func (s *pluginServer) Issue(ctx context.Context, r *pb.IssueRequest) (*pb.Issue
 		ProtectedPromptAnswer: r.GetProtectedPromptAnswer(), Target: convertList(r.GetTarget(), fromClaim),
 		Parameters: parameters, MaxTTL: ttl}
 	return issueReply(callbacks.invoke(func() (IssueResult, error) {
-		return s.withAudience(s.manager.issuers[d.GetId()].Issue(ctx, req))
+		result, issueErr := s.manager.issuers[d.GetId()].Issue(ctx, req)
+		return s.withAgreement(d, result, issueErr)
 	}))
 }
 
@@ -205,7 +206,8 @@ func (s *pluginServer) Renew(ctx context.Context, r *pb.LeaseOperation) (*pb.Iss
 		return nil, err
 	}
 	return issueReply(op.callbacks.invoke(func() (IssueResult, error) {
-		return s.withAudience(s.manager.issuers[op.IssuerID].Renew(ctx, op))
+		result, renewErr := s.manager.issuers[op.IssuerID].Renew(ctx, op)
+		return s.withAgreement(d, result, renewErr)
 	}))
 }
 
@@ -254,7 +256,8 @@ func (s *pluginServer) admitsLease(issuer *pb.Issuer, in any, lease *pb.IssueRes
 		return false
 	}
 	ttl, valid := readDuration(op.GetMaxTtl())
-	_, err := readResult(s.manager, issuer, lease, received, s.clock.Now(), ttl)
+	_, err := readResult(s.manager, issuer, lease, received, s.clock.Now(), ttl,
+		s.agreement.has(protocol.FeatureRevocationHandle))
 	return valid && err == nil
 }
 
@@ -285,6 +288,10 @@ func (s *pluginServer) observation(ctx context.Context, r *pb.LeaseOperation, re
 	// Inputs need the extension; an answer to a challenge never belongs here: neither can prompt.
 	if len(r.GetProtectedPromptAnswer()) != 0 || len(r.GetInputs()) != 0 && !s.agreement.has(protocol.FeatureLeaseInputs) {
 		return nil, classError(codes.InvalidArgument)
+	}
+	// A lease which carries a revocation handle is named by it on these calls, and by nothing else of its own.
+	if err := s.admitsLeaseOperation(d, r); err != nil {
+		return nil, err
 	}
 	op, err := fromOperation(r)
 	if err != nil {
