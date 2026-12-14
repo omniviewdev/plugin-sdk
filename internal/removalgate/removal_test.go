@@ -1,4 +1,4 @@
-package removalgate
+package removalgate_test
 
 import (
 	"bufio"
@@ -39,7 +39,8 @@ func removalGates() []removalGate {
 		{
 			name: "no pkg/v1/tools package", phase: "TC1",
 			pattern: regexp.MustCompile(`pkg/v1/tools\b`),
-			found:   `sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"`, clean: `"github.com/omniviewdev/plugin-sdk/pkg/action"`,
+			found:   `sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"`,
+			clean:   `"github.com/omniviewdev/plugin-sdk/pkg/action"`,
 		},
 		{
 			name: "no CapabilityTools", phase: "TC1",
@@ -161,6 +162,9 @@ func TestScanGate(t *testing.T) {
 	write("node_modules/dep/dep.go", "package dep\n\nconst name = \"pkg/v1/tools\"\n")
 	write("docs/tools.md", "pkg/v1/tools\n")
 
-	gate := removalGate{name: "scan", phase: "TC1", on: true, pattern: regexp.MustCompile(`pkg/v1/tools\b`), found: "", clean: ""}
-	require.Equal(t, []string{"pkg/user/user.go:3: import _ \"example.invalid/plugin-sdk/pkg/v1/tools\""}, scanGate(t, root, gate))
+	gate := removalGate{
+		name: "scan", phase: "TC1", on: true, pattern: regexp.MustCompile(`pkg/v1/tools\b`), found: "", clean: "",
+	}
+	hit := "pkg/user/user.go:3: import _ \"example.invalid/plugin-sdk/pkg/v1/tools\""
+	require.Equal(t, []string{hit}, scanGate(t, root, gate))
 }
