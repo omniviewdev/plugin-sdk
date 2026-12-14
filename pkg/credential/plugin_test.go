@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"net"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -34,6 +35,9 @@ const (
 	fixtureType   = "registry.robot/v1"
 	fixtureIssuer = "login"
 	canary        = "P2-private-marker-N9fzL0JrAJbP"
+	// handleCanary is the revocation handle of the test issuer's leases. It is never the renewal state
+	// (canary), nor part of it or of the material: a test which reads what Revoke received can tell them apart.
+	handleCanary = "P2-revocation-handle-Qk3vT7XwEzs1"
 )
 
 func testRoles() []protocol.Feature {
@@ -52,12 +56,29 @@ func testOperation() LeaseOperation {
 		Revision: 1, IssuerPrivateState: []byte(canary), Silent: true, MaxTTL: time.Hour}
 }
 
+// testRevocation is the test lease as a host names it to Revoke and Observe: by the revocation handle once
+// the peers agreed on credential.revocation-handle.v1, and by the issuer's private state before that.
+func testRevocation(agreed []protocol.Feature) LeaseOperation {
+	op := testOperation()
+	if slices.Contains(agreed, protocol.FeatureRevocationHandle) {
+		op.IssuerPrivateState, op.RevocationHandle = nil, []byte(handleCanary)
+	}
+	return op
+}
+
+// handled gives a lease of the test issuer the revocation handle it returns once the host negotiated one.
+func handled(lease IssuedLease) IssuedLease {
+	lease.RevocationHandle = []byte(handleCanary)
+	return lease
+}
+
 func testOpts(clock timeutil.Clock) PluginOpts {
 	meta := Metadata{Type: fixtureType, IdentityLabel: "robot", PrivilegeTier: &PrivilegeTier{Scale: "tier", Ordinal: 0},
 		TargetClaims: []Claim{{Kind: "host", Value: "registry.example.test"}}}
 	issued := func() IssuedLease {
 		r := Issued(testMaterial(), Until(clock.Now().Add(time.Minute)))
 		r.IssuerPrivateState, r.Renewable, r.RenewAfter = []byte(canary), true, clock.Now().Add(time.Second)
+		r.RevocationHandle = []byte(handleCanary)
 		return r
 	}
 	observe := func(context.Context, LeaseOperation) (Observation, error) {

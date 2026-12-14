@@ -99,7 +99,8 @@ func fromConnection(d *pb.ConnectionDraft) ConnectionDraft {
 func toOperation(r LeaseOperation) *pb.LeaseOperation {
 	return &pb.LeaseOperation{Version: protocol.Version, IssuerId: r.IssuerID, OperationId: r.OperationID,
 		LeaseHandle: r.LeaseHandle, Revision: r.Revision, IssuerPrivateState: r.IssuerPrivateState,
-		Silent: r.Silent, MaxTtl: duration(r.MaxTTL), PendingHandle: r.PendingHandle}
+		Silent: r.Silent, MaxTtl: duration(r.MaxTTL), PendingHandle: r.PendingHandle,
+		RevocationHandle: r.RevocationHandle}
 }
 func fromOperation(r *pb.LeaseOperation) (LeaseOperation, error) {
 	ttl, ok := readDuration(r.GetMaxTtl())
@@ -108,7 +109,8 @@ func fromOperation(r *pb.LeaseOperation) (LeaseOperation, error) {
 	}
 	return LeaseOperation{IssuerID: r.GetIssuerId(), OperationID: r.GetOperationId(), LeaseHandle: r.GetLeaseHandle(),
 		Revision: r.GetRevision(), IssuerPrivateState: r.GetIssuerPrivateState(), Silent: r.GetSilent(),
-		PendingHandle: r.GetPendingHandle(), ProtectedPromptAnswer: r.GetProtectedPromptAnswer(), MaxTTL: ttl}, nil
+		PendingHandle: r.GetPendingHandle(), ProtectedPromptAnswer: r.GetProtectedPromptAnswer(), MaxTTL: ttl,
+		RevocationHandle: r.GetRevocationHandle()}, nil
 }
 
 // admitsParameters checks the values of an Issue request against the issuer's
@@ -196,11 +198,13 @@ func fromExpiry(e *pb.Expiry) (Expiry, bool) {
 	return Expiry{}, false
 }
 
-// issuedFrame is the frame of an issued lease whose audience withAudience already settled: at most 32
-// claims, and none at all toward a host which did not negotiate one.
+// issuedFrame is the frame of an issued lease whose audience and revocation statement withAgreement
+// already settled: at most 32 claims, and a handle of at most 512 bytes or the statement that the
+// lease is unrevocable, and none of them toward a host which did not negotiate the feature.
 func issuedFrame(v IssuedLease) *pb.IssueResult {
 	p := &pb.Issued{Material: &pb.Material{Fields: v.Material}, Expiry: toExpiry(v.Expiry), Renewable: v.Renewable,
-		IssuerPrivateState: v.IssuerPrivateState, MaxTtl: duration(v.MaxTTL), Target: convertList(v.Target, toClaim)}
+		IssuerPrivateState: v.IssuerPrivateState, MaxTtl: duration(v.MaxTTL), Target: convertList(v.Target, toClaim),
+		RevocationHandle: v.RevocationHandle, Unrevocable: v.Unrevocable}
 	if !v.RenewAfter.IsZero() {
 		p.RenewAfter = timestamppb.New(v.RenewAfter)
 	}
@@ -234,8 +238,11 @@ func resultFrame(result IssueResult) *pb.IssueResult {
 // TTL. The plugin measures TTL from request receipt, before issuer work. The
 // host's authoritative remaining-TTL check uses response receipt for start and now.
 // It never clamps a result or treats an unbounded expiry as a finite lease.
+// handle is whether the peers negotiated credential.revocation-handle.v1: a lease of an issuer
+// which declares revocation then states either a revocation handle, which holds no secret of the
+// lease's own material, or that it is unrevocable, and any other lease states neither.
 func readResult(
-	m *Manager, issuer *pb.Issuer, r *pb.IssueResult, start, now time.Time, ttl time.Duration,
+	m *Manager, issuer *pb.Issuer, r *pb.IssueResult, start, now time.Time, ttl time.Duration, handle bool,
 ) (IssueResult, error) {
 	if p := r.GetPending(); p != nil {
 		after, ok := readDuration(p.GetRetryAfter())
@@ -247,7 +254,9 @@ func readResult(
 	i := r.GetIssued()
 	if i == nil || i.GetMaterial() == nil || i.GetRenewable() && !issuer.GetRenews() ||
 		len(i.GetIssuerPrivateState()) > cw.MaxPrivateStateBytes ||
-		m.checkMaterial(issuer.GetProduces(), i.GetMaterial().GetFields()) != nil {
+		!admitsRevocationState(issuer, handle, i.GetRevocationHandle(), i.GetUnrevocable()) ||
+		m.checkMaterial(issuer.GetProduces(), i.GetMaterial().GetFields()) != nil ||
+		m.handleHoldsSecret(issuer.GetProduces(), i.GetMaterial().GetFields(), i.GetRevocationHandle()) {
 		return nil, classError(codes.DataLoss)
 	}
 	expiry, ok := fromExpiry(i.GetExpiry())
@@ -262,6 +271,7 @@ func readResult(
 	}
 	v := Issued(i.GetMaterial().GetFields(), expiry)
 	v.Renewable, v.MaxTTL, v.IssuerPrivateState = i.GetRenewable(), maxTTL, i.GetIssuerPrivateState()
+	v.RevocationHandle, v.Unrevocable = i.GetRevocationHandle(), i.GetUnrevocable()
 	v.Target = convertList(i.GetTarget(), fromClaim)
 	if !admitsTarget(v.Target) {
 		return nil, classError(codes.DataLoss) // An audience of a kind or spelling the peers do not admit.

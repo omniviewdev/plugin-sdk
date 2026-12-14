@@ -116,6 +116,7 @@ type nativeReply struct {
 	material nativeMaterial
 	drafts   []nativeMaterial
 	sealed   []byte
+	handle   []byte // The revocation handle of an issued lease: a second sealed buffer.
 	parents  [][]byte
 	// The slice of parent headers, like the original material map, also
 	// belongs to the SDK. Drop its entries without visiting replacements.
@@ -131,7 +132,7 @@ func captureNativeReply(out any) *nativeReply {
 	case *pb.IssueResult:
 		if i := r.GetIssued(); i != nil {
 			return &nativeReply{message: r, material: captureMaterial(i.GetMaterial().GetFields()),
-				sealed: i.GetIssuerPrivateState()}
+				sealed: i.GetIssuerPrivateState(), handle: i.GetRevocationHandle()}
 		}
 		return &nativeReply{message: r, sealed: r.GetPending().GetHandle()}
 	case *pb.ImportDrafts:
@@ -154,7 +155,8 @@ func (n *nativeReply) retained(out any) bool {
 			slices.EqualFunc(n.parents, e.GetParentLeases(), sameBacking) && n.material.retained(r.GetMaterial().GetFields())
 	case *pb.IssueResult:
 		if i := r.GetIssued(); i != nil {
-			return sameBacking(n.sealed, i.GetIssuerPrivateState()) && n.material.retained(i.GetMaterial().GetFields())
+			return sameBacking(n.sealed, i.GetIssuerPrivateState()) && sameBacking(n.handle, i.GetRevocationHandle()) &&
+				n.material.retained(i.GetMaterial().GetFields())
 		}
 		return len(n.material.backing) == 0 && sameBacking(n.sealed, r.GetPending().GetHandle())
 	case *pb.ImportDrafts:
@@ -179,6 +181,7 @@ func (n *nativeReply) wipe() {
 		clear(d.fields)
 	}
 	clear(n.sealed)
+	clear(n.handle)
 	for _, p := range n.parents {
 		clear(p)
 	}
@@ -366,6 +369,7 @@ func detachNativeReply(out any) {
 			m := issued.GetMaterial()
 			m.Fields = cloneLeaseMaterial(m.GetFields())
 			issued.IssuerPrivateState = bytes.Clone(issued.GetIssuerPrivateState())
+			issued.RevocationHandle = bytes.Clone(issued.GetRevocationHandle())
 		} else if pending := r.GetPending(); pending != nil {
 			pending.Handle = bytes.Clone(pending.GetHandle())
 		}
@@ -388,6 +392,7 @@ func wipeProtectedMessage(message any) {
 	case *pb.IssueResult:
 		Material(r.GetIssued().GetMaterial().GetFields()).Wipe()
 		clear(r.GetIssued().GetIssuerPrivateState())
+		clear(r.GetIssued().GetRevocationHandle())
 		clear(r.GetPending().GetHandle())
 	case *pb.ImportDrafts:
 		for _, draft := range r.GetCredentials() {

@@ -472,6 +472,47 @@ with `GOWORK=off GOFLAGS= GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.or
 Consumers must pin the new version, update `go.sum`, and pass their own checks
 without a local SDK replacement before their releases are published.
 
+### v0.43.0 credential revocation handle
+
+`v0.43.0` is the next release and is not tagged yet. It adds `credential.revocation-handle.v1` to the credential wire
+(`omniview.sdk.credential.v1`, version `1`), so that a host can keep in its durable revocation record only what
+`Revoke` needs and never the state which renews a lease. An issuer which declares revocation (`Explicit` or
+`Verified`) states, with every lease it issues or renews, how that lease is revoked: a **revocation handle**
+(`IssuedLease.RevocationHandle`, `Issued.revocation_handle` (8), one to 512 bytes: for example the upstream's lease ID
+and the server which issued it), or that nothing can end the lease early (`IssuedLease.Unrevocable`,
+`Issued.unrevocable` (9)), which a host settles as "revocation unknown" without a call. The handle is sensitive but not
+material and must not contain the credential; the SDK refuses, with `DataLoss`, a handle which contains as exact bytes
+the value (8 bytes or more) of a secret field of the lease's own material. That is a guard and not a proof. Once the
+host and plugin negotiated the feature, `Revoke` and `Observe` of that issuer carry the handle
+(`LeaseOperation.RevocationHandle`, `LeaseOperation.revocation_handle` (12)) and no `IssuerPrivateState`; `Renew` still
+carries the state and never a handle.
+
+Toward a host which did not negotiate the feature the plugin SDK omits the handle and the statement, whatever the
+issuer returned, and that host sends the private state as before; that path is kept for wire compatibility only. Toward
+one which did, an issuer which declares revocation that states neither a handle nor `Unrevocable`, or both, or a handle
+over 512 bytes, fails `Issue` or `Renew` with the `DataLoss` class, as does an issuer which declares none and states
+either; a `Revoke` or `Observe` which names its lease the wrong way, including one which carries private state, fails
+with `InvalidArgument`. A plugin built on an earlier release and a host which does not offer the feature are
+wire-identical to `v0.42.0`. See [Name a lease by its revocation handle](docs/credentials-proposal.md#name-a-lease-by-its-revocation-handle).
+
+A host which must not persist an issuer's renewal state serves an `explicit` or `verified` issuer only on a bind which
+negotiated the feature, journals the handle of each lease (replacing it at every renewal) and never
+`IssuerPrivateState`, which stays in memory for `Renew`, settles an `Unrevocable` lease as unknown without calling the
+issuer, and settles a journal entry which the current bind cannot address (the plugin was downgraded to a build which
+does not agree the feature) as unknown, never calling it. Nothing is journaled without the agreement. A plugin which
+declares revocation and states neither a handle nor `Unrevocable` is refused by the SDK, so such a plugin must be
+updated before the host offers the feature.
+
+`credentialtest.Mount` does **not** offer the feature by default, because no released host offers it: a `Mount` is the
+host a plugin meets today, which sends the private state. `credentialtest.WithFeatures(protocol.FeatureRevocationHandle)`
+mounts the host which offers it; `Harness.RevocationHandle(result)` and `Harness.Unrevocable(result)` return what the SDK
+delivered, and `WithoutFeatures(protocol.FeatureRevocationHandle)` says explicitly that the host predates the feature.
+An issuer which declares revocation reads its lease from one or the other, so test it on both hosts; naming the first
+six extensions in `WithoutFeatures` mounts a host which offers none.
+
+Go API changes which stop code from compiling: adding fields to `IssuedLease` and `LeaseOperation` breaks unkeyed
+struct literals of them; name the fields. Everything else is additive.
+
 ### v0.35.0 credential presentation
 
 `v0.35.0` adds `credential.presentation.v1` to the credential wire (`omniview.sdk.credential.v1`, version

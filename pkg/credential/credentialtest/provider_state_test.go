@@ -7,14 +7,19 @@ import (
 	"time"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
+	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 )
 
+// The host which offers the revocation handle keeps two buffers for a live lease, the issuer's private state and
+// the handle, and clears both.
 func TestProviderClearsOwnedContinuationAndLeaseState(t *testing.T) {
 	ticket, answer := []byte("private-ticket"), []byte("private-answer")
 	first, second := []byte("first-private-state"), []byte("second-private-state")
+	firstHandle, secondHandle := []byte("first-revocation-handle"), []byte("second-revocation-handle")
 	form := credential.FormPrompt{Fields: []credential.Field{{Name: "otp", Required: true, Secret: true}}}
-	issuer := ownedStateIssuer(form, ticket, answer, first, second)
-	h := Mount(t, "signer", credential.PluginOpts{Issuers: []credential.Issuer{issuer}})
+	issuer := ownedStateIssuer(form, ticket, answer, [2][]byte{first, second}, [2][]byte{firstHandle, secondHandle})
+	h := Mount(t, "signer", credential.PluginOpts{Issuers: []credential.Issuer{issuer}},
+		WithFeatures(protocol.FeatureRevocationHandle))
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	if _, err := h.Discover(ctx, "issue"); err != nil {
@@ -35,15 +40,15 @@ func TestProviderClearsOwnedContinuationAndLeaseState(t *testing.T) {
 		}
 		return r, w.ticket, w.answer
 	}
-	state := func(r IssuerResult) ([]byte, []byte) {
+	state := func(r IssuerResult) ([]byte, []byte, []byte) {
 		t.Helper()
 		h.provider.mu.Lock()
 		defer h.provider.mu.Unlock()
 		w := h.provider.receipts[r]
-		if w == nil || len(w.handle) == 0 || len(w.private) == 0 {
+		if w == nil || len(w.handle) == 0 || len(w.private) == 0 || len(w.revocation) == 0 {
 			t.Fatal("host did not retain the addressed lease state")
 		}
-		return w.handle, w.private
+		return w.handle, w.private, w.revocation
 	}
 	cleared := func(buf []byte) bool { return len(buf) != 0 && bytes.Count(buf, []byte{0}) == len(buf) }
 	p, hostTicket, hostAnswer := begin()
@@ -51,13 +56,13 @@ func TestProviderClearsOwnedContinuationAndLeaseState(t *testing.T) {
 	if err != nil || !cleared(hostTicket) || !cleared(hostAnswer) {
 		t.Fatal("resume did not consume and clear its continuation")
 	}
-	handle, previous := state(active)
+	handle, previous, previousRevocation := state(active)
 	next, err := h.Renew(ctx, active, Attempt{})
-	if err != nil || !cleared(previous) || cleared(handle) {
-		t.Fatal("renewal did not replace only the old private state")
+	if err != nil || !cleared(previous) || !cleared(previousRevocation) || cleared(handle) {
+		t.Fatal("renewal did not replace only the old private state and revocation handle")
 	}
-	_, current := state(next)
-	if _, err = h.Revoke(ctx, next); err != nil || !cleared(current) || !cleared(handle) {
+	_, current, currentRevocation := state(next)
+	if _, err = h.Revoke(ctx, next); err != nil || !cleared(current) || !cleared(currentRevocation) || !cleared(handle) {
 		t.Fatal("terminal revocation retained host-owned lease bytes")
 	}
 	_, hostTicket, hostAnswer = begin()
@@ -69,15 +74,16 @@ func TestProviderClearsOwnedContinuationAndLeaseState(t *testing.T) {
 	h.Retire()
 	if !cleared(hostTicket) || !cleared(hostAnswer) ||
 		string(ticket) != "private-ticket" || string(answer) != "private-answer" ||
-		string(first) != "first-private-state" || string(second) != "second-private-state" {
+		string(first) != "first-private-state" || string(second) != "second-private-state" ||
+		string(firstHandle) != "first-revocation-handle" || string(secondHandle) != "second-revocation-handle" {
 		t.Fatal("retirement failed to clear only host-owned protected state")
 	}
 }
 
-func ownedStateIssuer(form credential.Prompt, ticket, answer, first, second []byte) credential.Issuer {
-	issue := func(state []byte) credential.IssuedLease {
+func ownedStateIssuer(form credential.Prompt, ticket, answer []byte, states, handles [2][]byte) credential.Issuer {
+	issue := func(n int) credential.IssuedLease {
 		l := credential.Issued(credential.Bearer([]byte("fixture")), credential.Static())
-		l.IssuerPrivateState, l.Renewable = state, true
+		l.IssuerPrivateState, l.RevocationHandle, l.Renewable = states[n], handles[n], true
 		return l
 	}
 	meta := credential.Metadata{Type: credential.TypeBearer, IdentityLabel: "Signer"}
@@ -89,7 +95,7 @@ func ownedStateIssuer(form credential.Prompt, ticket, answer, first, second []by
 				if !bytes.Equal(r.PendingHandle, ticket) || !bytes.Equal(r.ProtectedPromptAnswer, answer) {
 					return nil, credential.ErrInvalidMaterial
 				}
-				return issue(first), nil
+				return issue(0), nil
 			}
 			if _, err := r.Prompt(ctx, form); err != nil {
 				return nil, err
@@ -97,7 +103,7 @@ func ownedStateIssuer(form credential.Prompt, ticket, answer, first, second []by
 			return credential.Pending{Handle: ticket, RetryAfter: time.Second}, nil
 		},
 		Renew: func(context.Context, credential.LeaseOperation) (credential.IssueResult, error) {
-			return issue(second), nil
+			return issue(1), nil
 		},
 		Revoke: func(context.Context, credential.LeaseOperation) (credential.Observation, error) {
 			return credential.Observation{Outcome: credential.ObservationRevoked, ObservedAt: time.Unix(1, 0)}, nil

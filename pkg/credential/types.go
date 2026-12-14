@@ -115,6 +115,15 @@ type Slot struct {
 // does not run native Validate. Success does not prove key validity, target
 // identity, or authorization to deliver the material.
 //
+// An issuer which declares revocation (Explicit or Verified) states, with every lease it issues or
+// renews, how that lease is revoked: a revocation handle ([IssuedLease.RevocationHandle]), which
+// Revoke and Observe receive back ([LeaseOperation.RevocationHandle]), or that nothing can end it
+// early ([IssuedLease.Unrevocable]). That holds once the host negotiated
+// credential.revocation-handle.v1, and a host which must not persist renewal state serves such an
+// issuer only on a bind which did. A host which did not negotiate it was built before the feature:
+// the issuer then returns neither and, if that host calls Revoke at all, receives its
+// IssuerPrivateState, as it always did.
+//
 // Parameters declare the typed settings the host collects from the user and
 // supplies with every Issue, such as a secrets engine's mount or a role to
 // assume. Each is a Field: its Name, whether it is Required and its Format, and
@@ -324,6 +333,17 @@ type IssueRequest struct {
 // during Renew, and during Revoke or Observe once the host and plugin negotiated
 // credential.lease-inputs.v1. Without it, Inputs is refused on Revoke and
 // Observe. ProtectedPromptAnswer is always refused there, and neither can prompt.
+//
+// RevocationHandle is the handle which the issuer returned with this lease. Once the host and
+// plugin negotiated credential.revocation-handle.v1, Revoke and Observe of an issuer which
+// declares revocation (Explicit or Verified) carry it, nonempty and at most 512 bytes, and carry
+// no IssuerPrivateState: the host keeps the handle for that purpose and no copy of the state. A
+// lease which its issuer stated Unrevocable has no handle and is not called. Renew carries the
+// state, as always, and never a handle. Without the agreement (a host built before the feature) a
+// handle is refused on every call and Revoke and Observe carry the state; only wire compatibility
+// keeps that, and a host which must not persist the state does not serve the issuer there. A host
+// which breaks this is refused with InvalidArgument before anything is sent, and a plugin refuses
+// a sender which does the same way before the issuer runs.
 type LeaseOperation struct {
 	protectedRendering
 	callbacks *issuerCallbacks
@@ -333,6 +353,7 @@ type LeaseOperation struct {
 	OperationID        string
 	LeaseHandle        []byte `json:"-"`
 	IssuerPrivateState []byte `json:"-"`
+	RevocationHandle   []byte `json:"-"`
 	PendingHandle      []byte `json:"-"`
 	Revision           uint64
 	Silent             bool
@@ -366,6 +387,31 @@ type IssueResult interface {
 // already expired); a panic, or an unclassified error, in the issuer's own code is Internal. The
 // issuer never sees this failure: the SDK raises it after the issuer returns,
 // and no error value crosses to the host.
+//
+// RevocationHandle is what Revoke and Observe need to address this lease upstream and nothing
+// more, such as a lease ID and the server which issued it. It is sensitive but not material: a host
+// keeps it in a durable record, so that it can still revoke after it restarted, and keeps no copy of
+// the state which renews the lease. Never put the credential, a key or anything which could serve
+// it again in the handle; that is IssuerPrivateState, which a host holds in memory only. Return
+// a value of its own, not IssuerPrivateState or a slice of it. The SDK refuses the one mistake it
+// can see: a handle which contains, as an exact substring, the value of a secret field of this
+// lease's own Material (a value of at least 8 bytes) fails Issue or Renew with DataLoss, as a leak
+// of the credential. A handle which merely encodes the secret passes, so the rule above is the
+// contract.
+//
+// Unrevocable states that nothing can end this lease before it expires, so that there is nothing to
+// revoke it by and no handle: a session which its service does not let anyone cancel, or the token
+// of an account which the issuer did not create. A host settles such a lease as revocation unknown
+// without calling Revoke. It is a statement and not an empty handle, so that a handle which was
+// merely forgotten is still refused: state exactly one of the two. Set it only where it is true,
+// since it ends the host's duty to revoke.
+//
+// Both reach a host that negotiated credential.revocation-handle.v1; toward any other host, one
+// built before the feature, the SDK omits them, whatever they hold. Toward a host that negotiated
+// it, an issuer which declares revocation (Explicit or Verified) must state, with every lease it
+// issues and every renewal, either a handle of 1 to 512 bytes or Unrevocable, and the statement
+// of a renewal replaces the earlier one; an issuer which does not must state neither. Anything
+// else fails Issue or Renew with the DataLoss class, as above, and the lease is not delivered.
 type IssuedLease struct {
 	protectedRendering
 	Material           Material `json:"-"`
@@ -375,6 +421,8 @@ type IssuedLease struct {
 	IssuerPrivateState []byte `json:"-"`
 	MaxTTL             time.Duration
 	Target             []Claim
+	RevocationHandle   []byte `json:"-"`
+	Unrevocable        bool
 }
 
 func (IssuedLease) issueResult() {}

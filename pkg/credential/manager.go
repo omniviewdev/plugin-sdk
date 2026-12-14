@@ -344,6 +344,9 @@ func extensionsFor(inventory *pb.Inventory) (implemented, needed []protocol.Feat
 		implemented = append(implemented, protocol.FeatureLeaseInputs, protocol.FeatureParameters)
 	}
 	implemented = append(implemented, protocol.FeaturePresentation)
+	if issuers {
+		implemented = append(implemented, protocol.FeatureRevocationHandle)
+	}
 	if len(inventory.GetSlots()) != 0 {
 		implemented = append(implemented, protocol.FeatureTarget)
 	}

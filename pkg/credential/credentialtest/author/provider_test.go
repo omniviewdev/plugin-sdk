@@ -17,6 +17,7 @@ import (
 
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/credentialtest"
+	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 )
 
 const providerMarker = "private-fixture-9TrjV4"
@@ -93,25 +94,38 @@ func TestProviderTypeHandlers(t *testing.T) {
 // TestProviderLifecycle is a provider-author example. Mount the real issuer
 // callbacks, supply an upstream credential per attempt, and script the trusted
 // prompt. Only the pending receipt crosses between attempts in the test driver.
+// It runs against both hosts an issuer which declares revocation meets: the one
+// every plugin meets today, which sends Revoke and Observe the issuer's private
+// state, and the one which offers credential.revocation-handle.v1, which sends
+// the revocation handle and no state. The issuer's own Revoke code reads its
+// lease from one or the other, so a test which runs one host proves half of it.
 func TestProviderLifecycle(t *testing.T) {
-	e := mountLoginExample(t)
-	ctx := providerContext(t)
-	candidate := e.discover(ctx)
-	e.requireInputAndInteraction(ctx)
-	pending := e.promptIssue(ctx, candidate)
-	first, handle := e.resumeIssue(ctx, pending)
-	next := e.renew(ctx, first, handle)
-	source := e.consume(ctx, next, handle)
-	e.revoke(ctx, first, next, source)
-	e.checkCalls()
-	e.retire()
+	for _, host := range []struct {
+		name    string
+		handles bool
+	}{{"older host", false}, {"current host", true}} {
+		t.Run(host.name, func(t *testing.T) {
+			e := mountLoginExample(t, host.handles)
+			ctx := providerContext(t)
+			candidate := e.discover(ctx)
+			e.requireInputAndInteraction(ctx)
+			pending := e.promptIssue(ctx, candidate)
+			first, handle := e.resumeIssue(ctx, pending)
+			next := e.renew(ctx, first, handle)
+			source := e.consume(ctx, next, handle)
+			e.revoke(ctx, first, next, source)
+			e.checkCalls()
+			e.retire()
+		})
+	}
 }
 
 // Both Issue and Renew check the same sign-in contract, with distinct tickets,
-// protected answers and issuer-private state for each upstream operation.
+// protected answers, issuer-private state and revocation handle for each upstream operation.
+// The handle is a value of its own, never the state: Renew is sent the state, Revoke and Observe the handle.
 type loginChallenge struct {
-	prompt                credential.Prompt
-	ticket, answer, state []byte
+	prompt                        credential.Prompt
+	ticket, answer, state, handle []byte
 }
 
 func (c loginChallenge) exchange(
@@ -131,7 +145,7 @@ func (c loginChallenge) exchange(
 		return nil, credential.ErrInvalidMaterial
 	}
 	l := credential.Issued(credential.Bearer(material), credential.Static())
-	l.Renewable, l.IssuerPrivateState = true, c.state
+	l.Renewable, l.IssuerPrivateState, l.RevocationHandle = true, c.state, c.handle
 	return l, nil
 }
 
@@ -141,6 +155,7 @@ func presentedAnswer(challenge credential.Prompt, answer []byte) credentialtest.
 
 type releaseIssuer struct {
 	initial, renewal loginChallenge
+	handles          bool // The mount offers credential.revocation-handle.v1.
 	material         []byte
 	mu               sync.Mutex
 	ids              map[string]bool
@@ -154,9 +169,9 @@ func newReleaseIssuer() *releaseIssuer {
 		LoopbackSession: "session-" + providerMarker}
 	return &releaseIssuer{
 		initial: loginChallenge{form, []byte("issue-" + providerMarker),
-			[]byte("otp-" + providerMarker), []byte("first-" + providerMarker)},
+			[]byte("otp-" + providerMarker), []byte("first-" + providerMarker), []byte("lease-one-" + providerMarker)},
 		renewal: loginChallenge{loopback, []byte("renew-" + providerMarker),
-			[]byte("callback-" + providerMarker), []byte("second-" + providerMarker)},
+			[]byte("callback-" + providerMarker), []byte("second-" + providerMarker), []byte("lease-two-" + providerMarker)},
 		material: []byte("derived-" + providerMarker), ids: make(map[string]bool),
 	}
 }
@@ -173,7 +188,10 @@ func (s *releaseIssuer) fresh(id string) bool {
 	return true
 }
 
-func (s *releaseIssuer) admitLease(op credential.LeaseOperation) bool {
+// admitLease checks the lease a call names. Renew is sent the issuer's private state. Revoke and Observe are
+// sent what the host they meet sends: the revocation handle and never the state where the mount offers
+// credential.revocation-handle.v1 and this issuer declares revocation, the state and no handle otherwise.
+func (s *releaseIssuer) admitLease(op credential.LeaseOperation, renew bool) bool {
 	if !s.fresh(op.OperationID) || op.IssuerID != "login" || len(op.LeaseHandle) == 0 || len(op.Inputs) != 0 {
 		return false
 	}
@@ -183,8 +201,17 @@ func (s *releaseIssuer) admitLease(op credential.LeaseOperation) bool {
 	if s.leaseHash == ([sha256.Size]byte{}) {
 		s.leaseHash = digest
 	}
-	return s.leaseHash == digest && (op.Revision == 1 && bytes.Equal(op.IssuerPrivateState, s.initial.state) ||
-		op.Revision == 2 && bytes.Equal(op.IssuerPrivateState, s.renewal.state))
+	c := s.initial
+	if op.Revision == 2 {
+		c = s.renewal
+	} else if op.Revision != 1 {
+		return false
+	}
+	byHandle := !renew && s.handles
+	if byHandle {
+		return s.leaseHash == digest && bytes.Equal(op.RevocationHandle, c.handle) && len(op.IssuerPrivateState) == 0
+	}
+	return s.leaseHash == digest && bytes.Equal(op.IssuerPrivateState, c.state) && len(op.RevocationHandle) == 0
 }
 
 func useLoginInput(ctx context.Context, input func(context.Context, string) (credential.Lease, error)) error {
@@ -211,7 +238,7 @@ func (s *releaseIssuer) issue(ctx context.Context, r credential.IssueRequest) (c
 }
 
 func (s *releaseIssuer) renew(ctx context.Context, op credential.LeaseOperation) (credential.IssueResult, error) {
-	if !s.admitLease(op) || op.Revision != 1 {
+	if !s.admitLease(op, true) || op.Revision != 1 {
 		return nil, credential.ErrInvalidMaterial
 	}
 	if err := useLoginInput(ctx, op.Input); err != nil {
@@ -221,7 +248,7 @@ func (s *releaseIssuer) renew(ctx context.Context, op credential.LeaseOperation)
 }
 
 func (s *releaseIssuer) observation(op credential.LeaseOperation, revoke bool) (credential.Observation, error) {
-	if !s.admitLease(op) || len(op.ProtectedPromptAnswer) != 0 || len(op.PendingHandle) != 0 {
+	if !s.admitLease(op, false) || len(op.ProtectedPromptAnswer) != 0 || len(op.PendingHandle) != 0 {
 		return credential.Observation{}, credential.ErrInvalidMaterial
 	}
 	s.mu.Lock()
@@ -261,13 +288,18 @@ type loginExample struct {
 	projection  credential.Lease
 }
 
-func mountLoginExample(t *testing.T) *loginExample {
+func mountLoginExample(t *testing.T, handles bool) *loginExample {
 	t.Helper()
 	e := &loginExample{t: t, issuer: newReleaseIssuer()}
+	e.issuer.handles = handles
+	var options []credentialtest.Option
+	if handles {
+		options = append(options, credentialtest.WithFeatures(protocol.FeatureRevocationHandle))
+	}
 	e.h = credentialtest.Mount(t, "registry", credential.PluginOpts{
 		Issuers: []credential.Issuer{e.issuer.declaration()},
 		Slots:   []credential.Slot{{Name: "api", Accepts: []string{credential.TypeBearer}}},
-	})
+	}, options...)
 	inputs := map[string]credential.Lease{"upstream": {Type: credential.TypeBearer, Revision: 7,
 		Expiry: credential.Static(), Handle: []byte("parent-" + providerMarker),
 		Material: credential.Bearer([]byte(providerMarker))}}
@@ -475,7 +507,8 @@ func (e *loginExample) retire() {
 	e.t.Helper()
 	e.h.Retire()
 	i, r := e.issuer.initial, e.issuer.renewal
-	for _, original := range [][]byte{e.issuer.material, i.ticket, r.ticket, i.state, r.state, i.answer, r.answer,
+	for _, original := range [][]byte{e.issuer.material, i.ticket, r.ticket, i.state, r.state, i.handle, r.handle,
+		i.answer, r.answer,
 		e.interactive.Inputs["upstream"].Material["token"], e.projection.Material["token"]} {
 		if !bytes.Contains(original, []byte(providerMarker)) {
 			e.t.Fatal("terminal cleanup cleared caller-owned fixture bytes")

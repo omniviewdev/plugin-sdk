@@ -68,6 +68,15 @@ const (
 	MaxImportBytes = 512 << 10
 	// MaxHandleBytes keeps ordinary opaque lease and source references bounded.
 	MaxHandleBytes = 512
+	// MaxRevocationHandleBytes bounds the revocation handle an issuer returns with a lease and a host
+	// returns to it on Revoke and Observe: what the issuer needs to end one upstream lease (a lease ID
+	// and the server which issued it), never the credential or the state which renews it. A host keeps
+	// it in a durable record, so it stays as small as the lease handle it travels beside.
+	MaxRevocationHandleBytes = 512
+	// MinSecretLeakBytes is the shortest value of a secret field of a lease's material which its revocation
+	// handle is checked for: a handle which contains one is refused as a leak of the credential. A shorter
+	// value could be there by chance, in a handle which is nothing but a lease ID and a server.
+	MinSecretLeakBytes = 8
 	// MaxURLBytes limits each proposed destination before destination policy is applied.
 	MaxURLBytes = 2048
 	// MaxFeatures bounds work per advertisement, including names not known to this cohort.

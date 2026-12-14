@@ -11,6 +11,7 @@ func extensions() []protocol.Feature {
 	return []protocol.Feature{
 		protocol.FeatureTarget, protocol.FeatureAudience, protocol.FeatureParameters,
 		protocol.FeatureLeaseInputs, protocol.FeatureAWSCredentials, protocol.FeaturePresentation,
+		protocol.FeatureRevocationHandle,
 	}
 }
 
@@ -25,6 +26,7 @@ func TestExtensionVocabulary(t *testing.T) {
 	want := []protocol.Feature{
 		"credential.target.v1", "credential.audience.v1", "credential.parameters.v1",
 		"credential.lease-inputs.v1", "credential.aws-credentials.v1", "credential.presentation.v1",
+		"credential.revocation-handle.v1",
 	}
 	if !slices.Equal(extensions(), want) {
 		t.Fatal("reviewed credential extension vocabulary changed")

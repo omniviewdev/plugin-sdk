@@ -232,6 +232,7 @@ func (s *pluginServer) guarded(method grpc.MethodDesc) grpc.MethodHandler {
 		if g != nil {
 			pin.method, pin.audience = method.MethodName, s.agreement.has(protocol.FeatureAudience)
 			pin.aws = s.agreement.has(protocol.FeatureAWSCredentials)
+			pin.handle = s.agreement.has(protocol.FeatureRevocationHandle)
 			var cancel context.CancelFunc
 			clean, cancel = followRetirement(clean, g.lifetime)
 			defer cancel()
@@ -268,6 +269,11 @@ func (s *pluginServer) requestDecoder(method string, dec func(any) error) func(a
 			// Renew has always taken inputs. Revoke and Observe take them only by agreement.
 			if len(r.GetInputs()) != 0 && (method == methodRevoke || method == methodObserve) &&
 				!s.agreement.has(protocol.FeatureLeaseInputs) {
+				return classError(codes.InvalidArgument)
+			}
+			// The revocation handle belongs to Revoke and Observe, and only by agreement.
+			if len(r.GetRevocationHandle()) != 0 && (method != methodRevoke && method != methodObserve ||
+				!s.agreement.has(protocol.FeatureRevocationHandle)) {
 				return classError(codes.InvalidArgument)
 			}
 		}
@@ -315,6 +321,7 @@ type primaryReplyPin struct {
 	allowed  bool
 	audience bool // The host negotiated credential.audience.v1.
 	aws      bool // The host negotiated credential.aws-credentials.v1.
+	handle   bool // The host negotiated credential.revocation-handle.v1.
 }
 
 // A successful interceptor shortcut cannot borrow another type's handler,
@@ -335,10 +342,11 @@ func (p *primaryReplyPin) requestAllowed(s *pluginServer, req any) bool {
 		return p.issuerRequestAllowed(s, r)
 	case *pb.LeaseOperation:
 		if p.method == methodRenew {
-			return p.issuer.GetRenews() && p.issuerRequestAllowed(s, r)
+			return len(r.GetRevocationHandle()) == 0 && p.issuer.GetRenews() && p.issuerRequestAllowed(s, r)
 		}
 		_, valid := readDuration(r.GetMaxTtl())
 		return valid && len(r.GetProtectedPromptAnswer()) == 0 && p.leaseInputsAllowed(s, r) &&
+			admitsLeaseAddress(p.issuer, p.handle, r) &&
 			(p.method == methodRevoke && p.issuer.GetRevokes() || p.method == methodObserve && p.issuer.GetObserves())
 	}
 	return false
@@ -385,7 +393,7 @@ func (p *primaryReplyPin) interceptedError(m *Manager, out any) error {
 		}
 		// Enforce both TTL horizons from original request receipt. The bind
 		// fence separately checks the remaining lifetime at publication.
-		_, err := readResult(m, p.issuer, r, p.received, p.received, p.ttl)
+		_, err := readResult(m, p.issuer, r, p.received, p.received, p.ttl, p.handle)
 		return err
 	case *pb.Description:
 		if r.GetMetadata().GetTypeId() != p.typeID {

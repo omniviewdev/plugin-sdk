@@ -76,6 +76,7 @@ func credentialContracts() map[protoreflect.Name]credentialShape {
 	ttl := optional("max_ttl", nil)
 	pending := optional("pending_handle", credentialBytes(cw.MaxPendingBytes, false))
 	privateState := optional("issuer_private_state", credentialBytes(cw.MaxPrivateStateBytes, false))
+	revocationHandle := optional("revocation_handle", credentialBytes(cw.MaxRevocationHandleBytes, false))
 	answer := optional("protected_prompt_answer", credentialBytes(cw.MaxPromptAnswerBytes, false))
 	inputs := optional("inputs", nil).list(cw.MaxParentLeases)
 	material := necessary("material", nil)
@@ -154,12 +155,12 @@ func credentialContracts() map[protoreflect.Name]credentialShape {
 		"Expiry": shape(optional("expires_at", nil), optional("unknown_until_rejected", nil),
 			optional("static_expiry", nil)),
 		"Issued": shape(material, expiry, renewAfter, renewable, privateState, ttl,
-			optional("target", nil).list(cw.MaxClaims)),
+			optional("target", nil).list(cw.MaxClaims), revocationHandle, optional("unrevocable", nil)),
 		"Pending": shape(necessary("handle", credentialBytes(cw.MaxPendingBytes, false)),
 			necessary("retry_after", nil)),
 		"IssueResult": shape(version, optional("issued", nil), optional("pending", nil)),
 		"LeaseOperation": shape(version, issuerID, leaseHandle, revision, privateState,
-			opID, silent, pending, inputs, ttl, answer),
+			opID, silent, pending, inputs, ttl, answer, revocationHandle),
 		"Observation": shape(version,
 			necessary("outcome", credentialChoices(cw.Active, cw.Revoked, cw.Unknown, cw.Unavailable)),
 			necessary("observed_at", nil)),

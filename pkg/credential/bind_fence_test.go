@@ -183,7 +183,7 @@ type replyCapture struct {
 func (c replyCapture) Invoke(ctx context.Context, method string, args, reply any, opts ...grpc.CallOption) error {
 	err := c.ClientConnInterface.Invoke(ctx, method, args, reply, opts...)
 	if r, ok := reply.(*pb.IssueResult); ok && err == nil {
-		c.replies <- ownershipBytes(r)
+		c.replies <- ownershipBytes(r)[:2] // The token and the state: this fixture negotiates no revocation handle.
 	}
 	return err
 }

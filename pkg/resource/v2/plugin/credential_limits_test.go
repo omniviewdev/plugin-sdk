@@ -25,6 +25,7 @@ func TestCredentialFieldByteLimits(t *testing.T) {
 		{"LeaseOperation", "", 5, cw.MaxPrivateStateBytes}, {"ImportRequest", "", 3, cw.MaxImportBytes},
 		{"IssueRequest", "", 10, cw.MaxPromptAnswerBytes}, {"LeaseOperation", "", 11, cw.MaxPromptAnswerBytes},
 		{"DeviceCode", "https://example.test/", 1, cw.MaxURLBytes}, {"ConnectionDraft", "", 3, cw.MaxURLBytes},
+		{"Issued", "", 8, cw.MaxRevocationHandleBytes}, {"LeaseOperation", "", 12, cw.MaxRevocationHandleBytes},
 	} {
 		field := c.types[tc.typ].Descriptor().Fields().ByNumber(tc.tag).Name()
 		t.Run(tc.typ+"/"+string(field), func(t *testing.T) {

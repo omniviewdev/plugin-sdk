@@ -89,7 +89,7 @@ func parameterOpts(clock timeutil.Clock, seen chan<- map[string]string) PluginOp
 	issuer.Parameters = []Field{{Name: "role", Required: true}, {Name: "namespace"}}
 	issuer.Issue = func(_ context.Context, r IssueRequest) (IssueResult, error) {
 		seen <- maps.Clone(r.Parameters)
-		return Issued(testMaterial(), Until(clock.Now().Add(time.Minute))), nil
+		return handled(Issued(testMaterial(), Until(clock.Now().Add(time.Minute)))), nil
 	}
 	return opts
 }
@@ -304,7 +304,7 @@ func TestRevokeAndObserveTakeInputsOnlyByAgreement(t *testing.T) {
 			require.Equal(t, tc.current, slices.Contains(agreed, protocol.FeatureLeaseInputs))
 			ctx := t.Context()
 
-			withInput := testOperation()
+			withInput := testRevocation(agreed)
 			withInput.Inputs = []SourceRef{{Slot: "cloud", Ref: []byte("input-reference")}}
 			for _, call := range []struct {
 				name   string
@@ -318,7 +318,7 @@ func TestRevokeAndObserveTakeInputsOnlyByAgreement(t *testing.T) {
 				t.Run(call.name, func(t *testing.T) {
 					// Without inputs the call is what it always was.
 					before := len(tap.seen(call.method))
-					out, err := call.client(ctx, testOperation())
+					out, err := call.client(ctx, testRevocation(agreed))
 					require.NoError(t, err)
 					require.Equal(t, ObservationRevoked, out.Outcome)
 					require.False(t, awaitValue(t, fetched, "issuer run"), "an input came from nowhere")
@@ -352,7 +352,7 @@ func TestRevokeAndObserveTakeInputsOnlyByAgreement(t *testing.T) {
 					rawAnswer.Inputs, rawAnswer.ProtectedPromptAnswer = raw.GetInputs(), answered.ProtectedPromptAnswer
 					_, err = call.raw(ctx, rawAnswer)
 					require.Equal(t, codes.InvalidArgument, status.Code(err))
-					undeclared := testOperation()
+					undeclared := testRevocation(agreed)
 					undeclared.Inputs = []SourceRef{{Slot: "other", Ref: []byte("input-reference")}}
 					_, err = call.client(ctx, undeclared)
 					require.Equal(t, codes.InvalidArgument, status.Code(err))

@@ -154,6 +154,14 @@ func mergeFields(base, own []Field) ([]Field, error) {
 	return out, nil
 }
 
+// fieldsOf returns the effective fields of a type this plugin declares or of a canonical type.
+func (m *Manager) fieldsOf(id string) ([]Field, bool) {
+	if s := m.schemas[id]; s != nil {
+		return s.fields, true
+	}
+	return canonicalFields(id)
+}
+
 // checkMaterial enforces field presence, absence of extras, and byte budgets
 // without rendering or copying values. The transport separately admits the
 // complete outer frame (e.g. an import containing several materials).
@@ -161,16 +169,11 @@ func (m *Manager) checkMaterial(id string, material Material) error {
 	if len(id) > cw.MaxTypeIDBytes || len(material) > cw.MaxMaterialFields {
 		return ErrInvalidMaterial
 	}
-	var fields []Field
-	if s := m.schemas[id]; s != nil {
-		fields = s.fields
-	} else {
-		// An importer may return canonical drafts even if no issuer named
-		// that type. Never treat an unknown non-core type as an opaque schema.
-		var ok bool
-		if fields, ok = canonicalFields(id); !ok {
-			return ErrInvalidMaterial
-		}
+	// An importer may return canonical drafts even if no issuer named that type.
+	// Never treat an unknown non-core type as an opaque schema.
+	fields, ok := m.fieldsOf(id)
+	if !ok {
+		return ErrInvalidMaterial
 	}
 	found, encoded := 0, 0
 	for _, f := range fields {

@@ -78,7 +78,7 @@ func TestPluginRefusesParametersNobodyNegotiated(t *testing.T) {
 				opts.Issuers[0].Parameters = tc.declared
 				opts.Issuers[0].Issue = func(context.Context, IssueRequest) (IssueResult, error) {
 					ran.Add(1)
-					return Issued(testMaterial(), Until(clock.Now().Add(time.Minute))), nil
+					return handled(Issued(testMaterial(), Until(clock.Now().Add(time.Minute)))), nil
 				}
 				f, agreed := boundExtended(t, clock, opts, currentOffer(), cfg, rejectCallbacks{}, tweaks...)
 				require.Contains(t, agreed, protocol.FeatureParameters, "what the host believes")
@@ -103,7 +103,7 @@ func awsIssuerOpts(clock timeutil.Clock, ran *atomic.Int32) PluginOpts {
 	aws := func() IssueResult {
 		ran.Add(1)
 		keys := AWSCredentials([]byte("AKIAEXAMPLE"), []byte("example-secret"), nil)
-		return Issued(keys, Until(clock.Now().Add(time.Minute)))
+		return handled(Issued(keys, Until(clock.Now().Add(time.Minute))))
 	}
 	observe := func(context.Context, LeaseOperation) (Observation, error) {
 		ran.Add(1)
@@ -153,6 +153,9 @@ func TestPluginServesAnAWSIssuerOnlyAfterTheAgreement(t *testing.T) {
 			ctx := t.Context()
 			op := toOperation(LeaseOperation{IssuerID: "produces", OperationID: "attempt", LeaseHandle: []byte("lease"),
 				Revision: 1, Silent: true, MaxTTL: time.Hour})
+			// Revoke and Observe name the lease by its revocation handle, as the host negotiated one.
+			named := toOperation(LeaseOperation{IssuerID: "produces", OperationID: "attempt", LeaseHandle: []byte("lease"),
+				Revision: 1, Silent: true, MaxTTL: time.Hour, RevocationHandle: []byte(handleCanary)})
 			issue := func(issuer string) *pb.IssueRequest {
 				return rawIssue(IssueRequest{IssuerID: issuer, CandidateKey: "candidate", OperationID: "attempt",
 					Silent: true, MaxTTL: time.Hour})
@@ -172,8 +175,8 @@ func TestPluginServesAnAWSIssuerOnlyAfterTheAgreement(t *testing.T) {
 				{"issue what produces it", func() error { _, err := f.wire.Issue(ctx, issue("produces")); return err }},
 				{"issue what requires it", func() error { _, err := f.wire.Issue(ctx, issue("consumes")); return err }},
 				{"renew", func() error { _, err := f.wire.Renew(ctx, op); return err }},
-				{"revoke", func() error { _, err := f.wire.Revoke(ctx, op); return err }},
-				{"observe", func() error { _, err := f.wire.Observe(ctx, op); return err }},
+				{"revoke", func() error { _, err := f.wire.Revoke(ctx, named); return err }},
+				{"observe", func() error { _, err := f.wire.Observe(ctx, named); return err }},
 			} {
 				before := ran.Load()
 				err := call.do()
@@ -199,11 +202,11 @@ func TestPluginRefusesAnInterceptedIssueWithBadParameters(t *testing.T) {
 	opts.Issuers[0].Parameters = []Field{{Name: "role", Required: true}}
 	opts.Issuers[0].Issue = func(context.Context, IssueRequest) (IssueResult, error) {
 		ran.Add(1)
-		return Issued(testMaterial(), Until(clock.Now().Add(time.Minute))), nil
+		return handled(Issued(testMaterial(), Until(clock.Now().Add(time.Minute)))), nil
 	}
 	intercept := func(ctx context.Context, in any, info *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
 		if info.FullMethod == pb.CredentialPlugin_Issue_FullMethodName {
-			return resultFrame(Issued(testMaterial(), Until(clock.Now().Add(time.Minute)))), nil // Not the issuer.
+			return resultFrame(handled(Issued(testMaterial(), Until(clock.Now().Add(time.Minute))))), nil // Not the issuer.
 		}
 		return next(ctx, in)
 	}
@@ -289,7 +292,7 @@ func TestHostSendsNoLeaseInputsWithoutTheAgreement(t *testing.T) {
 			f, agreed := boundBroker(t, clock, opts, tc.offer, bc, rejectCallbacks{})
 			require.Equal(t, tc.agreed, slices.Contains(agreed, protocol.FeatureLeaseInputs))
 
-			withInput := testOperation()
+			withInput := testRevocation(agreed)
 			withInput.Inputs = []SourceRef{{Slot: "cloud", Ref: []byte("input-reference")}}
 			for _, call := range []struct {
 				name, method string
@@ -516,13 +519,13 @@ func TestRevokeAndObserveReportAnInputTheHostDidNotBind(t *testing.T) {
 				return Observation{Outcome: ObservationRevoked, ObservedAt: clock.Now()}, nil
 			}
 			opts.Issuers[0].Revoke, opts.Issuers[0].Observe = ask, ask
-			f, _ := boundExtended(t, clock, opts, tc.offer, fixtureConfig{}, rejectCallbacks{})
+			f, agreedFeatures := boundExtended(t, clock, opts, tc.offer, fixtureConfig{}, rejectCallbacks{})
 
 			for _, call := range []struct {
 				name string
 				do   func(context.Context, LeaseOperation) (Observation, error)
 			}{{"revoke", f.client.Revoke}, {"observe", f.client.Observe}} {
-				_, err := call.do(t.Context(), testOperation())
+				_, err := call.do(t.Context(), testRevocation(agreedFeatures))
 				require.NoError(t, err, call.name)
 				got := awaitValue(t, asked, call.name)
 				if !tc.agreed {
