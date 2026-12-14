@@ -1,0 +1,43 @@
+name: Lint
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint (changed lines)
+    runs-on: ubuntu-latest
+    env:
+      GOWORK: "off"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      # The tree still has a backlog of findings. A finding on a line the pull request changes fails this job, and the
+      # backlog does not. Reproduce locally with `make lint`.
+      - name: Diff the pull request against its base
+        id: patch
+        run: |
+          git fetch --no-tags --depth=1 origin "${{ github.event.pull_request.base.sha }}"
+          changes="$RUNNER_TEMP/changes.patch"
+          git diff --no-ext-diff --no-color "${{ github.event.pull_request.base.sha }}" HEAD > "$changes"
+          printf 'path=%s\n' "$changes" >> "$GITHUB_OUTPUT"
+      # The patch is supplied directly: the action's own new-issues filter would drop a patch outside the workspace.
+      - name: Lint
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+          only-new-issues: false
+          args: >-
+            --new-from-patch="${{ steps.patch.outputs.path }}"
+            --new=false --new-from-rev= --new-from-merge-base=
+            --path-prefix=
+        env:
+          GOFLAGS: ""
