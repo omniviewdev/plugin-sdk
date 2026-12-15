@@ -434,7 +434,9 @@ func validateActionPreviews(actions []sdkaction.Descriptor, handler bool) error 
 
 // validateActionRegistration checks a connection or plugin catalog and requires
 // handlers for every executable declaration on its advertised lane.
-func validateActionRegistration(actions []sdkaction.Descriptor, scope sdkaction.Scope, finite, previews, streaming bool) error {
+func validateActionRegistration(
+	actions []sdkaction.Descriptor, scope sdkaction.Scope, finite, previews, streaming bool,
+) error {
 	if err := validateResourceActionCatalog(actions, scope); err != nil {
 		return err
 	}

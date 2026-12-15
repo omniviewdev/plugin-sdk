@@ -353,7 +353,10 @@ func (s *server) dispatchMutate(ctx context.Context, op *resourcepb.Request_Muta
 // implements, and it answers only a host that announced actionPreview, for an action
 // whose pinned descriptor declares a preview. A preview changes nothing, so no error
 // of it is an unknown outcome.
-func (s *server) dispatchActionPreview(ctx context.Context, op *resourcepb.Request_Action) (*resourcepb.Response, error) {
+func (s *server) dispatchActionPreview(
+	ctx context.Context,
+	op *resourcepb.Request_Action,
+) (*resourcepb.Response, error) {
 	if !announcesActionPreview(ctx) {
 		return nil, unsupported("action preview unsupported")
 	}

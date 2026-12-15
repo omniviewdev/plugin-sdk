@@ -33,6 +33,17 @@ func previewFixture() action.Preview {
 // jsonText is the JSON text of a string, n bytes long (n is at least 2).
 func jsonText(n int) string { return `"` + strings.Repeat("v", n-2) + `"` }
 
+// nested is the JSON text of an empty array inside n-1 arrays: n levels deep.
+func nested(n int) string { return strings.Repeat("[", n) + strings.Repeat("]", n) }
+
+// oneChange is a preview of one change at /a: the shape on which the rules of an operation and of a value are tried.
+func oneChange(op action.ChangeOp, before, after string) action.Preview {
+	return action.Preview{Changes: []action.Change{{Path: "/a", Op: op, Before: before, After: after}}}
+}
+
+// added is a preview that adds a value at /a.
+func added(after string) action.Preview { return oneChange(action.ChangeAdd, "", after) }
+
 func TestPreviewWireGolden(t *testing.T) {
 	golden, err := os.ReadFile("testdata/preview.json")
 	require.NoError(t, err)
@@ -95,7 +106,6 @@ func TestPreviewValidate(t *testing.T) {
 		return out
 	}
 	with := func(c action.Change) action.Preview { return action.Preview{Changes: []action.Change{c}} }
-	deep := strings.Repeat("[", 17) + strings.Repeat("]", 17)
 	for _, tc := range []struct {
 		name    string
 		preview action.Preview
@@ -126,32 +136,29 @@ func TestPreviewValidate(t *testing.T) {
 		{"path with a C1 control", with(replace("/a\u0085b")), false, false},
 		{"path that is not UTF-8", with(replace("/\xff")), false, false},
 
-		{"no operation", with(action.Change{Path: "/a"}), false, false},
-		{"unknown operation", with(action.Change{Path: "/a", Op: "move"}), false, false},
-		{"case of the operation", with(action.Change{Path: "/a", Op: "Replace"}), false, false},
-		{"add", with(action.Change{Path: "/a", Op: action.ChangeAdd, After: "1"}), true, false},
-		{"add with no value", with(action.Change{Path: "/a", Op: action.ChangeAdd}), true, false},
-		{
-			"add with a value before",
-			with(action.Change{Path: "/a", Op: action.ChangeAdd, Before: "1", After: "2"}), false, false,
-		},
-		{"remove", with(action.Change{Path: "/a", Op: action.ChangeRemove, Before: "1"}), true, false},
-		{"remove with no value", with(action.Change{Path: "/a", Op: action.ChangeRemove}), true, false},
-		{"remove with a value after", with(action.Change{Path: "/a", Op: action.ChangeRemove, Before: "1", After: "2"}), false, false},
-		{"replace", with(action.Change{Path: "/a", Op: action.ChangeReplace, Before: "1", After: "2"}), true, false},
+		{"no operation", oneChange("", "", ""), false, false},
+		{"unknown operation", oneChange("move", "", ""), false, false},
+		{"case of the operation", oneChange("Replace", "", ""), false, false},
+		{"add", oneChange(action.ChangeAdd, "", "1"), true, false},
+		{"add with no value", oneChange(action.ChangeAdd, "", ""), true, false},
+		{"add with a value before", oneChange(action.ChangeAdd, "1", "2"), false, false},
+		{"remove", oneChange(action.ChangeRemove, "1", ""), true, false},
+		{"remove with no value", oneChange(action.ChangeRemove, "", ""), true, false},
+		{"remove with a value after", oneChange(action.ChangeRemove, "1", "2"), false, false},
+		{"replace", oneChange(action.ChangeReplace, "1", "2"), true, false},
 
-		{"object value", with(action.Change{Path: "/a", Op: action.ChangeAdd, After: `{"a":[1,2.5e3,null,true,"x"]}`}), true, false},
-		{"string value", with(action.Change{Path: "/a", Op: action.ChangeAdd, After: `"text"`}), true, false},
-		{"value of 512 bytes", with(action.Change{Path: "/a", Op: action.ChangeAdd, After: jsonText(512)}), true, false},
-		{"value of 513 bytes", with(action.Change{Path: "/a", Op: action.ChangeAdd, After: jsonText(513)}), false, true},
-		{"value nested 16 deep", with(action.Change{Path: "/a", Op: action.ChangeAdd, After: strings.Repeat("[", 15) + strings.Repeat("]", 15)}), true, false},
-		{"value nested 17 deep", with(action.Change{Path: "/a", Op: action.ChangeAdd, After: deep}), false, true},
-		{"value that is not JSON", with(action.Change{Path: "/a", Op: action.ChangeAdd, After: "nope"}), false, false},
-		{"unterminated value", with(action.Change{Path: "/a", Op: action.ChangeAdd, After: `{"a":`}), false, false},
-		{"two values", with(action.Change{Path: "/a", Op: action.ChangeAdd, After: "1 2"}), false, false},
-		{"duplicate member in a value", with(action.Change{Path: "/a", Op: action.ChangeAdd, After: `{"a":1,"a":2}`}), false, false},
-		{"value with an unpaired surrogate", with(action.Change{Path: "/a", Op: action.ChangeAdd, After: `"\ud800"`}), false, false},
-		{"value before that is not JSON", with(action.Change{Path: "/a", Op: action.ChangeRemove, Before: "{"}), false, false},
+		{"object value", added(`{"a":[1,2.5e3,null,true,"x"]}`), true, false},
+		{"string value", added(`"text"`), true, false},
+		{"value of 512 bytes", added(jsonText(512)), true, false},
+		{"value of 513 bytes", added(jsonText(513)), false, true},
+		{"value nested 16 deep", added(nested(16)), true, false},
+		{"value nested 17 deep", added(nested(17)), false, true},
+		{"value that is not JSON", added("nope"), false, false},
+		{"unterminated value", added(`{"a":`), false, false},
+		{"two values", added("1 2"), false, false},
+		{"duplicate member in a value", added(`{"a":1,"a":2}`), false, false},
+		{"value with an unpaired surrogate", added(`"\ud800"`), false, false},
+		{"value before that is not JSON", oneChange(action.ChangeRemove, "{", ""), false, false},
 
 		{"warning of 256 bytes", action.Preview{Warnings: []string{strings.Repeat("w", 256)}}, true, false},
 		{"warning of 257 bytes", action.Preview{Warnings: []string{strings.Repeat("w", 257)}}, false, true},
@@ -188,7 +195,10 @@ func TestPreviewByteBudget(t *testing.T) {
 	tuned := func(n int) action.Change {
 		path, before, after := min(n, 255), min(max(n-255, 0), 510), min(max(n-765, 0), 510)
 		return action.Change{
-			Path: "/" + strings.Repeat("t", path), Op: action.ChangeReplace, Before: jsonText(2 + before), After: jsonText(2 + after),
+			Path:   "/" + strings.Repeat("t", path),
+			Op:     action.ChangeReplace,
+			Before: jsonText(2 + before),
+			After:  jsonText(2 + after),
 		}
 	}
 	build := func(large int, tail int) action.Preview {
@@ -250,6 +260,7 @@ func TestPreviewDecodeRefusals(t *testing.T) {
 	texts := func(list string) string {
 		return `{"changes":[],"warnings":[` + list + `],"blockers":[]}`
 	}
+	manyChanges := strings.TrimSuffix(strings.Repeat(`{"path":"/a","op":"replace"},`, 65), ",")
 	for _, tc := range []struct{ name, raw string }{
 		{"null", `null`},
 		{"array", `[]`},
@@ -289,7 +300,7 @@ func TestPreviewDecodeRefusals(t *testing.T) {
 		{"value that is not JSON", change(`"path":"/a","op":"replace","before":"private-marker"`)},
 		{"add with a value before", change(`"path":"/a","op":"add","before":"1"`)},
 		{"remove with a value after", change(`"path":"/a","op":"remove","after":"1"`)},
-		{"too many changes", `{"changes":[` + strings.Repeat(`{"path":"/a","op":"replace"},`, 64) + `{"path":"/a","op":"replace"}],"warnings":[],"blockers":[]}`},
+		{"too many changes", `{"changes":[` + manyChanges + `],"warnings":[],"blockers":[]}`},
 		{"warning that is null", texts(`null`)},
 		{"warning that is a number", texts(`1`)},
 		{"warning that is empty", texts(`""`)},

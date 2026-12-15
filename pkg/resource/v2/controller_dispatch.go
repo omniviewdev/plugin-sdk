@@ -215,22 +215,37 @@ func (c *Controller[T]) Action(ctx context.Context, request ActionRequest) (valu
 // undescribed one, is UNSUPPORTED, whatever the registration holds. A preview changes
 // nothing, so an error is never an unknown outcome. A preview that breaks its bounds is
 // INTERNAL and is not returned.
-func (c *Controller[T]) PreviewAction(ctx context.Context, request ActionRequest) (preview sdkaction.Preview, err error) {
-	var r *Registration[T]
-	defer c.guardContext(ctx, "preview_action", &r, &err)
+func (c *Controller[T]) PreviewAction(ctx context.Context, request ActionRequest) (sdkaction.Preview, error) {
+	var (
+		preview sdkaction.Preview
+		err     error
+		r       *Registration[T]
+	)
+	func() {
+		defer c.guardContext(ctx, "preview_action", &r, &err)
+		preview, err = c.previewAction(ctx, request, &r)
+	}()
+	return preview, err
+}
+
+// previewAction is PreviewAction under its panic guard. It sets r as soon as the registration is known, so that the
+// guard classifies an error with the classifier of the registration that raised it.
+func (c *Controller[T]) previewAction(
+	ctx context.Context, request ActionRequest, r **Registration[T],
+) (sdkaction.Preview, error) {
 	run, err := c.beginAction(ctx, request, false)
-	r = run.registration
+	*r = run.registration
 	if err != nil {
-		return preview, err
+		return sdkaction.Preview{}, err
 	}
 	defer run.done()
 	if run.descriptor == nil || run.descriptor.Preview != sdkaction.PreviewDryRun {
-		return preview, NewError(errorCodeUnsupported, "Action does not declare a preview.")
+		return sdkaction.Preview{}, NewError(errorCodeUnsupported, "Action does not declare a preview.")
 	}
-	if r.PreviewAction == nil {
-		return preview, NewError(errorCodeUnsupported, "Action preview handler is not registered.")
+	if run.registration.PreviewAction == nil {
+		return sdkaction.Preview{}, NewError(errorCodeUnsupported, "Action preview handler is not registered.")
 	}
-	preview, err = r.PreviewAction(run.ctx, run.client, request)
+	preview, err := run.registration.PreviewAction(run.ctx, run.client, request)
 	if err != nil {
 		return sdkaction.Preview{}, err
 	}

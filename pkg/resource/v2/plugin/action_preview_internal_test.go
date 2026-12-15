@@ -27,12 +27,30 @@ type previewTestProvider struct {
 	preparedActionProvider
 
 	previews atomic.Int32
-	preview  func(context.Context, resourcev2.ActionRequest) (sdkaction.Preview, error)
+	preview  previewHandler
 }
 
-func (p *previewTestProvider) PreviewAction(ctx context.Context, in resourcev2.ActionRequest) (sdkaction.Preview, error) {
+// previewHandler is the answer a test gives to a dry run.
+type previewHandler = func(context.Context, resourcev2.ActionRequest) (sdkaction.Preview, error)
+
+func (p *previewTestProvider) PreviewAction(
+	ctx context.Context, in resourcev2.ActionRequest,
+) (sdkaction.Preview, error) {
 	p.previews.Add(1)
 	return p.preview(ctx, in)
+}
+
+func newPreviewProvider(d sdkaction.Descriptor, answer previewHandler) *previewTestProvider {
+	return &previewTestProvider{preparedActionProvider: preparedActionProvider{descriptor: d}, preview: answer}
+}
+
+// requirePreviews fails unless the provider answered exactly this many previews and never ran an action. A dry run
+// that reaches a write handler is the failure these tests look for, so each of them ends by counting.
+func requirePreviews(t *testing.T, p *previewTestProvider, previews int32) {
+	t.Helper()
+	if gotPreviews, gotRuns := p.previews.Load(), p.executions.Load(); gotPreviews != previews || gotRuns != 0 {
+		t.Fatalf("the provider saw %d previews and %d runs, want %d and 0", gotPreviews, gotRuns, previews)
+	}
 }
 
 func previewTestDescriptor(scope sdkaction.Scope) sdkaction.Descriptor {
@@ -49,11 +67,12 @@ func previewTestAnswer() sdkaction.Preview {
 	}
 }
 
-func answersPreview(p sdkaction.Preview) func(context.Context, resourcev2.ActionRequest) (sdkaction.Preview, error) {
+func answersPreview(p sdkaction.Preview) previewHandler {
 	return func(context.Context, resourcev2.ActionRequest) (sdkaction.Preview, error) { return p, nil }
 }
 
-// rawDryRun sends the request as a dry run on the finite lane, with the announcement given and without the client's own.
+// rawDryRun sends the request as a dry run on the finite lane, as a caller that skips the client would: with the
+// announcement given, and not the client's own.
 func rawDryRun(
 	ctx context.Context, t *testing.T, c *Client, in resourcev2.ActionRequest, announced string,
 ) (*resourcepb.Response, error) {
@@ -88,57 +107,48 @@ func domainErrorOrNil(err error) error {
 }
 
 func TestPreviewIsOneRPCAndNeverReachesAction(t *testing.T) {
-	for _, scope := range []sdkaction.Scope{sdkaction.ScopeInstance, sdkaction.ScopeType, sdkaction.ScopeConnection, sdkaction.ScopePlugin} {
-		t.Run(string(scope), func(t *testing.T) {
-			p := &previewTestProvider{
-				preparedActionProvider: preparedActionProvider{descriptor: previewTestDescriptor(scope)},
-				preview:                answersPreview(previewTestAnswer()),
-			}
-			var calls preparedRPCs
-			s := calls.server()
-			RegisterServer(s, p)
-			c := NewClient(pipe(t, s))
-			base, cancel := context.WithTimeout(t.Context(), scopeWatchGuard)
-			defer cancel()
-			ctx, in, typ := discoverPreparedAction(t, base, c, p.descriptor)
-			in.OperationID = ""
-			discovery := preparedCalls{unary: 2, features: 1}
-			if scope != sdkaction.ScopePlugin {
-				discovery.unary++
-			}
-			calls.assertCalls(t, discovery)
-
-			got, err := c.PreviewActionPrepared(ctx, in, typ)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !reflect.DeepEqual(got, previewTestAnswer()) {
-				t.Fatalf("preview = %+v, want %+v", got, previewTestAnswer())
-			}
-			calls.assertCalls(t, preparedCalls{unary: 1, finite: 1})
-			if p.previews.Load() != 1 || p.executions.Load() != 0 {
-				t.Fatalf("a dry run made %d previews and %d runs, want 1 and 0", p.previews.Load(), p.executions.Load())
-			}
-
-			// The cold call discovers first, then sends one dry run.
-			in.ExpectedDescriptor = nil
-			if got, err = c.PreviewAction(ctx, in); err != nil || !reflect.DeepEqual(got, previewTestAnswer()) {
-				t.Fatalf("cold preview = %+v, %v", got, err)
-			}
-			if p.previews.Load() != 2 || p.executions.Load() != 0 {
-				t.Fatalf("after the cold call: %d previews and %d runs, want 2 and 0", p.previews.Load(), p.executions.Load())
-			}
-		})
+	for _, scope := range []sdkaction.Scope{
+		sdkaction.ScopeInstance, sdkaction.ScopeType, sdkaction.ScopeConnection, sdkaction.ScopePlugin,
+	} {
+		t.Run(string(scope), func(t *testing.T) { previewIsOneRPC(t, scope) })
 	}
 }
 
-// A provider whose Action and StreamAction cannot be called at all survives a dry run: the SDK server routes it to
-// PreviewAction only, whatever else the provider implements.
-func TestPreviewNeverCallsAnyOtherProviderMethod(t *testing.T) {
-	p := &previewTestProvider{
-		preparedActionProvider: preparedActionProvider{descriptor: previewTestDescriptor(sdkaction.ScopeInstance)},
-		preview:                answersPreview(sdkaction.Preview{}),
+func previewIsOneRPC(t *testing.T, scope sdkaction.Scope) {
+	p := newPreviewProvider(previewTestDescriptor(scope), answersPreview(previewTestAnswer()))
+	var calls preparedRPCs
+	s := calls.server()
+	RegisterServer(s, p)
+	c := NewClient(pipe(t, s))
+	base, cancel := context.WithTimeout(t.Context(), scopeWatchGuard)
+	defer cancel()
+	ctx, in, typ := discoverPreparedAction(t, base, c, p.descriptor)
+	in.OperationID = ""
+	discovery := preparedCalls{unary: 2, features: 1}
+	if scope != sdkaction.ScopePlugin {
+		discovery.unary++ // The catalog is observed only for routed scopes.
 	}
+	calls.assertCalls(t, discovery)
+
+	got, err := c.PreviewActionPrepared(ctx, in, typ)
+	if err != nil || !reflect.DeepEqual(got, previewTestAnswer()) {
+		t.Fatalf("preview = %+v, %v, want %+v", got, err, previewTestAnswer())
+	}
+	calls.assertCalls(t, preparedCalls{unary: 1, finite: 1})
+	requirePreviews(t, p, 1)
+
+	// The cold call discovers first, then sends one dry run.
+	in.ExpectedDescriptor = nil
+	if got, err = c.PreviewAction(ctx, in); err != nil || !reflect.DeepEqual(got, previewTestAnswer()) {
+		t.Fatalf("cold preview = %+v, %v", got, err)
+	}
+	requirePreviews(t, p, 2)
+}
+
+// A dry run reaches the provider's PreviewAction and nothing else: the write handlers of preparedActionProvider count
+// their runs, and the count stays zero however many dry runs are sent.
+func TestPreviewNeverCallsAnyOtherProviderMethod(t *testing.T) {
+	p := newPreviewProvider(previewTestDescriptor(sdkaction.ScopeInstance), answersPreview(sdkaction.Preview{}))
 	c := NewClient(pipe(t, serverOf(p)))
 	ctx, in, typ := discoverPreparedAction(t, t.Context(), c, p.descriptor)
 	in.OperationID = ""
@@ -147,9 +157,7 @@ func TestPreviewNeverCallsAnyOtherProviderMethod(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if p.executions.Load() != 0 {
-		t.Fatalf("a dry run reached a write handler %d times", p.executions.Load())
-	}
+	requirePreviews(t, p, 3)
 }
 
 func serverOf(p resourcev2.Provider) *grpc.Server {
@@ -186,7 +194,7 @@ func TestPreviewWithoutTheTraitSendsNothing(t *testing.T) {
 func TestPreviewOfAnActionThatDeclaresNoneSendsNothing(t *testing.T) {
 	d := previewTestDescriptor(sdkaction.ScopeInstance)
 	d.Preview = ""
-	p := &previewTestProvider{preparedActionProvider: preparedActionProvider{descriptor: d}, preview: answersPreview(sdkaction.Preview{})}
+	p := newPreviewProvider(d, answersPreview(sdkaction.Preview{}))
 	var calls preparedRPCs
 	s := calls.server()
 	RegisterServer(s, p)
@@ -207,17 +215,12 @@ func TestPreviewOfAnActionThatDeclaresNoneSendsNothing(t *testing.T) {
 		t.Fatalf("raw dry run: got %v, want UNSUPPORTED", err)
 	}
 	calls.assertCalls(t, preparedCalls{unary: 1, finite: 1})
-	if p.previews.Load() != 0 || p.executions.Load() != 0 {
-		t.Fatalf("the provider saw %d previews and %d runs of an action that declares no preview", p.previews.Load(), p.executions.Load())
-	}
+	requirePreviews(t, p, 0)
 }
 
 // A dry run from a caller that did not announce actionPreview is refused: the trait was never stated to it.
 func TestADryRunNeedsTheAnnouncement(t *testing.T) {
-	p := &previewTestProvider{
-		preparedActionProvider: preparedActionProvider{descriptor: previewTestDescriptor(sdkaction.ScopeInstance)},
-		preview:                answersPreview(sdkaction.Preview{}),
-	}
+	p := newPreviewProvider(previewTestDescriptor(sdkaction.ScopeInstance), answersPreview(sdkaction.Preview{}))
 	c := NewClient(pipe(t, serverOf(p)))
 	ctx, in, _ := discoverPreparedAction(t, t.Context(), c, p.descriptor)
 	in.OperationID = ""
@@ -226,9 +229,7 @@ func TestADryRunNeedsTheAnnouncement(t *testing.T) {
 			t.Fatalf("announced %q: got %v, want UNSUPPORTED", announced, err)
 		}
 	}
-	if p.previews.Load() != 0 || p.executions.Load() != 0 {
-		t.Fatalf("the provider saw %d previews and %d runs", p.previews.Load(), p.executions.Load())
-	}
+	requirePreviews(t, p, 0)
 	out, err := rawDryRun(ctx, t, c, in, "actionPreview")
 	if err != nil || len(out.GetPreviewJson()) == 0 {
 		t.Fatalf("a host that announced it: %v, %v", out, err)
@@ -236,10 +237,7 @@ func TestADryRunNeedsTheAnnouncement(t *testing.T) {
 }
 
 func TestADryRunCarriesNoOperationID(t *testing.T) {
-	p := &previewTestProvider{
-		preparedActionProvider: preparedActionProvider{descriptor: previewTestDescriptor(sdkaction.ScopeInstance)},
-		preview:                answersPreview(sdkaction.Preview{}),
-	}
+	p := newPreviewProvider(previewTestDescriptor(sdkaction.ScopeInstance), answersPreview(sdkaction.Preview{}))
 	c := NewClient(pipe(t, serverOf(p)))
 	ctx, in, typ := discoverPreparedAction(t, t.Context(), c, p.descriptor)
 	in.OperationID = "preview-run"
@@ -249,24 +247,20 @@ func TestADryRunCarriesNoOperationID(t *testing.T) {
 	if _, err := rawDryRun(ctx, t, c, in, thisSDKAnnounces); resourcev2.ErrorCode(err) != "INVALID_REQUEST" {
 		t.Fatalf("server: got %v, want INVALID_REQUEST", err)
 	}
-	if p.previews.Load() != 0 || p.executions.Load() != 0 {
-		t.Fatalf("the provider saw %d previews and %d runs", p.previews.Load(), p.executions.Load())
-	}
+	requirePreviews(t, p, 0)
 }
 
-// A stream that carried dry_run would run the action. The stream lane refuses it before the provider.
-func TestAStreamCannotBeADryRun(t *testing.T) {
-	d := preparedDescriptor(sdkaction.ScopeInstance, true)
-	p := &previewTestProvider{preparedActionProvider: preparedActionProvider{descriptor: d}, preview: answersPreview(sdkaction.Preview{})}
-	c := NewClient(pipe(t, serverOf(p)))
-	ctx, in, _ := discoverPreparedAction(t, t.Context(), c, d)
-	in.OperationID = ""
+// rawDryRunStream opens the stream lane with a request that carries dry_run, as a caller that skips the client would,
+// and returns how the stream ended.
+func rawDryRunStream(ctx context.Context, t *testing.T, c *Client, in resourcev2.ActionRequest) error {
+	t.Helper()
 	input, err := resourcev2.ToProtoActionRequest(in)
 	if err != nil {
 		t.Fatal(err)
 	}
 	input.DryRun = true
-	if ctx, err = outgoingSession(metadata.AppendToOutgoingContext(ctx, featureExtensionsMetadata, thisSDKAnnounces)); err != nil {
+	ctx, err = outgoingSession(metadata.AppendToOutgoingContext(ctx, featureExtensionsMetadata, thisSDKAnnounces))
+	if err != nil {
 		t.Fatal(err)
 	}
 	stream, err := c.conn.NewStream(ctx, &resourcepb.ResourceAncillary_ServiceDesc.Streams[1],
@@ -281,18 +275,23 @@ func TestAStreamCannotBeADryRun(t *testing.T) {
 	if err = stream.CloseSend(); err != nil {
 		t.Fatal(err)
 	}
-	for {
-		e := &envelope{message: &resourcepb.ActionStreamEvent{}}
-		if err = stream.RecvMsg(e); err != nil {
-			break
-		}
+	for err == nil {
+		err = stream.RecvMsg(&envelope{message: &resourcepb.ActionStreamEvent{}})
 	}
-	if code := resourcev2.ErrorCode(domainError(err)); code != "INVALID_REQUEST" {
+	return domainError(err)
+}
+
+// A stream that carried dry_run would run the action. The stream lane refuses it before the provider.
+func TestAStreamCannotBeADryRun(t *testing.T) {
+	d := preparedDescriptor(sdkaction.ScopeInstance, true)
+	p := newPreviewProvider(d, answersPreview(sdkaction.Preview{}))
+	c := NewClient(pipe(t, serverOf(p)))
+	ctx, in, _ := discoverPreparedAction(t, t.Context(), c, d)
+	in.OperationID = ""
+	if err := rawDryRunStream(ctx, t, c, in); resourcev2.ErrorCode(err) != "INVALID_REQUEST" {
 		t.Fatalf("the stream ended with %v, want INVALID_REQUEST", err)
 	}
-	if p.executions.Load() != 0 || p.previews.Load() != 0 {
-		t.Fatalf("a dry run on the stream lane reached the provider: %d runs, %d previews", p.executions.Load(), p.previews.Load())
-	}
+	requirePreviews(t, p, 0)
 }
 
 func TestPreviewFailuresAreNeverUnknownOutcomes(t *testing.T) {
@@ -300,22 +299,21 @@ func TestPreviewFailuresAreNeverUnknownOutcomes(t *testing.T) {
 	for i := range tooMany.Changes {
 		tooMany.Changes[i] = sdkaction.Change{Path: "/a", Op: sdkaction.ChangeReplace}
 	}
+	badPath := sdkaction.Preview{Changes: []sdkaction.Change{{Path: "spec", Op: sdkaction.ChangeAdd}}}
+	unreachable := func(context.Context, resourcev2.ActionRequest) (sdkaction.Preview, error) {
+		return sdkaction.Preview{}, resourcev2.NewError("UNAVAILABLE", "The backend is unreachable.")
+	}
 	for _, tc := range []struct {
-		name string
-		do   func(context.Context, resourcev2.ActionRequest) (sdkaction.Preview, error)
-		code string
+		name   string
+		answer previewHandler
+		code   string
 	}{
-		{"provider error", func(context.Context, resourcev2.ActionRequest) (sdkaction.Preview, error) {
-			return sdkaction.Preview{}, resourcev2.NewError("UNAVAILABLE", "The backend is unreachable.")
-		}, "UNAVAILABLE"},
+		{"provider error", unreachable, "UNAVAILABLE"},
 		{"preview over its bounds", answersPreview(tooMany), "INTERNAL"},
-		{"preview with a bad path", answersPreview(sdkaction.Preview{Changes: []sdkaction.Change{{Path: "spec", Op: sdkaction.ChangeAdd}}}), "INTERNAL"},
+		{"preview with a bad path", answersPreview(badPath), "INTERNAL"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p := &previewTestProvider{
-				preparedActionProvider: preparedActionProvider{descriptor: previewTestDescriptor(sdkaction.ScopeInstance)},
-				preview:                tc.do,
-			}
+			p := newPreviewProvider(previewTestDescriptor(sdkaction.ScopeInstance), tc.answer)
 			c := NewClient(pipe(t, serverOf(p)))
 			ctx, in, typ := discoverPreparedAction(t, t.Context(), c, p.descriptor)
 			in.OperationID = ""
@@ -333,6 +331,11 @@ func TestPreviewFailuresAreNeverUnknownOutcomes(t *testing.T) {
 	}
 }
 
+// previewDocument is a preview document with the given changes and warnings, as a hostile plugin could send it.
+func previewDocument(changes, warnings string) []byte {
+	return []byte(`{"changes":[` + changes + `],"warnings":[` + warnings + `],"blockers":[]}`)
+}
+
 // A hostile plugin cannot hand the host a preview that breaks its bounds: the wire refuses it before it is decoded.
 func TestPreviewJSONIsAdmittedAtTheWire(t *testing.T) {
 	response := (&resourcepb.Response{}).ProtoReflect().Descriptor()
@@ -347,6 +350,8 @@ func TestPreviewJSONIsAdmittedAtTheWire(t *testing.T) {
 	if err = ValidateWire(frame(valid), response); err != nil {
 		t.Fatal(err)
 	}
+	manyChanges := strings.TrimSuffix(strings.Repeat(`{"path":"/a","op":"add"},`, 65), ",")
+	overBudget := `"` + strings.Repeat("w", 33<<10) + `"`
 	for name, tc := range map[string]struct {
 		raw  []byte
 		code string
@@ -356,19 +361,20 @@ func TestPreviewJSONIsAdmittedAtTheWire(t *testing.T) {
 		"not an object":    {[]byte(`[]`), "INVALID_REQUEST"},
 		"missing list":     {[]byte(`{"changes":[],"warnings":[]}`), "INVALID_REQUEST"},
 		"unknown member":   {[]byte(`{"changes":[],"warnings":[],"blockers":[],"x":1}`), "INVALID_REQUEST"},
-		"bad change":       {[]byte(`{"changes":[{"path":"a","op":"add"}],"warnings":[],"blockers":[]}`), "INVALID_REQUEST"},
-		"over the budget":  {[]byte(`{"changes":[],"warnings":["` + strings.Repeat("w", 33<<10) + `"],"blockers":[]}`), "RESOURCE_LIMIT"},
-		"too many changes": {[]byte(`{"changes":[` + strings.Repeat(`{"path":"/a","op":"add"},`, 64) + `{"path":"/a","op":"add"}],"warnings":[],"blockers":[]}`), "RESOURCE_LIMIT"},
+		"bad change":       {previewDocument(`{"path":"a","op":"add"}`, ""), "INVALID_REQUEST"},
+		"over the budget":  {previewDocument("", overBudget), "RESOURCE_LIMIT"},
+		"too many changes": {previewDocument(manyChanges, ""), "RESOURCE_LIMIT"},
 	} {
-		if err := ValidateWire(frame(tc.raw), response); resourcev2.ErrorCode(err) != tc.code {
-			t.Errorf("%s: got %v, want %s", name, err, tc.code)
+		if got := resourcev2.ErrorCode(ValidateWire(frame(tc.raw), response)); got != tc.code {
+			t.Errorf("%s: got %s, want %s", name, got, tc.code)
 		}
 	}
 }
 
 // The dry run on the wire is field 8 of ActionInput, and its answer is field 8 of Response: a golden of the bytes, so
 // that a renumbering is a visible change. Both are additive and negotiated by actionPreview, so the resource wire
-// keeps its number: a plugin that predates the field refuses it as unknown, and a host that predates the arm never asks.
+// keeps its number: a plugin that predates the field refuses it as unknown, and a host that predates the arm never
+// asks.
 func TestPreviewWireGolden(t *testing.T) {
 	marshal := proto.MarshalOptions{Deterministic: true}
 	request, err := marshal.Marshal(&resourcepb.Request{
@@ -392,44 +398,57 @@ func TestPreviewWireGolden(t *testing.T) {
 	}
 }
 
+// announcingHost is a host as a plugin hears it: the extension traits it announced, which the plugin answers by
+// stating its own.
+type announcingHost struct {
+	name      string
+	announced []string
+	asked     bool // Whether the announcement names actionPreview.
+}
+
+func announcingHosts() []announcingHost {
+	return []announcingHost{
+		{"a host that announces nothing", nil, false},
+		{"a host that announces an empty list", []string{""}, false},
+		{"a host of SDK v0.45", []string{v037Announces + ",preparedActions,actionReceipts"}, false},
+		{"a host that announces it", []string{"actionPreview"}, true},
+		{"a host that announces it among others", []string{"actionReceipts, actionPreview"}, true},
+		{"a host that announces it on a second header", []string{"actionReceipts", "actionPreview"}, true},
+		{"this SDK's client", []string{thisSDKAnnounces}, true},
+	}
+}
+
+// requireTraitsStated fails unless the plugin stated actionPreview to the host exactly when the host asked for it and
+// the provider answers a dry run, and what it stated is a list that the host's own validator reads.
+func requireTraitsStated(t *testing.T, conn grpc.ClientConnInterface, host announcingHost, previews bool) {
+	t.Helper()
+	told := rawFeatures(t, conn, host.announced...)
+	if got := slices.Contains(told, resourcev2.FeatureActionPreview); got != (host.asked && previews) {
+		t.Errorf("%s was told %v: stated = %v", host.name, told, got)
+	}
+	if err := resourcev2.ValidateFeatures(resourcev2.FeatureSet{Traits: told}); err != nil {
+		t.Errorf("%s was told a list ValidateFeatures refuses: %v", host.name, err)
+	}
+}
+
 // actionPreview is an extension trait, never part of the frozen baseline: a plugin states it only to a host that
 // announced it, and only when its provider answers a dry run.
 func TestActionPreviewIsStatedOnlyToAHostThatAnnouncesItForAProviderThatPreviews(t *testing.T) {
-	withPreview := &previewTestProvider{preparedActionProvider: preparedActionProvider{descriptor: previewTestDescriptor(sdkaction.ScopeInstance)}, preview: answersPreview(sdkaction.Preview{})}
-	without := &preparedActionProvider{descriptor: previewTestDescriptor(sdkaction.ScopeInstance)}
+	descriptor := previewTestDescriptor(sdkaction.ScopeInstance)
+	previewing := newPreviewProvider(descriptor, answersPreview(sdkaction.Preview{}))
+	plain := &preparedActionProvider{descriptor: descriptor}
 	for _, tc := range []struct {
 		name     string
 		provider resourcev2.Provider
 		previews bool
 	}{
-		{"a provider that previews", withPreview, true},
-		{"a provider that does not", without, false},
+		{"a provider that previews", previewing, true},
+		{"a provider that does not", plain, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			conn := pipe(t, serverOf(tc.provider))
-			for _, host := range []struct {
-				name      string
-				announced []string
-				asked     bool
-			}{
-				{"a host that announces nothing", nil, false},
-				{"a host that announces an empty list", []string{""}, false},
-				{"a host of SDK v0.45", []string{v037Announces + ",preparedActions,actionReceipts"}, false},
-				{"a host that announces it", []string{"actionPreview"}, true},
-				{"a host that announces it among others", []string{"actionReceipts, actionPreview"}, true},
-				{"a host that announces it on a second header", []string{"actionReceipts", "actionPreview"}, true},
-				{"this SDK's client", []string{thisSDKAnnounces}, true},
-			} {
-				told := rawFeatures(t, conn, host.announced...)
-				if got := slices.Contains(told, resourcev2.FeatureActionPreview); got != (host.asked && tc.previews) {
-					t.Errorf("%s was told %v: stated = %v", host.name, told, got)
-				}
-				if err := resourcev2.ValidateFeatures(resourcev2.FeatureSet{Traits: told}); err != nil {
-					t.Errorf("%s was told a list ValidateFeatures refuses: %v", host.name, err)
-				}
-				if !host.asked && slices.Contains(told, resourcev2.FeatureActionPreview) {
-					t.Errorf("a host that did not announce actionPreview was told it: %v", told)
-				}
+			for _, host := range announcingHosts() {
+				requireTraitsStated(t, conn, host, tc.previews)
 			}
 			got, err := NewClient(conn).Features(t.Context())
 			if err != nil || got.Has(resourcev2.FeatureActionPreview) != tc.previews {

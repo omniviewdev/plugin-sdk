@@ -96,7 +96,7 @@ func streamActionHandler(srv any, stream grpc.ServerStream) (result error) {
 		return rpcError(unsupported("unsupported stream wire version"))
 	}
 	// A dry run is a finite request: a stream that carried one would run the action.
-	if r.Action.GetDryRun() {
+	if r.GetAction().GetDryRun() {
 		return rpcError(invalid("a stream cannot be a dry run"))
 	}
 	in, err := resourcev2.FromProtoActionRequest(r.Action)

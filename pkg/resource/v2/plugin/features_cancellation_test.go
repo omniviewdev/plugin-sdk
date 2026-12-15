@@ -134,8 +134,9 @@ func TestSDKActionTraitsAreStatedOnce(t *testing.T) {
 	}
 	// A provider that answers a dry run adds the trait once, and never to the provider's own list.
 	previewing := serverFeatures(ctx, own, true)
-	if want := append(slices.Clone(stated.Traits), resourcev2.FeatureActionPreview); !slices.Equal(previewing.Traits, want) {
-		t.Fatalf("stated %v, want %v", previewing.Traits, want)
+	wantPreviewing := append(slices.Clone(stated.Traits), resourcev2.FeatureActionPreview)
+	if !slices.Equal(previewing.Traits, wantPreviewing) {
+		t.Fatalf("stated %v, want %v", previewing.Traits, wantPreviewing)
 	}
 	if again := serverFeatures(ctx, previewing, true); !slices.Equal(again.Traits, previewing.Traits) {
 		t.Fatalf("stated %v, want %v", again.Traits, previewing.Traits)
