@@ -1,0 +1,60 @@
+// Package signals is the one data shape of metrics, logs and events: the Frame. A provider makes frames with a
+// builder, the host checks every frame that a plugin sends with Validate, and everything that reads signals reads
+// frames. The contract is named "omniview.signals.frame", at type version 1.0.
+//
+// # The frame
+//
+// A frame is a list of fields of equal length, and what the frame says of itself. Rows are aligned by index: row i
+// is element i of every field. A field holds its values in one typed column, and the same bytes travel on the wire,
+// so encoding a frame copies nothing. There are four kinds, and a kind fixes the fields of its frames, in order, with
+// their types:
+//
+//   - series: time and a value, one frame for each series. A series is on a grid when its window has a step, and then
+//     the time of row i is From + i*Step and the frame holds no time for a point. Off a grid, the times are the
+//     source's own and strictly ascend. A gap is a null in the value, never a dropped point and never zero.
+//   - numeric: subject, value, status and observed time, a row for each subject, for current values. A row has a value
+//     exactly when its status is ok.
+//   - logs: time, body, severity, source, origin and replay. A body keeps the bytes that the source wrote. A time of
+//     zero is a line that has none, such as a continuation piece of a long line.
+//   - events: time, last, severity, reason, message, subject, count, id and origin, newest first, an id for each event.
+//
+// A time is int64 microseconds since the Unix epoch, UTC. An int or a time is within MaxSafeInt, so that a window needs
+// no big integers. A number is finite: a missing value is a null, and NaN and infinity are refused. Unit and labels
+// belong to the value field. The name of the value field of a series or a numeric frame is the id of its signal.
+//
+// A frame of a status other than ok holds no data: its kind, its status, an optional message and no fields. An answer
+// that holds nothing is a frame with its fields and no rows. A provider error is a status, never a frame of zeros.
+//
+// # Tables
+//
+// A frame names subjects and, for logs, log sources by number. A query frame is self-contained: it holds the entries
+// of every number that its rows name, and the number of an entry is its position. A stream frame, which has a Seq,
+// holds only the entries that are new to its session, numbered from the session's counter, and a number is never
+// reused. Validate takes a Tables, which answers for the session, and a stream frame is not checked without one. A
+// subject is a resourcev2.Subject: a route and a resource and an optional part of it, or a connection and no resource.
+//
+// # Nulls, strings and text
+//
+// A validity bit set says which rows have a value, and nil says that all do. A null holds the zero value in its place,
+// so that frames that hold the same data hold the same bytes. A string column is one blob and the offsets of its
+// values, and Bytes returns a value as a view. The text that travels as a protobuf string, which is the meta, the
+// names, the labels and the tables, is UTF-8: the builder repairs it and Validate refuses it. The values of a string
+// column are bytes, and nothing here scans them for UTF-8: the window's encoder replaces what is not.
+//
+// # The builder and Validate
+//
+// NewGridSeries, NewSeries, NewNumeric, NewLogs and NewEvents make frames. A builder repairs what it can and says
+// what it did in the frame's Truncated: a text that is not UTF-8 becomes U+FFFD, a value over its cap is cut with the
+// marker "…", and a row beyond a cap on rows or bytes is not added. It refuses what it cannot represent. The first
+// refusal is remembered, so appending needs no check, and Frame returns it. A built frame is immutable by convention:
+// no method changes it, and a frame may be shared between readers.
+//
+// Validate checks a frame against every rule of the contract: the frame's meta, its caps, its fields, its tables and
+// the rules of its kind. The refusal is an *Error with the rule that was broken, the role of the field and the row. It
+// holds only sentences of this package, and never a byte of the text that a plugin sent, so it may go into a log, to a
+// window and to an agent as it is. The caps are the constants of limits.go.
+//
+// A series with a connection-wide subject is checked with no allocation, whatever its length, and a resource that is a
+// subject costs the computation of its address key once. The check of a numeric frame and of an events frame makes one
+// table, for the most rows there can be.
+package signals
