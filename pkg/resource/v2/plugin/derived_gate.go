@@ -123,7 +123,8 @@ func (e *sourceEmitter) admitDerived(ctx context.Context, observations []resourc
 		if derived == nil {
 			continue
 		}
-		if err := resourcev2.ValidateDerivedFacts(e.descriptor, *derived); err != nil {
+		address := observations[i].Record.Reference.Address
+		if err := resourcev2.ValidateDerivedFactsOf(address, e.descriptor, *derived); err != nil {
 			e.logDerivedDrop(ctx, err)
 			observations, owned = withoutDerivedAt(observations, i, owned)
 		}
@@ -139,7 +140,8 @@ func (e *sourceEmitter) admitChangesDerived(ctx context.Context, changes []resou
 		if observation == nil || observation.Derived == nil {
 			continue
 		}
-		err := resourcev2.ValidateDerivedFacts(e.descriptor, *observation.Derived)
+		address := observation.Record.Reference.Address
+		err := resourcev2.ValidateDerivedFactsOf(address, e.descriptor, *observation.Derived)
 		if err == nil {
 			continue
 		}

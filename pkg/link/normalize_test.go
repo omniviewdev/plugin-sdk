@@ -1,0 +1,271 @@
+package link_test
+
+import (
+	"encoding/base64"
+	"encoding/hex"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/link"
+)
+
+const (
+	digestHex  = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	digestText = "sha256:" + digestHex
+)
+
+// row is one value of a kind and what the kind writes it as; an empty want says that the kind refuses it.
+type row struct {
+	in, want string
+}
+
+func spkiRaw() []byte {
+	raw := make([]byte, 32)
+	for i := range raw {
+		raw[i] = byte(i)
+	}
+	return raw
+}
+
+func normalizerRows() map[string][]row {
+	spki := hex.EncodeToString(spkiRaw())
+	var pairs []string
+	for i := 0; i < len(spki); i += 2 {
+		pairs = append(pairs, strings.ToUpper(spki[i:i+2]))
+	}
+	colons := strings.Join(pairs, ":")
+	return map[string][]row{
+		link.KindAWSARN: {
+			{
+				"arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/web/50dc6c495c0c9188",
+				"arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/web/50dc6c495c0c9188",
+			},
+			{
+				"arn:aws:ELASTICLOADBALANCING:US-EAST-1:123456789012:loadbalancer/app/Web/50dc",
+				"arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/Web/50dc",
+			},
+			{
+				"  arn:aws:acm:eu-west-1:123456789012:certificate/abc-123\n",
+				"arn:aws:acm:eu-west-1:123456789012:certificate/abc-123",
+			},
+			{"arn:aws:s3:::my-bucket", "arn:aws:s3:::my-bucket"},
+			{"arn:aws:iam::aws:policy/AdministratorAccess", "arn:aws:iam::aws:policy/AdministratorAccess"},
+			{
+				"arn:aws-cn:ec2:cn-north-1:123456789012:instance/i-0123456789abcdef0",
+				"arn:aws-cn:ec2:cn-north-1:123456789012:instance/i-0123456789abcdef0",
+			},
+			{
+				"arn:aws-us-gov:ec2:us-gov-west-1:123456789012:instance/i-0123456789abcdef0",
+				"arn:aws-us-gov:ec2:us-gov-west-1:123456789012:instance/i-0123456789abcdef0",
+			},
+			{"", ""},
+			{"arn:aws:ec2", ""},
+			{"arn:aws:ec2:us-east-1:12345:instance/i-1", ""},
+			{"arn:aws:ec2:us-east-1:123456789012:", ""},
+			{"arn:azure:ec2:us-east-1:123456789012:instance/i-1", ""},
+			{"arn:AWS:ec2:us-east-1:123456789012:instance/i-1", ""},
+			{"ARN:aws:ec2:us-east-1:123456789012:instance/i-1", ""},
+			{"arn:aws:ec2:useast1:123456789012:instance/i-1", ""},
+			{"arn:aws:ec2:us-east-1:123456789012:instance/a b", ""},
+			{"arn:aws:ec2:us-east-1:123456789012:instance/\x00", ""},
+		},
+		link.KindAWSAccount: {
+			{"123456789012", "123456789012"}, {" 123456789012 ", "123456789012"}, {"012345678901", "012345678901"},
+			{"12345678901", ""}, {"1234567890123", ""}, {"12345678901a", ""}, {"", ""},
+		},
+		link.KindAWSEC2Instance: {
+			{
+				"i-0123456789abcdef0",
+				"i-0123456789abcdef0",
+			}, {"I-0123456789ABCDEF0", "i-0123456789abcdef0"}, {"i-0abcdef1", "i-0abcdef1"},
+			{"i-0abcdef12", ""}, {"vol-0123456789abcdef0", ""}, {"i-0123456789abcdeg0", ""}, {"i-", ""},
+		},
+		link.KindAWSEBSVolume: {
+			{"vol-0123456789abcdef0", "vol-0123456789abcdef0"}, {"VOL-0123456789ABCDEF0", "vol-0123456789abcdef0"},
+			{"i-0123456789abcdef0", ""},
+		},
+		link.KindAWSEFSFileSystem: {
+			{
+				"fs-0123456789abcdef0",
+				"fs-0123456789abcdef0",
+			}, {"fs-0abcdef1", "fs-0abcdef1"}, {"fsap-0123456789abcdef0", ""},
+		},
+		link.KindAWSEFSAccessPoint: {
+			{"fsap-0123456789abcdef0", "fsap-0123456789abcdef0"}, {"FSAP-0123456789ABCDEF0", "fsap-0123456789abcdef0"},
+			{"fs-0123456789abcdef0", ""},
+		},
+		link.KindAWSVPCID: {
+			{"sg-0123456789abcdef0", "sg-0123456789abcdef0"}, {"SG-0123456789ABCDEF0", "sg-0123456789abcdef0"},
+			{"subnet-0123abcd", "subnet-0123abcd"}, {"vpc-0123456789abcdef0", "vpc-0123456789abcdef0"},
+			{
+				"eni-0123456789abcdef0",
+				"eni-0123456789abcdef0",
+			}, {"tgw-attach-0123456789abcdef0", "tgw-attach-0123456789abcdef0"},
+			{"i-0123456789abcdef0", ""}, {"sg-123", ""}, {"sg0123456789abcdef0", ""}, {"foo-0123456789abcdef0", ""},
+		},
+		link.KindAWSELBDNS: {
+			{"my-alb-1234567890.us-west-2.elb.amazonaws.com", "my-alb-1234567890.us-west-2.elb.amazonaws.com"},
+			{"MY-ALB-1234567890.US-WEST-2.ELB.AMAZONAWS.COM.", "my-alb-1234567890.us-west-2.elb.amazonaws.com"},
+			{
+				"my-nlb-0123456789abcdef.elb.us-west-2.amazonaws.com",
+				"my-nlb-0123456789abcdef.elb.us-west-2.amazonaws.com",
+			},
+			{"my-alb-1.cn-north-1.elb.amazonaws.com.cn", "my-alb-1.cn-north-1.elb.amazonaws.com.cn"},
+			{"my-alb.example.com", ""}, {"us-west-2.elb.amazonaws.com", ""}, {"my-alb.elb.amazonaws.com", ""},
+			{"dualstack.my-alb-1.us-west-2.elb.amazonaws.com", ""}, {"-my-alb.us-west-2.elb.amazonaws.com", ""},
+			{"my-alb-1.uswest2.elb.amazonaws.com", ""},
+		},
+		link.KindAWSLogsGroup: {
+			{"/aws/eks/prod/cluster", "/aws/eks/prod/cluster"}, {"Prod-Group_1.log#x", "Prod-Group_1.log#x"},
+			{"bad group", ""}, {"", ""}, {strings.Repeat("a", 513), ""},
+		},
+		link.KindAWSProfile: {
+			{"dev@0a1b2c3d", "dev@0a1b2c3d"}, {"Dev@0A1B2C3D", "Dev@0a1b2c3d"}, {"dev", ""}, {"dev@xyz12345", ""},
+			{"@0a1b2c3d", ""}, {"dev@0a1b2c3", ""}, {"my dev@0a1b2c3d", ""},
+		},
+		link.KindK8sCluster: {
+			{"0123abcd-0123-4abc-8def-0123456789ab", "0123abcd-0123-4abc-8def-0123456789ab"},
+			{"0123ABCD-0123-4ABC-8DEF-0123456789AB", "0123abcd-0123-4abc-8def-0123456789ab"},
+			{"0123abcd01234abc8def0123456789ab", "0123abcd-0123-4abc-8def-0123456789ab"},
+			{"0123abcd_0123-4abc-8def-0123456789ab", ""}, {"0123abcd-0123-4abc-8def-0123456789a", ""},
+			{"0123abcd-0123-4abc-8def-0123456789zz", ""},
+		},
+		link.KindDNSName: {
+			{
+				"Web.Example.COM.",
+				"web.example.com",
+			}, {"*.example.com", "*.example.com"}, {"_dmarc.example.com", "_dmarc.example.com"},
+			{
+				"b\u00fccher.example",
+				"xn--bcher-kva.example",
+			}, {"localhost", ""}, {"1.2.3.4", ""}, {"-bad.example.com", ""},
+			{"a..b.com", ""}, {"exa mple.com", ""}, {"foo.*.example.com", ""}, {"", ""}, {".", ""},
+		},
+		link.KindIPAddress: {
+			{
+				"192.0.2.10",
+				"192.0.2.10",
+			}, {"::ffff:192.0.2.10", "192.0.2.10"}, {"2001:DB8::1", "2001:db8::1"}, {"fe80::1%eth0", "fe80::1"},
+			{"0.0.0.0", ""}, {"127.0.0.1", ""}, {"::1", ""}, {"224.0.0.1", ""}, {"192.0.2.256", ""}, {"host", ""},
+		},
+		link.KindHTTPOrigin: {
+			{
+				"HTTPS://API.Example.COM:443/",
+				"https://api.example.com",
+			}, {"http://example.com:80", "http://example.com"},
+			{"https://example.com:8443/path?q=1#f", "https://example.com:8443"},
+			{
+				"https://[2001:DB8::1]:6443",
+				"https://[2001:db8::1]:6443",
+			}, {"https://192.0.2.10:6443", "https://192.0.2.10:6443"},
+			{"https://localhost:8443", "https://localhost:8443"}, {"wss://Example.com:443", "wss://example.com"},
+			{"https://user:pw@example.com", ""}, {"example.com", ""}, {"https://", ""}, {"https://example.com:0", ""},
+			{
+				"https://example.com:99999",
+				"",
+			}, {"https://example.com:+443", ""}, {"1http://example.com", ""}, {"https://exa mple.com", ""},
+		},
+		link.KindX509SPKI: {
+			{spki, spki}, {strings.ToUpper(spki), spki}, {colons, spki},
+			{
+				base64.StdEncoding.EncodeToString(spkiRaw()),
+				spki,
+			}, {base64.RawStdEncoding.EncodeToString(spkiRaw()), spki},
+			{base64.URLEncoding.EncodeToString(spkiRaw()), spki},
+			{spki[:63], ""}, {spki + "0", ""}, {strings.Repeat("g", 64), ""}, {"not a key", ""}, {"", ""},
+		},
+		link.KindOCIRepository: {
+			{"nginx", "docker.io/library/nginx"}, {"nginx:1.25", "docker.io/library/nginx"},
+			{"bitnami/redis:7.0@" + digestText, "docker.io/bitnami/redis"},
+			{
+				"123456789012.dkr.ecr.us-west-2.amazonaws.com/team/App:latest",
+				"123456789012.dkr.ecr.us-west-2.amazonaws.com/team/app",
+			},
+			{
+				"localhost:5000/app:dev",
+				"localhost:5000/app",
+			}, {"docker-pullable://nginx@" + digestText, "docker.io/library/nginx"},
+			{"index.docker.io/library/nginx", "docker.io/library/nginx"},
+			{"", ""}, {digestText, ""}, {"sha256:abc", ""}, {"registry.example/a b", ""},
+			{"registry.example/-a", ""}, {"nginx@sha256:abc", ""},
+		},
+		link.KindOCIDigest: {
+			{
+				digestText,
+				digestText,
+			}, {"SHA256:" + strings.ToUpper(digestHex), digestText}, {"nginx@" + digestText, digestText},
+			{"docker-pullable://registry.example/app@" + digestText, digestText},
+			{"nginx:1.25", ""}, {"sha256:abc", ""}, {"sha512:" + strings.Repeat("a", 128), ""}, {"", ""},
+		},
+	}
+}
+
+func TestEveryNormalizerAcceptsAndRefusesWhatItSays(t *testing.T) {
+	rows := normalizerRows()
+	for _, kind := range link.Core().Kinds() {
+		require.Contains(t, rows, kind.Name, "every core kind has rows")
+	}
+	for name, cases := range rows {
+		kind, ok := link.Core().Lookup(name)
+		require.True(t, ok, name)
+		for _, c := range cases {
+			got, accepted := kind.Normalize(c.in)
+			assert.Equal(t, c.want != "", accepted, "%s accepts %q", name, c.in)
+			assert.Equal(t, c.want, got, "%s writes %q", name, c.in)
+		}
+	}
+}
+
+func TestNormalizingTwiceChangesNothing(t *testing.T) {
+	for name, cases := range normalizerRows() {
+		kind, _ := link.Core().Lookup(name)
+		for _, c := range cases {
+			if c.want == "" {
+				continue
+			}
+			again, ok := kind.Normalize(c.want)
+			assert.True(t, ok, "%s accepts its own output %q", name, c.want)
+			assert.Equal(t, c.want, again, name)
+		}
+	}
+}
+
+func TestAValueOverTheBoundIsNoKey(t *testing.T) {
+	long := "arn:aws:s3:::" + strings.Repeat("a", link.MaxKeyValueBytes)
+	arn, _ := link.Core().Lookup(link.KindAWSARN)
+	_, ok := arn.Normalize(long)
+	assert.False(t, ok)
+	_, ok = arn.Normalize(long[:link.MaxKeyValueBytes])
+	assert.True(t, ok, "the bound is inclusive")
+}
+
+func TestTheZeroKindAcceptsNothing(t *testing.T) {
+	_, ok := link.Kind{}.Normalize("anything")
+	assert.False(t, ok)
+}
+
+func FuzzNormalize(f *testing.F) {
+	for _, cases := range normalizerRows() {
+		for _, c := range cases {
+			f.Add(c.in)
+		}
+	}
+	kinds := link.Core().Kinds()
+	f.Fuzz(func(t *testing.T, in string) {
+		for _, kind := range kinds {
+			out, ok := kind.Normalize(in)
+			if !ok {
+				assert.Empty(t, out)
+				continue
+			}
+			assert.LessOrEqual(t, len(out), link.MaxKeyValueBytes)
+			again, ok := kind.Normalize(out)
+			if !ok || again != out {
+				t.Fatalf("%s: %q normalizes to %q, which normalizes to %q (%v)", kind.Name, in, out, again, ok)
+			}
+		}
+	})
+}

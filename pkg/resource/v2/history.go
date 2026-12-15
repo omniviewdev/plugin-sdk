@@ -74,6 +74,14 @@ type HistoryPolicy struct {
 	// inside a pattern. At most MaxHistoryLabelPatterns patterns of at most
 	// MaxHistoryPatternBytes bytes each, without repeats.
 	WithholdLabelValues []string `json:"withholdLabelValues,omitempty"`
+	// RecordListings opts a type that has no update source in to being recorded
+	// from each list it makes: a host that keeps history records the members of a
+	// complete list as a snapshot, and the time between two lists shows as a gap
+	// in which the history claims nothing, so an object that is absent from a
+	// list that failed or was cut is never recorded as deleted. A type that has an
+	// update source is recorded from it, and ignores this. A plugin sends it only
+	// to a host that announced FeatureLinkKeys.
+	RecordListings bool `json:"recordListings,omitempty"`
 }
 
 // LabelDisposition is what a host that keeps history records of one label. The

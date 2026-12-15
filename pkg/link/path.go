@@ -1,0 +1,58 @@
+package link
+
+import (
+	"strings"
+	"unicode/utf8"
+)
+
+// ValidPath says whether a key may be read from a body at a path. Paths are read with the syntax of
+// github.com/tidwall/gjson, the one the host reads the field paths of its relationship descriptors with, and a key may
+// use the part of it that names a place: members joined by dots, the number of an element of an array, and "#" alone
+// for every element of an array (it may not end the path, for that is a count). A dot, and any of the characters
+// that gjson reads as syntax, is part of a name when a backslash is before it.
+//
+// What a key may not use is what makes a read depend on more than the place: the wildcards "*" and "?", queries,
+// pipes, modifiers and multipaths. A path that is empty, longer than MaxPathBytes, not valid text, with a control
+// character, with an empty member or that ends with a backslash is refused too. The error wraps [ErrInvalid].
+func ValidPath(path string) error {
+	if path == "" || len(path) > MaxPathBytes || !utf8.ValidString(path) {
+		return invalidf("the path %q must be text of 1 to %d bytes", path, MaxPathBytes)
+	}
+	start := 0
+	for i := 0; i < len(path); i++ {
+		c := path[i]
+		switch {
+		case c == '\\':
+			i++
+			if i == len(path) {
+				return invalidf("the path %q ends with a backslash", path)
+			}
+		case c == '.':
+			if err := validSegment(path, path[start:i], false); err != nil {
+				return err
+			}
+			start = i + 1
+		case c < ' ' || c == 0x7f:
+			return invalidf("the path %q holds a control character", path)
+		case c == '#' && i == start && (i+1 == len(path) || path[i+1] == '.'):
+		case strings.IndexByte(`*?|@#(){}[]"!`, c) >= 0:
+			return invalidf(
+				"the path %q uses %q, which a key may not: escape it with a backslash when it is part of a name",
+				path,
+				c,
+			)
+		}
+	}
+	return validSegment(path, path[start:], true)
+}
+
+// validSegment refuses an empty member, and a "#" that ends the path.
+func validSegment(path, segment string, last bool) error {
+	switch {
+	case segment == "":
+		return invalidf("the path %q has an empty member", path)
+	case segment == "#" && last:
+		return invalidf("the path %q ends with #, which counts the elements and reads no value", path)
+	}
+	return nil
+}

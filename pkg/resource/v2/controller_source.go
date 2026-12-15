@@ -206,8 +206,10 @@ type controllerSourceEmitter[T any] struct {
 // link relations and bounds. A provider's Derived that does not is dropped with
 // a log and the observation still flows: derived facts never fail a source.
 // The first drop of a session logs a warning, later ones debug.
-func (e *controllerSourceEmitter[T]) admitDerived(ctx context.Context, derived DerivedFacts) bool {
-	err := ValidateDerivedFacts(e.descriptor, derived)
+func (e *controllerSourceEmitter[T]) admitDerived(
+	ctx context.Context, address ResourceAddress, derived DerivedFacts,
+) bool {
+	err := ValidateDerivedFactsOf(address, e.descriptor, derived)
 	if err == nil {
 		return true
 	}
@@ -221,7 +223,7 @@ func admitRecordDerived(ctx context.Context, operation string, descriptor Resour
 	if record.Derived == nil {
 		return record
 	}
-	if err := ValidateDerivedFacts(descriptor, *record.Derived); err != nil {
+	if err := ValidateDerivedFactsOf(record.Reference.Address, descriptor, *record.Derived); err != nil {
 		logDerivedDrop(ctx, true, operation, descriptor, err)
 		record.Derived = nil
 	}
@@ -275,7 +277,7 @@ func admitPageDerived(ctx context.Context, operation string, descriptor Resource
 		if derived == nil {
 			continue
 		}
-		err := ValidateDerivedFacts(descriptor, *derived)
+		err := ValidateDerivedFactsOf(page.Records[i].Reference.Address, descriptor, *derived)
 		if err == nil {
 			continue
 		}
@@ -393,7 +395,8 @@ func (e *controllerSourceEmitter[T]) Snapshot(ctx context.Context, observations 
 			sourceResetRequired(ctx, "record_representation_changed")
 			return NewError("RESET_REQUIRED", "Source binding changed.")
 		}
-		if derived := observations[i].Derived; derived != nil && !e.admitDerived(ctx, *derived) {
+		address := observations[i].Record.Reference.Address
+		if derived := observations[i].Derived; derived != nil && !e.admitDerived(ctx, address, *derived) {
 			if !copied {
 				admitted, copied = slices.Clone(observations), true
 			}
@@ -428,7 +431,8 @@ func (e *controllerSourceEmitter[T]) Changes(ctx context.Context, changes []Sour
 				return NewError("RESET_REQUIRED", "Source binding changed.")
 			}
 			observation := change.Observation
-			if observation.Derived != nil && !e.admitDerived(ctx, *observation.Derived) {
+			address := observation.Record.Reference.Address
+			if observation.Derived != nil && !e.admitDerived(ctx, address, *observation.Derived) {
 				if !copied {
 					admitted, copied = slices.Clone(changes), true
 				}

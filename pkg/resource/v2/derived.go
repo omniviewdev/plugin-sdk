@@ -289,6 +289,23 @@ func ValidateDerivedFacts(descriptor ResourceType, derived DerivedFacts) error {
 	return nil
 }
 
+// ValidateDerivedFactsOf is ValidateDerivedFacts for the derived facts of the
+// object at address. It also refuses a link whose target names another provider
+// than the object does: a plugin never names another plugin, and what resources of
+// two plugins have in common is joined by a key (package link). At runtime the SDK
+// and the host drop a Derived that fails it and keep the observation.
+func ValidateDerivedFactsOf(address ResourceAddress, descriptor ResourceType, derived DerivedFacts) error {
+	if err := ValidateDerivedFacts(descriptor, derived); err != nil {
+		return err
+	}
+	for i := range derived.Links {
+		if derived.Links[i].Target.Address.Provider != address.Provider {
+			return invalid("derived link target names another provider: " + derived.Links[i].Relation)
+		}
+	}
+	return nil
+}
+
 func declaredFacts(declared []FactField, facts map[string]FactValue) error {
 	for name, value := range facts {
 		found := false

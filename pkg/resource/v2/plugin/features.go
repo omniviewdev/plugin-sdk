@@ -34,6 +34,7 @@ var extensionFeatures = []resourcev2.Feature{
 	resourcev2.FeatureScopeValuesWatch, resourcev2.FeatureDerivedFacts, resourcev2.FeatureEnvironmentIdentity,
 	resourcev2.FeatureHistoryDeclarations, resourcev2.FeatureActionCancellation,
 	resourcev2.FeaturePreparedActions, resourcev2.FeatureActionReceipts, resourcev2.FeatureActionPreview,
+	resourcev2.FeatureLinkKeys,
 }
 
 const (
@@ -98,8 +99,9 @@ func (c *Client) setFeatureMode(features *resourcev2.FeatureSet) {
 // announceFeatureExtensions tells the plugin which extension traits this client
 // understands. Client announces on every call and source open, since a plugin
 // withholds what a call did not announce: traits, derived facts, environment
-// fingerprints, history declarations, action cancellation, and affected-resource
-// receipts. A plugin that predates the announcement ignores the metadata.
+// fingerprints, history declarations, action cancellation, affected-resource
+// receipts, and link keys. A plugin that predates the announcement ignores the
+// metadata.
 func announceFeatureExtensions(ctx context.Context) context.Context {
 	names := make([]string, len(extensionFeatures))
 	for i, trait := range extensionFeatures {
@@ -127,6 +129,13 @@ func announcesEnvironmentIdentity(ctx context.Context) bool {
 func announcesHistoryDeclarations(ctx context.Context) bool {
 	md, _ := metadata.FromIncomingContext(ctx)
 	return announcedIn(md.Get(featureExtensionsMetadata), resourcev2.FeatureHistoryDeclarations)
+}
+
+// announcesLinkKeys reports whether the caller of an incoming call announced
+// FeatureLinkKeys.
+func announcesLinkKeys(ctx context.Context) bool {
+	md, _ := metadata.FromIncomingContext(ctx)
+	return announcedIn(md.Get(featureExtensionsMetadata), resourcev2.FeatureLinkKeys)
 }
 
 // announcesActionCancellation reports whether the caller of an incoming call announced

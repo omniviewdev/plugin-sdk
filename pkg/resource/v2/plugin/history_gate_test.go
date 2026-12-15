@@ -25,7 +25,15 @@ const v037Announces = "scopeValuesWatch,derivedFacts,environmentIdentity,history
 
 // thisSDKAnnounces is what Client announces on every call: every extension trait
 // this SDK's host side understands.
-const thisSDKAnnounces = v037Announces + ",preparedActions,actionReceipts,actionPreview"
+const thisSDKAnnounces = v037Announces + ",preparedActions,actionReceipts,actionPreview,linkKeys"
+
+// v045Announces is what the client of SDK v0.45.0, the last release before the dry-run preview and link keys,
+// announces on every call.
+const v045Announces = v037Announces + ",preparedActions,actionReceipts"
+
+// beforeLinkKeysAnnounces is what a client that has every trait of this SDK but link keys announces on every call: the
+// traits of SDK v0.45.0 and the dry-run preview.
+const beforeLinkKeysAnnounces = v045Announces + ",actionPreview"
 
 const (
 	// historyField is ResourceType.history on the wire. 13 and 14 carry the derived

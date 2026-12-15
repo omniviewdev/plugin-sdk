@@ -561,3 +561,70 @@ func TestAdmitOperationResultFitsRecordResponse(t *testing.T) {
 		t.Fatalf("the admitted record does not encode: %v", err)
 	}
 }
+
+// A plugin never names another plugin: what resources of two plugins have in common
+// is joined by a key (package link). A derived link whose target names another
+// provider than the observed object does is refused, which drops the derived facts
+// and keeps the record, as every other derived fact that fails its admission is.
+func TestADerivedLinkThatNamesAnotherProviderIsRefused(t *testing.T) {
+	descriptor := derivedDescriptor()
+	record := controllerRecord()
+	foreign := derivedFixture()
+	foreign.Links[0].Target.Address.Provider = record.Reference.Address.Provider + "-other"
+
+	own := derivedFixture()
+	if err := ValidateDerivedFactsOf(record.Reference.Address, descriptor, own); err != nil {
+		t.Fatalf("a link inside one provider was refused: %v", err)
+	}
+	if err := ValidateDerivedFactsOf(record.Reference.Address, descriptor, foreign); ErrorCode(err) != "INVALID_REQUEST" {
+		t.Fatalf("a link to another provider: error = %v", err)
+	}
+	if err := ValidateDerivedFacts(descriptor, foreign); err != nil {
+		t.Fatalf("the descriptor does not know the provider of the object, so it says nothing of it: %v", err)
+	}
+
+	record.Derived = &foreign
+	get := GetRequest{Reference: record.Reference, Representation: record.Representation.ID}
+	got, err := AdmitOperationResult(context.Background(), get, record, descriptor)
+	if err != nil || got.Derived != nil || got.Reference.Address.ID != record.Reference.Address.ID {
+		t.Fatalf("error %v, derived kept %v: the record is kept and its derived facts are dropped", err, got.Derived != nil)
+	}
+}
+
+// The same holds for what a source emits: a snapshot and a change keep their observation and lose the derived facts
+// whose link names another provider.
+func TestControllerSourceDropsDerivedLinksToAnotherProvider(t *testing.T) {
+	own := derivedFixture()
+	foreign := derivedFixture()
+	foreign.Links[0].Target.Address.Provider += "-other"
+	observations := []SourceObservation{
+		{Record: CompactSourceRecord(controllerRecord()), Derived: &own},
+		{Record: CompactSourceRecord(controllerRecord()), Derived: &foreign},
+	}
+	change := observations[1]
+	source := func(ctx context.Context, _ *string, _ SourceRequest, emitter SourceEmitter) error {
+		if err := emitter.Snapshot(ctx, observations); err != nil {
+			return err
+		}
+		coverage := SourceCoverage{Enumeration: EnumerationExhausted, Consistency: ConsistencyBestEffort}
+		if err := emitter.EndSnapshot(ctx, coverage, ContinuityBestEffort); err != nil {
+			return err
+		}
+		return emitter.Changes(ctx, []SourceChange{{Kind: SourceChangeUpsert, Observation: &change}}, nil)
+	}
+	cfg := derivedControllerConfig()
+	cfg.Registrations = []Registration[string]{{Type: "opaque/type", Source: source}}
+	controller := newTestController(t, cfg)
+	emitter := &changeRecordingEmitter{}
+	ctx := acceptedControllerContext(context.Background(), t, controller)
+	if err := controller.OpenSource(ctx, controllerSourceOpen(SourceModeSnapshotAndUpdates), emitter); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := emitter.observations
+	if len(snapshot) != 2 || !reflect.DeepEqual(snapshot[0].Derived, &own) || snapshot[1].Derived != nil {
+		t.Fatalf("snapshot derived facts: %+v", snapshot)
+	}
+	if len(emitter.changes) != 1 || emitter.changes[0].Observation.Derived != nil {
+		t.Fatalf("change derived facts: %+v", emitter.changes)
+	}
+}

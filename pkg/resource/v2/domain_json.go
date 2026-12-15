@@ -679,7 +679,10 @@ func (v *ResourceType) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := rejectNullTokens(object, "nativeAuthorityHint", "nativeQueries", "modelRepresentation", "description", "environment", "history"); err != nil {
+	nullable := []string{
+		"nativeAuthorityHint", "nativeQueries", "modelRepresentation", "description", "environment", "history", "keys",
+	}
+	if err = rejectNullTokens(object, nullable...); err != nil {
 		return err
 	}
 	value := ResourceType(out)
@@ -694,7 +697,11 @@ func (v *ResourceType) UnmarshalJSON(data []byte) error {
 func (v *Catalog) UnmarshalJSON(data []byte) error {
 	type plain Catalog
 	var out plain
-	if _, err := decodeDomainObject(data, &out, "provider", "types", "revision", "coverage"); err != nil {
+	object, err := decodeDomainObject(data, &out, "provider", "types", "revision", "coverage")
+	if err != nil {
+		return err
+	}
+	if err = rejectNullTokens(object, "keyKinds", "connectionKeys"); err != nil {
 		return err
 	}
 	value := Catalog(out)

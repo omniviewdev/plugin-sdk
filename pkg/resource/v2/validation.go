@@ -927,9 +927,20 @@ func validateCount(c Count) error {
 	return nil
 }
 
-// ValidateCatalog checks type, body-format, and scoped capability declarations.
-// It validates structure, not caller authorization or live source availability.
+// ValidateCatalog checks type, body-format, and scoped capability declarations,
+// and the key declarations of package link (see ValidateKeys). It validates
+// structure, not caller authorization or live source availability.
 func ValidateCatalog(c Catalog) error {
+	if err := validateCatalogTypes(c); err != nil {
+		return err
+	}
+	return ValidateKeys(c)
+}
+
+// validateCatalogTypes is ValidateCatalog but for the key declarations, which need
+// the whole catalog: a type that is checked alone does not know the kinds its
+// provider adds.
+func validateCatalogTypes(c Catalog) error {
 	if err := admission(c); err != nil {
 		return err
 	}

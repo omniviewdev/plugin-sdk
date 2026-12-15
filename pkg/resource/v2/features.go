@@ -87,6 +87,13 @@ const (
 	// for an action whose descriptor declares preview dryRun: the trait says the plugin can
 	// answer a dry run, and the descriptor says which actions it answers for.
 	FeatureActionPreview Feature = "actionPreview"
+	// FeatureLinkKeys is announced by a host that reads key declarations:
+	// ResourceType.Keys, Catalog.KeyKinds, Catalog.ConnectionKeys and
+	// HistoryPolicy.RecordListings. A plugin sends them only on calls that announce
+	// it, so a host that predates them never receives a field its strict admission
+	// would refuse. A host built on an SDK that has them announces it with every
+	// call, and a plugin built on one that does not ignores the announcement.
+	FeatureLinkKeys Feature = "linkKeys"
 )
 
 // FeatureSet lists ancillary traits available on this provider or transport.
@@ -141,6 +148,7 @@ func ValidateFeatures(f FeatureSet) error {
 			FeaturePreparedActions,
 			FeatureActionReceipts,
 			FeatureActionPreview,
+			FeatureLinkKeys,
 			FeatureConnectionMetadata:
 		default:
 			return NewError("UNSUPPORTED", "unknown ancillary feature")
