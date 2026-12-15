@@ -58,6 +58,7 @@ func res(id, plugin, kind, name string, keys ...Key) Resource {
 		Plugin:       plugin,
 		Environment:  plugin + "-env",
 		Type:         kind,
+		Scope:        "",
 		Name:         name,
 		Keys:         keys,
 		Live:         false,
@@ -83,6 +84,7 @@ func usesGroup() Rule {
 		Join:         RuleReference,
 		Kind:         link.KindAWSVPCID,
 		With:         "",
+		Agree:        nil,
 		Relationship: "uses",
 		Sense:        SenseForward,
 		Strength:     link.Strong,
@@ -95,6 +97,7 @@ func sameInstance() Rule {
 		Join:         RuleHolders,
 		Kind:         link.KindAWSEC2Instance,
 		With:         "",
+		Agree:        []string{link.KindAWSAccount},
 		Relationship: link.RelationshipSameResource,
 		Sense:        SenseSymmetric,
 		Strength:     link.Strong,
@@ -107,6 +110,7 @@ func exposesName() Rule {
 		Join:         RuleReference,
 		Kind:         link.KindDNSName,
 		With:         "",
+		Agree:        nil,
 		Relationship: "exposes",
 		Sense:        SenseForward,
 		Strength:     link.Weak,
@@ -119,6 +123,7 @@ func usesSerial() Rule {
 		Join:         RuleReference,
 		Kind:         serialDef,
 		With:         "",
+		Agree:        nil,
 		Relationship: "uses",
 		Sense:        SenseForward,
 		Strength:     link.Strong,
@@ -132,6 +137,7 @@ func sameCluster() Rule {
 		Join:         RulePair,
 		Kind:         pair.Kind,
 		With:         pair.With,
+		Agree:        nil,
 		Relationship: pair.Relationship,
 		Sense:        SenseSymmetric,
 		Strength:     pair.Strength,
@@ -141,13 +147,32 @@ func sameCluster() Rule {
 // made says a link that a rule makes between two resources of a scenario, over a key.
 func made(rule Rule, from, to, value string) Link {
 	return Link{
-		From: from, To: to, Relationship: rule.Relationship, Sense: rule.Sense, Conflict: false, Stub: false,
+		From: from, To: to, Relationship: rule.Relationship, Sense: rule.Sense, Conflict: false,
 		Via: Via{Kind: rule.Kind, Value: value, Rule: rule.Name, Strength: rule.Strength, With: nil, Withheld: false},
 	}
 }
 
 func at(tick int, links ...Link) Expectation {
-	return Expectation{At: tick, Mode: ModeAll, Root: "", PageSize: 0, Links: links, Cuts: nil, Carried: nil}
+	return Expectation{
+		At: tick, Window: nil, Mode: ModeAll, Root: "", MaxNodes: 0, Beyond: false, PageSize: 0,
+		Links: links, BeyondLinks: nil, Dangling: nil, Changes: nil, Cuts: nil, Carried: nil,
+	}
+}
+
+func over(root string, read WindowRead, from, to int, changes ...LinkChange) Expectation {
+	e := at(0)
+	e.Root, e.Window, e.Changes = root, &Window{From: from, To: to, Read: read}, changes
+	return e
+}
+
+func cutBy(rule Rule, count int) []Cut {
+	return []Cut{{Rule: rule.Name, Count: count, Cause: CauseFanOut}}
+}
+
+func dangling(tick int, rule Rule) Expectation {
+	e := at(tick)
+	e.Dangling = []Dangling{{Rule: rule.Name, Count: 1}}
+	return e
 }
 
 func both() []Join { return []Join{JoinStore, JoinHub} }
@@ -168,6 +193,8 @@ func Cases() []Case {
 	return []Case{
 		eitherEndFirst(), asOf(), removal(), symmetric(), noExtraKeyRows(), pairRule(), noSelfLink(), stub(), weakMarked(),
 		weakLeftOut(), conflict(), fanOut(), sensitive(), maxKeys(), recordedAndLive(), twoProfiles(),
+		reachBeforeCap(), conflictHistory(), pairEvidence(), referenceOrder(), holderCap(), pairCap(),
+		strengthAndDangling(), windowCut(), beyondByNode(),
 	}
 }
 
@@ -236,7 +263,7 @@ func removal() Case {
 		scenario(
 			"the holder ends",
 			ingressAndGroup(refers("uses", link.KindAWSVPCID, groupA), holds(link.KindAWSVPCID, groupA).until(tickEnds)),
-			expect...),
+			expect[0], dangling(tickAfter, rule)),
 	)
 }
 
@@ -319,7 +346,7 @@ func noSelfLink() Case {
 					),
 				),
 			},
-			at(1),
+			dangling(1, reference),
 		),
 		scenario("and another that holds it too",
 			[]Resource{
@@ -339,12 +366,19 @@ func noSelfLink() Case {
 
 func stub() Case {
 	rule := usesGroup()
-	out := made(rule, "ingress", "group", groupA)
-	out.Stub, out.Via.Withheld = true, true
+	out := at(1)
+	out.Beyond = true
+	out.BeyondLinks = map[string][]BeyondLink{"ingress": {groupBeyond(rule)}}
 	resources := ingressAndGroup(refers("uses", link.KindAWSVPCID, groupA), holds(link.KindAWSVPCID, groupA))
 	resources[1] = outside(resources[1])
 	return newCase("out of reach gives a stub without value", []Join{JoinHub}, []Rule{rule},
-		scenario("the far end is outside the reach", resources, at(1, out)))
+		scenario("the far end is outside the reach", resources, dangling(1, rule), out))
+}
+
+func groupBeyond(rule Rule) BeyondLink {
+	return BeyondLink{
+		Kind: rule.Kind, Rule: rule.Name, Strength: rule.Strength, Environment: "gizmo-env", Type: "groups",
+	}
 }
 
 func weakWorld() []Resource {
@@ -421,7 +455,7 @@ func fanOut() Case {
 		reverse = append(reverse, made(rule, ref, "h", groupA))
 	}
 	cut := at(1, forward...)
-	cut.Root, cut.Cuts = "r", []Cut{{Rule: rule.Name, Count: 1}}
+	cut.Root, cut.Cuts = "r", cutBy(rule, 1)
 	paged := at(1, reverse...)
 	paged.Root, paged.PageSize = "h", 4
 	return newCase(
@@ -447,7 +481,7 @@ func fanOut() Case {
 
 func sensitive() Case {
 	rule := usesSerial()
-	hidden := made(rule, "a", "b", serial)
+	hidden := made(rule, "a", "b", "")
 	hidden.Via.Withheld = true
 	c := newCase("sensitive values are hashed and withheld", both(), []Rule{rule},
 		scenario("a link by a kind that the host declares sensitive",
@@ -523,6 +557,218 @@ func twoProfiles() Case {
 	)
 }
 
+// Case 17. The hidden holder would sort first if it were visible.
+func reachBeforeCap() Case {
+	rule := usesGroup()
+	resources := []Resource{
+		res("r", "acme", "widgets", "widget", refers("uses", rule.Kind, groupA)),
+		outside(live(res("h0", "gizmo", "groups", "h0", holds(rule.Kind, groupA)))),
+	}
+	var links []Link
+	for i := 1; i <= 8; i++ {
+		id := "h" + strconv.Itoa(i)
+		resources = append(resources, live(res(id, "gizmo", "groups", id, holds(rule.Kind, groupA))))
+		links = append(links, made(rule, "r", id, groupA))
+	}
+	resources = append(resources, live(res("h9", "gizmo", "groups", "h9", holds(rule.Kind, groupA).from(tickSecond))))
+	eight, nine, beyond := at(1, links...), at(tickSecond, links...), at(tickSecond, links...)
+	eight.Root, nine.Root, beyond.Root = "r", "r", "r"
+	nine.Cuts, beyond.Cuts = cutBy(rule, 1), cutBy(rule, 1)
+	beyond.Beyond = true
+	beyond.BeyondLinks = map[string][]BeyondLink{"r": {groupBeyond(rule)}}
+	visible := scenario("eight then nine visible holders", resources, eight, nine)
+	host := scenario("beyond does not consume a slot", resources, beyond)
+	host.Joins = []Join{JoinHub}
+	return newCase("reach precedes the fan-out cap", both(), []Rule{rule}, visible, host)
+}
+
+// Case 18. The first account starts a new piece even before there is a second account to disagree with.
+func conflictHistory() Case {
+	rule := sameInstance()
+	agreed := made(rule, "node", "vm", instance)
+	conflicted := agreed
+	conflicted.Conflict = true
+	appear := nodeAndInstance()
+	appear[0].Keys = append(appear[0].Keys, holds(link.KindAWSAccount, accountA).from(tickSecond))
+	appear[1].Keys = append(appear[1].Keys, holds(link.KindAWSAccount, accountB).from(linkedAt))
+	change := nodeAndInstance()
+	change[0].Keys = append(change[0].Keys, holds(link.KindAWSAccount, accountA))
+	change[1].Keys = append(change[1].Keys, holds(link.KindAWSAccount, accountB).until(tickEnds),
+		holds(link.KindAWSAccount, accountA).from(tickEnds))
+	return newCase("conflict follows agreement keys over time", []Join{JoinStore}, []Rule{rule},
+		scenario("each end gains an account after the link begins", appear,
+			at(1, agreed), at(tickSecond, agreed), at(linkedAt, conflicted),
+			over("node", Changes, 1, linkedAt,
+				LinkChange{Kind: Removed, At: tickSecond, Link: agreed, From: 0, Until: tickSecond},
+				LinkChange{Kind: Added, At: tickSecond, Link: agreed, From: tickSecond, Until: linkedAt},
+				LinkChange{Kind: Removed, At: linkedAt, Link: agreed, From: tickSecond, Until: linkedAt},
+				LinkChange{Kind: Added, At: linkedAt, Link: conflicted, From: linkedAt, Until: 0}),
+			over("node", Diff, 1, linkedAt,
+				LinkChange{Kind: Removed, At: tickSecond, Link: agreed, From: 0, Until: tickSecond},
+				LinkChange{Kind: Added, At: linkedAt, Link: conflicted, From: linkedAt, Until: 0}),
+			over("node", Diff, 1, tickSecond)),
+		scenario("one end changes its account", change,
+			at(linkedAt, conflicted), at(tickEnds, agreed),
+			over("vm", Changes, linkedAt, tickAfter,
+				LinkChange{Kind: Removed, At: tickEnds, Link: conflicted, From: 0, Until: tickEnds},
+				LinkChange{Kind: Added, At: tickEnds, Link: agreed, From: tickEnds, Until: 0})))
+}
+
+// Case 19. The smaller values come last on the lesser resource.
+func pairEvidence() Case {
+	rule := sameCluster()
+	keys := []Key{holds(rule.Kind, authority), holds(rule.With, otherHost), holds(rule.With, origin)}
+	one := []Resource{
+		res("a", "acme", "connections", "prod", keys...),
+		live(res("b", "gizmo", "clusters", "prod", keys...)),
+	}
+	two := []Resource{
+		res("a", "acme", "connections", "prod", append([]Key{holds(rule.Kind, other)}, keys...)...),
+		live(res("b", "gizmo", "clusters", "prod", append(keys, holds(rule.Kind, other))...)),
+	}
+	l := made(rule, "a", "b", authority)
+	l.Via.With = &link.Key{Kind: rule.With, Value: origin, Relationship: ""}
+	return newCase("a pair reports one link with the least shared values", both(), []Rule{rule},
+		scenario("one spki and two origins", one, at(1, l)),
+		scenario("two spkis and two origins", two, at(1, l)))
+}
+
+// Case 20. Each field is decisive at the cutoff. Neither the plugin nor a separator sorts before a field.
+func referenceOrder() Case {
+	rule := usesGroup()
+	holder := func(id, plugin, environment, kind, scope, name string) Resource {
+		h := live(res(id, plugin, kind, name, holds(rule.Kind, groupA)))
+		h.Environment, h.Scope = environment, scope
+		return h
+	}
+	resources := []Resource{
+		res("r", "acme", "widgets", "widget", refers("uses", rule.Kind, groupA)),
+		holder("later-name", "gizmo", "prod", "groups", "b", "c"),
+		holder("later-scope", "gizmo", "prod", "groups", "b-2", "0"),
+		holder("later-type", "gizmo", "prod", "groups-2", "", "0"),
+		holder("later-env", "beta", "prod-2", "aa", "", "0"),
+		holder("h8", "gizmo", "prod", "groups", "b", "b"),
+		holder("h7", "gizmo", "prod", "groups", "b", "a"),
+		holder("h6", "gizmo", "prod", "groups", "a", "z"),
+		holder("h5", "gizmo", "prod", "firewalls", "z", "z"),
+	}
+	e := at(1)
+	const fields = 4
+	e.Root, e.Cuts = "r", cutBy(rule, fields)
+	for i := 1; i <= MaxLinksPerReference; i++ {
+		id := "h" + strconv.Itoa(i)
+		if i <= fields {
+			resources = append(resources, holder(id, "zulu", "dev", "networks", "", id))
+		}
+		e.Links = append(e.Links, made(rule, "r", id, groupA))
+	}
+	return newCase("holders sort by environment type scope and name", both(), []Rule{rule},
+		scenario("holders span environments and types", resources, e))
+}
+
+// Cases 21 and 22. The root sorts last, and its own keys are not part of the eight far ends.
+func cappedPeers(rule Rule, keys []Key) Scenario {
+	resources := []Resource{
+		res("root", "zulu", "things", "root", keys...),
+		outside(live(res("hidden", "acme", "things", "h0", keys...))),
+	}
+	e := at(1)
+	e.Root, e.Cuts = "root", cutBy(rule, 1)
+	for i := 1; i <= 9; i++ {
+		id := "h" + strconv.Itoa(i)
+		resources = append(resources, live(res(id, "gizmo", "things", id, keys...)))
+		if i <= MaxLinksPerReference {
+			l := made(rule, id, "root", keys[0].Value)
+			if rule.Join == RulePair {
+				l.Via.With = &link.Key{Kind: rule.With, Value: origin, Relationship: ""}
+			}
+			e.Links = append(e.Links, l)
+		}
+	}
+	return scenario("nine matching peers and one hidden peer", resources, e)
+}
+
+func holderCap() Case {
+	rule := sameInstance()
+	return newCase("holders cap visible peers per shared key", both(), []Rule{rule},
+		cappedPeers(rule, []Key{holds(rule.Kind, instance)}))
+}
+
+func pairCap() Case {
+	rule := sameCluster()
+	s := cappedPeers(rule, []Key{holds(rule.Kind, authority), holds(rule.With, origin), holds(rule.With, otherHost)})
+	s.Resources = append(s.Resources, live(res("partial", "acme", "things", "a", holds(rule.Kind, authority))))
+	return newCase("pairs cap visible peers after matching both keys", both(), []Rule{rule}, s)
+}
+
+// Case 23. The strong link fits only if none of the earlier weak neighbours spends the node budget.
+func strengthAndDangling() Case {
+	strong, otherRule, weak := usesGroup(), usesGroup(), exposesName()
+	otherRule.Name, otherRule.Relationship = "exposes aws.vpc.id", "exposes"
+	resources := []Resource{
+		res("r", "acme", "widgets", "widget",
+			refers("exposes", weak.Kind, hostName), refers("exposes", weak.Kind, "missing.example"),
+			refers("uses", strong.Kind, groupA), refers("uses", strong.Kind, groupB),
+			refers("exposes", otherRule.Kind, groupB)),
+		live(res("g", "zulu", "groups", "group", holds(strong.Kind, groupA))),
+	}
+	strongOnly := at(1, made(strong, "r", "g", groupA))
+	strongOnly.Mode, strongOnly.Root, strongOnly.MaxNodes = ModeStrong, "r", 2
+	strongOnly.Dangling = []Dangling{{Rule: strong.Name, Count: 1}, {Rule: otherRule.Name, Count: 1}}
+	all := at(1, made(strong, "r", "g", groupA))
+	all.Root, all.Cuts = "r", cutBy(weak, 1)
+	all.Dangling = []Dangling{
+		{Rule: strong.Name, Count: 1}, {Rule: otherRule.Name, Count: 1}, {Rule: weak.Name, Count: 1},
+	}
+	for i := 1; i <= 9; i++ {
+		id := "w" + strconv.Itoa(i)
+		resources = append(resources, live(res(id, "gizmo", "records", id, holds(weak.Kind, hostName))))
+		if i <= MaxLinksPerReference {
+			all.Links = append(all.Links, made(weak, "r", id, hostName))
+		}
+	}
+	return newCase("strength precedes caps and dangling counts are per rule", both(),
+		[]Rule{weak, strong, otherRule}, scenario("two rules refer to the same missing value", resources, strongOnly, all))
+}
+
+// Case 24. The endpoints omit {x, y} and {x, z}; neither a sum nor a maximum gives the union.
+func windowCut() Case {
+	rule := usesGroup()
+	resources := []Resource{
+		res("r", "acme", "widgets", "widget", refers("uses", rule.Kind, groupA)),
+		outside(res("hidden", "gizmo", "groups", "a", holds(rule.Kind, groupA))),
+		res("x", "gizmo", "groups", "x", holds(rule.Kind, groupA)),
+		res("y", "gizmo", "groups", "y", holds(rule.Kind, groupA).until(tickSecond)),
+		res("z", "gizmo", "groups", "z", holds(rule.Kind, groupA).from(tickEnds)),
+		res("mid", "gizmo", "groups", "mid", holds(rule.Kind, groupA).from(tickSecond).until(tickEnds)),
+	}
+	for i := 1; i <= 8; i++ {
+		id := "h" + strconv.Itoa(i)
+		resources = append(resources, res(id, "gizmo", "groups", id, holds(rule.Kind, groupA)))
+	}
+	changes, diff := over("r", Changes, 1, tickAfter), over("r", Diff, 1, tickAfter)
+	const distinct = 3
+	changes.Cuts, diff.Cuts = cutBy(rule, distinct), cutBy(rule, distinct)
+	return newCase("a window cuts distinct holders at either endpoint", []Join{JoinStore}, []Rule{rule},
+		scenario("one omitted holder persists and two trade places", resources, changes, diff))
+}
+
+// Case 25. Two hidden matches with the same five fields are indistinguishable at each near end.
+func beyondByNode() Case {
+	rule := usesGroup()
+	resources := []Resource{
+		res("r", "acme", "widgets", "one", refers("uses", rule.Kind, groupA)),
+		res("s", "acme", "widgets", "two", refers("uses", rule.Kind, groupA)),
+		outside(live(res("h1", "gizmo", "groups", "one", holds(rule.Kind, groupA)))),
+		outside(live(res("h2", "gizmo", "groups", "two", holds(rule.Kind, groupA)))),
+	}
+	e := at(1)
+	e.Beyond = true
+	e.BeyondLinks = map[string][]BeyondLink{"r": {groupBeyond(rule)}, "s": {groupBeyond(rule)}}
+	return newCase("beyond links are distinct under each near end", []Join{JoinHub}, []Rule{rule},
+		scenario("one entry per visible node not per hidden holder", resources, e))
+}
+
 // ValidateCases checks that the cases are well made: that a join, a rule, a key and an expectation are what they
 // say, and that every name a case uses is one of its own. It returns every fault it finds.
 func ValidateCases() []error {
@@ -581,6 +827,12 @@ func validateRule(c Case, table *link.Table, rule Rule) []error {
 	}
 	if rule.Relationship == "" || !rule.Strength.Valid() {
 		fault("a rule has a relationship and a strength")
+	}
+	for _, name := range rule.Agree {
+		k, known := table.Lookup(name)
+		if rule.Join != RuleHolders || !known || name == rule.Kind || k.Cardinality != link.Exclusive {
+			fault("a holders rule checks agreement on another exclusive kind, not %q", name)
+		}
 	}
 	switch rule.Join {
 	case RuleReference:
@@ -647,6 +899,33 @@ func validateScenario(c Case, table *link.Table, rules map[string]Rule, s Scenar
 	return faults
 }
 
+func validRead(e Expectation) bool {
+	if e.PageSize < 0 || e.MaxNodes < 0 || e.Mode != ModeStrong && e.Mode != ModeAll {
+		return false
+	}
+	w := e.Window
+	if w == nil {
+		return e.At > 0 && len(e.Changes) == 0
+	}
+	return e.At == 0 && w.From > 0 && w.To > w.From && (w.Read == Changes || w.Read == Diff) &&
+		!e.Beyond && len(e.Links) == 0 && len(e.Dangling) == 0
+}
+
+func validChange(w *Window, c LinkChange) bool {
+	return w != nil && c.At > w.From && c.At <= w.To && (c.Until == 0 || c.Until > c.From) &&
+		(c.Kind == Added && c.At == c.From || c.Kind == Removed && c.At == c.Until)
+}
+
+func validBeyond(rules map[string]Rule, entries []BeyondLink) bool {
+	for _, b := range entries {
+		if rule, ok := rules[b.Rule]; !ok || b.Kind != rule.Kind || b.Strength != rule.Strength ||
+			b.Environment == "" || b.Type == "" {
+			return false
+		}
+	}
+	return true
+}
+
 func validateExpectation(c Case, rules map[string]Rule, ids map[string]bool, s Scenario, e Expectation) []error {
 	var faults []error
 	fault := func(format string, args ...any) {
@@ -655,18 +934,37 @@ func validateExpectation(c Case, rules map[string]Rule, ids map[string]bool, s S
 			fmt.Errorf("%s: scenario %q at %d: %s", c.Name, s.Name, e.At, fmt.Sprintf(format, args...)),
 		)
 	}
-	if e.At < 1 || e.PageSize < 0 || e.Root != "" && !ids[e.Root] {
-		fault("a read is at a tick of 1 or more, in pages of 0 or more, from a resource of the scenario")
+	if !validRead(e) || e.Root != "" && !ids[e.Root] {
+		fault("a read names a tick or window, a mode and a root of the scenario")
 	}
-	for _, l := range e.Links {
+	checkLink := func(l Link) {
 		rule, known := rules[l.Via.Rule]
 		if !ids[l.From] || !ids[l.To] || !known || l.Via.Kind != rule.Kind || l.Relationship != rule.Relationship ||
-			l.Sense != rule.Sense {
+			l.Sense != rule.Sense || l.Via.Strength != rule.Strength {
 			fault("the link %s to %s is made by a rule of the case between resources of the scenario", l.From, l.To)
 		}
 	}
+	for _, l := range e.Links {
+		checkLink(l)
+	}
+	for _, change := range e.Changes {
+		checkLink(change.Link)
+		if !validChange(e.Window, change) {
+			fault("a change begins or ends a piece in the window")
+		}
+	}
+	for _, d := range e.Dangling {
+		if rules[d.Rule].Join != RuleReference || d.Count < 1 {
+			fault("a dangling count is positive and names a reference rule")
+		}
+	}
+	for id, entries := range e.BeyondLinks {
+		if !ids[id] || !e.Beyond || !validBeyond(rules, entries) {
+			fault("beyond links must have a known near end and rule and require Beyond")
+		}
+	}
 	for _, cut := range e.Cuts {
-		if _, known := rules[cut.Rule]; !known || cut.Count < 1 {
+		if _, known := rules[cut.Rule]; !known || cut.Count < 1 || cut.Cause != CauseFanOut {
 			fault("a cut is of a rule of the case, and of one or more")
 		}
 	}

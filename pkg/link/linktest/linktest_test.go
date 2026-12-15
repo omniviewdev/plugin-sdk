@@ -12,32 +12,7 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// The cases of the links plan that every join must give the same links for, by the names the host knows them by.
-var planCases = []string{ //nolint:gochecknoglobals // A fixed list that the test reads.
-	"either end first: both orders give the same links",
-	"as-of before, during and after",
-	"removal of either key closes the link",
-	"same_resource is symmetric and returned once",
-	"same_resource writes no extra key rows",
-	"combined spki and origin rule",
-	"no self link",
-	"out of reach gives a stub without value",
-	"weak is marked weak",
-	"weak is left out of checks by default",
-	"conflict on one exclusive identity with two accounts",
-	"fan-out truncates at 8 with a count, and the reverse side paginates",
-	"sensitive values are hashed and withheld",
-	"MaxNodeKeys is respected",
-	"a recorded end joins a live end",
-	"exclusive same_resource across two profiles of one account",
-}
-
-func TestTheCasesAreTheSixteenOfTheLinksPlanAndWellMade(t *testing.T) {
-	names := make([]string, 0, len(planCases))
-	for _, c := range linktest.Cases() {
-		names = append(names, c.Name)
-	}
-	assert.Equal(t, planCases, names)
+func TestCasesAreWellMade(t *testing.T) {
 	for _, fault := range linktest.ValidateCases() {
 		t.Error(fault)
 	}
@@ -86,18 +61,13 @@ func TestAJoinThatSaysOtherLinksIsFound(t *testing.T) {
 		"another rule":     func(r *linktest.Result) { r.Links[0].Via.Rule = "another" },
 		"another sense":    func(r *linktest.Result) { r.Links[0].Sense = linktest.SenseForward },
 		"no conflict":      func(r *linktest.Result) { r.Links[0].Conflict = false },
-		"a stub":           func(r *linktest.Result) { r.Links[0].Stub = true },
 		"a second key": func(r *linktest.Result) {
 			r.Links[0].Via.With = &link.Key{Kind: link.KindHTTPOrigin, Value: "https://x.example"}
 		},
-		"a link twice":      func(r *linktest.Result) { r.Links = append(r.Links, r.Links[0]) },
-		"a cut":             func(r *linktest.Result) { r.Cuts = []linktest.Cut{{Rule: "x", Count: 1}} },
-		"the ends reversed": nil,
+		"a link twice": func(r *linktest.Result) { r.Links = append(r.Links, r.Links[0]) },
+		"a cut":        func(r *linktest.Result) { r.Cuts = []linktest.Cut{{Rule: "x", Count: 1}} },
 	}
 	for name, mutate := range mutations {
-		if mutate == nil {
-			continue
-		}
 		mutated := linktest.Result{
 			Links:   slices.Clone(got.Links),
 			Cuts:    slices.Clone(got.Cuts),
@@ -132,7 +102,7 @@ func TestAJoinThatSaysOtherLinksIsFound(t *testing.T) {
 	)
 }
 
-func TestAWithheldValueIsTheSameWhateverItSays(t *testing.T) {
+func TestWithheldEvidenceCannotLeakThroughAFlag(t *testing.T) {
 	var hidden linktest.Case
 	for _, c := range linktest.Cases() {
 		if c.Name == "sensitive values are hashed and withheld" {
@@ -145,6 +115,82 @@ func TestAWithheldValueIsTheSameWhateverItSays(t *testing.T) {
 	require.Empty(t, linktest.Differences(want, got))
 	assert.Empty(t, got.Links[0].Via.Value, "the reference says no value of a kind that is sensitive")
 	assert.True(t, want.Links[0].Via.Withheld)
+	got.Links[0].Via.Value = "sn-0001"
+	assert.NotEmpty(t, linktest.Differences(want, got))
+}
+
+// Every added sentence has a plausible wrong answer. Exercise the same comparison that Run uses.
+func TestAJoinCannotPassWithTheWrongRead(t *testing.T) {
+	cases := linktest.Cases()
+	type result = linktest.Result
+	for _, row := range []struct {
+		name                 string
+		number, world, query int
+		mutate               func(*result)
+	}{
+		{"hidden holder consumes a slot", 17, 0, 0, func(r *result) { r.Links = r.Links[1:] }},
+		{"hidden holder inflates cut", 17, 0, 1, func(r *result) { r.Cuts[0].Count++ }},
+		{"host loses beyond link", 17, 1, 0, func(r *result) { r.BeyondLinks = nil }},
+		{"conflict judged at link start", 18, 0, 2, func(r *result) { r.Links[0].Conflict = false }},
+		{"first account fails to split interval", 18, 0, 3, func(r *result) { r.Changes = r.Changes[2:] }},
+		{"diff clips the piece", 18, 0, 4, func(r *result) { r.Changes[0].From++ }},
+		{"diff includes unchanged conflict", 18, 0, 5, func(r *result) {
+			r.Changes = []linktest.LinkChange{{Kind: linktest.Added, At: 2}}
+		}},
+		{"old conflict persists", 18, 1, 1, func(r *result) { r.Links[0].Conflict = true }},
+		{"wrong end of account piece", 18, 1, 2, func(r *result) { r.Changes[0].Until++ }},
+		{"one link per origin", 19, 0, 0, func(r *result) { r.Links = append(r.Links, r.Links[0]) }},
+		{"first origin instead of least", 19, 0, 0, func(r *result) {
+			r.Links[0].Via.With.Value = "https://elsewhere.example"
+		}},
+		{"first spki instead of least", 19, 1, 0, func(r *result) { r.Links[0].Via.Value = "other" }},
+		{"order by plugin", 20, 0, 0, func(r *result) { r.Links[0].To = "later-env" }},
+		{"ninth holder", 21, 0, 0, func(r *result) { r.Links[0].From = "h9" }},
+		{"holder cut cause", 21, 0, 0, func(r *result) { r.Cuts[0].Cause = "nodes" }},
+		{"pairs omit the cut", 22, 0, 0, func(r *result) { r.Cuts = nil }},
+		{"weak consumes last node", 23, 0, 0, func(r *result) { r.Links = nil }},
+		{"dangling by kind", 23, 0, 0, func(r *result) { r.Dangling[0].Count++; r.Dangling = r.Dangling[:1] }},
+		{"weak cut not reported when requested", 23, 0, 1, func(r *result) { r.Cuts = nil }},
+		{"changes take maximum cut", 24, 0, 0, func(r *result) { r.Cuts[0].Count = 2 }},
+		{"diff sums endpoint cuts", 24, 0, 1, func(r *result) { r.Cuts[0].Count = 4 }},
+		{"hidden count via duplicates", 25, 0, 0, func(r *result) {
+			r.BeyondLinks["r"] = append(r.BeyondLinks["r"], r.BeyondLinks["r"][0])
+		}},
+		{"beyond dedup across nodes", 25, 0, 0, func(r *result) { delete(r.BeyondLinks, "s") }},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			c := cases[row.number-1]
+			s := c.Scenarios[row.world]
+			want := s.Expect[row.query]
+			got := linktest.Evaluate(t, c, s, want)
+			require.Empty(t, linktest.Differences(want, got))
+			row.mutate(&got)
+			assert.NotEmpty(t, linktest.Differences(want, got))
+		})
+	}
+}
+
+func TestHiddenHoldersCannotChangeAnyPartOfTheVisibleRead(t *testing.T) {
+	for _, n := range []int{17, 21, 22, 24} {
+		c := linktest.Cases()[n-1]
+		s := c.Scenarios[0]
+		visible := s
+		visible.Resources = slices.DeleteFunc(slices.Clone(s.Resources), func(r linktest.Resource) bool { return r.Outside })
+		for _, e := range s.Expect {
+			before := linktest.Evaluate(t, c, visible, e)
+			after := linktest.Evaluate(t, c, s, e)
+			assert.Equal(t, before, after, c.Name)
+		}
+	}
+}
+
+func TestDefaultReadSpendsNoNodeOrCutOnWeakLinks(t *testing.T) {
+	c := linktest.Cases()[22]
+	s := c.Scenarios[0]
+	e := s.Expect[0]
+	e.Mode = ""
+	got := linktest.Evaluate(t, c, s, e)
+	require.Empty(t, linktest.Differences(e, got))
 }
 
 func ingressCatalog() resourcev2.Catalog {
