@@ -1,0 +1,241 @@
+syntax = "proto3";
+package omniview.sdk.signals.v1;
+
+option go_package = "github.com/omniviewdev/plugin-sdk/proto/v1/signals;signalspb";
+
+import "proto/resource/v2/domain.proto";
+
+// Signal frame: the one data shape of metrics, logs and events, contract "omniview.signals.frame", type
+// version 1.0 (version_major 1, version_minor 0).
+//
+// This package holds messages only. The service that carries them, and the streams, belong to the
+// signals capability that uses this package. Package pkg/signals is the Go side: its Frame, its builder,
+// its Validate and the codecs between a Frame and these messages.
+//
+// A frame is a list of fields of equal length, `rows` long, and what the frame says of itself. A kind
+// (series, numeric, logs or events) fixes the fields of its frames, in order, with their types; pkg/signals
+// states them. Every column of a field is dense: it holds one element for each row, and a row that has no
+// value (a null) holds the zero value of its type in its place, so that frames that hold the same data hold
+// the same bytes. A bit set holds bit i in bit i%8 of byte i/8, least significant bit first, and its bits
+// after the last row are zero.
+//
+// Evolution. A message of this package is lenient: a reader skips a field it does not know, so a field may
+// be added at any time, and a reader that meets an enum number it does not know keeps the number as it came
+// and never reads it as a known value. A field number is never reused, and neither is the number of an enum
+// value. A new kind of field, a new status or a new cause is a new enum value, and a change that an older
+// reader could not skip is a new type version. A decoder checks every length and count against the caps of
+// pkg/signals before it allocates, and then the frame is validated before anything reads it: a decoded
+// frame is data from another process.
+//
+// Text. Every string of this package that describes a frame (the names, the labels, the source, the
+// message and the tables) is UTF-8, because a message that holds text that is not UTF-8 cannot be sent. The
+// values of a string column are bytes and nothing checks them: a log line keeps the bytes that its source
+// wrote, and the window's encoder replaces what is not UTF-8.
+
+// ===================== ENUMS ===================== //
+
+// Every enum has an unspecified zero, so that a message that leaves a field out is never read as a value.
+// The number of a value is its code on every wire: the 1-based position of its word in the list that
+// pkg/signals returns, and the lists are only appended to.
+
+// What a frame holds.
+enum Kind {
+  KIND_UNSPECIFIED = 0;
+  KIND_SERIES = 1;
+  KIND_NUMERIC = 2;
+  KIND_LOGS = 3;
+  KIND_EVENTS = 4;
+}
+
+// The type of the values of a field.
+enum FieldType {
+  FIELD_TYPE_UNSPECIFIED = 0;
+  // An instant: int64 microseconds since the Unix epoch, UTC.
+  FIELD_TYPE_TIME = 1;
+  // A float64 that is finite.
+  FIELD_TYPE_NUMBER = 2;
+  // An int64.
+  FIELD_TYPE_INT = 3;
+  // Bytes, UTF-8 where the field is read as text.
+  FIELD_TYPE_STRING = 4;
+  FIELD_TYPE_BOOL = 5;
+  // A code in the vocabulary that the field's place in its kind names (see Field.codes).
+  FIELD_TYPE_ENUM = 6;
+  // The number of an entry of the frame's subject table.
+  FIELD_TYPE_SUBJECT = 7;
+  // The number of an entry of the frame's log source table.
+  FIELD_TYPE_SOURCE = 8;
+}
+
+// What a source says of a read: the finite statuses.
+enum Status {
+  STATUS_UNSPECIFIED = 0;
+  STATUS_OK = 1;
+  STATUS_MISSING = 2;
+  STATUS_UNSUPPORTED = 3;
+  STATUS_DENIED = 4;
+  STATUS_INVALID_CONTEXT = 5;
+  STATUS_INVALID_MAPPING = 6;
+  STATUS_AMBIGUOUS = 7;
+  STATUS_FAILED = 8;
+}
+
+// What a source matched a resource by.
+enum IdentityScope {
+  IDENTITY_SCOPE_UNSPECIFIED = 0;
+  // The source matched the resource's uid, so a recreated object is another one.
+  IDENTITY_SCOPE_INCARNATION = 1;
+  // The source matched the resource's name, so a recreated object is the same one.
+  IDENTITY_SCOPE_NAME = 2;
+}
+
+// A bound that cut or changed what a frame holds.
+enum Cause {
+  CAUSE_UNSPECIFIED = 0;
+  CAUSE_ROWS = 1;
+  CAUSE_BYTES = 2;
+  CAUSE_BUDGET = 3;
+  CAUSE_UTF8 = 4;
+  CAUSE_CLOCK_SKEW = 5;
+}
+
+// ===================== MESSAGES ===================== //
+
+message Frame {
+  Kind kind = 1;
+  // The type version of the frame: 1.0.
+  uint32 version_major = 2;
+  uint32 version_minor = 3;
+  // Where the data came from. Absent when every member would be empty.
+  Source source = 4;
+  // The subject table. A query frame holds every entry that its rows name, and the number of an entry is its
+  // position. A stream frame holds only the entries that are new to its session, numbered from the session's
+  // counter, and a number is never reused.
+  repeated SubjectEntry subjects = 5;
+  // The log source table, for the logs kind only, numbered as the subject table is.
+  repeated SourceEntry sources = 6;
+  // The range of a series. Present when the frame has a window.
+  Window window = 7;
+  // When the source measured a series, in microseconds, and never when the host received it.
+  optional sint64 observed_at = 8;
+  Status status = 9;
+  // Plain words that say why a status is not ok.
+  string message = 10;
+  IdentityScope identity_scope = 11;
+  // The causes that cut or changed what the frame holds, in code order, each once. The frame is truncated
+  // exactly when there is one.
+  repeated Cause truncated_causes = 12;
+  // The sequence number of a stream frame in its session. A frame that has one is a stream frame.
+  optional uint64 seq = 13;
+  // The number of rows. Every column has this many elements.
+  uint32 rows = 14;
+  // The fields, in the order that the kind has them. A frame whose status is not ok has none.
+  repeated Field fields = 15;
+}
+
+message Source {
+  string plugin_id = 1;
+  string connection_id = 2;
+  string provider_id = 3;
+  string datasource_uid = 4;
+  string datasource_kind = 5;
+  // True for a source that the plugin reads from its own system, which has no datasource.
+  bool native = 6;
+}
+
+// The range of a series in microseconds. Step is the distance of the points of a series on a grid, and it is
+// zero off a grid.
+message Window {
+  sint64 from = 1;
+  sint64 to = 2;
+  sint64 step = 3;
+}
+
+message Label {
+  string key = 1;
+  string value = 2;
+}
+
+// Part names one part of a resource that has no address of its own, such as a container of a pod.
+message Part {
+  string kind = 1;
+  string name = 2;
+}
+
+// A resource, reached through one route, and optionally one part of it, or a connection and no resource.
+message Subject {
+  omniview.resource.v2.AccessRoute route = 1;
+  // Absent for a subject that names the connection alone.
+  omniview.resource.v2.ResourceReference reference = 2;
+  Part part = 3;
+}
+
+message SubjectEntry {
+  // The number of the entry, which a row of a subject field holds.
+  uint32 n = 1;
+  // The id of the plugin that owns the subject.
+  string plugin_id = 2;
+  Subject subject = 3;
+  // The address key of the subject's address, and empty for a connection-wide subject. A reader recomputes it
+  // and refuses an entry whose key is not the one that its address has.
+  string address_key = 4;
+}
+
+// One source of log lines, and the instance of it that a number stands for.
+message SourceEntry {
+  // The number of the entry, which a row of a source field holds.
+  uint32 n = 1;
+  // The id of the source in its plugin, which is opaque to the host.
+  string id = 2;
+  // The number of the entry of the subject table that the source's lines are about.
+  uint32 subject = 3;
+  repeated Label labels = 4;
+  // True when the times of the source's lines are when the source wrote them, and false when they are when the
+  // provider read them.
+  bool times_are_source = 5;
+}
+
+// The time column of a series whose points are a fixed step apart: the time of row i is from + i * step, in
+// microseconds, and nothing else is stored for the points.
+message Grid {
+  sint64 from = 1;
+  sint64 step = 2;
+}
+
+// A field: what it is called and the one column of values that its type has. Only the column of the field's
+// type is set, and every other column is empty.
+message Field {
+  string name = 1;
+  // The name for people. Optional.
+  string display = 2;
+  FieldType type = 3;
+  // The unit of a number or int field, an id of the registry of pkg/signals/unit.
+  string unit = 4;
+  // Labels describe the series that the value field of a series frame holds.
+  repeated Label labels = 5;
+  // The rows that have a value, as a bit set. Empty means that every row has one.
+  bytes valid = 6;
+
+  // time, not on a grid: the first row that has a value holds its time, and every later row that has a value
+  // holds its time minus the time of the row that had a value before it, as a packed sint64. A row that has no
+  // value holds 0. One element for each row.
+  repeated sint64 times = 7;
+  // time, on a grid: and times is empty.
+  Grid grid = 8;
+  // number: one for each row.
+  repeated double numbers = 9;
+  // int: one for each row.
+  repeated sint64 ints = 10;
+  // string: the values one after another, and offsets, which says where each starts. Value i is
+  // blob[offsets[i]:offsets[i+1]]. There are rows+1 offsets: the first is 0 and the last is the length of blob.
+  bytes blob = 11;
+  repeated uint32 offsets = 12;
+  // bool: a bit set of rows bits.
+  bytes bits = 13;
+  // enum: a code for each row, the 1-based position of a word in the vocabulary of the field's place in its
+  // kind, and 0 is unknown. A status is a Status, a severity is its rank (1 trace to 6 fatal, the numbers of
+  // logs v2's LogLevel) and a log origin is 1 current, 2 previous, 3 system.
+  repeated uint32 codes = 14;
+  // subject and source: the number of an entry of the table, for each row.
+  repeated uint32 refs = 15;
+}

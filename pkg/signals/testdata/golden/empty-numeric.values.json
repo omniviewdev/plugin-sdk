@@ -1,0 +1,13 @@
+{
+  "kind": "numeric",
+  "version": [1,0],
+  "status": "ok",
+  "source": {"pluginId":"kubernetes","connectionId":"prod","providerId":"metrics","datasourceUid":"ds-1","datasourceKind":"prometheus"},
+  "fields": [
+    {"name":"subject","type":"subject"},
+    {"name":"cpu_usage","type":"number","unit":"cores"},
+    {"name":"status","type":"enum"},
+    {"name":"observedAt","type":"time"}
+  ],
+  "rows": []
+}

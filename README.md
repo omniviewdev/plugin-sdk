@@ -520,6 +520,18 @@ connection its `Route` selects and no resource, has no address and so no `Addres
 `subject.Reference.Address` must handle nil, and a literal takes the address of its reference. The JSON of a `Subject`
 with a reference is unchanged, and a nil reference is omitted. See [Subject](docs/resource-v2-api.md#route-qualified-admission).
 
+`pkg/signals` is the one data shape of metrics, logs and events: a `Frame` of fields of equal length, of the kinds
+series, numeric, logs and events, made with a builder and checked by `Frame.Validate` against the caps of `limits.go`
+(the contract `omniview.signals.frame`, type version 1.0). A frame has two wires and both are new. Between a plugin and
+the host it is the message of `proto/v1/signals` (`omniview.sdk.signals.v1`, messages only): `Frame.ToProto` writes it
+and `signals.FromProto` reads it. `FromProto` checks every count, length and offset against the caps before it
+allocates, takes the message's columns without copying them, and leaves `Validate` to the caller, because a stream
+frame is checked with the tables of its session. To a window it is columnar JSON: `Frame.AppendJSON` writes it and
+`signals.FromJSON` reads it, a series on a grid costs its start and step and nothing for a point, and a log line costs
+the bytes that it has. A series of 10,000 points on a grid is 8.0 bytes a point in protobuf. `RuleWire` is the rule of a
+decoder's refusal of a message or a document that is not a frame. `pkg/signals` and its proto are new and break
+nothing.
+
 ### v0.43.0 credential revocation handle
 
 `v0.43.0` adds `credential.revocation-handle.v1` to the credential wire

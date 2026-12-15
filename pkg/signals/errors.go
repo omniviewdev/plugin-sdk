@@ -100,6 +100,11 @@ const (
 	RuleEventID Rule = "eventID"
 	// RuleEventCount is an event count that is below 1.
 	RuleEventCount Rule = "eventCount"
+
+	// RuleWire is a message or a document that is not the wire form of a frame: a message that holds no frame, or
+	// window JSON that is malformed, that has a member a frame does not have or that has a member twice. Only the
+	// decoders of the wire refuse a frame by it, and Validate never does.
+	RuleWire Rule = "wire"
 )
 
 // Rules returns every rule, in the order that they are declared in.
@@ -112,6 +117,7 @@ func Rules() []Rule {
 		RuleLabels, RuleNull, RuleNumber, RuleSafeInt, RuleEnum, RuleStringBytes, RuleSubjectRef, RuleSourceRef,
 		RuleSubjectTable, RuleSubjectEntry, RuleAddressKey, RuleSourceTable, RuleSourceEntry,
 		RuleGrid, RuleTimeOrder, RuleSubjectDuplicate, RuleStatusValue, RuleEventOrder, RuleEventID, RuleEventCount,
+		RuleWire,
 	}
 }
 

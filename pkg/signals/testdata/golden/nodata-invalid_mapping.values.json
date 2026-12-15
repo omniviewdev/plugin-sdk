@@ -1,0 +1,8 @@
+{
+  "kind": "series",
+  "version": [1,0],
+  "status": "invalid_mapping",
+  "message": "the subject has no counterpart in the source",
+  "fields": [],
+  "rows": []
+}

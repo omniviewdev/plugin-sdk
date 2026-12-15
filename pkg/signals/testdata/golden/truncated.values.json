@@ -1,0 +1,18 @@
+{
+  "kind": "series",
+  "version": [1,0],
+  "status": "ok",
+  "truncated": ["rows","bytes","budget","utf8","clockSkew"],
+  "subjects": [
+    {"n":0,"pluginId":"kubernetes","connection":"prod"}
+  ],
+  "fields": [
+    {"name":"time","type":"time"},
+    {"name":"requests","type":"number","unit":"count_per_second"}
+  ],
+  "rows": [
+    [1795000000000000,1.5],
+    [1795000015000000,2.25],
+    [1795000030000000,3]
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "kind": "logs",
+  "version": [1,0],
+  "status": "ok",
+  "source": {"pluginId":"kubernetes","connectionId":"prod","providerId":"metrics","datasourceUid":"ds-1","datasourceKind":"prometheus"},
+  "seq": 42,
+  "subjects": [
+    {"n":7,"pluginId":"kubernetes","connection":"prod","address":"core/v1/Pod/api-2","addressKey":"[\"omniview.address.v1\",\"kubernetes\",\"auth-1\",\"core/v1/Pod\",[[\"namespace\",\"default\"]],\"api-2\"]"}
+  ],
+  "sources": [
+    {"n":11,"id":"api-2/main","subject":7,"timesAreSource":true}
+  ],
+  "fields": [
+    {"name":"time","type":"time"},
+    {"name":"body","type":"string"},
+    {"name":"severity","type":"enum"},
+    {"name":"source","type":"source"},
+    {"name":"origin","type":"enum"},
+    {"name":"replay","type":"bool"}
+  ],
+  "rows": [
+    [1795000000000000,"line","info",11,"current",false],
+    [1795000000001000,"line","info",11,"current",false],
+    [1795000000002000,"line","info",11,"current",false]
+  ]
+}

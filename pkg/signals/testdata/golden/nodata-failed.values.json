@@ -1,0 +1,9 @@
+{
+  "kind": "logs",
+  "version": [1,0],
+  "status": "failed",
+  "message": "the source answered with �",
+  "truncated": ["utf8"],
+  "fields": [],
+  "rows": []
+}

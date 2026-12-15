@@ -1,0 +1,23 @@
+{
+  "kind": "numeric",
+  "version": [1,0],
+  "status": "ok",
+  "identityScope": "name",
+  "source": {"pluginId":"kubernetes","connectionId":"prod","providerId":"metrics","datasourceUid":"ds-1","datasourceKind":"prometheus"},
+  "subjects": [
+    {"n":0,"pluginId":"kubernetes","connection":"prod","address":"core/v1/Pod/api-1","addressKey":"[\"omniview.address.v1\",\"kubernetes\",\"auth-1\",\"core/v1/Pod\",[[\"namespace\",\"default\"]],\"api-1\"]"},
+    {"n":1,"pluginId":"kubernetes","connection":"prod","address":"core/v1/Pod/api-1","part":"container/main","addressKey":"[\"omniview.address.v1\",\"kubernetes\",\"auth-1\",\"core/v1/Pod\",[[\"namespace\",\"default\"]],\"api-1\"]"},
+    {"n":2,"pluginId":"kubernetes","connection":"prod"}
+  ],
+  "fields": [
+    {"name":"subject","type":"subject"},
+    {"name":"cpu_usage","display":"CPU usage","type":"number","unit":"cores"},
+    {"name":"status","type":"enum"},
+    {"name":"observedAt","type":"time"}
+  ],
+  "rows": [
+    [0,0.3525,"ok",1795000000000000],
+    [1,null,"missing",null],
+    [2,null,"denied",1795000015000000]
+  ]
+}
