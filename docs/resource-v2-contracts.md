@@ -18,6 +18,7 @@ Use this page for detailed admission, ownership, lifetime, limits, and pending c
 - [Concurrency and ownership](#concurrency-and-ownership)
 - [Utility and stream lifetime](#utility-and-stream-lifetime)
 - [Results and errors](#results-and-errors)
+- [Relationship vocabulary](#relationship-vocabulary)
 - [Relationship helper limitation](#relationship-helper-limitation)
 - [Safety ceilings and exclusions](#safety-ceilings-and-exclusions)
 - [Cleanup contract decisions](#cleanup-contract-decisions)
@@ -47,6 +48,7 @@ This is an ownership inventory, not blanket approval of every exported declarati
 | Provider author | `NewCatalogBindingEpoch`, `BindCatalogRevision` | Custom providers issue source/configuration generations; controller users receive binding automatically. See executable example. |
 | Provider author / utility integration | `ValueFromNative`, `NativeFromValue`, `JSONToValue`, `TimestampValue`, `ScopeForAddress`, validation and bounded-size helpers | Preserve exact scalar intent, validate canonical shapes, and bound source pages without protobuf construction. These helpers do not authorize work. |
 | Provider author / host integration | `Subject`, `Part`, `ValidateSubject`, `MaxPartTextBytes`, `AddressKey`, `AddressKeyVersion` | A `Subject` points at a resource through a route, with an optional opaque `Part`, or at the connection alone when its `Reference` is nil. `ValidateSubject` checks its shape and bounds the part text; it gives the text no meaning. `AddressKey` is the canonical string of an address with its host-issued authority, for authorization and for identity inside a host window; `DurableAddress.Key` is the one across connections. Neither grants access. |
+| Provider author / host integration | `RelationshipType` and its methods, `EdgeDirection`, `ExtractorMethod`, `DerivedLink.Direction`, `ValidateRelationshipCatalog` | One closed vocabulary of relationships, the table of which end records each, and the checks every peer applies. A relationship is meaning only and never grants access. See [relationship vocabulary](#relationship-vocabulary). |
 | Provider author / host integration | `ResourceOperationError`, `NewError`, `ErrorClassifier`, `ErrorCode`, `IsErrorCode` | Provider classification crosses transport; host assigns trusted provenance and final public text. |
 | Host/integration | `Session`, `WithSession`, `SessionFromContext`; connection copy/config comparison and overlay contracts | Host and SDK utility composition carry diagnostic context and manage configured profiles. Session labels are not authentication. |
 | Host/integration | `WithCatalogRevision`, `WithCatalogRevisionForRoute`, observation accessors/checkers, `CatalogBindingEpoch` | Host `finite_operations.go`, `ancillary_service.go`, and `catalog_binding.go` pin admitted observations and detect actual binding changes. |
@@ -169,6 +171,19 @@ Action parameter and output schemas require unique names in each `required` list
 
 `IsErrorCode` defines accepted vocabulary; unknown errors/codes fall back to `INTERNAL`. Cancellation/deadline remain `CANCELLED`/`TIMEOUT`. Classifiers may decline with nil; registration classifier precedes controller classifier, while existing typed errors and cancellation retain classification. Denial, internal and unknown failures never become trusted host recovery instructions merely because providers supplied text.
 
+## Relationship vocabulary
+
+`RelationshipType` is closed: the core types and a plugin's own `<plugin>.<name>`, as [the API reference](resource-v2-api.md#relationships) lists them. A relationship is semantics. It does not authorize following the link, reading its target, or widening a route or scope binding; target admission is unchanged.
+
+A host that reads relationships from a plugin:
+
+- Reads which end records a relationship from `RelationshipType.HolderDirection` and `RelationshipDescriptor.HeldBySource`, and keeps no table of its own.
+- Calls `ValidateRelationshipCatalog` on the descriptors it gathered from all the types of a plugin before it relies on the direction of a plugin relation. A host also checks that the prefix of a plugin relation is the plugin's own ID; the SDK checks the form only.
+- Takes a derived link as stated. The observed object holds it, and `DerivedLink.Direction` says whether that object is the origin or the destination, so a host never infers the end from the relation. A link names the relationship and the target; it is not a descriptor and carries no extractor.
+- Treats a `Derived` that fails `ValidateDerivedFacts` as absent and keeps the observation; the SDK does the same before it sends or after it reads one.
+
+Renaming a relation a plugin emits is a break of the resource wire, as `WireVersion` `5` was: a peer that still sends the old name would have its links dropped without a word, so the versions refuse each other instead. An optional field that travels only under an announced extension feature is not a break.
+
 ## Relationship helper limitation
 
 `MatchRelationshipTarget` currently matches target query constraints against returned identity scope. Every target query dimension must therefore appear in that identity scope, even for an unrestricted `any` constraint. A query-only dimension absent from identity cannot match and returns `UNSUPPORTED`.
@@ -186,7 +201,7 @@ This contract supersedes earlier P07/C04 schema-bearing operational representati
 - Partial discovery cannot establish removal or authorize unobserved operations. Unknown selected support returns unavailable rather than complete-empty support or replacement authority. Confirmed selected withdrawal and native retarget/disconnect/reconfiguration remain fail closed.
 - Schema bindings and demanded documents live only on optional target entries. Keep one host normalizer/store and exact target-to-document association. Current-schema-dependent authoring/privacy fails closed when enrichment is insufficient; independently authorized raw data remains usable.
 - Internal `GetSchemaDocument(ctx, route, exactRef)` only reads held demanded references. Host/broker `SchemaDocumentRequest{Request, Reference}` independently admits current principal/grant, route/type/target, and exact resolved reference, with final generation/access checks. A digest or shared group/version document is never a grant.
-- This cutover shipped on resource wire `3`. The current resource wire is `4`; incompatible resource cohorts fail explicitly, without schema-claim stripping or shape fallback. Removed tags and names remain reserved. The callback broker and resource-aware exec/log/metric/forwarding lanes retain separate wire version `2`; the process/lifecycle protocol remains `1`.
+- This cutover shipped on resource wire `3`. The current resource wire is `5`; incompatible resource cohorts fail explicitly, without schema-claim stripping or shape fallback. Removed tags and names remain reserved. The callback broker and resource-aware exec/log/metric/forwarding lanes retain separate wire version `2`; the process/lifecycle protocol remains `1`.
 
 ## Safety ceilings and exclusions
 

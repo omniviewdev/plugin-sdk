@@ -282,7 +282,9 @@ message FactValue {
 }
 message FactEntry { string name = 1; FactValue value = 2; }
 message DerivedPart { string category = 1; string name = 2; repeated FactEntry facts = 3; }
-message DerivedLink { string relation = 1; ResourceReference target = 2; string uid = 3; repeated FactEntry facts = 4; }
+// A link relates the observed object to a target. direction says which end of the relationship the observed object is:
+// empty for the origin, "incoming" for the destination, "symmetric" for same_resource alone.
+message DerivedLink { string relation = 1; ResourceReference target = 2; string uid = 3; repeated FactEntry facts = 4; string direction = 5; }
 message DerivedFacts { repeated FactEntry facts = 1; repeated DerivedPart parts = 2; repeated DerivedLink links = 3; }
 
 message Record {

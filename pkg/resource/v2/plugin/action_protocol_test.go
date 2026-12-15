@@ -1247,7 +1247,7 @@ func TestClientAdmitsTheEventsOfAnyPlugin(t *testing.T) {
 		message string                // the sentence of the last forwarded error event
 	}{
 		{
-			"previous wire version", []*resourcepb.ActionStreamEvent{{Version: 3, Type: "ready"}},
+			"previous wire version", []*resourcepb.ActionStreamEvent{{Version: 4, Type: "ready"}},
 			nil, "UNSUPPORTED", "",
 		},
 		{

@@ -11,7 +11,7 @@ import (
 )
 
 // WireVersion identifies the resource transport contract, not a catalog revision.
-const WireVersion uint32 = 4
+const WireVersion uint32 = 5
 
 // ScopeEntry is one literal identity dimension, not a query constraint.
 // Empty Value is meaningful only when the declared dimension permits it.
@@ -243,7 +243,8 @@ type ResourceType struct {
 	// Like Description it is descriptive metadata, not a source contract.
 	Facts []FactField `json:"facts,omitempty"`
 	// Links declares the DerivedLink relations observations of this type may
-	// carry, such as LinkRelationController or LinkRelationMember.
+	// carry, such as LinkRelationOwns or LinkRelationMemberOf. Each is a
+	// relationship of the vocabulary: see RelationshipType.
 	Links []string `json:"links,omitempty"`
 	// Environment optionally declares fingerprints of the target behind this
 	// type, as evidence for history and correlation. It is never authority. A

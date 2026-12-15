@@ -56,8 +56,9 @@ type HistoryPolicy struct {
 	// Sensitive marks a type whose labels and facts must never be recorded:
 	// credentials, secret material, arbitrary user configuration. A host records
 	// of such a type only what identifies and relates it: its identity, its
-	// relationships (the links its observations carry included) and its
-	// timestamps. It records no label and no fact, whatever FactField.Track says.
+	// relationships (the links its observations carry included, each with the
+	// relation and Direction it states, without its facts) and its timestamps.
+	// It records no label and no fact, whatever FactField.Track says.
 	// An undeclared type is not sensitive.
 	Sensitive bool `json:"sensitive,omitempty"`
 	// WithholdLabelValues lists label-key patterns whose values a host must not

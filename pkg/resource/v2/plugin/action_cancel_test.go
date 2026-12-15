@@ -622,7 +622,7 @@ func TestCancelActionAdmitsOnlyAValidRequest(t *testing.T) {
 		code string
 	}{
 		{"a valid request", frame(version(byte(resourcev2.WireVersion)), operation("ok")), ""},
-		{"previous wire version", frame(version(3), operation("ok")), "UNSUPPORTED"},
+		{"previous wire version", frame(version(4), operation("ok")), "UNSUPPORTED"},
 		{"no version", operation("ok"), "UNSUPPORTED"},
 		{"an empty ID", frame(version(byte(resourcev2.WireVersion))), "INVALID_REQUEST"},
 		{"an ID of the wrong alphabet", frame(version(byte(resourcev2.WireVersion)), operation("a b")), "INVALID_REQUEST"},

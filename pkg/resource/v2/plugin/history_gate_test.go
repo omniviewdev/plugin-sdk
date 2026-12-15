@@ -51,7 +51,7 @@ func historyCatalog() resourcev2.Catalog {
 				{Name: "icon", Kind: resourcev2.FactKindString, Track: resourcev2.FactTrackNone},
 				{Name: "kind", Kind: resourcev2.FactKindString},
 			},
-			Links: []string{resourcev2.LinkRelationController},
+			Links: []string{resourcev2.LinkRelationOwns},
 			Environment: []resourcev2.EnvironmentIdentity{
 				{Scheme: "kubernetes.namespace-uid.v1", ID: "cluster-uid", Strength: resourcev2.EnvironmentStrong, Exclusive: true},
 			},
@@ -363,7 +363,7 @@ func TestRawCatalogHistoryFieldAdmission(t *testing.T) {
 		crowded = append(crowded, fact(fmt.Sprint("f", i), "bool", bytesField(trackField, []byte("changes"))))
 	}
 	for i := range resourcev2.MaxLinkRelations {
-		crowded = append(crowded, bytesField(14, []byte(fmt.Sprint("relation", i))))
+		crowded = append(crowded, bytesField(14, []byte(fmt.Sprint("kubernetes.relation", i))))
 	}
 	for i := range resourcev2.MaxEnvironmentIdentities {
 		crowded = append(crowded, bytesField(15, rawEnvironment("s.v1", fmt.Sprint("id", i), "strong", false)))

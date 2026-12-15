@@ -126,17 +126,18 @@ func TestSourceOpenAndWireVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := p.GetVersion(); got != 4 {
-		t.Fatalf("open request version = %d, want 4", got)
+	if got := p.GetVersion(); got != WireVersion {
+		t.Fatalf("open request version = %d, want %d", got, WireVersion)
 	}
 	frame, err := ToProtoSourceFrame(SourceFrame{SessionID: "session", Generation: "generation", Sequence: 1, Begin: &SourceBegin{Mode: SourceModeSnapshot}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := frame.GetVersion(); got != 4 {
-		t.Fatalf("frame version = %d, want 4", got)
+	if got := frame.GetVersion(); got != WireVersion {
+		t.Fatalf("frame version = %d, want %d", got, WireVersion)
 	}
-	for _, version := range []uint32{0, 3, 5} {
+	// Version 4 is the build that predates the relationship vocabulary: its frames and open requests are refused.
+	for _, version := range []uint32{0, 3, 4, WireVersion + 1} {
 		p.Version = version
 		if _, err := FromProtoSourceOpenRequest(p); ErrorCode(err) != "INVALID_REQUEST" {
 			t.Fatalf("open request version %d: %v", version, err)

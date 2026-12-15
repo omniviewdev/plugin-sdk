@@ -18,7 +18,8 @@ func derivedCatalog() resourcev2.Catalog {
 		Types: []resourcev2.ResourceType{{
 			Type: "derived/type", IdentityDimensions: []resourcev2.Dimension{}, QueryDimensions: []resourcev2.Dimension{},
 			Representations: []resourcev2.Representation{{ID: "document", Revision: "1"}}, Capabilities: []resourcev2.Capability{},
-			Facts: []resourcev2.FactField{{Name: "kind", Kind: resourcev2.FactKindString}}, Links: []string{resourcev2.LinkRelationController},
+			Facts: []resourcev2.FactField{{Name: "kind", Kind: resourcev2.FactKindString}},
+			Links: []string{resourcev2.LinkRelationOwns},
 		}},
 	}
 }
@@ -44,7 +45,8 @@ func TestDerivedFactsReachOnlyAnnouncingHosts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if types := current.GetCatalog().GetTypes(); len(types) != 1 || len(types[0].Facts) != 1 || !reflect.DeepEqual(types[0].Links, []string{"controller"}) {
+	types := current.GetCatalog().GetTypes()
+	if len(types) != 1 || len(types[0].GetFacts()) != 1 || !reflect.DeepEqual(types[0].GetLinks(), []string{"owns"}) {
 		t.Fatalf("an announcing host lost derived facts: %v", types)
 	}
 

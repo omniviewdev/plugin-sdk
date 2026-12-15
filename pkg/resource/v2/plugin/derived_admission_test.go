@@ -72,9 +72,13 @@ func TestServerFitsPageDerivedFactsToWireLimits(t *testing.T) {
 	for i := range derived.Links {
 		target := record.Reference.Address
 		target.ID = fmt.Sprint("member-", i)
-		derived.Links[i] = resourcev2.DerivedLink{Relation: resourcev2.LinkRelationMember, Target: resourcev2.ResourceReference{Address: target}, Facts: ready}
+		derived.Links[i] = resourcev2.DerivedLink{
+			Relation: resourcev2.LinkRelationMemberOf, Direction: resourcev2.EdgeIncoming,
+			Target: resourcev2.ResourceReference{Address: target}, Facts: ready,
+		}
 	}
-	facts, links := []resourcev2.FactField{{Name: "ready", Kind: resourcev2.FactKindBool}}, []string{resourcev2.LinkRelationMember}
+	facts := []resourcev2.FactField{{Name: "ready", Kind: resourcev2.FactKindBool}}
+	links := []string{resourcev2.LinkRelationMemberOf}
 	if err = resourcev2.ValidateDerivedFacts(resourcev2.ResourceType{Facts: facts, Links: links}, *derived); err != nil {
 		t.Fatalf("each record's derived facts must be admissible: %v", err)
 	}

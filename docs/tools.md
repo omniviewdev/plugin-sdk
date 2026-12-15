@@ -147,7 +147,7 @@ Retirement or timeout can reject a result after a native side effect has started
 
 ## Migrate callers together
 
-The Go registration package stays `pkg/v1/tools`; the RPC namespace is `omniview.sdk.tools.v3`, contract version `3`. `ListTools` returns `[]action.Descriptor`, encoded as strict descriptor JSON inside protobuf. The custom tools contract does not use resource wire `4` or its streaming receipt negotiation.
+The Go registration package stays `pkg/v1/tools`; the RPC namespace is `omniview.sdk.tools.v3`, contract version `3`. `ListTools` returns `[]action.Descriptor`, encoded as strict descriptor JSON inside protobuf. The custom tools contract does not use resource wire `5` or its streaming receipt negotiation.
 
 When calling a tool, set `CallInput.Name` to its descriptor's `ID` and `CallInput.ExpectedDescriptorDigest` to the value from `action.DescriptorDigest` of the exact descriptor you admitted. A missing or stale digest fails before handler dispatch. Rediscover and review a changed descriptor instead of automatically retrying a write. The digest does not replace route admission, delegation, or authorization.
 
