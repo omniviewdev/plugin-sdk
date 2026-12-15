@@ -33,11 +33,11 @@ const (
 	// MaxResponseBytes bounds what one frame holds, as Size counts it. It is the plan's cap for one response.
 	MaxResponseBytes = 4 << 20
 
-	// MaxSubjects bounds the rows of a numeric frame, which has one for each subject. It is the finite limit
-	// MaxFiniteTargets of the metric package.
+	// MaxSubjects bounds the rows of a numeric frame, which has one for each subject, and the subjects of a query. It
+	// is the finite limit MaxFiniteTargets of the metric package.
 	MaxSubjects = 256
-	// MaxSignals bounds the signals of one response. It is the finite limit MaxFiniteMetrics of the metric package.
-	// A response is more than one frame, so admission counts it, and Validate does not.
+	// MaxSignals bounds the signals of a query, and so of one response. It is the finite limit MaxFiniteMetrics of the
+	// metric package. A response is more than one frame, so a frame has no use of it, and QueryRequest.Validate checks it.
 	MaxSignals = 32
 	// MaxPoints bounds the rows of a series frame. It is the finite limit MaxFinitePoints of the metric package.
 	MaxPoints = 10000
@@ -62,6 +62,29 @@ const (
 	// MaxIDBytes bounds the ids of a frame's source and of the plugin of a subject. It is this package's own cap, and
 	// the one of MaxSourceIDBytes.
 	MaxIDBytes = 1 << 10
+
+	// MaxDescriptors bounds the descriptors of a catalog. It is the plan's cap.
+	MaxDescriptors = 256
+	// MaxCatalogBytes bounds what a catalog holds, as Catalog.Size counts it. It is the plan's cap.
+	MaxCatalogBytes = 64 << 10
+	// MaxTargets bounds the targets of the subjects that one descriptor applies to. It is this package's own cap.
+	MaxTargets = 32
+	// MaxRecipeExpressionBytes bounds the expression of a recipe. It is the plan's cap.
+	MaxRecipeExpressionBytes = 4 << 10
+	// MaxRecipeParams bounds the params of a recipe. It is the plan's cap.
+	MaxRecipeParams = 16
+	// MaxRecipes bounds the recipes that a query carries. It is the plan's cap.
+	MaxRecipes = 64
+	// MaxRecipesBytes bounds the recipes that a query carries, as Recipe.Size counts them. It is the plan's cap.
+	MaxRecipesBytes = 64 << 10
+	// MaxCursorBytes bounds the cursor of a provider, in a request and in a response. It is the plan's cap.
+	MaxCursorBytes = 1 << 10
+	// MaxInterval bounds the minimum interval of a descriptor and the sample age of a current read: a day. It is this
+	// package's own cap.
+	MaxInterval = 24 * time.Hour
+	// MaxDeadline bounds the deadline of a query, which the host sets to 5 seconds for a metric read and 30 for a logs
+	// read. It is this package's own cap.
+	MaxDeadline = time.Minute
 
 	// MaxSafeInt is the largest int or time a frame holds, and its negative is the smallest: the largest integer that
 	// a JavaScript number holds exactly, 2^53-1. A value beyond it is refused and never turned into a string, so that
