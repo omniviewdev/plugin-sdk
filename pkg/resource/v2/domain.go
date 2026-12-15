@@ -49,25 +49,30 @@ type ResourceReference struct {
 
 // Part names one part of a resource that has no address of its own, such as a
 // container of a pod or a condition of a node. Kind and Name are opaque text:
-// the SDK never splits, normalizes, case-folds or validates them, and the
-// plugin that owns the resource decides what they mean.
+// the SDK never splits, normalizes or case-folds them, and the plugin that owns
+// the resource decides what they mean. The one rule the SDK holds them to is
+// the one of ValidateSubject: not empty, valid UTF-8 and at most MaxPartTextBytes.
 type Part struct {
 	Kind string `json:"kind"`
 	Name string `json:"name"`
 }
 
 // Subject names the thing a caller points at: a resource, reached through one
-// route, and optionally one Part of it. Only the address of the Reference is
-// identity (see AddressKey). Route says how the resource is reached, as it does
-// for any access route, and Part narrows what is meant. A nil Part means the
-// whole resource and is omitted from JSON. Subject has no validator of its own:
-// Route and Reference keep the checks of their own JSON encoding and decoding,
-// and Part is opaque. It defines no JSON methods, so a type that embeds it keeps
-// its own members in the same JSON object.
+// route, and optionally one Part of it, or the connection itself and no
+// resource. Only the address of the Reference is identity (see AddressKey).
+// Route says how the resource is reached, as it does for any access route. A nil
+// Reference makes the subject connection-wide: it names what Route selects, such
+// as the CPU of a whole cluster, has no address and so no AddressKey, and carries
+// no Part (see IsConnectionWide). Part narrows what is meant, and a nil Part
+// means the whole resource. A nil Reference and a nil Part are omitted from JSON.
+// ValidateSubject checks a Subject whole, including the bound of the opaque text
+// of its Part. Subject defines no JSON methods, so a type that embeds it keeps
+// its own members in the same JSON object, and its Route and Reference keep the
+// checks of their own JSON decoding.
 type Subject struct {
-	Route     AccessRoute       `json:"route"`
-	Reference ResourceReference `json:"reference"`
-	Part      *Part             `json:"part,omitempty"`
+	Route     AccessRoute        `json:"route"`
+	Reference *ResourceReference `json:"reference,omitempty"`
+	Part      *Part              `json:"part,omitempty"`
 }
 
 // ScopeMatch chooses unrestricted matching or an explicit finite selection for
