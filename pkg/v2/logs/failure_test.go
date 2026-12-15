@@ -341,7 +341,8 @@ func TestASessionThatDoesNotFollowGivesATransientlyFailingSourceFiveAttemptsAndT
 	if got := r.snapshot(); known(got.Summary.Failed) != 1 || got.Status == SessionEnded {
 		t.Fatalf("session %v %s", got.Status, describeCounts(got.Summary))
 	}
-	r.kind.stream("b", 0).End(nil)
+	// b opens on its own, not after a has failed: wait for its stream.
+	r.waitStreams("b", 1).End(nil)
 	if ended := r.waitEvent("the end", EventSessionEnded, 1)[0]; ended.Cause != EndCompleted {
 		t.Fatalf("end %+v", ended)
 	}
