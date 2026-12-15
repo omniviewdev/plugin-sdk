@@ -58,6 +58,20 @@
 // subject costs the computation of its address key once. The check of a numeric frame and of an events frame makes one
 // table, for the most rows there can be.
 //
+// # Providers
+//
+// A provider is what answers the host's reads of signals, and the Provider interface has two calls. Describe returns a
+// Catalog, the Descriptors of the signals that the provider serves for one connection: the id and the kind of each, its
+// unit, the subjects that it applies to, the quickest that the host may read it again (MinInterval) and, for the
+// recipe of an owner, a Recipe that the host carries and never reads. Query takes a QueryRequest, which names up to
+// MaxSubjects subjects, up to MaxSignals signals and one ReadWindow: a current read, a range or a read of rows. It
+// returns a QueryResponse, which holds frames. Each of these types has a Validate that refuses by the same *Error and
+// Rule as a frame, so a provider's tests see what the host sees, and each cap of it is a constant of limits.go.
+//
+// These are Go types only. They have no protobuf message, no service, no JSON form and no capability, and a provider of
+// another process is not reachable through them yet: the step that moves the provider contract to the wire extends the
+// types in place and adds Configure and the live stream.
+//
 // # The wire
 //
 // A frame has two wire forms, which carry the same things in the same shape. Between a plugin and the host it is a

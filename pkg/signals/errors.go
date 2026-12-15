@@ -101,6 +101,23 @@ const (
 	// RuleEventCount is an event count that is below 1.
 	RuleEventCount Rule = "eventCount"
 
+	// RuleApplies is a descriptor that applies to nothing, or a target that is not a provider and a type of the grammar
+	// of targets, or is repeated, or too many targets.
+	RuleApplies Rule = "applies"
+	// RuleDuration is a duration that is out of bounds: the minimum interval of a descriptor, the sample age of a current
+	// read or the deadline of a query.
+	RuleDuration Rule = "duration"
+	// RuleRecipe is a recipe, or the recipes of a query, that break their caps, or one whose text is empty or not UTF-8.
+	RuleRecipe Rule = "recipe"
+	// RuleCatalog is a catalog that has too many descriptors or bytes, an epoch that is too long, or two descriptors
+	// that share an id and a source.
+	RuleCatalog Rule = "catalog"
+	// RuleRequest is a request that has no connection, or no subject or signal, or more of them than a cap allows, or
+	// one that repeats a subject or a signal.
+	RuleRequest Rule = "request"
+	// RuleCursor is a cursor of a provider that is longer than its cap or is not UTF-8.
+	RuleCursor Rule = "cursor"
+
 	// RuleWire is a message or a document that is not the wire form of a frame: a message that holds no frame, or
 	// window JSON that is malformed, that has a member a frame does not have or that has a member twice. Only the
 	// decoders of the wire refuse a frame by it, and Validate never does.
@@ -117,6 +134,7 @@ func Rules() []Rule {
 		RuleLabels, RuleNull, RuleNumber, RuleSafeInt, RuleEnum, RuleStringBytes, RuleSubjectRef, RuleSourceRef,
 		RuleSubjectTable, RuleSubjectEntry, RuleAddressKey, RuleSourceTable, RuleSourceEntry,
 		RuleGrid, RuleTimeOrder, RuleSubjectDuplicate, RuleStatusValue, RuleEventOrder, RuleEventID, RuleEventCount,
+		RuleApplies, RuleDuration, RuleRecipe, RuleCatalog, RuleRequest, RuleCursor,
 		RuleWire,
 	}
 }

@@ -146,8 +146,11 @@ func (v *validator) checkScope() *Error {
 	return nil
 }
 
-func (v *validator) checkSource() *Error {
-	s := &v.f.Meta.Source
+func (v *validator) checkSource() *Error { return checkSourceTexts(&v.f.Meta.Source) }
+
+// checkSourceTexts checks the texts of a source, whether a frame's or a descriptor's: they are bounded and UTF-8, and a
+// native source has no datasource.
+func checkSourceTexts(s *Source) *Error {
 	for _, text := range [...]string{s.PluginID, s.ConnectionID, s.ProviderID, s.DatasourceUID, s.DatasourceKind} {
 		if err := refuseText(RuleSource, "", "a text of the source", text, MaxIDBytes); err != nil {
 			return err
@@ -172,15 +175,24 @@ func (v *validator) checkWindow() *Error {
 		return nil
 	}
 	if w := m.Window; w != nil {
-		if !safeInt(w.From) || !safeInt(w.To) || !safeInt(w.Step) {
-			return refuseFrame(RuleWindow, "the window is beyond the range that a window holds")
-		}
-		if w.Step < 0 || w.From > w.To {
-			return refuseFrame(RuleWindow, "the window is not a range that goes forward with a step that is not negative")
+		if err := checkWindowBounds(w); err != nil {
+			return err
 		}
 	}
 	if m.ObservedAt != nil && !safeInt(*m.ObservedAt) {
 		return refuseFrame(RuleObservedAt, "the observed time is beyond the range that a window holds")
+	}
+	return nil
+}
+
+// checkWindowBounds checks a range: its bounds are within the range that a window holds, and go forward with a step
+// that is not negative.
+func checkWindowBounds(w *Window) *Error {
+	if !safeInt(w.From) || !safeInt(w.To) || !safeInt(w.Step) {
+		return refuseFrame(RuleWindow, "the window is beyond the range that a window holds")
+	}
+	if w.Step < 0 || w.From > w.To {
+		return refuseFrame(RuleWindow, "the window is not a range that goes forward with a step that is not negative")
 	}
 	return nil
 }

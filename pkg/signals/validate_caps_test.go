@@ -27,7 +27,6 @@ type capCase struct {
 // has a row in capCases instead.
 func notAFrameRule() map[string]string {
 	return map[string]string{
-		"MaxSignals":          "a response has many frames, and admission counts them",
 		"MaxSeriesPerSubject": "the series of a subject are many frames, and admission counts them",
 		"MaxClockSkew":        "it is compared with the host's clock, which Validate has no use of",
 	}
@@ -262,6 +261,9 @@ func TestEveryCapHasARow(t *testing.T) {
 	require.NotEmpty(t, constants)
 	rows := make(map[string]bool)
 	for _, tc := range capCases() {
+		rows[tc.constant] = true
+	}
+	for _, tc := range valueCapCases() {
 		rows[tc.constant] = true
 	}
 	exempt := notAFrameRule()
