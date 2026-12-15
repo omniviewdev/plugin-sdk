@@ -32,6 +32,19 @@ const (
 	CancellationDetach Cancellation = "detach" // Ends observation while native work continues.
 )
 
+// PreviewMode says how a plugin answers a preview of an action: what running it
+// would change, said without changing it. Empty declares no preview.
+type PreviewMode string
+
+const (
+	// PreviewDryRun says the plugin answers a dry run of the action: the same request,
+	// taken as far as the write and no further, answered as a Preview. A dry run is
+	// served by the provider's PreviewAction and never by its Action. Declare it only
+	// when the backend honours a dry run: a backend that ignores the request would
+	// perform the change.
+	PreviewDryRun PreviewMode = "dryRun"
+)
+
 // MaxDeadlineSeconds is the longest execution deadline a descriptor can declare.
 const MaxDeadlineSeconds = 21600
 
@@ -119,6 +132,10 @@ type Descriptor struct {
 	Keybinding   string        `json:"keybinding,omitempty"`
 	Presentation *Presentation `json:"presentation,omitempty"`
 	Bulk         bool          `json:"bulk,omitempty"`
+	// Preview declares that the plugin answers a dry run of this action. It needs a
+	// finite action that writes: a read has nothing to preview and a stream cannot be
+	// previewed. It is not permission to run the action.
+	Preview PreviewMode `json:"preview,omitempty"`
 	// ConnectionOwner names the owner of a delegated tools connection. Resource actions cannot set it.
 	ConnectionOwner string `json:"connectionOwner,omitempty"`
 }

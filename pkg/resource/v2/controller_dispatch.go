@@ -208,6 +208,56 @@ func (c *Controller[T]) Action(ctx context.Context, request ActionRequest) (valu
 	return value, nil
 }
 
+// PreviewAction dispatches a dry run of a finite action, the twin of Action: the same
+// admission, scopes, lease and catalog fence, and the same pin of the expected
+// descriptor, but to the registration's PreviewAction, and never to its Action. The
+// descriptor must declare sdkaction.PreviewDryRun; an action that declares none, and an
+// undescribed one, is UNSUPPORTED, whatever the registration holds. A preview changes
+// nothing, so an error is never an unknown outcome. A preview that breaks its bounds is
+// INTERNAL and is not returned.
+func (c *Controller[T]) PreviewAction(ctx context.Context, request ActionRequest) (sdkaction.Preview, error) {
+	var (
+		preview sdkaction.Preview
+		err     error
+		r       *Registration[T]
+	)
+	func() {
+		defer c.guardContext(ctx, "preview_action", &r, &err)
+		preview, err = c.previewAction(ctx, request, &r)
+	}()
+	return preview, err
+}
+
+// previewAction is PreviewAction under its panic guard. It sets r as soon as the registration is known, so that the
+// guard classifies an error with the classifier of the registration that raised it.
+func (c *Controller[T]) previewAction(
+	ctx context.Context, request ActionRequest, r **Registration[T],
+) (sdkaction.Preview, error) {
+	run, err := c.beginAction(ctx, request, false)
+	*r = run.registration
+	if err != nil {
+		return sdkaction.Preview{}, err
+	}
+	defer run.done()
+	if run.descriptor == nil || run.descriptor.Preview != sdkaction.PreviewDryRun {
+		return sdkaction.Preview{}, NewError(errorCodeUnsupported, "Action does not declare a preview.")
+	}
+	if run.registration.PreviewAction == nil {
+		return sdkaction.Preview{}, NewError(errorCodeUnsupported, "Action preview handler is not registered.")
+	}
+	preview, err := run.registration.PreviewAction(run.ctx, run.client, request)
+	if err != nil {
+		return sdkaction.Preview{}, err
+	}
+	if err = c.fenceAction(run.ctx, request); err != nil {
+		return sdkaction.Preview{}, err
+	}
+	if err = ValidateActionPreview(preview); err != nil {
+		return sdkaction.Preview{}, err
+	}
+	return preview, nil
+}
+
 // StreamAction dispatches a streaming action, the twin of Action: the same
 // admission, scopes and lease, held until the registration's StreamAction returns,
 // and the same catalog fence after a return without error. The registration's

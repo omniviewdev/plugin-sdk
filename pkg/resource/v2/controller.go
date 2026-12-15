@@ -173,6 +173,9 @@ func NewController[T any](cfg Config[T]) (*Controller[T], error) {
 		if err := validateResourceActionCatalog(r.Actions, sdkaction.ScopeType); err != nil {
 			return nil, err
 		}
+		if err := validateActionPreviews(r.Actions, r.PreviewAction != nil); err != nil {
+			return nil, err
+		}
 	}
 	cfg.Registrations = append([]Registration[T](nil), cfg.Registrations...)
 	for i := range cfg.Registrations {

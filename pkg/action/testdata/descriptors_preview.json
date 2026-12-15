@@ -1,0 +1,42 @@
+[
+  {
+    "id": "scale",
+    "label": "Scale",
+    "description": "Set the replica count.",
+    "icon": "scale",
+    "scope": "instance",
+    "streaming": false,
+    "effect": "write",
+    "paramsSchema": {
+      "type": "object",
+      "properties": {"replicas": {"type": "integer", "minimum": 0}},
+      "required": ["replicas"],
+      "additionalProperties": false
+    },
+    "idempotent": true,
+    "preview": "dryRun"
+  },
+  {
+    "id": "remove",
+    "label": "Remove",
+    "description": "Remove the object.",
+    "icon": "trash",
+    "scope": "instance",
+    "streaming": false,
+    "effect": "destructive",
+    "confirmation": {"title": "Remove {name}?", "message": "The object is deleted.", "label": "Remove"},
+    "deadlineSeconds": 30,
+    "bulk": true,
+    "preview": "dryRun"
+  },
+  {
+    "id": "sync",
+    "label": "Sync",
+    "description": "",
+    "icon": "",
+    "scope": "connection",
+    "streaming": false,
+    "effect": "write",
+    "preview": "dryRun"
+  }
+]

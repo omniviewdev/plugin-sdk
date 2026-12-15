@@ -53,7 +53,7 @@ func (c *Client) call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 		err = unsupported("unsupported response wire version")
 	}
 	if err != nil {
-		if r.GetAction() != nil {
+		if r.GetAction() != nil && !r.GetAction().GetDryRun() {
 			err = actionoutcome.MarkUnknown(err)
 		}
 		return nil, err

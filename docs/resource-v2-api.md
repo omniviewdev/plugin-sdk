@@ -435,6 +435,58 @@ Each frame is limited to 64 KiB of JSON. On the wire the typed frame is strict J
 
 A final watermark reports completeness of the receipt stream, not completion of the action. No affected events means no coverage claim. Without the watermark, observed receipts may be incomplete even if a terminal event arrives. A consumer must not infer that unreported resources were untouched.
 
+### Action previews
+
+A finite action that writes can offer a dry run: the same request, answered with what running it would change, and nothing changed. Declare it on the descriptor and serve it with `PreviewAction`:
+
+```go
+resourcev2.Registration[Client]{
+	Type: "apps/Deployment",
+	Actions: []action.Descriptor{{
+		ID: "scale", Scope: action.ScopeInstance, Effect: action.EffectWrite,
+		Preview: action.PreviewDryRun,
+	}},
+	Action: func(ctx context.Context, c *Client, in resourcev2.ActionRequest) (resourcev2.Value, error) {
+		// The write.
+	},
+	PreviewAction: func(ctx context.Context, c *Client, in resourcev2.ActionRequest) (action.Preview, error) {
+		// Ask the backend for a dry run of the same write, and describe the difference.
+		return action.Preview{
+			Changes:  []action.Change{{Path: "/spec/replicas", Op: action.ChangeReplace, Before: "3", After: "5"}},
+			Warnings: []string{"Pods are replaced one at a time."},
+		}, nil
+	},
+}
+```
+
+**Declare a preview only when the backend honours a dry run.** A backend that ignores the dry-run request performs the change, and no host can tell. If the dry-run flag of an API, a database or an emulator is not honoured for an operation, declare no preview for that action. A preview is a statement about the backend, so write it from the backend's own dry run (a server-side dry run, a validation-only call), not from a guess about what the write would do.
+
+Three layers keep a dry run from writing, and they do not depend on each other:
+
+- The descriptor says which actions answer one. `Descriptor.Preview` is empty (none, the default) or `action.PreviewDryRun`. It needs a finite action with a `write` or `destructive` effect: a `read` or `open-ui` action has nothing to preview, a streaming action cannot be previewed, and a tool declares none.
+- The plugin states `FeatureActionPreview` (`actionPreview`) only to a host that announced it, and the SDK client sends a dry run only to a plugin that states it.
+- The SDK server routes a request with `dry_run` set to `PreviewAction` and never to `Action` or `StreamAction`, under the same admission, scope, catalog fence and descriptor pin as a run. A request for an action whose pinned descriptor declares no preview is `UNSUPPORTED`, and no handler is called. A dry run carries no `OperationID`; cancel it with its context. The descriptor's `DeadlineSeconds` bounds it as it bounds a run, and a host sets a shorter one.
+
+A registration that declares a preview needs `PreviewAction`, beside `Action`, on `Registration`, `ConnectionActionRegistration` or `PluginActionRegistration`: `NewController` returns `INVALID_REQUEST` for a static registration without it, and discovery returns it for a dynamic one that `ResolveRegistration` produced. A direct provider implements `resourcev2.ActionPreviewer`.
+
+`action.Preview` has three lists, each of whole entries, so that a consumer can cut it entry by entry:
+
+| Member | Contract |
+| --- | --- |
+| `Changes` | At most 64. Each has a `Path` (a JSON Pointer into the target's object, at most 256 bytes; empty for the object itself), an `Op` (`add`, `replace` or `remove`) and the JSON text of the value `Before` and `After` (one JSON value each, at most 512 bytes). An add has no `Before` and a remove has no `After`. Leave a value out when it does not fit or must not be shown: the change then says where, and not what. |
+| `Warnings` | At most 8 sentences of at most 256 bytes, about a run that can go ahead. |
+| `Blockers` | At most 8 sentences of at most 256 bytes, about a run that cannot succeed as asked. Say what stops the run here, as data, not as an error: return an error only when the plugin cannot say. A host does not ask a person to approve a run whose preview has a blocker. |
+
+An empty preview says the run would change nothing. A backend whose dry run only says that the request would succeed (many cloud APIs answer that way) gives no list of changes, so state the change the action makes from the request: a delete is a `remove` at the empty path, with the object's JSON as `Before` when it fits.
+
+Paths, warnings and blockers are UTF-8 text without control characters. The whole preview takes at most 32 KiB in its compact JSON encoding. A plugin that has more to say sends the entries that fit and says so in a warning; it never sends a longer value. `Preview.Validate` checks every bound, the SDK server refuses a preview that breaks one with `INTERNAL`, and the client refuses it at the wire. A preview is the answer to a request that was not performed, so no failure of one is an unknown outcome.
+
+On the wire a dry run is `ActionInput.dry_run` (field 8) on the finite lane, and its answer is the `preview_json` arm (field 8) of `Response`: one strict `Preview` JSON document. Resource wire `5` does not change: a host and a plugin that predate the trait never see the field, because the trait is negotiated. The stream lane refuses `dry_run`.
+
+**A descriptor with `preview` is a version gate.** The descriptor codec is strict, so a host built on an SDK before the release that added the member refuses a descriptor that carries it, and does not list the action. A descriptor that declares no preview emits no member, keeps its bytes and its digest, and loads on any host. Move a host and the plugins that declare previews to the new SDK together.
+
+Call `client.PreviewActionPrepared(ctx, request, typ)` after discovery, as for `ActionPrepared`: it sends one RPC. `client.PreviewAction` does cold admission first. Both answer `UNSUPPORTED`, with nothing sent, when the plugin does not state `FeatureActionPreview` or the action's descriptor declares no preview.
+
 ### Action feature negotiation
 
 Call `Features` on the same `pkg/resource/v2/plugin.Client` you will use for the run. A Go method's presence does not prove remote support.
@@ -446,8 +498,9 @@ Call `Features` on the same `pkg/resource/v2/plugin.Client` you will use for the
 | `FeaturePreparedActions` (`preparedActions`) | The transport verifies advertised membership and scoped admission, so the client can dispatch without repeating discovery. |
 | `FeatureActionCancellation` (`actionCancellation`) | The transport supports `OperationID` and `CancelAction`. |
 | `FeatureActionReceipts` (`actionReceipts`) | The transport can deliver typed affected events. This does not promise that any action reports receipts. |
+| `FeatureActionPreview` (`actionPreview`) | The plugin answers a dry run through `PreviewAction`. The descriptor's `Preview` says which actions it answers for. |
 
-The SDK client announces understood extensions with each request. The server advertises prepared dispatch, cancellation, and receipts only to callers that announce those traits. It validates producer receipts even when the caller did not announce `actionReceipts`, but then omits those events and still sends ordinary events. Treat missing receipt support as unavailable evidence. These traits are part of wire `5` negotiation, not a fallback for an incompatible wire version.
+The SDK client announces understood extensions with each request. The server advertises prepared dispatch, cancellation, receipts, and previews (when its provider implements `ActionPreviewer`, as a `Controller` does) only to callers that announce those traits. It validates producer receipts even when the caller did not announce `actionReceipts`, but then omits those events and still sends ordinary events. Treat missing receipt support as unavailable evidence. These traits are part of wire `5` negotiation, not a fallback for an incompatible wire version.
 
 ### Operation results
 

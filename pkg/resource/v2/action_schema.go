@@ -142,6 +142,15 @@ func selectActionDescriptor(
 	return nil, NewError(errorCodeUnsupported, "Action is not advertised.")
 }
 
+// ValidateActionPreview admits the Preview a provider answered to a dry run. One that
+// breaks its bounds is INTERNAL: the provider is at fault, and it is never returned.
+func ValidateActionPreview(preview sdkaction.Preview) error {
+	if err := preview.Validate(); err != nil {
+		return &ResourceOperationError{Code: errorCodeInternal, Message: "Action returned an invalid preview.", Err: err}
+	}
+	return nil
+}
+
 // ValidateResolvedActionOutput validates only constraints actually discovered.
 func ValidateResolvedActionOutput(descriptor *sdkaction.Descriptor, value Value) error {
 	if descriptor == nil {
@@ -364,14 +373,15 @@ func (c *Controller[T]) selectAction(
 // descriptors.
 func connectionActionRegistration[T any](c *ConnectionActionRegistration[T]) (*Registration[T], error) {
 	if err := validateActionRegistration(
-		c.Actions, sdkaction.ScopeConnection, c.Action != nil, c.StreamAction != nil,
+		c.Actions, sdkaction.ScopeConnection, c.Action != nil, c.PreviewAction != nil, c.StreamAction != nil,
 	); err != nil {
 		return nil, err
 	}
 	return &Registration[T]{
-		Action:       c.Action,
-		StreamAction: c.StreamAction,
-		Actions:      cloneActionDescriptors(c.Actions),
+		Action:        c.Action,
+		PreviewAction: c.PreviewAction,
+		StreamAction:  c.StreamAction,
+		Actions:       cloneActionDescriptors(c.Actions),
 	}, nil
 }
 
@@ -380,7 +390,7 @@ func connectionActionRegistration[T any](c *ConnectionActionRegistration[T]) (*R
 // handlers are adapted once, here, to the signature of a registration's.
 func pluginActionRegistration[T any](p *PluginActionRegistration) (*Registration[T], error) {
 	if err := validateActionRegistration(
-		p.Actions, sdkaction.ScopePlugin, p.Action != nil, p.StreamAction != nil,
+		p.Actions, sdkaction.ScopePlugin, p.Action != nil, p.PreviewAction != nil, p.StreamAction != nil,
 	); err != nil {
 		return nil, err
 	}
@@ -388,6 +398,11 @@ func pluginActionRegistration[T any](p *PluginActionRegistration) (*Registration
 	if action := p.Action; action != nil {
 		registration.Action = func(ctx context.Context, _ *T, request ActionRequest) (Value, error) {
 			return action(ctx, request)
+		}
+	}
+	if preview := p.PreviewAction; preview != nil {
+		registration.PreviewAction = func(ctx context.Context, _ *T, request ActionRequest) (sdkaction.Preview, error) {
+			return preview(ctx, request)
 		}
 	}
 	if stream := p.StreamAction; stream != nil {
@@ -403,10 +418,29 @@ func pluginActionRegistration[T any](p *PluginActionRegistration) (*Registration
 	return registration, nil
 }
 
+// validateActionPreviews requires the preview handler of a registration that
+// declares a preview: an action that declares one without it could only be run.
+func validateActionPreviews(actions []sdkaction.Descriptor, handler bool) error {
+	if handler {
+		return nil
+	}
+	for i := range actions {
+		if actions[i].Preview != "" {
+			return invalid("Action registration declares a preview without PreviewAction.")
+		}
+	}
+	return nil
+}
+
 // validateActionRegistration checks a connection or plugin catalog and requires
 // handlers for every executable declaration on its advertised lane.
-func validateActionRegistration(actions []sdkaction.Descriptor, scope sdkaction.Scope, finite, streaming bool) error {
+func validateActionRegistration(
+	actions []sdkaction.Descriptor, scope sdkaction.Scope, finite, previews, streaming bool,
+) error {
 	if err := validateResourceActionCatalog(actions, scope); err != nil {
+		return err
+	}
+	if err := validateActionPreviews(actions, previews); err != nil {
 		return err
 	}
 	for i := range actions {

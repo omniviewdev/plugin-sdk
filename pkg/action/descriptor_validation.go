@@ -131,6 +131,18 @@ func inspectDescriptor(d *Descriptor) (actionFootprint, error) {
 	default:
 		return actionFootprint{}, errors.New("unknown action cancellation")
 	}
+	switch d.Preview {
+	case "":
+	case PreviewDryRun:
+		if d.Streaming {
+			return actionFootprint{}, errors.New("streaming action cannot declare a preview")
+		}
+		if d.Effect == EffectRead || d.Effect == EffectOpenUI {
+			return actionFootprint{}, errors.New("read and open-ui actions have nothing to preview")
+		}
+	default:
+		return actionFootprint{}, errors.New("unknown action preview")
+	}
 	if d.DeadlineSeconds > MaxDeadlineSeconds {
 		return actionFootprint{}, errors.New("action deadline exceeds limit")
 	}
@@ -230,6 +242,7 @@ func inspectDescriptorMetadata(d *Descriptor, size *actionFootprint) error {
 	}
 	for _, field := range [...]struct{ name, value string }{
 		{"group", d.Group}, {"cancellation", string(d.Cancellation)}, {"keybinding", d.Keybinding},
+		{"preview", string(d.Preview)},
 	} {
 		if field.value != "" {
 			size.member(field.name, actionText(field.value))

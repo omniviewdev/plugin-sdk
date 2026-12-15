@@ -33,7 +33,7 @@ var baselineFeatures = []resourcev2.Feature{
 var extensionFeatures = []resourcev2.Feature{
 	resourcev2.FeatureScopeValuesWatch, resourcev2.FeatureDerivedFacts, resourcev2.FeatureEnvironmentIdentity,
 	resourcev2.FeatureHistoryDeclarations, resourcev2.FeatureActionCancellation,
-	resourcev2.FeaturePreparedActions, resourcev2.FeatureActionReceipts,
+	resourcev2.FeaturePreparedActions, resourcev2.FeatureActionReceipts, resourcev2.FeatureActionPreview,
 }
 
 const (
@@ -143,9 +143,18 @@ func announcesActionReceipts(ctx context.Context) bool {
 	return announcedIn(md.Get(featureExtensionsMetadata), resourcev2.FeatureActionReceipts)
 }
 
+// announcesActionPreview reports whether the caller of an incoming call announced
+// FeatureActionPreview: a host that reads the preview_json arm of a response. A dry run
+// from a caller that did not is refused, as the trait is not stated to it.
+func announcesActionPreview(ctx context.Context) bool {
+	md, _ := metadata.FromIncomingContext(ctx)
+	return announcedIn(md.Get(featureExtensionsMetadata), resourcev2.FeatureActionPreview)
+}
+
 // serverFeatures combines the provider's announced traits with those served
-// by the action transport itself. It never modifies the provider's list.
-func serverFeatures(ctx context.Context, f resourcev2.FeatureSet) resourcev2.FeatureSet {
+// by the action transport itself. previews says whether the provider answers a dry
+// run, which only the provider can do. It never modifies the provider's list.
+func serverFeatures(ctx context.Context, f resourcev2.FeatureSet, previews bool) resourcev2.FeatureSet {
 	f = withAnnouncedExtensions(ctx, f)
 	md, _ := metadata.FromIncomingContext(ctx)
 	announced := md.Get(featureExtensionsMetadata)
@@ -155,6 +164,9 @@ func serverFeatures(ctx context.Context, f resourcev2.FeatureSet) resourcev2.Fea
 		if announcedIn(announced, trait) && !f.Has(trait) {
 			f.Traits = append(f.Traits, trait)
 		}
+	}
+	if previews && announcedIn(announced, resourcev2.FeatureActionPreview) && !f.Has(resourcev2.FeatureActionPreview) {
+		f.Traits = append(f.Traits, resourcev2.FeatureActionPreview)
 	}
 	return f
 }

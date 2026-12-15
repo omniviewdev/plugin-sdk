@@ -25,7 +25,7 @@ const v037Announces = "scopeValuesWatch,derivedFacts,environmentIdentity,history
 
 // thisSDKAnnounces is what Client announces on every call: every extension trait
 // this SDK's host side understands.
-const thisSDKAnnounces = v037Announces + ",preparedActions,actionReceipts"
+const thisSDKAnnounces = v037Announces + ",preparedActions,actionReceipts,actionPreview"
 
 const (
 	// historyField is ResourceType.history on the wire. 13 and 14 carry the derived
