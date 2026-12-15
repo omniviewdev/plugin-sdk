@@ -43,7 +43,7 @@ func TestValidateWireBoundsDerivedFacts(t *testing.T) {
 	links := func(n, facts int) []*resourcepb.DerivedLink {
 		out := make([]*resourcepb.DerivedLink, n)
 		for i := range out {
-			out[i] = &resourcepb.DerivedLink{Relation: "member", Facts: entries(facts)}
+			out[i] = &resourcepb.DerivedLink{Relation: "member_of", Direction: "incoming", Facts: entries(facts)}
 		}
 		return out
 	}

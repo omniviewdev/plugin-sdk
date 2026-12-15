@@ -117,7 +117,9 @@ type ResourceEvent struct {
 }
 
 // RelationshipType describes the semantic link; it does not authorize following
-// that link or accessing its target.
+// that link or accessing its target. The vocabulary is closed: the core types
+// below, and a plugin's own relation named <plugin>.<name>. Valid tells them
+// from any other text, Symmetric and HolderDirection give each core type its sense.
 type RelationshipType string
 
 const (
@@ -135,9 +137,18 @@ const (
 	RelMemberOf RelationshipType = "member_of"
 	// RelSelects links a selector to a matching resource.
 	RelSelects RelationshipType = "selects"
+	// RelSameResource links two resources that are one real thing seen twice. It is the only symmetric core type.
+	RelSameResource RelationshipType = "same_resource"
+	// RelBackedBy links a resource to the resource that supplies what it is made of, such as a volume to its disk.
+	RelBackedBy RelationshipType = "backed_by"
+	// RelAuthenticatesWith links a resource to the credential or identity it signs in with.
+	RelAuthenticatesWith RelationshipType = "authenticates_with"
+	// RelIssuedBy links a credential to the issuer that issued it.
+	RelIssuedBy RelationshipType = "issued_by"
 )
 
-// EdgeDirection orients a descriptor relative to the source resource.
+// EdgeDirection orients a relationship relative to the resource that states it:
+// the source of a RelationshipDescriptor, or the observed object of a DerivedLink.
 // The empty value is the explicit outgoing direction, not unknown direction.
 type EdgeDirection string
 
@@ -146,12 +157,32 @@ const (
 	EdgeOutgoing EdgeDirection = ""
 	// EdgeIncoming places the source at the destination of the relationship.
 	EdgeIncoming EdgeDirection = "incoming"
+	// EdgeSymmetric says the relationship has no origin and no destination. Only
+	// RelSameResource is symmetric, and it takes no other direction.
+	EdgeSymmetric EdgeDirection = "symmetric"
+)
+
+// ExtractorMethod names how a RelationshipExtractor reads link evidence from
+// the body of its source resource. Any other value is refused.
+type ExtractorMethod string
+
+const (
+	// MethodFieldPath reads the IDs of the targets from FieldPath.
+	MethodFieldPath ExtractorMethod = "fieldPath"
+	// MethodLabelSelector reads a plain label map from FieldPath, such as a
+	// Service's spec.selector. An empty or absent map selects nothing.
+	MethodLabelSelector ExtractorMethod = "labelSelector"
+	// MethodLabelSelectorObject reads a LabelSelector object, {matchLabels,
+	// matchExpressions}, from FieldPath, such as a NetworkPolicy's spec.podSelector.
+	// An empty object selects every target in the declared target scope; an
+	// absent one selects nothing.
+	MethodLabelSelectorObject ExtractorMethod = "labelSelectorObject"
 )
 
 // RelationshipExtractor describes how native link evidence is found. Native
 // labels and field values cannot supply target authority or replace host bindings.
 type RelationshipExtractor struct {
-	Method        string            `json:"method"`
+	Method        ExtractorMethod   `json:"method"`
 	FieldPath     string            `json:"fieldPath,omitempty"`
 	LabelSelector map[string]string `json:"labelSelector,omitempty"`
 }
@@ -172,7 +203,10 @@ type RelationshipDescriptor struct {
 	Label        string           `json:"label"`
 	InverseLabel string           `json:"inverseLabel,omitempty"`
 	Cardinality  string           `json:"cardinality,omitempty"`
-	Direction    EdgeDirection    `json:"direction,omitempty"`
+	// Direction says whether the source is the origin or the destination of the
+	// relationship, or neither (EdgeSymmetric, RelSameResource alone). HeldBySource
+	// says whether the source is also the end that records it.
+	Direction EdgeDirection `json:"direction,omitempty"`
 	// Nil Extractor leaves native resolution to the provider; it is not an
 	// instruction for the host to scan for matching resources.
 	Extractor *RelationshipExtractor `json:"extractor,omitempty"`

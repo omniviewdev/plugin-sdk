@@ -3,7 +3,7 @@
 Use the Go SDK to expose resources, terminals, logs, metrics, forwarding, and tools from your backend.
 
 > [!IMPORTANT]
-> These guides target SDK v0.42.0: resource RPC wire `4`, custom tools contract `3`, host callback broker `2`, and resource-aware utility wire `2` (the [wire table](capabilities.md#wire-and-contract-versions) lists every version and the Go constant that holds it). On resource wire `4`, negotiate optional action traits, including typed receipts on action streams.
+> These guides target SDK v0.45.0: resource RPC wire `5`, custom tools contract `3`, host callback broker `2`, and resource-aware utility wire `2` (the [wire table](capabilities.md#wire-and-contract-versions) lists every version and the Go constant that holds it). On resource wire `5`, negotiate optional action traits, including typed receipts on action streams.
 >
 > Declarative theme packs arrived in SDK v0.39.0. For plugin branding, rename `theme:` to `accent:` and `PluginMeta.Theme` to `PluginMeta.Accent`.
 

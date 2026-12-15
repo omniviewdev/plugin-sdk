@@ -16,32 +16,33 @@ const (
 	FactKindNumber    FactKind = "number"
 )
 
-// Link relations with a meaning shared by every provider. A provider may define
-// others; every relation a type emits is declared in ResourceType.Links.
+// Link relations with a meaning shared by every provider. A link may carry any
+// relation of the vocabulary, a plugin's own included (see RelationshipType);
+// every relation a type emits is declared in ResourceType.Links.
 const (
-	// LinkRelationController points from an object to its single controlling
-	// owner; UID carries the owner's incarnation.
-	LinkRelationController = "controller"
-	// LinkRelationMember points from a release (or another grouping object)
-	// to each object it rendered.
-	LinkRelationMember = "member"
+	// LinkRelationOwns is RelOwns. An owned object carries it with EdgeIncoming,
+	// pointing at its single controlling owner; UID carries the owner's
+	// incarnation.
+	LinkRelationOwns = string(RelOwns)
+	// LinkRelationMemberOf is RelMemberOf. A release (or another grouping
+	// object) carries it with EdgeIncoming, pointing at each object it rendered.
+	LinkRelationMemberOf = string(RelMemberOf)
 )
 
 // Derived-fact bounds. Text bounds count UTF-8 bytes.
 const (
-	MaxFactFields        = 64   // declared facts per resource type
-	MaxLinkRelations     = 8    // declared link relations per resource type
-	MaxDerivedFacts      = 64   // facts per entity, part or link
-	MaxDerivedParts      = 64   // parts per observation
-	MaxDerivedLinks      = 4096 // links per observation (release membership)
-	MaxFactNameBytes     = 64
-	MaxLinkRelationBytes = 32
-	MaxFactTextBytes     = 256 // each string, list item, map key and map value; part names; link UIDs
-	MaxFactListItems     = 64
-	MaxFactMapEntries    = 64
-	maxFactDescription   = 1024
-	MaxDerivedBytes      = 1 << 20 // encoded bytes of one record's or observation's derived facts
-	MaxDerivedNodes      = 1 << 16 // protobuf messages of one record's or observation's derived facts
+	MaxFactFields      = 64   // declared facts per resource type
+	MaxLinkRelations   = 8    // declared link relations per resource type
+	MaxDerivedFacts    = 64   // facts per entity, part or link
+	MaxDerivedParts    = 64   // parts per observation
+	MaxDerivedLinks    = 4096 // links per observation (release membership)
+	MaxFactNameBytes   = 64
+	MaxFactTextBytes   = 256 // each string, list item, map key and map value; part names; link UIDs
+	MaxFactListItems   = 64
+	MaxFactMapEntries  = 64
+	maxFactDescription = 1024
+	MaxDerivedBytes    = 1 << 20 // encoded bytes of one record's or observation's derived facts
+	MaxDerivedNodes    = 1 << 16 // protobuf messages of one record's or observation's derived facts
 )
 
 // FactField declares one derived fact a provider may emit for a resource type:
@@ -203,14 +204,19 @@ type DerivedPart struct {
 	Facts    map[string]FactValue `json:"facts,omitempty"`
 }
 
-// DerivedLink relates the observed object to another resource. UID is the
-// target's incarnation when known; when Target also carries an incarnation the
-// two must agree. Consumers treat links as a set.
+// DerivedLink relates the observed object to another resource. The observed
+// object holds the link, and Direction says which end of the relationship it is:
+// EdgeOutgoing when it is the origin, EdgeIncoming when it is the destination,
+// and EdgeSymmetric for RelSameResource alone. Relation is a relationship of the
+// vocabulary (see RelationshipType). UID is the target's incarnation when known;
+// when Target also carries an incarnation the two must agree. Consumers treat
+// links as a set.
 type DerivedLink struct {
-	Relation string               `json:"relation"`
-	Target   ResourceReference    `json:"target"`
-	UID      string               `json:"uid,omitempty"`
-	Facts    map[string]FactValue `json:"facts,omitempty"`
+	Relation  string               `json:"relation"`
+	Direction EdgeDirection        `json:"direction,omitempty"`
+	Target    ResourceReference    `json:"target"`
+	UID       string               `json:"uid,omitempty"`
+	Facts     map[string]FactValue `json:"facts,omitempty"`
 }
 
 // DerivedFacts is what a provider derived from the native object while it
@@ -305,9 +311,6 @@ func declaredFacts(declared []FactField, facts map[string]FactValue) error {
 // validFactName reports whether s matches [a-z][a-zA-Z0-9.]{0,63}.
 func validFactName(s string) bool { return validName(s, MaxFactNameBytes) }
 
-// validLinkRelation reports whether s matches [a-z][a-zA-Z0-9.]{0,31}.
-func validLinkRelation(s string) bool { return validName(s, MaxLinkRelationBytes) }
-
 func validName(s string, limit int) bool {
 	if len(s) == 0 || len(s) > limit || s[0] < 'a' || s[0] > 'z' {
 		return false
@@ -382,7 +385,7 @@ func validateDerivedSchema(t *ResourceType) error {
 		return limited("declared link relation limit")
 	}
 	for i, relation := range t.Links {
-		if !validLinkRelation(relation) {
+		if !RelationshipType(relation).Valid() {
 			return invalid("invalid link relation")
 		}
 		for _, previous := range t.Links[:i] {
@@ -479,20 +482,7 @@ func validateDerivedFacts(d DerivedFacts) error {
 		return limited("derived link limit")
 	}
 	for i := range d.Links {
-		link := &d.Links[i]
-		if !validLinkRelation(link.Relation) {
-			return invalid("invalid link relation")
-		}
-		if err := validateReference(link.Target); err != nil {
-			return err
-		}
-		if err := factText(link.UID, false); err != nil {
-			return err
-		}
-		if link.UID != "" && link.Target.Incarnation != nil && *link.Target.Incarnation != link.UID {
-			return invalid("link uid differs from target incarnation")
-		}
-		if err := validateFactMap(link.Facts); err != nil {
+		if err := validateDerivedLink(&d.Links[i]); err != nil {
 			return err
 		}
 	}
@@ -501,4 +491,24 @@ func validateDerivedFacts(d DerivedFacts) error {
 		return limited("derived facts aggregate limit")
 	}
 	return nil
+}
+
+func validateDerivedLink(link *DerivedLink) error {
+	relation := RelationshipType(link.Relation)
+	if !relation.Valid() {
+		return invalid("invalid link relation")
+	}
+	if err := validateRelationshipDirection(relation, link.Direction); err != nil {
+		return err
+	}
+	if err := validateReference(link.Target); err != nil {
+		return err
+	}
+	if err := factText(link.UID, false); err != nil {
+		return err
+	}
+	if link.UID != "" && link.Target.Incarnation != nil && *link.Target.Incarnation != link.UID {
+		return invalid("link uid differs from target incarnation")
+	}
+	return validateFactMap(link.Facts)
 }

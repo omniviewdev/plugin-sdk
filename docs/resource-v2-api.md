@@ -1,6 +1,6 @@
 # Resource v2 API reference
 
-**API status:** This reference targets SDK v0.42.0 with resource RPC wire `4` and host callback broker `2`. Rebuild hosts and providers together when changing wire versions. Optional action features are negotiated separately on wire `4`.
+**API status:** This reference targets SDK v0.45.0 with resource RPC wire `5` and host callback broker `2`. Rebuild hosts and providers together when changing wire versions. Optional action features are negotiated separately on wire `5`.
 
 [Documentation home](README.md) · [Quickstart](quickstart.md) · [Resource tasks](resources.md) · [Connections](connections.md) · [Custom tools](tools.md)
 
@@ -247,6 +247,84 @@ A plugin that declares nothing, or is built on an SDK without these fields, gets
 
 `history` is an optional message field (16) of `ResourceType` and `track` an optional string field (4) of `FactField`; `WireVersion` is unchanged. They travel under the announced extension feature `historyDeclarations` (`FeatureHistoryDeclarations`), independent of `derivedFacts` and `environmentIdentity`: `Client` announces it on every call with the other extension features it understands, and a plugin sends the fields only on a call that announced it. A host built on an SDK that has no such fields never announces it, so it never receives a field its strict unknown-field admission would refuse, whatever else it announced, and a plugin built on such an SDK declares none and ignores the announcement. Host and plugin can be upgraded in either order; a type is recorded under its declarations once both have the fields.
 
+### Relationships
+
+A relationship says why two resources are linked, and its vocabulary is closed, so a host that reads declarations from many plugins reads one language. A `RelationshipType` is a core type or a plugin's own relation named `<plugin>.<name>`. It describes meaning only: it never authorizes following a link or reading its target.
+
+| Core type | Links | Recorded by | A descriptor that records it says |
+| --- | --- | --- | --- |
+| `owns` | An owner to what it owns | The owned resource, which names its owner; the owner lists nothing | `EdgeIncoming` |
+| `runs_on` | A workload to its execution resource | The origin | `EdgeOutgoing` |
+| `uses` | A consumer to a dependency | The origin | `EdgeOutgoing` |
+| `exposes` | An exposing resource to what it makes accessible | The origin | `EdgeOutgoing` |
+| `manages` | A manager to a managed resource | The origin | `EdgeOutgoing` |
+| `member_of` | A member to its containing group | The origin | `EdgeOutgoing` |
+| `selects` | A selector to a matching resource | The origin | `EdgeOutgoing` |
+| `backed_by` | A resource to the resource that supplies what it is made of | The origin | `EdgeOutgoing` |
+| `authenticates_with` | A resource to the credential or identity it signs in with | The origin | `EdgeOutgoing` |
+| `issued_by` | A credential to its issuer | The origin | `EdgeOutgoing` |
+| `same_resource` | Two resources that are one real thing seen twice; the only symmetric type | Either end | `EdgeSymmetric` |
+
+A plugin relation is named `<plugin>.<name>`: two lower-case words around one dot, each starting with a letter and holding letters, digits and single hyphens or underscores, at most `MaxRelationshipTypeBytes` long in all. `RelationshipType.Valid` checks that form and nothing else; whether the prefix is the plugin's own ID is for the host to check. A plugin relation is never symmetric, and every descriptor of one plugin relation says the same direction, because the relation takes its holder from them. Text outside the vocabulary is refused in a descriptor, a derived link and `ResourceType.Links`.
+
+`EdgeDirection` orients a relationship relative to the resource that states it, the source of a descriptor or the observed object of a link:
+
+| Direction | The resource that states the relationship is |
+| --- | --- |
+| `EdgeOutgoing` (the empty value) | The origin |
+| `EdgeIncoming` | The destination |
+| `EdgeSymmetric` | Neither, because the relationship has no origin and no destination; `same_resource` takes it and takes no other direction |
+
+The extractor of a descriptor reads the body of the resource that declares it, so that resource records what it finds when it is the holder. `RelationshipType.HolderDirection` is the table above for a core type, and `RelationshipDescriptor.HeldBySource` applies it to a descriptor. A Pod that names its owner is the destination of `owns` and says `EdgeIncoming`; a Service that selects Pods is the origin of `selects` and says `EdgeOutgoing`. A descriptor that says the other end, such as `owns` with `EdgeOutgoing` on the owner's type, is valid and describes the relationship from that resource's side, but a host that keeps history records it from the other end. A host reads this table and keeps none of its own.
+
+`RelationshipExtractor.Method` is an `ExtractorMethod`, and any other value is refused:
+
+| Method | What it reads from `FieldPath` | Example |
+| --- | --- | --- |
+| `MethodFieldPath` | The IDs of the targets | A Pod's `spec.nodeName` |
+| `MethodLabelSelector` | A plain label map; an empty or absent map selects nothing | A Service's `spec.selector` |
+| `MethodLabelSelectorObject` | A `{matchLabels, matchExpressions}` object; an empty object selects every target in the declared scope and an absent one selects nothing | A NetworkPolicy's `spec.podSelector` |
+
+```go
+// Scope fields are left out.
+descriptors := []resourcev2.RelationshipDescriptor{
+	// A Pod names the ReplicaSet that owns it, so the Pod records the edge.
+	{
+		Type: resourcev2.RelOwns, TargetType: "k8s:apps/replicasets", Label: "owned by", Direction: resourcev2.EdgeIncoming,
+		Extractor: &resourcev2.RelationshipExtractor{
+			Method: resourcev2.MethodFieldPath, FieldPath: `metadata.ownerReferences.#(kind=="ReplicaSet").name`,
+		},
+	},
+	// A Service selects the Pods its labels match, so the Service records the edge.
+	{
+		Type: resourcev2.RelSelects, TargetType: "k8s:/pods", Label: "selects",
+		Extractor: &resourcev2.RelationshipExtractor{Method: resourcev2.MethodLabelSelector, FieldPath: "spec.selector"},
+	},
+}
+```
+
+`ValidateRelationshipCatalog` checks the descriptors of every type of a provider together, which no single `GetRelationships` call can: each descriptor is valid, and the descriptors of one plugin relation agree on direction. Call it in the provider's tests with the descriptors of all its types, and in a host where it gathers the descriptors of a plugin.
+
+A `DerivedLink` is held by the object whose observation carries it, and `Direction` says whether that object is the origin or the destination of the relationship, with the values above and the same rule for `same_resource`. Its `Relation` is a relationship of the vocabulary, declared in `ResourceType.Links` like any relation a type emits, so a link needs no descriptor. `LinkRelationOwns` and `LinkRelationMemberOf` name the two that providers emit most:
+
+```go
+pod.Links = []string{resourcev2.LinkRelationOwns}
+release.Links = []string{resourcev2.LinkRelationMemberOf}
+
+// The Pod holds the link to its controlling owner, so the Pod is the destination of owns.
+derived.Links = append(derived.Links, resourcev2.DerivedLink{
+	Relation: resourcev2.LinkRelationOwns, Direction: resourcev2.EdgeIncoming, Target: owner, UID: ownerUID,
+})
+// The release holds the links to what it rendered, so the release is the destination of member_of.
+derived.Links = append(derived.Links, resourcev2.DerivedLink{
+	Relation: resourcev2.LinkRelationMemberOf, Direction: resourcev2.EdgeIncoming, Target: member,
+})
+```
+
+A link whose relation is outside the vocabulary, or whose direction does not fit its relation, fails `ValidateDerivedFacts`; at runtime the SDK and the host drop the derived facts and keep the observation, as for any derived fact that fails its bounds.
+
+`direction` is field 5 of `DerivedLink`. The renamed relations and that field are why the resource wire is `5`: a host and a plugin built on different resource wires refuse each other's first call, so rebuild them together. See [Migrating plugin authoring](plugins/MIGRATING.md).
+
 ### Scope lookup
 
 | Shape | Meaning |
@@ -369,7 +447,7 @@ Call `Features` on the same `pkg/resource/v2/plugin.Client` you will use for the
 | `FeatureActionCancellation` (`actionCancellation`) | The transport supports `OperationID` and `CancelAction`. |
 | `FeatureActionReceipts` (`actionReceipts`) | The transport can deliver typed affected events. This does not promise that any action reports receipts. |
 
-The SDK client announces understood extensions with each request. The server advertises prepared dispatch, cancellation, and receipts only to callers that announce those traits. It validates producer receipts even when the caller did not announce `actionReceipts`, but then omits those events and still sends ordinary events. Treat missing receipt support as unavailable evidence. These traits are part of wire `4` negotiation, not a fallback for an incompatible wire version.
+The SDK client announces understood extensions with each request. The server advertises prepared dispatch, cancellation, and receipts only to callers that announce those traits. It validates producer receipts even when the caller did not announce `actionReceipts`, but then omits those events and still sends ordinary events. Treat missing receipt support as unavailable evidence. These traits are part of wire `5` negotiation, not a fallback for an incompatible wire version.
 
 ### Operation results
 
@@ -554,7 +632,7 @@ Initial finite/source dispatch requires the exact accepted catalog observation. 
 
 Source admission also requires an SDK-owned `CatalogBindingEpoch`; custom providers issue and bind that epoch through the existing catalog helpers. A source-updates operation owns its snapshot and changes; it does not require or grant independent finite enumeration. Snapshot-only finite/native-query adapters still admit their actual acquisition operation, including opaque native-query contracts without schema metadata.
 
-Resource wire version `4` rejects incompatible peers before interpreting changed payloads. Action descriptors still travel as JSON inside protobuf, but their vocabulary changed and `effect` is required. The retired bare-route catalog, schema-bearing representation, compact schema-revision, and bulk editor-list result tags are not reinterpreted. A finite adapter must demand schemas separately and must not fabricate source-session support.
+Resource wire version `5` rejects incompatible peers before interpreting changed payloads: a host and a plugin built on different resource wires refuse each other's first call, so rebuild them together. Wire `5` closed the [relationship vocabulary](#relationships), so the link relations `controller` and `member` became `owns` and `member_of`, and a derived link carries its `Direction`. Action descriptors still travel as JSON inside protobuf, but their vocabulary changed on wire `4` and `effect` is required. The retired bare-route catalog, schema-bearing representation, compact schema-revision, and bulk editor-list result tags are not reinterpreted. A finite adapter must demand schemas separately and must not fabricate source-session support.
 
 Framework owns stream channels and completion. Send events and return; never close framework-owned channels. See [stream lifetime contracts](resource-v2-contracts.md#utility-and-stream-lifetime).
 

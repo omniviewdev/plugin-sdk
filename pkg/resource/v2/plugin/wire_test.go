@@ -144,8 +144,13 @@ func TestRawRequestAdmissionDefaultProto(t *testing.T) {
 		{"depth", requestValue(deep), "RESOURCE_LIMIT"},
 		{"fields", fieldRequest, "RESOURCE_LIMIT"},
 		{"nodes", requestValue(bytesField(8, nodes)), "RESOURCE_LIMIT"},
-		{"previous wire version", append([]byte{8, 3}, valid[2:]...), "UNSUPPORTED"},
-		{"previous version before descriptor validation", append([]byte{8, 3}, bytesField(7, bytesField(6, []byte(`{"id":"a","scope":"instance","streaming":false,"dangerous":true}`)))...), "UNSUPPORTED"},
+		{"previous wire version", append([]byte{8, 4}, valid[2:]...), "UNSUPPORTED"},
+		{
+			"previous version before descriptor validation",
+			append([]byte{8, 4}, bytesField(7, bytesField(6,
+				[]byte(`{"id":"a","scope":"instance","streaming":false,"dangerous":true}`)))...),
+			"UNSUPPORTED",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

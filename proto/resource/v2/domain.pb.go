@@ -2651,12 +2651,15 @@ func (x *DerivedPart) GetFacts() []*FactEntry {
 	return nil
 }
 
+// A link relates the observed object to a target. direction says which end of the relationship the observed object is:
+// empty for the origin, "incoming" for the destination, "symmetric" for same_resource alone.
 type DerivedLink struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Relation      string                 `protobuf:"bytes,1,opt,name=relation,proto3" json:"relation,omitempty"`
 	Target        *ResourceReference     `protobuf:"bytes,2,opt,name=target,proto3" json:"target,omitempty"`
 	Uid           string                 `protobuf:"bytes,3,opt,name=uid,proto3" json:"uid,omitempty"`
 	Facts         []*FactEntry           `protobuf:"bytes,4,rep,name=facts,proto3" json:"facts,omitempty"`
+	Direction     string                 `protobuf:"bytes,5,opt,name=direction,proto3" json:"direction,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2717,6 +2720,13 @@ func (x *DerivedLink) GetFacts() []*FactEntry {
 		return x.Facts
 	}
 	return nil
+}
+
+func (x *DerivedLink) GetDirection() string {
+	if x != nil {
+		return x.Direction
+	}
+	return ""
 }
 
 type DerivedFacts struct {
@@ -3911,12 +3921,13 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"\vDerivedPart\x12\x1a\n" +
 	"\bcategory\x18\x01 \x01(\tR\bcategory\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x125\n" +
-	"\x05facts\x18\x03 \x03(\v2\x1f.omniview.resource.v2.FactEntryR\x05facts\"\xb3\x01\n" +
+	"\x05facts\x18\x03 \x03(\v2\x1f.omniview.resource.v2.FactEntryR\x05facts\"\xd1\x01\n" +
 	"\vDerivedLink\x12\x1a\n" +
 	"\brelation\x18\x01 \x01(\tR\brelation\x12?\n" +
 	"\x06target\x18\x02 \x01(\v2'.omniview.resource.v2.ResourceReferenceR\x06target\x12\x10\n" +
 	"\x03uid\x18\x03 \x01(\tR\x03uid\x125\n" +
-	"\x05facts\x18\x04 \x03(\v2\x1f.omniview.resource.v2.FactEntryR\x05facts\"\xb7\x01\n" +
+	"\x05facts\x18\x04 \x03(\v2\x1f.omniview.resource.v2.FactEntryR\x05facts\x12\x1c\n" +
+	"\tdirection\x18\x05 \x01(\tR\tdirection\"\xb7\x01\n" +
 	"\fDerivedFacts\x125\n" +
 	"\x05facts\x18\x01 \x03(\v2\x1f.omniview.resource.v2.FactEntryR\x05facts\x127\n" +
 	"\x05parts\x18\x02 \x03(\v2!.omniview.resource.v2.DerivedPartR\x05parts\x127\n" +

@@ -190,7 +190,10 @@ func toDerivedFacts(v DerivedFacts) *resourcepb.DerivedFacts {
 		p.Links = make([]*resourcepb.DerivedLink, len(v.Links))
 		for i := range v.Links {
 			link := &v.Links[i]
-			p.Links[i] = &resourcepb.DerivedLink{Relation: link.Relation, Target: toResourceReference(link.Target), Uid: link.UID, Facts: toFactEntries(link.Facts)}
+			p.Links[i] = &resourcepb.DerivedLink{
+				Relation: link.Relation, Direction: string(link.Direction), Target: toResourceReference(link.Target),
+				Uid: link.UID, Facts: toFactEntries(link.Facts),
+			}
 		}
 	}
 	return p
@@ -224,7 +227,10 @@ func (d *adapterDecoder) derivedFacts(p *resourcepb.DerivedFacts) DerivedFacts {
 				d.fail("missing derived link")
 				return DerivedFacts{}
 			}
-			v.Links[i] = DerivedLink{Relation: link.GetRelation(), Target: d.reference(link.GetTarget()), UID: link.GetUid(), Facts: d.factEntries(link.GetFacts())}
+			v.Links[i] = DerivedLink{
+				Relation: link.GetRelation(), Direction: EdgeDirection(link.GetDirection()), Target: d.reference(link.GetTarget()),
+				UID: link.GetUid(), Facts: d.factEntries(link.GetFacts()),
+			}
 		}
 	}
 	return v
@@ -256,7 +262,8 @@ func DerivedWireSize(v DerivedFacts) int {
 	}
 	for i := range v.Links {
 		link := &v.Links[i]
-		size += messageFieldSize(stringFieldSize(link.Relation) + messageFieldSize(referenceWireSize(link.Target)) + stringFieldSize(link.UID) + factEntriesWireSize(link.Facts))
+		size += messageFieldSize(stringFieldSize(link.Relation) + stringFieldSize(string(link.Direction)) +
+			messageFieldSize(referenceWireSize(link.Target)) + stringFieldSize(link.UID) + factEntriesWireSize(link.Facts))
 	}
 	return size
 }

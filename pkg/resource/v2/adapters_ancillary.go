@@ -12,18 +12,14 @@ func validateRelationshipDescriptor(v RelationshipDescriptor) error {
 	if err := admission(v); err != nil {
 		return err
 	}
-	switch v.Type {
-	case RelOwns, RelRunsOn, RelUses, RelExposes, RelManages, RelMemberOf, RelSelects:
-	default:
+	if !v.Type.Valid() {
 		return invalid("unknown relationship type")
 	}
 	if err := text(v.TargetType, true); err != nil {
 		return err
 	}
-	switch v.Direction {
-	case EdgeOutgoing, EdgeIncoming:
-	default:
-		return invalid("unknown relationship direction")
+	if err := validateRelationshipDirection(v.Type, v.Direction); err != nil {
+		return err
 	}
 	if err := ValidateAddress(
 		ResourceAddress{
@@ -49,10 +45,8 @@ func validateRelationshipDescriptor(v RelationshipDescriptor) error {
 		}
 		seen[extractor.Dimension] = true
 	}
-	if v.Extractor != nil {
-		if err := text(v.Extractor.Method, true); err != nil {
-			return err
-		}
+	if v.Extractor != nil && !v.Extractor.Method.Valid() {
+		return invalid("unknown extractor method")
 	}
 	return nil
 }

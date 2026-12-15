@@ -33,8 +33,14 @@ func derivedFixture() DerivedFacts {
 			{Category: "initContainer", Name: "web"},
 		},
 		Links: []DerivedLink{
-			{Relation: LinkRelationController, Target: ResourceReference{Address: owner}, UID: "owner-uid"},
-			{Relation: LinkRelationMember, Target: ResourceReference{Address: owner, Incarnation: codecToken("owner-uid")}, UID: "owner-uid", Facts: map[string]FactValue{"chart": StringFact("web")}},
+			{Relation: LinkRelationOwns, Direction: EdgeIncoming, Target: ResourceReference{Address: owner}, UID: "owner-uid"},
+			{
+				Relation: LinkRelationMemberOf, Direction: EdgeIncoming, UID: "owner-uid",
+				Target: ResourceReference{Address: owner, Incarnation: codecToken("owner-uid")},
+				Facts:  map[string]FactValue{"chart": StringFact("web")},
+			},
+			{Relation: string(RelSameResource), Direction: EdgeSymmetric, Target: ResourceReference{Address: owner}},
+			{Relation: "kubernetes.routes_to", Direction: EdgeOutgoing, Target: ResourceReference{Address: owner}},
 		},
 	}
 }
@@ -49,7 +55,7 @@ func derivedDescriptor() ResourceType {
 			{Name: "count", Kind: FactKindNumber}, {Name: "ratio", Kind: FactKindNumber}, {Name: "image", Kind: FactKindString},
 			{Name: "chart", Kind: FactKindString, Description: "Chart name."},
 		},
-		Links: []string{LinkRelationController, LinkRelationMember},
+		Links: []string{LinkRelationOwns, LinkRelationMemberOf, string(RelSameResource), "kubernetes.routes_to"},
 	}
 }
 
@@ -160,7 +166,9 @@ func TestDerivedFactsBounds(t *testing.T) {
 	links := func(n int) []DerivedLink {
 		out := make([]DerivedLink, n)
 		for i := range out {
-			out[i] = DerivedLink{Relation: LinkRelationMember, Target: ResourceReference{Address: controllerAddress()}}
+			out[i] = DerivedLink{
+				Relation: LinkRelationMemberOf, Direction: EdgeIncoming, Target: ResourceReference{Address: controllerAddress()},
+			}
 		}
 		return out
 	}
@@ -173,6 +181,13 @@ func TestDerivedFactsBounds(t *testing.T) {
 		if err := validateDerivedFacts(derived); err != nil {
 			t.Errorf("valid %d rejected: %v", i, err)
 		}
+	}
+	linkWith := func(change func(*DerivedLink)) DerivedFacts {
+		link := DerivedLink{
+			Relation: LinkRelationMemberOf, Direction: EdgeIncoming, Target: ResourceReference{Address: controllerAddress()},
+		}
+		change(&link)
+		return DerivedFacts{Links: []DerivedLink{link}}
 	}
 	nan, inf := math.NaN(), math.Inf(1)
 	tooMany := map[string]FactValue{"extra": BoolFact(true)}
@@ -200,11 +215,11 @@ func TestDerivedFactsBounds(t *testing.T) {
 		"empty part name": {Parts: []DerivedPart{{Category: "container"}}},
 		"part fact":       {Parts: []DerivedPart{{Category: "container", Name: "a", Facts: map[string]FactValue{"a": {}}}}},
 		"too many links":  {Links: links(MaxDerivedLinks + 1)},
-		"relation":        {Links: []DerivedLink{{Relation: text(MaxLinkRelationBytes + 1), Target: ResourceReference{Address: controllerAddress()}}}},
-		"link target":     {Links: []DerivedLink{{Relation: LinkRelationMember}}},
-		"long uid":        {Links: []DerivedLink{{Relation: LinkRelationMember, Target: ResourceReference{Address: controllerAddress()}, UID: text(MaxFactTextBytes + 1)}}},
-		"uid differs":     {Links: []DerivedLink{{Relation: LinkRelationMember, Target: mismatched, UID: "two"}}},
-		"link fact kind":  {Links: []DerivedLink{{Relation: LinkRelationMember, Target: ResourceReference{Address: controllerAddress()}, Facts: map[string]FactValue{"a": {}}}}},
+		"relation":        linkWith(func(l *DerivedLink) { l.Relation = "kubernetes." + text(MaxRelationshipTypeBytes) }),
+		"link target":     {Links: []DerivedLink{{Relation: LinkRelationMemberOf}}},
+		"long uid":        linkWith(func(l *DerivedLink) { l.UID = text(MaxFactTextBytes + 1) }),
+		"uid differs":     {Links: []DerivedLink{{Relation: LinkRelationMemberOf, Target: mismatched, UID: "two"}}},
+		"link fact kind":  linkWith(func(l *DerivedLink) { l.Facts = map[string]FactValue{"a": {}} }),
 	}
 	for name, derived := range invalid {
 		t.Run(name, func(t *testing.T) {
@@ -231,7 +246,7 @@ func TestValidateDerivedFactsRequiresDeclarations(t *testing.T) {
 		"kind mismatch":        func(d *DerivedFacts) { d.Facts["group"] = BoolFact(true) },
 		"undeclared part fact": func(d *DerivedFacts) { d.Parts[0].Facts = map[string]FactValue{"other": StringFact("x")} },
 		"undeclared link fact": func(d *DerivedFacts) { d.Links[0].Facts = map[string]FactValue{"other": StringFact("x")} },
-		"undeclared relation":  func(d *DerivedFacts) { d.Links[0].Relation = "owner" },
+		"undeclared relation":  func(d *DerivedFacts) { d.Links[0].Relation = string(RelUses) },
 	}
 	for name, mutate := range cases {
 		derived := derivedFixture()
@@ -261,8 +276,12 @@ func TestResourceTypeFactDeclarations(t *testing.T) {
 		"name":               func(r *ResourceType) { r.Facts = append(r.Facts, FactField{Name: "9lives", Kind: FactKindBool}) },
 		"too many":           func(r *ResourceType) { r.Facts = many },
 		"relation":           func(r *ResourceType) { r.Links = append(r.Links, "Owner") },
-		"duplicate relation": func(r *ResourceType) { r.Links = append(r.Links, LinkRelationMember) },
-		"too many relations": func(r *ResourceType) { r.Links = []string{"a", "b", "c", "d", "e", "f", "g", "h", "i"} },
+		"duplicate relation": func(r *ResourceType) { r.Links = append(r.Links, LinkRelationMemberOf) },
+		"too many relations": func(r *ResourceType) {
+			r.Links = []string{
+				"owns", "runs_on", "uses", "exposes", "manages", "member_of", "selects", "same_resource", "backed_by",
+			}
+		},
 	}
 	for name, mutate := range cases {
 		descriptor := derivedDescriptor()
@@ -391,7 +410,9 @@ func TestDeriveReturnsNilWhenNothingDerived(t *testing.T) {
 func memberLink(id string, facts map[string]FactValue) DerivedLink {
 	target := controllerAddress()
 	target.ID = id
-	return DerivedLink{Relation: LinkRelationMember, Target: ResourceReference{Address: target}, Facts: facts}
+	return DerivedLink{
+		Relation: LinkRelationMemberOf, Direction: EdgeIncoming, Target: ResourceReference{Address: target}, Facts: facts,
+	}
 }
 
 // fullFacts are declared facts at their per-field bounds, about 34 KB.

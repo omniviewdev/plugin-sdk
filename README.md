@@ -362,7 +362,7 @@ to secret settings.
 
 ## Resource v2 boundary
 
-This source targets SDK v0.42.0. Providers use handwritten `pkg/resource/v2`
+This source targets SDK v0.45.0. Providers use handwritten `pkg/resource/v2`
 values and `sdk.RegisterResourcePlugin(plugin, provider)`. Only catalog observation
 is required; finite operations, lifecycle, ancillary traits and source sessions
 are optional.
@@ -377,7 +377,7 @@ The [Go package overview](pkg/resource/v2/doc.go) links those concepts to the
 [compiling public examples](pkg/resource/v2/example_test.go): catalog-only,
 get-only, controller lifecycle and custom-provider generation issuance.
 
-Resource RPC wire `4` carries strict JSON action descriptors with a required
+Resource RPC wire `5` carries strict JSON action descriptors with a required
 effect. Resource actions and the separate tools contract `3` share
 [`pkg/action`](pkg/action) descriptors and schemas. Rebuild host and plugin
 consumers when moving from an older resource wire; mismatched versions have no
@@ -396,7 +396,7 @@ device code, on the origin of `VerificationURI`. Without prompts the issuer is a
 ordinary one; the resource, tools and broker wires are unchanged. See the
 [credential capability](docs/credentials-proposal.md#sign-a-connection-in).
 
-On wire `4`, negotiate optional traits separately from the wire version.
+On wire `5`, negotiate optional traits separately from the wire version.
 `FeaturePreparedActions` enables dispatch with a pinned catalog and descriptor,
 and `FeatureActionCancellation` enables operation-ID cancellation.
 `FeatureActionReceipts` enables streaming actions to send typed receipts for
@@ -472,9 +472,41 @@ with `GOWORK=off GOFLAGS= GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.or
 Consumers must pin the new version, update `go.sum`, and pass their own checks
 without a local SDK replacement before their releases are published.
 
+### v0.45.0 one relationship vocabulary
+
+`v0.45.0` closes the vocabulary of relationships between resources and moves the resource RPC wire from `4` to `5`.
+The change is a break: every plugin must be rebuilt on `v0.45.0`, and the host moves with them. See
+[Migrating plugin authoring](docs/plugins/MIGRATING.md) and [Relationships](docs/resource-v2-api.md#relationships).
+
+A relationship (`resourcev2.RelationshipType`) is one of the core types `owns`, `runs_on`, `uses`, `exposes`,
+`manages`, `member_of`, `selects`, `same_resource`, `backed_by`, `authenticates_with` and `issued_by`, or a plugin's own
+relation named `<plugin>.<name>`. `RelationshipType.Valid` checks that form and nothing else: whether the prefix is the
+plugin's own ID is the host's to check. A descriptor, a derived link or a `ResourceType.Links` entry with any other
+text is refused, so the relations `controller` and `member` are gone.
+
+A relationship has a direction. `EdgeSymmetric` joins `EdgeOutgoing` and `EdgeIncoming`; `same_resource` is symmetric
+and no other relationship is. `RelationshipType.HolderDirection` and `RelationshipDescriptor.HeldBySource` say which
+end records a relationship: the owned resource for `owns`, the origin for every other core type, either end for
+`same_resource`. A plugin relation takes its holder from its descriptors, and `ValidateRelationshipCatalog` requires
+the descriptors of one plugin relation to carry one direction.
+
+`RelationshipExtractor.Method` is an `ExtractorMethod`, one of `MethodFieldPath`, `MethodLabelSelector` and
+`MethodLabelSelectorObject`; the SDK refuses any other value. A `DerivedLink` carries a `Direction`, field 5 of
+`DerivedLink` on the wire: whether the resource that carries the link is the origin (`EdgeOutgoing`, the default), the
+destination (`EdgeIncoming`) or neither (`EdgeSymmetric`). `LinkRelationController` becomes `LinkRelationOwns` (`owns`),
+and `LinkRelationMember` becomes `LinkRelationMemberOf` (`member_of`). An object that names its controlling owner
+carries `owns` with `EdgeIncoming`, and a release that lists the objects it rendered carries `member_of` with
+`EdgeIncoming`.
+
+A host and a plugin built on different resource wires refuse each other's first call with
+`unsupported resource wire version; coordinated SDK cohort required`. Go API changes which stop code from compiling:
+`LinkRelationController`, `LinkRelationMember` and `MaxLinkRelationBytes` are removed, and `RelationshipExtractor.Method`
+is an `ExtractorMethod` (a constant still assigns; a `string` variable needs a conversion). A switch over
+`EdgeDirection` or `RelationshipType` that the `exhaustive` linter checks needs the new cases.
+
 ### v0.43.0 credential revocation handle
 
-`v0.43.0` is the next release and is not tagged yet. It adds `credential.revocation-handle.v1` to the credential wire
+`v0.43.0` adds `credential.revocation-handle.v1` to the credential wire
 (`omniview.sdk.credential.v1`, version `1`), so that a host can keep in its durable revocation record only what
 `Revoke` needs and never the state which renews a lease. An issuer which declares revocation (`Explicit` or
 `Verified`) states, with every lease it issues or renews, how that lease is revoked: a **revocation handle**

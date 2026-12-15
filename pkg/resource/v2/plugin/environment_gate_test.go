@@ -38,7 +38,7 @@ func environmentCatalog() resourcev2.Catalog {
 			Type: name, IdentityDimensions: []resourcev2.Dimension{}, QueryDimensions: []resourcev2.Dimension{},
 			Representations: []resourcev2.Representation{testRepresentation()}, Capabilities: []resourcev2.Capability{},
 			Facts:       []resourcev2.FactField{{Name: "kind", Kind: resourcev2.FactKindString}},
-			Links:       []string{resourcev2.LinkRelationController},
+			Links:       []string{resourcev2.LinkRelationOwns},
 			Environment: environment,
 		}
 	}
