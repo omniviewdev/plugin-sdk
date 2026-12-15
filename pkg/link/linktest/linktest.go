@@ -307,10 +307,18 @@ type Expectation struct {
 	BeyondLinks map[string][]BeyondLink
 	Dangling    []Dangling
 	Changes     []LinkChange
-	Cuts        []Cut
+	// Cuts require a Root: counts from separate roots cannot distinguish overlapping sets of omitted holders.
+	Cuts []Cut
 	// Carried, when it is not empty, says how many keys each resource carries: no more than MaxKeysPerResource, and
 	// a link writes none.
 	Carried []Carried
+}
+
+func (e Expectation) cutFault() string {
+	if e.Root == "" && len(e.Cuts) > 0 {
+		return "Cuts require a Root: per-root counts cannot identify distinct omitted holders"
+	}
+	return ""
 }
 
 // Scenario is a world of resources over ticks, and what reads of it say.
@@ -375,8 +383,11 @@ func Run(t *testing.T, join Join, evaluate Evaluator) {
 			}
 			for i, e := range s.Expect {
 				t.Run(fmt.Sprintf("%s/%s/%d", c.Name, s.Name, i), func(t *testing.T) {
+					if fault := e.cutFault(); fault != "" {
+						t.Fatal(fault)
+					}
 					got := evaluate(t, c, s, e)
-					if diff := Differences(e, got); diff != "" {
+					if diff := compareResult(e, got); diff != "" {
 						t.Errorf("%s: %s", c.Name, diff)
 					}
 				})
@@ -388,6 +399,13 @@ func Run(t *testing.T, join Join, evaluate Evaluator) {
 // Differences says how a result differs from an expectation, and is empty when it does not. Order does not matter;
 // duplicates do. A symmetric link is the same in either direction. A withheld value must actually be absent.
 func Differences(want Expectation, got Result) string {
+	if fault := want.cutFault(); fault != "" {
+		return fault
+	}
+	return compareResult(want, got)
+}
+
+func compareResult(want Expectation, got Result) string {
 	var diffs []string
 	if a, b := canonical(want.Links), canonical(got.Links); !slices.EqualFunc(a, b, linkEqual) {
 		diffs = append(diffs, fmt.Sprintf("links: got %s, want %s", describe(b), describe(a)))

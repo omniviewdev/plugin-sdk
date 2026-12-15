@@ -18,6 +18,20 @@ func TestCasesAreWellMade(t *testing.T) {
 	}
 }
 
+func TestMatchingCutCountsCannotValidateARootlessRead(t *testing.T) {
+	cuts := []linktest.Cut{{Rule: "uses aws.vpc.id", Count: 1, Cause: linktest.CauseFanOut}}
+	got := linktest.Result{Cuts: cuts}
+	for _, want := range []linktest.Expectation{
+		{At: 1, Cuts: cuts},
+		{Window: &linktest.Window{From: 1, To: 2, Read: linktest.Changes}, Cuts: cuts},
+		{Window: &linktest.Window{From: 1, To: 2, Read: linktest.Diff}, Cuts: cuts},
+	} {
+		assert.Contains(t, linktest.Differences(want, got), "Cuts require a Root")
+		want.Root = "r"
+		assert.Empty(t, linktest.Differences(want, got))
+	}
+}
+
 func TestTheStoreAndTheHubRunTheCasesTheyAreNamedFor(t *testing.T) {
 	joins := map[string][]linktest.Join{}
 	for _, c := range linktest.Cases() {

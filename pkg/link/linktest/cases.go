@@ -963,6 +963,9 @@ func validateExpectation(c Case, rules map[string]Rule, ids map[string]bool, s S
 			fault("beyond links must have a known near end and rule and require Beyond")
 		}
 	}
+	if problem := e.cutFault(); problem != "" {
+		fault("%s", problem)
+	}
 	for _, cut := range e.Cuts {
 		if _, known := rules[cut.Rule]; !known || cut.Count < 1 || cut.Cause != CauseFanOut {
 			fault("a cut is of a rule of the case, and of one or more")
