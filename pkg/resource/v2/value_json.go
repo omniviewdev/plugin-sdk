@@ -416,11 +416,39 @@ func (v *Value) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-func appendJSONString(dst []byte, s string) []byte {
+// lineSeparatorLead starts the UTF-8 of U+2028 and U+2029, which are E2 80 A8 and E2 80 A9.
+const lineSeparatorLead = 0xe2
+
+// appendJSONString appends s as encoding/json writes a string with HTML escaping on.
+func appendJSONString(dst []byte, s string) []byte { return appendJSONText(dst, s, true) }
+
+// appendJSONText appends s as encoding/json writes a string: the quote, the
+// backslash and every control character escaped, U+2028 and U+2029 escaped, and
+// with escapeHTML the characters <, > and & escaped too. Every other byte is
+// copied as it is, so a string that is not UTF-8 is not repaired. The two line
+// separators are matched as the byte runs E2 80 A8 and E2 80 A9.
+func appendJSONText(dst []byte, s string, escapeHTML bool) []byte {
 	const hex = "0123456789abcdef"
 	dst = append(dst, '"')
+	start := 0
 	for i := 0; i < len(s); i++ {
 		c := s[i]
+		switch {
+		case c >= jsonControlLimit && c != '"' && c != '\\' && c != lineSeparatorLead &&
+			(!escapeHTML || (c != '<' && c != '>' && c != '&')):
+			continue
+		case c == lineSeparatorLead:
+			if i+2 >= len(s) || s[i+1] != 0x80 || s[i+2]&^1 != 0xa8 {
+				continue
+			}
+			dst = append(dst, s[start:i]...)
+			dst = append(dst, '\\', 'u', '2', '0', '2', hex[s[i+2]&15])
+			i += 2
+			start = i + 1
+			continue
+		}
+		dst = append(dst, s[start:i]...)
+		start = i + 1
 		switch c {
 		case '"', '\\':
 			dst = append(dst, '\\', c)
@@ -434,20 +462,11 @@ func appendJSONString(dst []byte, s string) []byte {
 			dst = append(dst, '\\', 'r')
 		case '\t':
 			dst = append(dst, '\\', 't')
-		case '<', '>', '&':
-			dst = append(dst, '\\', 'u', '0', '0', hex[c>>4], hex[c&15])
 		default:
-			switch {
-			case c < jsonControlLimit:
-				dst = append(dst, '\\', 'u', '0', '0', hex[c>>4], hex[c&15])
-			case c == 0xe2 && i+2 < len(s) && s[i+1] == 0x80 && (s[i+2] == 0xa8 || s[i+2] == 0xa9):
-				dst = append(dst, '\\', 'u', '2', '0', '2', hex[s[i+2]&15])
-				i += 2
-			default:
-				dst = append(dst, c)
-			}
+			dst = append(dst, '\\', 'u', '0', '0', hex[c>>4], hex[c&15])
 		}
 	}
+	dst = append(dst, s[start:]...)
 	return append(dst, '"')
 }
 

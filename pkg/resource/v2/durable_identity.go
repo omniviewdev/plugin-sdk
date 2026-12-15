@@ -1,8 +1,6 @@
 package resourcev2
 
 import (
-	"bytes"
-	"encoding/json"
 	"slices"
 	"strings"
 )
@@ -77,23 +75,15 @@ func NewDurableReference(environment []EnvironmentIdentity, reference ResourceRe
 // Unicode-normalized, case-folded or path-cleaned, so equal keys are equal
 // identities. The incarnation is not part of the key; it distinguishes versions
 // of the identity the key names.
+//
+// A key of up to addressKeyScratchBytes bytes costs one allocation, the string.
 func (a DurableAddress) Key() (string, error) {
+	var scratch [addressKeyScratchBytes]byte
 	if err := validateDurableAddress(a); err != nil {
 		return "", err
 	}
-	scope := sortedScope(a.Scope)
-	pairs := make([][2]string, len(scope))
-	for i, entry := range scope {
-		pairs[i] = [2]string{entry.Dimension, entry.Value}
-	}
-	tuple := [5]any{durableAddressKeyVersion, a.Provider, a.Type, pairs, a.ID}
-	var data bytes.Buffer
-	encoder := json.NewEncoder(&data)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(tuple); err != nil {
-		return "", err
-	}
-	return string(bytes.TrimSuffix(data.Bytes(), []byte{'\n'})), nil
+	head := [...]string{a.Provider, a.Type}
+	return string(appendIdentityKey(scratch[:0], durableAddressKeyVersion, head[:], a.Scope, a.ID)), nil
 }
 
 // HasStrongEnvironment reports whether environment holds a strong fingerprint,
@@ -189,23 +179,22 @@ func sortedEnvironment(environment []EnvironmentIdentity) []EnvironmentIdentity 
 }
 
 func validateDurableAddress(a DurableAddress) error {
-	if err := admission(a); err != nil {
+	if err := admitDurableAddress(a); err != nil {
 		return err
 	}
-	for _, s := range []string{a.Provider, a.Type, a.ID} {
+	for _, s := range [...]string{a.Provider, a.Type, a.ID} {
 		if err := text(s, true); err != nil {
 			return err
 		}
 	}
-	seen := make(map[string]bool, len(a.Scope))
-	for _, entry := range a.Scope {
+	seen := dimensionSeen{scope: a.Scope}
+	for i, entry := range a.Scope {
 		if err := validateEntry(entry); err != nil {
 			return err
 		}
-		if seen[entry.Dimension] {
+		if seen.repeats(i) {
 			return invalid("duplicate identity dimension")
 		}
-		seen[entry.Dimension] = true
 	}
 	return nil
 }

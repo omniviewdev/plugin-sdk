@@ -473,13 +473,107 @@ func dimensions(ds []Dimension) (map[string]bool, error) {
 	return out, nil
 }
 
+// smallScope is the number of identity dimensions a scope holds before checking
+// for a repeated dimension and ordering the scope need a map or a heap copy.
+const smallScope = 8
+
+// identityBudget admits an identity without reflection. It charges exactly what
+// admission charges a struct of strings and one scope slice, in the order the
+// struct declares them, and fails with the same error: the byte and field
+// ceilings are the only ones an identity can reach, because its depth is
+// constant and its node count stays below the node ceiling while the field
+// ceiling holds.
+type identityBudget struct{ bytes int }
+
+func (b *identityBudget) string(s string) error {
+	b.bytes += len(s)
+	if b.bytes > MaxMessageBytes {
+		return limited("domain byte limit")
+	}
+	return text(s, false)
+}
+
+func (b *identityBudget) scope(scope []ScopeEntry) error {
+	if len(scope) > maxDomainFields {
+		return limited("domain field limit")
+	}
+	for _, entry := range scope {
+		if err := b.string(entry.Dimension); err != nil {
+			return err
+		}
+		if err := b.string(entry.Value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// admitAddress is admission(a) for a ResourceAddress, whose fields are Provider,
+// Authority, Type, Scope and ID in that order.
+func admitAddress(a ResourceAddress) error {
+	var budget identityBudget
+	for _, s := range [...]string{a.Provider, a.Authority, a.Type} {
+		if err := budget.string(s); err != nil {
+			return err
+		}
+	}
+	if err := budget.scope(a.Scope); err != nil {
+		return err
+	}
+	return budget.string(a.ID)
+}
+
+// admitDurableAddress is admission(a) for a DurableAddress, whose fields are
+// Provider, Type, Scope and ID in that order.
+func admitDurableAddress(a DurableAddress) error {
+	var budget identityBudget
+	for _, s := range [...]string{a.Provider, a.Type} {
+		if err := budget.string(s); err != nil {
+			return err
+		}
+	}
+	if err := budget.scope(a.Scope); err != nil {
+		return err
+	}
+	return budget.string(a.ID)
+}
+
+// dimensionSeen finds a repeated dimension in a scope the caller walks in
+// order. A small scope compares pairs; a larger one keeps a set.
+type dimensionSeen struct {
+	scope []ScopeEntry
+	set   map[string]struct{}
+}
+
+// repeats reports whether scope[i] names a dimension an earlier entry names.
+// Call it for i = 0, 1, 2, and so on.
+func (d *dimensionSeen) repeats(i int) bool {
+	dimension := d.scope[i].Dimension
+	if len(d.scope) <= smallScope {
+		for _, earlier := range d.scope[:i] {
+			if earlier.Dimension == dimension {
+				return true
+			}
+		}
+		return false
+	}
+	if d.set == nil {
+		d.set = make(map[string]struct{}, len(d.scope))
+	}
+	if _, repeated := d.set[dimension]; repeated {
+		return true
+	}
+	d.set[dimension] = struct{}{}
+	return false
+}
+
 // ValidateAddress checks canonical identity shape and duplicate dimensions.
 // An optional declaration requires exactly its dimensions and empty-value rules.
 func ValidateAddress(a ResourceAddress, declared ...[]Dimension) error {
 	if len(declared) > 1 {
 		return invalid("multiple identity dimension declarations")
 	}
-	if err := admission(a); err != nil {
+	if err := admitAddress(a); err != nil {
 		return err
 	}
 	for _, s := range []string{a.Provider, a.Authority, a.Type, a.ID} {
@@ -495,20 +589,19 @@ func ValidateAddress(a ResourceAddress, declared ...[]Dimension) error {
 			return err
 		}
 	}
-	seen := make(map[string]bool, len(a.Scope))
-	for _, s := range a.Scope {
+	seen := dimensionSeen{scope: a.Scope}
+	for i, s := range a.Scope {
 		if err := text(s.Dimension, true); err != nil {
 			return err
 		}
-		if seen[s.Dimension] {
+		if seen.repeats(i) {
 			return invalid("duplicate identity dimension")
 		}
-		seen[s.Dimension] = true
 		if err := validateIdentityDimension(s.Dimension, s.Value, allowed); err != nil {
 			return err
 		}
 	}
-	if allowed != nil && len(seen) != len(allowed) {
+	if allowed != nil && len(a.Scope) != len(allowed) {
 		return invalid("missing identity dimension")
 	}
 	return nil
