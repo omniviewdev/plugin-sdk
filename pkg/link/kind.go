@@ -202,7 +202,9 @@ type Key struct {
 func (k Key) Refers() bool { return k.Relationship != "" }
 
 // PairRule is a rule that the SDK itself names: it links two resources only where both kinds match, as one key of a
-// shared kind cannot say it alone. The two kinds are shared and strong.
+// shared kind cannot say it alone. The two kinds are shared and strong. A pair rule makes one link per pair of
+// resources, not one per combination of values. The link reports the least shared value of Kind and the least
+// shared value of With, each in byte order.
 type PairRule struct {
 	// Kind and With are the two kinds that must both match.
 	Kind, With string

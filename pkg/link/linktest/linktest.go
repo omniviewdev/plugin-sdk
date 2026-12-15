@@ -10,9 +10,10 @@
 package linktest
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"slices"
-	"sort"
 	"strings"
 	"testing"
 
@@ -96,7 +97,8 @@ const (
 	RuleReference RuleJoin = "reference"
 	// RuleHolders joins two holders of one value of an exclusive kind: one thing seen twice.
 	RuleHolders RuleJoin = "holders"
-	// RulePair joins two holders of one value of each of two kinds, and only when both match.
+	// RulePair makes one link per pair of resources that share values of both kinds. The evidence is the least
+	// shared value of each kind in byte order.
 	RulePair RuleJoin = "pair"
 )
 
@@ -118,13 +120,14 @@ type Mode string
 
 // The modes.
 const (
-	// ModeAll follows every link, weak ones included. It is the zero value of an expectation.
-	ModeAll Mode = ""
-	// ModeStrong follows only strong links.
-	ModeStrong Mode = "strong"
+	// ModeStrong follows only strong links. A weak rule consumes no part of a cap and contributes no counts.
+	ModeStrong Mode = ""
+	// ModeAll follows every link, weak ones included.
+	ModeAll Mode = "all"
 )
 
-// MaxLinksPerReference is the most holders that one reference joins.
+// MaxLinksPerReference limits visible holders per reference, per shared value of a holders rule and per pair
+// rule at a visited resource. It does not limit the reverse read of the resources that refer to a holder.
 const MaxLinksPerReference = 8
 
 // Rule is a rule in force: it says which keys make a link, and what the link is.
@@ -134,6 +137,9 @@ type Rule struct {
 	Kind string
 	// With is the second kind of a pair rule, and is empty for the others.
 	With string
+	// Agree names the exclusive kinds a holders rule checks for conflict. A change to one at either end
+	// starts a new piece of the link, even when the new piece has the same conflict flag.
+	Agree []string
 	// Relationship is the relationship of the link, and of the references that a reference rule joins.
 	Relationship string
 	Sense        Sense
@@ -152,12 +158,14 @@ type Key struct {
 // Active reports whether the key is carried at the tick.
 func (k Key) Active(tick int) bool { return k.From <= tick && (k.Until == 0 || tick < k.Until) }
 
-// Resource is a resource of a scenario, by a name that is the scenario's own.
+// Resource is a resource of a scenario, by a name that is the scenario's own. The lesser end of a symmetric
+// link and the first holders under a cap use Environment, Type, Scope, Name, in that order, each in byte order.
 type Resource struct {
 	ID          string
 	Plugin      string
 	Environment string
 	Type        string
+	Scope       string
 	Name        string
 	Keys        []Key
 	// Live says that the resource is never recorded: only what is live holds it.
@@ -173,8 +181,17 @@ func (r Resource) LiveAt(tick int) bool {
 	return r.Live && (r.RecordedFrom == 0 || tick < r.RecordedFrom)
 }
 
-func (r Resource) ref() string {
-	return strings.Join([]string{r.Plugin, r.Environment, r.Type, r.Name}, "/")
+func compareRefs(a, b *Resource) int {
+	switch {
+	case a.Environment != b.Environment:
+		return strings.Compare(a.Environment, b.Environment)
+	case a.Type != b.Type:
+		return strings.Compare(a.Type, b.Type)
+	case a.Scope != b.Scope:
+		return strings.Compare(a.Scope, b.Scope)
+	default:
+		return strings.Compare(a.Name, b.Name)
+	}
 }
 
 // Via says why a link exists: the key that joined the two resources.
@@ -185,7 +202,7 @@ type Via struct {
 	Strength link.Strength
 	// With is the second key of a pair rule.
 	With *link.Key
-	// Withheld says that a read must not return Value: the kind is sensitive, or the far end is outside the reach.
+	// Withheld says that a kind is sensitive. A read returns neither Value nor With.
 	Withheld bool
 }
 
@@ -198,14 +215,70 @@ type Link struct {
 	Via          Via
 	// Conflict says that the two holders of an exclusive identity disagree on another exclusive key.
 	Conflict bool
-	// Stub says that the far end is outside the reach: a read says only its plugin and its type.
-	Stub bool
 }
 
-// Cut says that a reference joined more holders than a read returns.
+// BeyondLink is all the host may disclose of an out-of-reach end. It carries no key value, resource name,
+// interval or count. Identical entries are returned once under each near end.
+type BeyondLink struct {
+	Kind        string
+	Rule        string
+	Strength    link.Strength
+	Environment string
+	Type        string
+}
+
+// CauseFanOut says that more visible holders matched than the join returns.
+const CauseFanOut = "fanOut"
+
+// Cut counts distinct visible holders left out by a rule. A window takes the union at its two endpoints.
 type Cut struct {
 	Rule  string
 	Count int
+	Cause string
+}
+
+// Dangling counts references of a rule that have no other visible holder. A reference resolved by a
+// BeyondLink is not dangling when the host has enabled Beyond.
+type Dangling struct {
+	Rule  string
+	Count int
+}
+
+// WindowRead says how a read compares two instants.
+type WindowRead string
+
+const (
+	// Changes reports each beginning and end of a link piece in (From, To].
+	Changes WindowRead = "changes"
+	// Diff reports the net change between From and To.
+	Diff WindowRead = "diff"
+)
+
+// Window asks for changes in the union of the two endpoint neighbourhoods.
+type Window struct {
+	From int
+	To   int
+	Read WindowRead
+}
+
+// ChangeKind says whether a piece began or ended.
+type ChangeKind string
+
+const (
+	// Added marks the beginning of a piece.
+	Added ChangeKind = "added"
+	// Removed marks the end of a piece.
+	Removed ChangeKind = "removed"
+)
+
+// LinkChange is a change at At. From and Until describe the whole piece, not clipped to the window.
+// Until is exclusive and zero for an open piece, as for a Key.
+type LinkChange struct {
+	Kind  ChangeKind
+	At    int
+	Link  Link
+	From  int
+	Until int
 }
 
 // Carried says how many keys a resource carries after the cap of keys.
@@ -214,22 +287,38 @@ type Carried struct {
 	Keys     int
 }
 
-// Expectation is what a read at a tick must say of the links of a scenario.
+// Expectation is what a read at a tick or over a window must say of the links of a scenario.
 type Expectation struct {
-	// At is the tick of the read.
-	At   int
-	Mode Mode
-	// Root, when it is not empty, is the resource the read starts from: its links are the ones that touch it, and a
-	// reference that joins more than MaxLinksPerReference holders is cut when the root is the resource that refers.
-	Root string
+	// At is the tick of the read. Window, when set, asks instead for changes.
+	At     int
+	Window *Window
+	Mode   Mode
+	// Root restricts a read to links touching this resource. MaxNodes limits that neighbourhood, root included.
+	// Zero means no node limit.
+	Root     string
+	MaxNodes int
+	// Beyond is set only by the host, after applying reach to a neighbourhood at a tick.
+	Beyond bool
 	// PageSize, when it is not 0, says that the read is made in pages of that many links, and none may repeat or be
 	// skipped.
 	PageSize int
 	Links    []Link
-	Cuts     []Cut
+	// BeyondLinks is indexed by the visible near end's ID.
+	BeyondLinks map[string][]BeyondLink
+	Dangling    []Dangling
+	Changes     []LinkChange
+	// Cuts require a Root: counts from separate roots cannot distinguish overlapping sets of omitted holders.
+	Cuts []Cut
 	// Carried, when it is not empty, says how many keys each resource carries: no more than MaxKeysPerResource, and
 	// a link writes none.
 	Carried []Carried
+}
+
+func (e Expectation) cutFault() string {
+	if e.Root == "" && len(e.Cuts) > 0 {
+		return "Cuts require a Root: per-root counts cannot identify distinct omitted holders"
+	}
+	return ""
 }
 
 // Scenario is a world of resources over ticks, and what reads of it say.
@@ -270,18 +359,21 @@ func (c Case) Table() (*link.Table, error) {
 
 // Result is what a join says of a read.
 type Result struct {
-	Links   []Link
-	Cuts    []Cut
-	Carried []Carried
+	Links       []Link
+	BeyondLinks map[string][]BeyondLink
+	Dangling    []Dangling
+	Changes     []LinkChange
+	Cuts        []Cut
+	Carried     []Carried
 }
 
-// Evaluator loads a scenario and says what a read of it at a tick makes of its links. The scenario is loaded as it
-// is at the tick: the keys that are carried then, the resources that are recorded then and the ones that are live.
+// Evaluator loads the scenario's keys and resources at the requested tick or across the requested window.
+// A neighbourhood reports links, dangling references and any allowed beyond links; a window reports changes.
+// Both report cuts.
 type Evaluator func(t testing.TB, c Case, s Scenario, e Expectation) Result
 
-// Run runs every scenario of every case that join runs, and fails t when a read says other links, cuts or keys
-// carried than its expectation does. A link between two resources is the same link in either order when it is
-// symmetric.
+// Run runs every scenario of every case that join runs, and fails t on any difference from the expected read.
+// A link between two resources is the same link in either order when it is symmetric.
 func Run(t *testing.T, join Join, evaluate Evaluator) {
 	t.Helper()
 	for _, c := range Cases() {
@@ -291,8 +383,11 @@ func Run(t *testing.T, join Join, evaluate Evaluator) {
 			}
 			for i, e := range s.Expect {
 				t.Run(fmt.Sprintf("%s/%s/%d", c.Name, s.Name, i), func(t *testing.T) {
+					if fault := e.cutFault(); fault != "" {
+						t.Fatal(fault)
+					}
 					got := evaluate(t, c, s, e)
-					if diff := Differences(e, got); diff != "" {
+					if diff := compareResult(e, got); diff != "" {
 						t.Errorf("%s: %s", c.Name, diff)
 					}
 				})
@@ -301,16 +396,31 @@ func Run(t *testing.T, join Join, evaluate Evaluator) {
 	}
 }
 
-// Differences says how a result differs from an expectation, and is empty when it does not. Links are compared in a
-// stable order, and a symmetric link is the same in either order. A link whose value is withheld is the same whatever
-// value it says, for a read that withholds a value says none.
+// Differences says how a result differs from an expectation, and is empty when it does not. Order does not matter;
+// duplicates do. A symmetric link is the same in either direction. A withheld value must actually be absent.
 func Differences(want Expectation, got Result) string {
+	if fault := want.cutFault(); fault != "" {
+		return fault
+	}
+	return compareResult(want, got)
+}
+
+func compareResult(want Expectation, got Result) string {
 	var diffs []string
 	if a, b := canonical(want.Links), canonical(got.Links); !slices.EqualFunc(a, b, linkEqual) {
 		diffs = append(diffs, fmt.Sprintf("links: got %s, want %s", describe(b), describe(a)))
 	}
-	if a, b := sortedCuts(want.Cuts), sortedCuts(got.Cuts); !slices.Equal(a, b) {
-		diffs = append(diffs, fmt.Sprintf("cuts: got %v, want %v", b, a))
+	if !sameItems(want.Cuts, got.Cuts) {
+		diffs = append(diffs, fmt.Sprintf("cuts: got %v, want %v", got.Cuts, want.Cuts))
+	}
+	if !sameItems(want.Dangling, got.Dangling) {
+		diffs = append(diffs, fmt.Sprintf("dangling: got %v, want %v", got.Dangling, want.Dangling))
+	}
+	if !maps.EqualFunc(want.BeyondLinks, got.BeyondLinks, sameItems[BeyondLink]) {
+		diffs = append(diffs, fmt.Sprintf("beyond: got %v, want %v", got.BeyondLinks, want.BeyondLinks))
+	}
+	if a, b := canonicalChanges(want.Changes), canonicalChanges(got.Changes); !slices.EqualFunc(a, b, changeEqual) {
+		diffs = append(diffs, fmt.Sprintf("changes: got %v, want %v", b, a))
 	}
 	if len(want.Carried) > 0 {
 		a, b := slices.Clone(want.Carried), slices.Clone(got.Carried)
@@ -327,34 +437,68 @@ func Differences(want Expectation, got Result) string {
 	return strings.Join(diffs, "; ")
 }
 
-func linkEqual(a, b Link) bool {
-	if a.Via.Withheld && b.Via.Withheld {
-		a.Via.Value, b.Via.Value, a.Via.With, b.Via.With = "", "", nil, nil
+func sameItems[T comparable](a, b []T) bool {
+	if len(a) != len(b) {
+		return false
 	}
+	if slices.Equal(a, b) {
+		return true
+	}
+	counts := make(map[T]int, len(a))
+	for _, x := range a {
+		counts[x]++
+	}
+	for _, x := range b {
+		if counts[x] == 0 {
+			return false
+		}
+		counts[x]--
+	}
+	return true
+}
+
+func linkEqual(a, b Link) bool {
 	withA, withB := a.Via.With, b.Via.With
 	a.Via.With, b.Via.With = nil, nil
 	return a == b && (withA == nil) == (withB == nil) && (withA == nil || *withA == *withB)
 }
 
-// canonical writes the links in a stable order, with the ends of a symmetric link in the order of their names.
+func orient(l *Link) {
+	if l.Sense == SenseSymmetric && l.From > l.To {
+		l.From, l.To = l.To, l.From
+	}
+}
+
+func compareLinks(a, b Link) int {
+	return cmp.Or(strings.Compare(a.From, b.From), strings.Compare(a.To, b.To),
+		strings.Compare(a.Via.Rule, b.Via.Rule), strings.Compare(a.Via.Value, b.Via.Value))
+}
+
 func canonical(links []Link) []Link {
 	out := slices.Clone(links)
 	for i := range out {
-		if out[i].Sense == SenseSymmetric && out[i].From > out[i].To {
-			out[i].From, out[i].To = out[i].To, out[i].From
-		}
+		orient(&out[i])
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		a, b := out[i], out[j]
-		return a.From+"\x00"+a.To+"\x00"+a.Via.Rule < b.From+"\x00"+b.To+"\x00"+b.Via.Rule
-	})
+	slices.SortFunc(out, compareLinks)
 	return out
 }
 
-func sortedCuts(cuts []Cut) []Cut {
-	out := slices.Clone(cuts)
-	slices.SortFunc(out, func(a, b Cut) int { return strings.Compare(a.Rule, b.Rule) })
+func changeEqual(a, b LinkChange) bool {
+	return a.Kind == b.Kind && a.At == b.At && a.From == b.From && a.Until == b.Until && linkEqual(a.Link, b.Link)
+}
+
+func canonicalChanges(changes []LinkChange) []LinkChange {
+	out := slices.Clone(changes)
+	for i := range out {
+		orient(&out[i].Link)
+	}
+	slices.SortFunc(out, compareChanges)
 	return out
+}
+
+func compareChanges(a, b LinkChange) int {
+	return cmp.Or(cmp.Compare(a.At, b.At), cmp.Compare(a.Kind, b.Kind),
+		cmp.Compare(a.From, b.From), cmp.Compare(a.Until, b.Until), compareLinks(a.Link, b.Link))
 }
 
 func describe(links []Link) string {
@@ -372,8 +516,8 @@ func describe(links []Link) string {
 		if l.Conflict {
 			parts[i] += " conflict"
 		}
-		if l.Stub {
-			parts[i] += " stub"
+		if l.Via.With != nil {
+			parts[i] += fmt.Sprintf(" with %s=%q", l.Via.With.Kind, l.Via.With.Value)
 		}
 	}
 	return "[" + strings.Join(parts, "; ") + "]"
