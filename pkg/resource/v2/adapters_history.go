@@ -7,7 +7,7 @@ func toHistoryPolicy(v *HistoryPolicy) *resourcepb.HistoryPolicy {
 	if v == nil {
 		return nil
 	}
-	p := &resourcepb.HistoryPolicy{Sensitive: v.Sensitive}
+	p := &resourcepb.HistoryPolicy{Sensitive: v.Sensitive, RecordListings: v.RecordListings}
 	if len(v.WithholdLabelValues) > 0 {
 		p.WithholdLabelValues = copyStrings(v.WithholdLabelValues)
 	}
@@ -24,7 +24,7 @@ func (d *adapterDecoder) historyPolicy(p *resourcepb.HistoryPolicy) *HistoryPoli
 		d.err = limited("history declares too many label patterns")
 		return nil
 	}
-	v := &HistoryPolicy{Sensitive: p.GetSensitive()}
+	v := &HistoryPolicy{Sensitive: p.GetSensitive(), RecordListings: p.GetRecordListings()}
 	if len(p.GetWithholdLabelValues()) > 0 {
 		v.WithholdLabelValues = copyStrings(p.GetWithholdLabelValues())
 	}

@@ -166,6 +166,7 @@ func toResourceType(v ResourceType) *resourcepb.ResourceType {
 		}
 	}
 	p.History = toHistoryPolicy(v.History)
+	p.Keys = toKeyFields(v.Keys)
 	for i, query := range v.NativeQueries {
 		schema, _ := json.Marshal(query.InputSchema)
 		p.NativeQueries[i] = &resourcepb.NativeQueryDescriptor{
@@ -200,6 +201,8 @@ func toCatalog(v Catalog) *resourcepb.Catalog {
 		Types:    make([]*resourcepb.ResourceType, len(v.Types)),
 		Coverage: toCoverage(v.Coverage),
 	}
+	p.KeyKinds = toKeyKinds(v.KeyKinds)
+	p.ConnectionKeys = toConnectionKeys(v.ConnectionKeys)
 	for i := range v.Types {
 		p.Types[i] = toResourceType(v.Types[i])
 	}
@@ -492,6 +495,7 @@ func (d *adapterDecoder) resourceType(p *resourcepb.ResourceType) ResourceType {
 		}
 	}
 	v.History = d.historyPolicy(p.History)
+	v.Keys = d.keyFields(p.GetKeys())
 	for i, query := range p.NativeQueries {
 		if query == nil {
 			d.fail("missing native query descriptor")
@@ -537,6 +541,8 @@ func (d *adapterDecoder) catalog(p *resourcepb.Catalog) Catalog {
 		Types:    make([]ResourceType, len(p.Types)),
 		Coverage: d.coverage(p.Coverage),
 	}
+	v.KeyKinds = d.keyKinds(p.GetKeyKinds())
+	v.ConnectionKeys = d.connectionKeys(p.GetConnectionKeys())
 	for i, p := range p.Types {
 		v.Types[i] = d.resourceType(p)
 	}
@@ -742,7 +748,7 @@ func validateCapability(v Capability) error {
 const adapterValidationToken = "validation"
 
 func validateType(v ResourceType) error {
-	return ValidateCatalog(
+	return validateCatalogTypes(
 		Catalog{
 			Provider: adapterValidationToken,
 			Revision: adapterValidationToken,

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/link"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 )
@@ -255,6 +256,12 @@ type ResourceType struct {
 	// withhold. Nil declares nothing, which is safe: see HistoryPolicy. A plugin
 	// sends it only to a host that announced FeatureHistoryDeclarations.
 	History *HistoryPolicy `json:"history,omitempty"`
+	// Keys declares the keys the records of this type carry: where each value is in
+	// the body and what kind of value it is (package link). A host joins a resource
+	// to the resources of other plugins that hold or refer to the same value, so a
+	// plugin never names another plugin. A plugin sends it only to a host that
+	// announced FeatureLinkKeys.
+	Keys []link.KeyField `json:"keys,omitempty"`
 }
 
 // CatalogRequest observes support through one explicit access route. Refresh
@@ -341,6 +348,14 @@ type Catalog struct {
 	Types    []ResourceType `json:"types"`
 	Revision string         `json:"revision"`
 	Coverage Coverage       `json:"coverage"`
+	// KeyKinds declares the kinds of key this provider adds to the core kinds of
+	// package link, under its own name. A provider cannot declare a kind sensitive.
+	// A plugin sends it only to a host that announced FeatureLinkKeys.
+	KeyKinds []link.KindSpec `json:"keyKinds,omitempty"`
+	// ConnectionKeys declares the keys that identify what the connection this
+	// catalog is for reaches: its cluster, its account. A plugin sends it only to a
+	// host that announced FeatureLinkKeys.
+	ConnectionKeys []link.ConnectionKey `json:"connectionKeys,omitempty"`
 }
 
 // ReadTarget binds a scoped acquisition to an explicit route and host authority.

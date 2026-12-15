@@ -176,6 +176,40 @@ message ResourceType {
   // declares nothing. Sent only on calls that announce the historyDeclarations
   // feature, so a receiver that predates the field never sees it.
   HistoryPolicy history = 16;
+  // The keys the records of this type carry: where each value is in the body, and
+  // what kind of value it is. Sent only on calls that announce the linkKeys
+  // feature, so a receiver that predates the field never sees it.
+  repeated KeyField keys = 17;
+}
+
+// KeyField declares one key the records of a type carry: a value at a path of the
+// body that identifies the resource (a held key) or names another thing (a
+// reference, when relationship is set). A host reads it with the syntax of
+// github.com/tidwall/gjson, restricted to naming a place.
+message KeyField {
+  string kind = 1;
+  string path = 2;
+  // One ASCII character that separates the values the field holds in one text.
+  string split = 3;
+  string relationship = 4;
+}
+
+// KeyKind declares a kind of key a plugin adds to the core kinds, from the forms
+// the SDK knows, so a host compares its values without running the plugin's code.
+// A plugin cannot declare a kind sensitive.
+message KeyKind {
+  string name = 1;
+  string form = 2;
+  string prefix = 3;
+  string cardinality = 4;
+  string strength = 5;
+}
+
+// ConnectionKey is a key that identifies what the connection of a catalog reaches:
+// its cluster, its account.
+message ConnectionKey {
+  string kind = 1;
+  string value = 2;
 }
 
 message NativeAuthorityHint {
@@ -207,6 +241,10 @@ message HistoryPolicy {
   // Label-key patterns (exact, prefix*, *suffix or *contains*) whose values are
   // not recorded; the keys still are.
   repeated string withhold_label_values = 2;
+  // A type that has no update source is recorded from each list it makes. Sent
+  // only on calls that announce the linkKeys feature, so a receiver that predates
+  // the field never sees it.
+  bool record_listings = 3;
 }
 
 message Catalog {
@@ -216,6 +254,11 @@ message Catalog {
   // Retired catalog field; never reuse its tag.
   reserved 4;
   Coverage coverage = 5;
+  // The kinds of key this plugin adds, and the keys of the connection the catalog
+  // is for. Sent only on calls that announce the linkKeys feature, so a receiver
+  // that predates the fields never sees them.
+  repeated KeyKind key_kinds = 6;
+  repeated ConnectionKey connection_keys = 7;
 }
 
 message CatalogRequest {

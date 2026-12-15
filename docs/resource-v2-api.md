@@ -786,3 +786,16 @@ The [advanced export inventory](resource-v2-contracts.md#export-inventory) separ
 - [Own a native connection lifecycle](connections.md).
 - [Expose a non-resource tool](tools.md).
 - Look up [concurrency and ownership](resource-v2-contracts.md#concurrency-and-ownership), [safety ceilings](resource-v2-contracts.md#safety-ceilings-and-exclusions), or [recorded boundary decisions](resource-v2-contracts.md#cleanup-contract-decisions).
+
+## Link keys
+
+Two resources of two plugins that no relationship relates are one thing when both carry a value that identifies it: an ARN, the DNS name of a load balancer, a security group identifier. A plugin declares where such values are in its records, never names another plugin, and a host that keeps history joins the values when it reads. The package [`pkg/link`](../pkg/link) holds what a value is (the kinds, their cardinality, strength and normalizers), the declarations, and the one reader of the keys of a record; [`pkg/link/linktest`](../pkg/link/linktest) holds the check a plugin runs in its own tests and the cases every join must give the same links for.
+
+| Declaration | Where | Wire |
+| --- | --- | --- |
+| `ResourceType.Keys` (`[]link.KeyField`: kind, path, separator, relationship) | the type | field 17 of `ResourceType` |
+| `Catalog.KeyKinds` (`[]link.KindSpec`: kinds the plugin adds under its own name) | the catalog | field 6 of `Catalog` |
+| `Catalog.ConnectionKeys` (`[]link.ConnectionKey`: what the connection reaches) | the catalog | field 7 of `Catalog` |
+| `HistoryPolicy.RecordListings` (a type with no update source is recorded from each list) | the type's history policy | field 3 of `HistoryPolicy` |
+
+They travel under the announced extension feature `linkKeys` (`FeatureLinkKeys`), independent of `historyDeclarations`: `Client` announces it on every call, and a plugin sends the fields only on a call that announced it, so a host built on an SDK that has none of them never receives a field its strict admission would refuse. `WireVersion` is unchanged. A catalog that carries them is checked as a whole by `ValidateCatalog` (`ValidateKeys`): a path may name a place only, a kind is a core kind or one the plugin adds under its own name, a plugin kind is never sensitive, and a relationship is one of the vocabulary. `ValidateDerivedFactsOf` also refuses a derived link whose target names another provider than the observed object does: what resources of two plugins have in common is a key, never a link one of them names.

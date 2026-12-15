@@ -159,6 +159,9 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 	if !announcesHistoryDeclarations(ctx) {
 		withoutHistoryDeclarations(out)
 	}
+	if !announcesLinkKeys(ctx) {
+		withoutLinkKeys(out)
+	}
 	if err = responseError(out, nil); err != nil {
 		if r.GetAction() != nil && !r.GetAction().GetDryRun() {
 			err = invalidActionResponse(err)
