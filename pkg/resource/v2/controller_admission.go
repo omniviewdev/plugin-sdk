@@ -23,6 +23,9 @@ func (c *Controller[T]) registrations(ctx context.Context, route AccessRoute, ty
 		if r.Type != typ || (r.Connection != "" && r.Connection != route.Connection) {
 			return nil, NewError("INTERNAL", "Dynamic registration changed the requested type or route.")
 		}
+		if err := validateActionPreviews(r.Actions, r.PreviewAction != nil); err != nil {
+			return nil, err
+		}
 		result = append(result, r)
 	}
 	return result, nil

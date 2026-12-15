@@ -3112,7 +3112,13 @@ type ActionInput struct {
 	ExpectedDescriptorJson []byte                 `protobuf:"bytes,6,opt,name=expected_descriptor_json,json=expectedDescriptorJson,proto3" json:"expected_descriptor_json,omitempty"`
 	// operation_id names this run for CancelAction: empty, or 1 to 64 of
 	// [A-Za-z0-9._-]. A host sends it only to a plugin that states actionCancellation.
-	OperationId   string `protobuf:"bytes,7,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	OperationId string `protobuf:"bytes,7,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	// dry_run asks for a preview of the action instead of its run. The plugin answers with
+	// the preview_json of the response, and the provider's Action is never called. A host
+	// sends it only to a plugin that states actionPreview, on the finite lane, for an
+	// action whose descriptor declares preview dryRun, and with no operation_id. A plugin
+	// built before it refuses the field as unknown, and the stream lane refuses it.
+	DryRun        bool `protobuf:"varint,8,opt,name=dry_run,json=dryRun,proto3" json:"dry_run,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3194,6 +3200,13 @@ func (x *ActionInput) GetOperationId() string {
 		return x.OperationId
 	}
 	return ""
+}
+
+func (x *ActionInput) GetDryRun() bool {
+	if x != nil {
+		return x.DryRun
+	}
+	return false
 }
 
 // Every call negotiates resource wire version independently of utility transports.
@@ -3278,7 +3291,7 @@ func (x *FeatureSet) GetTraits() []string {
 }
 
 // Call response correspondence: catalog -> catalog; get/mutate -> record;
-// enumerate/native_query -> page; action -> value; connection -> connection;
+// enumerate/native_query -> page; action -> value, and a dry run -> preview_json; connection -> connection;
 // features -> features. Connection load/get/stop use connection_json;
 // state/start/check use status_json.
 type Request struct {
@@ -3583,6 +3596,7 @@ type Response struct {
 	//	*Response_Value
 	//	*Response_Connection
 	//	*Response_Features
+	//	*Response_PreviewJson
 	Result        isResponse_Result `protobuf_oneof:"result"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3686,6 +3700,15 @@ func (x *Response) GetFeatures() *FeatureSet {
 	return nil
 }
 
+func (x *Response) GetPreviewJson() []byte {
+	if x != nil {
+		if x, ok := x.Result.(*Response_PreviewJson); ok {
+			return x.PreviewJson
+		}
+	}
+	return nil
+}
+
 type isResponse_Result interface {
 	isResponse_Result()
 }
@@ -3714,6 +3737,12 @@ type Response_Features struct {
 	Features *FeatureSet `protobuf:"bytes,7,opt,name=features,proto3,oneof"`
 }
 
+type Response_PreviewJson struct {
+	// preview_json is the answer to a dry run: one nonempty Preview JSON document of at
+	// most 32 KiB. It is present only in the response to an action with dry_run set.
+	PreviewJson []byte `protobuf:"bytes,8,opt,name=preview_json,json=previewJson,proto3,oneof"`
+}
+
 func (*Response_Catalog) isResponse_Result() {}
 
 func (*Response_Record) isResponse_Result() {}
@@ -3725,6 +3754,8 @@ func (*Response_Value) isResponse_Result() {}
 func (*Response_Connection) isResponse_Result() {}
 
 func (*Response_Features) isResponse_Result() {}
+
+func (*Response_PreviewJson) isResponse_Result() {}
 
 var File_proto_resource_v2_domain_proto protoreflect.FileDescriptor
 
@@ -3962,7 +3993,7 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x1c\n" +
 	"\tauthority\x18\x02 \x01(\tR\tauthority\x12\x12\n" +
 	"\x04type\x18\x03 \x01(\tR\x04type\x126\n" +
-	"\x05scope\x18\x04 \x01(\v2 .omniview.resource.v2.QueryScopeR\x05scope\"\xfe\x02\n" +
+	"\x05scope\x18\x04 \x01(\v2 .omniview.resource.v2.QueryScopeR\x05scope\"\x97\x03\n" +
 	"\vActionInput\x127\n" +
 	"\x05route\x18\x01 \x01(\v2!.omniview.resource.v2.AccessRouteR\x05route\x12E\n" +
 	"\treference\x18\x02 \x01(\v2'.omniview.resource.v2.ResourceReferenceR\treference\x12\x16\n" +
@@ -3971,7 +4002,8 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"\vtype_target\x18\x05 \x01(\v2&.omniview.resource.v2.TypeActionTargetR\n" +
 	"typeTarget\x128\n" +
 	"\x18expected_descriptor_json\x18\x06 \x01(\fR\x16expectedDescriptorJson\x12!\n" +
-	"\foperation_id\x18\a \x01(\tR\voperationId\"\x10\n" +
+	"\foperation_id\x18\a \x01(\tR\voperationId\x12\x17\n" +
+	"\adry_run\x18\b \x01(\bR\x06dryRun\"\x10\n" +
 	"\x0eFeatureRequest\"$\n" +
 	"\n" +
 	"FeatureSet\x12\x16\n" +
@@ -3996,7 +4028,7 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"\x10ConnectionOutput\x12'\n" +
 	"\x0fconnection_json\x18\x01 \x01(\fR\x0econnectionJson\x12\x1f\n" +
 	"\vstatus_json\x18\x02 \x01(\fR\n" +
-	"statusJson\"\x98\x03\n" +
+	"statusJson\"\xbd\x03\n" +
 	"\bResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x129\n" +
 	"\acatalog\x18\x02 \x01(\v2\x1d.omniview.resource.v2.CatalogH\x00R\acatalog\x126\n" +
@@ -4006,7 +4038,8 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"\n" +
 	"connection\x18\x06 \x01(\v2&.omniview.resource.v2.ConnectionOutputH\x00R\n" +
 	"connection\x12>\n" +
-	"\bfeatures\x18\a \x01(\v2 .omniview.resource.v2.FeatureSetH\x00R\bfeaturesB\b\n" +
+	"\bfeatures\x18\a \x01(\v2 .omniview.resource.v2.FeatureSetH\x00R\bfeatures\x12#\n" +
+	"\fpreview_json\x18\b \x01(\fH\x00R\vpreviewJsonB\b\n" +
 	"\x06result2Y\n" +
 	"\x10ResourceProvider\x12E\n" +
 	"\x04Call\x12\x1d.omniview.resource.v2.Request\x1a\x1e.omniview.resource.v2.ResponseB@Z>github.com/omniviewdev/plugin-sdk/proto/resource/v2;resourcepbb\x06proto3"
@@ -4215,6 +4248,7 @@ func file_proto_resource_v2_domain_proto_init() {
 		(*Response_Value)(nil),
 		(*Response_Connection)(nil),
 		(*Response_Features)(nil),
+		(*Response_PreviewJson)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

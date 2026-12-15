@@ -2,6 +2,8 @@ package plugin
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"reflect"
 
 	"github.com/omniviewdev/plugin-sdk/internal/actionoutcome"
@@ -64,6 +66,89 @@ func (c *Client) callAction(
 		return resourcev2.Value{}, actionoutcome.MarkUnknown(err)
 	}
 	return value, nil
+}
+
+var _ resourcev2.ActionPreviewer = (*Client)(nil)
+
+// PreviewAction asks the plugin for a dry run of a finite action: what running it would
+// change, answered as a Preview, with nothing changed. The request is the one Action
+// takes, admitted the same way. The client sends nothing, and answers UNSUPPORTED,
+// unless the plugin states FeatureActionPreview and the action's descriptor declares
+// preview dryRun. A request carries no operation ID: a preview is not an operation to
+// cancel by ID. Cancel it with ctx.
+func (c *Client) PreviewAction(ctx context.Context, in resourcev2.ActionRequest) (sdkaction.Preview, error) {
+	return c.callPreview(ctx, in, nil)
+}
+
+// PreviewActionPrepared is PreviewAction under the observations of ActionPrepared: it
+// uses in.ExpectedDescriptor and the caller's admitted type and catalog revision,
+// without client discovery, so that a preview is one call to the plugin. The
+// negotiation and the pin of ActionPrepared apply, and a plugin that does not state
+// FeatureActionPreview is answered UNSUPPORTED without a call.
+func (c *Client) PreviewActionPrepared(
+	ctx context.Context, in resourcev2.ActionRequest, typ resourcev2.ResourceType,
+) (sdkaction.Preview, error) {
+	return c.callPreview(ctx, in, &typ)
+}
+
+func (c *Client) callPreview(
+	ctx context.Context, in resourcev2.ActionRequest, typ *resourcev2.ResourceType,
+) (sdkaction.Preview, error) {
+	if in.OperationID != "" {
+		return sdkaction.Preview{}, invalid("a dry run carries no operation id")
+	}
+	features, err := c.negotiateFeatures(ctx)
+	if err != nil {
+		return sdkaction.Preview{}, err
+	}
+	if !features.Has(resourcev2.FeatureActionPreview) {
+		return sdkaction.Preview{}, unsupported("action preview unsupported")
+	}
+	p, descriptor, err := c.admitActionInput(ctx, in, typ, false)
+	if err != nil {
+		return sdkaction.Preview{}, err
+	}
+	if descriptor == nil && typ == nil {
+		if descriptor, err = resourcev2.ResolveActionDescriptor(ctx, c, in, false); err != nil {
+			return sdkaction.Preview{}, err
+		}
+	}
+	if descriptor == nil || descriptor.Preview != sdkaction.PreviewDryRun {
+		return sdkaction.Preview{}, unsupported("action does not declare a preview")
+	}
+	p.DryRun = true
+	out, err := c.call(ctx, &resourcepb.Request{Operation: &resourcepb.Request_Action{Action: p}})
+	if err != nil {
+		return sdkaction.Preview{}, err
+	}
+	return decodePreviewResponse(out)
+}
+
+func decodePreviewResponse(out *resourcepb.Response) (sdkaction.Preview, error) {
+	if out.GetPreviewJson() == nil {
+		return sdkaction.Preview{}, invalid("unexpected response result")
+	}
+	return decodePreview(out.GetPreviewJson())
+}
+
+// decodePreview reads the preview_json of a response: one nonempty Preview document
+// within its byte budget. The wire admits it with this function before the response is
+// decoded, and the client reads it with the same.
+func decodePreview(raw []byte) (sdkaction.Preview, error) {
+	if len(raw) == 0 {
+		return sdkaction.Preview{}, invalid("empty action preview")
+	}
+	if len(raw) > sdkaction.MaxPreviewBytes {
+		return sdkaction.Preview{}, limited("action preview exceeds limit")
+	}
+	var preview sdkaction.Preview
+	if err := json.Unmarshal(raw, &preview); err != nil {
+		if errors.Is(err, sdkaction.ErrLimit) {
+			return sdkaction.Preview{}, limited("action preview exceeds limit")
+		}
+		return sdkaction.Preview{}, invalid("invalid action preview")
+	}
+	return preview, nil
 }
 
 // admitActionInput uses discovery only for the cold callers, which pass nil typ.

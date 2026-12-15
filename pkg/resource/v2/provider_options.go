@@ -81,6 +81,11 @@ type Registration[ClientT any] struct {
 	NativeQuery func(context.Context, *ClientT, NativeQueryRequest) (SourcePage, error)
 	Mutate      func(context.Context, *ClientT, MutationRequest) (Record, error)
 	Action      func(context.Context, *ClientT, ActionRequest) (Value, error)
+	// PreviewAction answers a dry run of the actions whose descriptor declares
+	// sdkaction.PreviewDryRun: what Action would change, said without changing it. A
+	// descriptor that declares a preview needs it, and an action that declares none is
+	// never previewed: the SDK never calls Action for a dry run.
+	PreviewAction func(context.Context, *ClientT, ActionRequest) (sdkaction.Preview, error)
 	// StreamAction serves the actions whose descriptor is Streaming. It sends events
 	// on the framework-owned channel and returns, as StreamingActioner describes. A
 	// streaming request to a registration without it is UNSUPPORTED.
@@ -103,9 +108,12 @@ type Registration[ClientT any] struct {
 // finite actions and StreamAction serves streaming actions. Callbacks follow
 // Registration's ownership and concurrency rules.
 type ConnectionActionRegistration[ClientT any] struct {
-	Actions      []sdkaction.Descriptor
-	Action       func(context.Context, *ClientT, ActionRequest) (Value, error)
-	StreamAction func(context.Context, *ClientT, ActionRequest, chan<- sdkaction.Event[Value, ResourceOperationError, ActivityPresentation]) error
+	Actions []sdkaction.Descriptor
+	Action  func(context.Context, *ClientT, ActionRequest) (Value, error)
+	// PreviewAction answers a dry run, as Registration's does. A descriptor in Actions
+	// that declares sdkaction.PreviewDryRun needs it.
+	PreviewAction func(context.Context, *ClientT, ActionRequest) (sdkaction.Preview, error)
+	StreamAction  func(context.Context, *ClientT, ActionRequest, chan<- sdkaction.Event[Value, ResourceOperationError, ActivityPresentation]) error
 }
 
 // PluginActionRegistration binds plugin-scoped actions, whose requests name
@@ -118,9 +126,12 @@ type ConnectionActionRegistration[ClientT any] struct {
 // actions and StreamAction serves streaming actions. Callbacks follow
 // Registration's ownership and concurrency rules.
 type PluginActionRegistration struct {
-	Actions      []sdkaction.Descriptor
-	Action       func(context.Context, ActionRequest) (Value, error)
-	StreamAction func(context.Context, ActionRequest, chan<- sdkaction.Event[Value, ResourceOperationError, ActivityPresentation]) error
+	Actions []sdkaction.Descriptor
+	Action  func(context.Context, ActionRequest) (Value, error)
+	// PreviewAction answers a dry run, as Registration's does. A descriptor in Actions
+	// that declares sdkaction.PreviewDryRun needs it.
+	PreviewAction func(context.Context, ActionRequest) (sdkaction.Preview, error)
+	StreamAction  func(context.Context, ActionRequest, chan<- sdkaction.Event[Value, ResourceOperationError, ActivityPresentation]) error
 }
 
 // Lifecycle owns configured profiles and native client generations. When supplied,

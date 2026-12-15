@@ -33,6 +33,7 @@ Scaffold, lint, and install a declarative theme. No plugin backend or UI code is
 | Report resources affected by a streaming action | [Typed receipts](resource-v2-api.md#affected-resource-receipts) |
 | Negotiate prepared dispatch, cancellation, or receipt delivery | [Action feature negotiation](resource-v2-api.md#action-feature-negotiation) |
 | Configure internal runtime logging | [Internal logging](internal-logging.md) |
+| Offer a dry run that says what an action would change | [Action previews](resource-v2-api.md#action-previews) |
 
 ## Where your code runs
 

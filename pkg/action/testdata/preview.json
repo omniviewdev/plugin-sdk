@@ -1,0 +1,1 @@
+{"changes":[{"path":"/spec/replicas","op":"replace","before":"3","after":"5"},{"path":"/metadata/annotations/example.test~1restartedAt","op":"add","after":"\"2026-12-15T09:30:00Z\""},{"path":"/spec/paused","op":"remove","before":"true"},{"path":"/data","op":"replace"}],"warnings":["Pods are replaced one at a time."],"blockers":[]}

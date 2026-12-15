@@ -119,17 +119,28 @@ func TestSDKActionTraitsAreStatedOnce(t *testing.T) {
 		resourcev2.FeatureActionCatalog, resourcev2.FeatureActionCancellation, resourcev2.FeatureActionReceipts,
 	}
 	own := resourcev2.FeatureSet{Traits: slices.Clone(declared)}
-	stated := serverFeatures(ctx, own)
+	stated := serverFeatures(ctx, own, false)
 	if want := append(slices.Clone(declared), resourcev2.FeaturePreparedActions); !slices.Equal(stated.Traits, want) {
 		t.Fatalf("stated %v, want %v", stated.Traits, want)
 	}
 	if !slices.Equal(own.Traits, declared) {
 		t.Fatalf("the provider's own list was rewritten: %v", own.Traits)
 	}
-	if legacy := serverFeatures(t.Context(), own); !slices.Equal(legacy.Traits, declared[:1]) {
+	if legacy := serverFeatures(t.Context(), own, false); !slices.Equal(legacy.Traits, declared[:1]) {
 		t.Fatalf("stated %v to a host that did not announce extensions, want %v", legacy.Traits, declared[:1])
 	}
-	if again := serverFeatures(ctx, stated); !slices.Equal(again.Traits, stated.Traits) {
+	if again := serverFeatures(ctx, stated, false); !slices.Equal(again.Traits, stated.Traits) {
 		t.Fatalf("stated %v, want %v", again.Traits, stated.Traits)
+	}
+	// A provider that answers a dry run adds the trait once, and never to the provider's own list.
+	previewing := serverFeatures(ctx, own, true)
+	if want := append(slices.Clone(stated.Traits), resourcev2.FeatureActionPreview); !slices.Equal(previewing.Traits, want) {
+		t.Fatalf("stated %v, want %v", previewing.Traits, want)
+	}
+	if again := serverFeatures(ctx, previewing, true); !slices.Equal(again.Traits, previewing.Traits) {
+		t.Fatalf("stated %v, want %v", again.Traits, previewing.Traits)
+	}
+	if !slices.Equal(own.Traits, declared) {
+		t.Fatalf("the provider's own list was rewritten: %v", own.Traits)
 	}
 }

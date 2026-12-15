@@ -78,6 +78,15 @@ const (
 	// A plugin states it and sends affected events only to a host that announces it.
 	// It does not guarantee that a provider reports evidence for any given action.
 	FeatureActionReceipts Feature = "actionReceipts"
+	// FeatureActionPreview is stated by a plugin whose SDK answers a dry run: a request
+	// with dry_run set goes to the provider's PreviewAction, never to its Action, and is
+	// answered with a Preview. A host that reads previews announces it with every call,
+	// and a plugin states it only to a host that announced it, so a host that predates it,
+	// which refuses a trait it does not know and does not start the plugin, is never told.
+	// A host sends dry_run, and offers a preview, only to a plugin that states it, and only
+	// for an action whose descriptor declares preview dryRun: the trait says the plugin can
+	// answer a dry run, and the descriptor says which actions it answers for.
+	FeatureActionPreview Feature = "actionPreview"
 )
 
 // FeatureSet lists ancillary traits available on this provider or transport.
@@ -131,6 +140,7 @@ func ValidateFeatures(f FeatureSet) error {
 			FeatureActionCancellation,
 			FeaturePreparedActions,
 			FeatureActionReceipts,
+			FeatureActionPreview,
 			FeatureConnectionMetadata:
 		default:
 			return NewError("UNSUPPORTED", "unknown ancillary feature")
@@ -144,8 +154,8 @@ func ValidateFeatures(f FeatureSet) error {
 
 // DetectFeatures derives real optional interfaces unless a configurable provider
 // explicitly reports which of its transport traits are installed. A declared
-// SchemaResolver or ScopeValuesWatch trait whose interface the provider does not
-// implement is withdrawn, and the provider's own trait list is never rewritten.
+// SchemaResolver, ScopeValuesWatch or ActionPreview trait whose interface the provider
+// does not implement is withdrawn, and the provider's own trait list is never rewritten.
 func DetectFeatures(ctx context.Context, p Provider) (FeatureSet, error) {
 	if explicit, ok := p.(FeatureNegotiator); ok {
 		f, err := explicit.Features(ctx)
@@ -160,6 +170,9 @@ func DetectFeatures(ctx context.Context, p Provider) (FeatureSet, error) {
 		}
 		if _, installed := p.(ScopeValuesWatcher); !installed {
 			f = withoutTrait(f, FeatureScopeValuesWatch)
+		}
+		if _, installed := p.(ActionPreviewer); !installed {
+			f = withoutTrait(f, FeatureActionPreview)
 		}
 		return f, nil
 	}

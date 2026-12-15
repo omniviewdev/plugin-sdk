@@ -555,6 +555,22 @@ type Actioner interface {
 	Action(context.Context, ActionRequest) (Value, error)
 }
 
+// ActionPreviewer answers a dry run of a finite action: what running it would change,
+// said without changing it. It is optional and independent of Actioner, and it is the
+// only way a dry run reaches a provider: the SDK never calls Action for one, so a
+// plugin that does not honour a dry run cannot be made to write by one. A request names
+// the action as a run does, and PreviewAction is called only for an action whose
+// descriptor declares sdkaction.PreviewDryRun, under the same admission as a run.
+//
+// An implementation changes nothing, not even to take a lock another run would wait
+// for, and is declared only when the backend honours a dry run: a backend that ignores
+// one would perform the change. It returns what stops the run as Blockers of the
+// Preview, not as an error, and an error only when it cannot say. Calls may run
+// concurrently; honor cancellation and keep error text public-safe, as for Actioner.
+type ActionPreviewer interface {
+	PreviewAction(context.Context, ActionRequest) (sdkaction.Preview, error)
+}
+
 // ConnectionLifecycle is independent of finite operations and best-effort
 // updates. Strong source continuity remains owned by the P05 SourceSession.
 // Configured profiles and started native clients are distinct: discovery and

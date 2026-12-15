@@ -130,6 +130,9 @@ func validateToolLane(descriptor *sdkaction.Descriptor) error {
 	if descriptor.Streaming || descriptor.Effect == sdkaction.EffectOpenUI {
 		return errors.New("tools must be unary executable actions")
 	}
+	if descriptor.Preview != "" {
+		return errors.New("tools have no preview")
+	}
 	if descriptor.ParamsSchema == nil {
 		return errors.New("tool parameters require an explicit schema")
 	}

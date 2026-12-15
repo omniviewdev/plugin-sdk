@@ -9,6 +9,7 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/omniviewdev/plugin-sdk/internal/actionoutcome"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
@@ -159,7 +160,7 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 		withoutHistoryDeclarations(out)
 	}
 	if err = responseError(out, nil); err != nil {
-		if r.GetAction() != nil {
+		if r.GetAction() != nil && !r.GetAction().GetDryRun() {
 			err = invalidActionResponse(err)
 		}
 		return nil, rpcError(err)
@@ -222,7 +223,8 @@ func (s *server) dispatchFeatures(ctx context.Context) (*resourcepb.Response, er
 	if err != nil {
 		return nil, err
 	}
-	features = serverFeatures(ctx, features)
+	_, previews := s.impl.(resourcev2.ActionPreviewer)
+	features = serverFeatures(ctx, features, previews)
 	p := &resourcepb.FeatureSet{Traits: make([]string, len(features.Traits))}
 	for i, trait := range features.Traits {
 		p.Traits[i] = string(trait)
@@ -346,7 +348,64 @@ func (s *server) dispatchMutate(ctx context.Context, op *resourcepb.Request_Muta
 		provider.Mutate, encodeRecordResponse)
 }
 
+// dispatchActionPreview answers a dry run. It is the one path a dry run takes: it calls
+// the provider's PreviewAction and never its Action, whatever else the provider
+// implements, and it answers only a host that announced actionPreview, for an action
+// whose pinned descriptor declares a preview. A preview changes nothing, so no error
+// of it is an unknown outcome.
+func (s *server) dispatchActionPreview(ctx context.Context, op *resourcepb.Request_Action) (*resourcepb.Response, error) {
+	if !announcesActionPreview(ctx) {
+		return nil, unsupported("action preview unsupported")
+	}
+	provider, ok := s.impl.(resourcev2.ActionPreviewer)
+	if !ok {
+		return nil, unsupported("PreviewAction unsupported")
+	}
+	if op.Action.GetOperationId() != "" {
+		return nil, invalid("a dry run carries no operation id")
+	}
+	in, err := resourcev2.FromProtoActionRequest(op.Action)
+	if err != nil {
+		return nil, err
+	}
+	admit := in
+	admit.ExpectedDescriptor = nil // The resolver below checks the actual pin against both declarations.
+	if _, err = resourcev2.AdmitOperation(ctx, s.impl, admit); err != nil {
+		return nil, err
+	}
+	descriptor, err := resourcev2.ResolveAdvertisedActionDescriptor(ctx, s.impl, in, false)
+	if err != nil {
+		return nil, err
+	}
+	if descriptor == nil || descriptor.Preview != sdkaction.PreviewDryRun {
+		return nil, unsupported("action does not declare a preview")
+	}
+	run, err := s.operations.start(ctx, "", descriptor)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = run.end() }() // Releases the deadline when the provider panics.
+	preview, err := provider.PreviewAction(run.ctx, in)
+	if cause := run.end(); err != nil {
+		return nil, finiteActionFailure(cause, err)
+	}
+	if err = resourcev2.ValidateActionPreview(preview); err != nil {
+		return nil, err
+	}
+	if err = s.checkActionRoute(ctx, op.Action.GetRoute()); err != nil {
+		return nil, err
+	}
+	raw, err := preview.MarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	return &resourcepb.Response{Result: &resourcepb.Response_PreviewJson{PreviewJson: raw}}, nil
+}
+
 func (s *server) dispatchAction(ctx context.Context, op *resourcepb.Request_Action) (*resourcepb.Response, error) {
+	if op.Action.GetDryRun() {
+		return s.dispatchActionPreview(ctx, op)
+	}
 	provider, ok := s.impl.(resourcev2.Actioner)
 	if !ok {
 		return nil, unsupported("Action unsupported")

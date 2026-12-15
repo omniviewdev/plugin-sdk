@@ -63,6 +63,7 @@ func TestNewManagerRejectsInvalidTools(t *testing.T) {
 		{"unconfirmed destruction", func(tool *Tool) { tool.Effect = sdkaction.EffectDestructive }},
 		{"local UI", func(tool *Tool) { tool.Effect = sdkaction.EffectOpenUI }},
 		{"streaming", func(tool *Tool) { tool.Streaming = true }},
+		{"preview", func(tool *Tool) { tool.Effect, tool.Preview = sdkaction.EffectWrite, sdkaction.PreviewDryRun }},
 		{"no parameter declaration", func(tool *Tool) { tool.ParamsSchema = nil }},
 		{"unsupported output type", func(tool *Tool) {
 			tool.OutputSchema = sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{"x": {Type: "null"}}}.Ptr()

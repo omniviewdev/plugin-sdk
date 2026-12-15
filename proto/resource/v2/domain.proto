@@ -331,6 +331,12 @@ message ActionInput {
   // operation_id names this run for CancelAction: empty, or 1 to 64 of
   // [A-Za-z0-9._-]. A host sends it only to a plugin that states actionCancellation.
   string operation_id = 7;
+  // dry_run asks for a preview of the action instead of its run. The plugin answers with
+  // the preview_json of the response, and the provider's Action is never called. A host
+  // sends it only to a plugin that states actionPreview, on the finite lane, for an
+  // action whose descriptor declares preview dryRun, and with no operation_id. A plugin
+  // built before it refuses the field as unknown, and the stream lane refuses it.
+  bool dry_run = 8;
 }
 
 // Every call negotiates resource wire version independently of utility transports.
@@ -342,7 +348,7 @@ message FeatureSet {
 }
 
 // Call response correspondence: catalog -> catalog; get/mutate -> record;
-// enumerate/native_query -> page; action -> value; connection -> connection;
+// enumerate/native_query -> page; action -> value, and a dry run -> preview_json; connection -> connection;
 // features -> features. Connection load/get/stop use connection_json;
 // state/start/check use status_json.
 message Request {
@@ -381,6 +387,9 @@ message Response {
     Value value = 5;
     ConnectionOutput connection = 6;
     FeatureSet features = 7;
+    // preview_json is the answer to a dry run: one nonempty Preview JSON document of at
+    // most 32 KiB. It is present only in the response to an action with dry_run set.
+    bytes preview_json = 8;
   }
 }
 
