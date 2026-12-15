@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -20,6 +21,9 @@ type traceFailureProvider struct {
 	streamProvider
 	ready      bool
 	eventError bool
+	// hold keeps the producer running after its error event, as the host that has read the
+	// terminal event stops reading and cancels the stream.
+	hold bool
 }
 
 func (p *traceFailureProvider) StreamAction(ctx context.Context, _ resourcev2.ActionRequest, out chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
@@ -33,6 +37,10 @@ func (p *traceFailureProvider) StreamAction(ctx context.Context, _ resourcev2.Ac
 	if p.eventError {
 		select {
 		case out <- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{Type: "error", Error: &resourcev2.ResourceOperationError{Code: "UNAVAILABLE", Message: "event-secret-message"}}:
+			if p.hold {
+				<-ctx.Done()
+				return ctx.Err()
+			}
 			return nil
 		case <-ctx.Done():
 			return ctx.Err()
@@ -45,24 +53,45 @@ func (*traceFailureProvider) ClassifyError(error) error {
 	return resourcev2.NewError("UNAVAILABLE", "classified-secret-message")
 }
 
+// spanEndWaiter closes a channel when a span of the given name ends. The server's span ends when
+// its handler returns, which can be after the client has seen the end of the stream, so a test
+// that reads a server span has to wait for that end. The product cannot guarantee the order: the
+// client and the server may be in different processes.
+type spanEndWaiter struct {
+	name string
+	done chan struct{}
+	once sync.Once
+}
+
+func (*spanEndWaiter) OnStart(context.Context, sdktrace.ReadWriteSpan) {}
+func (w *spanEndWaiter) OnEnd(s sdktrace.ReadOnlySpan) {
+	if s.Name() == w.name {
+		w.once.Do(func() { close(w.done) })
+	}
+}
+func (*spanEndWaiter) Shutdown(context.Context) error   { return nil }
+func (*spanEndWaiter) ForceFlush(context.Context) error { return nil }
+
 func TestActionStreamTracePropagationAndRedaction(t *testing.T) {
 	for _, tc := range []struct {
-		name, stage       string
-		ready, eventError bool
+		name, stage             string
+		ready, eventError, hold bool
 	}{
-		{"before readiness", "pre_ready", false, false},
-		{"after readiness", "post_ready", true, false},
-		{"error event", "post_ready", true, true},
+		{"before readiness", "pre_ready", false, false, false},
+		{"after readiness", "post_ready", true, false, false},
+		{"error event", "post_ready", true, true, false},
+		{"error event while the producer runs", "post_ready", true, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			recorder := tracetest.NewSpanRecorder()
-			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+			serverEnded := &spanEndWaiter{name: "resource.action.stream.server", done: make(chan struct{})}
+			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder), sdktrace.WithSpanProcessor(serverEnded))
 			previous := otel.GetTracerProvider()
 			otel.SetTracerProvider(provider)
 			t.Cleanup(func() { otel.SetTracerProvider(previous); _ = provider.Shutdown(context.Background()) })
 
 			s := grpc.NewServer()
-			RegisterServer(s, &traceFailureProvider{ready: tc.ready, eventError: tc.eventError})
+			RegisterServer(s, &traceFailureProvider{ready: tc.ready, eventError: tc.eventError, hold: tc.hold})
 			client := NewClient(pipe(t, s))
 			request := actionInput()
 			request.Input.Map["secret"] = resourcev2.Value{Kind: "string", String: "input-secret-value"}
@@ -85,6 +114,11 @@ func TestActionStreamTracePropagationAndRedaction(t *testing.T) {
 				}
 			} else if resourcev2.ErrorCode(err) != "UNAVAILABLE" {
 				t.Fatalf("error classification: %v", err)
+			}
+			select {
+			case <-serverEnded.done:
+			case <-t.Context().Done():
+				t.Fatal("the server span did not end")
 			}
 			var clientSpan, serverSpan sdktrace.ReadOnlySpan
 			for _, span := range recorder.Ended() {

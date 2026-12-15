@@ -9,6 +9,8 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
+	grpcodes "google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/omniviewdev/plugin-sdk/internal/actionoutcome"
 	"github.com/omniviewdev/plugin-sdk/internal/obs"
@@ -159,7 +161,7 @@ func streamActionHandler(srv any, stream grpc.ServerStream) (result error) {
 		a.cause = op.end()
 		done <- producerErr
 	}()
-	return relayAncillaryEvents(
+	err = relayAncillaryEvents(
 		ctx, cancel, events, done,
 		func(v sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
 			return a.send(ctx, v)
@@ -167,6 +169,15 @@ func streamActionHandler(srv any, stream grpc.ServerStream) (result error) {
 		func(err error) error { return a.finish(ctx, err) },
 		"action",
 	)
+	// The host stops reading at the terminal event and cancels the stream, so the relay can
+	// see the cancellation before it sees the producer return. The outcome has been delivered:
+	// the call has not failed, and the span must not say it did.
+	if a.terminal && base.Err() != nil {
+		if code := status.Code(err); code == grpcodes.Canceled || code == grpcodes.DeadlineExceeded {
+			return nil
+		}
+	}
+	return err
 }
 
 // actionRelay is one StreamAction call as the server relays it to the host. Its
