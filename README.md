@@ -472,10 +472,11 @@ with `GOWORK=off GOFLAGS= GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.or
 Consumers must pin the new version, update `go.sum`, and pass their own checks
 without a local SDK replacement before their releases are published.
 
-### v0.45.0 one relationship vocabulary
+### v0.45.0 one relationship vocabulary, one severity scale, signal units
 
-`v0.45.0` closes the vocabulary of relationships between resources and moves the resource RPC wire from `4` to `5`.
-The change is a break: every plugin must be rebuilt on `v0.45.0`, and the host moves with them. See
+`v0.45.0` closes the vocabulary of relationships between resources and moves the resource RPC wire from `4` to `5`. It
+also adds the severity scale and the registry of signal units, and lets a `Subject` name a connection alone. The
+relationship change is a break: every plugin must be rebuilt on `v0.45.0`, and the host moves with them. See
 [Migrating plugin authoring](docs/plugins/MIGRATING.md) and [Relationships](docs/resource-v2-api.md#relationships).
 
 A relationship (`resourcev2.RelationshipType`) is one of the core types `owns`, `runs_on`, `uses`, `exposes`,
@@ -502,7 +503,22 @@ A host and a plugin built on different resource wires refuse each other's first 
 `unsupported resource wire version; coordinated SDK cohort required`. Go API changes which stop code from compiling:
 `LinkRelationController`, `LinkRelationMember` and `MaxLinkRelationBytes` are removed, and `RelationshipExtractor.Method`
 is an `ExtractorMethod` (a constant still assigns; a `string` variable needs a conversion). A switch over
-`EdgeDirection` or `RelationshipType` that the `exhaustive` linter checks needs the new cases.
+`EdgeDirection` or `RelationshipType` that the `exhaustive` linter checks needs the new cases. `Subject.Reference` is a
+pointer, below.
+
+`pkg/severity` is the one scale for logs, events and findings: `Trace`, `Debug`, `Info`, `Warning`, `Error` and `Fatal`.
+`Severity.Rank` gives a step its place, 1 for `Trace` up to 6 for `Fatal`, the numbers of logs v2's `LogLevel`, and
+`Severity.Valid` tells a step from other text. The zero value means unknown and is not a step. `pkg/signals/unit` is the
+one registry of the units that a signal's values are in: `none`, `cores`, `bytes`, `seconds`, `count`, `ratio`,
+`percent`, and the rates `bytes_per_second` and `count_per_second`, each with its dimension. Values are always in the
+base unit, and the registry parses no native text. Both packages are new and break nothing.
+
+`resourcev2.Subject.Reference` is a `*ResourceReference`. A nil reference is the connection-wide subject: it names the
+connection its `Route` selects and no resource, has no address and so no `AddressKey`, and carries no `Part`.
+`Subject.IsConnectionWide` reports it, and `ValidateSubject` checks a `Subject` whole, bounding the opaque text of a
+`Part` by `MaxPartTextBytes` (256 bytes). The pointer is a Go API break with no known caller: code that reads
+`subject.Reference.Address` must handle nil, and a literal takes the address of its reference. The JSON of a `Subject`
+with a reference is unchanged, and a nil reference is omitted. See [Subject](docs/resource-v2-api.md#route-qualified-admission).
 
 ### v0.43.0 credential revocation handle
 
