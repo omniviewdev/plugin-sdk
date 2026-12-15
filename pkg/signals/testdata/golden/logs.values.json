@@ -1,0 +1,34 @@
+{
+  "kind": "logs",
+  "version": [1,0],
+  "status": "ok",
+  "source": {"pluginId":"kubernetes","connectionId":"prod","providerId":"metrics","datasourceUid":"ds-1","datasourceKind":"prometheus"},
+  "truncated": ["utf8"],
+  "subjects": [
+    {"n":0,"pluginId":"kubernetes","connection":"prod","address":"core/v1/Pod/api-1","addressKey":"[\"omniview.address.v1\",\"kubernetes\",\"auth-1\",\"core/v1/Pod\",[[\"namespace\",\"default\"]],\"api-1\"]"}
+  ],
+  "sources": [
+    {"n":0,"id":"api-1/main","subject":0,"labels":[["container","main"]],"timesAreSource":true},
+    {"n":1,"id":"api-1/sidecar","subject":0,"timesAreSource":false}
+  ],
+  "fields": [
+    {"name":"time","type":"time"},
+    {"name":"body","type":"string"},
+    {"name":"severity","type":"enum"},
+    {"name":"source","type":"source"},
+    {"name":"origin","type":"enum"},
+    {"name":"replay","type":"bool"}
+  ],
+  "rows": [
+    [1795000000000000,"GET /api/v1/pods 200","info",0,"current",false],
+    [1795000000001000,"said \"hi\" \\ back\nand\ttabbed","warning",1,"current",false],
+    [0,"...continued from the line before",null,0,"current",false],
+    [1795000000002000,"a line from before","debug",0,"current",true],
+    [1795000000003000,"restarted: back-off",null,1,"system",false],
+    [1795000000004000,"ok��! �",null,0,"current",false],
+    [1795000000005000,"<b>&</b> \u2028 café 😀","info",0,"current",false],
+    [1795000000003500,"last words","error",1,"previous",false],
+    [1795000000006000,"","fatal",0,"current",false],
+    [1795000000007000,"\u0001\u001f","trace",0,"current",false]
+  ]
+}

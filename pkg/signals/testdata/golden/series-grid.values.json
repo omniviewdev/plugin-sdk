@@ -1,0 +1,30 @@
+{
+  "kind": "series",
+  "version": [1,0],
+  "status": "ok",
+  "identityScope": "incarnation",
+  "source": {"pluginId":"kubernetes","connectionId":"prod","providerId":"metrics","datasourceUid":"ds-1","datasourceKind":"prometheus"},
+  "window": {"from":1795000000000000,"to":1795000165000000,"step":15000000},
+  "observedAt": 1795000165000000,
+  "subjects": [
+    {"n":0,"pluginId":"kubernetes","connection":"prod","address":"core/v1/Pod/api-7d9c8b5f5-x1","part":"container/main","addressKey":"[\"omniview.address.v1\",\"kubernetes\",\"auth-1\",\"core/v1/Pod\",[[\"namespace\",\"default\"]],\"api-7d9c8b5f5-x1\"]"}
+  ],
+  "fields": [
+    {"name":"time","type":"time"},
+    {"name":"cpu_usage","display":"CPU usage","type":"number","unit":"cores","labels":[["pod","api-7d9c8b5f5-x1"],["container","main"]]}
+  ],
+  "rows": [
+    [1795000000000000,0.25],
+    [1795000015000000,0.2525706940874036],
+    [1795000030000000,0.2551413881748072],
+    [1795000045000000,null],
+    [1795000060000000,null],
+    [1795000075000000,0.262853470437018],
+    [1795000090000000,0.2654241645244216],
+    [1795000105000000,0.2679948586118252],
+    [1795000120000000,0.2705655526992288],
+    [1795000135000000,null],
+    [1795000150000000,0.27570694087403597],
+    [1795000165000000,0.2782776349614396]
+  ]
+}

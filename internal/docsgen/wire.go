@@ -14,6 +14,7 @@ import (
 	credentialprotocol "github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/exec"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostconnections"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
@@ -48,6 +49,7 @@ type WireRow struct {
 // WireRows reads every value from the Go constant that holds it.
 func WireRows() []WireRow {
 	handshake := (&config.PluginMeta{ID: "plugin-id"}).GenerateHandshakeConfig()
+	frame := signals.CurrentVersion()
 	return []WireRow{
 		row("Resource RPC", number(resourcev2.WireVersion), "resourcev2.WireVersion", "pkg/resource/v2"),
 		row("Custom tools contract", number(tools.ContractVersion), "tools.ContractVersion", "pkg/v1/tools"),
@@ -62,6 +64,8 @@ func WireRows() []WireRow {
 		row("Finite-resource metrics", number(metric.FiniteWireVersion), "metric.FiniteWireVersion", "pkg/v1/metric"),
 		row("Credential transport", number(credentialprotocol.Version), "protocol.Version", "pkg/credential/protocol"),
 		row("Activity reporting", number(activity.Version), "activity.Version", "pkg/activity"),
+		row("Signal frame (`"+signals.ContractName+"`, type version major.minor)",
+			strconv.Itoa(frame.Major)+"."+strconv.Itoa(frame.Minor), "signals.CurrentVersion", "pkg/signals"),
 		row("gRPC metadata header `"+rpcmeta.ProtocolVersionKey+"`", rpcmeta.ProtocolVersion,
 			"rpcmeta.ProtocolVersion", "internal/rpcmeta"),
 		row("go-plugin process protocol", number(sdk.CurrentProtocolVersion), "sdk.CurrentProtocolVersion", "pkg/sdk"),

@@ -584,6 +584,11 @@ func TestEveryRuleHasARow(t *testing.T) {
 		covered[tc.rule] = true
 	}
 	for _, rule := range signals.Rules() {
+		if rule == signals.RuleWire {
+			// Only the decoders of the wire refuse by it, and Validate never does: codec_json_test.go and
+			// codec_proto_test.go have a row for each way that a decoder refuses a document or a message.
+			continue
+		}
 		require.True(t, covered[rule], "no frame in the tables breaks the rule %s", rule)
 	}
 }

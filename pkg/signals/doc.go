@@ -57,4 +57,29 @@
 // A series with a connection-wide subject is checked with no allocation, whatever its length, and a resource that is a
 // subject costs the computation of its address key once. The check of a numeric frame and of an events frame makes one
 // table, for the most rows there can be.
+//
+// # The wire
+//
+// A frame has two wire forms, which carry the same things in the same shape. Between a plugin and the host it is a
+// protobuf message of package proto/v1/signals (omniview.sdk.signals.v1), which holds messages only: Frame.ToProto
+// writes it and FromProto reads it. A column travels as the frame holds it, and ToProto and FromProto share the
+// slices of the numbers, the ints, the blobs, the offsets, the bit sets and the refs and copy none of them. Two
+// columns are converted and made once, whatever the rows: the times of a field that is not on a grid, which travel as
+// steps from the time before them, and the codes of an enum field, which are uint32 on the wire and uint16 in a frame.
+// A series on a grid has no time column, only its start and its step. From the host to a window it is columnar JSON
+// that Frame.AppendJSON writes and FromJSON reads, which json.go describes, and in which a log line costs the bytes
+// that it has.
+//
+// Both decoders read data from another process. They check every count, length and offset against the caps of
+// limits.go before they allocate for it, so that a message that says that it has 2^31 rows costs nothing, they check
+// that every column has as many values as the frame has rows, and they refuse with an *Error, whose rule is RuleWire
+// for a message or a document that is not a frame at all. Neither runs Validate, because a stream frame is checked
+// with the tables of its session, which a decoder does not have: the host decodes and then calls Validate, and a frame
+// that Validate accepts goes to either wire and comes back the same. A word that a newer version adds is kept as no
+// word, and an enum code as it came, so that Validate refuses the frame and nothing reads it as a known value.
+//
+// The files in testdata/golden are three for each of the frames that the tests write: a frame of each kind, an empty
+// frame of each kind, a read that holds no data for each status that says so, a truncated frame and a stream frame.
+// <name>.pb is the deterministic message, <name>.json is the window JSON, and <name>.values.json is a plain listing of
+// what a window shows, which a reader in another language compares what it decoded with.
 package signals

@@ -1,0 +1,8 @@
+{
+  "kind": "numeric",
+  "version": [1,0],
+  "status": "unsupported",
+  "message": "this signal is not supported by the source",
+  "fields": [],
+  "rows": []
+}

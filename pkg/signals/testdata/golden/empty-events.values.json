@@ -1,0 +1,18 @@
+{
+  "kind": "events",
+  "version": [1,0],
+  "status": "ok",
+  "source": {"pluginId":"kubernetes","connectionId":"prod","providerId":"metrics","datasourceUid":"ds-1","datasourceKind":"prometheus"},
+  "fields": [
+    {"name":"time","type":"time"},
+    {"name":"last","type":"time"},
+    {"name":"severity","type":"enum"},
+    {"name":"reason","type":"string"},
+    {"name":"message","type":"string"},
+    {"name":"subject","type":"subject"},
+    {"name":"count","type":"int","unit":"count"},
+    {"name":"id","type":"string"},
+    {"name":"origin","type":"string"}
+  ],
+  "rows": []
+}

@@ -1,0 +1,1 @@
+{"k":"series","v":[1,0],"r":3,"f":[{"n":"time","t":"time","d":[1795000000000000,15000000,15000000]},{"n":"requests","t":"number","u":"count_per_second","v":[1.5,2.25,3]}],"m":{"status":"ok","subjects":[{"n":0,"pluginId":"kubernetes","route":{"connection":"prod"}}],"truncated":{"truncated":true,"causes":["rows","bytes","budget","utf8","clockSkew"]}}}

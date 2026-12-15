@@ -1,0 +1,8 @@
+{
+  "kind": "logs",
+  "version": [1,0],
+  "status": "denied",
+  "message": "access to the source was denied",
+  "fields": [],
+  "rows": []
+}

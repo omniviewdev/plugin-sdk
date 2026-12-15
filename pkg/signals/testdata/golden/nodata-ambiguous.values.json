@@ -1,0 +1,8 @@
+{
+  "kind": "numeric",
+  "version": [1,0],
+  "status": "ambiguous",
+  "message": "two series match the subject",
+  "fields": [],
+  "rows": []
+}

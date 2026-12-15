@@ -1,0 +1,25 @@
+{
+  "kind": "series",
+  "version": [1,0],
+  "status": "ok",
+  "identityScope": "name",
+  "window": {"from":1794999985000000,"to":1795000138014000},
+  "subjects": [
+    {"n":0,"pluginId":"kubernetes","connection":"prod","address":"core/v1/Pod/api-1","addressKey":"[\"omniview.address.v1\",\"kubernetes\",\"auth-1\",\"core/v1/Pod\",[[\"namespace\",\"default\"]],\"api-1\"]"}
+  ],
+  "fields": [
+    {"name":"time","type":"time"},
+    {"name":"latency","type":"number","unit":"seconds"}
+  ],
+  "rows": [
+    [1795000000000000,0.25],
+    [1795000015000000,0.2525706940874036],
+    [1795000030137000,0.2551413881748072],
+    [1795000045411000,0.2577120822622108],
+    [1795000060822000,null],
+    [1795000076370000,0.262853470437018],
+    [1795000092055000,0.2654241645244216],
+    [1795000107877000,0.2679948586118252],
+    [1795000122877000,0.2705655526992288]
+  ]
+}

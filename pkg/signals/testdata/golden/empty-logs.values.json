@@ -1,0 +1,15 @@
+{
+  "kind": "logs",
+  "version": [1,0],
+  "status": "ok",
+  "source": {"pluginId":"kubernetes","connectionId":"prod","providerId":"metrics","datasourceUid":"ds-1","datasourceKind":"prometheus"},
+  "fields": [
+    {"name":"time","type":"time"},
+    {"name":"body","type":"string"},
+    {"name":"severity","type":"enum"},
+    {"name":"source","type":"source"},
+    {"name":"origin","type":"enum"},
+    {"name":"replay","type":"bool"}
+  ],
+  "rows": []
+}

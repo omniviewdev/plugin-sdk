@@ -1,0 +1,1 @@
+{"k":"numeric","v":[1,0],"r":0,"f":[{"n":"subject","t":"subject","v":[]},{"n":"cpu_usage","t":"number","u":"cores","v":[]},{"n":"status","t":"enum","v":[]},{"n":"observedAt","t":"time","d":[]}],"m":{"status":"ok","source":{"pluginId":"kubernetes","connectionId":"prod","providerId":"metrics","datasourceUid":"ds-1","datasourceKind":"prometheus"}}}
