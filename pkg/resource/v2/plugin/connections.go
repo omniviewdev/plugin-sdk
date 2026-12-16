@@ -40,7 +40,7 @@ func (s *server) connection(ctx context.Context, in *resourcepb.ConnectionInput)
 	if err != nil {
 		return nil, err
 	}
-	return encodeConnectionResult(in, value, isStatus)
+	return encodeConnectionResult(ctx, in, value, isStatus)
 }
 
 func invokeConnection(
@@ -83,7 +83,10 @@ func invokeConnection(
 	}
 }
 
+// encodeConnectionResult encodes a connection, a list of connections or the status of one. The keys of a connection
+// are checked whoever asked, and sent only to a caller that announced FeatureConnectionKeys.
 func encodeConnectionResult(
+	ctx context.Context,
 	in *resourcepb.ConnectionInput,
 	value any,
 	isStatus bool,
@@ -93,6 +96,9 @@ func encodeConnectionResult(
 	}
 	if err := resourcev2.ValidateMetadata(value); err != nil {
 		return nil, err
+	}
+	if !announcesConnectionKeys(ctx) {
+		value = withoutConnectionKeys(value)
 	}
 	data, err := json.Marshal(value)
 	if err != nil {

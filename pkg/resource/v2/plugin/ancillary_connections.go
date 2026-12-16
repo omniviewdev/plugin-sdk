@@ -40,7 +40,7 @@ func (s *ancillaryServer) nativeConnectionSnapshot(ctx context.Context) (*resour
 	if err != nil {
 		return nil, err
 	}
-	return presentationJSON(connections)
+	return presentationJSON(connectionsFor(ctx, connections))
 }
 
 func (s *ancillaryServer) applyOverlay(
@@ -86,7 +86,7 @@ func (s *ancillaryServer) listConfiguredConnections(ctx context.Context) (*resou
 	if err != nil {
 		return nil, err
 	}
-	return presentationJSON(v)
+	return presentationJSON(connectionsFor(ctx, v))
 }
 
 func (s *ancillaryServer) updateConfiguredConnection(
@@ -108,7 +108,7 @@ func (s *ancillaryServer) updateConfiguredConnection(
 	if err != nil {
 		return nil, err
 	}
-	return presentationJSON(v)
+	return presentationJSON(connectionFor(ctx, v))
 }
 
 func (s *ancillaryServer) deleteConfiguredConnection(

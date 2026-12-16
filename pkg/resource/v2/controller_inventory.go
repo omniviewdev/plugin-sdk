@@ -242,7 +242,9 @@ func (c *Controller[T]) applyInventory(
 }
 
 // inheritOverlayCredentials runs under mu and never changes desired overrides.
-// Only unchanged public configuration may inherit source-owned credentials.
+// Only unchanged public configuration may inherit source-owned credentials, and
+// with them the keys the source read from that configuration (Connection.Keys):
+// a host's override carries none, so a display edit would otherwise erase them.
 func (c *Controller[T]) inheritOverlayCredentials(effective, native, overrides map[string]types.Connection) {
 	for id := range overrides {
 		override := overrides[id]
@@ -269,6 +271,7 @@ func inheritConnectionCredentials(
 		return override, false
 	}
 	override.SetSensitiveData(connection.GetSensitiveData())
+	override.Keys = connection.Keys
 	return override, SameConnectionClientConfig(override, connection)
 }
 

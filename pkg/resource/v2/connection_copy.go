@@ -2,6 +2,7 @@ package resourcev2
 
 import (
 	"reflect"
+	"slices"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -40,6 +41,7 @@ func cloneConnection(connection types.Connection) types.Connection {
 	connection.Labels = copyMetadata(&copier, connection.Labels)
 	connection.SetSensitiveData(copyMetadata(&copier, connection.GetSensitiveData()))
 	connection.Lifecycle = copyMetadata(&copier, connection.Lifecycle)
+	connection.Keys = slices.Clone(connection.Keys)
 	// Client is a legacy shared-utility runtime handle, not configuration. Keep
 	// opaque native handles intact, but own JSON containers stored in this field.
 	if value := reflect.ValueOf(connection.Client); value.IsValid() {

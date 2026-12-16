@@ -149,6 +149,16 @@ Neither helper starts a connection, probes health, selects a default, or authori
 
 Unknown profile IDs return `NOT_FOUND`. Lifecycle methods are unsupported when no lifecycle is configured.
 
+## Declare what a connection reaches
+
+A profile may list the keys that identify what it reaches, read from your own configuration without a call to the target: the origin and the certificate authority of a cluster's API server, the account of a cloud profile. A host that keeps history uses them to see that two things are one, such as a connection and the cluster it reaches, or two profiles of one account. Set `types.Connection.Keys` (or `ConnectionOpts.Keys`) where `LoadConnections` builds the profile. The keys are known while the connection is closed; the keys your catalog declares in `Catalog.ConnectionKeys` come in addition once it is connected.
+
+- Use core kinds only (`link.Core`), at most `link.MaxConnectionKeys`, each with a value its kind accepts and no two alike. `link.ValidateConnectionKeys` says which, and a list that holds a key it refuses is refused as a whole.
+- Write a certificate authority with `link.SPKIDigests` and no other hash: it gives the `x509.spki` value of each certificate of a PEM bundle. The authority alone links nothing; with the origin of the API server (`http.origin`) it links a connection and the cluster it reaches (`link.PairRules`). A profile that skips the verification of TLS states no authority and lists none.
+- A key is not a credential. List an origin, the hash of a public key, an account number; never a token, and never a URL with a user in it (`http.origin` refuses it).
+- The keys are yours, not the host's. A host that overrides a profile and leaves its client configuration unchanged keeps the keys of the native profile; one that changes the configuration has none.
+- The SDK sends `keys` only to a host that announced `FeatureConnectionKeys`; a host that predates it is sent the same profiles without them, so a plugin may list keys for every host.
+
 ## Publish connection/server facts
 
 Set `Config.ConnectionMetadata` to negotiate the optional `connectionMetadata` trait. The callback receives the configured profile and an already-started, lease-bound client. It must return public server/service observations, not modify `Connection.Data` or return resource inventory.
@@ -257,7 +267,7 @@ See [full lock and ownership rules](resource-v2-contracts.md#concurrency-and-own
 | Upsert | Manual profile or override; native refresh cannot erase it |
 | Disabled ID | Tombstone; native refresh cannot resurrect it |
 | Empty overlay | Restore native configuration |
-| Display-only edit | Preserve active client generation |
+| Display-only edit | Preserve active client generation and the native profile's keys |
 | ID, UID, public data, or private client-config change | Retire affected generation before publishing effective inventory |
 
 Inventory changes stage affected routes, block new starts, cancel/drain old generations, then publish effective inventory together. Failed teardown or canceled application keeps previous desired inventory, but already retired clients stay retired.

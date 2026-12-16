@@ -25,7 +25,11 @@ const v037Announces = "scopeValuesWatch,derivedFacts,environmentIdentity,history
 
 // thisSDKAnnounces is what Client announces on every call: every extension trait
 // this SDK's host side understands.
-const thisSDKAnnounces = v037Announces + ",preparedActions,actionReceipts,actionPreview,linkKeys"
+const thisSDKAnnounces = v046Announces + ",connectionKeys"
+
+// v046Announces is what the client of SDK v0.46.1, the last release before the keys of a connection, announces on
+// every call.
+const v046Announces = beforeLinkKeysAnnounces + ",linkKeys"
 
 // v045Announces is what the client of SDK v0.45.0, the last release before the dry-run preview and link keys,
 // announces on every call.

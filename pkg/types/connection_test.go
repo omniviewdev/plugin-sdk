@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/link"
 )
 
 func TestNewConnection_Defaults(t *testing.T) {
@@ -95,4 +97,15 @@ func TestNewConnection_NilTriggersAndEmptyRetry(t *testing.T) {
 	require.NotNil(t, conn.Lifecycle.AutoConnect)
 	require.Nil(t, conn.Lifecycle.AutoConnect.Triggers)
 	require.Equal(t, ConnectionAutoConnectRetryNone, conn.Lifecycle.AutoConnect.Retry)
+}
+
+func TestNewConnection_KeepsItsKeys(t *testing.T) {
+	keys := []link.ConnectionKey{{Kind: link.KindAWSAccount, Value: "123456789012"}}
+	conn, err := NewConnection(ConnectionOpts{ID: "conn-1", Keys: keys})
+	require.NoError(t, err)
+	require.Equal(t, keys, conn.Keys)
+
+	conn, err = NewConnection(ConnectionOpts{ID: "conn-2"})
+	require.NoError(t, err)
+	require.Nil(t, conn.Keys)
 }
