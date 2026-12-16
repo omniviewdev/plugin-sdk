@@ -37,8 +37,13 @@ func linkedCatalog() resourcev2.Catalog {
 			linkedType("widgets",
 				link.KeyField{
 					Kind: link.KindAWSVPCID, Path: `metadata.annotations.example\.com/groups`, Split: ",", Relationship: "uses",
+					When: &link.KeyCondition{Path: "spec.type", Values: []string{"LoadBalancer", "NodePort"}},
 				},
-				link.KeyField{Kind: "acme.serial", Path: "status.serial"},
+				link.KeyField{
+					Kind: "acme.serial", Path: "status.serial",
+					When: &link.KeyCondition{Path: "spec.providerID", Values: []string{"acme://"}, Prefix: true},
+				},
+				link.KeyField{Kind: link.KindAWSARN, Path: "status.arn"},
 			),
 			linkedType("gadgets"),
 		},
@@ -76,6 +81,41 @@ func TestLinkDeclarationsSurviveTheWireAndJSON(t *testing.T) {
 	}
 }
 
+func TestAConditionOnTheWireIsDecodedWithWhatItSaysAndIsCheckedAsADeclarationIs(t *testing.T) {
+	encoded, err := resourcev2.ToProtoCatalog(linkedCatalog())
+	require.NoError(t, err)
+	keys := encoded.GetTypes()[0].GetKeys()
+	require.Len(t, keys, 3)
+	assert.Equal(t, "spec.type", keys[0].GetWhen().GetPath())
+	assert.Equal(t, []string{"LoadBalancer", "NodePort"}, keys[0].GetWhen().GetValues())
+	assert.False(t, keys[0].GetWhen().GetPrefix())
+	assert.True(t, keys[1].GetWhen().GetPrefix())
+	assert.Nil(t, keys[2].GetWhen(), "a field with no condition sends none")
+
+	hostile := cloneCatalog(t, encoded)
+	hostile.GetTypes()[0].GetKeys()[2].When = &resourcepb.KeyCondition{Path: "spec.items.#.type", Values: []string{"x"}}
+	_, err = resourcev2.FromProtoCatalog(hostile)
+	require.Error(t, err, "a condition that reads every element is refused by the receiver as it is by the sender")
+
+	empty := cloneCatalog(t, encoded)
+	empty.GetTypes()[0].GetKeys()[2].When = &resourcepb.KeyCondition{}
+	_, err = resourcev2.FromProtoCatalog(empty)
+	require.Error(t, err, "a condition with no path and no value is no condition")
+}
+
+func TestAConditionOnTheWireOwnsItsStorage(t *testing.T) {
+	declared := linkedCatalog()
+	encoded, err := resourcev2.ToProtoCatalog(declared)
+	require.NoError(t, err)
+	encoded.GetTypes()[0].GetKeys()[0].GetWhen().Values[0] = "changed"
+	assert.Equal(t, "LoadBalancer", declared.Types[0].Keys[0].When.Values[0], "the message shares nothing with it")
+
+	decoded, err := resourcev2.FromProtoCatalog(encoded)
+	require.NoError(t, err)
+	encoded.GetTypes()[0].GetKeys()[0].GetWhen().Values[0] = "again"
+	assert.Equal(t, "changed", decoded.Types[0].Keys[0].When.Values[0], "it shares nothing with the message")
+}
+
 func TestACatalogWithoutLinkDeclarationsIsUnchanged(t *testing.T) {
 	c := linkedCatalog()
 	c.KeyKinds, c.ConnectionKeys = nil, nil
@@ -83,7 +123,7 @@ func TestACatalogWithoutLinkDeclarationsIsUnchanged(t *testing.T) {
 	c.Types[0].History = nil
 	data, err := json.Marshal(c)
 	require.NoError(t, err)
-	for _, member := range []string{"keys", "keyKinds", "connectionKeys", "recordListings"} {
+	for _, member := range []string{"keys", "keyKinds", "connectionKeys", "recordListings", "when"} {
 		assert.NotContains(t, string(data), member, "a member that is not declared is not written")
 	}
 	encoded, err := resourcev2.ToProtoCatalog(c)
@@ -100,7 +140,20 @@ func TestACatalogWithADeclarationThatIsWrongIsRefused(t *testing.T) {
 			c.KeyKinds[0].Name = "other.serial"
 			c.Types[0].Keys[1].Kind = "other.serial"
 		},
-		"a path of a query":                  func(c *resourcev2.Catalog) { c.Types[0].Keys[0].Path = `spec.#(a=="b").c` },
+		"a path of a query": func(c *resourcev2.Catalog) { c.Types[0].Keys[0].Path = `spec.#(a=="b").c` },
+		"a condition that reads every element": func(c *resourcev2.Catalog) {
+			c.Types[0].Keys[0].When.Path = "spec.items.#.type"
+		},
+		"a condition of no value": func(c *resourcev2.Catalog) { c.Types[0].Keys[0].When.Values = nil },
+		"a condition of too many values": func(c *resourcev2.Catalog) {
+			c.Types[0].Keys[0].When.Values = make([]string, link.MaxConditionValues+1)
+			for i := range c.Types[0].Keys[0].When.Values {
+				c.Types[0].Keys[0].When.Values[i] = "v" + strings.Repeat("a", i)
+			}
+		},
+		"a condition of a path of a query": func(c *resourcev2.Catalog) {
+			c.Types[0].Keys[1].When.Path = `spec.#(a=="b").c`
+		},
 		"a relationship of no vocabulary":    func(c *resourcev2.Catalog) { c.Types[0].Keys[0].Relationship = "Uses" },
 		"a relationship with no plugin part": func(c *resourcev2.Catalog) { c.Types[0].Keys[0].Relationship = "acme" },
 		"a connection key of the wrong form": func(c *resourcev2.Catalog) { c.ConnectionKeys[0].Value = "12345" },
@@ -136,6 +189,12 @@ func TestADecoderRefusesWhatExceedsTheBounds(t *testing.T) {
 	}
 	_, err = resourcev2.FromProtoCatalog(tooManyKeys)
 	require.Error(t, err)
+
+	tooManyValues := cloneCatalog(t, encoded)
+	tooManyValues.Types[0].Keys[0].When.Values = make([]string, link.MaxConditionValues+1)
+	_, err = resourcev2.FromProtoCatalog(tooManyValues)
+	require.Error(t, err, "a condition lists at most 8 values, which the decoder checks before the declarations")
+	assert.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(err))
 
 	tooManyKinds := cloneCatalog(t, encoded)
 	for range link.MaxKindSpecs {

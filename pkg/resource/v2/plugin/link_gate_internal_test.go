@@ -20,10 +20,12 @@ const (
 	connectionKeysField protowire.Number = 7
 	// recordListingsField is HistoryPolicy.record_listings; 1 and 2 are its sensitivity and withheld label patterns.
 	recordListingsField protowire.Number = 3
+	// keyConditionField is KeyField.when, which follows the four members that a key had before conditions.
+	keyConditionField protowire.Number = 5
 )
 
 // linkCatalog declares what the link gate withholds: a kind the plugin adds, the keys of the connection, the keys of
-// two types and a history policy that opts a type in to being recorded from its lists.
+// two types, one of them under a condition, and a history policy that opts a type in to being recorded from its lists.
 func linkCatalog() resourcev2.Catalog {
 	descriptor := func(name string) resourcev2.ResourceType {
 		return resourcev2.ResourceType{
@@ -31,7 +33,10 @@ func linkCatalog() resourcev2.Catalog {
 			Representations: []resourcev2.Representation{testRepresentation()}, Capabilities: []resourcev2.Capability{},
 			History: &resourcev2.HistoryPolicy{Sensitive: true, RecordListings: true},
 			Keys: []link.KeyField{
-				{Kind: link.KindAWSVPCID, Path: "status.groupId"},
+				{
+					Kind: link.KindAWSVPCID, Path: "status.groupId",
+					When: &link.KeyCondition{Path: "spec.type", Values: []string{"group"}},
+				},
 				{Kind: "acme.serial", Path: "status.serial", Relationship: "uses"},
 			},
 		}
@@ -82,6 +87,9 @@ func checkLinkType(t *testing.T, resourceType *resourcepb.ResourceType, keys, hi
 	if got := len(resourceType.GetKeys()) == 2; got != keys {
 		t.Errorf("type %s: keys decoded = %v, want %v", name, got, keys)
 	}
+	if got := len(resourceType.GetKeys()) > 0 && resourceType.GetKeys()[0].GetWhen() != nil; got != keys {
+		t.Errorf("type %s: the condition of a key decoded = %v, want %v", name, got, keys)
+	}
 	policy := resourceType.GetHistory()
 	if policy == nil {
 		return
@@ -126,9 +134,31 @@ func TestLinkDeclarationsReachOnlyHostsThatAnnouncedThem(t *testing.T) {
 		})
 	}
 	own := provider.catalog
-	if len(own.Types[0].Keys) != 2 || !own.Types[0].History.RecordListings || len(own.KeyKinds) != 1 ||
-		len(own.ConnectionKeys) != 1 {
+	if len(own.Types[0].Keys) != 2 || own.Types[0].Keys[0].When == nil || !own.Types[0].History.RecordListings ||
+		len(own.KeyKinds) != 1 || len(own.ConnectionKeys) != 1 {
 		t.Fatalf("the plugin's own catalog was rewritten: %#v", own)
+	}
+}
+
+// A condition is a message of its own inside a key declaration. The strict admission of the wire refuses what it does
+// not know, so a catalog that carries a condition must pass it, and the key must carry the condition.
+func TestACatalogWithAKeyConditionIsAdmittedAtTheWire(t *testing.T) {
+	encoded, err := resourcev2.ToProtoCatalog(linkCatalog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := proto.Marshal(&resourcepb.Response{
+		Version: resourcev2.WireVersion, Result: &resourcepb.Response_Catalog{Catalog: encoded},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := (&resourcepb.Response{}).ProtoReflect().Descriptor()
+	if err = ValidateWire(data, response); err != nil {
+		t.Fatalf("a catalog with a key condition is not admitted: %v", err)
+	}
+	if !slices.Contains(wireFields(t, encoded.GetTypes()[0].GetKeys()[0]), keyConditionField) {
+		t.Fatal("the key does not carry its condition on the wire")
 	}
 }
 

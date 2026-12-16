@@ -11,7 +11,6 @@ var coreKinds = [...]Kind{
 	{Name: KindAWSEFSAccessPoint, Cardinality: Exclusive, Strength: Strong, normalize: normalizeEFSAccessPoint},
 	{Name: KindAWSEFSFileSystem, Cardinality: Exclusive, Strength: Strong, normalize: normalizeEFSFileSystem},
 	{Name: KindAWSELBDNS, Cardinality: Exclusive, Strength: Strong, normalize: normalizeELBDNS},
-	{Name: KindAWSLogsGroup, Cardinality: Exclusive, Strength: Strong, normalize: normalizeLogsGroup, loose: true},
 	{Name: KindAWSProfile, Cardinality: Shared, Strength: Weak, normalize: normalizeProfile},
 	{Name: KindAWSVPCID, Cardinality: Exclusive, Strength: Strong, normalize: normalizeVPCID},
 	{Name: KindDNSName, Cardinality: Shared, Strength: Weak, normalize: normalizeDNS},

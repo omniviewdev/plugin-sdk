@@ -76,52 +76,47 @@ func normalizerRows() map[string][]row {
 			{"123456789012", "123456789012"}, {" 123456789012 ", "123456789012"}, {"012345678901", "012345678901"},
 			{"12345678901", ""}, {"1234567890123", ""}, {"12345678901a", ""}, {"", ""},
 		},
-		link.KindAWSEC2Instance: {
-			{
-				"i-0123456789abcdef0",
-				"i-0123456789abcdef0",
-			}, {"I-0123456789ABCDEF0", "i-0123456789abcdef0"}, {"i-0abcdef1", "i-0abcdef1"},
-			{"i-0abcdef12", ""}, {"vol-0123456789abcdef0", ""}, {"i-0123456789abcdeg0", ""}, {"i-", ""},
-		},
-		link.KindAWSEBSVolume: {
-			{"vol-0123456789abcdef0", "vol-0123456789abcdef0"}, {"VOL-0123456789ABCDEF0", "vol-0123456789abcdef0"},
-			{"i-0123456789abcdef0", ""},
-		},
+		link.KindAWSEC2Instance: awsInstanceRows(),
+		link.KindAWSEBSVolume:   awsVolumeRows(),
 		link.KindAWSEFSFileSystem: {
-			{
-				"fs-0123456789abcdef0",
-				"fs-0123456789abcdef0",
-			}, {"fs-0abcdef1", "fs-0abcdef1"}, {"fsap-0123456789abcdef0", ""},
+			{"fs-0123456789abcdef0", "fs-0123456789abcdef0"}, {"fs-0abcdef1", "fs-0abcdef1"},
+			{" fs-0123456789abcdef0\n", "fs-0123456789abcdef0"},
+			{"fs-0123456789abcdef0:/", "fs-0123456789abcdef0"}, {"fs-0123456789abcdef0:", "fs-0123456789abcdef0"},
+			{"fs-0123456789abcdef0:/data/Home", "fs-0123456789abcdef0"},
+			{"fs-0123456789abcdef0::fsap-0123456789abcdef0", "fs-0123456789abcdef0"},
+			{"fs-0123456789abcdef0:/data:fsap-0abcdef1", "fs-0123456789abcdef0"},
+			{" fs-0123456789abcdef0:/data ", "fs-0123456789abcdef0"},
+			{"fs-0123456789abcdef0:data", ""}, {"fs-0123456789abcdef0:fsap-0123456789abcdef0", ""},
+			{"fs-0123456789abcdef0:/data:", ""}, {"fs-0123456789abcdef0::", ""},
+			{"fs-0123abcd::FSAP-0123abcd", ""}, {"fs-0123abcd:/data:fsap-0123", ""},
+			{"fs-0123abcd::fsap-0123ABCD", ""}, {"fs-0123abcd:: fsap-0123abcd", ""},
+			{"fs-0123456789abcdef0:/data:fsap-0123456789abcdef0:x", ""}, {"fs-0123456789abcdef0:/da\tta", ""},
+			{":/data", ""}, {"/data", ""}, {"fs-0123:/data", ""}, {"fsap-0123456789abcdef0", ""},
+			{"FS-0123456789ABCDEF0", ""}, {"fs-0123456789ABCDEF0:/data", ""}, {"Fs-0123456789abcdef0", ""},
 		},
 		link.KindAWSEFSAccessPoint: {
-			{"fsap-0123456789abcdef0", "fsap-0123456789abcdef0"}, {"FSAP-0123456789ABCDEF0", "fsap-0123456789abcdef0"},
-			{"fs-0123456789abcdef0", ""},
+			{"fsap-0123456789abcdef0", "fsap-0123456789abcdef0"}, {"fsap-0abcdef1", "fsap-0abcdef1"},
+			{"fs-0123456789abcdef0::fsap-0123456789abcdef0", "fsap-0123456789abcdef0"},
+			{"fs-0123456789abcdef0:/data/Home:fsap-0abcdef1", "fsap-0abcdef1"},
+			{" fs-0123456789abcdef0::fsap-0abcdef1\n", "fsap-0abcdef1"},
+			{"fs-0123456789abcdef0", ""}, {"fs-0123456789abcdef0:/data", ""}, {"fs-0123456789abcdef0:", ""},
+			{"fs-0123456789abcdef0:/data:", ""}, {"fs-0123456789abcdef0::fs-0123456789abcdef0", ""},
+			{"fs-0123456789abcdef0:/data:fsap-0123456789abcdef0:x", ""}, {"fsap-0123456789abcdef0:/data", ""},
+			{"fs-0123:/data:fsap-0123456789abcdef0", ""}, {"fs-0123456789abcdef0:data:fsap-0123456789abcdef0", ""},
+			{"fs-0123abcd ::fsap-0123abcd", ""}, {"fs-0123abcd:: fsap-0123abcd", ""},
+			{"FSAP-0123456789ABCDEF0", ""}, {"fs-0123456789abcdef0::FSAP-0123456789abcdef0", ""},
+			{"fs-0123456789abcdef0::fsap-0123456789ABCDEF0", ""}, {"FS-0123456789abcdef0::fsap-0123456789abcdef0", ""},
 		},
 		link.KindAWSVPCID: {
-			{"sg-0123456789abcdef0", "sg-0123456789abcdef0"}, {"SG-0123456789ABCDEF0", "sg-0123456789abcdef0"},
+			{"sg-0123456789abcdef0", "sg-0123456789abcdef0"}, {" sg-0123abcd\n", "sg-0123abcd"},
 			{"subnet-0123abcd", "subnet-0123abcd"}, {"vpc-0123456789abcdef0", "vpc-0123456789abcdef0"},
-			{
-				"eni-0123456789abcdef0",
-				"eni-0123456789abcdef0",
-			}, {"tgw-attach-0123456789abcdef0", "tgw-attach-0123456789abcdef0"},
+			{"eni-0123456789abcdef0", "eni-0123456789abcdef0"},
+			{"tgw-attach-0123456789abcdef0", "tgw-attach-0123456789abcdef0"},
+			{"SG-0123456789ABCDEF0", ""}, {"SG-0123abcd", ""}, {"Sg-0123456789abcdef0", ""}, {"sg-0123ABCD", ""},
+			{"sg-0123456789ABCDEF0", ""}, {"Subnet-0123abcd", ""}, {"VPC-0123456789abcdef0", ""},
 			{"i-0123456789abcdef0", ""}, {"sg-123", ""}, {"sg0123456789abcdef0", ""}, {"foo-0123456789abcdef0", ""},
 		},
-		link.KindAWSELBDNS: {
-			{"my-alb-1234567890.us-west-2.elb.amazonaws.com", "my-alb-1234567890.us-west-2.elb.amazonaws.com"},
-			{"MY-ALB-1234567890.US-WEST-2.ELB.AMAZONAWS.COM.", "my-alb-1234567890.us-west-2.elb.amazonaws.com"},
-			{
-				"my-nlb-0123456789abcdef.elb.us-west-2.amazonaws.com",
-				"my-nlb-0123456789abcdef.elb.us-west-2.amazonaws.com",
-			},
-			{"my-alb-1.cn-north-1.elb.amazonaws.com.cn", "my-alb-1.cn-north-1.elb.amazonaws.com.cn"},
-			{"my-alb.example.com", ""}, {"us-west-2.elb.amazonaws.com", ""}, {"my-alb.elb.amazonaws.com", ""},
-			{"dualstack.my-alb-1.us-west-2.elb.amazonaws.com", ""}, {"-my-alb.us-west-2.elb.amazonaws.com", ""},
-			{"my-alb-1.uswest2.elb.amazonaws.com", ""},
-		},
-		link.KindAWSLogsGroup: {
-			{"/aws/eks/prod/cluster", "/aws/eks/prod/cluster"}, {"Prod-Group_1.log#x", "Prod-Group_1.log#x"},
-			{"bad group", ""}, {"", ""}, {strings.Repeat("a", 513), ""},
-		},
+		link.KindAWSELBDNS: awsLoadBalancerRows(),
 		link.KindAWSProfile: {
 			{"dev@0a1b2c3d", "dev@0a1b2c3d"}, {"Dev@0A1B2C3D", "Dev@0a1b2c3d"}, {"dev", ""}, {"dev@xyz12345", ""},
 			{"@0a1b2c3d", ""}, {"dev@0a1b2c3", ""}, {"my dev@0a1b2c3d", ""},
@@ -203,6 +198,93 @@ func normalizerRows() map[string][]row {
 	}
 }
 
+// awsInstanceRows are the values of aws.ec2.instance: the identifier, and the provider ID of a node of Kubernetes in
+// its two forms. The provider ID of a node that is no instance, and a value in capitals, are refused.
+func awsInstanceRows() []row {
+	return []row{
+		{"i-0123456789abcdef0", "i-0123456789abcdef0"}, {"i-0abcdef1", "i-0abcdef1"},
+		{" i-0123456789abcdef0\n", "i-0123456789abcdef0"},
+		{"aws:///us-west-2a/i-0123456789abcdef0", "i-0123456789abcdef0"},
+		{"aws://us-west-2a/i-0123456789abcdef0", "i-0123456789abcdef0"},
+		{" aws:///us-gov-west-1a/i-0abcdef1\n", "i-0abcdef1"},
+		{"aws:///us-west-2-lax-1a/i-0123456789abcdef0", "i-0123456789abcdef0"},
+		{"aws://us-east-1/i-0123abcd", "i-0123abcd"},
+		{"aws:///eusc-de-east-1a/i-0123abcd", "i-0123abcd"},
+		{"aws://us-east-1-wl1-bos-wlz-1/i-0123abcd", "i-0123abcd"},
+		{"aws://a---/i-0123abcd", ""}, {"aws://us--1a/i-0123abcd", ""}, {"aws://us-east-a/i-0123abcd", ""},
+		{"aws://us-east-01a/i-0123abcd", ""}, {"aws://us-east-1ab/i-0123abcd", ""},
+		{"aws://us-west-2-lax-1/i-0123abcd", ""}, {"aws://us-west-2-lax-1a-x/i-0123abcd", ""},
+		{"aws:///us-east-1-wl-bos-wlz-1/i-0123abcd", ""}, {"aws:///us-east-1-wl1-bos-wlz-1a/i-0123abcd", ""},
+		{"aws:///us-west-2a/fargate-ip-192-168-12-34.us-west-2.compute.internal", ""},
+		{"gce://my-project/us-central1-a/gke-node-1", ""},
+		{"azure:///subscriptions/0a1b2c3d/resourceGroups/rg/providers/Microsoft.Compute/virtualMachines/vm-1", ""},
+		{"aws:///i-0123456789abcdef0", ""}, {"aws:////i-0123456789abcdef0", ""}, {"aws:///us-west-2a/", ""},
+		{"aws:///us-west-2a", ""}, {"aws://", ""}, {"aws:///", ""}, {"aws:////", ""},
+		{"aws:///us-west-2a/i-0123456789abcdef0/extra", ""}, {"aws:///us-west-2a//i-0123456789abcdef0", ""},
+		{"aws:///us-west-2a/vol-0123456789abcdef0", ""}, {"aws:///us-west-2a/I-0123456789abcdef0", ""},
+		{"aws:///US-WEST-2A/i-0123456789abcdef0", ""}, {"aws:///us west/i-0123456789abcdef0", ""},
+		{"aws:///" + strings.Repeat("a", 33) + "/i-0123456789abcdef0", ""},
+		{"AWS:///us-west-2a/i-0123456789abcdef0", ""}, {"us-west-2a/i-0123456789abcdef0", ""},
+		{"I-0123456789ABCDEF0", ""}, {"I-0123456789abcdef0", ""}, {"i-0123456789ABCDEF0", ""},
+		{"i-0abcdef12", ""}, {"vol-0123456789abcdef0", ""}, {"i-0123456789abcdeg0", ""}, {"i-", ""},
+	}
+}
+
+// awsVolumeRows are the values of aws.ebs.volume: the identifier, and the identifier of a volume of the in-tree plugin
+// of Kubernetes, which has the zone before it.
+func awsVolumeRows() []row {
+	return []row{
+		{"vol-0123456789abcdef0", "vol-0123456789abcdef0"}, {"vol-0abcdef1", "vol-0abcdef1"},
+		{"aws://us-east-1a/vol-0123456789abcdef0", "vol-0123456789abcdef0"},
+		{" aws://us-east-1a/vol-0abcdef1\n", "vol-0abcdef1"},
+		{"aws:///us-east-1a/vol-0123456789abcdef0", "vol-0123456789abcdef0"},
+		{"aws:///us-east-1a/vol-0123abcd", "vol-0123abcd"},
+		{"aws:///vol-0123456789abcdef0", ""}, {"aws:///a---/vol-0123abcd", ""},
+		{"aws://us-east-1a/i-0123456789abcdef0", ""}, {"aws://us-east-1a/", ""}, {"aws://", ""}, {"aws:///", ""},
+		{"aws://us-east-1a/vol-0123456789abcdef0/extra", ""}, {"aws://US-EAST-1A/vol-0123456789abcdef0", ""},
+		{"aws://us-east-1a/VOL-0123456789abcdef0", ""}, {"us-east-1a/vol-0123456789abcdef0", ""},
+		{"VOL-0123456789ABCDEF0", ""}, {"Vol-0123456789abcdef0", ""}, {"vol-0123456789ABCDEF0", ""},
+		{"i-0123456789abcdef0", ""}, {"vol-", ""},
+	}
+}
+
+// awsLoadBalancerRows are the values of aws.elb.dns: the name that a load balancer has, in lower case, and the alias
+// that Route 53 writes for it, with "dualstack." before the name.
+func awsLoadBalancerRows() []row {
+	return []row{
+		{"my-alb-1234567890.us-west-2.elb.amazonaws.com", "my-alb-1234567890.us-west-2.elb.amazonaws.com"},
+		{"MY-ALB-1234567890.US-WEST-2.ELB.AMAZONAWS.COM.", "my-alb-1234567890.us-west-2.elb.amazonaws.com"},
+		{"my-nlb-0123456789abcdef.elb.us-west-2.amazonaws.com", "my-nlb-0123456789abcdef.elb.us-west-2.amazonaws.com"},
+		{"my-alb-1.cn-north-1.elb.amazonaws.com.cn", "my-alb-1.cn-north-1.elb.amazonaws.com.cn"},
+		{
+			"dualstack.my-alb-1234567890.us-west-2.elb.amazonaws.com",
+			"my-alb-1234567890.us-west-2.elb.amazonaws.com",
+		},
+		{
+			"dualstack.my-alb-1234567890.us-west-2.elb.amazonaws.com.",
+			"my-alb-1234567890.us-west-2.elb.amazonaws.com",
+		},
+		{
+			"DualStack.MY-ALB-1234567890.US-WEST-2.ELB.AMAZONAWS.COM.",
+			"my-alb-1234567890.us-west-2.elb.amazonaws.com",
+		},
+		{
+			"dualstack.my-nlb-0123456789abcdef.elb.us-west-2.amazonaws.com",
+			"my-nlb-0123456789abcdef.elb.us-west-2.amazonaws.com",
+		},
+		{"dualstack.my-alb-1.cn-north-1.elb.amazonaws.com.cn", "my-alb-1.cn-north-1.elb.amazonaws.com.cn"},
+		{
+			"dualstack-my-alb-1.us-west-2.elb.amazonaws.com",
+			"dualstack-my-alb-1.us-west-2.elb.amazonaws.com",
+		},
+		{"dualstack.", ""}, {"dualstack", ""}, {"dualstack.my-alb.example.com", ""},
+		{"dualstack.dualstack.my-alb-1.us-west-2.elb.amazonaws.com", ""},
+		{"dualstack.dualstack.us-west-2.elb.amazonaws.com", ""}, {"dualstack.us-west-2.elb.amazonaws.com", ""},
+		{"my-alb.example.com", ""}, {"us-west-2.elb.amazonaws.com", ""}, {"my-alb.elb.amazonaws.com", ""},
+		{"-my-alb.us-west-2.elb.amazonaws.com", ""}, {"my-alb-1.uswest2.elb.amazonaws.com", ""},
+	}
+}
+
 func TestEveryNormalizerAcceptsAndRefusesWhatItSays(t *testing.T) {
 	rows := normalizerRows()
 	for _, kind := range link.Core().Kinds() {
@@ -247,11 +329,28 @@ func TestTheZeroKindAcceptsNothing(t *testing.T) {
 	assert.False(t, ok)
 }
 
+func TestNoKindIsTheKindOfALogGroup(t *testing.T) {
+	for _, kind := range link.Core().Kinds() {
+		assert.NotContains(t, kind.Name, "logs", "an exclusive kind of a name joins the groups of two accounts")
+	}
+	assert.Empty(t, link.ParseIdentifier("/aws/eks/prod/cluster"), "a log group is held and referred to by its ARN")
+}
+
 func FuzzNormalize(f *testing.F) {
 	for _, cases := range normalizerRows() {
 		for _, c := range cases {
 			f.Add(c.in)
 		}
+	}
+	// Shapes of the forms a body carries that no row above says: a form that is cut short, joined to itself, or empty
+	// where a part is.
+	for _, in := range []string{
+		"aws:///", "aws://a/", "aws://a/i-", "aws:///a/vol-0123456789abcdef0:", "fs-0123456789abcdef0::",
+		"::", ":/:fsap-0123456789abcdef0", "fs-0123456789abcdef0:/a:fsap-0123456789abcdef0:fsap-0123456789abcdef0",
+		"dualstack.dualstack.", "dualstack.dualstack.us-west-2.elb.amazonaws.com",
+		"aws:///us-west-2a/\x00i-0123456789abcdef0", "fs-0123456789abcdef0:/\x00:fsap-0123456789abcdef0",
+	} {
+		f.Add(in)
 	}
 	kinds := link.Core().Kinds()
 	f.Fuzz(func(t *testing.T, in string) {

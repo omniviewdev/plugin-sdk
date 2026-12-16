@@ -32,8 +32,6 @@ func ValidPath(path string) error {
 				return err
 			}
 			start = i + 1
-		case c < ' ' || c == 0x7f:
-			return invalidf("the path %q holds a control character", path)
 		case c == '#' && i == start && (i+1 == len(path) || path[i+1] == '.'):
 		case strings.IndexByte(`*?|@#(){}[]"!`, c) >= 0:
 			return invalidf(
@@ -42,8 +40,30 @@ func ValidPath(path string) error {
 				c,
 			)
 		}
+		// An escape quotes syntax, not a control character.
+		if path[i] < ' ' || path[i] == 0x7f {
+			return invalidf("the path %q holds a control character", path)
+		}
 	}
 	return validSegment(path, path[start:], true)
+}
+
+// readsEachElement reports whether a path that [ValidPath] admits has a member that is "#", which reads every element
+// of an array. A "#" that a backslash is before is part of a name.
+func readsEachElement(path string) bool {
+	start := 0
+	for i := 0; i <= len(path); i++ {
+		switch {
+		case i < len(path) && path[i] == '\\':
+			i++
+		case i == len(path) || path[i] == '.':
+			if path[start:i] == "#" {
+				return true
+			}
+			start = i + 1
+		}
+	}
+	return false
 }
 
 // validSegment refuses an empty member, and a "#" that ends the path.
