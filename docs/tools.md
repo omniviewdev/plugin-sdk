@@ -129,7 +129,7 @@ The SDK tool manager compiles parameter and output schemas once at registration 
 
 ## Declare the effect; leave authorization to the host
 
-Tools are unary and executable: use `action.EffectRead`, `action.EffectWrite`, or `action.EffectDestructive`; not `action.EffectOpenUI`. A destructive tool requires a confirmation title, message, and button label. `Idempotent` and `OpenWorld` are separate hints and default to false. A read effect neither authorizes execution nor waives consent. MCP custom tools remain subject to user policy. Hidden tools and tools with `Presentation.Agent` explicitly false cannot dispatch in the agent-only lane. A tool has no dry run: registration refuses a descriptor that declares a `Preview`.
+Tools are unary and executable: use `action.EffectRead`, `action.EffectWrite`, or `action.EffectDestructive`; not `action.EffectOpenUI`. A destructive tool requires a confirmation title, message, and button label. `Idempotent` and `OpenWorld` are separate hints and default to false. A read effect neither authorizes execution nor waives consent. MCP custom tools remain subject to user policy. Hidden tools and tools with `Presentation.Agent` explicitly false cannot dispatch in the agent-only lane. A tool has no dry run: registration refuses a descriptor that declares a `Preview`. A tool is not bound to a page either: registration refuses a descriptor that declares `Follows` or `MinIntervalMs`.
 
 ## Bound execution time
 

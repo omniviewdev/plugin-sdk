@@ -34,6 +34,7 @@ Scaffold, lint, and install a declarative theme. No plugin backend or UI code is
 | Negotiate prepared dispatch, cancellation, or receipt delivery | [Action feature negotiation](resource-v2-api.md#action-feature-negotiation) |
 | Configure internal runtime logging | [Internal logging](internal-logging.md) |
 | Offer a dry run that says what an action would change | [Action previews](resource-v2-api.md#action-previews) |
+| Keep the answer of a read action current without polling | [Read actions that follow changes](resource-v2-api.md#read-actions-that-follow-changes) |
 
 ## Where your code runs
 

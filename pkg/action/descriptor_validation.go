@@ -3,6 +3,7 @@ package action
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -20,6 +21,10 @@ const (
 	maxAvailabilityConditions   = 8
 	maxConditionFieldKeys       = 8
 	maxConditionKeyBytes        = 128
+	maxFollowTypeBytes          = 256
+	maxFollowDimensionBytes     = 128
+
+	decimalBase = 10
 )
 
 // Validate admits a descriptor, including its schemas and authoring rules.
@@ -143,6 +148,9 @@ func inspectDescriptor(d *Descriptor) (actionFootprint, error) {
 	default:
 		return actionFootprint{}, errors.New("unknown action preview")
 	}
+	if err := validateFollows(d); err != nil {
+		return actionFootprint{}, err
+	}
 	if d.DeadlineSeconds > MaxDeadlineSeconds {
 		return actionFootprint{}, errors.New("action deadline exceeds limit")
 	}
@@ -203,6 +211,9 @@ func inspectDescriptorMetadata(d *Descriptor, size *actionFootprint) error {
 		}
 		size.member("confirmation", confirmation)
 	}
+	if d.Follows != nil {
+		size.member("follows", followsFootprint(d.Follows))
+	}
 	if d.Effect == EffectDestructive && (c == nil || strings.TrimSpace(c.Title) == "" ||
 		strings.TrimSpace(c.Message) == "" || strings.TrimSpace(c.Label) == "") {
 		return errors.New("destructive action requires confirmation title, message and label")
@@ -255,7 +266,119 @@ func inspectDescriptorMetadata(d *Descriptor, size *actionFootprint) error {
 	if d.DeadlineSeconds != 0 {
 		size.member("deadlineSeconds", actionAtom(len(strconv.AppendUint(integer[:0], uint64(d.DeadlineSeconds), 10))))
 	}
+	if d.MinIntervalMs != 0 {
+		size.member("minIntervalMs", actionAtom(len(strconv.AppendUint(integer[:0], uint64(d.MinIntervalMs), decimalBase))))
+	}
 	return nil
+}
+
+// validateFollows admits a follow declaration with the interval that goes with it. An interval with no
+// declaration is refused: nothing would run on it, and its author may take it for a polling period.
+func validateFollows(d *Descriptor) error {
+	f := d.Follows
+	if f == nil {
+		if d.MinIntervalMs != 0 {
+			return errors.New("action minimum interval requires follows")
+		}
+		return nil
+	}
+	switch {
+	case d.Effect != EffectRead:
+		return errors.New("follows requires a read action")
+	case d.Streaming:
+		return errors.New("follows requires a finite action")
+	case d.Confirmation != nil:
+		return errors.New("follows requires an action without confirmation")
+	case d.MinIntervalMs != 0 && (d.MinIntervalMs < MinIntervalFloorMs || d.MinIntervalMs > MinIntervalCeilingMs):
+		return errors.New("action minimum interval out of range")
+	case !f.Self && f.Types == nil:
+		return errors.New("follows declares nothing to follow")
+	case f.Self && d.Scope != ScopeInstance:
+		return errors.New("follows self requires instance scope")
+	}
+	return validateFollowTypes(d.Scope, f)
+}
+
+// validateFollowTypes admits the types of a declaration, with the Where and Dimension that belong to them.
+func validateFollowTypes(scope Scope, f *Follows) error {
+	if len(f.Types) == 0 {
+		switch {
+		case f.Types != nil:
+			return errors.New("follows types must not be empty")
+		case f.Where != "":
+			return errors.New("follows where requires types")
+		case f.Dimension != "":
+			return errors.New("follows dimension requires where named")
+		}
+		return nil
+	}
+	if len(f.Types) > MaxFollowTypes {
+		return errors.New("follows names too many types")
+	}
+	if scope == ScopePlugin {
+		return errors.New("follows types requires an action with a connection")
+	}
+	for i, typ := range f.Types {
+		if !validActionText(typ, 1, maxFollowTypeBytes) {
+			return errors.New("invalid follows type")
+		}
+		if slices.Contains(f.Types[:i], typ) {
+			return errors.New("follows names a type twice")
+		}
+	}
+	return validateFollowWhere(scope, f)
+}
+
+func validateFollowWhere(scope Scope, f *Follows) error {
+	switch f.Where {
+	case FollowEverywhere:
+	case FollowTarget:
+		if scope != ScopeInstance && scope != ScopeType {
+			return errors.New("follows where target requires instance or type scope")
+		}
+	case FollowNamed:
+		if scope != ScopeInstance {
+			return errors.New("follows where named requires instance scope")
+		}
+		if f.Dimension == "" {
+			return errors.New("follows where named requires a dimension")
+		}
+		if !validActionText(f.Dimension, 1, maxFollowDimensionBytes) {
+			return errors.New("invalid follows dimension")
+		}
+		return nil
+	case "":
+		return errors.New("follows types require where")
+	default:
+		return errors.New("unknown follows where")
+	}
+	if f.Dimension != "" {
+		return errors.New("follows dimension requires where named")
+	}
+	return nil
+}
+
+// followsFootprint counts the compact JSON of an admitted declaration.
+func followsFootprint(f *Follows) actionFootprint {
+	size := actionContainer()
+	if f.Self {
+		size.member("self", actionBool(true))
+	}
+	if len(f.Types) != 0 {
+		types := actionContainer()
+		for _, typ := range f.Types {
+			types.element(actionText(typ))
+		}
+		size.member("types", types)
+	}
+	for _, field := range [...]struct{ name, value string }{
+		{"where", string(f.Where)}, {"dimension", f.Dimension},
+	} {
+		if field.value != "" {
+			size.member(field.name, actionText(field.value))
+		}
+	}
+	return size
 }
 
 func validateGroup(group string) error {
