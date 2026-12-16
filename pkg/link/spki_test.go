@@ -77,6 +77,7 @@ func TestSPKIDigestsCountACertificateOnceAndItsRenewalOnce(t *testing.T) {
 	require.NotEqual(t, certificate, renewal)
 
 	want := []string{digestOf(t, key.Public())}
+	assert.Equal(t, want, link.SPKIDigests(renewal), "the renewed certificate hashes to the same SPKI")
 	assert.Equal(t, want, link.SPKIDigests(slices.Concat(certificate, certificate)), "a repeated certificate")
 	assert.Equal(t, want, link.SPKIDigests(slices.Concat(certificate, renewal)), "a renewal keeps the key")
 }
@@ -133,12 +134,22 @@ func TestSPKIDigestsAreTheValuesOfX509SPKIAsItWritesThem(t *testing.T) {
 	}
 }
 
+func TestSPKIDigestsRefuseAnOversizeBundleRatherThanHashAPrefix(t *testing.T) {
+	key := edKey(8)
+	bundle := make([]byte, link.MaxSPKIBundleBytes+1)
+	copy(bundle, authority(t, key, 1))
+	assert.Equal(t, []string{digestOf(t, key.Public())}, link.SPKIDigests(bundle[:link.MaxSPKIBundleBytes]))
+	assert.Nil(t, link.SPKIDigests(bundle))
+}
+
 func TestSPKIDigestsAreAtMostWhatAConnectionHolds(t *testing.T) {
 	var bundle []byte
 	var all []string
 	for i := range link.MaxConnectionKeys + 4 {
 		key := edKey(byte(100 + i))
-		bundle = slices.Concat(bundle, authority(t, key, 1))
+		certificate := authority(t, key, 1)
+		bundle = append(bundle, certificate...)
+		bundle = append(bundle, certificate...)
 		all = append(all, digestOf(t, key.Public()))
 	}
 	slices.Sort(all)

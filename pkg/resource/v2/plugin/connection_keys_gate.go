@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
@@ -13,7 +14,19 @@ import (
 // lifecycle calls (a connection, a list of them, the status of one), and the ancillary calls that list, update or
 // watch connections. What it does not send, it does not rewrite: the plugin's own connections keep their keys.
 
-// withoutConnectionKeys removes the keys from a result of a lifecycle call: a connection, a list of connections, or
+// connectionForHost validates the provider's complete result before projecting it for the caller. An older host
+// must not mask a malformed key on any lifecycle or ancillary path.
+func connectionForHost(ctx context.Context, value any) (any, error) {
+	if err := resourcev2.ValidateMetadata(value); err != nil {
+		return nil, err
+	}
+	if !announcesConnectionKeys(ctx) {
+		value = withoutConnectionKeys(value)
+	}
+	return value, nil
+}
+
+// withoutConnectionKeys removes the keys from a connection, a list of connections, or
 // the status of a connection. Any other value holds no connection and is returned as it is.
 func withoutConnectionKeys(value any) any {
 	switch v := value.(type) {
@@ -47,21 +60,4 @@ func connectionsWithoutKeys(list []types.Connection) []types.Connection {
 		return out
 	}
 	return list
-}
-
-// connectionsFor returns the connections as the caller of ctx may read them: with their keys when it announced
-// FeatureConnectionKeys, and without them when it did not.
-func connectionsFor(ctx context.Context, list []types.Connection) []types.Connection {
-	if announcesConnectionKeys(ctx) {
-		return list
-	}
-	return connectionsWithoutKeys(list)
-}
-
-// connectionFor is connectionsFor for one connection.
-func connectionFor(ctx context.Context, connection types.Connection) types.Connection {
-	if !announcesConnectionKeys(ctx) {
-		connection.Keys = nil
-	}
-	return connection
 }

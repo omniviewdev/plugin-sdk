@@ -94,11 +94,9 @@ func encodeConnectionResult(
 	if err := bindConnectionResult(in.Operation, in.Id, value); err != nil {
 		return nil, err
 	}
-	if err := resourcev2.ValidateMetadata(value); err != nil {
+	value, err := connectionForHost(ctx, value)
+	if err != nil {
 		return nil, err
-	}
-	if !announcesConnectionKeys(ctx) {
-		value = withoutConnectionKeys(value)
 	}
 	data, err := json.Marshal(value)
 	if err != nil {

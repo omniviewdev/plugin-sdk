@@ -125,6 +125,7 @@ func keysTestController(t *testing.T, native *types.Connection) *Controller[stri
 func TestAnOverrideThatKeepsTheConfigurationKeepsTheKeysOfItsNativeConnection(t *testing.T) {
 	ctx := context.Background()
 	native := keysTestConnection()
+	native.SetSensitiveData(map[string]any{"token": "private"})
 	c := keysTestController(t, &native)
 
 	loaded, err := c.LoadConnections(ctx)
@@ -138,8 +139,11 @@ func TestAnOverrideThatKeepsTheConfigurationKeepsTheKeysOfItsNativeConnection(t 
 	require.Equal(t, keysTestKeys(), listed[0].Keys, "a caller owns the keys of the list it was given")
 
 	renamed := types.Connection{ID: "cluster", Name: "Renamed", Data: map[string]any{"context": "prod"}}
-	_, err = c.UpdateConnection(ctx, renamed)
+	updated, err := c.UpdateConnection(ctx, renamed)
 	require.NoError(t, err)
+	require.Equal(t, keysTestKeys(), updated.Keys)
+	assert.Nil(t, updated.GetSensitiveData(), "a rename does not return inherited credentials")
+	updated.Keys[0].Value = "https://changed.example"
 	got, err := c.GetConnection(ctx, "cluster")
 	require.NoError(t, err)
 	assert.Equal(t, "Renamed", got.Name)
@@ -160,4 +164,65 @@ func TestAnOverrideThatKeepsTheConfigurationKeepsTheKeysOfItsNativeConnection(t 
 	require.NoError(t, err)
 	assert.Equal(t, "Elsewhere", got.Name)
 	assert.Empty(t, got.Keys, "keys read from another configuration say nothing of this one")
+}
+
+func TestFetchedConnectionKeysCannotMoveToAnotherTarget(t *testing.T) {
+	for name, edit := range map[string]func(*types.Connection){
+		"endpoint": func(c *types.Connection) { c.Data["context"] = "staging" },
+		"UID":      func(c *types.Connection) { c.UID = "other" },
+		"ID":       func(c *types.Connection) { c.ID = "manual" },
+		"private":  func(c *types.Connection) { c.SetSensitiveData(map[string]any{"token": "replacement"}) },
+		"clear":    func(c *types.Connection) { c.SetSensitiveData(map[string]any{}) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			native := keysTestConnection()
+			c := keysTestController(t, &native)
+			loaded, err := c.LoadConnections(ctx)
+			require.NoError(t, err)
+			override := loaded[0]
+			edit(&override)
+
+			updated, err := c.UpdateConnection(ctx, override)
+			require.NoError(t, err)
+			assert.Empty(t, updated.Keys)
+			got, err := c.GetConnection(ctx, override.ID)
+			require.NoError(t, err)
+			assert.Empty(t, got.Keys)
+
+			require.NoError(t, c.ApplyConnectionOverlay(ctx, ConnectionOverlay{Upserts: []types.Connection{override}}))
+			got, err = c.GetConnection(ctx, override.ID)
+			require.NoError(t, err)
+			assert.Empty(t, got.Keys)
+			assert.Equal(t, keysTestKeys(), override.Keys, "neither operation edits the caller's snapshot")
+		})
+	}
+}
+
+func TestOverrideKeysFollowDiscoveryAndThePreviousEffectiveTarget(t *testing.T) {
+	ctx := t.Context()
+	native := keysTestConnection()
+	c := keysTestController(t, &native)
+	loaded, err := c.LoadConnections(ctx)
+	require.NoError(t, err)
+	override := loaded[0]
+	override.Keys = keysTestAccounts(1)
+	require.NoError(t, c.ApplyConnectionOverlay(ctx, ConnectionOverlay{Upserts: []types.Connection{override}}))
+	require.NoError(t, c.ApplyConnections(ctx, nil))
+
+	override.Name = "Renamed"
+	renamed, err := c.UpdateConnection(ctx, override)
+	require.NoError(t, err)
+	assert.Equal(t, native.Keys, renamed.Keys, "the previous target's keys win over submitted keys")
+
+	override.Data["context"] = "staging"
+	moved, err := c.UpdateConnection(ctx, override)
+	require.NoError(t, err)
+	assert.Empty(t, moved.Keys, "the previous target no longer matches")
+
+	native.Data["context"] = "staging"
+	native.Keys = keysTestAccounts(2)
+	refreshed, err := c.LoadConnections(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, native.Keys, refreshed[0].Keys, "discovery now supplies keys for the new target")
 }

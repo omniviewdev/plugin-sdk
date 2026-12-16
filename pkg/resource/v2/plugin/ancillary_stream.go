@@ -58,7 +58,7 @@ func watchConnectionsHandler(srv any, stream grpc.ServerStream) error {
 	go func() { done <- p.WatchConnections(ctx, events) }()
 
 	send := func(v []types.Connection) error {
-		out, sendErr := presentationJSON(connectionsFor(base, v))
+		out, sendErr := connectionPresentationJSON(base, v)
 		if sendErr != nil {
 			return sendErr
 		}

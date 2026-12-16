@@ -30,6 +30,14 @@ func (s *ancillaryServer) connectionCall(
 	}
 }
 
+func connectionPresentationJSON(ctx context.Context, value any) (*resourcepb.AncillaryResponse, error) {
+	result, err := connectionForHost(ctx, value)
+	if err != nil {
+		return nil, err
+	}
+	return encodePresentationJSON(result)
+}
+
 func (s *ancillaryServer) nativeConnectionSnapshot(ctx context.Context) (*resourcepb.AncillaryResponse, error) {
 	impl := s.owner.impl
 	p, ok := impl.(resourcev2.ConnectionOverlayProvider)
@@ -40,7 +48,7 @@ func (s *ancillaryServer) nativeConnectionSnapshot(ctx context.Context) (*resour
 	if err != nil {
 		return nil, err
 	}
-	return presentationJSON(connectionsFor(ctx, connections))
+	return connectionPresentationJSON(ctx, connections)
 }
 
 func (s *ancillaryServer) applyOverlay(
@@ -86,7 +94,7 @@ func (s *ancillaryServer) listConfiguredConnections(ctx context.Context) (*resou
 	if err != nil {
 		return nil, err
 	}
-	return presentationJSON(connectionsFor(ctx, v))
+	return connectionPresentationJSON(ctx, v)
 }
 
 func (s *ancillaryServer) updateConfiguredConnection(
@@ -108,7 +116,7 @@ func (s *ancillaryServer) updateConfiguredConnection(
 	if err != nil {
 		return nil, err
 	}
-	return presentationJSON(connectionFor(ctx, v))
+	return connectionPresentationJSON(ctx, v)
 }
 
 func (s *ancillaryServer) deleteConfiguredConnection(

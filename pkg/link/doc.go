@@ -22,7 +22,7 @@
 //     [SPKIDigests], the one function that writes the public key of a certificate as a value of x509.spki.
 //   - The rules the SDK itself names: [PairRules].
 //   - The bounds: [MaxKeyFieldsPerType], [MaxKeysPerResource], [MaxKeyValueBytes], [MaxConnectionKeys],
-//     [MaxKindSpecs], [MaxPathBytes], [MaxConditionValues] and [MaxConditionValueBytes].
+//     [MaxSPKIBundleBytes], [MaxKindSpecs], [MaxPathBytes], [MaxConditionValues] and [MaxConditionValueBytes].
 //
 // Version 2 removed the kind of the log groups of CloudWatch, which joined the groups of two accounts that share a
 // name: a log group is held and referred to by its ARN. It also narrowed the identifiers of AWS to lower case (see

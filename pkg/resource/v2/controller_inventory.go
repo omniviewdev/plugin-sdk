@@ -140,6 +140,8 @@ func (c *Controller[T]) ApplyConnections(ctx context.Context, connections []type
 // override data may inherit source credentials only for unchanged public client
 // configuration; explicit empty private data clears it. Hosts own durable storage
 // and startup replay and must not persist native private credentials.
+// Submitted keys are discarded. Only an override without private data and with
+// unchanged ID, UID and Data inherits the native or previous effective keys.
 // Failure keeps prior desired state, but canceled/drained clients remain retired.
 // Reapplication cannot resurrect a generation. Calls serialize inventory mutation
 // and must not reenter it from teardown callbacks or affected leased work.
@@ -153,7 +155,7 @@ func (c *Controller[T]) ApplyConnectionOverlay(ctx context.Context, overlay Conn
 	overrides := make(map[string]types.Connection, len(overlay.Upserts))
 	for i := range overlay.Upserts {
 		connection := &overlay.Upserts[i]
-		overrides[connection.ID] = cloneConnection(*connection)
+		overrides[connection.ID] = cloneConnectionOverride(*connection)
 	}
 	disabled := make(map[string]struct{}, len(overlay.DisabledIDs))
 	for _, id := range overlay.DisabledIDs {
@@ -267,12 +269,12 @@ func inheritConnectionCredentials(
 	id string,
 ) (types.Connection, bool) {
 	connection, exists := source[id]
-	if !exists {
+	if !exists || !sameConnectionPublicConfig(override, connection) {
 		return override, false
 	}
 	override.SetSensitiveData(connection.GetSensitiveData())
 	override.Keys = connection.Keys
-	return override, SameConnectionClientConfig(override, connection)
+	return override, true
 }
 
 // stageInventory holds mu while blocking starts and retiring changed generations.
@@ -345,7 +347,8 @@ func copyConnectionOverlay(
 // replaces the whole desired record, not a field patch, and clears its tombstone.
 // Changed client configuration drains its generation before publishing; failure
 // retains prior desired state but may leave that generation retired. See
-// ApplyConnectionOverlay for credential inheritance and reentrancy restrictions.
+// ApplyConnectionOverlay for inheritance and reentrancy restrictions. The
+// returned profile carries the effective keys, not any submitted by the caller.
 func (c *Controller[T]) UpdateConnection(ctx context.Context, connection types.Connection) (types.Connection, error) {
 	if err := c.requireLifecycle(); err != nil {
 		return types.Connection{}, err
@@ -356,12 +359,16 @@ func (c *Controller[T]) UpdateConnection(ctx context.Context, connection types.C
 	c.configMu.Lock()
 	defer c.configMu.Unlock()
 	overrides, disabled := copyConnectionOverlay(c.overrides, c.disabled)
-	connection = cloneConnection(connection)
+	connection = cloneConnectionOverride(connection)
 	overrides[connection.ID] = connection
 	delete(disabled, connection.ID)
 	if err := c.applyInventory(ctx, c.nativeConnections, overrides, disabled); err != nil {
 		return types.Connection{}, err
 	}
+	// Return the published keys without exposing inherited private data or runtime handles.
+	c.mu.Lock()
+	connection.Keys = c.connections[connection.ID].Keys
+	c.mu.Unlock()
 	return cloneConnection(connection), nil
 }
 

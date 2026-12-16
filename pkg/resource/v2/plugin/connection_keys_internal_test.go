@@ -278,7 +278,7 @@ func (r rawClient) list(t *testing.T) []byte {
 	return out.GetJson()
 }
 
-func (r rawClient) watch(t *testing.T) []byte {
+func (r rawClient) watchStream(t *testing.T) grpc.ClientStream {
 	t.Helper()
 	stream, err := r.conn.NewStream(
 		r.context(t),
@@ -290,8 +290,13 @@ func (r rawClient) watch(t *testing.T) []byte {
 		&resourcepb.AncillaryRequest{Version: resourcev2.WireVersion, Operation: "watchConnections"},
 	))
 	require.NoError(t, stream.CloseSend())
+	return stream
+}
+
+func (r rawClient) watch(t *testing.T) []byte {
+	t.Helper()
 	var event resourcepb.ConnectionStreamEvent
-	require.NoError(t, stream.RecvMsg(&event))
+	require.NoError(t, r.watchStream(t).RecvMsg(&event))
 	return event.GetConnectionsJson()
 }
 
@@ -402,6 +407,33 @@ func TestAConnectionKeyThatIsRefusedIsNamedAtBothEnds(t *testing.T) {
 	require.Error(t, resourcev2.ValidateMetadata(overlay), "an overlay is checked as it crosses the wire")
 	overlay.Upserts[0].Keys = keyedKeys()
 	require.NoError(t, resourcev2.ValidateMetadata(overlay))
+}
+
+func TestInvalidConnectionKeysFailBeforeAncillaryProjection(t *testing.T) {
+	provider := newKeyedConnections()
+	provider.list[0].Keys[1].Value = "not a digest"
+	ancillary := &ancillaryServer{owner: &server{impl: provider}}
+	s := grpc.NewServer()
+	RegisterServer(s, provider)
+	conn := pipe(t, s)
+
+	for _, announced := range [][]string{nil, {thisSDKAnnounces}} {
+		for _, op := range []string{nativeConnectionsOperation, ancillaryListConnections, ancillaryUpdateConnection} {
+			_, err := ancillary.call(announcing(announced...), &resourcepb.AncillaryRequest{
+				Version: resourcev2.WireVersion, Operation: op, ConnectionJson: []byte(`{"id":"a"}`),
+			})
+			var refused *resourcev2.ResourceOperationError
+			require.ErrorAs(t, err, &refused, "%s for %v", op, announced)
+			assert.Equal(t, "INVALID_REQUEST", refused.Code)
+			assert.Contains(t, refused.Message, "key 1 of the connection")
+		}
+
+		client := rawClient{conn: conn, announced: announced}
+		var event resourcepb.ConnectionStreamEvent
+		err := client.watchStream(t).RecvMsg(&event)
+		require.Error(t, err, "watch for %v", announced)
+		assert.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(domainError(err)))
+	}
 }
 
 // A provider's own list of traits never states connectionKeys to a host that did not announce it: a host refuses a

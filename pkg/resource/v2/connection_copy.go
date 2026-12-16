@@ -27,9 +27,17 @@ func CloneConnection(connection types.Connection) types.Connection {
 // Keep both inputs stable during comparison. Equality only decides client reuse;
 // it neither compares current network state nor authorizes resource access.
 func SameConnectionClientConfig(a, b types.Connection) bool {
-	return a.ID == b.ID && a.UID == b.UID &&
-		reflect.DeepEqual(a.Data, b.Data) &&
-		reflect.DeepEqual(a.GetSensitiveData(), b.GetSensitiveData())
+	return sameConnectionPublicConfig(a, b) && reflect.DeepEqual(a.GetSensitiveData(), b.GetSensitiveData())
+}
+
+func sameConnectionPublicConfig(a, b types.Connection) bool {
+	return a.ID == b.ID && a.UID == b.UID && reflect.DeepEqual(a.Data, b.Data)
+}
+
+// A host may submit a snapshot it fetched before editing the target. Its keys are never host-owned configuration.
+func cloneConnectionOverride(connection types.Connection) types.Connection {
+	connection.Keys = nil
+	return cloneConnection(connection)
 }
 
 // Connection configuration is copied only when it crosses the controller's
