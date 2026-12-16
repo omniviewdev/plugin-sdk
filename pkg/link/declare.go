@@ -1,9 +1,11 @@
 package link
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // KeyField declares one key that the records of a resource type carry: where in the body its value is, and what kind of
@@ -23,6 +25,60 @@ type KeyField struct {
 	// Ingress "uses" a security group, and does not hold it: a reference. It is a relationship of the vocabulary and
 	// holds no slash. Empty says that the record holds the value: an identity.
 	Relationship string `json:"relationship,omitempty"`
+	// When, when it is not nil, says when the field is read: only for a record whose body meets the condition. For
+	// any other record the field reads nothing and drops nothing, as it does for a path that is absent: a value that
+	// is not read is not one that its kind refuses. Two fields that differ only in their condition are two fields: a
+	// volume is held by one kind or another, by the driver that serves it.
+	When *KeyCondition `json:"when,omitempty"`
+}
+
+// KeyCondition says when a key field is read: only when the text at Path is one of Values, or, with Prefix set, begins
+// with one of them. A body whose Path reads no text, because it is absent or null or is a number, a flag, an object or
+// a list, does not meet the condition.
+type KeyCondition struct {
+	// Path is where the text is in the body. It is a path that [ValidPath] admits, with no "#": a condition reads one
+	// text.
+	Path string `json:"path"`
+	// Values are the texts, from 1 to MaxConditionValues of them, each from 1 to MaxConditionValueBytes bytes. They
+	// are compared as they are written, case included.
+	Values []string `json:"values"`
+	// Prefix says that the text meets the condition when it begins with one of the values, and does not have to be
+	// one.
+	Prefix bool `json:"prefix,omitempty"`
+}
+
+// same reports whether two conditions are one: the same path, the same values in the same order, and the same
+// comparison. No condition is the same as no condition.
+func (c *KeyCondition) same(other *KeyCondition) bool {
+	if c == nil || other == nil {
+		return c == other
+	}
+	return c.Path == other.Path && c.Prefix == other.Prefix && slices.Equal(c.Values, other.Values)
+}
+
+// validate refuses a condition that reads more than one text, or lists no value, too many, or one that is no text.
+func (c *KeyCondition) validate() error {
+	if err := ValidPath(c.Path); err != nil {
+		return err
+	}
+	if readsEachElement(c.Path) {
+		return invalidf("the path %q uses #, and a condition reads one text, not every element of an array", c.Path)
+	}
+	if len(c.Values) < 1 || len(c.Values) > MaxConditionValues {
+		return invalidf("the condition lists %d values, from 1 to %d", len(c.Values), MaxConditionValues)
+	}
+	for i, value := range c.Values {
+		if value == "" || len(value) > MaxConditionValueBytes || !utf8.ValidString(value) {
+			return invalidf("value %d of the condition must be text of 1 to %d bytes", i, MaxConditionValueBytes)
+		}
+	}
+	return nil
+}
+
+// same reports whether two declarations are one: the same kind, path, separator, relationship and condition.
+func (f KeyField) same(other KeyField) bool {
+	return f.Kind == other.Kind && f.Path == other.Path && f.Split == other.Split &&
+		f.Relationship == other.Relationship && f.When.same(other.When)
 }
 
 // ConnectionKey is a key that identifies what a connection reaches: the cluster of a connection to a cluster, the
@@ -64,10 +120,10 @@ func (d Declarations) Table() (*Table, error) {
 
 // Validate refuses declarations the host would refuse: a kind that is not valid, a type that declares more than
 // MaxKeyFieldsPerType keys, a key of a kind nobody declared, a path that [ValidPath] refuses, a separator that is
-// not one ASCII character, a relationship that is not text of a relationship, two keys that declare the same, a
-// connection that declares more than MaxConnectionKeys keys or a value its kind does not accept. The error wraps
-// [ErrInvalid] and names the type and the key. That a relationship is one of the vocabulary is checked where the
-// vocabulary is.
+// not one ASCII character, a relationship that is not text of a relationship, a condition that is not valid, two keys
+// that declare the same (two that differ in their condition do not), a connection that declares more than
+// MaxConnectionKeys keys or a value its kind does not accept. The error wraps [ErrInvalid] and names the type and the
+// key. That a relationship is one of the vocabulary is checked where the vocabulary is.
 func Validate(d Declarations) error {
 	table, err := d.Table()
 	if err != nil {
@@ -89,7 +145,7 @@ func validateFields(typeName string, fields []KeyField, table *Table) error {
 		if err := fields[i].validate(table); err != nil {
 			return invalidf("key %d of the type %q: %v", i, typeName, err)
 		}
-		if slices.Contains(fields[:i], fields[i]) {
+		if slices.ContainsFunc(fields[:i], fields[i].same) {
 			return invalidf("key %d of the type %q repeats an earlier key", i, typeName)
 		}
 	}
@@ -115,6 +171,11 @@ func (f KeyField) validate(table *Table) error {
 			f.Relationship,
 			MaxRelationshipBytes,
 		)
+	}
+	if f.When != nil {
+		if err := f.When.validate(); err != nil {
+			return fmt.Errorf("the condition: %w", err)
+		}
 	}
 	return nil
 }

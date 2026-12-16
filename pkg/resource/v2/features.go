@@ -92,7 +92,10 @@ const (
 	// HistoryPolicy.RecordListings. A plugin sends them only on calls that announce
 	// it, so a host that predates them never receives a field its strict admission
 	// would refuse. A host built on an SDK that has them announces it with every
-	// call, and a plugin built on one that does not ignores the announcement.
+	// call, and a plugin built on one that does not ignores the announcement. A
+	// condition on a key (KeyField.When) came after the trait and travels under it,
+	// so a host built on an SDK from before the condition refuses a catalog that
+	// declares one: a plugin that declares conditions needs a host that reads them.
 	FeatureLinkKeys Feature = "linkKeys"
 )
 

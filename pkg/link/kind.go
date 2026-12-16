@@ -28,6 +28,10 @@ const (
 	MaxRelationshipBytes = 64
 	// MaxPathBytes is the longest path of a declaration.
 	MaxPathBytes = 256
+	// MaxConditionValues is the most texts that one condition of a key field lists.
+	MaxConditionValues = 8
+	// MaxConditionValueBytes is the longest text of a condition.
+	MaxConditionValueBytes = 64
 )
 
 // ErrInvalid is wrapped by every error that a declaration, a kind or a key is refused with.
@@ -78,7 +82,6 @@ const (
 	KindAWSEFSAccessPoint = "aws.efs.accesspoint"
 	KindAWSVPCID          = "aws.vpc.id"
 	KindAWSELBDNS         = "aws.elb.dns"
-	KindAWSLogsGroup      = "aws.logs.group"
 	KindAWSProfile        = "aws.profile"
 	KindK8sCluster        = "k8s.cluster"
 	KindDNSName           = "dns.name"
@@ -168,7 +171,8 @@ func (t *Table) With(kinds ...Kind) (*Table, error) {
 // ParseIdentifier returns the keys that a text a person typed could be, one for each kind that accepts it, in the
 // order of the names of the kinds, each with the value as the kind writes it. A kind that accepts any text says nothing
 // of a word, so it is not asked. It returns nothing for a text that is none of the kinds, and a caller then finds by
-// name. The keys hold, and refer to nothing.
+// name. The keys hold, and refer to nothing. A text in a form that a body carries finds what it names: the provider ID
+// of a node finds its instance, and the handle of a volume of EFS finds its file system and its access point.
 func ParseIdentifier(text string) []Key { return Core().ParseIdentifier(text) }
 
 // ParseIdentifier is [ParseIdentifier] over the kinds of t, which may be more than the core kinds.

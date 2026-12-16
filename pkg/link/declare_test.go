@@ -37,7 +37,7 @@ func TestDeclarationsOfAnIngressAreValid(t *testing.T) {
 
 func TestACoreKindIsDeclaredOnceAndNeverSensitive(t *testing.T) {
 	kinds := link.Core().Kinds()
-	require.Len(t, kinds, 17)
+	require.Len(t, kinds, 16)
 	names := make([]string, len(kinds))
 	for i, kind := range kinds {
 		names[i] = kind.Name
@@ -106,6 +106,38 @@ func TestADeclarationThatIsWrongIsRefusedWithWhatIsWrong(t *testing.T) {
 		},
 		"the same key twice":                {[]link.KeyField{good, good}, "repeats"},
 		"more keys than a type may declare": {tooMany, "at most 16"},
+		"the same key with the same condition twice": {
+			[]link.KeyField{conditional(good, "spec.type", "LoadBalancer"), conditional(good, "spec.type", "LoadBalancer")},
+			"repeats",
+		},
+		"a condition of no path": {
+			[]link.KeyField{conditional(good, "", "x")}, "1 to 256 bytes",
+		},
+		"a condition of a path that does not parse": {
+			[]link.KeyField{conditional(good, "a..b", "x")}, "empty member",
+		},
+		"a condition of a query": {
+			[]link.KeyField{conditional(good, `a.#(b=="c").d`, "x")}, "which a key may not",
+		},
+		"a condition that reads every element": {
+			[]link.KeyField{conditional(good, "spec.containers.#.name", "x")}, "uses #",
+		},
+		"a condition of no value": {
+			[]link.KeyField{conditional(good, "spec.type")}, "lists 0 values",
+		},
+		"a condition of too many values": {
+			[]link.KeyField{conditional(good, "spec.type", "a", "b", "c", "d", "e", "f", "g", "h", "i")}, "lists 9 values",
+		},
+		"a condition of a value of no text": {
+			[]link.KeyField{conditional(good, "spec.type", "a", "")}, "value 1 of the condition",
+		},
+		"a condition of a value that is too long": {
+			[]link.KeyField{conditional(good, "spec.type", strings.Repeat("a", link.MaxConditionValueBytes+1))},
+			"text of 1 to 64 bytes",
+		},
+		"a condition of a value that is not UTF-8": {
+			[]link.KeyField{conditional(good, "spec.type", "a\xffb")}, "text of 1 to 64 bytes",
+		},
 	}
 	for name, c := range cases {
 		err := link.Validate(link.Declarations{Owner: "acme", Types: map[string][]link.KeyField{"widgets": c.fields}})
@@ -113,6 +145,85 @@ func TestADeclarationThatIsWrongIsRefusedWithWhatIsWrong(t *testing.T) {
 		require.ErrorContains(t, err, c.want, name)
 		require.ErrorContains(t, err, `"widgets"`, name+" names the type")
 	}
+}
+
+// conditional is the field with a condition that reads the text at path and lists the values.
+func conditional(field link.KeyField, path string, values ...string) link.KeyField {
+	field.When = &link.KeyCondition{Path: path, Values: values}
+	return field
+}
+
+func TestAConditionIsNamedWithTheTypeAndTheKeyItIsOn(t *testing.T) {
+	fields := []link.KeyField{
+		{Kind: link.KindAWSARN, Path: "status.arn"},
+		conditional(link.KeyField{Kind: link.KindAWSVPCID, Path: "spec.group"}, "spec.type"),
+	}
+	err := link.Validate(link.Declarations{Owner: "acme", Types: map[string][]link.KeyField{"widgets": fields}})
+	require.ErrorIs(t, err, link.ErrInvalid)
+	require.ErrorContains(t, err, `key 1 of the type "widgets"`)
+	require.ErrorContains(t, err, "the condition")
+}
+
+func TestAConditionHoldsAsManyAndAsLongValuesAsTheBoundsAllow(t *testing.T) {
+	values := make([]string, link.MaxConditionValues)
+	for i := range values {
+		values[i] = strings.Repeat(string(rune('a'+i)), link.MaxConditionValueBytes)
+	}
+	fields := []link.KeyField{
+		{
+			Kind: link.KindAWSARN, Path: "status.arn",
+			When: &link.KeyCondition{Path: `metadata.annotations.example\.com/kind.0`, Values: values, Prefix: true},
+		},
+	}
+	declared := link.Declarations{Owner: "acme", Types: map[string][]link.KeyField{"widgets": fields}}
+	require.NoError(t, link.Validate(declared))
+}
+
+func TestAConditionPathNamesOnePlace(t *testing.T) {
+	declare := func(path string) error {
+		fields := []link.KeyField{conditional(link.KeyField{Kind: link.KindAWSARN, Path: "status.arn"}, path, "x")}
+		return link.Validate(link.Declarations{Owner: "acme", Types: map[string][]link.KeyField{"widgets": fields}})
+	}
+	for _, path := range []string{
+		"spec.type", "spec.containers.0.name", `metadata.annotations.example\.com/type`, `spec.a.\#.b`, `spec.a\#`, "7",
+	} {
+		require.NoError(t, declare(path), path)
+	}
+	for _, path := range []string{"#.type", "spec.#.type", "spec.items.#.a.#.b"} {
+		require.ErrorContains(t, declare(path), "uses #", path)
+	}
+}
+
+func TestTwoKeysThatDifferOnlyInTheirConditionAreTwoKeys(t *testing.T) {
+	ebs := &link.KeyCondition{Path: "spec.csi.driver", Values: []string{"ebs.csi.aws.com"}}
+	efs := &link.KeyCondition{Path: "spec.csi.driver", Values: []string{"efs.csi.aws.com"}}
+	handle := link.KeyField{Kind: link.KindAWSEBSVolume, Path: "spec.csi.volumeHandle", Relationship: "backed_by"}
+	declare := func(fields ...link.KeyField) error {
+		return link.Validate(link.Declarations{Owner: "acme", Types: map[string][]link.KeyField{"volumes": fields}})
+	}
+	with := func(when *link.KeyCondition) link.KeyField {
+		field := handle
+		field.When = when
+		return field
+	}
+	require.NoError(t, declare(with(ebs), with(efs)), "one path, two drivers")
+	require.NoError(t, declare(with(nil), with(ebs)), "a field with a condition and one with none")
+	require.NoError(t, declare(
+		with(&link.KeyCondition{Path: "spec.csi.driver", Values: []string{"ebs.csi.aws.com"}, Prefix: true}),
+		with(ebs),
+	), "a prefix is another condition")
+	require.NoError(t, declare(
+		with(&link.KeyCondition{Path: "spec.csi.driver", Values: []string{"ebs.csi.aws.com", "x"}}),
+		with(ebs),
+	), "another list of values is another condition")
+	require.NoError(t, declare(
+		with(&link.KeyCondition{Path: "spec.driver", Values: []string{"ebs.csi.aws.com"}}),
+		with(ebs),
+	), "another path is another condition")
+
+	twice := &link.KeyCondition{Path: "spec.csi.driver", Values: []string{"ebs.csi.aws.com"}}
+	require.ErrorContains(t, declare(with(ebs), with(twice)), "repeats", "a condition that is equal is the same")
+	require.ErrorContains(t, declare(with(nil), with(nil)), "repeats")
 }
 
 func TestASeparatorIsOneASCIICharacter(t *testing.T) {

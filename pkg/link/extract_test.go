@@ -37,15 +37,77 @@ func TestAnIngressGivesItsReferencesInTheOrderOfItsFields(t *testing.T) {
 
 	assert.Equal(t, []link.Key{
 		{Kind: link.KindAWSVPCID, Value: "sg-0123456789abcdef0", Relationship: "uses"},
-		{Kind: link.KindAWSVPCID, Value: "sg-0fedcba9876543210", Relationship: "uses"},
 		{Kind: link.KindAWSARN, Value: "arn:aws:acm:us-east-1:123456789012:certificate/abc", Relationship: "uses"},
 		{Kind: link.KindAWSARN, Value: "arn:aws:acm:us-east-1:123456789012:certificate/def", Relationship: "uses"},
 		{Kind: link.KindAWSELBDNS, Value: "k8s-web-1234567890.us-east-1.elb.amazonaws.com", Relationship: "exposes"},
 	}, keys)
 	assert.Equal(t, []link.Drop{
 		{Kind: link.KindAWSVPCID, Reason: link.DropUnresolved},
+		{Kind: link.KindAWSVPCID, Reason: link.DropUnresolved},
 		{Kind: link.KindAWSELBDNS, Reason: link.DropUnresolved},
-	}, drops, "a group name and a hostname that is no load balancer's are counted by kind, and sent nowhere")
+	}, drops, "a group name, even one in capitals, and a hostname that is no load balancer's are counted by kind")
+}
+
+// The controller of a load balancer reads "SG-0123abcd" as the name of a security group. A name is not an identifier,
+// so it is no key and joins no group; the group that the same text in lower case names is joined.
+func TestAGroupNameThatLooksLikeAnIdentifierInCapitalsJoinsNoGroup(t *testing.T) {
+	fields := []link.KeyField{
+		{Kind: link.KindAWSVPCID, Path: "groups", Split: ",", Relationship: "uses"},
+		{Kind: link.KindAWSVPCID, Path: "groupId"},
+	}
+	var drops []link.Drop
+	keys := extractor(t, fields).Extract(
+		[]byte(`{"groups": "SG-0123abcd,sg-0123abcd, sg-0123ABCD", "groupId": "sg-0123abcd"}`),
+		nil, func(d link.Drop) { drops = append(drops, d) },
+	)
+	assert.Equal(t, []link.Key{
+		{Kind: link.KindAWSVPCID, Value: "sg-0123abcd", Relationship: "uses"},
+		{Kind: link.KindAWSVPCID, Value: "sg-0123abcd"},
+	}, keys, "only the group whose text is the group's identifier is joined to the group that holds it")
+	assert.Equal(t, []link.Drop{
+		{Kind: link.KindAWSVPCID, Reason: link.DropUnresolved},
+		{Kind: link.KindAWSVPCID, Reason: link.DropUnresolved},
+	}, drops)
+}
+
+// Route 53 writes the alias of a record to a load balancer with "dualstack." before the name that the load balancer
+// has, so the record refers to the value that the load balancer holds.
+func TestADualstackAliasAndTheLoadBalancerItNamesAreOneValue(t *testing.T) {
+	record := extractor(t, []link.KeyField{
+		{Kind: link.KindAWSELBDNS, Path: "AliasTarget.DNSName", Relationship: "exposes"},
+		{Kind: link.KindAWSELBDNS, Path: "ResourceRecords.#.Value", Relationship: "exposes"},
+	})
+	balancer := extractor(t, []link.KeyField{{Kind: link.KindAWSELBDNS, Path: "DNSName"}})
+
+	for name, dns := range map[string]string{
+		"an Application Load Balancer": "web-1234567890.us-west-2.elb.amazonaws.com",
+		"a Network Load Balancer":      "web-0123456789abcdef.elb.us-west-2.amazonaws.com",
+	} {
+		var drops int
+		held := balancer.Extract([]byte(`{"DNSName": "`+dns+`"}`), nil, func(link.Drop) { drops++ })
+		require.Len(t, held, 1, name)
+
+		for _, alias := range []string{"dualstack." + dns + ".", dns + ".", "DUALSTACK." + strings.ToUpper(dns)} {
+			referred := record.Extract(
+				[]byte(`{"AliasTarget": {"DNSName": "`+alias+`"}}`), nil, func(link.Drop) { drops++ },
+			)
+			require.Len(t, referred, 1, name+" "+alias)
+			assert.Equal(t, held[0].Value, referred[0].Value, name+" "+alias)
+			assert.True(t, referred[0].Refers())
+			assert.False(t, held[0].Refers())
+		}
+		assert.Zero(t, drops, name)
+	}
+
+	var drops int
+	cname := record.Extract(
+		[]byte(`{"ResourceRecords": [{"Value": "dualstack.web-1234567890.us-west-2.elb.amazonaws.com"}]}`), nil,
+		func(link.Drop) { drops++ },
+	)
+	assert.Equal(t, []link.Key{
+		{Kind: link.KindAWSELBDNS, Value: "web-1234567890.us-west-2.elb.amazonaws.com", Relationship: "exposes"},
+	}, cname)
+	assert.Zero(t, drops)
 }
 
 func TestARecordWithNothingDeclaredGivesNothingAndCountsNothing(t *testing.T) {
@@ -177,8 +239,21 @@ func TestATypedIdentifierIsEveryKindItCouldBe(t *testing.T) {
 		"arn:aws:acm:us-east-1:123456789012:certificate/abc": {
 			{Kind: link.KindAWSARN, Value: "arn:aws:acm:us-east-1:123456789012:certificate/abc"},
 		},
-		"  SG-0123456789ABCDEF0 ": {
+		"  sg-0123456789abcdef0 ": {
 			{Kind: link.KindAWSVPCID, Value: "sg-0123456789abcdef0"},
+		},
+		"  SG-0123456789ABCDEF0 ":               nil,
+		"SG-0123abcd":                           nil,
+		"aws:///us-west-2a/i-0123456789abcdef0": {{Kind: link.KindAWSEC2Instance, Value: "i-0123456789abcdef0"}},
+		"vol-0123456789abcdef0":                 {{Kind: link.KindAWSEBSVolume, Value: "vol-0123456789abcdef0"}},
+		"fs-0123456789abcdef0:/data:fsap-0abcdef1": {
+			{Kind: link.KindAWSEFSAccessPoint, Value: "fsap-0abcdef1"},
+			{Kind: link.KindAWSEFSFileSystem, Value: "fs-0123456789abcdef0"},
+		},
+		"fs-0123456789abcdef0:/data": {{Kind: link.KindAWSEFSFileSystem, Value: "fs-0123456789abcdef0"}},
+		"dualstack.web-1.us-east-1.elb.amazonaws.com": {
+			{Kind: link.KindAWSELBDNS, Value: "web-1.us-east-1.elb.amazonaws.com"},
+			{Kind: link.KindDNSName, Value: "dualstack.web-1.us-east-1.elb.amazonaws.com"},
 		},
 		"Web-1.US-East-1.ELB.amazonaws.com": {
 			{
@@ -196,6 +271,16 @@ func TestATypedIdentifierIsEveryKindItCouldBe(t *testing.T) {
 	}
 	for text, want := range cases {
 		assert.Equal(t, want, link.ParseIdentifier(text), text)
+	}
+}
+
+// The in-tree identifier of a volume has the zone before the volume, so it is the volume that a pasted text names and
+// also, as any "scheme://host" is, an origin that no resource holds.
+func TestAPastedInTreeVolumeIdentifierFindsItsVolume(t *testing.T) {
+	keys := link.ParseIdentifier("aws://us-east-1a/vol-0123456789abcdef0")
+	assert.Contains(t, keys, link.Key{Kind: link.KindAWSEBSVolume, Value: "vol-0123456789abcdef0"})
+	for _, key := range keys {
+		assert.False(t, key.Refers())
 	}
 }
 

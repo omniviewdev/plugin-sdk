@@ -250,3 +250,145 @@ func TestAPluginChecksItsCatalogAndSeesTheKeysItReads(t *testing.T) {
 	catalog.Types[0].Keys[1].Kind = "acme.unknown"
 	assert.NotEmpty(t, linktest.Check(catalog))
 }
+
+// serviceCatalog declares the keys of a Service of Kubernetes under conditions: the groups of a load balancer are the
+// Service's when its type is LoadBalancer, and the name of an ExternalName is its own.
+func serviceCatalog() resourcev2.Catalog {
+	catalog := ingressCatalog()
+	catalog.KeyKinds = nil
+	catalog.Types[0].Type = "services"
+	catalog.Types[0].Keys = []link.KeyField{
+		{
+			Kind:         link.KindAWSVPCID,
+			Path:         `metadata.annotations.example\.com/groups`,
+			Split:        ",",
+			Relationship: "uses",
+			When:         &link.KeyCondition{Path: "spec.type", Values: []string{"LoadBalancer"}},
+		},
+		{
+			Kind:         link.KindDNSName,
+			Path:         "spec.externalName",
+			Relationship: "exposes",
+			When:         &link.KeyCondition{Path: "spec.type", Values: []string{"ExternalName"}},
+		},
+	}
+	return catalog
+}
+
+// The keys that a body gives are what the join reads. A Service that is not a load balancer refers to nothing, a name
+// that looks like a group in capitals joins no group, and the alias that Route 53 writes joins the load balancer that
+// has the name: the links the reference makes over the keys that the declarations read, and no others.
+func TestTheReferenceJoinsTheKeysThatTheDeclarationsReadAndNoOthers(t *testing.T) {
+	typed := func(name string, keys ...link.KeyField) resourcev2.ResourceType {
+		resource := ingressCatalog().Types[0]
+		resource.Type, resource.Keys = name, keys
+		return resource
+	}
+	balancer := &link.KeyCondition{Path: "spec.type", Values: []string{"LoadBalancer"}}
+	catalog := ingressCatalog()
+	catalog.KeyKinds = nil
+	catalog.Types = []resourcev2.ResourceType{
+		typed("services",
+			link.KeyField{
+				Kind: link.KindAWSVPCID, Path: `metadata.annotations.example\.com/groups`, Split: ",", Relationship: "uses",
+				When: balancer,
+			},
+			link.KeyField{
+				Kind: link.KindAWSELBDNS, Path: "status.loadBalancer.ingress.#.hostname", Relationship: "exposes",
+				When: balancer,
+			},
+		),
+		typed("securitygroups", link.KeyField{Kind: link.KindAWSVPCID, Path: "GroupId"}),
+		typed("loadbalancers", link.KeyField{Kind: link.KindAWSELBDNS, Path: "DNSName"}),
+		typed("recordsets", link.KeyField{Kind: link.KindAWSELBDNS, Path: "AliasTarget.DNSName", Relationship: "exposes"}),
+	}
+	linktest.Validate(t, catalog)
+
+	const (
+		groupA = "sg-0123456789abcdef0"
+		groupB = "sg-0fedcba9876543210"
+		dns    = "web-1234567890.us-west-2.elb.amazonaws.com"
+	)
+	service := func(kind string) string {
+		return `{"metadata": {"annotations": {"example.com/groups": "` + groupA + `, SG-0FEDCBA9876543210, ` +
+			`SG-0fedcba9876543210"}}, "spec": {"type": "` + kind + `"}, "status": {"loadBalancer": {"ingress": ` +
+			`[{"hostname": "` + dns + `"}]}}}`
+	}
+	resource := func(id, plugin, typeName, body string) linktest.Resource {
+		var keys []linktest.Key
+		for _, key := range linktest.Keys(t, catalog, typeName, []byte(body)) {
+			keys = append(keys, linktest.Key{Key: key})
+		}
+		return linktest.Resource{
+			ID: id, Plugin: plugin, Environment: plugin + "-env", Type: typeName, Name: id, Keys: keys,
+		}
+	}
+	scenario := linktest.Scenario{
+		Name: "services, groups and a load balancer",
+		Resources: []linktest.Resource{
+			resource("balancer", "acme", "services", service("LoadBalancer")),
+			resource("stale", "acme", "services", service("ClusterIP")),
+			resource("group-a", "cloud", "securitygroups", `{"GroupId": "`+groupA+`"}`),
+			resource("group-b", "cloud", "securitygroups", `{"GroupId": "`+groupB+`"}`),
+			resource("load-balancer", "cloud", "loadbalancers", `{"DNSName": "`+dns+`"}`),
+			resource("record", "cloud", "recordsets", `{"AliasTarget": {"DNSName": "dualstack.`+dns+`."}}`),
+		},
+	}
+	rule := func(name, kind, relationship string) linktest.Rule {
+		return linktest.Rule{
+			Name: name, Join: linktest.RuleReference, Kind: kind, Relationship: relationship,
+			Sense: linktest.SenseForward, Strength: link.Strong,
+		}
+	}
+	uses := rule("uses aws.vpc.id", link.KindAWSVPCID, "uses")
+	exposes := rule("exposes aws.elb.dns", link.KindAWSELBDNS, "exposes")
+	made := func(r linktest.Rule, from, to, value string) linktest.Link {
+		return linktest.Link{
+			From: from, To: to, Relationship: r.Relationship, Sense: r.Sense,
+			Via: linktest.Via{Kind: r.Kind, Value: value, Rule: r.Name, Strength: r.Strength},
+		}
+	}
+	want := linktest.Expectation{
+		At: 1, Mode: linktest.ModeAll,
+		Links: []linktest.Link{
+			made(uses, "balancer", "group-a", groupA),
+			made(exposes, "balancer", "load-balancer", dns),
+			made(exposes, "record", "load-balancer", dns),
+		},
+	}
+	reading := linktest.Case{Name: "L3", Joins: []linktest.Join{linktest.JoinStore}, Rules: []linktest.Rule{uses, exposes}}
+	got := linktest.Evaluate(t, reading, scenario, want)
+	assert.Empty(t, linktest.Differences(want, got), "no link to group-b, and none from the Service of the past")
+	assert.Empty(t, got.Dangling, "a value that no kind accepts is no reference that nothing holds")
+}
+
+func TestAPluginSeesNoKeyAndNoDropForARecordThatDoesNotMeetTheConditionOfAField(t *testing.T) {
+	catalog := serviceCatalog()
+	assert.Empty(t, linktest.Check(catalog))
+	linktest.Validate(t, catalog)
+
+	stale := `"metadata": {"annotations": {"example.com/groups": "sg-0123456789abcdef0, SG-0fedcba9876543210, web"}}`
+	balancer := []byte(`{` + stale + `, "spec": {"type": "LoadBalancer"}}`)
+	clusterIP := []byte(`{` + stale + `, "spec": {"type": "ClusterIP"}}`)
+	assert.Equal(t,
+		[]link.Key{{Kind: link.KindAWSVPCID, Value: "sg-0123456789abcdef0", Relationship: "uses"}},
+		linktest.Keys(t, catalog, "services", balancer),
+		"a group name, even in the form of an identifier in capitals, is no group")
+	assert.Empty(t, linktest.Keys(t, catalog, "services", clusterIP), "a Service of the past refers to nothing")
+
+	// Keys leaves out what a field reads and its kind refuses, so what is counted is read from the extractor that Keys
+	// uses. A field that is not read counts nothing, as one whose path is absent does.
+	table, err := link.Declarations{Owner: catalog.Provider, Kinds: catalog.KeyKinds}.Table()
+	require.NoError(t, err)
+	extractor, err := link.NewExtractor(table, catalog.Types[0].Keys)
+	require.NoError(t, err)
+	var drops []link.Drop
+	count := func(d link.Drop) { drops = append(drops, d) }
+	assert.Empty(t, extractor.Extract(clusterIP, nil, count))
+	assert.Empty(t, drops)
+	extractor.Extract(balancer, nil, count)
+	assert.Len(t, drops, 2, "the same annotation on a Service that is read is counted: two values are no groups")
+
+	catalog.Types[0].Keys[0].When.Path = "spec.items.#.type"
+	assert.NotEmpty(t, linktest.Check(catalog), "a condition that reads every element is none that the host admits")
+}

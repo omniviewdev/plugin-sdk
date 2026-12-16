@@ -46,6 +46,24 @@ func ValidPath(path string) error {
 	return validSegment(path, path[start:], true)
 }
 
+// readsEachElement reports whether a path that [ValidPath] admits has a member that is "#", which reads every element
+// of an array. A "#" that a backslash is before is part of a name.
+func readsEachElement(path string) bool {
+	start := 0
+	for i := 0; i <= len(path); i++ {
+		switch {
+		case i < len(path) && path[i] == '\\':
+			i++
+		case i == len(path) || path[i] == '.':
+			if path[start:i] == "#" {
+				return true
+			}
+			start = i + 1
+		}
+	}
+	return false
+}
+
 // validSegment refuses an empty member, and a "#" that ends the path.
 func validSegment(path, segment string, last bool) error {
 	switch {

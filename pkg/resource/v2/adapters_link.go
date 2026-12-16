@@ -1,6 +1,7 @@
 package resourcev2
 
 import (
+	"slices"
 	"strconv"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/link"
@@ -14,9 +15,32 @@ func toKeyFields(v []link.KeyField) []*resourcepb.KeyField {
 	}
 	p := make([]*resourcepb.KeyField, len(v))
 	for i, f := range v {
-		p[i] = &resourcepb.KeyField{Kind: f.Kind, Path: f.Path, Split: f.Split, Relationship: f.Relationship}
+		p[i] = &resourcepb.KeyField{
+			Kind: f.Kind, Path: f.Path, Split: f.Split, Relationship: f.Relationship, When: toKeyCondition(f.When),
+		}
 	}
 	return p
+}
+
+// toKeyCondition encodes the condition of a key field, which may be none. The result owns its storage.
+func toKeyCondition(v *link.KeyCondition) *resourcepb.KeyCondition {
+	if v == nil {
+		return nil
+	}
+	return &resourcepb.KeyCondition{Path: v.Path, Values: slices.Clone(v.Values), Prefix: v.Prefix}
+}
+
+// keyCondition decodes the condition of a key field, which may be none, recording a violated bound in d. The result
+// owns its storage.
+func (d *adapterDecoder) keyCondition(p *resourcepb.KeyCondition) *link.KeyCondition {
+	if p == nil {
+		return nil
+	}
+	if len(p.GetValues()) > link.MaxConditionValues {
+		d.err = limited("a key condition lists too many values")
+		return nil
+	}
+	return &link.KeyCondition{Path: p.GetPath(), Values: slices.Clone(p.GetValues()), Prefix: p.GetPrefix()}
 }
 
 // keyFields decodes a type's key declarations, recording a violated bound in d. The
@@ -35,7 +59,13 @@ func (d *adapterDecoder) keyFields(p []*resourcepb.KeyField) []link.KeyField {
 			d.fail("missing key declaration")
 			return nil
 		}
-		v[i] = link.KeyField{Kind: f.GetKind(), Path: f.GetPath(), Split: f.GetSplit(), Relationship: f.GetRelationship()}
+		v[i] = link.KeyField{
+			Kind: f.GetKind(), Path: f.GetPath(), Split: f.GetSplit(), Relationship: f.GetRelationship(),
+			When: d.keyCondition(f.GetWhen()),
+		}
+		if d.err != nil {
+			return nil
+		}
 	}
 	return v
 }

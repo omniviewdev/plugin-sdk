@@ -192,6 +192,19 @@ message KeyField {
   // One ASCII character that separates the values the field holds in one text.
   string split = 3;
   string relationship = 4;
+  // When it is set, the field is read only for a record that meets it. Sent only
+  // on calls that announce the linkKeys feature, as the rest of the declaration is;
+  // a receiver built before the field existed refuses a catalog that carries it.
+  KeyCondition when = 5;
+}
+
+// KeyCondition says when a key field is read: only when the text at path is one of
+// values, or, with prefix set, begins with one of them. A body whose path reads no
+// text does not meet it.
+message KeyCondition {
+  string path = 1;
+  repeated string values = 2;
+  bool prefix = 3;
 }
 
 // KeyKind declares a kind of key a plugin adds to the core kinds, from the forms
