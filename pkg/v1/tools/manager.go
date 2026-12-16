@@ -7,13 +7,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostconnections"
@@ -27,8 +27,6 @@ var (
 	// called without an explicit, nonempty body route.
 	ErrConnectionRequired = errors.New("tool requires a connection")
 )
-
-var toolIDPattern = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
 
 // Manager holds the registered tools and dispatches calls to them.
 type Manager struct {
@@ -119,8 +117,8 @@ func admitToolDescriptor(descriptor *sdkaction.Descriptor, budget *toolCatalogBu
 }
 
 func validateToolLane(descriptor *sdkaction.Descriptor) error {
-	if !toolIDPattern.MatchString(descriptor.ID) {
-		return errors.New("tool ID must match ^[a-z0-9_]{1,64}$")
+	if !ident.ValidToolID(descriptor.ID) {
+		return errors.New("tool ID must match " + ident.ToolIDPattern)
 	}
 	switch descriptor.Scope {
 	case sdkaction.ScopePlugin, sdkaction.ScopeConnection:
