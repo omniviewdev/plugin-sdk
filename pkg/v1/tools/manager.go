@@ -131,6 +131,9 @@ func validateToolLane(descriptor *sdkaction.Descriptor) error {
 	if descriptor.Preview != "" {
 		return errors.New("tools have no preview")
 	}
+	if descriptor.Follows != nil || descriptor.MinIntervalMs != 0 {
+		return errors.New("tools have no follows")
+	}
 	if descriptor.ParamsSchema == nil {
 		return errors.New("tool parameters require an explicit schema")
 	}

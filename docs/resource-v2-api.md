@@ -487,6 +487,44 @@ On the wire a dry run is `ActionInput.dry_run` (field 8) on the finite lane, and
 
 Call `client.PreviewActionPrepared(ctx, request, typ)` after discovery, as for `ActionPrepared`: it sends one RPC. `client.PreviewAction` does cold admission first. Both answer `UNSUPPORTED`, with nothing sent, when the plugin does not state `FeatureActionPreview` or the action's descriptor declares no preview.
 
+### Read actions that follow changes
+
+A host can keep a page's view of a read action current without polling, if the action says what its answer depends on. Declare it on the descriptor. The host runs the action again when that changes, and never on a timer:
+
+```go
+resourcev2.Registration[Client]{
+	Type: "apps/Namespace",
+	Actions: []action.Descriptor{{
+		ID: "summary", Scope: action.ScopeInstance, Effect: action.EffectRead,
+		Follows: &action.Follows{
+			Types:     []string{"apps/Deployment", "apps/Pod"},
+			Where:     action.FollowNamed,
+			Dimension: "namespace",
+		},
+		MinIntervalMs: 2000,
+	}},
+	Action: func(ctx context.Context, c *Client, in resourcev2.ActionRequest) (resourcev2.Value, error) {
+		// Read the namespace's workloads and answer with their summary.
+	},
+}
+```
+
+| Member | Contract |
+| --- | --- |
+| `Follows.Self` | The answer depends on the target's own record, and a new revision of it is a change. It needs an instance action, which has a record. |
+| `Follows.Types` | At most 16 types of the plugin's catalog, each of 1 to 256 bytes and each once. A change to a record of one of them, in the records `Where` names, is a change. An action with no connection (plugin scope) cannot name types. |
+| `Follows.Where` | Which records of `Types`: `everywhere` (every scope of the connection), `target` (the scope of the target: of the instance, or the query scope of the type target) or `named` (the scope whose `Dimension` has the id of the target as its value). Types need it, and nothing else takes it. `target` needs an instance or type action, and `named` an instance action. |
+| `Follows.Dimension` | The scope dimension (1 to 128 bytes) that the target's id is the value of: an action on the namespace `team-a` that names `namespace` follows the records inside `team-a`. `named` needs it, and nothing else takes it. |
+| `MinIntervalMs` | The shortest time between two runs that a change causes. Zero means 1000. A declared value is 250 to 600000, and needs `Follows`: it is not a polling period. `Descriptor.MinInterval()` gives the interval a descriptor has. |
+
+Only a finite action with the `read` effect and no `Confirmation` can follow. A host runs a followed action again without asking anyone, so `Validate` refuses a write, a destructive or `open-ui` action, a streaming action and an action that asks a question, whatever it follows. A tool declares none.
+
+A host that binds a page to the action runs it when the first reader attaches, and again when something it follows changes, at most once per interval: one run is in flight and one is owed, and changes that arrive meanwhile make one run. It does not deliver an answer equal to the last one. An action with no `Follows` runs once, and again only when a person asks. A connection's metadata facts are not a way to say an answer changed, and a plugin does not keep a watch of its own for the purpose: declare what the answer follows.
+
+Declare what the answer depends on, and no more. A type the answer does not read makes the action run for nothing, and a type it reads and does not name leaves the answer stale. The types must be types of the plugin's own catalog. A descriptor cannot be checked against a catalog, which can depend on the connection, so `Validate` checks only the shape of a type: a host checks each type against the catalog it holds, and a plugin's own tests can too.
+
+**A descriptor with `follows` or `minIntervalMs` is a version gate.** The descriptor codec is strict, so a host built on an SDK before the release that added the members refuses a descriptor that carries them, and does not list the action. A descriptor that declares neither emits no member, keeps its bytes and its digest, and loads on any host. Move a host and the plugins that declare them to the new SDK together. Resource wire `5` does not change: a descriptor is JSON, and the members travel in it.
+
 ### Action feature negotiation
 
 Call `Features` on the same `pkg/resource/v2/plugin.Client` you will use for the run. A Go method's presence does not prove remote support.

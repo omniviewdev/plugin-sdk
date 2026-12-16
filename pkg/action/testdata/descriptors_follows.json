@@ -1,0 +1,65 @@
+[
+  {
+    "id": "inspect-payload",
+    "label": "Inspect payload",
+    "description": "Describe the payload of one object.",
+    "icon": "inspect",
+    "scope": "instance",
+    "streaming": false,
+    "effect": "read",
+    "hidden": true,
+    "follows": {"self": true}
+  },
+  {
+    "id": "access-review",
+    "label": "Access review",
+    "description": "Say who may do what.",
+    "icon": "shield",
+    "scope": "instance",
+    "streaming": false,
+    "effect": "read",
+    "paramsSchema": {
+      "type": "object",
+      "properties": {"search": {"type": "string"}},
+      "additionalProperties": false
+    },
+    "follows": {
+      "types": ["acme/Role", "acme/RoleBinding", "acme/ClusterRole", "acme/ClusterRoleBinding"],
+      "where": "everywhere"
+    },
+    "minIntervalMs": 1000
+  },
+  {
+    "id": "group-summary",
+    "label": "Group summary",
+    "description": "",
+    "icon": "",
+    "scope": "instance",
+    "streaming": false,
+    "effect": "read",
+    "follows": {"self": true, "types": ["acme/Widget", "acme/Gadget"], "where": "named", "dimension": "group"},
+    "minIntervalMs": 2000
+  },
+  {
+    "id": "list-rollup",
+    "label": "List rollup",
+    "description": "",
+    "icon": "",
+    "scope": "type",
+    "streaming": false,
+    "effect": "read",
+    "follows": {"types": ["acme/Widget"], "where": "target"},
+    "minIntervalMs": 250
+  },
+  {
+    "id": "estate-health",
+    "label": "Estate health",
+    "description": "",
+    "icon": "",
+    "scope": "connection",
+    "streaming": false,
+    "effect": "read",
+    "follows": {"types": ["acme/Node"], "where": "everywhere"},
+    "minIntervalMs": 600000
+  }
+]

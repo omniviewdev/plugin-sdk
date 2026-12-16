@@ -120,6 +120,28 @@ func TestToolIDsFollowTheToolIDRule(t *testing.T) {
 	}
 }
 
+// A tool is called, never bound to a page: it has no catalog to follow and nothing that runs it again.
+func TestToolsHaveNoFollows(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(*Tool)
+	}{
+		{"types", func(tool *Tool) {
+			tool.Scope = sdkaction.ScopeConnection
+			tool.Follows = &sdkaction.Follows{Types: []string{"opaque/type"}, Where: sdkaction.FollowEverywhere}
+		}},
+		{"minimum interval", func(tool *Tool) { tool.MinIntervalMs = 1000 }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tool := validTool("test", sdkaction.ScopePlugin, sdkaction.EffectRead)
+			tc.change(&tool)
+			require.ErrorContains(t, ValidateDescriptor(tool.Descriptor), "tools have no follows")
+			_, err := NewManager(logging.NewNop(), PluginOpts{Tools: []Tool{tool}})
+			require.ErrorContains(t, err, "tools have no follows")
+		})
+	}
+}
+
 func TestNewManagerRejectsDuplicateIDs(t *testing.T) {
 	_, err := NewManager(logging.NewNop(), PluginOpts{Tools: []Tool{
 		validTool("same", sdkaction.ScopePlugin, sdkaction.EffectRead),

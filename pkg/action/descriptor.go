@@ -1,7 +1,9 @@
-// Package action defines the shared descriptor and event contract for plugin actions.
 package action
 
-import "slices"
+import (
+	"slices"
+	"time"
+)
 
 // Effect describes what running an action does. It does not grant authority.
 type Effect string
@@ -45,8 +47,39 @@ const (
 	PreviewDryRun PreviewMode = "dryRun"
 )
 
+// FollowWhere says which records of Follows.Types a read action follows. Empty
+// declares no types to follow.
+type FollowWhere string
+
+const (
+	// FollowEverywhere follows the records of the types in every scope of the connection.
+	FollowEverywhere FollowWhere = "everywhere"
+	// FollowTarget follows the records of the types in the scope of the action's target: the
+	// scope of the instance an instance action names, or the query scope of the type target a
+	// type action names.
+	FollowTarget FollowWhere = "target"
+	// FollowNamed follows the records of the types in the scope that the target's id names. The
+	// id of the instance is the value of the scope dimension that Follows.Dimension names, so an
+	// action on a namespace follows the records inside that namespace. It needs an instance
+	// action, which has an id.
+	FollowNamed FollowWhere = "named"
+)
+
 // MaxDeadlineSeconds is the longest execution deadline a descriptor can declare.
 const MaxDeadlineSeconds = 21600
+
+// The bounds of a follow declaration.
+const (
+	// MaxFollowTypes is the most types one Follows can name.
+	MaxFollowTypes = 16
+	// MinIntervalDefaultMs is the interval of an action that follows and declares none: one second.
+	MinIntervalDefaultMs = 1000
+	// MinIntervalFloorMs is the shortest interval a descriptor can declare. A host learns of a
+	// change no faster than every 250 ms, so a shorter interval could not be kept.
+	MinIntervalFloorMs = 250
+	// MinIntervalCeilingMs is the longest interval a descriptor can declare: ten minutes.
+	MinIntervalCeilingMs = 600000
+)
 
 // Confirmation describes a question shown before dispatch. Only the title and
 // message interpolate {name}, and only for an instance action.
@@ -95,6 +128,26 @@ const (
 	ConditionAbsent = "absent"
 )
 
+// Follows declares what the answer of a read action depends on, so that a host runs the action
+// again when that changes and never on a timer. It names the target's own record, types of the
+// plugin's catalog, or both: a change to any of them makes the answer stale. It declares
+// something to follow, so an empty Follows is refused.
+type Follows struct {
+	// Self says the answer depends on the target's own record: a new revision of it makes the
+	// answer stale. An instance action has such a record, and no other action does.
+	Self bool `json:"self,omitempty"`
+	// Types are the types of the plugin's catalog whose records the answer depends on: 1 to 16
+	// type IDs of 1 to 256 bytes, each once. Where says which of their records. An action with
+	// no connection (ScopePlugin) cannot name types.
+	Types []string `json:"types,omitempty"`
+	// Where says which records of Types the answer depends on. Types need it and nothing else
+	// takes it.
+	Where FollowWhere `json:"where,omitempty"`
+	// Dimension is the scope dimension (1 to 128 bytes) that the id of the target is the value
+	// of. FollowNamed needs it and nothing else takes it.
+	Dimension string `json:"dimension,omitempty"`
+}
+
 // Descriptor declares an action in one catalog. IDs are unique within that
 // catalog, not globally. Scope and Effect must be explicit.
 type Descriptor struct {
@@ -136,6 +189,14 @@ type Descriptor struct {
 	// finite action that writes: a read has nothing to preview and a stream cannot be
 	// previewed. It is not permission to run the action.
 	Preview PreviewMode `json:"preview,omitempty"`
+	// Follows declares what the answer of a read action depends on. It needs a finite read action
+	// without a Confirmation: a host runs it again without asking anyone. Nil declares nothing:
+	// a host runs the action once, and again only when a person asks.
+	Follows *Follows `json:"follows,omitempty"`
+	// MinIntervalMs is the shortest time between two runs that Follows causes, in milliseconds.
+	// Zero means 1000. A declared value is 250 to 600000, and needs Follows: an interval is not
+	// a polling period, and nothing runs an action on a timer.
+	MinIntervalMs uint32 `json:"minIntervalMs,omitempty"`
 	// ConnectionOwner names the owner of a delegated tools connection. Resource actions cannot set it.
 	ConnectionOwner string `json:"connectionOwner,omitempty"`
 }
@@ -152,6 +213,15 @@ func (d Descriptor) AgentEligible() bool {
 	}
 }
 
+// MinInterval is the shortest time a host lets pass between two runs that Follows causes:
+// MinIntervalMs, or one second when that is zero. It means nothing without Follows.
+func (d Descriptor) MinInterval() time.Duration {
+	if d.MinIntervalMs == 0 {
+		return MinIntervalDefaultMs * time.Millisecond
+	}
+	return time.Duration(d.MinIntervalMs) * time.Millisecond
+}
+
 // Clone copies all mutable members of an admitted Descriptor. It preserves
 // optional field presence, including explicit false presentation flags.
 func (d Descriptor) Clone() Descriptor {
@@ -165,6 +235,11 @@ func (d Descriptor) Clone() Descriptor {
 		d.ProgressSchema = d.ProgressSchema.Clone().Ptr()
 	}
 	d.Confirmation = cloneDescriptorMember(d.Confirmation)
+	if d.Follows != nil {
+		f := *d.Follows
+		f.Types = slices.Clone(f.Types)
+		d.Follows = &f
+	}
 	if d.Presentation != nil {
 		p := *d.Presentation
 		p.Palette = cloneDescriptorMember(p.Palette)
