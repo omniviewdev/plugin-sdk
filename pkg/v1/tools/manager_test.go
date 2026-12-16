@@ -3,12 +3,14 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -83,6 +85,37 @@ func TestNewManagerRejectsInvalidTools(t *testing.T) {
 			if tool.Handler != nil {
 				require.Error(t, ValidateDescriptor(tool.Descriptor))
 			}
+		})
+	}
+}
+
+func TestToolIDsFollowTheToolIDRule(t *testing.T) {
+	cases := []struct {
+		name string
+		id   string
+		ok   bool
+	}{
+		{"lower case letters, digits and underscores", "list_items_2", true},
+		{"the longest id", strings.Repeat("a", 64), true},
+		{"one byte too long", strings.Repeat("a", 65), false},
+		{"empty", "", false},
+		{"an upper case letter", "listItems", false},
+		{"a hyphen", "list-items", false},
+		{"a host id", "omniview/graph.find.v1", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tool := validTool(tc.id, sdkaction.ScopePlugin, sdkaction.EffectRead)
+			validateErr := ValidateDescriptor(tool.Descriptor)
+			_, newErr := NewManager(logging.NewNop(), PluginOpts{Tools: []Tool{tool}})
+			if tc.ok {
+				require.NoError(t, validateErr)
+				require.NoError(t, newErr)
+				return
+			}
+			want := "tool ID must match " + ident.ToolIDPattern
+			require.EqualError(t, validateErr, want)
+			require.ErrorContains(t, newErr, want)
 		})
 	}
 }
