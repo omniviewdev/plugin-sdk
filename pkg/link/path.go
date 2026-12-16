@@ -32,8 +32,6 @@ func ValidPath(path string) error {
 				return err
 			}
 			start = i + 1
-		case c < ' ' || c == 0x7f:
-			return invalidf("the path %q holds a control character", path)
 		case c == '#' && i == start && (i+1 == len(path) || path[i+1] == '.'):
 		case strings.IndexByte(`*?|@#(){}[]"!`, c) >= 0:
 			return invalidf(
@@ -41,6 +39,10 @@ func ValidPath(path string) error {
 				path,
 				c,
 			)
+		}
+		// An escape quotes syntax, not a control character.
+		if path[i] < ' ' || path[i] == 0x7f {
+			return invalidf("the path %q holds a control character", path)
 		}
 	}
 	return validSegment(path, path[start:], true)

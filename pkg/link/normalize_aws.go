@@ -12,7 +12,7 @@ const (
 	maxRegionBytes   = 25
 	maxZoneBytes     = 32
 	regionPrefixLen  = 2
-	regionMinParts   = 3
+	zoneLocationLen  = 3
 	maxRegionDigits  = 2
 	managedAccount   = "aws"
 	// awsURL is the scheme that Kubernetes writes the identifier of an instance and of a volume of AWS with.
@@ -128,15 +128,20 @@ func validRegion(s string) bool {
 	if len(s) > maxRegionBytes {
 		return false
 	}
-	parts := strings.Split(strings.ToLower(s), "-")
-	if len(parts) < regionMinParts || len(parts[0]) != regionPrefixLen || !allBytes(parts[0], isLower) {
+	return validLowerRegion(strings.ToLower(s))
+}
+
+func validLowerRegion(s string) bool {
+	prefix, rest, _ := strings.Cut(s, "-")
+	last := strings.LastIndexByte(rest, '-')
+	if len(prefix) != regionPrefixLen || !allBytes(prefix, isLower) || last < 0 {
 		return false
 	}
-	last := parts[len(parts)-1]
-	if len(last) > maxRegionDigits || !allBytes(last, isDigit) {
+	number := rest[last+1:]
+	if len(number) > maxRegionDigits || !allBytes(number, isDigit) {
 		return false
 	}
-	for _, word := range parts[1 : len(parts)-1] {
+	for word := range strings.SplitSeq(rest[:last], "-") {
 		if !allBytes(word, isLower) {
 			return false
 		}
@@ -161,8 +166,7 @@ func validHexID(s string) bool {
 // normalizeHexID accepts an identifier that is a prefix and 8 or 17 hex digits, all in lower case, and writes it as it
 // is. AWS writes these identifiers in lower case, so a value with a capital in it is a name that happens to look like
 // one: the controller of a load balancer reads "SG-0123abcd" as the name of a security group, which joins no group.
-func normalizeHexID(value, prefix string) (string, bool) {
-	id := strings.TrimSpace(value)
+func normalizeHexID(id, prefix string) (string, bool) {
 	digits, ok := strings.CutPrefix(id, prefix)
 	if !ok || !validHexID(digits) {
 		return "", false
@@ -174,7 +178,7 @@ func normalizeHexID(value, prefix string) (string, bool) {
 // Kubernetes writes it, "aws:///<zone>/<id>" or "aws://<zone>/<id>", and writes the identifier. The provider ID of a
 // node that is no instance, a Fargate node or a machine of another cloud, is none.
 func normalizeEC2Instance(value string) (string, bool) {
-	id, ok := cutAWSURL(strings.TrimSpace(value), true)
+	id, ok := cutAWSURL(strings.TrimSpace(value))
 	if !ok {
 		return "", false
 	}
@@ -182,38 +186,69 @@ func normalizeEC2Instance(value string) (string, bool) {
 }
 
 // normalizeEBSVolume accepts the identifier of a volume, and the identifier of a volume of the in-tree plugin of
-// Kubernetes, "aws://<zone>/<id>", and writes the identifier.
+// Kubernetes, "aws://<zone>/<id>" or "aws:///<zone>/<id>", and writes the identifier.
 func normalizeEBSVolume(value string) (string, bool) {
-	id, ok := cutAWSURL(strings.TrimSpace(value), false)
+	id, ok := cutAWSURL(strings.TrimSpace(value))
 	if !ok {
 		return "", false
 	}
 	return normalizeHexID(id, volumePrefix)
 }
 
-// cutAWSURL returns what follows the zone in an identifier that Kubernetes writes as a URL of the scheme aws, as in
-// "aws://<zone>/<id>". With emptyHost, the zone may also follow a third slash, "aws:///<zone>/<id>", which is how the
-// provider ID of a node is written. A value that is no URL of the scheme is its own identifier.
-func cutAWSURL(value string, emptyHost bool) (string, bool) {
+// cutAWSURL takes the zone from the host or the first path segment. A bare identifier is its own value.
+func cutAWSURL(value string) (string, bool) {
 	rest, isURL := strings.CutPrefix(value, awsURL)
 	if !isURL {
 		return value, true
 	}
-	if emptyHost {
-		rest = strings.TrimPrefix(rest, "/")
-	}
-	zone, id, found := strings.Cut(rest, "/")
+	zone, id, found := strings.Cut(strings.TrimPrefix(rest, "/"), "/")
 	if !found || !validZone(zone) {
 		return "", false
 	}
 	return id, true
 }
 
-// validZone reports whether s is the name of an availability zone or of a zone of another kind that a region has:
-// "us-east-1a", "us-west-2-lax-1a".
+// validZone accepts a region R (two letters, one or more hyphenated words, then -N, as in us-gov-west-1;
+// eusc- may precede the region), an Availability Zone R<letter>, a Local Zone R-<city>-N<letter> or a
+// Wavelength Zone R-wlN-<city>-wlz-N. Letters are lower-case ASCII, a city is three letters and N is a
+// positive one- or two-digit number without a leading zero. Check the shape, not a list of current regions.
 func validZone(s string) bool {
-	return len(s) <= maxZoneBytes && allBytes(s, func(c byte) bool { return isLower(c) || isDigit(c) || c == '-' }) &&
-		isLower(s[0])
+	if len(s) > maxZoneBytes {
+		return false
+	}
+	end := strings.IndexAny(s, "0123456789")
+	if end < 0 || s[end] == '0' {
+		return false
+	}
+	for end < len(s) && isDigit(s[end]) {
+		end++
+	}
+	if end > maxRegionBytes || !validLowerRegion(strings.TrimPrefix(s[:end], "eusc-")) {
+		return false
+	}
+	suffix := s[end:]
+	if len(suffix) <= 1 {
+		return suffix == "" || isLower(suffix[0])
+	}
+	return suffix[0] == '-' && validZoneExtension(suffix[1:])
+}
+
+func validZoneExtension(s string) bool {
+	first, rest, _ := strings.Cut(s, "-")
+	if len(first) == zoneLocationLen && allBytes(first, isLower) {
+		last := len(rest) - 1
+		return last > 0 && isLower(rest[last]) && validZoneNumber(rest[:last])
+	}
+	group, ok := strings.CutPrefix(first, "wl")
+	if !ok || !validZoneNumber(group) {
+		return false
+	}
+	city, number, found := strings.Cut(rest, "-wlz-")
+	return found && len(city) == zoneLocationLen && allBytes(city, isLower) && validZoneNumber(number)
+}
+
+func validZoneNumber(s string) bool {
+	return len(s) <= maxRegionDigits && allBytes(s, isDigit) && s[0] != '0'
 }
 
 // efsHandle holds the parts of the handle of a volume of the CSI driver of EFS that name a resource.
@@ -224,17 +259,20 @@ type efsHandle struct {
 	accessPoint string
 }
 
-// parseEFSHandle splits the handle of a volume of the CSI driver of EFS, "<fs-id>[:<path>][:<fsap-id>]": the file
-// system, a path in it that is empty or begins with a slash, and an access point. The parts are not checked beyond the
-// shape of the handle.
+// parseEFSHandle validates the entire CSI handle "<fs-id>[:<path>][:<fsap-id>]" before returning either identifier.
 func parseEFSHandle(text string) (efsHandle, bool) {
-	fileSystem, rest, hasPath := strings.Cut(text, ":")
-	if !hasPath {
-		return efsHandle{fileSystem: fileSystem, accessPoint: ""}, true
+	fileSystem, rest, _ := strings.Cut(text, ":")
+	if _, ok := normalizeHexID(fileSystem, fileSystemPrefix); !ok {
+		return efsHandle{}, false
 	}
 	path, accessPoint, hasAccessPoint := strings.Cut(rest, ":")
-	if !validEFSPath(path) || hasAccessPoint && (accessPoint == "" || strings.Contains(accessPoint, ":")) {
-		return efsHandle{fileSystem: "", accessPoint: ""}, false
+	if !validEFSPath(path) {
+		return efsHandle{}, false
+	}
+	if hasAccessPoint {
+		if _, ok := normalizeHexID(accessPoint, accessPointPrefix); !ok {
+			return efsHandle{}, false
+		}
 	}
 	return efsHandle{fileSystem: fileSystem, accessPoint: accessPoint}, true
 }
@@ -249,10 +287,7 @@ func validEFSPath(s string) bool {
 // EFS, which names the file system first, and writes the identifier.
 func normalizeEFSFileSystem(value string) (string, bool) {
 	handle, ok := parseEFSHandle(strings.TrimSpace(value))
-	if !ok {
-		return "", false
-	}
-	return normalizeHexID(handle.fileSystem, fileSystemPrefix)
+	return handle.fileSystem, ok
 }
 
 // normalizeEFSAccessPoint accepts the identifier of an access point, and the handle of a volume of the CSI driver of
@@ -263,13 +298,7 @@ func normalizeEFSAccessPoint(value string) (string, bool) {
 		return normalizeHexID(text, accessPointPrefix)
 	}
 	handle, ok := parseEFSHandle(text)
-	if !ok || handle.accessPoint == "" {
-		return "", false
-	}
-	if _, ok = normalizeHexID(handle.fileSystem, fileSystemPrefix); !ok {
-		return "", false
-	}
-	return normalizeHexID(handle.accessPoint, accessPointPrefix)
+	return handle.accessPoint, ok && handle.accessPoint != ""
 }
 
 // normalizeVPCID accepts the identifier of a resource of a VPC: the prefix says which resource it is. Like every

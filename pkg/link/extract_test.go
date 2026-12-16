@@ -225,6 +225,7 @@ func TestAPathIsReadAsGJSONReadsIt(t *testing.T) {
 	refused := []string{
 		"", ".", "a.", ".a", "a..b", "a.#", "#", `a\`, "a.*", "a?b", "a|b", "@this", "a.@reverse", `a.#(b=="c")`, "a.#(b)#.c",
 		"{a,b}", "[a,b]", "!true", "a.(b)", `a."b"`, "a\x00b", "a\nb", strings.Repeat("a", link.MaxPathBytes+1), "a.\xff",
+		"a\\\nb", "a\\\x00b", "a\\\x7f",
 	}
 	for _, path := range refused {
 		require.ErrorIs(t, link.ValidPath(path), link.ErrInvalid, "%q", path)

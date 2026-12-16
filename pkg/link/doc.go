@@ -68,10 +68,10 @@
 // search, extraction and agents compare one way. The identifiers of AWS are the forms that need it:
 //
 //   - aws.ec2.instance reads the provider ID of a node of Kubernetes, "aws:///<zone>/<id>" and "aws://<zone>/<id>".
-//   - aws.ebs.volume reads the identifier of an in-tree volume, "aws://<zone>/<id>".
+//   - aws.ebs.volume reads the identifier of an in-tree volume, "aws:///<zone>/<id>" and "aws://<zone>/<id>".
 //   - aws.efs.filesystem reads the handle of a volume of the CSI driver of EFS, "<fs-id>[:<path>][:<fsap-id>]", as the
 //     file system it names; aws.efs.accesspoint reads the handle that names an access point as that access point, and
-//     refuses one that names none.
+//     refuses one that names none. Both refuse the whole handle if either identifier is malformed.
 //   - aws.elb.dns reads the alias that Route 53 writes for a load balancer, "dualstack.<name>", as the name.
 //
 // The kinds of those identifiers, aws.ec2.instance, aws.ebs.volume, aws.efs.filesystem, aws.efs.accesspoint and
