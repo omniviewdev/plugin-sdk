@@ -15,6 +15,8 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/link"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 // These finite ceilings apply independently of the host's predicate policy.
@@ -208,6 +210,19 @@ func (b *metadataBudget) visit(v reflect.Value, depth int) error {
 	return nil
 }
 
+// validateConfiguredKeys checks the keys a connection holds from its configuration (types.Connection.Keys), the one
+// rule of a connection that the shape of its fields does not say. The error names the key and never holds a value.
+func validateConfiguredKeys(connection reflect.Value) error {
+	keys, ok := reflect.TypeAssert[[]link.ConnectionKey](connection.FieldByName("Keys"))
+	if !ok {
+		return invalid("invalid connection keys")
+	}
+	if err := link.ValidateConnectionKeys(keys); err != nil {
+		return invalid(err.Error())
+	}
+	return nil
+}
+
 func (b *metadataBudget) structFields(v reflect.Value, depth int) error {
 	if v.Type() == reflect.TypeFor[time.Time]() {
 		t, ok := reflect.TypeAssert[time.Time](v)
@@ -229,6 +244,11 @@ func (b *metadataBudget) structFields(v reflect.Value, depth int) error {
 			return invalid("invalid action scalar")
 		}
 		return b.scalarFields(scalar, depth)
+	}
+	if v.Type() == reflect.TypeFor[types.Connection]() {
+		if err := validateConfiguredKeys(v); err != nil {
+			return err
+		}
 	}
 	if fields, ok := metadataFieldPlans[v.Type()]; ok {
 		for _, field := range fields {

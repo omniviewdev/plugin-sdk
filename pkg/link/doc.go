@@ -18,9 +18,11 @@
 //     [Declarations] and [Validate].
 //   - The reading of the keys of a record: [Extractor], [Key] and [Drop].
 //   - The reading of an identifier a person typed: [ParseIdentifier].
+//   - The keys a connection holds from its own configuration, before it connects: [ValidateConnectionKeys], and
+//     [SPKIDigests], the one function that writes the public key of a certificate as a value of x509.spki.
 //   - The rules the SDK itself names: [PairRules].
 //   - The bounds: [MaxKeyFieldsPerType], [MaxKeysPerResource], [MaxKeyValueBytes], [MaxConnectionKeys],
-//     [MaxKindSpecs], [MaxPathBytes], [MaxConditionValues] and [MaxConditionValueBytes].
+//     [MaxSPKIBundleBytes], [MaxKindSpecs], [MaxPathBytes], [MaxConditionValues] and [MaxConditionValueBytes].
 //
 // Version 2 removed the kind of the log groups of CloudWatch, which joined the groups of two accounts that share a
 // name: a log group is held and referred to by its ARN. It also narrowed the identifiers of AWS to lower case (see
@@ -51,6 +53,18 @@
 // A connection declares what identifies the target it reaches with [ConnectionKey]: the cluster, the account.
 // Declarations travel in the catalog a host already admits, to a host that announced the feature that reads them
 // (resourcev2.FeatureLinkKeys); a host that predates them is sent none.
+//
+// A connection also holds keys that its plugin reads from its own configuration, without a call to the target:
+// types.Connection.Keys, such as the origin and the certificate authority of the API server of a cluster, or the
+// account of a cloud profile. They are listed with the connection, so they are known while it is not connected, and
+// the keys of the catalog come in addition once it is. Only core kinds may be listed, at most [MaxConnectionKeys],
+// each with a value its kind accepts and no two alike: [ValidateConnectionKeys] says which, and the metadata checks of
+// the resource transport call it, on encode and on decode. They are sent only to a host that announced
+// resourcev2.FeatureConnectionKeys. A certificate authority is held as the public keys of its certificates, which
+// [SPKIDigests] writes as values of x509.spki: every plugin hashes a certificate that way and no other, because two
+// hashes that differ link nothing and say nothing of why. The pair rule ([PairRules]) joins a connection and the
+// cluster it reaches only when the authority and the origin both match; a cluster whose configuration skips the
+// verification of TLS states no authority, and the pair rule links it to no cluster.
 //
 // Paths are read with the syntax of github.com/tidwall/gjson, which is how the host reads the field paths of its
 // relationship descriptors. [ValidPath] says which part of it a key may use. [Extractor] is the one reader of the

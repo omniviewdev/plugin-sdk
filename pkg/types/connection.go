@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/link"
 )
 
 const (
@@ -105,6 +107,21 @@ type Connection struct {
 	// This is used by the host to orchestrate behaviors like auto-connect.
 	Lifecycle ConnectionLifecycle `json:"lifecycle"`
 
+	// Keys are the keys that identify what the connection reaches: the origin and the certificate authority of the API
+	// server of a cluster, the account of a cloud profile. The plugin reads them from its own configuration, without a
+	// call to the target, so they are known while the connection is not connected. The keys that the plugin declares in
+	// its catalog (Catalog.ConnectionKeys) come in addition, once the connection is connected. The connection holds
+	// them, as it holds its other keys: two things that hold one value of an exclusive kind are one thing seen twice.
+	//
+	// Only core kinds (link.Core) may be listed, at most link.MaxConnectionKeys, each with a value its kind accepts
+	// and no two alike. The metadata checks refuse any other, on encode and on decode (link.ValidateConnectionKeys).
+	// A plugin sends them only to a host that announced resourcev2.FeatureConnectionKeys; a host that did not is sent
+	// the connection without them. The keys are the plugin's, not the host's: a host that overrides a connection does
+	// not set them, and the controller gives an override that keeps the client configuration of a native connection
+	// the keys of that connection.
+	// +optional
+	Keys []link.ConnectionKey `json:"keys,omitempty"`
+
 	// ID is the unique identifier for the connection that makes sense to the plugin implementation.
 	// +required
 	ID string `json:"id"`
@@ -195,6 +212,9 @@ type ConnectionOpts struct {
 	// Lifecycle contains IDE-managed lifecycle behavior for the connection.
 	Lifecycle ConnectionLifecycle
 
+	// Keys are the keys the connection holds from its configuration: see Connection.Keys. The slice remains shared.
+	Keys []link.ConnectionKey
+
 	// ID is the unique identifier for the authorization context that makes sense to the
 	ID string
 
@@ -216,7 +236,7 @@ type ConnectionOpts struct {
 }
 
 // NewConnection requires an ID, supplies missing defaults, and validates lifecycle policies.
-// Supplied maps and trigger slices remain shared; the automatic-connection struct is copied.
+// Supplied maps, trigger slices and keys remain shared; the automatic-connection struct is copied.
 func NewConnection(opts ConnectionOpts) (*Connection, error) {
 	if opts.ID == "" {
 		return nil, errors.New("ID is required when creating an authorization context")
@@ -267,6 +287,7 @@ func NewConnection(opts ConnectionOpts) (*Connection, error) {
 		ExpiryTime:    opts.ExpiryTime,
 		Labels:        opts.Labels,
 		Lifecycle:     opts.Lifecycle,
+		Keys:          opts.Keys,
 	}, nil
 }
 

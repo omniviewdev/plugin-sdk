@@ -97,6 +97,16 @@ const (
 	// so a host built on an SDK from before the condition refuses a catalog that
 	// declares one: a plugin that declares conditions needs a host that reads them.
 	FeatureLinkKeys Feature = "linkKeys"
+	// FeatureConnectionKeys is announced by a host that reads the keys a connection
+	// holds from its configuration: types.Connection.Keys. A plugin sends them only on
+	// calls that announce it, whether the call carries a connection, a list of them or
+	// the status of one, so a host that predates them never receives a member of a
+	// connection that its strict decoder would refuse and loses none of its
+	// connections. FeatureLinkKeys is not the same: a host that announces it reads the
+	// declarations of a catalog and may still have no such member. A host built on an
+	// SDK that has the member announces it with every call, and a plugin built on one
+	// that does not ignores the announcement.
+	FeatureConnectionKeys Feature = "connectionKeys"
 )
 
 // FeatureSet lists ancillary traits available on this provider or transport.
@@ -152,6 +162,7 @@ func ValidateFeatures(f FeatureSet) error {
 			FeatureActionReceipts,
 			FeatureActionPreview,
 			FeatureLinkKeys,
+			FeatureConnectionKeys,
 			FeatureConnectionMetadata:
 		default:
 			return NewError("UNSUPPORTED", "unknown ancillary feature")

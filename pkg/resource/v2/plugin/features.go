@@ -34,7 +34,7 @@ var extensionFeatures = []resourcev2.Feature{
 	resourcev2.FeatureScopeValuesWatch, resourcev2.FeatureDerivedFacts, resourcev2.FeatureEnvironmentIdentity,
 	resourcev2.FeatureHistoryDeclarations, resourcev2.FeatureActionCancellation,
 	resourcev2.FeaturePreparedActions, resourcev2.FeatureActionReceipts, resourcev2.FeatureActionPreview,
-	resourcev2.FeatureLinkKeys,
+	resourcev2.FeatureLinkKeys, resourcev2.FeatureConnectionKeys,
 }
 
 const (
@@ -100,8 +100,8 @@ func (c *Client) setFeatureMode(features *resourcev2.FeatureSet) {
 // understands. Client announces on every call and source open, since a plugin
 // withholds what a call did not announce: traits, derived facts, environment
 // fingerprints, history declarations, action cancellation, affected-resource
-// receipts, and link keys. A plugin that predates the announcement ignores the
-// metadata.
+// receipts, link keys, and the keys of a connection. A plugin that predates the
+// announcement ignores the metadata.
 func announceFeatureExtensions(ctx context.Context) context.Context {
 	names := make([]string, len(extensionFeatures))
 	for i, trait := range extensionFeatures {
@@ -136,6 +136,14 @@ func announcesHistoryDeclarations(ctx context.Context) bool {
 func announcesLinkKeys(ctx context.Context) bool {
 	md, _ := metadata.FromIncomingContext(ctx)
 	return announcedIn(md.Get(featureExtensionsMetadata), resourcev2.FeatureLinkKeys)
+}
+
+// announcesConnectionKeys reports whether the caller of an incoming call announced
+// FeatureConnectionKeys: a host that reads the keys member of a connection. An older host
+// refuses a connection with a member it does not know.
+func announcesConnectionKeys(ctx context.Context) bool {
+	md, _ := metadata.FromIncomingContext(ctx)
+	return announcedIn(md.Get(featureExtensionsMetadata), resourcev2.FeatureConnectionKeys)
 }
 
 // announcesActionCancellation reports whether the caller of an incoming call announced

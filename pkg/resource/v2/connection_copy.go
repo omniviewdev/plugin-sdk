@@ -2,6 +2,7 @@ package resourcev2
 
 import (
 	"reflect"
+	"slices"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -26,9 +27,17 @@ func CloneConnection(connection types.Connection) types.Connection {
 // Keep both inputs stable during comparison. Equality only decides client reuse;
 // it neither compares current network state nor authorizes resource access.
 func SameConnectionClientConfig(a, b types.Connection) bool {
-	return a.ID == b.ID && a.UID == b.UID &&
-		reflect.DeepEqual(a.Data, b.Data) &&
-		reflect.DeepEqual(a.GetSensitiveData(), b.GetSensitiveData())
+	return sameConnectionPublicConfig(a, b) && reflect.DeepEqual(a.GetSensitiveData(), b.GetSensitiveData())
+}
+
+func sameConnectionPublicConfig(a, b types.Connection) bool {
+	return a.ID == b.ID && a.UID == b.UID && reflect.DeepEqual(a.Data, b.Data)
+}
+
+// A host may submit a snapshot it fetched before editing the target. Its keys are never host-owned configuration.
+func cloneConnectionOverride(connection types.Connection) types.Connection {
+	connection.Keys = nil
+	return cloneConnection(connection)
 }
 
 // Connection configuration is copied only when it crosses the controller's
@@ -40,6 +49,7 @@ func cloneConnection(connection types.Connection) types.Connection {
 	connection.Labels = copyMetadata(&copier, connection.Labels)
 	connection.SetSensitiveData(copyMetadata(&copier, connection.GetSensitiveData()))
 	connection.Lifecycle = copyMetadata(&copier, connection.Lifecycle)
+	connection.Keys = slices.Clone(connection.Keys)
 	// Client is a legacy shared-utility runtime handle, not configuration. Keep
 	// opaque native handles intact, but own JSON containers stored in this field.
 	if value := reflect.ValueOf(connection.Client); value.IsValid() {

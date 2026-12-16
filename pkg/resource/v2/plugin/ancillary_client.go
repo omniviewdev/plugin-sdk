@@ -18,7 +18,7 @@ func (c *Client) ancillary(
 	in *resourcepb.AncillaryRequest,
 ) (*resourcepb.AncillaryResponse, error) {
 	var err error
-	ctx, err = outgoingSession(ctx)
+	ctx, err = outgoingSession(announceFeatureExtensions(ctx))
 	if err != nil {
 		return nil, err
 	}

@@ -19,6 +19,8 @@ const (
 	MaxKeyValueBytes = 2048
 	// MaxConnectionKeys is the most keys one connection declares.
 	MaxConnectionKeys = 16
+	// MaxSPKIBundleBytes is the largest PEM bundle [SPKIDigests] accepts (1 MiB).
+	MaxSPKIBundleBytes = 1 << 20
 	// MaxKindSpecs is the most kinds one plugin adds.
 	MaxKindSpecs = 32
 	// MaxKindNameBytes is the longest name of a kind.
