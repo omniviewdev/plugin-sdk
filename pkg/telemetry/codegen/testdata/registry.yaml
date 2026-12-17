@@ -1,0 +1,42 @@
+# Small fixture covering every type, class and section for golden tests.
+version: 1
+resource: [service.name, omniview.session.id]
+forbidden: [host.name]
+attributes:
+  service.name: {type: string, class: public, owner: core, note: "omniview | omniview.plugin.<id>"}
+  omniview.session.id: {type: string, class: pseudonymous, owner: core, max_len: 36}
+  omniview.outcome: {type: enum, values: [success, error, canceled, timeout], class: technical, owner: core}
+  omniview.count_bucket: {type: enum, values: ["0", "1", 2-10, 1001+], class: technical, owner: core}
+  omniview.duration_bucket: {type: enum, values: [lt10ms, 2.5-5s, 10s+], class: technical, owner: core}
+  omniview.retry.count: {type: int, class: technical, owner: core}
+  omniview.cache.hit: {type: bool, class: technical, owner: core}
+  omniview.load.ratio: {type: double, class: technical, owner: core}
+  omniview.connection.ref: {type: string, class: local, owner: core, note: "HMAC | first 16 hex"}
+spans:
+  resource.list:
+    owner: core
+    expires: never
+    sampling: always_keep_errors
+    sources: [host, plugin]
+    attributes: [omniview.outcome, omniview.count_bucket, omniview.connection.ref]
+  ui.interaction:
+    owner: frontend
+    expires: 2027-06-30
+    sources: [frontend]
+    attributes: [omniview.duration_bucket, omniview.cache.hit, omniview.load.ratio]
+metrics:
+  omniview.binding.duration:
+    instrument: histogram
+    unit: ms
+    buckets: [1, 2.5, 5, 10]
+    owner: core
+    expires: never
+    attributes: [omniview.outcome]
+  omniview.stall.count:
+    instrument: counter
+    unit: "{stall}"
+    owner: core
+    expires: never
+    attributes: []
+events:
+  plugin.crash: {level: error, class: technical, attributes: [omniview.retry.count]}
