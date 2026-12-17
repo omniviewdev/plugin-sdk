@@ -444,8 +444,7 @@ func (c *checker) checkRegistry(cr *created) {
 		c.rep.Reportf(mc.NameExpr, "registry-mismatch",
 			"metric %q has unit %q but the registry declares %q", mc.Name, cr.unit, decl.Unit)
 	}
-	observableGauge := decl.Instrument == otelx.KindGauge && mc.Kind == otelx.KindObservable
-	if decl.Instrument != "" && decl.Instrument != mc.Kind && !observableGauge {
+	if decl.Instrument != "" && !instrumentMatches(decl.Instrument, mc) {
 		c.rep.Reportf(mc.NameExpr, "registry-mismatch",
 			"metric %q is created as a %s but the registry declares %s", mc.Name, mc.Kind, decl.Instrument)
 	}
@@ -454,6 +453,30 @@ func (c *checker) checkRegistry(cr *created) {
 			"registry declares buckets %v for %q but the creation site passes no metric.WithExplicitBucketBoundaries",
 			decl.Buckets, mc.Name)
 	}
+}
+
+// instrumentMatches reports whether the registry's instrument names the kind mc creates. The
+// registry spells instruments as pkg/telemetry/registry does (counter, updown_counter, histogram,
+// gauge) and declares an observable instrument by its synchronous counterpart, so an
+// Int64ObservableCounter matches counter; the lint's own spellings (updowncounter, observable) are
+// accepted too.
+func instrumentMatches(declared string, mc otelx.MeterCall) bool {
+	d := strings.ReplaceAll(declared, "_", "")
+	if d == mc.Kind {
+		return true
+	}
+	if mc.Kind != otelx.KindObservable {
+		return false
+	}
+	switch {
+	case strings.Contains(mc.Method, "UpDownCounter"):
+		return d == otelx.KindUpDownCounter
+	case strings.Contains(mc.Method, "Counter"):
+		return d == otelx.KindCounter
+	case strings.Contains(mc.Method, "Gauge"):
+		return d == otelx.KindGauge
+	}
+	return false
 }
 
 func promSuffix(unit string) string {
