@@ -41,3 +41,21 @@ jobs:
             --path-prefix=
         env:
           GOFLAGS: ""
+
+  telemetry:
+    name: Telemetry lint (baseline)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GOWORK: "off"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      # Fails only on findings missing from the baseline. Regenerate it with -write-baseline when you fix old ones.
+      - name: telemetrylint
+        run: go run ./cmd/telemetrylint -baseline pkg/telemetry/lint/baseline/plugin-sdk.baseline ./...
