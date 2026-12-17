@@ -51,6 +51,8 @@ type PluginMeta struct {
 	// Visuals lists the declarative visual packs the plugin ships. A plugin may
 	// ship packs and nothing else: no binary and no UI.
 	Visuals *VisualsSpec `json:"visuals,omitempty" yaml:"visuals,omitempty"`
+	// Checks lists declarative check packs evaluated by the host.
+	Checks *ChecksSpec `json:"checks,omitempty" yaml:"checks,omitempty"`
 	// Themes lists declarative appearance theme families, separate from Accent branding.
 	Themes *ThemesSpec `json:"themes,omitempty" yaml:"themes,omitempty"`
 	// Roles declares plugin-owned colors that a window theme can override.
@@ -72,12 +74,16 @@ type ThemesSpec = theme.ThemesSpec
 // PluginRole declares a plugin-owned color that themes can override.
 type PluginRole = theme.PluginRole
 
-func (m *PluginMeta) validateThemeDeclarations() error {
+func (m *PluginMeta) validateDataDeclarations() error {
 	hasThemes := slices.Contains(m.Capabilities, theme.Capability)
 	if err := theme.ValidateDeclarations(m.ID, hasThemes, m.Themes, m.Roles); err != nil {
 		return err
 	}
-	if !hasThemes {
+	hasChecks := slices.Contains(m.Capabilities, ChecksCapability)
+	if err := m.Checks.validate(hasChecks); err != nil {
+		return err
+	}
+	if !hasThemes && !hasChecks {
 		return nil
 	}
 
@@ -87,7 +93,7 @@ func (m *PluginMeta) validateThemeDeclarations() error {
 			return fmt.Errorf("duplicate capability %q", capability)
 		}
 		switch capability {
-		case theme.Capability, "visuals":
+		case theme.Capability, "visuals", ChecksCapability:
 			continue
 		case "ui":
 		default:
@@ -98,7 +104,10 @@ func (m *PluginMeta) validateThemeDeclarations() error {
 		onlyData = false
 	}
 	if onlyData && m.Requires != nil && len(m.Requires.Connections) > 0 {
-		return errors.New("data-only themes cannot declare requires.connections")
+		if hasThemes {
+			return errors.New("data-only themes cannot declare requires.connections")
+		}
+		return errors.New("data-only checks cannot declare requires.connections")
 	}
 	return nil
 }
@@ -173,13 +182,37 @@ type PluginResourceComponent struct {
 
 const retiredThemeBranding = `plugin manifest key "theme" has been renamed to "accent"`
 
-// UnmarshalYAML checks the shape of theme declarations and rejects retired branding.
+func yamlStringList(node *yaml.Node) bool {
+	if node.Kind == yaml.AliasNode {
+		node = node.Alias
+	}
+	if node.Kind != yaml.SequenceNode {
+		return false
+	}
+	for _, item := range node.Content {
+		if item.ShortTag() != "!!str" {
+			return false
+		}
+	}
+	return true
+}
+
+func copyYAMLMapping[T any](current *T) *T {
+	if current == nil {
+		return nil
+	}
+	value := *current
+	return &value
+}
+
+// UnmarshalYAML checks the shape of data declarations and rejects retired branding.
 // Use Validate to check declarations against the plugin ID and capabilities.
 func (m *PluginMeta) UnmarshalYAML(node *yaml.Node) error {
 	// yaml.v3 skips null when decoding a typed field. Read the nodes so null
 	// cannot erase a malformed declaration, and YAML merges cannot hide one.
 	var fields struct {
 		Theme        yaml.Node `yaml:"theme"`
+		Checks       yaml.Node `yaml:"checks"`
 		Themes       yaml.Node `yaml:"themes"`
 		Roles        yaml.Node `yaml:"roles"`
 		Capabilities yaml.Node `yaml:"capabilities"`
@@ -190,21 +223,15 @@ func (m *PluginMeta) UnmarshalYAML(node *yaml.Node) error {
 	if fields.Theme.Kind != 0 {
 		return errors.New(retiredThemeBranding)
 	}
-	if fields.Themes.Kind != 0 {
-		if fields.Themes.Kind != yaml.MappingNode {
-			return errors.New("themes must contain only a families list")
-		}
-		capabilities := &fields.Capabilities
-		if capabilities.Kind == yaml.AliasNode {
-			capabilities = capabilities.Alias
-		}
-		if capabilities.Kind == yaml.SequenceNode {
-			for _, capability := range capabilities.Content {
-				if capability.ShortTag() != "!!str" {
-					return errors.New("capabilities must be a list of strings")
-				}
-			}
-		}
+	if fields.Themes.Kind != 0 && fields.Themes.Kind != yaml.MappingNode {
+		return errors.New("themes must contain only a families list")
+	}
+	if fields.Checks.Kind != 0 && fields.Checks.Kind != yaml.MappingNode {
+		return errors.New("checks must contain only a packs list")
+	}
+	if (fields.Themes.Kind != 0 || fields.Checks.Kind != 0) &&
+		fields.Capabilities.Kind != 0 && !yamlStringList(&fields.Capabilities) {
+		return errors.New("capabilities must be a list of strings")
 	}
 	if fields.Roles.Kind != 0 && fields.Roles.Kind != yaml.SequenceNode {
 		return errors.New("roles must be a list")
@@ -216,7 +243,17 @@ func (m *PluginMeta) UnmarshalYAML(node *yaml.Node) error {
 	}
 	type plain PluginMeta
 	next := plain(*m)
-	next.Capabilities, next.Themes, next.Roles = nil, nil, nil
+	next.Capabilities, next.Checks, next.Themes, next.Roles = nil, nil, nil, nil
+	// yaml.v3 replaces slices but fills existing mappings in place. Keep their
+	// defaults without writing through to m before decoding and Load validation succeed.
+	next.Author = copyYAMLMapping(m.Author)
+	next.Exports = copyYAMLMapping(m.Exports)
+	if next.Exports != nil {
+		next.Exports.Connections = copyYAMLMapping(m.Exports.Connections)
+	}
+	next.Requires = copyYAMLMapping(m.Requires)
+	next.Visuals = copyYAMLMapping(m.Visuals)
+	next.StateIsolation = copyYAMLMapping(m.StateIsolation)
 	if err := node.Decode(&next); err != nil {
 		return err
 	}
@@ -224,7 +261,7 @@ func (m *PluginMeta) UnmarshalYAML(node *yaml.Node) error {
 	return nil
 }
 
-// UnmarshalJSON checks the shape of theme declarations and rejects retired branding.
+// UnmarshalJSON checks the shape of data declarations and rejects retired branding.
 // Use Validate to check declarations against the plugin ID and capabilities.
 func (m *PluginMeta) UnmarshalJSON(data []byte) error {
 	if string(data) == "null" {
@@ -236,6 +273,7 @@ func (m *PluginMeta) UnmarshalJSON(data []byte) error {
 	wire := struct {
 		*plain
 		Theme  json.RawMessage              `json:"theme"`
+		Checks checksJSONField              `json:"checks,case:strict"`
 		Themes themeJSONField[*ThemesSpec]  `json:"themes"`
 		Roles  themeJSONField[[]PluginRole] `json:"roles"`
 	}{plain: &next}
@@ -245,7 +283,7 @@ func (m *PluginMeta) UnmarshalJSON(data []byte) error {
 	if wire.Theme != nil {
 		return errors.New(retiredThemeBranding)
 	}
-	next.Themes, next.Roles = wire.Themes.value, wire.Roles.value
+	next.Checks, next.Themes, next.Roles = wire.Checks.value, wire.Themes.value, wire.Roles.value
 	*m = PluginMeta(next)
 	return nil
 }
@@ -261,8 +299,8 @@ func (f *themeJSONField[T]) UnmarshalJSON(data []byte) error {
 	return strictJSON.Unmarshal(data, &f.value, strictJSON.RejectUnknownMembers(true))
 }
 
-// Load decodes one YAML manifest and checks its theme declarations.
-// Capabilities, themes, and roles must come from the same document.
+// Load decodes one YAML manifest and validates its data declarations.
+// Capabilities, checks, themes, and roles must come from the same document.
 func (m *PluginMeta) Load(reader io.Reader) error {
 	decoder := yaml.NewDecoder(reader)
 	var document, extra yaml.Node
@@ -283,7 +321,7 @@ func (m *PluginMeta) Load(reader io.Reader) error {
 	if err := document.Decode(&next); err != nil {
 		return err
 	}
-	if err := next.validateThemeDeclarations(); err != nil {
+	if err = next.validateDataDeclarations(); err != nil {
 		return err
 	}
 	*m = next
