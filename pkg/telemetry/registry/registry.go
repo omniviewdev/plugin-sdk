@@ -115,6 +115,10 @@ type Attribute struct {
 	Note    string   `yaml:"note,omitempty"`
 	// MaxLen bounds string values (after scrubbing). Zero means the policy default.
 	MaxLen int `yaml:"max_len,omitempty"`
+	// Ident overrides the identifier that code generators derive from the key
+	// (for example "ErrorClassLegacy" for error_class next to error.class).
+	// Empty means derive it from the key.
+	Ident string `yaml:"ident,omitempty"`
 }
 
 // AllowsValue reports whether v is a declared value of an enum attribute.

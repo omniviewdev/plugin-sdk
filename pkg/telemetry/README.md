@@ -36,6 +36,11 @@ go run ./cmd/telemetry-codegen -registry <registry.yaml> -expired
 Other flags: `-go-package` (package name of the Go output), `-alloy-next` (the next component of
 the generated Alloy processor) and `-now` (the date used for expiry checks).
 
+Generated identifiers come from the key (`omniview.op.domain` becomes `AttrOpDomain`). When two
+keys map to the same identifier, as `error.class` and the legacy `error_class` do, give one of them
+an `ident:` in the registry (for example `ident: ErrorClassLegacy`); generation fails on a collision
+otherwise.
+
 Exit codes: 0 on success; 1 on a validation error, a warning under `-strict`, an expired entry under
 `-fail-expired`, or drift under `-check`; 2 on a usage or I/O error.
 
