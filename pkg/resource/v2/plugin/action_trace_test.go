@@ -14,6 +14,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
 )
 
@@ -156,6 +157,50 @@ func TestActionStreamTracePropagationAndRedaction(t *testing.T) {
 			}
 			if !strings.Contains(fmt.Sprint(serverSpan.Events()), eventName) {
 				t.Fatal("missing classified provider failure")
+			}
+		})
+	}
+}
+
+func TestStartActionTraceCarriesNoIdentifiers(t *testing.T) {
+	for _, tc := range []struct{ name, typ, class string }{
+		{"built-in kind", "core::v1::Pod", "core"},
+		{"custom resource", "acme.example.com::v1::Widget", "crd"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := tracetest.NewSpanRecorder()
+			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+			previous := otel.GetTracerProvider()
+			otel.SetTracerProvider(provider)
+			t.Cleanup(func() { otel.SetTracerProvider(previous); _ = provider.Shutdown(context.Background()) })
+
+			request := resourcev2.ActionRequest{
+				Route:  resourcev2.AccessRoute{Connection: "conn-secret-context"},
+				Action: "restart",
+				Reference: resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{
+					Provider: "kubernetes", Type: tc.typ, ID: "resource-secret-name",
+				}},
+			}
+			_, span := startActionTrace(context.Background(), "test", trace.SpanKindClient, request)
+			span.End()
+			ended := recorder.Ended()[0]
+			attrs := map[string]string{}
+			for _, kv := range ended.Attributes() {
+				attrs[string(kv.Key)] = kv.Value.AsString()
+			}
+			for _, key := range []string{"omniview.connection.id", "omniview.resource.id"} {
+				if _, ok := attrs[key]; ok {
+					t.Fatalf("span carries %s: %v", key, attrs)
+				}
+			}
+			if got := fmt.Sprint(attrs); strings.Contains(got, "secret") {
+				t.Fatalf("span carries an identifier: %s", got)
+			}
+			if attrs["omniview.resource.kind_class"] != tc.class {
+				t.Fatalf("kind class = %q, want %q", attrs["omniview.resource.kind_class"], tc.class)
+			}
+			if _, raw := attrs["omniview.resource.type"]; raw == (tc.class == "crd") {
+				t.Fatalf("raw type presence wrong for %s: %v", tc.class, attrs)
 			}
 		})
 	}

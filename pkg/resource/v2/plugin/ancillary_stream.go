@@ -14,6 +14,7 @@ import (
 
 	"github.com/omniviewdev/plugin-sdk/internal/actionoutcome"
 	"github.com/omniviewdev/plugin-sdk/internal/obs"
+	"github.com/omniviewdev/plugin-sdk/internal/traceprop"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -109,7 +110,10 @@ func streamActionHandler(srv any, stream grpc.ServerStream) (result error) {
 	if err != nil {
 		return rpcError(err)
 	}
-	base, span := startActionTrace(actionTraceIncoming(base), "resource.action.stream.server", trace.SpanKindServer, in)
+	// SDK servers already adopt the caller's traceparent in their interceptor
+	// chain; RegisterServer is also used on plain servers, so adopt it here too.
+	base, span := startActionTrace(traceprop.ExtractIncoming(base), "resource.action.stream.server",
+		trace.SpanKindServer, in)
 	a := &actionRelay{s: s, stream: stream, route: r.Action.GetRoute(), span: span, stage: "admission"}
 	defer func() {
 		if result == nil && a.eventErrorCode != "" {
@@ -391,7 +395,9 @@ func (c *Client) streamAction(
 		return err
 	}
 	stage = "pre_ready"
-	ctx = actionTraceOutgoing(ctx)
+	// The host dials this connection with its own options, which may lack the SDK
+	// traceparent interceptor, so the action stream sets the header itself.
+	ctx = traceprop.Inject(ctx)
 	s, err := c.openStream(
 		ctx,
 		1,

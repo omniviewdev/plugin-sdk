@@ -201,7 +201,7 @@ func (c *Controller[T]) metadataAcquireLocked(m *connectionMetadataState[T]) *me
 }
 func (c *Controller[T]) metadataObserve(m *connectionMetadataState[T], slot *clientSlot[T], job *metadataAcquisition) {
 	defer slot.users.Done()
-	ctx, span, finish := lifecycleStartNamed(slot.ctx, "metadata.refresh", "refresh", slot.connection.ID)
+	ctx, span, finish := lifecycleStartNamed(slot.ctx, "metadata.refresh", "refresh")
 	var err error
 	defer func() { finish(err) }()
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)

@@ -14,6 +14,7 @@ import (
 
 	"github.com/omniviewdev/plugin-sdk/internal/rpcmeta"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/interceptors"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils"
 )
@@ -121,8 +122,8 @@ func withClientOpts(opts []grpc.DialOption, log logging.Logger) []grpc.DialOptio
 		grpc.WithStatsHandler(otelgrpc.NewClientHandler(
 			otelgrpc.WithFilter(utils.StreamingMethodFilter()),
 		)),
-		grpc.WithChainUnaryInterceptor(ClientPluginContextInterceptor(log)),
-		grpc.WithChainStreamInterceptor(StreamClientPluginContextInterceptor(log)),
+		grpc.WithChainUnaryInterceptor(ClientPluginContextInterceptor(log), interceptors.UnaryClientTraceparent()),
+		grpc.WithChainStreamInterceptor(StreamClientPluginContextInterceptor(log), interceptors.StreamClientTraceparent()),
 	)
 	return opts
 }

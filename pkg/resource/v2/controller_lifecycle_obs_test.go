@@ -64,6 +64,18 @@ func (h *lifecycleObsHarness) spanNames() []string {
 	return names
 }
 
+// assertNoSpanValue fails when any exported span attribute holds value.
+func (h *lifecycleObsHarness) assertNoSpanValue(t *testing.T, value string) {
+	t.Helper()
+	for _, span := range h.spans.GetSpans() {
+		for _, attr := range span.Attributes {
+			if attr.Value.AsString() == value {
+				t.Fatalf("span %q carries %q under %s", span.Name, value, attr.Key)
+			}
+		}
+	}
+}
+
 func lifecycleObsAttr(span tracetest.SpanStub, key string) string {
 	for _, attr := range span.Attributes {
 		if string(attr.Key) == key {
@@ -148,7 +160,7 @@ func TestConnectionLifecycleSpansAndTransitions(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := h.span(t, "sdk.connection.start")
-	if lifecycleObsAttr(start, "connection_id") != "explicit" || lifecycleObsAttr(start, "outcome") != "success" || lifecycleObsAttr(start, "generation") == "" {
+	if lifecycleObsAttr(start, "outcome") != "success" || lifecycleObsAttr(start, "generation") == "" {
 		t.Fatalf("unexpected start span attributes: %v", start.Attributes)
 	}
 	if !lifecycleObsHasEvent(start, "create_client") {
@@ -156,6 +168,7 @@ func TestConnectionLifecycleSpansAndTransitions(t *testing.T) {
 	}
 	h.span(t, "sdk.connection.stop")
 	h.span(t, "sdk.connection.destroy")
+	h.assertNoSpanValue(t, "explicit") // The connection id is user data.
 	if lifecycleTransitionTotal("start", "success") != startBefore+1 || lifecycleTransitionTotal("stop", "success") != stopBefore+1 {
 		t.Fatal("connection transition metric did not advance")
 	}
@@ -260,6 +273,10 @@ func TestSourceOpenSpanCoversHandshake(t *testing.T) {
 	if lifecycleObsAttr(span, "snapshot_items") != "1" || lifecycleObsAttr(span, "pages") != "1" || lifecycleObsAttr(span, "outcome") != "success" {
 		t.Fatalf("unexpected source span: %v", span.Attributes)
 	}
+	if lifecycleObsAttr(span, "omniview.resource.kind_class") != "other" {
+		t.Fatalf("missing kind class: %v", span.Attributes)
+	}
+	h.assertNoSpanValue(t, "explicit") // The route's connection id is user data.
 }
 
 func TestSourceBindingChangeIsReportedAsReset(t *testing.T) {
