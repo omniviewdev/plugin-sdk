@@ -8,12 +8,12 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	otelcodes "go.opentelemetry.io/otel/codes"
-	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
+	"github.com/omniviewdev/plugin-sdk/internal/traceprop"
 )
 
 const (
@@ -21,7 +21,7 @@ const (
 	credentialService = cw.Namespace + ".CredentialPlugin/"
 	codeAttribute     = "rpc.grpc.status_code"
 	failureAttribute  = "omniview.credential.failure_code"
-	traceparent       = "traceparent"
+	traceparent       = traceprop.Header
 )
 
 // Forward only Deadline, Done and Err. An inherited Value (including outgoing
@@ -50,26 +50,15 @@ func startClientTrace(ctx context.Context, method string) (context.Context, trac
 		trace.WithSpanKind(trace.SpanKindClient))
 	// otelgrpc still runs propagators for filtered RPCs. Give the transport
 	// only a nonrecording trace link; no application values or custom state.
-	ctx = linkedLifetime(ctx)
-	if !span.SpanContext().IsValid() {
-		return ctx, span
-	}
-	carrier := propagation.MapCarrier{}
-	propagation.TraceContext{}.Inject(ctx, carrier)
-	if parent := carrier.Get(traceparent); parent != "" {
-		// Construct an allowlist. In particular, never reattach baggage or
-		// tracestate even when the shared otelgrpc propagator supports them.
-		ctx = metadata.NewOutgoingContext(ctx, metadata.Pairs(traceparent, parent))
-	}
-	return ctx, span
+	// The outgoing metadata is an allowlist of the traceparent alone: never
+	// reattach baggage or tracestate even when the shared otelgrpc propagator
+	// supports them.
+	return traceprop.InjectOnly(linkedLifetime(ctx)), span
 }
 
 func startServerTrace(ctx context.Context, method string) (context.Context, trace.Span) {
-	parents := metadata.ValueFromIncomingContext(ctx, traceparent)
-	var clean context.Context = rpcLifetime{ctx}
-	if len(parents) == 1 {
-		clean = propagation.TraceContext{}.Extract(clean, propagation.MapCarrier{traceparent: parents[0]})
-	}
+	md, _ := metadata.FromIncomingContext(ctx)
+	clean := traceprop.Extract(rpcLifetime{ctx}, md)
 	name, full := strings.CutPrefix(method, "/")
 	if !full {
 		name = credentialService + method

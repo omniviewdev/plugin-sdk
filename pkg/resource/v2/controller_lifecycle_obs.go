@@ -30,14 +30,15 @@ func lifecycleOutcome(err error) string {
 }
 
 // lifecycleStart opens a sdk.connection.<phase> span; the returned finisher records
-// the transition metric and ends the span.
-func lifecycleStart(ctx context.Context, phase, connectionID string) (context.Context, trace.Span, func(error)) {
-	return lifecycleStartNamed(ctx, phase, phase, connectionID)
+// the transition metric and ends the span. The connection id is user data (a
+// kube context or profile name) and is never put on the span; logs keep it.
+func lifecycleStart(ctx context.Context, phase string) (context.Context, trace.Span, func(error)) {
+	return lifecycleStartNamed(ctx, phase, phase)
 }
 
 // lifecycleStartNamed is lifecycleStart with a span suffix distinct from the metric phase.
-func lifecycleStartNamed(ctx context.Context, suffix, phase, connectionID string) (context.Context, trace.Span, func(error)) {
-	ctx, span := obs.Tracer().Start(ctx, "sdk.connection."+suffix, trace.WithAttributes(attribute.String("connection_id", connectionID)))
+func lifecycleStartNamed(ctx context.Context, suffix, phase string) (context.Context, trace.Span, func(error)) {
+	ctx, span := obs.Tracer().Start(ctx, "sdk.connection."+suffix)
 	return ctx, span, func(err error) {
 		obs.ConnectionTransition(phase, lifecycleOutcome(err))
 		obs.End(span, err, ErrorCode(err))

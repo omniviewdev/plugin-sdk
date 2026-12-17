@@ -25,10 +25,10 @@ func ErrorCode(err error, resourceCode string) string {
 		return ""
 	}
 	if errors.Is(err, context.Canceled) {
-		return "canceled"
+		return classCanceled
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
-		return "deadline_exceeded"
+		return classDeadlineExceeded
 	}
 	if resourceCode != "" {
 		return resourceCode
@@ -36,7 +36,7 @@ func ErrorCode(err error, resourceCode string) string {
 	if s, ok := status.FromError(err); ok {
 		return s.Code().String()
 	}
-	return "other"
+	return classOther
 }
 
 func End(span trace.Span, err error, resourceCode string) {
@@ -44,7 +44,7 @@ func End(span trace.Span, err error, resourceCode string) {
 	if err != nil {
 		outcome = "failure"
 		if errors.Is(err, context.Canceled) {
-			outcome = "canceled"
+			outcome = classCanceled
 		}
 		code := ErrorCode(err, resourceCode)
 		span.SetAttributes(attribute.String("error_code", code))
@@ -65,7 +65,7 @@ var (
 func metricValue(value string) string {
 	value = strings.ToLower(value)
 	if !sdkdiag.ValidValue(value) {
-		return "other"
+		return classOther
 	}
 	return value
 }
@@ -87,7 +87,7 @@ func StreamOpened(op string) func() {
 	switch op {
 	case "source", "watch_connections", "watch_metadata", "watch_scope_values", "stream_action", "log_stream", "exec_stream", "metric_stream":
 	default:
-		op = "other"
+		op = classOther
 	}
 	streamMu.Lock()
 	streamCounts[op]++

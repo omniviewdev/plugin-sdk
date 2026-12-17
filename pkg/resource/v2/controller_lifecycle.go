@@ -256,7 +256,7 @@ func (c *Controller[T]) startClient(spanCtx context.Context, s *clientSlot[T]) {
 // NOT_FOUND; lifecycle-less controllers return UNSUPPORTED. Calls may overlap
 // readiness inspection, but callbacks must not wait on their own pending start.
 func (c *Controller[T]) StartConnection(ctx context.Context, id string) (status types.ConnectionStatus, err error) {
-	ctx, span, finish := lifecycleStart(ctx, "start", id)
+	ctx, span, finish := lifecycleStart(ctx, "start")
 	defer func() { finish(err) }()
 	var r *Registration[T]
 	defer c.guardContext(ctx, "start_connection", &r, &err)
@@ -369,7 +369,7 @@ func (c *Controller[T]) stopSlot(s *clientSlot[T]) error {
 	s.destroy.Do(func() {
 		<-s.ready
 		s.users.Wait()
-		_, span, finish := lifecycleStart(context.WithoutCancel(s.ctx), "destroy", s.connection.ID)
+		_, span, finish := lifecycleStart(context.WithoutCancel(s.ctx), "destroy")
 		defer func() { finish(s.destroyErr) }()
 		if s.client != nil {
 			// Cleanup must not inherit the canceled client context.
@@ -411,7 +411,7 @@ func (c *Controller[T]) stopSlot(s *clientSlot[T]) error {
 // pending start is the exception: its callbacks are abandoned after one second if
 // they ignore the cancellation (see Lifecycle), so waiting for startup is bounded.
 func (c *Controller[T]) StopConnection(ctx context.Context, id string) (connection types.Connection, err error) {
-	ctx, _, finish := lifecycleStart(ctx, "stop", id)
+	ctx, _, finish := lifecycleStart(ctx, "stop")
 	defer func() { finish(err) }()
 	var r *Registration[T]
 	defer c.guardContext(ctx, "stop_connection", &r, &err)

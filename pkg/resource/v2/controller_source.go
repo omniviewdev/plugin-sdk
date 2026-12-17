@@ -16,12 +16,18 @@ import (
 func (c *Controller[T]) OpenSource(ctx context.Context, request SourceOpenRequest, emitter SourceEmitter) (err error) {
 	var registration *Registration[T]
 	var pages, snapshotItems int
-	ctx, span := obs.Tracer().Start(ctx, "sdk.source.open", trace.WithAttributes(
+	// The connection id is user data and never goes on the span. A custom
+	// resource's type names a third party's API group, so it goes only as a class.
+	kindClass := obs.KindClass(request.Target.Type)
+	attrs := []attribute.KeyValue{
 		attribute.String("source_id", request.SessionID),
-		attribute.String("resource_type", request.Target.Type),
-		attribute.String("connection_id", request.Target.Route.Connection),
+		attribute.String(obs.KeyKindClass, kindClass),
 		attribute.String("mode", request.Mode),
-	))
+	}
+	if kindClass != "crd" {
+		attrs = append(attrs, attribute.String("resource_type", request.Target.Type))
+	}
+	ctx, span := obs.Tracer().Start(ctx, "sdk.source.open", trace.WithAttributes(attrs...))
 	var openEnded sync.Once
 	// endOpen closes the handshake span exactly once. A following source ends it
 	// when the provider callback starts, so the span never spans the stream lifetime.

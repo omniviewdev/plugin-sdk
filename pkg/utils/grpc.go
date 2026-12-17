@@ -8,7 +8,6 @@ import (
 	"google.golang.org/grpc/stats"
 
 	logging "github.com/omniviewdev/plugin-sdk/log"
-
 	"github.com/omniviewdev/plugin-sdk/pkg/interceptors"
 )
 
@@ -18,6 +17,9 @@ import (
 // spans instead. Credential services also own their spans: the generic stats
 // handler observes peer status text before it can be admitted. Both server
 // and client use this filter; other unary RPCs retain their normal telemetry.
+// Skipped RPCs still carry the caller's W3C traceparent: the SDK's dial options
+// and RegisterServerOpts install the interceptors.*Traceparent pair, which
+// propagates it without opening a span.
 func StreamingMethodFilter() otelgrpc.Filter {
 	skip := []string{
 		"/WatchConnections",
@@ -59,8 +61,10 @@ func RegisterServerOpts(opts []grpc.ServerOption, log logging.Logger) []grpc.Ser
 		grpc.StatsHandler(otelgrpc.NewServerHandler(
 			otelgrpc.WithFilter(StreamingMethodFilter()),
 		)),
-		grpc.ChainUnaryInterceptor(unaryinterceptors...),
-		grpc.ChainStreamInterceptor(streaminterceptors...),
+		grpc.ChainUnaryInterceptor(append([]grpc.UnaryServerInterceptor{interceptors.UnaryServerTraceparent()},
+			unaryinterceptors...)...),
+		grpc.ChainStreamInterceptor(append([]grpc.StreamServerInterceptor{interceptors.StreamServerTraceparent()},
+			streaminterceptors...)...),
 	)
 
 	return opts

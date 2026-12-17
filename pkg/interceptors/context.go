@@ -8,6 +8,7 @@ import (
 	"github.com/grpc-ecosystem/go-grpc-middleware/v2/metadata"
 	"google.golang.org/grpc"
 
+	"github.com/omniviewdev/plugin-sdk/internal/obs"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -56,6 +57,16 @@ func useServerPluginContext(ctx context.Context) (context.Context, error) {
 	return types.WithPluginContext(ctx, pc), nil
 }
 
+// logContextError logs a metadata decode failure by class. The decoder's text
+// can quote connection data, so it is written at Debug alone.
+func logContextError(ctx context.Context, err error) {
+	log := logging.Default()
+	log.Error(ctx, "failed to extract plugin context", logging.String(obs.KeyErrorType, obs.ErrorType(err)))
+	if log.Enabled(ctx, logging.LevelDebug) {
+		log.Debug(ctx, "failed to extract plugin context (detail)", logging.Error(err))
+	}
+}
+
 // UnaryPluginContext returns a unary server interceptor that extracts PluginContext
 // from gRPC metadata and attaches it to the context.
 func UnaryPluginContext() grpc.UnaryServerInterceptor {
@@ -67,7 +78,7 @@ func UnaryPluginContext() grpc.UnaryServerInterceptor {
 	) (any, error) {
 		ctx, err := useServerPluginContext(ctx)
 		if err != nil {
-			logging.Default().Error(ctx, "failed to extract plugin context", logging.Error(err))
+			logContextError(ctx, err)
 		}
 		return handler(ctx, req)
 	}
@@ -84,7 +95,7 @@ func StreamPluginContext() grpc.StreamServerInterceptor {
 	) error {
 		ctx, err := useServerPluginContext(ss.Context())
 		if err != nil {
-			logging.Default().Error(ss.Context(), "failed to extract plugin context", logging.Error(err))
+			logContextError(ss.Context(), err)
 		}
 		wrapped := &wrappedServerStream{ServerStream: ss, ctx: ctx}
 		return handler(srv, wrapped)
