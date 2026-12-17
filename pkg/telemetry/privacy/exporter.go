@@ -2,8 +2,6 @@ package privacy
 
 import (
 	"context"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -27,6 +25,12 @@ const (
 	// nothing is scrubbed, but undeclared names and keys are still dropped and
 	// forbidden keys removed, so the local store obeys the same schema.
 	DestLocal
+	// DestBundle feeds a problem report the person previews before sending.
+	// No consent level gates it (sending is their explicit choice). Local-class
+	// attributes are dropped except refs (keys ending in ".ref", see IsRefKey),
+	// and technical strings are scrubbed with the exporter's Scrubber: give it
+	// WithLocalIdentity and the plugins' literals.
+	DestBundle
 )
 
 const (
@@ -46,6 +50,17 @@ const (
 	DropForbiddenAttribute  = "forbidden_attribute"
 	DropInvalidValue        = "invalid_value"
 	DropConsent             = "consent"
+	// DropUndeclaredMetric counts metrics whose name the registry does not declare.
+	DropUndeclaredMetric = "undeclared_metric"
+	// DropUndeclaredEvent counts log records that are not a declared event, on upload.
+	DropUndeclaredEvent = "undeclared_event"
+	// DropPseudonymousAttribute counts install and session ids removed from
+	// metrics and logs on upload; only traces may carry them (contract section 3).
+	DropPseudonymousAttribute = "pseudonymous_attribute"
+	// DropUnfilteredResource counts log records whose resource carries keys the
+	// policy removes. A log record's resource cannot be rewritten, so build the
+	// logger provider with the exporter's FilterResource.
+	DropUnfilteredResource = "unfiltered_resource"
 )
 
 // ExporterOptions configures a PolicyExporter.
@@ -70,12 +85,20 @@ type ExporterOptions struct {
 	OnDrop func(reason string, n int)
 }
 
-// Stats counts what the exporter did. All fields are cumulative.
+// Stats counts what the exporter did. All fields are cumulative. Each
+// exporter fills the fields of its own signal and the shared attribute ones.
 type Stats struct {
 	SpansIn, SpansOut                           int64
 	SpansUndeclared, SpansConsent, SpansSampled int64
+	MetricsIn, MetricsOut                       int64
+	MetricsUndeclared, MetricsConsent           int64
+	MetricsInvalid                              int64
+	RecordsIn, RecordsOut                       int64
+	RecordsUndeclared, RecordsConsent           int64
+	RecordsUnfiltered                           int64
 	AttrsUndeclared, AttrsLocal, AttrsForbidden int64
-	AttrsInvalid, ValuesScrubbed                int64
+	AttrsInvalid, AttrsPseudonymous             int64
+	ValuesScrubbed                              int64
 }
 
 // PolicyExporter wraps an sdktrace.SpanExporter and enforces the registry and
@@ -98,100 +121,28 @@ type Stats struct {
 // Use it as the exporter of a BatchSpanProcessor. It is safe for concurrent use
 // and the level can be changed live with SetLevel.
 type PolicyExporter struct {
-	next     sdktrace.SpanExporter
-	pol      *registry.Policy
-	dest     Destination
-	scrub    *Scrubber
-	slow     time.Duration
-	maxLen   int
-	onDrop   func(string, int)
-	level    atomic.Value // Level
-	resMu    sync.Mutex
-	resCache map[*sdkresource.Resource]*sdkresource.Resource
-
-	spansIn, spansOut, spansUndeclared, spansConsent, spansSampled atomic.Int64
-	attrsUndeclared, attrsLocal, attrsForbidden, attrsInvalid      atomic.Int64
-	valuesScrubbed                                                 atomic.Int64
+	policyCore
+	next sdktrace.SpanExporter
+	slow time.Duration
 }
 
 var _ sdktrace.SpanExporter = (*PolicyExporter)(nil)
 
 // NewPolicyExporter wraps next.
 func NewPolicyExporter(next sdktrace.SpanExporter, opts ExporterOptions) *PolicyExporter {
-	if opts.Policy == nil {
-		panic("privacy: ExporterOptions.Policy is required")
-	}
-	e := &PolicyExporter{
-		next:     next,
-		pol:      opts.Policy,
-		dest:     opts.Destination,
-		scrub:    opts.Scrubber,
-		slow:     opts.SlowThreshold,
-		maxLen:   opts.MaxValueLen,
-		onDrop:   opts.OnDrop,
-		resCache: map[*sdkresource.Resource]*sdkresource.Resource{},
-	}
-	if e.scrub == nil {
-		e.scrub = NewScrubber()
-	}
+	e := &PolicyExporter{next: next, slow: opts.SlowThreshold}
+	e.init(opts)
 	if e.slow <= 0 {
 		e.slow = time.Second
 	}
-	if e.maxLen <= 0 {
-		e.maxLen = DefaultMaxValueLen
-	}
-	l := opts.Level
-	if !l.Valid() {
-		l = DefaultLevel
-	}
-	e.level.Store(l)
 	return e
-}
-
-// SetLevel changes the consent level for subsequent exports.
-func (e *PolicyExporter) SetLevel(l Level) {
-	if l.Valid() {
-		e.level.Store(l)
-	}
-}
-
-// Level returns the current consent level.
-func (e *PolicyExporter) Level() Level {
-	l, _ := e.level.Load().(Level)
-	return l
-}
-
-// Stats returns a snapshot of the counters.
-func (e *PolicyExporter) Stats() Stats {
-	return Stats{
-		SpansIn:         e.spansIn.Load(),
-		SpansOut:        e.spansOut.Load(),
-		SpansUndeclared: e.spansUndeclared.Load(),
-		SpansConsent:    e.spansConsent.Load(),
-		SpansSampled:    e.spansSampled.Load(),
-		AttrsUndeclared: e.attrsUndeclared.Load(),
-		AttrsLocal:      e.attrsLocal.Load(),
-		AttrsForbidden:  e.attrsForbidden.Load(),
-		AttrsInvalid:    e.attrsInvalid.Load(),
-		ValuesScrubbed:  e.valuesScrubbed.Load(),
-	}
-}
-
-func (e *PolicyExporter) drop(reason string, ctr *atomic.Int64, n int) {
-	if n <= 0 {
-		return
-	}
-	ctr.Add(int64(n))
-	if e.onDrop != nil {
-		e.onDrop(reason, n)
-	}
 }
 
 // ExportSpans filters spans and forwards the survivors.
 func (e *PolicyExporter) ExportSpans(ctx context.Context, spans []sdktrace.ReadOnlySpan) error {
 	e.spansIn.Add(int64(len(spans)))
 	level := e.Level()
-	if level == LevelOff || (e.dest == DestUpload && !level.AtLeast(LevelError)) {
+	if e.dest != DestBundle && (level == LevelOff || (e.dest == DestUpload && !level.AtLeast(LevelError))) {
 		e.drop(DropConsent, &e.spansConsent, len(spans))
 		return nil
 	}
@@ -248,8 +199,6 @@ func (e *PolicyExporter) keepInteresting(kept []sdktrace.ReadOnlySpan) []sdktrac
 // Shutdown shuts down the wrapped exporter.
 func (e *PolicyExporter) Shutdown(ctx context.Context) error { return e.next.Shutdown(ctx) }
 
-func (e *PolicyExporter) upload() bool { return e.dest == DestUpload }
-
 func (e *PolicyExporter) filterSpan(s sdktrace.ReadOnlySpan) sdktrace.ReadOnlySpan {
 	name := s.Name()
 	attrs := e.filterAttrs(registry.SignalSpan, name, s.Attributes())
@@ -274,7 +223,7 @@ func (e *PolicyExporter) filterSpan(s sdktrace.ReadOnlySpan) sdktrace.ReadOnlySp
 	}
 
 	st := s.Status()
-	if st.Description != "" && e.upload() {
+	if st.Description != "" && e.leaves() {
 		st.Description = e.scrubValue(st.Description, statusDescMaxLen)
 	}
 
@@ -292,7 +241,7 @@ func (e *PolicyExporter) filterSpan(s sdktrace.ReadOnlySpan) sdktrace.ReadOnlySp
 // filterScope drops the instrumentation scope's attributes: the registry
 // declares none for scopes, and a tracer can carry anything there
 // (trace.WithInstrumentationAttributes). Name, version and schema URL stay.
-func (e *PolicyExporter) filterScope(sc instrumentation.Scope) instrumentation.Scope {
+func (e *policyCore) filterScope(sc instrumentation.Scope) instrumentation.Scope {
 	if n := sc.Attributes.Len(); n > 0 {
 		e.drop(DropUndeclaredAttribute, &e.attrsUndeclared, n)
 		sc.Attributes = attribute.NewSet()
@@ -302,7 +251,7 @@ func (e *PolicyExporter) filterScope(sc instrumentation.Scope) instrumentation.S
 
 // filterException keeps the OTel exception attributes, each subject to the
 // registry like any other attribute (declared, not forbidden, class and type).
-func (e *PolicyExporter) filterException(in []attribute.KeyValue) []attribute.KeyValue {
+func (e *policyCore) filterException(in []attribute.KeyValue) []attribute.KeyValue {
 	out := make([]attribute.KeyValue, 0, len(in))
 	for _, kv := range in {
 		k := string(kv.Key)
@@ -324,7 +273,7 @@ func (e *PolicyExporter) filterException(in []attribute.KeyValue) []attribute.Ke
 }
 
 // filterAttrs enforces declaration, class and type for one span or event.
-func (e *PolicyExporter) filterAttrs(sig registry.Signal, name string, in []attribute.KeyValue) []attribute.KeyValue {
+func (e *policyCore) filterAttrs(sig registry.Signal, name string, in []attribute.KeyValue) []attribute.KeyValue {
 	out := make([]attribute.KeyValue, 0, len(in))
 	for _, kv := range in {
 		k := string(kv.Key)
@@ -347,14 +296,19 @@ func (e *PolicyExporter) filterAttrs(sig registry.Signal, name string, in []attr
 // A value it rewrites keeps its key k, which the registry declares (checked
 // first); telemetrylint's variable-key findings here are baselined for that
 // reason.
-func (e *PolicyExporter) checkValue(k string, kv attribute.KeyValue) (attribute.KeyValue, bool) {
+func (e *policyCore) checkValue(k string, kv attribute.KeyValue) (attribute.KeyValue, bool) {
 	a, ok := e.pol.Attribute(k)
 	if !ok {
 		e.drop(DropUndeclaredAttribute, &e.attrsUndeclared, 1)
 		return kv, false
 	}
-	if e.upload() && a.Class == registry.ClassLocal {
+	switch {
+	case a.Class == registry.ClassLocal && e.dest == DestUpload,
+		a.Class == registry.ClassLocal && e.dest == DestBundle && !IsRefKey(k):
 		e.drop(DropLocalAttribute, &e.attrsLocal, 1)
+		return kv, false
+	case a.Class == registry.ClassPseudonymous && e.noPseudonymous:
+		e.drop(DropPseudonymousAttribute, &e.attrsPseudonymous, 1)
 		return kv, false
 	}
 	t := kv.Value.Type()
@@ -397,22 +351,22 @@ func (e *PolicyExporter) checkValue(k string, kv attribute.KeyValue) (attribute.
 
 // stringValue truncates a string attribute and, for technical values bound for
 // upload, scrubs it.
-func (e *PolicyExporter) stringValue(a *registry.Attribute, v string) string {
+func (e *policyCore) stringValue(a *registry.Attribute, v string) string {
 	maxLen := a.MaxLen
 	if maxLen <= 0 {
 		maxLen = e.maxLen
 	}
 	switch {
-	case e.upload() && a.Class == registry.ClassTechnical:
+	case e.leaves() && a.Class == registry.ClassTechnical:
 		return e.scrubValue(v, maxLen)
-	case e.upload():
+	case e.leaves():
 		return truncateRunes(v, maxLen)
 	default:
 		return v
 	}
 }
 
-func (e *PolicyExporter) scrubValue(v string, maxLen int) string {
+func (e *policyCore) scrubValue(v string, maxLen int) string {
 	s := e.scrub.Scrub(v)
 	if s != v {
 		e.valuesScrubbed.Add(1)
@@ -423,7 +377,7 @@ func (e *PolicyExporter) scrubValue(v string, maxLen int) string {
 // filterResource keeps declared, non-forbidden resource keys (uploadable ones
 // on upload). Results are cached per resource pointer: the SDK shares one
 // resource per provider.
-func (e *PolicyExporter) filterResource(r *sdkresource.Resource) *sdkresource.Resource {
+func (e *policyCore) filterResource(r *sdkresource.Resource) *sdkresource.Resource {
 	if r == nil {
 		return nil
 	}

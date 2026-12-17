@@ -162,7 +162,7 @@ export type StartupKind = (typeof StartupKindValues)[number];
 export const StartupPhaseValues = ["process_start", "runtime_ready", "window_shown", "ui_interactive", "plugins_ready"] as const;
 export type StartupPhase = (typeof StartupPhaseValues)[number];
 
-export const TelemetryDropReasonValues = ["undeclared_span", "undeclared_attribute", "local_attribute", "forbidden_attribute", "invalid_value", "queue_full", "spool_evicted", "consent"] as const;
+export const TelemetryDropReasonValues = ["undeclared_span", "undeclared_metric", "undeclared_event", "undeclared_attribute", "local_attribute", "pseudonymous_attribute", "forbidden_attribute", "invalid_value", "unfiltered_resource", "queue_full", "spool_evicted", "consent"] as const;
 export type TelemetryDropReason = (typeof TelemetryDropReasonValues)[number];
 
 export const TelemetryLevelValues = ["off", "local", "crash", "error", "all"] as const;
