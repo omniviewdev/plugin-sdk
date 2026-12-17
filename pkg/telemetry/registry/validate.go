@@ -71,6 +71,8 @@ var (
 		`^(1|%|\{[a-z_]+\}|ns|us|ms|s|min|h|d|By|KiBy|MiBy|GiBy|bit|Hz)(/(ns|us|ms|s|min|h|d|\{[a-z_]+\}))?$`)
 	ownerRe   = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 	enumValRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_.+-]*$`)
+	// identRE matches an attribute ident override: an exported Go and TypeScript identifier.
+	identRE = regexp.MustCompile(`^[A-Z][A-Za-z0-9]*$`)
 )
 
 func knownType(t AttrType) bool {
@@ -255,6 +257,9 @@ func (v *validator) attribute(name string, a *Attribute) {
 		v.enumValues(path, a.Values)
 	} else if len(a.Values) > 0 {
 		v.errf(path, "values are only allowed on enum attributes")
+	}
+	if a.Ident != "" && !identRE.MatchString(a.Ident) {
+		v.errf(path, "ident %q must be an exported identifier ([A-Z][A-Za-z0-9]*)", a.Ident)
 	}
 	if a.MaxLen < 0 {
 		v.errf(path, "max_len must be >= 0")

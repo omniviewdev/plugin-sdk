@@ -164,6 +164,11 @@ version: 1
 attributes:
   a.b: {type: float, class: secret, owner: core}
 `, []string{`type "float"`, `class "secret"`}},
+		{"bad ident", `
+version: 1
+attributes:
+  a.b: {type: string, class: technical, owner: core, ident: lowerCase}
+`, []string{`ident "lowerCase" must be an exported identifier`}},
 		{"enum without values", `
 version: 1
 attributes:

@@ -116,6 +116,43 @@ attributes:
 	}
 }
 
+func TestIdentOverrideResolvesCollision(t *testing.T) {
+	r, err := registry.Parse([]byte(`
+version: 1
+attributes:
+  error.class: {type: string, class: technical, owner: core}
+  error_class: {type: enum, values: [timeout], class: technical, owner: core, ident: ErrorClassLegacy}
+spans:
+  s.one: {owner: core, expires: never, attributes: [error_class]}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	goSrc, err := codegen.GoConstants(r, codegen.Options{})
+	if err != nil {
+		t.Fatalf("go: %v", err)
+	}
+	for _, want := range []string{
+		`AttrErrorClass = attribute.Key("error.class")`,
+		`AttrErrorClassLegacy = attribute.Key("error_class")`,
+		"ErrorClassLegacyTimeout",
+		"SpanSOne: {AttrErrorClassLegacy}",
+	} {
+		if !strings.Contains(string(goSrc), want) {
+			t.Errorf("go output lacks %q", want)
+		}
+	}
+	ts, err := codegen.TypeScript(r, codegen.Options{})
+	if err != nil {
+		t.Fatalf("ts: %v", err)
+	}
+	for _, want := range []string{`ErrorClassLegacy: "error_class"`, "export type ErrorClassLegacy ="} {
+		if !strings.Contains(string(ts), want) {
+			t.Errorf("ts output lacks %q", want)
+		}
+	}
+}
+
 func TestAlloyAndAllowListExcludeLocal(t *testing.T) {
 	r := fixture(t)
 	al := string(codegen.AllowList(r, codegen.Options{}))

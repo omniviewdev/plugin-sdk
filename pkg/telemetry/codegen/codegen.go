@@ -94,6 +94,15 @@ func Files() []string {
 // ident converts a dotted/underscored name to an exported Go/TS identifier
 // part: "omniview.op.domain" -> "OpDomain" (the omniview. prefix is dropped).
 // Segments that are Go initialisms are upper-cased ("session.id" -> "SessionID").
+// attrIdent is the identifier part for attribute k: its registry ident
+// override when set, otherwise ident(k).
+func attrIdent(r *registry.Registry, k string) string {
+	if a := r.Attributes[k]; a != nil && a.Ident != "" {
+		return a.Ident
+	}
+	return ident(k)
+}
+
 func ident(name string) string {
 	segs := strings.FieldsFunc(strings.TrimPrefix(name, "omniview."), func(r rune) bool {
 		return r == '.' || r == '_' || r == '-' || r == ' '
@@ -226,7 +235,7 @@ func (g *goWriter) attributeKeys() error {
 	g.b.WriteString("// Attribute keys.\nconst (\n")
 	for _, k := range g.r.AttributeNames() {
 		a := g.r.Attributes[k]
-		id := "Attr" + ident(k)
+		id := "Attr" + attrIdent(g.r, k)
 		if err := g.nm.take(id, "attribute "+k); err != nil {
 			return err
 		}
@@ -243,7 +252,7 @@ func (g *goWriter) enumValues() error {
 		if a.Type != registry.TypeEnum {
 			continue
 		}
-		base := ident(k)
+		base := attrIdent(g.r, k)
 		fmt.Fprintf(&g.b, "// Values of %s.\nconst (\n", k)
 		for _, v := range a.Values {
 			id := base + valueIdent(v)
@@ -278,7 +287,7 @@ func (g *goWriter) spans() error {
 	g.b.WriteString("// SpanAttributes lists the attribute keys each span may carry.\n" +
 		"var SpanAttributes = map[string][]attribute.Key{\n")
 	for _, s := range g.r.SpanNames() {
-		fmt.Fprintf(&g.b, "\tSpan%s: {%s},\n", ident(s), goKeyList(g.r.Spans[s].Attributes))
+		fmt.Fprintf(&g.b, "\tSpan%s: {%s},\n", ident(s), goKeyList(g.r, g.r.Spans[s].Attributes))
 	}
 	g.b.WriteString("}\n\n")
 	return nil
@@ -313,7 +322,7 @@ func (g *goWriter) metrics() error {
 	g.b.WriteString("// MetricAttributes lists the attribute keys each metric may carry.\n" +
 		"var MetricAttributes = map[string][]attribute.Key{\n")
 	for _, m := range g.r.MetricNames() {
-		fmt.Fprintf(&g.b, "\tMetric%s: {%s},\n", ident(m), goKeyList(g.r.Metrics[m].Attributes))
+		fmt.Fprintf(&g.b, "\tMetric%s: {%s},\n", ident(m), goKeyList(g.r, g.r.Metrics[m].Attributes))
 	}
 	g.b.WriteString("}\n\n")
 	return nil
@@ -339,7 +348,7 @@ func (g *goWriter) uploadableKeys() {
 	g.b.WriteString("// UploadableKeys are the keys that may leave the machine (class != local).\n" +
 		"var UploadableKeys = map[attribute.Key]bool{\n")
 	for _, k := range g.r.Policy().UploadableKeys() {
-		fmt.Fprintf(&g.b, "\tAttr%s: true,\n", ident(k))
+		fmt.Fprintf(&g.b, "\tAttr%s: true,\n", attrIdent(g.r, k))
 	}
 	g.b.WriteString("}\n")
 }
@@ -361,10 +370,10 @@ func noteSuffix(n string) string {
 	return " Note: " + strings.TrimSuffix(n, ".") + "."
 }
 
-func goKeyList(keys []string) string {
+func goKeyList(r *registry.Registry, keys []string) string {
 	parts := make([]string, len(keys))
 	for i, k := range keys {
-		parts[i] = "Attr" + ident(k)
+		parts[i] = "Attr" + attrIdent(r, k)
 	}
 	return strings.Join(parts, ", ")
 }
@@ -424,7 +433,7 @@ func tsCheckNames(r *registry.Registry) error {
 		if r.Attributes[k].Type != registry.TypeEnum {
 			continue
 		}
-		base := ident(k)
+		base := attrIdent(r, k)
 		if err := top.take(base, "enum type of "+k); err != nil {
 			return err
 		}
@@ -435,12 +444,14 @@ func tsCheckNames(r *registry.Registry) error {
 	for _, obj := range []struct {
 		name  string
 		names []string
+		id    func(string) string
 	}{
-		{"Attr", r.AttributeNames()}, {"Span", r.SpanNames()}, {"Metric", r.MetricNames()}, {"Event", r.EventNames()},
+		{"Attr", r.AttributeNames(), func(k string) string { return attrIdent(r, k) }},
+		{"Span", r.SpanNames(), ident}, {"Metric", r.MetricNames(), ident}, {"Event", r.EventNames(), ident},
 	} {
 		var props namer
 		for _, n := range obj.names {
-			if err := props.take(obj.name+"."+ident(n), n); err != nil {
+			if err := props.take(obj.name+"."+obj.id(n), n); err != nil {
 				return err
 			}
 		}
@@ -451,7 +462,7 @@ func tsCheckNames(r *registry.Registry) error {
 func tsAttributes(b *strings.Builder, r *registry.Registry) {
 	b.WriteString("export const Attr = {\n")
 	for _, k := range r.AttributeNames() {
-		fmt.Fprintf(b, "  %s: %q,\n", ident(k), k)
+		fmt.Fprintf(b, "  %s: %q,\n", attrIdent(r, k), k)
 	}
 	b.WriteString("} as const;\nexport type AttrKey = (typeof Attr)[keyof typeof Attr];\n\n")
 
@@ -467,7 +478,7 @@ func tsAttributes(b *strings.Builder, r *registry.Registry) {
 		if a.Type != registry.TypeEnum {
 			continue
 		}
-		base := ident(k)
+		base := attrIdent(r, k)
 		fmt.Fprintf(b, "export const %sValues = [%s] as const;\nexport type %s = (typeof %sValues)[number];\n\n",
 			base, quotedList(a.Values), base, base)
 	}
