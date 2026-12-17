@@ -177,6 +177,11 @@ attributes:
     class: technical
     owner: core
     note: produced by Classify(err); never the error text
+  omniview.error.go_type:
+    type: string
+    class: local
+    owner: core
+    note: Go type of the innermost error from errclass.GoType, such as *fs.PathError; stays on the machine
   omniview.resource.kind_class:
     type: enum
     values: [core, apps, batch, networking, storage, rbac, crd, other]

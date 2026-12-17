@@ -46,6 +46,15 @@ func (e *ResourceOperationError) Error() string {
 }
 
 // Unwrap exposes the native cause for local inspection; a nil receiver has no cause.
+// ErrorCode returns the error's code, so telemetry's errclass can classify it
+// without importing this package.
+func (e *ResourceOperationError) ErrorCode() string {
+	if e == nil {
+		return ""
+	}
+	return e.Code
+}
+
 func (e *ResourceOperationError) Unwrap() error {
 	if e == nil {
 		return nil

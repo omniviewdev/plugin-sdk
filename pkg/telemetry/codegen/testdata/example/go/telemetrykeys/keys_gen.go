@@ -42,6 +42,8 @@ const (
 	AttrDisplayRefreshClass = attribute.Key("omniview.display.refresh_class")
 	// AttrDurationBucket is enum, class technical. Note: privacy.DurationBucket(d).
 	AttrDurationBucket = attribute.Key("omniview.duration_bucket")
+	// AttrErrorGoType is string, class local. Note: Go type of the innermost error from errclass.GoType, such as *fs.PathError; stays on the machine.
+	AttrErrorGoType = attribute.Key("omniview.error.go_type")
 	// AttrExitClass is enum, class technical.
 	AttrExitClass = attribute.Key("omniview.exit_class")
 	// AttrInstallID is string, class pseudonymous. Note: random UUIDv4; crash reports, bundles and sampled trace resource only, never metrics.
