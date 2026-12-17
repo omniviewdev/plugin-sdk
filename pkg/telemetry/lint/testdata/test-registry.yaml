@@ -1,0 +1,47 @@
+version: 1
+attributes:
+  omniview.outcome:
+    type: enum
+    values: [success, error, canceled, timeout]
+    class: technical
+    owner: core
+  omniview.op.name:
+    type: enum
+    values: [list, get, watch]
+    class: technical
+    owner: core
+  omniview.connection.ref:
+    type: string
+    class: local
+    owner: core
+  namespace:
+    type: string
+    class: local
+    owner: core
+    note: raw namespace, local store only
+  error.type:
+    type: enum
+    values: [not_found, internal, unknown]
+    class: technical
+    owner: core
+  error.message:
+    type: string
+    class: local
+    owner: core
+  error:
+    type: string
+    class: technical
+    owner: core
+metrics:
+  omniview.binding.duration:
+    instrument: histogram
+    unit: ms
+    buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000]
+    owner: core
+  omniview.plugin.install.duration:
+    instrument: histogram
+    unit: ms
+    owner: core
+  omniview.plugin.crashes:
+    instrument: counter
+    owner: core
