@@ -148,6 +148,9 @@ func (l *logger) Log(ctx context.Context, level Level, msg string, fields ...Fie
 		ctx = context.Background()
 	}
 	enriched := enrichFromContext(ctx)
+	if level >= LevelWarn {
+		enriched = withoutLocalOnly(enriched)
+	}
 	all := make([]Field, 0, len(l.fields)+len(fields)+len(enriched))
 	all = append(all, l.fields...)
 	all = append(all, enriched...)

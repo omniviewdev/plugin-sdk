@@ -205,7 +205,11 @@ func (c *Controller[T]) startClient(spanCtx context.Context, s *clientSlot[T]) {
 		if recovered := recover(); recovered != nil {
 			s.err = NewError("INTERNAL", "Connection start handler panicked.")
 			span.AddEvent("panic_recovered", trace.WithAttributes(attribute.String("panic_type", fmt.Sprintf("%T", recovered))))
-			lifecycleLogger().Errorw(spanCtx, "connection start handler panicked", "connection_id", s.connection.ID, "panic_type", fmt.Sprintf("%T", recovered), "stack", string(debug.Stack()))
+			lifecycleLogger().Errorw(spanCtx, "connection start handler panicked", "panic_type", fmt.Sprintf("%T", recovered))
+			lifecycleLogger().Debugw(
+				spanCtx, "connection start handler panicked",
+				"connection_id", s.connection.ID, "stack", string(debug.Stack()),
+			)
 		}
 		if s.err != nil {
 			c.mu.Lock()
@@ -216,7 +220,8 @@ func (c *Controller[T]) startClient(spanCtx context.Context, s *clientSlot[T]) {
 			}
 			c.mu.Unlock()
 			if failed {
-				lifecycleLogger().Warnw(spanCtx, "connection start failed", "connection_id", s.connection.ID, "error_code", obs.ErrorCode(s.err, ErrorCode(s.err)))
+				lifecycleLogger().Warnw(spanCtx, "connection start failed", "error_code", obs.ErrorCode(s.err, ErrorCode(s.err)))
+				lifecycleLogger().Debugw(spanCtx, "connection start failed", "connection_id", s.connection.ID)
 			}
 		}
 	}()
@@ -388,7 +393,8 @@ func (c *Controller[T]) stopSlot(s *clientSlot[T]) error {
 				lifecycleCall(func() error { return c.cfg.Lifecycle.DestroyClient(ctx, s.client) }),
 			)
 			if s.destroyErr != nil {
-				lifecycleLogger().Warnw(ctx, "connection teardown failed", "connection_id", s.connection.ID, "error_code", ErrorCode(s.destroyErr))
+				lifecycleLogger().Warnw(ctx, "connection teardown failed", "error_code", ErrorCode(s.destroyErr))
+				lifecycleLogger().Debugw(ctx, "connection teardown failed", "connection_id", s.connection.ID)
 			}
 		}
 		c.mu.Lock()
