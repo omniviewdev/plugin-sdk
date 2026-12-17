@@ -344,6 +344,9 @@ func (e *PolicyExporter) filterAttrs(sig registry.Signal, name string, in []attr
 }
 
 // checkValue applies class, type and enum checks plus scrubbing to one value.
+// A value it rewrites keeps its key k, which the registry declares (checked
+// first); telemetrylint's variable-key findings here are baselined for that
+// reason.
 func (e *PolicyExporter) checkValue(k string, kv attribute.KeyValue) (attribute.KeyValue, bool) {
 	a, ok := e.pol.Attribute(k)
 	if !ok {
