@@ -195,6 +195,174 @@ func (DiagKey) EnumDescriptor() ([]byte, []int) {
 	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{2}
 }
 
+// TelemetryLevel is the consent level the host resolved for this process.
+type TelemetryLevel int32
+
+const (
+	TelemetryLevel_TELEMETRY_LEVEL_UNSPECIFIED TelemetryLevel = 0
+	TelemetryLevel_TELEMETRY_LEVEL_OFF         TelemetryLevel = 1
+	TelemetryLevel_TELEMETRY_LEVEL_LOCAL       TelemetryLevel = 2
+	TelemetryLevel_TELEMETRY_LEVEL_CRASH       TelemetryLevel = 3
+	TelemetryLevel_TELEMETRY_LEVEL_ERROR       TelemetryLevel = 4
+	TelemetryLevel_TELEMETRY_LEVEL_ALL         TelemetryLevel = 5
+)
+
+// Enum value maps for TelemetryLevel.
+var (
+	TelemetryLevel_name = map[int32]string{
+		0: "TELEMETRY_LEVEL_UNSPECIFIED",
+		1: "TELEMETRY_LEVEL_OFF",
+		2: "TELEMETRY_LEVEL_LOCAL",
+		3: "TELEMETRY_LEVEL_CRASH",
+		4: "TELEMETRY_LEVEL_ERROR",
+		5: "TELEMETRY_LEVEL_ALL",
+	}
+	TelemetryLevel_value = map[string]int32{
+		"TELEMETRY_LEVEL_UNSPECIFIED": 0,
+		"TELEMETRY_LEVEL_OFF":         1,
+		"TELEMETRY_LEVEL_LOCAL":       2,
+		"TELEMETRY_LEVEL_CRASH":       3,
+		"TELEMETRY_LEVEL_ERROR":       4,
+		"TELEMETRY_LEVEL_ALL":         5,
+	}
+)
+
+func (x TelemetryLevel) Enum() *TelemetryLevel {
+	p := new(TelemetryLevel)
+	*p = x
+	return p
+}
+
+func (x TelemetryLevel) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (TelemetryLevel) Descriptor() protoreflect.EnumDescriptor {
+	return file_proto_v1_lifecycle_lifecycle_proto_enumTypes[3].Descriptor()
+}
+
+func (TelemetryLevel) Type() protoreflect.EnumType {
+	return &file_proto_v1_lifecycle_lifecycle_proto_enumTypes[3]
+}
+
+func (x TelemetryLevel) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use TelemetryLevel.Descriptor instead.
+func (TelemetryLevel) EnumDescriptor() ([]byte, []int) {
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{3}
+}
+
+// TelemetryLogLevel is the lowest log severity the plugin should emit.
+type TelemetryLogLevel int32
+
+const (
+	TelemetryLogLevel_TELEMETRY_LOG_LEVEL_UNSPECIFIED TelemetryLogLevel = 0
+	TelemetryLogLevel_TELEMETRY_LOG_LEVEL_DEBUG       TelemetryLogLevel = 1
+	TelemetryLogLevel_TELEMETRY_LOG_LEVEL_INFO        TelemetryLogLevel = 2
+	TelemetryLogLevel_TELEMETRY_LOG_LEVEL_WARN        TelemetryLogLevel = 3
+	TelemetryLogLevel_TELEMETRY_LOG_LEVEL_ERROR       TelemetryLogLevel = 4
+)
+
+// Enum value maps for TelemetryLogLevel.
+var (
+	TelemetryLogLevel_name = map[int32]string{
+		0: "TELEMETRY_LOG_LEVEL_UNSPECIFIED",
+		1: "TELEMETRY_LOG_LEVEL_DEBUG",
+		2: "TELEMETRY_LOG_LEVEL_INFO",
+		3: "TELEMETRY_LOG_LEVEL_WARN",
+		4: "TELEMETRY_LOG_LEVEL_ERROR",
+	}
+	TelemetryLogLevel_value = map[string]int32{
+		"TELEMETRY_LOG_LEVEL_UNSPECIFIED": 0,
+		"TELEMETRY_LOG_LEVEL_DEBUG":       1,
+		"TELEMETRY_LOG_LEVEL_INFO":        2,
+		"TELEMETRY_LOG_LEVEL_WARN":        3,
+		"TELEMETRY_LOG_LEVEL_ERROR":       4,
+	}
+)
+
+func (x TelemetryLogLevel) Enum() *TelemetryLogLevel {
+	p := new(TelemetryLogLevel)
+	*p = x
+	return p
+}
+
+func (x TelemetryLogLevel) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (TelemetryLogLevel) Descriptor() protoreflect.EnumDescriptor {
+	return file_proto_v1_lifecycle_lifecycle_proto_enumTypes[4].Descriptor()
+}
+
+func (TelemetryLogLevel) Type() protoreflect.EnumType {
+	return &file_proto_v1_lifecycle_lifecycle_proto_enumTypes[4]
+}
+
+func (x TelemetryLogLevel) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use TelemetryLogLevel.Descriptor instead.
+func (TelemetryLogLevel) EnumDescriptor() ([]byte, []int) {
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{4}
+}
+
+// TelemetryProfilingMode says whether the plugin may run its profiler.
+type TelemetryProfilingMode int32
+
+const (
+	TelemetryProfilingMode_TELEMETRY_PROFILING_MODE_UNSPECIFIED TelemetryProfilingMode = 0
+	TelemetryProfilingMode_TELEMETRY_PROFILING_MODE_OFF         TelemetryProfilingMode = 1
+	TelemetryProfilingMode_TELEMETRY_PROFILING_MODE_COHORT      TelemetryProfilingMode = 2
+	TelemetryProfilingMode_TELEMETRY_PROFILING_MODE_WINDOW      TelemetryProfilingMode = 3
+)
+
+// Enum value maps for TelemetryProfilingMode.
+var (
+	TelemetryProfilingMode_name = map[int32]string{
+		0: "TELEMETRY_PROFILING_MODE_UNSPECIFIED",
+		1: "TELEMETRY_PROFILING_MODE_OFF",
+		2: "TELEMETRY_PROFILING_MODE_COHORT",
+		3: "TELEMETRY_PROFILING_MODE_WINDOW",
+	}
+	TelemetryProfilingMode_value = map[string]int32{
+		"TELEMETRY_PROFILING_MODE_UNSPECIFIED": 0,
+		"TELEMETRY_PROFILING_MODE_OFF":         1,
+		"TELEMETRY_PROFILING_MODE_COHORT":      2,
+		"TELEMETRY_PROFILING_MODE_WINDOW":      3,
+	}
+)
+
+func (x TelemetryProfilingMode) Enum() *TelemetryProfilingMode {
+	p := new(TelemetryProfilingMode)
+	*p = x
+	return p
+}
+
+func (x TelemetryProfilingMode) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (TelemetryProfilingMode) Descriptor() protoreflect.EnumDescriptor {
+	return file_proto_v1_lifecycle_lifecycle_proto_enumTypes[5].Descriptor()
+}
+
+func (TelemetryProfilingMode) Type() protoreflect.EnumType {
+	return &file_proto_v1_lifecycle_lifecycle_proto_enumTypes[5]
+}
+
+func (x TelemetryProfilingMode) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use TelemetryProfilingMode.Descriptor instead.
+func (TelemetryProfilingMode) EnumDescriptor() ([]byte, []int) {
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{5}
+}
+
 type GetInfoResponse struct {
 	state                  protoimpl.MessageState `protogen:"open.v1"`
 	PluginId               string                 `protobuf:"bytes,1,opt,name=plugin_id,json=pluginId,proto3" json:"plugin_id,omitempty"`
@@ -848,6 +1016,300 @@ func (x *DiagAttr) GetValue() string {
 	return ""
 }
 
+// TraceSampling bounds the plugin's local span volume. The hub applies the
+// upload budget; these only keep the local store small.
+type TraceSampling struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Root spans per second allowed for each root span name. Zero means the SDK default.
+	RootRatePerName float64 `protobuf:"fixed64,1,opt,name=root_rate_per_name,json=rootRatePerName,proto3" json:"root_rate_per_name,omitempty"`
+	// Spans at least this long are kept whatever the rate. Zero means the SDK default.
+	SlowThresholdMs uint32 `protobuf:"varint,2,opt,name=slow_threshold_ms,json=slowThresholdMs,proto3" json:"slow_threshold_ms,omitempty"`
+	// Keep every span with an error status whatever the rate.
+	KeepErrors    bool `protobuf:"varint,3,opt,name=keep_errors,json=keepErrors,proto3" json:"keep_errors,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TraceSampling) Reset() {
+	*x = TraceSampling{}
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TraceSampling) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TraceSampling) ProtoMessage() {}
+
+func (x *TraceSampling) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TraceSampling.ProtoReflect.Descriptor instead.
+func (*TraceSampling) Descriptor() ([]byte, []int) {
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *TraceSampling) GetRootRatePerName() float64 {
+	if x != nil {
+		return x.RootRatePerName
+	}
+	return 0
+}
+
+func (x *TraceSampling) GetSlowThresholdMs() uint32 {
+	if x != nil {
+		return x.SlowThresholdMs
+	}
+	return 0
+}
+
+func (x *TraceSampling) GetKeepErrors() bool {
+	if x != nil {
+		return x.KeepErrors
+	}
+	return false
+}
+
+// TelemetryProfiling is the profiling grant. A WINDOW grant ends by itself at
+// its deadline, so a lost stop message cannot leave the profiler running.
+type TelemetryProfiling struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Mode           TelemetryProfilingMode `protobuf:"varint,1,opt,name=mode,proto3,enum=omniview.sdk.lifecycle.v1.TelemetryProfilingMode" json:"mode,omitempty"`
+	DeadlineUnixMs int64                  `protobuf:"varint,2,opt,name=deadline_unix_ms,json=deadlineUnixMs,proto3" json:"deadline_unix_ms,omitempty"`
+	MutexBlock     bool                   `protobuf:"varint,3,opt,name=mutex_block,json=mutexBlock,proto3" json:"mutex_block,omitempty"`
+	SpanIdLabels   bool                   `protobuf:"varint,4,opt,name=span_id_labels,json=spanIdLabels,proto3" json:"span_id_labels,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *TelemetryProfiling) Reset() {
+	*x = TelemetryProfiling{}
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TelemetryProfiling) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TelemetryProfiling) ProtoMessage() {}
+
+func (x *TelemetryProfiling) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TelemetryProfiling.ProtoReflect.Descriptor instead.
+func (*TelemetryProfiling) Descriptor() ([]byte, []int) {
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *TelemetryProfiling) GetMode() TelemetryProfilingMode {
+	if x != nil {
+		return x.Mode
+	}
+	return TelemetryProfilingMode_TELEMETRY_PROFILING_MODE_UNSPECIFIED
+}
+
+func (x *TelemetryProfiling) GetDeadlineUnixMs() int64 {
+	if x != nil {
+		return x.DeadlineUnixMs
+	}
+	return 0
+}
+
+func (x *TelemetryProfiling) GetMutexBlock() bool {
+	if x != nil {
+		return x.MutexBlock
+	}
+	return false
+}
+
+func (x *TelemetryProfiling) GetSpanIdLabels() bool {
+	if x != nil {
+		return x.SpanIdLabels
+	}
+	return false
+}
+
+// TelemetryConfig is the host's whole telemetry setting for one plugin process.
+type TelemetryConfig struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Monotonic; a config that is not newer than the applied one is ignored.
+	Generation uint64              `protobuf:"varint,1,opt,name=generation,proto3" json:"generation,omitempty"`
+	Level      TelemetryLevel      `protobuf:"varint,2,opt,name=level,proto3,enum=omniview.sdk.lifecycle.v1.TelemetryLevel" json:"level,omitempty"`
+	Sampling   *TraceSampling      `protobuf:"bytes,3,opt,name=sampling,proto3" json:"sampling,omitempty"`
+	LogLevel   TelemetryLogLevel   `protobuf:"varint,4,opt,name=log_level,json=logLevel,proto3,enum=omniview.sdk.lifecycle.v1.TelemetryLogLevel" json:"log_level,omitempty"`
+	Profiling  *TelemetryProfiling `protobuf:"bytes,5,opt,name=profiling,proto3" json:"profiling,omitempty"`
+	// 32-byte key for local pseudonyms (*.ref). Held in memory only, never in
+	// env or files. Empty means no key: ref helpers return nothing.
+	PseudonymKey []byte `protobuf:"bytes,6,opt,name=pseudonym_key,json=pseudonymKey,proto3" json:"pseudonym_key,omitempty"`
+	// Metric slots the host grants to GetDiagnostics.
+	DiagMetricBudget  uint32 `protobuf:"varint,7,opt,name=diag_metric_budget,json=diagMetricBudget,proto3" json:"diag_metric_budget,omitempty"`
+	DiagSchemaVersion uint32 `protobuf:"varint,8,opt,name=diag_schema_version,json=diagSchemaVersion,proto3" json:"diag_schema_version,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *TelemetryConfig) Reset() {
+	*x = TelemetryConfig{}
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TelemetryConfig) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TelemetryConfig) ProtoMessage() {}
+
+func (x *TelemetryConfig) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TelemetryConfig.ProtoReflect.Descriptor instead.
+func (*TelemetryConfig) Descriptor() ([]byte, []int) {
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *TelemetryConfig) GetGeneration() uint64 {
+	if x != nil {
+		return x.Generation
+	}
+	return 0
+}
+
+func (x *TelemetryConfig) GetLevel() TelemetryLevel {
+	if x != nil {
+		return x.Level
+	}
+	return TelemetryLevel_TELEMETRY_LEVEL_UNSPECIFIED
+}
+
+func (x *TelemetryConfig) GetSampling() *TraceSampling {
+	if x != nil {
+		return x.Sampling
+	}
+	return nil
+}
+
+func (x *TelemetryConfig) GetLogLevel() TelemetryLogLevel {
+	if x != nil {
+		return x.LogLevel
+	}
+	return TelemetryLogLevel_TELEMETRY_LOG_LEVEL_UNSPECIFIED
+}
+
+func (x *TelemetryConfig) GetProfiling() *TelemetryProfiling {
+	if x != nil {
+		return x.Profiling
+	}
+	return nil
+}
+
+func (x *TelemetryConfig) GetPseudonymKey() []byte {
+	if x != nil {
+		return x.PseudonymKey
+	}
+	return nil
+}
+
+func (x *TelemetryConfig) GetDiagMetricBudget() uint32 {
+	if x != nil {
+		return x.DiagMetricBudget
+	}
+	return 0
+}
+
+func (x *TelemetryConfig) GetDiagSchemaVersion() uint32 {
+	if x != nil {
+		return x.DiagSchemaVersion
+	}
+	return 0
+}
+
+// TelemetryConfigAck reports the generation in force and the telemetry
+// capabilities this plugin's SDK supports (for example "telemetry.v2").
+type TelemetryConfigAck struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	AppliedGeneration uint64                 `protobuf:"varint,1,opt,name=applied_generation,json=appliedGeneration,proto3" json:"applied_generation,omitempty"`
+	Capabilities      []string               `protobuf:"bytes,2,rep,name=capabilities,proto3" json:"capabilities,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *TelemetryConfigAck) Reset() {
+	*x = TelemetryConfigAck{}
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TelemetryConfigAck) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TelemetryConfigAck) ProtoMessage() {}
+
+func (x *TelemetryConfigAck) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TelemetryConfigAck.ProtoReflect.Descriptor instead.
+func (*TelemetryConfigAck) Descriptor() ([]byte, []int) {
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *TelemetryConfigAck) GetAppliedGeneration() uint64 {
+	if x != nil {
+		return x.AppliedGeneration
+	}
+	return 0
+}
+
+func (x *TelemetryConfigAck) GetCapabilities() []string {
+	if x != nil {
+		return x.Capabilities
+	}
+	return nil
+}
+
 var File_proto_v1_lifecycle_lifecycle_proto protoreflect.FileDescriptor
 
 const file_proto_v1_lifecycle_lifecycle_proto_rawDesc = "" +
@@ -895,7 +1357,32 @@ const file_proto_v1_lifecycle_lifecycle_proto_rawDesc = "" +
 	"\rbucket_counts\x18\x06 \x03(\x04R\fbucketCounts\"V\n" +
 	"\bDiagAttr\x124\n" +
 	"\x03key\x18\x01 \x01(\x0e2\".omniview.sdk.lifecycle.v1.DiagKeyR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value*g\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\"\x89\x01\n" +
+	"\rTraceSampling\x12+\n" +
+	"\x12root_rate_per_name\x18\x01 \x01(\x01R\x0frootRatePerName\x12*\n" +
+	"\x11slow_threshold_ms\x18\x02 \x01(\rR\x0fslowThresholdMs\x12\x1f\n" +
+	"\vkeep_errors\x18\x03 \x01(\bR\n" +
+	"keepErrors\"\xcc\x01\n" +
+	"\x12TelemetryProfiling\x12E\n" +
+	"\x04mode\x18\x01 \x01(\x0e21.omniview.sdk.lifecycle.v1.TelemetryProfilingModeR\x04mode\x12(\n" +
+	"\x10deadline_unix_ms\x18\x02 \x01(\x03R\x0edeadlineUnixMs\x12\x1f\n" +
+	"\vmutex_block\x18\x03 \x01(\bR\n" +
+	"mutexBlock\x12$\n" +
+	"\x0espan_id_labels\x18\x04 \x01(\bR\fspanIdLabels\"\xd3\x03\n" +
+	"\x0fTelemetryConfig\x12\x1e\n" +
+	"\n" +
+	"generation\x18\x01 \x01(\x04R\n" +
+	"generation\x12?\n" +
+	"\x05level\x18\x02 \x01(\x0e2).omniview.sdk.lifecycle.v1.TelemetryLevelR\x05level\x12D\n" +
+	"\bsampling\x18\x03 \x01(\v2(.omniview.sdk.lifecycle.v1.TraceSamplingR\bsampling\x12I\n" +
+	"\tlog_level\x18\x04 \x01(\x0e2,.omniview.sdk.lifecycle.v1.TelemetryLogLevelR\blogLevel\x12K\n" +
+	"\tprofiling\x18\x05 \x01(\v2-.omniview.sdk.lifecycle.v1.TelemetryProfilingR\tprofiling\x12#\n" +
+	"\rpseudonym_key\x18\x06 \x01(\fR\fpseudonymKey\x12,\n" +
+	"\x12diag_metric_budget\x18\a \x01(\rR\x10diagMetricBudget\x12.\n" +
+	"\x13diag_schema_version\x18\b \x01(\rR\x11diagSchemaVersion\"g\n" +
+	"\x12TelemetryConfigAck\x12-\n" +
+	"\x12applied_generation\x18\x01 \x01(\x04R\x11appliedGeneration\x12\"\n" +
+	"\fcapabilities\x18\x02 \x03(\tR\fcapabilities*g\n" +
 	"\rServingStatus\x12\x1a\n" +
 	"\x16SERVING_STATUS_UNKNOWN\x10\x00\x12\x1a\n" +
 	"\x16SERVING_STATUS_SERVING\x10\x01\x12\x1e\n" +
@@ -915,14 +1402,33 @@ const file_proto_v1_lifecycle_lifecycle_proto_rawDesc = "" +
 	"\x0eDIAG_KEY_CACHE\x10\x06\x12\x12\n" +
 	"\x0eDIAG_KEY_QUEUE\x10\a\x12\x16\n" +
 	"\x12DIAG_KEY_DIRECTION\x10\b\x12\x12\n" +
-	"\x0eDIAG_KEY_EVENT\x10\t2\xec\x04\n" +
+	"\x0eDIAG_KEY_EVENT\x10\t*\xb4\x01\n" +
+	"\x0eTelemetryLevel\x12\x1f\n" +
+	"\x1bTELEMETRY_LEVEL_UNSPECIFIED\x10\x00\x12\x17\n" +
+	"\x13TELEMETRY_LEVEL_OFF\x10\x01\x12\x19\n" +
+	"\x15TELEMETRY_LEVEL_LOCAL\x10\x02\x12\x19\n" +
+	"\x15TELEMETRY_LEVEL_CRASH\x10\x03\x12\x19\n" +
+	"\x15TELEMETRY_LEVEL_ERROR\x10\x04\x12\x17\n" +
+	"\x13TELEMETRY_LEVEL_ALL\x10\x05*\xb2\x01\n" +
+	"\x11TelemetryLogLevel\x12#\n" +
+	"\x1fTELEMETRY_LOG_LEVEL_UNSPECIFIED\x10\x00\x12\x1d\n" +
+	"\x19TELEMETRY_LOG_LEVEL_DEBUG\x10\x01\x12\x1c\n" +
+	"\x18TELEMETRY_LOG_LEVEL_INFO\x10\x02\x12\x1c\n" +
+	"\x18TELEMETRY_LOG_LEVEL_WARN\x10\x03\x12\x1d\n" +
+	"\x19TELEMETRY_LOG_LEVEL_ERROR\x10\x04*\xae\x01\n" +
+	"\x16TelemetryProfilingMode\x12(\n" +
+	"$TELEMETRY_PROFILING_MODE_UNSPECIFIED\x10\x00\x12 \n" +
+	"\x1cTELEMETRY_PROFILING_MODE_OFF\x10\x01\x12#\n" +
+	"\x1fTELEMETRY_PROFILING_MODE_COHORT\x10\x02\x12#\n" +
+	"\x1fTELEMETRY_PROFILING_MODE_WINDOW\x10\x032\xdd\x05\n" +
 	"\x0fPluginLifecycle\x12M\n" +
 	"\aGetInfo\x12\x16.google.protobuf.Empty\x1a*.omniview.sdk.lifecycle.v1.GetInfoResponse\x12]\n" +
 	"\x0fGetCapabilities\x12\x16.google.protobuf.Empty\x1a2.omniview.sdk.lifecycle.v1.GetCapabilitiesResponse\x12U\n" +
 	"\vHealthCheck\x12\x16.google.protobuf.Empty\x1a..omniview.sdk.lifecycle.v1.HealthCheckResponse\x12`\n" +
 	"\x12GetProfilingStatus\x12\x16.google.protobuf.Empty\x1a2.omniview.sdk.lifecycle.v1.ProfilingStatusResponse\x12u\n" +
 	"\x0eGetDiagnostics\x120.omniview.sdk.lifecycle.v1.GetDiagnosticsRequest\x1a1.omniview.sdk.lifecycle.v1.GetDiagnosticsResponse\x12{\n" +
-	"\x10BindHostServices\x122.omniview.sdk.lifecycle.v1.BindHostServicesRequest\x1a3.omniview.sdk.lifecycle.v1.BindHostServicesResponseBBZ@github.com/omniviewdev/plugin-sdk/proto/v1/lifecycle;lifecyclepbb\x06proto3"
+	"\x10BindHostServices\x122.omniview.sdk.lifecycle.v1.BindHostServicesRequest\x1a3.omniview.sdk.lifecycle.v1.BindHostServicesResponse\x12o\n" +
+	"\x12SetTelemetryConfig\x12*.omniview.sdk.lifecycle.v1.TelemetryConfig\x1a-.omniview.sdk.lifecycle.v1.TelemetryConfigAckBBZ@github.com/omniviewdev/plugin-sdk/proto/v1/lifecycle;lifecyclepbb\x06proto3"
 
 var (
 	file_proto_v1_lifecycle_lifecycle_proto_rawDescOnce sync.Once
@@ -936,49 +1442,63 @@ func file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP() []byte {
 	return file_proto_v1_lifecycle_lifecycle_proto_rawDescData
 }
 
-var file_proto_v1_lifecycle_lifecycle_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_proto_v1_lifecycle_lifecycle_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_proto_v1_lifecycle_lifecycle_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
+var file_proto_v1_lifecycle_lifecycle_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_proto_v1_lifecycle_lifecycle_proto_goTypes = []any{
 	(ServingStatus)(0),               // 0: omniview.sdk.lifecycle.v1.ServingStatus
 	(DiagKind)(0),                    // 1: omniview.sdk.lifecycle.v1.DiagKind
 	(DiagKey)(0),                     // 2: omniview.sdk.lifecycle.v1.DiagKey
-	(*GetInfoResponse)(nil),          // 3: omniview.sdk.lifecycle.v1.GetInfoResponse
-	(*BindHostServicesRequest)(nil),  // 4: omniview.sdk.lifecycle.v1.BindHostServicesRequest
-	(*BindHostServicesResponse)(nil), // 5: omniview.sdk.lifecycle.v1.BindHostServicesResponse
-	(*GetCapabilitiesResponse)(nil),  // 6: omniview.sdk.lifecycle.v1.GetCapabilitiesResponse
-	(*HealthCheckResponse)(nil),      // 7: omniview.sdk.lifecycle.v1.HealthCheckResponse
-	(*ProfilingStatusResponse)(nil),  // 8: omniview.sdk.lifecycle.v1.ProfilingStatusResponse
-	(*GetDiagnosticsRequest)(nil),    // 9: omniview.sdk.lifecycle.v1.GetDiagnosticsRequest
-	(*GetDiagnosticsResponse)(nil),   // 10: omniview.sdk.lifecycle.v1.GetDiagnosticsResponse
-	(*DiagMetric)(nil),               // 11: omniview.sdk.lifecycle.v1.DiagMetric
-	(*DiagPoint)(nil),                // 12: omniview.sdk.lifecycle.v1.DiagPoint
-	(*DiagAttr)(nil),                 // 13: omniview.sdk.lifecycle.v1.DiagAttr
-	(*emptypb.Empty)(nil),            // 14: google.protobuf.Empty
+	(TelemetryLevel)(0),              // 3: omniview.sdk.lifecycle.v1.TelemetryLevel
+	(TelemetryLogLevel)(0),           // 4: omniview.sdk.lifecycle.v1.TelemetryLogLevel
+	(TelemetryProfilingMode)(0),      // 5: omniview.sdk.lifecycle.v1.TelemetryProfilingMode
+	(*GetInfoResponse)(nil),          // 6: omniview.sdk.lifecycle.v1.GetInfoResponse
+	(*BindHostServicesRequest)(nil),  // 7: omniview.sdk.lifecycle.v1.BindHostServicesRequest
+	(*BindHostServicesResponse)(nil), // 8: omniview.sdk.lifecycle.v1.BindHostServicesResponse
+	(*GetCapabilitiesResponse)(nil),  // 9: omniview.sdk.lifecycle.v1.GetCapabilitiesResponse
+	(*HealthCheckResponse)(nil),      // 10: omniview.sdk.lifecycle.v1.HealthCheckResponse
+	(*ProfilingStatusResponse)(nil),  // 11: omniview.sdk.lifecycle.v1.ProfilingStatusResponse
+	(*GetDiagnosticsRequest)(nil),    // 12: omniview.sdk.lifecycle.v1.GetDiagnosticsRequest
+	(*GetDiagnosticsResponse)(nil),   // 13: omniview.sdk.lifecycle.v1.GetDiagnosticsResponse
+	(*DiagMetric)(nil),               // 14: omniview.sdk.lifecycle.v1.DiagMetric
+	(*DiagPoint)(nil),                // 15: omniview.sdk.lifecycle.v1.DiagPoint
+	(*DiagAttr)(nil),                 // 16: omniview.sdk.lifecycle.v1.DiagAttr
+	(*TraceSampling)(nil),            // 17: omniview.sdk.lifecycle.v1.TraceSampling
+	(*TelemetryProfiling)(nil),       // 18: omniview.sdk.lifecycle.v1.TelemetryProfiling
+	(*TelemetryConfig)(nil),          // 19: omniview.sdk.lifecycle.v1.TelemetryConfig
+	(*TelemetryConfigAck)(nil),       // 20: omniview.sdk.lifecycle.v1.TelemetryConfigAck
+	(*emptypb.Empty)(nil),            // 21: google.protobuf.Empty
 }
 var file_proto_v1_lifecycle_lifecycle_proto_depIdxs = []int32{
 	0,  // 0: omniview.sdk.lifecycle.v1.HealthCheckResponse.status:type_name -> omniview.sdk.lifecycle.v1.ServingStatus
-	11, // 1: omniview.sdk.lifecycle.v1.GetDiagnosticsResponse.metrics:type_name -> omniview.sdk.lifecycle.v1.DiagMetric
+	14, // 1: omniview.sdk.lifecycle.v1.GetDiagnosticsResponse.metrics:type_name -> omniview.sdk.lifecycle.v1.DiagMetric
 	1,  // 2: omniview.sdk.lifecycle.v1.DiagMetric.kind:type_name -> omniview.sdk.lifecycle.v1.DiagKind
-	12, // 3: omniview.sdk.lifecycle.v1.DiagMetric.points:type_name -> omniview.sdk.lifecycle.v1.DiagPoint
-	13, // 4: omniview.sdk.lifecycle.v1.DiagPoint.attrs:type_name -> omniview.sdk.lifecycle.v1.DiagAttr
+	15, // 3: omniview.sdk.lifecycle.v1.DiagMetric.points:type_name -> omniview.sdk.lifecycle.v1.DiagPoint
+	16, // 4: omniview.sdk.lifecycle.v1.DiagPoint.attrs:type_name -> omniview.sdk.lifecycle.v1.DiagAttr
 	2,  // 5: omniview.sdk.lifecycle.v1.DiagAttr.key:type_name -> omniview.sdk.lifecycle.v1.DiagKey
-	14, // 6: omniview.sdk.lifecycle.v1.PluginLifecycle.GetInfo:input_type -> google.protobuf.Empty
-	14, // 7: omniview.sdk.lifecycle.v1.PluginLifecycle.GetCapabilities:input_type -> google.protobuf.Empty
-	14, // 8: omniview.sdk.lifecycle.v1.PluginLifecycle.HealthCheck:input_type -> google.protobuf.Empty
-	14, // 9: omniview.sdk.lifecycle.v1.PluginLifecycle.GetProfilingStatus:input_type -> google.protobuf.Empty
-	9,  // 10: omniview.sdk.lifecycle.v1.PluginLifecycle.GetDiagnostics:input_type -> omniview.sdk.lifecycle.v1.GetDiagnosticsRequest
-	4,  // 11: omniview.sdk.lifecycle.v1.PluginLifecycle.BindHostServices:input_type -> omniview.sdk.lifecycle.v1.BindHostServicesRequest
-	3,  // 12: omniview.sdk.lifecycle.v1.PluginLifecycle.GetInfo:output_type -> omniview.sdk.lifecycle.v1.GetInfoResponse
-	6,  // 13: omniview.sdk.lifecycle.v1.PluginLifecycle.GetCapabilities:output_type -> omniview.sdk.lifecycle.v1.GetCapabilitiesResponse
-	7,  // 14: omniview.sdk.lifecycle.v1.PluginLifecycle.HealthCheck:output_type -> omniview.sdk.lifecycle.v1.HealthCheckResponse
-	8,  // 15: omniview.sdk.lifecycle.v1.PluginLifecycle.GetProfilingStatus:output_type -> omniview.sdk.lifecycle.v1.ProfilingStatusResponse
-	10, // 16: omniview.sdk.lifecycle.v1.PluginLifecycle.GetDiagnostics:output_type -> omniview.sdk.lifecycle.v1.GetDiagnosticsResponse
-	5,  // 17: omniview.sdk.lifecycle.v1.PluginLifecycle.BindHostServices:output_type -> omniview.sdk.lifecycle.v1.BindHostServicesResponse
-	12, // [12:18] is the sub-list for method output_type
-	6,  // [6:12] is the sub-list for method input_type
-	6,  // [6:6] is the sub-list for extension type_name
-	6,  // [6:6] is the sub-list for extension extendee
-	0,  // [0:6] is the sub-list for field type_name
+	5,  // 6: omniview.sdk.lifecycle.v1.TelemetryProfiling.mode:type_name -> omniview.sdk.lifecycle.v1.TelemetryProfilingMode
+	3,  // 7: omniview.sdk.lifecycle.v1.TelemetryConfig.level:type_name -> omniview.sdk.lifecycle.v1.TelemetryLevel
+	17, // 8: omniview.sdk.lifecycle.v1.TelemetryConfig.sampling:type_name -> omniview.sdk.lifecycle.v1.TraceSampling
+	4,  // 9: omniview.sdk.lifecycle.v1.TelemetryConfig.log_level:type_name -> omniview.sdk.lifecycle.v1.TelemetryLogLevel
+	18, // 10: omniview.sdk.lifecycle.v1.TelemetryConfig.profiling:type_name -> omniview.sdk.lifecycle.v1.TelemetryProfiling
+	21, // 11: omniview.sdk.lifecycle.v1.PluginLifecycle.GetInfo:input_type -> google.protobuf.Empty
+	21, // 12: omniview.sdk.lifecycle.v1.PluginLifecycle.GetCapabilities:input_type -> google.protobuf.Empty
+	21, // 13: omniview.sdk.lifecycle.v1.PluginLifecycle.HealthCheck:input_type -> google.protobuf.Empty
+	21, // 14: omniview.sdk.lifecycle.v1.PluginLifecycle.GetProfilingStatus:input_type -> google.protobuf.Empty
+	12, // 15: omniview.sdk.lifecycle.v1.PluginLifecycle.GetDiagnostics:input_type -> omniview.sdk.lifecycle.v1.GetDiagnosticsRequest
+	7,  // 16: omniview.sdk.lifecycle.v1.PluginLifecycle.BindHostServices:input_type -> omniview.sdk.lifecycle.v1.BindHostServicesRequest
+	19, // 17: omniview.sdk.lifecycle.v1.PluginLifecycle.SetTelemetryConfig:input_type -> omniview.sdk.lifecycle.v1.TelemetryConfig
+	6,  // 18: omniview.sdk.lifecycle.v1.PluginLifecycle.GetInfo:output_type -> omniview.sdk.lifecycle.v1.GetInfoResponse
+	9,  // 19: omniview.sdk.lifecycle.v1.PluginLifecycle.GetCapabilities:output_type -> omniview.sdk.lifecycle.v1.GetCapabilitiesResponse
+	10, // 20: omniview.sdk.lifecycle.v1.PluginLifecycle.HealthCheck:output_type -> omniview.sdk.lifecycle.v1.HealthCheckResponse
+	11, // 21: omniview.sdk.lifecycle.v1.PluginLifecycle.GetProfilingStatus:output_type -> omniview.sdk.lifecycle.v1.ProfilingStatusResponse
+	13, // 22: omniview.sdk.lifecycle.v1.PluginLifecycle.GetDiagnostics:output_type -> omniview.sdk.lifecycle.v1.GetDiagnosticsResponse
+	8,  // 23: omniview.sdk.lifecycle.v1.PluginLifecycle.BindHostServices:output_type -> omniview.sdk.lifecycle.v1.BindHostServicesResponse
+	20, // 24: omniview.sdk.lifecycle.v1.PluginLifecycle.SetTelemetryConfig:output_type -> omniview.sdk.lifecycle.v1.TelemetryConfigAck
+	18, // [18:25] is the sub-list for method output_type
+	11, // [11:18] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_proto_v1_lifecycle_lifecycle_proto_init() }
@@ -991,8 +1511,8 @@ func file_proto_v1_lifecycle_lifecycle_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_v1_lifecycle_lifecycle_proto_rawDesc), len(file_proto_v1_lifecycle_lifecycle_proto_rawDesc)),
-			NumEnums:      3,
-			NumMessages:   11,
+			NumEnums:      6,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -26,6 +26,7 @@ const (
 	PluginLifecycle_GetProfilingStatus_FullMethodName = "/omniview.sdk.lifecycle.v1.PluginLifecycle/GetProfilingStatus"
 	PluginLifecycle_GetDiagnostics_FullMethodName     = "/omniview.sdk.lifecycle.v1.PluginLifecycle/GetDiagnostics"
 	PluginLifecycle_BindHostServices_FullMethodName   = "/omniview.sdk.lifecycle.v1.PluginLifecycle/BindHostServices"
+	PluginLifecycle_SetTelemetryConfig_FullMethodName = "/omniview.sdk.lifecycle.v1.PluginLifecycle/SetTelemetryConfig"
 )
 
 // PluginLifecycleClient is the client API for PluginLifecycle service.
@@ -46,6 +47,11 @@ type PluginLifecycleClient interface {
 	// and stamp identity from their own record.
 	GetDiagnostics(ctx context.Context, in *GetDiagnosticsRequest, opts ...grpc.CallOption) (*GetDiagnosticsResponse, error)
 	BindHostServices(ctx context.Context, in *BindHostServicesRequest, opts ...grpc.CallOption) (*BindHostServicesResponse, error)
+	// SetTelemetryConfig applies the host's telemetry settings. The host calls it
+	// right after the handshake, before it starts connections, and again on every
+	// change. A config whose generation is not newer than the applied one is
+	// ignored. Older plugins return codes.Unimplemented and run in legacy mode.
+	SetTelemetryConfig(ctx context.Context, in *TelemetryConfig, opts ...grpc.CallOption) (*TelemetryConfigAck, error)
 }
 
 type pluginLifecycleClient struct {
@@ -110,6 +116,15 @@ func (c *pluginLifecycleClient) BindHostServices(ctx context.Context, in *BindHo
 	return out, nil
 }
 
+func (c *pluginLifecycleClient) SetTelemetryConfig(ctx context.Context, in *TelemetryConfig, opts ...grpc.CallOption) (*TelemetryConfigAck, error) {
+	out := new(TelemetryConfigAck)
+	err := c.cc.Invoke(ctx, PluginLifecycle_SetTelemetryConfig_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // PluginLifecycleServer is the server API for PluginLifecycle service.
 // All implementations should embed UnimplementedPluginLifecycleServer
 // for forward compatibility
@@ -128,6 +143,11 @@ type PluginLifecycleServer interface {
 	// and stamp identity from their own record.
 	GetDiagnostics(context.Context, *GetDiagnosticsRequest) (*GetDiagnosticsResponse, error)
 	BindHostServices(context.Context, *BindHostServicesRequest) (*BindHostServicesResponse, error)
+	// SetTelemetryConfig applies the host's telemetry settings. The host calls it
+	// right after the handshake, before it starts connections, and again on every
+	// change. A config whose generation is not newer than the applied one is
+	// ignored. Older plugins return codes.Unimplemented and run in legacy mode.
+	SetTelemetryConfig(context.Context, *TelemetryConfig) (*TelemetryConfigAck, error)
 }
 
 // UnimplementedPluginLifecycleServer should be embedded to have forward compatible implementations.
@@ -151,6 +171,9 @@ func (UnimplementedPluginLifecycleServer) GetDiagnostics(context.Context, *GetDi
 }
 func (UnimplementedPluginLifecycleServer) BindHostServices(context.Context, *BindHostServicesRequest) (*BindHostServicesResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method BindHostServices not implemented")
+}
+func (UnimplementedPluginLifecycleServer) SetTelemetryConfig(context.Context, *TelemetryConfig) (*TelemetryConfigAck, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method SetTelemetryConfig not implemented")
 }
 
 // UnsafePluginLifecycleServer may be embedded to opt out of forward compatibility for this service.
@@ -272,6 +295,24 @@ func _PluginLifecycle_BindHostServices_Handler(srv interface{}, ctx context.Cont
 	return interceptor(ctx, in, info, handler)
 }
 
+func _PluginLifecycle_SetTelemetryConfig_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(TelemetryConfig)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PluginLifecycleServer).SetTelemetryConfig(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PluginLifecycle_SetTelemetryConfig_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PluginLifecycleServer).SetTelemetryConfig(ctx, req.(*TelemetryConfig))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // PluginLifecycle_ServiceDesc is the grpc.ServiceDesc for PluginLifecycle service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -302,6 +343,10 @@ var PluginLifecycle_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "BindHostServices",
 			Handler:    _PluginLifecycle_BindHostServices_Handler,
+		},
+		{
+			MethodName: "SetTelemetryConfig",
+			Handler:    _PluginLifecycle_SetTelemetryConfig_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
