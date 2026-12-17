@@ -28,6 +28,12 @@ service PluginLifecycle {
   rpc GetDiagnostics(GetDiagnosticsRequest) returns (GetDiagnosticsResponse);
 
   rpc BindHostServices(BindHostServicesRequest) returns (BindHostServicesResponse);
+
+  // SetTelemetryConfig applies the host's telemetry settings. The host calls it
+  // right after the handshake, before it starts connections, and again on every
+  // change. A config whose generation is not newer than the applied one is
+  // ignored. Older plugins return codes.Unimplemented and run in legacy mode.
+  rpc SetTelemetryConfig(TelemetryConfig) returns (TelemetryConfigAck);
 }
 
 message GetInfoResponse {
@@ -129,4 +135,74 @@ message DiagPoint {
 message DiagAttr {
   DiagKey key = 1;
   string value = 2;
+}
+
+// TelemetryLevel is the consent level the host resolved for this process.
+enum TelemetryLevel {
+  TELEMETRY_LEVEL_UNSPECIFIED = 0;
+  TELEMETRY_LEVEL_OFF = 1;
+  TELEMETRY_LEVEL_LOCAL = 2;
+  TELEMETRY_LEVEL_CRASH = 3;
+  TELEMETRY_LEVEL_ERROR = 4;
+  TELEMETRY_LEVEL_ALL = 5;
+}
+
+// TelemetryLogLevel is the lowest log severity the plugin should emit.
+enum TelemetryLogLevel {
+  TELEMETRY_LOG_LEVEL_UNSPECIFIED = 0;
+  TELEMETRY_LOG_LEVEL_DEBUG = 1;
+  TELEMETRY_LOG_LEVEL_INFO = 2;
+  TELEMETRY_LOG_LEVEL_WARN = 3;
+  TELEMETRY_LOG_LEVEL_ERROR = 4;
+}
+
+// TraceSampling bounds the plugin's local span volume. The hub applies the
+// upload budget; these only keep the local store small.
+message TraceSampling {
+  // Root spans per second allowed for each root span name. Zero means the SDK default.
+  double root_rate_per_name = 1;
+  // Spans at least this long are kept whatever the rate. Zero means the SDK default.
+  uint32 slow_threshold_ms = 2;
+  // Keep every span with an error status whatever the rate.
+  bool keep_errors = 3;
+}
+
+// TelemetryProfilingMode says whether the plugin may run its profiler.
+enum TelemetryProfilingMode {
+  TELEMETRY_PROFILING_MODE_UNSPECIFIED = 0;
+  TELEMETRY_PROFILING_MODE_OFF = 1;
+  TELEMETRY_PROFILING_MODE_COHORT = 2;
+  TELEMETRY_PROFILING_MODE_WINDOW = 3;
+}
+
+// TelemetryProfiling is the profiling grant. A WINDOW grant ends by itself at
+// its deadline, so a lost stop message cannot leave the profiler running.
+message TelemetryProfiling {
+  TelemetryProfilingMode mode = 1;
+  int64 deadline_unix_ms = 2;
+  bool mutex_block = 3;
+  bool span_id_labels = 4;
+}
+
+// TelemetryConfig is the host's whole telemetry setting for one plugin process.
+message TelemetryConfig {
+  // Monotonic; a config that is not newer than the applied one is ignored.
+  uint64 generation = 1;
+  TelemetryLevel level = 2;
+  TraceSampling sampling = 3;
+  TelemetryLogLevel log_level = 4;
+  TelemetryProfiling profiling = 5;
+  // 32-byte key for local pseudonyms (*.ref). Held in memory only, never in
+  // env or files. Empty means no key: ref helpers return nothing.
+  bytes pseudonym_key = 6;
+  // Metric slots the host grants to GetDiagnostics.
+  uint32 diag_metric_budget = 7;
+  uint32 diag_schema_version = 8;
+}
+
+// TelemetryConfigAck reports the generation in force and the telemetry
+// capabilities this plugin's SDK supports (for example "telemetry.v2").
+message TelemetryConfigAck {
+  uint64 applied_generation = 1;
+  repeated string capabilities = 2;
 }

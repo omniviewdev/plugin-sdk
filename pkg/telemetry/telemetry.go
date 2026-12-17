@@ -18,6 +18,9 @@ import (
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/live"
+	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
 )
 
 // Config holds telemetry settings read from environment variables.
@@ -35,6 +38,7 @@ type Config struct {
 type Provider struct {
 	tracerProvider *sdktrace.TracerProvider
 	profiler       *pyroscope.Profiler
+	stopFollowing  func()
 
 	shutdownOnce sync.Once
 }
@@ -54,10 +58,29 @@ func configFromEnv() Config {
 	}
 }
 
+// LevelFromEnv returns the consent level the host passed at spawn in
+// OMNIVIEW_TELEMETRY_LEVEL, or the default level when it passed none or an
+// unknown one (an older host). The host sends later changes through
+// SetTelemetryConfig.
+func LevelFromEnv() privacy.Level {
+	level, err := privacy.ParseLevel(os.Getenv("OMNIVIEW_TELEMETRY_LEVEL"))
+	if err != nil {
+		return privacy.DefaultLevel
+	}
+	return level
+}
+
 // InitFromEnv reads telemetry config from environment variables and initialises
 // a TracerProvider (and optionally Pyroscope) for the plugin process.
 // Returns nil, nil when telemetry is disabled.
 func InitFromEnv() (*Provider, error) {
+	return InitFromEnvWith(nil)
+}
+
+// InitFromEnvWith is InitFromEnv with the global tracer provider following
+// state: at level off spans go to a noop provider, and they resume when the
+// level rises, with no restart. A nil state leaves tracing on.
+func InitFromEnvWith(state *live.State) (*Provider, error) {
 	cfg := configFromEnv()
 	if !cfg.Enabled {
 		return nil, nil //nolint:nilnil // Disabled telemetry intentionally creates no provider and is not an error.
@@ -97,7 +120,8 @@ func InitFromEnv() (*Provider, error) {
 
 	otel.SetTextMapPropagator(propagation.TraceContext{})
 
-	p := &Provider{tracerProvider: tp}
+	gated, cancel := live.NewSwitchTracerProvider(tp, state)
+	p := &Provider{tracerProvider: tp, stopFollowing: cancel}
 
 	if cfg.Profiling && cfg.PyroscopeEndpoint != "" {
 		var tags map[string]string
@@ -117,15 +141,15 @@ func InitFromEnv() (*Provider, error) {
 		if profErr != nil {
 			// Profiling failure is not fatal — install tracing without the
 			// profiling wrapper and surface the error for diagnostics.
-			otel.SetTracerProvider(tp)
+			otel.SetTracerProvider(gated)
 			return p, fmt.Errorf("pyroscope start failed (continuing without profiling): %w", profErr)
 		}
 		p.profiler = profiler
-		otel.SetTracerProvider(otelpyroscope.NewTracerProvider(tp))
+		otel.SetTracerProvider(otelpyroscope.NewTracerProvider(gated))
 		return p, nil
 	}
 
-	otel.SetTracerProvider(tp)
+	otel.SetTracerProvider(gated)
 	return p, nil
 }
 
@@ -133,6 +157,9 @@ func InitFromEnv() (*Provider, error) {
 func (p *Provider) Shutdown(ctx context.Context) error {
 	var shutdownErr error
 	p.shutdownOnce.Do(func() {
+		if p.stopFollowing != nil {
+			p.stopFollowing()
+		}
 		if p.tracerProvider != nil {
 			shutdownErr = p.tracerProvider.Shutdown(ctx)
 		}

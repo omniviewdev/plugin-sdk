@@ -25,6 +25,7 @@ import (
 	rp "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/state"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry"
+	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/live"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostconnections"
@@ -68,6 +69,7 @@ type Plugin struct {
 	profiler        *profiling.Service
 	hostConnections *hostconnections.Binding
 	activities      activity.Binding
+	telemetry       *live.State
 	// meta holds metadata for the plugin, found inside of the plugin.yaml
 	// file in the same directory as the plugin.
 	meta config.PluginMeta
@@ -159,6 +161,7 @@ func NewPlugin(opts PluginOpts) *Plugin {
 	}
 
 	return &Plugin{
+		telemetry:        live.New(telemetry.LevelFromEnv()),
 		Log:              sdkLogger,
 		LogLevel:         level,
 		runtimeBackend:   runtimeBackend,
@@ -300,7 +303,10 @@ func (p *Plugin) Serve() {
 		defer closer.Close()
 	}
 
-	telemetryProvider, err := telemetry.InitFromEnv()
+	if p.telemetry == nil {
+		p.telemetry = live.New(telemetry.LevelFromEnv())
+	}
+	telemetryProvider, err := telemetry.InitFromEnvWith(p.telemetry)
 	if err != nil {
 		p.Log.Warn(context.Background(), "telemetry init failed, continuing without",
 			logging.Error(err))
@@ -349,11 +355,19 @@ func (p *Plugin) registerLifecycle() {
 			Capabilities:       caps,
 			HostConnections:    p.hostConnections,
 			Activities:         &p.activities,
+			Telemetry:          p.telemetry,
 			ProfilingStatus:    p.profilingStatus,
 			Diagnostics:        diagnostics.Default().Snapshot,
 			StartUnixNano:      diagnostics.Default().StartUnixNano(),
 		},
 	}
+}
+
+// TelemetrySettings returns the telemetry settings the host sent this process.
+// Use its Ref for local pseudonyms such as
+// omniview.connection.ref; it returns "" until the host sends a key.
+func (p *Plugin) TelemetrySettings() *live.State {
+	return p.telemetry
 }
 
 // Activities returns the process-scoped reporter. Calls fail until the host binds

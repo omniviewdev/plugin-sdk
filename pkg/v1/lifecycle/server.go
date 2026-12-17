@@ -12,6 +12,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/profiling"
+	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/live"
 
 	"google.golang.org/protobuf/types/known/emptypb"
 
@@ -33,7 +34,10 @@ type Server struct {
 	// Diagnostics snapshots in-plugin measurements; nil serves an empty snapshot.
 	Diagnostics func() ([]*lifecyclepb.DiagMetric, bool)
 	// StartUnixNano identifies this process incarnation to the host.
-	StartUnixNano   int64
+	StartUnixNano int64
+	// Telemetry receives the host's settings; nil answers SetTelemetryConfig
+	// with Unimplemented.
+	Telemetry       *live.State
 	HostConnections *hostconnections.Binding
 	Activities      *activity.Binding
 	broker          *plugin.GRPCBroker
