@@ -25,6 +25,37 @@ func TestCredentialBackendCapability(t *testing.T) {
 	}
 }
 
+func TestChecksDataCapability(t *testing.T) {
+	capability, ok := types.ParseCapability("checks")
+	if !ok || capability != types.CapabilityChecks || !slices.Contains(types.AllCapabilities(), capability) {
+		t.Fatal("checks missing from the capability vocabulary")
+	}
+	if !capability.IsData() || capability.IsBackend() {
+		t.Fatal("declarative checks must be data-only")
+	}
+
+	for _, tc := range []struct {
+		capabilities []string
+		dataOnly     bool
+		backend      bool
+		ui           bool
+	}{
+		{capabilities: []string{"checks"}, dataOnly: true},
+		{capabilities: []string{"themes", "checks", "visuals"}, dataOnly: true},
+		{capabilities: []string{"resource", "checks"}, backend: true},
+		{capabilities: []string{"checks", "ui"}, ui: true},
+		{capabilities: []string{"checks", "unknown"}},
+	} {
+		manifest := config.PluginMeta{Capabilities: tc.capabilities}
+		if got := types.HasOnlyDataCapabilities(tc.capabilities); got != tc.dataOnly {
+			t.Errorf("HasOnlyDataCapabilities(%q) = %t, want %t", tc.capabilities, got, tc.dataOnly)
+		}
+		if manifest.HasBackendCapabilities() != tc.backend || manifest.HasUICapabilities() != tc.ui {
+			t.Errorf("%q: expected backend=%t, UI=%t", tc.capabilities, tc.backend, tc.ui)
+		}
+	}
+}
+
 func TestManifestAndParserAgreeOnBackendCapabilities(t *testing.T) {
 	for _, capability := range types.AllCapabilities() {
 		parsed, ok := types.ParseCapability(capability.String())
