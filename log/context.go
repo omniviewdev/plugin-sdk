@@ -28,6 +28,36 @@ func enrichFromContext(ctx context.Context) []Field {
 	return dedupeFields(fields)
 }
 
+// localOnlyContextKeys are the context fields that name the user's own environment: a connection
+// id is often a kube context or account name. Debug and Info records keep them, because they stay
+// on the machine; Warn and more severe records leave them out, because those records are shipped.
+//
+//nolint:gochecknoglobals // A fixed set read by every log call.
+var localOnlyContextKeys = map[string]struct{}{
+	"connection_id": {},
+}
+
+// withoutLocalOnly returns fields without the local-only context keys, reusing fields' backing
+// array when nothing is removed.
+func withoutLocalOnly(fields []Field) []Field {
+	var out []Field
+	for i, f := range fields {
+		if _, local := localOnlyContextKeys[f.Key]; local {
+			if out == nil {
+				out = append(make([]Field, 0, len(fields)), fields[:i]...)
+			}
+			continue
+		}
+		if out != nil {
+			out = append(out, f)
+		}
+	}
+	if out == nil {
+		return fields
+	}
+	return out
+}
+
 func dedupeFields(in []Field) []Field {
 	if len(in) <= 1 {
 		return in

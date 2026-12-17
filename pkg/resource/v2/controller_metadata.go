@@ -212,7 +212,11 @@ func (c *Controller[T]) metadataObserve(m *connectionMetadataState[T], slot *cli
 			if recovered := recover(); recovered != nil {
 				err = NewError("INTERNAL", "Connection metadata observation failed.")
 				span.AddEvent("panic_recovered", trace.WithAttributes(attribute.String("panic_type", fmt.Sprintf("%T", recovered))))
-				lifecycleLogger().Errorw(ctx, "connection metadata observer panicked", "connection_id", slot.connection.ID, "panic_type", fmt.Sprintf("%T", recovered), "stack", string(debug.Stack()))
+				lifecycleLogger().Errorw(ctx, "connection metadata observer panicked", "panic_type", fmt.Sprintf("%T", recovered))
+				lifecycleLogger().Debugw(
+					ctx, "connection metadata observer panicked",
+					"connection_id", slot.connection.ID, "stack", string(debug.Stack()),
+				)
 			}
 		}()
 		span.AddEvent("observe_start")
@@ -271,7 +275,8 @@ func (c *Controller[T]) metadataObserve(m *connectionMetadataState[T], slot *cli
 	}
 	if err != nil {
 		span.AddEvent("refresh_failed")
-		lifecycleLogger().Warnw(ctx, "metadata refresh failed", "connection_id", slot.connection.ID, "error_code", obs.ErrorCode(err, ErrorCode(err)))
+		lifecycleLogger().Warnw(ctx, "metadata refresh failed", "error_code", obs.ErrorCode(err, ErrorCode(err)))
+		lifecycleLogger().Debugw(ctx, "metadata refresh failed", "connection_id", slot.connection.ID)
 		next = m.snapshot
 		next.Refreshing = false
 		next.LastRefreshError = &ConnectionMetadataError{Code: "OBSERVATION_FAILED", Message: "Connection metadata could not be refreshed."}

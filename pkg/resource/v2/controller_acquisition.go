@@ -212,8 +212,11 @@ func (c *Controller[T]) acquire(
 			trace.SpanFromContext(spanCtx).AddEvent("panic_recovered")
 			lifecycleLogger().Errorw(
 				spanCtx, "connection start handler panicked",
-				"connection_id", s.connection.ID,
 				"panic_type", fmt.Sprintf("%T", recovered),
+			)
+			lifecycleLogger().Debugw(
+				spanCtx, "connection start handler panicked",
+				"connection_id", s.connection.ID,
 				"stack", string(debug.Stack()),
 			)
 		}
@@ -274,10 +277,8 @@ func (c *Controller[T]) discardLateClient(spanCtx context.Context, s *clientSlot
 		ready:      ready,
 	}
 	if err := c.stopSlot(late); err != nil {
-		lifecycleLogger().Warnw(
-			spanCtx, "late client teardown failed",
-			"connection_id", s.connection.ID, "error_code", ErrorCode(err),
-		)
+		lifecycleLogger().Warnw(spanCtx, "late client teardown failed", "error_code", ErrorCode(err))
+		lifecycleLogger().Debugw(spanCtx, "late client teardown failed", "connection_id", s.connection.ID)
 	}
 }
 
