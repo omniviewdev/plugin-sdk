@@ -263,6 +263,35 @@ func TestPolicyExporterLocalDestination(t *testing.T) {
 	}
 }
 
+// A bundle is the person's explicit choice: no level gates it, refs stay, every
+// other local value goes, and strings are scrubbed.
+func TestPolicyExporterBundleDestination(t *testing.T) {
+	mem := tracetest.NewInMemoryExporter()
+	pe := privacy.NewPolicyExporter(mem, privacy.ExporterOptions{
+		Policy: starterPolicy(t), Level: privacy.LevelOff, Destination: privacy.DestBundle,
+	})
+	emit(newProvider(t, pe))
+	spans := mem.GetSpans()
+	if got := names(spans); got != "resource.list,plugin.load,binding.call" {
+		t.Fatalf("bundle got %q", got)
+	}
+	attrs := attrMap(spans[0].Attributes)
+	if _, ok := attrs["omniview.connection.ref"]; !ok {
+		t.Error("bundle should keep refs")
+	}
+	for _, k := range []string{"omniview.connection.id", "omniview.resource.kind", "k8s.namespace.name"} {
+		if _, ok := attrs[k]; ok {
+			t.Errorf("bundle kept %s", k)
+		}
+	}
+	if strings.Contains(spans[0].Status.Description, "123456789012") {
+		t.Errorf("bundle status not scrubbed: %q", spans[0].Status.Description)
+	}
+	if got := attrMap(spans[2].Attributes)["omniview.binding.name"].AsString(); strings.Contains(got, "/home/bob") {
+		t.Errorf("bundle technical string not scrubbed: %q", got)
+	}
+}
+
 func TestPolicyExporterSetLevel(t *testing.T) {
 	mem := tracetest.NewInMemoryExporter()
 	pe := privacy.NewPolicyExporter(mem, privacy.ExporterOptions{Policy: starterPolicy(t)})

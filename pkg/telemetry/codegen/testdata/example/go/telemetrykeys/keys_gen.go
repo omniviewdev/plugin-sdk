@@ -346,18 +346,23 @@ var StartupPhaseValues = []string{"process_start", "runtime_ready", "window_show
 
 // Values of omniview.telemetry.drop_reason.
 const (
-	TelemetryDropReasonUndeclaredSpan      = "undeclared_span"
-	TelemetryDropReasonUndeclaredAttribute = "undeclared_attribute"
-	TelemetryDropReasonLocalAttribute      = "local_attribute"
-	TelemetryDropReasonForbiddenAttribute  = "forbidden_attribute"
-	TelemetryDropReasonInvalidValue        = "invalid_value"
-	TelemetryDropReasonQueueFull           = "queue_full"
-	TelemetryDropReasonSpoolEvicted        = "spool_evicted"
-	TelemetryDropReasonConsent             = "consent"
+	TelemetryDropReasonUndeclaredSpan        = "undeclared_span"
+	TelemetryDropReasonUndeclaredMetric      = "undeclared_metric"
+	TelemetryDropReasonUndeclaredEvent       = "undeclared_event"
+	TelemetryDropReasonUndeclaredAttribute   = "undeclared_attribute"
+	TelemetryDropReasonLocalAttribute        = "local_attribute"
+	TelemetryDropReasonPseudonymousAttribute = "pseudonymous_attribute"
+	TelemetryDropReasonForbiddenAttribute    = "forbidden_attribute"
+	TelemetryDropReasonInvalidValue          = "invalid_value"
+	TelemetryDropReasonUnfilteredResource    = "unfiltered_resource"
+	TelemetryDropReasonUnfilteredScope       = "unfiltered_scope"
+	TelemetryDropReasonQueueFull             = "queue_full"
+	TelemetryDropReasonSpoolEvicted          = "spool_evicted"
+	TelemetryDropReasonConsent               = "consent"
 )
 
 // TelemetryDropReasonValues lists the values of omniview.telemetry.drop_reason.
-var TelemetryDropReasonValues = []string{"undeclared_span", "undeclared_attribute", "local_attribute", "forbidden_attribute", "invalid_value", "queue_full", "spool_evicted", "consent"}
+var TelemetryDropReasonValues = []string{"undeclared_span", "undeclared_metric", "undeclared_event", "undeclared_attribute", "local_attribute", "pseudonymous_attribute", "forbidden_attribute", "invalid_value", "unfiltered_resource", "unfiltered_scope", "queue_full", "spool_evicted", "consent"}
 
 // Values of omniview.telemetry.level.
 const (

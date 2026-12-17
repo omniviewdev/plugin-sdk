@@ -129,7 +129,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `omniview.stall.source` | enum | go_main, webview, ipc | technical | yes, at the consented level | core |  |
 | `omniview.startup.kind` | enum | cold, warm | technical | yes, at the consented level | core |  |
 | `omniview.startup.phase` | enum | process_start, runtime_ready, window_shown, ui_interactive, plugins_ready | technical | yes, at the consented level | core |  |
-| `omniview.telemetry.drop_reason` | enum | undeclared_span, undeclared_attribute, local_attribute, forbidden_attribute, invalid_value, queue_full, spool_evicted, consent | technical | yes, at the consented level | core |  |
+| `omniview.telemetry.drop_reason` | enum | undeclared_span, undeclared_metric, undeclared_event, undeclared_attribute, local_attribute, pseudonymous_attribute, forbidden_attribute, invalid_value, unfiltered_resource, unfiltered_scope, queue_full, spool_evicted, consent | technical | yes, at the consented level | core |  |
 | `omniview.telemetry.level` | enum | off, local, crash, error, all | technical | yes, at the consented level | core |  |
 | `omniview.ui.surface` | enum | shell, resource_table, resource_detail, editor, terminal, logs, metrics, graph, settings, plugin_view, other | technical | yes, at the consented level | frontend |  |
 | `omniview.webview.engine` | enum | wkwebview, webview2, webkitgtk | technical | yes, at the consented level | core |  |
