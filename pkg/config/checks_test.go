@@ -209,3 +209,57 @@ func TestChecksManifestReload(t *testing.T) {
 	require.NoError(t, meta.Validate())
 	require.Nil(t, meta.Checks)
 }
+
+func TestChecksManifestAtomicYAMLReload(t *testing.T) {
+	const original = `id: example
+capabilities: [resource, checks]
+author: {name: First, email: first@example.test}
+maintainers: [{name: First}]
+tags: [old]
+dependencies: [owner]
+components: {resource: [{name: details, resources: [widgets]}]}
+exports: {connections: {operations: [get], resource_types: [widgets]}}
+visuals: {packs: [visuals/core.yaml]}
+state_isolation: {schema_version: 1, sdk_revision: old}
+` + checkConnections + checkPacks
+	const changes = `author: {name: Second}
+maintainers: [{name: Second}]
+tags: [new]
+dependencies: [replacement]
+components: {resource: [{name: summary, resources: [services]}]}
+exports: {connections: {operations: [update]}}
+requires: {connections: [{plugin: replacement, operations: [get], resource_types: [services]}]}
+visuals: {packs: [visuals/new.yaml]}
+state_isolation: {sdk_revision: new}
+`
+	const replacement = changes + "checks: {packs: [checks/new.yaml]}\n"
+
+	defaults := config.PluginMeta{Markdown: "readme"}
+	meta, want := defaults, defaults
+	require.NoError(t, meta.Load(strings.NewReader(original)))
+	// Decode independently so the expected values cannot alias the reload target.
+	require.NoError(t, yaml.Unmarshal([]byte(original), &want))
+
+	require.ErrorContains(t, yaml.Unmarshal([]byte(changes+"checks: {packs: [false]}\n"), &meta),
+		"checks.packs must be a list of paths")
+	require.Equal(t, want, meta)
+	require.ErrorContains(t, meta.Load(strings.NewReader(replacement+"capabilities: [checks]\n")),
+		"data-only checks cannot declare requires.connections")
+	require.Equal(t, want, meta)
+
+	require.NoError(t, meta.Load(strings.NewReader("capabilities: [resource]\n")))
+	want.Capabilities = []string{"resource"}
+	want.Checks = nil
+	require.Equal(t, want, meta)
+
+	require.NoError(t, meta.Load(strings.NewReader(replacement+"capabilities: [resource, checks]\n")))
+	require.Equal(t, &config.PluginAuthor{Name: "Second", Email: "first@example.test"}, meta.Author)
+	require.Equal(t, &config.ConnectionExport{
+		Operations: []string{"update"}, ResourceTypes: []string{"widgets"},
+	}, meta.Exports.Connections)
+	require.Equal(t, []config.ConnectionRequirement{{
+		Plugin: "replacement", Operations: []string{"get"}, ResourceTypes: []string{"services"},
+	}}, meta.Requires.Connections)
+	require.Equal(t, &config.StateIsolationProvenance{SchemaVersion: 1, SDKRevision: "new"}, meta.StateIsolation)
+	require.Equal(t, []string{"checks/new.yaml"}, meta.Checks.Packs)
+}

@@ -197,6 +197,14 @@ func yamlStringList(node *yaml.Node) bool {
 	return true
 }
 
+func copyYAMLMapping[T any](current *T) *T {
+	if current == nil {
+		return nil
+	}
+	value := *current
+	return &value
+}
+
 // UnmarshalYAML checks the shape of data declarations and rejects retired branding.
 // Use Validate to check declarations against the plugin ID and capabilities.
 func (m *PluginMeta) UnmarshalYAML(node *yaml.Node) error {
@@ -236,6 +244,16 @@ func (m *PluginMeta) UnmarshalYAML(node *yaml.Node) error {
 	type plain PluginMeta
 	next := plain(*m)
 	next.Capabilities, next.Checks, next.Themes, next.Roles = nil, nil, nil, nil
+	// yaml.v3 replaces slices but fills existing mappings in place. Keep their
+	// defaults without writing through to m before decoding and Load validation succeed.
+	next.Author = copyYAMLMapping(m.Author)
+	next.Exports = copyYAMLMapping(m.Exports)
+	if next.Exports != nil {
+		next.Exports.Connections = copyYAMLMapping(m.Exports.Connections)
+	}
+	next.Requires = copyYAMLMapping(m.Requires)
+	next.Visuals = copyYAMLMapping(m.Visuals)
+	next.StateIsolation = copyYAMLMapping(m.StateIsolation)
 	if err := node.Decode(&next); err != nil {
 		return err
 	}
