@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/sdk/instrumentation"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
@@ -76,9 +77,9 @@ func (e *PolicyMetricExporter) Export(ctx context.Context, rm *metricdata.Resour
 
 	out := metricdata.ResourceMetrics{Resource: e.filterResource(rm.Resource)}
 	kept := 0
-	for _, sm := range rm.ScopeMetrics {
-		fsm := metricdata.ScopeMetrics{Scope: e.filterScope(sm.Scope)}
-		for _, m := range sm.Metrics {
+	for _, g := range e.groupScopes(rm.ScopeMetrics) {
+		fsm := metricdata.ScopeMetrics{Scope: g.scope}
+		for _, m := range g.metrics {
 			if !e.pol.Declared(registry.SignalMetric, m.Name) {
 				e.drop(DropUndeclaredMetric, &e.metricsUndeclared, 1)
 				continue
@@ -117,6 +118,102 @@ func (e *PolicyMetricExporter) allowed() bool {
 	default:
 		return false
 	}
+}
+
+// scopeGroup is the metrics of every input scope that is the same once its
+// attributes are removed.
+type scopeGroup struct {
+	scope   instrumentation.Scope
+	metrics []metricdata.Metrics
+}
+
+type scopeKey struct{ name, version, schemaURL string }
+
+// groupScopes joins the scopes that filtering makes identical, and within
+// them the metrics with the same name and compatible data, so the points
+// they share are merged instead of sent twice. The input is not changed.
+func (e *PolicyMetricExporter) groupScopes(in []metricdata.ScopeMetrics) []scopeGroup {
+	var groups []scopeGroup
+	at := map[scopeKey]int{}
+	for _, sm := range in {
+		sc := e.filterScope(sm.Scope)
+		k := scopeKey{sc.Name, sc.Version, sc.SchemaURL}
+		i, ok := at[k]
+		if !ok {
+			i = len(groups)
+			at[k] = i
+			groups = append(groups, scopeGroup{scope: sc})
+		}
+		g := &groups[i]
+	next:
+		for _, m := range sm.Metrics {
+			for j := range g.metrics {
+				if g.metrics[j].Name != m.Name {
+					continue
+				}
+				if data, joinedOK := concatData(g.metrics[j].Data, m.Data); joinedOK {
+					g.metrics[j].Data = data
+					continue next
+				}
+			}
+			g.metrics = append(g.metrics, m)
+		}
+	}
+	return groups
+}
+
+// concatData joins the points of two aggregations of the same kind and
+// temporality into a new aggregation; ok is false when they cannot be joined.
+func concatData(a, b metricdata.Aggregation) (metricdata.Aggregation, bool) {
+	switch x := a.(type) {
+	case metricdata.Sum[int64]:
+		return concatSum(x, b)
+	case metricdata.Sum[float64]:
+		return concatSum(x, b)
+	case metricdata.Gauge[int64]:
+		return concatGauge(x, b)
+	case metricdata.Gauge[float64]:
+		return concatGauge(x, b)
+	case metricdata.Histogram[int64]:
+		return concatHistogram(x, b)
+	case metricdata.Histogram[float64]:
+		return concatHistogram(x, b)
+	}
+	return nil, false
+}
+
+func joined[T any](a, b []T) []T {
+	out := make([]T, 0, len(a)+len(b))
+	return append(append(out, a...), b...)
+}
+
+func concatSum[N int64 | float64](a metricdata.Sum[N], b metricdata.Aggregation) (metricdata.Aggregation, bool) {
+	y, ok := b.(metricdata.Sum[N])
+	if !ok || y.Temporality != a.Temporality || y.IsMonotonic != a.IsMonotonic {
+		return nil, false
+	}
+	a.DataPoints = joined(a.DataPoints, y.DataPoints)
+	return a, true
+}
+
+func concatGauge[N int64 | float64](a metricdata.Gauge[N], b metricdata.Aggregation) (metricdata.Aggregation, bool) {
+	y, ok := b.(metricdata.Gauge[N])
+	if !ok {
+		return nil, false
+	}
+	a.DataPoints = joined(a.DataPoints, y.DataPoints)
+	return a, true
+}
+
+func concatHistogram[N int64 | float64](
+	a metricdata.Histogram[N], b metricdata.Aggregation,
+) (metricdata.Aggregation, bool) {
+	y, ok := b.(metricdata.Histogram[N])
+	if !ok || y.Temporality != a.Temporality {
+		return nil, false
+	}
+	a.DataPoints = joined(a.DataPoints, y.DataPoints)
+	return a, true
 }
 
 func (e *PolicyMetricExporter) filterData(name string, data metricdata.Aggregation) (metricdata.Aggregation, bool) {

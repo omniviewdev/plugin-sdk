@@ -242,7 +242,7 @@ attributes:
     owner: core
   omniview.telemetry.drop_reason:
     type: enum
-    values: [undeclared_span, undeclared_metric, undeclared_event, undeclared_attribute, local_attribute, pseudonymous_attribute, forbidden_attribute, invalid_value, unfiltered_resource, queue_full, spool_evicted, consent]
+    values: [undeclared_span, undeclared_metric, undeclared_event, undeclared_attribute, local_attribute, pseudonymous_attribute, forbidden_attribute, invalid_value, unfiltered_resource, unfiltered_scope, queue_full, spool_evicted, consent]
     class: technical
     owner: core
   omniview.crash.fingerprint:

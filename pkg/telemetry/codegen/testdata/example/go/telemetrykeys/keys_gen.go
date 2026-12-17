@@ -355,13 +355,14 @@ const (
 	TelemetryDropReasonForbiddenAttribute    = "forbidden_attribute"
 	TelemetryDropReasonInvalidValue          = "invalid_value"
 	TelemetryDropReasonUnfilteredResource    = "unfiltered_resource"
+	TelemetryDropReasonUnfilteredScope       = "unfiltered_scope"
 	TelemetryDropReasonQueueFull             = "queue_full"
 	TelemetryDropReasonSpoolEvicted          = "spool_evicted"
 	TelemetryDropReasonConsent               = "consent"
 )
 
 // TelemetryDropReasonValues lists the values of omniview.telemetry.drop_reason.
-var TelemetryDropReasonValues = []string{"undeclared_span", "undeclared_metric", "undeclared_event", "undeclared_attribute", "local_attribute", "pseudonymous_attribute", "forbidden_attribute", "invalid_value", "unfiltered_resource", "queue_full", "spool_evicted", "consent"}
+var TelemetryDropReasonValues = []string{"undeclared_span", "undeclared_metric", "undeclared_event", "undeclared_attribute", "local_attribute", "pseudonymous_attribute", "forbidden_attribute", "invalid_value", "unfiltered_resource", "unfiltered_scope", "queue_full", "spool_evicted", "consent"}
 
 // Values of omniview.telemetry.level.
 const (

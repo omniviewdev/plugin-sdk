@@ -61,6 +61,10 @@ const (
 	// policy removes. A log record's resource cannot be rewritten, so build the
 	// logger provider with the exporter's FilterResource.
 	DropUnfilteredResource = "unfiltered_resource"
+	// DropUnfilteredScope counts log records whose instrumentation scope
+	// carries attributes, on upload and bundle; a log record's scope cannot be
+	// rewritten.
+	DropUnfilteredScope = "unfiltered_scope"
 )
 
 // ExporterOptions configures a PolicyExporter.

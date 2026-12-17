@@ -225,3 +225,45 @@ func TestPolicyMetricExporterLocalKeepsPseudonymousResource(t *testing.T) {
 		t.Error("forbidden host.name kept locally")
 	}
 }
+
+// Two meters that differ only in their scope attributes become one scope once
+// filtered; their points must merge rather than be sent twice.
+func TestPolicyMetricExporterMergesScopesThatFilterAlike(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	t.Cleanup(func() { _ = mp.Shutdown(context.Background()) })
+	ctx := context.Background()
+	for _, v := range []string{"a", "b"} {
+		m := mp.Meter("omniview.test", metric.WithInstrumentationAttributes(attribute.String("scope.secret", v)))
+		c, _ := m.Int64Counter("omniview.stall.count")
+		c.Add(ctx, 2, metric.WithAttributes(attribute.String("omniview.stall.source", "ipc")))
+	}
+	var rm metricdata.ResourceMetrics
+	if err := reader.Collect(ctx, &rm); err != nil {
+		t.Fatal(err)
+	}
+	if len(rm.ScopeMetrics) != 2 {
+		t.Fatalf("setup: %d scopes, want 2", len(rm.ScopeMetrics))
+	}
+	sink := &metricSink{}
+	exp := privacy.NewPolicyMetricExporter(sink, privacy.ExporterOptions{
+		Policy: starterPolicy(t), Destination: privacy.DestUpload, Level: privacy.LevelAll,
+	})
+	if err := exp.Export(ctx, &rm); err != nil {
+		t.Fatal(err)
+	}
+	got := sink.got[0]
+	if len(got.ScopeMetrics) != 1 || len(got.ScopeMetrics[0].Metrics) != 1 {
+		t.Fatalf("scopes = %+v, want one scope with one metric", got.ScopeMetrics)
+	}
+	sum, ok := got.ScopeMetrics[0].Metrics[0].Data.(metricdata.Sum[int64])
+	if !ok || len(sum.DataPoints) != 1 || sum.DataPoints[0].Value != 4 {
+		t.Fatalf("points = %+v, want one point of 4", got.ScopeMetrics[0].Metrics[0].Data)
+	}
+	for _, sm := range rm.ScopeMetrics {
+		in, isSum := sm.Metrics[0].Data.(metricdata.Sum[int64])
+		if !isSum || len(in.DataPoints) != 1 {
+			t.Fatalf("input changed: %+v", sm.Metrics[0].Data)
+		}
+	}
+}

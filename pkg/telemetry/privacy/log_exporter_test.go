@@ -189,3 +189,37 @@ func TestPolicyLogExporterDropsUnfilteredResource(t *testing.T) {
 }
 
 func contains(s, sub string) bool { return strings.Contains(s, sub) }
+
+// A log record's scope cannot be rewritten, so records from a logger with
+// scope attributes never leave the machine; clean records still do.
+func TestPolicyLogExporterDropsScopedRecordsThatLeave(t *testing.T) {
+	for _, dest := range []privacy.Destination{privacy.DestUpload, privacy.DestBundle, privacy.DestLocal} {
+		exp, sink := newLogExporter(t, dest, privacy.LevelAll)
+		lp := sdklog.NewLoggerProvider(
+			sdklog.WithProcessor(sdklog.NewSimpleProcessor(exp)),
+			sdklog.WithResource(exp.FilterResource(testResource())),
+		)
+		t.Cleanup(func() { _ = lp.Shutdown(context.Background()) })
+		scoped := lp.Logger("omniview.test", log.WithInstrumentationAttributes(attribute.String("host.name", "private-host")))
+		clean := lp.Logger("omniview.test")
+		for _, l := range []log.Logger{scoped, clean} {
+			var r log.Record
+			r.SetEventName("plugin.crash")
+			r.SetSeverity(log.SeverityError)
+			r.AddAttributes(attribute.String("omniview.plugin.id", "kubernetes"))
+			l.Emit(context.Background(), r)
+		}
+		want := 1
+		if dest == privacy.DestLocal {
+			want = 2
+		}
+		if len(sink.got) != want {
+			t.Fatalf("%v: %d records reached the exporter, want %d", dest, len(sink.got), want)
+		}
+		if dest != privacy.DestLocal {
+			if n := sink.got[0].InstrumentationScope().Attributes; n.Len() != 0 {
+				t.Errorf("%v: scope attributes reached the exporter", dest)
+			}
+		}
+	}
+}

@@ -71,32 +71,46 @@ func (e *PolicyLogExporter) Export(ctx context.Context, records []sdklog.Record)
 	out := make([]sdklog.Record, 0, len(records))
 	for i := range records {
 		r := &records[i]
-		if !e.resourceFiltered(r.Resource()) {
-			e.drop(DropUnfilteredResource, &e.recordsUnfiltered, 1)
-			continue
+		if event, ok := e.admit(r, level); ok {
+			out = append(out, e.filterRecord(r, event))
 		}
-		ev, declared := e.pol.Registry().Events[r.EventName()]
-		if e.dest == DestUpload {
-			if !declared || r.EventName() == "" {
-				e.drop(DropUndeclaredEvent, &e.recordsUndeclared, 1)
-				continue
-			}
-			if ev.Class == registry.ClassLocal {
-				e.drop(DropLocalAttribute, &e.recordsUndeclared, 1)
-				continue
-			}
-			if level == LevelError && ev.Level != "error" && r.Severity() < log.SeverityError {
-				e.drop(DropConsent, &e.recordsConsent, 1)
-				continue
-			}
-		}
-		out = append(out, e.filterRecord(r, declared && r.EventName() != ""))
 	}
 	if len(out) == 0 {
 		return nil
 	}
 	e.recordsOut.Add(int64(len(out)))
 	return e.next.Export(ctx, out)
+}
+
+// admit reports whether r may go to this destination, counting the drop when
+// it may not, and whether it is a declared event.
+func (e *PolicyLogExporter) admit(r *sdklog.Record, level Level) (bool, bool) {
+	if !e.resourceFiltered(r.Resource()) {
+		e.drop(DropUnfilteredResource, &e.recordsUnfiltered, 1)
+		return false, false
+	}
+	// A log record's scope cannot be rewritten, so one whose scope carries
+	// attributes does not leave the machine.
+	if sc := r.InstrumentationScope(); e.leaves() && sc.Attributes.Len() > 0 {
+		e.drop(DropUnfilteredScope, &e.recordsUnfiltered, 1)
+		return false, false
+	}
+	ev, declared := e.pol.Registry().Events[r.EventName()]
+	event := declared && r.EventName() != ""
+	if e.dest != DestUpload {
+		return event, true
+	}
+	switch {
+	case !event:
+		e.drop(DropUndeclaredEvent, &e.recordsUndeclared, 1)
+	case ev.Class == registry.ClassLocal:
+		e.drop(DropLocalAttribute, &e.recordsUndeclared, 1)
+	case level == LevelError && ev.Level != "error" && r.Severity() < log.SeverityError:
+		e.drop(DropConsent, &e.recordsConsent, 1)
+	default:
+		return true, true
+	}
+	return false, false
 }
 
 // resourceFiltered reports whether r already holds only allowed keys.
