@@ -108,6 +108,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `omniview.crash.fingerprint` | string (<= 32) | - | technical | yes, at the consented level | core |  |
 | `omniview.display.refresh_class` | enum | r60, r90-120, r144+ | technical | yes, at the consented level | frontend |  |
 | `omniview.duration_bucket` | enum | lt10ms, 10-50ms, 50-100ms, 100-250ms, 250-500ms, 500ms-1s, 1-2.5s, 2.5-5s, 5-10s, 10s+ | technical | yes, at the consented level | core | privacy.DurationBucket(d) |
+| `omniview.error.go_type` | string | - | local | no (local only) | core | Go type of the innermost error from errclass.GoType, such as *fs.PathError; stays on the machine |
 | `omniview.exit_class` | enum | clean, panic, fatal, signal, killed, unknown | technical | yes, at the consented level | core |  |
 | `omniview.install.id` | string (<= 36) | - | pseudonymous | crash reports, bundles, sampled traces | core | random UUIDv4; crash reports, bundles and sampled trace resource only, never metrics |
 | `omniview.machine.cpu_class` | enum | c1-2, c3-4, c5-8, c9-16, c17+ | technical | yes, at the consented level | core | logical cores |

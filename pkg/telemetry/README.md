@@ -15,6 +15,7 @@ standard library, OpenTelemetry Go and `gopkg.in/yaml.v3`.
 | `machineclass` | Detects CPU count, memory, OS version and low-power state on Linux, macOS and Windows, and derives `cpu_class`, `mem_class`, `perf_tier` and related resource attributes. |
 | `spool` | A durable, bounded upload queue on disk: atomic writes, leases, exponential backoff, poison segments, and caps on bytes, files and age. |
 | `crash` | Crash capture with `debug.SetCrashOutput` (in-process or through a re-exec monitor), and next-start `Collect`, which turns leftover sessions into scrubbed, fingerprinted reports with a user-facing `Preview`. |
+| `errclass` | `Classify(err)` returns the bounded `{Outcome, ErrorType}` of an error (context, registered domain mappers, SDK error codes, gRPC status), and `GoType(err)` the innermost error's Go type as a local-class attribute. `telemetry.StartOp`, `End` and `RecordError` in this directory put them on spans with no error text. |
 | `flight` | A `runtime/trace` flight recorder with rate-limited, capped snapshots, and a stall detector driven by a heartbeat. |
 
 ## telemetry-codegen
