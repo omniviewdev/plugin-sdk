@@ -94,6 +94,7 @@ The log message body of an event stays local; only its name and attributes may b
 | Key | Type | Values | Class | Uploaded | Owner | Note |
 |---|---|---|---|---|---|---|
 | `error.type` | enum | not_found, unauthorized, forbidden, conflict, invalid, unavailable, timeout, canceled, internal, unknown | technical | yes, at the consented level | core | produced by Classify(err); never the error text |
+| `exception.escaped` | bool | - | technical | yes, at the consented level | core | whether the error left the span's scope (OTel exception semantic convention) |
 | `exception.message` | string (<= 512) | - | technical | yes, at the consented level | core | scrubbed by privacy.Scrubber before upload; raw text stays in the local store |
 | `exception.stacktrace` | string | - | local | no (local only) | core | raw stack; crash reports carry the structured, scrubbed form instead |
 | `exception.type` | string (<= 128) | - | technical | yes, at the consented level | core | Go type name (%T) or JS error constructor name |

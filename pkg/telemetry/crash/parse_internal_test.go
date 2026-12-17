@@ -1,6 +1,7 @@
 package crash
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -170,4 +171,32 @@ func FuzzParse(f *testing.F) {
 			t.Fatal("crashed index out of range")
 		}
 	})
+}
+
+func TestParseHeaderPanicMessages(t *testing.T) {
+	cases := []struct {
+		name, text, kind, msg string
+	}{
+		{"empty panic", "panic: \n\ngoroutine 1 [running]:\nmain.main()\n\t/x/main.go:7 +0x25\n", KindPanic, ""},
+		{"blank line inside the value",
+			"panic: first\n\t\n\tsecond\n\tthird\n\ngoroutine 1 [running]:\nmain.main()\n\t/x/main.go:9 +0x25\n",
+			KindPanic, "first\n\nsecond\nthird"},
+		{"simple", "panic: boom\n\ngoroutine 1 [running]:\n", KindPanic, "boom"},
+	}
+	for _, c := range cases {
+		p := Parse(c.text, DefaultInApp)
+		if p.Kind != c.kind || p.Message != c.msg {
+			t.Errorf("%s: kind %q message %q, want %q %q", c.name, p.Kind, p.Message, c.kind, c.msg)
+		}
+	}
+}
+
+func TestPIDRange(t *testing.T) {
+	if strconv.IntSize < 64 {
+		t.Skip("pids beyond 32 bits do not fit an int here")
+	}
+	big := int64(1) << 32
+	if pidAlive(int(big)) {
+		t.Error("a pid beyond the native range counted as alive")
+	}
 }

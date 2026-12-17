@@ -8,6 +8,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/sdk/instrumentation"
 	sdkresource "go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
@@ -284,9 +285,23 @@ func (e *PolicyExporter) filterSpan(s sdktrace.ReadOnlySpan) sdktrace.ReadOnlySp
 		links:        links,
 		res:          e.filterResource(s.Resource()),
 		status:       st,
+		scope:        e.filterScope(s.InstrumentationScope()),
 	}
 }
 
+// filterScope drops the instrumentation scope's attributes: the registry
+// declares none for scopes, and a tracer can carry anything there
+// (trace.WithInstrumentationAttributes). Name, version and schema URL stay.
+func (e *PolicyExporter) filterScope(sc instrumentation.Scope) instrumentation.Scope {
+	if n := sc.Attributes.Len(); n > 0 {
+		e.drop(DropUndeclaredAttribute, &e.attrsUndeclared, n)
+		sc.Attributes = attribute.NewSet()
+	}
+	return sc
+}
+
+// filterException keeps the OTel exception attributes, each subject to the
+// registry like any other attribute (declared, not forbidden, class and type).
 func (e *PolicyExporter) filterException(in []attribute.KeyValue) []attribute.KeyValue {
 	out := make([]attribute.KeyValue, 0, len(in))
 	for _, kv := range in {
@@ -297,10 +312,8 @@ func (e *PolicyExporter) filterException(in []attribute.KeyValue) []attribute.Ke
 			e.drop(DropUndeclaredAttribute, &e.attrsUndeclared, 1)
 			continue
 		}
-		if k == "exception.escaped" {
-			if kv.Value.Type() == attribute.BOOL {
-				out = append(out, kv)
-			}
+		if e.pol.Forbidden(k) {
+			e.drop(DropForbiddenAttribute, &e.attrsForbidden, 1)
 			continue
 		}
 		if v, ok := e.checkValue(k, kv); ok {
@@ -448,6 +461,7 @@ type filteredSpan struct {
 	links  []sdktrace.Link
 	res    *sdkresource.Resource
 	status sdktrace.Status
+	scope  instrumentation.Scope
 }
 
 func (s *filteredSpan) Attributes() []attribute.KeyValue { return s.attrs }
@@ -458,3 +472,12 @@ func (s *filteredSpan) Status() sdktrace.Status          { return s.status }
 func (s *filteredSpan) DroppedAttributes() int           { return 0 }
 func (s *filteredSpan) DroppedEvents() int               { return 0 }
 func (s *filteredSpan) DroppedLinks() int                { return 0 }
+
+// InstrumentationScope returns the scope without its attributes.
+func (s *filteredSpan) InstrumentationScope() instrumentation.Scope { return s.scope }
+
+// InstrumentationLibrary is the deprecated name of InstrumentationScope; it is
+// overridden too so no exporter reads the unfiltered scope through it.
+func (s *filteredSpan) InstrumentationLibrary() instrumentation.Library { //nolint:staticcheck // see above.
+	return s.scope
+}

@@ -336,3 +336,71 @@ type discard struct{}
 
 func (discard) ExportSpans(context.Context, []sdktrace.ReadOnlySpan) error { return nil }
 func (discard) Shutdown(context.Context) error                             { return nil }
+
+func TestPolicyExporterDropsScopeAttributes(t *testing.T) {
+	mem := tracetest.NewInMemoryExporter()
+	pe := privacy.NewPolicyExporter(mem, privacy.ExporterOptions{Policy: starterPolicy(t), Level: privacy.LevelAll})
+	tp := newProvider(t, pe)
+	tr := tp.Tracer("omniview.test", trace.WithInstrumentationVersion("1.0"),
+		trace.WithInstrumentationAttributes(attribute.String("host.name", "alice-laptop")))
+	_, s := tr.Start(context.Background(), "plugin.load")
+	s.End()
+	spans := mem.GetSpans()
+	if len(spans) != 1 {
+		t.Fatalf("spans %d", len(spans))
+	}
+	sc := spans[0].InstrumentationScope
+	if sc.Attributes.Len() != 0 || sc.Name != "omniview.test" || sc.Version != "1.0" {
+		t.Errorf("scope %+v", sc)
+	}
+	ro := spans.Snapshots()[0]
+	//nolint:staticcheck // the deprecated accessor must be filtered too.
+	if lib := ro.InstrumentationLibrary(); lib.Attributes.Len() != 0 {
+		t.Errorf("library %+v", lib)
+	}
+}
+
+func TestPolicyExporterExceptionEscapedFollowsRegistry(t *testing.T) {
+	export := func(t *testing.T, yaml string) map[string]attribute.Value {
+		t.Helper()
+		r, err := registry.Parse([]byte(yaml))
+		if err != nil {
+			t.Fatal(err)
+		}
+		mem := tracetest.NewInMemoryExporter()
+		pe := privacy.NewPolicyExporter(mem, privacy.ExporterOptions{Policy: r.Policy(), Level: privacy.LevelAll})
+		tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(pe))
+		t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+		_, s := tp.Tracer("t").Start(context.Background(), "a.b")
+		s.AddEvent("exception", trace.WithAttributes(
+			attribute.String("exception.type", "x"), attribute.Bool("exception.escaped", true)))
+		s.End()
+		spans := mem.GetSpans()
+		if len(spans) != 1 || len(spans[0].Events) != 1 {
+			t.Fatalf("spans %+v", spans)
+		}
+		return attrMap(spans[0].Events[0].Attributes)
+	}
+	const base = `
+version: 1
+attributes:
+  exception.type: {type: string, class: technical, owner: core}
+spans:
+  a.b: {owner: core, expires: never, attributes: []}
+`
+	if _, ok := export(t, base)["exception.escaped"]; ok {
+		t.Error("undeclared exception.escaped exported")
+	}
+	if v, ok := export(t, base)["exception.type"]; !ok || v.AsString() != "x" {
+		t.Error("declared exception.type dropped")
+	}
+	declared := strings.Replace(base, "attributes:\n",
+		"attributes:\n  exception.escaped: {type: bool, class: technical, owner: core}\n", 1)
+	if v, ok := export(t, declared)["exception.escaped"]; !ok || !v.AsBool() {
+		t.Error("declared exception.escaped dropped")
+	}
+	forbidden := base + "forbidden: [exception.escaped]\n"
+	if _, ok := export(t, forbidden)["exception.escaped"]; ok {
+		t.Error("forbidden exception.escaped exported")
+	}
+}

@@ -216,6 +216,9 @@ const (
 // "6.8.0-45-generic" to "major.minor". Inputs without a leading number give "".
 func OSVersionMajorMinor(v string) string {
 	v = strings.TrimSpace(v)
+	if v == "" || v[0] < '0' || v[0] > '9' {
+		return ""
+	}
 	end := 0
 	dots := 0
 	for end < len(v) {

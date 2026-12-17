@@ -82,7 +82,7 @@ func TestPerfTier(t *testing.T) {
 func TestOSVersionMajorMinor(t *testing.T) {
 	cases := map[string]string{
 		"14.5.1": "14.5", "10.0.22631": "10.0", "6.8.0-45-generic": "6.8", "22.04": "22.04", "13": "13.0",
-		"": "", "rolling": "", "40": "40.0",
+		"": "", "rolling": "", "40": "40.0", ".5": "", ".1.2": "",
 	}
 	cases["\t15.2\n"] = "15.2" // surrounding whitespace is trimmed
 	for in, want := range cases {

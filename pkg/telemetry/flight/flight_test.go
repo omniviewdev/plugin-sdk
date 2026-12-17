@@ -131,62 +131,265 @@ func (c *countingSnap) Snapshot(reason string) (string, error) {
 	return "/tmp/fake-" + reason, nil
 }
 
-func TestStallDetector(t *testing.T) {
-	beats := make(chan time.Time)
-	done := make(chan struct{})
-	snap := &countingSnap{}
-	var mu sync.Mutex
-	var events []flight.Stall
-	d := &flight.StallDetector{
-		Source: "go_main", Interval: 20 * time.Millisecond, Threshold: 100 * time.Millisecond, Snap: snap,
-		OnStall: func(s flight.Stall) { mu.Lock(); events = append(events, s); mu.Unlock() },
-	}
-	finished := make(chan struct{})
-	go func() { d.Run(done, beats); close(finished) }()
+// manualClock is a fake clock for StallDetector: time moves only on Advance,
+// which fires the timers whose deadline has passed (unless fire is false).
+type manualClock struct {
+	mu     sync.Mutex
+	now    time.Time
+	timers []*manualTimer
+}
 
-	beat := func(n int) {
-		for i := 0; i < n; i++ {
-			beats <- time.Now()
-			time.Sleep(20 * time.Millisecond)
+type manualTimer struct {
+	clk      *manualClock
+	c        chan time.Time
+	deadline time.Time
+	active   bool
+}
+
+func newManualClock() *manualClock {
+	return &manualClock{now: time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)}
+}
+
+func (c *manualClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *manualClock) NewTimer(d time.Duration) flight.Timer {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	t := &manualTimer{clk: c, c: make(chan time.Time, 1), deadline: c.now.Add(d), active: true}
+	c.timers = append(c.timers, t)
+	return t
+}
+
+// Advance moves the clock forward and, if fire is set, fires due timers.
+func (c *manualClock) Advance(d time.Duration, fire bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+	if !fire {
+		return
+	}
+	for _, t := range c.timers {
+		if t.active && !t.deadline.After(c.now) {
+			t.active = false
+			select {
+			case t.c <- c.now:
+			default:
+			}
 		}
 	}
-	beat(5)
-	time.Sleep(500 * time.Millisecond) // the stall
-	beat(5)
-	close(done)
-	<-finished
+}
 
-	mu.Lock()
-	defer mu.Unlock()
-	if len(events) != 2 {
-		t.Fatalf("events %+v", events)
+func (t *manualTimer) C() <-chan time.Time { return t.c }
+
+func (t *manualTimer) Reset(d time.Duration) bool {
+	t.clk.mu.Lock()
+	defer t.clk.mu.Unlock()
+	was := t.active
+	t.deadline, t.active = t.clk.now.Add(d), true
+	select { // like a Go 1.23+ timer: no stale tick after Reset
+	case <-t.c:
+	default:
 	}
-	if events[0].Duration != 0 || events[0].Snapshot != "/tmp/fake-stall_go_main" ||
-		events[0].Late < 100*time.Millisecond {
-		t.Errorf("start event %+v", events[0])
+	return was
+}
+
+func (t *manualTimer) Stop() bool {
+	t.clk.mu.Lock()
+	defer t.clk.mu.Unlock()
+	was := t.active
+	t.active = false
+	return was
+}
+
+// stallHarness runs a StallDetector on a manual clock and collects its reports.
+type stallHarness struct {
+	clk      *manualClock
+	beats    chan time.Time
+	done     chan struct{}
+	finished chan struct{}
+	events   chan flight.Stall
+}
+
+func startStallDetector(t *testing.T, snap flight.Snapshotter) *stallHarness {
+	t.Helper()
+	h := &stallHarness{
+		clk: newManualClock(), beats: make(chan time.Time), done: make(chan struct{}),
+		finished: make(chan struct{}), events: make(chan flight.Stall, 16),
 	}
-	if events[1].Duration < 450*time.Millisecond {
-		t.Errorf("end event %+v", events[1])
+	d := &flight.StallDetector{
+		Source: "go_main", Interval: 20 * time.Millisecond, Threshold: 100 * time.Millisecond, Snap: snap,
+		OnStall: func(s flight.Stall) { h.events <- s },
 	}
+	flight.SetClock(d, h.clk)
+	go func() { d.Run(h.done, h.beats); close(h.finished) }()
+	t.Cleanup(h.stop)
+	h.beats <- h.clk.Now() // returns once Run is in its loop, with its timer set
+	return h
+}
+
+// healthy sends n on-time beats. A send returns once Run has taken the beat,
+// so Run is at most one beat behind the clock: gaps stay far below the limit.
+func (h *stallHarness) healthy(n int) {
+	for range n {
+		h.clk.Advance(20*time.Millisecond, true)
+		h.beats <- h.clk.Now()
+	}
+}
+
+func (h *stallHarness) stop() {
+	select {
+	case <-h.done:
+	default:
+		close(h.done)
+	}
+	<-h.finished
+}
+
+func (h *stallHarness) next(t *testing.T) flight.Stall {
+	t.Helper()
+	select {
+	case s := <-h.events:
+		return s
+	case <-time.After(5 * time.Second):
+		t.Fatal("no stall report")
+		return flight.Stall{}
+	}
+}
+
+func (h *stallHarness) none(t *testing.T) {
+	t.Helper()
+	select {
+	case s := <-h.events:
+		t.Fatalf("unexpected stall report %+v", s)
+	default:
+	}
+}
+
+func TestStallDetector(t *testing.T) {
+	snap := &countingSnap{}
+	h := startStallDetector(t, snap)
+	h.healthy(5)
+	h.none(t)
+
+	h.clk.Advance(500*time.Millisecond, true) // the stall: the timer fires
+	start := h.next(t)
+	if start.Duration != 0 || start.Snapshot != "" || start.Late < 100*time.Millisecond || start.Source != "go_main" {
+		t.Errorf("start event %+v", start)
+	}
+	h.healthy(5) // the first beat ends the stall
+	end := h.next(t)
+	if end.Duration < 500*time.Millisecond || end.Snapshot != "/tmp/fake-stall_go_main" || end.Err != nil {
+		t.Errorf("end event %+v", end)
+	}
+	h.stop()
+	h.none(t)
 	if snap.n.Load() != 1 {
 		t.Errorf("snapshots %d, want 1 per stall", snap.n.Load())
 	}
 }
 
+func TestStallDetectorLateBeatBeforeTimer(t *testing.T) {
+	snap := &countingSnap{}
+	h := startStallDetector(t, snap)
+	h.healthy(2)
+	// The beat arrives after the deadline, before the timer is handled.
+	h.clk.Advance(400*time.Millisecond, false)
+	h.beats <- h.clk.Now()
+	start, end := h.next(t), h.next(t)
+	if start.Duration != 0 || start.Late < 300*time.Millisecond {
+		t.Errorf("start event %+v", start)
+	}
+	if end.Duration < 400*time.Millisecond || end.Snapshot == "" {
+		t.Errorf("end event %+v", end)
+	}
+	if snap.n.Load() != 1 {
+		t.Errorf("snapshots %d", snap.n.Load())
+	}
+}
+
+// blockingSnap blocks every Snapshot until release is closed.
+type blockingSnap struct {
+	started chan struct{}
+	release chan struct{}
+}
+
+func (b *blockingSnap) Snapshot(string) (string, error) {
+	b.started <- struct{}{}
+	<-b.release
+	return "/tmp/slow.trace", nil
+}
+
+func TestStallDetectorSlowSnapshot(t *testing.T) {
+	snap := &blockingSnap{started: make(chan struct{}, 1), release: make(chan struct{})}
+	h := startStallDetector(t, snap)
+	h.healthy(2)
+	h.clk.Advance(300*time.Millisecond, true)
+	if s := h.next(t); s.Duration != 0 {
+		t.Fatalf("start event %+v", s)
+	}
+	<-snap.started
+	// Beats are handled while the snapshot is written; the end report waits for it.
+	h.healthy(3)
+	h.none(t)
+	close(snap.release)
+	end := h.next(t)
+	if end.Snapshot != "/tmp/slow.trace" || end.Duration < 300*time.Millisecond ||
+		end.Duration > 400*time.Millisecond {
+		t.Errorf("end event %+v (duration must stop at the first beat)", end)
+	}
+}
+
+func TestStallDetectorStopsDuringSnapshot(t *testing.T) {
+	snap := &blockingSnap{started: make(chan struct{}, 1), release: make(chan struct{})}
+	defer close(snap.release)
+	h := startStallDetector(t, snap)
+	h.clk.Advance(300*time.Millisecond, true)
+	h.next(t)
+	<-snap.started
+	h.beats <- h.clk.Now() // ends the stall; the report waits for the snapshot
+	h.stop()               // must not wait for the snapshot
+	if end := h.next(t); !errors.Is(end.Err, flight.ErrSnapshotPending) {
+		t.Errorf("end event %+v", end)
+	}
+}
+
+func TestHeartbeatRejectsBadInterval(t *testing.T) {
+	if _, err := flight.Heartbeat(make(chan struct{}), 0, func(<-chan struct{}) {}); !errors.Is(err, flight.ErrInterval) {
+		t.Errorf("interval 0: %v", err)
+	}
+}
+
 func TestHeartbeatDetectsBlockedLoop(t *testing.T) {
 	done := make(chan struct{})
-	defer close(done)
+	var stopOnce sync.Once
+	stop := func() { stopOnce.Do(func() { close(done) }) }
+	defer stop()
 	var blocked atomic.Bool
 	release := make(chan struct{})
-	ping := func() {
+	var releaseOnce sync.Once
+	defer releaseOnce.Do(func() { close(release) })
+	ping := func(cancel <-chan struct{}) {
 		if blocked.Load() {
-			<-release
+			select {
+			case <-release:
+			case <-cancel:
+			}
 		}
 	}
 	stalls := make(chan flight.Stall, 4)
-	d := &flight.StallDetector{Source: "webview", Interval: 10 * time.Millisecond, Threshold: 80 * time.Millisecond,
+	// Generous threshold: a healthy loop under the race detector on a busy CI
+	// machine must not look stalled.
+	d := &flight.StallDetector{Source: "webview", Interval: 10 * time.Millisecond, Threshold: time.Second,
 		OnStall: func(s flight.Stall) { stalls <- s }}
-	go d.Run(done, flight.Heartbeat(done, 10*time.Millisecond, ping))
+	beats, err := flight.Heartbeat(done, 10*time.Millisecond, ping)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go d.Run(done, beats)
 	time.Sleep(100 * time.Millisecond)
 	select {
 	case s := <-stalls:
@@ -199,19 +402,98 @@ func TestHeartbeatDetectsBlockedLoop(t *testing.T) {
 		if s.Source != "webview" || s.Snapshot != "" {
 			t.Errorf("stall %+v", s)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("stall not detected")
 	}
 	blocked.Store(false)
-	close(release)
+	releaseOnce.Do(func() { close(release) })
 	select {
 	case s := <-stalls:
 		if s.Duration == 0 {
 			t.Errorf("end event %+v", s)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("stall end not reported")
 	}
+}
+
+func TestHeartbeatClosesWhileBlocked(t *testing.T) {
+	done := make(chan struct{})
+	pinged := make(chan struct{}, 1)
+	beats, err := flight.Heartbeat(done, time.Millisecond, func(cancel <-chan struct{}) {
+		select {
+		case pinged <- struct{}{}:
+		default:
+		}
+		<-cancel
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-pinged
+	close(done)
+	select {
+	case _, ok := <-beats:
+		if ok {
+			t.Fatal("beat from a blocked ping")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("heartbeat channel not closed while a ping was blocked")
+	}
+}
+
+func TestSnapshotNamesAndCaps(t *testing.T) {
+	dir := t.TempDir()
+	clk := &fakeClock{t: time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)}
+	r, err := flight.Start(dir, flight.Config{MinAge: time.Second, MaxBytes: 1 << 20, MinInterval: time.Nanosecond,
+		Now: clk.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Stop()
+	busyWork(20 * time.Millisecond)
+	// Two snapshots at the same clock reading and reason keep distinct files.
+	p1, err := r.Snapshot("same")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clk.Add(time.Microsecond)
+	p2, err := r.Snapshot("same")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p1 == p2 {
+		t.Fatalf("second snapshot replaced the first: %s", p1)
+	}
+	// A directory that looks like a snapshot is neither listed nor removed.
+	fake := filepath.Join(dir, "flight-00000000T000000.000Z-old.trace")
+	if err = os.Mkdir(fake, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if snaps, _ := r.Snapshots(); len(snaps) != 2 {
+		t.Errorf("snapshots %v", snaps)
+	}
+	if _, err = os.Stat(fake); err != nil {
+		t.Errorf("directory removed: %v", err)
+	}
+}
+
+func TestSnapshotLargerThanCap(t *testing.T) {
+	dir := t.TempDir()
+	r, err := flight.Start(dir, flight.Config{MinAge: time.Second, MaxBytes: 1 << 20, MinInterval: time.Nanosecond,
+		MaxTotal: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Stop()
+	busyWork(20 * time.Millisecond)
+	if p, serr := r.Snapshot("big"); !errors.Is(serr, flight.ErrTooLarge) || p != "" {
+		t.Fatalf("got %q, %v", p, serr)
+	}
+	if snaps, _ := r.Snapshots(); len(snaps) != 0 {
+		t.Errorf("oversized snapshot kept: %v", snaps)
+	}
+	checkNoTempFiles(t, dir)
 }
 
 // Benchmarks: the same workloads with the recorder off and on. Compare with
@@ -304,5 +586,28 @@ func BenchmarkSnapshot(b *testing.B) {
 		if _, err = r.Snapshot("bench"); err != nil && !errors.Is(err, flight.ErrRateLimited) {
 			b.Fatal(err)
 		}
+	}
+}
+
+func TestStopDuringSnapshot(t *testing.T) {
+	r, err := flight.Start(t.TempDir(), flight.Config{MinAge: time.Second, MaxBytes: 1 << 20,
+		MinInterval: time.Nanosecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	busyWork(20 * time.Millisecond)
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for range 20 {
+			_, _ = r.Snapshot("x")
+			_ = r.Enabled()
+		}
+	}()
+	r.Stop() // must not race with the runtime calls above (go test -race)
+	wg.Wait()
+	if r.Enabled() {
+		t.Error("enabled after Stop")
 	}
 }

@@ -183,6 +183,12 @@ func (n *namer) take(id, what string) error {
 func GoConstants(r *registry.Registry, opts Options) ([]byte, error) {
 	opts.defaults()
 	g := &goWriter{r: r}
+	// Declarations the file always contains: a registry name must not map onto them.
+	for _, id := range []string{"RegistryVersion", "SpanAttributes", "MetricAttributes", "UploadableKeys"} {
+		if err := g.nm.take(id, "a fixed declaration"); err != nil {
+			return nil, err
+		}
+	}
 	g.header(opts)
 	for _, section := range []func() error{g.attributeKeys, g.enumValues, g.spans, g.metrics, g.events} {
 		if err := section(); err != nil {
@@ -288,12 +294,18 @@ func (g *goWriter) metrics() error {
 		if err := g.nm.take(id, "metric "+m); err != nil {
 			return err
 		}
+		if err := g.nm.take(id+"Unit", "unit of metric "+m); err != nil {
+			return err
+		}
 		fmt.Fprintf(&g.b, "\t%s = %q\n\t%sUnit = %q\n", id, m, id, g.r.Metrics[m].Unit)
 	}
 	g.b.WriteString(")\n\n")
 	for _, m := range g.r.MetricNames() {
 		if bs := g.r.Metrics[m].Buckets; len(bs) > 0 {
 			id := "Metric" + ident(m) + "Buckets"
+			if err := g.nm.take(id, "buckets of metric "+m); err != nil {
+				return err
+			}
 			fmt.Fprintf(&g.b, "// %s are the explicit histogram bucket boundaries of %s.\nvar %s = []float64{%s}\n\n",
 				id, m, id, floatList(bs))
 		}
@@ -370,6 +382,9 @@ func floatList(fs []float64) string {
 // TypeScript renders the TS constants module.
 func TypeScript(r *registry.Registry, opts Options) ([]byte, error) {
 	opts.defaults()
+	if err := tsCheckNames(r); err != nil {
+		return nil, err
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "// "+generatedHeader+"\n", opts.Source, r.Version)
 	b.WriteString("// Telemetry names declared in the registry. Import these instead of string\n" +
@@ -385,6 +400,52 @@ func TypeScript(r *registry.Registry, opts Options) ([]byte, error) {
 	}
 	b.WriteString("} as const;\nexport type EventName = (typeof Event)[keyof typeof Event];\n")
 	return []byte(b.String()), nil
+}
+
+// tsFixedNames returns the top-level names the TypeScript module always declares.
+func tsFixedNames() []string {
+	return []string{
+		"REGISTRY_VERSION", "Attr", "AttrKey", "DataClass", "AttrClass", "Span", "SpanName", "SpanAttributes",
+		"Metric", "MetricName", "MetricInfo", "Metrics", "Event", "EventName",
+	}
+}
+
+// tsCheckNames rejects registries whose names would make the TypeScript
+// module declare a top-level name twice or repeat a property of the Attr,
+// Span, Metric or Event object.
+func tsCheckNames(r *registry.Registry) error {
+	var top namer
+	for _, id := range tsFixedNames() {
+		if err := top.take(id, "a fixed declaration"); err != nil {
+			return err
+		}
+	}
+	for _, k := range r.AttributeNames() {
+		if r.Attributes[k].Type != registry.TypeEnum {
+			continue
+		}
+		base := ident(k)
+		if err := top.take(base, "enum type of "+k); err != nil {
+			return err
+		}
+		if err := top.take(base+"Values", "values list of "+k); err != nil {
+			return err
+		}
+	}
+	for _, obj := range []struct {
+		name  string
+		names []string
+	}{
+		{"Attr", r.AttributeNames()}, {"Span", r.SpanNames()}, {"Metric", r.MetricNames()}, {"Event", r.EventNames()},
+	} {
+		var props namer
+		for _, n := range obj.names {
+			if err := props.take(obj.name+"."+ident(n), n); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func tsAttributes(b *strings.Builder, r *registry.Registry) {

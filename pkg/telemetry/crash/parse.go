@@ -183,7 +183,9 @@ func isFatalFunc(fn string) bool {
 }
 
 // parseHeader returns the kind, message and signal detail from the lines
-// before the first goroutine.
+// before the first goroutine. The runtime prints continuation lines of a
+// multi-line panic value with a leading tab (a blank line inside the value is
+// a lone tab); the message ends at the first truly empty line.
 func parseHeader(lines []string) (string, string, string) {
 	kind, sig := KindUnknown, ""
 	var msgLines []string
@@ -191,19 +193,19 @@ func parseHeader(lines []string) (string, string, string) {
 	for _, l := range lines {
 		t := strings.TrimRight(l, " \t")
 		switch {
-		case !started && strings.HasPrefix(t, "panic: "):
+		case !started && strings.HasPrefix(l, "panic: "): // panic("") prints "panic: "
 			kind, started = KindPanic, true
-			msgLines = append(msgLines, strings.TrimPrefix(t, "panic: "))
-		case !started && strings.HasPrefix(t, "fatal error: "):
+			msgLines = append(msgLines, strings.TrimSpace(strings.TrimPrefix(l, "panic: ")))
+		case !started && strings.HasPrefix(l, "fatal error: "):
 			kind, started = KindFatal, true
-			msgLines = append(msgLines, strings.TrimPrefix(t, "fatal error: "))
+			msgLines = append(msgLines, strings.TrimSpace(strings.TrimPrefix(l, "fatal error: ")))
 		case !started && reSigLine.MatchString(t):
 			kind, started = KindSignal, true
 			msgLines = append(msgLines, t)
 		case strings.HasPrefix(t, "[signal "):
 			sig = t
-		case started && t == "":
-			started = false // the message ends at the first blank line
+		case started && t == "" && !strings.HasPrefix(l, "\t"):
+			started = false // the message ends at the first empty line
 			if len(msgLines) > 0 {
 				msgLines = append(msgLines, "")
 			}

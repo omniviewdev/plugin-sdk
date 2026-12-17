@@ -41,6 +41,13 @@ func TestOnBatteryLinux(t *testing.T) {
 		{"full on ac", supplies{
 			"BAT0": {"type": "Battery", "status": "Discharging"}, "AC": {"type": "Mains", "online": "1"},
 		}, false},
+		{"peripheral battery on a desktop", supplies{
+			"hidpp_battery_0": {"type": "Battery", "status": "Discharging", "scope": "Device"},
+		}, false},
+		{"system battery with explicit scope", supplies{
+			"BAT0":            {"type": "Battery", "status": "Discharging", "scope": "System"},
+			"hidpp_battery_0": {"type": "Battery", "status": "Charging", "scope": "Device"},
+		}, true},
 	}
 	for _, c := range cases {
 		if got := onBatteryFrom(mk(t, c.s)); got != c.want {

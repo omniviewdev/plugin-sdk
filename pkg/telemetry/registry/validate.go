@@ -2,6 +2,7 @@ package registry
 
 import (
 	"fmt"
+	"math"
 	"regexp"
 	"sort"
 	"time"
@@ -315,6 +316,11 @@ func (v *validator) metric(name string, m *Metric) {
 	}
 	if len(m.Buckets) > 0 && m.Instrument != InstrumentHistogram {
 		v.errf(path, "buckets are only allowed on histograms")
+	}
+	for i, b := range m.Buckets {
+		if math.IsNaN(b) || math.IsInf(b, 0) {
+			v.errf(fmt.Sprintf("%s.buckets[%d]", path, i), "bucket boundary %v is not a finite number", b)
+		}
 	}
 	for i := 1; i < len(m.Buckets); i++ {
 		if !(m.Buckets[i] > m.Buckets[i-1]) { // also rejects NaN

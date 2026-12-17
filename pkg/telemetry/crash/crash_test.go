@@ -27,7 +27,6 @@ import (
 //nolint:gochecknoglobals // built once in TestMain (go build is slow) and shared by the tests.
 var helpers struct {
 	v1, v2 string
-	err    error
 }
 
 const fakeHome = "/home/alice/src/telemetry-kit"
@@ -38,7 +37,13 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	helpers.err = buildHelpers(tmp)
+	// A helper that does not build must fail the suite: skipping would let
+	// CI pass without the subprocess crash tests.
+	if err = buildHelpers(tmp); err != nil {
+		fmt.Fprintln(os.Stderr, "crash tests:", err)
+		_ = os.RemoveAll(tmp)
+		os.Exit(1)
+	}
 	code := m.Run()
 	_ = os.RemoveAll(tmp)
 	os.Exit(code)
@@ -111,9 +116,6 @@ type runResult struct {
 
 func runHelper(t *testing.T, bin, mode string, env ...string) runResult {
 	t.Helper()
-	if helpers.err != nil {
-		t.Skipf("helper not built: %v", helpers.err)
-	}
 	dir := t.TempDir()
 	cmd := exec.CommandContext(t.Context(), bin, dir, mode)
 	cmd.Env = append(os.Environ(), env...)
@@ -302,7 +304,9 @@ func TestFatalConcurrentMapWrites(t *testing.T) {
 }
 
 func TestFatalUnlock(t *testing.T) {
-	r := runHelper(t, helpers.v1, "fatal-unlock")
+	// The first frame asserted below is the one GOTRACEBACK=single prints
+	// (system mode starts at runtime.fatal); do not inherit the caller's mode.
+	r := runHelper(t, helpers.v1, "fatal-unlock", "GOTRACEBACK=single")
 	rep := collectOne(t, r)
 	if rep.Kind != crash.KindFatal || rep.Crashed == nil || rep.Crashed.Frames[0].Function != "internal/sync.fatal" {
 		t.Fatalf("report %+v", rep)
@@ -543,5 +547,143 @@ func TestRunMonitor(t *testing.T) {
 	if strings.Contains(got, "GOGC") || strings.Contains(got, "GOMEMLIMIT") ||
 		!strings.Contains(got, crash.EnvMonitor+"=1") || !strings.Contains(got, "PATH=/bin") {
 		t.Errorf("monitorEnv %v", env)
+	}
+}
+
+func TestMonitorStillWritingSkipped(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	writeFakeSession(t, dir, "mon", now, 999999, "")
+	// The parent (999999) is gone; its crash monitor (424242) is still running.
+	writeFile(t, filepath.Join(dir, "mon"+crash.ExtMarker), []byte("999999\n424242\n"))
+	alive := func(pid int) bool { return pid == 424242 }
+	reps, err := crash.Collect(dir, crash.CollectOptions{Alive: alive})
+	if err != nil || len(reps) != 0 {
+		t.Fatalf("session with a live monitor collected: %v %v", reps, err)
+	}
+	reps, err = crash.Collect(dir, crash.CollectOptions{Alive: func(int) bool { return false }})
+	if err != nil || len(reps) != 1 || reps[0].Kind != crash.KindUncleanExit {
+		t.Fatalf("after the monitor exited: %v %v", reps, err)
+	}
+}
+
+func TestStartingSessionKept(t *testing.T) {
+	dir := t.TempDir()
+	// prepare writes the marker before anything else: a session that has only
+	// its marker so far belongs to a live process and must survive Collect.
+	writeFile(t, filepath.Join(dir, "starting"+crash.ExtMarker), []byte("4242\n"))
+	reps, err := crash.Collect(dir, crash.CollectOptions{Alive: func(pid int) bool { return pid == 4242 }})
+	if err != nil || len(reps) != 0 {
+		t.Fatalf("%v %v", reps, err)
+	}
+	if _, err = os.Stat(filepath.Join(dir, "starting"+crash.ExtMarker)); err != nil {
+		t.Fatalf("marker of a starting session removed: %v", err)
+	}
+}
+
+func TestReportScrubsFileNames(t *testing.T) {
+	dir := t.TempDir()
+	text := "panic: boom\n\ngoroutine 7 [running]:\nmain.f()\n\t/src/alice@example.com.go:5 +0x1d\n" +
+		"created by main.main in goroutine 1\n\t/src/alice@example.com.go:9 +0x2d\n"
+	writeFakeSession(t, dir, "s", capsNow(), 1, text)
+	reps, _ := crash.Collect(dir, capsOptions())
+	if len(reps) != 1 || reps[0].Crashed == nil || reps[0].Crashed.CreatedBy == nil {
+		t.Fatalf("%+v", reps)
+	}
+	rep := reps[0]
+	rep.RawScrubbed = ""
+	js, err := json.Marshal(rep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertNoSecrets(t, "report JSON", string(js))
+	assertNoSecrets(t, "preview", rep.Preview())
+	if rep.Crashed.Frames[0].File == "" || rep.Crashed.Frames[0].Line != 5 {
+		t.Errorf("frame %+v", rep.Crashed.Frames[0])
+	}
+}
+
+func TestScrubberCapMarksTruncation(t *testing.T) {
+	dir := t.TempDir()
+	// Fits MaxRawBytes (1 MiB) but not the scrubber's 64 KiB cap.
+	writeFakeSession(t, dir, "big", capsNow(), 1, fakePanic+strings.Repeat("z", 70<<10))
+	reps, _ := crash.Collect(dir, capsOptions())
+	if len(reps) != 1 || !reps[0].Truncated {
+		t.Fatalf("raw text cut by the scrubber but not marked truncated: %+v", reps)
+	}
+}
+
+func TestAttachStderrTailOnlyForFatal(t *testing.T) {
+	rep := &crash.Report{Kind: crash.KindUncleanExit}
+	rep.AttachStderrTail("fatal error: something earlier\n", nil)
+	if rep.Message != "" {
+		t.Errorf("unclean exit got message %q", rep.Message)
+	}
+	rep = &crash.Report{Kind: crash.KindFatal}
+	rep.AttachStderrTail("fatal error: concurrent map writes\n", nil)
+	if rep.Message != "concurrent map writes" {
+		t.Errorf("fatal message %q", rep.Message)
+	}
+}
+
+// blockPath puts a non-empty directory at path, so removing path fails.
+func blockPath(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(path, "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRemoveReportsFailure(t *testing.T) {
+	dir := t.TempDir()
+	writeFakeSession(t, dir, "s", capsNow(), 1, "")
+	if err := os.Remove(filepath.Join(dir, "s"+crash.ExtCrash)); err != nil {
+		t.Fatal(err)
+	}
+	blockPath(t, filepath.Join(dir, "s"+crash.ExtCrash))
+	if err := crash.Remove(dir, "s"); err == nil {
+		t.Error("Remove returned nil although a file stayed")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "s"+crash.ExtMeta)); !os.IsNotExist(err) {
+		t.Error("the other files of the session were not removed")
+	}
+}
+
+func TestInstallFailureLeavesNothing(t *testing.T) {
+	dir := t.TempDir()
+	blockPath(t, filepath.Join(dir, "s1"+crash.ExtCrash)) // the crash file cannot be created
+	if _, err := crash.Install(dir, crash.Options{Meta: crash.Meta{SessionID: "s1"}}); err == nil {
+		t.Fatal("Install succeeded")
+	}
+	for _, ext := range []string{crash.ExtMarker, crash.ExtMeta} {
+		if _, err := os.Stat(filepath.Join(dir, "s1"+ext)); !os.IsNotExist(err) {
+			t.Errorf("%s left after a failed Install", ext)
+		}
+	}
+}
+
+func TestCloseRetriesMarkerRemoval(t *testing.T) {
+	dir := t.TempDir()
+	s, err := crash.Install(dir, crash.Options{Meta: crash.Meta{SessionID: "s1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(dir, "s1"+crash.ExtMarker)
+	if err = os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	blockPath(t, marker)
+	if err = s.Close(); err == nil {
+		t.Fatal("Close succeeded although the marker stayed")
+	}
+	if err = os.RemoveAll(marker); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, marker, []byte("1\n"))
+	if err = s.Close(); err != nil {
+		t.Fatalf("second Close: %v", err)
+	}
+	if _, err = os.Stat(marker); !os.IsNotExist(err) {
+		t.Error("marker kept after a successful Close")
 	}
 }

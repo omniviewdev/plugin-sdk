@@ -97,21 +97,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return exitFailed
 	}
 
-	exp := reg.Expired(c.now)
-	if c.expired {
-		for _, e := range exp {
-			fmt.Fprintln(stdout, e)
-		}
-		if c.failExpired && len(exp) > 0 {
-			return exitFailed
-		}
-		return exitOK
-	}
-	for _, e := range exp {
-		fmt.Fprintln(stderr, "expired:", e)
-	}
-	if c.failExpired && len(exp) > 0 {
-		return exitFailed
+	if code, done := reportExpired(c, reg.Expired(c.now), stdout, stderr); done {
+		return code
 	}
 
 	opts := codegen.Options{
@@ -121,7 +108,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		BlockedValues: privacy.BlockedValuePatterns(),
 	}
 	if c.catalog {
-		_, _ = stdout.Write(codegen.Catalog(reg, opts))
+		if _, err = stdout.Write(codegen.Catalog(reg, opts)); err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitUsage
+		}
 		return exitOK
 	}
 	if c.outDir == "" {
@@ -137,6 +127,33 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return checkFiles(c.outDir, files, stderr)
 	}
 	return writeFiles(c.outDir, files, stdout, stderr)
+}
+
+// reportExpired lists expired registry entries: on stdout with -expired (then
+// the run is done), otherwise as warnings on stderr. It reports the exit code
+// and whether the run ends here.
+func reportExpired(c config, exp []registry.ExpiredEntry, stdout, stderr io.Writer) (int, bool) {
+	if c.expired {
+		var list bytes.Buffer
+		for _, e := range exp {
+			fmt.Fprintln(&list, e)
+		}
+		if _, err := stdout.Write(list.Bytes()); err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitUsage, true
+		}
+		if c.failExpired && len(exp) > 0 {
+			return exitFailed, true
+		}
+		return exitOK, true
+	}
+	for _, e := range exp {
+		fmt.Fprintln(stderr, "expired:", e)
+	}
+	if c.failExpired && len(exp) > 0 {
+		return exitFailed, true
+	}
+	return exitOK, false
 }
 
 // checkFiles compares files with what is in outDir and reports drift.
@@ -169,7 +186,10 @@ func writeFiles(outDir string, files map[string][]byte, stdout, stderr io.Writer
 			fmt.Fprintln(stderr, err)
 			return exitUsage
 		}
-		fmt.Fprintln(stdout, "wrote", path)
+		if _, err := fmt.Fprintln(stdout, "wrote", path); err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitUsage
+		}
 	}
 	return exitOK
 }

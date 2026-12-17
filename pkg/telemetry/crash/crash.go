@@ -16,9 +16,11 @@
 //     work after the parent is gone (for example notify a running host). The
 //     program must call RunMonitorIfRequested first thing in main.
 //
-// Both modes write a JSON sidecar <session>.json (session id, service, app
-// version, start time, os/arch, machine class, pid) and a marker
-// <session>.running that Session.Close removes on clean shutdown.
+// Both modes write a marker <session>.running (the pid, and in monitor mode
+// the monitor's pid on a second line) that Session.Close removes on clean
+// shutdown, then a JSON sidecar <session>.json (session id, service, app
+// version, start time, os/arch, machine class, pid). The marker comes first so
+// a concurrent Collect sees a starting session as running.
 //
 // Collection: Collect(dir, opts) runs on the next start. A session whose
 // marker is still present and whose pid is no longer alive ended uncleanly. If
@@ -113,9 +115,10 @@ type Options struct {
 
 // Session is an installed crash capture for the current process.
 type Session struct {
-	dir  string
-	meta Meta
-	once sync.Once
+	dir    string
+	meta   Meta
+	mu     sync.Mutex
+	closed bool
 }
 
 // ID returns the session id.
@@ -169,7 +172,8 @@ func validID(id string) bool {
 	return true
 }
 
-// prepare creates the directory, the sidecar and the marker.
+// prepare creates the directory, the marker and the sidecar. On error it
+// removes what it wrote.
 func prepare(dir string, opts *Options, mode string) error {
 	fillMeta(&opts.Meta, mode)
 	if !validID(opts.SessionID) {
@@ -182,11 +186,13 @@ func prepare(dir string, opts *Options, mode string) error {
 	if err != nil {
 		return err
 	}
-	if err = writeAtomic(dir, filepath.Join(dir, opts.SessionID+extMeta), b); err != nil {
+	// Marker first: from the moment any file of the session exists, Collect
+	// sees a live pid and leaves the session alone.
+	if err = writeMarker(dir, opts.SessionID, opts.PID, 0); err != nil {
 		return err
 	}
-	marker := strconv.Itoa(opts.PID) + "\n"
-	if err = writeAtomic(dir, filepath.Join(dir, opts.SessionID+extMarker), []byte(marker)); err != nil {
+	if err = writeAtomic(dir, filepath.Join(dir, opts.SessionID+extMeta), b); err != nil {
+		_ = removeSession(dir, opts.SessionID)
 		return err
 	}
 	if opts.Traceback != "" {
@@ -195,40 +201,61 @@ func prepare(dir string, opts *Options, mode string) error {
 	return nil
 }
 
-// Install enables in-process crash capture into dir for this process.
+// writeMarker writes the running marker: the process's pid and, when
+// monitorPID is set, the crash monitor's pid on a second line.
+func writeMarker(dir, session string, pid, monitorPID int) error {
+	marker := strconv.Itoa(pid) + "\n"
+	if monitorPID > 0 {
+		marker += strconv.Itoa(monitorPID) + "\n"
+	}
+	return writeAtomic(dir, filepath.Join(dir, session+extMarker), []byte(marker))
+}
+
+// Install enables in-process crash capture into dir for this process. On
+// error nothing of the session is left in dir.
 func Install(dir string, opts Options) (*Session, error) {
 	if err := prepare(dir, &opts, "file"); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(filepath.Join(dir, opts.SessionID+extCrash), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, fileMode)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close() // SetCrashOutput duplicates the descriptor
-	if err = debug.SetCrashOutput(f, debug.CrashOptions{}); err != nil {
+	if err := setCrashFile(dir, opts.SessionID); err != nil {
+		_ = removeSession(dir, opts.SessionID)
 		return nil, err
 	}
 	return &Session{dir: dir, meta: opts.Meta}, nil
 }
 
+// setCrashFile creates the session's crash file and makes it the runtime's
+// crash output.
+func setCrashFile(dir, session string) error {
+	f, err := os.OpenFile(filepath.Join(dir, session+extCrash), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, fileMode)
+	if err != nil {
+		return err
+	}
+	defer f.Close() // SetCrashOutput duplicates the descriptor
+	return debug.SetCrashOutput(f, debug.CrashOptions{})
+}
+
 // Close marks the session as cleanly shut down: crash output is disabled, the
 // marker is removed and the empty crash file and sidecar are deleted. Call it
-// at the very end of a clean shutdown. Close is idempotent.
+// at the very end of a clean shutdown. Close is idempotent; if the marker
+// cannot be removed, Close returns the error and a later Close tries again.
 func (s *Session) Close() error {
-	var err error
-	s.once.Do(func() {
-		_ = debug.SetCrashOutput(nil, debug.CrashOptions{})
-		base := filepath.Join(s.dir, s.meta.SessionID)
-		err = os.Remove(base + extMarker)
-		if errors.Is(err, os.ErrNotExist) {
-			err = nil
-		}
-		if fi, e := os.Stat(base + extCrash); e != nil || fi.Size() == 0 {
-			_ = os.Remove(base + extCrash)
-			_ = os.Remove(base + extMeta)
-		}
-	})
-	return err
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return nil
+	}
+	_ = debug.SetCrashOutput(nil, debug.CrashOptions{})
+	base := filepath.Join(s.dir, s.meta.SessionID)
+	if err := os.Remove(base + extMarker); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	s.closed = true
+	if fi, e := os.Stat(base + extCrash); e != nil || fi.Size() == 0 {
+		_ = os.Remove(base + extCrash)
+		_ = os.Remove(base + extMeta)
+	}
+	return nil
 }
 
 // writeAtomic writes data to a temp file in dir, fsyncs it and renames it to path.
@@ -263,12 +290,23 @@ func writeAtomic(dir, path string, data []byte) error {
 	return nil
 }
 
-// readMarkerPID returns the pid recorded in a marker file.
-func readMarkerPID(path string) (int, bool) {
+// readMarker returns the pids recorded in a marker file: the process's, and
+// the crash monitor's (0 if none).
+func readMarker(path string) (int, int) {
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return 0, false
+		return 0, 0
 	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
-	return pid, err == nil && pid > 0
+	lines := strings.Fields(string(b))
+	parse := func(i int) int {
+		if i >= len(lines) {
+			return 0
+		}
+		n, perr := strconv.Atoi(lines[i])
+		if perr != nil || n <= 0 {
+			return 0
+		}
+		return n
+	}
+	return parse(0), parse(1)
 }

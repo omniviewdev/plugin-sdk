@@ -283,6 +283,11 @@ attributes:
     owner: core
     max_len: 512
     note: scrubbed by privacy.Scrubber before upload; raw text stays in the local store
+  exception.escaped:
+    type: bool
+    class: technical
+    owner: core
+    note: whether the error left the span's scope (OTel exception semantic convention)
   exception.stacktrace:
     type: string
     class: local

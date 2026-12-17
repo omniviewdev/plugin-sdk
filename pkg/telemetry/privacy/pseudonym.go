@@ -11,7 +11,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
+
+// errCorruptKey reports a key file that does not hold a hex-encoded key.
+var errCorruptKey = errors.New("corrupt key")
 
 // KeySize is the size of the local pseudonym key in bytes.
 const KeySize = 32
@@ -80,7 +84,7 @@ func GenerateKey() ([]byte, error) {
 // written to a temp file and renamed so a crash never leaves a half key). If two
 // processes race, the first rename wins and both return the winner's key.
 func LoadOrCreateKey(path string) ([]byte, error) {
-	k, err := readKey(path)
+	k, err := readKeyWait(path)
 	if err == nil {
 		return k, nil
 	}
@@ -98,18 +102,62 @@ func LoadOrCreateKey(path string) ([]byte, error) {
 		return nil, err
 	}
 	defer func() { _ = os.Remove(tmp) }()
-	// Link-or-fail semantics: os.Link fails if path exists, so a concurrent
+	return publishKey(tmp, path, k, os.Link)
+}
+
+// publishKey makes the key file tmp (holding k) visible at path without ever
+// replacing a key that a concurrent creator published first, and returns the
+// key that is at path afterwards.
+func publishKey(tmp, path string, k []byte, link func(oldname, newname string) error) ([]byte, error) {
+	// Link-or-fail semantics: link fails if path exists, so a concurrent
 	// creator's key is never overwritten.
-	if err = os.Link(tmp, path); err != nil {
-		if errors.Is(err, fs.ErrExist) {
-			return readKey(path)
-		}
-		// Filesystems without hard links: fall back to rename.
-		if err = os.Rename(tmp, path); err != nil {
-			return nil, err
-		}
+	err := link(tmp, path)
+	switch {
+	case err == nil:
+		return k, nil
+	case errors.Is(err, fs.ErrExist):
+		return readKeyWait(path)
+	}
+	// Filesystems without hard links. A rename would replace a key that a
+	// concurrent creator already returned, so create the file exclusively
+	// instead and write the key in place.
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, keyFileMode)
+	if errors.Is(err, fs.ErrExist) {
+		return readKeyWait(path)
+	}
+	if err != nil {
+		return nil, err
+	}
+	_, err = f.WriteString(hex.EncodeToString(k) + "\n")
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		_ = os.Remove(path)
+		return nil, err
 	}
 	return k, nil
+}
+
+// Waiting for a concurrent creator that writes the key in place.
+const (
+	keyWaitTries = 20
+	keyWaitStep  = 25 * time.Millisecond
+)
+
+// readKeyWait reads the key at path, giving a concurrent creator that is still
+// writing it in place a moment to finish.
+func readKeyWait(path string) ([]byte, error) {
+	for i := 0; ; i++ {
+		k, err := readKey(path)
+		if err == nil || !errors.Is(err, errCorruptKey) || i == keyWaitTries {
+			return k, err
+		}
+		time.Sleep(keyWaitStep)
+	}
 }
 
 // writeTempKey writes k, hex-encoded, to a new mode-0600 temp file in dir and
@@ -148,7 +196,7 @@ func readKey(path string) ([]byte, error) {
 	}
 	k, err := hex.DecodeString(strings.TrimSpace(string(b)))
 	if err != nil || len(k) != KeySize {
-		return nil, fmt.Errorf("privacy: pseudonym key at %s is corrupt", path)
+		return nil, fmt.Errorf("privacy: pseudonym key at %s: %w", path, errCorruptKey)
 	}
 	return k, nil
 }

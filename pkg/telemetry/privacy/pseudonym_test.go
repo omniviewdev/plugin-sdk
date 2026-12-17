@@ -157,3 +157,30 @@ func TestBucketsMatchRegistry(t *testing.T) {
 		}
 	}
 }
+
+func TestCreateKeyWithoutLinksNeverOverwrites(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pseudonym.key")
+	var wg sync.WaitGroup
+	keys := make([][]byte, 16)
+	for i := range keys {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			k, err := privacy.CreateKeyWithoutLinks(path)
+			if err != nil {
+				t.Error(err)
+			}
+			keys[i] = k
+		}(i)
+	}
+	wg.Wait()
+	onDisk, err := privacy.LoadOrCreateKey(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range keys {
+		if !bytes.Equal(k, onDisk) {
+			t.Fatal("a creator returned a key that is not the one on disk")
+		}
+	}
+}

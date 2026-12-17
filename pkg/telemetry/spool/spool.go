@@ -28,6 +28,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -135,6 +136,9 @@ type Spool struct {
 	next   uint64
 	closed bool
 	stats  Stats
+	// ops counts Put and Peek calls that touch files without holding mu;
+	// Close waits for them so no file changes after it returns.
+	ops sync.WaitGroup
 }
 
 // Stats counts spool activity since Open.
@@ -147,6 +151,9 @@ type Stats struct {
 	Evicted   map[string]int64
 	Recovered int // segments found on Open
 	TempFiles int // partial temp files removed on Open
+	// RemoveErrors counts segments that could not be deleted (Ack, eviction).
+	// They stay queued and on disk.
+	RemoveErrors int64
 }
 
 const (
@@ -264,7 +271,9 @@ func (s *Spool) Put(kind string, data []byte) (uint64, error) {
 	seq := s.next
 	s.next++
 	now := s.opts.Now()
+	s.ops.Add(1)
 	s.mu.Unlock()
+	defer s.ops.Done()
 
 	meta := Meta{Kind: kind, Created: now}
 	// Sidecar first: a crash between the two renames leaves an orphan sidecar
@@ -280,11 +289,10 @@ func (s *Spool) Put(kind string, data []byte) (uint64, error) {
 	}
 	_ = os.Chtimes(s.path(seq, segExt), now, now)
 
+	// The segment is on disk, so it is queued even if Close started
+	// meanwhile (Close waits for this call; the next Open recovers it).
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed {
-		return 0, ErrClosed
-	}
 	e := &entry{seq: seq, size: int64(len(data)), meta: meta}
 	// Insert keeping seq order (concurrent Puts may finish out of order).
 	i := sort.Search(len(s.items), func(i int) bool { return s.items[i].seq > seq })
@@ -321,13 +329,21 @@ func (s *Spool) Peek() (*Segment, error) {
 	}
 	e.leased = true
 	seq, meta := e.seq, e.meta
+	s.ops.Add(1)
 	s.mu.Unlock()
+	defer s.ops.Done()
 
 	data, err := os.ReadFile(s.path(seq, segExt))
 	if err != nil {
-		// The file vanished (evicted concurrently or deleted externally).
 		s.mu.Lock()
-		s.removeLocked(seq)
+		if errors.Is(err, fs.ErrNotExist) {
+			// The file vanished (deleted externally): forget it.
+			_ = s.removeLocked(seq)
+		} else if cur, ok := s.bySeq[seq]; ok && cur == e {
+			// A transient failure (for example out of file descriptors):
+			// keep the segment and release the lease so it is retried.
+			e.leased = false
+		}
 		s.mu.Unlock()
 		return nil, fmt.Errorf("spool: read segment %d: %w", seq, err)
 	}
@@ -352,15 +368,22 @@ func (s *Spool) NextReady() (time.Time, bool) {
 	return best, found
 }
 
-// Ack deletes a leased segment after a successful upload.
+// Ack deletes a leased segment after a successful upload. If the file cannot
+// be deleted, Ack returns the error and the segment stays leased: Ack again
+// later, or Nack it.
 func (s *Spool) Ack(id uint64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.closed {
+		return ErrClosed
+	}
 	e, ok := s.bySeq[id]
 	if !ok || !e.leased {
 		return ErrNotFound
 	}
-	s.removeLocked(id)
+	if err := s.removeLocked(id); err != nil {
+		return err
+	}
 	s.stats.Acked++
 	return nil
 }
@@ -370,6 +393,10 @@ func (s *Spool) Ack(id uint64) error {
 // MaxBackoff). After MaxAttempts failures the segment is dropped as poison.
 func (s *Spool) Nack(id uint64, cause error) error {
 	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return ErrClosed
+	}
 	e, ok := s.bySeq[id]
 	if !ok || !e.leased {
 		s.mu.Unlock()
@@ -387,10 +414,12 @@ func (s *Spool) Nack(id uint64, cause error) error {
 	}
 	s.stats.Nacked++
 	if s.opts.MaxAttempts > 0 && e.meta.Attempts >= s.opts.MaxAttempts {
-		s.removeLocked(id)
-		s.evicted("poison", 1)
+		err := s.removeLocked(id)
+		if err == nil {
+			s.evicted("poison", 1)
+		}
 		s.mu.Unlock()
-		return nil
+		return err
 	}
 	defer s.mu.Unlock()
 	return s.writeMeta(id, e.meta)
@@ -439,37 +468,44 @@ func (s *Spool) Stats() Stats {
 	return st
 }
 
-// Close marks the spool closed. Files stay on disk for the next Open.
+// Close marks the spool closed and waits for Put and Peek calls in progress,
+// so no file of the directory changes after Close returns (a new Open of the
+// same directory may follow). Calls after Close return ErrClosed. Files stay
+// on disk for the next Open.
 func (s *Spool) Close() error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.closed = true
+	s.mu.Unlock()
+	s.ops.Wait()
 	return nil
 }
 
 // enforceLocked applies age, count and byte caps, oldest first. Leased
 // segments are evicted too: the uploader's later Ack/Nack returns ErrNotFound.
+// A segment that cannot be deleted stays (counted in Stats.RemoveErrors) and
+// eviction moves on to the next one.
 func (s *Spool) enforceLocked() {
-	now := s.opts.Now()
-	cutoff := now.Add(-s.opts.MaxAge)
+	cutoff := s.opts.Now().Add(-s.opts.MaxAge)
+	// Every segment is checked for age: sequence order need not follow the
+	// creation time (the clock may have been set back between runs).
+	s.evictWhere("age", func(e *entry) bool { return e.meta.Created.Before(cutoff) })
+	s.evictWhere("files", func(*entry) bool { return len(s.items) > s.opts.MaxFiles })
+	s.evictWhere("bytes", func(*entry) bool { return s.bytes > s.opts.MaxBytes })
+}
+
+// evictWhere removes, oldest first, every segment for which drop reports true
+// (drop sees the queue as it shrinks), and reports the count under reason.
+func (s *Spool) evictWhere(reason string, drop func(*entry) bool) {
 	n := 0
-	for len(s.items) > 0 && s.items[0].meta.Created.Before(cutoff) {
-		s.removeLocked(s.items[0].seq)
-		n++
+	for _, e := range append([]*entry(nil), s.items...) {
+		if !drop(e) {
+			continue
+		}
+		if s.removeLocked(e.seq) == nil {
+			n++
+		}
 	}
-	s.evicted("age", n)
-	n = 0
-	for len(s.items) > s.opts.MaxFiles {
-		s.removeLocked(s.items[0].seq)
-		n++
-	}
-	s.evicted("files", n)
-	n = 0
-	for s.bytes > s.opts.MaxBytes && len(s.items) > 0 {
-		s.removeLocked(s.items[0].seq)
-		n++
-	}
-	s.evicted("bytes", n)
+	s.evicted(reason, n)
 }
 
 func (s *Spool) evicted(reason string, n int) {
@@ -482,19 +518,26 @@ func (s *Spool) evicted(reason string, n int) {
 	}
 }
 
-func (s *Spool) removeLocked(seq uint64) {
+// removeLocked deletes a segment's files and forgets it. If the data file
+// cannot be deleted, the segment stays queued and the error is returned. A
+// sidecar left behind is an orphan, removed by the next Open.
+func (s *Spool) removeLocked(seq uint64) error {
 	e, ok := s.bySeq[seq]
 	if !ok {
-		return
+		return nil
 	}
+	if err := os.Remove(s.path(seq, segExt)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		s.stats.RemoveErrors++
+		return fmt.Errorf("spool: delete segment %d: %w", seq, err)
+	}
+	_ = os.Remove(s.path(seq, retryExt))
 	delete(s.bySeq, seq)
 	i := sort.Search(len(s.items), func(i int) bool { return s.items[i].seq >= seq })
 	if i < len(s.items) && s.items[i].seq == seq {
 		s.items = append(s.items[:i], s.items[i+1:]...)
 	}
 	s.bytes -= e.size
-	_ = os.Remove(s.path(seq, segExt))
-	_ = os.Remove(s.path(seq, retryExt))
+	return nil
 }
 
 func (s *Spool) writeMeta(seq uint64, m Meta) error {

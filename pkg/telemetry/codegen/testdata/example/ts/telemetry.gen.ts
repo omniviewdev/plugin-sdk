@@ -6,6 +6,7 @@ export const REGISTRY_VERSION = 1;
 
 export const Attr = {
   ErrorType: "error.type",
+  ExceptionEscaped: "exception.escaped",
   ExceptionMessage: "exception.message",
   ExceptionStacktrace: "exception.stacktrace",
   ExceptionType: "exception.type",
@@ -58,6 +59,7 @@ export type AttrKey = (typeof Attr)[keyof typeof Attr];
 export type DataClass = "public" | "technical" | "pseudonymous" | "local";
 export const AttrClass: Record<AttrKey, DataClass> = {
   "error.type": "technical",
+  "exception.escaped": "technical",
   "exception.message": "technical",
   "exception.stacktrace": "local",
   "exception.type": "technical",

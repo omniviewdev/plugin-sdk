@@ -147,3 +147,21 @@ func TestCommittedExampleUpToDate(t *testing.T) {
 			" -registry pkg/telemetry/registry/starter.yaml -out pkg/telemetry/codegen/testdata/example\n%s", stderr)
 	}
 }
+
+// failWriter rejects every write, like stdout on a full disk.
+type failWriter struct{}
+
+func (failWriter) Write([]byte) (int, error) { return 0, os.ErrClosed }
+
+func TestOutputErrorsExitUsage(t *testing.T) {
+	var errb bytes.Buffer
+	for _, args := range [][]string{
+		{"-registry", fixture, "-catalog"},
+		{"-registry", fixture, "-expired", "-now", "2099-01-01"},
+		{"-registry", fixture, "-out", t.TempDir(), "-now", "2027-01-01"},
+	} {
+		if code := run(args, failWriter{}, &errb); code != 2 {
+			t.Errorf("%v: exit %d, want 2 when stdout fails", args, code)
+		}
+	}
+}

@@ -102,6 +102,17 @@ func JSONSchema(r *registry.Registry, opts Options) ([]byte, error) {
 	for k := range used {
 		defs[k] = attrSchema(r.Attributes[k])
 	}
+	if len(names) == 0 {
+		// No span may come from the frontend. "enum" and "oneOf" need
+		// non-empty arrays, so reject every instance outright.
+		return encodeSchema(map[string]any{
+			"$schema":     "https://json-schema.org/draft/2020-12/schema",
+			"$id":         JSONSchemaID,
+			"title":       "Omniview frontend span",
+			"description": fmt.Sprintf(generatedHeader, opts.Source, r.Version),
+			"not":         map[string]any{},
+		})
+	}
 	schema := map[string]any{
 		"$schema":     "https://json-schema.org/draft/2020-12/schema",
 		"$id":         JSONSchemaID,
@@ -123,6 +134,11 @@ func JSONSchema(r *registry.Registry, opts Options) ([]byte, error) {
 		"oneOf":                variants,
 		"$defs":                defs,
 	}
+	return encodeSchema(schema)
+}
+
+// encodeSchema renders schema as indented JSON without HTML escaping.
+func encodeSchema(schema map[string]any) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)

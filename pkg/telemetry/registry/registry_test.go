@@ -206,6 +206,12 @@ metrics:
   m.two: {instrument: counter, unit: ms, buckets: [1], owner: core, expires: never, attributes: []}
   m.three: {instrument: meter, unit: "{frame}", owner: core, expires: never, attributes: []}
 `, []string{`unit "msec"`, "strictly ascending", "pseudonymous", "only allowed on histograms", `instrument "meter"`}},
+		{"non-finite buckets", `
+version: 1
+metrics:
+  m.nan: {instrument: histogram, unit: ms, buckets: [.nan], owner: core, expires: never, attributes: []}
+  m.inf: {instrument: histogram, unit: ms, buckets: [-.inf, 1, .inf], owner: core, expires: never, attributes: []}
+`, []string{"m.nan.buckets[0]", "m.inf.buckets[0]", "m.inf.buckets[2]", "not a finite number"}},
 		{"event checks", `
 version: 1
 events:

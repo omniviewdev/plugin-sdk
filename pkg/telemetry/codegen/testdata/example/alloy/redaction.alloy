@@ -9,6 +9,7 @@ otelcol.processor.redaction "registry" {
 
   allowed_keys = [
     "error.type",
+    "exception.escaped",
     "exception.message",
     "exception.type",
     "host.arch",

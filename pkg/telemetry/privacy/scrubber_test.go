@@ -48,7 +48,11 @@ func TestScrubberTable(t *testing.T) {
 		{"github pat", "github_pat_11ABCDEFG0123456789_abcdefghijklmnop", "<token>"},
 		{"gitlab", "glpat-abcdefghij0123456789xyz", "<token>"},
 		{"kv secret", "password=hunter2 user=x", "password=<redacted> user=x"},
-		{"kv quoted", `client_secret: "s3cr3t value"`, `client_secret: <redacted>`},
+		{"kv quoted", `client_secret: "s3cr3t value"`, `client_secret: "<redacted>"`},
+		{"kv json", `{"password":"hunter2","user":"x"}`, `{"password":"<redacted>","user":"x"}`},
+		{"kv json escaped quote", `{"token": "a\"b c"}`, `{"token": "<redacted>"}`},
+		{"kv json in json", `{\"api_key\":\"k\\\"y z\",\"n\":1}`, `{\"api_key\":\"<redacted>\",\"n\":1}`},
+		{"kv single quoted key", `{'secret': 'x y'}`, `{'secret': '<redacted>'}`},
 		{"kv api key", "OMNIVIEW_API_KEY=abc123;", "OMNIVIEW_API_KEY=<redacted>;"},
 		// Cloud contexts.
 		{
@@ -110,6 +114,32 @@ func TestScrubberLiterals(t *testing.T) {
 	}
 }
 
+func TestScrubberLiteralInsidePlaceholder(t *testing.T) {
+	s := privacy.NewScrubber(privacy.WithLiteral("user", privacy.PlaceholderUser))
+	got := s.Scrub("user logged in from /home/user/x as user")
+	want := "<user> logged in from /home/<user>/x as <user>"
+	if got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+	if again := s.Scrub(got); again != got {
+		t.Errorf("not idempotent: %q -> %q", got, again)
+	}
+}
+
+func TestScrubberMaxLenExpansionIdempotent(t *testing.T) {
+	s := privacy.NewScrubber(privacy.WithMaxLen(10))
+	got, cut := s.ScrubTruncated("/home/a/x")
+	if !cut {
+		t.Error("expanded output cut to the cap but not reported as truncated")
+	}
+	if again := s.Scrub(got); again != got {
+		t.Errorf("not idempotent: %q -> %q", got, again)
+	}
+	if _, cut = s.ScrubTruncated("short"); cut {
+		t.Error("short input reported as truncated")
+	}
+}
+
 func TestScrubberLocalIdentity(t *testing.T) {
 	s := privacy.NewScrubber(privacy.WithLocalIdentity())
 	if privacy.LiteralCount(s) == 0 {
@@ -159,6 +189,7 @@ func FuzzScrubber(f *testing.F) {
 		"arn:aws:eks:us-east-1:123456789012:cluster/c", "gke_p_z_c", "password=x", "\xff\xfe",
 		"/home/<user>/x", "https://<host>", "a::b::c", "12:34:56", "dGhpc0lzQVNlY3JldEtleVdpdGhNaXhlZENhc2UxMjM0NTY3ODkw",
 		"x@1.2.3.4.com", "http://a@b.cc/1.2.3.4", "token: 'abc' secret=\"x y\"",
+		`{"password":"a\"b"}`, `{\"token\":\"a\\\"b\"}`, "user <user> <use",
 	}
 	for _, s := range seeds {
 		f.Add(s)

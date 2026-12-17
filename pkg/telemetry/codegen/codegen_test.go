@@ -222,8 +222,79 @@ func main() {
 	writeFile(t, filepath.Join(dir, "cmd", "main.go"), []byte(use))
 	cmd := exec.CommandContext(t.Context(), goBin, "vet", "-mod=mod", "./...")
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GOFLAGS=-mod=mod", "GOPROXY=off")
+	// The caller's GOPROXY is kept: with a cold module cache the throwaway
+	// module has to download OpenTelemetry (go.sum above pins it).
+	cmd.Env = append(os.Environ(), "GOFLAGS=-mod=mod", "GOWORK=off")
 	if out, verr := cmd.CombinedOutput(); verr != nil {
 		t.Fatalf("generated Go does not build: %v\n%s", verr, out)
+	}
+}
+
+func TestIdentifierCollisions(t *testing.T) {
+	cases := []struct {
+		name, yaml, want string
+		ts               bool
+	}{
+		{"metric unit vs metric", `
+version: 1
+metrics:
+  m: {instrument: counter, unit: "1", owner: core, expires: never, attributes: []}
+  m.unit: {instrument: counter, unit: "1", owner: core, expires: never, attributes: []}
+`, "MetricMUnit", false},
+		{"metric buckets vs metric", `
+version: 1
+metrics:
+  m: {instrument: histogram, unit: ms, buckets: [1, 2], owner: core, expires: never, attributes: []}
+  m.buckets: {instrument: counter, unit: "1", owner: core, expires: never, attributes: []}
+`, "MetricMBuckets", false},
+		{"ts enum type vs fixed name", `
+version: 1
+attributes:
+  omniview.span.name: {type: enum, values: [x], class: public, owner: core}
+`, "SpanName", true},
+		{"ts enum values vs enum type", `
+version: 1
+attributes:
+  omniview.a: {type: enum, values: [x], class: public, owner: core}
+  omniview.a.values: {type: enum, values: [y], class: public, owner: core}
+`, "AValues", true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r, err := registry.Parse([]byte(c.yaml))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.ts {
+				_, err = codegen.TypeScript(r, codegen.Options{})
+			} else {
+				_, err = codegen.GoConstants(r, codegen.Options{})
+			}
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("want collision on %s, got %v", c.want, err)
+			}
+		})
+	}
+}
+
+func TestJSONSchemaWithoutFrontendSpans(t *testing.T) {
+	r, err := registry.Parse([]byte(`
+version: 1
+spans:
+  s.one: {sources: [host], owner: core, expires: never, attributes: []}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := codegen.JSONSchema(r, codegen.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s map[string]any
+	if err = json.Unmarshal(b, &s); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s["not"]; !ok || s["oneOf"] != nil || s["properties"] != nil {
+		t.Errorf("want a schema that rejects everything, got %s", b)
 	}
 }

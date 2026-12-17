@@ -408,3 +408,97 @@ func BenchmarkPutPeekAck(b *testing.B) {
 		})
 	}
 }
+
+func segPath(dir string, id uint64) string { return filepath.Join(dir, fmt.Sprintf("%020d.seg", id)) }
+
+// blockFile replaces path with a non-empty directory: reads of it fail with an
+// error other than "not found", and deleting it fails.
+func blockFile(t *testing.T, path string) func() {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.MkdirAll(filepath.Join(path, "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		t.Helper()
+		if rerr := os.RemoveAll(path); rerr != nil {
+			t.Fatal(rerr)
+		}
+		writeFile(t, path, string(data))
+	}
+}
+
+func TestPeekKeepsSegmentOnReadError(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, dir, spool.Options{}, newClock())
+	id := put(t, s, "traces", []byte("data"))
+	restore := blockFile(t, segPath(dir, id))
+	if _, err := s.Peek(); err == nil || errors.Is(err, spool.ErrEmpty) {
+		t.Fatalf("Peek on an unreadable segment: %v", err)
+	}
+	if s.Len() != 1 {
+		t.Fatalf("segment dropped after a read error: len %d", s.Len())
+	}
+	restore()
+	if seg := peek(t, s); seg.ID != id || string(seg.Data) != "data" {
+		t.Fatalf("got %+v", seg)
+	}
+}
+
+func TestAckReportsDeleteFailure(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, dir, spool.Options{}, newClock())
+	put(t, s, "traces", []byte("data"))
+	seg := peek(t, s)
+	restore := blockFile(t, segPath(dir, seg.ID))
+	if err := s.Ack(seg.ID); err == nil {
+		t.Fatal("Ack succeeded although the segment could not be deleted")
+	}
+	if s.Len() != 1 || s.Stats().RemoveErrors != 1 {
+		t.Fatalf("len %d, stats %+v", s.Len(), s.Stats())
+	}
+	restore()
+	if err := s.Ack(seg.ID); err != nil {
+		t.Fatalf("retried Ack: %v", err)
+	}
+	if s.Len() != 0 {
+		t.Fatalf("len %d after Ack", s.Len())
+	}
+}
+
+func TestAgeCapChecksEverySegment(t *testing.T) {
+	c := newClock() // 12:00
+	s := open(t, t.TempDir(), spool.Options{MaxAge: time.Hour}, c)
+	newer := put(t, s, "traces", []byte("created 12:00"))
+	c.Add(-2 * time.Hour) // the clock is set back to 10:00
+	put(t, s, "traces", []byte("created 10:00"))
+	c.Add(90 * time.Minute) // 11:30: only the 10:00 segment is older than an hour
+	seg := peek(t, s)
+	if seg.ID != newer || s.Len() != 1 {
+		t.Fatalf("got segment %d, len %d", seg.ID, s.Len())
+	}
+}
+
+func TestCallsAfterCloseFail(t *testing.T) {
+	s := open(t, t.TempDir(), spool.Options{}, newClock())
+	put(t, s, "traces", []byte("x"))
+	seg := peek(t, s)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Ack(seg.ID); !errors.Is(err, spool.ErrClosed) {
+		t.Errorf("Ack after Close: %v", err)
+	}
+	if err := s.Nack(seg.ID, nil); !errors.Is(err, spool.ErrClosed) {
+		t.Errorf("Nack after Close: %v", err)
+	}
+	if _, err := s.Put("traces", []byte("y")); !errors.Is(err, spool.ErrClosed) {
+		t.Errorf("Put after Close: %v", err)
+	}
+}

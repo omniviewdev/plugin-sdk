@@ -62,14 +62,27 @@ func runMonitor(r io.Reader, dir, session string) error {
 // StartMonitor enables out-of-process crash capture: it starts a copy of the
 // current executable in monitor mode, connected by a pipe that the runtime
 // writes crash output to. The returned Session must be closed on clean
-// shutdown (which also lets the monitor exit).
+// shutdown (which also lets the monitor exit). The monitor's pid goes into the
+// session's marker, so Collect leaves the session alone until the monitor has
+// stored the crash text. On error nothing of the session is left in dir and
+// no monitor keeps running.
 func StartMonitor(dir string, opts Options) (*Session, error) {
 	if err := prepare(dir, &opts, "monitor"); err != nil {
 		return nil, err
 	}
+	if err := startMonitorChild(dir, opts); err != nil {
+		_ = removeSession(dir, opts.SessionID)
+		return nil, err
+	}
+	return &Session{dir: dir, meta: opts.Meta}, nil
+}
+
+// startMonitorChild starts the monitor process and attaches it to the
+// runtime's crash output.
+func startMonitorChild(dir string, opts Options) error {
 	exe, err := os.Executable()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	// The monitor must outlive any context of the caller (it records the
 	// caller's crash), so it gets a background context.
@@ -78,24 +91,34 @@ func StartMonitor(dir string, opts Options) (*Session, error) {
 	cmd.Stderr = os.Stderr
 	pipe, err := cmd.StdinPipe()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if err = cmd.Start(); err != nil {
-		return nil, err
+		_ = pipe.Close()
+		return err
+	}
+	// From here on the pipe is closed on every path (the runtime keeps its
+	// own duplicate), and a failure stops and reaps the child.
+	fail := func(err error) error {
+		_ = pipe.Close()
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		return err
 	}
 	f, ok := pipe.(*os.File)
 	if !ok {
-		_ = cmd.Process.Kill()
-		return nil, errors.New("crash: stdin pipe is not a file")
+		return fail(errors.New("crash: stdin pipe is not a file"))
+	}
+	if err = writeMarker(dir, opts.SessionID, opts.PID, cmd.Process.Pid); err != nil {
+		return fail(err)
 	}
 	if err = debug.SetCrashOutput(f, debug.CrashOptions{}); err != nil {
-		_ = cmd.Process.Kill()
-		return nil, err
+		return fail(err)
 	}
-	_ = pipe.Close() // the runtime holds its own duplicate
+	_ = pipe.Close()
 	// Reap the child in the background so it never lingers as a zombie.
 	go func() { _ = cmd.Wait() }()
-	return &Session{dir: dir, meta: opts.Meta}, nil
+	return nil
 }
 
 // monitorEnv strips settings that would make the monitor child misbehave

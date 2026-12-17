@@ -4,7 +4,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -149,14 +152,19 @@ type session struct {
 	size    int64
 	marker  bool
 	pid     int
+	monitor int // crash monitor pid (monitor mode), 0 if none
 	endTime time.Time
 	bytes   int64 // all files of the session
 }
 
 // Collect finds sessions in dir that ended uncleanly, turns them into reports,
 // cleans up sessions that ended cleanly, removes leftover temp files and
-// enforces the caps (oldest first). Reports stay on disk until Remove is
+// enforces the caps (oldest first). Sessions whose process or crash monitor
+// is still running are left alone. Reports stay on disk until Remove is
 // called, so Collect is idempotent; reports are returned oldest first.
+//
+// If files of sessions that are cleaned up or evicted by the caps cannot be
+// deleted, Collect returns the reports together with an error saying so.
 func Collect(dir string, opts CollectOptions) ([]*Report, error) {
 	opts.defaults()
 	sessions, err := scanSessions(dir, &opts)
@@ -166,7 +174,8 @@ func Collect(dir string, opts CollectOptions) ([]*Report, error) {
 		}
 		return nil, err
 	}
-	kept := enforceCaps(dir, pendingSessions(dir, sessions, &opts), &opts)
+	pending, cleanErr := pendingSessions(dir, sessions, &opts)
+	kept, capErr := enforceCaps(dir, pending, &opts)
 	reports := make([]*Report, 0, len(kept))
 	for _, s := range kept {
 		r, buildErr := buildReport(s, &opts)
@@ -174,6 +183,9 @@ func Collect(dir string, opts CollectOptions) ([]*Report, error) {
 			continue
 		}
 		reports = append(reports, r)
+	}
+	if err = errors.Join(cleanErr, capErr); err != nil {
+		return reports, fmt.Errorf("crash: collect: %w", err)
 	}
 	return reports, nil
 }
@@ -227,7 +239,7 @@ func (s *session) add(ext, full string, info os.FileInfo) bool {
 		s.bytes += info.Size()
 	case extMarker:
 		s.marker = true
-		s.pid, _ = readMarkerPID(full)
+		s.pid, s.monitor = readMarker(full)
 		if s.endTime.IsZero() {
 			s.endTime = info.ModTime()
 		}
@@ -239,42 +251,57 @@ func (s *session) add(ext, full string, info os.FileInfo) bool {
 
 // pendingSessions returns the sessions that ended uncleanly, skipping running
 // ones and removing the leftovers of clean shutdowns.
-func pendingSessions(dir string, sessions map[string]*session, opts *CollectOptions) []*session {
+func pendingSessions(dir string, sessions map[string]*session, opts *CollectOptions) ([]*session, error) {
 	var pending []*session
+	var errs []error
+	running := func(pid int) bool { return pid > 0 && pid != os.Getpid() && opts.Alive(pid) }
 	for id, s := range sessions {
 		if id == opts.CurrentSession {
 			continue
 		}
 		// A marker whose pid is alive is a running session (a live plugin or
-		// a second instance). Our own pid with another session id is a stale
-		// marker from an earlier process that had the same pid.
-		if s.marker && s.pid > 0 && s.pid != os.Getpid() && opts.Alive(s.pid) {
+		// a second instance), or one whose crash monitor is still storing the
+		// crash text. Our own pid with another session id is a stale marker
+		// from an earlier process that had the same pid.
+		if s.marker && (running(s.pid) || running(s.monitor)) {
 			continue
 		}
 		if s.size == 0 && !s.marker {
-			removeSession(dir, id) // clean shutdown leftovers
+			// Clean shutdown leftovers. A starting session is never seen
+			// here: its marker is written before any other file.
+			if err := removeSession(dir, id); err != nil {
+				errs = append(errs, err)
+			}
 			continue
 		}
 		pending = append(pending, s)
 	}
-	return pending
+	return pending, errors.Join(errs...)
 }
 
 // enforceCaps removes the oldest sessions beyond the age, count and size caps
-// and returns the rest, oldest first.
-func enforceCaps(dir string, pending []*session, opts *CollectOptions) []*session {
+// and returns the rest, oldest first, with any deletion errors. A session
+// that could not be deleted is not reported (it is beyond the caps); the
+// error says the caps are not enforced on disk.
+func enforceCaps(dir string, pending []*session, opts *CollectOptions) ([]*session, error) {
 	sort.Slice(pending, func(i, j int) bool { return sessionTime(pending[i]).Before(sessionTime(pending[j])) })
 	cutoff := opts.Now().Add(-opts.MaxAge)
+	var errs []error
+	evict := func(s *session) {
+		if err := removeSession(dir, s.id); err != nil {
+			errs = append(errs, err)
+		}
+	}
 	var kept []*session
 	for _, s := range pending {
 		if sessionTime(s).Before(cutoff) {
-			removeSession(dir, s.id)
+			evict(s)
 			continue
 		}
 		kept = append(kept, s)
 	}
 	for len(kept) > opts.MaxReports {
-		removeSession(dir, kept[0].id)
+		evict(kept[0])
 		kept = kept[1:]
 	}
 	var total int64
@@ -283,10 +310,10 @@ func enforceCaps(dir string, pending []*session, opts *CollectOptions) []*sessio
 	}
 	for total > opts.MaxBytes && len(kept) > 0 {
 		total -= kept[0].bytes
-		removeSession(dir, kept[0].id)
+		evict(kept[0])
 		kept = kept[1:]
 	}
-	return kept
+	return kept, errors.Join(errs...)
 }
 
 func sessionTime(s *session) time.Time {
@@ -301,14 +328,19 @@ func Remove(dir, sessionID string) error {
 	if !validID(sessionID) {
 		return fmt.Errorf("crash: invalid session id %q", sessionID)
 	}
-	removeSession(dir, sessionID)
-	return nil
+	return removeSession(dir, sessionID)
 }
 
-func removeSession(dir, id string) {
+// removeSession deletes every file of a session. Missing files are fine; any
+// other failure is returned after all files have been tried.
+func removeSession(dir, id string) error {
+	var errs []error
 	for _, ext := range []string{extCrash, extMeta, extMarker} {
-		_ = os.Remove(filepath.Join(dir, id+ext))
+		if err := os.Remove(filepath.Join(dir, id+ext)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, err)
+		}
 	}
+	return errors.Join(errs...)
 }
 
 func buildReport(s *session, o *CollectOptions) (*Report, error) {
@@ -343,7 +375,7 @@ func buildReport(s *session, o *CollectOptions) (*Report, error) {
 	}
 	defer f.Close()
 	buf := make([]byte, min(s.size, o.MaxRawBytes))
-	n, _ := f.Read(buf)
+	n, _ := io.ReadFull(f, buf)
 	buf = buf[:n]
 	r.Truncated = s.size > int64(n)
 	text := string(buf)
@@ -360,7 +392,7 @@ func buildReport(s *session, o *CollectOptions) (*Report, error) {
 		}
 	}
 	if p.Crashed >= 0 {
-		g := p.Goroutines[p.Crashed]
+		g := scrubFiles(p.Goroutines[p.Crashed], o.Scrubber)
 		r.Crashed = &g
 	}
 	groups := map[[2]string]int{}
@@ -388,8 +420,26 @@ func buildReport(s *session, o *CollectOptions) (*Report, error) {
 	}
 	r.FingerprintIn = fingerprintFrames(frames, o.FingerprintFrames)
 	r.Fingerprint = fingerprint(r.Service, r.Kind, throwSite(r.Kind, frames), r.FingerprintIn)
-	r.RawScrubbed = o.Scrubber.Scrub(text)
+	var cut bool
+	r.RawScrubbed, cut = o.Scrubber.ScrubTruncated(text)
+	r.Truncated = r.Truncated || cut
 	return r, nil
+}
+
+// scrubFiles returns g with its frames' file base names scrubbed (a base name
+// can still carry a user or host name). Function names are code identifiers
+// and stay as they are. g's frames are copied, not changed.
+func scrubFiles(g Goroutine, s *privacy.Scrubber) Goroutine {
+	g.Frames = append([]Frame(nil), g.Frames...)
+	for i := range g.Frames {
+		g.Frames[i].File = s.Scrub(g.Frames[i].File)
+	}
+	if g.CreatedBy != nil {
+		cb := *g.CreatedBy
+		cb.File = s.Scrub(cb.File)
+		g.CreatedBy = &cb
+	}
+	return g
 }
 
 // exitClass maps a report kind to the registry enum omniview.exit_class.
@@ -468,10 +518,11 @@ func throwSite(kind string, frames []Frame) string {
 
 // AttachStderrTail fills in a missing fatal message from the tail of the
 // crashed process's stderr (the host keeps the last lines of every plugin's
-// stderr; the host's own stderr can be redirected to a capped log file). The
-// message is scrubbed; the fingerprint does not change.
+// stderr; the host's own stderr can be redirected to a capped log file). It
+// only applies to fatal reports. The message is scrubbed; the fingerprint
+// does not change.
 func (r *Report) AttachStderrTail(tail string, s *privacy.Scrubber) {
-	if r.Message != "" || tail == "" {
+	if r.Kind != KindFatal || r.Message != "" || tail == "" {
 		return
 	}
 	if s == nil {

@@ -96,8 +96,44 @@ type Scrubber struct {
 }
 
 type literal struct {
-	re   *regexp.Regexp
-	repl string
+	re          *regexp.Regexp
+	placeholder string
+}
+
+// replace substitutes l's placeholder for every whole-word occurrence of its
+// value in in, except where the occurrence is the inside of a placeholder
+// ("user" in "<user>"), so the result can be scrubbed again unchanged.
+func (l literal) replace(in string) string {
+	idx := l.re.FindAllStringSubmatchIndex(in, -1)
+	if idx == nil {
+		return in
+	}
+	var b strings.Builder
+	last := 0
+	for _, m := range idx {
+		// m[2:4] is the leading separator and m[4:6] the trailing one; the value lies between.
+		valStart, valEnd := m[3], m[4]
+		if in[m[2]:m[3]] == "<" && in[m[4]:m[5]] == ">" &&
+			isPlaceholder("<"+strings.ToLower(in[valStart:valEnd])+">") {
+			continue
+		}
+		b.WriteString(in[last:valStart])
+		b.WriteString(l.placeholder)
+		last = valEnd
+	}
+	b.WriteString(in[last:])
+	return b.String()
+}
+
+// isPlaceholder reports whether s is one of the Scrubber's placeholders.
+func isPlaceholder(s string) bool {
+	switch s {
+	case PlaceholderUser, PlaceholderHost, PlaceholderEmail, PlaceholderIP, PlaceholderToken, PlaceholderJWT,
+		PlaceholderAWSKey, PlaceholderEKSCluster, PlaceholderGKECluster, PlaceholderAKSCluster, PlaceholderARN,
+		PlaceholderHex, PlaceholderBlob, PlaceholderRedacted, PlaceholderUUID:
+		return true
+	}
+	return false
 }
 
 // Option configures a Scrubber.
@@ -112,7 +148,7 @@ func WithLiteral(value, placeholder string) Option {
 			return
 		}
 		re := regexp.MustCompile(`(?i)(^|[^A-Za-z0-9_])` + regexp.QuoteMeta(value) + `($|[^A-Za-z0-9_])`)
-		s.literals = append(s.literals, literal{re: re, repl: "${1}" + placeholder + "${2}"})
+		s.literals = append(s.literals, literal{re: re, placeholder: placeholder})
 	}
 }
 
@@ -180,27 +216,43 @@ func Scrub(s string) string { return NewScrubber().Scrub(s) }
 
 // Scrub returns s with identifying data replaced by placeholders.
 func (s *Scrubber) Scrub(in string) string {
+	out, _ := s.ScrubTruncated(in)
+	return out
+}
+
+// MaxLen returns the input cap (0: none).
+func (s *Scrubber) MaxLen() int { return s.maxLen }
+
+// ScrubTruncated is Scrub that also reports whether text was cut off to
+// respect the length cap (the input was longer than MaxLen, or placeholders
+// made the scrubbed text longer than MaxLen).
+func (s *Scrubber) ScrubTruncated(in string) (string, bool) {
 	if in == "" {
-		return in
+		return in, false
 	}
-	if s.maxLen > 0 && len(in) > s.maxLen {
-		in = truncateRunes(in, s.maxLen)
+	truncated := false
+	prepare := func(x string) string {
+		if s.maxLen > 0 && len(x) > s.maxLen {
+			x, truncated = truncateRunes(x, s.maxLen), true
+		}
+		if !utf8.ValidString(x) {
+			x = strings.ToValidUTF8(x, "\uFFFD")
+		}
+		return x
 	}
-	if !utf8.ValidString(in) {
-		in = strings.ToValidUTF8(in, "\uFFFD")
-	}
-	// Apply rules to a fixpoint (bounded). One pass is almost always enough;
-	// the loop makes idempotence a guarantee instead of a property of the
-	// rule order.
+	// Apply the cap and the rules to a fixpoint (bounded). One pass is almost
+	// always enough; the loop makes idempotence a guarantee instead of a
+	// property of the rule order, also when a placeholder pushes the text
+	// past the cap.
 	out := in
 	for range maxPasses {
-		next := s.pass(out)
+		next := s.pass(prepare(out))
 		if next == out {
 			break
 		}
 		out = next
 	}
-	return out
+	return out, truncated
 }
 
 func (s *Scrubber) pass(in string) string {
@@ -218,8 +270,7 @@ func (s *Scrubber) pass(in string) string {
 	}
 	for _, l := range s.literals {
 		// Two passes so adjacent matches sharing a separator are both replaced.
-		out = l.re.ReplaceAllString(out, l.repl)
-		out = l.re.ReplaceAllString(out, l.repl)
+		out = l.replace(l.replace(out))
 	}
 	return out
 }
@@ -256,8 +307,15 @@ var (
 	reAWSKey = regexp.MustCompile(`\b(?:AKIA|ASIA|AIDA|AROA)[A-Z0-9]{16}\b`)
 	reGitHub = regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{22,}` +
 		`|glpat-[A-Za-z0-9_\-]{20,}|xox[abposr]-[A-Za-z0-9\-]{10,})`)
+	// reKV matches key=value secrets: key: value, key="value", 'key': 'value',
+	// JSON {"key":"value"} and JSON inside a JSON string {\"key\":\"value\"}.
+	// The value alternatives are, in order: a value quoted with \" (escaped
+	// quotes and backslashes inside it are doubly escaped), a "quoted" or
+	// 'quoted' value with backslash escapes, and a bare word.
 	reKV = regexp.MustCompile(`(?i)\b((?:[a-z0-9_\-]*(?:password|passwd|secret|token|api[_\-]?key` +
-		`|access[_\-]?key|private[_\-]?key|credential)s?))(\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s,;&]+)`)
+		`|access[_\-]?key|private[_\-]?key|credential)s?))(\\?["']?\s*[=:]\s*)` +
+		`(\\"(?:[^"\\]|\\\\\\\\|\\\\\\"|\\\\[^"\\])*\\"` +
+		`|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,;&]+)`)
 	reEKS      = regexp.MustCompile(`\barn:aws[a-z\-]*:eks:[a-z0-9\-]+:\d{12}:cluster/[A-Za-z0-9._\-]+`)
 	reARN      = regexp.MustCompile(`\barn:aws[a-z\-]*:[a-z0-9\-]+:[a-z0-9\-]*:\d{12}:[^\s"'<>,;]+`)
 	reGKE      = regexp.MustCompile(`\bgke_[A-Za-z0-9\-]+_[a-z0-9\-]+_[A-Za-z0-9._\-]+`)
@@ -320,13 +378,22 @@ func builtinRules() []rule {
 	}
 }
 
-// scrubKV keeps the key and separator of a key=value secret and redacts the value.
+// scrubKV keeps the key and separator of a key=value secret and redacts the
+// value, keeping its quotes so structured text (JSON) keeps its shape.
 func scrubKV(m string) string {
 	sub := reKV.FindStringSubmatch(m)
-	if sub[3] == PlaceholderRedacted {
+	val := sub[3]
+	quote := ""
+	for _, q := range []string{`\"`, `"`, `'`} {
+		if len(val) >= 2*len(q) && strings.HasPrefix(val, q) && strings.HasSuffix(val, q) {
+			quote = q
+			break
+		}
+	}
+	if strings.TrimSuffix(strings.TrimPrefix(val, quote), quote) == PlaceholderRedacted {
 		return m
 	}
-	return sub[1] + sub[2] + PlaceholderRedacted
+	return sub[1] + sub[2] + quote + PlaceholderRedacted + quote
 }
 
 // scrubIPv6 validates a candidate with net.ParseIP and requires enough

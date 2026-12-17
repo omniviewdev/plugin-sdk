@@ -24,6 +24,11 @@ func onBatteryFrom(root string) bool {
 	discharging, acOnline := false, false
 	for _, e := range entries {
 		dir := filepath.Join(root, e.Name())
+		// Peripheral batteries (a wireless mouse or keyboard) report
+		// scope=Device; they say nothing about how the machine is powered.
+		if strings.TrimSpace(readFile(filepath.Join(dir, "scope"))) == "Device" {
+			continue
+		}
 		typ := strings.TrimSpace(readFile(filepath.Join(dir, "type")))
 		switch typ {
 		case "Mains", "USB":

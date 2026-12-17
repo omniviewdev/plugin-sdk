@@ -14,6 +14,8 @@ const RegistryVersion = 1
 const (
 	// AttrErrorType is enum, class technical. Note: produced by Classify(err); never the error text.
 	AttrErrorType = attribute.Key("error.type")
+	// AttrExceptionEscaped is bool, class technical. Note: whether the error left the span's scope (OTel exception semantic convention).
+	AttrExceptionEscaped = attribute.Key("exception.escaped")
 	// AttrExceptionMessage is string, class technical. Note: scrubbed by privacy.Scrubber before upload; raw text stays in the local store.
 	AttrExceptionMessage = attribute.Key("exception.message")
 	// AttrExceptionStacktrace is string, class local. Note: raw stack; crash reports carry the structured, scrubbed form instead.
@@ -530,6 +532,7 @@ const (
 // UploadableKeys are the keys that may leave the machine (class != local).
 var UploadableKeys = map[attribute.Key]bool{
 	AttrErrorType:           true,
+	AttrExceptionEscaped:    true,
 	AttrExceptionMessage:    true,
 	AttrExceptionType:       true,
 	AttrHostArch:            true,
