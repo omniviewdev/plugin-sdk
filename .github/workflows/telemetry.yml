@@ -1,0 +1,32 @@
+name: Telemetry
+
+on:
+  pull_request:
+    paths:
+      - "pkg/telemetry/**"
+      - "cmd/telemetry-codegen/**"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/telemetry.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Telemetry kit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GOWORK: "off"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      # Seconds-long by design. Heavier proofs (fuzzing, load) run locally, not in CI.
+      - name: Test
+        run: go test -race -count=1 ./pkg/telemetry/... ./cmd/telemetry-codegen/...

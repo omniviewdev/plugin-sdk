@@ -1,0 +1,68 @@
+# Telemetry kit
+
+These packages hold the shared building blocks of Omniview's telemetry: the parts that the host and
+the plugin SDK both need. `telemetry.go` in this directory (the plugin-side OpenTelemetry setup) is
+separate and unchanged.
+
+They need Go 1.27 (`runtime/trace.FlightRecorder` and `debug.SetCrashOutput`). Dependencies are the
+standard library, OpenTelemetry Go and `gopkg.in/yaml.v3`.
+
+| Package | What it is for |
+|---|---|
+| `registry` | Loads and validates the telemetry registry (attributes, spans, metrics, events, resource and forbidden keys), lists expired entries, and answers export-time policy questions (`Declared`, `Allowed`, `Uploadable`). `registry.StarterYAML` embeds the starter registry, `starter.yaml`. |
+| `codegen` | Generates the outputs of a registry: Go constants, TypeScript constants, an Alloy allow-list and redaction processor, a JSON Schema for frontend spans, and the user-facing `CATALOG.md`. Golden tests live in `testdata/golden`; `testdata/example` is the output for the starter registry, kept current by a test. |
+| `privacy` | `Scrubber` (paths, tokens, e-mail and IP addresses, cluster names and more), `Pseudonymizer` (HMAC-based `.ref` values), count and duration buckets, consent `Level` with `ResolveLevel` and the machine policy, and `PolicyExporter`, a span exporter that applies the registry and the consent level at export time. |
+| `machineclass` | Detects CPU count, memory, OS version and low-power state on Linux, macOS and Windows, and derives `cpu_class`, `mem_class`, `perf_tier` and related resource attributes. |
+| `spool` | A durable, bounded upload queue on disk: atomic writes, leases, exponential backoff, poison segments, and caps on bytes, files and age. |
+| `crash` | Crash capture with `debug.SetCrashOutput` (in-process or through a re-exec monitor), and next-start `Collect`, which turns leftover sessions into scrubbed, fingerprinted reports with a user-facing `Preview`. |
+| `flight` | A `runtime/trace` flight recorder with rate-limited, capped snapshots, and a stall detector driven by a heartbeat. |
+
+## telemetry-codegen
+
+`cmd/telemetry-codegen` is the command-line front end to `codegen`. From the repository root:
+
+```sh
+# Write every output for a registry.
+go run ./cmd/telemetry-codegen -registry pkg/telemetry/registry/starter.yaml -out <dir>
+
+# CI: fail (exit 1) when the files in -out differ from what the registry generates.
+go run ./cmd/telemetry-codegen -registry <registry.yaml> -out <dir> -check -strict -fail-expired
+
+# Print the catalogue, or the expired entries.
+go run ./cmd/telemetry-codegen -registry <registry.yaml> -catalog
+go run ./cmd/telemetry-codegen -registry <registry.yaml> -expired
+```
+
+Other flags: `-go-package` (package name of the Go output), `-alloy-next` (the next component of
+the generated Alloy processor) and `-now` (the date used for expiry checks).
+
+Exit codes: 0 on success; 1 on a validation error, a warning under `-strict`, an expired entry under
+`-fail-expired`, or drift under `-check`; 2 on a usage or I/O error.
+
+After changing `starter.yaml` or the generators, refresh the generated files:
+
+```sh
+go test ./pkg/telemetry/codegen -update
+go run ./cmd/telemetry-codegen -registry pkg/telemetry/registry/starter.yaml \
+  -out pkg/telemetry/codegen/testdata/example
+```
+
+## Tests
+
+```sh
+go test -race -count=1 ./pkg/telemetry/... ./cmd/telemetry-codegen/...
+go test -run '^$' -fuzz FuzzScrubber -fuzztime 60s ./pkg/telemetry/privacy
+go test -run '^$' -fuzz FuzzParse -fuzztime 60s ./pkg/telemetry/crash
+```
+
+The crash tests build `crash/internal/crashhelper` and crash it in several ways (a panic in a
+goroutine, concurrent map writes, sync misuse, a nil dereference, an unclean exit, monitor mode).
+
+## Known limitations
+
+- For `fatal error:` crashes, Go prints the message to stderr before it switches to the crash
+  output, so the crash file holds only the goroutine dump. `crash` infers the kind from the throw
+  frame, and `Report.AttachStderrTail` can fill in the message from captured stderr.
+- Crash liveness is checked by pid, so a reused pid delays a report until the next start.
+- The spool takes no directory lock: one process per spool directory.
+- macOS low-power state is not detected, and Windows 11 reports `os.version` 10.0.
