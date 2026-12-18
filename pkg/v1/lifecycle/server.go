@@ -12,6 +12,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/profiling"
+	"github.com/omniviewdev/plugin-sdk/pkg/telemetry"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/live"
 
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -33,6 +34,8 @@ type Server struct {
 	ProfilingStatus    func() profiling.Status
 	// Diagnostics snapshots in-plugin measurements; nil serves an empty snapshot.
 	Diagnostics func() ([]*lifecyclepb.DiagMetric, bool)
+	// SensitiveLiterals lists literals seen this session; nil serves an empty list.
+	SensitiveLiterals func() ([]telemetry.SensitiveLiteral, bool)
 	// StartUnixNano identifies this process incarnation to the host.
 	StartUnixNano int64
 	// Telemetry receives the host's settings; nil answers SetTelemetryConfig
@@ -96,6 +99,42 @@ func (s *Server) GetDiagnostics(_ context.Context, _ *lifecyclepb.GetDiagnostics
 		response.Metrics, response.Truncated = s.Diagnostics()
 	}
 	return response, nil
+}
+
+// GetSensitiveLiterals returns the bounded list of literals the plugin has seen.
+// It never logs them.
+func (s *Server) GetSensitiveLiterals(
+	_ context.Context, _ *lifecyclepb.GetSensitiveLiteralsRequest,
+) (*lifecyclepb.GetSensitiveLiteralsResponse, error) {
+	response := &lifecyclepb.GetSensitiveLiteralsResponse{}
+	if s.SensitiveLiterals == nil {
+		return response, nil
+	}
+	list, truncated := s.SensitiveLiterals()
+	response.Truncated = truncated
+	response.Literals = make([]*lifecyclepb.SensitiveLiteral, 0, len(list))
+	for _, lit := range list {
+		response.Literals = append(response.Literals, &lifecyclepb.SensitiveLiteral{
+			Kind:  literalKindToProto(lit.Kind),
+			Value: lit.Value,
+		})
+	}
+	return response, nil
+}
+
+func literalKindToProto(kind telemetry.LiteralKind) lifecyclepb.SensitiveLiteralKind {
+	switch kind {
+	case telemetry.LiteralContext:
+		return lifecyclepb.SensitiveLiteralKind_SENSITIVE_LITERAL_KIND_CONTEXT
+	case telemetry.LiteralServer:
+		return lifecyclepb.SensitiveLiteralKind_SENSITIVE_LITERAL_KIND_SERVER
+	case telemetry.LiteralNamespace:
+		return lifecyclepb.SensitiveLiteralKind_SENSITIVE_LITERAL_KIND_NAMESPACE
+	case telemetry.LiteralOther:
+		return lifecyclepb.SensitiveLiteralKind_SENSITIVE_LITERAL_KIND_OTHER
+	default:
+		return lifecyclepb.SensitiveLiteralKind_SENSITIVE_LITERAL_KIND_OTHER
+	}
 }
 
 // BindHostServices dials and binds the host callback exactly once.

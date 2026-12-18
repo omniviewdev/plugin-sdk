@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/diagnostics"
+	"github.com/omniviewdev/plugin-sdk/pkg/telemetry"
 	lifecyclepb "github.com/omniviewdev/plugin-sdk/proto/v1/lifecycle"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -66,4 +67,74 @@ func TestOlderServerReportsUnimplemented(t *testing.T) {
 	if status.Code(err) != codes.Unimplemented {
 		t.Fatalf("want Unimplemented, got %v", err)
 	}
+}
+
+func TestGetSensitiveLiteralsRoundTrip(t *testing.T) {
+	client := dial(t, func(s *grpc.Server) {
+		lifecyclepb.RegisterPluginLifecycleServer(s, &Server{SensitiveLiterals: func() ([]telemetry.SensitiveLiteral, bool) {
+			return []telemetry.SensitiveLiteral{
+				{Kind: telemetry.LiteralContext, Value: "prod-eu"},
+				{Kind: telemetry.LiteralServer, Value: "10.0.0.1"},
+				{Kind: telemetry.LiteralNamespace, Value: "payments"},
+				{Kind: telemetry.LiteralOther, Value: "x"},
+			}, true
+		}})
+	})
+	resp, err := client.GetSensitiveLiterals(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []lifecyclepb.SensitiveLiteralKind{
+		lifecyclepb.SensitiveLiteralKind_SENSITIVE_LITERAL_KIND_CONTEXT,
+		lifecyclepb.SensitiveLiteralKind_SENSITIVE_LITERAL_KIND_SERVER,
+		lifecyclepb.SensitiveLiteralKind_SENSITIVE_LITERAL_KIND_NAMESPACE,
+		lifecyclepb.SensitiveLiteralKind_SENSITIVE_LITERAL_KIND_OTHER,
+	}
+	values := []string{"prod-eu", "10.0.0.1", "payments", "x"}
+	if !resp.GetTruncated() || len(resp.GetLiterals()) != 4 {
+		t.Fatalf("%+v", resp)
+	}
+	for i, lit := range resp.GetLiterals() {
+		if lit.GetKind() != want[i] || lit.GetValue() != values[i] {
+			t.Fatalf("%d: %+v", i, lit)
+		}
+	}
+}
+
+func TestGetSensitiveLiteralsWithoutProviderIsEmpty(t *testing.T) {
+	client := dial(t, func(s *grpc.Server) { lifecyclepb.RegisterPluginLifecycleServer(s, &Server{}) })
+	resp, err := client.GetSensitiveLiterals(context.Background())
+	if err != nil || len(resp.GetLiterals()) != 0 || resp.GetTruncated() {
+		t.Fatalf("%+v %v", resp, err)
+	}
+}
+
+// legacyLifecycle models a plugin built before the RPC existed.
+type legacyLifecycle struct {
+	lifecyclepb.UnimplementedPluginLifecycleServer
+}
+
+func TestGetSensitiveLiteralsUnimplementedIsEmpty(t *testing.T) {
+	client := dial(t, func(s *grpc.Server) { lifecyclepb.RegisterPluginLifecycleServer(s, legacyLifecycle{}) })
+	resp, err := client.GetSensitiveLiterals(context.Background())
+	if err != nil || resp == nil || len(resp.GetLiterals()) != 0 {
+		t.Fatalf("%+v %v", resp, err)
+	}
+}
+
+func TestGetSensitiveLiteralsPropagatesOtherErrors(t *testing.T) {
+	client := dial(t, func(s *grpc.Server) { lifecyclepb.RegisterPluginLifecycleServer(s, failingLifecycle{}) })
+	if _, err := client.GetSensitiveLiterals(context.Background()); status.Code(err) != codes.Unavailable {
+		t.Fatalf("%v", err)
+	}
+}
+
+type failingLifecycle struct {
+	lifecyclepb.UnimplementedPluginLifecycleServer
+}
+
+func (failingLifecycle) GetSensitiveLiterals(
+	context.Context, *lifecyclepb.GetSensitiveLiteralsRequest,
+) (*lifecyclepb.GetSensitiveLiteralsResponse, error) {
+	return nil, status.Error(codes.Unavailable, "down")
 }
