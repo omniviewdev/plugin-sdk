@@ -60,6 +60,9 @@ type PluginMeta struct {
 	// StateIsolation is inspectable before launch; only a trusted builder's
 	// attestation may authorize isolated startup, never self-asserted YAML.
 	StateIsolation *StateIsolationProvenance `json:"state_isolation,omitempty" yaml:"state_isolation,omitempty"`
+	// Telemetry declares the backend's registry fragment and what the plugin's
+	// pages may record. The host drops page telemetry it does not declare.
+	Telemetry *TelemetrySpec `json:"telemetry,omitempty" yaml:"telemetry,omitempty"`
 }
 
 // VisualsSpec lists the declarative visual packs a plugin ships. Each entry is
@@ -75,6 +78,9 @@ type ThemesSpec = theme.ThemesSpec
 type PluginRole = theme.PluginRole
 
 func (m *PluginMeta) validateDataDeclarations() error {
+	if err := m.Telemetry.validate(m.ID, m.Capabilities); err != nil {
+		return err
+	}
 	hasThemes := slices.Contains(m.Capabilities, theme.Capability)
 	if err := theme.ValidateDeclarations(m.ID, hasThemes, m.Themes, m.Roles); err != nil {
 		return err
@@ -254,6 +260,7 @@ func (m *PluginMeta) UnmarshalYAML(node *yaml.Node) error {
 	next.Requires = copyYAMLMapping(m.Requires)
 	next.Visuals = copyYAMLMapping(m.Visuals)
 	next.StateIsolation = copyYAMLMapping(m.StateIsolation)
+	next.Telemetry = copyYAMLMapping(m.Telemetry)
 	if err := node.Decode(&next); err != nil {
 		return err
 	}
@@ -270,6 +277,7 @@ func (m *PluginMeta) UnmarshalJSON(data []byte) error {
 	type plain PluginMeta
 	next := plain(*m)
 	next.Capabilities = nil
+	next.Telemetry = copyYAMLMapping(m.Telemetry)
 	wire := struct {
 		*plain
 		Theme  json.RawMessage              `json:"theme"`

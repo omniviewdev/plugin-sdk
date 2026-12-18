@@ -67,7 +67,7 @@ func validateConnectionLists(operations, patterns []string) error {
 	return nil
 }
 
-// Validate checks data packs, themes, plugin roles, and connection declarations.
+// Validate checks data packs, themes, plugin roles, telemetry, and connection declarations.
 func (m PluginMeta) Validate() error {
 	if err := m.validateDataDeclarations(); err != nil {
 		return err
