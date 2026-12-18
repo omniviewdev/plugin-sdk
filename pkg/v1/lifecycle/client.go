@@ -11,6 +11,8 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostconnections"
 	activitypb "github.com/omniviewdev/plugin-sdk/proto/v1/activity"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"google.golang.org/protobuf/types/known/emptypb"
 
@@ -68,6 +70,23 @@ func (c *Client) GetDiagnostics(ctx context.Context, maxSchemaVersion uint32) (*
 		return nil, errors.New("lifecycle client not initialized")
 	}
 	return c.client.GetDiagnostics(ctx, &lifecyclepb.GetDiagnosticsRequest{MaxSchemaVersion: maxSchemaVersion})
+}
+
+// GetSensitiveLiterals pulls the literals the plugin has seen this session.
+// A plugin without the RPC answers codes.Unimplemented; that returns an empty
+// response and no error. Callers must never log the values.
+func (c *Client) GetSensitiveLiterals(ctx context.Context) (*lifecyclepb.GetSensitiveLiteralsResponse, error) {
+	if c == nil || c.client == nil {
+		return nil, errors.New("lifecycle client not initialized")
+	}
+	response, err := c.client.GetSensitiveLiterals(ctx, &lifecyclepb.GetSensitiveLiteralsRequest{})
+	if status.Code(err) == codes.Unimplemented {
+		return &lifecyclepb.GetSensitiveLiteralsResponse{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return response, nil
 }
 
 // BindHostServices negotiates the callback service for this plugin process.

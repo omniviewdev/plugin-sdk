@@ -20,13 +20,14 @@ import (
 const _ = grpc.SupportPackageIsVersion7
 
 const (
-	PluginLifecycle_GetInfo_FullMethodName            = "/omniview.sdk.lifecycle.v1.PluginLifecycle/GetInfo"
-	PluginLifecycle_GetCapabilities_FullMethodName    = "/omniview.sdk.lifecycle.v1.PluginLifecycle/GetCapabilities"
-	PluginLifecycle_HealthCheck_FullMethodName        = "/omniview.sdk.lifecycle.v1.PluginLifecycle/HealthCheck"
-	PluginLifecycle_GetProfilingStatus_FullMethodName = "/omniview.sdk.lifecycle.v1.PluginLifecycle/GetProfilingStatus"
-	PluginLifecycle_GetDiagnostics_FullMethodName     = "/omniview.sdk.lifecycle.v1.PluginLifecycle/GetDiagnostics"
-	PluginLifecycle_BindHostServices_FullMethodName   = "/omniview.sdk.lifecycle.v1.PluginLifecycle/BindHostServices"
-	PluginLifecycle_SetTelemetryConfig_FullMethodName = "/omniview.sdk.lifecycle.v1.PluginLifecycle/SetTelemetryConfig"
+	PluginLifecycle_GetInfo_FullMethodName              = "/omniview.sdk.lifecycle.v1.PluginLifecycle/GetInfo"
+	PluginLifecycle_GetCapabilities_FullMethodName      = "/omniview.sdk.lifecycle.v1.PluginLifecycle/GetCapabilities"
+	PluginLifecycle_HealthCheck_FullMethodName          = "/omniview.sdk.lifecycle.v1.PluginLifecycle/HealthCheck"
+	PluginLifecycle_GetProfilingStatus_FullMethodName   = "/omniview.sdk.lifecycle.v1.PluginLifecycle/GetProfilingStatus"
+	PluginLifecycle_GetDiagnostics_FullMethodName       = "/omniview.sdk.lifecycle.v1.PluginLifecycle/GetDiagnostics"
+	PluginLifecycle_BindHostServices_FullMethodName     = "/omniview.sdk.lifecycle.v1.PluginLifecycle/BindHostServices"
+	PluginLifecycle_SetTelemetryConfig_FullMethodName   = "/omniview.sdk.lifecycle.v1.PluginLifecycle/SetTelemetryConfig"
+	PluginLifecycle_GetSensitiveLiterals_FullMethodName = "/omniview.sdk.lifecycle.v1.PluginLifecycle/GetSensitiveLiterals"
 )
 
 // PluginLifecycleClient is the client API for PluginLifecycle service.
@@ -52,6 +53,11 @@ type PluginLifecycleClient interface {
 	// change. A config whose generation is not newer than the applied one is
 	// ignored. Older plugins return codes.Unimplemented and run in legacy mode.
 	SetTelemetryConfig(ctx context.Context, in *TelemetryConfig, opts ...grpc.CallOption) (*TelemetryConfigAck, error)
+	// GetSensitiveLiterals returns literals the plugin has seen this session
+	// (context names, server hosts, namespaces) so the host can redact them from
+	// crash and issue reports. The list is bounded and never logged. Older
+	// plugins return codes.Unimplemented; hosts treat that as an empty list.
+	GetSensitiveLiterals(ctx context.Context, in *GetSensitiveLiteralsRequest, opts ...grpc.CallOption) (*GetSensitiveLiteralsResponse, error)
 }
 
 type pluginLifecycleClient struct {
@@ -125,6 +131,15 @@ func (c *pluginLifecycleClient) SetTelemetryConfig(ctx context.Context, in *Tele
 	return out, nil
 }
 
+func (c *pluginLifecycleClient) GetSensitiveLiterals(ctx context.Context, in *GetSensitiveLiteralsRequest, opts ...grpc.CallOption) (*GetSensitiveLiteralsResponse, error) {
+	out := new(GetSensitiveLiteralsResponse)
+	err := c.cc.Invoke(ctx, PluginLifecycle_GetSensitiveLiterals_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // PluginLifecycleServer is the server API for PluginLifecycle service.
 // All implementations should embed UnimplementedPluginLifecycleServer
 // for forward compatibility
@@ -148,6 +163,11 @@ type PluginLifecycleServer interface {
 	// change. A config whose generation is not newer than the applied one is
 	// ignored. Older plugins return codes.Unimplemented and run in legacy mode.
 	SetTelemetryConfig(context.Context, *TelemetryConfig) (*TelemetryConfigAck, error)
+	// GetSensitiveLiterals returns literals the plugin has seen this session
+	// (context names, server hosts, namespaces) so the host can redact them from
+	// crash and issue reports. The list is bounded and never logged. Older
+	// plugins return codes.Unimplemented; hosts treat that as an empty list.
+	GetSensitiveLiterals(context.Context, *GetSensitiveLiteralsRequest) (*GetSensitiveLiteralsResponse, error)
 }
 
 // UnimplementedPluginLifecycleServer should be embedded to have forward compatible implementations.
@@ -174,6 +194,9 @@ func (UnimplementedPluginLifecycleServer) BindHostServices(context.Context, *Bin
 }
 func (UnimplementedPluginLifecycleServer) SetTelemetryConfig(context.Context, *TelemetryConfig) (*TelemetryConfigAck, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method SetTelemetryConfig not implemented")
+}
+func (UnimplementedPluginLifecycleServer) GetSensitiveLiterals(context.Context, *GetSensitiveLiteralsRequest) (*GetSensitiveLiteralsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetSensitiveLiterals not implemented")
 }
 
 // UnsafePluginLifecycleServer may be embedded to opt out of forward compatibility for this service.
@@ -313,6 +336,24 @@ func _PluginLifecycle_SetTelemetryConfig_Handler(srv interface{}, ctx context.Co
 	return interceptor(ctx, in, info, handler)
 }
 
+func _PluginLifecycle_GetSensitiveLiterals_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetSensitiveLiteralsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PluginLifecycleServer).GetSensitiveLiterals(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PluginLifecycle_GetSensitiveLiterals_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PluginLifecycleServer).GetSensitiveLiterals(ctx, req.(*GetSensitiveLiteralsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // PluginLifecycle_ServiceDesc is the grpc.ServiceDesc for PluginLifecycle service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -347,6 +388,10 @@ var PluginLifecycle_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SetTelemetryConfig",
 			Handler:    _PluginLifecycle_SetTelemetryConfig_Handler,
+		},
+		{
+			MethodName: "GetSensitiveLiterals",
+			Handler:    _PluginLifecycle_GetSensitiveLiterals_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

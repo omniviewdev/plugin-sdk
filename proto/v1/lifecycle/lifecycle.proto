@@ -34,6 +34,34 @@ service PluginLifecycle {
   // change. A config whose generation is not newer than the applied one is
   // ignored. Older plugins return codes.Unimplemented and run in legacy mode.
   rpc SetTelemetryConfig(TelemetryConfig) returns (TelemetryConfigAck);
+
+  // GetSensitiveLiterals returns literals the plugin has seen this session
+  // (context names, server hosts, namespaces) so the host can redact them from
+  // crash and issue reports. The list is bounded and never logged. Older
+  // plugins return codes.Unimplemented; hosts treat that as an empty list.
+  rpc GetSensitiveLiterals(GetSensitiveLiteralsRequest) returns (GetSensitiveLiteralsResponse);
+}
+
+message GetSensitiveLiteralsRequest {}
+
+message GetSensitiveLiteralsResponse {
+  // At most 512 entries of at most 256 bytes each, without duplicates.
+  repeated SensitiveLiteral literals = 1;
+  // True when the plugin dropped literals because of the bounds.
+  bool truncated = 2;
+}
+
+message SensitiveLiteral {
+  SensitiveLiteralKind kind = 1;
+  string value = 2;
+}
+
+enum SensitiveLiteralKind {
+  SENSITIVE_LITERAL_KIND_UNSPECIFIED = 0;
+  SENSITIVE_LITERAL_KIND_CONTEXT = 1;
+  SENSITIVE_LITERAL_KIND_SERVER = 2;
+  SENSITIVE_LITERAL_KIND_NAMESPACE = 3;
+  SENSITIVE_LITERAL_KIND_OTHER = 4;
 }
 
 message GetInfoResponse {
