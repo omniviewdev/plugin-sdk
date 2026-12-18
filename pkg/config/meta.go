@@ -60,6 +60,9 @@ type PluginMeta struct {
 	// StateIsolation is inspectable before launch; only a trusted builder's
 	// attestation may authorize isolated startup, never self-asserted YAML.
 	StateIsolation *StateIsolationProvenance `json:"state_isolation,omitempty" yaml:"state_isolation,omitempty"`
+	// Telemetry declares the backend's registry fragment and what the plugin's
+	// pages may record. The host drops page telemetry it does not declare.
+	Telemetry *TelemetrySpec `json:"telemetry,omitempty" yaml:"telemetry,omitempty"`
 }
 
 // VisualsSpec lists the declarative visual packs a plugin ships. Each entry is
@@ -75,6 +78,9 @@ type ThemesSpec = theme.ThemesSpec
 type PluginRole = theme.PluginRole
 
 func (m *PluginMeta) validateDataDeclarations() error {
+	if err := m.Telemetry.validate(m.ID, m.Capabilities); err != nil {
+		return err
+	}
 	hasThemes := slices.Contains(m.Capabilities, theme.Capability)
 	if err := theme.ValidateDeclarations(m.ID, hasThemes, m.Themes, m.Roles); err != nil {
 		return err
@@ -254,6 +260,7 @@ func (m *PluginMeta) UnmarshalYAML(node *yaml.Node) error {
 	next.Requires = copyYAMLMapping(m.Requires)
 	next.Visuals = copyYAMLMapping(m.Visuals)
 	next.StateIsolation = copyYAMLMapping(m.StateIsolation)
+	next.Telemetry = copyYAMLMapping(m.Telemetry)
 	if err := node.Decode(&next); err != nil {
 		return err
 	}
@@ -264,18 +271,20 @@ func (m *PluginMeta) UnmarshalYAML(node *yaml.Node) error {
 // UnmarshalJSON checks the shape of data declarations and rejects retired branding.
 // Use Validate to check declarations against the plugin ID and capabilities.
 func (m *PluginMeta) UnmarshalJSON(data []byte) error {
-	if string(data) == "null" {
+	if string(data) == jsonNull {
 		return errors.New("plugin manifest must be an object")
 	}
 	type plain PluginMeta
 	next := plain(*m)
 	next.Capabilities = nil
+	next.Telemetry = copyYAMLMapping(m.Telemetry)
 	wire := struct {
 		*plain
-		Theme  json.RawMessage              `json:"theme"`
-		Checks checksJSONField              `json:"checks,case:strict"`
-		Themes themeJSONField[*ThemesSpec]  `json:"themes"`
-		Roles  themeJSONField[[]PluginRole] `json:"roles"`
+		Theme     json.RawMessage              `json:"theme"`
+		Checks    checksJSONField              `json:"checks,case:strict"`
+		Telemetry telemetryJSONField           `json:"telemetry,case:strict"`
+		Themes    themeJSONField[*ThemesSpec]  `json:"themes"`
+		Roles     themeJSONField[[]PluginRole] `json:"roles"`
 	}{plain: &next}
 	if err := json.Unmarshal(data, &wire); err != nil {
 		return err
@@ -284,6 +293,9 @@ func (m *PluginMeta) UnmarshalJSON(data []byte) error {
 		return errors.New(retiredThemeBranding)
 	}
 	next.Checks, next.Themes, next.Roles = wire.Checks.value, wire.Themes.value, wire.Roles.value
+	if wire.Telemetry.seen {
+		next.Telemetry = wire.Telemetry.value
+	}
 	*m = PluginMeta(next)
 	return nil
 }
@@ -293,7 +305,7 @@ type themeJSONField[T any] struct {
 }
 
 func (f *themeJSONField[T]) UnmarshalJSON(data []byte) error {
-	if string(data) == "null" {
+	if string(data) == jsonNull {
 		return errors.New("theme declarations must not be null")
 	}
 	return strictJSON.Unmarshal(data, &f.value, strictJSON.RejectUnknownMembers(true))

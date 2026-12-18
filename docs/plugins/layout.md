@@ -47,6 +47,28 @@ Other keys name the plugin on the Plugins page and in listings: `icon`, `icon_ur
 - A web address names no icon: the host loads nothing a manifest points at off the machine.
 - A linked plugin is read from its source tree, so the file only has to exist there. Ship it at the same path in the package you publish.
 
+### Telemetry
+
+`telemetry` declares what the plugin records. The host drops anything from a plugin page that the block does not declare.
+
+```yaml
+telemetry:
+  registry: telemetry/registry.yaml        # the backend's registry fragment, relative to the plugin root
+  ui:
+    spans:   [{name: logs.search, attributes: [{key: plugin.result_bucket, type: enum, values: ["0", "1", "2-10", "11+"]}]}]
+    metrics: [{name: logs.render, instrument: histogram, unit: ms}]
+    events:  [{name: watch.reset}]
+```
+
+- `registry` needs a backend capability. It is a `.yaml` or `.yml` path inside the package, with no `..`, leading `/` or `\`.
+- `ui` needs the `ui` capability and a plugin `id` of lower-case letters, digits, `_` and `-` (no dot).
+- `ui` names are relative. The host records them as `plugin.<id>.<name>` and takes the id from its loader, not from the page. A name is 1 to 6 dotted segments of `[a-z0-9_]`, starts with a letter, is at most 64 bytes, and does not start with `plugin.` or `omniview.`. Names are unique within spans, within metrics and within events.
+- An attribute `key` starts with `plugin.`, followed by a name of the same grammar. Its `type` is `enum` (1 to 32 `values` of `[a-z0-9_.+-]`, starting with a letter or digit), `int` (with `min` and `max`, within ±(2^53-1)) or `bool`. There is no free string type.
+- A metric's `instrument` is `counter` or `histogram`. `unit` is `1` (the default), `%`, `ms`, `s`, `By` or a `{annotation}` such as `{line}`. A histogram may give up to 20 increasing `bounds`; without them the host picks its own.
+- At most 64 spans, 64 metrics and 64 events, each with at most 16 attributes. An unknown key anywhere in the block is an error, so a misspelled `attributes` does not silently drop a declaration.
+
+`PluginMeta.Load`, `PluginMeta.Validate` and JSON decoding reject a manifest whose block breaks a rule, has the wrong shape, has an unknown key or is repeated. Every such error wraps `config.ErrInvalidTelemetry`, so a host can drop the block and still load the plugin.
+
 ## What the host reserves
 
 An installed plugin lives in `<state root>/plugins/<id>/`, and the host owns three things in it:
