@@ -30,6 +30,9 @@ const (
 // inherited stderr can hold the pipe open.
 const monitorDrainGrace = 2 * time.Second
 
+// monitorGCPercent is the GC target of the monitor process.
+const monitorGCPercent = 20
+
 // MaxCrashBytes caps how much crash text a monitor stores (the rest is read
 // and discarded so the dying parent never blocks on a full pipe).
 const MaxCrashBytes = 4 << 20
@@ -45,6 +48,11 @@ func RunMonitorIfRequested() {
 	// Ctrl-C in a terminal signals the whole process group; the monitor must
 	// outlive the parent to record its crash.
 	signal.Ignore(os.Interrupt)
+	// A large host binary runs every package init before main, leaving heap
+	// garbage. Collect it more eagerly and return it to the OS so the idle
+	// monitor stays small.
+	debug.SetGCPercent(monitorGCPercent)
+	debug.FreeOSMemory()
 	var err error
 	if os.Getenv(EnvMonitorTee) == "1" {
 		var tee io.Reader
