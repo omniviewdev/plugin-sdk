@@ -149,6 +149,7 @@ type session struct {
 	id      string
 	meta    Meta
 	crash   string // path, "" if missing
+	stderr  string // path of the stderr tail, "" if missing
 	size    int64
 	marker  bool
 	pid     int
@@ -236,6 +237,9 @@ func (s *session) add(ext, full string, info os.FileInfo) bool {
 		}
 	case extCrash:
 		s.crash, s.size, s.endTime = full, info.Size(), info.ModTime()
+		s.bytes += info.Size()
+	case extStderr:
+		s.stderr = full
 		s.bytes += info.Size()
 	case extMarker:
 		s.marker = true
@@ -335,7 +339,7 @@ func Remove(dir, sessionID string) error {
 // other failure is returned after all files have been tried.
 func removeSession(dir, id string) error {
 	var errs []error
-	for _, ext := range []string{extCrash, extMeta, extMarker} {
+	for _, ext := range []string{extCrash, extStderr, extMeta, extMarker} {
 		if err := os.Remove(filepath.Join(dir, id+ext)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			errs = append(errs, err)
 		}
@@ -423,7 +427,27 @@ func buildReport(s *session, o *CollectOptions) (*Report, error) {
 	var cut bool
 	r.RawScrubbed, cut = o.Scrubber.ScrubTruncated(text)
 	r.Truncated = r.Truncated || cut
+	if s.stderr != "" {
+		r.AttachStderrTail(readTail(s.stderr, StderrTailBytes), o.Scrubber)
+	}
 	return r, nil
+}
+
+// readTail returns at most the last limit bytes of the file at path ("" on error).
+func readTail(path string, limit int64) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return ""
+	}
+	off := max(fi.Size()-limit, 0)
+	buf := make([]byte, fi.Size()-off)
+	n, _ := f.ReadAt(buf, off)
+	return string(buf[:n])
 }
 
 // scrubFiles returns g with its frames' file base names scrubbed (a base name
