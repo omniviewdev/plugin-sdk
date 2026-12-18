@@ -5,11 +5,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"net"
+	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
+	"time"
 
-	otelpyroscope "github.com/grafana/otel-profiling-go"
 	"github.com/grafana/pyroscope-go"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -32,7 +36,16 @@ type Config struct {
 	PluginID          string
 	Profiling         bool
 	PyroscopeEndpoint string
+	// Protocol is the telemetry protocol version the host announced in
+	// OMNIVIEW_TELEMETRY_PROTOCOL. Zero means the host announced none or an
+	// unparsable value, which is a legacy host.
+	Protocol int
 }
+
+// MinEgressProtocol is the lowest OMNIVIEW_TELEMETRY_PROTOCOL value at which
+// the host receiver accepts gzip OTLP and pyroscope pushes on /ingest. Below
+// it the SDK sends plain OTLP and starts no profiler.
+const MinEgressProtocol = 2
 
 // Provider holds the initialised telemetry subsystems for a plugin process.
 type Provider struct {
@@ -47,7 +60,12 @@ type Provider struct {
 func configFromEnv() Config {
 	enabled, _ := strconv.ParseBool(os.Getenv("OMNIVIEW_TELEMETRY_ENABLED"))
 	profiling, _ := strconv.ParseBool(os.Getenv("OMNIVIEW_TELEMETRY_PROFILING"))
+	protocol, err := strconv.Atoi(strings.TrimSpace(os.Getenv("OMNIVIEW_TELEMETRY_PROTOCOL")))
+	if err != nil {
+		protocol = 0
+	}
 	return Config{
+		Protocol:          protocol,
 		Enabled:           enabled,
 		OTLPEndpoint:      os.Getenv("OMNIVIEW_TELEMETRY_OTLP_ENDPOINT"),
 		AuthHeader:        os.Getenv("OMNIVIEW_TELEMETRY_AUTH_HEADER"),
@@ -102,20 +120,14 @@ func InitFromEnvWith(state *live.State) (*Provider, error) {
 		return nil, err
 	}
 
-	opts := []otlptracehttp.Option{
-		otlptracehttp.WithEndpointURL(cfg.OTLPEndpoint),
-	}
-	if cfg.AuthHeader != "" && cfg.AuthValue != "" {
-		opts = append(opts, otlptracehttp.WithHeaders(map[string]string{cfg.AuthHeader: cfg.AuthValue}))
-	}
-	exp, err := otlptracehttp.New(context.Background(), opts...)
+	exp, err := otlptracehttp.New(context.Background(), traceExporterOptions(cfg)...)
 	if err != nil {
 		return nil, err
 	}
 
 	tp := sdktrace.NewTracerProvider(
 		sdktrace.WithResource(res),
-		sdktrace.WithBatcher(exp),
+		sdktrace.WithBatcher(exp, batchOptions()...),
 	)
 
 	otel.SetTextMapPropagator(propagation.TraceContext{})
@@ -123,34 +135,109 @@ func InitFromEnvWith(state *live.State) (*Provider, error) {
 	gated, cancel := live.NewSwitchTracerProvider(tp, state)
 	p := &Provider{tracerProvider: tp, stopFollowing: cancel}
 
-	if cfg.Profiling && cfg.PyroscopeEndpoint != "" {
-		var tags map[string]string
-		if clientID != "" {
-			tags = map[string]string{"omniview_client_id": clientID}
+	if cfg.Profiling && cfg.Protocol >= MinEgressProtocol {
+		if profCfg, ok := profilerConfig(cfg, clientID); ok {
+			profiler, profErr := pyroscope.Start(profCfg)
+			if profErr != nil {
+				// Profiling failure is not fatal — install tracing without the
+				// profiling wrapper and surface the error for diagnostics.
+				otel.SetTracerProvider(gated)
+				return p, fmt.Errorf("pyroscope start failed (continuing without profiling): %w", profErr)
+			}
+			p.profiler = profiler
+			otel.SetTracerProvider(newSpanNameLabelProvider(gated))
+			return p, nil
 		}
-		profiler, profErr := pyroscope.Start(pyroscope.Config{
-			ApplicationName: "omniview.plugin." + cfg.PluginID,
-			ServerAddress:   cfg.PyroscopeEndpoint,
-			Tags:            tags,
-			ProfileTypes: []pyroscope.ProfileType{
-				pyroscope.ProfileCPU,
-				pyroscope.ProfileAllocSpace,
-				pyroscope.ProfileGoroutines,
-			},
-		})
-		if profErr != nil {
-			// Profiling failure is not fatal — install tracing without the
-			// profiling wrapper and surface the error for diagnostics.
-			otel.SetTracerProvider(gated)
-			return p, fmt.Errorf("pyroscope start failed (continuing without profiling): %w", profErr)
-		}
-		p.profiler = profiler
-		otel.SetTracerProvider(otelpyroscope.NewTracerProvider(gated))
-		return p, nil
 	}
 
 	otel.SetTracerProvider(gated)
 	return p, nil
+}
+
+// Batch span processor settings from plugin plan 03 §2.3.
+const (
+	batchTimeout   = 30 * time.Second
+	maxBatchSize   = 2048
+	maxQueueLength = 8192
+)
+
+func batchOptions() []sdktrace.BatchSpanProcessorOption {
+	return []sdktrace.BatchSpanProcessorOption{
+		sdktrace.WithBatchTimeout(batchTimeout),
+		sdktrace.WithMaxExportBatchSize(maxBatchSize),
+		sdktrace.WithMaxQueueSize(maxQueueLength),
+	}
+}
+
+// traceExporterOptions builds the OTLP/HTTP options for the host receiver.
+// Gzip is on only when the host announces a protocol that accepts it; an older
+// host rejects gzip bodies.
+func traceExporterOptions(cfg Config) []otlptracehttp.Option {
+	opts := []otlptracehttp.Option{
+		otlptracehttp.WithEndpointURL(cfg.OTLPEndpoint),
+	}
+	if cfg.Protocol >= MinEgressProtocol {
+		opts = append(opts, otlptracehttp.WithCompression(otlptracehttp.GzipCompression))
+	}
+	if cfg.AuthHeader != "" && cfg.AuthValue != "" {
+		opts = append(opts, otlptracehttp.WithHeaders(map[string]string{cfg.AuthHeader: cfg.AuthValue}))
+	}
+	return opts
+}
+
+// profilerConfig builds the pyroscope config that pushes to the host receiver.
+// It returns false, and logs at Debug, when the endpoint is empty or not a
+// loopback address: a plugin never profiles to a remote server.
+func profilerConfig(cfg Config, clientID string) (pyroscope.Config, bool) {
+	endpoint, ok := loopbackEndpoint(cfg.PyroscopeEndpoint)
+	if !ok {
+		slog.Debug("telemetry: profiler not started, endpoint is not a loopback address")
+		return pyroscope.Config{}, false
+	}
+	var tags map[string]string
+	if clientID != "" {
+		tags = map[string]string{"omniview_client_id": clientID}
+	}
+	var headers map[string]string
+	if cfg.AuthValue != "" {
+		headers = map[string]string{"Authorization": "Bearer " + cfg.AuthValue}
+	}
+	return pyroscope.Config{
+		ApplicationName: "omniview.plugin." + cfg.PluginID,
+		ServerAddress:   endpoint,
+		HTTPHeaders:     headers,
+		Tags:            tags,
+		DisableGCRuns:   true,
+		ProfileTypes: []pyroscope.ProfileType{
+			pyroscope.ProfileCPU,
+			pyroscope.ProfileAllocSpace,
+			pyroscope.ProfileGoroutines,
+		},
+	}, true
+}
+
+// loopbackEndpoint returns the endpoint as an http(s) URL when its host is
+// localhost or a loopback IP. A scheme-less endpoint gets http://.
+func loopbackEndpoint(raw string) (string, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", false
+	}
+	if !strings.Contains(raw, "://") {
+		raw = "http://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return "", false
+	}
+	host := u.Hostname()
+	if strings.EqualFold(host, "localhost") {
+		return raw, true
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		return raw, true
+	}
+	return "", false
 }
 
 // Shutdown gracefully stops all telemetry subsystems. Safe to call multiple times.
