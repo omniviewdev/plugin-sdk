@@ -23,9 +23,17 @@ func mergeExpHistograms[N int64 | float64](e *PolicyMetricExporter, name string,
 		p.Exemplars = exemplars(p.Exemplars)
 		i, ok := at[p.Attributes.Equivalent()]
 		if !ok {
-			// Own the slices: merging rewrites them, and the reader reuses its own.
-			p.PositiveBucket.Counts = append([]uint64(nil), p.PositiveBucket.Counts...)
-			p.NegativeBucket.Counts = append([]uint64(nil), p.NegativeBucket.Counts...)
+			// Own the slices (merging rewrites them, and the reader reuses its own),
+			// and hold a single point to the bucket limit too: a view may allow more.
+			var none metricdata.ExponentialBucket
+			scale := p.Scale
+			for scale > minExpScale &&
+				(!fits(p.PositiveBucket, p.Scale, none, p.Scale, scale) || !fits(p.NegativeBucket, p.Scale, none, p.Scale, scale)) {
+				scale--
+			}
+			p.PositiveBucket = addBuckets(p.PositiveBucket, p.Scale, none, p.Scale, scale)
+			p.NegativeBucket = addBuckets(p.NegativeBucket, p.Scale, none, p.Scale, scale)
+			p.Scale = scale
 			at[p.Attributes.Equivalent()] = len(out)
 			out = append(out, p)
 			continue
@@ -100,8 +108,12 @@ func span(b metricdata.ExponentialBucket, from, to int32) indexRange {
 // at scale to.
 func fits(a metricdata.ExponentialBucket, as int32, b metricdata.ExponentialBucket, bs, to int32) bool {
 	r := span(a, as, to).join(span(b, bs, to))
-	return !r.ok || r.hi-r.lo+1 <= maxExpBuckets
+	return !r.ok || r.width() <= maxExpBuckets
 }
+
+// width is how many buckets r covers. It is computed in 64 bits: indexes far
+// apart at a fine scale overflow an int32 difference.
+func (r indexRange) width() int64 { return int64(r.hi) - int64(r.lo) + 1 }
 
 // addBuckets moves a and b to scale to and adds them. Bucket i at scale s
 // covers bucket i>>d at scale s-d.
@@ -111,7 +123,7 @@ func addBuckets(a metricdata.ExponentialBucket, as int32, b metricdata.Exponenti
 	if !r.ok {
 		return metricdata.ExponentialBucket{}
 	}
-	out := metricdata.ExponentialBucket{Offset: r.lo, Counts: make([]uint64, r.hi-r.lo+1)}
+	out := metricdata.ExponentialBucket{Offset: r.lo, Counts: make([]uint64, r.width())}
 	add := func(src metricdata.ExponentialBucket, from int32) {
 		d := from - to
 		for i, c := range src.Counts {

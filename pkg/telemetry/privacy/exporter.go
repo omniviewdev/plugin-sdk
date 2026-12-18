@@ -348,7 +348,12 @@ func (e *policyCore) checkValue(k string, kv attribute.KeyValue) (attribute.KeyV
 		if t != attribute.STRING || !e.pol.FromDeclared(a, kv.Value.AsString()) {
 			return invalid()
 		}
-		return attribute.String(k, e.stringValue(a, kv.Value.AsString())), true
+		v := e.stringValue(a, kv.Value.AsString())
+		// Truncation or scrubbing can turn a declared span name into one that is not.
+		if !e.pol.FromDeclared(a, v) {
+			return invalid()
+		}
+		return attribute.String(k, v), true
 	}
 	return invalid()
 }

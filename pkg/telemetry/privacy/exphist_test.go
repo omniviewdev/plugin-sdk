@@ -214,3 +214,117 @@ func TestPolicyMetricExporterDropsUndeclaredExponentialAndSpanValues(t *testing.
 		t.Errorf("an undeclared span name was kept (%d attributes)", n)
 	}
 }
+
+// exportPoints sends hand-built exponential histogram points of
+// omniview.startup.phase.duration through the upload policy.
+func exportPoints(t *testing.T, regText string, points ...metricdata.ExponentialHistogramDataPoint[float64]) metricdata.Metrics {
+	t.Helper()
+	rm := &metricdata.ResourceMetrics{ScopeMetrics: []metricdata.ScopeMetrics{{Metrics: []metricdata.Metrics{{
+		Name: "omniview.startup.phase.duration", Unit: "ms",
+		Data: metricdata.ExponentialHistogram[float64]{Temporality: metricdata.CumulativeTemporality, DataPoints: points},
+	}}}}}
+	r, err := registry.Parse([]byte(regText))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sink := &metricSink{}
+	exp := privacy.NewPolicyMetricExporter(sink, privacy.ExporterOptions{
+		Policy: r.Policy(), Destination: privacy.DestUpload, Level: privacy.LevelAll,
+	})
+	if err = exp.Export(context.Background(), rm); err != nil {
+		t.Fatal(err)
+	}
+	m, ok := metricByName(sink.got[0], "omniview.startup.phase.duration")
+	if !ok {
+		t.Fatal("the histogram was dropped")
+	}
+	return m
+}
+
+func expPoint(series string, scale, offset int32, counts []uint64) metricdata.ExponentialHistogramDataPoint[float64] {
+	var n uint64
+	for _, c := range counts {
+		n += c
+	}
+	return metricdata.ExponentialHistogramDataPoint[float64]{
+		Attributes: attribute.NewSet(
+			attribute.String("omniview.span.operation", "resource.list"),
+			attribute.String("series", series),
+		),
+		Count: n, Scale: scale,
+		PositiveBucket: metricdata.ExponentialBucket{Offset: offset, Counts: counts},
+	}
+}
+
+// onlyPoint returns the one exported point and checks it holds count values
+// within the bucket limit.
+func onlyPoint(t *testing.T, m metricdata.Metrics, count uint64) metricdata.ExponentialHistogramDataPoint[float64] {
+	t.Helper()
+	h, ok := m.Data.(metricdata.ExponentialHistogram[float64])
+	if !ok || len(h.DataPoints) != 1 {
+		t.Fatalf("data = %+v", m.Data)
+	}
+	p := h.DataPoints[0]
+	if n := len(p.PositiveBucket.Counts); n > 160 {
+		t.Fatalf("point has %d buckets at scale %d", n, p.Scale)
+	}
+	var sum uint64
+	for _, c := range p.PositiveBucket.Counts {
+		sum += c
+	}
+	if sum != count || p.Count != count {
+		t.Fatalf("bucket total %d, count %d, want %d", sum, p.Count, count)
+	}
+	return p
+}
+
+func TestPolicyMetricExporterHoldsASinglePointToTheBucketLimit(t *testing.T) {
+	// A view may allow more than 160 buckets: values 1 and 2 at scale 8 take
+	// bucket indexes -1 and 255, 257 buckets apart.
+	counts := make([]uint64, 257)
+	counts[0], counts[256] = 1, 1
+	p := onlyPoint(t, exportPoints(t, expRegistry, expPoint("a", 8, -1, counts)), 2)
+	if p.Scale >= 8 {
+		t.Fatalf("scale stayed at %d", p.Scale)
+	}
+	got := map[int32]uint64{}
+	for i, c := range p.PositiveBucket.Counts {
+		if c != 0 {
+			got[p.PositiveBucket.Offset+int32(i)] = c
+		}
+	}
+	d := 8 - p.Scale
+	if got[int32(-1)>>d] != 1 || got[int32(255)>>d] != 1 {
+		t.Fatalf("scale %d buckets = %v", p.Scale, got)
+	}
+}
+
+func TestPolicyMetricExporterMergesIndexesFarApart(t *testing.T) {
+	// The smallest and largest finite values keep scale 20 as single-value
+	// series; their index range does not fit an int32 difference.
+	p := onlyPoint(t, exportPoints(t, expRegistry,
+		expPoint("a", 20, -1126170625, []uint64{1}),
+		expPoint("b", 20, 1073741823, []uint64{1}),
+	), 2)
+	if p.Scale >= 20 {
+		t.Fatalf("scale stayed at %d", p.Scale)
+	}
+}
+
+func TestPolicyCoreDropsASpanNameTruncatedOutOfTheDeclaredSet(t *testing.T) {
+	const truncating = `
+version: 1
+attributes:
+  omniview.span.operation: {type: string, values_from: spans, max_len: 3, class: technical, owner: core}
+spans:
+  resource.list: {owner: core, expires: never, attributes: []}
+metrics:
+  omniview.startup.phase.duration:
+    {instrument: histogram, unit: ms, aggregation: exponential, owner: core, expires: never,
+     attributes: [omniview.span.operation]}
+`
+	p := onlyPoint(t, exportPoints(t, truncating, expPoint("a", 0, 1, []uint64{1})), 1)
+	if v, has := p.Attributes.Value("omniview.span.operation"); has {
+		t.Fatalf("truncated span name %q was kept", v.AsString())
+	}
+}
