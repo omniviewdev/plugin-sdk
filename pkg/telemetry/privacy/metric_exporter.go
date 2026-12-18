@@ -23,8 +23,9 @@ import (
 //   - points that become equal once attributes are removed are merged (sums
 //     added, histogram buckets added, the latest gauge kept), so the wrapped
 //     exporter never sees two series with one identity;
-//   - exponential histograms and summaries, which the registry cannot declare,
-//     are dropped;
+//   - exponential histograms are kept only for metrics the registry declares
+//     with aggregation: exponential; points are merged at the coarser of
+//     their scales. Other exponential histograms and summaries are dropped;
 //   - exemplars keep their trace and span ids but lose their attributes;
 //   - the resource and the scope are filtered as for spans;
 //   - on upload only level all exports; locally nothing is kept at off.
@@ -178,6 +179,10 @@ func concatData(a, b metricdata.Aggregation) (metricdata.Aggregation, bool) {
 		return concatHistogram(x, b)
 	case metricdata.Histogram[float64]:
 		return concatHistogram(x, b)
+	case metricdata.ExponentialHistogram[int64]:
+		return concatExpHistogram(x, b)
+	case metricdata.ExponentialHistogram[float64]:
+		return concatExpHistogram(x, b)
 	}
 	return nil, false
 }
@@ -216,6 +221,17 @@ func concatHistogram[N int64 | float64](
 	return a, true
 }
 
+func concatExpHistogram[N int64 | float64](
+	a metricdata.ExponentialHistogram[N], b metricdata.Aggregation,
+) (metricdata.Aggregation, bool) {
+	y, ok := b.(metricdata.ExponentialHistogram[N])
+	if !ok || y.Temporality != a.Temporality {
+		return nil, false
+	}
+	a.DataPoints = joined(a.DataPoints, y.DataPoints)
+	return a, true
+}
+
 func (e *PolicyMetricExporter) filterData(name string, data metricdata.Aggregation) (metricdata.Aggregation, bool) {
 	switch d := data.(type) {
 	case metricdata.Sum[int64]:
@@ -235,6 +251,18 @@ func (e *PolicyMetricExporter) filterData(name string, data metricdata.Aggregati
 		return d, true
 	case metricdata.Histogram[float64]:
 		d.DataPoints = mergeHistograms(e, name, d.DataPoints)
+		return d, true
+	case metricdata.ExponentialHistogram[int64]:
+		if !e.pol.Exponential(name) {
+			return nil, false
+		}
+		d.DataPoints = mergeExpHistograms(e, name, d.DataPoints)
+		return d, true
+	case metricdata.ExponentialHistogram[float64]:
+		if !e.pol.Exponential(name) {
+			return nil, false
+		}
+		d.DataPoints = mergeExpHistograms(e, name, d.DataPoints)
 		return d, true
 	}
 	return nil, false

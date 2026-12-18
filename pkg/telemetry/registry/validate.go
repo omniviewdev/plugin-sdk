@@ -149,9 +149,12 @@ func (v *validator) warnf(path, f string, a ...any) {
 //   - every attribute referenced by a span, metric, event or the resource list
 //     is declared, and none is listed twice.
 //   - metrics: instrument counter|updown_counter|histogram|gauge, a UCUM-ish
-//     unit, buckets only on histograms and strictly ascending, and no
-//     pseudonymous attributes (contract principle 5). Unbounded string
-//     attributes that are not local on a metric are a warning.
+//     unit, buckets only on histograms and strictly ascending, aggregation
+//     explicit|exponential (exponential only on histograms, without buckets),
+//     and no pseudonymous attributes (contract principle 5). Unbounded string
+//     attributes that are not local on a metric are a warning; values_from
+//     bounds a string attribute.
+//   - attributes: values_from is spans, and only on string attributes.
 //   - spans: sampling head|always_keep_errors|always; sources host|plugin|frontend.
 //   - events: level debug|info|warn|error|fatal.
 //   - forbidden keys are not declared as attributes.
@@ -232,7 +235,7 @@ func (v *validator) refs(path string, refs []string, metric bool) {
 		if a.Class == ClassPseudonymous {
 			v.errf(p, "metric attribute %q is pseudonymous; metrics never carry install or session IDs", k)
 		}
-		if a.Type == TypeString && a.Class != ClassLocal {
+		if a.Type == TypeString && a.Class != ClassLocal && !a.Bounded() {
 			v.warnf(p, "metric attribute %q is an unbounded string; prefer an enum or bucket", k)
 		}
 	}
@@ -257,6 +260,15 @@ func (v *validator) attribute(name string, a *Attribute) {
 		v.enumValues(path, a.Values)
 	} else if len(a.Values) > 0 {
 		v.errf(path, "values are only allowed on enum attributes")
+	}
+	switch a.ValuesFrom {
+	case "":
+	case ValuesFromSpans:
+		if a.Type != TypeString {
+			v.errf(path, "values_from is only allowed on string attributes")
+		}
+	default:
+		v.errf(path, "values_from %q must be spans", a.ValuesFrom)
 	}
 	if a.Ident != "" && !identRE.MatchString(a.Ident) {
 		v.errf(path, "ident %q must be an exported identifier ([A-Z][A-Za-z0-9]*)", a.Ident)
@@ -333,8 +345,21 @@ func (v *validator) metric(name string, m *Metric) {
 				"buckets must be strictly ascending (%v after %v)", m.Buckets[i], m.Buckets[i-1])
 		}
 	}
-	if m.Instrument == InstrumentHistogram && len(m.Buckets) == 0 {
-		v.warnf(path, "histogram has no explicit buckets; SDK defaults are rarely right")
+	switch m.Aggregation {
+	case "", AggregationExplicit:
+		if m.Instrument == InstrumentHistogram && len(m.Buckets) == 0 {
+			v.warnf(path, "histogram has no explicit buckets; SDK defaults are rarely right "+
+				"(list buckets, or set aggregation: exponential)")
+		}
+	case AggregationExponential:
+		if m.Instrument != InstrumentHistogram {
+			v.errf(path, "aggregation exponential is only allowed on histograms")
+		}
+		if len(m.Buckets) > 0 {
+			v.errf(path, "an exponential histogram has no buckets")
+		}
+	default:
+		v.errf(path, "aggregation %q must be explicit|exponential", m.Aggregation)
 	}
 	v.refs(path+".attributes", m.Attributes, true)
 }

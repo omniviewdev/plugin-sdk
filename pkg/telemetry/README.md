@@ -42,6 +42,12 @@ keys map to the same identifier, as `error.class` and the legacy `error_class` d
 an `ident:` in the registry (for example `ident: ErrorClassLegacy`); generation fails on a collision
 otherwise.
 
+Histograms list `buckets:`, or declare `aggregation: exponential` (contract v2 latency
+histograms) and list none; the Go output names those in `ExponentialMetrics` so a meter provider
+can give them an exponential view, and the policy metric exporter keeps exponential points only for
+them. A string attribute whose values are span names declares `values_from: spans`: it counts as
+bounded on metrics, and exporters drop a value that is not a declared span.
+
 Exit codes: 0 on success; 1 on a validation error, a warning under `-strict`, an expired entry under
 `-fail-expired`, or drift under `-check`; 2 on a usage or I/O error.
 
