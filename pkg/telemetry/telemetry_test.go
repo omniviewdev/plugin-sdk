@@ -119,6 +119,7 @@ func TestClientIDReachesTraceAndProfileCollectors(t *testing.T) {
 	t.Setenv("OMNIVIEW_TELEMETRY_PROFILING", "true")
 	t.Setenv("OMNIVIEW_TELEMETRY_PYROSCOPE_ENDPOINT", server.URL)
 	t.Setenv("PYROSCOPE_ADHOC_SERVER_ADDRESS", server.URL)
+	t.Setenv("OMNIVIEW_TELEMETRY_PROTOCOL", "2")
 	t.Setenv("OMNIVIEW_PLUGIN_ID", "kubernetes")
 	previousProvider, previousPropagator := otel.GetTracerProvider(), otel.GetTextMapPropagator()
 	defer otel.SetTracerProvider(previousProvider)
@@ -165,7 +166,7 @@ func TestTraceExporterSendsGzipWithAuthHeader(t *testing.T) {
 	}))
 	defer server.Close()
 	exp, err := otlptracehttp.New(t.Context(), traceExporterOptions(Config{
-		OTLPEndpoint: server.URL + "/v1/traces", AuthHeader: "Authorization", AuthValue: "tok",
+		Protocol: MinEgressProtocol, OTLPEndpoint: server.URL + "/v1/traces", AuthHeader: "Authorization", AuthValue: "tok",
 	})...)
 	require.NoError(t, err)
 	tp := sdktrace.NewTracerProvider(sdktrace.WithBatcher(exp, batchOptions()...))
@@ -222,4 +223,55 @@ func TestProfilingLabelsLimitedToSpanName(t *testing.T) {
 		pprof.ForLabels(c, func(k, v string) bool { labels[k] = v; return true })
 		assert.Equal(t, map[string]string{"span_name": "root-op"}, labels)
 	}
+}
+
+func TestProtocolFromEnv(t *testing.T) {
+	for env, want := range map[string]int{"": 0, "1": 1, "2": 2, "3": 3, "abc": 0, "2.5": 0} {
+		t.Setenv("OMNIVIEW_TELEMETRY_PROTOCOL", env)
+		assert.Equal(t, want, configFromEnv().Protocol, env)
+	}
+}
+
+func TestLegacyHostGetsPlainOTLPAndNoProfiler(t *testing.T) {
+	encodings := make(chan string, 4)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/traces" {
+			select {
+			case encodings <- r.Header.Get("Content-Encoding"):
+			default:
+			}
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+	for _, protocol := range []string{"", "1", "garbage"} {
+		t.Run("protocol="+protocol, func(t *testing.T) {
+			t.Setenv("OMNIVIEW_TELEMETRY_ENABLED", "true")
+			t.Setenv("OMNIVIEW_TELEMETRY_PROTOCOL", protocol)
+			t.Setenv("OMNIVIEW_TELEMETRY_OTLP_ENDPOINT", server.URL+"/v1/traces")
+			t.Setenv("OMNIVIEW_TELEMETRY_PROFILING", "true")
+			t.Setenv("OMNIVIEW_TELEMETRY_PYROSCOPE_ENDPOINT", server.URL)
+			t.Setenv("OMNIVIEW_PLUGIN_ID", "kubernetes")
+			previousProvider, previousPropagator := otel.GetTracerProvider(), otel.GetTextMapPropagator()
+			defer otel.SetTracerProvider(previousProvider)
+			defer otel.SetTextMapPropagator(previousPropagator)
+			provider, err := InitFromEnv()
+			require.NoError(t, err)
+			assert.Nil(t, provider.profiler)
+			_, span := otel.Tracer("test").Start(t.Context(), "operation")
+			span.End()
+			require.NoError(t, provider.Shutdown(t.Context()))
+			select {
+			case enc := <-encodings:
+				assert.Empty(t, enc)
+			case <-time.After(5 * time.Second):
+				t.Fatal("trace was not exported")
+			}
+		})
+	}
+}
+
+func TestExporterOptionsGzipOnlyFromProtocol2(t *testing.T) {
+	assert.Len(t, traceExporterOptions(Config{Protocol: 1}), 1)
+	assert.Len(t, traceExporterOptions(Config{Protocol: 2}), 2)
 }

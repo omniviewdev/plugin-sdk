@@ -36,7 +36,16 @@ type Config struct {
 	PluginID          string
 	Profiling         bool
 	PyroscopeEndpoint string
+	// Protocol is the telemetry protocol version the host announced in
+	// OMNIVIEW_TELEMETRY_PROTOCOL. Zero means the host announced none or an
+	// unparsable value, which is a legacy host.
+	Protocol int
 }
+
+// MinEgressProtocol is the lowest OMNIVIEW_TELEMETRY_PROTOCOL value at which
+// the host receiver accepts gzip OTLP and pyroscope pushes on /ingest. Below
+// it the SDK sends plain OTLP and starts no profiler.
+const MinEgressProtocol = 2
 
 // Provider holds the initialised telemetry subsystems for a plugin process.
 type Provider struct {
@@ -51,7 +60,12 @@ type Provider struct {
 func configFromEnv() Config {
 	enabled, _ := strconv.ParseBool(os.Getenv("OMNIVIEW_TELEMETRY_ENABLED"))
 	profiling, _ := strconv.ParseBool(os.Getenv("OMNIVIEW_TELEMETRY_PROFILING"))
+	protocol, err := strconv.Atoi(strings.TrimSpace(os.Getenv("OMNIVIEW_TELEMETRY_PROTOCOL")))
+	if err != nil {
+		protocol = 0
+	}
 	return Config{
+		Protocol:          protocol,
 		Enabled:           enabled,
 		OTLPEndpoint:      os.Getenv("OMNIVIEW_TELEMETRY_OTLP_ENDPOINT"),
 		AuthHeader:        os.Getenv("OMNIVIEW_TELEMETRY_AUTH_HEADER"),
@@ -121,7 +135,7 @@ func InitFromEnvWith(state *live.State) (*Provider, error) {
 	gated, cancel := live.NewSwitchTracerProvider(tp, state)
 	p := &Provider{tracerProvider: tp, stopFollowing: cancel}
 
-	if cfg.Profiling {
+	if cfg.Profiling && cfg.Protocol >= MinEgressProtocol {
 		if profCfg, ok := profilerConfig(cfg, clientID); ok {
 			profiler, profErr := pyroscope.Start(profCfg)
 			if profErr != nil {
@@ -156,11 +170,14 @@ func batchOptions() []sdktrace.BatchSpanProcessorOption {
 }
 
 // traceExporterOptions builds the OTLP/HTTP options for the host receiver.
-// The host accepts gzip bodies.
+// Gzip is on only when the host announces a protocol that accepts it; an older
+// host rejects gzip bodies.
 func traceExporterOptions(cfg Config) []otlptracehttp.Option {
 	opts := []otlptracehttp.Option{
 		otlptracehttp.WithEndpointURL(cfg.OTLPEndpoint),
-		otlptracehttp.WithCompression(otlptracehttp.GzipCompression),
+	}
+	if cfg.Protocol >= MinEgressProtocol {
+		opts = append(opts, otlptracehttp.WithCompression(otlptracehttp.GzipCompression))
 	}
 	if cfg.AuthHeader != "" && cfg.AuthValue != "" {
 		opts = append(opts, otlptracehttp.WithHeaders(map[string]string{cfg.AuthHeader: cfg.AuthValue}))
