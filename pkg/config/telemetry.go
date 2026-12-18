@@ -241,6 +241,9 @@ func (s *TelemetrySpec) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// jsonNull is the JSON null literal.
+const jsonNull = "null"
+
 // telemetryJSONField rejects a repeated telemetry member of the manifest, which
 // the standard decoder would otherwise let the last one win.
 type telemetryJSONField struct {
@@ -253,7 +256,7 @@ func (f *telemetryJSONField) UnmarshalJSON(data []byte) error {
 		return fmt.Errorf("%w: duplicate telemetry declaration", ErrInvalidTelemetry)
 	}
 	f.seen = true
-	if string(data) == "null" {
+	if string(data) == jsonNull {
 		return nil
 	}
 	f.value = new(TelemetrySpec)

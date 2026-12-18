@@ -271,7 +271,7 @@ func (m *PluginMeta) UnmarshalYAML(node *yaml.Node) error {
 // UnmarshalJSON checks the shape of data declarations and rejects retired branding.
 // Use Validate to check declarations against the plugin ID and capabilities.
 func (m *PluginMeta) UnmarshalJSON(data []byte) error {
-	if string(data) == "null" {
+	if string(data) == jsonNull {
 		return errors.New("plugin manifest must be an object")
 	}
 	type plain PluginMeta
@@ -305,7 +305,7 @@ type themeJSONField[T any] struct {
 }
 
 func (f *themeJSONField[T]) UnmarshalJSON(data []byte) error {
-	if string(data) == "null" {
+	if string(data) == jsonNull {
 		return errors.New("theme declarations must not be null")
 	}
 	return strictJSON.Unmarshal(data, &f.value, strictJSON.RejectUnknownMembers(true))
