@@ -13,8 +13,9 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// ErrInvalidTelemetry wraps every validation error of a manifest's telemetry
-// block, so the host can count those rejections apart from other manifest errors.
+// ErrInvalidTelemetry wraps every error of a manifest's telemetry block, from
+// decoding as well as validation, so the host can drop the block, count the
+// rejection apart from other manifest errors, and still load the plugin.
 var ErrInvalidTelemetry = errors.New("invalid telemetry declaration")
 
 // Bounds on a plugin's telemetry declarations. The host caps what a plugin
@@ -146,7 +147,7 @@ func (s *TelemetrySpec) UnmarshalYAML(node *yaml.Node) error {
 	next := plain(*s)
 	next.UI = copyYAMLMapping(s.UI)
 	if err := decodeStrictYAML(node, "telemetry", &next, "registry", "ui"); err != nil {
-		return err
+		return fmt.Errorf("%w: %w", ErrInvalidTelemetry, err)
 	}
 	*s = TelemetrySpec(next)
 	return nil
@@ -234,10 +235,29 @@ func (s *TelemetrySpec) UnmarshalJSON(data []byte) error {
 	})
 	if err := strictJSON.Unmarshal(data, &next, strictJSON.RejectUnknownMembers(true),
 		strictJSON.WithUnmarshalers(nonNull)); err != nil {
-		return fmt.Errorf("telemetry: %w", err)
+		return fmt.Errorf("%w: %w", ErrInvalidTelemetry, err)
 	}
 	*s = TelemetrySpec(next)
 	return nil
+}
+
+// telemetryJSONField rejects a repeated telemetry member of the manifest, which
+// the standard decoder would otherwise let the last one win.
+type telemetryJSONField struct {
+	seen  bool
+	value *TelemetrySpec
+}
+
+func (f *telemetryJSONField) UnmarshalJSON(data []byte) error {
+	if f.seen {
+		return fmt.Errorf("%w: duplicate telemetry declaration", ErrInvalidTelemetry)
+	}
+	f.seen = true
+	if string(data) == "null" {
+		return nil
+	}
+	f.value = new(TelemetrySpec)
+	return f.value.UnmarshalJSON(data)
 }
 
 func telemetryErrorf(format string, args ...any) error {
@@ -489,6 +509,6 @@ func validRegistryPath(file string) bool {
 		return false
 	}
 	name := path.Base(file)
-	stem := strings.TrimSuffix(strings.TrimSuffix(name, ".yaml"), ".yml")
-	return stem != name && stem != ""
+	ext := path.Ext(name)
+	return (ext == ".yaml" || ext == ".yml") && name != ext
 }

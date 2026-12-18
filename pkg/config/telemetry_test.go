@@ -132,6 +132,7 @@ func TestTelemetryAbsent(t *testing.T) {
 func TestTelemetryValidCases(t *testing.T) {
 	for name, manifest := range map[string]string{
 		"registry only":       "id: logs\ncapabilities: [resource]\ntelemetry: {registry: telemetry/registry.yml}\n",
+		"double extension":    "id: logs\ncapabilities: [resource]\ntelemetry: {registry: telemetry/.yml.yaml}\n",
 		"ui only":             "id: logs\ncapabilities: [ui]\ntelemetry: {ui: {events: [{name: opened}]}}\n",
 		"six segments":        ui("{spans: [{name: a.b.c.d.e.f}]}"),
 		"digit segment":       ui("{spans: [{name: logs.2xx}]}"),
@@ -332,7 +333,7 @@ func TestTelemetryShapeErrors(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			_, err := loadTelemetry(manifest)
 			require.Error(t, err)
-			require.NotErrorIs(t, err, config.ErrInvalidTelemetry, "a shape error is a decode error")
+			require.ErrorIs(t, err, config.ErrInvalidTelemetry, "the host drops a block that fails to decode")
 		})
 	}
 	for name, document := range map[string]string{
@@ -349,10 +350,22 @@ func TestTelemetryShapeErrors(t *testing.T) {
 		t.Run("JSON "+name, func(t *testing.T) {
 			var meta config.PluginMeta
 			err := json.Unmarshal([]byte(`{"id":"logs","capabilities":["ui"],"telemetry":`+document+`}`), &meta)
-			require.Error(t, err)
+			require.ErrorIs(t, err, config.ErrInvalidTelemetry)
 			require.Nil(t, meta.Telemetry)
 		})
 	}
+	t.Run("JSON repeated telemetry member", func(t *testing.T) {
+		var meta config.PluginMeta
+		err := json.Unmarshal([]byte(`{"id":"logs","capabilities":["ui"],`+
+			`"telemetry":{"registry":"a.yaml"},"telemetry":{"registry":"b.yaml"}}`), &meta)
+		require.ErrorIs(t, err, config.ErrInvalidTelemetry)
+		require.Nil(t, meta.Telemetry)
+	})
+	t.Run("JSON single null telemetry", func(t *testing.T) {
+		var meta config.PluginMeta
+		require.NoError(t, json.Unmarshal([]byte(`{"id":"logs","telemetry":null}`), &meta))
+		require.Nil(t, meta.Telemetry)
+	})
 }
 
 // A failed decode leaves the receiver's existing telemetry as it was.

@@ -67,7 +67,7 @@ telemetry:
 - A metric's `instrument` is `counter` or `histogram`. `unit` is `1` (the default), `%`, `ms`, `s`, `By` or a `{annotation}` such as `{line}`. A histogram may give up to 20 increasing `bounds`; without them the host picks its own.
 - At most 64 spans, 64 metrics and 64 events, each with at most 16 attributes. An unknown key anywhere in the block is an error, so a misspelled `attributes` does not silently drop a declaration.
 
-`PluginMeta.Load` and `PluginMeta.Validate` reject a manifest whose block breaks a rule, with an error that wraps `config.ErrInvalidTelemetry`.
+`PluginMeta.Load`, `PluginMeta.Validate` and JSON decoding reject a manifest whose block breaks a rule, has the wrong shape, has an unknown key or is repeated. Every such error wraps `config.ErrInvalidTelemetry`, so a host can drop the block and still load the plugin.
 
 ## What the host reserves
 

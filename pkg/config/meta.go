@@ -280,10 +280,11 @@ func (m *PluginMeta) UnmarshalJSON(data []byte) error {
 	next.Telemetry = copyYAMLMapping(m.Telemetry)
 	wire := struct {
 		*plain
-		Theme  json.RawMessage              `json:"theme"`
-		Checks checksJSONField              `json:"checks,case:strict"`
-		Themes themeJSONField[*ThemesSpec]  `json:"themes"`
-		Roles  themeJSONField[[]PluginRole] `json:"roles"`
+		Theme     json.RawMessage              `json:"theme"`
+		Checks    checksJSONField              `json:"checks,case:strict"`
+		Telemetry telemetryJSONField           `json:"telemetry,case:strict"`
+		Themes    themeJSONField[*ThemesSpec]  `json:"themes"`
+		Roles     themeJSONField[[]PluginRole] `json:"roles"`
 	}{plain: &next}
 	if err := json.Unmarshal(data, &wire); err != nil {
 		return err
@@ -292,6 +293,9 @@ func (m *PluginMeta) UnmarshalJSON(data []byte) error {
 		return errors.New(retiredThemeBranding)
 	}
 	next.Checks, next.Themes, next.Roles = wire.Checks.value, wire.Themes.value, wire.Roles.value
+	if wire.Telemetry.seen {
+		next.Telemetry = wire.Telemetry.value
+	}
 	*m = PluginMeta(next)
 	return nil
 }
