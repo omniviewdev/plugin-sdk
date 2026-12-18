@@ -217,7 +217,8 @@ func TestPolicyMetricExporterDropsUndeclaredExponentialAndSpanValues(t *testing.
 
 // exportPoints sends hand-built exponential histogram points of
 // omniview.startup.phase.duration through the upload policy.
-func exportPoints(t *testing.T, regText string, points ...metricdata.ExponentialHistogramDataPoint[float64]) metricdata.Metrics {
+func exportPoints(t *testing.T, regText string,
+	points ...metricdata.ExponentialHistogramDataPoint[float64]) metricdata.Metrics {
 	t.Helper()
 	rm := &metricdata.ResourceMetrics{ScopeMetrics: []metricdata.ScopeMetrics{{Metrics: []metricdata.Metrics{{
 		Name: "omniview.startup.phase.duration", Unit: "ms",
