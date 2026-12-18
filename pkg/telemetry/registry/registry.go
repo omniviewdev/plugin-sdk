@@ -91,6 +91,18 @@ const (
 	InstrumentGauge         = "gauge"
 )
 
+// Histogram aggregations. A histogram is explicit (bucket boundaries listed
+// in the registry) unless it declares aggregation: exponential, which has no
+// boundaries: the SDK picks the scale (contract v2, latency histograms).
+const (
+	AggregationExplicit    = "explicit"
+	AggregationExponential = "exponential"
+)
+
+// Attribute value sources. An attribute with values_from: spans is a string
+// whose values are the declared span names, so it is bounded by the registry.
+const ValuesFromSpans = "spans"
+
 // Expiry value meaning "does not expire".
 const Never = "never"
 
@@ -119,6 +131,16 @@ type Attribute struct {
 	// (for example "ErrorClassLegacy" for error_class next to error.class).
 	// Empty means derive it from the key.
 	Ident string `yaml:"ident,omitempty"`
+	// ValuesFrom bounds a string attribute by a list the registry already
+	// declares: "spans" means each value is a declared span name. Empty
+	// means the attribute is free text.
+	ValuesFrom string `yaml:"values_from,omitempty"`
+}
+
+// Bounded reports whether the attribute can only take a known, finite set of
+// values: an enum, or a string whose values come from the registry.
+func (a *Attribute) Bounded() bool {
+	return a.Type == TypeEnum || a.ValuesFrom != ""
 }
 
 // AllowsValue reports whether v is a declared value of an enum attribute.
@@ -150,10 +172,18 @@ type Metric struct {
 	Instrument string    `yaml:"instrument"`
 	Unit       string    `yaml:"unit"`
 	Buckets    []float64 `yaml:"buckets,omitempty"`
-	Owner      string    `yaml:"owner"`
-	Expires    string    `yaml:"expires"`
-	Attributes []string  `yaml:"attributes"`
-	Note       string    `yaml:"note,omitempty"`
+	// Aggregation is explicit (the default) or exponential; only histograms
+	// may set it, and an exponential histogram has no buckets.
+	Aggregation string   `yaml:"aggregation,omitempty"`
+	Owner       string   `yaml:"owner"`
+	Expires     string   `yaml:"expires"`
+	Attributes  []string `yaml:"attributes"`
+	Note        string   `yaml:"note,omitempty"`
+}
+
+// Exponential reports whether the metric is an exponential histogram.
+func (m *Metric) Exponential() bool {
+	return m.Instrument == InstrumentHistogram && m.Aggregation == AggregationExponential
 }
 
 // Event declares one named log event. The log body is local-only.

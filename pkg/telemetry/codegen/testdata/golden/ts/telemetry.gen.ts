@@ -53,6 +53,7 @@ export const SpanAttributes: Record<SpanName, readonly AttrKey[]> = {
 export const Metric = {
   BindingDuration: "omniview.binding.duration",
   StallCount: "omniview.stall.count",
+  StartupPhaseDuration: "omniview.startup.phase.duration",
 } as const;
 export type MetricName = (typeof Metric)[keyof typeof Metric];
 
@@ -60,11 +61,13 @@ export interface MetricInfo {
   instrument: "counter" | "updown_counter" | "histogram" | "gauge";
   unit: string;
   buckets?: readonly number[];
+  aggregation?: "exponential";
   attributes: readonly AttrKey[];
 }
 export const Metrics: Record<MetricName, MetricInfo> = {
   "omniview.binding.duration": { instrument: "histogram", unit: "ms", buckets: [1, 2.5, 5, 10], attributes: ["omniview.outcome"] },
   "omniview.stall.count": { instrument: "counter", unit: "{stall}", attributes: [] },
+  "omniview.startup.phase.duration": { instrument: "histogram", unit: "ms", aggregation: "exponential", attributes: [] },
 };
 
 export const Event = {

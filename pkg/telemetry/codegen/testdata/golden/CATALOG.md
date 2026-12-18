@@ -40,6 +40,7 @@ Metrics never carry install or session IDs.
 |---|---|---|---|---|---|---|
 | `omniview.binding.duration` | histogram | `ms` | 1, 2.5, 5, 10 | `omniview.outcome` | core | never |
 | `omniview.stall.count` | counter | `{stall}` | - | - | core | never |
+| `omniview.startup.phase.duration` | histogram | `ms` | exponential | - | core | never |
 
 ## Events
 

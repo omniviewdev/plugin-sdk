@@ -111,6 +111,28 @@ func (p *Policy) Forbidden(key string) bool {
 	return bad
 }
 
+// FromDeclared reports whether v is allowed by a's values_from: a declared
+// span name for values_from spans. An attribute without values_from accepts
+// any value.
+func (p *Policy) FromDeclared(a *Attribute, v string) bool {
+	switch a.ValuesFrom {
+	case "":
+		return true
+	case ValuesFromSpans:
+		_, ok := p.reg.Spans[v]
+		return ok
+	default:
+		return false
+	}
+}
+
+// Exponential reports whether the named metric is declared as an exponential
+// histogram.
+func (p *Policy) Exponential(name string) bool {
+	m, ok := p.reg.Metrics[name]
+	return ok && m != nil && m.Exponential()
+}
+
 // Span returns the span declaration for name.
 func (p *Policy) Span(name string) (*Span, bool) {
 	s, ok := p.reg.Spans[name]

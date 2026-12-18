@@ -78,19 +78,26 @@ var SpanAttributes = map[string][]attribute.Key{
 
 // Metric names and units.
 const (
-	MetricBindingDuration     = "omniview.binding.duration"
-	MetricBindingDurationUnit = "ms"
-	MetricStallCount          = "omniview.stall.count"
-	MetricStallCountUnit      = "{stall}"
+	MetricBindingDuration          = "omniview.binding.duration"
+	MetricBindingDurationUnit      = "ms"
+	MetricStallCount               = "omniview.stall.count"
+	MetricStallCountUnit           = "{stall}"
+	MetricStartupPhaseDuration     = "omniview.startup.phase.duration"
+	MetricStartupPhaseDurationUnit = "ms"
 )
 
 // MetricBindingDurationBuckets are the explicit histogram bucket boundaries of omniview.binding.duration.
 var MetricBindingDurationBuckets = []float64{1, 2.5, 5, 10}
 
+// ExponentialMetrics are the histograms declared with aggregation: exponential;
+// a meter provider gives them a base-2 exponential aggregation view.
+var ExponentialMetrics = []string{MetricStartupPhaseDuration}
+
 // MetricAttributes lists the attribute keys each metric may carry.
 var MetricAttributes = map[string][]attribute.Key{
-	MetricBindingDuration: {AttrOutcome},
-	MetricStallCount:      {},
+	MetricBindingDuration:      {AttrOutcome},
+	MetricStallCount:           {},
+	MetricStartupPhaseDuration: {},
 }
 
 // Event names.

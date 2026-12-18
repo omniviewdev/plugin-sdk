@@ -239,6 +239,7 @@ export interface MetricInfo {
   instrument: "counter" | "updown_counter" | "histogram" | "gauge";
   unit: string;
   buckets?: readonly number[];
+  aggregation?: "exponential";
   attributes: readonly AttrKey[];
 }
 export const Metrics: Record<MetricName, MetricInfo> = {

@@ -217,6 +217,23 @@ metrics:
   m.nan: {instrument: histogram, unit: ms, buckets: [.nan], owner: core, expires: never, attributes: []}
   m.inf: {instrument: histogram, unit: ms, buckets: [-.inf, 1, .inf], owner: core, expires: never, attributes: []}
 `, []string{"m.nan.buckets[0]", "m.inf.buckets[0]", "m.inf.buckets[2]", "not a finite number"}},
+		{"aggregation checks", `
+version: 1
+metrics:
+  m.one:
+    {instrument: histogram, unit: ms, aggregation: exponential, buckets: [1, 2], owner: core, expires: never,
+     attributes: []}
+  m.two: {instrument: counter, unit: ms, aggregation: exponential, owner: core, expires: never, attributes: []}
+  m.three: {instrument: histogram, unit: ms, aggregation: base2, owner: core, expires: never, attributes: []}
+`, []string{
+			"exponential histogram has no buckets", "exponential is only allowed on histograms", `aggregation "base2"`,
+		}},
+		{"values_from checks", `
+version: 1
+attributes:
+  a.b: {type: enum, values: [x], values_from: spans, class: technical, owner: core}
+  c.d: {type: string, values_from: metrics, class: technical, owner: core}
+`, []string{"values_from is only allowed on string", `values_from "metrics"`}},
 		{"event checks", `
 version: 1
 events:
@@ -270,6 +287,41 @@ metrics:
 	ws := r.Validate().Warnings()
 	if len(ws) != 2 {
 		t.Fatalf("warnings = %v", ws)
+	}
+}
+
+func TestExponentialAndBoundedStringsDoNotWarn(t *testing.T) {
+	y := `
+version: 1
+attributes:
+  omniview.span.operation: {type: string, values_from: spans, class: technical, owner: core}
+spans:
+  resource.list: {owner: core, expires: never, attributes: []}
+metrics:
+  m.h:
+    {instrument: histogram, unit: ms, aggregation: exponential, owner: core, expires: never,
+     attributes: [omniview.span.operation]}
+  m.e:
+    {instrument: histogram, unit: ms, aggregation: explicit, buckets: [1, 2], owner: core, expires: never,
+     attributes: []}
+`
+	r, err := registry.Parse([]byte(y))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if is := r.Validate(); len(is) != 0 {
+		t.Fatalf("issues = %v", is)
+	}
+	if !r.Metrics["m.h"].Exponential() || r.Metrics["m.e"].Exponential() {
+		t.Error("Exponential() is wrong")
+	}
+	p := r.Policy()
+	if !p.Exponential("m.h") || p.Exponential("m.e") || p.Exponential("m.none") {
+		t.Error("Policy.Exponential is wrong")
+	}
+	a, _ := p.Attribute("omniview.span.operation")
+	if !a.Bounded() || !p.FromDeclared(a, "resource.list") || p.FromDeclared(a, "resource.get") {
+		t.Error("values_from spans is not enforced")
 	}
 }
 

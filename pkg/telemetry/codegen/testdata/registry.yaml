@@ -32,6 +32,13 @@ metrics:
     owner: core
     expires: never
     attributes: [omniview.outcome]
+  omniview.startup.phase.duration:
+    instrument: histogram
+    unit: ms
+    aggregation: exponential
+    owner: core
+    expires: never
+    attributes: []
   omniview.stall.count:
     instrument: counter
     unit: "{stall}"

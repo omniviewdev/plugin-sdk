@@ -345,7 +345,7 @@ func (e *policyCore) checkValue(k string, kv attribute.KeyValue) (attribute.KeyV
 		}
 		return invalid()
 	case registry.TypeString:
-		if t != attribute.STRING {
+		if t != attribute.STRING || !e.pol.FromDeclared(a, kv.Value.AsString()) {
 			return invalid()
 		}
 		return attribute.String(k, e.stringValue(a, kv.Value.AsString())), true

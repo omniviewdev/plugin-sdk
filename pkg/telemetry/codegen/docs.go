@@ -219,8 +219,11 @@ func catalogMetrics(b *strings.Builder, r *registry.Registry) {
 	for _, n := range r.MetricNames() {
 		m := r.Metrics[n]
 		buckets := "-"
-		if len(m.Buckets) > 0 {
+		switch {
+		case len(m.Buckets) > 0:
 			buckets = floatList(m.Buckets)
+		case m.Exponential():
+			buckets = "exponential"
 		}
 		fmt.Fprintf(b, "| `%s` | %s | `%s` | %s | %s | %s | %s |\n",
 			n, m.Instrument, m.Unit, buckets, codeList(m.Attributes), m.Owner, m.Expires)

@@ -319,6 +319,20 @@ func (g *goWriter) metrics() error {
 				id, m, id, floatList(bs))
 		}
 	}
+	var exp []string
+	for _, m := range g.r.MetricNames() {
+		if g.r.Metrics[m].Exponential() {
+			exp = append(exp, "Metric"+ident(m))
+		}
+	}
+	if len(exp) > 0 {
+		if err := g.nm.take("ExponentialMetrics", "list of exponential histograms"); err != nil {
+			return err
+		}
+		g.b.WriteString("// ExponentialMetrics are the histograms declared with aggregation: exponential;\n" +
+			"// a meter provider gives them a base-2 exponential aggregation view.\n" +
+			"var ExponentialMetrics = []string{" + strings.Join(exp, ", ") + "}\n\n")
+	}
 	g.b.WriteString("// MetricAttributes lists the attribute keys each metric may carry.\n" +
 		"var MetricAttributes = map[string][]attribute.Key{\n")
 	for _, m := range g.r.MetricNames() {
@@ -505,13 +519,17 @@ func tsMetrics(b *strings.Builder, r *registry.Registry) {
 	b.WriteString("} as const;\nexport type MetricName = (typeof Metric)[keyof typeof Metric];\n\n")
 	b.WriteString("export interface MetricInfo {\n" +
 		"  instrument: \"counter\" | \"updown_counter\" | \"histogram\" | \"gauge\";\n" +
-		"  unit: string;\n  buckets?: readonly number[];\n  attributes: readonly AttrKey[];\n}\n")
+		"  unit: string;\n  buckets?: readonly number[];\n  aggregation?: \"exponential\";\n" +
+		"  attributes: readonly AttrKey[];\n}\n")
 	b.WriteString("export const Metrics: Record<MetricName, MetricInfo> = {\n")
 	for _, m := range r.MetricNames() {
 		mm := r.Metrics[m]
 		fmt.Fprintf(b, "  %q: { instrument: %q, unit: %q, ", m, mm.Instrument, mm.Unit)
 		if len(mm.Buckets) > 0 {
 			fmt.Fprintf(b, "buckets: [%s], ", floatList(mm.Buckets))
+		}
+		if mm.Exponential() {
+			b.WriteString("aggregation: \"exponential\", ")
 		}
 		fmt.Fprintf(b, "attributes: [%s] },\n", quotedList(mm.Attributes))
 	}
