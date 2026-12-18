@@ -25,6 +25,8 @@ import (
 	rp "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/state"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry"
+	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/crash"
+	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/errclass"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/live"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils"
@@ -319,6 +321,8 @@ func (p *Plugin) Serve() {
 		}()
 	}
 
+	closeCrash := p.installCrashCapture()
+
 	p.registerLifecycle()
 	plugin.Serve(&plugin.ServeConfig{
 		HandshakeConfig: p.meta.GenerateHandshakeConfig(),
@@ -329,6 +333,35 @@ func (p *Plugin) Serve() {
 			return GRPCServerFactoryWithLogger(p.Log, p.credentialServerOptions(opts))
 		},
 	})
+	// Not deferred: a panic unwinding through Serve must keep its crash output.
+	closeCrash()
+}
+
+// installCrashCapture starts file-mode crash capture when the host set
+// OMNIVIEW_CRASH_DIR and this process is not a crash monitor. The returned
+// function marks the session as cleanly shut down; call it only on a normal
+// return. An install failure is logged at Debug with its error class and the
+// plugin runs without capture.
+func (p *Plugin) installCrashCapture() func() {
+	noop := func() {}
+	dir := os.Getenv(crash.EnvMonitorDir)
+	if dir == "" || os.Getenv(crash.EnvMonitor) == "1" {
+		return noop
+	}
+	session, err := crash.Install(dir, crash.Options{Meta: crash.Meta{
+		Service:    "omniview.plugin." + p.meta.ID,
+		PluginID:   p.meta.ID,
+		AppVersion: p.meta.Version,
+	}})
+	if err != nil {
+		p.Log.Debugw(context.Background(), "crash capture unavailable", "error_type", errclass.Classify(err).ErrorType)
+		return noop
+	}
+	return func() {
+		if closeErr := session.Close(); closeErr != nil {
+			p.Log.Debugw(context.Background(), "crash capture close failed", "error_type", errclass.Classify(closeErr).ErrorType)
+		}
+	}
 }
 
 func (p *Plugin) credentialServerOptions(opts []grpc.ServerOption) []grpc.ServerOption {

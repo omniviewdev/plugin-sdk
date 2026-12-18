@@ -2,10 +2,6 @@ package interceptors
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"fmt"
-	"runtime"
 	"runtime/debug"
 	"strings"
 
@@ -14,67 +10,24 @@ import (
 	"google.golang.org/grpc/status"
 
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/telemetry"
 )
-
-const (
-	// panicFrameLimit bounds the function frames kept in a panic summary.
-	panicFrameLimit = 5
-	// panicCallerDepth bounds the frames read from the panicking goroutine.
-	panicCallerDepth = 64
-	// panicFingerprintBytes is the fingerprint length before hex encoding.
-	panicFingerprintBytes = 8
-)
-
-// panicSummary describes a recovered panic without its value, file paths or
-// arguments: the innermost function names below the panic and a stable hash
-// of them that groups repeats of the same crash.
-type panicSummary struct {
-	frames      []string
-	fingerprint string
-}
-
-// summarizePanic reads the stack of the goroutine that is panicking. It must be
-// called while a deferred function handles the panic, before the stack unwinds.
-func summarizePanic() panicSummary {
-	pcs := make([]uintptr, panicCallerDepth)
-	n := runtime.Callers(1, pcs)
-	frames := runtime.CallersFrames(pcs[:n])
-	var out []string
-	pastPanic := false
-	for {
-		frame, more := frames.Next()
-		fn := frame.Function
-		switch {
-		case fn == "runtime.gopanic":
-			pastPanic = true
-		case pastPanic && fn != "" && !strings.HasPrefix(fn, "runtime."):
-			out = append(out, fn)
-		}
-		if !more || len(out) == panicFrameLimit {
-			break
-		}
-	}
-	sum := sha256.Sum256([]byte(strings.Join(out, "\n")))
-	return panicSummary{frames: out, fingerprint: hex.EncodeToString(sum[:panicFingerprintBytes])}
-}
 
 // logPanic logs a recovered panic. The panic value and the full stack can hold
 // request data and local paths, so they are written at Debug alone; Error gets
 // the value's type, the function frames and the fingerprint.
 func logPanic(ctx context.Context, log logging.Logger, msg, method string, recovered any) {
-	summary := summarizePanic()
+	summary := telemetry.SummarizePanic(recovered)
 	log.Errorw(ctx, msg,
 		"method", method,
-		"panic_type", fmt.Sprintf("%T", recovered),
-		"panic_frames", strings.Join(summary.frames, " < "),
-		"panic_fingerprint", summary.fingerprint,
+		"panic_type", summary.Type,
+		"panic_frames", strings.Join(summary.Frames, " < "),
+		"panic_fingerprint", summary.Fingerprint,
 	)
 	if log.Enabled(ctx, logging.LevelDebug) {
 		log.Debugw(ctx, msg+" (detail)", "method", method, "panic", recovered, "stack", string(debug.Stack()))
 	}
-	// TODO(M1): count recovered panics as sdk.panics once the plugin telemetry
-	// Provider (pkg/telemetry) exposes an OTel meter; this package has no meter
-	// today (plan 05 §2.3, plan 09 item 1.3).
+	telemetry.RecordPanic(ctx, "rpc", summary)
 }
 
 // UnaryPanicRecovery returns a unary server interceptor that recovers from panics,

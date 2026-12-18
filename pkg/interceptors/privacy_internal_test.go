@@ -169,7 +169,7 @@ func TestPanicRecoveryErrorLineCarriesSummaryOnly(t *testing.T) {
 	assert.Nil(t, fieldValue(r, "panic"))
 	fingerprint, ok := fieldValue(r, "panic_fingerprint").(string)
 	require.True(t, ok)
-	assert.Len(t, fingerprint, 2*panicFingerprintBytes)
+	assert.Len(t, fingerprint, 16)
 	assert.Equal(t, fingerprint, fieldValue(errorRecords[1], "panic_fingerprint"), "same crash, same fingerprint")
 }
 
