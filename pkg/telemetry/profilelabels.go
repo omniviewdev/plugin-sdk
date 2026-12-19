@@ -16,7 +16,8 @@ type localRootKey struct{}
 
 // newSpanNameLabelProvider wraps tp so the goroutine that runs a local root
 // span carries the pprof label span_name=<root span name>. It sets no other
-// label: no trace_id, no span_id. Child spans inherit the label.
+// label: no trace_id, no span_id. Child spans inherit the label. It labels
+// only while the profiler runs.
 func newSpanNameLabelProvider(tp trace.TracerProvider) trace.TracerProvider {
 	return &labelProvider{tp: tp}
 }
@@ -40,7 +41,7 @@ func (t *labelTracer) Start(
 ) (context.Context, trace.Span) {
 	parent := ctx
 	ctx, span := t.tr.Start(ctx, name, opts...)
-	if name == "" || parent.Value(localRootKey{}) != nil {
+	if name == "" || !profileLabelsOn.Load() || parent.Value(localRootKey{}) != nil {
 		return ctx, span
 	}
 	ctx = context.WithValue(ctx, localRootKey{}, struct{}{})

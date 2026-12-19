@@ -40,6 +40,11 @@ type Config struct {
 	// OMNIVIEW_TELEMETRY_PROTOCOL. Zero means the host announced none or an
 	// unparsable value, which is a legacy host.
 	Protocol int
+	// ServiceVersion is the plugin's version (OMNIVIEW_PLUGIN_VERSION) and
+	// HostVersion the host's (OMNIVIEW_HOST_VERSION). Both become profile tags
+	// when set.
+	ServiceVersion string
+	HostVersion    string
 }
 
 // MinEgressProtocol is the lowest OMNIVIEW_TELEMETRY_PROTOCOL value at which
@@ -50,7 +55,7 @@ const MinEgressProtocol = 2
 // Provider holds the initialised telemetry subsystems for a plugin process.
 type Provider struct {
 	tracerProvider *sdktrace.TracerProvider
-	profiler       *pyroscope.Profiler
+	profiler       *profileController
 	stopFollowing  func()
 
 	shutdownOnce sync.Once
@@ -73,6 +78,8 @@ func configFromEnv() Config {
 		PluginID:          os.Getenv("OMNIVIEW_PLUGIN_ID"),
 		Profiling:         profiling,
 		PyroscopeEndpoint: os.Getenv("OMNIVIEW_TELEMETRY_PYROSCOPE_ENDPOINT"),
+		ServiceVersion:    os.Getenv("OMNIVIEW_PLUGIN_VERSION"),
+		HostVersion:       os.Getenv("OMNIVIEW_HOST_VERSION"),
 	}
 }
 
@@ -135,17 +142,15 @@ func InitFromEnvWith(state *live.State) (*Provider, error) {
 	gated, cancel := live.NewSwitchTracerProvider(tp, state)
 	p := &Provider{tracerProvider: tp, stopFollowing: cancel}
 
-	if cfg.Profiling && cfg.Protocol >= MinEgressProtocol {
-		if profCfg, ok := profilerConfig(cfg, clientID); ok {
-			profiler, profErr := pyroscope.Start(profCfg)
-			if profErr != nil {
-				// Profiling failure is not fatal — install tracing without the
-				// profiling wrapper and surface the error for diagnostics.
-				otel.SetTracerProvider(gated)
+	if cfg.Protocol >= MinEgressProtocol {
+		if _, ok := loopbackEndpoint(cfg.PyroscopeEndpoint); ok {
+			p.profiler = newProfileController(cfg, clientID, state)
+			otel.SetTracerProvider(newSpanNameLabelProvider(gated))
+			if profErr := p.profiler.reconcile(); profErr != nil {
+				// Profiling failure is not fatal: tracing keeps running and a
+				// later grant change retries the start.
 				return p, fmt.Errorf("pyroscope start failed (continuing without profiling): %w", profErr)
 			}
-			p.profiler = profiler
-			otel.SetTracerProvider(newSpanNameLabelProvider(gated))
 			return p, nil
 		}
 	}
@@ -194,10 +199,7 @@ func profilerConfig(cfg Config, clientID string) (pyroscope.Config, bool) {
 		slog.Debug("telemetry: profiler not started, endpoint is not a loopback address")
 		return pyroscope.Config{}, false
 	}
-	var tags map[string]string
-	if clientID != "" {
-		tags = map[string]string{"omniview_client_id": clientID}
-	}
+	tags := profileTags(cfg, clientID)
 	var headers map[string]string
 	if cfg.AuthValue != "" {
 		headers = map[string]string{"Authorization": "Bearer " + cfg.AuthValue}
@@ -251,7 +253,7 @@ func (p *Provider) Shutdown(ctx context.Context) error {
 			shutdownErr = p.tracerProvider.Shutdown(ctx)
 		}
 		if p.profiler != nil {
-			shutdownErr = errors.Join(shutdownErr, p.profiler.Stop())
+			shutdownErr = errors.Join(shutdownErr, p.profiler.Close())
 		}
 	})
 	return shutdownErr

@@ -99,7 +99,8 @@ func RecordPanic(ctx context.Context, operation string, s PanicSummary) {
 // Go runs fn in a new goroutine. A panic in fn is recovered and recorded as a
 // summary (value type, top function names, fingerprint) with RecordPanic, and
 // is not re-raised: the goroutine ends and the process keeps running. The
-// panic value and stack text are never recorded.
+// panic value and stack text are never recorded. It also reports
+// DEGRADED(panic_recovered) to Health; call Health().Recover to clear it.
 //
 // name must be a static, registry-style name such as "resource.watch" (at most
 // 32 lowercase letters, digits, '.', '_' and '-', starting with a letter); never
@@ -111,6 +112,7 @@ func Go(ctx context.Context, name string, fn func(context.Context)) {
 		defer func() {
 			if r := recover(); r != nil {
 				RecordPanic(ctx, name, SummarizePanic(r))
+				Health().Degrade(HealthPanicRecovered, HealthScopePlugin)
 			}
 		}()
 		fn(ctx)

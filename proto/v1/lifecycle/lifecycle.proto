@@ -90,8 +90,54 @@ enum ServingStatus {
   SERVING_STATUS_NOT_SERVING = 2;
 }
 
+// HealthReadiness is how ready the plugin is to do useful work. It is separate
+// from ServingStatus: SERVING says the process answers RPCs.
+enum HealthReadiness {
+  // A plugin built before readiness existed. The host treats it as READY while
+  // status is SERVING.
+  HEALTH_READINESS_UNSPECIFIED = 0;
+  HEALTH_READINESS_STARTING = 1;
+  HEALTH_READINESS_READY = 2;
+  HEALTH_READINESS_DEGRADED = 3;
+  HEALTH_READINESS_FAILING = 4;
+}
+
+// DegradedReasonCode is the closed set of reasons a plugin reports. It never
+// carries free text.
+enum DegradedReasonCode {
+  DEGRADED_REASON_CODE_UNSPECIFIED = 0;
+  DEGRADED_REASON_CODE_AUTH_FAILED = 1;
+  DEGRADED_REASON_CODE_ENDPOINT_UNREACHABLE = 2;
+  DEGRADED_REASON_CODE_SYNC_BACKLOG = 3;
+  DEGRADED_REASON_CODE_QUEUE_OVERFLOW = 4;
+  DEGRADED_REASON_CODE_PANIC_RECOVERED = 5;
+  DEGRADED_REASON_CODE_QUOTA_EXCEEDED = 6;
+  DEGRADED_REASON_CODE_DEPENDENCY_MISSING = 7;
+  DEGRADED_REASON_CODE_CONFIG_INVALID = 8;
+}
+
+// DegradedReasonScope says how wide a reason is. It never names a connection.
+enum DegradedReasonScope {
+  DEGRADED_REASON_SCOPE_UNSPECIFIED = 0;
+  DEGRADED_REASON_SCOPE_PLUGIN = 1;
+  DEGRADED_REASON_SCOPE_CONNECTION = 2;
+}
+
+// DegradedReason is one active reason for a readiness below READY.
+message DegradedReason {
+  DegradedReasonCode code = 1;
+  DegradedReasonScope scope = 2;
+  // Times the plugin reported this reason since it last recovered from it.
+  uint32 count = 3;
+}
+
 message HealthCheckResponse {
   ServingStatus status = 1;
+  // Fields 2 and 3 are absent from a plugin built before telemetry v2; a v1
+  // host ignores them.
+  HealthReadiness readiness = 2;
+  // At most one entry per (code, scope), ordered by code then scope.
+  repeated DegradedReason reasons = 3;
 }
 
 message ProfilingStatusResponse {
