@@ -212,6 +212,31 @@ type stallHarness struct {
 	done     chan struct{}
 	finished chan struct{}
 	events   chan flight.Stall
+	reads    atomic.Int32 // clock readings taken by the detector
+}
+
+// detectorClock counts the readings the detector takes.
+type detectorClock struct {
+	*manualClock
+	reads *atomic.Int32
+}
+
+func (c detectorClock) Now() time.Time {
+	c.reads.Add(1)
+	return c.manualClock.Now()
+}
+
+// waitReads blocks until the detector has read the clock n times, so that it
+// has handled every beat sent so far and the clock may move.
+func (h *stallHarness) waitReads(t *testing.T, n int32) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for h.reads.Load() < n {
+		if time.Now().After(deadline) {
+			t.Fatalf("detector read the clock %d times, want %d", h.reads.Load(), n)
+		}
+		time.Sleep(time.Millisecond)
+	}
 }
 
 func startStallDetector(t *testing.T, snap flight.Snapshotter) *stallHarness {
@@ -224,7 +249,7 @@ func startStallDetector(t *testing.T, snap flight.Snapshotter) *stallHarness {
 		Source: "go_main", Interval: 20 * time.Millisecond, Threshold: 100 * time.Millisecond, Snap: snap,
 		OnStall: func(s flight.Stall) { h.events <- s },
 	}
-	flight.SetClock(d, h.clk)
+	flight.SetClock(d, detectorClock{h.clk, &h.reads})
 	go func() { d.Run(h.done, h.beats); close(h.finished) }()
 	t.Cleanup(h.stop)
 	h.beats <- h.clk.Now() // returns once Run is in its loop, with its timer set
@@ -274,16 +299,26 @@ func TestStallDetector(t *testing.T) {
 	h := startStallDetector(t, snap)
 	h.healthy(5)
 	h.none(t)
+	h.waitReads(t, 7) // Run start, the first beat and five more beats
 
+	lastBeat := h.clk.Now()
 	h.clk.Advance(500*time.Millisecond, true) // the stall: the timer fires
 	start := h.next(t)
 	if start.Duration != 0 || start.Snapshot != "" || start.Late < 100*time.Millisecond || start.Source != "go_main" {
 		t.Errorf("start event %+v", start)
 	}
-	h.healthy(5) // the first beat ends the stall
+	h.clk.Advance(20*time.Millisecond, true)
+	recovery := h.clk.Now()
+	h.beats <- recovery // the first beat ends the stall
 	end := h.next(t)
 	if end.Duration < 500*time.Millisecond || end.Snapshot != "/tmp/fake-stall_go_main" || end.Err != nil {
 		t.Errorf("end event %+v", end)
+	}
+	if !end.End.Equal(recovery) || end.End.Sub(lastBeat) != end.Duration {
+		t.Errorf("End %v, want %v; Duration %v, want End-%v", end.End, recovery, end.Duration, lastBeat)
+	}
+	if !start.End.IsZero() {
+		t.Errorf("start event End %v, want zero", start.End)
 	}
 	h.stop()
 	h.none(t)

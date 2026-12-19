@@ -366,8 +366,16 @@ type Stall struct {
 	Source   string        // e.g. "go_main", "webview", "ipc"
 	Late     time.Duration // how late the beat was when the stall was detected
 	Duration time.Duration // total gap once the next beat arrived (0 if it never did)
-	Snapshot string        // snapshot path, "" if none (rate limited, failed or not taken yet)
-	Err      error         // snapshot error, if any
+	// End is the detector's clock reading at the recovery beat, taken once
+	// together with Duration: Duration is End minus the previous beat's
+	// reading. It carries the monotonic reading of the clock. Zero while the
+	// stall is in progress or if no beat arrived. Hosts compare it with
+	// other timestamps instead of reading their own clock later, so a delay
+	// between the report and the host's read (e.g. a system sleep) cannot
+	// skew the comparison.
+	End      time.Time
+	Snapshot string // snapshot path, "" if none (rate limited, failed or not taken yet)
+	Err      error  // snapshot error, if any
 }
 
 // StallDetector snapshots when a heartbeat is late.
@@ -477,6 +485,7 @@ func (w *stallWatch) beat() {
 	}
 	if w.cur != nil {
 		w.cur.Duration = gap
+		w.cur.End = now
 		w.end(w.cur)
 		w.cur = nil
 	}
