@@ -5,6 +5,9 @@ package log
 import (
 	"context"
 	"fmt"
+	"io"
+	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -31,11 +34,34 @@ func NewHCLBackend(logger hclog.Logger) *HCLBackend {
 	return &HCLBackend{logger: logger}
 }
 
-// NewDefaultHCLBackend creates an hclog backend with its default output options.
+// LogFormatEnvironment names the environment variable the host sets to
+// "json" when its plugin log reader parses hclog JSON lines. An unset or any
+// other value keeps the hclog text format, which older hosts parse.
+const LogFormatEnvironment = "OMNIVIEW_PLUGIN_LOG_FORMAT"
+
+// logFormatJSON is the LogFormatEnvironment value that selects JSON lines.
+const logFormatJSON = "json"
+
+// JSONFormatFromEnv reports whether the host asked for JSON log lines.
+func JSONFormatFromEnv() bool {
+	return strings.EqualFold(strings.TrimSpace(os.Getenv(LogFormatEnvironment)), logFormatJSON)
+}
+
+// NewDefaultHCLBackend creates an hclog backend with its default output
+// options. It writes JSON lines when the host sets OMNIVIEW_PLUGIN_LOG_FORMAT=json,
+// so go-plugin keeps the level, message and fields of each line; otherwise it
+// writes the hclog text format. Trace and span ids on the record context are
+// written as trace_id and span_id fields.
 func NewDefaultHCLBackend(name string, level Level) *HCLBackend {
+	return newDefaultHCLBackend(name, level, nil, JSONFormatFromEnv())
+}
+
+func newDefaultHCLBackend(name string, level Level, output io.Writer, jsonFormat bool) *HCLBackend {
 	return NewHCLBackend(hclog.New(&hclog.LoggerOptions{
-		Name:  name,
-		Level: toHCLLevel(level),
+		Name:       name,
+		Level:      toHCLLevel(level),
+		Output:     output,
+		JSONFormat: jsonFormat,
 	}))
 }
 
