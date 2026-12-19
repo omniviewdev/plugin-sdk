@@ -76,7 +76,7 @@ func TestSetTelemetryConfigFlipsSpansWithoutRestart(t *testing.T) {
 			t.Fatal(err)
 		}
 		caps := ack.GetCapabilities()
-		if ack.GetAppliedGeneration() != uint64(i+1) || len(caps) != 1 || caps[0] != live.CapabilityV2 {
+		if ack.GetAppliedGeneration() != uint64(i+1) || len(caps) < 1 || caps[0] != live.CapabilityV2 {
 			t.Fatalf("ack = %+v", ack)
 		}
 		_, span := tracer.Start(context.Background(), "kubernetes.informer.sync")

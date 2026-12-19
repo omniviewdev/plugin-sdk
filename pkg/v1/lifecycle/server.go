@@ -11,6 +11,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/diagnostics"
 	"github.com/omniviewdev/plugin-sdk/pkg/profiling"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/live"
@@ -19,8 +20,6 @@ import (
 
 	lifecyclepb "github.com/omniviewdev/plugin-sdk/proto/v1/lifecycle"
 )
-
-const diagnosticsSchemaVersion = 1
 
 // Server implements the PluginLifecycle gRPC service.
 // It is auto-populated by sdk.Plugin.Serve() — plugin authors never touch it.
@@ -33,7 +32,7 @@ type Server struct {
 	Capabilities       []string
 	ProfilingStatus    func() profiling.Status
 	// Diagnostics snapshots in-plugin measurements; nil serves an empty snapshot.
-	Diagnostics func() ([]*lifecyclepb.DiagMetric, bool)
+	Diagnostics func(diagnostics.Options) ([]*lifecyclepb.DiagMetric, bool)
 	// SensitiveLiterals lists literals seen this session; nil serves an empty list.
 	SensitiveLiterals func() ([]telemetry.SensitiveLiteral, bool)
 	// StartUnixNano identifies this process incarnation to the host.
@@ -86,17 +85,28 @@ func (s *Server) GetProfilingStatus(_ context.Context, _ *emptypb.Empty) (*lifec
 	}, nil
 }
 
-// GetDiagnostics returns the bounded measurement snapshot. Schema 1 is the only
-// payload; the response states its version so a host that understands fewer
-// versions can reject it rather than misread it.
-func (s *Server) GetDiagnostics(_ context.Context, _ *lifecyclepb.GetDiagnosticsRequest) (*lifecyclepb.GetDiagnosticsResponse, error) {
+// GetDiagnostics returns the bounded measurement snapshot. The payload schema
+// is the newest one both sides understand, and the response states it. A host
+// that sends no version gets schema 1 and no schema 2 field. The metric budget
+// is the one the host granted in its telemetry config.
+func (s *Server) GetDiagnostics(
+	_ context.Context, req *lifecyclepb.GetDiagnosticsRequest,
+) (*lifecyclepb.GetDiagnosticsResponse, error) {
+	schema := diagnostics.SchemaFor(req.GetMaxSchemaVersion())
 	response := &lifecyclepb.GetDiagnosticsResponse{
-		SchemaVersion:      diagnosticsSchemaVersion,
+		SchemaVersion:      schema,
 		PluginId:           s.PluginID,
 		ProcessStartUnixNs: s.StartUnixNano,
 	}
+	if schema >= diagnostics.SchemaVersion {
+		response.BuildInfo = diagnostics.BuildInfo(s.Version)
+	}
 	if s.Diagnostics != nil {
-		response.Metrics, response.Truncated = s.Diagnostics()
+		opts := diagnostics.Options{Schema: schema}
+		if s.Telemetry != nil {
+			opts.Budget = s.Telemetry.Config().DiagMetricBudget
+		}
+		response.Metrics, response.Truncated = s.Diagnostics(opts)
 	}
 	return response, nil
 }

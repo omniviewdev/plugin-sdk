@@ -2,6 +2,7 @@ package diagnostics
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"sync"
 	"testing"
@@ -26,8 +27,8 @@ func TestRegistrationRules(t *testing.T) {
 	if _, err := r.Gauge("omniview.plugin.self.c", "1"); err == nil {
 		t.Error("kind change accepted")
 	}
-	for i := 0; i < MaxMetrics; i++ {
-		_, _ = r.Counter("omniview.plugin.self.m"+string(rune('a'+i)), "1")
+	for i := 0; i < MaxGrantedMetrics; i++ {
+		_, _ = r.Counter(fmt.Sprintf("omniview.plugin.self.m%d", i), "1")
 	}
 	if _, err := r.Counter("omniview.plugin.self.overflow", "1"); !errors.Is(err, ErrTooManyMetrics) {
 		t.Errorf("metric cap: %v", err)
@@ -125,8 +126,8 @@ func TestConcurrentSnapshotAndSpeed(t *testing.T) {
 	// show up as extra allocations, which are deterministic and identical with
 	// and without the race detector.
 	full := NewRegistry()
-	for i := 0; i < MaxMetrics; i++ {
-		h, _ := full.Histogram("omniview.plugin.self.h"+string(rune('a'+i)), "s", []float64{1, 2, 3, 4})
+	for i := 0; i < LegacyMaxMetrics; i++ {
+		h, _ := full.Histogram(fmt.Sprintf("omniview.plugin.self.h%d", i), "s", []float64{1, 2, 3, 4})
 		for j := 0; j < MaxPoints; j++ {
 			h.Observe(1, Attr{KeyOperation, "op" + string(rune('a'+j))})
 		}
@@ -135,7 +136,7 @@ func TestConcurrentSnapshotAndSpeed(t *testing.T) {
 	// bounds copy, bucket copy. Plus a few fixed allocations for the
 	// instrument list, output slice and sorting.
 	const fixedSlack = 8
-	budget := float64(MaxMetrics*(3+3*MaxPoints) + fixedSlack)
+	budget := float64(LegacyMaxMetrics*(3+3*MaxPoints) + fixedSlack)
 	if got := testing.AllocsPerRun(20, func() { full.Snapshot() }); got > budget {
 		t.Fatalf("snapshot allocations = %v, want <= %v", got, budget)
 	}

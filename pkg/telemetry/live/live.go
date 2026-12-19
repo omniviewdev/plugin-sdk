@@ -18,6 +18,13 @@ import (
 // in its SetTelemetryConfig acknowledgement.
 const CapabilityV2 = "telemetry.v2"
 
+// Diagnostics schema 2 features, one capability each so a host can check them
+// one by one.
+const (
+	CapabilityExemplars    = "telemetry.exemplars"
+	CapabilityExpHistogram = "telemetry.exp_histogram"
+)
+
 // LogLevel is the lowest log severity the host asks the plugin to emit; empty
 // leaves the plugin's own choice.
 type LogLevel string

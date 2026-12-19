@@ -390,7 +390,7 @@ func (p *Plugin) registerLifecycle() {
 			Activities:         &p.activities,
 			Telemetry:          p.telemetry,
 			ProfilingStatus:    p.profilingStatus,
-			Diagnostics:        diagnostics.Default().Snapshot,
+			Diagnostics:        diagnostics.Default().SnapshotFor,
 			SensitiveLiterals:  telemetry.SensitiveLiterals,
 			StartUnixNano:      diagnostics.Default().StartUnixNano(),
 		},

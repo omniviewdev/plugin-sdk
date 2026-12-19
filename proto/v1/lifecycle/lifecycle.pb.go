@@ -193,33 +193,43 @@ const (
 	DiagKey_DIAG_KEY_QUEUE       DiagKey = 7
 	DiagKey_DIAG_KEY_DIRECTION   DiagKey = 8
 	DiagKey_DIAG_KEY_EVENT       DiagKey = 9
+	// Schema 2 only: a v1 host never receives these keys.
+	DiagKey_DIAG_KEY_KIND_CLASS   DiagKey = 10
+	DiagKey_DIAG_KEY_VERB_CLASS   DiagKey = 11
+	DiagKey_DIAG_KEY_REASON_CLASS DiagKey = 12
 )
 
 // Enum value maps for DiagKey.
 var (
 	DiagKey_name = map[int32]string{
-		0: "DIAG_KEY_UNSPECIFIED",
-		1: "DIAG_KEY_OPERATION",
-		2: "DIAG_KEY_OUTCOME",
-		3: "DIAG_KEY_PHASE",
-		4: "DIAG_KEY_STATE",
-		5: "DIAG_KEY_REASON",
-		6: "DIAG_KEY_CACHE",
-		7: "DIAG_KEY_QUEUE",
-		8: "DIAG_KEY_DIRECTION",
-		9: "DIAG_KEY_EVENT",
+		0:  "DIAG_KEY_UNSPECIFIED",
+		1:  "DIAG_KEY_OPERATION",
+		2:  "DIAG_KEY_OUTCOME",
+		3:  "DIAG_KEY_PHASE",
+		4:  "DIAG_KEY_STATE",
+		5:  "DIAG_KEY_REASON",
+		6:  "DIAG_KEY_CACHE",
+		7:  "DIAG_KEY_QUEUE",
+		8:  "DIAG_KEY_DIRECTION",
+		9:  "DIAG_KEY_EVENT",
+		10: "DIAG_KEY_KIND_CLASS",
+		11: "DIAG_KEY_VERB_CLASS",
+		12: "DIAG_KEY_REASON_CLASS",
 	}
 	DiagKey_value = map[string]int32{
-		"DIAG_KEY_UNSPECIFIED": 0,
-		"DIAG_KEY_OPERATION":   1,
-		"DIAG_KEY_OUTCOME":     2,
-		"DIAG_KEY_PHASE":       3,
-		"DIAG_KEY_STATE":       4,
-		"DIAG_KEY_REASON":      5,
-		"DIAG_KEY_CACHE":       6,
-		"DIAG_KEY_QUEUE":       7,
-		"DIAG_KEY_DIRECTION":   8,
-		"DIAG_KEY_EVENT":       9,
+		"DIAG_KEY_UNSPECIFIED":  0,
+		"DIAG_KEY_OPERATION":    1,
+		"DIAG_KEY_OUTCOME":      2,
+		"DIAG_KEY_PHASE":        3,
+		"DIAG_KEY_STATE":        4,
+		"DIAG_KEY_REASON":       5,
+		"DIAG_KEY_CACHE":        6,
+		"DIAG_KEY_QUEUE":        7,
+		"DIAG_KEY_DIRECTION":    8,
+		"DIAG_KEY_EVENT":        9,
+		"DIAG_KEY_KIND_CLASS":   10,
+		"DIAG_KEY_VERB_CLASS":   11,
+		"DIAG_KEY_REASON_CLASS": 12,
 	}
 )
 
@@ -933,8 +943,11 @@ type GetDiagnosticsResponse struct {
 	ProcessStartUnixNs int64 `protobuf:"varint,3,opt,name=process_start_unix_ns,json=processStartUnixNs,proto3" json:"process_start_unix_ns,omitempty"`
 	// True when the plugin dropped metrics, points or invalid observations.
 	Truncated bool `protobuf:"varint,4,opt,name=truncated,proto3" json:"truncated,omitempty"`
-	// At most 24 metrics.
-	Metrics       []*DiagMetric `protobuf:"bytes,5,rep,name=metrics,proto3" json:"metrics,omitempty"`
+	// At most 24 metrics in schema 1; in schema 2 the granted budget (32 to 48)
+	// plus the reserved runtime metrics.
+	Metrics []*DiagMetric `protobuf:"bytes,5,rep,name=metrics,proto3" json:"metrics,omitempty"`
+	// Schema 2 only.
+	BuildInfo     *DiagBuildInfo `protobuf:"bytes,6,opt,name=build_info,json=buildInfo,proto3" json:"build_info,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1004,6 +1017,74 @@ func (x *GetDiagnosticsResponse) GetMetrics() []*DiagMetric {
 	return nil
 }
 
+func (x *GetDiagnosticsResponse) GetBuildInfo() *DiagBuildInfo {
+	if x != nil {
+		return x.BuildInfo
+	}
+	return nil
+}
+
+// DiagBuildInfo names the plugin, SDK and Go toolchain versions. Schema 2 only.
+type DiagBuildInfo struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	PluginVersion string                 `protobuf:"bytes,1,opt,name=plugin_version,json=pluginVersion,proto3" json:"plugin_version,omitempty"`
+	SdkVersion    string                 `protobuf:"bytes,2,opt,name=sdk_version,json=sdkVersion,proto3" json:"sdk_version,omitempty"`
+	GoVersion     string                 `protobuf:"bytes,3,opt,name=go_version,json=goVersion,proto3" json:"go_version,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiagBuildInfo) Reset() {
+	*x = DiagBuildInfo{}
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiagBuildInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiagBuildInfo) ProtoMessage() {}
+
+func (x *DiagBuildInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiagBuildInfo.ProtoReflect.Descriptor instead.
+func (*DiagBuildInfo) Descriptor() ([]byte, []int) {
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *DiagBuildInfo) GetPluginVersion() string {
+	if x != nil {
+		return x.PluginVersion
+	}
+	return ""
+}
+
+func (x *DiagBuildInfo) GetSdkVersion() string {
+	if x != nil {
+		return x.SdkVersion
+	}
+	return ""
+}
+
+func (x *DiagBuildInfo) GetGoVersion() string {
+	if x != nil {
+		return x.GoVersion
+	}
+	return ""
+}
+
 type DiagMetric struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Matches ^omniview\.plugin\.self\.[a-z0-9_.]{1,72}$ (host-owned names live elsewhere).
@@ -1018,7 +1099,7 @@ type DiagMetric struct {
 
 func (x *DiagMetric) Reset() {
 	*x = DiagMetric{}
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[11]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1030,7 +1111,7 @@ func (x *DiagMetric) String() string {
 func (*DiagMetric) ProtoMessage() {}
 
 func (x *DiagMetric) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[11]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1043,7 +1124,7 @@ func (x *DiagMetric) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagMetric.ProtoReflect.Descriptor instead.
 func (*DiagMetric) Descriptor() ([]byte, []int) {
-	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{11}
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *DiagMetric) GetName() string {
@@ -1081,17 +1162,23 @@ type DiagPoint struct {
 	// Counter and gauge value.
 	Value float64 `protobuf:"fixed64,2,opt,name=value,proto3" json:"value,omitempty"`
 	// Histogram fields: count, sum, bounds and len(bounds)+1 bucket counts.
-	Count         uint64    `protobuf:"varint,3,opt,name=count,proto3" json:"count,omitempty"`
-	Sum           float64   `protobuf:"fixed64,4,opt,name=sum,proto3" json:"sum,omitempty"`
-	Bounds        []float64 `protobuf:"fixed64,5,rep,packed,name=bounds,proto3" json:"bounds,omitempty"`
-	BucketCounts  []uint64  `protobuf:"varint,6,rep,packed,name=bucket_counts,json=bucketCounts,proto3" json:"bucket_counts,omitempty"`
+	Count        uint64    `protobuf:"varint,3,opt,name=count,proto3" json:"count,omitempty"`
+	Sum          float64   `protobuf:"fixed64,4,opt,name=sum,proto3" json:"sum,omitempty"`
+	Bounds       []float64 `protobuf:"fixed64,5,rep,packed,name=bounds,proto3" json:"bounds,omitempty"`
+	BucketCounts []uint64  `protobuf:"varint,6,rep,packed,name=bucket_counts,json=bucketCounts,proto3" json:"bucket_counts,omitempty"`
+	// Schema 2 only. Slowest observation since the last pull made inside a
+	// sampled span; histograms only.
+	Exemplar *DiagExemplar `protobuf:"bytes,7,opt,name=exemplar,proto3" json:"exemplar,omitempty"`
+	// Schema 2 only. When set, this exponential histogram replaces bounds and
+	// bucket_counts; count and sum still apply.
+	Exp           *DiagExpHistogram `protobuf:"bytes,8,opt,name=exp,proto3" json:"exp,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DiagPoint) Reset() {
 	*x = DiagPoint{}
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[12]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1103,7 +1190,7 @@ func (x *DiagPoint) String() string {
 func (*DiagPoint) ProtoMessage() {}
 
 func (x *DiagPoint) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[12]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1116,7 +1203,7 @@ func (x *DiagPoint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagPoint.ProtoReflect.Descriptor instead.
 func (*DiagPoint) Descriptor() ([]byte, []int) {
-	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{12}
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *DiagPoint) GetAttrs() []*DiagAttr {
@@ -1161,6 +1248,158 @@ func (x *DiagPoint) GetBucketCounts() []uint64 {
 	return nil
 }
 
+func (x *DiagPoint) GetExemplar() *DiagExemplar {
+	if x != nil {
+		return x.Exemplar
+	}
+	return nil
+}
+
+func (x *DiagPoint) GetExp() *DiagExpHistogram {
+	if x != nil {
+		return x.Exp
+	}
+	return nil
+}
+
+type DiagExemplar struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TraceId       []byte                 `protobuf:"bytes,1,opt,name=trace_id,json=traceId,proto3" json:"trace_id,omitempty"`
+	SpanId        []byte                 `protobuf:"bytes,2,opt,name=span_id,json=spanId,proto3" json:"span_id,omitempty"`
+	Value         float64                `protobuf:"fixed64,3,opt,name=value,proto3" json:"value,omitempty"`
+	TimeUnixNs    int64                  `protobuf:"varint,4,opt,name=time_unix_ns,json=timeUnixNs,proto3" json:"time_unix_ns,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiagExemplar) Reset() {
+	*x = DiagExemplar{}
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiagExemplar) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiagExemplar) ProtoMessage() {}
+
+func (x *DiagExemplar) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiagExemplar.ProtoReflect.Descriptor instead.
+func (*DiagExemplar) Descriptor() ([]byte, []int) {
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *DiagExemplar) GetTraceId() []byte {
+	if x != nil {
+		return x.TraceId
+	}
+	return nil
+}
+
+func (x *DiagExemplar) GetSpanId() []byte {
+	if x != nil {
+		return x.SpanId
+	}
+	return nil
+}
+
+func (x *DiagExemplar) GetValue() float64 {
+	if x != nil {
+		return x.Value
+	}
+	return 0
+}
+
+func (x *DiagExemplar) GetTimeUnixNs() int64 {
+	if x != nil {
+		return x.TimeUnixNs
+	}
+	return 0
+}
+
+// DiagExpHistogram holds positive observations in buckets (base^i, base^(i+1)]
+// with base = 2^(2^-scale). counts[k] is the bucket at index offset+k.
+type DiagExpHistogram struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Scale         int32                  `protobuf:"zigzag32,1,opt,name=scale,proto3" json:"scale,omitempty"`
+	ZeroCount     uint64                 `protobuf:"varint,2,opt,name=zero_count,json=zeroCount,proto3" json:"zero_count,omitempty"`
+	Offset        int32                  `protobuf:"zigzag32,3,opt,name=offset,proto3" json:"offset,omitempty"`
+	Counts        []uint64               `protobuf:"varint,4,rep,packed,name=counts,proto3" json:"counts,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiagExpHistogram) Reset() {
+	*x = DiagExpHistogram{}
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiagExpHistogram) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiagExpHistogram) ProtoMessage() {}
+
+func (x *DiagExpHistogram) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiagExpHistogram.ProtoReflect.Descriptor instead.
+func (*DiagExpHistogram) Descriptor() ([]byte, []int) {
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *DiagExpHistogram) GetScale() int32 {
+	if x != nil {
+		return x.Scale
+	}
+	return 0
+}
+
+func (x *DiagExpHistogram) GetZeroCount() uint64 {
+	if x != nil {
+		return x.ZeroCount
+	}
+	return 0
+}
+
+func (x *DiagExpHistogram) GetOffset() int32 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
+func (x *DiagExpHistogram) GetCounts() []uint64 {
+	if x != nil {
+		return x.Counts
+	}
+	return nil
+}
+
 type DiagAttr struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Key           DiagKey                `protobuf:"varint,1,opt,name=key,proto3,enum=omniview.sdk.lifecycle.v1.DiagKey" json:"key,omitempty"`
@@ -1171,7 +1410,7 @@ type DiagAttr struct {
 
 func (x *DiagAttr) Reset() {
 	*x = DiagAttr{}
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[13]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1183,7 +1422,7 @@ func (x *DiagAttr) String() string {
 func (*DiagAttr) ProtoMessage() {}
 
 func (x *DiagAttr) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[13]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1196,7 +1435,7 @@ func (x *DiagAttr) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagAttr.ProtoReflect.Descriptor instead.
 func (*DiagAttr) Descriptor() ([]byte, []int) {
-	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{13}
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *DiagAttr) GetKey() DiagKey {
@@ -1229,7 +1468,7 @@ type TraceSampling struct {
 
 func (x *TraceSampling) Reset() {
 	*x = TraceSampling{}
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[14]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1241,7 +1480,7 @@ func (x *TraceSampling) String() string {
 func (*TraceSampling) ProtoMessage() {}
 
 func (x *TraceSampling) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[14]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1254,7 +1493,7 @@ func (x *TraceSampling) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TraceSampling.ProtoReflect.Descriptor instead.
 func (*TraceSampling) Descriptor() ([]byte, []int) {
-	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{14}
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *TraceSampling) GetRootRatePerName() float64 {
@@ -1292,7 +1531,7 @@ type TelemetryProfiling struct {
 
 func (x *TelemetryProfiling) Reset() {
 	*x = TelemetryProfiling{}
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[15]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1304,7 +1543,7 @@ func (x *TelemetryProfiling) String() string {
 func (*TelemetryProfiling) ProtoMessage() {}
 
 func (x *TelemetryProfiling) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[15]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1317,7 +1556,7 @@ func (x *TelemetryProfiling) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemetryProfiling.ProtoReflect.Descriptor instead.
 func (*TelemetryProfiling) Descriptor() ([]byte, []int) {
-	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{15}
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *TelemetryProfiling) GetMode() TelemetryProfilingMode {
@@ -1369,7 +1608,7 @@ type TelemetryConfig struct {
 
 func (x *TelemetryConfig) Reset() {
 	*x = TelemetryConfig{}
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[16]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1381,7 +1620,7 @@ func (x *TelemetryConfig) String() string {
 func (*TelemetryConfig) ProtoMessage() {}
 
 func (x *TelemetryConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[16]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1394,7 +1633,7 @@ func (x *TelemetryConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemetryConfig.ProtoReflect.Descriptor instead.
 func (*TelemetryConfig) Descriptor() ([]byte, []int) {
-	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{16}
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *TelemetryConfig) GetGeneration() uint64 {
@@ -1465,7 +1704,7 @@ type TelemetryConfigAck struct {
 
 func (x *TelemetryConfigAck) Reset() {
 	*x = TelemetryConfigAck{}
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[17]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1477,7 +1716,7 @@ func (x *TelemetryConfigAck) String() string {
 func (*TelemetryConfigAck) ProtoMessage() {}
 
 func (x *TelemetryConfigAck) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[17]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1490,7 +1729,7 @@ func (x *TelemetryConfigAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemetryConfigAck.ProtoReflect.Descriptor instead.
 func (*TelemetryConfigAck) Descriptor() ([]byte, []int) {
-	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{17}
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *TelemetryConfigAck) GetAppliedGeneration() uint64 {
@@ -1539,26 +1778,48 @@ const file_proto_v1_lifecycle_lifecycle_proto_rawDesc = "" +
 	"\x05error\x18\x03 \x01(\tR\x05error\x12\x10\n" +
 	"\x03pid\x18\x04 \x01(\x03R\x03pid\"E\n" +
 	"\x15GetDiagnosticsRequest\x12,\n" +
-	"\x12max_schema_version\x18\x01 \x01(\rR\x10maxSchemaVersion\"\xee\x01\n" +
+	"\x12max_schema_version\x18\x01 \x01(\rR\x10maxSchemaVersion\"\xb7\x02\n" +
 	"\x16GetDiagnosticsResponse\x12%\n" +
 	"\x0eschema_version\x18\x01 \x01(\rR\rschemaVersion\x12\x1b\n" +
 	"\tplugin_id\x18\x02 \x01(\tR\bpluginId\x121\n" +
 	"\x15process_start_unix_ns\x18\x03 \x01(\x03R\x12processStartUnixNs\x12\x1c\n" +
 	"\ttruncated\x18\x04 \x01(\bR\ttruncated\x12?\n" +
-	"\ametrics\x18\x05 \x03(\v2%.omniview.sdk.lifecycle.v1.DiagMetricR\ametrics\"\xab\x01\n" +
+	"\ametrics\x18\x05 \x03(\v2%.omniview.sdk.lifecycle.v1.DiagMetricR\ametrics\x12G\n" +
+	"\n" +
+	"build_info\x18\x06 \x01(\v2(.omniview.sdk.lifecycle.v1.DiagBuildInfoR\tbuildInfo\"v\n" +
+	"\rDiagBuildInfo\x12%\n" +
+	"\x0eplugin_version\x18\x01 \x01(\tR\rpluginVersion\x12\x1f\n" +
+	"\vsdk_version\x18\x02 \x01(\tR\n" +
+	"sdkVersion\x12\x1d\n" +
+	"\n" +
+	"go_version\x18\x03 \x01(\tR\tgoVersion\"\xab\x01\n" +
 	"\n" +
 	"DiagMetric\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04unit\x18\x02 \x01(\tR\x04unit\x127\n" +
 	"\x04kind\x18\x03 \x01(\x0e2#.omniview.sdk.lifecycle.v1.DiagKindR\x04kind\x12<\n" +
-	"\x06points\x18\x04 \x03(\v2$.omniview.sdk.lifecycle.v1.DiagPointR\x06points\"\xc1\x01\n" +
+	"\x06points\x18\x04 \x03(\v2$.omniview.sdk.lifecycle.v1.DiagPointR\x06points\"\xc5\x02\n" +
 	"\tDiagPoint\x129\n" +
 	"\x05attrs\x18\x01 \x03(\v2#.omniview.sdk.lifecycle.v1.DiagAttrR\x05attrs\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\x01R\x05value\x12\x14\n" +
 	"\x05count\x18\x03 \x01(\x04R\x05count\x12\x10\n" +
 	"\x03sum\x18\x04 \x01(\x01R\x03sum\x12\x16\n" +
 	"\x06bounds\x18\x05 \x03(\x01R\x06bounds\x12#\n" +
-	"\rbucket_counts\x18\x06 \x03(\x04R\fbucketCounts\"V\n" +
+	"\rbucket_counts\x18\x06 \x03(\x04R\fbucketCounts\x12C\n" +
+	"\bexemplar\x18\a \x01(\v2'.omniview.sdk.lifecycle.v1.DiagExemplarR\bexemplar\x12=\n" +
+	"\x03exp\x18\b \x01(\v2+.omniview.sdk.lifecycle.v1.DiagExpHistogramR\x03exp\"z\n" +
+	"\fDiagExemplar\x12\x19\n" +
+	"\btrace_id\x18\x01 \x01(\fR\atraceId\x12\x17\n" +
+	"\aspan_id\x18\x02 \x01(\fR\x06spanId\x12\x14\n" +
+	"\x05value\x18\x03 \x01(\x01R\x05value\x12 \n" +
+	"\ftime_unix_ns\x18\x04 \x01(\x03R\n" +
+	"timeUnixNs\"w\n" +
+	"\x10DiagExpHistogram\x12\x14\n" +
+	"\x05scale\x18\x01 \x01(\x11R\x05scale\x12\x1d\n" +
+	"\n" +
+	"zero_count\x18\x02 \x01(\x04R\tzeroCount\x12\x16\n" +
+	"\x06offset\x18\x03 \x01(\x11R\x06offset\x12\x16\n" +
+	"\x06counts\x18\x04 \x03(\x04R\x06counts\"V\n" +
 	"\bDiagAttr\x124\n" +
 	"\x03key\x18\x01 \x01(\x0e2\".omniview.sdk.lifecycle.v1.DiagKeyR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value\"\x89\x01\n" +
@@ -1601,7 +1862,7 @@ const file_proto_v1_lifecycle_lifecycle_proto_rawDesc = "" +
 	"\x15DIAG_KIND_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11DIAG_KIND_COUNTER\x10\x01\x12\x13\n" +
 	"\x0fDIAG_KIND_GAUGE\x10\x02\x12\x17\n" +
-	"\x13DIAG_KIND_HISTOGRAM\x10\x03*\xe2\x01\n" +
+	"\x13DIAG_KIND_HISTOGRAM\x10\x03*\xaf\x02\n" +
 	"\aDiagKey\x12\x18\n" +
 	"\x14DIAG_KEY_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12DIAG_KEY_OPERATION\x10\x01\x12\x14\n" +
@@ -1612,7 +1873,11 @@ const file_proto_v1_lifecycle_lifecycle_proto_rawDesc = "" +
 	"\x0eDIAG_KEY_CACHE\x10\x06\x12\x12\n" +
 	"\x0eDIAG_KEY_QUEUE\x10\a\x12\x16\n" +
 	"\x12DIAG_KEY_DIRECTION\x10\b\x12\x12\n" +
-	"\x0eDIAG_KEY_EVENT\x10\t*\xb4\x01\n" +
+	"\x0eDIAG_KEY_EVENT\x10\t\x12\x17\n" +
+	"\x13DIAG_KEY_KIND_CLASS\x10\n" +
+	"\x12\x17\n" +
+	"\x13DIAG_KEY_VERB_CLASS\x10\v\x12\x19\n" +
+	"\x15DIAG_KEY_REASON_CLASS\x10\f*\xb4\x01\n" +
 	"\x0eTelemetryLevel\x12\x1f\n" +
 	"\x1bTELEMETRY_LEVEL_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13TELEMETRY_LEVEL_OFF\x10\x01\x12\x19\n" +
@@ -1654,7 +1919,7 @@ func file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP() []byte {
 }
 
 var file_proto_v1_lifecycle_lifecycle_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
-var file_proto_v1_lifecycle_lifecycle_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_proto_v1_lifecycle_lifecycle_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
 var file_proto_v1_lifecycle_lifecycle_proto_goTypes = []any{
 	(SensitiveLiteralKind)(0),            // 0: omniview.sdk.lifecycle.v1.SensitiveLiteralKind
 	(ServingStatus)(0),                   // 1: omniview.sdk.lifecycle.v1.ServingStatus
@@ -1674,50 +1939,56 @@ var file_proto_v1_lifecycle_lifecycle_proto_goTypes = []any{
 	(*ProfilingStatusResponse)(nil),      // 15: omniview.sdk.lifecycle.v1.ProfilingStatusResponse
 	(*GetDiagnosticsRequest)(nil),        // 16: omniview.sdk.lifecycle.v1.GetDiagnosticsRequest
 	(*GetDiagnosticsResponse)(nil),       // 17: omniview.sdk.lifecycle.v1.GetDiagnosticsResponse
-	(*DiagMetric)(nil),                   // 18: omniview.sdk.lifecycle.v1.DiagMetric
-	(*DiagPoint)(nil),                    // 19: omniview.sdk.lifecycle.v1.DiagPoint
-	(*DiagAttr)(nil),                     // 20: omniview.sdk.lifecycle.v1.DiagAttr
-	(*TraceSampling)(nil),                // 21: omniview.sdk.lifecycle.v1.TraceSampling
-	(*TelemetryProfiling)(nil),           // 22: omniview.sdk.lifecycle.v1.TelemetryProfiling
-	(*TelemetryConfig)(nil),              // 23: omniview.sdk.lifecycle.v1.TelemetryConfig
-	(*TelemetryConfigAck)(nil),           // 24: omniview.sdk.lifecycle.v1.TelemetryConfigAck
-	(*emptypb.Empty)(nil),                // 25: google.protobuf.Empty
+	(*DiagBuildInfo)(nil),                // 18: omniview.sdk.lifecycle.v1.DiagBuildInfo
+	(*DiagMetric)(nil),                   // 19: omniview.sdk.lifecycle.v1.DiagMetric
+	(*DiagPoint)(nil),                    // 20: omniview.sdk.lifecycle.v1.DiagPoint
+	(*DiagExemplar)(nil),                 // 21: omniview.sdk.lifecycle.v1.DiagExemplar
+	(*DiagExpHistogram)(nil),             // 22: omniview.sdk.lifecycle.v1.DiagExpHistogram
+	(*DiagAttr)(nil),                     // 23: omniview.sdk.lifecycle.v1.DiagAttr
+	(*TraceSampling)(nil),                // 24: omniview.sdk.lifecycle.v1.TraceSampling
+	(*TelemetryProfiling)(nil),           // 25: omniview.sdk.lifecycle.v1.TelemetryProfiling
+	(*TelemetryConfig)(nil),              // 26: omniview.sdk.lifecycle.v1.TelemetryConfig
+	(*TelemetryConfigAck)(nil),           // 27: omniview.sdk.lifecycle.v1.TelemetryConfigAck
+	(*emptypb.Empty)(nil),                // 28: google.protobuf.Empty
 }
 var file_proto_v1_lifecycle_lifecycle_proto_depIdxs = []int32{
 	9,  // 0: omniview.sdk.lifecycle.v1.GetSensitiveLiteralsResponse.literals:type_name -> omniview.sdk.lifecycle.v1.SensitiveLiteral
 	0,  // 1: omniview.sdk.lifecycle.v1.SensitiveLiteral.kind:type_name -> omniview.sdk.lifecycle.v1.SensitiveLiteralKind
 	1,  // 2: omniview.sdk.lifecycle.v1.HealthCheckResponse.status:type_name -> omniview.sdk.lifecycle.v1.ServingStatus
-	18, // 3: omniview.sdk.lifecycle.v1.GetDiagnosticsResponse.metrics:type_name -> omniview.sdk.lifecycle.v1.DiagMetric
-	2,  // 4: omniview.sdk.lifecycle.v1.DiagMetric.kind:type_name -> omniview.sdk.lifecycle.v1.DiagKind
-	19, // 5: omniview.sdk.lifecycle.v1.DiagMetric.points:type_name -> omniview.sdk.lifecycle.v1.DiagPoint
-	20, // 6: omniview.sdk.lifecycle.v1.DiagPoint.attrs:type_name -> omniview.sdk.lifecycle.v1.DiagAttr
-	3,  // 7: omniview.sdk.lifecycle.v1.DiagAttr.key:type_name -> omniview.sdk.lifecycle.v1.DiagKey
-	6,  // 8: omniview.sdk.lifecycle.v1.TelemetryProfiling.mode:type_name -> omniview.sdk.lifecycle.v1.TelemetryProfilingMode
-	4,  // 9: omniview.sdk.lifecycle.v1.TelemetryConfig.level:type_name -> omniview.sdk.lifecycle.v1.TelemetryLevel
-	21, // 10: omniview.sdk.lifecycle.v1.TelemetryConfig.sampling:type_name -> omniview.sdk.lifecycle.v1.TraceSampling
-	5,  // 11: omniview.sdk.lifecycle.v1.TelemetryConfig.log_level:type_name -> omniview.sdk.lifecycle.v1.TelemetryLogLevel
-	22, // 12: omniview.sdk.lifecycle.v1.TelemetryConfig.profiling:type_name -> omniview.sdk.lifecycle.v1.TelemetryProfiling
-	25, // 13: omniview.sdk.lifecycle.v1.PluginLifecycle.GetInfo:input_type -> google.protobuf.Empty
-	25, // 14: omniview.sdk.lifecycle.v1.PluginLifecycle.GetCapabilities:input_type -> google.protobuf.Empty
-	25, // 15: omniview.sdk.lifecycle.v1.PluginLifecycle.HealthCheck:input_type -> google.protobuf.Empty
-	25, // 16: omniview.sdk.lifecycle.v1.PluginLifecycle.GetProfilingStatus:input_type -> google.protobuf.Empty
-	16, // 17: omniview.sdk.lifecycle.v1.PluginLifecycle.GetDiagnostics:input_type -> omniview.sdk.lifecycle.v1.GetDiagnosticsRequest
-	11, // 18: omniview.sdk.lifecycle.v1.PluginLifecycle.BindHostServices:input_type -> omniview.sdk.lifecycle.v1.BindHostServicesRequest
-	23, // 19: omniview.sdk.lifecycle.v1.PluginLifecycle.SetTelemetryConfig:input_type -> omniview.sdk.lifecycle.v1.TelemetryConfig
-	7,  // 20: omniview.sdk.lifecycle.v1.PluginLifecycle.GetSensitiveLiterals:input_type -> omniview.sdk.lifecycle.v1.GetSensitiveLiteralsRequest
-	10, // 21: omniview.sdk.lifecycle.v1.PluginLifecycle.GetInfo:output_type -> omniview.sdk.lifecycle.v1.GetInfoResponse
-	13, // 22: omniview.sdk.lifecycle.v1.PluginLifecycle.GetCapabilities:output_type -> omniview.sdk.lifecycle.v1.GetCapabilitiesResponse
-	14, // 23: omniview.sdk.lifecycle.v1.PluginLifecycle.HealthCheck:output_type -> omniview.sdk.lifecycle.v1.HealthCheckResponse
-	15, // 24: omniview.sdk.lifecycle.v1.PluginLifecycle.GetProfilingStatus:output_type -> omniview.sdk.lifecycle.v1.ProfilingStatusResponse
-	17, // 25: omniview.sdk.lifecycle.v1.PluginLifecycle.GetDiagnostics:output_type -> omniview.sdk.lifecycle.v1.GetDiagnosticsResponse
-	12, // 26: omniview.sdk.lifecycle.v1.PluginLifecycle.BindHostServices:output_type -> omniview.sdk.lifecycle.v1.BindHostServicesResponse
-	24, // 27: omniview.sdk.lifecycle.v1.PluginLifecycle.SetTelemetryConfig:output_type -> omniview.sdk.lifecycle.v1.TelemetryConfigAck
-	8,  // 28: omniview.sdk.lifecycle.v1.PluginLifecycle.GetSensitiveLiterals:output_type -> omniview.sdk.lifecycle.v1.GetSensitiveLiteralsResponse
-	21, // [21:29] is the sub-list for method output_type
-	13, // [13:21] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	19, // 3: omniview.sdk.lifecycle.v1.GetDiagnosticsResponse.metrics:type_name -> omniview.sdk.lifecycle.v1.DiagMetric
+	18, // 4: omniview.sdk.lifecycle.v1.GetDiagnosticsResponse.build_info:type_name -> omniview.sdk.lifecycle.v1.DiagBuildInfo
+	2,  // 5: omniview.sdk.lifecycle.v1.DiagMetric.kind:type_name -> omniview.sdk.lifecycle.v1.DiagKind
+	20, // 6: omniview.sdk.lifecycle.v1.DiagMetric.points:type_name -> omniview.sdk.lifecycle.v1.DiagPoint
+	23, // 7: omniview.sdk.lifecycle.v1.DiagPoint.attrs:type_name -> omniview.sdk.lifecycle.v1.DiagAttr
+	21, // 8: omniview.sdk.lifecycle.v1.DiagPoint.exemplar:type_name -> omniview.sdk.lifecycle.v1.DiagExemplar
+	22, // 9: omniview.sdk.lifecycle.v1.DiagPoint.exp:type_name -> omniview.sdk.lifecycle.v1.DiagExpHistogram
+	3,  // 10: omniview.sdk.lifecycle.v1.DiagAttr.key:type_name -> omniview.sdk.lifecycle.v1.DiagKey
+	6,  // 11: omniview.sdk.lifecycle.v1.TelemetryProfiling.mode:type_name -> omniview.sdk.lifecycle.v1.TelemetryProfilingMode
+	4,  // 12: omniview.sdk.lifecycle.v1.TelemetryConfig.level:type_name -> omniview.sdk.lifecycle.v1.TelemetryLevel
+	24, // 13: omniview.sdk.lifecycle.v1.TelemetryConfig.sampling:type_name -> omniview.sdk.lifecycle.v1.TraceSampling
+	5,  // 14: omniview.sdk.lifecycle.v1.TelemetryConfig.log_level:type_name -> omniview.sdk.lifecycle.v1.TelemetryLogLevel
+	25, // 15: omniview.sdk.lifecycle.v1.TelemetryConfig.profiling:type_name -> omniview.sdk.lifecycle.v1.TelemetryProfiling
+	28, // 16: omniview.sdk.lifecycle.v1.PluginLifecycle.GetInfo:input_type -> google.protobuf.Empty
+	28, // 17: omniview.sdk.lifecycle.v1.PluginLifecycle.GetCapabilities:input_type -> google.protobuf.Empty
+	28, // 18: omniview.sdk.lifecycle.v1.PluginLifecycle.HealthCheck:input_type -> google.protobuf.Empty
+	28, // 19: omniview.sdk.lifecycle.v1.PluginLifecycle.GetProfilingStatus:input_type -> google.protobuf.Empty
+	16, // 20: omniview.sdk.lifecycle.v1.PluginLifecycle.GetDiagnostics:input_type -> omniview.sdk.lifecycle.v1.GetDiagnosticsRequest
+	11, // 21: omniview.sdk.lifecycle.v1.PluginLifecycle.BindHostServices:input_type -> omniview.sdk.lifecycle.v1.BindHostServicesRequest
+	26, // 22: omniview.sdk.lifecycle.v1.PluginLifecycle.SetTelemetryConfig:input_type -> omniview.sdk.lifecycle.v1.TelemetryConfig
+	7,  // 23: omniview.sdk.lifecycle.v1.PluginLifecycle.GetSensitiveLiterals:input_type -> omniview.sdk.lifecycle.v1.GetSensitiveLiteralsRequest
+	10, // 24: omniview.sdk.lifecycle.v1.PluginLifecycle.GetInfo:output_type -> omniview.sdk.lifecycle.v1.GetInfoResponse
+	13, // 25: omniview.sdk.lifecycle.v1.PluginLifecycle.GetCapabilities:output_type -> omniview.sdk.lifecycle.v1.GetCapabilitiesResponse
+	14, // 26: omniview.sdk.lifecycle.v1.PluginLifecycle.HealthCheck:output_type -> omniview.sdk.lifecycle.v1.HealthCheckResponse
+	15, // 27: omniview.sdk.lifecycle.v1.PluginLifecycle.GetProfilingStatus:output_type -> omniview.sdk.lifecycle.v1.ProfilingStatusResponse
+	17, // 28: omniview.sdk.lifecycle.v1.PluginLifecycle.GetDiagnostics:output_type -> omniview.sdk.lifecycle.v1.GetDiagnosticsResponse
+	12, // 29: omniview.sdk.lifecycle.v1.PluginLifecycle.BindHostServices:output_type -> omniview.sdk.lifecycle.v1.BindHostServicesResponse
+	27, // 30: omniview.sdk.lifecycle.v1.PluginLifecycle.SetTelemetryConfig:output_type -> omniview.sdk.lifecycle.v1.TelemetryConfigAck
+	8,  // 31: omniview.sdk.lifecycle.v1.PluginLifecycle.GetSensitiveLiterals:output_type -> omniview.sdk.lifecycle.v1.GetSensitiveLiteralsResponse
+	24, // [24:32] is the sub-list for method output_type
+	16, // [16:24] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_proto_v1_lifecycle_lifecycle_proto_init() }
@@ -1731,7 +2002,7 @@ func file_proto_v1_lifecycle_lifecycle_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_v1_lifecycle_lifecycle_proto_rawDesc), len(file_proto_v1_lifecycle_lifecycle_proto_rawDesc)),
 			NumEnums:      7,
-			NumMessages:   18,
+			NumMessages:   21,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
