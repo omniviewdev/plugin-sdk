@@ -53,6 +53,10 @@ plugin.SetLogLevel(logging.LevelDebug)
 - An unset or empty variable keeps Info.
 - An invalid value keeps Info and logs a Warn `invalid OMNIVIEW_PLUGIN_LOG_LEVEL` with the offending value (a level name, not a secret).
 
+### Log line format (`OMNIVIEW_PLUGIN_LOG_FORMAT`)
+
+The runtime backend writes hclog text lines by default. When the host sets `OMNIVIEW_PLUGIN_LOG_FORMAT=json` (case-insensitive), it writes one JSON object per line instead (`@level`, `@message`, `@module`, `@timestamp` plus the record fields), so go-plugin keeps the level of Warn and Error lines. A record logged with a context that holds a valid span carries `trace_id` and `span_id` hex fields, which the host can map to the OTel record trace and span ids. Any other value, or none, keeps the text format for hosts that parse text lines.
+
 ## Testing With Sink Assertions
 
 Use the recording sink:
