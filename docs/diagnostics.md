@@ -28,7 +28,7 @@ The SDK uses four instruments in the same process registry:
 | `omniview.plugin.self.sdk.connection.transitions` | counter | `phase`, `outcome` |
 | `omniview.plugin.self.sdk.panics` | counter | `operation` |
 
-These instruments share the 24-metric budget with plugin instruments. A plugin
+These instruments share the metric budget with plugin instruments. A plugin
 must use an SDK release that includes them and must be rebuilt to report them.
 
 ## Rules
@@ -36,12 +36,14 @@ must use an SDK release that includes them and must be rebuilt to report them.
 | Rule | Limit |
 |---|---|
 | Metric names | `^omniview\.plugin\.self\.[a-z0-9_.]{1,72}$` |
-| Metrics per plugin | 24 |
+| Metrics per plugin | 24 for a schema 1 host; 32 for a schema 2 host, up to 48 if the host grants more (`diag_metric_budget`) |
 | Points (series) per metric | 16 |
 | Attributes per point | 4 |
-| Attribute keys | closed enum: operation, outcome, phase, state, reason, cache, queue, direction, event |
+| Attribute keys | closed enum: operation, outcome, phase, state, reason, cache, queue, direction, event; schema 2 adds kind_class, verb_class, reason_class |
 | Attribute values | `^[a-z][a-z0-9_]{0,31}$` |
-| Histogram bounds | 1–16, finite, increasing |
+| Histogram bounds | 1–16, finite, increasing (none for an exponential histogram) |
+| Exponential histogram | at most 64 buckets per series; a wider range lowers the scale |
+| Units | case-sensitive UCUM, up to 24 characters, for example `ms`, `By`, `{call}` |
 | Reply size accepted by host | 64 KiB |
 
 Violations are dropped, never clamped, and mark the reply `truncated`
@@ -62,3 +64,20 @@ later observations and excess declarations truncate the registry. Then declare
 each permitted counter series with `Add(0, attrs...)` at start-up. Zero means
 the event has not happened since the process started. Leave gauges alone: an
 unobserved gauge has no value, and declaring one would invent a measurement.
+
+## Schema 2
+
+The host sends `max_schema_version: 2` to opt in. A host that sends nothing or
+`1` gets the schema 1 payload, which it can parse as before.
+
+| Feature | Schema 2 | Schema 1 host gets |
+|---|---|---|
+| Exemplar | `Histogram.RecordContext(ctx, v)` keeps the slowest observation made in a sampled span since the last pull (`DiagPoint.exemplar`: trace ID, span ID, value, time). The pull takes it. | none |
+| Exponential histogram | `Registry.ExpHistogram(name, unit)`; the point carries `exp` (scale, zero count, offset, counts) | explicit bounds derived from the buckets (at most 16) |
+| Build info | `build_info`: plugin, SDK and Go versions | none |
+| Runtime slots | `omniview.plugin.self.runtime.goroutines`, `.heap` (`By`) and `.gc_pause` (`ms`) gauges, outside the budget; the prefix is reserved | none |
+| Budget | metrics past the granted budget are left out, latest registered first, and mark the reply `truncated` | 24 |
+| Class keys | `kind_class`, `verb_class`, `reason_class` | points that carry one are left out and mark the reply `truncated` |
+
+The plugin lists `telemetry.exemplars` and `telemetry.exp_histogram` in its
+`SetTelemetryConfig` acknowledgement.

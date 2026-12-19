@@ -113,8 +113,18 @@ message GetDiagnosticsResponse {
   int64 process_start_unix_ns = 3;
   // True when the plugin dropped metrics, points or invalid observations.
   bool truncated = 4;
-  // At most 24 metrics.
+  // At most 24 metrics in schema 1; in schema 2 the granted budget (32 to 48)
+  // plus the reserved runtime metrics.
   repeated DiagMetric metrics = 5;
+  // Schema 2 only.
+  DiagBuildInfo build_info = 6;
+}
+
+// DiagBuildInfo names the plugin, SDK and Go toolchain versions. Schema 2 only.
+message DiagBuildInfo {
+  string plugin_version = 1;
+  string sdk_version = 2;
+  string go_version = 3;
 }
 
 enum DiagKind {
@@ -137,6 +147,10 @@ enum DiagKey {
   DIAG_KEY_QUEUE = 7;
   DIAG_KEY_DIRECTION = 8;
   DIAG_KEY_EVENT = 9;
+  // Schema 2 only: a v1 host never receives these keys.
+  DIAG_KEY_KIND_CLASS = 10;
+  DIAG_KEY_VERB_CLASS = 11;
+  DIAG_KEY_REASON_CLASS = 12;
 }
 
 message DiagMetric {
@@ -158,6 +172,28 @@ message DiagPoint {
   double sum = 4;
   repeated double bounds = 5;
   repeated uint64 bucket_counts = 6;
+  // Schema 2 only. Slowest observation since the last pull made inside a
+  // sampled span; histograms only.
+  DiagExemplar exemplar = 7;
+  // Schema 2 only. When set, this exponential histogram replaces bounds and
+  // bucket_counts; count and sum still apply.
+  DiagExpHistogram exp = 8;
+}
+
+message DiagExemplar {
+  bytes trace_id = 1;
+  bytes span_id = 2;
+  double value = 3;
+  int64 time_unix_ns = 4;
+}
+
+// DiagExpHistogram holds positive observations in buckets (base^i, base^(i+1)]
+// with base = 2^(2^-scale). counts[k] is the bucket at index offset+k.
+message DiagExpHistogram {
+  sint32 scale = 1;
+  uint64 zero_count = 2;
+  sint32 offset = 3;
+  repeated uint64 counts = 4;
 }
 
 message DiagAttr {

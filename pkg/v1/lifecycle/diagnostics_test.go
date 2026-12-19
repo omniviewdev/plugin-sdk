@@ -38,7 +38,9 @@ func TestGetDiagnosticsRoundTrip(t *testing.T) {
 	c, _ := reg.Counter("omniview.plugin.self.calls", "1")
 	c.Add(3, diagnostics.Attr{Key: diagnostics.KeyOutcome, Value: "ok"})
 	client := dial(t, func(s *grpc.Server) {
-		lifecyclepb.RegisterPluginLifecycleServer(s, &Server{PluginID: "p", Diagnostics: reg.Snapshot, StartUnixNano: reg.StartUnixNano()})
+		lifecyclepb.RegisterPluginLifecycleServer(s, &Server{
+			PluginID: "p", Diagnostics: reg.SnapshotFor, StartUnixNano: reg.StartUnixNano(),
+		})
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
