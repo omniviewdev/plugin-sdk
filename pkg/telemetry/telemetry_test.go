@@ -212,6 +212,8 @@ func TestProfilerConfigRefusesNonLoopback(t *testing.T) {
 }
 
 func TestProfilingLabelsLimitedToSpanName(t *testing.T) {
+	profileLabelsOn.Store(true)
+	t.Cleanup(func() { profileLabelsOn.Store(false) })
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSampler(sdktrace.AlwaysSample()))
 	lp := newSpanNameLabelProvider(tp)
 	ctx, span := lp.Tracer("t").Start(t.Context(), "root-op")

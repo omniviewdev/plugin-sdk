@@ -324,6 +324,7 @@ func (p *Plugin) Serve() {
 	closeCrash := p.installCrashCapture()
 
 	p.registerLifecycle()
+	telemetry.Health().SetReady()
 	plugin.Serve(&plugin.ServeConfig{
 		HandshakeConfig: p.meta.GenerateHandshakeConfig(),
 		VersionedPlugins: map[int]plugin.PluginSet{

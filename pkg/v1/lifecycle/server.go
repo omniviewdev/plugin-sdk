@@ -35,6 +35,9 @@ type Server struct {
 	Diagnostics func(diagnostics.Options) ([]*lifecyclepb.DiagMetric, bool)
 	// SensitiveLiterals lists literals seen this session; nil serves an empty list.
 	SensitiveLiterals func() ([]telemetry.SensitiveLiteral, bool)
+	// Health supplies readiness and reasons for HealthCheck; nil uses the
+	// process-wide telemetry.Health().
+	Health *telemetry.HealthTracker
 	// StartUnixNano identifies this process incarnation to the host.
 	StartUnixNano int64
 	// Telemetry receives the host's settings; nil answers SetTelemetryConfig
@@ -64,11 +67,46 @@ func (s *Server) GetCapabilities(_ context.Context, _ *emptypb.Empty) (*lifecycl
 	}, nil
 }
 
-// HealthCheck reports that this plugin process serves RPCs; it does not probe providers.
+// HealthCheck reports that this plugin process serves RPCs; it does not probe
+// providers. Status stays SERVING while the process answers, so a v1 host sees
+// no change. Readiness and reasons carry the plugin's own view: the host reads
+// them to set omniview.plugin.health{state}.
 func (s *Server) HealthCheck(_ context.Context, _ *emptypb.Empty) (*lifecyclepb.HealthCheckResponse, error) {
-	return &lifecyclepb.HealthCheckResponse{
-		Status: lifecyclepb.ServingStatus_SERVING_STATUS_SERVING,
-	}, nil
+	tracker := s.Health
+	if tracker == nil {
+		tracker = telemetry.Health()
+	}
+	snap := tracker.Snapshot()
+	resp := &lifecyclepb.HealthCheckResponse{
+		Status:    lifecyclepb.ServingStatus_SERVING_STATUS_SERVING,
+		Readiness: readinessToProto(snap.Readiness),
+	}
+	if len(snap.Reasons) > 0 {
+		resp.Reasons = make([]*lifecyclepb.DegradedReason, 0, len(snap.Reasons))
+	}
+	for _, r := range snap.Reasons {
+		resp.Reasons = append(resp.Reasons, &lifecyclepb.DegradedReason{
+			Code:  lifecyclepb.DegradedReasonCode(r.Code) + 1,
+			Scope: lifecyclepb.DegradedReasonScope(r.Scope) + 1,
+			Count: r.Count,
+		})
+	}
+	return resp, nil
+}
+
+func readinessToProto(r telemetry.Readiness) lifecyclepb.HealthReadiness {
+	switch r {
+	case telemetry.ReadinessStarting:
+		return lifecyclepb.HealthReadiness_HEALTH_READINESS_STARTING
+	case telemetry.ReadinessReady:
+		return lifecyclepb.HealthReadiness_HEALTH_READINESS_READY
+	case telemetry.ReadinessDegraded:
+		return lifecyclepb.HealthReadiness_HEALTH_READINESS_DEGRADED
+	case telemetry.ReadinessFailing:
+		return lifecyclepb.HealthReadiness_HEALTH_READINESS_FAILING
+	default:
+		return lifecyclepb.HealthReadiness_HEALTH_READINESS_UNSPECIFIED
+	}
 }
 
 // GetProfilingStatus reports current listener facts and this process's PID.

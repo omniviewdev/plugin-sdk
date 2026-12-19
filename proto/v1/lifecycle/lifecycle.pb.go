@@ -126,6 +126,184 @@ func (ServingStatus) EnumDescriptor() ([]byte, []int) {
 	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{1}
 }
 
+// HealthReadiness is how ready the plugin is to do useful work. It is separate
+// from ServingStatus: SERVING says the process answers RPCs.
+type HealthReadiness int32
+
+const (
+	// A plugin built before readiness existed. The host treats it as READY while
+	// status is SERVING.
+	HealthReadiness_HEALTH_READINESS_UNSPECIFIED HealthReadiness = 0
+	HealthReadiness_HEALTH_READINESS_STARTING    HealthReadiness = 1
+	HealthReadiness_HEALTH_READINESS_READY       HealthReadiness = 2
+	HealthReadiness_HEALTH_READINESS_DEGRADED    HealthReadiness = 3
+	HealthReadiness_HEALTH_READINESS_FAILING     HealthReadiness = 4
+)
+
+// Enum value maps for HealthReadiness.
+var (
+	HealthReadiness_name = map[int32]string{
+		0: "HEALTH_READINESS_UNSPECIFIED",
+		1: "HEALTH_READINESS_STARTING",
+		2: "HEALTH_READINESS_READY",
+		3: "HEALTH_READINESS_DEGRADED",
+		4: "HEALTH_READINESS_FAILING",
+	}
+	HealthReadiness_value = map[string]int32{
+		"HEALTH_READINESS_UNSPECIFIED": 0,
+		"HEALTH_READINESS_STARTING":    1,
+		"HEALTH_READINESS_READY":       2,
+		"HEALTH_READINESS_DEGRADED":    3,
+		"HEALTH_READINESS_FAILING":     4,
+	}
+)
+
+func (x HealthReadiness) Enum() *HealthReadiness {
+	p := new(HealthReadiness)
+	*p = x
+	return p
+}
+
+func (x HealthReadiness) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (HealthReadiness) Descriptor() protoreflect.EnumDescriptor {
+	return file_proto_v1_lifecycle_lifecycle_proto_enumTypes[2].Descriptor()
+}
+
+func (HealthReadiness) Type() protoreflect.EnumType {
+	return &file_proto_v1_lifecycle_lifecycle_proto_enumTypes[2]
+}
+
+func (x HealthReadiness) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use HealthReadiness.Descriptor instead.
+func (HealthReadiness) EnumDescriptor() ([]byte, []int) {
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{2}
+}
+
+// DegradedReasonCode is the closed set of reasons a plugin reports. It never
+// carries free text.
+type DegradedReasonCode int32
+
+const (
+	DegradedReasonCode_DEGRADED_REASON_CODE_UNSPECIFIED          DegradedReasonCode = 0
+	DegradedReasonCode_DEGRADED_REASON_CODE_AUTH_FAILED          DegradedReasonCode = 1
+	DegradedReasonCode_DEGRADED_REASON_CODE_ENDPOINT_UNREACHABLE DegradedReasonCode = 2
+	DegradedReasonCode_DEGRADED_REASON_CODE_SYNC_BACKLOG         DegradedReasonCode = 3
+	DegradedReasonCode_DEGRADED_REASON_CODE_QUEUE_OVERFLOW       DegradedReasonCode = 4
+	DegradedReasonCode_DEGRADED_REASON_CODE_PANIC_RECOVERED      DegradedReasonCode = 5
+	DegradedReasonCode_DEGRADED_REASON_CODE_QUOTA_EXCEEDED       DegradedReasonCode = 6
+	DegradedReasonCode_DEGRADED_REASON_CODE_DEPENDENCY_MISSING   DegradedReasonCode = 7
+	DegradedReasonCode_DEGRADED_REASON_CODE_CONFIG_INVALID       DegradedReasonCode = 8
+)
+
+// Enum value maps for DegradedReasonCode.
+var (
+	DegradedReasonCode_name = map[int32]string{
+		0: "DEGRADED_REASON_CODE_UNSPECIFIED",
+		1: "DEGRADED_REASON_CODE_AUTH_FAILED",
+		2: "DEGRADED_REASON_CODE_ENDPOINT_UNREACHABLE",
+		3: "DEGRADED_REASON_CODE_SYNC_BACKLOG",
+		4: "DEGRADED_REASON_CODE_QUEUE_OVERFLOW",
+		5: "DEGRADED_REASON_CODE_PANIC_RECOVERED",
+		6: "DEGRADED_REASON_CODE_QUOTA_EXCEEDED",
+		7: "DEGRADED_REASON_CODE_DEPENDENCY_MISSING",
+		8: "DEGRADED_REASON_CODE_CONFIG_INVALID",
+	}
+	DegradedReasonCode_value = map[string]int32{
+		"DEGRADED_REASON_CODE_UNSPECIFIED":          0,
+		"DEGRADED_REASON_CODE_AUTH_FAILED":          1,
+		"DEGRADED_REASON_CODE_ENDPOINT_UNREACHABLE": 2,
+		"DEGRADED_REASON_CODE_SYNC_BACKLOG":         3,
+		"DEGRADED_REASON_CODE_QUEUE_OVERFLOW":       4,
+		"DEGRADED_REASON_CODE_PANIC_RECOVERED":      5,
+		"DEGRADED_REASON_CODE_QUOTA_EXCEEDED":       6,
+		"DEGRADED_REASON_CODE_DEPENDENCY_MISSING":   7,
+		"DEGRADED_REASON_CODE_CONFIG_INVALID":       8,
+	}
+)
+
+func (x DegradedReasonCode) Enum() *DegradedReasonCode {
+	p := new(DegradedReasonCode)
+	*p = x
+	return p
+}
+
+func (x DegradedReasonCode) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (DegradedReasonCode) Descriptor() protoreflect.EnumDescriptor {
+	return file_proto_v1_lifecycle_lifecycle_proto_enumTypes[3].Descriptor()
+}
+
+func (DegradedReasonCode) Type() protoreflect.EnumType {
+	return &file_proto_v1_lifecycle_lifecycle_proto_enumTypes[3]
+}
+
+func (x DegradedReasonCode) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use DegradedReasonCode.Descriptor instead.
+func (DegradedReasonCode) EnumDescriptor() ([]byte, []int) {
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{3}
+}
+
+// DegradedReasonScope says how wide a reason is. It never names a connection.
+type DegradedReasonScope int32
+
+const (
+	DegradedReasonScope_DEGRADED_REASON_SCOPE_UNSPECIFIED DegradedReasonScope = 0
+	DegradedReasonScope_DEGRADED_REASON_SCOPE_PLUGIN      DegradedReasonScope = 1
+	DegradedReasonScope_DEGRADED_REASON_SCOPE_CONNECTION  DegradedReasonScope = 2
+)
+
+// Enum value maps for DegradedReasonScope.
+var (
+	DegradedReasonScope_name = map[int32]string{
+		0: "DEGRADED_REASON_SCOPE_UNSPECIFIED",
+		1: "DEGRADED_REASON_SCOPE_PLUGIN",
+		2: "DEGRADED_REASON_SCOPE_CONNECTION",
+	}
+	DegradedReasonScope_value = map[string]int32{
+		"DEGRADED_REASON_SCOPE_UNSPECIFIED": 0,
+		"DEGRADED_REASON_SCOPE_PLUGIN":      1,
+		"DEGRADED_REASON_SCOPE_CONNECTION":  2,
+	}
+)
+
+func (x DegradedReasonScope) Enum() *DegradedReasonScope {
+	p := new(DegradedReasonScope)
+	*p = x
+	return p
+}
+
+func (x DegradedReasonScope) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (DegradedReasonScope) Descriptor() protoreflect.EnumDescriptor {
+	return file_proto_v1_lifecycle_lifecycle_proto_enumTypes[4].Descriptor()
+}
+
+func (DegradedReasonScope) Type() protoreflect.EnumType {
+	return &file_proto_v1_lifecycle_lifecycle_proto_enumTypes[4]
+}
+
+func (x DegradedReasonScope) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use DegradedReasonScope.Descriptor instead.
+func (DegradedReasonScope) EnumDescriptor() ([]byte, []int) {
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{4}
+}
+
 type DiagKind int32
 
 const (
@@ -162,11 +340,11 @@ func (x DiagKind) String() string {
 }
 
 func (DiagKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_proto_v1_lifecycle_lifecycle_proto_enumTypes[2].Descriptor()
+	return file_proto_v1_lifecycle_lifecycle_proto_enumTypes[5].Descriptor()
 }
 
 func (DiagKind) Type() protoreflect.EnumType {
-	return &file_proto_v1_lifecycle_lifecycle_proto_enumTypes[2]
+	return &file_proto_v1_lifecycle_lifecycle_proto_enumTypes[5]
 }
 
 func (x DiagKind) Number() protoreflect.EnumNumber {
@@ -175,7 +353,7 @@ func (x DiagKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use DiagKind.Descriptor instead.
 func (DiagKind) EnumDescriptor() ([]byte, []int) {
-	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{2}
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{5}
 }
 
 // DiagKey is a closed set: attributes can never carry resource names, queries
@@ -244,11 +422,11 @@ func (x DiagKey) String() string {
 }
 
 func (DiagKey) Descriptor() protoreflect.EnumDescriptor {
-	return file_proto_v1_lifecycle_lifecycle_proto_enumTypes[3].Descriptor()
+	return file_proto_v1_lifecycle_lifecycle_proto_enumTypes[6].Descriptor()
 }
 
 func (DiagKey) Type() protoreflect.EnumType {
-	return &file_proto_v1_lifecycle_lifecycle_proto_enumTypes[3]
+	return &file_proto_v1_lifecycle_lifecycle_proto_enumTypes[6]
 }
 
 func (x DiagKey) Number() protoreflect.EnumNumber {
@@ -257,7 +435,7 @@ func (x DiagKey) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use DiagKey.Descriptor instead.
 func (DiagKey) EnumDescriptor() ([]byte, []int) {
-	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{3}
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{6}
 }
 
 // TelemetryLevel is the consent level the host resolved for this process.
@@ -303,11 +481,11 @@ func (x TelemetryLevel) String() string {
 }
 
 func (TelemetryLevel) Descriptor() protoreflect.EnumDescriptor {
-	return file_proto_v1_lifecycle_lifecycle_proto_enumTypes[4].Descriptor()
+	return file_proto_v1_lifecycle_lifecycle_proto_enumTypes[7].Descriptor()
 }
 
 func (TelemetryLevel) Type() protoreflect.EnumType {
-	return &file_proto_v1_lifecycle_lifecycle_proto_enumTypes[4]
+	return &file_proto_v1_lifecycle_lifecycle_proto_enumTypes[7]
 }
 
 func (x TelemetryLevel) Number() protoreflect.EnumNumber {
@@ -316,7 +494,7 @@ func (x TelemetryLevel) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use TelemetryLevel.Descriptor instead.
 func (TelemetryLevel) EnumDescriptor() ([]byte, []int) {
-	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{4}
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{7}
 }
 
 // TelemetryLogLevel is the lowest log severity the plugin should emit.
@@ -359,11 +537,11 @@ func (x TelemetryLogLevel) String() string {
 }
 
 func (TelemetryLogLevel) Descriptor() protoreflect.EnumDescriptor {
-	return file_proto_v1_lifecycle_lifecycle_proto_enumTypes[5].Descriptor()
+	return file_proto_v1_lifecycle_lifecycle_proto_enumTypes[8].Descriptor()
 }
 
 func (TelemetryLogLevel) Type() protoreflect.EnumType {
-	return &file_proto_v1_lifecycle_lifecycle_proto_enumTypes[5]
+	return &file_proto_v1_lifecycle_lifecycle_proto_enumTypes[8]
 }
 
 func (x TelemetryLogLevel) Number() protoreflect.EnumNumber {
@@ -372,7 +550,7 @@ func (x TelemetryLogLevel) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use TelemetryLogLevel.Descriptor instead.
 func (TelemetryLogLevel) EnumDescriptor() ([]byte, []int) {
-	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{5}
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{8}
 }
 
 // TelemetryProfilingMode says whether the plugin may run its profiler.
@@ -412,11 +590,11 @@ func (x TelemetryProfilingMode) String() string {
 }
 
 func (TelemetryProfilingMode) Descriptor() protoreflect.EnumDescriptor {
-	return file_proto_v1_lifecycle_lifecycle_proto_enumTypes[6].Descriptor()
+	return file_proto_v1_lifecycle_lifecycle_proto_enumTypes[9].Descriptor()
 }
 
 func (TelemetryProfilingMode) Type() protoreflect.EnumType {
-	return &file_proto_v1_lifecycle_lifecycle_proto_enumTypes[6]
+	return &file_proto_v1_lifecycle_lifecycle_proto_enumTypes[9]
 }
 
 func (x TelemetryProfilingMode) Number() protoreflect.EnumNumber {
@@ -425,7 +603,7 @@ func (x TelemetryProfilingMode) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use TelemetryProfilingMode.Descriptor instead.
 func (TelemetryProfilingMode) EnumDescriptor() ([]byte, []int) {
-	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{6}
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{9}
 }
 
 type GetSensitiveLiteralsRequest struct {
@@ -778,16 +956,83 @@ func (x *GetCapabilitiesResponse) GetCapabilities() []string {
 	return nil
 }
 
+// DegradedReason is one active reason for a readiness below READY.
+type DegradedReason struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Code  DegradedReasonCode     `protobuf:"varint,1,opt,name=code,proto3,enum=omniview.sdk.lifecycle.v1.DegradedReasonCode" json:"code,omitempty"`
+	Scope DegradedReasonScope    `protobuf:"varint,2,opt,name=scope,proto3,enum=omniview.sdk.lifecycle.v1.DegradedReasonScope" json:"scope,omitempty"`
+	// Times the plugin reported this reason since it last recovered from it.
+	Count         uint32 `protobuf:"varint,3,opt,name=count,proto3" json:"count,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DegradedReason) Reset() {
+	*x = DegradedReason{}
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DegradedReason) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DegradedReason) ProtoMessage() {}
+
+func (x *DegradedReason) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DegradedReason.ProtoReflect.Descriptor instead.
+func (*DegradedReason) Descriptor() ([]byte, []int) {
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *DegradedReason) GetCode() DegradedReasonCode {
+	if x != nil {
+		return x.Code
+	}
+	return DegradedReasonCode_DEGRADED_REASON_CODE_UNSPECIFIED
+}
+
+func (x *DegradedReason) GetScope() DegradedReasonScope {
+	if x != nil {
+		return x.Scope
+	}
+	return DegradedReasonScope_DEGRADED_REASON_SCOPE_UNSPECIFIED
+}
+
+func (x *DegradedReason) GetCount() uint32 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
+}
+
 type HealthCheckResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Status        ServingStatus          `protobuf:"varint,1,opt,name=status,proto3,enum=omniview.sdk.lifecycle.v1.ServingStatus" json:"status,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Status ServingStatus          `protobuf:"varint,1,opt,name=status,proto3,enum=omniview.sdk.lifecycle.v1.ServingStatus" json:"status,omitempty"`
+	// Fields 2 and 3 are absent from a plugin built before telemetry v2; a v1
+	// host ignores them.
+	Readiness HealthReadiness `protobuf:"varint,2,opt,name=readiness,proto3,enum=omniview.sdk.lifecycle.v1.HealthReadiness" json:"readiness,omitempty"`
+	// At most one entry per (code, scope), ordered by code then scope.
+	Reasons       []*DegradedReason `protobuf:"bytes,3,rep,name=reasons,proto3" json:"reasons,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *HealthCheckResponse) Reset() {
 	*x = HealthCheckResponse{}
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[7]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -799,7 +1044,7 @@ func (x *HealthCheckResponse) String() string {
 func (*HealthCheckResponse) ProtoMessage() {}
 
 func (x *HealthCheckResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[7]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -812,7 +1057,7 @@ func (x *HealthCheckResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HealthCheckResponse.ProtoReflect.Descriptor instead.
 func (*HealthCheckResponse) Descriptor() ([]byte, []int) {
-	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{7}
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *HealthCheckResponse) GetStatus() ServingStatus {
@@ -820,6 +1065,20 @@ func (x *HealthCheckResponse) GetStatus() ServingStatus {
 		return x.Status
 	}
 	return ServingStatus_SERVING_STATUS_UNKNOWN
+}
+
+func (x *HealthCheckResponse) GetReadiness() HealthReadiness {
+	if x != nil {
+		return x.Readiness
+	}
+	return HealthReadiness_HEALTH_READINESS_UNSPECIFIED
+}
+
+func (x *HealthCheckResponse) GetReasons() []*DegradedReason {
+	if x != nil {
+		return x.Reasons
+	}
+	return nil
 }
 
 type ProfilingStatusResponse struct {
@@ -834,7 +1093,7 @@ type ProfilingStatusResponse struct {
 
 func (x *ProfilingStatusResponse) Reset() {
 	*x = ProfilingStatusResponse{}
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[8]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -846,7 +1105,7 @@ func (x *ProfilingStatusResponse) String() string {
 func (*ProfilingStatusResponse) ProtoMessage() {}
 
 func (x *ProfilingStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[8]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -859,7 +1118,7 @@ func (x *ProfilingStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProfilingStatusResponse.ProtoReflect.Descriptor instead.
 func (*ProfilingStatusResponse) Descriptor() ([]byte, []int) {
-	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{8}
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ProfilingStatusResponse) GetRunning() bool {
@@ -900,7 +1159,7 @@ type GetDiagnosticsRequest struct {
 
 func (x *GetDiagnosticsRequest) Reset() {
 	*x = GetDiagnosticsRequest{}
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[9]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -912,7 +1171,7 @@ func (x *GetDiagnosticsRequest) String() string {
 func (*GetDiagnosticsRequest) ProtoMessage() {}
 
 func (x *GetDiagnosticsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[9]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -925,7 +1184,7 @@ func (x *GetDiagnosticsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDiagnosticsRequest.ProtoReflect.Descriptor instead.
 func (*GetDiagnosticsRequest) Descriptor() ([]byte, []int) {
-	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{9}
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *GetDiagnosticsRequest) GetMaxSchemaVersion() uint32 {
@@ -954,7 +1213,7 @@ type GetDiagnosticsResponse struct {
 
 func (x *GetDiagnosticsResponse) Reset() {
 	*x = GetDiagnosticsResponse{}
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[10]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -966,7 +1225,7 @@ func (x *GetDiagnosticsResponse) String() string {
 func (*GetDiagnosticsResponse) ProtoMessage() {}
 
 func (x *GetDiagnosticsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[10]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -979,7 +1238,7 @@ func (x *GetDiagnosticsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDiagnosticsResponse.ProtoReflect.Descriptor instead.
 func (*GetDiagnosticsResponse) Descriptor() ([]byte, []int) {
-	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{10}
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *GetDiagnosticsResponse) GetSchemaVersion() uint32 {
@@ -1036,7 +1295,7 @@ type DiagBuildInfo struct {
 
 func (x *DiagBuildInfo) Reset() {
 	*x = DiagBuildInfo{}
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[11]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1048,7 +1307,7 @@ func (x *DiagBuildInfo) String() string {
 func (*DiagBuildInfo) ProtoMessage() {}
 
 func (x *DiagBuildInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[11]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1061,7 +1320,7 @@ func (x *DiagBuildInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagBuildInfo.ProtoReflect.Descriptor instead.
 func (*DiagBuildInfo) Descriptor() ([]byte, []int) {
-	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{11}
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *DiagBuildInfo) GetPluginVersion() string {
@@ -1099,7 +1358,7 @@ type DiagMetric struct {
 
 func (x *DiagMetric) Reset() {
 	*x = DiagMetric{}
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[12]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1111,7 +1370,7 @@ func (x *DiagMetric) String() string {
 func (*DiagMetric) ProtoMessage() {}
 
 func (x *DiagMetric) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[12]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1124,7 +1383,7 @@ func (x *DiagMetric) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagMetric.ProtoReflect.Descriptor instead.
 func (*DiagMetric) Descriptor() ([]byte, []int) {
-	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{12}
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *DiagMetric) GetName() string {
@@ -1178,7 +1437,7 @@ type DiagPoint struct {
 
 func (x *DiagPoint) Reset() {
 	*x = DiagPoint{}
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[13]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1190,7 +1449,7 @@ func (x *DiagPoint) String() string {
 func (*DiagPoint) ProtoMessage() {}
 
 func (x *DiagPoint) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[13]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1203,7 +1462,7 @@ func (x *DiagPoint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagPoint.ProtoReflect.Descriptor instead.
 func (*DiagPoint) Descriptor() ([]byte, []int) {
-	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{13}
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *DiagPoint) GetAttrs() []*DiagAttr {
@@ -1274,7 +1533,7 @@ type DiagExemplar struct {
 
 func (x *DiagExemplar) Reset() {
 	*x = DiagExemplar{}
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[14]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1286,7 +1545,7 @@ func (x *DiagExemplar) String() string {
 func (*DiagExemplar) ProtoMessage() {}
 
 func (x *DiagExemplar) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[14]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1299,7 +1558,7 @@ func (x *DiagExemplar) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagExemplar.ProtoReflect.Descriptor instead.
 func (*DiagExemplar) Descriptor() ([]byte, []int) {
-	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{14}
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *DiagExemplar) GetTraceId() []byte {
@@ -1344,7 +1603,7 @@ type DiagExpHistogram struct {
 
 func (x *DiagExpHistogram) Reset() {
 	*x = DiagExpHistogram{}
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[15]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1356,7 +1615,7 @@ func (x *DiagExpHistogram) String() string {
 func (*DiagExpHistogram) ProtoMessage() {}
 
 func (x *DiagExpHistogram) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[15]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1369,7 +1628,7 @@ func (x *DiagExpHistogram) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagExpHistogram.ProtoReflect.Descriptor instead.
 func (*DiagExpHistogram) Descriptor() ([]byte, []int) {
-	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{15}
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *DiagExpHistogram) GetScale() int32 {
@@ -1410,7 +1669,7 @@ type DiagAttr struct {
 
 func (x *DiagAttr) Reset() {
 	*x = DiagAttr{}
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[16]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1422,7 +1681,7 @@ func (x *DiagAttr) String() string {
 func (*DiagAttr) ProtoMessage() {}
 
 func (x *DiagAttr) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[16]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1435,7 +1694,7 @@ func (x *DiagAttr) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagAttr.ProtoReflect.Descriptor instead.
 func (*DiagAttr) Descriptor() ([]byte, []int) {
-	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{16}
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *DiagAttr) GetKey() DiagKey {
@@ -1468,7 +1727,7 @@ type TraceSampling struct {
 
 func (x *TraceSampling) Reset() {
 	*x = TraceSampling{}
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[17]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1480,7 +1739,7 @@ func (x *TraceSampling) String() string {
 func (*TraceSampling) ProtoMessage() {}
 
 func (x *TraceSampling) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[17]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1493,7 +1752,7 @@ func (x *TraceSampling) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TraceSampling.ProtoReflect.Descriptor instead.
 func (*TraceSampling) Descriptor() ([]byte, []int) {
-	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{17}
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *TraceSampling) GetRootRatePerName() float64 {
@@ -1531,7 +1790,7 @@ type TelemetryProfiling struct {
 
 func (x *TelemetryProfiling) Reset() {
 	*x = TelemetryProfiling{}
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[18]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1543,7 +1802,7 @@ func (x *TelemetryProfiling) String() string {
 func (*TelemetryProfiling) ProtoMessage() {}
 
 func (x *TelemetryProfiling) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[18]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1556,7 +1815,7 @@ func (x *TelemetryProfiling) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemetryProfiling.ProtoReflect.Descriptor instead.
 func (*TelemetryProfiling) Descriptor() ([]byte, []int) {
-	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{18}
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *TelemetryProfiling) GetMode() TelemetryProfilingMode {
@@ -1608,7 +1867,7 @@ type TelemetryConfig struct {
 
 func (x *TelemetryConfig) Reset() {
 	*x = TelemetryConfig{}
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[19]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1620,7 +1879,7 @@ func (x *TelemetryConfig) String() string {
 func (*TelemetryConfig) ProtoMessage() {}
 
 func (x *TelemetryConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[19]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1633,7 +1892,7 @@ func (x *TelemetryConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemetryConfig.ProtoReflect.Descriptor instead.
 func (*TelemetryConfig) Descriptor() ([]byte, []int) {
-	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{19}
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *TelemetryConfig) GetGeneration() uint64 {
@@ -1704,7 +1963,7 @@ type TelemetryConfigAck struct {
 
 func (x *TelemetryConfigAck) Reset() {
 	*x = TelemetryConfigAck{}
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[20]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1716,7 +1975,7 @@ func (x *TelemetryConfigAck) String() string {
 func (*TelemetryConfigAck) ProtoMessage() {}
 
 func (x *TelemetryConfigAck) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[20]
+	mi := &file_proto_v1_lifecycle_lifecycle_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1729,7 +1988,7 @@ func (x *TelemetryConfigAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemetryConfigAck.ProtoReflect.Descriptor instead.
 func (*TelemetryConfigAck) Descriptor() ([]byte, []int) {
-	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{20}
+	return file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *TelemetryConfigAck) GetAppliedGeneration() uint64 {
@@ -1769,9 +2028,15 @@ const file_proto_v1_lifecycle_lifecycle_proto_rawDesc = "" +
 	"\x18BindHostServicesResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\"=\n" +
 	"\x17GetCapabilitiesResponse\x12\"\n" +
-	"\fcapabilities\x18\x01 \x03(\tR\fcapabilities\"W\n" +
+	"\fcapabilities\x18\x01 \x03(\tR\fcapabilities\"\xaf\x01\n" +
+	"\x0eDegradedReason\x12A\n" +
+	"\x04code\x18\x01 \x01(\x0e2-.omniview.sdk.lifecycle.v1.DegradedReasonCodeR\x04code\x12D\n" +
+	"\x05scope\x18\x02 \x01(\x0e2..omniview.sdk.lifecycle.v1.DegradedReasonScopeR\x05scope\x12\x14\n" +
+	"\x05count\x18\x03 \x01(\rR\x05count\"\xe6\x01\n" +
 	"\x13HealthCheckResponse\x12@\n" +
-	"\x06status\x18\x01 \x01(\x0e2(.omniview.sdk.lifecycle.v1.ServingStatusR\x06status\"m\n" +
+	"\x06status\x18\x01 \x01(\x0e2(.omniview.sdk.lifecycle.v1.ServingStatusR\x06status\x12H\n" +
+	"\treadiness\x18\x02 \x01(\x0e2*.omniview.sdk.lifecycle.v1.HealthReadinessR\treadiness\x12C\n" +
+	"\areasons\x18\x03 \x03(\v2).omniview.sdk.lifecycle.v1.DegradedReasonR\areasons\"m\n" +
 	"\x17ProfilingStatusResponse\x12\x18\n" +
 	"\arunning\x18\x01 \x01(\bR\arunning\x12\x10\n" +
 	"\x03url\x18\x02 \x01(\tR\x03url\x12\x14\n" +
@@ -1857,7 +2122,27 @@ const file_proto_v1_lifecycle_lifecycle_proto_rawDesc = "" +
 	"\rServingStatus\x12\x1a\n" +
 	"\x16SERVING_STATUS_UNKNOWN\x10\x00\x12\x1a\n" +
 	"\x16SERVING_STATUS_SERVING\x10\x01\x12\x1e\n" +
-	"\x1aSERVING_STATUS_NOT_SERVING\x10\x02*j\n" +
+	"\x1aSERVING_STATUS_NOT_SERVING\x10\x02*\xab\x01\n" +
+	"\x0fHealthReadiness\x12 \n" +
+	"\x1cHEALTH_READINESS_UNSPECIFIED\x10\x00\x12\x1d\n" +
+	"\x19HEALTH_READINESS_STARTING\x10\x01\x12\x1a\n" +
+	"\x16HEALTH_READINESS_READY\x10\x02\x12\x1d\n" +
+	"\x19HEALTH_READINESS_DEGRADED\x10\x03\x12\x1c\n" +
+	"\x18HEALTH_READINESS_FAILING\x10\x04*\x88\x03\n" +
+	"\x12DegradedReasonCode\x12$\n" +
+	" DEGRADED_REASON_CODE_UNSPECIFIED\x10\x00\x12$\n" +
+	" DEGRADED_REASON_CODE_AUTH_FAILED\x10\x01\x12-\n" +
+	")DEGRADED_REASON_CODE_ENDPOINT_UNREACHABLE\x10\x02\x12%\n" +
+	"!DEGRADED_REASON_CODE_SYNC_BACKLOG\x10\x03\x12'\n" +
+	"#DEGRADED_REASON_CODE_QUEUE_OVERFLOW\x10\x04\x12(\n" +
+	"$DEGRADED_REASON_CODE_PANIC_RECOVERED\x10\x05\x12'\n" +
+	"#DEGRADED_REASON_CODE_QUOTA_EXCEEDED\x10\x06\x12+\n" +
+	"'DEGRADED_REASON_CODE_DEPENDENCY_MISSING\x10\a\x12'\n" +
+	"#DEGRADED_REASON_CODE_CONFIG_INVALID\x10\b*\x84\x01\n" +
+	"\x13DegradedReasonScope\x12%\n" +
+	"!DEGRADED_REASON_SCOPE_UNSPECIFIED\x10\x00\x12 \n" +
+	"\x1cDEGRADED_REASON_SCOPE_PLUGIN\x10\x01\x12$\n" +
+	" DEGRADED_REASON_SCOPE_CONNECTION\x10\x02*j\n" +
 	"\bDiagKind\x12\x19\n" +
 	"\x15DIAG_KIND_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11DIAG_KIND_COUNTER\x10\x01\x12\x13\n" +
@@ -1918,77 +2203,85 @@ func file_proto_v1_lifecycle_lifecycle_proto_rawDescGZIP() []byte {
 	return file_proto_v1_lifecycle_lifecycle_proto_rawDescData
 }
 
-var file_proto_v1_lifecycle_lifecycle_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
-var file_proto_v1_lifecycle_lifecycle_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
+var file_proto_v1_lifecycle_lifecycle_proto_enumTypes = make([]protoimpl.EnumInfo, 10)
+var file_proto_v1_lifecycle_lifecycle_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
 var file_proto_v1_lifecycle_lifecycle_proto_goTypes = []any{
 	(SensitiveLiteralKind)(0),            // 0: omniview.sdk.lifecycle.v1.SensitiveLiteralKind
 	(ServingStatus)(0),                   // 1: omniview.sdk.lifecycle.v1.ServingStatus
-	(DiagKind)(0),                        // 2: omniview.sdk.lifecycle.v1.DiagKind
-	(DiagKey)(0),                         // 3: omniview.sdk.lifecycle.v1.DiagKey
-	(TelemetryLevel)(0),                  // 4: omniview.sdk.lifecycle.v1.TelemetryLevel
-	(TelemetryLogLevel)(0),               // 5: omniview.sdk.lifecycle.v1.TelemetryLogLevel
-	(TelemetryProfilingMode)(0),          // 6: omniview.sdk.lifecycle.v1.TelemetryProfilingMode
-	(*GetSensitiveLiteralsRequest)(nil),  // 7: omniview.sdk.lifecycle.v1.GetSensitiveLiteralsRequest
-	(*GetSensitiveLiteralsResponse)(nil), // 8: omniview.sdk.lifecycle.v1.GetSensitiveLiteralsResponse
-	(*SensitiveLiteral)(nil),             // 9: omniview.sdk.lifecycle.v1.SensitiveLiteral
-	(*GetInfoResponse)(nil),              // 10: omniview.sdk.lifecycle.v1.GetInfoResponse
-	(*BindHostServicesRequest)(nil),      // 11: omniview.sdk.lifecycle.v1.BindHostServicesRequest
-	(*BindHostServicesResponse)(nil),     // 12: omniview.sdk.lifecycle.v1.BindHostServicesResponse
-	(*GetCapabilitiesResponse)(nil),      // 13: omniview.sdk.lifecycle.v1.GetCapabilitiesResponse
-	(*HealthCheckResponse)(nil),          // 14: omniview.sdk.lifecycle.v1.HealthCheckResponse
-	(*ProfilingStatusResponse)(nil),      // 15: omniview.sdk.lifecycle.v1.ProfilingStatusResponse
-	(*GetDiagnosticsRequest)(nil),        // 16: omniview.sdk.lifecycle.v1.GetDiagnosticsRequest
-	(*GetDiagnosticsResponse)(nil),       // 17: omniview.sdk.lifecycle.v1.GetDiagnosticsResponse
-	(*DiagBuildInfo)(nil),                // 18: omniview.sdk.lifecycle.v1.DiagBuildInfo
-	(*DiagMetric)(nil),                   // 19: omniview.sdk.lifecycle.v1.DiagMetric
-	(*DiagPoint)(nil),                    // 20: omniview.sdk.lifecycle.v1.DiagPoint
-	(*DiagExemplar)(nil),                 // 21: omniview.sdk.lifecycle.v1.DiagExemplar
-	(*DiagExpHistogram)(nil),             // 22: omniview.sdk.lifecycle.v1.DiagExpHistogram
-	(*DiagAttr)(nil),                     // 23: omniview.sdk.lifecycle.v1.DiagAttr
-	(*TraceSampling)(nil),                // 24: omniview.sdk.lifecycle.v1.TraceSampling
-	(*TelemetryProfiling)(nil),           // 25: omniview.sdk.lifecycle.v1.TelemetryProfiling
-	(*TelemetryConfig)(nil),              // 26: omniview.sdk.lifecycle.v1.TelemetryConfig
-	(*TelemetryConfigAck)(nil),           // 27: omniview.sdk.lifecycle.v1.TelemetryConfigAck
-	(*emptypb.Empty)(nil),                // 28: google.protobuf.Empty
+	(HealthReadiness)(0),                 // 2: omniview.sdk.lifecycle.v1.HealthReadiness
+	(DegradedReasonCode)(0),              // 3: omniview.sdk.lifecycle.v1.DegradedReasonCode
+	(DegradedReasonScope)(0),             // 4: omniview.sdk.lifecycle.v1.DegradedReasonScope
+	(DiagKind)(0),                        // 5: omniview.sdk.lifecycle.v1.DiagKind
+	(DiagKey)(0),                         // 6: omniview.sdk.lifecycle.v1.DiagKey
+	(TelemetryLevel)(0),                  // 7: omniview.sdk.lifecycle.v1.TelemetryLevel
+	(TelemetryLogLevel)(0),               // 8: omniview.sdk.lifecycle.v1.TelemetryLogLevel
+	(TelemetryProfilingMode)(0),          // 9: omniview.sdk.lifecycle.v1.TelemetryProfilingMode
+	(*GetSensitiveLiteralsRequest)(nil),  // 10: omniview.sdk.lifecycle.v1.GetSensitiveLiteralsRequest
+	(*GetSensitiveLiteralsResponse)(nil), // 11: omniview.sdk.lifecycle.v1.GetSensitiveLiteralsResponse
+	(*SensitiveLiteral)(nil),             // 12: omniview.sdk.lifecycle.v1.SensitiveLiteral
+	(*GetInfoResponse)(nil),              // 13: omniview.sdk.lifecycle.v1.GetInfoResponse
+	(*BindHostServicesRequest)(nil),      // 14: omniview.sdk.lifecycle.v1.BindHostServicesRequest
+	(*BindHostServicesResponse)(nil),     // 15: omniview.sdk.lifecycle.v1.BindHostServicesResponse
+	(*GetCapabilitiesResponse)(nil),      // 16: omniview.sdk.lifecycle.v1.GetCapabilitiesResponse
+	(*DegradedReason)(nil),               // 17: omniview.sdk.lifecycle.v1.DegradedReason
+	(*HealthCheckResponse)(nil),          // 18: omniview.sdk.lifecycle.v1.HealthCheckResponse
+	(*ProfilingStatusResponse)(nil),      // 19: omniview.sdk.lifecycle.v1.ProfilingStatusResponse
+	(*GetDiagnosticsRequest)(nil),        // 20: omniview.sdk.lifecycle.v1.GetDiagnosticsRequest
+	(*GetDiagnosticsResponse)(nil),       // 21: omniview.sdk.lifecycle.v1.GetDiagnosticsResponse
+	(*DiagBuildInfo)(nil),                // 22: omniview.sdk.lifecycle.v1.DiagBuildInfo
+	(*DiagMetric)(nil),                   // 23: omniview.sdk.lifecycle.v1.DiagMetric
+	(*DiagPoint)(nil),                    // 24: omniview.sdk.lifecycle.v1.DiagPoint
+	(*DiagExemplar)(nil),                 // 25: omniview.sdk.lifecycle.v1.DiagExemplar
+	(*DiagExpHistogram)(nil),             // 26: omniview.sdk.lifecycle.v1.DiagExpHistogram
+	(*DiagAttr)(nil),                     // 27: omniview.sdk.lifecycle.v1.DiagAttr
+	(*TraceSampling)(nil),                // 28: omniview.sdk.lifecycle.v1.TraceSampling
+	(*TelemetryProfiling)(nil),           // 29: omniview.sdk.lifecycle.v1.TelemetryProfiling
+	(*TelemetryConfig)(nil),              // 30: omniview.sdk.lifecycle.v1.TelemetryConfig
+	(*TelemetryConfigAck)(nil),           // 31: omniview.sdk.lifecycle.v1.TelemetryConfigAck
+	(*emptypb.Empty)(nil),                // 32: google.protobuf.Empty
 }
 var file_proto_v1_lifecycle_lifecycle_proto_depIdxs = []int32{
-	9,  // 0: omniview.sdk.lifecycle.v1.GetSensitiveLiteralsResponse.literals:type_name -> omniview.sdk.lifecycle.v1.SensitiveLiteral
+	12, // 0: omniview.sdk.lifecycle.v1.GetSensitiveLiteralsResponse.literals:type_name -> omniview.sdk.lifecycle.v1.SensitiveLiteral
 	0,  // 1: omniview.sdk.lifecycle.v1.SensitiveLiteral.kind:type_name -> omniview.sdk.lifecycle.v1.SensitiveLiteralKind
-	1,  // 2: omniview.sdk.lifecycle.v1.HealthCheckResponse.status:type_name -> omniview.sdk.lifecycle.v1.ServingStatus
-	19, // 3: omniview.sdk.lifecycle.v1.GetDiagnosticsResponse.metrics:type_name -> omniview.sdk.lifecycle.v1.DiagMetric
-	18, // 4: omniview.sdk.lifecycle.v1.GetDiagnosticsResponse.build_info:type_name -> omniview.sdk.lifecycle.v1.DiagBuildInfo
-	2,  // 5: omniview.sdk.lifecycle.v1.DiagMetric.kind:type_name -> omniview.sdk.lifecycle.v1.DiagKind
-	20, // 6: omniview.sdk.lifecycle.v1.DiagMetric.points:type_name -> omniview.sdk.lifecycle.v1.DiagPoint
-	23, // 7: omniview.sdk.lifecycle.v1.DiagPoint.attrs:type_name -> omniview.sdk.lifecycle.v1.DiagAttr
-	21, // 8: omniview.sdk.lifecycle.v1.DiagPoint.exemplar:type_name -> omniview.sdk.lifecycle.v1.DiagExemplar
-	22, // 9: omniview.sdk.lifecycle.v1.DiagPoint.exp:type_name -> omniview.sdk.lifecycle.v1.DiagExpHistogram
-	3,  // 10: omniview.sdk.lifecycle.v1.DiagAttr.key:type_name -> omniview.sdk.lifecycle.v1.DiagKey
-	6,  // 11: omniview.sdk.lifecycle.v1.TelemetryProfiling.mode:type_name -> omniview.sdk.lifecycle.v1.TelemetryProfilingMode
-	4,  // 12: omniview.sdk.lifecycle.v1.TelemetryConfig.level:type_name -> omniview.sdk.lifecycle.v1.TelemetryLevel
-	24, // 13: omniview.sdk.lifecycle.v1.TelemetryConfig.sampling:type_name -> omniview.sdk.lifecycle.v1.TraceSampling
-	5,  // 14: omniview.sdk.lifecycle.v1.TelemetryConfig.log_level:type_name -> omniview.sdk.lifecycle.v1.TelemetryLogLevel
-	25, // 15: omniview.sdk.lifecycle.v1.TelemetryConfig.profiling:type_name -> omniview.sdk.lifecycle.v1.TelemetryProfiling
-	28, // 16: omniview.sdk.lifecycle.v1.PluginLifecycle.GetInfo:input_type -> google.protobuf.Empty
-	28, // 17: omniview.sdk.lifecycle.v1.PluginLifecycle.GetCapabilities:input_type -> google.protobuf.Empty
-	28, // 18: omniview.sdk.lifecycle.v1.PluginLifecycle.HealthCheck:input_type -> google.protobuf.Empty
-	28, // 19: omniview.sdk.lifecycle.v1.PluginLifecycle.GetProfilingStatus:input_type -> google.protobuf.Empty
-	16, // 20: omniview.sdk.lifecycle.v1.PluginLifecycle.GetDiagnostics:input_type -> omniview.sdk.lifecycle.v1.GetDiagnosticsRequest
-	11, // 21: omniview.sdk.lifecycle.v1.PluginLifecycle.BindHostServices:input_type -> omniview.sdk.lifecycle.v1.BindHostServicesRequest
-	26, // 22: omniview.sdk.lifecycle.v1.PluginLifecycle.SetTelemetryConfig:input_type -> omniview.sdk.lifecycle.v1.TelemetryConfig
-	7,  // 23: omniview.sdk.lifecycle.v1.PluginLifecycle.GetSensitiveLiterals:input_type -> omniview.sdk.lifecycle.v1.GetSensitiveLiteralsRequest
-	10, // 24: omniview.sdk.lifecycle.v1.PluginLifecycle.GetInfo:output_type -> omniview.sdk.lifecycle.v1.GetInfoResponse
-	13, // 25: omniview.sdk.lifecycle.v1.PluginLifecycle.GetCapabilities:output_type -> omniview.sdk.lifecycle.v1.GetCapabilitiesResponse
-	14, // 26: omniview.sdk.lifecycle.v1.PluginLifecycle.HealthCheck:output_type -> omniview.sdk.lifecycle.v1.HealthCheckResponse
-	15, // 27: omniview.sdk.lifecycle.v1.PluginLifecycle.GetProfilingStatus:output_type -> omniview.sdk.lifecycle.v1.ProfilingStatusResponse
-	17, // 28: omniview.sdk.lifecycle.v1.PluginLifecycle.GetDiagnostics:output_type -> omniview.sdk.lifecycle.v1.GetDiagnosticsResponse
-	12, // 29: omniview.sdk.lifecycle.v1.PluginLifecycle.BindHostServices:output_type -> omniview.sdk.lifecycle.v1.BindHostServicesResponse
-	27, // 30: omniview.sdk.lifecycle.v1.PluginLifecycle.SetTelemetryConfig:output_type -> omniview.sdk.lifecycle.v1.TelemetryConfigAck
-	8,  // 31: omniview.sdk.lifecycle.v1.PluginLifecycle.GetSensitiveLiterals:output_type -> omniview.sdk.lifecycle.v1.GetSensitiveLiteralsResponse
-	24, // [24:32] is the sub-list for method output_type
-	16, // [16:24] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	3,  // 2: omniview.sdk.lifecycle.v1.DegradedReason.code:type_name -> omniview.sdk.lifecycle.v1.DegradedReasonCode
+	4,  // 3: omniview.sdk.lifecycle.v1.DegradedReason.scope:type_name -> omniview.sdk.lifecycle.v1.DegradedReasonScope
+	1,  // 4: omniview.sdk.lifecycle.v1.HealthCheckResponse.status:type_name -> omniview.sdk.lifecycle.v1.ServingStatus
+	2,  // 5: omniview.sdk.lifecycle.v1.HealthCheckResponse.readiness:type_name -> omniview.sdk.lifecycle.v1.HealthReadiness
+	17, // 6: omniview.sdk.lifecycle.v1.HealthCheckResponse.reasons:type_name -> omniview.sdk.lifecycle.v1.DegradedReason
+	23, // 7: omniview.sdk.lifecycle.v1.GetDiagnosticsResponse.metrics:type_name -> omniview.sdk.lifecycle.v1.DiagMetric
+	22, // 8: omniview.sdk.lifecycle.v1.GetDiagnosticsResponse.build_info:type_name -> omniview.sdk.lifecycle.v1.DiagBuildInfo
+	5,  // 9: omniview.sdk.lifecycle.v1.DiagMetric.kind:type_name -> omniview.sdk.lifecycle.v1.DiagKind
+	24, // 10: omniview.sdk.lifecycle.v1.DiagMetric.points:type_name -> omniview.sdk.lifecycle.v1.DiagPoint
+	27, // 11: omniview.sdk.lifecycle.v1.DiagPoint.attrs:type_name -> omniview.sdk.lifecycle.v1.DiagAttr
+	25, // 12: omniview.sdk.lifecycle.v1.DiagPoint.exemplar:type_name -> omniview.sdk.lifecycle.v1.DiagExemplar
+	26, // 13: omniview.sdk.lifecycle.v1.DiagPoint.exp:type_name -> omniview.sdk.lifecycle.v1.DiagExpHistogram
+	6,  // 14: omniview.sdk.lifecycle.v1.DiagAttr.key:type_name -> omniview.sdk.lifecycle.v1.DiagKey
+	9,  // 15: omniview.sdk.lifecycle.v1.TelemetryProfiling.mode:type_name -> omniview.sdk.lifecycle.v1.TelemetryProfilingMode
+	7,  // 16: omniview.sdk.lifecycle.v1.TelemetryConfig.level:type_name -> omniview.sdk.lifecycle.v1.TelemetryLevel
+	28, // 17: omniview.sdk.lifecycle.v1.TelemetryConfig.sampling:type_name -> omniview.sdk.lifecycle.v1.TraceSampling
+	8,  // 18: omniview.sdk.lifecycle.v1.TelemetryConfig.log_level:type_name -> omniview.sdk.lifecycle.v1.TelemetryLogLevel
+	29, // 19: omniview.sdk.lifecycle.v1.TelemetryConfig.profiling:type_name -> omniview.sdk.lifecycle.v1.TelemetryProfiling
+	32, // 20: omniview.sdk.lifecycle.v1.PluginLifecycle.GetInfo:input_type -> google.protobuf.Empty
+	32, // 21: omniview.sdk.lifecycle.v1.PluginLifecycle.GetCapabilities:input_type -> google.protobuf.Empty
+	32, // 22: omniview.sdk.lifecycle.v1.PluginLifecycle.HealthCheck:input_type -> google.protobuf.Empty
+	32, // 23: omniview.sdk.lifecycle.v1.PluginLifecycle.GetProfilingStatus:input_type -> google.protobuf.Empty
+	20, // 24: omniview.sdk.lifecycle.v1.PluginLifecycle.GetDiagnostics:input_type -> omniview.sdk.lifecycle.v1.GetDiagnosticsRequest
+	14, // 25: omniview.sdk.lifecycle.v1.PluginLifecycle.BindHostServices:input_type -> omniview.sdk.lifecycle.v1.BindHostServicesRequest
+	30, // 26: omniview.sdk.lifecycle.v1.PluginLifecycle.SetTelemetryConfig:input_type -> omniview.sdk.lifecycle.v1.TelemetryConfig
+	10, // 27: omniview.sdk.lifecycle.v1.PluginLifecycle.GetSensitiveLiterals:input_type -> omniview.sdk.lifecycle.v1.GetSensitiveLiteralsRequest
+	13, // 28: omniview.sdk.lifecycle.v1.PluginLifecycle.GetInfo:output_type -> omniview.sdk.lifecycle.v1.GetInfoResponse
+	16, // 29: omniview.sdk.lifecycle.v1.PluginLifecycle.GetCapabilities:output_type -> omniview.sdk.lifecycle.v1.GetCapabilitiesResponse
+	18, // 30: omniview.sdk.lifecycle.v1.PluginLifecycle.HealthCheck:output_type -> omniview.sdk.lifecycle.v1.HealthCheckResponse
+	19, // 31: omniview.sdk.lifecycle.v1.PluginLifecycle.GetProfilingStatus:output_type -> omniview.sdk.lifecycle.v1.ProfilingStatusResponse
+	21, // 32: omniview.sdk.lifecycle.v1.PluginLifecycle.GetDiagnostics:output_type -> omniview.sdk.lifecycle.v1.GetDiagnosticsResponse
+	15, // 33: omniview.sdk.lifecycle.v1.PluginLifecycle.BindHostServices:output_type -> omniview.sdk.lifecycle.v1.BindHostServicesResponse
+	31, // 34: omniview.sdk.lifecycle.v1.PluginLifecycle.SetTelemetryConfig:output_type -> omniview.sdk.lifecycle.v1.TelemetryConfigAck
+	11, // 35: omniview.sdk.lifecycle.v1.PluginLifecycle.GetSensitiveLiterals:output_type -> omniview.sdk.lifecycle.v1.GetSensitiveLiteralsResponse
+	28, // [28:36] is the sub-list for method output_type
+	20, // [20:28] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_proto_v1_lifecycle_lifecycle_proto_init() }
@@ -2001,8 +2294,8 @@ func file_proto_v1_lifecycle_lifecycle_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_v1_lifecycle_lifecycle_proto_rawDesc), len(file_proto_v1_lifecycle_lifecycle_proto_rawDesc)),
-			NumEnums:      7,
-			NumMessages:   21,
+			NumEnums:      10,
+			NumMessages:   22,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

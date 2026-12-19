@@ -59,6 +59,46 @@ go run ./cmd/telemetry-codegen -registry pkg/telemetry/registry/starter.yaml \
   -out pkg/telemetry/codegen/testdata/example
 ```
 
+## Profile phases and windows
+
+`telemetry.Phase(ctx, telemetry.PhaseList, fn)` labels the CPU and allocation samples taken
+while `fn` runs with `omniview.profile.phase=<phase>` and, inside a local root span,
+`span_name=<root span name>`. These are the only pprof labels the host keeps. The label sets are
+built once, so `Phase` does not allocate (`BenchmarkPhase`). It sets labels only while the
+profiler runs.
+
+The profiler follows the host's grant (`SetTelemetryConfig`):
+
+- `COHORT` keeps it on.
+- `WINDOW` keeps it on until the grant's deadline, then stops it with no message from the host.
+  With `mutex_block`, the SDK also samples mutex (fraction 10) and block (100 µs) events until the
+  window ends. `span_id_labels` is ignored: span-ID labels are never set.
+- `OFF` stops it. Before the first grant, `OMNIVIEW_TELEMETRY_PROFILING` decides.
+
+Profile tags: `service_version` (`OMNIVIEW_PLUGIN_VERSION`), `omniview_host_version`
+(`OMNIVIEW_HOST_VERSION`), `omniview_sdk_version` (from the build), `omniview_client_id`. A tag
+with no value is left out. The host must set the two env variables to get those tags.
+
+## Health
+
+`telemetry.Health()` tracks readiness (`STARTING`, `READY`, `DEGRADED`, `FAILING`) and a set of
+reasons from a closed list (`auth_failed`, `endpoint_unreachable`, `sync_backlog`,
+`queue_overflow`, `panic_recovered`, `quota_exceeded`, `dependency_missing`, `config_invalid`).
+A reason has a scope, `plugin` or `connection`, and never an ID.
+
+```go
+telemetry.Health().Degrade(telemetry.HealthSyncBacklog, telemetry.HealthScopeConnection)
+telemetry.Health().Recover(telemetry.HealthSyncBacklog, telemetry.HealthScopeConnection)
+```
+
+`Serve` marks the plugin ready after it registers the lifecycle service. `telemetry.Go` reports
+`panic_recovered` when it recovers a panic. `Fail` makes readiness `FAILING`.
+
+The `HealthCheck` RPC returns `status` (`SERVING` while the process answers, unchanged),
+`readiness` and `reasons` (`code`, `scope`, `count`). The host must read `readiness` and set
+`omniview.plugin.health{state}` from it. An old plugin sends `READINESS_UNSPECIFIED`: treat it as
+`READY` while `status` is `SERVING`. An old host ignores the new fields.
+
 ## Tests
 
 ```sh
