@@ -213,9 +213,10 @@ type stallHarness struct {
 	finished chan struct{}
 	events   chan flight.Stall
 	reads    atomic.Int32 // clock readings taken by the detector
+	expected int32        // clock readings and timer resets the detector makes once it has handled all that was sent
 }
 
-// detectorClock counts the readings the detector takes.
+// detectorClock counts the readings the detector takes and the resets of its timer.
 type detectorClock struct {
 	*manualClock
 	reads *atomic.Int32
@@ -226,18 +227,53 @@ func (c detectorClock) Now() time.Time {
 	return c.manualClock.Now()
 }
 
-// waitReads blocks until the detector has read the clock n times, so that it
-// has handled every beat sent so far and the clock may move.
-func (h *stallHarness) waitReads(t *testing.T, n int32) {
+func (c detectorClock) NewTimer(d time.Duration) flight.Timer {
+	return countedTimer{c.manualClock.NewTimer(d), c.reads}
+}
+
+// countedTimer counts the resets of the detector's timer, which it makes last when it handles
+// a beat or a missed beat: the timer is armed for the next deadline only after that.
+type countedTimer struct {
+	flight.Timer
+	reads *atomic.Int32
+}
+
+func (t countedTimer) Reset(d time.Duration) bool {
+	was := t.Timer.Reset(d)
+	t.reads.Add(1)
+	return was
+}
+
+// settle blocks until the detector has read the clock for everything sent and
+// reported so far, so that it is idle and the clock may move. The detector reads
+// the clock once when it starts. It reads it and then resets its timer once for
+// each beat and once for each missed beat its timer reports.
+func (h *stallHarness) settle(t *testing.T) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
-	for h.reads.Load() < n {
+	for h.reads.Load() < h.expected {
 		if time.Now().After(deadline) {
-			t.Fatalf("detector read the clock %d times, want %d", h.reads.Load(), n)
+			t.Fatalf("detector read the clock %d times, want %d", h.reads.Load(), h.expected)
 		}
-		time.Sleep(time.Millisecond)
+		runtime.Gosched()
 	}
 }
+
+// advance moves the clock once the detector is idle.
+func (h *stallHarness) advance(t *testing.T, d time.Duration, fire bool) {
+	t.Helper()
+	h.settle(t)
+	h.clk.Advance(d, fire)
+}
+
+// send gives the detector a beat.
+func (h *stallHarness) send(v time.Time) {
+	h.expected += 2 // a reading and a timer reset
+	h.beats <- v
+}
+
+// timerFired notes that a stall report came from the detector's timer, which read the clock and reset the timer.
+func (h *stallHarness) timerFired() { h.expected += 2 }
 
 func startStallDetector(t *testing.T, snap flight.Snapshotter) *stallHarness {
 	t.Helper()
@@ -252,16 +288,17 @@ func startStallDetector(t *testing.T, snap flight.Snapshotter) *stallHarness {
 	flight.SetClock(d, detectorClock{h.clk, &h.reads})
 	go func() { d.Run(h.done, h.beats); close(h.finished) }()
 	t.Cleanup(h.stop)
-	h.beats <- h.clk.Now() // returns once Run is in its loop, with its timer set
+	h.expected = 1 // Run reads the clock when it starts
+	h.send(h.clk.Now())
 	return h
 }
 
-// healthy sends n on-time beats. A send returns once Run has taken the beat,
-// so Run is at most one beat behind the clock: gaps stay far below the limit.
-func (h *stallHarness) healthy(n int) {
+// healthy sends n on-time beats. Each is handled before the clock moves again.
+func (h *stallHarness) healthy(t *testing.T, n int) {
+	t.Helper()
 	for range n {
-		h.clk.Advance(20*time.Millisecond, true)
-		h.beats <- h.clk.Now()
+		h.advance(t, 20*time.Millisecond, true)
+		h.send(h.clk.Now())
 	}
 }
 
@@ -297,19 +334,19 @@ func (h *stallHarness) none(t *testing.T) {
 func TestStallDetector(t *testing.T) {
 	snap := &countingSnap{}
 	h := startStallDetector(t, snap)
-	h.healthy(5)
+	h.healthy(t, 5)
 	h.none(t)
-	h.waitReads(t, 7) // Run start, the first beat and five more beats
 
 	lastBeat := h.clk.Now()
-	h.clk.Advance(500*time.Millisecond, true) // the stall: the timer fires
+	h.advance(t, 500*time.Millisecond, true) // the stall: the timer fires
 	start := h.next(t)
+	h.timerFired()
 	if start.Duration != 0 || start.Snapshot != "" || start.Late < 100*time.Millisecond || start.Source != "go_main" {
 		t.Errorf("start event %+v", start)
 	}
-	h.clk.Advance(20*time.Millisecond, true)
+	h.advance(t, 20*time.Millisecond, true)
 	recovery := h.clk.Now()
-	h.beats <- recovery // the first beat ends the stall
+	h.send(recovery) // the first beat ends the stall
 	end := h.next(t)
 	if end.Duration < 500*time.Millisecond || end.Snapshot != "/tmp/fake-stall_go_main" || end.Err != nil {
 		t.Errorf("end event %+v", end)
@@ -330,10 +367,10 @@ func TestStallDetector(t *testing.T) {
 func TestStallDetectorLateBeatBeforeTimer(t *testing.T) {
 	snap := &countingSnap{}
 	h := startStallDetector(t, snap)
-	h.healthy(2)
+	h.healthy(t, 2)
 	// The beat arrives after the deadline, before the timer is handled.
-	h.clk.Advance(400*time.Millisecond, false)
-	h.beats <- h.clk.Now()
+	h.advance(t, 400*time.Millisecond, false)
+	h.send(h.clk.Now())
 	start, end := h.next(t), h.next(t)
 	if start.Duration != 0 || start.Late < 300*time.Millisecond {
 		t.Errorf("start event %+v", start)
@@ -361,14 +398,15 @@ func (b *blockingSnap) Snapshot(string) (string, error) {
 func TestStallDetectorSlowSnapshot(t *testing.T) {
 	snap := &blockingSnap{started: make(chan struct{}, 1), release: make(chan struct{})}
 	h := startStallDetector(t, snap)
-	h.healthy(2)
-	h.clk.Advance(300*time.Millisecond, true)
+	h.healthy(t, 2)
+	h.advance(t, 300*time.Millisecond, true)
 	if s := h.next(t); s.Duration != 0 {
 		t.Fatalf("start event %+v", s)
 	}
+	h.timerFired()
 	<-snap.started
 	// Beats are handled while the snapshot is written; the end report waits for it.
-	h.healthy(3)
+	h.healthy(t, 3)
 	h.none(t)
 	close(snap.release)
 	end := h.next(t)
@@ -382,11 +420,12 @@ func TestStallDetectorStopsDuringSnapshot(t *testing.T) {
 	snap := &blockingSnap{started: make(chan struct{}, 1), release: make(chan struct{})}
 	defer close(snap.release)
 	h := startStallDetector(t, snap)
-	h.clk.Advance(300*time.Millisecond, true)
+	h.advance(t, 300*time.Millisecond, true)
 	h.next(t)
+	h.timerFired()
 	<-snap.started
-	h.beats <- h.clk.Now() // ends the stall; the report waits for the snapshot
-	h.stop()               // must not wait for the snapshot
+	h.send(h.clk.Now()) // ends the stall; the report waits for the snapshot
+	h.stop()            // must not wait for the snapshot
 	if end := h.next(t); !errors.Is(end.Err, flight.ErrSnapshotPending) {
 		t.Errorf("end event %+v", end)
 	}

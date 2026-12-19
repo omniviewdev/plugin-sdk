@@ -594,6 +594,11 @@ func Heartbeat(done <-chan struct{}, interval time.Duration, ping func(<-chan st
 			case <-returned:
 				returned = nil
 				select {
+				case <-done:
+					return // ping returned because done closed: no beat
+				default:
+				}
+				select {
 				case out <- time.Now():
 				default: // detector is behind; drop the beat
 				}
