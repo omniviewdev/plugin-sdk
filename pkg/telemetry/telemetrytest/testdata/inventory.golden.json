@@ -1,0 +1,36 @@
+{
+  "spans": [
+    {
+      "name": "plugin.list",
+      "parent": "",
+      "keys": [
+        "omniview.outcome"
+      ]
+    },
+    {
+      "name": "plugin.list.page",
+      "parent": "plugin.list",
+      "keys": [
+        "omniview.count_bucket"
+      ]
+    }
+  ],
+  "metrics": [
+    {
+      "name": "omniview.plugin.latency",
+      "kind": "histogram",
+      "unit": "ms",
+      "keys": [
+        "omniview.outcome"
+      ]
+    },
+    {
+      "name": "omniview.plugin.requests",
+      "kind": "counter",
+      "unit": "{request}",
+      "keys": [
+        "omniview.outcome"
+      ]
+    }
+  ]
+}
