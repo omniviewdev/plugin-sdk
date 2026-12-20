@@ -17,7 +17,7 @@ const updateEnvironment = "DOCSGEN_UPDATE"
 const guideFilePermissions = 0o644
 
 // wireRowCount is the number of versions the SDK puts on a wire or in a handshake.
-const wireRowCount = 14
+const wireRowCount = 15
 
 func TestCapabilitiesGuideCarriesTheWireVersionsOfTheCode(t *testing.T) {
 	path := filepath.Join("..", "..", "docs", "capabilities.md")

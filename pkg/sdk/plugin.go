@@ -33,6 +33,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostconnections"
+	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostgraph"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/lifecycle"
 	sdksettings "github.com/omniviewdev/plugin-sdk/pkg/v1/settings"
 )
@@ -82,6 +83,7 @@ type Plugin struct {
 	profiler        *profiling.Service
 	hostConnections *hostconnections.Binding
 	activities      activity.Binding
+	hostGraph       hostgraph.Binding
 	telemetry       *live.State
 	// meta holds metadata for the plugin, found inside of the plugin.yaml
 	// file in the same directory as the plugin.
@@ -315,6 +317,7 @@ func (p *Plugin) Serve() {
 	}
 	defer p.hostConnections.Close()
 	defer p.activities.Close()
+	defer p.hostGraph.Close()
 	if binding, ok := p.pluginMap[types.CapabilityCredential.String()].(io.Closer); ok {
 		defer binding.Close()
 	}
@@ -408,6 +411,7 @@ func (p *Plugin) registerLifecycle() {
 			Capabilities:       caps,
 			HostConnections:    p.hostConnections,
 			Activities:         &p.activities,
+			HostGraph:          &p.hostGraph,
 			Telemetry:          p.telemetry,
 			ProfilingStatus:    p.profilingStatus,
 			Diagnostics:        diagnostics.Default().SnapshotFor,
@@ -428,6 +432,14 @@ func (p *Plugin) TelemetrySettings() *live.State {
 // the callback service; reporting never grants access to delegated connections.
 func (p *Plugin) Activities() activity.Reporter {
 	return &p.activities
+}
+
+// HostGraph returns the process-scoped reader of the graph the host keeps of this plugin's own connections. Calls
+// return hostgraph.ErrUnavailable until the host binds the callback service, which it does for a plugin that has a
+// backend; reading never grants access to the connections of another plugin, and the host decides what the plugin
+// reads.
+func (p *Plugin) HostGraph() hostgraph.Service {
+	return &p.hostGraph
 }
 
 // RegisterResourcePlugin registers the resource-v2 provider. The catalog is

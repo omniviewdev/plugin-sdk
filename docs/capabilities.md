@@ -88,6 +88,7 @@ A host and a plugin each state these versions, and they change independently: a 
 | Finite-resource metrics | `2` | `metric.FiniteWireVersion` (`pkg/v1/metric`) |
 | Credential transport | `1` | `protocol.Version` (`pkg/credential/protocol`) |
 | Activity reporting | `1` | `activity.Version` (`pkg/activity`) |
+| Host graph reads | `1` | `hostgraph.Version` (`pkg/v1/hostgraph`) |
 | Signal frame (`omniview.signals.frame`, type version major.minor) | `1.0` | `signals.CurrentVersion` (`pkg/signals`) |
 | gRPC metadata header `omniview-protocol-version` | `2` | `rpcmeta.ProtocolVersion` (`internal/rpcmeta`) |
 | go-plugin process protocol | `1` | `sdk.CurrentProtocolVersion` (`pkg/sdk`) |

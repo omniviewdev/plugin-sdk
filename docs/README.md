@@ -28,6 +28,7 @@ Scaffold, lint, and install a declarative theme. No plugin backend or UI code is
 | Add a resource type, point reads, or source pages | [Expose resources](resources.md) |
 | Add a schema-validated, non-resource tool | [Expose a custom tool](tools.md) |
 | Open native clients and handle connection shutdown | [Manage connections](connections.md) |
+| Read the graph the host keeps of my connections, and watch it change | [Read the host graph](host-graph.md) |
 | Look up interfaces, request types, and return contracts | [Resource API reference](resource-v2-api.md) |
 | Declare effects, scopes, schemas, and action events | [Resource action contracts](resource-v2-api.md#action-targets-and-schemas) |
 | Report resources affected by a streaming action | [Typed receipts](resource-v2-api.md#affected-resource-receipts) |

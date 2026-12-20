@@ -1,0 +1,27 @@
+{
+  "method": "History",
+  "request": {
+    "count": true,
+    "target": {
+      "connection": "prod",
+      "reference": {
+        "address": {
+          "authority": "prod",
+          "id": "w1",
+          "provider": "acme",
+          "type": "widgets"
+        }
+      }
+    }
+  },
+  "response": {
+    "count": {
+      "n": "2"
+    },
+    "page": {
+      "coverage": {},
+      "settled": "2026-01-01T00:00:00.003Z",
+      "truncation": {}
+    }
+  }
+}

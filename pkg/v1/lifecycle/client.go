@@ -7,15 +7,15 @@ import (
 	"sync"
 
 	"github.com/hashicorp/go-plugin"
-	rp "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
-	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostconnections"
-	activitypb "github.com/omniviewdev/plugin-sdk/proto/v1/activity"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-
 	"google.golang.org/protobuf/types/known/emptypb"
 
+	rp "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
+	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostconnections"
+	activitypb "github.com/omniviewdev/plugin-sdk/proto/v1/activity"
+	hostgraphpb "github.com/omniviewdev/plugin-sdk/proto/v1/hostgraph"
 	lifecyclepb "github.com/omniviewdev/plugin-sdk/proto/v1/lifecycle"
 )
 
@@ -24,6 +24,8 @@ type Client struct {
 	client         lifecyclepb.PluginLifecycleClient
 	broker         *plugin.GRPCBroker
 	activityClient activitypb.ActivityBindingClient
+	// hostGraphClient binds the host graph service to the plugin process.
+	hostGraphClient hostgraphpb.HostGraphBindingClient
 }
 
 // NewClient creates a properly initialized lifecycle Client.

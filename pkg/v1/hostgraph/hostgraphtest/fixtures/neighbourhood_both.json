@@ -1,0 +1,99 @@
+{
+  "method": "Neighbourhood",
+  "request": {
+    "down": "1",
+    "target": {
+      "connection": "prod",
+      "reference": {
+        "address": {
+          "authority": "prod",
+          "id": "g1",
+          "provider": "acme",
+          "type": "gadgets"
+        }
+      }
+    },
+    "up": "1"
+  },
+  "response": {
+    "edges": [
+      {
+        "from": "2026-01-01T00:00:00Z",
+        "origin": "stored",
+        "sense": "forward",
+        "source": "2",
+        "type": "owns"
+      },
+      {
+        "attributes": "{\"path\":\"/spin\"}",
+        "from": "2026-01-01T00:00:00Z",
+        "label": "drive",
+        "origin": "stored",
+        "sense": "forward",
+        "target": "1",
+        "type": "uses"
+      }
+    ],
+    "nodes": [
+      {
+        "resource": {
+          "addressKey": "[\"omniview.address.v1\",\"acme\",\"prod\",\"gadgets\",[],\"g1\"]",
+          "connection": "prod",
+          "handle": "\u003chandle\u003e",
+          "pluginId": "acme",
+          "reference": {
+            "address": {
+              "authority": "prod",
+              "id": "g1",
+              "provider": "acme",
+              "type": "gadgets"
+            }
+          }
+        },
+        "state": "live"
+      },
+      {
+        "depth": "1",
+        "resource": {
+          "addressKey": "[\"omniview.address.v1\",\"acme\",\"prod\",\"sprockets\",[],\"s1\"]",
+          "connection": "prod",
+          "handle": "\u003chandle\u003e",
+          "pluginId": "acme",
+          "reference": {
+            "address": {
+              "authority": "prod",
+              "id": "s1",
+              "provider": "acme",
+              "type": "sprockets"
+            }
+          }
+        },
+        "state": "live"
+      },
+      {
+        "depth": "-1",
+        "resource": {
+          "addressKey": "[\"omniview.address.v1\",\"acme\",\"prod\",\"widgets\",[],\"w1\"]",
+          "connection": "prod",
+          "handle": "\u003chandle\u003e",
+          "pluginId": "acme",
+          "reference": {
+            "address": {
+              "authority": "prod",
+              "id": "w1",
+              "provider": "acme",
+              "type": "widgets"
+            },
+            "incarnation": "inc-1"
+          }
+        },
+        "state": "live"
+      }
+    ],
+    "page": {
+      "coverage": {},
+      "settled": "2026-01-01T00:00:00.003Z",
+      "truncation": {}
+    }
+  }
+}

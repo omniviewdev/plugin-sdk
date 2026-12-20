@@ -1,0 +1,39 @@
+{
+  "method": "Find",
+  "request": {
+    "count": {
+      "types": [
+        "widgets",
+        "gadgets"
+      ]
+    },
+    "target": {
+      "connection": "prod"
+    }
+  },
+  "response": {
+    "counts": [
+      {
+        "connection": "prod",
+        "count": {
+          "n": "2"
+        },
+        "plugin": "acme",
+        "type": "widgets"
+      },
+      {
+        "connection": "prod",
+        "count": {
+          "n": "1"
+        },
+        "plugin": "acme",
+        "type": "gadgets"
+      }
+    ],
+    "page": {
+      "coverage": {},
+      "settled": "2026-01-01T00:00:00.003Z",
+      "truncation": {}
+    }
+  }
+}
