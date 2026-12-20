@@ -1,7 +1,9 @@
 package settings
 
 import (
+	"cmp"
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/omniviewdev/plugin-sdk/settings"
@@ -27,11 +29,23 @@ type Provider interface {
 	CommitSettings(ctx context.Context, values map[string]any, persist settings.PersistFunc) (settings.CommitResult, error)
 }
 
+// CategoryLister is implemented by providers that expose ordered settings pages.
+// It is optional: the server answers Unimplemented when a Provider lacks it, and
+// hosts then fall back to ListSettings.
+type CategoryLister interface {
+	// ListCategories returns the plugin's pages in declared order (Order, then ID).
+	// The result is owned by the caller.
+	ListCategories() ([]settings.Category, error)
+}
+
 type provider struct {
 	base settings.Provider
+	// pages is the declared page layout; nil means the store's categories are the pages.
+	pages []settings.Category
 }
 
 var _ OverridesCommitter = (*provider)(nil)
+var _ CategoryLister = (*provider)(nil)
 
 // NewProviderWrapper wraps the settings provider to allow for the scoped
 // semantics of using the same setting provider for the core and for the
@@ -43,6 +57,14 @@ func NewProviderWrapper(base settings.Provider) Provider {
 	return &provider{base: base}
 }
 
+// NewProviderWrapperWithPages wraps a provider whose single "plugin" store category
+// holds every setting of the plugin, while pages declares how those settings are
+// laid out. Page settings are resolved against the live store by ID, so setting IDs
+// and stored values are independent of the page layout.
+func NewProviderWrapperWithPages(base settings.Provider, pages []settings.Category) Provider {
+	return &provider{base: base, pages: slices.Clone(pages)}
+}
+
 func (p *provider) ListSettings() map[string]settings.Setting {
 	store := p.base.ListSettings()
 	// will always be at "plugin" key
@@ -51,6 +73,29 @@ func (p *provider) ListSettings() map[string]settings.Setting {
 		return nil
 	}
 	return found.Settings
+}
+
+func (p *provider) ListCategories() ([]settings.Category, error) {
+	store := p.base.ListSettings()
+	if p.pages == nil {
+		return store.OrderedCategories(), nil
+	}
+	live := store[LegacyCategoryID].Settings
+	out := make([]settings.Category, len(p.pages))
+	for i := range p.pages {
+		page := p.pages[i].Clone()
+		page.Settings = make(map[string]settings.Setting, len(p.pages[i].Settings))
+		for id := range p.pages[i].Settings {
+			if s, ok := live[id]; ok {
+				page.Settings[id] = s
+			}
+		}
+		out[i] = page
+	}
+	slices.SortStableFunc(out, func(a, b settings.Category) int {
+		return cmp.Or(cmp.Compare(a.Order, b.Order), strings.Compare(a.ID, b.ID))
+	})
+	return out, nil
 }
 
 func (p *provider) GetSetting(id string) (settings.Setting, error) {

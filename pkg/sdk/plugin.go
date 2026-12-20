@@ -2,6 +2,8 @@ package sdk
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"math"
@@ -50,8 +52,17 @@ type PluginOpts struct {
 	// ID is the unique identifier for the plugin
 	ID string
 
-	// Settings is a list of settings to be used by the plugin
+	// Settings is a list of settings to be used by the plugin, shown as one page.
+	// A zero Order takes the setting's position in the slice. Set either Settings
+	// or SettingsPages, not both.
 	Settings []pkgsettings.Setting
+
+	// SettingsPages declares the plugin's settings pages in display order. The first
+	// is the root page (ID "plugin"); every other page must set Parent to another
+	// page of this plugin. A zero Order takes the page's position in the slice;
+	// no other page may have an Order at or below the root's.
+	// Setting IDs must be unique across all pages.
+	SettingsPages []pkgsettings.Category
 
 	// Debug is the debug mode for the plugin
 	Debug bool
@@ -104,13 +115,21 @@ func NewPlugin(opts PluginOpts) *Plugin {
 		panic("plugin.yaml ID differs from requested plugin ID")
 	}
 
-	// convert the plugin settings to a map
+	pages, err := resolveSettingsPages(&opts)
+	if err != nil {
+		panic(err)
+	}
+	// every setting lives in the single "plugin" store category so IDs and stored
+	// values do not depend on the page layout
 	settings := make(map[string]pkgsettings.Setting)
-	for i := range opts.Settings {
-		if s := &opts.Settings[i]; s.ConnectionOverridable && !s.Overridable() {
-			panic("setting " + s.ID + " cannot be ConnectionOverridable: it is Sensitive, a Password or RequiresRestart")
+	for i := range pages {
+		for id := range pages[i].Settings {
+			s := pages[i].Settings[id]
+			if s.ConnectionOverridable && !s.Overridable() {
+				panic("setting " + s.ID + " cannot be ConnectionOverridable: it is Sensitive, a Password or RequiresRestart")
+			}
+			settings[id] = s
 		}
-		settings[opts.Settings[i].ID] = opts.Settings[i]
 	}
 
 	level := logging.NewLevelController(logging.LevelInfo)
@@ -158,7 +177,7 @@ func NewPlugin(opts PluginOpts) *Plugin {
 	// setup the settings plugin by default
 	plugins := map[string]plugin.Plugin{
 		"settings": &sdksettings.SettingsPlugin{
-			Impl: sdksettings.NewProviderWrapper(settingsProvider),
+			Impl: sdksettings.NewProviderWrapperWithPages(settingsProvider, pages),
 		},
 	}
 
@@ -442,4 +461,52 @@ func (p *Plugin) profilingStatus() profiling.Status {
 		return profiling.Status{}
 	}
 	return p.profiler.GetStatus()
+}
+
+// resolveSettingsPages turns the Settings shorthand or SettingsPages into validated,
+// ordered pages. Slice position becomes Order wherever Order is zero.
+func resolveSettingsPages(opts *PluginOpts) ([]pkgsettings.Category, error) {
+	if len(opts.Settings) > 0 && len(opts.SettingsPages) > 0 {
+		return nil, errors.New("plugin options set both Settings and SettingsPages; use one")
+	}
+	var pages []pkgsettings.Category
+	if len(opts.SettingsPages) == 0 {
+		seen := make(map[string]bool, len(opts.Settings))
+		for i := range opts.Settings {
+			if seen[opts.Settings[i].ID] {
+				return nil, fmt.Errorf("setting %q is declared more than once", opts.Settings[i].ID)
+			}
+			seen[opts.Settings[i].ID] = true
+		}
+		pages = []pkgsettings.Category{
+			pkgsettings.NewCategory(sdksettings.LegacyCategoryID, "", opts.Settings...),
+		}
+		if err := pkgsettings.ValidateCategories(pages); err != nil {
+			return nil, err
+		}
+		return pages, nil
+	}
+	pages = make([]pkgsettings.Category, len(opts.SettingsPages))
+	for i := range opts.SettingsPages {
+		page := opts.SettingsPages[i]
+		switch {
+		case i == 0 && page.ID == "":
+			page.ID = sdksettings.LegacyCategoryID
+		case i == 0 && page.ID != sdksettings.LegacyCategoryID:
+			return nil, fmt.Errorf("first settings page must have ID %q, got %q", sdksettings.LegacyCategoryID, page.ID)
+		case i > 0 && page.Parent == "":
+			return nil, fmt.Errorf("settings page %q must set Parent to another page of this plugin", page.ID)
+		}
+		if page.Order == 0 {
+			page.Order = int32(i + 1) //nolint:gosec // declared lists are far below int32 range
+		}
+		if i > 0 && page.Order <= pages[0].Order {
+			return nil, fmt.Errorf("settings page %q has Order %d, which must exceed the root page's %d", page.ID, page.Order, pages[0].Order)
+		}
+		pages[i] = page
+	}
+	if err := pkgsettings.ValidateCategories(pages); err != nil {
+		return nil, err
+	}
+	return pages, nil
 }

@@ -21,6 +21,7 @@ const _ = grpc.SupportPackageIsVersion7
 
 const (
 	SettingsPlugin_ListSettings_FullMethodName    = "/omniview.sdk.settings.v1.SettingsPlugin/ListSettings"
+	SettingsPlugin_ListCategories_FullMethodName  = "/omniview.sdk.settings.v1.SettingsPlugin/ListCategories"
 	SettingsPlugin_GetSetting_FullMethodName      = "/omniview.sdk.settings.v1.SettingsPlugin/GetSetting"
 	SettingsPlugin_GetSettingValue_FullMethodName = "/omniview.sdk.settings.v1.SettingsPlugin/GetSettingValue"
 	SettingsPlugin_ValidateSetting_FullMethodName = "/omniview.sdk.settings.v1.SettingsPlugin/ValidateSetting"
@@ -32,6 +33,9 @@ const (
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type SettingsPluginClient interface {
 	ListSettings(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*ListSettingsResponse, error)
+	// ListCategories returns ordered category pages. Hosts fall back to
+	// ListSettings when a plugin answers Unimplemented.
+	ListCategories(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*ListCategoriesResponse, error)
 	GetSetting(ctx context.Context, in *GetSettingRequest, opts ...grpc.CallOption) (*Setting, error)
 	GetSettingValue(ctx context.Context, in *GetSettingValueRequest, opts ...grpc.CallOption) (*GetSettingValueResponse, error)
 	ValidateSetting(ctx context.Context, in *ValidateSettingRequest, opts ...grpc.CallOption) (*ValidateSettingResponse, error)
@@ -49,6 +53,15 @@ func NewSettingsPluginClient(cc grpc.ClientConnInterface) SettingsPluginClient {
 func (c *settingsPluginClient) ListSettings(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*ListSettingsResponse, error) {
 	out := new(ListSettingsResponse)
 	err := c.cc.Invoke(ctx, SettingsPlugin_ListSettings_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *settingsPluginClient) ListCategories(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*ListCategoriesResponse, error) {
+	out := new(ListCategoriesResponse)
+	err := c.cc.Invoke(ctx, SettingsPlugin_ListCategories_FullMethodName, in, out, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -118,6 +131,9 @@ func (x *settingsPluginCommitSettingsClient) Recv() (*CommitSettingsResponse, er
 // for forward compatibility
 type SettingsPluginServer interface {
 	ListSettings(context.Context, *emptypb.Empty) (*ListSettingsResponse, error)
+	// ListCategories returns ordered category pages. Hosts fall back to
+	// ListSettings when a plugin answers Unimplemented.
+	ListCategories(context.Context, *emptypb.Empty) (*ListCategoriesResponse, error)
 	GetSetting(context.Context, *GetSettingRequest) (*Setting, error)
 	GetSettingValue(context.Context, *GetSettingValueRequest) (*GetSettingValueResponse, error)
 	ValidateSetting(context.Context, *ValidateSettingRequest) (*ValidateSettingResponse, error)
@@ -130,6 +146,9 @@ type UnimplementedSettingsPluginServer struct {
 
 func (UnimplementedSettingsPluginServer) ListSettings(context.Context, *emptypb.Empty) (*ListSettingsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListSettings not implemented")
+}
+func (UnimplementedSettingsPluginServer) ListCategories(context.Context, *emptypb.Empty) (*ListCategoriesResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListCategories not implemented")
 }
 func (UnimplementedSettingsPluginServer) GetSetting(context.Context, *GetSettingRequest) (*Setting, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetSetting not implemented")
@@ -169,6 +188,24 @@ func _SettingsPlugin_ListSettings_Handler(srv interface{}, ctx context.Context, 
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(SettingsPluginServer).ListSettings(ctx, req.(*emptypb.Empty))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _SettingsPlugin_ListCategories_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(emptypb.Empty)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SettingsPluginServer).ListCategories(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SettingsPlugin_ListCategories_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SettingsPluginServer).ListCategories(ctx, req.(*emptypb.Empty))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -263,6 +300,10 @@ var SettingsPlugin_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListSettings",
 			Handler:    _SettingsPlugin_ListSettings_Handler,
+		},
+		{
+			MethodName: "ListCategories",
+			Handler:    _SettingsPlugin_ListCategories_Handler,
 		},
 		{
 			MethodName: "GetSetting",

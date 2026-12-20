@@ -6,15 +6,18 @@ import (
 	"errors"
 	"fmt"
 	logging "github.com/omniviewdev/plugin-sdk/log"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 	"time"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	settingspb "github.com/omniviewdev/plugin-sdk/proto/v1/settings"
 	"github.com/omniviewdev/plugin-sdk/settings"
 )
+
+// LegacyCategoryID is the ID of the root page every plugin exposes.
+const LegacyCategoryID = "plugin"
 
 // Client forwards settings operations over an existing gRPC connection.
 // Callers own the connection; commits honor caller cancellation and a bounded deadline.
@@ -23,6 +26,7 @@ type Client struct {
 }
 
 var _ Provider = (*Client)(nil)
+var _ CategoryLister = (*Client)(nil)
 var _ OverridesCommitter = (*Client)(nil)
 
 // ErrOverridesUnsupported reports a plugin that cannot hold per-connection values: it answered with Unimplemented,
@@ -44,6 +48,28 @@ func (c *Client) ListSettings() map[string]settings.Setting {
 	}
 
 	return m
+}
+
+// ListCategories returns the remote pages in declared order. A plugin that predates
+// the RPC answers Unimplemented; its flat ListSettings map is then wrapped as the
+// single root page "plugin".
+func (c *Client) ListCategories() ([]settings.Category, error) {
+	resp, err := c.client.ListCategories(context.Background(), &emptypb.Empty{})
+	if err != nil {
+		if status.Code(err) != codes.Unimplemented {
+			return nil, err
+		}
+		return []settings.Category{{ID: LegacyCategoryID, Settings: c.ListSettings()}}, nil
+	}
+	cats := make([]settings.Category, 0, len(resp.GetCategories()))
+	for _, wire := range resp.GetCategories() {
+		cat, convErr := FromProtoCategory(wire)
+		if convErr != nil {
+			return nil, convErr
+		}
+		cats = append(cats, cat)
+	}
+	return cats, nil
 }
 
 // GetSetting returns remote metadata or the RPC error.

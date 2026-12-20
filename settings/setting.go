@@ -48,6 +48,36 @@ type Setting struct {
 	// reaction after the new value is in effect in the plugin; the plugin declares it and writes no code.
 	// A subsystem the receiver does not know is ignored.
 	Effects []Effect `json:"effects,omitempty"`
+	// Group is the ID of a Group declared on the same Category; empty places the setting at the page top.
+	Group string `json:"group,omitempty"`
+	// Order sorts ascending within its group; ties sort by Label.
+	Order int32 `json:"order,omitempty"`
+	// Display is a rendering hint for the control.
+	Display DisplayHint `json:"display,omitempty"`
+	// Editor names a custom editor ("plugin:<id>" or a host slot name).
+	Editor string `json:"editor,omitempty"`
+	// Placeholder is shown in an empty control.
+	Placeholder string `json:"placeholder,omitempty"`
+	// Unit is a value suffix such as "s", "MiB", "px" or "%".
+	Unit string `json:"unit,omitempty"`
+	// Min is an optional lower bound for numeric controls (UI hint, not validation).
+	Min *float64 `json:"min,omitempty"`
+	// Max is an optional upper bound for numeric controls (UI hint, not validation).
+	Max *float64 `json:"max,omitempty"`
+	// Step is the increment for numeric controls.
+	Step *float64 `json:"step,omitempty"`
+	// Keywords are extra search terms.
+	Keywords []string `json:"keywords,omitempty"`
+	// VisibleWhen hides the setting unless the condition holds.
+	VisibleWhen *Condition `json:"visibleWhen,omitempty"`
+	// EnabledWhen disables the setting unless the condition holds.
+	EnabledWhen *Condition `json:"enabledWhen,omitempty"`
+	// DisabledReason is shown when EnabledWhen is false.
+	DisabledReason string `json:"disabledReason,omitempty"`
+	// Advanced marks the setting as rarely needed; groups of only advanced settings collapse by default.
+	Advanced bool `json:"advanced,omitempty"`
+	// Deprecated is a message; the row is hidden unless the value differs from the default.
+	Deprecated string `json:"deprecated,omitempty"`
 }
 
 // Overridable is the flag, except that Sensitive, Password and RequiresRestart settings never qualify.
@@ -66,6 +96,8 @@ func (s Setting) clone() Setting {
 				Label:       opt.Label,
 				Description: opt.Description,
 				Value:       CloneValue(opt.Value),
+				Disabled:    opt.Disabled,
+				Group:       opt.Group,
 			}
 		}
 		s.Options = opts
@@ -80,6 +112,12 @@ func (s Setting) clone() Setting {
 		}
 		s.FileSelection = &fsCopy
 	}
+	s.Min = cloneFloat(s.Min)
+	s.Max = cloneFloat(s.Max)
+	s.Step = cloneFloat(s.Step)
+	s.Keywords = slices.Clone(s.Keywords)
+	s.VisibleWhen = s.VisibleWhen.clone()
+	s.EnabledWhen = s.EnabledWhen.clone()
 	return s
 }
 
