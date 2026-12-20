@@ -41,6 +41,30 @@ func (s *SettingsPluginServer) ListSettings(
 	}, nil
 }
 
+// ListCategories serializes the ordered category pages.
+func (s *SettingsPluginServer) ListCategories(
+	_ context.Context,
+	_ *emptypb.Empty,
+) (*settingspb.ListCategoriesResponse, error) {
+	lister, ok := s.Impl.(CategoryLister)
+	if !ok {
+		return nil, status.Error(codes.Unimplemented, "provider does not list categories")
+	}
+	cats, err := lister.ListCategories()
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "failed to list categories: %s", err.Error())
+	}
+	resp := &settingspb.ListCategoriesResponse{Categories: make([]*settingspb.SettingsCategory, 0, len(cats))}
+	for i := range cats {
+		wire := ToProtoCategory(&cats[i])
+		if wire == nil {
+			return nil, status.Errorf(codes.Internal, "failed to encode category %q", cats[i].ID)
+		}
+		resp.Categories = append(resp.Categories, wire)
+	}
+	return resp, nil
+}
+
 // GetSetting returns metadata or an Internal status when the provider fails.
 func (s *SettingsPluginServer) GetSetting(
 	_ context.Context,

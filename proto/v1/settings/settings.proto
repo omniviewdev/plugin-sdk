@@ -24,6 +24,32 @@ message SettingsCategory {
   string description = 3;
   string icon = 4;
   map<string, Setting> settings = 5;
+  string parent = 6;
+  int32 order = 7;
+  repeated string keywords = 8;
+  repeated SettingsGroup groups = 9;
+  string page = 10;
+  bool page_only = 11;
+}
+
+message SettingsGroup {
+  string id = 1;
+  string label = 2;
+  string description = 3;
+  string parent = 4;
+  bool collapsed = 5;
+  int32 order = 6;
+  Condition visible_when = 7;
+}
+
+message Condition {
+  string setting = 1;
+  google.protobuf.Any equals = 2;
+  google.protobuf.Any not_equals = 3;
+  repeated google.protobuf.Any in = 4;
+  optional bool truthy = 5;
+  repeated Condition all = 6;
+  repeated Condition any = 7;
 }
 
 message Setting {
@@ -46,12 +72,29 @@ message Setting {
   // The subsystems that react when this setting changes, such as "connections.discovery". The host acts on the
   // names it knows and ignores the rest. Unknown to SDKs and hosts before the reactive settings change.
   repeated string effects = 14;
+  string group = 15;
+  int32 order = 16;
+  string display = 17;
+  string editor = 18;
+  string placeholder = 19;
+  string unit = 20;
+  optional double min = 21;
+  optional double max = 22;
+  optional double step = 23;
+  repeated string keywords = 24;
+  Condition visible_when = 25;
+  Condition enabled_when = 26;
+  string disabled_reason = 27;
+  bool advanced = 28;
+  string deprecated = 29;
 }
 
 message SettingOption {
   string label = 1;
   string description = 2;
   google.protobuf.Any value  = 3;
+  bool disabled = 4;
+  string group = 5;
 }
 
 message SettingFileSelection {
@@ -115,6 +158,11 @@ message CommitSettingsResult {
   bool uncertain = 3;
 }
 
+// Categories are in declared order.
+message ListCategoriesResponse {
+  repeated SettingsCategory categories = 1;
+}
+
 message ListSettingsResponse {
   map<string, Setting> settings = 1;
 }
@@ -160,6 +208,9 @@ message VisualResourceComponent {
 
 service SettingsPlugin {
   rpc ListSettings(google.protobuf.Empty) returns (ListSettingsResponse);
+  // ListCategories returns ordered category pages. Hosts fall back to
+  // ListSettings when a plugin answers Unimplemented.
+  rpc ListCategories(google.protobuf.Empty) returns (ListCategoriesResponse);
   rpc GetSetting(GetSettingRequest) returns (Setting);
   rpc GetSettingValue(GetSettingValueRequest) returns (GetSettingValueResponse);
   rpc ValidateSetting(ValidateSettingRequest) returns (ValidateSettingResponse);

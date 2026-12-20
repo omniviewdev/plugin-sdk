@@ -139,6 +139,8 @@ func ToProtoSetting(s settings.Setting) *settingspb.Setting {
 			Label:       o.Label,
 			Description: o.Description,
 			Value:       value,
+			Disabled:    o.Disabled,
+			Group:       o.Group,
 		})
 	}
 
@@ -147,6 +149,15 @@ func ToProtoSetting(s settings.Setting) *settingspb.Setting {
 		return nil
 	}
 	defaultValue, err := ConvertInterfaceToAny(s.Default)
+	if err != nil {
+		return nil
+	}
+
+	visibleWhen, err := ToProtoCondition(s.VisibleWhen)
+	if err != nil {
+		return nil
+	}
+	enabledWhen, err := ToProtoCondition(s.EnabledWhen)
 	if err != nil {
 		return nil
 	}
@@ -167,6 +178,21 @@ func ToProtoSetting(s settings.Setting) *settingspb.Setting {
 		// Clamped: the flag never travels for a setting that cannot be overridden.
 		ConnectionOverridable: s.Overridable(),
 		Effects:               effectsToProto(s.Effects),
+		Group:                 s.Group,
+		Order:                 s.Order,
+		Display:               string(s.Display),
+		Editor:                s.Editor,
+		Placeholder:           s.Placeholder,
+		Unit:                  s.Unit,
+		Min:                   s.Min,
+		Max:                   s.Max,
+		Step:                  s.Step,
+		Keywords:              s.Keywords,
+		VisibleWhen:           visibleWhen,
+		EnabledWhen:           enabledWhen,
+		DisabledReason:        s.DisabledReason,
+		Advanced:              s.Advanced,
+		Deprecated:            s.Deprecated,
 	}
 }
 
@@ -183,6 +209,8 @@ func FromProtoSetting(s *settingspb.Setting) settings.Setting {
 			Label:       o.GetLabel(),
 			Description: o.GetDescription(),
 			Value:       value,
+			Disabled:    o.GetDisabled(),
+			Group:       o.GetGroup(),
 		})
 	}
 	value, err := ConvertAnyToInterface(s.GetValue())
@@ -196,6 +224,14 @@ func FromProtoSetting(s *settingspb.Setting) settings.Setting {
 			return settings.Setting{Sensitive: true}
 		}
 	}
+	visibleWhen, err := FromProtoCondition(s.GetVisibleWhen())
+	if err != nil {
+		return settings.Setting{Sensitive: true}
+	}
+	enabledWhen, err := FromProtoCondition(s.GetEnabledWhen())
+	if err != nil {
+		return settings.Setting{Sensitive: true}
+	}
 	setting := settings.Setting{
 		ID:              s.GetId(),
 		Label:           s.GetLabel(),
@@ -208,6 +244,21 @@ func FromProtoSetting(s *settingspb.Setting) settings.Setting {
 		DevOnly:         s.GetDevOnly(),
 		RequiresRestart: s.GetRequiresRestart(),
 		PendingRestart:  s.GetPendingRestart(),
+		Group:           s.GetGroup(),
+		Order:           s.GetOrder(),
+		Display:         settings.DisplayHint(s.GetDisplay()),
+		Editor:          s.GetEditor(),
+		Placeholder:     s.GetPlaceholder(),
+		Unit:            s.GetUnit(),
+		Min:             s.Min,
+		Max:             s.Max,
+		Step:            s.Step,
+		Keywords:        s.GetKeywords(),
+		VisibleWhen:     visibleWhen,
+		EnabledWhen:     enabledWhen,
+		DisabledReason:  s.GetDisabledReason(),
+		Advanced:        s.GetAdvanced(),
+		Deprecated:      s.GetDeprecated(),
 		// Missing sensitivity metadata is legacy/unknown, never explicit public.
 		Sensitive: s.Sensitive == nil || s.GetSensitive() ||
 			s.GetType() == settingspb.SettingType_SETTING_TYPE_PASSWORD,
@@ -313,6 +364,136 @@ func effectsToProto(effects []settings.Effect) []string {
 	return out
 }
 
+// ToProtoCondition encodes a condition tree; nil stays nil.
+func ToProtoCondition(c *settings.Condition) (*settingspb.Condition, error) {
+	if c == nil {
+		return nil, nil
+	}
+	out := &settingspb.Condition{Setting: c.Setting, Truthy: c.Truthy}
+	var err error
+	if c.Equals != nil {
+		if out.Equals, err = ConvertInterfaceToAny(c.Equals); err != nil {
+			return nil, err
+		}
+	}
+	if c.NotEquals != nil {
+		if out.NotEquals, err = ConvertInterfaceToAny(c.NotEquals); err != nil {
+			return nil, err
+		}
+	}
+	for _, v := range c.In {
+		wire, convErr := ConvertInterfaceToAny(v)
+		if convErr != nil {
+			return nil, convErr
+		}
+		out.In = append(out.In, wire)
+	}
+	if out.All, err = toProtoConditions(c.All); err != nil {
+		return nil, err
+	}
+	if out.Any, err = toProtoConditions(c.Any); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func toProtoConditions(in []settings.Condition) ([]*settingspb.Condition, error) {
+	var out []*settingspb.Condition
+	for i := range in {
+		wire, err := ToProtoCondition(&in[i])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, wire)
+	}
+	return out, nil
+}
+
+// FromProtoCondition decodes a condition tree; nil stays nil.
+func FromProtoCondition(c *settingspb.Condition) (*settings.Condition, error) {
+	if c == nil {
+		return nil, nil
+	}
+	out := &settings.Condition{Setting: c.GetSetting(), Truthy: c.Truthy}
+	var err error
+	if c.GetEquals() != nil {
+		if out.Equals, err = ConvertAnyToInterface(c.GetEquals()); err != nil {
+			return nil, err
+		}
+	}
+	if c.GetNotEquals() != nil {
+		if out.NotEquals, err = ConvertAnyToInterface(c.GetNotEquals()); err != nil {
+			return nil, err
+		}
+	}
+	for _, wire := range c.GetIn() {
+		v, convErr := ConvertAnyToInterface(wire)
+		if convErr != nil {
+			return nil, convErr
+		}
+		out.In = append(out.In, v)
+	}
+	if out.All, err = fromProtoConditions(c.GetAll()); err != nil {
+		return nil, err
+	}
+	if out.Any, err = fromProtoConditions(c.GetAny()); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func fromProtoConditions(in []*settingspb.Condition) ([]settings.Condition, error) {
+	var out []settings.Condition
+	for _, wire := range in {
+		c, err := FromProtoCondition(wire)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *c)
+	}
+	return out, nil
+}
+
+// ToProtoCategory encodes a page; it returns nil on encoding failure.
+func ToProtoCategory(c *settings.Category) *settingspb.SettingsCategory {
+	out := &settingspb.SettingsCategory{
+		Id:          c.ID,
+		Label:       c.Label,
+		Description: c.Description,
+		Icon:        c.Icon,
+		Settings:    make(map[string]*settingspb.Setting, len(c.Settings)),
+		Parent:      c.Parent,
+		Order:       c.Order,
+		Keywords:    c.Keywords,
+		Page:        c.Page,
+		PageOnly:    c.PageOnly,
+	}
+	for id := range c.Settings {
+		wire := ToProtoSetting(c.Settings[id])
+		if wire == nil {
+			return nil
+		}
+		out.Settings[id] = wire
+	}
+	for i := range c.Groups {
+		g := &c.Groups[i]
+		visibleWhen, err := ToProtoCondition(g.VisibleWhen)
+		if err != nil {
+			return nil
+		}
+		out.Groups = append(out.Groups, &settingspb.SettingsGroup{
+			Id:          g.ID,
+			Label:       g.Label,
+			Description: g.Description,
+			Parent:      g.Parent,
+			Collapsed:   g.Collapsed,
+			Order:       g.Order,
+			VisibleWhen: visibleWhen,
+		})
+	}
+	return out
+}
+
 func effectsFromProto(effects []string) []settings.Effect {
 	if len(effects) == 0 {
 		return nil
@@ -322,4 +503,43 @@ func effectsFromProto(effects []string) []settings.Effect {
 		out[i] = settings.Effect(effect)
 	}
 	return out
+}
+
+// FromProtoCategory decodes a page. A setting that fails to decode, or whose ID differs from its key, is an error.
+func FromProtoCategory(c *settingspb.SettingsCategory) (settings.Category, error) {
+	out := settings.Category{
+		ID:          c.GetId(),
+		Label:       c.GetLabel(),
+		Description: c.GetDescription(),
+		Icon:        c.GetIcon(),
+		Settings:    make(map[string]settings.Setting, len(c.GetSettings())),
+		Parent:      c.GetParent(),
+		Order:       c.GetOrder(),
+		Keywords:    c.GetKeywords(),
+		Page:        c.GetPage(),
+		PageOnly:    c.GetPageOnly(),
+	}
+	for id, wire := range c.GetSettings() {
+		s := FromProtoSetting(wire)
+		if s.ID == "" || s.ID != id {
+			return settings.Category{}, fmt.Errorf("category %q: setting keyed %q decoded with id %q", c.GetId(), id, s.ID)
+		}
+		out.Settings[id] = s
+	}
+	for _, g := range c.GetGroups() {
+		visibleWhen, err := FromProtoCondition(g.GetVisibleWhen())
+		if err != nil {
+			return settings.Category{}, err
+		}
+		out.Groups = append(out.Groups, settings.Group{
+			ID:          g.GetId(),
+			Label:       g.GetLabel(),
+			Description: g.GetDescription(),
+			Parent:      g.GetParent(),
+			Collapsed:   g.GetCollapsed(),
+			Order:       g.GetOrder(),
+			VisibleWhen: visibleWhen,
+		})
+	}
+	return out, nil
 }

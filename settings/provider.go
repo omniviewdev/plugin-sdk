@@ -2,11 +2,13 @@
 package settings
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 
@@ -37,11 +39,90 @@ type Category struct {
 	Label       string             `json:"label"`
 	Description string             `json:"description"`
 	Icon        string             `json:"icon"`
+	// Parent is the ID of the parent Category; a non-empty value makes this a child page in the nav.
+	Parent string `json:"parent,omitempty"`
+	// Order sorts pages ascending among siblings; ties sort by ID.
+	Order int32 `json:"order,omitempty"`
+	// Keywords are extra search terms for the page.
+	Keywords []string `json:"keywords,omitempty"`
+	// Groups are the titled sections of the page, in declared order.
+	Groups []Group `json:"groups,omitempty"`
+	// Page names a custom page ("plugin:<id>" or a host slot name). Rows render below unless PageOnly.
+	Page string `json:"page,omitempty"`
+	// PageOnly suppresses the setting rows when Page is set.
+	PageOnly bool `json:"pageOnly,omitempty"`
 }
+
+// Group is a titled section of a Category page.
+type Group struct {
+	ID string `json:"id"`
+	// Label is the section title (Title Case, at most four words).
+	Label       string `json:"label"`
+	Description string `json:"description,omitempty"`
+	// Parent is the ID of an enclosing Group in the same Category (nesting depth is at most 2).
+	Parent    string `json:"parent,omitempty"`
+	Collapsed bool   `json:"collapsed,omitempty"`
+	// Order sorts groups ascending among siblings; ties sort by Label.
+	Order       int32      `json:"order,omitempty"`
+	VisibleWhen *Condition `json:"visibleWhen,omitempty"`
+}
+
+// NewCategory builds a page whose settings keep their declared order: a setting
+// with a zero Order takes its 1-based position in settings.
+func NewCategory(id, label string, settings ...Setting) Category {
+	c := Category{ID: id, Label: label, Settings: make(map[string]Setting, len(settings))}
+	for i := range settings {
+		s := settings[i]
+		if s.Order == 0 {
+			s.Order = int32(i + 1) //nolint:gosec // declared lists are far below int32 range
+		}
+		c.Settings[s.ID] = s
+	}
+	return c
+}
+
+// OrderedSettings returns the settings sorted by Order, then Label, then ID.
+func (c Category) OrderedSettings() []Setting {
+	out := make([]Setting, 0, len(c.Settings))
+	for id := range c.Settings {
+		out = append(out, c.Settings[id])
+	}
+	slices.SortFunc(out, func(a, b Setting) int {
+		return cmp.Or(
+			cmp.Compare(a.Order, b.Order),
+			strings.Compare(a.Label, b.Label),
+			strings.Compare(a.ID, b.ID),
+		)
+	})
+	return out
+}
+
+// OrderedCategories returns the store's categories sorted by Order, then ID.
+func (s Store) OrderedCategories() []Category {
+	out := make([]Category, 0, len(s))
+	for id := range s {
+		out = append(out, s[id])
+	}
+	slices.SortFunc(out, func(a, b Category) int {
+		return cmp.Or(cmp.Compare(a.Order, b.Order), strings.Compare(a.ID, b.ID))
+	})
+	return out
+}
+
+// Clone returns a deep copy of the Category.
+func (c Category) Clone() Category { return c.clone() }
 
 // clone returns a deep copy of the Category with cloned Settings.
 func (c Category) clone() Category {
 	cp := c
+	cp.Keywords = slices.Clone(c.Keywords)
+	if c.Groups != nil {
+		cp.Groups = make([]Group, len(c.Groups))
+		for i := range c.Groups {
+			cp.Groups[i] = c.Groups[i]
+			cp.Groups[i].VisibleWhen = c.Groups[i].VisibleWhen.clone()
+		}
+	}
 	if c.Settings != nil {
 		cp.Settings = make(map[string]Setting, len(c.Settings))
 		for k := range c.Settings {
@@ -341,6 +422,13 @@ func (p *provider) mergeSettingsLocked(categories ...Category) {
 		currentCategory.Label = category.Label
 		currentCategory.Description = category.Description
 		currentCategory.Icon = category.Icon
+		currentCategory.Parent = category.Parent
+		currentCategory.Order = category.Order
+		currentCategory.Page = category.Page
+		currentCategory.PageOnly = category.PageOnly
+		declared := category.clone()
+		currentCategory.Keywords = declared.Keywords
+		currentCategory.Groups = declared.Groups
 
 		for id := range category.Settings {
 			setting := category.Settings[id]
@@ -383,6 +471,22 @@ func (p *provider) mergeSettingMetadata(id string, current, incoming *Setting) {
 	current.Validator = incoming.Validator
 	current.Options = incoming.clone().Options
 	current.RequiresRestart = incoming.RequiresRestart
+	declared := incoming.clone()
+	current.Group = declared.Group
+	current.Order = declared.Order
+	current.Display = declared.Display
+	current.Editor = declared.Editor
+	current.Placeholder = declared.Placeholder
+	current.Unit = declared.Unit
+	current.Min = declared.Min
+	current.Max = declared.Max
+	current.Step = declared.Step
+	current.Keywords = declared.Keywords
+	current.VisibleWhen = declared.VisibleWhen
+	current.EnabledWhen = declared.EnabledWhen
+	current.DisabledReason = declared.DisabledReason
+	current.Advanced = declared.Advanced
+	current.Deprecated = declared.Deprecated
 }
 
 func (p *provider) ListSettings() Store {
