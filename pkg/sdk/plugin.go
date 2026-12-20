@@ -515,7 +515,7 @@ func checkSettingsPage(page pkgsettings.Category, i int, pages []pkgsettings.Cat
 		return page, fmt.Errorf("settings page %q must set Parent to another page of this plugin", page.ID)
 	}
 	if page.Order == 0 {
-		page.Order = int32(i + 1)
+		page.Order = int32(i + 1) //nolint:gosec // declared lists are far below int32 range
 	}
 	if i > 0 && page.Order <= pages[0].Order {
 		return page, fmt.Errorf(
