@@ -68,20 +68,7 @@ func ValidateCategory(c *Category) error {
 // ValidateCategories checks every page and the page tree: IDs are unique, each
 // Parent names another page, parents form no cycle, and setting IDs are unique across pages.
 func ValidateCategories(cats []Category) error {
-	var errs []error
-	byID := make(map[string]*Category, len(cats))
-	for i := range cats {
-		c := &cats[i]
-		if c.ID == "" {
-			errs = append(errs, fmt.Errorf("category at index %d has no id", i))
-			continue
-		}
-		if byID[c.ID] != nil {
-			errs = append(errs, fmt.Errorf("duplicate category %q", c.ID))
-			continue
-		}
-		byID[c.ID] = c
-	}
+	byID, errs := indexCategories(cats)
 	owner := map[string]string{}
 	for i := range cats {
 		c := &cats[i]
@@ -104,16 +91,42 @@ func ValidateCategories(cats []Category) error {
 			errs = append(errs, fmt.Errorf("category %q has unknown parent %q", c.ID, c.Parent))
 			continue
 		}
-		seen := map[string]bool{}
-		for cur := c; cur != nil && cur.Parent != ""; cur = byID[cur.Parent] {
-			if seen[cur.ID] {
-				errs = append(errs, fmt.Errorf("category %q is part of a parent cycle", c.ID))
-				break
-			}
-			seen[cur.ID] = true
+		if hasParentCycle(byID, c) {
+			errs = append(errs, fmt.Errorf("category %q is part of a parent cycle", c.ID))
 		}
 	}
 	return wrapInvalid(errs)
+}
+
+// indexCategories maps each valid, first-seen category by ID and reports blank and duplicate IDs.
+func indexCategories(cats []Category) (map[string]*Category, []error) {
+	var errs []error
+	byID := make(map[string]*Category, len(cats))
+	for i := range cats {
+		c := &cats[i]
+		if c.ID == "" {
+			errs = append(errs, fmt.Errorf("category at index %d has no id", i))
+			continue
+		}
+		if byID[c.ID] != nil {
+			errs = append(errs, fmt.Errorf("duplicate category %q", c.ID))
+			continue
+		}
+		byID[c.ID] = c
+	}
+	return byID, errs
+}
+
+// hasParentCycle reports whether walking up from c revisits a category.
+func hasParentCycle(byID map[string]*Category, c *Category) bool {
+	seen := map[string]bool{}
+	for cur := c; cur != nil && cur.Parent != ""; cur = byID[cur.Parent] {
+		if seen[cur.ID] {
+			return true
+		}
+		seen[cur.ID] = true
+	}
+	return false
 }
 
 func wrapInvalid(errs []error) error {
@@ -149,7 +162,8 @@ func validateCondition(c *Category, where string, cond *Condition) []error {
 	}
 	if cond.Setting != "" {
 		if _, ok := c.Settings[cond.Setting]; !ok {
-			errs = append(errs, fmt.Errorf("category %q: %s: condition names unknown sibling setting %q", c.ID, where, cond.Setting))
+			errs = append(errs, fmt.Errorf(
+				"category %q: %s: condition names unknown sibling setting %q", c.ID, where, cond.Setting))
 		}
 	}
 	for i := range cond.All {

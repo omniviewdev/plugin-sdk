@@ -22,7 +22,9 @@ func TestResolveSettingsPagesShorthandKeepsSliceOrder(t *testing.T) {
 
 func TestResolveSettingsPages(t *testing.T) {
 	root := pkgsettings.Category{Settings: map[string]pkgsettings.Setting{"a": {ID: "a"}}}
-	child := pkgsettings.Category{ID: "child", Parent: "plugin", Settings: map[string]pkgsettings.Setting{"b": {ID: "b"}}}
+	child := pkgsettings.Category{
+		ID: "child", Parent: "plugin", Settings: map[string]pkgsettings.Setting{"b": {ID: "b"}},
+	}
 
 	pages, err := resolveSettingsPages(&PluginOpts{SettingsPages: []pkgsettings.Category{root, child}})
 	require.NoError(t, err)
@@ -40,7 +42,10 @@ func TestResolveSettingsPages(t *testing.T) {
 		opts PluginOpts
 		want string
 	}{
-		"both":          {PluginOpts{Settings: []pkgsettings.Setting{{ID: "x"}}, SettingsPages: []pkgsettings.Category{root}}, "use one"},
+		"both": {
+			PluginOpts{Settings: []pkgsettings.Setting{{ID: "x"}}, SettingsPages: []pkgsettings.Category{root}},
+			"use one",
+		},
 		"wrong root id": {PluginOpts{SettingsPages: []pkgsettings.Category{{ID: "main"}}}, `must have ID "plugin"`},
 		"child without parent": {PluginOpts{SettingsPages: []pkgsettings.Category{root,
 			{ID: "child", Settings: map[string]pkgsettings.Setting{"b": {ID: "b"}}}}}, "must set Parent"},
@@ -50,8 +55,8 @@ func TestResolveSettingsPages(t *testing.T) {
 			{ID: "child", Parent: "plugin", Settings: map[string]pkgsettings.Setting{"a": {ID: "a"}}}}}, `setting "a"`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := resolveSettingsPages(&tc.opts)
-			require.ErrorContains(t, err, tc.want)
+			_, resolveErr := resolveSettingsPages(&tc.opts)
+			require.ErrorContains(t, resolveErr, tc.want)
 		})
 	}
 }

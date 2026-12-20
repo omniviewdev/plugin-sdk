@@ -469,39 +469,14 @@ func resolveSettingsPages(opts *PluginOpts) ([]pkgsettings.Category, error) {
 	if len(opts.Settings) > 0 && len(opts.SettingsPages) > 0 {
 		return nil, errors.New("plugin options set both Settings and SettingsPages; use one")
 	}
-	var pages []pkgsettings.Category
 	if len(opts.SettingsPages) == 0 {
-		seen := make(map[string]bool, len(opts.Settings))
-		for i := range opts.Settings {
-			if seen[opts.Settings[i].ID] {
-				return nil, fmt.Errorf("setting %q is declared more than once", opts.Settings[i].ID)
-			}
-			seen[opts.Settings[i].ID] = true
-		}
-		pages = []pkgsettings.Category{
-			pkgsettings.NewCategory(sdksettings.LegacyCategoryID, "", opts.Settings...),
-		}
-		if err := pkgsettings.ValidateCategories(pages); err != nil {
-			return nil, err
-		}
-		return pages, nil
+		return legacySettingsPage(opts)
 	}
-	pages = make([]pkgsettings.Category, len(opts.SettingsPages))
+	pages := make([]pkgsettings.Category, len(opts.SettingsPages))
 	for i := range opts.SettingsPages {
-		page := opts.SettingsPages[i]
-		switch {
-		case i == 0 && page.ID == "":
-			page.ID = sdksettings.LegacyCategoryID
-		case i == 0 && page.ID != sdksettings.LegacyCategoryID:
-			return nil, fmt.Errorf("first settings page must have ID %q, got %q", sdksettings.LegacyCategoryID, page.ID)
-		case i > 0 && page.Parent == "":
-			return nil, fmt.Errorf("settings page %q must set Parent to another page of this plugin", page.ID)
-		}
-		if page.Order == 0 {
-			page.Order = int32(i + 1) //nolint:gosec // declared lists are far below int32 range
-		}
-		if i > 0 && page.Order <= pages[0].Order {
-			return nil, fmt.Errorf("settings page %q has Order %d, which must exceed the root page's %d", page.ID, page.Order, pages[0].Order)
+		page, err := checkSettingsPage(opts.SettingsPages[i], i, pages)
+		if err != nil {
+			return nil, err
 		}
 		pages[i] = page
 	}
@@ -509,4 +484,42 @@ func resolveSettingsPages(opts *PluginOpts) ([]pkgsettings.Category, error) {
 		return nil, err
 	}
 	return pages, nil
+}
+
+// legacySettingsPage wraps the Settings shorthand in a single root page.
+func legacySettingsPage(opts *PluginOpts) ([]pkgsettings.Category, error) {
+	seen := make(map[string]bool, len(opts.Settings))
+	for i := range opts.Settings {
+		if seen[opts.Settings[i].ID] {
+			return nil, fmt.Errorf("setting %q is declared more than once", opts.Settings[i].ID)
+		}
+		seen[opts.Settings[i].ID] = true
+	}
+	pages := []pkgsettings.Category{
+		pkgsettings.NewCategory(sdksettings.LegacyCategoryID, "", opts.Settings...),
+	}
+	if err := pkgsettings.ValidateCategories(pages); err != nil {
+		return nil, err
+	}
+	return pages, nil
+}
+
+// checkSettingsPage defaults and validates the page at index i; pages holds the pages resolved so far.
+func checkSettingsPage(page pkgsettings.Category, i int, pages []pkgsettings.Category) (pkgsettings.Category, error) {
+	switch {
+	case i == 0 && page.ID == "":
+		page.ID = sdksettings.LegacyCategoryID
+	case i == 0 && page.ID != sdksettings.LegacyCategoryID:
+		return page, fmt.Errorf("first settings page must have ID %q, got %q", sdksettings.LegacyCategoryID, page.ID)
+	case i > 0 && page.Parent == "":
+		return page, fmt.Errorf("settings page %q must set Parent to another page of this plugin", page.ID)
+	}
+	if page.Order == 0 {
+		page.Order = int32(i + 1)
+	}
+	if i > 0 && page.Order <= pages[0].Order {
+		return page, fmt.Errorf(
+			"settings page %q has Order %d, which must exceed the root page's %d", page.ID, page.Order, pages[0].Order)
+	}
+	return page, nil
 }

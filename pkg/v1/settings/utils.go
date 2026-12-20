@@ -367,7 +367,7 @@ func effectsToProto(effects []settings.Effect) []string {
 // ToProtoCondition encodes a condition tree; nil stays nil.
 func ToProtoCondition(c *settings.Condition) (*settingspb.Condition, error) {
 	if c == nil {
-		return nil, nil
+		return nil, nil //nolint:nilnil // nil stays nil
 	}
 	out := &settingspb.Condition{Setting: c.Setting, Truthy: c.Truthy}
 	var err error
@@ -412,7 +412,7 @@ func toProtoConditions(in []settings.Condition) ([]*settingspb.Condition, error)
 // FromProtoCondition decodes a condition tree; nil stays nil.
 func FromProtoCondition(c *settingspb.Condition) (*settings.Condition, error) {
 	if c == nil {
-		return nil, nil
+		return nil, nil //nolint:nilnil // nil stays nil
 	}
 	out := &settings.Condition{Setting: c.GetSetting(), Truthy: c.Truthy}
 	var err error

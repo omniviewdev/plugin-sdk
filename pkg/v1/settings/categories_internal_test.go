@@ -44,6 +44,13 @@ func richSetting() base.Setting {
 	}
 }
 
+func listCategories(t *testing.T, p Provider) ([]base.Category, error) {
+	t.Helper()
+	lister, ok := p.(CategoryLister)
+	require.True(t, ok, "provider must implement CategoryLister")
+	return lister.ListCategories()
+}
+
 func wireCategory(t *testing.T, c *base.Category) base.Category {
 	t.Helper()
 	wire, err := proto.Marshal(ToProtoCategory(c))
@@ -68,9 +75,7 @@ func TestCategoryWireRoundTripPreservesEveryNewField(t *testing.T) {
 	}
 	got := wireCategory(t, &in)
 
-	// Values decode as JSON numbers (float64) on the wire.
 	want := in.Settings["retries"]
-	want.Default, want.Value = 3, float64(3)
 	gotSetting := got.Settings["retries"]
 	require.Equal(t, want.Group, gotSetting.Group)
 	require.Equal(t, want.Order, gotSetting.Order)
@@ -220,7 +225,7 @@ func TestWrapperWithoutPagesExposesStoreCategoriesInOrder(t *testing.T) {
 		{ID: "plugin", Order: 2, Settings: map[string]base.Setting{}},
 		{ID: "first", Order: 1, Settings: map[string]base.Setting{}},
 	}})
-	cats, err := NewProviderWrapper(store).(CategoryLister).ListCategories()
+	cats, err := listCategories(t, NewProviderWrapper(store))
 	require.NoError(t, err)
 	require.Equal(t, "first", cats[0].ID)
 	require.Equal(t, "plugin", cats[1].ID)
@@ -246,17 +251,20 @@ func TestListCategoriesReturnsDetachedPages(t *testing.T) {
 			"a": {ID: "a", Type: base.Text, Default: "x"},
 		}}}}),
 		[]base.Category{{
-			ID: "plugin", Keywords: []string{"k"}, Groups: []base.Group{{ID: "g", Label: "G", VisibleWhen: &base.Condition{Setting: "a", In: []any{"x"}}}},
+			ID: "plugin", Keywords: []string{"k"},
+			Groups: []base.Group{{
+				ID: "g", Label: "G", VisibleWhen: &base.Condition{Setting: "a", In: []any{"x"}},
+			}},
 			Settings: map[string]base.Setting{"a": {ID: "a"}},
 		}},
 	)
-	first, err := p.(CategoryLister).ListCategories()
+	first, err := listCategories(t, p)
 	require.NoError(t, err)
 	first[0].Keywords[0] = "mutated"
 	first[0].Groups[0].ID = "mutated"
 	first[0].Groups[0].VisibleWhen.In[0] = "mutated"
 
-	again, err := p.(CategoryLister).ListCategories()
+	again, err := listCategories(t, p)
 	require.NoError(t, err)
 	require.Equal(t, "k", again[0].Keywords[0])
 	require.Equal(t, "g", again[0].Groups[0].ID)

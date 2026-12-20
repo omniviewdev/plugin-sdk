@@ -74,7 +74,7 @@ func NewCategory(id, label string, settings ...Setting) Category {
 	for i := range settings {
 		s := settings[i]
 		if s.Order == 0 {
-			s.Order = int32(i + 1) //nolint:gosec // declared lists are far below int32 range
+			s.Order = int32(i + 1)
 		}
 		c.Settings[s.ID] = s
 	}
