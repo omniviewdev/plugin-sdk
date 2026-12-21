@@ -46,6 +46,10 @@ const (
 	// Checks ships declarative check packs (plugin.yaml checks.packs).
 	// It requires neither a backend process nor frontend components.
 	Checks Capability = "checks"
+	// Agent ships guidance for agents (plugin.yaml agent): instructions, prompts
+	// and skills as files in the bundle. It requires neither a backend process
+	// nor frontend components.
+	Agent Capability = "agent"
 )
 
 // row is one capability: its name and the one kind it belongs to. A capability
@@ -59,7 +63,7 @@ type row struct {
 
 // table is the list. Its order is the order of Names. A function returns the
 // array by value, so no package variable holds it.
-func table() [13]row {
+func table() [14]row {
 	return [...]row{
 		{name: Resource, backend: true},
 		{name: Exec, backend: true},
@@ -74,6 +78,7 @@ func table() [13]row {
 		{name: Visuals, data: true},
 		{name: Themes, data: true},
 		{name: Checks, data: true},
+		{name: Agent, data: true},
 	}
 }
 

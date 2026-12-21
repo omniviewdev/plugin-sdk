@@ -58,6 +58,10 @@ type PluginMeta struct {
 	Checks *ChecksSpec `json:"checks,omitempty" yaml:"checks,omitempty"`
 	// Themes lists declarative appearance theme families, separate from Accent branding.
 	Themes *ThemesSpec `json:"themes,omitempty" yaml:"themes,omitempty"`
+	// Agent lists the instructions, prompts and skills the plugin ships for
+	// agents, by path under agent/. It needs the agent capability, and the
+	// capability needs it.
+	Agent *AgentSpec `json:"agent,omitempty" yaml:"agent,omitempty"`
 	// Roles declares plugin-owned colors that a window theme can override.
 	Roles []PluginRole `json:"roles,omitempty" yaml:"roles,omitempty"`
 	// StateIsolation is inspectable before launch; only a trusted builder's
@@ -93,6 +97,9 @@ func (m *PluginMeta) validateDataDeclarations() error {
 	}
 	hasChecks := m.hasCapability(capability.Checks)
 	if err := m.Checks.validate(hasChecks); err != nil {
+		return err
+	}
+	if err := m.Agent.validate(m.hasCapability(capability.Agent), m.ID); err != nil {
 		return err
 	}
 	if !hasThemes && !hasChecks {
@@ -275,6 +282,10 @@ func checkDeclarationShapes(node *yaml.Node) error {
 			if value.Kind != yaml.MappingNode {
 				return errors.New("checks must contain only a packs list")
 			}
+		case "agent":
+			if err := checkAgentShape(value); err != nil {
+				return err
+			}
 		case "capabilities":
 			if !yamlStringList(value) {
 				return errors.New("capabilities must be a list of strings")
@@ -306,7 +317,7 @@ func (m *PluginMeta) decodeManifest(node *yaml.Node) error {
 	}
 	type plain PluginMeta
 	next := plain(*m)
-	next.Capabilities, next.Checks, next.Themes, next.Roles = nil, nil, nil, nil
+	next.Capabilities, next.Checks, next.Themes, next.Roles, next.Agent = nil, nil, nil, nil, nil
 	// yaml.v3 replaces slices but fills existing mappings in place. Keep their
 	// defaults without writing through to m before decoding and Load validation succeed.
 	next.Author = copyYAMLMapping(m.Author)
@@ -340,7 +351,7 @@ func (m *PluginMeta) UnmarshalJSON(data []byte) error {
 	}
 	type plain PluginMeta
 	next := plain(*m)
-	next.Capabilities = nil
+	next.Capabilities, next.Agent = nil, nil
 	next.Telemetry = copyYAMLMapping(m.Telemetry)
 	wire := struct {
 		*plain

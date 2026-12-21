@@ -1,0 +1,8 @@
+id: acme-widgets
+name: Widgets
+version: 0.1.0
+capabilities: [agent]
+agent:
+  instructions: agent/instructions.md
+  prompts: [agent/prompts/explain_resource.prompt.md]
+  skills: [agent/skills/crashloop, agent/skills/crash-loop]

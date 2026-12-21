@@ -144,7 +144,8 @@
           "ui",
           "visuals",
           "themes",
-          "checks"
+          "checks",
+          "agent"
         ]
       }
     },
@@ -181,6 +182,9 @@
     "themes": {
       "$ref": "#/$defs/ThemesSpec"
     },
+    "agent": {
+      "$ref": "#/$defs/AgentSpec"
+    },
     "roles": {
       "type": [
         "array",
@@ -199,6 +203,51 @@
   },
   "additionalProperties": false,
   "$defs": {
+    "AgentSpec": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "instructions": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        "prompts": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "skills": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "ChecksSpec": {
       "type": [
         "object",

@@ -20,6 +20,10 @@ func TestIsDataOnly(t *testing.T) {
 		{[]string{"themes"}, true},
 		{[]string{"visuals"}, true},
 		{[]string{"checks"}, true},
+		{[]string{"agent"}, true},
+		{[]string{"agent", "ui"}, false},
+		{[]string{"agent", "resource"}, false},
+		{[]string{"agent", "themes", "visuals", "checks"}, true},
 		{[]string{"themes", "visuals", "checks"}, true},
 		{[]string{"themes", "ui"}, false},
 		{[]string{"resource"}, false},
@@ -57,7 +61,7 @@ func TestLoadRefusesABadCapabilityList(t *testing.T) {
 		"repeated":         {"id: acme\ncapabilities: [ui, resource, ui]\n", `duplicate capability "ui"`},
 		"repeated visuals": {"id: acme\ncapabilities: [visuals, visuals]\n", `duplicate capability "visuals"`},
 		"unknown, no data": {"id: acme\ncapabilities: [log, metrics]\n", `unknown capability "metrics"`},
-		"unknown with ui":  {"id: acme\ncapabilities: [ui, agent]\n", `unknown capability "agent"`},
+		"unknown with ui":  {"id: acme\ncapabilities: [ui, agents]\n", `unknown capability "agents"`},
 		"unknown with data": {
 			"id: acme\ncapabilities: [themes, bogus]\nthemes:\n  families: [themes/a.theme.json]\n",
 			`unknown capability "bogus"`,
@@ -101,7 +105,8 @@ func TestLoadCapabilityListShape(t *testing.T) {
 func TestLoadAcceptsEveryCapability(t *testing.T) {
 	var meta config.PluginMeta
 	manifest := "id: acme\ncapabilities: [" + strings.Join(capability.Names(), ", ") + "]\n" +
-		"themes: {families: [themes/arctic.theme.json]}\nchecks: {packs: [checks/a.yaml]}\n"
+		"themes: {families: [themes/arctic.theme.json]}\nchecks: {packs: [checks/a.yaml]}\n" +
+		"agent: {instructions: agent/instructions.md}\n"
 	require.NoError(t, meta.Load(strings.NewReader(manifest)))
 	require.Equal(t, capability.Names(), meta.Capabilities)
 }

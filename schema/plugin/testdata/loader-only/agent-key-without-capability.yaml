@@ -1,0 +1,4 @@
+id: acme-widgets
+capabilities: [resource]
+agent:
+  instructions: agent/instructions.md
