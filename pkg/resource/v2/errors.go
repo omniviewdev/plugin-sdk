@@ -28,10 +28,11 @@ const (
 // params or the mutation's body, 1 to 256 bytes; a value is a public sentence of 1 to
 // 200 bytes of valid UTF-8; at most 32 entries (see plugin.MaxErrorFields,
 // plugin.MaxErrorFieldKeyBytes and plugin.MaxErrorFieldValueBytes). It crosses the
-// resource transport beside Message, in the same status, only for a reviewed class
-// and only where Message may cross; a map that breaks a bound is dropped whole,
-// never cut. The public-safe rule of Message holds for each value: no credentials,
-// private configuration or raw native diagnostics. Error does not serialize it.
+// resource transport beside Message, in the same status, only when a Message is
+// carried (not for PROVIDER_ERROR); a map that breaks a bound, or holds a control
+// character, is dropped whole, never cut. The public-safe rule of Message holds for
+// each value: no credentials, private configuration or raw native diagnostics.
+// Error does not serialize it.
 type ResourceOperationError struct {
 	Err         error             `json:"-"`
 	Code        string            `json:"code"`

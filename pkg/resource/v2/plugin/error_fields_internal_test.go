@@ -86,6 +86,33 @@ func TestFieldMapIsSentSortedByKey(t *testing.T) {
 	}
 }
 
+// The largest status an error can carry: 32 entries of the largest key and value
+// beside the largest sentence. It must cross a real transport whole. Its encoded
+// size is what docs/resource-v2-contracts.md states.
+func TestLargestFieldMapAndSentenceCrossTogether(t *testing.T) {
+	fields := make(map[string]string, MaxErrorFields)
+	for i := range MaxErrorFields {
+		prefix := fmt.Sprintf("/%02d", i)
+		fields[prefix+strings.Repeat("k", MaxErrorFieldKeyBytes-len(prefix))] = strings.Repeat("v", MaxErrorFieldValueBytes)
+	}
+	sentence := strings.Repeat("s", MaxErrorMessageBytes)
+	err := fieldsError("INVALID_INPUT", sentence, fields)
+	got := asTyped(t, catalogError(t, err))
+	if got.Message != sentence || !maps.Equal(got.Fields, fields) {
+		t.Fatalf("the largest status did not arrive whole: %d byte sentence, %d entries", len(got.Message), len(got.Fields))
+	}
+	st := status.Convert(rpcErrorContext(context.Background(), "test", err))
+	encoded, marshalErr := proto.Marshal(st.Proto())
+	if marshalErr != nil {
+		t.Fatal(marshalErr)
+	}
+	// The trailer carries the status base64-encoded (grpc-status-details-bin).
+	trailer := (len(encoded) + 2) / 3 * 4
+	if trailer < 20<<10 || trailer > 24<<10 {
+		t.Fatalf("the largest status is %d bytes in the trailer; the docs say about 22 KiB", trailer)
+	}
+}
+
 func TestFieldMapAtItsBoundsCrosses(t *testing.T) {
 	longest := "/" + strings.Repeat("k", MaxErrorFieldKeyBytes-1)
 	fields := map[string]string{longest: strings.Repeat("v", MaxErrorFieldValueBytes)}
@@ -98,6 +125,51 @@ func TestFieldMapAtItsBoundsCrosses(t *testing.T) {
 	got := asTyped(t, catalogError(t, fieldsError("INVALID_INPUT", "Bad.", fields)))
 	if !maps.Equal(got.Fields, fields) {
 		t.Fatalf("a map at its bounds did not arrive: %d entries", len(got.Fields))
+	}
+}
+
+// The map is a second channel for the same kind of text as the sentence. It crosses
+// only when a sentence is carried: a missing, over-long or invalid sentence takes the
+// map with it.
+func TestFieldMapCrossesOnlyWithACarriedSentence(t *testing.T) {
+	fields := map[string]string{"/a": "Sentence."}
+	for name, message := range map[string]string{
+		"no sentence":               "",
+		"an over-long sentence":     strings.Repeat("s", MaxErrorMessageBytes+1),
+		"an invalid UTF-8 sentence": "bad \xff text",
+	} {
+		t.Run(name, func(t *testing.T) {
+			wire := rpcErrorContext(context.Background(), "test", fieldsError("INVALID_INPUT", message, fields))
+			st := status.Convert(wire)
+			if len(localizedMessages(st)) != 0 {
+				t.Fatalf("setup: the sentence was carried: %v", st.Details())
+			}
+			if got := badRequests(st); len(got) != 0 {
+				t.Fatalf("a map crossed without a sentence: %v", got)
+			}
+			got := asTyped(t, catalogError(t, fieldsError("INVALID_INPUT", message, fields)))
+			if got.Code != "INVALID_INPUT" || got.Message != "" || got.Fields != nil {
+				t.Fatalf("got %+v", got)
+			}
+		})
+	}
+}
+
+// A typed PROVIDER_ERROR is what the SDK itself sends for what the provider did not
+// classify. Its text and its map never cross, on either side.
+func TestTypedProviderErrorCarriesNoFieldMap(t *testing.T) {
+	fields := map[string]string{"/a": "Sentence."}
+	wire := rpcErrorContext(context.Background(), "test", fieldsError("PROVIDER_ERROR", "Bad.", fields))
+	if got := badRequests(status.Convert(wire)); len(got) != 0 {
+		t.Fatalf("the encoder sent a map for PROVIDER_ERROR: %v", got)
+	}
+	crafted := craftedStatus(codes.Internal,
+		info(t, "PROVIDER_ERROR", resourceErrorDomain),
+		sentence(t, "en", "Bad."),
+		badRequest(t, [2]string{"/a", "Sentence."}))
+	got := asTyped(t, domainError(crafted))
+	if got.Code != "PROVIDER_ERROR" || got.Fields != nil {
+		t.Fatalf("the decoder admitted a map for PROVIDER_ERROR: %+v", got)
 	}
 }
 
@@ -122,6 +194,13 @@ func TestOverBoundFieldMapArrivesAsNoMap(t *testing.T) {
 		{"an invalid UTF-8 key", map[string]string{"/a\xff": "Sentence."}},
 		{"an empty value", map[string]string{"/a": ""}},
 		{"an empty key", map[string]string{"": "Sentence."}},
+		{"a key with a NUL", map[string]string{"/a\x00b": "Sentence."}},
+		{"a key with a newline", map[string]string{"/a\nb": "Sentence."}},
+		{"a key with DEL", map[string]string{"/a\x7fb": "Sentence."}},
+		{"a value with a NUL", map[string]string{"/a": "Sen\x00tence."}},
+		{"a value with a newline", map[string]string{"/a": "Line one.\nLine two."}},
+		{"a value with a tab", map[string]string{"/a": "Tab\there."}},
+		{"a value with a C1 control", map[string]string{"/a": "Next\u0085line."}},
 		{"a key that is not a JSON Pointer", map[string]string{"replicas": "Sentence."}},
 		{"a key with a bad escape", map[string]string{"/a~2b": "Sentence."}},
 		{"a key that ends in a bare tilde", map[string]string{"/a~": "Sentence."}},
@@ -237,6 +316,7 @@ func TestNativeDiagnosticStaysOffTheWireWithAFieldMap(t *testing.T) {
 // The reader trusts nothing it does not bound.
 func TestReaderDropsAHostileFieldMapWhole(t *testing.T) {
 	infoDetail := info(t, "INVALID_INPUT", resourceErrorDomain)
+	carried := sentence(t, "en", "Bad.")
 	good := [2]string{"/a", "Sentence."}
 	tooMany := make([][2]string, 0, MaxErrorFields+1)
 	for i := range MaxErrorFields + 1 {
@@ -248,15 +328,34 @@ func TestReaderDropsAHostileFieldMapWhole(t *testing.T) {
 	notPointer := [2]string{"b", "Other."}
 	late := [2]string{"/z", "Late."}
 	justA := map[string]string{"/a": "Sentence."}
-	// withClass is the status details of a classified error followed by maps.
-	withClass := func(details ...*anypb.Any) []*anypb.Any { return append([]*anypb.Any{infoDetail}, details...) }
+	malformed := &anypb.Any{TypeUrl: anyOf(t, &errdetails.BadRequest{}).GetTypeUrl(), Value: []byte{0xff, 0xff, 0xff}}
+	huge := make([][2]string, 0, 4096)
+	for i := range 4096 {
+		huge = append(huge, [2]string{fmt.Sprintf("/f%d", i), "Sentence."})
+	}
+	// withClass is the status details of a classified error and its carried
+	// sentence, followed by maps.
+	withClass := func(details ...*anypb.Any) []*anypb.Any {
+		return append([]*anypb.Any{infoDetail, carried}, details...)
+	}
 	cases := []struct {
 		name    string
 		details []*anypb.Any
 		want    map[string]string
 	}{
 		{"a valid map", withClass(badRequest(t, good, other)), map[string]string{"/a": "Sentence.", "/b": "Other."}},
-		{"a map before the class", []*anypb.Any{badRequest(t, good), infoDetail}, justA},
+		{"a map before the class and the sentence", []*anypb.Any{badRequest(t, good), infoDetail, carried}, justA},
+		{"a map without a sentence", []*anypb.Any{infoDetail, badRequest(t, good)}, nil},
+		{"a map beside a sentence in another language", []*anypb.Any{
+			infoDetail, sentence(t, "fr", "Mauvais."), badRequest(t, good),
+		}, nil},
+		{"a map beside an over-long sentence", []*anypb.Any{
+			infoDetail, sentence(t, "en", strings.Repeat("s", MaxErrorMessageBytes+1)), badRequest(t, good),
+		}, nil},
+		{"a map with a control character", withClass(badRequest(t, [2]string{"/a", "Line\none."})), nil},
+		{"a malformed first map is not replaced by a later one", withClass(malformed, badRequest(t, good)), nil},
+		{"an over-size first map is not replaced by a later one",
+			withClass(badRequest(t, huge...), badRequest(t, good)), nil},
 		{"a map with no class", []*anypb.Any{badRequest(t, good)}, nil},
 		{"a duplicate key", withClass(badRequest(t, good, [2]string{"/a", "Again."})), nil},
 		{"a key that is not a pointer", withClass(badRequest(t, good, notPointer)), nil},
@@ -297,10 +396,55 @@ func TestOldReaderIgnoresTheFieldMap(t *testing.T) {
 	if got := badRequests(status.Convert(wire)); len(got) != 1 {
 		t.Fatalf("the map is not on the wire, so this proves nothing: %v", got)
 	}
-	old := asTyped(t, legacyDomainError(wire))
-	if old.Code != "INVALID_INPUT" || old.Fields != nil || status.Code(wire) != codes.InvalidArgument {
-		t.Fatalf("old reader changed its reading: %+v over %s", old, status.Code(wire))
+	received := receivedStatus(t, catalogError(t, fieldsError("INVALID_INPUT", "Bad.", fields)))
+	if got := badRequests(received); len(got) != 1 {
+		t.Fatalf("the map is not in the received trailers: %v", got)
 	}
+	for name, err := range map[string]error{"encoded status": wire, "received trailers": received.Err()} {
+		old := asTyped(t, releasedDomainError(err))
+		if old.Code != "INVALID_INPUT" || old.Message != "Bad." || old.Fields != nil {
+			t.Fatalf("%s: the released reader changed its reading: %+v", name, old)
+		}
+		if status.Code(err) != codes.InvalidArgument {
+			t.Fatalf("%s: status %s", name, status.Code(err))
+		}
+	}
+}
+
+// releasedDomainError is the reader of the SDK on origin/main before the field map
+// (codec.go, domainError, without its observability calls): a host built on it reads a
+// plugin built on this SDK. It keeps the class and the first English sentence, and
+// skips every other detail.
+func releasedDomainError(err error) error {
+	if err == nil {
+		return nil
+	}
+	st, ok := status.FromError(err)
+	if !ok {
+		return status.Error(codes.Unknown, "resource transport failed")
+	}
+	var info *errdetails.ErrorInfo
+	message, sawMessage := "", false
+	for _, d := range st.Details() {
+		switch detail := d.(type) {
+		case *errdetails.ErrorInfo:
+			if info == nil && detail.GetDomain() == resourceErrorDomain {
+				info = detail
+			}
+		case *errdetails.LocalizedMessage:
+			if !sawMessage && detail.GetLocale() == errorMessageLocale {
+				sawMessage = true
+				message = boundedMessage(detail.GetMessage())
+			}
+		}
+	}
+	if info != nil {
+		if !resourcev2.IsErrorCode(info.GetReason()) {
+			return status.Error(codes.Internal, "invalid resource error classification")
+		}
+		return &resourcev2.ResourceOperationError{Err: err, Code: info.GetReason(), Message: message}
+	}
+	return status.Error(st.Code(), "resource transport failed")
 }
 
 // A newer host reading a plugin built on an older SDK gets no map and no error.

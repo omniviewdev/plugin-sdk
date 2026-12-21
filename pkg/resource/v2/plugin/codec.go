@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"unicode"
 	"unicode/utf8"
 
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
@@ -15,6 +16,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/protoadapt"
+	"google.golang.org/protobuf/types/known/anypb"
 
 	"github.com/omniviewdev/plugin-sdk/internal/actionoutcome"
 	"github.com/omniviewdev/plugin-sdk/internal/credentialwire"
@@ -160,11 +162,26 @@ func carriedMessage(typed *resourcev2.ResourceOperationError) string {
 	return boundedMessage(typed.Message)
 }
 
+// providerErrorCode is the class of what a provider did not classify. Its text never
+// crosses as a sentence the host may show, and neither does a map.
+const providerErrorCode = "PROVIDER_ERROR"
+
+// fieldViolationFraming is the room the encoding of one entry may take beyond its key
+// and value: two field tags, three length prefixes (a key and a value fit one or two
+// bytes) and the tag of the entry itself.
+const fieldViolationFraming = 16
+
+// maxFieldsDetailBytes bounds the encoded BadRequest detail of a field map before it
+// is decoded: every entry at its largest, with room for the framing of each.
+const maxFieldsDetailBytes = MaxErrorFields * (MaxErrorFieldKeyBytes + MaxErrorFieldValueBytes + fieldViolationFraming)
+
 // carriedFields returns the field map of a provider's classified error as it may
-// cross the transport: the map itself when the class is reviewed and the map is within
-// every bound, and nil otherwise. A map that breaks a bound is dropped whole, never cut.
+// cross the transport: the map itself when the class is reviewed (and is not
+// PROVIDER_ERROR) and the map is within every bound, and nil otherwise. The caller
+// sends it only beside a sentence that is carried. A map that breaks a bound is
+// dropped whole, never cut.
 func carriedFields(typed *resourcev2.ResourceOperationError) map[string]string {
-	if typed == nil || !resourcev2.IsErrorCode(typed.Code) {
+	if typed == nil || !resourcev2.IsErrorCode(typed.Code) || typed.Code == providerErrorCode {
 		return nil
 	}
 	return boundedFields(typed.Fields)
@@ -185,13 +202,27 @@ func boundedFields(fields map[string]string) map[string]string {
 }
 
 func validFieldValue(value string) bool {
-	return value != "" && len(value) <= MaxErrorFieldValueBytes && utf8.ValidString(value)
+	return value != "" && len(value) <= MaxErrorFieldValueBytes && plainText(value)
+}
+
+// plainText reports whether s is valid UTF-8 without a control character (NUL,
+// newline, tab, DEL, the C1 range): a field's place and sentence are one plain line.
+func plainText(s string) bool {
+	if !utf8.ValidString(s) {
+		return false
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
 }
 
 // validFieldKey admits a JSON Pointer (RFC 6901) of 1 to MaxErrorFieldKeyBytes bytes:
 // slash-led, with ~ only as ~0 or ~1.
 func validFieldKey(key string) bool {
-	if key == "" || len(key) > MaxErrorFieldKeyBytes || key[0] != '/' || !utf8.ValidString(key) {
+	if key == "" || len(key) > MaxErrorFieldKeyBytes || key[0] != '/' || !plainText(key) {
 		return false
 	}
 	for i := range len(key) {
@@ -212,9 +243,18 @@ func fieldViolations(fields map[string]string) *errdetails.BadRequest {
 	return &errdetails.BadRequest{FieldViolations: violations}
 }
 
-// decodedFields reads a field map from the BadRequest detail of a status. A map over
-// any bound, a duplicate key or a key that is not a JSON Pointer is dropped whole.
-func decodedFields(detail *errdetails.BadRequest) map[string]string {
+// decodedFields reads a field map from a BadRequest detail of a status, as it came
+// off the wire. A detail over the encoded bound is not decoded, and one that does not
+// decode is no map. A map over any bound, a duplicate key, a control character or a
+// key that is not a JSON Pointer is dropped whole.
+func decodedFields(raw *anypb.Any) map[string]string {
+	if len(raw.GetValue()) > maxFieldsDetailBytes {
+		return nil
+	}
+	detail := &errdetails.BadRequest{}
+	if raw.UnmarshalTo(detail) != nil {
+		return nil
+	}
 	violations := detail.GetFieldViolations()
 	if len(violations) == 0 || len(violations) > MaxErrorFields {
 		return nil
@@ -285,7 +325,9 @@ func classifyWire(ctx context.Context, operation string, err error, carrySentenc
 	failure := wireFailure{code: resourcev2.ErrorCode(err)}
 	if carrySentence {
 		failure.sentence = carriedMessage(typed)
-		failure.fields = carriedFields(typed)
+		if failure.sentence != "" {
+			failure.fields = carriedFields(typed)
+		}
 	}
 	return failure
 }
@@ -333,7 +375,7 @@ func wireStatus(ctx context.Context, operation string, err error, carrySentence 
 	if failure.sentence != "" {
 		details = append(details, &errdetails.LocalizedMessage{Locale: errorMessageLocale, Message: failure.sentence})
 	}
-	if failure.fields != nil {
+	if failure.sentence != "" && failure.fields != nil {
 		details = append(details, fieldViolations(failure.fields))
 	}
 	s := status.New(grpcCode, "resource operation failed")
@@ -383,25 +425,29 @@ func domainError(err error) error {
 	var info *errdetails.ErrorInfo
 	var fields map[string]string
 	message, sawMessage, sawFields := "", false, false
-	for _, d := range st.Details() {
-		switch detail := d.(type) {
-		case *errdetails.ErrorInfo:
-			if info == nil && detail.Domain == resourceErrorDomain {
-				info = detail
+	// The details are read as they came off the wire, so that the map is bounded
+	// before it is decoded.
+	for _, d := range st.Proto().GetDetails() {
+		switch {
+		case d.MessageIs(&errdetails.ErrorInfo{}):
+			var detail errdetails.ErrorInfo
+			if info == nil && d.UnmarshalTo(&detail) == nil && detail.GetDomain() == resourceErrorDomain {
+				info = &detail
 			}
-		case *errdetails.LocalizedMessage:
-			if !sawMessage && detail.GetLocale() == errorMessageLocale {
+		case d.MessageIs(&errdetails.LocalizedMessage{}):
+			var detail errdetails.LocalizedMessage
+			if !sawMessage && d.UnmarshalTo(&detail) == nil && detail.GetLocale() == errorMessageLocale {
 				// The first English sentence decides, even when it is dropped: a later
 				// one never takes its place.
 				sawMessage = true
 				message = boundedMessage(detail.GetMessage())
 			}
-		case *errdetails.BadRequest:
+		case d.MessageIs(&errdetails.BadRequest{}):
 			if !sawFields {
-				// The first map decides, even when it is dropped: a later one never
-				// takes its place.
+				// The first map decides, even when it is dropped or does not decode: a
+				// later one never takes its place.
 				sawFields = true
-				fields = decodedFields(detail)
+				fields = decodedFields(d)
 			}
 		}
 	}
@@ -409,10 +455,15 @@ func domainError(err error) error {
 		if !resourcev2.IsErrorCode(info.Reason) {
 			return status.Error(codes.Internal, "invalid resource error classification")
 		}
+		// A map is a second channel for text like the sentence: it counts only beside
+		// a sentence that was carried, and never for PROVIDER_ERROR.
+		if message == "" || info.GetReason() == providerErrorCode {
+			fields = nil
+		}
 		var result error = &resourcev2.ResourceOperationError{
 			Err: err, Code: info.GetReason(), Message: message, Fields: fields,
 		}
-		if info.Metadata[actionOutcomeMetadata] == actionOutcomeUnknown {
+		if info.GetMetadata()[actionOutcomeMetadata] == actionOutcomeUnknown {
 			result = actionoutcome.MarkUnknown(result)
 		}
 		return result
