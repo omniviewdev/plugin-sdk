@@ -147,6 +147,27 @@ func TestPackRefusesBadInput(t *testing.T) {
 		"underscore":        func(o *options) { o.version = "1_2" },
 		"epoch before 1980": func(o *options) { o.epoch = 0 },
 		"no targets":        func(o *options) { o.targets = nil },
+		"unsupported os": func(o *options) {
+			o.targets = []target{{goos: "plan9", goarch: "amd64", binary: binary}}
+		},
+		"unsupported arch": func(o *options) {
+			o.targets = []target{{goos: "linux", goarch: "386", binary: binary}}
+		},
+		"duplicate target": func(o *options) {
+			o.targets = []target{
+				{goos: "linux", goarch: "amd64", binary: binary}, {goos: "linux", goarch: "amd64", binary: binary},
+			}
+		},
+		"symlinked binary": func(o *options) {
+			link := filepath.Join(inputs, "ov-link")
+			require.NoError(t, os.Symlink(binary, link))
+			o.targets = []target{{goos: "linux", goarch: "amd64", binary: link}}
+		},
+		"symlinked license": func(o *options) {
+			link := filepath.Join(inputs, "LICENSE-link")
+			require.NoError(t, os.Symlink(license, link))
+			o.license = link
+		},
 		"missing binary": func(o *options) {
 			o.targets = []target{{goos: "linux", goarch: "amd64", binary: filepath.Join(inputs, "none")}}
 		},
@@ -163,6 +184,27 @@ func TestPackRefusesBadInput(t *testing.T) {
 		})
 	}
 	require.NoError(t, pack(valid))
+}
+
+func TestPackWritesNothingOutsideOut(t *testing.T) {
+	parent := t.TempDir()
+	out := filepath.Join(parent, "out")
+	// A name that climbs out of out would be created if goarch were not checked: ov_1.2.3_linux_x/ exists.
+	require.NoError(t, os.MkdirAll(filepath.Join(out, "ov_1.2.3_linux_x"), 0o750))
+	inputs := t.TempDir()
+	for _, arch := range []string{"x/../../escaped", "../escaped", "amd64/../../../escaped"} {
+		err := pack(options{
+			version: "1.2.3", epoch: fixedEpoch, license: writeFile(t, inputs, "LICENSE", "x"), out: out,
+			targets: []target{{goos: "linux", goarch: arch, binary: writeFile(t, inputs, "ov", "x")}},
+		})
+		require.Error(t, err, arch)
+	}
+	entries, err := os.ReadDir(parent)
+	require.NoError(t, err)
+	require.Len(t, entries, 1, "only out exists")
+	inside, err := os.ReadDir(out)
+	require.NoError(t, err)
+	require.Len(t, inside, 1, "only the directory the test made")
 }
 
 func TestRunParsesTargets(t *testing.T) {
@@ -182,8 +224,9 @@ func TestReleaseScript(t *testing.T) {
 	host := runtime.GOOS + "/" + runtime.GOARCH
 	out := filepath.Join(t.TempDir(), "dist")
 	cmd := exec.CommandContext(t.Context(), "sh", filepath.Join("..", "release-ov.sh"), "v9.9.9", out)
-	cmd.Env = append(os.Environ(),
-		"OV_RELEASE_TARGETS="+host+" windows/arm64", "SOURCE_DATE_EPOCH=1767225600", "GOWORK=off")
+	// The checkout under test may hold uncommitted work, which the script refuses by default.
+	cmd.Env = append(os.Environ(), "OV_RELEASE_ALLOW_DIRTY=1",
+		"OV_RELEASE_TARGETS="+host+" windows/arm64", "SOURCE_DATE_EPOCH=1767225600")
 	output, err := cmd.CombinedOutput()
 	require.NoError(t, err, "%s", output)
 
@@ -231,6 +274,9 @@ func TestReleaseScript(t *testing.T) {
 	version, err := exec.CommandContext(t.Context(), binary, "--version").Output()
 	require.NoError(t, err)
 	require.Equal(t, "ov version 9.9.9\n", string(version), "the leading v is dropped and the version is stamped")
+	info, err := exec.CommandContext(t.Context(), "go", "version", "-m", binary).Output()
+	require.NoError(t, err)
+	require.NotContains(t, string(info), "vcs.", "the binary does not depend on checkout metadata")
 
 	archive, err := zip.OpenReader(filepath.Join(out, "ov_9.9.9_windows_arm64.zip"))
 	require.NoError(t, err)

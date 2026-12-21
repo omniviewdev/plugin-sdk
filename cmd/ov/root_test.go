@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -50,6 +51,29 @@ func TestUnknownGroupIsAUsageError(t *testing.T) {
 	require.Equal(t, 2, status)
 	require.Empty(t, out)
 	require.Equal(t, "usage: invalid command or arguments; see command help\n", diagnostics)
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("closed") }
+
+// A write that fails is a tool failure (exit 5): cobra reports it as a usage error for --version and drops it for help.
+func TestFailedOutputWriteIsAToolFailure(t *testing.T) {
+	for _, args := range [][]string{{"--version"}, {"--help"}, {}, {"help", "theme"}, {"theme", "--help"}, {"theme"}} {
+		var diagnostics bytes.Buffer
+		require.Equal(t, 5, run(t.Context(), args, failingWriter{}, &diagnostics), "%v", args)
+	}
+	var out bytes.Buffer
+	require.Equal(t, 5, run(t.Context(), []string{"no-such-group"}, &out, failingWriter{}), "a failed diagnostic write")
+	status := run(t.Context(), []string{"no-such-group", "--json"}, failingWriter{}, &out)
+	require.Equal(t, 5, status, "a failed error object")
+}
+
+func TestHelpCommandShowsAThemeCommand(t *testing.T) {
+	status, out, diagnostics := execute(t, "help", "theme", "lint")
+	require.Zero(t, status)
+	require.Empty(t, diagnostics)
+	require.Contains(t, out, "ov theme lint [path]")
 }
 
 func TestUnknownRootFlagIsAUsageError(t *testing.T) {

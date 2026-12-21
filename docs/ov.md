@@ -65,4 +65,4 @@ scripts/release-ov.sh <version> dist
 gh release upload <tag> dist/*
 ```
 
-The script builds `ov` for darwin, linux and windows on amd64 and arm64 with `-trimpath` and `CGO_ENABLED=0`, stamps the version into the binary, and writes the six archives and `SHA256SUMS` into `dist`. Archive files carry no owner and one file time, `SOURCE_DATE_EPOCH` or the time of the commit, so the same commit gives the same archives. The script does not tag and does not upload.
+Run it from a clean checkout of the tag: it refuses a tree with uncommitted or untracked files. It builds `ov` for darwin, linux and windows on amd64 and arm64 with `-trimpath`, `-buildvcs=false` and `CGO_ENABLED=0`, stamps the version into the binary, and writes the six archives and `SHA256SUMS` into `dist`. The build needs no network: unless you set `GOPROXY` or `GOTOOLCHAIN` yourself, a missing module or an older Go fails instead of downloading. Archive files carry no owner and one file time, `SOURCE_DATE_EPOCH` or the time of the commit, so the same commit gives the same archives. The script does not tag and does not upload.

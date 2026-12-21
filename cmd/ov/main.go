@@ -26,10 +26,31 @@ func run(ctx context.Context, args []string, out, diagnostics io.Writer) int {
 	if args == nil {
 		args = []string{}
 	}
+	// Cobra reports a failed --version write as a usage error and drops a failed help write. Both streams are
+	// tracked so that any failed write exits with the tool-failure status, as the exit contract says.
+	stdout, stderr := &trackedWriter{w: out}, &trackedWriter{w: diagnostics}
 	root.SetArgs(args)
-	root.SetOut(out)
-	root.SetErr(diagnostics)
-	return cliexit.Render(args, out, diagnostics, root.ExecuteContext(ctx))
+	root.SetOut(stdout)
+	root.SetErr(stderr)
+	status := cliexit.Render(args, stdout, stderr, root.ExecuteContext(ctx))
+	if status != cliexit.StatusFailure && (stdout.err != nil || stderr.err != nil) {
+		return cliexit.StatusFailure
+	}
+	return status
+}
+
+// trackedWriter remembers the first error of its writer.
+type trackedWriter struct {
+	w   io.Writer
+	err error
+}
+
+func (t *trackedWriter) Write(p []byte) (int, error) {
+	n, err := t.w.Write(p)
+	if err != nil && t.err == nil {
+		t.err = err
+	}
+	return n, err
 }
 
 func newRoot() *cobra.Command {

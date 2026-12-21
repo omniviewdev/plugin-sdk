@@ -32,6 +32,14 @@ const (
 	fileMode   = 0o644
 )
 
+// supported lists the only platforms ov is released for. It is checked before any name is built from a target, so a
+// target can never put a path separator or ".." into an archive name. scripts/release-ov.sh checks the same list.
+var supported = map[string]bool{ //nolint:gochecknoglobals // a fixed table
+	"darwin/amd64": true, "darwin/arm64": true,
+	"linux/amd64": true, "linux/arm64": true,
+	"windows/amd64": true, "windows/arm64": true,
+}
+
 type options struct {
 	version string
 	epoch   int64
@@ -78,7 +86,8 @@ func run(args []string) error {
 	return pack(opts)
 }
 
-func pack(opts options) error {
+// check refuses options that are wrong before any file is created or read.
+func (opts options) check() error {
 	if opts.version == "" || strings.HasPrefix(opts.version, "v") || strings.ContainsAny(opts.version, "/_ \t") {
 		return fmt.Errorf("version %q must be set, without a leading v, and hold no slash, underscore or space", opts.version)
 	}
@@ -87,6 +96,24 @@ func pack(opts options) error {
 	}
 	if opts.license == "" || opts.out == "" || len(opts.targets) == 0 {
 		return errors.New("license, out and at least one target are required")
+	}
+	seen := make(map[string]bool, len(opts.targets))
+	for _, t := range opts.targets {
+		platform := t.goos + "/" + t.goarch
+		if !supported[platform] {
+			return fmt.Errorf("unsupported target %q", platform)
+		}
+		if seen[platform] {
+			return fmt.Errorf("target %q is listed twice", platform)
+		}
+		seen[platform] = true
+	}
+	return nil
+}
+
+func pack(opts options) error {
+	if err := opts.check(); err != nil {
+		return err
 	}
 	modified := time.Unix(opts.epoch, 0).UTC()
 	sums := make(map[string]string, len(opts.targets))
@@ -203,7 +230,16 @@ func addZip(archive *zip.Writer, m member, modified time.Time) error {
 	return err
 }
 
+// openMember opens a member that is a regular file and not a link. The path is checked with Lstat first, so a link
+// is refused rather than followed, and the opened file must be the file that was checked.
 func openMember(m member) (*os.File, int64, error) {
+	checked, err := os.Lstat(m.path)
+	if err != nil {
+		return nil, 0, err
+	}
+	if !checked.Mode().IsRegular() {
+		return nil, 0, fmt.Errorf("%s is not a regular file (a link or a directory is refused)", m.path)
+	}
 	file, err := os.Open(m.path)
 	if err != nil {
 		return nil, 0, err
@@ -213,9 +249,9 @@ func openMember(m member) (*os.File, int64, error) {
 		file.Close()
 		return nil, 0, err
 	}
-	if !info.Mode().IsRegular() {
+	if !info.Mode().IsRegular() || !os.SameFile(checked, info) {
 		file.Close()
-		return nil, 0, fmt.Errorf("%s is not a regular file", m.path)
+		return nil, 0, fmt.Errorf("%s changed while it was opened", m.path)
 	}
 	return file, info.Size(), nil
 }
