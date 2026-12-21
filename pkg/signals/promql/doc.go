@@ -26,10 +26,27 @@
 // and nothing is summed. A subject keeps at most signals.MaxSeriesPerSubject series, the first by sorted labels,
 // and the frames that are kept say that one was left out with the cause signals.CauseBudget. The frames of one
 // answer are held to what the host admits of a response, signals.MaxPoints rows and signals.MaxResponseBytes, and a
-// series that would take them past it is left out, with the cause signals.CauseRows or signals.CauseBytes. A label
-// that a frame may not hold is left out with the cause signals.CauseBytes: one past the sixteenth, a key or a value
-// over its cap, and a key that a window refuses. Text that is not UTF-8 is repaired, with the cause
-// signals.CauseUTF8. Match sees the labels as the answer has them, before any of this.
+// series that would take them past it is left out, with the cause signals.CauseRows or signals.CauseBytes. The
+// decoder holds no more than that while it reads: the first 64 series of a subject by sorted labels, and the rows of
+// those between all the subjects, so that what it holds does not grow with the answer.
+//
+// The identity of a series is never trimmed. A series that has more than signals.MaxLabels labels, or a key or a value
+// over its cap in signals.MaxLabelKeyBytes and signals.MaxLabelValueBytes, or a key that two of its labels share, is
+// not matched and not kept, and every frame of the answer says so with the cause signals.CauseBytes: a provider whose
+// series have more labels than a frame holds aggregates them away in its query. Text that is not UTF-8 is repaired
+// before Match sees it, with the cause signals.CauseUTF8. A key that a window refuses is left out of the frame's
+// labels, and Match still sees it.
+//
+// A time of a sample that has a digit past the microsecond that is not zero is refused, because the sample cannot be
+// put in the slot that its time names. A member of the answer that is repeated is refused.
+//
+// # The body
+//
+// The body is untrusted. Decode refuses a body of more than signals.MaxResponseBytes before it reads it, and the
+// provider must read no more than that from the source, because a decoder cannot bound what the provider has already
+// read. The decoder reads the body once, except that the data of an answer that comes before its status, or a result
+// that comes before its type, is passed over and read again, once, when it is known to be wanted. It holds what is
+// above and the labels and the samples of one series.
 //
 // # Refusals
 //

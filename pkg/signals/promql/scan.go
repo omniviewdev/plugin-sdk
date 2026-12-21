@@ -32,6 +32,8 @@ const (
 type scanner struct {
 	b   []byte
 	pos int
+	// inexact is set when a time has digits past the microsecond that are not zero, and so cannot be held exactly.
+	inexact bool
 }
 
 func (s *scanner) skipSpace() {
@@ -177,7 +179,9 @@ func isWordByte(c byte) bool {
 }
 
 // timestamp reads a time in seconds, with a fraction, and returns it in microseconds. A digit of the fraction after the
-// sixth is dropped. A time that is negative, that has an exponent or that is beyond what a frame holds is refused.
+// sixth must be zero, and a time that is negative, that has an exponent, that has a digit that would be lost, or
+// that is beyond what a frame holds is refused, so that a value is never taken for another time's. The scanner says
+// that a digit would be lost in inexact.
 func (s *scanner) timestamp() (int64, bool) {
 	s.skipSpace()
 	i, start := s.pos, s.pos
@@ -197,8 +201,13 @@ func (s *scanner) timestamp() (int64, bool) {
 		i++
 		first, scale := i, int64(micros/decimal)
 		for i < len(s.b) && isDigit(s.b[i]) {
-			at += int64(s.b[i]-'0') * scale
-			scale /= decimal
+			if scale > 0 {
+				at += int64(s.b[i]-'0') * scale
+				scale /= decimal
+			} else if s.b[i] != '0' {
+				s.inexact = true
+				return 0, false
+			}
 			i++
 		}
 		if i == first {

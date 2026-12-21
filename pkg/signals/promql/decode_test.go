@@ -236,8 +236,6 @@ func TestAnErrorAnswerIsTyped(t *testing.T) {
 			`{"metric":{"pod":"pod-a"},"value":[99999999999,"1"]}]}}`), promql.Unavailable},
 		{"a time with an exponent", []byte(`{"status":"success","data":{"resultType":"vector","result":[` +
 			`{"metric":{"pod":"pod-a"},"value":[1.7e9,"1"]}]}}`), promql.Unavailable},
-		{"a label that is repeated", []byte(`{"status":"success","data":{"resultType":"vector","result":[` +
-			`{"metric":{"pod":"pod-a","pod":"pod-b"},"value":[1700000000,"1"]}]}}`), promql.Unavailable},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -322,34 +320,15 @@ func TestLabelsKeepWhatAFrameMayHold(t *testing.T) {
 
 func TestATextThatIsNotUTF8IsRepairedAndSaid(t *testing.T) {
 	body := []byte("{\"status\":\"success\",\"data\":{\"resultType\":\"matrix\",\"result\":[" +
-		"{\"metric\":{\"pod\":\"pod-a\",\"bad\":\"a\xffb\xfe\",\"\xff\":\"k\",\"\xfe\":\"j\"}," +
+		"{\"metric\":{\"pod\":\"pod-a\",\"bad\":\"a\xffb\xfe\",\"\xff\":\"k\"}," +
 		"\"values\":[[1700000000,\"1\"]]}]}}")
 
 	frames := decode(t, body, requestFor(rangeOf(start, start, step), "pod-a"))
 
 	f := &frames[0]
-	require.Equal(t, map[string]string{"pod": "pod-a", "bad": "a\uFFFDb\uFFFD", "\uFFFD": "j"}, labelMap(f),
-		"each run of bytes that is not UTF-8 is one U+FFFD, and of two keys that come to the same the first is kept")
-	require.Equal(t, []signals.Cause{signals.CauseBytes, signals.CauseUTF8}, causes(f))
-}
-
-func TestLabelsOverTheCapsAreTrimmedAndSaid(t *testing.T) {
-	var labels strings.Builder
-	labels.WriteString(`"pod":"pod-a"`)
-	for i := range signals.MaxLabels + 4 {
-		labels.WriteString(`,"l` + pad2(i) + `":"v"`)
-	}
-	labels.WriteString(`,"long":"` + strings.Repeat("x", signals.MaxLabelValueBytes+1) + `"`)
-	labels.WriteString(`,"` + strings.Repeat("k", signals.MaxLabelKeyBytes+1) + `":"v"`)
-	body := []byte(`{"status":"success","data":{"resultType":"matrix","result":[{"metric":{` + labels.String() +
-		`},"values":[[1700000000,"1"]]}]}}`)
-
-	frames := decode(t, body, requestFor(rangeOf(start, start, step), "pod-a"))
-
-	f := &frames[0]
-	require.Len(t, f.Fields[1].Labels, signals.MaxLabels)
-	require.Equal(t, "l00", f.Fields[1].Labels[0].Key, "the first by key are kept")
-	require.Equal(t, []signals.Cause{signals.CauseBytes}, causes(f))
+	require.Equal(t, map[string]string{"pod": "pod-a", "bad": "a\uFFFDb\uFFFD", "\uFFFD": "k"}, labelMap(f),
+		"each run of bytes that is not UTF-8 is one U+FFFD")
+	require.Equal(t, []signals.Cause{signals.CauseUTF8}, causes(f))
 }
 
 func TestTheOrderOfTheMembersOfTheAnswerDoesNotMatter(t *testing.T) {

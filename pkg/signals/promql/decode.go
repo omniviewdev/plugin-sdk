@@ -2,6 +2,7 @@ package promql
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
@@ -24,19 +25,31 @@ import (
 // the frames that are kept say so with the cause signals.CauseBudget. The frames of an answer hold at most
 // signals.MaxPoints rows and signals.MaxResponseBytes between them, as the host admits no more, and a series that
 // would take them past it is left out, with the cause signals.CauseRows or signals.CauseBytes on the frames that are
-// kept. A label that a frame may not hold is left out and said with signals.CauseBytes.
+// kept. A series whose labels a frame may not hold, which is more than signals.MaxLabels of them or a key or a value
+// over its cap, is not matched at all and not kept, and every frame says so with signals.CauseBytes. A text that is
+// not UTF-8 is repaired before Match sees it, and the frames say so with signals.CauseUTF8. A time that has a digit
+// past the microsecond that is not zero is refused, and a sample is never put in a slot that is not its own.
 //
 // An answer whose status is error, a body that is not an answer of the API, and a result that is not a signal's, are
 // refused with an *Error that says what it means to the provider. Nothing of the body's text is in it. The refusal is
-// whole: no frame comes with it. A frame that comes is made with the builder, so it passes signals.Frame.Validate.
+// whole: no frame comes with it. A frame that comes is made with the builder, so it passes signals.Frame.Validate. A
+// member that the answer repeats is refused, so that no member is read twice.
 //
-// The body is read once. A point costs no allocation but the growth of a column.
+// The body is untrusted. A body longer than signals.MaxResponseBytes is refused before it is read, and a provider reads
+// no more than that from the source, so that it never holds more. The decoder holds at most what a response may:
+// signals.MaxSeriesPerSubject series for a subject, signals.MaxPoints rows between them, and the labels and samples of
+// the one series that it is reading. A series that would pass a bound is not kept, and the frames say so. The body is
+// read once, except for data that comes before its status and a result that comes before its type, which are passed
+// over and read again, once. A point costs no allocation but the growth of a column.
 func Decode(body []byte, request Request) ([]signals.Frame, error) {
 	read, refused := request.plan()
 	if refused != nil {
 		return nil, refused
 	}
-	d := decoder{scan: scanner{b: body, pos: 0}, request: &request, read: read, resultAt: -1}
+	if len(body) > signals.MaxResponseBytes {
+		return nil, refuse(InvalidResult, "the body is longer than a response may be")
+	}
+	d := decoder{scan: scanner{b: body, pos: 0, inexact: false}, request: &request, read: read, resultAt: -1, dataAt: -1}
 	frames, refused := d.run()
 	if refused != nil {
 		return nil, refused
@@ -73,15 +86,25 @@ type decoder struct {
 	status  answerStatus
 	failure ErrorKind
 	// typ is the result type, and resultAt is where the result is in the body when it came before the type, and -1
-	// when it did not. resultSeen is whether the answer had one.
+	// when it did not. resultSeen is whether the answer had one. dataAt is where the data is in the body when it came
+	// before the status, and -1 when it did not.
 	typ        resultType
 	resultAt   int
 	resultSeen bool
+	dataAt     int
+	// members says which members of the answer were read, so that none is read twice.
+	members uint8
 	// err is the first refusal that is not the body's shape.
 	err *Error
 
-	// labels is the labels of the series that is read.
-	labels []signals.Label
+	// labels is the labels of the series that is read. refused is whether the series has an identity that a frame may
+	// not hold, which is more labels than a frame has or a label over its cap, and repaired is whether a text of it
+	// was not UTF-8.
+	labels   []signals.Label
+	refused  bool
+	repaired bool
+	// cuts are the causes of what the answer left out, which every frame says.
+	cuts causeSet
 
 	vector []vectorRow
 	matrix matrixState
@@ -95,11 +118,38 @@ func (d *decoder) refuse(kind ErrorKind, detail string) bool {
 	return false
 }
 
+// The members of an answer that are read once.
+const (
+	memberStatus uint8 = 1 << iota
+	memberErrorType
+	memberError
+	memberData
+	memberResultType
+	memberResult
+)
+
+// first marks a member as read, and refuses the answer when it was read already.
+func (d *decoder) first(member uint8) bool {
+	if d.members&member != 0 {
+		return d.refuse(InvalidResult, "the answer repeats a member")
+	}
+	d.members |= member
+	return true
+}
+
 // run reads the answer.
 func (d *decoder) run() ([]signals.Frame, *Error) {
 	ok := d.scan.members(d.envelope) && d.scan.atEnd()
+	if ok && d.status == statusSuccess && d.dataAt >= 0 {
+		// The data came before the status, so it was passed over, and is read now that it is known to be wanted.
+		d.scan.pos = d.dataAt
+		ok = d.readData()
+	}
 	if d.status == statusFailure {
 		return nil, refuse(d.failure, "the source answered with an error")
+	}
+	if d.scan.inexact && d.err == nil {
+		d.err = refuse(InvalidResult, "a time of the answer has more places than a microsecond")
 	}
 	switch {
 	case d.err != nil:
@@ -120,19 +170,44 @@ func (d *decoder) envelope(key []byte, escaped bool) bool {
 	}
 	switch string(key) {
 	case "status":
-		return d.readStatus()
+		return d.first(memberStatus) && d.readStatus()
 	case "errorType":
-		return d.readErrorType()
+		return d.first(memberErrorType) && d.readErrorType()
+	case "error":
+		return d.first(memberError) && d.scan.skip(0)
 	case "data":
-		return d.scan.members(d.data) && d.settleResult()
+		if !d.first(memberData) {
+			return false
+		}
+		switch d.status {
+		case statusFailure:
+			// An answer that failed has no data that is wanted, and what it holds is nobody's to read.
+			return d.scan.skip(0)
+		case statusNone:
+			// The status is not known yet, so the data is passed over and read when it is.
+			d.dataAt = d.scan.pos
+			return d.scan.skip(0)
+		case statusSuccess:
+			return d.readData()
+		}
+		return false
 	default:
 		return d.scan.skip(0)
 	}
 }
 
+// readData reads the data of an answer that succeeded.
+func (d *decoder) readData() bool {
+	if d.scan.peek() == 'n' {
+		// No data is no result, and the answer is refused for it when it is all read.
+		return d.scan.word()
+	}
+	return d.scan.members(d.data) && d.settleResult()
+}
+
 func (d *decoder) readStatus() bool {
 	word, ok := d.scan.plain()
-	if !ok || d.status != statusNone {
+	if !ok {
 		return false
 	}
 	switch string(word) {
@@ -170,9 +245,9 @@ func (d *decoder) data(key []byte, escaped bool) bool {
 	}
 	switch string(key) {
 	case "resultType":
-		return d.readType()
+		return d.first(memberResultType) && d.readType()
 	case "result":
-		if d.resultSeen {
+		if !d.first(memberResult) {
 			return false
 		}
 		d.resultSeen = true
@@ -191,7 +266,7 @@ func (d *decoder) data(key []byte, escaped bool) bool {
 // for.
 func (d *decoder) readType() bool {
 	word, ok := d.scan.plain()
-	if !ok || d.typ != typeNone {
+	if !ok {
 		return false
 	}
 	switch string(word) {
@@ -217,8 +292,9 @@ func (d *decoder) settleResult() bool {
 	if d.typ == typeNone {
 		return false
 	}
-	end := d.scan.pos
-	d.scan.pos = d.resultAt
+	end, at := d.scan.pos, d.resultAt
+	d.resultAt = -1
+	d.scan.pos = at
 	ok := d.result()
 	d.scan.pos = end
 	return ok
@@ -236,30 +312,55 @@ func (d *decoder) result() bool {
 	return (none && d.scan.word()) || d.scan.elements(d.matrixSeries)
 }
 
-// metric reads the labels of a series into d.labels, sorted by key.
+// rawFactor is how many bytes of a body an escaped byte of a label may take: \u00e9 is six, and is two bytes.
+const rawFactor = 6
+
+// metric reads the labels of a series into d.labels, sorted by key, and sets d.refused when the series has an identity
+// that a frame may not hold: more labels than the cap, a key or a value over its cap, or a key that two labels have.
+// The count and the length of what is read are checked before a label is unquoted or copied, so that a series whose
+// labels are large holds none of them. A text that is not UTF-8 is repaired, and d.repaired says so.
 func (d *decoder) metric() bool {
 	d.labels = d.labels[:0]
+	d.refused, d.repaired = false, false
+	count := 0
 	ok := d.scan.members(func(key []byte, escaped bool) bool {
-		name, ok := unquote(key, escaped)
-		if !ok {
-			return false
-		}
+		count++
 		raw, escapedValue, ok := d.scan.text()
 		if !ok {
 			return false
 		}
+		if d.refused {
+			return true
+		}
+		if count > signals.MaxLabels || len(key) > rawFactor*signals.MaxLabelKeyBytes ||
+			len(raw) > rawFactor*signals.MaxLabelValueBytes {
+			d.refused = true
+			return true
+		}
+		name, ok := unquote(key, escaped)
+		if !ok {
+			return false
+		}
 		value, ok := unquote(raw, escapedValue)
+		if !ok {
+			return false
+		}
+		if len(name) > signals.MaxLabelKeyBytes || len(value) > signals.MaxLabelValueBytes {
+			d.refused = true
+			return true
+		}
+		name, keyRepaired := repair(name)
+		value, valueRepaired := repair(value)
+		d.repaired = d.repaired || keyRepaired || valueRepaired
 		d.labels = append(d.labels, signals.Label{Key: name, Value: value})
-		return ok
+		return true
 	})
 	if !ok {
 		return false
 	}
-	slices.SortFunc(d.labels, func(a, b signals.Label) int { return compareText(a.Key, b.Key) })
+	slices.SortFunc(d.labels, func(a, b signals.Label) int { return strings.Compare(a.Key, b.Key) })
 	for i := 1; i < len(d.labels); i++ {
-		if d.labels[i].Key == d.labels[i-1].Key {
-			return false
-		}
+		d.refused = d.refused || d.labels[i].Key == d.labels[i-1].Key
 	}
 	return true
 }

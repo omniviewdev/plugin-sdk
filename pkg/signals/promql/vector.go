@@ -15,6 +15,7 @@ type vectorRow struct {
 // vectorSeries reads a series of a vector, and counts it for its subject.
 func (d *decoder) vectorSeries() bool {
 	d.labels = d.labels[:0]
+	d.refused, d.repaired = false, false
 	var found sample
 	have := false
 	ok := d.scan.members(func(key []byte, escaped bool) bool {
@@ -38,11 +39,18 @@ func (d *decoder) vectorSeries() bool {
 	if !ok || !have {
 		return false
 	}
+	if d.refused {
+		d.cuts.add(signals.CauseBytes)
+		return true
+	}
 	subject, ours, ok := d.subjectOf()
 	if !ok {
 		return false
 	}
 	if ours {
+		if d.repaired {
+			d.cuts.add(signals.CauseUTF8)
+		}
 		row := &d.vector[subject]
 		if row.count == 0 {
 			row.sample = found
@@ -81,6 +89,7 @@ func (d *decoder) assembleVector() ([]signals.Frame, *Error) {
 	if err != nil {
 		return nil, builderRefusal(err)
 	}
+	addCauses(&frame, d.cuts.list()...)
 	return []signals.Frame{frame}, nil
 }
 
