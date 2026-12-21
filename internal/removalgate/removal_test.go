@@ -13,17 +13,19 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The removal gates keep what the tool catalog replaces from coming back (the
-// host's tool catalog plan, section 12). The SDK's gates cover the custom tools
-// lane: its package, `pkg/v1/tools`, and its capability, `capability.Tools`.
-// Both go in TC1, which turns the gate on in the same change that deletes them.
-// TC0 adds the test with every gate off.
+// The removal gates keep what a phase deletes from coming back. The tool
+// catalog gates (the host's tool catalog plan, section 12) cover the custom
+// tools lane: its package, `pkg/v1/tools`, and its capability,
+// `capability.Tools`. Both go in TC1, which turns the gate on in the same
+// change that deletes them. TC0 adds the test with every gate off. The
+// manifest gates (compatibility K1) cover what the manifest package no longer
+// carries; each is on from the change that deletes it.
 //
 // A gate scans every Go file of the module except this one, which spells each
 // pattern out.
 type removalGate struct {
 	name string
-	// phase is the tool catalog phase that deletes what the gate forbids, and so turns it on.
+	// phase is the phase (a tool catalog TC or a compatibility K) that deletes what the gate forbids, and so turns it on.
 	phase   string
 	on      bool
 	pattern *regexp.Regexp
@@ -46,6 +48,11 @@ func removalGates() []removalGate {
 			name: "no capability.Tools", phase: "TC1",
 			pattern: regexp.MustCompile(`\bTools\s+Capability\s*=|\bcapability\.Tools\b`),
 			found:   `Tools Capability = "tools"`, clean: `Resource Capability = "resource"`,
+		},
+		{
+			name: "no PluginMeta.GenerateHandshakeConfig", phase: "K1", on: true,
+			pattern: regexp.MustCompile(`\bGenerateHandshakeConfig\b`),
+			found:   `handshake := meta.GenerateHandshakeConfig()`, clean: `handshake := sdk.HandshakeConfig(id)`,
 		},
 	}
 }
@@ -144,7 +151,7 @@ func TestRemovalGatePatterns(t *testing.T) {
 		names[gate.name] = true
 		require.True(t, gate.pattern.MatchString(gate.found), "gate %q does not match %q", gate.name, gate.found)
 		require.False(t, gate.pattern.MatchString(gate.clean), "gate %q matches %q", gate.name, gate.clean)
-		require.Regexp(t, `^TC[0-9]$`, gate.phase)
+		require.Regexp(t, `^(TC|K)[0-9]$`, gate.phase)
 	}
 }
 

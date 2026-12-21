@@ -15,7 +15,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
@@ -88,8 +87,7 @@ func startNativeProfile(t *testing.T, profile string) (resource.Provider, string
 			0o600,
 		),
 	)
-	meta := config.PluginMeta{ID: fixturePluginID}
-	handshake := meta.GenerateHandshakeConfig()
+	handshake := sdk.HandshakeConfig(fixturePluginID)
 	env := []string{
 		"HOME=" + home,
 		"USERPROFILE=" + home,

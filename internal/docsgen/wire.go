@@ -10,7 +10,6 @@ import (
 
 	"github.com/omniviewdev/plugin-sdk/internal/rpcmeta"
 	"github.com/omniviewdev/plugin-sdk/pkg/activity"
-	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	credentialprotocol "github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
@@ -49,7 +48,7 @@ type WireRow struct {
 
 // WireRows reads every value from the Go constant that holds it.
 func WireRows() []WireRow {
-	handshake := (&config.PluginMeta{ID: "plugin-id"}).GenerateHandshakeConfig()
+	handshake := sdk.HandshakeConfig("plugin-id")
 	frame := signals.CurrentVersion()
 	return []WireRow{
 		row("Resource RPC", number(resourcev2.WireVersion), "resourcev2.WireVersion", "pkg/resource/v2"),
@@ -72,7 +71,7 @@ func WireRows() []WireRow {
 			"rpcmeta.ProtocolVersion", "internal/rpcmeta"),
 		row("go-plugin process protocol", number(sdk.CurrentProtocolVersion), "sdk.CurrentProtocolVersion", "pkg/sdk"),
 		row("go-plugin handshake cookie key (its value is the plugin ID)", handshake.MagicCookieKey,
-			"(*config.PluginMeta).GenerateHandshakeConfig", "pkg/config"),
+			"sdk.HandshakeConfig", "pkg/sdk"),
 	}
 }
 

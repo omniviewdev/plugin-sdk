@@ -19,7 +19,6 @@ import (
 	goplugin "github.com/hashicorp/go-plugin"
 	"github.com/stretchr/testify/require"
 
-	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
@@ -212,8 +211,7 @@ func startGenerationProcess(t *testing.T, endpoint string) (resource.Provider, s
 		t,
 		os.WriteFile(filepath.Join(dir, "plugin.yaml"), []byte("id: "+fixturePluginID+"\nversion: 0.0.0\n"), 0o600),
 	)
-	meta := config.PluginMeta{ID: fixturePluginID}
-	handshake := meta.GenerateHandshakeConfig()
+	handshake := sdk.HandshakeConfig(fixturePluginID)
 	env := []string{
 		"HOME=" + home,
 		"USERPROFILE=" + home,
