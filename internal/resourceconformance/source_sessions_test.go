@@ -83,6 +83,19 @@ func newSessionController(p *nativeProvider) *sessionController {
 			if err = out.EndSnapshot(ctx, resource.SourceCoverage{Enumeration: resource.EnumerationExhausted, Consistency: resource.ConsistencyBestEffort, Limitations: []string{"native event stream has no snapshot handoff"}}, resource.ContinuityBestEffort); err != nil {
 				return err
 			}
+			// The receipt says that the source saw its session end. The host closes the session as soon as it reads the
+			// last change, so the emitter can report the end before it reports that change sent: the receipt is written
+			// wherever the source sees the end.
+			cancelled := func(err error) error {
+				if ctx.Err() == nil {
+					return err
+				}
+				receipt := filepath.Join(p.state, in.Target.Route.Connection+".source-cancelled")
+				if writeErr := os.WriteFile(receipt, []byte("cancelled"), 0o600); writeErr != nil {
+					return writeErr
+				}
+				return err
+			}
 			for _, update := range s.Updates {
 				r := p.corpus.Record(update.Record)
 				r.Body = update.Body
@@ -90,14 +103,11 @@ func newSessionController(p *nativeProvider) *sessionController {
 				obs := resource.SourceObservation{Record: resource.CompactSourceRecord(nativeRecord(r)), Metadata: &resource.ResourceMetadata{Labels: map[string]string{"fixture": "container"}}}
 				obs.Record.Reference.Address.Authority = in.Target.Authority
 				if err = out.Changes(ctx, []resource.SourceChange{{Kind: resource.SourceChangeUpsert, Observation: &obs}}, nil); err != nil {
-					return err
+					return cancelled(err)
 				}
 			}
 			<-ctx.Done()
-			if err := os.WriteFile(filepath.Join(p.state, in.Target.Route.Connection+".source-cancelled"), []byte("cancelled"), 0o600); err != nil {
-				return err
-			}
-			return ctx.Err()
+			return cancelled(ctx.Err())
 		}}, nil
 	}
 	c, err := resource.NewController(cfg)

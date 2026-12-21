@@ -2,7 +2,6 @@ package signals_test
 
 import (
 	"math"
-	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -129,12 +128,10 @@ func TestAMessageThatClaimsBillionsOfRowsCostsNothing(t *testing.T) {
 		Kind: signalspb.Kind_KIND_LOGS, VersionMajor: 1, Rows: math.MaxUint32,
 		Fields: []*signalspb.Field{{Name: "time", Type: signalspb.FieldType_FIELD_TYPE_TIME}},
 	}
-	var before, after runtime.MemStats
-	runtime.ReadMemStats(&before)
-	_, err := signals.FromProto(msg)
-	runtime.ReadMemStats(&after)
+	var err error
+	bytes := leastAllocatedBytes(func() { _, err = signals.FromProto(msg) })
 	requireRule(t, err, signals.RuleRows)
-	require.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(4<<10), "the refusal allocates about what one error is")
+	require.Less(t, bytes, uint64(4<<10), "the refusal allocates about what one error is")
 }
 
 // A word that a newer version adds is kept as no word and a code as it came, so that Validate refuses the frame and

@@ -151,21 +151,26 @@ func bindLost(err error) bool {
 // happens must not matter.
 func TestOpenWatchEndsWithTheContractOfWhatWasLost(t *testing.T) {
 	const rounds = 12
-	ctx := providerContext(t)
 	for _, tc := range []struct {
 		name    string
-		end     func(*testing.T, *credentialtest.Harness)
+		end     func(context.Context, *testing.T, *credentialtest.Harness)
 		retired bool
 	}{
-		{"removed profile", func(t *testing.T, h *credentialtest.Harness) { providerOK(t, "remove", h.Remove(ctx)) }, true},
-		{"rebound profile", func(t *testing.T, h *credentialtest.Harness) {
+		{"removed profile", func(ctx context.Context, t *testing.T, h *credentialtest.Harness) {
+			providerOK(t, "remove", h.Remove(ctx))
+		}, true},
+		{"rebound profile", func(ctx context.Context, t *testing.T, h *credentialtest.Harness) {
 			providerOK(t, "rebind", h.Bind(ctx, map[string][]credential.Lease{"api": {token("b")}}))
 		}, true},
-		{"retired mount", func(_ *testing.T, h *credentialtest.Harness) { h.Retire() }, false},
+		{"retired mount", func(_ context.Context, _ *testing.T, h *credentialtest.Harness) { h.Retire() }, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			seen := make(map[string]int)
-			for range rounds {
+			// Each round has the watchdog that one round needs: the rounds of all three cases, each with a harness of
+			// its own, are more work than one deadline should bound.
+			round := func() string {
+				ctx, cancel := context.WithTimeout(t.Context(), providerWatchdog)
+				defer cancel()
 				h := bearerConsumer(t, "api")
 				providerOK(t, "bind", h.Bind(ctx, map[string][]credential.Lease{"api": {token("a")}}))
 				stream, err := startSource(ctx, t, h, "api").Watch(ctx)
@@ -173,7 +178,7 @@ func TestOpenWatchEndsWithTheContractOfWhatWasLost(t *testing.T) {
 				expectWatch(t, stream, 1, credential.StatusActive)
 				ended := make(chan error, 1)
 				go func() { _, recvErr := stream.Recv(); ended <- recvErr }()
-				tc.end(t, h)
+				tc.end(ctx, t, h)
 				var got error
 				select {
 				case got = <-ended:
@@ -188,12 +193,14 @@ func TestOpenWatchEndsWithTheContractOfWhatWasLost(t *testing.T) {
 				case !tc.retired && !bindLost(got):
 					t.Fatalf("a lost bind did not end the watch with the unauthenticated class: %v", got)
 				}
-				label := status.Code(got).String()
-				if errors.Is(got, credential.ErrSourceRetired) {
-					label = "ErrSourceRetired"
-				}
-				seen[label]++
 				_ = stream.Close()
+				if errors.Is(got, credential.ErrSourceRetired) {
+					return "ErrSourceRetired"
+				}
+				return status.Code(got).String()
+			}
+			for range rounds {
+				seen[round()]++
 			}
 			t.Logf("%d rounds ended with %v", rounds, seen)
 		})
