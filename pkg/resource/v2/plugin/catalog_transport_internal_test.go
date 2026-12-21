@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -53,9 +54,15 @@ func snapshotFixture(n int) *snapshotProvider {
 	catalog, _ := (&qualifiedProvider{allowed: true}).Catalog(context.Background(), resourcev2.CatalogRequest{})
 	typ := catalog.Types[0]
 	typ.QueryDimensions = []resourcev2.Dimension{{Name: "namespace"}, {Name: "name"}}
-	scope := resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeAny}, {Dimension: "name", Match: resourcev2.ScopeAny}}
+	scope := resourcev2.QueryScope{
+		{Dimension: "namespace", Match: resourcev2.ScopeAny},
+		{Dimension: "name", Match: resourcev2.ScopeAny},
+	}
 	typ.Capabilities = nil
-	for _, op := range []resourcev2.Operation{resourcev2.OperationGet, resourcev2.OperationEnumerate, resourcev2.OperationCreate, resourcev2.OperationMutationUpdate, resourcev2.OperationDelete} {
+	for _, op := range []resourcev2.Operation{
+		resourcev2.OperationGet, resourcev2.OperationEnumerate, resourcev2.OperationCreate,
+		resourcev2.OperationMutationUpdate, resourcev2.OperationDelete,
+	} {
 		typ.Capabilities = append(typ.Capabilities, resourcev2.Capability{Operation: op, Scope: scope})
 	}
 	catalog.Types = make([]resourcev2.ResourceType, n)
@@ -69,10 +76,14 @@ func snapshotFixture(n int) *snapshotProvider {
 
 func snapshotClient(t testing.TB, p resourcev2.Provider, size *atomic.Int64) (*Client, *grpc.ClientConn) {
 	t.Helper()
-	server := grpc.NewServer(grpc.UnaryInterceptor(func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
+	server := grpc.NewServer(grpc.UnaryInterceptor(func(
+		ctx context.Context, req any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler,
+	) (any, error) {
 		resp, err := next(ctx, req)
-		if err == nil && req.(*resourcepb.Request).GetCatalogRequest() != nil {
-			size.Store(int64(proto.Size(resp.(*resourcepb.Response))))
+		request, isRequest := req.(*resourcepb.Request)
+		response, isResponse := resp.(*resourcepb.Response)
+		if err == nil && isRequest && isResponse && request.GetCatalogRequest() != nil {
+			size.Store(int64(proto.Size(response)))
 		}
 		return resp, err
 	}))
@@ -126,12 +137,15 @@ func TestCatalogConfirmation(t *testing.T) {
 	// A pre-extension host gets a full frame even after a newer one primed the server.
 	request, _ := resourcev2.ToProtoCatalogRequest(in)
 	var reply resourcepb.Response
-	err := conn.Invoke(ctx, resourcepb.ResourceProvider_Call_FullMethodName, &resourcepb.Request{Version: resourcev2.WireVersion, Operation: &resourcepb.Request_CatalogRequest{CatalogRequest: request}}, &reply)
+	err := conn.Invoke(ctx, resourcepb.ResourceProvider_Call_FullMethodName, &resourcepb.Request{
+		Version:   resourcev2.WireVersion,
+		Operation: &resourcepb.Request_CatalogRequest{CatalogRequest: request},
+	}, &reply)
 	if err != nil || reply.GetCatalog() == nil {
 		t.Fatalf("legacy response: %v", err)
 	}
 	p.current.Store(nil)
-	if _, err := client.Catalog(ctx, in); resourcev2.ErrorCode(err) != "UNAVAILABLE" {
+	if _, err = client.Catalog(ctx, in); resourcev2.ErrorCode(err) != "UNAVAILABLE" {
 		t.Fatalf("disconnected: %v", err)
 	}
 }
@@ -147,7 +161,8 @@ func TestSourceCatalogSelectsCurrentDescriptor(t *testing.T) {
 	}
 	first.Types[2].Representations[0].ID = "edited"
 	got, err := sourceCatalog(t.Context(), client, target)
-	if err != nil || len(got.Types) != 1 || got.Types[0].Type != target.Type || got.Types[0].Representations[0].ID != "document" {
+	if err != nil || len(got.Types) != 1 || got.Types[0].Type != target.Type ||
+		got.Types[0].Representations[0].ID != "document" {
 		t.Fatalf("selected catalog: %+v, %v", got, err)
 	}
 	p.current.Store(snapshotFixture(1).current.Load())
@@ -163,7 +178,7 @@ func TestCatalogConfirmationConcurrentRoutes(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range 8 {
 		wg.Go(func() {
-			in := resourcev2.CatalogRequest{Route: resourcev2.AccessRoute{Connection: fmt.Sprint(i % 2)}}
+			in := resourcev2.CatalogRequest{Route: resourcev2.AccessRoute{Connection: strconv.Itoa(i % 2)}}
 			for range 8 {
 				got, err := client.Catalog(t.Context(), in)
 				if err != nil || got.Types[0].Type != "apps/v1/type-0" {
@@ -179,7 +194,9 @@ func TestCatalogConfirmationConcurrentRoutes(t *testing.T) {
 
 func TestCatalogConfirmationRejectsUnmatchedResponse(t *testing.T) {
 	p := snapshotFixture(1)
-	server := grpc.NewServer(grpc.UnaryInterceptor(func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
+	server := grpc.NewServer(grpc.UnaryInterceptor(func(
+		ctx context.Context, req any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler,
+	) (any, error) {
 		if p.reads.Load() > 0 {
 			if err := grpc.SetHeader(ctx, metadata.Pairs(catalogSnapshotKey, "different")); err != nil {
 				return nil, err

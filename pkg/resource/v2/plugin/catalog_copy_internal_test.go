@@ -3,10 +3,11 @@ package plugin
 import (
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/link"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	"github.com/stretchr/testify/require"
 )
 
 func sampleTransportCatalog() resourcev2.Catalog {
@@ -34,7 +35,9 @@ func sampleTransportCatalog() resourcev2.Catalog {
 					{Operation: resourcev2.OperationEnumerate},
 					{Operation: resourcev2.OperationDelete, Scope: resourcev2.QueryScope{}},
 				},
-				NativeQueries:       []resourcev2.NativeQueryDescriptor{{Language: "l", InputSchema: sdkaction.Schema{Required: required}}},
+				NativeQueries: []resourcev2.NativeQueryDescriptor{
+					{Language: "l", InputSchema: sdkaction.Schema{Required: required}},
+				},
 				NativeAuthorityHint: &resourcev2.NativeAuthorityHint{Scheme: "s", ID: "i"},
 				Facts:               []resourcev2.FactField{{Name: "f"}},
 				Links:               []string{"owns"},

@@ -48,7 +48,9 @@ type sourceEmitter struct {
 	derivedDropped   bool
 }
 
-func sourceCatalog(ctx context.Context, provider resourcev2.Provider, target resourcev2.ReadTarget) (resourcev2.Catalog, error) {
+func sourceCatalog(
+	ctx context.Context, provider resourcev2.Provider, target resourcev2.ReadTarget,
+) (resourcev2.Catalog, error) {
 	request := resourcev2.CatalogRequest{Route: target.Route}
 	if client, ok := provider.(*Client); ok {
 		return client.readCatalog(ctx, request, target.Type)

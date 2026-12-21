@@ -33,7 +33,9 @@ type serverCatalog struct {
 	sources bool
 }
 
-func (c *Client) requestCatalog(ctx context.Context, in resourcev2.CatalogRequest, r *resourcepb.Request) (*resourcepb.Response, *clientCatalog, string, error) {
+func (c *Client) requestCatalog(
+	ctx context.Context, in resourcev2.CatalogRequest, r *resourcepb.Request,
+) (*resourcepb.Response, *clientCatalog, string, error) {
 	if in.Refresh {
 		out, err := c.call(ctx, r)
 		return out, nil, "", err
@@ -63,14 +65,18 @@ func catalogOffer(ctx context.Context) string {
 	// Only confirm the full projection. A different announcement can change
 	// history, environment, keys or derived facts without changing the catalog.
 	traits := metadata.ValueFromIncomingContext(ctx, featureExtensionsMetadata)
-	if !announcedIn(traits, resourcev2.FeatureDerivedFacts) || !announcedIn(traits, resourcev2.FeatureEnvironmentIdentity) ||
-		!announcedIn(traits, resourcev2.FeatureHistoryDeclarations) || !announcedIn(traits, resourcev2.FeatureLinkKeys) {
+	if !announcedIn(traits, resourcev2.FeatureDerivedFacts) ||
+		!announcedIn(traits, resourcev2.FeatureEnvironmentIdentity) ||
+		!announcedIn(traits, resourcev2.FeatureHistoryDeclarations) ||
+		!announcedIn(traits, resourcev2.FeatureLinkKeys) {
 		return ""
 	}
 	return values[0]
 }
 
-func (s *server) confirmCatalog(ctx context.Context, provider resourcev2.ImmutableCatalogProvider, in resourcev2.CatalogRequest, offer string) (*resourcepb.Response, error) {
+func (s *server) confirmCatalog(
+	ctx context.Context, provider resourcev2.ImmutableCatalogProvider, in resourcev2.CatalogRequest, offer string,
+) (*resourcepb.Response, error) {
 	value, err := provider.ImmutableCatalog(ctx, in)
 	if err != nil {
 		return nil, err
@@ -87,11 +93,11 @@ func (s *server) confirmCatalog(ctx context.Context, provider resourcev2.Immutab
 	sources := features.Has(resourcev2.FeatureSourceSessions)
 	last := s.catalog.Load()
 	if last != nil && last.token == offer && last.route == in.Route && last.value == value && last.sources == sources {
-		if err := grpc.SetHeader(ctx, metadata.Pairs(catalogSnapshotKey, offer)); err == nil {
+		if grpc.SetHeader(ctx, metadata.Pairs(catalogSnapshotKey, offer)) == nil {
 			return &resourcepb.Response{}, nil
 		}
 	}
-	if err := resourcev2.ValidateCatalogFeatures(*value, features); err != nil {
+	if err = resourcev2.ValidateCatalogFeatures(*value, features); err != nil {
 		return nil, err
 	}
 	p, err := resourcev2.ToProtoCatalog(*value)

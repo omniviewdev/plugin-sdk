@@ -23,7 +23,9 @@ type Client struct {
 // NewClient binds resource operations to an existing gRPC connection.
 func NewClient(c grpc.ClientConnInterface) *Client { return &Client{conn: c} }
 
-func (c *Client) call(ctx context.Context, r *resourcepb.Request, opts ...grpc.CallOption) (*resourcepb.Response, error) {
+func (c *Client) call(
+	ctx context.Context, r *resourcepb.Request, opts ...grpc.CallOption,
+) (*resourcepb.Response, error) {
 	finiteOrCatalog := r.GetCatalogRequest() != nil || r.GetGet() != nil || r.GetEnumerate() != nil ||
 		r.GetNativeQuery() != nil || r.GetMutate() != nil
 	if finiteOrCatalog && c.featureMode.Load() == 0 {
@@ -40,7 +42,7 @@ func (c *Client) call(ctx context.Context, r *resourcepb.Request, opts ...grpc.C
 	out := &resourcepb.Response{}
 	e := &envelope{message: out}
 	opts = append(opts, grpc.MaxCallRecvMsgSize(MaxWireBytes), grpc.MaxCallSendMsgSize(MaxWireBytes))
-	if err := c.conn.Invoke(ctx, resourcepb.ResourceProvider_Call_FullMethodName, r, e, opts...); err != nil {
+	if err = c.conn.Invoke(ctx, resourcepb.ResourceProvider_Call_FullMethodName, r, e, opts...); err != nil {
 		return nil, domainError(err)
 	}
 	err = e.err
@@ -63,7 +65,9 @@ func (c *Client) Catalog(ctx context.Context, in resourcev2.CatalogRequest) (res
 
 // A source needs one descriptor, not an owned copy of every type. Only
 // internal admission may borrow a descriptor from the immutable reply.
-func (c *Client) readCatalog(ctx context.Context, in resourcev2.CatalogRequest, sourceType string) (resourcev2.Catalog, error) {
+func (c *Client) readCatalog(
+	ctx context.Context, in resourcev2.CatalogRequest, sourceType string,
+) (resourcev2.Catalog, error) {
 	p, err := resourcev2.ToProtoCatalogRequest(in)
 	if err != nil {
 		return resourcev2.Catalog{}, err
