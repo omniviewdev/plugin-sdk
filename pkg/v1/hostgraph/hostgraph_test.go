@@ -169,6 +169,62 @@ func TestAPluginReadsNothingOfAnotherPlugin(t *testing.T) {
 	}
 }
 
+// The SDK does not know its own plugin id, so each end of a path or of an explanation may leave the plugin out or name
+// the plugin's own, whatever the other end does. The host, which knows the id, takes them for one plugin, and refuses
+// any end that names another.
+func TestAPathAndAnExplanationTakeAnImplicitAndAnExplicitOwnPlugin(t *testing.T) {
+	host := hostgraphtest.New(t, hostgraphtest.Plugin)
+	host.Load(hostgraphtest.Standard())
+	graph := host.Client()
+	ctx := t.Context()
+	from := widget(host)
+	sprocket := host.Reference(hostgraphtest.Ref{Connection: hostgraphtest.Connection, Type: "sprockets", Name: "s1"})
+	to := hostgraph.Target{Connection: hostgraphtest.Connection, Reference: &sprocket}
+	named := func(plugin string, target hostgraph.Target) hostgraph.Target {
+		target.PluginID = plugin
+		return target
+	}
+	keys := func(nodes []hostgraph.Node) []string {
+		out := make([]string, len(nodes))
+		for i := range nodes {
+			out[i] = nodes[i].Resource.AddressKey
+		}
+		return out
+	}
+	implicit, err := graph.Path(ctx, hostgraph.PathRequest{From: from, To: to, Direction: hostgraph.PathDown})
+	require.NoError(t, err)
+	require.Len(t, implicit.Nodes, 3)
+
+	own := hostgraphtest.Plugin
+	for name, ends := range map[string][2]hostgraph.Target{
+		"the first names the plugin": {named(own, from), to},
+		"the second names it":        {from, named(own, to)},
+		"both name it":               {named(own, from), named(own, to)},
+	} {
+		path, pathErr := graph.Path(ctx, hostgraph.PathRequest{From: ends[0], To: ends[1], Direction: hostgraph.PathDown})
+		require.NoError(t, pathErr, name)
+		require.Equal(t, keys(implicit.Nodes), keys(path.Nodes), name)
+		explained, explainErr := graph.Explain(ctx, hostgraph.ExplainRequest{
+			From: ends[0], To: ends[1], Hops: hostgraph.MaxPathHops,
+		})
+		require.NoError(t, explainErr, name)
+		require.True(t, explained.Related, name)
+	}
+	for name, ends := range map[string][2]hostgraph.Target{
+		"the first names another plugin":                 {named("another", from), to},
+		"the second names another plugin":                {from, named("another", to)},
+		"both name the same other plugin":                {named("another", from), named("another", to)},
+		"the first names the plugin, the second another": {named(own, from), named("another", to)},
+		"the first names another, the second the plugin": {named("another", from), named(own, to)},
+		"each names another plugin":                      {named("one", from), named("two", to)},
+	} {
+		_, pathErr := graph.Path(ctx, hostgraph.PathRequest{From: ends[0], To: ends[1], Direction: hostgraph.PathDown})
+		require.Equal(t, "FORBIDDEN", codeOf(pathErr), name)
+		_, explainErr := graph.Explain(ctx, hostgraph.ExplainRequest{From: ends[0], To: ends[1]})
+		require.Equal(t, "FORBIDDEN", codeOf(explainErr), name)
+	}
+}
+
 func TestAnUnchangedCommitDoesNotFeedAWatch(t *testing.T) {
 	host := hostgraphtest.New(t, hostgraphtest.Plugin)
 	first := hostgraphtest.Standard().Steps[0].Put[0]

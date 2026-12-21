@@ -11,11 +11,16 @@ import (
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/hostgraph"
 )
 
-// RegisterServer serves service as the HostGraph service of one plugin process. The host calls it for the server it
-// hands the plugin over the broker. Every request is decoded and held to the bounds of this package before service
-// sees it, and every error of service reaches the plugin as the code of a reviewed class (see [Service] and the
-// package documentation); the text of an error that service did not classify never does. Call the returned function
-// before draining the server to end active watches with EOF and refuse new ones.
+// RegisterServer serves service as the HostGraph service of one plugin process. The host reaches it through
+// ServeHostGraph of the lifecycle package, which calls it for the server it hands the plugin over the broker. Every
+// request is decoded and held to the bounds of this package before service sees it, and every error of service reaches
+// the plugin as the code of a reviewed class (see [Service] and the package documentation); the text of an error that
+// service did not classify never does. Call the returned function before draining the server to end active watches
+// with EOF and refuse new ones.
+//
+// A host that audits or charges every call, or bounds the size of a message, sets interceptors and a receive bound on
+// the gRPC server that carries the service (ServeHostGraph takes them as options). The interceptors run before the
+// decoding and the checking above, and see the status of a call that the SDK refused as invalid.
 func RegisterServer(reg grpc.ServiceRegistrar, service Service) func() {
 	lifetime, retire := context.WithCancel(context.Background())
 	pb.RegisterHostGraphServer(reg, &graphServer{service: service, lifetime: lifetime})

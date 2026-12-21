@@ -390,7 +390,10 @@ func (r PathRequest) validate() error {
 }
 
 // sameConnection checks the two ends of a read about how two resources are related: both are resources, and when
-// both are named by reference they are of one connection.
+// both are named by reference they are of one connection. It compares the connections and not the plugins. A plugin
+// leaves its own id out or states it, and the SDK does not know that id: only the host does. So the plugin of each end
+// goes to the host as it is, and the host takes an empty plugin and its own for one and refuses any other with
+// FORBIDDEN.
 func sameConnection(from, to Target) error {
 	if err := from.validate(resourceRequired, true); err != nil {
 		return err
@@ -398,7 +401,7 @@ func sameConnection(from, to Target) error {
 	if err := to.validate(resourceRequired, true); err != nil {
 		return err
 	}
-	if from.Handle == "" && to.Handle == "" && (from.PluginID != to.PluginID || from.Connection != to.Connection) {
+	if from.Handle == "" && to.Handle == "" && from.Connection != to.Connection {
 		return invalid("The two resources are read through one connection.")
 	}
 	return nil

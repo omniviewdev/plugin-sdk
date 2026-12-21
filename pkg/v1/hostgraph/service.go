@@ -53,7 +53,8 @@ type WatchRequest struct {
 	// Root follows the neighbourhood of one resource instead of the whole of the connections.
 	Root *WatchRoot `json:"root,omitempty"`
 	// Cursor continues a watch that ended: the Cursor of the last [Delta] that was read. The watch then begins where
-	// that one left off. It is empty for a watch that begins now.
+	// that one left off. It is empty for a watch that begins now, and for one that a restarted plugin takes: a cursor
+	// is bound to the process that was given it, and any other is refused with INVALID_REQUEST.
 	Cursor string `json:"cursor,omitempty"`
 }
 
@@ -106,10 +107,11 @@ type Reset struct {
 }
 
 // Delta is what changed in what a watch follows since the cursor of the delta before it: at most one page of the
-// window. It holds the changes of the resources the plugin may read when it is sent, and of no other.
+// window. It holds the changes of the resources the plugin may read when it is sent, and of no other. Like the
+// changes of a read, those of one kind that share an instant have no order among themselves.
 type Delta struct {
 	// Cursor is where to read from next: keep the cursor of the last delta to continue the watch later (see
-	// [WatchRequest.Cursor]).
+	// [WatchRequest.Cursor]). It is bound to the plugin process: a plugin that restarts watches again without one.
 	Cursor string `json:"cursor,omitempty"`
 	// More says that the window has another page, which the next delta holds.
 	More bool `json:"more,omitempty"`

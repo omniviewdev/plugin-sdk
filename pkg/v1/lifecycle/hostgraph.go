@@ -3,6 +3,7 @@ package lifecycle
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
@@ -60,15 +61,25 @@ type callbackBroker interface {
 // Unimplemented: it reads no graph, and the host binds nothing else for it. The context bounds negotiation only. Call
 // stop when the process retires: it ends the service, and every watch a plugin holds on it. An uncertain binding
 // failure requires retiring the process.
-func (c *Client) ServeHostGraph(ctx context.Context, service hostgraph.Service) (func(), error) {
+//
+// The options are the host's own options for the gRPC server that carries the service: interceptors that audit and
+// charge every call, the largest message the server receives, a stats handler. They follow the options that the broker
+// gives the server, so that the host's win a conflict. The SDK decodes a request into its own types, and holds it to
+// the bounds of the package, after the interceptors run; an interceptor sees the status the call returns, a refusal by
+// the SDK of an invalid request included. A message over the receive bound is refused by gRPC before any interceptor
+// runs: a host that counts those calls too reads them from a stats handler.
+func (c *Client) ServeHostGraph(
+	ctx context.Context, service hostgraph.Service, options ...grpc.ServerOption,
+) (func(), error) {
 	if c == nil || c.hostGraphClient == nil || c.broker == nil || service == nil {
 		return nil, errors.New("host graph broker is unavailable")
 	}
-	return serveHostGraph(ctx, c.broker, c.hostGraphClient, service)
+	return serveHostGraph(ctx, c.broker, c.hostGraphClient, service, options...)
 }
 
 func serveHostGraph(
 	ctx context.Context, broker callbackBroker, binding pb.HostGraphBindingClient, service hostgraph.Service,
+	options ...grpc.ServerOption,
 ) (func(), error) {
 	var mu sync.Mutex
 	var once sync.Once
@@ -90,8 +101,8 @@ func serveHostGraph(
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		broker.AcceptAndServe(id, func(options []grpc.ServerOption) *grpc.Server {
-			current := grpc.NewServer(options...)
+		broker.AcceptAndServe(id, func(brokerOptions []grpc.ServerOption) *grpc.Server {
+			current := grpc.NewServer(slices.Concat(brokerOptions, options)...)
 			retire := hostgraph.RegisterServer(current, service)
 			mu.Lock()
 			shutdown = func() {

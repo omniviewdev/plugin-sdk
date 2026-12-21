@@ -200,14 +200,14 @@ func appendOnce(list []hostgraph.Cause, cause hostgraph.Cause) []hostgraph.Cause
 func (h *Host) nodes(walked walkResult, at time.Time, names []string) []hostgraph.Node {
 	out := make([]hostgraph.Node, len(walked.refs))
 	for i, ref := range walked.refs {
-		live := h.liveVersion(h.records[ref.key()], at)
+		id := h.objectAt(ref, at)
 		node := hostgraph.Node{
-			Resource: h.resourceAt(ref, at),
+			Resource: h.resourceOf(id),
 			Depth:    walked.depth[ref.key()],
-			State:    hostgraph.NodeLive,
+			State:    h.stateNow(id),
 		}
 		if len(names) != 0 {
-			node.Attributes = facts(live, names)
+			node.Attributes = facts(h.liveVersion(h.records[ref.key()], at), names)
 		}
 		out[i] = node
 	}
@@ -378,6 +378,9 @@ func (h *Host) Diff(_ context.Context, request hostgraph.DiffRequest) (hostgraph
 		hostgraph.MaxNeighbourhoodNodes,
 	)
 	later := h.walk(root, to, request.Up, request.Down, request.Relationships, hostgraph.MaxNeighbourhoodNodes)
+	// A resource is as far from the root as the nearer of the two instants has it: one that only the earlier instant
+	// reaches (it was removed since) keeps the distance it had there.
+	scope := unionScope(earlier, later, request.Relationships)
 	answer := hostgraph.Changes{Page: h.page(false)}
 	for _, ref := range union(earlier.refs, later.refs) {
 		before, after := h.liveVersion(h.records[ref.key()], request.From), h.liveVersion(h.records[ref.key()], to)
@@ -397,14 +400,13 @@ func (h *Host) Diff(_ context.Context, request hostgraph.DiffRequest) (hostgraph
 					Kind:     kind,
 					At:       to,
 					Resource: h.resourceAt(ref, to),
-					Depth:    later.depth[ref.key()],
+					Depth:    scope.depths[ref.key()],
 				},
 			)
 		}
 	}
-	answer.Edges = h.diffEdges(earlier, later, to)
+	answer.Edges = h.diffEdges(earlier, later, to, scope)
 	if request.Runs {
-		scope := unionScope(earlier, later, request.Relationships)
 		for _, run := range h.runs {
 			if run.action.Finished.After(request.From) && !run.action.Finished.After(to) {
 				h.addRun(&answer, run, scope.selects)
@@ -424,16 +426,20 @@ func union(a, b []Ref) []Ref {
 	return out
 }
 
-func (h *Host) diffEdges(earlier, later walkResult, to time.Time) []hostgraph.EdgeChange {
+func (h *Host) diffEdges(earlier, later walkResult, to time.Time, scope changeScope) []hostgraph.EdgeChange {
 	var out []hostgraph.EdgeChange
 	for _, held := range later.edges {
 		if !slices.Contains(earlier.edges, held) {
-			out = append(out, *h.edgeChange(held, hostgraph.ChangeAdded, to))
+			change := h.edgeChange(held, hostgraph.ChangeAdded, to)
+			change.Depth = scope.edgeDepth(held)
+			out = append(out, *change)
 		}
 	}
 	for _, held := range earlier.edges {
 		if !slices.Contains(later.edges, held) {
-			out = append(out, *h.edgeChange(held, hostgraph.ChangeRemoved, to))
+			change := h.edgeChange(held, hostgraph.ChangeRemoved, to)
+			change.Depth = scope.edgeDepth(held)
+			out = append(out, *change)
 		}
 	}
 	return out
@@ -514,12 +520,17 @@ func (h *Host) matches(held *record, request *hostgraph.FindRequest, at time.Tim
 			return hostgraph.Match{}, false
 		}
 	}
-	match := hostgraph.Match{Resource: h.resourceOf(object{ref, shown.incarnation}), State: hostgraph.NodeLive}
+	// A match names the resource by its address alone: the history's match holds no incarnation. The state is the one
+	// the matched object has now.
+	match := hostgraph.Match{
+		Resource: h.resourceOf(object{ref: ref}),
+		State:    h.stateNow(object{ref: ref, incarnation: shown.incarnation}),
+	}
 	if len(request.Attributes) != 0 {
 		match.Attributes = facts(shown, request.Attributes)
 	}
 	if live == nil {
-		match.Removed, match.RemovedAt, match.State = true, shown.to, hostgraph.NodeRemoved
+		match.Removed, match.RemovedAt = true, shown.to
 	}
 	return match, true
 }
@@ -627,12 +638,15 @@ func (h *Host) chain(from, to Ref, at time.Time, hops int, either bool, relation
 func (h *Host) chainOf(chain walkResult, at time.Time) ([]hostgraph.Node, []hostgraph.Edge) {
 	nodes := make([]hostgraph.Node, len(chain.refs))
 	for i, ref := range chain.refs {
-		nodes[i] = hostgraph.Node{Resource: h.resourceAt(ref, at), Depth: i, State: hostgraph.NodeLive}
+		id := h.objectAt(ref, at)
+		nodes[i] = hostgraph.Node{Resource: h.resourceOf(id), Depth: i, State: h.stateNow(id)}
 	}
 	return nodes, h.edgesOf(chain)
 }
 
-// Resolve handles before comparing the connections. The request validator can only compare explicit references.
+// Resolve both ends before comparing their connections: resolving normalises the plugin (an empty plugin and the
+// plugin of this host are one, and any other is FORBIDDEN) and opens handles, which the request validator of the SDK
+// cannot do.
 func (h *Host) ends(left, right hostgraph.Target, at time.Time) (Ref, Ref, error) {
 	from, err := h.resolve(left)
 	if err != nil {

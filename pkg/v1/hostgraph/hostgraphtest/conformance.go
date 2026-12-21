@@ -147,12 +147,32 @@ func isInstant(field protoreflect.FieldDescriptor) bool {
 }
 
 // Mask removes host-local Info values and replaces handles and opaque run names. Repeated references to the
-// same run keep one name within an answer. When instants is set, timestamps are omitted as well.
+// same run keep one name within an answer. When instants is set, timestamps are omitted as well. It also removes the
+// incarnation from the resources that a host need not name with one: the two ends of an edge change, in changes, in a
+// diff and in a watch, and the resource of a match of a find.
 func Mask(message proto.Message, instants bool) {
 	mask(message.ProtoReflect(), instants, make(map[string]string))
 }
 
+// forgetIncarnations removes the incarnation that a host need not give. A node, a node change, a version and the link
+// of a run name the object they are about, and the documentation of the hostgraph package says so.
+func forgetIncarnations(message proto.Message) {
+	forget := func(resource *pb.Resource) {
+		if reference := resource.GetReference(); reference != nil {
+			reference.Incarnation = nil
+		}
+	}
+	switch typed := message.(type) {
+	case *pb.EdgeChange:
+		forget(typed.GetSource())
+		forget(typed.GetTarget())
+	case *pb.Match:
+		forget(typed.GetResource())
+	}
+}
+
 func mask(message protoreflect.Message, instants bool, runs map[string]string) {
+	forgetIncarnations(message.Interface())
 	// Range is unordered. Visit fields in schema order so a rollback and its target have stable aliases.
 	fields := message.Descriptor().Fields()
 	for i := range fields.Len() {
@@ -189,6 +209,12 @@ const conformanceTimeout = 10 * time.Second
 // Conform checks the golden reads, then uses driver to exercise watches and retire the host. The service must
 // initially hold [Standard], with the commit at position n stamped [InstantOf](n). Set looseInstants to leave
 // timestamps out of the comparison when a reference history cannot reproduce those instants.
+//
+// A read is held to what the contract of the hostgraph package gives, and to no more. It is not held to the order of
+// the edges of a neighbourhood, or to the order of the changes of one kind (resources, relationships or runs) that
+// share an instant; the order of the instants, and every other order, is compared. It is not held to an incarnation on
+// the ends of an edge change or on a match of a find (see [Mask]). Everything else of an answer, the depth and the
+// state of a node included, is compared.
 func Conform(t testing.TB, conn grpc.ClientConnInterface, looseInstants bool, driver WatchDriver) {
 	t.Helper()
 	cases, err := Cases()
@@ -204,30 +230,39 @@ func Conform(t testing.TB, conn grpc.ClientConnInterface, looseInstants bool, dr
 		}
 	}
 	for _, golden := range cases {
-		got := golden.Response.ProtoReflect().New().Interface()
-		if err = conn.Invoke(ctx, servicePath+golden.Method, golden.Request, got); err != nil {
-			t.Errorf("%s: %v", golden.Name, err)
-			continue
-		}
-		want := golden.Response
-		names := make(map[string]string)
-		mask(got.ProtoReflect(), looseInstants, names)
-		for name := range names {
-			if private[name] || strings.HasPrefix(name, "<run-") {
-				t.Errorf("%s: the host returned a private run ID or fixture alias", golden.Name)
-			}
-		}
-		Mask(want, looseInstants)
-		if !proto.Equal(want, got) {
-			t.Errorf(
-				"%s: the answer differs from the golden fixture\nwant: %s\ngot:  %s",
-				golden.Name,
-				text(want),
-				text(got),
-			)
-		}
+		conformRead(ctx, t, conn, golden, looseInstants, private)
 	}
 	conformWatches(t, conn, driver)
+}
+
+// conformRead holds one read of a host to its golden fixture.
+func conformRead(
+	ctx context.Context, t testing.TB, conn grpc.ClientConnInterface, golden Case, loose bool, private map[string]bool,
+) {
+	t.Helper()
+	got := golden.Response.ProtoReflect().New().Interface()
+	if err := conn.Invoke(ctx, servicePath+golden.Method, golden.Request, got); err != nil {
+		t.Errorf("%s: %v", golden.Name, err)
+		return
+	}
+	want := golden.Response
+	unordered(want, got, loose)
+	names := make(map[string]string)
+	mask(got.ProtoReflect(), loose, names)
+	for name := range names {
+		if private[name] || strings.HasPrefix(name, "<run-") {
+			t.Errorf("%s: the host returned a private run ID or fixture alias", golden.Name)
+		}
+	}
+	Mask(want, loose)
+	if !proto.Equal(want, got) {
+		t.Errorf(
+			"%s: the answer differs from the golden fixture\nwant: %s\ngot:  %s",
+			golden.Name,
+			text(want),
+			text(got),
+		)
+	}
 }
 
 func text(message proto.Message) string {

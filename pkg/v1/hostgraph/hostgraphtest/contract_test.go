@@ -227,6 +227,10 @@ func TestNoRecordedReachIsNotASettledEmptyPage(t *testing.T) {
 	host.SetRecorded(prod, "", false)
 	_, err = graph.Info(ctx, hostgraph.InfoRequest{})
 	require.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err))
+	info, err := graph.Info(ctx, hostgraph.InfoRequest{Connection: prod})
+	require.NoError(t, err, "Info says that the connection has no recording, and does not fail")
+	require.False(t, info.Available)
+	require.Equal(t, hostgraph.ReasonOff, info.Reason)
 	target := hostgraph.Target{Connection: prod}
 	root := widgetTarget(host)
 	check := func(code string, err error) {
@@ -246,6 +250,10 @@ func TestNoRecordedReachIsNotASettledEmptyPage(t *testing.T) {
 	_, err = graph.Catalog(ctx, hostgraph.CatalogRequest{Target: target})
 	check("UNAVAILABLE", err)
 	_, err = graph.ActionRuns(ctx, hostgraph.ActionRunsRequest{Target: target})
+	check("UNAVAILABLE", err)
+	_, err = graph.Path(ctx, hostgraph.PathRequest{From: root, To: root, Direction: hostgraph.PathAny})
+	check("UNAVAILABLE", err)
+	_, err = graph.Explain(ctx, hostgraph.ExplainRequest{From: root, To: root})
 	check("UNAVAILABLE", err)
 	_, err = graph.Changes(ctx, hostgraph.ChangesRequest{Target: root})
 	check("UNAVAILABLE", err)
