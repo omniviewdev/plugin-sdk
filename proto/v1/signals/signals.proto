@@ -1,0 +1,400 @@
+syntax = "proto3";
+package omniview.sdk.signals.v1;
+
+option go_package = "github.com/omniviewdev/plugin-sdk/proto/v1/signals;signalspb";
+
+import "proto/v1/signals/frame.proto";
+
+// The signals provider service: what a host asks of a plugin that serves metrics, logs and events, and what the plugin
+// answers. The messages of a frame are in frame.proto. Package pkg/signals is the Go side: its types, their Validate and
+// the conversions between them and these messages, and the raw admission (AdmitWire) that every message of this file
+// passes through, with the caps of pkg/signals, before a generated decoder reads it.
+//
+// Direction decides how strict a reader is. What the host sends (DescribeRequest, QueryRequest, OpenInput) is admitted
+// strictly: a field that this version does not know is refused, so a host sets a new field only for a plugin that has
+// announced it. What a plugin sends (Catalog, QueryResponse, OpenOutput and the frames in them) is read leniently: a
+// field that this version does not know is skipped, so a plugin may add one at any time, and an enum number that this
+// version does not know is kept as no word.
+//
+// Every field number and every enum number is final once released. A singular field is sent at most once and a oneof
+// holds at most one member, and admission refuses a message that breaks either, so that a repeated occurrence is never
+// merged by a decoder. The service carries no principal, no credential and no text of the provider's that the host
+// shows as a sentence: a failure is a gRPC code, and a refusal of a session or of a call inside one is a Failure with
+// the code and nothing else.
+service SignalsPlugin {
+  // Describe returns the signals that the plugin serves for one connection.
+  rpc Describe(DescribeRequest) returns (Catalog);
+  // Query returns the frames that answer a read of some signals of some subjects of one connection.
+  rpc Query(QueryRequest) returns (QueryResponse);
+  // Open carries every live session of the plugin on one stream. The host sends OpenInput and the plugin sends
+  // OpenOutput.
+  rpc Open(stream OpenInput) returns (stream OpenOutput);
+}
+
+// ===================== ENUMS ===================== //
+
+// The number of a value is its code: the 1-based position of its word in the list that pkg/signals returns, and the
+// lists are only appended to. Zero is no word.
+
+// The order of the rows of a read of rows.
+enum Order {
+  ORDER_UNSPECIFIED = 0;
+  ORDER_NEWEST_FIRST = 1;
+  ORDER_OLDEST_FIRST = 2;
+}
+
+// The state of one source of a session, in the order of logs v2's enum.
+enum SourceState {
+  SOURCE_STATE_UNSPECIFIED = 0;
+  SOURCE_STATE_AVAILABLE = 1;
+  SOURCE_STATE_WAITING = 2;
+  SOURCE_STATE_PENDING = 3;
+  SOURCE_STATE_CONNECTING = 4;
+  SOURCE_STATE_STREAMING = 5;
+  SOURCE_STATE_RECONNECTING = 6;
+  SOURCE_STATE_ENDED = 7;
+  SOURCE_STATE_FAILED = 8;
+  SOURCE_STATE_REMOVED = 9;
+}
+
+// Why a selected source has no slot. Zero says that there is no reason.
+enum WaitingReason {
+  WAITING_REASON_UNSPECIFIED = 0;
+  WAITING_REASON_LIMIT = 1;
+  WAITING_REASON_BREAKER = 2;
+}
+
+// What a report of a session says.
+enum SessionEventKind {
+  SESSION_EVENT_KIND_UNSPECIFIED = 0;
+  SESSION_EVENT_KIND_SOURCE = 1;
+  SESSION_EVENT_KIND_CAUGHT_UP = 2;
+  SESSION_EVENT_KIND_SUMMARY = 3;
+  SESSION_EVENT_KIND_READY = 4;
+  SESSION_EVENT_KIND_ENDED = 5;
+  SESSION_EVENT_KIND_RETIRED = 6;
+}
+
+// Why a session ended.
+enum EndCause {
+  END_CAUSE_UNSPECIFIED = 0;
+  END_CAUSE_CLOSED = 1;
+  END_CAUSE_COMPLETED = 2;
+  END_CAUSE_PLUGIN_STOPPED = 3;
+  END_CAUSE_CONNECTION_LOST = 4;
+  END_CAUSE_FAILED = 5;
+}
+
+// ===================== DESCRIBE ===================== //
+
+message DescribeRequest {
+  string connection = 1;
+}
+
+// The signals that a plugin serves for one connection.
+message Catalog {
+  repeated SignalDescriptor descriptors = 1;
+  // Changes when the plugin's catalog changes.
+  string epoch = 2;
+}
+
+message SignalDescriptor {
+  string id = 1;
+  Kind kind = 2;
+  string unit = 3;
+  string display = 4;
+  Applies applies = 5;
+  Source source = 6;
+  // The quickest that the host may read the signal again, in nanoseconds.
+  int64 min_interval_ns = 7;
+  bool range_reuse = 8;
+  bool range_to_current = 9;
+  // True when the plugin serves the signal live, through Open.
+  bool stream = 10;
+  Recipe recipe = 11;
+}
+
+// Which subjects a descriptor applies to: the connection itself, and the resources that match a target.
+message Applies {
+  bool connection = 1;
+  repeated Target targets = 2;
+}
+
+message Target {
+  string provider = 1;
+  string type = 2;
+}
+
+// The recipe of an owner, carried from a descriptor to the plugin that evaluates it. The host never reads it.
+message Recipe {
+  string id = 1;
+  string evaluator = 2;
+  string expression = 3;
+  repeated RecipeParam params = 4;
+}
+
+message RecipeParam {
+  string name = 1;
+  string value = 2;
+}
+
+// ===================== QUERY ===================== //
+
+message QueryRequest {
+  string connection = 1;
+  repeated QuerySubject subjects = 2;
+  repeated string signals = 3;
+  ReadWindow window = 4;
+  repeated Recipe recipes = 5;
+  // How long the plugin has from when it takes the request, in nanoseconds.
+  int64 deadline_ns = 6;
+}
+
+// A subject that a query asks about, and the plugin that owns it.
+message QuerySubject {
+  string plugin_id = 1;
+  Subject subject = 2;
+}
+
+// What a query reads: exactly one member.
+message ReadWindow {
+  oneof read {
+    CurrentRead current = 1;
+    Window range = 2;
+    RowsRead rows = 3;
+  }
+}
+
+message CurrentRead {
+  // The instant, in microseconds.
+  sint64 at = 1;
+  // How far before the instant a sample may be, in nanoseconds.
+  int64 max_sample_age_ns = 2;
+}
+
+message RowsRead {
+  sint64 since = 1;
+  sint64 until = 2;
+  int64 limit = 3;
+  string cursor = 4;
+  Order order = 5;
+}
+
+message QueryResponse {
+  repeated Frame frames = 1;
+  string next_cursor = 2;
+}
+
+// ===================== OPEN: THE STREAM ===================== //
+
+// OpenRequest asks for a session of live logs or events.
+message OpenRequest {
+  string connection = 1;
+  QuerySubject origin = 2;
+  // Exactly one id: a session answers for one signal.
+  repeated string signals = 3;
+  Selection selection = 4;
+  sint64 since = 5;
+  int64 tail = 6;
+  bool follow = 7;
+  bool previous = 8;
+}
+
+message Selection {
+  repeated SourceRule rules = 1;
+  repeated string include = 2;
+  repeated string exclude = 3;
+  int64 limit = 4;
+}
+
+message SourceRule {
+  bool defaults_only = 1;
+  string text = 2;
+  repeated DimensionFilter where = 3;
+}
+
+message DimensionFilter {
+  string key = 1;
+  repeated string values = 2;
+  bool not = 3;
+}
+
+message SelectionResult {
+  uint64 revision = 1;
+  int64 limit = 2;
+}
+
+message SourcesRequest {
+  string text = 1;
+  repeated DimensionFilter where = 2;
+  repeated SourceState states = 3;
+  string cursor = 4;
+  int64 limit = 5;
+}
+
+message FacetValuesRequest {
+  string key = 1;
+  string text = 2;
+  string cursor = 3;
+  int64 limit = 4;
+}
+
+// A source of a session's catalog as the session reports it.
+message SourceInfo {
+  string id = 1;
+  string kind = 2;
+  string label = 3;
+  repeated Label labels = 4;
+  bool default = 5;
+  SourceState state = 6;
+  WaitingReason waiting_reason = 7;
+  string failure_code = 8;
+  string failure_message = 9;
+  string ended_message = 10;
+  bool selected = 11;
+  bool pinned = 12;
+}
+
+// The counts of a session's catalog. A count that is absent is one that the plugin does not know.
+message Summary {
+  optional int64 total = 1;
+  optional int64 selected = 2;
+  optional int64 waiting = 3;
+  optional int64 pending = 4;
+  optional int64 failed = 5;
+  int64 streaming = 6;
+  string failure_class = 7;
+  int64 limit = 8;
+  int64 ceiling = 9;
+  uint64 revision = 10;
+  bool catalog_stopped = 11;
+}
+
+message SourcePage {
+  repeated SourceInfo sources = 1;
+  string next = 2;
+  uint64 revision = 3;
+  optional int64 total = 4;
+  optional int64 matching = 5;
+  repeated Facet facets = 6;
+}
+
+message Facet {
+  string key = 1;
+  repeated FacetValue values = 2;
+  bool more = 3;
+}
+
+message FacetValue {
+  string value = 1;
+  optional int64 count = 2;
+}
+
+message FacetValuePage {
+  repeated FacetValue values = 1;
+  string next = 2;
+}
+
+// The numbers of entries of a session's tables that the plugin retires.
+message Retirement {
+  repeated uint32 subjects = 1;
+  repeated uint32 sources = 2;
+}
+
+// A report of a session. Only the members that its kind names are set.
+message SessionEvent {
+  SessionEventKind kind = 1;
+  SourceInfo source = 2;
+  string source_id = 3;
+  Summary summary = 4;
+  EndCause cause = 5;
+  string message = 6;
+  Retirement retired = 7;
+}
+
+// Why a call failed, as a gRPC code and no text.
+message Failure {
+  int32 code = 1;
+}
+
+// What the host sends on the stream. Every message names the session that it is for. The host makes the number of a
+// session: it is not zero and is not used again on the stream.
+message OpenInput {
+  uint64 session = 1;
+  oneof input {
+    // Opens the session.
+    OpenRequest open = 2;
+    // Releases flow credit: the host has taken every frame of the session up to the sequence number.
+    Ack ack = 3;
+    UpdateInput update = 4;
+    ListSourcesInput list_sources = 5;
+    ListFacetValuesInput list_facet_values = 6;
+    // Closes the session.
+    Close close = 7;
+  }
+}
+
+message Ack {
+  uint64 seq = 1;
+}
+
+message Close {}
+
+// A call inside a session. The call number pairs the reply with it, and it is not zero.
+message UpdateInput {
+  uint64 call = 1;
+  Selection selection = 2;
+}
+
+message ListSourcesInput {
+  uint64 call = 1;
+  SourcesRequest request = 2;
+}
+
+message ListFacetValuesInput {
+  uint64 call = 1;
+  FacetValuesRequest request = 2;
+}
+
+// What the plugin sends on the stream. Every message names the session that it is for.
+message OpenOutput {
+  uint64 session = 1;
+  oneof output {
+    // The session is open.
+    Opened opened = 2;
+    // The session did not open, or a call that it had to answer first was refused: it ends, and no other does.
+    Failure refused = 3;
+    // A stream frame. Its seq is the number of the frame in the session.
+    Frame frame = 4;
+    SessionEvent event = 5;
+    UpdateOutput update = 6;
+    ListSourcesOutput list_sources = 7;
+    ListFacetValuesOutput list_facet_values = 8;
+  }
+}
+
+message Opened {}
+
+message UpdateOutput {
+  uint64 call = 1;
+  oneof result {
+    SelectionResult applied = 2;
+    Failure failed = 3;
+  }
+}
+
+message ListSourcesOutput {
+  uint64 call = 1;
+  oneof result {
+    SourcePage page = 2;
+    Failure failed = 3;
+  }
+}
+
+message ListFacetValuesOutput {
+  uint64 call = 1;
+  oneof result {
+    FacetValuePage page = 2;
+    Failure failed = 3;
+  }
+}

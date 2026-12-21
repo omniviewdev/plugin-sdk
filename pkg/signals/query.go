@@ -262,12 +262,20 @@ func (r QueryResponse) Validate() error {
 	if err := refuseText(RuleCursor, "", "the cursor", r.NextCursor, MaxCursorBytes); err != nil {
 		return err
 	}
-	size := 0
-	for i := range r.Frames {
-		size += r.Frames[i].Size()
+	if len(r.Frames) > MaxResponseFrames {
+		return refuseFrame(RuleSize, "the response has more frames than the cap allows")
 	}
+	size, structs, encoded := responseCosts(&r)
 	if size > MaxResponseBytes {
 		return refuseFrame(RuleSize, "the frames of the response hold more bytes than the cap allows")
+	}
+	// What the response costs a decoder and a conversion, and its bytes on the wire, are what admission counts of the
+	// message that ToProto makes: one set of limits, so that the sender refuses what the receiver would.
+	if structs > maxWireStructBytes {
+		return refuseFrame(RuleSize, "the frames of the response would take more memory than the wire allows")
+	}
+	if encoded > MaxWireMessageBytes {
+		return refuseFrame(RuleSize, "the response is more bytes on the wire than the wire allows")
 	}
 	for i := range r.Frames {
 		if err := r.Frames[i].Validate(nil); err != nil {

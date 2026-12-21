@@ -84,6 +84,12 @@ func checkProtoCounts(msg *signalspb.Frame) *Error {
 	case len(msg.GetTruncatedCauses()) > len(Causes()):
 		return refuseFrame(RuleTruncated, "the frame has more causes of truncation than there are causes")
 	}
+	for _, entry := range msg.GetSubjects() {
+		if len(entry.GetSubject().GetReference().GetAddress().GetScope()) > MaxSubjectScope {
+			return refuse(RuleSubjectEntry, TableSubjects, NoRow,
+				"the address of a subject has more scope entries than the cap allows")
+		}
+	}
 	return nil
 }
 

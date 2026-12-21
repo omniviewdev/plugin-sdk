@@ -136,5 +136,10 @@ func EndCauses() []EndCause {
 // Code returns the wire code of c, and 0 when c is not an end cause.
 func (c EndCause) Code() int { return codeOf(c, EndCauses()) }
 
+// EndCauseUnknown is what a conversion of the wire makes of a code that no word has, a cause that a newer version
+// added. It is not one of EndCauses and it has no code, so that Validate refuses a report that holds it, and it is told
+// from no cause at all, which is the empty text and the code zero.
+const EndCauseUnknown EndCause = "unknown"
+
 // EndCauseFromCode returns the end cause with the wire code, and the empty text for a code that none has.
 func EndCauseFromCode(code int) EndCause { return wordOf(code, EndCauses()) }

@@ -171,6 +171,7 @@ func (d *jsonDecoder) subjects() []SubjectEntry {
 
 func (d *jsonDecoder) subjectEntry() SubjectEntry {
 	var e SubjectEntry
+	d.textLeft = MaxSubjectEntryBytes
 	haveN, haveRoute := false, false
 	d.object([]string{metaN, metaPluginID, metaRoute, metaReference, metaPart, metaAddressKey}, func(key string) {
 		switch key {
@@ -187,18 +188,23 @@ func (d *jsonDecoder) subjectEntry() SubjectEntry {
 		case metaPart:
 			e.Subject.Part = d.part()
 		case metaAddressKey:
-			e.AddressKey = d.str()
+			e.AddressKey = d.strWithin(maxAddressKeyWireBytes)
 		}
 	})
 	if d.err == nil && (!haveN || !haveRoute) {
 		d.fail("an entry of the subject table has no number or no route")
+	}
+	if d.err == nil {
+		if err := checkSubjectCaps(&e.Subject); err != nil {
+			d.failRule(err.Rule, TableSubjects, NoRow, err.Detail)
+		}
 	}
 	return e
 }
 
 func (d *jsonDecoder) route() string {
 	var connection string
-	d.object([]string{metaConnection}, func(_ string) { connection = d.str() })
+	d.object([]string{metaConnection}, func(_ string) { connection = d.subjectStr() })
 	return connection
 }
 
@@ -206,9 +212,9 @@ func (d *jsonDecoder) part() *resourcev2.Part {
 	var p resourcev2.Part
 	d.object([]string{metaKind, metaName}, func(key string) {
 		if key == metaKind {
-			p.Kind = d.str()
+			p.Kind = d.subjectStr()
 		} else {
-			p.Name = d.str()
+			p.Name = d.subjectStr()
 		}
 	})
 	return &p
@@ -221,7 +227,7 @@ func (d *jsonDecoder) reference() resourcev2.ResourceReference {
 			r.Address = d.address()
 			return
 		}
-		incarnation := d.str()
+		incarnation := d.subjectStr()
 		r.Incarnation = &incarnation
 	})
 	return r
@@ -232,15 +238,15 @@ func (d *jsonDecoder) address() resourcev2.ResourceAddress {
 	d.object([]string{metaProvider, metaAuthority, metaType, metaScope, metaID}, func(key string) {
 		switch key {
 		case metaProvider:
-			a.Provider = d.str()
+			a.Provider = d.subjectStr()
 		case metaAuthority:
-			a.Authority = d.str()
+			a.Authority = d.subjectStr()
 		case metaType:
-			a.Type = d.str()
+			a.Type = d.subjectStr()
 		case metaScope:
 			a.Scope = d.scope()
 		case metaID:
-			a.ID = d.str()
+			a.ID = d.subjectStr()
 		}
 	})
 	return a
@@ -248,13 +254,18 @@ func (d *jsonDecoder) address() resourcev2.ResourceAddress {
 
 func (d *jsonDecoder) scope() []resourcev2.ScopeEntry {
 	var out []resourcev2.ScopeEntry
-	d.array(func(_ int) {
+	d.array(func(i int) {
+		if i >= MaxSubjectScope {
+			d.failRule(RuleSubjectEntry, TableSubjects, NoRow,
+				"the address of a subject has more scope entries than the cap allows")
+			return
+		}
 		var entry resourcev2.ScopeEntry
 		d.object([]string{metaDimension, metaValue}, func(key string) {
 			if key == metaDimension {
-				entry.Dimension = d.str()
+				entry.Dimension = d.subjectStr()
 			} else {
-				entry.Value = d.str()
+				entry.Value = d.subjectStr()
 			}
 		})
 		out = append(out, entry)

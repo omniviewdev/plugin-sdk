@@ -84,8 +84,25 @@ func checkSubjectText(e *SubjectEntry) *Error {
 	if err := refuseText(RuleSubjectEntry, "", "the plugin id of the entry", e.PluginID, MaxIDBytes); err != nil {
 		return err
 	}
+	// The caps of the wire come before the subject is walked, so that a subject that is over them costs what they allow.
+	if err := checkSubjectCaps(&e.Subject); err != nil {
+		return err
+	}
 	if err := resourcev2.ValidateSubject(e.Subject); err != nil {
 		return refuseFrame(RuleSubjectEntry, "the subject of the entry is not valid or is over a limit")
+	}
+	return nil
+}
+
+// checkSubjectCaps checks what the resource identity leaves open and the signals wire bounds: the scope entries of the
+// address, and the bytes of all the texts of the subject. The resource package bounds the whole address by 32 MiB,
+// which is more than any answer holds.
+func checkSubjectCaps(s *resourcev2.Subject) *Error {
+	if ref := s.Reference; ref != nil && len(ref.Address.Scope) > MaxSubjectScope {
+		return refuseFrame(RuleSubjectEntry, "the address of the subject has more scope entries than the cap allows")
+	}
+	if subjectEntrySize(&SubjectEntry{Subject: *s})-refWidth > MaxSubjectEntryBytes {
+		return refuseFrame(RuleSubjectEntry, "the texts of the subject hold more bytes than the cap allows")
 	}
 	return nil
 }
