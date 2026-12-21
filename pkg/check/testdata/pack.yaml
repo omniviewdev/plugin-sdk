@@ -1,0 +1,98 @@
+schema: omniview.checks/v1
+checks:
+  - id: example/pod.oom-after-limit-decrease
+    version: 1.0.0
+    title: Container was OOMKilled after its memory limit was lowered
+    description: A container was killed for memory soon after its limit dropped.
+    category: reliability
+    class: resources.memory.oom-after-limit-change
+    severity: error
+    maturity: incubating
+    target: { provider: example, type: core::v1::Pod }
+    params:
+      window:
+        schema: { type: string }
+        default: 24h
+    needs: [body]
+    bind:
+      owner:
+        related:
+          follow: [{ rel: owns, dir: in, type: apps::v1::Deployment }]
+          max: 1
+      limitChanges:
+        history:
+          of: owner
+          field: spec.template.spec.containers[*].resources.limits.memory
+          window: params.window
+          kind: changes
+      workingSet:
+        metric: { signal: memory.working-set, aggregate: max, window: 15m }
+      warnings:
+        events: { reasons: [OOMKilling, BackOff], severities: [warning, error], window: 1h }
+    each: { in: self.body.status.containerStatuses, as: c }
+    clock: 1m
+    when: >-
+      has(c.lastState.terminated) && c.lastState.terminated.reason == "OOMKilled" &&
+      limitChanges.exists(x, x.after < x.before)
+    evidence:
+      before: limitChanges[0].before
+      after: limitChanges[0].after
+    message: "{c.name} was OOMKilled after its limit dropped from {evidence.before} to {evidence.after}"
+    fixes:
+      - id: restore-limit
+        title: Restore the previous memory limit
+        action: { plugin: example, id: workload.set-resources }
+        target: owner
+        params: { container: c.name, memoryLimit: evidence.before }
+        verify: { within: 10m }
+        rollback:
+          action: { plugin: example, id: workload.set-resources }
+          target: owner
+          params: { container: c.name, memoryLimit: evidence.after }
+        automation: never
+      - id: read-guide
+        title: Read the guide
+        steps: docs/oom-after-limit-change.md
+    same_as: [alerts.container.oom]
+    controls:
+      - { framework: cis-example-1.9, id: 5.2.1 }
+    skill: example.oom-triage
+    docs: docs/oom-after-limit-change.md
+    tests:
+      fires: [fixtures/oom.fires.yaml]
+      clears: [fixtures/oom.clears.yaml]
+      unknown: [fixtures/oom.unknown.yaml, fixtures/oom.unknown-history.yaml]
+  - id: example/node.not-ready
+    version: 2.1.0
+    title: Node is not ready
+    category: availability
+    class: nodes.condition.not-ready
+    severity: fatal
+    maturity: stable
+    target: { provider: example, type: core::v1::Node }
+    bind:
+      podsOnNode:
+        related:
+          follow: [{ rel: runs_on, dir: in, type: core::v1::Pod }]
+          max: 250
+      pressure:
+        findings:
+          of: podsOnNode
+          classes: [workloads.*]
+          checks: [example/pod.crash-loop]
+          severities: [error, fatal]
+      drift:
+        detector: { name: image-tag-drift }
+    when: self.facts.ready == false
+    message: "Node {self.facts.name} is not ready"
+    fixes:
+      - id: delete-node
+        title: Delete the node
+        action: { plugin: omniview, id: omniview/resource.delete.v1 }
+        verify: { within: 5m }
+        rollback: { none: true, reason: A deleted node cannot be restored }
+        automation: never
+    explains:
+      - class: workloads.pod.*
+        via: podsOnNode
+        reason: "Node {self.facts.name} is not ready; this pod runs on it."
