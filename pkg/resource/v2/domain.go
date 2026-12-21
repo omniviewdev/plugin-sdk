@@ -503,17 +503,16 @@ type ActionRequest struct {
 	// a provider implements nothing for it.
 	OperationID string `json:"operationId,omitempty"`
 	// DelegationToken is the host's grant to use the owner's connection for this call. It
-	// is set by the host for a connection action whose descriptor names a ConnectionOwner,
-	// and is required for it; it is refused for every other action. Route then names the
-	// owner's connection, which this plugin's own catalog does not hold: the host's
-	// delegation admitted it, so the route is neither admitted against nor fenced by a
-	// catalog of this plugin. It never appears in JSON: a window cannot send one, and no
-	// encoding of a request shows one.
+	// is required at dispatch, not discovery, for a connection action with a
+	// ConnectionOwner. Only the host sets it, after consent. Route then selects the
+	// owner's connection. The SDK server binds the borrowed client to the operation
+	// context and clears this field before calling the provider. Handlers use
+	// hostconnections.FromContext(ctx). The grant has no JSON member.
 	DelegationToken DelegationToken `json:"-"`
 }
 
-// Delegated reports whether the request carries a delegation token: whether it runs on
-// a connection the host borrowed from the owner plugin.
+// Delegated reports whether a host request carries a token. It returns false in
+// provider code, where only the bound client, not the grant, is available.
 func (r ActionRequest) Delegated() bool { return len(r.DelegationToken) != 0 }
 
 // MaxDelegationTokenBytes bounds a delegation token. The host's tokens are 32 bytes; a

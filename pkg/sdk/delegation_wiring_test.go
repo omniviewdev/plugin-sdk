@@ -39,6 +39,9 @@ func borrowDescriptor() sdkaction.Descriptor {
 }
 
 func (p *borrowingProvider) Action(ctx context.Context, request resourcev2.ActionRequest) (resourcev2.Value, error) {
+	if request.DelegationToken != nil {
+		return resourcev2.Value{}, resourcev2.NewError("INTERNAL", "provider received the bearer")
+	}
 	_, err := hostconnections.FromContext(ctx)
 	p.client <- err
 	return resourcev2.Value{Kind: "string", String: request.Route.Connection}, nil
@@ -71,11 +74,14 @@ func TestRegisterCapabilityBindsDelegatedActionsToTheProcessBinding(t *testing.T
 	t.Cleanup(func() { _ = hostConn.Close() })
 	require.NoError(t, p.hostConnections.Bind(hostConn))
 
-	descriptor := borrowDescriptor()
 	request := resourcev2.ActionRequest{
 		Route: resourcev2.AccessRoute{Connection: "borrowed"}, Action: "borrow", Input: resourcev2.Value{Kind: "null"},
-		ExpectedDescriptor: &descriptor, DelegationToken: resourcev2.DelegationToken("0123456789abcdef0123456789abcdef"),
 	}
+	descriptor, err := resourcev2.ResolveActionDescriptor(t.Context(), client, request, false)
+	require.NoError(t, err, "the consumer has no connection or catalog of its own")
+	require.Equal(t, borrowDescriptor(), *descriptor)
+	request.ExpectedDescriptor = descriptor
+	request.DelegationToken = resourcev2.DelegationToken("0123456789abcdef0123456789abcdef")
 	_, err = client.Features(t.Context())
 	require.NoError(t, err)
 	value, err := client.ActionPrepared(t.Context(), request, resourcev2.ResourceType{})

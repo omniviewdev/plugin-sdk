@@ -174,7 +174,8 @@ func (c *Client) ResolveSchema(
 // GetActions returns validated action descriptors of the scope the arguments name:
 // the instance and type actions of a resource type, the connection actions of a route
 // (an empty type), or the plugin's own actions (an empty route and an empty type, which
-// send no route). A type needs a route.
+// send no route). Only type discovery needs a catalog pin. A connection
+// declaration may refer to an owner's route unknown to the consumer.
 func (c *Client) GetActions(
 	ctx context.Context,
 	route resourcev2.AccessRoute,

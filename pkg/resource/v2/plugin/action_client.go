@@ -21,7 +21,8 @@ func (c *Client) Action(ctx context.Context, in resourcev2.ActionRequest) (resou
 // caller's admitted type and catalog revision, without client discovery. Pass
 // the observed typ for an instance or type action, and a zero ResourceType for
 // connection or plugin scope. Pin the routed catalog revision in ctx; use a
-// default revision for connection scope. Plugin scope needs no revision.
+// default revision for local connection scope. Plugin and delegated actions
+// need no consumer revision. Delegation requires a pinned, finite action.
 // Negotiate FeaturePreparedActions on c before dispatch. An operation ID also
 // requires FeatureActionCancellation. The server independently checks the
 // current catalog and descriptor. Errors that cannot establish the native
@@ -158,6 +159,9 @@ func decodePreview(raw []byte) (sdkaction.Preview, error) {
 func (c *Client) admitActionInput(
 	ctx context.Context, in resourcev2.ActionRequest, typ *resourcev2.ResourceType, streaming bool,
 ) (*resourcepb.ActionInput, *sdkaction.Descriptor, error) {
+	if err := checkDispatchPin(in); err != nil {
+		return nil, nil, err
+	}
 	if in.Delegated() && (streaming || typ == nil) {
 		// The token goes only to the descriptor the caller pinned, on the finite lane:
 		// prepared dispatch needs no discovery of the owner's route, which no catalog

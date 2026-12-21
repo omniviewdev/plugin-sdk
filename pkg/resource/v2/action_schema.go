@@ -10,7 +10,8 @@ import (
 )
 
 // ValidateActionDescriptorRequest checks the advertised target, execution lane,
-// and input. Only executable declarations with the request's exact scope admit dispatch.
+// and input. Resolution may precede consent and token minting. Only dispatch
+// requires the host's grant for a declaration naming a connection owner.
 func ValidateActionDescriptorRequest(request ActionRequest, descriptor sdkaction.Descriptor, streaming bool) error {
 	if err := admission(descriptor); err != nil {
 		return err
@@ -35,8 +36,8 @@ func validateActionDescriptorRequest(request ActionRequest, descriptor sdkaction
 	if descriptor.Effect == sdkaction.EffectOpenUI || descriptor.Streaming != streaming {
 		return NewError(errorCodeUnsupported, "Action execution lane is unsupported.")
 	}
-	if err := CheckActionDelegation(request, &descriptor); err != nil {
-		return err
+	if request.Delegated() && descriptor.ConnectionOwner == "" {
+		return invalid(delegationDeclaredNot)
 	}
 	return ValidateActionInput(descriptor, request.Input)
 }
@@ -309,14 +310,17 @@ func (c *Controller[T]) resolveActionDescriptor(
 	var registration *Registration[T]
 	defer c.guardContext(ctx, "resolve_action_descriptor", &registration, &err)
 	registration, descriptor, err = c.selectAction(ctx, request, streaming)
+	if err == nil && request.Scope() == sdkaction.ScopeConnection && descriptor.ConnectionOwner == "" {
+		_, err = c.admitCatalog(ctx, "", request.Route)
+	}
 	return admissionActionResult(ctx, "resolve_action_descriptor")(descriptor, err)
 }
 
 // selectAction admits an action request on a lane: the registration that serves it
 // and the descriptor that admits it. A type or instance action is resolved against
 // the route's catalog, as every operation is. A connection action has no type, so
-// the route's catalog revision alone admits it, and a plugin action has no route,
-// so no catalog applies. The two are served by Config.ConnectionActions and
+// the caller can select its declaration before leasing or checking a local route.
+// A plugin action has no route. The two are served by Config.ConnectionActions and
 // Config.PluginActions, and a descriptor must advertise them. The registration
 // must also hold the handler of the lane.
 func (c *Controller[T]) selectAction(
@@ -352,14 +356,6 @@ func (c *Controller[T]) selectActionRegistration(
 	case sdkaction.ScopePlugin:
 		registration = c.pluginActions
 	case sdkaction.ScopeConnection:
-		// A delegated request names the owner's connection, which this plugin's catalog
-		// does not hold: the host's delegation admitted it. The descriptor still must
-		// declare the owner, and is checked before any handler runs.
-		if !request.Delegated() {
-			if _, err := c.admitCatalog(ctx, "", request.Route); err != nil {
-				return nil, err
-			}
-		}
 		registration = c.connectionActions
 	default:
 		target := actionOperationTarget(request)

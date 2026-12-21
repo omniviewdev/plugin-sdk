@@ -110,6 +110,9 @@ func streamActionHandler(srv any, stream grpc.ServerStream) (result error) {
 	if err != nil {
 		return rpcError(err)
 	}
+	if err = checkDispatchPin(in); err != nil {
+		return rpcError(err)
+	}
 	base, err := streamContext(stream, s)
 	if err != nil {
 		return rpcError(err)

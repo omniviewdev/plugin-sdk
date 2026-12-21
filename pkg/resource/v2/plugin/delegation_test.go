@@ -27,12 +27,15 @@ const (
 	noDelegation     = "The action takes no delegation."
 	needsConnection  = "A delegation token needs a connection action."
 	noDryRun         = "a dry run carries no delegation token"
+	pinnedFinite     = "a delegated action is a pinned finite action"
 )
 
 type delegationBind struct {
-	owner string
-	route resourcev2.AccessRoute
-	token []byte
+	owner    string
+	route    resourcev2.AccessRoute
+	token    []byte
+	done     <-chan struct{}
+	deadline bool
 }
 
 type boundKey struct{}
@@ -49,7 +52,10 @@ func (b *delegationBinder) Context(
 ) (context.Context, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.binds = append(b.binds, delegationBind{owner: owner, route: route, token: bytes.Clone(token)})
+	_, deadline := ctx.Deadline()
+	b.binds = append(b.binds, delegationBind{
+		owner: owner, route: route, token: bytes.Clone(token), done: ctx.Done(), deadline: deadline,
+	})
 	if b.err != nil {
 		return nil, b.err
 	}
@@ -63,9 +69,10 @@ func (b *delegationBinder) count() int {
 }
 
 type delegatedRun struct {
-	action string
-	token  []byte
-	bound  bool
+	action   string
+	hasToken bool
+	bound    bool
+	ctx      context.Context
 }
 
 type delegationFixture struct {
@@ -75,6 +82,7 @@ type delegationFixture struct {
 	binder  *delegationBinder
 	runs    chan delegatedRun
 	handled atomic.Int32
+	control *resourcev2.Controller[string]
 	// hold, when set, blocks every handler until it is closed.
 	hold    chan struct{}
 	entered chan struct{}
@@ -90,7 +98,7 @@ func newDelegationFixture(t *testing.T, binder *delegationBinder) *delegationFix
 	handler := func(ctx context.Context, _ *string, request resourcev2.ActionRequest) (resourcev2.Value, error) {
 		f.handled.Add(1)
 		bound, _ := ctx.Value(boundKey{}).(bool)
-		f.runs <- delegatedRun{action: request.Action, token: bytes.Clone(request.DelegationToken), bound: bound}
+		f.runs <- delegatedRun{action: request.Action, hasToken: request.DelegationToken != nil, bound: bound, ctx: ctx}
 		f.entered <- struct{}{}
 		if f.hold != nil {
 			<-f.hold
@@ -128,6 +136,7 @@ func newDelegationFixture(t *testing.T, binder *delegationBinder) *delegationFix
 			t.Error(closeErr)
 		}
 	})
+	f.control = controller
 	var connections ConnectionBinder
 	if binder != nil {
 		connections = binder
@@ -240,8 +249,8 @@ func TestDelegatedActionRunsUnderItsOwnBindingAndNoOther(t *testing.T) {
 		t.Fatalf("delegated action = %+v, %v", value, err)
 	}
 	run := <-f.runs
-	if run.action != "borrow" || string(run.token) != delegationSecret || !run.bound {
-		t.Fatalf("the provider saw %+v, want its token and a bound context", run)
+	if run.action != "borrow" || run.hasToken || !run.bound {
+		t.Fatalf("the provider saw %+v, want a bound context without a token", run)
 	}
 	if len(binder.binds) != 1 {
 		t.Fatalf("the binding was asked %d times for one call", len(binder.binds))
@@ -249,8 +258,17 @@ func TestDelegatedActionRunsUnderItsOwnBindingAndNoOther(t *testing.T) {
 	bind := binder.binds[0]
 	// The owner is the descriptor's, the route is the request's, and the token is the request's.
 	if bind.owner != delegationOwner || bind.route != borrowed || string(bind.token) != delegationSecret {
-		t.Fatalf("bound %+v, want owner %q, route %+v and the call's token", bind, delegationOwner, borrowed)
+		t.Fatal("the binding did not receive the call's owner, route and token")
 	}
+	select {
+	case <-bind.done:
+	default:
+		t.Fatal("binding survived handler return")
+	}
+
+	// Detached contexts keep their values, but not authority to dispatch again.
+	_, err = f.control.Action(context.WithoutCancel(run.ctx), f.request("borrow", borrowed, ""))
+	requireRefusal(t, err, "DELEGATION_NOT_ACTIVE", inactiveSentence)
 
 	// A call with no delegation gets no token and no binding, and never asks the binding.
 	value, err = f.prepared("local", f.own, "")
@@ -258,11 +276,39 @@ func TestDelegatedActionRunsUnderItsOwnBindingAndNoOther(t *testing.T) {
 		t.Fatalf("plain connection action = %+v, %v", value, err)
 	}
 	run = <-f.runs
-	if run.action != "local" || len(run.token) != 0 || run.bound {
+	if run.action != "local" || run.hasToken || run.bound {
 		t.Fatalf("a plain call saw %+v", run)
 	}
 	if binder.count() != 1 {
 		t.Fatalf("a plain call asked the binding: %d calls", binder.count())
+	}
+}
+
+func TestDelegationEndsOnCancelWhileHandlerStillRuns(t *testing.T) {
+	binder := &delegationBinder{}
+	f := newDelegationFixture(t, binder)
+	f.hold = make(chan struct{})
+	request := f.request("borrow", resourcev2.AccessRoute{Connection: "borrowed"}, delegationSecret)
+	request.OperationID = "borrow-1"
+	returned := make(chan struct{})
+	go func() {
+		defer close(returned)
+		_, _ = f.client.ActionPrepared(f.ctx, request, resourcev2.ResourceType{})
+	}()
+	defer func() { close(f.hold); <-returned }()
+	<-f.entered
+	found, err := f.client.CancelAction(t.Context(), request.OperationID)
+	if err != nil || !found {
+		t.Fatalf("cancel: found=%v, err=%v", found, err)
+	}
+	bind := binder.binds[0]
+	if !bind.deadline {
+		t.Error("the binding lacks the operation deadline")
+	}
+	select {
+	case <-bind.done:
+	default:
+		t.Fatal("the binding outlived cancellation")
 	}
 }
 
@@ -276,11 +322,13 @@ func TestDelegatedActionRefusals(t *testing.T) {
 	}
 	for _, tc := range []refusal{
 		{"absent token, through the client", "DELEGATION_NOT_ACTIVE", inactiveSentence, func(f *delegationFixture) error {
-			_, err := f.prepared("borrow", f.own, "")
+			_, err := f.client.ActionPrepared(f.t.Context(), f.request("borrow", borrowed, ""), resourcev2.ResourceType{})
 			return err
 		}},
 		{"absent token, on the wire", "DELEGATION_NOT_ACTIVE", inactiveSentence, func(f *delegationFixture) error {
-			return f.raw(f.rawProto(f.request("borrow", f.own, "")))
+			p := f.rawProto(f.request("borrow", borrowed, ""))
+			f.ctx = f.t.Context()
+			return f.raw(p)
 		}},
 		{"wrong action: no owner, through the client", "INVALID_REQUEST", noDelegation, func(f *delegationFixture) error {
 			_, err := f.prepared("local", borrowed, delegationSecret)
@@ -289,9 +337,14 @@ func TestDelegatedActionRefusals(t *testing.T) {
 		{"wrong action: no owner, on the wire", "INVALID_REQUEST", noDelegation, func(f *delegationFixture) error {
 			return f.raw(f.rawProto(f.request("local", borrowed, delegationSecret)))
 		}},
-		{"wrong action: it does not exist", "UNSUPPORTED", "", func(f *delegationFixture) error {
+		{"missing pin on the wire", "INVALID_REQUEST", pinnedFinite, func(f *delegationFixture) error {
 			request := f.request("borrow", borrowed, delegationSecret)
-			request.Action, request.ExpectedDescriptor = "absent", nil
+			request.ExpectedDescriptor = nil
+			return f.raw(f.rawProto(request))
+		}},
+		{"wrong action: it does not exist", "RESET_REQUIRED", "", func(f *delegationFixture) error {
+			request := f.request("borrow", borrowed, delegationSecret)
+			request.Action = "absent"
 			return f.raw(f.rawProto(request))
 		}},
 		{"wrong target: an instance target", "INVALID_REQUEST", needsConnection, func(f *delegationFixture) error {
@@ -328,7 +381,7 @@ func TestDelegatedActionRefusals(t *testing.T) {
 			_, err := f.client.ActionPrepared(f.ctx, request, resourcev2.ResourceType{})
 			return err
 		}},
-		{"a delegated action is dispatched prepared only", "INVALID_REQUEST", "", func(f *delegationFixture) error {
+		{"prepared dispatch only", "INVALID_REQUEST", pinnedFinite, func(f *delegationFixture) error {
 			_, err := f.client.Action(f.ctx, f.request("borrow", borrowed, delegationSecret))
 			return err
 		}},

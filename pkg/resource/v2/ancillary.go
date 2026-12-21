@@ -128,9 +128,11 @@ type HealthProvider interface {
 // route and resource type give the instance and type actions of that type, a route
 // and an empty type the connection actions of that route, and an empty route and
 // an empty type the actions of the plugin itself. A type needs a route.
-// Descriptors do not implement execution: Actioner or StreamingActioner and
-// admission are independently required. Admission is the exact catalog capability
-// for an instance or type action, the route's catalog revision for a connection
+// Connection declarations require no catalog pin; the route can belong to
+// another plugin. Descriptors do not implement execution: Actioner or
+// StreamingActioner and admission are independently required. Admission is the
+// exact catalog capability for an instance or type action, the route's catalog
+// revision for a local connection action, the host's binding for a delegated
 // action, and the advertised descriptor alone for a plugin action. A nil slice
 // means action metadata is unknown; a nonnil empty slice advertises no actions.
 // Return an error for failed discovery. Calls may run concurrently; honor

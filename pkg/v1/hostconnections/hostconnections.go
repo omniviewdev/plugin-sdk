@@ -2,8 +2,11 @@
 package hostconnections
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"slices"
 	"sync"
 
@@ -34,7 +37,7 @@ type ResolvedTarget struct {
 	Target   resourcev2.ReadTarget
 }
 
-// Client exposes owner operations within one delegated tool invocation.
+// Client exposes owner operations within one delegated tool or connection action.
 type Client interface {
 	Catalog(context.Context, string, resourcev2.CatalogRequest) (resourcev2.Catalog, error)
 	ResolveTarget(context.Context, string, ResolveTargetRequest) (ResolvedTarget, error)
@@ -117,21 +120,50 @@ func (b *Binding) Context(ctx context.Context, owner string, route resourcev2.Ac
 		return nil, ErrHostConnectionsUnavailable
 	}
 	delegated := &client{
-		rpc: pb.NewHostConnectionsClient(b.conn), token: append([]byte(nil), token...),
+		rpc: pb.NewHostConnectionsClient(b.conn), grant: &tokenHolder{token: bytes.Clone(token)},
 		owner: owner, route: route, life: ctx,
 	}
+	context.AfterFunc(ctx, delegated.retire)
 	return context.WithValue(ctx, contextKey{}, delegated), nil
 }
 
+// tokenHolder owns only the invocation copy. Each RPC needs independent storage:
+// cancellation may erase the grant while gRPC is still serializing a request.
+type tokenHolder struct{ token []byte }
+
+func (c *client) snapshot() []byte {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.grant == nil {
+		return nil
+	}
+	return bytes.Clone(c.grant.token)
+}
+
+func (c *client) retire() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	clear(c.grant.token)
+	c.grant = nil
+}
+
 type client struct {
+	mu    sync.Mutex
+	grant *tokenHolder
 	rpc   pb.HostConnectionsClient
-	token []byte
 	owner string
 	route resourcev2.AccessRoute
 	// life is the invocation context. The client dies with it: one a handler keeps past
 	// its call, or hands to another goroutine, cannot use the token after the call ends.
 	life context.Context
 }
+
+const redactedClient = "[borrowed connection]"
+
+func (*client) String() string             { return redactedClient }
+func (*client) GoString() string           { return redactedClient }
+func (*client) LogValue() slog.Value       { return slog.StringValue(redactedClient) }
+func (*client) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(redactedClient)) }
 
 func invalid() error {
 	return resourcev2.NewError("INVALID_REQUEST", "Invalid host connection request.")
@@ -145,7 +177,7 @@ func (c *client) call(ctx context.Context, owner, target string, op any) (*pb.Ca
 	if owner != c.owner {
 		return nil, invalid()
 	}
-	r := &pb.CallRequest{OwnerPlugin: owner, DelegationToken: c.token, TargetId: target}
+	r := &pb.CallRequest{OwnerPlugin: owner, TargetId: target}
 	switch v := op.(type) {
 	case *resourcepb.Request:
 		r.Operation = &pb.CallRequest_Resource{Resource: v}
@@ -158,8 +190,19 @@ func (c *client) call(ctx context.Context, owner, target string, op any) (*pb.Ca
 	default:
 		return nil, invalid()
 	}
+	rpcCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(c.life, cancel)
+	defer stop()
+	r.DelegationToken = c.snapshot()
+	if c.life.Err() != nil {
+		return nil, resourcev2.DelegationNotActive()
+	}
 	opt, admission := rp.ResponseAdmission()
-	out, err := c.rpc.Call(ctx, r, opt)
+	out, err := c.rpc.Call(rpcCtx, r, opt)
+	if c.life.Err() != nil {
+		return nil, resourcev2.DelegationNotActive()
+	}
 	if err != nil {
 		return nil, rp.ResourceDomainError(err)
 	}

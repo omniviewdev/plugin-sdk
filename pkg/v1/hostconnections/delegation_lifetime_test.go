@@ -1,9 +1,13 @@
 package hostconnections //nolint:testpackage // Drive the private client against the package's own host service fixture.
 
 import (
+	"bytes"
 	"context"
+	"fmt"
+	"log/slog"
 	"net"
 	"testing"
+	"testing/synctest"
 
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
@@ -11,7 +15,75 @@ import (
 	"google.golang.org/grpc/test/bufconn"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	pb "github.com/omniviewdev/plugin-sdk/proto/v1/hostconnections"
 )
+
+func TestBorrowedClientRedactsAndErasesGrant(t *testing.T) {
+	_, conn, _ := schemaFixtureClient(t, func(server *grpc.Server) { RegisterServer(server, &testService{}) })
+	synctest.Test(t, func(t *testing.T) {
+		life, end := context.WithCancel(t.Context())
+		defer end()
+		const secret = "private-grant"
+		b := &Binding{conn: conn}
+		ctx, err := b.Context(life, "owner", resourcev2.AccessRoute{Connection: "route"}, []byte(secret))
+		require.NoError(t, err)
+		borrowed, err := FromContext(ctx)
+		require.NoError(t, err)
+		for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%x", "%X", "%q", "%d"} {
+			require.Equal(t, "[borrowed connection]", fmt.Sprintf(verb, borrowed), verb)
+		}
+		require.Equal(t, "[borrowed connection]", slog.AnyValue(borrowed).Resolve().String())
+		c, ok := borrowed.(*client)
+		require.True(t, ok)
+		held := c.grant.token
+		require.Equal(t, secret, string(held))
+		end()
+		synctest.Wait()
+		require.Nil(t, c.grant)
+		require.Equal(t, make([]byte, len(secret)), held)
+	})
+}
+
+type blockedRead struct {
+	started chan context.Context
+	release chan struct{}
+}
+
+func (r blockedRead) Call(ctx context.Context, _ *pb.CallRequest, _ ...grpc.CallOption) (*pb.CallResponse, error) {
+	r.started <- ctx
+	<-r.release // A transport can race cancellation with a successful response.
+	return &pb.CallResponse{}, nil
+}
+
+func TestDetachedReadRetiresWithDelegation(t *testing.T) {
+	_, conn, _ := schemaFixtureClient(t, func(server *grpc.Server) { RegisterServer(server, &testService{}) })
+	synctest.Test(t, func(t *testing.T) {
+		life, end := context.WithCancel(t.Context())
+		defer end()
+		route := resourcev2.AccessRoute{Connection: "route"}
+		b := &Binding{conn: conn}
+		ctx, err := b.Context(life, "owner", route, bytes.Repeat([]byte{1}, 32))
+		require.NoError(t, err)
+		borrowed, err := FromContext(ctx)
+		require.NoError(t, err)
+		read := blockedRead{started: make(chan context.Context), release: make(chan struct{})}
+		c, ok := borrowed.(*client)
+		require.True(t, ok)
+		c.rpc = read
+		result := make(chan error, 1)
+		go func() {
+			_, readErr := borrowed.ResolveSchema(context.Background(), "owner", schemaFixtureRequest(route))
+			result <- readErr
+		}()
+		rpcCtx := <-read.started
+		end()
+		synctest.Wait()
+		cancelled := rpcCtx.Err()
+		close(read.release)
+		require.Equal(t, "DELEGATION_NOT_ACTIVE", resourcev2.ErrorCode(<-result))
+		require.ErrorIs(t, cancelled, context.Canceled)
+	})
+}
 
 // A bound client serves one owner, one route and one call. It refuses another owner and another route while the
 // call runs, and every operation once the call has ended, whoever kept the client and whatever context they pass.

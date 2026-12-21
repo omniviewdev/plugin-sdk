@@ -111,10 +111,14 @@ type Registration[ClientT any] struct {
 }
 
 // ConnectionActionRegistration binds connection-scoped actions, whose requests
-// name a route and no target. Discovery answers them for a
-// route and an empty type. A request is admitted by the route's catalog revision and
-// the action's descriptor, with no type capability, and runs under the route's
-// leased client (nil without Lifecycle).
+// name a route and no target. Discovery answers them for a route and an empty
+// type without a catalog pin. A local action requires the route's catalog
+// revision and runs under its leased client (nil without Lifecycle).
+//
+// A descriptor with ConnectionOwner runs only as a delegated finite action.
+// Action receives a nil client even with Lifecycle configured. Use
+// hostconnections.FromContext(ctx) for the borrowed connection on request.Route.
+// The SDK clears request.DelegationToken before dispatch to the handler.
 //
 // Every descriptor in Actions has connection scope. Action serves executable
 // finite actions and StreamAction serves streaming actions. Callbacks follow

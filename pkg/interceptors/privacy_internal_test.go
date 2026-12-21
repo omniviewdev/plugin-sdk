@@ -15,6 +15,8 @@ import (
 
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/log/logtest"
+	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
+	hostpb "github.com/omniviewdev/plugin-sdk/proto/v1/hostconnections"
 )
 
 const privacySecret = "kubeconfig=/home/alice/.kube/acme-prod"
@@ -104,6 +106,35 @@ func TestLoggingErrorLineCarriesClassNotText(t *testing.T) {
 			assert.Equal(t, tc.code, fieldValue(r, "grpc_code"))
 			assert.Nil(t, fieldValue(r, "error"))
 		})
+	}
+}
+
+func TestUnaryLoggingOmitsDelegationPayloadsEvenAtDebug(t *testing.T) {
+	input := &resourcepb.ActionInput{Action: "private-action", DelegationToken: []byte(privacySecret)}
+	for method, request := range map[string]any{
+		resourcepb.ResourceProvider_Call_FullMethodName: &resourcepb.Request{
+			Operation: &resourcepb.Request_Action{Action: input},
+		},
+		hostpb.HostConnections_Call_FullMethodName: &hostpb.CallRequest{
+			OwnerPlugin: "private-owner", DelegationToken: []byte(privacySecret),
+		},
+	} {
+		log, sink := recordingLogger(logging.LevelDebug)
+		for _, outcome := range []error{nil, status.Error(codes.PermissionDenied, "not active")} {
+			_, _ = UnaryLogging(log)(t.Context(), request, &grpc.UnaryServerInfo{FullMethod: method},
+				func(context.Context, any) (any, error) { return nil, outcome })
+		}
+		require.NotEmpty(t, sink.Records())
+		for _, record := range sink.Records() {
+			text := recordText(record)
+			require.Contains(t, text, method)
+			require.NotContains(t, text, privacySecret)
+			require.NotContains(t, text, "private-action")
+			require.NotContains(t, text, "private-owner")
+			for _, field := range record.Fields {
+				require.NotEqual(t, request, field.Value)
+			}
+		}
 	}
 }
 

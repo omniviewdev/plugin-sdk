@@ -7,6 +7,7 @@ import (
 
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/resource/v2/internal/delegation"
 )
 
 // ConnectionBinder binds one call's delegation to its context. The process-wide
@@ -49,11 +50,22 @@ func (d *delegations) enter(token []byte) (func(), error) {
 	}, nil
 }
 
+// checkDispatchPin runs before either peer consults the consumer's catalog. Planning
+// may be tokenless; dispatch of a pinned owner declaration may not.
+func checkDispatchPin(in resourcev2.ActionRequest) error {
+	if in.Delegated() && in.ExpectedDescriptor == nil {
+		return invalid("a delegated action is a pinned finite action")
+	}
+	if in.ExpectedDescriptor != nil && in.ExpectedDescriptor.ConnectionOwner != "" && in.DelegationToken == nil {
+		return resourcev2.DelegationNotActive()
+	}
+	return nil
+}
+
 // bindDelegation runs a delegated action under its own delegation and no other. The owner
 // and the route are the descriptor's and the request's, never a plugin's choice: the
 // bound client serves that one owner and that one route, and ends with the call.
-// The returned function retires the token and ends the binding; call it when the
-// provider returns. A request that is not delegated passes through unchanged.
+// The operation context ends the binding. The caller retires the replay guard on return.
 func (s *server) bindDelegation(
 	ctx context.Context, in resourcev2.ActionRequest, descriptor *sdkaction.Descriptor,
 ) (context.Context, func(), error) {
@@ -70,12 +82,10 @@ func (s *server) bindDelegation(
 	if err != nil {
 		return nil, nil, err
 	}
-	life, end := context.WithCancel(ctx)
-	bound, err := s.connections.Context(life, descriptor.ConnectionOwner, in.Route, in.DelegationToken)
+	bound, err := s.connections.Context(ctx, descriptor.ConnectionOwner, in.Route, in.DelegationToken)
 	if err != nil {
-		end()
 		retire()
 		return nil, nil, resourcev2.DelegationNotActive()
 	}
-	return bound, func() { end(); retire() }, nil
+	return delegation.Bind(bound, descriptor.ConnectionOwner, in.Route.Connection, in.Action, in.OperationID), retire, nil
 }

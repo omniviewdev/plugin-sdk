@@ -137,9 +137,8 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 	case *resourcepb.Request_Get,
 		*resourcepb.Request_Enumerate,
 		*resourcepb.Request_NativeQuery,
-		*resourcepb.Request_Mutate,
-		*resourcepb.Request_Action:
-		if routeErr := s.checkFiniteRoute(ctx, r); routeErr != nil {
+		*resourcepb.Request_Mutate:
+		if routeErr := s.checkCatalogRoute(ctx, finiteRoute(r)); routeErr != nil {
 			return nil, rpcErrorContext(ctx, "call", s.classify(routeErr))
 		}
 	}
@@ -149,7 +148,7 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 		*resourcepb.Request_Enumerate,
 		*resourcepb.Request_NativeQuery,
 		*resourcepb.Request_Mutate:
-		if fenceErr := s.checkFiniteRoute(ctx, r); fenceErr != nil {
+		if fenceErr := s.checkCatalogRoute(ctx, finiteRoute(r)); fenceErr != nil {
 			return nil, rpcErrorContext(ctx, "call", s.classify(fenceErr))
 		}
 	}
@@ -395,6 +394,12 @@ func (s *server) dispatchActionPreview(
 	if err != nil {
 		return nil, err
 	}
+	if err = checkDispatchPin(in); err != nil {
+		return nil, err
+	}
+	if err = s.checkActionRoute(ctx, actionRoute(op.Action)); err != nil {
+		return nil, err
+	}
 	admit := in
 	admit.ExpectedDescriptor = nil // The resolver below checks the actual pin against both declarations.
 	if _, err = resourcev2.AdmitOperation(ctx, s.impl, admit); err != nil {
@@ -441,6 +446,12 @@ func (s *server) dispatchAction(ctx context.Context, op *resourcepb.Request_Acti
 	if err != nil {
 		return nil, err
 	}
+	if err = checkDispatchPin(in); err != nil {
+		return nil, err
+	}
+	if err = s.checkActionRoute(ctx, actionRoute(op.Action)); err != nil {
+		return nil, err
+	}
 	admit := in
 	admit.ExpectedDescriptor = nil // The resolver below checks the actual pin against both declarations.
 	if _, err = resourcev2.AdmitOperation(ctx, s.impl, admit); err != nil {
@@ -450,20 +461,21 @@ func (s *server) dispatchAction(ctx context.Context, op *resourcepb.Request_Acti
 	if err != nil {
 		return nil, err
 	}
-	// The provider sees a delegation only through the context bound here, for this
-	// call, its descriptor's owner and its request's route. It runs after the
-	// descriptor and the request agree on delegation, and never before.
-	actionCtx, release, err := s.bindDelegation(ctx, in, descriptor)
+	run, err := s.operations.start(ctx, in.OperationID, descriptor)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = run.end() }() // Releases the ID when binding fails or the provider panics.
+	actionCtx, release, err := s.bindDelegation(run.ctx, in, descriptor)
 	if err != nil {
 		return nil, err
 	}
 	defer release()
-	run, err := s.operations.start(actionCtx, in.OperationID, descriptor)
-	if err != nil {
-		return nil, err
-	}
-	defer run.end() // Releases the ID when the provider panics.
-	value, err := provider.Action(run.ctx, in)
+	// The binding owns its copy. Neither the provider nor its handler receives
+	// the bearer; the controller recognizes this operation by its private marker.
+	clear(in.DelegationToken)
+	in.DelegationToken = nil
+	value, err := provider.Action(actionCtx, in)
 	if cause := run.end(); err != nil && !actionoutcome.IsUnknown(err) {
 		err = finiteActionFailure(cause, err)
 	}

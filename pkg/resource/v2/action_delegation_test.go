@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -16,6 +17,8 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
+	hostpb "github.com/omniviewdev/plugin-sdk/proto/v1/hostconnections"
 )
 
 const delegationTestToken = "tok-0123456789abcdef0123456789ab"
@@ -31,10 +34,11 @@ func requireNoTokenIn(t *testing.T, where, shown string) {
 	t.Helper()
 	token := []byte(delegationTestToken)
 	for name, leak := range map[string]string{
-		"bytes":   delegationTestToken,
-		"hex":     hex.EncodeToString(token),
-		"base64":  base64.StdEncoding.EncodeToString(token),
-		"decimal": fmt.Sprintf("%d %d %d", token[0], token[1], token[2]),
+		"bytes":    delegationTestToken,
+		"hex":      hex.EncodeToString(token),
+		"base64":   base64.StdEncoding.EncodeToString(token),
+		"decimal":  fmt.Sprintf("%d %d %d", token[0], token[1], token[2]),
+		"Go bytes": fmt.Sprintf("%#x, %#x, %#x", token[0], token[1], token[2]),
 	} {
 		if strings.Contains(shown, leak) {
 			t.Fatalf("%s shows the token as %s: %q", where, name, shown)
@@ -78,6 +82,29 @@ func TestDelegationTokenIsNeverShown(t *testing.T) {
 	_, err = json.Marshal(plugin)
 	require.Error(t, err, "a token on a plugin action is refused")
 	requireNoTokenIn(t, "refusal", err.Error())
+}
+
+func TestDelegationWireFormatting(t *testing.T) {
+	input, err := ToProtoActionRequest(delegatedRequest())
+	require.NoError(t, err)
+	for name, message := range map[string]proto.Message{
+		"input":    input,
+		"request":  &resourcepb.Request{Operation: &resourcepb.Request_Action{Action: input}},
+		"stream":   &resourcepb.ActionStreamRequest{Action: input},
+		"callback": &hostpb.CallRequest{DelegationToken: []byte(delegationTestToken)},
+	} {
+		for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%x", "%X", "%q", "%d"} {
+			requireNoTokenIn(t, name+" "+verb, fmt.Sprintf(verb, message))
+		}
+		for _, handler := range []func(*bytes.Buffer) slog.Handler{
+			func(b *bytes.Buffer) slog.Handler { return slog.NewTextHandler(b, nil) },
+			func(b *bytes.Buffer) slog.Handler { return slog.NewJSONHandler(b, nil) },
+		} {
+			var out bytes.Buffer
+			slog.New(handler(&out)).Info("rpc", "message", message)
+			requireNoTokenIn(t, name+" slog", out.String())
+		}
+	}
 }
 
 // A window cannot send a token: it has no JSON member, so the strict decoder refuses it as unknown.
@@ -169,8 +196,7 @@ func TestCheckActionDelegation(t *testing.T) {
 	}
 }
 
-// A descriptor that names an owner admits no request without a token, and a request with a token admits no
-// descriptor without an owner, on the one entry point a host and a provider both call.
+// Planning precedes confirmation and minting. A token, if present, still requires an owner.
 func TestActionDescriptorRequestAgreesOnDelegation(t *testing.T) {
 	owned := sdkaction.Descriptor{
 		ID: "borrow", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectWrite, ConnectionOwner: "widgets",
@@ -181,8 +207,36 @@ func TestActionDescriptorRequestAgreesOnDelegation(t *testing.T) {
 	require.NoError(t, ValidateActionDescriptorRequest(request, owned, false))
 	require.Equal(t, "INVALID_REQUEST", ErrorCode(ValidateActionDescriptorRequest(request, plain, false)))
 	request.DelegationToken = nil
-	require.Equal(t, "DELEGATION_NOT_ACTIVE", ErrorCode(ValidateActionDescriptorRequest(request, owned, false)))
+	require.NoError(t, ValidateActionDescriptorRequest(request, owned, false))
 	require.NoError(t, ValidateActionDescriptorRequest(request, plain, false))
+}
+
+func TestOwnerActionPlansWithoutTokenButNeverLeasesConsumer(t *testing.T) {
+	cfg := controllerConfig()
+	cfg.Lifecycle = controllerLifecycle(&atomic.Int32{})
+	owned := connectionDescriptor("borrow", false)
+	owned.ConnectionOwner = "widgets"
+	cfg.ConnectionActions = &ConnectionActionRegistration[string]{
+		Actions: []sdkaction.Descriptor{owned},
+		Action: func(context.Context, *string, ActionRequest) (Value, error) {
+			t.Fatal("a direct call ran without a bound delegation")
+			return Value{}, nil
+		},
+	}
+	c := newTestController(t, cfg)
+	request := delegatedRequest()
+	request.DelegationToken = nil
+	descriptor, err := ResolveActionDescriptor(t.Context(), c, request, false)
+	require.NoError(t, err)
+	require.Equal(t, &owned, descriptor)
+	for _, pin := range []*sdkaction.Descriptor{nil, descriptor} {
+		request.ExpectedDescriptor = pin
+		_, err = c.Action(t.Context(), request)
+		require.Equal(t, "DELEGATION_NOT_ACTIVE", ErrorCode(err), "must refuse before leasing the unstarted route")
+	}
+	request.DelegationToken = DelegationToken(delegationTestToken)
+	_, err = c.Action(t.Context(), request)
+	require.Equal(t, "DELEGATION_NOT_ACTIVE", ErrorCode(err), "only the server can bind a delegation")
 }
 
 // The wire form of a request: a delegated request adds exactly field 9 to the bytes of the same request without

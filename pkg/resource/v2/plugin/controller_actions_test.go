@@ -179,10 +179,13 @@ func TestActionsOfEveryScopeAreDiscoveredOverGRPC(t *testing.T) {
 			t.Fatalf("%s: discovered %v, want %v", name, got, tc.want)
 		}
 	}
-	// The catalog pin still holds for what has a route.
+	// Only resource declarations depend on the route's type catalog.
 	stale := resourcev2.WithCatalogRevision(context.Background(), "stale")
-	if _, err := f.client.GetActions(stale, f.route, ""); resourcev2.ErrorCode(err) != "RESET_REQUIRED" {
-		t.Fatalf("connection discovery under a stale pin: %v", err)
+	if _, err := f.client.GetActions(stale, f.route, "opaque/type"); resourcev2.ErrorCode(err) != "RESET_REQUIRED" {
+		t.Fatalf("type discovery under a stale pin: %v", err)
+	}
+	if _, err := f.client.GetActions(stale, f.route, ""); err != nil {
+		t.Fatalf("connection declarations need no pin: %v", err)
 	}
 	if _, err := f.client.GetActions(stale, resourcev2.AccessRoute{}, ""); err != nil {
 		t.Fatalf("plugin discovery needs no pin: %v", err)
