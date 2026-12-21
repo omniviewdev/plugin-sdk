@@ -51,7 +51,12 @@ var manifestTable = map[string]answers{
 	"accept/widgets-full.yaml":                {backend: true, ui: true},
 	"accept/scalars.yaml":                     {publish: missingRepoToMaint, backend: true},
 	"accept/publish-missing-website.yaml":     {publish: missingWebsite, backend: true},
-	"accept/v0.58.0-dev-link.yaml":            {publish: missingDescToMaint, backend: true, ui: true},
+	"accept/validate-refuses-connection-operation.yaml": {
+		validate: `unknown connection operation "frobnicate"`,
+		publish:  "plugin.yaml: declaration refused by Validate (at requires.connections)",
+		backend:  true,
+	},
+	"accept/v0.58.0-dev-link.yaml": {publish: missingDescToMaint, backend: true, ui: true},
 
 	"accept/checks-only.yaml":               {dataOnly: true},
 	"accept/themes-and-checks.yaml":         {dataOnly: true},
@@ -155,10 +160,22 @@ func TestManifestTable(t *testing.T) {
 	}
 }
 
-// The two first-party plugins that publish are publishable, as the table says.
+// The two first-party plugins that publish are publishable. The rows must exist
+// (a deleted fixture and row must not pass for a zero-valued answer), and the
+// files must load, validate and publish.
 func TestFirstPartyCopiesArePublishable(t *testing.T) {
 	for _, name := range []string{"accept/kubernetes.yaml", "accept/aws.yaml"} {
-		require.Empty(t, manifestTable[name].publish, name)
-		require.Empty(t, manifestTable[name].validate, name)
+		row, ok := manifestTable[name]
+		require.True(t, ok, "%s must have a row", name)
+		require.Empty(t, row.load, name)
+		require.Empty(t, row.validate, name)
+		require.Empty(t, row.publish, name)
+
+		manifest, err := os.ReadFile(filepath.Join(corpus, name))
+		require.NoError(t, err, "%s must be in the corpus", name)
+		var meta config.PluginMeta
+		require.NoError(t, meta.Load(strings.NewReader(string(manifest))), name)
+		require.NoError(t, meta.Validate(), name)
+		require.NoError(t, meta.ValidatePublish(), name)
 	}
 }

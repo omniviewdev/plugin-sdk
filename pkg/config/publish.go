@@ -8,6 +8,14 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
 
+// Key paths that [PluginMeta.ValidatePublish] reports for a declaration that
+// Validate refuses, and a key it names as missing.
+const (
+	pathCapabilities        = "capabilities"
+	pathExportsConnections  = "exports.connections"
+	pathRequiresConnections = "requires.connections"
+)
+
 // IsThemeBundle reports whether the plugin declares themes and nothing but
 // themes or visuals. It is a rule about theme files, which a bundle of this
 // shape reads and extracts under strict member rules, and not about whether a
@@ -28,10 +36,12 @@ func (m PluginMeta) IsThemeBundle() bool {
 // version, and, unless it is a [PluginMeta.IsThemeBundle], a name, a
 // description, a repository, a website, at least one maintainer and at least one
 // capability. One error names every missing key, in that order; it holds key
-// names and no value.
+// names and no value. A manifest that Validate refuses gets one sentence with
+// the key path of the refusal and no text of Validate's, which can quote a
+// manifest value; call Validate for the rule.
 func (m PluginMeta) ValidatePublish() error {
-	if err := m.Validate(); err != nil {
-		return fmt.Errorf("plugin.yaml: %w", err)
+	if path, err := m.validateAt(); err != nil {
+		return fmt.Errorf("plugin.yaml: declaration refused by Validate (at %s)", path)
 	}
 	var missing []string
 	if strings.TrimSpace(m.ID) == "" {
@@ -51,7 +61,7 @@ func (m PluginMeta) ValidatePublish() error {
 			{"repository", m.Repository != ""},
 			{"website", m.Website != ""},
 			{"maintainers", len(m.Maintainers) > 0},
-			{"capabilities", len(m.Capabilities) > 0},
+			{pathCapabilities, len(m.Capabilities) > 0},
 		} {
 			if !required.present {
 				missing = append(missing, required.key)

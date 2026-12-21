@@ -1,0 +1,16 @@
+# A manifest that Load accepts and Validate refuses: Load checks the data declarations, and Validate also checks
+# the connection lists. ValidatePublish names the key path of the refusal and never the operation.
+id: acme-widgets
+version: 1.0.0
+name: Widgets
+description: Widgets for gadgets.
+repository: https://github.com/acme/widgets
+website: https://acme.test/widgets
+maintainers:
+  - name: Acme
+capabilities: [resource]
+requires:
+  connections:
+    - plugin: acme-gadgets
+      operations: [frobnicate]
+      resource_types: ["gadgets/*"]

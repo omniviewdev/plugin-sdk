@@ -111,13 +111,67 @@ func TestValidatePublishAsksLessOfAThemeBundle(t *testing.T) {
 }
 
 // ValidatePublish runs Validate first, so a manifest that breaks a declaration
-// rule gets that sentence, whatever else it lacks.
+// rule gets a sentence for that, whatever else it lacks. The sentence names the
+// key path and never a value: Validate's own text quotes values, and a publish
+// error may reach a log.
 func TestValidatePublishRunsValidateFirst(t *testing.T) {
-	meta := config.PluginMeta{Capabilities: []string{"themes"}}
-	require.EqualError(t, meta.ValidatePublish(), "plugin.yaml: themes capability requires non-empty themes.families")
+	for _, tc := range []struct {
+		name   string
+		meta   func() config.PluginMeta
+		keyAt  string
+		secret string
+	}{
+		{"themes", func() config.PluginMeta {
+			return config.PluginMeta{Capabilities: []string{"themes"}}
+		}, "themes/roles", ""},
+		{"capabilities", func() config.PluginMeta {
+			meta := publishable()
+			meta.Capabilities = []string{"resource", "hunter2-capability"}
+			return meta
+		}, "capabilities", "hunter2"},
+		{"checks", func() config.PluginMeta {
+			meta := publishable()
+			meta.Capabilities = []string{"checks"}
+			meta.Checks = &config.ChecksSpec{Packs: []string{"../hunter2.yaml"}}
+			return meta
+		}, "checks", "hunter2"},
+		{"exports", func() config.PluginMeta {
+			meta := publishable()
+			meta.Exports = &config.ExportsSpec{Connections: &config.ConnectionExport{
+				Operations: []string{"hunter2"}, ResourceTypes: []string{"widgets/*"},
+			}}
+			return meta
+		}, "exports.connections", "hunter2"},
+		{"requires operation", func() config.PluginMeta {
+			meta := publishable()
+			meta.Requires = &config.RequiresSpec{Connections: []config.ConnectionRequirement{{
+				Plugin: "acme-gadgets", Operations: []string{"hunter2"}, ResourceTypes: []string{"gadgets/*"},
+			}}}
+			return meta
+		}, "requires.connections", "hunter2"},
+		{"requires owner", func() config.PluginMeta {
+			meta := publishable()
+			meta.Requires = &config.RequiresSpec{Connections: []config.ConnectionRequirement{{
+				Plugin: "acme-widgets", Operations: []string{"get"}, ResourceTypes: []string{"gadgets/*"},
+			}}}
+			return meta
+		}, "requires.connections", "acme-widgets"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			meta := tc.meta()
+			require.Error(t, meta.Validate(), "the case must be one that Validate refuses")
+			err := meta.ValidatePublish()
+			require.EqualError(t, err, "plugin.yaml: declaration refused by Validate (at "+tc.keyAt+")")
+			if tc.secret != "" {
+				require.NotContains(t, err.Error(), tc.secret)
+			}
+		})
+	}
+}
 
-	meta = publishable()
-	meta.Capabilities = []string{"resource", "resource"}
-	err := meta.ValidatePublish()
-	require.EqualError(t, err, `plugin.yaml: duplicate capability "resource"`)
+// A manifest that passes Validate and lacks a key is told its missing keys, and
+// one that fails Validate is not told both: Validate comes first.
+func TestValidatePublishReportsValidateBeforeMissingKeys(t *testing.T) {
+	meta := config.PluginMeta{Capabilities: []string{"resource", "resource"}}
+	require.EqualError(t, meta.ValidatePublish(), "plugin.yaml: declaration refused by Validate (at capabilities)")
 }
