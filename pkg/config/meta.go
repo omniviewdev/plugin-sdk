@@ -229,6 +229,10 @@ func copyYAMLMapping[T any](current *T) *T {
 // UnmarshalYAML checks the shape of data declarations and rejects retired branding.
 // It is strict: a key that is not in the manifest's key table fails with its path
 // and line. Use Validate to check declarations against the plugin ID and capabilities.
+//
+// Load is the only strict entry point for untrusted input: yaml.v3 does not call
+// this method for a root mapping tagged !!null, so a direct yaml.Unmarshal into a
+// PluginMeta can skip the check. Load walks the root node itself and refuses it.
 func (m *PluginMeta) UnmarshalYAML(node *yaml.Node) error {
 	if err := checkManifest(node); err != nil {
 		return err
