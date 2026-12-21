@@ -284,7 +284,15 @@ func (d *adapterDecoder) sourceAcquisition(p *resourcepb.SourceAcquisition) Sour
 	}
 }
 func toSourceOpenRequest(v SourceOpenRequest) *resourcepb.SourceOpenRequest {
-	return &resourcepb.SourceOpenRequest{Version: WireVersion, SessionId: v.SessionID, Generation: v.Generation, Target: toReadTarget(v.Target), Mode: v.Mode, Acquisition: toSourceAcquisition(v.Acquisition), Limits: toSourceLimits(v.Limits), Binding: &resourcepb.RepresentationBinding{Representation: toRepresentation(v.Binding.Representation)}}
+	p := &resourcepb.SourceOpenRequest{
+		Version: WireVersion, SessionId: v.SessionID, Generation: v.Generation, Target: toReadTarget(v.Target),
+		Mode: v.Mode, Acquisition: toSourceAcquisition(v.Acquisition), Limits: toSourceLimits(v.Limits),
+		Binding: &resourcepb.RepresentationBinding{Representation: toRepresentation(v.Binding.Representation)},
+	}
+	if v.Point != nil {
+		p.Point = toResourceAddress(*v.Point)
+	}
+	return p
 }
 func (d *adapterDecoder) sourceOpenRequest(p *resourcepb.SourceOpenRequest) SourceOpenRequest {
 	if p.GetVersion() != WireVersion {
@@ -296,7 +304,15 @@ func (d *adapterDecoder) sourceOpenRequest(p *resourcepb.SourceOpenRequest) Sour
 	} else {
 		binding.Representation = d.representation(p.GetBinding().GetRepresentation())
 	}
-	return SourceOpenRequest{SessionID: p.GetSessionId(), Generation: p.GetGeneration(), Target: d.target(p.GetTarget()), Mode: p.GetMode(), Acquisition: d.sourceAcquisition(p.GetAcquisition()), Limits: d.sourceLimits(p.GetLimits()), Binding: binding}
+	r := SourceOpenRequest{
+		SessionID: p.GetSessionId(), Generation: p.GetGeneration(), Target: d.target(p.GetTarget()), Mode: p.GetMode(),
+		Acquisition: d.sourceAcquisition(p.GetAcquisition()), Limits: d.sourceLimits(p.GetLimits()), Binding: binding,
+	}
+	if p.GetPoint() != nil {
+		point := d.address(p.GetPoint())
+		r.Point = &point
+	}
+	return r
 }
 func toSourceCoverage(v SourceCoverage) *resourcepb.SourceCoverage {
 	return &resourcepb.SourceCoverage{Enumeration: v.Enumeration, Consistency: v.Consistency, Limitations: copyStrings(v.Limitations)}
@@ -368,14 +384,14 @@ func (d *adapterDecoder) sourceChange(p *resourcepb.SourceChange) SourceChange {
 	}
 }
 func toSourceBegin(v SourceBegin) *resourcepb.SourceBegin {
-	return &resourcepb.SourceBegin{Mode: v.Mode}
+	return &resourcepb.SourceBegin{Mode: v.Mode, Point: v.Point}
 }
 func (d *adapterDecoder) sourceBegin(p *resourcepb.SourceBegin) SourceBegin {
 	if p == nil {
 		d.fail("missing source begin")
 		return SourceBegin{}
 	}
-	return SourceBegin{Mode: p.GetMode()}
+	return SourceBegin{Mode: p.GetMode(), Point: p.GetPoint()}
 }
 func toSourceSnapshot(v SourceSnapshot) *resourcepb.SourceSnapshot {
 	p := &resourcepb.SourceSnapshot{Observations: make([]*resourcepb.SourceObservation, len(v.Observations))}

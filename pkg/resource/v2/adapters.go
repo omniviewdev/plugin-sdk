@@ -128,7 +128,7 @@ func toRepresentation(v Representation) *resourcepb.Representation {
 }
 
 func toDimension(v Dimension) *resourcepb.Dimension {
-	return &resourcepb.Dimension{Name: v.Name, AllowEmpty: v.AllowEmpty}
+	return &resourcepb.Dimension{Name: v.Name, AllowEmpty: v.AllowEmpty, SelectsId: v.SelectsID}
 }
 
 func toCapability(v Capability) *resourcepb.Capability {
@@ -445,7 +445,7 @@ func (d *adapterDecoder) dimension(p *resourcepb.Dimension) Dimension {
 		d.fail("missing dimension")
 		return Dimension{}
 	}
-	return Dimension{Name: p.Name, AllowEmpty: p.AllowEmpty}
+	return Dimension{Name: p.GetName(), AllowEmpty: p.GetAllowEmpty(), SelectsID: p.GetSelectsId()}
 }
 
 func (d *adapterDecoder) capability(p *resourcepb.Capability) Capability {

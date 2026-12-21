@@ -201,7 +201,8 @@ func sourceOpenWireSize(r SourceOpenRequest) int {
 	for _, constraint := range r.Target.Scope {
 		selection := 0
 		if constraint.Values != nil {
-			for _, value := range *constraint.Values {
+			// The wire carries each distinct value once, as toScopeConstraint encodes it.
+			for _, value := range canonicalScopeValues(copyStrings(*constraint.Values)) {
 				selection += messageFieldSize(len(value))
 			}
 		}
@@ -216,7 +217,12 @@ func sourceOpenWireSize(r SourceOpenRequest) int {
 	representation := r.Binding.Representation
 	binding := messageFieldSize(stringFieldSize(representation.ID) + stringFieldSize(representation.Revision))
 	limits := 1 + protowire.SizeVarint(uint64(r.Limits.MaxFrameBytes)) + 1 + protowire.SizeVarint(uint64(r.Limits.MaxBatchItems))
-	return 2 + stringFieldSize(r.SessionID) + stringFieldSize(r.Generation) + messageFieldSize(target) + stringFieldSize(r.Mode) + messageFieldSize(acquisition) + messageFieldSize(limits) + messageFieldSize(binding)
+	point := 0
+	if r.Point != nil {
+		point = messageFieldSize(addressWireSize(*r.Point))
+	}
+	return 2 + stringFieldSize(r.SessionID) + stringFieldSize(r.Generation) + messageFieldSize(target) +
+		stringFieldSize(r.Mode) + messageFieldSize(acquisition) + messageFieldSize(limits) + messageFieldSize(binding) + point
 }
 
 // SourceChangesWireSize reports the exact protobuf payload size before encoding.

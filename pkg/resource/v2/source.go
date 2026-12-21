@@ -89,6 +89,10 @@ func CompactSourceRecord(record Record) SourceRecord {
 	}
 }
 
+// SourceOpenRequest opens a source session. Point, when set, opens a point read:
+// the one record at that address, which Target's scope must name (see
+// PointReadAddress and ScopeForPointRead). The plugin confirms it in the begin
+// frame, and a session whose begin does not confirm it fails before any record.
 type SourceOpenRequest struct {
 	SessionID   string                `json:"sessionId"`
 	Generation  string                `json:"generation"`
@@ -97,6 +101,7 @@ type SourceOpenRequest struct {
 	Acquisition SourceAcquisition     `json:"acquisition"`
 	Limits      SourceLimits          `json:"limits"`
 	Binding     RepresentationBinding `json:"binding"`
+	Point       *ResourceAddress      `json:"point,omitempty"`
 }
 
 type SourceCoverage struct {
@@ -122,8 +127,12 @@ type SourceChange struct {
 	SourceRevision *string            `json:"sourceRevision,omitempty"`
 }
 
+// SourceBegin opens the frames of a session. Point confirms that the plugin
+// serves the request's Point as a point read; it is set exactly when the request
+// has one.
 type SourceBegin struct {
-	Mode string `json:"mode"`
+	Mode  string `json:"mode"`
+	Point bool   `json:"point,omitempty"`
 }
 type SourceSnapshot struct {
 	Observations []SourceObservation `json:"observations"`
@@ -184,8 +193,15 @@ type SourceStream interface {
 
 // SourceRequest is passed to Registration.Source. Limits are the session
 // limits; one Changes call must stay within Limits.MaxBatchItems.
+//
+// Point is set when Target names one record by its ID (see PointReadAddress) and
+// is that record's address. A Source that can watch one record, as a watch with a
+// field selector can, watches only it. One that cannot may list-watch the
+// collection that Target's other dimensions select: the SDK drops every other
+// record before it reaches the host.
 type SourceRequest struct {
 	Target         ReadTarget
 	Representation Representation
 	Limits         SourceLimits
+	Point          *ResourceAddress
 }

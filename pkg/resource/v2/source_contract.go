@@ -19,9 +19,17 @@ func SourceOperationalContractEqual(previous, current ResourceType, request Sour
 		!sourceDeclaresBinding(current, request.Binding.Representation) {
 		return false
 	}
+	// A point read reads by ID, whether or not it follows, and never lists.
+	if request.Point != nil && (!sourceDeclaresOperation(previous, OperationGet, request.Target.Scope) ||
+		!sourceDeclaresOperation(current, OperationGet, request.Target.Scope)) {
+		return false
+	}
 	if request.Mode == SourceModeSnapshotAndUpdates {
 		before := SourceGuaranteeForTarget(previous, request.Target)
 		return before != "" && before == SourceGuaranteeForTarget(current, request.Target)
+	}
+	if request.Point != nil {
+		return true
 	}
 	operation := OperationEnumerate
 	if request.Acquisition.Kind == SourceAcquisitionNativeQuery {

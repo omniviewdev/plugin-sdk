@@ -51,14 +51,18 @@ func (c *Controller[T]) OpenSource(ctx context.Context, request SourceOpenReques
 		return err
 	}
 	defer done()
-	operation := OperationEnumerate
-	if request.Mode == SourceModeSnapshotAndUpdates {
-		operation = OperationSourceUpdates
-	} else if request.Acquisition.Kind == SourceAcquisitionNativeQuery {
-		operation = OperationNativeQuery
-	}
+	operation := sourceOperation(request)
 	target := request.Target
-	registration, descriptor, err := c.resolve(ctx, target.Route, target.Provider, target.Type, target.Representation, target.Scope, nil, operation)
+	var address *ResourceAddress
+	if operation == OperationGet {
+		address = request.Point
+	}
+	registration, descriptor, err := c.resolve(
+		ctx, target.Route, target.Provider, target.Type, target.Representation, target.Scope, address, operation,
+	)
+	if operation == OperationGet && ErrorCode(err) == errorCodeUnsupported {
+		return pointReadUnsupported()
+	}
 	if err != nil {
 		return err
 	}
@@ -74,9 +78,19 @@ func (c *Controller[T]) OpenSource(ctx context.Context, request SourceOpenReques
 		sourceResetRequired(ctx, "binding_changed")
 		return NewError("RESET_REQUIRED", "Source binding changed.")
 	}
+	point, getter := request.Point, registration
+	if point != nil {
+		if getter, err = c.pointGetter(ctx, request, descriptor, registration, operation); err != nil {
+			return err
+		}
+	}
 	sourceCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	fenced := &controllerSourceEmitter[T]{controller: c, route: target.Route, descriptor: descriptor, request: request, target: target, binding: request.Binding.Representation, emitter: emitter, cancel: cancel, streamCtx: streamCtx, leaseCtx: ctx, updates: operation == OperationSourceUpdates, nextCatalogCheck: time.Now().Add(time.Second)}
+	fenced := &controllerSourceEmitter[T]{
+		controller: c, route: target.Route, descriptor: descriptor, request: request, target: target,
+		binding: request.Binding.Representation, emitter: emitter, cancel: cancel, streamCtx: streamCtx, leaseCtx: ctx,
+		updates: operation == OperationSourceUpdates, point: point, nextCatalogCheck: time.Now().Add(time.Second),
+	}
 	if operation == OperationSourceUpdates {
 		var representation Representation
 		for _, candidate := range descriptor.Representations {
@@ -85,8 +99,14 @@ func (c *Controller[T]) OpenSource(ctx context.Context, request SourceOpenReques
 				break
 			}
 		}
+		sourceRequest := SourceRequest{Target: target, Representation: representation, Limits: request.Limits}
+		if point != nil {
+			watched := *point
+			watched.Scope = slices.Clone(point.Scope)
+			sourceRequest.Point = &watched
+		}
 		endOpen(nil)
-		err = registration.Source(sourceCtx, client, SourceRequest{Target: target, Representation: representation, Limits: request.Limits}, fenced)
+		err = registration.Source(sourceCtx, client, sourceRequest, fenced)
 		if fenced.reset.Load() {
 			return nil
 		}
@@ -102,6 +122,11 @@ func (c *Controller[T]) OpenSource(ctx context.Context, request SourceOpenReques
 			}
 			return nil
 		}
+		return err
+	}
+	if point != nil {
+		snapshotItems, err = fenced.readPoint(ctx, client, getter, *point)
+		pages = 1
 		return err
 	}
 	size := request.Limits.MaxBatchItems
@@ -190,6 +215,45 @@ func (c *Controller[T]) OpenSource(ctx context.Context, request SourceOpenReques
 	return fenced.EndSnapshot(ctx, coverage, ContinuityNotApplicable)
 }
 
+// sourceOperation is the operation a source open acquires with: a point
+// snapshot reads by ID and never lists.
+func sourceOperation(request SourceOpenRequest) Operation {
+	switch {
+	case request.Mode == SourceModeSnapshotAndUpdates:
+		return OperationSourceUpdates
+	case request.Acquisition.Kind == SourceAcquisitionNativeQuery:
+		return OperationNativeQuery
+	case request.Point != nil:
+		return OperationGet
+	default:
+		return OperationEnumerate
+	}
+}
+
+// pointGetter checks that a point read's scope names exactly its point and
+// returns the registration that reads it by ID, admitted for the point's own
+// scope. A point read is never listed: a type that cannot read one record by its
+// ID refuses it.
+func (c *Controller[T]) pointGetter(
+	ctx context.Context, request SourceOpenRequest, descriptor ResourceType,
+	admitted *Registration[T], operation Operation,
+) (*Registration[T], error) {
+	if err := checkPointRead(request, descriptor); err != nil {
+		return nil, err
+	}
+	if operation == OperationGet {
+		return admitted, nil
+	}
+	target := request.Target
+	getter, _, err := c.resolve(
+		ctx, target.Route, target.Provider, target.Type, target.Representation, target.Scope, request.Point, OperationGet,
+	)
+	if ErrorCode(err) == errorCodeUnsupported {
+		return nil, pointReadUnsupported()
+	}
+	return getter, err
+}
+
 type controllerSourceEmitter[T any] struct {
 	controller       *Controller[T]
 	route            AccessRoute
@@ -206,6 +270,8 @@ type controllerSourceEmitter[T any] struct {
 	mu               sync.Mutex
 	nextCatalogCheck time.Time
 	derivedDropped   atomic.Bool
+	// point is the one record a point read delivers; nil for a collection.
+	point *ResourceAddress
 }
 
 // admitDerived reports whether derived fits the admitted type's declared facts,
@@ -390,9 +456,60 @@ func (e *controllerSourceEmitter[T]) fence(ctx context.Context) error {
 	e.nextCatalogCheck = time.Now().Add(time.Second)
 	return e.checkCatalog(ctx)
 }
+
+// readPoint answers a point read that does not follow with one Get: the record,
+// or, when the provider answers a typed NOT_FOUND, an exhausted snapshot with
+// nothing in it, which is how a source says the record is not there. Any other
+// failure fails the source. It returns the number of records delivered.
+func (e *controllerSourceEmitter[T]) readPoint(
+	ctx context.Context, client *T, getter *Registration[T], point ResourceAddress,
+) (int, error) {
+	reference := ResourceReference{Address: point}
+	request := GetRequest{Route: e.target.Route, Reference: reference, Representation: e.target.Representation}
+	record, err := getter.Get(ctx, client, request)
+	err = e.controller.classify(getter, err)
+	missing := ErrorCode(err) == "NOT_FOUND"
+	if err != nil && !missing {
+		return 0, err
+	}
+	if err = e.checkCatalog(ctx); err != nil {
+		if e.reset.Load() {
+			return 0, nil
+		}
+		return 0, err
+	}
+	coverage := SourceCoverage{
+		Enumeration: EnumerationExhausted, Consistency: ConsistencyPointInTime, Limitations: []string{},
+	}
+	if missing {
+		return 0, e.EndSnapshot(ctx, coverage, ContinuityNotApplicable)
+	}
+	record, err = admitRecordResult(ctx, "get", e.descriptor, record, func(r Record) error {
+		return checkRecord(r, e.descriptor, point.Provider, point.Authority, request.Representation, &reference, nil)
+	})
+	if err != nil {
+		return 0, err
+	}
+	if record.Representation != e.binding {
+		sourceResetRequired(ctx, "record_representation_changed")
+		return 0, NewError("RESET_REQUIRED", "Source binding changed.")
+	}
+	observation := SourceObservation{Record: CompactSourceRecord(record), Derived: record.Derived}
+	if err = e.Snapshot(ctx, []SourceObservation{observation}); err != nil {
+		return 0, err
+	}
+	return 1, e.EndSnapshot(ctx, coverage, ContinuityNotApplicable)
+}
+
 func (e *controllerSourceEmitter[T]) Snapshot(ctx context.Context, observations []SourceObservation) error {
 	if err := e.fence(ctx); err != nil {
 		return err
+	}
+	if e.point != nil {
+		// Other records never reach the host, nor are they checked: a Source that
+		// list-watches the collection that holds the record is not at fault. A batch
+		// left empty still goes on, so the transport opens the session with its begin.
+		observations = PointObservations(*e.point, observations)
 	}
 	expected := e.binding
 	admitted, copied := observations, false
@@ -423,6 +540,11 @@ func (e *controllerSourceEmitter[T]) EndSnapshot(ctx context.Context, coverage S
 func (e *controllerSourceEmitter[T]) Changes(ctx context.Context, changes []SourceChange, coverage *SourceCoverage) error {
 	if err := e.fence(ctx); err != nil {
 		return err
+	}
+	if e.point != nil {
+		if changes = PointChanges(*e.point, changes); len(changes) == 0 && coverage == nil {
+			return nil
+		}
 	}
 	expected := e.binding
 	admitted, copied := changes, false
