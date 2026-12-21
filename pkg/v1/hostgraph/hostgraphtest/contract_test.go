@@ -30,6 +30,237 @@ func widgetTarget(host *hostgraphtest.Host) hostgraph.Target {
 	return hostgraph.Target{Connection: prod, Reference: &reference}
 }
 
+func TestFindCursorBindsTheHolderInstantAndFilters(t *testing.T) {
+	host := standardHost(t)
+	ctx := t.Context()
+	graph := host.Client()
+	r := hostgraph.FindRequest{Target: hostgraph.Target{Connection: prod}, Type: "widgets", Limit: 1, At: host.Now()}
+	first, err := graph.Find(ctx, r)
+	require.NoError(t, err)
+	require.NotEmpty(t, first.Next)
+	r.Cursor = first.Next
+	second, err := graph.Find(ctx, r)
+	require.NoError(t, err)
+	require.Equal(t, "w2", second.Matches[0].Resource.Reference.Address.ID)
+	_, err = standardHost(t).Client().Find(ctx, r)
+	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
+	for _, change := range []func(*hostgraph.FindRequest){
+		func(q *hostgraph.FindRequest) { q.At = q.At.Add(time.Microsecond) },
+		func(q *hostgraph.FindRequest) { q.Limit++ },
+		func(q *hostgraph.FindRequest) { q.IncludeRemoved = true },
+		func(q *hostgraph.FindRequest) { q.Prefix = "w" },
+		func(q *hostgraph.FindRequest) { q.Labels = map[string]string{"app": "alpha"} },
+		func(q *hostgraph.FindRequest) { q.Attributes = []string{"size"} },
+		func(q *hostgraph.FindRequest) { q.Target.Connection = "another" },
+		func(q *hostgraph.FindRequest) { q.Cursor = "c1" },
+	} {
+		other := r
+		change(&other)
+		_, err = graph.Find(ctx, other)
+		require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err), "%+v", other)
+	}
+}
+
+func TestHistoryBindsTheResourceNotTheHandleOrPageSize(t *testing.T) {
+	host := standardHost(t)
+	ctx := t.Context()
+	graph := host.Client()
+	root, err := graph.Neighbourhood(ctx, hostgraph.NeighbourhoodRequest{Target: widgetTarget(host)})
+	require.NoError(t, err)
+	resource := root.Nodes[0].Resource
+	r := hostgraph.HistoryRequest{Target: hostgraph.Target{Handle: resource.Handle}, Limit: 1}
+	first, err := graph.History(ctx, r)
+	require.NoError(t, err)
+	require.NotEmpty(t, first.Next)
+	r.Cursor, r.Limit, r.Target = first.Next, 2, resource.Target()
+	second, err := graph.History(ctx, r)
+	require.NoError(t, err)
+	require.Equal(t, hostgraphtest.InstantOf(0), second.Versions[0].From)
+	for _, change := range []func(*hostgraph.HistoryRequest){
+		func(q *hostgraph.HistoryRequest) { q.Target = widgetTarget(host) }, // drops the incarnation
+		func(q *hostgraph.HistoryRequest) { q.Attributes = []string{"status"} },
+		func(q *hostgraph.HistoryRequest) { q.To = host.Now() },
+	} {
+		other := r
+		change(&other)
+		_, err = graph.History(ctx, other)
+		require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
+	}
+}
+
+func TestChangeAndRunCursorsOnlyContinueTheSameWindow(t *testing.T) {
+	host := standardHost(t)
+	ctx := t.Context()
+	graph := host.Client()
+	q := hostgraph.ChangesRequest{Limit: 1, Runs: true}
+	first, err := graph.Changes(ctx, q)
+	require.NoError(t, err)
+	require.NotEmpty(t, first.Next)
+	q.Cursor = first.Next
+	for _, change := range []func(*hostgraph.ChangesRequest){
+		func(r *hostgraph.ChangesRequest) { r.Runs = false },
+		func(r *hostgraph.ChangesRequest) { r.Limit++ },
+		func(r *hostgraph.ChangesRequest) { r.To = host.Now() },
+		func(r *hostgraph.ChangesRequest) { r.Connections = []hostgraph.WatchConnection{{Connection: prod}} },
+	} {
+		other := q
+		change(&other)
+		_, err = graph.Changes(ctx, other)
+		require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
+	}
+	r := hostgraph.ActionRunsRequest{Target: hostgraph.Target{Connection: prod}, Limit: 1}
+	runs, err := graph.ActionRuns(ctx, r)
+	require.NoError(t, err)
+	require.NotEmpty(t, runs.Next)
+	r.Cursor = runs.Next
+	continued, err := graph.ActionRuns(ctx, r)
+	require.NoError(t, err)
+	require.Equal(t, "undo", continued.Runs[0].ActionID)
+	for _, change := range []func(*hostgraph.ActionRunsRequest){
+		func(a *hostgraph.ActionRunsRequest) { a.Cursor = q.Cursor },
+		func(a *hostgraph.ActionRunsRequest) { a.Limit++ },
+		func(a *hostgraph.ActionRunsRequest) { a.From = hostgraphtest.Epoch() },
+		func(a *hostgraph.ActionRunsRequest) { a.Units = []hostgraph.Unit{{Type: "gadgets"}} },
+	} {
+		other := r
+		change(&other)
+		_, err = graph.ActionRuns(ctx, other)
+		require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
+	}
+}
+
+func TestFutureResetAndWatchResumeRemainBoundToTheWatch(t *testing.T) {
+	host := standardHost(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	r := hostgraph.WatchRequest{Root: &hostgraph.WatchRoot{Target: widgetTarget(host), Down: 1}}
+	stream, err := host.Client().Watch(ctx, r)
+	require.NoError(t, err)
+	defer stream.Close()
+	host.Reset("links")
+	reset, err := stream.Recv()
+	require.NoError(t, err)
+	require.NotNil(t, reset.Reset)
+	require.Empty(t, reset.Reset.Cause)
+	require.NotEmpty(t, reset.Cursor)
+	require.Equal(t, prod, reset.Reset.Connections[0].Connection)
+	host.Reset(hostgraph.ResetReach)
+	next, err := stream.Recv()
+	require.NoError(t, err)
+	require.Equal(t, hostgraph.ResetReach, next.Reset.Cause)
+	require.NoError(t, stream.Close())
+	r.Cursor = reset.Cursor
+	continued, err := host.Client().Watch(ctx, r)
+	require.NoError(t, err)
+	require.NoError(t, continued.Close())
+	_, err = standardHost(t).Client().Watch(ctx, r)
+	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
+	r.Root.Down++
+	_, err = host.Client().Watch(ctx, r)
+	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
+	r.Root = nil
+	_, err = host.Client().Watch(ctx, r)
+	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
+}
+
+func TestWatchCursorsCannotChangePopulationOrScope(t *testing.T) {
+	host := standardHost(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	wanted := hostgraph.WatchConnection{Connection: prod, Types: []string{"widgets"}}
+	r := hostgraph.WatchRequest{Connections: []hostgraph.WatchConnection{wanted}}
+	stream, err := host.Client().Watch(ctx, r)
+	require.NoError(t, err)
+	defer stream.Close()
+	host.Put(hostgraphtest.Resource{Ref: hostgraphtest.Ref{Connection: prod, Type: "widgets", Name: "w3"}})
+	host.Commit()
+	delta, err := stream.Recv()
+	require.NoError(t, err)
+	require.NotEmpty(t, delta.Cursor)
+	r.Cursor = delta.Cursor
+	r.Connections[0].Types = []string{"gadgets"}
+	_, err = host.Client().Watch(ctx, r)
+	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
+	r.Connections[0] = wanted
+	r.Connections[0].Scope = resourcev2.QueryScope{{Dimension: "ns", Match: resourcev2.ScopeAny}}
+	_, err = host.Client().Watch(ctx, r)
+	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
+}
+
+func TestHandlesAndStoredEdgesCannotCrossConnections(t *testing.T) {
+	host := standardHost(t)
+	ctx := t.Context()
+	widget := hostgraphtest.Standard().Steps[0].Put[0].Ref
+	other := widget
+	other.Connection = "staging"
+	host.Put(hostgraphtest.Resource{Ref: other})
+	host.Commit()
+	err := host.Link(hostgraphtest.Link{From: widget, To: other, Relationship: "leak"})
+	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
+	host.Commit()
+	around, err := host.Client().Neighbourhood(ctx, hostgraph.NeighbourhoodRequest{
+		Target: widgetTarget(host), Down: 1, Relationships: []string{"leak"},
+	})
+	require.NoError(t, err)
+	require.Empty(t, around.Edges)
+	found, err := host.Client().Find(ctx, hostgraph.FindRequest{
+		Target: hostgraph.Target{Connection: other.Connection}, Type: other.Type,
+	})
+	require.NoError(t, err)
+	from := hostgraph.Target{Handle: around.Nodes[0].Resource.Handle}
+	to := hostgraph.Target{Handle: found.Matches[0].Resource.Handle}
+	_, err = host.Client().Path(ctx, hostgraph.PathRequest{From: from, To: to, Direction: hostgraph.PathDown})
+	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
+	_, err = host.Client().Explain(ctx, hostgraph.ExplainRequest{From: from, To: to})
+	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
+	_, err = host.Client().Explain(ctx, hostgraph.ExplainRequest{From: widgetTarget(host), To: to})
+	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
+}
+
+func TestNoRecordedReachIsNotASettledEmptyPage(t *testing.T) {
+	host := hostgraphtest.New(t, hostgraphtest.Plugin)
+	ctx := t.Context()
+	graph := host.Client()
+	_, err := graph.Info(ctx, hostgraph.InfoRequest{})
+	require.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err))
+	host.Load(hostgraphtest.Standard())
+	host.SetRecorded(prod, "", false)
+	_, err = graph.Info(ctx, hostgraph.InfoRequest{})
+	require.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err))
+	target := hostgraph.Target{Connection: prod}
+	root := widgetTarget(host)
+	check := func(code string, err error) {
+		t.Helper()
+		require.Equal(t, code, resourcev2.ErrorCode(err))
+	}
+	_, err = graph.Find(ctx, hostgraph.FindRequest{Target: target, Type: "widgets"})
+	check("UNAVAILABLE", err)
+	_, err = graph.History(ctx, hostgraph.HistoryRequest{Target: root})
+	check("UNAVAILABLE", err)
+	_, err = graph.Neighbourhood(ctx, hostgraph.NeighbourhoodRequest{Target: root})
+	check("UNAVAILABLE", err)
+	_, err = graph.Diff(ctx, hostgraph.DiffRequest{Target: root, From: hostgraphtest.Epoch()})
+	check("UNAVAILABLE", err)
+	_, err = graph.Coverage(ctx, hostgraph.CoverageRequest{Target: target})
+	check("UNAVAILABLE", err)
+	_, err = graph.Catalog(ctx, hostgraph.CatalogRequest{Target: target})
+	check("UNAVAILABLE", err)
+	_, err = graph.ActionRuns(ctx, hostgraph.ActionRunsRequest{Target: target})
+	check("UNAVAILABLE", err)
+	_, err = graph.Changes(ctx, hostgraph.ChangesRequest{Target: root})
+	check("UNAVAILABLE", err)
+	q := hostgraph.ChangesRequest{Connections: []hostgraph.WatchConnection{{Connection: prod}}}
+	_, err = graph.Changes(ctx, q)
+	check("UNAVAILABLE", err)
+	host.Put(hostgraphtest.Resource{Ref: hostgraphtest.Ref{Connection: "other", Type: "widgets", Name: "w2"}})
+	host.Commit()
+	q.Connections = append(q.Connections, hostgraph.WatchConnection{Connection: "other"})
+	page, err := graph.Changes(ctx, q)
+	require.NoError(t, err)
+	require.Len(t, page.Nodes, 1)
+	require.Equal(t, "other", page.Nodes[0].Resource.Connection)
+}
+
 func TestCountsNeedWholePopulationAuthority(t *testing.T) {
 	host := standardHost(t)
 	graph := host.Client()
@@ -227,7 +458,7 @@ func TestAHiddenEndpointNeverOccupiesAPageOrReachesAStream(t *testing.T) {
 	defer watch.Close()
 	host.Put(hostgraphtest.Resource{Ref: hidden, Incarnation: "v2"})
 	host.Put(hostgraphtest.Resource{Ref: visible, Incarnation: "v1"})
-	host.Link(hostgraphtest.Link{From: visible, To: hidden, Relationship: "owns"})
+	require.NoError(t, host.Link(hostgraphtest.Link{From: visible, To: hidden, Relationship: "owns"}))
 	host.Commit()
 	delta, err := watch.Recv()
 	require.NoError(t, err)

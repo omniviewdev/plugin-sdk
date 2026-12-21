@@ -336,7 +336,7 @@ type Skipped struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	Plugin     string                 `protobuf:"bytes,1,opt,name=plugin,proto3" json:"plugin,omitempty"`
 	Connection string                 `protobuf:"bytes,2,opt,name=connection,proto3" json:"connection,omitempty"`
-	// reason is closed: notConnected, notObserved, neverRecorded, notPermitted or capped.
+	// Known reasons: notConnected, notObserved, neverRecorded, notPermitted or capped.
 	Reason        string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -397,7 +397,7 @@ type Unread struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	Connection string                 `protobuf:"bytes,1,opt,name=connection,proto3" json:"connection,omitempty"`
 	Type       string                 `protobuf:"bytes,2,opt,name=type,proto3" json:"type,omitempty"`
-	// reason is closed: pending or refused.
+	// Known reasons: pending or refused.
 	Reason        string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -457,7 +457,7 @@ func (x *Unread) GetReason() string {
 type Truncation struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	Truncated bool                   `protobuf:"varint,1,opt,name=truncated,proto3" json:"truncated,omitempty"`
-	// causes are closed: depth, nodes, edges, fanOut, rows or scan.
+	// Known causes: depth, nodes, edges, fanOut, rows or scan.
 	Causes        []string `protobuf:"bytes,2,rep,name=causes,proto3" json:"causes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -827,7 +827,7 @@ func (x *InfoRequest) GetConnection() string {
 type InfoResponse struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	Available bool                   `protobuf:"varint,1,opt,name=available,proto3" json:"available,omitempty"`
-	// reason is closed and set only when available is false: off, file or notInBuild.
+	// Set only when available is false. Known reasons: off, file or notInBuild.
 	Reason       string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
 	Version      string                 `protobuf:"bytes,3,opt,name=version,proto3" json:"version,omitempty"`
 	HistoryStart *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=history_start,json=historyStart,proto3" json:"history_start,omitempty"`
@@ -914,7 +914,7 @@ type Node struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Resource *Resource              `protobuf:"bytes,1,opt,name=resource,proto3" json:"resource,omitempty"`
 	Depth    int64                  `protobuf:"varint,2,opt,name=depth,proto3" json:"depth,omitempty"`
-	// state is closed: live, historical or removed.
+	// Known states: live, historical or removed.
 	State      string `protobuf:"bytes,3,opt,name=state,proto3" json:"state,omitempty"`
 	Unresolved bool   `protobuf:"varint,4,opt,name=unresolved,proto3" json:"unresolved,omitempty"`
 	// attributes is a JSON object, or empty when the request named no fact.
@@ -995,9 +995,9 @@ type Edge struct {
 	Target int64  `protobuf:"varint,2,opt,name=target,proto3" json:"target,omitempty"`
 	Type   string `protobuf:"bytes,3,opt,name=type,proto3" json:"type,omitempty"`
 	Label  string `protobuf:"bytes,4,opt,name=label,proto3" json:"label,omitempty"`
-	// sense is closed: forward, inverse or symmetric.
+	// Known senses: forward, inverse or symmetric.
 	Sense string `protobuf:"bytes,5,opt,name=sense,proto3" json:"sense,omitempty"`
-	// origin is closed: stored or live.
+	// Known origins: stored or live.
 	Origin        string                 `protobuf:"bytes,6,opt,name=origin,proto3" json:"origin,omitempty"`
 	From          *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=from,proto3" json:"from,omitempty"`
 	To            *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=to,proto3" json:"to,omitempty"`
@@ -1095,7 +1095,7 @@ type RelationshipCount struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
 	Relationship string                 `protobuf:"bytes,1,opt,name=relationship,proto3" json:"relationship,omitempty"`
 	Sense        string                 `protobuf:"bytes,2,opt,name=sense,proto3" json:"sense,omitempty"`
-	// direction is closed: down or up.
+	// Known directions: down or up.
 	Direction     string `protobuf:"bytes,3,opt,name=direction,proto3" json:"direction,omitempty"`
 	Type          string `protobuf:"bytes,4,opt,name=type,proto3" json:"type,omitempty"`
 	Count         *Count `protobuf:"bytes,5,opt,name=count,proto3" json:"count,omitempty"`
@@ -1226,7 +1226,7 @@ type Counts struct {
 	Total          *Count                 `protobuf:"bytes,1,opt,name=total,proto3" json:"total,omitempty"`
 	ByRelationship []*RelationshipCount   `protobuf:"bytes,2,rep,name=by_relationship,json=byRelationship,proto3" json:"by_relationship,omitempty"`
 	ByAttribute    []*AttributeCount      `protobuf:"bytes,3,rep,name=by_attribute,json=byAttribute,proto3" json:"by_attribute,omitempty"`
-	// reason is closed and set when there is no count: pending, refused, neverRecorded or notCounted.
+	// Set when there is no count. Known reasons: pending, refused, neverRecorded or notCounted.
 	Reason        string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1568,7 +1568,7 @@ type Version struct {
 	Labels         map[string]string      `protobuf:"bytes,6,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	WithheldLabels []string               `protobuf:"bytes,7,rep,name=withheld_labels,json=withheldLabels,proto3" json:"withheld_labels,omitempty"`
 	Attributes     string                 `protobuf:"bytes,8,opt,name=attributes,proto3" json:"attributes,omitempty"`
-	// end_reason is closed and empty while the version is current: changed, removed, recreated or absent.
+	// Empty while the version is current. Known reasons: changed, removed, recreated or absent.
 	EndReason      string                 `protobuf:"bytes,9,opt,name=end_reason,json=endReason,proto3" json:"end_reason,omitempty"`
 	SourceRevision string                 `protobuf:"bytes,10,opt,name=source_revision,json=sourceRevision,proto3" json:"source_revision,omitempty"`
 	EventTime      *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=event_time,json=eventTime,proto3" json:"event_time,omitempty"`
@@ -1940,7 +1940,7 @@ func (x *ChangesRequest) GetCursor() string {
 
 type NodeChange struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// kind is closed: added, removed or modified.
+	// Known kinds: added, removed or modified.
 	Kind          string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
 	At            *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=at,proto3" json:"at,omitempty"`
 	AtGap         *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=at_gap,json=atGap,proto3" json:"at_gap,omitempty"`
@@ -3210,7 +3210,7 @@ type ExplainResponse struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Page    *Page                  `protobuf:"bytes,1,opt,name=page,proto3" json:"page,omitempty"`
 	Related bool                   `protobuf:"varint,2,opt,name=related,proto3" json:"related,omitempty"`
-	// reason is closed and set when the two are not related: outOfReach, notRecorded or unrelated.
+	// Set when the two are not related. Known reasons: outOfReach, notRecorded or unrelated.
 	Reason        string  `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
 	Nodes         []*Node `protobuf:"bytes,4,rep,name=nodes,proto3" json:"nodes,omitempty"`
 	Edges         []*Edge `protobuf:"bytes,5,rep,name=edges,proto3" json:"edges,omitempty"`
@@ -4248,7 +4248,7 @@ func (x *WatchedConnection) GetConnection() string {
 
 type Resync struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// cause is closed: reach, expired, cleared, rules, overflow or unavailable.
+	// Known causes: reach, expired, cleared, rules, overflow or unavailable.
 	Cause         string               `protobuf:"bytes,1,opt,name=cause,proto3" json:"cause,omitempty"`
 	Connections   []*WatchedConnection `protobuf:"bytes,2,rep,name=connections,proto3" json:"connections,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -4502,7 +4502,7 @@ const file_proto_v1_hostgraph_host_graph_proto_rawDesc = "" +
 	"unresolved\x12\x1e\n" +
 	"\n" +
 	"attributes\x18\x05 \x01(\tR\n" +
-	"attributes\"\xfc\x01\n" +
+	"attributes\"\xea\x01\n" +
 	"\x04Edge\x12\x16\n" +
 	"\x06source\x18\x01 \x01(\x03R\x06source\x12\x16\n" +
 	"\x06target\x18\x02 \x01(\x03R\x06target\x12\x12\n" +
@@ -4511,8 +4511,7 @@ const file_proto_v1_hostgraph_host_graph_proto_rawDesc = "" +
 	"\x05sense\x18\x05 \x01(\tR\x05sense\x12\x16\n" +
 	"\x06origin\x18\x06 \x01(\tR\x06origin\x12.\n" +
 	"\x04from\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\x04from\x12*\n" +
-	"\x02to\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\x02toJ\x04\b\a\x10\bR\n" +
-	"attributes\"\xb3\x01\n" +
+	"\x02to\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\x02to\"\xb3\x01\n" +
 	"\x11RelationshipCount\x12\"\n" +
 	"\frelationship\x18\x01 \x01(\tR\frelationship\x12\x14\n" +
 	"\x05sense\x18\x02 \x01(\tR\x05sense\x12\x1c\n" +

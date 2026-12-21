@@ -30,7 +30,6 @@ import (
 	"net"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -144,6 +143,7 @@ type Host struct {
 	now         time.Time
 	seq         int
 	handles     map[hostgraph.Handle]object
+	cursors     map[string]position
 	runKey      [sha256.Size]byte
 	certified   bool
 	unrecorded  map[population]bool
@@ -175,7 +175,7 @@ func New(t testing.TB, plugin string, options ...Option) *Host {
 	host := &Host{
 		plugin: plugin, now: Epoch(), connections: make(map[string]struct{}), records: make(map[string]*record),
 		handles: make(map[hostgraph.Handle]object), watches: make(map[*watchStream]struct{}),
-		unrecorded: make(map[population]bool),
+		unrecorded: make(map[population]bool), cursors: make(map[string]position),
 	}
 	_, _ = rand.Read(host.runKey[:])
 	for _, option := range options {
@@ -251,7 +251,8 @@ func (r Ref) key() string {
 }
 
 // SetRecorded controls recording of a type on a connection. An empty type controls the entire connection.
-// The connection is still connected: watches can be accepted without ever hearing from it.
+// The connection is still connected: watches can be accepted without ever hearing from it. The double has
+// no live backend, so reads of a connection with recording off return UNAVAILABLE, except for Info.
 func (h *Host) SetRecorded(connection, typeName string, recorded bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -295,8 +296,12 @@ func (h *Host) Remove(ref Ref) {
 	h.stage(func(h *Host, at time.Time) { h.remove(ref, hostgraph.EndRemoved, at) })
 }
 
-// Link stages a relationship between two resources.
-func (h *Host) Link(link Link) {
+// Link stages a relationship between two resources. Plugin reads cannot follow cross-connection edges:
+// Link refuses one with INVALID_REQUEST and stages nothing.
+func (h *Host) Link(link Link) error {
+	if link.From.Connection != link.To.Connection {
+		return differentConnections()
+	}
 	h.stage(func(h *Host, at time.Time) {
 		if !h.recorded(link.From) || !h.recorded(link.To) {
 			return
@@ -311,6 +316,7 @@ func (h *Host) Link(link Link) {
 		h.edges = append(h.edges, added)
 		h.record(change{at: at, edge: added, kind: hostgraph.ChangeAdded})
 	})
+	return nil
 }
 
 // Unlink stages the end of the relationships of a type between two resources.
@@ -502,7 +508,7 @@ func (h *Host) Reset(cause hostgraph.ResetCause) {
 		connections := h.watched(watch)
 		if len(connections) != 0 {
 			watch.push(hostgraph.Delta{
-				Cursor: strconv.Itoa(h.seq), Settled: h.now,
+				Cursor: h.issue(watch.position, h.seq), Settled: h.now,
 				Reset: &hostgraph.Reset{Cause: cause, Connections: connections},
 			})
 		}
@@ -549,11 +555,16 @@ func (h *Host) resourceAt(ref Ref, at time.Time) hostgraph.Resource {
 	return h.resourceOf(h.objectAt(ref, at))
 }
 
-func (h *Host) resourceOf(id object) hostgraph.Resource {
+func (h *Host) referenceOf(id object) resourcev2.ResourceReference {
 	reference := h.Reference(id.ref)
 	if id.incarnation != "" {
 		reference.Incarnation = &id.incarnation
 	}
+	return reference
+}
+
+func (h *Host) resourceOf(id object) hostgraph.Resource {
+	reference := h.referenceOf(id)
 	key, err := resourcev2.AddressKey(reference.Address)
 	if err != nil {
 		panic("hostgraphtest: " + err.Error())
@@ -594,6 +605,38 @@ func (h *Host) connection(plugin, connection string) error {
 	return nil
 }
 
+func differentConnections() error {
+	return invalidRequest("The two resources are read through one connection.")
+}
+
+func noRecording() error {
+	return resourcev2.NewError("UNAVAILABLE", "No history is recorded for this request.")
+}
+
+// An empty connection asks about the union of the plugin's connections.
+func (h *Host) readsAny(connection string) bool {
+	for _, held := range h.records {
+		if (connection == "" || held.ref.Connection == connection) && h.recorded(held.ref) {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *Host) historyOf(target hostgraph.Target) error {
+	if err := h.connection(target.PluginID, target.Connection); err != nil {
+		return err
+	}
+	return h.requireRecording(target.Connection)
+}
+
+func (h *Host) requireRecording(connection string) error {
+	if !h.readsAny(connection) {
+		return noRecording()
+	}
+	return nil
+}
+
 // resolve retains the incarnation the caller named. Run history uses it even after the object was replaced.
 func (h *Host) resolve(target hostgraph.Target) (object, error) {
 	if target.Handle != "" {
@@ -628,12 +671,26 @@ func (h *Host) stale(id object, at time.Time) bool {
 	return recorded != "" && recorded != id.incarnation
 }
 
-func (h *Host) target(target hostgraph.Target, at time.Time) (Ref, error) {
+func (h *Host) recordedObject(target hostgraph.Target) (object, error) {
 	id, err := h.resolve(target)
+	if err != nil {
+		return object{}, err
+	}
+	if err = h.requireRecording(id.ref.Connection); err != nil {
+		return object{}, err
+	}
+	if !h.recorded(id.ref) {
+		return object{}, notFound()
+	}
+	return id, nil
+}
+
+func (h *Host) target(target hostgraph.Target, at time.Time) (Ref, error) {
+	id, err := h.recordedObject(target)
 	if err != nil {
 		return Ref{}, err
 	}
-	if !h.recorded(id.ref) || h.stale(id, at) {
+	if h.stale(id, at) {
 		return Ref{}, notFound()
 	}
 	return id.ref, nil
@@ -654,15 +711,120 @@ func (h *Host) page(truncated bool, causes ...hostgraph.Cause) hostgraph.Page {
 	}
 }
 
-// paged cuts a list to the page a limit and a cursor name, and returns the cursor of the page that follows.
-func paged[T any](list []T, limit, most, def int, cursor string) ([]T, string, error) {
-	start := 0
-	if cursor != "" {
-		offset, err := strconv.Atoi(strings.TrimPrefix(cursor, "c"))
-		if err != nil || !strings.HasPrefix(cursor, "c") || offset < 0 || offset > len(list) {
-			return nil, "", invalidRequest("A cursor is the text a page gave.")
+// Like a handle, a cursor is an opaque capability in one Host's table. Keep only the digest of the
+// request, not its slices or maps: callers can reuse and change a request after each page.
+type position struct {
+	binding [sha256.Size]byte
+	offset  int
+	horizon int // Changes keeps the first page's upper bound in the commit log.
+}
+
+func (h *Host) issue(pos position, offset int) string {
+	pos.offset = offset
+	text := rand.Text()
+	h.cursors[text] = pos
+	return text
+}
+
+// Open before computing reach, even for a request naming a different connection. Encoding JSON orders
+// label keys, preserves list order and includes all filters, including new ones added to the request.
+func (h *Host) open(text, method string, fields any) (position, error) {
+	data, err := json.Marshal([]any{method, fields})
+	if err != nil {
+		return position{}, invalidRequest("The request is not valid.")
+	}
+	binding := sha256.Sum256(data)
+	if text == "" {
+		return position{binding: binding}, nil
+	}
+	pos, ok := h.cursors[text]
+	if !ok || pos.binding != binding {
+		return position{}, invalidRequest("The cursor is not one this call gave.")
+	}
+	return pos, nil
+}
+
+// A cursor binds to the resolved reference, including its incarnation, not to the random spelling of a handle.
+func (h *Host) boundTarget(target hostgraph.Target) hostgraph.Target {
+	if id, ok := h.handles[target.Handle]; ok {
+		ref := h.referenceOf(id)
+		target = hostgraph.Target{Connection: id.ref.Connection, Reference: &ref}
+	}
+	if target.PluginID == h.plugin {
+		target.PluginID = ""
+	}
+	return target
+}
+
+func (h *Host) boundConnections(named []hostgraph.WatchConnection) []hostgraph.WatchConnection {
+	var normalized []hostgraph.WatchConnection
+	for i := range named {
+		if named[i].PluginID == h.plugin {
+			if normalized == nil {
+				normalized = slices.Clone(named)
+			}
+			normalized[i].PluginID = ""
 		}
-		start = offset
+	}
+	if normalized != nil {
+		return normalized
+	}
+	return named
+}
+
+func boundTime(at time.Time) time.Time { return at.UTC().Truncate(time.Microsecond) }
+
+func (h *Host) historyPosition(r hostgraph.HistoryRequest) (position, error) {
+	text := r.Cursor
+	r.Cursor, r.Limit = "", 0 // Unlike other reads, history can change page size between pages.
+	r.Target, r.From, r.To = h.boundTarget(r.Target), boundTime(r.From), boundTime(r.To)
+	return h.open(text, "History", &r)
+}
+
+func (h *Host) findPosition(r hostgraph.FindRequest) (position, error) {
+	text := r.Cursor
+	r.Cursor, r.Target, r.At = "", h.boundTarget(r.Target), boundTime(r.At)
+	return h.open(text, "Find", &r)
+}
+
+func (h *Host) changesPosition(r hostgraph.ChangesRequest) (position, error) {
+	text := r.Cursor
+	r.Cursor, r.Connections = "", h.boundConnections(r.Connections)
+	r.Target, r.From, r.To = h.boundTarget(r.Target), boundTime(r.From), boundTime(r.To)
+	pos, err := h.open(text, "Changes", &r)
+	if text == "" {
+		pos.horizon = len(h.log)
+	}
+	return pos, err
+}
+
+func (h *Host) runsPosition(r hostgraph.ActionRunsRequest) (position, error) {
+	text := r.Cursor
+	r.Cursor = ""
+	r.Target, r.From, r.To = h.boundTarget(r.Target), boundTime(r.From), boundTime(r.To)
+	return h.open(text, "ActionRuns", &r)
+}
+
+func (h *Host) watchPosition(r hostgraph.WatchRequest) (position, error) {
+	text := r.Cursor
+	r.Cursor, r.Connections = "", h.boundConnections(r.Connections)
+	if r.Root != nil {
+		root := *r.Root
+		root.Target = h.boundTarget(root.Target)
+		r.Root = &root
+	}
+	pos, err := h.open(text, "Watch", &r)
+	if text == "" {
+		pos.offset = h.seq
+	}
+	return pos, err
+}
+
+// paged cuts a list to the page that the limit and verified position name.
+func paged[T any](h *Host, pos position, list []T, limit, most, def int) ([]T, string, error) {
+	start := pos.offset
+	if start > len(list) {
+		return nil, "", resourcev2.NewError("RESET_REQUIRED", "The connection changed between pages.")
 	}
 	if limit == 0 {
 		limit = def
@@ -671,7 +833,7 @@ func paged[T any](list []T, limit, most, def int, cursor string) ([]T, string, e
 	end := min(start+limit, len(list))
 	next := ""
 	if end < len(list) {
-		next = "c" + strconv.Itoa(end)
+		next = h.issue(pos, end)
 	}
 	return list[start:end], next, nil
 }

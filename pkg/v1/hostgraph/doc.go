@@ -23,7 +23,7 @@
 //   - The follow: [Service.Watch], its [WatchRequest], its [Stream] of [Delta] values and the [Reset] that tells a
 //     reader to read again.
 //   - The names: [Target] (a connection, and a resource by reference or by [Handle]), [Resource] (what an answer
-//     names), [Handle] and the closed words of [Cause], [SkipReason], [UnreadReason], [NodeState], [Sense], [Origin],
+//     names), [Handle] and the words of [Cause], [SkipReason], [UnreadReason], [NodeState], [Sense], [Origin],
 //     [EndReason], [ChangeKind], [CountDirection], [CountReason], [PathDirection], [ExplainReason], [ResetCause] and
 //     [UnavailableReason].
 //   - The marks that say how far to trust an answer: [Coverage], [Truncation], [Page] and [Count].
@@ -68,12 +68,19 @@
 //   - First-hop and population counts may be [CountNotCounted] when the host cannot certify access to every member.
 //     Check [Counts.Reason] or [CountRow.Reason] before using the count. "notCounted" is not zero.
 //
+// A host may add new words to its answers. The SDK returns the empty string for an unknown word, except that an
+// unknown reason for a missing count reads as [CountNotCounted]. Do not infer state, direction or origin from an
+// empty word. A change of unknown kind still calls for a fresh read, and a [Reset] always means read again.
+//
 // # Paging and instants
 //
-// A read that pages returns [Page.Next]: give it back as Cursor to read the next page. A page may be short or empty
-// and still have a cursor: follow the cursor until it is empty. An instant is a [time.Time]: the zero value means "not
-// set", and is the default of the field (now, or no bound). A set instant must be positive in microseconds since
-// the Unix epoch. When both bounds are set, To must be after From at that precision.
+// A read that pages returns [Page.Next]: give it back as Cursor on the same request until it is empty, even after
+// a short or empty page. Keep the original target, instants, filters and page size. Only [HistoryRequest] may
+// change page size between pages. Resume a watch with the same root or populations. All cursors are opaque.
+//
+// An instant is a [time.Time]: the zero value means "not set", and is the default of the field (now, or no
+// bound). A set instant must be positive in microseconds since the Unix epoch. When both bounds are set, To
+// must be after From at that precision.
 //
 // # Watching
 //
@@ -112,8 +119,8 @@ package hostgraph
 // do not bind. It is the constant of the row "Host graph reads" in the wire table of docs/capabilities.md.
 const Version uint32 = 1
 
-// The bounds of a request. The host holds a request to them and the SDK checks them before it sends one, so that a
-// request that cannot be answered fails at once and with the same words.
+// The SDK checks these bounds on both sides of the transport. For opaque cursors and handles they are transport
+// limits only: the host checks the exact size and format of the tokens it issues.
 const (
 	// MaxNeighbourhoodDepth is the deepest a walk goes, in each direction.
 	MaxNeighbourhoodDepth = 5
@@ -160,12 +167,12 @@ const (
 	// MaxText is the longest text a request names: a plugin, a connection, a type, a relationship, a name, a prefix,
 	// a fact or a label key, in bytes.
 	MaxText = 512
-	// MaxCursorBytes is the longest single-feed page cursor (2,176 bytes plus seal, in unpadded base64).
-	MaxCursorBytes = 2939
-	// MaxWatchCursorBytes is the longest cursor of Changes or Watch, which carries two feed positions.
-	MaxWatchCursorBytes = 5990
-	// MaxHandleBytes is the longest handle a caller gives back (8 KiB plus seal, in unpadded base64).
-	MaxHandleBytes = 10960
+	// MaxCursorBytes is the transport limit for a History, Find or ActionRuns cursor.
+	MaxCursorBytes = 8 << 10
+	// MaxWatchCursorBytes is the transport limit for a Changes or Watch cursor.
+	MaxWatchCursorBytes = 16 << 10
+	// MaxHandleBytes is the transport limit for a resource handle.
+	MaxHandleBytes = 8 << 10
 	// MaxLabelValueBytes is the longest label value. A value contains no ASCII control characters.
 	MaxLabelValueBytes = MaxText
 	// MaxIdentifierBytes is the longest identifier a find names.

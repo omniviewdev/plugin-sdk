@@ -54,19 +54,16 @@ func (s runSelection) includes(id object) bool {
 
 func (h *Host) runSelection(request *hostgraph.ActionRunsRequest) (runSelection, error) {
 	if request.Target.Reference != nil || request.Target.Handle != "" {
-		id, err := h.resolve(request.Target)
+		id, err := h.recordedObject(request.Target)
 		if err != nil {
 			return runSelection{}, err
 		}
 		if id.incarnation == "" {
 			return runSelection{}, invalidRequest("The runs of a resource need its incarnation.")
 		}
-		if !h.recorded(id.ref) {
-			return runSelection{}, notFound()
-		}
 		return runSelection{exact: &id}, nil
 	}
-	if err := h.connection(request.Target.PluginID, request.Target.Connection); err != nil {
+	if err := h.historyOf(request.Target); err != nil {
 		return runSelection{}, err
 	}
 	return runSelection{selects: func(ref Ref) bool {
@@ -111,6 +108,10 @@ func (s runSelection) inWindow(run *recordedRun, request *hostgraph.ActionRunsRe
 func (h *Host) ActionRuns(_ context.Context, request hostgraph.ActionRunsRequest) (hostgraph.ActionRunsResult, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	pos, err := h.runsPosition(request)
+	if err != nil {
+		return hostgraph.ActionRunsResult{}, err
+	}
 	selected, err := h.runSelection(&request)
 	if err != nil {
 		return hostgraph.ActionRunsResult{}, err
@@ -124,7 +125,7 @@ func (h *Host) ActionRuns(_ context.Context, request hostgraph.ActionRunsRequest
 	if selected.exact != nil {
 		slices.SortStableFunc(matched, func(a, b *recordedRun) int { return b.action.Finished.Compare(a.action.Finished) })
 	}
-	list, next, err := paged(matched, request.Limit, hostgraph.MaxActionRuns, hostgraph.DefaultActionRuns, request.Cursor)
+	list, next, err := paged(h, pos, matched, request.Limit, hostgraph.MaxActionRuns, hostgraph.DefaultActionRuns)
 	if err != nil {
 		return hostgraph.ActionRunsResult{}, err
 	}

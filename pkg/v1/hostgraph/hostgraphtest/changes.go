@@ -135,7 +135,19 @@ func (h *Host) selection(request *hostgraph.ChangesRequest, to time.Time) (chang
 		if request.Target.PluginID != "" || request.Target.Connection != "" {
 			return changeScope{}, invalidRequest("A read of populations names its connections in Connections.")
 		}
-		return h.connectionsScope(request.Connections)
+		selected, err := h.connectionsScope(request.Connections)
+		if err != nil {
+			return changeScope{}, err
+		}
+		if len(request.Connections) == 0 {
+			return selected, h.requireRecording("")
+		}
+		for _, named := range request.Connections {
+			if h.readsAny(named.Connection) {
+				return selected, nil
+			}
+		}
+		return changeScope{}, noRecording()
 	}
 	if len(request.Connections) != 0 {
 		return changeScope{}, invalidRequest("A read of one resource names no connections.")
@@ -151,13 +163,17 @@ func (h *Host) selection(request *hostgraph.ChangesRequest, to time.Time) (chang
 func (h *Host) Changes(_ context.Context, request hostgraph.ChangesRequest) (hostgraph.Changes, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	pos, err := h.changesPosition(request)
+	if err != nil {
+		return hostgraph.Changes{}, err
+	}
 	to := h.at(request.To)
 	selected, err := h.selection(&request, to)
 	if err != nil {
 		return hostgraph.Changes{}, err
 	}
 	var entries []*change
-	for i := range h.log {
+	for i := range h.log[:pos.horizon] {
 		item := &h.log[i]
 		if item.at.After(request.From) && !item.at.After(to) && selected.admits(item, request.Runs) {
 			entries = append(entries, item)
@@ -170,7 +186,7 @@ func (h *Host) Changes(_ context.Context, request hostgraph.ChangesRequest) (hos
 		return cmp.Compare(a.order(), b.order())
 	})
 	listed, next, err := paged(
-		entries, request.Limit, hostgraph.MaxChangeEntries, hostgraph.DefaultChangeEntries, request.Cursor,
+		h, pos, entries, request.Limit, hostgraph.MaxChangeEntries, hostgraph.DefaultChangeEntries,
 	)
 	if err != nil {
 		return hostgraph.Changes{}, err

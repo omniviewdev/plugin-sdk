@@ -41,7 +41,8 @@ An empty answer can mean that nothing is there, or that nobody was looking. Ever
 - `Coverage.Partial`, `Unobserved` and `Skipped` say which populations and connections the answer does not rest on.
 - `Truncation` says whether a bound cut the answer. A truncated answer is the first part of the complete one.
 - First-hop and population counts can be `notCounted` when the host cannot prove access to every member. Check `Counts.Reason` or `CountRow.Reason` before using a count. A missing count is not zero. A returned `Count` is exact unless `AtLeast` is set.
-- Follow `Page.Next` until it is empty. A page may be short, or empty, and still have a cursor.
+- Follow `Page.Next` until it is empty. A short or empty page can still have a cursor. Keep the request unchanged, including its instants and filters. Only `History` lets you change page size. Resume a watch with the same root or populations.
+- A newer host can send an unfamiliar state, direction, origin, cause or reason. The SDK leaves that word empty rather than guessing. An unknown count reason becomes `notCounted`. Read again for a change of unknown kind or a reset of any cause.
 
 The zero Go time means an omitted bound. A supplied instant must be positive in microseconds since the Unix epoch. When you set both ends of a window, `To` must be after `From` at that precision.
 
@@ -114,7 +115,9 @@ delta, _ := stream.Recv()   // the change, with no sleep
 
 `Commit` stamps changes and advances the clock. An unchanged commit sends nothing. `Advance` moves the clock by hand. `Reset` sends a reset and `Retire` ends watches with `io.EOF`.
 
-Use `host.SetRecorded("prod", "widgets", false)` to model an unrecorded type, or pass an empty type for the entire connection. First-hop and population counts default to `notCounted`. Pass `hostgraphtest.WithCertifiedCounts()` to `New` to model a host that can certify whole populations. Key and identifier searches return `UNSUPPORTED` in the double.
+Use `host.SetRecorded("prod", "widgets", false)` to model an unrecorded type, or pass an empty type for the entire connection. The double has no live backend. With recording off, history reads return `UNAVAILABLE`, `Info` for the connection reports `off`, and an accepted watch stays silent. With no readable populations, `Info` without a connection returns `FORBIDDEN`. `Link` returns `INVALID_REQUEST` for a relationship across connections.
+
+First-hop and population counts default to `notCounted`. Pass `hostgraphtest.WithCertifiedCounts()` to `New` to model a host that can certify whole populations. Key and identifier searches return `UNSUPPORTED` in the double.
 
 ## For a host implementation
 

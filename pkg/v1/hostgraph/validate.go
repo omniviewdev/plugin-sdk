@@ -492,7 +492,7 @@ func (r WatchRequest) validate() error {
 	return texts(r.Root.Relationships, MaxRelationshipFilters, "relationships")
 }
 
-// The closed words. A word that is not in its set is refused, whoever sent it.
+// The response words this SDK understands. Requests, such as PathDirection above, remain strict.
 
 func (c Cause) valid() bool {
 	switch c {

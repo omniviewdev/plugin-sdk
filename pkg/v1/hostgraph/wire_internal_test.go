@@ -20,7 +20,7 @@ import (
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/hostgraph"
 )
 
-// samples are the values of the types that a filled value cannot take from a rule of its kind: the words of a closed
+// samples are the values of the types that a filled value cannot take from a rule of its kind: the words of a known
 // set, JSON, and the types that the resource package checks.
 func sampleReference() resourcev2.ResourceReference {
 	incarnation := "inc"
@@ -179,7 +179,6 @@ func infallibleFrom[W, G any](decode func(W) G) func(W) (G, error) {
 
 func TestAnAnswerThatBreaksTheContractIsNotAccepted(t *testing.T) {
 	mutations := map[string]func(*pb.NeighbourhoodResponse){
-		"an unknown word":     func(m *pb.NeighbourhoodResponse) { m.Nodes[0].State = "elsewhere" },
 		"an edge off the end": func(m *pb.NeighbourhoodResponse) { m.Edges[0].Target = int64(len(m.GetNodes())) },
 		"a negative edge":     func(m *pb.NeighbourhoodResponse) { m.Edges[0].Source = -1 },
 		"a negative count":    func(m *pb.NeighbourhoodResponse) { m.Counts.Total.N = -1 },
@@ -209,6 +208,70 @@ func TestAnAnswerThatBreaksTheContractIsNotAccepted(t *testing.T) {
 			require.Equal(t, "INTERNAL", resourcev2.ErrorCode(answerError(err)))
 		})
 	}
+}
+
+func TestNewResponseWordsDoNotInventFactsOrDiscardAnAnswer(t *testing.T) {
+	const future = "future"
+	around := filled[Neighbourhood]().proto()
+	around.Page.Truncation.Causes = []string{future, string(CauseDepth)}
+	around.Page.Coverage.Skipped[0].Reason = future
+	around.Page.Coverage.Unread[0].Reason = future
+	around.Nodes[0].State = future
+	around.Edges[0].Sense, around.Edges[0].Origin = future, future
+	group := around.GetCounts().GetByRelationship()[0]
+	group.Sense, group.Direction = future, future
+	got, err := neighbourhoodFrom(around)
+	require.NoError(t, err)
+	require.True(t, got.Truncation.Truncated)
+	require.Equal(t, []Cause{"", CauseDepth}, got.Truncation.Causes)
+	require.Empty(t, got.Coverage.Skipped[0].Reason)
+	require.Empty(t, got.Coverage.Unread[0].Reason)
+	require.Empty(t, got.Nodes[0].State)
+	require.Empty(t, got.Edges[0].Sense)
+	require.Empty(t, got.Edges[0].Origin)
+	require.Empty(t, got.Counts.ByRelationship[0].Sense)
+	require.Empty(t, got.Counts.ByRelationship[0].Direction)
+	require.Equal(t, 1, got.Counts.ByRelationship[0].Count.N)
+
+	matches := filled[Matches]().proto()
+	matches.Matches[0].State = future
+	matches.Counts[0].Count, matches.Counts[0].Reason = nil, future
+	found, err := matchesFrom(matches)
+	require.NoError(t, err)
+	require.Empty(t, found.Matches[0].State)
+	require.Nil(t, found.Counts[0].Count)
+	require.Equal(t, CountNotCounted, found.Counts[0].Reason)
+	_, err = countRowFrom(&pb.CountRow{Count: &pb.Count{}, Reason: future})
+	require.ErrorIs(t, err, errWire)
+
+	info, err := infoFrom(&pb.InfoResponse{Reason: future})
+	require.NoError(t, err)
+	require.False(t, info.Available)
+	require.Empty(t, info.Reason)
+	history := filled[HistoryResult]().proto()
+	history.Versions[0].EndReason = future
+	versions, err := historyResultFrom(history)
+	require.NoError(t, err)
+	require.NotZero(t, versions.Versions[0].To)
+	require.Empty(t, versions.Versions[0].EndReason)
+	explanation, err := explanationFrom(&pb.ExplainResponse{Page: Page{}.proto(), Reason: future})
+	require.NoError(t, err)
+	require.False(t, explanation.Related)
+	require.Empty(t, explanation.Reason)
+}
+
+func TestNewChangeKindsAreStillChanges(t *testing.T) {
+	message := filled[Delta]().proto()
+	message.Nodes[0].Kind = "future"
+	edge := message.GetEdges()[0]
+	edge.Kind, edge.Sense, edge.Origin = "future", "future", "future"
+	got, err := deltaFrom(message)
+	require.NoError(t, err)
+	require.NotEmpty(t, got.Cursor)
+	require.Empty(t, got.Nodes[0].Kind)
+	require.Empty(t, got.Edges[0].Kind)
+	require.Empty(t, got.Edges[0].Sense)
+	require.Empty(t, got.Edges[0].Origin)
 }
 
 func TestMissingMarksAndContradictoryCountsAreNotExactZero(t *testing.T) {
@@ -259,10 +322,14 @@ func TestInstantsMustSurviveConversionToHistoryMicroseconds(t *testing.T) {
 	require.NoError(t, (ChangesRequest{From: from, To: from.Add(time.Microsecond)}).validate())
 }
 
-func TestCursorsUseTheFeedBoundOfTheRead(t *testing.T) {
-	single := strings.Repeat("c", 2939)
-	double := strings.Repeat("c", 5990)
-	history := HistoryRequest{Target: Target{Handle: Handle(strings.Repeat("h", 10960))}, Cursor: single}
+func TestOpaqueTokenTransportLimitsAllowLargerHostEncodings(t *testing.T) {
+	single := strings.Repeat("c", 8192)
+	double := strings.Repeat("c", 16384)
+	history := HistoryRequest{Target: Target{Handle: Handle(strings.Repeat("h", 8192))}, Cursor: single}
+	find := FindRequest{Target: Target{Connection: "prod"}, Type: "widgets", Cursor: single}
+	require.NoError(t, find.validate())
+	find.Cursor += "x"
+	require.Error(t, find.validate())
 	require.NoError(t, history.validate())
 	history.Cursor += "x"
 	require.Error(t, history.validate())

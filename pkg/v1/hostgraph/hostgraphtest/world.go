@@ -121,7 +121,9 @@ func (h *Host) Load(world World) {
 			h.Put(resource)
 		}
 		for _, link := range step.Link {
-			h.Link(link)
+			if err := h.Link(link); err != nil {
+				panic("hostgraphtest: invalid world: " + err.Error())
+			}
 		}
 		for _, ref := range step.Remove {
 			h.Remove(ref)

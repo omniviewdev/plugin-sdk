@@ -16,6 +16,9 @@ func (h *Host) Info(_ context.Context, request hostgraph.InfoRequest) (hostgraph
 	defer h.mu.Unlock()
 	info := hostgraph.Info{Available: true, Version: "hostgraphtest", Promptness: "live"}
 	if request.PluginID == "" && request.Connection == "" {
+		if !h.readsAny("") {
+			return hostgraph.Info{}, forbidden()
+		}
 		return info, nil
 	}
 	if err := h.connection(request.PluginID, request.Connection); err != nil {
@@ -311,6 +314,10 @@ func (h *Host) firstHop(root Ref, at time.Time, relationships []string, by strin
 func (h *Host) History(_ context.Context, request hostgraph.HistoryRequest) (hostgraph.HistoryResult, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	pos, err := h.historyPosition(request)
+	if err != nil {
+		return hostgraph.HistoryResult{}, err
+	}
 	end := h.now
 	if !request.To.IsZero() {
 		end = request.To.Truncate(time.Microsecond).Add(-time.Microsecond)
@@ -339,11 +346,7 @@ func (h *Host) History(_ context.Context, request hostgraph.HistoryRequest) (hos
 		return hostgraph.HistoryResult{Page: h.page(false), Count: &hostgraph.Count{N: len(versions)}}, nil
 	}
 	list, next, err := paged(
-		versions,
-		request.Limit,
-		hostgraph.MaxHistoryVersions,
-		hostgraph.DefaultHistoryVersions,
-		request.Cursor,
+		h, pos, versions, request.Limit, hostgraph.MaxHistoryVersions, hostgraph.DefaultHistoryVersions,
 	)
 	if err != nil {
 		return hostgraph.HistoryResult{}, err
@@ -358,11 +361,11 @@ func (h *Host) Diff(_ context.Context, request hostgraph.DiffRequest) (hostgraph
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	to := h.at(request.To)
-	id, err := h.resolve(request.Target)
+	id, err := h.recordedObject(request.Target)
 	if err != nil {
 		return hostgraph.Changes{}, err
 	}
-	if !h.recorded(id.ref) || h.stale(id, request.From) || h.stale(id, to) {
+	if h.stale(id, request.From) || h.stale(id, to) {
 		return hostgraph.Changes{}, notFound()
 	}
 	root := id.ref
@@ -440,8 +443,15 @@ func (h *Host) diffEdges(earlier, later walkResult, to time.Time) []hostgraph.Ed
 func (h *Host) Find(_ context.Context, request hostgraph.FindRequest) (hostgraph.Matches, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if err := h.connection(request.Target.PluginID, request.Target.Connection); err != nil {
+	pos, err := h.findPosition(request)
+	if err != nil {
 		return hostgraph.Matches{}, err
+	}
+	if err = h.historyOf(request.Target); err != nil {
+		return hostgraph.Matches{}, err
+	}
+	if request.Type != "" && !h.recorded(Ref{Connection: request.Target.Connection, Type: request.Type}) {
+		return hostgraph.Matches{}, notFound()
 	}
 	if request.Key != nil || request.Identifier != "" {
 		return hostgraph.Matches{}, unsupported("keys")
@@ -457,11 +467,7 @@ func (h *Host) Find(_ context.Context, request hostgraph.FindRequest) (hostgraph
 		}
 	}
 	list, next, err := paged(
-		found,
-		request.Limit,
-		hostgraph.MaxFindResults,
-		hostgraph.DefaultFindResults,
-		request.Cursor,
+		h, pos, found, request.Limit, hostgraph.MaxFindResults, hostgraph.DefaultFindResults,
 	)
 	if err != nil {
 		return hostgraph.Matches{}, err
@@ -626,16 +632,34 @@ func (h *Host) chainOf(chain walkResult, at time.Time) ([]hostgraph.Node, []host
 	return nodes, h.edgesOf(chain)
 }
 
+// Resolve handles before comparing the connections. The request validator can only compare explicit references.
+func (h *Host) ends(left, right hostgraph.Target, at time.Time) (Ref, Ref, error) {
+	from, err := h.resolve(left)
+	if err != nil {
+		return Ref{}, Ref{}, err
+	}
+	to, err := h.resolve(right)
+	if err != nil {
+		return Ref{}, Ref{}, err
+	}
+	if from.ref.Connection != to.ref.Connection {
+		return Ref{}, Ref{}, differentConnections()
+	}
+	if err = h.requireRecording(from.ref.Connection); err != nil {
+		return Ref{}, Ref{}, err
+	}
+	if !h.recorded(from.ref) || !h.recorded(to.ref) || h.stale(from, at) || h.stale(to, at) {
+		return Ref{}, Ref{}, notFound()
+	}
+	return from.ref, to.ref, nil
+}
+
 // Path implements [hostgraph.Service].
 func (h *Host) Path(_ context.Context, request hostgraph.PathRequest) (hostgraph.Path, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	at := h.at(request.At)
-	from, err := h.target(request.From, at)
-	if err != nil {
-		return hostgraph.Path{}, err
-	}
-	to, err := h.target(request.To, at)
+	from, to, err := h.ends(request.From, request.To, at)
 	if err != nil {
 		return hostgraph.Path{}, err
 	}
@@ -660,11 +684,7 @@ func (h *Host) Explain(_ context.Context, request hostgraph.ExplainRequest) (hos
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	at := h.at(request.At)
-	from, err := h.target(request.From, at)
-	if err != nil {
-		return hostgraph.Explanation{}, err
-	}
-	to, err := h.target(request.To, at)
+	from, to, err := h.ends(request.From, request.To, at)
 	if err != nil {
 		return hostgraph.Explanation{}, err
 	}
@@ -692,7 +712,7 @@ func (h *Host) Explain(_ context.Context, request hostgraph.ExplainRequest) (hos
 func (h *Host) Coverage(_ context.Context, request hostgraph.CoverageRequest) (hostgraph.CoverageResult, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if err := h.connection(request.Target.PluginID, request.Target.Connection); err != nil {
+	if err := h.historyOf(request.Target); err != nil {
 		return hostgraph.CoverageResult{}, err
 	}
 	answer := hostgraph.CoverageResult{Page: h.page(false)}
@@ -736,11 +756,14 @@ func (h *Host) Catalog(_ context.Context, request hostgraph.CatalogRequest) (hos
 	defer h.mu.Unlock()
 	connections := []string{request.Target.Connection}
 	if request.Target.Connection == "" && request.Target.PluginID == "" {
+		if err := h.requireRecording(""); err != nil {
+			return hostgraph.CatalogResult{}, err
+		}
 		connections = nil
 		for name := range h.connections {
 			connections = append(connections, name)
 		}
-	} else if err := h.connection(request.Target.PluginID, request.Target.Connection); err != nil {
+	} else if err := h.historyOf(request.Target); err != nil {
 		return hostgraph.CatalogResult{}, err
 	}
 	types, relationships, labels := map[string]int{}, map[string]int{}, map[string]int{}

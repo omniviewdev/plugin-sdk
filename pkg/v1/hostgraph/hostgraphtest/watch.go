@@ -3,7 +3,6 @@ package hostgraphtest
 import (
 	"context"
 	"slices"
-	"strconv"
 	"sync"
 	"time"
 
@@ -22,11 +21,15 @@ func (h *Host) Watch(ctx context.Context, request hostgraph.WatchRequest) (hostg
 	if len(h.watches) >= hostgraph.MaxWatches {
 		return nil, resourcev2.NewError("RESOURCE_LIMIT", "The plugin has too many graph watches.")
 	}
+	pos, err := h.watchPosition(request)
+	if err != nil {
+		return nil, err
+	}
 	selected, err := h.connectionsScope(request.Connections)
 	if err != nil {
 		return nil, err
 	}
-	watch := &watchStream{host: h, request: request, selected: selected, wake: make(chan struct{}, 1)}
+	watch := &watchStream{host: h, request: request, position: pos, selected: selected, wake: make(chan struct{}, 1)}
 	if request.Root != nil {
 		root, resolveErr := h.resolve(request.Root.Target)
 		if resolveErr != nil {
@@ -37,18 +40,11 @@ func (h *Host) Watch(ctx context.Context, request hostgraph.WatchRequest) (hostg
 		}
 		watch.root = &root
 	}
-	after := h.seq
-	if request.Cursor != "" {
-		after, err = strconv.Atoi(request.Cursor)
-		if err != nil || after < 0 || after > h.seq {
-			return nil, invalidRequest("A cursor is the text a delta gave.")
-		}
-	}
 	watch.ctx, watch.cancel = context.WithCancel(ctx)
 	h.watches[watch] = struct{}{}
 	context.AfterFunc(watch.ctx, watch.release)
-	if after < h.seq {
-		watch.replay(h.log, after)
+	if pos.offset < h.seq {
+		watch.replay(h.log, pos.offset)
 	}
 	return watch, nil
 }
@@ -56,6 +52,7 @@ func (h *Host) Watch(ctx context.Context, request hostgraph.WatchRequest) (hostg
 type watchStream struct {
 	host     *Host
 	request  hostgraph.WatchRequest
+	position position
 	selected changeScope
 	root     *object
 	ctx      context.Context //nolint:containedctx // The watch ends with the context it was taken with.
@@ -112,7 +109,7 @@ func (w *watchStream) feed(entries []change) {
 		return
 	}
 	delta := hostgraph.Delta{
-		Cursor: strconv.Itoa(first.seq), Settled: first.at, Nodes: changes.Nodes, Edges: changes.Edges,
+		Cursor: w.host.issue(w.position, first.seq), Settled: first.at, Nodes: changes.Nodes, Edges: changes.Edges,
 	}
 	for i := range changes.Runs {
 		delta.Runs = append(delta.Runs, changes.Runs[i].RunChange)

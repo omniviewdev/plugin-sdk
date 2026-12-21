@@ -5,8 +5,8 @@ import (
 )
 
 // The answers, from Go to the wire (the server, for the answer of the host's service) and back (the client). The
-// client holds an answer to what the contract says before a plugin sees it: a word it does not know, an instant out of
-// range, an edge that names a node the answer lacks and a negative count are the host's fault.
+// client rejects structural errors, such as an out-of-range instant, an edge without its nodes or a negative
+// count. A word it does not know is not a structural error.
 
 func (i Info) proto() *pb.InfoResponse {
 	return &pb.InfoResponse{
@@ -16,22 +16,14 @@ func (i Info) proto() *pb.InfoResponse {
 }
 
 func infoFrom(p *pb.InfoResponse) (Info, error) {
-	reason, err := closed[UnavailableReason](p.GetReason(), "reason of an unavailable history", true)
-	if err != nil {
-		return Info{}, err
-	}
-	skipped, err := eachFrom(p.GetSkipped(), skippedFrom)
-	if err != nil {
-		return Info{}, err
-	}
 	start, err := instant(p.GetHistoryStart(), "the start of the history")
 	return Info{
 		Available:    p.GetAvailable(),
-		Reason:       reason,
+		Reason:       known[UnavailableReason](p.GetReason()),
 		Version:      p.GetVersion(),
 		HistoryStart: start,
 		Promptness:   p.GetPromptness(),
-		Skipped:      skipped,
+		Skipped:      each(p.GetSkipped(), skippedFrom),
 	}, err
 }
 
@@ -87,10 +79,6 @@ func versionFrom(p *pb.Version) (ResourceVersion, error) {
 	if err != nil {
 		return ResourceVersion{}, err
 	}
-	reason, err := closed[EndReason](p.GetEndReason(), "reason a version ended", true)
-	if err != nil {
-		return ResourceVersion{}, err
-	}
 	attributes, err := rawJSON(p.GetAttributes(), "the facts of a version")
 	if err != nil {
 		return ResourceVersion{}, err
@@ -103,7 +91,7 @@ func versionFrom(p *pb.Version) (ResourceVersion, error) {
 		Incarnation:    p.GetIncarnation(),
 		WithheldLabels: nilIfEmpty(p.GetWithheldLabels()),
 		Attributes:     attributes,
-		EndReason:      reason,
+		EndReason:      known[EndReason](p.GetEndReason()),
 		SourceRevision: p.GetSourceRevision(),
 		EventTime:      ends[4],
 		EndEventTime:   ends[5],
@@ -146,16 +134,14 @@ func (c NodeChange) proto() *pb.NodeChange {
 }
 
 func nodeChangeFrom(p *pb.NodeChange) (NodeChange, error) {
-	kind, err := closed[ChangeKind](p.GetKind(), "kind of a change", false)
-	if err != nil {
-		return NodeChange{}, err
-	}
 	ends, err := instants("the instant of a change", p.GetAt(), p.GetAtGap())
 	if err != nil {
 		return NodeChange{}, err
 	}
 	resource, err := resourceFrom(p.GetResource())
-	return NodeChange{Kind: kind, At: ends[0], AtGap: ends[1], Resource: resource, Depth: toInt(p.GetDepth())}, err
+	return NodeChange{
+		Kind: known[ChangeKind](p.GetKind()), At: ends[0], AtGap: ends[1], Resource: resource, Depth: toInt(p.GetDepth()),
+	}, err
 }
 
 func (c EdgeChange) proto() *pb.EdgeChange {
@@ -174,18 +160,6 @@ func (c EdgeChange) proto() *pb.EdgeChange {
 }
 
 func edgeChangeFrom(p *pb.EdgeChange) (EdgeChange, error) {
-	kind, err := closed[ChangeKind](p.GetKind(), "kind of a change", false)
-	if err != nil {
-		return EdgeChange{}, err
-	}
-	sense, err := closed[Sense](p.GetSense(), "sense of an edge", false)
-	if err != nil {
-		return EdgeChange{}, err
-	}
-	origin, err := closed[Origin](p.GetOrigin(), "origin of an edge", false)
-	if err != nil {
-		return EdgeChange{}, err
-	}
 	ends, err := instants("the instant of a change", p.GetAt(), p.GetAtGap())
 	if err != nil {
 		return EdgeChange{}, err
@@ -196,15 +170,16 @@ func edgeChangeFrom(p *pb.EdgeChange) (EdgeChange, error) {
 	}
 	target, err := resourceFrom(p.GetTarget())
 	return EdgeChange{
-		Kind:   kind,
+		Kind:   known[ChangeKind](p.GetKind()),
 		At:     ends[0],
 		AtGap:  ends[1],
 		Source: source,
 		Target: target,
 		Type:   p.GetType(),
 		Label:  p.GetLabel(),
-		Sense:  sense,
-		Origin: origin, Depth: toInt(p.GetDepth()),
+		Sense:  known[Sense](p.GetSense()),
+		Origin: known[Origin](p.GetOrigin()),
+		Depth:  toInt(p.GetDepth()),
 	}, err
 }
 
@@ -316,10 +291,6 @@ func matchFrom(p *pb.Match) (Match, error) {
 	if err != nil {
 		return Match{}, err
 	}
-	state, err := closed[NodeState](p.GetState(), "state of a match", false)
-	if err != nil {
-		return Match{}, err
-	}
 	ends, err := instants("the instant a match was removed", p.GetRemovedAt(), p.GetRemovedGap())
 	if err != nil {
 		return Match{}, err
@@ -327,7 +298,7 @@ func matchFrom(p *pb.Match) (Match, error) {
 	attributes, err := rawJSON(p.GetAttributes(), "the facts of a match")
 	return Match{
 		Resource:   resource,
-		State:      state,
+		State:      known[NodeState](p.GetState()),
 		Removed:    p.GetRemoved(),
 		RemovedAt:  ends[0],
 		RemovedGap: ends[1],
@@ -414,12 +385,10 @@ func explanationFrom(p *pb.ExplainResponse) (Explanation, error) {
 	if err != nil {
 		return Explanation{}, err
 	}
-	reason, err := closed[ExplainReason](p.GetReason(), "reason two resources are not related", true)
-	if err != nil {
-		return Explanation{}, err
-	}
 	nodes, edges, err := graphFrom(p.GetNodes(), p.GetEdges())
-	return Explanation{Page: page, Related: p.GetRelated(), Reason: reason, Nodes: nodes, Edges: edges}, err
+	return Explanation{
+		Page: page, Related: p.GetRelated(), Reason: known[ExplainReason](p.GetReason()), Nodes: nodes, Edges: edges,
+	}, err
 }
 
 func (g Gap) proto() *pb.Gap { return &pb.Gap{From: timestamp(g.From), To: timestamp(g.To)} }
@@ -590,14 +559,13 @@ func actionRunsResultFrom(p *pb.ActionRunsResponse) (ActionRunsResult, error) {
 	if err != nil {
 		return ActionRunsResult{}, err
 	}
-	skipped, err := eachFrom(p.GetSkipped(), skippedFrom)
 	return ActionRunsResult{
 		Runs:       runs,
 		Next:       p.GetNext(),
 		Settled:    settled,
 		Truncation: truncation,
-		Skipped:    skipped,
-	}, err
+		Skipped:    each(p.GetSkipped(), skippedFrom),
+	}, nil
 }
 
 func (w WatchedConnection) proto() *pb.WatchedConnection {
@@ -615,12 +583,11 @@ func (r *Reset) proto() *pb.Resync {
 	return &pb.Resync{Cause: string(r.Cause), Connections: each(r.Connections, WatchedConnection.proto)}
 }
 
-func resetFrom(p *pb.Resync) (*Reset, error) {
+func resetFrom(p *pb.Resync) *Reset {
 	if p == nil {
-		return nil, nil //nolint:nilnil // No reset is a value: the delta holds changes.
+		return nil
 	}
-	cause, err := closed[ResetCause](p.GetCause(), "cause of a reset", false)
-	return &Reset{Cause: cause, Connections: each(p.GetConnections(), watchedConnectionFrom)}, err
+	return &Reset{Cause: known[ResetCause](p.GetCause()), Connections: each(p.GetConnections(), watchedConnectionFrom)}
 }
 
 func (d Delta) proto() *pb.WatchDelta {
@@ -665,7 +632,6 @@ func deltaFrom(p *pb.WatchDelta) (Delta, error) {
 	if err != nil {
 		return Delta{}, err
 	}
-	reset, err := resetFrom(p.GetResync())
 	return Delta{
 		Cursor:     p.GetCursor(),
 		More:       p.GetMore(),
@@ -674,6 +640,7 @@ func deltaFrom(p *pb.WatchDelta) (Delta, error) {
 		Truncation: truncation,
 		Nodes:      nodes,
 		Edges:      edges,
-		Runs:       runs, Reset: reset,
-	}, err
+		Runs:       runs,
+		Reset:      resetFrom(p.GetResync()),
+	}, nil
 }

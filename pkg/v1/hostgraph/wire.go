@@ -14,7 +14,7 @@ import (
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/hostgraph"
 )
 
-// errWire is wrapped by every error of a message that carries a value the SDK does not accept: an unknown word, an
+// errWire is wrapped by every error of a message that carries a value the SDK does not accept: a missing mark, an
 // instant out of range, an edge that names no node. The server maps it to INVALID_REQUEST and the client to INTERNAL,
 // because a request is the plugin's fault and an answer is the host's.
 var errWire = errors.New("hostgraph: value not accepted")
@@ -119,25 +119,16 @@ func rawJSON(text, what string) (json.RawMessage, error) {
 	return data, nil
 }
 
-// A closed set of words.
-type closedWord interface {
+// An answer can come from a newer host. Keep the containing change, reset or mark without claiming to
+// know its state or reason. Request words are validated separately and never take this path.
+func known[T interface {
 	~string
 	valid() bool
-}
-
-func closed[T closedWord](value, what string, mayBeEmpty bool) (T, error) {
-	word := T(value)
-	if value == "" && mayBeEmpty {
-		return word, nil
+}](value string) T {
+	if word := T(value); word.valid() {
+		return word
 	}
-	if !word.valid() {
-		return "", wireError("unknown " + what)
-	}
-	return word, nil
-}
-
-func closedList[T closedWord](values []string, what string) ([]T, error) {
-	return eachFrom(values, func(value string) (T, error) { return closed[T](value, what, false) })
+	return ""
 }
 
 func words[T ~string](list []T) []string {
@@ -237,18 +228,16 @@ func (s Skipped) proto() *pb.Skipped {
 	return &pb.Skipped{Plugin: s.Plugin, Connection: s.Connection, Reason: string(s.Reason)}
 }
 
-func skippedFrom(p *pb.Skipped) (Skipped, error) {
-	reason, err := closed[SkipReason](p.GetReason(), "reason of a skipped connection", false)
-	return Skipped{Plugin: p.GetPlugin(), Connection: p.GetConnection(), Reason: reason}, err
+func skippedFrom(p *pb.Skipped) Skipped {
+	return Skipped{Plugin: p.GetPlugin(), Connection: p.GetConnection(), Reason: known[SkipReason](p.GetReason())}
 }
 
 func (u Unread) proto() *pb.Unread {
 	return &pb.Unread{Connection: u.Connection, Type: u.Type, Reason: string(u.Reason)}
 }
 
-func unreadFrom(p *pb.Unread) (Unread, error) {
-	reason, err := closed[UnreadReason](p.GetReason(), "reason of an unread type", false)
-	return Unread{Connection: p.GetConnection(), Type: p.GetType(), Reason: reason}, err
+func unreadFrom(p *pb.Unread) Unread {
+	return Unread{Connection: p.GetConnection(), Type: p.GetType(), Reason: known[UnreadReason](p.GetReason())}
 }
 
 func (t Truncation) proto() *pb.Truncation {
@@ -259,8 +248,7 @@ func truncationFrom(p *pb.Truncation) (Truncation, error) {
 	if p == nil {
 		return Truncation{}, wireError("missing truncation")
 	}
-	causes, err := closedList[Cause](p.GetCauses(), "cause of a cut")
-	return Truncation{Truncated: p.GetTruncated(), Causes: causes}, err
+	return Truncation{Truncated: p.GetTruncated(), Causes: each(p.GetCauses(), known[Cause])}, nil
 }
 
 func (c Coverage) proto() *pb.Coverage {
@@ -279,14 +267,6 @@ func coverageFrom(p *pb.Coverage) (Coverage, error) {
 	if p == nil {
 		return Coverage{}, wireError("missing coverage")
 	}
-	skipped, err := eachFrom(p.GetSkipped(), skippedFrom)
-	if err != nil {
-		return Coverage{}, err
-	}
-	unread, err := eachFrom(p.GetUnread(), unreadFrom)
-	if err != nil {
-		return Coverage{}, err
-	}
 	start, err := instant(p.GetHistoryStart(), "the start of the history")
 	if err != nil {
 		return Coverage{}, err
@@ -299,7 +279,9 @@ func coverageFrom(p *pb.Coverage) (Coverage, error) {
 		Unobserved:         each(p.GetUnobserved(), populationFrom),
 		UnobservedTotal:    toInt(p.GetUnobservedTotal()),
 		HistoryStart:       start,
-		BeforeHistoryStart: p.GetBeforeHistoryStart(), Skipped: skipped, Unread: unread,
+		BeforeHistoryStart: p.GetBeforeHistoryStart(),
+		Skipped:            each(p.GetSkipped(), skippedFrom),
+		Unread:             each(p.GetUnread(), unreadFrom),
 	}, nil
 }
 
@@ -363,7 +345,10 @@ func countReason(reason string, count *Count) (CountReason, error) {
 	if (count == nil) == (reason == "") {
 		return "", wireError("a count requires either a number or a reason")
 	}
-	return closed[CountReason](reason, "reason of a count", true)
+	if count == nil && !CountReason(reason).valid() {
+		return CountNotCounted, nil
+	}
+	return CountReason(reason), nil
 }
 
 func (u Unit) proto() *pb.Unit {
@@ -389,13 +374,10 @@ func nodeFrom(p *pb.Node) (Node, error) {
 	if err != nil {
 		return Node{}, err
 	}
-	state, err := closed[NodeState](p.GetState(), "state of a node", false)
-	if err != nil {
-		return Node{}, err
-	}
 	attributes, err := rawJSON(p.GetAttributes(), "the facts of a node")
 	return Node{
-		Resource: resource, Depth: toInt(p.GetDepth()), State: state, Unresolved: p.GetUnresolved(), Attributes: attributes,
+		Resource: resource, Depth: toInt(p.GetDepth()), State: known[NodeState](p.GetState()),
+		Unresolved: p.GetUnresolved(), Attributes: attributes,
 	}, err
 }
 
@@ -413,14 +395,6 @@ func (e Edge) proto() *pb.Edge {
 }
 
 func edgeFrom(p *pb.Edge) (Edge, error) {
-	sense, err := closed[Sense](p.GetSense(), "sense of an edge", false)
-	if err != nil {
-		return Edge{}, err
-	}
-	origin, err := closed[Origin](p.GetOrigin(), "origin of an edge", false)
-	if err != nil {
-		return Edge{}, err
-	}
 	ends, err := instants("the interval of an edge", p.GetFrom(), p.GetTo())
 	if err != nil {
 		return Edge{}, err
@@ -430,8 +404,8 @@ func edgeFrom(p *pb.Edge) (Edge, error) {
 		Target: toInt(p.GetTarget()),
 		Type:   p.GetType(),
 		Label:  p.GetLabel(),
-		Sense:  sense,
-		Origin: origin,
+		Sense:  known[Sense](p.GetSense()),
+		Origin: known[Origin](p.GetOrigin()),
 		From:   ends[0],
 		To:     ends[1],
 	}, nil
@@ -467,19 +441,11 @@ func (c RelationshipCount) proto() *pb.RelationshipCount {
 }
 
 func relationshipCountFrom(p *pb.RelationshipCount) (RelationshipCount, error) {
-	sense, err := closed[Sense](p.GetSense(), "sense of a count", false)
-	if err != nil {
-		return RelationshipCount{}, err
-	}
-	direction, err := closed[CountDirection](p.GetDirection(), "direction of a count", false)
-	if err != nil {
-		return RelationshipCount{}, err
-	}
 	count, err := countFrom(p.GetCount())
 	return RelationshipCount{
 		Relationship: p.GetRelationship(),
-		Sense:        sense,
-		Direction:    direction,
+		Sense:        known[Sense](p.GetSense()),
+		Direction:    known[CountDirection](p.GetDirection()),
 		Type:         p.GetType(),
 		Count:        count,
 	}, err

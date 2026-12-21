@@ -133,7 +133,7 @@ type ResourceVersion struct {
 	WithheldLabels []string `json:"withheldLabels,omitempty"`
 	// Attributes is the recorded projection of the version, a JSON object, or empty for none.
 	Attributes json.RawMessage `json:"attributes,omitempty"`
-	// EndReason says why the version ended, and is empty while it is current.
+	// EndReason says why the version ended. It is empty for a current version or an unknown reason; check To.
 	EndReason EndReason `json:"endReason,omitempty"`
 	// SourceRevision is the plugin's revision of the version, evidence only.
 	SourceRevision string `json:"sourceRevision,omitempty"`

@@ -70,6 +70,7 @@ type WatchRoot struct {
 }
 
 // ResetCause says why a reader must read again what it follows, and not apply a delta.
+// An empty cause means the host gave a reason this SDK does not know. Read again just the same.
 type ResetCause string
 
 // The causes of a reset.
