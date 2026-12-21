@@ -13,6 +13,9 @@ import (
 // as untrusted: the bytes are admitted against the caps before they are decoded, the decoded value is checked after
 // it, and a failure of the plugin reaches the caller as a gRPC code and a sentence of this SDK, so that the hub reads
 // the code and no text of the plugin is ever shown.
+//
+// A call carries what the caller's context says of its lifetime and its trace ids, and none of its values: no
+// plugin context, no outgoing metadata, no baggage, no trace state.
 type Client struct {
 	client signalspb.SignalsPluginClient
 }
@@ -35,7 +38,7 @@ func (c *Client) Describe(ctx context.Context, request signals.DescribeRequest) 
 		return signals.Catalog{}, requestRefused(err)
 	}
 	reply := &replyCodec{}
-	out, err := c.client.Describe(ctx, request.ToProto(), options(reply)...)
+	out, err := c.client.Describe(callContext(ctx), request.ToProto(), options(reply)...)
 	if err != nil {
 		return signals.Catalog{}, callStatus(err)
 	}
@@ -58,7 +61,7 @@ func (c *Client) Query(ctx context.Context, request signals.QueryRequest) (signa
 		return signals.QueryResponse{}, requestRefused(err)
 	}
 	reply := &replyCodec{}
-	out, err := c.client.Query(ctx, request.ToProto(), options(reply)...)
+	out, err := c.client.Query(callContext(ctx), request.ToProto(), options(reply)...)
 	if err != nil {
 		return signals.QueryResponse{}, callStatus(err)
 	}

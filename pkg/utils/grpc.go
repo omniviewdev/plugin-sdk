@@ -14,8 +14,10 @@ import (
 // StreamingMethodFilter returns an otelgrpc Filter that skips long-lived
 // streaming RPCs. These streams can run for the entire plugin lifetime and
 // would produce never-ending spans, so they are covered by manual open-phase
-// spans instead. Credential services also own their spans: the generic stats
-// handler observes peer status text before it can be admitted. Both server
+// spans instead. Credential services and the signals service also own their
+// spans: the generic stats handler observes peer status text before it can be
+// admitted, and the client of a signals plugin replaces a plugin's text with a
+// sentence of the SDK. Both server
 // and client use this filter; other unary RPCs retain their normal telemetry.
 // Skipped RPCs still carry the caller's W3C traceparent: the SDK's dial options
 // and RegisterServerOpts install the interceptors.*Traceparent pair, which
@@ -34,13 +36,14 @@ func StreamingMethodFilter() otelgrpc.Filter {
 		"/Run",
 	}
 	return func(info *stats.RPCTagInfo) bool {
-		// Both unary and stream credentials own terminal status admission.
-		// Match the exact service, not a method suffix shared by other APIs.
+		// Both unary and stream credentials own terminal status admission, and so
+		// does the signals service. Match the exact service, not a method suffix
+		// shared by other APIs.
 		full := strings.TrimPrefix(info.FullMethodName, "/")
 		service, _, _ := strings.Cut(full, "/")
 		switch service {
 		case "omniview.sdk.credential.v1.CredentialPlugin", "omniview.sdk.credential.v1.CredentialBinding",
-			"omniview.sdk.credential.v1.CredentialHost":
+			"omniview.sdk.credential.v1.CredentialHost", "omniview.sdk.signals.v1.SignalsPlugin":
 			return false
 		}
 		for _, suffix := range skip {
