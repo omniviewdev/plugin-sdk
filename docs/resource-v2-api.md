@@ -718,15 +718,18 @@ Public error text must be safe for users. Never pass native error strings, crede
 
 ```go
 type ResourceOperationError struct {
-	Err         error    `json:"-"`
-	Code        string   `json:"code"`
-	Title       string   `json:"title"`
-	Message     string   `json:"message"`
-	Suggestions []string `json:"suggestions,omitempty"`
+	Err         error             `json:"-"`
+	Code        string            `json:"code"`
+	Title       string            `json:"title"`
+	Message     string            `json:"message"`
+	Suggestions []string          `json:"suggestions,omitempty"`
+	Fields      map[string]string `json:"fields,omitempty"`
 }
 ```
 
-Keep raw diagnostics in `Err`. `Unwrap` exposes them locally; JSON and `Error()` exclude them. The host retains final redaction, trusted provenance, and recovery policy. Across the resource transport the classification and `Message` cross (as a `LocalizedMessage` detail of the gRPC status, only for a reviewed class, valid UTF-8, at most `plugin.MaxErrorMessageBytes` bytes); `Title`, `Suggestions` and `Err` do not. A provider built on an older SDK sends the classification only, and its `Message` arrives empty.
+`Fields` says what is wrong with the input of a failed action or mutation: a map from a place to a public sentence. A key is a JSON Pointer ([RFC 6901](https://www.rfc-editor.org/rfc/rfc6901)) into the action's params or the mutation's body, 1 to `plugin.MaxErrorFieldKeyBytes` (256) bytes. A value is one sentence of 1 to `plugin.MaxErrorFieldValueBytes` (200) bytes, public-safe like `Message`. Both are valid UTF-8 with no control character. At most `plugin.MaxErrorFields` (32) entries. A map crosses only beside a `Message` that crosses (a missing, over-long or invalid `Message` takes it with it), and never for `PROVIDER_ERROR`. A map that breaks any bound, repeats a key, holds a control character or holds a key that is not a JSON Pointer is dropped whole, never cut, and the class and `Message` still cross. `Error()` and the status text never include it. The largest status (a full map and a 2,048-byte `Message`) is about 22 KiB in the trailer; see [what crosses the transport](resource-v2-contracts.md#results-and-errors).
+
+Keep raw diagnostics in `Err`. `Unwrap` exposes them locally; JSON and `Error()` exclude them. The host retains final redaction, trusted provenance, and recovery policy. Across the resource transport the classification, `Message` and `Fields` cross (`Message` as a `LocalizedMessage` detail of the gRPC status, only for a reviewed class, valid UTF-8, at most `plugin.MaxErrorMessageBytes` bytes; `Fields` as a `BadRequest` detail of the same status, sorted by key, only beside a `Message` that crosses); `Title`, `Suggestions` and `Err` do not. A provider built on an older SDK sends the classification only, and its `Message` arrives empty and its `Fields` nil. A host built on an older SDK skips the `BadRequest` detail and reads the class as before.
 
 | Condition | Classification |
 | --- | --- |

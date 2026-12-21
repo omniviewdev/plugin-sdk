@@ -22,12 +22,24 @@ const (
 // restores it. Title, Suggestions, and Err never cross. The host still owns
 // redaction, canonical AppError provenance, and recovery policy; provider text
 // and classification never grant permission.
+//
+// Fields names what is wrong with the input of a failed action or mutation, one
+// public sentence per place. A key is a JSON Pointer (RFC 6901) into the action's
+// params or the mutation's body, 1 to 256 bytes; a value is a public sentence of 1 to
+// 200 bytes of valid UTF-8; at most 32 entries (see plugin.MaxErrorFields,
+// plugin.MaxErrorFieldKeyBytes and plugin.MaxErrorFieldValueBytes). It crosses the
+// resource transport beside Message, in the same status, only when a Message is
+// carried (not for PROVIDER_ERROR); a map that breaks a bound, or holds a control
+// character, is dropped whole, never cut. The public-safe rule of Message holds for
+// each value: no credentials, private configuration or raw native diagnostics.
+// Error does not serialize it.
 type ResourceOperationError struct {
-	Err         error    `json:"-"`
-	Code        string   `json:"code"`
-	Title       string   `json:"title"`
-	Message     string   `json:"message"`
-	Suggestions []string `json:"suggestions,omitempty"`
+	Err         error             `json:"-"`
+	Code        string            `json:"code"`
+	Title       string            `json:"title"`
+	Message     string            `json:"message"`
+	Suggestions []string          `json:"suggestions,omitempty"`
+	Fields      map[string]string `json:"fields,omitempty"`
 }
 
 // Error returns JSON containing public classification and presentation only.
