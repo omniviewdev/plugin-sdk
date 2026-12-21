@@ -20,9 +20,10 @@ import (
 // It is the rule of the plain text of a presentation in pkg/resource/v2, so a text of a resource and a text of a signal
 // are held to one rule. A space, and a character of any script, is text.
 //
-// Validate refuses a text that breaks it, by the rule of the kind of the text (RuleDisplay for a display name, RuleLabels
-// for a label, and so on), and a builder replaces each such character with U+FFFD and adds CauseUTF8, as it does for a
-// byte that is not UTF-8. A refusal and a repair are in the words of this package: neither holds a byte that was read.
+// Validate refuses a text that breaks it, by the rule of the kind of the text (RuleDisplay for a display name,
+// RuleLabels for a label, and so on), and a builder replaces each such character with U+FFFD and adds CauseUTF8, as it
+// does for a byte that is not UTF-8. A refusal and a repair are in the words of this package: neither holds a byte
+// that was read.
 //
 // What the rule does not hold is data and not words: the bytes of a log line, the values of a string column, the
 // expression and the param values of a recipe, which the evaluator reads in its own language and the host never reads,

@@ -17,35 +17,39 @@ import (
 // characters with U+FFFD and says so with CauseUTF8.
 
 // unsafeCharacters are characters the rule refuses, each with the name that a failure shows.
-var unsafeCharacters = []struct{ name, text string }{
-	{"NUL", "\x00"},
-	{"tab", "\t"},
-	{"newline", "\n"},
-	{"carriage return", "\r"},
-	{"escape", "\x1b[31m"},
-	{"delete", "\x7f"},
-	{"C1 next line", "\u0085"},
-	{"C1 last", "\u009f"},
-	{"soft hyphen", "\u00ad"},
-	{"zero width space", "\u200b"},
-	{"zero width joiner", "\u200d"},
-	{"left-to-right mark", "\u200e"},
-	{"right-to-left override", "\u202e"},
-	{"word joiner", "\u2060"},
-	{"bidi isolate", "\u2066"},
-	{"byte order mark", "\ufeff"},
-	{"line separator", "\u2028"},
-	{"paragraph separator", "\u2029"},
-	{"tag character", "\U000e0041"},
+func unsafeCharacters() []struct{ name, text string } {
+	return []struct{ name, text string }{
+		{"NUL", "\x00"},
+		{"tab", "\t"},
+		{"newline", "\n"},
+		{"carriage return", "\r"},
+		{"escape", "\x1b[31m"},
+		{"delete", "\x7f"},
+		{"C1 next line", "\u0085"},
+		{"C1 last", "\u009f"},
+		{"soft hyphen", "\u00ad"},
+		{"zero width space", "\u200b"},
+		{"zero width joiner", "\u200d"},
+		{"left-to-right mark", "\u200e"},
+		{"right-to-left override", "\u202e"},
+		{"word joiner", "\u2060"},
+		{"bidi isolate", "\u2066"},
+		{"byte order mark", "\ufeff"},
+		{"line separator", "\u2028"},
+		{"paragraph separator", "\u2029"},
+		{"tag character", "\U000e0041"},
+	}
 }
 
 // plainTexts are texts that the rule accepts. A space, other scripts, accents and symbols are text.
-var plainTexts = []string{
-	"Pod CPU usage",
-	"ünïcode ✓ 日本語 ŝ",
-	"  spaced  ",
-	"a\u00a0b",
-	"\uFFFD",
+func plainTexts() []string {
+	return []string{
+		"Pod CPU usage",
+		"ünïcode ✓ 日本語 ŝ",
+		"  spaced  ",
+		"a\u00a0b",
+		"\uFFFD",
+	}
 }
 
 // textKind is a kind of text that a provider returns, and the check that holds it: check puts text in the place and
@@ -75,7 +79,9 @@ func valueField(f *signals.Frame) *signals.Field { return &f.Fields[seriesValue]
 
 // validInfo is a source of a session that Validate accepts.
 func validInfo() signals.SourceInfo {
-	return signals.SourceInfo{ID: "api-1/main", State: signals.StateStreaming, Labels: []signals.Label{{Key: "k", Value: "v"}}}
+	return signals.SourceInfo{
+		ID: "api-1/main", State: signals.StateStreaming, Labels: []signals.Label{{Key: "k", Value: "v"}},
+	}
 }
 
 func infoKind(name string, rule signals.Rule, set func(*signals.SourceInfo, string)) textKind {
@@ -199,7 +205,8 @@ func textKinds() []textKind {
 			return signals.SourcePage{Facets: []signals.Facet{{Key: "k" + text}}}.Validate()
 		}},
 		{name: "the value of a facet", rule: signals.RuleLabels, check: func(_ testing.TB, text string) error {
-			return signals.SourcePage{Facets: []signals.Facet{{Key: "k", Values: []signals.FacetValue{{Value: text}}}}}.Validate()
+			facet := signals.Facet{Key: "k", Values: []signals.FacetValue{{Value: text}}}
+			return signals.SourcePage{Facets: []signals.Facet{facet}}.Validate()
 		}},
 		{name: "the value of a page of the values of a facet", rule: signals.RuleLabels,
 			check: func(_ testing.TB, text string) error {
@@ -217,7 +224,7 @@ func textKinds() []textKind {
 func TestEveryKindOfProviderTextRefusesEveryUnsafeCharacter(t *testing.T) {
 	for _, kind := range textKinds() {
 		t.Run(kind.name, func(t *testing.T) {
-			for _, bad := range unsafeCharacters {
+			for _, bad := range unsafeCharacters() {
 				text := "a" + bad.text + "b"
 				err := kind.check(t, text)
 				require.Error(t, err, bad.name)
@@ -238,7 +245,7 @@ func TestEveryKindOfProviderTextAcceptsPlainText(t *testing.T) {
 			continue
 		}
 		t.Run(kind.name, func(t *testing.T) {
-			for _, text := range plainTexts {
+			for _, text := range plainTexts() {
 				require.NoError(t, kind.check(t, text), "%q", text)
 			}
 		})

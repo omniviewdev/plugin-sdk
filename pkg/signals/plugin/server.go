@@ -55,7 +55,7 @@ func (s *Server) Describe(ctx context.Context, m *signalspb.DescribeRequest) (*s
 	if err != nil {
 		return nil, providerStatus(err)
 	}
-	if err := catalog.Validate(); err != nil {
+	if err = catalog.Validate(); err != nil {
 		return nil, answerRefused(err)
 	}
 	return catalog.ToProto(), nil
@@ -77,7 +77,7 @@ func (s *Server) Query(ctx context.Context, m *signalspb.QueryRequest) (*signals
 	if err != nil {
 		return nil, providerStatus(err)
 	}
-	if err := response.Validate(); err != nil {
+	if err = response.Validate(); err != nil {
 		return nil, answerRefused(err)
 	}
 	return response.ToProto(), nil

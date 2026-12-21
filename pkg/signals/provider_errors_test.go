@@ -15,14 +15,18 @@ const providerSecret = "token=abc123 at https://internal.example/path"
 
 func TestATypedProviderErrorIsOfItsKindAndSaysTheSentenceOfItsKind(t *testing.T) {
 	cause := errors.New(providerSecret)
-	for kind, build := range map[signals.ProviderErrorKind]func(error) error{
-		signals.FailUnsupported: signals.Unsupported,
-		signals.FailNotFound:    signals.NotFound,
-		signals.FailInvalid:     signals.Invalid,
-		signals.FailUnavailable: signals.Unavailable,
-		signals.FailDeadline:    signals.DeadlineExceeded,
-		signals.FailTooLarge:    signals.TooLarge,
+	for _, tc := range []struct {
+		kind  signals.ProviderErrorKind
+		build func(error) error
+	}{
+		{signals.FailUnsupported, signals.Unsupported},
+		{signals.FailNotFound, signals.NotFound},
+		{signals.FailInvalid, signals.Invalid},
+		{signals.FailUnavailable, signals.Unavailable},
+		{signals.FailDeadline, signals.DeadlineExceeded},
+		{signals.FailTooLarge, signals.TooLarge},
 	} {
+		kind, build := tc.kind, tc.build
 		t.Run(string(kind), func(t *testing.T) {
 			err := build(cause)
 			require.Equal(t, kind, signals.ProviderErrorKindOf(err))

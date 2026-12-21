@@ -112,8 +112,10 @@ func TestARefusedRequestRunsNoProviderCode(t *testing.T) {
 	}
 
 	describe := map[string][]byte{
-		"an empty connection":                     marshal(t, &signalspb.DescribeRequest{}),
-		"a connection over its cap":               marshal(t, &signalspb.DescribeRequest{Connection: strings.Repeat("c", signals.MaxIDBytes+1)}),
+		"an empty connection": marshal(t, &signalspb.DescribeRequest{}),
+		"a connection over its cap": marshal(t, &signalspb.DescribeRequest{
+			Connection: strings.Repeat("c", signals.MaxIDBytes+1),
+		}),
 		"a field that this version does not know": unknownField(marshal(t, validDescribe().ToProto())),
 	}
 	for name, data := range describe {
@@ -178,7 +180,9 @@ func TestACallerThatIsGoneEndsTheProvidersContextBeforeTheDeadline(t *testing.T)
 func TestCancelReachesTheProvider(t *testing.T) {
 	started := make(chan struct{})
 	seen := make(chan error, 1)
-	client := serveProvider(t, &fake{t: t, query: func(ctx context.Context, _ signals.QueryRequest) (signals.QueryResponse, error) {
+	client := serveProvider(t, &fake{t: t, query: func(
+		ctx context.Context, _ signals.QueryRequest,
+	) (signals.QueryResponse, error) {
 		close(started)
 		<-ctx.Done()
 		seen <- ctx.Err()
@@ -238,8 +242,12 @@ func textCases(t testing.TB) map[string]func(bad string) (signals.Catalog, signa
 		}),
 		"the name of a field":         response(func(r *signals.QueryResponse, s string) { value(r).Name = "cpu_usage" + s }),
 		"the display name of a field": response(func(r *signals.QueryResponse, s string) { value(r).Display = "CPU " + s }),
-		"the key of a label":          response(func(r *signals.QueryResponse, s string) { value(r).Labels[0].Key = "pod" + s }),
-		"the value of a label":        response(func(r *signals.QueryResponse, s string) { value(r).Labels[0].Value = "api" + s }),
+		"the key of a label": response(func(r *signals.QueryResponse, s string) {
+			value(r).Labels[0].Key = "pod" + s
+		}),
+		"the value of a label": response(func(r *signals.QueryResponse, s string) {
+			value(r).Labels[0].Value = "api" + s
+		}),
 		"a text of the source of a frame": response(func(r *signals.QueryResponse, s string) {
 			r.Frames[0].Meta.Source.ConnectionID = "prod" + s
 		}),
@@ -254,12 +262,14 @@ func textCases(t testing.TB) map[string]func(bad string) (signals.Catalog, signa
 	}
 }
 
-var badTexts = []string{"\x00", "\n", "\x1b[2J", "\u202e", "\u200b", "\u2028", "\ufeff"}
+func badTexts() []string {
+	return []string{"\x00", "\n", "\x1b[2J", "\u202e", "\u200b", "\u2028", "\ufeff"}
+}
 
 func TestTextThatBreaksTheRuleIsTheProvidersInternalErrorAndNeverCrossesTheWire(t *testing.T) {
 	for name, build := range textCases(t) {
 		t.Run(name, func(t *testing.T) {
-			for _, bad := range badTexts {
+			for _, bad := range badTexts() {
 				catalog, response := build(bad)
 				client := serveProvider(t, &fake{t: t,
 					describe: func(context.Context, signals.DescribeRequest) (signals.Catalog, error) { return catalog, nil },
@@ -366,7 +376,9 @@ func TestAFakeProviderAnswersDescribeAndQueryThroughGRPCWithTheFramesItBuilt(t *
 	require.NoError(t, err)
 	require.Equal(t, numeric, gotNumeric)
 
-	request.Window = signals.ReadWindow{Range: &signals.Window{From: testStart, To: testStart + 165_000_000, Step: 15_000_000}}
+	request.Window = signals.ReadWindow{
+		Range: &signals.Window{From: testStart, To: testStart + 165_000_000, Step: 15_000_000},
+	}
 	gotSeries, err := client.Query(t.Context(), request)
 	require.NoError(t, err)
 	require.Equal(t, series, gotSeries)

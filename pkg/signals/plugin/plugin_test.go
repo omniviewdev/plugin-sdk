@@ -47,7 +47,7 @@ func TestRegisterPluginRegistersSignals(t *testing.T) {
 
 	require.NoError(t, signalsplugin.RegisterPlugin(p, neverCalled(t)))
 	require.Equal(t, "signals", signalsplugin.PluginID)
-	require.Equal(t, string(capability.Signals), signalsplugin.PluginID)
+	require.Equal(t, signalsplugin.PluginID, string(capability.Signals))
 	require.Equal(t, []string{"settings", "signals"}, capabilities(p))
 	registered, ok := p.GetPluginMap()[signalsplugin.PluginID].(*signalsplugin.Plugin)
 	require.True(t, ok)
@@ -59,7 +59,7 @@ func TestRegisteringRefusesWhatCannotWorkAndInstallsNothing(t *testing.T) {
 	p := newRegistrationPlugin(t)
 	require.Error(t, signalsplugin.RegisterPlugin(nil, neverCalled(t)), "a nil plugin")
 	require.Error(t, signalsplugin.RegisterPlugin(p, nil), "a nil provider")
-	require.NotContains(t, capabilities(p), signalsplugin.PluginID, "a refused registration does not announce the capability")
+	require.NotContains(t, capabilities(p), signalsplugin.PluginID, "a refused registration announces nothing")
 }
 
 func TestAPluginServesTheSignalsServiceAndItsClientIsAProvider(t *testing.T) {
@@ -69,7 +69,8 @@ func TestAPluginServesTheSignalsServiceAndItsClientIsAProvider(t *testing.T) {
 	}}
 	require.NoError(t, signalsplugin.RegisterPlugin(p, provider))
 
-	registered := p.GetPluginMap()[signalsplugin.PluginID].(plugin.GRPCPlugin)
+	registered, ok := p.GetPluginMap()[signalsplugin.PluginID].(plugin.GRPCPlugin)
+	require.True(t, ok)
 	conn := serve(t, func(s *grpc.Server) { require.NoError(t, registered.GRPCServer(nil, s)) })
 	client, err := registered.GRPCClient(t.Context(), nil, conn)
 	require.NoError(t, err)

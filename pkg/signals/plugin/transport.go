@@ -61,7 +61,9 @@ func (a *admission) unmarshal(in protoiface.UnmarshalInput) (protoiface.Unmarsha
 	out := protoiface.UnmarshalOutput{Flags: protoiface.UnmarshalInitialized}
 	if err := signals.AdmitWire(a.name, in.Buf); err != nil {
 		a.err = err
-		return out, nil
+		// The refusal is the handler's to answer, as InvalidArgument: a codec's own error would reach the caller as a
+		// status of gRPC's, and the request would be refused by what the decoder says and not by the SDK.
+		return out, nil //nolint:nilerr // The refusal is kept in a.err for the handler.
 	}
 	return out, proto.UnmarshalOptions{Resolver: in.Resolver}.Unmarshal(in.Buf, a.into)
 }
@@ -92,7 +94,11 @@ func admitted[T any, PT interface {
 			return nil, status.Error(codes.Internal, signals.FailInternal.Sentence())
 		}
 		handler := func(ctx context.Context, message any) (any, error) {
-			reply, err := call(server, ctx, message.(PT))
+			decoded, typed := message.(PT)
+			if !typed {
+				return nil, status.Error(codes.Internal, signals.FailInternal.Sentence())
+			}
+			reply, err := call(server, ctx, decoded)
 			if err != nil {
 				return nil, err
 			}

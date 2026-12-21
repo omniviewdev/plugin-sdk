@@ -63,7 +63,7 @@ func TestAnAnswerThatBreaksACapOfTheWireIsRefusedByTheClientAndNeverReadAsAMessa
 func TestTextThatBreaksTheRuleIsRefusedByTheClientWhoeverSentIt(t *testing.T) {
 	for name, build := range textCases(t) {
 		t.Run(name, func(t *testing.T) {
-			for _, bad := range badTexts {
+			for _, bad := range badTexts() {
 				catalog, response := build(bad)
 				client := clientOf(t, &rogue{
 					describe: func(context.Context, *signalspb.DescribeRequest) (*signalspb.Catalog, error) {
@@ -96,20 +96,24 @@ func TestTextThatBreaksTheRuleIsRefusedByTheClientWhoeverSentIt(t *testing.T) {
 
 func TestAStatusOfAPluginIsKeptAsItsCodeAndTheSentenceOfTheSDK(t *testing.T) {
 	const secret = "token=abc123 at /home/user/.config"
-	for code, kind := range map[codes.Code]signals.ProviderErrorKind{
-		codes.Unimplemented:      signals.FailUnsupported,
-		codes.NotFound:           signals.FailNotFound,
-		codes.InvalidArgument:    signals.FailInvalid,
-		codes.Unavailable:        signals.FailUnavailable,
-		codes.DeadlineExceeded:   signals.FailDeadline,
-		codes.ResourceExhausted:  signals.FailTooLarge,
-		codes.Canceled:           signals.FailCanceled,
-		codes.Internal:           signals.FailInternal,
-		codes.PermissionDenied:   signals.FailInternal,
-		codes.Unauthenticated:    signals.FailInternal,
-		codes.FailedPrecondition: signals.FailInternal,
-		codes.Unknown:            signals.FailInternal,
+	for _, tc := range []struct {
+		code codes.Code
+		kind signals.ProviderErrorKind
+	}{
+		{codes.Unimplemented, signals.FailUnsupported},
+		{codes.NotFound, signals.FailNotFound},
+		{codes.InvalidArgument, signals.FailInvalid},
+		{codes.Unavailable, signals.FailUnavailable},
+		{codes.DeadlineExceeded, signals.FailDeadline},
+		{codes.ResourceExhausted, signals.FailTooLarge},
+		{codes.Canceled, signals.FailCanceled},
+		{codes.Internal, signals.FailInternal},
+		{codes.PermissionDenied, signals.FailInternal},
+		{codes.Unauthenticated, signals.FailInternal},
+		{codes.FailedPrecondition, signals.FailInternal},
+		{codes.Unknown, signals.FailInternal},
 	} {
+		code, kind := tc.code, tc.kind
 		t.Run(code.String(), func(t *testing.T) {
 			client := clientOf(t, &rogue{
 				query: func(context.Context, *signalspb.QueryRequest) (*signalspb.QueryResponse, error) {
@@ -160,8 +164,8 @@ func fieldsSet(m protoreflect.Message, into map[string]bool) {
 }
 
 // What the client sends is what the hub asked, and nothing else: no principal, no credential, no other connection. The
-// bytes are what a plugin receives, read back as the plugin would, and a plugin that is strict about what the host sends
-// admits them.
+// bytes are what a plugin receives, read back as the plugin would, and a plugin that is strict about what the host
+// sends admits them.
 func TestWhatTheClientSendsHoldsOnlyWhatTheHubAsked(t *testing.T) {
 	var describe, query [][]byte
 	client := clientOf(t, &rogue{
@@ -180,7 +184,9 @@ func TestWhatTheClientSendsHoldsOnlyWhatTheHubAsked(t *testing.T) {
 	rows := validRequest()
 	rows.Window = signals.ReadWindow{Rows: &signals.RowsRead{Limit: 50, Cursor: "c", Order: signals.OrderNewestFirst}}
 	recipe := validRequest()
-	recipe.Recipes = []signals.Recipe{{ID: "rate", Evaluator: "beta", Expression: "x", Params: []signals.RecipeParam{{Name: "w", Value: "5m"}}}}
+	recipe.Recipes = []signals.Recipe{{
+		ID: "rate", Evaluator: "beta", Expression: "x", Params: []signals.RecipeParam{{Name: "w", Value: "5m"}},
+	}}
 	rng := validRequest()
 	rng.Window = signals.ReadWindow{Range: &signals.Window{From: testStart, To: testStart + 60_000_000, Step: 15_000_000}}
 	for _, r := range []signals.QueryRequest{validRequest(), rows, recipe, rng} {

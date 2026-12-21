@@ -233,7 +233,9 @@ func checkDescriptor(d *Descriptor) *Error {
 	if err := checkDescriptorKind(d); err != nil {
 		return err
 	}
-	if err := refuseProviderText(RuleDisplay, "", "the display name of the signal", d.Display, MaxDisplayBytes); err != nil {
+	if err := refuseProviderText(
+		RuleDisplay, "", "the display name of the signal", d.Display, MaxDisplayBytes,
+	); err != nil {
 		return err
 	}
 	if err := checkSourceTexts(&d.Source); err != nil {

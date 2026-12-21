@@ -50,7 +50,7 @@ func BenchmarkQueryRoundTrip(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()
 		for b.Loop() {
-			if _, err := client.Query(b.Context(), request); err != nil {
+			if _, err = client.Query(b.Context(), request); err != nil {
 				b.Fatal(err)
 			}
 		}

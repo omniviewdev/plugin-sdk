@@ -13,7 +13,7 @@ import (
 // A builder repairs what Validate refuses, so that a provider that makes its frames with one never sees a refusal for
 // the characters of a text: each control or format character becomes U+FFFD, and the frame says so with CauseUTF8.
 func TestTheBuilderReplacesUnsafeCharactersAndSaysSo(t *testing.T) {
-	for _, bad := range unsafeCharacters {
+	for _, bad := range unsafeCharacters() {
 		t.Run(bad.name, func(t *testing.T) {
 			text := "a" + bad.text + "b"
 			frame, err := seriesWith(func(s *signals.SeriesSpec) {
@@ -36,7 +36,8 @@ func TestTheBuilderReplacesUnsafeCharactersAndSaysSo(t *testing.T) {
 					return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == '\u2028' || r == '\u2029'
 				}))
 			}
-			require.True(t, strings.HasPrefix(value.Display, "a\uFFFD") && strings.HasSuffix(value.Display, "b"), "%q", value.Display)
+			require.True(t, strings.HasPrefix(value.Display, "a\uFFFD"), "%q", value.Display)
+			require.True(t, strings.HasSuffix(value.Display, "b"), "%q", value.Display)
 		})
 	}
 }
@@ -50,7 +51,7 @@ func TestTheBuilderReplacesEachUnsafeCharacterByOneU_FFFD(t *testing.T) {
 }
 
 func TestTheBuilderKeepsPlainTextAsItIs(t *testing.T) {
-	for _, text := range plainTexts {
+	for _, text := range plainTexts() {
 		frame, err := seriesWith(func(s *signals.SeriesSpec) {
 			s.Display = text
 			s.Labels = []signals.Label{{Key: "k", Value: text}}
@@ -63,7 +64,7 @@ func TestTheBuilderKeepsPlainTextAsItIs(t *testing.T) {
 }
 
 func TestTheMessageOfAFrameWithNoDataIsRepaired(t *testing.T) {
-	for _, bad := range unsafeCharacters {
+	for _, bad := range unsafeCharacters() {
 		frame := signals.NoData(signals.KindLogs, signals.StatusFailed, "gone"+bad.text+"away")
 		require.NoError(t, frame.Validate(nil), bad.name)
 		require.NotContains(t, frame.Meta.Message, bad.text, bad.name)
@@ -73,7 +74,7 @@ func TestTheMessageOfAFrameWithNoDataIsRepaired(t *testing.T) {
 }
 
 func TestTheTextOfALogSourceIsRepaired(t *testing.T) {
-	for _, bad := range unsafeCharacters {
+	for _, bad := range unsafeCharacters() {
 		b := signals.NewLogs(signals.LogsSpec{})
 		subject, err := b.AddSubject(testPlugin, resource("api-1"))
 		require.NoError(t, err)

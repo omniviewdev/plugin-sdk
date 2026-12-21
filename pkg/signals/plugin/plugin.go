@@ -49,8 +49,8 @@ func (p *Plugin) GRPCClient(_ context.Context, _ *plugin.GRPCBroker, c *grpc.Cli
 	return NewClient(c), nil
 }
 
-// RegisterPlugin registers the signals capability with the plugin system. It returns an error for a plugin or a provider
-// that is nil, and registers nothing then: a plugin announces the capability only by registering a provider.
+// RegisterPlugin registers the signals capability with the plugin system. It returns an error for a plugin or a
+// provider that is nil, and registers nothing then: a plugin announces the capability only by registering a provider.
 func RegisterPlugin(p *sdk.Plugin, provider signals.Provider) error {
 	if p == nil {
 		return errors.New("signals: the plugin is nil")
