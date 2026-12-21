@@ -121,6 +121,27 @@ func shiftInstants(message protoreflect.Message) {
 	}
 }
 
+// stampOneByOne gives the changes of an answer instants of the host's own, one for each change in the order it lists
+// them, as a reference history that stamps each change as it records it does.
+func stampOneByOne(_, response proto.Message) {
+	answer, ok := response.(*pb.ChangesResponse)
+	if !ok {
+		return
+	}
+	at := func(i int) *timestamppb.Timestamp {
+		return timestamppb.New(hostgraphtest.Epoch().Add(time.Duration(i) * time.Microsecond))
+	}
+	for i, change := range answer.GetNodes() {
+		change.At = at(i)
+	}
+	for i, change := range answer.GetEdges() {
+		change.At = at(i)
+	}
+	for i, change := range answer.GetRuns() {
+		change.At = at(i)
+	}
+}
+
 func TestConformDoesNotHoldAHostToAnOrderTheContractDoesNotGive(t *testing.T) {
 	for name, tc := range map[string]struct {
 		loose  bool
@@ -132,6 +153,10 @@ func TestConformDoesNotHoldAHostToAnOrderTheContractDoesNotGive(t *testing.T) {
 			reverseEdges(request, response)
 			reverseInstants(request, response)
 			shiftInstants(response.ProtoReflect())
+		}},
+		"changes that the host stamps one by one": {true, func(request, response proto.Message) {
+			reverseInstants(request, response)
+			stampOneByOne(request, response)
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -228,23 +253,35 @@ func sayHowNodesStoodThen(request, response proto.Message) {
 	}
 }
 
+// runBackwards gives the first three changes of resources instants of the host's own that run backwards, as a host
+// that lists them in no order of time does. They share an instant in the golden answer, which leaves them in any order.
+func runBackwards(_, response proto.Message) {
+	if answer, ok := response.(*pb.ChangesResponse); ok && len(answer.GetNodes()) >= 3 {
+		for i, change := range answer.GetNodes()[:3] {
+			change.At = timestamppb.New(hostgraphtest.Epoch().Add(time.Duration(3-i) * time.Microsecond))
+		}
+	}
+}
+
 func TestConformStillHoldsAHostToWhatTheContractGives(t *testing.T) {
 	for name, tc := range map[string]struct {
 		failing string
+		loose   bool
 		change  answerChange
 	}{
-		"a change at another instant":            {"changes_populations", moveAChangeToAnotherInstant},
-		"runs that swap their instants":          {"changes_populations", swapTheInstantsOfTwoRuns},
-		"an edge that reads the other way":       {"neighbourhood_both", readEdgesTheOtherWay},
-		"an edge of another relationship":        {"neighbourhood_down", changeTheRelationshipOfAnEdge},
-		"an edge that is missing":                {"neighbourhood_down", dropAnEdge},
-		"a node change with no incarnation":      {"changes_resource", forgetTheIncarnationOfNodeChanges},
-		"a node with no incarnation":             {"neighbourhood_down", forgetTheIncarnationOfTheFirstNode},
-		"a diff that gives a neighbour no depth": {"diff_widget", giveTheNeighboursOfADiffNoDepth},
-		"a node that says how it stood then":     {"neighbourhood_at_first_commit", sayHowNodesStoodThen},
+		"a change at another instant":            {"changes_populations", false, moveAChangeToAnotherInstant},
+		"runs that swap their instants":          {"changes_populations", false, swapTheInstantsOfTwoRuns},
+		"an edge that reads the other way":       {"neighbourhood_both", false, readEdgesTheOtherWay},
+		"an edge of another relationship":        {"neighbourhood_down", false, changeTheRelationshipOfAnEdge},
+		"an edge that is missing":                {"neighbourhood_down", false, dropAnEdge},
+		"a node change with no incarnation":      {"changes_resource", false, forgetTheIncarnationOfNodeChanges},
+		"a node with no incarnation":             {"neighbourhood_down", false, forgetTheIncarnationOfTheFirstNode},
+		"a diff that gives a neighbour no depth": {"diff_widget", false, giveTheNeighboursOfADiffNoDepth},
+		"a node that says how it stood then":     {"neighbourhood_at_first_commit", false, sayHowNodesStoodThen},
+		"instants that run backwards":            {"changes_resource", true, runBackwards},
 	} {
 		t.Run(name, func(t *testing.T) {
-			require.Contains(t, conformWith(t, false, tc.change), tc.failing)
+			require.Contains(t, conformWith(t, tc.loose, tc.change), tc.failing)
 		})
 	}
 }

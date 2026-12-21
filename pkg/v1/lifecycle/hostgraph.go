@@ -66,8 +66,9 @@ type callbackBroker interface {
 // charge every call, the largest message the server receives, a stats handler. They follow the options that the broker
 // gives the server, so that the host's win a conflict. The SDK decodes a request into its own types, and holds it to
 // the bounds of the package, after the interceptors run; an interceptor sees the status the call returns, a refusal by
-// the SDK of an invalid request included. A message over the receive bound is refused by gRPC before any interceptor
-// runs: a host that counts those calls too reads them from a stats handler.
+// the SDK of an invalid request included. A unary request over the receive bound is refused by gRPC before any
+// interceptor runs, so a host that counts those calls too reads them from a stats handler; a stream interceptor does
+// see a watch whose request is over it, as the status the call ends with.
 func (c *Client) ServeHostGraph(
 	ctx context.Context, service hostgraph.Service, options ...grpc.ServerOption,
 ) (func(), error) {

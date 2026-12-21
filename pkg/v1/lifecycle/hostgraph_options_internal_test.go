@@ -197,12 +197,18 @@ func TestServeHostGraphServesTheServerOptionsOfTheHost(t *testing.T) {
 	require.Equal(t, method("Find", codes.ResourceExhausted), next())
 	require.Zero(t, service.reads.Load(), "a call that was refused reached the service of the host")
 
-	// A watch is a call of the stream interceptor, refused by the SDK as invalid or ended by the plugin.
+	// A watch is a call of the stream interceptor: refused by the SDK as invalid, or by gRPC as over the receive bound
+	// (the handler reads the request of a stream after the interceptor starts), or ended by the plugin.
 	refused, err := raw.Watch(ctx, &pb.WatchRequest{Connections: []*pb.WatchConnection{{Connection: ""}}})
 	require.NoError(t, err)
 	_, err = refused.Recv()
 	require.Equal(t, codes.InvalidArgument, status.Code(err))
 	require.Equal(t, method("Watch", codes.InvalidArgument), next())
+	oversized, err := raw.Watch(ctx, &pb.WatchRequest{Cursor: strings.Repeat("c", 2*receiveBound)})
+	require.NoError(t, err)
+	_, err = oversized.Recv()
+	require.Equal(t, codes.ResourceExhausted, status.Code(err))
+	require.Equal(t, method("Watch", codes.ResourceExhausted), next())
 	watch, err := binding.Watch(ctx, hostgraph.WatchRequest{})
 	require.NoError(t, err)
 	require.NoError(t, watch.Close())
@@ -219,5 +225,9 @@ func TestServeHostGraphServesTheServerOptionsOfTheHost(t *testing.T) {
 		}, hooks.unary,
 		"an interceptor sees the calls that gRPC hands on, the SDK's refusal of one and its own",
 	)
-	require.Equal(t, []call{method("Watch", codes.InvalidArgument), method("Watch", codes.Canceled)}, hooks.streams)
+	require.Equal(
+		t, []call{
+			method("Watch", codes.InvalidArgument), method("Watch", codes.ResourceExhausted), method("Watch", codes.Canceled),
+		}, hooks.streams,
+	)
 }

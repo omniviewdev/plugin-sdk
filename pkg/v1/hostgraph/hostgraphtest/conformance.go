@@ -212,9 +212,9 @@ const conformanceTimeout = 10 * time.Second
 //
 // A read is held to what the contract of the hostgraph package gives, and to no more. It is not held to the order of
 // the edges of a neighbourhood, or to the order of the changes of one kind (resources, relationships or runs) that
-// share an instant; the order of the instants, and every other order, is compared. It is not held to an incarnation on
-// the ends of an edge change or on a match of a find (see [Mask]). Everything else of an answer, the depth and the
-// state of a node included, is compared.
+// share an instant; the order of the instants (the host's own, when looseInstants leaves the golden ones out), and
+// every other order, is compared. It is not held to an incarnation on the ends of an edge change or on a match of a
+// find (see [Mask]). Everything else of an answer, the depth and the state of a node included, is compared.
 func Conform(t testing.TB, conn grpc.ClientConnInterface, looseInstants bool, driver WatchDriver) {
 	t.Helper()
 	cases, err := Cases()
@@ -246,7 +246,9 @@ func conformRead(
 		return
 	}
 	want := golden.Response
-	unordered(want, got, loose)
+	if problem := unordered(want, got, loose); problem != "" {
+		t.Errorf("%s: %s", golden.Name, problem)
+	}
 	names := make(map[string]string)
 	mask(got.ProtoReflect(), loose, names)
 	for name := range names {

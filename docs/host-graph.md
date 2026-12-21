@@ -153,11 +153,11 @@ stop, err := client.ServeHostGraph(ctx, service,
 	grpc.ChainUnaryInterceptor(audit.Unary),   // each read
 	grpc.ChainStreamInterceptor(audit.Stream), // each watch
 	grpc.MaxRecvMsgSize(64<<10),               // the largest request
-	grpc.StatsHandler(audit.Stats),            // every call, including one that gRPC refuses first
+	grpc.StatsHandler(audit.Stats),            // every call, including a read that gRPC refuses first
 )
 ```
 
 - An interceptor runs before the SDK decodes a request into its own types and holds it to the bounds of the package, so it sees every call that gRPC hands on. It also sees the status that the call ends with: a call that the SDK refuses as invalid ends `InvalidArgument` ("INVALID_REQUEST") and never reaches your service, so audit and charge it in the interceptor.
-- gRPC refuses a message over the receive bound with `ResourceExhausted` before any interceptor runs. A plugin reads it as `RESOURCE_LIMIT`. To count those calls too, add a `grpc.StatsHandler`. Choose a bound that admits every request your plugins may validly send: it is made of texts, lists and tokens that the `Max` constants bound.
-- An interceptor that refuses a call returns a status, which reaches the plugin as an error of the SDK: `ResourceExhausted` is `RESOURCE_LIMIT`, `Unavailable` is `UNAVAILABLE`, `Canceled` is `CANCELLED`, `DeadlineExceeded` is `TIMEOUT`, and a status with any other code is `INTERNAL`, with no sentence.
+- gRPC refuses a unary request over the receive bound with `ResourceExhausted` before any interceptor runs. A plugin reads it as `RESOURCE_LIMIT`. To count those calls too, add a `grpc.StatsHandler`, which sees every call. A watch is different: the stream handler reads its request, so a stream interceptor sees a watch over the bound, and the status it ends with. Choose a bound that admits every request your plugins may validly send: it is made of texts, lists and tokens that the `Max` constants bound.
+- An interceptor that refuses a call returns a status, which reaches the plugin as an error of the SDK: `ResourceExhausted` is `RESOURCE_LIMIT`, `Unavailable` is `UNAVAILABLE`, `Unimplemented` is `UNSUPPORTED`, `Canceled` is `CANCELLED`, `DeadlineExceeded` is `TIMEOUT`, and a status with any other code is `INTERNAL`, with no sentence.
 - Your options follow the options the broker gives the server (its credentials), so yours win a conflict. A host that builds its own gRPC server sets the same options on it, and registers the service with `hostgraph.RegisterServer`.
