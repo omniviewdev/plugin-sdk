@@ -378,7 +378,7 @@ The [Go package overview](pkg/resource/v2/doc.go) links those concepts to the
 get-only, controller lifecycle and custom-provider generation issuance.
 
 Resource RPC wire `5` carries strict JSON action descriptors with a required
-effect. Resource actions and the separate tools contract `3` share
+effect. Resource actions, connection actions and plugin actions share
 [`pkg/action`](pkg/action) descriptors and schemas. Rebuild host and plugin
 consumers when moving from an older resource wire; mismatched versions have no
 fallback. The host callback broker and resource-aware utility wire remain
@@ -392,7 +392,7 @@ SDK v0.42.0 adds `Issuer.SignsIn`, an issuer that signs in the plugin's own
 connections when a host that negotiated `credential.prompt.v1` asks it to, and
 `DeviceCodePrompt.VerificationURIComplete`, the address that already carries a
 device code, on the origin of `VerificationURI`. Without prompts the issuer is an
-ordinary one; the resource, tools and broker wires are unchanged. See the
+ordinary one; the resource and broker wires are unchanged. See the
 [credential capability](docs/credentials-proposal.md#sign-a-connection-in).
 
 On wire `5`, negotiate optional traits separately from the wire version.

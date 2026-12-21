@@ -10,7 +10,7 @@ import (
 	"google.golang.org/grpc/mem"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
-	activitypb "github.com/omniviewdev/plugin-sdk/proto/v1/activity"
+	hostconnectionspb "github.com/omniviewdev/plugin-sdk/proto/v1/hostconnections"
 )
 
 // This test binary imports the negotiation leaf and generated bindings, not
@@ -21,7 +21,7 @@ func TestCredentialImportPreservesStockCodec(t *testing.T) {
 		t.Fatal(err)
 	}
 	unknown := []byte{120, 1}
-	var in activitypb.BindRequest
+	var in hostconnectionspb.CallRequest
 	if err := encoding.GetCodecV2("proto").Unmarshal(mem.BufferSlice{mem.SliceBuffer(unknown)}, &in); err != nil ||
 		!bytes.Equal(in.ProtoReflect().GetUnknown(), unknown) {
 		t.Fatal("importing negotiation changed the stock decoder")

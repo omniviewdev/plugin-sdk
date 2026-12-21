@@ -7,6 +7,7 @@ import (
 	"github.com/hashicorp/go-plugin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
@@ -62,6 +63,22 @@ func TestLifecycleAnnouncesOnlyListedCapabilities(t *testing.T) {
 	for _, name := range caps.GetCapabilities() {
 		_, listed := capability.Parse(name)
 		require.True(t, listed, name)
+	}
+}
+
+// RegisterCapability takes any name, so the raw path can still register one the capability list does not know,
+// "tools" among them. The lifecycle service refuses to start with it: such a name is never announced to a host.
+func TestRawRegistrationOfAnUnlistedCapabilityDoesNotStart(t *testing.T) {
+	for _, name := range []string{"tools", "gadget"} {
+		p := &Plugin{meta: config.PluginMeta{ID: "test-plugin", Version: "1.0.0"}}
+		p.RegisterCapability("resource", nil)
+		p.RegisterCapability(name, nil)
+		p.registerLifecycle()
+		lc, ok := p.pluginMap["lifecycle"].(*lifecycle.Plugin)
+		require.True(t, ok)
+		err := lc.GRPCServer(nil, grpc.NewServer())
+		require.ErrorContains(t, err, "unknown capability", name)
+		require.NotContains(t, err.Error(), name)
 	}
 }
 

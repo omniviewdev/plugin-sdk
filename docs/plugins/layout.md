@@ -35,7 +35,7 @@ capabilities:
 
 The `id` is the folder name Omniview installs the plugin under and the value of `sdk.PluginOpts.ID`. `sdk.NewPlugin` reads the installed manifest and panics when the two differ.
 
-`capabilities` lists what the plugin provides. The SDK recognises these backend names: `resource`, `exec`, `networker`, `settings`, `log`, `log.v2`, `metric`, `tools` and `credential`. `ui` marks a plugin with a UI bundle, and `themes` and `visuals` mark data-only packs. See [capabilities](../capabilities.md) for the Go side of each one.
+`capabilities` lists what the plugin provides. The SDK recognises these backend names: `resource`, `exec`, `networker`, `settings`, `log`, `log.v2`, `metric` and `credential`. `ui` marks a plugin with a UI bundle, and `themes` and `visuals` mark data-only packs. See [capabilities](../capabilities.md) for the Go side of each one.
 
 Other keys name the plugin on the Plugins page and in listings: `icon`, `icon_url`, `repository`, `website`, `category`, `license`, `author`, `maintainers` and `tags`. [`config.PluginMeta`](../../pkg/config/meta.go) lists every key the SDK reads.
 

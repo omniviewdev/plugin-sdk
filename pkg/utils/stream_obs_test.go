@@ -127,6 +127,7 @@ func TestStreamingMethodFilterSkipsLongLivedStreams(t *testing.T) {
 		"/omniview.sdk.credential.v1.CredentialPluginExtension/Discover",
 		"/omniview.sdk.signals.v1.SignalsPluginExtension/Query",
 		"/omniview.sdk.settings.v1.SettingsPlugin/GetSetting",
+		"/omniview.hostgraph.v1.HostGraph/Watch", // A Watch that is not a credential service's keeps its span.
 	} {
 		if !filter(&stats.RPCTagInfo{FullMethodName: method}) {
 			t.Fatalf("%s must retain its generic otelgrpc span", method)
