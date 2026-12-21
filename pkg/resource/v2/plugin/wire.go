@@ -87,12 +87,12 @@ type wireMessage struct {
 
 	keys map[wireKey]struct{}
 
-	records, relationshipTargets int
-	derived                      [3]int
-	environment                  int
-	historyPatterns              int
-	sourceBatchLimit             int
-	source                       bool
+	records          int
+	derived          [3]int
+	environment      int
+	historyPatterns  int
+	sourceBatchLimit int
+	source           bool
 }
 
 // ValidateWire admits a strict SDK descriptor tree before generated protobuf decoding.
@@ -259,12 +259,6 @@ func (s *wireMessage) countRepeated(number protoreflect.FieldNumber) error {
 		s.records++
 		if s.records > 256 {
 			return limited("source coverage path limit")
-		}
-	}
-	if s.descriptor.Name() == "RelationshipResolutionInput" && number == 2 {
-		s.relationshipTargets++
-		if s.relationshipTargets > resourcev2.MaxRelationshipTargets {
-			return limited("relationship target bindings exceed limit")
 		}
 	}
 	if s.descriptor.Name() == "ResourceType" && number == 15 {

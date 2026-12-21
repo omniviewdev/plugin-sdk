@@ -42,7 +42,7 @@ func TestServerRefusesCatalogThatBreaksAuthoringRules(t *testing.T) {
 	s := grpc.NewServer()
 	RegisterServer(s, &invalidActionCatalogProvider{})
 	c := NewClient(pipe(t, s))
-	ctx := acceptedRelationshipContext(context.Background(), t, c, relationshipFixtureRequest())
+	ctx := acceptedCatalogContext(context.Background(), t, c, testGet().Route)
 	actions, err := c.GetActions(ctx, testGet().Route, "opaque/type")
 	if resourcev2.ErrorCode(err) != "INVALID_REQUEST" || len(actions) != 0 {
 		t.Fatalf("a hidden destructive action without confirmation was served: %v %v", actions, err)

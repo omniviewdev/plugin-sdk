@@ -21,72 +21,19 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-type RelationshipResolutionInput struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Source        *GetInput              `protobuf:"bytes,1,opt,name=source,proto3" json:"source,omitempty"`
-	Targets       []*ReadTarget          `protobuf:"bytes,2,rep,name=targets,proto3" json:"targets,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *RelationshipResolutionInput) Reset() {
-	*x = RelationshipResolutionInput{}
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[0]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *RelationshipResolutionInput) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*RelationshipResolutionInput) ProtoMessage() {}
-
-func (x *RelationshipResolutionInput) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[0]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use RelationshipResolutionInput.ProtoReflect.Descriptor instead.
-func (*RelationshipResolutionInput) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{0}
-}
-
-func (x *RelationshipResolutionInput) GetSource() *GetInput {
-	if x != nil {
-		return x.Source
-	}
-	return nil
-}
-
-func (x *RelationshipResolutionInput) GetTargets() []*ReadTarget {
-	if x != nil {
-		return x.Targets
-	}
-	return nil
-}
-
 type AncillaryRequest struct {
-	state                  protoimpl.MessageState       `protogen:"open.v1"`
-	Version                uint32                       `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
-	Operation              string                       `protobuf:"bytes,2,opt,name=operation,proto3" json:"operation,omitempty"`
-	Route                  *AccessRoute                 `protobuf:"bytes,3,opt,name=route,proto3" json:"route,omitempty"`
-	Type                   string                       `protobuf:"bytes,4,opt,name=type,proto3" json:"type,omitempty"`
-	Get                    *GetInput                    `protobuf:"bytes,5,opt,name=get,proto3" json:"get,omitempty"`
-	Value                  *Value                       `protobuf:"bytes,6,opt,name=value,proto3" json:"value,omitempty"`
-	ConnectionJson         []byte                       `protobuf:"bytes,7,opt,name=connection_json,json=connectionJson,proto3" json:"connection_json,omitempty"`
-	Id                     string                       `protobuf:"bytes,8,opt,name=id,proto3" json:"id,omitempty"`
-	Limit                  uint32                       `protobuf:"varint,9,opt,name=limit,proto3" json:"limit,omitempty"`
-	DocumentRef            *SchemaDocumentReference     `protobuf:"bytes,10,opt,name=document_ref,json=documentRef,proto3" json:"document_ref,omitempty"`
-	RelationshipResolution *RelationshipResolutionInput `protobuf:"bytes,11,opt,name=relationship_resolution,json=relationshipResolution,proto3" json:"relationship_resolution,omitempty"`
-	SchemaRequest          *SchemaRequest               `protobuf:"bytes,12,opt,name=schema_request,json=schemaRequest,proto3" json:"schema_request,omitempty"`
+	state          protoimpl.MessageState   `protogen:"open.v1"`
+	Version        uint32                   `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
+	Operation      string                   `protobuf:"bytes,2,opt,name=operation,proto3" json:"operation,omitempty"`
+	Route          *AccessRoute             `protobuf:"bytes,3,opt,name=route,proto3" json:"route,omitempty"`
+	Type           string                   `protobuf:"bytes,4,opt,name=type,proto3" json:"type,omitempty"`
+	Get            *GetInput                `protobuf:"bytes,5,opt,name=get,proto3" json:"get,omitempty"`
+	Value          *Value                   `protobuf:"bytes,6,opt,name=value,proto3" json:"value,omitempty"`
+	ConnectionJson []byte                   `protobuf:"bytes,7,opt,name=connection_json,json=connectionJson,proto3" json:"connection_json,omitempty"`
+	Id             string                   `protobuf:"bytes,8,opt,name=id,proto3" json:"id,omitempty"`
+	Limit          uint32                   `protobuf:"varint,9,opt,name=limit,proto3" json:"limit,omitempty"`
+	DocumentRef    *SchemaDocumentReference `protobuf:"bytes,10,opt,name=document_ref,json=documentRef,proto3" json:"document_ref,omitempty"`
+	SchemaRequest  *SchemaRequest           `protobuf:"bytes,12,opt,name=schema_request,json=schemaRequest,proto3" json:"schema_request,omitempty"`
 	// access_json is the body of an actionAccess request: one nonempty JSON document of at
 	// most 16 KiB, the reference or type target and the action IDs. The route travels in
 	// route. The answers return as a JSON array in AncillaryResponse.json.
@@ -97,7 +44,7 @@ type AncillaryRequest struct {
 
 func (x *AncillaryRequest) Reset() {
 	*x = AncillaryRequest{}
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[1]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -109,7 +56,7 @@ func (x *AncillaryRequest) String() string {
 func (*AncillaryRequest) ProtoMessage() {}
 
 func (x *AncillaryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[1]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -122,7 +69,7 @@ func (x *AncillaryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AncillaryRequest.ProtoReflect.Descriptor instead.
 func (*AncillaryRequest) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{1}
+	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{0}
 }
 
 func (x *AncillaryRequest) GetVersion() uint32 {
@@ -195,13 +142,6 @@ func (x *AncillaryRequest) GetDocumentRef() *SchemaDocumentReference {
 	return nil
 }
 
-func (x *AncillaryRequest) GetRelationshipResolution() *RelationshipResolutionInput {
-	if x != nil {
-		return x.RelationshipResolution
-	}
-	return nil
-}
-
 func (x *AncillaryRequest) GetSchemaRequest() *SchemaRequest {
 	if x != nil {
 		return x.SchemaRequest
@@ -223,7 +163,6 @@ type AncillaryResponse struct {
 	//
 	//	*AncillaryResponse_Json
 	//	*AncillaryResponse_Relationships
-	//	*AncillaryResponse_Resolved
 	//	*AncillaryResponse_Health
 	//	*AncillaryResponse_Events
 	//	*AncillaryResponse_Document
@@ -235,7 +174,7 @@ type AncillaryResponse struct {
 
 func (x *AncillaryResponse) Reset() {
 	*x = AncillaryResponse{}
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[2]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -247,7 +186,7 @@ func (x *AncillaryResponse) String() string {
 func (*AncillaryResponse) ProtoMessage() {}
 
 func (x *AncillaryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[2]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -260,7 +199,7 @@ func (x *AncillaryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AncillaryResponse.ProtoReflect.Descriptor instead.
 func (*AncillaryResponse) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{2}
+	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *AncillaryResponse) GetVersion() uint32 {
@@ -290,15 +229,6 @@ func (x *AncillaryResponse) GetRelationships() *RelationshipDescriptors {
 	if x != nil {
 		if x, ok := x.Result.(*AncillaryResponse_Relationships); ok {
 			return x.Relationships
-		}
-	}
-	return nil
-}
-
-func (x *AncillaryResponse) GetResolved() *ResolvedRelationships {
-	if x != nil {
-		if x, ok := x.Result.(*AncillaryResponse_Resolved); ok {
-			return x.Resolved
 		}
 	}
 	return nil
@@ -352,10 +282,6 @@ type AncillaryResponse_Relationships struct {
 	Relationships *RelationshipDescriptors `protobuf:"bytes,3,opt,name=relationships,proto3,oneof"`
 }
 
-type AncillaryResponse_Resolved struct {
-	Resolved *ResolvedRelationships `protobuf:"bytes,4,opt,name=resolved,proto3,oneof"`
-}
-
 type AncillaryResponse_Health struct {
 	Health *OptionalHealth `protobuf:"bytes,5,opt,name=health,proto3,oneof"`
 }
@@ -375,8 +301,6 @@ type AncillaryResponse_SchemaBinding struct {
 func (*AncillaryResponse_Json) isAncillaryResponse_Result() {}
 
 func (*AncillaryResponse_Relationships) isAncillaryResponse_Result() {}
-
-func (*AncillaryResponse_Resolved) isAncillaryResponse_Result() {}
 
 func (*AncillaryResponse_Health) isAncillaryResponse_Result() {}
 
@@ -399,7 +323,7 @@ type SchemaTarget struct {
 
 func (x *SchemaTarget) Reset() {
 	*x = SchemaTarget{}
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[3]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -411,7 +335,7 @@ func (x *SchemaTarget) String() string {
 func (*SchemaTarget) ProtoMessage() {}
 
 func (x *SchemaTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[3]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -424,7 +348,7 @@ func (x *SchemaTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SchemaTarget.ProtoReflect.Descriptor instead.
 func (*SchemaTarget) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{3}
+	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *SchemaTarget) GetSelection() isSchemaTarget_Selection {
@@ -479,7 +403,7 @@ type AuxiliarySchemaTarget struct {
 
 func (x *AuxiliarySchemaTarget) Reset() {
 	*x = AuxiliarySchemaTarget{}
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[4]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -491,7 +415,7 @@ func (x *AuxiliarySchemaTarget) String() string {
 func (*AuxiliarySchemaTarget) ProtoMessage() {}
 
 func (x *AuxiliarySchemaTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[4]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -504,7 +428,7 @@ func (x *AuxiliarySchemaTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuxiliarySchemaTarget.ProtoReflect.Descriptor instead.
 func (*AuxiliarySchemaTarget) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{4}
+	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *AuxiliarySchemaTarget) GetKey() string {
@@ -539,7 +463,7 @@ type SchemaRequest struct {
 
 func (x *SchemaRequest) Reset() {
 	*x = SchemaRequest{}
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[5]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -551,7 +475,7 @@ func (x *SchemaRequest) String() string {
 func (*SchemaRequest) ProtoMessage() {}
 
 func (x *SchemaRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[5]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -564,7 +488,7 @@ func (x *SchemaRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SchemaRequest.ProtoReflect.Descriptor instead.
 func (*SchemaRequest) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{5}
+	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *SchemaRequest) GetRoute() *AccessRoute {
@@ -598,7 +522,7 @@ type SchemaDocumentRequest struct {
 
 func (x *SchemaDocumentRequest) Reset() {
 	*x = SchemaDocumentRequest{}
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[6]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -610,7 +534,7 @@ func (x *SchemaDocumentRequest) String() string {
 func (*SchemaDocumentRequest) ProtoMessage() {}
 
 func (x *SchemaDocumentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[6]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -623,7 +547,7 @@ func (x *SchemaDocumentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SchemaDocumentRequest.ProtoReflect.Descriptor instead.
 func (*SchemaDocumentRequest) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{6}
+	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *SchemaDocumentRequest) GetRequest() *SchemaRequest {
@@ -649,7 +573,7 @@ type OptionalHealth struct {
 
 func (x *OptionalHealth) Reset() {
 	*x = OptionalHealth{}
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[7]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -661,7 +585,7 @@ func (x *OptionalHealth) String() string {
 func (*OptionalHealth) ProtoMessage() {}
 
 func (x *OptionalHealth) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[7]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -674,7 +598,7 @@ func (x *OptionalHealth) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OptionalHealth.ProtoReflect.Descriptor instead.
 func (*OptionalHealth) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{7}
+	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *OptionalHealth) GetHealth() *ResourceHealth {
@@ -701,7 +625,7 @@ type RelationshipDescriptor struct {
 
 func (x *RelationshipDescriptor) Reset() {
 	*x = RelationshipDescriptor{}
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[8]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -713,7 +637,7 @@ func (x *RelationshipDescriptor) String() string {
 func (*RelationshipDescriptor) ProtoMessage() {}
 
 func (x *RelationshipDescriptor) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[8]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -726,7 +650,7 @@ func (x *RelationshipDescriptor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RelationshipDescriptor.ProtoReflect.Descriptor instead.
 func (*RelationshipDescriptor) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{8}
+	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *RelationshipDescriptor) GetType() string {
@@ -802,7 +726,7 @@ type ScopeExtractor struct {
 
 func (x *ScopeExtractor) Reset() {
 	*x = ScopeExtractor{}
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[9]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -814,7 +738,7 @@ func (x *ScopeExtractor) String() string {
 func (*ScopeExtractor) ProtoMessage() {}
 
 func (x *ScopeExtractor) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[9]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -827,7 +751,7 @@ func (x *ScopeExtractor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ScopeExtractor.ProtoReflect.Descriptor instead.
 func (*ScopeExtractor) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{9}
+	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ScopeExtractor) GetDimension() string {
@@ -853,7 +777,7 @@ type RelationshipDescriptors struct {
 
 func (x *RelationshipDescriptors) Reset() {
 	*x = RelationshipDescriptors{}
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[10]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -865,7 +789,7 @@ func (x *RelationshipDescriptors) String() string {
 func (*RelationshipDescriptors) ProtoMessage() {}
 
 func (x *RelationshipDescriptors) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[10]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -878,168 +802,12 @@ func (x *RelationshipDescriptors) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RelationshipDescriptors.ProtoReflect.Descriptor instead.
 func (*RelationshipDescriptors) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{10}
+	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *RelationshipDescriptors) GetDescriptors() []*RelationshipDescriptor {
 	if x != nil {
 		return x.Descriptors
-	}
-	return nil
-}
-
-type RelationshipTarget struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Reference     *ResourceReference     `protobuf:"bytes,1,opt,name=reference,proto3" json:"reference,omitempty"`
-	Route         *AccessRoute           `protobuf:"bytes,2,opt,name=route,proto3" json:"route,omitempty"`
-	DisplayName   string                 `protobuf:"bytes,3,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *RelationshipTarget) Reset() {
-	*x = RelationshipTarget{}
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[11]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *RelationshipTarget) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*RelationshipTarget) ProtoMessage() {}
-
-func (x *RelationshipTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[11]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use RelationshipTarget.ProtoReflect.Descriptor instead.
-func (*RelationshipTarget) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{11}
-}
-
-func (x *RelationshipTarget) GetReference() *ResourceReference {
-	if x != nil {
-		return x.Reference
-	}
-	return nil
-}
-
-func (x *RelationshipTarget) GetRoute() *AccessRoute {
-	if x != nil {
-		return x.Route
-	}
-	return nil
-}
-
-func (x *RelationshipTarget) GetDisplayName() string {
-	if x != nil {
-		return x.DisplayName
-	}
-	return ""
-}
-
-type ResolvedRelationship struct {
-	state         protoimpl.MessageState  `protogen:"open.v1"`
-	Descriptor_   *RelationshipDescriptor `protobuf:"bytes,1,opt,name=descriptor,proto3" json:"descriptor,omitempty"`
-	Targets       []*RelationshipTarget   `protobuf:"bytes,2,rep,name=targets,proto3" json:"targets,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ResolvedRelationship) Reset() {
-	*x = ResolvedRelationship{}
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[12]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ResolvedRelationship) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ResolvedRelationship) ProtoMessage() {}
-
-func (x *ResolvedRelationship) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[12]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ResolvedRelationship.ProtoReflect.Descriptor instead.
-func (*ResolvedRelationship) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{12}
-}
-
-func (x *ResolvedRelationship) GetDescriptor_() *RelationshipDescriptor {
-	if x != nil {
-		return x.Descriptor_
-	}
-	return nil
-}
-
-func (x *ResolvedRelationship) GetTargets() []*RelationshipTarget {
-	if x != nil {
-		return x.Targets
-	}
-	return nil
-}
-
-type ResolvedRelationships struct {
-	state         protoimpl.MessageState  `protogen:"open.v1"`
-	Relationships []*ResolvedRelationship `protobuf:"bytes,1,rep,name=relationships,proto3" json:"relationships,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ResolvedRelationships) Reset() {
-	*x = ResolvedRelationships{}
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[13]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ResolvedRelationships) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ResolvedRelationships) ProtoMessage() {}
-
-func (x *ResolvedRelationships) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[13]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ResolvedRelationships.ProtoReflect.Descriptor instead.
-func (*ResolvedRelationships) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{13}
-}
-
-func (x *ResolvedRelationships) GetRelationships() []*ResolvedRelationship {
-	if x != nil {
-		return x.Relationships
 	}
 	return nil
 }
@@ -1058,7 +826,7 @@ type HealthCondition struct {
 
 func (x *HealthCondition) Reset() {
 	*x = HealthCondition{}
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[14]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1070,7 +838,7 @@ func (x *HealthCondition) String() string {
 func (*HealthCondition) ProtoMessage() {}
 
 func (x *HealthCondition) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[14]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1083,7 +851,7 @@ func (x *HealthCondition) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HealthCondition.ProtoReflect.Descriptor instead.
 func (*HealthCondition) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{14}
+	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *HealthCondition) GetType() string {
@@ -1141,7 +909,7 @@ type ResourceHealth struct {
 
 func (x *ResourceHealth) Reset() {
 	*x = ResourceHealth{}
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[15]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1153,7 +921,7 @@ func (x *ResourceHealth) String() string {
 func (*ResourceHealth) ProtoMessage() {}
 
 func (x *ResourceHealth) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[15]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1166,7 +934,7 @@ func (x *ResourceHealth) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResourceHealth.ProtoReflect.Descriptor instead.
 func (*ResourceHealth) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{15}
+	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ResourceHealth) GetStatus() string {
@@ -1219,7 +987,7 @@ type ResourceEvent struct {
 
 func (x *ResourceEvent) Reset() {
 	*x = ResourceEvent{}
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[16]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1231,7 +999,7 @@ func (x *ResourceEvent) String() string {
 func (*ResourceEvent) ProtoMessage() {}
 
 func (x *ResourceEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[16]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1244,7 +1012,7 @@ func (x *ResourceEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResourceEvent.ProtoReflect.Descriptor instead.
 func (*ResourceEvent) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{16}
+	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ResourceEvent) GetType() string {
@@ -1305,7 +1073,7 @@ type ResourceEvents struct {
 
 func (x *ResourceEvents) Reset() {
 	*x = ResourceEvents{}
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[17]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1317,7 +1085,7 @@ func (x *ResourceEvents) String() string {
 func (*ResourceEvents) ProtoMessage() {}
 
 func (x *ResourceEvents) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[17]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1330,7 +1098,7 @@ func (x *ResourceEvents) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResourceEvents.ProtoReflect.Descriptor instead.
 func (*ResourceEvents) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{17}
+	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ResourceEvents) GetEvents() []*ResourceEvent {
@@ -1350,7 +1118,7 @@ type ActionStreamRequest struct {
 
 func (x *ActionStreamRequest) Reset() {
 	*x = ActionStreamRequest{}
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[18]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1362,7 +1130,7 @@ func (x *ActionStreamRequest) String() string {
 func (*ActionStreamRequest) ProtoMessage() {}
 
 func (x *ActionStreamRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[18]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1375,7 +1143,7 @@ func (x *ActionStreamRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActionStreamRequest.ProtoReflect.Descriptor instead.
 func (*ActionStreamRequest) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{18}
+	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ActionStreamRequest) GetVersion() uint32 {
@@ -1419,7 +1187,7 @@ type ActionStreamEvent struct {
 
 func (x *ActionStreamEvent) Reset() {
 	*x = ActionStreamEvent{}
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[19]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1431,7 +1199,7 @@ func (x *ActionStreamEvent) String() string {
 func (*ActionStreamEvent) ProtoMessage() {}
 
 func (x *ActionStreamEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[19]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1444,7 +1212,7 @@ func (x *ActionStreamEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActionStreamEvent.ProtoReflect.Descriptor instead.
 func (*ActionStreamEvent) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{19}
+	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ActionStreamEvent) GetVersion() uint32 {
@@ -1508,7 +1276,7 @@ type CancelActionRequest struct {
 
 func (x *CancelActionRequest) Reset() {
 	*x = CancelActionRequest{}
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[20]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1520,7 +1288,7 @@ func (x *CancelActionRequest) String() string {
 func (*CancelActionRequest) ProtoMessage() {}
 
 func (x *CancelActionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[20]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1533,7 +1301,7 @@ func (x *CancelActionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelActionRequest.ProtoReflect.Descriptor instead.
 func (*CancelActionRequest) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{20}
+	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *CancelActionRequest) GetVersion() uint32 {
@@ -1563,7 +1331,7 @@ type CancelActionResponse struct {
 
 func (x *CancelActionResponse) Reset() {
 	*x = CancelActionResponse{}
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[21]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1575,7 +1343,7 @@ func (x *CancelActionResponse) String() string {
 func (*CancelActionResponse) ProtoMessage() {}
 
 func (x *CancelActionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[21]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1588,7 +1356,7 @@ func (x *CancelActionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelActionResponse.ProtoReflect.Descriptor instead.
 func (*CancelActionResponse) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{21}
+	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *CancelActionResponse) GetVersion() uint32 {
@@ -1615,7 +1383,7 @@ type ConnectionStreamEvent struct {
 
 func (x *ConnectionStreamEvent) Reset() {
 	*x = ConnectionStreamEvent{}
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[22]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1627,7 +1395,7 @@ func (x *ConnectionStreamEvent) String() string {
 func (*ConnectionStreamEvent) ProtoMessage() {}
 
 func (x *ConnectionStreamEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[22]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1640,7 +1408,7 @@ func (x *ConnectionStreamEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectionStreamEvent.ProtoReflect.Descriptor instead.
 func (*ConnectionStreamEvent) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{22}
+	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ConnectionStreamEvent) GetVersion() uint32 {
@@ -1668,7 +1436,7 @@ type ScopeValuesStreamEvent struct {
 
 func (x *ScopeValuesStreamEvent) Reset() {
 	*x = ScopeValuesStreamEvent{}
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[23]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1680,7 +1448,7 @@ func (x *ScopeValuesStreamEvent) String() string {
 func (*ScopeValuesStreamEvent) ProtoMessage() {}
 
 func (x *ScopeValuesStreamEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[23]
+	mi := &file_proto_resource_v2_ancillary_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1693,7 +1461,7 @@ func (x *ScopeValuesStreamEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ScopeValuesStreamEvent.ProtoReflect.Descriptor instead.
 func (*ScopeValuesStreamEvent) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{23}
+	return file_proto_resource_v2_ancillary_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ScopeValuesStreamEvent) GetVersion() uint32 {
@@ -1707,10 +1475,7 @@ var File_proto_resource_v2_ancillary_proto protoreflect.FileDescriptor
 
 const file_proto_resource_v2_ancillary_proto_rawDesc = "" +
 	"\n" +
-	"!proto/resource/v2/ancillary.proto\x12\x14omniview.resource.v2\x1a\x1eproto/resource/v2/domain.proto\"\x91\x01\n" +
-	"\x1bRelationshipResolutionInput\x126\n" +
-	"\x06source\x18\x01 \x01(\v2\x1e.omniview.resource.v2.GetInputR\x06source\x12:\n" +
-	"\atargets\x18\x02 \x03(\v2 .omniview.resource.v2.ReadTargetR\atargets\"\xf6\x04\n" +
+	"!proto/resource/v2/ancillary.proto\x12\x14omniview.resource.v2\x1a\x1eproto/resource/v2/domain.proto\"\xa9\x04\n" +
 	"\x10AncillaryRequest\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12\x1c\n" +
 	"\toperation\x18\x02 \x01(\tR\toperation\x127\n" +
@@ -1722,21 +1487,19 @@ const file_proto_resource_v2_ancillary_proto_rawDesc = "" +
 	"\x02id\x18\b \x01(\tR\x02id\x12\x14\n" +
 	"\x05limit\x18\t \x01(\rR\x05limit\x12P\n" +
 	"\fdocument_ref\x18\n" +
-	" \x01(\v2-.omniview.resource.v2.SchemaDocumentReferenceR\vdocumentRef\x12j\n" +
-	"\x17relationship_resolution\x18\v \x01(\v21.omniview.resource.v2.RelationshipResolutionInputR\x16relationshipResolution\x12J\n" +
+	" \x01(\v2-.omniview.resource.v2.SchemaDocumentReferenceR\vdocumentRef\x12J\n" +
 	"\x0eschema_request\x18\f \x01(\v2#.omniview.resource.v2.SchemaRequestR\rschemaRequest\x12\x1f\n" +
 	"\vaccess_json\x18\r \x01(\fR\n" +
-	"accessJson\"\x97\x04\n" +
+	"accessJsonJ\x04\b\v\x10\fR\x17relationship_resolution\"\xdc\x03\n" +
 	"\x11AncillaryResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12\x14\n" +
 	"\x04json\x18\x02 \x01(\fH\x00R\x04json\x12U\n" +
-	"\rrelationships\x18\x03 \x01(\v2-.omniview.resource.v2.RelationshipDescriptorsH\x00R\rrelationships\x12I\n" +
-	"\bresolved\x18\x04 \x01(\v2+.omniview.resource.v2.ResolvedRelationshipsH\x00R\bresolved\x12>\n" +
+	"\rrelationships\x18\x03 \x01(\v2-.omniview.resource.v2.RelationshipDescriptorsH\x00R\rrelationships\x12>\n" +
 	"\x06health\x18\x05 \x01(\v2$.omniview.resource.v2.OptionalHealthH\x00R\x06health\x12>\n" +
 	"\x06events\x18\x06 \x01(\v2$.omniview.resource.v2.ResourceEventsH\x00R\x06events\x12B\n" +
 	"\bdocument\x18\a \x01(\v2$.omniview.resource.v2.SchemaDocumentH\x00R\bdocument\x12L\n" +
 	"\x0eschema_binding\x18\t \x01(\v2#.omniview.resource.v2.SchemaBindingH\x00R\rschemaBindingB\b\n" +
-	"\x06resultJ\x04\b\b\x10\tR\x0eeditor_schemas\"\xb8\x01\n" +
+	"\x06resultJ\x04\b\x04\x10\x05J\x04\b\b\x10\tR\x0eeditor_schemasR\bresolved\"\xb8\x01\n" +
 	"\fSchemaTarget\x12N\n" +
 	"\x0erepresentation\x18\x01 \x01(\v2$.omniview.resource.v2.RepresentationH\x00R\x0erepresentation\x12K\n" +
 	"\tauxiliary\x18\x02 \x01(\v2+.omniview.resource.v2.AuxiliarySchemaTargetH\x00R\tauxiliaryB\v\n" +
@@ -1771,18 +1534,7 @@ const file_proto_resource_v2_ancillary_proto_rawDesc = "" +
 	"\n" +
 	"field_path\x18\x02 \x01(\tR\tfieldPath\"i\n" +
 	"\x17RelationshipDescriptors\x12N\n" +
-	"\vdescriptors\x18\x01 \x03(\v2,.omniview.resource.v2.RelationshipDescriptorR\vdescriptors\"\xb7\x01\n" +
-	"\x12RelationshipTarget\x12E\n" +
-	"\treference\x18\x01 \x01(\v2'.omniview.resource.v2.ResourceReferenceR\treference\x127\n" +
-	"\x05route\x18\x02 \x01(\v2!.omniview.resource.v2.AccessRouteR\x05route\x12!\n" +
-	"\fdisplay_name\x18\x03 \x01(\tR\vdisplayName\"\xa8\x01\n" +
-	"\x14ResolvedRelationship\x12L\n" +
-	"\n" +
-	"descriptor\x18\x01 \x01(\v2,.omniview.resource.v2.RelationshipDescriptorR\n" +
-	"descriptor\x12B\n" +
-	"\atargets\x18\x02 \x03(\v2(.omniview.resource.v2.RelationshipTargetR\atargets\"i\n" +
-	"\x15ResolvedRelationships\x12P\n" +
-	"\rrelationships\x18\x01 \x03(\v2*.omniview.resource.v2.ResolvedRelationshipR\rrelationships\"\x95\x02\n" +
+	"\vdescriptors\x18\x01 \x03(\v2,.omniview.resource.v2.RelationshipDescriptorR\vdescriptors\"\x95\x02\n" +
 	"\x0fHealthCondition\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12\x16\n" +
@@ -1852,102 +1604,88 @@ func file_proto_resource_v2_ancillary_proto_rawDescGZIP() []byte {
 	return file_proto_resource_v2_ancillary_proto_rawDescData
 }
 
-var file_proto_resource_v2_ancillary_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
+var file_proto_resource_v2_ancillary_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
 var file_proto_resource_v2_ancillary_proto_goTypes = []any{
-	(*RelationshipResolutionInput)(nil), // 0: omniview.resource.v2.RelationshipResolutionInput
-	(*AncillaryRequest)(nil),            // 1: omniview.resource.v2.AncillaryRequest
-	(*AncillaryResponse)(nil),           // 2: omniview.resource.v2.AncillaryResponse
-	(*SchemaTarget)(nil),                // 3: omniview.resource.v2.SchemaTarget
-	(*AuxiliarySchemaTarget)(nil),       // 4: omniview.resource.v2.AuxiliarySchemaTarget
-	(*SchemaRequest)(nil),               // 5: omniview.resource.v2.SchemaRequest
-	(*SchemaDocumentRequest)(nil),       // 6: omniview.resource.v2.SchemaDocumentRequest
-	(*OptionalHealth)(nil),              // 7: omniview.resource.v2.OptionalHealth
-	(*RelationshipDescriptor)(nil),      // 8: omniview.resource.v2.RelationshipDescriptor
-	(*ScopeExtractor)(nil),              // 9: omniview.resource.v2.ScopeExtractor
-	(*RelationshipDescriptors)(nil),     // 10: omniview.resource.v2.RelationshipDescriptors
-	(*RelationshipTarget)(nil),          // 11: omniview.resource.v2.RelationshipTarget
-	(*ResolvedRelationship)(nil),        // 12: omniview.resource.v2.ResolvedRelationship
-	(*ResolvedRelationships)(nil),       // 13: omniview.resource.v2.ResolvedRelationships
-	(*HealthCondition)(nil),             // 14: omniview.resource.v2.HealthCondition
-	(*ResourceHealth)(nil),              // 15: omniview.resource.v2.ResourceHealth
-	(*ResourceEvent)(nil),               // 16: omniview.resource.v2.ResourceEvent
-	(*ResourceEvents)(nil),              // 17: omniview.resource.v2.ResourceEvents
-	(*ActionStreamRequest)(nil),         // 18: omniview.resource.v2.ActionStreamRequest
-	(*ActionStreamEvent)(nil),           // 19: omniview.resource.v2.ActionStreamEvent
-	(*CancelActionRequest)(nil),         // 20: omniview.resource.v2.CancelActionRequest
-	(*CancelActionResponse)(nil),        // 21: omniview.resource.v2.CancelActionResponse
-	(*ConnectionStreamEvent)(nil),       // 22: omniview.resource.v2.ConnectionStreamEvent
-	(*ScopeValuesStreamEvent)(nil),      // 23: omniview.resource.v2.ScopeValuesStreamEvent
-	(*GetInput)(nil),                    // 24: omniview.resource.v2.GetInput
-	(*ReadTarget)(nil),                  // 25: omniview.resource.v2.ReadTarget
-	(*AccessRoute)(nil),                 // 26: omniview.resource.v2.AccessRoute
-	(*Value)(nil),                       // 27: omniview.resource.v2.Value
-	(*SchemaDocumentReference)(nil),     // 28: omniview.resource.v2.SchemaDocumentReference
-	(*SchemaDocument)(nil),              // 29: omniview.resource.v2.SchemaDocument
-	(*SchemaBinding)(nil),               // 30: omniview.resource.v2.SchemaBinding
-	(*Representation)(nil),              // 31: omniview.resource.v2.Representation
-	(*ResourceReference)(nil),           // 32: omniview.resource.v2.ResourceReference
-	(*ScopeEntry)(nil),                  // 33: omniview.resource.v2.ScopeEntry
-	(*TimestampValue)(nil),              // 34: omniview.resource.v2.TimestampValue
-	(*ActionInput)(nil),                 // 35: omniview.resource.v2.ActionInput
+	(*AncillaryRequest)(nil),        // 0: omniview.resource.v2.AncillaryRequest
+	(*AncillaryResponse)(nil),       // 1: omniview.resource.v2.AncillaryResponse
+	(*SchemaTarget)(nil),            // 2: omniview.resource.v2.SchemaTarget
+	(*AuxiliarySchemaTarget)(nil),   // 3: omniview.resource.v2.AuxiliarySchemaTarget
+	(*SchemaRequest)(nil),           // 4: omniview.resource.v2.SchemaRequest
+	(*SchemaDocumentRequest)(nil),   // 5: omniview.resource.v2.SchemaDocumentRequest
+	(*OptionalHealth)(nil),          // 6: omniview.resource.v2.OptionalHealth
+	(*RelationshipDescriptor)(nil),  // 7: omniview.resource.v2.RelationshipDescriptor
+	(*ScopeExtractor)(nil),          // 8: omniview.resource.v2.ScopeExtractor
+	(*RelationshipDescriptors)(nil), // 9: omniview.resource.v2.RelationshipDescriptors
+	(*HealthCondition)(nil),         // 10: omniview.resource.v2.HealthCondition
+	(*ResourceHealth)(nil),          // 11: omniview.resource.v2.ResourceHealth
+	(*ResourceEvent)(nil),           // 12: omniview.resource.v2.ResourceEvent
+	(*ResourceEvents)(nil),          // 13: omniview.resource.v2.ResourceEvents
+	(*ActionStreamRequest)(nil),     // 14: omniview.resource.v2.ActionStreamRequest
+	(*ActionStreamEvent)(nil),       // 15: omniview.resource.v2.ActionStreamEvent
+	(*CancelActionRequest)(nil),     // 16: omniview.resource.v2.CancelActionRequest
+	(*CancelActionResponse)(nil),    // 17: omniview.resource.v2.CancelActionResponse
+	(*ConnectionStreamEvent)(nil),   // 18: omniview.resource.v2.ConnectionStreamEvent
+	(*ScopeValuesStreamEvent)(nil),  // 19: omniview.resource.v2.ScopeValuesStreamEvent
+	(*AccessRoute)(nil),             // 20: omniview.resource.v2.AccessRoute
+	(*GetInput)(nil),                // 21: omniview.resource.v2.GetInput
+	(*Value)(nil),                   // 22: omniview.resource.v2.Value
+	(*SchemaDocumentReference)(nil), // 23: omniview.resource.v2.SchemaDocumentReference
+	(*SchemaDocument)(nil),          // 24: omniview.resource.v2.SchemaDocument
+	(*SchemaBinding)(nil),           // 25: omniview.resource.v2.SchemaBinding
+	(*Representation)(nil),          // 26: omniview.resource.v2.Representation
+	(*ResourceReference)(nil),       // 27: omniview.resource.v2.ResourceReference
+	(*ScopeEntry)(nil),              // 28: omniview.resource.v2.ScopeEntry
+	(*TimestampValue)(nil),          // 29: omniview.resource.v2.TimestampValue
+	(*ActionInput)(nil),             // 30: omniview.resource.v2.ActionInput
 }
 var file_proto_resource_v2_ancillary_proto_depIdxs = []int32{
-	24, // 0: omniview.resource.v2.RelationshipResolutionInput.source:type_name -> omniview.resource.v2.GetInput
-	25, // 1: omniview.resource.v2.RelationshipResolutionInput.targets:type_name -> omniview.resource.v2.ReadTarget
-	26, // 2: omniview.resource.v2.AncillaryRequest.route:type_name -> omniview.resource.v2.AccessRoute
-	24, // 3: omniview.resource.v2.AncillaryRequest.get:type_name -> omniview.resource.v2.GetInput
-	27, // 4: omniview.resource.v2.AncillaryRequest.value:type_name -> omniview.resource.v2.Value
-	28, // 5: omniview.resource.v2.AncillaryRequest.document_ref:type_name -> omniview.resource.v2.SchemaDocumentReference
-	0,  // 6: omniview.resource.v2.AncillaryRequest.relationship_resolution:type_name -> omniview.resource.v2.RelationshipResolutionInput
-	5,  // 7: omniview.resource.v2.AncillaryRequest.schema_request:type_name -> omniview.resource.v2.SchemaRequest
-	10, // 8: omniview.resource.v2.AncillaryResponse.relationships:type_name -> omniview.resource.v2.RelationshipDescriptors
-	13, // 9: omniview.resource.v2.AncillaryResponse.resolved:type_name -> omniview.resource.v2.ResolvedRelationships
-	7,  // 10: omniview.resource.v2.AncillaryResponse.health:type_name -> omniview.resource.v2.OptionalHealth
-	17, // 11: omniview.resource.v2.AncillaryResponse.events:type_name -> omniview.resource.v2.ResourceEvents
-	29, // 12: omniview.resource.v2.AncillaryResponse.document:type_name -> omniview.resource.v2.SchemaDocument
-	30, // 13: omniview.resource.v2.AncillaryResponse.schema_binding:type_name -> omniview.resource.v2.SchemaBinding
-	31, // 14: omniview.resource.v2.SchemaTarget.representation:type_name -> omniview.resource.v2.Representation
-	4,  // 15: omniview.resource.v2.SchemaTarget.auxiliary:type_name -> omniview.resource.v2.AuxiliarySchemaTarget
-	32, // 16: omniview.resource.v2.AuxiliarySchemaTarget.reference:type_name -> omniview.resource.v2.ResourceReference
-	26, // 17: omniview.resource.v2.SchemaRequest.route:type_name -> omniview.resource.v2.AccessRoute
-	3,  // 18: omniview.resource.v2.SchemaRequest.target:type_name -> omniview.resource.v2.SchemaTarget
-	5,  // 19: omniview.resource.v2.SchemaDocumentRequest.request:type_name -> omniview.resource.v2.SchemaRequest
-	28, // 20: omniview.resource.v2.SchemaDocumentRequest.reference:type_name -> omniview.resource.v2.SchemaDocumentReference
-	15, // 21: omniview.resource.v2.OptionalHealth.health:type_name -> omniview.resource.v2.ResourceHealth
-	33, // 22: omniview.resource.v2.RelationshipDescriptor.target_scope:type_name -> omniview.resource.v2.ScopeEntry
-	9,  // 23: omniview.resource.v2.RelationshipDescriptor.scope_extractors:type_name -> omniview.resource.v2.ScopeExtractor
-	8,  // 24: omniview.resource.v2.RelationshipDescriptors.descriptors:type_name -> omniview.resource.v2.RelationshipDescriptor
-	32, // 25: omniview.resource.v2.RelationshipTarget.reference:type_name -> omniview.resource.v2.ResourceReference
-	26, // 26: omniview.resource.v2.RelationshipTarget.route:type_name -> omniview.resource.v2.AccessRoute
-	8,  // 27: omniview.resource.v2.ResolvedRelationship.descriptor:type_name -> omniview.resource.v2.RelationshipDescriptor
-	11, // 28: omniview.resource.v2.ResolvedRelationship.targets:type_name -> omniview.resource.v2.RelationshipTarget
-	12, // 29: omniview.resource.v2.ResolvedRelationships.relationships:type_name -> omniview.resource.v2.ResolvedRelationship
-	34, // 30: omniview.resource.v2.HealthCondition.last_probe_time:type_name -> omniview.resource.v2.TimestampValue
-	34, // 31: omniview.resource.v2.HealthCondition.last_transition_time:type_name -> omniview.resource.v2.TimestampValue
-	34, // 32: omniview.resource.v2.ResourceHealth.since:type_name -> omniview.resource.v2.TimestampValue
-	14, // 33: omniview.resource.v2.ResourceHealth.conditions:type_name -> omniview.resource.v2.HealthCondition
-	34, // 34: omniview.resource.v2.ResourceEvent.first_seen:type_name -> omniview.resource.v2.TimestampValue
-	34, // 35: omniview.resource.v2.ResourceEvent.last_seen:type_name -> omniview.resource.v2.TimestampValue
-	16, // 36: omniview.resource.v2.ResourceEvents.events:type_name -> omniview.resource.v2.ResourceEvent
-	35, // 37: omniview.resource.v2.ActionStreamRequest.action:type_name -> omniview.resource.v2.ActionInput
-	27, // 38: omniview.resource.v2.ActionStreamEvent.data:type_name -> omniview.resource.v2.Value
-	1,  // 39: omniview.resource.v2.ResourceAncillary.Call:input_type -> omniview.resource.v2.AncillaryRequest
-	1,  // 40: omniview.resource.v2.ResourceAncillary.WatchConnections:input_type -> omniview.resource.v2.AncillaryRequest
-	18, // 41: omniview.resource.v2.ResourceAncillary.StreamAction:input_type -> omniview.resource.v2.ActionStreamRequest
-	1,  // 42: omniview.resource.v2.ResourceAncillary.WatchConnectionMetadata:input_type -> omniview.resource.v2.AncillaryRequest
-	1,  // 43: omniview.resource.v2.ResourceAncillary.WatchScopeValues:input_type -> omniview.resource.v2.AncillaryRequest
-	20, // 44: omniview.resource.v2.ResourceAncillary.CancelAction:input_type -> omniview.resource.v2.CancelActionRequest
-	2,  // 45: omniview.resource.v2.ResourceAncillary.Call:output_type -> omniview.resource.v2.AncillaryResponse
-	22, // 46: omniview.resource.v2.ResourceAncillary.WatchConnections:output_type -> omniview.resource.v2.ConnectionStreamEvent
-	19, // 47: omniview.resource.v2.ResourceAncillary.StreamAction:output_type -> omniview.resource.v2.ActionStreamEvent
-	22, // 48: omniview.resource.v2.ResourceAncillary.WatchConnectionMetadata:output_type -> omniview.resource.v2.ConnectionStreamEvent
-	23, // 49: omniview.resource.v2.ResourceAncillary.WatchScopeValues:output_type -> omniview.resource.v2.ScopeValuesStreamEvent
-	21, // 50: omniview.resource.v2.ResourceAncillary.CancelAction:output_type -> omniview.resource.v2.CancelActionResponse
-	45, // [45:51] is the sub-list for method output_type
-	39, // [39:45] is the sub-list for method input_type
-	39, // [39:39] is the sub-list for extension type_name
-	39, // [39:39] is the sub-list for extension extendee
-	0,  // [0:39] is the sub-list for field type_name
+	20, // 0: omniview.resource.v2.AncillaryRequest.route:type_name -> omniview.resource.v2.AccessRoute
+	21, // 1: omniview.resource.v2.AncillaryRequest.get:type_name -> omniview.resource.v2.GetInput
+	22, // 2: omniview.resource.v2.AncillaryRequest.value:type_name -> omniview.resource.v2.Value
+	23, // 3: omniview.resource.v2.AncillaryRequest.document_ref:type_name -> omniview.resource.v2.SchemaDocumentReference
+	4,  // 4: omniview.resource.v2.AncillaryRequest.schema_request:type_name -> omniview.resource.v2.SchemaRequest
+	9,  // 5: omniview.resource.v2.AncillaryResponse.relationships:type_name -> omniview.resource.v2.RelationshipDescriptors
+	6,  // 6: omniview.resource.v2.AncillaryResponse.health:type_name -> omniview.resource.v2.OptionalHealth
+	13, // 7: omniview.resource.v2.AncillaryResponse.events:type_name -> omniview.resource.v2.ResourceEvents
+	24, // 8: omniview.resource.v2.AncillaryResponse.document:type_name -> omniview.resource.v2.SchemaDocument
+	25, // 9: omniview.resource.v2.AncillaryResponse.schema_binding:type_name -> omniview.resource.v2.SchemaBinding
+	26, // 10: omniview.resource.v2.SchemaTarget.representation:type_name -> omniview.resource.v2.Representation
+	3,  // 11: omniview.resource.v2.SchemaTarget.auxiliary:type_name -> omniview.resource.v2.AuxiliarySchemaTarget
+	27, // 12: omniview.resource.v2.AuxiliarySchemaTarget.reference:type_name -> omniview.resource.v2.ResourceReference
+	20, // 13: omniview.resource.v2.SchemaRequest.route:type_name -> omniview.resource.v2.AccessRoute
+	2,  // 14: omniview.resource.v2.SchemaRequest.target:type_name -> omniview.resource.v2.SchemaTarget
+	4,  // 15: omniview.resource.v2.SchemaDocumentRequest.request:type_name -> omniview.resource.v2.SchemaRequest
+	23, // 16: omniview.resource.v2.SchemaDocumentRequest.reference:type_name -> omniview.resource.v2.SchemaDocumentReference
+	11, // 17: omniview.resource.v2.OptionalHealth.health:type_name -> omniview.resource.v2.ResourceHealth
+	28, // 18: omniview.resource.v2.RelationshipDescriptor.target_scope:type_name -> omniview.resource.v2.ScopeEntry
+	8,  // 19: omniview.resource.v2.RelationshipDescriptor.scope_extractors:type_name -> omniview.resource.v2.ScopeExtractor
+	7,  // 20: omniview.resource.v2.RelationshipDescriptors.descriptors:type_name -> omniview.resource.v2.RelationshipDescriptor
+	29, // 21: omniview.resource.v2.HealthCondition.last_probe_time:type_name -> omniview.resource.v2.TimestampValue
+	29, // 22: omniview.resource.v2.HealthCondition.last_transition_time:type_name -> omniview.resource.v2.TimestampValue
+	29, // 23: omniview.resource.v2.ResourceHealth.since:type_name -> omniview.resource.v2.TimestampValue
+	10, // 24: omniview.resource.v2.ResourceHealth.conditions:type_name -> omniview.resource.v2.HealthCondition
+	29, // 25: omniview.resource.v2.ResourceEvent.first_seen:type_name -> omniview.resource.v2.TimestampValue
+	29, // 26: omniview.resource.v2.ResourceEvent.last_seen:type_name -> omniview.resource.v2.TimestampValue
+	12, // 27: omniview.resource.v2.ResourceEvents.events:type_name -> omniview.resource.v2.ResourceEvent
+	30, // 28: omniview.resource.v2.ActionStreamRequest.action:type_name -> omniview.resource.v2.ActionInput
+	22, // 29: omniview.resource.v2.ActionStreamEvent.data:type_name -> omniview.resource.v2.Value
+	0,  // 30: omniview.resource.v2.ResourceAncillary.Call:input_type -> omniview.resource.v2.AncillaryRequest
+	0,  // 31: omniview.resource.v2.ResourceAncillary.WatchConnections:input_type -> omniview.resource.v2.AncillaryRequest
+	14, // 32: omniview.resource.v2.ResourceAncillary.StreamAction:input_type -> omniview.resource.v2.ActionStreamRequest
+	0,  // 33: omniview.resource.v2.ResourceAncillary.WatchConnectionMetadata:input_type -> omniview.resource.v2.AncillaryRequest
+	0,  // 34: omniview.resource.v2.ResourceAncillary.WatchScopeValues:input_type -> omniview.resource.v2.AncillaryRequest
+	16, // 35: omniview.resource.v2.ResourceAncillary.CancelAction:input_type -> omniview.resource.v2.CancelActionRequest
+	1,  // 36: omniview.resource.v2.ResourceAncillary.Call:output_type -> omniview.resource.v2.AncillaryResponse
+	18, // 37: omniview.resource.v2.ResourceAncillary.WatchConnections:output_type -> omniview.resource.v2.ConnectionStreamEvent
+	15, // 38: omniview.resource.v2.ResourceAncillary.StreamAction:output_type -> omniview.resource.v2.ActionStreamEvent
+	18, // 39: omniview.resource.v2.ResourceAncillary.WatchConnectionMetadata:output_type -> omniview.resource.v2.ConnectionStreamEvent
+	19, // 40: omniview.resource.v2.ResourceAncillary.WatchScopeValues:output_type -> omniview.resource.v2.ScopeValuesStreamEvent
+	17, // 41: omniview.resource.v2.ResourceAncillary.CancelAction:output_type -> omniview.resource.v2.CancelActionResponse
+	36, // [36:42] is the sub-list for method output_type
+	30, // [30:36] is the sub-list for method input_type
+	30, // [30:30] is the sub-list for extension type_name
+	30, // [30:30] is the sub-list for extension extendee
+	0,  // [0:30] is the sub-list for field type_name
 }
 
 func init() { file_proto_resource_v2_ancillary_proto_init() }
@@ -1956,27 +1694,26 @@ func file_proto_resource_v2_ancillary_proto_init() {
 		return
 	}
 	file_proto_resource_v2_domain_proto_init()
-	file_proto_resource_v2_ancillary_proto_msgTypes[2].OneofWrappers = []any{
+	file_proto_resource_v2_ancillary_proto_msgTypes[1].OneofWrappers = []any{
 		(*AncillaryResponse_Json)(nil),
 		(*AncillaryResponse_Relationships)(nil),
-		(*AncillaryResponse_Resolved)(nil),
 		(*AncillaryResponse_Health)(nil),
 		(*AncillaryResponse_Events)(nil),
 		(*AncillaryResponse_Document)(nil),
 		(*AncillaryResponse_SchemaBinding)(nil),
 	}
-	file_proto_resource_v2_ancillary_proto_msgTypes[3].OneofWrappers = []any{
+	file_proto_resource_v2_ancillary_proto_msgTypes[2].OneofWrappers = []any{
 		(*SchemaTarget_Representation)(nil),
 		(*SchemaTarget_Auxiliary)(nil),
 	}
-	file_proto_resource_v2_ancillary_proto_msgTypes[4].OneofWrappers = []any{}
+	file_proto_resource_v2_ancillary_proto_msgTypes[3].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_resource_v2_ancillary_proto_rawDesc), len(file_proto_resource_v2_ancillary_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   24,
+			NumMessages:   20,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

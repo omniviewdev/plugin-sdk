@@ -10,21 +10,20 @@ import (
 )
 
 const (
-	ancillaryListConnections      = "listConnections"
-	ancillaryScopeValues          = "scopeValues"
-	ancillaryUpdateConnection     = "updateConnection"
-	ancillaryDeleteConnection     = "deleteConnection"
-	ancillaryGroups               = "groups"
-	ancillaryDefinition           = "definition"
-	ancillaryResolveSchema        = "resolveSchema"
-	ancillaryActions              = "actions"
-	ancillaryRelationships        = "relationships"
-	ancillaryResolveRelationships = "resolveRelationships"
-	ancillaryHealth               = "health"
-	ancillaryEvents               = "events"
-	ancillarySchemaDocument       = "schemaDocument"
-	ancillaryWatchScopeValues     = "watchScopeValues"
-	ancillaryActionAccess         = "actionAccess"
+	ancillaryListConnections  = "listConnections"
+	ancillaryScopeValues      = "scopeValues"
+	ancillaryUpdateConnection = "updateConnection"
+	ancillaryDeleteConnection = "deleteConnection"
+	ancillaryGroups           = "groups"
+	ancillaryDefinition       = "definition"
+	ancillaryResolveSchema    = "resolveSchema"
+	ancillaryActions          = "actions"
+	ancillaryRelationships    = "relationships"
+	ancillaryHealth           = "health"
+	ancillaryEvents           = "events"
+	ancillarySchemaDocument   = "schemaDocument"
+	ancillaryWatchScopeValues = "watchScopeValues"
+	ancillaryActionAccess     = "actionAccess"
 )
 
 type ancillaryServer struct {
@@ -142,7 +141,7 @@ func (s *ancillaryServer) call(
 		ancillaryResolveSchema,
 		ancillaryActions:
 		return s.presentationCall(ctx, r, route)
-	case ancillaryRelationships, ancillaryResolveRelationships, ancillaryHealth, ancillaryEvents:
+	case ancillaryRelationships, ancillaryHealth, ancillaryEvents:
 		return s.relationshipHealthCall(ctx, r, route)
 	default:
 		return nil, unsupported("unknown ancillary operation")

@@ -133,19 +133,12 @@ func (p *workflowContextProvider) StreamAction(
 }
 
 func (p *workflowContextProvider) GetRelationships(
-	context.Context,
-	resourcev2.AccessRoute,
-	string,
-) ([]resourcev2.RelationshipDescriptor, error) {
-	return []resourcev2.RelationshipDescriptor{testRelationship()}, nil
-}
-
-func (p *workflowContextProvider) ResolveRelationships(
 	ctx context.Context,
-	_ resourcev2.RelationshipResolutionRequest,
-) ([]resourcev2.ResolvedRelationship, error) {
+	_ resourcev2.AccessRoute,
+	_ string,
+) ([]resourcev2.RelationshipDescriptor, error) {
 	p.observe(ctx, "relationships")
-	return relationshipFixtureResults(), nil
+	return []resourcev2.RelationshipDescriptor{testRelationship()}, nil
 }
 
 func TestDiagnosticsCrossAncillaryLifecycleAndActionStreams(t *testing.T) {
@@ -157,7 +150,7 @@ func TestDiagnosticsCrossAncillaryLifecycleAndActionStreams(t *testing.T) {
 		context.Background(),
 		resourcev2.Session{RequestID: "workflow-request", RequesterID: "diagnostic-requester"},
 	)
-	ctx = acceptedRelationshipContext(ctx, t, c, relationshipFixtureRequest())
+	ctx = acceptedCatalogContext(ctx, t, c, testGet().Route)
 	if _, err := c.ListConnections(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +163,7 @@ func TestDiagnosticsCrossAncillaryLifecycleAndActionStreams(t *testing.T) {
 	if err := c.StreamAction(ctx, actionInput(), make(chan sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation], 2)); err != nil { // ready, then the SDK's complete
 		t.Fatal(err)
 	}
-	if _, err := c.ResolveRelationships(ctx, relationshipFixtureRequest()); err != nil {
+	if _, err := c.GetRelationships(ctx, testGet().Route, "opaque/type"); err != nil {
 		t.Fatal(err)
 	}
 	p.mu.Lock()

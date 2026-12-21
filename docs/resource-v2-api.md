@@ -145,7 +145,7 @@ sequenceDiagram
 
 Pins are observations, not permissions. Do not replace a stale accepted pin with a fresh cached revision. Required missing or stale observations return `RESET_REQUIRED`.
 
-Cross-route relationships need independently accepted target observations. Qualified observations override defaults; duplicates fail closed. See [full pin rules](resource-v2-contracts.md#route-qualified-admission).
+A plugin no longer resolves links across routes, so discovering relationships pins the source route only. A read of a linked resource is a separate read of its own route and needs that route's own accepted observation. Qualified observations override defaults; duplicates fail closed. See [full pin rules](resource-v2-contracts.md#route-qualified-admission).
 
 The controller retains its configured native-generation lease through admitted
 work and rejects late results after cancellation or retirement. An advertised
@@ -336,7 +336,7 @@ A link whose relation is outside the vocabulary, or whose direction does not fit
 | Empty `oneOf` | Matches nothing; return an honest empty page without broad acquisition |
 | Empty query scope | Valid only when the type has no query dimensions |
 
-Query-only dimensions cannot be inferred from identity. The current relationship result helper rejects query-only target dimensions absent from returned identity; see [known limitation](resource-v2-contracts.md#relationship-helper-limitation).
+Query-only dimensions cannot be inferred from identity.
 
 ## Request and result lookup
 
@@ -578,8 +578,6 @@ The SDK client announces understood extensions with each request. The server adv
 
 ### Operation results
 
-Relationship bindings may include an explicit `any` query-only dimension absent from target identity. A restricted query-only dimension cannot be proven from identity alone and remains rejected.
-
 | Result | Required meaning |
 | --- | --- |
 | `Catalog` | `Provider`, supported `Types`, opaque bound `Revision`, honest `Coverage` |
@@ -710,7 +708,7 @@ Negotiate remote features through [`FeatureNegotiator`](../pkg/resource/v2/featu
 | Learn that dimension values changed | `ScopeValuesWatcher` in [ancillary.go](../pkg/resource/v2/ancillary.go) | A signal, never a list: call `changed`, and the host reads `ScopeValues` again |
 | Add display metadata | `PresentationProvider` in [ancillary.go](../pkg/resource/v2/ancillary.go) | Does not replace catalog capability declarations |
 | Resolve one selected schema and held documents | `SchemaResolver`, `SchemaDocumentProvider` in [ancillary.go](../pkg/resource/v2/ancillary.go) | Explicit target; preserve absence/failure; exact-reference document lookup |
-| Resolve native links | `RelationshipProvider` in [ancillary.go](../pkg/resource/v2/ancillary.go) | Explicit target routes, authorities, scopes, and observations |
+| Declare relationships | `RelationshipProvider` in [ancillary.go](../pkg/resource/v2/ancillary.go) | Declarations only; the host's extractor reads the links |
 | Report resource health/events | `HealthProvider` in [ancillary.go](../pkg/resource/v2/ancillary.go) | Resource health is not connection health |
 | Describe/stream actions | `ActionCatalog`, `StreamingActioner` in [ancillary.go](../pkg/resource/v2/ancillary.go) | One `ready` after native establishment, optional progress and receipts, then one terminal event |
 | Publish source sessions | `SourceProvider`, `SourceEmitter` in [source.go](../pkg/resource/v2/source.go) | Emit snapshot, snapshot boundary, then changes; declare honest continuity |

@@ -8,8 +8,6 @@ import (
 )
 
 func TestAncillaryDomainAdapters(t *testing.T) {
-	r := codecRecord()
-	route := AccessRoute{Connection: "route"}
 	instant := time.Unix(-1, 999999999).UTC()
 	descriptor := RelationshipDescriptor{
 		Type:            RelUses,
@@ -19,15 +17,8 @@ func TestAncillaryDomainAdapters(t *testing.T) {
 		TargetScope:     []ScopeEntry{{Dimension: "literal", Value: "opaque/value"}},
 		ScopeExtractors: []ScopeExtractor{{Dimension: "region", FieldPath: "metadata.region"}},
 	}
-	target := RelationshipTarget{Reference: r.Reference, Route: route, DisplayName: "target"}
 	condition := HealthCondition{Type: "Ready", Status: "True", LastProbeTime: &instant, LastTransitionTime: &instant}
 	adapterRoundTrip(t, descriptor, ToProtoRelationshipDescriptor, FromProtoRelationshipDescriptor)
-	adapterRoundTrip(
-		t,
-		ResolvedRelationship{Descriptor: descriptor, Targets: []RelationshipTarget{target}},
-		ToProtoResolvedRelationship,
-		FromProtoResolvedRelationship,
-	)
 	adapterRoundTrip(
 		t,
 		ResourceHealth{Status: HealthHealthy, Since: &instant, Conditions: []HealthCondition{condition}},

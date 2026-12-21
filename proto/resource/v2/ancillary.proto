@@ -5,8 +5,7 @@ import "proto/resource/v2/domain.proto";
 
 // JSON fields contain only bounded shared connection data or presentation documents.
 // Operation names determine payloads: health uses get/value; events uses get/
-// limit. resolveRelationships uses relationship_resolution, not legacy get.
-// schemaDocument uses route/document_ref; resolveSchema uses schema_request;
+// limit. schemaDocument uses route/document_ref; resolveSchema uses schema_request;
 // actionAccess uses route/access_json.
 // relationships/scopeValues/definition use route/type; groups uses route; actions
 // uses route/type: a type with its route lists the actions of that type, an empty
@@ -20,19 +19,17 @@ import "proto/resource/v2/domain.proto";
 // the complete metadata event for WatchConnectionMetadata.
 // watchScopeValues uses route/type like scopeValues and streams
 // ScopeValuesStreamEvent: a signal that the values changed, never the values.
-// Results correspond respectively to health/events/resolved/document/
+// Results correspond respectively to health/events/document/
 // relationships/schema_binding; presentation and connection results use json.
 // OptionalHealth with absent health represents unavailable health, not success
 // with an empty ResourceHealth. Missing required messages or result selections
 // fail admission. Unknown fields, singular duplicates, and multiple oneof
 // selections fail raw-wire admission before generated decoding loses evidence.
 
-message RelationshipResolutionInput {
-  GetInput source = 1;
-  repeated ReadTarget targets = 2;
-}
-
 message AncillaryRequest {
+  // 11 carried the removed resolveRelationships input.
+  reserved 11;
+  reserved "relationship_resolution";
   uint32 version = 1;
   string operation = 2;
   AccessRoute route = 3;
@@ -43,7 +40,6 @@ message AncillaryRequest {
   string id = 8;
   uint32 limit = 9;
   SchemaDocumentReference document_ref = 10;
-  RelationshipResolutionInput relationship_resolution = 11;
   SchemaRequest schema_request = 12;
   // access_json is the body of an actionAccess request: one nonempty JSON document of at
   // most 16 KiB, the reference or type target and the action IDs. The route travels in
@@ -52,13 +48,12 @@ message AncillaryRequest {
 }
 
 message AncillaryResponse {
-  reserved 8;
-  reserved "editor_schemas";
+  reserved 4, 8;
+  reserved "editor_schemas", "resolved";
   uint32 version = 1;
   oneof result {
     bytes json = 2;
     RelationshipDescriptors relationships = 3;
-    ResolvedRelationships resolved = 4;
     OptionalHealth health = 5;
     ResourceEvents events = 6;
     SchemaDocument document = 7;
@@ -113,21 +108,6 @@ message ScopeExtractor {
 
 message RelationshipDescriptors {
   repeated RelationshipDescriptor descriptors = 1;
-}
-
-message RelationshipTarget {
-  ResourceReference reference = 1;
-  AccessRoute route = 2;
-  string display_name = 3;
-}
-
-message ResolvedRelationship {
-  RelationshipDescriptor descriptor = 1;
-  repeated RelationshipTarget targets = 2;
-}
-
-message ResolvedRelationships {
-  repeated ResolvedRelationship relationships = 1;
 }
 
 message HealthCondition {

@@ -117,28 +117,6 @@ double zero, nil containers, lifecycle pointers/triggers, and private credential
 without a JSON roundtrip. Provider-retained and per-request context mutations
 cannot alter inventory or subsequent client leases.
 
-### Explicit relationship target bindings
-
-`RelationshipResolutionRequest` carries the source and at most 256 explicit
-host-admitted `ReadTarget` bindings. Both server and client validate returned
-provider/authority/type/route/scope against those bindings. Extra identity
-dimensions survive projection onto declared query dimensions. Ambiguous,
-missing or out-of-scope bindings fail explicitly rather than fabricating an
-address, borrowing source authority, repairing identities, or dropping links.
-Bindings are not permissions and do not authorize inventory scans.
-
-Actual default-protobuf gRPC probes admit 256 valid bindings and reject the
-257th with `RESOURCE_LIMIT` and zero dispatch before generated decoding.
-Direct handwritten adapter callers also reject excess cardinality before
-conversion/allocation. Strict JSON, malformed RPC, authority/scope escape and
-large-oneOf overlap regressions passed in both full suites.
-
-Independent provider-lifecycle and wire-admission reviewers accepted these
-source corrections with no remaining findings in their bounded re-reviews.
-They did not run checks. Host/provider integration, native completeness,
-authorization, app smoke and final cross-repository acceptance remain parent
-gates; this SDK receipt does not certify them.
-
 ## Resource exec correction receipt — 2026-10-28
 
 Resource exec now uses the same exec service's explicit `CreateResourceSession`

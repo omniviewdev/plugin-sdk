@@ -126,7 +126,6 @@ var metadataFieldPlans = buildMetadataFieldPlans(
 	reflect.TypeFor[sdkaction.Descriptor](),
 	reflect.TypeFor[sdkaction.Event[Value, ResourceOperationError, ActivityPresentation]](),
 	reflect.TypeFor[ResourceHealth](), reflect.TypeFor[ResourceEvent](),
-	reflect.TypeFor[ResolvedRelationship](),
 	reflect.TypeFor[ConnectionMetadataSnapshot](),
 	reflect.TypeFor[ConnectionMetadataUpdate](),
 )

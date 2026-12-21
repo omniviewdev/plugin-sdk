@@ -332,39 +332,6 @@ func (c *Client) GetRelationships(
 	return out, nil
 }
 
-// ResolveRelationships resolves links within the explicitly admitted source and target bindings.
-func (c *Client) ResolveRelationships(
-	ctx context.Context,
-	in resourcev2.RelationshipResolutionRequest,
-) ([]resourcev2.ResolvedRelationship, error) {
-	p, err := resourcev2.ToProtoRelationshipResolutionRequest(in)
-	if err != nil {
-		return nil, err
-	}
-	r, err := c.ancillary(
-		ctx,
-		&resourcepb.AncillaryRequest{Operation: ancillaryResolveRelationships, RelationshipResolution: p},
-	)
-	if err != nil {
-		return nil, err
-	}
-	if r.GetResolved() == nil {
-		return nil, invalid("unexpected resolved relationship result")
-	}
-	out := []resourcev2.ResolvedRelationship{}
-	for _, item := range r.GetResolved().Relationships {
-		v, err := resourcev2.FromProtoResolvedRelationship(item)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, v)
-	}
-	if err := resourcev2.ValidateRelationshipResolutionResult(in, out); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
 // GetHealth returns optional health for the resource body; nil health means no health result.
 func (c *Client) GetHealth(
 	ctx context.Context,

@@ -36,47 +36,6 @@ func acceptedWireContext(
 	return ctx
 }
 
-func acceptedRelationshipContext(
-	ctx context.Context,
-	t *testing.T,
-	p resourcev2.Provider,
-	request resourcev2.RelationshipResolutionRequest,
-) context.Context {
-	t.Helper()
-	ctx = acceptedCatalogContext(ctx, t, p, request.Source.Route)
-	seen := map[struct {
-		provider string
-		route    resourcev2.AccessRoute
-	}]bool{}
-	for _, target := range request.Targets {
-		key := struct {
-			provider string
-			route    resourcev2.AccessRoute
-		}{target.Provider, target.Route}
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		//nolint:fatcontext // Each target observation must remain in the accumulated context.
-		ctx = acceptedQualifiedCatalogContext(ctx, t, p, target.Provider, target.Route)
-	}
-	return ctx
-}
-
-func acceptedRelationshipWireContext(
-	ctx context.Context,
-	t *testing.T,
-	p resourcev2.Provider,
-	request resourcev2.RelationshipResolutionRequest,
-) context.Context {
-	t.Helper()
-	ctx, err := outgoingSession(acceptedRelationshipContext(ctx, t, p, request))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return ctx
-}
-
 // acceptedQualifiedCatalogContext records one route's actual catalog observation.
 func acceptedQualifiedCatalogContext(
 	ctx context.Context,

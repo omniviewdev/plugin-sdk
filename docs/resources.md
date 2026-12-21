@@ -133,9 +133,6 @@ Schemas, presentation, relationships, health, and diagnostic events are independ
 
 Catalog formats are only `Representation{ID, Revision}`. Resolve schemas only for an active consumer through `SchemaResolver.ResolveSchema` and an explicit `SchemaRequest` target. Default catalog observation performs no discovery or schema network work; `CatalogRequest.Refresh` requests eligible discovery explicitly. The embedded notes provider positively reports known schema absence for its exact native format; it rejects other targets rather than manufacturing absence.
 
-> [!WARNING]
-> Relationship target matching currently rejects a query-only dimension that is absent from object identity, even for `any`. Review the [known portability limitation](sdk-v1-v2-overview.md#known-limitations) before building that integration. Do not add invented identity coordinates as a workaround.
-
 ## Before connecting a real backend
 
 - Return public-safe error messages; retain raw causes in `ResourceOperationError.Err`.

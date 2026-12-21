@@ -87,13 +87,6 @@ func (*ancillaryFixtureProvider) GetRelationships(
 	return []resourcev2.RelationshipDescriptor{testRelationship()}, nil
 }
 
-func (*ancillaryFixtureProvider) ResolveRelationships(
-	context.Context,
-	resourcev2.RelationshipResolutionRequest,
-) ([]resourcev2.ResolvedRelationship, error) {
-	return relationshipFixtureResults(), nil
-}
-
 func (*ancillaryFixtureProvider) GetHealth(
 	context.Context,
 	resourcev2.GetRequest,
@@ -137,7 +130,7 @@ func TestActualGRPCCanonicalAncillaryWorkflows(t *testing.T) {
 	s := grpc.NewServer()
 	RegisterServer(s, &ancillaryFixtureProvider{})
 	c := NewClient(pipe(t, s))
-	ctx := acceptedRelationshipContext(context.Background(), t, c, relationshipFixtureRequest())
+	ctx := acceptedCatalogContext(context.Background(), t, c, testGet().Route)
 	route := testGet().Route
 	groups, err := c.GetResourceGroups(ctx, route)
 	if err != nil || len(groups) != 1 || groups[0].Resources[0] != "opaque/type" {
@@ -163,10 +156,6 @@ func TestActualGRPCCanonicalAncillaryWorkflows(t *testing.T) {
 	if err != nil || len(descriptors) != 1 || descriptors[0].ScopeExtractors[0].Dimension != "namespace" {
 		t.Fatalf("relationships: %v %v", descriptors, err)
 	}
-	resolved, err := c.ResolveRelationships(ctx, relationshipFixtureRequest())
-	if err != nil || len(resolved) != 1 || resolved[0].Targets[0].Reference.Address.ID != "opaque/id" {
-		t.Fatalf("resolved: %v %v", resolved, err)
-	}
 	health, err := c.GetHealth(ctx, testGet(), resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{}})
 	if err != nil || health != nil {
 		t.Fatalf("unassessed health was fabricated: %v %v", health, err)
@@ -179,32 +168,4 @@ func TestActualGRPCCanonicalAncillaryWorkflows(t *testing.T) {
 	if err != nil || len(actions) != 1 || !actions[0].Streaming || actions[0].Effect != sdkaction.EffectRead {
 		t.Fatalf("actions: %v %v", actions, err)
 	}
-}
-
-func relationshipFixtureRequest() resourcev2.RelationshipResolutionRequest {
-	return resourcev2.RelationshipResolutionRequest{
-		Source: testGet(),
-		Targets: []resourcev2.ReadTarget{{
-			Route:    resourcev2.AccessRoute{Connection: "target-connection"},
-			Provider: "test", Authority: "target-authority", Type: "opaque/linked-type",
-			Scope: resourcev2.QueryScope{}, Representation: "document",
-		}},
-	}
-}
-
-func relationshipFixtureResults() []resourcev2.ResolvedRelationship {
-	target := relationshipFixtureRequest().Targets[0]
-	descriptor := testRelationship()
-	descriptor.TargetType = target.Type
-	descriptor.TargetScope = []resourcev2.ScopeEntry{}
-	return []resourcev2.ResolvedRelationship{{
-		Descriptor: descriptor,
-		Targets: []resourcev2.RelationshipTarget{{
-			Reference: resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{
-				Provider: target.Provider, Authority: target.Authority, Type: target.Type,
-				ID: "opaque/id", Scope: []resourcev2.ScopeEntry{},
-			}},
-			Route: target.Route, DisplayName: "linked resource",
-		}},
-	}}
 }
