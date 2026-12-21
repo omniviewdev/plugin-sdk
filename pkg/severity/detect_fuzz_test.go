@@ -20,6 +20,11 @@ func FuzzDetect(f *testing.F) {
 	f.Add([]byte("level='"))
 	f.Add([]byte("critical"))
 	f.Add([]byte("criticalx"))
+	f.Add([]byte(`"level":"\`))
+	f.Add([]byte(`"\"\"\"level\"=\\\"`))
+	f.Add([]byte(`level=level=level=` + "\x1b[31m\x1b["))
+	f.Add([]byte(`"@level" = '` + "\x1b"))
+	f.Add([]byte("E1221 10:00:0"))
 	f.Fuzz(func(t *testing.T, line []byte) {
 		before := bytes.Clone(line)
 		got := severity.Detect(line)

@@ -35,9 +35,12 @@
 // # Detecting a step in a log line
 //
 // Detect returns the step that a line of log text says about itself, or the zero
-// value when it says none or when it is not sure. It reads klog's prefix, a JSON or
+// value when it says none or when it is not sure. It reads klog's header, a JSON or
 // logfmt level key anywhere in the line, and a level word in the first 256 bytes,
-// steps over ANSI escapes, and allocates nothing. A word inside another word is no
-// match, and a number is not read. It is the one detector that the SDK's readers and
-// a host-native provider share, so that a line has the same step wherever it is read.
+// steps over ANSI escapes, and allocates nothing. The whole value of a key must name
+// a step, and text inside a quoted value is never a key. A word inside another word
+// is no match. A number is not read, because pino, Python and syslog use different
+// numbers for the same step, and neither is a syslog priority. It is the one
+// detector that the SDK's readers and a host-native provider share, so that a line
+// has the same step wherever it is read.
 package severity

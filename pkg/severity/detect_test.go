@@ -169,12 +169,105 @@ func detectCases() []detectCase {
 		detectCase{"a number in the value", "level=error2", unknown},
 	)
 
+	// Text inside a value is not a key. The real key wins, whatever is quoted before it.
+	cases = append(cases,
+		detectCase{"a key inside a json value", `{"msg":"user supplied level=error","level":"info"}`, severity.Info},
+		detectCase{"a quoted key inside a json value", `{"msg":"x \"level\":\"error\" y","level":"info"}`, severity.Info},
+		detectCase{"a key inside a logfmt value", `msg="user supplied level=error" level=info`, severity.Info},
+		detectCase{"a key inside a value, and no real key", `{"msg":"user supplied level=5"}`, unknown},
+		detectCase{"a key inside a value, the word is read", `{"msg":"user supplied level=error"}`, severity.Error},
+		detectCase{"an escaped backslash ends no value", `{"msg":"a\\","level":"warn"}`, severity.Warning},
+		detectCase{"an escaped quote ends no value", `{"msg":"say \"hi","level":"warn"}`, severity.Warning},
+		detectCase{"a key inside a value is no key after a quote", `x "a level=error" level=warn`, severity.Warning},
+		detectCase{"a value that is never closed holds no key", `x "level=error`, severity.Error},
+		detectCase{"a key name as a value is no key", `{"a":"level","b":"info"}`, severity.Info},
+		detectCase{"a key name alone in a string", `{"level"}`, unknown},
+		detectCase{"a late key beats a quoted one", `{"m":"level=error"}` + padTo(300, `level=info`), severity.Info},
+	)
+
+	// The whole value names the step, not its first word.
+	cases = append(cases,
+		detectCase{"a value that starts with a step", `{"level":"error-free","severity":"info"}`, severity.Info},
+		detectCase{"a value that starts with a step, alone", `{"level":"error-free"}`, unknown},
+		detectCase{"a logfmt value that starts with a step", "level=error-free msg=x", unknown},
+		detectCase{"a value of two words", `{"level":"error free"}`, unknown},
+		detectCase{"a quoted logfmt value of two words", `level="error free" msg=x`, unknown},
+		detectCase{"a value that starts with a step, then a key", "level=error-free severity=warn", severity.Warning},
+		detectCase{"a value then a comma", "level=error,msg=x", severity.Error},
+		detectCase{"a value then a brace", `{level=error}`, severity.Error},
+		detectCase{"a value then a newline", "level=error\n", severity.Error},
+		detectCase{"a value at the end of the line", `ts=1 level=error`, severity.Error},
+		detectCase{"a quoted value that is never closed", `ts=1 level="error`, severity.Error},
+		detectCase{"a value with a colon after it", "level=error: x", unknown},
+		detectCase{"a skipped value is not read as a word", "level=warning-ish", unknown},
+	)
+
+	// Keyed values with escapes.
+	cases = append(cases,
+		detectCase{"a coloured logfmt value after a word", "INFO level=\x1b[31mERROR\x1b[0m", severity.Error},
+		detectCase{"a coloured logfmt value", "level=\x1b[31mERROR\x1b[0m msg=x", severity.Error},
+		detectCase{"a coloured json value", `{"level":"` + "\x1b[31merror\x1b[0m" + `","msg":"x"}`, severity.Error},
+		detectCase{"a coloured quoted logfmt value", "level=\"\x1b[1;31mfatal\x1b[0m\" x", severity.Fatal},
+		detectCase{"a coloured value that is no step", "INFO level=\x1b[31mnope\x1b[0m", severity.Info},
+		detectCase{"an escape between the equals sign and a quote", "level=\x1b[31m\"error\"", severity.Error},
+	)
+
+	// Precedence.
+	cases = append(cases,
+		detectCase{"klog before a key", "W1221 10:00:00.1 1 a.go:1] level=error", severity.Warning},
+		detectCase{"a key before a word, though the word is first", "ERROR something level=info", severity.Info},
+		detectCase{"a key before a word, though the word is first, json", `{"msg":"ERROR","level":"debug"}`, severity.Debug},
+		detectCase{"the first key that names a step", "level=5 severity=error lvl=info", severity.Error},
+		detectCase{"the first key, with the second after byte 256", "level=info " + padTo(300, "level=error"), severity.Info},
+		detectCase{"a key after byte 256 beats a word", "ERROR " + padTo(300, "lvl=debug"), severity.Debug},
+		detectCase{"a key at byte 5000", "x " + strings.Repeat("a ", 2500) + "level=warn", severity.Warning},
+		detectCase{"a key that is the last bytes", padTo(1000, `"level":"fatal"`), severity.Fatal},
+	)
+
+	// The klog prefix needs a date that exists and a time.
+	cases = append(cases,
+		detectCase{"klog month 0 and day 0", "E0000 deadbeef level=info", severity.Info},
+		detectCase{"klog month 0", "E0021 10:00:00 x", unknown},
+		detectCase{"klog month 13", "E1321 10:00:00 x", unknown},
+		detectCase{"klog day 0", "E1200 10:00:00 x", unknown},
+		detectCase{"klog day 32", "E1232 10:00:00 x", unknown},
+		detectCase{"klog month 12 day 31", "E1231 10:00:00 x", severity.Error},
+		detectCase{"klog month 1 day 1", "F0101 00:00:00 x", severity.Fatal},
+		detectCase{"klog with no time", "E1221 deadbeef", unknown},
+		detectCase{"klog with a short time", "E1221 10:00 x", unknown},
+		detectCase{"klog with a time of letters", "E1221 ab:cd:ef x", unknown},
+		detectCase{"klog with no time, then a key", "E1221 deadbeef level=info", severity.Info},
+		detectCase{"klog too short", "E1221 10:00:0", unknown},
+	)
+
+	// Other formats. Each is decided: a step is read only from a word that names it.
+	cases = append(cases,
+		detectCase{"pino and bunyan numeric levels are not read", `{"level":30,"time":1,"msg":"x"}`, unknown},
+		detectCase{"a numeric level in logfmt is not read", "level=50 msg=x", unknown},
+		detectCase{"a numeric level, then a word key", `{"level":50,"severity":"warn"}`, severity.Warning},
+		detectCase{"a numeric level, then a word", `{"level":50,"msg":"ERROR"}`, severity.Error},
+		detectCase{"severity in capitals", `{"severity":"ERROR","message":"x"}`, severity.Error},
+		detectCase{"lvl in logfmt", "t=1 lvl=eror msg=x", unknown},
+		detectCase{"lvl in json", `{"lvl":"warn"}`, severity.Warning},
+		detectCase{"@level in json", `{"@level":"info","@message":"x"}`, severity.Info},
+		detectCase{"@level in logfmt", "@level=debug", severity.Debug},
+		detectCase{"syslog priority is not read", "<3>failed to start", unknown},
+		detectCase{"syslog priority, then a word", "<3>ERROR failed to start", severity.Error},
+		detectCase{"a counter named errors", "errors=0", unknown},
+		detectCase{"json error null", `{"error":null}`, unknown},
+		detectCase{"json error null, then a level", `{"error":null,"level":"info"}`, severity.Info},
+		detectCase{"json error string", `{"error":"timeout"}`, unknown},
+		detectCase{"json error object", `{"error":{"code":5},"msg":"x"}`, unknown},
+		detectCase{"json spaced error key", `{"error" : null}`, unknown},
+		detectCase{"logfmt error key", `msg=x error="connection refused"`, unknown},
+	)
+
 	// ANSI escapes.
 	cases = append(cases,
 		detectCase{"coloured word", "\x1b[31mERROR\x1b[0m failed", severity.Error},
 		detectCase{"coloured word with two codes", "\x1b[1;33m WARN \x1b[0m x", severity.Warning},
 		detectCase{"coloured word after a timestamp", "\x1b[90m2024-01-01\x1b[0m \x1b[36mINFO\x1b[0m started", severity.Info},
-		detectCase{"coloured json value is read as a word", `{"level":"` + "\x1b[31m" + `error"}`, severity.Error},
+		detectCase{"coloured json value, one code", `{"level":"` + "\x1b[31m" + `error"}`, severity.Error},
 		detectCase{"escape in a word", "ERR\x1b[0mOR", unknown},
 		detectCase{"only escapes", "\x1b[0m\x1b[31m\x1b[1;4m", unknown},
 		detectCase{"a truncated escape", "\x1b[3", unknown},
