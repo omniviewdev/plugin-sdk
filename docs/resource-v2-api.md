@@ -145,7 +145,7 @@ sequenceDiagram
 
 Pins are observations, not permissions. Do not replace a stale accepted pin with a fresh cached revision. Required missing or stale observations return `RESET_REQUIRED`.
 
-Cross-route relationships need independently accepted target observations. Qualified observations override defaults; duplicates fail closed. See [full pin rules](resource-v2-contracts.md#route-qualified-admission).
+A plugin no longer resolves links across routes, so discovering relationships pins the source route only. A read of a linked resource is a separate read of its own route and needs that route's own accepted observation. Qualified observations override defaults; duplicates fail closed. See [full pin rules](resource-v2-contracts.md#route-qualified-admission).
 
 The controller retains its configured native-generation lease through admitted
 work and rejects late results after cancellation or retirement. An advertised

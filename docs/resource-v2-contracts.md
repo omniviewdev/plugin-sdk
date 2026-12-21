@@ -77,12 +77,12 @@ Connection selects access, not identity. Addresses contain provider, host-issued
 The default and qualified helpers serve different call shapes:
 
 - `WithCatalogRevision` supplies one explicit observation for a single-route source call.
-- `WithCatalogRevisionForRoute` supplies an observation keyed by exact provider and route. Use independently admitted target observations for cross-route relationships, and optionally for the source itself.
+- `WithCatalogRevisionForRoute` supplies an observation keyed by exact provider and route. Use it for a separate read of another route, and optionally for the source itself. Relationship discovery pins the source route only.
 - Matching qualified observations take precedence over default observations. A wrong qualified observation cannot fall back to a correct default.
 - `QualifiedCatalogRevisionFromContext` never falls back. `CatalogRevisionForRouteFromContext` does. Duplicate qualified entries fail closed, even if their revision strings match; helpers append rather than overwrite. Duplicate lookup yields a present invalid token, and admission rejects it.
 - Admission validates the bounded observation set and exact current catalog equality. Missing, malformed, duplicate, or stale required observations return `RESET_REQUIRED`; aggregate excess returns `RESOURCE_LIMIT`. A new cached revision must never silently replace the accepted token.
 
-Pins are observations, not grants. The host must first authorize provider/authority/type/scope/operation. Finite operations, resource ancillary operations and targeted source sessions require accepted observations. Discovery, feature negotiation, connection management, and pin-free native leasing do not. Relationship targets cannot borrow an unobserved route's source pin.
+Pins are observations, not grants. The host must first authorize provider/authority/type/scope/operation. Finite operations, resource ancillary operations and targeted source sessions require accepted observations. Discovery, feature negotiation, connection management, and pin-free native leasing do not. A read of another route cannot borrow the source route's pin.
 
 A native metadata change changes the bound catalog revision but not the source epoch. Replacing/reconfiguring the actual native binding changes its epoch, including A→B→A transitions. Custom providers retain an issued epoch for one actual binding; stateless providers issue one per instance. Never invent a constant epoch or rotate it merely for schema/catalog churn.
 

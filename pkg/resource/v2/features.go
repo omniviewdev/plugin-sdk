@@ -28,7 +28,10 @@ const (
 	FeatureSchemaResolver Feature = "schemaResolver"
 	// FeatureSchemaDocuments enables acquisition of shared schema documents.
 	FeatureSchemaDocuments Feature = "schemaDocuments"
-	// FeatureRelationships enables scoped relationship resolution.
+	// FeatureRelationships announces that the provider declares relationships
+	// (GetRelationships). The name is kept for hosts that already read it. A
+	// provider no longer resolves links: a host that sent the removed
+	// resolveRelationships operation gets UNSUPPORTED.
 	FeatureRelationships Feature = "relationships"
 	// FeatureHealth enables explicit native health acquisition, not lifecycle readiness.
 	FeatureHealth Feature = "health"

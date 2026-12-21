@@ -9,6 +9,7 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/protobuf/encoding/protowire"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
@@ -68,11 +69,17 @@ func TestRemovedResolveRelationshipsOperationIsUnknown(t *testing.T) {
 	s := grpc.NewServer()
 	RegisterServer(s, p)
 	conn := pipe(t, s)
+	// An old client sent the operation name with the removed field 11 (a
+	// RelationshipResolutionInput: an empty source GetInput and no targets).
+	request := &resourcepb.AncillaryRequest{Version: resourcev2.WireVersion, Operation: "resolveRelationships"}
+	field := protowire.AppendTag(nil, 11, protowire.BytesType)
+	field = protowire.AppendBytes(field, protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), nil))
+	request.ProtoReflect().SetUnknown(field)
 	var response resourcepb.AncillaryResponse
 	err := conn.Invoke(
 		context.Background(),
 		resourcepb.ResourceAncillary_Call_FullMethodName,
-		&resourcepb.AncillaryRequest{Version: resourcev2.WireVersion, Operation: "resolveRelationships"},
+		request,
 		&response,
 	)
 	if resourcev2.ErrorCode(domainError(err)) != "UNSUPPORTED" || p.calls.Load() != 0 {
