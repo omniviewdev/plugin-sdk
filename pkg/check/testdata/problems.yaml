@@ -1,0 +1,41 @@
+schema: omniview.checks/v1
+checks:
+  - id: other/widget
+    version: "1"
+    title: Widget
+    category: reliability
+    severity: trace
+    maturity: stable
+    target: { provider: example, type: a*b }
+    when: "true"
+  - id: example/second
+    version: 1.0.0
+    title: ""
+    category: cost
+    class: workloads.second
+    severity: error
+    maturity: stable
+    target: { provider: example, type: core::v1::Pod }
+    bind:
+      self:
+        detector: { name: drift }
+      h:
+        history: { of: missing, field: spec.replicas, window: soon, kind: changes }
+    when: "true"
+    fixes:
+      - id: both
+        title: Both
+        action: { plugin: example, id: a }
+        steps: docs/a.md
+    explains:
+      - { class: nothing.*, via: h, reason: Because }
+  - id: example/third
+    version: 1.0.0
+    title: Third
+    category: hygiene
+    severity: info
+    maturity: sandbox
+    target: { provider: example, type: "*" }
+    each: { in: self.facts.items, as: now }
+    when: "true"
+    message: "{nobody.name} is wrong"
