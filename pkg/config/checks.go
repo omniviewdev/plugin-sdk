@@ -13,9 +13,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// ChecksCapability is the manifest capability for declarative check packs.
-const ChecksCapability = "checks"
-
 // MaxCheckPacks bounds the number of pack files a plugin may declare.
 const MaxCheckPacks = 16
 

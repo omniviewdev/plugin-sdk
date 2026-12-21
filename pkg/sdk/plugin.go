@@ -30,7 +30,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/crash"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/errclass"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/live"
-	"github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostconnections"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostgraph"
@@ -318,7 +318,7 @@ func (p *Plugin) Serve() {
 	defer p.hostConnections.Close()
 	defer p.activities.Close()
 	defer p.hostGraph.Close()
-	if binding, ok := p.pluginMap[types.CapabilityCredential.String()].(io.Closer); ok {
+	if binding, ok := p.pluginMap[capability.Credential.String()].(io.Closer); ok {
 		defer binding.Close()
 	}
 	defer p.profiler.Close()
@@ -392,7 +392,7 @@ func (p *Plugin) installCrashCapture() func() {
 }
 
 func (p *Plugin) credentialServerOptions(opts []grpc.ServerOption) []grpc.ServerOption {
-	if p.pluginMap[types.CapabilityCredential.String()] == nil {
+	if p.pluginMap[capability.Credential.String()] == nil {
 		return opts
 	}
 	return append(opts, grpc.StatsHandler(credchannel.ConnectionObserver{}))

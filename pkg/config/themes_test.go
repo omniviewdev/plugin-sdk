@@ -10,7 +10,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
-	"github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
 
 func TestThemeManifestDeclaration(t *testing.T) {
@@ -152,19 +152,13 @@ func TestThemeManifestRoundTripsAccent(t *testing.T) {
 }
 
 func TestThemeCapabilityIsDeclarative(t *testing.T) {
-	capability, ok := types.ParseCapability("themes")
+	themes, ok := capability.Parse("themes")
 	require.True(t, ok)
-	require.Equal(t, types.CapabilityThemes, capability)
-	require.Contains(t, types.AllCapabilities(), capability)
-	require.False(t, capability.IsBackend())
-	require.True(t, capability.IsData())
-	require.True(t, types.CapabilityVisuals.IsData())
-	for _, capabilities := range [][]string{{"themes"}, {"visuals"}, {"themes", "visuals"}} {
-		require.True(t, types.HasOnlyDataCapabilities(capabilities))
-	}
-	for _, capabilities := range [][]string{nil, {"themes", "ui"}, {"themes", "resource"}, {"themes", "unknown"}} {
-		require.False(t, types.HasOnlyDataCapabilities(capabilities))
-	}
+	require.Equal(t, capability.Themes, themes)
+	require.Contains(t, capability.Names(), "themes")
+	require.False(t, themes.IsBackend())
+	require.True(t, themes.IsData())
+	require.True(t, capability.Visuals.IsData())
 }
 
 func TestThemeManifestRejectsRetiredBrandingKey(t *testing.T) {

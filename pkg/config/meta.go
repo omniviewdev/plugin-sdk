@@ -4,13 +4,11 @@ import (
 	"encoding/json"
 	strictJSON "encoding/json/v2"
 	"errors"
-	"fmt"
 	"io"
-	"os"
-	"slices"
 
 	"github.com/hashicorp/go-plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/theme"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	"gopkg.in/yaml.v3"
 )
 
@@ -36,7 +34,6 @@ type PluginMeta struct {
 	Website            string             `json:"website"              yaml:"website"`
 	Category           string             `json:"category"             yaml:"category,omitempty"`
 	License            string             `json:"license"              yaml:"license,omitempty"`
-	Markdown           string             `json:"-"                    yaml:"-"`
 	Author             *PluginAuthor      `json:"author,omitempty"     yaml:"author,omitempty"`
 	Maintainers        []PluginMaintainer `json:"maintainers"          yaml:"maintainers"`
 	Tags               []string           `json:"tags"                 yaml:"tags"`
@@ -81,11 +78,14 @@ func (m *PluginMeta) validateDataDeclarations() error {
 	if err := m.Telemetry.validate(m.ID, m.Capabilities); err != nil {
 		return err
 	}
-	hasThemes := slices.Contains(m.Capabilities, theme.Capability)
+	if err := capability.Validate(m.Capabilities); err != nil {
+		return err
+	}
+	hasThemes := m.hasCapability(capability.Themes)
 	if err := theme.ValidateDeclarations(m.ID, hasThemes, m.Themes, m.Roles); err != nil {
 		return err
 	}
-	hasChecks := slices.Contains(m.Capabilities, ChecksCapability)
+	hasChecks := m.hasCapability(capability.Checks)
 	if err := m.Checks.validate(hasChecks); err != nil {
 		return err
 	}
@@ -93,23 +93,7 @@ func (m *PluginMeta) validateDataDeclarations() error {
 		return nil
 	}
 
-	onlyData := true
-	for i, capability := range m.Capabilities {
-		if slices.Contains(m.Capabilities[:i], capability) {
-			return fmt.Errorf("duplicate capability %q", capability)
-		}
-		switch capability {
-		case theme.Capability, "visuals", ChecksCapability:
-			continue
-		case "ui":
-		default:
-			if !isBackendCapability(capability) {
-				return fmt.Errorf("unknown capability %q", capability)
-			}
-		}
-		onlyData = false
-	}
-	if onlyData && m.Requires != nil && len(m.Requires.Connections) > 0 {
+	if m.IsDataOnly() && m.Requires != nil && len(m.Requires.Connections) > 0 {
 		if hasThemes {
 			return errors.New("data-only themes cannot declare requires.connections")
 		}
@@ -118,23 +102,43 @@ func (m *PluginMeta) validateDataDeclarations() error {
 	return nil
 }
 
+func (m PluginMeta) hasCapability(c capability.Capability) bool {
+	for _, name := range m.Capabilities {
+		if name == string(c) {
+			return true
+		}
+	}
+	return false
+}
+
 // HasUICapabilities checks if the plugin has UI capabilities.
-func (m *PluginMeta) HasUICapabilities() bool {
-	return slices.Contains(m.Capabilities, "ui")
+func (m PluginMeta) HasUICapabilities() bool {
+	return m.hasCapability(capability.UI)
 }
 
 // HasBackendCapabilities checks if the plugin has any backend capabilities.
-func (m *PluginMeta) HasBackendCapabilities() bool {
-	return slices.ContainsFunc(m.Capabilities, isBackendCapability)
+func (m PluginMeta) HasBackendCapabilities() bool {
+	return capability.HasBackend(m.Capabilities)
 }
 
-func isBackendCapability(capability string) bool {
-	switch capability {
-	case "resource", "exec", "networker", "settings", "log", "log.v2", "metric", "tools", "credential":
-		return true
-	default:
+// IsDataOnly reports whether the plugin ships declarations and nothing that
+// runs: the capability list is not empty and every name is a data capability.
+// It is the one data-only test; an empty or unknown list is not data-only.
+func (m PluginMeta) IsDataOnly() bool {
+	if len(m.Capabilities) == 0 {
 		return false
 	}
+	for _, name := range m.Capabilities {
+		if !capability.Capability(name).IsData() {
+			return false
+		}
+	}
+	return true
+}
+
+// DeclaresThemes reports whether the plugin lists the themes capability.
+func (m PluginMeta) DeclaresThemes() bool {
+	return m.hasCapability(capability.Themes)
 }
 
 // PluginMaintainer identifies a contact responsible for maintaining the plugin.
@@ -235,8 +239,7 @@ func (m *PluginMeta) UnmarshalYAML(node *yaml.Node) error {
 	if fields.Checks.Kind != 0 && fields.Checks.Kind != yaml.MappingNode {
 		return errors.New("checks must contain only a packs list")
 	}
-	if (fields.Themes.Kind != 0 || fields.Checks.Kind != 0) &&
-		fields.Capabilities.Kind != 0 && !yamlStringList(&fields.Capabilities) {
+	if fields.Capabilities.Kind != 0 && !yamlStringList(&fields.Capabilities) {
 		return errors.New("capabilities must be a list of strings")
 	}
 	if fields.Roles.Kind != 0 && fields.Roles.Kind != yaml.SequenceNode {
@@ -337,23 +340,6 @@ func (m *PluginMeta) Load(reader io.Reader) error {
 		return err
 	}
 	*m = next
-	return nil
-}
-
-// LoadMarkdown loads a plugin Markdown file from a given path (if it exists)
-// into the plugin config.
-func (m *PluginMeta) LoadMarkdown(path string) error {
-	file, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-
-	markdown, err := io.ReadAll(file)
-	if err != nil {
-		return err
-	}
-	m.Markdown = string(markdown)
 	return nil
 }
 

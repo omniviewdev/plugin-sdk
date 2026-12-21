@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 
-	"github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
 
 func TestServeAddsOnlyCredentialConnectionObserver(t *testing.T) {
@@ -24,9 +24,9 @@ func TestServeAddsOnlyCredentialConnectionObserver(t *testing.T) {
 	}
 
 	// A nil registration, even if present in the map, is not a transport.
-	p.RegisterCapability(types.CapabilityCredential.String(), nil)
+	p.RegisterCapability(capability.Credential.String(), nil)
 	require.Same(t, &base[0], &p.credentialServerOptions(base)[0])
-	p.RegisterCapability(types.CapabilityCredential.String(), &plugin.NetRPCUnsupportedPlugin{})
+	p.RegisterCapability(capability.Credential.String(), &plugin.NetRPCUnsupportedPlugin{})
 	with := p.credentialServerOptions(base)
 	require.Len(t, with, len(base)+1)
 	for i := range base {

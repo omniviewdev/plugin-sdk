@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
 
 // ErrInvalidTelemetry wraps every error of a manifest's telemetry block, from
@@ -276,7 +278,7 @@ func (s *TelemetrySpec) validate(id string, capabilities []string) error {
 		return telemetryErrorf("telemetry must declare registry or ui")
 	}
 	if s.Registry != "" {
-		if !slices.ContainsFunc(capabilities, isBackendCapability) {
+		if !capability.HasBackend(capabilities) {
 			return telemetryErrorf("telemetry.registry requires a backend capability")
 		}
 		if !validRegistryPath(s.Registry) {

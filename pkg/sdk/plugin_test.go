@@ -9,7 +9,7 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
-	"github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/lifecycle"
 )
 
@@ -24,7 +24,7 @@ func TestRegisterLifecycle_UseCurrentProtocolVersion(t *testing.T) {
 		},
 		meta: config.PluginMeta{ID: "test-plugin", Version: "1.0.0"},
 	}
-	p.RegisterCapability(types.CapabilityCredential.String(), nil)
+	p.RegisterCapability(capability.Credential.String(), nil)
 	p.registerLifecycle()
 
 	lcPlugin, ok := p.pluginMap["lifecycle"]

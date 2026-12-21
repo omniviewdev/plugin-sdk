@@ -13,6 +13,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/theme"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
 
 const (
@@ -285,7 +286,7 @@ func scaffoldBase(scheme, contrast string) string {
 func writeScaffold(family authorFamily, familyPath string, data []byte) error {
 	manifest, err := yaml.Marshal(pluginManifest{
 		ID: family.ID, Version: "0.1.0", Name: family.Name, Description: "A theme pack for Omniview.", Category: "themes",
-		Capabilities: []string{theme.Capability}, Themes: &theme.ThemesSpec{Families: []string{familyPath}},
+		Capabilities: []string{string(capability.Themes)}, Themes: &theme.ThemesSpec{Families: []string{familyPath}},
 	})
 	if err != nil {
 		return err

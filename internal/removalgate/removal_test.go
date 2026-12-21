@@ -15,7 +15,7 @@ import (
 
 // The removal gates keep what the tool catalog replaces from coming back (the
 // host's tool catalog plan, section 12). The SDK's gates cover the custom tools
-// lane: its package, `pkg/v1/tools`, and its capability, `CapabilityTools`.
+// lane: its package, `pkg/v1/tools`, and its capability, `capability.Tools`.
 // Both go in TC1, which turns the gate on in the same change that deletes them.
 // TC0 adds the test with every gate off.
 //
@@ -43,9 +43,9 @@ func removalGates() []removalGate {
 			clean:   `"github.com/omniviewdev/plugin-sdk/pkg/action"`,
 		},
 		{
-			name: "no CapabilityTools", phase: "TC1",
-			pattern: regexp.MustCompile(`\bCapabilityTools\b`),
-			found:   `CapabilityTools Capability = "tools"`, clean: `CapabilityResource Capability = "resource"`,
+			name: "no capability.Tools", phase: "TC1",
+			pattern: regexp.MustCompile(`\bTools\s+Capability\s*=|\bcapability\.Tools\b`),
+			found:   `Tools Capability = "tools"`, clean: `Resource Capability = "resource"`,
 		},
 	}
 }

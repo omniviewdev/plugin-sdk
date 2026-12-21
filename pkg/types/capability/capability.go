@@ -1,0 +1,140 @@
+// Package capability is the one list of plugin capabilities.
+//
+// A capability is a name in a plugin's plugin.yaml `capabilities` list. The list
+// is a table: a later plan adds or removes one row, and nothing else in the SDK
+// or the host keeps its own copy of the names. The package imports nothing from
+// the SDK, so config, theme, types and ident can all import it.
+package capability
+
+import (
+	"fmt"
+	"slices"
+)
+
+// Capability is a plugin capability name. A string type matches the YAML and
+// JSON values directly.
+type Capability string
+
+const (
+	// Resource enables resource discovery and operations.
+	Resource Capability = "resource"
+	// Exec enables remote command execution.
+	Exec Capability = "exec"
+	// Networker enables network forwarding.
+	Networker Capability = "networker"
+	// Log enables log streaming.
+	Log Capability = "log"
+	// LogV2 enables log streaming for a set of sources, contract v2 (package
+	// pkg/v2/logs). A plugin registers it beside "log", or instead of it.
+	LogV2 Capability = "log.v2"
+	// Metric enables metric queries.
+	Metric Capability = "metric"
+	// Settings enables plugin settings.
+	Settings Capability = "settings"
+	// Tools enables tool execution.
+	Tools Capability = "tools"
+	// Credential enables credential type, issuer, or consumer slot declarations.
+	Credential Capability = "credential"
+	// UI enables frontend components without requiring a backend process.
+	UI Capability = "ui"
+	// Visuals ships declarative visual packs (plugin.yaml visuals.packs).
+	// It requires neither a backend process nor frontend components.
+	Visuals Capability = "visuals"
+	// Themes ships declarative theme families (plugin.yaml themes.families).
+	// It requires neither a backend process nor frontend components.
+	Themes Capability = "themes"
+	// Checks ships declarative check packs (plugin.yaml checks.packs).
+	// It requires neither a backend process nor frontend components.
+	Checks Capability = "checks"
+)
+
+// row is one capability: its name and the one kind it belongs to. A capability
+// is backend (needs a plugin process), data (needs neither process nor UI), or
+// neither (ui).
+type row struct {
+	name    Capability
+	backend bool
+	data    bool
+}
+
+// table is the list. Its order is the order of Names. A function returns the
+// array by value, so no package variable holds it.
+func table() [13]row {
+	return [...]row{
+		{name: Resource, backend: true},
+		{name: Exec, backend: true},
+		{name: Networker, backend: true},
+		{name: Log, backend: true},
+		{name: LogV2, backend: true},
+		{name: Metric, backend: true},
+		{name: Settings, backend: true},
+		{name: Tools, backend: true},
+		{name: Credential, backend: true},
+		{name: UI},
+		{name: Visuals, data: true},
+		{name: Themes, data: true},
+		{name: Checks, data: true},
+	}
+}
+
+func find(name string) (row, bool) {
+	for _, r := range table() {
+		if string(r.name) == name {
+			return r, true
+		}
+	}
+	return row{}, false
+}
+
+// Parse returns the capability of a name. It is the one way to ask whether a
+// name is a capability: an unknown, empty or differently cased name is not.
+func Parse(name string) (Capability, bool) {
+	r, ok := find(name)
+	return r.name, ok
+}
+
+// Names returns every capability name, in table order. The caller owns the slice.
+func Names() []string {
+	rows := table()
+	names := make([]string, len(rows))
+	for i, r := range rows {
+		names[i] = string(r.name)
+	}
+	return names
+}
+
+// IsBackend reports whether the capability needs a backend plugin process.
+func (c Capability) IsBackend() bool {
+	r, _ := find(string(c))
+	return r.backend
+}
+
+// IsData reports whether the capability needs neither a backend nor a UI.
+func (c Capability) IsData() bool {
+	r, _ := find(string(c))
+	return r.data
+}
+
+// String implements fmt.Stringer.
+func (c Capability) String() string {
+	return string(c)
+}
+
+// Validate refuses a name that is not a capability and a name listed twice. The
+// error names the first offender and nothing more.
+func Validate(names []string) error {
+	for i, name := range names {
+		if _, ok := find(name); !ok {
+			return fmt.Errorf("unknown capability %q", name)
+		}
+		if slices.Contains(names[:i], name) {
+			return fmt.Errorf("duplicate capability %q", name)
+		}
+	}
+	return nil
+}
+
+// HasBackend reports whether any name is a backend capability.
+func HasBackend(names []string) bool {
+	return slices.ContainsFunc(names, func(name string) bool { return Capability(name).IsBackend() })
+}

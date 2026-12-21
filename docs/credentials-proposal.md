@@ -34,6 +34,8 @@ The [managed client hooks][hooks], [connection callback][hostops] and [registere
 | Acquisition | [`ConnectionAcquisitionTimeoutSetting`][timeout] defaults to **60 seconds**; registering it permits 1–300 whole seconds. [`startClient`][startctx] and [`acquire`][acquire] give `CreateClient` and optional `OnStart` one shared acquisition deadline. A successful generation outlives that deadline; a stream opened on the wire during acquisition does not shed its copied deadline ([`acquisitionContext`][acqctx]). |
 | Channel identity | [`Server.BindHostServices`][hcbind] and [`activityBindingServer.Bind`][actserver] check the version, broker and binding, not gRPC peer auth information. There is an important exception elsewhere: [`relatedUnary`][peercheck] reads `peer.FromContext(ctx)`, requires `credentials.TLSInfo` and a nonempty verified chain before decoding an owner request. Neither existing callback bind conveys that fact to plugin authors. |
 
+The table above is the v0.24.0 baseline. Today the manifest's capability names are the one list in [`pkg/types/capability`](../pkg/types/capability/capability.go): `capability.Parse` returns false for an unknown name, and `PluginMeta.Load` refuses an unknown or repeated name whether or not themes or checks are declared.
+
 ## Model and terms
 
 | Term | Meaning | Example |
@@ -646,7 +648,7 @@ Use `Validate`, `Describe` and `Import` for type handlers. `Discover`, `Issue`, 
 [settingwire]: ../pkg/v1/settings/utils.go#L124-L163
 [manifest]: ../pkg/config/meta.go#L22-L120
 [manifestvalidation]: ../pkg/config/connections.go#L70-L96
-[capnames]: ../pkg/types/capability.go#L9-L71
+[capnames]: https://github.com/omniviewdev/plugin-sdk/blob/v0.24.0/pkg/types/capability.go#L9-L71
 [newplugin]: ../pkg/sdk/plugin.go#L72-L160
 [toolreg]: ../pkg/v1/tools/plugin.go#L54-L90
 [register]: ../pkg/sdk/plugin.go#L164-L203
