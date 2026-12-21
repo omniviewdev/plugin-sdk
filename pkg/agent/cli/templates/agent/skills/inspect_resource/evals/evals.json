@@ -1,0 +1,15 @@
+{
+  "skill_name": "inspect_resource",
+  "evals": [
+    {
+      "id": 1,
+      "name": "unexpected-state",
+      "prompt": "The widget big-one is pending and has been for an hour. Why?",
+      "expected_output": "Reads the status and the events of big-one, names the cause and how it was found, and offers a change only after that.",
+      "assertions": [
+        "Reads the status of big-one before it suggests a change",
+        "Says how it found the cause"
+      ]
+    }
+  ]
+}
