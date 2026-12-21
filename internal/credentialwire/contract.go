@@ -7,7 +7,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/omniviewdev/plugin-sdk/internal/identity"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 )
 
 const (
@@ -51,7 +51,7 @@ const (
 	MaxTypeIDBytes = 512
 	// MaxConnectionIDBytes matches native metadata. Existing provider-defined
 	// connection IDs (such as a 143-byte EKS context) must not be truncated.
-	MaxConnectionIDBytes = identity.MaxConnectionIDBytes
+	MaxConnectionIDBytes = ident.MaxConnectionIDBytes
 	// MaxLabelBytes keeps a metadata label small enough for bounded presentation.
 	MaxLabelBytes = 256
 	// MaxClaimBytes prevents one target assertion from carrying a bulk value.
@@ -234,7 +234,7 @@ func ValidTypeID(id string) bool {
 // ValidPluginID admits the installed state-component grammar within the wire
 // byte limit. It does not look up, normalize, or establish ownership of an ID.
 func ValidPluginID(id string) bool {
-	return len(id) <= MaxPluginIDBytes && identity.ClassifyComponent(id) == identity.ComponentValid
+	return len(id) <= MaxPluginIDBytes && ident.ClassifyComponent(id) == ident.ComponentValid
 }
 
 // ValidDeclaredTypeID checks syntax, not ownership. The last dot separates the
