@@ -24,6 +24,7 @@ A [theme-only plugin](themes.md) is different: declare `themes` and list its JSO
 | Exec | [`exec.RegisterPlugin`](../pkg/v1/exec/plugin.go) | Terminal/session handlers. |
 | Logs | [`logs.RegisterPlugin`](../pkg/v1/logs/plugin.go) | Log handlers and source resolvers. Registered capability name is `log`. |
 | Metrics | [`metric.RegisterPlugin`](../pkg/v1/metric/plugin.go) | Query, polling, and streaming handlers. |
+| Signals | [`signalsplugin.RegisterPlugin`](../pkg/signals/plugin/plugin.go) | A [`signals.Provider`](../pkg/signals/provider.go): metrics, logs and events as frames. Registered capability name is `signals`. |
 | Forwarding | [`networker.RegisterPlugin`](../pkg/v1/networker/plugin.go) | Resource or static port-forward handlers. |
 | Tools | [`tools.RegisterPlugin`](../pkg/v1/tools/plugin.go) | Unary non-resource tools with a shared [`action.Descriptor`](../pkg/action/descriptor.go) and typed schemas. |
 | Credentials | [`credential.RegisterPlugin`](../pkg/credential/plugin.go) | Credential types, issuers, discovery and generation-bound consumer slots; protected operations require an authenticated host callback. |
@@ -94,6 +95,7 @@ The `capabilities` list of `plugin.yaml` takes only the names of [`pkg/types/cap
 | `themes` | data |
 | `checks` | data |
 | `agent` | data |
+| `signals` | backend |
 <!-- capability-names:end -->
 
 ### The `agent` capability
