@@ -67,9 +67,30 @@
 // problem (Check.SameAs), the controls it maps to, a skill and a docs page, and the fixtures that prove it (Tests):
 // one in which it fires, one in which it clears and one in which it cannot tell.
 //
+// # Validation
+//
+// Validate checks a set of packs that one owner ships and returns every problem at once, so that an author fixes a pack
+// in one pass. It holds every rule that needs no CEL: the identity, the classification and the bounds of each check,
+// its params, bindings, fixes and links, and the rules that join the checks of a set, such as unique ids, links of
+// cause that form no cycle and findings that are read one level deep. It never parses an expression, reads a file or
+// knows the types of a provider.
+//
+// A check that has a refusal does not hold its id: a later check with the same id is judged on its own, as the host's
+// loader leaves a refused check out of what it loads. A pack must have between one and MaxChecksPerPack checks, and
+// Validate with no pack at all is valid, which is what a host gives it to unload a plugin.
+//
+// The issues come in a fixed order, at most MaxIssues of them and a last one that counts the rest, and an Issue never
+// holds text that a pack chose: a name that the pack chose shows as *. An Issue with AuthorOnly set is a rule that is
+// newer than the member it is about, such as the length of a title. A host that admits the packs of an installed plugin
+// ignores those, so that a plugin that was built before the rule is not refused, and the tool that an author runs shows
+// them.
+//
+// SurfaceCheckPack and SurfaceCheckFacts name the surfaces that the packs of a plugin use, and Use is what a set of
+// packs asks of one of them.
+//
 // # Growth
 //
-// The package grows in phases. This one holds what an engine runs or stores, and the whole of what a pack can say. A
-// later phase adds, in place, the validation of a whole pack, its compilation and the harness that runs a pack against
-// fixtures.
+// The package grows in phases. This one holds what an engine runs or stores, the whole of what a pack can say and the
+// rules of a pack that need no CEL. A later phase adds, in other packages, the compilation of a pack and the harness
+// that runs a pack against fixtures.
 package check

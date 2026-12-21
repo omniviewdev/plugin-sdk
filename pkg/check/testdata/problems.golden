@@ -1,0 +1,16 @@
+other/widget: id: the owner of a check is the plugin that ships it, example
+other/widget: version: a check's version is a semantic version such as 1.0.0
+other/widget: severity: a check's severity is info, warning, error or fatal: a finding is not a log line
+other/widget: target: a target is a provider and a type: an exact type, "<prefix>/*" or "*"
+example/second: title: a title is 1 to 128 bytes  [author only]
+example/second: category: the category of a check is one of [availability reliability security performance efficiency configuration hygiene]
+example/second: bind.*.history.of: a binding reads self or a related binding of the check
+example/second: bind.*.history.window: a window is a duration such as 24h, or params.<name> for a param of the check
+example/second: bind.*: the name of a binding is a plain name other than self, params, now, evidence and the variable of each
+example/second: fixes[0]: a fix has exactly one of action or steps
+example/second: explains[0].class: no check of the set has a class that this class names
+example/second: explains[0].via: a link names a related binding of the check
+example/third: each.as: the variable of each is a plain name other than self, params, now and evidence
+example/third: message: a placeholder reads evidence, self or the variable of each
+packs[1].schema: the schema of a pack is omniview.checks/v1
+packs[1].checks: a pack has at least one check

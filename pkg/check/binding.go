@@ -193,7 +193,9 @@ func (k HistoryKind) Valid() bool {
 	return k == HistoryChanges || k == HistoryCount || k == HistoryVersions
 }
 
-// History declares the changes of one field of one object over a window, from the graph's history.
+// History declares the changes of one field of one object over a window, from the graph's history. A check has at most
+// one history binding, which Validate holds it to. Validate puts no cap on Window: the engine's budget of 1,000
+// versions is enforced when the history is read, and a read that passes it is unknown with a reason.
 type History struct {
 	// Of is the object whose field is read: self, or the name of a related binding of the same check.
 	Of string `json:"of" yaml:"of"`

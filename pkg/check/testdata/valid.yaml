@@ -1,0 +1,118 @@
+schema: omniview.checks/v1
+checks:
+  - id: example/node.not-ready
+    version: 1.2.0
+    title: Node is not ready
+    description: A node reports that it is not ready.
+    category: availability
+    class: nodes.condition.not-ready
+    severity: fatal
+    maturity: stable
+    target: { provider: example, type: core::v1::Node }
+    bind:
+      podsOnNode:
+        related:
+          follow: [{ rel: runs_on, dir: in, type: core::v1::Pod }]
+          max: 250
+      drift:
+        detector: { name: image-tag-drift }
+    when: self.facts.ready == false
+    message: "Node {self.facts.name} is not ready"
+    fixes:
+      - id: cordon
+        title: Cordon the node
+        action: { plugin: example, id: node.cordon }
+        verify: { within: 5m }
+        rollback:
+          action: { plugin: example, id: node.uncordon }
+        automation: eligible
+      - id: delete-node
+        title: Delete the node
+        action: { plugin: omniview, id: omniview/resource.delete.v1 }
+        target: self
+        verify: { within: 5m }
+        rollback: { none: true, reason: A deleted node cannot be restored }
+        automation: never
+      - id: read-guide
+        title: Read the guide
+        steps: docs/node-not-ready.md
+    explains:
+      - class: workloads.pod.*
+        via: podsOnNode
+        reason: "Node {self.facts.name} is not ready; this pod runs on it."
+    same_as: [alerts.node.not-ready]
+    controls:
+      - { framework: cis-example-1.9, id: 5.2.1 }
+    skill: example.node-triage
+    docs: docs/node-not-ready.md
+    tests:
+      fires: [fixtures/node.fires.yaml]
+      clears: [fixtures/node.clears.yaml]
+      unknown: [fixtures/node.unknown.yaml]
+  - id: example/pod.crash-loop
+    version: 1.0.0
+    title: Container restarts again and again
+    category: reliability
+    class: workloads.pod.crash-loop
+    severity: error
+    maturity: incubating
+    target: { provider: example, type: core::v1::Pod }
+    params:
+      restarts:
+        schema: { type: integer, minimum: 1 }
+        default: 3
+      window:
+        schema: { type: string }
+        default: 15m
+    needs: [body]
+    bind:
+      owner:
+        related:
+          follow: [{ rel: owns, dir: in, type: apps::v1::Deployment }]
+          max: 1
+      changes:
+        history:
+          of: owner
+          field: spec.replicas
+          window: params.window
+          kind: changes
+      working:
+        metric: { signal: memory.working-set, aggregate: max, window: 15m }
+      now_value:
+        metric: { signal: cpu.usage }
+      warnings:
+        events: { reasons: [BackOff], severities: [warning, error], window: 1h }
+    each: { in: self.body.status.containerStatuses, as: c }
+    clock: 1m
+    when: c.restartCount >= params.restarts
+    evidence:
+      restarts: c.restartCount
+    message: "{c.name} restarted {evidence.restarts} times"
+    fixes:
+      - id: scale-owner
+        title: Scale the owner to zero
+        action: { plugin: example, id: workload.scale }
+        target: owner
+        params: { replicas: "0" }
+        verify: { within: 10m }
+        rollback:
+          action: { plugin: example, id: workload.scale }
+          target: owner
+          params: { replicas: evidence.restarts }
+  - id: example/workload.at-risk
+    version: 1.0.0
+    title: Workload is at risk
+    category: reliability
+    class: workloads.risk.node-down
+    severity: warning
+    maturity: stable
+    target: { provider: example, type: "*" }
+    bind:
+      problems:
+        findings:
+          of: self
+          classes: [nodes.*]
+          checks: [example/node.not-ready]
+          severities: [error, fatal]
+    when: size(problems) > 0
+    message: A node that this workload runs on has a problem
