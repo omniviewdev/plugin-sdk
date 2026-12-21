@@ -14,9 +14,10 @@ import (
 //
 // What it holds to, on top of the caps of the tables:
 //
-//   - A message is at most MaxWireMessageBytes, checked first, and holds at most maxWireNodes messages, however
-//     they are spread, and its texts and the elements of its lists take a decoder at most maxWireDecodedBytes: each
-//     element has the width of its Go type and not the bytes that it took on the wire.
+//   - A message is at most MaxWireMessageBytes, checked first. Its texts and the elements of its lists take a decoder
+//     at most maxWireDecodedBytes: each element has the width of its Go type and not the bytes that it took on the
+//     wire. Its messages take a decoder and a conversion at most maxWireStructBytes, each message and each slot of a
+//     list at the cost of its table, whatever it holds, so that a flood of messages that are empty is not free.
 //   - A varint fits the type that its field is read into: 2^32+1 is refused for an enum and a uint32, and is not
 //     read as 1.
 //   - A field of a known number has the wire type that the table says, and a list of numbers is read as packed or not.
@@ -86,6 +87,10 @@ type wireField struct {
 	kind wireKind
 	// fit is what a varint must fit.
 	fit wireFit
+	// optional is a field that has presence, which the struct of its message holds as a pointer.
+	presence bool
+	// boolean is a bool.
+	boolean bool
 	// repeated is a list, of which max is the most elements. A list of numbers may be packed or not.
 	repeated bool
 	max      int
@@ -107,6 +112,8 @@ type wireMessage struct {
 	// name is the full name of the message in the schema.
 	name   string
 	fields []wireField
+	// cost is the bytes that a decoder allocates for the message itself, which is a lower bound of its generated type.
+	cost int
 }
 
 // wireRoot is a message that is read on its own, and how: strictly or leniently, and with a budget for the bytes of
@@ -149,7 +156,7 @@ func admitRaw(data []byte, root wireRoot) *Error {
 	if len(data) > MaxWireMessageBytes {
 		return refuseWire(root.msg.name, NoRow, "the message is longer than the wire allows")
 	}
-	s := wireScan{strict: root.strict}
+	s := wireScan{strict: root.strict, maxStructs: maxWireStructBytes}
 	if root.budget > 0 {
 		s.budgets[0] = wireBudget{max: root.budget}
 		s.active = 1
@@ -167,8 +174,10 @@ type wireBudget struct {
 // wireScan is what one admission keeps: the budgets that run across the whole message.
 type wireScan struct {
 	strict  bool
-	nodes   int
 	decoded int
+	structs int
+	// maxStructs is the budget of structs, which a test that reads one message alone may widen.
+	maxStructs int
 	// budgets are the open budgets: the root's, and the one of the field that is being read.
 	budgets [2]wireBudget
 	active  int
@@ -185,9 +194,8 @@ type seenFields struct {
 }
 
 func (s *wireScan) message(data []byte, m *wireMessage) *Error {
-	s.nodes++
-	if s.nodes > maxWireNodes {
-		return refuseWire(m.name, NoRow, "the message holds more messages than the wire allows")
+	if err := s.allocate(m, m.cost); err != nil {
+		return err
 	}
 	var seen seenFields
 	for len(data) > 0 {
@@ -407,7 +415,25 @@ func (s *wireScan) charge(m *wireMessage, size int) *Error {
 	return nil
 }
 
+// allocate adds what a decoder and a conversion allocate for a message, or for the slot that a list gives it, and
+// refuses the message that takes the total past maxWireStructBytes. It is charged before the message is read, so that
+// a flood of the smallest messages costs what it would cost and no more: the count of the bytes is the bound, and not
+// the count of the messages.
+func (s *wireScan) allocate(m *wireMessage, size int) *Error {
+	s.structs += size
+	if s.structs > s.maxStructs {
+		return refuseWire(m.name, NoRow,
+			"the messages would take a decoder and a conversion more memory than the wire allows")
+	}
+	return nil
+}
+
 func (s *wireScan) nested(value []byte, f *wireField, spent *int) *Error {
+	if f.repeated {
+		if err := s.allocate(f.msg, f.msg.slot()); err != nil {
+			return err
+		}
+	}
 	if f.budget == 0 {
 		return s.message(value, f.msg)
 	}

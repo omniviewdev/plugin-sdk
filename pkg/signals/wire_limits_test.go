@@ -147,19 +147,36 @@ func TestWhatValidateAcceptsIsAdmittedAndWhatItRefusesIsNot(t *testing.T) {
 	require.Positive(t, refused, "the ladder must hold a response that both refuse")
 }
 
-// The frames of a response are as many as the hub takes: one for each series that a subject and a signal may have.
+// The frames of a response are as many as the hub takes: one for each series that a subject and a signal may have. The
+// count is a cap that a flood of the smallest frames does not reach, because the memory that the frames cost a decoder
+// and a conversion is the bound that binds first, and the sender and the receiver hold the same one.
 func TestTheFramesOfAResponseAreHeldToTheCapOfTheHub(t *testing.T) {
-	if testing.Short() {
-		t.Skip("a response of half a million frames")
-	}
 	require.Equal(t, signals.MaxSubjects*signals.MaxSignals*signals.MaxSeriesPerSubject, signals.MaxResponseFrames)
-	status := signals.NoData(signals.KindNumeric, signals.StatusMissing, "")
-	at := signals.QueryResponse{Frames: slices.Repeat([]signals.Frame{status}, signals.MaxResponseFrames)}
-	require.NoError(t, at.Validate())
-	require.NoError(t, admit("QueryResponse", marshal(t, at.ToProto())))
-	over := signals.QueryResponse{Frames: slices.Repeat([]signals.Frame{status}, signals.MaxResponseFrames+1)}
+	// Validate reads the count before it reads a frame, so a slice that is never touched is enough.
+	over := signals.QueryResponse{Frames: make([]signals.Frame, signals.MaxResponseFrames+1)}
 	requireRule(t, over.Validate(), signals.RuleSize)
-	requireRule(t, admit("QueryResponse", marshal(t, over.ToProto())), signals.RuleWire)
+	frame := lengthDelimited(1, nil)
+	requireRule(t, admit("QueryResponse", copies(signals.MaxResponseFrames+1, frame)), signals.RuleWire)
+}
+
+// A frame that holds nothing but a status is a few bytes on the wire and several hundred in memory, once as the message
+// of a decoder and once as a frame. The ladder holds the flood of them to the same memory budget in Validate and in
+// admission: both accept 100,000, and both refuse 200,000, which are 9 MB on the wire.
+func TestAFloodOfTheSmallestFramesIsHeldToTheMemoryBudgetByBothEnds(t *testing.T) {
+	if testing.Short() {
+		t.Skip("a response of two hundred thousand frames")
+	}
+	status := signals.NoData(signals.KindNumeric, signals.StatusMissing, "")
+	for _, tc := range []struct {
+		count int
+		fits  bool
+	}{{1_000, true}, {100_000, true}, {200_000, false}} {
+		response := signals.QueryResponse{Frames: slices.Repeat([]signals.Frame{status}, tc.count)}
+		valid := response.Validate() == nil
+		admitted := admit("QueryResponse", marshal(t, response.ToProto())) == nil
+		require.Equal(t, tc.fits, valid, "%d frames: Validate", tc.count)
+		require.Equal(t, tc.fits, admitted, "%d frames: admission", tc.count)
+	}
 }
 
 // A varint is read into the type that its field has, which narrows it: 2^32+1 would be the code 1.

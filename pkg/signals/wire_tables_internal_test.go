@@ -2,6 +2,7 @@ package signals
 
 import (
 	"bytes"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -187,7 +188,12 @@ func padded(size int) []byte {
 	return nil
 }
 
-func lenientAdmit(m *wireMessage, data []byte) *Error { return admitRaw(data, wireRoot{msg: m}) }
+// lenientAdmit reads one message of the tables on its own, leniently, with no bound on what its messages cost, which
+// the list that is at its cap may exceed: the budget has its own tests.
+func lenientAdmit(m *wireMessage, data []byte) *Error {
+	s := wireScan{maxStructs: math.MaxInt}
+	return s.message(data, m)
+}
 
 func requireWire(t *testing.T, err *Error) {
 	t.Helper()

@@ -2,6 +2,7 @@ package signals_test
 
 import (
 	"bytes"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -104,6 +105,26 @@ func BenchmarkDecodeResponse4MiB(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
+}
+
+// BenchmarkDecodeFlood is the decode of the largest flood of the smallest frames that admission lets through: what its
+// B/op says is what a decoder and a conversion allocate for the memory budget, to be read against the lower bound that
+// the budget counts. The bytes that it reports are the size of the message on the wire.
+func BenchmarkDecodeFlood(b *testing.B) {
+	status := signals.NoData(signals.KindNumeric, signals.StatusMissing, "")
+	response := signals.QueryResponse{Frames: slices.Repeat([]signals.Frame{status}, 150_000)}
+	require.NoError(b, response.Validate())
+	data := marshal(b, response.ToProto())
+	b.ReportAllocs()
+	for b.Loop() {
+		require.NoError(b, signals.AdmitWire(wirePackage+"QueryResponse", data))
+		var m signalspb.QueryResponse
+		require.NoError(b, proto.Unmarshal(data, &m))
+		if _, err := signals.QueryResponseFromProto(&m); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.ReportMetric(float64(len(data)), "bytes")
 }
 
 // What the caps of Validate allow is what the raw wire admits, at the largest of each: a request would be refused by

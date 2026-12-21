@@ -29,10 +29,16 @@ const (
 // The budgets of what admission reads while it reads it. A message that is under every cap of its parts may still hold
 // more messages and more numbers than any answer has a use of, and each costs a generated decoder an allocation.
 const (
-	// maxWireNodes bounds the messages of one message of the wire, the root and every message inside it. A response of
-	// MaxResponseFrames frames that hold nothing but a status is as many, and Validate holds a response to it too
-	// (frameNodes counts what ToProto makes), so that what the sender accepts is what admission admits.
-	maxWireNodes = 1 << 20
+	// messageHeaderBytes is what the smallest generated message takes: the state of the runtime, the cached size and the
+	// unknown fields. A test holds it to the type.
+	messageHeaderBytes = 40
+	// maxWireStructBytes bounds what the messages of one message of the wire cost a decoder and a conversion: each
+	// message at a lower bound of its generated type, and each slot of a list at a lower bound of its pointer and of the
+	// value that the conversion makes (wireMessage.cost and slot). It is the bound that binds a flood of the smallest
+	// frames, which are a few bytes each on the wire and about 400 in memory, long before MaxResponseFrames. Validate
+	// holds a response to it too (frameStructCost counts what ToProto makes), so that what the sender accepts is what
+	// admission admits. The most that a response admitted by it costs is this and maxWireDecodedBytes together.
+	maxWireStructBytes = 64 << 20
 	// maxWireDecodedBytes bounds what a decoder of the runtime allocates for the texts and the numbers of one message:
 	// the bytes of the texts, and for each element of a list of numbers the width of its Go type, whatever bytes it took
 	// on the wire. A frame that Validate accepts holds at most MaxResponseBytes, as Size counts it, and no element is

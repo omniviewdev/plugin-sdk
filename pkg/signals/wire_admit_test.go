@@ -113,7 +113,6 @@ func TestAMessageAtItsCapIsAdmitted(t *testing.T) {
 		{"subjects", "QueryRequest", nil, empty(2, signals.MaxSubjects)},
 		{"signals", "QueryRequest", nil, copies(signals.MaxSignals, lengthDelimited(3, []byte("a")))},
 		{"recipes", "QueryRequest", nil, empty(5, signals.MaxRecipes)},
-		{"frames", "QueryResponse", nil, empty(1, signals.MaxResponseFrames)},
 		{"scope", "QueryRequest", []protowire.Number{2, 2, 2, 1}, empty(4, signals.MaxSubjectScope)},
 		{"numbers", "Frame", []protowire.Number{15}, lengthDelimited(9, make([]byte, 8*signals.MaxRows))},
 		{"ints", "Frame", []protowire.Number{15}, copies(signals.MaxRows, varintField(10, 1))},

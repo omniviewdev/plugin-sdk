@@ -42,6 +42,12 @@ type jsonDecoder struct {
 	pos     int
 	err     *Error
 	scratch []byte
+	// limited says that the string that is being read is held to limit bytes, which is what is left of the text budget
+	// of a subject. The reader refuses it where it passes the limit, and has not copied what is over it.
+	limited bool
+	limit   int
+	// textLeft is what is left of the text budget of the subject that is being read.
+	textLeft int
 }
 
 // fail refuses the document as one that is not the window JSON of a frame, and says where it was read.
@@ -669,6 +675,32 @@ func (d *jsonDecoder) str() string {
 	return string(d.scratch)
 }
 
+// strWithin reads a string of at most limit bytes. It refuses the string where it passes the limit, before it copies
+// the bytes that are over it, so that a text that is far too long costs what the limit allows.
+func (d *jsonDecoder) strWithin(limit int) string {
+	d.limited, d.limit = true, limit
+	d.scratch = d.stringInto(d.scratch[:0])
+	d.limited = false
+	return string(d.scratch)
+}
+
+// subjectStr reads a text of a subject against what is left of its budget, and takes its length off it.
+func (d *jsonDecoder) subjectStr() string {
+	s := d.strWithin(d.textLeft)
+	d.textLeft -= len(s)
+	return s
+}
+
+// within reports whether dst, with n more bytes, is inside the limit of the string that is being read, and refuses the
+// document when it is not.
+func (d *jsonDecoder) within(dst []byte, n int) bool {
+	if !d.limited || len(dst)+n <= d.limit {
+		return true
+	}
+	d.failRule(RuleSubjectEntry, TableSubjects, NoRow, "the texts of a subject hold more bytes than the cap allows")
+	return false
+}
+
 // stringInto reads a string and appends its bytes, with the escapes made, to dst.
 func (d *jsonDecoder) stringInto(dst []byte) []byte {
 	if !d.expect('"') {
@@ -678,14 +710,20 @@ func (d *jsonDecoder) stringInto(dst []byte) []byte {
 	for d.pos < len(d.data) {
 		switch c := d.data[d.pos]; {
 		case c == '"':
+			if !d.within(dst, d.pos-start) {
+				return dst
+			}
 			dst = append(dst, d.data[start:d.pos]...)
 			d.pos++
 			return dst
 		case c == '\\':
+			if !d.within(dst, d.pos-start) {
+				return dst
+			}
 			dst = append(dst, d.data[start:d.pos]...)
 			d.pos++
 			dst = d.escape(dst)
-			if d.err != nil {
+			if d.err != nil || !d.within(dst, 0) {
 				return dst
 			}
 			start = d.pos
