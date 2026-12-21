@@ -2,17 +2,21 @@ package signalsplugin_test
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 	signalsplugin "github.com/omniviewdev/plugin-sdk/pkg/signals/plugin"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals/unit"
 	signalspb "github.com/omniviewdev/plugin-sdk/proto/v1/signals"
 )
 
@@ -21,16 +25,78 @@ func clientOf(t testing.TB, r *rogue) *signalsplugin.Client {
 	return signalsplugin.NewClient(serveRogue(t, r))
 }
 
-func TestAnAnswerOverTheCapIsRefusedByTheClient(t *testing.T) {
+// responseOfAboutBytes returns a response that Validate accepts and that is about size bytes on the wire: many small
+// series frames, each with 16 labels, which take more bytes on the wire than the cap on a response counts for them.
+func responseOfAboutBytes(t testing.TB, size int) signals.QueryResponse {
+	t.Helper()
+	labels := make([]signals.Label, signals.MaxLabels)
+	for i := range labels {
+		labels[i] = signals.Label{Key: "k" + strconv.Itoa(i), Value: "v"}
+	}
+	frameOf := func() signals.Frame {
+		b := signals.NewGridSeries(signals.SeriesSpec{
+			Signal: "cpu_usage", Unit: unit.Cores, Labels: labels,
+			Source: signals.Source{PluginID: testPlugin, ConnectionID: "prod", Native: true},
+		}, signals.Grid{From: testStart, Step: 15_000_000})
+		_, err := b.AddSubject(testPlugin, resourcev2.Subject{Route: resourcev2.AccessRoute{Connection: "prod"}})
+		require.NoError(t, err)
+		b.Point(1)
+		frame, err := b.Frame()
+		require.NoError(t, err)
+		return frame
+	}
+	one := frameOf()
+	each := proto.Size(signals.QueryResponse{Frames: []signals.Frame{one}}.ToProto())
+	response := signals.QueryResponse{Frames: make([]signals.Frame, size/each)}
+	for i := range response.Frames {
+		response.Frames[i] = one
+	}
+	require.NoError(t, response.Validate())
+	return response
+}
+
+// gRPC receives 4 MiB by default and the signals wire allows 5 MiB, so a valid answer between the two is the one that
+// tells whether the client set its own cap: it is accepted, and a message of one byte over the cap is refused.
+func TestTheClientReceivesWhatTheWireAllowsAndNoMore(t *testing.T) {
+	const defaultCap = 4 << 20
+	response := responseOfAboutBytes(t, 4_800_000)
+	wire := proto.Size(response.ToProto())
+	require.Greater(t, wire, defaultCap, "the answer is over what gRPC receives by default")
+	require.Less(t, wire, signals.MaxWireMessageBytes)
+
+	// A cursor of n bytes makes a message of 1+len(varint n)+n bytes, which the loop below sizes to the byte.
+	cursorOf := func(total int) string {
+		n := total - 1 - 4
+		return strings.Repeat("c", n)
+	}
 	client := clientOf(t, &rogue{
-		query: func(context.Context, *signalspb.QueryRequest) (*signalspb.QueryResponse, error) {
-			return &signalspb.QueryResponse{NextCursor: strings.Repeat("c", signals.MaxWireMessageBytes+1)}, nil
+		query: func(_ context.Context, in *signalspb.QueryRequest) (*signalspb.QueryResponse, error) {
+			switch in.GetConnection() {
+			case "prod":
+				return response.ToProto(), nil
+			case "at":
+				return &signalspb.QueryResponse{NextCursor: cursorOf(signals.MaxWireMessageBytes)}, nil
+			}
+			return &signalspb.QueryResponse{NextCursor: cursorOf(signals.MaxWireMessageBytes + 1)}, nil
 		},
 		describe: func(context.Context, *signalspb.DescribeRequest) (*signalspb.Catalog, error) {
 			return &signalspb.Catalog{Epoch: strings.Repeat("e", signals.MaxWireMessageBytes+1)}, nil
 		},
 	})
-	_, err := client.Query(t.Context(), validRequest())
+	got, err := client.Query(t.Context(), validRequest())
+	require.NoError(t, err, "a valid answer of %d bytes is accepted", wire)
+	require.Len(t, got.Frames, len(response.Frames))
+
+	atTheCap := validRequest()
+	atTheCap.Connection = "at"
+	atTheCap.Subjects[0].Subject.Route.Connection = "at"
+	_, err = client.Query(t.Context(), atTheCap)
+	require.NotEqual(t, codes.ResourceExhausted, status.Code(err), "a message of exactly the cap is received: %v", err)
+
+	overTheCap := validRequest()
+	overTheCap.Connection = "over"
+	overTheCap.Subjects[0].Subject.Route.Connection = "over"
+	_, err = client.Query(t.Context(), overTheCap)
 	require.Equal(t, codes.ResourceExhausted, status.Code(err), "the host reads that as too large: %v", err)
 	require.Equal(t, signals.FailTooLarge.Sentence(), status.Convert(err).Message())
 	_, err = client.Describe(t.Context(), validDescribe())
@@ -96,6 +162,15 @@ func TestTextThatBreaksTheRuleIsRefusedByTheClientWhoeverSentIt(t *testing.T) {
 
 func TestAStatusOfAPluginIsKeptAsItsCodeAndTheSentenceOfTheSDK(t *testing.T) {
 	const secret = "token=abc123 at /home/user/.config"
+	detailed := func(code codes.Code) error {
+		st, err := status.New(code, secret).WithDetails(
+			&errdetails.ErrorInfo{Reason: secret, Domain: secret},
+			&errdetails.LocalizedMessage{Locale: "en", Message: secret},
+		)
+		require.NoError(t, err)
+		require.Len(t, st.Details(), 2, "the plugin's status carries details")
+		return st.Err()
+	}
 	for _, tc := range []struct {
 		code codes.Code
 		kind signals.ProviderErrorKind
@@ -117,10 +192,10 @@ func TestAStatusOfAPluginIsKeptAsItsCodeAndTheSentenceOfTheSDK(t *testing.T) {
 		t.Run(code.String(), func(t *testing.T) {
 			client := clientOf(t, &rogue{
 				query: func(context.Context, *signalspb.QueryRequest) (*signalspb.QueryResponse, error) {
-					return nil, status.Error(code, secret)
+					return nil, detailed(code)
 				},
 				describe: func(context.Context, *signalspb.DescribeRequest) (*signalspb.Catalog, error) {
-					return nil, status.Error(code, secret)
+					return nil, detailed(code)
 				},
 			})
 			_, queryErr := client.Query(t.Context(), validRequest())
