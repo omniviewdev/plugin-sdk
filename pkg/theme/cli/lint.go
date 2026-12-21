@@ -8,6 +8,8 @@ import (
 	"slices"
 
 	"github.com/spf13/cobra"
+
+	"github.com/omniviewdev/plugin-sdk/internal/cliexit"
 )
 
 func lintCommand() *cobra.Command {
@@ -22,7 +24,7 @@ func lintCommand() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			result, err := LintPath(cmd.Context(), pathArg(args))
 			if err != nil {
-				return fail(statusFailure, "theme_lint_failed", err.Error())
+				return cliexit.Fail(cliexit.StatusFailure, "theme_lint_failed", err.Error())
 			}
 			out := cmd.OutOrStdout()
 			if jsonOutput {
@@ -34,10 +36,10 @@ func lintCommand() *cobra.Command {
 				}
 			}
 			if err != nil {
-				return exit(statusFailure)
+				return cliexit.Exit(cliexit.StatusFailure)
 			}
 			if result.Failed() {
-				return exit(statusInvalid)
+				return cliexit.Exit(cliexit.StatusInvalid)
 			}
 			return nil
 		},
@@ -55,7 +57,8 @@ func writeFindings(w io.Writer, findings []LintFinding) error {
 		if finding.Role != "" {
 			location += " / " + finding.Role
 		}
-		if _, err := fmt.Fprintf(w, "%s: %s [%s] %s\n", location, finding.Severity, finding.Rule, singleLine(finding.Message)); err != nil {
+		message := cliexit.SingleLine(finding.Message)
+		if _, err := fmt.Fprintf(w, "%s: %s [%s] %s\n", location, finding.Severity, finding.Rule, message); err != nil {
 			return err
 		}
 	}
@@ -64,9 +67,9 @@ func writeFindings(w io.Writer, findings []LintFinding) error {
 
 func invalidSource(cmd *cobra.Command, findings []LintFinding) error {
 	if err := writeFindings(cmd.ErrOrStderr(), findings); err != nil {
-		return exit(statusFailure)
+		return cliexit.Exit(cliexit.StatusFailure)
 	}
-	return exit(statusInvalid)
+	return cliexit.Exit(cliexit.StatusInvalid)
 }
 
 func reportCommand() *cobra.Command {
@@ -78,14 +81,14 @@ func reportCommand() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			result, err := compilePath(cmd.Context(), pathArg(args))
 			if err != nil {
-				return fail(statusFailure, "theme_report_failed", err.Error())
+				return cliexit.Fail(cliexit.StatusFailure, "theme_report_failed", err.Error())
 			}
 			if result.Failed() {
 				return invalidSource(cmd, result.Findings)
 			}
 			for _, variant := range result.Variants {
 				if writeErr := writeOrigins(cmd.OutOrStdout(), variant); writeErr != nil {
-					return exit(statusFailure)
+					return cliexit.Exit(cliexit.StatusFailure)
 				}
 			}
 			return nil

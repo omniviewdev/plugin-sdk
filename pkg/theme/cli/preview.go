@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/omniviewdev/plugin-sdk/internal/cliexit"
 	"github.com/omniviewdev/plugin-sdk/pkg/theme/cli/internal/preview"
 )
 
@@ -23,22 +24,22 @@ func addPreviewCommand(root *cobra.Command) {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if showLicenses {
 				if _, err := fmt.Fprint(cmd.OutOrStdout(), preview.Licenses()); err != nil {
-					return exit(statusFailure)
+					return cliexit.Exit(cliexit.StatusFailure)
 				}
 				return nil
 			}
 			if out == "" {
-				return usage("--out requires a directory")
+				return cliexit.Usage("--out requires a directory")
 			}
 			result, err := compilePath(cmd.Context(), pathArg(args))
 			if err != nil {
-				return fail(statusFailure, "theme_preview_failed", err.Error())
+				return cliexit.Fail(cliexit.StatusFailure, "theme_preview_failed", err.Error())
 			}
 			if result.Failed() {
 				return invalidSource(cmd, result.Findings)
 			}
 			if renderErr := renderPreviews(cmd, result.Variants, out, browser); renderErr != nil {
-				return fail(statusFailure, "theme_preview_failed", renderErr.Error())
+				return cliexit.Fail(cliexit.StatusFailure, "theme_preview_failed", renderErr.Error())
 			}
 			return nil
 		},
@@ -58,7 +59,7 @@ func renderPreviews(cmd *cobra.Command, variants []CompiledVariant, out, browser
 	if mkdirErr := os.MkdirAll(out, publicDirMode); mkdirErr != nil {
 		return mkdirErr
 	}
-	stage, err := os.MkdirTemp(out, ".ov-theme-preview-")
+	stage, err := os.MkdirTemp(out, ".ov-preview-")
 	if err != nil {
 		return err
 	}

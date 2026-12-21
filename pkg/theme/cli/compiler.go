@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/omniviewdev/plugin-sdk/internal/cliexit"
 	"github.com/omniviewdev/plugin-sdk/pkg/theme"
 
 	_ "embed"
@@ -155,7 +156,8 @@ func compileBuiltin(ctx context.Context, id string) (CompiledVariant, error) {
 		return CompiledVariant{}, err
 	}
 	if len(result.Variants) == 0 {
-		return CompiledVariant{}, fail(statusInvalid, "theme_builtin_unknown", fmt.Sprintf("unknown built-in theme %q", id))
+		return CompiledVariant{}, cliexit.Fail(
+			cliexit.StatusInvalid, "theme_builtin_unknown", fmt.Sprintf("unknown built-in theme %q", id))
 	}
 	return result.Variants[0], nil
 }

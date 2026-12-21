@@ -1,13 +1,13 @@
 # Import and export theme colors
 
-The `ov-theme` and `omniview-dev theme` commands use the same offline converters. Export, VS Code import, and DTCG import with `--base` need Node.js on `PATH` to use the bundled kit compiler. They do not fetch themes or compiler assets. Use `--out <file>` to create a file instead of writing JSON to stdout. An existing file is never overwritten. Import reports go to stderr.
+The `ov theme` commands use offline converters. Export, VS Code import, and DTCG import with `--base` need Node.js on `PATH` to use the bundled kit compiler. They do not fetch themes or compiler assets. Use `--out <file>` to create a file instead of writing JSON to stdout. An existing file is never overwritten. Import reports go to stderr.
 
 ## Design Tokens (DTCG 2025.10)
 
 ```sh
-ov-theme export --format dtcg --out void.tokens.json void
-ov-theme import --format dtcg --out void.theme.json void.tokens.json
-ov-theme lint void.theme.json
+ov theme export --format dtcg --out void.tokens.json void
+ov theme import --format dtcg --out void.theme.json void.tokens.json
+ov theme lint void.theme.json
 ```
 
 Export accepts a built-in ID, a family file, or a theme plugin folder. A family file or folder must pass strict lint. Use `--variant <id>` when the input contains more than one variant. Use `--variant <family>/<variant>` when variant IDs repeat across families. Only colors are exchanged: plugin-defined roles, syntax styles, shape and material presets are not exported.
@@ -34,13 +34,13 @@ Only numeric sRGB components and alpha in `[0, 1]` are supported. The importer r
 
 Export includes `dev.omniview.theme` metadata under `$extensions` to carry identity, scheme and contrast mode. Pass `--base <builtin-id>` if the input lacks scheme metadata or if a partial palette needs to inherit missing roles. Override the family ID with `--id <id>`.
 
-DTCG import checks the family schema without changing any imported color. Run `ov-theme lint` to check for missing roles and contrast errors before packaging. A lossless copy of any shipped built-in meets the same required contrast thresholds as a plugin; editing its colors may introduce new failures.
+DTCG import checks the family schema without changing any imported color. Run `ov theme lint` to check for missing roles and contrast errors before packaging. A lossless copy of any shipped built-in meets the same required contrast thresholds as a plugin; editing its colors may introduce new failures.
 
 ## VS Code
 
 ```sh
-ov-theme import --format vscode --out aurora.theme.json aurora-color-theme.json
-ov-theme lint aurora.theme.json
+ov theme import --format vscode --out aurora.theme.json aurora-color-theme.json
+ov theme lint aurora.theme.json
 ```
 
 The importer accepts JSONC, including comments, trailing commas and a UTF-8 BOM. It reads [VS Code workbench color IDs](https://code.visualstudio.com/api/references/theme-color) from `colors`. Supported literals are `#RGB`, `#RGBA`, `#RRGGBB` and `#RRGGBBAA`. The importer expands short hex without changing any channel.

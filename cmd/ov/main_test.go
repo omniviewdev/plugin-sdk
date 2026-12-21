@@ -26,7 +26,7 @@ func TestStandaloneThemeWorkflow(t *testing.T) {
 	}
 	requireNode(t)
 	work := t.TempDir()
-	binary := filepath.Join(work, "ov-theme")
+	binary := filepath.Join(work, "ov")
 	if runtime.GOOS == "windows" {
 		binary += ".exe"
 	}
@@ -36,7 +36,7 @@ func TestStandaloneThemeWorkflow(t *testing.T) {
 	require.NoError(t, err, "%s", output)
 	run := func(status int, args ...string) (string, string) {
 		t.Helper()
-		cmd := exec.CommandContext(t.Context(), binary, args...)
+		cmd := exec.CommandContext(t.Context(), binary, append([]string{"theme"}, args...)...)
 		cmd.Dir = work
 		var out, diagnostics bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &diagnostics
@@ -80,7 +80,7 @@ func TestStandaloneThemeWorkflow(t *testing.T) {
 	files := archiveFiles(t, packed)
 	require.Len(t, files, 4)
 	require.Contains(t, files["plugin.yaml"], "id: aurora")
-	require.Contains(t, files["README.md"], "ov-theme lint")
+	require.Contains(t, files["README.md"], "ov theme lint")
 	require.Contains(t, files["LICENSE"], "Choose a license")
 	require.Contains(t, files["themes/aurora.theme.json"], `"id": "hc-light"`)
 	run(0, "pack", "aurora", "--out", "repacked.tar.gz")
@@ -171,7 +171,8 @@ func TestThemeExamplesPassStrictLint(t *testing.T) {
 func runAuthor(t *testing.T, wantExit int, args ...string) string {
 	t.Helper()
 	var out, diagnostics bytes.Buffer
-	require.Equal(t, wantExit, cli.Run(t.Context(), args, &out, &diagnostics), "%s\n%s", out.String(), diagnostics.String())
+	status := run(t.Context(), append([]string{"theme"}, args...), &out, &diagnostics)
+	require.Equal(t, wantExit, status, "%s\n%s", out.String(), diagnostics.String())
 	require.Empty(t, diagnostics.String())
 	return out.String()
 }

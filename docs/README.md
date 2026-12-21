@@ -24,6 +24,7 @@ Scaffold, lint, and install a declarative theme. No plugin backend or UI code is
 | Set up a plugin folder, `plugin.yaml` and the Go entry | [Plugin layout and entry](plugins/layout.md) |
 | Choose which SDK capabilities my plugin exposes | [Plugin anatomy and capabilities](capabilities.md) |
 | Check which wire and contract versions a host and plugin must share | [Wire and contract versions](capabilities.md#wire-and-contract-versions) |
+| Install `ov`, the author tool, and read its exit codes | [The `ov` command](ov.md) |
 | Look up a theme color role and what it changes | [Theme color roles](theme-roles.md) |
 | Add a resource type, point reads, or source pages | [Expose resources](resources.md) |
 | Add a schema-validated, non-resource tool | [Expose a custom tool](tools.md) |
