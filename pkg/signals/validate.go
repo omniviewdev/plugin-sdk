@@ -130,7 +130,7 @@ func (v *validator) checkMessage() *Error {
 	if m.Status == StatusOK {
 		return refuseFrame(RuleMessage, "a frame whose status is ok has a message")
 	}
-	return refuseText(RuleMessage, "", "the message", m.Message, MaxMessageBytes)
+	return refuseProviderText(RuleMessage, "", "the message", m.Message, MaxMessageBytes)
 }
 
 func (v *validator) checkScope() *Error {
@@ -152,7 +152,7 @@ func (v *validator) checkSource() *Error { return checkSourceTexts(&v.f.Meta.Sou
 // native source has no datasource.
 func checkSourceTexts(s *Source) *Error {
 	for _, text := range [...]string{s.PluginID, s.ConnectionID, s.ProviderID, s.DatasourceUID, s.DatasourceKind} {
-		if err := refuseText(RuleSource, "", "a text of the source", text, MaxIDBytes); err != nil {
+		if err := refuseProviderText(RuleSource, "", "a text of the source", text, MaxIDBytes); err != nil {
 			return err
 		}
 	}
@@ -235,7 +235,8 @@ func (v *validator) checkCaps() *Error {
 func safeInt(x int64) bool { return x <= MaxSafeInt && x >= -MaxSafeInt }
 
 // refuseText returns an Error when the text is longer than limit or is not UTF-8. What names the text in the sentence.
-// The length is checked first, so that a text that is far too long is not scanned.
+// The length is checked first, so that a text that is far too long is not scanned. It is the check of a text of the
+// host's, or of data; a text that a provider returns is held to refuseProviderText.
 func refuseText(rule Rule, field, what, text string, limit int) *Error {
 	if len(text) > limit {
 		return refuse(rule, field, NoRow, what+" is longer than its cap")

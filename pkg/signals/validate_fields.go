@@ -76,7 +76,7 @@ func (v *validator) checkName(i int, f *Field, role string) *Error {
 	if f.Name == "" {
 		return refuse(RuleFieldName, role, NoRow, "the name of the field is empty")
 	}
-	if err := refuseText(RuleFieldName, role, "the name of the field", f.Name, MaxNameBytes); err != nil {
+	if err := refuseProviderText(RuleFieldName, role, "the name of the field", f.Name, MaxNameBytes); err != nil {
 		return err
 	}
 	for j := range i {
@@ -84,7 +84,7 @@ func (v *validator) checkName(i int, f *Field, role string) *Error {
 			return refuse(RuleFieldName, role, NoRow, "the name of the field is the name of another field")
 		}
 	}
-	return refuseText(RuleDisplay, role, "the display name of the field", f.Display, MaxDisplayBytes)
+	return refuseProviderText(RuleDisplay, role, "the display name of the field", f.Display, MaxDisplayBytes)
 }
 
 // The representations of a field's values, which each have a column of their own.
