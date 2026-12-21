@@ -142,7 +142,6 @@ func TestTelemetryValidCases(t *testing.T) {
 		"int range":           ui("{events: [{name: a, attributes: [{key: plugin.n, type: int, min: -9007199254740991, max: 9007199254740991}]}]}"),
 		"single int":          ui("{events: [{name: a, attributes: [{key: plugin.n, type: int, min: 3, max: 3}]}]}"),
 		"dotted key":          ui("{events: [{name: a, attributes: [{key: plugin.result.bucket, type: bool}]}]}"),
-		"underscore id":       "id: my_plugin-2\ncapabilities: [ui]\ntelemetry: {ui: {events: [{name: a}]}}\n",
 		"histogram no bounds": ui("{metrics: [{name: a, instrument: histogram}]}"),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -230,8 +229,6 @@ func TestTelemetryRejections(t *testing.T) {
 			"telemetry.registry requires a backend capability"},
 		{"dotted plugin id", "id: dev.logs\ncapabilities: [ui]\ntelemetry: {ui: {events: [{name: a}]}}\n",
 			`plugin id of lower-case letters, digits, _ and -, got "dev.logs"`},
-		{"upper-case plugin id", "id: Logs\ncapabilities: [ui]\ntelemetry: {ui: {events: [{name: a}]}}\n", "plugin id"},
-
 		{"absolute registry", telemetryHeader + "telemetry: {registry: /etc/registry.yaml}\n", "must be a .yaml or .yml path"},
 		{"escaping registry", telemetryHeader + "telemetry: {registry: ../registry.yaml}\n", "inside the plugin"},
 		{"unclean registry", telemetryHeader + "telemetry: {registry: telemetry/./registry.yaml}\n", "inside the plugin"},
@@ -312,6 +309,19 @@ func TestTelemetryValidate(t *testing.T) {
 	err := decoded.Validate()
 	require.ErrorIs(t, err, config.ErrInvalidTelemetry)
 	require.ErrorContains(t, err, `telemetry.ui.events[0] "a": invalid attribute key "a"`)
+}
+
+// Load refuses a plugin id before the telemetry rules run, so the telemetry
+// rule on the id is reached by Validate on a manifest decoded from JSON.
+func TestTelemetryValidateChecksThePluginIDCharacters(t *testing.T) {
+	const block = `"capabilities":["ui"],"telemetry":{"ui":{"events":[{"name":"a"}]}}`
+	var underscore, capital config.PluginMeta
+	require.NoError(t, json.Unmarshal([]byte(`{"id":"my_plugin-2",`+block+`}`), &underscore))
+	require.NoError(t, underscore.Validate())
+	require.NoError(t, json.Unmarshal([]byte(`{"id":"Logs",`+block+`}`), &capital))
+	err := capital.Validate()
+	require.ErrorIs(t, err, config.ErrInvalidTelemetry)
+	require.ErrorContains(t, err, "plugin id")
 }
 
 //nolint:lll // one table row per line

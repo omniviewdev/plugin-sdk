@@ -94,11 +94,12 @@ func TestChecksManifestValidation(t *testing.T) {
 		{"traversal", `{"capabilities":["checks"],"checks":{"packs":["checks/../core.yaml"]}}`, "invalid check pack path"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			input := `{"id":"acme-widgets",` + strings.TrimPrefix(tc.input, "{")
 			var loaded, fromYAML, fromJSON config.PluginMeta
-			require.ErrorContains(t, loaded.Load(strings.NewReader(tc.input)), tc.want)
-			require.NoError(t, yaml.Unmarshal([]byte(tc.input), &fromYAML))
+			require.ErrorContains(t, loaded.Load(strings.NewReader(input)), tc.want)
+			require.NoError(t, yaml.Unmarshal([]byte(input), &fromYAML))
 			require.ErrorContains(t, fromYAML.Validate(), tc.want)
-			require.NoError(t, json.Unmarshal([]byte(tc.input), &fromJSON))
+			require.NoError(t, json.Unmarshal([]byte(input), &fromJSON))
 			require.ErrorContains(t, fromJSON.Validate(), tc.want)
 		})
 	}
@@ -147,7 +148,7 @@ func TestCheckPackPathBounds(t *testing.T) {
 		require.ErrorContains(t, meta.Validate(), "invalid check pack path", path)
 	}
 	var manifest strings.Builder
-	manifest.WriteString("capabilities: [checks]\nchecks:\n  packs:\n")
+	manifest.WriteString("id: acme-widgets\ncapabilities: [checks]\nchecks:\n  packs:\n")
 	for i := range config.MaxCheckPacks {
 		fmt.Fprintf(&manifest, "    - checks/pack-%d.yaml\n", i)
 	}
@@ -164,7 +165,7 @@ func TestChecksManifestRejectsDataOnlyConnectionConsumer(t *testing.T) {
 		"capabilities: [checks]\n",
 		"capabilities: [visuals, checks, themes]\n" + checkThemes,
 	} {
-		input := declaration + checkPacks + checkConnections
+		input := "id: acme-widgets\n" + declaration + checkPacks + checkConnections
 		var loaded, decoded config.PluginMeta
 		require.ErrorContains(t, loaded.Load(strings.NewReader(input)), "cannot declare requires.connections")
 		require.NoError(t, yaml.Unmarshal([]byte(input), &decoded))
@@ -173,7 +174,7 @@ func TestChecksManifestRejectsDataOnlyConnectionConsumer(t *testing.T) {
 }
 
 func TestChecksManifestReload(t *testing.T) {
-	const valid = `{"capabilities":["checks"],"checks":{"packs":["checks/core.yaml"]}}`
+	const valid = `{"id":"acme-widgets","capabilities":["checks"],"checks":{"packs":["checks/core.yaml"]}}`
 	const unrelated = `{"capabilities":["resource","exec"],"visuals":{"packs":["visuals/core.yaml"]}}`
 	for _, codec := range []struct {
 		name      string

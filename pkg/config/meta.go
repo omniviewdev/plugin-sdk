@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/omniviewdev/plugin-sdk/internal/manifestschema"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	"github.com/omniviewdev/plugin-sdk/pkg/theme"
 	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	"gopkg.in/yaml.v3"
@@ -377,8 +378,11 @@ func yamlDiagnostic(message, reason string) error {
 	return fmt.Errorf("plugin.yaml: %s (at $)", reason)
 }
 
-// Load decodes one YAML manifest and validates its data declarations.
-// Capabilities, checks, themes, and roles must come from the same document.
+// Load decodes one YAML manifest, checks its id against [ident.CheckPluginID]
+// and validates its data declarations. Capabilities, checks, themes, and roles
+// must come from the same document. Load is the one decoder of a manifest:
+// every reader goes through it, and a test fails on any other decode into a
+// PluginMeta. UnmarshalJSON is lenient and does not check the id.
 func (m *PluginMeta) Load(reader io.Reader) error {
 	decoder := yaml.NewDecoder(reader)
 	var document, extra yaml.Node
@@ -404,6 +408,11 @@ func (m *PluginMeta) Load(reader io.Reader) error {
 	next := *m
 	if err = next.decodeManifest(root); err != nil {
 		return err
+	}
+	// The id rule is pkg/ident's, so every reader of a manifest refuses the ids
+	// that the host refuses. The sentence is the rule's own and never holds the id.
+	if err = ident.CheckPluginID(next.ID); err != nil {
+		return fmt.Errorf("plugin.yaml: id: %w", err)
 	}
 	if err = next.validateDataDeclarations(); err != nil {
 		return err
