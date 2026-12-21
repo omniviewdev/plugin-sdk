@@ -58,6 +58,10 @@ type Check struct {
 	// Needs lists the inputs beyond the facts of the subject that the check reads, so that only the checks that ask for
 	// an input do the work of reading it. The facts are always there.
 	Needs []Need `json:"needs,omitempty" yaml:"needs,omitempty"`
+	// Bind names the other inputs of the check: the neighbours, the history, the signal, the events, the findings or the
+	// detector value that the expressions of the check read as a variable with the name of the binding. A name is a plain
+	// identifier, and a binding holds exactly one declaration.
+	Bind map[string]Binding `json:"bind,omitempty" yaml:"bind,omitempty"`
 	// Each makes the check judge every element of a list of the subject, with one finding for each element, instead of
 	// judging the subject as a whole.
 	Each *Each `json:"each,omitempty" yaml:"each,omitempty"`
@@ -73,6 +77,53 @@ type Check struct {
 	// Message is the sentence of a finding. A placeholder such as {evidence.name} is filled in from the evidence, the
 	// variable of Each or the subject.
 	Message string `json:"message,omitempty" yaml:"message,omitempty"`
+	// Fixes are the things that can be done about a finding of the check.
+	Fixes []Fix `json:"fixes,omitempty" yaml:"fixes,omitempty"`
+	// Explains declares that a finding of this check is the cause of findings of other classes on the objects of a related
+	// binding.
+	Explains []Explain `json:"explains,omitempty" yaml:"explains,omitempty"`
+	// SameAs lists classes that mean the same problem as the class of this check, such as a class of alerts that a plugin
+	// reports. A finding of one and a finding of the other on one subject show as one problem.
+	SameAs []string `json:"same_as,omitempty" yaml:"same_as,omitempty"`
+	// Controls map the check to the controls of published frameworks, which posture views group by.
+	Controls []Control `json:"controls,omitempty" yaml:"controls,omitempty"`
+	// Skill is the key of a skill that an agent may load to work on a finding of the check.
+	Skill string `json:"skill,omitempty" yaml:"skill,omitempty"`
+	// Docs is the path of a Markdown file in the pack that explains the check.
+	Docs string `json:"docs,omitempty" yaml:"docs,omitempty"`
+	// Tests names the fixtures that prove what the check does.
+	Tests *Tests `json:"tests,omitempty" yaml:"tests,omitempty"`
+}
+
+// Explain declares that a finding of a check is the cause of findings of another class on the objects that a related
+// binding of the same check reached. The finding of the cause and the findings it explains show as one group, and the
+// others stay findings of their own.
+type Explain struct {
+	// Class is the class of the findings that this check explains. It is a class, or a prefix ending in .*.
+	Class string `json:"class" yaml:"class"`
+	// Via names the related binding of this check whose objects have the findings.
+	Via string `json:"via" yaml:"via"`
+	// Reason is the sentence that says why the link exists, in the grammar of Message.
+	Reason string `json:"reason" yaml:"reason"`
+}
+
+// Control maps a check to one control of a published framework.
+type Control struct {
+	// Framework names the framework and its version, such as cis-kubernetes-1.9.
+	Framework string `json:"framework" yaml:"framework"`
+	// ID is the id of the control in the framework, such as 5.2.1.
+	ID string `json:"id" yaml:"id"`
+}
+
+// Tests names the fixture files of a check, as paths in the pack. A check proves three things: that it fires, that it
+// clears, and that it cannot tell. A check that lacks any of the three is not tested.
+type Tests struct {
+	// Fires are the fixtures in which the check fires.
+	Fires []string `json:"fires,omitempty" yaml:"fires,omitempty"`
+	// Clears are the fixtures in which the check clears.
+	Clears []string `json:"clears,omitempty" yaml:"clears,omitempty"`
+	// Unknown are the fixtures in which the check cannot tell.
+	Unknown []string `json:"unknown,omitempty" yaml:"unknown,omitempty"`
 }
 
 // Target says which resources a check applies to: those of one provider whose type it matches. Its grammar is the

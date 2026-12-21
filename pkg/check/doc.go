@@ -46,9 +46,28 @@
 // and a release, so a change to what either one hashes or encodes is a new version tag, FingerprintVersion or
 // DurableSubjectKeyVersion, and never a change in place. A golden file pins the exact bytes of both.
 //
+// # Packs
+//
+// A pack is data that a plugin ships and that nothing trusts. DecodePack is the one reader of a pack file, in YAML or
+// in JSON: it bounds the size, the depth and the members of the file before it allocates a value, refuses what could
+// hide or expand a member (an alias, an anchor, a tag, a merge key, a key that is not a string), refuses a member that
+// no type has, a repeated member and a second document, and gives a refusal that names a line and a field of the
+// format, and never quotes the file. A host and a test harness both read a pack through it, with the limits
+// MaxPackBytes, MaxChecksPerPack, MaxPackDepth and MaxPackChildren.
+//
+// Besides the facts and the body of its subject, a check reads named inputs, its bindings (Check.Bind). A Binding
+// declares one of six kinds: Related, History, Metric, Events, Findings or Detector. The engine that runs the check
+// computes the value of each binding, within its limits, and the expressions read it as a variable. The shapes of those
+// values are the types in values.go, RelatedNode, HistoryChange, HistoryVersion, MetricValue, EventValue and
+// FindingValue, and their JSON names are the names an expression reads.
+//
+// A check also has fixes (Fix), the links that say which findings it explains (Explain) and which classes mean the same
+// problem (Check.SameAs), the controls it maps to, a skill and a docs page, and the fixtures that prove it (Tests):
+// one in which it fires, one in which it clears and one in which it cannot tell.
+//
 // # Growth
 //
-// The package grows in phases. This one holds what an engine runs or stores. A later phase adds, in place, the rest
-// of a pack: the binding kinds, fixes, causes and duplicates, the tests of a check, the validation of a whole pack, its
-// compilation and the harness that runs a pack against fixtures.
+// The package grows in phases. This one holds what an engine runs or stores, and the whole of what a pack can say. A
+// later phase adds, in place, the validation of a whole pack, its compilation and the harness that runs a pack against
+// fixtures.
 package check

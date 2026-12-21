@@ -1,0 +1,59 @@
+{
+  "events": [
+    {
+      "at": "2026-12-01T10:00:00Z",
+      "reason": "BackOff",
+      "severity": "warning",
+      "message": "Back-off restarting failed container",
+      "count": 4
+    }
+  ],
+  "findings": [
+    {
+      "fingerprint": "0f0f",
+      "check": "example/pod.crash-loop",
+      "class": "workloads.restarts",
+      "severity": "error",
+      "part": "web"
+    }
+  ],
+  "historyChanges": [
+    {
+      "at": "2026-12-01T10:00:00Z",
+      "before": "512Mi",
+      "after": "256Mi"
+    }
+  ],
+  "historyCount": 2,
+  "historyVersions": [
+    {
+      "at": "2026-12-01T10:00:00Z",
+      "value": null
+    }
+  ],
+  "metric": {
+    "value": 0.75,
+    "at": "2026-12-01T10:00:00Z",
+    "unit": "ratio"
+  },
+  "related": [
+    {
+      "type": "apps::v1::Deployment",
+      "name": "web",
+      "relation": "owns",
+      "direction": "in",
+      "facts": {
+        "labels": {
+          "app": "web"
+        },
+        "paused": false,
+        "phase": "Running",
+        "ports": [
+          "80",
+          "443"
+        ],
+        "replicas": 3
+      }
+    }
+  ]
+}
