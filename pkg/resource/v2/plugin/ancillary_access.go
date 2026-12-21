@@ -32,7 +32,7 @@ func requireOnlyAccessFields(r *resourcepb.AncillaryRequest) error {
 		extra = extra || !allowedAccessField(f.Name())
 		return !extra
 	})
-	if extra {
+	if extra || len(r.ProtoReflect().GetUnknown()) != 0 {
 		return invalid("unexpected field in an action access request")
 	}
 	return nil
@@ -92,6 +92,11 @@ func (s *ancillaryServer) actionAccessCall(
 		return nil, err
 	}
 	answers, err := provider.ActionAccess(ctx, request)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		// The deadline or the caller ended the call: whatever the provider returned late is not an answer. The
+		// transport maps this to its one timed-out sentence.
+		return nil, ctxErr
+	}
 	if err != nil {
 		return nil, err
 	}

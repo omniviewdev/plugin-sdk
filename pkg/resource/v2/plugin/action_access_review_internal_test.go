@@ -2,11 +2,13 @@ package plugin
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/metadata"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
@@ -18,6 +20,9 @@ func TestActionAccessAdmitsTheTargetBeforeTheProviderIsCalled(t *testing.T) {
 	for name, mutate := range map[string]func(*resourcev2.ActionAccessRequest){
 		"a provider the catalog does not hold": func(r *resourcev2.ActionAccessRequest) {
 			r.Reference.Address.Provider = "elsewhere"
+		},
+		"a dimension the type does not declare": func(r *resourcev2.ActionAccessRequest) {
+			r.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "zone", Value: "north"}}
 		},
 		"a type the catalog does not hold": func(r *resourcev2.ActionAccessRequest) {
 			r.Reference.Address.Type = "elsewhere"
@@ -59,8 +64,11 @@ func TestActionAccessRefusesFieldsBesideItsBody(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, mutate := range map[string]func(*resourcepb.AncillaryRequest){
-		"a type":            func(r *resourcepb.AncillaryRequest) { r.Type = "opaque/type" },
-		"an id":             func(r *resourcepb.AncillaryRequest) { r.Id = "x" },
+		"a type": func(r *resourcepb.AncillaryRequest) { r.Type = "opaque/type" },
+		"an id":  func(r *resourcepb.AncillaryRequest) { r.Id = "x" },
+		"an unknown field": func(r *resourcepb.AncillaryRequest) {
+			r.ProtoReflect().SetUnknown([]byte{0xf8, 0x06, 0x01}) // Field 111, varint 1.
+		},
 		"a limit":           func(r *resourcepb.AncillaryRequest) { r.Limit = 1 },
 		"a second target":   func(r *resourcepb.AncillaryRequest) { r.Get = &resourcepb.GetInput{} },
 		"a connection body": func(r *resourcepb.AncillaryRequest) { r.ConnectionJson = []byte(`{}`) },
@@ -79,12 +87,61 @@ func TestActionAccessRefusesFieldsBesideItsBody(t *testing.T) {
 		if err == nil {
 			err = e.err
 		}
-		if resourcev2.ErrorCode(domainErrorOrNil(err)) != "INVALID_REQUEST" {
+		// The wire admission refuses an unknown field before the handler runs, with its own code.
+		if err == nil || (name != "an unknown field" && resourcev2.ErrorCode(domainErrorOrNil(err)) != "INVALID_REQUEST") {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	if p.asked.Load() != 0 {
 		t.Fatalf("the provider was asked %d times", p.asked.Load())
+	}
+}
+
+// endingAccessProvider ends the call's context from inside its handler, then returns what it was told to.
+type endingAccessProvider struct {
+	accessProvider
+
+	end    context.CancelFunc
+	result error
+}
+
+func (p *endingAccessProvider) ActionAccess(
+	context.Context, resourcev2.ActionAccessRequest,
+) ([]resourcev2.ActionAccess, error) {
+	p.end()
+	if p.result != nil {
+		return nil, p.result
+	}
+	return []resourcev2.ActionAccess{{Action: "drop", State: resourcev2.AccessAllowed}}, nil
+}
+
+// A provider that returns after the call's context ended, with an answer or with an error, has timed out: nothing it
+// said is an answer. The call is made on the server directly, so that the context ends without a timer.
+func TestActionAccessAfterTheContextEndedIsNotAnAnswer(t *testing.T) {
+	for name, result := range map[string]error{"an answer": nil, "an error": resourcev2.NewError("INTERNAL", "late")} {
+		t.Run(name, func(t *testing.T) {
+			p := &endingAccessProvider{result: result}
+			base := acceptedCatalogContext(t.Context(), t, p, testGet().Route)
+			ctx, cancel := context.WithCancel(metadata.NewIncomingContext(
+				base, metadata.Pairs(featureExtensionsMetadata, thisSDKAnnounces)))
+			defer cancel()
+			p.end = cancel
+			body, err := resourcev2.EncodeActionAccessRequest(instanceAccessRequest("drop"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			route, err := resourcev2.ToProtoAccessRoute(testGet().Route)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := &ancillaryServer{owner: &server{impl: p}}
+			out, err := s.actionAccessCall(ctx, &resourcepb.AncillaryRequest{
+				Version: resourcev2.WireVersion, Operation: ancillaryActionAccess, Route: route, AccessJson: body,
+			}, testGet().Route)
+			if out != nil || !errors.Is(err, context.Canceled) {
+				t.Fatalf("answered %v, %v after the context ended", out, err)
+			}
+		})
 	}
 }
 
