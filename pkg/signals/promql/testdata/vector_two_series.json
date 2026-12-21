@@ -1,0 +1,1 @@
+{"status":"success","data":{"resultType":"vector","result":[{"metric":{"pod":"pod-a","container":"app"},"value":[1700000000,"1"]},{"metric":{"pod":"pod-a","container":"sidecar"},"value":[1700000000,"2"]},{"metric":{"pod":"pod-b","container":"app"},"value":[1700000000,"4"]}]}}

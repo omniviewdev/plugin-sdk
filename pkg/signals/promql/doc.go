@@ -1,0 +1,48 @@
+// Package promql decodes the answers of the Prometheus HTTP API, a vector and a matrix, into signal frames. It is the
+// one decoder that a provider of Prometheus data uses, so that a gap, an absent series and a label mean one thing
+// wherever the data came from.
+//
+// # What goes in and what comes out
+//
+// Decode takes the body of an answer and a Request. It never builds a query, never sees a URL and never reads a recipe:
+// the provider asks Prometheus, and hands over what came back with the signal, the subjects that it asked about, and
+// a function that maps the labels of a series to one of those subjects. A current read is answered by a vector and a
+// range by a matrix, and an answer of the other kind is refused.
+//
+//   - A vector becomes one numeric frame, with a row for each subject asked, in the order asked. A row has a value,
+//     or it has a status that says why not: missing when no series maps to the subject, when the sample is a gap, or
+//     when it is older than the read allows, and ambiguous when more than one series maps to it, because a numeric
+//     frame holds one value for a subject and nothing here picks one or adds them.
+//   - A matrix becomes one series frame for each series. A read with a step is on its grid, and a slot that has no
+//     sample is a null. A read with no step keeps the source's own times. A subject that no series maps to is said by
+//     one frame of the status missing.
+//
+// # Gaps, labels and caps
+//
+// NaN, +Inf and -Inf are a gap: a null, never a value and never zero. The API writes its stale marker as NaN, so a
+// stale series is a gap too. A value too large for a float is a gap as well.
+//
+// The labels of a series are the labels of its value field, sorted by key. Two series of one subject are two frames,
+// and nothing is summed. A subject keeps at most signals.MaxSeriesPerSubject series, the first by sorted labels,
+// and the frames that are kept say that one was left out with the cause signals.CauseBudget. The frames of one
+// answer are held to what the host admits of a response, signals.MaxPoints rows and signals.MaxResponseBytes, and a
+// series that would take them past it is left out, with the cause signals.CauseRows or signals.CauseBytes. A label
+// that a frame may not hold is left out with the cause signals.CauseBytes: one past the sixteenth, a key or a value
+// over its cap, and a key that a window refuses. Text that is not UTF-8 is repaired, with the cause
+// signals.CauseUTF8. Match sees the labels as the answer has them, before any of this.
+//
+// # Refusals
+//
+// A refusal is an *Error. Its Kind says what it means to the provider, so that the provider picks the code that the
+// host reads and no one parses a sentence. InvalidQuery is the source saying that the query is bad. Unavailable is an
+// error of the source of any other kind, and a body that is not an answer of the API. InvalidResult is an answer that
+// is not a signal's: a scalar, a string, a native histogram, a type that the read does not ask for, and a sample that
+// is not on the grid or in the range of the read. InvalidRequest is a Request that Decode cannot work from. The
+// sentence is this package's, and holds no byte of the body, whose text is the source's and untrusted. A refusal comes
+// with no frame.
+//
+// # Cost
+//
+// The body is read once by a scanner that does not build a value, and a point costs no allocation beyond the growth of
+// a column. Every frame is made with the builders of package signals, so it passes Frame.Validate.
+package promql

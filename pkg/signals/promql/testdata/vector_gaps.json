@@ -1,0 +1,1 @@
+{"status":"success","data":{"resultType":"vector","result":[{"metric":{"pod":"pod-a"},"value":[1700000000,"NaN"]},{"metric":{"pod":"pod-b"},"value":[1700000000,"+Inf"]},{"metric":{"pod":"pod-c"},"value":[1700000000,"-Inf"]},{"metric":{"pod":"pod-d"},"value":[1700000000,"0"]}]}}

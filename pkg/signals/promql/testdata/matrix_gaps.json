@@ -1,0 +1,1 @@
+{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"pod":"pod-a"},"values":[[1700000000,"1"],[1700000015,"NaN"],[1700000030,"+Inf"],[1700000045,"-Inf"],[1700000060,"5"]]}]}}
