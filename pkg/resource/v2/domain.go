@@ -540,6 +540,17 @@ type Provider interface {
 	Catalog(context.Context, CatalogRequest) (Catalog, error)
 }
 
+// ImmutableCatalogProvider lets the transport confirm a previous response
+// without encoding it again. ImmutableCatalog performs the same live checks
+// as Catalog and returns the same result, by pointer. A successful result
+// and all its nested storage must remain immutable for its entire lifetime.
+// Return a new pointer for any change, even when Revision stays the same.
+// The transport still calls the provider on every read. Refresh uses Catalog.
+type ImmutableCatalogProvider interface {
+	Provider
+	ImmutableCatalog(context.Context, CatalogRequest) (*Catalog, error)
+}
+
 // Getter supplies point reads only; it does not imply enumeration or live updates.
 // Get must return the requested identity and admitted representation or an error.
 type Getter interface {

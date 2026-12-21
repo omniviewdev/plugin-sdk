@@ -48,6 +48,16 @@ type sourceEmitter struct {
 	derivedDropped   bool
 }
 
+func sourceCatalog(
+	ctx context.Context, provider resourcev2.Provider, target resourcev2.ReadTarget,
+) (resourcev2.Catalog, error) {
+	request := resourcev2.CatalogRequest{Route: target.Route}
+	if client, ok := provider.(*Client); ok {
+		return client.readCatalog(ctx, request, target.Type)
+	}
+	return provider.Catalog(ctx, request)
+}
+
 func sourceAdmission(ctx context.Context, p resourcev2.Provider, r resourcev2.SourceOpenRequest) (resourcev2.ResourceType, error) {
 	features, err := resourcev2.DetectFeatures(ctx, p)
 	if err != nil {
@@ -57,7 +67,7 @@ func sourceAdmission(ctx context.Context, p resourcev2.Provider, r resourcev2.So
 		obs.Reject(ctx, logging.Default(), "open_source", "UNSUPPORTED", "reason", "source_sessions_unsupported")
 		return resourcev2.ResourceType{}, unsupported("source sessions unsupported")
 	}
-	catalog, err := p.Catalog(ctx, resourcev2.CatalogRequest{Route: r.Target.Route})
+	catalog, err := sourceCatalog(ctx, p, r.Target)
 	if err != nil {
 		return resourcev2.ResourceType{}, err
 	}
@@ -98,7 +108,7 @@ func sourceAdmission(ctx context.Context, p resourcev2.Provider, r resourcev2.So
 func sourceCatalogCheck(ctx context.Context, provider resourcev2.Provider, request resourcev2.SourceOpenRequest, descriptor resourcev2.ResourceType) error {
 	ctx, cancel := context.WithTimeout(ctx, sourceCatalogCheckTimeout)
 	defer cancel()
-	catalog, err := provider.Catalog(ctx, resourcev2.CatalogRequest{Route: request.Target.Route})
+	catalog, err := sourceCatalog(ctx, provider, request.Target)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}

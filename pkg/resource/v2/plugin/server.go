@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"time"
 
 	goplugin "github.com/hashicorp/go-plugin"
@@ -61,6 +62,7 @@ type server struct {
 	impl       resourcev2.Provider
 	settings   pkgsettings.Provider
 	operations operationRegistry
+	catalog    atomic.Pointer[serverCatalog]
 }
 
 func register(s *grpc.Server, p resourcev2.Provider, settings pkgsettings.Provider) {
@@ -148,6 +150,10 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 		return nil, rpcErrorContext(ctx, "call", s.classify(err))
 	}
 	out.Version = resourcev2.WireVersion
+	if out.Result == nil {
+		// Version-only catalog confirmation has no declarations to project.
+		return out, nil
+	}
 	if !announcesDerivedFacts(ctx) {
 		withoutDerivedFacts(out)
 	} else {
@@ -241,6 +247,11 @@ func (s *server) dispatchCatalog(ctx context.Context, op *resourcepb.Request_Cat
 	in, err := resourcev2.FromProtoCatalogRequest(op.CatalogRequest)
 	if err != nil {
 		return nil, err
+	}
+	if provider, ok := s.impl.(resourcev2.ImmutableCatalogProvider); ok && !in.Refresh {
+		if offer := catalogOffer(ctx); offer != "" {
+			return s.confirmCatalog(ctx, provider, in, offer)
+		}
 	}
 	value, err := s.impl.Catalog(ctx, in)
 	if err != nil {
