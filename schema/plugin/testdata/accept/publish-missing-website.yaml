@@ -1,0 +1,9 @@
+# A manifest that loads and validates but may not be published: it has no website.
+id: acme-widgets
+version: 1.0.0
+name: Widgets
+description: Widgets for gadgets.
+repository: https://github.com/acme/widgets
+maintainers:
+  - name: Acme
+capabilities: [resource]

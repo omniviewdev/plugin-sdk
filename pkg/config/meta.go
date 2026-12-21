@@ -81,39 +81,47 @@ type ThemesSpec = theme.ThemesSpec
 type PluginRole = theme.PluginRole
 
 func (m *PluginMeta) validateDataDeclarations() error {
+	_, err := m.validateDataDeclarationsAt()
+	return err
+}
+
+// validateDataDeclarationsAt is validateDataDeclarations with the key path of the
+// declaration that it refuses, for a caller that reports the path and not the
+// error text, which can quote a manifest value.
+func (m *PluginMeta) validateDataDeclarationsAt() (string, error) {
 	if err := m.Telemetry.validate(m.ID, m.Capabilities); err != nil {
-		return err
+		return "telemetry", err
 	}
 	if err := capability.Validate(m.Capabilities); err != nil {
-		return err
+		return pathCapabilities, err
 	}
 	hasThemes := m.hasCapability(capability.Themes)
 	if err := theme.ValidateDeclarations(m.ID, hasThemes, m.Themes, m.Roles); err != nil {
-		return err
+		return "themes/roles", err
 	}
 	hasChecks := m.hasCapability(capability.Checks)
 	if err := m.Checks.validate(hasChecks); err != nil {
-		return err
+		return "checks", err
 	}
 	hasAgent := m.hasCapability(capability.Agent)
 	if err := m.Agent.validate(hasAgent, m.ID); err != nil {
-		return err
+		return "agent", err
 	}
 	if !hasThemes && !hasChecks && !hasAgent {
-		return nil
+		return "", nil
 	}
 
 	if m.IsDataOnly() && m.Requires != nil && len(m.Requires.Connections) > 0 {
 		switch {
 		case hasThemes:
-			return errors.New("data-only themes cannot declare requires.connections")
+			return pathRequiresConnections, errors.New("data-only themes cannot declare requires.connections")
 		case hasChecks:
-			return errors.New("data-only checks cannot declare requires.connections")
+			return pathRequiresConnections, errors.New("data-only checks cannot declare requires.connections")
 		default:
-			return errors.New("data-only agent cannot declare requires.connections")
+			return pathRequiresConnections, errors.New("data-only agent cannot declare requires.connections")
 		}
 	}
-	return nil
+	return "", nil
 }
 
 func (m PluginMeta) hasCapability(c capability.Capability) bool {

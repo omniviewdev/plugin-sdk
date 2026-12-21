@@ -1,0 +1,8 @@
+# Themes and visuals only: a theme bundle. It names no maintainer and no website, which a bundle need not.
+id: acme-windward-visuals
+version: 0.3.0
+capabilities: [visuals, themes]
+themes:
+  families: [themes/windward.theme.json]
+visuals:
+  packs: [visuals/widgets.json]

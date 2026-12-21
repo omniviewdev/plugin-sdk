@@ -1,0 +1,9 @@
+# A copy of examples/resource-plugin/plugin.yaml of this repository. The example is for reading, not for
+# publishing: it names no website and no maintainer.
+id: notes
+name: Embedded Notes
+version: 0.1.0
+description: Read an immutable note embedded in the plugin binary.
+repository: https://github.com/omniviewdev/plugin-sdk
+capabilities:
+  - resource

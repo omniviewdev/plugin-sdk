@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -69,30 +70,47 @@ func validateConnectionLists(operations, patterns []string) error {
 
 // Validate checks data packs, themes, plugin roles, telemetry, and connection declarations.
 func (m PluginMeta) Validate() error {
-	if err := m.validateDataDeclarations(); err != nil {
-		return err
+	_, err := m.validateAt()
+	return err
+}
+
+// validateAt is Validate with the key path of the declaration that it refuses.
+// ValidatePublish reports the path and not the error text, which can quote a
+// manifest value.
+func (m PluginMeta) validateAt() (string, error) {
+	if path, err := m.validateDataDeclarationsAt(); err != nil {
+		return path, err
 	}
 	if m.Exports != nil && m.Exports.Connections != nil {
 		if err := validateConnectionLists(m.Exports.Connections.Operations, m.Exports.Connections.ResourceTypes); err != nil {
-			return err
+			return pathExportsConnections, err
 		}
 	}
-	if m.Requires != nil {
-		if m.Requires.Connections != nil && len(m.Requires.Connections) == 0 {
-			return fmt.Errorf("connection requirements must not be empty")
+	if err := m.validateRequires(); err != nil {
+		return pathRequiresConnections, err
+	}
+	return "", nil
+}
+
+// validateRequires checks the connection requirements of the manifest.
+func (m PluginMeta) validateRequires() error {
+	if m.Requires == nil {
+		return nil
+	}
+	if m.Requires.Connections != nil && len(m.Requires.Connections) == 0 {
+		return errors.New("connection requirements must not be empty")
+	}
+	seen := map[string]bool{}
+	for _, r := range m.Requires.Connections {
+		if strings.TrimSpace(r.Plugin) == "" || r.Plugin == m.ID {
+			return fmt.Errorf("invalid connection owner %q", r.Plugin)
 		}
-		seen := map[string]bool{}
-		for _, r := range m.Requires.Connections {
-			if strings.TrimSpace(r.Plugin) == "" || r.Plugin == m.ID {
-				return fmt.Errorf("invalid connection owner %q", r.Plugin)
-			}
-			if seen[r.Plugin] {
-				return fmt.Errorf("duplicate connection owner %q", r.Plugin)
-			}
-			seen[r.Plugin] = true
-			if err := validateConnectionLists(r.Operations, r.ResourceTypes); err != nil {
-				return err
-			}
+		if seen[r.Plugin] {
+			return fmt.Errorf("duplicate connection owner %q", r.Plugin)
+		}
+		seen[r.Plugin] = true
+		if err := validateConnectionLists(r.Operations, r.ResourceTypes); err != nil {
+			return err
 		}
 	}
 	return nil

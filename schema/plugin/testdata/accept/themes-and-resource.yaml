@@ -1,0 +1,12 @@
+# Themes beside a code capability: neither data-only nor a theme bundle.
+id: acme-windward-widgets
+version: 0.1.0
+name: Windward widgets
+description: Widgets with a theme.
+repository: https://github.com/acme/windward-widgets
+website: https://acme.test/windward-widgets
+maintainers:
+  - name: Acme
+capabilities: [resource, themes]
+themes:
+  families: [themes/windward.theme.json]

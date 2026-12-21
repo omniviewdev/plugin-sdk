@@ -1,0 +1,14 @@
+# A plugin that ships check packs and nothing that runs: data-only, not a theme bundle.
+id: acme-reliability
+version: 0.2.0
+name: Reliability checks
+description: Reliability checks for widgets.
+repository: https://github.com/acme/reliability
+website: https://acme.test/reliability
+maintainers:
+  - name: Acme
+    email: plugins@acme.test
+capabilities: [checks]
+checks:
+  packs:
+    - checks/reliability.yaml
