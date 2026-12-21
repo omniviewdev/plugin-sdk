@@ -9,7 +9,7 @@ import (
 
 func TestCheckPluginID(t *testing.T) {
 	const (
-		form       = "plugin id must be letters, digits, hyphens and dots, without a trailing dot or a reserved device name"
+		form       = "plugin id must be lower case letters, digits, hyphens and dots, without a trailing dot or a reserved device name"
 		length     = "plugin id must be at most 63 bytes"
 		underscore = "plugin id must not contain an underscore"
 		reserved   = "plugin id is reserved for the host"
@@ -35,7 +35,14 @@ func TestCheckPluginID(t *testing.T) {
 		{"underscore", "acme_widgets", underscore},
 		{"leading underscore", "_acme", underscore},
 		{"valid", "acme-widgets.v2", ""},
-		{"capitals and digits", "Acme9", ""},
+		{"62 bytes", strings.Repeat("a", 62), ""},
+		{"capital", "Acme", form},
+		{"mixed case host id", "Omniview", form},
+		{"upper case host id", "OMNIVIEW", form},
+		{"host id with suffix", "omniview-x", ""},
+		{"leading hyphen", "-acme", ""},
+		{"trailing hyphen", "acme-", ""},
+		{"digits", "acme9", ""},
 		{"64 bytes with underscore", strings.Repeat("a", 63) + "_", length},
 	}
 	for _, tc := range tests {
@@ -140,7 +147,7 @@ func TestMCPNameHost(t *testing.T) {
 
 // Over a small alphabet that holds the separators, no two valid pairs write one name, and every name is an MCP name.
 func TestMCPNameInjective(t *testing.T) {
-	plugins := alphabetWords([]string{"a", "b", "-", "."}, 3, func(s string) bool { return ident.CheckPluginID(s) == nil })
+	plugins := alphabetWords([]string{"a", "b", "A", "0", "_", "-", "."}, 3, func(s string) bool { return ident.CheckPluginID(s) == nil })
 	locals := alphabetWords([]string{"a", "b", "_", "0"}, 3, func(s string) bool {
 		return ident.ValidContentName(s) || ident.ValidToolID(s)
 	})
@@ -190,4 +197,14 @@ func alphabetWords(alphabet []string, limit int, keep func(string) bool) []strin
 		level = next
 	}
 	return out
+}
+
+// The candidates hold underscores, capitals and digits before the filter, so a rule that stops refusing one is caught.
+func TestCheckPluginIDRefusesWhatMCPNameCannotCarry(t *testing.T) {
+	for _, id := range alphabetWords([]string{"a", "A", "0", "_", "-", "."}, 3, func(string) bool { return true }) {
+		err := ident.CheckPluginID(id)
+		if strings.ContainsAny(id, "_ABCDEFGHIJKLMNOPQRSTUVWXYZ") && err == nil {
+			t.Fatalf("CheckPluginID accepted %q", id)
+		}
+	}
 }

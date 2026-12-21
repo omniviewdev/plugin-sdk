@@ -22,14 +22,14 @@ const (
 )
 
 var (
-	errPluginIDForm = errors.New("plugin id must be letters, digits, hyphens and dots, without a trailing dot or a " +
-		"reserved device name")
+	errPluginIDForm = errors.New("plugin id must be lower case letters, digits, hyphens and dots, without a trailing dot or " +
+		"a reserved device name")
 	errPluginIDLength     = errors.New("plugin id must be at most 63 bytes")
 	errPluginIDUnderscore = errors.New("plugin id must not contain an underscore")
 	errPluginIDReserved   = errors.New("plugin id is reserved for the host")
 )
 
-// CheckPluginID checks the id of a plugin. A plugin id is a valid component (see [ClassifyComponent]), at most
+// CheckPluginID checks the id of a plugin. A plugin id is a valid lower case component (see [ClassifyComponent]), at most
 // [MaxPluginIDBytes] bytes, without an underscore, and not the reserved id [HostPlugin].
 //
 // With no underscore in the id, <plugin>_<local> names one plugin and one local name, so two names that differ are
@@ -37,6 +37,11 @@ var (
 func CheckPluginID(id string) error {
 	if ClassifyComponent(id) != ComponentValid {
 		return errPluginIDForm
+	}
+	for i := range len(id) {
+		if c := id[i]; 'A' <= c && c <= 'Z' {
+			return errPluginIDForm
+		}
 	}
 	if len(id) > MaxPluginIDBytes {
 		return errPluginIDLength
