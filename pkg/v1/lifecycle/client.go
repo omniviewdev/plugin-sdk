@@ -119,12 +119,12 @@ func (c *Client) ServeHostConnections(ctx context.Context, service hostconnectio
 
 func (c *Client) serveCallback(ctx context.Context, register func(*grpc.Server),
 	bind func(context.Context, uint32, uint32) (uint32, error), expected uint32, opts ...grpc.ServerOption,
-) (stop func(), err error) {
+) (func(), error) {
 	var mutex sync.Mutex
 	var once sync.Once
 	var server *grpc.Server
 	stopped := false
-	stop = func() {
+	stop := func() {
 		once.Do(func() {
 			mutex.Lock()
 			stopped = true

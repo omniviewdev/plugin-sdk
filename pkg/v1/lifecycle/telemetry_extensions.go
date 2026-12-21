@@ -17,6 +17,13 @@ import (
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/lifecycle"
 )
 
+const (
+	maxRefRequestBytes  = 2048
+	maxRefResponseBytes = 64
+	maxRefStreams       = 8
+	refTimeout          = 100 * time.Millisecond
+)
+
 // ServeTelemetryRefs binds a dedicated reverse RPC without granting access to
 // host connections. Stop retires the service with the plugin process.
 func (c *Client) ServeTelemetryRefs(ctx context.Context, ref func(string, string) string) (func(), error) {
@@ -28,7 +35,8 @@ func (c *Client) ServeTelemetryRefs(ctx context.Context, ref func(string, string
 	}, func(ctx context.Context, id, version uint32) (uint32, error) {
 		res, err := c.client.BindHostServices(ctx, &pb.BindHostServicesRequest{TelemetryBrokerId: id, Version: version})
 		return res.GetVersion(), err
-	}, 1, grpc.MaxRecvMsgSize(2048), grpc.MaxSendMsgSize(64), grpc.MaxConcurrentStreams(8))
+	}, 1, grpc.MaxRecvMsgSize(maxRefRequestBytes), grpc.MaxSendMsgSize(maxRefResponseBytes),
+		grpc.MaxConcurrentStreams(maxRefStreams))
 }
 
 type refServer struct {
@@ -41,7 +49,8 @@ func (s *refServer) Ref(_ context.Context, req *pb.RefRequest) (*pb.RefResponse,
 }
 
 func (s *Server) bindRefs(req *pb.BindHostServicesRequest) (*pb.BindHostServicesResponse, error) {
-	if req.GetVersion() != 1 || req.GetHostConnectionsBrokerId() != 0 || s.broker == nil || s.Telemetry == nil || s.refConn != nil || s.refsClosed {
+	if req.GetVersion() != 1 || req.GetHostConnectionsBrokerId() != 0 ||
+		s.broker == nil || s.Telemetry == nil || s.refConn != nil || s.refsClosed {
 		return nil, status.Error(codes.FailedPrecondition, "Unsupported telemetry binding.")
 	}
 	conn, err := s.broker.Dial(req.GetTelemetryBrokerId())
@@ -59,14 +68,14 @@ func (s *Server) installRefs(conn *grpc.ClientConn) {
 		if kind != "connection" || value == "" || len(value) > 1024 {
 			return ""
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+		ctx, cancel := context.WithTimeout(context.Background(), refTimeout)
 		defer cancel()
-		res, err := client.Ref(ctx, &pb.RefRequest{Kind: kind, Value: value}, grpc.MaxCallRecvMsgSize(64))
+		res, err := client.Ref(ctx, &pb.RefRequest{Kind: kind, Value: value}, grpc.MaxCallRecvMsgSize(maxRefResponseBytes))
 		if err != nil || len(res.GetRef()) != privacy.RefLen {
 			return ""
 		}
 		for _, ch := range res.GetRef() {
-			if !(ch >= '0' && ch <= '9' || ch >= 'a' && ch <= 'f') {
+			if ch < '0' || (ch > '9' && ch < 'a') || ch > 'f' {
 				return ""
 			}
 		}
@@ -124,7 +133,8 @@ func (w *flightWindow) apply(state *live.State, cfg live.Config, grant *pb.Fligh
 	deadline := time.UnixMilli(grant.GetDeadlineUnixMs())
 	remaining := time.Until(deadline)
 	valid := grant.GetVersion() == 1 && filepath.IsAbs(grant.GetDirectory()) && cfg.Level.AtLeast(privacy.LevelLocal) &&
-		cfg.Profiling.Mode == live.ProfilingWindow && cfg.Profiling.Deadline.Equal(deadline) && remaining > 0 && remaining <= 30*time.Second
+		cfg.Profiling.Mode == live.ProfilingWindow && cfg.Profiling.Deadline.Equal(deadline) &&
+		remaining > 0 && remaining <= 30*time.Second
 	if w.recorder != nil && valid && deadline.Equal(w.deadline) && grant.GetDirectory() == w.dir {
 		w.gen = cfg.Generation
 		return

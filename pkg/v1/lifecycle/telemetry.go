@@ -38,7 +38,10 @@ func (s *Server) SetTelemetryConfig(
 	}
 	return &lifecyclepb.TelemetryConfigAck{
 		AppliedGeneration: gen,
-		Capabilities:      []string{live.CapabilityV2, live.CapabilityExemplars, live.CapabilityExpHistogram, "telemetry.flight.v1", "telemetry.ref.v1"},
+		Capabilities: []string{
+			live.CapabilityV2, live.CapabilityExemplars, live.CapabilityExpHistogram,
+			"telemetry.flight.v1", "telemetry.ref.v1",
+		},
 	}, nil
 }
 

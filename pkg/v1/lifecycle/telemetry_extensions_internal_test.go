@@ -40,9 +40,9 @@ func TestTelemetryRefV1(t *testing.T) {
 		case "malformed":
 			return "not-a-valid-hash"
 		case "revoke":
-			_, _, err := s.Telemetry.Apply(live.Config{Generation: 2, Level: privacy.LevelOff}, nil)
-			if err != nil {
-				t.Error(err)
+			_, _, applyErr := s.Telemetry.Apply(live.Config{Generation: 2, Level: privacy.LevelOff}, nil)
+			if applyErr != nil {
+				t.Error(applyErr)
 			}
 		}
 		return valid
