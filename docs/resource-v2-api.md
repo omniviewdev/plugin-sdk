@@ -367,6 +367,28 @@ A native query is never a point read, and the finite `Enumerate` call is unchang
 
 `Client` announces the extension feature `pointReads` (`FeaturePointReads`) on every call. A plugin sends `SelectsID` only on a call that announced it, so a host built on an earlier SDK never receives a field its strict admission would refuse, and never sends a point. A host built on this SDK opens a point read only for a type whose catalog declares `SelectsID`, which a plugin built on an earlier SDK never does; if such a plugin were reached with a point anyway, its begin would not confirm it and the session would fail before any record. `WireVersion` is unchanged.
 
+### Search metadata
+
+A search matches more than the label of an action and the display name of a type. These members hold the other words.
+
+| Member | Contract |
+| --- | --- |
+| `Descriptor.Keywords` | At most 8 keywords. Each is one lowercase word of 1 to 32 characters (runes), with no white space, control or formatting character (a bidirectional mark is one), and none twice. Nothing folds or trims a keyword: one that is not already in that form refuses the descriptor, so the declaration is what the digest pins. |
+| `Descriptor.Label` | At most 64 characters (author rule). |
+| `Descriptor.Description` | At most 1,024 characters, and its first sentence at most 160 (author rule). `action.FirstSentence` gives the first sentence: the text up to and including the first `.`, `!` or `?` that is followed by white space or ends the text, or all of it when there is none. The rule knows no abbreviation, so `Use e.g. this one.` ends at `e.g.`. A connection or plugin action with `Presentation.Agent` set to `true` needs a description (author rule): an agent reads it as the description of the tool. |
+| `ResourceType.ShortNames` | The names a person types for the type, such as `po`. At most 8, each 1 to 16 characters of `a` to `z` and `0` to `9`, none twice. |
+| `ResourceType.Categories`, `ResourceType.Keywords` | The groups a type belongs to (`all`) and other words that find it. Each list follows the rules of `Descriptor.Keywords`. |
+| `ResourceType.Description` | The limits of an action description (author rule). |
+
+Two paths hold these rules, and they differ on the members that existed before this release.
+
+- **Author path.** A plugin built on this SDK is held to every rule where it declares or registers its actions and types: `action.ValidateAuthored` and `action.ValidateAuthoredCatalog`; `resourcev2.ValidateAuthoredCatalog` and `ValidateAuthoredCatalogFeatures`; and, as the plugin runs them, the controller's action registration and `ValidateProviderCatalog`. Call them in your tests. An author sees a breach at build or test time.
+- **Admission path.** A host admits what a plugin sent with `action.Validate`, `action.ValidateCatalog`, `action.DescriptorDigest`, `action.DescriptorJSONSize`, the strict JSON decoder, `resourcev2.ValidateCatalog`, `ValidateCatalogFeatures`, `FromProtoCatalog` and `ValidateActionCatalogResponse`. For the label, the description and the agent rule it keeps exactly the limits of SDK v0.58.0, which had none, so a plugin that is already installed keeps loading, and its digests and bytes do not change. A host shows an over-long legacy description as it always did; `action.FirstSentence` gives a bounded sentence to anyone who needs one. The new members (keywords, short names, categories) are new, so the admission path refuses a breach of their rules too.
+
+The lists of words are also bounded as the raw message is read, before a typed list is built: at most 8 entries, and a short name of at most 16 bytes or a keyword of at most 128 bytes (32 characters of four bytes), in JSON, in a protobuf handed to the adapters, and on the wire.
+
+`Client` announces the extension feature `searchMetadata` (`FeatureSearchMetadata`) on every call. A plugin sends `ShortNames`, `Categories` and `Keywords` only on a call that announced it, so a host built on an earlier SDK never receives a field its strict admission would refuse. A catalog confirmed to a host that announces the feature is never confirmed to one that does not, and the other way round. `Descriptor.Keywords` is not under the feature: a descriptor member travels as it always has, so a plugin that declares keywords needs a host built on this SDK.
+
 ## Request and result lookup
 
 All types below live in [domain.go](../pkg/resource/v2/domain.go). Request containers are borrowed read-only during calls. Return independently owned mutable results.

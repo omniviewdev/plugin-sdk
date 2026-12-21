@@ -261,8 +261,10 @@ func TestClientChecksToolCatalogLimitsBeforeDecoding(t *testing.T) {
 }
 
 func TestClientChecksCanonicalCatalogSizeAfterDecoding(t *testing.T) {
-	// Each literal '<' becomes six bytes in the canonical descriptor JSON.
-	raw := wireToolDescriptor("expanded", sdkaction.EffectRead, `{"type":"object"}`, `,"description":"`+strings.Repeat("<", 3<<20)+`"`)
+	// Each literal '<' becomes six bytes in the canonical descriptor JSON. (A description has a far lower limit of
+	// its own, so the icon carries the bytes.)
+	icon := `,"icon":"` + strings.Repeat("<", 3<<20) + `"`
+	raw := wireToolDescriptor("expanded", sdkaction.EffectRead, `{"type":"object"}`, icon)
 	client := &PluginClient{client: &toolsPeer{catalog: &toolspb.ListToolsResponse{
 		ContractVersion: ContractVersion,
 		DescriptorsJson: [][]byte{raw},
@@ -493,7 +495,7 @@ func TestToolCatalogLimitsApplyBeforeRegistrationDiscoveryAndDispatch(t *testing
 	for _, tc := range []struct {
 		name            string
 		additionalCount int
-		descriptionSize int
+		iconSize        int
 	}{
 		{"count", toolspb.MaxCatalogDescriptors, 0},
 		{"aggregate bytes", 3, 11 << 20},
@@ -510,7 +512,7 @@ func TestToolCatalogLimitsApplyBeforeRegistrationDiscoveryAndDispatch(t *testing
 			tools := make([]Tool, 1+tc.additionalCount)
 			catalog := make([]sdkaction.Descriptor, len(tools))
 			tools[0], catalog[0] = tool, tool.Descriptor
-			tool.Description = strings.Repeat("x", tc.descriptionSize)
+			tool.Icon = strings.Repeat("x", tc.iconSize)
 			for i := 1; i < len(tools); i++ {
 				tool.ID = fmt.Sprintf("entry_%d", i)
 				tools[i], catalog[i] = tool, tool.Descriptor

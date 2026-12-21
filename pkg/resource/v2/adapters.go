@@ -151,6 +151,9 @@ func toResourceType(v ResourceType) *resourcepb.ResourceType {
 		Capabilities:          make([]*resourcepb.Capability, len(v.Capabilities)),
 		Facts:                 toFactFields(v.Facts),
 		Links:                 copyLinkRelations(v.Links),
+		ShortNames:            copyStringList(v.ShortNames),
+		Categories:            copyStringList(v.Categories),
+		Keywords:              copyStringList(v.Keywords),
 	}
 	if len(v.NativeQueries) > 0 {
 		p.NativeQueries = make([]*resourcepb.NativeQueryDescriptor, len(v.NativeQueries))
@@ -476,6 +479,9 @@ func (d *adapterDecoder) resourceType(p *resourcepb.ResourceType) ResourceType {
 		Capabilities:          make([]Capability, len(p.Capabilities)),
 		Facts:                 d.factFields(p.Facts),
 		Links:                 copyLinkRelations(p.Links),
+		ShortNames:            copyStringList(p.GetShortNames()),
+		Categories:            copyStringList(p.GetCategories()),
+		Keywords:              copyStringList(p.GetKeywords()),
 	}
 	if len(p.NativeQueries) > 0 {
 		v.NativeQueries = make([]NativeQueryDescriptor, len(p.NativeQueries))

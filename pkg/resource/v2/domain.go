@@ -274,6 +274,16 @@ type ResourceType struct {
 	// plugin never names another plugin. A plugin sends it only to a host that
 	// announced FeatureLinkKeys.
 	Keys []link.KeyField `json:"keys,omitempty"`
+	// ShortNames are the names a person types for the type, such as "po" for pods: at most 8, each
+	// 1 to 16 lowercase letters or digits, none twice. A search matches them as it matches the display
+	// name. A plugin sends them only to a host that announced FeatureSearchMetadata.
+	ShortNames []string `json:"shortNames,omitempty"`
+	// Categories are the groups the type belongs to, such as "all": at most 8 keywords (see
+	// action.ValidateKeywords). A plugin sends them only to a host that announced FeatureSearchMetadata.
+	Categories []string `json:"categories,omitempty"`
+	// Keywords are other words that find the type: at most 8 keywords (see action.ValidateKeywords). A
+	// plugin sends them only to a host that announced FeatureSearchMetadata.
+	Keywords []string `json:"keywords,omitempty"`
 }
 
 // CatalogRequest observes support through one explicit access route. Refresh

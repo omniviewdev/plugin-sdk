@@ -183,6 +183,13 @@ message ResourceType {
   // what kind of value it is. Sent only on calls that announce the linkKeys
   // feature, so a receiver that predates the field never sees it.
   repeated KeyField keys = 17;
+  // The words a search matches besides the name of the type: the names a person types for it
+  // (such as "po"), the groups it belongs to (such as "all"), and other words that find it. Sent
+  // only on calls that announce the searchMetadata feature, so a receiver that predates the
+  // fields never sees them.
+  repeated string short_names = 18;
+  repeated string categories = 19;
+  repeated string keywords = 20;
 }
 
 // KeyField declares one key the records of a type carry: a value at a path of the

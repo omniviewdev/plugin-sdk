@@ -70,6 +70,11 @@ func (b *protoAdmissionBudget) field(fd protoreflect.FieldDescriptor, v protoref
 		return b.scalar(fd, v)
 	}
 	list := v.List()
+	if words, ok := searchWordListByProto(fd); ok {
+		if err := checkSearchWords(words, list); err != nil {
+			return err
+		}
+	}
 	b.fields += list.Len()
 	if b.fields > maxDomainFields {
 		return limited("protobuf field limit")

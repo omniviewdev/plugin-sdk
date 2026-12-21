@@ -296,14 +296,15 @@ func TestValidateCatalog(t *testing.T) {
 	bad.ID, bad.Effect = "other", ""
 	require.Error(t, action.ValidateCatalog([]action.Descriptor{d, bad}), "invalid last descriptor")
 
-	// Each description fits on its own. HTML escapes make their combined JSON exceed 32 MiB.
-	d.Description = strings.Repeat("<", 3<<20)
+	// Each icon fits on its own. HTML escapes make their combined JSON exceed 32 MiB. (A description has its own,
+	// far lower limit.)
+	d.Icon = strings.Repeat("<", 3<<20)
 	other := d
 	other.ID = "other"
 	require.NoError(t, action.Validate(d))
 	require.NoError(t, action.Validate(other))
 	require.ErrorIs(t, action.ValidateCatalog([]action.Descriptor{d, other}), action.ErrLimit)
-	d.Description = strings.Repeat("<", (32<<20)/6+1)
+	d.Icon = strings.Repeat("<", (32<<20)/6+1)
 	require.ErrorIs(t, action.Validate(d), action.ErrLimit)
 }
 

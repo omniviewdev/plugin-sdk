@@ -84,7 +84,7 @@ func (a *catalogArenas) reserve(in *resourcev2.Catalog) {
 		}
 		nQ += len(t.NativeQueries)
 		nFact += len(t.Facts)
-		nStr += len(t.Links)
+		nStr += len(t.Links) + len(t.ShortNames) + len(t.Categories) + len(t.Keywords)
 		nEnv += len(t.Environment)
 		nKey += len(t.Keys)
 		for j := range t.Keys {
@@ -127,6 +127,9 @@ func (a *catalogArenas) fillType(t *resourcev2.ResourceType) {
 	t.Representations = carve(&a.reps, t.Representations)
 	t.Facts = carve(&a.facts, t.Facts)
 	t.Links = carve(&a.strs, t.Links)
+	t.ShortNames = carve(&a.strs, t.ShortNames)
+	t.Categories = carve(&a.strs, t.Categories)
+	t.Keywords = carve(&a.strs, t.Keywords)
 	t.Environment = carve(&a.envs, t.Environment)
 
 	t.Capabilities = carve(&a.caps, t.Capabilities)

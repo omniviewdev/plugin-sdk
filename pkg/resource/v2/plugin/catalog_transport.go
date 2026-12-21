@@ -34,6 +34,9 @@ type serverCatalog struct {
 	// pointReads says whether the projection carried Dimension.SelectsID: a
 	// confirmation holds only for a caller that announced the same.
 	pointReads bool
+	// searchMetadata says whether the projection carried ResourceType.ShortNames,
+	// Categories and Keywords, which holds the same way.
+	searchMetadata bool
 }
 
 func (c *Client) requestCatalog(
@@ -95,14 +98,15 @@ func (s *server) confirmCatalog(
 	// must recheck legacy update declarations even for the same pointer.
 	sources := features.Has(resourcev2.FeatureSourceSessions)
 	pointReads := announcesFeature(ctx, resourcev2.FeaturePointReads)
+	searchMetadata := announcesFeature(ctx, resourcev2.FeatureSearchMetadata)
 	last := s.catalog.Load()
 	if last != nil && last.token == offer && last.route == in.Route && last.value == value && last.sources == sources &&
-		last.pointReads == pointReads {
+		last.pointReads == pointReads && last.searchMetadata == searchMetadata {
 		if grpc.SetHeader(ctx, metadata.Pairs(catalogSnapshotKey, offer)) == nil {
 			return &resourcepb.Response{}, nil
 		}
 	}
-	if err = resourcev2.ValidateCatalogFeatures(*value, features); err != nil {
+	if err = resourcev2.ValidateAuthoredCatalogFeatures(*value, features); err != nil {
 		return nil, err
 	}
 	p, err := resourcev2.ToProtoCatalog(*value)
@@ -112,7 +116,10 @@ func (s *server) confirmCatalog(
 	// Never send a process address or derive identity from an opaque revision.
 	token := rand.Text()
 	if grpc.SetHeader(ctx, metadata.Pairs(catalogSnapshotKey, token)) == nil {
-		s.catalog.Store(&serverCatalog{route: in.Route, token: token, value: value, sources: sources, pointReads: pointReads})
+		s.catalog.Store(&serverCatalog{
+			route: in.Route, token: token, value: value, sources: sources,
+			pointReads: pointReads, searchMetadata: searchMetadata,
+		})
 	}
 	return &resourcepb.Response{Result: &resourcepb.Response_Catalog{Catalog: p}}, nil
 }

@@ -1126,13 +1126,15 @@ func ValidateCatalogFeatures(c Catalog, features FeatureSet) error {
 	return nil
 }
 
-// ValidateProviderCatalog checks a catalog against its provider's reported features.
+// ValidateProviderCatalog checks a catalog against its provider's reported features, and holds it to the rules of an
+// author (ValidateAuthoredCatalogFeatures). A plugin's controller and transport server run it on the catalog the plugin
+// declares; a host does not, and admits the catalog of an older plugin with ValidateCatalogFeatures.
 func ValidateProviderCatalog(ctx context.Context, provider Provider, catalog Catalog) error {
 	features, err := DetectFeatures(ctx, provider)
 	if err != nil {
 		return err
 	}
-	return ValidateCatalogFeatures(catalog, features)
+	return ValidateAuthoredCatalogFeatures(catalog, features)
 }
 
 func validateResourceType(t *ResourceType) error {
@@ -1143,6 +1145,9 @@ func validateResourceType(t *ResourceType) error {
 		return err
 	}
 	if err := validateSelectsID(t); err != nil {
+		return err
+	}
+	if err := validateSearchMetadata(t); err != nil {
 		return err
 	}
 	representations := make(map[string]bool, len(t.Representations))

@@ -172,10 +172,14 @@ type Descriptor struct {
 	ID          string `json:"id"`
 	Label       string `json:"label"`
 	Description string `json:"description"`
-	Icon        string `json:"icon"`
-	Scope       Scope  `json:"scope"`
-	Streaming   bool   `json:"streaming"`
-	Effect      Effect `json:"effect"`
+	// Keywords are the words a search matches besides the label and the description: at most 8, each one
+	// lowercase word of 1 to 32 characters, none twice. Nothing folds or trims them, so a keyword that is
+	// not already in that form refuses the descriptor.
+	Keywords  []string `json:"keywords,omitempty"`
+	Icon      string   `json:"icon"`
+	Scope     Scope    `json:"scope"`
+	Streaming bool     `json:"streaming"`
+	Effect    Effect   `json:"effect"`
 	// Nil schemas leave the corresponding lane undeclared, not validated.
 	ParamsSchema *Schema `json:"paramsSchema,omitempty"`
 	// OutputSchema covers the finite result and a complete event's Data.
@@ -244,6 +248,7 @@ func (d Descriptor) MinInterval() time.Duration {
 // Clone copies all mutable members of an admitted Descriptor. It preserves
 // optional field presence, including explicit false presentation flags.
 func (d Descriptor) Clone() Descriptor {
+	d.Keywords = slices.Clone(d.Keywords)
 	if d.ParamsSchema != nil {
 		d.ParamsSchema = d.ParamsSchema.Clone().Ptr()
 	}
