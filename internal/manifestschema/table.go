@@ -135,21 +135,20 @@ func (t *Table) Structs() []reflect.Type {
 	return out
 }
 
-// Trusted reports whether a struct type decodes itself. The walk does not look
-// inside such a type; its decoder is the one that refuses an unknown key.
-func Trusted(typ reflect.Type) bool {
-	typ = indirect(typ)
-	return typ.Kind() == reflect.Struct && reflect.PointerTo(typ).Implements(reflect.TypeFor[yaml.Unmarshaler]())
-}
-
 // ErrUnknownKey is wrapped by the error Check returns for a key not in the table.
 var ErrUnknownKey = errors.New("unknown key")
 
-// ErrTooComplex is returned when a document expands past the walk's budget.
+// ErrTooComplex marks a document that exceeds a structural limit.
 var ErrTooComplex = errors.New("document is too complex")
 
-// maxVisits bounds the nodes the walk visits, counting each use of an alias.
-const maxVisits = 1 << 16
+const (
+	maxNodes = 1 << 16 // Includes the root and mapping keys.
+	maxDepth = 32      // Root is level one.
+	// yaml.v3 compares all pairs of keys even after our linear duplicate check.
+	// Bound that work for open maps and for containers in the wrong field.
+	maxMappingKeys = 128
+	maxKeyBytes    = 64
+)
 
 type step struct {
 	key   string
@@ -157,128 +156,136 @@ type step struct {
 }
 
 type walker struct {
-	table  *Table
-	budget int
-	path   []step
+	table *Table
+	nodes int
+	path  []step
 }
 
-// Check walks a decoded YAML node against the table and returns an error
-// wrapping ErrUnknownKey for the first key that is not in it. The error names
-// the key, its path and its line, never a value. Aliases and merge keys are
-// resolved before the check. A struct type that decodes itself is not walked,
-// except the root, which is the type being decoded.
-func (t *Table) Check(node *yaml.Node) error {
-	w := walker{table: t, budget: maxVisits}
-	return w.value(node, t.root, true)
-}
-
-func (w *walker) value(node *yaml.Node, typ reflect.Type, root bool) error {
-	if w.budget--; w.budget < 0 {
-		return ErrTooComplex
+// Check walks the entire tree, including types with their own UnmarshalYAML.
+// On failure it returns the enclosing top-level key (if any) for classification
+// and a diagnostic that contains only the line and sanitized keys and indices.
+func (t *Table) Check(node *yaml.Node) (string, error) {
+	w := walker{table: t}
+	err := w.value(node, t.root)
+	if len(w.path) != 0 {
+		return w.path[0].key, err
 	}
-	node = resolve(node)
-	typ = indirect(typ)
-	switch typ.Kind() { //nolint:exhaustive // scalars carry no keys
-	case reflect.Struct:
-		if node.Kind != yaml.MappingNode || (!root && Trusted(typ)) {
-			return nil
+	return "", err
+}
+
+// visit never follows an alias, even to determine its tag. Invalid keys are
+// reported at their enclosing mapping, before using their text in a path.
+func (w *walker) visit(node *yaml.Node, key bool) error {
+	w.nodes++
+	depth := len(w.path) + 1
+	if key {
+		depth++ // The key has not been admitted to the path yet.
+	}
+	switch {
+	case w.nodes > maxNodes:
+		return w.limit(node, "node")
+	case depth > maxDepth:
+		return w.limit(node, "depth")
+	case node.Kind == yaml.AliasNode:
+		return w.reject(node, "YAML aliases are not allowed")
+	case node.Anchor != "":
+		return w.reject(node, "YAML anchors are not allowed")
+	case key && (node.Value == "<<" || node.Tag == "!!merge"):
+		return w.reject(node, "YAML merge keys are not allowed")
+	case node.Style&yaml.TaggedStyle != 0:
+		// Accept only a redundant core tag. In particular a !!null mapping
+		// would otherwise bypass yaml.v3's UnmarshalYAML dispatch.
+		implicit := yaml.Node{Kind: node.Kind, Style: node.Style, Value: node.Value}
+		if node.Tag == "!!merge" || node.Tag != implicit.ShortTag() {
+			return w.reject(node, "unsupported YAML tag")
 		}
+	}
+	return nil
+}
+
+// Follow the actual node kind even where it disagrees with the field type.
+// A malformed value must not hide aliases, duplicate keys or excessive nesting.
+func (w *walker) value(node *yaml.Node, typ reflect.Type) error {
+	if err := w.visit(node, false); err != nil {
+		return err
+	}
+	if len(w.path) == 0 && node.Kind != yaml.MappingNode {
+		return w.reject(node, "plugin manifest must be a mapping")
+	}
+	if typ != nil {
+		typ = indirect(typ)
+	}
+	switch node.Kind { //nolint:exhaustive // Only containers have children.
+	case yaml.MappingNode:
 		return w.mapping(node, typ)
-	case reflect.Slice, reflect.Array:
-		if node.Kind != yaml.SequenceNode {
-			return nil
+	case yaml.SequenceNode:
+		var elem reflect.Type
+		if typ != nil && (typ.Kind() == reflect.Slice || typ.Kind() == reflect.Array) {
+			elem = typ.Elem()
 		}
 		for i, item := range node.Content {
 			w.path = append(w.path, step{index: i})
-			if err := w.value(item, typ.Elem(), false); err != nil {
+			if err := w.value(item, elem); err != nil {
 				return err
 			}
 			w.path = w.path[:len(w.path)-1]
 		}
-	case reflect.Map:
-		if node.Kind != yaml.MappingNode {
-			return nil
-		}
-		return w.pairs(node, func(key, val *yaml.Node) error {
-			w.path = append(w.path, step{key: key.Value, index: -1})
-			if err := w.value(val, typ.Elem(), false); err != nil {
-				return err
-			}
-			w.path = w.path[:len(w.path)-1]
-			return nil
-		})
 	default:
 	}
 	return nil
 }
 
 func (w *walker) mapping(node *yaml.Node, typ reflect.Type) error {
+	const pairSize = 2
+	count := len(node.Content) / pairSize
+	if count > maxMappingKeys {
+		return w.limit(node, "mapping")
+	}
 	obj := w.table.structs[typ]
-	return w.pairs(node, func(key, val *yaml.Node) error {
-		fieldType, ok := obj.byKey[key.Value]
-		if !ok {
-			return w.unknown(key)
+	var field reflect.Type
+	if typ != nil && typ.Kind() == reflect.Map {
+		field = typ.Elem()
+	}
+	seen := make(map[string]struct{}, count)
+	for i := 0; i < len(node.Content); i += pairSize {
+		key := node.Content[i]
+		if err := w.visit(key, true); err != nil {
+			return err
+		}
+		if key.Kind != yaml.ScalarNode || key.Tag != "!!str" {
+			return w.reject(key, "mapping keys must be strings")
 		}
 		w.path = append(w.path, step{key: key.Value, index: -1})
-		if err := w.value(val, fieldType, false); err != nil {
+		if _, duplicate := seen[key.Value]; duplicate {
+			return w.reject(key, "duplicate key")
+		}
+		seen[key.Value] = struct{}{}
+		if obj != nil {
+			field = obj.byKey[key.Value]
+			if field == nil {
+				return fmt.Errorf(`line %d: %w "%s" (at %s)`, key.Line, ErrUnknownKey, segment(key.Value), w.location())
+			}
+		}
+		if err := w.value(node.Content[i+1], field); err != nil {
 			return err
 		}
 		w.path = w.path[:len(w.path)-1]
-		return nil
-	})
-}
-
-// pairs visits the key and value of a mapping, following merge keys so that a
-// merged key is checked like a written one.
-func (w *walker) pairs(node *yaml.Node, visit func(key, val *yaml.Node) error) error {
-	if w.budget--; w.budget < 0 {
-		return ErrTooComplex
-	}
-	for i := 0; i+1 < len(node.Content); i += 2 {
-		key, val := resolve(node.Content[i]), node.Content[i+1]
-		if key.Kind != yaml.ScalarNode || key.Tag != "!!merge" {
-			if err := visit(key, val); err != nil {
-				return err
-			}
-			continue
-		}
-		for _, source := range mergeSources(val) {
-			if err := w.pairs(source, visit); err != nil {
-				return err
-			}
-		}
 	}
 	return nil
 }
 
-func resolve(node *yaml.Node) *yaml.Node {
-	for node.Kind == yaml.AliasNode {
-		node = node.Alias
-	}
-	return node
+func (w *walker) reject(node *yaml.Node, reason string) error {
+	return fmt.Errorf("line %d: %s (at %s)", node.Line, reason, w.location())
 }
 
-// mergeSources lists the mappings a merge key's value names: one mapping, or
-// each mapping of a sequence.
-func mergeSources(val *yaml.Node) []*yaml.Node {
-	val = resolve(val)
-	switch val.Kind { //nolint:exhaustive // only mappings merge
-	case yaml.MappingNode:
-		return []*yaml.Node{val}
-	case yaml.SequenceNode:
-		var sources []*yaml.Node
-		for _, item := range val.Content {
-			if item = resolve(item); item.Kind == yaml.MappingNode {
-				sources = append(sources, item)
-			}
-		}
-		return sources
-	default:
-		return nil
-	}
+func (w *walker) limit(node *yaml.Node, kind string) error {
+	return fmt.Errorf("line %d: %w: %s limit exceeded (at %s)", node.Line, ErrTooComplex, kind, w.location())
 }
 
-func (w *walker) unknown(key *yaml.Node) error {
+func (w *walker) location() string {
+	if len(w.path) == 0 {
+		return "$"
+	}
 	var path strings.Builder
 	for _, s := range w.path {
 		if s.index >= 0 {
@@ -287,14 +294,37 @@ func (w *walker) unknown(key *yaml.Node) error {
 			path.WriteByte(']')
 			continue
 		}
-		if path.Len() > 0 {
+		if path.Len() != 0 {
 			path.WriteByte('.')
 		}
-		path.WriteString(s.key)
+		if s.key == "" {
+			path.WriteString(`""`)
+		} else {
+			path.WriteString(segment(s.key))
+		}
 	}
-	if path.Len() > 0 {
-		path.WriteByte('.')
+	return path.String()
+}
+
+// segment bounds rendered bytes, not just input bytes. Escape path punctuation,
+// controls and non-ASCII bytes so a key cannot forge a path or another log line.
+func segment(key string) string {
+	const hex = "0123456789abcdef"
+	var out strings.Builder
+	for i := range len(key) {
+		b := key[i]
+		escape := b < ' ' || b > '~' || strings.IndexByte(`."[]\()`, b) >= 0
+		if out.Len() == maxKeyBytes || (escape && out.Len()+len(`\x00`) > maxKeyBytes) {
+			out.WriteString("…")
+			break
+		}
+		if escape {
+			out.WriteString(`\x`)
+			out.WriteByte(hex[b>>4])
+			out.WriteByte(hex[b&0xf])
+		} else {
+			out.WriteByte(b)
+		}
 	}
-	path.WriteString(key.Value)
-	return fmt.Errorf("line %d: %w %q (at %s)", key.Line, ErrUnknownKey, key.Value, path.String())
+	return out.String()
 }

@@ -88,7 +88,7 @@ func Generate(table *Table, opts Options) ([]byte, error) {
 		}
 		g.enums[typ][e.Key] = e.Values
 	}
-	root := g.object(table.root)
+	root := g.object(table.root, false)
 	if g.err != nil {
 		return nil, g.err
 	}
@@ -122,7 +122,7 @@ func Generate(table *Table, opts Options) ([]byte, error) {
 }
 
 // object describes a struct as an object schema.
-func (g *generator) object(typ reflect.Type) obj {
+func (g *generator) object(typ reflect.Type, nullable bool) obj {
 	props := obj{}
 	for _, f := range g.table.Fields(typ) {
 		schema := g.schema(f.Type)
@@ -134,8 +134,12 @@ func (g *generator) object(typ reflect.Type) obj {
 		}
 		props = append(props, member{f.Key, schema})
 	}
+	var kind any = "object"
+	if nullable {
+		kind = []string{"object", jsonNull}
+	}
 	return obj{
-		{keyType, []string{"object", jsonNull}},
+		{keyType, kind},
 		{"properties", props},
 		{"additionalProperties", false},
 	}
@@ -155,7 +159,7 @@ func (g *generator) schema(typ reflect.Type) any {
 			}
 			g.names[typ] = name
 			g.defs[name] = nil // reserve the name before the type is described
-			g.defs[name] = g.object(typ)
+			g.defs[name] = g.object(typ, true)
 		}
 		return obj{{"$ref", "#/$defs/" + name}}
 	case reflect.Slice, reflect.Array:

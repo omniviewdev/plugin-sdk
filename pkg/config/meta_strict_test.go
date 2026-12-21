@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -49,21 +50,12 @@ func TestLoadRefusesUnknownKeyWithPathAndLine(t *testing.T) {
 			`plugin.yaml: line 5: unknown key "nick" (at author.nick)`,
 		},
 		{
-			"through a top-level merge key", "id: acme-widgets\n<<: {agent: 1}\n",
-			`plugin.yaml: line 2: unknown key "agent" (at agent)`,
+			"escaped key", "author:\n  \"a\\n\\t\\x1b\\u202e\\\"\\\\\": hunter2\n",
+			`plugin.yaml: line 2: unknown key "a\x0a\x09\x1b\xe2\x80\xae\x22\x5c" (at author.a\x0a\x09\x1b\xe2\x80\xae\x22\x5c)`,
 		},
 		{
-			"merged mapping", strictBase + "author:\n  <<: &extra\n    nick: ada\n  name: Ada\n",
-			`plugin.yaml: line 5: unknown key "nick" (at author.nick)`,
-		},
-		{
-			"merged sequence", strictBase + "author:\n  <<: [{nick: ada}]\n",
-			`plugin.yaml: line 4: unknown key "nick" (at author.nick)`,
-		},
-		{
-			"through an alias",
-			strictBase + "maintainers:\n  - &m {name: Ada, email: a@acme.test, phone: 1}\n  - *m\n",
-			`plugin.yaml: line 4: unknown key "phone" (at maintainers[0].phone)`,
+			"bounded key", "author:\n  " + strings.Repeat("a", 200) + ": hunter2\n",
+			`plugin.yaml: line 2: unknown key "` + strings.Repeat("a", 64) + `…" (at author.` + strings.Repeat("a", 64) + `…)`,
 		},
 		{
 			"inside an accent", strictBase + "accent:\n  colors:\n    primary: red\n    shade: blue\n",
@@ -86,9 +78,16 @@ func TestLoadRefusesUnknownKeyWithPathAndLine(t *testing.T) {
 
 func TestLoadNeverQuotesAValue(t *testing.T) {
 	var meta config.PluginMeta
-	err := meta.Load(strings.NewReader(strictBase + "description: hunter2\nwidget: hunter2\n"))
-	require.Error(t, err)
-	require.NotContains(t, err.Error(), "hunter2")
+	for _, manifest := range []string{
+		strictBase + "description: hunter2\nwidget: hunter2\n",
+		"schema_version: hunter2",
+		"author: *hunter2",
+		"roles: [{default: {dark: hunter2, dark: hunter2}}]",
+	} {
+		err := meta.Load(strings.NewReader(manifest))
+		require.Error(t, err)
+		require.NotContains(t, err.Error(), "hunter2")
+	}
 }
 
 func TestLoadKeepsNamedRetiredThemeSentence(t *testing.T) {
@@ -98,56 +97,32 @@ func TestLoadKeepsNamedRetiredThemeSentence(t *testing.T) {
 }
 
 func TestLoadRefusesUnknownKeyOfASelfDecodingType(t *testing.T) {
-	const header = "id: acme-widgets\ncapabilities: [ui]\n"
-	// The walk trusts these types; each must refuse an unknown key itself.
-	for name, manifest := range map[string]string{
-		"checks":           "id: acme-widgets\ncapabilities: [checks]\nchecks:\n  packs: [a.yaml]\n  extra: 1\n",
-		"roles":            header + "roles:\n  - id: a\n    derive: border-control\n    extra: 1\n",
-		"telemetry":        header + "telemetry:\n  extra: 1\n",
-		"telemetry.ui":     header + "telemetry:\n  ui:\n    extra: []\n",
-		"telemetry.span":   header + "telemetry:\n  ui:\n    spans: [{name: a, extra: 1}]\n",
-		"telemetry.event":  header + "telemetry:\n  ui:\n    events: [{name: a, extra: 1}]\n",
-		"telemetry.metric": header + "telemetry:\n  ui:\n    metrics: [{name: a, instrument: counter, extra: 1}]\n",
-		"telemetry.attr": header +
-			"telemetry:\n  ui:\n    events: [{name: a, attributes: [{key: plugin.a, type: bool, extra: 1}]}]\n",
+	for _, tc := range []struct {
+		path, manifest string
+		line           int
+	}{
+		{"checks", "checks:\n  packs: [a.yaml]\n  extra: 1", 3},
+		{"themes", "themes:\n  families: [a.json]\n  extra: 1", 3},
+		{"roles[0]", "roles:\n  - id: a\n    derive: border-control\n    extra: 1", 4},
+		{"telemetry", "telemetry:\n  extra: 1", 2},
+		{"telemetry.ui", "telemetry:\n  ui:\n    extra: []", 3},
+		{"telemetry.ui.spans[0]", "telemetry:\n  ui:\n    spans: [{name: a, extra: 1}]", 3},
+		{"telemetry.ui.events[0]", "telemetry:\n  ui:\n    events: [{name: a, extra: 1}]", 3},
+		{"telemetry.ui.metrics[0]", "telemetry:\n  ui:\n    metrics: [{name: a, instrument: counter, extra: 1}]", 3},
+		{"telemetry.ui.events[0].attributes[0]",
+			"telemetry:\n  ui:\n    events: [{name: a, attributes: [{key: plugin.a, type: bool, extra: 1}]}]", 3},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(tc.path, func(t *testing.T) {
 			var meta config.PluginMeta
-			require.ErrorContains(t, meta.Load(strings.NewReader(manifest)), "extra")
+			err := meta.Load(strings.NewReader(tc.manifest))
+			require.EqualError(t, err, fmt.Sprintf(`plugin.yaml: line %d: unknown key "extra" (at %s.extra)`, tc.line, tc.path))
+			require.ErrorIs(t, err, manifestschema.ErrUnknownKey)
+			if strings.HasPrefix(tc.path, "telemetry") {
+				require.ErrorIs(t, err, config.ErrInvalidTelemetry)
+			} else {
+				require.NotErrorIs(t, err, config.ErrInvalidTelemetry)
+			}
 		})
-	}
-	t.Run("themes", func(t *testing.T) {
-		var meta config.PluginMeta
-		manifest := "id: acme-widgets\ncapabilities: [themes]\nthemes:\n  families: [a.json]\n  extra: 1\n"
-		require.ErrorContains(t, meta.Load(strings.NewReader(manifest)), "only a families list")
-	})
-}
-
-// TestEverySelfDecodingTypeIsListed fails for a new manifest type with its own
-// UnmarshalYAML until it is listed here, which is the moment to check that the
-// type refuses an unknown key.
-func TestEverySelfDecodingTypeIsListed(t *testing.T) {
-	listed := map[reflect.Type]bool{
-		reflect.TypeFor[config.ChecksSpec]():      true,
-		reflect.TypeFor[config.ThemesSpec]():      true,
-		reflect.TypeFor[config.PluginRole]():      true,
-		reflect.TypeFor[config.TelemetrySpec]():   true,
-		reflect.TypeFor[config.UITelemetrySpec](): true,
-		reflect.TypeFor[config.UISpanSpec]():      true,
-		reflect.TypeFor[config.UIEventSpec]():     true,
-		reflect.TypeFor[config.UIMetricSpec]():    true,
-		reflect.TypeFor[config.UIAttributeSpec](): true,
-		reflect.TypeFor[config.PluginMeta]():      true, // the root, walked first
-	}
-	seen := map[reflect.Type]bool{}
-	for _, typ := range config.ManifestKeys().Structs() {
-		seen[typ] = true
-		if manifestschema.Trusted(typ) {
-			require.True(t, listed[typ], "%s decodes itself: check it refuses unknown keys, then list it", typ)
-		}
-	}
-	for typ := range listed {
-		require.True(t, seen[typ], "%s is listed but no longer part of the manifest", typ)
 	}
 }
 
@@ -273,21 +248,76 @@ func TestManifestRoundTripsThroughYAML(t *testing.T) {
 	require.Equal(t, want, got)
 }
 
-func TestMergeKeyKnownKeysStillLoad(t *testing.T) {
-	var meta config.PluginMeta
-	manifest := strictBase + "author: &a\n  name: Ada\nmaintainers:\n  - <<: *a\n    email: a@acme.test\n"
-	require.NoError(t, meta.Load(strings.NewReader(manifest)))
-	require.Equal(t, "Ada", meta.Maintainers[0].Name)
+func TestLoadRejectsUnsupportedYAMLBeforeDecoding(t *testing.T) {
+	for _, tc := range []struct {
+		name, manifest, want string
+	}{
+		{"tagged root", "!!null {unknown: hunter2}", "line 1: unsupported YAML tag (at $)"},
+		{"nested tag", "author:\n  !!null {unknown: hunter2}", "line 2: unsupported YAML tag (at author)"},
+		{"binary key", "!!binary aWQ=: hunter2", "line 1: unsupported YAML tag (at $)"},
+		{"binary value", "name: !!binary YQ==", "line 1: unsupported YAML tag (at name)"},
+		{"custom tag", "tags: [!secret hunter2]", "line 1: unsupported YAML tag (at tags[0])"},
+		{"wrong scalar tag", "version: !!int hunter2", "line 1: unsupported YAML tag (at version)"},
+		{"merge tag value", "name: !!merge hunter2", "line 1: unsupported YAML tag (at name)"},
+		{"anchor", "author: &private {name: hunter2}", "line 1: YAML anchors are not allowed (at author)"},
+		{"alias key source", "id: &private hunter2\n*private : no", "line 1: YAML anchors are not allowed (at id)"},
+		{"merge", "id: example\n<<: {name: hunter2}", "line 2: YAML merge keys are not allowed (at $)"},
+		{"quoted merge", "author: {'<<': {name: Ada}}", "line 1: YAML merge keys are not allowed (at author)"},
+		{"merge tag key", "!!merge id: hunter2", "line 1: YAML merge keys are not allowed (at $)"},
+		{"recursive merge", "author:\n  <<: &a [*a, *a]", "line 2: YAML merge keys are not allowed (at author)"},
+		{"sequence key", "? [hunter2]\n: x\n<<: {}", "line 1: mapping keys must be strings (at $)"},
+		{"mapping key", "author:\n  ? {name: hunter2}\n  : x", "line 2: mapping keys must be strings (at author)"},
+		{"number key", "42: hunter2", "line 1: mapping keys must be strings (at $)"},
+		{"boolean key", "author: {true: x}", "line 1: mapping keys must be strings (at author)"},
+		{"null key", "null: x", "line 1: mapping keys must be strings (at $)"},
+		{"duplicate", "id: x\n'id': hunter2", "line 2: duplicate key (at id)"},
+		{"duplicate in map", "roles: [{default: {dark: x, dark: y}}]", "line 1: duplicate key (at roles[0].default.dark)"},
+		{"hostile map path", `roles: [{default: {"a\nb": [!secret x]}}]`,
+			`line 1: unsupported YAML tag (at roles[0].default.a\x0ab[0])`},
+		{"wrong shape", "id: [x, &private hunter2]", "line 1: YAML anchors are not allowed (at id[1])"},
+		{"second document", "id: x\n---\nid: hunter2", "line 2: unexpected second YAML document (at $)"},
+		{"sequence root", "[hunter2]", "line 1: plugin manifest must be a mapping (at $)"},
+		{"scalar root", "hunter2", "line 1: plugin manifest must be a mapping (at $)"},
+		{"null root", "null", "line 1: plugin manifest must be a mapping (at $)"},
+		{"empty stream", "", "line 1: plugin manifest must be a mapping (at $)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			meta := config.PluginMeta{ID: "original"}
+			err := meta.Load(strings.NewReader(tc.manifest))
+			require.EqualError(t, err, "plugin.yaml: "+tc.want)
+			require.Equal(t, config.PluginMeta{ID: "original"}, meta)
+		})
+	}
 }
 
-func TestWalkBoundsAliasExpansion(t *testing.T) {
-	// An alias is walked at every use. The walk stops at its budget instead of
-	// expanding a document no manifest needs.
-	var doc strings.Builder
-	doc.WriteString(strictBase + "maintainers:\n  - &m {name: Ada, email: a@acme.test}\n")
-	for range 40000 {
-		doc.WriteString("  - *m\n")
-	}
+func TestLoadAcceptsMatchingCoreTags(t *testing.T) {
 	var meta config.PluginMeta
-	require.ErrorIs(t, meta.Load(strings.NewReader(doc.String())), manifestschema.ErrTooComplex)
+	const manifest = "!!map {id: !!str widgets, schema_version: !!int 2, tags: !!seq [ok]}"
+	require.NoError(t, meta.Load(strings.NewReader(manifest)))
+	require.Equal(t, "widgets", meta.ID)
+	require.Equal(t, 2, meta.SchemaVersion)
+	require.Equal(t, []string{"ok"}, meta.Tags)
+}
+
+func TestLoadBoundsYAML(t *testing.T) {
+	var meta config.PluginMeta
+	// Root, key and sequence use three nodes. The first excess item has index 65533.
+	err := meta.Load(strings.NewReader("tags: [" + strings.Repeat("x,", 65534) + "]"))
+	require.ErrorIs(t, err, manifestschema.ErrTooComplex)
+	require.EqualError(t, err, "plugin.yaml: line 1: document is too complex: node limit exceeded (at tags[65533])")
+
+	err = meta.Load(strings.NewReader("tags: " + strings.Repeat("[", 32) + strings.Repeat("]", 32)))
+	require.ErrorIs(t, err, manifestschema.ErrTooComplex)
+	require.EqualError(t, err, "plugin.yaml: line 1: document is too complex: depth limit exceeded (at tags"+
+		strings.Repeat("[0]", 31)+")")
+
+	var wide strings.Builder
+	wide.WriteString("roles:\n  - default:\n")
+	for i := range 129 {
+		fmt.Fprintf(&wide, "      key%d: red\n", i)
+	}
+	err = meta.Load(strings.NewReader(wide.String()))
+	require.ErrorIs(t, err, manifestschema.ErrTooComplex)
+	require.EqualError(t, err,
+		"plugin.yaml: line 3: document is too complex: mapping limit exceeded (at roles[0].default)")
 }

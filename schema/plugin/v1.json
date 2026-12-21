@@ -3,10 +3,7 @@
   "$id": "https://omniview.dev/schema/plugin/v1.json",
   "title": "Omniview plugin.yaml",
   "description": "The plugin manifest. Generated from the key table of config.PluginMeta. The loader also checks ids, paths and cross-field rules that this schema does not.",
-  "type": [
-    "object",
-    "null"
-  ],
+  "type": "object",
   "properties": {
     "id": {
       "type": [

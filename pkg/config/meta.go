@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"reflect"
+	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/hashicorp/go-plugin"
@@ -205,9 +207,6 @@ var manifestKeys = sync.OnceValue(func() *manifestschema.Table {
 const retiredThemeBranding = `plugin manifest key "theme" has been renamed to "accent"`
 
 func yamlStringList(node *yaml.Node) bool {
-	if node.Kind == yaml.AliasNode {
-		node = node.Alias
-	}
 	if node.Kind != yaml.SequenceNode {
 		return false
 	}
@@ -231,40 +230,75 @@ func copyYAMLMapping[T any](current *T) *T {
 // It is strict: a key that is not in the manifest's key table fails with its path
 // and line. Use Validate to check declarations against the plugin ID and capabilities.
 func (m *PluginMeta) UnmarshalYAML(node *yaml.Node) error {
-	// yaml.v3 skips null when decoding a typed field. Read the nodes so null
-	// cannot erase a malformed declaration, and YAML merges cannot hide one.
-	var fields struct {
-		Theme        yaml.Node `yaml:"theme"`
-		Checks       yaml.Node `yaml:"checks"`
-		Themes       yaml.Node `yaml:"themes"`
-		Roles        yaml.Node `yaml:"roles"`
-		Capabilities yaml.Node `yaml:"capabilities"`
-	}
-	if err := node.Decode(&fields); err != nil {
+	if err := checkManifest(node); err != nil {
 		return err
 	}
-	if fields.Theme.Kind != 0 {
+	return m.decodeManifest(node)
+}
+
+// Keep the same diagnostic for every path but let hosts distinguish a rejected
+// telemetry block with errors.Is, including failures before typed decoding.
+type telemetryYAMLError struct{ error }
+
+func (e telemetryYAMLError) Unwrap() []error { return []error{ErrInvalidTelemetry, e.error} }
+
+func checkManifest(node *yaml.Node) error {
+	key, err := manifestKeys().Check(node)
+	if err == nil {
+		return nil
+	}
+	if key == "theme" && errors.Is(err, manifestschema.ErrUnknownKey) {
 		return errors.New(retiredThemeBranding)
 	}
-	if err := manifestKeys().Check(node); err != nil {
-		return fmt.Errorf("plugin.yaml: %w", err)
+	err = fmt.Errorf("plugin.yaml: %w", err)
+	if key == "telemetry" {
+		return telemetryYAMLError{err}
 	}
-	if fields.Themes.Kind != 0 && fields.Themes.Kind != yaml.MappingNode {
-		return errors.New("themes must contain only a families list")
+	return err
+}
+
+// yaml.v3 skips null when decoding typed fields. Check declaration shapes
+// directly on the already checked nodes before filling in defaults.
+func checkDeclarationShapes(node *yaml.Node) error {
+	for i := 0; i < len(node.Content); i += 2 {
+		value := node.Content[i+1]
+		switch node.Content[i].Value {
+		case "themes":
+			if value.Kind != yaml.MappingNode {
+				return errors.New("themes must contain only a families list")
+			}
+		case "checks":
+			if value.Kind != yaml.MappingNode {
+				return errors.New("checks must contain only a packs list")
+			}
+		case "capabilities":
+			if !yamlStringList(value) {
+				return errors.New("capabilities must be a list of strings")
+			}
+		case "roles":
+			if err := checkRoles(value); err != nil {
+				return err
+			}
+		}
 	}
-	if fields.Checks.Kind != 0 && fields.Checks.Kind != yaml.MappingNode {
-		return errors.New("checks must contain only a packs list")
-	}
-	if fields.Capabilities.Kind != 0 && !yamlStringList(&fields.Capabilities) {
-		return errors.New("capabilities must be a list of strings")
-	}
-	if fields.Roles.Kind != 0 && fields.Roles.Kind != yaml.SequenceNode {
+	return nil
+}
+
+func checkRoles(value *yaml.Node) error {
+	if value.Kind != yaml.SequenceNode {
 		return errors.New("roles must be a list")
 	}
-	for _, role := range fields.Roles.Content {
-		if role.ShortTag() == "!!null" {
+	for _, role := range value.Content {
+		if role.Kind != yaml.MappingNode {
 			return errors.New("role must be a mapping")
 		}
+	}
+	return nil
+}
+
+func (m *PluginMeta) decodeManifest(node *yaml.Node) error {
+	if err := checkDeclarationShapes(node); err != nil {
+		return err
 	}
 	type plain PluginMeta
 	next := plain(*m)
@@ -281,6 +315,13 @@ func (m *PluginMeta) UnmarshalYAML(node *yaml.Node) error {
 	next.StateIsolation = copyYAMLMapping(m.StateIsolation)
 	next.Telemetry = copyYAMLMapping(m.Telemetry)
 	if err := node.Decode(&next); err != nil {
+		if mismatch, ok := errors.AsType[*yaml.TypeError](err); ok {
+			diagnostic := yamlDiagnostic(mismatch.Errors[0], "cannot unmarshal field")
+			if errors.Is(err, ErrInvalidTelemetry) {
+				return telemetryYAMLError{diagnostic}
+			}
+			return diagnostic
+		}
 		return err
 	}
 	*m = PluginMeta(next)
@@ -330,26 +371,45 @@ func (f *themeJSONField[T]) UnmarshalJSON(data []byte) error {
 	return strictJSON.Unmarshal(data, &f.value, strictJSON.RejectUnknownMembers(true))
 }
 
+// yaml.v3 diagnostics can quote values and unresolved alias names. Retain
+// only a numeric line when the parser supplied one.
+func yamlDiagnostic(message, reason string) error {
+	prefix := strings.TrimPrefix(message, "yaml: ")
+	if rest, ok := strings.CutPrefix(prefix, "line "); ok {
+		number, _, _ := strings.Cut(rest, ":")
+		if line, err := strconv.Atoi(number); err == nil {
+			return fmt.Errorf("plugin.yaml: line %d: %s (at $)", line, reason)
+		}
+	}
+	return fmt.Errorf("plugin.yaml: %s (at $)", reason)
+}
+
 // Load decodes one YAML manifest and validates its data declarations.
 // Capabilities, checks, themes, and roles must come from the same document.
 func (m *PluginMeta) Load(reader io.Reader) error {
 	decoder := yaml.NewDecoder(reader)
 	var document, extra yaml.Node
 	if err := decoder.Decode(&document); err != nil {
+		if errors.Is(err, io.EOF) {
+			return errors.New("plugin.yaml: line 1: plugin manifest must be a mapping (at $)")
+		}
+		return yamlDiagnostic(err.Error(), "invalid YAML")
+	}
+	// Do not dispatch through document.Decode: yaml.v3 skips UnmarshalYAML
+	// entirely for a mapping tagged !!null.
+	root := document.Content[0]
+	if err := checkManifest(root); err != nil {
 		return err
 	}
 	err := decoder.Decode(&extra)
 	switch {
 	case err == nil:
-		return errors.New("unexpected second YAML document")
+		return fmt.Errorf("plugin.yaml: line %d: unexpected second YAML document (at $)", extra.Line)
 	case !errors.Is(err, io.EOF):
-		return err
-	}
-	if len(document.Content) != 1 || document.Content[0].Kind != yaml.MappingNode {
-		return errors.New("plugin manifest must be a mapping")
+		return yamlDiagnostic(err.Error(), "invalid YAML")
 	}
 	next := *m
-	if err := document.Decode(&next); err != nil {
+	if err = next.decodeManifest(root); err != nil {
 		return err
 	}
 	if err = next.validateDataDeclarations(); err != nil {

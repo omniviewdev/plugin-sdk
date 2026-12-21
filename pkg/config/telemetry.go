@@ -129,9 +129,6 @@ type UIAttributeSpec struct {
 // decodeStrictYAML decodes a mapping with only the listed keys. A misspelled
 // key would otherwise drop a declaration, and the page would reject its names.
 func decodeStrictYAML[T any](node *yaml.Node, what string, out *T, fields ...string) error {
-	if node.Kind == yaml.AliasNode {
-		node = node.Alias
-	}
 	if node.Kind != yaml.MappingNode {
 		return fmt.Errorf("%s must be a mapping", what)
 	}
@@ -208,14 +205,8 @@ func (s *UIAttributeSpec) UnmarshalYAML(node *yaml.Node) error {
 		return err
 	}
 	// yaml.v3 truncates a float into an integer field: 0.5 would decode as 0.
-	if node.Kind == yaml.AliasNode {
-		node = node.Alias
-	}
 	for i := 0; i < len(node.Content); i += 2 {
 		value := node.Content[i+1]
-		if value.Kind == yaml.AliasNode {
-			value = value.Alias
-		}
 		if key := node.Content[i].Value; (key == "min" || key == "max") && value.ShortTag() != "!!int" {
 			return fmt.Errorf("telemetry.ui attribute %s must be an integer", key)
 		}
