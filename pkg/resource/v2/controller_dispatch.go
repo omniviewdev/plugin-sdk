@@ -2,6 +2,7 @@ package resourcev2
 
 import (
 	"context"
+	"slices"
 
 	"github.com/omniviewdev/plugin-sdk/internal/actionoutcome"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -256,6 +257,68 @@ func (c *Controller[T]) previewAction(
 		return sdkaction.Preview{}, err
 	}
 	return preview, nil
+}
+
+var _ ActionAccessor = (*Controller[struct{}])(nil)
+
+// ActionAccess asks the registration that serves the target of request about the
+// provider arm of the named actions: one call for all of them. It admits the target as
+// an action does, with the route's lease and catalog fence, and refuses an action the
+// registration does not declare for the target's scope with the arm. An answer for an
+// action the request did not name is INTERNAL and is not returned.
+func (c *Controller[T]) ActionAccess(ctx context.Context, request ActionAccessRequest) ([]ActionAccess, error) {
+	var (
+		answers []ActionAccess
+		err     error
+		r       *Registration[T]
+	)
+	func() {
+		defer c.guardContext(ctx, "action_access", &r, &err)
+		answers, err = c.actionAccess(ctx, request, &r)
+	}()
+	return answers, err
+}
+
+func (c *Controller[T]) actionAccess(
+	ctx context.Context, request ActionAccessRequest, r **Registration[T],
+) ([]ActionAccess, error) {
+	if err := ValidateActionAccessRequest(request); err != nil {
+		return nil, err
+	}
+	target := ActionRequest{Route: request.Route, Reference: request.Reference, TypeTarget: request.TypeTarget}
+	runCtx, client, done, err := c.lease(ctx, request.Route)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	registration, err := c.selectActionRegistration(runCtx, target)
+	*r = registration
+	if err != nil {
+		return nil, err
+	}
+	scope := target.Scope()
+	for _, id := range request.Actions {
+		if !slices.ContainsFunc(registration.Actions, func(d sdkaction.Descriptor) bool {
+			return d.ID == id && d.Scope == scope && d.Availability != nil && d.Availability.Provider != nil
+		}) {
+			return nil, NewError(errorCodeUnsupported, "Action does not declare provider access.")
+		}
+	}
+	if registration.ActionAccess == nil {
+		return nil, NewError(errorCodeUnsupported, "Action access handler is not registered.")
+	}
+	answers, err := registration.ActionAccess(runCtx, client, request)
+	if err != nil {
+		return nil, err
+	}
+	if err = c.fenceCatalog(runCtx, request.Route); err != nil {
+		return nil, err
+	}
+	answers = DropUnsolicitedActionAccess(request, answers)
+	if err = ValidateActionAccessAnswers(request, answers); err != nil {
+		return nil, NewError("INTERNAL", "Action access returned an invalid answer.")
+	}
+	return answers, nil
 }
 
 // StreamAction dispatches a streaming action, the twin of Action: the same

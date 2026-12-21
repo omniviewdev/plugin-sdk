@@ -487,6 +487,42 @@ On the wire a dry run is `ActionInput.dry_run` (field 8) on the finite lane, and
 
 Call `client.PreviewActionPrepared(ctx, request, typ)` after discovery, as for `ActionPrepared`: it sends one RPC. `client.PreviewAction` does cold admission first. Both answer `UNSUPPORTED`, with nothing sent, when the plugin does not state `FeatureActionPreview` or the action's descriptor declares no preview.
 
+### Provider access
+
+An action can ask the plugin whether the person's own credential allows it, so that a host can say why it is not offered. This is advisory availability for the UI. It never authorises: your `Action` handler must still enforce the credential when it runs, and an `allowed` answer never skips a confirmation. Declare the arm on the descriptor and answer it with `ActionAccess`:
+
+```go
+resourcev2.Registration[Client]{
+	Type: "widgets/Widget",
+	Actions: []action.Descriptor{{
+		ID: "drop", Scope: action.ScopeInstance, Effect: action.EffectWrite,
+		Availability: &action.Availability{
+			Reason:   "Your role cannot drop widgets.",
+			Provider: &action.ProviderAccess{Operations: []string{"widgets:Drop"}},
+		},
+	}},
+	Action: func(ctx context.Context, c *Client, in resourcev2.ActionRequest) (resourcev2.Value, error) {
+		// The write.
+	},
+	ActionAccess: func(ctx context.Context, c *Client, in resourcev2.ActionAccessRequest) ([]resourcev2.ActionAccess, error) {
+		// One call for every action named in in.Actions, all of one target.
+		return []resourcev2.ActionAccess{{Action: "drop", State: resourcev2.AccessAllowed}}, nil
+	},
+}
+```
+
+`Operations` are 1 to 8 opaque names of what the action will do, each 1 to 128 bytes, in the provider's own words (a plugin-side permission, an API verb). The arm needs a `Reason` (1 to 200 bytes), which a host shows when it will not show the provider's own text for a denial, and an instance, type or connection action. A plugin action has no arm, and the arm cannot be combined with a `ConnectionOwner`: an access request carries no delegation. Conditions over the displayed record (`When`) stay optional beside it, and need an instance action.
+
+An answer is `allowed`, `denied` or `unknown`. A denial needs a `Reason` of at most 200 bytes. `unknown` says the provider cannot tell: a host runs the action anyway, and the provider's own check at write time decides. An action the request names and the answers omit is `unknown` too. An answer can only narrow what a host offers.
+
+How the SDK holds the arm:
+
+- The SDK applies a finite timeout of five seconds to an access call, as it does to its other short reads, in the client (before negotiation) and again in the server. A caller's shorter deadline wins. A handler that waits on the network must honour its context.
+- The SDK server admits the target against the pinned catalog as a run of the action would (provider, dimensions, the type's action capability) before it calls the provider, so a provider never sees a target its catalog does not hold. The decoders hold exact member names and refuse explicit nulls, and an `actionAccess` request may set only its version, operation, route and body.
+- The plugin states `FeatureActionAccess` (`actionAccess`) only to a host that announced it, and the SDK client asks only a plugin that states it. The wire is the `actionAccess` ancillary operation: the route, and one JSON document of at most 16 KiB each way in `access_json` and in the response `json`. Both are strict: no unknown member, no duplicate key.
+- A request names 1 to 32 distinct action IDs of one target. The SDK server refuses the whole request, before it calls the provider, when an ID is not in the provider's catalog for that target, is of another scope, or declares no `Provider`. The server calls only `ActionAccess`, never `Action`. Answers for actions the request did not name are dropped before the rest are checked, so a valid denial beside them survives. A bad answer (a denial with no reason, an unknown state, an answer twice) is `INTERNAL` and is not returned.
+- A registration that declares the arm needs `ActionAccess`, and one that has `ActionAccess` and declares no arm is refused: `NewController` returns `INVALID_REQUEST`. A registration that `ResolveRegistration` produces needs `Config.DynamicActionAccess`, which states the trait before any type is resolved; one that declares the arm or has a handler without the flag is refused. A direct provider implements `resourcev2.ActionAccessor`, and one that lists `actionAccess` among its own traits without it has the trait withdrawn.
+
 ### Read actions that follow changes
 
 A host can keep a page's view of a read action current without polling, if the action says what its answer depends on. Declare it on the descriptor. The host runs the action again when that changes, and never on a timer:

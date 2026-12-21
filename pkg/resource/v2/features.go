@@ -87,6 +87,15 @@ const (
 	// for an action whose descriptor declares preview dryRun: the trait says the plugin can
 	// answer a dry run, and the descriptor says which actions it answers for.
 	FeatureActionPreview Feature = "actionPreview"
+	// FeatureActionAccess is stated by a plugin whose SDK answers the provider arm of
+	// availability: whether the person's own credential allows an action. A host that
+	// reads the answers announces it with every call, and a plugin states it only to a
+	// host that announced it, so a host that predates it is never told. A host asks, with
+	// the actionAccess ancillary operation, only a plugin that states it, and only about
+	// actions whose descriptor declares Availability.Provider. A plugin that declares the
+	// arm and does not implement ActionAccessor fails registration, and the trait is
+	// withdrawn from one that lists it without implementing the interface.
+	FeatureActionAccess Feature = "actionAccess"
 	// FeatureLinkKeys is announced by a host that reads key declarations:
 	// ResourceType.Keys, Catalog.KeyKinds, Catalog.ConnectionKeys and
 	// HistoryPolicy.RecordListings. A plugin sends them only on calls that announce
@@ -161,6 +170,7 @@ func ValidateFeatures(f FeatureSet) error {
 			FeaturePreparedActions,
 			FeatureActionReceipts,
 			FeatureActionPreview,
+			FeatureActionAccess,
 			FeatureLinkKeys,
 			FeatureConnectionKeys,
 			FeatureConnectionMetadata:
@@ -195,6 +205,9 @@ func DetectFeatures(ctx context.Context, p Provider) (FeatureSet, error) {
 		}
 		if _, installed := p.(ActionPreviewer); !installed {
 			f = withoutTrait(f, FeatureActionPreview)
+		}
+		if _, installed := p.(ActionAccessor); !installed {
+			f = withoutTrait(f, FeatureActionAccess)
 		}
 		return f, nil
 	}
@@ -243,6 +256,9 @@ func DetectFeatures(ctx context.Context, p Provider) (FeatureSet, error) {
 	}
 	if _, ok := p.(ConnectionMetadataProvider); ok {
 		f.Traits = append(f.Traits, FeatureConnectionMetadata)
+	}
+	if _, ok := p.(ActionAccessor); ok {
+		f.Traits = append(f.Traits, FeatureActionAccess)
 	}
 	return f, nil
 }

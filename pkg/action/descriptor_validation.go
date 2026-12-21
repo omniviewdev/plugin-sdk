@@ -19,6 +19,8 @@ const (
 	maxConfirmationLabelBytes   = 40
 	maxAvailabilityReasonBytes  = 200
 	maxAvailabilityConditions   = 8
+	maxProviderOperations       = 8
+	maxProviderOperationBytes   = 128
 	maxConditionFieldKeys       = 8
 	maxConditionKeyBytes        = 128
 	maxFollowTypeBytes          = 256
@@ -124,6 +126,11 @@ func inspectDescriptor(d *Descriptor) (actionFootprint, error) {
 	if d.ConnectionOwner != "" && d.Scope != ScopeConnection {
 		return actionFootprint{}, errors.New("action connection owner requires connection scope")
 	}
+	// An access request carries no delegation token, so the plugin could only answer for the
+	// credential of the route, not the owner's. Combining them waits for a decision.
+	if d.ConnectionOwner != "" && d.Availability != nil && d.Availability.Provider != nil {
+		return actionFootprint{}, errors.New("action provider availability cannot be combined with a connection owner")
+	}
 	if d.ProgressSchema != nil && !d.Streaming {
 		return actionFootprint{}, errors.New("action progress schema requires streaming")
 	}
@@ -219,10 +226,7 @@ func inspectDescriptorMetadata(d *Descriptor, size *actionFootprint) error {
 		return errors.New("destructive action requires confirmation title, message and label")
 	}
 	if d.Availability != nil {
-		if d.Scope != ScopeInstance {
-			return errors.New("action availability requires instance scope")
-		}
-		availability, err := inspectAvailability(d.Availability)
+		availability, err := inspectAvailability(d.Availability, d.Scope)
 		if err != nil {
 			return err
 		}
@@ -420,22 +424,52 @@ func inspectConfirmation(c *Confirmation, scope Scope) (actionFootprint, error) 
 	return size, nil
 }
 
-func inspectAvailability(a *Availability) (actionFootprint, error) {
+func inspectAvailability(a *Availability, scope Scope) (actionFootprint, error) {
 	if len(a.Representation) > maxDescriptorBytes {
 		return actionFootprint{}, limitError("action availability byte limit")
-	}
-	if a.Representation == "" || !utf8.ValidString(a.Representation) {
-		return actionFootprint{}, errors.New("invalid action availability representation")
 	}
 	if !validActionText(a.Reason, 1, maxAvailabilityReasonBytes) {
 		return actionFootprint{}, errors.New("invalid action availability reason")
 	}
+	size := actionContainer()
+	size.member("reason", actionText(a.Reason))
+	if a.Provider != nil {
+		provider, err := inspectProviderArm(a, scope)
+		if err != nil {
+			return actionFootprint{}, err
+		}
+		size.member("provider", provider)
+		if len(a.When) == 0 {
+			return size, nil
+		}
+	}
+	return inspectConditions(a, scope, size)
+}
+
+// inspectProviderArm admits the provider arm of an availability: an instance, type or connection action, and no
+// representation without conditions to name it for.
+func inspectProviderArm(a *Availability, scope Scope) (actionFootprint, error) {
+	if scope != ScopeInstance && scope != ScopeType && scope != ScopeConnection {
+		return actionFootprint{}, errors.New("action provider availability requires instance, type or connection scope")
+	}
+	if len(a.When) == 0 && a.Representation != "" {
+		return actionFootprint{}, errors.New("action availability representation requires conditions")
+	}
+	return inspectProviderAccess(a.Provider)
+}
+
+// inspectConditions admits the conditions of an availability over the displayed record, and adds them to size.
+func inspectConditions(a *Availability, scope Scope, size actionFootprint) (actionFootprint, error) {
+	if a.Representation == "" || !utf8.ValidString(a.Representation) {
+		return actionFootprint{}, errors.New("invalid action availability representation")
+	}
 	if len(a.When) == 0 || len(a.When) > maxAvailabilityConditions {
 		return actionFootprint{}, errors.New("action availability conditions out of range")
 	}
-	size := actionContainer()
+	if scope != ScopeInstance {
+		return actionFootprint{}, errors.New("action availability requires instance scope")
+	}
 	size.member("representation", actionText(a.Representation))
-	size.member("reason", actionText(a.Reason))
 	when := actionContainer()
 	for i := range a.When {
 		condition, err := inspectCondition(&a.When[i])
@@ -448,6 +482,22 @@ func inspectAvailability(a *Availability) (actionFootprint, error) {
 		}
 	}
 	size.member("when", when)
+	return size, nil
+}
+
+func inspectProviderAccess(p *ProviderAccess) (actionFootprint, error) {
+	if len(p.Operations) == 0 || len(p.Operations) > maxProviderOperations {
+		return actionFootprint{}, errors.New("action provider availability requires one to eight operations")
+	}
+	operations := actionContainer()
+	for _, operation := range p.Operations {
+		if !validActionText(operation, 1, maxProviderOperationBytes) {
+			return actionFootprint{}, errors.New("invalid action provider availability operation")
+		}
+		operations.element(actionText(operation))
+	}
+	size := actionContainer()
+	size.member("operations", operations)
 	return size, nil
 }
 

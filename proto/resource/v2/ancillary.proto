@@ -6,7 +6,8 @@ import "proto/resource/v2/domain.proto";
 // JSON fields contain only bounded shared connection data or presentation documents.
 // Operation names determine payloads: health uses get/value; events uses get/
 // limit. resolveRelationships uses relationship_resolution, not legacy get.
-// schemaDocument uses route/document_ref; resolveSchema uses schema_request.
+// schemaDocument uses route/document_ref; resolveSchema uses schema_request;
+// actionAccess uses route/access_json.
 // relationships/scopeValues/definition use route/type; groups uses route; actions
 // uses route/type: a type with its route lists the actions of that type, an empty
 // type with a route those of the connection, and no route with an empty type those
@@ -44,6 +45,10 @@ message AncillaryRequest {
   SchemaDocumentReference document_ref = 10;
   RelationshipResolutionInput relationship_resolution = 11;
   SchemaRequest schema_request = 12;
+  // access_json is the body of an actionAccess request: one nonempty JSON document of at
+  // most 16 KiB, the reference or type target and the action IDs. The route travels in
+  // route. The answers return as a JSON array in AncillaryResponse.json.
+  bytes access_json = 13;
 }
 
 message AncillaryResponse {

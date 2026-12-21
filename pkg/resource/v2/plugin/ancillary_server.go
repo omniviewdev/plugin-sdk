@@ -24,6 +24,7 @@ const (
 	ancillaryEvents               = "events"
 	ancillarySchemaDocument       = "schemaDocument"
 	ancillaryWatchScopeValues     = "watchScopeValues"
+	ancillaryActionAccess         = "actionAccess"
 )
 
 type ancillaryServer struct {
@@ -120,7 +121,12 @@ func (s *ancillaryServer) call(
 			return nil, err
 		}
 	}
+	if len(r.GetAccessJson()) != 0 && r.GetOperation() != ancillaryActionAccess {
+		return nil, invalid("unexpected action access body")
+	}
 	switch r.Operation {
+	case ancillaryActionAccess:
+		return s.actionAccessCall(ctx, r, route)
 	case getConnectionMetadataOperation, refreshConnectionMetadataOperation:
 		return s.connectionMetadataCall(ctx, r)
 	case nativeConnectionsOperation,

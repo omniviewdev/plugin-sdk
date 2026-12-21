@@ -64,7 +64,8 @@ func ancillaryRoutes(r *resourcepb.AncillaryRequest) []*resourcepb.AccessRoute {
 			return nil
 		}
 		return []*resourcepb.AccessRoute{r.Route}
-	case ancillaryScopeValues,
+	case ancillaryActionAccess,
+		ancillaryScopeValues,
 		ancillarySchemaDocument,
 		ancillaryGroups,
 		ancillaryDefinition,

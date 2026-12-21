@@ -97,14 +97,32 @@ type Presentation struct {
 	Agent   *bool `json:"agent,omitempty"`
 }
 
-// Availability is a hint about the displayed instance, not an access check.
+// Availability is advisory availability for the UI. It never authorises: the conditions
+// are a hint about the displayed instance, and the Provider arm asks the plugin about the
+// person's own credential only so that a host can say why an action is not offered. The
+// provider's own check at run time still decides, and an "allowed" answer never skips a
+// confirmation. It holds conditions over the displayed record, a provider arm, or both.
 type Availability struct {
 	// Representation names the body format. Other representations are not evaluated.
-	Representation string `json:"representation"`
-	// When holds 1 to 8 conditions; all must hold.
-	When []Condition `json:"when"`
-	// Reason is shown when a condition does not hold (1 to 200 bytes).
+	// It is required with When and absent without it.
+	Representation string `json:"representation,omitempty"`
+	// When holds 1 to 8 conditions; all must hold. It is empty only when Provider is
+	// declared, and conditions need an instance action.
+	When []Condition `json:"when,omitempty"`
+	// Reason is shown when a condition does not hold, and when a host will not show the
+	// provider's own text for a denial (1 to 200 bytes).
 	Reason string `json:"reason"`
+	// Provider declares that the plugin is asked whether the person's credential
+	// allows the action. It is advisory: it narrows what a host offers, never widens it, and never authorises.
+	// It cannot be combined with a ConnectionOwner, because an access request carries no delegation.
+	Provider *ProviderAccess `json:"provider,omitempty"`
+}
+
+// ProviderAccess declares the provider arm of availability.
+type ProviderAccess struct {
+	// Operations are 1 to 8 opaque names of what the action will do, in the provider's
+	// own vocabulary (a plugin-side IAM action, an API verb), each 1 to 128 bytes.
+	Operations []string `json:"operations"`
 }
 
 // Condition tests one field in the displayed record body.
@@ -253,6 +271,11 @@ func (d Descriptor) Clone() Descriptor {
 			c := &a.When[i]
 			c.Field = slices.Clone(c.Field)
 			c.Value = cloneDescriptorMember(c.Value)
+		}
+		if a.Provider != nil {
+			p := *a.Provider
+			p.Operations = slices.Clone(p.Operations)
+			a.Provider = &p
 		}
 		d.Availability = &a
 	}

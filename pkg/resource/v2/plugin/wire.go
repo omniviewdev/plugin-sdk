@@ -496,6 +496,14 @@ func (s *wireMessage) validateBytes(f protoreflect.FieldDescriptor, v []byte) er
 			return actionDescriptorJSONError(err, "invalid expected action descriptor")
 		}
 	}
+	if f.FullName() == "omniview.resource.v2.AncillaryRequest.access_json" {
+		if len(v) == 0 {
+			return invalid("empty action access request")
+		}
+		if len(v) > resourcev2.MaxActionAccessBytes {
+			return limited("action access request exceeds limit")
+		}
+	}
 	if f.FullName() == "omniview.resource.v2.Response.preview_json" {
 		if _, err := decodePreview(v); err != nil {
 			return err

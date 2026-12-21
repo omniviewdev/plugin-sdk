@@ -87,8 +87,12 @@ type AncillaryRequest struct {
 	DocumentRef            *SchemaDocumentReference     `protobuf:"bytes,10,opt,name=document_ref,json=documentRef,proto3" json:"document_ref,omitempty"`
 	RelationshipResolution *RelationshipResolutionInput `protobuf:"bytes,11,opt,name=relationship_resolution,json=relationshipResolution,proto3" json:"relationship_resolution,omitempty"`
 	SchemaRequest          *SchemaRequest               `protobuf:"bytes,12,opt,name=schema_request,json=schemaRequest,proto3" json:"schema_request,omitempty"`
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	// access_json is the body of an actionAccess request: one nonempty JSON document of at
+	// most 16 KiB, the reference or type target and the action IDs. The route travels in
+	// route. The answers return as a JSON array in AncillaryResponse.json.
+	AccessJson    []byte `protobuf:"bytes,13,opt,name=access_json,json=accessJson,proto3" json:"access_json,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AncillaryRequest) Reset() {
@@ -201,6 +205,13 @@ func (x *AncillaryRequest) GetRelationshipResolution() *RelationshipResolutionIn
 func (x *AncillaryRequest) GetSchemaRequest() *SchemaRequest {
 	if x != nil {
 		return x.SchemaRequest
+	}
+	return nil
+}
+
+func (x *AncillaryRequest) GetAccessJson() []byte {
+	if x != nil {
+		return x.AccessJson
 	}
 	return nil
 }
@@ -1699,7 +1710,7 @@ const file_proto_resource_v2_ancillary_proto_rawDesc = "" +
 	"!proto/resource/v2/ancillary.proto\x12\x14omniview.resource.v2\x1a\x1eproto/resource/v2/domain.proto\"\x91\x01\n" +
 	"\x1bRelationshipResolutionInput\x126\n" +
 	"\x06source\x18\x01 \x01(\v2\x1e.omniview.resource.v2.GetInputR\x06source\x12:\n" +
-	"\atargets\x18\x02 \x03(\v2 .omniview.resource.v2.ReadTargetR\atargets\"\xd5\x04\n" +
+	"\atargets\x18\x02 \x03(\v2 .omniview.resource.v2.ReadTargetR\atargets\"\xf6\x04\n" +
 	"\x10AncillaryRequest\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12\x1c\n" +
 	"\toperation\x18\x02 \x01(\tR\toperation\x127\n" +
@@ -1713,7 +1724,9 @@ const file_proto_resource_v2_ancillary_proto_rawDesc = "" +
 	"\fdocument_ref\x18\n" +
 	" \x01(\v2-.omniview.resource.v2.SchemaDocumentReferenceR\vdocumentRef\x12j\n" +
 	"\x17relationship_resolution\x18\v \x01(\v21.omniview.resource.v2.RelationshipResolutionInputR\x16relationshipResolution\x12J\n" +
-	"\x0eschema_request\x18\f \x01(\v2#.omniview.resource.v2.SchemaRequestR\rschemaRequest\"\x97\x04\n" +
+	"\x0eschema_request\x18\f \x01(\v2#.omniview.resource.v2.SchemaRequestR\rschemaRequest\x12\x1f\n" +
+	"\vaccess_json\x18\r \x01(\fR\n" +
+	"accessJson\"\x97\x04\n" +
 	"\x11AncillaryResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12\x14\n" +
 	"\x04json\x18\x02 \x01(\fH\x00R\x04json\x12U\n" +
