@@ -3,6 +3,8 @@ package plugin
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"unicode/utf8"
 
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
@@ -123,6 +125,18 @@ func decodeResource(data mem.BufferSlice, p proto.Message, e *envelope, wrapped 
 // receiver gets the classification and no sentence.
 const MaxErrorMessageBytes = 2048
 
+// The bounds of the field map of a classified error (ResourceOperationError.Fields).
+// A map over any bound, or with a key that is not a JSON Pointer, is not carried: the
+// receiver gets the classification and the sentence and no map.
+const (
+	// MaxErrorFields is the most entries a field map carries.
+	MaxErrorFields = 32
+	// MaxErrorFieldKeyBytes is the longest key: a JSON Pointer (RFC 6901) of 1 byte or more.
+	MaxErrorFieldKeyBytes = 256
+	// MaxErrorFieldValueBytes is the longest value: a public sentence of 1 byte or more.
+	MaxErrorFieldValueBytes = 200
+)
+
 // errorMessageLocale marks the LocalizedMessage detail that carries a provider's
 // sentence. The detail rides in the gRPC status beside the ErrorInfo that carries
 // the classification; it is not a field of any resource message, so the strict
@@ -144,6 +158,76 @@ func carriedMessage(typed *resourcev2.ResourceOperationError) string {
 		return ""
 	}
 	return boundedMessage(typed.Message)
+}
+
+// carriedFields returns the field map of a provider's classified error as it may
+// cross the transport: the map itself when the class is reviewed and the map is within
+// every bound, and nil otherwise. A map that breaks a bound is dropped whole, never cut.
+func carriedFields(typed *resourcev2.ResourceOperationError) map[string]string {
+	if typed == nil || !resourcev2.IsErrorCode(typed.Code) {
+		return nil
+	}
+	return boundedFields(typed.Fields)
+}
+
+// boundedFields returns fields when every entry is within the bounds and no more
+// than MaxErrorFields are present, and nil otherwise. An empty map is no map.
+func boundedFields(fields map[string]string) map[string]string {
+	if len(fields) == 0 || len(fields) > MaxErrorFields {
+		return nil
+	}
+	for key, value := range fields {
+		if !validFieldKey(key) || !validFieldValue(value) {
+			return nil
+		}
+	}
+	return fields
+}
+
+func validFieldValue(value string) bool {
+	return value != "" && len(value) <= MaxErrorFieldValueBytes && utf8.ValidString(value)
+}
+
+// validFieldKey admits a JSON Pointer (RFC 6901) of 1 to MaxErrorFieldKeyBytes bytes:
+// slash-led, with ~ only as ~0 or ~1.
+func validFieldKey(key string) bool {
+	if key == "" || len(key) > MaxErrorFieldKeyBytes || key[0] != '/' || !utf8.ValidString(key) {
+		return false
+	}
+	for i := range len(key) {
+		if key[i] == '~' && (i+1 == len(key) || key[i+1] != '0' && key[i+1] != '1') {
+			return false
+		}
+	}
+	return true
+}
+
+// fieldViolations is a field map as the wire carries it, sorted by key.
+func fieldViolations(fields map[string]string) *errdetails.BadRequest {
+	keys := slices.Sorted(maps.Keys(fields))
+	violations := make([]*errdetails.BadRequest_FieldViolation, 0, len(keys))
+	for _, key := range keys {
+		violations = append(violations, &errdetails.BadRequest_FieldViolation{Field: key, Description: fields[key]})
+	}
+	return &errdetails.BadRequest{FieldViolations: violations}
+}
+
+// decodedFields reads a field map from the BadRequest detail of a status. A map over
+// any bound, a duplicate key or a key that is not a JSON Pointer is dropped whole.
+func decodedFields(detail *errdetails.BadRequest) map[string]string {
+	violations := detail.GetFieldViolations()
+	if len(violations) == 0 || len(violations) > MaxErrorFields {
+		return nil
+	}
+	fields := make(map[string]string, len(violations))
+	for _, violation := range violations {
+		key := violation.GetField()
+		if _, duplicate := fields[key]; duplicate {
+			return nil
+		}
+		fields[key] = violation.GetDescription()
+	}
+	return boundedFields(fields)
 }
 
 // boundedMessage returns message when it may cross the transport, and "" otherwise.
@@ -175,6 +259,7 @@ type wireFailure struct {
 	bare     error
 	code     string
 	sentence string
+	fields   map[string]string
 }
 
 // classifyWire decides what of err crosses the transport: its class and, when
@@ -200,6 +285,7 @@ func classifyWire(ctx context.Context, operation string, err error, carrySentenc
 	failure := wireFailure{code: resourcev2.ErrorCode(err)}
 	if carrySentence {
 		failure.sentence = carriedMessage(typed)
+		failure.fields = carriedFields(typed)
 	}
 	return failure
 }
@@ -247,6 +333,9 @@ func wireStatus(ctx context.Context, operation string, err error, carrySentence 
 	if failure.sentence != "" {
 		details = append(details, &errdetails.LocalizedMessage{Locale: errorMessageLocale, Message: failure.sentence})
 	}
+	if failure.fields != nil {
+		details = append(details, fieldViolations(failure.fields))
+	}
 	s := status.New(grpcCode, "resource operation failed")
 	detailed, e := s.WithDetails(details...)
 	if e != nil {
@@ -292,7 +381,8 @@ func domainError(err error) error {
 		return status.Error(codes.Unknown, "resource transport failed")
 	}
 	var info *errdetails.ErrorInfo
-	message, sawMessage := "", false
+	var fields map[string]string
+	message, sawMessage, sawFields := "", false, false
 	for _, d := range st.Details() {
 		switch detail := d.(type) {
 		case *errdetails.ErrorInfo:
@@ -306,13 +396,22 @@ func domainError(err error) error {
 				sawMessage = true
 				message = boundedMessage(detail.GetMessage())
 			}
+		case *errdetails.BadRequest:
+			if !sawFields {
+				// The first map decides, even when it is dropped: a later one never
+				// takes its place.
+				sawFields = true
+				fields = decodedFields(detail)
+			}
 		}
 	}
 	if info != nil {
 		if !resourcev2.IsErrorCode(info.Reason) {
 			return status.Error(codes.Internal, "invalid resource error classification")
 		}
-		var result error = &resourcev2.ResourceOperationError{Err: err, Code: info.Reason, Message: message}
+		var result error = &resourcev2.ResourceOperationError{
+			Err: err, Code: info.GetReason(), Message: message, Fields: fields,
+		}
 		if info.Metadata[actionOutcomeMetadata] == actionOutcomeUnknown {
 			result = actionoutcome.MarkUnknown(result)
 		}

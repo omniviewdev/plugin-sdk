@@ -37,7 +37,9 @@ func ResourceRPCError(err error) error { return rpcError(err) }
 // ResourceDomainError restores a classified resource error from a gRPC status. When
 // the status carries the provider's sentence (a bounded English LocalizedMessage
 // beside the classification) it is the error's Message; otherwise Message is empty.
-// Title and Suggestions are never restored. The error keeps the status in Err.
+// A bounded field map (one BadRequest detail) is its Fields; a map that breaks a bound
+// is dropped whole. Title and Suggestions are never restored. The error keeps the
+// status in Err.
 func ResourceDomainError(err error) error { return domainError(err) }
 
 func strictRoot(d protoreflect.MessageDescriptor) bool {
