@@ -112,6 +112,14 @@ func (c *Client) ServeHostConnections(ctx context.Context, service hostconnectio
 	if c == nil || c.client == nil || c.broker == nil || service == nil {
 		return nil, errors.New("host connections broker is unavailable")
 	}
+	return c.serveCallback(ctx, func(server *grpc.Server) {
+		hostconnections.RegisterServer(server, service)
+	}, c.BindHostServices, hostconnections.Version, rp.ServerOptions()...)
+}
+
+func (c *Client) serveCallback(ctx context.Context, register func(*grpc.Server),
+	bind func(context.Context, uint32, uint32) (uint32, error), expected uint32, opts ...grpc.ServerOption,
+) (stop func(), err error) {
 	var mutex sync.Mutex
 	var once sync.Once
 	var server *grpc.Server
@@ -133,8 +141,8 @@ func (c *Client) ServeHostConnections(ctx context.Context, service hostconnectio
 	go func() {
 		defer close(done)
 		c.broker.AcceptAndServe(brokerID, func(options []grpc.ServerOption) *grpc.Server {
-			current := grpc.NewServer(append(options, rp.ServerOptions()...)...)
-			hostconnections.RegisterServer(current, service)
+			current := grpc.NewServer(append(options, opts...)...)
+			register(current)
 			mutex.Lock()
 			server = current
 			alreadyStopped := stopped
@@ -150,19 +158,19 @@ func (c *Client) ServeHostConnections(ctx context.Context, service hostconnectio
 	case <-ready:
 	case <-done:
 		stop()
-		return nil, errors.New("host connections server could not start")
+		return nil, errors.New("host callback server could not start")
 	case <-ctx.Done():
 		stop()
 		return nil, ctx.Err()
 	}
-	version, err := c.BindHostServices(ctx, brokerID, hostconnections.Version)
+	version, err := bind(ctx, brokerID, expected)
 	if err != nil {
 		stop()
 		return nil, err
 	}
-	if version != hostconnections.Version {
+	if version != expected {
 		stop()
-		return nil, errors.New("unsupported host connections version")
+		return nil, errors.New("unsupported host callback version")
 	}
 	return stop, nil
 }
