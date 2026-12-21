@@ -248,16 +248,28 @@ func TestNewResponseWordsDoNotInventFactsOrDiscardAnAnswer(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, info.Available)
 	require.Empty(t, info.Reason)
-	history := filled[HistoryResult]().proto()
-	history.Versions[0].EndReason = future
-	versions, err := historyResultFrom(history)
+}
+
+func TestUnknownEndReasonDoesNotMakeAnEndedVersionCurrent(t *testing.T) {
+	ended, err := versionFrom(&pb.Version{To: timestamppb.New(time.Unix(123, 0)), EndReason: "future"})
 	require.NoError(t, err)
-	require.NotZero(t, versions.Versions[0].To)
-	require.Empty(t, versions.Versions[0].EndReason)
-	explanation, err := explanationFrom(&pb.ExplainResponse{Page: Page{}.proto(), Reason: future})
+	require.NotZero(t, ended.To)
+	require.Equal(t, EndUnknown, ended.EndReason)
+	current, err := versionFrom(&pb.Version{})
+	require.NoError(t, err)
+	require.Empty(t, current.EndReason)
+}
+
+func TestUnknownExplanationDoesNotImplyARelationship(t *testing.T) {
+	response := &pb.ExplainResponse{Page: Page{}.proto(), Reason: "future"}
+	explanation, err := explanationFrom(response)
 	require.NoError(t, err)
 	require.False(t, explanation.Related)
-	require.Empty(t, explanation.Reason)
+	require.Equal(t, ExplainNotRecorded, explanation.Reason)
+	response.Related = true
+	related, err := explanationFrom(response)
+	require.NoError(t, err)
+	require.Empty(t, related.Reason)
 }
 
 func TestNewChangeKindsAreStillChanges(t *testing.T) {
@@ -325,7 +337,7 @@ func TestInstantsMustSurviveConversionToHistoryMicroseconds(t *testing.T) {
 func TestOpaqueTokenTransportLimitsAllowLargerHostEncodings(t *testing.T) {
 	single := strings.Repeat("c", 8192)
 	double := strings.Repeat("c", 16384)
-	history := HistoryRequest{Target: Target{Handle: Handle(strings.Repeat("h", 8192))}, Cursor: single}
+	history := HistoryRequest{Target: Target{Handle: Handle(strings.Repeat("h", 10960))}, Cursor: single}
 	find := FindRequest{Target: Target{Connection: "prod"}, Type: "widgets", Cursor: single}
 	require.NoError(t, find.validate())
 	find.Cursor += "x"
@@ -334,6 +346,8 @@ func TestOpaqueTokenTransportLimitsAllowLargerHostEncodings(t *testing.T) {
 	history.Cursor += "x"
 	require.Error(t, history.validate())
 	history.Cursor = ""
+	history.Target.Handle = Handle(strings.Repeat("h", 16384))
+	require.NoError(t, history.validate())
 	history.Target.Handle += "x"
 	require.Error(t, history.validate())
 	require.NoError(t, (WatchRequest{Cursor: double}).validate())

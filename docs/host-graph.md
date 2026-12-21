@@ -42,7 +42,7 @@ An empty answer can mean that nothing is there, or that nobody was looking. Ever
 - `Truncation` says whether a bound cut the answer. A truncated answer is the first part of the complete one.
 - First-hop and population counts can be `notCounted` when the host cannot prove access to every member. Check `Counts.Reason` or `CountRow.Reason` before using a count. A missing count is not zero. A returned `Count` is exact unless `AtLeast` is set.
 - Follow `Page.Next` until it is empty. A short or empty page can still have a cursor. Keep the request unchanged, including its instants and filters. Only `History` lets you change page size. Resume a watch with the same root or populations.
-- A newer host can send an unfamiliar state, direction, origin, cause or reason. The SDK leaves that word empty rather than guessing. An unknown count reason becomes `notCounted`. Read again for a change of unknown kind or a reset of any cause.
+- A newer host can send an unfamiliar state, direction, origin, cause or reason. The SDK leaves that word empty unless empty would mislead. An unknown reason becomes `notCounted` for a missing count, `notRecorded` when no relationship was shown, or `unknown` for a version that ended. Read again for a change of unknown kind or a reset of any cause.
 
 The zero Go time means an omitted bound. A supplied instant must be positive in microseconds since the Unix epoch. When you set both ends of a window, `To` must be after `From` at that precision.
 

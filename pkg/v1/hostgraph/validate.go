@@ -550,7 +550,7 @@ func (k ChangeKind) valid() bool {
 
 func (r EndReason) valid() bool {
 	switch r {
-	case EndChanged, EndRemoved, EndRecreated, EndAbsent:
+	case EndChanged, EndRemoved, EndRecreated, EndAbsent, EndUnknown:
 		return true
 	}
 	return false

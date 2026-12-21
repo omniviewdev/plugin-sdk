@@ -68,9 +68,10 @@
 //   - First-hop and population counts may be [CountNotCounted] when the host cannot certify access to every member.
 //     Check [Counts.Reason] or [CountRow.Reason] before using the count. "notCounted" is not zero.
 //
-// A host may add new words to its answers. The SDK returns the empty string for an unknown word, except that an
-// unknown reason for a missing count reads as [CountNotCounted]. Do not infer state, direction or origin from an
-// empty word. A change of unknown kind still calls for a fresh read, and a [Reset] always means read again.
+// A host may add new words to its answers. The SDK leaves unknown words empty except where empty would mislead:
+// a missing count gets [CountNotCounted], an unproven relationship [ExplainNotRecorded] and an ended version
+// [EndUnknown]. Do not infer state, direction or origin from an empty word. A change of unknown kind still calls
+// for a fresh read, and a [Reset] always means read again.
 //
 // # Paging and instants
 //
@@ -172,7 +173,7 @@ const (
 	// MaxWatchCursorBytes is the transport limit for a Changes or Watch cursor.
 	MaxWatchCursorBytes = 16 << 10
 	// MaxHandleBytes is the transport limit for a resource handle.
-	MaxHandleBytes = 8 << 10
+	MaxHandleBytes = 16 << 10
 	// MaxLabelValueBytes is the longest label value. A value contains no ASCII control characters.
 	MaxLabelValueBytes = MaxText
 	// MaxIdentifierBytes is the longest identifier a find names.

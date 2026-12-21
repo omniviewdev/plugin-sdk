@@ -113,6 +113,8 @@ const (
 	EndRecreated EndReason = "recreated"
 	// EndAbsent means an exhaustive listing no longer named it.
 	EndAbsent EndReason = "absent"
+	// EndUnknown means the version ended for a reason this SDK does not know.
+	EndUnknown EndReason = "unknown"
 )
 
 // ResourceVersion is one state of a resource, over the interval in which it was current.
@@ -133,7 +135,7 @@ type ResourceVersion struct {
 	WithheldLabels []string `json:"withheldLabels,omitempty"`
 	// Attributes is the recorded projection of the version, a JSON object, or empty for none.
 	Attributes json.RawMessage `json:"attributes,omitempty"`
-	// EndReason says why the version ended. It is empty for a current version or an unknown reason; check To.
+	// EndReason says why the version ended. It is empty while current and [EndUnknown] for an unknown ending.
 	EndReason EndReason `json:"endReason,omitempty"`
 	// SourceRevision is the plugin's revision of the version, evidence only.
 	SourceRevision string `json:"sourceRevision,omitempty"`

@@ -96,6 +96,9 @@ func versionFrom(p *pb.Version) (ResourceVersion, error) {
 		EventTime:      ends[4],
 		EndEventTime:   ends[5],
 	}
+	if !version.To.IsZero() && version.EndReason == "" {
+		version.EndReason = EndUnknown
+	}
 	if len(p.GetLabels()) != 0 {
 		version.Labels = p.GetLabels()
 	}
@@ -385,10 +388,12 @@ func explanationFrom(p *pb.ExplainResponse) (Explanation, error) {
 	if err != nil {
 		return Explanation{}, err
 	}
+	reason := known[ExplainReason](p.GetReason())
+	if !p.GetRelated() && reason == "" {
+		reason = ExplainNotRecorded
+	}
 	nodes, edges, err := graphFrom(p.GetNodes(), p.GetEdges())
-	return Explanation{
-		Page: page, Related: p.GetRelated(), Reason: known[ExplainReason](p.GetReason()), Nodes: nodes, Edges: edges,
-	}, err
+	return Explanation{Page: page, Related: p.GetRelated(), Reason: reason, Nodes: nodes, Edges: edges}, err
 }
 
 func (g Gap) proto() *pb.Gap { return &pb.Gap{From: timestamp(g.From), To: timestamp(g.To)} }
