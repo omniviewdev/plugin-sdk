@@ -18,7 +18,7 @@ Register only capabilities the plugin implements. MCP publication and permission
 
 ## Use another plugin's connection
 
-Set `Descriptor.ConnectionOwner` to the owner plugin ID and use `action.ScopeConnection`. Declare the required operations and resource types in the consumer manifest. The owner must export the same access. See [connection grants](connections.md#share-connection-access).
+Set `Descriptor.ConnectionOwner` to the owner plugin ID and use `action.ScopeConnection`. Declare the required operations and resource types in the consumer manifest. The owner must export the same access. See [connection grants](connections.md#share-connection-access). A connection action of `Config.ConnectionActions` can name an owner too: see [connection actions on another plugin's connection](resource-v2-api.md#connection-actions-on-another-plugins-connection).
 
 Inside the handler, call `hostconnections.FromContext(pc.Context)`. Use this client for catalog discovery, target resolution, schema documents, Get, Enumerate, and conditional Update. Update requires `Operation: "update"` and a nonempty expected revision.
 

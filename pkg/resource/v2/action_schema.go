@@ -10,7 +10,8 @@ import (
 )
 
 // ValidateActionDescriptorRequest checks the advertised target, execution lane,
-// and input. Only executable declarations with the request's exact scope admit dispatch.
+// and input. Resolution may precede consent and token minting. Only dispatch
+// requires the host's grant for a declaration naming a connection owner.
 func ValidateActionDescriptorRequest(request ActionRequest, descriptor sdkaction.Descriptor, streaming bool) error {
 	if err := admission(descriptor); err != nil {
 		return err
@@ -34,6 +35,9 @@ func validateActionDescriptorRequest(request ActionRequest, descriptor sdkaction
 	}
 	if descriptor.Effect == sdkaction.EffectOpenUI || descriptor.Streaming != streaming {
 		return NewError(errorCodeUnsupported, "Action execution lane is unsupported.")
+	}
+	if request.Delegated() && descriptor.ConnectionOwner == "" {
+		return invalid(delegationDeclaredNot)
 	}
 	return ValidateActionInput(descriptor, request.Input)
 }
@@ -162,7 +166,8 @@ func ValidateResolvedActionOutput(descriptor *sdkaction.Descriptor, value Value)
 
 // ValidateActionCatalogResponse admits the declarations returned by GetActions.
 // A resource type admits both instance and type declarations. Connection and
-// plugin catalogs admit only their exact scope. ConnectionOwner is tools-only.
+// plugin catalogs admit only their exact scope. ConnectionOwner is valid on a
+// connection action alone, which then runs only delegated, unary and with no preview.
 func ValidateActionCatalogResponse(route AccessRoute, typ string, actions []sdkaction.Descriptor) error {
 	scope, err := actionCatalogScope(route, typ)
 	if err != nil {
@@ -187,18 +192,11 @@ func actionCatalogScope(route AccessRoute, typ string) (sdkaction.Scope, error) 
 	return sdkaction.ScopeType, nil
 }
 
-func validateResourceActionOwner(owner string) error {
-	if owner != "" {
-		return invalid("resource action descriptor cannot declare a connection owner")
-	}
-	return nil
-}
-
 func validateResourceActionDescriptor(descriptor sdkaction.Descriptor) error {
-	if err := validateResourceActionOwner(descriptor.ConnectionOwner); err != nil {
+	if err := actionValidationError(sdkaction.Validate(descriptor)); err != nil {
 		return err
 	}
-	return actionValidationError(sdkaction.Validate(descriptor))
+	return validateDelegatedDescriptor(&descriptor)
 }
 
 func validateResourceActionCatalog(actions []sdkaction.Descriptor, catalogScope sdkaction.Scope) error {
@@ -210,7 +208,7 @@ func validateResourceActionCatalog(actions []sdkaction.Descriptor, catalogScope 
 	}
 	for i := range actions {
 		descriptor := &actions[i]
-		if err := validateResourceActionOwner(descriptor.ConnectionOwner); err != nil {
+		if err := validateDelegatedDescriptor(descriptor); err != nil {
 			return err
 		}
 		if descriptor.Scope != catalogScope &&
@@ -312,14 +310,17 @@ func (c *Controller[T]) resolveActionDescriptor(
 	var registration *Registration[T]
 	defer c.guardContext(ctx, "resolve_action_descriptor", &registration, &err)
 	registration, descriptor, err = c.selectAction(ctx, request, streaming)
+	if err == nil && request.Scope() == sdkaction.ScopeConnection && descriptor.ConnectionOwner == "" {
+		_, err = c.admitCatalog(ctx, "", request.Route)
+	}
 	return admissionActionResult(ctx, "resolve_action_descriptor")(descriptor, err)
 }
 
 // selectAction admits an action request on a lane: the registration that serves it
 // and the descriptor that admits it. A type or instance action is resolved against
 // the route's catalog, as every operation is. A connection action has no type, so
-// the route's catalog revision alone admits it, and a plugin action has no route,
-// so no catalog applies. The two are served by Config.ConnectionActions and
+// the caller can select its declaration before leasing or checking a local route.
+// A plugin action has no route. The two are served by Config.ConnectionActions and
 // Config.PluginActions, and a descriptor must advertise them. The registration
 // must also hold the handler of the lane.
 func (c *Controller[T]) selectAction(
@@ -355,9 +356,6 @@ func (c *Controller[T]) selectActionRegistration(
 	case sdkaction.ScopePlugin:
 		registration = c.pluginActions
 	case sdkaction.ScopeConnection:
-		if _, err := c.admitCatalog(ctx, "", request.Route); err != nil {
-			return nil, err
-		}
 		registration = c.connectionActions
 	default:
 		target := actionOperationTarget(request)

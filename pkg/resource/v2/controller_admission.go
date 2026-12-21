@@ -309,6 +309,9 @@ type operationTarget struct {
 	// actionScope is set for an action only. A connection action names a route and
 	// no type, and a plugin action neither: no catalog capability admits them.
 	actionScope sdkaction.Scope
+	// delegated marks an action that runs on a connection the host borrowed from another
+	// plugin: its route is the owner's, so no catalog of this provider admits or fences it.
+	delegated bool
 }
 
 func admitTarget(catalog Catalog, target operationTarget) (ResourceType, QueryScope, error) {
@@ -375,7 +378,9 @@ func mutationOperation(verb string) Operation {
 // object for a type or instance action, the route alone for a connection action
 // and nothing for a plugin action.
 func actionOperationTarget(request ActionRequest) operationTarget {
-	target := operationTarget{route: request.Route, operation: OperationAction, actionScope: request.Scope()}
+	target := operationTarget{
+		route: request.Route, operation: OperationAction, actionScope: request.Scope(), delegated: request.Delegated(),
+	}
 	switch target.actionScope {
 	case sdkaction.ScopeType:
 		target.provider = request.TypeTarget.Provider
@@ -544,7 +549,7 @@ func AdmitStreamingAction(
 // observation alone, and a plugin action has no route and no catalog to pin: its
 // descriptor alone admits it, which ResolveActionDescriptor checks.
 func admitProviderTarget(ctx context.Context, provider Provider, target operationTarget) (ResourceType, error) {
-	if target.actionScope == sdkaction.ScopePlugin {
+	if target.actionScope == sdkaction.ScopePlugin || target.delegated {
 		return ResourceType{}, nil
 	}
 	catalog, err := admitRouteCatalog(ctx, provider, target)

@@ -1327,6 +1327,14 @@ func ValidateActionRequest(v ActionRequest) error {
 			return err
 		}
 	}
+	if v.DelegationToken != nil {
+		if scope != sdkaction.ScopeConnection {
+			return invalid(delegationTargetSentence)
+		}
+		if len(v.DelegationToken) == 0 || len(v.DelegationToken) > MaxDelegationTokenBytes {
+			return invalid(delegationMalformed)
+		}
+	}
 	if v.ExpectedDescriptor != nil {
 		if err := validateResourceActionDescriptor(*v.ExpectedDescriptor); err != nil {
 			return err

@@ -3439,9 +3439,15 @@ type ActionInput struct {
 	// sends it only to a plugin that states actionPreview, on the finite lane, for an
 	// action whose descriptor declares preview dryRun, and with no operation_id. A plugin
 	// built before it refuses the field as unknown, and the stream lane refuses it.
-	DryRun        bool `protobuf:"varint,8,opt,name=dry_run,json=dryRun,proto3" json:"dry_run,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	DryRun bool `protobuf:"varint,8,opt,name=dry_run,json=dryRun,proto3" json:"dry_run,omitempty"`
+	// delegation_token is the host's grant to use another plugin's connection for this
+	// call. A host sends it only for an action whose descriptor names a connection owner,
+	// on the finite lane, with no dry_run, and the plugin refuses it for every other
+	// action. It is opaque, bound to this call, and never logged. A plugin built before
+	// it refuses the field as unknown, so the grant cannot be dropped silently.
+	DelegationToken []byte `protobuf:"bytes,9,opt,name=delegation_token,json=delegationToken,proto3" json:"delegation_token,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ActionInput) Reset() {
@@ -3528,6 +3534,13 @@ func (x *ActionInput) GetDryRun() bool {
 		return x.DryRun
 	}
 	return false
+}
+
+func (x *ActionInput) GetDelegationToken() []byte {
+	if x != nil {
+		return x.DelegationToken
+	}
+	return nil
 }
 
 // Every call negotiates resource wire version independently of utility transports.
@@ -4337,7 +4350,7 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x1c\n" +
 	"\tauthority\x18\x02 \x01(\tR\tauthority\x12\x12\n" +
 	"\x04type\x18\x03 \x01(\tR\x04type\x126\n" +
-	"\x05scope\x18\x04 \x01(\v2 .omniview.resource.v2.QueryScopeR\x05scope\"\x97\x03\n" +
+	"\x05scope\x18\x04 \x01(\v2 .omniview.resource.v2.QueryScopeR\x05scope\"\xc2\x03\n" +
 	"\vActionInput\x127\n" +
 	"\x05route\x18\x01 \x01(\v2!.omniview.resource.v2.AccessRouteR\x05route\x12E\n" +
 	"\treference\x18\x02 \x01(\v2'.omniview.resource.v2.ResourceReferenceR\treference\x12\x16\n" +
@@ -4347,7 +4360,8 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"typeTarget\x128\n" +
 	"\x18expected_descriptor_json\x18\x06 \x01(\fR\x16expectedDescriptorJson\x12!\n" +
 	"\foperation_id\x18\a \x01(\tR\voperationId\x12\x17\n" +
-	"\adry_run\x18\b \x01(\bR\x06dryRun\"\x10\n" +
+	"\adry_run\x18\b \x01(\bR\x06dryRun\x12)\n" +
+	"\x10delegation_token\x18\t \x01(\fR\x0fdelegationToken\"\x10\n" +
 	"\x0eFeatureRequest\"$\n" +
 	"\n" +
 	"FeatureSet\x12\x16\n" +

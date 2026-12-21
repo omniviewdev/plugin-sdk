@@ -215,7 +215,8 @@ type Descriptor struct {
 	// Zero means 1000. A declared value is 250 to 600000, and needs Follows: an interval is not
 	// a polling period, and nothing runs an action on a timer.
 	MinIntervalMs uint32 `json:"minIntervalMs,omitempty"`
-	// ConnectionOwner names the owner of a delegated tools connection. Resource actions cannot set it.
+	// ConnectionOwner names the plugin that owns the connection borrowed by
+	// a connection-scoped tool or a finite connection action without a preview.
 	ConnectionOwner string `json:"connectionOwner,omitempty"`
 }
 

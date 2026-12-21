@@ -21,7 +21,8 @@ func (c *Client) Action(ctx context.Context, in resourcev2.ActionRequest) (resou
 // caller's admitted type and catalog revision, without client discovery. Pass
 // the observed typ for an instance or type action, and a zero ResourceType for
 // connection or plugin scope. Pin the routed catalog revision in ctx; use a
-// default revision for connection scope. Plugin scope needs no revision.
+// default revision for local connection scope. Plugin and delegated actions
+// need no consumer revision. Delegation requires a pinned, finite action.
 // Negotiate FeaturePreparedActions on c before dispatch. An operation ID also
 // requires FeatureActionCancellation. The server independently checks the
 // current catalog and descriptor. Errors that cannot establish the native
@@ -97,6 +98,9 @@ func (c *Client) callPreview(
 	if in.OperationID != "" {
 		return sdkaction.Preview{}, invalid("a dry run carries no operation id")
 	}
+	if in.Delegated() {
+		return sdkaction.Preview{}, invalid("a dry run carries no delegation token")
+	}
 	features, err := c.negotiateFeatures(ctx)
 	if err != nil {
 		return sdkaction.Preview{}, err
@@ -155,6 +159,15 @@ func decodePreview(raw []byte) (sdkaction.Preview, error) {
 func (c *Client) admitActionInput(
 	ctx context.Context, in resourcev2.ActionRequest, typ *resourcev2.ResourceType, streaming bool,
 ) (*resourcepb.ActionInput, *sdkaction.Descriptor, error) {
+	if err := checkDispatchPin(in); err != nil {
+		return nil, nil, err
+	}
+	if in.Delegated() && (streaming || typ == nil) {
+		// The token goes only to the descriptor the caller pinned, on the finite lane:
+		// prepared dispatch needs no discovery of the owner's route, which no catalog
+		// of this plugin holds.
+		return nil, nil, invalid("a delegated action is a pinned finite action")
+	}
 	descriptor := in.ExpectedDescriptor
 	if typ == nil {
 		var err error
@@ -226,7 +239,8 @@ func validatePreparedAction(
 			return err
 		}
 	}
-	if scope != sdkaction.ScopePlugin {
+	// A delegated action names the owner's connection: no catalog of this plugin pins it.
+	if scope != sdkaction.ScopePlugin && !in.Delegated() {
 		revision, _ := resourcev2.CatalogRevisionForRouteFromContext(ctx, provider, in.Route)
 		if err := resourcev2.ValidateCatalogRevision(revision); err != nil {
 			return err

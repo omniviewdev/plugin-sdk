@@ -3,6 +3,8 @@ package resourcev2
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"log/slog"
 	"time"
 
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -500,7 +502,46 @@ type ActionRequest struct {
 	// refuses it. The SDK server registers the run under it, on either lane;
 	// a provider implements nothing for it.
 	OperationID string `json:"operationId,omitempty"`
+	// DelegationToken is the host's grant to use the owner's connection for this call. It
+	// is required at dispatch, not discovery, for a connection action with a
+	// ConnectionOwner. Only the host sets it, after consent. Route then selects the
+	// owner's connection. The SDK server binds the borrowed client to the operation
+	// context and clears this field before calling the provider. Handlers use
+	// hostconnections.FromContext(ctx). The grant has no JSON member.
+	DelegationToken DelegationToken `json:"-"`
 }
+
+// Delegated reports whether a host request carries a token. It returns false in
+// provider code, where only the bound client, not the grant, is available.
+func (r ActionRequest) Delegated() bool { return len(r.DelegationToken) != 0 }
+
+// MaxDelegationTokenBytes bounds a delegation token. The host's tokens are 32 bytes; a
+// plugin treats one as opaque.
+const MaxDelegationTokenBytes = 64
+
+// DelegationToken is the opaque grant of a delegated connection action. It is a bearer
+// credential for one call: no formatting, encoding or log of it shows its bytes.
+type DelegationToken []byte
+
+const redactedDelegationToken = "[delegation token]"
+
+// String hides the token.
+func (DelegationToken) String() string { return redactedDelegationToken }
+
+// GoString hides the token from %#v.
+func (DelegationToken) GoString() string { return redactedDelegationToken }
+
+// Format hides the token from every fmt verb, including %x and %v.
+func (DelegationToken) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(redactedDelegationToken)) }
+
+// LogValue hides the token from structured logs.
+func (DelegationToken) LogValue() slog.Value { return slog.StringValue(redactedDelegationToken) }
+
+// MarshalJSON hides the token from JSON.
+func (DelegationToken) MarshalJSON() ([]byte, error) { return json.Marshal(redactedDelegationToken) }
+
+// MarshalText hides the token from text encodings.
+func (DelegationToken) MarshalText() ([]byte, error) { return []byte(redactedDelegationToken), nil }
 
 // Scope is the scope the request targets: type when it carries a TypeTarget,
 // instance when it carries a Reference, connection when it carries neither and

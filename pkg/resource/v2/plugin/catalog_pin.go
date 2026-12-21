@@ -31,12 +31,13 @@ func (s *server) checkActionRoute(ctx context.Context, route *resourcepb.AccessR
 	return s.checkCatalogRoute(ctx, route)
 }
 
-// checkFiniteRoute fences the catalog route of a finite request.
-func (s *server) checkFiniteRoute(ctx context.Context, r *resourcepb.Request) error {
-	if r.GetAction() != nil {
-		return s.checkActionRoute(ctx, finiteRoute(r))
+// actionRoute is the route of an action message whose catalog this plugin fences. A
+// delegated action names the owner's connection, which no catalog of this plugin holds.
+func actionRoute(a *resourcepb.ActionInput) *resourcepb.AccessRoute {
+	if len(a.GetDelegationToken()) != 0 {
+		return nil
 	}
-	return s.checkCatalogRoute(ctx, finiteRoute(r))
+	return a.GetRoute()
 }
 
 func finiteRoute(r *resourcepb.Request) *resourcepb.AccessRoute {
@@ -49,8 +50,6 @@ func finiteRoute(r *resourcepb.Request) *resourcepb.AccessRoute {
 		return op.NativeQuery.GetTarget().GetRoute()
 	case *resourcepb.Request_Mutate:
 		return op.Mutate.GetRoute()
-	case *resourcepb.Request_Action:
-		return op.Action.GetRoute()
 	}
 	return nil
 }
@@ -58,9 +57,10 @@ func finiteRoute(r *resourcepb.Request) *resourcepb.AccessRoute {
 func ancillaryRoutes(r *resourcepb.AncillaryRequest) []*resourcepb.AccessRoute {
 	switch r.Operation {
 	case ancillaryActions:
-		// Discovery of the plugin's own actions names no route, so no catalog is
-		// fenced for it; actionCatalog refuses a type without a route.
-		if r.Route == nil {
+		// Connection and plugin declarations have no resource type. The route
+		// distinguishes their scopes and may belong to another plugin entirely.
+		// actionCatalog still refuses a type without a route.
+		if r.GetType() == "" || r.GetRoute() == nil {
 			return nil
 		}
 		return []*resourcepb.AccessRoute{r.Route}

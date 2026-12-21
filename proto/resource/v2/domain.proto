@@ -393,6 +393,12 @@ message ActionInput {
   // action whose descriptor declares preview dryRun, and with no operation_id. A plugin
   // built before it refuses the field as unknown, and the stream lane refuses it.
   bool dry_run = 8;
+  // delegation_token is the host's grant to use another plugin's connection for this
+  // call. A host sends it only for an action whose descriptor names a connection owner,
+  // on the finite lane, with no dry_run, and the plugin refuses it for every other
+  // action. It is opaque, bound to this call, and never logged. A plugin built before
+  // it refuses the field as unknown, so the grant cannot be dropped silently.
+  bytes delegation_token = 9;
 }
 
 // Every call negotiates resource wire version independently of utility transports.

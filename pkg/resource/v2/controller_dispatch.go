@@ -6,6 +6,7 @@ import (
 
 	"github.com/omniviewdev/plugin-sdk/internal/actionoutcome"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/resource/v2/internal/delegation"
 )
 
 // Get acquires one canonical record using an explicit representation and accepted
@@ -178,8 +179,8 @@ func (c *Controller[T]) Mutate(ctx context.Context, request MutationRequest) (re
 // Action dispatches a finite action under admission and a native lease, then
 // fences the catalog and validates the returned Value. Instance and type actions
 // need the exact catalog and registration of their type. A connection action is
-// admitted by its route's catalog revision alone and served by
-// Config.ConnectionActions, and a plugin action by its descriptor alone and
+// served by Config.ConnectionActions under the local catalog revision or the
+// server's binding for the declared owner. A plugin action is admitted by its descriptor alone and
 // served by Config.PluginActions, with no route, lease or catalog. The registration
 // must hold the finite handler. StreamAction is the streaming lane and is not
 // invoked here. Inputs/results follow Registration's ownership rules. An error
@@ -198,7 +199,7 @@ func (c *Controller[T]) Action(ctx context.Context, request ActionRequest) (valu
 	if err != nil {
 		return value, err
 	}
-	if err = c.fenceAction(run.ctx, request); err != nil {
+	if err = c.fenceAction(run, request); err != nil {
 		return value, actionoutcome.MarkUnknown(err)
 	}
 	if err = ValidateResolvedActionOutput(run.descriptor, value); err != nil {
@@ -250,7 +251,7 @@ func (c *Controller[T]) previewAction(
 	if err != nil {
 		return sdkaction.Preview{}, err
 	}
-	if err = c.fenceAction(run.ctx, request); err != nil {
+	if err = c.fenceAction(run, request); err != nil {
 		return sdkaction.Preview{}, err
 	}
 	if err = ValidateActionPreview(preview); err != nil {
@@ -291,6 +292,11 @@ func (c *Controller[T]) actionAccess(
 		return nil, err
 	}
 	defer done()
+	if target.Scope() == sdkaction.ScopeConnection {
+		if _, err = c.admitCatalog(runCtx, "", target.Route); err != nil {
+			return nil, err
+		}
+	}
 	registration, err := c.selectActionRegistration(runCtx, target)
 	*r = registration
 	if err != nil {
@@ -344,7 +350,7 @@ func (c *Controller[T]) StreamAction(
 	if err = r.StreamAction(run.ctx, run.client, request, events); err != nil {
 		return err
 	}
-	if err = c.fenceAction(run.ctx, request); err != nil {
+	if err = c.fenceAction(run, request); err != nil {
 		return actionoutcome.MarkUnknown(err)
 	}
 	return nil
@@ -370,7 +376,23 @@ func (c *Controller[T]) beginAction(ctx context.Context, request ActionRequest, 
 	if err = ValidateActionRequest(request); err != nil {
 		return run, err
 	}
-	if request.Scope() == sdkaction.ScopePlugin {
+	scope := request.Scope()
+	if scope == sdkaction.ScopeConnection {
+		// Select before leasing: even an unpinned direct call must not fall back
+		// to a local connection with the same name as the owner's.
+		run.registration, run.descriptor, err = c.selectAction(ctx, request, streaming)
+		if err != nil {
+			return run, err
+		}
+		if owner := run.descriptor.ConnectionOwner; owner != "" && (request.Delegated() ||
+			!delegation.Active(ctx, owner, request.Route.Connection, request.Action, request.OperationID)) {
+			return run, DelegationNotActive()
+		}
+	}
+	if scope == sdkaction.ScopePlugin || (scope == sdkaction.ScopeConnection && run.descriptor.ConnectionOwner != "") {
+		// A plugin action has no route. A delegated action has the owner's, which no
+		// client of this plugin serves: its handler gets a nil client and the borrowed
+		// connection from the context the server bound.
 		var cancel context.CancelFunc
 		run.ctx, cancel, err = c.controllerContext(ctx)
 		run.done = cancel
@@ -380,7 +402,11 @@ func (c *Controller[T]) beginAction(ctx context.Context, request ActionRequest, 
 	if err != nil {
 		return run, err
 	}
-	run.registration, run.descriptor, err = c.selectAction(run.ctx, request, streaming)
+	if scope != sdkaction.ScopeConnection {
+		run.registration, run.descriptor, err = c.selectAction(run.ctx, request, streaming)
+	} else if run.descriptor.ConnectionOwner == "" {
+		_, err = c.admitCatalog(run.ctx, "", request.Route)
+	}
 	if err != nil {
 		run.done()
 	}
@@ -388,10 +414,10 @@ func (c *Controller[T]) beginAction(ctx context.Context, request ActionRequest, 
 }
 
 // fenceAction rejects a result the admitted catalog no longer backs. A plugin
-// action has no catalog.
-func (c *Controller[T]) fenceAction(ctx context.Context, request ActionRequest) error {
-	if request.Scope() == sdkaction.ScopePlugin {
+// action has no catalog, and a delegated action runs on a catalog of the owner's.
+func (c *Controller[T]) fenceAction(run actionRun[T], request ActionRequest) error {
+	if request.Scope() == sdkaction.ScopePlugin || (run.descriptor != nil && run.descriptor.ConnectionOwner != "") {
 		return nil
 	}
-	return c.fenceCatalog(ctx, request.Route)
+	return c.fenceCatalog(run.ctx, request.Route)
 }
