@@ -35,12 +35,22 @@ type Streamer interface {
 //
 // Tables. A stream frame holds the entries of the subject table and of the log source table that are new to its
 // session, and its rows name entries by number. A session holds at most MaxSessionTableEntries entries of each table
-// at one time. To go on it retires entries: a SessionRetired report lists the numbers of entries that the provider
-// will never name again, and the host forgets them. A number is never reused, so an entry that is retired and is wanted
-// again, as a source that restarts is, is a new entry of a new number. Send refuses with an *Error of the rule
-// RuleTableSize a frame whose new entries would take a table past the bound, and with RuleSourceRef or RuleSubjectRef
-// one that names an entry that is retired. A provider retires the entries of its least recently used sources before it
-// sends the frame that needs the room.
+// and MaxSessionTableBytes bytes of both at one time, and SessionTables keeps that account for a sink. To go on it
+// retires entries: a SessionRetired report lists the numbers of entries that the provider will never name again. A
+// number is never reused, so an entry that is retired and is wanted again, as a source that restarts is, is a new
+// entry of a new number. Retirement frees the numbering of the session and nothing else: the host keeps, for the rows
+// that it has already taken, the source id and the labels that it needs, and the provider need not resend them. The
+// rules:
+//
+//   - Send refuses with an *Error of the rule RuleTableSize a frame whose new entries would take a table past either
+//     bound, and with RuleSourceRef or RuleSubjectRef one that names an entry that is retired.
+//   - Report refuses a retirement of a number that the session does not hold, or that it names twice (RuleSubjectRef,
+//     RuleSourceRef), and retires nothing of it.
+//   - A subject is retired with or after every held source that names it: Report refuses a retirement that would leave
+//     a held source that names a retired subject (RuleSourceEntry).
+//   - The policy that a provider retires by names subjects as well as sources. A session of events has only subjects,
+//     and a session of logs retires the least recently used sources first and a subject when no source names it.
+//     The provider retires when a bound is reached, before it sends the frame that needs the room.
 //
 // The end. A session ends when the host closes it (EndClosed), when the plugin stops (EndPluginStopped), and when the
 // provider ends it (EndCompleted, EndConnectionLost, EndFailed). The transport sends the end report for the causes that
@@ -63,8 +73,8 @@ type Sink interface {
 	// builder, and it makes a new frame for what comes next.
 	Send(ctx context.Context, frame Frame) error
 	// Report sends a report on the session: the state of a source, the counts of the catalog, the retirement of table
-	// entries or the end of the session. A report that is not valid (SessionEvent.Validate) is refused with its *Error
-	// and nothing is sent.
+	// entries or the end of the session. A report that is not valid (SessionEvent.Validate), and a retirement that
+	// breaks a rule of the tables (see Sink), is refused with its *Error and nothing is sent.
 	//
 	// Report runs on the one sender of Send, never at the same time as it, and a report is delivered after every frame
 	// whose Send had returned before the Report was called. It waits for room in the plugin's output, and not for credit,

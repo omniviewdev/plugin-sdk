@@ -867,6 +867,12 @@ func streamCapCases() []streamCap {
 		{"MaxSourceCount", signals.RuleRows,
 			ofSourcePage(func(p *signals.SourcePage) { p.Total = new(signals.MaxSourceCount) }),
 			ofSourcePage(func(p *signals.SourcePage) { p.Total = new(signals.MaxSourceCount + 1) })},
+		{"MaxSessionTableEntries", signals.RuleTableSize,
+			func(t testing.TB) error { return fillEntries(t, 0) },
+			func(t testing.TB) error { return fillEntries(t, 1) }},
+		{"MaxSessionTableBytes", signals.RuleTableSize,
+			func(t testing.TB) error { return fillBytes(t, 0) },
+			func(t testing.TB) error { return fillBytes(t, 1) }},
 		{"MaxSelectionRules", signals.RuleRequest,
 			ofOpen(withSelection(func(s *signals.Selection) { s.Rules = rulesOf(signals.MaxSelectionRules) })),
 			ofOpen(withSelection(func(s *signals.Selection) { s.Rules = rulesOf(signals.MaxSelectionRules + 1) }))},
@@ -939,16 +945,15 @@ func facetsOf(count int) []signals.Facet {
 // transport keep them, and the cap table test of the plugin glue holds the rows that show it.
 func notCheckedByAValue() map[string]string {
 	return map[string]string{
-		"MaxBatchRows":           "a reader seals its batch at it, so that no frame holds more",
-		"MaxBatchBytes":          "a reader seals its batch at it, so that no frame holds more",
-		"BatchDelay":             "a reader arms one deadline of it while a batch is open",
-		"FlowBudgetBytes":        "a session's credit, which the transport keeps",
-		"OutputBuffer":           "the room that the sessions of a plugin share, which the transport keeps",
-		"DefaultSourceLimit":     "what a session streams at once when it is not told",
-		"SourceLimitCeiling":     "what a session streams at most when its resource declares no ceiling",
-		"MaxRemovedSources":      "how many removed sources a session's catalog keeps",
-		"MaxSessionTableEntries": "the entries that a session holds at one time, which the sink keeps",
-		"DefaultPageSize":        "the size of a page that is not asked for",
+		"MaxBatchRows":       "a reader seals its batch at it, so that no frame holds more",
+		"MaxBatchBytes":      "a reader seals its batch at it, so that no frame holds more",
+		"BatchDelay":         "a reader arms one deadline of it while a batch is open",
+		"FlowBudgetBytes":    "a session's credit, which the transport keeps",
+		"OutputBuffer":       "the room that the sessions of a plugin share, which the transport keeps",
+		"DefaultSourceLimit": "what a session streams at once when it is not told",
+		"SourceLimitCeiling": "what a session streams at most when its resource declares no ceiling",
+		"MaxRemovedSources":  "how many removed sources a session's catalog keeps",
+		"DefaultPageSize":    "the size of a page that is not asked for",
 	}
 }
 

@@ -60,6 +60,10 @@ const (
 	// sources, at one time. Past it the session retires entries (SessionRetired) before it sends a frame that has a
 	// new one, and a number is never reused. It is this package's own cap, four frames of MaxTableEntries.
 	MaxSessionTableEntries = 4 * MaxTableEntries
+	// MaxSessionTableBytes bounds the bytes that the entries of a session's tables hold at one time, as the size of a
+	// frame's tables counts them. The entries are bounded in number and not in size, and one can hold about 10 KB. The
+	// session retires entries when either bound is reached. It is this package's own cap.
+	MaxSessionTableBytes = 16 << 20
 
 	// MaxSourceKindBytes bounds the kind of a source. It is logs v2's MaxSourceKindBytes.
 	MaxSourceKindBytes = 64

@@ -4,8 +4,9 @@ package signals
 // the counts of the catalog, the retirement of table entries or the end of the session. Only the member that Kind
 // names may be set, and Validate refuses an event that holds another one.
 //
-// The reports of a session are not frames. A host that is busy may hold the state of a source back and replace a
-// summary that it has not sent, which is the reader's to decide, and a report never makes a provider wait for credit.
+// The reports of a session are not frames, and a report never makes a provider wait for credit. The sink delivers
+// every report, in order, as the provider gave it, and the provider coalesces: a summary that a newer one replaces is
+// not sent.
 type SessionEvent struct {
 	// Kind says what the event reports.
 	Kind SessionEventKind
