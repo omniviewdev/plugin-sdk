@@ -58,6 +58,57 @@ func checkPack(t *testing.T, pack agent.Pack, findings []agent.Finding) {
 			}
 		}
 	}
+	for _, s := range pack.Skills {
+		texts := append([]string{s.Title, s.Description, s.Body}, s.AppliesTo...)
+		texts = append(texts, s.Signals...)
+		for _, u := range s.Uses {
+			texts = append(texts, u.Op, u.Action, u.Metric, u.Query, u.Host, u.Type)
+		}
+		if s.Evals != nil {
+			texts = append(texts, s.Evals.SkillName, s.Evals.Fixture)
+			for _, c := range s.Evals.Cases {
+				texts = append(texts, c.Name, c.Prompt, c.ExpectedOutput)
+				texts = append(texts, c.Assertions...)
+				texts = append(texts, c.Files...)
+			}
+		}
+		for _, text := range texts {
+			clean(t, "skill text", text)
+		}
+	}
+}
+
+// FuzzSkill loads any SKILL.md.
+func FuzzSkill(f *testing.F) {
+	for _, seed := range []string{
+		"", plainSkill, skillHead + "uses:\n  w: {op: list, type: t}\n---\n1. [[w]]\n",
+		skillHead + "uses:\n  w: {host: \"omniview/graph.find.v1\\x3c\"}\n---\n1. [[w]] [[\n",
+		skillHead + "signals: [\"\\u202e\"]\n---\n```\n1. x\n```\n",
+	} {
+		f.Add([]byte(seed))
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		fsys, spec := skillOnly(string(data), nil)
+		pack, findings := agent.Load(fsys, spec, "widgets")
+		checkPack(t, pack, findings)
+	})
+}
+
+// FuzzEvals loads any evals.json beside a valid SKILL.md.
+func FuzzEvals(f *testing.F) {
+	for _, seed := range []string{
+		"", "{}", "[", `{"skill_name": "crash-loop", "evals": [{"id": 1, "name": "a", "prompt": "p", ` +
+			`"assertions": ["x"], "files": ["evals/w.json"]}]}`,
+		`{"skill_name": "crash-loop", "evals": [{"id": 1e3}]}`, `{"skill_name": "\u003comniview"}`,
+		`{"evals": [[[[[[[[[[]]]]]]]]]]}`,
+	} {
+		f.Add([]byte(seed))
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		fsys, spec := skillOnly(plainSkill, map[string]string{"evals/evals.json": string(data), "evals/w.json": "{}"})
+		pack, findings := agent.Load(fsys, spec, "widgets")
+		checkPack(t, pack, findings)
+	})
 }
 
 // FuzzPrompt loads any prompt file: Load never panics, and a prompt it accepts

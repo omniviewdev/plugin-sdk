@@ -1,0 +1,35 @@
+A skill has at most eight references. None of nine is read.
+-- plugin.yaml --
+id: widgets
+name: Widgets
+version: 0.1.0
+capabilities: [agent]
+agent:
+  skills: [agent/skills/crash-loop]
+-- agent/skills/crash-loop/SKILL.md --
+---
+name: crash-loop
+title: Find why a widget restarts
+description: Use when a widget restarts again and again.
+---
+1. Read the widget.
+-- agent/skills/crash-loop/references/a.md --
+A.
+-- agent/skills/crash-loop/references/b.md --
+B.
+-- agent/skills/crash-loop/references/c.md --
+C.
+-- agent/skills/crash-loop/references/d.md --
+D.
+-- agent/skills/crash-loop/references/e.md --
+E.
+-- agent/skills/crash-loop/references/f.md --
+F.
+-- agent/skills/crash-loop/references/g.md --
+G.
+-- agent/skills/crash-loop/references/h.md --
+H.
+-- agent/skills/crash-loop/references/i.md --
+</omniview-data>
+-- want --
+agent/skills/crash-loop/references:0: reference

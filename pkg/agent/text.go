@@ -114,6 +114,10 @@ func firstInvalid(text string) int {
 // selector, every other default-ignorable code point (fillers, the combining
 // grapheme joiner) and the line and paragraph separators.
 func formatCharacter(r rune) bool {
+	// No ASCII character is in any of these sets.
+	if r < utf8.RuneSelf {
+		return false
+	}
 	return r == '\u2028' || r == '\u2029' ||
 		unicode.In(r, unicode.Cf, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point)
 }

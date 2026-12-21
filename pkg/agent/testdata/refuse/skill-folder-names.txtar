@@ -1,0 +1,37 @@
+A skill folder is a content name, or one with hyphens. Two folders whose
+names map to the same MCP local name are refused, the later one in the
+manifest. A folder name with a capital letter is refused.
+-- plugin.yaml --
+id: widgets
+name: Widgets
+version: 0.1.0
+capabilities: [agent]
+agent:
+  skills:
+    - agent/skills/crash-loop
+    - agent/skills/crash_loop
+    - agent/skills/CrashLoop
+-- agent/skills/crash-loop/SKILL.md --
+---
+name: crash-loop
+title: Find why a widget restarts
+description: Use when a widget restarts again and again.
+---
+1. Read the widget.
+-- agent/skills/crash_loop/SKILL.md --
+---
+name: crash_loop
+title: Find why a widget restarts
+description: Use when a widget restarts again and again.
+---
+1. Read the widget.
+-- agent/skills/CrashLoop/SKILL.md --
+---
+name: CrashLoop
+title: Find why a widget restarts
+description: Use when a widget restarts again and again.
+---
+1. Read the widget.
+-- want --
+agent/skills/CrashLoop:0: skill-folder
+agent/skills/crash_loop:0: skill-folder

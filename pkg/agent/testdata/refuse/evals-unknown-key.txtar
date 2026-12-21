@@ -1,0 +1,45 @@
+evals.json is strict JSON: an unknown key is refused at its line, in the file
+and in a case.
+-- plugin.yaml --
+id: widgets
+name: Widgets
+version: 0.1.0
+capabilities: [agent]
+agent:
+  skills: [agent/skills/crash-loop, agent/skills/size-check]
+-- agent/skills/crash-loop/SKILL.md --
+---
+name: crash-loop
+title: Find why a widget restarts
+description: Use when a widget restarts again and again.
+---
+1. Read the widget.
+-- agent/skills/crash-loop/evals/evals.json --
+{
+  "skill_name": "crash-loop",
+  "model": "any",
+  "evals": []
+}
+-- agent/skills/size-check/SKILL.md --
+---
+name: size-check
+title: Check a widget's size
+description: Use when the person asks whether a widget is the right size.
+---
+1. Read the size.
+-- agent/skills/size-check/evals/evals.json --
+{
+  "skill_name": "size-check",
+  "evals": [
+    {
+      "id": 1,
+      "name": "small",
+      "prompt": "Is it small?",
+      "assertions": ["Reads the size"],
+      "weight": 2
+    }
+  ]
+}
+-- want --
+agent/skills/crash-loop/evals/evals.json:3: unknown-key
+agent/skills/size-check/evals/evals.json:9: unknown-key

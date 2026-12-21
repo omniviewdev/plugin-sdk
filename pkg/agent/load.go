@@ -30,6 +30,26 @@ const (
 	memberSkill
 )
 
+// folderKind says which rules classify the entries of a listed folder.
+type folderKind int
+
+const (
+	// folderPlain is agent/ or a folder on the way to a declared path.
+	folderPlain folderKind = iota
+	// folderSkill is a declared skill folder.
+	folderSkill
+	// folderReferences is the references folder of a skill.
+	folderReferences
+	// folderEvals is the evals folder of a skill.
+	folderEvals
+)
+
+// toList is a folder the walk lists next.
+type toList struct {
+	dir  string
+	kind folderKind
+}
+
 type loader struct {
 	fsys fs.FS
 	c    findings
@@ -45,8 +65,18 @@ type loader struct {
 	refused map[string]bool
 	// agentRefused says that agent itself is a link or not a folder.
 	agentRefused bool
-	entries      int
-	readBytes    int
+	// skipped holds the skill folders refused by name, which are neither
+	// listed nor read.
+	skipped map[string]bool
+	// references holds the reference files listed in each skill folder, and
+	// tooManyReferences the skill folders that list more than MaxReferences.
+	references        map[string][]string
+	tooManyReferences map[string]bool
+	// evalFiles holds the regular files listed directly in a skill's evals
+	// folder, which evals.json may name.
+	evalFiles map[string]bool
+	entries   int
+	readBytes int
 }
 
 // Load reads the agent pack that spec declares from fsys, the plugin bundle
@@ -54,15 +84,18 @@ type loader struct {
 // finding is an error. Findings are sorted by file, then line, then rule.
 //
 // Load checks spec and pluginID before it opens anything. It lists the bundle
-// root and the folders under agent/ on the way to the declared paths, and
-// learns from each listed entry's type whether it is a symbolic link, so it
-// needs no Lstat: it refuses a link, an entry the manifest does not declare
-// and a missing path. It opens a declared file only when its listed size is
-// within the file's bound and the listed sizes of all declared files are
-// within MaxFolderBytes. It checks the opened file again: a regular file, the
-// file it listed (for the os package's files), one name only (on Unix),
-// within the bound. It reads at most the bound, and at most what is left of
-// MaxFolderBytes, whatever the file says its size is.
+// root, the folders under agent/ on the way to the declared paths, each
+// declared skill folder and its references and evals folders, and learns from
+// each listed entry's type whether it is a symbolic link, so it needs no
+// Lstat: it refuses a link, an entry the manifest does not declare and a
+// missing path. It opens a file only when it is declared, or is the SKILL.md,
+// a reference or the evals/evals.json of a declared skill, when its listed
+// size is within the file's bound and when the listed sizes of all the files
+// it reads are within MaxFolderBytes. It checks the opened file again: a
+// regular file, the file it listed (for the os package's files), one name
+// only (on Unix), within the bound. It reads at most the bound, and at most
+// what is left of MaxFolderBytes, whatever the file says its size is: a pack
+// of exactly MaxFolderBytes loads, and one byte more is refused.
 //
 // Load is as strict as the directory entries of fsys: an fs.FS that reports a
 // link as the file it leads to hides the link. For a folder on disk, use
@@ -132,12 +165,18 @@ func (l *loader) load(spec config.AgentSpec, pluginID string) {
 		return
 	}
 	l.declare(spec)
-	if !l.walk(bundleRoot, false) || l.agentRefused {
+	l.checkSkillFolders(spec.Skills)
+	if !l.walk(toList{dir: bundleRoot}) || l.agentRefused {
 		return
 	}
-	for p := range l.declared {
-		if _, ok := l.found[p]; !ok && !l.refused[p] {
+	for p, m := range l.declared {
+		_, ok := l.found[p]
+		if !ok && !l.refused[p] {
 			l.c.errorf(p, 0, RuleMissing, "the manifest declares this path and the bundle does not have it")
+		}
+		file := path.Join(p, skillFileName)
+		if _, has := l.found[file]; m == memberSkill && ok && !l.skipped[p] && !has && !l.refused[file] {
+			l.c.errorf(file, 0, RuleMissing, "a skill folder must hold %s", skillFileName)
 		}
 	}
 	var total int64
@@ -159,6 +198,11 @@ func (l *loader) load(spec config.AgentSpec, pluginID string) {
 			l.loadPrompt(p)
 		}
 	}
+	for _, p := range spec.Skills {
+		if _, ok := l.found[p]; ok && !l.skipped[p] {
+			l.loadSkill(p)
+		}
+	}
 }
 
 func (l *loader) declare(spec config.AgentSpec) {
@@ -166,6 +210,9 @@ func (l *loader) declare(spec config.AgentSpec) {
 	l.ancestors = map[string]bool{agentDir: true}
 	l.found = map[string]fs.FileInfo{}
 	l.refused = map[string]bool{}
+	l.references = map[string][]string{}
+	l.tooManyReferences = map[string]bool{}
+	l.evalFiles = map[string]bool{}
 	add := func(p string, m member) {
 		l.declared[p] = m
 		for dir := path.Dir(p); dir != agentDir && dir != bundleRoot; dir = path.Dir(dir) {
@@ -184,46 +231,48 @@ func (l *loader) declare(spec config.AgentSpec) {
 }
 
 // walk lists one folder in batches, stopping at MaxEntries entries in all,
-// and then the folders on the way to declared paths. It starts at the bundle
-// root, where only agent is looked at. Inside a declared skill folder, an
-// entry that is not on the way to a declared path is left to the skill rules.
-// It reports false when the entry bound stopped it.
-func (l *loader) walk(dir string, inSkill bool) bool {
-	next, ok := l.list(dir, inSkill)
+// and then the folders the entries' rules list: the folders on the way to
+// declared paths, the declared skill folders, and their references and evals
+// folders. It starts at the bundle root, where only agent is looked at. It
+// reports false when the entry bound stopped it.
+func (l *loader) walk(folder toList) bool {
+	next, ok := l.list(folder)
 	if !ok {
 		return false
 	}
 	for _, sub := range next {
-		if !l.walk(sub, inSkill || l.declared[sub] == memberSkill) {
+		if !l.walk(sub) {
 			return false
 		}
 	}
 	return true
 }
 
-func (l *loader) list(dir string, inSkill bool) ([]string, bool) {
+func (l *loader) list(folder toList) ([]toList, bool) {
+	dir := folder.dir
 	file, err := l.fsys.Open(dir)
 	if err != nil {
 		l.c.errorf(dir, 0, RuleRead, "the folder cannot be opened")
 		return nil, true
 	}
 	defer file.Close()
-	folder, ok := file.(fs.ReadDirFile)
+	folderFile, ok := file.(fs.ReadDirFile)
 	if !ok {
 		l.c.errorf(dir, 0, RuleRead, "the folder cannot be listed")
 		return nil, true
 	}
-	var next []string
+	var next []toList
 	for {
-		entries, readErr := folder.ReadDir(readDirBatch)
+		entries, readErr := folderFile.ReadDir(readDirBatch)
 		for _, entry := range entries {
 			l.entries++
 			if l.entries > MaxEntries {
 				l.c.errorf(dir, 0, RuleTooManyEntries, "the folder holds more than %d entries", MaxEntries)
 				return nil, false
 			}
-			if l.entry(path.Join(dir, entry.Name()), entry, inSkill) {
-				next = append(next, path.Join(dir, entry.Name()))
+			name := path.Join(dir, entry.Name())
+			if kind, walk := l.entry(name, entry, folder.kind); walk {
+				next = append(next, toList{dir: name, kind: kind})
 			}
 		}
 		if errors.Is(readErr, io.EOF) || (readErr == nil && len(entries) == 0) {
@@ -236,14 +285,15 @@ func (l *loader) list(dir string, inSkill bool) ([]string, bool) {
 	}
 }
 
-// entry classifies one listed entry and reports whether the walk lists it.
-func (l *loader) entry(name string, entry fs.DirEntry, inSkill bool) bool {
+// entry classifies one listed entry. It reports whether the walk lists it,
+// and by which rules.
+func (l *loader) entry(name string, entry fs.DirEntry, in folderKind) (folderKind, bool) {
 	mode := entry.Type()
 	m := l.declared[name]
 	switch {
 	case path.Dir(name) == bundleRoot && name != agentDir:
 		// The rest of the bundle is not the pack's.
-		return false
+		return folderPlain, false
 	case name == agentDir && (mode&fs.ModeSymlink != 0 || !mode.IsDir()):
 		l.agentRefused = true
 		if mode&fs.ModeSymlink != 0 {
@@ -251,35 +301,48 @@ func (l *loader) entry(name string, entry fs.DirEntry, inSkill bool) bool {
 		} else {
 			l.c.errorf(name, 0, RuleFileType, "must be a folder")
 		}
-		return false
+		return folderPlain, false
 	case mode&fs.ModeSymlink != 0:
 		l.c.errorf(name, 0, RuleSymlink, "a symbolic link; a pack holds no links")
 		l.refused[name] = true
-		return false
+		return folderPlain, false
+	case in == folderSkill:
+		return l.skillEntry(name, entry)
+	case in == folderReferences:
+		l.referenceEntry(name, entry)
+		return folderPlain, false
+	case in == folderEvals:
+		l.evalsEntry(name, entry)
+		return folderPlain, false
 	case m == memberInstructions || m == memberPrompt:
-		info, err := entry.Info()
-		if !mode.IsRegular() || err != nil || !info.Mode().IsRegular() {
-			l.c.errorf(name, 0, RuleFileType, "must be a regular file")
-			l.refused[name] = true
-			return false
-		}
-		l.found[name] = info
-		return false
+		l.regular(name, entry)
+		return folderPlain, false
 	case m == memberSkill:
 		if !mode.IsDir() {
 			l.c.errorf(name, 0, RuleFileType, "must be a folder")
 			l.refused[name] = true
-			return false
+			return folderPlain, false
 		}
 		l.found[name] = nil
-		return l.ancestors[name]
+		return folderSkill, !l.skipped[name]
 	case l.ancestors[name] && mode.IsDir():
-		return true
-	case inSkill:
-		return false
+		return folderPlain, true
 	}
 	l.c.errorf(name, 0, RuleUndeclared, "the manifest does not declare this path")
-	return false
+	return folderPlain, false
+}
+
+// regular records a file the loader reads, from what its listing says, or
+// refuses it when it is not a regular file.
+func (l *loader) regular(name string, entry fs.DirEntry) bool {
+	info, err := entry.Info()
+	if !entry.Type().IsRegular() || err != nil || !info.Mode().IsRegular() {
+		l.c.errorf(name, 0, RuleFileType, "must be a regular file")
+		l.refused[name] = true
+		return false
+	}
+	l.found[name] = info
+	return true
 }
 
 // read opens a declared file and reads at most limit bytes of it, and at most
@@ -290,7 +353,7 @@ func (l *loader) read(name string, limit int) ([]byte, bool) {
 	left := MaxFolderBytes - l.readBytes
 	listed := l.found[name]
 	switch {
-	case left <= 0:
+	case left < 0:
 		l.c.errorf(agentDir, 0, RuleFolderSize, "the files of the pack must be at most %d bytes together",
 			MaxFolderBytes)
 		return nil, false

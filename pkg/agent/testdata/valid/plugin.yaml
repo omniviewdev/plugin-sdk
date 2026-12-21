@@ -7,3 +7,6 @@ agent:
   prompts:
     - agent/prompts/explain_resource.prompt.md
     - agent/prompts/summarize_logs.prompt.md
+  skills:
+    - agent/skills/crash-loop
+    - agent/skills/size_check
