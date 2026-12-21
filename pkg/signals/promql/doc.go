@@ -27,8 +27,9 @@
 // and the frames that are kept say that one was left out with the cause signals.CauseBudget. The frames of one
 // answer are held to what the host admits of a response, signals.MaxPoints rows and signals.MaxResponseBytes, and a
 // series that would take them past it is left out, with the cause signals.CauseRows or signals.CauseBytes. The
-// decoder holds no more than that while it reads: the first 64 series of a subject by sorted labels, and the rows of
-// those between all the subjects, so that what it holds does not grow with the answer.
+// first 64 series of each subject by sorted labels are chosen first, and the rows are given out to the chosen ones in
+// the order of the subjects and labels, so that the frames are the same whatever the order that the series come in.
+// The cause budget says that more than 64 series matched the subject, and it does not depend on which were kept.
 //
 // The identity of a series is never trimmed. A series that has more than signals.MaxLabels labels, or a key or a value
 // over its cap in signals.MaxLabelKeyBytes and signals.MaxLabelValueBytes, or a key that two of its labels share, is
@@ -45,8 +46,9 @@
 // The body is untrusted. Decode refuses a body of more than signals.MaxResponseBytes before it reads it, and the
 // provider must read no more than that from the source, because a decoder cannot bound what the provider has already
 // read. The decoder reads the body once, except that the data of an answer that comes before its status, or a result
-// that comes before its type, is passed over and read again, once, when it is known to be wanted. It holds what is
-// above and the labels and the samples of one series.
+// that comes before its type, is passed over and read again, once, when it is known to be wanted, and that the
+// samples of the series that become frames of a matrix are read again from the body, one series at a time. It holds
+// what is above, and the labels and the samples of one series.
 //
 // # Refusals
 //

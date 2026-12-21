@@ -47,16 +47,16 @@ func podRequest(pods int, window signals.ReadWindow) Request {
 }
 
 // run decodes a body with a decoder that the test holds, so that what the decoder held can be read afterwards.
-func run(t *testing.T, body string, request Request) *decoder {
+func run(t *testing.T, body string, request Request) (*decoder, []signals.Frame) {
 	t.Helper()
 	asked, refused := request.plan()
 	require.Nil(t, refused)
 	d := &decoder{
 		scan: scanner{b: []byte(body), pos: 0, inexact: false}, request: &request, read: asked, resultAt: -1, dataAt: -1,
 	}
-	_, refused = d.run()
+	frames, refused := d.run()
 	require.Nil(t, refused)
-	return d
+	return d, frames
 }
 
 // The decoder keeps the series that can become frames and no more, as it reads, whatever the order that they come in
@@ -78,19 +78,20 @@ func TestTheDecoderNeverHoldsMoreSeriesThanAResponseMay(t *testing.T) {
 	body.WriteString(`]}}`)
 	window := signals.ReadWindow{Range: &signals.Window{From: from, To: from, Step: stepSize}}
 
-	d := run(t, body.String(), podRequest(pods, window))
+	d, frames := run(t, body.String(), podRequest(pods, window))
 
 	m := &d.matrix
 	require.LessOrEqual(t, m.peakSeries, pods*(signals.MaxSeriesPerSubject+1),
 		"a subject holds its 64 series and the one that is added before another is let go")
 	require.Equal(t, pods*signals.MaxSeriesPerSubject, m.retained, "and 64 are what is left")
-	for subject := range m.cands {
-		require.Len(t, m.cands[subject], signals.MaxSeriesPerSubject)
-		require.True(t, m.overflow[subject])
+	for subject := range m.recs {
+		require.Len(t, m.recs[subject], signals.MaxSeriesPerSubject)
+		require.Equal(t, series/pods, m.matched[subject], "while the series that match are all counted")
 	}
+	require.Len(t, frames, pods*signals.MaxSeriesPerSubject)
 }
 
-func TestTheDecoderNeverHoldsMoreRowsThanAResponseMay(t *testing.T) {
+func TestTheDecoderHoldsNoSampleOfASeriesThatItDoesNotMakeAFrameOf(t *testing.T) {
 	const slots = 3000
 	var body strings.Builder
 	body.WriteString(`{"status":"success","data":{"resultType":"matrix","result":[`)
@@ -104,12 +105,12 @@ func TestTheDecoderNeverHoldsMoreRowsThanAResponseMay(t *testing.T) {
 	body.WriteString(`]}}`)
 	window := signals.ReadWindow{Range: &signals.Window{From: from, To: from + (slots-1)*stepSize, Step: stepSize}}
 
-	d := run(t, body.String(), podRequest(1, window))
+	d, frames := run(t, body.String(), podRequest(1, window))
 
 	m := &d.matrix
-	require.LessOrEqual(t, m.peakRows, signals.MaxPoints+slots, "the rows held pass the cap by the series that is added")
-	require.LessOrEqual(t, m.rows, signals.MaxPoints)
-	require.Equal(t, signals.MaxPoints/slots, m.retained)
+	require.LessOrEqual(t, m.peakSeries, signals.MaxSeriesPerSubject+1)
+	require.LessOrEqual(t, cap(m.times), signals.MaxPoints, "the samples of a series are held for one series at a time")
+	require.Len(t, frames, signals.MaxPoints/slots, "and the budget on rows is given to the first series that fit it")
 }
 
 // The samples of one series are held to what a frame holds, and the scratch that reads them does not grow past it.
@@ -125,9 +126,10 @@ func TestTheSamplesOfOneSeriesAreHeldToAFrame(t *testing.T) {
 	body.WriteString(`]}]}}`)
 	window := signals.ReadWindow{Range: &signals.Window{From: 1_700_000_000_000_000, To: 1_700_100_000_000_000}}
 
-	d := run(t, body.String(), podRequest(1, window))
+	d, frames := run(t, body.String(), podRequest(1, window))
 
 	require.LessOrEqual(t, cap(d.matrix.times), signals.MaxPoints)
 	require.LessOrEqual(t, cap(d.matrix.values), signals.MaxPoints)
-	require.Len(t, d.matrix.cands[0][0].times, signals.MaxPoints)
+	require.Equal(t, signals.MaxPoints, d.matrix.recs[0][0].rows)
+	require.Equal(t, signals.MaxPoints, frames[0].Rows)
 }

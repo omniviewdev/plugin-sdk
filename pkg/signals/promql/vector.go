@@ -17,18 +17,20 @@ func (d *decoder) vectorSeries() bool {
 	d.labels = d.labels[:0]
 	d.refused, d.repaired = false, false
 	var found sample
-	have := false
+	var metric, value bool
 	ok := d.scan.members(func(key []byte, escaped bool) bool {
 		if escaped {
 			return d.scan.skip(0)
 		}
 		switch string(key) {
 		case "metric":
-			return d.metric()
+			return d.once(&metric) && d.metric()
 		case "value":
+			if !d.once(&value) {
+				return false
+			}
 			var ok bool
 			found, ok = d.scan.sample()
-			have = ok
 			return ok
 		case "histogram":
 			return d.refuse(InvalidResult, histogramSentence)
@@ -36,7 +38,7 @@ func (d *decoder) vectorSeries() bool {
 			return d.scan.skip(0)
 		}
 	})
-	if !ok || !have {
+	if !ok || !value {
 		return false
 	}
 	if d.refused {

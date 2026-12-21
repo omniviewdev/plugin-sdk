@@ -29,85 +29,90 @@ func (s causeSet) list() []signals.Cause {
 	return out
 }
 
-// candidate is a series of the answer that maps to a subject and that the decoder keeps, with its samples. The decoder
-// keeps a series only while it is among those that can become a frame.
-type candidate struct {
+// record is a series of the answer that maps to a subject and is among its first by sorted labels: what the series is,
+// and where it is in the body. It holds no sample. The samples of the series that become a frame are read again from
+// the body, one series at a time, when the frames are made.
+type record struct {
 	labels []signals.Label
-	// times and values are the samples of the series. A sample of a grid holds its slot, and another holds its time in
-	// microseconds. A gap holds NaN, which a value never is.
-	times  []int64
-	values []float64
-	// rows is what the frame of the series holds.
-	rows int
-	// causes are what was cut or changed in the series: a text that was repaired, and samples over the cap of a frame.
-	causes causeSet
+	// start is where the series is in the body.
+	start int
+	// rows is what the frame of the series holds, and capped is whether the series has more samples than a frame holds.
+	rows   int
+	capped bool
+	// repaired is whether a text of its labels was not UTF-8.
+	repaired bool
 }
 
-// matrixState is what the decoder holds of a matrix while it reads it. It never holds more than a response may: at most
-// signals.MaxSeriesPerSubject series for a subject, at most signals.MaxPoints rows between all of them, and the labels
-// and samples of one series that is read. A series that would pass either is not kept, or it takes the place of one
-// that sorts after it, so the series that are kept are always the first by subject and sorted labels.
+// matrixState is what the decoder holds of a matrix while it reads it. It is read in two passes. The first holds, for
+// each subject, the records of its first signals.MaxSeriesPerSubject series by sorted labels, and counts the series
+// that match the subject, and it holds no sample: a series is read once, to see its labels and its samples, and let
+// go. What is kept then does not depend on the order that the series come in. The second pass gives out the budget on
+// rows, in the order of the subjects and labels, and reads the samples of the series that fit it, one series at a time.
 type matrixState struct {
-	// seen says which subjects have a series in the answer, whether it was kept or not.
-	seen []bool
-	// cands are the series that are kept, for each subject in the order of their labels.
-	cands [][]candidate
-	// overflow says for each subject that the cap on its series left one out.
-	overflow []bool
-	// rows is the rows of the series that are kept.
-	rows int
-	// cut is the first series that the cap on rows left out, as its subject and labels. A series that sorts at or after
-	// it is left out, whatever room there is, because the frames are a prefix.
-	cut        bool
-	cutSubject int
-	cutLabels  []signals.Label
+	// matched is the number of series that match each subject, whether they are kept or not.
+	matched []int
+	// recs are the records of each subject in the order of their labels.
+	recs [][]record
 
-	// times and values are the samples of the series that is read, at most signals.MaxPoints of them. last is the slot
-	// or the time of the last, and capped is whether it has more than a frame holds.
-	times  []int64
-	values []float64
-	last   int64
-	capped bool
+	// times and values are the samples of the series that is read, at most signals.MaxPoints of them, and the first
+	// pass holds none. count is the samples that the series has, last is the slot or the time of the last, and capped
+	// is whether it has more than a frame holds. collect is whether the samples are kept.
+	times   []int64
+	values  []float64
+	count   int
+	last    int64
+	capped  bool
+	collect bool
 
-	// retained, peakSeries and peakRows count the series and the rows that are held, and the most that were, as a series
-	// is added and before the one that it displaces is let go. The bound is tested with them.
+	// retained and peakSeries count the records that are held, and the most that were, as one is added and before the
+	// one that it displaces is let go. The bound is tested with them.
 	retained   int
 	peakSeries int
-	peakRows   int
 }
 
 func (m *matrixState) init(d *decoder) {
 	subjects := len(d.request.Subjects)
-	m.seen = make([]bool, subjects)
-	m.cands = make([][]candidate, subjects)
-	m.overflow = make([]bool, subjects)
+	m.matched = make([]int, subjects)
+	m.recs = make([][]record, subjects)
 	room := min(len(d.scan.b)/bytesPerSample, signals.MaxPoints)
 	m.times = make([]int64, 0, room)
 	m.values = make([]float64, 0, room)
-	m.last = math.MinInt64
+	m.reset()
 }
 
 // reset makes room for the next series.
 func (m *matrixState) reset() {
 	m.times, m.values = m.times[:0], m.values[:0]
-	m.last, m.capped = math.MinInt64, false
+	m.count, m.last, m.capped = 0, math.MinInt64, false
 }
 
-// matrixSeries reads a series of a matrix, and keeps it when it maps to a subject and is among the first.
+// once marks a member of a series as read, and refuses the answer when it was read already.
+func (d *decoder) once(read *bool) bool {
+	if *read {
+		return d.repeat("a series of the answer repeats a member")
+	}
+	*read = true
+	return true
+}
+
+// matrixSeries reads a series of a matrix in the first pass, and keeps its record when it maps to a subject and is
+// among the first of it.
 func (d *decoder) matrixSeries() bool {
 	m := &d.matrix
+	start := d.scan.pos
 	d.labels = d.labels[:0]
 	d.refused, d.repaired = false, false
 	m.reset()
+	var metric, values bool
 	ok := d.scan.members(func(key []byte, escaped bool) bool {
 		if escaped {
 			return d.scan.skip(0)
 		}
 		switch string(key) {
 		case "metric":
-			return d.metric()
+			return d.once(&metric) && d.metric()
 		case "values":
-			return d.scan.elements(d.point)
+			return d.once(&values) && d.scan.elements(d.point)
 		case "histograms":
 			return d.refuse(InvalidResult, histogramSentence)
 		default:
@@ -121,7 +126,7 @@ func (d *decoder) matrixSeries() bool {
 	case d.refused:
 		d.cuts.add(signals.CauseBytes)
 		return true
-	case len(m.times) == 0:
+	case m.count == 0:
 		// A series with no sample says nothing, and is no series.
 		return true
 	}
@@ -130,13 +135,14 @@ func (d *decoder) matrixSeries() bool {
 		return false
 	}
 	if ours {
-		m.seen[subject] = true
-		m.offer(d, subject)
+		m.matched[subject]++
+		m.offer(d, subject, start)
 	}
 	return true
 }
 
-// point reads a sample of the series, and keeps it if it is on the grid or in the range of the read.
+// point reads a sample of the series. It checks it against the grid or the range of the read, counts it, and keeps it
+// in the second pass if a frame holds it.
 func (d *decoder) point() bool {
 	s, ok := d.scan.sample()
 	if !ok {
@@ -157,16 +163,19 @@ func (d *decoder) point() bool {
 		return d.refuse(InvalidResult, "the times of a series of the answer do not strictly ascend")
 	}
 	m.last = at
-	if len(m.times) >= signals.MaxPoints {
+	m.count++
+	if m.count > signals.MaxPoints {
 		m.capped = true
 		return true
 	}
-	value := s.v
-	if s.gap {
-		value = math.NaN()
+	if m.collect {
+		value := s.v
+		if s.gap {
+			value = math.NaN()
+		}
+		m.times = append(m.times, at)
+		m.values = append(m.values, value)
 	}
-	m.times = append(m.times, at)
-	m.values = append(m.values, value)
 	return true
 }
 
@@ -183,92 +192,62 @@ func compareLabels(a, b []signals.Label) int {
 	return cmp.Compare(len(a), len(b))
 }
 
-// beyondCut reports whether a series sorts at or after the first that the cap on rows left out.
-func (m *matrixState) beyondCut(subject int, labels []signals.Label) bool {
-	return m.cut && (subject > m.cutSubject || (subject == m.cutSubject && compareLabels(labels, m.cutLabels) >= 0))
-}
-
-// offer keeps the series that was read, if it is among the first, and lets go of what it displaces.
-func (m *matrixState) offer(d *decoder, subject int) {
-	rows := d.read.slots
-	if d.read.step == 0 {
-		rows = len(m.times)
-	}
-	if m.beyondCut(subject, d.labels) {
-		d.cuts.add(signals.CauseRows)
-		return
-	}
-	list := m.cands[subject]
+// offer keeps the record of the series that was read if it is among the first of its subject, and lets go of the one
+// that it displaces.
+func (m *matrixState) offer(d *decoder, subject, start int) {
+	list := m.recs[subject]
 	at := 0
 	for at < len(list) && compareLabels(list[at].labels, d.labels) <= 0 {
 		at++
 	}
 	if at >= signals.MaxSeriesPerSubject {
-		m.overflow[subject] = true
 		return
 	}
-	kept := candidate{
-		labels: slices.Clone(d.labels), times: slices.Clone(m.times), values: slices.Clone(m.values), rows: rows,
+	rows := d.read.slots
+	if d.read.step == 0 {
+		rows = min(m.count, signals.MaxPoints)
 	}
-	if d.repaired {
-		kept.causes.add(signals.CauseUTF8)
-	}
-	if m.capped {
-		kept.causes.add(signals.CauseRows)
-	}
-	m.cands[subject] = slices.Insert(list, at, kept)
-	m.rows += rows
+	m.recs[subject] = slices.Insert(list, at, record{
+		labels: slices.Clone(d.labels), start: start, rows: rows, capped: m.capped, repaired: d.repaired,
+	})
 	m.retained++
-	m.peakSeries, m.peakRows = max(m.peakSeries, m.retained), max(m.peakRows, m.rows)
-	if len(m.cands[subject]) > signals.MaxSeriesPerSubject {
-		m.drop(subject)
-		m.overflow[subject] = true
-	}
-	for m.rows > signals.MaxPoints {
-		last := m.highest()
-		m.cut, m.cutSubject, m.cutLabels = true, last, m.drop(last)
-		d.cuts.add(signals.CauseRows)
+	m.peakSeries = max(m.peakSeries, m.retained)
+	if len(m.recs[subject]) > signals.MaxSeriesPerSubject {
+		last := m.recs[subject]
+		last[len(last)-1] = record{}
+		m.recs[subject] = last[:len(last)-1]
+		m.retained--
 	}
 }
 
-// highest returns the last subject that has a series that is kept.
-func (m *matrixState) highest() int {
-	for subject := len(m.cands) - 1; subject > 0; subject-- {
-		if len(m.cands[subject]) > 0 {
-			return subject
-		}
-	}
-	return 0
-}
-
-// drop lets go of the last series of a subject, which sorts after the others, and returns its labels.
-func (m *matrixState) drop(subject int) []signals.Label {
-	list := m.cands[subject]
-	gone := list[len(list)-1]
-	list[len(list)-1] = candidate{}
-	m.cands[subject] = list[:len(list)-1]
-	m.rows -= gone.rows
-	m.retained--
-	return gone.labels
-}
-
-// assembleMatrix makes the frames of a matrix: a series frame for each series that is kept, and a frame of the status
-// missing when a subject has none in the answer. The frames hold at most signals.MaxResponseBytes between them, with
-// the frame of the status, whose room is kept before the series are given theirs.
+// assembleMatrix makes the frames of a matrix in its second pass: a series frame for each series that is kept and that
+// the budget on rows reaches, and a frame of the status missing when a subject has no series in the answer. The budget
+// is given out in the order of the subjects and labels and stops at the first series that does not fit, so the frames
+// are the first of them, whatever the order that the series came in. They hold at most signals.MaxResponseBytes between
+// them, with the frame of the status, whose room is kept before the series are given theirs.
 func (d *decoder) assembleMatrix() ([]signals.Frame, *Error) {
 	m := &d.matrix
+	m.collect = true
 	var gone signals.Frame
-	missing := slices.Contains(m.seen, false)
-	size := 0
+	missing := slices.Contains(m.matched, 0)
+	size, rows := 0, 0
 	if missing {
 		gone = signals.NoData(signals.KindSeries, signals.StatusMissing, missingSentence)
 		size = gone.Size()
 	}
 	frames := make([]signals.Frame, 0, m.retained+1)
 build:
-	for subject := range m.cands {
-		for i := range m.cands[subject] {
-			frame, refused := d.seriesFrame(&m.cands[subject][i], subject)
+	for subject := range m.recs {
+		for i := range m.recs[subject] {
+			rec := &m.recs[subject][i]
+			if rows+rec.rows > signals.MaxPoints {
+				d.cuts.add(signals.CauseRows)
+				break build
+			}
+			if !d.reread(rec) {
+				return nil, d.rereadRefusal()
+			}
+			frame, refused := d.seriesFrame(rec, subject)
 			if refused != nil {
 				return nil, refused
 			}
@@ -276,7 +255,7 @@ build:
 				d.cuts.add(signals.CauseBytes)
 				break build
 			}
-			size += frame.Size()
+			rows, size = rows+rec.rows, size+frame.Size()
 			frames = append(frames, frame)
 		}
 	}
@@ -291,6 +270,27 @@ build:
 	return frames, nil
 }
 
+// reread reads the samples of a series that is kept, from where it is in the body.
+func (d *decoder) reread(rec *record) bool {
+	d.matrix.reset()
+	d.scan.pos = rec.start
+	return d.scan.members(func(key []byte, escaped bool) bool {
+		if !escaped && string(key) == "values" {
+			return d.scan.elements(d.point)
+		}
+		return d.scan.skip(0)
+	})
+}
+
+// rereadRefusal is what a second read of a series that the first read says is whole refuses with. It cannot be, and is
+// a body that changed under the decoder, which a slice of bytes does not.
+func (d *decoder) rereadRefusal() *Error {
+	if d.err != nil {
+		return d.err
+	}
+	return malformed()
+}
+
 // missingSentence is what the frame of the status missing says.
 const missingSentence = "the answer holds no series for a subject of the read"
 
@@ -301,31 +301,39 @@ func addCauses(f *signals.Frame, causes ...signals.Cause) {
 	}
 }
 
-// seriesFrame makes the frame of a series that is kept, with the causes that are its own.
-func (d *decoder) seriesFrame(c *candidate, subject int) (signals.Frame, *Error) {
+// seriesFrame makes the frame of a series that is kept from the samples that were read, with the causes that are its
+// own. The cause budget is on the frames of a subject that more than signals.MaxSeriesPerSubject series match, whether
+// the series that were left out are the ones that sort last or not.
+func (d *decoder) seriesFrame(rec *record, subject int) (signals.Frame, *Error) {
 	r := d.request
-	labels, causes := frameLabels(c.labels)
-	causes |= c.causes
-	if d.matrix.overflow[subject] {
+	m := &d.matrix
+	labels, causes := frameLabels(rec.labels)
+	if rec.repaired {
+		causes.add(signals.CauseUTF8)
+	}
+	if rec.capped {
+		causes.add(signals.CauseRows)
+	}
+	if m.matched[subject] > signals.MaxSeriesPerSubject {
 		causes.add(signals.CauseBudget)
 	}
 	spec := signals.SeriesSpec{
-		Source: r.Source, Stream: nil, Rows: c.rows, Signal: r.Signal, Display: r.Display, Unit: r.Unit, Labels: labels,
-		IdentityScope: r.IdentityScope, ObservedAt: d.observedAt(c),
+		Source: r.Source, Stream: nil, Rows: rec.rows, Signal: r.Signal, Display: r.Display, Unit: r.Unit, Labels: labels,
+		IdentityScope: r.IdentityScope, ObservedAt: d.observedAt(),
 	}
 	var frame signals.Frame
 	var err error
 	if d.read.step > 0 {
 		b := signals.NewGridSeries(spec, signals.Grid{From: d.read.from, Step: d.read.step})
 		if _, err = b.AddSubject(r.Subjects[subject].PluginID, r.Subjects[subject].Subject); err == nil {
-			d.fillGrid(b, c.times, c.values)
+			d.fillGrid(b, m.times, m.values)
 			frame, err = b.Frame()
 		}
 	} else {
 		b := signals.NewSeries(spec)
 		if _, err = b.AddSubject(r.Subjects[subject].PluginID, r.Subjects[subject].Subject); err == nil {
 			b.Window(d.read.from, d.read.to)
-			fillOwn(b, c.times, c.values)
+			fillOwn(b, m.times, m.values)
 			frame, err = b.Frame()
 		}
 	}
@@ -336,9 +344,9 @@ func (d *decoder) seriesFrame(c *candidate, subject int) (signals.Frame, *Error)
 	return frame, nil
 }
 
-// observedAt is the time of the last sample of the series, which is when the source last measured it.
-func (d *decoder) observedAt(c *candidate) int64 {
-	last := c.times[len(c.times)-1]
+// observedAt is the time of the last sample of the series that was read, which is when the source last measured it.
+func (d *decoder) observedAt() int64 {
+	last := d.matrix.times[len(d.matrix.times)-1]
 	if d.read.step > 0 {
 		return d.read.from + last*d.read.step
 	}

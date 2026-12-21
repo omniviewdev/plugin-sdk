@@ -308,3 +308,136 @@ func TestAnAnswerAtTheCapOnBytesStillFitsAResponse(t *testing.T) {
 	require.Less(t, signals.MaxResponseBytes-size, 4096, "and the answer is cut where the cap is, and not far before it")
 	require.Less(t, len(frames), subjects*perPod, "some series were left out")
 }
+
+// A subject keeps its first 64 series by sorted labels, and only then is the budget on rows given out, in the order of
+// the subjects and labels. A series of one subject that does not make its 64 takes no row from another subject, so
+// what is kept is the same whatever the order that the series come in.
+func TestTheRowsOfASeriesThatIsNotKeptAreNoOneElsesCost(t *testing.T) {
+	long := &strings.Builder{}
+	long.WriteString(`{"metric":{"pod":"pod-a","container":"z"},"values":[`)
+	for i := range signals.MaxPoints {
+		if i > 0 {
+			long.WriteByte(',')
+		}
+		long.WriteString(`[` + strconv.Itoa(1_700_000_000+i) + `,"1"]`)
+	}
+	long.WriteString(`]}`)
+	one := func(pod, container string) string {
+		return `{"metric":{"pod":"` + pod + `","container":"` + container + `"},"values":[[1700000001,"1"]]}`
+	}
+	var firstSixtyFour []string
+	for i := range signals.MaxSeriesPerSubject {
+		firstSixtyFour = append(firstSixtyFour, one("pod-a", pad2(i)))
+	}
+	own := rangeOf(start, start+int64(signals.MaxPoints)*1_000_000, 0)
+	request := requestFor(own, "pod-a", "pod-b")
+	orders := map[string][]string{
+		"the long series first": slices.Concat([]string{long.String(), one("pod-b", "a")}, firstSixtyFour),
+		"the long series last":  slices.Concat([]string{one("pod-b", "a")}, firstSixtyFour, []string{long.String()}),
+		"the long series between": slices.Concat(
+			firstSixtyFour[:30], []string{long.String(), one("pod-b", "a")}, firstSixtyFour[30:]),
+		"the other subject last": slices.Concat([]string{long.String()}, firstSixtyFour, []string{one("pod-b", "a")}),
+	}
+	var first []signals.Frame
+	for name, order := range orders {
+		frames := decode(t, matrixOf(order...), request)
+		require.Len(t, frames, signals.MaxSeriesPerSubject+1, name)
+		require.Equal(t, "pod-b", subjectName(&frames[len(frames)-1]), "%s: the series of pod-b is kept", name)
+		for i := range signals.MaxSeriesPerSubject {
+			require.Equal(t, pad2(i), labelMap(&frames[i])["container"], name)
+			require.Equal(t, []signals.Cause{signals.CauseBudget}, causes(&frames[i]),
+				"%s: the 65 series that match pod-a are more than it keeps", name)
+		}
+		require.False(t, frames[signals.MaxSeriesPerSubject].Meta.Truncated.Truncated, name)
+		if first == nil {
+			first = frames
+		}
+		require.Equal(t, first, frames, "the answer is the same for every order of arrival: %s", name)
+	}
+}
+
+func TestARepairedLabelIsHeldToItsCapsBeforeItIsMatched(t *testing.T) {
+	// 0xff is one byte and U+FFFD is three, so a value of 1,023 bytes and 0xff is 1,026 once it is repaired.
+	over := strings.Repeat("a", signals.MaxLabelValueBytes-1) + "\xff"
+	atCap := strings.Repeat("a", signals.MaxLabelValueBytes-3) + "\xff"
+	overKey := strings.Repeat("k", signals.MaxLabelKeyBytes-1) + "\xff"
+	matrix := func(labels string) []byte {
+		return []byte(matrixHead + `{"metric":{"pod":"pod-a",` + labels + `},"values":[[1700000000,"1"]]}]}}`)
+	}
+	vector := func(labels string) []byte {
+		return []byte(`{"status":"success","data":{"resultType":"vector","result":[` +
+			`{"metric":{"pod":"pod-a",` + labels + `},"value":[1700000000,"1"]}]}}`)
+	}
+	for _, labels := range []string{`"v":"` + over + `"`, `"` + overKey + `":"v"`} {
+		matched := 0
+		counting := func(request promql.Request) promql.Request {
+			inner := request.Match
+			request.Match = func(l []signals.Label) (int, bool) {
+				matched++
+				return inner(l)
+			}
+			return request
+		}
+		frames := decode(t, matrix(labels), counting(requestFor(rangeOf(start, start, step), "pod-a")))
+		require.Equal(t, signals.StatusMissing, frames[0].Meta.Status, "the series is left out, and not matched")
+		require.Equal(t, []signals.Cause{signals.CauseBytes}, causes(&frames[0]))
+		frames = decode(t, vector(labels), counting(requestFor(currentAt(start, 0), "pod-a")))
+		require.Equal(t, []signals.Status{signals.StatusMissing}, statuses(&frames[0]))
+		require.Equal(t, []signals.Cause{signals.CauseBytes}, causes(&frames[0]))
+		require.Zero(t, matched, "no label of it reached Match")
+	}
+	frames := decode(t, matrix(`"v":"`+atCap+`"`), requestFor(rangeOf(start, start, step), "pod-a"))
+	require.Equal(t, signals.StatusOK, frames[0].Meta.Status, "a value that is at its cap once it is repaired is kept")
+	require.Equal(t, []signals.Cause{signals.CauseUTF8}, causes(&frames[0]))
+}
+
+func TestARepeatedMemberOfASeriesIsRefused(t *testing.T) {
+	const (
+		metric = `"metric":{"pod":"pod-a"}`
+		huge   = `"metric":{"a":"1","b":"2","c":"3","d":"4","e":"5","f":"6","g":"7","h":"8","i":"9","j":"0",` +
+			`"k":"1","l":"2","m":"3","n":"4","o":"5","p":"6","q":"7"}`
+		values = `"values":[[1700000000,"1"]]`
+		value  = `"value":[1700000000,"1"]`
+	)
+	matrix := map[string]string{
+		"two metrics":                        `{` + metric + `,` + metric + `,` + values + `}`,
+		"an identity over its cap, then one": `{` + huge + `,` + metric + `,` + values + `}`,
+		"a valid identity, then one over":    `{` + metric + `,` + huge + `,` + values + `}`,
+		"two values":                         `{` + metric + `,` + values + `,` + values + `}`,
+		"values before and after metric":     `{` + values + `,` + metric + `,` + values + `}`,
+	}
+	for name, series := range matrix {
+		t.Run("a matrix, "+name, func(t *testing.T) {
+			refused := refusal(t, matrixOf(series), requestFor(rangeOf(start, start, step), "pod-a"))
+			require.Equal(t, promql.InvalidResult, refused.Kind)
+		})
+	}
+	vector := map[string]string{
+		"two metrics":                        `{` + metric + `,` + metric + `,` + value + `}`,
+		"an identity over its cap, then one": `{` + huge + `,` + metric + `,` + value + `}`,
+		"two values":                         `{` + metric + `,` + value + `,` + value + `}`,
+	}
+	for name, series := range vector {
+		t.Run("a vector, "+name, func(t *testing.T) {
+			body := []byte(`{"status":"success","data":{"resultType":"vector","result":[` + series + `]}}`)
+			refused := refusal(t, body, requestFor(currentAt(start, 0), "pod-a"))
+			require.Equal(t, promql.InvalidResult, refused.Kind)
+		})
+	}
+}
+
+func TestARepeatedMemberWinsOverAFailedStatus(t *testing.T) {
+	tests := map[string]string{
+		"the error type twice":                   `{"status":"error","errorType":"bad_data","errorType":"timeout"}`,
+		"the error type twice, in another order": `{"errorType":"bad_data","errorType":"bad_data","status":"error"}`,
+		"the status twice":                       `{"status":"error","status":"error","errorType":"bad_data"}`,
+		"the error twice":                        `{"status":"error","error":"a","error":"b","errorType":"bad_data"}`,
+		"the data twice":                         `{"status":"error","data":null,"data":null,"errorType":"bad_data"}`,
+	}
+	for name, body := range tests {
+		t.Run(name, func(t *testing.T) {
+			refused := refusal(t, []byte(body), requestFor(rangeOf(start, start, step), "pod-a"))
+			require.Equal(t, promql.InvalidResult, refused.Kind)
+		})
+	}
+}

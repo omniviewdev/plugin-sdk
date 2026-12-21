@@ -37,10 +37,13 @@ import (
 //
 // The body is untrusted. A body longer than signals.MaxResponseBytes is refused before it is read, and a provider reads
 // no more than that from the source, so that it never holds more. The decoder holds at most what a response may:
-// signals.MaxSeriesPerSubject series for a subject, signals.MaxPoints rows between them, and the labels and samples of
-// the one series that it is reading. A series that would pass a bound is not kept, and the frames say so. The body is
-// read once, except for data that comes before its status and a result that comes before its type, which are passed
-// over and read again, once. A point costs no allocation but the growth of a column.
+// signals.MaxSeriesPerSubject records of series for a subject, which hold no sample, and the labels and samples of the
+// one series that it is reading. A matrix is read in two passes: the first chooses the first series of each subject by
+// sorted labels, and the second gives out the budget of signals.MaxPoints rows to the chosen ones in the order of the
+// subjects and labels, and reads their samples again from the body, so that what is kept does not depend on the order
+// that the series come in. A series that would pass a bound is not kept, and the frames say so. Data that comes before
+// its status and a result that comes before its type are passed over and read again, once. A point costs no
+// allocation but the growth of a column.
 func Decode(body []byte, request Request) ([]signals.Frame, error) {
 	read, refused := request.plan()
 	if refused != nil {
@@ -92,8 +95,10 @@ type decoder struct {
 	resultAt   int
 	resultSeen bool
 	dataAt     int
-	// members says which members of the answer were read, so that none is read twice.
-	members uint8
+	// members says which members of the answer were read, so that none is read twice, and duplicate is the refusal of
+	// the first that was met again, which wins over what the answer says of itself.
+	members   uint8
+	duplicate *Error
 	// err is the first refusal that is not the body's shape.
 	err *Error
 
@@ -128,10 +133,18 @@ const (
 	memberResult
 )
 
+// repeat refuses the answer for a member that it has twice.
+func (d *decoder) repeat(detail string) bool {
+	if d.duplicate == nil {
+		d.duplicate = refuse(InvalidResult, detail)
+	}
+	return d.refuse(InvalidResult, detail)
+}
+
 // first marks a member as read, and refuses the answer when it was read already.
 func (d *decoder) first(member uint8) bool {
 	if d.members&member != 0 {
-		return d.refuse(InvalidResult, "the answer repeats a member")
+		return d.repeat("the answer repeats a member")
 	}
 	d.members |= member
 	return true
@@ -144,6 +157,10 @@ func (d *decoder) run() ([]signals.Frame, *Error) {
 		// The data came before the status, so it was passed over, and is read now that it is known to be wanted.
 		d.scan.pos = d.dataAt
 		ok = d.readData()
+	}
+	if d.duplicate != nil {
+		// A member that is repeated is refused whatever the answer says, so a failed answer cannot hide it.
+		return nil, d.duplicate
 	}
 	if d.status == statusFailure {
 		return nil, refuse(d.failure, "the source answered with an error")
@@ -325,35 +342,7 @@ func (d *decoder) metric() bool {
 	count := 0
 	ok := d.scan.members(func(key []byte, escaped bool) bool {
 		count++
-		raw, escapedValue, ok := d.scan.text()
-		if !ok {
-			return false
-		}
-		if d.refused {
-			return true
-		}
-		if count > signals.MaxLabels || len(key) > rawFactor*signals.MaxLabelKeyBytes ||
-			len(raw) > rawFactor*signals.MaxLabelValueBytes {
-			d.refused = true
-			return true
-		}
-		name, ok := unquote(key, escaped)
-		if !ok {
-			return false
-		}
-		value, ok := unquote(raw, escapedValue)
-		if !ok {
-			return false
-		}
-		if len(name) > signals.MaxLabelKeyBytes || len(value) > signals.MaxLabelValueBytes {
-			d.refused = true
-			return true
-		}
-		name, keyRepaired := repair(name)
-		value, valueRepaired := repair(value)
-		d.repaired = d.repaired || keyRepaired || valueRepaired
-		d.labels = append(d.labels, signals.Label{Key: name, Value: value})
-		return true
+		return d.label(count, key, escaped)
 	})
 	if !ok {
 		return false
@@ -363,6 +352,49 @@ func (d *decoder) metric() bool {
 		d.refused = d.refused || d.labels[i].Key == d.labels[i-1].Key
 	}
 	return true
+}
+
+// label reads the value of the label that has the key given, which is the count'th of its series, and adds it to
+// d.labels unless the series is refused. It returns false only for a body that is not JSON.
+func (d *decoder) label(count int, key []byte, escaped bool) bool {
+	raw, escapedValue, ok := d.scan.text()
+	switch {
+	case !ok:
+		return false
+	case d.refused:
+		return true
+	case count > signals.MaxLabels || len(key) > rawFactor*signals.MaxLabelKeyBytes ||
+		len(raw) > rawFactor*signals.MaxLabelValueBytes:
+		d.refused = true
+		return true
+	}
+	name, ok := unquote(key, escaped)
+	if !ok {
+		return false
+	}
+	value, ok := unquote(raw, escapedValue)
+	if !ok {
+		return false
+	}
+	if !fits(name, value) {
+		d.refused = true
+		return true
+	}
+	name, keyRepaired := repair(name)
+	value, valueRepaired := repair(value)
+	d.repaired = d.repaired || keyRepaired || valueRepaired
+	// The text that a frame holds is the repaired one, which is longer, so it is held to its caps again.
+	if !fits(name, value) {
+		d.refused = true
+		return true
+	}
+	d.labels = append(d.labels, signals.Label{Key: name, Value: value})
+	return true
+}
+
+// fits reports whether a label is within the caps of the label of a frame.
+func fits(key, value string) bool {
+	return len(key) <= signals.MaxLabelKeyBytes && len(value) <= signals.MaxLabelValueBytes
 }
 
 // subjectOf maps the series that is read to its subject, and says whether it is one of the query's.
