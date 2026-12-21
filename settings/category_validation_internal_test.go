@@ -128,12 +128,15 @@ func TestValidateCategories(t *testing.T) {
 		cats []Category
 		want string
 	}{
-		"unknown parent":   {[]Category{root, child("c1", "ghost", "b")}, `unknown parent "ghost"`},
-		"self parent":      {[]Category{child("c1", "c1", "b")}, "parent cycle"},
-		"cycle":            {[]Category{child("c1", "c2", "b"), child("c2", "c1", "c")}, "parent cycle"},
-		"duplicate page":   {[]Category{root, child("plugin", "", "b")}, `duplicate category "plugin"`},
-		"setting on pages": {[]Category{root, child("c1", "plugin", "a")}, `setting "a" is declared on categories "plugin" and "c1"`},
-		"invalid page":     {[]Category{{ID: "p", Groups: []Group{{ID: "g", Parent: "x"}}}}, `unknown parent "x"`},
+		"unknown parent": {[]Category{root, child("c1", "ghost", "b")}, `unknown parent "ghost"`},
+		"self parent":    {[]Category{child("c1", "c1", "b")}, "parent cycle"},
+		"cycle":          {[]Category{child("c1", "c2", "b"), child("c2", "c1", "c")}, "parent cycle"},
+		"duplicate page": {[]Category{root, child("plugin", "", "b")}, `duplicate category "plugin"`},
+		"setting on pages": {
+			[]Category{root, child("c1", "plugin", "a")},
+			`setting "a" is declared on categories "plugin" and "c1"`,
+		},
+		"invalid page": {[]Category{{ID: "p", Groups: []Group{{ID: "g", Parent: "x"}}}}, `unknown parent "x"`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := ValidateCategories(tc.cats)
@@ -165,26 +168,28 @@ func TestOrderedSettingsTiesSortByLabel(t *testing.T) {
 }
 
 func TestProviderMergeUpdatesLayoutMetadataAndCloneIsolates(t *testing.T) {
-	declare := func(group string, min float64) []Category {
+	declare := func(group string, minimum float64) []Category {
 		return []Category{{
 			ID: "plugin", Order: 1, Groups: []Group{{ID: group, Label: "G"}},
-			Settings: map[string]Setting{"x": {ID: "x", Type: Integer, Default: 1, Group: group, Min: &min,
+			Settings: map[string]Setting{"x": {ID: "x", Type: Integer, Default: 1, Group: group, Min: &minimum,
 				VisibleWhen: &Condition{Setting: "x", In: []any{1}}}},
 		}}
 	}
-	p := NewProvider(ProviderOpts{PluginSettings: declare("old", 1)}).(*provider)
+	impl, ok := NewProvider(ProviderOpts{PluginSettings: declare("old", 1)}).(*provider)
+	require.True(t, ok)
+	p := impl
 	p.mergeSettings(declare("new", 5)...)
 
 	got := p.ListSettings()["plugin"]
 	require.Equal(t, "new", got.Groups[0].ID)
 	require.Equal(t, "new", got.Settings["x"].Group)
-	require.Equal(t, 5.0, *got.Settings["x"].Min)
+	require.InDelta(t, 5.0, *got.Settings["x"].Min, 0)
 
 	*got.Settings["x"].Min = 99
 	got.Settings["x"].VisibleWhen.In[0] = 42
 	got.Groups[0].ID = "mutated"
 	again := p.ListSettings()["plugin"]
-	require.Equal(t, 5.0, *again.Settings["x"].Min)
+	require.InDelta(t, 5.0, *again.Settings["x"].Min, 0)
 	require.Equal(t, 1, again.Settings["x"].VisibleWhen.In[0])
 	require.Equal(t, "new", again.Groups[0].ID)
 }
