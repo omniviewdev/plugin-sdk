@@ -766,7 +766,7 @@ that consumes this SDK must select the same fork in its own root `go.mod`:
 
 ```sh
 grpc_fork=github.com/omniviewdev/grpc-go
-grpc_version=v1.85.1-0.20261221014652-618d09a45119
+grpc_version=v1.85.1-0.20261221020036-f971715c210a
 go mod edit \
   "-replace=google.golang.org/grpc=${grpc_fork}@${grpc_version}"
 go mod tidy
