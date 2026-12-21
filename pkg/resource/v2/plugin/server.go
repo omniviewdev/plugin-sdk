@@ -174,6 +174,9 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 	if !announcesLinkKeys(ctx) {
 		withoutLinkKeys(out)
 	}
+	if !announcesFeature(ctx, resourcev2.FeaturePointReads) {
+		withoutPointReads(out)
+	}
 	if err = responseError(out, nil); err != nil {
 		if r.GetAction() != nil && !r.GetAction().GetDryRun() {
 			err = invalidActionResponse(err)

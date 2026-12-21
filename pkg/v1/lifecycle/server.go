@@ -2,6 +2,7 @@ package lifecycle
 
 import (
 	"context"
+	"io"
 	"os"
 	"sync"
 
@@ -53,6 +54,9 @@ type Server struct {
 	hostGraphDial func(uint32) (*grpc.ClientConn, error)
 	mu            sync.Mutex
 	bound         bool
+	refConn       io.Closer
+	refsClosed    bool
+	flight        flightWindow
 }
 
 // GetInfo returns the process metadata captured at lifecycle registration.
@@ -190,10 +194,13 @@ func literalKindToProto(kind telemetry.LiteralKind) lifecyclepb.SensitiveLiteral
 	}
 }
 
-// BindHostServices dials and binds the host callback exactly once.
+// BindHostServices binds each host callback independently, once per process.
 func (s *Server) BindHostServices(_ context.Context, req *lifecyclepb.BindHostServicesRequest) (*lifecyclepb.BindHostServicesResponse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if req.GetTelemetryBrokerId() != 0 {
+		return s.bindRefs(req)
+	}
 	if req.GetVersion() != hostconnections.Version || req.GetHostConnectionsBrokerId() == 0 {
 		return nil, status.Error(codes.FailedPrecondition, "Unsupported host connections binding.")
 	}

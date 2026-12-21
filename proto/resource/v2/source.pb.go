@@ -288,15 +288,18 @@ func (x *RepresentationBinding) GetRepresentation() *Representation {
 }
 
 type SourceOpenRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Version       uint32                 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
-	SessionId     string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	Generation    string                 `protobuf:"bytes,3,opt,name=generation,proto3" json:"generation,omitempty"`
-	Target        *ReadTarget            `protobuf:"bytes,4,opt,name=target,proto3" json:"target,omitempty"`
-	Mode          string                 `protobuf:"bytes,5,opt,name=mode,proto3" json:"mode,omitempty"`
-	Acquisition   *SourceAcquisition     `protobuf:"bytes,6,opt,name=acquisition,proto3" json:"acquisition,omitempty"`
-	Limits        *SourceLimits          `protobuf:"bytes,7,opt,name=limits,proto3" json:"limits,omitempty"`
-	Binding       *RepresentationBinding `protobuf:"bytes,8,opt,name=binding,proto3" json:"binding,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Version     uint32                 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
+	SessionId   string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Generation  string                 `protobuf:"bytes,3,opt,name=generation,proto3" json:"generation,omitempty"`
+	Target      *ReadTarget            `protobuf:"bytes,4,opt,name=target,proto3" json:"target,omitempty"`
+	Mode        string                 `protobuf:"bytes,5,opt,name=mode,proto3" json:"mode,omitempty"`
+	Acquisition *SourceAcquisition     `protobuf:"bytes,6,opt,name=acquisition,proto3" json:"acquisition,omitempty"`
+	Limits      *SourceLimits          `protobuf:"bytes,7,opt,name=limits,proto3" json:"limits,omitempty"`
+	Binding     *RepresentationBinding `protobuf:"bytes,8,opt,name=binding,proto3" json:"binding,omitempty"`
+	// point names the one record a point read opens. A host sends it only to a
+	// plugin whose catalog declares the dimension that selects an id.
+	Point         *ResourceAddress `protobuf:"bytes,9,opt,name=point,proto3" json:"point,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -383,6 +386,13 @@ func (x *SourceOpenRequest) GetLimits() *SourceLimits {
 func (x *SourceOpenRequest) GetBinding() *RepresentationBinding {
 	if x != nil {
 		return x.Binding
+	}
+	return nil
+}
+
+func (x *SourceOpenRequest) GetPoint() *ResourceAddress {
+	if x != nil {
+		return x.Point
 	}
 	return nil
 }
@@ -962,9 +972,11 @@ func (x *SourceCoverage) GetLimitations() []string {
 	return nil
 }
 
+// point confirms that the plugin serves the open's point as a point read.
 type SourceBegin struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Mode          string                 `protobuf:"bytes,1,opt,name=mode,proto3" json:"mode,omitempty"`
+	Point         bool                   `protobuf:"varint,2,opt,name=point,proto3" json:"point,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1004,6 +1016,13 @@ func (x *SourceBegin) GetMode() string {
 		return x.Mode
 	}
 	return ""
+}
+
+func (x *SourceBegin) GetPoint() bool {
+	if x != nil {
+		return x.Point
+	}
+	return false
 }
 
 type SourceSnapshot struct {
@@ -1587,7 +1606,7 @@ const file_proto_resource_v2_source_proto_rawDesc = "" +
 	"\fnative_query\x18\x02 \x01(\v2'.omniview.resource.v2.SourceNativeQueryH\x00R\vnativeQueryB\x06\n" +
 	"\x04kind\"e\n" +
 	"\x15RepresentationBinding\x12L\n" +
-	"\x0erepresentation\x18\x01 \x01(\v2$.omniview.resource.v2.RepresentationR\x0erepresentation\"\x88\x03\n" +
+	"\x0erepresentation\x18\x01 \x01(\v2$.omniview.resource.v2.RepresentationR\x0erepresentation\"\xc5\x03\n" +
 	"\x11SourceOpenRequest\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12\x1d\n" +
 	"\n" +
@@ -1599,7 +1618,8 @@ const file_proto_resource_v2_source_proto_rawDesc = "" +
 	"\x04mode\x18\x05 \x01(\tR\x04mode\x12I\n" +
 	"\vacquisition\x18\x06 \x01(\v2'.omniview.resource.v2.SourceAcquisitionR\vacquisition\x12:\n" +
 	"\x06limits\x18\a \x01(\v2\".omniview.resource.v2.SourceLimitsR\x06limits\x12E\n" +
-	"\abinding\x18\b \x01(\v2+.omniview.resource.v2.RepresentationBindingR\abinding\"4\n" +
+	"\abinding\x18\b \x01(\v2+.omniview.resource.v2.RepresentationBindingR\abinding\x12;\n" +
+	"\x05point\x18\t \x01(\v2%.omniview.resource.v2.ResourceAddressR\x05point\"4\n" +
 	"\n" +
 	"LabelEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
@@ -1637,9 +1657,10 @@ const file_proto_resource_v2_source_proto_rawDesc = "" +
 	"\x0eSourceCoverage\x12 \n" +
 	"\venumeration\x18\x01 \x01(\tR\venumeration\x12 \n" +
 	"\vconsistency\x18\x02 \x01(\tR\vconsistency\x12 \n" +
-	"\vlimitations\x18\x03 \x03(\tR\vlimitations\"!\n" +
+	"\vlimitations\x18\x03 \x03(\tR\vlimitations\"7\n" +
 	"\vSourceBegin\x12\x12\n" +
-	"\x04mode\x18\x01 \x01(\tR\x04mode\"]\n" +
+	"\x04mode\x18\x01 \x01(\tR\x04mode\x12\x14\n" +
+	"\x05point\x18\x02 \x01(\bR\x05point\"]\n" +
 	"\x0eSourceSnapshot\x12K\n" +
 	"\fobservations\x18\x01 \x03(\v2'.omniview.resource.v2.SourceObservationR\fobservations\"u\n" +
 	"\x11SourceSnapshotEnd\x12@\n" +
@@ -1725,10 +1746,11 @@ var file_proto_resource_v2_source_proto_goTypes = []any{
 	(*Value)(nil),                 // 25: omniview.resource.v2.Value
 	(*Representation)(nil),        // 26: omniview.resource.v2.Representation
 	(*ReadTarget)(nil),            // 27: omniview.resource.v2.ReadTarget
-	(*TimestampValue)(nil),        // 28: omniview.resource.v2.TimestampValue
-	(*ResourceReference)(nil),     // 29: omniview.resource.v2.ResourceReference
-	(*Coverage)(nil),              // 30: omniview.resource.v2.Coverage
-	(*DerivedFacts)(nil),          // 31: omniview.resource.v2.DerivedFacts
+	(*ResourceAddress)(nil),       // 28: omniview.resource.v2.ResourceAddress
+	(*TimestampValue)(nil),        // 29: omniview.resource.v2.TimestampValue
+	(*ResourceReference)(nil),     // 30: omniview.resource.v2.ResourceReference
+	(*Coverage)(nil),              // 31: omniview.resource.v2.Coverage
+	(*DerivedFacts)(nil),          // 32: omniview.resource.v2.DerivedFacts
 }
 var file_proto_resource_v2_source_proto_depIdxs = []int32{
 	25, // 0: omniview.resource.v2.SourceNativeQuery.query:type_name -> omniview.resource.v2.Value
@@ -1739,40 +1761,41 @@ var file_proto_resource_v2_source_proto_depIdxs = []int32{
 	3,  // 5: omniview.resource.v2.SourceOpenRequest.acquisition:type_name -> omniview.resource.v2.SourceAcquisition
 	0,  // 6: omniview.resource.v2.SourceOpenRequest.limits:type_name -> omniview.resource.v2.SourceLimits
 	4,  // 7: omniview.resource.v2.SourceOpenRequest.binding:type_name -> omniview.resource.v2.RepresentationBinding
-	6,  // 8: omniview.resource.v2.ResourceMetadata.labels:type_name -> omniview.resource.v2.LabelEntry
-	28, // 9: omniview.resource.v2.ResourceMetadata.created_at:type_name -> omniview.resource.v2.TimestampValue
-	8,  // 10: omniview.resource.v2.FieldPathSegment.member:type_name -> omniview.resource.v2.FieldPathMember
-	9,  // 11: omniview.resource.v2.FieldPathSegment.index:type_name -> omniview.resource.v2.FieldPathIndex
-	10, // 12: omniview.resource.v2.DocumentFieldPath.segments:type_name -> omniview.resource.v2.FieldPathSegment
-	11, // 13: omniview.resource.v2.DocumentCoverage.known_absent:type_name -> omniview.resource.v2.DocumentFieldPath
-	29, // 14: omniview.resource.v2.SourceRecord.reference:type_name -> omniview.resource.v2.ResourceReference
-	25, // 15: omniview.resource.v2.SourceRecord.body:type_name -> omniview.resource.v2.Value
-	26, // 16: omniview.resource.v2.SourceRecord.representation:type_name -> omniview.resource.v2.Representation
-	30, // 17: omniview.resource.v2.SourceRecord.coverage:type_name -> omniview.resource.v2.Coverage
-	13, // 18: omniview.resource.v2.SourceObservation.record:type_name -> omniview.resource.v2.SourceRecord
-	7,  // 19: omniview.resource.v2.SourceObservation.metadata:type_name -> omniview.resource.v2.ResourceMetadata
-	12, // 20: omniview.resource.v2.SourceObservation.document_coverage:type_name -> omniview.resource.v2.DocumentCoverage
-	31, // 21: omniview.resource.v2.SourceObservation.derived:type_name -> omniview.resource.v2.DerivedFacts
-	14, // 22: omniview.resource.v2.SourceSnapshot.observations:type_name -> omniview.resource.v2.SourceObservation
-	15, // 23: omniview.resource.v2.SourceSnapshotEnd.coverage:type_name -> omniview.resource.v2.SourceCoverage
-	29, // 24: omniview.resource.v2.SourceRemove.reference:type_name -> omniview.resource.v2.ResourceReference
-	14, // 25: omniview.resource.v2.SourceChange.upsert:type_name -> omniview.resource.v2.SourceObservation
-	19, // 26: omniview.resource.v2.SourceChange.remove:type_name -> omniview.resource.v2.SourceRemove
-	20, // 27: omniview.resource.v2.SourceChanges.changes:type_name -> omniview.resource.v2.SourceChange
-	15, // 28: omniview.resource.v2.SourceChanges.coverage:type_name -> omniview.resource.v2.SourceCoverage
-	16, // 29: omniview.resource.v2.SourceFrame.begin:type_name -> omniview.resource.v2.SourceBegin
-	17, // 30: omniview.resource.v2.SourceFrame.snapshot:type_name -> omniview.resource.v2.SourceSnapshot
-	18, // 31: omniview.resource.v2.SourceFrame.snapshot_end:type_name -> omniview.resource.v2.SourceSnapshotEnd
-	21, // 32: omniview.resource.v2.SourceFrame.changes:type_name -> omniview.resource.v2.SourceChanges
-	22, // 33: omniview.resource.v2.SourceFrame.reset:type_name -> omniview.resource.v2.SourceReset
-	23, // 34: omniview.resource.v2.SourceFrame.failed:type_name -> omniview.resource.v2.SourceFailure
-	5,  // 35: omniview.resource.v2.ResourceSources.Open:input_type -> omniview.resource.v2.SourceOpenRequest
-	24, // 36: omniview.resource.v2.ResourceSources.Open:output_type -> omniview.resource.v2.SourceFrame
-	36, // [36:37] is the sub-list for method output_type
-	35, // [35:36] is the sub-list for method input_type
-	35, // [35:35] is the sub-list for extension type_name
-	35, // [35:35] is the sub-list for extension extendee
-	0,  // [0:35] is the sub-list for field type_name
+	28, // 8: omniview.resource.v2.SourceOpenRequest.point:type_name -> omniview.resource.v2.ResourceAddress
+	6,  // 9: omniview.resource.v2.ResourceMetadata.labels:type_name -> omniview.resource.v2.LabelEntry
+	29, // 10: omniview.resource.v2.ResourceMetadata.created_at:type_name -> omniview.resource.v2.TimestampValue
+	8,  // 11: omniview.resource.v2.FieldPathSegment.member:type_name -> omniview.resource.v2.FieldPathMember
+	9,  // 12: omniview.resource.v2.FieldPathSegment.index:type_name -> omniview.resource.v2.FieldPathIndex
+	10, // 13: omniview.resource.v2.DocumentFieldPath.segments:type_name -> omniview.resource.v2.FieldPathSegment
+	11, // 14: omniview.resource.v2.DocumentCoverage.known_absent:type_name -> omniview.resource.v2.DocumentFieldPath
+	30, // 15: omniview.resource.v2.SourceRecord.reference:type_name -> omniview.resource.v2.ResourceReference
+	25, // 16: omniview.resource.v2.SourceRecord.body:type_name -> omniview.resource.v2.Value
+	26, // 17: omniview.resource.v2.SourceRecord.representation:type_name -> omniview.resource.v2.Representation
+	31, // 18: omniview.resource.v2.SourceRecord.coverage:type_name -> omniview.resource.v2.Coverage
+	13, // 19: omniview.resource.v2.SourceObservation.record:type_name -> omniview.resource.v2.SourceRecord
+	7,  // 20: omniview.resource.v2.SourceObservation.metadata:type_name -> omniview.resource.v2.ResourceMetadata
+	12, // 21: omniview.resource.v2.SourceObservation.document_coverage:type_name -> omniview.resource.v2.DocumentCoverage
+	32, // 22: omniview.resource.v2.SourceObservation.derived:type_name -> omniview.resource.v2.DerivedFacts
+	14, // 23: omniview.resource.v2.SourceSnapshot.observations:type_name -> omniview.resource.v2.SourceObservation
+	15, // 24: omniview.resource.v2.SourceSnapshotEnd.coverage:type_name -> omniview.resource.v2.SourceCoverage
+	30, // 25: omniview.resource.v2.SourceRemove.reference:type_name -> omniview.resource.v2.ResourceReference
+	14, // 26: omniview.resource.v2.SourceChange.upsert:type_name -> omniview.resource.v2.SourceObservation
+	19, // 27: omniview.resource.v2.SourceChange.remove:type_name -> omniview.resource.v2.SourceRemove
+	20, // 28: omniview.resource.v2.SourceChanges.changes:type_name -> omniview.resource.v2.SourceChange
+	15, // 29: omniview.resource.v2.SourceChanges.coverage:type_name -> omniview.resource.v2.SourceCoverage
+	16, // 30: omniview.resource.v2.SourceFrame.begin:type_name -> omniview.resource.v2.SourceBegin
+	17, // 31: omniview.resource.v2.SourceFrame.snapshot:type_name -> omniview.resource.v2.SourceSnapshot
+	18, // 32: omniview.resource.v2.SourceFrame.snapshot_end:type_name -> omniview.resource.v2.SourceSnapshotEnd
+	21, // 33: omniview.resource.v2.SourceFrame.changes:type_name -> omniview.resource.v2.SourceChanges
+	22, // 34: omniview.resource.v2.SourceFrame.reset:type_name -> omniview.resource.v2.SourceReset
+	23, // 35: omniview.resource.v2.SourceFrame.failed:type_name -> omniview.resource.v2.SourceFailure
+	5,  // 36: omniview.resource.v2.ResourceSources.Open:input_type -> omniview.resource.v2.SourceOpenRequest
+	24, // 37: omniview.resource.v2.ResourceSources.Open:output_type -> omniview.resource.v2.SourceFrame
+	37, // [37:38] is the sub-list for method output_type
+	36, // [36:37] is the sub-list for method input_type
+	36, // [36:36] is the sub-list for extension type_name
+	36, // [36:36] is the sub-list for extension extendee
+	0,  // [0:36] is the sub-list for field type_name
 }
 
 func init() { file_proto_resource_v2_source_proto_init() }

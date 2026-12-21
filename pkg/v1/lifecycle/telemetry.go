@@ -26,16 +26,22 @@ func (s *Server) SetTelemetryConfig(
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
-	gen, _, err := s.Telemetry.Apply(cfg, req.GetPseudonymKey())
+	gen, applied, err := s.Telemetry.Apply(cfg, req.GetPseudonymKey())
 	if err != nil {
 		if errors.Is(err, live.ErrInvalidConfig) {
 			return nil, status.Error(codes.InvalidArgument, err.Error())
 		}
 		return nil, status.Error(codes.Internal, "Telemetry settings could not be applied.")
 	}
+	if applied {
+		s.flight.apply(s.Telemetry, cfg, req.GetFlight())
+	}
 	return &lifecyclepb.TelemetryConfigAck{
 		AppliedGeneration: gen,
-		Capabilities:      []string{live.CapabilityV2, live.CapabilityExemplars, live.CapabilityExpHistogram},
+		Capabilities: []string{
+			live.CapabilityV2, live.CapabilityExemplars, live.CapabilityExpHistogram,
+			"telemetry.flight.v1", "telemetry.ref.v1",
+		},
 	}, nil
 }
 

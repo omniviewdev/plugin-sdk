@@ -336,7 +336,36 @@ A link whose relation is outside the vocabulary, or whose direction does not fit
 | Empty `oneOf` | Matches nothing; return an honest empty page without broad acquisition |
 | Empty query scope | Valid only when the type has no query dimensions |
 
-Query-only dimensions cannot be inferred from identity.
+Query-only dimensions cannot be inferred from identity. The one exception is a dimension the type declares to select the ID, below.
+
+### Point reads
+
+A host that shows one record names it by its `ResourceAddress`. `ScopeForAddress(address, descriptor)` narrows only the dimensions the address carries, so every selection-only dimension stays `any` and a source opened with that scope reads, and with updates watches, the whole collection that holds the record. A type declares which query dimension holds the native ID with `Dimension.SelectsID`, and then a host can read the one record:
+
+| Piece | Rule |
+| --- | --- |
+| `Dimension.SelectsID` | On a query dimension, never an identity one, at most one per type. Every identity dimension of the type is then also a query dimension. `ValidateCatalog` refuses any other declaration. The plugin filters the dimension in `Enumerate` and `Source` like any other and serves `Get`. |
+| `ScopeForPointRead(address, descriptor)` | `ScopeForAddress` with that dimension narrowed to `oneOf [address.ID]`. A type that declares none gets `ScopeForAddress` unchanged, so the host keeps reading the collection. It does not authorize: the host admits the scope it returns. |
+| `PointReadAddress(target, descriptor)` | Whether a target names one record by ID, and its address: one distinct value on the ID dimension and on each identity dimension (a value given twice is one value), and `any` on every other query dimension. Any other scope, including two IDs or an ID with a label selection, is a collection. |
+| `SourceOpenRequest.Point` | The open's intent: the address of the one record it reads. The target's scope must name exactly that address (`INVALID_REQUEST` otherwise). An open without it is a collection read, whatever its scope. |
+| `SourceBegin.Point` | The plugin's confirmation, in the first frame, that it serves the open as a point read. It is set exactly when the open has a point. |
+| `AdmitPointRead(catalog, request)` | The admission of a point open: the type's `get` for the point's own scope (an ID-restricted `get` capability or registration serves it), `sourceUpdates` too when the source follows, and the scope check above. |
+
+A point read is held at both ends of the transport, whatever implements the source:
+
+- **Plugin side.** The SDK server admits a point open by `AdmitPointRead`, so a type without `get` refuses it with `UNSUPPORTED` and is never listed instead; a plugin that only reads by ID serves point reads without stating `sourceSessions`. It hands the provider its own copy of the open, confirms the point in the begin frame and drops every observation, upsert and removal of another record before anything is written to the stream, for a `Controller` and for a provider that implements `SourceProvider` itself. A failure or reset of a point read keeps its code and reason and carries a fixed text, never the provider's words, which could name another record. Its coverage, at the snapshot's end and on changes, keeps enumeration and consistency, and any limitations become one fixed text.
+- **Host side.** `Client.OpenSourceStream` admits the open the same way. A begin frame that does not confirm a requested point fails the session with `UNSUPPORTED` before any record; a begin that confirms a point nobody asked for, or any record or removal that is not the point, fails it with `PROVIDER_ERROR`.
+- **Progress.** While a provider scans other records before the point, the begin frame goes on its first batch, so the 30-second opening deadline, which applies only before the begin, holds. A batch with nothing of the point sends nothing more, so no frame counts the other records or their batches. The snapshot-progress deadline that follows the begin (`WithSourceSnapshotProgressTimeout`, 5 minutes by default) then bounds the whole scan before the point: a point follow on a type without a field-selected watch must find its record within it.
+
+A `Controller` serves a point open this way:
+
+- **Snapshot.** It calls the registration's `Get` once with the address and never `Enumerate`, so a type that reads by ID and does not list serves it. The snapshot holds that record, `exhausted` and `pointInTime`. When `Get` answers `NOT_FOUND`, typed or classified by the registration's `ErrorClassifier`, the snapshot ends `exhausted` with no record, which is how a source says the record is not there. Any other error fails the source.
+- **Snapshot and updates.** It calls `Source` with the narrowed target and `SourceRequest.Point`, the record's address. A `Source` that can watch one record, as a watch with a field selector can, watches only it. One that cannot may list-watch the collection that the target's other dimensions select: the controller drops every observation, upsert and removal of another record before it is checked, and does not send a change batch left empty.
+- **Fence.** The selected contract of a point read includes its `get`: withdrawing it while the record is read or followed resets the source with `bindingChanged` and delivers nothing more.
+
+A native query is never a point read, and the finite `Enumerate` call is unchanged.
+
+`Client` announces the extension feature `pointReads` (`FeaturePointReads`) on every call. A plugin sends `SelectsID` only on a call that announced it, so a host built on an earlier SDK never receives a field its strict admission would refuse, and never sends a point. A host built on this SDK opens a point read only for a type whose catalog declares `SelectsID`, which a plugin built on an earlier SDK never does; if such a plugin were reached with a point anyway, its begin would not confirm it and the session would fail before any record. `WireVersion` is unchanged.
 
 ## Request and result lookup
 

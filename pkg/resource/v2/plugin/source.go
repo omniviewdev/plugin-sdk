@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
@@ -63,7 +64,9 @@ func sourceAdmission(ctx context.Context, p resourcev2.Provider, r resourcev2.So
 	if err != nil {
 		return resourcev2.ResourceType{}, err
 	}
-	if !features.Has(resourcev2.FeatureSourceSessions) {
+	// A point read is admitted by the type's read by ID (AdmitPointRead below), so a
+	// plugin that only reads by ID serves one without stating source sessions.
+	if r.Point == nil && !features.Has(resourcev2.FeatureSourceSessions) {
 		obs.Reject(ctx, logging.Default(), "open_source", "UNSUPPORTED", "reason", "source_sessions_unsupported")
 		return resourcev2.ResourceType{}, unsupported("source sessions unsupported")
 	}
@@ -76,6 +79,14 @@ func sourceAdmission(ctx context.Context, p resourcev2.Provider, r resourcev2.So
 	}
 	if _, err := resourcev2.CatalogBindingEpoch(catalog.Revision); err != nil {
 		return resourcev2.ResourceType{}, err
+	}
+	if r.Point != nil {
+		// A point read is admitted by its read by ID, whoever implements the source.
+		typ, pointErr := resourcev2.AdmitPointRead(catalog, r)
+		if pointErr != nil {
+			return resourcev2.ResourceType{}, pointErr
+		}
+		return sourceBinding(ctx, typ, r)
 	}
 	var acquisition any = resourcev2.EnumerateRequest{Target: r.Target}
 	var native *resourcev2.NativeQueryRequest
@@ -94,6 +105,42 @@ func sourceAdmission(ctx context.Context, p resourcev2.Provider, r resourcev2.So
 			return resourcev2.ResourceType{}, err
 		}
 	}
+	return sourceBinding(ctx, typ, r)
+}
+
+// providerSourceRequest copies what a provider could change of an open: the
+// target's scope and the point.
+func providerSourceRequest(r resourcev2.SourceOpenRequest) resourcev2.SourceOpenRequest {
+	scope := make(resourcev2.QueryScope, len(r.Target.Scope))
+	for i, constraint := range r.Target.Scope {
+		if constraint.Values != nil {
+			values := slices.Clone(*constraint.Values)
+			constraint.Values = &values
+		}
+		scope[i] = constraint
+	}
+	r.Target.Scope = scope
+	if r.Point != nil {
+		point := *r.Point
+		point.Scope = slices.Clone(point.Scope)
+		r.Point = &point
+	}
+	return r
+}
+
+// pointFailure keeps the code of a point read's failure and drops its text: a
+// provider's words can name another record.
+func pointFailure(r resourcev2.SourceOpenRequest, err error) error {
+	if r.Point == nil || err == nil {
+		return err
+	}
+	return resourcev2.NewError(resourcev2.ErrorCode(err), "point read failed")
+}
+
+// sourceBinding returns typ when it still declares the open's representation.
+func sourceBinding(
+	ctx context.Context, typ resourcev2.ResourceType, r resourcev2.SourceOpenRequest,
+) (resourcev2.ResourceType, error) {
 	for _, candidate := range typ.Representations {
 		if candidate.ID == r.Target.Representation && candidate == r.Binding.Representation {
 			return typ, nil
@@ -178,7 +225,9 @@ func sourceOpenHandler(srv any, stream grpc.ServerStream) (handlerErr error) {
 			if !ok {
 				err = unsupported("source sessions unsupported")
 			} else {
-				err = provider.OpenSource(ctx, r, e)
+				// The provider gets its own copy: the admitted request, which the
+				// filter and tracker hold, stays private and unchanged.
+				err = provider.OpenSource(ctx, providerSourceRequest(r), e)
 			}
 		}
 		if ctx.Err() != nil {
@@ -206,7 +255,7 @@ func sourceOpenHandler(srv any, stream grpc.ServerStream) (handlerErr error) {
 		begun := e.sequence != 0
 		e.mu.Unlock()
 		if !begun {
-			done <- rpcErrorContext(ctx, "source_open", err)
+			done <- rpcErrorContext(ctx, "source_open", pointFailure(r, err))
 			return
 		}
 		if failureErr := e.failure(ctx, err); failureErr != nil {
@@ -394,12 +443,17 @@ func (e *sourceEmitter) contextError() error {
 		return e.ctx.Err()
 	}
 }
+
+// begin sends the first frame, which confirms a point read: admission and the
+// filter of this emitter hold it whatever implements the source.
 func (e *sourceEmitter) begin(ctx context.Context) error {
 	if e.sequence != 0 {
 		return nil
 	}
-	return e.send(ctx, resourcev2.SourceFrame{Begin: &resourcev2.SourceBegin{Mode: e.request.Mode}})
+	begin := &resourcev2.SourceBegin{Mode: e.request.Mode, Point: e.request.Point != nil}
+	return e.send(ctx, resourcev2.SourceFrame{Begin: begin})
 }
+
 func (e *sourceEmitter) emit(ctx context.Context, f resourcev2.SourceFrame) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -422,6 +476,14 @@ func (e *sourceEmitter) Snapshot(ctx context.Context, observations []resourcev2.
 	}
 	if err := e.begin(ctx); err != nil {
 		return err
+	}
+	if e.request.Point != nil {
+		// No other record of a point read crosses the wire, whoever implements the
+		// source, and a batch of others alone sends nothing: the begin above has
+		// opened the session, and no frame counts the batches.
+		if observations = resourcev2.PointObservations(*e.request.Point, observations); len(observations) == 0 {
+			return nil
+		}
 	}
 	owned := false
 	if !announcesDerivedFacts(e.ctx) {
@@ -508,6 +570,7 @@ func (e *sourceEmitter) EndSnapshot(ctx context.Context, coverage resourcev2.Sou
 	if err := e.begin(ctx); err != nil {
 		return err
 	}
+	coverage = e.pointCoverage(coverage)
 	err := e.send(ctx, resourcev2.SourceFrame{SnapshotEnd: &resourcev2.SourceSnapshotEnd{Coverage: coverage, Continuity: continuity}})
 	if err == nil {
 		e.ended = true
@@ -525,13 +588,36 @@ func (e *sourceEmitter) Changes(ctx context.Context, changes []resourcev2.Source
 	if len(changes) > int(e.request.Limits.MaxBatchItems) {
 		return limited("source changes exceed batch limit")
 	}
+	if e.request.Point != nil {
+		if changes = resourcev2.PointChanges(*e.request.Point, changes); len(changes) == 0 && coverage == nil {
+			return nil
+		}
+		if coverage != nil {
+			pointed := e.pointCoverage(*coverage)
+			coverage = &pointed
+		}
+	}
 	return e.emit(ctx, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: changes, Coverage: coverage}})
+}
+
+// pointCoverage keeps a point read's enumeration and consistency and replaces
+// any limitations, which a provider writes and which can name another record,
+// with one fixed text. The provider's coverage is never modified.
+func (e *sourceEmitter) pointCoverage(coverage resourcev2.SourceCoverage) resourcev2.SourceCoverage {
+	if e.request.Point != nil && len(coverage.Limitations) != 0 {
+		coverage.Limitations = []string{"point read limited"}
+	}
+	return coverage
 }
 func (e *sourceEmitter) Reset(ctx context.Context, reason, message string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if err := e.begin(ctx); err != nil {
 		return err
+	}
+	if e.request.Point != nil {
+		// A provider's words can name another record: a point read keeps the reason.
+		message = "point read reset"
 	}
 	err := e.send(ctx, resourcev2.SourceFrame{Reset: &resourcev2.SourceReset{Reason: reason, Message: message}})
 	if err == nil {

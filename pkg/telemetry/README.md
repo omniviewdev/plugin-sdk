@@ -79,6 +79,36 @@ Profile tags: `service_version` (`OMNIVIEW_PLUGIN_VERSION`), `omniview_host_vers
 (`OMNIVIEW_HOST_VERSION`), `omniview_sdk_version` (from the build), `omniview_client_id`. A tag
 with no value is left out. The host must set the two env variables to get those tags.
 
+## Optional host telemetry
+
+Declare the backend registry fragment under `telemetry.registry` in the plugin manifest.
+A UI-only declaration does not opt a backend in. After `SetTelemetryConfig` the SDK advertises
+`telemetry.ref.v1` and `telemetry.flight.v1` independently. The host must also link an SDK
+with the matching lifecycle client methods. Older hosts and plugins keep the existing consent
+and profiling behavior. No handshake version change is required.
+
+| Host | Plugin | Behavior |
+| --- | --- | --- |
+| Legacy | Either | Existing settings and key-based refs only; no flight capture. |
+| Updated | Legacy | Missing capability or `Unimplemented`: skip that extension. |
+| Updated | Updated | Bind `ServeTelemetryRefs` only for `telemetry.ref.v1`. Use `GrantFlightV1` only for `telemetry.flight.v1`, with an absolute path and the window's exact deadline. |
+
+Use `plugin.TelemetrySettings().Ref("connection", id)` outside hot loops. Without an in-memory
+key, this uses a dedicated `BindHostServices` callback, independent of connection sharing.
+Only the host holds the callback key. A ref is 16 lowercase hex characters, local only, and
+stable across plugin reloads until host exit or consent turns off. The host accepts nonempty
+IDs up to 1,024 bytes and 120 requests per plugin process per minute. Omit the attribute on
+an empty result (unavailable, denied, invalid, over quota or timeout after 100 ms). Never
+substitute the raw ID. The host stops the callback on unload and checks consent on each call.
+
+Flight v1 is a separate grant on a profiling window, never implied by `WINDOW` alone. At
+`local` or higher the SDK can record up to 30 seconds, using Go's 8 MiB flight buffer target.
+On expiry it writes one local `plugin-window` trace in the host's flight directory (10 files,
+100 MiB, seven days). The host's window scheduler limits trigger frequency. A newer config
+without a matching grant, turning telemetry off or unloading discards the unfinished window.
+A busy runtime recorder or an unwritable directory does not interrupt ordinary profiling.
+Traces are not uploaded automatically.
+
 ## Health
 
 `telemetry.Health()` tracks readiness (`STARTING`, `READY`, `DEGRADED`, `FAILING`) and a set of

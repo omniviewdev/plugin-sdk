@@ -119,6 +119,16 @@ const (
 	// SDK that has the member announces it with every call, and a plugin built on one
 	// that does not ignores the announcement.
 	FeatureConnectionKeys Feature = "connectionKeys"
+	// FeaturePointReads is announced by a host that reads Dimension.SelectsID and
+	// opens point reads (see ScopeForPointRead). A plugin sends the declaration only
+	// on calls that announce it, so a host that predates it never receives a field its
+	// strict admission would refuse and never builds a point scope. A plugin reads a
+	// source opened without the announcement as a collection, whatever its scope, so
+	// such a host keeps the enumeration it had. A host built on an SDK that has it
+	// announces it with every call and source open. A plugin built on an SDK that does
+	// not ignores the announcement and declares no dimension that selects an ID, so the
+	// host keeps reading the collection that holds the record.
+	FeaturePointReads Feature = "pointReads"
 )
 
 // FeatureSet lists ancillary traits available on this provider or transport.
@@ -176,6 +186,7 @@ func ValidateFeatures(f FeatureSet) error {
 			FeatureActionAccess,
 			FeatureLinkKeys,
 			FeatureConnectionKeys,
+			FeaturePointReads,
 			FeatureConnectionMetadata:
 		default:
 			return NewError("UNSUPPORTED", "unknown ancillary feature")

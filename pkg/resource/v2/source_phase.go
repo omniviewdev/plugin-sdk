@@ -105,6 +105,17 @@ func ValidateSourceOpenRequest(r SourceOpenRequest) error {
 	default:
 		return invalid("invalid source acquisition")
 	}
+	if r.Point != nil {
+		if r.Acquisition.Kind != SourceAcquisitionEnumerate {
+			return invalid("a point read is not a native query")
+		}
+		if err := ValidateAddress(*r.Point); err != nil {
+			return err
+		}
+		if r.Point.Provider != r.Target.Provider || r.Point.Authority != r.Target.Authority || r.Point.Type != r.Target.Type {
+			return invalid("source point differs from target")
+		}
+	}
 	if sourceOpenWireSize(r) > 256<<10 {
 		return limited("source open exceeds byte limit")
 	}
@@ -158,6 +169,9 @@ func (t *SourcePhaseTracker) checkObservation(observation SourceObservation) err
 	if ref != binding {
 		return NewError("RESET_REQUIRED", "source binding changed")
 	}
+	if t.request.Point != nil && !sameAddress(observation.Record.Reference.Address, *t.request.Point) {
+		return NewError("PROVIDER_ERROR", "source record is not the point read")
+	}
 	if t.descriptor != nil {
 		return checkSourceObservation(*t.descriptor, t.request.Target, observation)
 	}
@@ -165,6 +179,9 @@ func (t *SourcePhaseTracker) checkObservation(observation SourceObservation) err
 }
 
 func (t *SourcePhaseTracker) checkReference(reference ResourceReference) error {
+	if t.request.Point != nil && !sameAddress(reference.Address, *t.request.Point) {
+		return NewError("PROVIDER_ERROR", "source removal is not the point read")
+	}
 	if t.descriptor != nil {
 		return checkSourceReference(*t.descriptor, t.request.Target, reference)
 	}
@@ -235,6 +252,14 @@ func (t *SourcePhaseTracker) admit(f SourceFrame, size int) error {
 	switch {
 	case f.Begin != nil:
 		if phase != 0 || f.Begin.Mode != t.request.Mode {
+			return bad()
+		}
+		// A point read is bound to its open: a plugin that served it as anything
+		// else has not confirmed it, and its session fails before any record.
+		if t.request.Point != nil && !f.Begin.Point {
+			return NewError("UNSUPPORTED", "The source did not confirm the point read.")
+		}
+		if t.request.Point == nil && f.Begin.Point {
 			return bad()
 		}
 		phase = 1
