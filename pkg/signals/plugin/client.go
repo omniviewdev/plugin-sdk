@@ -1,0 +1,76 @@
+package signalsplugin
+
+import (
+	"context"
+
+	"google.golang.org/grpc"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/signals"
+	signalspb "github.com/omniviewdev/plugin-sdk/proto/v1/signals"
+)
+
+// Client is the provider that a host holds of a plugin that serves the signals service. It reads what the plugin sends
+// as untrusted: the bytes are admitted against the caps before they are decoded, the decoded value is checked after
+// it, and a failure of the plugin reaches the caller as a gRPC code and a sentence of this SDK, so that the hub reads
+// the code and no text of the plugin is ever shown.
+type Client struct {
+	client signalspb.SignalsPluginClient
+}
+
+var _ signals.Provider = (*Client)(nil)
+
+// NewClient returns the client of the signals service on a connection.
+func NewClient(conn grpc.ClientConnInterface) *Client {
+	return &Client{client: signalspb.NewSignalsPluginClient(conn)}
+}
+
+// options are those of a call that reads its reply through the codec.
+func options(reply *replyCodec) []grpc.CallOption {
+	return append(callOptions(), grpc.ForceCodecV2(reply))
+}
+
+// Describe asks the plugin for its signals for a connection, and returns the catalog that passes Catalog.Validate.
+func (c *Client) Describe(ctx context.Context, request signals.DescribeRequest) (signals.Catalog, error) {
+	if err := request.Validate(); err != nil {
+		return signals.Catalog{}, requestRefused(err)
+	}
+	reply := &replyCodec{}
+	out, err := c.client.Describe(ctx, request.ToProto(), options(reply)...)
+	if err != nil {
+		return signals.Catalog{}, callStatus(err)
+	}
+	if reply.err != nil {
+		return signals.Catalog{}, answerRefused(reply.err)
+	}
+	catalog, err := signals.CatalogFromProto(out)
+	if err == nil {
+		err = catalog.Validate()
+	}
+	if err != nil {
+		return signals.Catalog{}, answerRefused(err)
+	}
+	return catalog, nil
+}
+
+// Query asks the plugin for the frames that answer a read, and returns the response that passes QueryResponse.Validate.
+func (c *Client) Query(ctx context.Context, request signals.QueryRequest) (signals.QueryResponse, error) {
+	if err := request.Validate(); err != nil {
+		return signals.QueryResponse{}, requestRefused(err)
+	}
+	reply := &replyCodec{}
+	out, err := c.client.Query(ctx, request.ToProto(), options(reply)...)
+	if err != nil {
+		return signals.QueryResponse{}, callStatus(err)
+	}
+	if reply.err != nil {
+		return signals.QueryResponse{}, answerRefused(reply.err)
+	}
+	response, err := signals.QueryResponseFromProto(out)
+	if err == nil {
+		err = response.Validate()
+	}
+	if err != nil {
+		return signals.QueryResponse{}, answerRefused(err)
+	}
+	return response, nil
+}
