@@ -1,0 +1,30 @@
+{
+  "method": "ActionRuns",
+  "request": {
+    "target": {
+      "connection": "prod",
+      "reference": {
+        "address": {
+          "authority": "prod",
+          "id": "w1",
+          "provider": "acme",
+          "type": "widgets"
+        },
+        "incarnation": "inc-1"
+      }
+    }
+  },
+  "response": {
+    "runs": [
+      {
+        "actionId": "restart",
+        "actorKind": "person",
+        "finished": "2026-01-01T00:00:00.001Z",
+        "outcome": "succeeded",
+        "role": "target",
+        "runId": "\u003crun-1\u003e",
+        "started": "2026-01-01T00:00:00.001Z"
+      }
+    ]
+  }
+}

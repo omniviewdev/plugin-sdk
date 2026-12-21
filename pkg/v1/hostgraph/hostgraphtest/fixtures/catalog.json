@@ -1,0 +1,45 @@
+{
+  "method": "Catalog",
+  "request": {
+    "target": {
+      "connection": "prod"
+    }
+  },
+  "response": {
+    "labelKeys": [
+      {
+        "count": "3",
+        "name": "app"
+      }
+    ],
+    "page": {
+      "coverage": {},
+      "settled": "2026-01-01T00:00:00.003Z",
+      "truncation": {}
+    },
+    "relationships": [
+      {
+        "count": "1",
+        "name": "owns"
+      },
+      {
+        "count": "1",
+        "name": "uses"
+      }
+    ],
+    "types": [
+      {
+        "count": "1",
+        "name": "gadgets"
+      },
+      {
+        "count": "1",
+        "name": "sprockets"
+      },
+      {
+        "count": "2",
+        "name": "widgets"
+      }
+    ]
+  }
+}

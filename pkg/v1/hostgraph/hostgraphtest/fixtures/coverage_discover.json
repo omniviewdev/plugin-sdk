@@ -1,0 +1,41 @@
+{
+  "method": "Coverage",
+  "request": {
+    "target": {
+      "connection": "prod"
+    }
+  },
+  "response": {
+    "page": {
+      "coverage": {},
+      "settled": "2026-01-01T00:00:00.003Z",
+      "truncation": {}
+    },
+    "populations": [
+      {
+        "firstObserved": "2026-01-01T00:00:00Z",
+        "observedSince": "2026-01-01T00:00:00Z",
+        "population": {
+          "connection": "prod",
+          "type": "gadgets"
+        }
+      },
+      {
+        "firstObserved": "2026-01-01T00:00:00Z",
+        "observedSince": "2026-01-01T00:00:00Z",
+        "population": {
+          "connection": "prod",
+          "type": "sprockets"
+        }
+      },
+      {
+        "firstObserved": "2026-01-01T00:00:00Z",
+        "observedSince": "2026-01-01T00:00:00Z",
+        "population": {
+          "connection": "prod",
+          "type": "widgets"
+        }
+      }
+    ]
+  }
+}

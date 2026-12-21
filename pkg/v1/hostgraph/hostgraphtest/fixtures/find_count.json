@@ -1,0 +1,34 @@
+{
+  "method": "Find",
+  "request": {
+    "count": {
+      "types": [
+        "widgets",
+        "gadgets"
+      ]
+    },
+    "target": {
+      "connection": "prod"
+    }
+  },
+  "response": {
+    "counts": [
+      {
+        "connection": "prod",
+        "plugin": "acme",
+        "reason": "notCounted",
+        "type": "widgets"
+      },
+      {
+        "connection": "prod",
+        "plugin": "acme",
+        "reason": "notCounted",
+        "type": "gadgets"
+      }
+    ],
+    "page": {
+      "coverage": {},
+      "truncation": {}
+    }
+  }
+}

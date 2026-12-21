@@ -6,18 +6,18 @@ import (
 	"sync"
 
 	"github.com/hashicorp/go-plugin"
-	"github.com/omniviewdev/plugin-sdk/pkg/activity"
-	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostconnections"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/emptypb"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/activity"
 	"github.com/omniviewdev/plugin-sdk/pkg/diagnostics"
 	"github.com/omniviewdev/plugin-sdk/pkg/profiling"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/live"
-
-	"google.golang.org/protobuf/types/known/emptypb"
-
+	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostconnections"
+	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostgraph"
 	lifecyclepb "github.com/omniviewdev/plugin-sdk/proto/v1/lifecycle"
 )
 
@@ -45,9 +45,14 @@ type Server struct {
 	Telemetry       *live.State
 	HostConnections *hostconnections.Binding
 	Activities      *activity.Binding
-	broker          *plugin.GRPCBroker
-	mu              sync.Mutex
-	bound           bool
+	// HostGraph is the process-scoped host graph binding. The host binds it once with HostGraphBinding.Bind; nil
+	// answers every bind with FailedPrecondition.
+	HostGraph *hostgraph.Binding
+	broker    *plugin.GRPCBroker
+	// hostGraphDial opens the broker connection of the host graph service. Nil dials through the broker.
+	hostGraphDial func(uint32) (*grpc.ClientConn, error)
+	mu            sync.Mutex
+	bound         bool
 }
 
 // GetInfo returns the process metadata captured at lifecycle registration.

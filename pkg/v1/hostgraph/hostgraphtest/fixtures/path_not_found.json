@@ -1,0 +1,35 @@
+{
+  "method": "Path",
+  "request": {
+    "direction": "down",
+    "from": {
+      "connection": "prod",
+      "reference": {
+        "address": {
+          "authority": "prod",
+          "id": "w2",
+          "provider": "acme",
+          "type": "widgets"
+        }
+      }
+    },
+    "to": {
+      "connection": "prod",
+      "reference": {
+        "address": {
+          "authority": "prod",
+          "id": "s1",
+          "provider": "acme",
+          "type": "sprockets"
+        }
+      }
+    }
+  },
+  "response": {
+    "page": {
+      "coverage": {},
+      "settled": "2026-01-01T00:00:00.003Z",
+      "truncation": {}
+    }
+  }
+}

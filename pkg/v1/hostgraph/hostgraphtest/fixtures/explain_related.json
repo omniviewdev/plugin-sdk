@@ -1,0 +1,82 @@
+{
+  "method": "Explain",
+  "request": {
+    "from": {
+      "connection": "prod",
+      "reference": {
+        "address": {
+          "authority": "prod",
+          "id": "w1",
+          "provider": "acme",
+          "type": "widgets"
+        }
+      }
+    },
+    "to": {
+      "connection": "prod",
+      "reference": {
+        "address": {
+          "authority": "prod",
+          "id": "g1",
+          "provider": "acme",
+          "type": "gadgets"
+        }
+      }
+    }
+  },
+  "response": {
+    "edges": [
+      {
+        "from": "2026-01-01T00:00:00Z",
+        "origin": "stored",
+        "sense": "forward",
+        "target": "1",
+        "type": "owns"
+      }
+    ],
+    "nodes": [
+      {
+        "resource": {
+          "addressKey": "[\"omniview.address.v1\",\"acme\",\"prod\",\"widgets\",[],\"w1\"]",
+          "connection": "prod",
+          "handle": "\u003chandle\u003e",
+          "pluginId": "acme",
+          "reference": {
+            "address": {
+              "authority": "prod",
+              "id": "w1",
+              "provider": "acme",
+              "type": "widgets"
+            },
+            "incarnation": "inc-1"
+          }
+        },
+        "state": "live"
+      },
+      {
+        "depth": "1",
+        "resource": {
+          "addressKey": "[\"omniview.address.v1\",\"acme\",\"prod\",\"gadgets\",[],\"g1\"]",
+          "connection": "prod",
+          "handle": "\u003chandle\u003e",
+          "pluginId": "acme",
+          "reference": {
+            "address": {
+              "authority": "prod",
+              "id": "g1",
+              "provider": "acme",
+              "type": "gadgets"
+            }
+          }
+        },
+        "state": "live"
+      }
+    ],
+    "page": {
+      "coverage": {},
+      "settled": "2026-01-01T00:00:00.003Z",
+      "truncation": {}
+    },
+    "related": true
+  }
+}

@@ -7,6 +7,7 @@ import (
 	"google.golang.org/grpc"
 
 	activitypb "github.com/omniviewdev/plugin-sdk/proto/v1/activity"
+	hostgraphpb "github.com/omniviewdev/plugin-sdk/proto/v1/hostgraph"
 	lifecyclepb "github.com/omniviewdev/plugin-sdk/proto/v1/lifecycle"
 )
 
@@ -25,6 +26,7 @@ func (p *Plugin) GRPCServer(broker *plugin.GRPCBroker, s *grpc.Server) error {
 	p.Impl.broker = broker
 	lifecyclepb.RegisterPluginLifecycleServer(s, p.Impl)
 	activitypb.RegisterActivityBindingServer(s, &activityBindingServer{owner: p.Impl})
+	hostgraphpb.RegisterHostGraphBindingServer(s, &hostGraphBindingServer{owner: p.Impl})
 	return nil
 }
 
@@ -37,5 +39,6 @@ func (p *Plugin) GRPCClient(
 	client := NewClient(lifecyclepb.NewPluginLifecycleClient(c))
 	client.broker = broker
 	client.activityClient = activitypb.NewActivityBindingClient(c)
+	client.hostGraphClient = hostgraphpb.NewHostGraphBindingClient(c)
 	return client, nil
 }

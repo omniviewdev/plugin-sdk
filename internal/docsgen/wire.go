@@ -17,6 +17,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/exec"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostconnections"
+	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostgraph"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/networker"
@@ -64,6 +65,7 @@ func WireRows() []WireRow {
 		row("Finite-resource metrics", number(metric.FiniteWireVersion), "metric.FiniteWireVersion", "pkg/v1/metric"),
 		row("Credential transport", number(credentialprotocol.Version), "protocol.Version", "pkg/credential/protocol"),
 		row("Activity reporting", number(activity.Version), "activity.Version", "pkg/activity"),
+		row("Host graph reads", number(hostgraph.Version), "hostgraph.Version", "pkg/v1/hostgraph"),
 		row("Signal frame (`"+signals.ContractName+"`, type version major.minor)",
 			strconv.Itoa(frame.Major)+"."+strconv.Itoa(frame.Minor), "signals.CurrentVersion", "pkg/signals"),
 		row("gRPC metadata header `"+rpcmeta.ProtocolVersionKey+"`", rpcmeta.ProtocolVersion,

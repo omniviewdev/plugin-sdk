@@ -1,0 +1,43 @@
+{
+  "method": "History",
+  "request": {
+    "target": {
+      "connection": "prod",
+      "reference": {
+        "address": {
+          "authority": "prod",
+          "id": "w1",
+          "provider": "acme",
+          "type": "widgets"
+        }
+      }
+    }
+  },
+  "response": {
+    "page": {
+      "coverage": {},
+      "settled": "2026-01-01T00:00:00.003Z",
+      "truncation": {}
+    },
+    "versions": [
+      {
+        "attributes": "{\"size\":5,\"status\":\"ready\"}",
+        "from": "2026-01-01T00:00:00.001Z",
+        "incarnation": "inc-1",
+        "labels": {
+          "app": "alpha"
+        }
+      },
+      {
+        "attributes": "{\"size\":3,\"status\":\"ready\"}",
+        "endReason": "changed",
+        "from": "2026-01-01T00:00:00Z",
+        "incarnation": "inc-1",
+        "labels": {
+          "app": "alpha"
+        },
+        "to": "2026-01-01T00:00:00.001Z"
+      }
+    ]
+  }
+}

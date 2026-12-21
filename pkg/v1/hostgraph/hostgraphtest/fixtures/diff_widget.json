@@ -1,0 +1,102 @@
+{
+  "method": "Diff",
+  "request": {
+    "down": "1",
+    "from": "2026-01-01T00:00:00Z",
+    "target": {
+      "connection": "prod",
+      "reference": {
+        "address": {
+          "authority": "prod",
+          "id": "w1",
+          "provider": "acme",
+          "type": "widgets"
+        }
+      }
+    }
+  },
+  "response": {
+    "edges": [
+      {
+        "at": "2026-01-01T00:00:00.003Z",
+        "kind": "removed",
+        "origin": "stored",
+        "sense": "forward",
+        "source": {
+          "addressKey": "[\"omniview.address.v1\",\"acme\",\"prod\",\"widgets\",[],\"w1\"]",
+          "connection": "prod",
+          "handle": "\u003chandle\u003e",
+          "pluginId": "acme",
+          "reference": {
+            "address": {
+              "authority": "prod",
+              "id": "w1",
+              "provider": "acme",
+              "type": "widgets"
+            },
+            "incarnation": "inc-1"
+          }
+        },
+        "target": {
+          "addressKey": "[\"omniview.address.v1\",\"acme\",\"prod\",\"gadgets\",[],\"g2\"]",
+          "connection": "prod",
+          "handle": "\u003chandle\u003e",
+          "pluginId": "acme",
+          "reference": {
+            "address": {
+              "authority": "prod",
+              "id": "g2",
+              "provider": "acme",
+              "type": "gadgets"
+            }
+          }
+        },
+        "type": "owns"
+      }
+    ],
+    "nodes": [
+      {
+        "at": "2026-01-01T00:00:00.003Z",
+        "kind": "modified",
+        "resource": {
+          "addressKey": "[\"omniview.address.v1\",\"acme\",\"prod\",\"widgets\",[],\"w1\"]",
+          "connection": "prod",
+          "handle": "\u003chandle\u003e",
+          "pluginId": "acme",
+          "reference": {
+            "address": {
+              "authority": "prod",
+              "id": "w1",
+              "provider": "acme",
+              "type": "widgets"
+            },
+            "incarnation": "inc-1"
+          }
+        }
+      },
+      {
+        "at": "2026-01-01T00:00:00.003Z",
+        "kind": "removed",
+        "resource": {
+          "addressKey": "[\"omniview.address.v1\",\"acme\",\"prod\",\"gadgets\",[],\"g2\"]",
+          "connection": "prod",
+          "handle": "\u003chandle\u003e",
+          "pluginId": "acme",
+          "reference": {
+            "address": {
+              "authority": "prod",
+              "id": "g2",
+              "provider": "acme",
+              "type": "gadgets"
+            }
+          }
+        }
+      }
+    ],
+    "page": {
+      "coverage": {},
+      "settled": "2026-01-01T00:00:00.003Z",
+      "truncation": {}
+    }
+  }
+}

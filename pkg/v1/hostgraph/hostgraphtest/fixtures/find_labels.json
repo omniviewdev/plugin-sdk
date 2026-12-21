@@ -1,0 +1,55 @@
+{
+  "method": "Find",
+  "request": {
+    "labels": {
+      "app": "alpha"
+    },
+    "target": {
+      "connection": "prod"
+    }
+  },
+  "response": {
+    "matches": [
+      {
+        "resource": {
+          "addressKey": "[\"omniview.address.v1\",\"acme\",\"prod\",\"gadgets\",[],\"g1\"]",
+          "connection": "prod",
+          "handle": "\u003chandle\u003e",
+          "pluginId": "acme",
+          "reference": {
+            "address": {
+              "authority": "prod",
+              "id": "g1",
+              "provider": "acme",
+              "type": "gadgets"
+            }
+          }
+        },
+        "state": "live"
+      },
+      {
+        "resource": {
+          "addressKey": "[\"omniview.address.v1\",\"acme\",\"prod\",\"widgets\",[],\"w1\"]",
+          "connection": "prod",
+          "handle": "\u003chandle\u003e",
+          "pluginId": "acme",
+          "reference": {
+            "address": {
+              "authority": "prod",
+              "id": "w1",
+              "provider": "acme",
+              "type": "widgets"
+            },
+            "incarnation": "inc-1"
+          }
+        },
+        "state": "live"
+      }
+    ],
+    "page": {
+      "coverage": {},
+      "settled": "2026-01-01T00:00:00.003Z",
+      "truncation": {}
+    }
+  }
+}

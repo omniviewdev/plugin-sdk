@@ -1,0 +1,551 @@
+syntax = "proto3";
+package omniview.hostgraph.v1;
+
+option go_package = "github.com/omniviewdev/plugin-sdk/proto/v1/hostgraph;hostgraphpb";
+
+import "google/protobuf/timestamp.proto";
+import "proto/resource/v2/domain.proto";
+
+// The wire of the graph reads that the host admits for the backend of a plugin (the surface sdk/graph-queries@1,
+// stated in package pkg/v1/hostgraph). The host serves HostGraph to one plugin process, over the broker connection that
+// the plugin binds with HostGraphBinding: every call is made as the plugin that the host started the process for, and
+// the plugin never names who it is.
+//
+// Requests use only the words this version defines. A newer host can add answer words: an unknown word means
+// unspecified (notCounted for an absent count). A reset always requires a fresh read, regardless of cause.
+// A timestamp that is not set means "not known" in an answer and the default of the field
+// (now, or no bound) in a request. A field that holds JSON ("attributes") holds the bytes the history recorded,
+// untouched, written as text so that a fixture of the wire reads as it was recorded.
+
+// BindRequest is sent by the host to the plugin: the version the host serves and the broker id its HostGraph server
+// listens on.
+message BindRequest {
+  uint32 version = 1;
+  uint32 broker_id = 2;
+}
+
+message BindResponse {
+  uint32 version = 1;
+}
+
+// HostGraphBinding is served by the plugin process. It accepts the host's callback server once.
+service HostGraphBinding {
+  rpc Bind(BindRequest) returns (BindResponse);
+}
+
+// HostGraph is served by the host. A plugin on an older SDK serves no HostGraphBinding, answers Unimplemented to
+// the host's bind and reads no graph.
+service HostGraph {
+  rpc Info(InfoRequest) returns (InfoResponse);
+  rpc Neighbourhood(NeighbourhoodRequest) returns (NeighbourhoodResponse);
+  rpc History(HistoryRequest) returns (HistoryResponse);
+  rpc Changes(ChangesRequest) returns (ChangesResponse);
+  rpc Find(FindRequest) returns (FindResponse);
+  rpc Path(PathRequest) returns (PathResponse);
+  rpc Diff(DiffRequest) returns (ChangesResponse);
+  rpc Explain(ExplainRequest) returns (ExplainResponse);
+  rpc Coverage(CoverageRequest) returns (CoverageResponse);
+  rpc Catalog(CatalogRequest) returns (CatalogResponse);
+  rpc ActionRuns(ActionRunsRequest) returns (ActionRunsResponse);
+  rpc Watch(WatchRequest) returns (stream WatchDelta);
+}
+
+// Target names a connection and, for a read about one resource, the resource: by its reference, or by a handle that
+// an earlier answer gave. A handle excludes every other member.
+message Target {
+  // plugin_id is the plugin that serves the connection. Empty names the caller's own plugin, the only one it may read.
+  string plugin_id = 1;
+  string connection = 2;
+  omniview.resource.v2.ResourceReference reference = 3;
+  string handle = 4;
+}
+
+// Resource is a resource of an answer. For a resource of the caller's own plugin it holds the connection, the
+// reference and the address key, and a handle; the handle is the resource sealed for the caller, fresh for every
+// answer, and never equal to another.
+message Resource {
+  string plugin_id = 1;
+  string connection = 2;
+  omniview.resource.v2.ResourceReference reference = 3;
+  string address_key = 4;
+  string handle = 5;
+}
+
+message Population {
+  string connection = 1;
+  string type = 2;
+  // scope is the canonical text of the identity dimensions; empty is every scope of the type.
+  string scope = 3;
+}
+
+message Skipped {
+  string plugin = 1;
+  string connection = 2;
+  // Known reasons: notConnected, notObserved, neverRecorded, notPermitted or capped.
+  string reason = 3;
+}
+
+message Unread {
+  string connection = 1;
+  string type = 2;
+  // Known reasons: pending or refused.
+  string reason = 3;
+}
+
+message Truncation {
+  bool truncated = 1;
+  // Known causes: depth, nodes, edges, fanOut, rows or scan.
+  repeated string causes = 2;
+}
+
+message Coverage {
+  bool partial = 1;
+  repeated Population unobserved = 2;
+  int64 unobserved_total = 3;
+  google.protobuf.Timestamp history_start = 4;
+  bool before_history_start = 5;
+  repeated Skipped skipped = 6;
+  repeated Unread unread = 7;
+}
+
+message Page {
+  string next = 1;
+  Coverage coverage = 2;
+  Truncation truncation = 3;
+  google.protobuf.Timestamp settled = 4;
+}
+
+// Count is exact unless at_least is set: a bound stopped the count at n.
+message Count {
+  int64 n = 1;
+  bool at_least = 2;
+}
+
+message Unit {
+  string type = 1;
+  repeated omniview.resource.v2.ScopeEntry scope = 2;
+}
+
+// Info
+
+message InfoRequest {
+  string plugin_id = 1;
+  string connection = 2;
+}
+
+message InfoResponse {
+  bool available = 1;
+  // Set only when available is false. Known reasons: off, file or notInBuild.
+  string reason = 2;
+  string version = 3;
+  google.protobuf.Timestamp history_start = 4;
+  // promptness is "live", "economy" or empty.
+  string promptness = 5;
+  repeated Skipped skipped = 6;
+}
+
+// Nodes and edges
+
+message Node {
+  Resource resource = 1;
+  int64 depth = 2;
+  // Known states: live, historical or removed.
+  string state = 3;
+  bool unresolved = 4;
+  // attributes is a JSON object, or empty when the request named no fact.
+  string attributes = 5;
+}
+
+message Edge {
+  // source and target are positions in the nodes of the answer.
+  int64 source = 1;
+  int64 target = 2;
+  string type = 3;
+  string label = 4;
+  // Known senses: forward, inverse or symmetric.
+  string sense = 5;
+  // Known origins: stored or live.
+  string origin = 6;
+  google.protobuf.Timestamp from = 8;
+  google.protobuf.Timestamp to = 9;
+}
+
+message RelationshipCount {
+  string relationship = 1;
+  string sense = 2;
+  // Known directions: down or up.
+  string direction = 3;
+  string type = 4;
+  Count count = 5;
+}
+
+message AttributeCount {
+  // value is the JSON of the fact as recorded; empty counts the resources that hold no such fact.
+  string value = 1;
+  Count count = 2;
+}
+
+message Counts {
+  Count total = 1;
+  repeated RelationshipCount by_relationship = 2;
+  repeated AttributeCount by_attribute = 3;
+  // Set when there is no count. Known reasons: pending, refused, neverRecorded or notCounted.
+  string reason = 4;
+}
+
+// Neighbourhood
+
+message NeighbourhoodRequest {
+  Target target = 1;
+  google.protobuf.Timestamp at = 2;
+  int64 up = 3;
+  int64 down = 4;
+  repeated string relationships = 5;
+  repeated string attributes = 6;
+  bool counts = 7;
+  string count_by = 8;
+  int64 max_nodes = 9;
+}
+
+message NeighbourhoodResponse {
+  Page page = 1;
+  repeated Node nodes = 2;
+  repeated Edge edges = 3;
+  Counts counts = 4;
+}
+
+// History
+
+message HistoryRequest {
+  Target target = 1;
+  google.protobuf.Timestamp from = 2;
+  google.protobuf.Timestamp to = 3;
+  repeated string attributes = 4;
+  bool count = 5;
+  int64 limit = 6;
+  string cursor = 7;
+}
+
+message Version {
+  google.protobuf.Timestamp from = 1;
+  google.protobuf.Timestamp from_gap = 2;
+  google.protobuf.Timestamp to = 3;
+  google.protobuf.Timestamp to_gap = 4;
+  string incarnation = 5;
+  map<string, string> labels = 6;
+  repeated string withheld_labels = 7;
+  string attributes = 8;
+  // Empty while the version is current. Known reasons: changed, removed, recreated or absent.
+  string end_reason = 9;
+  string source_revision = 10;
+  google.protobuf.Timestamp event_time = 11;
+  google.protobuf.Timestamp end_event_time = 12;
+}
+
+message HistoryResponse {
+  Page page = 1;
+  repeated Version versions = 2;
+  Count count = 3;
+}
+
+// Changes and diff
+
+message WatchConnection {
+  // plugin_id empty names the caller's own plugin.
+  string plugin_id = 1;
+  string connection = 2;
+  repeated string types = 3;
+  omniview.resource.v2.QueryScope scope = 4;
+}
+
+message ChangesRequest {
+  // target names one resource for the form that reads its neighbourhood, and is left out for the form that reads
+  // populations.
+  Target target = 1;
+  int64 up = 2;
+  int64 down = 3;
+  repeated string relationships = 4;
+  repeated WatchConnection connections = 5;
+  google.protobuf.Timestamp from = 6;
+  google.protobuf.Timestamp to = 7;
+  bool runs = 8;
+  int64 limit = 9;
+  string cursor = 10;
+}
+
+message NodeChange {
+  // Known kinds: added, removed or modified.
+  string kind = 1;
+  google.protobuf.Timestamp at = 2;
+  google.protobuf.Timestamp at_gap = 3;
+  Resource resource = 4;
+  int64 depth = 5;
+}
+
+message EdgeChange {
+  string kind = 1;
+  google.protobuf.Timestamp at = 2;
+  google.protobuf.Timestamp at_gap = 3;
+  Resource source = 4;
+  Resource target = 5;
+  string type = 6;
+  string label = 7;
+  string sense = 8;
+  string origin = 9;
+  int64 depth = 10;
+}
+
+message RunLink {
+  Resource resource = 1;
+  // role is "target" or "affected".
+  string role = 2;
+  // disposition is "accepted" or "uncertain" for an affected resource, and empty for a target.
+  string disposition = 3;
+}
+
+message RunChange {
+  string run_id = 1;
+  string action_id = 2;
+  string actor_kind = 3;
+  google.protobuf.Timestamp started = 4;
+  google.protobuf.Timestamp finished = 5;
+  string outcome = 6;
+  bool incomplete = 7;
+  repeated RunLink links = 8;
+}
+
+message ChangeRun {
+  RunChange run = 1;
+  google.protobuf.Timestamp at = 2;
+}
+
+message ChangesResponse {
+  Page page = 1;
+  repeated NodeChange nodes = 2;
+  repeated EdgeChange edges = 3;
+  repeated ChangeRun runs = 4;
+  Truncation run_truncation = 5;
+}
+
+message DiffRequest {
+  Target target = 1;
+  int64 up = 2;
+  int64 down = 3;
+  repeated string relationships = 4;
+  google.protobuf.Timestamp from = 5;
+  google.protobuf.Timestamp to = 6;
+  bool runs = 7;
+}
+
+// Find
+
+message FindKey {
+  string kind = 1;
+  string value = 2;
+  string relationship = 3;
+}
+
+message FindCount {
+  repeated string types = 1;
+}
+
+message FindRequest {
+  Target target = 1;
+  string type = 2;
+  repeated omniview.resource.v2.ScopeEntry scope = 3;
+  string prefix = 4;
+  google.protobuf.Timestamp at = 5;
+  int64 limit = 6;
+  string cursor = 7;
+  bool include_removed = 8;
+  string name = 9;
+  map<string, string> labels = 10;
+  FindKey key = 11;
+  string identifier = 12;
+  repeated string attributes = 13;
+  FindCount count = 14;
+}
+
+message Match {
+  Resource resource = 1;
+  string state = 2;
+  bool removed = 3;
+  google.protobuf.Timestamp removed_at = 4;
+  google.protobuf.Timestamp removed_gap = 5;
+  string attributes = 6;
+}
+
+message CountRow {
+  string plugin = 1;
+  string connection = 2;
+  string type = 3;
+  Count count = 4;
+  string reason = 5;
+}
+
+message FindResponse {
+  Page page = 1;
+  repeated Match matches = 2;
+  repeated CountRow counts = 3;
+}
+
+// Path and explain
+
+message PathRequest {
+  Target from = 1;
+  Target to = 2;
+  // direction is closed: down or any.
+  string direction = 3;
+  google.protobuf.Timestamp at = 4;
+  int64 hops = 5;
+  repeated string relationships = 6;
+}
+
+message PathResponse {
+  Page page = 1;
+  bool found = 2;
+  repeated Node nodes = 3;
+  repeated Edge edges = 4;
+}
+
+message ExplainRequest {
+  Target from = 1;
+  Target to = 2;
+  google.protobuf.Timestamp at = 3;
+  int64 hops = 4;
+}
+
+message ExplainResponse {
+  Page page = 1;
+  bool related = 2;
+  // Set when the two are not related. Known reasons: outOfReach, notRecorded or unrelated.
+  string reason = 3;
+  repeated Node nodes = 4;
+  repeated Edge edges = 5;
+}
+
+// Coverage and catalog
+
+message CoverageRequest {
+  Target target = 1;
+  repeated Unit units = 2;
+  string type = 3;
+  google.protobuf.Timestamp from = 4;
+  google.protobuf.Timestamp to = 5;
+}
+
+message Gap {
+  google.protobuf.Timestamp from = 1;
+  google.protobuf.Timestamp to = 2;
+}
+
+message PopulationCoverage {
+  Population population = 1;
+  google.protobuf.Timestamp first_observed = 2;
+  google.protobuf.Timestamp observed_since = 3;
+  repeated Gap gaps = 4;
+}
+
+message CoverageResponse {
+  Page page = 1;
+  repeated PopulationCoverage populations = 2;
+}
+
+message CatalogRequest {
+  Target target = 1;
+}
+
+message CatalogEntry {
+  string name = 1;
+  int64 count = 2;
+}
+
+message CatalogResponse {
+  Page page = 1;
+  repeated CatalogEntry types = 2;
+  repeated CatalogEntry relationships = 3;
+  repeated CatalogEntry label_keys = 4;
+}
+
+// Action runs
+
+message ActionRunsRequest {
+  Target target = 1;
+  repeated Unit units = 2;
+  google.protobuf.Timestamp from = 3;
+  google.protobuf.Timestamp to = 4;
+  int64 limit = 5;
+  string cursor = 6;
+}
+
+message ActionOrigin {
+  string kind = 1;
+  string check_id = 2;
+  string check_version = 3;
+  string finding_id = 4;
+  string fix_id = 5;
+  string of_run = 6;
+}
+
+message ActionRun {
+  string run_id = 1;
+  string action_id = 2;
+  string actor_kind = 3;
+  ActionOrigin origin = 4;
+  google.protobuf.Timestamp started = 5;
+  google.protobuf.Timestamp finished = 6;
+  string outcome = 7;
+  string role = 8;
+  string disposition = 9;
+  bool incomplete = 10;
+  repeated RunLink links = 11;
+}
+
+message ActionRunsResponse {
+  repeated ActionRun runs = 1;
+  string next = 2;
+  google.protobuf.Timestamp settled = 3;
+  Truncation truncation = 4;
+  repeated Skipped skipped = 5;
+}
+
+// Watch
+
+message WatchRoot {
+  Target target = 1;
+  int64 up = 2;
+  int64 down = 3;
+  repeated string relationships = 4;
+}
+
+message WatchRequest {
+  // connections are the connections to follow, each narrowed to some types when it names any. Empty follows every
+  // connection the caller may read, and is the whole of a request that names a root.
+  repeated WatchConnection connections = 1;
+  WatchRoot root = 2;
+  // cursor continues a watch that ended.
+  string cursor = 3;
+}
+
+message WatchedConnection {
+  string plugin = 1;
+  string connection = 2;
+}
+
+message Resync {
+  // Known causes: reach, expired, cleared, rules, overflow or unavailable.
+  string cause = 1;
+  repeated WatchedConnection connections = 2;
+}
+
+message WatchDelta {
+  string cursor = 1;
+  bool more = 2;
+  google.protobuf.Timestamp settled = 3;
+  Coverage coverage = 4;
+  Truncation truncation = 5;
+  repeated NodeChange nodes = 6;
+  repeated EdgeChange edges = 7;
+  repeated RunChange runs = 8;
+  Resync resync = 9;
+}
