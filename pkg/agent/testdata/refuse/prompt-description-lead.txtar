@@ -1,0 +1,17 @@
+A description must start with "Use when ".
+-- plugin.yaml --
+id: widgets
+name: Widgets
+version: 0.1.0
+capabilities: [agent]
+agent:
+  prompts: [agent/prompts/explain.prompt.md]
+-- agent/prompts/explain.prompt.md --
+---
+name: explain
+title: Explain a widget
+description: Explains what a widget is for.
+---
+Explain the widget.
+-- want --
+agent/prompts/explain.prompt.md:4: description

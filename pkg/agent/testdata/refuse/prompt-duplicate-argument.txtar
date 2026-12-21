@@ -1,0 +1,22 @@
+Argument names are unique in a prompt.
+-- plugin.yaml --
+id: widgets
+name: Widgets
+version: 0.1.0
+capabilities: [agent]
+agent:
+  prompts: [agent/prompts/explain.prompt.md]
+-- agent/prompts/explain.prompt.md --
+---
+name: explain
+title: Explain a widget
+description: Use when the person asks what a widget is for.
+arguments:
+  - name: widget
+    kind: text
+  - name: widget
+    kind: text
+---
+Explain {{widget}}.
+-- want --
+agent/prompts/explain.prompt.md:8: argument

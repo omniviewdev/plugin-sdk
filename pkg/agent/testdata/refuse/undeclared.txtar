@@ -1,0 +1,31 @@
+A file or folder under agent/ that the manifest does not declare is refused.
+An undeclared folder is reported once and not listed.
+-- plugin.yaml --
+id: widgets
+name: Widgets
+version: 0.1.0
+capabilities: [agent]
+agent:
+  instructions: agent/instructions.md
+  prompts: [agent/prompts/explain.prompt.md]
+-- agent/instructions.md --
+Widgets come in two sizes.
+-- agent/notes.md --
+Draft notes.
+-- agent/prompts/explain.prompt.md --
+---
+name: explain
+title: Explain a widget
+description: Use when the person asks what a widget is for.
+---
+Explain the widget.
+-- agent/prompts/draft.prompt.md --
+---
+name: draft
+---
+-- agent/skills/old/SKILL.md --
+Old.
+-- want --
+agent/notes.md:0: undeclared
+agent/prompts/draft.prompt.md:0: undeclared
+agent/skills:0: undeclared

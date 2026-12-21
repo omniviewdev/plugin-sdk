@@ -1,0 +1,17 @@
+A prompt name must equal the file stem.
+-- plugin.yaml --
+id: widgets
+name: Widgets
+version: 0.1.0
+capabilities: [agent]
+agent:
+  prompts: [agent/prompts/explain.prompt.md]
+-- agent/prompts/explain.prompt.md --
+---
+name: describe
+title: Explain a widget
+description: Use when the person asks what a widget is for.
+---
+Explain the widget.
+-- want --
+agent/prompts/explain.prompt.md:2: name

@@ -1,0 +1,32 @@
+Only {{argument}} placeholders are allowed: no condition, loop, include,
+else branch or spaced name.
+-- plugin.yaml --
+id: widgets
+name: Widgets
+version: 0.1.0
+capabilities: [agent]
+agent:
+  prompts: [agent/prompts/explain.prompt.md]
+-- agent/prompts/explain.prompt.md --
+---
+name: explain
+title: Explain a widget
+description: Use when the person asks what a widget is for.
+arguments:
+  - name: name
+    kind: text
+---
+Use {{name}}.
+{{#if name}}yes{{/if}}
+{{> partial}}
+{{ name }}
+{{else}}
+{{{name}}}
+Read {{name
+-- want --
+agent/prompts/explain.prompt.md:10: placeholder
+agent/prompts/explain.prompt.md:11: placeholder
+agent/prompts/explain.prompt.md:12: placeholder
+agent/prompts/explain.prompt.md:13: placeholder
+agent/prompts/explain.prompt.md:14: placeholder
+agent/prompts/explain.prompt.md:15: placeholder

@@ -1,0 +1,13 @@
+A declared prompt must be a regular file. A folder in its place is refused and
+not listed.
+-- plugin.yaml --
+id: widgets
+name: Widgets
+version: 0.1.0
+capabilities: [agent]
+agent:
+  prompts: [agent/prompts/explain.prompt.md]
+-- agent/prompts/explain.prompt.md/inner.md --
+Inner.
+-- want --
+agent/prompts/explain.prompt.md:0: file-type

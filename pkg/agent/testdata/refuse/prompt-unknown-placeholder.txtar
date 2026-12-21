@@ -1,0 +1,18 @@
+A placeholder must name an argument of the prompt.
+-- plugin.yaml --
+id: widgets
+name: Widgets
+version: 0.1.0
+capabilities: [agent]
+agent:
+  prompts: [agent/prompts/explain.prompt.md]
+-- agent/prompts/explain.prompt.md --
+---
+name: explain
+title: Explain a widget
+description: Use when the person asks what a widget is for.
+---
+Explain the widget.
+Then read {{missing}}.
+-- want --
+agent/prompts/explain.prompt.md:7: placeholder

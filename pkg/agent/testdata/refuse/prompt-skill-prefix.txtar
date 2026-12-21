@@ -1,0 +1,17 @@
+A prompt name may not start with skill_, the prefix of a skill's served name.
+-- plugin.yaml --
+id: widgets
+name: Widgets
+version: 0.1.0
+capabilities: [agent]
+agent:
+  prompts: [agent/prompts/skill_explain.prompt.md]
+-- agent/prompts/skill_explain.prompt.md --
+---
+name: skill_explain
+title: Explain a widget
+description: Use when the person asks what a widget is for.
+---
+Explain the widget.
+-- want --
+agent/prompts/skill_explain.prompt.md:2: name

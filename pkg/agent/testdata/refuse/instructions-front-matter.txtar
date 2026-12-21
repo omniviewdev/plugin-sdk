@@ -1,0 +1,15 @@
+Instructions take no front matter.
+-- plugin.yaml --
+id: widgets
+name: Widgets
+version: 0.1.0
+capabilities: [agent]
+agent:
+  instructions: agent/instructions.md
+-- agent/instructions.md --
+---
+title: Widgets
+---
+Widgets come in two sizes.
+-- want --
+agent/instructions.md:1: front-matter
