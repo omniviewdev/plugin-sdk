@@ -508,8 +508,7 @@ func (e *controllerSourceEmitter[T]) Snapshot(ctx context.Context, observations 
 	if e.point != nil {
 		// Other records never reach the host, nor are they checked: a Source that
 		// list-watches the collection that holds the record is not at fault. A batch
-		// left empty still goes on, so the transport can tell the host the snapshot
-		// is making progress.
+		// left empty still goes on, so the transport opens the session with its begin.
 		observations = PointObservations(*e.point, observations)
 	}
 	expected := e.binding

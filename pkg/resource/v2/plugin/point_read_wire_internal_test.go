@@ -293,19 +293,98 @@ func TestAHostThatPredatesPointReadsKeepsItsCollectionRead(t *testing.T) {
 // controller's point dispatch: open is all it does for a source.
 type directPointProvider struct {
 	*resourcev2.Controller[string]
-	open func(context.Context, resourcev2.SourceEmitter) error
+	open func(context.Context, resourcev2.SourceOpenRequest, resourcev2.SourceEmitter) error
 }
 
 func (p *directPointProvider) OpenSource(
-	ctx context.Context, _ resourcev2.SourceOpenRequest, emitter resourcev2.SourceEmitter,
+	ctx context.Context, request resourcev2.SourceOpenRequest, emitter resourcev2.SourceEmitter,
 ) error {
-	return p.open(ctx, emitter)
+	return p.open(ctx, request, emitter)
+}
+
+func listWatchOpen(ctx context.Context, _ resourcev2.SourceOpenRequest, emitter resourcev2.SourceEmitter) error {
+	return listWatchTeam(ctx, emitter)
+}
+
+// A provider that rewrites the point of the request it was handed changes
+// nothing the transport holds: its neighbour still never crosses the wire.
+func TestAProviderCannotMoveThePointItWasHanded(t *testing.T) {
+	provider := &directPointProvider{
+		Controller: pointWireController(t, &pointWireCalls{}, nil),
+		open: func(ctx context.Context, request resourcev2.SourceOpenRequest, emitter resourcev2.SourceEmitter) error {
+			request.Point.ID = "widget-b"
+			request.Point.Scope[0].Value = "red"
+			if err := emitter.Snapshot(ctx, pointWireObservations("widget-b", "widget-a")); err != nil {
+				return err
+			}
+			coverage := resourcev2.SourceCoverage{
+				Enumeration: resourcev2.EnumerationExhausted, Consistency: resourcev2.ConsistencyPointInTime,
+				Limitations: []string{},
+			}
+			return emitter.EndSnapshot(ctx, coverage, resourcev2.ContinuityNotApplicable)
+		},
+	}
+	server := grpc.NewServer()
+	RegisterServer(server, provider)
+	got := pointWireRead(t, NewClient(pipe(t, server)), resourcev2.SourceModeSnapshot)
+	if !slices.Equal(got, []string{"widget-a"}) {
+		t.Fatalf("snapshot carried %v", got)
+	}
+}
+
+// pointWireWords reads a point read until it fails or resets and returns the
+// words the host was given: the failure's error text or the reset's message.
+func pointWireWords(t *testing.T, stream resourcev2.SourceStream) string {
+	t.Helper()
+	for {
+		frame, err := stream.Recv()
+		switch {
+		case err != nil && resourcev2.ErrorCode(err) == "PERMISSION_DENIED":
+			return err.Error()
+		case err != nil:
+			t.Fatalf("failure = %v", err)
+		case frame.Reset != nil && frame.Reset.Reason == resourcev2.SourceResetSourceInvalidated:
+			return frame.Reset.Message
+		case frame.Reset != nil:
+			t.Fatalf("reset = %+v", frame.Reset)
+		}
+	}
+}
+
+// A provider's own words can name another record, so a point read keeps the
+// code and reason of a failure or reset and sends a fixed text with them.
+func TestAPointReadNeverForwardsTheProvidersWords(t *testing.T) {
+	const secret = "widget-b"
+	for _, tc := range []struct {
+		name string
+		open func(context.Context, resourcev2.SourceOpenRequest, resourcev2.SourceEmitter) error
+	}{
+		{"a failure before the begin", func(context.Context, resourcev2.SourceOpenRequest, resourcev2.SourceEmitter) error {
+			return resourcev2.NewError("PERMISSION_DENIED", "cannot read "+secret)
+		}},
+		{"a reset", func(ctx context.Context, _ resourcev2.SourceOpenRequest, emitter resourcev2.SourceEmitter) error {
+			if err := emitter.Snapshot(ctx, pointWireObservations("widget-a")); err != nil {
+				return err
+			}
+			return emitter.Reset(ctx, resourcev2.SourceResetSourceInvalidated, secret+" replaced it")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			provider := &directPointProvider{Controller: pointWireController(t, &pointWireCalls{}, nil), open: tc.open}
+			server := grpc.NewServer()
+			RegisterServer(server, provider)
+			stream := openPointWire(t, NewClient(pipe(t, server)), resourcev2.SourceModeSnapshot)
+			if words := pointWireWords(t, stream); strings.Contains(words, secret) {
+				t.Fatalf("the host was told %q", words)
+			}
+		})
+	}
 }
 
 // The transport holds a point read for every provider: a provider that
 // implements SourceProvider itself and emits its neighbours sends none of them.
 func TestTheTransportCarriesOnlyThePointOfADirectProvider(t *testing.T) {
-	provider := &directPointProvider{Controller: pointWireController(t, &pointWireCalls{}, nil), open: listWatchTeam}
+	provider := &directPointProvider{Controller: pointWireController(t, &pointWireCalls{}, nil), open: listWatchOpen}
 	server := grpc.NewServer()
 	RegisterServer(server, provider)
 	client := NewClient(pipe(t, server))
@@ -319,7 +398,7 @@ func TestTheTransportCarriesOnlyThePointOfADirectProvider(t *testing.T) {
 // implements the source.
 func TestTheTransportRefusesAPointReadWithoutReadByID(t *testing.T) {
 	controller := pointWireController(t, &pointWireCalls{}, func(r *resourcev2.Registration[string]) { r.Get = nil })
-	provider := &directPointProvider{Controller: controller, open: listWatchTeam}
+	provider := &directPointProvider{Controller: controller, open: listWatchOpen}
 	ctx := context.Background()
 	request := transportSourceRequest()
 	request.Limits.MaxBatchItems = 8
@@ -384,14 +463,14 @@ func TestAnUnconfirmedPointReadFailsBeforeAnyRecord(t *testing.T) {
 	}
 }
 
-// A provider that scans other records before it finds the point keeps the host's
-// opening alive: the begin and an empty snapshot frame reach the host while it
-// scans, and neither carries a record of another.
+// A provider that scans other records before it finds the point opens the
+// session at once: the begin reaches the host while it scans. Nothing else does,
+// so no frame tells the host how many batches of others there were.
 func TestAPointReadScanningOthersStillOpens(t *testing.T) {
 	release := make(chan struct{})
 	provider := &directPointProvider{
 		Controller: pointWireController(t, &pointWireCalls{}, nil),
-		open: func(ctx context.Context, emitter resourcev2.SourceEmitter) error {
+		open: func(ctx context.Context, _ resourcev2.SourceOpenRequest, emitter resourcev2.SourceEmitter) error {
 			if err := emitter.Snapshot(ctx, pointWireObservations("widget-b", "widget-c")); err != nil {
 				return err
 			}
@@ -417,10 +496,6 @@ func TestAPointReadScanningOthersStillOpens(t *testing.T) {
 	begin, err := stream.Recv()
 	if err != nil || begin.Begin == nil || !begin.Begin.Point {
 		t.Fatalf("begin = %+v, %v", begin, err)
-	}
-	progress, err := stream.Recv()
-	if err != nil || progress.Snapshot == nil || len(progress.Snapshot.Observations) != 0 {
-		t.Fatalf("progress = %+v, %v", progress, err)
 	}
 	close(release)
 	found, err := stream.Recv()

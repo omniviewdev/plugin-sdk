@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"sync/atomic"
 	"testing"
+
+	"google.golang.org/protobuf/proto"
 )
 
 // pointReadType is a type whose records live in a team and are named by a name
@@ -362,7 +365,7 @@ func TestPointReadFollowDeliversOnlyTheOneRecord(t *testing.T) {
 		t.Fatalf("snapshot delivered %v, ended %v", emitter.ids(), emitter.ended)
 	}
 	// A batch of other records alone still reaches the transport, empty, so it can
-	// tell the host the snapshot is making progress.
+	// open the session with its begin.
 	if emitter.snapshots != 2 {
 		t.Fatalf("snapshot batches forwarded = %d, want 2", emitter.snapshots)
 	}
@@ -485,8 +488,9 @@ func TestPointReadAdmitsGetForThePointScope(t *testing.T) {
 	}
 }
 
-// A type that reads by ID and does not list serves a point snapshot, and its
-// controller states source sessions.
+// A type that reads by ID and does not list serves a point snapshot. Its
+// controller states source sessions as before, by what lists or follows: a
+// point read is admitted by its read by ID, not by that trait.
 func TestPointReadOfATypeThatOnlyReadsByID(t *testing.T) {
 	calls := &pointReadCalls{}
 	registration := calls.registration(t, func(GetRequest) (Record, error) { return pointReadRecord("widget-a"), nil })
@@ -496,17 +500,66 @@ func TestPointReadOfATypeThatOnlyReadsByID(t *testing.T) {
 		d.Capabilities = d.Capabilities[:1]
 		return d
 	}, registration)
-	features, err := c.Features(context.Background())
-	if err != nil || !features.Has(FeatureSourceSessions) {
-		t.Fatalf("features = %v, %v", features.Traits, err)
-	}
 	emitter := &pointEmitter{}
-	if err = openPoint(t, c, SourceModeSnapshot, "widget-a", emitter); err != nil {
+	if err := openPoint(t, c, SourceModeSnapshot, "widget-a", emitter); err != nil {
 		t.Fatal(err)
 	}
 	calls.want(t, 1, 0)
 	if !reflect.DeepEqual(emitter.ids(), []string{"widget-a"}) {
 		t.Fatalf("delivered %v", emitter.ids())
+	}
+}
+
+// A controller that only reads by ID, with an inert legacy update declaration,
+// keeps the catalog its host admitted before point reads.
+func TestAGetOnlyControllerKeepsItsLegacyCatalog(t *testing.T) {
+	describe := func() ResourceType {
+		d := controllerTypeWithoutPoint()
+		d.Capabilities = []Capability{
+			{Operation: OperationGet, Scope: QueryScope{}},
+			{Operation: "update", Scope: QueryScope{}, Guarantee: ContinuityBestEffort},
+		}
+		return d
+	}
+	c := pointReadControllerWith(t, describe, Registration[string]{
+		Get: func(context.Context, *string, GetRequest) (Record, error) { return controllerRecord(), nil },
+	})
+	ctx := context.Background()
+	catalog, err := c.Catalog(ctx, CatalogRequest{Route: controllerTarget().Route})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = ValidateProviderCatalog(ctx, c, catalog); err != nil {
+		t.Fatalf("a get-only controller with a legacy update declaration = %v", err)
+	}
+}
+
+func controllerTypeWithoutPoint() ResourceType {
+	return ResourceType{
+		Type: "opaque/type", IdentityDimensions: []Dimension{}, QueryDimensions: []Dimension{},
+		Representations: []Representation{controllerRepresentation()},
+	}
+}
+
+// The point of an open counts toward the open's wire limit: an ID that fits once
+// in the scope may not fit twice.
+func TestSourceOpenWireSizeCountsThePoint(t *testing.T) {
+	id := strings.Repeat("x", 130<<10)
+	point := pointReadAddress(id)
+	scope := pointReadScope(t, id)
+	request := pointReadOpen(SourceModeSnapshot, scope, &point)
+	assertControllerCode(t, ValidateSourceOpenRequest(request), "RESOURCE_LIMIT")
+	if err := ValidateSourceOpenRequest(pointReadOpen(SourceModeSnapshot, scope, nil)); err != nil {
+		t.Fatalf("the scope alone = %v", err)
+	}
+	small := pointReadAddress("widget-a")
+	request = pointReadOpen(SourceModeSnapshot, pointReadScope(t, "widget-a"), &small)
+	wire, err := ToProtoSourceOpenRequest(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := sourceOpenWireSize(request), proto.Size(wire); got != want {
+		t.Fatalf("source open size = %d, want %d", got, want)
 	}
 }
 

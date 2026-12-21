@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
@@ -46,8 +47,6 @@ type sourceEmitter struct {
 	sequence         uint64
 	ended, terminal  bool
 	derivedDropped   bool
-	// nextProgress is the earliest time a point read's empty progress frame goes.
-	nextProgress time.Time
 }
 
 func sourceCatalog(
@@ -65,7 +64,9 @@ func sourceAdmission(ctx context.Context, p resourcev2.Provider, r resourcev2.So
 	if err != nil {
 		return resourcev2.ResourceType{}, err
 	}
-	if !features.Has(resourcev2.FeatureSourceSessions) {
+	// A point read is admitted by the type's read by ID (AdmitPointRead below), so a
+	// plugin that only reads by ID serves one without stating source sessions.
+	if r.Point == nil && !features.Has(resourcev2.FeatureSourceSessions) {
 		obs.Reject(ctx, logging.Default(), "open_source", "UNSUPPORTED", "reason", "source_sessions_unsupported")
 		return resourcev2.ResourceType{}, unsupported("source sessions unsupported")
 	}
@@ -105,6 +106,35 @@ func sourceAdmission(ctx context.Context, p resourcev2.Provider, r resourcev2.So
 		}
 	}
 	return sourceBinding(ctx, typ, r)
+}
+
+// providerSourceRequest copies what a provider could change of an open: the
+// target's scope and the point.
+func providerSourceRequest(r resourcev2.SourceOpenRequest) resourcev2.SourceOpenRequest {
+	scope := make(resourcev2.QueryScope, len(r.Target.Scope))
+	for i, constraint := range r.Target.Scope {
+		if constraint.Values != nil {
+			values := slices.Clone(*constraint.Values)
+			constraint.Values = &values
+		}
+		scope[i] = constraint
+	}
+	r.Target.Scope = scope
+	if r.Point != nil {
+		point := *r.Point
+		point.Scope = slices.Clone(point.Scope)
+		r.Point = &point
+	}
+	return r
+}
+
+// pointFailure keeps the code of a point read's failure and drops its text: a
+// provider's words can name another record.
+func pointFailure(r resourcev2.SourceOpenRequest, err error) error {
+	if r.Point == nil || err == nil {
+		return err
+	}
+	return resourcev2.NewError(resourcev2.ErrorCode(err), "point read failed")
 }
 
 // sourceBinding returns typ when it still declares the open's representation.
@@ -195,7 +225,9 @@ func sourceOpenHandler(srv any, stream grpc.ServerStream) (handlerErr error) {
 			if !ok {
 				err = unsupported("source sessions unsupported")
 			} else {
-				err = provider.OpenSource(ctx, r, e)
+				// The provider gets its own copy: the admitted request, which the
+				// filter and tracker hold, stays private and unchanged.
+				err = provider.OpenSource(ctx, providerSourceRequest(r), e)
 			}
 		}
 		if ctx.Err() != nil {
@@ -223,7 +255,7 @@ func sourceOpenHandler(srv any, stream grpc.ServerStream) (handlerErr error) {
 		begun := e.sequence != 0
 		e.mu.Unlock()
 		if !begun {
-			done <- rpcErrorContext(ctx, "source_open", err)
+			done <- rpcErrorContext(ctx, "source_open", pointFailure(r, err))
 			return
 		}
 		if failureErr := e.failure(ctx, err); failureErr != nil {
@@ -422,19 +454,6 @@ func (e *sourceEmitter) begin(ctx context.Context) error {
 	return e.send(ctx, resourcev2.SourceFrame{Begin: begin})
 }
 
-// pointProgress tells the host that a point read's snapshot is still being
-// read when a batch of the provider held only other records. The frame is an
-// empty snapshot: no record and no count, only that the scan goes on, and at most
-// one a second, so it says no more than how long the scan takes.
-func (e *sourceEmitter) pointProgress(ctx context.Context) error {
-	now := time.Now()
-	if now.Before(e.nextProgress) {
-		return nil
-	}
-	e.nextProgress = now.Add(time.Second)
-	empty := &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{}}
-	return e.send(ctx, resourcev2.SourceFrame{Snapshot: empty})
-}
 func (e *sourceEmitter) emit(ctx context.Context, f resourcev2.SourceFrame) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -459,9 +478,11 @@ func (e *sourceEmitter) Snapshot(ctx context.Context, observations []resourcev2.
 		return err
 	}
 	if e.request.Point != nil {
-		// No other record of a point read crosses the wire, whoever implements the source.
+		// No other record of a point read crosses the wire, whoever implements the
+		// source, and a batch of others alone sends nothing: the begin above has
+		// opened the session, and no frame counts the batches.
 		if observations = resourcev2.PointObservations(*e.request.Point, observations); len(observations) == 0 {
-			return e.pointProgress(ctx)
+			return nil
 		}
 	}
 	owned := false
@@ -578,6 +599,10 @@ func (e *sourceEmitter) Reset(ctx context.Context, reason, message string) error
 	defer e.mu.Unlock()
 	if err := e.begin(ctx); err != nil {
 		return err
+	}
+	if e.request.Point != nil {
+		// A provider's words can name another record: a point read keeps the reason.
+		message = "point read reset"
 	}
 	err := e.send(ctx, resourcev2.SourceFrame{Reset: &resourcev2.SourceReset{Reason: reason, Message: message}})
 	if err == nil {

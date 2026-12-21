@@ -329,10 +329,9 @@ func (c *Controller[T]) Features(ctx context.Context) (FeatureSet, error) {
 		features.Traits = append(features.Traits, FeatureStreamingActions)
 	}
 	sources := c.cfg.DynamicSources
-	// A read by ID serves a point read, which is a source session.
 	for _, registration := range c.cfg.Registrations {
 		if handles(registration, OperationEnumerate) || handles(registration, OperationNativeQuery) ||
-			handles(registration, OperationSourceUpdates) || handles(registration, OperationGet) {
+			handles(registration, OperationSourceUpdates) {
 			sources = true
 			break
 		}
