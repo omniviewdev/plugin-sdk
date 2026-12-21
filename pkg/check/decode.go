@@ -40,9 +40,9 @@ const memberRefusal = "a member is unknown, repeated or of the wrong type"
 // value, so a file that has one is read as if it had none.
 //
 // A refusal names the line, and the field as a path of the names of the format, such as checks[2].target. A name that
-// the file chose, such as the name of a binding, of a param or of an evidence, is shown as *, and so is a member that no
-// type has. It never quotes a value, a name or a diagnostic of the file. DecodePack checks the form of a pack and no
-// more: Validate checks what its members mean.
+// the file chose, such as the name of a binding, of a param or of an evidence, is shown as *, and so is a member that
+// no type has. It never quotes a value, a name or a diagnostic of the file. DecodePack checks the form of a pack and
+// no more: Validate checks what its members mean.
 func DecodePack(data []byte) (Pack, error) {
 	if len(data) > MaxPackBytes {
 		return Pack{}, fmt.Errorf("a check pack is at most %d bytes", MaxPackBytes)
@@ -128,8 +128,8 @@ func partOf(node *yaml.Node, i int) pathPart {
 
 // checkBounds refuses a node that has an alias, an anchor, a tag, too many members or too much depth, and a mapping
 // that has a key which is not a plain string, which also refuses a merge key, or a key that it has twice. It refuses a
-// repeated key itself, so that the typed decoder never has to collect a diagnostic for each pair of equal keys. depth is
-// the depth of node.
+// repeated key itself, so that the typed decoder never has to collect a diagnostic for each pair of equal keys. depth
+// is the depth of node.
 func checkBounds(node *yaml.Node, depth int) *decodeError {
 	const yamlStringTag = "!!str"
 	var message string
@@ -165,10 +165,10 @@ func checkBounds(node *yaml.Node, depth int) *decodeError {
 			keys[child.Value] = struct{}{}
 		}
 		if refusal := checkBounds(child, depth+1); refusal != nil {
-			if node.Kind != yaml.DocumentNode {
-				refusal.within(partOf(node, i))
+			if node.Kind == yaml.DocumentNode {
+				return refusal
 			}
-			return refusal
+			return refusal.within(partOf(node, i))
 		}
 	}
 	return nil

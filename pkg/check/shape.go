@@ -21,7 +21,12 @@ const (
 	messageInteger   = "an integer is expected here"
 	messageBoolean   = "true or false is expected here"
 	messageParamForm = "a param is a mapping of a valid schema and a default, and no other member"
+
+	tagNull = "!!null"
 )
+
+// isNull reports whether node is the YAML null, which is also what a member with no value is.
+func isNull(node *yaml.Node) bool { return node.Kind == yaml.ScalarNode && node.ShortTag() == tagNull }
 
 // checkPackShape checks the root of a pack file against Pack.
 func checkPackShape(root *yaml.Node) *decodeError { return checkShape(root, reflect.TypeFor[Pack]()) }
@@ -40,21 +45,21 @@ func checkShape(node *yaml.Node, t reflect.Type) *decodeError {
 	case reflect.TypeFor[json.RawMessage]():
 		return nil
 	}
-	if node.Kind == yaml.ScalarNode && node.ShortTag() == "!!null" {
+	if isNull(node) {
 		return nil
 	}
-	switch t.Kind() {
-	case reflect.Struct:
+	switch kind := t.Kind(); {
+	case kind == reflect.Struct:
 		return checkStructShape(node, t)
-	case reflect.Map:
+	case kind == reflect.Map:
 		return checkMapShape(node, t)
-	case reflect.Slice:
+	case kind == reflect.Slice:
 		return checkSliceShape(node, t)
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+	case kind >= reflect.Int && kind <= reflect.Int64:
 		return scalarOf(node, "!!int", messageInteger)
-	case reflect.Bool:
+	case kind == reflect.Bool:
 		return scalarOf(node, "!!bool", messageBoolean)
-	case reflect.String:
+	case kind == reflect.String:
 		return scalarOf(node, "", messageValue)
 	default:
 		return nil
@@ -114,7 +119,7 @@ func checkSliceShape(node *yaml.Node, t reflect.Type) *decodeError {
 // checkBindingShape checks a binding: a mapping of exactly one of the six declarations, that is not null.
 func checkBindingShape(node *yaml.Node) *decodeError {
 	kind := &decodeError{line: node.Line, path: nil, message: errBindingKind.Error()}
-	if node.Kind == yaml.ScalarNode && node.ShortTag() == "!!null" {
+	if isNull(node) {
 		return kind
 	}
 	if node.Kind != yaml.MappingNode {
@@ -131,7 +136,7 @@ func checkBindingShape(node *yaml.Node) *decodeError {
 		return kind
 	}
 	key, value := node.Content[0], node.Content[1]
-	if value.Kind == yaml.ScalarNode && value.ShortTag() == "!!null" {
+	if isNull(value) {
 		return kind
 	}
 	field, _ := fieldNamed(t, key.Value)

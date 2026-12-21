@@ -261,7 +261,8 @@ func TestABindingWithANullDeclarationIsRefused(t *testing.T) {
 		})
 	}
 	var binding check.Binding
-	require.ErrorContains(t, json.Unmarshal([]byte(`{"metric":{"signal":"cpu"},"detector":null}`), &binding), "exactly one of")
+	require.ErrorContains(t,
+		json.Unmarshal([]byte(`{"metric":{"signal":"cpu"},"detector":null}`), &binding), "exactly one of")
 	require.ErrorContains(t, json.Unmarshal([]byte(`{"detector":null}`), &binding), "exactly one of")
 	require.ErrorContains(t, json.Unmarshal([]byte(`null`), &binding), "exactly one of")
 }
@@ -282,7 +283,8 @@ func TestAnIntegerMemberHoldsAnInteger(t *testing.T) {
 
 // A refusal blames the member that is wrong, also when the whole file is on one line.
 func TestARefusalBlamesTheMemberThatIsWrongOnAnyLayout(t *testing.T) {
-	const text = "schema: omniview.checks/v1\nchecks: [{id: a, bind: {b: {related: {follow: [{rel: a, dir: in}], max: 0.5}}}}]\n"
+	const text = "schema: omniview.checks/v1\n" +
+		"checks: [{id: a, bind: {b: {related: {follow: [{rel: a, dir: in}], max: 0.5}}}}]\n"
 	_, err := check.DecodePack([]byte(text))
 	require.EqualError(t, err, "line 2: checks[0].bind.*.related.max: an integer is expected here")
 
