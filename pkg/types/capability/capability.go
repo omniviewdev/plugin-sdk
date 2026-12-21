@@ -52,7 +52,10 @@ const (
 	Agent Capability = "agent"
 	// Signals serves metrics, logs and events as signal frames (package
 	// pkg/signals/plugin). A plugin registers it beside "metric", "log" and
-	// "log.v2", or instead of them.
+	// "log.v2", or instead of them. A host released before this name existed
+	// refuses a plugin that declares it: v0.58.0 and earlier refuse the manifest
+	// value, and a host refuses a reported capability that it does not know. The
+	// host is upgraded first.
 	Signals Capability = "signals"
 )
 
