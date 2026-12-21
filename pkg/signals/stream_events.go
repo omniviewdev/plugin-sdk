@@ -1,7 +1,8 @@
 package signals
 
-// SessionEvent is a report of a session to the host, which a provider sends with Sink.Report: the state of a source, the
-// counts of the catalog or the end of the session. Exactly the member that Kind names is read, and the others are zero.
+// SessionEvent is a report of a session to the host, which a provider sends with Sink.Report: the state of a source,
+// the counts of the catalog or the end of the session. Exactly the member that Kind names is read, and the others are
+// zero.
 //
 // The reports of a session are not frames. A host that is busy may hold the state of a source back and replace a
 // summary that it has not sent, which is the reader's to decide, and a report never makes a provider wait for credit.
@@ -22,8 +23,9 @@ type SessionEvent struct {
 }
 
 // Validate checks the event against its caps, and returns the first refusal as an *Error, or nil. A kind or a cause
-// that is no word is RuleEnum, and the rest is refused by the rule of the member that breaks a cap, as SourceInfo.Validate
-// says it for a source.
+// that is no word is RuleEnum. A count or a limit of a summary that is out of its range is RuleRows, and a text of a
+// summary or an end that is too long or not UTF-8 is RuleMessage. A source is refused by the rule that
+// SourceInfo.Validate says, and the id of a source that caught up by RuleSourceEntry.
 func (e SessionEvent) Validate() error {
 	if err := checkSessionEvent(&e); err != nil {
 		return err

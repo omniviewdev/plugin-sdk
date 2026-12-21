@@ -79,12 +79,12 @@
 // Session. The request names one origin, the logs or events signals, the Selection of sources that stream, how far back
 // it reads and whether it follows. The sink is where the provider puts what it sends: the stream frames of the session,
 // which Send holds until the session has credit for them, so that a host that stops reading stops the readers and no
-// line is dropped in the plugin, and the reports (SessionEvent) of a source's state, of the counts of the catalog and of
-// the end. The numbers of a stream frame, its Seq and the first number of a new subject and of a new log source, come
-// from the sink (Next). The session takes the host's calls: Update of the selection, a page of the sources (ListSources)
-// and a page of the values of a facet (ListFacetValues), and Close. An acknowledgement is flow credit, which the
-// transport keeps, and a provider never sees one. The caps of a session are the constants of stream_limits.go, which
-// give each constant of logs v2 that they equal.
+// line is dropped in the plugin, and the reports (SessionEvent) of a source's state, of the counts of the catalog and
+// of the end. The numbers of a stream frame, its Seq and the first number of a new subject and of a new log source,
+// come from the sink (Next). The session takes the host's calls: Update of the selection, a page of the sources
+// (ListSources) and a page of the values of a facet (ListFacetValues), and Close. An acknowledgement is flow credit,
+// which the transport keeps, and a provider never sees one. The caps of a session are the constants of
+// stream_limits.go, which give each constant of logs v2 that they equal.
 //
 // These are Go types, with a Validate for each that refuses by the same *Error and Rule as a frame. The wire of the
 // provider, which is gRPC, is not in this package.

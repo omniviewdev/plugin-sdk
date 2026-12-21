@@ -537,11 +537,13 @@ func TestSessionEventValidate(t *testing.T) {
 		Limit: signals.DefaultSourceLimit, Ceiling: signals.SourceLimitCeiling, Revision: 2,
 	}
 	for name, event := range map[string]signals.SessionEvent{
-		"a source that changed state":        {Kind: signals.SessionSource, Source: validSourceInfo()},
-		"a source that caught up":            {Kind: signals.SessionCaughtUp, SourceID: "pod-1/app"},
-		"the counts":                         {Kind: signals.SessionSummary, Summary: summary},
-		"a session that is ready":            {Kind: signals.SessionReady},
-		"a session that ended":               {Kind: signals.SessionEnded, Cause: signals.EndFailed, Message: "the connection was retired"},
+		"a source that changed state": {Kind: signals.SessionSource, Source: validSourceInfo()},
+		"a source that caught up":     {Kind: signals.SessionCaughtUp, SourceID: "pod-1/app"},
+		"the counts":                  {Kind: signals.SessionSummary, Summary: summary},
+		"a session that is ready":     {Kind: signals.SessionReady},
+		"a session that ended": {
+			Kind: signals.SessionEnded, Cause: signals.EndFailed, Message: "the connection was retired",
+		},
 		"a session that ended with no words": {Kind: signals.SessionEnded, Cause: signals.EndClosed},
 	} {
 		require.NoError(t, event.Validate(), name)
@@ -555,7 +557,9 @@ func TestSessionEventValidate(t *testing.T) {
 		"a source that breaks a rule": {signals.RuleSourceEntry, signals.SessionEvent{
 			Kind: signals.SessionSource, Source: func() signals.SourceInfo { s := validSourceInfo(); s.ID = ""; return s }(),
 		}},
-		"a caught-up report that names no source": {signals.RuleSourceEntry, signals.SessionEvent{Kind: signals.SessionCaughtUp}},
+		"a caught-up report that names no source": {
+			signals.RuleSourceEntry, signals.SessionEvent{Kind: signals.SessionCaughtUp},
+		},
 		"a caught-up id over the cap": {signals.RuleSourceEntry, signals.SessionEvent{
 			Kind: signals.SessionCaughtUp, SourceID: strings.Repeat("s", signals.MaxSourceIDBytes+1),
 		}},
@@ -571,8 +575,10 @@ func TestSessionEventValidate(t *testing.T) {
 		"a failure class over the cap": {signals.RuleMessage, signals.SessionEvent{
 			Kind: signals.SessionSummary, Summary: signals.Summary{FailureClass: strings.Repeat("c", signals.MaxNameBytes+1)},
 		}},
-		"an end of no cause":                {signals.RuleEnum, signals.SessionEvent{Kind: signals.SessionEnded}},
-		"an end of a cause that is no word": {signals.RuleEnum, signals.SessionEvent{Kind: signals.SessionEnded, Cause: "boredom"}},
+		"an end of no cause": {signals.RuleEnum, signals.SessionEvent{Kind: signals.SessionEnded}},
+		"an end of a cause that is no word": {
+			signals.RuleEnum, signals.SessionEvent{Kind: signals.SessionEnded, Cause: "boredom"},
+		},
 		"an end message over the cap": {signals.RuleMessage, signals.SessionEvent{
 			Kind: signals.SessionEnded, Cause: signals.EndFailed, Message: strings.Repeat("m", signals.MaxMessageBytes+1),
 		}},
@@ -641,11 +647,10 @@ func TestProviderKeepsItsTwoCallsAndTheStreamIsAnOptionalHalf(t *testing.T) {
 }
 
 func TestOnlyTheStatesThatHoldASlotHoldOne(t *testing.T) {
-	holding := map[signals.SourceState]bool{
-		signals.StateConnecting: true, signals.StateStreaming: true, signals.StateReconnecting: true,
-	}
 	for _, state := range signals.SourceStates() {
-		require.Equal(t, holding[state], state.HoldsSlot(), state)
+		holding := state == signals.StateConnecting || state == signals.StateStreaming ||
+			state == signals.StateReconnecting
+		require.Equal(t, holding, state.HoldsSlot(), state)
 	}
 }
 
@@ -736,7 +741,9 @@ func streamCapCases() []streamCap {
 			ofSourcePage(func(p *signals.SourcePage) { p.Sources = sourcesOf(signals.MaxPageSize) }),
 			ofSourcePage(func(p *signals.SourcePage) { p.Sources = sourcesOf(signals.MaxPageSize + 1) })},
 		{"MaxFacetValues", signals.RuleLabels,
-			ofSourcePage(func(p *signals.SourcePage) { p.Facets[0].Values = make([]signals.FacetValue, signals.MaxFacetValues) }),
+			ofSourcePage(func(p *signals.SourcePage) {
+				p.Facets[0].Values = make([]signals.FacetValue, signals.MaxFacetValues)
+			}),
 			ofSourcePage(func(p *signals.SourcePage) {
 				p.Facets[0].Values = make([]signals.FacetValue, signals.MaxFacetValues+1)
 			})},
@@ -832,7 +839,7 @@ func TestTheStreamCapsEqualLogsV2s(t *testing.T) {
 	for name, pair := range map[string][2]int64{
 		"MaxBatchRows":          {signals.MaxBatchRows, 100},
 		"MaxBatchBytes":         {signals.MaxBatchBytes, 1 << 20},
-		"BatchDelay":            {int64(signals.BatchDelay.Milliseconds()), 20},
+		"BatchDelay":            {signals.BatchDelay.Milliseconds(), 20},
 		"FlowBudgetBytes":       {signals.FlowBudgetBytes, 4 << 20},
 		"OutputBuffer":          {signals.OutputBuffer, 4},
 		"DefaultSourceLimit":    {signals.DefaultSourceLimit, 20},

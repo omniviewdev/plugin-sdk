@@ -34,8 +34,8 @@ type SourceInfo struct {
 }
 
 // Validate checks the source against its caps, and returns the first refusal as an *Error, or nil. The rule is
-// RuleSourceEntry for an id or a text, a label or a count that breaks a cap, RuleEnum for a state or a reason that is no
-// word, and RuleMessage for a message.
+// RuleSourceEntry for an id, a text or a label that breaks a cap, RuleEnum for a state or a reason that is no word,
+// and RuleMessage for a message.
 func (s SourceInfo) Validate() error {
 	if err := checkSourceInfo(&s); err != nil {
 		return err
@@ -86,8 +86,8 @@ type SourcesRequest struct {
 }
 
 // Validate checks the request against its caps, and returns the first refusal as an *Error, or nil. The rule is
-// RuleRequest for a count, a text or a filter that breaks a cap, RuleEnum for a state that is no word and RuleCursor for
-// a cursor.
+// RuleRequest for a count, a text or a filter that breaks a cap, RuleEnum for a state that is no word and RuleCursor
+// for a cursor.
 func (r SourcesRequest) Validate() error {
 	if err := checkSourcesRequest(&r); err != nil {
 		return err
@@ -174,7 +174,8 @@ type FacetValuePage struct {
 }
 
 // Validate checks the page and every value in it, and returns the first refusal as an *Error, or nil. A page that
-// holds more values than MaxPageSize is RuleRows, a value that breaks its caps is RuleLabels, and a cursor is RuleCursor.
+// holds more values than MaxPageSize is RuleRows, a value that breaks its caps is RuleLabels, and a cursor that does
+// is RuleCursor.
 func (p FacetValuePage) Validate() error {
 	if err := checkFacetValuePage(&p); err != nil {
 		return err

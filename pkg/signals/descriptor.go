@@ -209,9 +209,9 @@ func (d Descriptor) Size() int {
 }
 
 // Validate checks the descriptor against its caps, and returns the refusal as an *Error, or nil. The rules are the ones
-// of the frame's field of a value, RuleFieldName for the id, which is also the rule of an id that breaks the grammar of
-// ids, RuleKind, RuleUnit, RuleDisplay and RuleSource, and the rules RuleApplies, RuleDuration and RuleRecipe. A promise
-// of reuse on a signal that is not a series is RuleKind.
+// of the frame's field of a value, RuleFieldName for the id, which is also the rule of an id that breaks the grammar
+// of ids, RuleKind, RuleUnit, RuleDisplay and RuleSource, and the rules RuleApplies, RuleDuration and RuleRecipe. A
+// promise of reuse on a signal that is not a series is RuleKind.
 func (d Descriptor) Validate() error {
 	if err := checkDescriptor(&d); err != nil {
 		return err
