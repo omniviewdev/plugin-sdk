@@ -171,9 +171,10 @@ type step struct {
 }
 
 type walker struct {
-	table *Table
-	nodes int
-	path  []step
+	table    *Table
+	tolerate func(key string, value *yaml.Node) bool
+	nodes    int
+	path     []step
 }
 
 // Check walks the entire tree, including types with their own UnmarshalYAML.
@@ -181,7 +182,16 @@ type walker struct {
 // and a *NodeError: a diagnostic that contains only the line and sanitized
 // keys and indices.
 func (t *Table) Check(node *yaml.Node) (string, error) {
-	w := walker{table: t}
+	return t.CheckTolerating(node, nil)
+}
+
+// CheckTolerating is Check with one exception: a top-level key that the table
+// does not know is skipped when tolerate reports its value as one the caller
+// reads and ignores. The key still counts for duplicates. tolerate must refuse
+// any alias, anchor or tag in the value itself, because the walk does not
+// visit a skipped value.
+func (t *Table) CheckTolerating(node *yaml.Node, tolerate func(key string, value *yaml.Node) bool) (string, error) {
+	w := walker{table: t, tolerate: tolerate}
 	err := w.value(node, t.root)
 	if len(w.path) != 0 {
 		return w.path[0].key, err
@@ -278,6 +288,10 @@ func (w *walker) mapping(node *yaml.Node, typ reflect.Type) error {
 		seen[key.Value] = struct{}{}
 		if obj != nil {
 			field = obj.byKey[key.Value]
+			if field == nil && len(w.path) == 1 && w.tolerate != nil && w.tolerate(key.Value, node.Content[i+1]) {
+				w.path = w.path[:len(w.path)-1]
+				continue
+			}
 			if field == nil {
 				return &NodeError{
 					Line: key.Line,

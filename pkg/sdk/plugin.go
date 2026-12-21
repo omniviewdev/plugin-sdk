@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"math"
 	"os"
 	"slices"
 
@@ -288,15 +287,6 @@ func GRPCDialOptionsWithLogger(log logging.Logger) []grpc.DialOption {
 	return withClientOpts(nil, log)
 }
 
-// effectiveProtocolVersion returns the SDK protocol version to use.
-// It prefers meta.SDKProtocolVersion when set, falling back to CurrentProtocolVersion.
-func (p *Plugin) effectiveProtocolVersion() int {
-	if p.meta.SDKProtocolVersion > 0 {
-		return p.meta.SDKProtocolVersion
-	}
-	return CurrentProtocolVersion
-}
-
 // SetLogLevel changes both SDK and runtime logging; nil plugins or controllers are ignored.
 func (p *Plugin) SetLogLevel(level logging.Level) {
 	if p == nil || p.LogLevel == nil {
@@ -312,9 +302,7 @@ func (p *Plugin) SetLogLevel(level logging.Level) {
 // It auto-registers lifecycle RPC and leaves handshake transport to go-plugin.
 // The host owns development process supervision; the SDK never advertises or
 // removes legacy .devinfo records.
-// It panics if the effective SDK protocol version exceeds the signed 32-bit
-// lifecycle wire range, rather than advertising a wrapped version. Nonpositive
-// manifest versions continue to use CurrentProtocolVersion.
+// It serves CurrentProtocolVersion; the manifest does not name a protocol.
 func (p *Plugin) Serve() {
 	p.profiler = p.startProfiling()
 	if p.hostConnections == nil {
@@ -357,7 +345,7 @@ func (p *Plugin) Serve() {
 	plugin.Serve(&plugin.ServeConfig{
 		HandshakeConfig: HandshakeConfig(p.meta.ID),
 		VersionedPlugins: map[int]plugin.PluginSet{
-			p.effectiveProtocolVersion(): p.pluginMap,
+			CurrentProtocolVersion: p.pluginMap,
 		},
 		GRPCServer: func(opts []grpc.ServerOption) *grpc.Server {
 			if writer != nil {
@@ -408,15 +396,10 @@ func (p *Plugin) credentialServerOptions(opts []grpc.ServerOption) []grpc.Server
 // It reads the current plugin map to build the capabilities list.
 func (p *Plugin) registerLifecycle() *lifecycle.Server {
 	caps := slices.Sorted(maps.Keys(p.pluginMap))
-	version := p.effectiveProtocolVersion()
-	if version < math.MinInt32 || version > math.MaxInt32 {
-		panic("SDK protocol version exceeds lifecycle wire range")
-	}
-
 	server := &lifecycle.Server{
 		PluginID:           p.meta.ID,
 		Version:            p.meta.Version,
-		SDKProtocolVersion: int32(version),
+		SDKProtocolVersion: CurrentProtocolVersion,
 		Capabilities:       caps,
 		HostConnections:    p.hostConnections,
 		Activities:         &p.activities,

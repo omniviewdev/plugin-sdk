@@ -1,0 +1,21 @@
+# The bytes yaml.Marshal wrote for an empty config.PluginMeta{} in SDK v0.58.0.
+# Released tools wrote the empty dependencies and components keys on every
+# serialisation, so the loader reads and ignores their empty form.
+id: ""
+version: ""
+name: ""
+icon: ""
+description: ""
+repository: ""
+website: ""
+maintainers: []
+tags: []
+dependencies: []
+capabilities: []
+accent:
+    colors:
+        primary: ""
+        secondary: ""
+        tertiary: ""
+components:
+    resource: []

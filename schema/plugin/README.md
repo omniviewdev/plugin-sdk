@@ -12,7 +12,7 @@ capabilities: [resource]
 
 For offline use, associate a local copy of `v1.json` with `plugin.yaml` in the editor's settings. Do not add a `$schema` key to the manifest itself: `plugin.yaml` is strict, and `$schema` is not a key.
 
-The schema marks an unknown key, an unknown capability name and the retired `theme` key. It never refuses a manifest that `config.PluginMeta.Load` accepts. Every scalar accepts any YAML scalar that the loader turns into the field's type, and any key may be null.
+The schema marks an unknown key, an unknown capability name and the retired keys `theme`, `schema_version`, `sdk_protocol_version`, `dependencies` and `components`. The last two it accepts only with an empty value (`dependencies: []`, `components: {resource: []}`), because SDK v0.58.0 and earlier wrote them that way on every serialisation. It never refuses a manifest that `config.PluginMeta.Load` accepts. Every scalar accepts any YAML scalar that the loader turns into the field's type, and any key may be null.
 
 A schema pass does not guarantee that the manifest loads. `PluginMeta.Load` requires a single YAML document with a mapping at the root and unique string keys. It refuses anchors, aliases, merge keys (`<<`) and explicit tags other than the core tags the YAML parser would infer. An editor may resolve these features before checking the schema, so write values out directly.
 

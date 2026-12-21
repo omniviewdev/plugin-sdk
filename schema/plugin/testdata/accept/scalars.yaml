@@ -11,6 +11,5 @@ maintainers:
 tags:
 capabilities: [resource]
 accent:
-components:
 requires:
 exports:

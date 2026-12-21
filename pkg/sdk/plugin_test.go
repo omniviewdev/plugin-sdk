@@ -1,6 +1,7 @@
 package sdk
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/hashicorp/go-plugin"
@@ -41,11 +42,16 @@ func TestRegisterLifecycle_UseCurrentProtocolVersion(t *testing.T) {
 	assert.Equal(t, []string{"credential", "resource"}, caps.GetCapabilities())
 }
 
-func TestRegisterLifecycleRejectsProtocolOverflow(t *testing.T) {
-	p := &Plugin{
-		pluginMap: map[string]plugin.Plugin{},
-		meta:      config.PluginMeta{SDKProtocolVersion: 1 << 31},
-	}
-	require.PanicsWithValue(t, "SDK protocol version exceeds lifecycle wire range", func() { p.registerLifecycle() })
-	assert.NotContains(t, p.pluginMap, "lifecycle")
+// A manifest cannot make a plugin claim a protocol its code was not built for.
+// The JSON snapshot decode is lenient, so it is the way a stale value could
+// still arrive.
+func TestRegisterLifecycleIgnoresAManifestProtocolVersion(t *testing.T) {
+	var meta config.PluginMeta
+	require.NoError(t, json.Unmarshal([]byte(`{"id":"test-plugin","sdk_protocol_version":3}`), &meta))
+	p := &Plugin{pluginMap: map[string]plugin.Plugin{}, meta: meta}
+	p.registerLifecycle()
+
+	lc, ok := p.pluginMap["lifecycle"].(*lifecycle.Plugin)
+	require.True(t, ok)
+	assert.Equal(t, int32(1), lc.Impl.SDKProtocolVersion)
 }

@@ -73,23 +73,14 @@ telemetry:
             values: [deployment, widget]
     events:
       - name: widgets.shown
-components:
-  resource:
-    - name: overview
-      plugin: acme-widgets
-      area: SIDEBAR
-      resources: ["widgets::v1::Widget"]
-      extension: Panel
+visuals:
+  packs:
+    - visuals/overview.yaml
 `
 	var large strings.Builder
 	large.WriteString(small)
-	for i := range 68 {
-		fmt.Fprintf(&large, `    - name: details-%d
-      plugin: acme-widgets
-      area: SIDEBAR
-      resources: ["widgets::v1::Widget%d"]
-      extension: Details
-`, i, i)
+	for i := range 340 {
+		fmt.Fprintf(&large, "    - visuals/details-%d.yaml\n", i)
 	}
 	b.Run("60 lines", func(b *testing.B) { benchLoad(b, small) })
 	b.Run("400 lines", func(b *testing.B) { benchLoad(b, large.String()) })

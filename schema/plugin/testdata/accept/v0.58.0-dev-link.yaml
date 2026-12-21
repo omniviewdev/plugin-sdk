@@ -1,0 +1,25 @@
+# The bytes yaml.Marshal wrote in SDK v0.58.0 for the manifest a development
+# link or a workspace archive holds (the host's devserver/gowatch.go and
+# internal/devworkspace/plugin_archive.go): id acme-widgets, name Widgets,
+# version 0.1.0 and the resource and ui capabilities. The two retired version
+# keys are not here: they were omitted when zero.
+id: acme-widgets
+version: 0.1.0
+name: Widgets
+icon: ""
+description: ""
+repository: ""
+website: ""
+maintainers: []
+tags: []
+dependencies: []
+capabilities:
+    - resource
+    - ui
+accent:
+    colors:
+        primary: ""
+        secondary: ""
+        tertiary: ""
+components:
+    resource: []

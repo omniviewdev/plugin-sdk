@@ -1,0 +1,3 @@
+id: acme-widgets
+capabilities: [resource]
+dependencies: [acme-gadgets]

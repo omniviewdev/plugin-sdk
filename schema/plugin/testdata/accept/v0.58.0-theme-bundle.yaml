@@ -1,0 +1,27 @@
+# The bytes yaml.Marshal wrote in SDK v0.58.0 for the manifest of an exported
+# theme bundle (the host's internal/themepack/export.go): id acme-widgets,
+# name Widgets, version 1.0.0, category themes, the themes capability and one
+# family. Empty dependencies and components came with every write.
+id: acme-widgets
+version: 1.0.0
+name: Widgets
+icon: ""
+description: Widgets for gadgets.
+repository: ""
+website: ""
+category: themes
+maintainers: []
+tags: []
+dependencies: []
+capabilities:
+    - themes
+accent:
+    colors:
+        primary: ""
+        secondary: ""
+        tertiary: ""
+components:
+    resource: []
+themes:
+    families:
+        - themes/widgets.theme.json

@@ -21,12 +21,23 @@ type Enum struct {
 	Values []string
 }
 
+// Tolerated adds a property that the table does not know to one object: a
+// retired key whose empty form the loader still reads. Schema is the JSON
+// Schema of that empty form, so the schema refuses a value and accepts the
+// empty form, as the loader does.
+type Tolerated struct {
+	Struct reflect.Type
+	Key    string
+	Schema string
+}
+
 // Options names the document Generate writes.
 type Options struct {
 	ID          string
 	Title       string
 	Description string
 	Enums       []Enum
+	Tolerated   []Tolerated
 }
 
 // member and obj keep the keys of a JSON object in the order they are written,
@@ -64,6 +75,7 @@ func (o obj) MarshalJSON() ([]byte, error) {
 type generator struct {
 	table *Table
 	enums map[reflect.Type]map[string][]string
+	extra map[reflect.Type][]Tolerated
 	defs  map[string]obj
 	names map[reflect.Type]string
 	err   error
@@ -78,6 +90,7 @@ func Generate(table *Table, opts Options) ([]byte, error) {
 	g := &generator{
 		table: table,
 		enums: map[reflect.Type]map[string][]string{},
+		extra: map[reflect.Type][]Tolerated{},
 		defs:  map[string]obj{},
 		names: map[reflect.Type]string{},
 	}
@@ -87,6 +100,10 @@ func Generate(table *Table, opts Options) ([]byte, error) {
 			g.enums[typ] = map[string][]string{}
 		}
 		g.enums[typ][e.Key] = e.Values
+	}
+	for _, t := range opts.Tolerated {
+		typ := indirect(t.Struct)
+		g.extra[typ] = append(g.extra[typ], t)
 	}
 	root := g.object(table.root, false)
 	if g.err != nil {
@@ -133,6 +150,13 @@ func (g *generator) object(typ reflect.Type, nullable bool) obj {
 			}
 		}
 		props = append(props, member{f.Key, schema})
+	}
+	for _, t := range g.extra[typ] {
+		if !json.Valid([]byte(t.Schema)) {
+			g.err = fmt.Errorf("manifestschema: tolerated key %q has an invalid schema", t.Key)
+			continue
+		}
+		props = append(props, member{t.Key, json.RawMessage(t.Schema)})
 	}
 	var kind any = "object"
 	if nullable {
