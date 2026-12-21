@@ -1,0 +1,16 @@
+# YAML scalars the decoder turns into strings, and nulls it skips.
+id: acme-widgets
+version: 1.0
+name: 2024
+icon: true
+description: 2024-01-02
+repository:
+website: ~
+author:
+maintainers:
+tags:
+capabilities: [resource]
+accent:
+components:
+requires:
+exports:

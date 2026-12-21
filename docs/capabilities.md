@@ -75,6 +75,8 @@ assertions. References and coercion are not supported.
 
 The `capabilities` list of `plugin.yaml` takes only the names of [`pkg/types/capability`](../pkg/types/capability/capability.go). A name that is not on the list, or one written twice, fails `PluginMeta.Load` and names the offender. A plugin whose names are all data names ships declarations and runs nothing: `PluginMeta.IsDataOnly()`.
 
+`plugin.yaml` is strict: a key that `PluginMeta` does not have fails `PluginMeta.Load` with the key's path and line, as in `plugin.yaml: line 12: unknown key "agent" (at requires.agent)`. The error never holds a value. The JSON form of `PluginMeta` stays lenient. [`schema/plugin/v1.json`](../schema/plugin/v1.json) is generated from the same key table, so an editor with YAML schema support marks the same typos; see [its README](../schema/plugin/README.md). The schema never refuses a manifest the loader accepts. The loader also checks values, paths and cross-field rules that the schema does not.
+
 <!-- capability-names:start (checked against capability.Names() by internal/docsgen) -->
 | Name | Kind |
 | --- | --- |

@@ -4,9 +4,13 @@ import (
 	"encoding/json"
 	strictJSON "encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
+	"reflect"
+	"sync"
 
 	"github.com/hashicorp/go-plugin"
+	"github.com/omniviewdev/plugin-sdk/internal/manifestschema"
 	"github.com/omniviewdev/plugin-sdk/pkg/theme"
 	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	"gopkg.in/yaml.v3"
@@ -190,6 +194,14 @@ type PluginResourceComponent struct {
 	ExtensionPoint string              `json:"extension" yaml:"extension"`
 }
 
+// manifestKeys is the one key table of plugin.yaml: the strict decode walks a
+// document against it and schema/plugin/v1.json is generated from it.
+//
+//nolint:gochecknoglobals // Derived once, read-only.
+var manifestKeys = sync.OnceValue(func() *manifestschema.Table {
+	return manifestschema.NewTable(reflect.TypeFor[PluginMeta]())
+})
+
 const retiredThemeBranding = `plugin manifest key "theme" has been renamed to "accent"`
 
 func yamlStringList(node *yaml.Node) bool {
@@ -216,7 +228,8 @@ func copyYAMLMapping[T any](current *T) *T {
 }
 
 // UnmarshalYAML checks the shape of data declarations and rejects retired branding.
-// Use Validate to check declarations against the plugin ID and capabilities.
+// It is strict: a key that is not in the manifest's key table fails with its path
+// and line. Use Validate to check declarations against the plugin ID and capabilities.
 func (m *PluginMeta) UnmarshalYAML(node *yaml.Node) error {
 	// yaml.v3 skips null when decoding a typed field. Read the nodes so null
 	// cannot erase a malformed declaration, and YAML merges cannot hide one.
@@ -232,6 +245,9 @@ func (m *PluginMeta) UnmarshalYAML(node *yaml.Node) error {
 	}
 	if fields.Theme.Kind != 0 {
 		return errors.New(retiredThemeBranding)
+	}
+	if err := manifestKeys().Check(node); err != nil {
+		return fmt.Errorf("plugin.yaml: %w", err)
 	}
 	if fields.Themes.Kind != 0 && fields.Themes.Kind != yaml.MappingNode {
 		return errors.New("themes must contain only a families list")

@@ -1,0 +1,6 @@
+id: acme-windward
+name: Windward
+version: 0.1.0
+capabilities: [themes]
+themes:
+  families: [themes/windward.theme.json]

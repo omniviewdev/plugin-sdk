@@ -1,0 +1,6 @@
+id: acme-widgets
+capabilities: [resource]
+requires:
+  connections:
+    - plugin: acme-gadgets
+      type: gcp

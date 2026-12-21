@@ -1,0 +1,10 @@
+id: acme-widgets
+capabilities: [resource]
+author: &person
+  name: Ada
+  email: ada@acme.test
+maintainers:
+  - <<: *person
+  - *person
+  - <<: [*person]
+    email: bo@acme.test

@@ -1,0 +1,5 @@
+id: acme-widgets
+capabilities: [ui]
+telemetry:
+  ui:
+    events: [{name: a, extra: 1}]
