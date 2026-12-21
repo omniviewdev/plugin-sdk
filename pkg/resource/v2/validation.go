@@ -480,16 +480,24 @@ func dimensions(ds []Dimension) (map[string]bool, error) {
 		return nil, err
 	}
 	out := make(map[string]bool, len(ds))
+	if err := indexDimensions(out, ds); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Let per-record callers keep small dimension maps on the stack.
+func indexDimensions(out map[string]bool, ds []Dimension) error {
 	for _, d := range ds {
 		if err := text(d.Name, true); err != nil {
-			return nil, err
+			return err
 		}
 		if _, ok := out[d.Name]; ok {
-			return nil, invalid("duplicate dimension")
+			return invalid("duplicate dimension")
 		}
 		out[d.Name] = d.AllowEmpty
 	}
-	return out, nil
+	return nil
 }
 
 // smallScope is the number of identity dimensions a scope holds before checking
@@ -602,9 +610,11 @@ func ValidateAddress(a ResourceAddress, declared ...[]Dimension) error {
 	}
 	var allowed map[string]bool
 	if len(declared) > 0 {
-		var err error
-		allowed, err = dimensions(declared[0])
-		if err != nil {
+		if err := admission(declared[0]); err != nil {
+			return err
+		}
+		allowed = make(map[string]bool, len(declared[0]))
+		if err := indexDimensions(allowed, declared[0]); err != nil {
 			return err
 		}
 	}
@@ -651,9 +661,11 @@ func ValidateScope(s QueryScope, declared ...[]Dimension) error {
 	}
 	var allowed map[string]bool
 	if len(declared) > 0 {
-		var err error
-		allowed, err = dimensions(declared[0])
-		if err != nil {
+		if err := admission(declared[0]); err != nil {
+			return err
+		}
+		allowed = make(map[string]bool, len(declared[0]))
+		if err := indexDimensions(allowed, declared[0]); err != nil {
 			return err
 		}
 	}
