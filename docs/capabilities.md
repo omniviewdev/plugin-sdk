@@ -75,7 +75,7 @@ assertions. References and coercion are not supported.
 
 The `capabilities` list of `plugin.yaml` takes only the names of [`pkg/types/capability`](../pkg/types/capability/capability.go). A name that is not on the list, or one written twice, fails `PluginMeta.Load` and names the offender. A plugin whose names are all data names ships declarations and runs nothing: `PluginMeta.IsDataOnly()`.
 
-`plugin.yaml` is strict: a key that `PluginMeta` does not have fails `PluginMeta.Load` with the key's path and line, as in `plugin.yaml: line 12: unknown key "agent" (at requires.agent)`. The error never holds a value. The JSON form of `PluginMeta` stays lenient. [`schema/plugin/v1.json`](../schema/plugin/v1.json) is generated from the same key table, so an editor with YAML schema support marks the same typos; see [its README](../schema/plugin/README.md). The schema never refuses a manifest the loader accepts. The loader also checks values, paths and cross-field rules that the schema does not.
+`plugin.yaml` is strict: a key that `PluginMeta` does not have fails `PluginMeta.Load` with the key's path and line, as in `plugin.yaml: line 12: unknown key "gadget" (at requires.gadget)`. The error never holds a value. The JSON form of `PluginMeta` stays lenient. [`schema/plugin/v1.json`](../schema/plugin/v1.json) is generated from the same key table, so an editor with YAML schema support marks the same typos; see [its README](../schema/plugin/README.md). The schema never refuses a manifest the loader accepts. The loader also checks values, paths and cross-field rules that the schema does not.
 
 <!-- capability-names:start (checked against capability.Names() by internal/docsgen) -->
 | Name | Kind |
@@ -93,7 +93,26 @@ The `capabilities` list of `plugin.yaml` takes only the names of [`pkg/types/cap
 | `visuals` | data |
 | `themes` | data |
 | `checks` | data |
+| `agent` | data |
 <!-- capability-names:end -->
+
+### The `agent` capability
+
+A plugin may ship guidance for agents as files in its bundle: instructions, prompts and skills. It declares the `agent` capability and an `agent:` key that lists them by explicit path under `agent/`:
+
+```yaml
+capabilities: [agent]
+agent:
+  instructions: agent/instructions.md   # optional
+  prompts: [agent/prompts/explain_resource.prompt.md]
+  skills: [agent/skills/crashloop]
+```
+
+The capability and the key go together: `PluginMeta.Load` refuses one without the other, and refuses a key that names none of the three members. The `agent` capability is a data capability, so a plugin whose capabilities are all data capabilities, `agent` included, is data-only. The plugin id must pass `ident.CheckPluginID`, because agent content is named `<plugin id>_<local name>`.
+
+`PluginMeta.Load` checks the paths and not the files. Each path is relative, canonical and slash-separated, is under `agent/`, is at most 256 bytes, and has no glob character (`*?[]{}`), no `\` or `:` and no control character, and uses ASCII characters only. Instructions are a file named `instructions.md`. A prompt is a file named `<name>.prompt.md` directly in `agent/prompts/`, at most 32 of them. A skill is a folder directly in `agent/skills/`, at most 64 of them. No two paths are the same after case folding.
+
+A host built on SDK v0.56.0 or later but before this key refuses a manifest that lists `agent`; an older reader ignores the key: see [migrating plugin authoring](plugins/MIGRATING.md). A data-only plugin that declares `agent` cannot also declare `requires.connections`, as with `themes` and `checks`.
 
 ## Wire and contract versions
 

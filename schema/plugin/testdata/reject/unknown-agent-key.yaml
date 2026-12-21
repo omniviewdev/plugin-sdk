@@ -1,0 +1,5 @@
+id: acme-widgets
+capabilities: [agent]
+agent:
+  instructions: agent/instructions.md
+  rules: [a]

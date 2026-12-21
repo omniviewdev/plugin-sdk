@@ -20,8 +20,8 @@ func TestLoadRefusesUnknownKeyWithPathAndLine(t *testing.T) {
 		name, manifest, want string
 	}{
 		{
-			"top level", strictBase + "agent: {}\n",
-			`plugin.yaml: line 3: unknown key "agent" (at agent)`,
+			"top level", strictBase + "gadget: {}\n",
+			`plugin.yaml: line 3: unknown key "gadget" (at gadget)`,
 		},
 		{
 			"typo of a known key", "id: acme-widgets\ncapabilites: [resource]\n",
@@ -92,7 +92,7 @@ func TestLoadNeverQuotesAValue(t *testing.T) {
 
 func TestLoadKeepsNamedRetiredThemeSentence(t *testing.T) {
 	var meta config.PluginMeta
-	err := meta.Load(strings.NewReader(strictBase + "theme:\n  colors: {}\nagent: {}\n"))
+	err := meta.Load(strings.NewReader(strictBase + "theme:\n  colors: {}\ngadget: {}\n"))
 	require.EqualError(t, err, config.RetiredThemeBranding)
 }
 
@@ -155,7 +155,7 @@ func populatedManifest() config.PluginMeta {
 		Maintainers:  []config.PluginMaintainer{{Name: "Bo", Email: "bo@acme.test"}},
 		Tags:         []string{"widgets"},
 		Dependencies: []string{"acme-gadgets"},
-		Capabilities: []string{"resource", "ui", "themes", "visuals", "checks"},
+		Capabilities: []string{"resource", "ui", "themes", "visuals", "checks", "agent"},
 		Accent: config.PluginTheme{Colors: config.PluginThemeColors{
 			Primary: "#111111", Secondary: "#222222", Tertiary: "#333333",
 		}},
@@ -174,6 +174,11 @@ func populatedManifest() config.PluginMeta {
 		Visuals: &config.VisualsSpec{Packs: []string{"visuals/core.yaml"}},
 		Checks:  &config.ChecksSpec{Packs: []string{"checks/core.yaml"}},
 		Themes:  &config.ThemesSpec{Families: []string{"themes/acme.theme.json"}},
+		Agent: &config.AgentSpec{
+			Instructions: "agent/instructions.md",
+			Prompts:      []string{"agent/prompts/explain.prompt.md"},
+			Skills:       []string{"agent/skills/crashloop"},
+		},
 		Roles: []config.PluginRole{
 			{
 				ID: "retrying", Description: "A retry runs.", Refines: "status-progress",

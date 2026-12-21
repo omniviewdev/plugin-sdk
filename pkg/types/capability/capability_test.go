@@ -32,6 +32,7 @@ func rows() []testRow {
 		{name: "visuals", data: true},
 		{name: "themes", data: true},
 		{name: "checks", data: true},
+		{name: "agent", data: true},
 	}
 }
 
@@ -64,7 +65,9 @@ func TestNamesIsACopy(t *testing.T) {
 }
 
 func TestParseRefusesWhatIsNotAName(t *testing.T) {
-	for _, name := range []string{"", "Resource", "UI", "THEMES", "log.V2", " ui", "ui ", "agent", "credential-future"} {
+	for _, name := range []string{
+		"", "Resource", "UI", "THEMES", "log.V2", " ui", "ui ", "agents", "Agent", "credential-future",
+	} {
 		parsed, ok := capability.Parse(name)
 		require.False(t, ok, name)
 		require.Empty(t, parsed, name)
