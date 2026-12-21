@@ -19,8 +19,9 @@ const (
 )
 
 // largePack generates the largest pack the bounds allow in number: 32
-// prompts and 64 skills of 32 uses each, every use cited. References fill
-// the pack to MaxFolderBytes+extra bytes in all.
+// prompts and 64 skills of 32 uses each, every use cited, and an evals.json
+// naming a fixture. References fill the pack to MaxFolderBytes+extra bytes in
+// all.
 func largePack(extra int) (fstest.MapFS, config.AgentSpec) {
 	fsys := fstest.MapFS{}
 	var spec config.AgentSpec
@@ -48,6 +49,9 @@ func largePack(extra int) (fstest.MapFS, config.AgentSpec) {
 		add(folder+"/SKILL.md", fmt.Sprintf("---\nname: %s\ntitle: Skill %d\ndescription: Use when widget %d "+
 			"needs care.\nuses:\n%s---\n1. Use%s.\n", name, i, i, uses.String(), cites.String()))
 	}
+	add("agent/skills/s-00/evals/evals.json", `{"skill_name": "s-00", "fixture": "evals/fixture.json", "evals": `+
+		`[{"id": 1, "name": "one", "prompt": "Why?", "assertions": ["Reads the widget"]}]}`+"\n")
+	add("agent/skills/s-00/evals/fixture.json", `{"system": "You answer questions about widgets."}`+"\n")
 	line := strings.Repeat("a", 63) + "\n"
 	reference := strings.Repeat(line, agent.MaxReferenceBytes/len(line))
 	left := agent.MaxFolderBytes + extra - total

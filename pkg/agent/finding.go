@@ -99,8 +99,9 @@ type findingKey struct {
 
 // findings collects at most one finding per file, line and rule, and at most
 // MaxFindings-1 of them; sorted adds the finding that says the list was cut.
-// That finding is an error when an error was cut, so that warnings alone never
-// fail a pack.
+// When the list is full, an error takes the place of a warning, so a warning
+// never hides an error. The finding that says the list was cut is an error
+// when an error was cut, so that warnings alone never fail a pack.
 type findings struct {
 	list     []Finding
 	seen     map[findingKey]struct{}
@@ -121,10 +122,12 @@ func (c *findings) addf(severity Severity, file string, line int, rule Rule, for
 	if _, dup := c.seen[key]; dup {
 		return
 	}
-	if c.cut || len(c.list) == MaxFindings-1 {
+	if len(c.list) == MaxFindings-1 {
 		c.cut = true
-		c.cutError = c.cutError || severity == SeverityError
-		return
+		if severity == SeverityWarning || !c.dropWarning() {
+			c.cutError = c.cutError || severity == SeverityError
+			return
+		}
 	}
 	if c.seen == nil {
 		c.seen = map[findingKey]struct{}{}
@@ -133,6 +136,18 @@ func (c *findings) addf(severity Severity, file string, line int, rule Rule, for
 	c.list = append(c.list, Finding{
 		File: shownPath(file), Line: line, Rule: rule, Severity: severity, Message: fmt.Sprintf(format, args...),
 	})
+}
+
+// dropWarning removes the last warning of the list, and reports whether there
+// was one.
+func (c *findings) dropWarning() bool {
+	for i := len(c.list) - 1; i >= 0; i-- {
+		if c.list[i].Severity == SeverityWarning {
+			c.list = slices.Delete(c.list, i, i+1)
+			return true
+		}
+	}
+	return false
 }
 
 // sorted returns the findings by file, line and rule, then the finding that

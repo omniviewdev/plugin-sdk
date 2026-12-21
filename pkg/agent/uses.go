@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"strings"
+
 	"gopkg.in/yaml.v3"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
@@ -27,10 +29,25 @@ const (
 	UseHost UseKind = "host"
 )
 
-// Use is one entry of a skill's uses: exactly one of Op, Action, Metric, Query
-// and Host, and the resource type it is about. Op and Action need Type; Host
-// takes none. Load checks the shape only: whether a host offers what a use
-// names is checked where the skill is served.
+// Use is one entry of a skill's uses: a stable reference, exactly one of Op,
+// Action, Metric, Query and Host, and the resource type it is about. Every
+// kind but Host needs Type; Host takes none. Load checks each against its
+// grammar only: whether a host offers what a use names is checked where the
+// skill is served.
+//
+//   - Op is a grouped operation, a word: [a-z][A-Za-z0-9_]*.
+//   - Action is an action id and Query a native query language: words of
+//     [a-z][a-z0-9_-]* separated by single dots.
+//   - Metric is a metric id, words of [a-z][a-z0-9_]* separated by single
+//     dots, the grammar of a signal id.
+//   - Host is a host action id, omniview/<area>.<verb>.v<major>
+//     (ident.ParseHostActionID).
+//   - Type is a resource type key, <provider>:<path>: the provider a word of
+//     [a-z][a-z0-9_-]*, the path segments of letters, digits, ".", "_" and "-"
+//     separated by "/", the first of them empty or not, no other empty, no
+//     "." or ".." segment.
+//
+// Each is at most MaxUseBytes. None can be a URL, a file path or a template.
 type Use struct {
 	Op     string `json:"op,omitempty"     yaml:"op,omitempty"`
 	Action string `json:"action,omitempty" yaml:"action,omitempty"`
@@ -103,7 +120,7 @@ func (r *skillReader) use(entry *yaml.Node, line int) Use {
 	for i := 0; i+1 < len(entry.Content); i += pairSize {
 		key, value := entry.Content[i], entry.Content[i+1]
 		valueLine := fileLine(key.Line)
-		text := r.useValue(value, valueLine)
+		text := r.useValue(key.Value, value, valueLine)
 		switch key.Value {
 		case string(UseOp):
 			u.Op = text
@@ -126,8 +143,9 @@ func (r *skillReader) use(entry *yaml.Node, line int) Use {
 	case kinds != 1:
 		r.c.errorf(r.file, line, RuleUses, "a use names exactly one of %s, %s, %s, %s or %s",
 			UseOp, UseAction, UseMetric, UseQuery, UseHost)
-	case (kind == UseOp || kind == UseAction) && !hasType:
-		r.c.errorf(r.file, line, RuleUses, "an %s or %s use needs a %s", UseOp, UseAction, typeKey)
+	case kind != UseHost && !hasType:
+		r.c.errorf(r.file, line, RuleUses, "an %s, %s, %s or %s use needs a %s", UseOp, UseAction, UseMetric,
+			UseQuery, typeKey)
 	case kind == UseHost && hasType:
 		r.c.errorf(r.file, line, RuleUses, "a %s use takes no %s", UseHost, typeKey)
 	case kind == UseHost && u.Host != "":
@@ -138,27 +156,79 @@ func (r *skillReader) use(entry *yaml.Node, line int) Use {
 	return u
 }
 
-// useValue returns a value of a use: 1 to MaxUseBytes bytes of printable
-// ASCII with no space. The decoded value is also checked by the rules of
-// every file.
-func (r *skillReader) useValue(value *yaml.Node, line int) string {
+// useGrammar reports whether value follows the grammar of the key it is the
+// value of; a host id is checked by its parse.
+func useGrammar(key, value string) bool {
+	switch UseKind(key) {
+	case UseOp:
+		return words(value, false, true, false)
+	case UseAction, UseQuery:
+		return words(value, true, false, true)
+	case UseMetric:
+		return words(value, false, false, true)
+	case UseHost:
+		return true
+	}
+	return resourceTypeKey(value)
+}
+
+// words reports whether s is words that start with [a-z] and go on with
+// [a-z0-9_], and also "-" when hyphen is set and upper case letters when upper
+// is set, separated by single dots when dots is set.
+func words(s string, hyphen, upper, dots bool) bool {
+	start := true
+	for i := range len(s) {
+		c := s[i]
+		switch {
+		case c >= 'a' && c <= 'z':
+			start = false
+		case start:
+			return false
+		case (c >= '0' && c <= '9') || c == '_', hyphen && c == '-', upper && c >= 'A' && c <= 'Z':
+		case dots && c == '.':
+			start = true
+		default:
+			return false
+		}
+	}
+	return !start
+}
+
+// resourceTypeKey reports whether s is <provider>:<path> as Use describes it.
+func resourceTypeKey(s string) bool {
+	provider, rest, ok := strings.Cut(s, ":")
+	if !ok || !words(provider, true, false, false) || rest == "" {
+		return false
+	}
+	for i, segment := range strings.Split(rest, "/") {
+		switch {
+		case segment == "" && i == 0:
+		case segment == "", segment == ".", segment == "..":
+			return false
+		default:
+			for j := range len(segment) {
+				if c := segment[j]; c != '.' && c != '_' && c != '-' && (c < 'a' || c > 'z') &&
+					(c < 'A' || c > 'Z') && (c < '0' || c > '9') {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
+// useValue returns a value of a use: a string of at most MaxUseBytes in the
+// grammar of its key. The decoded value is also checked by the rules of every
+// file.
+func (r *skillReader) useValue(key string, value *yaml.Node, line int) string {
 	text, ok := stringValue(value)
 	if ok {
 		checkValue(r.c, r.file, line, text)
 	}
-	if !ok || text == "" || len(text) > MaxUseBytes || !printableWord(text) {
-		r.c.errorf(r.file, line, RuleUses, "a use value must be a string of 1 to %d bytes of printable ASCII "+
-			"with no space", MaxUseBytes)
+	if !ok || text == "" || len(text) > MaxUseBytes || !useGrammar(key, text) {
+		r.c.errorf(r.file, line, RuleUses, "a use value must be a string of at most %d bytes in the grammar of "+
+			"its key", MaxUseBytes)
 		return ""
 	}
 	return text
-}
-
-func printableWord(text string) bool {
-	for i := range len(text) {
-		if text[i] <= ' ' || text[i] > '~' {
-			return false
-		}
-	}
-	return true
 }

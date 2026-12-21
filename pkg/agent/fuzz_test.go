@@ -81,7 +81,7 @@ func checkPack(t *testing.T, pack agent.Pack, findings []agent.Finding) {
 // FuzzSkill loads any SKILL.md.
 func FuzzSkill(f *testing.F) {
 	for _, seed := range []string{
-		"", plainSkill, skillHead + "uses:\n  w: {op: list, type: t}\n---\n1. [[w]]\n",
+		"", plainSkill, skillHead + "uses:\n  w: {op: list, type: \"k8s:/pods\"}\n---\n1. [[w]]\n",
 		skillHead + "uses:\n  w: {host: \"omniview/graph.find.v1\\x3c\"}\n---\n1. [[w]] [[\n",
 		skillHead + "signals: [\"\\u202e\"]\n---\n```\n1. x\n```\n",
 	} {

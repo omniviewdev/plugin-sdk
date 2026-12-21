@@ -11,7 +11,7 @@
         "Reads the memory of big-one before it suggests a change",
         "Suggests moving items to a larger widget"
       ],
-      "files": ["evals/big-one.json"]
+      "files": ["evals/inputs/big-one.json", "evals/fixture.json"]
     }
   ]
 }

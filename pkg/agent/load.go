@@ -40,8 +40,11 @@ const (
 	folderSkill
 	// folderReferences is the references folder of a skill.
 	folderReferences
-	// folderEvals is the evals folder of a skill.
+	// folderEvals is the evals folder of a skill, or a folder in it.
 	folderEvals
+	// folderUndeclared is a folder already reported; it is listed only so
+	// that the sizes of its files count against MaxFolderBytes.
+	folderUndeclared
 )
 
 // toList is a folder the walk lists next.
@@ -72,11 +75,14 @@ type loader struct {
 	// tooManyReferences the skill folders that list more than MaxReferences.
 	references        map[string][]string
 	tooManyReferences map[string]bool
-	// evalFiles holds the regular files listed directly in a skill's evals
-	// folder, which evals.json may name.
-	evalFiles map[string]bool
+	// evalFiles holds, for each skill folder, the regular files listed in its
+	// evals folder other than evals.json: the files evals.json may name.
+	evalFiles map[string]map[string]fs.FileInfo
 	entries   int
-	readBytes int
+	// listedBytes is the size of every regular file listed under agent/,
+	// read or not; readBytes is what was read.
+	listedBytes int64
+	readBytes   int
 }
 
 // Load reads the agent pack that spec declares from fsys, the plugin bundle
@@ -179,13 +185,7 @@ func (l *loader) load(spec config.AgentSpec, pluginID string) {
 			l.c.errorf(file, 0, RuleMissing, "a skill folder must hold %s", skillFileName)
 		}
 	}
-	var total int64
-	for _, info := range l.found {
-		if info != nil {
-			total += info.Size()
-		}
-	}
-	if total > MaxFolderBytes {
+	if l.listedBytes > MaxFolderBytes {
 		l.c.errorf(agentDir, 0, RuleFolderSize, "the files of the pack must be at most %d bytes together",
 			MaxFolderBytes)
 		return
@@ -212,7 +212,7 @@ func (l *loader) declare(spec config.AgentSpec) {
 	l.refused = map[string]bool{}
 	l.references = map[string][]string{}
 	l.tooManyReferences = map[string]bool{}
-	l.evalFiles = map[string]bool{}
+	l.evalFiles = map[string]map[string]fs.FileInfo{}
 	add := func(p string, m member) {
 		l.declared[p] = m
 		for dir := path.Dir(p); dir != agentDir && dir != bundleRoot; dir = path.Dir(dir) {
@@ -271,7 +271,8 @@ func (l *loader) list(folder toList) ([]toList, bool) {
 				return nil, false
 			}
 			name := path.Join(dir, entry.Name())
-			if kind, walk := l.entry(name, entry, folder.kind); walk {
+			info := l.count(dir, entry)
+			if kind, walk := l.entry(name, entry, info, folder.kind); walk {
 				next = append(next, toList{dir: name, kind: kind})
 			}
 		}
@@ -285,15 +286,32 @@ func (l *loader) list(folder toList) ([]toList, bool) {
 	}
 }
 
-// entry classifies one listed entry. It reports whether the walk lists it,
-// and by which rules.
-func (l *loader) entry(name string, entry fs.DirEntry, in folderKind) (folderKind, bool) {
+// count adds the size of a regular file listed under agent/ to listedBytes,
+// and returns what its listing says of it, or nil.
+func (l *loader) count(dir string, entry fs.DirEntry) fs.FileInfo {
+	if dir == bundleRoot || !entry.Type().IsRegular() {
+		return nil
+	}
+	info, err := entry.Info()
+	if err != nil {
+		return nil
+	}
+	l.listedBytes += info.Size()
+	return info
+}
+
+// entry classifies one listed entry. info is what the listing says of a
+// regular file, or nil. It reports whether the walk lists the entry, and by
+// which rules.
+func (l *loader) entry(name string, entry fs.DirEntry, info fs.FileInfo, in folderKind) (folderKind, bool) {
 	mode := entry.Type()
 	m := l.declared[name]
 	switch {
 	case path.Dir(name) == bundleRoot && name != agentDir:
 		// The rest of the bundle is not the pack's.
 		return folderPlain, false
+	case in == folderUndeclared:
+		return folderUndeclared, mode.IsDir()
 	case name == agentDir && (mode&fs.ModeSymlink != 0 || !mode.IsDir()):
 		l.agentRefused = true
 		if mode&fs.ModeSymlink != 0 {
@@ -307,15 +325,13 @@ func (l *loader) entry(name string, entry fs.DirEntry, in folderKind) (folderKin
 		l.refused[name] = true
 		return folderPlain, false
 	case in == folderSkill:
-		return l.skillEntry(name, entry)
+		return l.skillEntry(name, entry, info)
 	case in == folderReferences:
-		l.referenceEntry(name, entry)
-		return folderPlain, false
+		return l.referenceEntry(name, entry, info)
 	case in == folderEvals:
-		l.evalsEntry(name, entry)
-		return folderPlain, false
+		return l.evalsEntry(name, entry, info)
 	case m == memberInstructions || m == memberPrompt:
-		l.regular(name, entry)
+		l.regular(name, info)
 		return folderPlain, false
 	case m == memberSkill:
 		if !mode.IsDir() {
@@ -324,19 +340,27 @@ func (l *loader) entry(name string, entry fs.DirEntry, in folderKind) (folderKin
 			return folderPlain, false
 		}
 		l.found[name] = nil
-		return folderSkill, !l.skipped[name]
+		if l.skipped[name] {
+			return folderUndeclared, true
+		}
+		return folderSkill, true
 	case l.ancestors[name] && mode.IsDir():
 		return folderPlain, true
 	}
-	l.c.errorf(name, 0, RuleUndeclared, "the manifest does not declare this path")
-	return folderPlain, false
+	return l.undeclared(name, mode)
 }
 
-// regular records a file the loader reads, from what its listing says, or
-// refuses it when it is not a regular file.
-func (l *loader) regular(name string, entry fs.DirEntry) bool {
-	info, err := entry.Info()
-	if !entry.Type().IsRegular() || err != nil || !info.Mode().IsRegular() {
+// undeclared reports a path the pack may not hold. A folder is reported once
+// and listed only to count its files.
+func (l *loader) undeclared(name string, mode fs.FileMode) (folderKind, bool) {
+	l.c.errorf(name, 0, RuleUndeclared, "the manifest does not declare this path")
+	return folderUndeclared, mode.IsDir()
+}
+
+// regular records a file the loader reads, from what its listing says (info,
+// nil when it is not a regular file), or refuses it.
+func (l *loader) regular(name string, info fs.FileInfo) bool {
+	if info == nil || !info.Mode().IsRegular() {
 		l.c.errorf(name, 0, RuleFileType, "must be a regular file")
 		l.refused[name] = true
 		return false

@@ -26,10 +26,29 @@
 // shape only, never looked up or fetched.
 //
 // A skill folder holds SKILL.md, a references folder and an evals folder. Load
-// reads SKILL.md, every reference (and keeps only its name and size) and
-// evals/evals.json, by the same reader and the same rules of every file. In
-// the evals folder it lists the files evals.json may name and reads nothing
-// else; it does not list the folders there, where an eval run writes results.
+// reads SKILL.md, every reference (and keeps only its name and size),
+// evals/evals.json and each file evals.json names, once, by the same reader
+// and the same rules of every file. Every other file under agent/ is a
+// finding, and its listed size counts against MaxFolderBytes with the files
+// read: the bound is on the whole folder.
+//
+// # Rules added to the plan
+//
+// The plan (doc 07, "Files in agent/") leaves these open; the loader is
+// stricter, for the reason given:
+//
+//   - A reference file name is letters, digits, ".", "_" and "-", ending in
+//     .md, not starting with ".": a host serves it under a URI by its name.
+//   - fixture and the files of a case are paths relative to the skill folder,
+//     inside its evals folder (evals/...), in the same names: every file under
+//     agent/ is declared or named, and references/ holds guidance only. The
+//     developer skills' fixture, ../../evals/fixture.json, leaves the skill
+//     folder and is refused; their evals load otherwise.
+//   - evals.json holds at least one case, and a case at least one assertion,
+//     a unique whole-number id, a unique name and a prompt: an eval with
+//     nothing to run or grade is a mistake.
+//   - Every list and string has a bound (see the Max constants), checked
+//     before it is kept.
 //
 // The text of a pack is plugin-authored data. Load refuses text that imitates
 // the host (the envelope tag and the sentences the host writes around plugin

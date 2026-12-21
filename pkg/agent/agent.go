@@ -62,6 +62,8 @@ const (
 	MaxReferenceBytes = 32 << 10
 	// MaxEvalsBytes bounds an evals.json file.
 	MaxEvalsBytes = 64 << 10
+	// MaxEvalInputBytes bounds one file that evals.json names.
+	MaxEvalInputBytes = 64 << 10
 	// MaxEvalCases bounds the cases of one evals.json.
 	MaxEvalCases = 32
 	// MaxEvalNameChars bounds the name of a case, in characters.

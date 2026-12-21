@@ -8,11 +8,12 @@ import (
 	"path"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
 const (
 	evalsFileName = "evals.json"
-	fixtureSuffix = ".json"
 	// maxEvalIDDigits bounds the digits of a case id.
 	maxEvalIDDigits = 9
 	decimalBase     = 10
@@ -29,6 +30,10 @@ type Evals struct {
 	Fixture string `json:"fixture,omitempty" yaml:"fixture,omitempty"`
 	// Cases are the cases, at most MaxEvalCases.
 	Cases []EvalCase `json:"evals" yaml:"evals"`
+	// Inputs holds the text of each file the fixture and the cases name, by
+	// the path they name it with. Each was read once, by the rules of every
+	// file.
+	Inputs map[string]string `json:"-" yaml:"-"`
 	// File is the bundle path of evals.json.
 	File string `json:"-" yaml:"-"`
 }
@@ -52,10 +57,17 @@ type EvalCase struct {
 	Files []string `json:"files,omitempty" yaml:"files,omitempty"`
 }
 
-// loadEvals reads a skill's evals/evals.json, when it has one.
+// loadEvals reads a skill's evals/evals.json, when it has one, and then each
+// file it names, once. Every other file of the evals folder is undeclared.
+// When evals.json cannot be read, its finding stands for the files it may
+// name.
 func (l *loader) loadEvals(folder string) *Evals {
 	file := path.Join(folder, evalsDir, evalsFileName)
+	files := l.evalFiles[folder]
 	if _, ok := l.found[file]; !ok {
+		for name := range files {
+			l.c.errorf(name, 0, RuleUndeclared, "no evals.json names this file")
+		}
 		return nil
 	}
 	data, ok := l.read(file, MaxEvalsBytes)
@@ -72,7 +84,7 @@ func (l *loader) loadEvals(folder string) *Evals {
 		dec:    json.NewDecoder(strings.NewReader(text)),
 		lines:  newLineIndex(text),
 		folder: folder,
-		files:  l.evalFiles,
+		files:  files,
 	}
 	r.dec.UseNumber()
 	evals, ok := r.read(path.Base(folder))
@@ -80,7 +92,43 @@ func (l *loader) loadEvals(folder string) *Evals {
 		return nil
 	}
 	evals.File = file
+	l.loadInputs(&r, evals)
 	return evals
+}
+
+// loadInputs reads each listed file the fixture and the cases name, once, by
+// the reader and the rules of every file, and refuses every other file of
+// the evals folder.
+func (l *loader) loadInputs(r *evalsReader, evals *Evals) {
+	files := r.files
+	named := make(map[string]bool, len(files))
+	read := func(p string) {
+		name := path.Join(r.folder, p)
+		if named[name] || !r.evalsFile(p) {
+			return
+		}
+		named[name] = true
+		l.found[name] = files[name]
+		data, ok := l.read(name, MaxEvalInputBytes)
+		if !ok || !checkText(&l.c, name, string(data)) {
+			return
+		}
+		if evals.Inputs == nil {
+			evals.Inputs = make(map[string]string, len(files))
+		}
+		evals.Inputs[p] = string(data)
+	}
+	read(evals.Fixture)
+	for _, c := range evals.Cases {
+		for _, p := range c.Files {
+			read(p)
+		}
+	}
+	for name := range files {
+		if !named[name] {
+			l.c.errorf(name, 0, RuleUndeclared, "evals.json does not name this file")
+		}
+	}
 }
 
 // evalsReader reads evals.json as a stream of JSON tokens, so that every key
@@ -94,8 +142,9 @@ type evalsReader struct {
 	dec    *json.Decoder
 	lines  lineIndex
 	folder string
-	// files holds the regular files of the skill's evals folder.
-	files map[string]bool
+	// files holds the regular files of the skill's evals folder and the
+	// folders in it, by bundle path.
+	files map[string]fs.FileInfo
 	// caseLines holds the lines of each case read.
 	caseLines []caseLines
 }
@@ -242,9 +291,9 @@ func (r *evalsReader) read(skillName string) (*Evals, bool) {
 	if evals.SkillName != skillName {
 		r.c.errorf(r.file, lineOr(lines["skill_name"]), RuleEvals, "skill_name must equal the name of the skill folder")
 	}
-	if lines["fixture"] != 0 && !r.evalsFile(evals.Fixture, fixtureSuffix) {
-		r.c.errorf(r.file, lines["fixture"], RuleEvals, "fixture must name a %s file directly in the skill's %s "+
-			"folder", fixtureSuffix, evalsDir)
+	if lines["fixture"] != 0 && !r.evalsFile(evals.Fixture) {
+		r.c.errorf(r.file, lines["fixture"], RuleEvals, "fixture must name a file in the skill's %s folder",
+			evalsDir)
 	}
 	if len(evals.Cases) == 0 {
 		r.c.errorf(r.file, lineOr(lines["evals"]), RuleEvals, "evals must hold at least one case")
@@ -349,29 +398,28 @@ func (r *evalsReader) checkCaseText(c EvalCase, at func(key string) int) {
 		}
 	}
 	for _, file := range c.Files {
-		if !r.evalsFile(file, "") {
-			r.c.errorf(r.file, at("files"), RuleEvals, "a file of a case must name a file directly in the "+
-				"skill's %s folder", evalsDir)
+		if !r.evalsFile(file) {
+			r.c.errorf(r.file, at("files"), RuleEvals, "a file of a case must name a file in the skill's %s folder",
+				evalsDir)
 		}
 	}
 }
 
-// evalsFile reports whether p names a regular file the walk listed directly
-// in the skill's evals folder, other than evals.json, as evals/<name>: a name
-// of letters, digits, ".", "_" and "-" that does not start with ".", ending in
-// suffix. Nothing is opened.
-func (r *evalsReader) evalsFile(p, suffix string) bool {
-	name, ok := strings.CutPrefix(p, evalsDir+"/")
-	if !ok || name == "" || name[0] == '.' || name == evalsFileName || !strings.HasSuffix(name, suffix) {
+// evalsFile reports whether p, a path relative to the skill folder, names a
+// regular file the walk listed in the skill's evals folder or a folder in it,
+// other than evals.json: evals/ and names of letters, digits, ".", "_" and "-"
+// that do not start with ".". Nothing is opened here.
+func (r *evalsReader) evalsFile(p string) bool {
+	rest, ok := strings.CutPrefix(p, evalsDir+"/")
+	if !ok || len(p) > config.MaxAgentPathBytes || !fs.ValidPath(p) || rest == evalsFileName {
 		return false
 	}
-	for i := range len(name) {
-		c := name[i]
-		if c != '.' && c != '_' && c != '-' && (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') {
+	for part := range strings.SplitSeq(rest, "/") {
+		if !plainFileName(part) {
 			return false
 		}
 	}
-	return fs.ValidPath(p) && r.files[path.Join(r.folder, p)]
+	return r.files[path.Join(r.folder, p)] != nil
 }
 
 // id reads a whole number of at most maxEvalIDDigits digits.

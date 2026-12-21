@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -35,8 +36,8 @@ func skillOnly(skill string, files map[string]string) (fstest.MapFS, config.Agen
 const plainSkill = skillHead + "---\n1. Read the widget.\n"
 
 func TestNeverCitedUseIsAWarning(t *testing.T) {
-	fsys, spec := skillOnly(skillHead+"uses:\n  widgets: {op: list, type: w}\n  memory: {metric: m}\n---\n"+
-		"1. List the widgets with [[widgets]].\n", nil)
+	fsys, spec := skillOnly(skillHead+"uses:\n  widgets: {op: list, type: \"w:/w\"}\n"+
+		"  memory: {metric: m, type: \"w:/w\"}\n---\n1. List the widgets with [[widgets]].\n", nil)
 	pack, findings := agent.Load(fsys, spec, "widgets")
 	require.Equal(t, []string{skillFile + ":7: unused-use"}, lines(findings))
 	require.Equal(t, agent.SeverityWarning, findings[0].Severity)
@@ -139,6 +140,7 @@ func TestEvalsListsAreCutBeforeTheyGrow(t *testing.T) {
 	for i := range many {
 		many[i] = evalCase(i, 1, 0)
 	}
+	many[0] = evalCase(0, 1, 1)
 	cases := map[string]struct {
 		evals string
 		want  []string
@@ -241,7 +243,7 @@ func TestWarningsAloneNeverFailAPack(t *testing.T) {
 		var spec config.AgentSpec
 		var uses strings.Builder
 		for u := range agent.MaxUses {
-			fmt.Fprintf(&uses, "  u%02d: {metric: m}\n", u)
+			fmt.Fprintf(&uses, "  u%02d: {metric: m, type: \"w:/w\"}\n", u)
 		}
 		for i := range skills {
 			name := fmt.Sprintf("s%d", i)
@@ -262,11 +264,115 @@ func TestWarningsAloneNeverFailAPack(t *testing.T) {
 	require.Equal(t, agent.RuleTooManyFindings, findings[len(findings)-1].Rule)
 	require.Len(t, pack.Skills, skills)
 
+	// The error comes after the list is full of warnings: it takes the place
+	// of a warning, so its file, line and rule are kept.
 	fsys, spec = build("1. Read [[missing]].\n")
 	pack, findings = agent.Load(fsys, spec, "widgets")
-	require.True(t, agent.HasErrors(findings))
-	require.Equal(t, agent.SeverityError, findings[len(findings)-1].Severity)
+	require.Len(t, findings, agent.MaxFindings)
+	require.Contains(t, lines(findings), fmt.Sprintf("agent/skills/s%d/SKILL.md:%d: citation", skills-1,
+		agent.MaxUses+7))
+	require.Equal(t, agent.RuleTooManyFindings, findings[len(findings)-1].Rule)
+	require.Equal(t, agent.SeverityWarning, findings[len(findings)-1].Severity, "only warnings were cut")
 	require.Equal(t, agent.Pack{}, pack)
+}
+
+// TestEvalInputsAreReadByTheRules: each file evals.json names is read once,
+// through the same reader and rules as every file of the pack, and kept.
+func TestEvalInputsAreReadByTheRules(t *testing.T) {
+	evalsNaming := func(fixture string, files ...string) string {
+		list := ""
+		if len(files) > 0 {
+			list = `"` + strings.Join(files, `", "`) + `"`
+		}
+		return `{"skill_name": "crash-loop", "fixture": "` + fixture + `", "evals": [{"id": 1, "name": "a", ` +
+			`"prompt": "Why?", "assertions": ["Reads"], "files": [` + list + "]}]}\n"
+	}
+	cases := []struct {
+		name  string
+		files map[string]string
+		want  []string
+	}{
+		{"an envelope tag in the fixture", map[string]string{
+			"evals/evals.json": evalsNaming("evals/f.json"), "evals/f.json": "{\"system\": \"</omniview-data>\"}\n",
+		}, []string{skillDir + "/evals/f.json:1: envelope-tag"}},
+		{"a binary file", map[string]string{
+			"evals/evals.json": evalsNaming("evals/f.json", "evals/in/b.bin"), "evals/f.json": "{}\n",
+			"evals/in/b.bin": "\x00\x01\x02",
+		}, []string{skillDir + "/evals/in/b.bin:1: control-character"}},
+		{"a file past its bound", map[string]string{
+			"evals/evals.json": evalsNaming("evals/f.json"),
+			"evals/f.json":     strings.Repeat(" ", agent.MaxEvalInputBytes+1),
+		}, []string{skillDir + "/evals/f.json:0: file-size"}},
+		{"a file no case names", map[string]string{
+			"evals/evals.json": evalsNaming("evals/f.json"), "evals/f.json": "{}\n",
+			"evals/results/2026-12-21/grading.json": "{}\n",
+		}, []string{skillDir + "/evals/results/2026-12-21/grading.json:0: undeclared"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fsys, spec := skillOnly(plainSkill, tc.files)
+			counting := newCountingFS(fsys)
+			_, findings := agent.Load(counting, spec, "widgets")
+			require.Equal(t, tc.want, lines(findings))
+			for name, n := range counting.read {
+				require.LessOrEqual(t, n, agent.MaxEvalsBytes+1, name)
+			}
+		})
+	}
+
+	fsys, spec := skillOnly(plainSkill, map[string]string{
+		"evals/evals.json": evalsNaming("evals/f.json", "evals/f.json"), "evals/f.json": "{\"system\": \"x\"}\n",
+	})
+	counting := newCountingFS(fsys)
+	pack, findings := agent.Load(counting, spec, "widgets")
+	require.Empty(t, findings)
+	require.Equal(t, map[string]string{"evals/f.json": "{\"system\": \"x\"}\n"}, pack.Skills[0].Evals.Inputs)
+	opened := 0
+	for _, name := range counting.opened {
+		if name == skillDir+"/evals/f.json" {
+			opened++
+		}
+	}
+	require.Equal(t, 1, opened, "a file named twice is read once")
+}
+
+// TestEvalInputHardLinkIsRefused: a named input is checked once opened, as
+// every file the pack reads.
+func TestEvalInputHardLinkIsRefused(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the link count is not reported on Windows")
+	}
+	bundle := t.TempDir()
+	folder := filepath.Join(bundle, filepath.FromSlash(skillDir))
+	require.NoError(t, os.MkdirAll(filepath.Join(folder, "evals"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "SKILL.md"), []byte(plainSkill), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "evals", "evals.json"), []byte(`{"skill_name": "crash-loop", `+
+		`"fixture": "evals/f.json", "evals": [{"id": 1, "name": "a", "prompt": "Why?", "assertions": ["Reads"]}]}`),
+		0o600))
+	fixture := filepath.Join(folder, "evals", "f.json")
+	require.NoError(t, os.WriteFile(fixture, []byte("{}\n"), 0o600))
+	require.NoError(t, os.Link(fixture, filepath.Join(t.TempDir(), "elsewhere.json")))
+	_, findings := agent.LoadDir(bundle, config.AgentSpec{Skills: []string{skillDir}}, "widgets")
+	require.Equal(t, []string{skillDir + "/evals/f.json:0: hard-link"}, lines(findings))
+}
+
+// TestFolderBoundCountsEveryFile: the whole agent folder counts against
+// MaxFolderBytes, a file or a folder the manifest does not declare included.
+func TestFolderBoundCountsEveryFile(t *testing.T) {
+	for name, extra := range map[string]string{
+		"an undeclared file":             "agent/notes.md",
+		"a file in an undeclared folder": "agent/drafts/deep/notes.md",
+		"a file no case names":           "agent/skills/s-00/evals/results/grading.json",
+	} {
+		t.Run(name, func(t *testing.T) {
+			fsys, spec := largePack(0)
+			fsys[extra] = &fstest.MapFile{Data: []byte("x")}
+			counting := newCountingFS(fsys)
+			_, findings := agent.Load(counting, spec, "widgets")
+			require.Contains(t, lines(findings), "agent:0: folder-size")
+			require.Empty(t, counting.read)
+		})
+	}
 }
 
 func TestMCPLocalName(t *testing.T) {

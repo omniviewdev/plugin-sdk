@@ -59,11 +59,13 @@ A schema pass does not mean the skill loads either. The loader also checks:
 
 - the folder: a content name, or one with hyphens for some of its underscores, unique once hyphens are written as underscores; `name` equals it;
 - `title` and `description` as for a prompt, at most 16 types in `applies_to`, at most 32 signals of at most 128 characters on one line;
-- `uses`: at most 32, each key a content name, each entry exactly one of `op`, `action`, `metric`, `query` or `host`; `op` and `action` need a `type`, `host` takes none and parses as `omniview/<area>.<verb>.v<major>`; every value is 1 to 256 bytes of printable ASCII with no space. Nothing is looked up;
+- `uses`: at most 32, each key a content name, each entry exactly one stable reference: `op` (a word, `[a-z][A-Za-z0-9_]*`), `action` or `query` (words of `[a-z][a-z0-9_-]*` joined by dots, such as `rollout-restart` or `kubernetes-label-selector.v1`), `metric` (a signal id, words of `[a-z][a-z0-9_]*` joined by dots) or `host` (`omniview/<area>.<verb>.v<major>`). Every kind but `host` needs a `type`, a resource type key `<provider>:<path>` such as `k8s:/pods` or `k8s:apps/deployments`; `host` takes none. Each value is at most 256 bytes; none can be a URL, a file path or a template. Nothing is looked up;
 - the body: at most 12 KiB, numbered steps, and only `[[key]]` citations naming a use. A use the body never cites is a warning;
-- the folder holds only `SKILL.md`, `references/` (at most 8 `.md` files named like a skill folder, of at most 32 KiB each, no front matter) and `evals/`.
+- the folder holds only `SKILL.md`, `references/` (at most 8 `.md` files named with letters, digits, `.`, `_` and `-`, of at most 32 KiB each, no front matter) and `evals/`.
 
-`evals.json` is strict JSON: one object, no unknown or repeated key, each value of its type. `skill_name` equals the folder name; `fixture` and each of a case's `files` name a file directly in the skill's `evals/` folder; a case needs a unique whole-number `id`, a unique `name`, a `prompt` and at least one assertion. The file is at most 64 KiB, with at most 32 cases, 16 assertions and 8 files a case.
+`evals.json` is strict JSON: one object, no unknown or repeated key, each value of its type. `skill_name` equals the folder name; `fixture` and each of a case's `files` are paths relative to the skill folder, inside its `evals/` folder, each read once by the rules of every file (at most 64 KiB each); every other file in `evals/` is refused. A case needs a unique whole-number `id`, a unique `name`, a `prompt` and at least one assertion. The file is at most 64 KiB, with at most 32 cases, 16 assertions and 8 files a case.
+
+Every file under `agent/` counts against the 1 MiB bound of the folder, whether it is read or refused.
 
 ## Regenerate
 

@@ -32,7 +32,31 @@ const (
 	citationClose   = "]]"
 	keyName         = "name"
 	keyDescription  = "description"
+	skillsPrefix    = agentDir + "/skills/"
 )
+
+// skillOf returns the skill folder that holds a bundle path under
+// agent/skills/.
+func skillOf(name string) string {
+	folder, _, _ := strings.Cut(strings.TrimPrefix(name, skillsPrefix), "/")
+	return skillsPrefix + folder
+}
+
+// plainFileName reports whether name is a file or folder name of letters,
+// digits, ".", "_" and "-" that does not start with ".": no hidden file, no
+// white space, nothing a path, a URI or a template would read.
+func plainFileName(name string) bool {
+	if name == "" || name[0] == '.' {
+		return false
+	}
+	for i := range len(name) {
+		if c := name[i]; c != '.' && c != '_' && c != '-' && (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') &&
+			(c < '0' || c > '9') {
+			return false
+		}
+	}
+	return true
+}
 
 // MCPLocalName returns the local name a skill folder is served under: its
 // name with every hyphen written as an underscore. skillFolder is a folder
@@ -54,7 +78,8 @@ func validSkillFolder(name string) bool {
 
 // checkSkillFolders refuses a skill folder whose name is not a skill name,
 // and the later of two folders that are served under the same name. Neither
-// is listed or read.
+// is read; each is listed only so that its files count against
+// MaxFolderBytes.
 func (l *loader) checkSkillFolders(skills []string) {
 	l.skipped = make(map[string]bool, len(skills))
 	served := make(map[string]bool, len(skills))
@@ -76,11 +101,12 @@ func (l *loader) checkSkillFolders(skills []string) {
 }
 
 // skillEntry classifies an entry of a skill folder: SKILL.md, and the
-// references and evals folders, which the walk lists.
-func (l *loader) skillEntry(name string, entry fs.DirEntry) (folderKind, bool) {
+// references and evals folders, which the walk lists. Anything else is
+// undeclared.
+func (l *loader) skillEntry(name string, entry fs.DirEntry, info fs.FileInfo) (folderKind, bool) {
 	switch path.Base(name) {
 	case skillFileName:
-		l.regular(name, entry)
+		l.regular(name, info)
 		return folderPlain, false
 	case referencesDir, evalsDir:
 		if !entry.IsDir() {
@@ -92,23 +118,22 @@ func (l *loader) skillEntry(name string, entry fs.DirEntry) (folderKind, bool) {
 		}
 		return folderEvals, true
 	}
-	l.c.errorf(name, 0, RuleUndeclared, "a skill folder holds only %s, %s/ and %s/", skillFileName,
-		referencesDir, evalsDir)
-	return folderPlain, false
+	return l.undeclared(name, entry.Type())
 }
 
-// referenceEntry records a reference file. A folder holding more than
-// MaxReferences of them is refused, and none of them is read.
-func (l *loader) referenceEntry(name string, entry fs.DirEntry) {
-	skill := path.Dir(path.Dir(name))
+// referenceEntry records a reference file: a regular file whose name ends in
+// .md (see plainFileName). A folder holding more than MaxReferences of them is
+// refused, and none of them is read.
+func (l *loader) referenceEntry(name string, entry fs.DirEntry, info fs.FileInfo) (folderKind, bool) {
+	skill := skillOf(name)
 	stem, isMarkdown := strings.CutSuffix(path.Base(name), referenceSuffix)
 	switch {
-	case !isMarkdown || !validSkillFolder(stem) || !entry.Type().IsRegular():
-		l.c.errorf(name, 0, RuleReference, "a reference must be a file named like a skill folder, ending in %s",
-			referenceSuffix)
-		return
+	case !isMarkdown || stem == "" || !plainFileName(stem) || info == nil:
+		l.c.errorf(name, 0, RuleReference, "a reference must be a file of letters, digits, ., _ and - "+
+			"ending in %s", referenceSuffix)
+		return folderUndeclared, entry.IsDir()
 	case l.tooManyReferences[skill]:
-		return
+		return folderPlain, false
 	case len(l.references[skill]) == MaxReferences:
 		l.c.errorf(path.Dir(name), 0, RuleReference, "a skill has at most %d references", MaxReferences)
 		l.tooManyReferences[skill] = true
@@ -116,23 +141,33 @@ func (l *loader) referenceEntry(name string, entry fs.DirEntry) {
 			delete(l.found, ref)
 		}
 		delete(l.references, skill)
-		return
+		return folderPlain, false
 	}
-	if l.regular(name, entry) {
+	if l.regular(name, info) {
 		l.references[skill] = append(l.references[skill], name)
 	}
+	return folderPlain, false
 }
 
-// evalsEntry records evals.json, which the loader reads, and the other
-// regular files of the evals folder, which evals.json may name. Nothing else
-// in the folder is listed or read: an eval run writes its results there.
-func (l *loader) evalsEntry(name string, entry fs.DirEntry) {
+// evalsEntry records evals.json, which the loader reads, and every other
+// regular file of the evals folder and the folders in it: the files
+// evals.json may name. One that it does not name is undeclared.
+func (l *loader) evalsEntry(name string, entry fs.DirEntry, info fs.FileInfo) (folderKind, bool) {
+	skill := skillOf(name)
 	switch {
-	case path.Base(name) == evalsFileName:
-		l.regular(name, entry)
-	case entry.Type().IsRegular():
-		l.evalFiles[name] = true
+	case entry.IsDir():
+		return folderEvals, true
+	case name == path.Join(skill, evalsDir, evalsFileName):
+		l.regular(name, info)
+	case info != nil:
+		if l.evalFiles[skill] == nil {
+			l.evalFiles[skill] = map[string]fs.FileInfo{}
+		}
+		l.evalFiles[skill][name] = info
+	default:
+		l.c.errorf(name, 0, RuleFileType, "must be a regular file")
 	}
+	return folderPlain, false
 }
 
 // skillReader decodes one SKILL.md's front matter.

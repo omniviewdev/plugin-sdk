@@ -1,6 +1,10 @@
-A host use parses as omniview/<area>.<verb>.v<major>. Every other value is
-1 to 256 bytes of printable ASCII with no space, and a use key is a content
-name. Each is refused at its line.
+A use is a stable reference, never a URL, a path or a template. A host use
+parses as omniview/<area>.<verb>.v<major>. An op is a word; an action and a
+query are dot-separated words that may hold hyphens; a metric is a signal id,
+dot-separated words of [a-z][a-z0-9_]*. A type is <provider>:<path>, the path
+segments of letters, digits, ".", "_" and "-" separated by "/", with no empty,
+"." or ".." segment past the first. A use key is a content name. Each is
+refused at its line.
 -- plugin.yaml --
 id: widgets
 name: Widgets
@@ -17,15 +21,38 @@ uses:
   graph:
     host: graph.find
   spaced: {op: "list all", type: "widgets:/widgets"}
-  number: {metric: 7}
-  Upper: {query: restarts}
+  number: {metric: 7, type: "widgets:/widgets"}
+  Upper: {query: restarts, type: "widgets:/widgets"}
+  url: {action: "https://example.com/restart", type: "widgets:/widgets"}
+  template: {op: "{{op}}", type: "widgets:/widgets"}
+  camel: {metric: memoryBytes, type: "widgets:/widgets"}
+  dotted: {query: "a..b", type: "widgets:/widgets"}
+  typeurl: {op: list, type: "https://example.com/widgets"}
+  typepath: {op: list, type: "widgets:/../secrets"}
+  typebare: {op: list, type: widgets}
+  typespace: {op: list, type: "widgets:/wid gets"}
   widgets: {op: list, type: "widgets:/widgets"}
+  pods: {op: get, type: "k8s:apps/deployments"}
+  native: {query: kubernetes-label-selector.v1, type: "k8s:/pods"}
+  restart: {action: rollout-restart, type: "k8s:apps/deployments"}
+  oom: {metric: prom_oom_killed_count, type: "k8s:/pods/log"}
 ---
 Find why the widget restarts.
 
 1. List the widgets with [[widgets]], [[graph]], [[spaced]] and [[number]].
+2. Then [[url]], [[template]], [[camel]], [[dotted]], [[typeurl]], [[typepath]],
+   [[typebare]] and [[typespace]].
+3. Then [[pods]], [[native]], [[restart]] and [[oom]].
 -- want --
 agent/skills/crash-loop/SKILL.md:7: uses
 agent/skills/crash-loop/SKILL.md:8: uses
 agent/skills/crash-loop/SKILL.md:9: uses
 agent/skills/crash-loop/SKILL.md:10: uses
+agent/skills/crash-loop/SKILL.md:11: uses
+agent/skills/crash-loop/SKILL.md:12: uses
+agent/skills/crash-loop/SKILL.md:13: uses
+agent/skills/crash-loop/SKILL.md:14: uses
+agent/skills/crash-loop/SKILL.md:15: uses
+agent/skills/crash-loop/SKILL.md:16: uses
+agent/skills/crash-loop/SKILL.md:17: uses
+agent/skills/crash-loop/SKILL.md:18: uses

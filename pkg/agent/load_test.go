@@ -93,6 +93,7 @@ func TestValidFixtureLoads(t *testing.T) {
 		"restart":    {Action: "restart", Type: "widgets:/widgets"},
 		"memory":     {Metric: "memory_bytes", Type: "widgets:/widgets"},
 		"neighbours": {Host: "omniview/graph.find.v1"},
+		"siblings":   {Query: "widgets-label-selector.v1", Type: "widgets:/widgets"},
 	}, crash.Uses)
 	kind, name := crash.Uses["neighbours"].Kind()
 	require.Equal(t, agent.UseHost, kind)
@@ -104,9 +105,14 @@ func TestValidFixtureLoads(t *testing.T) {
 	memory, err := root.ReadFile("agent/skills/crash-loop/references/memory.md")
 	require.NoError(t, err)
 	require.Equal(t, []agent.Reference{
+		{Name: "OOM-Notes.md", File: "agent/skills/crash-loop/references/OOM-Notes.md", Size: 66},
 		{Name: "memory.md", File: "agent/skills/crash-loop/references/memory.md", Size: int64(len(memory))},
 		{Name: "sizes.md", File: "agent/skills/crash-loop/references/sizes.md", Size: 73},
 	}, crash.References)
+	fixture, err := root.ReadFile("agent/skills/crash-loop/evals/fixture.json")
+	require.NoError(t, err)
+	input, err := root.ReadFile("agent/skills/crash-loop/evals/inputs/big-one.json")
+	require.NoError(t, err)
 	require.Equal(t, &agent.Evals{
 		SkillName: "crash-loop",
 		Fixture:   "evals/fixture.json",
@@ -120,9 +126,10 @@ func TestValidFixtureLoads(t *testing.T) {
 				"Reads the memory of big-one before it suggests a change",
 				"Suggests moving items to a larger widget",
 			},
-			Files: []string{"evals/big-one.json"},
+			Files: []string{"evals/inputs/big-one.json", "evals/fixture.json"},
 		}},
-		File: "agent/skills/crash-loop/evals/evals.json",
+		Inputs: map[string]string{"evals/fixture.json": string(fixture), "evals/inputs/big-one.json": string(input)},
+		File:   "agent/skills/crash-loop/evals/evals.json",
 	}, crash.Evals)
 
 	size := pack.Skills[1]
