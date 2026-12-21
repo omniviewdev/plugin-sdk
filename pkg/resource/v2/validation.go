@@ -252,7 +252,7 @@ func (b *metadataBudget) structFields(v reflect.Value, depth int) error {
 	if fields, ok := metadataFieldPlans[v.Type()]; ok {
 		for _, field := range fields {
 			value := v.Field(field.index)
-			if b.jsonOutput && field.omitEmpty && emptyJSONField(value) {
+			if b.jsonOutput && field.omitEmpty && emptyJSONField(value) || absentPresentation(value) {
 				continue
 			}
 			if err := b.visit(value, depth+1); err != nil {
@@ -267,7 +267,8 @@ func (b *metadataBudget) structFields(v reflect.Value, depth int) error {
 		if field.PkgPath != "" || tag == "-" {
 			continue
 		}
-		if b.jsonOutput && strings.Contains(tag, ",omitempty") && emptyJSONField(v.Field(i)) {
+		if b.jsonOutput && strings.Contains(tag, ",omitempty") && emptyJSONField(v.Field(i)) ||
+			absentPresentation(v.Field(i)) {
 			continue
 		}
 		if err := b.visit(v.Field(i), depth+1); err != nil {
@@ -275,6 +276,13 @@ func (b *metadataBudget) structFields(v reflect.Value, depth int) error {
 		}
 	}
 	return nil
+}
+
+// absentPresentation reports a ResourceType.Presentation that is not declared. It costs the admission no node, so
+// that a catalog of types that declare none costs what it cost before the member existed, and a catalog that was
+// admitted then is admitted now.
+func absentPresentation(v reflect.Value) bool {
+	return v.Type() == reflect.TypeFor[*TypePresentation]() && v.IsNil()
 }
 
 func (b *metadataBudget) chargeValue() error {

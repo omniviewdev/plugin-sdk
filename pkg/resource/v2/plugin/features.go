@@ -35,7 +35,7 @@ var extensionFeatures = []resourcev2.Feature{
 	resourcev2.FeatureHistoryDeclarations, resourcev2.FeatureActionCancellation,
 	resourcev2.FeaturePreparedActions, resourcev2.FeatureActionReceipts, resourcev2.FeatureActionPreview,
 	resourcev2.FeatureLinkKeys, resourcev2.FeatureConnectionKeys, resourcev2.FeatureActionAccess,
-	resourcev2.FeaturePointReads, resourcev2.FeatureSearchMetadata,
+	resourcev2.FeaturePointReads, resourcev2.FeatureSearchMetadata, resourcev2.FeatureTypePresentation,
 }
 
 const (
@@ -101,7 +101,7 @@ func (c *Client) setFeatureMode(features *resourcev2.FeatureSet) {
 // understands. Client announces on every call and source open, since a plugin
 // withholds what a call did not announce: traits, derived facts, environment
 // fingerprints, history declarations, action cancellation, affected-resource
-// receipts, link keys, and the keys of a connection. A plugin that predates the
+// receipts, link keys, the keys of a connection, and type presentation. A plugin that predates the
 // announcement ignores the metadata.
 func announceFeatureExtensions(ctx context.Context) context.Context {
 	names := make([]string, len(extensionFeatures))

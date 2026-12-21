@@ -25,7 +25,11 @@ const v037Announces = "scopeValuesWatch,derivedFacts,environmentIdentity,history
 
 // thisSDKAnnounces is what Client announces on every call: every extension trait
 // this SDK's host side understands.
-const thisSDKAnnounces = v058Announces + ",searchMetadata"
+const thisSDKAnnounces = searchMetadataAnnounces + ",typePresentation"
+
+// searchMetadataAnnounces is what a client announces that has every trait of this SDK but type presentation: the
+// traits of SDK v0.58.0 and the search metadata.
+const searchMetadataAnnounces = v058Announces + ",searchMetadata"
 
 // v058Announces is what the client of SDK v0.58.0, the last release before the search metadata, announces on every
 // call.

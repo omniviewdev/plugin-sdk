@@ -225,7 +225,17 @@ func (r *jsonTreeReader) object(depth int) (any, error) {
 		}
 		previousMember := r.member
 		r.member = k
-		v, err := r.read(depth + 1)
+		var v any
+		if r.isPresentationMember(k, previousMember, depth) {
+			r.nodes++
+			if r.nodes > maxDomainNodes {
+				return nil, limited("JSON complexity limit")
+			}
+			v = true
+			err = r.presentationBlock()
+		} else {
+			v, err = r.read(depth + 1)
+		}
 		r.member = previousMember
 		r.inResourceData, r.inConnection, r.resourceDataDepth = previous, previousConnection, previousDepth
 		if err != nil {

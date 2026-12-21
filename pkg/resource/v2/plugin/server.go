@@ -180,6 +180,9 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 	if !announcesFeature(ctx, resourcev2.FeatureSearchMetadata) {
 		withoutSearchMetadata(out)
 	}
+	if !announcesFeature(ctx, resourcev2.FeatureTypePresentation) {
+		withoutTypePresentation(out)
+	}
 	if err = responseError(out, nil); err != nil {
 		if r.GetAction() != nil && !r.GetAction().GetDryRun() {
 			err = invalidActionResponse(err)

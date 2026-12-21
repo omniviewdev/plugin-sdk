@@ -18,6 +18,7 @@ func sampleTransportCatalog() resourcev2.Catalog {
 		Provider:       "p",
 		Revision:       "r1",
 		Coverage:       resourcev2.Coverage{Kind: "partial", Paths: []string{"/x"}, Reason: "why"},
+		Dropped:        resourcev2.DroppedDeclarations{Presentation: 2},
 		KeyKinds:       []link.KindSpec{{Name: "p.kind"}},
 		ConnectionKeys: []link.ConnectionKey{{Kind: "k", Value: "v"}},
 		Types: []resourcev2.ResourceType{
@@ -43,6 +44,16 @@ func sampleTransportCatalog() resourcev2.Catalog {
 				Links:               []string{"owns"},
 				Environment:         []resourcev2.EnvironmentIdentity{{Scheme: "s", ID: "i"}},
 				History:             &resourcev2.HistoryPolicy{WithholdLabelValues: []string{"owner"}},
+				Presentation: &resourcev2.TypePresentation{
+					Columns: []resourcev2.ColumnHint{
+						{ID: "c", Title: "C", Path: resourcev2.FieldPath{"a", "b"}, Cell: resourcev2.CellKindStatus},
+					},
+					CreatedField:    resourcev2.FieldPath{"m", "created"},
+					StatusField:     resourcev2.FieldPath{},
+					StatusRoles:     map[string]string{"Ready": resourcev2.StatusRoleHealthy},
+					ConditionsField: &resourcev2.ConditionsHint{Path: resourcev2.FieldPath{"s", "c"}, Type: "t", Status: "s"},
+					ReadOnlyPaths:   []resourcev2.FieldPath{{"x"}, {"y", "z"}},
+				},
 				Keys: []link.KeyField{
 					{Kind: "k", Path: "a", When: &link.KeyCondition{Path: "kind", Values: []string{"X", "Y"}}},
 					{Kind: "k", Path: "b"},
@@ -72,6 +83,7 @@ func TestCloneTransportCatalogPreservesValueAndNilEmpty(t *testing.T) {
 	require.Nil(t, t2.Categories)
 	require.Nil(t, t2.Keywords)
 	require.Nil(t, t2.History)
+	require.Nil(t, t2.Presentation)
 
 	c := out.Types[0].Capabilities
 	require.Nil(t, c[1].Scope)
@@ -108,6 +120,12 @@ func TestCloneTransportCatalogIsDeeplyIndependent(t *testing.T) {
 	src.Links[0] = "mut"
 	src.Environment[0].ID = "mut"
 	src.History.WithholdLabelValues[0] = "mut"
+	src.Presentation.Columns[0].Path[0] = "mut"
+	src.Presentation.CreatedField[0] = "mut"
+	src.Presentation.StatusRoles["Ready"] = "mut"
+	src.Presentation.ConditionsField.Path[0] = "mut"
+	src.Presentation.ConditionsField.Type = "mut"
+	src.Presentation.ReadOnlyPaths[1][0] = "mut"
 	src.Keys[0].When.Values[0] = "mut"
 	src.Keys[0].When.Path = "mut"
 	src.Keys[1].Path = "mut"
@@ -131,6 +149,10 @@ func TestCloneTransportCatalogSubslicesAreCapped(t *testing.T) {
 	_ = append(ty.ShortNames, "extra")
 	_ = append(ty.Categories, "extra")
 	_ = append(ty.Keywords, "extra")
+	_ = append(ty.Presentation.Columns[0].Path, "extra")
+	_ = append(ty.Presentation.CreatedField, "extra")
+	_ = append(ty.Presentation.ReadOnlyPaths[0], "extra")
+	_ = append(ty.Presentation.ConditionsField.Path, "extra")
 	_ = append(out.Coverage.Paths, "extra")
 
 	require.Equal(t, before, out)

@@ -31,12 +31,33 @@ type serverCatalog struct {
 	token   string
 	value   *resourcev2.Catalog
 	sources bool
-	// pointReads says whether the projection carried Dimension.SelectsID: a
-	// confirmation holds only for a caller that announced the same.
+	// projection says which gated declarations the projection carried. A
+	// confirmation holds only for a caller whose announcement gives the same one.
+	projection catalogProjection
+}
+
+// catalogProjection is which gated declarations of a catalog a caller was sent: the
+// ones that travel only on a call that announced their feature. Two calls get the
+// same catalog from one provider state exactly when their projections are equal, so
+// a confirmation of one is never taken for the catalog of the other. A declaration
+// that is gated the same way is added here, and nowhere else.
+type catalogProjection struct {
+	// pointReads: Dimension.SelectsID.
 	pointReads bool
-	// searchMetadata says whether the projection carried ResourceType.ShortNames,
-	// Categories and Keywords, which holds the same way.
+	// searchMetadata: ResourceType.ShortNames, Categories and Keywords.
 	searchMetadata bool
+	// typePresentation: ResourceType.Presentation.
+	typePresentation bool
+}
+
+// catalogProjectionOf reads which gated declarations the caller of an incoming call
+// announced.
+func catalogProjectionOf(ctx context.Context) catalogProjection {
+	return catalogProjection{
+		pointReads:       announcesFeature(ctx, resourcev2.FeaturePointReads),
+		searchMetadata:   announcesFeature(ctx, resourcev2.FeatureSearchMetadata),
+		typePresentation: announcesFeature(ctx, resourcev2.FeatureTypePresentation),
+	}
 }
 
 func (c *Client) requestCatalog(
@@ -97,11 +118,10 @@ func (s *server) confirmCatalog(
 	// ValidateCatalogFeatures depends on source-session support. A change
 	// must recheck legacy update declarations even for the same pointer.
 	sources := features.Has(resourcev2.FeatureSourceSessions)
-	pointReads := announcesFeature(ctx, resourcev2.FeaturePointReads)
-	searchMetadata := announcesFeature(ctx, resourcev2.FeatureSearchMetadata)
+	projection := catalogProjectionOf(ctx)
 	last := s.catalog.Load()
 	if last != nil && last.token == offer && last.route == in.Route && last.value == value && last.sources == sources &&
-		last.pointReads == pointReads && last.searchMetadata == searchMetadata {
+		last.projection == projection {
 		if grpc.SetHeader(ctx, metadata.Pairs(catalogSnapshotKey, offer)) == nil {
 			return &resourcepb.Response{}, nil
 		}
@@ -117,8 +137,7 @@ func (s *server) confirmCatalog(
 	token := rand.Text()
 	if grpc.SetHeader(ctx, metadata.Pairs(catalogSnapshotKey, token)) == nil {
 		s.catalog.Store(&serverCatalog{
-			route: in.Route, token: token, value: value, sources: sources,
-			pointReads: pointReads, searchMetadata: searchMetadata,
+			route: in.Route, token: token, value: value, sources: sources, projection: projection,
 		})
 	}
 	return &resourcepb.Response{Result: &resourcepb.Response_Catalog{Catalog: p}}, nil

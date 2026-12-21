@@ -89,6 +89,7 @@ type wireMessage struct {
 
 	records          int
 	derived          [3]int
+	presentation     [3]int
 	environment      int
 	searchWords      [3]int
 	historyPatterns  int
@@ -279,6 +280,12 @@ func (s *wireMessage) countRepeated(number protoreflect.FieldNumber) error {
 		s.historyPatterns++
 		if s.historyPatterns > resourcev2.MaxHistoryLabelPatterns {
 			return limited("history label patterns exceed limit")
+		}
+	}
+	if limit, slot := presentationWireLimit(s.descriptor, number); limit != 0 {
+		s.presentation[slot]++
+		if s.presentation[slot] > limit {
+			return limited("type presentation exceeds limit")
 		}
 	}
 	if limit, slot := derivedWireLimit(s.descriptor.Name(), number); limit != 0 {
@@ -507,6 +514,9 @@ func (s *wireMessage) validateBytes(f protoreflect.FieldDescriptor, v []byte) er
 			return err
 		}
 	}
+	if limit := presentationTextLimit(f); limit != 0 && len(v) > limit {
+		return limited("type presentation text exceeds limit")
+	}
 	if s.descriptor.FullName() == "omniview.resource.v2.ActionInput" && f.Name() == "expected_descriptor_json" {
 		if len(v) == 0 {
 			return invalid("invalid expected action descriptor")
@@ -603,6 +613,8 @@ func (s *wireMessage) validateDomainKey(number protoreflect.FieldNumber, v []byt
 		message = "duplicate scope dimension"
 	case name == "ResourceMetadata" && number == 1:
 		message = "duplicate metadata map key"
+	case name == typePresentationMessage && number == presentationStatusRolesField:
+		message = "duplicate presentation status word"
 	case name == "RelationshipDescriptor" && (number == 8 || number == 9):
 		message = "duplicate relationship scope dimension"
 		keyField = 0

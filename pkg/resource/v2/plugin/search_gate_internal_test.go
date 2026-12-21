@@ -159,7 +159,7 @@ func beforeSearchMetadata(t *testing.T) protoreflect.MessageDescriptor {
 			continue
 		}
 		message.Field = slices.DeleteFunc(message.GetField(), func(field *descriptorpb.FieldDescriptorProto) bool {
-			if field.GetNumber() <= 17 {
+			if field.GetNumber() < int32(shortNamesField) || field.GetNumber() > int32(keywordsField) {
 				return false
 			}
 			removed = append(removed, field.GetNumber())

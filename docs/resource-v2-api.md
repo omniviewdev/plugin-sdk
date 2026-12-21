@@ -389,6 +389,30 @@ The lists of words are also bounded as the raw message is read, before a typed l
 
 `Client` announces the extension feature `searchMetadata` (`FeatureSearchMetadata`) on every call. A plugin sends `ShortNames`, `Categories` and `Keywords` only on a call that announced it, so a host built on an earlier SDK never receives a field its strict admission would refuse. A catalog confirmed to a host that announces the feature is never confirmed to one that does not, and the other way round. `Descriptor.Keywords` is not under the feature: a descriptor member travels as it always has, so a plugin that declares keywords needs a host built on this SDK.
 
+### Type presentation
+
+A type may say how it reads as data, so a host can draw a list and a detail of it without a screen written for it. `ResourceType.Presentation` is a `*TypePresentation` ([presentation.go](../pkg/resource/v2/presentation.go)). It is catalog data like `Facts` and `Keys`: it grants no capability and a host runs none of the plugin's code for it.
+
+| Member | What it says | Bound |
+| --- | --- | --- |
+| `Columns` | The columns of a list: `ID` (stable within the type), `Title`, `Path`, `Cell`, `Priority` (0 always shown, 1 wide screens only) and an optional `Description` | 32 columns; `ID` and `Title` 1 to 64 bytes, `Description` up to 256; `ID` unique; `Cell` is `text`, `number`, `bool`, `age`, `time` or `status` |
+| `CreatedField` | Where the creation time is | a `FieldPath` |
+| `StatusField` and `StatusRoles` | Where the status word is, and the role of each word: `healthy`, `running`, `progress`, `attention`, `error`, `stopped` or `info` | 64 words of 1 to 128 bytes; a `status` column needs roles |
+| `ConditionsField` | Where the list of conditions is, and the member of each condition that holds its `Type`, `Status`, `Reason`, `Message` and `Time` | `Type` and `Status` are required; each member name is one plain key, and the names differ |
+| `ReadOnlyPaths` | The paths the server owns: a person never writes them and a diff of an edit leaves them out | 64 paths, each once |
+| `Group` | The plugin's own grouping word for its sidebar. A host reads none of it | 64 bytes |
+| `List` | `""`, where a host may serve an unscoped list of the type, or `"none"`, for a type listed only under a parent | |
+
+A `FieldPath` is one to 16 plain keys of 1 to 256 bytes each, from the root of the record's body. **Each segment is one literal key, as the body spells it.** It is never a dotted path and no escape is read in it: `a.b` is one key with a dot in it, and `a~1b` is a key with a tilde in it, not a JSON Pointer. A key holds none of `*`, `?`, `[` and `]`, is not made of digits alone (that is an index), and is not `__proto__`, `constructor` or `prototype`, the names an object inherits. A host that reads a path reads the record's own members only (never an inherited one), and what it shows of them is decided by its own rules of what a person may see, not by the path. Printer columns can differ per version of a type: send the columns of the representation the type serves, and a host never merges versions.
+
+All text of a presentation (a title, a description, a column id, a group, a status word, a path segment, a condition member) is valid UTF-8 with no control character of any range (C0, C1 and delete), no formatting character (category Cf: bidirectional marks and overrides, zero-width joiners, the byte order mark, tag characters) and no line or paragraph separator. A plain space is text. The older members of a type keep the rules they had.
+
+`TypePresentation.Validate` refuses a count or size over its bound with `RESOURCE_LIMIT` and any other violation with `INVALID_REQUEST`. **An author is held to it strictly**: `ValidateAuthoredCatalog` (which a plugin's controller and transport server run), `ToProtoCatalog` and the JSON encoder refuse a catalog with an invalid block, and the JSON decoder refuses the document. **A host that reads a catalog from the wire does not refuse it for one bad block.** `FromProtoCatalog` drops the block of that one type, keeps the type and the rest of the catalog, and counts the drop in `Catalog.Dropped.Presentation` (a count a host reads and a plugin never sets; it is not encoded). The wire walk (`ValidateWire`) still refuses a frame whose counts or texts exceed a bound before the generated decoder builds them, because that bound is what keeps a frame from costing memory. The JSON reader holds the same bounds token by token, before the typed decode builds a column, a path, a role map or a string.
+
+An absent presentation costs the reflection admission nothing, so a catalog whose types declare none is admitted exactly as it was before the member existed. A declaration that is all zero values is valid and says nothing.
+
+`Client` announces the extension feature `typePresentation` (`FeatureTypePresentation`) on every call. A plugin sends the block only on a call that announced it, so a host built on an earlier SDK never receives a field its strict admission would refuse, and a plugin built on an earlier SDK never sends one, so a host built on this SDK reads such a plugin's types with no presentation. A type that declares none encodes to the bytes it did before the member existed. A catalog that a host sends a consumer plugin over the host connections callback carries a presentation, like the search metadata, only when the consumer announced `typePresentation` (the SDK's own callback client does), so a consumer built on an earlier SDK is sent none. A catalog confirmation holds only for a host whose announcement of point reads, search metadata and type presentation is the same as the one the confirmed catalog was built for (one rule for all three). `WireVersion` is unchanged. The earlier `FeaturePresentation` and `PresentationProvider`, which serve the column definitions of the old UI, are not related and are unchanged.
+
 ## Request and result lookup
 
 All types below live in [domain.go](../pkg/resource/v2/domain.go). Request containers are borrowed read-only during calls. Return independently owned mutable results.

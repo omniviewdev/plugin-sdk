@@ -190,7 +190,7 @@ func (c *client) call(ctx context.Context, owner, target string, op any) (*pb.Ca
 	default:
 		return nil, invalid()
 	}
-	rpcCtx, cancel := context.WithCancel(ctx)
+	rpcCtx, cancel := context.WithCancel(rp.AnnounceFeatureExtensions(ctx))
 	defer cancel()
 	stop := context.AfterFunc(c.life, cancel)
 	defer stop()
