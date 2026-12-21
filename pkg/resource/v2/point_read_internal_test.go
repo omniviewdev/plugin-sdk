@@ -6,8 +6,6 @@ import (
 	"reflect"
 	"sync/atomic"
 	"testing"
-
-	"github.com/omniviewdev/plugin-sdk/pkg/resource/v2/internal/pointread"
 )
 
 // pointReadType is a type whose records live in a team and are named by a name
@@ -57,12 +55,20 @@ func pointReadPage(ids ...string) SourcePage {
 
 func pointReadController(t *testing.T, registration Registration[string]) *Controller[string] {
 	t.Helper()
+	return pointReadControllerWith(t, pointReadType, registration)
+}
+
+// pointReadControllerWith serves the type describe returns on each catalog read.
+func pointReadControllerWith(
+	t *testing.T, describe func() ResourceType, registration Registration[string],
+) *Controller[string] {
+	t.Helper()
 	registration.Type = "opaque/type"
 	return newTestController(t, Config[string]{
 		Catalog: func(context.Context, CatalogRequest) (Catalog, error) {
 			return Catalog{
 				Provider: "test", Revision: "catalog-1", Coverage: Coverage{Kind: "complete", Paths: []string{}},
-				Types: []ResourceType{pointReadType()},
+				Types: []ResourceType{describe()},
 			}, nil
 		},
 		Registrations: []Registration[string]{registration},
@@ -78,7 +84,8 @@ func pointReadScope(t *testing.T, id string) QueryScope {
 	return scope
 }
 
-func pointReadOpen(mode string, scope QueryScope) SourceOpenRequest {
+// pointReadOpen opens scope; a nil point opens it as a collection.
+func pointReadOpen(mode string, scope QueryScope, point *ResourceAddress) SourceOpenRequest {
 	target := controllerTarget()
 	target.Scope = scope
 	return SourceOpenRequest{
@@ -86,19 +93,23 @@ func pointReadOpen(mode string, scope QueryScope) SourceOpenRequest {
 		Acquisition: SourceAcquisition{Kind: SourceAcquisitionEnumerate},
 		Limits:      SourceLimits{MaxFrameBytes: 64 << 10, MaxBatchItems: 8},
 		Binding:     RepresentationBinding{Representation: controllerRepresentation()},
+		Point:       point,
 	}
 }
 
 // pointEmitter records what a source delivers toward the host.
 type pointEmitter struct {
 	observations []SourceObservation
+	snapshots    int
 	changes      [][]SourceChange
 	ended        bool
 	coverage     SourceCoverage
 	continuity   string
+	reset        string
 }
 
 func (e *pointEmitter) Snapshot(_ context.Context, observations []SourceObservation) error {
+	e.snapshots++
 	e.observations = append(e.observations, observations...)
 	return nil
 }
@@ -113,7 +124,10 @@ func (e *pointEmitter) Changes(_ context.Context, changes []SourceChange, _ *Sou
 	return nil
 }
 
-func (e *pointEmitter) Reset(context.Context, string, string) error { return nil }
+func (e *pointEmitter) Reset(_ context.Context, reason, _ string) error {
+	e.reset = reason
+	return nil
+}
 
 // ids lists the IDs of the observations the host received.
 func (e *pointEmitter) ids() []string {
@@ -151,11 +165,12 @@ func (calls *pointReadCalls) want(t *testing.T, gets, enumerates int32) {
 	}
 }
 
-// openPoint opens a source of the one record id in mode.
+// openPoint opens a point read of the one record id in mode.
 func openPoint(t *testing.T, c *Controller[string], mode, id string, emitter SourceEmitter) error {
 	t.Helper()
 	ctx := acceptedControllerContext(context.Background(), t, c)
-	return c.OpenSource(ctx, pointReadOpen(mode, pointReadScope(t, id)), emitter)
+	point := pointReadAddress(id)
+	return c.OpenSource(ctx, pointReadOpen(mode, pointReadScope(t, id), &point), emitter)
 }
 
 type classifyAs string
@@ -256,14 +271,13 @@ func TestCollectionScopesStillList(t *testing.T) {
 	withLabel := pointReadScope(t, "widget-a")
 	withLabel[2] = ScopeConstraint{Dimension: "label", Match: ScopeOneOf, Values: &labelled}
 	for _, tc := range []struct {
-		name     string
-		scope    QueryScope
-		withhold bool
+		name  string
+		scope QueryScope
 	}{
-		{"the name any", collection, false},
-		{"two names", twoNames, false},
-		{"a name and a selection the ID does not imply", withLabel, false},
-		{"one name from a host that did not announce point reads", pointReadScope(t, "widget-a"), true},
+		{"the name any", collection},
+		{"two names", twoNames},
+		{"a name and a selection the ID does not imply", withLabel},
+		{"one name opened without a point, as a host that predates point reads opens it", pointReadScope(t, "widget-a")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := &pointReadCalls{}
@@ -271,11 +285,8 @@ func TestCollectionScopesStillList(t *testing.T) {
 				return pointReadRecord("widget-a"), nil
 			}))
 			ctx := acceptedControllerContext(context.Background(), t, c)
-			if tc.withhold {
-				ctx = pointread.Withhold(ctx)
-			}
 			emitter := &pointEmitter{}
-			if openErr := c.OpenSource(ctx, pointReadOpen(SourceModeSnapshot, tc.scope), emitter); openErr != nil {
+			if openErr := c.OpenSource(ctx, pointReadOpen(SourceModeSnapshot, tc.scope, nil), emitter); openErr != nil {
 				t.Fatal(openErr)
 			}
 			calls.want(t, 0, 1)
@@ -350,6 +361,11 @@ func TestPointReadFollowDeliversOnlyTheOneRecord(t *testing.T) {
 	if !reflect.DeepEqual(emitter.ids(), []string{"widget-a"}) || !emitter.ended {
 		t.Fatalf("snapshot delivered %v, ended %v", emitter.ids(), emitter.ended)
 	}
+	// A batch of other records alone still reaches the transport, empty, so it can
+	// tell the host the snapshot is making progress.
+	if emitter.snapshots != 2 {
+		t.Fatalf("snapshot batches forwarded = %d, want 2", emitter.snapshots)
+	}
 	if len(emitter.changes) != 2 || len(emitter.changes[0]) != 1 || len(emitter.changes[1]) != 1 ||
 		emitter.changes[0][0].Kind != SourceChangeUpsert ||
 		!sameAddress(emitter.changes[0][0].Observation.Record.Reference.Address, pointReadAddress("widget-a")) ||
@@ -423,6 +439,212 @@ func TestValidateCatalogHoldsSelectsIDToItsRules(t *testing.T) {
 			}
 		})
 	}
+}
+
+func restrictedToWidgetA() QueryScope {
+	only := []string{"widget-a"}
+	return QueryScope{
+		{Dimension: "team", Match: ScopeAny},
+		{Dimension: "name", Match: ScopeOneOf, Values: &only},
+		{Dimension: "label", Match: ScopeAny},
+	}
+}
+
+// A read by ID admitted only for the requested ID, by the catalog or by the
+// registration, serves the point: the ID is not widened back to any.
+func TestPointReadAdmitsGetForThePointScope(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		capability   bool
+		registration bool
+	}{
+		{"a get capability for that ID", true, false},
+		{"a get registration for that ID", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := &pointReadCalls{}
+			registration := calls.registration(t, func(GetRequest) (Record, error) { return pointReadRecord("widget-a"), nil })
+			describe := pointReadType
+			if tc.capability {
+				describe = func() ResourceType {
+					d := pointReadType()
+					d.Capabilities[0].Scope = restrictedToWidgetA()
+					return d
+				}
+			}
+			if tc.registration {
+				registration.Scope = restrictedToWidgetA()
+			}
+			c := pointReadControllerWith(t, describe, registration)
+			emitter := &pointEmitter{}
+			if err := openPoint(t, c, SourceModeSnapshot, "widget-a", emitter); err != nil {
+				t.Fatal(err)
+			}
+			calls.want(t, 1, 0)
+		})
+	}
+}
+
+// A type that reads by ID and does not list serves a point snapshot, and its
+// controller states source sessions.
+func TestPointReadOfATypeThatOnlyReadsByID(t *testing.T) {
+	calls := &pointReadCalls{}
+	registration := calls.registration(t, func(GetRequest) (Record, error) { return pointReadRecord("widget-a"), nil })
+	registration.Enumerate = nil
+	c := pointReadControllerWith(t, func() ResourceType {
+		d := pointReadType()
+		d.Capabilities = d.Capabilities[:1]
+		return d
+	}, registration)
+	features, err := c.Features(context.Background())
+	if err != nil || !features.Has(FeatureSourceSessions) {
+		t.Fatalf("features = %v, %v", features.Traits, err)
+	}
+	emitter := &pointEmitter{}
+	if err = openPoint(t, c, SourceModeSnapshot, "widget-a", emitter); err != nil {
+		t.Fatal(err)
+	}
+	calls.want(t, 1, 0)
+	if !reflect.DeepEqual(emitter.ids(), []string{"widget-a"}) {
+		t.Fatalf("delivered %v", emitter.ids())
+	}
+}
+
+// A read by ID withdrawn while the point is read delivers nothing: the source
+// is reset as its contract changed.
+func TestPointReadFencesItsReadByID(t *testing.T) {
+	var withdrawn atomic.Bool
+	calls := &pointReadCalls{}
+	registration := calls.registration(t, func(GetRequest) (Record, error) {
+		withdrawn.Store(true)
+		return pointReadRecord("widget-a"), nil
+	})
+	c := pointReadControllerWith(t, func() ResourceType {
+		d := pointReadType()
+		if withdrawn.Load() {
+			d.Capabilities = d.Capabilities[1:]
+		}
+		return d
+	}, registration)
+	emitter := &pointEmitter{}
+	if err := openPoint(t, c, SourceModeSnapshot, "widget-a", emitter); err != nil {
+		t.Fatal(err)
+	}
+	if len(emitter.observations) != 0 || emitter.reset != SourceResetBindingChanged {
+		t.Fatalf("delivered %v, reset %q", emitter.ids(), emitter.reset)
+	}
+}
+
+func TestPointReadContractHoldsItsReadByID(t *testing.T) {
+	point := pointReadAddress("widget-a")
+	withdrawn := pointReadType()
+	withdrawn.Capabilities = withdrawn.Capabilities[1:]
+	for _, mode := range []string{SourceModeSnapshot, SourceModeSnapshotAndUpdates} {
+		request := pointReadOpen(mode, pointReadScope(t, "widget-a"), &point)
+		if !SourceOperationalContractEqual(pointReadType(), pointReadType(), request) {
+			t.Fatalf("%s: an unchanged contract differs", mode)
+		}
+		if SourceOperationalContractEqual(pointReadType(), withdrawn, request) {
+			t.Fatalf("%s: withdrawing get left the contract equal", mode)
+		}
+	}
+	getOnly := pointReadType()
+	getOnly.Capabilities = getOnly.Capabilities[:1]
+	request := pointReadOpen(SourceModeSnapshot, pointReadScope(t, "widget-a"), &point)
+	if !SourceOperationalContractEqual(getOnly, getOnly, request) {
+		t.Fatal("a point snapshot needs enumerate")
+	}
+}
+
+// One ID given twice is one ID, as it is once it crossed the wire.
+func TestPointReadNamesOneDistinctID(t *testing.T) {
+	scope := pointReadScope(t, "widget-a")
+	twice := []string{"widget-a", "widget-a"}
+	scope[1].Values = &twice
+	target := controllerTarget()
+	target.Scope = scope
+	if got, ok := PointReadAddress(target, pointReadType()); !ok || !sameAddress(got, pointReadAddress("widget-a")) {
+		t.Fatalf("point read address = %+v, %v", got, ok)
+	}
+	calls := &pointReadCalls{}
+	c := pointReadController(t, calls.registration(t, func(GetRequest) (Record, error) {
+		return pointReadRecord("widget-a"), nil
+	}))
+	point := pointReadAddress("widget-a")
+	ctx := acceptedControllerContext(context.Background(), t, c)
+	if err := c.OpenSource(ctx, pointReadOpen(SourceModeSnapshot, scope, &point), &pointEmitter{}); err != nil {
+		t.Fatal(err)
+	}
+	calls.want(t, 1, 0)
+}
+
+func TestPointReadRefusesAPointItsScopeDoesNotName(t *testing.T) {
+	collection, err := ScopeForAddress(pointReadAddress("widget-a"), pointReadType())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name  string
+		scope QueryScope
+	}{
+		{"another ID", pointReadScope(t, "widget-a")},
+		{"the collection", collection},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := &pointReadCalls{}
+			c := pointReadController(t, calls.registration(t, func(GetRequest) (Record, error) {
+				return pointReadRecord("widget-b"), nil
+			}))
+			point := pointReadAddress("widget-b")
+			ctx := acceptedControllerContext(context.Background(), t, c)
+			openErr := c.OpenSource(ctx, pointReadOpen(SourceModeSnapshot, tc.scope, &point), &pointEmitter{})
+			assertControllerCode(t, openErr, "INVALID_REQUEST")
+			calls.want(t, 0, 0)
+		})
+	}
+}
+
+// The host side holds a point read to its open: a begin that does not confirm it,
+// in either direction, fails the session before any record, and a record that is
+// not the point is refused.
+func TestSourceTrackerHoldsThePointRead(t *testing.T) {
+	point := pointReadAddress("widget-a")
+	mode := SourceModeSnapshotAndUpdates
+	pointed := pointReadOpen(mode, pointReadScope(t, "widget-a"), &point)
+	collection := pointReadOpen(mode, pointReadScope(t, "widget-a"), nil)
+	frame := func(sequence uint64, f SourceFrame) SourceFrame {
+		f.SessionID, f.Generation, f.Sequence = "session", "generation", sequence
+		return f
+	}
+	observed := func(id string) []SourceObservation {
+		return []SourceObservation{{Record: CompactSourceRecord(pointReadRecord(id))}}
+	}
+
+	tracker := NewCatalogBoundSourcePhaseTracker(pointed, pointReadType())
+	assertControllerCode(t, tracker.Admit(frame(1, SourceFrame{Begin: &SourceBegin{Mode: mode}})), "UNSUPPORTED")
+	tracker = NewCatalogBoundSourcePhaseTracker(collection, pointReadType())
+	confirmed := SourceFrame{Begin: &SourceBegin{Mode: mode, Point: true}}
+	assertControllerCode(t, tracker.Admit(frame(1, confirmed)), "PROVIDER_ERROR")
+
+	tracker = NewCatalogBoundSourcePhaseTracker(pointed, pointReadType())
+	if err := tracker.Admit(frame(1, confirmed)); err != nil {
+		t.Fatal(err)
+	}
+	neighbour := SourceFrame{Snapshot: &SourceSnapshot{Observations: observed("widget-b")}}
+	assertControllerCode(t, tracker.Admit(frame(2, neighbour)), "PROVIDER_ERROR")
+	own := SourceFrame{Snapshot: &SourceSnapshot{Observations: observed("widget-a")}}
+	if err := tracker.Admit(frame(2, own)); err != nil {
+		t.Fatal(err)
+	}
+	coverage := SourceCoverage{
+		Enumeration: EnumerationExhausted, Consistency: ConsistencyBestEffort, Limitations: []string{},
+	}
+	end := SourceFrame{SnapshotEnd: &SourceSnapshotEnd{Coverage: coverage, Continuity: ContinuityBestEffort}}
+	if err := tracker.Admit(frame(3, end)); err != nil {
+		t.Fatal(err)
+	}
+	removal := SourceFrame{Changes: &SourceChanges{Changes: []SourceChange{pointRemove("widget-b")}}}
+	assertControllerCode(t, tracker.Admit(frame(4, removal)), "PROVIDER_ERROR")
 }
 
 func TestSelectsIDSurvivesTheWire(t *testing.T) {

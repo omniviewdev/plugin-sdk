@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/omniviewdev/plugin-sdk/internal/obs"
-	"github.com/omniviewdev/plugin-sdk/pkg/resource/v2/internal/pointread"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -52,14 +51,18 @@ func (c *Controller[T]) OpenSource(ctx context.Context, request SourceOpenReques
 		return err
 	}
 	defer done()
-	operation := OperationEnumerate
-	if request.Mode == SourceModeSnapshotAndUpdates {
-		operation = OperationSourceUpdates
-	} else if request.Acquisition.Kind == SourceAcquisitionNativeQuery {
-		operation = OperationNativeQuery
-	}
+	operation := sourceOperation(request)
 	target := request.Target
-	registration, descriptor, err := c.resolve(ctx, target.Route, target.Provider, target.Type, target.Representation, target.Scope, nil, operation)
+	var address *ResourceAddress
+	if operation == OperationGet {
+		address = request.Point
+	}
+	registration, descriptor, err := c.resolve(
+		ctx, target.Route, target.Provider, target.Type, target.Representation, target.Scope, address, operation,
+	)
+	if operation == OperationGet && ErrorCode(err) == errorCodeUnsupported {
+		return pointReadUnsupported()
+	}
 	if err != nil {
 		return err
 	}
@@ -75,10 +78,9 @@ func (c *Controller[T]) OpenSource(ctx context.Context, request SourceOpenReques
 		sourceResetRequired(ctx, "binding_changed")
 		return NewError("RESET_REQUIRED", "Source binding changed.")
 	}
-	var point *ResourceAddress
-	var getter *Registration[T]
-	if operation != OperationNativeQuery {
-		if point, getter, err = c.pointRead(ctx, target, descriptor); err != nil {
+	point, getter := request.Point, registration
+	if point != nil {
+		if getter, err = c.pointGetter(ctx, request, descriptor, registration, operation); err != nil {
 			return err
 		}
 	}
@@ -123,7 +125,6 @@ func (c *Controller[T]) OpenSource(ctx context.Context, request SourceOpenReques
 		return err
 	}
 	if point != nil {
-		registration = getter
 		snapshotItems, err = fenced.readPoint(ctx, client, getter, *point)
 		pages = 1
 		return err
@@ -214,30 +215,43 @@ func (c *Controller[T]) OpenSource(ctx context.Context, request SourceOpenReques
 	return fenced.EndSnapshot(ctx, coverage, ContinuityNotApplicable)
 }
 
-// pointRead returns the address of the one record target names by its ID and the
-// registration that reads it by that ID, or nil for a collection. A host that did
-// not announce point reads keeps the collection read it expects. A point read is
-// never listed: a type that cannot read one record by its ID refuses it.
-func (c *Controller[T]) pointRead(
-	ctx context.Context, target ReadTarget, descriptor ResourceType,
-) (*ResourceAddress, *Registration[T], error) {
-	if pointread.Withheld(ctx) {
-		return nil, nil, nil
+// sourceOperation is the operation a source open acquires with: a point
+// snapshot reads by ID and never lists.
+func sourceOperation(request SourceOpenRequest) Operation {
+	switch {
+	case request.Mode == SourceModeSnapshotAndUpdates:
+		return OperationSourceUpdates
+	case request.Acquisition.Kind == SourceAcquisitionNativeQuery:
+		return OperationNativeQuery
+	case request.Point != nil:
+		return OperationGet
+	default:
+		return OperationEnumerate
 	}
-	point, ok := PointReadAddress(target, descriptor)
-	if !ok {
-		return nil, nil, nil
+}
+
+// pointGetter checks that a point read's scope names exactly its point and
+// returns the registration that reads it by ID, admitted for the point's own
+// scope. A point read is never listed: a type that cannot read one record by its
+// ID refuses it.
+func (c *Controller[T]) pointGetter(
+	ctx context.Context, request SourceOpenRequest, descriptor ResourceType,
+	admitted *Registration[T], operation Operation,
+) (*Registration[T], error) {
+	if err := checkPointRead(request, descriptor); err != nil {
+		return nil, err
 	}
+	if operation == OperationGet {
+		return admitted, nil
+	}
+	target := request.Target
 	getter, _, err := c.resolve(
-		ctx, target.Route, target.Provider, target.Type, target.Representation, nil, &point, OperationGet,
+		ctx, target.Route, target.Provider, target.Type, target.Representation, target.Scope, request.Point, OperationGet,
 	)
-	if ErrorCode(err) == "UNSUPPORTED" {
-		return nil, nil, NewError("UNSUPPORTED", "A point read needs a read by ID.")
+	if ErrorCode(err) == errorCodeUnsupported {
+		return nil, pointReadUnsupported()
 	}
-	if err != nil {
-		return nil, nil, err
-	}
-	return &point, getter, nil
+	return getter, err
 }
 
 type controllerSourceEmitter[T any] struct {
@@ -493,10 +507,10 @@ func (e *controllerSourceEmitter[T]) Snapshot(ctx context.Context, observations 
 	}
 	if e.point != nil {
 		// Other records never reach the host, nor are they checked: a Source that
-		// list-watches the collection that holds the record is not at fault.
-		if observations = pointObservations(*e.point, observations); len(observations) == 0 {
-			return nil
-		}
+		// list-watches the collection that holds the record is not at fault. A batch
+		// left empty still goes on, so the transport can tell the host the snapshot
+		// is making progress.
+		observations = PointObservations(*e.point, observations)
 	}
 	expected := e.binding
 	admitted, copied := observations, false
@@ -529,7 +543,7 @@ func (e *controllerSourceEmitter[T]) Changes(ctx context.Context, changes []Sour
 		return err
 	}
 	if e.point != nil {
-		if changes = pointChanges(*e.point, changes); len(changes) == 0 && coverage == nil {
+		if changes = PointChanges(*e.point, changes); len(changes) == 0 && coverage == nil {
 			return nil
 		}
 	}

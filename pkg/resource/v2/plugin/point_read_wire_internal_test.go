@@ -12,6 +12,7 @@ import (
 	"google.golang.org/grpc/metadata"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
 
 // pointWireType declares a name dimension that selects the ID of a record in a team.
@@ -59,11 +60,54 @@ func pointWireObservations(ids ...string) []resourcev2.SourceObservation {
 
 type pointWireCalls struct{ gets, enumerates atomic.Int32 }
 
+// listWatchTeam is a Source that cannot watch one record: it emits the snapshot
+// and a change of the whole team, widget-a among them.
+func listWatchTeam(ctx context.Context, emitter resourcev2.SourceEmitter) error {
+	if err := emitter.Snapshot(ctx, pointWireObservations("widget-b", "widget-a", "widget-c")); err != nil {
+		return err
+	}
+	coverage := resourcev2.SourceCoverage{
+		Enumeration: resourcev2.EnumerationExhausted, Consistency: resourcev2.ConsistencyBestEffort,
+		Limitations: []string{},
+	}
+	if err := emitter.EndSnapshot(ctx, coverage, resourcev2.ContinuityBestEffort); err != nil {
+		return err
+	}
+	changed := pointWireObservations("widget-c", "widget-a")
+	return emitter.Changes(ctx, []resourcev2.SourceChange{
+		{Kind: resourcev2.SourceChangeUpsert, Observation: &changed[0]},
+		{Kind: resourcev2.SourceChangeUpsert, Observation: &changed[1]},
+	}, nil)
+}
+
 // pointWireController serves the type: Get answers the record asked for,
 // Enumerate lists the whole team, and Source list-watches it, as a Source that
-// cannot watch one record does.
-func pointWireController(t *testing.T, calls *pointWireCalls) *resourcev2.Controller[string] {
+// cannot watch one record does. change, when set, alters the registration.
+func pointWireController(
+	t *testing.T, calls *pointWireCalls, change func(*resourcev2.Registration[string]),
+) *resourcev2.Controller[string] {
 	t.Helper()
+	registration := resourcev2.Registration[string]{
+		Type: "opaque/type",
+		Get: func(_ context.Context, _ *string, request resourcev2.GetRequest) (resourcev2.Record, error) {
+			calls.gets.Add(1)
+			return pointWireRecord(request.Reference.Address.ID), nil
+		},
+		Enumerate: func(context.Context, *string, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+			calls.enumerates.Add(1)
+			records := []resourcev2.Record{pointWireRecord("widget-a"), pointWireRecord("widget-b")}
+			return resourcev2.SourcePage{
+				Records: records, Count: resourcev2.Count{Kind: "unknown"}, Consistency: resourcev2.ConsistencyPointInTime,
+				Coverage: resourcev2.Coverage{Kind: "complete", Paths: []string{}},
+			}, nil
+		},
+		Source: func(ctx context.Context, _ *string, _ resourcev2.SourceRequest, emitter resourcev2.SourceEmitter) error {
+			return listWatchTeam(ctx, emitter)
+		},
+	}
+	if change != nil {
+		change(&registration)
+	}
 	controller, err := resourcev2.NewController(resourcev2.Config[string]{
 		Catalog: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			return resourcev2.Catalog{
@@ -71,38 +115,7 @@ func pointWireController(t *testing.T, calls *pointWireCalls) *resourcev2.Contro
 				Types: []resourcev2.ResourceType{pointWireType()},
 			}, nil
 		},
-		Registrations: []resourcev2.Registration[string]{{
-			Type: "opaque/type",
-			Get: func(_ context.Context, _ *string, request resourcev2.GetRequest) (resourcev2.Record, error) {
-				calls.gets.Add(1)
-				return pointWireRecord(request.Reference.Address.ID), nil
-			},
-			Enumerate: func(context.Context, *string, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
-				calls.enumerates.Add(1)
-				records := []resourcev2.Record{pointWireRecord("widget-a"), pointWireRecord("widget-b")}
-				return resourcev2.SourcePage{
-					Records: records, Count: resourcev2.Count{Kind: "unknown"},
-					Coverage: resourcev2.Coverage{Kind: "complete", Paths: []string{}}, Consistency: resourcev2.ConsistencyPointInTime,
-				}, nil
-			},
-			Source: func(ctx context.Context, _ *string, _ resourcev2.SourceRequest, emitter resourcev2.SourceEmitter) error {
-				if err := emitter.Snapshot(ctx, pointWireObservations("widget-b", "widget-a", "widget-c")); err != nil {
-					return err
-				}
-				coverage := resourcev2.SourceCoverage{
-					Enumeration: resourcev2.EnumerationExhausted, Consistency: resourcev2.ConsistencyBestEffort,
-					Limitations: []string{},
-				}
-				if err := emitter.EndSnapshot(ctx, coverage, resourcev2.ContinuityBestEffort); err != nil {
-					return err
-				}
-				changed := pointWireObservations("widget-c", "widget-a")
-				return emitter.Changes(ctx, []resourcev2.SourceChange{
-					{Kind: resourcev2.SourceChangeUpsert, Observation: &changed[0]},
-					{Kind: resourcev2.SourceChangeUpsert, Observation: &changed[1]},
-				}, nil)
-			},
-		}},
+		Registrations: []resourcev2.Registration[string]{registration},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -147,14 +160,12 @@ type contextStream struct {
 
 func (s *contextStream) Context() context.Context { return s.ctx }
 
-// pointWireRead opens a source of the one record widget-a in the scope the host
-// builds for it from the catalog it was sent, and returns the IDs of the records
-// each frame carried, in order, until the snapshot ends (snapshot) or the source
-// ends (follow).
-func pointWireRead(t *testing.T, client *Client, mode string) []string {
+// openPointWire opens a point read of the one record widget-a in the scope the
+// host builds for it from the catalog it was sent.
+func openPointWire(t *testing.T, client *Client, mode string) resourcev2.SourceStream {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
+	t.Cleanup(cancel)
 	request := transportSourceRequest()
 	request.Mode = mode
 	request.Limits.MaxBatchItems = 8
@@ -162,7 +173,9 @@ func pointWireRead(t *testing.T, client *Client, mode string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request.Target.Scope, err = resourcev2.ScopeForPointRead(pointWireAddress("widget-a"), catalog.Types[0])
+	point := pointWireAddress("widget-a")
+	request.Point = &point
+	request.Target.Scope, err = resourcev2.ScopeForPointRead(point, catalog.Types[0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +183,16 @@ func pointWireRead(t *testing.T, client *Client, mode string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stream.Close()
+	t.Cleanup(stream.Close)
+	return stream
+}
+
+// pointWireRead opens a point read of widget-a and returns the IDs of the records
+// each frame carried, in order, until the snapshot ends (snapshot) or the source
+// ends (follow).
+func pointWireRead(t *testing.T, client *Client, mode string) []string {
+	t.Helper()
+	stream := openPointWire(t, client, mode)
 	var ids []string
 	for {
 		frame, recvErr := stream.Recv()
@@ -178,6 +200,8 @@ func pointWireRead(t *testing.T, client *Client, mode string) []string {
 			t.Fatal(recvErr)
 		}
 		switch {
+		case frame.Begin != nil && !frame.Begin.Point:
+			t.Fatal("the plugin did not confirm the point read")
 		case frame.Snapshot != nil:
 			for _, observation := range frame.Snapshot.Observations {
 				ids = append(ids, observation.Record.Reference.Address.ID)
@@ -200,7 +224,7 @@ func pointWireRead(t *testing.T, client *Client, mode string) []string {
 func TestAPointReadCarriesOnlyTheOneRecordOverTheWire(t *testing.T) {
 	calls := &pointWireCalls{}
 	server := grpc.NewServer()
-	RegisterServer(server, pointWireController(t, calls))
+	RegisterServer(server, pointWireController(t, calls, nil))
 	client := NewClient(pipe(t, server))
 	route := transportSourceRequest().Target.Route
 	catalog, err := client.Catalog(context.Background(), resourcev2.CatalogRequest{Route: route})
@@ -227,7 +251,7 @@ func TestAPointReadCarriesOnlyTheOneRecordOverTheWire(t *testing.T) {
 func TestAHostThatPredatesPointReadsKeepsItsCollectionRead(t *testing.T) {
 	calls := &pointWireCalls{}
 	server := grpc.NewServer(withoutAnnounced(resourcev2.FeaturePointReads)...)
-	RegisterServer(server, pointWireController(t, calls))
+	RegisterServer(server, pointWireController(t, calls, nil))
 	client := NewClient(pipe(t, server))
 	ctx := context.Background()
 	catalog, err := client.Catalog(ctx, resourcev2.CatalogRequest{Route: transportSourceRequest().Target.Route})
@@ -262,5 +286,149 @@ func TestAHostThatPredatesPointReadsKeepsItsCollectionRead(t *testing.T) {
 	}
 	if calls.gets.Load() != 0 || calls.enumerates.Load() != 1 {
 		t.Fatalf("get called %d times and enumerate %d times, want 0 and 1", calls.gets.Load(), calls.enumerates.Load())
+	}
+}
+
+// directPointProvider implements SourceProvider itself, bypassing the
+// controller's point dispatch: open is all it does for a source.
+type directPointProvider struct {
+	*resourcev2.Controller[string]
+	open func(context.Context, resourcev2.SourceEmitter) error
+}
+
+func (p *directPointProvider) OpenSource(
+	ctx context.Context, _ resourcev2.SourceOpenRequest, emitter resourcev2.SourceEmitter,
+) error {
+	return p.open(ctx, emitter)
+}
+
+// The transport holds a point read for every provider: a provider that
+// implements SourceProvider itself and emits its neighbours sends none of them.
+func TestTheTransportCarriesOnlyThePointOfADirectProvider(t *testing.T) {
+	provider := &directPointProvider{Controller: pointWireController(t, &pointWireCalls{}, nil), open: listWatchTeam}
+	server := grpc.NewServer()
+	RegisterServer(server, provider)
+	client := NewClient(pipe(t, server))
+	got := pointWireRead(t, client, resourcev2.SourceModeSnapshotAndUpdates)
+	if !slices.Equal(got, []string{"widget-a", "change:widget-a"}) {
+		t.Fatalf("followed source carried %v", got)
+	}
+}
+
+// The plugin side refuses a point read of a type it cannot read by ID, whoever
+// implements the source.
+func TestTheTransportRefusesAPointReadWithoutReadByID(t *testing.T) {
+	controller := pointWireController(t, &pointWireCalls{}, func(r *resourcev2.Registration[string]) { r.Get = nil })
+	provider := &directPointProvider{Controller: controller, open: listWatchTeam}
+	ctx := context.Background()
+	request := transportSourceRequest()
+	request.Limits.MaxBatchItems = 8
+	point := pointWireAddress("widget-a")
+	request.Point = &point
+	scope, err := resourcev2.ScopeForPointRead(point, pointWireType())
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Target.Scope = scope
+	_, err = sourceAdmission(acceptedCatalogContext(ctx, t, provider, request.Target.Route), provider, request)
+	if resourcev2.ErrorCode(err) != "UNSUPPORTED" {
+		t.Fatalf("admission = %v, want UNSUPPORTED", err)
+	}
+}
+
+// A type that reads by ID and does not list serves a point read over the wire.
+func TestAPointReadOfATypeThatOnlyReadsByID(t *testing.T) {
+	calls := &pointWireCalls{}
+	server := grpc.NewServer()
+	RegisterServer(server, pointWireController(t, calls, func(r *resourcev2.Registration[string]) {
+		r.Enumerate, r.Source = nil, nil
+	}))
+	client := NewClient(pipe(t, server))
+	if got := pointWireRead(t, client, resourcev2.SourceModeSnapshot); !slices.Equal(got, []string{"widget-a"}) {
+		t.Fatalf("snapshot carried %v", got)
+	}
+	if calls.gets.Load() != 1 {
+		t.Fatalf("get called %d times, want 1", calls.gets.Load())
+	}
+}
+
+// forgetPoint is a plugin that does not know the point of an open, as one built
+// on an SDK before point reads ignores it.
+type forgetPoint struct{ grpc.ServerStream }
+
+func (s *forgetPoint) RecvMsg(m any) error {
+	err := s.ServerStream.RecvMsg(m)
+	if e, isEnvelope := m.(*envelope); isEnvelope {
+		if open, isOpen := e.message.(*resourcepb.SourceOpenRequest); isOpen {
+			open.Point = nil
+		}
+	}
+	return err
+}
+
+// A plugin that serves a point open as a collection never gets a record to the
+// host: the begin does not confirm the point, and the session fails, typed.
+func TestAnUnconfirmedPointReadFailsBeforeAnyRecord(t *testing.T) {
+	calls := &pointWireCalls{}
+	server := grpc.NewServer(grpc.StreamInterceptor(func(
+		srv any, stream grpc.ServerStream, _ *grpc.StreamServerInfo, handler grpc.StreamHandler,
+	) error {
+		return handler(srv, &forgetPoint{ServerStream: stream})
+	}))
+	RegisterServer(server, pointWireController(t, calls, nil))
+	client := NewClient(pipe(t, server))
+	stream := openPointWire(t, client, resourcev2.SourceModeSnapshot)
+	frame, err := stream.Recv()
+	if resourcev2.ErrorCode(err) != "UNSUPPORTED" {
+		t.Fatalf("first frame = %+v, %v; want UNSUPPORTED", frame, err)
+	}
+}
+
+// A provider that scans other records before it finds the point keeps the host's
+// opening alive: the begin and an empty snapshot frame reach the host while it
+// scans, and neither carries a record of another.
+func TestAPointReadScanningOthersStillOpens(t *testing.T) {
+	release := make(chan struct{})
+	provider := &directPointProvider{
+		Controller: pointWireController(t, &pointWireCalls{}, nil),
+		open: func(ctx context.Context, emitter resourcev2.SourceEmitter) error {
+			if err := emitter.Snapshot(ctx, pointWireObservations("widget-b", "widget-c")); err != nil {
+				return err
+			}
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			if err := emitter.Snapshot(ctx, pointWireObservations("widget-a")); err != nil {
+				return err
+			}
+			coverage := resourcev2.SourceCoverage{
+				Enumeration: resourcev2.EnumerationExhausted, Consistency: resourcev2.ConsistencyPointInTime,
+				Limitations: []string{},
+			}
+			return emitter.EndSnapshot(ctx, coverage, resourcev2.ContinuityNotApplicable)
+		},
+	}
+	server := grpc.NewServer()
+	RegisterServer(server, provider)
+	client := NewClient(pipe(t, server))
+	stream := openPointWire(t, client, resourcev2.SourceModeSnapshot)
+	begin, err := stream.Recv()
+	if err != nil || begin.Begin == nil || !begin.Begin.Point {
+		t.Fatalf("begin = %+v, %v", begin, err)
+	}
+	progress, err := stream.Recv()
+	if err != nil || progress.Snapshot == nil || len(progress.Snapshot.Observations) != 0 {
+		t.Fatalf("progress = %+v, %v", progress, err)
+	}
+	close(release)
+	found, err := stream.Recv()
+	if err != nil || found.Snapshot == nil || len(found.Snapshot.Observations) != 1 ||
+		found.Snapshot.Observations[0].Record.Reference.Address.ID != "widget-a" {
+		t.Fatalf("snapshot = %+v, %v", found, err)
+	}
+	if end, endErr := stream.Recv(); endErr != nil || end.SnapshotEnd == nil {
+		t.Fatalf("end = %+v, %v", end, endErr)
 	}
 }

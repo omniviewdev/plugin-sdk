@@ -336,7 +336,14 @@ func admitTarget(catalog Catalog, target operationTarget) (ResourceType, QuerySc
 		if err := ValidateAddress(*target.address, descriptor.IdentityDimensions); err != nil {
 			return ResourceType{}, nil, err
 		}
-		scope, _ = queryScopeForIdentity(*target.address, descriptor.QueryDimensions)
+		if scope == nil {
+			scope, _ = queryScopeForIdentity(*target.address, descriptor.QueryDimensions)
+		} else if err := ValidateScope(scope, descriptor.QueryDimensions); err != nil {
+			return ResourceType{}, nil, err
+		} else if !identityWithinQueryScope(*target.address, scope) {
+			// A point read's own scope, which names the ID the address scope leaves any.
+			return ResourceType{}, nil, NewError("INVALID_REQUEST", "Address is outside the requested scope.")
+		}
 	} else if err := ValidateScope(scope, descriptor.QueryDimensions); err != nil {
 		return ResourceType{}, nil, err
 	}

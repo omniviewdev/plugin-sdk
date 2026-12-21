@@ -15,7 +15,6 @@ import (
 	"github.com/omniviewdev/plugin-sdk/internal/obs"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	"github.com/omniviewdev/plugin-sdk/pkg/resource/v2/internal/pointread"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
 
@@ -47,6 +46,8 @@ type sourceEmitter struct {
 	sequence         uint64
 	ended, terminal  bool
 	derivedDropped   bool
+	// nextProgress is the earliest time a point read's empty progress frame goes.
+	nextProgress time.Time
 }
 
 func sourceCatalog(
@@ -78,6 +79,14 @@ func sourceAdmission(ctx context.Context, p resourcev2.Provider, r resourcev2.So
 	if _, err := resourcev2.CatalogBindingEpoch(catalog.Revision); err != nil {
 		return resourcev2.ResourceType{}, err
 	}
+	if r.Point != nil {
+		// A point read is admitted by its read by ID, whoever implements the source.
+		typ, pointErr := resourcev2.AdmitPointRead(catalog, r)
+		if pointErr != nil {
+			return resourcev2.ResourceType{}, pointErr
+		}
+		return sourceBinding(ctx, typ, r)
+	}
 	var acquisition any = resourcev2.EnumerateRequest{Target: r.Target}
 	var native *resourcev2.NativeQueryRequest
 	if r.Mode == resourcev2.SourceModeSnapshotAndUpdates {
@@ -95,6 +104,13 @@ func sourceAdmission(ctx context.Context, p resourcev2.Provider, r resourcev2.So
 			return resourcev2.ResourceType{}, err
 		}
 	}
+	return sourceBinding(ctx, typ, r)
+}
+
+// sourceBinding returns typ when it still declares the open's representation.
+func sourceBinding(
+	ctx context.Context, typ resourcev2.ResourceType, r resourcev2.SourceOpenRequest,
+) (resourcev2.ResourceType, error) {
 	for _, candidate := range typ.Representations {
 		if candidate.ID == r.Target.Representation && candidate == r.Binding.Representation {
 			return typ, nil
@@ -156,9 +172,6 @@ func sourceOpenHandler(srv any, stream grpc.ServerStream) (handlerErr error) {
 	ctx, err := incomingSession(stream.Context(), s.owner.settings)
 	if err != nil {
 		return rpcError(err)
-	}
-	if !announcesFeature(ctx, resourcev2.FeaturePointReads) {
-		ctx = pointread.Withhold(ctx)
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -398,11 +411,29 @@ func (e *sourceEmitter) contextError() error {
 		return e.ctx.Err()
 	}
 }
+
+// begin sends the first frame, which confirms a point read: admission and the
+// filter of this emitter hold it whatever implements the source.
 func (e *sourceEmitter) begin(ctx context.Context) error {
 	if e.sequence != 0 {
 		return nil
 	}
-	return e.send(ctx, resourcev2.SourceFrame{Begin: &resourcev2.SourceBegin{Mode: e.request.Mode}})
+	begin := &resourcev2.SourceBegin{Mode: e.request.Mode, Point: e.request.Point != nil}
+	return e.send(ctx, resourcev2.SourceFrame{Begin: begin})
+}
+
+// pointProgress tells the host that a point read's snapshot is still being
+// read when a batch of the provider held only other records. The frame is an
+// empty snapshot: no record and no count, only that the scan goes on, and at most
+// one a second, so it says no more than how long the scan takes.
+func (e *sourceEmitter) pointProgress(ctx context.Context) error {
+	now := time.Now()
+	if now.Before(e.nextProgress) {
+		return nil
+	}
+	e.nextProgress = now.Add(time.Second)
+	empty := &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{}}
+	return e.send(ctx, resourcev2.SourceFrame{Snapshot: empty})
 }
 func (e *sourceEmitter) emit(ctx context.Context, f resourcev2.SourceFrame) error {
 	e.mu.Lock()
@@ -426,6 +457,12 @@ func (e *sourceEmitter) Snapshot(ctx context.Context, observations []resourcev2.
 	}
 	if err := e.begin(ctx); err != nil {
 		return err
+	}
+	if e.request.Point != nil {
+		// No other record of a point read crosses the wire, whoever implements the source.
+		if observations = resourcev2.PointObservations(*e.request.Point, observations); len(observations) == 0 {
+			return e.pointProgress(ctx)
+		}
 	}
 	owned := false
 	if !announcesDerivedFacts(e.ctx) {
@@ -528,6 +565,11 @@ func (e *sourceEmitter) Changes(ctx context.Context, changes []resourcev2.Source
 	}
 	if len(changes) > int(e.request.Limits.MaxBatchItems) {
 		return limited("source changes exceed batch limit")
+	}
+	if e.request.Point != nil {
+		if changes = resourcev2.PointChanges(*e.request.Point, changes); len(changes) == 0 && coverage == nil {
+			return nil
+		}
 	}
 	return e.emit(ctx, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: changes, Coverage: coverage}})
 }
