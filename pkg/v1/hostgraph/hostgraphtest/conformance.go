@@ -157,18 +157,24 @@ func Mask(message proto.Message, instants bool) {
 // forgetIncarnations removes the incarnation that a host need not give. A node, a node change, a version and the link
 // of a run name the object they are about, and the documentation of the hostgraph package says so.
 func forgetIncarnations(message proto.Message) {
-	forget := func(resource *pb.Resource) {
-		if reference := resource.GetReference(); reference != nil {
-			reference.Incarnation = nil
-		}
-	}
 	switch typed := message.(type) {
 	case *pb.EdgeChange:
-		forget(typed.GetSource())
-		forget(typed.GetTarget())
+		typed.Source = withoutIncarnation(typed.GetSource())
+		typed.Target = withoutIncarnation(typed.GetTarget())
 	case *pb.Match:
-		forget(typed.GetResource())
+		typed.Resource = withoutIncarnation(typed.GetResource())
 	}
+}
+
+// withoutIncarnation is a copy of the resource with no incarnation on its reference. It is a copy because the resource
+// or its reference may be shared with a node or a link of the same answer, which keeps its incarnation.
+func withoutIncarnation(resource *pb.Resource) *pb.Resource {
+	held := &pb.Resource{}
+	proto.Merge(held, resource)
+	if reference := held.GetReference(); reference != nil {
+		reference.Incarnation = nil
+	}
+	return held
 }
 
 func mask(message protoreflect.Message, instants bool, runs map[string]string) {
@@ -212,9 +218,11 @@ const conformanceTimeout = 10 * time.Second
 //
 // A read is held to what the contract of the hostgraph package gives, and to no more. It is not held to the order of
 // the edges of a neighbourhood, or to the order of the changes of one kind (resources, relationships or runs) that
-// share an instant; the order of the instants (the host's own, when looseInstants leaves the golden ones out), and
-// every other order, is compared. It is not held to an incarnation on the ends of an edge change or on a match of a
-// find (see [Mask]). Everything else of an answer, the depth and the state of a node included, is compared.
+// share an instant. It is held to the order of the instants, and to which changes share one: changes that the golden
+// answer puts at different instants come at different instants, in the same order, which are the host's own when
+// looseInstants leaves the golden ones out. Every other order is compared. It is not held to an incarnation on the
+// ends of an edge change or on a match of a find (see [Mask]). Everything else of an answer, the depth and the state
+// of a node included, is compared.
 func Conform(t testing.TB, conn grpc.ClientConnInterface, looseInstants bool, driver WatchDriver) {
 	t.Helper()
 	cases, err := Cases()

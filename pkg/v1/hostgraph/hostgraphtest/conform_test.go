@@ -263,6 +263,14 @@ func runBackwards(_, response proto.Message) {
 	}
 }
 
+// moveAnAdditionToItsRemoval stamps the addition of a resource with the instant of its removal, as a host that moves
+// a change across the instant between them does. The changes keep their order, and so does the list of the instants.
+func moveAnAdditionToItsRemoval(_, response proto.Message) {
+	if answer, ok := response.(*pb.ChangesResponse); ok && len(answer.GetNodes()) == 3 {
+		answer.GetNodes()[1].At = timestamppb.New(answer.GetNodes()[2].GetAt().AsTime())
+	}
+}
+
 func TestConformStillHoldsAHostToWhatTheContractGives(t *testing.T) {
 	for name, tc := range map[string]struct {
 		failing string
@@ -279,11 +287,35 @@ func TestConformStillHoldsAHostToWhatTheContractGives(t *testing.T) {
 		"a diff that gives a neighbour no depth": {"diff_widget", false, giveTheNeighboursOfADiffNoDepth},
 		"a node that says how it stood then":     {"neighbourhood_at_first_commit", false, sayHowNodesStoodThen},
 		"instants that run backwards":            {"changes_resource", true, runBackwards},
+		"a change moved across an instant":       {"changes_populations", true, moveAnAdditionToItsRemoval},
 	} {
 		t.Run(name, func(t *testing.T) {
 			require.Contains(t, conformWith(t, tc.loose, tc.change), tc.failing)
 		})
 	}
+}
+
+// The answers of a test may share one resource, or one reference, between an edge end and a node: Mask forgets the
+// incarnation of the end and leaves the other as it is.
+func TestMaskLeavesWhatSharesAResourceWithAnEdgeEndAlone(t *testing.T) {
+	reference := &resourcepb.ResourceReference{Incarnation: proto.String("shared")}
+	shared := &pb.Resource{Reference: reference}
+	changes := &pb.ChangesResponse{
+		Nodes: []*pb.NodeChange{{Resource: shared}},
+		Edges: []*pb.EdgeChange{{Source: shared, Target: &pb.Resource{Reference: reference}}},
+		Runs:  []*pb.ChangeRun{{Run: &pb.RunChange{Links: []*pb.RunLink{{Resource: shared}}}}},
+	}
+	found := &pb.FindResponse{Matches: []*pb.Match{{Resource: shared}}}
+	around := &pb.NeighbourhoodResponse{Nodes: []*pb.Node{{Resource: shared}}}
+	hostgraphtest.Mask(changes, false)
+	hostgraphtest.Mask(found, false)
+	require.Empty(t, changes.GetEdges()[0].GetSource().GetReference().GetIncarnation())
+	require.Empty(t, changes.GetEdges()[0].GetTarget().GetReference().GetIncarnation())
+	require.Empty(t, found.GetMatches()[0].GetResource().GetReference().GetIncarnation())
+	require.Equal(t, "shared", changes.GetNodes()[0].GetResource().GetReference().GetIncarnation())
+	require.Equal(t, "shared", changes.GetRuns()[0].GetRun().GetLinks()[0].GetResource().GetReference().GetIncarnation())
+	require.Equal(t, "shared", around.GetNodes()[0].GetResource().GetReference().GetIncarnation())
+	require.Equal(t, "shared", reference.GetIncarnation())
 }
 
 func TestMaskForgetsTheIncarnationOfTheEndsOfAnEdgeChangeAndOfAMatchOnly(t *testing.T) {

@@ -63,12 +63,15 @@ type callbackBroker interface {
 // failure requires retiring the process.
 //
 // The options are the host's own options for the gRPC server that carries the service: interceptors that audit and
-// charge every call, the largest message the server receives, a stats handler. They follow the options that the broker
-// gives the server, so that the host's win a conflict. The SDK decodes a request into its own types, and holds it to
-// the bounds of the package, after the interceptors run; an interceptor sees the status the call returns, a refusal by
-// the SDK of an invalid request included. A unary request over the receive bound is refused by gRPC before any
-// interceptor runs, so a host that counts those calls too reads them from a stats handler; a stream interceptor does
-// see a watch whose request is over it, as the status the call ends with.
+// charge every call, the largest message the server receives ([hostgraph.MaxRequestBytes] admits every request of a
+// plugin), a stats handler. The options that the broker gives the server (the credentials of the connection), and the
+// SDK's own (a stop does not wait for the handlers of calls that a plugin holds open), follow them and win a conflict:
+// the credentials and the way the server stops are not the host's to change. The SDK decodes a request into its own
+// types, and holds it to the bounds of the package, after the interceptors run; an interceptor sees the status the
+// call returns, a refusal by the SDK of an invalid request included. A unary request over the receive bound is
+// refused by gRPC before any interceptor runs, so a host that counts those calls too reads them from a stats handler;
+// a stream interceptor does see a watch whose request is over it, as the status the call ends with. The call keeps
+// its own copy of the options.
 func (c *Client) ServeHostGraph(
 	ctx context.Context, service hostgraph.Service, options ...grpc.ServerOption,
 ) (func(), error) {
@@ -78,10 +81,20 @@ func (c *Client) ServeHostGraph(
 	return serveHostGraph(ctx, c.broker, c.hostGraphClient, service, options...)
 }
 
+// serverOptions orders the options of the server: the host's first, then what the SDK depends on, so that it wins. The
+// broker's options are the credentials of the connection, which the plugin dials with. A stop must not wait for the
+// handlers of calls that the plugin holds open, or a host that retires a process would wait for it.
+func serverOptions(host, broker []grpc.ServerOption) []grpc.ServerOption {
+	return slices.Concat(host, broker, []grpc.ServerOption{grpc.WaitForHandlers(false)})
+}
+
 func serveHostGraph(
 	ctx context.Context, broker callbackBroker, binding pb.HostGraphBindingClient, service hostgraph.Service,
 	options ...grpc.ServerOption,
 ) (func(), error) {
+	// The broker reads the options when it accepts, which can come after this call returns: the host may have reused
+	// its slice by then.
+	options = slices.Clone(options)
 	var mu sync.Mutex
 	var once sync.Once
 	var shutdown func()
@@ -103,7 +116,7 @@ func serveHostGraph(
 	go func() {
 		defer close(done)
 		broker.AcceptAndServe(id, func(brokerOptions []grpc.ServerOption) *grpc.Server {
-			current := grpc.NewServer(slices.Concat(brokerOptions, options)...)
+			current := grpc.NewServer(serverOptions(options, brokerOptions)...)
 			retire := hostgraph.RegisterServer(current, service)
 			mu.Lock()
 			shutdown = func() {

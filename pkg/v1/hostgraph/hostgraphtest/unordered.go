@@ -31,9 +31,9 @@ func reading(message proto.Message, loose bool) string {
 // differ in nothing else are equal. It must run before [Mask]: the groups it sorts within are the instants of want,
 // which Mask may remove, and Mask names the runs in the order that this leaves.
 //
-// It returns what it found wrong with the order of the changes that the sort would hide: the instants that the host
-// gave them run backwards. Changes are in order of time whatever instants the golden answer gives them, and a
-// comparison that leaves the instants out cannot see it.
+// It returns what it found wrong with the instants of the changes that the sort would hide, and that a comparison
+// which leaves the instants out cannot see: the instants that the host gave them run backwards, or a change comes at
+// the instant of one that the golden answer puts at a later instant than its own.
 func unordered(want, got proto.Message, loose bool) string {
 	switch golden := want.(type) {
 	case *pb.NeighbourhoodResponse:
@@ -46,7 +46,7 @@ func unordered(want, got proto.Message, loose bool) string {
 		if !same {
 			return ""
 		}
-		problem := backwards(answer)
+		problem := misplaced(golden, answer)
 		settle(golden.GetNodes(), answer.GetNodes(), (*pb.NodeChange).GetAt, loose)
 		settle(golden.GetEdges(), answer.GetEdges(), (*pb.EdgeChange).GetAt, loose)
 		settle(golden.GetRuns(), answer.GetRuns(), (*pb.ChangeRun).GetAt, loose)
@@ -55,26 +55,43 @@ func unordered(want, got proto.Message, loose bool) string {
 	return ""
 }
 
-// backwards says which kinds of change of an answer are not in order of time, by the instants the host gave them.
-func backwards(answer *pb.ChangesResponse) string {
+// misplaced says which kinds of change of an answer have instants that the golden answer does not allow.
+func misplaced(want, got *pb.ChangesResponse) string {
 	var kinds []string
-	if !inOrder(answer.GetNodes(), (*pb.NodeChange).GetAt) {
+	if !keepsTime(want.GetNodes(), got.GetNodes(), (*pb.NodeChange).GetAt) {
 		kinds = append(kinds, "changes of resources")
 	}
-	if !inOrder(answer.GetEdges(), (*pb.EdgeChange).GetAt) {
+	if !keepsTime(want.GetEdges(), got.GetEdges(), (*pb.EdgeChange).GetAt) {
 		kinds = append(kinds, "changes of relationships")
 	}
-	if !inOrder(answer.GetRuns(), (*pb.ChangeRun).GetAt) {
+	if !keepsTime(want.GetRuns(), got.GetRuns(), (*pb.ChangeRun).GetAt) {
 		kinds = append(kinds, "runs")
 	}
 	if len(kinds) == 0 {
 		return ""
 	}
-	return "the " + strings.Join(kinds, ", ") + " are not in order of time"
+	return "the " + strings.Join(kinds, ", ") +
+		" are not in order of time, or share an instant that the golden answer keeps apart"
 }
 
-func inOrder[M any](items []M, instant func(M) *timestamppb.Timestamp) bool {
-	return slices.IsSortedFunc(items, func(a, b M) int { return instant(a).AsTime().Compare(instant(b).AsTime()) })
+// keepsTime says whether the instants a host gave the changes of one kind are in order of time, and keep apart the
+// stretches that the golden answer puts at different instants: where the golden answer goes on to a later instant, the
+// host's goes on to a later one too, and a change never comes at the instant of one that the golden answer puts after
+// it. The host's instants need not be the golden ones, and the changes of one stretch need not share one.
+func keepsTime[M any](want, got []M, instant func(M) *timestamppb.Timestamp) bool {
+	if !slices.IsSortedFunc(got, func(a, b M) int { return instant(a).AsTime().Compare(instant(b).AsTime()) }) {
+		return false
+	}
+	if len(got) != len(want) {
+		return true // The comparison tells what is missing.
+	}
+	for i := 1; i < len(want); i++ {
+		goes := !instant(want[i]).AsTime().Equal(instant(want[i-1]).AsTime())
+		if goes && !instant(got[i-1]).AsTime().Before(instant(got[i]).AsTime()) {
+			return false
+		}
+	}
+	return true
 }
 
 // sortEdges orders the edges of a neighbourhood by the resources they join, and then by what they say of the

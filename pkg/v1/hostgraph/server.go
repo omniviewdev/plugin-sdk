@@ -7,6 +7,7 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/protobuf/proto"
 
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/hostgraph"
 )
@@ -36,8 +37,9 @@ type graphServer struct {
 	lifetime context.Context //nolint:containedctx // Process lifetime, independent of the binding and RPC contexts.
 }
 
-// serve decodes a request, holds it to the contract, asks the service and encodes its answer.
-func serve[W any, R requestOf, A, V any](
+// serve decodes a request, holds it to the contract, asks the service and encodes its answer. The size of the whole
+// request is held first, before anything is decoded.
+func serve[W proto.Message, R requestOf, A, V any](
 	ctx context.Context,
 	message W,
 	decode func(W) (R, error),
@@ -45,6 +47,9 @@ func serve[W any, R requestOf, A, V any](
 	encode func(A) V,
 ) (V, error) {
 	var none V
+	if err := sized(message); err != nil {
+		return none, statusOf(err)
+	}
 	request, err := decode(message)
 	if err != nil {
 		return none, statusOf(requestError(err))
@@ -114,6 +119,9 @@ func (s *graphServer) ActionRuns(ctx context.Context, message *pb.ActionRunsRequ
 // Watch takes the watch and sends its deltas until the watch ends. The headers go out once the service holds the watch,
 // which is how the client knows it was taken. A clean end of the service's stream ends the call without an error.
 func (s *graphServer) Watch(message *pb.WatchRequest, call pb.HostGraph_WatchServer) error {
+	if err := sized(message); err != nil {
+		return statusOf(err)
+	}
 	request, err := watchRequestFrom(message)
 	if err != nil {
 		return statusOf(requestError(err))

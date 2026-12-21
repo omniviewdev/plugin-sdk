@@ -2,6 +2,8 @@ package lifecycle
 
 import (
 	"context"
+	"errors"
+	"net"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +15,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/stats"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -109,13 +113,166 @@ func (a *asked) Find(ctx context.Context, request hostgraph.FindRequest) (hostgr
 	return a.Service.Find(ctx, request)
 }
 
+// refusingCredentials are credentials of the host that no connection can use: a server that took them would drop every
+// connection of the plugin at the handshake.
+type refusingCredentials struct {
+	credentials.TransportCredentials // What a server does not call of them.
+	handshakes                       atomic.Int32
+}
+
+func (c *refusingCredentials) ServerHandshake(net.Conn) (net.Conn, credentials.AuthInfo, error) {
+	c.handshakes.Add(1)
+	return nil, nil, errors.New("the credentials of the host were used")
+}
+
+// blocking is a service that answers a read when the test says so and ignores the context of the call: the handler that
+// a server told to wait for its handlers would wait for.
+type blocking struct {
+	hostgraph.Service
+	started chan struct{}
+	release chan struct{}
+}
+
+func (b *blocking) Info(ctx context.Context, request hostgraph.InfoRequest) (hostgraph.Info, error) {
+	close(b.started)
+	<-b.release
+	return b.Service.Info(ctx, request)
+}
+
+// gatedBroker accepts only when the test opens its gate, as a broker that is slow to accept does.
+type gatedBroker struct {
+	fakeBroker
+	gate     chan struct{}
+	accepted chan struct{}
+}
+
+func (b *gatedBroker) AcceptAndServe(id uint32, newGRPCServer func([]grpc.ServerOption) *grpc.Server) {
+	defer close(b.accepted)
+	<-b.gate
+	b.fakeBroker.AcceptAndServe(id, newGRPCServer)
+}
+
+// The broker's options hold the credentials of the connection, which a plugin dials with, and the host does not change.
+func TestServeHostGraphKeepsTheCredentialsOfTheBrokerWhateverTheHostAsks(t *testing.T) {
+	host := hostgraphtest.New(t, hostgraphtest.Plugin)
+	host.Load(hostgraphtest.Standard())
+	broker := &fakeBroker{options: []grpc.ServerOption{grpc.Creds(insecure.NewCredentials())}}
+	binding := &hostgraph.Binding{}
+	plugin := &Server{HostGraph: binding, hostGraphDial: broker.dial}
+	hostCredentials := &refusingCredentials{TransportCredentials: insecure.NewCredentials()}
+	stop, err := serveHostGraph(
+		t.Context(), broker, bindingClient(t, plugin, true), host.Service(), grpc.Creds(hostCredentials),
+	)
+	require.NoError(t, err)
+	t.Cleanup(stop)
+	_, err = binding.Info(t.Context(), hostgraph.InfoRequest{Connection: hostgraphtest.Connection})
+	require.NoError(t, err, "the credentials of the host replaced those of the broker")
+	require.Zero(t, hostCredentials.handshakes.Load())
+}
+
+// A stop is bounded: the server does not wait for the handlers of calls that a plugin holds open, whatever the host
+// asks of it, or the host would wait for the plugin.
+func TestServeHostGraphStopsWithoutWaitingForHandlersWhateverTheHostAsks(t *testing.T) {
+	host := hostgraphtest.New(t, hostgraphtest.Plugin)
+	host.Load(hostgraphtest.Standard())
+	service := &blocking{Service: host.Service(), started: make(chan struct{}), release: make(chan struct{})}
+	t.Cleanup(func() { close(service.release) })
+	broker := &fakeBroker{}
+	binding := &hostgraph.Binding{}
+	plugin := &Server{HostGraph: binding, hostGraphDial: broker.dial}
+	stop, err := serveHostGraph(
+		t.Context(), broker, bindingClient(t, plugin, true), service, grpc.WaitForHandlers(true),
+	)
+	require.NoError(t, err)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	ended := make(chan error, 1)
+	go func() {
+		_, readErr := binding.Info(ctx, hostgraph.InfoRequest{Connection: hostgraphtest.Connection})
+		ended <- readErr
+	}()
+	select {
+	case <-service.started:
+	case <-ctx.Done():
+		t.Fatal("the read did not reach the service")
+	}
+	stopped := make(chan struct{})
+	go func() {
+		stop()
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+	case <-ctx.Done():
+		t.Fatal("the stop waited for the handler of a call that the plugin holds open")
+	}
+	require.Error(t, <-ended, "the call that the stop cut off succeeded")
+}
+
+// The host may reuse its slice of options as soon as the call returns, and the broker reads the options when it
+// accepts, which can come after: the call keeps a copy. A race detector tells the difference.
+func TestServeHostGraphReadsTheOptionsOfTheHostBeforeItReturns(t *testing.T) {
+	host := hostgraphtest.New(t, hostgraphtest.Plugin)
+	broker := &gatedBroker{gate: make(chan struct{}), accepted: make(chan struct{})}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel() // The call ends before the broker accepts.
+	options := []grpc.ServerOption{grpc.MaxRecvMsgSize(1 << 10)}
+	stop, err := serveHostGraph(ctx, broker, nil, host.Service(), options...)
+	require.ErrorIs(t, err, context.Canceled)
+	require.Nil(t, stop)
+	close(broker.gate)
+	options[0] = grpc.MaxRecvMsgSize(1 << 20)
+	<-broker.accepted
+}
+
+// The bound that a host is told for the size of a request is the bound of the SDK: a host that receives up to it
+// refuses no request that keeps to the other bounds, and the SDK itself refuses what is over it.
+func TestServeHostGraphAdmitsTheLargestRequestUnderTheBoundThatTheHostIsTold(t *testing.T) {
+	host := hostgraphtest.New(t, hostgraphtest.Plugin)
+	host.Load(hostgraphtest.Standard())
+	broker := &fakeBroker{}
+	binding := &hostgraph.Binding{}
+	plugin := &Server{HostGraph: binding, hostGraphDial: broker.dial}
+	stop, err := serveHostGraph(
+		t.Context(), broker, bindingClient(t, plugin, true), host.Service(), grpc.MaxRecvMsgSize(hostgraph.MaxRequestBytes),
+	)
+	require.NoError(t, err)
+	t.Cleanup(stop)
+	conn, err := broker.dial(1)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+	raw := pb.NewHostGraphClient(conn)
+
+	// A coverage of as many populations as it may name, each of a type and a scope of the longest texts.
+	scope := []resourcev2.ScopeEntry{{Dimension: "d", Value: strings.Repeat("v", hostgraph.MaxText-4)}}
+	units := slices.Repeat(
+		[]hostgraph.Unit{{Type: strings.Repeat("t", hostgraph.MaxText), Scope: scope}}, hostgraph.MaxCoverageUnits,
+	)
+	covered, err := binding.Coverage(t.Context(), hostgraph.CoverageRequest{
+		Target: hostgraph.Target{Connection: hostgraphtest.Connection}, Units: units,
+	})
+	require.NoError(t, err)
+	require.Len(t, covered.Populations, hostgraph.MaxCoverageUnits)
+
+	// The bound of gRPC and the bound of the SDK are the same: a message of exactly the bound passes the first and
+	// is held by the second, and one byte more does not pass the first.
+	find := &pb.FindRequest{Target: &pb.Target{Connection: hostgraphtest.Connection}}
+	const tagAndLength = 1 + 3 // The field of the prefix: a tag, and a length of three bytes.
+	find.Prefix = strings.Repeat("p", hostgraph.MaxRequestBytes-proto.Size(find)-tagAndLength)
+	require.Equal(t, hostgraph.MaxRequestBytes, proto.Size(find))
+	_, err = raw.Find(t.Context(), find)
+	require.Equal(t, codes.InvalidArgument, status.Code(err), "the prefix is too long, and the message is not")
+	find.Prefix += "p"
+	_, err = raw.Find(t.Context(), find)
+	require.Equal(t, codes.ResourceExhausted, status.Code(err))
+}
+
 func TestServeHostGraphServesTheServerOptionsOfTheHost(t *testing.T) {
 	const receiveBound, requestBound = 1 << 10, 1 << 9
 	host := hostgraphtest.New(t, hostgraphtest.Plugin)
 	host.Load(hostgraphtest.Standard())
 	service := &asked{Service: host.Service()}
-	// The broker gives the server a larger bound of its own, which the options of the host replace.
-	broker := &fakeBroker{options: []grpc.ServerOption{grpc.MaxRecvMsgSize(receiveBound << 10)}}
+	broker := &fakeBroker{options: []grpc.ServerOption{grpc.Creds(insecure.NewCredentials())}}
 	binding := &hostgraph.Binding{}
 	plugin := &Server{HostGraph: binding, hostGraphDial: broker.dial}
 	hooks := &hostHooks{ended: make(chan call, 16)}

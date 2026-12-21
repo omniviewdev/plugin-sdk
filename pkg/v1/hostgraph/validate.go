@@ -7,6 +7,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"google.golang.org/protobuf/proto"
+
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -24,6 +26,15 @@ const (
 	resourceForbidden
 	resourceOptional
 )
+
+// sized holds a request to [MaxRequestBytes], the bound of its whole encoding. The bounds of the parts leave a few
+// open, such as the identifier in the reference of a resource, and this is the one that holds them.
+func sized(message proto.Message) error {
+	if proto.Size(message) > MaxRequestBytes {
+		return invalid("A request is at most " + itoa(MaxRequestBytes) + " bytes.")
+	}
+	return nil
+}
 
 func validText(text string) bool {
 	return len(text) <= MaxText && utf8.ValidString(text) && !strings.ContainsRune(text, 0)

@@ -125,15 +125,17 @@
 //   - FORBIDDEN: the plugin may not read what the request names, such as another plugin's connection.
 //   - NOT_FOUND: the resource was never recorded, is out of reach, has a different incarnation, or the handle does
 //     not open. These are one answer.
-//   - INVALID_REQUEST: the request is not valid (for example a plugin ID without a connection), or a cursor is
-//     not the one the host gave this plugin process for this request.
+//   - INVALID_REQUEST: the request is not valid (for example a plugin ID without a connection, or a request over
+//     [MaxRequestBytes]), or a cursor is not the one the host gave this plugin process for this request.
 //   - RESOURCE_LIMIT: a bound of the read, or of the plugin's calls and watches, or of the size of a message, was
 //     reached.
 //   - RESET_REQUIRED: the connection changed while pages were read: start the read again.
 //   - UNAVAILABLE: the plugin's connection is not connected, or the history is off, closed, being cleared or not
 //     recorded for the connection. A connection that has no recording answers UNAVAILABLE, "not recorded", to every
-//     read that names it, except Info, which reports it off, and Watch, which is taken and stays silent. The host
-//     reads nothing live to make up for it: no answer to a plugin has the origin [OriginLive].
+//     read that names it, except Info, which reports it off, and Watch, which is taken and stays silent. A read that
+//     names several connections, or none (a read of the changes of populations, and the catalog), is the exception:
+//     it reads the connections that have a recording, and answers UNAVAILABLE only when none has. The host reads
+//     nothing live to make up for it: no answer to a plugin has the origin [OriginLive].
 //   - TIMEOUT and CANCELLED: the call ended.
 //   - INTERNAL: the host could not answer, or answered with something the SDK does not accept.
 //
@@ -205,6 +207,17 @@ const (
 	MaxIdentifierBytes = MaxText
 	// MaxKeyValueBytes is the longest value a find names for a key, such as an ARN.
 	MaxKeyValueBytes = 2048
+	// MaxRequestBytes is the most bytes the encoding of one request occupies. A client refuses a larger request
+	// before it sends it, and a server refuses one that arrives, with INVALID_REQUEST. A host can bound what it
+	// receives by it (see grpc.MaxRecvMsgSize), and no request of a plugin that keeps to the bounds above is refused.
+	//
+	// It is derived from those bounds. The largest requests name populations: a coverage, and a read of the runs of
+	// populations, name at most [MaxCoverageUnits] of them, each a type of [MaxText] bytes and a scope of at most
+	// [MaxText] bytes of text. A scope takes at most twice its text to encode (its worst entry, a dimension and a value
+	// of one letter each, is four bytes of text and eight of encoding), so a population takes under four times
+	// [MaxText], and every other request is smaller. The bound also holds the parts that the bounds above leave open:
+	// the reference of a resource, and the scope of a watch.
+	MaxRequestBytes = MaxCoverageUnits * 4 * MaxText
 )
 
 // ErrorDomain is the domain of the error details that carry the code of a failed call across the binding.

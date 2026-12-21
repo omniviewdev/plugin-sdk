@@ -102,9 +102,9 @@ A slow reader does not hold the host back: what the host cannot keep arrives as 
 Read the SDK resource error code with `resourcev2.ErrorCode(err)`:
 
 - `FORBIDDEN`: the plugin cannot read the requested data, for example another plugin's connection.
-- `UNAVAILABLE`: your own connection is not connected, or history is off, closed, being cleared or not recorded. A connection that has no recording answers `UNAVAILABLE` ("not recorded") to every read that names it, except `Info`, which reports it `off`, and `Watch`, which is taken and stays silent. The host reads nothing live to make up for it, so no answer to your plugin has the origin `live`.
+- `UNAVAILABLE`: your own connection is not connected, or history is off, closed, being cleared or not recorded. A connection that has no recording answers `UNAVAILABLE` ("not recorded") to every read that names it, except `Info`, which reports it `off`, and `Watch`, which is taken and stays silent. A read that names several connections, or none (`Changes` of populations and `Catalog`), is the exception: it reads the connections that have a recording, and answers `UNAVAILABLE` only when none has. The host reads nothing live to make up for it, so no answer to your plugin has the origin `live`.
 - `NOT_FOUND`: the resource was never recorded, is out of reach, has a different incarnation, or the handle does not open.
-- `INVALID_REQUEST`: for example, a plugin ID without a connection, an invalid window, or the wrong cursor, which includes a cursor that an earlier process was given.
+- `INVALID_REQUEST`: for example, a plugin ID without a connection, an invalid window, a request over `hostgraph.MaxRequestBytes`, or the wrong cursor, which includes a cursor that an earlier process was given.
 - `RESOURCE_LIMIT`: the request or the number of active watches reached a bound, or a message was larger than the host admits.
 - `RESET_REQUIRED`: the connection changed between pages. Start again.
 - `TIMEOUT`, `CANCELLED` or `INTERNAL`: the call ended or the host could not answer. Unclassified error text never reaches the plugin.
@@ -140,7 +140,7 @@ First-hop and population counts default to `notCounted`. Pass `hostgraphtest.Wit
 
 Load `hostgraphtest.Standard()` at the commit instants `InstantOf(n)`, then call `hostgraphtest.Conform(t, conn, false, driver)`. The golden protojson fixtures compare each read without pinning handles, opaque run names, the host version or promptness. The comparison preserves references between runs. Pass `true` instead of `false` if the history cannot reproduce the commit instants.
 
-The comparison asks for what the contract gives, and no more. It does not compare the order of the edges of a neighbourhood, or the order of the changes of one kind that share an instant (the instants themselves, and the order of the instants, are compared). It does not compare the incarnation on the ends of an edge change or on a match. It compares everything else: the depth of each node and of each change, the state of each node (as it stands now), and the incarnation of nodes, node changes and versions.
+The comparison asks for what the contract gives, and no more. It does not compare the order of the edges of a neighbourhood, or the order of the changes of one kind that share an instant. It compares the instants and their order, and which changes share an instant: with `true`, the instants are the host's own, but changes that the golden answer puts at different instants still come at different instants, in the same order. It does not compare the incarnation on the ends of an edge change or on a match. It compares everything else: the depth of each node and of each change, the state of each node (as it stands now), and the incarnation of nodes, node changes and versions.
 
 The `WatchDriver` operates on the same host. `Conform` uses it to publish changes, reset watches and retire the process. It checks acceptance, refusal, resume, slow readers, cancellation and retirement EOF, so use a fresh host for each run. The double implements `WatchDriver`. Regenerate the fixtures after an intentional contract change with `HOSTGRAPH_UPDATE=1 go test ./pkg/v1/hostgraph/hostgraphtest`.
 
@@ -150,14 +150,15 @@ The `WatchDriver` operates on the same host. `Conform` uses it to publish change
 
 ```go
 stop, err := client.ServeHostGraph(ctx, service,
-	grpc.ChainUnaryInterceptor(audit.Unary),   // each read
-	grpc.ChainStreamInterceptor(audit.Stream), // each watch
-	grpc.MaxRecvMsgSize(64<<10),               // the largest request
-	grpc.StatsHandler(audit.Stats),            // every call, including a read that gRPC refuses first
+	grpc.ChainUnaryInterceptor(audit.Unary),        // each read
+	grpc.ChainStreamInterceptor(audit.Stream),      // each watch
+	grpc.MaxRecvMsgSize(hostgraph.MaxRequestBytes), // the largest request that a plugin sends
+	grpc.StatsHandler(audit.Stats),                 // every call, including a read that gRPC refuses first
 )
 ```
 
-- An interceptor runs before the SDK decodes a request into its own types and holds it to the bounds of the package, so it sees every call that gRPC hands on. It also sees the status that the call ends with: a call that the SDK refuses as invalid ends `InvalidArgument` ("INVALID_REQUEST") and never reaches your service, so audit and charge it in the interceptor.
-- gRPC refuses a unary request over the receive bound with `ResourceExhausted` before any interceptor runs. A plugin reads it as `RESOURCE_LIMIT`. To count those calls too, add a `grpc.StatsHandler`, which sees every call. A watch is different: the stream handler reads its request, so a stream interceptor sees a watch over the bound, and the status it ends with. Choose a bound that admits every request your plugins may validly send: it is made of texts, lists and tokens that the `Max` constants bound.
+- An interceptor runs before the SDK decodes a request into its own types and holds it to the bounds of the package, so it sees every call that gRPC hands on. It also sees the status that the call ends with: a call that the SDK refuses as invalid, one over `MaxRequestBytes` included, ends `InvalidArgument` ("INVALID_REQUEST") and never reaches your service, so audit and charge it in the interceptor.
+- gRPC refuses a unary request over the receive bound with `ResourceExhausted` before any interceptor runs. A plugin reads it as `RESOURCE_LIMIT`. To count those calls too, add a `grpc.StatsHandler`, which sees every call. A watch is different: the stream handler reads its request, so a stream interceptor sees a watch over the bound, and the status it ends with.
+- Bound what you receive by `hostgraph.MaxRequestBytes` (512 KiB). It admits every request that keeps to the other bounds, and the SDK refuses a larger request on both sides with `INVALID_REQUEST`, so a plugin on this SDK never meets your bound by accident. It is derived from the `Max` constants: the largest requests are a coverage and a read of the runs of populations that name `MaxCoverageUnits` populations, which take under 400 KiB, and every other request takes under 70 KiB. A lower bound refuses requests that are valid, and a plugin reads that as `RESOURCE_LIMIT`.
 - An interceptor that refuses a call returns a status, which reaches the plugin as an error of the SDK: `ResourceExhausted` is `RESOURCE_LIMIT`, `Unavailable` is `UNAVAILABLE`, `Unimplemented` is `UNSUPPORTED`, `Canceled` is `CANCELLED`, `DeadlineExceeded` is `TIMEOUT`, and a status with any other code is `INTERNAL`, with no sentence.
-- Your options follow the options the broker gives the server (its credentials), so yours win a conflict. A host that builds its own gRPC server sets the same options on it, and registers the service with `hostgraph.RegisterServer`.
+- The options that the broker gives the server (its credentials), and the SDK's own (a stop does not wait for the handlers of calls that a plugin holds open), follow yours and win a conflict: the credentials, and the way the server stops, are not yours to change. The call keeps its own copy of your options. A host that builds its own gRPC server sets the same options on it, and registers the service with `hostgraph.RegisterServer`.
