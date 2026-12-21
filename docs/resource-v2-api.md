@@ -457,7 +457,8 @@ An update can change the places of a stored object that it names, all or none, i
 
 - A path names a member of nested maps and never an element of a list. A list is a value, and a change sets it whole.
 - A set creates any parent map that is missing.
-- A remove of a place that is already absent succeeds and changes nothing, unless the change states an expectation that does not hold.
+- A remove of a place that is already absent succeeds and changes nothing, unless the change states an expectation that does not hold. The parent map stays after a remove, even when the remove leaves it empty.
+- An expected value equals the stored one when the kinds are the same (an `int64` 2 never equals a `double` 2.0), lists hold equal members in the same order, maps hold the same keys with equal members (key order is no part of a map), and timestamps name the same instant (`...Z` and `...+00:00` are equal).
 - A parent that exists and is not a map (a scalar or a list) is a `CONFLICT` that names that change's path.
 - A place under a missing parent is absent.
 - All changes are checked against the stored object, and then all are applied or none is. Changes may not overlap (two changes of one place, or one inside another, are invalid), so the order of the changes never decides the result.

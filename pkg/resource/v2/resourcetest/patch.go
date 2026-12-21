@@ -8,6 +8,7 @@ package resourcetest
 
 import (
 	"slices"
+	"time"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -15,6 +16,7 @@ import (
 const (
 	kindMap  = "map"
 	kindList = "list"
+	kindTime = "timestamp"
 
 	// conflictSentence is the public sentence of every place of a conflict: it names no value.
 	conflictSentence = "The value changed since it was read."
@@ -156,8 +158,20 @@ func clone(v resourcev2.Value) resourcev2.Value {
 	return v
 }
 
+// sameInstant reports whether two RFC 3339 timestamps name one instant, whatever their offsets. A timestamp that does
+// not parse is equal only to the same text.
+func sameInstant(a, b string) bool {
+	ta, errA := time.Parse(time.RFC3339Nano, a)
+	tb, errB := time.Parse(time.RFC3339Nano, b)
+	if errA != nil || errB != nil {
+		return a == b
+	}
+	return ta.Equal(tb)
+}
+
 // equal reports whether a and b are the same value of the same kind. An int64 and a double of one number are not
-// equal, and a map or a list is equal when every member is, in order for a list.
+// equal, a list is equal when every member is, in order, a map when it holds the same keys with equal members (key
+// order is no part of a map), and a timestamp when it names the same instant.
 func equal(a, b resourcev2.Value) bool {
 	if a.Kind != b.Kind {
 		return false
@@ -173,8 +187,8 @@ func equal(a, b resourcev2.Value) bool {
 		return a.Uint == b.Uint
 	case "double":
 		return a.Double == b.Double
-	case "timestamp":
-		return a.Timestamp == b.Timestamp
+	case kindTime:
+		return sameInstant(a.Timestamp, b.Timestamp)
 	case kindList:
 		return slices.EqualFunc(a.List, b.List, equal)
 	case kindMap:

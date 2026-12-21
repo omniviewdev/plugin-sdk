@@ -48,6 +48,7 @@ func stored() resourcev2.Value {
 			"replicas": num("2"),
 			"paused":   {Kind: "bool"},
 			"nothing":  {Kind: "null"},
+			"created":  {Kind: kindTime, Timestamp: "2026-01-02T03:04:05Z"},
 			"template": object(map[string]resourcev2.Value{imageKey: str("web:1")}),
 		}),
 		"meta":   object(map[string]resourcev2.Value{"labels": labels}),
@@ -101,6 +102,16 @@ func setCases() []patchCase {
 			name:  "a set replaces the value of an existing place",
 			patch: changes{setTo(num("3"), "spec", "replicas")},
 			want:  with(func(root map[string]resourcev2.Value) { spec(root)["replicas"] = num("3") }),
+		},
+		{
+			name: "two sets under one missing parent share the one map it is created as",
+			patch: changes{
+				expectingAbsent(setTo(str("1"), "meta", "annotations", "a")),
+				expectingAbsent(setTo(str("2"), "meta", "annotations", "b")),
+			},
+			want: with(func(root map[string]resourcev2.Value) {
+				root["meta"].Map["annotations"] = object(map[string]resourcev2.Value{"a": str("1"), "b": str("2")})
+			}),
 		},
 		{
 			name:  "a set creates the parent maps it lacks",
@@ -158,6 +169,14 @@ func expectationCases() []patchCase {
 			}),
 		},
 		{
+			name: "a timestamp holds when it names the same instant at another offset",
+			patch: changes{expecting(
+				setTo(num("1"), "spec", "created"),
+				resourcev2.Value{Kind: kindTime, Timestamp: "2026-01-02T04:04:05+01:00"},
+			)},
+			want: with(func(root map[string]resourcev2.Value) { spec(root)["created"] = num("1") }),
+		},
+		{
 			name:  "a remove whose expected value holds",
 			patch: changes{expecting(removeAt("spec", "replicas"), num("2"))},
 			want:  with(func(root map[string]resourcev2.Value) { delete(spec(root), "replicas") }),
@@ -171,6 +190,13 @@ func removeCases() []patchCase {
 			name:  "a remove removes the member",
 			patch: changes{removeAt("spec", "paused")},
 			want:  with(func(root map[string]resourcev2.Value) { delete(spec(root), "paused") }),
+		},
+		{
+			name:  "a remove of the last member leaves its parent map, empty",
+			patch: changes{removeAt("meta", "labels", "app")},
+			want: with(func(root map[string]resourcev2.Value) {
+				root["meta"].Map["labels"] = object(map[string]resourcev2.Value{})
+			}),
 		},
 		{
 			name:  "a remove of a place that is absent succeeds and changes nothing",
@@ -214,6 +240,14 @@ func conflictCases() []patchCase {
 			name:      "an expected value under a parent that is absent is a conflict",
 			patch:     changes{expecting(setTo(num("3"), "none", "x"), num("2"))},
 			conflicts: []resourcev2.FieldPath{path("none", "x")},
+		},
+		{
+			name: "a timestamp of another instant does not hold",
+			patch: changes{expecting(
+				setTo(num("1"), "spec", "created"),
+				resourcev2.Value{Kind: kindTime, Timestamp: "2026-01-02T03:04:05+01:00"},
+			)},
+			conflicts: []resourcev2.FieldPath{path("spec", "created")},
 		},
 		{
 			name:      "an expected absence of a place that exists is a conflict",

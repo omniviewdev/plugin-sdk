@@ -44,12 +44,15 @@ const mutationInputOrPatch = "a mutation request carries an input or a patch, an
 //     and nothing else: it never names an element of a list. A list is a value, and a change sets it whole.
 //   - Setting a place sets the member, and creates any parent map that is missing.
 //   - Removing a place removes the member. A place that is already absent is a success that changes nothing,
-//     unless the change states an expectation that does not hold.
+//     unless the change states an expectation that does not hold. The parent map stays, even when the removal
+//     leaves it empty.
 //   - A parent that exists and is not a map (a scalar or a list) is a CONFLICT that names the change's path.
 //   - An expectation has three states: none (Expected is nil and ExpectAbsent is false: nothing is checked),
 //     a value (Expected: the place must exist and equal it exactly, kind included), and absent (ExpectAbsent:
 //     the place must not exist). A change with both Expected and ExpectAbsent is invalid. A place under a
-//     missing parent is absent.
+//     missing parent is absent. Two values are equal when their kinds are the same (an int64 2 never equals a
+//     double 2.0), lists hold equal members in the same order, maps hold the same keys with equal members (the
+//     order of keys is no part of a map), and timestamps name the same instant (a "Z" and a "+00:00" are equal).
 //   - Every change of a patch is checked against the stored object, and then all of them are applied or none
 //     is. A failed expectation, and a parent that is not a map, make the whole patch a CONFLICT whose
 //     ResourceOperationError.Fields names every such change's place (see ConflictFields).

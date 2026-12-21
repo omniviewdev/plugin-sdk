@@ -59,6 +59,43 @@ func writeIntoTheInput(body resourcev2.Value, patch changes) (resourcev2.Value, 
 	return out, err
 }
 
+// rebuildParent writes each set into a parent map it creates afresh when the parent is missing from the stored
+// object, as a translation to JSON Patch that writes `add /parent {}` before each member does: the first member
+// is lost.
+func rebuildParent(body resourcev2.Value, patch changes) (resourcev2.Value, error) {
+	out, err := ApplyPatch(body, patch)
+	if err != nil {
+		return out, err
+	}
+	out = clone(body)
+	for i := range patch {
+		change := &patch[i]
+		if change.Remove {
+			remove(&out, change.Path)
+			continue
+		}
+		for end := 1; end < len(change.Path); end++ {
+			if _, found, _ := lookup(body, change.Path[:end]); !found {
+				remove(&out, change.Path[:end])
+				break
+			}
+		}
+		set(&out, change.Path, *change.Value)
+	}
+	return out, nil
+}
+
+// timestampsAsText is a handler that does not hold a timestamp expectation that names the stored instant at another
+// offset: it compares timestamps as text.
+func timestampsAsText(body resourcev2.Value, patch changes) (resourcev2.Value, error) {
+	for i := range patch {
+		if expected := patch[i].Expected; expected != nil && expected.Kind == kindTime {
+			return resourcev2.Value{}, &resourcev2.ResourceOperationError{Code: "CONFLICT", Message: "The object changed."}
+		}
+	}
+	return ApplyPatch(body, patch)
+}
+
 func nameNoPlace(body resourcev2.Value, patch changes) (resourcev2.Value, error) {
 	out, err := ApplyPatch(body, patch)
 	var typed *resourcev2.ResourceOperationError
@@ -76,11 +113,41 @@ func TestAHandlerThatDriftsFromTheMeaningOfAPatchFailsTheRun(t *testing.T) {
 		"one that refuses to remove a place that is absent":           refuseAbsentRemoval,
 		"one that writes into the object it was given":                writeIntoTheInput,
 		"one that names no place of a conflict":                       nameNoPlace,
+		"one that rebuilds a missing parent for each change":          rebuildParent,
+		"one that compares timestamps as text":                        timestampsAsText,
 	} {
 		recording := &recorder{TB: t}
 		CheckPatchHandler(recording, handler)
 		if recording.failures == 0 {
 			t.Errorf("%s passed the conformance run", name)
+		}
+	}
+}
+
+// Equality is by kind, by order for a list, by key and not by key order for a map, and by instant for a timestamp.
+func TestEqualityOfValuesIsExactByKindAndByInstantForTimestamps(t *testing.T) {
+	timestamp := func(s string) resourcev2.Value { return resourcev2.Value{Kind: kindTime, Timestamp: s} }
+	for name, tc := range map[string]struct {
+		a, b resourcev2.Value
+		want bool
+	}{
+		"an int64 and a double of one number": {num("2"), resourcev2.Value{Kind: "double", Double: 2}, false},
+		"two int64 of one number":             {num("2"), num("2"), true},
+		"a list in another order":             {list(num("1"), num("2")), list(num("2"), num("1")), false},
+		"a list in one order":                 {list(num("1"), num("2")), list(num("1"), num("2")), true},
+		"maps with the same members": {
+			object(map[string]resourcev2.Value{"a": num("1"), "b": num("2")}),
+			object(map[string]resourcev2.Value{"b": num("2"), "a": num("1")}), true,
+		},
+		"a map with another member":  {object(map[string]resourcev2.Value{"a": num("1")}), object(nil), false},
+		"an empty map and a nil map": {object(map[string]resourcev2.Value{}), object(nil), true},
+		"Z and +00:00":               {timestamp("2026-01-02T03:04:05Z"), timestamp("2026-01-02T03:04:05+00:00"), true},
+		"one instant at two offsets": {timestamp("2026-01-02T03:04:05Z"), timestamp("2026-01-02T05:04:05+02:00"), true},
+		"two instants":               {timestamp("2026-01-02T03:04:05Z"), timestamp("2026-01-02T03:04:06Z"), false},
+		"a fraction of zero":         {timestamp("2026-01-02T03:04:05Z"), timestamp("2026-01-02T03:04:05.000Z"), true},
+	} {
+		if got := equal(tc.a, tc.b); got != tc.want {
+			t.Errorf("%s: %v, want %v", name, got, tc.want)
 		}
 	}
 }
