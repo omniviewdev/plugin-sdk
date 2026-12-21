@@ -171,7 +171,7 @@ ov agent new --dir <plugin-folder>
 - the plugin already declares an agent pack;
 - the folder already has an `agent` entry, even a file or a link.
 
-Files are written through `os.Root`, so a link cannot send a write outside the plugin folder. If a write fails, `ov` removes only the files and folders it made itself, and a folder only when it is empty. It never removes a file that was there before it ran or that another program made in the meantime. `plugin.yaml` is replaced by renaming a new file with a random name over it, and it keeps its file mode. The result always passes `ov agent lint`.
+Files are written through `os.Root`, so a link cannot send a write outside the plugin folder. If a write fails, `ov` removes only the files and folders it made itself, and a folder only when it is empty. It never removes a file that was there before it ran, that another program made in the meantime, or that another program put in place of one of its own. `plugin.yaml` is replaced by renaming a new file with a random name over it, and it keeps its file mode. Just before the rename, `ov` reads `plugin.yaml` again. If it is not the text that `ov` read and edited, `ov` stops with `manifest_changed` and writes nothing. The result always passes `ov agent lint`.
 
 ### `ov agent lint`
 
