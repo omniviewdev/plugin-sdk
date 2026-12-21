@@ -17,7 +17,7 @@ import (
 var epoch = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
 func lineOf(source SourceRef, size int) Line {
-	return Line{Source: source, Time: 1, Body: make([]byte, size)}
+	return Line{Source: source, Time: 1, body: make([]byte, size)}
 }
 
 func TestABatchSealsAt100RowsOrOneMebibyte(t *testing.T) {
@@ -114,9 +114,9 @@ func TestAChunkBecomesLinesAndItsFirstLineBringsTheIntroduction(t *testing.T) {
 	require.True(t, ok)
 	require.Len(t, batch.Lines, 3)
 	require.Len(t, batch.Introductions, 1)
-	require.Equal(t, "two", string(batch.Lines[1].Body))
+	require.Equal(t, "two", string(batch.Lines[1].Body()))
 	require.Equal(t, signals.OriginPrevious, batch.Lines[2].Origin)
-	require.Equal(t, c.Credit, batch.Credit)
+	require.Equal(t, c.Credit(), batch.Credit)
 	require.Equal(t, SourceRef(9), batch.Lines[2].Source)
 }
 
@@ -125,7 +125,7 @@ func TestABatchAllocatesAConstantNumberOfTimes(t *testing.T) {
 	body := bytes.Repeat([]byte("x"), 100)
 	allocs := testing.AllocsPerRun(20, func() {
 		for range signals.MaxBatchRows {
-			b.Add(Line{Source: 1, Time: 1, Body: body}, 1, nil, epoch)
+			b.Add(Line{Source: 1, Time: 1, body: body}, 1, nil, epoch)
 		}
 	})
 	require.LessOrEqual(t, allocs, 3.0, "the rows of a batch are made once, and the batch that goes")
@@ -140,11 +140,11 @@ func TestABatchBecomesAFrameThatValidatesWithTheTablesOfItsSession(t *testing.T)
 	)
 	b := Batcher{Source: signals.Source{PluginID: "p", ConnectionID: "prod", Native: true}}
 	pod := &NewSubject{PluginID: "p", Subject: podSubject("pod-1")}
-	b.Add(Line{Source: 1, Time: 10, Body: []byte("first"), Severity: severity.Error}, 1, &Introduction{
+	b.Add(NewLine(1, 10, []byte("first"), severity.Error, "", false), 1, &Introduction{
 		Source: 1, ID: "pod-1/main", Labels: []signals.Label{{Key: "container", Value: "main"}}, TimesAreSource: true,
 		Subject: 1, NewSubject: pod,
 	}, epoch)
-	b.Add(Line{Source: 1, Time: 20, Body: []byte("second"), Replay: true}, 1, nil, epoch)
+	b.Add(NewLine(1, 20, []byte("second"), "", "", true), 1, nil, epoch)
 	first, ok := b.Take()
 	require.True(t, ok)
 
@@ -169,8 +169,8 @@ func TestABatchBecomesAFrameThatValidatesWithTheTablesOfItsSession(t *testing.T)
 
 	// The second frame names the first source by its number and introduces another source of the same subject.
 	sidecar := &Introduction{Source: 2, ID: "pod-1/sidecar", Subject: 1}
-	b.Add(Line{Source: 2, Time: 30, Body: []byte("third")}, 1, sidecar, epoch)
-	b.Add(Line{Source: 1, Time: 31, Body: []byte("fourth")}, 1, nil, epoch)
+	b.Add(NewLine(2, 30, []byte("third"), "", "", false), 1, sidecar, epoch)
+	b.Add(NewLine(1, 31, []byte("fourth"), "", "", false), 1, nil, epoch)
 	second, _ := b.Take()
 	next := signals.Stream{Seq: 2, FirstSubject: 1, FirstSource: 1}
 	frame2, err := second.Frame(next, &num)
@@ -197,7 +197,7 @@ func TestTheFrameSaysUTF8WhenABodyWasRepaired(t *testing.T) {
 	var num Numbering
 	for _, repaired := range []bool{false, true} {
 		var b Batcher
-		b.Add(Line{Source: 1, Body: []byte("x"), Repaired: repaired}, 1, &Introduction{
+		b.Add(Line{Source: 1, body: []byte("x"), repaired: repaired}, 1, &Introduction{
 			Source: 1, ID: "s", Subject: 1, NewSubject: &NewSubject{PluginID: "p", Subject: podSubject("pod")},
 		}, epoch)
 		batch, _ := b.Take()
@@ -218,8 +218,8 @@ func TestAFrameThatCannotBeMadeLeavesTheNumberingAsItWas(t *testing.T) {
 	var b Batcher
 	pod := &NewSubject{PluginID: "p", Subject: podSubject("pod")}
 	good := &Introduction{Source: 1, ID: "a", Subject: 1, NewSubject: pod}
-	b.Add(Line{Source: 1, Body: []byte("x")}, 1, good, epoch)
-	b.Add(Line{Source: 2, Body: []byte("y")}, 1, &Introduction{Source: 2, ID: "", Subject: 1}, epoch)
+	b.Add(NewLine(1, 0, []byte("x"), "", "", false), 1, good, epoch)
+	b.Add(NewLine(2, 0, []byte("y"), "", "", false), 1, &Introduction{Source: 2, ID: "", Subject: 1}, epoch)
 	batch, _ := b.Take()
 	_, err := batch.Frame(signals.Stream{Seq: 1}, &num)
 	require.Error(t, err)
@@ -232,7 +232,7 @@ func TestAFrameThatCannotBeMadeLeavesTheNumberingAsItWas(t *testing.T) {
 func TestALineOfASourceThatNothingIntroducedIsRefused(t *testing.T) {
 	var num Numbering
 	var b Batcher
-	b.Add(Line{Source: 5, Body: []byte("x")}, 1, nil, epoch)
+	b.Add(NewLine(5, 0, []byte("x"), "", "", false), 1, nil, epoch)
 	batch, _ := b.Take()
 	_, err := batch.Frame(signals.Stream{Seq: 1}, &num)
 	require.Error(t, err)

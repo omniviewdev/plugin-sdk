@@ -29,11 +29,21 @@
 //
 // # The body rule
 //
-// A log body is untrusted text. It is held to the rule that text.go states, where the reader copies it: it is UTF-8 (a
-// byte that is not part of a character becomes U+FFFD), a tab is kept, an escape sequence of colour is kept as data for
-// the window's log view to draw, and every other control character, every other escape, every format character and the
-// line and paragraph separators become U+FFFD. A body that the rule changed is flagged and its frame says CauseUTF8. A
-// body that it did not change is the bytes of the source.
+// A log body is untrusted text. It is held to the rule that text.go states, where the body is made: it is UTF-8 (a
+// byte that is not part of a character becomes U+FFFD), a tab is kept, and a colour sequence is kept as data for the
+// window's log view to draw, if every parameter of it is of the list: 0 (reset), 1, 2, 3, 4, 22, 23, 24, the colours
+// 30-37, 39, 90-97 (foreground) and 40-47, 49, 100-107 (background), and the extended colours 38;5;n, 48;5;n,
+// 38;2;r;g;b and 48;2;r;g;b with each of n, r, g, b at most 255, at most 16 parameters, at most 32 bytes, with
+// semicolons and no colon. Every other sequence (blink, reverse, conceal, strike, fonts, titles, links, cursor moves,
+// clipboard writes), every other control character, every format character and the line and paragraph separators
+// become U+FFFD, and what is left of a refused sequence is inert text. A body that the rule changed is flagged and its
+// frame says CauseUTF8. A body that it did not change is the bytes of the source.
+//
+// The rule has one choke point, the making of a Line: a line is made by a reader (from a source's stream), by NewLine
+// and by Lifecycle, and a Line has no field that a caller sets its body through, so no text reaches a frame without the
+// rule and the cap of a body (MaxLineBytes, with a cut between characters and between sequences, which the frame says
+// with CauseBytes). What the reader holds of a line that the rule makes longer is a chunk: it repairs a segment at a
+// time.
 //
 // # Batching
 //

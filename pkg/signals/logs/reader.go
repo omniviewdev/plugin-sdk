@@ -21,12 +21,14 @@ type Deliver func(ctx context.Context, c *Chunk) error
 
 // Options are what a read can be given. The zero value reads a stream whose every line is kept.
 type Options struct {
-	// Filter decides what to do with each line, or piece, before it is read into a chunk: keep it, drop it, or cut the
-	// read. A line that is kept after fewer lines at a resume point than were delivered there means the stream started
-	// after the point, and gap says so. Nil keeps every line. It is the skipper of a resumed stream.
+	// Filter decides what to do with each line before it is read into a chunk: keep it, drop it, or cut the read. It is
+	// asked once of a line, with the time and the size of the head of the line, and a long line is kept or dropped whole.
+	// A line that is kept after fewer lines at a resume point than were delivered there means the stream started after
+	// the point, and gap says so. Nil keeps every line. It is the skipper of a resumed stream.
 	Filter func(ts int64, size int) (keep, gap, cut bool)
-	// Replay is called for each line that is kept, and says whether it is one of the lines that the source already held
-	// when its stream opened, and whether it is the last of them. Nil says neither.
+	// Replay is called once for each line that is kept, and says whether it is one of the lines that the source already
+	// held when its stream opened, and whether it is the last of them. Every row of a long line has the answer, and
+	// only the last row of the line says last. Nil says neither.
 	Replay func() (replay, last bool)
 
 	// detect reads the severity of a line, and is severity.Detect unless a test says another.
@@ -106,11 +108,17 @@ type reader struct {
 	// once, at the size that the stream gives, and not grown line by line.
 	hintRows, hintBytes int
 	stopErr             error
+
+	// dropLine is true while the pieces of a line that the filter dropped go by, and lineReplay and lineLast are what
+	// the replay said of the line that is being read: a line has one of each, and every piece of it has them.
+	dropLine, lineReplay, lineLast bool
 }
 
 const (
 	minHintRows  = 8
 	minHintBytes = 1 << 10
+	// growth is how much a slab that is too small grows by, up to the size of a chunk.
+	growth = 2
 )
 
 func newReader(ctx context.Context, cancel context.CancelCauseFunc, opts Options, deliver Deliver) *reader {
@@ -143,7 +151,7 @@ func (rd *reader) flush() bool {
 	if rd.stopErr != nil {
 		return false
 	}
-	chunk := &Chunk{Slab: rd.slab, Rows: rd.rows, Credit: rd.credit}
+	chunk := &Chunk{slab: rd.slab, rows: rd.rows, credit: rd.credit}
 	rd.hintRows = min(max(len(rd.rows), minHintRows), rd.sizes.chunkRows)
 	rd.hintBytes = min(max(len(rd.slab), minHintBytes), rd.sizes.chunkBytes)
 	rd.rows, rd.slab, rd.credit = nil, nil, 0
@@ -154,7 +162,9 @@ func (rd *reader) flush() bool {
 	return true
 }
 
-// piece reads one line, or piece of a long line, into the chunk, and stops the scan when the read is over.
+// piece reads one line, or piece of a long line, into the chunk, and stops the scan when the read is over. A line is
+// asked of the filter and of the replay once, at its head: it is kept or dropped whole, and every piece of it is, or
+// is not, a line that the source already held.
 func (rd *reader) piece(p piece) bool {
 	if rd.stopErr != nil {
 		return false
@@ -164,60 +174,119 @@ func (rd *reader) piece(p piece) bool {
 		return false
 	}
 	var gap bool
+	var level severity.Severity
+	if p.head {
+		var ok bool
+		if gap, ok = rd.beginLine(p); !ok {
+			return rd.stopErr == nil
+		}
+		level = rd.detect(p.content)
+	} else if rd.dropLine {
+		return true
+	}
+	return rd.add(p, level, gap)
+}
+
+// beginLine asks the filter and the replay about the line whose head is p, and says whether the line is read. When it
+// is not, the line is dropped, or the filter cut the read.
+func (rd *reader) beginLine(p piece) (bool, bool) {
+	var gap bool
+	rd.dropLine, rd.lineReplay, rd.lineLast = false, false, false
 	if filter := rd.opts.Filter; filter != nil {
 		keep, g, cut := filter(p.ts, len(p.content))
 		if cut {
 			rd.fail(ErrResumeCut)
-			return false
+			return false, false
 		}
 		if !keep {
-			return true
+			rd.dropLine = true
+			return false, false
 		}
 		gap = g
 	}
-	var replay, last bool
 	if take := rd.opts.Replay; take != nil {
-		replay, last = take()
+		rd.lineReplay, rd.lineLast = take()
 	}
-	var level severity.Severity
-	if p.head {
-		level = rd.detect(p.content)
-	}
-	return rd.add(p, level, replay, last, gap)
+	return gap, true
 }
 
-// add copies the body of a line into the slab, under the body rule, as a row or as the rows that a body longer than the
-// limit of a body is cut into, between characters, and hands the chunk over when it is full.
-func (rd *reader) add(p piece, level severity.Severity, replay, last, gap bool) bool {
-	if rd.rows == nil {
-		rd.rows = make([]Row, 0, rd.hintRows)
-		rd.slab = make([]byte, 0, rd.hintBytes)
+// reserve makes room in the slab for n more bytes. The slab is grown here and nowhere else, to what is asked for, so
+// that no append of a body makes a buffer that this has not sized.
+func (rd *reader) reserve(n int) {
+	if rd.slab == nil {
+		rd.slab = make([]byte, 0, max(n, rd.hintBytes))
+		return
 	}
-	start := len(rd.slab)
-	var repaired bool
-	rd.slab, repaired = appendBody(rd.slab, p.content)
+	if cap(rd.slab)-len(rd.slab) >= n {
+		return
+	}
+	bigger := make([]byte, len(rd.slab), max(len(rd.slab)+n, min(growth*cap(rd.slab), rd.sizes.chunkBytes+maxSGRBytes)))
+	copy(bigger, rd.slab)
+	rd.slab = bigger
+}
+
+// add copies the body of a piece into the slab, under the body rule, and hands the chunk over when it is full.
+//
+// A piece whose text the rule does not change is copied as it is, whole. A piece that it changes is repaired a segment
+// at a time, each segment at most the room that the chunk has left (and a colour sequence that it ends in), and the
+// chunk is handed over between segments: what a line that the rule makes three times longer costs in memory is a chunk,
+// and not the line. The rows of the segments are the rows of the one line, and only the first has its time and its
+// severity. A body is cut into rows of at most the limit of a body, between characters and between colour sequences.
+func (rd *reader) add(p piece, level severity.Severity, gap bool) bool {
+	rest := p.content
+	first, repaired := true, false
+	for {
+		if rd.rows == nil {
+			rd.rows = make([]Row, 0, rd.hintRows)
+		}
+		from := firstChange(rest)
+		start := len(rd.slab)
+		var consumed int
+		if from == len(rest) {
+			rd.reserve(len(rest))
+			rd.slab = append(rd.slab, rest...)
+			consumed = len(rest)
+		} else {
+			repaired = true
+			budget := max(rd.sizes.chunkBytes-len(rd.slab)-from, 1)
+			rd.reserve(from + budget + maxSGRBytes)
+			rd.slab = append(rd.slab, rest[:from]...)
+			rd.slab, consumed = appendRepaired(rd.slab, rest, from, budget)
+		}
+		rest = rest[consumed:]
+		rd.addRows(start, p, level, gap, first, repaired, len(rest) == 0)
+		first = false
+		if len(rd.rows) >= rd.sizes.chunkRows || len(rd.slab) >= rd.sizes.chunkBytes {
+			if !rd.flush() {
+				return false
+			}
+		}
+		if len(rest) == 0 {
+			return true
+		}
+	}
+}
+
+// addRows makes the rows of the body that is in the slab from start: one, or the rows that a body longer than the limit
+// of a body is cut into. first says that the body is the start of the piece, and end that it is the end of it, which
+// is the end of the line when the piece is the last of its line.
+func (rd *reader) addRows(start int, p piece, level severity.Severity, gap, first, repaired, end bool) {
 	total := len(rd.slab) - start
-	for off, first := 0, true; ; first = false {
+	for off := 0; ; first = false {
 		n := total - off
 		if n > rd.sizes.body {
 			n = splitBody(rd.slab[start+off:], rd.sizes.body)
 		}
-		row := Row{Off: start + off, Len: n, Replay: replay, Repaired: repaired}
+		row := Row{Off: start + off, Len: n, Replay: rd.lineReplay, Repaired: repaired}
 		if first {
 			row.Time, row.Severity, row.Gap = p.ts, level, gap
 		}
 		off += n
-		if off >= total {
-			row.Last = last
-		}
+		row.Last = off >= total && end && p.final && rd.lineLast
 		rd.rows = append(rd.rows, row)
 		rd.credit += LineCredit(n)
 		if off >= total {
-			break
+			return
 		}
 	}
-	if len(rd.rows) >= rd.sizes.chunkRows || len(rd.slab) >= rd.sizes.chunkBytes {
-		return rd.flush()
-	}
-	return true
 }

@@ -41,8 +41,8 @@ func (c *collector) rows() ([]Row, []string) {
 	var rows []Row
 	var bodies []string
 	for _, chunk := range c.all() {
-		for i := range chunk.Rows {
-			rows = append(rows, chunk.Rows[i])
+		for i := range chunk.rows {
+			rows = append(rows, chunk.rows[i])
 			bodies = append(bodies, string(chunk.Body(i)))
 		}
 	}
@@ -111,13 +111,13 @@ func TestALifecycleLineKeepsItsOwnLevel(t *testing.T) {
 	require.Equal(t, SourceRef(7), line.Source)
 	require.Equal(t, int64(42), line.Time)
 	require.True(t, line.Replay)
-	require.Equal(t, "ERROR: restarted: the container exited", string(line.Body))
-	require.False(t, line.Repaired)
+	require.Equal(t, "ERROR: restarted: the container exited", string(line.Body()))
+	require.False(t, line.Repaired())
 
 	// The text of a reason is held to the body rule like any other body.
 	bad := Lifecycle(1, severity.Warning, "restarted: \x1b]0;x\x07", 0, false)
-	require.Equal(t, "restarted: "+fffd+"]0;x"+fffd, string(bad.Body))
-	require.True(t, bad.Repaired)
+	require.Equal(t, "restarted: "+fffd+"]0;x"+fffd, string(bad.Body()))
+	require.True(t, bad.Repaired())
 }
 
 func TestTheBodyBytesAreTheSourcesBytes(t *testing.T) {
@@ -130,7 +130,7 @@ func TestTheBodyBytesAreTheSourcesBytes(t *testing.T) {
 	}
 	// The body is a part of the one slab of its chunk, and not a copy of its own.
 	chunk := c.all()[0]
-	require.True(t, bytes.Equal(chunk.Slab, []byte("plain\ttabbed\x1b[31mred\x1b[0mhéllo 日本語")))
+	require.True(t, bytes.Equal(chunk.slab, []byte("plain\ttabbed\x1b[31mred\x1b[0mhéllo 日本語")))
 }
 
 func TestABodyThatTheRuleChangedIsSaidToBeRepaired(t *testing.T) {
@@ -196,8 +196,8 @@ func TestAChunkIsHandedOverAtTheLimitsOfALineCountAndOfBytes(t *testing.T) {
 	c := read(t, strings.Repeat("0123456789\n", 250), opts)
 	var counts []int
 	for _, chunk := range c.all() {
-		counts = append(counts, len(chunk.Rows))
-		require.LessOrEqual(t, len(chunk.Rows), 100)
+		counts = append(counts, chunk.Len())
+		require.LessOrEqual(t, chunk.Len(), 100)
 	}
 	// Ten bytes of body a line: the byte limit of a hundred is reached by the tenth line.
 	require.Equal(t, slices.Repeat([]int{10}, 25), counts)
@@ -206,14 +206,14 @@ func TestAChunkIsHandedOverAtTheLimitsOfALineCountAndOfBytes(t *testing.T) {
 	c = read(t, strings.Repeat("0123456789\n", 250), opts)
 	counts = nil
 	for _, chunk := range c.all() {
-		counts = append(counts, len(chunk.Rows))
+		counts = append(counts, chunk.Len())
 	}
 	require.Equal(t, []int{100, 100, 50}, counts)
 }
 
 func TestTheCreditOfAChunkIsWhatItsLinesCost(t *testing.T) {
 	c := read(t, "abc\ndefgh\n", Options{})
-	require.Equal(t, LineCredit(3)+LineCredit(5), c.all()[0].Credit)
+	require.Equal(t, LineCredit(3)+LineCredit(5), c.all()[0].Credit())
 	require.Equal(t, 64, LineOverhead)
 }
 
@@ -417,15 +417,15 @@ func FuzzReadSource(f *testing.F) {
 		require.NoError(t, ReadSource(t.Context(), io.NopCloser(bytes.NewReader(in)), opts, c.deliver))
 		for _, chunk := range c.all() {
 			// A chunk goes at its row bound, and a line that the rule makes longer adds the rows that it is cut into.
-			require.LessOrEqual(t, len(chunk.Rows), opts.sizes.chunkRows+4*opts.sizes.line/opts.sizes.body*3)
+			require.LessOrEqual(t, chunk.Len(), opts.sizes.chunkRows+4*opts.sizes.line/opts.sizes.body*3)
 			var credit int64
-			for i := range chunk.Rows {
+			for i := range chunk.Len() {
 				body := chunk.Body(i)
 				require.LessOrEqual(t, len(body), opts.sizes.body)
 				requireCleanBody(t, body)
 				credit += LineCredit(len(body))
 			}
-			require.Equal(t, credit, chunk.Credit)
+			require.Equal(t, credit, chunk.Credit())
 		}
 	})
 }

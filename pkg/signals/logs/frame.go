@@ -36,6 +36,39 @@ func ValidateIntroduction(in *Introduction) error {
 	return nil
 }
 
+// numbered is what a frame added to the numbering, which a frame that is not made takes back.
+type numbered struct {
+	sources  []SourceRef
+	subjects []SubjectRef
+}
+
+// introduce adds the entries of an introduction to the frame that is being made, and numbers them.
+func introduce(builder *signals.LogsBuilder, num *Numbering, in *Introduction, added *numbered) error {
+	if _, held := num.sources[in.Source]; held {
+		return ErrIntroducedTwice
+	}
+	subject, held := num.subjects[in.Subject]
+	if !held {
+		if in.NewSubject == nil {
+			return ErrUnknownSubject
+		}
+		n, err := builder.AddSubject(in.NewSubject.PluginID, in.NewSubject.Subject)
+		if err != nil {
+			return err
+		}
+		num.subjects[in.Subject] = n
+		added.subjects = append(added.subjects, in.Subject)
+		subject = n
+	}
+	n, err := builder.AddSource(in.ID, subject, in.TimesAreSource, in.Labels...)
+	if err != nil {
+		return err
+	}
+	num.sources[in.Source] = n
+	added.sources = append(added.sources, in.Source)
+	return nil
+}
+
 // Frame makes the stream frame of the batch. next is the numbers that the frame must carry, from the session's sink
 // (signals.Sink.Next): the sequence number, and the numbers that its first new subject and its first new source get.
 // num is the session's numbering, and the frame follows it: a source or a subject that it holds is named by its number
@@ -49,42 +82,16 @@ func (b Batch) Frame(next signals.Stream, num *Numbering) (signals.Frame, error)
 	if num.sources == nil {
 		num.sources, num.subjects = make(map[SourceRef]uint32), make(map[SubjectRef]uint32)
 	}
-	var addedSources []SourceRef
-	var addedSubjects []SubjectRef
-	rollback := func() {
-		num.Retire(addedSources, addedSubjects)
-	}
+	var added numbered
+	rollback := func() { num.Retire(added.sources, added.subjects) }
 	builder := signals.NewLogs(signals.LogsSpec{
 		Source: b.Source, Stream: &next, Rows: len(b.Lines), Bytes: b.bodyBytes,
 	})
 	for i := range b.Introductions {
-		in := &b.Introductions[i]
-		if _, held := num.sources[in.Source]; held {
-			rollback()
-			return signals.Frame{}, ErrIntroducedTwice
-		}
-		subject, held := num.subjects[in.Subject]
-		if !held {
-			if in.NewSubject == nil {
-				rollback()
-				return signals.Frame{}, ErrUnknownSubject
-			}
-			n, err := builder.AddSubject(in.NewSubject.PluginID, in.NewSubject.Subject)
-			if err != nil {
-				rollback()
-				return signals.Frame{}, err
-			}
-			num.subjects[in.Subject] = n
-			addedSubjects = append(addedSubjects, in.Subject)
-			subject = n
-		}
-		n, err := builder.AddSource(in.ID, subject, in.TimesAreSource, in.Labels...)
-		if err != nil {
+		if err := introduce(builder, num, &b.Introductions[i], &added); err != nil {
 			rollback()
 			return signals.Frame{}, err
 		}
-		num.sources[in.Source] = n
-		addedSources = append(addedSources, in.Source)
 	}
 	for i := range b.Lines {
 		l := &b.Lines[i]
@@ -94,7 +101,7 @@ func (b Batch) Frame(next signals.Stream, num *Numbering) (signals.Frame, error)
 			return signals.Frame{}, ErrUnknownSource
 		}
 		builder.Line(signals.Line{
-			Source: n, Time: l.Time, Body: l.Body, Severity: l.Severity, Origin: l.Origin, Replay: l.Replay,
+			Source: n, Time: l.Time, Body: l.body, Severity: l.Severity, Origin: l.Origin, Replay: l.Replay,
 		})
 	}
 	frame, err := builder.Frame()
@@ -102,8 +109,15 @@ func (b Batch) Frame(next signals.Stream, num *Numbering) (signals.Frame, error)
 		rollback()
 		return signals.Frame{}, err
 	}
-	if b.Repaired {
-		frame.Meta.Truncated = signals.Cut(slices.Concat(frame.Meta.Truncated.Causes, []signals.Cause{signals.CauseUTF8})...)
+	if b.Repaired || b.Cut {
+		causes := slices.Clone(frame.Meta.Truncated.Causes)
+		if b.Repaired {
+			causes = append(causes, signals.CauseUTF8)
+		}
+		if b.Cut {
+			causes = append(causes, signals.CauseBytes)
+		}
+		frame.Meta.Truncated = signals.Cut(causes...)
 	}
 	return frame, nil
 }

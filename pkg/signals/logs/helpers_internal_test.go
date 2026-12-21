@@ -3,6 +3,7 @@ package logs
 import (
 	"bytes"
 	"fmt"
+	"math"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -20,6 +21,19 @@ func podSubject(name string) resourcev2.Subject {
 			Incarnation: &incarnation,
 		},
 	}
+}
+
+// appendBody appends src to dst with the body rule applied, whole, and reports whether the rule changed anything. A
+// body that it does not change is appended as it is. It allocates only when dst has no room. It is the rule in one
+// call, which the readers of the package apply a piece at a time.
+func appendBody(dst, src []byte) ([]byte, bool) {
+	from := firstChange(src)
+	if from == len(src) {
+		return append(dst, src...), false
+	}
+	dst = append(dst, src[:from]...)
+	dst, _ = appendRepaired(dst, src, from, math.MaxInt/2)
+	return dst, true
 }
 
 // padded repeats filler after head until the content is size bytes long.

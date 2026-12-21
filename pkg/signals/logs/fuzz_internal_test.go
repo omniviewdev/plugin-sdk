@@ -63,7 +63,7 @@ func FuzzBatchFrames(f *testing.F) {
 		}
 		var rows int
 		for _, chunk := range c.all() {
-			rows += len(chunk.Rows)
+			rows += chunk.Len()
 		}
 		require.Equal(t, rows, lines, "every row that was read is in a frame")
 	})

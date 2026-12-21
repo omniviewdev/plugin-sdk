@@ -23,6 +23,13 @@ type EndedError struct {
 
 func (e EndedError) Error() string { return "the log source ended" }
 
+// endedBy reports whether err is an EndedError, as a value or as a pointer, or wraps one.
+func endedBy(err error) bool {
+	var value EndedError
+	var pointer *EndedError
+	return errors.As(err, &value) || errors.As(err, &pointer)
+}
+
 // hookReader calls before ahead of every read of the stream.
 type hookReader struct {
 	r      io.Reader
@@ -44,6 +51,9 @@ type piece struct {
 	content []byte
 	// head is true for the first piece of a line, and only the head of a line holds its timestamp.
 	head bool
+	// final is true for the last piece of a line. A line that is cut in pieces has at least one more after every piece
+	// that is not final.
+	final bool
 }
 
 // splitAt returns where to cut b, which is longer than limit, so that no more than limit bytes are kept and a character
@@ -74,14 +84,14 @@ type splitter struct {
 }
 
 // piece delivers one line, or one piece of a long one.
-func (s *splitter) piece(p []byte) bool {
+func (s *splitter) piece(p []byte, final bool) bool {
 	head := !s.continuation
 	var ts int64
 	if head {
 		ts, p = splitTimestamp(p)
 	}
 	s.continuation = true
-	return s.emit(piece{ts: ts, content: p, head: head})
+	return s.emit(piece{ts: ts, content: p, head: head, final: final})
 }
 
 // cut delivers a line that is complete, as one line or as pieces of at most the limit.
@@ -91,12 +101,12 @@ func (s *splitter) cut(line []byte) bool {
 	}
 	for len(line) > s.limit {
 		n := splitBody(line, s.limit)
-		if !s.piece(line[:n]) {
+		if !s.piece(line[:n], false) {
 			return false
 		}
 		line = line[n:]
 	}
-	ok := len(line) == 0 && s.continuation || s.piece(line)
+	ok := len(line) == 0 && s.continuation || s.piece(line, true)
 	s.continuation = false
 	return ok
 }
@@ -137,7 +147,8 @@ func scanLines(r io.Reader, sz sizes, beforeRead func(), emit func(piece) bool) 
 			// A cut waits for the bytes after it that say whether it falls inside a colour sequence.
 			for len(carry) >= sz.line+maxSGRBytes {
 				n := splitBody(carry, sz.line)
-				if !s.piece(carry[:n]) {
+				// The cut waits for at least maxSGRBytes bytes after the piece, so the line goes on.
+				if !s.piece(carry[:n], false) {
 					return errScanStopped
 				}
 				// The rest moves to the front, so that the buffer that holds it is the one that it grows in.
@@ -152,8 +163,7 @@ func scanLines(r io.Reader, sz sizes, beforeRead func(), emit func(piece) bool) 
 // finish ends the scan at the error that the stream returned, with the bytes that no line break ended: the last line of
 // a stream that ended, which is delivered, and nothing of a stream that failed.
 func (s *splitter) finish(last []byte, err error) error {
-	var ended EndedError
-	isEnded := errors.As(err, &ended)
+	isEnded := endedBy(err)
 	if !isEnded && !errors.Is(err, io.EOF) {
 		return err
 	}

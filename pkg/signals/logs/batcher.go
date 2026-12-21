@@ -35,7 +35,7 @@ type Batcher struct {
 // made: the caller changes neither until then.
 func (b *Batcher) Add(line Line, credit int64, in *Introduction, now time.Time) []Batch {
 	var out []Batch
-	size := len(line.Body)
+	size := len(line.body)
 	cost := introductionBytes(in)
 	if len(b.cur.Lines) > 0 &&
 		(b.bytes+size > signals.MaxBatchBytes || b.bytes+size+b.tables+cost > maxBatchFrameBytes) {
@@ -54,7 +54,8 @@ func (b *Batcher) Add(line Line, credit int64, in *Introduction, now time.Time) 
 	b.bytes += size
 	b.cur.bodyBytes += size
 	b.cur.Credit += credit
-	b.cur.Repaired = b.cur.Repaired || line.Repaired
+	b.cur.Repaired = b.cur.Repaired || line.repaired
+	b.cur.Cut = b.cur.Cut || line.cut
 	if len(b.cur.Lines) >= signals.MaxBatchRows || b.bytes >= signals.MaxBatchBytes ||
 		b.bytes+b.tables >= maxBatchFrameBytes {
 		out = append(out, b.seal())
@@ -68,8 +69,8 @@ func (b *Batcher) AddChunk(
 	c *Chunk, source SourceRef, origin signals.LogOrigin, in *Introduction, now time.Time,
 ) []Batch {
 	var out []Batch
-	for i := range c.Rows {
-		out = append(out, b.Add(c.Line(i, source, origin), LineCredit(c.Rows[i].Len), in, now)...)
+	for i := range c.rows {
+		out = append(out, b.Add(c.Line(i, source, origin), LineCredit(c.rows[i].Len), in, now)...)
 		in = nil
 	}
 	return out

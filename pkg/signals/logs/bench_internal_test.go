@@ -163,7 +163,8 @@ func (s logShape) batch(tb testing.TB) Batch {
 		if len(content) > signals.MaxBatchBytes {
 			content = content[:signals.MaxBatchBytes]
 		}
-		b.Add(Line{Source: 1, Time: 1_767_225_600_123_456 + int64(i), Body: content}, LineCredit(len(content)), in, epoch)
+		line := NewLine(1, 1_767_225_600_123_456+int64(i), content, "", "", false)
+		b.Add(line, LineCredit(len(content)), in, epoch)
 		in = nil
 	}
 	batch, _ := b.Take()

@@ -36,55 +36,85 @@ type Row struct {
 
 // Chunk is the lines that a reader hands over at once, at most a hundred, or the lines that reach 256 KiB. Their
 // bodies are in one slab, which the chunk owns: nothing else holds it, and the reader makes a new one for the next
-// chunk. Credit is what the lines cost against the flow budget, which the receiver releases when the lines have gone.
+// chunk. Only a reader makes a chunk, and it has applied the body rule to every body in it. Credit is what the lines
+// cost against the flow budget, which the receiver releases when the lines have gone.
 type Chunk struct {
-	Slab   []byte
-	Rows   []Row
-	Credit int64
+	slab   []byte
+	rows   []Row
+	credit int64
 }
+
+// Len is the number of rows of the chunk.
+func (c *Chunk) Len() int { return len(c.rows) }
+
+// Credit is what the lines of the chunk cost against the flow budget.
+func (c *Chunk) Credit() int64 { return c.credit }
+
+// Row returns row i of the chunk.
+func (c *Chunk) Row(i int) Row { return c.rows[i] }
 
 // Body returns the body of row i, as a slice of the slab that cannot be appended to.
 func (c *Chunk) Body(i int) []byte {
-	r := &c.Rows[i]
-	return c.Slab[r.Off : r.Off+r.Len : r.Off+r.Len]
+	r := &c.rows[i]
+	return c.slab[r.Off : r.Off+r.Len : r.Off+r.Len]
 }
 
-// Line is a row that is ready to be put in a frame. Its body is not copied until the frame is made.
+// Line is a row that is ready to be put in a frame. Its body is not copied until the frame is made. A line is made
+// by NewLine, by Lifecycle or by a chunk of a reader, and by nothing else: its body is not a field that a caller sets,
+// so that no text reaches a frame without the body rule and the cap of a body. The zero Line is an empty body.
 type Line struct {
 	// Source is the source of the line.
 	Source SourceRef
 	// Time is in microseconds, and zero for none.
 	Time int64
-	// Body is the text of the line, which the body rule has been applied to.
-	Body []byte
 	// Severity is the line's level, or the zero value.
 	Severity severity.Severity
 	// Origin is where the line came from. The zero value is signals.OriginCurrent.
 	Origin signals.LogOrigin
 	// Replay is true for a line that the source already held when its stream opened.
 	Replay bool
-	// Repaired is true when the body rule changed the body.
-	Repaired bool
+
+	// body is the text of the line, which the body rule has been applied to and which is at most MaxLineBytes.
+	body []byte
+	// repaired is true when the body rule changed the body, and cut when the body was cut to the cap of a body.
+	repaired, cut bool
 }
+
+// Body is the text of the line: UTF-8 without the characters that the body rule refuses, at most MaxLineBytes.
+func (l Line) Body() []byte { return l.body }
+
+// Repaired is true when the body rule changed the body.
+func (l Line) Repaired() bool { return l.repaired }
 
 // Line returns row i of the chunk as a line of the source.
 func (c *Chunk) Line(i int, source SourceRef, origin signals.LogOrigin) Line {
-	r := &c.Rows[i]
+	r := &c.rows[i]
 	return Line{
-		Source: source, Time: r.Time, Body: c.Body(i), Severity: r.Severity, Origin: origin, Replay: r.Replay,
-		Repaired: r.Repaired,
+		Source: source, Time: r.Time, Severity: r.Severity, Origin: origin, Replay: r.Replay,
+		body: c.Body(i), repaired: r.Repaired,
+	}
+}
+
+// NewLine makes a line of the source from text that the SDK has not read as a source's stream: the body is copied, held
+// to the body rule and cut to the cap of a body, between characters and never inside a colour sequence. A body that the
+// rule changed is flagged as repaired, and one that was cut as cut, and the frame says so.
+func NewLine(
+	source SourceRef, at int64, text []byte, level severity.Severity, origin signals.LogOrigin, replay bool,
+) Line {
+	body, repaired, cut := capBody(text, MaxLineBytes)
+	return Line{
+		Source: source, Time: at, Severity: level, Origin: origin, Replay: replay,
+		body: body, repaired: repaired, cut: cut,
 	}
 }
 
 // Lifecycle makes a line that the SDK writes itself, such as "resumed" or "restarted": it has the level that it states
-// and the origin system, and the severity of a line that a source wrote is never read from it. The text goes through
-// the body rule, as every body does, so a reason that a plugin gave cannot carry what a source's line may not.
+// and the origin system, and the severity of a line that a source wrote is never read from it. The text is held to
+// the same rule as every body (NewLine), so a reason that a plugin gave cannot carry what a source's line may not.
 func Lifecycle(source SourceRef, level severity.Severity, text string, at int64, replay bool) Line {
-	body, repaired := appendBody(nil, []byte(text))
-	return Line{
-		Source: source, Time: at, Body: body, Severity: level, Origin: signals.OriginSystem, Replay: replay,
-		Repaired: repaired,
-	}
+	// Only what a body may hold, and the bytes that a cut looks ahead to, are copied of a text of any length.
+	text = text[:min(len(text), MaxLineBytes+maxSGRBytes)]
+	return NewLine(source, at, []byte(text), level, signals.OriginSystem, replay)
 }
 
 // NewSubject is a subject that is new to the session: the resource that a log source is about, and the plugin that owns
@@ -126,6 +156,8 @@ type Batch struct {
 	Credit int64
 	// Repaired is true when the body rule changed a line of the batch, which the frame says with CauseUTF8.
 	Repaired bool
+	// Cut is true when a line of the batch was cut to the cap of a body, which the frame says with CauseBytes.
+	Cut bool
 
 	bodyBytes int
 }

@@ -65,7 +65,8 @@ func TestABatchOfTheLargestEntriesIsInsideTheBudgetsOfTheWire(t *testing.T) {
 	for n := 1; n <= 300; n++ {
 		in := bigIntroduction(n)
 		require.NoError(t, ValidateIntroduction(in))
-		batches = append(batches, b.Add(Line{Source: SourceRef(n), Time: 1, Body: body}, 1, in, epoch)...)
+		line := NewLine(SourceRef(n), 1, body, "", "", false)
+		batches = append(batches, b.Add(line, 1, in, epoch)...)
 	}
 	if last, ok := b.Take(); ok {
 		batches = append(batches, last)
@@ -89,7 +90,7 @@ func TestABatchOfTheLargestLineIsInsideTheBudgetsOfTheWire(t *testing.T) {
 		var b Batcher
 		body := bytes.Repeat([]byte("y"), size)
 		in := bigIntroduction(1)
-		b.Add(Line{Source: 1, Time: 1, Body: body, Severity: severity.Info}, LineCredit(size), in, epoch)
+		b.Add(NewLine(1, 1, body, severity.Info, "", false), LineCredit(size), in, epoch)
 		out, _ := b.Take()
 		var num Numbering
 		frame, err := out.Frame(signals.Stream{Seq: 1}, &num)
@@ -109,8 +110,8 @@ func TestAFullBatchOfSmallLinesIsAFewBytesAboveItsBodies(t *testing.T) {
 	for i := range signals.MaxBatchRows {
 		body := []byte("line " + strconv.Itoa(i))
 		bodies += len(body)
-		batches = append(batches, b.Add(Line{Source: 1, Time: 1_795_000_000_000_000 + int64(i), Body: body,
-			Severity: severity.Info}, 1, in, epoch)...)
+		line := NewLine(1, 1_795_000_000_000_000+int64(i), body, severity.Info, "", false)
+		batches = append(batches, b.Add(line, 1, in, epoch)...)
 		in = nil
 	}
 	require.Len(t, batches, 1)
