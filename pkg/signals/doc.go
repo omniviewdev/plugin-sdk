@@ -68,9 +68,26 @@
 // returns a QueryResponse, which holds frames. Each of these types has a Validate that refuses by the same *Error and
 // Rule as a frame, so a provider's tests see what the host sees, and each cap of it is a constant of limits.go.
 //
-// These are Go types only. They have no protobuf message, no service, no JSON form and no capability, and a provider of
-// another process is not reachable through them yet: the step that moves the provider contract to the wire extends the
-// types in place and adds Configure and the live stream.
+// An id is one or more words that dots separate, each of a lowercase letter and then lowercase letters, digits and
+// underscores (cpu, cpu.usage, pod.memory_working_set), in at most MaxNameBytes. It is checked where it is declared and
+// where it is asked for, in a descriptor, in a query and in the opening of a session, and not on the name of a frame's
+// field, which keeps its own rules. A descriptor says with Stream that the provider serves its signal live.
+//
+// # Live sessions
+//
+// A provider that serves a signal live implements Streamer, whose Open takes an OpenRequest and a Sink and returns a
+// Session. The request names one origin, the logs or events signals, the Selection of sources that stream, how far back
+// it reads and whether it follows. The sink is where the provider puts what it sends: the stream frames of the session,
+// which Send holds until the session has credit for them, so that a host that stops reading stops the readers and no
+// line is dropped in the plugin, and the reports (SessionEvent) of a source's state, of the counts of the catalog and of
+// the end. The numbers of a stream frame, its Seq and the first number of a new subject and of a new log source, come
+// from the sink (Next). The session takes the host's calls: Update of the selection, a page of the sources (ListSources)
+// and a page of the values of a facet (ListFacetValues), and Close. An acknowledgement is flow credit, which the
+// transport keeps, and a provider never sees one. The caps of a session are the constants of stream_limits.go, which
+// give each constant of logs v2 that they equal.
+//
+// These are Go types, with a Validate for each that refuses by the same *Error and Rule as a frame. The wire of the
+// provider, which is gRPC, is not in this package.
 //
 // # The wire
 //

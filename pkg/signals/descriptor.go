@@ -134,8 +134,10 @@ func checkRecipe(r *Recipe) *Error {
 // Descriptor says what a provider can answer for one signal: its id, what its answers hold, the subjects it applies to
 // and how often it may be read.
 type Descriptor struct {
-	// ID is the id of the signal, which is the name of the value field of the frames that answer for it. It is not
-	// empty and at most MaxNameBytes. For a logs or an events signal, which has no value field, it only names the signal.
+	// ID is the id of the signal, which is the name of the value field of the frames that answer for it. It is one or
+	// more words that dots separate, each of a lowercase letter and then lowercase letters, digits and underscores, such
+	// as cpu, cpu.usage and pod.memory_working_set, and at most MaxNameBytes. Ids are stable once released. For a logs
+	// or an events signal, which has no value field, it only names the signal.
 	ID string
 	// Kind says what the signal's answers hold, and which reads it takes:
 	//
@@ -166,6 +168,12 @@ type Descriptor struct {
 	// RangeToCurrent is the provider's promise that the latest point of a range answer is the current value, so that the
 	// host may answer a current read from a range that it holds. Only a series signal has it.
 	RangeToCurrent bool
+	// Stream is the provider's statement that it serves the signal live, through Streamer.Open. False says how the host
+	// gets the signal without it: a series or a numeric signal is polled by the host, with the reads that its kind
+	// takes, and a logs or an events signal is read by rows only. It is the one fact that a kind does not say: the
+	// shapes current, range and tail follow from Kind (FrameKind), and live follows from this. Validate refuses nothing
+	// new for it, and a provider that serves no Streamer has it false for every signal.
+	Stream bool
 	// Recipe is not nil for the recipe of an owner, which another plugin evaluates. The host never reads it.
 	Recipe *Recipe
 }
@@ -201,8 +209,9 @@ func (d Descriptor) Size() int {
 }
 
 // Validate checks the descriptor against its caps, and returns the refusal as an *Error, or nil. The rules are the ones
-// of the frame's field of a value, RuleFieldName for the id, RuleKind, RuleUnit, RuleDisplay and RuleSource, and the
-// rules RuleApplies, RuleDuration and RuleRecipe. A promise of reuse on a signal that is not a series is RuleKind.
+// of the frame's field of a value, RuleFieldName for the id, which is also the rule of an id that breaks the grammar of
+// ids, RuleKind, RuleUnit, RuleDisplay and RuleSource, and the rules RuleApplies, RuleDuration and RuleRecipe. A promise
+// of reuse on a signal that is not a series is RuleKind.
 func (d Descriptor) Validate() error {
 	if err := checkDescriptor(&d); err != nil {
 		return err
@@ -235,12 +244,49 @@ func checkDescriptor(d *Descriptor) *Error {
 	return nil
 }
 
-// checkSignalID checks the id of a signal, in a descriptor and in a request: the rules of the name of a field.
+// checkSignalID checks the id of a signal where it is declared (a descriptor) and where it is asked for (a query and
+// the opening of a session). An id is one or more words that a dot separates, each of a lowercase letter and then
+// lowercase letters, digits and underscores, in at most MaxNameBytes, as cpu, cpu.usage and pod.memory_working_set are.
+// Ids are stable once released and skills cite them, so they are plain and have no case. A frame's field name has its
+// own rules (a value field is named by the id of its signal, and the rules of the field name are those of any field),
+// so this is not checked on a frame. The check reads the bytes once and allocates nothing.
 func checkSignalID(id string) *Error {
 	if id == "" {
 		return refuseFrame(RuleFieldName, "the id of a signal is empty")
 	}
-	return refuseText(RuleFieldName, "", "the id of a signal", id, MaxNameBytes)
+	if len(id) > MaxNameBytes {
+		return refuseFrame(RuleFieldName, "the id of a signal is longer than its cap")
+	}
+	if !validSignalID(id) {
+		return refuseFrame(RuleFieldName, "the id of a signal is not words of lowercase letters, digits and "+
+			"underscores that begin with a letter and are separated by dots")
+	}
+	return nil
+}
+
+// validSignalID reports whether id is words of [a-z][a-z0-9_]* separated by single dots. Any other byte, a byte that
+// is not UTF-8 included, is not in the grammar.
+func validSignalID(id string) bool {
+	wordStart := true
+	for i := range len(id) {
+		c := id[i]
+		switch {
+		case c >= 'a' && c <= 'z':
+			wordStart = false
+		case (c >= '0' && c <= '9') || c == '_':
+			if wordStart {
+				return false
+			}
+		case c == '.':
+			if wordStart {
+				return false
+			}
+			wordStart = true
+		default:
+			return false
+		}
+	}
+	return !wordStart
 }
 
 func checkDescriptorKind(d *Descriptor) *Error {

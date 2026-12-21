@@ -15,7 +15,8 @@ const (
 	RuleKind Rule = "kind"
 	// RuleStatus is a status that is not one of the eight.
 	RuleStatus Rule = "status"
-	// RuleMessage is a message on a frame whose status is ok, or one that is too long or not UTF-8.
+	// RuleMessage is a message on a frame whose status is ok, or one that is too long or not UTF-8. It is also the rule
+	// of a text of a report of a live session, such as why a source failed or why a session ended.
 	RuleMessage Rule = "message"
 	// RuleIdentityScope is an identity scope that is unknown, or on a frame that has none.
 	RuleIdentityScope Rule = "identityScope"
@@ -30,7 +31,9 @@ const (
 	// RuleStream is a stream frame that is checked without the tables of its session.
 	RuleStream Rule = "stream"
 
-	// RuleRows is more rows than a cap allows, or a count of rows that is below zero.
+	// RuleRows is more rows than a cap allows, or a count of rows that is below zero. It is also the rule of a page of a
+	// live session that holds more sources or values than the largest page, and of a count or a limit of a report of a
+	// session that is out of its range.
 	RuleRows Rule = "rows"
 	// RuleTableSize is a table with more entries than MaxTableEntries.
 	RuleTableSize Rule = "tableSize"
@@ -57,7 +60,7 @@ const (
 	// RuleUnit is a unit that is not in the registry, or a unit on a field that has none.
 	RuleUnit Rule = "unit"
 	// RuleLabels is labels that break a cap, repeat a key, use a key that is refused, or are not on a value field of a
-	// series.
+	// series. It is also the rule of a facet of a page of sources, whose keys and values are those of labels.
 	RuleLabels Rule = "labels"
 	// RuleNull is a null in a field that has none, or a null that holds more than the zero value in its place.
 	RuleNull Rule = "null"
@@ -65,7 +68,8 @@ const (
 	RuleNumber Rule = "number"
 	// RuleSafeInt is an int or a time beyond MaxSafeInt.
 	RuleSafeInt Rule = "safeInt"
-	// RuleEnum is an enum code that no word has.
+	// RuleEnum is an enum code that no word has. It is also the rule of a word of a live session that is not in its
+	// vocabulary: a source state, a waiting reason, a kind of report or the cause of an end.
 	RuleEnum Rule = "enum"
 	// RuleStringBytes is a string value longer than its cap.
 	RuleStringBytes Rule = "stringBytes"
@@ -83,7 +87,8 @@ const (
 	// RuleSourceTable is a log source table whose numbers are wrong, or one that a frame may not have.
 	RuleSourceTable Rule = "sourceTable"
 	// RuleSourceEntry is an entry of the log source table that breaks a cap by itself, or names a subject that no table
-	// holds.
+	// holds. It is also the rule of a source that a session reports, whose id, texts and labels have the caps of an
+	// entry's.
 	RuleSourceEntry Rule = "sourceEntry"
 
 	// RuleGrid is a time field and a window that disagree about the grid.
@@ -113,7 +118,9 @@ const (
 	// that share an id and a source.
 	RuleCatalog Rule = "catalog"
 	// RuleRequest is a request that has no connection, or no subject or signal, or more of them than a cap allows, or
-	// one that repeats a subject or a signal.
+	// one that repeats a subject or a signal. It is also the rule of the requests of a live session: an opening, a
+	// selection, a request for a page of sources and one for a page of the values of a facet, when a count, a text or a
+	// limit of it breaks a cap.
 	RuleRequest Rule = "request"
 	// RuleCursor is a cursor of a provider that is longer than its cap or is not UTF-8.
 	RuleCursor Rule = "cursor"
