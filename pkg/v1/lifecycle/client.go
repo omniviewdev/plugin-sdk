@@ -12,6 +12,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	rp "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostconnections"
 	activitypb "github.com/omniviewdev/plugin-sdk/proto/v1/activity"
@@ -114,7 +115,7 @@ func (c *Client) ServeHostConnections(ctx context.Context, service hostconnectio
 	}
 	return c.serveCallback(ctx, func(server *grpc.Server) {
 		hostconnections.RegisterServer(server, service)
-	}, c.BindHostServices, hostconnections.Version, rp.ServerOptions()...)
+	}, c.BindHostServices, contract.HostConnectionsWire, rp.ServerOptions()...)
 }
 
 func (c *Client) serveCallback(ctx context.Context, register func(*grpc.Server),

@@ -17,6 +17,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
@@ -165,11 +166,11 @@ func TestPluginServesAnAWSIssuerOnlyAfterTheAgreement(t *testing.T) {
 				do   func() error
 			}{
 				{"discover what produces it", func() error {
-					_, err := f.wire.Discover(ctx, &pb.DiscoveryRequest{Version: protocol.Version, IssuerId: "produces"})
+					_, err := f.wire.Discover(ctx, &pb.DiscoveryRequest{Version: contract.CredentialWire, IssuerId: "produces"})
 					return err
 				}},
 				{"discover what requires it", func() error {
-					_, err := f.wire.Discover(ctx, &pb.DiscoveryRequest{Version: protocol.Version, IssuerId: "consumes"})
+					_, err := f.wire.Discover(ctx, &pb.DiscoveryRequest{Version: contract.CredentialWire, IssuerId: "consumes"})
 					return err
 				}},
 				{"issue what produces it", func() error { _, err := f.wire.Issue(ctx, issue("produces")); return err }},

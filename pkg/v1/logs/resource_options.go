@@ -5,13 +5,11 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	logspb "github.com/omniviewdev/plugin-sdk/proto/v1/logs"
 )
-
-// ResourceSessionWireVersion identifies the independent canonical log-session wire.
-const ResourceSessionWireVersion uint32 = 2
 
 // ResourceSessionProvider extends the existing log lifecycle without converting
 // resource bodies through JSON maps or Struct. Resource data remains a canonical
@@ -94,7 +92,7 @@ func (o CreateSessionOptions) ToProto() (*logspb.CreateLogSessionRequest, error)
 		Options:     requestOptions(&o.Options),
 	}
 	if o.HasResourceIntent() {
-		p.ResourceWireVersion = ResourceSessionWireVersion
+		p.ResourceWireVersion = contract.LogsSessionWire
 	}
 	var err error
 	if o.Reference != nil {
@@ -186,7 +184,7 @@ func validateSessionRequest(p *logspb.CreateLogSessionRequest) error {
 	}
 	intent := p.ResourceKey != "" || p.ResourceId != "" || p.ResourceData != nil ||
 		p.Reference != nil || p.Route != nil || p.ResourceWireVersion != 0 || p.SessionId != ""
-	if intent && p.ResourceWireVersion != ResourceSessionWireVersion {
+	if intent && p.GetResourceWireVersion() != contract.LogsSessionWire {
 		return resourceError("UNSUPPORTED", "Unsupported logs resource wire version.")
 	}
 	return nil

@@ -14,6 +14,7 @@ import (
 
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
 	"github.com/omniviewdev/plugin-sdk/internal/credentialwire/channel"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	rp "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
@@ -167,7 +168,7 @@ func (s *bindingServer) bind(
 	}
 	h := func(call context.Context, in any) (any, error) {
 		r, ok := in.(*pb.BindRequest)
-		if !ok || r.GetVersion() != protocol.Version || r.GetBrokerId() == 0 || !r.GetChannelAuthenticated() {
+		if !ok || r.GetVersion() != contract.CredentialWire || r.GetBrokerId() == 0 || !r.GetChannelAuthenticated() {
 			return nil, classError(codes.InvalidArgument)
 		}
 		g, connectErr := s.connect(linkedLifetime(call), socket, primary, r.GetBrokerId())

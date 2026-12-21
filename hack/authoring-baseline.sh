@@ -116,7 +116,9 @@ QUICKSTART=$WORK/sdk/docs/quickstart.md
 SDK_PIN=${SDK_PIN:-$(awk '$1 == "github.com/omniviewdev/plugin-sdk" { print $2; exit }' "$WORK/pins/omniview-go.mod")}
 [ -n "$SDK_PIN" ] || die "cannot read the plugin-sdk pin from omniview go.mod at $OMNIVIEW_REF"
 SDK_GO=$(awk '$1 == "go" { print $2; exit }' "$WORK/sdk/go.mod")
-SDK_WIRE=$(awk '/^const WireVersion/ { print $NF; exit }' "$WORK/sdk/pkg/resource/v2/domain.go")
+# The resource wire is a constant of pkg/resource/v2 in the refs before the contract table and a row of pkg/contract after it.
+SDK_WIRE=$(awk '/^const WireVersion/ { print $NF; exit }' "$WORK/sdk/pkg/resource/v2/domain.go" 2>/dev/null)
+[ -n "$SDK_WIRE" ] || SDK_WIRE=$(awk '$1 == "ResourceWire" { print $NF; exit }' "$WORK/sdk/pkg/contract/surfaces.go" 2>/dev/null)
 
 FENCE='```'
 # fence_block FILE HEADING-REGEX LANG: the first fenced block of that language after the heading, up to the next heading.
@@ -336,7 +338,7 @@ cat "$WORK/out/qs-build.stdout"; cat "$WORK/out/qs-build.stderr"
 diff "$WORK/out/qs-build.stdout" "$WORK/pins/qs-expected.txt" >/dev/null || { echo "stdout differs from the quickstart checkpoint"; exit 1; }' "$QS_BUILD"
 
 step q-docs-current check 3 "The SDK docs name the current wire version and SDK version" '
-echo "resource wire in code (pkg/resource/v2/domain.go): $SDK_WIRE;  SDK version the host pins: $SDK_PIN"
+echo "resource wire in code (pkg/contract/surfaces.go, or pkg/resource/v2/domain.go before it): $SDK_WIRE;  SDK version the host pins: $SDK_PIN"
 bad=0
 for f in docs/*.md; do
   hdr=$(head -n 12 "$f")

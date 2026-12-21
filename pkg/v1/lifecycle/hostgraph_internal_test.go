@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostgraph"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostgraph/hostgraphtest"
@@ -87,22 +88,22 @@ func bindingClient(t *testing.T, owner *Server, register bool) pb.HostGraphBindi
 func TestHostGraphNegotiationRejectsUnsupportedAndUnavailableBindings(t *testing.T) {
 	server := &hostGraphBindingServer{owner: &Server{HostGraph: &hostgraph.Binding{}}}
 	for name, request := range map[string]*pb.BindRequest{
-		"a version this SDK does not speak": {Version: hostgraph.Version + 1, BrokerId: 1},
-		"no broker id":                      {Version: hostgraph.Version},
-		"no way to dial the broker":         {Version: hostgraph.Version, BrokerId: 1},
+		"a version this SDK does not speak": {Version: contract.HostGraphWire + 1, BrokerId: 1},
+		"no broker id":                      {Version: contract.HostGraphWire},
+		"no way to dial the broker":         {Version: contract.HostGraphWire, BrokerId: 1},
 	} {
 		_, err := server.Bind(context.Background(), request)
 		require.Equal(t, codes.FailedPrecondition, status.Code(err), name)
 	}
 	unbound := &hostGraphBindingServer{owner: &Server{}}
-	_, err := unbound.Bind(context.Background(), &pb.BindRequest{Version: hostgraph.Version, BrokerId: 1})
+	_, err := unbound.Bind(context.Background(), &pb.BindRequest{Version: contract.HostGraphWire, BrokerId: 1})
 	require.Equal(t, codes.FailedPrecondition, status.Code(err), "a process with no host graph binding accepted one")
 
 	lost := &hostGraphBindingServer{owner: &Server{
 		HostGraph:     &hostgraph.Binding{},
 		hostGraphDial: func(uint32) (*grpc.ClientConn, error) { return nil, net.ErrClosed },
 	}}
-	_, err = lost.Bind(context.Background(), &pb.BindRequest{Version: hostgraph.Version, BrokerId: 1})
+	_, err = lost.Bind(context.Background(), &pb.BindRequest{Version: contract.HostGraphWire, BrokerId: 1})
 	require.Equal(t, codes.Unavailable, status.Code(err))
 }
 
@@ -119,14 +120,15 @@ func TestHostGraphBindsOnceAndTheBindingReads(t *testing.T) {
 		},
 	}}
 
-	response, err := server.Bind(context.Background(), &pb.BindRequest{Version: hostgraph.Version, BrokerId: brokerID})
+	response, err := server.Bind(context.Background(),
+		&pb.BindRequest{Version: contract.HostGraphWire, BrokerId: brokerID})
 	require.NoError(t, err)
-	require.Equal(t, hostgraph.Version, response.GetVersion())
+	require.Equal(t, contract.HostGraphWire, response.GetVersion())
 	info, err := binding.Info(context.Background(), hostgraph.InfoRequest{Connection: hostgraphtest.Connection})
 	require.NoError(t, err)
 	require.True(t, info.Available)
 
-	_, err = server.Bind(context.Background(), &pb.BindRequest{Version: hostgraph.Version, BrokerId: brokerID})
+	_, err = server.Bind(context.Background(), &pb.BindRequest{Version: contract.HostGraphWire, BrokerId: brokerID})
 	require.Equal(t, codes.FailedPrecondition, status.Code(err), "a second binding was accepted")
 }
 

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 	"google.golang.org/protobuf/proto"
@@ -16,7 +17,7 @@ func TestActionActivitySurvivesProtobufWire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	original := &resourcepb.ActionStreamEvent{Version: resourcev2.WireVersion, Type: "progress", ActivityJson: payload}
+	original := &resourcepb.ActionStreamEvent{Version: contract.ResourceWire, Type: "progress", ActivityJson: payload}
 	wire, err := proto.Marshal(original)
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +67,7 @@ func TestActivityPresentationEncodedBoundary(t *testing.T) {
 		validationErr := resourcev2.ValidateActivityPresentation(presentation)
 		ready := true
 		_, receiveErr := decodeActionEvent(&resourcepb.ActionStreamEvent{
-			Version: resourcev2.WireVersion, Type: "progress", ActivityJson: payload,
+			Version: contract.ResourceWire, Type: "progress", ActivityJson: payload,
 		}, &ready)
 		if extra == "" {
 			if len(payload) != resourcev2.MaxActivityPresentationBytes || validationErr != nil || receiveErr != nil {

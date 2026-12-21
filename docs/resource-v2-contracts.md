@@ -185,7 +185,7 @@ A host that reads relationships from a plugin:
 - Takes a derived link as stated. The observed object holds it, and `DerivedLink.Direction` says whether that object is the origin or the destination, so a host never infers the end from the relation. A link names the relationship and the target; it is not a descriptor and carries no extractor.
 - Treats a `Derived` that fails `ValidateDerivedFacts` as absent and keeps the observation; the SDK does the same before it sends or after it reads one.
 
-Renaming a relation a plugin emits is a break of the resource wire, as `WireVersion` `5` was: a peer that still sends the old name would have its links dropped without a word, so the versions refuse each other instead. An optional field that travels only under an announced extension feature is not a break.
+Renaming a relation a plugin emits is a break of the resource wire, as `contract.ResourceWire` `5` was: a peer that still sends the old name would have its links dropped without a word, so the versions refuse each other instead. An optional field that travels only under an announced extension feature is not a break.
 
 ## P07/C04 schema ownership cutover
 

@@ -15,6 +15,7 @@ import (
 
 	"github.com/omniviewdev/plugin-sdk/internal/obs"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -44,7 +45,7 @@ func watchScopeValuesHandler(srv any, stream grpc.ServerStream) error {
 	if e.err != nil {
 		return rpcError(e.err)
 	}
-	if r.Version != resourcev2.WireVersion {
+	if r.GetVersion() != contract.ResourceWire {
 		obs.Reject(stream.Context(), logging.Default(), "watch_scope_values", "UNSUPPORTED", "reason", "wire_version")
 		return rpcError(unsupported("unsupported stream wire version"))
 	}
@@ -94,7 +95,7 @@ func watchScopeValuesHandler(srv any, stream grpc.ServerStream) error {
 	go func() { done <- runScopeValuesWatch(ctx, p, route, r.Type, signal) }()
 
 	send := func(struct{}) error {
-		return sendResource(stream, &resourcepb.ScopeValuesStreamEvent{Version: resourcev2.WireVersion})
+		return sendResource(stream, &resourcepb.ScopeValuesStreamEvent{Version: contract.ResourceWire})
 	}
 	finish := func(err error) error {
 		wireErr := rpcErrorContext(ctx, "watch_scope_values", s.owner.classify(err))
@@ -168,7 +169,7 @@ func (c *Client) WatchScopeValues(
 		scopeValuesStreamIndex,
 		resourcepb.ResourceAncillary_WatchScopeValues_FullMethodName,
 		&resourcepb.AncillaryRequest{
-			Version: resourcev2.WireVersion, Operation: ancillaryWatchScopeValues, Route: p, Type: dimension,
+			Version: contract.ResourceWire, Operation: ancillaryWatchScopeValues, Route: p, Type: dimension,
 		},
 	)
 	if err != nil {
@@ -186,7 +187,7 @@ func (c *Client) WatchScopeValues(
 		if e.err != nil {
 			return e.err
 		}
-		if event.Version != resourcev2.WireVersion {
+		if event.GetVersion() != contract.ResourceWire {
 			return unsupported("unsupported stream response version")
 		}
 		changed()

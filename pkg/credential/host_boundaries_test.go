@@ -13,7 +13,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/tap"
 
-	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
 )
@@ -48,7 +48,7 @@ func TestCallbackRetirementBeforeNativeDispatch(t *testing.T) {
 			case "Get":
 				_, err = raw.Get(ctx, src, grpc.Trailer(&trailer))
 			case "Invalidate":
-				_, err = raw.Invalidate(ctx, &pb.Rejection{Version: protocol.Version, SourceRef: src.GetSourceRef(),
+				_, err = raw.Invalidate(ctx, &pb.Rejection{Version: contract.CredentialWire, SourceRef: src.GetSourceRef(),
 					LeaseHandle: []byte("handle"), Revision: 1, Reason: string(TargetRejected)}, grpc.Trailer(&trailer))
 			case "Prompt":
 				_, err = raw.Prompt(ctx, promptFrame("attempt", ApprovalPendingPrompt{}), grpc.Trailer(&trailer))

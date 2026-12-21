@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
@@ -39,11 +40,13 @@ func TestMetadataReplyOwnershipAndContract(t *testing.T) {
 func replacementMetadata(method string) proto.Message {
 	switch method {
 	case pb.CredentialPlugin_Negotiate_FullMethodName:
-		return &pb.Features{Version: protocol.Version, Features: []string{string(protocol.FeatureMaterial)}}
+		return &pb.Features{Version: contract.CredentialWire, Features: []string{string(protocol.FeatureMaterial)}}
 	case pb.CredentialPlugin_Declarations_FullMethodName:
-		return &pb.Inventory{Version: protocol.Version, Slots: []*pb.Slot{{Name: "rewrite", Accepts: []string{TypeBearer}}}}
+		return &pb.Inventory{
+			Version: contract.CredentialWire, Slots: []*pb.Slot{{Name: "rewrite", Accepts: []string{TypeBearer}}},
+		}
 	case pb.CredentialPlugin_Discover_FullMethodName:
-		return &pb.Candidates{Version: protocol.Version, Candidates: []*pb.Candidate{{IssuerKey: "rewrite",
+		return &pb.Candidates{Version: contract.CredentialWire, Candidates: []*pb.Candidate{{IssuerKey: "rewrite",
 			Metadata: &pb.Metadata{TypeId: fixtureType, IdentityLabel: "reviewed"}}}}
 	default:
 		return versionFrame()
@@ -52,12 +55,12 @@ func replacementMetadata(method string) proto.Message {
 
 func replaceMetadataVersion(m proto.Message) {
 	r := m.ProtoReflect()
-	r.Set(r.Descriptor().Fields().ByName("version"), protoreflect.ValueOfUint32(protocol.Version+1))
+	r.Set(r.Descriptor().Fields().ByName("version"), protoreflect.ValueOfUint32(contract.CredentialWire+1))
 }
 
 func hideMetadataVersion(m proto.Message) {
 	field := protowire.AppendTag(nil, 1, protowire.VarintType)
-	m.ProtoReflect().SetUnknown(protowire.AppendVarint(field, uint64(protocol.Version)+1))
+	m.ProtoReflect().SetUnknown(protowire.AppendVarint(field, uint64(contract.CredentialWire)+1))
 }
 
 func metadataWireCall(t *testing.T, method string, f *brokerFixture) refusalWireResult {
@@ -65,9 +68,9 @@ func metadataWireCall(t *testing.T, method string, f *brokerFixture) refusalWire
 	call := serverRefusalCase{method: method, request: versionFrame()}
 	switch method {
 	case pb.CredentialPlugin_Negotiate_FullMethodName:
-		call.request = &pb.Features{Version: protocol.Version, Features: offered(testRoles())}
+		call.request = &pb.Features{Version: contract.CredentialWire, Features: offered(testRoles())}
 	case pb.CredentialPlugin_Discover_FullMethodName:
-		call.request = &pb.DiscoveryRequest{Version: protocol.Version, IssuerId: fixtureIssuer}
+		call.request = &pb.DiscoveryRequest{Version: contract.CredentialWire, IssuerId: fixtureIssuer}
 	case pb.CredentialBinding_Bind_FullMethodName:
 		raw := &rawBindCapture{CredentialBindingClient: pb.NewCredentialBindingClient(f.conn), auth: f.client.capturePrimary}
 		f.client.bindRPC = raw
@@ -87,7 +90,7 @@ func checkMetadataReply(t *testing.T, method, mode string) {
 	t.Helper()
 	var attempt atomic.Pointer[ownershipAttempt]
 	secret := []byte(canary)
-	borrowed := &pb.LeaseReply{Version: protocol.Version, Material: &pb.Material{Fields: Material{"token": secret}}}
+	borrowed := &pb.LeaseReply{Version: contract.CredentialWire, Material: &pb.Material{Fields: Material{"token": secret}}}
 	returned := replacementMetadata(method)
 	intercept := func(ctx context.Context, req any, info *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
 		if info.FullMethod != method || attempt.Load() == nil {

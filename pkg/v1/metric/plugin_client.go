@@ -13,6 +13,7 @@ import (
 
 	"github.com/omniviewdev/plugin-sdk/internal/obs"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -133,7 +134,7 @@ func (c *PluginClient) QueryResource(ctx *types.PluginContext, r QueryRequest) (
 		c.logFailure(callContext, "metric resource query failed", err)
 		return nil, metricDomainError(err)
 	}
-	if response.ResourceWireVersion != ResourceWireVersion || response.Response == nil {
+	if response.GetResourceWireVersion() != contract.MetricSessionWire || response.GetResponse() == nil {
 		return nil, metricError("UNSUPPORTED", "Unsupported metric query response.")
 	}
 	return QueryResponseFromProto(response.Response), nil
@@ -192,7 +193,7 @@ func (c *PluginClient) StreamResourceMetrics(ctx context.Context, in chan Stream
 	}
 	timer := time.AfterFunc(metricStreamReadyTimeout, cancel)
 	if err = stream.Send(&metricpb.MetricStreamInput{
-		ResourceWireVersion: ResourceWireVersion,
+		ResourceWireVersion: contract.MetricSessionWire,
 		ResourceOpen:        true,
 	}); err != nil && !errors.Is(err, io.EOF) {
 		timer.Stop()
@@ -212,7 +213,7 @@ func (c *PluginClient) StreamResourceMetrics(ctx context.Context, in chan Stream
 		cancel()
 		return nil, metricDomainError(err)
 	}
-	if ack.ResourceWireVersion != ResourceWireVersion || !ack.GetReady() {
+	if ack.GetResourceWireVersion() != contract.MetricSessionWire || !ack.GetReady() {
 		cancel()
 		return nil, metricError("INVALID_REQUEST", "Missing metric stream readiness acknowledgement.")
 	}
@@ -224,7 +225,7 @@ func (c *PluginClient) StreamResourceMetrics(ctx context.Context, in chan Stream
 		if e != nil {
 			return StreamOutput{}, e
 		}
-		if p.ResourceWireVersion != ResourceWireVersion || p.GetOutput() == nil {
+		if p.GetResourceWireVersion() != contract.MetricSessionWire || p.GetOutput() == nil {
 			return StreamOutput{}, metricError("INVALID_REQUEST", "Invalid metric stream output frame.")
 		}
 		return outputFromProto(p.GetOutput()), nil

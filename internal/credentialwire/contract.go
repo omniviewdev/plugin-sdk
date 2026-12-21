@@ -13,8 +13,6 @@ import (
 const (
 	// Namespace identifies the descriptor package subject to credential admission.
 	Namespace = "omniview.sdk.credential.v1"
-	// Version identifies the exact wire cohort; equal unsupported versions cannot negotiate.
-	Version uint32 = 1
 	// MaxFrameBytes bounds the encoded body before decoding. Sixteen full 64 KiB
 	// values fill 1 MiB before keys or framing, independent of the field count cap.
 	MaxFrameBytes = 1 << 20

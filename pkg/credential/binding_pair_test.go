@@ -20,6 +20,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/tap"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
@@ -154,7 +155,7 @@ func sealedCallbackAfterPrimaryLoss(t *testing.T, reconnect bool) {
 	t.Cleanup(stop)
 	conn := awaitValue(t, peer.callback, "independent peer's proven callback")
 	raw := pb.NewCredentialHostClient(conn) // No SDK auth or terminal wrapper on this sender.
-	req := &pb.SourceRequest{Version: protocol.Version, SourceRef: []byte("bound-" + canary)}
+	req := &pb.SourceRequest{Version: contract.CredentialWire, SourceRef: []byte("bound-" + canary)}
 	setCallbackTestRefs(t, &f.client.scopes, 1, []SourceRef{{Slot: "registry", Ref: req.GetSourceRef()}},
 		f.manager.inventory.GetSlots())
 	lease, err := raw.Get(t.Context(), req)
@@ -229,7 +230,7 @@ func TestCallbackLossFencesValidateBeforeIndependentPeerReceivesHeaders(t *testi
 	require.Equal(t, codes.Unauthenticated, status.Code(err))
 	require.Empty(t, status.Convert(err).Message())
 	require.Equal(t, int32(1), received.Load(), "not even headers may reach the peer")
-	_, err = f.wire.Validate(t.Context(), &pb.TypedMaterial{Version: protocol.Version, TypeId: fixtureType,
+	_, err = f.wire.Validate(t.Context(), &pb.TypedMaterial{Version: contract.CredentialWire, TypeId: fixtureType,
 		Material: &pb.Material{Fields: testMaterial()}})
 	require.NoError(t, err, "independent peer still accepts Validate on this same primary socket")
 	require.Equal(t, int32(2), received.Load())
@@ -422,7 +423,7 @@ func TestPrimaryLossFencesPluginSenderBeforeIndependentHostReceivesGet(t *testin
 	g.mu.Unlock()
 	require.NotNil(t, original)
 
-	req := &pb.SourceRequest{Version: protocol.Version, SourceRef: []byte("bound-" + canary)}
+	req := &pb.SourceRequest{Version: contract.CredentialWire, SourceRef: []byte("bound-" + canary)}
 	raw := pb.NewCredentialHostClient(client.conn)
 	var peer grpcpeer.Peer
 	lease, err := raw.Get(t.Context(), req, grpc.PerRPCCredentials(client.auth), grpc.Peer(&peer))

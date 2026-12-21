@@ -16,6 +16,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
@@ -47,7 +48,7 @@ func ambiguousBindInterceptor(
 		case "lost-receipt":
 			return nil, status.Error(codes.Aborted, canary)
 		case "wrong-echo":
-			return &pb.Version{Version: protocol.Version + 1}, nil
+			return &pb.Version{Version: contract.CredentialWire + 1}, nil
 		default:
 			cancel()
 			if err = wait(ctx.Done(), "canceled Bind"); err != nil {
@@ -94,7 +95,7 @@ func TestForeignWrongBindEchoRetiresHostAfterValidChannelProof(t *testing.T) {
 	middleware := func(ctx context.Context, req any, info *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
 		out, err := next(ctx, req)
 		if err == nil && info.FullMethod == pb.CredentialBinding_Bind_FullMethodName {
-			return &pb.Version{Version: protocol.Version + 1}, nil
+			return &pb.Version{Version: contract.CredentialWire + 1}, nil
 		}
 		return out, err
 	}
@@ -225,7 +226,7 @@ func TestRefusedBoundAgreementCutsOffActiveGetAndWatchBeforeRepin(t *testing.T) 
 	callback := f.manager.callbackClient()
 	require.NotNil(t, callback)
 	raw := pb.NewCredentialHostClient(callback.conn)
-	req := &pb.SourceRequest{Version: protocol.Version, SourceRef: ref}
+	req := &pb.SourceRequest{Version: contract.CredentialWire, SourceRef: ref}
 	control, err := raw.Get(t.Context(), req, grpc.PerRPCCredentials(callback.auth))
 	require.NoError(t, err)
 	require.NotEmpty(t, control.GetMaterial().GetFields())

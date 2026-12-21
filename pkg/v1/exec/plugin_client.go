@@ -13,9 +13,9 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
-
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	execpb "github.com/omniviewdev/plugin-sdk/proto/v1/exec"
 )
@@ -151,7 +151,7 @@ func (c *PluginClient) CreateResourceSession(ctx *types.PluginContext, opts Sess
 	if err := admissionError(); err != nil {
 		return nil, err
 	}
-	if response == nil || response.ResourceWireVersion != ResourceSessionWireVersion || response.Session == nil {
+	if response == nil || response.GetResourceWireVersion() != contract.ExecSessionWire || response.GetSession() == nil {
 		return nil, resourcev2.NewError("INVALID_REQUEST", "invalid resource exec response")
 	}
 	if response.Session.CreatedAt == nil || response.Session.CreatedAt.CheckValid() != nil {
@@ -206,7 +206,7 @@ func (c *PluginClient) PlanNativeCommand(ctx *types.PluginContext, opts SessionO
 	if err := admissionError(); err != nil {
 		return nil, err
 	}
-	if response == nil || response.ResourceWireVersion != ResourceSessionWireVersion || response.Command == nil {
+	if response == nil || response.GetResourceWireVersion() != contract.ExecSessionWire || response.GetCommand() == nil {
 		return nil, resourcev2.NewError("INVALID_REQUEST", "invalid native command response")
 	}
 	command := &NativeCommand{

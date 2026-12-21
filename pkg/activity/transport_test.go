@@ -8,11 +8,13 @@ import (
 	"strings"
 	"testing"
 
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	pb "github.com/omniviewdev/plugin-sdk/proto/v1/activity"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/test/bufconn"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	pb "github.com/omniviewdev/plugin-sdk/proto/v1/activity"
 )
 
 type recordingReporter struct {
@@ -81,10 +83,16 @@ func TestMalformedReportsNeverReachProducer(t *testing.T) {
 	reporter := &recordingReporter{}
 	server := &reporterServer{reporter: reporter}
 	for _, request := range []*pb.ReportRequest{
-		{Version: Version + 1, Operation: "begin-task", Payload: []byte(`{"presentation":{"title":"x"}}`)},
-		{Version: Version, Operation: "begin-task", Payload: []byte(`{"presentation":{"title":"x"},"callback":"execute"}`)},
-		{Version: Version, Operation: "begin-task", Payload: []byte(`{"presentation":{"title":"x","progress":{"kind":"steps","current":1,"total":2,"label":"copy"}}}`)},
-		{Version: Version, Operation: "begin-task", Payload: []byte(`{"presentation":{"title":"x"}} {}`)},
+		{Version: contract.ActivityWire + 1, Operation: "begin-task", Payload: []byte(`{"presentation":{"title":"x"}}`)},
+		{
+			Version: contract.ActivityWire, Operation: "begin-task",
+			Payload: []byte(`{"presentation":{"title":"x"},"callback":"execute"}`),
+		},
+		{
+			Version: contract.ActivityWire, Operation: "begin-task",
+			Payload: []byte(`{"presentation":{"title":"x","progress":{"kind":"steps","current":1,"total":2,"label":"copy"}}}`),
+		},
+		{Version: contract.ActivityWire, Operation: "begin-task", Payload: []byte(`{"presentation":{"title":"x"}} {}`)},
 	} {
 		if _, err := server.Report(context.Background(), request); err == nil {
 			t.Fatalf("admitted malformed report: %#v", request)
@@ -138,7 +146,8 @@ func TestAllReporterResponsesReservePersistedMetadata(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			response, err := server.Report(context.Background(), &pb.ReportRequest{Version: Version, Operation: operation, Payload: payload})
+			response, err := server.Report(context.Background(),
+				&pb.ReportRequest{Version: contract.ActivityWire, Operation: operation, Payload: payload})
 			if err != nil {
 				t.Fatal(err)
 			}

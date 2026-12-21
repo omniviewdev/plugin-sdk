@@ -29,7 +29,8 @@
 //   - The marks that say how far to trust an answer: [Coverage], [Truncation], [Page] and [Count].
 //   - The errors: the codes of the SDK's resource errors (see Errors).
 //   - The bounds: every Max constant and every Default constant.
-//   - The binding: [Version], [Binding], [RegisterServer], [NewClient] and the [Client] they make.
+//   - The binding: [Binding], [RegisterServer], [NewClient] and the [Client] they make. Its version, with the one of
+//     the surface it carries, is contract.HostGraphWire: a host and a plugin that disagree do not bind.
 //
 // The surface leaves out what the host does not admit for the backend of a plugin. A window of the host reads more
 // than a plugin does, and this package does not offer what only a window may ask:
@@ -142,10 +143,6 @@
 // A plugin built before this package answers Unimplemented to the host's bind and reads no graph; a host built before
 // it never binds, and every call returns [ErrUnavailable] (FORBIDDEN is for a refusal by the host).
 package hostgraph
-
-// Version is the version of the host graph binding and of the surface it carries. A host and a plugin that disagree
-// do not bind. It is the constant of the row "Host graph reads" in the wire table of docs/capabilities.md.
-const Version uint32 = 1
 
 // The SDK checks these bounds on both sides of the transport. For opaque cursors and handles they are transport
 // limits only: the host checks the exact size and format of the tokens it issues.

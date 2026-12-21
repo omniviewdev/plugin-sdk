@@ -9,6 +9,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
@@ -90,7 +91,9 @@ func (s *maliciousConnectionServer) Call(_ context.Context, in *resourcepb.Reque
 	default:
 		out.ConnectionJson = []byte(`{"id":"other"}`)
 	}
-	return &resourcepb.Response{Version: resourcev2.WireVersion, Result: &resourcepb.Response_Connection{Connection: out}}, nil
+	return &resourcepb.Response{
+		Version: contract.ResourceWire, Result: &resourcepb.Response_Connection{Connection: out},
+	}, nil
 }
 
 func TestClientBindsUntrustedConnectionResponseIDs(t *testing.T) {

@@ -21,13 +21,14 @@ import (
 	"google.golang.org/grpc/tap"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
 )
 
 func validBind(id uint32) *pb.BindRequest {
-	return &pb.BindRequest{Version: protocol.Version, BrokerId: id, ChannelAuthenticated: proto.Bool(true)}
+	return &pb.BindRequest{Version: contract.CredentialWire, BrokerId: id, ChannelAuthenticated: proto.Bool(true)}
 }
 
 func requireBindRefusal(t *testing.T, p *PluginClient, service HostService, code codes.Code) {
@@ -64,9 +65,9 @@ func TestBindRequiresOfferOwnerBrokerAndStrictTrue(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 
 	for _, req := range []*pb.BindRequest{
-		{Version: protocol.Version, BrokerId: 1},
-		{Version: protocol.Version, BrokerId: 1, ChannelAuthenticated: proto.Bool(false)},
-		{Version: protocol.Version + 1, BrokerId: 1, ChannelAuthenticated: proto.Bool(true)},
+		{Version: contract.CredentialWire, BrokerId: 1},
+		{Version: contract.CredentialWire, BrokerId: 1, ChannelAuthenticated: proto.Bool(false)},
+		{Version: contract.CredentialWire + 1, BrokerId: 1, ChannelAuthenticated: proto.Bool(true)},
 		validBind(0),
 	} {
 		_, err = wire.Bind(ctx, req)
@@ -129,7 +130,7 @@ func TestBothBoundChannelsRejectSecondConnectionWithSameCertificate(t *testing.T
 	// Simulate gRPC selecting the replacement transport locally. Its matching
 	// certificate and working metadata endpoint cannot receive even headers.
 	v := pb.NewCredentialPluginClient(&credentialConn{ClientConnInterface: primary2, client: f.client})
-	_, err = v.Validate(t.Context(), &pb.TypedMaterial{Version: protocol.Version, TypeId: fixtureType,
+	_, err = v.Validate(t.Context(), &pb.TypedMaterial{Version: contract.CredentialWire, TypeId: fixtureType,
 		Material: &pb.Material{Fields: testMaterial()}})
 	require.Equal(t, codes.Unauthenticated, status.Code(err))
 	require.Equal(t, before, validates.Load())

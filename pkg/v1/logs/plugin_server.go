@@ -8,12 +8,11 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	logging "github.com/omniviewdev/plugin-sdk/log"
-
-	"google.golang.org/protobuf/proto"
-
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -93,7 +92,7 @@ func (s *PluginServer) CreateResourceSession(
 	if err != nil {
 		return nil, resourceplugin.ResourceRPCError(err)
 	}
-	if in == nil || in.ResourceWireVersion != ResourceSessionWireVersion {
+	if in == nil || in.GetResourceWireVersion() != contract.LogsSessionWire {
 		return nil, resourceplugin.ResourceRPCError(
 			resourceError("UNSUPPORTED", "Unsupported logs resource wire version."),
 		)
@@ -132,7 +131,7 @@ func (s *PluginServer) resourceSessionResponse(
 	var response *logspb.ResourceLogSessionResponse
 	if resultErr == nil {
 		response = &logspb.ResourceLogSessionResponse{
-			ResourceWireVersion: ResourceSessionWireVersion,
+			ResourceWireVersion: contract.LogsSessionWire,
 			Session:             session.ToProto(),
 		}
 		if proto.Size(response) <= resourcev2.MaxMessageBytes {

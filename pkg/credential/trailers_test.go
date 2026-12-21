@@ -13,7 +13,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
-	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	rp "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
@@ -79,7 +79,7 @@ func (w wantFailure) discover(t *testing.T, f wireFixture, id string) {
 	t.Helper()
 	var trailer metadata.MD
 	_, raw := f.wire.Discover(t.Context(), &pb.DiscoveryRequest{
-		Version: protocol.Version, IssuerId: id,
+		Version: contract.CredentialWire, IssuerId: id,
 	}, grpc.Trailer(&trailer))
 	w.wire(t, raw, trailer)
 	_, err := f.client.Discover(t.Context(), id)
@@ -186,7 +186,7 @@ func TestFailureSlotUsesOnlyThisIssuersDeclaredInputs(t *testing.T) {
 			tc.want.discover(t, native, tc.id)
 			var trailer metadata.MD
 			_, raw := foreign.wire.Discover(t.Context(), &pb.DiscoveryRequest{
-				Version: protocol.Version, IssuerId: tc.id,
+				Version: contract.CredentialWire, IssuerId: tc.id,
 			}, grpc.Trailer(&trailer))
 			detail, admitted := rp.CredentialFailureFromError(raw, trailer)
 			require.Equal(t, !tc.malformed, admitted)
@@ -220,7 +220,7 @@ func TestFailureNeedsPinnedInputBeforeBecomingActionable(t *testing.T) {
 	require.Nil(t, f.client.manager, "exercise a genuinely unpinned host")
 	// Even a generated call below the public role gate cannot infer a slot from the peer's error.
 	_, err := f.client.rpc.Discover(t.Context(), &pb.DiscoveryRequest{
-		Version: protocol.Version, IssuerId: fixtureIssuer,
+		Version: contract.CredentialWire, IssuerId: fixtureIssuer,
 	})
 	wantFailure{code: codes.Unauthenticated}.host(t, err)
 	handshake(t, f.client)
@@ -231,7 +231,7 @@ func TestFailureNeedsPinnedInputBeforeBecomingActionable(t *testing.T) {
 	t.Cleanup(stop)
 	// This type call has the same pinned inventory, authenticated peer and paired
 	// error, but no issuer. It cannot borrow the input from Discover.
-	_, err = f.client.rpc.Describe(t.Context(), &pb.TypedMaterial{Version: protocol.Version, TypeId: fixtureType,
+	_, err = f.client.rpc.Describe(t.Context(), &pb.TypedMaterial{Version: contract.CredentialWire, TypeId: fixtureType,
 		Material: &pb.Material{Fields: testMaterial()}})
 	wantFailure{code: codes.Unauthenticated}.host(t, err)
 	require.Equal(t, int32(1), described.Load(), "bound Describe reached the foreign handler returning the paired slot")

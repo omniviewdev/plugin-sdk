@@ -18,7 +18,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
-	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
 )
@@ -111,7 +111,7 @@ func hostClientCursor(m *Manager, ref string) *sourceCursor {
 }
 
 func hostClientLeaseFrame(id string, rev uint64) *pb.LeaseReply {
-	return &pb.LeaseReply{Version: protocol.Version, Envelope: &pb.Envelope{
+	return &pb.LeaseReply{Version: contract.CredentialWire, Envelope: &pb.Envelope{
 		TypeId: id, Issuer: &pb.IssuerRef{Plugin: "foreign", Issuer: "login"}, LeaseHandle: []byte("lease:" + canary),
 		Revision: rev, Expiry: toExpiry(Static()), RevocationClass: string(TTLBound), DeliveryMode: "material",
 		ParentLeases: [][]byte{[]byte("parent:" + canary)},
@@ -119,7 +119,7 @@ func hostClientLeaseFrame(id string, rev uint64) *pb.LeaseReply {
 }
 
 func watchFrame(rev uint64) *pb.Replacement {
-	return &pb.Replacement{Version: protocol.Version, Revision: rev, Status: string(StatusActive)}
+	return &pb.Replacement{Version: contract.CredentialWire, Revision: rev, Status: string(StatusActive)}
 }
 
 func extraHostField(n protowire.Number, value []byte) []byte {
@@ -182,7 +182,7 @@ func TestHostClientAdmitsOnlyExactSlotProjections(t *testing.T) {
 		}, false},
 		{"duplicate-version", func(r *pb.LeaseReply) {
 			tag := protowire.AppendTag(nil, 1, protowire.VarintType)
-			r.ProtoReflect().SetUnknown(protowire.AppendVarint(tag, uint64(protocol.Version)))
+			r.ProtoReflect().SetUnknown(protowire.AppendVarint(tag, uint64(contract.CredentialWire)))
 		}, false},
 		{"wrong-version", func(r *pb.LeaseReply) { r.Version++ }, false},
 		{"missing-handle", func(r *pb.LeaseReply) { r.Envelope.LeaseHandle = nil }, false},

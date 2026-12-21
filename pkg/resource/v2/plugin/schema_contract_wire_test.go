@@ -4,11 +4,13 @@ import (
 	"context"
 	"testing"
 
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
 
 func TestSchemaContractRejectsRetiredWireFields(t *testing.T) {
@@ -31,7 +33,7 @@ func TestSchemaContractRejectsRetiredWireFields(t *testing.T) {
 			t.Fatalf("retired schema claim %d admitted: %v", tag, err)
 		}
 	}
-	oldList := append([]byte{8, byte(resourcev2.WireVersion)}, bytesField(8, nil)...)
+	oldList := append([]byte{8, byte(contract.ResourceWire)}, bytesField(8, nil)...)
 	if err := ValidateWire(oldList, (&resourcepb.AncillaryResponse{}).ProtoReflect().Descriptor()); resourcev2.ErrorCode(err) != "UNSUPPORTED" {
 		t.Fatalf("retired editor list admitted: %v", err)
 	}
@@ -111,7 +113,7 @@ func TestCatalogRefreshIntentSurvivesActualTransport(t *testing.T) {
 
 func TestIncompatibleResourceCohortRejectsBeforeCatalogDispatch(t *testing.T) {
 	oldCatalog := bytesField(2, bytesField(1, []byte("explicit")))
-	for _, version := range []byte{2, byte(resourcev2.WireVersion)} {
+	for _, version := range []byte{2, byte(contract.ResourceWire)} {
 		provider := &countProvider{}
 		server := grpc.NewServer()
 		RegisterServer(server, provider)
@@ -127,7 +129,7 @@ func TestIncompatibleResourceCohortRejectsBeforeCatalogDispatch(t *testing.T) {
 }
 
 func TestSchemaContractRejectsUnqualifiedRawDemand(t *testing.T) {
-	data := append([]byte{8, byte(resourcev2.WireVersion)}, bytesField(2, []byte("resolveSchema"))...)
+	data := append([]byte{8, byte(contract.ResourceWire)}, bytesField(2, []byte("resolveSchema"))...)
 	if err := ValidateWire(data, (&resourcepb.AncillaryRequest{}).ProtoReflect().Descriptor()); resourcev2.ErrorCode(err) != "INVALID_REQUEST" {
 		t.Fatalf("unqualified schema demand admitted: %v", err)
 	}

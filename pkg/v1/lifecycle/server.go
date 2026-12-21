@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/activity"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/diagnostics"
 	"github.com/omniviewdev/plugin-sdk/pkg/profiling"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry"
@@ -65,7 +66,7 @@ func (s *Server) GetInfo(_ context.Context, _ *emptypb.Empty) (*lifecyclepb.GetI
 		PluginId:               s.PluginID,
 		Version:                s.Version,
 		SdkProtocolVersion:     s.SDKProtocolVersion,
-		HostConnectionsVersion: hostconnections.Version,
+		HostConnectionsVersion: contract.HostConnectionsWire,
 	}, nil
 }
 
@@ -205,7 +206,7 @@ func (s *Server) BindHostServices(_ context.Context, req *lifecyclepb.BindHostSe
 	if req.GetTelemetryBrokerId() != 0 {
 		return s.bindRefs(req)
 	}
-	if req.GetVersion() != hostconnections.Version || req.GetHostConnectionsBrokerId() == 0 {
+	if req.GetVersion() != contract.HostConnectionsWire || req.GetHostConnectionsBrokerId() == 0 {
 		return nil, status.Error(codes.FailedPrecondition, "Unsupported host connections binding.")
 	}
 	if s.bound {
@@ -223,5 +224,5 @@ func (s *Server) BindHostServices(_ context.Context, req *lifecyclepb.BindHostSe
 		return nil, status.Error(codes.FailedPrecondition, "Host connections service is already bound.")
 	}
 	s.bound = true
-	return &lifecyclepb.BindHostServicesResponse{Version: hostconnections.Version}, nil
+	return &lifecyclepb.BindHostServicesResponse{Version: contract.HostConnectionsWire}, nil
 }

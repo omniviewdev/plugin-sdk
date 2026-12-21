@@ -9,17 +9,9 @@ import (
 	"strings"
 
 	"github.com/omniviewdev/plugin-sdk/internal/rpcmeta"
-	"github.com/omniviewdev/plugin-sdk/pkg/activity"
-	credentialprotocol "github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
-	"github.com/omniviewdev/plugin-sdk/pkg/v1/exec"
-	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostconnections"
-	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostgraph"
-	"github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
-	"github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
-	"github.com/omniviewdev/plugin-sdk/pkg/v1/networker"
 )
 
 const (
@@ -37,6 +29,8 @@ var ErrStale = errors.New("the wire table in the guide differs from the Go const
 
 // WireRow is one version the SDK puts on a wire or in a handshake.
 type WireRow struct {
+	// Surface is the id of the surface in pkg/contract, or empty for a row that is not a surface.
+	Surface string
 	// Contract names what the version is for.
 	Contract string
 	// Value is the version as the Go constant holds it.
@@ -45,36 +39,69 @@ type WireRow struct {
 	Symbol string
 }
 
-// WireRows reads every value from the Go constant that holds it.
-func WireRows() []WireRow {
-	handshake := sdk.HandshakeConfig("plugin-id")
-	frame := signals.CurrentVersion()
-	return []WireRow{
-		row("Resource RPC", number(resourcev2.WireVersion), "resourcev2.WireVersion", "pkg/resource/v2"),
-		row("Host callback broker", number(hostconnections.Version), "hostconnections.Version", "pkg/v1/hostconnections"),
-		row("Resource-aware exec sessions", number(exec.ResourceSessionWireVersion),
-			"exec.ResourceSessionWireVersion", "pkg/v1/exec"),
-		row("Resource-aware log sessions", number(logs.ResourceSessionWireVersion),
-			"logs.ResourceSessionWireVersion", "pkg/v1/logs"),
-		row("Resource-aware metrics", number(metric.ResourceWireVersion), "metric.ResourceWireVersion", "pkg/v1/metric"),
-		row("Resource-aware port forwards", number(networker.ResourceWireVersion),
-			"networker.ResourceWireVersion", "pkg/v1/networker"),
-		row("Finite-resource metrics", number(metric.FiniteWireVersion), "metric.FiniteWireVersion", "pkg/v1/metric"),
-		row("Credential transport", number(credentialprotocol.Version), "protocol.Version", "pkg/credential/protocol"),
-		row("Activity reporting", number(activity.Version), "activity.Version", "pkg/activity"),
-		row("Host graph reads", number(hostgraph.Version), "hostgraph.Version", "pkg/v1/hostgraph"),
-		row("Signal frame (`"+signals.ContractName+"`, type version major.minor)",
-			strconv.Itoa(frame.Major)+"."+strconv.Itoa(frame.Minor), "signals.CurrentVersion", "pkg/signals"),
-		row("gRPC metadata header `"+rpcmeta.ProtocolVersionKey+"`", rpcmeta.ProtocolVersion,
-			"rpcmeta.ProtocolVersion", "internal/rpcmeta"),
-		row("go-plugin process protocol", number(sdk.CurrentProtocolVersion), "sdk.CurrentProtocolVersion", "pkg/sdk"),
-		row("go-plugin handshake cookie key (its value is the plugin ID)", handshake.MagicCookieKey,
-			"sdk.HandshakeConfig", "pkg/sdk"),
+// description is what the guide says about one surface of the table, by the constant that holds its major.
+type description struct {
+	contract string
+	value    string
+	// mirror names, as Markdown, a constant elsewhere that holds the same value, because its file is not edited with
+	// the table; a test holds the two equal.
+	mirror string
+}
+
+// descriptions writes a sentence and a value for each constant of the contract table. A surface of the table with no
+// entry here is a row the guide cannot render, and a test fails on it.
+func descriptions() map[string]description {
+	signalFrame := signals.CurrentVersion()
+	return map[string]description{
+		"HandshakeProtocol": {contract: "go-plugin process protocol", value: number(contract.HandshakeProtocol),
+			mirror: "`sdk.CurrentProtocolVersion` (`pkg/sdk`)"},
+		"RPCMetaProtocol": {contract: "gRPC metadata header `" + rpcmeta.ProtocolVersionKey + "`",
+			value: contract.RPCMetaProtocol},
+		"PluginInfoMajor": {contract: "Plugin identification (`GetInfo`)", value: number(contract.PluginInfoMajor)},
+		"ResourceWire":    {contract: "Resource RPC", value: number(contract.ResourceWire)},
+		"HostConnectionsWire":  {contract: "Host callback broker", value: number(contract.HostConnectionsWire)},
+		"ExecSessionWire":      {contract: "Resource-aware exec sessions", value: number(contract.ExecSessionWire)},
+		"LogsSessionWire":      {contract: "Resource-aware log sessions", value: number(contract.LogsSessionWire)},
+		"MetricSessionWire":    {contract: "Resource-aware metrics", value: number(contract.MetricSessionWire)},
+		"NetworkerSessionWire": {contract: "Resource-aware port forwards", value: number(contract.NetworkerSessionWire)},
+		"MetricFiniteWire":     {contract: "Finite-resource metrics", value: number(contract.MetricFiniteWire)},
+		"CredentialWire":       {contract: "Credential transport", value: number(contract.CredentialWire)},
+		"ActivityWire":         {contract: "Activity reporting", value: number(contract.ActivityWire)},
+		"DiagnosticsSchema": {contract: "Plugin diagnostics payload schema", value: number(contract.DiagnosticsSchema),
+			mirror: "`diagnostics.SchemaVersion` (`pkg/diagnostics`)"},
+		"CatalogAdmissionFrame": {contract: "Catalog admission frame", value: number(contract.CatalogAdmissionFrame)},
+		"HostGraphWire":         {contract: "Host graph reads", value: number(contract.HostGraphWire)},
+		"SignalsFrameMajor": {contract: "Signal frame (`" + signals.ContractName + "`, type version major.minor)",
+			value: strconv.Itoa(signalFrame.Major) + "." + strconv.Itoa(signalFrame.Minor)},
+		"LinkMajor":         {contract: "Link kinds and declarations", value: number(contract.LinkMajor)},
+		"ThemeMajor":        {contract: "Theme family contract", value: number(contract.ThemeMajor)},
+		"CapabilitiesMajor": {contract: "Manifest capability names", value: number(contract.CapabilitiesMajor)},
+		"ManifestMajor":     {contract: "`plugin.yaml`", value: number(contract.ManifestMajor)},
+		"LogsV1Major":       {contract: "Log service, capability `log`", value: number(contract.LogsV1Major)},
+		"LogsV2Major":       {contract: "Log service, capability `log.v2`", value: number(contract.LogsV2Major)},
+		"SettingsMajor":     {contract: "Settings service", value: number(contract.SettingsMajor)},
 	}
 }
 
-func row(contract, value, symbol, path string) WireRow {
-	return WireRow{Contract: contract, Value: value, Symbol: "`" + symbol + "` (`" + path + "`)"}
+// WireRows renders one row for each surface of the contract table, in its order, with every value read from the
+// constant that holds it, and then the cookie key of the handshake.
+func WireRows() []WireRow {
+	known := descriptions()
+	surfaces := contract.Surfaces()
+	rows := make([]WireRow, 0, len(surfaces)+1)
+	for _, surface := range surfaces {
+		about := known[surface.Native]
+		symbol := "`contract." + surface.Native + "` (`pkg/contract`)"
+		if about.mirror != "" {
+			symbol += ", mirrored by " + about.mirror
+		}
+		rows = append(rows, WireRow{Surface: surface.ID, Contract: about.contract, Value: about.value, Symbol: symbol})
+	}
+	handshake := sdk.HandshakeConfig("plugin-id")
+	return append(rows, WireRow{
+		Contract: "go-plugin handshake cookie key (its value is the plugin ID)", Value: handshake.MagicCookieKey,
+		Symbol: "`sdk.HandshakeConfig` (`pkg/sdk`)",
+	})
 }
 
 func number[T ~uint32 | ~int](value T) string {
@@ -84,9 +111,13 @@ func number[T ~uint32 | ~int](value T) string {
 // WireTable renders rows as a Markdown table that ends with a newline.
 func WireTable(rows []WireRow) string {
 	var table strings.Builder
-	table.WriteString("| Contract | Version | Go constant |\n| --- | --- | --- |\n")
+	table.WriteString("| Surface | Contract | Version | Go constant |\n| --- | --- | --- | --- |\n")
 	for _, r := range rows {
-		fmt.Fprintf(&table, "| %s | `%s` | %s |\n", r.Contract, r.Value, r.Symbol)
+		surface := "-"
+		if r.Surface != "" {
+			surface = "`" + r.Surface + "`"
+		}
+		fmt.Fprintf(&table, "| %s | %s | `%s` | %s |\n", surface, r.Contract, r.Value, r.Symbol)
 	}
 	return table.String()
 }

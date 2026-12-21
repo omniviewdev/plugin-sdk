@@ -12,6 +12,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -138,7 +139,7 @@ func TestCatalogConfirmation(t *testing.T) {
 	request, _ := resourcev2.ToProtoCatalogRequest(in)
 	var reply resourcepb.Response
 	err := conn.Invoke(ctx, resourcepb.ResourceProvider_Call_FullMethodName, &resourcepb.Request{
-		Version:   resourcev2.WireVersion,
+		Version:   contract.ResourceWire,
 		Operation: &resourcepb.Request_CatalogRequest{CatalogRequest: request},
 	}, &reply)
 	if err != nil || reply.GetCatalog() == nil {
@@ -201,7 +202,7 @@ func TestCatalogConfirmationRejectsUnmatchedResponse(t *testing.T) {
 			if err := grpc.SetHeader(ctx, metadata.Pairs(catalogSnapshotKey, "different")); err != nil {
 				return nil, err
 			}
-			return &resourcepb.Response{Version: resourcev2.WireVersion}, nil
+			return &resourcepb.Response{Version: contract.ResourceWire}, nil
 		}
 		return next(ctx, req)
 	}))

@@ -16,6 +16,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/descriptorpb"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -49,7 +50,7 @@ func environmentCatalog() resourcev2.Catalog {
 }
 
 func environmentCatalogRequest() *resourcepb.Request {
-	return &resourcepb.Request{Version: resourcev2.WireVersion, Operation: &resourcepb.Request_CatalogRequest{
+	return &resourcepb.Request{Version: contract.ResourceWire, Operation: &resourcepb.Request_CatalogRequest{
 		CatalogRequest: &resourcepb.CatalogRequest{Route: &resourcepb.AccessRoute{Connection: "route"}},
 	}}
 }
@@ -240,11 +241,13 @@ func (p *legacyCatalogPlugin) Call(ctx context.Context, r *resourcepb.Request) (
 	md, _ := metadata.FromIncomingContext(ctx)
 	p.announced <- md.Get(featureExtensionsMetadata)
 	if r.GetFeatures() != nil {
-		return &resourcepb.Response{Version: resourcev2.WireVersion, Result: &resourcepb.Response_Features{
+		return &resourcepb.Response{Version: contract.ResourceWire, Result: &resourcepb.Response_Features{
 			Features: &resourcepb.FeatureSet{Traits: []string{"sourceSessions"}},
 		}}, nil
 	}
-	return &resourcepb.Response{Version: resourcev2.WireVersion, Result: &resourcepb.Response_Catalog{Catalog: p.catalog}}, nil
+	return &resourcepb.Response{
+		Version: contract.ResourceWire, Result: &resourcepb.Response_Catalog{Catalog: p.catalog},
+	}, nil
 }
 
 // A host that reads environment fingerprints announces it on every call, and a

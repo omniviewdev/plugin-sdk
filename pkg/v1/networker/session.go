@@ -12,14 +12,13 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 
 	networkerpb "github.com/omniviewdev/plugin-sdk/proto/v1/networker"
 )
 
 const (
-	// ResourceWireVersion is the resource-aware port-forward wire the host and plugin must share.
-	ResourceWireVersion  = 2
 	resourceDataField    = 6
 	sessionResourceField = 20
 	optionsResourceField = 10
@@ -444,7 +443,7 @@ func (c *PortForwardResourceConnection) ToProto() (*networkerpb.PortForwardResou
 		PluginId:            c.PluginID,
 		ResourceId:          c.ResourceID,
 		ResourceKey:         c.ResourceKey,
-		ResourceWireVersion: ResourceWireVersion,
+		ResourceWireVersion: contract.NetworkerSessionWire,
 	}
 	var err error
 	if c.Reference != nil {
@@ -493,7 +492,7 @@ func PortForwardResourceConnectionFromProto(
 	if err := validateFrame(o); err != nil {
 		return PortForwardResourceConnection{}, err
 	}
-	if o.GetResourceWireVersion() != ResourceWireVersion {
+	if o.GetResourceWireVersion() != contract.NetworkerSessionWire {
 		return PortForwardResourceConnection{}, resourcev2.NewError(
 			"UNSUPPORTED",
 			"Resource wire version 2 is required.",

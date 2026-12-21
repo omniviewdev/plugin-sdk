@@ -25,6 +25,7 @@ import (
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"github.com/omniviewdev/plugin-sdk/internal/rpcmeta"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/resource/v2/internal/relatedwire"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -130,7 +131,7 @@ func TestInstalledOwnerReadRPC(t *testing.T) {
 	}
 	md := metadata.Pairs("omniview-extension-owner-bin", "installed", "omniview-extension-connection-bin", "explicit", "omniview-request-id-bin", "request",
 		"omniview-requester-id-bin", testWindow, "omniview-resource-catalog-revision-bin", catalog.Revision)
-	md.Set(rpcmeta.ProtocolVersionKey, rpcmeta.ProtocolVersion)
+	md.Set(rpcmeta.ProtocolVersionKey, contract.RPCMetaProtocol)
 	ctx := metadata.NewOutgoingContext(t.Context(), md)
 	const root = `{"address":{"provider":"test","authority":"authority","type":"opaque/type","scope":[],"id":"opaque/id"},"incarnation":"native-uid"}`
 	const request = `{"operation":"installed/links@1","route":{"connection":"explicit"},"root":` + root
@@ -171,7 +172,7 @@ func TestInstalledOwnerReadRPC(t *testing.T) {
 			}
 		}
 	}
-	for _, versions := range [][]string{{"1"}, {rpcmeta.ProtocolVersion, rpcmeta.ProtocolVersion}} {
+	for _, versions := range [][]string{{"1"}, {contract.RPCMetaProtocol, contract.RPCMetaProtocol}} {
 		bad := md.Copy()
 		bad.Set(rpcmeta.ProtocolVersionKey, versions...)
 		if _, err := invoke(metadata.NewOutgoingContext(t.Context(), bad), readRelatedMethod, read); status.Code(err) != codes.PermissionDenied || calls.Load() != 1 {

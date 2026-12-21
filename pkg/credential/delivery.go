@@ -13,7 +13,7 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
 )
@@ -286,7 +286,7 @@ func metadataVersionOK(r interface {
 	proto.Message
 	GetVersion() uint32
 }) bool {
-	if r.GetVersion() != protocol.Version {
+	if r.GetVersion() != contract.CredentialWire {
 		return false
 	}
 	// Marshal appends unknown bytes after the typed fields. Do not allow

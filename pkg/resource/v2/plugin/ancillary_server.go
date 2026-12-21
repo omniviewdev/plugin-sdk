@@ -5,6 +5,7 @@ import (
 
 	"google.golang.org/grpc"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -109,7 +110,7 @@ func (s *ancillaryServer) call(
 	ctx context.Context,
 	r *resourcepb.AncillaryRequest,
 ) (*resourcepb.AncillaryResponse, error) {
-	if r.Version != resourcev2.WireVersion {
+	if r.GetVersion() != contract.ResourceWire {
 		return nil, unsupported("unsupported ancillary wire version")
 	}
 	route := resourcev2.AccessRoute{}

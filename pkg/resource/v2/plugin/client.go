@@ -7,6 +7,7 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/omniviewdev/plugin-sdk/internal/actionoutcome"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -38,7 +39,7 @@ func (c *Client) call(
 	if err != nil {
 		return nil, err
 	}
-	r.Version = resourcev2.WireVersion
+	r.Version = contract.ResourceWire
 	out := &resourcepb.Response{}
 	e := &envelope{message: out}
 	opts = append(opts, grpc.MaxCallRecvMsgSize(MaxWireBytes), grpc.MaxCallSendMsgSize(MaxWireBytes))
@@ -46,7 +47,7 @@ func (c *Client) call(
 		return nil, domainError(err)
 	}
 	err = e.err
-	if err == nil && out.Version != resourcev2.WireVersion {
+	if err == nil && out.GetVersion() != contract.ResourceWire {
 		err = unsupported("unsupported response wire version")
 	}
 	if err != nil {

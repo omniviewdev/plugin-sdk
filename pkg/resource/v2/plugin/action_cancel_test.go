@@ -17,6 +17,7 @@ import (
 
 	"github.com/omniviewdev/plugin-sdk/internal/actionoutcome"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -621,15 +622,15 @@ func TestCancelActionAdmitsOnlyAValidRequest(t *testing.T) {
 		data []byte
 		code string
 	}{
-		{"a valid request", frame(version(byte(resourcev2.WireVersion)), operation("ok")), ""},
+		{"a valid request", frame(version(byte(contract.ResourceWire)), operation("ok")), ""},
 		{"previous wire version", frame(version(4), operation("ok")), "UNSUPPORTED"},
 		{"no version", operation("ok"), "UNSUPPORTED"},
-		{"an empty ID", frame(version(byte(resourcev2.WireVersion))), "INVALID_REQUEST"},
-		{"an ID of the wrong alphabet", frame(version(byte(resourcev2.WireVersion)), operation("a b")), "INVALID_REQUEST"},
-		{"an ID twice", frame(version(byte(resourcev2.WireVersion)), operation("a"), operation("b")), "INVALID_REQUEST"},
+		{"an empty ID", frame(version(byte(contract.ResourceWire))), "INVALID_REQUEST"},
+		{"an ID of the wrong alphabet", frame(version(byte(contract.ResourceWire)), operation("a b")), "INVALID_REQUEST"},
+		{"an ID twice", frame(version(byte(contract.ResourceWire)), operation("a"), operation("b")), "INVALID_REQUEST"},
 		{
 			"a field no one declared",
-			frame(version(byte(resourcev2.WireVersion)), operation("ok"), bytesField(protowire.Number(9), []byte("x"))),
+			frame(version(byte(contract.ResourceWire)), operation("ok"), bytesField(protowire.Number(9), []byte("x"))),
 			"UNSUPPORTED",
 		},
 	} {

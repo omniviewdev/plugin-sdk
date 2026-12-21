@@ -11,7 +11,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
 )
@@ -74,7 +74,7 @@ func TestObserveAndRevokeRequireObservationTime(t *testing.T) {
 	author.Issuers[0].Observe, author.Issuers[0].Revoke = observe, observe
 	frame := func(id string) proto.Message {
 		tc := cases[id]
-		return &pb.Observation{Version: protocol.Version, Outcome: string(tc.outcome), ObservedAt: tc.stamp.at}
+		return &pb.Observation{Version: contract.CredentialWire, Outcome: string(tc.outcome), ObservedAt: tc.stamp.at}
 	}
 	check := func(t *testing.T, client *PluginClient, bad codes.Code, author bool) {
 		t.Run("Observe", func(t *testing.T) { checkObservationReplies(t, client.Observe, cases, bad, author) })

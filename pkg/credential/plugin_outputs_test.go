@@ -14,7 +14,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
-	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
 )
@@ -182,7 +182,7 @@ func checkLeasePeers(
 		if reply := resultFrame(result(id)); reply != nil {
 			return reply
 		}
-		return &pb.IssueResult{Version: protocol.Version} // Missing only the required outcome.
+		return &pb.IssueResult{Version: contract.CredentialWire} // Missing only the required outcome.
 	}
 	checkOutputPeers(t, clock, author, peer, frame, check)
 }

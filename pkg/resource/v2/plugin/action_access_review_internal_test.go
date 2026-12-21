@@ -10,6 +10,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -74,7 +75,7 @@ func TestActionAccessRefusesFieldsBesideItsBody(t *testing.T) {
 		"a connection body": func(r *resourcepb.AncillaryRequest) { r.ConnectionJson = []byte(`{}`) },
 	} {
 		request := &resourcepb.AncillaryRequest{
-			Version: resourcev2.WireVersion, Operation: ancillaryActionAccess, Route: route, AccessJson: body,
+			Version: contract.ResourceWire, Operation: ancillaryActionAccess, Route: route, AccessJson: body,
 		}
 		mutate(request)
 		callCtx, outErr := outgoingSession(announceFeatureExtensions(ctx))
@@ -136,7 +137,7 @@ func TestActionAccessAfterTheContextEndedIsNotAnAnswer(t *testing.T) {
 			}
 			s := &ancillaryServer{owner: &server{impl: p}}
 			out, err := s.actionAccessCall(ctx, &resourcepb.AncillaryRequest{
-				Version: resourcev2.WireVersion, Operation: ancillaryActionAccess, Route: route, AccessJson: body,
+				Version: contract.ResourceWire, Operation: ancillaryActionAccess, Route: route, AccessJson: body,
 			}, testGet().Route)
 			if out != nil || !errors.Is(err, context.Canceled) {
 				t.Fatalf("answered %v, %v after the context ended", out, err)

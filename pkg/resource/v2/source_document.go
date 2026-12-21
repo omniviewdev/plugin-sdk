@@ -2,9 +2,11 @@ package resourcev2
 
 import (
 	"encoding/json"
+
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/resource/v2/internal/wirecost"
 
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
@@ -262,7 +264,7 @@ func SourcePageWireCost(page SourcePage) (payloadBytes, nodes, fields int, err e
 	if err != nil {
 		return 0, 0, 0, err
 	}
-	response := &resourcepb.Response{Version: WireVersion, Result: &resourcepb.Response_Page{Page: p}}
+	response := &resourcepb.Response{Version: contract.ResourceWire, Result: &resourcepb.Response_Page{Page: p}}
 	nodes, fields = wirecost.Count(response.ProtoReflect())
 	return proto.Size(p), nodes, fields, nil
 }
@@ -282,6 +284,6 @@ func SourceRecordWireCost(record Record) (payloadBytes, nodes, fields int, err e
 // SourcePageResponseWireSize reports the complete Response size from the sum
 // of page payload bytes, including the page envelope and record contributions.
 func SourcePageResponseWireSize(payloadBytes int) int {
-	return protowire.SizeTag(1) + protowire.SizeVarint(uint64(WireVersion)) +
+	return protowire.SizeTag(1) + protowire.SizeVarint(uint64(contract.ResourceWire)) +
 		protowire.SizeTag(4) + protowire.SizeBytes(payloadBytes)
 }

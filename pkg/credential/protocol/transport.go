@@ -6,10 +6,8 @@ import (
 	"slices"
 
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 )
-
-// Version is the exact credential transport cohort, independent of type versions.
-const Version uint32 = cw.Version
 
 // Feature is a credential transport trait, not a grant to use an operation.
 // A valid name has the form credential.<name>.vN: name starts with a lowercase
@@ -85,7 +83,7 @@ func knownFeatures() [featureCount]Feature {
 type NegotiationError uint8
 
 const (
-	// ErrUnsupportedVersion means at least one peer did not offer this SDK's Version.
+	// ErrUnsupportedVersion means at least one peer did not offer this SDK's contract.CredentialWire.
 	ErrUnsupportedVersion NegotiationError = iota + 1
 	// ErrInvalidFeatures means a feature list exceeded the wire limit or a name was malformed.
 	ErrInvalidFeatures
@@ -108,14 +106,14 @@ func (r NegotiationError) Error() string {
 }
 
 // Negotiate returns the mutually advertised known features in lexical order.
-// Both versions must equal Version. FeatureMaterial is always required; every
+// Both versions must equal contract.CredentialWire. FeatureMaterial is always required; every
 // other required feature must also be known and advertised by both peers.
 // Unknown, well-formed optional names add nothing. Lists have set semantics:
 // repetitions add no support, but count toward the input limit. Negotiation
 // neither replaces byte-level admission nor authorizes a bind or material use.
 // A refusal returns a nil set and a NegotiationError, never a partial result.
 func Negotiate(localVersion, remoteVersion uint32, local, remote, required []Feature) ([]Feature, error) {
-	if localVersion != Version || remoteVersion != Version {
+	if localVersion != contract.CredentialWire || remoteVersion != contract.CredentialWire {
 		return nil, ErrUnsupportedVersion
 	}
 	names := knownFeatures()

@@ -16,7 +16,7 @@ import (
 	"google.golang.org/grpc/tap"
 
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
-	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
 )
@@ -130,7 +130,7 @@ func TestIssuerAdmitsInputsAndProtectedAnswerBeforeUse(t *testing.T) {
 
 			// Bypass host admission: the receiving plugin must independently
 			// refuse the actual bytes before calling either native handler.
-			issue := &pb.IssueRequest{Version: protocol.Version, IssuerId: tc.id, CandidateKey: r.CandidateKey,
+			issue := &pb.IssueRequest{Version: contract.CredentialWire, IssuerId: tc.id, CandidateKey: r.CandidateKey,
 				OperationId: tc.operation, Inputs: sourceFrames(tc.refs), Silent: tc.silent,
 				PendingHandle: tc.handle, ProtectedPromptAnswer: tc.answer}
 			renew := toOperation(op)
@@ -184,7 +184,7 @@ func TestRootSilentIssuerKeepsOriginalModeWithoutCallbackClient(t *testing.T) {
 		return nil, err
 	}
 	s := uncheckedPeer(t, clock, opts)
-	_, err := s.Issue(t.Context(), &pb.IssueRequest{Version: protocol.Version, IssuerId: fixtureIssuer,
+	_, err := s.Issue(t.Context(), &pb.IssueRequest{Version: contract.CredentialWire, IssuerId: fixtureIssuer,
 		CandidateKey: "candidate", OperationId: "root", Silent: true})
 	require.ErrorIs(t, err, ErrInteractionRequired)
 	_, err = s.Renew(t.Context(), toOperation(testOperation()))
@@ -367,7 +367,7 @@ func checkIssuerRegistration(t *testing.T, method, event string) {
 		inputs := []*pb.Source{{Slot: "parent", SourceRef: ref}}
 		var callErr error
 		if method == "Issue" {
-			_, callErr = f.wire.Issue(ctx, &pb.IssueRequest{Version: protocol.Version, IssuerId: fixtureIssuer,
+			_, callErr = f.wire.Issue(ctx, &pb.IssueRequest{Version: contract.CredentialWire, IssuerId: fixtureIssuer,
 				CandidateKey: "candidate", OperationId: "attempt", Inputs: inputs})
 		} else {
 			op := toOperation(testOperation())

@@ -10,6 +10,7 @@ import (
 	"google.golang.org/grpc"
 
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -440,7 +441,7 @@ func TestARoutelessMessageIsRefusedUnlessItTargetsThePlugin(t *testing.T) {
 		}
 		stream, err := f.client.openStream(
 			ctx, 1, resourcepb.ResourceAncillary_StreamAction_FullMethodName,
-			&resourcepb.ActionStreamRequest{Version: resourcev2.WireVersion, Action: wire},
+			&resourcepb.ActionStreamRequest{Version: contract.ResourceWire, Action: wire},
 		)
 		if err != nil {
 			t.Fatal(err)

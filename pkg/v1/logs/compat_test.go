@@ -25,6 +25,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	logspb "github.com/omniviewdev/plugin-sdk/proto/v1/logs"
@@ -386,7 +387,7 @@ func (echoingOldPlugin) CreateResourceSession(
 	_ context.Context, in *logspb.CreateLogSessionRequest,
 ) (*logspb.ResourceLogSessionResponse, error) {
 	return &logspb.ResourceLogSessionResponse{
-		ResourceWireVersion: ResourceSessionWireVersion,
+		ResourceWireVersion: contract.LogsSessionWire,
 		Session: &logspb.LogSession{
 			Id: in.GetSessionId(), ResourceKey: in.GetResourceKey(), ResourceId: in.GetResourceId(),
 			Options: in.GetOptions(), CreatedAt: timestamppb.Now(),

@@ -9,6 +9,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
@@ -88,7 +89,7 @@ func TestHostRefusesSignInBeyondTheAgreement(t *testing.T) {
 // another is refused before the host service sees it, whatever the plugin's SDK let through.
 func TestHostReadsTheCompleteAddressOnlyOnTheVerificationOrigin(t *testing.T) {
 	frame := func(complete string) *pb.PromptRequest {
-		return &pb.PromptRequest{Version: protocol.Version, OperationId: "attempt", Kind: &pb.PromptRequest_DeviceCode{
+		return &pb.PromptRequest{Version: contract.CredentialWire, OperationId: "attempt", Kind: &pb.PromptRequest_DeviceCode{
 			DeviceCode: &pb.DeviceCode{VerificationUri: "https://device.example.test/", UserCode: "ABCD-EFGH",
 				VerificationUriComplete: complete}}}
 	}
@@ -127,7 +128,8 @@ func TestRegistrationRefusesASignInIssuerAHostCannotCall(t *testing.T) {
 			declared := &pb.Issuer{Id: "login", Produces: TypeBearer, RevocationClass: string(TTLBound),
 				InteractionKinds: []string{string(KindDeviceCode)}, SignsIn: true}
 			tc.wire(declared)
-			_, err = managerFromInventory(fixtureOwner, &pb.Inventory{Version: protocol.Version, Issuers: []*pb.Issuer{declared}})
+			_, err = managerFromInventory(fixtureOwner,
+				&pb.Inventory{Version: contract.CredentialWire, Issuers: []*pb.Issuer{declared}})
 			require.Error(t, err, "a host refuses it as well")
 		})
 	}
@@ -135,6 +137,7 @@ func TestRegistrationRefusesASignInIssuerAHostCannotCall(t *testing.T) {
 	require.NoError(t, err)
 	control := &pb.Issuer{Id: "login", Produces: TypeBearer, RevocationClass: string(TTLBound),
 		InteractionKinds: []string{string(KindDeviceCode)}, SignsIn: true}
-	_, err = managerFromInventory(fixtureOwner, &pb.Inventory{Version: protocol.Version, Issuers: []*pb.Issuer{control}})
+	_, err = managerFromInventory(fixtureOwner,
+		&pb.Inventory{Version: contract.CredentialWire, Issuers: []*pb.Issuer{control}})
 	require.NoError(t, err)
 }

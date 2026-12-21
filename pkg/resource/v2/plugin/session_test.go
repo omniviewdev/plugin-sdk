@@ -11,6 +11,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -163,7 +164,12 @@ func TestRawDiagnosticMetadataRejectsDuplicatesAndMalformedValues(t *testing.T) 
 		err := conn.Invoke(
 			ctx,
 			resourcepb.ResourceProvider_Call_FullMethodName,
-			&resourcepb.Request{Version: resourcev2.WireVersion, Operation: &resourcepb.Request_CatalogRequest{CatalogRequest: &resourcepb.CatalogRequest{Route: &resourcepb.AccessRoute{Connection: "explicit"}}}},
+			&resourcepb.Request{
+				Version: contract.ResourceWire,
+				Operation: &resourcepb.Request_CatalogRequest{
+					CatalogRequest: &resourcepb.CatalogRequest{Route: &resourcepb.AccessRoute{Connection: "explicit"}},
+				},
+			},
 			&out,
 		)
 		if resourcev2.ErrorCode(domainError(err)) != "INVALID_REQUEST" {

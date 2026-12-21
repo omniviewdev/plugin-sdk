@@ -18,6 +18,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	rp "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
@@ -36,7 +37,7 @@ type sourceCursor struct {
 }
 
 func (c *sourceCursor) request() *pb.SourceRequest {
-	return &pb.SourceRequest{Version: protocol.Version, SourceRef: c.ref}
+	return &pb.SourceRequest{Version: contract.CredentialWire, SourceRef: c.ref}
 }
 
 type sourceProgress struct {
@@ -193,7 +194,7 @@ func (h *hostClient) invoke(
 	if err := h.conn.Invoke(ctx, method, in, envelope, h.options(grpc.Trailer(&trailer))...); err != nil {
 		return credentialCallError(err, trailer, slots)
 	}
-	if envelope.AdmissionError() != nil || out.GetVersion() != protocol.Version {
+	if envelope.AdmissionError() != nil || out.GetVersion() != contract.CredentialWire {
 		return classError(codes.DataLoss)
 	}
 	return ProviderError(ctx.Err())
@@ -423,7 +424,7 @@ func (m *Manager) sourceLeaseError(slot *pb.Slot, lease Lease, now time.Time) er
 func (h *hostClient) reportRejection(
 	ctx context.Context, c *sourceCursor, handle []byte, revision uint64, reason RejectionReason, d callbackHandoff,
 ) error {
-	in := &pb.Rejection{Version: protocol.Version, SourceRef: c.ref, LeaseHandle: handle,
+	in := &pb.Rejection{Version: contract.CredentialWire, SourceRef: c.ref, LeaseHandle: handle,
 		Revision: revision, Reason: string(reason)}
 	err := h.unary(ctx, pb.CredentialHost_Invalidate_FullMethodName, in, &pb.Version{}, []*pb.Slot{c.slot}, d, nil)
 	return d.check(err)
@@ -577,7 +578,7 @@ func (w *hostWatch) Recv() (Replacement, error) {
 		if err := w.ctx.Err(); err != nil {
 			return Replacement{}, w.finish(ProviderError(err))
 		}
-		if envelope.AdmissionError() != nil || item.GetVersion() != protocol.Version {
+		if envelope.AdmissionError() != nil || item.GetVersion() != contract.CredentialWire {
 			return Replacement{}, w.finish(classError(codes.DataLoss))
 		}
 		next := Replacement{Revision: item.GetRevision(), Status: ReplacementStatus(item.GetStatus())}

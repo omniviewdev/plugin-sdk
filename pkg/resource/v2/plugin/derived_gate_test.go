@@ -8,6 +8,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -29,7 +30,7 @@ func derivedCatalog() resourcev2.Catalog {
 // announces it.
 func TestDerivedFactsReachOnlyAnnouncingHosts(t *testing.T) {
 	provider := &mixedAuthorityProvider{catalog: derivedCatalog()}
-	request := &resourcepb.Request{Version: resourcev2.WireVersion, Operation: &resourcepb.Request_CatalogRequest{
+	request := &resourcepb.Request{Version: contract.ResourceWire, Operation: &resourcepb.Request_CatalogRequest{
 		CatalogRequest: &resourcepb.CatalogRequest{Route: &resourcepb.AccessRoute{Connection: "route"}},
 	}}
 	s := &server{impl: provider}

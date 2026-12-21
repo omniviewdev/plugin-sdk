@@ -10,14 +10,12 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	metricpb "github.com/omniviewdev/plugin-sdk/proto/v1/metric"
 )
-
-// ResourceWireVersion identifies the lossless resource-aware metric protocol.
-const ResourceWireVersion uint32 = 2
 
 const (
 	queryResourceDataField  protowire.Number = 11
@@ -240,7 +238,7 @@ func queryToProto(r QueryRequest, resource bool) (*metricpb.QueryMetricsRequest,
 		Params:            r.Params,
 	}
 	if resource {
-		p.ResourceWireVersion = ResourceWireVersion
+		p.ResourceWireVersion = contract.MetricSessionWire
 	}
 	if !r.StartTime.IsZero() {
 		p.StartTime = timestamppb.New(r.StartTime)
@@ -343,7 +341,7 @@ func queryFromProto(p *metricpb.QueryMetricsRequest, resource bool) (QueryReques
 }
 
 func validateQueryWire(p *metricpb.QueryMetricsRequest, resource bool) error {
-	if resource && p.ResourceWireVersion != ResourceWireVersion {
+	if resource && p.GetResourceWireVersion() != contract.MetricSessionWire {
 		return metricError("UNSUPPORTED", "Unsupported metric resource wire version.")
 	}
 	if !resource && (p.ResourceWireVersion != 0 || p.ResourceData != nil || p.Reference != nil || p.Route != nil) {
@@ -378,7 +376,7 @@ func streamToProto(r StreamInput, resource bool) (*metricpb.MetricStreamInput, e
 	p.Params = r.Params
 	p.CatalogRevision = r.CatalogRevision
 	if resource {
-		p.ResourceWireVersion = ResourceWireVersion
+		p.ResourceWireVersion = contract.MetricSessionWire
 	}
 	var err error
 	if r.Reference != nil {

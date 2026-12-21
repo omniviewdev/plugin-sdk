@@ -17,6 +17,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/internal/traceprop"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
@@ -39,7 +40,7 @@ func watchConnectionsHandler(srv any, stream grpc.ServerStream) error {
 	if e.err != nil {
 		return rpcError(e.err)
 	}
-	if r.Version != resourcev2.WireVersion {
+	if r.GetVersion() != contract.ResourceWire {
 		return rpcError(unsupported("unsupported stream wire version"))
 	}
 	if r.Operation != "watchConnections" {
@@ -64,7 +65,7 @@ func watchConnectionsHandler(srv any, stream grpc.ServerStream) error {
 			return sendErr
 		}
 		return sendResource(stream, &resourcepb.ConnectionStreamEvent{
-			Version:         resourcev2.WireVersion,
+			Version:         contract.ResourceWire,
 			ConnectionsJson: out.GetJson(),
 		})
 	}
@@ -95,7 +96,7 @@ func streamActionHandler(srv any, stream grpc.ServerStream) (result error) {
 	if e.err != nil {
 		return rpcError(e.err)
 	}
-	if r.Version != resourcev2.WireVersion {
+	if r.GetVersion() != contract.ResourceWire {
 		return rpcError(unsupported("unsupported stream wire version"))
 	}
 	// A dry run is a finite request: a stream that carried one would run the action.
@@ -330,7 +331,7 @@ func (c *Client) WatchConnections(ctx context.Context, out chan<- []types.Connec
 		ctx,
 		0,
 		resourcepb.ResourceAncillary_WatchConnections_FullMethodName,
-		&resourcepb.AncillaryRequest{Version: resourcev2.WireVersion, Operation: "watchConnections"},
+		&resourcepb.AncillaryRequest{Version: contract.ResourceWire, Operation: "watchConnections"},
 	)
 	if err != nil {
 		return err
@@ -347,7 +348,7 @@ func (c *Client) WatchConnections(ctx context.Context, out chan<- []types.Connec
 		if e.err != nil {
 			return e.err
 		}
-		if p.Version != resourcev2.WireVersion {
+		if p.GetVersion() != contract.ResourceWire {
 			return unsupported("unsupported stream response version")
 		}
 		var v []types.Connection
@@ -409,7 +410,7 @@ func (c *Client) streamAction(
 		ctx,
 		1,
 		resourcepb.ResourceAncillary_StreamAction_FullMethodName,
-		&resourcepb.ActionStreamRequest{Version: resourcev2.WireVersion, Action: p},
+		&resourcepb.ActionStreamRequest{Version: contract.ResourceWire, Action: p},
 	)
 	if err != nil {
 		return err
@@ -522,13 +523,13 @@ func (s *ancillaryServer) sendActionEvent(
 			return affectedFrameError(err)
 		}
 		return sendResource(stream, &resourcepb.ActionStreamEvent{
-			Version: resourcev2.WireVersion, Type: string(v.Type), AffectedJson: payload,
+			Version: contract.ResourceWire, Type: string(v.Type), AffectedJson: payload,
 		})
 	}
 	if err := validators.validateData(v); err != nil {
 		return err
 	}
-	out := &resourcepb.ActionStreamEvent{Version: resourcev2.WireVersion, Type: string(v.Type)}
+	out := &resourcepb.ActionStreamEvent{Version: contract.ResourceWire, Type: string(v.Type)}
 	if v.Activity != nil {
 		if err := resourcev2.ValidateActivityPresentation(*v.Activity); err != nil {
 			return err
@@ -636,7 +637,7 @@ func decodeActionEvent(
 	p *resourcepb.ActionStreamEvent, ready *bool,
 ) (sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation], error) {
 	var zero sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]
-	if p.Version != resourcev2.WireVersion {
+	if p.GetVersion() != contract.ResourceWire {
 		return zero, unsupported("unsupported stream response version")
 	}
 	if p.Type == string(sdkaction.EventReady) {

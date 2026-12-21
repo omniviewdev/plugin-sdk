@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/descriptorpb"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -92,7 +93,7 @@ func TestAPluginThatPredatesMutationDryRunAdmitsAnOrdinaryUpdateAndRefusesADryRu
 			t.Fatal(err)
 		}
 		encoded, err := proto.Marshal(&resourcepb.Request{
-			Version: resourcev2.WireVersion, Operation: &resourcepb.Request_Mutate{Mutate: input},
+			Version: contract.ResourceWire, Operation: &resourcepb.Request_Mutate{Mutate: input},
 		})
 		if err != nil {
 			t.Fatal(err)

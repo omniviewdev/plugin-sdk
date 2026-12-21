@@ -18,6 +18,7 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
@@ -449,7 +450,7 @@ func rawFeatures(t *testing.T, conn grpc.ClientConnInterface, announced ...strin
 		ctx,
 		resourcepb.ResourceProvider_Call_FullMethodName,
 		&resourcepb.Request{
-			Version:   resourcev2.WireVersion,
+			Version:   contract.ResourceWire,
 			Operation: &resourcepb.Request_Features{Features: &resourcepb.FeatureRequest{}},
 		},
 		&out,
@@ -545,7 +546,7 @@ func (p *legacyScopePlugin) Call(ctx context.Context, _ *resourcepb.Request) (*r
 	md, _ := metadata.FromIncomingContext(ctx)
 	p.announced <- md.Get("omniview-resource-feature-extensions")
 	return &resourcepb.Response{
-		Version: resourcev2.WireVersion,
+		Version: contract.ResourceWire,
 		Result: &resourcepb.Response_Features{Features: &resourcepb.FeatureSet{
 			Traits: []string{"connectionBrowser", "scopeValues"},
 		}},
@@ -592,13 +593,13 @@ func (s *scopeEventServer) WatchScopeValues(
 }
 
 func TestScopeValuesWatchHostAdmitsOnlyConformingEvents(t *testing.T) {
-	unknownField := &resourcepb.ScopeValuesStreamEvent{Version: resourcev2.WireVersion}
+	unknownField := &resourcepb.ScopeValuesStreamEvent{Version: contract.ResourceWire}
 	unknownField.ProtoReflect().SetUnknown(protowire.AppendVarint(protowire.AppendTag(nil, 9, protowire.VarintType), 1))
 	for _, tc := range []struct {
 		name  string
 		event *resourcepb.ScopeValuesStreamEvent
 	}{
-		{"another wire version", &resourcepb.ScopeValuesStreamEvent{Version: resourcev2.WireVersion + 1}},
+		{"another wire version", &resourcepb.ScopeValuesStreamEvent{Version: contract.ResourceWire + 1}},
 		{"a field the contract does not have", unknownField},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

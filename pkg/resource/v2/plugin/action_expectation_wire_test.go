@@ -7,6 +7,7 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -47,7 +48,7 @@ func TestRawActionAffectedFrameAdmission(t *testing.T) {
 	descriptor := (&resourcepb.ActionStreamEvent{}).ProtoReflect().Descriptor()
 	event := func(typ string) []byte {
 		data := protowire.AppendTag(nil, 1, protowire.VarintType)
-		data = protowire.AppendVarint(data, uint64(resourcev2.WireVersion))
+		data = protowire.AppendVarint(data, uint64(contract.ResourceWire))
 		data = protowire.AppendTag(data, 2, protowire.BytesType)
 		return protowire.AppendString(data, typ)
 	}

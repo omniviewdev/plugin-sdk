@@ -7,6 +7,7 @@ import (
 
 	"google.golang.org/grpc"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -86,7 +87,7 @@ func TestCatalogDeniesDirectProviderDispatch(t *testing.T) {
 	err = c.Invoke(
 		acceptedWireContext(context.Background(), t, NewClient(c), testGet().Route),
 		resourcepb.ResourceProvider_Call_FullMethodName,
-		&resourcepb.Request{Version: resourcev2.WireVersion, Operation: &resourcepb.Request_Get{Get: input}},
+		&resourcepb.Request{Version: contract.ResourceWire, Operation: &resourcepb.Request_Get{Get: input}},
 		&out,
 	)
 	if resourcev2.ErrorCode(domainError(err)) != "UNSUPPORTED" {
@@ -120,7 +121,9 @@ type maliciousServer struct {
 
 func (s *maliciousServer) Call(ctx context.Context, in *resourcepb.Request) (*resourcepb.Response, error) {
 	if in.GetFeatures() != nil {
-		return &resourcepb.Response{Version: resourcev2.WireVersion, Result: &resourcepb.Response_Features{Features: &resourcepb.FeatureSet{}}}, nil
+		return &resourcepb.Response{
+			Version: contract.ResourceWire, Result: &resourcepb.Response_Features{Features: &resourcepb.FeatureSet{}},
+		}, nil
 	}
 	if in.GetCatalogRequest() != nil {
 		v, err := s.provider.Catalog(ctx, resourcev2.CatalogRequest{})
@@ -128,14 +131,14 @@ func (s *maliciousServer) Call(ctx context.Context, in *resourcepb.Request) (*re
 			return nil, err
 		}
 		p, err := resourcev2.ToProtoCatalog(v)
-		return &resourcepb.Response{Version: resourcev2.WireVersion, Result: &resourcepb.Response_Catalog{Catalog: p}}, err
+		return &resourcepb.Response{Version: contract.ResourceWire, Result: &resourcepb.Response_Catalog{Catalog: p}}, err
 	}
 	v, err := s.provider.Get(ctx, testGet())
 	if err != nil {
 		return nil, err
 	}
 	p, err := resourcev2.ToProtoRecord(v)
-	return &resourcepb.Response{Version: resourcev2.WireVersion, Result: &resourcepb.Response_Record{Record: p}}, err
+	return &resourcepb.Response{Version: contract.ResourceWire, Result: &resourcepb.Response_Record{Record: p}}, err
 }
 
 func TestClientRejectsEscapedResponse(t *testing.T) {

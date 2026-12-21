@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -216,7 +217,7 @@ func (s *sourceClientStream) Recv() (resourcev2.SourceFrame, error) {
 		sourceFrameInvalid(s.ctx, "envelope_error")
 		return zero, resourcev2.NewError("PROVIDER_ERROR", "invalid source frame")
 	}
-	if p.GetVersion() != resourcev2.WireVersion {
+	if p.GetVersion() != contract.ResourceWire {
 		s.Close()
 		sourceFrameInvalid(s.ctx, "wire_version")
 		return zero, resourcev2.NewError("PROVIDER_ERROR", "invalid source wire version")

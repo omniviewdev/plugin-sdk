@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 )
 
@@ -67,7 +68,7 @@ func TestNegotiateWithAPeerThatPredatesTheExtensions(t *testing.T) {
 		{"old host, current plugin", roles(), current},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := protocol.Negotiate(protocol.Version, protocol.Version, tc.local, tc.remote, nil)
+			got, err := protocol.Negotiate(contract.CredentialWire, contract.CredentialWire, tc.local, tc.remote, nil)
 			want := slices.Clone(roles())
 			slices.Sort(want)
 			requireAgreement(t, got, err, want)

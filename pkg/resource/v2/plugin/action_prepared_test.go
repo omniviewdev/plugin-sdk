@@ -14,6 +14,7 @@ import (
 
 	"github.com/omniviewdev/plugin-sdk/internal/actionoutcome"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -505,7 +506,7 @@ type uncheckedPreparedUnaryServer struct {
 func (s *uncheckedPreparedUnaryServer) Call(_ context.Context, in *resourcepb.Request) (*resourcepb.Response, error) {
 	if in.GetFeatures() != nil {
 		return &resourcepb.Response{
-			Version: resourcev2.WireVersion,
+			Version: contract.ResourceWire,
 			Result: &resourcepb.Response_Features{Features: &resourcepb.FeatureSet{
 				Traits: []string{string(resourcev2.FeaturePreparedActions)},
 			}},
@@ -515,7 +516,7 @@ func (s *uncheckedPreparedUnaryServer) Call(_ context.Context, in *resourcepb.Re
 		return nil, status.Error(codes.Unimplemented, "unexpected discovery")
 	}
 	return &resourcepb.Response{
-		Version: resourcev2.WireVersion, Result: &resourcepb.Response_Value{Value: s.value},
+		Version: contract.ResourceWire, Result: &resourcepb.Response_Value{Value: s.value},
 	}, nil
 }
 

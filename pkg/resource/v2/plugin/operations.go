@@ -9,6 +9,7 @@ import (
 	"google.golang.org/grpc"
 
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -204,7 +205,7 @@ func (s *ancillaryServer) cancelAction(
 	ctx context.Context,
 	r *resourcepb.CancelActionRequest,
 ) (*resourcepb.CancelActionResponse, error) {
-	if r.Version != resourcev2.WireVersion {
+	if r.GetVersion() != contract.ResourceWire {
 		return nil, unsupported("unsupported cancel action wire version")
 	}
 	if _, err := incomingSession(ctx, s.owner.settings); err != nil {
@@ -214,7 +215,7 @@ func (s *ancillaryServer) cancelAction(
 		return nil, err
 	}
 	return &resourcepb.CancelActionResponse{
-		Version: resourcev2.WireVersion,
+		Version: contract.ResourceWire,
 		Found:   s.owner.operations.cancel(r.OperationId),
 	}, nil
 }

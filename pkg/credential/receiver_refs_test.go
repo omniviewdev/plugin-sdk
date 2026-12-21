@@ -13,7 +13,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
@@ -128,7 +128,7 @@ func (f *receiptFixture) attempt(t *testing.T, id string, raw bool) (IssueReques
 	go func() {
 		refs := []SourceRef{{Slot: "parent", Ref: []byte(id)}}
 		if raw {
-			_, err := f.wire.Issue(ctx, &pb.IssueRequest{Version: protocol.Version, IssuerId: fixtureIssuer,
+			_, err := f.wire.Issue(ctx, &pb.IssueRequest{Version: contract.CredentialWire, IssuerId: fixtureIssuer,
 				CandidateKey: "candidate", OperationId: id, Silent: true, Inputs: sourceFrames(refs)})
 			done <- err
 			return
@@ -154,7 +154,7 @@ func (f *receiptFixture) attempt(t *testing.T, id string, raw bool) (IssueReques
 }
 
 func (f *receiptFixture) attachOther(ctx context.Context, ref string, rev uint64) error {
-	_, err := f.wire.AttachSources(ctx, &pb.SourceSet{Version: protocol.Version,
+	_, err := f.wire.AttachSources(ctx, &pb.SourceSet{Version: contract.CredentialWire,
 		ConnectionId: "other-connection", BindingRevision: rev,
 		Slots: []*pb.Source{{Slot: "registry", SourceRef: []byte(ref)}}})
 	return err
@@ -238,7 +238,7 @@ func TestReceiverForgetsCanceledInputBeforeNoncooperativeIssuerReturns(t *testin
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		_, err := f.wire.Issue(ctx, &pb.IssueRequest{Version: protocol.Version, IssuerId: fixtureIssuer,
+		_, err := f.wire.Issue(ctx, &pb.IssueRequest{Version: contract.CredentialWire, IssuerId: fixtureIssuer,
 			OperationId: "withhold-canceled-attempt", CandidateKey: "candidate", Silent: true,
 			Inputs: []*pb.Source{{Slot: "parent", SourceRef: []byte("temporary-ref")}}})
 		done <- err

@@ -5,10 +5,11 @@ import (
 	"encoding/binary"
 	"math"
 	"unicode/utf8"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 )
 
 const (
-	frameVersion     = 1
 	frameHeaderBytes = 3
 	frameLengthBytes = 2
 )
@@ -58,7 +59,7 @@ func Unmarshal(
 	if len(frame)+len(defaultRevision)+256 > limits.MetadataBytes {
 		return nil, &ViolationError{resourceLimit, "Catalog revision metadata exceeds bound."}
 	}
-	if len(frame) < frameHeaderBytes || frame[0] != frameVersion {
+	if len(frame) < frameHeaderBytes || frame[0] != contract.CatalogAdmissionFrame {
 		return nil, malformedFrame()
 	}
 	count := int(binary.BigEndian.Uint16(frame[1:frameHeaderBytes]))

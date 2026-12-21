@@ -18,6 +18,7 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 
@@ -174,7 +175,10 @@ func (s *hostileSourceStream) RecvMsg(v any) error {
 func TestSourceHostileFrames(t *testing.T) {
 	r := transportSourceRequest()
 	begin := func(seq uint64) *resourcepb.SourceFrame {
-		return &resourcepb.SourceFrame{Version: resourcev2.WireVersion, SessionId: r.SessionID, Generation: r.Generation, Sequence: seq, Payload: &resourcepb.SourceFrame_Begin{Begin: &resourcepb.SourceBegin{Mode: r.Mode}}}
+		return &resourcepb.SourceFrame{
+			Version: contract.ResourceWire, SessionId: r.SessionID, Generation: r.Generation, Sequence: seq,
+			Payload: &resourcepb.SourceFrame_Begin{Begin: &resourcepb.SourceBegin{Mode: r.Mode}},
+		}
 	}
 	for _, tc := range []struct {
 		name   string
@@ -223,7 +227,10 @@ type hostileSourceServer struct {
 }
 
 func (hostileSourceServer) Open(r *resourcepb.SourceOpenRequest, stream resourcepb.ResourceSources_OpenServer) error {
-	return stream.Send(&resourcepb.SourceFrame{Version: resourcev2.WireVersion, SessionId: r.GetSessionId(), Generation: r.GetGeneration(), Sequence: 2, Payload: &resourcepb.SourceFrame_Begin{Begin: &resourcepb.SourceBegin{Mode: r.GetMode()}}})
+	return stream.Send(&resourcepb.SourceFrame{
+		Version: contract.ResourceWire, SessionId: r.GetSessionId(), Generation: r.GetGeneration(), Sequence: 2,
+		Payload: &resourcepb.SourceFrame_Begin{Begin: &resourcepb.SourceBegin{Mode: r.GetMode()}},
+	})
 }
 func TestSourceHostileServerSequence(t *testing.T) {
 	server := grpc.NewServer()
@@ -257,14 +264,17 @@ func (s *sourceCatalogServer) Call(ctx context.Context, request *resourcepb.Requ
 		for i, trait := range features.Traits {
 			traits[i] = string(trait)
 		}
-		return &resourcepb.Response{Version: resourcev2.WireVersion, Result: &resourcepb.Response_Features{Features: &resourcepb.FeatureSet{Traits: traits}}}, nil
+		return &resourcepb.Response{
+			Version: contract.ResourceWire,
+			Result:  &resourcepb.Response_Features{Features: &resourcepb.FeatureSet{Traits: traits}},
+		}, nil
 	}
 	catalog, err := s.provider.Catalog(ctx, resourcev2.CatalogRequest{})
 	if err != nil {
 		return nil, err
 	}
 	p, err := resourcev2.ToProtoCatalog(catalog)
-	return &resourcepb.Response{Version: resourcev2.WireVersion, Result: &resourcepb.Response_Catalog{Catalog: p}}, err
+	return &resourcepb.Response{Version: contract.ResourceWire, Result: &resourcepb.Response_Catalog{Catalog: p}}, err
 }
 
 func sourceTCP(t *testing.T, server *grpc.Server) *Client {
@@ -313,7 +323,9 @@ func TestSourceHostileTCP(t *testing.T) {
 	r := transportSourceRequest()
 	r.Mode = resourcev2.SourceModeSnapshotAndUpdates
 	makeFrame := func(seq uint64, payload any) *resourcepb.SourceFrame {
-		f := &resourcepb.SourceFrame{Version: resourcev2.WireVersion, SessionId: r.SessionID, Generation: r.Generation, Sequence: seq}
+		f := &resourcepb.SourceFrame{
+			Version: contract.ResourceWire, SessionId: r.SessionID, Generation: r.Generation, Sequence: seq,
+		}
 		switch p := payload.(type) {
 		case *resourcepb.SourceBegin:
 			f.Payload = &resourcepb.SourceFrame_Begin{Begin: p}
@@ -394,7 +406,12 @@ func TestSourceHostileOversizedTCP(t *testing.T) {
 	for _, compressed := range []bool{false, true} {
 		t.Run(map[bool]string{false: "plain", true: "gzip"}[compressed], func(t *testing.T) {
 			r := transportSourceRequest()
-			frame := &resourcepb.SourceFrame{Version: resourcev2.WireVersion, SessionId: r.SessionID, Generation: r.Generation, Sequence: 1, Payload: &resourcepb.SourceFrame_Reset_{Reset_: &resourcepb.SourceReset{Reason: resourcev2.SourceResetOverflow, Message: strings.Repeat("x", int(r.Limits.MaxFrameBytes))}}}
+			frame := &resourcepb.SourceFrame{
+				Version: contract.ResourceWire, SessionId: r.SessionID, Generation: r.Generation, Sequence: 1,
+				Payload: &resourcepb.SourceFrame_Reset_{Reset_: &resourcepb.SourceReset{
+					Reason: resourcev2.SourceResetOverflow, Message: strings.Repeat("x", int(r.Limits.MaxFrameBytes)),
+				}},
+			}
 			client := hostileTCP(t, []*resourcepb.SourceFrame{frame}, compressed)
 			ctx := acceptedCatalogContext(context.Background(), t, client, r.Target.Route)
 			stream, err := client.OpenSourceStream(ctx, r)
@@ -1007,7 +1024,7 @@ func TestFinitePageIncrementalWireCost(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			response := &resourcepb.Response{Version: resourcev2.WireVersion, Result: &resourcepb.Response_Page{Page: wirePage}}
+			response := &resourcepb.Response{Version: contract.ResourceWire, Result: &resourcepb.Response_Page{Page: wirePage}}
 			data, err := proto.Marshal(response)
 			if err != nil {
 				t.Fatal(err)
@@ -1317,11 +1334,22 @@ func TestSourceScopedContinuityTransport(t *testing.T) {
 					if err := stream.RecvMsg(&request); err != nil {
 						return err
 					}
-					begin := &resourcepb.SourceFrame{Version: resourcev2.WireVersion, SessionId: r.SessionID, Generation: r.Generation, Sequence: 1, Payload: &resourcepb.SourceFrame_Begin{Begin: &resourcepb.SourceBegin{Mode: r.Mode}}}
+					begin := &resourcepb.SourceFrame{
+						Version: contract.ResourceWire, SessionId: r.SessionID, Generation: r.Generation, Sequence: 1,
+						Payload: &resourcepb.SourceFrame_Begin{Begin: &resourcepb.SourceBegin{Mode: r.Mode}},
+					}
 					if err := stream.SendMsg(begin); err != nil {
 						return err
 					}
-					end := &resourcepb.SourceFrame{Version: resourcev2.WireVersion, SessionId: r.SessionID, Generation: r.Generation, Sequence: 2, Payload: &resourcepb.SourceFrame_SnapshotEnd{SnapshotEnd: &resourcepb.SourceSnapshotEnd{Coverage: &resourcepb.SourceCoverage{Enumeration: resourcev2.EnumerationExhausted, Consistency: resourcev2.ConsistencyBestEffort}, Continuity: resourcev2.ContinuityGapFree}}}
+					end := &resourcepb.SourceFrame{
+						Version: contract.ResourceWire, SessionId: r.SessionID, Generation: r.Generation, Sequence: 2,
+						Payload: &resourcepb.SourceFrame_SnapshotEnd{SnapshotEnd: &resourcepb.SourceSnapshotEnd{
+							Coverage: &resourcepb.SourceCoverage{
+								Enumeration: resourcev2.EnumerationExhausted, Consistency: resourcev2.ConsistencyBestEffort,
+							},
+							Continuity: resourcev2.ContinuityGapFree,
+						}},
+					}
 					return stream.SendMsg(end)
 				}
 				server.RegisterService(&desc, hostileSourceServer{})
@@ -1372,11 +1400,11 @@ func TestSourceTransportHostileValueDepth(t *testing.T) {
 			observation.Record.Body = wireValue
 			request := transportSourceRequest()
 			begin := &resourcepb.SourceFrame{
-				Version: resourcev2.WireVersion, SessionId: request.SessionID, Generation: request.Generation, Sequence: 1,
+				Version: contract.ResourceWire, SessionId: request.SessionID, Generation: request.Generation, Sequence: 1,
 				Payload: &resourcepb.SourceFrame_Begin{Begin: &resourcepb.SourceBegin{Mode: request.Mode}},
 			}
 			snapshot := &resourcepb.SourceFrame{
-				Version: resourcev2.WireVersion, SessionId: request.SessionID, Generation: request.Generation, Sequence: 2,
+				Version: contract.ResourceWire, SessionId: request.SessionID, Generation: request.Generation, Sequence: 2,
 				Payload: &resourcepb.SourceFrame_Snapshot{Snapshot: &resourcepb.SourceSnapshot{Observations: []*resourcepb.SourceObservation{observation}}},
 			}
 			raw, err := proto.Marshal(snapshot)

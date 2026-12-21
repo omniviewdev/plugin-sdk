@@ -21,7 +21,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
-	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
 )
@@ -81,7 +81,7 @@ func rawLeaseGet(ctx context.Context, conn grpc.ClientConnInterface, ref []byte)
 	if err != nil {
 		return rawLeaseResult{err: err}
 	}
-	if err = s.SendMsg(&pb.SourceRequest{Version: protocol.Version, SourceRef: ref}); err == nil {
+	if err = s.SendMsg(&pb.SourceRequest{Version: contract.CredentialWire, SourceRef: ref}); err == nil {
 		err = s.CloseSend()
 	}
 	if err != nil && !errors.Is(err, io.EOF) {
