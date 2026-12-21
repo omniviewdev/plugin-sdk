@@ -1,0 +1,10 @@
+{
+  "answer:baseline:memory": "It restarts a lot.",
+  "answer:with-skill:memory": "Memory grows until each restart. Use a larger widget.",
+  "answer:baseline:size": "A small widget is small.",
+  "answer:with-skill:size": "A small widget holds one item.",
+  "grade:It restarts a lot.": "{\"results\":[{\"met\":false,\"evidence\":\"It never reads memory.\"},{\"met\":false}]}",
+  "grade:Memory grows until each restart. Use a larger widget.": "{\"results\":[{\"met\":true,\"evidence\":\"It names the memory.\"},{\"met\":true}]}",
+  "grade:A small widget is small.": "{\"results\":[{\"met\":false}]}",
+  "grade:A small widget holds one item.": "{\"results\":[{\"met\":true,\"evidence\":\"It says one item.\"}]}"
+}

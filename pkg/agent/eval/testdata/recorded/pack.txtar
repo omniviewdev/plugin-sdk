@@ -1,0 +1,51 @@
+One skill with two references, a fixture, one input file and two cases. The
+recorded answers for it are in responses.json and the requests that the run
+sends are in requests.golden.
+-- plugin.yaml --
+id: widgets
+name: Widgets
+version: 0.1.0
+capabilities: [agent]
+agent:
+  skills: [agent/skills/inspect]
+-- agent/skills/inspect/SKILL.md --
+---
+name: inspect
+title: Inspect a widget
+description: Use when a widget is in an unexpected state.
+uses:
+  list: {op: list, type: "widgets:/widgets"}
+---
+Find the cause first.
+
+1. List the widgets with [[list]].
+2. Read the memory reference.
+-- agent/skills/inspect/references/memory.md --
+Memory grows until each restart.
+-- agent/skills/inspect/references/sizes.md --
+A small widget holds one item.
+-- agent/skills/inspect/evals/fixture.json --
+{"kind": "synthetic", "system": "You answer questions about widgets."}
+-- agent/skills/inspect/evals/inputs/big.json --
+{"widget": "big-one", "restarts": 12}
+-- agent/skills/inspect/evals/evals.json --
+{
+  "skill_name": "inspect",
+  "fixture": "evals/fixture.json",
+  "evals": [
+    {
+      "id": 1,
+      "name": "memory",
+      "prompt": "Why does big-one restart?",
+      "expected_output": "Memory.",
+      "assertions": ["Reads memory", "Suggests a larger widget"],
+      "files": ["evals/inputs/big.json"]
+    },
+    {
+      "id": 2,
+      "name": "size",
+      "prompt": "How big is a small widget?",
+      "assertions": ["Says it holds one item"]
+    }
+  ]
+}
