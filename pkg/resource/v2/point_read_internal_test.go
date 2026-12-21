@@ -563,6 +563,29 @@ func TestSourceOpenWireSizeCountsThePoint(t *testing.T) {
 	}
 }
 
+// A value given twice in a oneOf goes on the wire once, so the open's size
+// counts it once: an ID that fits fits however often the scope repeats it.
+func TestSourceOpenWireSizeCountsDistinctValues(t *testing.T) {
+	id := strings.Repeat("x", 130<<10)
+	scope := pointReadScope(t, id)
+	twice := []string{id, id}
+	scope[1].Values = &twice
+	request := pointReadOpen(SourceModeSnapshot, scope, nil)
+	if err := ValidateSourceOpenRequest(request); err != nil {
+		t.Fatalf("an ID given twice = %v", err)
+	}
+	values := []string{"b", "a", "b", strings.Repeat("y", 200), "a"}
+	scope[1].Values = &values
+	request = pointReadOpen(SourceModeSnapshot, scope, nil)
+	wire, err := ToProtoSourceOpenRequest(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := sourceOpenWireSize(request), proto.Size(wire); got != want {
+		t.Fatalf("source open size = %d, want %d", got, want)
+	}
+}
+
 // A read by ID withdrawn while the point is read delivers nothing: the source
 // is reset as its contract changed.
 func TestPointReadFencesItsReadByID(t *testing.T) {

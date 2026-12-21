@@ -570,6 +570,7 @@ func (e *sourceEmitter) EndSnapshot(ctx context.Context, coverage resourcev2.Sou
 	if err := e.begin(ctx); err != nil {
 		return err
 	}
+	coverage = e.pointCoverage(coverage)
 	err := e.send(ctx, resourcev2.SourceFrame{SnapshotEnd: &resourcev2.SourceSnapshotEnd{Coverage: coverage, Continuity: continuity}})
 	if err == nil {
 		e.ended = true
@@ -591,8 +592,22 @@ func (e *sourceEmitter) Changes(ctx context.Context, changes []resourcev2.Source
 		if changes = resourcev2.PointChanges(*e.request.Point, changes); len(changes) == 0 && coverage == nil {
 			return nil
 		}
+		if coverage != nil {
+			pointed := e.pointCoverage(*coverage)
+			coverage = &pointed
+		}
 	}
 	return e.emit(ctx, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: changes, Coverage: coverage}})
+}
+
+// pointCoverage keeps a point read's enumeration and consistency and replaces
+// any limitations, which a provider writes and which can name another record,
+// with one fixed text. The provider's coverage is never modified.
+func (e *sourceEmitter) pointCoverage(coverage resourcev2.SourceCoverage) resourcev2.SourceCoverage {
+	if e.request.Point != nil && len(coverage.Limitations) != 0 {
+		coverage.Limitations = []string{"point read limited"}
+	}
+	return coverage
 }
 func (e *sourceEmitter) Reset(ctx context.Context, reason, message string) error {
 	e.mu.Lock()

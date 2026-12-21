@@ -332,6 +332,61 @@ func TestAProviderCannotMoveThePointItWasHanded(t *testing.T) {
 	}
 }
 
+// A provider's limitations can name another record, so a point read keeps the
+// enumeration and consistency of a coverage and replaces any limitation with one
+// fixed text, at the snapshot's end and on changes, even of a batch it dropped.
+func TestAPointReadNeverForwardsTheProvidersLimitations(t *testing.T) {
+	const secret = "widget-b"
+	limited := func(text string) resourcev2.SourceCoverage {
+		return resourcev2.SourceCoverage{
+			Enumeration: resourcev2.EnumerationPartial, Consistency: resourcev2.ConsistencyBestEffort,
+			Limitations: []string{"could not read " + text, text + " again"},
+		}
+	}
+	provider := &directPointProvider{
+		Controller: pointWireController(t, &pointWireCalls{}, nil),
+		open: func(ctx context.Context, _ resourcev2.SourceOpenRequest, emitter resourcev2.SourceEmitter) error {
+			if err := emitter.Snapshot(ctx, pointWireObservations("widget-a")); err != nil {
+				return err
+			}
+			if err := emitter.EndSnapshot(ctx, limited(secret), resourcev2.ContinuityBestEffort); err != nil {
+				return err
+			}
+			other := pointWireObservations("widget-c")
+			coverage := limited(secret)
+			return emitter.Changes(ctx, []resourcev2.SourceChange{
+				{Kind: resourcev2.SourceChangeUpsert, Observation: &other[0]},
+			}, &coverage)
+		},
+	}
+	server := grpc.NewServer()
+	RegisterServer(server, provider)
+	stream := openPointWire(t, NewClient(pipe(t, server)), resourcev2.SourceModeSnapshotAndUpdates)
+	var coverages []resourcev2.SourceCoverage
+	for len(coverages) < 2 {
+		frame, err := stream.Recv()
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch {
+		case frame.SnapshotEnd != nil:
+			coverages = append(coverages, frame.SnapshotEnd.Coverage)
+		case frame.Changes != nil:
+			if len(frame.Changes.Changes) != 0 || frame.Changes.Coverage == nil {
+				t.Fatalf("changes = %+v", frame.Changes)
+			}
+			coverages = append(coverages, *frame.Changes.Coverage)
+		}
+	}
+	for _, coverage := range coverages {
+		kept := coverage.Enumeration == resourcev2.EnumerationPartial &&
+			coverage.Consistency == resourcev2.ConsistencyBestEffort
+		if !kept || len(coverage.Limitations) != 1 || strings.Contains(coverage.Limitations[0], secret) {
+			t.Fatalf("coverage = %+v", coverage)
+		}
+	}
+}
+
 // pointWireWords reads a point read until it fails or resets and returns the
 // words the host was given: the failure's error text or the reset's message.
 func pointWireWords(t *testing.T, stream resourcev2.SourceStream) string {

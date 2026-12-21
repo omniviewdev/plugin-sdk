@@ -201,7 +201,8 @@ func sourceOpenWireSize(r SourceOpenRequest) int {
 	for _, constraint := range r.Target.Scope {
 		selection := 0
 		if constraint.Values != nil {
-			for _, value := range *constraint.Values {
+			// The wire carries each distinct value once, as toScopeConstraint encodes it.
+			for _, value := range canonicalScopeValues(copyStrings(*constraint.Values)) {
 				selection += messageFieldSize(len(value))
 			}
 		}
