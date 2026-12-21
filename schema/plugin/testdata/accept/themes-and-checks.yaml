@@ -1,0 +1,15 @@
+# Themes beside check packs: data-only, and not a theme bundle, so its check packs are never read as theme members.
+id: acme-windward-checks
+version: 0.1.0
+name: Windward and checks
+description: A theme with the checks that match it.
+repository: https://github.com/acme/windward-checks
+website: https://acme.test/windward-checks
+maintainers:
+  - name: Acme
+capabilities: [themes, checks]
+themes:
+  families: [themes/windward.theme.json]
+checks:
+  packs:
+    - checks/core.yaml

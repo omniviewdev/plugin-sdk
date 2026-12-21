@@ -1,0 +1,30 @@
+# A copy of plugin.yaml of omniview-plugin-aws at commit 2372353 (origin/main). It is a fixture: the plugin
+# repository keeps its own manifest test (pkg/plugin/resource/register_test.go) and stays the truth.
+id: aws
+version: 0.1.4
+name: AWS
+icon: SiAmazonwebservices
+icon_url: assets/icon.svg
+description: Amazon Web Services (AWS) is the world's most comprehensive and broadly adopted cloud, offering over 200 fully featured services from data centers globally
+repository: github.com/omniviewdev/omniview-plugin-aws
+website: https://aws.amazon.com/
+category: cloud
+license: AGPL-3.0
+author:
+    name: Omniview
+    email: info@omniview.dev
+    url: https://omniview.dev
+maintainers:
+    - name: Omniview Maintainers
+      email: info@omniview.dev
+tags:
+    - aws
+    - cloud
+capabilities:
+    - ui
+    - resource
+    - credential
+    - metric
+accent:
+    colors:
+        primary: '#FF9900'
