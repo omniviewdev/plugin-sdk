@@ -1,0 +1,1 @@
+{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"pod":"pod-a","quote":"say \"hi\"\\n","uni":"\u00e9\ud83d\ude00","bad":"\ud800x","constructor":"x","__proto__":"y"},"values":[[1700000000,"1"]]}]}}

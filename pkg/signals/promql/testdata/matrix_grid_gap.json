@@ -1,0 +1,1 @@
+{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"pod_cpu","pod":"pod-a"},"values":[[1700000000,"1"],[1700000015,"2"],[1700000045,"4"]]}]}}
