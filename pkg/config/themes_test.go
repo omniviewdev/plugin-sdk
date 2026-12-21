@@ -25,9 +25,10 @@ func TestThemeManifestDeclaration(t *testing.T) {
 		{"capability with empty families", "capabilities: [themes]\nthemes: {families: []}\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			input := "id: acme-widgets\n" + tc.yaml
 			var loaded, decoded config.PluginMeta
-			require.Error(t, loaded.Load(strings.NewReader(tc.yaml)))
-			require.NoError(t, yaml.Unmarshal([]byte(tc.yaml), &decoded))
+			require.Error(t, loaded.Load(strings.NewReader(input)))
+			require.NoError(t, yaml.Unmarshal([]byte(input), &decoded))
 			require.Error(t, decoded.Validate())
 		})
 	}
@@ -88,15 +89,15 @@ func TestThemeManifestReloadDoesNotInheritDeclarations(t *testing.T) {
 	const family = "themes: {families: [themes/arctic.theme.json]}\n"
 	var meta config.PluginMeta
 	require.NoError(t, meta.Load(strings.NewReader(
-		"capabilities: [themes]\naccent: {colors: {primary: '#112233'}}\n"+family,
+		"id: acme-widgets\ncapabilities: [themes]\naccent: {colors: {primary: '#112233'}}\n"+family,
 	)))
 
-	require.ErrorContains(t, meta.Load(strings.NewReader("capabilities: [themes]\n")),
+	require.ErrorContains(t, meta.Load(strings.NewReader("id: acme-widgets\ncapabilities: [themes]\n")),
 		"themes capability requires non-empty themes.families")
-	require.ErrorContains(t, meta.Load(strings.NewReader(family)),
+	require.ErrorContains(t, meta.Load(strings.NewReader("id: acme-widgets\n"+family)),
 		"themes declaration requires the themes capability")
 
-	require.NoError(t, meta.Load(strings.NewReader("accent: {colors: {secondary: '#445566'}}\n")))
+	require.NoError(t, meta.Load(strings.NewReader("id: acme-widgets\naccent: {colors: {secondary: '#445566'}}\n")))
 	require.Empty(t, meta.Capabilities)
 	require.Nil(t, meta.Themes)
 	require.Equal(t, "#112233", meta.Accent.Colors.Primary)
@@ -117,7 +118,7 @@ func TestThemeManifestRoundTripsAccent(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var loaded config.PluginMeta
-			require.NoError(t, loaded.Load(strings.NewReader(tc.manifest)))
+			require.NoError(t, loaded.Load(strings.NewReader("id: acme-widgets\n"+tc.manifest)))
 			for _, codec := range []struct {
 				name      string
 				marshal   func(any) ([]byte, error)

@@ -94,11 +94,12 @@ func TestChecksManifestValidation(t *testing.T) {
 		{"traversal", `{"capabilities":["checks"],"checks":{"packs":["checks/../core.yaml"]}}`, "invalid check pack path"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			input := `{"id":"acme-widgets",` + strings.TrimPrefix(tc.input, "{")
 			var loaded, fromYAML, fromJSON config.PluginMeta
-			require.ErrorContains(t, loaded.Load(strings.NewReader(tc.input)), tc.want)
-			require.NoError(t, yaml.Unmarshal([]byte(tc.input), &fromYAML))
+			require.ErrorContains(t, loaded.Load(strings.NewReader(input)), tc.want)
+			require.NoError(t, yaml.Unmarshal([]byte(input), &fromYAML))
 			require.ErrorContains(t, fromYAML.Validate(), tc.want)
-			require.NoError(t, json.Unmarshal([]byte(tc.input), &fromJSON))
+			require.NoError(t, json.Unmarshal([]byte(input), &fromJSON))
 			require.ErrorContains(t, fromJSON.Validate(), tc.want)
 		})
 	}
@@ -147,7 +148,7 @@ func TestCheckPackPathBounds(t *testing.T) {
 		require.ErrorContains(t, meta.Validate(), "invalid check pack path", path)
 	}
 	var manifest strings.Builder
-	manifest.WriteString("capabilities: [checks]\nchecks:\n  packs:\n")
+	manifest.WriteString("id: acme-widgets\ncapabilities: [checks]\nchecks:\n  packs:\n")
 	for i := range config.MaxCheckPacks {
 		fmt.Fprintf(&manifest, "    - checks/pack-%d.yaml\n", i)
 	}
@@ -164,7 +165,7 @@ func TestChecksManifestRejectsDataOnlyConnectionConsumer(t *testing.T) {
 		"capabilities: [checks]\n",
 		"capabilities: [visuals, checks, themes]\n" + checkThemes,
 	} {
-		input := declaration + checkPacks + checkConnections
+		input := "id: acme-widgets\n" + declaration + checkPacks + checkConnections
 		var loaded, decoded config.PluginMeta
 		require.ErrorContains(t, loaded.Load(strings.NewReader(input)), "cannot declare requires.connections")
 		require.NoError(t, yaml.Unmarshal([]byte(input), &decoded))
@@ -173,8 +174,8 @@ func TestChecksManifestRejectsDataOnlyConnectionConsumer(t *testing.T) {
 }
 
 func TestChecksManifestReload(t *testing.T) {
-	const valid = `{"capabilities":["checks"],"checks":{"packs":["checks/core.yaml"]}}`
-	const unrelated = `{"capabilities":["resource","exec"],"visuals":{"packs":["visuals/core.yaml"]}}`
+	const valid = `{"id":"acme-widgets","capabilities":["checks"],"checks":{"packs":["checks/core.yaml"]}}`
+	const unrelated = `{"id":"acme-widgets","capabilities":["resource","exec"],"visuals":{"packs":["visuals/core.yaml"]}}`
 	for _, codec := range []struct {
 		name      string
 		marshal   func(any) ([]byte, error)
@@ -201,8 +202,10 @@ func TestChecksManifestReload(t *testing.T) {
 	}
 	var meta config.PluginMeta
 	require.NoError(t, meta.Load(strings.NewReader(valid)))
-	require.ErrorContains(t, meta.Load(strings.NewReader("capabilities: [checks]\n")), "requires non-empty checks.packs")
-	require.ErrorContains(t, meta.Load(strings.NewReader(checkPacks)), "requires the checks capability")
+	require.ErrorContains(t, meta.Load(strings.NewReader("id: acme-widgets\ncapabilities: [checks]\n")),
+		"requires non-empty checks.packs")
+	require.ErrorContains(t, meta.Load(strings.NewReader("id: acme-widgets\n"+checkPacks)),
+		"requires the checks capability")
 	require.Equal(t, &config.ChecksSpec{Packs: []string{"checks/core.yaml"}}, meta.Checks)
 	require.NoError(t, meta.Load(strings.NewReader(unrelated)))
 	require.NoError(t, meta.Validate())
@@ -238,16 +241,16 @@ state_isolation: {sdk_revision: new}
 	require.ErrorContains(t, yaml.Unmarshal([]byte(changes+"checks: {packs: [false]}\n"), &meta),
 		"checks.packs must be a list of paths")
 	require.Equal(t, want, meta)
-	require.ErrorContains(t, meta.Load(strings.NewReader(replacement+"capabilities: [checks]\n")),
+	require.ErrorContains(t, meta.Load(strings.NewReader("id: example\n"+replacement+"capabilities: [checks]\n")),
 		"data-only checks cannot declare requires.connections")
 	require.Equal(t, want, meta)
 
-	require.NoError(t, meta.Load(strings.NewReader("capabilities: [resource]\n")))
+	require.NoError(t, meta.Load(strings.NewReader("id: example\ncapabilities: [resource]\n")))
 	want.Capabilities = []string{"resource"}
 	want.Checks = nil
 	require.Equal(t, want, meta)
 
-	require.NoError(t, meta.Load(strings.NewReader(replacement+"capabilities: [resource, checks]\n")))
+	require.NoError(t, meta.Load(strings.NewReader("id: example\n"+replacement+"capabilities: [resource, checks]\n")))
 	require.Equal(t, &config.PluginAuthor{Name: "Second", Email: "first@example.test"}, meta.Author)
 	require.Equal(t, &config.ConnectionExport{
 		Operations: []string{"update"}, ResourceTypes: []string{"widgets"},

@@ -353,6 +353,14 @@ func TestAgentBounds(t *testing.T) {
 }
 
 func TestAgentRequiresAPluginIDThatCanBeAnMCPName(t *testing.T) {
+	// Load refuses these ids first, with the rule of pkg/ident. Validate checks a
+	// value that a caller holds, and decoded from JSON it can carry any id.
+	decode := func(t *testing.T, manifest string) config.PluginMeta {
+		t.Helper()
+		var meta config.PluginMeta
+		require.NoError(t, json.Unmarshal([]byte(manifest), &meta))
+		return meta
+	}
 	for name, id := range map[string]string{
 		"underscore": "acme_widgets",
 		"reserved":   "omniview",
@@ -360,14 +368,15 @@ func TestAgentRequiresAPluginIDThatCanBeAnMCPName(t *testing.T) {
 		"capital":    "Acme",
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := loadAgent("id: " + id + "\ncapabilities: [agent]\n" + agentKey)
+			meta := decode(t, `{"id":"`+id+`","capabilities":["agent"],"agent":{"instructions":"agent/instructions.md"}}`)
+			err := meta.Validate()
 			require.ErrorContains(t, err, "agent capability")
 			require.NotContains(t, err.Error(), id)
 		})
 	}
 	// The rule binds only a plugin that ships agent content.
-	_, err := loadAgent("id: acme_widgets\ncapabilities: [themes]\nthemes: {families: [themes/a.theme.json]}\n")
-	require.NoError(t, err)
+	meta := decode(t, `{"id":"acme_widgets","capabilities":["themes"],"themes":{"families":["themes/a.theme.json"]}}`)
+	require.NoError(t, meta.Validate())
 }
 
 func TestAgentRoundTripAndJSONValidation(t *testing.T) {

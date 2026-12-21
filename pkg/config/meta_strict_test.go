@@ -208,7 +208,7 @@ func TestLoadRefusesWhatIsNotTheEmptyFormOlderToolsWrote(t *testing.T) {
 func TestLoadReadsWhatSDKv058Wrote(t *testing.T) {
 	paths, err := filepath.Glob("../../schema/plugin/testdata/accept/v0.58.0-*.yaml")
 	require.NoError(t, err)
-	require.Len(t, paths, 3)
+	require.Len(t, paths, 2)
 	for _, path := range paths {
 		t.Run(filepath.Base(path), func(t *testing.T) {
 			manifest, readErr := os.ReadFile(path)

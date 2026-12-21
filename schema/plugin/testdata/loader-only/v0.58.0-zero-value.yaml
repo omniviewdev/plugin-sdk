@@ -1,6 +1,7 @@
 # The bytes yaml.Marshal wrote for an empty config.PluginMeta{} in SDK v0.58.0.
 # Released tools wrote the empty dependencies and components keys on every
-# serialisation, so the loader reads and ignores their empty form.
+# serialisation, so the loader reads and ignores their empty form. The
+# manifest still has no id, and the loader refuses that.
 id: ""
 version: ""
 name: ""
