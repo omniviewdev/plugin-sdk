@@ -1,0 +1,56 @@
+[
+  {
+    "id": "drop",
+    "label": "Drop",
+    "description": "",
+    "icon": "",
+    "scope": "instance",
+    "streaming": false,
+    "effect": "write",
+    "availability": {
+      "reason": "You cannot drop widgets.",
+      "provider": {"operations": ["widgets:Drop", "widgets:Read"]}
+    }
+  },
+  {
+    "id": "retire",
+    "label": "Retire",
+    "description": "",
+    "icon": "",
+    "scope": "instance",
+    "streaming": false,
+    "effect": "write",
+    "availability": {
+      "representation": "document",
+      "when": [{"field": ["spec", "owner"], "op": "present"}],
+      "reason": "Only owned widgets retire.",
+      "provider": {"operations": ["widgets:Retire"]}
+    }
+  },
+  {
+    "id": "list-all",
+    "label": "List all",
+    "description": "",
+    "icon": "",
+    "scope": "type",
+    "streaming": false,
+    "effect": "read",
+    "availability": {
+      "reason": "You cannot list widgets.",
+      "provider": {"operations": ["widgets:List"]}
+    }
+  },
+  {
+    "id": "sync",
+    "label": "Sync",
+    "description": "",
+    "icon": "",
+    "scope": "connection",
+    "streaming": false,
+    "effect": "write",
+    "availability": {
+      "reason": "You cannot sync.",
+      "provider": {"operations": ["widgets:Sync"]}
+    }
+  }
+]

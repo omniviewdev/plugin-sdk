@@ -34,7 +34,7 @@ var extensionFeatures = []resourcev2.Feature{
 	resourcev2.FeatureScopeValuesWatch, resourcev2.FeatureDerivedFacts, resourcev2.FeatureEnvironmentIdentity,
 	resourcev2.FeatureHistoryDeclarations, resourcev2.FeatureActionCancellation,
 	resourcev2.FeaturePreparedActions, resourcev2.FeatureActionReceipts, resourcev2.FeatureActionPreview,
-	resourcev2.FeatureLinkKeys, resourcev2.FeatureConnectionKeys,
+	resourcev2.FeatureLinkKeys, resourcev2.FeatureConnectionKeys, resourcev2.FeatureActionAccess,
 }
 
 const (
@@ -166,6 +166,12 @@ func announcesActionReceipts(ctx context.Context) bool {
 func announcesActionPreview(ctx context.Context) bool {
 	md, _ := metadata.FromIncomingContext(ctx)
 	return announcedIn(md.Get(featureExtensionsMetadata), resourcev2.FeatureActionPreview)
+}
+
+// announcesFeature reports whether the caller of an incoming call announced trait.
+func announcesFeature(ctx context.Context, trait resourcev2.Feature) bool {
+	md, _ := metadata.FromIncomingContext(ctx)
+	return announcedIn(md.Get(featureExtensionsMetadata), trait)
 }
 
 // serverFeatures combines the provider's announced traits with those served

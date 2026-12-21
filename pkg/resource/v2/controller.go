@@ -176,6 +176,9 @@ func NewController[T any](cfg Config[T]) (*Controller[T], error) {
 		if err := validateActionPreviews(r.Actions, r.PreviewAction != nil); err != nil {
 			return nil, err
 		}
+		if err := validateActionAccess(r.Actions, r.ActionAccess != nil); err != nil {
+			return nil, err
+		}
 	}
 	cfg.Registrations = append([]Registration[T](nil), cfg.Registrations...)
 	for i := range cfg.Registrations {
@@ -300,15 +303,21 @@ func (c *Controller[T]) Features(ctx context.Context) (FeatureSet, error) {
 	}
 	actionCatalog := c.cfg.ResolveRegistration != nil
 	streamingActions := c.cfg.DynamicStreamingActions
+	actionAccess := false
 	for _, registration := range c.cfg.Registrations {
 		actionCatalog = actionCatalog || len(registration.Actions) != 0
 		streamingActions = streamingActions || registration.StreamAction != nil
+		actionAccess = actionAccess || registration.ActionAccess != nil
 	}
 	for _, registration := range []*Registration[T]{c.connectionActions, c.pluginActions} {
 		if registration != nil {
 			actionCatalog = actionCatalog || len(registration.Actions) != 0
 			streamingActions = streamingActions || registration.StreamAction != nil
+			actionAccess = actionAccess || registration.ActionAccess != nil
 		}
+	}
+	if actionAccess {
+		features.Traits = append(features.Traits, FeatureActionAccess)
 	}
 	if actionCatalog {
 		features.Traits = append(features.Traits, FeatureActionCatalog)

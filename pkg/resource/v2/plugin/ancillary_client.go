@@ -208,6 +208,46 @@ func (c *Client) GetActions(
 	return out, nil
 }
 
+var _ resourcev2.ActionAccessor = (*Client)(nil)
+
+// ActionAccess asks the plugin whether the person's own credential allows the named
+// actions of one target: the provider arm of availability. The client sends nothing,
+// and answers UNSUPPORTED, unless the plugin states FeatureActionAccess. The plugin
+// refuses a request that names an action its catalog does not declare for the target
+// with the arm, so a host asks only about descriptors that declare it. The answers are
+// held to the actions asked about.
+func (c *Client) ActionAccess(
+	ctx context.Context,
+	request resourcev2.ActionAccessRequest,
+) ([]resourcev2.ActionAccess, error) {
+	features, err := c.negotiateFeatures(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !features.Has(resourcev2.FeatureActionAccess) {
+		return nil, unsupported("action access unsupported")
+	}
+	raw, err := resourcev2.EncodeActionAccessRequest(request)
+	if err != nil {
+		return nil, err
+	}
+	route, err := ancillaryRoute(request.Route)
+	if err != nil {
+		return nil, err
+	}
+	r, err := c.ancillary(ctx, &resourcepb.AncillaryRequest{
+		Operation: ancillaryActionAccess, Route: route, AccessJson: raw,
+	})
+	if err != nil {
+		return nil, err
+	}
+	payload, ok := r.GetResult().(*resourcepb.AncillaryResponse_Json)
+	if !ok {
+		return nil, invalid("unexpected ancillary result")
+	}
+	return resourcev2.DecodeActionAccessAnswers(request, payload.Json)
+}
+
 var _ resourcev2.ActionCanceller = (*Client)(nil)
 
 // requireActionCancellation refuses with UNSUPPORTED when the plugin does not state

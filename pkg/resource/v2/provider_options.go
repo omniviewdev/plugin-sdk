@@ -86,6 +86,12 @@ type Registration[ClientT any] struct {
 	// descriptor that declares a preview needs it, and an action that declares none is
 	// never previewed: the SDK never calls Action for a dry run.
 	PreviewAction func(context.Context, *ClientT, ActionRequest) (sdkaction.Preview, error)
+	// ActionAccess answers the provider arm of availability for the actions whose
+	// descriptor declares Availability.Provider: whether the person's own credential
+	// allows them. A descriptor that declares the arm needs it, and a registration that
+	// has it and declares no arm is refused: a provider is asked only about actions that
+	// opted in. It changes nothing.
+	ActionAccess func(context.Context, *ClientT, ActionAccessRequest) ([]ActionAccess, error)
 	// StreamAction serves the actions whose descriptor is Streaming. It sends events
 	// on the framework-owned channel and returns, as StreamingActioner describes. A
 	// streaming request to a registration without it is UNSUPPORTED.
@@ -114,6 +120,9 @@ type ConnectionActionRegistration[ClientT any] struct {
 	// PreviewAction answers a dry run, as Registration's does. A descriptor in Actions
 	// that declares sdkaction.PreviewDryRun needs it.
 	PreviewAction func(context.Context, *ClientT, ActionRequest) (sdkaction.Preview, error)
+	// ActionAccess answers the provider arm of availability, as Registration's does.
+	// A descriptor in Actions that declares Availability.Provider needs it.
+	ActionAccess func(context.Context, *ClientT, ActionAccessRequest) ([]ActionAccess, error)
 }
 
 // PluginActionRegistration binds plugin-scoped actions, whose requests name

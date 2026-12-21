@@ -109,12 +109,23 @@ func actionMetadataObject(raw json.RawMessage, allowed ...string) (map[string]js
 }
 
 func checkAvailabilityJSON(raw json.RawMessage) error {
-	fields, err := actionMetadataObject(raw, "representation", "when", "reason")
+	fields, err := actionMetadataObject(raw, "representation", "when", "reason", "provider")
 	if err != nil {
 		return err
 	}
+	provider := fields["provider"]
+	if provider != nil {
+		if _, err = actionMetadataObject(provider, "operations"); err != nil {
+			return err
+		}
+	}
+	when, hasWhen := fields["when"]
+	if !hasWhen && provider != nil {
+		return nil
+	}
 	var conditions []json.RawMessage
-	if err := json.Unmarshal(fields["when"], &conditions); err != nil || len(conditions) == 0 || len(conditions) > maxAvailabilityConditions {
+	err = json.Unmarshal(when, &conditions)
+	if err != nil || len(conditions) == 0 || len(conditions) > maxAvailabilityConditions {
 		return errors.New("action availability requires one to eight JSON conditions")
 	}
 	for _, condition := range conditions {

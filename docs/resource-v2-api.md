@@ -487,6 +487,40 @@ On the wire a dry run is `ActionInput.dry_run` (field 8) on the finite lane, and
 
 Call `client.PreviewActionPrepared(ctx, request, typ)` after discovery, as for `ActionPrepared`: it sends one RPC. `client.PreviewAction` does cold admission first. Both answer `UNSUPPORTED`, with nothing sent, when the plugin does not state `FeatureActionPreview` or the action's descriptor declares no preview.
 
+### Provider access
+
+An action can ask the plugin whether the person's own credential allows it, so that a host can say why it is not offered. Declare the arm on the descriptor and answer it with `ActionAccess`:
+
+```go
+resourcev2.Registration[Client]{
+	Type: "widgets/Widget",
+	Actions: []action.Descriptor{{
+		ID: "drop", Scope: action.ScopeInstance, Effect: action.EffectWrite,
+		Availability: &action.Availability{
+			Reason:   "Your role cannot drop widgets.",
+			Provider: &action.ProviderAccess{Operations: []string{"widgets:Drop"}},
+		},
+	}},
+	Action: func(ctx context.Context, c *Client, in resourcev2.ActionRequest) (resourcev2.Value, error) {
+		// The write.
+	},
+	ActionAccess: func(ctx context.Context, c *Client, in resourcev2.ActionAccessRequest) ([]resourcev2.ActionAccess, error) {
+		// One call for every action named in in.Actions, all of one target.
+		return []resourcev2.ActionAccess{{Action: "drop", State: resourcev2.AccessAllowed}}, nil
+	},
+}
+```
+
+`Operations` are 1 to 8 opaque names of what the action will do, each 1 to 128 bytes, in the provider's own words (a plugin-side permission, an API verb). The arm needs a `Reason` (1 to 200 bytes), which a host shows when the provider denies without a sentence of its own, and an instance, type or connection action. A plugin action has no arm. Conditions over the displayed record (`When`) stay optional beside it, and need an instance action.
+
+An answer is `allowed`, `denied` or `unknown`. A denial needs a `Reason` of at most 200 bytes. `unknown` says the provider cannot tell: a host runs the action anyway, and the provider's own check at write time decides. An answer can only narrow what a host offers.
+
+How the SDK holds the arm:
+
+- The plugin states `FeatureActionAccess` (`actionAccess`) only to a host that announced it, and the SDK client asks only a plugin that states it. The wire is the `actionAccess` ancillary operation: the route, and one JSON document of at most 16 KiB each way in `access_json` and in the response `json`. Both are strict: no unknown member, no duplicate key.
+- A request names 1 to 32 distinct action IDs of one target. The SDK server refuses the whole request, before it calls the provider, when an ID is not in the provider's catalog for that target, is of another scope, or declares no `Provider`. The server calls only `ActionAccess`, never `Action`. Answers for actions the request did not name are dropped. A bad answer (a denial with no reason, an unknown state, an answer twice) is `INTERNAL` and is not returned.
+- A registration that declares the arm needs `ActionAccess`, and one that has `ActionAccess` and declares no arm is refused: `NewController` returns `INVALID_REQUEST`. A direct provider implements `resourcev2.ActionAccessor`, and one that lists `actionAccess` among its own traits without it has the trait withdrawn.
+
 ### Read actions that follow changes
 
 A host can keep a page's view of a read action current without polling, if the action says what its answer depends on. Declare it on the descriptor. The host runs the action again when that changes, and never on a timer:

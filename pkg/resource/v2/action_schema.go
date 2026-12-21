@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"slices"
 
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
@@ -326,13 +327,36 @@ func (c *Controller[T]) selectAction(
 	request ActionRequest,
 	streaming bool,
 ) (*Registration[T], *sdkaction.Descriptor, error) {
+	registration, err := c.selectActionRegistration(ctx, request)
+	if err != nil {
+		return nil, nil, err
+	}
+	descriptor, err := selectActionDescriptor(request, registration.Actions, streaming)
+	if err != nil {
+		return registration, nil, err
+	}
+	if streaming && registration.StreamAction == nil {
+		return registration, nil, NewError(errorCodeUnsupported, "Streaming action handler is not registered.")
+	}
+	if !streaming && registration.Action == nil {
+		return registration, nil, NewError(errorCodeUnsupported, "Action handler is not registered.")
+	}
+	return registration, descriptor, nil
+}
+
+// selectActionRegistration finds the registration that serves the target of an action
+// request: see selectAction for how each scope is admitted.
+func (c *Controller[T]) selectActionRegistration(
+	ctx context.Context,
+	request ActionRequest,
+) (*Registration[T], error) {
 	var registration *Registration[T]
 	switch request.Scope() {
 	case sdkaction.ScopePlugin:
 		registration = c.pluginActions
 	case sdkaction.ScopeConnection:
 		if _, err := c.admitCatalog(ctx, "", request.Route); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		registration = c.connectionActions
 	default:
@@ -349,23 +373,13 @@ func (c *Controller[T]) selectAction(
 			OperationAction,
 		)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 	}
 	if registration == nil {
-		return nil, nil, admissionRejected(ctx, "resolve", NewError(errorCodeUnsupported, "Operation handler is not registered."))
+		return nil, admissionRejected(ctx, "resolve", NewError(errorCodeUnsupported, "Operation handler is not registered."))
 	}
-	descriptor, err := selectActionDescriptor(request, registration.Actions, streaming)
-	if err != nil {
-		return registration, nil, err
-	}
-	if streaming && registration.StreamAction == nil {
-		return registration, nil, NewError(errorCodeUnsupported, "Streaming action handler is not registered.")
-	}
-	if !streaming && registration.Action == nil {
-		return registration, nil, NewError(errorCodeUnsupported, "Action handler is not registered.")
-	}
-	return registration, descriptor, nil
+	return registration, nil
 }
 
 // connectionActionRegistration validates Config.ConnectionActions and returns the
@@ -374,6 +388,7 @@ func (c *Controller[T]) selectAction(
 func connectionActionRegistration[T any](c *ConnectionActionRegistration[T]) (*Registration[T], error) {
 	if err := validateActionRegistration(
 		c.Actions, sdkaction.ScopeConnection, c.Action != nil, c.PreviewAction != nil, c.StreamAction != nil,
+		c.ActionAccess != nil,
 	); err != nil {
 		return nil, err
 	}
@@ -381,6 +396,7 @@ func connectionActionRegistration[T any](c *ConnectionActionRegistration[T]) (*R
 		Action:        c.Action,
 		PreviewAction: c.PreviewAction,
 		StreamAction:  c.StreamAction,
+		ActionAccess:  c.ActionAccess,
 		Actions:       cloneActionDescriptors(c.Actions),
 	}, nil
 }
@@ -390,7 +406,7 @@ func connectionActionRegistration[T any](c *ConnectionActionRegistration[T]) (*R
 // handlers are adapted once, here, to the signature of a registration's.
 func pluginActionRegistration[T any](p *PluginActionRegistration) (*Registration[T], error) {
 	if err := validateActionRegistration(
-		p.Actions, sdkaction.ScopePlugin, p.Action != nil, p.PreviewAction != nil, p.StreamAction != nil,
+		p.Actions, sdkaction.ScopePlugin, p.Action != nil, p.PreviewAction != nil, p.StreamAction != nil, false,
 	); err != nil {
 		return nil, err
 	}
@@ -432,15 +448,34 @@ func validateActionPreviews(actions []sdkaction.Descriptor, handler bool) error 
 	return nil
 }
 
+// validateActionAccess requires the access handler of a registration that declares
+// the provider arm, and refuses one that has a handler and declares none: a provider
+// is asked only about actions that opted in, so the handler could never be called.
+func validateActionAccess(actions []sdkaction.Descriptor, handler bool) error {
+	declared := slices.ContainsFunc(actions, func(d sdkaction.Descriptor) bool {
+		return d.Availability != nil && d.Availability.Provider != nil
+	})
+	switch {
+	case declared && !handler:
+		return invalid("Action registration declares provider access without ActionAccess.")
+	case handler && !declared:
+		return invalid("Action registration has ActionAccess and declares no provider access.")
+	}
+	return nil
+}
+
 // validateActionRegistration checks a connection or plugin catalog and requires
 // handlers for every executable declaration on its advertised lane.
 func validateActionRegistration(
-	actions []sdkaction.Descriptor, scope sdkaction.Scope, finite, previews, streaming bool,
+	actions []sdkaction.Descriptor, scope sdkaction.Scope, finite, previews, streaming, access bool,
 ) error {
 	if err := validateResourceActionCatalog(actions, scope); err != nil {
 		return err
 	}
 	if err := validateActionPreviews(actions, previews); err != nil {
+		return err
+	}
+	if err := validateActionAccess(actions, access); err != nil {
 		return err
 	}
 	for i := range actions {

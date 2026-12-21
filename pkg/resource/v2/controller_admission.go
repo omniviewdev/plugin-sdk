@@ -26,6 +26,9 @@ func (c *Controller[T]) registrations(ctx context.Context, route AccessRoute, ty
 		if err = validateActionPreviews(r.Actions, r.PreviewAction != nil); err != nil {
 			return nil, err
 		}
+		if err = validateActionAccess(r.Actions, r.ActionAccess != nil); err != nil {
+			return nil, err
+		}
 		result = append(result, r)
 	}
 	return result, nil
