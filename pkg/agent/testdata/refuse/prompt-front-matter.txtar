@@ -1,0 +1,53 @@
+A prompt needs front matter that is closed, holds one YAML mapping, and uses no
+anchor, alias or merge key. Required keys are reported at the opening fence.
+-- plugin.yaml --
+id: widgets
+name: Widgets
+version: 0.1.0
+capabilities: [agent]
+agent:
+  prompts:
+    - agent/prompts/none.prompt.md
+    - agent/prompts/open.prompt.md
+    - agent/prompts/anchor.prompt.md
+    - agent/prompts/list.prompt.md
+    - agent/prompts/bare.prompt.md
+    - agent/prompts/number.prompt.md
+-- agent/prompts/none.prompt.md --
+Explain the widget.
+-- agent/prompts/open.prompt.md --
+---
+name: open
+title: Explain a widget
+-- agent/prompts/anchor.prompt.md --
+---
+name: anchor
+title: &title Explain a widget
+description: Use when the person asks what a widget is for.
+---
+Explain the widget.
+-- agent/prompts/list.prompt.md --
+---
+- name: list
+---
+Explain the widget.
+-- agent/prompts/bare.prompt.md --
+---
+name: bare
+---
+Explain the widget.
+-- agent/prompts/number.prompt.md --
+---
+name: number
+title: 42
+description: Use when the person asks what a widget is for.
+---
+Explain the widget.
+-- want --
+agent/prompts/anchor.prompt.md:3: front-matter
+agent/prompts/bare.prompt.md:1: description
+agent/prompts/bare.prompt.md:1: title
+agent/prompts/list.prompt.md:2: front-matter
+agent/prompts/none.prompt.md:1: front-matter
+agent/prompts/number.prompt.md:3: title
+agent/prompts/open.prompt.md:1: front-matter

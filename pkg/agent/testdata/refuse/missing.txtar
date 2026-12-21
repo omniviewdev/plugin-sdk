@@ -1,0 +1,15 @@
+Every path the manifest declares must exist: a prompt file, a skill folder.
+-- plugin.yaml --
+id: widgets
+name: Widgets
+version: 0.1.0
+capabilities: [agent]
+agent:
+  instructions: agent/instructions.md
+  prompts: [agent/prompts/gone.prompt.md]
+  skills: [agent/skills/crashloop]
+-- agent/instructions.md --
+Widgets come in two sizes.
+-- want --
+agent/prompts/gone.prompt.md:0: missing
+agent/skills/crashloop:0: missing

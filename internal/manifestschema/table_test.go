@@ -9,6 +9,20 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+func TestCheckErrorCarriesTheLine(t *testing.T) {
+	type manifest struct {
+		Name string `yaml:"name"`
+	}
+	var doc yaml.Node
+	require.NoError(t, yaml.Unmarshal([]byte("name: x\n\ncolour: red\n"), &doc))
+	_, err := NewTable(reflect.TypeFor[manifest]()).Check(doc.Content[0])
+	require.EqualError(t, err, `line 3: unknown key "colour" (at colour)`)
+	require.ErrorIs(t, err, ErrUnknownKey)
+	var nodeErr *NodeError
+	require.ErrorAs(t, err, &nodeErr)
+	require.Equal(t, 3, nodeErr.Line)
+}
+
 func TestWalkStopsAtFirstAlias(t *testing.T) {
 	// A valid alias requires a preceding anchor. Parse the whole stream but walk
 	// the second item, so rejecting the anchor cannot mask an alias expansion.

@@ -211,6 +211,13 @@ func (s *AgentSpec) validate(hasCapability bool, pluginID string) error {
 	if err := ident.CheckPluginID(pluginID); err != nil {
 		return fmt.Errorf("agent capability: %w", err)
 	}
+	return s.Validate()
+}
+
+// Validate checks the key on its own: that it names a member, the bounds, the
+// path rules and the rule of each member. Its errors never hold path text.
+// pkg/agent checks a key with it before it opens a file.
+func (s *AgentSpec) Validate() error {
 	if s.Instructions == "" && len(s.Prompts) == 0 && len(s.Skills) == 0 {
 		return errAgentKey
 	}

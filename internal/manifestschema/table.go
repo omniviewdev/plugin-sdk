@@ -141,6 +141,21 @@ var ErrUnknownKey = errors.New("unknown key")
 // ErrTooComplex marks a document that exceeds a structural limit.
 var ErrTooComplex = errors.New("document is too complex")
 
+// NodeError is the error Check returns. Its text holds only the line and
+// sanitized keys and indices; Line lets a caller that walks a part of a larger
+// file report the line in that file.
+type NodeError struct {
+	// Line is the 1-based line of the node in the document Check walked.
+	Line int
+	text string
+	kind error
+}
+
+func (e *NodeError) Error() string { return e.text }
+
+// Unwrap returns ErrUnknownKey, ErrTooComplex or nil.
+func (e *NodeError) Unwrap() error { return e.kind }
+
 const (
 	maxNodes = 1 << 16 // Includes the root and mapping keys.
 	maxDepth = 32      // Root is level one.
@@ -163,7 +178,8 @@ type walker struct {
 
 // Check walks the entire tree, including types with their own UnmarshalYAML.
 // On failure it returns the enclosing top-level key (if any) for classification
-// and a diagnostic that contains only the line and sanitized keys and indices.
+// and a *NodeError: a diagnostic that contains only the line and sanitized
+// keys and indices.
 func (t *Table) Check(node *yaml.Node) (string, error) {
 	w := walker{table: t}
 	err := w.value(node, t.root)
@@ -263,7 +279,11 @@ func (w *walker) mapping(node *yaml.Node, typ reflect.Type) error {
 		if obj != nil {
 			field = obj.byKey[key.Value]
 			if field == nil {
-				return fmt.Errorf(`line %d: %w "%s" (at %s)`, key.Line, ErrUnknownKey, segment(key.Value), w.location())
+				return &NodeError{
+					Line: key.Line,
+					text: fmt.Sprintf(`line %d: %v "%s" (at %s)`, key.Line, ErrUnknownKey, segment(key.Value), w.location()),
+					kind: ErrUnknownKey,
+				}
 			}
 		}
 		if err := w.value(node.Content[i+1], field); err != nil {
@@ -275,11 +295,15 @@ func (w *walker) mapping(node *yaml.Node, typ reflect.Type) error {
 }
 
 func (w *walker) reject(node *yaml.Node, reason string) error {
-	return fmt.Errorf("line %d: %s (at %s)", node.Line, reason, w.location())
+	return &NodeError{Line: node.Line, text: fmt.Sprintf("line %d: %s (at %s)", node.Line, reason, w.location())}
 }
 
 func (w *walker) limit(node *yaml.Node, kind string) error {
-	return fmt.Errorf("line %d: %w: %s limit exceeded (at %s)", node.Line, ErrTooComplex, kind, w.location())
+	return &NodeError{
+		Line: node.Line,
+		text: fmt.Sprintf("line %d: %v: %s limit exceeded (at %s)", node.Line, ErrTooComplex, kind, w.location()),
+		kind: ErrTooComplex,
+	}
 }
 
 func (w *walker) location() string {

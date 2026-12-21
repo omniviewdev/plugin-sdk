@@ -1,0 +1,27 @@
+Headings of level one and two, in either form, are refused in instructions.
+A heading inside a fence is code, and level three is allowed.
+-- plugin.yaml --
+id: widgets
+name: Widgets
+version: 0.1.0
+capabilities: [agent]
+agent:
+  instructions: agent/instructions.md
+-- agent/instructions.md --
+Widgets come in two sizes.
+
+## Sizes
+
+Small
+-----
+
+### Allowed
+
+```text
+# not a heading in a fence
+```
+# Title
+-- want --
+agent/instructions.md:3: heading
+agent/instructions.md:5: heading
+agent/instructions.md:13: heading

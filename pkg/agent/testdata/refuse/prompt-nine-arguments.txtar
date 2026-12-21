@@ -1,0 +1,28 @@
+A prompt has at most eight arguments. The list is refused before its entries
+are read.
+-- plugin.yaml --
+id: widgets
+name: Widgets
+version: 0.1.0
+capabilities: [agent]
+agent:
+  prompts: [agent/prompts/explain.prompt.md]
+-- agent/prompts/explain.prompt.md --
+---
+name: explain
+title: Explain a widget
+description: Use when the person asks what a widget is for.
+arguments:
+  - {name: a1, kind: text}
+  - {name: a2, kind: text}
+  - {name: a3, kind: text}
+  - {name: a4, kind: text}
+  - {name: a5, kind: text}
+  - {name: a6, kind: text}
+  - {name: a7, kind: text}
+  - {name: a8, kind: text}
+  - {name: a9, kind: text}
+---
+Explain the widget.
+-- want --
+agent/prompts/explain.prompt.md:5: arguments
