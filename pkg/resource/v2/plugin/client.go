@@ -17,12 +17,13 @@ type Client struct {
 	conn        grpc.ClientConnInterface
 	featureMode atomic.Uint32
 	features    atomic.Pointer[resourcev2.FeatureSet]
+	catalog     atomic.Pointer[clientCatalog]
 }
 
 // NewClient binds resource operations to an existing gRPC connection.
 func NewClient(c grpc.ClientConnInterface) *Client { return &Client{conn: c} }
 
-func (c *Client) call(ctx context.Context, r *resourcepb.Request) (*resourcepb.Response, error) {
+func (c *Client) call(ctx context.Context, r *resourcepb.Request, opts ...grpc.CallOption) (*resourcepb.Response, error) {
 	finiteOrCatalog := r.GetCatalogRequest() != nil || r.GetGet() != nil || r.GetEnumerate() != nil ||
 		r.GetNativeQuery() != nil || r.GetMutate() != nil
 	if finiteOrCatalog && c.featureMode.Load() == 0 {
@@ -38,14 +39,8 @@ func (c *Client) call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 	r.Version = resourcev2.WireVersion
 	out := &resourcepb.Response{}
 	e := &envelope{message: out}
-	if err := c.conn.Invoke(
-		ctx,
-		resourcepb.ResourceProvider_Call_FullMethodName,
-		r,
-		e,
-		grpc.MaxCallRecvMsgSize(MaxWireBytes),
-		grpc.MaxCallSendMsgSize(MaxWireBytes),
-	); err != nil {
+	opts = append(opts, grpc.MaxCallRecvMsgSize(MaxWireBytes), grpc.MaxCallSendMsgSize(MaxWireBytes))
+	if err := c.conn.Invoke(ctx, resourcepb.ResourceProvider_Call_FullMethodName, r, e, opts...); err != nil {
 		return nil, domainError(err)
 	}
 	err = e.err
@@ -63,13 +58,23 @@ func (c *Client) call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 
 // Catalog discovers the provider's catalog for the explicit route.
 func (c *Client) Catalog(ctx context.Context, in resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	return c.readCatalog(ctx, in, "")
+}
+
+// A source needs one descriptor, not an owned copy of every type. Only
+// internal admission may borrow a descriptor from the immutable reply.
+func (c *Client) readCatalog(ctx context.Context, in resourcev2.CatalogRequest, sourceType string) (resourcev2.Catalog, error) {
 	p, err := resourcev2.ToProtoCatalogRequest(in)
 	if err != nil {
 		return resourcev2.Catalog{}, err
 	}
-	out, err := c.call(ctx, &resourcepb.Request{Operation: &resourcepb.Request_CatalogRequest{CatalogRequest: p}})
+	r := &resourcepb.Request{Operation: &resourcepb.Request_CatalogRequest{CatalogRequest: p}}
+	out, previous, token, err := c.requestCatalog(ctx, in, r)
 	if err != nil {
 		return resourcev2.Catalog{}, err
+	}
+	if out.Result == nil && previous != nil && token == previous.token {
+		return catalogResult(previous.value, sourceType), nil
 	}
 	if out.GetCatalog() == nil {
 		return resourcev2.Catalog{}, invalid("unexpected response result")
@@ -85,7 +90,25 @@ func (c *Client) Catalog(ctx context.Context, in resourcev2.CatalogRequest) (res
 	if err = resourcev2.ValidateCatalogFeatures(catalog, features); err != nil {
 		return resourcev2.Catalog{}, err
 	}
+	if token != "" {
+		c.catalog.Store(&clientCatalog{route: in.Route, token: token, value: catalog})
+		return catalogResult(catalog, sourceType), nil
+	}
 	return catalog, nil
+}
+
+func catalogResult(catalog resourcev2.Catalog, sourceType string) resourcev2.Catalog {
+	if sourceType == "" {
+		return cloneTransportCatalog(catalog)
+	}
+	for i := range catalog.Types {
+		if catalog.Types[i].Type == sourceType {
+			catalog.Types = catalog.Types[i : i+1 : i+1]
+			return catalog
+		}
+	}
+	catalog.Types = nil
+	return catalog
 }
 
 // finiteClientOperation retains admission before encoding and validates decoded
