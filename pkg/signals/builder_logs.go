@@ -45,6 +45,9 @@ type LogsBuilder struct {
 	source   []uint32
 	origin   []uint16
 	replay   bitset
+	// sourceIDs holds the id of each source that was added, and whether the text rule changed it, so that two ids that
+	// the repair makes one are not both added.
+	sourceIDs map[string]bool
 }
 
 // NewLogs starts a logs frame.
@@ -69,13 +72,19 @@ func NewLogs(spec LogsSpec) *LogsBuilder {
 // AddSource adds a log source to the frame's table, and returns its number, which a line holds. The entry is about
 // the subject with the number that AddSubject gave, and says whether the times of its lines are when the source wrote
 // them. A source is refused, and nothing is added, when its id is empty or too long or a label breaks a cap of the
-// labels of a source. The refusal is an *Error that the caller handles by dropping that source, and it is not a
-// refusal of the frame. Text that is not UTF-8 is repaired, as the builder does.
+// labels of a source, or when its id, once the text rule has repaired it, is the id of a source that was added before
+// (two ids that differ only by what a repair replaces would be one id to a host). The refusal is an *Error that the
+// caller handles by dropping that source, and it is not a refusal of the frame. Text that is not UTF-8, or that holds
+// a character that the text rule refuses, is repaired, as the builder does. Two ids that are equal and were not
+// repaired are as they always were: nothing holds ids to be unique but this case.
 func (b *LogsBuilder) AddSource(id string, subject uint32, timesAreSource bool, labels ...Label) (uint32, error) {
 	if b.done {
 		return 0, ErrBuilderUsed
 	}
 	id, idChanged := cleaned(id)
+	if repaired, taken := b.sourceIDs[id]; taken && (repaired || idChanged) {
+		return 0, refuseFrame(RuleSourceEntry, "the id of the log source is the id of another after the repair of text")
+	}
 	labels, labelsChanged := cleanedLabels(labels)
 	entry := SourceEntry{ID: id, Subject: subject, Labels: labels, TimesAreSource: timesAreSource}
 	if err := checkSourceEntry(&entry); err != nil {
@@ -91,6 +100,10 @@ func (b *LogsBuilder) AddSource(id string, subject uint32, timesAreSource bool, 
 	if idChanged || labelsChanged {
 		b.cut(CauseUTF8)
 	}
+	if b.sourceIDs == nil {
+		b.sourceIDs = make(map[string]bool)
+	}
+	b.sourceIDs[id] = b.sourceIDs[id] || idChanged
 	entry.N = b.nextSource
 	b.nextSource++
 	b.size += sourceEntrySize(&entry)

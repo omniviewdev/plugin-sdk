@@ -2,8 +2,12 @@
 // signals.Provider, and the client that the host holds of it, which is a signals.Provider too.
 //
 // A plugin registers one capability, "signals", with RegisterPlugin, and announces it only by doing so: a plugin that
-// registers no provider reports no signals capability, and a host sends the service's requests only to a plugin that
-// reported it, so no field of the wire is ever sent to a peer that did not announce the feature.
+// registers no provider reports no signals capability.
+//
+// The precondition of the caller: the client does not check the capability. A host makes a Client only for a plugin
+// that reported "signals", and sends no field of the wire to a peer that did not announce the feature. A Client of a
+// plugin that did not is a caller's bug, which the plugin answers as Unimplemented. A host built before the capability
+// refuses a plugin that registers it, so a plugin that registers it needs a host that is upgraded first.
 //
 // # Server
 //

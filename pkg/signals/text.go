@@ -25,11 +25,23 @@ import (
 // does for a byte that is not UTF-8. A refusal and a repair are in the words of this package: neither holds a byte
 // that was read.
 //
-// What the rule does not hold is data and not words: the bytes of a log line, the values of a string column, the
-// expression and the param values of a recipe, which the evaluator reads in its own language and the host never reads,
-// and the texts of a subject, which are a resource's own identity that the host asked about and the resource package
-// holds. What the host sends is not held to it either: a search that a person typed, or the cursor of the previous
-// page, keeps to its length and UTF-8.
+// What the rule leaves out, and who owns the cleaning of each, so that none is left to nobody:
+//
+//   - The bytes of a log line (the body column of a logs frame) are as the source wrote them. The logs port states the
+//     rule of a log body (S2 PR 8). The window shows them as written, and an agent receives them redacted through the
+//     host's agentout.
+//   - The other values of a string column, which include the reason, message and origin columns of an events frame, are
+//     text that a person reads and an agent receives, and this package checks their length only. They are rows, and a
+//     rule on a row would make a frame refuse for one bad cell. The host's window renders them as text and never as
+//     markup, and an agent receives them through agentout, as it does a log line.
+//   - The expression and the param values of a recipe are the evaluator's own language, which the host never reads.
+//     The evaluator, which is another plugin, owns what it does with them.
+//   - The texts of a subject (a route, an address, a part) are a resource's own identity. pkg/resource/v2 holds them to
+//     UTF-8 and its caps and to no more, and this package adds the caps of the wire. A frame relies on the host to
+//     match the subjects that a frame names against the subjects that the request asked about, so that a subject that
+//     a provider made up is refused there.
+//   - What the host sends is not held to the rule: a search that a person typed, or the cursor of the previous page,
+//     keeps to its length and UTF-8.
 
 // unsafeRune reports whether the text rule refuses the character.
 func unsafeRune(r rune) bool {

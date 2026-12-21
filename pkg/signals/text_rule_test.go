@@ -92,9 +92,33 @@ func infoKind(name string, rule signals.Rule, set func(*signals.SourceInfo, stri
 	}}
 }
 
+// sourceKinds are the five texts of a source, whether the frame's or a descriptor's. A datasource is not native.
+func sourceKinds() []textKind {
+	fields := []struct {
+		name string
+		set  func(*signals.Source, string)
+	}{
+		{"the plugin id", func(s *signals.Source, v string) { s.PluginID = "p" + v }},
+		{"the connection id", func(s *signals.Source, v string) { s.ConnectionID = "c" + v }},
+		{"the provider id", func(s *signals.Source, v string) { s.ProviderID = "p" + v }},
+		{"the datasource uid", func(s *signals.Source, v string) { s.Native, s.DatasourceUID = false, "u"+v }},
+		{"the datasource kind", func(s *signals.Source, v string) { s.Native, s.DatasourceKind = false, "k"+v }},
+	}
+	var kinds []textKind
+	for _, field := range fields {
+		kinds = append(kinds,
+			frameKind(field.name+" of the source of a frame", signals.RuleSource, gridBase,
+				func(f *signals.Frame, s string) { field.set(&f.Meta.Source, s) }),
+			descriptorKind(field.name+" of the source of a signal", signals.RuleSource,
+				func(d *signals.Descriptor, s string) { field.set(&d.Source, s) }),
+		)
+	}
+	return kinds
+}
+
 func textKinds() []textKind {
 	logsSources := func(f *signals.Frame) *signals.SourceEntry { return &f.Meta.Sources[0] }
-	return []textKind{
+	return append(sourceKinds(), []textKind{
 		frameKind("the name of a field", signals.RuleFieldName, gridBase, func(f *signals.Frame, s string) {
 			valueField(f).Name = "value" + s
 		}),
@@ -116,9 +140,6 @@ func textKinds() []textKind {
 			f.Meta.Message = text
 			return f.Validate(nil)
 		}},
-		frameKind("a text of the source of a frame", signals.RuleSource, gridBase, func(f *signals.Frame, s string) {
-			f.Meta.Source.ProviderID = s
-		}),
 		frameKind("the plugin id of a subject", signals.RuleSubjectEntry, gridBase, func(f *signals.Frame, s string) {
 			f.Meta.Subjects[0].PluginID = "plugin" + s
 		}),
@@ -133,9 +154,6 @@ func textKinds() []textKind {
 
 		descriptorKind("the display name of a signal", signals.RuleDisplay, func(d *signals.Descriptor, s string) {
 			d.Display = s
-		}),
-		descriptorKind("a text of the source of a signal", signals.RuleSource, func(d *signals.Descriptor, s string) {
-			d.Source.ProviderID = s
 		}),
 		descriptorKind("the provider of a target", signals.RuleApplies, func(d *signals.Descriptor, s string) {
 			d.Applies.Targets[0].Provider = "alpha" + s
@@ -218,7 +236,7 @@ func textKinds() []textKind {
 		{name: "the cursor of a page of values", rule: signals.RuleCursor, check: func(_ testing.TB, text string) error {
 			return signals.FacetValuePage{Next: text}.Validate()
 		}},
-	}
+	}...)
 }
 
 func TestEveryKindOfProviderTextRefusesEveryUnsafeCharacter(t *testing.T) {

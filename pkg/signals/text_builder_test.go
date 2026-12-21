@@ -73,6 +73,46 @@ func TestTheMessageOfAFrameWithNoDataIsRepaired(t *testing.T) {
 	}
 }
 
+// Two ids that differ only by what a repair replaces are one id afterwards, and a host that names a source by its id
+// would take the two for one. The builder refuses the second, as it refuses any source that it cannot represent, and
+// the caller drops that source.
+func TestTwoLogSourceIdsThatAreOneAfterRepairAreNotBothAdded(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		first, second string
+	}{
+		{"two repaired", "api-1/a\x00b", "api-1/a\u200bb"},
+		{"the second repaired", "api-1/a\uFFFDb", "api-1/a\x00b"},
+		{"the first repaired", "api-1/a\x00b", "api-1/a\uFFFDb"},
+		{"not UTF-8", "api-1/a\xffb", "api-1/a\u202eb"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := signals.NewLogs(signals.LogsSpec{})
+			subject, err := b.AddSubject(testPlugin, resource("api-1"))
+			require.NoError(t, err)
+			first, err := b.AddSource(tc.first, subject, true)
+			require.NoError(t, err)
+			_, err = b.AddSource(tc.second, subject, true)
+			requireRule(t, err, signals.RuleSourceEntry)
+			b.Line(signals.Line{Source: first, Time: testStart, Body: []byte("line")})
+			frame, err := b.Frame()
+			require.NoError(t, err, "a refused source is dropped and the frame is not refused")
+			require.Len(t, frame.Meta.Sources, 1)
+			require.NoError(t, frame.Validate(nil))
+		})
+	}
+}
+
+func TestSourceIdsThatNeededNoRepairAreNotHeldToBeUnique(t *testing.T) {
+	b := signals.NewLogs(signals.LogsSpec{})
+	subject, err := b.AddSubject(testPlugin, resource("api-1"))
+	require.NoError(t, err)
+	_, err = b.AddSource("api-1/main", subject, true)
+	require.NoError(t, err)
+	_, err = b.AddSource("api-1/main", subject, false)
+	require.NoError(t, err, "a repeat that the repair did not make is as it was before")
+}
+
 func TestTheTextOfALogSourceIsRepaired(t *testing.T) {
 	for _, bad := range unsafeCharacters() {
 		b := signals.NewLogs(signals.LogsSpec{})
@@ -89,6 +129,7 @@ func TestTheTextOfALogSourceIsRepaired(t *testing.T) {
 		require.NotContains(t, entry.Labels[0].Key, bad.text, bad.name)
 		require.NotContains(t, entry.Labels[0].Value, bad.text, bad.name)
 		require.Equal(t, signals.Cut(signals.CauseUTF8), frame.Meta.Truncated, bad.name)
-		require.Equal(t, "line"+bad.text+"kept", stringsOfField(&frame.Fields[logsBody], 1)[0], "a log body keeps its bytes")
+		body := stringsOfField(&frame.Fields[logsBody], 1)[0]
+		require.Equal(t, "line"+bad.text+"kept", body, "a log body keeps its bytes")
 	}
 }
