@@ -71,6 +71,33 @@ func TestLoadRefusesABadCapabilityList(t *testing.T) {
 	}
 }
 
+// A key that is present must hold a list of strings: a null entry or a null
+// list is refused, never dropped. An absent key and an empty list both load
+// with no capabilities.
+func TestLoadCapabilityListShape(t *testing.T) {
+	for name, manifest := range map[string]string{
+		"null entry":       "id: acme\ncapabilities: [resource, null]\n",
+		"only null entry":  "id: acme\ncapabilities: [null]\n",
+		"number entry":     "id: acme\ncapabilities: [resource, 1]\n",
+		"null list":        "id: acme\ncapabilities:\n",
+		"scalar":           "id: acme\ncapabilities: resource\n",
+		"nested sequence":  "id: acme\ncapabilities: [[resource]]\n",
+		"null with themes": "id: acme\ncapabilities: [themes, ~]\nthemes: {families: [themes/a.theme.json]}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			var meta config.PluginMeta
+			require.ErrorContains(t, meta.Load(strings.NewReader(manifest)), "capabilities must be a list of strings")
+		})
+	}
+	for name, manifest := range map[string]string{"absent": "id: acme\n", "empty list": "id: acme\ncapabilities: []\n"} {
+		t.Run(name, func(t *testing.T) {
+			var meta config.PluginMeta
+			require.NoError(t, meta.Load(strings.NewReader(manifest)))
+			require.Empty(t, meta.Capabilities)
+		})
+	}
+}
+
 func TestLoadAcceptsEveryCapability(t *testing.T) {
 	var meta config.PluginMeta
 	manifest := "id: acme\ncapabilities: [" + strings.Join(capability.Names(), ", ") + "]\n" +

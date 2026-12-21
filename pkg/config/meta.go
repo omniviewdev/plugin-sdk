@@ -239,8 +239,7 @@ func (m *PluginMeta) UnmarshalYAML(node *yaml.Node) error {
 	if fields.Checks.Kind != 0 && fields.Checks.Kind != yaml.MappingNode {
 		return errors.New("checks must contain only a packs list")
 	}
-	if (fields.Themes.Kind != 0 || fields.Checks.Kind != 0) &&
-		fields.Capabilities.Kind != 0 && !yamlStringList(&fields.Capabilities) {
+	if fields.Capabilities.Kind != 0 && !yamlStringList(&fields.Capabilities) {
 		return errors.New("capabilities must be a list of strings")
 	}
 	if fields.Roles.Kind != 0 && fields.Roles.Kind != yaml.SequenceNode {
