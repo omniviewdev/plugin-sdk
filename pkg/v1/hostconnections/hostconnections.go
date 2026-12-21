@@ -116,7 +116,11 @@ func (b *Binding) Context(ctx context.Context, owner string, route resourcev2.Ac
 	if b.conn == nil {
 		return nil, ErrHostConnectionsUnavailable
 	}
-	return context.WithValue(ctx, contextKey{}, &client{rpc: pb.NewHostConnectionsClient(b.conn), token: append([]byte(nil), token...), owner: owner, route: route}), nil
+	delegated := &client{
+		rpc: pb.NewHostConnectionsClient(b.conn), token: append([]byte(nil), token...),
+		owner: owner, route: route, life: ctx,
+	}
+	return context.WithValue(ctx, contextKey{}, delegated), nil
 }
 
 type client struct {
@@ -124,6 +128,9 @@ type client struct {
 	token []byte
 	owner string
 	route resourcev2.AccessRoute
+	// life is the invocation context. The client dies with it: one a handler keeps past
+	// its call, or hands to another goroutine, cannot use the token after the call ends.
+	life context.Context
 }
 
 func invalid() error {
@@ -132,6 +139,9 @@ func invalid() error {
 
 // call sends only supported callback variants and admits bounded response frames.
 func (c *client) call(ctx context.Context, owner, target string, op any) (*pb.CallResponse, error) {
+	if c.life.Err() != nil {
+		return nil, resourcev2.DelegationNotActive()
+	}
 	if owner != c.owner {
 		return nil, invalid()
 	}

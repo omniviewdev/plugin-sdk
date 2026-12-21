@@ -102,6 +102,10 @@ func streamActionHandler(srv any, stream grpc.ServerStream) (result error) {
 	if r.GetAction().GetDryRun() {
 		return rpcError(invalid("a stream cannot be a dry run"))
 	}
+	// A delegation is one finite call's grant: a stream outlives its first reply.
+	if len(r.GetAction().GetDelegationToken()) != 0 {
+		return rpcError(invalid("a stream carries no delegation token"))
+	}
 	in, err := resourcev2.FromProtoActionRequest(r.Action)
 	if err != nil {
 		return rpcError(err)

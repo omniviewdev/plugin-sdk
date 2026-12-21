@@ -1,6 +1,7 @@
 package resourcev2
 
 import (
+	"bytes"
 	"encoding/json"
 	"sort"
 	"strconv"
@@ -294,9 +295,10 @@ func toMutationRequest(v MutationRequest) *resourcepb.MutationInput {
 // and no route for a plugin action. Callers validate the request first.
 func toActionRequest(v ActionRequest) *resourcepb.ActionInput {
 	p := &resourcepb.ActionInput{
-		Action:      v.Action,
-		Input:       toValue(v.Input),
-		OperationId: v.OperationID,
+		Action:          v.Action,
+		Input:           toValue(v.Input),
+		OperationId:     v.OperationID,
+		DelegationToken: bytes.Clone(v.DelegationToken),
 	}
 	scope := v.Scope()
 	if scope != sdkaction.ScopePlugin {
@@ -669,9 +671,10 @@ func (d *adapterDecoder) action(p *resourcepb.ActionInput) ActionRequest {
 		return ActionRequest{}
 	}
 	v := ActionRequest{
-		Action:      p.Action,
-		Input:       d.value(p.Input),
-		OperationID: p.OperationId,
+		Action:          p.GetAction(),
+		Input:           d.value(p.GetInput()),
+		OperationID:     p.GetOperationId(),
+		DelegationToken: bytes.Clone(p.GetDelegationToken()),
 	}
 	// A missing route is the empty route of a plugin action. A message that carries
 	// a target or route it leaves empty is not the form the encoder writes: refuse it

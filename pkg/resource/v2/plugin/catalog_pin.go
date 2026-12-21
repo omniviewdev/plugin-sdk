@@ -39,6 +39,15 @@ func (s *server) checkFiniteRoute(ctx context.Context, r *resourcepb.Request) er
 	return s.checkCatalogRoute(ctx, finiteRoute(r))
 }
 
+// actionRoute is the route of an action message whose catalog this plugin fences. A
+// delegated action names the owner's connection, which no catalog of this plugin holds.
+func actionRoute(a *resourcepb.ActionInput) *resourcepb.AccessRoute {
+	if len(a.GetDelegationToken()) != 0 {
+		return nil
+	}
+	return a.GetRoute()
+}
+
 func finiteRoute(r *resourcepb.Request) *resourcepb.AccessRoute {
 	switch op := r.Operation.(type) {
 	case *resourcepb.Request_Get:
@@ -50,7 +59,7 @@ func finiteRoute(r *resourcepb.Request) *resourcepb.AccessRoute {
 	case *resourcepb.Request_Mutate:
 		return op.Mutate.GetRoute()
 	case *resourcepb.Request_Action:
-		return op.Action.GetRoute()
+		return actionRoute(op.Action)
 	}
 	return nil
 }

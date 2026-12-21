@@ -216,6 +216,11 @@ func (p *Plugin) RegisterCapability(capability string, registration plugin.Plugi
 	}); ok {
 		consumer.BindHostConnections(p.hostConnections)
 	}
+	// A delegated connection action runs under the process-wide binding. The resource
+	// transport cannot import the binding's package, so it takes it as an interface.
+	if resource, managed := registration.(*rp.GRPCPlugin); managed {
+		resource.BindConnections(p.hostConnections)
+	}
 	// Registration is replaceable before Serve. Detach the old pair even
 	// when its successor is not a managed resource or consumes no slots.
 	pairChanged := capability == "resource" || capability == "credential"

@@ -28,8 +28,16 @@ func TestActionCatalogResponseEnforcesResourceRouting(t *testing.T) {
 	typed := sdkaction.Descriptor{ID: "report", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectRead}
 	connection := sdkaction.Descriptor{ID: "report", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead}
 	plugin := sdkaction.Descriptor{ID: "report", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead}
-	toolsOnly := connection
-	toolsOnly.ConnectionOwner = "resource"
+	delegated := connection
+	delegated.ConnectionOwner = "resource"
+	delegatedInstance := instance
+	delegatedInstance.ConnectionOwner = "resource"
+	delegatedStream := delegated
+	delegatedStream.Streaming = true
+	delegatedPreview := delegated
+	delegatedPreview.Effect, delegatedPreview.Preview = sdkaction.EffectWrite, sdkaction.PreviewDryRun
+	undelegatedStream, undelegatedPreview := delegatedStream, delegatedPreview
+	undelegatedStream.ConnectionOwner, undelegatedPreview.ConnectionOwner = "", ""
 	colliding := typed
 	colliding.ID = instance.ID
 	badSchema := &sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{
@@ -57,7 +65,12 @@ func TestActionCatalogResponseEnforcesResourceRouting(t *testing.T) {
 		{"connection on typed catalog", route, "type", []sdkaction.Descriptor{instance, connection}, "INVALID_REQUEST"},
 		{"instance on connection catalog", route, "", []sdkaction.Descriptor{connection, instance}, "INVALID_REQUEST"},
 		{"connection on plugin catalog", AccessRoute{}, "", []sdkaction.Descriptor{connection}, "INVALID_REQUEST"},
-		{"tools connection owner", route, "", []sdkaction.Descriptor{toolsOnly}, "INVALID_REQUEST"},
+		{"connection owner on a connection action", route, "", []sdkaction.Descriptor{delegated}, ""},
+		{"streaming connection action with no owner", route, "", []sdkaction.Descriptor{undelegatedStream}, ""},
+		{"connection action with a preview and no owner", route, "", []sdkaction.Descriptor{undelegatedPreview}, ""},
+		{"owner on an instance action", route, "type", []sdkaction.Descriptor{delegatedInstance}, "INVALID_REQUEST"},
+		{"owner on a streaming action", route, "", []sdkaction.Descriptor{delegatedStream}, "INVALID_REQUEST"},
+		{"owner on an action with a preview", route, "", []sdkaction.Descriptor{delegatedPreview}, "INVALID_REQUEST"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := ValidateActionCatalogResponse(tc.route, tc.typ, tc.descriptors)

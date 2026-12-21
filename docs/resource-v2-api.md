@@ -91,7 +91,7 @@ Create, mutation update, and delete are independent. Source updates never admit 
 | `Config.ResolveRegistration` | Optional dynamic resolver; return the requested type and matching route |
 | `Config.DynamicSources` | Advertise dynamically resolved source callbacks during feature negotiation |
 | `Config.DynamicStreamingActions` | Advertise dynamically resolved `StreamAction` callbacks during feature negotiation |
-| `Config.ConnectionActions` | Actions of a connection, which have no resource type: descriptors with `connection` scope and their `Action` and `StreamAction` handlers, which receive the route's leased client |
+| `Config.ConnectionActions` | Actions of a connection, which have no resource type: descriptors with `connection` scope and their `Action` and `StreamAction` handlers, which receive the route's leased client. A descriptor with a `ConnectionOwner` runs on the owner's connection instead: see [connection actions on another plugin's connection](#connection-actions-on-another-plugins-connection) |
 | `Config.PluginActions` | Actions of the plugin itself, which have no route: descriptors with `plugin` scope and their `Action` and `StreamAction` handlers, which receive no client |
 | `Config.Lifecycle` | Optional configured-client ownership; [setup](connections.md#choose-client-ownership) |
 | `Config.ErrorClassifier` | Fallback classification after registration classifier declines |
@@ -349,7 +349,7 @@ All types below live in [domain.go](../pkg/resource/v2/domain.go). Request conta
 | `EnumerateRequest` | `Target`, `PageSize`, optional source `Cursor` |
 | `NativeQueryRequest` | `Target`, `Language`, typed `Query`, `PageSize`, optional `Cursor` |
 | `MutationRequest` | `Route`, `Reference`, `Operation`, typed `Input`, optional native `ExpectedRevision` |
-| `ActionRequest` | Scope-specific route and target, action ID `Action`, typed `Input`, optional `ExpectedDescriptor` and `OperationID` |
+| `ActionRequest` | Scope-specific route and target, action ID `Action`, typed `Input`, optional `ExpectedDescriptor` and `OperationID`, and the host's `DelegationToken` for a connection action with a `ConnectionOwner` |
 
 `ExpectedRevision` is an optimistic-write observation, not a catalog pin. Canonical reads require an explicit representation. A host may resolve omitted UI selection only through the catalog's explicit `DefaultRepresentation`.
 
@@ -522,6 +522,19 @@ How the SDK holds the arm:
 - The plugin states `FeatureActionAccess` (`actionAccess`) only to a host that announced it, and the SDK client asks only a plugin that states it. The wire is the `actionAccess` ancillary operation: the route, and one JSON document of at most 16 KiB each way in `access_json` and in the response `json`. Both are strict: no unknown member, no duplicate key.
 - A request names 1 to 32 distinct action IDs of one target. The SDK server refuses the whole request, before it calls the provider, when an ID is not in the provider's catalog for that target, is of another scope, or declares no `Provider`. The server calls only `ActionAccess`, never `Action`. Answers for actions the request did not name are dropped before the rest are checked, so a valid denial beside them survives. A bad answer (a denial with no reason, an unknown state, an answer twice) is `INTERNAL` and is not returned.
 - A registration that declares the arm needs `ActionAccess`, and one that has `ActionAccess` and declares no arm is refused: `NewController` returns `INVALID_REQUEST`. A registration that `ResolveRegistration` produces needs `Config.DynamicActionAccess`, which states the trait before any type is resolved; one that declares the arm or has a handler without the flag is refused. A direct provider implements `resourcev2.ActionAccessor`, and one that lists `actionAccess` among its own traits without it has the trait withdrawn.
+
+### Connection actions on another plugin's connection
+
+A connection action with `Descriptor.ConnectionOwner` runs on a connection the host borrowed from the owner plugin. Declare it in `Config.ConnectionActions`, as any connection action. It differs in four ways:
+
+- The host sends it `ActionRequest.DelegationToken`: the host's grant for this one call. Only the host sets it. It has no JSON member, so a window cannot send one, and no `fmt` verb, `slog` call or encoding shows its bytes. It is opaque and 1 to `MaxDelegationTokenBytes` (64) bytes.
+- `ActionRequest.Route` names the **owner's** connection. This plugin's catalog does not hold it, so the SDK neither admits the route against that catalog nor fences the result with it: the host's delegation admitted it. The handler gets a nil client. It finds the borrowed connection in its context: `hostconnections.FromContext(ctx)`.
+- The descriptor and the request agree in both directions, before the handler runs. An owner descriptor with no token is `DELEGATION_NOT_ACTIVE` ("The delegated action is not active."). A token for a descriptor with no owner is `INVALID_REQUEST` ("The action takes no delegation."). A token for an instance, type or plugin target is `INVALID_REQUEST` ("A delegation token needs a connection action.").
+- It is a unary action with no preview. The catalog refuses an owner descriptor that streams or declares a preview. A dry run or a stream that carries a token is refused. The SDK client sends a delegated action by prepared dispatch only, with the pinned descriptor.
+
+The SDK server binds the token for the call alone: the owner is the descriptor's, the route is the request's, and the bound client ends with the call. A second call that presents a token already in flight is `DELEGATION_NOT_ACTIVE`, for any action or route. A client a handler keeps past its call refuses every operation with the same error. The token never appears in an error, a log line or a span. The host's service still checks each callback: the token, the owner, the route, the operation, the grant and that the owner connection is started.
+
+Not every refusal is the SDK's. The host issues the token for one call and retires it when the call ends, so it also refuses a token that has expired or whose call has ended. A provider access arm cannot be combined with an owner: an access request carries no token.
 
 ### Read actions that follow changes
 

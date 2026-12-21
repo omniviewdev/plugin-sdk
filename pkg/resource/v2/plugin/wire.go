@@ -490,6 +490,11 @@ func (s *wireMessage) validateBytes(f protoreflect.FieldDescriptor, v []byte) er
 			return actionDescriptorJSONError(err, "invalid expected action descriptor")
 		}
 	}
+	if s.descriptor.FullName() == "omniview.resource.v2.ActionInput" && f.Name() == "delegation_token" {
+		if len(v) == 0 || len(v) > resourcev2.MaxDelegationTokenBytes {
+			return invalid("invalid delegation token")
+		}
+	}
 	if f.FullName() == "omniview.resource.v2.AncillaryRequest.access_json" {
 		if len(v) == 0 {
 			return invalid("empty action access request")

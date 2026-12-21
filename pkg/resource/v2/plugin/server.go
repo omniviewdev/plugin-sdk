@@ -25,11 +25,15 @@ type GRPCPlugin struct {
 	// OwnerID is the installed identity, not the canonical resource provider.
 	// Without it the optional extension service is not registered.
 	OwnerID string
+
+	// connections binds the delegation of an action that runs on another plugin's
+	// connection. BindConnections sets it before Serve.
+	connections ConnectionBinder
 }
 
 // GRPCServer registers resource services with the plugin's gRPC server.
 func (p *GRPCPlugin) GRPCServer(_ *goplugin.GRPCBroker, s *grpc.Server) error {
-	register(s, p.Impl, p.SettingsProvider)
+	register(s, p.Impl, p.SettingsProvider, p.connections)
 	registerRelatedOwner(s, p)
 	return nil
 }
@@ -54,7 +58,7 @@ func ServerOptions() []grpc.ServerOption {
 }
 
 // RegisterServer registers resource services without a settings provider.
-func RegisterServer(s *grpc.Server, p resourcev2.Provider) { register(s, p, nil) }
+func RegisterServer(s *grpc.Server, p resourcev2.Provider) { register(s, p, nil, nil) }
 
 type server struct {
 	resourcepb.UnimplementedResourceProviderServer
@@ -63,9 +67,12 @@ type server struct {
 	settings   pkgsettings.Provider
 	operations operationRegistry
 	catalog    atomic.Pointer[serverCatalog]
+	// connections binds a delegated action's token to its call. Nil refuses such actions.
+	connections ConnectionBinder
+	delegations delegations
 }
 
-func register(s *grpc.Server, p resourcev2.Provider, settings pkgsettings.Provider) {
+func register(s *grpc.Server, p resourcev2.Provider, settings pkgsettings.Provider, connections ConnectionBinder) {
 	desc := resourcepb.ResourceProvider_ServiceDesc
 	desc.Methods = []grpc.MethodDesc{{
 		MethodName: rpcCallMethod,
@@ -78,7 +85,7 @@ func register(s *grpc.Server, p resourcev2.Provider, settings pkgsettings.Provid
 			return callHandler(ctx, srv, dec, interceptor)
 		},
 	}}
-	owner := &server{impl: p, settings: settings}
+	owner := &server{impl: p, settings: settings, connections: connections}
 	s.RegisterService(&desc, owner)
 	registerAncillary(s, owner)
 	registerSources(s, owner)
@@ -381,6 +388,9 @@ func (s *server) dispatchActionPreview(
 	if op.Action.GetOperationId() != "" {
 		return nil, invalid("a dry run carries no operation id")
 	}
+	if len(op.Action.GetDelegationToken()) != 0 {
+		return nil, invalid("a dry run carries no delegation token")
+	}
 	in, err := resourcev2.FromProtoActionRequest(op.Action)
 	if err != nil {
 		return nil, err
@@ -440,7 +450,15 @@ func (s *server) dispatchAction(ctx context.Context, op *resourcepb.Request_Acti
 	if err != nil {
 		return nil, err
 	}
-	run, err := s.operations.start(ctx, in.OperationID, descriptor)
+	// The provider sees a delegation only through the context bound here, for this
+	// call, its descriptor's owner and its request's route. It runs after the
+	// descriptor and the request agree on delegation, and never before.
+	actionCtx, release, err := s.bindDelegation(ctx, in, descriptor)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	run, err := s.operations.start(actionCtx, in.OperationID, descriptor)
 	if err != nil {
 		return nil, err
 	}
@@ -458,7 +476,7 @@ func (s *server) dispatchAction(ctx context.Context, op *resourcepb.Request_Acti
 			err = invalidActionResponse(err)
 		}
 	}
-	if fenceErr := s.checkActionRoute(ctx, op.Action.GetRoute()); fenceErr != nil {
+	if fenceErr := s.checkActionRoute(ctx, actionRoute(op.Action)); fenceErr != nil {
 		return nil, actionoutcome.MarkUnknown(fenceErr)
 	}
 	return out, err

@@ -97,6 +97,9 @@ func (c *Client) callPreview(
 	if in.OperationID != "" {
 		return sdkaction.Preview{}, invalid("a dry run carries no operation id")
 	}
+	if in.Delegated() {
+		return sdkaction.Preview{}, invalid("a dry run carries no delegation token")
+	}
 	features, err := c.negotiateFeatures(ctx)
 	if err != nil {
 		return sdkaction.Preview{}, err
@@ -155,6 +158,12 @@ func decodePreview(raw []byte) (sdkaction.Preview, error) {
 func (c *Client) admitActionInput(
 	ctx context.Context, in resourcev2.ActionRequest, typ *resourcev2.ResourceType, streaming bool,
 ) (*resourcepb.ActionInput, *sdkaction.Descriptor, error) {
+	if in.Delegated() && (streaming || typ == nil) {
+		// The token goes only to the descriptor the caller pinned, on the finite lane:
+		// prepared dispatch needs no discovery of the owner's route, which no catalog
+		// of this plugin holds.
+		return nil, nil, invalid("a delegated action is a pinned finite action")
+	}
 	descriptor := in.ExpectedDescriptor
 	if typ == nil {
 		var err error
@@ -226,7 +235,8 @@ func validatePreparedAction(
 			return err
 		}
 	}
-	if scope != sdkaction.ScopePlugin {
+	// A delegated action names the owner's connection: no catalog of this plugin pins it.
+	if scope != sdkaction.ScopePlugin && !in.Delegated() {
 		revision, _ := resourcev2.CatalogRevisionForRouteFromContext(ctx, provider, in.Route)
 		if err := resourcev2.ValidateCatalogRevision(revision); err != nil {
 			return err

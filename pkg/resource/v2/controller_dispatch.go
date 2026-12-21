@@ -370,7 +370,10 @@ func (c *Controller[T]) beginAction(ctx context.Context, request ActionRequest, 
 	if err = ValidateActionRequest(request); err != nil {
 		return run, err
 	}
-	if request.Scope() == sdkaction.ScopePlugin {
+	if request.Scope() == sdkaction.ScopePlugin || request.Delegated() {
+		// A plugin action has no route. A delegated action has the owner's, which no
+		// client of this plugin serves: its handler gets a nil client and the borrowed
+		// connection from the context the server bound.
 		var cancel context.CancelFunc
 		run.ctx, cancel, err = c.controllerContext(ctx)
 		run.done = cancel
@@ -388,9 +391,9 @@ func (c *Controller[T]) beginAction(ctx context.Context, request ActionRequest, 
 }
 
 // fenceAction rejects a result the admitted catalog no longer backs. A plugin
-// action has no catalog.
+// action has no catalog, and a delegated action runs on a catalog of the owner's.
 func (c *Controller[T]) fenceAction(ctx context.Context, request ActionRequest) error {
-	if request.Scope() == sdkaction.ScopePlugin {
+	if request.Scope() == sdkaction.ScopePlugin || request.Delegated() {
 		return nil
 	}
 	return c.fenceCatalog(ctx, request.Route)

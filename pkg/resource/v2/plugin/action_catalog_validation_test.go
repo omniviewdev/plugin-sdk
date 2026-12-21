@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"strconv"
 	"testing"
 
 	"google.golang.org/grpc"
@@ -49,6 +50,16 @@ func TestServerRefusesCatalogThatBreaksAuthoringRules(t *testing.T) {
 	}
 }
 
+// ownedAction is a one-action catalog whose action names a connection owner.
+func ownedAction(scope string, streaming bool, preview string) string {
+	member := ""
+	if preview != "" {
+		member = `,"preview":"` + preview + `"`
+	}
+	return `[{"id":"restart","scope":"` + scope + `","streaming":` + strconv.FormatBool(streaming) +
+		`,"effect":"write"` + member + `,"connectionOwner":"owner"}]`
+}
+
 func TestClientRefusesCatalogThatBreaksAuthoringRules(t *testing.T) {
 	const typ = "opaque/type"
 	const legacy = `[{"id":"restart","scope":"instance","streaming":false,"dangerous":true}]`
@@ -69,7 +80,10 @@ func TestClientRefusesCatalogThatBreaksAuthoringRules(t *testing.T) {
 		{"destructive confirmation missing", typ, resourcev2.WireVersion, `[{"id":"restart","scope":"instance","streaming":false,"effect":"destructive","hidden":true}]`, "INVALID_REQUEST"},
 		{"duplicate IDs", typ, resourcev2.WireVersion, "[" + valid + "," + valid + "]", "INVALID_REQUEST"},
 		{"wrong scope", typ, resourcev2.WireVersion, `[{"id":"restart","scope":"plugin","streaming":false,"effect":"write"}]`, "INVALID_REQUEST"},
-		{"tool-only owner", "", resourcev2.WireVersion, `[{"id":"restart","scope":"connection","streaming":false,"effect":"write","connectionOwner":"owner"}]`, "INVALID_REQUEST"},
+		{"owner on an instance action", typ, resourcev2.WireVersion, ownedAction("instance", false, ""), "INVALID_REQUEST"},
+		{"owner on a plugin action", "", resourcev2.WireVersion, ownedAction("plugin", false, ""), "INVALID_REQUEST"},
+		{"owner on a streaming action", "", resourcev2.WireVersion, ownedAction("connection", true, ""), "INVALID_REQUEST"},
+		{"owner with a preview", "", resourcev2.WireVersion, ownedAction("connection", false, "dryRun"), "INVALID_REQUEST"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := grpc.NewServer()

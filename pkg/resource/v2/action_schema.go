@@ -35,6 +35,9 @@ func validateActionDescriptorRequest(request ActionRequest, descriptor sdkaction
 	if descriptor.Effect == sdkaction.EffectOpenUI || descriptor.Streaming != streaming {
 		return NewError(errorCodeUnsupported, "Action execution lane is unsupported.")
 	}
+	if err := CheckActionDelegation(request, &descriptor); err != nil {
+		return err
+	}
 	return ValidateActionInput(descriptor, request.Input)
 }
 
@@ -162,7 +165,8 @@ func ValidateResolvedActionOutput(descriptor *sdkaction.Descriptor, value Value)
 
 // ValidateActionCatalogResponse admits the declarations returned by GetActions.
 // A resource type admits both instance and type declarations. Connection and
-// plugin catalogs admit only their exact scope. ConnectionOwner is tools-only.
+// plugin catalogs admit only their exact scope. ConnectionOwner is valid on a
+// connection action alone, which then runs only delegated, unary and with no preview.
 func ValidateActionCatalogResponse(route AccessRoute, typ string, actions []sdkaction.Descriptor) error {
 	scope, err := actionCatalogScope(route, typ)
 	if err != nil {
@@ -187,18 +191,11 @@ func actionCatalogScope(route AccessRoute, typ string) (sdkaction.Scope, error) 
 	return sdkaction.ScopeType, nil
 }
 
-func validateResourceActionOwner(owner string) error {
-	if owner != "" {
-		return invalid("resource action descriptor cannot declare a connection owner")
-	}
-	return nil
-}
-
 func validateResourceActionDescriptor(descriptor sdkaction.Descriptor) error {
-	if err := validateResourceActionOwner(descriptor.ConnectionOwner); err != nil {
+	if err := actionValidationError(sdkaction.Validate(descriptor)); err != nil {
 		return err
 	}
-	return actionValidationError(sdkaction.Validate(descriptor))
+	return validateDelegatedDescriptor(&descriptor)
 }
 
 func validateResourceActionCatalog(actions []sdkaction.Descriptor, catalogScope sdkaction.Scope) error {
@@ -210,7 +207,7 @@ func validateResourceActionCatalog(actions []sdkaction.Descriptor, catalogScope 
 	}
 	for i := range actions {
 		descriptor := &actions[i]
-		if err := validateResourceActionOwner(descriptor.ConnectionOwner); err != nil {
+		if err := validateDelegatedDescriptor(descriptor); err != nil {
 			return err
 		}
 		if descriptor.Scope != catalogScope &&
@@ -355,8 +352,13 @@ func (c *Controller[T]) selectActionRegistration(
 	case sdkaction.ScopePlugin:
 		registration = c.pluginActions
 	case sdkaction.ScopeConnection:
-		if _, err := c.admitCatalog(ctx, "", request.Route); err != nil {
-			return nil, err
+		// A delegated request names the owner's connection, which this plugin's catalog
+		// does not hold: the host's delegation admitted it. The descriptor still must
+		// declare the owner, and is checked before any handler runs.
+		if !request.Delegated() {
+			if _, err := c.admitCatalog(ctx, "", request.Route); err != nil {
+				return nil, err
+			}
 		}
 		registration = c.connectionActions
 	default:
