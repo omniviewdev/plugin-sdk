@@ -8,7 +8,7 @@ Start with the [plugin author guides](docs/README.md),
 [run the read-only plugin quickstart](docs/quickstart.md), or
 [build a theme plugin without code](docs/themes.md).
 Use the [resource API reference](docs/resource-v2-api.md) for signatures and
-contracts or the [tools guide](docs/tools.md) for custom tools.
+contracts, or [agent-only work](docs/capabilities.md#agent-only-work) for what an agent may run.
 
 ## Internal Logging
 
@@ -385,9 +385,8 @@ fallback. The host callback broker and resource-aware utility wire remain
 independently `2`; the plugin context metadata header remains `2`, distinct
 from go-plugin handshake `1`.
 
-SDK v0.41.0 adds `(*tools.PluginClient).CallToolWithDispatch` so a host can tell
-whether a failed tool call reached the RPC boundary. The tools wire and
-`Provider.CallTool` are unchanged. See the [tools guide](docs/tools.md#migrate-callers-together).
+SDK v0.41.0 added `(*tools.PluginClient).CallToolWithDispatch`. The custom tools
+lane, with that method, was removed later: see [Migrating plugin authoring](docs/plugins/MIGRATING.md).
 
 SDK v0.42.0 adds `Issuer.SignsIn`, an issuer that signs in the plugin's own
 connections when a host that negotiated `credential.prompt.v1` asks it to, and

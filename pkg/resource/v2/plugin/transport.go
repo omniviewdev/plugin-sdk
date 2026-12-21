@@ -13,7 +13,6 @@ import (
 
 const (
 	resourceErrorDomain = "omniview.resource.v2"
-	toolsWireNamespace  = "omniview.sdk.tools.v3"
 	rpcCallMethod       = "Call"
 )
 
@@ -44,7 +43,7 @@ func ResourceDomainError(err error) error { return domainError(err) }
 
 func strictRoot(d protoreflect.MessageDescriptor) bool {
 	namespace := d.ParentFile().Package()
-	return namespace == resourceErrorDomain || namespace == toolsWireNamespace ||
+	return namespace == resourceErrorDomain ||
 		namespace == "omniview.sdk.hostconnections.v1" || namespace == credentialwire.Namespace || strictUtilityRoot(d) ||
 		strictLogsV2Root(d)
 }

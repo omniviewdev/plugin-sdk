@@ -57,6 +57,8 @@ func TestLoadRefusesABadCapabilityList(t *testing.T) {
 	for name, tc := range map[string]struct{ manifest, want string }{
 		"unknown":          {"id: acme\ncapabilities: [resource, bogus]\n", `unknown capability "bogus"`},
 		"unknown only":     {"id: acme\ncapabilities: [bogus]\n", `unknown capability "bogus"`},
+		"tools lane":       {"id: acme\ncapabilities: [resource, tools]\n", `unknown capability "tools"`},
+		"tools alone":      {"id: acme\ncapabilities: [tools]\n", `unknown capability "tools"`},
 		"capital":          {"id: acme\ncapabilities: [Resource]\n", `unknown capability "Resource"`},
 		"repeated":         {"id: acme\ncapabilities: [ui, resource, ui]\n", `duplicate capability "ui"`},
 		"repeated visuals": {"id: acme\ncapabilities: [visuals, visuals]\n", `duplicate capability "visuals"`},

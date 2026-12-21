@@ -31,8 +31,6 @@ const (
 	Metric Capability = "metric"
 	// Settings enables plugin settings.
 	Settings Capability = "settings"
-	// Tools enables tool execution.
-	Tools Capability = "tools"
 	// Credential enables credential type, issuer, or consumer slot declarations.
 	Credential Capability = "credential"
 	// UI enables frontend components without requiring a backend process.
@@ -70,7 +68,7 @@ type row struct {
 
 // table is the list. Its order is the order of Names. A function returns the
 // array by value, so no package variable holds it.
-func table() [15]row {
+func table() [14]row {
 	return [...]row{
 		{name: Resource, backend: true},
 		{name: Exec, backend: true},
@@ -79,7 +77,6 @@ func table() [15]row {
 		{name: LogV2, backend: true},
 		{name: Metric, backend: true},
 		{name: Settings, backend: true},
-		{name: Tools, backend: true},
 		{name: Credential, backend: true},
 		{name: UI},
 		{name: Visuals, data: true},

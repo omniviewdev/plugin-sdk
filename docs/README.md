@@ -3,7 +3,7 @@
 Use the Go SDK to expose resources, terminals, logs, metrics, forwarding, and tools from your backend.
 
 > [!IMPORTANT]
-> These guides target SDK v0.45.0: resource RPC wire `5`, custom tools contract `3`, host callback broker `2`, and resource-aware utility wire `2` (the [wire table](capabilities.md#wire-and-contract-versions) lists every version and the Go constant that holds it). On resource wire `5`, negotiate optional action traits, including typed receipts on action streams.
+> These guides target SDK v0.45.0: resource RPC wire `5`, host callback broker `2`, and resource-aware utility wire `2` (the [wire table](capabilities.md#wire-and-contract-versions) lists every version and the Go constant that holds it). On resource wire `5`, negotiate optional action traits, including typed receipts on action streams.
 >
 > Declarative theme packs arrived in SDK v0.39.0. For plugin branding, rename `theme:` to `accent:` and `PluginMeta.Theme` to `PluginMeta.Accent`.
 
@@ -27,7 +27,7 @@ Scaffold, lint, and install a declarative theme. No plugin backend or UI code is
 | Install `ov`, the author tool, and read its exit codes | [The `ov` command](ov.md) |
 | Look up a theme color role and what it changes | [Theme color roles](theme-roles.md) |
 | Add a resource type, point reads, or source pages | [Expose resources](resources.md) |
-| Add a schema-validated, non-resource tool | [Expose a custom tool](tools.md) |
+| Add work that only an agent runs | [Agent-only work](capabilities.md#agent-only-work) |
 | Open native clients and handle connection shutdown | [Manage connections](connections.md) |
 | Read the graph the host keeps of my connections, and watch it change | [Read the host graph](host-graph.md) |
 | Look up interfaces, request types, and return contracts | [Resource API reference](resource-v2-api.md) |

@@ -66,13 +66,13 @@ func (g removalGate) excepts(relative string) bool {
 func removalGates() []removalGate {
 	return []removalGate{
 		{
-			name: "no pkg/v1/tools package", phase: "TC1",
+			name: "no pkg/v1/tools package", phase: "TC1", on: true,
 			pattern: regexp.MustCompile(`pkg/v1/tools\b`),
 			found:   `sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"`,
 			clean:   `"github.com/omniviewdev/plugin-sdk/pkg/action"`,
 		},
 		{
-			name: "no capability.Tools", phase: "TC1",
+			name: "no capability.Tools", phase: "TC1", on: true,
 			pattern: regexp.MustCompile(`\bTools\s+Capability\s*=|\bcapability\.Tools\b`),
 			found:   `Tools Capability = "tools"`, clean: `Resource Capability = "resource"`,
 		},

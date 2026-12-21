@@ -42,6 +42,29 @@ func TestRegisterLifecycle_UseCurrentProtocolVersion(t *testing.T) {
 	assert.Equal(t, []string{"credential", "resource"}, caps.GetCapabilities())
 }
 
+// A plugin built on this SDK announces no capability that a host built on SDK v0.58.0 does not know: every name it
+// reports is on the capability list, and "tools", the one name that list lost, is not among them. A v0.58.0 host
+// therefore loads it as it loads any plugin, whatever the plugin registers.
+func TestLifecycleAnnouncesOnlyListedCapabilities(t *testing.T) {
+	p := &Plugin{meta: config.PluginMeta{ID: "test-plugin", Version: "1.0.0"}}
+	for _, name := range capability.Names() {
+		if capability.Capability(name).IsBackend() {
+			p.RegisterCapability(name, nil)
+		}
+	}
+	p.registerLifecycle()
+	lc, ok := p.pluginMap["lifecycle"].(*lifecycle.Plugin)
+	require.True(t, ok)
+	caps, err := lc.Impl.GetCapabilities(t.Context(), &emptypb.Empty{})
+	require.NoError(t, err)
+	require.NotEmpty(t, caps.GetCapabilities())
+	require.NotContains(t, caps.GetCapabilities(), "tools")
+	for _, name := range caps.GetCapabilities() {
+		_, listed := capability.Parse(name)
+		require.True(t, listed, name)
+	}
+}
+
 // A manifest cannot make a plugin claim a protocol its code was not built for.
 // The JSON snapshot decode is lenient, so it is the way a stale value could
 // still arrive.

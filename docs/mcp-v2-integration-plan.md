@@ -11,7 +11,7 @@ This catalog follows [Alex Mononen’s PR21 comment][alex], [SDK issue25][sdk-is
 > [!IMPORTANT]
 > The user authorized the coordinated SDK, host, MCP and Kubernetes merge/release sequence. Publication still requires matching released dependencies, release checks and final live-product verification. Administrative merge bypass is explicitly authorized where needed; repository rules remain unchanged. Historical implementation-wave receipts below retain the authorization and acceptance state at the time they were recorded.
 
-For the current SDK authoring contracts, use the [resource action reference](resource-v2-api.md#action-targets-and-schemas) and [custom tools guide](tools.md). This plan retains the original integration decisions and evidence. The old action safety flag, tools annotations, and separate schema profiles described in its baseline are not current APIs.
+For the current SDK authoring contracts, use the [resource action reference](resource-v2-api.md#action-targets-and-schemas) and [agent-only work](capabilities.md#agent-only-work). The custom tools lane this plan describes has been removed. This plan retains the original integration decisions and evidence. The old action safety flag, tools annotations, and separate schema profiles described in its baseline are not current APIs.
 
 ## Read this plan
 
