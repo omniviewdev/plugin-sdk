@@ -86,7 +86,13 @@ type Registration[ClientT any] struct {
 	Enumerate   func(context.Context, *ClientT, EnumerateRequest) (SourcePage, error)
 	NativeQuery func(context.Context, *ClientT, NativeQueryRequest) (SourcePage, error)
 	Mutate      func(context.Context, *ClientT, MutationRequest) (Record, error)
-	Action      func(context.Context, *ClientT, ActionRequest) (Value, error)
+	// MutateDryRun answers a dry run of an admitted create or update: the Record the write
+	// would store, with nothing written. A dry run goes here and never to Mutate, so Mutate
+	// handles only real writes and needs no DryRun branch. A capability that declares
+	// Capability.DryRun needs it, and a registration that has it without Mutate is never
+	// reached: it admits nothing.
+	MutateDryRun func(context.Context, *ClientT, MutationRequest) (Record, error)
+	Action       func(context.Context, *ClientT, ActionRequest) (Value, error)
 	// PreviewAction answers a dry run of the actions whose descriptor declares
 	// sdkaction.PreviewDryRun: what Action would change, said without changing it. A
 	// descriptor that declares a preview needs it, and an action that declares none is

@@ -132,7 +132,9 @@ func toDimension(v Dimension) *resourcepb.Dimension {
 }
 
 func toCapability(v Capability) *resourcepb.Capability {
-	return &resourcepb.Capability{Operation: string(v.Operation), Scope: toQueryScope(v.Scope), Guarantee: v.Guarantee}
+	return &resourcepb.Capability{
+		Operation: string(v.Operation), Scope: toQueryScope(v.Scope), Guarantee: v.Guarantee, DryRun: v.DryRun,
+	}
 }
 
 // toResourceType encodes catalog metadata and independent capability declarations.
@@ -291,6 +293,7 @@ func toMutationRequest(v MutationRequest) *resourcepb.MutationInput {
 		Operation:        v.Operation,
 		Input:            toValue(v.Input),
 		ExpectedRevision: copyToken(v.ExpectedRevision),
+		DryRun:           v.DryRun,
 	}
 }
 
@@ -457,7 +460,10 @@ func (d *adapterDecoder) capability(p *resourcepb.Capability) Capability {
 		d.fail("missing capability")
 		return Capability{}
 	}
-	return Capability{Operation: Operation(p.Operation), Scope: d.scope(p.Scope), Guarantee: p.Guarantee}
+	return Capability{
+		Operation: Operation(p.GetOperation()), Scope: d.scope(p.GetScope()),
+		Guarantee: p.GetGuarantee(), DryRun: p.GetDryRun(),
+	}
 }
 
 // resourceType decodes catalog metadata, recording malformed nested fields in d.
@@ -671,6 +677,7 @@ func (d *adapterDecoder) mutation(p *resourcepb.MutationInput) MutationRequest {
 		Operation:        p.Operation,
 		Input:            d.value(p.Input),
 		ExpectedRevision: copyToken(p.ExpectedRevision),
+		DryRun:           p.GetDryRun(),
 	}
 }
 
@@ -731,6 +738,9 @@ func validateEntry(v ScopeEntry) error {
 func validateDimension(v Dimension) error        { return text(v.Name, true) }
 func validateConstraint(v ScopeConstraint) error { return ValidateScope(QueryScope{v}) }
 func validateCapability(v Capability) error {
+	if v.DryRun && v.Operation != OperationCreate && v.Operation != OperationMutationUpdate {
+		return invalid("only create and update capabilities declare a dry run")
+	}
 	switch v.Operation {
 	case OperationGet,
 		OperationEnumerate,

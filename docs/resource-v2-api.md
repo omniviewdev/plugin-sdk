@@ -411,7 +411,32 @@ All text of a presentation (a title, a description, a column id, a group, a stat
 
 An absent presentation costs the reflection admission nothing, so a catalog whose types declare none is admitted exactly as it was before the member existed. A declaration that is all zero values is valid and says nothing.
 
-`Client` announces the extension feature `typePresentation` (`FeatureTypePresentation`) on every call. A plugin sends the block only on a call that announced it, so a host built on an earlier SDK never receives a field its strict admission would refuse, and a plugin built on an earlier SDK never sends one, so a host built on this SDK reads such a plugin's types with no presentation. A type that declares none encodes to the bytes it did before the member existed. A catalog that a host sends a consumer plugin over the host connections callback carries a presentation, like the search metadata, only when the consumer announced `typePresentation` (the SDK's own callback client does), so a consumer built on an earlier SDK is sent none. A catalog confirmation holds only for a host whose announcement of point reads, search metadata and type presentation is the same as the one the confirmed catalog was built for (one rule for all three). `WireVersion` is unchanged. The earlier `FeaturePresentation` and `PresentationProvider`, which serve the column definitions of the old UI, are not related and are unchanged.
+`Client` announces the extension feature `typePresentation` (`FeatureTypePresentation`) on every call. A plugin sends the block only on a call that announced it, so a host built on an earlier SDK never receives a field its strict admission would refuse, and a plugin built on an earlier SDK never sends one, so a host built on this SDK reads such a plugin's types with no presentation. A type that declares none encodes to the bytes it did before the member existed. A catalog that a host sends a consumer plugin over the host connections callback carries a presentation, like the search metadata, only when the consumer announced `typePresentation` (the SDK's own callback client does), so a consumer built on an earlier SDK is sent none. A catalog confirmation holds only for a host whose announcement of point reads, search metadata, type presentation and mutation dry runs is the same as the one the confirmed catalog was built for (one rule for all four). `WireVersion` is unchanged. The earlier `FeaturePresentation` and `PresentationProvider`, which serve the column definitions of the old UI, are not related and are unchanged.
+
+### Mutation dry runs
+
+A create or update can be asked as a dry run: the provider answers the `Record` the write would store and writes nothing. It returns no receipt, and a host never records it as a change.
+
+| Member | Meaning |
+| --- | --- |
+| `Capability.DryRun` | On a `create` or `mutationUpdate` capability: the provider answers a dry run of that verb on that scope. `ValidateCatalog` refuses it on any other operation. Declare it only when the backend honours a dry run, and only with a handler for it (below). |
+| `MutationRequest.DryRun` | Ask for the record the write would store. `ValidateMutationRequest` refuses it for `delete`: delete has no dry run. `ExpectedRevision` keeps its meaning. |
+| `DryRunMutator` (`MutateDryRun`), `Registration.MutateDryRun` | The one place a dry run is delivered. It is separate from `Mutator.Mutate`. |
+| `FeatureMutationDryRun` (`mutationDryRun`) | The plugin's SDK reads both members, and refuses a dry run, before the provider is called, for a capability that does not declare it. |
+
+**A dry run never reaches `Mutate`.** The SDK calls `MutateDryRun` for a request with `DryRun` set and `Mutate` for every other request. `Mutate` has no `DryRun` branch to forget: `Controller.Mutate` and `Client.Mutate` answer `INVALID_REQUEST` to a request that has it, `MutateDryRun` answers `INVALID_REQUEST` to one that does not, and the plugin server picks the method by the wire field. A capability may declare `DryRun` only when the handler exists: a `Controller` refuses a catalog that declares it for a scope that a registration without `MutateDryRun` handles, and `ValidateProviderCatalog` refuses it for a direct provider that does not implement `DryRunMutator`. A handler must change nothing.
+
+A plugin on an SDK from before the field refuses or ignores an unknown `dry_run` on the wire, and a loose reader performs the write. A dry run therefore reaches a provider only through all of these gates:
+
+- `Client.MutateDryRun` sends a request only to a plugin that states `FeatureMutationDryRun`. Otherwise it answers `UNSUPPORTED` and sends nothing.
+- Admission (`AdmitOperation`, which the client, the plugin server and `Controller.MutateDryRun` all run) needs a capability that declares `DryRun` for the verb and scope, and a provider that implements `DryRunMutator`. A broader capability without the flag does not admit it. The provider is not called.
+- The plugin server refuses a dry run from a host that did not announce the trait.
+- A catalog that declares `Capability.DryRun` needs the plugin to state the trait, or the catalog is refused. A `Controller` states it when a registration has `MutateDryRun` or it has a `ResolveRegistration`; a direct `Provider` that implements `DryRunMutator` states it by detection, and one that lists its own traits must list it. The server's catalog confirmation holds only while the provider still states it.
+- A delegated update (`hostconnections`) never carries a dry run, and the delegated catalog never declares one: the client and the host's server refuse the request and the server clears the flag.
+
+The `Client` announces `mutationDryRun` on every call. A plugin states the trait and sends `Capability.DryRun` only to a host that announced it, so a host built on an earlier SDK never receives a field its strict admission would refuse. A request or a catalog that uses none of it keeps its bytes. `WireVersion` is unchanged.
+
+A host that previews an update calls `Client.MutateDryRun` once per preview, only for a plugin that states the trait and a capability that declares it, and otherwise computes the change itself and says the server has not checked it. A preview is not a mutation: it must not be observed as one, recorded in inventory or history, or counted as a write.
 
 ## Request and result lookup
 
@@ -423,7 +448,7 @@ All types below live in [domain.go](../pkg/resource/v2/domain.go). Request conta
 | `GetRequest` | `Route`, `Reference`, explicit `Representation` |
 | `EnumerateRequest` | `Target`, `PageSize`, optional source `Cursor` |
 | `NativeQueryRequest` | `Target`, `Language`, typed `Query`, `PageSize`, optional `Cursor` |
-| `MutationRequest` | `Route`, `Reference`, `Operation`, typed `Input`, optional native `ExpectedRevision` |
+| `MutationRequest` | `Route`, `Reference`, `Operation`, typed `Input`, optional native `ExpectedRevision`, optional `DryRun` (see [mutation dry runs](#mutation-dry-runs)) |
 | `ActionRequest` | Scope-specific route and target, action ID `Action`, typed `Input`, optional `ExpectedDescriptor` and `OperationID`. For a delegated action the host must pin `ExpectedDescriptor` and supply `DelegationToken`; the provider receives no token. |
 
 `ExpectedRevision` is an optimistic-write observation, not a catalog pin. Canonical reads require an explicit representation. A host may resolve omitted UI selection only through the catalog's explicit `DefaultRepresentation`.

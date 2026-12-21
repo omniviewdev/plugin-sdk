@@ -240,7 +240,12 @@ func registeredCapability[T any](
 		}
 	}
 	scope, ok := intersectScope(capability.Scope, registration.Scope)
-	return Capability{Operation: capability.Operation, Scope: scope, Guarantee: capability.Guarantee}, ok, nil
+	if ok && capability.DryRun && registration.MutateDryRun == nil {
+		return Capability{}, false, NewError("INVALID_REQUEST", "A dry run capability needs a MutateDryRun handler.")
+	}
+	return Capability{
+		Operation: capability.Operation, Scope: scope, Guarantee: capability.Guarantee, DryRun: capability.DryRun,
+	}, ok, nil
 }
 
 // ScopeForAddress projects validated identity onto declared query dimensions.
@@ -306,6 +311,9 @@ type operationTarget struct {
 	scope          QueryScope
 	address        *ResourceAddress
 	operation      Operation
+	// dryRun is set for a mutation that asks for a dry run: admission then needs a capability
+	// that declares Capability.DryRun, whatever other capability covers the scope.
+	dryRun bool
 	// actionScope is set for an action only. A connection action names a route and
 	// no type, and a plugin action neither: no catalog capability admits them.
 	actionScope sdkaction.Scope
@@ -350,10 +358,17 @@ func admitTarget(catalog Catalog, target operationTarget) (ResourceType, QuerySc
 	if target.representation != "" && !declaresRepresentation(descriptor, target.representation) {
 		return ResourceType{}, nil, NewError("UNSUPPORTED", "Representation is not declared by the route catalog.")
 	}
+	covered := false
 	for _, capability := range descriptor.Capabilities {
 		if capability.Operation == target.operation && scopeContains(capability.Scope, scope) {
-			return *descriptor, scope, nil
+			covered = true
+			if !target.dryRun || capability.DryRun {
+				return *descriptor, scope, nil
+			}
 		}
+	}
+	if covered {
+		return ResourceType{}, nil, NewError("UNSUPPORTED", "Dry run is not declared for this type and scope.")
 	}
 	return ResourceType{}, nil, NewError("UNSUPPORTED", "Operation is not declared for this type and scope.")
 }
@@ -444,6 +459,7 @@ func describeOperation(request any) (operationTarget, error) {
 			typ:       a.Type,
 			address:   &a,
 			operation: mutationOperation(request.Operation),
+			dryRun:    request.DryRun,
 		}, validationErr
 	case ActionRequest:
 		target := actionOperationTarget(request)
@@ -496,7 +512,11 @@ func AdmitOperation(ctx context.Context, provider Provider, request any) (descri
 	case OperationNativeQuery:
 		_, supported = provider.(NativeQuerier)
 	case OperationCreate, OperationMutationUpdate, OperationDelete:
-		_, supported = provider.(Mutator)
+		if target.dryRun {
+			_, supported = provider.(DryRunMutator)
+		} else {
+			_, supported = provider.(Mutator)
+		}
 	case OperationAction:
 		_, supported = provider.(Actioner)
 	case OperationSourceUpdates:
@@ -677,25 +697,31 @@ func (c *Controller[T]) resolve(
 	address *ResourceAddress,
 	op Operation,
 ) (*Registration[T], ResourceType, error) {
-	catalog, err := c.admitCatalog(ctx, provider, route)
+	return c.resolveTarget(ctx, operationTarget{
+		route:          route,
+		provider:       provider,
+		typ:            typ,
+		representation: representation,
+		scope:          scope,
+		address:        address,
+		operation:      op,
+	})
+}
+
+// resolveTarget admits target against the route's catalog and selects the one registration that
+// handles its operation.
+func (c *Controller[T]) resolveTarget(
+	ctx context.Context, target operationTarget,
+) (*Registration[T], ResourceType, error) {
+	catalog, err := c.admitCatalog(ctx, target.provider, target.route)
 	if err != nil {
 		return nil, ResourceType{}, err
 	}
-	descriptor, scope, err := admitTarget(
-		catalog,
-		operationTarget{
-			route:          route,
-			provider:       provider,
-			typ:            typ,
-			representation: representation,
-			scope:          scope,
-			address:        address,
-			operation:      op,
-		},
-	)
+	descriptor, scope, err := admitTarget(catalog, target)
 	if err != nil {
 		return nil, ResourceType{}, admissionRejected(ctx, "resolve", err)
 	}
+	typ, op, route := target.typ, target.operation, target.route
 	registrations, err := c.registrations(ctx, route, typ)
 	if err != nil {
 		return nil, ResourceType{}, err
@@ -712,6 +738,11 @@ func (c *Controller[T]) resolve(
 	}
 	if selected == nil {
 		return nil, ResourceType{}, admissionRejected(ctx, "resolve", NewError("UNSUPPORTED", "Operation handler is not registered."))
+	}
+	if target.dryRun && selected.MutateDryRun == nil {
+		return nil, ResourceType{}, admissionRejected(
+			ctx, "resolve", NewError("UNSUPPORTED", "Dry run handler is not registered."),
+		)
 	}
 	return selected, descriptor, nil
 }

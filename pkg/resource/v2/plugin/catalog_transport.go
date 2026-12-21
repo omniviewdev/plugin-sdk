@@ -48,15 +48,23 @@ type catalogProjection struct {
 	searchMetadata bool
 	// typePresentation: ResourceType.Presentation.
 	typePresentation bool
+	// dryRun: Capability.DryRun.
+	dryRun bool
+	// dryRunStated is not an announcement but the provider's own state: whether it stated
+	// FeatureMutationDryRun when the catalog was validated. A catalog that declares a dry run is
+	// valid only while it does, so a confirmation holds only for a provider that still does.
+	dryRunStated bool
 }
 
 // catalogProjectionOf reads which gated declarations the caller of an incoming call
-// announced.
-func catalogProjectionOf(ctx context.Context) catalogProjection {
+// announced, and whether the provider (features) states the traits a declaration needs.
+func catalogProjectionOf(ctx context.Context, features resourcev2.FeatureSet) catalogProjection {
 	return catalogProjection{
 		pointReads:       announcesFeature(ctx, resourcev2.FeaturePointReads),
 		searchMetadata:   announcesFeature(ctx, resourcev2.FeatureSearchMetadata),
 		typePresentation: announcesFeature(ctx, resourcev2.FeatureTypePresentation),
+		dryRun:           announcesFeature(ctx, resourcev2.FeatureMutationDryRun),
+		dryRunStated:     features.Has(resourcev2.FeatureMutationDryRun),
 	}
 }
 
@@ -118,7 +126,7 @@ func (s *server) confirmCatalog(
 	// ValidateCatalogFeatures depends on source-session support. A change
 	// must recheck legacy update declarations even for the same pointer.
 	sources := features.Has(resourcev2.FeatureSourceSessions)
-	projection := catalogProjectionOf(ctx)
+	projection := catalogProjectionOf(ctx, features)
 	last := s.catalog.Load()
 	if last != nil && last.token == offer && last.route == in.Route && last.value == value && last.sources == sources &&
 		last.projection == projection {

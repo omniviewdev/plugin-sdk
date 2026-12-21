@@ -91,6 +91,9 @@ func (c *Client) readCatalog(
 	if c.featureMode.Load() == 1 {
 		features.Traits = []resourcev2.Feature{resourcev2.FeatureSourceSessions}
 	}
+	if features, err = c.withStatedDryRun(ctx, catalog, features); err != nil {
+		return resourcev2.Catalog{}, err
+	}
 	if err = resourcev2.ValidateCatalogFeatures(catalog, features); err != nil {
 		return resourcev2.Catalog{}, err
 	}
@@ -194,8 +197,33 @@ func (c *Client) NativeQuery(ctx context.Context, in resourcev2.NativeQueryReque
 		}, decodePageResponse)
 }
 
-// Mutate admits the exact requested write verb and validates the returned record.
+var _ resourcev2.DryRunMutator = (*Client)(nil)
+
+// Mutate admits the exact requested write verb and validates the returned record. It takes
+// no dry run: a request with DryRun set is INVALID_REQUEST and nothing is sent.
 func (c *Client) Mutate(ctx context.Context, in resourcev2.MutationRequest) (resourcev2.Record, error) {
+	if in.DryRun {
+		return resourcev2.Record{}, invalid("a dry run goes to MutateDryRun, never to Mutate")
+	}
+	return c.mutate(ctx, in)
+}
+
+// MutateDryRun asks for the record an update or create would store, with nothing written.
+// The request must have DryRun set. It goes to a plugin only if the plugin states
+// FeatureMutationDryRun and the catalog declares Capability.DryRun for the verb and
+// scope; otherwise it is answered UNSUPPORTED with nothing sent, since a plugin that does
+// not know the field would perform the write.
+func (c *Client) MutateDryRun(ctx context.Context, in resourcev2.MutationRequest) (resourcev2.Record, error) {
+	if !in.DryRun {
+		return resourcev2.Record{}, invalid("MutateDryRun takes a dry run: DryRun must be set")
+	}
+	if err := c.checkMutationDryRun(ctx, in); err != nil {
+		return resourcev2.Record{}, err
+	}
+	return c.mutate(ctx, in)
+}
+
+func (c *Client) mutate(ctx context.Context, in resourcev2.MutationRequest) (resourcev2.Record, error) {
 	return finiteClientOperation(ctx, c, in, resourcev2.ToProtoMutationRequest,
 		func(p *resourcepb.MutationInput) *resourcepb.Request {
 			return &resourcepb.Request{Operation: &resourcepb.Request_Mutate{Mutate: p}}

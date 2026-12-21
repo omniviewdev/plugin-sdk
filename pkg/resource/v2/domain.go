@@ -220,6 +220,14 @@ type Capability struct {
 	Scope     QueryScope `json:"scope"`
 	// Guarantee declares source update continuity; finite operations leave it empty.
 	Guarantee string `json:"guarantee,omitempty"`
+	// DryRun says the provider answers a dry run of this create or update on this
+	// scope: a MutationRequest with DryRun set returns the record the write would
+	// store and writes nothing. Only OperationCreate and OperationMutationUpdate
+	// declare it, and a catalog that declares it needs the plugin to state
+	// FeatureMutationDryRun. A plugin sends it only to a host that announced that
+	// trait, so a host built before it never receives a field its strict admission
+	// would refuse. A capability without it is never sent a dry run.
+	DryRun bool `json:"dryRun,omitempty"`
 }
 
 // NativeQueryDescriptor declares one provider-native language and its object input.
@@ -508,6 +516,13 @@ type MutationRequest struct {
 	// ExpectedRevision optionally carries a native optimistic-write observation;
 	// nil requests no such precondition. It is not a catalog admission pin.
 	ExpectedRevision *string `json:"expectedRevision,omitempty"`
+	// DryRun asks for the record the write would store, and writes nothing: the
+	// answer is that Record, with no receipt. Only create and update take it. A
+	// plugin on an SDK from before the field ignores it and performs the write, so
+	// the SDK sends it only to a plugin that states FeatureMutationDryRun, and
+	// admission refuses it, before the provider is called, for a capability that
+	// does not declare Capability.DryRun.
+	DryRun bool `json:"dryRun,omitempty"`
 }
 
 // TypeActionTarget selects a resource type without inventing an object identity.
@@ -656,6 +671,15 @@ type NativeQuerier interface {
 // catalog capability; implementing this interface does not imply CRUD support.
 type Mutator interface {
 	Mutate(context.Context, MutationRequest) (Record, error)
+}
+
+// DryRunMutator answers a dry run of a create or update: the Record the write would
+// store, with nothing written. It is optional, beside Mutator, and a dry run is
+// delivered to it and to nothing else: the SDK never calls Mutate with a request that
+// has DryRun set, so no provider has to remember a branch in its ordinary write.
+// A capability may declare Capability.DryRun only for a provider that implements it.
+type DryRunMutator interface {
+	MutateDryRun(context.Context, MutationRequest) (Record, error)
 }
 
 // Actioner supplies finite named actions. An interface implementation alone does
