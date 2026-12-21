@@ -1,0 +1,4 @@
+id: acme-widgets
+capabilities: [resource]
+components:
+  resource: [{name: panel}]

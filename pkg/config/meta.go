@@ -29,27 +29,23 @@ const (
 
 // PluginMeta is the plugin description file located at the root of a plugin.
 type PluginMeta struct {
-	ID                 string             `json:"id"                   yaml:"id"`
-	Version            string             `json:"version"              yaml:"version"`
-	Name               string             `json:"name"                 yaml:"name"`
-	Icon               string             `json:"icon"                 yaml:"icon"`
-	IconURL            string             `json:"icon_url"             yaml:"icon_url,omitempty"`
-	Description        string             `json:"description"          yaml:"description"`
-	Repository         string             `json:"repository"           yaml:"repository"`
-	Website            string             `json:"website"              yaml:"website"`
-	Category           string             `json:"category"             yaml:"category,omitempty"`
-	License            string             `json:"license"              yaml:"license,omitempty"`
-	Author             *PluginAuthor      `json:"author,omitempty"     yaml:"author,omitempty"`
-	Maintainers        []PluginMaintainer `json:"maintainers"          yaml:"maintainers"`
-	Tags               []string           `json:"tags"                 yaml:"tags"`
-	Dependencies       []string           `json:"dependencies"         yaml:"dependencies"`
-	Capabilities       []string           `json:"capabilities"         yaml:"capabilities"`
-	Accent             PluginTheme        `json:"accent"               yaml:"accent"`
-	Components         PluginComponents   `json:"components"           yaml:"components"`
-	SchemaVersion      int                `json:"schema_version"       yaml:"schema_version,omitempty"`
-	SDKProtocolVersion int                `json:"sdk_protocol_version" yaml:"sdk_protocol_version,omitempty"`
-	Exports            *ExportsSpec       `json:"exports,omitempty" yaml:"exports,omitempty"`
-	Requires           *RequiresSpec      `json:"requires,omitempty" yaml:"requires,omitempty"`
+	ID           string             `json:"id"                 yaml:"id"`
+	Version      string             `json:"version"            yaml:"version"`
+	Name         string             `json:"name"               yaml:"name"`
+	Icon         string             `json:"icon"               yaml:"icon"`
+	IconURL      string             `json:"icon_url"           yaml:"icon_url,omitempty"`
+	Description  string             `json:"description"        yaml:"description"`
+	Repository   string             `json:"repository"         yaml:"repository"`
+	Website      string             `json:"website"            yaml:"website"`
+	Category     string             `json:"category"           yaml:"category,omitempty"`
+	License      string             `json:"license"            yaml:"license,omitempty"`
+	Author       *PluginAuthor      `json:"author,omitempty"   yaml:"author,omitempty"`
+	Maintainers  []PluginMaintainer `json:"maintainers"        yaml:"maintainers"`
+	Tags         []string           `json:"tags"               yaml:"tags"`
+	Capabilities []string           `json:"capabilities"       yaml:"capabilities"`
+	Accent       PluginTheme        `json:"accent"             yaml:"accent"`
+	Exports      *ExportsSpec       `json:"exports,omitempty"  yaml:"exports,omitempty"`
+	Requires     *RequiresSpec      `json:"requires,omitempty" yaml:"requires,omitempty"`
 	// Visuals lists the declarative visual packs the plugin ships. A plugin may
 	// ship packs and nothing else: no binary and no UI.
 	Visuals *VisualsSpec `json:"visuals,omitempty" yaml:"visuals,omitempty"`
@@ -183,30 +179,6 @@ type PluginTheme struct {
 	Colors PluginThemeColors `json:"colors" yaml:"colors"`
 }
 
-// PluginComponents declares frontend components associated with resource views.
-type PluginComponents struct {
-	Resource []PluginResourceComponent `json:"resource" yaml:"resource"`
-}
-
-// PluginComponentArea selects the host surface where a resource component appears.
-type PluginComponentArea string
-
-const (
-	// PluginComponentAreaEditor places a component in the resource editor.
-	PluginComponentAreaEditor PluginComponentArea = "EDITOR"
-	// PluginComponentAreaSidebar places a component in the resource sidebar.
-	PluginComponentAreaSidebar PluginComponentArea = "SIDEBAR"
-)
-
-// PluginResourceComponent binds a named frontend extension to resource types and a host surface.
-type PluginResourceComponent struct {
-	Name           string              `json:"name"      yaml:"name"`
-	Plugin         string              `json:"plugin"    yaml:"plugin"`
-	Area           PluginComponentArea `json:"area"      yaml:"area"`
-	Resources      []string            `json:"resources" yaml:"resources"`
-	ExtensionPoint string              `json:"extension" yaml:"extension"`
-}
-
 // manifestKeys is the one key table of plugin.yaml: the strict decode walks a
 // document against it and schema/plugin/v1.json is generated from it.
 //
@@ -214,8 +186,6 @@ type PluginResourceComponent struct {
 var manifestKeys = sync.OnceValue(func() *manifestschema.Table {
 	return manifestschema.NewTable(reflect.TypeFor[PluginMeta]())
 })
-
-const retiredThemeBranding = `plugin manifest key "theme" has been renamed to "accent"`
 
 func yamlStringList(node *yaml.Node) bool {
 	if node.Kind != yaml.SequenceNode {
@@ -258,12 +228,14 @@ type telemetryYAMLError struct{ error }
 func (e telemetryYAMLError) Unwrap() []error { return []error{ErrInvalidTelemetry, e.error} }
 
 func checkManifest(node *yaml.Node) error {
-	key, err := manifestKeys().Check(node)
+	key, err := manifestKeys().CheckTolerating(node, toleratedRetiredValue)
 	if err == nil {
 		return nil
 	}
-	if key == "theme" && errors.Is(err, manifestschema.ErrUnknownKey) {
-		return errors.New(retiredThemeBranding)
+	if errors.Is(err, manifestschema.ErrUnknownKey) {
+		if sentence, retired := RetiredKey(key); retired {
+			return retiredKeyError(node, key, sentence)
+		}
 	}
 	err = fmt.Errorf("plugin.yaml: %w", err)
 	if key == "telemetry" {
@@ -370,7 +342,7 @@ func (m *PluginMeta) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	if wire.Theme != nil {
-		return errors.New(retiredThemeBranding)
+		return errors.New(retiredKeys["theme"].sentence)
 	}
 	next.Checks, next.Themes, next.Roles = wire.Checks.value, wire.Themes.value, wire.Roles.value
 	next.Agent = wire.Agent.value

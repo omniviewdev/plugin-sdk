@@ -121,7 +121,7 @@ examples/resource-plugin/
 | --- | --- |
 | [pkg/main.go](../examples/resource-plugin/pkg/main.go) | Process entrypoint, error handling, `Close`, and pinned smoke request |
 | [pkg/provider.go](../examples/resource-plugin/pkg/provider.go) | Lifecycle-free controller, scoped capability, embedded file read |
-| [plugin.yaml](../examples/resource-plugin/plugin.yaml) | Plugin ID `notes`, resource capability, SDK protocol metadata |
+| [plugin.yaml](../examples/resource-plugin/plugin.yaml) | Plugin ID `notes` and the resource capability |
 | [pkg/data/welcome.json](../examples/resource-plugin/pkg/data/welcome.json) | JSON strings, integer, boolean, list, and null |
 
 [Plugin layout and entry](plugins/layout.md) explains why the Go entry sits in `pkg/` and what else a plugin folder holds.
@@ -234,7 +234,8 @@ Before launching the default entrypoint, the host must:
 
 [`state.ResolveRoot`](../pkg/state/root.go) uses absolute `OMNIVIEW_STATE_DIR` when supplied. Without workspace context it falls back to `$HOME/.omniview`. With `OMNIVIEW_WORKSPACE_FILE`, the host must supply a matching resolved state root. Do not guess a development profile path or copy files into a different host profile.
 
-The manifest's `sdk_protocol_version: 1` selects the SDK handshake. It is
+The SDK handshake uses the protocol version the SDK was built with, `1`. The
+manifest does not name it: `plugin.yaml` has no `sdk_protocol_version` key. It is
 independent of the `omniview-protocol-version: 2` gRPC metadata header and the
 resource RPC wire version `5`. If you add tools, their separate contract is `3`.
 Rebuild against a matching host; a successful SDK handshake does not establish

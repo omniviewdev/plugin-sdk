@@ -215,8 +215,6 @@ capabilities: [resource, checks]
 author: {name: First, email: first@example.test}
 maintainers: [{name: First}]
 tags: [old]
-dependencies: [owner]
-components: {resource: [{name: details, resources: [widgets]}]}
 exports: {connections: {operations: [get], resource_types: [widgets]}}
 visuals: {packs: [visuals/core.yaml]}
 state_isolation: {schema_version: 1, sdk_revision: old}
@@ -224,8 +222,6 @@ state_isolation: {schema_version: 1, sdk_revision: old}
 	const changes = `author: {name: Second}
 maintainers: [{name: Second}]
 tags: [new]
-dependencies: [replacement]
-components: {resource: [{name: summary, resources: [services]}]}
 exports: {connections: {operations: [update]}}
 requires: {connections: [{plugin: replacement, operations: [get], resource_types: [services]}]}
 visuals: {packs: [visuals/new.yaml]}

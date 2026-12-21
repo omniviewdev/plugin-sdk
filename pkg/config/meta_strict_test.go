@@ -1,7 +1,11 @@
 package config_test
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -76,11 +80,22 @@ func TestLoadRefusesUnknownKeyWithPathAndLine(t *testing.T) {
 	}
 }
 
+// A type error below a live key is redacted to its line: the retired keys no
+// longer reach typed decoding, so this is the case that keeps that check.
+func TestLoadRedactsATypeErrorOfTheIsolationSchemaVersion(t *testing.T) {
+	var meta config.PluginMeta
+	err := meta.Load(strings.NewReader(strictBase + "state_isolation: {schema_version: hunter2}\n"))
+	require.EqualError(t, err, "plugin.yaml: line 3: cannot unmarshal field (at $)")
+	require.Zero(t, meta)
+}
+
 func TestLoadNeverQuotesAValue(t *testing.T) {
 	var meta config.PluginMeta
 	for _, manifest := range []string{
 		strictBase + "description: hunter2\nwidget: hunter2\n",
 		"schema_version: hunter2",
+		"dependencies: [hunter2]",
+		"state_isolation: {schema_version: hunter2}",
 		"author: *hunter2",
 		"roles: [{default: {dark: hunter2, dark: hunter2}}]",
 	} {
@@ -90,10 +105,162 @@ func TestLoadNeverQuotesAValue(t *testing.T) {
 	}
 }
 
-func TestLoadKeepsNamedRetiredThemeSentence(t *testing.T) {
+// Each retired key has its own sentence, the line of the key and its path, and
+// no value. The refusal comes before an unknown key later in the document.
+func TestLoadRefusesEachRetiredKeyWithItsSentence(t *testing.T) {
+	for _, tc := range []struct{ key, value, sentence string }{
+		{"theme", "\n  colors: {}", `plugin manifest key "theme" has been renamed to "accent"`},
+		{"schema_version", " 1", `plugin manifest key "schema_version" was removed; delete it`},
+		{
+			"sdk_protocol_version", " 3",
+			`plugin manifest key "sdk_protocol_version" was removed; the SDK sends the protocol it was built with`,
+		},
+		{
+			"dependencies", " [acme-gadgets]",
+			`plugin manifest key "dependencies" was removed; declare a connection dependency under requires.connections`,
+		},
+		{
+			"components", "\n  resource: [{name: panel}]",
+			`plugin manifest key "components" was removed; contributions are declared by the plugin's UI build`,
+		},
+	} {
+		t.Run(tc.key, func(t *testing.T) {
+			var meta config.PluginMeta
+			err := meta.Load(strings.NewReader(strictBase + tc.key + ":" + tc.value + "\ngadget: {}\n"))
+			require.EqualError(t, err, fmt.Sprintf("plugin.yaml: line 3: %s (at %s)", tc.sentence, tc.key))
+			require.Zero(t, meta)
+			var direct config.PluginMeta
+			err = yaml.Unmarshal([]byte(strictBase+tc.key+":"+tc.value+"\n"), &direct)
+			require.ErrorContains(t, err, tc.sentence)
+		})
+	}
+}
+
+// SDK v0.58.0 and earlier wrote dependencies and components with an empty
+// value on every serialisation, so dev links, workspace archives and exported
+// theme bundles on disk carry them. The loader reads and ignores exactly that
+// empty form. It wrote schema_version and sdk_protocol_version only when set
+// (omitempty), so those two have nothing to tolerate.
+func TestLoadIgnoresTheEmptyFormOlderToolsWrote(t *testing.T) {
+	for _, tc := range []struct{ name, manifest string }{
+		{"dependencies, empty list", "dependencies: []\n"},
+		{"dependencies, null", "dependencies: null\n"},
+		{"dependencies, no value", "dependencies:\n"},
+		{"dependencies, tilde", "dependencies: ~\n"},
+		{"components, block form as written", "components:\n    resource: []\n"},
+		{"components, flow form", "components: {resource: []}\n"},
+		{"components, resource null", "components: {resource: null}\n"},
+		{"components, empty mapping", "components: {}\n"},
+		{"components, null", "components: null\n"},
+		{"components, no value", "components:\n"},
+		{"both, as the old serialiser wrote them", "dependencies: []\ncomponents:\n    resource: []\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var meta config.PluginMeta
+			require.NoError(t, meta.Load(strings.NewReader(strictBase+tc.manifest)))
+			require.Equal(t, "acme-widgets", meta.ID)
+			var direct config.PluginMeta
+			require.NoError(t, yaml.Unmarshal([]byte(strictBase+tc.manifest), &direct))
+			require.Equal(t, meta, direct)
+		})
+	}
+}
+
+// Only the empty form is read. A value, another shape, a tag, an anchor or a
+// duplicate fails, and a value fails with the key's sentence.
+func TestLoadRefusesWhatIsNotTheEmptyFormOlderToolsWrote(t *testing.T) {
+	for _, tc := range []struct{ name, manifest, want string }{
+		{"dependencies, one item", "dependencies: [acme-gadgets]\n", "dependencies"},
+		{"dependencies, empty string", "dependencies: \"\"\n", "dependencies"},
+		{"dependencies, a mapping", "dependencies: {}\n", "dependencies"},
+		{"dependencies, a scalar", "dependencies: 1\n", "dependencies"},
+		{"dependencies, an empty list with a tag", "dependencies: !!seq []\n", "dependencies"},
+		{"dependencies, an anchored list", "dependencies: &a []\n", "dependencies"},
+		{"components, one component", "components: {resource: [{name: panel}]}\n", "components"},
+		{"components, another key", "components: {resource: [], extra: 1}\n", "components"},
+		{"components, another key only", "components: {extra: []}\n", "components"},
+		{"components, a list", "components: []\n", "components"},
+		{"components, a scalar", "components: 1\n", "components"},
+		{"components, a quoted key that is not resource", "components: {\"Resource\": []}\n", "components"},
+		{"components, resource is a string", "components: {resource: \"\"}\n", "components"},
+		{"schema_version, zero", "schema_version: 0\n", "schema_version"},
+		{"schema_version, empty", "schema_version:\n", "schema_version"},
+		{"sdk_protocol_version, zero", "sdk_protocol_version: 0\n", "sdk_protocol_version"},
+		{"sdk_protocol_version, null", "sdk_protocol_version: null\n", "sdk_protocol_version"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var meta config.PluginMeta
+			err := meta.Load(strings.NewReader(strictBase + tc.manifest))
+			require.Error(t, err)
+			sentence, retired := config.RetiredKey(tc.want)
+			require.True(t, retired)
+			require.EqualError(t, err, fmt.Sprintf("plugin.yaml: line 3: %s (at %s)", sentence, tc.want))
+			require.Zero(t, meta)
+		})
+	}
+
 	var meta config.PluginMeta
-	err := meta.Load(strings.NewReader(strictBase + "theme:\n  colors: {}\ngadget: {}\n"))
-	require.EqualError(t, err, config.RetiredThemeBranding)
+	err := meta.Load(strings.NewReader(strictBase + "dependencies: []\ndependencies: []\n"))
+	require.EqualError(t, err, "plugin.yaml: line 4: duplicate key (at dependencies)")
+}
+
+// The bytes SDK v0.58.0 wrote, committed in the accept corpus, still load.
+func TestLoadReadsWhatSDKv058Wrote(t *testing.T) {
+	paths, err := filepath.Glob("../../schema/plugin/testdata/accept/v0.58.0-*.yaml")
+	require.NoError(t, err)
+	require.Len(t, paths, 3)
+	for _, path := range paths {
+		t.Run(filepath.Base(path), func(t *testing.T) {
+			manifest, readErr := os.ReadFile(path)
+			require.NoError(t, readErr)
+			var meta config.PluginMeta
+			require.NoError(t, meta.Load(bytes.NewReader(manifest)))
+		})
+	}
+}
+
+// What this SDK writes holds no retired key, so a tool that reads a manifest
+// back and writes it again carries none forward.
+func TestSerialiserWritesNoRetiredKey(t *testing.T) {
+	for name, meta := range map[string]config.PluginMeta{"zero": {}, "populated": populatedManifest()} {
+		t.Run(name, func(t *testing.T) {
+			encoded, err := yaml.Marshal(meta)
+			require.NoError(t, err)
+			var asYAML map[string]any
+			require.NoError(t, yaml.Unmarshal(encoded, &asYAML))
+			wire, err := json.Marshal(meta)
+			require.NoError(t, err)
+			var asJSON map[string]any
+			require.NoError(t, json.Unmarshal(wire, &asJSON))
+			for _, key := range []string{"theme", "schema_version", "sdk_protocol_version", "dependencies", "components"} {
+				require.NotContains(t, asYAML, key)
+				require.NotContains(t, asJSON, key)
+			}
+		})
+	}
+}
+
+func TestRetiredKeyAnswersTheFiveKeysAndNothingElse(t *testing.T) {
+	for _, key := range []string{"theme", "schema_version", "sdk_protocol_version", "dependencies", "components"} {
+		sentence, ok := config.RetiredKey(key)
+		require.True(t, ok, key)
+		require.Contains(t, sentence, `"`+key+`"`)
+	}
+	for _, key := range []string{"", "accent", "requires", "state_isolation", "min_ide_version", "Theme", "gadget"} {
+		sentence, ok := config.RetiredKey(key)
+		require.False(t, ok, key)
+		require.Empty(t, sentence)
+	}
+}
+
+// A key of the same name below another key is not the retired top-level key:
+// state_isolation.schema_version is live.
+func TestLoadKeepsTheIsolationSchemaVersion(t *testing.T) {
+	var meta config.PluginMeta
+	require.NoError(t, meta.Load(strings.NewReader(strictBase+"state_isolation: {schema_version: 1}\n")))
+	require.Equal(t, 1, meta.StateIsolation.SchemaVersion)
+	err := meta.Load(strings.NewReader(strictBase + "requires: {dependencies: []}\n"))
+	require.EqualError(t, err, `plugin.yaml: line 3: unknown key "dependencies" (at requires.dependencies)`)
 }
 
 func TestLoadRefusesUnknownKeyOfASelfDecodingType(t *testing.T) {
@@ -154,17 +321,10 @@ func populatedManifest() config.PluginMeta {
 		Author:       &config.PluginAuthor{Name: "Ada", Email: "ada@acme.test", URL: "https://acme.test/ada"},
 		Maintainers:  []config.PluginMaintainer{{Name: "Bo", Email: "bo@acme.test"}},
 		Tags:         []string{"widgets"},
-		Dependencies: []string{"acme-gadgets"},
 		Capabilities: []string{"resource", "ui", "themes", "visuals", "checks", "agent"},
 		Accent: config.PluginTheme{Colors: config.PluginThemeColors{
 			Primary: "#111111", Secondary: "#222222", Tertiary: "#333333",
 		}},
-		Components: config.PluginComponents{Resource: []config.PluginResourceComponent{{
-			Name: "panel", Plugin: "acme-widgets", Area: config.PluginComponentAreaSidebar,
-			Resources: []string{"widgets::v1::Widget"}, ExtensionPoint: "Panel",
-		}}},
-		SchemaVersion:      2,
-		SDKProtocolVersion: 3,
 		Exports: &config.ExportsSpec{Connections: &config.ConnectionExport{
 			Operations: []string{"get"}, ResourceTypes: []string{"widgets/*"},
 		}},
@@ -297,10 +457,10 @@ func TestLoadRejectsUnsupportedYAMLBeforeDecoding(t *testing.T) {
 
 func TestLoadAcceptsMatchingCoreTags(t *testing.T) {
 	var meta config.PluginMeta
-	const manifest = "!!map {id: !!str widgets, schema_version: !!int 2, tags: !!seq [ok]}"
+	const manifest = "!!map {id: !!str widgets, state_isolation: !!map {schema_version: !!int 2}, tags: !!seq [ok]}"
 	require.NoError(t, meta.Load(strings.NewReader(manifest)))
 	require.Equal(t, "widgets", meta.ID)
-	require.Equal(t, 2, meta.SchemaVersion)
+	require.Equal(t, 2, meta.StateIsolation.SchemaVersion)
 	require.Equal(t, []string{"ok"}, meta.Tags)
 }
 

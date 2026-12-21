@@ -33,6 +33,13 @@ func generate(t *testing.T) []byte {
 		Description: "The plugin manifest. Generated from the key table of config.PluginMeta. " +
 			"The loader also checks ids, paths and cross-field rules that this schema does not.",
 		Enums: []manifestschema.Enum{{Struct: root, Key: "capabilities", Values: capability.Names()}},
+		// Retired keys whose empty form the loader reads: SDK v0.58.0 and earlier wrote
+		// them on every serialisation (see config.retiredKeys). A value is refused.
+		Tolerated: []manifestschema.Tolerated{
+			{Struct: root, Key: "dependencies", Schema: `{"type":["array","null"],"maxItems":0}`},
+			{Struct: root, Key: "components", Schema: `{"type":["object","null"],"properties":` +
+				`{"resource":{"type":["array","null"],"maxItems":0}},"additionalProperties":false}`},
+		},
 	})
 	require.NoError(t, err)
 	return data

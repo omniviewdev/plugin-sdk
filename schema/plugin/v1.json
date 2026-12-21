@@ -111,20 +111,6 @@
         ]
       }
     },
-    "dependencies": {
-      "type": [
-        "array",
-        "null"
-      ],
-      "items": {
-        "type": [
-          "string",
-          "number",
-          "boolean",
-          "null"
-        ]
-      }
-    },
     "capabilities": {
       "type": [
         "array",
@@ -151,21 +137,6 @@
     },
     "accent": {
       "$ref": "#/$defs/PluginTheme"
-    },
-    "components": {
-      "$ref": "#/$defs/PluginComponents"
-    },
-    "schema_version": {
-      "type": [
-        "number",
-        "null"
-      ]
-    },
-    "sdk_protocol_version": {
-      "type": [
-        "number",
-        "null"
-      ]
     },
     "exports": {
       "$ref": "#/$defs/ExportsSpec"
@@ -199,6 +170,29 @@
     },
     "telemetry": {
       "$ref": "#/$defs/TelemetrySpec"
+    },
+    "dependencies": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "maxItems": 0
+    },
+    "components": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "resource": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "maxItems": 0
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false,
@@ -398,24 +392,6 @@
       },
       "additionalProperties": false
     },
-    "PluginComponents": {
-      "type": [
-        "object",
-        "null"
-      ],
-      "properties": {
-        "resource": {
-          "type": [
-            "array",
-            "null"
-          ],
-          "items": {
-            "$ref": "#/$defs/PluginResourceComponent"
-          }
-        }
-      },
-      "additionalProperties": false
-    },
     "PluginMaintainer": {
       "type": [
         "object",
@@ -431,61 +407,6 @@
           ]
         },
         "email": {
-          "type": [
-            "string",
-            "number",
-            "boolean",
-            "null"
-          ]
-        }
-      },
-      "additionalProperties": false
-    },
-    "PluginResourceComponent": {
-      "type": [
-        "object",
-        "null"
-      ],
-      "properties": {
-        "name": {
-          "type": [
-            "string",
-            "number",
-            "boolean",
-            "null"
-          ]
-        },
-        "plugin": {
-          "type": [
-            "string",
-            "number",
-            "boolean",
-            "null"
-          ]
-        },
-        "area": {
-          "type": [
-            "string",
-            "number",
-            "boolean",
-            "null"
-          ]
-        },
-        "resources": {
-          "type": [
-            "array",
-            "null"
-          ],
-          "items": {
-            "type": [
-              "string",
-              "number",
-              "boolean",
-              "null"
-            ]
-          }
-        },
-        "extension": {
           "type": [
             "string",
             "number",
