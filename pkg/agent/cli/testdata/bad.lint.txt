@@ -1,0 +1,5 @@
+agent/instructions.md:2: heading: a heading above level 3; use ### or lower
+agent/instructions.md:3: envelope-tag: a tag named like the host's omniview-data envelope; plugin text may not open or close it
+agent/prompts/explain.prompt.md:5: unknown-key: a front matter key that the format does not have
+agent/skills/inspect/SKILL.md:7: unused-use: warning: the body never cites a use
+agent/skills/inspect/SKILL.md:12: citation: only [[key]] citations are allowed, naming a use of the skill

@@ -1,0 +1,12 @@
+id: minimal
+name: Minimal
+version: 0.1.0
+description: Guidance for agents about Minimal.
+capabilities:
+  - agent
+agent:
+  instructions: agent/instructions.md
+  prompts:
+    - agent/prompts/explain_resource.prompt.md
+  skills:
+    - agent/skills/inspect_resource

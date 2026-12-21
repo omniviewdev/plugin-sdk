@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/omniviewdev/plugin-sdk/internal/cliexit"
+	agentcli "github.com/omniviewdev/plugin-sdk/pkg/agent/cli"
 	themecli "github.com/omniviewdev/plugin-sdk/pkg/theme/cli"
 )
 
@@ -68,6 +69,7 @@ func newRoot() *cobra.Command {
 	root.SetFlagErrorFunc(cliexit.FlagError)
 	root.AddCommand(
 		themecli.NewCommand(),
+		agentcli.NewCommand(),
 	)
 	return root
 }

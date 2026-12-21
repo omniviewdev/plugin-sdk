@@ -27,8 +27,43 @@ func TestHelpListsTheGroups(t *testing.T) {
 		require.Empty(t, diagnostics)
 		require.Contains(t, out, "Author Omniview plugins")
 		require.Regexp(t, `(?m)^  theme\s+Author and validate declarative Omniview themes`, out)
+		require.Regexp(t, `(?m)^  agent\s+Author and check the agent pack of a plugin`, out)
 		require.NotContains(t, out, "completion")
 	}
+}
+
+func TestAgentGroupHelp(t *testing.T) {
+	status, out, diagnostics := execute(t, "agent", "--help")
+	require.Zero(t, status)
+	require.Empty(t, diagnostics)
+	for _, command := range []string{"new", "lint"} {
+		require.Regexp(t, `(?m)^  `+command+`\s`, out)
+	}
+	require.Contains(t, out, "Exit status: 0 success, 1 invalid input, 2 command usage, 5 tool or I/O failure.")
+}
+
+// An agent pack that ov agent new writes passes ov agent lint, and a broken one exits 1 with its findings.
+func TestAgentNewThenLint(t *testing.T) {
+	t.Chdir(t.TempDir())
+	status, out, diagnostics := execute(t, "agent", "new", "widgets")
+	require.Zero(t, status, diagnostics)
+	require.Equal(t, "Created \"widgets\".\n", out)
+
+	status, out, diagnostics = execute(t, "agent", "lint", "widgets", "--json")
+	require.Zero(t, status, diagnostics)
+	require.JSONEq(t, `{"findings":[]}`, out)
+
+	instructions := filepath.Join("widgets", "agent", "instructions.md")
+	require.NoError(t, os.WriteFile(instructions, []byte("## Too big a heading\n"), 0o600))
+	status, out, diagnostics = execute(t, "agent", "lint", "widgets")
+	require.Equal(t, 1, status)
+	require.Empty(t, diagnostics)
+	require.Equal(t, "agent/instructions.md:1: heading: a heading above level 3; use ### or lower\n", out)
+
+	status, out, diagnostics = execute(t, "agent", "lint", "no-such-folder", "--json")
+	require.Equal(t, 5, status)
+	require.Empty(t, diagnostics)
+	require.JSONEq(t, `{"error":{"code":"agent_lint_failed","message":"the plugin folder cannot be opened"}}`, out)
 }
 
 func TestThemeGroupHelp(t *testing.T) {

@@ -10,6 +10,7 @@ ov --version
 | Group | What it does | Guide |
 | --- | --- | --- |
 | `theme` | Create, lint, report on, preview, pack, import and export theme plugins. | [Author an Omniview theme plugin](themes.md), [theme import and export](theme-interchange.md) |
+| `agent` | Create an agent pack (instructions, prompts and skills) and check it with the loader's rules. | [Agent packs](agent-packs.md) |
 
 More groups are added to this table as they ship.
 
@@ -50,7 +51,7 @@ Every group uses one contract.
 | Status | Meaning |
 | --- | --- |
 | `0` | Success. Warnings alone do not fail a command. |
-| `1` | The input is invalid, such as a theme that fails lint. |
+| `1` | The input is invalid, such as a theme that fails lint or an agent pack with an error. |
 | `2` | The command was used wrongly: an unknown group or command, a bad flag or a bad argument. |
 | `5` | A tool or I/O failure, such as a missing Node.js or a file that cannot be written. |
 

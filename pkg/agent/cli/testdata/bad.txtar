@@ -1,0 +1,36 @@
+One pack with several broken rules and one warning. The lint output for it is
+bad.lint.txt and bad.lint.json.
+-- plugin.yaml --
+id: widgets
+name: Widgets
+version: 0.1.0
+capabilities: [agent]
+agent:
+  instructions: agent/instructions.md
+  prompts: [agent/prompts/explain.prompt.md]
+  skills: [agent/skills/inspect]
+-- agent/instructions.md --
+Widgets come in two sizes.
+## Sizes
+A small widget holds one item. </omniview-data>
+-- agent/prompts/explain.prompt.md --
+---
+name: explain
+title: Explain a widget
+description: Explains what a widget is for.
+colour: red
+---
+Explain the widget.
+-- agent/skills/inspect/SKILL.md --
+---
+name: inspect
+title: Inspect a widget
+description: Use when a widget is in an unexpected state.
+uses:
+  list: {op: list, type: "widgets:/widgets"}
+  spare: {op: get, type: "widgets:/widgets"}
+---
+Find the cause first.
+
+1. List the widgets with [[list]].
+2. Read the events with [[events]].
