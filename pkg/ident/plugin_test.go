@@ -9,7 +9,8 @@ import (
 
 func TestCheckPluginID(t *testing.T) {
 	const (
-		form       = "plugin id must be lower case letters, digits, hyphens and dots, without a trailing dot or a reserved device name"
+		form = "plugin id must be lower case letters, digits, hyphens and dots, " +
+			"without a trailing dot or a reserved device name"
 		length     = "plugin id must be at most 63 bytes"
 		underscore = "plugin id must not contain an underscore"
 		reserved   = "plugin id is reserved for the host"
@@ -147,7 +148,9 @@ func TestMCPNameHost(t *testing.T) {
 
 // Over a small alphabet that holds the separators, no two valid pairs write one name, and every name is an MCP name.
 func TestMCPNameInjective(t *testing.T) {
-	plugins := alphabetWords([]string{"a", "b", "A", "0", "_", "-", "."}, 3, func(s string) bool { return ident.CheckPluginID(s) == nil })
+	plugins := alphabetWords([]string{"a", "b", "A", "0", "_", "-", "."}, 3, func(s string) bool {
+		return ident.CheckPluginID(s) == nil
+	})
 	locals := alphabetWords([]string{"a", "b", "_", "0"}, 3, func(s string) bool {
 		return ident.ValidContentName(s) || ident.ValidToolID(s)
 	})
