@@ -106,6 +106,9 @@ func queryRequestFromProto(m *signalspb.QueryRequest) (QueryRequest, *Error) {
 	case len(m.GetRecipes()) > MaxRecipes:
 		return QueryRequest{}, refuseCount("recipes")
 	}
+	if holdsNil(m.GetSubjects()) || holdsNil(m.GetRecipes()) {
+		return QueryRequest{}, refuseNilElement()
+	}
 	subjects, err := querySubjectsFromProto(m.GetSubjects())
 	if err != nil {
 		return QueryRequest{}, err

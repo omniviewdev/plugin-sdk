@@ -38,6 +38,18 @@ func kindOf(f protoreflect.FieldDescriptor) wireKind {
 	return wireVarint
 }
 
+// fitOf is what a varint field of the schema must fit: the width of the type that the runtime reads it into.
+func fitOf(f protoreflect.FieldDescriptor) wireFit {
+	kind := f.Kind()
+	if kind == protoreflect.Uint32Kind || kind == protoreflect.Fixed32Kind {
+		return fitUint32
+	}
+	if kind == protoreflect.EnumKind || kind == protoreflect.Int32Kind {
+		return fitInt32
+	}
+	return fitAny
+}
+
 // requireFieldOfSchema holds one field of a table to the field of its message that has its number.
 func requireFieldOfSchema(t *testing.T, m *wireMessage, f *wireField, d protoreflect.MessageDescriptor) {
 	t.Helper()
@@ -49,6 +61,7 @@ func requireFieldOfSchema(t *testing.T, m *wireMessage, f *wireField, d protoref
 	require.Equal(t, kindOf(fd), f.kind, where)
 	require.Equal(t, fd.IsList(), f.repeated, where)
 	require.False(t, fd.IsMap(), "%s: a map is a list that admission cannot count", where)
+	require.Equal(t, fitOf(fd), f.fit, "%s: a varint must fit the type that it is read into", where)
 	if f.kind == wireNested {
 		require.NotNil(t, f.msg, where)
 		require.EqualValues(t, fd.Message().FullName(), f.msg.name, where)

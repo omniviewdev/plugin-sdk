@@ -31,6 +31,21 @@ func refuseCount(what string) *Error {
 	return refuseWire("", NoRow, "the message holds more "+what+" than the cap allows")
 }
 
+// holdsNil reports whether a list of messages holds one that is nil. A decoder of the runtime never makes such a
+// list, and a conversion that read through it would read a message that is not there, or take it for an empty one.
+func holdsNil[T any](list []*T) bool {
+	for _, m := range list {
+		if m == nil {
+			return true
+		}
+	}
+	return false
+}
+
+func refuseNilElement() *Error {
+	return refuseWire("", NoRow, "a list of the message holds an element that is not a message")
+}
+
 func refuseNoMessage(what string) *Error {
 	return refuseWire("", NoRow, "the message holds no "+what)
 }
@@ -131,6 +146,9 @@ func catalogFromProto(m *signalspb.Catalog) (Catalog, *Error) {
 	if len(m.GetDescriptors()) > MaxDescriptors {
 		return Catalog{}, refuseCount("descriptors")
 	}
+	if holdsNil(m.GetDescriptors()) {
+		return Catalog{}, refuseNilElement()
+	}
 	out := Catalog{Epoch: m.GetEpoch()}
 	if len(m.GetDescriptors()) == 0 {
 		return out, nil
@@ -173,6 +191,9 @@ func appliesFromProto(m *signalspb.Applies) (Applies, *Error) {
 	if len(m.GetTargets()) > MaxTargets {
 		return Applies{}, refuseCount("targets")
 	}
+	if holdsNil(m.GetTargets()) {
+		return Applies{}, refuseNilElement()
+	}
 	out := Applies{Connection: m.GetConnection()}
 	if len(m.GetTargets()) > 0 {
 		out.Targets = make([]Target, len(m.GetTargets()))
@@ -190,6 +211,9 @@ func recipeFromProto(m *signalspb.Recipe) (*Recipe, *Error) {
 	}
 	if len(m.GetParams()) > MaxRecipeParams {
 		return nil, refuseCount("params")
+	}
+	if holdsNil(m.GetParams()) {
+		return nil, refuseNilElement()
 	}
 	out := &Recipe{ID: m.GetId(), Evaluator: m.GetEvaluator(), Expression: m.GetExpression()}
 	if len(m.GetParams()) > 0 {

@@ -26,6 +26,9 @@ func varints(name string, most int) wireField {
 	return wireField{name: name, kind: wireVarint, repeated: true, max: most}
 }
 
+// enumeration is a varint that is read into an int32.
+func enumeration(name string) wireField { return varint(name).enum() }
+
 func doubles(name string, most int) wireField {
 	return wireField{name: name, kind: wireFixed64, repeated: true, max: most}
 }
@@ -41,6 +44,10 @@ func strs(name string, most, limit int) wireField {
 func nested(name string, m *wireMessage) wireField {
 	return wireField{name: name, kind: wireNested, msg: m}
 }
+
+// u32 says that a varint is read into a uint32, and enum that it is read into an int32.
+func (f wireField) u32() wireField  { f.fit = fitUint32; return f }
+func (f wireField) enum() wireField { f.fit = fitInt32; return f }
 
 func nesteds(name string, m *wireMessage, most int) wireField {
 	return wireField{name: name, kind: wireNested, repeated: true, max: most, msg: m}
@@ -68,12 +75,15 @@ func message(name string, fields ...wireField) *wireMessage {
 
 // commonTables are the messages that the others are made of: the identity of a subject, and the frame.
 type commonTables struct {
-	label, source, window, subject, frame *wireMessage
+	sourceLabel, source, window, subject, frame *wireMessage
 }
 
 // buildCommonTables makes the tables of the frame, which is read leniently wherever it is, and of what is in it.
 func buildCommonTables() commonTables {
+	// A label of a field and a label of a log source are one message with two sets of caps, so each has its table.
 	label := message(signalsPackage+"Label", str("key", MaxLabelKeyBytes), str("value", MaxLabelValueBytes))
+	sourceLabel := message(signalsPackage+"Label",
+		str("key", MaxSourceLabelKeyBytes), str("value", MaxSourceLabelValueBytes))
 	source := message(signalsPackage+"Source",
 		str("plugin_id", MaxIDBytes), str("connection_id", MaxIDBytes), str("provider_id", MaxIDBytes),
 		str("datasource_uid", MaxIDBytes), str("datasource_kind", MaxIDBytes), varint("native"))
@@ -91,25 +101,26 @@ func buildCommonTables() commonTables {
 	subject := message(signalsPackage+"Subject",
 		nested("route", route), nested("reference", reference), nested("part", part))
 	subjectEntry := message(signalsPackage+"SubjectEntry",
-		varint("n"), str("plugin_id", MaxIDBytes), nested("subject", subject).bounded(maxSubjectWireBytes),
+		varint("n").u32(), str("plugin_id", MaxIDBytes),
+		nested("subject", subject).bounded(maxSubjectWireBytes).budgeted(MaxSubjectEntryBytes),
 		str("address_key", maxAddressKeyWireBytes))
 	sourceEntry := message(signalsPackage+"SourceEntry",
-		varint("n"), str("id", MaxSourceIDBytes), varint("subject"), nesteds("labels", label, MaxLabels),
-		varint("times_are_source"))
+		varint("n").u32(), str("id", MaxSourceIDBytes), varint("subject").u32(),
+		nesteds("labels", sourceLabel, MaxLabels), varint("times_are_source"))
 	grid := message(signalsPackage+"Grid", varint("from"), varint("step"))
 	columns := message(signalsPackage+"Field",
-		str("name", MaxNameBytes), str("display", MaxDisplayBytes), varint("type"), str("unit", MaxNameBytes),
+		str("name", MaxNameBytes), str("display", MaxDisplayBytes), enumeration("type"), str("unit", MaxNameBytes),
 		nesteds("labels", label, MaxLabels), str("valid", bitSetBytes), varints("times", MaxRows),
 		nested("grid", grid), doubles("numbers", MaxRows), varints("ints", MaxRows),
-		str("blob", MaxResponseBytes), varints("offsets", MaxRows+1), str("bits", bitSetBytes),
-		varints("codes", MaxRows), varints("refs", MaxRows))
+		str("blob", MaxResponseBytes), varints("offsets", MaxRows+1).u32(), str("bits", bitSetBytes),
+		varints("codes", MaxRows).u32(), varints("refs", MaxRows).u32())
 	frame := message(signalsPackage+"Frame",
-		varint("kind"), varint("version_major"), varint("version_minor"), nested("source", source),
+		enumeration("kind"), varint("version_major").u32(), varint("version_minor").u32(), nested("source", source),
 		nesteds("subjects", subjectEntry, MaxTableEntries), nesteds("sources", sourceEntry, MaxTableEntries),
-		nested("window", window), varint("observed_at"), varint("status"), str("message", MaxMessageBytes),
-		varint("identity_scope"), varints("truncated_causes", len(Causes())), varint("seq"), varint("rows"),
-		nesteds("fields", columns, maxFields))
-	return commonTables{label: label, source: source, window: window, subject: subject, frame: frame}
+		nested("window", window), varint("observed_at"), enumeration("status"), str("message", MaxMessageBytes),
+		enumeration("identity_scope"), varints("truncated_causes", len(Causes())).enum(), varint("seq"),
+		varint("rows").u32(), nesteds("fields", columns, maxFields))
+	return commonTables{sourceLabel: sourceLabel, source: source, window: window, subject: subject, frame: frame}
 }
 
 // providerTables are the messages of Describe and Query.
@@ -125,14 +136,15 @@ func buildProviderTables(c commonTables) providerTables {
 		str("id", MaxNameBytes), str("evaluator", MaxIDBytes), str("expression", MaxRecipeExpressionBytes),
 		nesteds("params", param, MaxRecipeParams))
 	descriptor := message(signalsPackage+"SignalDescriptor",
-		str("id", MaxNameBytes), varint("kind"), str("unit", MaxNameBytes), str("display", MaxDisplayBytes),
+		str("id", MaxNameBytes), enumeration("kind"), str("unit", MaxNameBytes), str("display", MaxDisplayBytes),
 		nested("applies", applies), nested("source", c.source), varint("min_interval_ns"), varint("range_reuse"),
 		varint("range_to_current"), varint("stream"), nested("recipe", recipe))
 	querySubject := message(signalsPackage+"QuerySubject",
-		str("plugin_id", MaxIDBytes), nested("subject", c.subject).bounded(maxSubjectWireBytes))
+		str("plugin_id", MaxIDBytes),
+		nested("subject", c.subject).bounded(maxSubjectWireBytes).budgeted(MaxSubjectEntryBytes))
 	current := message(signalsPackage+"CurrentRead", varint("at"), varint("max_sample_age_ns"))
 	rows := message(signalsPackage+"RowsRead",
-		varint("since"), varint("until"), varint("limit"), str("cursor", MaxCursorBytes), varint("order"))
+		varint("since"), varint("until"), varint("limit"), str("cursor", MaxCursorBytes), enumeration("order"))
 	read := message(signalsPackage+"ReadWindow",
 		nested("current", current).member(), nested("range", c.window).member(), nested("rows", rows).member())
 	return providerTables{
@@ -165,7 +177,8 @@ func buildSessionTables(c commonTables, p providerTables) sessionTables {
 		strs("exclude", MaxSelectionRefs, MaxSourceIDBytes).pooled(), varint("limit"))
 	info := message(signalsPackage+"SourceInfo",
 		str("id", MaxSourceIDBytes), str("kind", MaxSourceKindBytes), str("label", MaxSourceLabelBytes),
-		nesteds("labels", c.label, MaxLabels), varint("default"), varint("state"), varint("waiting_reason"),
+		nesteds("labels", c.sourceLabel, MaxLabels), varint("default"), enumeration("state"),
+		enumeration("waiting_reason"),
 		str("failure_code", MaxNameBytes), str("failure_message", MaxMessageBytes),
 		str("ended_message", MaxMessageBytes), varint("selected"), varint("pinned"))
 	summary := message(signalsPackage+"Summary",
@@ -176,7 +189,7 @@ func buildSessionTables(c commonTables, p providerTables) sessionTables {
 	facet := message(signalsPackage+"Facet",
 		str("key", MaxSourceLabelKeyBytes), nesteds("values", facetValue, MaxFacetValues), varint("more"))
 	retirement := message(signalsPackage+"Retirement",
-		varints("subjects", MaxTableEntries), varints("sources", MaxTableEntries))
+		varints("subjects", MaxTableEntries).u32(), varints("sources", MaxTableEntries).u32())
 	return sessionTables{
 		openRequest: message(signalsPackage+"OpenRequest",
 			str("connection", MaxIDBytes), nested("origin", p.querySubject), strs("signals", maxOpenSignals, MaxNameBytes),
@@ -186,7 +199,7 @@ func buildSessionTables(c commonTables, p providerTables) sessionTables {
 		selectionResult: message(signalsPackage+"SelectionResult", varint("revision"), varint("limit")),
 		sourcesRequest: message(signalsPackage+"SourcesRequest",
 			str("text", MaxSelectionTextBytes), nesteds("where", filter, MaxRuleFilters),
-			varints("states", len(SourceStates())), str("cursor", MaxPageCursorBytes), varint("limit")),
+			varints("states", len(SourceStates())).enum(), str("cursor", MaxPageCursorBytes), varint("limit")),
 		facetValuesRequest: message(signalsPackage+"FacetValuesRequest",
 			str("key", MaxSourceLabelKeyBytes), str("text", MaxSelectionTextBytes),
 			str("cursor", MaxPageCursorBytes), varint("limit")),
@@ -196,9 +209,10 @@ func buildSessionTables(c commonTables, p providerTables) sessionTables {
 		facetValuePage: message(signalsPackage+"FacetValuePage",
 			nesteds("values", facetValue, MaxPageSize), str("next", MaxPageCursorBytes)),
 		event: message(signalsPackage+"SessionEvent",
-			varint("kind"), nested("source", info), str("source_id", MaxSourceIDBytes), nested("summary", summary),
-			varint("cause"), str("message", MaxMessageBytes), nested("retired", retirement)),
-		failure: message(signalsPackage+"Failure", varint("code")),
+			enumeration("kind"), nested("source", info), str("source_id", MaxSourceIDBytes),
+			nested("summary", summary), enumeration("cause"), str("message", MaxMessageBytes),
+			nested("retired", retirement)),
+		failure: message(signalsPackage+"Failure", enumeration("code")),
 	}
 }
 
@@ -256,13 +270,13 @@ var wireRoots = buildWireRoots()
 // wireMessages returns every message that a root reaches, once each.
 func wireMessages() []*wireMessage {
 	var out []*wireMessage
-	seen := make(map[string]bool)
+	seen := make(map[*wireMessage]bool)
 	var walk func(m *wireMessage)
 	walk = func(m *wireMessage) {
-		if seen[m.name] {
+		if seen[m] {
 			return
 		}
-		seen[m.name] = true
+		seen[m] = true
 		out = append(out, m)
 		for i := range m.fields {
 			if m.fields[i].msg != nil {

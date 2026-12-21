@@ -262,12 +262,20 @@ func (r QueryResponse) Validate() error {
 	if err := refuseText(RuleCursor, "", "the cursor", r.NextCursor, MaxCursorBytes); err != nil {
 		return err
 	}
-	size := 0
+	if len(r.Frames) > MaxResponseFrames {
+		return refuseFrame(RuleSize, "the response has more frames than the cap allows")
+	}
+	size, nodes := 0, 1
 	for i := range r.Frames {
 		size += r.Frames[i].Size()
+		nodes += frameNodes(&r.Frames[i])
 	}
 	if size > MaxResponseBytes {
 		return refuseFrame(RuleSize, "the frames of the response hold more bytes than the cap allows")
+	}
+	// The messages that the response makes on the wire are as many as admission counts, one set of limits.
+	if nodes > maxWireNodes {
+		return refuseFrame(RuleSize, "the frames of the response make more messages than the wire allows")
 	}
 	for i := range r.Frames {
 		if err := r.Frames[i].Validate(nil); err != nil {

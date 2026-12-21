@@ -105,6 +105,9 @@ func selectionFromProto(m *signalspb.Selection) (Selection, *Error) {
 	if len(m.GetRules()) == 0 {
 		return out, nil
 	}
+	if holdsNil(m.GetRules()) {
+		return Selection{}, refuseNilElement()
+	}
 	out.Rules = make([]SourceRule, len(m.GetRules()))
 	for i, rule := range m.GetRules() {
 		where, err := filtersFromProto(rule.GetWhere())
@@ -122,6 +125,9 @@ func filtersFromProto(where []*signalspb.DimensionFilter) ([]DimensionFilter, *E
 	}
 	if len(where) == 0 {
 		return nil, nil
+	}
+	if holdsNil(where) {
+		return nil, refuseNilElement()
 	}
 	out := make([]DimensionFilter, len(where))
 	for i, f := range where {
@@ -221,6 +227,9 @@ func sourceInfoFromProto(m *signalspb.SourceInfo) (SourceInfo, *Error) {
 	if len(m.GetLabels()) > MaxLabels {
 		return SourceInfo{}, refuseCount("labels")
 	}
+	if holdsNil(m.GetLabels()) {
+		return SourceInfo{}, refuseNilElement()
+	}
 	return SourceInfo{
 		ID:             m.GetId(),
 		Kind:           m.GetKind(),
@@ -284,6 +293,8 @@ func sourcePageFromProto(m *signalspb.SourcePage) (SourcePage, *Error) {
 		return SourcePage{}, refuseCount("sources")
 	case len(m.GetFacets()) > MaxFacets:
 		return SourcePage{}, refuseCount("facets")
+	case holdsNil(m.GetSources()) || holdsNil(m.GetFacets()):
+		return SourcePage{}, refuseNilElement()
 	}
 	// The counts are optional, and nil says that the plugin does not know it, which a getter would lose.
 	out := SourcePage{
@@ -319,6 +330,9 @@ func facetValuesFromProto(values []*signalspb.FacetValue, most int) ([]FacetValu
 	}
 	if len(values) == 0 {
 		return nil, nil
+	}
+	if holdsNil(values) {
+		return nil, refuseNilElement()
 	}
 	out := make([]FacetValue, len(values))
 	for i, v := range values {
@@ -394,7 +408,7 @@ func sessionEventFromProto(m *signalspb.SessionEvent) (SessionEvent, *Error) {
 	out := SessionEvent{
 		Kind:     SessionEventKindFromCode(int(m.GetKind())),
 		SourceID: m.GetSourceId(),
-		Cause:    EndCauseFromCode(int(m.GetCause())),
+		Cause:    endCauseFromProto(m.GetCause()),
 		Message:  m.GetMessage(),
 	}
 	if source := m.GetSource(); source != nil {
@@ -412,6 +426,16 @@ func sessionEventFromProto(m *signalspb.SessionEvent) (SessionEvent, *Error) {
 		}
 	}
 	return out, nil
+}
+
+// endCauseFromProto returns the cause of a number, and EndCauseUnknown for a number that no word has, so that a report
+// that holds one where its kind names none is refused, as one that holds a cause beside a kind that ends nothing is.
+func endCauseFromProto(code signalspb.EndCause) EndCause {
+	cause := EndCauseFromCode(int(code))
+	if cause == "" && code != signalspb.EndCause_END_CAUSE_UNSPECIFIED {
+		return EndCauseUnknown
+	}
+	return cause
 }
 
 func nilIfNoNumbers(n []uint32) []uint32 {

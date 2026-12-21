@@ -10,10 +10,11 @@ const (
 	// the tags and the lengths of its fields, and the tables and the texts of a request. It is the receive cap of a call,
 	// and the first thing that admission checks. It is this package's own cap.
 	MaxWireMessageBytes = MaxResponseBytes + 1<<20
-	// MaxResponseFrames bounds the frames of one response. A full query has MaxSubjects subjects and MaxSignals signals,
-	// and answers each pair with a frame or with a few series, so this is twice the pairs. Only a response of tiny
-	// frames reaches it, because the frames together hold at most MaxResponseBytes. It is this package's own cap.
-	MaxResponseFrames = 2 * MaxSubjects * MaxSignals
+	// MaxResponseFrames bounds the frames of one response: one for each series that a subject and a signal may have. It
+	// is the bound that the hub enforces (maxFrames of backend/pkg/signals), so the sender's Validate, the raw wire and
+	// the hub hold one number. A response of tiny frames reaches it, and the budgets below, which Validate holds too,
+	// bound what it may cost a decoder. It is this package's own cap.
+	MaxResponseFrames = MaxSubjects * MaxSignals * MaxSeriesPerSubject
 
 	// MaxSubjectScope bounds the scope entries of the address of a subject: the dimensions that name a resource. It is
 	// this package's own cap, and Validate refuses a subject over it.
@@ -28,12 +29,15 @@ const (
 // The budgets of what admission reads while it reads it. A message that is under every cap of its parts may still hold
 // more messages and more numbers than any answer has a use of, and each costs a generated decoder an allocation.
 const (
-	// maxWireNodes bounds the messages of one message of the wire, the root and every message inside it. A full answer
-	// of one series for each pair of 256 subjects and 32 signals holds about 120,000.
-	maxWireNodes = 1 << 18
-	// maxWireElements bounds the elements of every list of numbers of one message together. A response holds at most
-	// MaxResponseBytes, and its smallest element is a code of two bytes.
-	maxWireElements = MaxResponseBytes / codeWidth
+	// maxWireNodes bounds the messages of one message of the wire, the root and every message inside it. A response of
+	// MaxResponseFrames frames that hold nothing but a status is as many, and Validate holds a response to it too
+	// (frameNodes counts what ToProto makes), so that what the sender accepts is what admission admits.
+	maxWireNodes = 1 << 20
+	// maxWireDecodedBytes bounds what a decoder of the runtime allocates for the texts and the numbers of one message:
+	// the bytes of the texts, and for each element of a list of numbers the width of its Go type, whatever bytes it took
+	// on the wire. A frame that Validate accepts holds at most MaxResponseBytes, as Size counts it, and no element is
+	// more than twice as wide decoded as Size counts it (a code is two bytes there and four here), so it is twice that.
+	maxWireDecodedBytes = 2 * MaxResponseBytes
 	// maxSubjectWireBytes is the most bytes that the message of a subject holds on the wire: its texts, which
 	// MaxSubjectEntryBytes bounds, and the tags and lengths of its parts and of its scope entries.
 	maxSubjectWireBytes = MaxSubjectEntryBytes + 1<<10

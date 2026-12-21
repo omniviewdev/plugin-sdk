@@ -193,6 +193,11 @@ func (d *jsonDecoder) subjectEntry() SubjectEntry {
 	if d.err == nil && (!haveN || !haveRoute) {
 		d.fail("an entry of the subject table has no number or no route")
 	}
+	if d.err == nil {
+		if err := checkSubjectCaps(&e.Subject); err != nil {
+			d.failRule(err.Rule, TableSubjects, NoRow, err.Detail)
+		}
+	}
 	return e
 }
 
@@ -248,7 +253,12 @@ func (d *jsonDecoder) address() resourcev2.ResourceAddress {
 
 func (d *jsonDecoder) scope() []resourcev2.ScopeEntry {
 	var out []resourcev2.ScopeEntry
-	d.array(func(_ int) {
+	d.array(func(i int) {
+		if i >= MaxSubjectScope {
+			d.failRule(RuleSubjectEntry, TableSubjects, NoRow,
+				"the address of a subject has more scope entries than the cap allows")
+			return
+		}
 		var entry resourcev2.ScopeEntry
 		d.object([]string{metaDimension, metaValue}, func(key string) {
 			if key == metaDimension {

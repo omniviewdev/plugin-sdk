@@ -1,6 +1,9 @@
 package signals
 
-import "encoding/binary"
+import (
+	"encoding/binary"
+	"math"
+)
 
 // Raw admission. A message that crosses the signals wire is checked against the caps of this package on its bytes,
 // before a generated decoder allocates for any list, text or message in it. The decoder of a protobuf runtime
@@ -11,8 +14,11 @@ import "encoding/binary"
 //
 // What it holds to, on top of the caps of the tables:
 //
-//   - A message is at most MaxWireMessageBytes, checked first, and holds at most maxWireNodes messages and
-//     maxWireElements numbers, however they are spread.
+//   - A message is at most MaxWireMessageBytes, checked first, and holds at most maxWireNodes messages, however
+//     they are spread, and its texts and the elements of its lists take a decoder at most maxWireDecodedBytes: each
+//     element has the width of its Go type and not the bytes that it took on the wire.
+//   - A varint fits the type that its field is read into: 2^32+1 is refused for an enum and a uint32, and is not
+//     read as 1.
 //   - A field of a known number has the wire type that the table says, and a list of numbers is read as packed or not.
 //   - A singular field is sent at most once, and a oneof holds at most one member. A decoder would merge a message that
 //     comes twice, and the lists inside it would be counted twice over by nothing, so a second occurrence is refused.
@@ -60,11 +66,26 @@ const (
 	wireNested
 )
 
+// wireFit is the Go type that a varint is read into, which narrows it: a value that does not fit is refused, and not
+// read as the number that is left.
+type wireFit uint8
+
+const (
+	// fitAny is a 64-bit number, a bool, which every varint fits.
+	fitAny wireFit = iota
+	// fitUint32 is a uint32.
+	fitUint32
+	// fitInt32 is an int32 and an enum, which a negative value fills to 64 bits on the wire.
+	fitInt32
+)
+
 // wireField is one field of a message of the wire.
 type wireField struct {
 	num  int
 	name string
 	kind wireKind
+	// fit is what a varint must fit.
+	fit wireFit
 	// repeated is a list, of which max is the most elements. A list of numbers may be packed or not.
 	repeated bool
 	max      int
@@ -145,9 +166,9 @@ type wireBudget struct {
 
 // wireScan is what one admission keeps: the budgets that run across the whole message.
 type wireScan struct {
-	strict   bool
-	nodes    int
-	elements int
+	strict  bool
+	nodes   int
+	decoded int
 	// budgets are the open budgets: the root's, and the one of the field that is being read.
 	budgets [2]wireBudget
 	active  int
@@ -264,9 +285,9 @@ func (s *wireScan) field(m *wireMessage, i int, wire uint64, value []byte, seen 
 			seen.oneof = true
 		}
 	}
-	added, ok := elementsIn(f, packed, value)
-	if !ok {
-		return refuseWire(m.name, NoRow, "a packed list of the message is malformed")
+	added, problem := elementsIn(f, packed, value)
+	if problem != "" {
+		return refuseWire(m.name, NoRow, problem)
 	}
 	if f.limit > 0 && !f.kind.isNumber() && len(value) > f.limit {
 		return refuseWire(m.name, NoRow, "a text or a message of the message is longer than its cap")
@@ -288,25 +309,60 @@ func (s *wireScan) field(m *wireMessage, i int, wire uint64, value []byte, seen 
 	}
 }
 
-// elementsIn returns how many elements one occurrence of a field adds to its list, and false for a packed list that is
-// cut.
-func elementsIn(f *wireField, packed bool, value []byte) (int, bool) {
-	if !packed {
-		return 1, true
+// negativeInt32Floor is the smallest value of the 64 bits that a negative int32 fills on the wire.
+const negativeInt32Floor = math.MaxUint64 - math.MaxInt32
+
+// fits reports whether a varint fits the type that it is read into.
+func (t wireFit) fits(v uint64) bool {
+	switch t {
+	case fitUint32:
+		return v <= math.MaxUint32
+	case fitInt32:
+		return v <= math.MaxInt32 || v >= negativeInt32Floor
+	case fitAny:
+		return true
+	default:
+		return true
 	}
+}
+
+// elementsIn returns how many elements one occurrence of a field adds to its list, and what is wrong with it: a
+// packed list that is cut, or a varint that does not fit the type that it is read into, which a decoder would narrow
+// to another number. The problem is empty when there is none.
+func elementsIn(f *wireField, packed bool, value []byte) (int, string) {
 	if f.kind == wireFixed64 {
-		return len(value) / fixed64Width, len(value)%fixed64Width == 0
+		if !packed {
+			return 1, ""
+		}
+		if len(value)%fixed64Width != 0 {
+			return 0, "a packed list of the message is malformed"
+		}
+		return len(value) / fixed64Width, ""
+	}
+	if f.kind != wireVarint || (!packed && f.fit == fitAny) {
+		return 1, ""
 	}
 	count := 0
 	for len(value) > 0 {
-		_, n := binary.Uvarint(value)
+		v, n := binary.Uvarint(value)
 		if n <= 0 {
-			return 0, false
+			return 0, "a packed list of the message is malformed"
+		}
+		if !f.fit.fits(v) {
+			return 0, "a number of the message does not fit the type of its field"
 		}
 		value = value[n:]
 		count++
 	}
-	return count, true
+	return count, ""
+}
+
+// width is the bytes that a decoder allocates for one element of a list of numbers: the width of its Go type.
+func (f *wireField) width() int {
+	if f.kind == wireFixed64 || f.fit == fitAny {
+		return fixed64Width
+	}
+	return fixed32Width
 }
 
 func (s *wireScan) countList(m *wireMessage, f *wireField, added int, seen *seenFields, i int) *Error {
@@ -321,16 +377,26 @@ func (s *wireScan) countList(m *wireMessage, f *wireField, added int, seen *seen
 		}
 	}
 	if f.kind.isNumber() {
-		s.elements += added
-		if s.elements > maxWireElements {
-			return refuseWire(m.name, NoRow, "the message holds more numbers than the wire allows")
-		}
+		return s.decode(m, added*f.width())
 	}
 	return nil
 }
 
-// charge adds the bytes of a text to every budget that is open.
+// decode adds the bytes that a decoder allocates for what it has read, and refuses the message that takes it past what
+// the wire allows. It is what keeps a packed list of one-byte numbers from costing eight bytes an element unseen.
+func (s *wireScan) decode(m *wireMessage, size int) *Error {
+	s.decoded += size
+	if s.decoded > maxWireDecodedBytes {
+		return refuseWire(m.name, NoRow, "the message would take a decoder more bytes than the wire allows")
+	}
+	return nil
+}
+
+// charge adds the bytes of a text to the bytes that a decoder allocates and to every budget that is open.
 func (s *wireScan) charge(m *wireMessage, size int) *Error {
+	if err := s.decode(m, size); err != nil {
+		return err
+	}
 	for i := range s.active {
 		b := &s.budgets[i]
 		b.used += size

@@ -30,6 +30,42 @@ func frameSize(f *Frame) int {
 	return size
 }
 
+// frameNodes returns the messages that a frame makes on the wire, as ToProto makes them and admission counts them: the
+// frame, its source and window when it has them, each entry of its tables with what is in it, and each field with its
+// labels and its grid. It adds up lengths and allocates nothing.
+func frameNodes(f *Frame) int {
+	const referenceNodes = 2
+	m := &f.Meta
+	nodes := 1
+	if m.Source != (Source{}) {
+		nodes++
+	}
+	if m.Window != nil {
+		nodes++
+	}
+	for i := range m.Subjects {
+		// The entry, its subject and the route of the subject.
+		nodes += 3
+		if ref := m.Subjects[i].Subject.Reference; ref != nil {
+			// The reference and its address, and the scope entries of the address.
+			nodes += referenceNodes + len(ref.Address.Scope)
+		}
+		if m.Subjects[i].Subject.Part != nil {
+			nodes++
+		}
+	}
+	for i := range m.Sources {
+		nodes += 1 + len(m.Sources[i].Labels)
+	}
+	for i := range f.Fields {
+		nodes += 1 + len(f.Fields[i].Labels)
+		if f.Fields[i].Grid != (Grid{}) {
+			nodes++
+		}
+	}
+	return nodes
+}
+
 // metaSize returns the bytes of the text of the source and the message, and of the tables, of a frame's meta.
 func metaSize(m *Meta) int {
 	source := &m.Source

@@ -301,7 +301,7 @@ func TestAKnownFieldOfAnotherTypeIsNotSkipped(t *testing.T) {
 func TestMessagesAreCappedInTheNodesTheyHold(t *testing.T) {
 	// Each frame is under every count cap, and together they are more messages than a response may hold.
 	frame := lengthDelimited(1, copies(signals.MaxTableEntries, lengthDelimited(5, nil)))
-	response := copies(100, frame)
+	response := copies(300, frame)
 	require.Less(t, len(response), signals.MaxWireMessageBytes)
 	requireRule(t, admit("QueryResponse", response), signals.RuleWire)
 }
