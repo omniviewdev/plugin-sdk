@@ -14,13 +14,14 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/omniviewdev/plugin-sdk/internal/cliexit"
 	"github.com/omniviewdev/plugin-sdk/pkg/theme"
 )
 
 const (
 	maxInterchangeBytes = 1 << 20
 	maxImportIDLength   = 64
-	interchangeOwner    = "ov-theme"
+	interchangeOwner    = "ov"
 	formatDTCG          = "dtcg"
 	formatVSCode        = "vscode"
 	issueUnmapped       = "unmapped"
@@ -76,18 +77,18 @@ func importCommand() *cobra.Command {
 
 func importTheme(cmd *cobra.Command, input string, options importOptions) error {
 	if options.format != formatDTCG && options.format != formatVSCode {
-		return usage("import format must be dtcg or vscode")
+		return cliexit.Usage("import format must be dtcg or vscode")
 	}
 	if cmd.Flags().Changed("id") && !theme.ValidID(options.id) {
-		return usage("--id must be a lowercase theme ID starting with a letter")
+		return cliexit.Usage("--id must be a lowercase theme ID starting with a letter")
 	}
 	data, err := readInterchangeInput(input)
 	if err != nil {
 		var fileErr *os.PathError
 		if errors.As(err, &fileErr) {
-			return fail(statusFailure, "theme_import", err.Error())
+			return cliexit.Fail(cliexit.StatusFailure, "theme_import", err.Error())
 		}
-		return fail(statusInvalid, "theme_import", err.Error())
+		return cliexit.Fail(cliexit.StatusInvalid, "theme_import", err.Error())
 	}
 
 	var output []byte
@@ -98,14 +99,14 @@ func importTheme(cmd *cobra.Command, input string, options importOptions) error 
 		output, issues, err = importVSCode(cmd.Context(), input, data, options.base, options.id)
 	}
 	if reportErr := writeInterchangeIssues(cmd.ErrOrStderr(), input, issues); reportErr != nil {
-		return exit(statusFailure)
+		return cliexit.Exit(cliexit.StatusFailure)
 	}
 	if err != nil {
-		var failure *commandError
+		var failure *cliexit.Error
 		if errors.As(err, &failure) {
 			return err
 		}
-		return fail(statusInvalid, "theme_import", fmt.Sprintf("%q: %v", input, err))
+		return cliexit.Fail(cliexit.StatusInvalid, "theme_import", fmt.Sprintf("%q: %v", input, err))
 	}
 	return writeInterchangeOutput(cmd, options.out, output)
 }
@@ -129,7 +130,7 @@ func exportCommand() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if format != formatDTCG {
-				return usage("export format must be dtcg")
+				return cliexit.Usage("export format must be dtcg")
 			}
 			variant, err := resolveExportVariant(cmd, args[0], selected)
 			if err != nil {
@@ -137,7 +138,7 @@ func exportCommand() *cobra.Command {
 			}
 			data, err := exportDTCG(variant)
 			if err != nil {
-				return fail(statusInvalid, "theme_export", err.Error())
+				return cliexit.Fail(cliexit.StatusInvalid, "theme_export", err.Error())
 			}
 			return writeInterchangeOutput(cmd, out, data)
 		},
@@ -151,7 +152,7 @@ func exportCommand() *cobra.Command {
 func resolveExportVariant(cmd *cobra.Command, source, selected string) (CompiledVariant, error) {
 	if isBuiltinReference(source) {
 		if selected != "" {
-			return CompiledVariant{}, usage("--variant requires a family file or plugin directory")
+			return CompiledVariant{}, cliexit.Usage("--variant requires a family file or plugin directory")
 		}
 		variant, err := compileBuiltin(cmd.Context(), source)
 		if err != nil {
@@ -180,7 +181,7 @@ func isBuiltinReference(source string) bool {
 func selectExportVariant(variants []CompiledVariant, source, selected string) (CompiledVariant, error) {
 	if selected == "" {
 		if len(variants) != 1 {
-			return CompiledVariant{}, usage("select one variant with --variant")
+			return CompiledVariant{}, cliexit.Usage("select one variant with --variant")
 		}
 		return variants[0], nil
 	}
@@ -191,12 +192,13 @@ func selectExportVariant(variants []CompiledVariant, source, selected string) (C
 			continue
 		}
 		if match != nil {
-			return CompiledVariant{}, usage("variant ID is ambiguous; select --variant <family>/<variant>")
+			return CompiledVariant{}, cliexit.Usage("variant ID is ambiguous; select --variant <family>/<variant>")
 		}
 		match = variant
 	}
 	if match == nil {
-		return CompiledVariant{}, fail(statusInvalid, "theme_export", fmt.Sprintf("no variant %q in %q", selected, source))
+		return CompiledVariant{}, cliexit.Fail(
+			cliexit.StatusInvalid, "theme_export", fmt.Sprintf("no variant %q in %q", selected, source))
 	}
 	return *match, nil
 }
@@ -213,25 +215,25 @@ func readInterchangeInput(path string) ([]byte, error) {
 func writeInterchangeOutput(cmd *cobra.Command, path string, data []byte) error {
 	if path == "-" {
 		if _, err := cmd.OutOrStdout().Write(data); err != nil {
-			return exit(statusFailure)
+			return cliexit.Exit(cliexit.StatusFailure)
 		}
 		return nil
 	}
 	folder, name := filepath.Split(path)
 	if name == "" {
-		return fail(statusFailure, "theme_output", "output path must name a file")
+		return cliexit.Fail(cliexit.StatusFailure, "theme_output", "output path must name a file")
 	}
 	if folder == "" {
 		folder = "."
 	}
 	root, err := os.OpenRoot(folder)
 	if err != nil {
-		return fail(statusFailure, "theme_output", err.Error())
+		return cliexit.Fail(cliexit.StatusFailure, "theme_output", err.Error())
 	}
 	defer root.Close()
 	file, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, publicFileMode)
 	if err != nil {
-		return fail(statusFailure, "theme_output", err.Error())
+		return cliexit.Fail(cliexit.StatusFailure, "theme_output", err.Error())
 	}
 	info, err := file.Stat()
 	if err == nil {
@@ -239,7 +241,7 @@ func writeInterchangeOutput(cmd *cobra.Command, path string, data []byte) error 
 	}
 	if outputErr := errors.Join(err, file.Close()); outputErr != nil {
 		removeOwned(root, name, info)
-		return fail(statusFailure, "theme_output", outputErr.Error())
+		return cliexit.Fail(cliexit.StatusFailure, "theme_output", outputErr.Error())
 	}
 	return nil
 }
@@ -306,11 +308,11 @@ func encodeInterchange(data any) ([]byte, error) {
 }
 
 func interchangeCompilerError(err error) error {
-	var failure *commandError
+	var failure *cliexit.Error
 	if errors.As(err, &failure) {
 		return err
 	}
-	return fail(statusFailure, "theme_compiler", err.Error())
+	return cliexit.Fail(cliexit.StatusFailure, "theme_compiler", err.Error())
 }
 
 func interchangeLintErrors(findings []LintFinding) string {

@@ -4,34 +4,32 @@ A theme plugin can recolor the window, editor, terminal, charts, and other Omniv
 
 ## Quickstart
 
-Download `ov-theme` from the [SDK v0.39.0 release](https://github.com/omniviewdev/plugin-sdk/releases/tag/v0.39.0). Pick `ov-theme_0.39.0_<goos>_<goarch>.tar.gz` for macOS (`darwin`) or Linux (`linux`), or `ov-theme_0.39.0_windows_<goarch>.zip` for Windows. Use `amd64` for x86-64 or `arm64` for ARM64, including Apple silicon. Verify the archive against `SHA256SUMS`, extract it, and put `ov-theme` (or `ov-theme.exe`) on `PATH`.
+Download `ov` from the [SDK releases](https://github.com/omniviewdev/plugin-sdk/releases), verify it, and put it on `PATH`. [The `ov` guide](ov.md) names the archives and shows the checksum check. The theme commands are the `ov theme` group.
 
-To install from source, run this in the SDK checkout with the Go version in [`go.mod`](../go.mod), then put Go's binary install directory on `PATH`:
+To build from source, run this in the SDK checkout with the Go version in [`go.mod`](../go.mod), then put Go's binary install directory on `PATH`:
 
 ```sh
-GOWORK=off go install ./cmd/ov-theme
+GOWORK=off go install ./cmd/ov
 ```
 
-Put Node.js on `PATH` for author commands that compile themes: `new`, `lint`, `report`, `pack`, `preview`, `export`, VS Code import, and DTCG import with `--base`. The standalone CLI includes the compiler and does not require Omniview or a host source checkout. Only preview rendering needs Chromium or Chrome. Installing and using a finished theme in Omniview does not require Node.js or Chromium.
-
-Development and `feature-ui-next` builds also provide `omniview-dev theme <command>`. Stable and nightly packaged builds of `omniview-dev` do not provide these commands.
+Put Node.js on `PATH` for author commands that compile themes: `new`, `lint`, `report`, `pack`, `preview`, `export`, VS Code import, and DTCG import with `--base`. `ov` includes the compiler and does not require Omniview or a host source checkout. Only preview rendering needs Chromium or Chrome. Installing and using a finished theme in Omniview does not require Node.js or Chromium.
 
 In the directory where you want to create your plugin, scaffold a family and run strict lint:
 
 ```sh
-ov-theme new my-theme --variants dark,light,hc-dark,hc-light
-ov-theme lint my-theme
-ov-theme report my-theme
+ov theme new my-theme --variants dark,light,hc-dark,hc-light
+ov theme lint my-theme
+ov theme report my-theme
 ```
 
 Edit `my-theme/themes/my-theme.theme.json`. Read the [role reference](theme-roles.md) to find the paint you want to change. To reuse a color across roles, put a hex value in the family `palette`, then reference it as `{palette.key}` in the variant's `colors`. Run lint again after changing a palette value or override. Replace the placeholder `LICENSE` and set `license` in `plugin.yaml` before distributing your plugin.
 
-Start from one built-in with `ov-theme new my-theme --from void` or `--from light`. To turn a linted family file into a plugin, use `ov-theme new my-theme --from colors.theme.json`. Matching scheme and contrast slots keep the source colors and shared palette references. Other slots start from the corresponding built-in; use `--variants` to choose a subset.
+Start from one built-in with `ov theme new my-theme --from void` or `--from light`. To turn a linted family file into a plugin, use `ov theme new my-theme --from colors.theme.json`. Matching scheme and contrast slots keep the source colors and shared palette references. Other slots start from the corresponding built-in; use `--variants` to choose a subset.
 
 Build a local archive. The command writes `my-theme.tar.gz` in the current directory; use `--out` to change the path.
 
 ```sh
-ov-theme pack my-theme
+ov theme pack my-theme
 ```
 
 In the Omniview desktop app with theme pack support, open **Plugins → Add a plugin → Install from file…**. Select the archive and confirm the install. Then open **Settings → Appearance** and choose the theme under **Installed**. If you use **Follow System**, select a variant in both the dark and light pickers.
@@ -56,10 +54,10 @@ Icebound sets `fg-secondary` and `border-control` to bring its inherited palette
 Lint and package both examples from the SDK checkout root:
 
 ```sh
-ov-theme lint examples/themes/minimal
-ov-theme pack examples/themes/minimal
-ov-theme lint examples/themes/complete
-ov-theme pack examples/themes/complete
+ov theme lint examples/themes/minimal
+ov theme pack examples/themes/minimal
+ov theme lint examples/themes/complete
+ov theme pack examples/themes/complete
 ```
 
 ## Define and validate a family
@@ -74,19 +72,19 @@ Declare the `themes` capability and list the family paths under `themes.families
 
 See the [family schema guide](../schema/theme/README.md) for the schema, format limits, and optional plugin-owned roles.
 
-`ov-theme lint [path]` accepts a theme-only plugin folder or a single family file; it defaults to the current directory. Lint the folder before sharing it so the command checks the manifest and every declared family using the same rules as `pack`. To lint a theme in a mixed plugin, pass the family file. Both commands ignore unlisted files; `pack` writes `plugin.yaml`, the declared families, and optional `README.md` and `LICENSE` files.
+`ov theme lint [path]` accepts a theme-only plugin folder or a single family file; it defaults to the current directory. Lint the folder before sharing it so the command checks the manifest and every declared family using the same rules as `pack`. To lint a theme in a mixed plugin, pass the family file. Both commands ignore unlisted files; `pack` writes `plugin.yaml`, the declared families, and optional `README.md` and `LICENSE` files.
 
-Lint resolves inheritance and checks accessibility on the resulting palettes. It reports errors and warnings with the file, variant, role, and rule when applicable. Lint exits with code `1` on validation errors; warnings do not fail lint. Add `--json` in CI for the [structured diagnostics](../schema/theme/lint/v1.json). Use `ov-theme report [path]` to see which values you set, inherit, or derive.
+Lint resolves inheritance and checks accessibility on the resulting palettes. It reports errors and warnings with the file, variant, role, and rule when applicable. Lint exits with code `1` on validation errors; warnings do not fail lint. Add `--json` in CI for the [structured diagnostics](../schema/theme/lint/v1.json). Use `ov theme report [path]` to see which values you set, inherit, or derive.
 
 ## Preview or convert a theme
 
 Preview validates your theme with Node.js, then uses a local Chromium or Chrome installation to render PNGs. It does not download a browser or fetch assets. The CLI looks in common installation locations; set `--browser /path/to/chromium` if needed. Run this from the plugin's parent directory to write `previews/<family>_<variant>.png` for each variant:
 
 ```sh
-ov-theme preview my-theme --out previews
+ov theme preview my-theme --out previews
 ```
 
-Run `ov-theme preview --licenses` to read the bundled browser asset notices.
+Run `ov theme preview --licenses` to read the bundled browser asset notices.
 
 Keep these PNGs for your own previews and CI. The marketplace renders the same gallery from the archive's validated colors, so authors do not need to upload screenshots.
 

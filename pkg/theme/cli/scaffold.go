@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 
+	"github.com/omniviewdev/plugin-sdk/internal/cliexit"
 	"github.com/omniviewdev/plugin-sdk/pkg/theme"
 	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
@@ -99,10 +100,11 @@ func newCommand() *cobra.Command {
 
 func createScaffold(cmd *cobra.Command, id, from string, variants []string) error {
 	if !theme.ValidID(id) {
-		return usage("theme ID must start with a lowercase letter and contain at most 64 lowercase letters, digits or hyphens")
+		return cliexit.Usage(
+			"theme ID must start with a lowercase letter and contain at most 64 lowercase letters, digits or hyphens")
 	}
 	if !portableFileName(id) {
-		return usage("theme ID cannot be a reserved file name")
+		return cliexit.Usage("theme ID cannot be a reserved file name")
 	}
 	slots, err := selectSlots(variants)
 	if err != nil {
@@ -118,23 +120,23 @@ func createScaffold(cmd *cobra.Command, id, from string, variants []string) erro
 	}
 	data, err := json.MarshalIndent(family, "", "  ")
 	if err != nil {
-		return fail(statusFailure, "theme_new_failed", err.Error())
+		return cliexit.Fail(cliexit.StatusFailure, "theme_new_failed", err.Error())
 	}
 	data = append(data, '\n')
 	familyPath := "themes/" + id + ".theme.json"
 	input := singleFamilySource(id, filepath.Join(id, filepath.FromSlash(familyPath)), data)
 	result, err := compileSource(cmd.Context(), input, false, runCompiler)
 	if err != nil {
-		return fail(statusFailure, "theme_new_failed", err.Error())
+		return cliexit.Fail(cliexit.StatusFailure, "theme_new_failed", err.Error())
 	}
 	if result.Failed() {
 		return invalidSource(cmd, result.Findings)
 	}
 	if writeErr := writeScaffold(family, familyPath, data); writeErr != nil {
-		return fail(statusFailure, "theme_new_failed", writeErr.Error())
+		return cliexit.Fail(cliexit.StatusFailure, "theme_new_failed", writeErr.Error())
 	}
 	if _, printErr := fmt.Fprintf(cmd.OutOrStdout(), "Created %q.\n", id); printErr != nil {
-		return exit(statusFailure)
+		return cliexit.Exit(cliexit.StatusFailure)
 	}
 	return nil
 }
@@ -146,7 +148,7 @@ func scaffoldSeeds(cmd *cobra.Command, from string) ([]CompiledVariant, error) {
 	}
 	result, err := compilePath(cmd.Context(), from)
 	if err != nil {
-		return nil, fail(statusFailure, "theme_new_failed", err.Error())
+		return nil, cliexit.Fail(cliexit.StatusFailure, "theme_new_failed", err.Error())
 	}
 	if result.Failed() {
 		return nil, invalidSource(cmd, result.Findings)
@@ -156,7 +158,7 @@ func scaffoldSeeds(cmd *cobra.Command, from string) ([]CompiledVariant, error) {
 
 func selectSlots(ids []string) ([]variantSlot, error) {
 	if len(ids) == 0 {
-		return nil, usage("select at least one variant")
+		return nil, cliexit.Usage("select at least one variant")
 	}
 	variantSlots := [...]variantSlot{
 		{id: schemeDark, name: "Dark", scheme: schemeDark, contrast: contrastNormal},
@@ -175,7 +177,7 @@ func selectSlots(ids []string) ([]variantSlot, error) {
 			}
 			bit := uint8(1 << i)
 			if used&bit != 0 {
-				return nil, usage(fmt.Sprintf("duplicate variant %q", id))
+				return nil, cliexit.Usage(fmt.Sprintf("duplicate variant %q", id))
 			}
 			used |= bit
 			slots = append(slots, slot)
@@ -183,7 +185,7 @@ func selectSlots(ids []string) ([]variantSlot, error) {
 			break
 		}
 		if !found {
-			return nil, usage(fmt.Sprintf("unknown variant %q; choose dark, light, hc-dark or hc-light", id))
+			return nil, cliexit.Usage(fmt.Sprintf("unknown variant %q; choose dark, light, hc-dark or hc-light", id))
 		}
 	}
 	return slots, nil
@@ -227,7 +229,8 @@ func scaffoldFamily(id string, slots []variantSlot, seeds []CompiledVariant) (au
 		family.Variants = append(family.Variants, variant)
 	}
 	if len(seeds) != 0 && !seeded {
-		return authorFamily{}, fail(statusInvalid, "theme_source_no_variant", "the source has no variant matching the requested scheme and contrast")
+		return authorFamily{}, cliexit.Fail(cliexit.StatusInvalid, "theme_source_no_variant",
+			"the source has no variant matching the requested scheme and contrast")
 	}
 	return family, nil
 }
@@ -291,7 +294,8 @@ func writeScaffold(family authorFamily, familyPath string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	readme := fmt.Sprintf("# %s\n\nEdit `%s`, then run `ov-theme lint` and `ov-theme pack` from this directory.\n\nBefore distributing this theme, replace `LICENSE` and set `license` in `plugin.yaml`.\n", family.Name, familyPath)
+	readme := fmt.Sprintf("# %s\n\nEdit `%s`, then run `ov theme lint` and `ov theme pack` from this directory.\n\n"+
+		"Before distributing this theme, replace `LICENSE` and set `license` in `plugin.yaml`.\n", family.Name, familyPath)
 	parent, err := os.OpenRoot(".")
 	if err != nil {
 		return err

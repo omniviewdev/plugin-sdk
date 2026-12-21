@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/plugin-sdk/internal/cliexit"
 )
 
 func TestAuthorCommandHelpWithoutNode(t *testing.T) {
@@ -256,6 +258,20 @@ func writeFamily(t *testing.T, contents string) string {
 func runTheme(t *testing.T, expected int, args ...string) (string, string) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	require.Equal(t, expected, Run(t.Context(), args, &stdout, &stderr), "%v: %s\n%s", args, stdout.String(), stderr.String())
+	require.Equal(t, expected, execute(t, args, &stdout, &stderr), "%v: %s\n%s", args, stdout.String(), stderr.String())
 	return stdout.String(), stderr.String()
+}
+
+// execute runs the theme tree the way ov does: cobra executes it and cliexit renders the error once.
+func execute(t *testing.T, args []string, out, diagnostics *bytes.Buffer) int {
+	t.Helper()
+	root := NewCommand()
+	root.CompletionOptions.DisableDefaultCmd = true
+	if args == nil {
+		args = []string{}
+	}
+	root.SetArgs(args)
+	root.SetOut(out)
+	root.SetErr(diagnostics)
+	return cliexit.Render(args, out, diagnostics, root.ExecuteContext(t.Context()))
 }

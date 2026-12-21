@@ -1,0 +1,68 @@
+# The `ov` command
+
+`ov` is the plugin author's tool. It is one binary with command groups. It needs no Omniview checkout, reads no credential and opens no network connection of its own.
+
+```sh
+ov --help
+ov --version
+```
+
+| Group | What it does | Guide |
+| --- | --- | --- |
+| `theme` | Create, lint, report on, preview, pack, import and export theme plugins. | [Author an Omniview theme plugin](themes.md), [theme import and export](theme-interchange.md) |
+
+More groups are added to this table as they ship.
+
+## Install
+
+Download the archive for your system from the [SDK releases](https://github.com/omniviewdev/plugin-sdk/releases) page, from the first release that lists `ov_<version>_<goos>_<goarch>` files. Earlier releases have no `ov`.
+
+| System | Archive |
+| --- | --- |
+| macOS | `ov_<version>_darwin_<goarch>.tar.gz` |
+| Linux | `ov_<version>_linux_<goarch>.tar.gz` |
+| Windows | `ov_<version>_windows_<goarch>.zip` |
+
+Use `amd64` for x86-64 and `arm64` for ARM64, including Apple silicon. `<version>` has no leading `v`.
+
+Check the archive against the release's `SHA256SUMS` file before you extract it:
+
+```sh
+shasum -a 256 --check --ignore-missing SHA256SUMS
+```
+
+On Linux, `sha256sum --check --ignore-missing SHA256SUMS` does the same. In PowerShell, compare `(Get-FileHash <archive>).Hash` with the line for that archive. Extract the archive and put `ov` (`ov.exe` on Windows) on `PATH`. The archive holds the binary and `LICENSE`.
+
+`ov --version` prints the release version. A binary built from a source checkout prints the module version Go records, or `(devel)`.
+
+### Build from source
+
+`go install github.com/omniviewdev/plugin-sdk/cmd/ov@<version>` does not work while the SDK replaces `google.golang.org/grpc` with the omniviewdev fork in [`go.mod`](../go.mod). Build from a checkout instead, with the Go version in `go.mod`:
+
+```sh
+GOWORK=off go build -o ov ./cmd/ov
+```
+
+## Exit status and errors
+
+Every group uses one contract.
+
+| Status | Meaning |
+| --- | --- |
+| `0` | Success. Warnings alone do not fail a command. |
+| `1` | The input is invalid, such as a theme that fails lint. |
+| `2` | The command was used wrongly: an unknown group or command, a bad flag or a bad argument. |
+| `5` | A tool or I/O failure, such as a missing Node.js or a file that cannot be written. |
+
+On failure `ov` writes one line, `code: message`, to standard error. A command that has a `--json` flag writes `{"error":{"code":"...","message":"..."}}` to standard output instead when `--json` is set. A command that has reported its own findings, such as `ov theme lint`, writes only those and exits with the status above.
+
+## Releases
+
+A person builds the release archives by hand at each SDK tag and uploads them. No workflow does it.
+
+```sh
+scripts/release-ov.sh <version> dist
+gh release upload <tag> dist/*
+```
+
+The script builds `ov` for darwin, linux and windows on amd64 and arm64 with `-trimpath` and `CGO_ENABLED=0`, stamps the version into the binary, and writes the six archives and `SHA256SUMS` into `dist`. Archive files carry no owner and one file time, `SOURCE_DATE_EPOCH` or the time of the commit, so the same commit gives the same archives. The script does not tag and does not upload.

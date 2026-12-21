@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 
 	"github.com/spf13/cobra"
+
+	"github.com/omniviewdev/plugin-sdk/internal/cliexit"
 )
 
 type archiveMember struct {
@@ -29,7 +31,7 @@ func packCommand() *cobra.Command {
 			input := readSource(pathArg(args), true)
 			result, err := compileSource(cmd.Context(), input, false, runCompiler)
 			if err != nil {
-				return fail(statusFailure, "theme_pack_failed", err.Error())
+				return cliexit.Fail(cliexit.StatusFailure, "theme_pack_failed", err.Error())
 			}
 			if result.Failed() {
 				return invalidSource(cmd, result.Findings)
@@ -39,10 +41,10 @@ func packCommand() *cobra.Command {
 				destination = input.owner + ".tar.gz"
 			}
 			if packErr := writeArchive(destination, input.archive); packErr != nil {
-				return fail(statusFailure, "theme_pack_failed", packErr.Error())
+				return cliexit.Fail(cliexit.StatusFailure, "theme_pack_failed", packErr.Error())
 			}
 			if _, writeErr := fmt.Fprintf(cmd.OutOrStdout(), "Packed %q.\n", destination); writeErr != nil {
-				return exit(statusFailure)
+				return cliexit.Exit(cliexit.StatusFailure)
 			}
 			return nil
 		},

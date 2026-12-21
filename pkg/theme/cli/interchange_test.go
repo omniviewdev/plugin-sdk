@@ -27,7 +27,7 @@ func requireInterchangeNode(t *testing.T) {
 func runInterchange(t *testing.T, args ...string) (int, []byte, string) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	status := Run(t.Context(), args, &stdout, &stderr)
+	status := execute(t, args, &stdout, &stderr)
 	return status, stdout.Bytes(), stderr.String()
 }
 
