@@ -6,11 +6,14 @@ import "context"
 // with frames. A provider that has no history, or no logs, has no descriptor of that kind, and the host never asks it
 // for one.
 //
-// These are the Go types of the contract and nothing more. This package has no wire for them: no protobuf message, no
-// service, no capability and no JSON form, and a provider of another process is not reachable through it. The wire is
-// added by the step that moves the provider contract to it (S2), which extends Descriptor, QueryRequest and the other
-// types in place, adds Configure and the stream (Open), and writes the client and the server of Provider. A member that
-// is added here is a member that the wire must carry, so a type holds only what the host's reads need.
+// Provider has two calls, and a provider that has only them is complete: the host polls it, which gives its series and
+// numeric signals live values and current values, and it reads its logs and events by rows. What more a provider does
+// is an optional half, an interface of its own that a provider implements when it has it. Streamer serves a signal live
+// through Open (a Descriptor says so with Stream), and the server of a provider that lacks it answers Unimplemented,
+// which the host reads as unsupported. The datasource surface, Configure, is the other optional half and is added with
+// its wire. A member that is added to a type here is a member that the wire must carry, so a type holds only what the
+// host's reads need. The wire is not in this package: the gRPC service, its server and its client belong to
+// pkg/signals/plugin, which a frame never depends on.
 //
 // A provider keeps the contract of the frame. Every frame that it returns is one that Validate accepts, and the host
 // runs Validate again on each, on the response (QueryResponse.Validate) and on the request's terms. A provider honours

@@ -70,7 +70,8 @@ type QueryRequest struct {
 	Connection string
 	// Subjects are what is asked about: from one to MaxSubjects, each of the connection, none repeated.
 	Subjects []QuerySubject
-	// Signals are the ids of the signals that are asked for: from one to MaxSignals, none repeated.
+	// Signals are the ids of the signals that are asked for: from one to MaxSignals, none repeated, each in the grammar
+	// of a signal id (Descriptor.ID).
 	Signals []string
 	// Window says what is read.
 	Window ReadWindow
@@ -122,25 +123,34 @@ func checkQuerySubjects(r *QueryRequest) *Error {
 	}
 	seen := make(map[string]struct{}, len(r.Subjects))
 	for i := range r.Subjects {
-		entry := SubjectEntry{PluginID: r.Subjects[i].PluginID, Subject: r.Subjects[i].Subject}
-		if err := checkSubjectText(&entry); err != nil {
-			return refuse(err.Rule, TableSubjects, i, err.Detail)
-		}
-		if entry.Subject.Route.Connection != r.Connection {
-			return refuse(RuleSubjectEntry, TableSubjects, i, "the subject is reached through another connection")
-		}
-		key, err := entryKey(&entry)
+		identity, err := checkQuerySubject(r.Connection, &r.Subjects[i])
 		if err != nil {
 			return refuse(err.Rule, TableSubjects, i, err.Detail)
 		}
-		entry.AddressKey = key
-		identity := subjectIdentity(&entry)
 		if _, again := seen[identity]; again {
 			return refuse(RuleRequest, TableSubjects, i, "the subject is repeated")
 		}
 		seen[identity] = struct{}{}
 	}
 	return nil
+}
+
+// checkQuerySubject checks a subject that a query or the opening of a session asks about: it is a valid subject of a
+// plugin that is reached through the connection. It returns the identity that tells it from another subject.
+func checkQuerySubject(connection string, s *QuerySubject) (string, *Error) {
+	entry := SubjectEntry{PluginID: s.PluginID, Subject: s.Subject}
+	if err := checkSubjectText(&entry); err != nil {
+		return "", err
+	}
+	if entry.Subject.Route.Connection != connection {
+		return "", refuseFrame(RuleSubjectEntry, "the subject is reached through another connection")
+	}
+	key, err := entryKey(&entry)
+	if err != nil {
+		return "", err
+	}
+	entry.AddressKey = key
+	return subjectIdentity(&entry), nil
 }
 
 func checkQuerySignals(signals []string) *Error {
