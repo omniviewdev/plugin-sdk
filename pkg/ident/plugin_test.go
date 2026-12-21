@@ -9,8 +9,8 @@ import (
 
 func TestCheckPluginID(t *testing.T) {
 	const (
-		form = "plugin id must be lower case letters, digits, hyphens and dots, " +
-			"without a trailing dot or a reserved device name"
+		form = "plugin id must be lower case letters, digits, hyphens and dots, start and end with a " +
+			"letter or digit, and have no two dots in a row"
 		length     = "plugin id must be at most 63 bytes"
 		underscore = "plugin id must not contain an underscore"
 		reserved   = "plugin id is reserved for the host"
@@ -41,8 +41,18 @@ func TestCheckPluginID(t *testing.T) {
 		{"mixed case host id", "Omniview", form},
 		{"upper case host id", "OMNIVIEW", form},
 		{"host id with suffix", "omniview-x", ""},
-		{"leading hyphen", "-acme", ""},
-		{"trailing hyphen", "acme-", ""},
+		{"leading hyphen", "-acme", form},
+		{"trailing hyphen", "acme-", form},
+		{"leading dot", ".acme", form},
+		{"double dot", "a..b", form},
+		{"only hyphens", "---", form},
+		{"dot and hyphen", ".-", form},
+		{"single letter", "a", ""},
+		{"hyphen inside", "a-b", ""},
+		{"dot inside", "a.b", ""},
+		{"single digit", "9", ""},
+		{"digits and hyphen", "k8s.io-x", ""},
+		{"dot then hyphen", "a.-b", ""},
 		{"digits", "acme9", ""},
 		{"64 bytes with underscore", strings.Repeat("a", 63) + "_", length},
 	}

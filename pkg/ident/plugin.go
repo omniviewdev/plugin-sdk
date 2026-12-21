@@ -22,27 +22,23 @@ const (
 )
 
 var (
-	errPluginIDForm = errors.New("plugin id must be lower case letters, digits, hyphens and dots, " +
-		"without a trailing dot or a reserved device name")
+	errPluginIDForm = errors.New("plugin id must be lower case letters, digits, hyphens and dots, start and end with a " +
+		"letter or digit, and have no two dots in a row")
 	errPluginIDLength     = errors.New("plugin id must be at most 63 bytes")
 	errPluginIDUnderscore = errors.New("plugin id must not contain an underscore")
 	errPluginIDReserved   = errors.New("plugin id is reserved for the host")
 )
 
-// CheckPluginID checks the id of a plugin. A plugin id is a valid lower case component (see [ClassifyComponent]), at
-// most
-// [MaxPluginIDBytes] bytes, without an underscore, and not the reserved id [HostPlugin].
+// CheckPluginID checks the id of a plugin. A plugin id is at most [MaxPluginIDBytes] bytes, holds no underscore, is not
+// the reserved id [HostPlugin], and is a valid path component (see [ClassifyComponent]) of a stricter form: it starts
+// and ends with a lower case letter or a digit, its other bytes are lower case letters, digits, hyphens and dots, and
+// no two dots are in a row. [ClassifyComponent] itself is unchanged; only plugin ids have this form.
 //
 // With no underscore in the id, <plugin>_<local> names one plugin and one local name, so two names that differ are
 // two things. The error is one fixed sentence for each rule and never holds the text of the id.
 func CheckPluginID(id string) error {
 	if ClassifyComponent(id) != ComponentValid {
 		return errPluginIDForm
-	}
-	for i := range len(id) {
-		if c := id[i]; 'A' <= c && c <= 'Z' {
-			return errPluginIDForm
-		}
 	}
 	if len(id) > MaxPluginIDBytes {
 		return errPluginIDLength
@@ -51,6 +47,9 @@ func CheckPluginID(id string) error {
 		if id[i] == '_' {
 			return errPluginIDUnderscore
 		}
+	}
+	if !pluginIDForm(id) {
+		return errPluginIDForm
 	}
 	if ReservedPluginID(id) {
 		return errPluginIDReserved
@@ -99,4 +98,23 @@ func ValidMCPName(s string) bool {
 // no underscore. The host's own tools are the pair [HostPlugin] and the tool name.
 func MCPName(plugin, local string) string {
 	return plugin + mcpSeparator + local
+}
+
+// pluginIDForm reports whether id starts and ends with a lower case letter or a digit, holds only lower case letters,
+// digits, hyphens and dots, and has no two dots in a row.
+func pluginIDForm(id string) bool {
+	if id == "" || !alnumLower(id[0]) || !alnumLower(id[len(id)-1]) {
+		return false
+	}
+	for i := 1; i < len(id)-1; i++ {
+		c := id[i]
+		if !alnumLower(c) && c != '-' && (c != '.' || id[i-1] == '.') {
+			return false
+		}
+	}
+	return true
+}
+
+func alnumLower(c byte) bool {
+	return 'a' <= c && c <= 'z' || '0' <= c && c <= '9'
 }

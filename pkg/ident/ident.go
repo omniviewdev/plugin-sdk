@@ -39,11 +39,12 @@
 //
 // # Plugin ids and MCP names
 //
-// A plugin id is checked by [CheckPluginID]: a valid component, at most [MaxPluginIDBytes] bytes, no underscore, and
-// not [HostPlugin]. The local name of a prompt or a skill is checked by [ValidContentName]. [MCPName] joins a plugin id
-// and a local name as <plugin>_<local>. Because an id holds no underscore, the name tells one plugin and one local
-// name, and [ValidMCPName] accepts it: an id of at most 63 bytes, an underscore and a tool id of at most 64 bytes make
-// at most 128 bytes.
+// A plugin id is checked by [CheckPluginID]: at most [MaxPluginIDBytes] bytes, no underscore, not
+// [HostPlugin], and a lower case form: it starts and ends with a letter or a digit, holds only letters, digits, hyphens
+// and dots, and has no two dots in a row. The local name of a prompt or a skill is checked by [ValidContentName].
+// [MCPName] joins a plugin id and a local name as <plugin>_<local>. Because an id holds no underscore, the name tells
+// one plugin and one local name, and [ValidMCPName] accepts it: an id of at most 63 bytes, an underscore and a tool
+// id of at most 64 bytes make at most 128 bytes.
 //
 // # Path components
 //
