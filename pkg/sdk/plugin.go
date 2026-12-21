@@ -351,7 +351,8 @@ func (p *Plugin) Serve() {
 	closeCrash := p.installCrashCapture()
 	writer := newWriterEvidence(p.telemetry)
 
-	p.registerLifecycle()
+	server := p.registerLifecycle()
+	defer server.CloseTelemetry()
 	telemetry.Health().SetReady()
 	plugin.Serve(&plugin.ServeConfig{
 		HandshakeConfig: p.meta.GenerateHandshakeConfig(),
@@ -405,34 +406,34 @@ func (p *Plugin) credentialServerOptions(opts []grpc.ServerOption) []grpc.Server
 
 // registerLifecycle auto-registers the PluginLifecycle gRPC service.
 // It reads the current plugin map to build the capabilities list.
-func (p *Plugin) registerLifecycle() {
+func (p *Plugin) registerLifecycle() *lifecycle.Server {
 	caps := slices.Sorted(maps.Keys(p.pluginMap))
 	version := p.effectiveProtocolVersion()
 	if version < math.MinInt32 || version > math.MaxInt32 {
 		panic("SDK protocol version exceeds lifecycle wire range")
 	}
 
-	p.pluginMap["lifecycle"] = &lifecycle.Plugin{
-		Impl: &lifecycle.Server{
-			PluginID:           p.meta.ID,
-			Version:            p.meta.Version,
-			SDKProtocolVersion: int32(version),
-			Capabilities:       caps,
-			HostConnections:    p.hostConnections,
-			Activities:         &p.activities,
-			HostGraph:          &p.hostGraph,
-			Telemetry:          p.telemetry,
-			ProfilingStatus:    p.profilingStatus,
-			Diagnostics:        diagnostics.Default().SnapshotFor,
-			SensitiveLiterals:  telemetry.SensitiveLiterals,
-			StartUnixNano:      diagnostics.Default().StartUnixNano(),
-		},
+	server := &lifecycle.Server{
+		PluginID:           p.meta.ID,
+		Version:            p.meta.Version,
+		SDKProtocolVersion: int32(version),
+		Capabilities:       caps,
+		HostConnections:    p.hostConnections,
+		Activities:         &p.activities,
+		HostGraph:          &p.hostGraph,
+		Telemetry:          p.telemetry,
+		ProfilingStatus:    p.profilingStatus,
+		Diagnostics:        diagnostics.Default().SnapshotFor,
+		SensitiveLiterals:  telemetry.SensitiveLiterals,
+		StartUnixNano:      diagnostics.Default().StartUnixNano(),
 	}
+	p.pluginMap["lifecycle"] = &lifecycle.Plugin{Impl: server}
+	return server
 }
 
 // TelemetrySettings returns the telemetry settings the host sent this process.
 // Use its Ref for local pseudonyms such as
-// omniview.connection.ref; it returns "" until the host sends a key.
+// omniview.connection.ref; it returns "" without a key or host callback.
 func (p *Plugin) TelemetrySettings() *live.State {
 	return p.telemetry
 }

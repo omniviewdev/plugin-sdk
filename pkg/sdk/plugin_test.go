@@ -46,6 +46,6 @@ func TestRegisterLifecycleRejectsProtocolOverflow(t *testing.T) {
 		pluginMap: map[string]plugin.Plugin{},
 		meta:      config.PluginMeta{SDKProtocolVersion: 1 << 31},
 	}
-	require.PanicsWithValue(t, "SDK protocol version exceeds lifecycle wire range", p.registerLifecycle)
+	require.PanicsWithValue(t, "SDK protocol version exceeds lifecycle wire range", func() { p.registerLifecycle() })
 	assert.NotContains(t, p.pluginMap, "lifecycle")
 }

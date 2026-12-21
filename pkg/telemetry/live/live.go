@@ -102,6 +102,7 @@ type State struct {
 	pseudo  *privacy.Pseudonymizer
 	nextSub int
 	subs    map[int]func(Config)
+	hostRef func(string, string) string
 }
 
 // New returns a State at level until the host sends a config. An invalid
@@ -186,16 +187,31 @@ func (s *State) Level() privacy.Level {
 	return s.cfg.Level
 }
 
-// Ref returns the local pseudonym of value for kind (for example
-// "connection"), or "" while the host has sent no key.
+// BindHostRef installs the process-scoped host callback for keyless plugins.
+func (s *State) BindHostRef(ref func(string, string) string) {
+	s.mu.Lock()
+	s.hostRef = ref
+	s.mu.Unlock()
+}
+
+// Ref returns a local pseudonym or "" when unavailable. Without a key a
+// negotiated callback may take up to 100 ms; call it outside hot loops.
 func (s *State) Ref(kind, value string) string {
 	s.mu.Lock()
-	p := s.pseudo
+	p, ref, level, gen := s.pseudo, s.hostRef, s.cfg.Level, s.cfg.Generation
 	s.mu.Unlock()
-	if p == nil {
+	if !level.AtLeast(privacy.LevelLocal) {
 		return ""
 	}
-	return p.RefKind(kind, value)
+	if p != nil {
+		return p.RefKind(kind, value)
+	}
+	if ref != nil {
+		if result := ref(kind, value); gen == s.Generation() {
+			return result
+		}
+	}
+	return ""
 }
 
 // OnChange calls fn with every config applied from now on. The returned
