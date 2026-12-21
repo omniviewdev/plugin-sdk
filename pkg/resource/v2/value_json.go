@@ -133,8 +133,10 @@ func readJSON(data []byte, byteLimit int, mode jsonReadMode) (any, error) {
 }
 
 type jsonTreeReader struct {
-	decoder           *json.Decoder
-	mode              jsonReadMode
+	decoder *json.Decoder
+	mode    jsonReadMode
+	// member is the name of the object member whose value is being read.
+	member            string
 	nodes, fields     int
 	inResourceData    bool
 	inConnection      bool
@@ -221,7 +223,10 @@ func (r *jsonTreeReader) object(depth int) (any, error) {
 				r.resourceDataDepth = depth + 1
 			}
 		}
+		previousMember := r.member
+		r.member = k
 		v, err := r.read(depth + 1)
+		r.member = previousMember
 		r.inResourceData, r.inConnection, r.resourceDataDepth = previous, previousConnection, previousDepth
 		if err != nil {
 			return nil, err
@@ -243,7 +248,44 @@ func (r *jsonTreeReader) object(depth int) (any, error) {
 	return true, nil
 }
 
+// searchWords reads the list of search words that the current member holds, and stops at the first word that breaks a
+// limit, before the typed decode builds the list: a short name, a category or a keyword is a short string, and a type
+// has at most eight of them. A word that is not a string is refused.
+func (r *jsonTreeReader) searchWords(list searchWordList) (any, error) {
+	for n := 0; r.decoder.More(); n++ {
+		if n == list.items {
+			return nil, limited("search word list exceeds limit")
+		}
+		r.fields++
+		r.nodes++
+		if r.fields > maxDomainFields || r.nodes > maxDomainNodes {
+			return nil, limited("JSON complexity limit")
+		}
+		token, err := r.decoder.Token()
+		if err != nil {
+			return nil, invalid("invalid JSON")
+		}
+		word, ok := token.(string)
+		if !ok {
+			return nil, invalid("search words must be strings")
+		}
+		if len(word) > list.itemLen {
+			return nil, limited("search word exceeds limit")
+		}
+	}
+	end, err := r.decoder.Token()
+	if err != nil || end != json.Delim(']') {
+		return nil, invalid("invalid JSON array")
+	}
+	return true, nil
+}
+
 func (r *jsonTreeReader) array(depth int) (any, error) {
+	if r.mode == jsonReadDomain {
+		if list, ok := searchWordListByJSON(r.member); ok {
+			return r.searchWords(list)
+		}
+	}
 	var a []any
 	if r.mode == jsonReadTree || r.mode == jsonReadTagged {
 		a = []any{}

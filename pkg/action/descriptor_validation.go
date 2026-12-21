@@ -31,6 +31,10 @@ const (
 
 // Validate admits a descriptor, including its schemas and authoring rules.
 // ErrLimit distinguishes budget failures from malformed declarations.
+// It is what a host runs on a descriptor a plugin sent, so it keeps the limits of
+// SDK v0.58.0 for the members that existed then (the label, the description, an
+// agent action's description) and holds the keywords to their rules. A plugin
+// declaring an action runs [ValidateAuthored], which adds the newer limits.
 func Validate(d Descriptor) error {
 	_, err := inspectDescriptor(&d)
 	return err
@@ -183,7 +187,7 @@ func inspectDescriptor(d *Descriptor) (actionFootprint, error) {
 		}
 		size.member(field.name, actionText(field.value))
 	}
-	if err := validateSearchText(d); err != nil {
+	if err := ValidateKeywords(d.Keywords); err != nil {
 		return actionFootprint{}, err
 	}
 	if len(d.Keywords) != 0 {

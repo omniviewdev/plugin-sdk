@@ -39,6 +39,11 @@ func (d *Descriptor) UnmarshalJSON(data []byte) error {
 		"follows", "minIntervalMs", "connectionOwner"); err != nil {
 		return err
 	}
+	if raw := fields["keywords"]; raw != nil {
+		if err = checkKeywordsJSON(raw); err != nil {
+			return err
+		}
+	}
 	for _, key := range [...]string{"id", "scope", "streaming", "effect"} {
 		if _, present := fields[key]; !present {
 			return errors.New("missing required action descriptor field: " + key)

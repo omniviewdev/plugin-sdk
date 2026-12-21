@@ -90,6 +90,7 @@ type wireMessage struct {
 	records          int
 	derived          [3]int
 	environment      int
+	searchWords      [3]int
 	historyPatterns  int
 	sourceBatchLimit int
 	source           bool
@@ -267,6 +268,13 @@ func (s *wireMessage) countRepeated(number protoreflect.FieldNumber) error {
 			return limited("environment fingerprints exceed limit")
 		}
 	}
+	if limit, _ := searchWordWireLimit(s.descriptor.Name(), number); limit != 0 {
+		slot := number - searchWordFirstField
+		s.searchWords[slot]++
+		if s.searchWords[slot] > limit {
+			return limited("search word list exceeds limit")
+		}
+	}
 	if s.descriptor.Name() == "HistoryPolicy" && number == 2 {
 		s.historyPatterns++
 		if s.historyPatterns > resourcev2.MaxHistoryLabelPatterns {
@@ -280,6 +288,24 @@ func (s *wireMessage) countRepeated(number protoreflect.FieldNumber) error {
 		}
 	}
 	return nil
+}
+
+// The fields of ResourceType that hold search words: short_names, categories and keywords.
+const (
+	searchWordFirstField = 18
+	searchWordLastField  = 20
+)
+
+// searchWordWireLimit bounds the lists of search words of a ResourceType before decoding: the most entries and the
+// most bytes of an entry. An entry is counted by bytes here, and by characters when the catalog is validated.
+func searchWordWireLimit(name protoreflect.Name, number protoreflect.FieldNumber) (int, int) {
+	if name != "ResourceType" || number < searchWordFirstField || number > searchWordLastField {
+		return 0, 0
+	}
+	if number == searchWordFirstField {
+		return sdkaction.MaxKeywords, resourcev2.MaxShortNameBytes
+	}
+	return sdkaction.MaxKeywords, sdkaction.MaxKeywordBytes
 }
 
 // derivedWireLimit bounds the repeated fields of derived facts and their
@@ -467,6 +493,9 @@ func (s *wireMessage) validateBytes(f protoreflect.FieldDescriptor, v []byte) er
 	}
 	if s.source && f.Kind() == protoreflect.StringKind && s.descriptor.Name() != "Value" && len(v) > 64<<10 {
 		return limited("source text field exceeds limit")
+	}
+	if _, itemBytes := searchWordWireLimit(s.descriptor.Name(), f.Number()); itemBytes != 0 && len(v) > itemBytes {
+		return limited("search word exceeds limit")
 	}
 	if metricCatalogPin(s.descriptor, f.Number()) {
 		if len(v) > resourcev2.MaxCatalogRevisionBytes || !utf8.Valid(v) {

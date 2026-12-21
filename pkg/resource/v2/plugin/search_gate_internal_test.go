@@ -4,6 +4,7 @@ import (
 	"context"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"google.golang.org/grpc"
@@ -253,5 +254,95 @@ func TestCatalogConfirmationFollowsTheSearchMetadataAnnouncement(t *testing.T) {
 	}
 	if again, _ := read(withMetadata, staleToken); again.GetCatalog() == nil {
 		t.Fatal("a host that announces the metadata was confirmed a projection built without it")
+	}
+}
+
+// longCatalog is the catalog of a plugin built on SDK v0.58.0 that wrote a long description: a first sentence of 310
+// characters and 2,000 bytes in all.
+func longCatalog() resourcev2.Catalog {
+	sentence := strings.Repeat("a", 309) + "."
+	catalog := searchCatalog()
+	catalog.Types = catalog.Types[:1]
+	catalog.Types[0].ShortNames, catalog.Types[0].Categories, catalog.Types[0].Keywords = nil, nil, nil
+	catalog.Types[0].Description = sentence + " " + strings.Repeat("b", 2000-len(sentence)-1)
+	return catalog
+}
+
+// A host reads the catalog of a plugin built before the limits on a description as it always did, and a plugin built
+// on this SDK is refused when it declares one that breaks them: the author sees it, not the host's user.
+func TestAHostAdmitsALongDescriptionAndAnAuthorIsRefused(t *testing.T) {
+	catalog := longCatalog()
+	encoded, err := resourcev2.ToProtoCatalog(catalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := &legacyCatalogPlugin{catalog: encoded, announced: make(chan []string, 4)}
+	grpcServer := grpc.NewServer()
+	resourcepb.RegisterResourceProviderServer(grpcServer, old)
+	got, err := NewClient(pipe(t, grpcServer)).Catalog(context.Background(),
+		resourcev2.CatalogRequest{Route: resourcev2.AccessRoute{Connection: "route"}})
+	if err != nil {
+		t.Fatalf("a host refuses the catalog of an installed plugin: %v", err)
+	}
+	if got.Types[0].Description != catalog.Types[0].Description {
+		t.Fatal("the description was changed")
+	}
+
+	s := &server{impl: &mixedAuthorityProvider{catalog: catalog}}
+	if _, err = s.Call(announcing(thisSDKAnnounces), environmentCatalogRequest()); err == nil {
+		t.Fatal("a plugin built on this SDK sent a description that breaks the limits")
+	}
+}
+
+// The raw wire admission bounds the lists of search words before the generated decoder builds them.
+func TestWireBoundsSearchWordLists(t *testing.T) {
+	response := func(set func(*resourcepb.ResourceType)) []byte {
+		catalog, err := resourcev2.ToProtoCatalog(searchCatalog())
+		if err != nil {
+			t.Fatal(err)
+		}
+		set(catalog.GetTypes()[0])
+		raw, err := proto.Marshal(&resourcepb.Response{
+			Version: resourcev2.WireVersion, Result: &resourcepb.Response_Catalog{Catalog: catalog},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	many := func(n int, item string) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = item
+		}
+		return out
+	}
+	schema := (&resourcepb.Response{}).ProtoReflect().Descriptor()
+	if err := ValidateWire(response(func(*resourcepb.ResourceType) {}), schema); err != nil {
+		t.Fatalf("a catalog inside the limits is refused: %v", err)
+	}
+	if err := ValidateWire(response(func(r *resourcepb.ResourceType) {
+		r.ShortNames = many(8, strings.Repeat("a", 16))
+		r.Categories = many(8, "a")
+		r.Keywords = many(8, strings.Repeat("a", 128))
+	}), schema); err != nil {
+		t.Fatalf("a list at the limits is refused: %v", err)
+	}
+	for name, set := range map[string]func(*resourcepb.ResourceType){
+		"nine short names":       func(r *resourcepb.ResourceType) { r.ShortNames = many(9, "a") },
+		"a thousand short names": func(r *resourcepb.ResourceType) { r.ShortNames = many(1000, "a") },
+		"a long short name":      func(r *resourcepb.ResourceType) { r.ShortNames = many(1, strings.Repeat("a", 17)) },
+		"nine categories":        func(r *resourcepb.ResourceType) { r.Categories = many(9, "a") },
+		"a long category":        func(r *resourcepb.ResourceType) { r.Categories = many(1, strings.Repeat("a", 129)) },
+		"nine keywords":          func(r *resourcepb.ResourceType) { r.Keywords = many(9, "a") },
+		"a thousand keywords":    func(r *resourcepb.ResourceType) { r.Keywords = many(1000, "a") },
+		"a long keyword":         func(r *resourcepb.ResourceType) { r.Keywords = many(1, strings.Repeat("a", 129)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := ValidateWire(response(set), schema)
+			if resourcev2.ErrorCode(err) != "RESOURCE_LIMIT" {
+				t.Fatalf("got %v, want RESOURCE_LIMIT", err)
+			}
+		})
 	}
 }

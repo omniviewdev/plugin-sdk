@@ -106,7 +106,7 @@ func (s *server) confirmCatalog(
 			return &resourcepb.Response{}, nil
 		}
 	}
-	if err = resourcev2.ValidateCatalogFeatures(*value, features); err != nil {
+	if err = resourcev2.ValidateAuthoredCatalogFeatures(*value, features); err != nil {
 		return nil, err
 	}
 	p, err := resourcev2.ToProtoCatalog(*value)

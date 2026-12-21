@@ -681,7 +681,7 @@ func (v *ResourceType) UnmarshalJSON(data []byte) error {
 	}
 	nullable := []string{
 		"nativeAuthorityHint", "nativeQueries", "modelRepresentation", "description", "environment", "history", "keys",
-		"shortNames", "categories", "keywords",
+		jsonShortNames, jsonCategories, jsonKeywords,
 	}
 	if err = rejectNullTokens(object, nullable...); err != nil {
 		return err

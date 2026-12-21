@@ -199,6 +199,16 @@ func validateResourceActionDescriptor(descriptor sdkaction.Descriptor) error {
 	return validateDelegatedDescriptor(&descriptor)
 }
 
+// validateAuthoredActionCatalog is validateResourceActionCatalog for the actions a plugin declares or registers: it
+// also holds them to the rules of an author (sdkaction.ValidateAuthoredCatalog). What a host reads from a plugin built
+// on an earlier SDK goes through validateResourceActionCatalog, which keeps the limits of SDK v0.58.0.
+func validateAuthoredActionCatalog(actions []sdkaction.Descriptor, catalogScope sdkaction.Scope) error {
+	if err := validateResourceActionCatalog(actions, catalogScope); err != nil {
+		return err
+	}
+	return actionValidationError(sdkaction.ValidateAuthoredCatalog(actions))
+}
+
 func validateResourceActionCatalog(actions []sdkaction.Descriptor, catalogScope sdkaction.Scope) error {
 	if err := admission(actions); err != nil {
 		return err
@@ -262,7 +272,7 @@ func declaredActions[T any](registration *Registration[T]) []sdkaction.Descripto
 func mergeScopedActionDescriptors[T any](registrations []Registration[T]) ([]sdkaction.Descriptor, error) {
 	if len(registrations) == 1 {
 		actions := registrations[0].Actions
-		if err := validateResourceActionCatalog(actions, sdkaction.ScopeType); err != nil {
+		if err := validateAuthoredActionCatalog(actions, sdkaction.ScopeType); err != nil {
 			return nil, err
 		}
 		return cloneActionDescriptors(actions), nil
@@ -271,7 +281,7 @@ func mergeScopedActionDescriptors[T any](registrations []Registration[T]) ([]sdk
 	positions := make(map[string]int)
 	conflicts := make(map[string]bool)
 	for _, registration := range registrations {
-		if err := validateResourceActionCatalog(registration.Actions, sdkaction.ScopeType); err != nil {
+		if err := validateAuthoredActionCatalog(registration.Actions, sdkaction.ScopeType); err != nil {
 			return nil, err
 		}
 		if registration.Actions != nil && out == nil {
@@ -294,7 +304,7 @@ func mergeScopedActionDescriptors[T any](registrations []Registration[T]) ([]sdk
 			filtered = append(filtered, descriptor)
 		}
 	}
-	if err := validateResourceActionCatalog(filtered, sdkaction.ScopeType); err != nil {
+	if err := validateAuthoredActionCatalog(filtered, sdkaction.ScopeType); err != nil {
 		return nil, err
 	}
 	return cloneActionDescriptors(filtered), nil
@@ -472,7 +482,7 @@ func validateActionAccess(actions []sdkaction.Descriptor, handler bool) error {
 func validateActionRegistration(
 	actions []sdkaction.Descriptor, scope sdkaction.Scope, finite, previews, streaming, access bool,
 ) error {
-	if err := validateResourceActionCatalog(actions, scope); err != nil {
+	if err := validateAuthoredActionCatalog(actions, scope); err != nil {
 		return err
 	}
 	if err := validateActionPreviews(actions, previews); err != nil {
