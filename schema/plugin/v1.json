@@ -131,7 +131,8 @@
           "visuals",
           "themes",
           "checks",
-          "agent"
+          "agent",
+          "signals"
         ]
       }
     },

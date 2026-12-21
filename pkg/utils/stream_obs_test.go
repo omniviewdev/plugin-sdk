@@ -113,6 +113,9 @@ func TestStreamingMethodFilterSkipsLongLivedStreams(t *testing.T) {
 		"/omniview.sdk.credential.v1.CredentialHost/Get",
 		"/omniview.sdk.credential.v1.CredentialHost/Watch",
 		"omniview.sdk.credential.v1.CredentialHost/Watch",
+		"/omniview.sdk.signals.v1.SignalsPlugin/Describe",
+		"/omniview.sdk.signals.v1.SignalsPlugin/Query",
+		"/omniview.sdk.signals.v1.SignalsPlugin/Open",
 	} {
 		if filter(&stats.RPCTagInfo{FullMethodName: method}) {
 			t.Fatalf("%s should not get an otelgrpc span", method)
@@ -122,6 +125,7 @@ func TestStreamingMethodFilterSkipsLongLivedStreams(t *testing.T) {
 		"/omniview.metric.MetricPlugin/Query",
 		"/omniview.sdk.tools.v3.ToolsPlugin/ListTools",
 		"/omniview.sdk.credential.v1.CredentialPluginExtension/Discover",
+		"/omniview.sdk.signals.v1.SignalsPluginExtension/Query",
 		"/omniview.sdk.tools.v3.ToolsPlugin/Watch",
 	} {
 		if !filter(&stats.RPCTagInfo{FullMethodName: method}) {

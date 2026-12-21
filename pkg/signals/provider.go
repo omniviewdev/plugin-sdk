@@ -19,6 +19,11 @@ import "context"
 // runs Validate again on each, on the response (QueryResponse.Validate) and on the request's terms. A provider honours
 // the context's cancellation and the request's Deadline: at the deadline it returns the frames that it has, and a
 // status of failed for the rest.
+//
+// A provider that cannot answer returns an error of a kind that the host tells apart: Unsupported, NotFound, Invalid,
+// Unavailable, DeadlineExceeded or TooLarge, each made from its own cause. The transport sends the code of the kind
+// and a sentence of the SDK, and never the text of the cause, which stays with the provider. Any other error is a
+// failure of the provider.
 type Provider interface {
 	// Describe returns the signals that the provider serves for the connection of the request. The catalog is valid
 	// (Catalog.Validate). A host may call it often and cache it, and drops what it holds when Epoch changes.

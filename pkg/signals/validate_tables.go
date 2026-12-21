@@ -81,7 +81,7 @@ func checkSubjectText(e *SubjectEntry) *Error {
 	if e.PluginID == "" {
 		return refuseFrame(RuleSubjectEntry, "the plugin id of the entry is empty")
 	}
-	if err := refuseText(RuleSubjectEntry, "", "the plugin id of the entry", e.PluginID, MaxIDBytes); err != nil {
+	if err := refuseProviderText(RuleSubjectEntry, "", "the plugin id of the entry", e.PluginID, MaxIDBytes); err != nil {
 		return err
 	}
 	// The caps of the wire come before the subject is walked, so that a subject that is over them costs what they allow.
@@ -137,7 +137,7 @@ func checkSourceEntry(e *SourceEntry) *Error {
 	if e.ID == "" {
 		return refuseFrame(RuleSourceEntry, "the id of the log source is empty")
 	}
-	if err := refuseText(RuleSourceEntry, "", "the id of the log source", e.ID, MaxSourceIDBytes); err != nil {
+	if err := refuseProviderText(RuleSourceEntry, "", "the id of the log source", e.ID, MaxSourceIDBytes); err != nil {
 		return err
 	}
 	if problem := labelsProblem(e.Labels, MaxSourceLabelKeyBytes, MaxSourceLabelValueBytes); problem != "" {
@@ -148,7 +148,8 @@ func checkSourceEntry(e *SourceEntry) *Error {
 
 // labelsProblem says what is wrong with labels in a sentence, and returns the empty text when nothing is. Labels are at
 // most MaxLabels, with keys that are not empty, not repeated and not one that a window would let through to the
-// prototype of an object, and keys and values that are UTF-8 and have the caps given.
+// prototype of an object, and keys and values that are UTF-8, hold no character that the text rule refuses and have the
+// caps given.
 func labelsProblem(labels []Label, maxKey, maxValue int) string {
 	if len(labels) > MaxLabels {
 		return "there are more labels than the cap allows"
@@ -166,6 +167,8 @@ func labelsProblem(labels []Label, maxKey, maxValue int) string {
 			return "a label key is one that is refused"
 		case !utf8.ValidString(key) || !utf8.ValidString(value):
 			return "a label is not valid UTF-8"
+		case hasUnsafeRune(key) || hasUnsafeRune(value):
+			return "a label has a control or format character"
 		}
 		for j := range i {
 			if labels[j].Key == key {

@@ -259,7 +259,7 @@ type QueryResponse struct {
 // RuleCursor, frames that hold more bytes than the cap are RuleSize, and a frame that breaks a rule of the frame is
 // refused by that rule, with the frame's own *Error.
 func (r QueryResponse) Validate() error {
-	if err := refuseText(RuleCursor, "", "the cursor", r.NextCursor, MaxCursorBytes); err != nil {
+	if err := refuseProviderText(RuleCursor, "", "the cursor", r.NextCursor, MaxCursorBytes); err != nil {
 		return err
 	}
 	if len(r.Frames) > MaxResponseFrames {

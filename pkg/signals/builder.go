@@ -3,7 +3,6 @@ package signals
 import (
 	"errors"
 	"strconv"
-	"strings"
 	"unicode/utf8"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -17,8 +16,9 @@ import (
 // that no two numeric rows name one subject and that no two events share an id.
 //
 //   - Invalid UTF-8 in a label, a name, a message, the text of a source and the text of a log source becomes U+FFFD,
-//     each byte that is not part of a character becoming one, and adds the cause CauseUTF8. A log body and the other
-//     values of a string column keep their bytes: the window's encoder replaces what is not UTF-8.
+//     each byte that is not part of a character becoming one, and adds the cause CauseUTF8. So does each control
+//     character and each format character of those texts (the text rule of text.go). A log body and the other values of
+//     a string column keep their bytes: the window's encoder replaces what is not UTF-8.
 //   - A string value over its cap, and a message or a display name over its cap, is cut at a character and ends
 //     with the marker "…", the whole at most the cap, and adds CauseBytes.
 //   - A row beyond the cap on rows, and a row that would take the frame beyond MaxResponseBytes, is not added, and
@@ -171,7 +171,8 @@ func (b *base) source(s Source) Source {
 	return s
 }
 
-// clean returns text that is UTF-8, with the bytes that are not replaced, and remembers the cause when there were any.
+// clean returns text that is UTF-8 and holds no character that the text rule refuses, with the bytes and the characters
+// that are not replaced, and remembers the cause when there were any.
 func (b *base) clean(s string) string {
 	out, changed := cleaned(s)
 	if changed {
@@ -180,29 +181,13 @@ func (b *base) clean(s string) string {
 	return out
 }
 
-// cleaned returns s as UTF-8, with the bytes that are not replaced, and whether it had to change.
+// cleaned returns s as UTF-8 that holds no character that the text rule refuses, with the bytes and the characters that
+// are not replaced, and whether it had to change.
 func cleaned(s string) (string, bool) {
-	if utf8.ValidString(s) {
+	if utf8.ValidString(s) && !hasUnsafeRune(s) {
 		return s, false
 	}
-	return replaceInvalid(s), true
-}
-
-// replaceInvalid returns s with every byte that does not belong to a valid sequence replaced by U+FFFD, as a range over
-// the string sees them.
-func replaceInvalid(s string) string {
-	var out strings.Builder
-	out.Grow(len(s) + utf8.UTFMax)
-	for i := 0; i < len(s); {
-		r, size := utf8.DecodeRuneInString(s[i:])
-		if r == utf8.RuneError && size == 1 {
-			out.WriteRune(utf8.RuneError)
-		} else {
-			out.WriteString(s[i : i+size])
-		}
-		i += size
-	}
-	return out.String()
+	return repairText(s), true
 }
 
 // cleanText cleans a text of a message or a display name and cuts it, with the marker, when it is over its cap.

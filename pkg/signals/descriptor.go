@@ -96,15 +96,22 @@ func checkRecipe(r *Recipe) *Error {
 	for _, text := range [...]struct {
 		what, value string
 		limit       int
+		// data is a text that is the evaluator's own language, which the host never reads: it keeps its line breaks and
+		// is held to length and UTF-8 only.
+		data bool
 	}{
-		{"the id of the recipe", r.ID, MaxNameBytes},
-		{"the evaluator of the recipe", r.Evaluator, MaxIDBytes},
-		{"the expression of the recipe", r.Expression, MaxRecipeExpressionBytes},
+		{"the id of the recipe", r.ID, MaxNameBytes, false},
+		{"the evaluator of the recipe", r.Evaluator, MaxIDBytes, false},
+		{"the expression of the recipe", r.Expression, MaxRecipeExpressionBytes, true},
 	} {
 		if text.value == "" {
 			return refuseFrame(RuleRecipe, text.what+" is empty")
 		}
-		if err := refuseText(RuleRecipe, "", text.what, text.value, text.limit); err != nil {
+		check := refuseProviderText
+		if text.data {
+			check = refuseText
+		}
+		if err := check(RuleRecipe, "", text.what, text.value, text.limit); err != nil {
 			return err
 		}
 	}
@@ -116,7 +123,7 @@ func checkRecipe(r *Recipe) *Error {
 		if name == "" {
 			return refuseFrame(RuleRecipe, "the name of a param of the recipe is empty")
 		}
-		if err := refuseText(RuleRecipe, "", "the name of a param", name, MaxNameBytes); err != nil {
+		if err := refuseProviderText(RuleRecipe, "", "the name of a param", name, MaxNameBytes); err != nil {
 			return err
 		}
 		if err := refuseText(RuleRecipe, "", "the value of a param", r.Params[i].Value, MaxLabelValueBytes); err != nil {
@@ -226,7 +233,9 @@ func checkDescriptor(d *Descriptor) *Error {
 	if err := checkDescriptorKind(d); err != nil {
 		return err
 	}
-	if err := refuseText(RuleDisplay, "", "the display name of the signal", d.Display, MaxDisplayBytes); err != nil {
+	if err := refuseProviderText(
+		RuleDisplay, "", "the display name of the signal", d.Display, MaxDisplayBytes,
+	); err != nil {
 		return err
 	}
 	if err := checkSourceTexts(&d.Source); err != nil {
@@ -332,7 +341,7 @@ func checkTarget(t Target) *Error {
 		return refuseFrame(RuleApplies, "a target has no provider or no type")
 	}
 	for _, text := range [...]string{t.Provider, t.Type} {
-		if err := refuseText(RuleApplies, "", "a text of a target", text, MaxNameBytes); err != nil {
+		if err := refuseProviderText(RuleApplies, "", "a text of a target", text, MaxNameBytes); err != nil {
 			return err
 		}
 	}
@@ -408,7 +417,7 @@ func checkCatalog(c *Catalog) *Error {
 	if c.Size() > MaxCatalogBytes {
 		return refuseFrame(RuleCatalog, "the catalog holds more bytes than the cap allows")
 	}
-	if err := refuseText(RuleCatalog, "", "the epoch of the catalog", c.Epoch, MaxNameBytes); err != nil {
+	if err := refuseProviderText(RuleCatalog, "", "the epoch of the catalog", c.Epoch, MaxNameBytes); err != nil {
 		return err
 	}
 	type claim struct {

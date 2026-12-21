@@ -38,13 +38,16 @@
 // A validity bit set says which rows have a value, and nil says that all do. A null holds the zero value in its place,
 // so that frames that hold the same data hold the same bytes. A string column is one blob and the offsets of its
 // values, and Bytes returns a value as a view. The text that travels as a protobuf string, which is the meta, the
-// names, the labels and the tables, is UTF-8: the builder repairs it and Validate refuses it. The values of a string
-// column are bytes, and nothing here scans them for UTF-8: the window's encoder replaces what is not.
+// names, the labels and the tables, is UTF-8 and holds no control character, no format character and no line or
+// paragraph separator (the text rule of text.go): the builder repairs it and Validate refuses it, by the rule of the
+// kind of text it is. The values of a string column are bytes, and nothing here scans them: the window's encoder
+// replaces what is not UTF-8, and a log line is as the source wrote it.
 //
 // # The builder and Validate
 //
 // NewGridSeries, NewSeries, NewNumeric, NewLogs and NewEvents make frames. A builder repairs what it can and says
-// what it did in the frame's Truncated: a text that is not UTF-8 becomes U+FFFD, a value over its cap is cut with the
+// what it did in the frame's Truncated: a text that is not UTF-8, or that holds a character that the text rule refuses,
+// has each such byte or character replaced by U+FFFD, a value over its cap is cut with the
 // marker "…", and a row beyond a cap on rows or bytes is not added. It refuses what it cannot represent. The first
 // refusal is remembered, so appending needs no check, and Frame returns it. A built frame is immutable by convention:
 // no method changes it, and a frame may be shared between readers.

@@ -116,7 +116,7 @@ func checkSourceInfo(s *SourceInfo) *Error {
 		{"the label of the source", s.Label, MaxSourceLabelBytes},
 		{"the failure code of the source", s.FailureCode, MaxNameBytes},
 	} {
-		if err := refuseText(RuleSourceEntry, "", text.what, text.value, text.limit); err != nil {
+		if err := refuseProviderText(RuleSourceEntry, "", text.what, text.value, text.limit); err != nil {
 			return err
 		}
 	}
@@ -133,7 +133,7 @@ func checkSourceInfo(s *SourceInfo) *Error {
 		{"the failure message of the source", s.FailureMessage},
 		{"the ended message of the source", s.EndedMessage},
 	} {
-		if err := refuseText(RuleMessage, "", text.what, text.value, MaxMessageBytes); err != nil {
+		if err := refuseProviderText(RuleMessage, "", text.what, text.value, MaxMessageBytes); err != nil {
 			return err
 		}
 	}
@@ -181,7 +181,7 @@ func checkSourcePage(p *SourcePage) *Error {
 			return refuse(err.Rule, TableSources, i, err.Detail)
 		}
 	}
-	if err := refuseText(RuleCursor, "", "the cursor", p.Next, MaxPageCursorBytes); err != nil {
+	if err := refuseProviderText(RuleCursor, "", "the cursor", p.Next, MaxPageCursorBytes); err != nil {
 		return err
 	}
 	for _, count := range [...]*int{p.Total, p.Matching} {
@@ -204,7 +204,7 @@ func checkFacet(f *Facet) *Error {
 	if f.Key == "" {
 		return refuseFrame(RuleLabels, "the key of a facet is empty")
 	}
-	if err := refuseText(RuleLabels, "", "the key of a facet", f.Key, MaxSourceLabelKeyBytes); err != nil {
+	if err := refuseProviderText(RuleLabels, "", "the key of a facet", f.Key, MaxSourceLabelKeyBytes); err != nil {
 		return err
 	}
 	if refusedLabelKey(f.Key) {
@@ -222,7 +222,7 @@ func checkFacet(f *Facet) *Error {
 }
 
 func checkFacetValue(v *FacetValue) *Error {
-	if err := refuseText(RuleLabels, "", "the value of a facet", v.Value, MaxSourceLabelValueBytes); err != nil {
+	if err := refuseProviderText(RuleLabels, "", "the value of a facet", v.Value, MaxSourceLabelValueBytes); err != nil {
 		return err
 	}
 	if !countInRange(v.Count, MaxSourceCount) {
@@ -264,7 +264,7 @@ func checkFacetValuePage(p *FacetValuePage) *Error {
 			return err
 		}
 	}
-	return refuseText(RuleCursor, "", "the cursor", p.Next, MaxPageCursorBytes)
+	return refuseProviderText(RuleCursor, "", "the cursor", p.Next, MaxPageCursorBytes)
 }
 
 // checkEventMembers refuses an event that holds a member that its kind does not name. A member that its kind names may
@@ -316,7 +316,7 @@ func checkSessionEvent(e *SessionEvent) *Error {
 		if e.SourceID == "" {
 			return refuseFrame(RuleSourceEntry, "the id of the source that caught up is empty")
 		}
-		return refuseText(RuleSourceEntry, "", "the id of the source that caught up", e.SourceID, MaxSourceIDBytes)
+		return refuseProviderText(RuleSourceEntry, "", "the id of the source that caught up", e.SourceID, MaxSourceIDBytes)
 	case SessionSummary:
 		return checkSummary(&e.Summary)
 	case SessionReady:
@@ -330,7 +330,7 @@ func checkSessionEvent(e *SessionEvent) *Error {
 		if e.Cause.Code() == 0 {
 			return refuseFrame(RuleEnum, "the cause of the end of the session is not a cause")
 		}
-		return refuseText(RuleMessage, "", "the message of the end of the session", e.Message, MaxMessageBytes)
+		return refuseProviderText(RuleMessage, "", "the message of the end of the session", e.Message, MaxMessageBytes)
 	default:
 		return refuseFrame(RuleEnum, "the kind of the event is not a kind of event of a session")
 	}
@@ -350,5 +350,5 @@ func checkSummary(s *Summary) *Error {
 			return refuseFrame(RuleRows, "the limit or the ceiling of the summary is negative or above its cap")
 		}
 	}
-	return refuseText(RuleMessage, "", "the failure class of the summary", s.FailureClass, MaxNameBytes)
+	return refuseProviderText(RuleMessage, "", "the failure class of the summary", s.FailureClass, MaxNameBytes)
 }

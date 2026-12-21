@@ -130,7 +130,7 @@ const (
 	CauseBytes Cause = "bytes"
 	// CauseBudget means a flow budget of a stream left something out.
 	CauseBudget Cause = "budget"
-	// CauseUTF8 means bytes that were not UTF-8 were replaced by U+FFFD.
+	// CauseUTF8 means bytes that were not UTF-8, or control or format characters, were replaced by U+FFFD.
 	CauseUTF8 Cause = "utf8"
 	// CauseClockSkew means a source time ahead of the host's clock was clamped to it.
 	CauseClockSkew Cause = "clockSkew"

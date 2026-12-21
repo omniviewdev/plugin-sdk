@@ -3,6 +3,7 @@ package signals_test
 import (
 	"math"
 	"runtime"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -115,7 +116,8 @@ func TestADecoderAllocatesWithinTheBoundForTheWorstInput(t *testing.T) {
 		labels[i] = signals.Label{Key: string(rune('a' + i)), Value: "v"}
 	}
 	for i := range signals.MaxTableEntries {
-		_, err = b.AddSource("source-"+string(rune(i)), pod, true, labels...)
+		// The ids differ by their digits: a rune that is a control character is repaired, and two repaired ids are one.
+		_, err = b.AddSource("source-"+strconv.Itoa(i), pod, true, labels...)
 		require.NoError(t, err)
 	}
 	frame, err := b.Frame()

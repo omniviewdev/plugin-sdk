@@ -12,7 +12,9 @@ import (
 	"github.com/omniviewdev/plugin-sdk/internal/actionoutcome"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
+	signalspb "github.com/omniviewdev/plugin-sdk/proto/v1/signals"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 )
 
@@ -54,6 +56,9 @@ func ServerOptions() []grpc.ServerOption {
 		grpc.MethodMaxRecvMsgSize(readRelatedMethod, relatedRequestBytes),
 		grpc.MethodPartialMessageReadTimeout(relatedSourcesMethod, relatedTimeout),
 		grpc.MethodPartialMessageReadTimeout(readRelatedMethod, relatedTimeout),
+		// The signals wire holds a message to its own cap, and gRPC refuses a longer one from its announced length.
+		grpc.MethodMaxRecvMsgSize(signalspb.SignalsPlugin_Describe_FullMethodName, signals.MaxWireMessageBytes),
+		grpc.MethodMaxRecvMsgSize(signalspb.SignalsPlugin_Query_FullMethodName, signals.MaxWireMessageBytes),
 	}
 }
 
