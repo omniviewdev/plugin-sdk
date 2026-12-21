@@ -462,12 +462,11 @@ func TestFromJSONRefusesAnythingButADocument(t *testing.T) {
 // A document says how many rows it has before it holds them, and a decoder must not believe it: a document that claims
 // 10,000 rows for a column that holds one is refused before the column is made.
 func TestADocumentThatClaimsMoreRowsThanItHoldsCostsNothing(t *testing.T) {
-	document := `{"k":"series","v":[1,0],"r":10000,"f":[{"n":"time","t":"time","g":[1,1]},` +
-		`{"n":"cpu","t":"number","v":[1]}],"m":{"status":"ok"}}`
-	bytes := allocatedBytes(func() {
-		_, err := signals.FromJSON([]byte(document))
-		requireRule(t, err, signals.RuleColumn)
-	})
+	document := []byte(`{"k":"series","v":[1,0],"r":10000,"f":[{"n":"time","t":"time","g":[1,1]},` +
+		`{"n":"cpu","t":"number","v":[1]}],"m":{"status":"ok"}}`)
+	var err error
+	bytes := leastAllocatedBytes(func() { _, err = signals.FromJSON(document) })
+	requireRule(t, err, signals.RuleColumn)
 	require.Less(t, bytes, uint64(8<<10), "the column of 10,000 numbers, 80 KB, is not made")
 }
 

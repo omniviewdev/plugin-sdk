@@ -268,10 +268,8 @@ func (c *Client) GetConnectionStatus(ctx context.Context, id string) (types.Conn
 const closeTimeout = 5 * time.Second
 
 // Close retires remote provider resources within the transport close timeout.
-func (c *Client) Close() error { return c.closeWithTimeout(closeTimeout) }
-
-func (c *Client) closeWithTimeout(timeout time.Duration) error {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+func (c *Client) Close() error {
+	ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
 	defer cancel()
 	return c.connection(ctx, connectionCloseOperation, "", nil, false)
 }

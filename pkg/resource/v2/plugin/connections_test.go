@@ -118,6 +118,55 @@ type blockedCloser struct {
 }
 
 func (p *blockedCloser) Close() error { close(p.started); <-p.release; return nil }
+
+// deadlineConn records the deadline of the call that it carries, and brings that deadline forward to the moment that
+// the provider's Close is running: the call then ends as it does when its deadline passes, with no wait for a clock.
+type deadlineConn struct {
+	grpc.ClientConnInterface
+
+	running  <-chan struct{}
+	called   time.Time
+	deadline time.Time
+	bounded  bool
+}
+
+func (c *deadlineConn) Invoke(ctx context.Context, method string, args, reply any, opts ...grpc.CallOption) error {
+	c.called = time.Now()
+	c.deadline, c.bounded = ctx.Deadline()
+	passed := make(chan struct{})
+	go func() {
+		select {
+		case <-c.running:
+		case <-ctx.Done():
+		}
+		close(passed)
+	}()
+	return c.ClientConnInterface.Invoke(passedDeadline{Context: ctx, passed: passed}, method, args, reply, opts...)
+}
+
+// passedDeadline is a context whose deadline has passed once passed is closed.
+type passedDeadline struct {
+	context.Context
+
+	passed <-chan struct{}
+}
+
+func (c passedDeadline) Done() <-chan struct{} { return c.passed }
+
+func (c passedDeadline) Err() error {
+	select {
+	case <-c.passed:
+		if err := c.Context.Err(); err != nil {
+			return err
+		}
+		return context.DeadlineExceeded
+	default:
+		return nil
+	}
+}
+
+// Close bounds the call by closeTimeout and returns when the deadline passes, however long the provider's Close
+// takes: the provider is held until Close has returned, so Close cannot have waited for it.
 func TestActualGRPCCloseUsesFiniteDeadline(t *testing.T) {
 	if closeTimeout != 5*time.Second {
 		t.Fatal("production close deadline changed")
@@ -126,15 +175,17 @@ func TestActualGRPCCloseUsesFiniteDeadline(t *testing.T) {
 	defer close(p.release)
 	s := grpc.NewServer()
 	RegisterServer(s, p)
-	c := NewClient(pipe(t, s))
-	start := time.Now()
-	err := c.closeWithTimeout(50 * time.Millisecond)
-	elapsed := time.Since(start)
+	conn := &deadlineConn{ClientConnInterface: pipe(t, s), running: p.started}
+	before := time.Now()
+	err := NewClient(conn).Close()
 	if status.Code(err) != codes.DeadlineExceeded {
 		t.Fatalf("close deadline class: %v", err)
 	}
-	if elapsed > 2*time.Second {
-		t.Fatalf("close exceeded teardown deadline: %s", elapsed)
+	if !conn.bounded {
+		t.Fatal("close call has no deadline")
+	}
+	if conn.deadline.Before(before.Add(closeTimeout)) || conn.deadline.After(conn.called.Add(closeTimeout)) {
+		t.Fatalf("close deadline is not closeTimeout from the call: %s after the call", conn.deadline.Sub(conn.called))
 	}
 	select {
 	case <-p.started:

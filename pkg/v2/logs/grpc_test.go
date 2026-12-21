@@ -80,6 +80,18 @@ type collector struct {
 
 func (c *collector) until(what string, cond func(outputs []StreamOutput) bool) []StreamOutput {
 	c.t.Helper()
+	return c.wait(what, cond, true)
+}
+
+// afterEnd reads the output that follows the end of the session without moving the fake clock: the clock belongs
+// to the session's scheduler, which is gone, and nothing that comes after the end waits for it.
+func (c *collector) afterEnd(what string, cond func(outputs []StreamOutput) bool) {
+	c.t.Helper()
+	c.wait(what, cond, false)
+}
+
+func (c *collector) wait(what string, cond func(outputs []StreamOutput) bool, clocked bool) []StreamOutput {
+	c.t.Helper()
 	deadline := time.Now().Add(mustHappen)
 	for {
 		c.mu.Lock()
@@ -92,6 +104,10 @@ func (c *collector) until(what string, cond func(outputs []StreamOutput) bool) [
 		if closed || time.Now().After(deadline) {
 			c.t.Fatalf("timed out waiting for %s (stream closed: %v)", what, closed)
 		}
+		idle := time.After(time.Until(deadline))
+		if clocked {
+			idle = time.After(time.Millisecond)
+		}
 		select {
 		case o, ok := <-c.out:
 			c.mu.Lock()
@@ -101,8 +117,10 @@ func (c *collector) until(what string, cond func(outputs []StreamOutput) bool) [
 				c.closed = true
 			}
 			c.mu.Unlock()
-		case <-time.After(time.Millisecond):
-			c.r.advance(BatchDelay)
+		case <-idle:
+			if clocked {
+				c.r.advance(BatchDelay)
+			}
 		}
 	}
 }
@@ -235,14 +253,14 @@ func TestAClientDrivesASessionOverGRPCFromItsCreationToItsEnd(t *testing.T) {
 	if err := client.CloseSession(pctx, session.ID); err != nil {
 		t.Fatal(err)
 	}
-	col.until("the end", func(outputs []StreamOutput) bool {
+	col.afterEnd("the end", func(outputs []StreamOutput) bool {
 		return hasEvent(outputs, EventSessionEnded, func(e Event) bool { return e.Cause == EndClosed })
 	})
 	if _, err := client.GetSession(pctx, session.ID); resourcev2.ErrorCode(err) != "NOT_FOUND" {
 		t.Fatalf("a closed session: %v", err)
 	}
 	cancel()
-	col.until("the stream to close", func([]StreamOutput) bool {
+	col.afterEnd("the stream to close", func([]StreamOutput) bool {
 		col.mu.Lock()
 		defer col.mu.Unlock()
 		return col.closed

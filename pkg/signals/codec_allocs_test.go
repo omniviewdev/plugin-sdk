@@ -1,6 +1,7 @@
 package signals_test
 
 import (
+	"math"
 	"runtime"
 	"testing"
 
@@ -19,6 +20,17 @@ func allocatedBytes(f func()) uint64 {
 	f()
 	runtime.ReadMemStats(&after)
 	return after.TotalAlloc - before.TotalAlloc
+}
+
+// leastAllocatedBytes returns the bytes that a function allocates itself, for a bound that is tight: the least that
+// the process allocated over several runs of it. The function allocates as much on every run, and what other
+// goroutines allocate in the meantime, which the runtime counts with it, only adds to a run.
+func leastAllocatedBytes(f func()) uint64 {
+	least := uint64(math.MaxUint64)
+	for range 5 {
+		least = min(least, allocatedBytes(f))
+	}
+	return least
 }
 
 // decodeProto decodes the bytes of a protobuf message to a frame, as a receiver does: the runtime makes the message,
