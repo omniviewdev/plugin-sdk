@@ -1,0 +1,277 @@
+package signals
+
+import (
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// The tables of the signals wire: for each message of proto/v1/signals/signals.proto and of frame.proto, and of the
+// messages of the resource identity that a subject is made of, the fields that it has, and the cap of each list, text
+// and nested message. They are written by hand, and a test holds each table to the descriptor of its message, so that
+// a field that a message gets and its table lacks fails there. A field's number is its position in its message, from
+// one, which every message of the wire keeps and the test checks, and a list or a text that has no cap is a table that
+// the test refuses. Every cap is a constant of this package.
+
+const (
+	signalsPackage  = "omniview.sdk.signals.v1."
+	resourcePackage = "omniview.resource.v2."
+
+	// bitSetBytes is the most bytes that the bit set of a column of MaxRows rows takes.
+	bitSetBytes = MaxRows/bitsPerByte + 1
+)
+
+func varint(name string) wireField { return wireField{name: name, kind: wireVarint} }
+
+// varints is a list of numbers, enums or bools, packed or not.
+func varints(name string, most int) wireField {
+	return wireField{name: name, kind: wireVarint, repeated: true, max: most}
+}
+
+func doubles(name string, most int) wireField {
+	return wireField{name: name, kind: wireFixed64, repeated: true, max: most}
+}
+
+func str(name string, limit int) wireField {
+	return wireField{name: name, kind: wireText, limit: limit}
+}
+
+func strs(name string, most, limit int) wireField {
+	return wireField{name: name, kind: wireText, repeated: true, max: most, limit: limit}
+}
+
+func nested(name string, m *wireMessage) wireField {
+	return wireField{name: name, kind: wireNested, msg: m}
+}
+
+func nesteds(name string, m *wireMessage, most int) wireField {
+	return wireField{name: name, kind: wireNested, repeated: true, max: most, msg: m}
+}
+
+// bounded caps the bytes of a nested message.
+func (f wireField) bounded(limit int) wireField { f.limit = limit; return f }
+
+// member makes the field a member of the oneof of its message, which is the only oneof that a message of the wire has.
+func (f wireField) member() wireField { f.group = 1; return f }
+
+// pooled counts the list with the other lists of the message that are pooled, which share its cap.
+func (f wireField) pooled() wireField { f.pool = 1; return f }
+
+// budgeted adds up the bytes of the texts of the nested message.
+func (f wireField) budgeted(bytes int) wireField { f.budget = bytes; return f }
+
+// message makes the table of a message, and numbers its fields in the order that they are given.
+func message(name string, fields ...wireField) *wireMessage {
+	for i := range fields {
+		fields[i].num = i + 1
+	}
+	return &wireMessage{name: name, fields: fields}
+}
+
+// commonTables are the messages that the others are made of: the identity of a subject, and the frame.
+type commonTables struct {
+	label, source, window, subject, frame *wireMessage
+}
+
+// buildCommonTables makes the tables of the frame, which is read leniently wherever it is, and of what is in it.
+func buildCommonTables() commonTables {
+	label := message(signalsPackage+"Label", str("key", MaxLabelKeyBytes), str("value", MaxLabelValueBytes))
+	source := message(signalsPackage+"Source",
+		str("plugin_id", MaxIDBytes), str("connection_id", MaxIDBytes), str("provider_id", MaxIDBytes),
+		str("datasource_uid", MaxIDBytes), str("datasource_kind", MaxIDBytes), varint("native"))
+	window := message(signalsPackage+"Window", varint("from"), varint("to"), varint("step"))
+	part := message(signalsPackage+"Part",
+		str("kind", resourcev2.MaxPartTextBytes), str("name", resourcev2.MaxPartTextBytes))
+	route := message(resourcePackage+"AccessRoute", str("connection", MaxSubjectEntryBytes))
+	scopeEntry := message(resourcePackage+"ScopeEntry",
+		str("dimension", MaxSubjectEntryBytes), str("value", MaxSubjectEntryBytes))
+	address := message(resourcePackage+"ResourceAddress",
+		str("provider", MaxSubjectEntryBytes), str("authority", MaxSubjectEntryBytes), str("type", MaxSubjectEntryBytes),
+		nesteds("scope", scopeEntry, MaxSubjectScope), str("id", MaxSubjectEntryBytes))
+	reference := message(resourcePackage+"ResourceReference",
+		nested("address", address), str("incarnation", MaxSubjectEntryBytes))
+	subject := message(signalsPackage+"Subject",
+		nested("route", route), nested("reference", reference), nested("part", part))
+	subjectEntry := message(signalsPackage+"SubjectEntry",
+		varint("n"), str("plugin_id", MaxIDBytes), nested("subject", subject).bounded(maxSubjectWireBytes),
+		str("address_key", maxAddressKeyWireBytes))
+	sourceEntry := message(signalsPackage+"SourceEntry",
+		varint("n"), str("id", MaxSourceIDBytes), varint("subject"), nesteds("labels", label, MaxLabels),
+		varint("times_are_source"))
+	grid := message(signalsPackage+"Grid", varint("from"), varint("step"))
+	columns := message(signalsPackage+"Field",
+		str("name", MaxNameBytes), str("display", MaxDisplayBytes), varint("type"), str("unit", MaxNameBytes),
+		nesteds("labels", label, MaxLabels), str("valid", bitSetBytes), varints("times", MaxRows),
+		nested("grid", grid), doubles("numbers", MaxRows), varints("ints", MaxRows),
+		str("blob", MaxResponseBytes), varints("offsets", MaxRows+1), str("bits", bitSetBytes),
+		varints("codes", MaxRows), varints("refs", MaxRows))
+	frame := message(signalsPackage+"Frame",
+		varint("kind"), varint("version_major"), varint("version_minor"), nested("source", source),
+		nesteds("subjects", subjectEntry, MaxTableEntries), nesteds("sources", sourceEntry, MaxTableEntries),
+		nested("window", window), varint("observed_at"), varint("status"), str("message", MaxMessageBytes),
+		varint("identity_scope"), varints("truncated_causes", len(Causes())), varint("seq"), varint("rows"),
+		nesteds("fields", columns, maxFields))
+	return commonTables{label: label, source: source, window: window, subject: subject, frame: frame}
+}
+
+// providerTables are the messages of Describe and Query.
+type providerTables struct {
+	describe, catalog, query, response, querySubject *wireMessage
+}
+
+func buildProviderTables(c commonTables) providerTables {
+	target := message(signalsPackage+"Target", str("provider", MaxNameBytes), str("type", MaxNameBytes))
+	applies := message(signalsPackage+"Applies", varint("connection"), nesteds("targets", target, MaxTargets))
+	param := message(signalsPackage+"RecipeParam", str("name", MaxNameBytes), str("value", MaxLabelValueBytes))
+	recipe := message(signalsPackage+"Recipe",
+		str("id", MaxNameBytes), str("evaluator", MaxIDBytes), str("expression", MaxRecipeExpressionBytes),
+		nesteds("params", param, MaxRecipeParams))
+	descriptor := message(signalsPackage+"SignalDescriptor",
+		str("id", MaxNameBytes), varint("kind"), str("unit", MaxNameBytes), str("display", MaxDisplayBytes),
+		nested("applies", applies), nested("source", c.source), varint("min_interval_ns"), varint("range_reuse"),
+		varint("range_to_current"), varint("stream"), nested("recipe", recipe))
+	querySubject := message(signalsPackage+"QuerySubject",
+		str("plugin_id", MaxIDBytes), nested("subject", c.subject).bounded(maxSubjectWireBytes))
+	current := message(signalsPackage+"CurrentRead", varint("at"), varint("max_sample_age_ns"))
+	rows := message(signalsPackage+"RowsRead",
+		varint("since"), varint("until"), varint("limit"), str("cursor", MaxCursorBytes), varint("order"))
+	read := message(signalsPackage+"ReadWindow",
+		nested("current", current).member(), nested("range", c.window).member(), nested("rows", rows).member())
+	return providerTables{
+		describe: message(signalsPackage+"DescribeRequest", str("connection", MaxIDBytes)),
+		catalog: message(signalsPackage+"Catalog",
+			nesteds("descriptors", descriptor, MaxDescriptors), str("epoch", MaxNameBytes)),
+		query: message(signalsPackage+"QueryRequest",
+			str("connection", MaxIDBytes), nesteds("subjects", querySubject, MaxSubjects),
+			strs("signals", MaxSignals, MaxNameBytes), nested("window", read),
+			nesteds("recipes", recipe, MaxRecipes).budgeted(MaxRecipesBytes), varint("deadline_ns")),
+		response: message(signalsPackage+"QueryResponse",
+			nesteds("frames", c.frame, MaxResponseFrames), str("next_cursor", MaxCursorBytes)),
+		querySubject: querySubject,
+	}
+}
+
+// sessionTables are the messages of a session's selection, catalog and reports.
+type sessionTables struct {
+	openRequest, selection, selectionResult, sourcesRequest, facetValuesRequest *wireMessage
+	sourcePage, facetValuePage, event, failure                                  *wireMessage
+}
+
+func buildSessionTables(c commonTables, p providerTables) sessionTables {
+	filter := message(signalsPackage+"DimensionFilter",
+		str("key", MaxSourceLabelKeyBytes), strs("values", MaxFilterValues, MaxSourceLabelValueBytes), varint("not"))
+	rule := message(signalsPackage+"SourceRule",
+		varint("defaults_only"), str("text", MaxSelectionTextBytes), nesteds("where", filter, MaxRuleFilters))
+	selection := message(signalsPackage+"Selection",
+		nesteds("rules", rule, MaxSelectionRules), strs("include", MaxSelectionRefs, MaxSourceIDBytes).pooled(),
+		strs("exclude", MaxSelectionRefs, MaxSourceIDBytes).pooled(), varint("limit"))
+	info := message(signalsPackage+"SourceInfo",
+		str("id", MaxSourceIDBytes), str("kind", MaxSourceKindBytes), str("label", MaxSourceLabelBytes),
+		nesteds("labels", c.label, MaxLabels), varint("default"), varint("state"), varint("waiting_reason"),
+		str("failure_code", MaxNameBytes), str("failure_message", MaxMessageBytes),
+		str("ended_message", MaxMessageBytes), varint("selected"), varint("pinned"))
+	summary := message(signalsPackage+"Summary",
+		varint("total"), varint("selected"), varint("waiting"), varint("pending"), varint("failed"),
+		varint("streaming"), str("failure_class", MaxNameBytes), varint("limit"), varint("ceiling"),
+		varint("revision"), varint("catalog_stopped"))
+	facetValue := message(signalsPackage+"FacetValue", str("value", MaxSourceLabelValueBytes), varint("count"))
+	facet := message(signalsPackage+"Facet",
+		str("key", MaxSourceLabelKeyBytes), nesteds("values", facetValue, MaxFacetValues), varint("more"))
+	retirement := message(signalsPackage+"Retirement",
+		varints("subjects", MaxTableEntries), varints("sources", MaxTableEntries))
+	return sessionTables{
+		openRequest: message(signalsPackage+"OpenRequest",
+			str("connection", MaxIDBytes), nested("origin", p.querySubject), strs("signals", maxOpenSignals, MaxNameBytes),
+			nested("selection", selection).budgeted(MaxSelectionBytes), varint("since"), varint("tail"),
+			varint("follow"), varint("previous")),
+		selection:       selection,
+		selectionResult: message(signalsPackage+"SelectionResult", varint("revision"), varint("limit")),
+		sourcesRequest: message(signalsPackage+"SourcesRequest",
+			str("text", MaxSelectionTextBytes), nesteds("where", filter, MaxRuleFilters),
+			varints("states", len(SourceStates())), str("cursor", MaxPageCursorBytes), varint("limit")),
+		facetValuesRequest: message(signalsPackage+"FacetValuesRequest",
+			str("key", MaxSourceLabelKeyBytes), str("text", MaxSelectionTextBytes),
+			str("cursor", MaxPageCursorBytes), varint("limit")),
+		sourcePage: message(signalsPackage+"SourcePage",
+			nesteds("sources", info, MaxPageSize), str("next", MaxPageCursorBytes), varint("revision"),
+			varint("total"), varint("matching"), nesteds("facets", facet, MaxFacets)),
+		facetValuePage: message(signalsPackage+"FacetValuePage",
+			nesteds("values", facetValue, MaxPageSize), str("next", MaxPageCursorBytes)),
+		event: message(signalsPackage+"SessionEvent",
+			varint("kind"), nested("source", info), str("source_id", MaxSourceIDBytes), nested("summary", summary),
+			varint("cause"), str("message", MaxMessageBytes), nested("retired", retirement)),
+		failure: message(signalsPackage+"Failure", varint("code")),
+	}
+}
+
+// buildStreamTables makes the two messages of the stream, which the transport reads.
+func buildStreamTables(c commonTables, s sessionTables) (*wireMessage, *wireMessage) {
+	update := message(signalsPackage+"UpdateInput",
+		varint("call"), nested("selection", s.selection).budgeted(MaxSelectionBytes))
+	listSources := message(signalsPackage+"ListSourcesInput", varint("call"), nested("request", s.sourcesRequest))
+	listFacets := message(signalsPackage+"ListFacetValuesInput",
+		varint("call"), nested("request", s.facetValuesRequest))
+	input := message(signalsPackage+"OpenInput",
+		varint("session"), nested("open", s.openRequest).member(),
+		nested("ack", message(signalsPackage+"Ack", varint("seq"))).member(),
+		nested("update", update).member(), nested("list_sources", listSources).member(),
+		nested("list_facet_values", listFacets).member(),
+		nested("close", message(signalsPackage+"Close")).member())
+
+	applied := message(signalsPackage+"UpdateOutput",
+		varint("call"), nested("applied", s.selectionResult).member(), nested("failed", s.failure).member())
+	sources := message(signalsPackage+"ListSourcesOutput",
+		varint("call"), nested("page", s.sourcePage).member(), nested("failed", s.failure).member())
+	facets := message(signalsPackage+"ListFacetValuesOutput",
+		varint("call"), nested("page", s.facetValuePage).member(), nested("failed", s.failure).member())
+	output := message(signalsPackage+"OpenOutput",
+		varint("session"), nested("opened", message(signalsPackage+"Opened")).member(),
+		nested("refused", s.failure).member(), nested("frame", c.frame).member(), nested("event", s.event).member(),
+		nested("update", applied).member(), nested("list_sources", sources).member(),
+		nested("list_facet_values", facets).member())
+	return input, output
+}
+
+// buildWireRoots makes the messages that are read on their own, by their full names. What the host sends is read
+// strictly and what a plugin sends leniently, and a catalog has a budget for its texts, which Catalog.Size counts.
+func buildWireRoots() map[string]wireRoot {
+	c := buildCommonTables()
+	p := buildProviderTables(c)
+	s := buildSessionTables(c, p)
+	input, output := buildStreamTables(c, s)
+	return map[string]wireRoot{
+		signalsPackage + "DescribeRequest": {msg: p.describe, strict: true},
+		signalsPackage + "QueryRequest":    {msg: p.query, strict: true},
+		signalsPackage + "OpenInput":       {msg: input, strict: true},
+		signalsPackage + "Catalog":         {msg: p.catalog, budget: MaxCatalogBytes},
+		signalsPackage + "QueryResponse":   {msg: p.response},
+		signalsPackage + "OpenOutput":      {msg: output},
+		signalsPackage + "Frame":           {msg: c.frame},
+	}
+}
+
+// wireRoots are the tables, built once.
+//
+//nolint:gochecknoglobals // Immutable tables, built once rather than for every message that is admitted.
+var wireRoots = buildWireRoots()
+
+// wireMessages returns every message that a root reaches, once each.
+func wireMessages() []*wireMessage {
+	var out []*wireMessage
+	seen := make(map[string]bool)
+	var walk func(m *wireMessage)
+	walk = func(m *wireMessage) {
+		if seen[m.name] {
+			return
+		}
+		seen[m.name] = true
+		out = append(out, m)
+		for i := range m.fields {
+			if m.fields[i].msg != nil {
+				walk(m.fields[i].msg)
+			}
+		}
+	}
+	for _, root := range wireRoots {
+		walk(root.msg)
+	}
+	return out
+}

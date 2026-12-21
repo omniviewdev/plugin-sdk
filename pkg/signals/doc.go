@@ -90,8 +90,35 @@
 // provider never sees one. The caps of a session are the constants of stream_limits.go, which give each constant of
 // logs v2 that they equal.
 //
-// These are Go types, with a Validate for each that refuses by the same *Error and Rule as a frame. The wire of the
-// provider, which is gRPC, is not in this package.
+// These are Go types, with a Validate for each that refuses by the same *Error and Rule as a frame. The gRPC service
+// that carries them, its server and its client are not in this package: they belong to pkg/signals/plugin, which a
+// frame never depends on. What this package holds of the service is the conversions of its messages and the admission
+// of their bytes, described under "The service wire".
+//
+// # The service wire
+//
+// The messages of the provider are in proto/v1/signals/signals.proto: the service SignalsPlugin, whose Describe and
+// Query are unary and whose Open is one stream for every session of a plugin, and their messages. Each type has a
+// ToProto and a From function (DescribeRequestFromProto, CatalogFromProto, QueryRequestFromProto,
+// QueryResponseFromProto, OpenRequestFromProto, SelectionFromProto, SelectionResultFromProto,
+// SourcesRequestFromProto, SourcePageFromProto,
+// FacetValuesRequestFromProto, FacetValuePageFromProto and SessionEventFromProto), under the rules of the frame's:
+// ToProto shares what it can and makes a message of any value, a From checks every count against its cap before it
+// allocates and refuses by RuleWire, none runs Validate, and a word that a newer version adds is kept as no word. The
+// numbers that frame a stream (the session, the call and the acknowledgement) are the transport's, and the messages
+// that hold them, OpenInput and OpenOutput, are read by the transport.
+//
+// A generated decoder allocates for every element that it reads, so the caps are enforced first, on the raw bytes.
+// AdmitWire walks the bytes of a message once, allocates nothing, and refuses by RuleWire a list, a text or a message
+// that is over its cap, a field of the wrong type, a singular field or a oneof that holds more than it may, a message
+// that holds more messages or numbers than any answer has a use of, and texts that together are over the bytes that a
+// selection, a catalog or the recipes of a query may hold. What the host sends is read strictly, so that a field that
+// this version does not know is refused and a host sets a new field only for a plugin that announced it, and what a
+// plugin sends is read leniently, so that it may add one at any time. The tables that it reads are in wire_tables.go
+// and the caps of the wire that are this package's own are in wire_limits.go. A subject has its own caps,
+// MaxSubjectScope and MaxSubjectEntryBytes, which Validate holds too, because the resource identity bounds an address
+// only by 32 MiB. The service carries no principal, no credential and no text of a provider's that the host shows as
+// a sentence: a failure is a gRPC code. The golden files of the messages are in testdata/wire.
 //
 // # The wire
 //
