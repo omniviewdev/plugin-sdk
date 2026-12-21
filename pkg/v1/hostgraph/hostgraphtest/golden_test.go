@@ -149,5 +149,5 @@ func TestTheGoldenFixturesAreTheAnswersOfTheInMemoryHost(t *testing.T) {
 		"a fixture was added or removed: run `%s=1 go test ./pkg/v1/hostgraph/hostgraphtest`",
 		hostgraphtest.UpdateEnvironment,
 	)
-	hostgraphtest.Conform(t, host.Conn(), false)
+	hostgraphtest.Conform(t, host.Conn(), false, host)
 }

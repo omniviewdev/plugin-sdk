@@ -19,11 +19,11 @@
       {
         "actionId": "restart",
         "actorKind": "person",
-        "finished": "2026-01-01T00:00:00.002Z",
+        "finished": "2026-01-01T00:00:00.001Z",
         "outcome": "succeeded",
         "role": "target",
-        "runId": "run-1",
-        "started": "2026-01-01T00:00:00.002Z"
+        "runId": "\u003crun-1\u003e",
+        "started": "2026-01-01T00:00:00.001Z"
       }
     ]
   }

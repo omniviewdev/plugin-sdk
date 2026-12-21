@@ -25,7 +25,6 @@
         "type": "owns"
       },
       {
-        "attributes": "{\"path\":\"/spin\"}",
         "from": "2026-01-01T00:00:00Z",
         "label": "drive",
         "origin": "stored",

@@ -9,8 +9,10 @@ import (
 	"io/fs"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -144,46 +146,77 @@ func isInstant(field protoreflect.FieldDescriptor) bool {
 	return field.Message().FullName() == "google.protobuf.Timestamp"
 }
 
-// Mask puts the mask in place of every handle of a message, and, when instants is set, clears every instant of it.
+// Mask removes host-local Info values and replaces handles and opaque run names. Repeated references to the
+// same run keep one name within an answer. When instants is set, timestamps are omitted as well.
 func Mask(message proto.Message, instants bool) {
-	mask(message.ProtoReflect(), instants)
+	mask(message.ProtoReflect(), instants, make(map[string]string))
 }
 
-func mask(message protoreflect.Message, instants bool) {
-	message.Range(func(field protoreflect.FieldDescriptor, value protoreflect.Value) bool {
+func mask(message protoreflect.Message, instants bool, runs map[string]string) {
+	// Range is unordered. Visit fields in schema order so a rollback and its target have stable aliases.
+	fields := message.Descriptor().Fields()
+	for i := range fields.Len() {
+		field := fields.Get(i)
+		if !message.Has(field) {
+			continue
+		}
+		value := message.Get(field)
 		switch {
 		case instants && isInstant(field):
 			message.Clear(field)
-		case field.Kind() == protoreflect.StringKind && field.Name() == "handle" && !field.IsList():
+		case field.Name() == "version" || field.Name() == "promptness":
+			message.Clear(field)
+		case field.Name() == "handle":
 			message.Set(field, protoreflect.ValueOfString(handleMask))
+		case field.Name() == "run_id" || field.Name() == "of_run":
+			name := value.String()
+			if runs[name] == "" {
+				runs[name] = "<run-" + strconv.Itoa(len(runs)+1) + ">"
+			}
+			message.Set(field, protoreflect.ValueOfString(runs[name]))
 		case field.Kind() == protoreflect.MessageKind && field.IsList():
-			for i := range value.List().Len() {
-				mask(value.List().Get(i).Message(), instants)
+			for index := range value.List().Len() {
+				mask(value.List().Get(index).Message(), instants, runs)
 			}
 		case field.Kind() == protoreflect.MessageKind && !field.IsMap():
-			mask(value.Message(), instants)
+			mask(value.Message(), instants, runs)
 		}
-		return true
-	})
+	}
 }
 
-// Conform holds the HostGraph service on conn to the golden cases. The service must hold [Standard], with the commit at
-// position n stamped [InstantOf](n). A host whose reference history cannot reproduce the instants of the commits sets
-// looseInstants: the instants of an answer are then left out of the comparison. Handles are never compared.
-func Conform(t testing.TB, conn grpc.ClientConnInterface, looseInstants bool) {
+const conformanceTimeout = 10 * time.Second
+
+// Conform checks the golden reads, then uses driver to exercise watches and retire the host. The service must
+// initially hold [Standard], with the commit at position n stamped [InstantOf](n). Set looseInstants to leave
+// timestamps out of the comparison when a reference history cannot reproduce those instants.
+func Conform(t testing.TB, conn grpc.ClientConnInterface, looseInstants bool, driver WatchDriver) {
 	t.Helper()
 	cases, err := Cases()
 	if err != nil {
 		t.Fatalf("hostgraphtest: the golden fixtures cannot be read: %v", err)
 	}
+	ctx, cancel := context.WithTimeout(t.Context(), conformanceTimeout)
+	defer cancel()
+	private := make(map[string]bool)
+	for _, step := range Standard().Steps {
+		for _, run := range step.Runs {
+			private[run.ID] = true
+		}
+	}
 	for _, golden := range cases {
 		got := golden.Response.ProtoReflect().New().Interface()
-		if err = conn.Invoke(context.Background(), servicePath+golden.Method, golden.Request, got); err != nil {
+		if err = conn.Invoke(ctx, servicePath+golden.Method, golden.Request, got); err != nil {
 			t.Errorf("%s: %v", golden.Name, err)
 			continue
 		}
-		want := proto.Clone(golden.Response)
-		Mask(got, looseInstants)
+		want := golden.Response
+		names := make(map[string]string)
+		mask(got.ProtoReflect(), looseInstants, names)
+		for name := range names {
+			if private[name] || strings.HasPrefix(name, "<run-") {
+				t.Errorf("%s: the host returned a private run ID or fixture alias", golden.Name)
+			}
+		}
 		Mask(want, looseInstants)
 		if !proto.Equal(want, got) {
 			t.Errorf(
@@ -194,6 +227,7 @@ func Conform(t testing.TB, conn grpc.ClientConnInterface, looseInstants bool) {
 			)
 		}
 	}
+	conformWatches(t, conn, driver)
 }
 
 func text(message proto.Message) string {

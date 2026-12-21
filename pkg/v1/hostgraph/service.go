@@ -36,7 +36,7 @@ type Service interface {
 	// ActionRuns reads the completed attempts of actions that touched resources.
 	ActionRuns(ctx context.Context, request ActionRunsRequest) (ActionRunsResult, error)
 	// Watch follows the changes of what the request names. The watch lives until ctx ends, [Stream.Close] is called, or
-	// the host ends it. A plugin holds only a few watches at a time.
+	// the host ends it. A plugin holds at most [MaxWatches] and hears only recorded populations.
 	Watch(ctx context.Context, request WatchRequest) (Stream, error)
 }
 

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
@@ -41,6 +42,7 @@ func TestAPluginReadsItsNeighbourhoodAndWatchesAChange(t *testing.T) {
 	require.Equal(t, "g1", around.Nodes[1].Resource.Reference.Address.ID)
 	require.Equal(t, 1, around.Nodes[1].Depth)
 	require.Equal(t, "owns", around.Edges[0].Type)
+	require.Contains(t, around.Truncation.Causes, hostgraph.CauseDepth)
 
 	stream, err := graph.Watch(ctx, hostgraph.WatchRequest{
 		Connections: []hostgraph.WatchConnection{{Connection: hostgraphtest.Connection}},
@@ -141,17 +143,51 @@ func TestAPluginReadsNothingOfAnotherPlugin(t *testing.T) {
 	elsewhere := widget(host)
 	elsewhere.Connection = "staging"
 
-	for name, target := range map[string]hostgraph.Target{"another plugin": other, "another connection": elsewhere} {
-		_, err := graph.Neighbourhood(context.Background(), hostgraph.NeighbourhoodRequest{Target: target})
-		require.Equal(t, "FORBIDDEN", codeOf(err), name)
-		_, err = graph.Watch(context.Background(), hostgraph.WatchRequest{Root: &hostgraph.WatchRoot{Target: target}})
-		require.Equal(t, "FORBIDDEN", codeOf(err), name+": a watch that is refused says so when it is taken")
+	for _, tc := range []struct {
+		target hostgraph.Target
+		code   string
+	}{{other, "FORBIDDEN"}, {elsewhere, "UNAVAILABLE"}} {
+		_, err := graph.Neighbourhood(t.Context(), hostgraph.NeighbourhoodRequest{Target: tc.target})
+		require.Equal(t, tc.code, codeOf(err))
+		_, err = graph.Watch(t.Context(), hostgraph.WatchRequest{Root: &hostgraph.WatchRoot{Target: tc.target}})
+		require.Equal(t, tc.code, codeOf(err), "a watch that is refused says so when it is taken")
 	}
-	_, err := graph.Catalog(
-		context.Background(),
-		hostgraph.CatalogRequest{Target: hostgraph.Target{PluginID: "another"}},
-	)
-	require.Equal(t, "FORBIDDEN", codeOf(err))
+	_, err := graph.Info(t.Context(), hostgraph.InfoRequest{PluginID: "another"})
+	require.Equal(t, "INVALID_REQUEST", codeOf(err))
+	target := hostgraph.Target{PluginID: "another"}
+	_, err = graph.Catalog(t.Context(), hostgraph.CatalogRequest{Target: target})
+	require.Equal(t, "INVALID_REQUEST", codeOf(err))
+	_, err = graph.Changes(t.Context(), hostgraph.ChangesRequest{Target: target})
+	require.Equal(t, "INVALID_REQUEST", codeOf(err))
+	for _, service := range []hostgraph.Service{host.Service(), graph} {
+		_, err = service.Info(t.Context(), hostgraph.InfoRequest{PluginID: "another", Connection: "prod"})
+		require.Equal(t, "FORBIDDEN", codeOf(err))
+		_, err = service.Changes(t.Context(), hostgraph.ChangesRequest{
+			Connections: []hostgraph.WatchConnection{{PluginID: "another", Connection: "prod"}},
+		})
+		require.Equal(t, "FORBIDDEN", codeOf(err))
+	}
+}
+
+func TestAnUnchangedCommitDoesNotFeedAWatch(t *testing.T) {
+	host := hostgraphtest.New(t, hostgraphtest.Plugin)
+	first := hostgraphtest.Standard().Steps[0].Put[0]
+	host.Put(first)
+	host.Commit()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	stream, err := host.Client().Watch(ctx, hostgraph.WatchRequest{})
+	require.NoError(t, err)
+	defer stream.Close()
+	host.Put(first)
+	host.Commit()
+	host.Commit()
+	host.Remove(first.Ref)
+	host.Commit()
+	delta, err := stream.Recv()
+	require.NoError(t, err)
+	require.Len(t, delta.Nodes, 1)
+	require.Equal(t, hostgraph.ChangeRemoved, delta.Nodes[0].Kind)
 }
 
 func TestARequestOutsideTheBoundsNeverLeavesThePlugin(t *testing.T) {

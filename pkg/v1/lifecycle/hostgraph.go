@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -71,16 +72,16 @@ func serveHostGraph(
 ) (func(), error) {
 	var mu sync.Mutex
 	var once sync.Once
-	var server *grpc.Server
+	var shutdown func()
 	stopped := false
 	stop := func() {
 		once.Do(func() {
 			mu.Lock()
 			stopped = true
-			current := server
+			current := shutdown
 			mu.Unlock()
 			if current != nil {
-				current.Stop()
+				current()
 			}
 		})
 	}
@@ -91,12 +92,16 @@ func serveHostGraph(
 		defer close(done)
 		broker.AcceptAndServe(id, func(options []grpc.ServerOption) *grpc.Server {
 			current := grpc.NewServer(options...)
-			hostgraph.RegisterServer(current, service)
+			retire := hostgraph.RegisterServer(current, service)
 			mu.Lock()
-			server = current
+			shutdown = func() {
+				retire()
+				drainHostGraph(current)
+			}
 			alreadyStopped := stopped
 			mu.Unlock()
 			if alreadyStopped {
+				retire()
 				current.Stop()
 			}
 			close(ready)
@@ -122,4 +127,19 @@ func serveHostGraph(
 		return nil, errors.New("unsupported host graph version")
 	}
 	return stop, nil
+}
+
+// Let the final OK status reach readers. A blocked send or an uncooperative RPC must not hold up retirement.
+func drainHostGraph(server *grpc.Server) {
+	const grace = time.Second
+	drained := make(chan struct{})
+	go func() {
+		server.GracefulStop()
+		close(drained)
+	}()
+	select {
+	case <-drained:
+	case <-time.After(grace):
+		server.Stop()
+	}
 }

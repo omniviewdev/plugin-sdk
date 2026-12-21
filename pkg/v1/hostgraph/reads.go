@@ -152,7 +152,8 @@ type HistoryResult struct {
 }
 
 // WatchConnection names a connection of the plugin, and may narrow it to some of its resource types and to some of
-// their scopes. Each type counts as a connection against [MaxWatchTargets].
+// their scopes. Each type counts as a connection against [MaxWatchTargets]. Only recorded populations produce
+// changes for a plugin; check [Service.Info] and [Service.Coverage] before watching.
 type WatchConnection struct {
 	// PluginID is empty for your own plugin.
 	PluginID   string   `json:"pluginID,omitempty"`

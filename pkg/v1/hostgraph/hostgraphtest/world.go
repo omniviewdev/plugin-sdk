@@ -2,6 +2,8 @@ package hostgraphtest
 
 import (
 	"time"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostgraph"
 )
 
 // Plugin is the id of the plugin of [Standard].
@@ -34,6 +36,7 @@ func Epoch() time.Time { return time.Date(2026, time.January, 1, 0, 0, 0, 0, tim
 func InstantOf(step int) time.Time { return Epoch().Add(time.Duration(step) * Tick) }
 
 const (
+	widgetType = "widgets"
 	labelApp   = "app"
 	appAlpha   = "alpha"
 	appBeta    = "beta"
@@ -52,12 +55,11 @@ const (
 //
 //   - Commit 0: the widgets w1 and w2, the gadgets g1 and g2 and the sprocket s1 begin to exist. w1 owns g1 and g2, and
 //     g1 uses s1.
-//   - Commit 1: w1 changes its facts.
-//   - Commit 2: g2 is removed, and the relationship w1 owns g2 with it. An action run that targeted w1 and affected g1
-//     finishes.
+//   - Commit 1: w1 changes its facts. An action targeting w1 and affecting g1 finishes.
+//   - Commit 2: g2 is removed, and the relationship w1 owns g2 with it. A rollback on g1 names the earlier run.
 func Standard() World {
-	widgetOne := Ref{Connection: Connection, Type: "widgets", Name: "w1"}
-	widgetTwo := Ref{Connection: Connection, Type: "widgets", Name: "w2"}
+	widgetOne := Ref{Connection: Connection, Type: widgetType, Name: "w1"}
+	widgetTwo := Ref{Connection: Connection, Type: widgetType, Name: "w2"}
 	gadgetOne := Ref{Connection: Connection, Type: "gadgets", Name: "g1"}
 	gadgetTwo := Ref{Connection: Connection, Type: "gadgets", Name: "g2"}
 	sprocket := Ref{Connection: Connection, Type: "sprockets", Name: "s1"}
@@ -84,7 +86,6 @@ func Standard() World {
 					{From: widgetOne, To: gadgetTwo, Relationship: "owns"},
 					{
 						From: gadgetOne, To: sprocket, Relationship: "uses", Label: "drive",
-						Attributes: map[string]any{"path": "/spin"},
 					},
 				},
 			},
@@ -95,15 +96,19 @@ func Standard() World {
 						Facts: map[string]any{factSize: sizeSecond, factStatus: ready},
 					},
 				},
+				Runs: []Run{{
+					ID: "run-1", ActionID: "restart", Outcome: "succeeded", Target: widgetOne,
+					Affected: []Ref{gadgetOne}, Finished: InstantOf(1),
+				}},
 			},
 			{
 				Remove: []Ref{gadgetTwo},
-				Runs: []Run{
-					{
-						ID: "run-1", ActionID: "restart", Outcome: "succeeded", Target: widgetOne,
-						Affected: []Ref{gadgetOne}, Finished: InstantOf(lastStep),
+				Runs: []Run{{
+					ID: "run-2", ActionID: "undo", Outcome: "succeeded", Target: gadgetOne, Finished: InstantOf(lastStep),
+					Origin: &hostgraph.ActionOrigin{
+						Kind: "rollback", CheckID: "health", CheckVersion: "1", FindingID: "slow", FixID: "restart", OfRun: "run-1",
 					},
-				},
+				}},
 			},
 		},
 	}

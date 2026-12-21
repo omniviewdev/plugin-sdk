@@ -231,9 +231,6 @@ type Edge struct {
 	// Sense is the sense the history stored the edge with.
 	Sense  Sense  `json:"sense"`
 	Origin Origin `json:"origin"`
-	// Attributes are the facts the edge was recorded with, such as the path a resource is mounted at: a JSON object,
-	// or empty when it had none. Two edges between the same resources that differ in them alone are two edges.
-	Attributes json.RawMessage `json:"attributes,omitempty"`
 	// From is the instant the edge began, and To the instant it ended, the zero time while it is current.
 	From time.Time `json:"from,omitzero"`
 	To   time.Time `json:"to,omitzero"`

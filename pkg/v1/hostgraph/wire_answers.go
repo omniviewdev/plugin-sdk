@@ -350,7 +350,7 @@ func countRowFrom(p *pb.CountRow) (CountRow, error) {
 	if err != nil {
 		return CountRow{}, err
 	}
-	reason, err := closed[CountReason](p.GetReason(), "reason of a count", true)
+	reason, err := countReason(p.GetReason(), count)
 	return CountRow{
 		Plugin:     p.GetPlugin(),
 		Connection: p.GetConnection(),
@@ -638,6 +638,9 @@ func (d Delta) proto() *pb.WatchDelta {
 }
 
 func deltaFrom(p *pb.WatchDelta) (Delta, error) {
+	if p.GetResync() != nil && len(p.GetNodes())+len(p.GetEdges())+len(p.GetRuns()) != 0 {
+		return Delta{}, wireError("a reset cannot carry changes")
+	}
 	settled, err := instant(p.GetSettled(), "the settled instant")
 	if err != nil {
 		return Delta{}, err

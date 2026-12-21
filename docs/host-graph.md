@@ -32,7 +32,7 @@ Every call is a read. The host makes it as your plugin, so you read your own con
 | `ActionRuns` | The completed attempts of actions that touched a resource or populations. |
 | `Watch` | A stream of the changes of what the request names. |
 
-A plugin does not get what only a person at a window of the host sees: statements, the links that keys make between plugins (stubs, the linked read, the count of dependents), another plugin's resources, the size of the history, or who ran an action and with which parameters. The package documentation lists each. The host may admit more later behind a grant; no signature here changes when it does.
+A plugin can read relationships between its own resources, but not the facts recorded on edges. It does not get statements, links that keys make between plugins (stubs, the linked read, the count of dependents), another plugin's resources, the size of the history, or who ran an action and with which parameters.
 
 ## Read the marks
 
@@ -40,14 +40,22 @@ An empty answer can mean that nothing is there, or that nobody was looking. Ever
 
 - `Coverage.Partial`, `Unobserved` and `Skipped` say which populations and connections the answer does not rest on.
 - `Truncation` says whether a bound cut the answer. A truncated answer is the first part of the complete one.
-- A `Count` is exact unless `AtLeast` is set, and a type with no count says why (`CountReason`). "Not counted" is not zero.
+- First-hop and population counts can be `notCounted` when the host cannot prove access to every member. Check `Counts.Reason` or `CountRow.Reason` before using a count. A missing count is not zero. A returned `Count` is exact unless `AtLeast` is set.
 - Follow `Page.Next` until it is empty. A page may be short, or empty, and still have a cursor.
+
+The zero Go time means an omitted bound. A supplied instant must be positive in microseconds since the Unix epoch. When you set both ends of a window, `To` must be after `From` at that precision.
 
 ## Names and handles
 
 An answer names a resource of yours by its connection and its reference, and gives it a `Handle`. A handle is opaque and sealed for your plugin process: it is different in every answer, it opens only for the process it was given to, and it stops opening when the process restarts. Give one back as `Target.Handle` where you would name a resource. Compare resources by `Resource.AddressKey`, never by a handle.
 
+A handle also remembers the resource's incarnation. If the object was replaced, a read pinned to the old incarnation returns `NOT_FOUND` at the new instant. `ActionRuns` by resource instead lists runs for the exact incarnation you name, including an older one.
+
+`RunID` and `ActionOrigin.OfRun` are opaque names, consistent for the same run within a host process. They are not Activity IDs. A rollback names its earlier run only if you can read that run independently.
+
 ## Watch without polling
+
+A plugin watch hears only recorded populations. Check `Info` for the connection and `Coverage` for the types and scopes first. The host can accept a watch on an unrecorded population and never send a change. A watch does not start recording or follow a live source.
 
 ```go
 stream, err := graph.Watch(ctx, hostgraph.WatchRequest{
@@ -71,11 +79,19 @@ for {
 }
 ```
 
-A plugin that does not read its stream does not hold the host back: what the host cannot keep arrives as a reset. A plugin holds only a few watches at a time.
+A slow reader does not hold the host back: what the host cannot keep arrives as a reset. One process can hold `hostgraph.MaxWatches` (16) watches at once. The next `Watch` returns `RESOURCE_LIMIT`.
 
 ## Errors
 
-Errors are the SDK's resource errors: read the code with `resourcev2.ErrorCode(err)`. `FORBIDDEN` (the plugin may not read it), `NOT_FOUND` (never recorded, out of reach, or a handle that does not open: one answer), `INVALID_REQUEST`, `RESOURCE_LIMIT`, `RESET_REQUIRED` (the connection changed between pages: start again), `UNAVAILABLE` (the history is off, being cleared or not recorded), `TIMEOUT`, `CANCELLED` and `INTERNAL`. The host's text of an error it did not classify never reaches your plugin.
+Read the SDK resource error code with `resourcev2.ErrorCode(err)`:
+
+- `FORBIDDEN`: the plugin cannot read the requested data, for example another plugin's connection.
+- `UNAVAILABLE`: your own connection is not connected, or history is off, closed, being cleared or not recorded.
+- `NOT_FOUND`: the resource was never recorded, is out of reach, has a different incarnation, or the handle does not open.
+- `INVALID_REQUEST`: for example, a plugin ID without a connection, an invalid window or the wrong cursor.
+- `RESOURCE_LIMIT`: the request or the number of active watches reached a bound.
+- `RESET_REQUIRED`: the connection changed between pages. Start again.
+- `TIMEOUT`, `CANCELLED` or `INTERNAL`: the call ended or the host could not answer. Unclassified error text never reaches the plugin.
 
 A host built before this package never binds the service, and every call returns `hostgraph.ErrUnavailable`. A plugin built before it answers `Unimplemented` to the host's bind and reads no graph.
 
@@ -96,8 +112,12 @@ host.Commit()               // feeds the watch
 delta, _ := stream.Recv()   // the change, with no sleep
 ```
 
-The host's clock is the test's: `Commit` stamps the changes and moves it on, and `Advance` moves it by hand. `Reset` feeds the watches a reset and `Retire` ends them as the host does when the process retires. The double does not hold keys, finds by identifier or counts by a fact (they answer `UNSUPPORTED`); everything else of the surface it answers from its own graph.
+`Commit` stamps changes and advances the clock. An unchanged commit sends nothing. `Advance` moves the clock by hand. `Reset` sends a reset and `Retire` ends watches with `io.EOF`.
+
+Use `host.SetRecorded("prod", "widgets", false)` to model an unrecorded type, or pass an empty type for the entire connection. First-hop and population counts default to `notCounted`. Pass `hostgraphtest.WithCertifiedCounts()` to `New` to model a host that can certify whole populations. Key and identifier searches return `UNSUPPORTED` in the double.
 
 ## For a host implementation
 
-`hostgraphtest.Standard()` is a small graph told as the commits that made it, and `hostgraphtest.Conform` holds a HostGraph server to the golden wire fixtures in `hostgraphtest/fixtures`: one request and one answer for each read, as protojson. A host that loads `Standard()` into its history at the instants `InstantOf(n)` answers the fixtures exactly (handles are never compared). The in-memory host passes the same cases, and `HOSTGRAPH_UPDATE=1 go test ./pkg/v1/hostgraph/hostgraphtest` rewrites them when the contract changes on purpose.
+Load `hostgraphtest.Standard()` at the commit instants `InstantOf(n)`, then call `hostgraphtest.Conform(t, conn, false, driver)`. The golden protojson fixtures compare each read without pinning handles, opaque run names, the host version or promptness. The comparison preserves references between runs. Pass `true` instead of `false` if the history cannot reproduce the commit instants.
+
+The `WatchDriver` operates on the same host. `Conform` uses it to publish changes, reset watches and retire the process. It checks acceptance, refusal, resume, slow readers, cancellation and retirement EOF, so use a fresh host for each run. The double implements `WatchDriver`. Regenerate the fixtures after an intentional contract change with `HOSTGRAPH_UPDATE=1 go test ./pkg/v1/hostgraph/hostgraphtest`.

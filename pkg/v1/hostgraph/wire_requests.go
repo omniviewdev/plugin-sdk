@@ -1,8 +1,6 @@
 package hostgraph
 
 import (
-	"time"
-
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/hostgraph"
@@ -57,23 +55,15 @@ func historyRequestFrom(p *pb.HistoryRequest) (HistoryRequest, error) {
 	if err != nil {
 		return HistoryRequest{}, err
 	}
-	window, err := instants("the window of a read", p.GetFrom(), p.GetTo())
+	start, end, err := windowFrom(p.GetFrom(), p.GetTo())
 	return HistoryRequest{
 		Target:     target,
-		From:       windowAt(window, 0),
-		To:         windowAt(window, 1),
+		From:       start,
+		To:         end,
 		Attributes: nilIfEmpty(p.GetAttributes()),
 		Count:      p.GetCount(),
 		Limit:      toInt(p.GetLimit()), Cursor: p.GetCursor(),
 	}, err
-}
-
-// windowAt reads one end of a window that instants returned, and the zero time when it returned none.
-func windowAt(window []time.Time, end int) time.Time {
-	if end < len(window) {
-		return window[end]
-	}
-	return time.Time{}
 }
 
 func (c WatchConnection) proto() (*pb.WatchConnection, error) {
@@ -133,15 +123,15 @@ func changesRequestFrom(p *pb.ChangesRequest) (ChangesRequest, error) {
 	if err != nil {
 		return ChangesRequest{}, err
 	}
-	window, err := instants("the window of a read", p.GetFrom(), p.GetTo())
+	start, end, err := windowFrom(p.GetFrom(), p.GetTo())
 	return ChangesRequest{
 		Target:        target,
 		Up:            toInt(p.GetUp()),
 		Down:          toInt(p.GetDown()),
 		Relationships: nilIfEmpty(p.GetRelationships()),
 		Connections:   connections,
-		From:          windowAt(window, 0),
-		To:            windowAt(window, 1),
+		From:          start,
+		To:            end,
 		Runs:          p.GetRuns(),
 		Limit:         toInt(p.GetLimit()),
 		Cursor:        p.GetCursor(),
@@ -164,10 +154,10 @@ func diffRequestFrom(p *pb.DiffRequest) (DiffRequest, error) {
 	if err != nil {
 		return DiffRequest{}, err
 	}
-	window, err := instants("the window of a read", p.GetFrom(), p.GetTo())
+	start, end, err := windowFrom(p.GetFrom(), p.GetTo())
 	return DiffRequest{
 		Target: target, Up: toInt(p.GetUp()), Down: toInt(p.GetDown()), Relationships: nilIfEmpty(p.GetRelationships()),
-		From: windowAt(window, 0), To: windowAt(window, 1), Runs: p.GetRuns(),
+		From: start, To: end, Runs: p.GetRuns(),
 	}, err
 }
 
@@ -284,13 +274,13 @@ func coverageRequestFrom(p *pb.CoverageRequest) (CoverageRequest, error) {
 	if err != nil {
 		return CoverageRequest{}, err
 	}
-	window, err := instants("the window of a read", p.GetFrom(), p.GetTo())
+	start, end, err := windowFrom(p.GetFrom(), p.GetTo())
 	return CoverageRequest{
 		Target: target,
 		Units:  each(p.GetUnits(), unitFrom),
 		Type:   p.GetType(),
-		From:   windowAt(window, 0),
-		To:     windowAt(window, 1),
+		From:   start,
+		To:     end,
 	}, err
 }
 
@@ -319,9 +309,9 @@ func actionRunsRequestFrom(p *pb.ActionRunsRequest) (ActionRunsRequest, error) {
 	if err != nil {
 		return ActionRunsRequest{}, err
 	}
-	window, err := instants("the window of a read", p.GetFrom(), p.GetTo())
+	start, end, err := windowFrom(p.GetFrom(), p.GetTo())
 	return ActionRunsRequest{
-		Target: target, Units: each(p.GetUnits(), unitFrom), From: windowAt(window, 0), To: windowAt(window, 1),
+		Target: target, Units: each(p.GetUnits(), unitFrom), From: start, To: end,
 		Limit: toInt(p.GetLimit()), Cursor: p.GetCursor(),
 	}, err
 }

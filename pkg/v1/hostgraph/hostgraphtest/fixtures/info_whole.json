@@ -2,8 +2,6 @@
   "method": "Info",
   "request": {},
   "response": {
-    "available": true,
-    "promptness": "live",
-    "version": "hostgraphtest"
+    "available": true
   }
 }

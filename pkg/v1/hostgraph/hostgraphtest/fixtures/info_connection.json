@@ -5,8 +5,6 @@
   },
   "response": {
     "available": true,
-    "historyStart": "2026-01-01T00:00:00Z",
-    "promptness": "live",
-    "version": "hostgraphtest"
+    "historyStart": "2026-01-01T00:00:00Z"
   }
 }

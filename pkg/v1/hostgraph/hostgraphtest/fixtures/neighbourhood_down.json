@@ -20,20 +20,7 @@
   },
   "response": {
     "counts": {
-      "byRelationship": [
-        {
-          "count": {
-            "n": "1"
-          },
-          "direction": "down",
-          "relationship": "owns",
-          "sense": "forward",
-          "type": "gadgets"
-        }
-      ],
-      "total": {
-        "n": "1"
-      }
+      "reason": "notCounted"
     },
     "edges": [
       {
@@ -44,7 +31,6 @@
         "type": "owns"
       },
       {
-        "attributes": "{\"path\":\"/spin\"}",
         "from": "2026-01-01T00:00:00Z",
         "label": "drive",
         "origin": "stored",
@@ -115,7 +101,6 @@
     ],
     "page": {
       "coverage": {},
-      "settled": "2026-01-01T00:00:00.003Z",
       "truncation": {}
     }
   }

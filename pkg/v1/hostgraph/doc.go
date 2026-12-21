@@ -36,7 +36,7 @@
 //
 //   - Statements. A plugin runs none, whatever its grant (the host refuses them with FORBIDDEN).
 //   - Reads of the links that keys make between plugins: the link modes, stubs, Via, the linked read and the count of
-//     dependents. A plugin reads the edges that resources declare, in its own connections.
+//     dependents. A plugin reads the edges that resources declare in its own connections, without edge facts.
 //   - Resources of other plugins, and any root outside the plugin's own connections.
 //   - What only a person at a window sees: the size and the usage of the history, the settings it runs with, the
 //     session and the parameters of an action run, and the state and nudge parts of a watch.
@@ -53,6 +53,9 @@
 // [Target.Handle] wherever it names a resource. Never compare, parse or store handles: they stop opening when the
 // plugin process restarts.
 //
+// A run ID (including [ActionOrigin.OfRun]) is an opaque name, consistent for the same run within a host process.
+// It is not the ID of an Activity record. An earlier run is named only when the plugin can read it independently.
+//
 // # Marks
 //
 // An empty answer can mean that nothing is there or that nobody was looking. Read the marks before you conclude:
@@ -62,13 +65,15 @@
 //   - [Truncation] says whether a bound cut the answer and which. A truncated answer is the first part of the complete
 //     one, never a different one.
 //   - [Count] is exact unless AtLeast is set. A count never says "about".
-//   - A type that has no count says why in [CountReason], and "notCounted" is not a zero.
+//   - First-hop and population counts may be [CountNotCounted] when the host cannot certify access to every member.
+//     Check [Counts.Reason] or [CountRow.Reason] before using the count. "notCounted" is not zero.
 //
 // # Paging and instants
 //
 // A read that pages returns [Page.Next]: give it back as Cursor to read the next page. A page may be short or empty
 // and still have a cursor: follow the cursor until it is empty. An instant is a [time.Time]: the zero value means "not
-// set", and is the default of the field (now, or no bound). The history keeps microseconds.
+// set", and is the default of the field (now, or no bound). A set instant must be positive in microseconds since
+// the Unix epoch. When both bounds are set, To must be after From at that precision.
 //
 // # Watching
 //
@@ -76,20 +81,26 @@
 // [Delta] with a [Reset] holds no change: it says the reader's picture may be stale, and to read what it follows
 // again. A reader that is slow is not waited for: the host drops what it cannot hold and says Reset. The stream ends
 // when its context ends, when [Stream.Close] is called, when the host retires the plugin process, and with an error
-// when the host refuses or loses the watch. A plugin may hold a few watches at a time (the host answers
+// when the host refuses or loses the watch. A plugin may hold [MaxWatches] watches at a time (the host answers
 // RESOURCE_LIMIT to one more).
+//
+// A plugin watch hears only recorded populations. An accepted watch on an unrecorded connection or type can stay
+// silent indefinitely. Check [Service.Info] for the connection and [Service.Coverage] for the populations first.
 //
 // # Errors
 //
 // Errors are the SDK's resource errors: use [resourcev2.ErrorCode] on an error to read its code, and errors.As with
 // *resourcev2.ResourceOperationError for the sentence. The codes a read can return:
 //
-//   - FORBIDDEN: the plugin may not read what the request names: another plugin, or a connection it does not have.
-//   - NOT_FOUND: the resource was never recorded, is out of reach, or the handle does not open. These are one answer.
-//   - INVALID_REQUEST: the request is not valid, or a cursor is not the one the host gave for this request.
+//   - FORBIDDEN: the plugin may not read what the request names, such as another plugin's connection.
+//   - NOT_FOUND: the resource was never recorded, is out of reach, has a different incarnation, or the handle does
+//     not open. These are one answer.
+//   - INVALID_REQUEST: the request is not valid (for example a plugin ID without a connection), or a cursor is
+//     not the one the host gave for this request.
 //   - RESOURCE_LIMIT: a bound of the read, or of the plugin's calls and watches, was reached.
 //   - RESET_REQUIRED: the connection changed while pages were read: start the read again.
-//   - UNAVAILABLE: the history is off, closed, being cleared or not recorded for the connection.
+//   - UNAVAILABLE: the plugin's connection is not connected, or the history is off, closed, being cleared or not
+//     recorded for the connection.
 //   - TIMEOUT and CANCELLED: the call ended.
 //   - INTERNAL: the host could not answer, or answered with something the SDK does not accept.
 //
@@ -142,19 +153,25 @@ const (
 	MaxUnobserved = 100
 	// MaxCatalogEntries is the most entries each list of a catalog holds.
 	MaxCatalogEntries = 1000
-	// MaxWatchTargets is the most connections one watch names.
+	// MaxWatches is the most watches one plugin process may hold at once.
+	MaxWatches = 16
+	// MaxWatchTargets is the most connections and types of a connection one watch names.
 	MaxWatchTargets = 32
 	// MaxText is the longest text a request names: a plugin, a connection, a type, a relationship, a name, a prefix,
 	// a fact or a label key, in bytes.
 	MaxText = 512
-	// MaxCursorBytes is the longest cursor a caller gives back.
-	MaxCursorBytes = 8192
-	// MaxHandleBytes is the longest handle a caller gives back.
-	MaxHandleBytes = 16384
-	// MaxLabelValueBytes is the longest value of a label a find names.
-	MaxLabelValueBytes = 4096
+	// MaxCursorBytes is the longest single-feed page cursor (2,176 bytes plus seal, in unpadded base64).
+	MaxCursorBytes = 2939
+	// MaxWatchCursorBytes is the longest cursor of Changes or Watch, which carries two feed positions.
+	MaxWatchCursorBytes = 5990
+	// MaxHandleBytes is the longest handle a caller gives back (8 KiB plus seal, in unpadded base64).
+	MaxHandleBytes = 10960
+	// MaxLabelValueBytes is the longest label value. A value contains no ASCII control characters.
+	MaxLabelValueBytes = MaxText
 	// MaxIdentifierBytes is the longest identifier a find names.
-	MaxIdentifierBytes = 1024
+	MaxIdentifierBytes = MaxText
+	// MaxKeyValueBytes is the longest value a find names for a key, such as an ARN.
+	MaxKeyValueBytes = 2048
 )
 
 // ErrorDomain is the domain of the error details that carry the code of a failed call across the binding.

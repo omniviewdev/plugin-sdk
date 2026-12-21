@@ -998,9 +998,7 @@ type Edge struct {
 	// sense is closed: forward, inverse or symmetric.
 	Sense string `protobuf:"bytes,5,opt,name=sense,proto3" json:"sense,omitempty"`
 	// origin is closed: stored or live.
-	Origin string `protobuf:"bytes,6,opt,name=origin,proto3" json:"origin,omitempty"`
-	// attributes is a JSON object, or empty when the edge was recorded with none.
-	Attributes    string                 `protobuf:"bytes,7,opt,name=attributes,proto3" json:"attributes,omitempty"`
+	Origin        string                 `protobuf:"bytes,6,opt,name=origin,proto3" json:"origin,omitempty"`
 	From          *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=from,proto3" json:"from,omitempty"`
 	To            *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=to,proto3" json:"to,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -1075,13 +1073,6 @@ func (x *Edge) GetSense() string {
 func (x *Edge) GetOrigin() string {
 	if x != nil {
 		return x.Origin
-	}
-	return ""
-}
-
-func (x *Edge) GetAttributes() string {
-	if x != nil {
-		return x.Attributes
 	}
 	return ""
 }
@@ -4511,19 +4502,17 @@ const file_proto_v1_hostgraph_host_graph_proto_rawDesc = "" +
 	"unresolved\x12\x1e\n" +
 	"\n" +
 	"attributes\x18\x05 \x01(\tR\n" +
-	"attributes\"\x8a\x02\n" +
+	"attributes\"\xfc\x01\n" +
 	"\x04Edge\x12\x16\n" +
 	"\x06source\x18\x01 \x01(\x03R\x06source\x12\x16\n" +
 	"\x06target\x18\x02 \x01(\x03R\x06target\x12\x12\n" +
 	"\x04type\x18\x03 \x01(\tR\x04type\x12\x14\n" +
 	"\x05label\x18\x04 \x01(\tR\x05label\x12\x14\n" +
 	"\x05sense\x18\x05 \x01(\tR\x05sense\x12\x16\n" +
-	"\x06origin\x18\x06 \x01(\tR\x06origin\x12\x1e\n" +
-	"\n" +
-	"attributes\x18\a \x01(\tR\n" +
-	"attributes\x12.\n" +
+	"\x06origin\x18\x06 \x01(\tR\x06origin\x12.\n" +
 	"\x04from\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\x04from\x12*\n" +
-	"\x02to\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\x02to\"\xb3\x01\n" +
+	"\x02to\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\x02toJ\x04\b\a\x10\bR\n" +
+	"attributes\"\xb3\x01\n" +
 	"\x11RelationshipCount\x12\"\n" +
 	"\frelationship\x18\x01 \x01(\tR\frelationship\x12\x14\n" +
 	"\x05sense\x18\x02 \x01(\tR\x05sense\x12\x1c\n" +

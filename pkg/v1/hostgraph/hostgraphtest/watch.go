@@ -19,123 +19,144 @@ func (h *Host) Watch(ctx context.Context, request hostgraph.WatchRequest) (hostg
 	if h.retired {
 		return nil, resourcev2.NewError("UNAVAILABLE", "The host graph service is retired.")
 	}
-	watch := &watchStream{host: h, request: request, wake: make(chan struct{}, 1)}
-	watch.ctx, watch.cancel = context.WithCancel(ctx)
+	if len(h.watches) >= hostgraph.MaxWatches {
+		return nil, resourcev2.NewError("RESOURCE_LIMIT", "The plugin has too many graph watches.")
+	}
+	selected, err := h.connectionsScope(request.Connections)
+	if err != nil {
+		return nil, err
+	}
+	watch := &watchStream{host: h, request: request, selected: selected, wake: make(chan struct{}, 1)}
 	if request.Root != nil {
-		root, err := h.target(request.Root.Target)
-		if err != nil {
-			watch.cancel()
-			return nil, err
+		root, resolveErr := h.resolve(request.Root.Target)
+		if resolveErr != nil {
+			return nil, resolveErr
+		}
+		if h.stale(root, h.now) {
+			return nil, notFound()
 		}
 		watch.root = &root
 	}
-	for _, named := range request.Connections {
-		if err := h.connection(named.PluginID, named.Connection); err != nil {
-			watch.cancel()
-			return nil, err
-		}
-	}
+	after := h.seq
 	if request.Cursor != "" {
-		after, err := strconv.Atoi(request.Cursor)
+		after, err = strconv.Atoi(request.Cursor)
 		if err != nil || after < 0 || after > h.seq {
-			watch.cancel()
 			return nil, invalidRequest("A cursor is the text a delta gave.")
 		}
+	}
+	watch.ctx, watch.cancel = context.WithCancel(ctx)
+	h.watches[watch] = struct{}{}
+	context.AfterFunc(watch.ctx, watch.release)
+	if after < h.seq {
 		watch.replay(h.log, after)
 	}
-	h.watches[watch] = struct{}{}
 	return watch, nil
 }
 
 type watchStream struct {
-	host    *Host
-	request hostgraph.WatchRequest
-	root    *Ref
-	ctx     context.Context //nolint:containedctx // The watch ends with the context it was taken with.
-	cancel  context.CancelFunc
-	mu      sync.Mutex
-	queue   []hostgraph.Delta
-	wake    chan struct{}
-	err     error
+	host     *Host
+	request  hostgraph.WatchRequest
+	selected changeScope
+	root     *object
+	ctx      context.Context //nolint:containedctx // The watch ends with the context it was taken with.
+	cancel   context.CancelFunc
+	mu       sync.Mutex
+	queue    []hostgraph.Delta
+	wake     chan struct{}
+	err      error
 }
 
-// follows says whether the watch follows a connection.
 func (w *watchStream) follows(connection string) bool {
 	if w.root != nil {
-		return w.root.Connection == connection
+		return w.root.ref.Connection == connection && w.host.recorded(w.root.ref)
 	}
-	return connectionScope(w.request.Connections)(Ref{Connection: connection})
+	if !w.host.recorded(Ref{Connection: connection}) {
+		return false
+	}
+	recorded := func(kind string) bool {
+		return w.host.recorded(Ref{Connection: connection, Type: kind})
+	}
+	for _, named := range w.request.Connections {
+		if named.Connection == connection && (len(named.Types) == 0 || slices.ContainsFunc(named.Types, recorded)) {
+			return true
+		}
+	}
+	return len(w.request.Connections) == 0
 }
 
-// feed turns the entries of a commit into the delta of the watch, when they touch what it follows. The host holds its
-// lock.
-func (w *watchStream) feed(entries []change, pre, post map[string]Ref) {
-	selects, depths := w.scope(entries[0].at, pre, post)
-	var delta hostgraph.Delta
-	for i := range entries {
-		logged := &entries[i]
-		if !slices.ContainsFunc(logged.refs, selects) {
-			continue
+// feed receives one nonempty commit, under the host lock. Replay uses the same admission and the same
+// neighbourhoods at the commit boundary, not the membership of the most recent commit.
+func (w *watchStream) feed(entries []change) {
+	first := &entries[0]
+	selected := w.selected
+	if w.root != nil {
+		if !w.host.recorded(w.root.ref) {
+			return
 		}
-		if logged.node != nil {
-			node := *logged.node
-			node.Depth = depths[logged.refs[0].key()]
-			delta.Nodes = append(delta.Nodes, node)
-		} else {
-			link := *logged.edge
-			link.Depth = min(depths[logged.refs[0].key()], depths[logged.refs[1].key()])
-			delta.Edges = append(delta.Edges, link)
+		if w.host.stale(*w.root, first.at) {
+			delete(w.host.watches, w)
+			w.end(notFound())
+			return
+		}
+		root := w.request.Root
+		previous := first.at.Add(-time.Microsecond)
+		selected = w.host.around(w.root.ref, previous, first.at, root.Up, root.Down, root.Relationships)
+	}
+	var changes hostgraph.Changes
+	for i := range entries {
+		if selected.admits(&entries[i], true) {
+			w.host.project(&changes, &entries[i], selected)
 		}
 	}
-	if len(delta.Nodes)+len(delta.Edges) == 0 {
+	if len(changes.Nodes)+len(changes.Edges)+len(changes.Runs) == 0 {
 		return
 	}
-	delta.Cursor, delta.Settled = strconv.Itoa(w.host.seq), entries[0].at
+	delta := hostgraph.Delta{
+		Cursor: strconv.Itoa(first.seq), Settled: first.at, Nodes: changes.Nodes, Edges: changes.Edges,
+	}
+	for i := range changes.Runs {
+		delta.Runs = append(delta.Runs, changes.Runs[i].RunChange)
+	}
+	if changes.RunTruncation != nil {
+		delta.Truncation = *changes.RunTruncation
+	}
 	w.push(delta)
 }
 
-// scope says which resources a commit touches for the watch: those of its connections, or those of the neighbourhood
-// of its root before or after the commit.
-func (w *watchStream) scope(at time.Time, _, _ map[string]Ref) (scope, map[string]int) {
-	if w.root == nil {
-		return connectionScope(w.request.Connections), nil
-	}
-	depths := map[string]int{}
-	for _, instant := range []time.Time{at.Add(-Tick), at} {
-		walked := w.host.walk(
-			*w.root,
-			instant,
-			w.request.Root.Up,
-			w.request.Root.Down,
-			w.request.Root.Relationships,
-			hostgraph.MaxNeighbourhoodNodes,
-		)
-		for key, depth := range walked.depth {
-			if held, seen := depths[key]; !seen || abs(depth) < abs(held) {
-				depths[key] = depth
-			}
-		}
-	}
-	return func(ref Ref) bool { _, within := depths[ref.key()]; return within }, depths
-}
-
-// replay queues what the commits after a cursor changed, as one delta.
 func (w *watchStream) replay(log []change, after int) {
-	var missed []change
-	for _, logged := range log {
-		if logged.seq > after {
-			missed = append(missed, logged)
-		}
+	for len(log) > 0 && log[0].seq <= after {
+		log = log[1:]
 	}
-	if len(missed) != 0 {
-		w.feed(missed, nil, nil)
+	for len(log) > 0 {
+		end := 1
+		for end < len(log) && log[end].seq == log[0].seq {
+			end++
+		}
+		w.feed(log[:end])
+		if _, active := w.host.watches[w]; !active {
+			return
+		}
+		log = log[end:]
 	}
 }
 
+// A slow reader must not stall a commit. A reset replaces the entire lost prefix, including the current delta.
 func (w *watchStream) push(delta hostgraph.Delta) {
+	const backlog = 16
 	w.mu.Lock()
+	if len(w.queue) >= backlog {
+		w.queue = nil
+		delta = hostgraph.Delta{
+			Cursor: delta.Cursor, Settled: delta.Settled,
+			Reset: &hostgraph.Reset{Cause: hostgraph.ResetExpired, Connections: w.host.watched(w)},
+		}
+	}
 	w.queue = append(w.queue, delta)
 	w.mu.Unlock()
+	w.signal()
+}
+
+func (w *watchStream) signal() {
 	select {
 	case w.wake <- struct{}{}:
 	default:
@@ -149,18 +170,19 @@ func (w *watchStream) end(err error) {
 		w.err = err
 	}
 	w.mu.Unlock()
-	select {
-	case w.wake <- struct{}{}:
-	default:
-	}
+	w.signal()
 }
 
 // Recv implements [hostgraph.Stream].
 func (w *watchStream) Recv() (hostgraph.Delta, error) {
 	for {
+		if err := w.ctx.Err(); err != nil {
+			return hostgraph.Delta{}, err
+		}
 		w.mu.Lock()
 		if len(w.queue) != 0 {
 			delta := w.queue[0]
+			w.queue[0] = hostgraph.Delta{}
 			w.queue = w.queue[1:]
 			w.mu.Unlock()
 			return delta, nil
@@ -168,6 +190,7 @@ func (w *watchStream) Recv() (hostgraph.Delta, error) {
 		err := w.err
 		w.mu.Unlock()
 		if err != nil {
+			w.cancel()
 			return hostgraph.Delta{}, err
 		}
 		select {
@@ -178,11 +201,15 @@ func (w *watchStream) Recv() (hostgraph.Delta, error) {
 	}
 }
 
-// Close implements [hostgraph.Stream].
-func (w *watchStream) Close() error {
-	w.cancel()
+func (w *watchStream) release() {
 	w.host.mu.Lock()
 	delete(w.host.watches, w)
 	w.host.mu.Unlock()
+}
+
+// Close implements [hostgraph.Stream].
+func (w *watchStream) Close() error {
+	w.cancel()
+	w.release()
 	return nil
 }

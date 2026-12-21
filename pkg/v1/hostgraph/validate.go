@@ -1,6 +1,7 @@
 package hostgraph
 
 import (
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -47,7 +48,17 @@ func texts(list []string, limit int, what string) error {
 
 func itoa(n int) string { return strconv.Itoa(n) }
 
-func cursorValid(cursor string) bool { return validTextOf(cursor, MaxCursorBytes) }
+func validLabelValue(value string) bool {
+	if len(value) > MaxLabelValueBytes || !utf8.ValidString(value) {
+		return false
+	}
+	for i := range len(value) {
+		if value[i] < ' ' || value[i] == '\x7f' {
+			return false
+		}
+	}
+	return true
+}
 
 func depths(up, down int) error {
 	if up < 0 || down < 0 || up > MaxNeighbourhoodDepth || down > MaxNeighbourhoodDepth {
@@ -56,20 +67,31 @@ func depths(up, down int) error {
 	return nil
 }
 
-// window checks the two ends of a window: neither is required here, and an end that is set is not before the other.
-func window(from, to time.Time) error {
-	if !from.IsZero() && !to.IsZero() && to.Before(from) {
-		return invalid("A window ends after it begins.")
+// A zero Go time is absent. A present instant must fit a protobuf timestamp and survive conversion
+// to a positive number of history microseconds.
+func validateInstant(at time.Time) error {
+	if !at.IsZero() && !representable(at) {
+		return requestError(wireError("an instant cannot be represented"))
 	}
 	return nil
 }
 
+func window(from, to time.Time) error {
+	if err := validateInstant(from); err != nil {
+		return err
+	}
+	if err := validateInstant(to); err != nil {
+		return err
+	}
+	return requestError(checkWindow(from, to))
+}
+
 // page checks the size and the cursor of a page.
-func page(limit, most int, cursor string) error {
+func page(limit, most int, cursor string, cursorBytes int) error {
 	if limit < 0 || limit > most {
 		return invalid("A page holds from zero to " + itoa(most) + " entries.")
 	}
-	if !cursorValid(cursor) {
+	if !validTextOf(cursor, cursorBytes) {
 		return invalid("A cursor is the text a page gave.")
 	}
 	return nil
@@ -95,6 +117,9 @@ func (t Target) validate(rule resourceRule, connection bool) error {
 	}
 	if !validText(t.PluginID) || !validText(t.Connection) {
 		return invalid("A plugin and a connection are valid text of at most " + itoa(MaxText) + " bytes.")
+	}
+	if t.PluginID != "" && t.Connection == "" {
+		return invalid("Name a plugin and a connection together, or neither.")
 	}
 	if connection && t.Connection == "" {
 		return invalid("A connection is required.")
@@ -125,10 +150,7 @@ func (t Target) validate(rule resourceRule, connection bool) error {
 func (t Target) named() bool { return t.Reference != nil || t.Handle != "" }
 
 func (r InfoRequest) validate() error {
-	if !validText(r.PluginID) || !validText(r.Connection) {
-		return invalid("A plugin and a connection are valid text of at most " + itoa(MaxText) + " bytes.")
-	}
-	return nil
+	return (Target{PluginID: r.PluginID, Connection: r.Connection}).validate(resourceForbidden, false)
 }
 
 func (r NeighbourhoodRequest) validate() error {
@@ -150,7 +172,7 @@ func (r NeighbourhoodRequest) validate() error {
 	if r.MaxNodes < 0 || r.MaxNodes > MaxNeighbourhoodNodes {
 		return invalid("A neighbourhood holds at most " + itoa(MaxNeighbourhoodNodes) + " nodes.")
 	}
-	return nil
+	return validateInstant(r.At)
 }
 
 func (r HistoryRequest) validate() error {
@@ -166,7 +188,7 @@ func (r HistoryRequest) validate() error {
 	if r.Count && (len(r.Attributes) != 0 || r.Limit != 0 || r.Cursor != "") {
 		return invalid("A count of versions has no facts, no page and no cursor.")
 	}
-	return page(r.Limit, MaxHistoryVersions, r.Cursor)
+	return page(r.Limit, MaxHistoryVersions, r.Cursor, MaxCursorBytes)
 }
 
 // connectionTargets checks the connections a read of populations names: each type counts as a connection.
@@ -192,17 +214,39 @@ func connectionTargets(connections []WatchConnection) error {
 }
 
 func validQueryScope(scope resourcev2.QueryScope) error {
-	if _, err := resourcev2.ToProtoQueryScope(scope); err != nil {
+	if err := resourcev2.ValidateScope(scope); err != nil {
 		return invalid("The scope of a connection is not valid.")
+	}
+	for _, constraint := range scope {
+		if !validText(constraint.Dimension) {
+			return invalid("A watch scope is made of valid text.")
+		}
+		if constraint.Values != nil {
+			for _, value := range *constraint.Values {
+				if !validText(value) {
+					return invalid("A watch scope is made of valid text.")
+				}
+			}
+		}
 	}
 	return nil
 }
 
 func validScopeEntries(scope []resourcev2.ScopeEntry) error {
+	if len(scope) == 0 {
+		return nil
+	}
+	size := len(scope) - 1 // '&' separators in the canonical scope key
+	seen := make(map[string]bool, len(scope))
 	for _, entry := range scope {
-		if entry.Dimension == "" || !validText(entry.Dimension) || !validText(entry.Value) {
-			return invalid("A scope is made of dimensions and values of valid text.")
+		if entry.Dimension == "" || seen[entry.Dimension] || !validText(entry.Dimension) || !validText(entry.Value) {
+			return invalid("A scope names each dimension once, with a dimension that is not empty.")
 		}
+		seen[entry.Dimension] = true
+		size += len(url.QueryEscape(entry.Dimension)) + len("=") + len(url.QueryEscape(entry.Value))
+	}
+	if size > MaxText {
+		return invalid("A scope is valid text of at most " + itoa(MaxText) + " bytes.")
 	}
 	return nil
 }
@@ -230,7 +274,7 @@ func (r ChangesRequest) validate() error {
 	if err := window(r.From, r.To); err != nil {
 		return err
 	}
-	return page(r.Limit, MaxChangeEntries, r.Cursor)
+	return page(r.Limit, MaxChangeEntries, r.Cursor, MaxWatchCursorBytes)
 }
 
 func (r DiffRequest) validate() error {
@@ -246,15 +290,14 @@ func (r DiffRequest) validate() error {
 	if r.From.IsZero() {
 		return invalid("A diff names the earlier instant.")
 	}
-	if !r.To.IsZero() && !r.To.After(r.From) {
-		return invalid("A diff ends after it begins.")
-	}
-	return nil
+	return window(r.From, r.To)
 }
 
 func (r FindKey) validate() error {
-	if r.Kind == "" || !validText(r.Kind) || r.Value == "" || !validTextOf(r.Value, MaxIdentifierBytes) ||
-		!validText(r.Relationship) {
+	if r.Kind == "" || !validText(r.Kind) || strings.HasPrefix(r.Kind, "@") ||
+		r.Value == "" || !validTextOf(r.Value, MaxKeyValueBytes) ||
+		!validText(r.Relationship) || strings.Contains(r.Relationship, "/") ||
+		(r.Relationship != "" && len(r.Kind)+len(r.Relationship)+len("@/") > MaxText) {
 		return invalid("A key is a kind and a value, and the relationship of a reference when it refers to the value.")
 	}
 	return nil
@@ -270,13 +313,16 @@ func (r FindRequest) validate() error {
 	if err := validScopeEntries(r.Scope); err != nil {
 		return err
 	}
-	if r.Type == "" && len(r.Scope) != 0 {
+	if err := validateInstant(r.At); err != nil {
+		return err
+	}
+	if r.Count == nil && r.Type == "" && len(r.Scope) != 0 {
 		return invalid("A scope is the scope of a type: name the type.")
 	}
 	if err := texts(r.Attributes, MaxAttributeNames, "facts"); err != nil {
 		return err
 	}
-	if err := page(r.Limit, MaxFindResults, r.Cursor); err != nil {
+	if err := page(r.Limit, MaxFindResults, r.Cursor, MaxCursorBytes); err != nil {
 		return err
 	}
 	if err := r.filters(); err != nil {
@@ -290,7 +336,7 @@ func (r FindRequest) filters() error {
 		return invalid("A find names at most " + itoa(MaxFindLabels) + " labels.")
 	}
 	for key, value := range r.Labels {
-		if key == "" || !validText(key) || !validTextOf(value, MaxLabelValueBytes) {
+		if key == "" || !validText(key) || !validLabelValue(value) {
 			return invalid("A label is a key and a value of valid text.")
 		}
 	}
@@ -317,8 +363,8 @@ func (r FindRequest) exclusions() error {
 	if r.Count == nil {
 		return nil
 	}
-	if r.Prefix != "" || r.Name != "" || len(r.Labels) != 0 || r.Key != nil || r.Cursor != "" || r.IncludeRemoved ||
-		len(r.Attributes) != 0 {
+	if r.Type != "" || r.Limit != 0 || r.Prefix != "" || r.Name != "" || len(r.Labels) != 0 || r.Key != nil ||
+		r.Cursor != "" || r.IncludeRemoved || len(r.Attributes) != 0 {
 		return invalid("A count names the scope and the instant, and nothing else.")
 	}
 	if len(r.Count.Types) == 0 {
@@ -336,6 +382,9 @@ func (r PathRequest) validate() error {
 	}
 	if r.Hops < 0 || r.Hops > MaxPathHops {
 		return invalid("A path crosses from zero to " + itoa(MaxPathHops) + " relationships.")
+	}
+	if err := validateInstant(r.At); err != nil {
+		return err
 	}
 	return texts(r.Relationships, MaxRelationshipFilters, "relationships")
 }
@@ -362,7 +411,7 @@ func (r ExplainRequest) validate() error {
 	if r.Hops < 0 || r.Hops > MaxPathHops {
 		return invalid("An explanation crosses from zero to " + itoa(MaxPathHops) + " relationships.")
 	}
-	return nil
+	return validateInstant(r.At)
 }
 
 func validUnits(units []Unit) error {
@@ -421,11 +470,11 @@ func (r ActionRunsRequest) validate() error {
 	if err := window(r.From, r.To); err != nil {
 		return err
 	}
-	return page(r.Limit, MaxActionRuns, r.Cursor)
+	return page(r.Limit, MaxActionRuns, r.Cursor, MaxCursorBytes)
 }
 
 func (r WatchRequest) validate() error {
-	if !cursorValid(r.Cursor) {
+	if !validTextOf(r.Cursor, MaxWatchCursorBytes) {
 		return invalid("A cursor is the text a delta gave.")
 	}
 	if r.Root == nil {

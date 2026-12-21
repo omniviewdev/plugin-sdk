@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/hostgraph"
@@ -42,7 +43,7 @@ func samples() map[reflect.Type]any {
 		reflect.TypeFor[Sense]():             SenseInverse,
 		reflect.TypeFor[Origin]():            OriginLive,
 		reflect.TypeFor[CountDirection]():    CountUp,
-		reflect.TypeFor[CountReason]():       CountNotCounted,
+		reflect.TypeFor[CountReason]():       CountReason(""), // A count with a total carries no reason.
 		reflect.TypeFor[ChangeKind]():        ChangeModified,
 		reflect.TypeFor[EndReason]():         EndRecreated,
 		reflect.TypeFor[ExplainReason]():     ExplainNotRecorded,
@@ -91,6 +92,10 @@ func fill(value reflect.Value) {
 		for i := range value.NumField() {
 			if value.Type().Field(i).IsExported() {
 				fill(value.Field(i))
+				if value.Type().Field(i).Name == "To" && value.Field(i).Type() == reflect.TypeFor[time.Time]() {
+					// A window's bounds may not collapse at history precision.
+					value.Field(i).Set(reflect.ValueOf(time.Date(2026, time.March, 4, 5, 6, 8, 0, time.UTC)))
+				}
 			}
 		}
 	default:
@@ -101,6 +106,10 @@ func fill(value reflect.Value) {
 func filled[T any]() T {
 	var value T
 	fill(reflect.ValueOf(&value).Elem())
+	if delta, ok := any(&value).(*Delta); ok {
+		// A reset and changes are mutually exclusive. Exercise the reset separately.
+		delta.Reset = nil
+	}
 	return value
 }
 
@@ -158,6 +167,10 @@ func TestEveryRequestAndEveryAnswerRoundTripsWithEveryMemberSet(t *testing.T) {
 	roundTrip(t, "CatalogResult", infallible(CatalogResult.proto), catalogResultFrom)
 	roundTrip(t, "ActionRunsResult", infallible(ActionRunsResult.proto), actionRunsResultFrom)
 	roundTrip(t, "Delta", infallible(Delta.proto), deltaFrom)
+	reset := Delta{Reset: &Reset{Cause: ResetExpired, Connections: []WatchedConnection{{Plugin: "p", Connection: "c"}}}}
+	decoded, err := deltaFrom(reset.proto())
+	require.NoError(t, err)
+	require.Equal(t, reset, decoded)
 }
 
 func infallibleFrom[W, G any](decode func(W) G) func(W) (G, error) {
@@ -170,6 +183,18 @@ func TestAnAnswerThatBreaksTheContractIsNotAccepted(t *testing.T) {
 		"an edge off the end": func(m *pb.NeighbourhoodResponse) { m.Edges[0].Target = int64(len(m.GetNodes())) },
 		"a negative edge":     func(m *pb.NeighbourhoodResponse) { m.Edges[0].Source = -1 },
 		"a negative count":    func(m *pb.NeighbourhoodResponse) { m.Counts.Total.N = -1 },
+		"missing page":        func(m *pb.NeighbourhoodResponse) { m.Page = nil },
+		"missing coverage":    func(m *pb.NeighbourhoodResponse) { m.Page.Coverage = nil },
+		"missing truncation":  func(m *pb.NeighbourhoodResponse) { m.Page.Truncation = nil },
+		"missing total":       func(m *pb.NeighbourhoodResponse) { m.Counts.Total = nil },
+		"total and reason":    func(m *pb.NeighbourhoodResponse) { m.Counts.Reason = string(CountNotCounted) },
+		"missing relationship count": func(m *pb.NeighbourhoodResponse) {
+			m.Counts.ByRelationship[0].Count = nil
+		},
+		"missing attribute count": func(m *pb.NeighbourhoodResponse) { m.Counts.ByAttribute[0].Count = nil },
+		"groups without total": func(m *pb.NeighbourhoodResponse) {
+			m.Counts.Total, m.Counts.Reason = nil, string(CountNotCounted)
+		},
 		"facts that are no JSON": func(m *pb.NeighbourhoodResponse) {
 			m.Nodes[0].Attributes = "{not json"
 		},
@@ -184,6 +209,96 @@ func TestAnAnswerThatBreaksTheContractIsNotAccepted(t *testing.T) {
 			require.Equal(t, "INTERNAL", resourcev2.ErrorCode(answerError(err)))
 		})
 	}
+}
+
+func TestMissingMarksAndContradictoryCountsAreNotExactZero(t *testing.T) {
+	for _, row := range []*pb.CountRow{{}, {Count: &pb.Count{}, Reason: string(CountNotCounted)}} {
+		_, err := countRowFrom(row)
+		require.ErrorIs(t, err, errWire)
+	}
+	row, err := countRowFrom(&pb.CountRow{Reason: string(CountNotCounted)})
+	require.NoError(t, err)
+	require.Nil(t, row.Count)
+	require.Equal(t, CountNotCounted, row.Reason)
+	zero, err := countRowFrom(&pb.CountRow{Count: &pb.Count{}})
+	require.NoError(t, err)
+	require.Equal(t, &Count{}, zero.Count)
+	for _, delta := range []*pb.WatchDelta{
+		{Coverage: &pb.Coverage{}}, {Truncation: &pb.Truncation{}},
+		{Coverage: &pb.Coverage{}, Truncation: &pb.Truncation{}, Resync: &pb.Resync{Cause: "expired"},
+			Nodes: []*pb.NodeChange{{Kind: "added"}}},
+	} {
+		_, decodeErr := deltaFrom(delta)
+		require.ErrorIs(t, decodeErr, errWire)
+	}
+}
+
+func TestInstantsMustSurviveConversionToHistoryMicroseconds(t *testing.T) {
+	for _, at := range []time.Time{time.Unix(-1, 0), time.Unix(0, 0), time.Unix(0, 999), {}} {
+		_, err := findRequestFrom(&pb.FindRequest{At: timestamppb.New(at)})
+		require.ErrorIs(t, err, errWire)
+		require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(requestError(err)))
+	}
+	from := time.Unix(1, 150)
+	to := from.Add(time.Nanosecond)
+	_, decodeErr := changesRequestFrom(&pb.ChangesRequest{From: timestamppb.New(from), To: timestamppb.New(to)})
+	require.ErrorIs(t, decodeErr, errWire)
+	var classification *resourcev2.ResourceOperationError
+	require.ErrorAs(t, requestError(decodeErr), &classification)
+	require.Equal(t, "The request is not valid.", classification.Message)
+	for _, r := range []requestOf{
+		ChangesRequest{From: from, To: from},
+		ChangesRequest{From: from, To: to},
+		DiffRequest{Target: Target{Handle: "h"}, From: from, To: to},
+		HistoryRequest{Target: Target{Handle: "h"}, From: time.Unix(0, 0)},
+		FindRequest{Target: Target{Connection: "prod"}, Type: "widgets", At: time.Unix(0, 1)},
+		NeighbourhoodRequest{Target: Target{Handle: "h"}, At: time.Unix(-1, 0)},
+	} {
+		require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(r.validate()), "%T", r)
+	}
+	require.NoError(t, (ChangesRequest{From: from, To: from.Add(time.Microsecond)}).validate())
+}
+
+func TestCursorsUseTheFeedBoundOfTheRead(t *testing.T) {
+	single := strings.Repeat("c", 2939)
+	double := strings.Repeat("c", 5990)
+	history := HistoryRequest{Target: Target{Handle: Handle(strings.Repeat("h", 10960))}, Cursor: single}
+	require.NoError(t, history.validate())
+	history.Cursor += "x"
+	require.Error(t, history.validate())
+	history.Cursor = ""
+	history.Target.Handle += "x"
+	require.Error(t, history.validate())
+	require.NoError(t, (WatchRequest{Cursor: double}).validate())
+	require.NoError(t, (ChangesRequest{Cursor: double}).validate())
+	require.Error(t, (WatchRequest{Cursor: double + "x"}).validate())
+	require.Error(t, (ChangesRequest{Cursor: double + "x"}).validate())
+}
+
+func TestFindBoundsMatchTheHistory(t *testing.T) {
+	target := Target{Connection: "prod"}
+	text := strings.Repeat("a", 512)
+	for _, value := range []string{"", text, "é"} {
+		require.NoError(t, (FindRequest{Target: target, Labels: map[string]string{"app": value}}).validate())
+	}
+	for _, value := range []string{"a\nb", "\x7f", "\x1f", text + "x"} {
+		err := (FindRequest{Target: target, Labels: map[string]string{"app": value}}).validate()
+		require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
+	}
+	require.NoError(t, (FindRequest{Target: target, Identifier: text}).validate())
+	require.Error(t, (FindRequest{Target: target, Identifier: text + "a"}).validate())
+	key := &FindKey{Kind: "aws.arn", Value: strings.Repeat("a", 2048)}
+	require.NoError(t, (FindRequest{Target: target, Key: key}).validate())
+	key.Value += "a"
+	require.Error(t, (FindRequest{Target: target, Key: key}).validate())
+	count := FindRequest{
+		Target: target, Count: &FindCount{Types: []string{"widgets"}}, Scope: sampleReference().Address.Scope,
+	}
+	require.NoError(t, count.validate())
+	count.Type = "widgets"
+	require.Error(t, count.validate())
+	count.Type, count.Limit = "", 1
+	require.Error(t, count.validate())
 }
 
 func TestARequestOutsideItsBoundsIsRefusedBeforeItIsSent(t *testing.T) {

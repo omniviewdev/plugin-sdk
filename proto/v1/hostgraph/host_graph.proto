@@ -165,8 +165,9 @@ message Edge {
   string sense = 5;
   // origin is closed: stored or live.
   string origin = 6;
-  // attributes is a JSON object, or empty when the edge was recorded with none.
-  string attributes = 7;
+  // Edge facts are not part of the plugin surface.
+  reserved 7;
+  reserved "attributes";
   google.protobuf.Timestamp from = 8;
   google.protobuf.Timestamp to = 9;
 }

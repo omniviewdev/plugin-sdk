@@ -2,9 +2,11 @@ package lifecycle
 
 import (
 	"context"
+	"io"
 	"net"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
@@ -139,9 +141,23 @@ func TestServeHostGraphBindsTheProcessAndStopsWithIt(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, info.Available)
 
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	stream, err := binding.Watch(ctx, hostgraph.WatchRequest{})
+	require.NoError(t, err)
+	defer stream.Close()
+	receiving := make(chan struct{})
+	ended := make(chan error, 1)
+	go func() {
+		close(receiving)
+		_, recvErr := stream.Recv()
+		ended <- recvErr
+	}()
+	<-receiving
 	stop()
 	stop()
-	_, err = binding.Info(context.Background(), hostgraph.InfoRequest{Connection: hostgraphtest.Connection})
+	require.ErrorIs(t, <-ended, io.EOF)
+	_, err = binding.Info(ctx, hostgraph.InfoRequest{Connection: hostgraphtest.Connection})
 	require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err), "the host's service outlived its process")
 }
 

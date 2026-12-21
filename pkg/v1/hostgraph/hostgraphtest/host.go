@@ -9,9 +9,9 @@
 //
 // The double follows the contract of [hostgraph], not the host's performance or its every bound. It answers the reads
 // from its own graph at the instants of its own clock, and a test moves the clock: nothing waits and nothing polls.
-// What it does not hold, it says: a read of a key, a find by identifier and a count by a fact answer UNSUPPORTED.
-// Edges read in the forward sense. Every resource is recorded and every population is observed since the first
-// commit that holds it.
+// A read of a key or a find by identifier answers UNSUPPORTED. Edges read in the forward sense. By default all
+// populations are recorded, and first-hop and population counts answer notCounted. See [Host.SetRecorded] and
+// [WithCertifiedCounts] to change those defaults.
 //
 // [Host.Commit] applies the staged changes at one instant and feeds the watches: a watch reads a [hostgraph.Delta]
 // after each commit that touched what it follows. [Host.Reset] feeds a watch a reset, and [Host.Retire] ends every
@@ -20,11 +20,15 @@ package hostgraphtest
 
 import (
 	"context"
-	"encoding/base64"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"maps"
 	"net"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -70,8 +74,6 @@ type Link struct {
 	// Relationship is the type of the edge, such as "owns".
 	Relationship string
 	Label        string
-	// Attributes are the facts of the edge: each value is written as JSON.
-	Attributes map[string]any
 }
 
 // Run is an action run a test records, which touched the resources it names.
@@ -79,6 +81,8 @@ type Run struct {
 	ID       string
 	ActionID string
 	Outcome  string
+	// Origin.OfRun, when present, is the private ID of an earlier run, just like ID.
+	Origin *hostgraph.ActionOrigin
 	// Target is the resource the run was meant for.
 	Target Ref
 	// Affected are the resources the run changed besides the target.
@@ -103,19 +107,32 @@ type record struct {
 type edge struct {
 	from, to   Ref
 	rel, label string
-	attributes json.RawMessage
 	start, end time.Time
 }
 
-// change is one entry of the log that a commit appends and that the changes and the watches read.
+// object is an address pinned to the incarnation recorded at a given instant.
+type object struct {
+	ref         Ref
+	incarnation string
+}
+
+type recordedRun struct {
+	action    hostgraph.ActionRun
+	refs      []object
+	hasTarget bool // Only a recorded target occupies the first position. Other links are affected resources.
+}
+
+// Keep the log free of handles: each page and each watch gets fresh ones after admission.
 type change struct {
 	seq  int
 	at   time.Time
-	node *hostgraph.NodeChange
-	edge *hostgraph.EdgeChange
-	// refs are the resources the entry is about, which the scope of a read selects by.
-	refs []Ref
+	kind hostgraph.ChangeKind
+	node Ref
+	edge *edge
+	run  *recordedRun
 }
+
+type population struct{ connection, kind string }
 
 type op func(h *Host, at time.Time)
 
@@ -126,14 +143,16 @@ type Host struct {
 	plugin      string
 	now         time.Time
 	seq         int
-	handles     int
+	handles     map[hostgraph.Handle]object
+	runKey      [sha256.Size]byte
+	certified   bool
+	unrecorded  map[population]bool
 	connections map[string]struct{}
 	records     map[string]*record
 	edges       []*edge
 	staged      []op
 	log         []change
-	runs        []hostgraph.ActionRun
-	runRefs     map[string][]Ref
+	runs        []*recordedRun
 	watches     map[*watchStream]struct{}
 	retired     bool
 
@@ -144,12 +163,23 @@ type Host struct {
 
 var _ hostgraph.Service = (*Host)(nil)
 
+// Option configures a new test host.
+type Option func(*Host)
+
+// WithCertifiedCounts models a host that can prove access to every member of the populations it counts.
+func WithCertifiedCounts() Option { return func(h *Host) { h.certified = true } }
+
 // New returns a host graph for the plugin with the id plugin, serving over a connection that lives as long as the test.
-func New(t testing.TB, plugin string) *Host {
+func New(t testing.TB, plugin string, options ...Option) *Host {
 	t.Helper()
 	host := &Host{
 		plugin: plugin, now: Epoch(), connections: make(map[string]struct{}), records: make(map[string]*record),
-		runRefs: make(map[string][]Ref), watches: make(map[*watchStream]struct{}),
+		handles: make(map[hostgraph.Handle]object), watches: make(map[*watchStream]struct{}),
+		unrecorded: make(map[population]bool),
+	}
+	_, _ = rand.Read(host.runKey[:])
+	for _, option := range options {
+		option(host)
 	}
 	listener := bufconn.Listen(bufferBytes)
 	host.server = grpc.NewServer()
@@ -205,13 +235,34 @@ func (h *Host) Reference(ref Ref) resourcev2.ResourceReference {
 	}
 }
 
-func (r Ref) key() string {
-	scope := make([]string, len(r.Scope))
-	for i, entry := range r.Scope {
-		scope[i] = entry.Dimension + "=" + entry.Value
+func scopeKey(scope []resourcev2.ScopeEntry) string {
+	if len(scope) == 0 {
+		return ""
 	}
-	slices.Sort(scope)
-	return strings.Join([]string{r.Connection, r.Type, strings.Join(scope, "&"), r.Name}, "\x00")
+	values := make(url.Values, len(scope))
+	for _, entry := range scope {
+		values.Add(entry.Dimension, entry.Value)
+	}
+	return values.Encode()
+}
+
+func (r Ref) key() string {
+	return strings.Join([]string{r.Connection, r.Type, scopeKey(r.Scope), r.Name}, "\x00")
+}
+
+// SetRecorded controls recording of a type on a connection. An empty type controls the entire connection.
+// The connection is still connected: watches can be accepted without ever hearing from it.
+func (h *Host) SetRecorded(connection, typeName string, recorded bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.known(connection)
+	h.unrecorded[population{connection, typeName}] = !recorded
+}
+
+func (h *Host) recorded(ref Ref) bool {
+	_, connected := h.connections[ref.Connection]
+	return connected && !h.unrecorded[population{ref.Connection, ""}] &&
+		!h.unrecorded[population{ref.Connection, ref.Type}]
 }
 
 func rawFacts(facts map[string]any) map[string]json.RawMessage {
@@ -246,33 +297,19 @@ func (h *Host) Remove(ref Ref) {
 
 // Link stages a relationship between two resources.
 func (h *Host) Link(link Link) {
-	attributes := json.RawMessage(nil)
-	if len(link.Attributes) != 0 {
-		data, err := json.Marshal(link.Attributes)
-		if err != nil {
-			panic("hostgraphtest: an attribute is not JSON: " + err.Error())
-		}
-		attributes = data
-	}
 	h.stage(func(h *Host, at time.Time) {
+		if !h.recorded(link.From) || !h.recorded(link.To) {
+			return
+		}
 		for _, held := range h.edges {
 			if held.end.IsZero() && held.from.key() == link.From.key() && held.to.key() == link.To.key() &&
-				held.rel == link.Relationship && string(held.attributes) == string(attributes) {
+				held.rel == link.Relationship && held.label == link.Label {
 				return
 			}
 		}
-		h.edges = append(
-			h.edges,
-			&edge{
-				from:       link.From,
-				to:         link.To,
-				rel:        link.Relationship,
-				label:      link.Label,
-				attributes: attributes,
-				start:      at,
-			},
-		)
-		h.record(at, nil, h.edgeChange(h.edges[len(h.edges)-1], hostgraph.ChangeAdded, at), link.From, link.To)
+		added := &edge{from: link.From, to: link.To, rel: link.Relationship, label: link.Label, start: at}
+		h.edges = append(h.edges, added)
+		h.record(change{at: at, edge: added, kind: hostgraph.ChangeAdded})
 	})
 }
 
@@ -296,15 +333,39 @@ func (h *Host) RecordRun(run Run) {
 	if finished.IsZero() {
 		finished = h.now
 	}
-	h.runs = append(h.runs, hostgraph.ActionRun{
-		RunID:     run.ID,
-		ActionID:  run.ActionID,
-		ActorKind: "person",
-		Started:   finished,
-		Finished:  finished,
-		Outcome:   run.Outcome,
-	})
-	h.runRefs[run.ID] = append([]Ref{run.Target}, run.Affected...)
+	held := &recordedRun{action: hostgraph.ActionRun{
+		RunID: h.runName(run.ID), ActionID: run.ActionID, ActorKind: "person",
+		Started: finished, Finished: finished, Outcome: run.Outcome,
+	}}
+	if run.Origin != nil {
+		origin := *run.Origin
+		if origin.OfRun != "" {
+			origin.OfRun = h.runName(origin.OfRun)
+		}
+		held.action.Origin = &origin
+	}
+	held.hasTarget = h.recorded(run.Target)
+	if held.hasTarget {
+		held.refs = append(held.refs, h.objectAt(run.Target, finished))
+	}
+	for _, ref := range run.Affected {
+		if h.recorded(ref) {
+			held.refs = append(held.refs, h.objectAt(ref, finished))
+		}
+	}
+	if len(held.refs) == 0 {
+		return
+	}
+	h.runs = append(h.runs, held)
+	h.record(change{at: finished, run: held})
+	h.publish(len(h.log) - 1)
+}
+
+func (h *Host) runName(id string) string {
+	const rowBytes = 16
+	mac := hmac.New(sha256.New, h.runKey[:])
+	_, _ = io.WriteString(mac, id)
+	return hex.EncodeToString(mac.Sum(nil)[:rowBytes])
 }
 
 func (h *Host) stage(apply op) {
@@ -319,6 +380,9 @@ func (h *Host) known(connection string) {
 
 func (h *Host) put(ref Ref, next version, at time.Time) {
 	h.known(ref.Connection)
+	if !h.recorded(ref) {
+		return
+	}
 	held := h.records[ref.key()]
 	if held == nil {
 		held = &record{ref: ref}
@@ -336,11 +400,11 @@ func (h *Host) put(ref Ref, next version, at time.Time) {
 			last.end, kind = hostgraph.EndRecreated, hostgraph.ChangeAdded
 		}
 		held.versions = append(held.versions, next)
-		h.record(at, h.nodeChange(ref, kind, at), nil, ref)
+		h.record(change{at: at, node: ref, kind: kind})
 		return
 	}
 	held.versions = append(held.versions, next)
-	h.record(at, h.nodeChange(ref, hostgraph.ChangeAdded, at), nil, ref)
+	h.record(change{at: at, node: ref, kind: hostgraph.ChangeAdded})
 }
 
 func (h *Host) remove(ref Ref, reason hostgraph.EndReason, at time.Time) {
@@ -353,7 +417,7 @@ func (h *Host) remove(ref Ref, reason hostgraph.EndReason, at time.Time) {
 		return
 	}
 	last.to, last.end = at, reason
-	h.record(at, h.nodeChange(ref, hostgraph.ChangeRemoved, at), nil, ref)
+	h.record(change{at: at, node: ref, kind: hostgraph.ChangeRemoved})
 	for _, held := range h.edges {
 		if held.end.IsZero() && (held.from.key() == ref.key() || held.to.key() == ref.key()) {
 			h.endEdge(held, at)
@@ -363,38 +427,55 @@ func (h *Host) remove(ref Ref, reason hostgraph.EndReason, at time.Time) {
 
 func (h *Host) endEdge(held *edge, at time.Time) {
 	held.end = at
-	h.record(at, nil, h.edgeChange(held, hostgraph.ChangeRemoved, at), held.from, held.to)
+	h.record(change{at: at, edge: held, kind: hostgraph.ChangeRemoved})
 }
 
-// liveVersion is the version of a record that is current at an instant, or nil.
-func (h *Host) liveVersion(held *record, at time.Time) *version {
+// newest includes the last recorded version of a removed resource, as the host's incarnation check does.
+func newest(held *record, at time.Time) *version {
+	if held == nil {
+		return nil
+	}
 	for i := len(held.versions) - 1; i >= 0; i-- {
-		candidate := &held.versions[i]
-		if !candidate.from.After(at) && (candidate.to.IsZero() || candidate.to.After(at)) {
-			return candidate
+		if !held.versions[i].from.After(at) {
+			return &held.versions[i]
 		}
 	}
 	return nil
 }
 
-func (h *Host) nodeChange(ref Ref, kind hostgraph.ChangeKind, at time.Time) *hostgraph.NodeChange {
-	return &hostgraph.NodeChange{Kind: kind, At: at, Resource: h.resourceOf(ref)}
+func (h *Host) liveVersion(held *record, at time.Time) *version {
+	v := newest(held, at)
+	if v == nil || !h.recorded(held.ref) || !v.to.IsZero() && !v.to.After(at) {
+		return nil
+	}
+	return v
 }
 
 func (h *Host) edgeChange(held *edge, kind hostgraph.ChangeKind, at time.Time) *hostgraph.EdgeChange {
 	return &hostgraph.EdgeChange{
 		Kind:   kind,
 		At:     at,
-		Source: h.resourceOf(held.from),
-		Target: h.resourceOf(held.to),
+		Source: h.resourceAt(held.from, at),
+		Target: h.resourceAt(held.to, at),
 		Type:   held.rel,
 		Label:  held.label,
 		Sense:  hostgraph.SenseForward, Origin: hostgraph.OriginStored,
 	}
 }
 
-func (h *Host) record(at time.Time, node *hostgraph.NodeChange, edge *hostgraph.EdgeChange, refs ...Ref) {
-	h.log = append(h.log, change{seq: h.seq + 1, at: at, node: node, edge: edge, refs: refs})
+func (h *Host) record(entry change) {
+	entry.seq = h.seq + 1
+	h.log = append(h.log, entry)
+}
+
+func (h *Host) publish(first int) {
+	if first == len(h.log) {
+		return
+	}
+	h.seq++
+	for watch := range h.watches {
+		watch.feed(h.log[first:])
+	}
 }
 
 // Commit applies the staged changes at the instant of the clock, moves the clock on by [Tick], feeds the watches the
@@ -404,17 +485,12 @@ func (h *Host) Commit() time.Time {
 	defer h.mu.Unlock()
 	at := h.now
 	first := len(h.log)
-	pre := h.snapshot(at)
 	for _, apply := range h.staged {
 		apply(h, at)
 	}
 	h.staged = nil
-	h.seq++
 	h.now = at.Add(Tick)
-	post := h.snapshot(at)
-	for watch := range h.watches {
-		watch.feed(h.log[first:], pre, post)
-	}
+	h.publish(first)
 	return at
 }
 
@@ -423,10 +499,13 @@ func (h *Host) Reset(cause hostgraph.ResetCause) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for watch := range h.watches {
-		watch.push(hostgraph.Delta{
-			Cursor: strconv.Itoa(h.seq), Settled: h.now,
-			Reset: &hostgraph.Reset{Cause: cause, Connections: h.watched(watch)},
-		})
+		connections := h.watched(watch)
+		if len(connections) != 0 {
+			watch.push(hostgraph.Delta{
+				Cursor: strconv.Itoa(h.seq), Settled: h.now,
+				Reset: &hostgraph.Reset{Cause: cause, Connections: connections},
+			})
+		}
 	}
 }
 
@@ -458,36 +537,32 @@ func (h *Host) Retire() {
 	}
 }
 
-// snapshot is the set of the resources that exist at an instant.
-func (h *Host) snapshot(at time.Time) map[string]Ref {
-	out := make(map[string]Ref, len(h.records))
-	for key, held := range h.records {
-		if h.liveVersion(held, at) != nil {
-			out[key] = held.ref
-		}
+func (h *Host) objectAt(ref Ref, at time.Time) object {
+	id := object{ref: ref}
+	if v := newest(h.records[ref.key()], at); v != nil {
+		id.incarnation = v.incarnation
 	}
-	return out
+	return id
 }
 
-// Resource names, handles and targets.
+func (h *Host) resourceAt(ref Ref, at time.Time) hostgraph.Resource {
+	return h.resourceOf(h.objectAt(ref, at))
+}
 
-func (h *Host) resourceOf(ref Ref) hostgraph.Resource {
-	reference := h.Reference(ref)
-	if held := h.records[ref.key()]; held != nil && len(held.versions) != 0 {
-		if latest := held.versions[len(held.versions)-1]; latest.incarnation != "" {
-			reference.Incarnation = &latest.incarnation
-		}
+func (h *Host) resourceOf(id object) hostgraph.Resource {
+	reference := h.Reference(id.ref)
+	if id.incarnation != "" {
+		reference.Incarnation = &id.incarnation
 	}
 	key, err := resourcev2.AddressKey(reference.Address)
 	if err != nil {
 		panic("hostgraphtest: " + err.Error())
 	}
-	h.handles++
+	// A random capability in this host's table binds both the address and the incarnation without disclosing either.
+	handle := hostgraph.Handle(rand.Text())
+	h.handles[handle] = id
 	return hostgraph.Resource{
-		PluginID: h.plugin, Connection: ref.Connection, Reference: &reference, AddressKey: key,
-		Handle: hostgraph.Handle(
-			"h" + strconv.Itoa(h.handles) + "." + base64.RawURLEncoding.EncodeToString([]byte(ref.key())),
-		),
+		PluginID: h.plugin, Connection: id.ref.Connection, Reference: &reference, AddressKey: key, Handle: handle,
 	}
 }
 
@@ -507,37 +582,61 @@ func unsupported(what string) error {
 
 // connection checks that the plugin may read a connection: its own plugin's, and a connection the graph holds.
 func (h *Host) connection(plugin, connection string) error {
+	if plugin != "" && connection == "" {
+		return invalidRequest("Name a plugin and a connection together, or neither.")
+	}
 	if plugin != "" && plugin != h.plugin {
 		return forbidden()
 	}
 	if _, held := h.connections[connection]; !held {
-		return forbidden()
+		return resourcev2.NewError("UNAVAILABLE", "The connection is not connected.")
 	}
 	return nil
 }
 
-// target resolves a target to a resource of the graph.
-func (h *Host) target(target hostgraph.Target) (Ref, error) {
+// resolve retains the incarnation the caller named. Run history uses it even after the object was replaced.
+func (h *Host) resolve(target hostgraph.Target) (object, error) {
 	if target.Handle != "" {
-		_, encoded, found := strings.Cut(string(target.Handle), ".")
+		if target.PluginID != "" || target.Connection != "" || target.Reference != nil {
+			return object{}, invalidRequest("A handle names a resource alone.")
+		}
+		id, found := h.handles[target.Handle]
 		if !found {
-			return Ref{}, notFound()
+			return object{}, notFound()
 		}
-		decoded, err := base64.RawURLEncoding.DecodeString(encoded)
-		held := h.records[string(decoded)]
-		if err != nil || held == nil {
-			return Ref{}, notFound()
-		}
-		return held.ref, nil
+		return id, nil
 	}
 	if err := h.connection(target.PluginID, target.Connection); err != nil {
-		return Ref{}, err
+		return object{}, err
 	}
 	if target.Reference == nil {
-		return Ref{}, invalidRequest("A resource is required.")
+		return object{}, invalidRequest("A resource is required.")
 	}
 	address := target.Reference.Address
-	return Ref{Connection: target.Connection, Type: address.Type, Name: address.ID, Scope: address.Scope}, nil
+	id := object{ref: Ref{Connection: target.Connection, Type: address.Type, Name: address.ID, Scope: address.Scope}}
+	if target.Reference.Incarnation != nil {
+		id.incarnation = *target.Reference.Incarnation
+	}
+	return id, nil
+}
+
+func (h *Host) stale(id object, at time.Time) bool {
+	if id.incarnation == "" {
+		return false
+	}
+	recorded := h.objectAt(id.ref, at).incarnation
+	return recorded != "" && recorded != id.incarnation
+}
+
+func (h *Host) target(target hostgraph.Target, at time.Time) (Ref, error) {
+	id, err := h.resolve(target)
+	if err != nil {
+		return Ref{}, err
+	}
+	if !h.recorded(id.ref) || h.stale(id, at) {
+		return Ref{}, notFound()
+	}
+	return id.ref, nil
 }
 
 // at is the instant of a read.

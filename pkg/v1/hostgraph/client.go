@@ -62,12 +62,24 @@ func (c *Client) Info(ctx context.Context, request InfoRequest) (Info, error) {
 
 // Neighbourhood implements [Service].
 func (c *Client) Neighbourhood(ctx context.Context, request NeighbourhoodRequest) (Neighbourhood, error) {
-	return invoke(ctx, request, infallible(NeighbourhoodRequest.proto), c.rpc.Neighbourhood, neighbourhoodFrom)
+	decode := func(reply *pb.NeighbourhoodResponse) (Neighbourhood, error) {
+		if request.Counts && reply.GetCounts() == nil && len(reply.GetNodes()) > 0 && !reply.GetNodes()[0].GetUnresolved() {
+			return Neighbourhood{}, wireError("missing first-hop counts")
+		}
+		return neighbourhoodFrom(reply)
+	}
+	return invoke(ctx, request, infallible(NeighbourhoodRequest.proto), c.rpc.Neighbourhood, decode)
 }
 
 // History implements [Service].
 func (c *Client) History(ctx context.Context, request HistoryRequest) (HistoryResult, error) {
-	return invoke(ctx, request, infallible(HistoryRequest.proto), c.rpc.History, historyResultFrom)
+	decode := func(reply *pb.HistoryResponse) (HistoryResult, error) {
+		if request.Count != (reply.GetCount() != nil) || request.Count && len(reply.GetVersions()) != 0 {
+			return HistoryResult{}, wireError("history did not answer the requested form")
+		}
+		return historyResultFrom(reply)
+	}
+	return invoke(ctx, request, infallible(HistoryRequest.proto), c.rpc.History, decode)
 }
 
 // Changes implements [Service].
@@ -155,6 +167,8 @@ type watchStream struct {
 func (s *watchStream) Recv() (Delta, error) {
 	message, err := s.stream.Recv()
 	if err != nil {
+		// Map the original failure before cancelling our own context.
+		defer s.cancel()
 		if errors.Is(err, io.EOF) {
 			return Delta{}, io.EOF
 		}

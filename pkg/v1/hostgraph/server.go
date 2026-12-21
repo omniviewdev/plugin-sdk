@@ -14,9 +14,12 @@ import (
 // RegisterServer serves service as the HostGraph service of one plugin process. The host calls it for the server it
 // hands the plugin over the broker. Every request is decoded and held to the bounds of this package before service
 // sees it, and every error of service reaches the plugin as the code of a reviewed class (see [Service] and the
-// package documentation); the text of an error that service did not classify never does.
-func RegisterServer(reg grpc.ServiceRegistrar, service Service) {
-	pb.RegisterHostGraphServer(reg, &graphServer{service: service})
+// package documentation); the text of an error that service did not classify never does. Call the returned function
+// before draining the server to end active watches with EOF and refuse new ones.
+func RegisterServer(reg grpc.ServiceRegistrar, service Service) func() {
+	lifetime, retire := context.WithCancel(context.Background())
+	pb.RegisterHostGraphServer(reg, &graphServer{service: service, lifetime: lifetime})
+	return retire
 }
 
 // watchTakenHeader is the header the host sends once it holds a watch.
@@ -24,7 +27,8 @@ const watchTakenHeader = "omniview-hostgraph-watch"
 
 type graphServer struct {
 	pb.UnimplementedHostGraphServer
-	service Service
+	service  Service
+	lifetime context.Context //nolint:containedctx // Process lifetime, independent of the binding and RPC contexts.
 }
 
 // serve decodes a request, holds it to the contract, asks the service and encodes its answer.
@@ -112,7 +116,13 @@ func (s *graphServer) Watch(message *pb.WatchRequest, call pb.HostGraph_WatchSer
 	if err = request.validate(); err != nil {
 		return statusOf(err)
 	}
-	ctx := call.Context()
+	if s.lifetime.Err() != nil {
+		return statusOf(ErrUnavailable)
+	}
+	ctx, cancel := context.WithCancel(call.Context())
+	defer cancel()
+	stop := context.AfterFunc(s.lifetime, cancel)
+	defer stop()
 	watch, err := s.service.Watch(ctx, request)
 	if err != nil {
 		return statusOf(err)
@@ -125,7 +135,7 @@ func (s *graphServer) Watch(message *pb.WatchRequest, call pb.HostGraph_WatchSer
 		delta, recvErr := watch.Recv()
 		switch {
 		case recvErr == nil:
-		case errors.Is(recvErr, io.EOF):
+		case errors.Is(recvErr, io.EOF), s.lifetime.Err() != nil:
 			return nil
 		default:
 			return statusOf(recvErr)

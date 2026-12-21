@@ -55,14 +55,39 @@ func timestamp(at time.Time) *timestamppb.Timestamp {
 	return timestamppb.New(at)
 }
 
+func representable(at time.Time) bool {
+	return at.UnixMicro() > 0 && timestamppb.New(at).IsValid()
+}
+
 func instant(at *timestamppb.Timestamp, what string) (time.Time, error) {
 	if at == nil {
 		return time.Time{}, nil
 	}
-	if at.CheckValid() != nil {
+	value := at.AsTime()
+	if !at.IsValid() || value.UnixMicro() <= 0 {
 		return time.Time{}, wireError(what + " is not an instant")
 	}
-	return at.AsTime(), nil
+	return value, nil
+}
+
+// Both ends are optional. Compare the values the history actually receives, not the nanoseconds on the wire.
+func checkWindow(from, to time.Time) error {
+	if !from.IsZero() && !to.IsZero() && from.UnixMicro() >= to.UnixMicro() {
+		return wireError("a window must start before it ends")
+	}
+	return nil
+}
+
+func windowFrom(from, to *timestamppb.Timestamp) (time.Time, time.Time, error) {
+	start, err := instant(from, "the start of a window")
+	if err != nil {
+		return time.Time{}, time.Time{}, err
+	}
+	end, err := instant(to, "the end of a window")
+	if err != nil {
+		return time.Time{}, time.Time{}, err
+	}
+	return start, end, checkWindow(start, end)
 }
 
 // instants reads the instants of a message in order, and names the first that is not valid.
@@ -231,6 +256,9 @@ func (t Truncation) proto() *pb.Truncation {
 }
 
 func truncationFrom(p *pb.Truncation) (Truncation, error) {
+	if p == nil {
+		return Truncation{}, wireError("missing truncation")
+	}
 	causes, err := closedList[Cause](p.GetCauses(), "cause of a cut")
 	return Truncation{Truncated: p.GetTruncated(), Causes: causes}, err
 }
@@ -248,6 +276,9 @@ func (c Coverage) proto() *pb.Coverage {
 }
 
 func coverageFrom(p *pb.Coverage) (Coverage, error) {
+	if p == nil {
+		return Coverage{}, wireError("missing coverage")
+	}
 	skipped, err := eachFrom(p.GetSkipped(), skippedFrom)
 	if err != nil {
 		return Coverage{}, err
@@ -304,6 +335,9 @@ func pageFrom(p *pb.Page) (Page, error) {
 func (c Count) proto() *pb.Count { return &pb.Count{N: int64(c.N), AtLeast: c.AtLeast} }
 
 func countFrom(p *pb.Count) (Count, error) {
+	if p == nil {
+		return Count{}, wireError("missing count")
+	}
 	if p.GetN() < 0 {
 		return Count{}, wireError("a count is negative")
 	}
@@ -323,6 +357,13 @@ func optionalCountFrom(p *pb.Count) (*Count, error) {
 	}
 	count, err := countFrom(p)
 	return &count, err
+}
+
+func countReason(reason string, count *Count) (CountReason, error) {
+	if (count == nil) == (reason == "") {
+		return "", wireError("a count requires either a number or a reason")
+	}
+	return closed[CountReason](reason, "reason of a count", true)
 }
 
 func (u Unit) proto() *pb.Unit {
@@ -360,15 +401,14 @@ func nodeFrom(p *pb.Node) (Node, error) {
 
 func (e Edge) proto() *pb.Edge {
 	return &pb.Edge{
-		Source:     int64(e.Source),
-		Target:     int64(e.Target),
-		Type:       e.Type,
-		Label:      e.Label,
-		Sense:      string(e.Sense),
-		Origin:     string(e.Origin),
-		Attributes: string(e.Attributes),
-		From:       timestamp(e.From),
-		To:         timestamp(e.To),
+		Source: int64(e.Source),
+		Target: int64(e.Target),
+		Type:   e.Type,
+		Label:  e.Label,
+		Sense:  string(e.Sense),
+		Origin: string(e.Origin),
+		From:   timestamp(e.From),
+		To:     timestamp(e.To),
 	}
 }
 
@@ -381,24 +421,19 @@ func edgeFrom(p *pb.Edge) (Edge, error) {
 	if err != nil {
 		return Edge{}, err
 	}
-	attributes, err := rawJSON(p.GetAttributes(), "the facts of an edge")
-	if err != nil {
-		return Edge{}, err
-	}
 	ends, err := instants("the interval of an edge", p.GetFrom(), p.GetTo())
 	if err != nil {
 		return Edge{}, err
 	}
 	return Edge{
-		Source:     toInt(p.GetSource()),
-		Target:     toInt(p.GetTarget()),
-		Type:       p.GetType(),
-		Label:      p.GetLabel(),
-		Sense:      sense,
-		Origin:     origin,
-		Attributes: attributes,
-		From:       ends[0],
-		To:         ends[1],
+		Source: toInt(p.GetSource()),
+		Target: toInt(p.GetTarget()),
+		Type:   p.GetType(),
+		Label:  p.GetLabel(),
+		Sense:  sense,
+		Origin: origin,
+		From:   ends[0],
+		To:     ends[1],
 	}, nil
 }
 
@@ -481,6 +516,9 @@ func countsFrom(p *pb.Counts) (*Counts, error) {
 	if err != nil {
 		return nil, err
 	}
+	if total == nil && (len(p.GetByRelationship()) != 0 || len(p.GetByAttribute()) != 0) {
+		return nil, wireError("groups without a total")
+	}
 	byRelationship, err := eachFrom(p.GetByRelationship(), relationshipCountFrom)
 	if err != nil {
 		return nil, err
@@ -489,6 +527,6 @@ func countsFrom(p *pb.Counts) (*Counts, error) {
 	if err != nil {
 		return nil, err
 	}
-	reason, err := closed[CountReason](p.GetReason(), "reason of a count", true)
+	reason, err := countReason(p.GetReason(), total)
 	return &Counts{Total: total, ByRelationship: byRelationship, ByAttribute: byAttribute, Reason: reason}, err
 }

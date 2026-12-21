@@ -15,24 +15,19 @@
     "counts": [
       {
         "connection": "prod",
-        "count": {
-          "n": "2"
-        },
         "plugin": "acme",
+        "reason": "notCounted",
         "type": "widgets"
       },
       {
         "connection": "prod",
-        "count": {
-          "n": "1"
-        },
         "plugin": "acme",
+        "reason": "notCounted",
         "type": "gadgets"
       }
     ],
     "page": {
       "coverage": {},
-      "settled": "2026-01-01T00:00:00.003Z",
       "truncation": {}
     }
   }

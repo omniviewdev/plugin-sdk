@@ -83,6 +83,8 @@ func statusOf(err error) error {
 	var typed *resourcev2.ResourceOperationError
 	if !errors.As(err, &typed) {
 		switch {
+		case errors.Is(err, ErrUnavailable):
+			return status.Error(codes.Unavailable, "The host graph service is unavailable.")
 		case errors.Is(err, context.Canceled):
 			return status.Error(codes.Canceled, "The call was cancelled.")
 		case errors.Is(err, context.DeadlineExceeded):
