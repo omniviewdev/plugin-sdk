@@ -19,7 +19,6 @@ Use this page for detailed admission, ownership, lifetime, limits, and pending c
 - [Utility and stream lifetime](#utility-and-stream-lifetime)
 - [Results and errors](#results-and-errors)
 - [Relationship vocabulary](#relationship-vocabulary)
-- [Relationship helper limitation](#relationship-helper-limitation)
 - [Safety ceilings and exclusions](#safety-ceilings-and-exclusions)
 - [Cleanup contract decisions](#cleanup-contract-decisions)
 
@@ -183,14 +182,6 @@ A host that reads relationships from a plugin:
 - Treats a `Derived` that fails `ValidateDerivedFacts` as absent and keeps the observation; the SDK does the same before it sends or after it reads one.
 
 Renaming a relation a plugin emits is a break of the resource wire, as `WireVersion` `5` was: a peer that still sends the old name would have its links dropped without a word, so the versions refuse each other instead. An optional field that travels only under an announced extension feature is not a break.
-
-## Relationship helper limitation
-
-`MatchRelationshipTarget` currently matches target query constraints against returned identity scope. Every target query dimension must therefore appear in that identity scope, even for an unrestricted `any` constraint. A query-only dimension absent from identity cannot match and returns `UNSUPPORTED`.
-
-`ValidateRelationshipResolutionResult` uses the same matcher and rejects the whole result rather than filtering unmatched links. This is a known helper limitation, not a rule that query dimensions must be identity dimensions. Do not fabricate identity coordinates, widen bindings, or report unresolved links as complete empty success.
-
-See [relationship_validation.go](../pkg/resource/v2/relationship_validation.go) and [relationship_request.go](../pkg/resource/v2/relationship_request.go). Target bindings still require independent host authority, explicit routes and scopes, and accepted catalog observations.
 
 ## P07/C04 schema ownership cutover
 

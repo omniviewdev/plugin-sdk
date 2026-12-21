@@ -215,19 +215,3 @@ type RelationshipDescriptor struct {
 	TargetScope     []ScopeEntry     `json:"targetScope"`
 	ScopeExtractors []ScopeExtractor `json:"scopeExtractors"`
 }
-
-// RelationshipTarget carries independently bound target identity and access.
-// Route must come from an explicit matching host binding, not source authority.
-type RelationshipTarget struct {
-	Reference   ResourceReference `json:"reference"`
-	Route       AccessRoute       `json:"route"`
-	DisplayName string            `json:"displayName,omitempty"`
-}
-
-// ResolvedRelationship returns concrete observed links under one descriptor.
-// Empty Targets cannot stand in for unsupported resolution or a missing binding.
-// Result slices and nested descriptor containers must remain stable for callers.
-type ResolvedRelationship struct {
-	Descriptor RelationshipDescriptor `json:"descriptor"`
-	Targets    []RelationshipTarget   `json:"targets"`
-}

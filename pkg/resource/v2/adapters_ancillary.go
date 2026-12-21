@@ -51,31 +51,6 @@ func validateRelationshipDescriptor(v RelationshipDescriptor) error {
 	return nil
 }
 
-func validateRelationshipTarget(v RelationshipTarget) error {
-	if err := admission(v); err != nil {
-		return err
-	}
-	if err := validateReference(v.Reference); err != nil {
-		return err
-	}
-	return validateRoute(v.Route)
-}
-
-func validateResolvedRelationship(v ResolvedRelationship) error {
-	if err := admission(v); err != nil {
-		return err
-	}
-	if err := validateRelationshipDescriptor(v.Descriptor); err != nil {
-		return err
-	}
-	for i := range v.Targets {
-		if err := validateRelationshipTarget(v.Targets[i]); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func validateHealthCondition(v HealthCondition) error {
 	if err := admission(v); err != nil {
 		return err
@@ -230,48 +205,6 @@ func (d *adapterDecoder) relationshipExtractor(data []byte) *RelationshipExtract
 	return &extractor
 }
 
-func toRelationshipTarget(v RelationshipTarget) *resourcepb.RelationshipTarget {
-	return &resourcepb.RelationshipTarget{
-		Reference:   toResourceReference(v.Reference),
-		Route:       toAccessRoute(v.Route),
-		DisplayName: v.DisplayName,
-	}
-}
-
-func (d *adapterDecoder) relationshipTarget(p *resourcepb.RelationshipTarget) RelationshipTarget {
-	if p == nil {
-		d.fail("missing relationship target")
-		return RelationshipTarget{}
-	}
-	return RelationshipTarget{Reference: d.reference(p.Reference), Route: d.route(p.Route), DisplayName: p.DisplayName}
-}
-
-func toResolvedRelationship(v ResolvedRelationship) *resourcepb.ResolvedRelationship {
-	p := &resourcepb.ResolvedRelationship{
-		Descriptor_: toRelationshipDescriptor(v.Descriptor),
-		Targets:     make([]*resourcepb.RelationshipTarget, len(v.Targets)),
-	}
-	for i := range v.Targets {
-		p.Targets[i] = toRelationshipTarget(v.Targets[i])
-	}
-	return p
-}
-
-func (d *adapterDecoder) resolvedRelationship(p *resourcepb.ResolvedRelationship) ResolvedRelationship {
-	if p == nil {
-		d.fail("missing resolved relationship")
-		return ResolvedRelationship{}
-	}
-	v := ResolvedRelationship{
-		Descriptor: d.relationshipDescriptor(p.Descriptor_),
-		Targets:    make([]RelationshipTarget, len(p.Targets)),
-	}
-	for i, p := range p.Targets {
-		v.Targets[i] = d.relationshipTarget(p)
-	}
-	return v
-}
-
 func toHealthCondition(v HealthCondition) *resourcepb.HealthCondition {
 	return &resourcepb.HealthCondition{
 		Type:               v.Type,
@@ -377,27 +310,6 @@ func ToProtoRelationshipDescriptor(v RelationshipDescriptor) (*resourcepb.Relati
 // It rejects nil or invalid messages; successful output owns mutable storage.
 func FromProtoRelationshipDescriptor(p *resourcepb.RelationshipDescriptor) (RelationshipDescriptor, error) {
 	return fromProto(p, (*adapterDecoder).relationshipDescriptor, validateRelationshipDescriptor)
-}
-
-// ToProtoResolvedRelationship encodes a descriptor and explicit targets without cross-route admission.
-// It validates before encoding, returns nil on error, and owns output storage.
-func ToProtoResolvedRelationship(v ResolvedRelationship) (*resourcepb.ResolvedRelationship, error) {
-	p, err := toProto(v, validateResolvedRelationship, toResolvedRelationship)
-	if err != nil {
-		return nil, err
-	}
-	if len(p.Descriptor_.ExtractorJson) > 0 {
-		if err := ValidateJSON(p.Descriptor_.ExtractorJson); err != nil {
-			return nil, err
-		}
-	}
-	return p, nil
-}
-
-// FromProtoResolvedRelationship decodes a descriptor and explicit targets without cross-route admission.
-// It rejects nil or invalid messages; successful output owns mutable storage.
-func FromProtoResolvedRelationship(p *resourcepb.ResolvedRelationship) (ResolvedRelationship, error) {
-	return fromProto(p, (*adapterDecoder).resolvedRelationship, validateResolvedRelationship)
 }
 
 // ToProtoResourceHealth encodes health conditions and observation times without probing native health.

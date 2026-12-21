@@ -90,49 +90,5 @@ func (s *server) checkCatalogRoutes(ctx context.Context, routes []*resourcepb.Ac
 }
 
 func (s *server) checkAncillaryCatalogs(ctx context.Context, request *resourcepb.AncillaryRequest) error {
-	if request.Operation == ancillaryResolveRelationships {
-		in, err := resourcev2.FromProtoRelationshipResolutionRequest(request.RelationshipResolution)
-		if err != nil {
-			return err
-		}
-		for _, target := range in.Targets {
-			if err := s.checkRelationshipTarget(ctx, in, target); err != nil {
-				return err
-			}
-		}
-		return s.checkCatalogRoute(ctx, request.RelationshipResolution.GetSource().GetRoute())
-	}
 	return s.checkCatalogRoutes(ctx, ancillaryRoutes(request))
-}
-
-func (s *server) checkRelationshipTarget(
-	ctx context.Context,
-	in resourcev2.RelationshipResolutionRequest,
-	target resourcev2.ReadTarget,
-) error {
-	sourceProvider := in.Source.Reference.Address.Provider
-
-	if target.Route != in.Source.Route || target.Provider != sourceProvider {
-		revision, ok := resourcev2.QualifiedCatalogRevisionFromContext(ctx, target.Provider, target.Route)
-		if !ok {
-			return resourcev2.NewError(
-				"RESET_REQUIRED",
-				"An explicit accepted catalog revision is required for each relationship target route.",
-			)
-		}
-		if err := resourcev2.ValidateCatalogRevision(revision); err != nil {
-			return err
-		}
-	}
-	catalog, err := s.impl.Catalog(ctx, resourcev2.CatalogRequest{Route: target.Route})
-	if err != nil {
-		return err
-	}
-	if catalog.Provider != target.Provider {
-		return resourcev2.NewError("RESET_REQUIRED", "The accepted target catalog provider no longer matches.")
-	}
-	if err := resourcev2.CheckCatalogRevisionForRoute(ctx, catalog, target.Route); err != nil {
-		return err
-	}
-	return nil
 }

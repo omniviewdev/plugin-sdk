@@ -104,9 +104,6 @@ Resource-aware utility lanes keep their independent wire version `2`; their unch
 
 ## Known limitations
 
-> [!WARNING]
-> Relationship matching currently rejects query-only dimensions absent from returned identity, including an `any` constraint. Do not invent identity coordinates to bypass it. See the [recorded limitation](resource-v2-contracts.md#relationship-helper-limitation).
-
 Resource bodies still require a map root. Older metric `ResourceNamespace` fields and common GVK/namespaced protobuf structures remain outside the new resource core. Their existence is not a requirement to use Kubernetes identities, but SDK-wide removal is not claimed.
 
 Admission/lifecycle helper breadth, create request/result semantics, candidate wire ceilings, and asynchronous log-generation ownership remain review decisions. Detailed findings and proof limits belong in the [specification review](resource-v2-spec-review.md), not in the authoring path.

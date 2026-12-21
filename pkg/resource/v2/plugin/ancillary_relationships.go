@@ -17,8 +17,6 @@ func (s *ancillaryServer) relationshipHealthCall(
 	switch r.Operation {
 	case ancillaryRelationships:
 		return s.relationshipCatalog(ctx, r, route)
-	case ancillaryResolveRelationships:
-		return s.resolveRelationships(ctx, r)
 	case ancillaryHealth, ancillaryEvents:
 		return s.resourceHealthEvents(ctx, r)
 	default:
@@ -53,45 +51,6 @@ func (s *ancillaryServer) relationshipCatalog(
 		result.Descriptors = append(result.Descriptors, p)
 	}
 	out.Result = &resourcepb.AncillaryResponse_Relationships{Relationships: result}
-	return out, nil
-}
-
-func (s *ancillaryServer) resolveRelationships(
-	ctx context.Context,
-	r *resourcepb.AncillaryRequest,
-) (*resourcepb.AncillaryResponse, error) {
-	impl := s.owner.impl
-	out := &resourcepb.AncillaryResponse{Version: resourcev2.WireVersion}
-	if r.Get != nil {
-		return nil, invalid("legacy get field is not valid for relationship resolution")
-	}
-	in, err := resourcev2.FromProtoRelationshipResolutionRequest(r.RelationshipResolution)
-	if err != nil {
-		return nil, err
-	}
-	if validationErr := resourcev2.ValidateRelationshipResolutionRequest(in); validationErr != nil {
-		return nil, validationErr
-	}
-	p, ok := impl.(resourcev2.RelationshipProvider)
-	if !ok {
-		return nil, unsupported("relationships unsupported")
-	}
-	v, err := p.ResolveRelationships(ctx, in)
-	if err != nil {
-		return nil, err
-	}
-	if validationErr := resourcev2.ValidateRelationshipResolutionResult(in, v); validationErr != nil {
-		return nil, validationErr
-	}
-	result := &resourcepb.ResolvedRelationships{}
-	for i := range v {
-		p, err := resourcev2.ToProtoResolvedRelationship(v[i])
-		if err != nil {
-			return nil, err
-		}
-		result.Relationships = append(result.Relationships, p)
-	}
-	out.Result = &resourcepb.AncillaryResponse_Resolved{Resolved: result}
 	return out, nil
 }
 

@@ -99,19 +99,14 @@ type SchemaDocumentProvider interface {
 	GetSchemaDocument(context.Context, AccessRoute, SchemaDocumentReference) (SchemaDocument, error)
 }
 
-// RelationshipProvider declares optional relationships and resolves explicitly
-// supplied source and target contexts. Resolution must honor each selected route,
-// authority, scope, and accepted catalog observation; a source observation does
-// not authorize a different target route. Results must remain inside the request
-// bindings checked by ValidateRelationshipResolutionResult.
+// RelationshipProvider declares optional relationships. The host's extractor
+// reads the declarations; the provider does not resolve links.
 //
-// Nil descriptor/result slices are empty results, not acquisition failures.
-// Calls may overlap: honor cancellation, synchronize shared state, and keep
-// borrowed inputs and returned containers stable during SDK use. Errors follow
-// Provider's public-safe contract.
+// A nil descriptor slice is an empty result, not an acquisition failure.
+// Calls may overlap: honor cancellation and synchronize shared state. Errors
+// follow Provider's public-safe contract.
 type RelationshipProvider interface {
 	GetRelationships(context.Context, AccessRoute, string) ([]RelationshipDescriptor, error)
-	ResolveRelationships(context.Context, RelationshipResolutionRequest) ([]ResolvedRelationship, error)
 }
 
 // HealthProvider optionally derives health from the supplied resource body and

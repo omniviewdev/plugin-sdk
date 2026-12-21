@@ -40,6 +40,9 @@ func QualifiedCatalogRevisionFromContext(ctx context.Context, provider string, r
 	return catalogadmission.Qualified(ctx, provider, route.Connection)
 }
 
+// MaxRelationshipTargets bounds the route observations one request carries.
+const MaxRelationshipTargets = 256
+
 // CheckCatalogRevisionForRoute selects a qualified observation, when supplied,
 // otherwise the explicit default observation. Missing or duplicate pins fail closed.
 // Observation equality does not establish authorization or native client ownership.
