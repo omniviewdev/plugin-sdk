@@ -228,6 +228,14 @@ type Capability struct {
 	// trait, so a host built before it never receives a field its strict admission
 	// would refuse. A capability without it is never sent a dry run.
 	DryRun bool `json:"dryRun,omitempty"`
+	// Patch says the provider takes a field patch for this update on this scope: a
+	// MutationRequest with Patch set changes the places it names, all or none. Only
+	// OperationMutationUpdate declares it, a catalog that declares it needs the plugin
+	// to state FeatureMutationPatch, and a provider that declares it implements
+	// PatchMutator. Declared beside DryRun on one capability, it also says a dry run
+	// of a patch is answered, by MutateDryRun. A capability without it is never sent
+	// a patch.
+	Patch bool `json:"patch,omitempty"`
 }
 
 // NativeQueryDescriptor declares one provider-native language and its object input.
@@ -512,7 +520,9 @@ type MutationRequest struct {
 	Route     AccessRoute       `json:"route"`
 	Reference ResourceReference `json:"reference"`
 	Operation string            `json:"operation"`
-	Input     Value             `json:"input"`
+	// Input is the whole object of a create or update. An update that carries a Patch
+	// carries no Input: it is the zero Value, and a request has one of the two, never both.
+	Input Value `json:"input,omitzero"`
 	// ExpectedRevision optionally carries a native optimistic-write observation;
 	// nil requests no such precondition. It is not a catalog admission pin.
 	ExpectedRevision *string `json:"expectedRevision,omitempty"`
@@ -523,6 +533,15 @@ type MutationRequest struct {
 	// admission refuses it, before the provider is called, for a capability that
 	// does not declare Capability.DryRun.
 	DryRun bool `json:"dryRun,omitempty"`
+	// Patch changes the places it names in the stored object, all or none, instead of
+	// replacing the whole object: at most MaxPatchChanges changes, update only, and
+	// never beside an Input. A plugin on an SDK from before the field refuses it, or
+	// reads an update with no Input as a write of nothing, so the SDK sends it only
+	// to a plugin that states FeatureMutationPatch, and admission refuses it, before
+	// the provider is called, for a capability that does not declare Capability.Patch.
+	// It is delivered to PatchMutator.MutatePatch and never to Mutate; with DryRun it
+	// is delivered to MutateDryRun, for a capability that declares both. See FieldChange.
+	Patch []FieldChange `json:"patch,omitempty"`
 }
 
 // TypeActionTarget selects a resource type without inventing an object identity.
@@ -680,6 +699,18 @@ type Mutator interface {
 // A capability may declare Capability.DryRun only for a provider that implements it.
 type DryRunMutator interface {
 	MutateDryRun(context.Context, MutationRequest) (Record, error)
+}
+
+// PatchMutator applies a field patch to an update: it changes the places the patch
+// names in the stored object, all or none, and returns the Record the write stored.
+// It is optional, beside Mutator, and a patch is delivered to it and to nothing else:
+// the SDK never calls Mutate with a request that has Patch set, so no provider has to
+// remember a branch in its whole-object update. A capability may declare
+// Capability.Patch only for a provider that implements it. A provider that declares a
+// dry run of a patch (Capability.DryRun and Capability.Patch together) answers it in
+// MutateDryRun.
+type PatchMutator interface {
+	MutatePatch(context.Context, MutationRequest) (Record, error)
 }
 
 // Actioner supplies finite named actions. An interface implementation alone does

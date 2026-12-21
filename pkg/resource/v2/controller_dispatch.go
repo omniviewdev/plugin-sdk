@@ -139,10 +139,13 @@ func (c *Controller[T]) dispatchPage(
 // the native write, so it does not prove the side effect failed or permit blind
 // replay; the returned record is not accepted on error. A request with DryRun set is
 // INVALID_REQUEST here and never reaches the registration's Mutate: a dry run is
-// MutateDryRun's alone.
+// MutateDryRun's alone. A request with Patch set is the same: a patch is MutatePatch's.
 func (c *Controller[T]) Mutate(ctx context.Context, request MutationRequest) (Record, error) {
 	if request.DryRun {
 		return Record{}, NewError("INVALID_REQUEST", "A dry run goes to MutateDryRun, never to Mutate.")
+	}
+	if request.Patch != nil {
+		return Record{}, NewError("INVALID_REQUEST", "A patch goes to MutatePatch, never to Mutate.")
 	}
 	return c.mutate(ctx, request)
 }
@@ -155,6 +158,22 @@ func (c *Controller[T]) Mutate(ctx context.Context, request MutationRequest) (Re
 func (c *Controller[T]) MutateDryRun(ctx context.Context, request MutationRequest) (Record, error) {
 	if !request.DryRun {
 		return Record{}, NewError("INVALID_REQUEST", "MutateDryRun takes a dry run: DryRun must be set.")
+	}
+	return c.mutate(ctx, request)
+}
+
+// MutatePatch applies a field patch to an update, all or none, and returns the Record it
+// stored. The request must have Patch set and DryRun clear: a dry run of a patch is
+// MutateDryRun's, for a capability that declares both. Its capability must declare
+// Capability.Patch for the update and scope, and the registration that handles the verb
+// must have MutatePatch. Admission, the lease, the catalog fence and the result checks are
+// Mutate's. The registration's Mutate is never called.
+func (c *Controller[T]) MutatePatch(ctx context.Context, request MutationRequest) (Record, error) {
+	if request.Patch == nil {
+		return Record{}, NewError("INVALID_REQUEST", "MutatePatch takes a patch: Patch must be set.")
+	}
+	if request.DryRun {
+		return Record{}, NewError("INVALID_REQUEST", "A dry run of a patch goes to MutateDryRun, never to MutatePatch.")
 	}
 	return c.mutate(ctx, request)
 }
@@ -180,13 +199,17 @@ func (c *Controller[T]) mutate(ctx context.Context, request MutationRequest) (re
 		address:   &a,
 		operation: mutationOperation(request.Operation),
 		dryRun:    request.DryRun,
+		patch:     len(request.Patch) != 0,
 	})
 	if err != nil {
 		return record, err
 	}
-	if request.DryRun {
+	switch {
+	case request.DryRun:
 		record, err = r.MutateDryRun(ctx, client, request)
-	} else {
+	case len(request.Patch) != 0:
+		record, err = r.MutatePatch(ctx, client, request)
+	default:
 		record, err = r.Mutate(ctx, client, request)
 	}
 	if err == nil {

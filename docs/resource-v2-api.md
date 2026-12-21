@@ -438,6 +438,37 @@ The `Client` announces `mutationDryRun` on every call. A plugin states the trait
 
 A host that previews an update calls `Client.MutateDryRun` once per preview, only for a plugin that states the trait and a capability that declares it, and otherwise computes the change itself and says the server has not checked it. A preview is not a mutation: it must not be observed as one, recorded in inventory or history, or counted as a write.
 
+### Field patches
+
+An update can change the places of a stored object that it names, all or none, instead of replacing the whole object. A form that edits three fields sends three changes, each with the value the person saw.
+
+| Member | Meaning |
+| --- | --- |
+| `MutationRequest.Patch` | A list of `FieldChange`, at most `MaxPatchChanges` (256) and `MaxPatchBytes` (1 MiB) of paths and values. Update only. An update carries an `Input` or a `Patch`, never both: with a patch the `Input` is the zero `Value` and the wire has no `input`. |
+| `FieldChange.Path` | A `FieldPath`: one to 16 plain keys of 1 to 256 bytes from the root of the stored object. It has no wildcard, filter or index, is never made of digits alone, and never names an inherited member such as `__proto__`. A key such as `a~b` or `a/b` is a key like any other. To change a list, set the list. |
+| `FieldChange.Value`, `FieldChange.Remove` | Exactly one: the new value, or the removal of the place. |
+| `FieldChange.Expected` | The value the person saw. Nil asks for no check of that place. A place that holds another value fails the whole patch with `CONFLICT`. |
+| `Capability.Patch` | On a `mutationUpdate` capability: the provider takes a patch for that update and scope. Declared beside `DryRun` on one capability, it also says a dry run of a patch is answered. |
+| `PatchMutator` (`MutatePatch`), `Registration.MutatePatch` | The one place a patch is delivered. It is separate from `Mutator.Mutate`. |
+| `FeatureMutationPatch` (`mutationPatch`) | The plugin's SDK reads both members, delivers a patch to `MutatePatch` and refuses one, before the provider is called, for a capability that does not declare it. |
+| `FieldPath.Pointer()` | The path as a JSON Pointer, with `~` written `~0` and `/` written `~1`: the key of a place in `ResourceOperationError.Fields`. |
+
+Changes may not overlap: two changes of one place, or one inside another, are invalid, so the order of the changes never decides the result. A patch is all or none: a provider that cannot apply every change applies none. A failed expectation is `CONFLICT`, and `ResourceOperationError.Fields` names each such place by `FieldPath.Pointer()` with a public sentence. Like every `Fields` value the sentence is public-safe: it names no value found or sent. The SDK's own errors for a malformed patch name no path and no value.
+
+**A patch never reaches `Mutate`.** The SDK calls `MutatePatch` for a request with `Patch` set and `Mutate` for every other request. `Controller.Mutate` and `Client.Mutate` answer `INVALID_REQUEST` to a request that has a patch, `MutatePatch` answers `INVALID_REQUEST` to one that has none or has `DryRun`, and the plugin server picks the method by the wire field. A dry run of a patch is a dry run: it goes to `MutateDryRun`, which needs a capability that declares both flags and a provider that implements both interfaces. A capability may declare `Patch` only when the handler exists: a `Controller` refuses a catalog that declares it for a scope that a registration without `MutatePatch` handles, and `ValidateProviderCatalog` refuses it for a direct provider that does not implement `PatchMutator`.
+
+A plugin on an SDK from before the field refuses an unknown `patch` on the wire (a loose reader reads an update with no input as a write of nothing). A patch therefore reaches a provider only through all of these gates:
+
+- `Client.MutatePatch` sends a request only to a plugin that states `FeatureMutationPatch`. Otherwise it answers `UNSUPPORTED` and sends nothing. A dry run of a patch needs the plugin to state both traits.
+- Admission (`AdmitOperation`, which the client, the plugin server and `Controller.MutatePatch` all run) needs a capability that declares `Patch` for the update and scope (with `DryRun` on the same capability for a dry run), and a provider that implements `PatchMutator`. A broader capability without the flag does not admit it. The provider is not called.
+- The plugin server refuses a patch from a host that did not announce the trait.
+- A catalog that declares `Capability.Patch` needs the plugin to state the trait, or the catalog is refused. A `Controller` states it when a registration has `MutatePatch` or it has a `ResolveRegistration`; a direct `Provider` that implements `PatchMutator` states it by detection, and one that lists its own traits must list it.
+- A delegated update (`hostconnections`) never carries a patch, and the delegated catalog never declares one.
+
+Every bound is held on the raw bytes before the generated decoder builds a list, a path or a value of it: the count of changes, the segments and bytes of a path and the bytes of the patch. The `Client` announces `mutationPatch` on every call. A plugin states the trait and sends `Capability.Patch` only to a host that announced it. A request or a catalog that uses none of it keeps its bytes. `WireVersion` is unchanged.
+
+A host that offers a field edit calls `Client.MutatePatch` only for a plugin that states the trait and a capability that declares it, and otherwise offers whole-object edits only. It never falls back from a patch to a whole object by itself.
+
 ## Request and result lookup
 
 All types below live in [domain.go](../pkg/resource/v2/domain.go). Request containers are borrowed read-only during calls. Return independently owned mutable results.
@@ -448,7 +479,7 @@ All types below live in [domain.go](../pkg/resource/v2/domain.go). Request conta
 | `GetRequest` | `Route`, `Reference`, explicit `Representation` |
 | `EnumerateRequest` | `Target`, `PageSize`, optional source `Cursor` |
 | `NativeQueryRequest` | `Target`, `Language`, typed `Query`, `PageSize`, optional `Cursor` |
-| `MutationRequest` | `Route`, `Reference`, `Operation`, typed `Input`, optional native `ExpectedRevision`, optional `DryRun` (see [mutation dry runs](#mutation-dry-runs)) |
+| `MutationRequest` | `Route`, `Reference`, `Operation`, typed `Input` (or, for an update, a `Patch` and no `Input`), optional native `ExpectedRevision`, optional `DryRun` (see [mutation dry runs](#mutation-dry-runs) and [field patches](#field-patches)) |
 | `ActionRequest` | Scope-specific route and target, action ID `Action`, typed `Input`, optional `ExpectedDescriptor` and `OperationID`. For a delegated action the host must pin `ExpectedDescriptor` and supply `DelegationToken`; the provider receives no token. |
 
 `ExpectedRevision` is an optimistic-write observation, not a catalog pin. Canonical reads require an explicit representation. A host may resolve omitted UI selection only through the catalog's explicit `DefaultRepresentation`.

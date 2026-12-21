@@ -159,6 +159,19 @@ const (
 	// catalog that declares Capability.DryRun needs the plugin to state the trait, or the
 	// catalog is refused.
 	FeatureMutationDryRun Feature = "mutationDryRun"
+	// FeatureMutationPatch is stated by a plugin whose SDK reads MutationRequest.Patch
+	// and Capability.Patch, delivers a patch to PatchMutator and never to Mutate, and
+	// refuses a patch, before its provider is called, for a capability that does not
+	// declare it. A host that reads capabilities with the flag announces it with every
+	// call, and a plugin states it, and sends the flag in its catalog, only to a host
+	// that announced it, so a host that predates it is never told. A host sends Patch
+	// only to a plugin that states it and only for an update capability that declares
+	// Patch: a plugin on an SDK from before the field refuses an unknown patch field
+	// on the wire, or reads an update with no input as a write of nothing, so the host
+	// never sends one to it. A catalog that declares Capability.Patch needs the plugin
+	// to state the trait, or the catalog is refused. A host that cannot send a patch
+	// offers whole-object edits only.
+	FeatureMutationPatch Feature = "mutationPatch"
 )
 
 // FeatureSet lists ancillary traits available on this provider or transport.
@@ -220,6 +233,7 @@ func ValidateFeatures(f FeatureSet) error {
 			FeatureSearchMetadata,
 			FeatureTypePresentation,
 			FeatureMutationDryRun,
+			FeatureMutationPatch,
 			FeatureConnectionMetadata:
 		default:
 			return NewError("UNSUPPORTED", "unknown ancillary feature")
@@ -233,8 +247,9 @@ func ValidateFeatures(f FeatureSet) error {
 
 // DetectFeatures derives real optional interfaces unless a configurable provider
 // explicitly reports which of its transport traits are installed. A declared
-// SchemaResolver, ScopeValuesWatch, ActionPreview or MutationDryRun (DryRunMutator) trait whose
-// interface the provider does not implement is withdrawn, and the provider's own trait list is never rewritten.
+// SchemaResolver, ScopeValuesWatch, ActionPreview, MutationDryRun (DryRunMutator) or MutationPatch
+// (PatchMutator) trait whose interface the provider does not implement is withdrawn, and the provider's own
+// trait list is never rewritten.
 func DetectFeatures(ctx context.Context, p Provider) (FeatureSet, error) {
 	if explicit, ok := p.(FeatureNegotiator); ok {
 		f, err := explicit.Features(ctx)
@@ -258,6 +273,9 @@ func DetectFeatures(ctx context.Context, p Provider) (FeatureSet, error) {
 		}
 		if _, installed := p.(DryRunMutator); !installed {
 			f = withoutTrait(f, FeatureMutationDryRun)
+		}
+		if _, installed := p.(PatchMutator); !installed {
+			f = withoutTrait(f, FeatureMutationPatch)
 		}
 		return f, nil
 	}
@@ -312,6 +330,9 @@ func DetectFeatures(ctx context.Context, p Provider) (FeatureSet, error) {
 	}
 	if _, ok := p.(DryRunMutator); ok {
 		f.Traits = append(f.Traits, FeatureMutationDryRun)
+	}
+	if _, ok := p.(PatchMutator); ok {
+		f.Traits = append(f.Traits, FeatureMutationPatch)
 	}
 	return f, nil
 }

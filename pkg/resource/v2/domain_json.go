@@ -340,9 +340,15 @@ func (v *NativeQueryRequest) UnmarshalJSON(data []byte) error {
 func (v *MutationRequest) UnmarshalJSON(data []byte) error {
 	type plain MutationRequest
 	var out plain
-	object, err := decodeDomainValueObject(data, &out, "route", "reference", "operation", "input")
+	object, err := decodeDomainValueObject(data, &out, "route", "reference", "operation")
 	if err != nil {
 		return err
+	}
+	// A whole-object request has an input and a patch request has none.
+	_, hasInput := object["input"]
+	_, hasPatch := object["patch"]
+	if !hasInput && !hasPatch {
+		return invalid("missing required field: input")
 	}
 	if err := rejectNullTokens(object, "expectedRevision"); err != nil {
 		return err

@@ -88,6 +88,8 @@ type wireMessage struct {
 	keys map[wireKey]struct{}
 
 	records          int
+	patchChanges     int
+	patchBytes       int
 	derived          [3]int
 	presentation     [3]int
 	environment      int
@@ -213,6 +215,8 @@ func (s *wireMessage) admitField(f protoreflect.FieldDescriptor) error {
 			return err
 		}
 	} else if err := s.countRepeated(f.Number()); err != nil {
+		return err
+	} else if err = s.countPatch(f); err != nil {
 		return err
 	}
 	mask := uint64(1) << f.Index()
@@ -498,6 +502,9 @@ func (s *wireMessage) validateBytes(f protoreflect.FieldDescriptor, v []byte) er
 	if err := s.schemaContractBytes(f, v); err != nil {
 		return err
 	}
+	if err := s.admitPatchBytes(f, v); err != nil {
+		return err
+	}
 	if s.source && f.Kind() == protoreflect.StringKind && s.descriptor.Name() != "Value" && len(v) > 64<<10 {
 		return limited("source text field exceeds limit")
 	}
@@ -630,6 +637,9 @@ func (s *wireMessage) validateDomainKey(number protoreflect.FieldNumber, v []byt
 func (s *wireMessage) finish() error {
 	if s.credential != nil {
 		return s.credential.finish(s)
+	}
+	if err := s.finishMutationInput(); err != nil {
+		return err
 	}
 	if s.descriptor.Name() == "ActionInput" {
 		reference := s.descriptor.Fields().ByName("reference")

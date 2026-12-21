@@ -191,6 +191,9 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 	if !announcesFeature(ctx, resourcev2.FeatureMutationDryRun) {
 		withoutMutationDryRun(out)
 	}
+	if !announcesFeature(ctx, resourcev2.FeatureMutationPatch) {
+		withoutMutationPatch(out)
+	}
 	if err = responseError(out, nil); err != nil {
 		if r.GetAction() != nil && !r.GetAction().GetDryRun() {
 			err = invalidActionResponse(err)
@@ -376,10 +379,15 @@ func (s *server) dispatchNativeQuery(
 		provider.NativeQuery, encodePageResponse)
 }
 
-// dispatchMutate is the one path of a write and the one path of a dry run, and they never meet: a request with
+// dispatchMutate is the one path of a write, of a dry run and of a patch, and they never meet: a request with
 // dry_run set goes to the provider's MutateDryRun and never to its Mutate, whatever else the provider implements,
-// and only for a host that announced mutationDryRun and a capability that declares it.
+// and only for a host that announced mutationDryRun and a capability that declares it; a request with a patch goes
+// to its MutatePatch and never to its Mutate, and only for a host that announced mutationPatch and a capability
+// that declares it. A dry run of a patch is a dry run: it goes to MutateDryRun, and needs both.
 func (s *server) dispatchMutate(ctx context.Context, op *resourcepb.Request_Mutate) (*resourcepb.Response, error) {
+	if err := checkAnnouncedMutationPatch(ctx, op.Mutate); err != nil {
+		return nil, err
+	}
 	if op.Mutate.GetDryRun() {
 		if err := checkAnnouncedMutationDryRun(ctx, op.Mutate); err != nil {
 			return nil, err
@@ -390,6 +398,14 @@ func (s *server) dispatchMutate(ctx context.Context, op *resourcepb.Request_Muta
 		}
 		return finiteServerOperation(ctx, s, op.Mutate, resourcev2.FromProtoMutationRequest,
 			provider.MutateDryRun, encodeRecordResponse)
+	}
+	if len(op.Mutate.GetPatch()) != 0 {
+		provider, ok := s.impl.(resourcev2.PatchMutator)
+		if !ok {
+			return nil, unsupported("MutatePatch unsupported")
+		}
+		return finiteServerOperation(ctx, s, op.Mutate, resourcev2.FromProtoMutationRequest,
+			provider.MutatePatch, encodeRecordResponse)
 	}
 	provider, ok := s.impl.(resourcev2.Mutator)
 	if !ok {

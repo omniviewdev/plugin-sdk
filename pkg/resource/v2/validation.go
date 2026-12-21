@@ -1135,7 +1135,17 @@ func ValidateCatalogFeatures(c Catalog, features FeatureSet) error {
 	if !features.Has(FeatureMutationDryRun) && catalogDeclaresDryRun(c) {
 		return invalid("dry run capability requires the mutationDryRun trait")
 	}
+	if !features.Has(FeatureMutationPatch) && catalogDeclaresPatch(c) {
+		return invalid("patch capability requires the mutationPatch trait")
+	}
 	return nil
+}
+
+// catalogDeclaresPatch reports whether any capability of the catalog declares Capability.Patch.
+func catalogDeclaresPatch(c Catalog) bool {
+	return slices.ContainsFunc(c.Types, func(t ResourceType) bool {
+		return slices.ContainsFunc(t.Capabilities, func(capability Capability) bool { return capability.Patch })
+	})
 }
 
 // catalogDeclaresDryRun reports whether any capability of the catalog declares Capability.DryRun.
@@ -1151,6 +1161,9 @@ func catalogDeclaresDryRun(c Catalog) bool {
 func ValidateProviderCatalog(ctx context.Context, provider Provider, catalog Catalog) error {
 	if _, dryRuns := provider.(DryRunMutator); !dryRuns && catalogDeclaresDryRun(catalog) {
 		return invalid("dry run capability requires a provider that implements DryRunMutator")
+	}
+	if _, patches := provider.(PatchMutator); !patches && catalogDeclaresPatch(catalog) {
+		return invalid("patch capability requires a provider that implements PatchMutator")
 	}
 	features, err := DetectFeatures(ctx, provider)
 	if err != nil {
@@ -1291,6 +1304,9 @@ func ValidateNativeQueryRequest(v NativeQueryRequest) error {
 // It does not infer supported mutation verbs from the request, except that a dry run is a
 // dry run of create or update alone: a dry run of delete is invalid.
 func ValidateMutationRequest(v MutationRequest) error {
+	if err := checkPatchCount(len(v.Patch)); err != nil {
+		return err
+	}
 	if err := admission(v); err != nil {
 		return err
 	}
@@ -1308,6 +1324,9 @@ func ValidateMutationRequest(v MutationRequest) error {
 	}
 	if err := token(v.ExpectedRevision); err != nil {
 		return err
+	}
+	if v.Patch != nil {
+		return validatePatch(v)
 	}
 	return ValidateValue(v.Input)
 }

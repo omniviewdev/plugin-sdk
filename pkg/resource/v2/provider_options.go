@@ -92,7 +92,13 @@ type Registration[ClientT any] struct {
 	// Capability.DryRun needs it, and a registration that has it without Mutate is never
 	// reached: it admits nothing.
 	MutateDryRun func(context.Context, *ClientT, MutationRequest) (Record, error)
-	Action       func(context.Context, *ClientT, ActionRequest) (Value, error)
+	// MutatePatch applies an admitted field patch to an update, all or none, and returns the
+	// Record it stored. A patch goes here and never to Mutate, so Mutate handles whole objects
+	// only and needs no Patch branch. A capability that declares Capability.Patch needs it,
+	// and a capability that declares Patch and DryRun together also needs MutateDryRun, which
+	// then answers a dry run of a patch.
+	MutatePatch func(context.Context, *ClientT, MutationRequest) (Record, error)
+	Action      func(context.Context, *ClientT, ActionRequest) (Value, error)
 	// PreviewAction answers a dry run of the actions whose descriptor declares
 	// sdkaction.PreviewDryRun: what Action would change, said without changing it. A
 	// descriptor that declares a preview needs it, and an action that declares none is

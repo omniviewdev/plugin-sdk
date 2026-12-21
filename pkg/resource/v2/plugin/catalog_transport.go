@@ -54,6 +54,10 @@ type catalogProjection struct {
 	// FeatureMutationDryRun when the catalog was validated. A catalog that declares a dry run is
 	// valid only while it does, so a confirmation holds only for a provider that still does.
 	dryRunStated bool
+	// patch: Capability.Patch, and patchStated the provider's own FeatureMutationPatch, as dryRun and
+	// dryRunStated are for a dry run.
+	patch       bool
+	patchStated bool
 }
 
 // catalogProjectionOf reads which gated declarations the caller of an incoming call
@@ -65,6 +69,8 @@ func catalogProjectionOf(ctx context.Context, features resourcev2.FeatureSet) ca
 		typePresentation: announcesFeature(ctx, resourcev2.FeatureTypePresentation),
 		dryRun:           announcesFeature(ctx, resourcev2.FeatureMutationDryRun),
 		dryRunStated:     features.Has(resourcev2.FeatureMutationDryRun),
+		patch:            announcesFeature(ctx, resourcev2.FeatureMutationPatch),
+		patchStated:      features.Has(resourcev2.FeatureMutationPatch),
 	}
 }
 
