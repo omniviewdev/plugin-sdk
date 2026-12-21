@@ -36,23 +36,26 @@ func (x lineIndex) line(offset int) int {
 }
 
 // checkText applies the rules of every file. It reports false when the file
-// is not UTF-8, and no other rule can be read from it.
+// breaks a character rule (UTF-8, a byte-order mark, a control or invisible
+// character): such a file is not decoded, so that no YAML feature can hide
+// behind a refused character.
 func checkText(c *findings, file, text string) bool {
 	lines := newLineIndex(text)
 	if !utf8.ValidString(text) {
 		c.errorf(file, lines.line(firstInvalid(text)), RuleUTF8, "the file is not valid UTF-8")
 		return false
 	}
-	if strings.HasPrefix(text, "\ufeff") {
+	bom := strings.HasPrefix(text, "\ufeff")
+	if bom {
 		c.errorf(file, 1, RuleBOM, "the file starts with a byte-order mark")
 	}
 	if strings.HasPrefix(text, "#!") {
 		c.errorf(file, 1, RuleShebang, "the file starts with #!; a pack holds text, not a script")
 	}
-	checkCharacters(c, file, text, lines.line, true)
+	clean := checkCharacters(c, file, text, lines.line, true)
 	checkEnvelopeTag(c, file, text, lines.line)
 	checkHostText(c, file, text, 0)
-	return true
+	return clean && !bom
 }
 
 // checkValue applies the character, envelope and host text rules to a string
@@ -70,22 +73,28 @@ func checkValue(c *findings, file string, line int, value string) {
 }
 
 // checkCharacters refuses every control character but newline and tab, and
-// every character that hides or moves text. A file may start with a
-// byte-order mark, which checkText reports by its own rule.
-func checkCharacters(c *findings, file, text string, lineAt func(int) int, isFile bool) {
+// every character that hides or moves text, and reports whether there was
+// none. A file may start with a byte-order mark, which checkText reports by
+// its own rule.
+func checkCharacters(c *findings, file, text string, lineAt func(int) int, isFile bool) bool {
+	clean := true
 	for i, r := range text {
 		switch {
 		case r == '\n' || r == '\t' || (isFile && i == 0 && r == '\ufeff'):
 		case r == '\r':
+			clean = false
 			c.errorf(file, lineAt(i), RuleControlCharacter, "a carriage return; use LF line endings")
 		case unicode.IsControl(r):
+			clean = false
 			c.errorf(file, lineAt(i), RuleControlCharacter,
 				"control character U+%04X; only newline and tab are allowed", r)
 		case formatCharacter(r):
+			clean = false
 			c.errorf(file, lineAt(i), RuleFormatCharacter,
 				"invisible formatting character U+%04X, which can hide or reorder text", r)
 		}
 	}
+	return clean
 }
 
 func firstInvalid(text string) int {

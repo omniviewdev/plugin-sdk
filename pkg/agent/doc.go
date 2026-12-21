@@ -6,6 +6,14 @@
 // file gains nothing by linking it, but an installed archive must not smuggle
 // in a link, so a pack holds no symbolic link and no file with a second name.
 //
+// Two limits are stated, not closed. A folder swapped for a link inside the
+// bundle between its listing and its open leads the walk to other files of
+// the same bundle: os.Root keeps everything inside it, and a plugin that swaps
+// its own files reads nothing it could not have written into its declared
+// files. The second-name check is defence in depth for the same reason, so it
+// runs only where the system reports a link count (Unix, and Windows through
+// the open handle).
+//
 // [Load] reads only the files the manifest declares, through the given fs.FS,
 // and only after it has checked each file's size against its bound. It refuses
 // a symbolic link anywhere under agent/ and never follows one. It lists the

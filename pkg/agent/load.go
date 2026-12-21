@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
@@ -79,15 +80,46 @@ func Load(fsys fs.FS, spec config.AgentSpec, pluginID string) (Pack, []Finding) 
 // LoadDir loads the agent pack of the plugin in the folder dir, through an
 // os.Root opened at dir: no path, link or file swapped in while it reads can
 // lead outside dir. It is the way to load a pack from disk.
+//
+// dir must be a trusted, already resolved path, such as the host's folder of
+// installed plugins joined with the plugin id: os.OpenRoot follows links in
+// it. LoadDir refuses a dir whose last component is a link.
+//
+// Every file is opened without blocking (O_NONBLOCK on Unix), so a pipe or a
+// device swapped in for a declared file is refused by the regular-file check
+// instead of holding the load. Windows has no pipe in a folder, and os.Root
+// does not open its reserved device names.
 func LoadDir(dir string, spec config.AgentSpec, pluginID string) (Pack, []Finding) {
+	var c findings
+	info, err := os.Lstat(dir)
+	switch {
+	case err != nil:
+		c.errorf(bundleRoot, 0, RuleRead, "the plugin folder cannot be opened")
+	case info.Mode()&fs.ModeSymlink != 0:
+		c.errorf(bundleRoot, 0, RuleSymlink, "the plugin folder is a symbolic link; pass the resolved folder")
+	case !info.IsDir():
+		c.errorf(bundleRoot, 0, RuleFileType, "the plugin folder must be a folder")
+	}
+	if len(c.list) > 0 {
+		return Pack{}, c.sorted()
+	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		var c findings
 		c.errorf(bundleRoot, 0, RuleRead, "the plugin folder cannot be opened")
 		return Pack{}, c.sorted()
 	}
 	defer root.Close()
-	return Load(root.FS(), spec, pluginID)
+	return Load(rootFS{root: root}, spec, pluginID)
+}
+
+// rootFS opens every name through an os.Root, read-only and without blocking.
+type rootFS struct{ root *os.Root }
+
+func (r rootFS) Open(name string) (fs.File, error) {
+	if !fs.ValidPath(name) {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrInvalid}
+	}
+	return r.root.OpenFile(filepath.FromSlash(name), os.O_RDONLY|openFlags, 0)
 }
 
 func (l *loader) load(spec config.AgentSpec, pluginID string) {
@@ -304,7 +336,7 @@ func (l *loader) sameFile(name string, file fs.File, listed fs.FileInfo, limit i
 		l.c.errorf(name, 0, RuleRead, "the file cannot be read")
 	case !info.Mode().IsRegular():
 		l.c.errorf(name, 0, RuleFileType, "must be a regular file")
-	case hardLinked(info):
+	case hardLinked(file, info):
 		l.c.errorf(name, 0, RuleHardLink, "the file has another name; a pack holds no links")
 	case os.SameFile(listed, listed) && !os.SameFile(listed, info):
 		// os.SameFile knows only the os package's file infos.

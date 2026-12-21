@@ -80,12 +80,41 @@ func TestFindingsNeverQuoteThePack(t *testing.T) {
 }
 
 func TestFenceWithoutFrontMatter(t *testing.T) {
-	for _, text := range []string{"---", "---\n", "---\n---", "---\n---\n", "---\r\n"} {
+	for _, text := range []string{"---", "---\n", "---\n---", "---\n---\n"} {
 		fsys, spec := promptOnly(text)
 		_, findings := agent.Load(fsys, spec, "widgets")
 		require.NotEmpty(t, findings, "%q", text)
 		require.Contains(t, lines(findings), "agent/prompts/explain.prompt.md:1: front-matter", "%q", text)
 	}
+}
+
+// TestRawRuleFailureStopsBeforeDecoding: a file that breaks a character rule
+// is not decoded, so no YAML feature can hide behind a refused character.
+func TestRawRuleFailureStopsBeforeDecoding(t *testing.T) {
+	const file = "agent/prompts/explain.prompt.md:"
+	cases := map[string]struct {
+		text string
+		want []string
+	}{
+		"byte-order mark before a directive": {
+			"---\n\ufeff%TAG !e! tag:example.com,2000:\nname: explain\ntitle: T\ndescription: Use when asked.\n---\nx\n",
+			[]string{file + "2: format-character"},
+		},
+		"control character and an unknown key": {
+			"---\nname: explain\ncolour: red\n---\nx\x07\n",
+			[]string{file + "5: control-character"},
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			fsys, spec := promptOnly(tc.text)
+			_, findings := agent.Load(fsys, spec, "widgets")
+			require.Equal(t, tc.want, lines(findings))
+		})
+	}
+	fsys, spec := instructionsOnly("---\ntitle: x\x07\n---\n## Heading\n")
+	_, findings := agent.Load(fsys, spec, "widgets")
+	require.Equal(t, []string{"agent/instructions.md:2: control-character"}, lines(findings))
 }
 
 // TestFrontMatterIsPlainAndBounded: no directive, tag, anchor, alias or merge
@@ -180,6 +209,14 @@ func TestLoadDir(t *testing.T) {
 	_, findings = agent.LoadDir(filepath.Join(bundle, "absent"), config.AgentSpec{Instructions: "agent/instructions.md"},
 		"widgets")
 	require.Equal(t, []string{".:0: read"}, lines(findings))
+
+	// The root must already be resolved: a link as its last component is refused.
+	valid, err := filepath.Abs(filepath.Join("testdata", "valid"))
+	require.NoError(t, err)
+	linked := filepath.Join(t.TempDir(), "plugin")
+	require.NoError(t, os.Symlink(valid, linked))
+	_, findings = agent.LoadDir(linked, *meta.Agent, meta.ID)
+	require.Equal(t, []string{".:0: symlink"}, lines(findings))
 }
 
 // TestHardLinksAreRefused: a file with a second name may be a file outside
