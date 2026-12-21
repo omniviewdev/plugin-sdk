@@ -5,7 +5,9 @@ import (
 	"context"
 	"io"
 	"os"
+	"os/signal"
 	"runtime/debug"
+	"syscall"
 
 	"github.com/spf13/cobra"
 
@@ -17,8 +19,18 @@ import (
 // version is stamped at release time with -ldflags "-X main.version=<version>". A source build leaves it empty.
 var version string
 
+// main owns the signals: an interrupt cancels the context that every command runs under, and a command that
+// runs another process (ov agent eval) stops it. A second interrupt, after the first has been seen, is not
+// caught, so it ends ov whatever a command does with its context.
 func main() {
-	os.Exit(run(context.Background(), os.Args[1:], os.Stdout, os.Stderr))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-ctx.Done()
+		stop()
+	}()
+	status := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
+	stop()
+	os.Exit(status)
 }
 
 // run executes ov with args and returns its exit status. It renders every error once, through cliexit.

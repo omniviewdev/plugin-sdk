@@ -39,8 +39,12 @@ type evalOptions struct {
 	skills     []string
 	out        string
 	run        string
+	timeout    time.Duration
 	json       bool
 }
+
+// defaultTimeout bounds one call of a runner or grader unless --timeout says otherwise.
+const defaultTimeout = 10 * time.Minute
 
 func evalCommand(h hooks) *cobra.Command {
 	var o evalOptions
@@ -78,6 +82,8 @@ func evalCommand(h hooks) *cobra.Command {
 	flags.StringArrayVar(&o.skills, "skill", nil, "Run only this skill; repeat for more")
 	flags.StringVar(&o.out, "out", "", "Folder for the results, which must exist, instead of "+evalResultsDir)
 	flags.StringVar(&o.run, "run", "", "Name of the run folder; the UTC start time by default")
+	flags.DurationVar(&o.timeout, "timeout", defaultTimeout,
+		"Longest one call of the runner or grader may take, such as 30s or 5m; 0 for no bound")
 	flags.BoolVar(&o.json, "json", false, "Emit a JSON report")
 	return cmd
 }
@@ -91,21 +97,52 @@ type skillSummary struct {
 	Results    string `json:"results"`
 }
 
-func runEvals(cmd *cobra.Command, dir string, o evalOptions, h hooks) error {
+// validate checks the flags that need no file.
+func (o evalOptions) validate() error {
 	switch {
 	case o.runner == "":
 		return cliexit.Usage("--runner is required")
 	case o.grader == "" && len(o.graderArgs) > 0:
 		return cliexit.Usage("--grader-arg needs --grader")
+	case o.timeout < 0:
+		return cliexit.Usage("--timeout must not be negative")
 	case o.run != "" && !runNamePattern.MatchString(o.run):
 		return cliexit.Usage("--run must be 1 to 64 letters, digits, '.', '_' or '-', and start with a letter or digit")
+	}
+	return nil
+}
+
+// runners returns the commands that answer and that grade.
+func (o evalOptions) runners() (eval.Runner, eval.Runner) {
+	answers := eval.ExecRunner{Program: o.runner, Args: o.runnerArgs, Timeout: o.timeout}
+	if o.grader == "" {
+		return answers, answers
+	}
+	return answers, eval.ExecRunner{Program: o.grader, Args: o.graderArgs, Timeout: o.timeout}
+}
+
+// runName is the name of the run folder: --run, or the UTC time the run started.
+func (o evalOptions) runName(h hooks) string {
+	if o.run != "" {
+		return o.run
+	}
+	now := time.Now
+	if h.now != nil {
+		now = h.now
+	}
+	return now().UTC().Format(runIDLayout)
+}
+
+func runEvals(cmd *cobra.Command, dir string, o evalOptions, h hooks) error {
+	if err := o.validate(); err != nil {
+		return err
 	}
 	pluginRoot, err := openPluginFolder(dir, h)
 	if err != nil {
 		return err
 	}
 	defer pluginRoot.Close()
-	pack, err := loadAgentPack(cmd, dir, pluginRoot)
+	pack, err := loadAgentPack(cmd, dir, pluginRoot, o.json)
 	if err != nil {
 		return err
 	}
@@ -113,19 +150,24 @@ func runEvals(cmd *cobra.Command, dir string, o evalOptions, h hooks) error {
 	if err != nil {
 		return err
 	}
-	outRoot, base, display, err := openResults(pluginRoot, dir, o.out)
+	agentTree, err := agentFolders(pluginRoot)
+	if err != nil {
+		return err
+	}
+	outRoot, base, display, err := openResults(pluginRoot, dir, o.out, agentTree)
 	if err != nil {
 		return err
 	}
 	if outRoot != pluginRoot {
 		defer outRoot.Close()
 	}
-
-	answers := eval.ExecRunner{Program: o.runner, Args: o.runnerArgs}
-	var graders eval.Runner = answers
-	if o.grader != "" {
-		graders = eval.ExecRunner{Program: o.grader, Args: o.graderArgs}
+	// Before any runner is started: no folder of the results may be in the agent tree.
+	for _, skill := range skills {
+		if err = checkNotInAgent(outRoot, path.Join(base, skill.Name), agentTree); err != nil {
+			return err
+		}
 	}
+	answers, graders := o.runners()
 	results := make([]*eval.Result, 0, len(skills))
 	for _, skill := range skills {
 		result, runErr := evalSkill(cmd.Context(), pluginRoot, skill, answers, graders)
@@ -135,15 +177,8 @@ func runEvals(cmd *cobra.Command, dir string, o evalOptions, h hooks) error {
 		results = append(results, result)
 	}
 
-	run := o.run
-	if run == "" {
-		now := time.Now
-		if h.now != nil {
-			now = h.now
-		}
-		run = now().UTC().Format(runIDLayout)
-	}
-	if err = writeResults(outRoot, h, base, run, results); err != nil {
+	run := o.runName(h)
+	if err = writeResults(outRoot, h, base, run, results, agentTree); err != nil {
 		return err
 	}
 	summaries := make([]skillSummary, 0, len(results))
@@ -162,7 +197,7 @@ func runEvals(cmd *cobra.Command, dir string, o evalOptions, h hooks) error {
 
 // loadAgentPack loads the pack that plugin.yaml declares, as ov agent lint does, and refuses a pack with an
 // error: the findings are printed and nothing is run.
-func loadAgentPack(cmd *cobra.Command, dir string, root *os.Root) (agent.Pack, error) {
+func loadAgentPack(cmd *cobra.Command, dir string, root *os.Root, jsonOutput bool) (agent.Pack, error) {
 	data, _, err := readManifest(root, codeEvalFailed)
 	if err != nil {
 		return agent.Pack{}, err
@@ -176,7 +211,7 @@ func loadAgentPack(cmd *cobra.Command, dir string, root *os.Root) (agent.Pack, e
 	}
 	pack, findings := agent.LoadDir(dir, *meta.Agent, meta.ID)
 	if agent.HasErrors(findings) {
-		if err = writeFindings(cmd.OutOrStdout(), findings); err != nil {
+		if err = writeLint(cmd.OutOrStdout(), findings, jsonOutput); err != nil {
 			return agent.Pack{}, cliexit.Exit(cliexit.StatusFailure)
 		}
 		return agent.Pack{}, cliexit.Exit(cliexit.StatusInvalid)
@@ -205,8 +240,9 @@ func selectSkills(pack agent.Pack, names []string) ([]agent.Skill, error) {
 
 // openResults opens the folder the results go into and returns it with the slash path of the folder of results
 // inside it and the path to show. By default it is the plugin folder, which is already open. A folder named by
-// out must exist and may not be the agent folder or inside it.
-func openResults(pluginRoot *os.Root, dir, out string) (*os.Root, string, string, error) {
+// out must exist, and the folder that is opened may not be the agent folder or inside it: that is checked on the
+// identity of the open folder, never on how its path is written.
+func openResults(pluginRoot *os.Root, dir, out string, agentTree []os.FileInfo) (*os.Root, string, string, error) {
 	if out == "" {
 		return pluginRoot, evalResultsDir, filepath.Join(dir, filepath.FromSlash(evalResultsDir)), nil
 	}
@@ -214,42 +250,60 @@ func openResults(pluginRoot *os.Root, dir, out string) (*os.Root, string, string
 	if err != nil {
 		return nil, "", "", cliexit.Fail(cliexit.StatusFailure, codeEvalFailed, "the --out folder cannot be opened")
 	}
-	inside, err := insideAgentFolder(dir, out)
-	if err != nil || inside {
+	opened, err := root.Stat(".")
+	if err != nil {
 		root.Close()
-		if err != nil {
-			return nil, "", "", cliexit.Fail(cliexit.StatusFailure, codeEvalFailed, "the --out folder cannot be checked")
-		}
+		return nil, "", "", cliexit.Fail(cliexit.StatusFailure, codeEvalFailed, "the --out folder cannot be checked")
+	}
+	if inAgentTree(agentTree, opened) {
+		root.Close()
 		return nil, "", "", cliexit.Usage("--out must not be the agent folder or a folder inside it")
 	}
 	return root, ".", out, nil
 }
 
-// insideAgentFolder reports whether out is the agent folder of the plugin in dir or a folder inside it, once
-// links are followed.
-func insideAgentFolder(dir, out string) (bool, error) {
-	agentPath, err := resolve(filepath.Join(dir, agentFolder))
-	if err != nil {
-		return false, err
-	}
-	outPath, err := resolve(out)
-	if err != nil {
-		return false, err
-	}
-	rel, err := filepath.Rel(agentPath, outPath)
-	if err != nil {
-		return false, err
-	}
-	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)), nil
+// errResultsInAgent is the refusal of a results folder that would be the agent folder or inside it.
+func errResultsInAgent() error {
+	return cliexit.Usage("the results would be written inside the agent folder")
 }
 
-// resolve returns the absolute path of p with every link followed.
-func resolve(p string) (string, error) {
-	abs, err := filepath.Abs(p)
+// agentFolders returns the identity of the agent folder of the plugin and of every folder under it. Lint passed,
+// so the tree holds only what the manifest declares, and it is small.
+func agentFolders(pluginRoot *os.Root) ([]os.FileInfo, error) {
+	var folders []os.FileInfo
+	err := fs.WalkDir(pluginRoot.FS(), agentFolder, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return err
+		}
+		info, infoErr := d.Info()
+		folders = append(folders, info)
+		return infoErr
+	})
 	if err != nil {
-		return "", err
+		return nil, cliexit.Fail(cliexit.StatusFailure, codeEvalFailed, "the agent folder cannot be read")
 	}
-	return filepath.EvalSymlinks(abs)
+	return folders, nil
+}
+
+// inAgentTree reports whether info is one of the folders of the agent tree.
+func inAgentTree(agentTree []os.FileInfo, info os.FileInfo) bool {
+	return slices.ContainsFunc(agentTree, func(folder os.FileInfo) bool { return os.SameFile(folder, info) })
+}
+
+// checkNotInAgent refuses the folders of name, a slash path, that exist in root and are in the agent tree.
+// A folder that does not exist yet is a new folder, and a new folder is not in the tree.
+func checkNotInAgent(root *os.Root, name string, agentTree []os.FileInfo) error {
+	parts := strings.Split(name, "/")
+	for i := range parts {
+		info, err := root.Lstat(filepath.FromSlash(strings.Join(parts[:i+1], "/")))
+		if err != nil {
+			return nil //nolint:nilerr // The rest of the path does not exist.
+		}
+		if inAgentTree(agentTree, info) {
+			return errResultsInAgent()
+		}
+	}
+	return nil
 }
 
 // evalSkill runs the evals of one skill. Everything it reads is what the loader kept and checked; the text of
@@ -257,7 +311,7 @@ func resolve(p string) (string, error) {
 func evalSkill(
 	ctx context.Context, pluginRoot *os.Root, skill agent.Skill, answers, graders eval.Runner,
 ) (*eval.Result, error) {
-	refs, err := eval.ReadReferences(pluginRoot.FS(), skill)
+	refs, err := eval.ReadReferences(pluginRoot, skill)
 	if err != nil {
 		return nil, cliexit.Fail(cliexit.StatusFailure, codeEvalFailed, shown(err.Error()))
 	}
@@ -298,9 +352,9 @@ func describe(skill string, err error) string {
 
 // writeResults writes the result files of every skill under base/<skill>/<run>/ in root. Every folder and file it
 // makes is recorded; a failure removes those, and only those that are still what it made.
-func writeResults(root *os.Root, h hooks, base, run string, results []*eval.Result) error {
+func writeResults(root *os.Root, h hooks, base, run string, results []*eval.Result, agentTree []os.FileInfo) error {
 	c := &creator{root: root, h: h}
-	if err := writeRuns(c, base, run, results); err != nil {
+	if err := writeRuns(c, base, run, results, agentTree); err != nil {
 		c.rollback()
 		var failure *cliexit.Error
 		if errors.As(err, &failure) {
@@ -311,7 +365,7 @@ func writeResults(root *os.Root, h hooks, base, run string, results []*eval.Resu
 	return nil
 }
 
-func writeRuns(c *creator, base, run string, results []*eval.Result) error {
+func writeRuns(c *creator, base, run string, results []*eval.Result, agentTree []os.FileInfo) error {
 	for _, result := range results {
 		files, err := result.Files()
 		if err != nil {
@@ -319,6 +373,10 @@ func writeRuns(c *creator, base, run string, results []*eval.Result) error {
 		}
 		skillDir := path.Join(base, result.Skill)
 		if err = c.ensureDir(skillDir); err != nil {
+			return err
+		}
+		// The check again on what is there now: nothing is created in a folder of the agent tree.
+		if err = checkNotInAgent(c.root, skillDir, agentTree); err != nil {
 			return err
 		}
 		runDir := path.Join(skillDir, run)

@@ -6,8 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"io/fs"
+	"os"
 	"strings"
 	"unicode/utf8"
 
@@ -24,24 +23,24 @@ type ReferenceText struct {
 // root, in the order Load listed them. The loader keeps a reference's name,
 // size and digest and not its text, so the text is read again here, within the
 // bound and only after the digest matches: a file that is not the file Load
-// checked is refused. The errors name the reference, whose name Load checked.
-func ReadReferences(fsys fs.FS, skill agent.Skill) ([]ReferenceText, error) {
+// checked is refused. A file is opened without blocking and must be a regular
+// file, so a pipe swapped in after the load cannot hold the run. The errors
+// name the reference, whose name Load checked.
+func ReadReferences(root *os.Root, skill agent.Skill) ([]ReferenceText, error) {
 	refs := make([]ReferenceText, 0, len(skill.References))
 	for _, ref := range skill.References {
 		if ref.Size > agent.MaxReferenceBytes {
 			return nil, fmt.Errorf("the reference %s is above its bound", ref.Name)
 		}
-		file, err := fsys.Open(ref.File)
-		if err != nil {
-			return nil, fmt.Errorf("the reference %s cannot be read", ref.Name)
-		}
-		data, err := io.ReadAll(io.LimitReader(file, agent.MaxReferenceBytes+1))
-		closeErr := file.Close()
+		// The loader's open: it does not block on a pipe, and it refuses what is not a regular file.
+		data, err := agent.ReadRegularFile(root, ref.File, agent.MaxReferenceBytes)
 		switch {
-		case err != nil || closeErr != nil:
-			return nil, fmt.Errorf("the reference %s cannot be read", ref.Name)
-		case len(data) > agent.MaxReferenceBytes:
+		case errors.Is(err, agent.ErrNotRegular):
+			return nil, fmt.Errorf("the reference %s is not a regular file", ref.Name)
+		case errors.Is(err, agent.ErrTooLarge):
 			return nil, fmt.Errorf("the reference %s is above its bound", ref.Name)
+		case err != nil:
+			return nil, fmt.Errorf("the reference %s cannot be read", ref.Name)
 		}
 		if sum := sha256.Sum256(data); hex.EncodeToString(sum[:]) != ref.SHA256 {
 			return nil, fmt.Errorf("the reference %s changed after it was checked", ref.Name)

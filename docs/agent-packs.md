@@ -205,12 +205,14 @@ A `plugin.yaml` that fails the decode is reported as one error line, `invalid_ma
 
 ```sh
 ov agent eval [path] --runner <command> [--runner-arg <arg>]... [--grader <command> [--grader-arg <arg>]...]
-              [--skill <name>]... [--out <folder>] [--run <name>] [--json]
+              [--skill <name>]... [--out <folder>] [--run <name>] [--timeout <duration>] [--json]
 ```
 
 `eval` shows whether a skill helps. For each case of each skill's `evals.json` it asks for two answers to the same prompt: the baseline, with the fixture's system text and the prompt only, and one with the text of the skill and its references added. Then it grades each answer against the assertions of the case. It prints one line for each skill, such as `inspect_resource: 2 assertions, baseline 0 met, with skill 2 met`, and the folder of the results.
 
 **`ov` has no model.** It holds no key, reads no credential and opens no network connection. The `--runner` command is your own tool, and it picks the model. `ov` runs it directly, never through a shell, once for each request, with the environment of the `ov` process and nothing added. `--runner-arg` and `--grader-arg` give it arguments. Its standard error is discarded. `--grader` names another command for grading; the runner is the grader by default.
+
+The command runs in a process group of its own (a job object on Windows). An interrupt (Ctrl+C or SIGTERM) of `ov` cancels the run, and `ov` then kills the whole group: the command and everything it started. So does `--timeout`, which bounds each call of the runner or grader and is 10 minutes by default (`0` means no bound). A descendant that outlives the command and keeps its output open does not hold `ov`: it is stopped once the command has gone. A second interrupt ends `ov` at once.
 
 **A request** is one JSON object on the command's standard input, and the answer is the text on its standard output, at most 64 KiB:
 
@@ -219,16 +221,16 @@ ov agent eval [path] --runner <command> [--runner-arg <arg>]... [--grader <comma
 ```
 
 - `task` is `answer` or `grade`. `system` is the `system` key of the fixture, when the fixture is a `.json` file, or the whole fixture when it is another file. `files` are the files the case names.
-- The with-skill request has a `skill` key: the body of `SKILL.md`, then each file of the skill's `references/` under a `## Reference: <name>` heading, in name order. A reference is read again for this and must have the digest the loader checked. (`SKILL.md` has no machine-readable citation of a reference, so every reference of the skill is added.)
+- The with-skill request has a `skill` key: the body of `SKILL.md`, then each file of the skill's `references/` under a `## Reference: <name>` heading, in name order. A reference is read again for this, opened as the loader opens a file (without blocking, regular files only), and must have the digest the loader checked. (`SKILL.md` has no machine-readable citation of a reference, so every reference of the skill is added.)
 - A `grade` request has `answer`, `expected_output` and `assertions`, and the same `system`, `prompt` and `files`. It must answer with one JSON object, `{"results":[{"met":true,"evidence":"..."}]}`, with one result for each assertion, in order. `evidence` is optional, at most 1 KiB. Any other key, a missing or extra result, or text that is not that object is an error.
 
 **What it reads** is what the loader kept: `ov agent eval` loads the pack as `ov agent lint` does and runs nothing if there is an error. It never runs a file of the pack, and never fetches an address that appears in pack text.
 
-**Where results go.** Never under `agent/`. A run changes no file there, and a file under `agent/` that is not declared would fail lint and count against the 1 MiB bound. By default results go to `.ov/agent-evals/<skill>/<run>/` in the plugin folder, where `<run>` is the UTC start time, such as `20261221T153045Z`. `--run <name>` picks another name, and a run folder that exists is never replaced. `--out <folder>` puts `<skill>/<run>/` in a folder you name instead. It must exist, and it may not be the agent folder or inside it. You may want to add `.ov/` to your `.gitignore`, or commit a run you want to keep.
+**Where results go.** Never under `agent/`. A run changes no file there, and a file under `agent/` that is not declared would fail lint and count against the 1 MiB bound. By default results go to `.ov/agent-evals/<skill>/<run>/` in the plugin folder, where `<run>` is the UTC start time, such as `20261221T153045Z`. `--run <name>` picks another name, and a run folder that exists is never replaced. `--out <folder>` puts `<skill>/<run>/` in a folder you name instead. It must exist, and it may not be the agent folder or inside it. That is checked on the folder that `ov` has open, not on the text of the path, so a path through a link (`link/..`) cannot lead into `agent/`; a skill named `agent` with `--out <plugin folder>` is refused for the same reason. Both are refused before any runner starts. You may want to add `.ov/` to your `.gitignore`, or commit a run you want to keep.
 
 The run folder holds `baseline.json` and `with-skill.json` (the answers) and `grading.json` (the grades, with the count of assertions met by each). They hold the digest of `SKILL.md` and no time, path or environment value. Every control and format character in a runner's text is written as an escape. They are written through `os.Root` only after every case has run. If anything fails, `ov` removes only the files and folders it made, and only if they are still what it made. A run that fails writes nothing.
 
-`--json` prints `{"skills":[{"name","assertions","baseline_met","with_skill_met","results"}]}`.
+`--json` prints `{"skills":[{"name","assertions","baseline_met","with_skill_met","results"}]}`. If the pack has an error, it prints the same `{"findings":[...]}` report as `ov agent lint --json`, and an error object for any other failure: the output is JSON on every exit path.
 
 | Status | Meaning |
 | --- | --- |

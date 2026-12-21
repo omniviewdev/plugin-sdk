@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -11,14 +12,13 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
-	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
-	"testing/fstest"
 
 	"github.com/stretchr/testify/require"
 	"golang.org/x/tools/txtar"
@@ -28,8 +28,35 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
-// helperEnv names the mode in which this test binary acts as the author's runner command.
-const helperEnv = "OV_EVAL_TEST_HELPER"
+const (
+	// helperEnv names the mode in which this test binary acts as the author's runner command.
+	helperEnv = "OV_EVAL_TEST_HELPER"
+	// fifoEnv names the folder with the two named pipes that the process-group tests use.
+	fifoEnv = "OV_EVAL_TEST_FIFOS"
+)
+
+// environmentDigest is the SHA-256 of the sorted KEY=VALUE entries of env, each with its length in front. A test
+// compares digests and never prints an environment: it can hold a secret.
+func environmentDigest(env []string) string {
+	entries := slices.Sorted(slices.Values(env))
+	hash := sha256.New()
+	for _, entry := range entries {
+		var size [binary.MaxVarintLen64]byte
+		hash.Write(size[:binary.PutUvarint(size[:], uint64(len(entry)))])
+		hash.Write([]byte(entry))
+	}
+	return hex.EncodeToString(hash.Sum(nil))
+}
+
+// block never returns: it reads a pipe whose write end it keeps.
+func block() {
+	r, w, err := os.Pipe()
+	if err != nil {
+		return
+	}
+	_ = w
+	_, _ = r.Read(make([]byte, 1))
+}
 
 func TestMain(m *testing.M) {
 	if mode := os.Getenv(helperEnv); mode != "" {
@@ -52,44 +79,74 @@ func helper(mode string) int {
 		fmt.Fprint(os.Stdout, "fine")
 		fmt.Fprint(os.Stderr, "SECRET-STDERR")
 	case "env":
-		os.Stdout.WriteString(strings.Join(os.Environ(), "\n"))
+		os.Stdout.WriteString(environmentDigest(os.Environ()))
 	case "big":
 		os.Stdout.Write(bytes.Repeat([]byte("a"), eval.MaxAnswerBytes+10))
+	case "hang", "descendant-exit":
+		// A command that starts a descendant, which holds the standard output and one end of the alive pipe for ever.
+		dir := os.Getenv(fifoEnv)
+		alive, err := os.OpenFile(filepath.Join(dir, "alive"), os.O_WRONLY, 0)
+		if err != nil {
+			return 4
+		}
+		holder := exec.Command(os.Args[0])
+		holder.Env = append(os.Environ(), helperEnv+"=hold")
+		holder.Stdout = os.Stdout
+		holder.ExtraFiles = []*os.File{alive}
+		if holder.Start() != nil {
+			return 4
+		}
+		alive.Close()
+		if mode == "descendant-exit" {
+			os.Stdout.WriteString("answer")
+			return 0
+		}
+		ready, err := os.OpenFile(filepath.Join(dir, "ready"), os.O_WRONLY, 0)
+		if err != nil {
+			return 4
+		}
+		_, _ = ready.Write([]byte{1})
+		ready.Close()
+		block()
+	case "hold":
+		block()
 	}
 	return 0
 }
 
 func program() eval.ExecRunner { return eval.ExecRunner{Program: os.Args[0]} }
 
-// loadPack loads the recorded pack: its skill and the plugin bundle.
-func loadPack(t *testing.T) (agent.Skill, fs.FS) {
+// loadPack writes the recorded pack to a new folder and loads it: its skill, the folder, and the folder opened as a
+// root.
+func loadPack(t *testing.T) (agent.Skill, string, *os.Root) {
 	t.Helper()
 	archive, err := txtar.ParseFile(filepath.Join("testdata", "recorded", "pack.txtar"))
 	require.NoError(t, err)
+	dir := t.TempDir()
 	var manifest []byte
-	files := archive.Files[:0]
 	for _, f := range archive.Files {
 		if f.Name == "plugin.yaml" {
 			manifest = f.Data
-		} else {
-			files = append(files, f)
 		}
+		name := filepath.Join(dir, filepath.FromSlash(f.Name))
+		require.NoError(t, os.MkdirAll(filepath.Dir(name), 0o750))
+		require.NoError(t, os.WriteFile(name, f.Data, 0o600))
 	}
-	archive.Files = files
-	fsys, err := txtar.FS(archive)
-	require.NoError(t, err)
 	var meta config.PluginMeta
 	require.NoError(t, meta.Load(bytes.NewReader(manifest)))
-	pack, findings := agent.Load(fsys, *meta.Agent, meta.ID)
+	pack, findings := agent.LoadDir(dir, *meta.Agent, meta.ID)
 	require.Empty(t, findings)
 	require.Len(t, pack.Skills, 1)
-	return pack.Skills[0], fsys
+	root, err := os.OpenRoot(dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { root.Close() })
+	return pack.Skills[0], dir, root
 }
 
 func inputFor(t *testing.T) eval.Input {
 	t.Helper()
-	skill, fsys := loadPack(t)
-	refs, err := eval.ReadReferences(fsys, skill)
+	skill, _, root := loadPack(t)
+	refs, err := eval.ReadReferences(root, skill)
 	require.NoError(t, err)
 	system, err := eval.System(skill.Evals)
 	require.NoError(t, err)
@@ -284,7 +341,7 @@ func TestParseGrades(t *testing.T) {
 }
 
 func TestSystemComesFromTheFixture(t *testing.T) {
-	skill, _ := loadPack(t)
+	skill, _, _ := loadPack(t)
 	system, err := eval.System(skill.Evals)
 	require.NoError(t, err)
 	require.Equal(t, "You answer questions about widgets.", system)
@@ -303,38 +360,45 @@ func TestSystemComesFromTheFixture(t *testing.T) {
 }
 
 func TestReadReferencesVerifiesTheDigestTheLoaderGave(t *testing.T) {
-	skill, fsys := loadPack(t)
-	refs, err := eval.ReadReferences(fsys, skill)
+	skill, dir, root := loadPack(t)
+	refs, err := eval.ReadReferences(root, skill)
 	require.NoError(t, err)
 	require.Equal(t, []eval.ReferenceText{
 		{Name: "memory.md", Text: "Memory grows until each restart.\n"},
 		{Name: "sizes.md", Text: "A small widget holds one item.\n"},
 	}, refs)
 
-	changed := fstest.MapFS{}
-	require.NoError(t, fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil || d.IsDir() {
-			return walkErr
-		}
-		data, readErr := fs.ReadFile(fsys, p)
-		changed[p] = &fstest.MapFile{Data: data}
-		return readErr
-	}))
-	changed["agent/skills/inspect/references/memory.md"] = &fstest.MapFile{Data: []byte("Changed after the check.\n")}
-	_, err = eval.ReadReferences(changed, skill)
+	memory := filepath.Join(dir, "agent", "skills", "inspect", "references", "memory.md")
+	require.NoError(t, os.WriteFile(memory, []byte("Changed after the check.\n"), 0o600))
+	_, err = eval.ReadReferences(root, skill)
 	require.EqualError(t, err, "the reference memory.md changed after it was checked")
 
-	delete(changed, "agent/skills/inspect/references/memory.md")
-	_, err = eval.ReadReferences(changed, skill)
+	require.NoError(t, os.Remove(memory))
+	_, err = eval.ReadReferences(root, skill)
 	require.EqualError(t, err, "the reference memory.md cannot be read")
 
-	sum := sha256.Sum256([]byte(strings.Repeat("a", agent.MaxReferenceBytes+1)))
+	// A file that grew past the bound is refused before it is read, by what the loader recorded and by the file.
 	big := skill
-	big.References = []agent.Reference{
-		{Name: "x.md", File: "x.md", Size: agent.MaxReferenceBytes + 1, SHA256: hex.EncodeToString(sum[:])},
-	}
-	_, err = eval.ReadReferences(fstest.MapFS{"x.md": {Data: bytes.Repeat([]byte("a"), agent.MaxReferenceBytes+1)}}, big)
+	big.References = []agent.Reference{{Name: "x.md", File: "x.md", Size: agent.MaxReferenceBytes + 1}}
+	_, err = eval.ReadReferences(root, big)
 	require.EqualError(t, err, "the reference x.md is above its bound")
+
+	grown := skill
+	grown.References = []agent.Reference{{Name: "x.md", File: "x.md", Size: 1}}
+	tooBig := bytes.Repeat([]byte("a"), agent.MaxReferenceBytes+1)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "x.md"), tooBig, 0o600))
+	_, err = eval.ReadReferences(root, grown)
+	require.EqualError(t, err, "the reference x.md is above its bound")
+}
+
+// A reference that is a folder, or a link, is not a reference.
+func TestReadReferencesRefusesWhatIsNotARegularFile(t *testing.T) {
+	skill, dir, root := loadPack(t)
+	memory := filepath.Join(dir, "agent", "skills", "inspect", "references", "memory.md")
+	require.NoError(t, os.Remove(memory))
+	require.NoError(t, os.Mkdir(memory, 0o750))
+	_, err := eval.ReadReferences(root, skill)
+	require.EqualError(t, err, "the reference memory.md is not a regular file")
 }
 
 func TestSkillTextIsTheBodyThenTheReferences(t *testing.T) {
@@ -386,11 +450,17 @@ func TestExecRunnerEnvironmentIsTheParents(t *testing.T) {
 	t.Setenv("OV_EVAL_TEST_KEY", "value-the-author-set")
 	got, err := program().Run(t.Context(), eval.Request{Task: eval.TaskAnswer})
 	require.NoError(t, err)
-	childEnv := strings.Split(got, "\n")
-	parentEnv := os.Environ()
-	slices.Sort(childEnv)
-	slices.Sort(parentEnv)
-	require.Equal(t, parentEnv, childEnv)
+	// Digests only: a failure must not print an environment, which can hold a secret.
+	require.Equal(t, environmentDigest(os.Environ()), got)
+}
+
+func TestEnvironmentDigestSeesEveryEntry(t *testing.T) {
+	base := []string{"A=1", "B=2\nC=3"}
+	require.Equal(t, environmentDigest(base), environmentDigest([]string{"B=2\nC=3", "A=1"}), "order is not part of it")
+	require.NotEqual(t, environmentDigest(base), environmentDigest([]string{"A=1", "B=2", "C=3"}),
+		"a value with a newline is not two entries")
+	require.NotEqual(t, environmentDigest(base), environmentDigest(append(slices.Clone(base), "D=4")))
+	require.NotEqual(t, environmentDigest([]string{"A=1", "B=2"}), environmentDigest([]string{"A=1B=2"}))
 }
 
 func TestExecRunnerStopsAtTheAnswerBound(t *testing.T) {
@@ -448,11 +518,26 @@ func TestResultFilesAreThreeEscapedDocuments(t *testing.T) {
 	require.Contains(t, string(files[2].Data), `"skill_sha256": "`+in.SkillSHA256+`"`)
 }
 
-// Nothing of the eval reaches a network: neither package imports one.
-func TestNoNetworkImports(t *testing.T) {
+// importsOf returns the import paths of a Go file.
+func importsOf(t *testing.T, name string) []string {
+	t.Helper()
+	parsed, err := parser.ParseFile(token.NewFileSet(), name, nil, parser.ImportsOnly)
+	require.NoError(t, err)
+	var paths []string
+	for _, spec := range parsed.Imports {
+		path, unquoteErr := strconv.Unquote(spec.Path.Value)
+		require.NoError(t, unquoteErr)
+		paths = append(paths, path)
+	}
+	return paths
+}
+
+// Nothing of the eval reaches a network: neither package imports one. Neither package handles signals either:
+// the entry point of ov owns them, and hands the commands a context.
+func TestNoNetworkOrSignalImports(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	require.NoError(t, err)
-	cli, err := filepath.Glob(filepath.Join("..", "cli", "eval*.go"))
+	cli, err := filepath.Glob(filepath.Join("..", "cli", "*.go"))
 	require.NoError(t, err)
 	files = append(files, cli...)
 	require.NotEmpty(t, files)
@@ -460,13 +545,11 @@ func TestNoNetworkImports(t *testing.T) {
 		if strings.HasSuffix(name, "_test.go") {
 			continue
 		}
-		parsed, parseErr := parser.ParseFile(token.NewFileSet(), name, nil, parser.ImportsOnly)
-		require.NoError(t, parseErr)
-		for _, spec := range parsed.Imports {
-			path, unquoteErr := strconv.Unquote(spec.Path.Value)
-			require.NoError(t, unquoteErr)
+		for _, path := range importsOf(t, name) {
 			require.False(t, path == "net" || strings.HasPrefix(path, "net/") || path == "os/signal",
 				"%s imports %s", name, path)
 		}
 	}
+	main := filepath.Join("..", "..", "..", "cmd", "ov", "main.go")
+	require.Contains(t, importsOf(t, main), "os/signal", "the entry point of ov owns the interrupt")
 }

@@ -185,6 +185,59 @@ func TestEvalRefusesAnOutFolderInsideAgent(t *testing.T) {
 	}
 }
 
+// The check is on what the folder is, not on how its path is written: "link/.." is the folder that holds the
+// target of link, whatever a cleaned path says.
+func TestEvalRefusesAnOutFolderReachedThroughALink(t *testing.T) {
+	work := newPlugin(t)
+	pluginDir := filepath.Join(work, "widgets")
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(filepath.Join(pluginDir, "agent", "skills", skillName), link); err != nil {
+		t.Skipf("no symbolic links: %v", err)
+	}
+	before := tree(t, pluginDir)
+	// The runner does not exist: a refusal comes before any runner is started, so the status is 2, not 5.
+	status, out, diagnostics := execute(t, "eval", "widgets", "--runner", filepath.Join(work, "no-such-runner"),
+		"--out", link+string(filepath.Separator)+"..")
+	require.Equal(t, 2, status, diagnostics)
+	require.Empty(t, out)
+	require.Equal(t, "usage: --out must not be the agent folder or a folder inside it\n", diagnostics)
+	require.Equal(t, before, tree(t, pluginDir), "nothing is written")
+}
+
+// With --out the plugin folder and a skill named agent, the results folder is agent/<run>.
+func TestEvalRefusesResultsThatWouldLandInAgentByASkillName(t *testing.T) {
+	work := newPlugin(t)
+	pluginDir := filepath.Join(work, "widgets")
+	skills := filepath.Join(pluginDir, "agent", "skills")
+	require.NoError(t, os.Rename(filepath.Join(skills, skillName), filepath.Join(skills, "agent")))
+	for file, replacements := range map[string][2]string{
+		filepath.Join(pluginDir, "plugin.yaml"):               {"agent/skills/inspect_resource", "agent/skills/agent"},
+		filepath.Join(skills, "agent", "SKILL.md"):            {"name: inspect_resource", "name: agent"},
+		filepath.Join(skills, "agent", "evals", "evals.json"): {`"inspect_resource"`, `"agent"`},
+	} {
+		data, err := os.ReadFile(file)
+		require.NoError(t, err)
+		require.Contains(t, string(data), replacements[0])
+		writeFile(t, file, strings.ReplaceAll(string(data), replacements[0], replacements[1]))
+	}
+	status, _, diagnostics := execute(t, "lint", "widgets")
+	require.Zero(t, status, diagnostics)
+
+	before := tree(t, pluginDir)
+	status, out, diagnostics := execute(t, "eval", "widgets", "--runner", filepath.Join(work, "no-such-runner"),
+		"--out", pluginDir)
+	require.Equal(t, 2, status, diagnostics)
+	require.Empty(t, out)
+	require.Equal(t, "usage: the results would be written inside the agent folder\n", diagnostics)
+	require.Equal(t, before, tree(t, pluginDir))
+
+	// By default the results are in .ov, which is not under agent/.
+	t.Setenv(helperEnv, "scripted")
+	status, _, diagnostics = execute(t, append([]string{"eval", "widgets", "--run", "r1"}, runnerArgs()...)...)
+	require.Zero(t, status, diagnostics)
+	require.DirExists(t, filepath.Join(pluginDir, ".ov", "agent-evals", "agent", "r1"))
+}
+
 func TestEvalOutFolderMustExist(t *testing.T) {
 	newPlugin(t)
 	t.Setenv(helperEnv, "scripted")
@@ -192,6 +245,34 @@ func TestEvalOutFolderMustExist(t *testing.T) {
 	status, _, diagnostics := execute(t, args...)
 	require.Equal(t, 5, status)
 	require.Equal(t, "agent_eval_failed: the --out folder cannot be opened\n", diagnostics)
+}
+
+// Every exit path of --json is JSON: a pack that fails lint gives the lint report.
+func TestEvalJSONForAPackThatFailsLint(t *testing.T) {
+	work := newPlugin(t)
+	writeFile(t, filepath.Join(work, "widgets", "agent", "instructions.md"), "## Too big a heading\n")
+	status, out, diagnostics := execute(t, "eval", "widgets", "--json", "--runner", filepath.Join(work, "no-such-runner"))
+	require.Equal(t, 1, status)
+	require.Empty(t, diagnostics)
+	require.JSONEq(t, `{"findings":[{"file":"agent/instructions.md","line":1,"rule":"heading","severity":"error",
+		"message":"a heading above level 3; use ### or lower"}]}`, out)
+}
+
+func TestEvalTimeoutFlag(t *testing.T) {
+	newPlugin(t)
+	t.Setenv(helperEnv, "scripted")
+	for _, timeout := range []string{"30s", "0", "1h"} {
+		status, _, diagnostics := execute(t, append([]string{"eval", "widgets", "--timeout", timeout}, runnerArgs()...)...)
+		require.Zero(t, status, "%s: %s", timeout, diagnostics)
+		require.NoError(t, os.RemoveAll("widgets/.ov"))
+	}
+	for _, timeout := range []string{"abc", "-1s", "5"} {
+		status, out, diagnostics := execute(t, append([]string{"eval", "widgets", "--timeout", timeout}, runnerArgs()...)...)
+		require.Equal(t, 2, status, timeout)
+		require.Empty(t, out)
+		require.True(t, strings.HasPrefix(diagnostics, "usage: "), diagnostics)
+	}
+	require.NoDirExists(t, "widgets/.ov")
 }
 
 func TestEvalRunnerIsRequired(t *testing.T) {
