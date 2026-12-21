@@ -152,43 +152,59 @@ func TestDecodePackRefusesAMemberThatNoTypeHas(t *testing.T) {
 	for name, tc := range map[string]struct{ text, want string }{
 		"target": {
 			strings.Replace(basePack, "type: widget}", "type: widget, "+sentinel+": text}", 1),
-			"line 9: checks[0].target: a member is unknown, repeated or of the wrong type",
+			"line 9: checks[0].target.*: no such member",
 		},
 		"param": {
 			strings.Replace(basePack, "default: failed", "default: failed\n        "+sentinel+": text", 1),
-			"line 14: checks[0].params.*: a member is unknown, repeated or of the wrong type",
+			"line 14: checks[0].params.*: a param is a mapping of a valid schema and a default, and no other member",
 		},
 		"binding": {
 			withBindings("    bind:\n      b:\n        detector: {name: a}\n        " + sentinel + ": text\n"),
-			"line 17: checks[0].bind.*: a member is unknown, repeated or of the wrong type",
+			"line 17: checks[0].bind.*.*: no such member",
 		},
 		"inside a binding": {
 			withBindings("    bind:\n      b:\n        detector: {name: a, " + sentinel + ": text}\n"),
-			"line 16: checks[0].bind.*.detector: a member is unknown, repeated or of the wrong type",
+			"line 16: checks[0].bind.*.detector.*: no such member",
 		},
 		"hop": {
 			withBindings("    bind:\n      b: {related: {follow: [{rel: a, dir: in, " + sentinel + ": b}]}}\n"),
-			"line 15: checks[0].bind.*.related.follow[0]: a member is unknown, repeated or of the wrong type",
+			"line 15: checks[0].bind.*.related.follow[0].*: no such member",
 		},
 		"fix": {
 			withBindings("    fixes:\n      - id: a\n        steps: docs/a.md\n        " + sentinel + ": text\n"),
-			"line 17: checks[0].fixes[0]: a member is unknown, repeated or of the wrong type",
+			"line 17: checks[0].fixes[0].*: no such member",
 		},
 		"check": {
 			strings.Replace(basePack, "    when:", "    "+sentinel+": text\n    when:", 1),
-			"line 14: checks[0]: a member is unknown, repeated or of the wrong type",
+			"line 14: checks[0].*: no such member",
 		},
 		"duplicate": {
 			strings.Replace(basePack, "type: widget}", "type: widget, type: "+sentinel+"}", 1),
-			"line 9: checks[0].target: a member is unknown, repeated or of the wrong type",
+			"line 9: checks[0].target.type: a member is repeated",
 		},
 		"wrong type": {
 			strings.Replace(basePack, "severity: warning", "severity: ["+sentinel+"]", 1),
-			"line 7: checks[0].severity: a member is unknown, repeated or of the wrong type",
+			"line 7: checks[0].severity: a single value is expected here",
 		},
 		"root": {
 			sentinel + ": text\n" + basePack,
-			"line 1: a member is unknown, repeated or of the wrong type",
+			"line 1: *: no such member",
+		},
+		"compact JSON": {
+			`{"schema":"omniview.checks/v1","checks":[{"id":"a","target":{"provider":"x"},"` + sentinel + `":1}]}`,
+			"line 1: checks[0].*: no such member",
+		},
+		"compact JSON, a wrong type": {
+			`{"schema":"omniview.checks/v1","checks":[{"id":"a","target":{"provider":["` + sentinel + `"]}}]}`,
+			"line 1: checks[0].target.provider: a single value is expected here",
+		},
+		"a list where a mapping is": {
+			strings.Replace(basePack, "target: {provider: demo, type: widget}", "target: ["+sentinel+"]", 1),
+			"line 9: checks[0].target: a mapping is expected here",
+		},
+		"a mapping where a list is": {
+			withBindings("    needs: {" + sentinel + ": a}\n"),
+			"line 14: checks[0].needs: a list is expected here",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -197,6 +213,113 @@ func TestDecodePackRefusesAMemberThatNoTypeHas(t *testing.T) {
 			require.Empty(t, pack.Checks)
 		})
 	}
+}
+
+// A name that the file chose is shown as *, even when it is also the name of a member of some other type of the format.
+func TestARefusalShowsNoNameThatTheFileChose(t *testing.T) {
+	for name, tc := range map[string]struct{ text, want string }{
+		"a binding": {
+			withBindings("    bind:\n      title: {}\n"),
+			"line 15: checks[0].bind.*: a binding declares exactly one of related, history, metric, events, findings, detector",
+		},
+		"an unknown member": {
+			strings.Replace(basePack, "type: widget}", "type: widget, title: text}", 1),
+			"line 9: checks[0].target.*: no such member",
+		},
+		"an evidence": {
+			withBindings("    evidence:\n      title: [x]\n"),
+			"line 15: checks[0].evidence.*: a single value is expected here",
+		},
+		"a param": {
+			strings.Replace(strings.Replace(basePack, "state:", "when:", 1), "type: string", "type: ["+sentinel+"]", 1),
+			"line 12: checks[0].params.*: a param is a mapping of a valid schema and a default, and no other member",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := check.DecodePack([]byte(tc.text))
+			require.EqualError(t, err, tc.want)
+		})
+	}
+}
+
+// A binding holds exactly one declaration, and a declaration that is null is none, however many others there are.
+func TestABindingWithANullDeclarationIsRefused(t *testing.T) {
+	const kind = "a binding declares exactly one of related, history, metric, events, findings, detector"
+	for name, binding := range map[string]string{
+		"a null beside another": "{metric: {signal: cpu}, detector: null}",
+		"a null alone":          "{detector: null}",
+		"an empty one":          "{detector: }",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := check.DecodePack([]byte(withBindings("    bind:\n      b: " + binding + "\n")))
+			require.EqualError(t, err, "line 15: checks[0].bind.*: "+kind)
+
+			var pack check.Pack
+			decoder := yaml.NewDecoder(strings.NewReader(withBindings("    bind:\n      b: " + binding + "\n")))
+			decoder.KnownFields(true)
+			require.ErrorContains(t, decoder.Decode(&pack), "exactly one of", "a plain YAML decoder too")
+		})
+	}
+	var binding check.Binding
+	require.ErrorContains(t, json.Unmarshal([]byte(`{"metric":{"signal":"cpu"},"detector":null}`), &binding), "exactly one of")
+	require.ErrorContains(t, json.Unmarshal([]byte(`{"detector":null}`), &binding), "exactly one of")
+	require.ErrorContains(t, json.Unmarshal([]byte(`null`), &binding), "exactly one of")
+}
+
+// yaml.v3 reads 0.5 into an int as 0, and a max of 0 means the engine's cap, so the file must write an integer.
+func TestAnIntegerMemberHoldsAnInteger(t *testing.T) {
+	const related = "    bind:\n      b: {related: {follow: [{rel: a, dir: in}], max: %s}}\n"
+	for _, value := range []string{"0.5", "5.0", `"5"`, "true", "[5]", "1e1"} {
+		t.Run(value, func(t *testing.T) {
+			_, err := check.DecodePack([]byte(withBindings(fmt.Sprintf(related, value))))
+			require.EqualError(t, err, "line 15: checks[0].bind.*.related.max: an integer is expected here")
+		})
+	}
+	pack, err := check.DecodePack([]byte(withBindings(fmt.Sprintf(related, "5"))))
+	require.NoError(t, err)
+	require.Equal(t, 5, pack.Checks[0].Bind["b"].Related.Max)
+}
+
+// A refusal blames the member that is wrong, also when the whole file is on one line.
+func TestARefusalBlamesTheMemberThatIsWrongOnAnyLayout(t *testing.T) {
+	const text = "schema: omniview.checks/v1\nchecks: [{id: a, bind: {b: {related: {follow: [{rel: a, dir: in}], max: 0.5}}}}]\n"
+	_, err := check.DecodePack([]byte(text))
+	require.EqualError(t, err, "line 2: checks[0].bind.*.related.max: an integer is expected here")
+
+	const compact = `{"checks":[{"id":"a","bind":{"b":{"related":{"follow":[{"rel":"a","dir":"in"}],"max":0.5}}}}]}`
+	_, err = check.DecodePack([]byte(compact))
+	require.EqualError(t, err, "line 1: checks[0].bind.*.related.max: an integer is expected here")
+}
+
+// Every mapping has its members counted before anything is allocated for a diagnostic: 256 checks that each repeat one
+// key 128 times would give yaml.v3 two million diagnostics to collect. The refusal is the one of the bounds, which is
+// only given when the typed decoder was never reached.
+func TestRepeatedMembersAreRefusedBeforeTheTypedDecoder(t *testing.T) {
+	item := "  - {" + strings.Repeat("a: 1, ", check.MaxPackChildren/2-1) + "a: 1}\n"
+	text := "schema: omniview.checks/v1\nchecks:\n" + strings.Repeat(item, check.MaxPackChildren)
+	require.LessOrEqual(t, len(text), check.MaxPackBytes)
+	pack, err := check.DecodePack([]byte(text))
+	require.EqualError(t, err, "line 3: checks[0].*: a member is repeated")
+	require.Empty(t, pack.Checks)
+
+	// The same holds for a mapping of names the file chose, and one that is not a member of a check.
+	for _, repeated := range []string{
+		withBindings("    params: {p: {schema: {type: string}}, p: {schema: {type: string}}}\n"),
+		withBindings("    bind: {b: {detector: {name: a}}, b: {detector: {name: a}}}\n"),
+		withBindings("    evidence: {e: a, e: b}\n"),
+	} {
+		_, err = check.DecodePack([]byte(repeated))
+		require.ErrorContains(t, err, "a member is repeated", repeated)
+		require.NotContains(t, err.Error(), sentinel)
+	}
+}
+
+// yaml.v3 drops a non-specific tag, !, before it says that a node has a tag. It stands for no type and changes no
+// value, so a file that has one is read as if it had none, by this decoder and by the one the host had.
+func TestANonSpecificTagIsReadAsNoTag(t *testing.T) {
+	pack, err := check.DecodePack([]byte(strings.Replace(basePack, "type: widget}", "type: ! widget}", 1)))
+	require.NoError(t, err)
+	require.Equal(t, "widget", pack.Checks[0].Target.Type)
 }
 
 func TestDecodePackRefusesWhatCouldHideOrExpandAMember(t *testing.T) {

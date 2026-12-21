@@ -191,7 +191,7 @@
           "title": "Delete the node",
           "action": {
             "plugin": "omniview",
-            "id": "resource.delete.v1"
+            "id": "omniview/resource.delete.v1"
           },
           "verify": {
             "within": "5m"

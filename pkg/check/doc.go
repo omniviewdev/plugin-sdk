@@ -50,10 +50,12 @@
 //
 // A pack is data that a plugin ships and that nothing trusts. DecodePack is the one reader of a pack file, in YAML or
 // in JSON: it bounds the size, the depth and the members of the file before it allocates a value, refuses what could
-// hide or expand a member (an alias, an anchor, a tag, a merge key, a key that is not a string), refuses a member that
-// no type has, a repeated member and a second document, and gives a refusal that names a line and a field of the
-// format, and never quotes the file. A host and a test harness both read a pack through it, with the limits
-// MaxPackBytes, MaxChecksPerPack, MaxPackDepth and MaxPackChildren.
+// hide or expand a member (an alias, an anchor, an explicit tag, a merge key, a key that is not a string), refuses a
+// repeated key, a member that no type has, a node of the wrong kind, an integer member that is not written as an
+// integer and a second document, and gives a refusal that names a line and a field of the format, and never quotes the
+// file. The tag ! with no name is dropped by the YAML parser and changes no value, so it is not refused. A host and a
+// test harness both read a pack through it, with the limits MaxPackBytes, MaxChecksPerPack, MaxPackDepth and
+// MaxPackChildren.
 //
 // Besides the facts and the body of its subject, a check reads named inputs, its bindings (Check.Bind). A Binding
 // declares one of six kinds: Related, History, Metric, Events, Findings or Detector. The engine that runs the check

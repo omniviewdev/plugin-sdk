@@ -30,7 +30,8 @@ type Fix struct {
 type ActionRef struct {
 	// Plugin is the id of the plugin that registers the action, or omniview for an action of the host.
 	Plugin string `json:"plugin" yaml:"plugin"`
-	// ID is the id of the action.
+	// ID is the id of the action. For an action of the host it is the whole id that ident.ParseHostActionID reads, such
+	// as omniview/resource.delete.v1.
 	ID string `json:"id" yaml:"id"`
 }
 

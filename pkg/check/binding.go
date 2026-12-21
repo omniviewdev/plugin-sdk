@@ -89,45 +89,54 @@ var errBindingKind = errors.New(
 	"a binding declares exactly one of related, history, metric, events, findings, detector",
 )
 
-// UnmarshalYAML reads a binding from YAML and refuses one that declares no kind or more than one. It reads through the
-// decoder that called it, so that a decoder that refuses unknown members refuses them inside a binding too.
+// UnmarshalYAML reads a binding from YAML and refuses one that writes no kind or more than one, and one whose only
+// kind is null. It reads through the decoder that called it, so that a decoder that refuses unknown members refuses
+// them inside a binding too.
 func (b *Binding) UnmarshalYAML(unmarshal func(any) error) error {
 	type plain Binding
-	var position nodePosition
-	if err := unmarshal(&position); err != nil {
+	var shape nodeShape
+	if err := unmarshal(&shape); err != nil {
 		return err
 	}
 	var decoded plain
 	if err := unmarshal(&decoded); err != nil {
 		return err
 	}
-	if _, ok := Binding(decoded).Kind(); !ok {
-		return &decodeError{line: position.line, column: position.column, message: errBindingKind.Error()}
+	if _, ok := Binding(decoded).Kind(); !ok || shape.members != 1 {
+		return &decodeError{line: shape.line, message: errBindingKind.Error()}
 	}
 	*b = Binding(decoded)
 	return nil
 }
 
-// nodePosition reads the line and the column of the node that a decoder gives it, and nothing else.
-type nodePosition struct{ line, column int }
+// nodeShape reads the line of the node that a decoder gives it and how many members it writes, and nothing else. A
+// member that is written as null counts, though it declares nothing.
+type nodeShape struct{ line, members int }
 
-// UnmarshalYAML records the position of node.
-func (p *nodePosition) UnmarshalYAML(node *yaml.Node) error {
-	p.line, p.column = node.Line, node.Column
+// UnmarshalYAML records the shape of node.
+func (s *nodeShape) UnmarshalYAML(node *yaml.Node) error {
+	s.line = node.Line
+	if node.Kind == yaml.MappingNode {
+		s.members = len(node.Content) / keyAndValue
+	}
 	return nil
 }
 
-// UnmarshalJSON reads a binding from JSON. Like UnmarshalYAML, it refuses a binding that declares no kind or more than
-// one, and a member that a binding does not have.
+// UnmarshalJSON reads a binding from JSON. Like UnmarshalYAML, it refuses a binding that writes no kind or more than
+// one, one whose only kind is null, and a member that a binding does not have.
 func (b *Binding) UnmarshalJSON(data []byte) error {
 	type plain Binding
+	var written map[string]json.RawMessage
+	if err := json.Unmarshal(data, &written); err != nil {
+		return err
+	}
 	var decoded plain
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&decoded); err != nil {
 		return err
 	}
-	if _, ok := Binding(decoded).Kind(); !ok {
+	if _, ok := Binding(decoded).Kind(); !ok || len(written) != 1 {
 		return errBindingKind
 	}
 	*b = Binding(decoded)
