@@ -72,7 +72,8 @@ type NeighbourhoodRequest struct {
 }
 
 // Neighbourhood is the resources around one resource and the edges between them. The first node is the resource that
-// was asked about.
+// was asked about. The edges have no order: an edge names the two nodes it joins by their positions in Nodes, so read
+// it by those nodes.
 type Neighbourhood struct {
 	Page
 	Nodes []Node `json:"nodes"`
@@ -194,8 +195,9 @@ type ChangesRequest struct {
 
 // Changes is a page of changes in order of time. The entries of one page come before every entry of the page after,
 // so the pages of a window, read to the last, hold each entry once and in order. At one instant the changes of
-// resources come first, then the changes of relationships, then the runs. A diff answers with the same type, and its
-// Next is always empty.
+// resources come first, then the changes of relationships, then the runs. The changes of one kind that share an
+// instant have no order among themselves: do not rely on the one a host lists them in. A diff answers with the same
+// type, and its Next is always empty.
 type Changes struct {
 	Page
 	Nodes []NodeChange `json:"nodes"`
@@ -282,7 +284,8 @@ type FindRequest struct {
 	Count *FindCount `json:"count,omitempty"`
 }
 
-// Match is one resource of a find.
+// Match is one resource of a find. It names the resource by its address alone, and carries no incarnation: to read the
+// runs of the matched resource, take its incarnation from a node, a version or a node change.
 type Match struct {
 	Resource Resource `json:"resource"`
 	// State says whether the resource exists now, compared with the state that was returned of it.
@@ -336,7 +339,8 @@ const (
 // from one to the other, as of an instant or now.
 type PathRequest struct {
 	// From and To name the two resources, each by a target that names a connection and the resource. The two are read
-	// through one connection.
+	// through one connection. Each end may leave the plugin out or name the plugin's own, whatever the other does: the
+	// host takes the two for one plugin, and refuses the end that names any other with FORBIDDEN.
 	From Target `json:"from"`
 	To   Target `json:"to"`
 	// Direction says whether the path may cross a relationship against its sense. It is required.
@@ -381,7 +385,9 @@ const (
 
 // ExplainRequest asks whether two resources are related, and how.
 type ExplainRequest struct {
-	// From and To name two resources of one connection. A chain is crossed either way.
+	// From and To name two resources of one connection. A chain is crossed either way. Each end may leave the plugin
+	// out or name the plugin's own, whatever the other does: the host takes the two for one plugin, and refuses the end
+	// that names any other with FORBIDDEN.
 	From Target `json:"from"`
 	To   Target `json:"to"`
 	// At is the instant to read, and now when it is the zero time.
@@ -473,7 +479,8 @@ type CatalogResult struct {
 // that the plugin may read when it names none): they come oldest first, in the order the history recorded them.
 type ActionRunsRequest struct {
 	// Target names the connection, and the resource of the form that is about one. A resource must name its
-	// incarnation.
+	// incarnation, which a node, a version or a node change gives: a match of a find and the end of an edge change do
+	// not.
 	Target Target `json:"target"`
 	// Units name the populations of the form that is about populations. A resource names none.
 	Units []Unit `json:"units,omitempty"`

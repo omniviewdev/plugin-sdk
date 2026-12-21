@@ -9,8 +9,8 @@ import (
 
 // Handle is a resource of an answer, sealed for the plugin process that was told it. It is opaque: give it back as
 // [Target.Handle] to name the resource again, and do nothing else with it. It is never equal to another handle, not
-// even
-// of the same resource, and it stops opening when the plugin process restarts.
+// even one of the same resource, and it stops opening when the plugin process restarts. A cursor is bound to the
+// process in the same way.
 type Handle string
 
 // Target names a connection of the plugin and, for a read about one resource, the resource.
@@ -33,7 +33,9 @@ type Target struct {
 type Resource struct {
 	// PluginID is the plugin that serves the resource: the caller's own.
 	PluginID string `json:"pluginID"`
-	// Connection and Reference name the resource, as a Target does.
+	// Connection and Reference name the resource, as a Target does. The reference holds the incarnation of the object
+	// where the package documentation says a host gives one: a node, a node change, a version and the link of a run
+	// do (the link as the run recorded it), and the ends of an edge change and a match of a find name the address alone.
 	Connection string                        `json:"connection"`
 	Reference  *resourcev2.ResourceReference `json:"reference,omitempty"`
 	// AddressKey is the key of the address of the resource: the value that a live record of the same resource
@@ -43,7 +45,8 @@ type Resource struct {
 	Handle Handle `json:"handle,omitempty"`
 }
 
-// Target returns the reference form of the resource, for a request that names it again.
+// Target returns the reference form of the resource, for a request that names it again. It names the object, with its
+// incarnation, only when the reference of the resource holds one: that of a match or of an edge change does not.
 func (r Resource) Target() Target {
 	return Target{PluginID: r.PluginID, Connection: r.Connection, Reference: r.Reference, Handle: ""}
 }
@@ -149,7 +152,8 @@ type Coverage struct {
 
 // Page is what every answer that pages or says how far to trust it carries.
 type Page struct {
-	// Next is the cursor of the next page, empty when this is the last.
+	// Next is the cursor of the next page, empty when this is the last. Like a handle, it is bound to the plugin process
+	// that was given it.
 	Next       string     `json:"next,omitempty"`
 	Coverage   Coverage   `json:"coverage"`
 	Truncation Truncation `json:"truncation"`
@@ -164,7 +168,9 @@ type Count struct {
 	AtLeast bool `json:"atLeast,omitempty"`
 }
 
-// NodeState says how a resource stands now, compared with the state that was returned of it.
+// NodeState says how a resource stands now, compared with the state that was returned of it. It is the state now,
+// and not the state at the instant of a read: a resource that a read of an earlier instant returned, and that was
+// removed since, is [NodeRemoved] in that answer.
 type NodeState string
 
 // The states of a node.
@@ -199,7 +205,9 @@ const (
 	// OriginStored means a resource declared the edge, and the history recorded it.
 	OriginStored Origin = "stored"
 	// OriginLive means a walk of the connection read the edge as it is now: the history holds nothing of the
-	// connection (recording is off for it), so the edge is not one it recorded.
+	// connection (recording is off for it), so the edge is not one it recorded. The host reads nothing live for the
+	// backend of a plugin: a connection that has no recording answers UNAVAILABLE, so every edge a plugin reads is
+	// [OriginStored]. The word stays in the vocabulary of the wire, for a host that admits live walks to a plugin later.
 	OriginLive Origin = "live"
 )
 
@@ -209,7 +217,7 @@ type Node struct {
 	// Depth is the distance from the resource that was asked about, in edges followed in the sense of their
 	// relationships: zero for it, negative for the resources reached by Up, positive for the ones reached by Down.
 	Depth int `json:"depth"`
-	// State says whether the resource exists now.
+	// State says how the resource stands now, whatever instant was read (see [NodeState]).
 	State NodeState `json:"state"`
 	// Unresolved is true when the history holds no state of the resource at the instant that was read, and the resource
 	// is in the answer only because a relationship names it.
@@ -220,7 +228,8 @@ type Node struct {
 }
 
 // Edge is a relationship between two nodes. It reads from Source to Target in the sense Type has, whichever end the
-// history stored it on: for "owns", Source is the owner.
+// history stored it on: for "owns", Source is the owner. The edges of an answer have no order of their own, except in a
+// [Path] and an [Explanation], which list them in the order of the chain.
 type Edge struct {
 	// Source and Target are positions in the nodes of the answer.
 	Source int `json:"source"`
@@ -327,11 +336,14 @@ type NodeChange struct {
 	AtGap    time.Time `json:"atGap,omitzero"`
 	Resource Resource  `json:"resource"`
 	// Depth is how far the resource is from the root of the read, as [Node.Depth] says it of a node. It is zero in
-	// the changes of a read of populations, which has no root.
+	// the changes of a read of populations, which has no root. A read that follows the neighbourhood at two instants (a
+	// window of changes, and a diff) gives a resource the shorter of the two distances, and one that only the earlier
+	// instant reaches, because it was removed since, the distance it had there.
 	Depth int `json:"depth"`
 }
 
 // EdgeChange is a change of one relationship. Like [Edge], it reads from Source to Target in the sense Type has.
+// Source and Target name the two resources by their addresses alone: they carry no incarnation.
 type EdgeChange struct {
 	Kind   ChangeKind `json:"kind"`
 	At     time.Time  `json:"at,omitzero"`

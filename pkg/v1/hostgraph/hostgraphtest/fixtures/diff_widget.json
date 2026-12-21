@@ -33,8 +33,7 @@
               "id": "w1",
               "provider": "acme",
               "type": "widgets"
-            },
-            "incarnation": "inc-1"
+            }
           }
         },
         "target": {
@@ -76,6 +75,7 @@
       },
       {
         "at": "2026-01-01T00:00:00.003Z",
+        "depth": "1",
         "kind": "removed",
         "resource": {
           "addressKey": "[\"omniview.address.v1\",\"acme\",\"prod\",\"gadgets\",[],\"g2\"]",

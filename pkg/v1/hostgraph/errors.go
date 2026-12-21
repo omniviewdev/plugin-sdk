@@ -140,8 +140,8 @@ func errorOf(ctx context.Context, err error) error {
 	return &resourcev2.ResourceOperationError{Err: err, Code: code, Message: sentence}
 }
 
-// codeOfStatus is the class of a status that no host detail classified: a transport failure, or a host that does not
-// serve the call.
+// codeOfStatus is the class of a status that no host detail classified: a transport failure, a host that does not
+// serve the call, or a bound of the server's own that refused it, such as the largest message the host receives.
 func codeOfStatus(code codes.Code) string {
 	switch code {
 	case codes.Canceled:
@@ -152,8 +152,10 @@ func codeOfStatus(code codes.Code) string {
 		return "UNAVAILABLE"
 	case codes.Unimplemented:
 		return "UNSUPPORTED"
+	case codes.ResourceExhausted:
+		return "RESOURCE_LIMIT"
 	case codes.OK, codes.Unknown, codes.InvalidArgument, codes.NotFound, codes.AlreadyExists, codes.PermissionDenied,
-		codes.ResourceExhausted, codes.FailedPrecondition, codes.Aborted, codes.OutOfRange, codes.Internal, codes.DataLoss,
+		codes.FailedPrecondition, codes.Aborted, codes.OutOfRange, codes.Internal, codes.DataLoss,
 		codes.Unauthenticated:
 	}
 	return codeInternal

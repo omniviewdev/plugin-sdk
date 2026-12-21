@@ -29,6 +29,9 @@ type fakeBroker struct {
 	mu        sync.Mutex
 	last      uint32
 	listeners map[uint32]*bufconn.Listener
+	// options are what the broker gives the server it asks the host for, as go-plugin gives the credentials of a
+	// connection that it secures.
+	options []grpc.ServerOption
 }
 
 func (b *fakeBroker) NextId() uint32 { //nolint:revive // The name is the go-plugin broker's.
@@ -46,7 +49,7 @@ func (b *fakeBroker) AcceptAndServe(id uint32, newGRPCServer func([]grpc.ServerO
 	}
 	b.listeners[id] = listener
 	b.mu.Unlock()
-	_ = newGRPCServer(nil).Serve(listener)
+	_ = newGRPCServer(b.options).Serve(listener)
 }
 
 func (b *fakeBroker) dial(id uint32) (*grpc.ClientConn, error) {

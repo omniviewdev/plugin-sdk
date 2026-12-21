@@ -3,6 +3,7 @@ package hostgraphtest
 import (
 	"cmp"
 	"context"
+	"maps"
 	"slices"
 	"time"
 
@@ -62,8 +63,9 @@ func (h *Host) connectionsScope(connections []hostgraph.WatchConnection) (change
 
 func abs(n int) int { return max(n, -n) }
 
+// unionScope selects what either walk reaches, each resource at the shorter of the distances the two walks give it.
 func unionScope(earlier, later walkResult, relationships []string) changeScope {
-	depths := earlier.depth
+	depths := maps.Clone(earlier.depth)
 	for key, depth := range later.depth {
 		if held, seen := depths[key]; !seen || abs(depth) < abs(held) {
 			depths[key] = depth
@@ -82,6 +84,16 @@ func (h *Host) around(root Ref, from, to time.Time, up, down int, relationships 
 	earlier := h.walk(root, from, up, down, relationships, hostgraph.MaxNeighbourhoodNodes)
 	later := h.walk(root, to, up, down, relationships, hostgraph.MaxNeighbourhoodNodes)
 	return unionScope(earlier, later, relationships)
+}
+
+// edgeDepth is the depth of the nearer end of an edge, with the sign of that end. A population read has no depths,
+// and an edge of it has depth zero.
+func (s changeScope) edgeDepth(held *edge) int {
+	from, to := s.depths[held.from.key()], s.depths[held.to.key()]
+	if abs(to) < abs(from) || (abs(to) == abs(from) && to < from) {
+		return to
+	}
+	return from
 }
 
 // Admit the entry before it can occupy a page or wake a reader. A relationship needs both ends;
@@ -104,7 +116,7 @@ func (h *Host) project(answer *hostgraph.Changes, entry *change, selected change
 		h.addRun(answer, entry.run, selected.selects)
 	case entry.edge != nil:
 		link := h.edgeChange(entry.edge, entry.kind, entry.at)
-		link.Depth = min(selected.depths[entry.edge.from.key()], selected.depths[entry.edge.to.key()])
+		link.Depth = selected.edgeDepth(entry.edge)
 		answer.Edges = append(answer.Edges, *link)
 	default:
 		answer.Nodes = append(answer.Nodes, hostgraph.NodeChange{

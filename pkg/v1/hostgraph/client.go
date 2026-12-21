@@ -6,6 +6,7 @@ import (
 	"io"
 
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/proto"
 
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/hostgraph"
 )
@@ -32,7 +33,7 @@ func infallible[R, W any](encode func(R) W) func(R) (W, error) {
 }
 
 // invoke checks a request, sends it and holds the answer to the contract.
-func invoke[R requestOf, W, V, A any](
+func invoke[R requestOf, W proto.Message, V, A any](
 	ctx context.Context, request R, encode func(R) (W, error),
 	rpc func(context.Context, W, ...grpc.CallOption) (V, error), decode func(V) (A, error),
 ) (A, error) {
@@ -43,6 +44,9 @@ func invoke[R requestOf, W, V, A any](
 	message, err := encode(request)
 	if err != nil {
 		return none, requestError(err)
+	}
+	if err = sized(message); err != nil {
+		return none, err
 	}
 	reply, err := rpc(ctx, message)
 	if err != nil {
@@ -131,6 +135,9 @@ func (c *Client) Watch(ctx context.Context, request WatchRequest) (Stream, error
 	message, err := request.proto()
 	if err != nil {
 		return nil, requestError(err)
+	}
+	if err = sized(message); err != nil {
+		return nil, err
 	}
 	streamCtx, cancel := context.WithCancel(ctx)
 	stream, err := c.rpc.Watch(streamCtx, message)

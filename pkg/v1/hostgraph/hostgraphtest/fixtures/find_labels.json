@@ -39,8 +39,7 @@
               "id": "w1",
               "provider": "acme",
               "type": "widgets"
-            },
-            "incarnation": "inc-1"
+            }
           }
         },
         "state": "live"

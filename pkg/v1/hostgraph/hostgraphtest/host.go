@@ -13,6 +13,11 @@
 // populations are recorded, and first-hop and population counts answer notCounted. See [Host.SetRecorded] and
 // [WithCertifiedCounts] to change those defaults.
 //
+// The double names a resource with its incarnation where [hostgraph] says a host does (a node, a node change, a
+// version and the link of a run), and without it where a host need not: the ends of an edge change, in changes and in
+// a diff, and the resource of a match. A node and a match say how the resource stands now, whatever instant the read is
+// of. A diff gives each change the shorter of the distances from the root at which its two instants reach the resource.
+//
 // [Host.Commit] applies the staged changes at one instant and feeds the watches: a watch reads a [hostgraph.Delta]
 // after each commit that touched what it follows. [Host.Reset] feeds a watch a reset, and [Host.Retire] ends every
 // watch as the host does when the plugin process retires.
@@ -457,12 +462,14 @@ func (h *Host) liveVersion(held *record, at time.Time) *version {
 	return v
 }
 
+// edgeChange names the two ends of the edge by their addresses alone: the history that a host reads keeps no
+// incarnation for the end of an edge, and the contract asks for none.
 func (h *Host) edgeChange(held *edge, kind hostgraph.ChangeKind, at time.Time) *hostgraph.EdgeChange {
 	return &hostgraph.EdgeChange{
 		Kind:   kind,
 		At:     at,
-		Source: h.resourceAt(held.from, at),
-		Target: h.resourceAt(held.to, at),
+		Source: h.resourceOf(object{ref: held.from}),
+		Target: h.resourceOf(object{ref: held.to}),
 		Type:   held.rel,
 		Label:  held.label,
 		Sense:  hostgraph.SenseForward, Origin: hostgraph.OriginStored,
@@ -553,6 +560,20 @@ func (h *Host) objectAt(ref Ref, at time.Time) object {
 
 func (h *Host) resourceAt(ref Ref, at time.Time) hostgraph.Resource {
 	return h.resourceOf(h.objectAt(ref, at))
+}
+
+// stateNow says how the object that a read returned stands now, whatever the instant of the read: it is live when
+// that object exists, historical when its name exists as another object, and removed when nothing of that name does.
+func (h *Host) stateNow(id object) hostgraph.NodeState {
+	current := h.liveVersion(h.records[id.ref.key()], h.now)
+	switch {
+	case current == nil:
+		return hostgraph.NodeRemoved
+	case current.incarnation != id.incarnation:
+		return hostgraph.NodeHistorical
+	default:
+		return hostgraph.NodeLive
+	}
 }
 
 func (h *Host) referenceOf(id object) resourcev2.ResourceReference {

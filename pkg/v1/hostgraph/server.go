@@ -7,15 +7,21 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/protobuf/proto"
 
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/hostgraph"
 )
 
-// RegisterServer serves service as the HostGraph service of one plugin process. The host calls it for the server it
-// hands the plugin over the broker. Every request is decoded and held to the bounds of this package before service
-// sees it, and every error of service reaches the plugin as the code of a reviewed class (see [Service] and the
-// package documentation); the text of an error that service did not classify never does. Call the returned function
-// before draining the server to end active watches with EOF and refuse new ones.
+// RegisterServer serves service as the HostGraph service of one plugin process. The host reaches it through
+// ServeHostGraph of the lifecycle package, which calls it for the server it hands the plugin over the broker. Every
+// request is decoded and held to the bounds of this package before service sees it, and every error of service reaches
+// the plugin as the code of a reviewed class (see [Service] and the package documentation); the text of an error that
+// service did not classify never does. Call the returned function before draining the server to end active watches
+// with EOF and refuse new ones.
+//
+// A host that audits or charges every call, or bounds the size of a message, sets interceptors and a receive bound on
+// the gRPC server that carries the service (ServeHostGraph takes them as options). The interceptors run before the
+// decoding and the checking above, and see the status of a call that the SDK refused as invalid.
 func RegisterServer(reg grpc.ServiceRegistrar, service Service) func() {
 	lifetime, retire := context.WithCancel(context.Background())
 	pb.RegisterHostGraphServer(reg, &graphServer{service: service, lifetime: lifetime})
@@ -31,8 +37,9 @@ type graphServer struct {
 	lifetime context.Context //nolint:containedctx // Process lifetime, independent of the binding and RPC contexts.
 }
 
-// serve decodes a request, holds it to the contract, asks the service and encodes its answer.
-func serve[W any, R requestOf, A, V any](
+// serve decodes a request, holds it to the contract, asks the service and encodes its answer. The size of the whole
+// request is held first, before anything is decoded.
+func serve[W proto.Message, R requestOf, A, V any](
 	ctx context.Context,
 	message W,
 	decode func(W) (R, error),
@@ -40,6 +47,9 @@ func serve[W any, R requestOf, A, V any](
 	encode func(A) V,
 ) (V, error) {
 	var none V
+	if err := sized(message); err != nil {
+		return none, statusOf(err)
+	}
 	request, err := decode(message)
 	if err != nil {
 		return none, statusOf(requestError(err))
@@ -109,6 +119,9 @@ func (s *graphServer) ActionRuns(ctx context.Context, message *pb.ActionRunsRequ
 // Watch takes the watch and sends its deltas until the watch ends. The headers go out once the service holds the watch,
 // which is how the client knows it was taken. A clean end of the service's stream ends the call without an error.
 func (s *graphServer) Watch(message *pb.WatchRequest, call pb.HostGraph_WatchServer) error {
+	if err := sized(message); err != nil {
+		return statusOf(err)
+	}
 	request, err := watchRequestFrom(message)
 	if err != nil {
 		return statusOf(requestError(err))

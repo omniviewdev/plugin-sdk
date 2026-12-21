@@ -436,6 +436,43 @@ func TestARequestOutsideItsBoundsIsRefusedBeforeItIsSent(t *testing.T) {
 	}
 }
 
+// The SDK does not know the id of its own plugin, so it cannot say whether an explicit plugin on an end of a path or
+// of an explanation is the plugin's own: it holds the two ends to one connection and leaves the plugin of each to the
+// host.
+func TestTheEndsOfAPathMayLeaveOutOrNameThePlugin(t *testing.T) {
+	reference := sampleReference()
+	end := func(plugin, connection string) Target {
+		return Target{PluginID: plugin, Connection: connection, Reference: &reference}
+	}
+	for name, tc := range map[string]struct {
+		from, to Target
+		valid    bool
+	}{
+		"neither names the plugin":           {end("", "prod"), end("", "prod"), true},
+		"both name it":                       {end("acme", "prod"), end("acme", "prod"), true},
+		"the first names it":                 {end("acme", "prod"), end("", "prod"), true},
+		"the second names it":                {end("", "prod"), end("acme", "prod"), true},
+		"one names another plugin":           {end("", "prod"), end("another", "prod"), true},
+		"two other plugins":                  {end("one", "prod"), end("two", "prod"), true},
+		"two connections":                    {end("", "prod"), end("acme", "dev"), false},
+		"two connections of the same plugin": {end("acme", "prod"), end("acme", "dev"), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, request := range []interface{ validate() error }{
+				PathRequest{From: tc.from, To: tc.to, Direction: PathDown},
+				ExplainRequest{From: tc.from, To: tc.to},
+			} {
+				err := request.validate()
+				if tc.valid {
+					require.NoError(t, err)
+					continue
+				}
+				require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
+			}
+		})
+	}
+}
+
 func slicesOf[T any](n int, value T) []T {
 	out := make([]T, n)
 	for i := range out {
