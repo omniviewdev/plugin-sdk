@@ -126,6 +126,11 @@ func inspectDescriptor(d *Descriptor) (actionFootprint, error) {
 	if d.ConnectionOwner != "" && d.Scope != ScopeConnection {
 		return actionFootprint{}, errors.New("action connection owner requires connection scope")
 	}
+	// An access request carries no delegation token, so the plugin could only answer for the
+	// credential of the route, not the owner's. Combining them waits for a decision.
+	if d.ConnectionOwner != "" && d.Availability != nil && d.Availability.Provider != nil {
+		return actionFootprint{}, errors.New("action provider availability cannot be combined with a connection owner")
+	}
 	if d.ProgressSchema != nil && !d.Streaming {
 		return actionFootprint{}, errors.New("action progress schema requires streaming")
 	}

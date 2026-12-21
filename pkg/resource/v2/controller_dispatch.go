@@ -314,6 +314,7 @@ func (c *Controller[T]) actionAccess(
 	if err = c.fenceCatalog(runCtx, request.Route); err != nil {
 		return nil, err
 	}
+	answers = DropUnsolicitedActionAccess(request, answers)
 	if err = ValidateActionAccessAnswers(request, answers); err != nil {
 		return nil, NewError("INTERNAL", "Action access returned an invalid answer.")
 	}

@@ -161,6 +161,9 @@ func NewController[T any](cfg Config[T]) (*Controller[T], error) {
 	if cfg.DynamicStreamingActions && cfg.ResolveRegistration == nil {
 		return nil, NewError("INVALID_REQUEST", "Dynamic streaming actions require an exact registration resolver.")
 	}
+	if cfg.DynamicActionAccess && cfg.ResolveRegistration == nil {
+		return nil, NewError("INVALID_REQUEST", "Dynamic provider access requires an exact registration resolver.")
+	}
 	for _, r := range cfg.Registrations {
 		if r.Type == "" {
 			return nil, NewError("INVALID_REQUEST", "Registration requires an exact type.")
@@ -303,7 +306,7 @@ func (c *Controller[T]) Features(ctx context.Context) (FeatureSet, error) {
 	}
 	actionCatalog := c.cfg.ResolveRegistration != nil
 	streamingActions := c.cfg.DynamicStreamingActions
-	actionAccess := false
+	actionAccess := c.cfg.DynamicActionAccess
 	for _, registration := range c.cfg.Registrations {
 		actionCatalog = actionCatalog || len(registration.Actions) != 0
 		streamingActions = streamingActions || registration.StreamAction != nil

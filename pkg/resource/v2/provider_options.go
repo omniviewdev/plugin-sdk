@@ -44,6 +44,12 @@ type Config[ClientT any] struct {
 	// type has been resolved. Each action still needs catalog admission and a
 	// streaming descriptor.
 	DynamicStreamingActions bool
+	// DynamicActionAccess declares that ResolveRegistration installs ActionAccess
+	// handlers, so that feature negotiation states actionAccess before any type has
+	// been resolved. A dynamic registration that declares the provider arm, or has a
+	// handler, without it is refused. Each action still needs catalog admission and a
+	// descriptor that declares the arm.
+	DynamicActionAccess bool
 	// ConnectionActions declares the actions of a connection: actions with no
 	// resource type, discovered for a route and an empty type. Nil declares none.
 	ConnectionActions *ConnectionActionRegistration[ClientT]

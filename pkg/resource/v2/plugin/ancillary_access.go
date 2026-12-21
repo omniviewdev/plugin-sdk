@@ -2,11 +2,41 @@ package plugin
 
 import (
 	"context"
-	"slices"
+	"time"
+
+	"google.golang.org/protobuf/reflect/protoreflect"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
+
+// actionAccessTimeout bounds an access call, as the SDK bounds its other short reads (a related read, the catalog
+// check of a source: five seconds). A caller's own shorter deadline wins. The client applies it before it negotiates,
+// and the server again, so a provider that waits on the network cannot hold a menu open.
+const actionAccessTimeout = 5 * time.Second
+
+// allowedAccessField reports whether an actionAccess call may set the member: only its version, operation, route and
+// body.
+func allowedAccessField(name protoreflect.Name) bool {
+	switch name {
+	case "version", "operation", "route", "access_json":
+		return true
+	}
+	return false
+}
+
+// requireOnlyAccessFields refuses a request that carries anything beside its route and body, such as a second target.
+func requireOnlyAccessFields(r *resourcepb.AncillaryRequest) error {
+	var extra bool
+	r.ProtoReflect().Range(func(f protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
+		extra = extra || !allowedAccessField(f.Name())
+		return !extra
+	})
+	if extra {
+		return invalid("unexpected field in an action access request")
+	}
+	return nil
+}
 
 // actionAccessCall answers the provider arm of availability. It is the one path a
 // provider is asked: it calls only the provider's ActionAccess, and only for actions the
@@ -36,6 +66,11 @@ func (s *ancillaryServer) actionAccessCall(
 	if r.GetRoute() == nil {
 		return nil, invalid("missing access route")
 	}
+	if err = requireOnlyAccessFields(r); err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, actionAccessTimeout)
+	defer cancel()
 	request, err := resourcev2.DecodeActionAccessRequest(route, r.GetAccessJson())
 	if err != nil {
 		return nil, err
@@ -44,6 +79,15 @@ func (s *ancillaryServer) actionAccessCall(
 	if !ok {
 		return nil, unsupported("action catalog unsupported")
 	}
+	// Admit the target as a run of the action would: the provider, the dimensions and the type's capability, against
+	// the pinned catalog. A provider never sees a target its catalog does not hold.
+	admit := resourcev2.ActionRequest{
+		Route: request.Route, Reference: request.Reference, TypeTarget: request.TypeTarget,
+		Action: request.Actions[0], Input: resourcev2.Value{Kind: "null"},
+	}
+	if _, err = resourcev2.AdmitOperation(ctx, s.owner.impl, admit); err != nil {
+		return nil, err
+	}
 	if _, err = resourcev2.ResolveActionAccessDescriptors(ctx, catalog, request); err != nil {
 		return nil, err
 	}
@@ -51,9 +95,7 @@ func (s *ancillaryServer) actionAccessCall(
 	if err != nil {
 		return nil, err
 	}
-	answers = slices.DeleteFunc(slices.Clone(answers), func(a resourcev2.ActionAccess) bool {
-		return !slices.Contains(request.Actions, a.Action)
-	})
+	answers = resourcev2.DropUnsolicitedActionAccess(request, answers)
 	raw, err := resourcev2.EncodeActionAccessAnswers(request, answers)
 	if err != nil {
 		return nil, resourcev2.NewError("INTERNAL", "Action access returned an invalid answer.")

@@ -220,6 +220,8 @@ func (c *Client) ActionAccess(
 	ctx context.Context,
 	request resourcev2.ActionAccessRequest,
 ) ([]resourcev2.ActionAccess, error) {
+	ctx, cancel := context.WithTimeout(ctx, actionAccessTimeout)
+	defer cancel()
 	features, err := c.negotiateFeatures(ctx)
 	if err != nil {
 		return nil, err

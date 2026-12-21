@@ -182,3 +182,13 @@ func TestDescriptorProviderArmDecodeRefusals(t *testing.T) {
 		require.Error(t, json.Unmarshal(descriptor(availability), &d), name)
 	}
 }
+
+// An access request carries no delegation, so the arm waits for a decision before it joins a connection owner.
+func TestValidateDescriptorProviderArmRefusesAConnectionOwner(t *testing.T) {
+	d := action.Descriptor{
+		ID: "sync", Scope: action.ScopeConnection, Effect: action.EffectWrite, ConnectionOwner: "widgets",
+	}
+	require.NoError(t, action.Validate(d), "a connection owner alone is valid")
+	d.Availability = providerArm("No.", "widgets:Sync")
+	require.Error(t, action.Validate(d))
+}

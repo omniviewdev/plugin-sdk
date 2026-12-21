@@ -448,13 +448,18 @@ func validateActionPreviews(actions []sdkaction.Descriptor, handler bool) error 
 	return nil
 }
 
+// declaresProviderAccess reports whether any descriptor declares the provider arm.
+func declaresProviderAccess(actions []sdkaction.Descriptor) bool {
+	return slices.ContainsFunc(actions, func(d sdkaction.Descriptor) bool {
+		return d.Availability != nil && d.Availability.Provider != nil
+	})
+}
+
 // validateActionAccess requires the access handler of a registration that declares
 // the provider arm, and refuses one that has a handler and declares none: a provider
 // is asked only about actions that opted in, so the handler could never be called.
 func validateActionAccess(actions []sdkaction.Descriptor, handler bool) error {
-	declared := slices.ContainsFunc(actions, func(d sdkaction.Descriptor) bool {
-		return d.Availability != nil && d.Availability.Provider != nil
-	})
+	declared := declaresProviderAccess(actions)
 	switch {
 	case declared && !handler:
 		return invalid("Action registration declares provider access without ActionAccess.")
