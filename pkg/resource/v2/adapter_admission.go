@@ -21,7 +21,13 @@ func admitProto(p proto.Message) error {
 		return invalid("missing protobuf message")
 	}
 	budget := protoAdmissionBudget{}
-	if err := budget.visit(p.ProtoReflect(), 0); err != nil {
+	// Range calls synchronously. Reuse one callback across the tree instead
+	// of allocating a closure and an escaping error per protobuf wrapper.
+	budget.visitField = func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
+		budget.err = budget.field(fd, v)
+		return budget.err == nil
+	}
+	if err := budget.visit(p.ProtoReflect()); err != nil {
 		return err
 	}
 	if proto.Size(p) > MaxMessageBytes {
@@ -32,35 +38,36 @@ func admitProto(p proto.Message) error {
 
 type protoAdmissionBudget struct {
 	nodes, fields, bytes int
+	depth                int
+	err                  error
+	visitField           func(protoreflect.FieldDescriptor, protoreflect.Value) bool
 }
 
-func (b *protoAdmissionBudget) visit(m protoreflect.Message, depth int) error {
+func (b *protoAdmissionBudget) visit(m protoreflect.Message) error {
 	if !m.IsValid() {
 		return invalid("missing protobuf message")
 	}
 	b.nodes++
 	const wrapperNodes = maxDomainNodes * 4
-	if depth > MaxProtoDepth || b.nodes > wrapperNodes {
+	if b.depth > MaxProtoDepth || b.nodes > wrapperNodes {
 		return limited("protobuf complexity limit")
 	}
 	if len(m.GetUnknown()) != 0 {
 		return NewError("UNSUPPORTED", "unknown resource protobuf field")
 	}
-	var err error
-	m.Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
-		err = b.field(fd, v, depth)
-		return err == nil
-	})
-	return err
+	b.depth++
+	m.Range(b.visitField)
+	b.depth--
+	return b.err
 }
 
-func (b *protoAdmissionBudget) field(fd protoreflect.FieldDescriptor, v protoreflect.Value, depth int) error {
+func (b *protoAdmissionBudget) field(fd protoreflect.FieldDescriptor, v protoreflect.Value) error {
 	if !fd.IsList() {
 		b.fields++
 		if b.fields > maxDomainFields {
 			return limited("protobuf field limit")
 		}
-		return b.scalar(fd, v, depth)
+		return b.scalar(fd, v)
 	}
 	list := v.List()
 	b.fields += list.Len()
@@ -68,17 +75,17 @@ func (b *protoAdmissionBudget) field(fd protoreflect.FieldDescriptor, v protoref
 		return limited("protobuf field limit")
 	}
 	for i := range list.Len() {
-		if err := b.scalar(fd, list.Get(i), depth); err != nil {
+		if err := b.scalar(fd, list.Get(i)); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (b *protoAdmissionBudget) scalar(fd protoreflect.FieldDescriptor, v protoreflect.Value, depth int) error {
+func (b *protoAdmissionBudget) scalar(fd protoreflect.FieldDescriptor, v protoreflect.Value) error {
 	kind := fd.Kind()
 	if kind == protoreflect.MessageKind {
-		return b.visit(v.Message(), depth+1)
+		return b.visit(v.Message())
 	}
 	if kind == protoreflect.StringKind {
 		s := v.String()
