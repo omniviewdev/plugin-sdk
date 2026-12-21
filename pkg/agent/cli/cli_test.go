@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -446,17 +447,34 @@ func TestNewDirRefusesLinksOutsideTheFolder(t *testing.T) {
 		require.Equal(t, before, tree(t, dir))
 		require.Equal(t, outsideBefore, tree(t, outside))
 	})
-	t.Run("a folder on the way is a link", func(t *testing.T) {
-		dir, outside := themePlugin(t, valid), t.TempDir()
-		// The plugin folder itself is a link to a folder with the manifest: it is the author's own path and is followed.
+	// One rule for new and lint: a plugin folder that is a link is refused, with the loader's sentence, so that new
+	// never writes what lint cannot read.
+	t.Run("the plugin folder is a link", func(t *testing.T) {
+		dir := themePlugin(t, valid)
 		link := filepath.Join(t.TempDir(), "plugin")
 		if err := os.Symlink(dir, link); err != nil {
 			t.Skipf("no symbolic links: %v", err)
 		}
-		status, _, diagnostics := execute(t, "new", "--dir", link)
-		require.Zero(t, status, diagnostics)
-		require.Empty(t, tree(t, outside))
-		require.Contains(t, tree(t, dir), "agent/instructions.md")
+		before := tree(t, dir)
+		status, out, diagnostics := execute(t, "new", "--dir", link)
+		require.Equal(t, 1, status, diagnostics)
+		require.Empty(t, out)
+		require.Equal(t, before, tree(t, dir), "nothing is written")
+
+		// The loader's finding for the same kind of path: a plugin folder that has an agent key.
+		packDir := t.TempDir()
+		copyTree(t, exampleMinimal(), packDir)
+		packLink := filepath.Join(t.TempDir(), "pack")
+		require.NoError(t, os.Symlink(packDir, packLink))
+		_, lintOut, _ := execute(t, "lint", packLink, "--json")
+		var report struct {
+			Findings []struct {
+				Message string `json:"message"`
+			} `json:"findings"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(lintOut), &report))
+		require.Len(t, report.Findings, 1)
+		require.Equal(t, "plugin_folder: "+report.Findings[0].Message+"\n", diagnostics)
 	})
 }
 

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"crypto/rand"
 	"embed"
 	"errors"
 	"fmt"
@@ -25,8 +26,10 @@ const (
 	publicDirMode  = 0o755
 
 	templateRoot = "templates"
-	// manifestTemp is the name of the file that holds the new plugin.yaml until it replaces the old one.
-	manifestTemp = ".plugin.yaml.ov-new"
+	// tempAttempts bounds the random names tried for the file that holds the new plugin.yaml.
+	tempAttempts = 16
+
+	codePluginFolder = "plugin_folder"
 )
 
 // templates holds the files of the agent/ folder that ov agent new writes.
@@ -43,7 +46,19 @@ func scaffoldSpec() config.AgentSpec {
 	}
 }
 
-func newCommand() *cobra.Command {
+// hooks are seams for tests. beforeCreate is called with the name, relative to the plugin folder, of each file or
+// folder that ov is about to create there, after ov checked that it was absent and before it creates it.
+type hooks struct {
+	beforeCreate func(root *os.Root, name string)
+}
+
+func (h hooks) before(root *os.Root, name string) {
+	if h.beforeCreate != nil {
+		h.beforeCreate(root, name)
+	}
+}
+
+func newCommand(h hooks) *cobra.Command {
 	var dir string
 	cmd := &cobra.Command{
 		Use:   "new [plugin-id]",
@@ -61,7 +76,7 @@ func newCommand() *cobra.Command {
 				if len(args) != 0 || dir == "" {
 					return cliexit.Usage("pass a plugin id or --dir <plugin-folder>, not both")
 				}
-				return addToPlugin(cmd, dir)
+				return addToPlugin(cmd, dir, h)
 			}
 			if len(args) != 1 {
 				return cliexit.Usage("pass a plugin id, or --dir <plugin-folder>")
@@ -99,16 +114,18 @@ func createPlugin(cmd *cobra.Command, id string) error {
 	}
 	defer root.Close()
 	// Publish the manifest last. Even an interrupted scaffold cannot be installed.
-	writeErr := writeTemplates(root)
+	c := &creator{root: root}
+	writeErr := writeTemplates(c)
 	if writeErr == nil {
-		name := displayName(id)
-		writeErr = writeNewFile(root, "README.md", []byte(fmt.Sprintf(readmeText, name)))
+		writeErr = c.createFile("README.md", []byte(fmt.Sprintf(readmeText, displayName(id))))
 	}
 	if writeErr == nil {
-		writeErr = writeNewFile(root, manifestName, manifest)
+		writeErr = c.createFile(manifestName, manifest)
 	}
 	if writeErr != nil {
-		_ = parent.RemoveAll(id)
+		c.rollback()
+		// The folder is removed only if it is empty: nothing of another creator is deleted.
+		_ = parent.Remove(id)
 		return failedToWrite(writeErr)
 	}
 	if _, printErr := fmt.Fprintf(cmd.OutOrStdout(), "Created %q.\n", id); printErr != nil {
@@ -156,7 +173,26 @@ func displayName(id string) string {
 	return strings.Join(words, " ")
 }
 
-func addToPlugin(cmd *cobra.Command, dir string) error {
+// checkPluginFolder refuses a plugin folder that is a link or not a folder, in the words of the loader (see
+// agent.LoadDir), so that what new writes is always something lint can read.
+func checkPluginFolder(dir string) error {
+	info, err := os.Lstat(dir)
+	switch {
+	case err != nil:
+		return cliexit.Fail(cliexit.StatusFailure, codeNewFailed, "the plugin folder cannot be opened")
+	case info.Mode()&fs.ModeSymlink != 0:
+		return cliexit.Fail(cliexit.StatusInvalid, codePluginFolder,
+			"the plugin folder is a symbolic link; pass the resolved folder")
+	case !info.IsDir():
+		return cliexit.Fail(cliexit.StatusInvalid, codePluginFolder, "the plugin folder must be a folder")
+	}
+	return nil
+}
+
+func addToPlugin(cmd *cobra.Command, dir string, h hooks) error {
+	if err := checkPluginFolder(dir); err != nil {
+		return err
+	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return cliexit.Fail(cliexit.StatusFailure, codeNewFailed, "the plugin folder cannot be opened")
@@ -183,17 +219,25 @@ func addToPlugin(cmd *cobra.Command, dir string) error {
 	if err != nil {
 		return err
 	}
-	// The manifest that is written is the manifest that the strict decoder accepts.
+	// The manifest that is written is the manifest that the strict decoder accepts, and that lint can read.
 	if _, err = decodeManifest(edited); err != nil {
 		return err
 	}
-	writeErr := writeTemplates(root)
+	if len(edited) > maxManifestBytes {
+		return cliexit.Fail(cliexit.StatusFailure, codeNewFailed,
+			fmt.Sprintf("plugin.yaml would be larger than %d bytes with the agent key", maxManifestBytes))
+	}
+	c := &creator{root: root, h: h}
+	writeErr := writeTemplates(c)
+	if writeErr != nil && len(c.created) == 0 && errors.Is(writeErr, fs.ErrExist) {
+		// Another creator made the agent entry after the check. It is theirs: ov removes nothing.
+		return cliexit.Fail(cliexit.StatusInvalid, "agent_exists", "the plugin folder already has an agent entry")
+	}
 	if writeErr == nil {
-		writeErr = replaceManifest(root, edited, info.Mode().Perm())
+		writeErr = replaceManifest(c, edited, info.Mode().Perm())
 	}
 	if writeErr != nil {
-		_ = root.RemoveAll(agentFolder)
-		_ = root.Remove(manifestTemp)
+		c.rollback()
 		return failedToWrite(writeErr)
 	}
 	_, printErr := fmt.Fprintf(cmd.OutOrStdout(), "Added the agent pack to %q. Run ov agent lint %q.\n", dir, dir)
@@ -232,44 +276,101 @@ func openCreated(parent *os.Root, name string) (*os.Root, error) {
 	return root, nil
 }
 
-// writeTemplates writes the agent/ files of the templates into root. A file that exists is an error.
-func writeTemplates(root *os.Root) error {
+// creator creates the files and folders of one run in root, and remembers each one it made. A failed run removes
+// those and nothing else: it never removes an entry that was there before it, or that another creator made.
+type creator struct {
+	root *os.Root
+	h    hooks
+	// created holds the names, in the order they were made.
+	created []string
+}
+
+// mkdir creates the folder name, which must not exist.
+func (c *creator) mkdir(name string) error {
+	c.h.before(c.root, name)
+	if err := c.root.Mkdir(filepath.FromSlash(name), publicDirMode); err != nil {
+		return err
+	}
+	c.created = append(c.created, name)
+	return nil
+}
+
+// createFile creates the file name, a slash path, and writes data to it. The file must not exist.
+func (c *creator) createFile(name string, data []byte) error {
+	c.h.before(c.root, name)
+	file, err := c.root.OpenFile(filepath.FromSlash(path.Clean(name)), os.O_WRONLY|os.O_CREATE|os.O_EXCL, publicFileMode)
+	if err != nil {
+		return err
+	}
+	c.created = append(c.created, name)
+	_, err = file.Write(data)
+	return errors.Join(err, file.Close())
+}
+
+// createTemp creates a new file in the plugin folder, so that a rename from it stays inside one folder, under a
+// random name that no existing file has: a name that exists is skipped, never reused.
+func (c *creator) createTemp(perm os.FileMode) (*os.File, string, error) {
+	for range tempAttempts {
+		name := ".plugin.yaml." + rand.Text() + ".tmp"
+		c.h.before(c.root, name)
+		file, err := c.root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return nil, "", err
+		}
+		c.created = append(c.created, name)
+		return file, name, nil
+	}
+	return nil, "", errors.New("no free name for a temporary file")
+}
+
+// rollback removes what this run made, the latest first. A folder goes only when it is empty.
+func (c *creator) rollback() {
+	for i := len(c.created) - 1; i >= 0; i-- {
+		_ = c.root.Remove(filepath.FromSlash(c.created[i]))
+	}
+	c.created = nil
+}
+
+// writeTemplates writes the agent/ files of the templates. A file that exists is an error.
+func writeTemplates(c *creator) error {
 	return fs.WalkDir(templates, templateRoot, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || p == templateRoot {
 			return err
 		}
 		name := strings.TrimPrefix(p, templateRoot+"/")
 		if d.IsDir() {
-			return root.Mkdir(filepath.FromSlash(name), publicDirMode)
+			return c.mkdir(name)
 		}
 		data, readErr := templates.ReadFile(p)
 		if readErr != nil {
 			return readErr
 		}
-		return writeNewFile(root, name, data)
+		return c.createFile(name, data)
 	})
 }
 
-// writeNewFile creates the file name, a slash path, in root and writes data to it. The file must not exist.
-func writeNewFile(root *os.Root, name string, data []byte) error {
-	file, err := root.OpenFile(filepath.FromSlash(path.Clean(name)), os.O_WRONLY|os.O_CREATE|os.O_EXCL, publicFileMode)
-	if err != nil {
-		return err
-	}
-	_, err = file.Write(data)
-	return errors.Join(err, file.Close())
-}
-
 // replaceManifest replaces plugin.yaml with data, through a new file renamed over it, so a failed write leaves the
-// old manifest in place and the manifest never holds half of the new text.
-func replaceManifest(root *os.Root, data []byte, perm os.FileMode) error {
-	file, err := root.OpenFile(manifestTemp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+// old manifest in place and the manifest never holds half of the new text. The new file has the mode of the old
+// one: the process umask does not apply.
+func replaceManifest(c *creator, data []byte, perm os.FileMode) error {
+	file, name, err := c.createTemp(perm)
 	if err != nil {
 		return err
 	}
 	_, err = file.Write(data)
+	if err == nil {
+		err = file.Chmod(perm)
+	}
 	if err = errors.Join(err, file.Close()); err != nil {
 		return err
 	}
-	return root.Rename(manifestTemp, manifestName)
+	if err = c.root.Rename(name, manifestName); err != nil {
+		return err
+	}
+	// The temporary file is the manifest now.
+	c.created = c.created[:len(c.created)-1]
+	return nil
 }

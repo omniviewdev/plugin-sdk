@@ -45,7 +45,7 @@ Every file under `agent/` has to be declared in the manifest or belong to a decl
 - Valid UTF-8, with no byte-order mark and no shebang.
 - No control character except newline and tab. A carriage return is refused: use LF line endings.
 - No invisible formatting character. That covers the directional controls, zero-width characters, variation selectors, tag characters and the line and paragraph separators. An emoji that is built with U+FE0F (the emoji variation selector) or with a zero-width joiner (U+200D) is refused for this reason. Write the plain character, or leave it out.
-- No tag whose name starts with `omniview-data`, open or close, in any case and with any white space or slash before the name. The host uses that tag to mark data for an agent.
+- No tag whose name starts with `omniview`, open or close, in any case and with any white space or slash before the name. That covers `</omniview-data>` and `<omniview-data>`, the tag the host uses to mark data for an agent, and any other tag that begins the same way, such as `<omniview>` or `</omniview-data-v2>`. The word `omniview-data` alone, with no `<` before it, is text.
 - No sentence that the host writes around plugin text (`agent.HeaderLead`, `agent.HeaderNotice` and `agent.Footer`).
 - No symbolic link, and no file with a second name.
 
@@ -166,11 +166,12 @@ ov agent new --dir <plugin-folder>
 
 `ov agent new --dir <plugin-folder>` writes the same `agent/` files inside an existing plugin. It adds `agent` to `capabilities` and adds the `agent:` key by editing the YAML nodes of `plugin.yaml`, so its comments and the order of its keys stay. It refuses, and writes nothing, when:
 
-- `plugin.yaml` fails the strict manifest decode, or is a link, or is larger than 1 MiB;
+- the plugin folder is a link, as `lint` refuses it: pass the resolved folder;
+- `plugin.yaml` fails the strict manifest decode, or is a link, or is larger than 1 MiB, or would be larger than 1 MiB with the agent key added;
 - the plugin already declares an agent pack;
 - the folder already has an `agent` entry, even a file or a link.
 
-Files are written through `os.Root`, so a link cannot send a write outside the plugin folder. The result always passes `ov agent lint`.
+Files are written through `os.Root`, so a link cannot send a write outside the plugin folder. If a write fails, `ov` removes only the files and folders it made itself, and a folder only when it is empty. It never removes a file that was there before it ran or that another program made in the meantime. `plugin.yaml` is replaced by renaming a new file with a random name over it, and it keeps its file mode. The result always passes `ov agent lint`.
 
 ### `ov agent lint`
 
