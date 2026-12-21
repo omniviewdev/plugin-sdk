@@ -378,6 +378,31 @@ func yamlDiagnostic(message, reason string) error {
 	return fmt.Errorf("plugin.yaml: %s (at $)", reason)
 }
 
+// ErrInvalidPluginID matches the error that [PluginMeta.Load] returns for an id
+// that [ident.CheckPluginID] refuses. A caller that words the refusal itself
+// maps this error; the text of the error is the rule's sentence and holds no id.
+var ErrInvalidPluginID = errors.New("invalid plugin id")
+
+// ErrReservedPluginID also matches the error for the id that the host keeps for
+// itself ([ident.HostPlugin]), which every other id error does not.
+var ErrReservedPluginID = errors.New("reserved plugin id")
+
+// pluginIDError is the error of an id that the id rule refuses. Its text is
+// "plugin.yaml: id: " and the rule's fixed sentence.
+type pluginIDError struct {
+	cause    error
+	reserved bool
+}
+
+func (e pluginIDError) Error() string { return "plugin.yaml: id: " + e.cause.Error() }
+
+func (e pluginIDError) Unwrap() []error {
+	if e.reserved {
+		return []error{ErrInvalidPluginID, ErrReservedPluginID, e.cause}
+	}
+	return []error{ErrInvalidPluginID, e.cause}
+}
+
 // Load decodes one YAML manifest, checks its id against [ident.CheckPluginID]
 // and validates its data declarations. Capabilities, checks, themes, and roles
 // must come from the same document. Load is the one decoder of a manifest:
@@ -406,13 +431,16 @@ func (m *PluginMeta) Load(reader io.Reader) error {
 		return yamlDiagnostic(err.Error(), "invalid YAML")
 	}
 	next := *m
+	// A reload keeps the other fields of the value, but the id is the one field a
+	// manifest must give itself: a missing or null id is not the previous one.
+	next.ID = ""
 	if err = next.decodeManifest(root); err != nil {
 		return err
 	}
 	// The id rule is pkg/ident's, so every reader of a manifest refuses the ids
 	// that the host refuses. The sentence is the rule's own and never holds the id.
 	if err = ident.CheckPluginID(next.ID); err != nil {
-		return fmt.Errorf("plugin.yaml: id: %w", err)
+		return pluginIDError{cause: err, reserved: ident.ReservedPluginID(next.ID)}
 	}
 	if err = next.validateDataDeclarations(); err != nil {
 		return err

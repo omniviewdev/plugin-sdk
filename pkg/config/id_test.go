@@ -2,7 +2,9 @@ package config_test
 
 import (
 	"bytes"
+	"errors"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -58,6 +60,54 @@ func TestLoadRefusesAManifestWithNoId(t *testing.T) {
 	err := meta.Load(strings.NewReader("capabilities: [resource]\n"))
 	require.EqualError(t, err, idFormSentence)
 	require.Zero(t, meta)
+}
+
+// A reload into a value that holds a manifest starts from that value, but the id
+// is the one field it never inherits: a manifest with no id, or a null one, is
+// refused, and the receiver stays exactly as it was.
+func TestLoadRefusesAReloadWithNoIdAndKeepsTheValue(t *testing.T) {
+	for name, manifest := range map[string]string{
+		"missing":      "capabilities: [resource]\n",
+		"null":         "id: null\ncapabilities: [resource]\n",
+		"tilde":        "id: ~\ncapabilities: [resource]\n",
+		"no value":     "id:\ncapabilities: [resource]\n",
+		"empty string": "id: \"\"\ncapabilities: [resource]\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			var meta config.PluginMeta
+			require.NoError(t, meta.Load(strings.NewReader("id: acme-widgets\nname: Widgets\ncapabilities: [ui]\n")))
+			before := meta
+			before.Capabilities = slices.Clone(meta.Capabilities)
+			require.EqualError(t, meta.Load(strings.NewReader(manifest)), idFormSentence)
+			require.Equal(t, before, meta, "a refused reload leaves the receiver as it was")
+		})
+	}
+}
+
+// Every id refusal is a typed error that a caller can map to its own wording,
+// and its text stays the rule's sentence. The reserved id also matches
+// ErrReservedPluginID.
+func TestIdRefusalIsTyped(t *testing.T) {
+	for _, tc := range []struct {
+		name, id, want string
+		reserved       bool
+	}{
+		{"form", "Acme", idFormSentence, false},
+		{"length", strings.Repeat("a", 64), idLengthSentence, false},
+		{"underscore", "acme_widgets", idUnderscoreSentence, false},
+		{"reserved", "omniview", idReservedSentence, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var meta config.PluginMeta
+			err := meta.Load(strings.NewReader("id: " + tc.id + "\ncapabilities: [resource]\n"))
+			require.EqualError(t, err, tc.want)
+			require.ErrorIs(t, err, config.ErrInvalidPluginID)
+			require.Equal(t, tc.reserved, errors.Is(err, config.ErrReservedPluginID))
+			require.NotContains(t, err.Error(), tc.id)
+		})
+	}
+	var meta config.PluginMeta
+	require.NotErrorIs(t, meta.Load(strings.NewReader("id: acme\nbogus: 1\n")), config.ErrInvalidPluginID)
 }
 
 // What SDK v0.58.0 wrote for an empty PluginMeta has no id. The loader reads its

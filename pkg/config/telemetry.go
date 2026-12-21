@@ -283,7 +283,7 @@ func (s *TelemetrySpec) validate(id string, capabilities []string) error {
 		return telemetryErrorf("telemetry.ui requires the ui capability")
 	}
 	if !validFrontendID(id) {
-		return telemetryErrorf("telemetry.ui requires a plugin id of lower-case letters, digits, _ and -, got %q", id)
+		return telemetryErrorf("telemetry.ui requires a plugin id of lower-case letters, digits, _ and -")
 	}
 	return s.UI.validate()
 }

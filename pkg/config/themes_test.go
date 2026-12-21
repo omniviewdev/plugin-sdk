@@ -92,12 +92,12 @@ func TestThemeManifestReloadDoesNotInheritDeclarations(t *testing.T) {
 		"id: acme-widgets\ncapabilities: [themes]\naccent: {colors: {primary: '#112233'}}\n"+family,
 	)))
 
-	require.ErrorContains(t, meta.Load(strings.NewReader("capabilities: [themes]\n")),
+	require.ErrorContains(t, meta.Load(strings.NewReader("id: acme-widgets\ncapabilities: [themes]\n")),
 		"themes capability requires non-empty themes.families")
-	require.ErrorContains(t, meta.Load(strings.NewReader(family)),
+	require.ErrorContains(t, meta.Load(strings.NewReader("id: acme-widgets\n"+family)),
 		"themes declaration requires the themes capability")
 
-	require.NoError(t, meta.Load(strings.NewReader("accent: {colors: {secondary: '#445566'}}\n")))
+	require.NoError(t, meta.Load(strings.NewReader("id: acme-widgets\naccent: {colors: {secondary: '#445566'}}\n")))
 	require.Empty(t, meta.Capabilities)
 	require.Nil(t, meta.Themes)
 	require.Equal(t, "#112233", meta.Accent.Colors.Primary)

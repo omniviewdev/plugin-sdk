@@ -16,11 +16,32 @@ import (
 // fills a manifest that Load never checked.
 type derived config.PluginMeta
 
+// Alias is another name for PluginMeta.
+type Alias = config.PluginMeta
+
+// Embedding holds a manifest by embedding it.
+type Embedding struct {
+	config.PluginMeta
+	Extra string
+}
+
+// Info holds a manifest in a field. A package that decodes into Info needs no
+// import of pkg/config.
+type Info struct {
+	Name     string
+	Metadata config.PluginMeta
+}
+
 // holder carries a manifest among other fields.
 type holder struct {
 	Name   string
 	Plugin config.PluginMeta
 }
+
+var initMeta config.PluginMeta
+
+// initErr decodes at package initialisation, outside any function.
+var initErr = yaml.Unmarshal([]byte("id: acme"), &initMeta)
 
 func YAMLUnmarshal(data []byte) error {
 	var meta config.PluginMeta
@@ -52,6 +73,16 @@ func DerivedType(data []byte) error {
 	return yaml.Unmarshal(data, &meta)
 }
 
+func AliasType(data []byte) error {
+	var meta Alias
+	return yaml.Unmarshal(data, &meta)
+}
+
+func EmbeddingStruct(data []byte) error {
+	var value Embedding
+	return json.Unmarshal(data, &value)
+}
+
 func InsideAStruct(data []byte) error {
 	var value holder
 	return json.Unmarshal(data, &value)
@@ -62,7 +93,22 @@ func InsideAMap(data []byte) error {
 	return yaml.Unmarshal(data, &value)
 }
 
-// The three below decode other values and must not be reported.
+// decodeInto decodes into a type that its caller picks.
+func decodeInto[T any](data []byte, into *T) error {
+	return yaml.Unmarshal(data, into)
+}
+
+func GenericHelperWithExplicitType(data []byte) error {
+	var meta config.PluginMeta
+	return decodeInto[config.PluginMeta](data, &meta)
+}
+
+func GenericHelperWithInferredType(data []byte) error {
+	var info Info
+	return decodeInto(data, &info)
+}
+
+// The functions below decode other values and must not be reported.
 
 func OtherStruct(data []byte) error {
 	var value struct{ ID string }
@@ -72,6 +118,11 @@ func OtherStruct(data []byte) error {
 func Untyped(data []byte) error {
 	var value any
 	return json.Unmarshal(data, &value)
+}
+
+func GenericHelperWithAnotherType(data []byte) error {
+	var value struct{ ID string }
+	return decodeInto(data, &value)
 }
 
 func LoadIsTheDecoder(reader io.Reader) error {
