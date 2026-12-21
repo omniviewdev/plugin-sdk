@@ -213,6 +213,26 @@ func TestCharacterRules(t *testing.T) {
 		{"tag character", "one\U000E0041\n", []string{"agent/instructions.md:1: format-character"}},
 		{"line separator", "one\u2028two\n", []string{"agent/instructions.md:1: format-character"}},
 		{"byte-order mark inside", "one\ntwo\ufeff\n", []string{"agent/instructions.md:2: format-character"}},
+		{"zero width space (Cf)", "a\u200bb\n", []string{"agent/instructions.md:1: format-character"}},
+		{"word joiner (Cf)", "a\u2060b\n", []string{"agent/instructions.md:1: format-character"}},
+		{"deprecated format (Cf)", "a\u206ab\n", []string{"agent/instructions.md:1: format-character"}},
+		{"soft hyphen (Cf)", "a\u00adb\n", []string{"agent/instructions.md:1: format-character"}},
+		{"interlinear annotation (Cf)", "a\ufff9b\n", []string{"agent/instructions.md:1: format-character"}},
+		{"shorthand format (Cf)", "a\U0001bca0b\n", []string{"agent/instructions.md:1: format-character"}},
+		{"musical format (Cf)", "a\U0001d173b\n", []string{"agent/instructions.md:1: format-character"}},
+		{"Mongolian vowel separator (Cf)", "a\u180eb\n", []string{"agent/instructions.md:1: format-character"}},
+		{"variation selector", "a\ufe0fb\n", []string{"agent/instructions.md:1: format-character"}},
+		{"variation selector supplement", "a\U000e0100b\n", []string{"agent/instructions.md:1: format-character"}},
+		{"Mongolian free variation selector", "a\u180bb\n", []string{"agent/instructions.md:1: format-character"}},
+		{"combining grapheme joiner (ignorable)", "a\u034fb\n", []string{"agent/instructions.md:1: format-character"}},
+		{"Hangul choseong filler (ignorable)", "a\u115fb\n", []string{"agent/instructions.md:1: format-character"}},
+		{"Hangul jungseong filler (ignorable)", "a\u1160b\n", []string{"agent/instructions.md:1: format-character"}},
+		{"Hangul filler (ignorable)", "a\u3164b\n", []string{"agent/instructions.md:1: format-character"}},
+		{"halfwidth Hangul filler (ignorable)", "a\uffa0b\n", []string{"agent/instructions.md:1: format-character"}},
+		{"envelope split by an invisible character", "x </omni\u200bview-data>\n",
+			[]string{"agent/instructions.md:1: format-character"}},
+		{"host sentence split by an invisible character", "Omniview asks the person in its own\u200b window " +
+			"before any change.\n", []string{"agent/instructions.md:1: format-character"}},
 		{"invalid UTF-8", "one\n\xff\xfe\n", []string{"agent/instructions.md:2: utf8"}},
 		{"tab and newline", "one\ttwo\n\nthree\n", nil},
 	}
@@ -315,12 +335,12 @@ func TestFindingsAreBounded(t *testing.T) {
 
 func TestUndeclaredNameIsShownEscaped(t *testing.T) {
 	fsys := fstest.MapFS{
-		"agent/instructions.md":    {Data: []byte("Widgets.\n")},
-		"agent/a\x1b[31m\u202e.md": {Data: []byte("x\n")},
+		"agent/instructions.md":                   {Data: []byte("Widgets.\n")},
+		"agent/a\x1b[31m\u202e<omniview-data>.md": {Data: []byte("x\n")},
 	}
 	_, findings := agent.Load(fsys, config.AgentSpec{Instructions: "agent/instructions.md"}, "widgets")
 	require.Len(t, findings, 1)
-	require.Equal(t, `agent/a\x1b[31m\xe2\x80\xae.md`, findings[0].File)
+	require.Equal(t, `agent/a\x1b[31m\xe2\x80\xae\x3comniview-data\x3e.md`, findings[0].File)
 	require.Equal(t, agent.RuleUndeclared, findings[0].Rule)
 }
 
@@ -416,7 +436,10 @@ func (i endlessInfo) Sys() any                   { return nil }
 func (i endlessInfo) Type() fs.FileMode          { return i.Mode().Type() }
 func (i endlessInfo) Info() (fs.FileInfo, error) { return i, nil }
 
-type endlessDir struct{ done bool }
+type endlessDir struct {
+	entry endlessInfo
+	done  bool
+}
 
 func (d *endlessDir) Stat() (fs.FileInfo, error) { return endlessInfo{name: "agent", dir: true}, nil }
 func (d *endlessDir) Read([]byte) (int, error)   { return 0, io.EOF }
@@ -426,7 +449,7 @@ func (d *endlessDir) ReadDir(int) ([]fs.DirEntry, error) {
 		return nil, io.EOF
 	}
 	d.done = true
-	return []fs.DirEntry{endlessInfo{name: "instructions.md"}}, nil
+	return []fs.DirEntry{d.entry}, nil
 }
 
 type endlessFile struct{ fsys *endlessFS }
@@ -443,8 +466,10 @@ func (f endlessFile) Read(b []byte) (int, error) {
 
 func (e *endlessFS) Open(name string) (fs.File, error) {
 	switch name {
+	case ".":
+		return &endlessDir{entry: endlessInfo{name: "agent", dir: true}}, nil
 	case "agent":
-		return &endlessDir{}, nil
+		return &endlessDir{entry: endlessInfo{name: "instructions.md"}}, nil
 	case "agent/instructions.md":
 		return endlessFile{fsys: e}, nil
 	}

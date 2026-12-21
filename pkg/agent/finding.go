@@ -28,6 +28,8 @@ const (
 	RuleMissing          Rule = "missing"
 	RuleFileType         Rule = "file-type"
 	RuleSymlink          Rule = "symlink"
+	RuleHardLink         Rule = "hard-link"
+	RuleChanged          Rule = "changed"
 	RuleUndeclared       Rule = "undeclared"
 	RuleTooManyEntries   Rule = "too-many-entries"
 	RuleTooManyFindings  Rule = "too-many-findings"
@@ -54,9 +56,9 @@ const (
 	RuleBodySize         Rule = "body-size"
 )
 
-// Finding is one broken rule. Its message never holds text of the pack: a
-// path the manifest does not declare is shown with every byte outside
-// printable ASCII escaped.
+// Finding is one broken rule. Its message is a fixed sentence of this package
+// and never holds text of the pack. A path the manifest does not declare is
+// shown with every byte outside printable ASCII escaped.
 type Finding struct {
 	// File is the bundle path, such as agent/prompts/explain.prompt.md.
 	File string `json:"file"`
@@ -108,7 +110,7 @@ func (c *findings) errorf(file string, line int, rule Rule, format string, args 
 	}
 	c.seen[key] = struct{}{}
 	c.list = append(c.list, Finding{
-		File: file, Line: line, Rule: rule, Severity: SeverityError, Message: fmt.Sprintf(format, args...),
+		File: shownPath(file), Line: line, Rule: rule, Severity: SeverityError, Message: fmt.Sprintf(format, args...),
 	})
 }
 
@@ -131,14 +133,15 @@ func (c *findings) sorted() []Finding {
 // maxShownPathBytes bounds a path shown in a finding.
 const maxShownPathBytes = 256
 
-// shownPath escapes every byte of a path outside printable ASCII, and the
-// backslash, so that a file name cannot forge another finding or hide text.
+// shownPath escapes every byte of a path outside printable ASCII, the
+// backslash and the angle brackets, so that a file name cannot forge another
+// finding, a tag or hidden text.
 func shownPath(p string) string {
 	const hex = "0123456789abcdef"
 	var out strings.Builder
 	for i := range len(p) {
 		b := p[i]
-		escape := b < ' ' || b > '~' || b == '\\'
+		escape := b < ' ' || b > '~' || b == '\\' || b == '<' || b == '>'
 		if out.Len() >= maxShownPathBytes {
 			out.WriteString("...")
 			break

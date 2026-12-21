@@ -94,12 +94,16 @@ func (r *promptReader) decode(root *yaml.Node, stem string) Prompt {
 	return prompt
 }
 
-// text returns a string value, or reports that the key needs one.
+// text returns a string value, or reports that the key needs one. The decoded
+// value is checked by the rules of every file: escapes of a quoted scalar can
+// write characters the file does not hold.
 func (r *promptReader) text(value *yaml.Node, line int, rule Rule, key string) string {
 	s, ok := stringValue(value)
 	if !ok {
 		r.c.errorf(r.file, line, rule, "%s must be a string", key)
+		return s
 	}
+	checkValue(r.c, r.file, line, s)
 	return s
 }
 
@@ -235,6 +239,7 @@ func (r *promptReader) types(value *yaml.Node, line int) []string {
 				"a type must be a string of 1 to %d bytes with no white space", MaxTypeBytes)
 			continue
 		}
+		checkValue(r.c, r.file, fileLine(item.Line), typ)
 		types = append(types, typ)
 	}
 	return types
