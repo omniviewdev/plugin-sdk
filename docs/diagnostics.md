@@ -17,6 +17,25 @@ calls.Add(1,
 Register instruments once at start-up. Instruments are nil-safe, so a failed
 registration (`ErrInvalidMetric`, `ErrTooManyMetrics`) never needs a guard.
 
+## Local server writer evidence
+
+Rebuilt plugins need [omniviewdev/grpc-go#3](https://github.com/omniviewdev/grpc-go/pull/3) with the
+`HandleServerWriteFailure` stats hook in their own module. The SDK alone
+cannot activate it. Older transports ignore the hook.
+
+With local or higher telemetry consent and `OMNIVIEW_CRASH_DIR` set, the first
+server writer I/O failure per process can save a private `writer-*.evidence`
+JSON file there. Set `OMNIVIEW_FLIGHT_RECORDER=off` before launch to disable
+it. The record includes a process-local connection ordinal, failure class,
+time and function-only stacks. The callback runs on the reader after the
+writer exits, not on the failed writer itself. The snapshot samples up to
+32 goroutines and 16 frames each. Above 1,024 goroutines it keeps only
+the callback stack. It contains no RPC data, addresses,
+error strings, arguments or source paths. These files are not crash reports
+and are not uploaded. Ten shared slots limit retention; new captures prune
+files older than seven days. Abrupt exit can interrupt capture. A telemetry
+generation change discards a pending capture.
+
 ## SDK measurements
 
 The SDK uses four instruments in the same process registry:

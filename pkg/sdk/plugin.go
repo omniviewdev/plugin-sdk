@@ -344,6 +344,7 @@ func (p *Plugin) Serve() {
 	}
 
 	closeCrash := p.installCrashCapture()
+	writer := newWriterEvidence(p.telemetry)
 
 	p.registerLifecycle()
 	telemetry.Health().SetReady()
@@ -353,6 +354,9 @@ func (p *Plugin) Serve() {
 			p.effectiveProtocolVersion(): p.pluginMap,
 		},
 		GRPCServer: func(opts []grpc.ServerOption) *grpc.Server {
+			if writer != nil {
+				opts = append(opts, grpc.StatsHandler(writer))
+			}
 			return GRPCServerFactoryWithLogger(p.Log, p.credentialServerOptions(opts))
 		},
 	})

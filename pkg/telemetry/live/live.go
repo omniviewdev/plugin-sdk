@@ -95,6 +95,7 @@ var ErrInvalidConfig = errors.New("live: invalid telemetry config")
 // State is the plugin's current telemetry settings. The zero value is not
 // usable; use New. A State is safe for concurrent use.
 type State struct {
+	publish sync.Mutex
 	mu      sync.Mutex
 	cfg     Config
 	applied bool
@@ -130,10 +131,12 @@ func (s *State) Apply(cfg Config, key []byte) (uint64, bool, error) {
 		}
 		pseudo = p
 	}
+	s.publish.Lock()
 	s.mu.Lock()
 	if s.applied && cfg.Generation <= s.cfg.Generation {
 		gen := s.cfg.Generation
 		s.mu.Unlock()
+		s.publish.Unlock()
 		return gen, false, nil
 	}
 	s.cfg, s.applied, s.pseudo = cfg, true, pseudo
@@ -142,10 +145,24 @@ func (s *State) Apply(cfg Config, key []byte) (uint64, bool, error) {
 		subs = append(subs, fn)
 	}
 	s.mu.Unlock()
+	s.publish.Unlock()
 	for _, fn := range subs {
 		fn(cfg)
 	}
 	return cfg.Generation, true, nil
+}
+
+// PublishLocal runs commit only while local retention remains allowed for
+// generation. Apply cannot revoke consent during commit, but telemetry readers
+// stay independent of disk I/O. Prepare data beforehand; commit must not call
+// Apply or PublishLocal.
+func (s *State) PublishLocal(generation uint64, commit func()) {
+	s.publish.Lock()
+	defer s.publish.Unlock()
+	cfg := s.Config()
+	if cfg.Generation == generation && cfg.Level.AtLeast(privacy.LevelLocal) {
+		commit()
+	}
 }
 
 // Generation is the applied generation; zero before the first config.
