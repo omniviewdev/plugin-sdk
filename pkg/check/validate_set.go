@@ -7,12 +7,9 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-)
 
-// maxSetWork is the most steps that the analysis of the links of a set takes: the targets that its links of cause reach
-// and the checks that its findings bindings are compared with. A set of at most 16 packs of 128 checks cannot reach it
-// with links that mean something, and one that does is refused with a sentence. It counts steps, never time.
-const maxSetWork = 1 << 20
+	"github.com/omniviewdev/plugin-sdk/pkg/severity"
+)
 
 // entry is one check of the set.
 type entry struct {
@@ -64,27 +61,32 @@ func indexSet(packs []Pack) *setIndex {
 	return s
 }
 
-// classOf is the class of the check that byClass holds at i.
-func (s *setIndex) classOf(i int) string { return s.entries[s.byClass[i]].check.Class }
-
 // matching returns the positions of the checks whose class the pattern names: the class itself, or every class that
 // begins with the prefix of a pattern that ends in .*. The slice is a part of the index and the caller must not change
-// it. The classes of a prefix and of an exact class sit together in the order of byClass, since no class holds a slash.
-func (s *setIndex) matching(pattern string) []int {
+// it.
+func (s *setIndex) matching(pattern string) []int { return s.classRange(s.byClass, pattern) }
+
+// classRange returns the part of list, which holds positions of checks in the order of their classes, whose classes the
+// pattern names. The classes of a prefix and of an exact class sit together in that order, since no class holds a
+// slash. It takes two binary searches.
+func (s *setIndex) classRange(list []int, pattern string) []int {
 	lower, upper := pattern, pattern+"\x00"
 	if prefix, glob := strings.CutSuffix(pattern, classGlob); glob {
 		lower, upper = prefix+".", prefix+"/"
 	}
-	from := sort.Search(len(s.byClass), func(i int) bool { return s.classOf(i) >= lower })
-	to := sort.Search(len(s.byClass), func(i int) bool { return s.classOf(i) >= upper })
-	return s.byClass[from:to]
+	classAt := func(i int) string { return s.entries[list[i]].check.Class }
+	from := sort.Search(len(list), func(i int) bool { return classAt(i) >= lower })
+	to := sort.Search(len(list), func(i int) bool { return classAt(i) >= upper })
+	return list[from:to]
 }
 
-// analyze finds the links of cause that are part of a cycle and the findings bindings that break the rule of levels. It
-// returns false when the set needs more steps than maxSetWork.
-func (s *setIndex) analyze() bool {
-	budget := maxSetWork
-	return s.findCycles(&budget) && s.findLevels(&budget)
+// analyze finds the links of cause that are part of a cycle and the findings bindings that break the rule of levels.
+// The work is the size of the set and of what each list names, and never the product of two lists of checks: a link
+// of cause reaches a range of the checks by class, which is visited once, and a findings binding looks up what it
+// names in an index. Every list is cut to its limit first, so the work has a bound for any set that Validate takes.
+func (s *setIndex) analyze() {
+	s.findCycles()
+	s.findLevels()
 }
 
 // targets holds, for each link of cause of each check, the checks that the link reaches.
@@ -92,7 +94,7 @@ type targets map[linkKey][]int
 
 // findCycles marks every link of cause that is part of a cycle of causes, one where a check is the cause of a
 // finding that, by other links, causes a finding of the first. A link from a check to its own class is one.
-func (s *setIndex) findCycles(budget *int) bool {
+func (s *setIndex) findCycles() {
 	reached := make(targets)
 	for at := range s.entries {
 		explains := s.entries[at].check.Explains
@@ -101,11 +103,7 @@ func (s *setIndex) findCycles(budget *int) bool {
 			if len(class) > MaxClassBytes || !isClassPattern(class) {
 				continue
 			}
-			found := s.matching(class)
-			if *budget -= len(found); *budget < 0 {
-				return false
-			}
-			reached[linkKey{at: at, explain: i}] = found
+			reached[linkKey{at: at, explain: i}] = s.matching(class)
 		}
 	}
 	component := s.components(reached)
@@ -117,7 +115,6 @@ func (s *setIndex) findCycles(budget *int) bool {
 			}
 		}
 	}
-	return true
 }
 
 // components numbers the strongly connected components of the graph of the links of cause, by Tarjan's algorithm. Two
@@ -168,34 +165,85 @@ func (s *setIndex) components(reached targets) []int {
 	return component
 }
 
+// readers indexes the checks that have a findings binding, which are the checks that a findings binding may not read.
+type readers struct {
+	all []int
+	// byID holds the readers by id. An id that two checks share holds both.
+	byID map[string][]int
+	// bySeverity holds the readers that have a class, in the order of their classes, by the severity of their findings.
+	bySeverity map[severity.Severity][]int
+	// ofSeverity counts the readers by severity.
+	ofSeverity map[severity.Severity]int
+}
+
+func (s *setIndex) readers() *readers {
+	r := &readers{
+		all: nil, byID: make(map[string][]int), bySeverity: make(map[severity.Severity][]int),
+		ofSeverity: make(map[severity.Severity]int),
+	}
+	isReader := make([]bool, len(s.entries))
+	for at := range s.entries {
+		if c := s.entries[at].check; hasFindings(c.Bind) {
+			isReader[at] = true
+			r.all = append(r.all, at)
+			r.byID[c.ID] = append(r.byID[c.ID], at)
+			r.ofSeverity[c.Severity]++
+		}
+	}
+	for _, at := range s.byClass {
+		if isReader[at] {
+			c := s.entries[at].check
+			r.bySeverity[c.Severity] = append(r.bySeverity[c.Severity], at)
+		}
+	}
+	return r
+}
+
 // findLevels marks every findings binding that can read the findings of a check that has a findings binding itself.
 // Findings are read one level deep: a finding that is made from findings is not an input of another.
-func (s *setIndex) findLevels(budget *int) bool {
-	var readers []int
-	for at := range s.entries {
-		if hasFindings(s.entries[at].check.Bind) {
-			readers = append(readers, at)
-		}
-	}
-	for _, at := range readers {
+func (s *setIndex) findLevels() {
+	r := s.readers()
+	for _, at := range r.all {
 		bind := s.entries[at].check.Bind
 		for _, name := range slices.Sorted(maps.Keys(bind)) {
-			f := bind[name].Findings
-			if f == nil {
-				continue
-			}
-			for _, other := range readers {
-				if *budget--; *budget < 0 {
-					return false
-				}
-				if f.matches(s.entries[other].check) {
-					s.leveled[levelKey{at: at, binding: name}] = true
-					break
-				}
+			if f := bind[name].Findings; f != nil && s.readsReader(r, f) {
+				s.leveled[levelKey{at: at, binding: name}] = true
 			}
 		}
 	}
-	return true
+}
+
+// readsReader reports whether a findings binding can read the findings of a reader. It cuts each filter of the binding
+// to its limit and looks up what the filters name: the checks by id, or the readers of each severity by class.
+func (s *setIndex) readsReader(r *readers, f *FindingsBinding) bool {
+	bound := FindingsBinding{
+		Of:         f.Of,
+		Classes:    f.Classes[:min(len(f.Classes), MaxFilterItems)],
+		Checks:     f.Checks[:min(len(f.Checks), MaxFilterItems)],
+		Severities: f.Severities[:min(len(f.Severities), MaxFilterItems)],
+	}
+	if len(bound.Checks) > 0 {
+		for _, id := range bound.Checks {
+			if slices.ContainsFunc(r.byID[id], func(at int) bool { return bound.matches(s.entries[at].check) }) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, step := range severity.All() {
+		if len(bound.Severities) > 0 && !slices.Contains(bound.Severities, step) {
+			continue
+		}
+		if len(bound.Classes) == 0 && r.ofSeverity[step] > 0 {
+			return true
+		}
+		if slices.ContainsFunc(bound.Classes, func(pattern string) bool {
+			return len(s.classRange(r.bySeverity[step], pattern)) > 0
+		}) {
+			return true
+		}
+	}
+	return false
 }
 
 // hasFindings reports whether one of the bindings reads findings.

@@ -48,6 +48,9 @@ func (x *checker) param(name string, p Param) {
 	}
 	if len(p.Default) > MaxParamDefaultBytes {
 		x.advise("params.*.default", fmt.Sprintf("the default of a param is at most %d bytes", MaxParamDefaultBytes))
+	}
+	if len(p.Default) > MaxPackBytes {
+		// No pack file holds a default of this size: DecodePack refuses the file first. The size is not copied.
 		return
 	}
 	wrapped := make([]byte, 0, len(p.Default)+len(name)+len(`{"":}`))
@@ -72,6 +75,7 @@ func (x *checker) bindings() {
 	if len(x.c.Bind) > MaxBindings {
 		x.fail("bind", fmt.Sprintf("a check has at most %d bindings", MaxBindings))
 	}
+	histories := 0
 	for _, name := range slices.Sorted(maps.Keys(x.c.Bind)) {
 		x.bindingName(name)
 		binding := x.c.Bind[name]
@@ -79,6 +83,11 @@ func (x *checker) bindings() {
 		if !ok {
 			x.fail("bind.*", errBindingKind.Error())
 			continue
+		}
+		if kind == KindHistory {
+			if histories++; histories > 1 {
+				x.fail("bind.*.history", "a check has one history binding: the engine reads history once for a check")
+			}
 		}
 		x.declaration(name, kind, binding)
 	}

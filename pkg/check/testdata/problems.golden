@@ -13,3 +13,4 @@ example/second: explains[0].via: a link names a related binding of the check
 example/third: each.as: the variable of each is a plain name other than self, params, now and evidence
 example/third: message: a placeholder reads evidence, self or the variable of each
 packs[1].schema: the schema of a pack is omniview.checks/v1
+packs[1].checks: a pack has at least one check

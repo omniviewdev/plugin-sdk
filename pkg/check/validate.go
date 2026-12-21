@@ -122,9 +122,7 @@ func Validate(owner string, packs ...Pack) []Issue {
 		packs = packs[:config.MaxCheckPacks]
 	}
 	v.set = indexSet(packs)
-	if !v.set.analyze() {
-		v.fail("packs", "the links between the checks of the set are too many to decide on cycles and levels")
-	}
+	v.set.analyze()
 	n := 0
 	for i := range packs {
 		n = v.pack(i, &packs[i], n)
@@ -138,7 +136,7 @@ type validation struct {
 	owner   string
 	ownerOK bool
 	set     *setIndex
-	// seen holds the ids of the checks that have been validated, to find an id that is used twice.
+	// seen holds the ids of the checks that have been validated with no refusal, to find an id that is used twice.
 	seen map[string]struct{}
 }
 
@@ -155,7 +153,10 @@ func (v *validation) pack(i int, pack *Pack, first int) int {
 		v.fail(where+".schema", "the schema of a pack is "+PackSchema)
 	}
 	count := len(pack.Checks)
-	if count > MaxChecksPerPack {
+	switch {
+	case count == 0:
+		v.fail(where+".checks", "a pack has at least one check")
+	case count > MaxChecksPerPack:
 		v.fail(where+".checks", fmt.Sprintf("a pack has at most %d checks", MaxChecksPerPack))
 		count = MaxChecksPerPack
 	}
@@ -209,8 +210,16 @@ func (x *checker) advise(field, message string) {
 	x.v.out.add(Issue{Check: x.label, Field: field, Message: message, AuthorOnly: true})
 }
 
-// validate checks every field of the check, in the order of Check.
+// validate checks every field of the check, in the order of Check. A check that has no refusal reserves its id, so
+// that a later check with the same id is refused. A check that is refused reserves none, as the host's loader leaves
+// a refused check out of what it loads: the next one is judged on its own.
 func (x *checker) validate() {
+	refused := x.v.out.refusals
+	defer func() {
+		if x.v.out.refusals == refused {
+			x.v.seen[x.c.ID] = struct{}{}
+		}
+	}()
 	x.identity()
 	x.version()
 	x.text("title", "a title", x.c.Title, 1, MaxTitleBytes, textLine)
@@ -258,7 +267,6 @@ func (x *checker) identity() {
 	if _, taken := x.v.seen[id]; taken {
 		x.fail("id", "another check of the set has this id")
 	}
-	x.v.seen[id] = struct{}{}
 }
 
 func ownerSentence(owner string) string {

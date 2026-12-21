@@ -75,6 +75,10 @@
 // cause that form no cycle and findings that are read one level deep. It never parses an expression, reads a file or
 // knows the types of a provider.
 //
+// A check that has a refusal does not hold its id: a later check with the same id is judged on its own, as the host's
+// loader leaves a refused check out of what it loads. A pack must have between one and MaxChecksPerPack checks, and
+// Validate with no pack at all is valid, which is what a host gives it to unload a plugin.
+//
 // The issues come in a fixed order, at most MaxIssues of them and a last one that counts the rest, and an Issue never
 // holds text that a pack chose: a name that the pack chose shows as *. An Issue with AuthorOnly set is a rule that is
 // newer than the member it is about, such as the length of a title. A host that admits the packs of an installed plugin

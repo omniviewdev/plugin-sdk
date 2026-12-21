@@ -51,9 +51,14 @@ type issues struct {
 	kept []Issue
 	// left is the count of issues that were not kept, and leftRefusals the count of those that are refusals.
 	left, leftRefusals int
+	// refusals is the count of the issues that are refusals, kept or not.
+	refusals int
 }
 
 func (s *issues) add(issue Issue) {
+	if !issue.AuthorOnly {
+		s.refusals++
+	}
 	if len(s.kept) < MaxIssues {
 		s.kept = append(s.kept, issue)
 		return

@@ -154,6 +154,12 @@ func TestValidateRefusesEveryRule(t *testing.T) {
 				Default: []byte(`"` + repeat("x", check.MaxParamDefaultBytes) + `"`),
 			}
 		}, noText, "params.*.default", "at most 4096 bytes", true, nil},
+		{"param default of 4097 bytes that does not satisfy its schema", podCheck, func(c *check.Check) {
+			c.Params["long"] = check.Param{
+				Schema:  action.SchemaProperty{Type: action.SchemaInteger},
+				Default: []byte(`"` + repeat("x", check.MaxParamDefaultBytes) + `"`),
+			}
+		}, noText, "params.*.default", "at most 4096 bytes", true, []string{"params.*.default"}},
 
 		// Needs, each, clock.
 		{"need that is no input", workloadCheck, func(c *check.Check) { c.Needs = []check.Need{"related"} }, noText, "needs", "the one input", false, nil},
@@ -194,6 +200,9 @@ func TestValidateRefusesEveryRule(t *testing.T) {
 		{"binding named with a dash", podCheck, func(c *check.Check) { relatedBinding(c, "a-b") }, noText, "bind.*", "a plain name", false, nil},
 		{"binding named as a CEL word", podCheck, func(c *check.Check) { relatedBinding(c, "true") }, noText, "bind.*", "not a word that CEL keeps", false, nil},
 		{"binding name of 65 bytes", podCheck, func(c *check.Check) { relatedBinding(c, repeat("b", check.MaxNameBytes+1)) }, noText, "bind.*", "at most 64 bytes", false, nil},
+		{"a second history binding", podCheck, func(c *check.Check) {
+			c.Bind["more"] = check.Binding{History: &check.History{Of: "self", Field: "spec.x", Window: "1h", Kind: check.HistoryCount}}
+		}, noText, "bind.*.history", "one history binding", false, nil},
 		{"binding that declares nothing", podCheck, func(c *check.Check) { c.Bind["empty"] = check.Binding{} }, noText, "bind.*", "exactly one of", false, nil},
 		{"binding that declares two kinds", podCheck, func(c *check.Check) {
 			c.Bind["two"] = check.Binding{Related: related(1), Detector: &check.Detector{Name: "x"}}

@@ -78,6 +78,19 @@ func (x *checker) actionFix(where string, f *Fix) {
 	x.automation(where+".automation", f)
 }
 
+// automation checks the setting of a fix: never or eligible, whatever kind of fix it is.
+func (x *checker) automation(field string, f *Fix) {
+	switch f.Automation {
+	case AutomationNever:
+	case AutomationEligible:
+		x.eligible(field, f)
+	default:
+		if !f.Automation.Valid() {
+			x.fail(field, "automation is never or eligible")
+		}
+	}
+}
+
 // manualFix refuses what a fix that only shows steps cannot use: it runs nothing.
 func (x *checker) manualFix(where string, f *Fix) {
 	refuse := func(field string, declared bool) {
@@ -89,7 +102,7 @@ func (x *checker) manualFix(where string, f *Fix) {
 	refuse("params", len(f.Params) > 0)
 	refuse("verify", f.Verify != nil)
 	refuse("rollback", f.Rollback != nil)
-	refuse("automation", f.Automation == AutomationEligible)
+	x.automation(where+".automation", f)
 }
 
 // actionRef checks the action that a fix or a rollback calls: an action of a plugin, or an action of the host.
@@ -141,27 +154,32 @@ func (x *checker) rollback(where string, r *Rollback) {
 	}
 	if hasAction {
 		x.actionRef(where+".action", r.Action)
-		x.actionTarget(where+".target", r.Target)
-		x.actionParams(where+".params", r.Params)
 	}
+	if r.None {
+		if r.Target != "" {
+			x.fail(where+".target", "none has no target: it runs no action")
+		}
+		if len(r.Params) > 0 {
+			x.fail(where+".params", "none has no params: it runs no action")
+		}
+		return
+	}
+	x.actionTarget(where+".target", r.Target)
+	x.actionParams(where+".params", r.Params)
 }
 
-// automation checks whether a person may allow the fix to run on its own: only a stable check, with a rollback that
-// undoes the fix.
-func (x *checker) automation(field string, f *Fix) {
-	switch f.Automation {
-	case AutomationNever:
-	case AutomationEligible:
-		if f.Rollback == nil || f.Rollback.Action == nil || f.Rollback.None {
-			x.fail(field, "an automatic fix has a rollback that undoes it")
-		}
-		if x.c.Maturity != MaturityStable {
-			x.fail(field, "only a stable check can offer an automatic fix")
-		}
-	default:
-		if !f.Automation.Valid() {
-			x.fail(field, "automation is never or eligible")
-		}
+// eligible checks whether a person may allow the fix to run on its own: only an action fix of a stable check, with a
+// rollback that undoes it.
+func (x *checker) eligible(field string, f *Fix) {
+	if f.Action == nil {
+		x.fail(field, "a manual fix has no automation: it only shows its steps and never runs")
+		return
+	}
+	if f.Rollback == nil || f.Rollback.Action == nil || f.Rollback.None {
+		x.fail(field, "an automatic fix has a rollback that undoes it")
+	}
+	if x.c.Maturity != MaturityStable {
+		x.fail(field, "only a stable check can offer an automatic fix")
 	}
 }
 

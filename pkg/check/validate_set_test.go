@@ -103,6 +103,25 @@ func TestValidateRefusesWhatJoinsTheChecksOfASet(t *testing.T) {
 			packs[16].Checks[0].Severity = severity.Trace
 			return packs
 		}, []wantIssue{{"", "packs", "at most 16 packs"}}},
+		{"a pack with no check", func(check.Pack) []check.Pack {
+			return []check.Pack{{Schema: check.PackSchema, Checks: nil}}
+		}, []wantIssue{{"", "packs[0].checks", "at least one check"}}},
+		{"a check that was refused does not hold its id", one(func(p *check.Pack) {
+			p.Checks[podCheck].ID = node
+			p.Checks[nodeCheck].Severity = severity.Trace
+		}), []wantIssue{{node, "severity", "a finding is not a log line"}}},
+		{"a findings binding of a class that a reader has with another severity", one(func(p *check.Pack) {
+			p.Checks[podCheck].Bind["risk"] = findingsOfSelf
+			p.Checks[workloadCheck].Bind["problems"].Findings.Checks = nil
+			p.Checks[workloadCheck].Bind["problems"].Findings.Classes = []string{"workloads.pod.*"}
+			p.Checks[workloadCheck].Bind["problems"].Findings.Severities = []severity.Severity{severity.Info}
+		}), nil},
+		{"a findings binding of a class that a reader has with its severity", one(func(p *check.Pack) {
+			p.Checks[podCheck].Bind["risk"] = findingsOfSelf
+			p.Checks[workloadCheck].Bind["problems"].Findings.Checks = nil
+			p.Checks[workloadCheck].Bind["problems"].Findings.Classes = []string{"workloads.pod.*"}
+			p.Checks[workloadCheck].Bind["problems"].Findings.Severities = []severity.Severity{severity.Error}
+		}), []wantIssue{{workload, "bind.*.findings", levels}}},
 		{"a check of the second pack that has no id", func(pack check.Pack) []check.Pack {
 			second := plainPack(1)
 			second.Checks[0].ID = ""
@@ -227,27 +246,52 @@ func TestValidateAdmitsTheEdgeOfEveryLimit(t *testing.T) {
 	}
 }
 
-// A set whose links cannot be decided in a fixed number of steps is refused with one sentence, and the other rules
-// still run.
-func TestValidateRefusesASetWhoseLinksTakeTooManySteps(t *testing.T) {
-	packs := make([]check.Pack, config.MaxCheckPacks)
-	for i := range packs {
-		packs[i] = plainPack(check.MaxChecksPerPack)
-		for j := range packs[i].Checks {
-			c := &packs[i].Checks[j]
-			c.ID = "example/p" + strconv.Itoa(i) + "-" + strconv.Itoa(j)
-			c.Class = "a.c" + strconv.Itoa(i) + "-" + strconv.Itoa(j)
-			c.Bind = map[string]check.Binding{"r": {Related: related(1)}}
-			c.Explains = []check.Explain{{Class: "a.*", Via: "r", Reason: "x"}}
-		}
+// spread puts checks into packs of the most checks that a pack has.
+func spread(checks []check.Check) []check.Pack {
+	var packs []check.Pack
+	for len(checks) > 0 {
+		n := min(len(checks), check.MaxChecksPerPack)
+		packs = append(packs, check.Pack{Schema: check.PackSchema, Checks: checks[:n]})
+		checks = checks[n:]
 	}
-	packs[0].Checks[0].Severity = severity.Trace
+	return packs
+}
 
-	issues := check.Validate(owner, packs...)
+// A set within the caps of the format is never refused for the work that its links take: the analysis of links does
+// work in the size of the set and of what the filters name, and never in the product of two lists of checks.
+func TestValidateAdmitsAFindingsReaderForEveryCheckThatFiltersForOneThatReadsNothing(t *testing.T) {
+	checks := []check.Check{plainCheck(0)}
+	checks[0].ID = "example/target"
+	for i := 1; i <= 1025; i++ {
+		c := plainCheck(i)
+		c.Bind = map[string]check.Binding{"f": {Findings: &check.FindingsBinding{
+			Of: "self", Classes: nil, Checks: []string{"example/target"}, Severities: nil,
+		}}}
+		checks = append(checks, c)
+	}
 
-	require.Equal(t, []string{"packs", "severity"}, fields(issues))
-	require.Equal(t,
-		"the links between the checks of the set are too many to decide on cycles and levels", issues[0].Message)
+	require.Empty(t, check.Validate(owner, spread(checks)...))
+}
+
+func TestValidateAdmitsEveryCheckOfTheLargestSetThatExplainsEveryCheckOfAnother(t *testing.T) {
+	checks := make([]check.Check, 0, config.MaxCheckPacks*check.MaxChecksPerPack)
+	const half = config.MaxCheckPacks * check.MaxChecksPerPack / 2
+	for i := range half {
+		c := plainCheck(i)
+		c.Class = "a.s" + strconv.Itoa(i)
+		c.Bind = map[string]check.Binding{"r": {Related: related(1)}}
+		for range check.MaxExplains {
+			c.Explains = append(c.Explains, check.Explain{Class: "b.*", Via: "r", Reason: "x"})
+		}
+		checks = append(checks, c)
+	}
+	for i := half; i < 2*half; i++ {
+		c := plainCheck(i)
+		c.Class = "b.t" + strconv.Itoa(i)
+		checks = append(checks, c)
+	}
+
+	require.Empty(t, check.Validate(owner, spread(checks)...))
 }
 
 func TestValidateGivesNothingForNoPack(t *testing.T) {
