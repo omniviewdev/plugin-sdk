@@ -114,6 +114,44 @@ func TestScriptRefusesUnsupportedTargetsBeforeTouchingTheDisk(t *testing.T) {
 	require.Len(t, entries, 3, ".git, LICENSE and scripts")
 }
 
+// TestScriptExplainsAMissingModule runs the real go with an empty module cache and no network, as a release machine
+// that has not downloaded the modules would. The person gets the instruction, not only the toolchain's error.
+func TestScriptExplainsAMissingModule(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs go build")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the release script is a POSIX shell script")
+	}
+	out := filepath.Join(t.TempDir(), "dist")
+	env := scriptEnv("OV_RELEASE_ALLOW_DIRTY=1", "OV_RELEASE_TARGETS=linux/amd64", "SOURCE_DATE_EPOCH=1767225600",
+		"GOMODCACHE="+t.TempDir(), "GOFLAGS=-mod=readonly -modcacherw")
+	status, output := runScript(t, filepath.Join("..", "release-ov.sh"), env, "1.2.3", out)
+	require.Equal(t, 1, status, output)
+	require.Contains(t, output, "module lookup disabled", "the toolchain's own error is still shown")
+	require.Contains(t, output, "release-ov: the build needs modules that are not in the module cache")
+	require.Contains(t, output, "run `go mod download` first")
+	require.Contains(t, output, "set GOPROXY")
+	require.NoDirExists(t, filepath.Join(out, "ov_1.2.3_linux_amd64.tar.gz"))
+	entries, err := os.ReadDir(out)
+	require.NoError(t, err)
+	require.Empty(t, entries, "a failed build leaves no archive")
+}
+
+// TestScriptDoesNotBlameModulesForOtherFailures keeps the hint for the failure it describes.
+func TestScriptDoesNotBlameModulesForOtherFailures(t *testing.T) {
+	_, script := scriptRepo(t)
+	shim := t.TempDir()
+	writeFile(t, shim, "go", "#!/bin/sh\necho 'main.go:1:1: syntax error' >&2\nexit 1\n")
+	require.NoError(t, os.Chmod(filepath.Join(shim, "go"), 0o700))
+	env := scriptEnv("PATH="+shim+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"OV_RELEASE_TARGETS=linux/amd64", "SOURCE_DATE_EPOCH=1767225600")
+	status, output := runScript(t, script, env, "1.2.3", filepath.Join(t.TempDir(), "dist"))
+	require.Equal(t, 1, status, output)
+	require.Contains(t, output, "syntax error")
+	require.NotContains(t, output, "module cache")
+}
+
 // TestScriptBuildsOffline records how the script calls go: no VCS stamp, no network, no toolchain download.
 func TestScriptBuildsOffline(t *testing.T) {
 	_, script := scriptRepo(t)

@@ -213,7 +213,10 @@ func TestRunParsesTargets(t *testing.T) {
 	require.Error(t, run(append(slices.Clone(base), "linux/amd64")))
 }
 
-// TestReleaseScript runs the hand-run script for two targets, as a person would for a tag.
+// TestReleaseScript runs the hand-run script for the host platform, as a person would for a tag. It builds only the
+// host: the modules of the host build are the ones the test run itself has already needed, so the test depends on
+// neither the network nor on modules that only another platform uses (cobra needs one on windows). The zip archive
+// is covered by TestPackWritesFixedArchives.
 func TestReleaseScript(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: builds ov")
@@ -221,12 +224,17 @@ func TestReleaseScript(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the release script is a POSIX shell script")
 	}
+	probe := exec.CommandContext(t.Context(), "go", "build", "-o", os.DevNull, "../../cmd/ov")
+	probe.Env = append(os.Environ(), "GOPROXY=off", "GOFLAGS=-mod=readonly", "GOTOOLCHAIN=local")
+	if probeOutput, probeErr := probe.CombinedOutput(); probeErr != nil {
+		t.Skipf("the modules of ov are not in the module cache and the test never uses the network: %s", probeOutput)
+	}
 	host := runtime.GOOS + "/" + runtime.GOARCH
 	out := filepath.Join(t.TempDir(), "dist")
 	cmd := exec.CommandContext(t.Context(), "sh", filepath.Join("..", "release-ov.sh"), "v9.9.9", out)
 	// The checkout under test may hold uncommitted work, which the script refuses by default.
-	cmd.Env = append(os.Environ(), "OV_RELEASE_ALLOW_DIRTY=1",
-		"OV_RELEASE_TARGETS="+host+" windows/arm64", "SOURCE_DATE_EPOCH=1767225600")
+	cmd.Env = append(os.Environ(), "OV_RELEASE_ALLOW_DIRTY=1", "GOPROXY=off",
+		"OV_RELEASE_TARGETS="+host, "SOURCE_DATE_EPOCH=1767225600")
 	output, err := cmd.CombinedOutput()
 	require.NoError(t, err, "%s", output)
 
@@ -237,7 +245,7 @@ func TestReleaseScript(t *testing.T) {
 	for _, entry := range entries {
 		names = append(names, entry.Name())
 	}
-	want := []string{"SHA256SUMS", hostArchive, "ov_9.9.9_windows_arm64.zip"}
+	want := []string{"SHA256SUMS", hostArchive}
 	slices.Sort(want)
 	require.Equal(t, want, names, "no stage directory or other file is left in the output")
 
@@ -277,13 +285,6 @@ func TestReleaseScript(t *testing.T) {
 	info, err := exec.CommandContext(t.Context(), "go", "version", "-m", binary).Output()
 	require.NoError(t, err)
 	require.NotContains(t, string(info), "vcs.", "the binary does not depend on checkout metadata")
-
-	archive, err := zip.OpenReader(filepath.Join(out, "ov_9.9.9_windows_arm64.zip"))
-	require.NoError(t, err)
-	defer archive.Close()
-	require.Len(t, archive.File, 2)
-	require.Equal(t, "ov.exe", archive.File[0].Name)
-	require.Equal(t, "LICENSE", archive.File[1].Name)
 }
 
 func mustGunzip(t *testing.T, path string) io.Reader {

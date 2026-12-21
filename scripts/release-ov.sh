@@ -12,8 +12,10 @@
 #   SHA256SUMS
 #
 # The build needs no network. Unless you set them, GOFLAGS is -mod=readonly, GOPROXY is off and GOTOOLCHAIN is local,
-# so a missing module or a Go older than go.mod fails instead of downloading. Set GOPROXY or GOTOOLCHAIN yourself to
-# allow it.
+# so a missing module or a Go older than go.mod fails instead of downloading. Before the first run on a machine, run
+# `go mod download` in the checkout once: it fetches every module in go.sum, the ones only windows uses included, so
+# all six targets then build offline. Or set GOPROXY (for example GOPROXY=https://proxy.golang.org) or GOTOOLCHAIN
+# yourself to allow the download.
 #
 # File times are SOURCE_DATE_EPOCH when set, else the time of the commit being built, so the same commit gives the
 # same archives. Upload them with `gh release upload <tag> <out-dir>/*`. The script never uploads and never tags.
@@ -100,8 +102,18 @@ for target in $targets; do
 		name=ov.exe
 	fi
 	mkdir -p "$stage/${goos}_${goarch}"
-	GOOS=$goos GOARCH=$goarch go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=$version" \
-		-o "$stage/${goos}_${goarch}/$name" ./cmd/ov
+	if ! GOOS=$goos GOARCH=$goarch go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=$version" \
+		-o "$stage/${goos}_${goarch}/$name" ./cmd/ov 2>"$stage/build.log"; then
+		cat "$stage/build.log" >&2
+		if grep -q -e 'module lookup disabled' -e 'cannot find module' -e 'missing go.sum entry' \
+			-e 'updates to go.mod needed' "$stage/build.log"; then
+			echo "release-ov: the build needs modules that are not in the module cache, and the network is off." >&2
+			echo "release-ov: run \`go mod download\` first (it fetches every module in go.sum, the ones only windows uses" >&2
+			echo "release-ov: included), or set GOPROXY to allow the download, then run this script again." >&2
+		fi
+		exit 1
+	fi
+	cat "$stage/build.log" >&2
 	set -- "$@" "$goos/$goarch=$stage/${goos}_${goarch}/$name"
 done
 
