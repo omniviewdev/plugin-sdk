@@ -129,6 +129,14 @@ const (
 	// not ignores the announcement and declares no dimension that selects an ID, so the
 	// host keeps reading the collection that holds the record.
 	FeaturePointReads Feature = "pointReads"
+	// FeatureSearchMetadata is announced by a host that reads the words a search matches on a
+	// resource type: ResourceType.ShortNames, Categories and Keywords. A plugin sends them only on
+	// calls that announce it, so a host that predates them never receives a field its strict
+	// admission would refuse. A host built on an SDK that has them announces it with every call. A
+	// plugin built on an SDK that does not ignores the announcement and declares none. The keywords
+	// of an action descriptor (action.Descriptor.Keywords) are not under it: a descriptor member
+	// travels as it always has, so a plugin that declares them needs a host built on this SDK.
+	FeatureSearchMetadata Feature = "searchMetadata"
 )
 
 // FeatureSet lists ancillary traits available on this provider or transport.
@@ -187,6 +195,7 @@ func ValidateFeatures(f FeatureSet) error {
 			FeatureLinkKeys,
 			FeatureConnectionKeys,
 			FeaturePointReads,
+			FeatureSearchMetadata,
 			FeatureConnectionMetadata:
 		default:
 			return NewError("UNSUPPORTED", "unknown ancillary feature")

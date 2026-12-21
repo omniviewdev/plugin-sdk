@@ -1426,7 +1426,14 @@ type ResourceType struct {
 	// The keys the records of this type carry: where each value is in the body, and
 	// what kind of value it is. Sent only on calls that announce the linkKeys
 	// feature, so a receiver that predates the field never sees it.
-	Keys          []*KeyField `protobuf:"bytes,17,rep,name=keys,proto3" json:"keys,omitempty"`
+	Keys []*KeyField `protobuf:"bytes,17,rep,name=keys,proto3" json:"keys,omitempty"`
+	// The words a search matches besides the name of the type: the names a person types for it
+	// (such as "po"), the groups it belongs to (such as "all"), and other words that find it. Sent
+	// only on calls that announce the searchMetadata feature, so a receiver that predates the
+	// fields never sees them.
+	ShortNames    []string `protobuf:"bytes,18,rep,name=short_names,json=shortNames,proto3" json:"short_names,omitempty"`
+	Categories    []string `protobuf:"bytes,19,rep,name=categories,proto3" json:"categories,omitempty"`
+	Keywords      []string `protobuf:"bytes,20,rep,name=keywords,proto3" json:"keywords,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1576,6 +1583,27 @@ func (x *ResourceType) GetHistory() *HistoryPolicy {
 func (x *ResourceType) GetKeys() []*KeyField {
 	if x != nil {
 		return x.Keys
+	}
+	return nil
+}
+
+func (x *ResourceType) GetShortNames() []string {
+	if x != nil {
+		return x.ShortNames
+	}
+	return nil
+}
+
+func (x *ResourceType) GetCategories() []string {
+	if x != nil {
+		return x.Categories
+	}
+	return nil
+}
+
+func (x *ResourceType) GetKeywords() []string {
+	if x != nil {
+		return x.Keywords
 	}
 	return nil
 }
@@ -4204,7 +4232,7 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12 \n" +
 	"\vdescription\x18\x03 \x01(\tR\vdescription\x12\x14\n" +
-	"\x05track\x18\x04 \x01(\tR\x05track\"\xf3\a\n" +
+	"\x05track\x18\x04 \x01(\tR\x05track\"\xd0\b\n" +
 	"\fResourceType\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12!\n" +
 	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x12P\n" +
@@ -4223,7 +4251,13 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"\x05links\x18\x0e \x03(\tR\x05links\x12K\n" +
 	"\venvironment\x18\x0f \x03(\v2).omniview.resource.v2.EnvironmentIdentityR\venvironment\x12=\n" +
 	"\ahistory\x18\x10 \x01(\v2#.omniview.resource.v2.HistoryPolicyR\ahistory\x122\n" +
-	"\x04keys\x18\x11 \x03(\v2\x1e.omniview.resource.v2.KeyFieldR\x04keys\"\xa4\x01\n" +
+	"\x04keys\x18\x11 \x03(\v2\x1e.omniview.resource.v2.KeyFieldR\x04keys\x12\x1f\n" +
+	"\vshort_names\x18\x12 \x03(\tR\n" +
+	"shortNames\x12\x1e\n" +
+	"\n" +
+	"categories\x18\x13 \x03(\tR\n" +
+	"categories\x12\x1a\n" +
+	"\bkeywords\x18\x14 \x03(\tR\bkeywords\"\xa4\x01\n" +
 	"\bKeyField\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x14\n" +

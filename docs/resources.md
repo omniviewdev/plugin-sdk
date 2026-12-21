@@ -133,6 +133,8 @@ Schemas, presentation, relationships, health, and diagnostic events are independ
 
 Catalog formats are only `Representation{ID, Revision}`. Resolve schemas only for an active consumer through `SchemaResolver.ResolveSchema` and an explicit `SchemaRequest` target. Default catalog observation performs no discovery or schema network work; `CatalogRequest.Refresh` requests eligible discovery explicitly. The embedded notes provider positively reports known schema absence for its exact native format; it rejects other targets rather than manufacturing absence.
 
+Give a type and an action the words a search needs: `ResourceType.ShortNames`, `Categories` and `Keywords`, and `action.Descriptor.Keywords`. Each is bounded, and a keyword is one lowercase word that nothing folds or trims. See [search metadata](resource-v2-api.md#search-metadata).
+
 ## Before connecting a real backend
 
 - Return public-safe error messages; retain raw causes in `ResourceOperationError.Err`.

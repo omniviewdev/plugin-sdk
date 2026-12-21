@@ -183,6 +183,16 @@ func inspectDescriptor(d *Descriptor) (actionFootprint, error) {
 		}
 		size.member(field.name, actionText(field.value))
 	}
+	if err := validateSearchText(d); err != nil {
+		return actionFootprint{}, err
+	}
+	if len(d.Keywords) != 0 {
+		keywords := actionContainer()
+		for _, word := range d.Keywords {
+			keywords.element(actionText(word))
+		}
+		size.member("keywords", keywords)
+	}
 	size.member("scope", actionText(string(d.Scope)))
 	size.member("streaming", actionBool(d.Streaming))
 	size.member("effect", actionText(string(d.Effect)))

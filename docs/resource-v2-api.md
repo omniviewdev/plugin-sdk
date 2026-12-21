@@ -367,6 +367,23 @@ A native query is never a point read, and the finite `Enumerate` call is unchang
 
 `Client` announces the extension feature `pointReads` (`FeaturePointReads`) on every call. A plugin sends `SelectsID` only on a call that announced it, so a host built on an earlier SDK never receives a field its strict admission would refuse, and never sends a point. A host built on this SDK opens a point read only for a type whose catalog declares `SelectsID`, which a plugin built on an earlier SDK never does; if such a plugin were reached with a point anyway, its begin would not confirm it and the session would fail before any record. `WireVersion` is unchanged.
 
+### Search metadata
+
+A search matches more than the label of an action and the display name of a type. These members hold the other words.
+
+| Member | Contract |
+| --- | --- |
+| `Descriptor.Keywords` | At most 8 keywords. Each is one lowercase word of 1 to 32 characters (runes), with no white space and no control character, and none twice. Nothing folds or trims a keyword: one that is not already in that form refuses the descriptor, so the declaration is what the digest pins. |
+| `Descriptor.Label` | At most 64 characters. |
+| `Descriptor.Description` | At most 1,024 characters, and its first sentence at most 160. `action.FirstSentence` gives the first sentence: the text up to and including the first `.`, `!` or `?` that is followed by white space or ends the text, or all of it when there is none. The rule knows no abbreviation, so `Use e.g. this one.` ends at `e.g.`. A connection or plugin action with `Presentation.Agent` set to `true` needs a description: an agent reads it as the description of the tool. |
+| `ResourceType.ShortNames` | The names a person types for the type, such as `po`. At most 8, each 1 to 16 characters of `a` to `z` and `0` to `9`, none twice. |
+| `ResourceType.Categories`, `ResourceType.Keywords` | The groups a type belongs to (`all`) and other words that find it. Each list follows the rules of `Descriptor.Keywords`. |
+| `ResourceType.Description` | The limits of an action description. |
+
+`action.Validate` and `action.ValidateCatalog` apply the descriptor rules, and so do the strict JSON decoder and every host check. `ValidateCatalog` applies the type rules.
+
+`Client` announces the extension feature `searchMetadata` (`FeatureSearchMetadata`) on every call. A plugin sends `ShortNames`, `Categories` and `Keywords` only on a call that announced it, so a host built on an earlier SDK never receives a field its strict admission would refuse. A catalog confirmed to a host that announces the feature is never confirmed to one that does not, and the other way round. `Descriptor.Keywords` is not under the feature: a descriptor member travels as it always has, so a plugin that declares keywords needs a host built on this SDK.
+
 ## Request and result lookup
 
 All types below live in [domain.go](../pkg/resource/v2/domain.go). Request containers are borrowed read-only during calls. Return independently owned mutable results.

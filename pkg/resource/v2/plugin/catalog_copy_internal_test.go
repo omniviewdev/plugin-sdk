@@ -47,6 +47,9 @@ func sampleTransportCatalog() resourcev2.Catalog {
 					{Kind: "k", Path: "a", When: &link.KeyCondition{Path: "kind", Values: []string{"X", "Y"}}},
 					{Kind: "k", Path: "b"},
 				},
+				ShortNames: []string{"t", "tt"},
+				Categories: []string{"all"},
+				Keywords:   []string{"kw", "other"},
 			},
 			{Type: "t2", Representations: []resourcev2.Representation{}, Facts: []resourcev2.FactField{}},
 		},
@@ -65,6 +68,9 @@ func TestCloneTransportCatalogPreservesValueAndNilEmpty(t *testing.T) {
 	require.Empty(t, t2.Representations)
 	require.NotNil(t, t2.Facts)
 	require.Nil(t, t2.Keys)
+	require.Nil(t, t2.ShortNames)
+	require.Nil(t, t2.Categories)
+	require.Nil(t, t2.Keywords)
 	require.Nil(t, t2.History)
 
 	c := out.Types[0].Capabilities
@@ -105,6 +111,9 @@ func TestCloneTransportCatalogIsDeeplyIndependent(t *testing.T) {
 	src.Keys[0].When.Values[0] = "mut"
 	src.Keys[0].When.Path = "mut"
 	src.Keys[1].Path = "mut"
+	src.ShortNames[0] = "mut"
+	src.Categories[0] = "mut"
+	src.Keywords[1] = "mut"
 	in.Types[1].Type = "mut"
 
 	require.Equal(t, want, out)
@@ -119,6 +128,9 @@ func TestCloneTransportCatalogSubslicesAreCapped(t *testing.T) {
 	_ = append(ty.Representations, resourcev2.Representation{ID: "extra"})
 	_ = append(ty.Capabilities, resourcev2.Capability{Operation: "extra"})
 	_ = append(ty.Capabilities[0].Scope, resourcev2.ScopeConstraint{Dimension: "extra"})
+	_ = append(ty.ShortNames, "extra")
+	_ = append(ty.Categories, "extra")
+	_ = append(ty.Keywords, "extra")
 	_ = append(out.Coverage.Paths, "extra")
 
 	require.Equal(t, before, out)

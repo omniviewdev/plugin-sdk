@@ -33,7 +33,7 @@ func (d *Descriptor) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := checkActionMembers(fields, "id", "label", "description", "icon", "scope", "streaming", "effect",
+	if err = checkActionMembers(fields, "id", "label", "description", "keywords", "icon", "scope", "streaming", "effect",
 		"paramsSchema", "outputSchema", "hidden", "group", "order", "confirmation", "availability", "cancellation",
 		"deadlineSeconds", "progressSchema", "idempotent", "openWorld", "keybinding", "presentation", "bulk", "preview",
 		"follows", "minIntervalMs", "connectionOwner"); err != nil {
