@@ -1,6 +1,8 @@
 package config
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path"
@@ -50,31 +52,151 @@ var (
 	errAgentKey  = errors.New("agent key must name instructions, prompts or skills")
 )
 
+var (
+	errAgentShape        = errors.New("agent must contain only instructions, prompts and skills")
+	errAgentInstructions = errors.New("agent.instructions must be a path")
+)
+
+func errTooManyPrompts() error {
+	return fmt.Errorf("agent.prompts must hold at most %d prompts", MaxAgentPrompts)
+}
+
+func errTooManySkills() error {
+	return fmt.Errorf("agent.skills must hold at most %d skills", MaxAgentSkills)
+}
+
 // checkAgentShape checks the nodes of the agent key. yaml.v3 turns a null into an
 // empty string and a number into its text when it fills a string, so the shape is
-// checked on the node: a mapping of one string and two lists of strings.
+// checked on the node: a mapping of one string and two lists of strings. The
+// length of a list is checked before its entries, and before the typed decode
+// allocates a slice for them.
 func checkAgentShape(node *yaml.Node) error {
 	if node.Kind != yaml.MappingNode {
-		return errors.New("agent must contain only instructions, prompts and skills")
+		return errAgentShape
 	}
 	for i := 0; i+1 < len(node.Content); i += 2 {
 		value := node.Content[i+1]
 		switch node.Content[i].Value {
 		case "instructions":
-			if value.Kind != yaml.ScalarNode || value.ShortTag() != yamlStrTag {
-				return errors.New("agent.instructions must be a path")
+			if value.Kind != yaml.ScalarNode || value.ShortTag() != yamlStrTag || value.Value == "" {
+				return errAgentInstructions
 			}
 		case "prompts":
-			if !yamlStringList(value) {
-				return errors.New("agent.prompts must be a list of paths")
+			if err := checkAgentList(value, "prompts", MaxAgentPrompts, errTooManyPrompts); err != nil {
+				return err
 			}
 		case "skills":
-			if !yamlStringList(value) {
-				return errors.New("agent.skills must be a list of paths")
+			if err := checkAgentList(value, "skills", MaxAgentSkills, errTooManySkills); err != nil {
+				return err
 			}
 		}
 	}
 	return nil
+}
+
+func checkAgentList(value *yaml.Node, name string, limit int, tooMany func() error) error {
+	if value.Kind == yaml.SequenceNode && len(value.Content) > limit {
+		return tooMany()
+	}
+	if !yamlStringList(value) {
+		return fmt.Errorf("agent.%s must be a list of paths", name)
+	}
+	return nil
+}
+
+// agentJSONField sees an explicit null and a repeated key, which decoding straight
+// into PluginMeta.Agent would turn into an absent key.
+type agentJSONField struct {
+	value *AgentSpec
+}
+
+func (f *agentJSONField) UnmarshalJSON(data []byte) error {
+	if f.value != nil {
+		return errors.New("duplicate agent declaration")
+	}
+	if string(data) == jsonNull {
+		return errors.New("agent declaration must not be null")
+	}
+	f.value = new(AgentSpec)
+	return f.value.UnmarshalJSON(data)
+}
+
+// UnmarshalJSON reads the key as tokens: a member is exactly one of the three
+// names, once, with the type it has in YAML, and a list is cut off at its limit
+// before any entry past it is read or kept. Unlike the lenient JSON form of the
+// rest of PluginMeta, an unknown member is refused, as in checks.
+func (s *AgentSpec) UnmarshalJSON(data []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return errAgentShape
+	}
+	var next AgentSpec
+	seen := make(map[string]bool)
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return errAgentShape
+		}
+		key, _ := tok.(string)
+		if seen[key] {
+			return errors.New("duplicate agent member")
+		}
+		seen[key] = true
+		switch key {
+		case "instructions":
+			text, ok := jsonToken(dec).(string)
+			if !ok || text == "" {
+				return errAgentInstructions
+			}
+			next.Instructions = text
+		case "prompts":
+			if next.Prompts, err = jsonPaths(dec, "prompts", MaxAgentPrompts, errTooManyPrompts); err != nil {
+				return err
+			}
+		case "skills":
+			if next.Skills, err = jsonPaths(dec, "skills", MaxAgentSkills, errTooManySkills); err != nil {
+				return err
+			}
+		default:
+			return errors.New("unknown agent member: only instructions, prompts and skills are supported")
+		}
+	}
+	if _, err := dec.Token(); err != nil {
+		return errAgentShape
+	}
+	*s = next
+	return nil
+}
+
+func jsonToken(dec *json.Decoder) json.Token {
+	tok, err := dec.Token()
+	if err != nil {
+		return nil
+	}
+	return tok
+}
+
+// jsonPaths reads one list of strings and stops at the first entry past limit.
+func jsonPaths(dec *json.Decoder, name string, limit int, tooMany func() error) ([]string, error) {
+	notList := fmt.Errorf("agent.%s must be a list of paths", name)
+	if jsonToken(dec) != json.Delim('[') {
+		return nil, notList
+	}
+	var out []string
+	for dec.More() {
+		if len(out) == limit {
+			return nil, tooMany()
+		}
+		text, ok := jsonToken(dec).(string)
+		if !ok {
+			return nil, notList
+		}
+		out = append(out, text)
+	}
+	if jsonToken(dec) != json.Delim(']') {
+		return nil, notList
+	}
+	return out, nil
 }
 
 func (s *AgentSpec) validate(hasCapability bool, pluginID string) error {
@@ -93,10 +215,10 @@ func (s *AgentSpec) validate(hasCapability bool, pluginID string) error {
 		return errAgentKey
 	}
 	if len(s.Prompts) > MaxAgentPrompts {
-		return fmt.Errorf("agent.prompts must hold at most %d prompts", MaxAgentPrompts)
+		return errTooManyPrompts()
 	}
 	if len(s.Skills) > MaxAgentSkills {
-		return fmt.Errorf("agent.skills must hold at most %d skills", MaxAgentSkills)
+		return errTooManySkills()
 	}
 	return s.validatePaths()
 }
@@ -160,14 +282,27 @@ func checkSkillPath(p string) error {
 	return nil
 }
 
+// isASCII reports whether every byte of s is below utf8.RuneSelf. An ASCII path
+// has one case fold, so two paths that differ only in case are found by
+// lower-casing.
+func isASCII(s string) bool {
+	for i := range len(s) {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
 // checkAgentPath refuses a path that is not a plain, bounded name under agent/.
 // Its errors never hold the path text.
 func checkAgentPath(p string) error {
 	switch {
 	case len(p) > MaxAgentPathBytes:
 		return fmt.Errorf("agent path must be at most %d bytes", MaxAgentPathBytes)
-	case !utf8.ValidString(p) || strings.ContainsAny(p, agentGlobBytes) || !ValidCheckPackPath(p):
-		return errors.New("invalid agent path: it must be a canonical relative path with no glob or control character")
+	case !isASCII(p) || strings.ContainsAny(p, agentGlobBytes) || !ValidCheckPackPath(p):
+		return errors.New("invalid agent path: it must be a canonical relative ASCII path " +
+			"with no glob or control character")
 	case !strings.HasPrefix(p, AgentDir+"/"):
 		return fmt.Errorf("agent path must be under %s/", AgentDir)
 	}

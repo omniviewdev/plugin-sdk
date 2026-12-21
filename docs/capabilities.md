@@ -110,9 +110,9 @@ agent:
 
 The capability and the key go together: `PluginMeta.Load` refuses one without the other, and refuses a key that names none of the three members. The `agent` capability is a data capability, so a plugin whose capabilities are all data capabilities, `agent` included, is data-only. The plugin id must pass `ident.CheckPluginID`, because agent content is named `<plugin id>_<local name>`.
 
-`PluginMeta.Load` checks the paths and not the files. Each path is relative, canonical and slash-separated, is under `agent/`, is at most 256 bytes, and has no glob character (`*?[]{}`), no `\` or `:` and no control character. Instructions are a file named `instructions.md`. A prompt is a file named `<name>.prompt.md` directly in `agent/prompts/`, at most 32 of them. A skill is a folder directly in `agent/skills/`, at most 64 of them. No two paths are the same after case folding.
+`PluginMeta.Load` checks the paths and not the files. Each path is relative, canonical and slash-separated, is under `agent/`, is at most 256 bytes, and has no glob character (`*?[]{}`), no `\` or `:` and no control character, and uses ASCII characters only. Instructions are a file named `instructions.md`. A prompt is a file named `<name>.prompt.md` directly in `agent/prompts/`, at most 32 of them. A skill is a folder directly in `agent/skills/`, at most 64 of them. No two paths are the same after case folding.
 
-A host built on an older SDK refuses a manifest that lists `agent`: see [migrating plugin authoring](plugins/MIGRATING.md).
+A host built on SDK v0.56.0 or later but before this key refuses a manifest that lists `agent`; an older reader ignores the key: see [migrating plugin authoring](plugins/MIGRATING.md). A data-only plugin that declares `agent` cannot also declare `requires.connections`, as with `themes` and `checks`.
 
 ## Wire and contract versions
 

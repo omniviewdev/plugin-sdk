@@ -99,18 +99,23 @@ func (m *PluginMeta) validateDataDeclarations() error {
 	if err := m.Checks.validate(hasChecks); err != nil {
 		return err
 	}
-	if err := m.Agent.validate(m.hasCapability(capability.Agent), m.ID); err != nil {
+	hasAgent := m.hasCapability(capability.Agent)
+	if err := m.Agent.validate(hasAgent, m.ID); err != nil {
 		return err
 	}
-	if !hasThemes && !hasChecks {
+	if !hasThemes && !hasChecks && !hasAgent {
 		return nil
 	}
 
 	if m.IsDataOnly() && m.Requires != nil && len(m.Requires.Connections) > 0 {
-		if hasThemes {
+		switch {
+		case hasThemes:
 			return errors.New("data-only themes cannot declare requires.connections")
+		case hasChecks:
+			return errors.New("data-only checks cannot declare requires.connections")
+		default:
+			return errors.New("data-only agent cannot declare requires.connections")
 		}
-		return errors.New("data-only checks cannot declare requires.connections")
 	}
 	return nil
 }
@@ -351,12 +356,13 @@ func (m *PluginMeta) UnmarshalJSON(data []byte) error {
 	}
 	type plain PluginMeta
 	next := plain(*m)
-	next.Capabilities, next.Agent = nil, nil
+	next.Capabilities = nil
 	next.Telemetry = copyYAMLMapping(m.Telemetry)
 	wire := struct {
 		*plain
 		Theme     json.RawMessage              `json:"theme"`
 		Checks    checksJSONField              `json:"checks,case:strict"`
+		Agent     agentJSONField               `json:"agent"`
 		Telemetry telemetryJSONField           `json:"telemetry,case:strict"`
 		Themes    themeJSONField[*ThemesSpec]  `json:"themes"`
 		Roles     themeJSONField[[]PluginRole] `json:"roles"`
@@ -368,6 +374,7 @@ func (m *PluginMeta) UnmarshalJSON(data []byte) error {
 		return errors.New(retiredThemeBranding)
 	}
 	next.Checks, next.Themes, next.Roles = wire.Checks.value, wire.Themes.value, wire.Roles.value
+	next.Agent = wire.Agent.value
 	if wire.Telemetry.seen {
 		next.Telemetry = wire.Telemetry.value
 	}

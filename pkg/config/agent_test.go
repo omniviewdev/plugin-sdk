@@ -82,7 +82,7 @@ func TestAgentPairRule(t *testing.T) {
 		},
 		"empty instructions": {
 			"id: acme\ncapabilities: [agent]\nagent:\n  instructions: \"\"\n",
-			"agent key must name instructions, prompts or skills",
+			"agent.instructions must be a path",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -170,7 +170,10 @@ func TestAgentPathRules(t *testing.T) {
 		"duplicate prompt":              {"prompts: [" + prompt + ", " + prompt + "]", "duplicate"},
 		"case folded prompt":            {"prompts: [agent/prompts/a.prompt.md, agent/prompts/A.prompt.md]", "duplicate"},
 		"case folded skill":             {"skills: [agent/skills/crashloop, agent/skills/CrashLoop]", "duplicate"},
-		"case folded unicode skill":     {"skills: [agent/skills/é, agent/skills/É]", "duplicate"},
+		"unicode skill":                 {"skills: [agent/skills/é]", "path"},
+		"unicode case fold pair":        {"skills: [agent/skills/s, agent/skills/ſ]", "path"},
+		"kelvin sign":                   {"skills: [agent/skills/k, agent/skills/\u212a]", "path"},
+		"unicode instructions dir":      {"prompts: [agent/prompts/é.prompt.md]", "path"},
 		"duplicate skill":               {"skills: [agent/skills/a, agent/skills/a]", "duplicate"},
 		"instructions with case in dir": {"instructions: Agent/instructions.md", "agent"},
 	} {
@@ -183,6 +186,134 @@ func TestAgentPathRules(t *testing.T) {
 
 	// The longest path is accepted.
 	_, err := loadAgent("id: acme\ncapabilities: [agent]\nagent:\n  skills: [" + long + "]\n")
+	require.NoError(t, err)
+}
+
+// A declared path is never empty. An empty instructions beside real content must
+// not pass for an absent one.
+func TestAgentRefusesAnEmptyDeclaredPath(t *testing.T) {
+	for name, key := range map[string]string{
+		"instructions with skills":  "agent:\n  instructions: \"\"\n  skills: [agent/skills/a]\n",
+		"instructions with prompts": "agent:\n  instructions: ''\n  prompts: [agent/prompts/a.prompt.md]\n",
+		"empty skill":               "agent:\n  skills: [\"\", agent/skills/a]\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := loadAgent("id: acme\ncapabilities: [agent]\n" + key)
+			require.Error(t, err)
+		})
+	}
+	for name, input := range map[string]string{
+		"instructions": `{"id":"acme","capabilities":["agent"],"agent":{"instructions":"","skills":["agent/skills/a"]}}`,
+		"skill":        `{"id":"acme","capabilities":["agent"],"agent":{"skills":["","agent/skills/a"]}}`,
+	} {
+		t.Run("JSON "+name, func(t *testing.T) {
+			var meta config.PluginMeta
+			err := json.Unmarshal([]byte(input), &meta)
+			if err == nil {
+				err = meta.Validate()
+			}
+			require.Error(t, err)
+		})
+	}
+}
+
+// The agent key is present or absent. A null is neither, so it never stands in
+// for an absent key.
+func TestAgentRefusesAnExplicitNull(t *testing.T) {
+	for name, input := range map[string]string{
+		"no capability":   `{"id":"acme","capabilities":["resource"],"agent":null}`,
+		"with capability": `{"id":"acme","capabilities":["agent"],"agent":null}`,
+		"no capabilities": `{"id":"acme","agent":null}`,
+		"repeated": `{"id":"acme","capabilities":["agent"],` +
+			`"agent":{"skills":["agent/skills/a"]},"agent":{"skills":["agent/skills/b"]}}`,
+	} {
+		t.Run("JSON "+name, func(t *testing.T) {
+			var meta config.PluginMeta
+			require.Error(t, json.Unmarshal([]byte(input), &meta))
+		})
+	}
+	for name, key := range map[string]string{"empty": "agent:\n", "tilde": "agent: ~\n", "null": "agent: null\n"} {
+		t.Run("YAML "+name, func(t *testing.T) {
+			_, err := loadAgent("id: acme\ncapabilities: [resource]\n" + key)
+			require.ErrorContains(t, err, "agent must contain only")
+			var meta config.PluginMeta
+			require.Error(t, yaml.Unmarshal([]byte("id: acme\ncapabilities: [resource]\n"+key), &meta))
+		})
+	}
+}
+
+func TestAgentJSONKeysAreStrict(t *testing.T) {
+	for name, value := range map[string]string{
+		"unknown key":          `{"skills":["agent/skills/a"],"rules":[]}`,
+		"wrong case":           `{"Skills":["agent/skills/a"]}`,
+		"repeated member":      `{"skills":["agent/skills/a"],"skills":["agent/skills/b"]}`,
+		"list for instruction": `{"instructions":["agent/instructions.md"]}`,
+		"null instructions":    `{"instructions":null,"skills":["agent/skills/a"]}`,
+		"null list":            `{"skills":null,"prompts":["agent/prompts/a.prompt.md"]}`,
+		"null entry":           `{"skills":[null]}`,
+		"number entry":         `{"skills":[1]}`,
+		"string for list":      `{"skills":"agent/skills/a"}`,
+		"list for object":      `["agent/skills/a"]`,
+		"trailing data":        `{"skills":["agent/skills/a"]} {}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			var meta config.PluginMeta
+			require.Error(t, json.Unmarshal([]byte(`{"id":"acme","capabilities":["agent"],"agent":`+value+`}`), &meta))
+		})
+	}
+}
+
+// The counts are checked on the nodes and tokens, before a list is decoded into
+// a slice: a list over the limit is refused for its length, whatever follows the
+// last allowed entry.
+func TestAgentListLimitsHoldBeforeTheListIsDecoded(t *testing.T) {
+	entries := func(n int, entry string) string {
+		return "[" + strings.Repeat(entry+",", n-1) + entry + "]"
+	}
+	for name, tc := range map[string]struct{ key, want string }{
+		"prompts": {"prompts", "at most 32 prompts"},
+		"skills":  {"skills", "at most 64 skills"},
+	} {
+		limit := config.MaxAgentPrompts
+		if tc.key == "skills" {
+			limit = config.MaxAgentSkills
+		}
+		for _, entry := range []string{"null", "1", "[a]", "{a: b}"} {
+			t.Run("YAML "+name+" "+entry, func(t *testing.T) {
+				_, err := loadAgent("id: acme\ncapabilities: [agent]\nagent:\n  " + tc.key + ": " + entries(limit+1, entry) + "\n")
+				require.ErrorContains(t, err, tc.want)
+			})
+		}
+		t.Run("JSON "+name, func(t *testing.T) {
+			// The entry past the limit is not a string: it is never read.
+			list := strings.TrimSuffix(entries(limit, `"agent/x"`), "]") + ",1]"
+			input := `{"id":"acme","capabilities":["agent"],"agent":{"` + tc.key + `":` + list + `}}`
+			var meta config.PluginMeta
+			require.ErrorContains(t, json.Unmarshal([]byte(input), &meta), tc.want)
+		})
+		t.Run("JSON strings "+name, func(t *testing.T) {
+			input := `{"id":"acme","capabilities":["agent"],"agent":{"` + tc.key + `":` + entries(limit+1, `"agent/x"`) + `}}`
+			var meta config.PluginMeta
+			require.ErrorContains(t, json.Unmarshal([]byte(input), &meta), tc.want)
+		})
+	}
+}
+
+func TestAgentOnlyPluginsDeclareNoRequiredConnections(t *testing.T) {
+	const requires = "requires:\n  connections:\n    - plugin: owner\n" +
+		"      operations: [get]\n      resource_types: [widgets]\n"
+	_, err := loadAgent("id: acme\ncapabilities: [agent]\n" + agentKey + requires)
+	require.ErrorContains(t, err, "data-only agent cannot declare requires.connections")
+
+	_, err = loadAgent("id: acme\ncapabilities: [agent, visuals]\n" + agentKey + requires)
+	require.ErrorContains(t, err, "requires.connections")
+
+	for _, capabilities := range []string{"[agent, ui]", "[agent, resource]"} {
+		_, err = loadAgent("id: acme\ncapabilities: " + capabilities + "\n" + agentKey + requires)
+		require.NoError(t, err, capabilities)
+	}
+	// An agent-only plugin may still export nothing and require nothing.
+	_, err = loadAgent("id: acme\ncapabilities: [agent]\n" + agentKey + "requires: {}\n")
 	require.NoError(t, err)
 }
 
