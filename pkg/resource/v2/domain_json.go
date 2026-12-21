@@ -348,7 +348,7 @@ func (v *MutationRequest) UnmarshalJSON(data []byte) error {
 	_, hasInput := object["input"]
 	_, hasPatch := object["patch"]
 	if !hasInput && !hasPatch {
-		return invalid("missing required field: input")
+		return invalid(mutationInputOrPatch)
 	}
 	if err := rejectNullTokens(object, "expectedRevision"); err != nil {
 		return err

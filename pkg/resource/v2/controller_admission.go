@@ -629,7 +629,7 @@ func admitRouteCatalog(ctx context.Context, provider Provider, target operationT
 	if err = ctx.Err(); err != nil {
 		return Catalog{}, &ResourceOperationError{Code: ErrorCode(err), Err: err}
 	}
-	if err = ValidateProviderCatalog(ctx, provider, catalog); err != nil {
+	if err = validateAdmittedCatalog(ctx, provider, catalog); err != nil {
 		return Catalog{}, err
 	}
 	if err = CheckCatalogRevisionForRoute(ctx, catalog, target.route); err != nil {

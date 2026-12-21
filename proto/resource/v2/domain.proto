@@ -461,6 +461,8 @@ message FieldChange {
   Value value = 2;
   bool remove = 3;
   Value expected = 4;
+  // expected_absent says the place must not exist. It is set only with no expected value.
+  bool expected_absent = 5;
 }
 
 message TypeActionTarget {

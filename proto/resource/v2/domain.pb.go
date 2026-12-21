@@ -3831,13 +3831,15 @@ func (x *MutationInput) GetPatch() []*FieldChange {
 // present, is the value the person saw there: the whole patch is refused if any place holds
 // another.
 type FieldChange struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Path          *FieldPath             `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
-	Value         *Value                 `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
-	Remove        bool                   `protobuf:"varint,3,opt,name=remove,proto3" json:"remove,omitempty"`
-	Expected      *Value                 `protobuf:"bytes,4,opt,name=expected,proto3" json:"expected,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Path     *FieldPath             `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	Value    *Value                 `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
+	Remove   bool                   `protobuf:"varint,3,opt,name=remove,proto3" json:"remove,omitempty"`
+	Expected *Value                 `protobuf:"bytes,4,opt,name=expected,proto3" json:"expected,omitempty"`
+	// expected_absent says the place must not exist. It is set only with no expected value.
+	ExpectedAbsent bool `protobuf:"varint,5,opt,name=expected_absent,json=expectedAbsent,proto3" json:"expected_absent,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *FieldChange) Reset() {
@@ -3896,6 +3898,13 @@ func (x *FieldChange) GetExpected() *Value {
 		return x.Expected
 	}
 	return nil
+}
+
+func (x *FieldChange) GetExpectedAbsent() bool {
+	if x != nil {
+		return x.ExpectedAbsent
+	}
+	return false
 }
 
 type TypeActionTarget struct {
@@ -4931,12 +4940,13 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"\x11expected_revision\x18\x05 \x01(\tH\x00R\x10expectedRevision\x88\x01\x01\x12\x17\n" +
 	"\adry_run\x18\x06 \x01(\bR\x06dryRun\x127\n" +
 	"\x05patch\x18\a \x03(\v2!.omniview.resource.v2.FieldChangeR\x05patchB\x14\n" +
-	"\x12_expected_revision\"\xc6\x01\n" +
+	"\x12_expected_revision\"\xef\x01\n" +
 	"\vFieldChange\x123\n" +
 	"\x04path\x18\x01 \x01(\v2\x1f.omniview.resource.v2.FieldPathR\x04path\x121\n" +
 	"\x05value\x18\x02 \x01(\v2\x1b.omniview.resource.v2.ValueR\x05value\x12\x16\n" +
 	"\x06remove\x18\x03 \x01(\bR\x06remove\x127\n" +
-	"\bexpected\x18\x04 \x01(\v2\x1b.omniview.resource.v2.ValueR\bexpected\"\x98\x01\n" +
+	"\bexpected\x18\x04 \x01(\v2\x1b.omniview.resource.v2.ValueR\bexpected\x12'\n" +
+	"\x0fexpected_absent\x18\x05 \x01(\bR\x0eexpectedAbsent\"\x98\x01\n" +
 	"\x10TypeActionTarget\x12\x1a\n" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x1c\n" +
 	"\tauthority\x18\x02 \x01(\tR\tauthority\x12\x12\n" +

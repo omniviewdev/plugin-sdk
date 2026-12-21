@@ -301,14 +301,18 @@ func validateFieldPath(path FieldPath) error {
 // A segment is one literal key, as the body of a record spells it. It is never a
 // dotted path, and no escape is read in it: "a.b" is one key with a dot in it, and
 // "a~1b" is a key with a tilde in it, not a JSON Pointer.
-func validateFieldPathSegment(segment string) error {
+func validateFieldPathSegment(segment string) error { return validateKeySegment(segment, true) }
+
+// validateKeySegment is validateFieldPathSegment, and with refuseInherited unset it admits the names of inherited
+// members as keys, which a patch path does: there they are plain data.
+func validateKeySegment(segment string, refuseInherited bool) error {
 	if err := validateBoundedText(segment, MaxFieldPathSegmentBytes, "path segment"); err != nil {
 		return err
 	}
 	if strings.ContainsAny(segment, "*?[]") {
 		return invalid("presentation path segment is not a plain key")
 	}
-	if isPrototypeKey(segment) {
+	if refuseInherited && isPrototypeKey(segment) {
 		return invalid("presentation path segment names an inherited member")
 	}
 	if !strings.ContainsFunc(segment, func(r rune) bool { return r < '0' || r > '9' }) {

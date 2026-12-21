@@ -306,6 +306,7 @@ func toMutationRequest(v MutationRequest) *resourcepb.MutationInput {
 		change := &v.Patch[i]
 		p.Patch[i] = &resourcepb.FieldChange{
 			Path: &resourcepb.FieldPath{Segments: copyStrings(change.Path)}, Remove: change.Remove,
+			ExpectedAbsent: change.ExpectAbsent,
 		}
 		if change.Value != nil {
 			p.Patch[i].Value = toValue(*change.Value)
@@ -699,12 +700,16 @@ func (d *adapterDecoder) mutation(p *resourcepb.MutationInput) MutationRequest {
 		DryRun:           p.GetDryRun(),
 	}
 	if len(p.GetPatch()) == 0 {
+		if p.GetInput() == nil {
+			d.fail(mutationInputOrPatch)
+			return v
+		}
 		v.Input = d.value(p.GetInput())
 		return v
 	}
 	// A patch request has no input. The count is checked before the list is allocated.
 	if p.GetInput() != nil {
-		d.fail("an update carries an input or a patch, never both")
+		d.fail(mutationInputOrPatch)
 		return v
 	}
 	if err := checkPatchCount(len(p.GetPatch())); err != nil {
@@ -733,7 +738,9 @@ func (d *adapterDecoder) fieldChange(p *resourcepb.FieldChange) FieldChange {
 		}
 		return FieldChange{}
 	}
-	v := FieldChange{Path: copyStrings(p.GetPath().GetSegments()), Remove: p.GetRemove()}
+	v := FieldChange{
+		Path: copyStrings(p.GetPath().GetSegments()), Remove: p.GetRemove(), ExpectAbsent: p.GetExpectedAbsent(),
+	}
 	if p.GetValue() != nil {
 		value := d.value(p.GetValue())
 		v.Value = &value

@@ -363,7 +363,17 @@ func TestAPatchRequestIsValidOnlyWhenBoundedAndUnambiguous(t *testing.T) {
 		{"a filter segment", withPath("spec", "[?(@."+secret+")]"), "INVALID_REQUEST"},
 		{"an index segment", withPath("spec", "0"), "INVALID_REQUEST"},
 		{"an index with a leading 0", withPath("spec", "01"), "INVALID_REQUEST"},
-		{"an inherited member", withPath("__proto__", "polluted"), "INVALID_REQUEST"},
+		// The names of inherited members are plain keys in a patch.
+		{"an inherited member", withPath("__proto__", "polluted"), ""},
+		{"a constructor", withPath("constructor"), ""},
+		{"the end of a list", withPath("spec", "-"), "INVALID_REQUEST"},
+		{"a key that holds a dash", withPath("spec", "-a"), ""},
+		{"an expectation of absence", withChange(func(c *FieldChange) {
+			c.Expected, c.ExpectAbsent = nil, true
+		}), ""},
+		{"an expected value and an expected absence", withChange(func(c *FieldChange) {
+			c.ExpectAbsent = true
+		}), "INVALID_REQUEST"},
 		{"a control character", withPath("spec\u0000" + secret), "INVALID_REQUEST"},
 		{"a bidirectional override", withPath("spec\u202e" + secret), "INVALID_REQUEST"},
 		{"two changes of one place", func(r *MutationRequest) { r.Patch = append(r.Patch, r.Patch[0]) }, "INVALID_REQUEST"},
@@ -392,7 +402,7 @@ func TestAPatchRequestIsValidOnlyWhenBoundedAndUnambiguous(t *testing.T) {
 			t.Errorf("%s: %v, want %q", tc.name, err, tc.want)
 			continue
 		}
-		if err != nil && (strings.Contains(err.Error(), secret) || strings.Contains(err.Error(), "polluted")) {
+		if err != nil && strings.Contains(err.Error(), secret) {
 			t.Errorf("%s: the error repeats the patch: %v", tc.name, err)
 		}
 	}
@@ -404,6 +414,72 @@ func TestARequestWithNoInputAndNoPatchIsStillRefused(t *testing.T) {
 	request.Input = Value{}
 	if err := ValidateMutationRequest(request); ErrorCode(err) != "INVALID_REQUEST" {
 		t.Fatalf("an update with no input and no patch: %v", err)
+	}
+}
+
+// The paths of a patch and the paths of a presentation are different rules: a host that moves a refused change up
+// to its parent map asks ValidatePatchPath, and the answer never names the segment.
+func TestValidatePatchPathIsValueFreeAndKeepsPresentationPathsApart(t *testing.T) {
+	const secret = "hunter2-secret"
+	for name, tc := range map[string]struct {
+		path FieldPath
+		want string
+	}{
+		"plain keys":         {FieldPath{"spec", "replicas"}, ""},
+		"an inherited name":  {FieldPath{"__proto__"}, ""},
+		"a key with a tilde": {FieldPath{"a~b", "c/d"}, ""},
+		"no segment":         {nil, "INVALID_REQUEST"},
+		"a wildcard":         {FieldPath{"*" + secret}, "INVALID_REQUEST"},
+		"an index":           {FieldPath{"spec", "007"}, "INVALID_REQUEST"},
+		"the end of a list":  {FieldPath{"-"}, "INVALID_REQUEST"},
+		"too many segments":  {FieldPath(strings.Split(strings.Repeat("k,", 16)+"k", ",")), "RESOURCE_LIMIT"},
+		"a long segment":     {FieldPath{strings.Repeat("k", MaxFieldPathSegmentBytes+1)}, "RESOURCE_LIMIT"},
+	} {
+		err := ValidatePatchPath(tc.path)
+		if got := ErrorCode(err); tc.want == "" && err != nil || tc.want != "" && got != tc.want {
+			t.Errorf("%s: %v, want %q", name, err, tc.want)
+		}
+		if err != nil && strings.Contains(err.Error(), secret) {
+			t.Errorf("%s: the error repeats the path: %v", name, err)
+		}
+	}
+	// A presentation path still refuses the names of inherited members.
+	if err := validateFieldPath(FieldPath{"__proto__"}); err == nil {
+		t.Error("a presentation path admits an inherited member")
+	}
+}
+
+func TestConflictFieldsIsBoundedAndPublic(t *testing.T) {
+	long := FieldPath{strings.Repeat("k", MaxFieldPathSegmentBytes), "x"}
+	var paths []FieldPath
+	for i := range 40 {
+		paths = append(paths, FieldPath{"place", strings.Repeat("p", i+1)})
+	}
+	paths = append([]FieldPath{long}, paths...)
+	fields := ConflictFields("The value changed since it was read.", paths...)
+	if len(fields) != MaxConflictFields {
+		t.Fatalf("%d places, want the first %d that fit", len(fields), MaxConflictFields)
+	}
+	if _, ok := fields[long.Pointer()]; ok {
+		t.Fatal("a pointer over the key limit was kept")
+	}
+	if _, ok := fields[FieldPath{"place", "p"}.Pointer()]; !ok {
+		t.Fatal("the first place that fits was dropped")
+	}
+	for key, sentence := range fields {
+		if len(key) > MaxConflictKeyBytes || len(sentence) > MaxConflictSentenceLen {
+			t.Fatalf("a field of %d and %d bytes is over the transport's bounds", len(key), len(sentence))
+		}
+	}
+	for name, sentence := range map[string]string{
+		"empty": "", "too long": strings.Repeat("s", MaxConflictSentenceLen+1), "a control": "bad\x00",
+	} {
+		if got := ConflictFields(sentence, FieldPath{"a"}); got != nil {
+			t.Errorf("a sentence that is %s gave %v", name, got)
+		}
+	}
+	if got := ConflictFields("Changed.", long); got != nil {
+		t.Fatalf("no place fits and the map is %v", got)
 	}
 }
 
@@ -434,6 +510,7 @@ func patchWireRequest() MutationRequest {
 		{Path: FieldPath{"spec", "replicas"}, Value: patchInt("3"), Expected: patchInt("2")},
 		{Path: FieldPath{"metadata", "labels", "tier"}, Remove: true, Expected: patchString("web")},
 		{Path: FieldPath{"spec", "note"}, Value: &Value{Kind: "null"}},
+		{Path: FieldPath{"spec", "fresh"}, Value: patchString("new"), ExpectAbsent: true},
 		// A key that names a member every object inherits is plain data in a value.
 		{Path: FieldPath{"spec", "template"}, Value: &Value{Kind: "map", Map: map[string]Value{
 			"__proto__": {Kind: "map", Map: map[string]Value{"polluted": {Kind: "bool", Bool: true}}},
@@ -449,7 +526,7 @@ func TestAFieldPatchSurvivesTheWire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.GetInput() != nil || len(p.GetPatch()) != 4 {
+	if p.GetInput() != nil || len(p.GetPatch()) != 5 {
 		t.Fatalf("the wire carries input %v and %d changes", p.GetInput(), len(p.GetPatch()))
 	}
 	back, err := FromProtoMutationRequest(p)
@@ -460,8 +537,11 @@ func TestAFieldPatchSurvivesTheWire(t *testing.T) {
 		back.Patch[0].Expected.Int != "2" || back.Patch[2].Expected != nil || back.Patch[2].Value.Kind != "null" {
 		t.Fatalf("the presence of a value or an expectation did not survive: %+v", back.Patch)
 	}
-	if got := back.Patch[3].Value.Map["__proto__"].Map["polluted"]; got.Kind != "bool" || !got.Bool {
-		t.Fatalf("a key that names an inherited member was not kept as data: %+v", back.Patch[3].Value)
+	if !back.Patch[3].ExpectAbsent || back.Patch[3].Expected != nil || back.Patch[2].ExpectAbsent {
+		t.Fatalf("the expectation of absence did not survive: %+v", back.Patch)
+	}
+	if got := back.Patch[4].Value.Map["__proto__"].Map["polluted"]; got.Kind != "bool" || !got.Bool {
+		t.Fatalf("a key that names an inherited member was not kept as data: %+v", back.Patch[4].Value)
 	}
 }
 
@@ -475,7 +555,8 @@ func TestAFieldPatchSurvivesJSONAndJSONIsStrict(t *testing.T) {
 	if err = json.Unmarshal(encoded, &decoded); err != nil {
 		t.Fatalf("decoded: %v", err)
 	}
-	if len(decoded.Patch) != 4 || !zeroValue(decoded.Input) || decoded.Patch[1].Value != nil {
+	if len(decoded.Patch) != 5 || !zeroValue(decoded.Input) || decoded.Patch[1].Value != nil ||
+		!decoded.Patch[3].ExpectAbsent || !strings.Contains(string(encoded), `"expectedAbsent":true`) {
 		t.Fatalf("decoded: %+v", decoded)
 	}
 	input, err := json.Marshal(Value{Kind: "map", Map: map[string]Value{}})

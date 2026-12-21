@@ -541,7 +541,7 @@ type MutationRequest struct {
 	// the provider is called, for a capability that does not declare Capability.Patch.
 	// It is delivered to PatchMutator.MutatePatch and never to Mutate; with DryRun it
 	// is delivered to MutateDryRun, for a capability that declares both. See FieldChange.
-	Patch []FieldChange `json:"patch,omitempty"`
+	Patch []FieldChange `json:"patch,omitzero"`
 }
 
 // TypeActionTarget selects a resource type without inventing an object identity.

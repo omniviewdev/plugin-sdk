@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -19,11 +20,11 @@ const (
 	// mutationPatchNumber is the number of the patch field, which the walk checks before it compares names.
 	mutationPatchNumber = 7
 
-	// patchChangeWireSlack is what the wire form of one change holds beyond the sizes ValidatePatch counts:
-	// the tags and lengths of the change, of its path and of each segment, of its value and of its expectation.
-	patchChangeWireSlack = 128
-	// maxPatchWireBytes bounds the bytes of the changes of one frame.
-	maxPatchWireBytes = resourcev2.MaxPatchBytes + resourcev2.MaxPatchChanges*patchChangeWireSlack
+	// The fields of a change that carry bytes the patch counts: the path, the value and the expectation.
+	changePathField     protowire.Number = 1
+	changeValueField    protowire.Number = 2
+	changeExpectedField protowire.Number = 4
+	pathSegmentsField   protowire.Number = 1
 )
 
 // isPatchField reports whether f is the repeated patch field of a mutation request.
@@ -49,12 +50,71 @@ func (s *wireMessage) admitPatchBytes(f protoreflect.FieldDescriptor, v []byte) 
 	if !isPatchField(f) {
 		return nil
 	}
-	s.patchBytes += len(v)
-	if s.patchBytes > maxPatchWireBytes {
+	s.patchBytes += patchChangeBytes(v)
+	if s.patchBytes > resourcev2.MaxPatchBytes {
 		return limited("patch exceeds its byte limit")
 	}
 	return nil
 }
+
+// patchChangeBytes counts what one change adds to the bytes of a patch: the bytes of the segments of its path and
+// the encoded bytes of its value and of its expected value, which is what ValidateMutationRequest counts. A change
+// that does not parse counts what was read before it broke: the walk of the frame refuses it next.
+func patchChangeBytes(change []byte) int {
+	size := 0
+	for len(change) > 0 {
+		number, wire, n := protowire.ConsumeTag(change)
+		if n < 0 {
+			return size
+		}
+		change = change[n:]
+		if wire != protowire.BytesType {
+			if n = protowire.ConsumeFieldValue(number, wire, change); n < 0 {
+				return size
+			}
+			change = change[n:]
+			continue
+		}
+		field, n := protowire.ConsumeBytes(change)
+		if n < 0 {
+			return size
+		}
+		change = change[n:]
+		if number == changePathField {
+			size += pathSegmentBytes(field)
+			continue
+		}
+		if number == changeValueField || number == changeExpectedField {
+			size += len(field)
+		}
+	}
+	return size
+}
+
+// pathSegmentBytes counts the bytes of the segments of an encoded FieldPath.
+func pathSegmentBytes(path []byte) int {
+	size := 0
+	for len(path) > 0 {
+		number, wire, n := protowire.ConsumeTag(path)
+		if n < 0 {
+			return size
+		}
+		path = path[n:]
+		if n = protowire.ConsumeFieldValue(number, wire, path); n < 0 {
+			return size
+		}
+		if number == pathSegmentsField && wire == protowire.BytesType {
+			segment, _ := protowire.ConsumeBytes(path)
+			size += len(segment)
+		}
+		path = path[n:]
+	}
+	return size
+}
+
+// mutationInputOrPatchSentence is the sentence of resourcev2 for a request with an input and a patch (a test holds
+// the two equal): every path that finds one says the same.
+const mutationInputOrPatchSentence = "a mutation request carries an input or a patch, and never both or neither"
 
 // finishMutationInput refuses a request that carries an input and a patch: an update has one of the two.
 func (s *wireMessage) finishMutationInput() error {
@@ -68,7 +128,7 @@ func (s *wireMessage) finishMutationInput() error {
 		return nil
 	}
 	if s.seen&(uint64(1)<<input.Index()) != 0 && s.seen&(uint64(1)<<patch.Index()) != 0 {
-		return invalid("an update carries an input or a patch, never both")
+		return invalid(mutationInputOrPatchSentence)
 	}
 	return nil
 }

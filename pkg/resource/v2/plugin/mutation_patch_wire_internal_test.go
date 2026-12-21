@@ -608,7 +608,7 @@ func TestAFieldPatchIsBoundedOnTheWire(t *testing.T) {
 		return input([]*resourcepb.FieldChange{change(segments, value)})
 	}
 	key := func(n int) []string { return []string{strings.Repeat("k", n)} }
-	limit := resourcev2.MaxPatchBytes + resourcev2.MaxPatchChanges*patchChangeWireSlack
+	limit := resourcev2.MaxPatchBytes
 	third := limit/3 + 1
 	for name, tc := range map[string]struct {
 		in   *resourcepb.MutationInput
@@ -628,6 +628,187 @@ func TestAFieldPatchIsBoundedOnTheWire(t *testing.T) {
 		if got := resourcev2.ErrorCode(err); tc.want == "" && err != nil || tc.want != "" && got != tc.want {
 			t.Errorf("%s: %v, want %q", name, err, tc.want)
 		}
+	}
+}
+
+// The wire counts the bytes of a patch as ValidateMutationRequest does: the bytes of the segments and the encoded
+// bytes of the values, with no allowance for the tags around them. A patch is refused on the wire exactly when it is
+// refused by the domain, at the byte, for a value of every shape the count reads.
+func TestThePatchByteLimitIsTheSameOnTheWireAndInTheDomain(t *testing.T) {
+	shapes := map[string]func(n int) resourcev2.Value{
+		"a string": func(n int) resourcev2.Value { return resourcev2.Value{Kind: "string", String: strings.Repeat("v", n)} },
+		"a map": func(n int) resourcev2.Value {
+			return resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
+				"key": {Kind: "string", String: strings.Repeat("v", n)},
+			}}
+		},
+		"a list": func(n int) resourcev2.Value {
+			return resourcev2.Value{Kind: "list", List: []resourcev2.Value{{Kind: "string", String: strings.Repeat("v", n)}}}
+		},
+	}
+	for name, shape := range shapes {
+		accepted, refused := 0, 0
+		for n := resourcev2.MaxPatchBytes - 64; n <= resourcev2.MaxPatchBytes; n++ {
+			request := patchPluginRequest(false)
+			value, expected := shape(n), resourcev2.Value{Kind: "null"}
+			request.Patch = []resourcev2.FieldChange{{Path: resourcev2.FieldPath{"a"}, Value: &value, Expected: &expected}}
+			domain := resourcev2.ValidateMutationRequest(request)
+			// The input is built by hand: a request over the limit is not encodable, and the wire must refuse it too.
+			input := patchInput(t)
+			input.Patch = []*resourcepb.FieldChange{{
+				Path:     &resourcepb.FieldPath{Segments: []string{"a"}},
+				Value:    protoValue(value),
+				Expected: protoValue(expected),
+			}}
+			wire := ValidateWire(patchFrame(t, input), requestDescriptor())
+			if (domain == nil) != (wire == nil) {
+				t.Fatalf("%s of %d bytes: the domain says %v and the wire says %v", name, n, domain, wire)
+			}
+			if domain == nil {
+				accepted++
+			} else {
+				refused++
+			}
+		}
+		if accepted == 0 || refused == 0 {
+			t.Fatalf("%s: the scan crosses no limit (%d accepted, %d refused)", name, accepted, refused)
+		}
+	}
+}
+
+// protoValue is the wire form of the values these tests use: a string, a null, a list and a map.
+func protoValue(v resourcev2.Value) *resourcepb.Value {
+	switch v.Kind {
+	case "string":
+		return &resourcepb.Value{Selection: &resourcepb.Value_StringValue{StringValue: v.String}}
+	case "list":
+		list := &resourcepb.ListValue{}
+		for _, member := range v.List {
+			list.Values = append(list.Values, protoValue(member))
+		}
+		return &resourcepb.Value{Selection: &resourcepb.Value_ListValue{ListValue: list}}
+	case "map":
+		members := &resourcepb.MapValue{}
+		for key, member := range v.Map {
+			members.Entries = append(members.Entries, &resourcepb.ValueEntry{Key: key, Value: protoValue(member)})
+		}
+		return &resourcepb.Value{Selection: &resourcepb.Value_MapValue{MapValue: members}}
+	}
+	return &resourcepb.Value{Selection: &resourcepb.Value_NullValue{NullValue: &resourcepb.NullValue{}}}
+}
+
+// A host that built a patch the SDK admits is never refused by a plugin on this SDK for what the wire adds around
+// it: 256 changes of the longest paths and a value each, at the limit of the bytes.
+func TestAPatchAtTheLimitOfEveryBoundCrossesTheWire(t *testing.T) {
+	request := patchPluginRequest(false)
+	segment := strings.Repeat("k", resourcev2.MaxFieldPathSegmentBytes)
+	request.Patch = make([]resourcev2.FieldChange, resourcev2.MaxPatchChanges)
+	for i := range request.Patch {
+		path := make(resourcev2.FieldPath, resourcev2.MaxFieldPathSegments)
+		for j := range path {
+			path[j] = segment[:len(segment)-4] + strings.Repeat("a", 3) + string(rune('a'+j))
+		}
+		path[0] = path[0][:len(path[0])-1] + string(rune('a'+i%26))
+		path[1] = path[1][:len(path[1])-1] + string(rune('a'+i/26%26))
+		request.Patch[i] = resourcev2.FieldChange{Path: path, Remove: true}
+	}
+	if err := resourcev2.ValidateMutationRequest(request); err != nil {
+		// 256 changes of 16 segments of 256 bytes are over the byte limit: shorten until they fit.
+		if resourcev2.ErrorCode(err) != "RESOURCE_LIMIT" {
+			t.Fatal(err)
+		}
+		for i := range request.Patch {
+			for j := range request.Patch[i].Path {
+				request.Patch[i].Path[j] = request.Patch[i].Path[j][:200]
+			}
+		}
+	}
+	input, err := resourcev2.ToProtoMutationRequest(request)
+	if err != nil {
+		t.Fatalf("the domain admits what it cannot encode: %v", err)
+	}
+	if err = ValidateWire(patchFrame(t, input), requestDescriptor()); err != nil {
+		t.Fatalf("the wire refuses a patch the domain admits: %v", err)
+	}
+}
+
+// longDescriptionPlugin serves a catalog that SDK v0.58.0 admits and an author of this SDK would not: a type whose
+// description runs past the limit that authors hold. It writes whatever it is asked to.
+type longDescriptionPlugin struct {
+	resourcepb.UnimplementedResourceProviderServer
+
+	writes atomic.Int32
+}
+
+func (s *longDescriptionPlugin) Call(_ context.Context, in *resourcepb.Request) (*resourcepb.Response, error) {
+	switch {
+	case in.GetFeatures() != nil:
+		return &resourcepb.Response{
+			Version: resourcev2.WireVersion,
+			Result:  &resourcepb.Response_Features{Features: &resourcepb.FeatureSet{Traits: []string{}}},
+		}, nil
+	case in.GetCatalogRequest() != nil:
+		catalog := dryRunCatalog(updateCapability(false))
+		catalog.Types[0].Description = strings.Repeat("A long description of a type. ", 100)
+		p, err := resourcev2.ToProtoCatalog(catalog)
+		if err != nil {
+			return nil, err
+		}
+		return &resourcepb.Response{Version: resourcev2.WireVersion, Result: &resourcepb.Response_Catalog{Catalog: p}}, nil
+	case in.GetMutate() != nil:
+		s.writes.Add(1)
+		p, err := resourcev2.ToProtoRecord(storedRecord(false))
+		if err != nil {
+			return nil, err
+		}
+		return &resourcepb.Response{Version: resourcev2.WireVersion, Result: &resourcepb.Response_Record{Record: p}}, nil
+	default:
+		return nil, unsupported("not served by the fixture")
+	}
+}
+
+// The rules of an author are the author's: a host that admits an operation on the catalog of an installed plugin
+// holds it to what a consumer admits. A plugin built before an author rule existed must keep every ordinary
+// mutation it had.
+func TestAnOrdinaryMutationOnACatalogThatOnlyAnAuthorWouldRefuseIsAdmitted(t *testing.T) {
+	plugin := &longDescriptionPlugin{}
+	s := grpc.NewServer()
+	resourcepb.RegisterResourceProviderServer(s, plugin)
+	client := NewClient(pipe(t, s))
+	catalog, err := client.Catalog(t.Context(), resourcev2.CatalogRequest{Route: testGet().Route})
+	if err != nil {
+		t.Fatalf("a consumer refuses the catalog: %v", err)
+	}
+	if authored := resourcev2.ValidateAuthoredCatalog(catalog); authored == nil {
+		t.Fatal("the fixture does not break a rule of authors, so this proves nothing")
+	}
+	ctx := acceptedCatalogContext(context.Background(), t, client, testGet().Route)
+	if _, err = client.Mutate(ctx, dryRunRequest(false)); err != nil {
+		t.Fatalf("an ordinary update was refused: %v", err)
+	}
+	if plugin.writes.Load() != 1 {
+		t.Fatalf("the plugin saw %d writes, want 1", plugin.writes.Load())
+	}
+}
+
+// The wire says what the domain says of a request with an input and a patch, and ConflictFields builds a map that is
+// within the bounds the transport holds.
+func TestTheWireAndTheDomainShareTheSentencesAndBoundsOfAPatch(t *testing.T) {
+	both := patchPluginRequest(false)
+	both.Input = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{}}
+	var domain *resourcev2.ResourceOperationError
+	if !errors.As(resourcev2.ValidateMutationRequest(both), &domain) {
+		t.Fatal("a request with an input and a patch was accepted")
+	}
+	input := patchInput(t)
+	input.Input = &resourcepb.Value{Selection: &resourcepb.Value_NullValue{NullValue: &resourcepb.NullValue{}}}
+	var wire *resourcev2.ResourceOperationError
+	if !errors.As(ValidateWire(patchFrame(t, input), requestDescriptor()), &wire) || wire.Message != domain.Message {
+		t.Fatalf("the wire says %v and the domain says %q", wire, domain.Message)
+	}
+	if resourcev2.MaxConflictFields != MaxErrorFields || resourcev2.MaxConflictKeyBytes != MaxErrorFieldKeyBytes ||
+		resourcev2.MaxConflictSentenceLen != MaxErrorFieldValueBytes {
+		t.Fatal("ConflictFields holds bounds other than the transport's")
 	}
 }
 
