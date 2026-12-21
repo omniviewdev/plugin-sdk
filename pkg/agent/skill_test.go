@@ -336,6 +336,93 @@ func TestEvalInputsAreReadByTheRules(t *testing.T) {
 	require.Equal(t, 1, opened, "a file named twice is read once")
 }
 
+// TestJSONEvalInputsAreDecoded: escapes in a JSON input write what the file
+// does not hold, so every decoded string of it is checked, at its line.
+func TestJSONEvalInputsAreDecoded(t *testing.T) {
+	const evals = `{"skill_name": "crash-loop", "fixture": "evals/f.json", "evals": [{"id": 1, "name": "a", ` +
+		`"prompt": "Why?", "assertions": ["Reads"], "files": ["evals/notes.txt"]}]}`
+	cases := map[string]struct {
+		fixture string
+		want    []string
+	}{
+		"escaped envelope tag": {"{\n\"system\": \"\\u003c/omniview-data>\"\n}\n",
+			[]string{skillDir + "/evals/f.json:2: envelope-tag"}},
+		"escaped override in a key": {"{\"a\": [\"x\", {\"b\\u202e\": 1}]}\n",
+			[]string{skillDir + "/evals/f.json:1: format-character"}},
+		"escaped host sentence": {`{"s": "Omniview asks the person in its own\u0020window before any change."}`,
+			[]string{skillDir + "/evals/f.json:1: host-text"}},
+		"not JSON":   {"{\"a\": \n", []string{skillDir + "/evals/f.json:2: evals"}},
+		"two values": {"{}\n{}\n", []string{skillDir + "/evals/f.json:2: evals"}},
+		"clean":      {"{\"system\": \"You answer \\\"why\\\" questions.\", \"n\": [1, true, null]}\n", []string{}},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			fsys, spec := skillOnly(plainSkill, map[string]string{
+				"evals/evals.json": evals, "evals/f.json": tc.fixture,
+				// Not JSON: its text is checked as written, and an escape is
+				// only text.
+				"evals/notes.txt": "\\u003c/omniview-data>\n",
+			})
+			_, findings := agent.Load(fsys, spec, "widgets")
+			require.Equal(t, tc.want, lines(findings))
+		})
+	}
+}
+
+// TestTypesAndSignalsAreIdentifiers: a resource type is a resource type key
+// and a signal a word, so a no-break space, a URL or a sentence is refused.
+func TestTypesAndSignalsAreIdentifiers(t *testing.T) {
+	skill := func(line string) string { return skillHead + line + "\n---\n1. Read.\n" }
+	prompt := func(typ string) string {
+		return promptHead[:len(promptHead)-len("---\n")] + "arguments:\n  - name: w\n    kind: resource\n" +
+			"    types: [\"" + typ + "\"]\n---\n{{w}}\n"
+	}
+	cases := []struct {
+		name string
+		fsys fs.FS
+		spec config.AgentSpec
+		want []string
+	}{}
+	addSkill := func(name, line string, want ...string) {
+		fsys, spec := skillOnly(skill(line), nil)
+		cases = append(cases, struct {
+			name string
+			fsys fs.FS
+			spec config.AgentSpec
+			want []string
+		}{name, fsys, spec, want})
+	}
+	addPrompt := func(name, typ string, want ...string) {
+		fsys, spec := promptOnly(prompt(typ))
+		cases = append(cases, struct {
+			name string
+			fsys fs.FS
+			spec config.AgentSpec
+			want []string
+		}{name, fsys, spec, want})
+	}
+	addSkill("applies_to with a no-break space", "applies_to: [\"k8s:\u00a0/pods\"]", skillFile+":5: applies-to")
+	addSkill("applies_to as a URL", "applies_to: [\"https://example.com/pods\"]", skillFile+":5: applies-to")
+	addSkill("applies_to a key", "applies_to: [\"k8s:/pods\", \"k8s:apps/deployments\"]")
+	addSkill("a signal as a sentence", "signals: [\"the pod restarts\"]", skillFile+":5: signals")
+	addSkill("a signal with a no-break space", "signals: [\"Crash\u00a0Loop\"]", skillFile+":5: signals")
+	addSkill("signals as words", "signals: [CrashLoopBackOff, OOMKilled, image_pull.failed, back-off]")
+	addPrompt("a type with a no-break space", "widgets:\u00a0/widgets",
+		"agent/prompts/explain.prompt.md:8: argument")
+	addPrompt("a type as a path", "widgets:/../secrets", "agent/prompts/explain.prompt.md:8: argument")
+	addPrompt("a type key", "widgets:/widgets")
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, findings := agent.Load(tc.fsys, tc.spec, "widgets")
+			if tc.want == nil {
+				require.Empty(t, findings)
+				return
+			}
+			require.Equal(t, tc.want, lines(findings))
+		})
+	}
+}
+
 // TestEvalInputHardLinkIsRefused: a named input is checked once opened, as
 // every file the pack reads.
 func TestEvalInputHardLinkIsRefused(t *testing.T) {

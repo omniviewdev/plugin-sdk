@@ -119,6 +119,8 @@ type Prompt struct {
 	File string `json:"file" yaml:"-"`
 	// Body is the text after the front matter.
 	Body string `json:"body" yaml:"-"`
+	// SHA256 is the hex SHA-256 of the file's bytes that Load checked.
+	SHA256 string `json:"sha256" yaml:"-"`
 }
 
 // ArgumentKind says what a prompt argument names.
@@ -177,6 +179,8 @@ type Skill struct {
 	// Evals is the skill's evals/evals.json, or nil. It is for authors and
 	// is not guidance for an agent.
 	Evals *Evals `json:"-" yaml:"-"`
+	// SHA256 is the hex SHA-256 of the bytes of SKILL.md that Load checked.
+	SHA256 string `json:"sha256" yaml:"-"`
 }
 
 // Reference is one file of a skill's references folder. It is read on demand.
@@ -187,4 +191,8 @@ type Reference struct {
 	File string `json:"file"`
 	// Size is its size in bytes.
 	Size int64 `json:"size"`
+	// SHA256 is the hex SHA-256 of the bytes Load checked. A host that
+	// serves the reference later reads it again and refuses bytes whose
+	// digest differs: the text rules held for these bytes only.
+	SHA256 string `json:"sha256"`
 }

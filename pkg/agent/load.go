@@ -2,6 +2,8 @@ package agent
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"io/fs"
@@ -410,6 +412,13 @@ func (l *loader) read(name string, limit int) ([]byte, bool) {
 		return nil, false
 	}
 	return data.Bytes(), true
+}
+
+// digest is the hex SHA-256 of bytes Load checked, so that a host reading a
+// file again later can refuse bytes that are not the ones checked.
+func digest(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
 }
 
 // sameFile checks the opened file before a byte of it is read: a regular

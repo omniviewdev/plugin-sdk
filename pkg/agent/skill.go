@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
@@ -223,6 +222,7 @@ func (l *loader) loadSkillFile(folder string) (Skill, bool) {
 	}
 	skill.Folder = folder
 	skill.Body = fm.body
+	skill.SHA256 = digest(data)
 	return skill, true
 }
 
@@ -273,16 +273,35 @@ func (r *skillReader) signals(value *yaml.Node, line int) []string {
 	for _, item := range value.Content {
 		itemLine := fileLine(item.Line)
 		signal, ok := stringValue(item)
-		if !ok || signal == "" || strings.ContainsAny(signal, "\n\t") || utf8.RuneCountInString(signal) > MaxSignalChars {
-			r.c.errorf(r.file, itemLine, RuleSignals, "a signal must be a string of 1 to %d characters on one line",
-				MaxSignalChars)
+		if ok && !checkValue(r.c, r.file, itemLine, signal) {
 			continue
 		}
-		checkValue(r.c, r.file, itemLine, signal)
+		if !ok || len(signal) > MaxSignalChars || !signalWord(signal) {
+			r.c.errorf(r.file, itemLine, RuleSignals, "a signal must be a word of at most %d characters: a letter, "+
+				"then letters, digits, ., _ and -", MaxSignalChars)
+			continue
+		}
 		signals = append(signals, signal)
 	}
 	return signals
 }
+
+// signalWord reports whether s is a health reason or a problem kind as an
+// identifier: a letter, then letters, digits, ".", "_" and "-", such as
+// CrashLoopBackOff or image_pull.failed.
+func signalWord(s string) bool {
+	if s == "" || !isLetter(s[0]) {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		if c := s[i]; !isLetter(c) && (c < '0' || c > '9') && c != '.' && c != '_' && c != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+func isLetter(c byte) bool { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
 
 // steps requires a numbered list in the body, outside fenced code: a line
 // that starts with a number and a "." or ")".
@@ -378,7 +397,7 @@ func (l *loader) loadReferences(folder string) []Reference {
 			l.c.errorf(name, 1, RuleFrontMatter, "a reference takes no front matter")
 			continue
 		}
-		refs = append(refs, Reference{Name: path.Base(name), File: name, Size: int64(len(data))})
+		refs = append(refs, Reference{Name: path.Base(name), File: name, Size: int64(len(data)), SHA256: digest(data)})
 	}
 	return refs
 }

@@ -14,6 +14,7 @@ import (
 
 const (
 	evalsFileName = "evals.json"
+	jsonSuffix    = ".json"
 	// maxEvalIDDigits bounds the digits of a case id.
 	maxEvalIDDigits = 9
 	decimalBase     = 10
@@ -25,8 +26,8 @@ const (
 type Evals struct {
 	// SkillName equals the name of the skill folder.
 	SkillName string `json:"skill_name" yaml:"skill_name"`
-	// Fixture names a file directly in the skill's evals folder, as
-	// evals/<name>.json, or is empty.
+	// Fixture is empty, or a path relative to the skill folder that names a
+	// file in its evals folder or a folder in it, such as evals/fixture.json.
 	Fixture string `json:"fixture,omitempty" yaml:"fixture,omitempty"`
 	// Cases are the cases, at most MaxEvalCases.
 	Cases []EvalCase `json:"evals" yaml:"evals"`
@@ -52,8 +53,8 @@ type EvalCase struct {
 	// Assertions are what a grader checks in an answer: at least one, at
 	// most MaxAssertions.
 	Assertions []string `json:"assertions" yaml:"assertions"`
-	// Files name files directly in the skill's evals folder, as
-	// evals/<name>.
+	// Files are paths relative to the skill folder that name files in its
+	// evals folder or a folder in it, such as evals/inputs/widget.json.
 	Files []string `json:"files,omitempty" yaml:"files,omitempty"`
 }
 
@@ -113,6 +114,9 @@ func (l *loader) loadInputs(r *evalsReader, evals *Evals) {
 		if !ok || !checkText(&l.c, name, string(data)) {
 			return
 		}
+		if strings.HasSuffix(p, jsonSuffix) && !checkJSONText(&l.c, name, string(data)) {
+			return
+		}
 		if evals.Inputs == nil {
 			evals.Inputs = make(map[string]string, len(files))
 		}
@@ -129,6 +133,54 @@ func (l *loader) loadInputs(r *evalsReader, evals *Evals) {
 			l.c.errorf(name, 0, RuleUndeclared, "evals.json does not name this file")
 		}
 	}
+}
+
+// checkJSONText reads a JSON input as tokens and checks every string, keys
+// included, by the text rules at its line: escapes write what the file does
+// not hold. The file is bounded before it is read, so every token is. It
+// reports whether the file is one JSON value that breaks no rule.
+func checkJSONText(c *findings, file, text string) bool {
+	lines := newLineIndex(text)
+	dec := json.NewDecoder(strings.NewReader(text))
+	dec.UseNumber()
+	lineAt := func() int { return lines.line(max(int(dec.InputOffset())-1, 0)) }
+	notJSON := func(err error) bool {
+		line := lineAt()
+		var syntax *json.SyntaxError
+		switch {
+		case errors.As(err, &syntax):
+			line = lines.line(max(int(syntax.Offset)-1, 0))
+		case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+			line = lines.line(len(text))
+		}
+		c.errorf(file, line, RuleEvals, "a .json file that evals.json names must hold one JSON value")
+		return false
+	}
+	clean, depth := true, 0
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return notJSON(err)
+		}
+		switch tok := tok.(type) {
+		case string:
+			clean = checkValue(c, file, lineAt(), tok) && clean
+		case json.Delim:
+			if tok == '{' || tok == '[' {
+				depth++
+			} else {
+				depth--
+			}
+		}
+		if depth == 0 {
+			break
+		}
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		c.errorf(file, lineAt(), RuleEvals, "a .json file that evals.json names must hold one JSON value")
+		return false
+	}
+	return clean
 }
 
 // evalsReader reads evals.json as a stream of JSON tokens, so that every key

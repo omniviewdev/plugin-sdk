@@ -2,6 +2,8 @@ package agent_test
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"io/fs"
@@ -102,13 +104,18 @@ func TestValidFixtureLoads(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, strings.HasSuffix(string(skillFile), crash.Body))
 	require.True(t, strings.HasPrefix(crash.Body, "Find why the widget restarts before you suggest a change.\n"))
-	memory, err := root.ReadFile("agent/skills/crash-loop/references/memory.md")
+	require.Equal(t, digest(skillFile), crash.SHA256, "the digest of the bytes that were checked")
+	explainFile, err := root.ReadFile(explain.File)
 	require.NoError(t, err)
-	require.Equal(t, []agent.Reference{
-		{Name: "OOM-Notes.md", File: "agent/skills/crash-loop/references/OOM-Notes.md", Size: 66},
-		{Name: "memory.md", File: "agent/skills/crash-loop/references/memory.md", Size: int64(len(memory))},
-		{Name: "sizes.md", File: "agent/skills/crash-loop/references/sizes.md", Size: 73},
-	}, crash.References)
+	require.Equal(t, digest(explainFile), explain.SHA256)
+	reference := func(name string) agent.Reference {
+		file := "agent/skills/crash-loop/references/" + name
+		content, readErr := root.ReadFile(file)
+		require.NoError(t, readErr)
+		return agent.Reference{Name: name, File: file, Size: int64(len(content)), SHA256: digest(content)}
+	}
+	require.Equal(t, []agent.Reference{reference("OOM-Notes.md"), reference("memory.md"), reference("sizes.md")},
+		crash.References)
 	fixture, err := root.ReadFile("agent/skills/crash-loop/evals/fixture.json")
 	require.NoError(t, err)
 	input, err := root.ReadFile("agent/skills/crash-loop/evals/inputs/big-one.json")
@@ -139,6 +146,11 @@ func TestValidFixtureLoads(t *testing.T) {
 	require.Nil(t, size.Evals)
 	require.Equal(t, "Check the widget's size against what it holds.\n\n1. Read the size of the widget.\n"+
 		"2. Count its items and compare.\n", size.Body)
+}
+
+func digest(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
 }
 
 // TestRefusalFixtures loads each testdata/refuse/*.txtar archive: its

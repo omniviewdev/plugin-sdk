@@ -1,5 +1,6 @@
-skill_name equals the folder. The fixture and the files of a case name files
-directly in the skill's evals folder. Ids and names are unique, a case has at
+skill_name equals the folder. The fixture and the files of a case are paths
+relative to the skill folder, naming listed files in its evals folder or a
+folder in it. Ids and names are unique, a case has at
 least one assertion, and a decoded string follows the rules of every file.
 Each is refused at its line.
 -- plugin.yaml --

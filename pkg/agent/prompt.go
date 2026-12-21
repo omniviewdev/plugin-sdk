@@ -72,6 +72,7 @@ func (l *loader) loadPrompt(file string) {
 	}
 	prompt.File = file
 	prompt.Body = fm.body
+	prompt.SHA256 = digest(data)
 	l.pack.Prompts = append(l.pack.Prompts, prompt)
 }
 
@@ -226,8 +227,9 @@ func (r *promptReader) argument(item *yaml.Node) Argument {
 	return arg
 }
 
-// types reads a list of resource types. It checks the length of the list
-// before it reads an entry.
+// types reads a list of resource types, each a resource type key (see Use).
+// It checks the length of the list before it reads an entry. A value that
+// breaks a text rule is reported by that rule alone.
 func (r *fieldReader) types(value *yaml.Node, line int, rule Rule, key string, limit int) []string {
 	if value.Kind != yaml.SequenceNode {
 		r.c.errorf(r.file, line, rule, "%s must be a list", key)
@@ -239,13 +241,16 @@ func (r *fieldReader) types(value *yaml.Node, line int, rule Rule, key string, l
 	}
 	types := make([]string, 0, len(value.Content))
 	for _, item := range value.Content {
+		itemLine := fileLine(item.Line)
 		typ, ok := stringValue(item)
-		if !ok || typ == "" || len(typ) > MaxTypeBytes || strings.ContainsAny(typ, " \n\t") {
-			r.c.errorf(r.file, fileLine(item.Line), rule,
-				"a type must be a string of 1 to %d bytes with no white space", MaxTypeBytes)
+		if ok && !checkValue(r.c, r.file, itemLine, typ) {
 			continue
 		}
-		checkValue(r.c, r.file, fileLine(item.Line), typ)
+		if !ok || len(typ) > MaxTypeBytes || !resourceTypeKey(typ) {
+			r.c.errorf(r.file, itemLine, rule,
+				"a type must be a resource type key, <provider>:<path>, of at most %d bytes", MaxTypeBytes)
+			continue
+		}
 		types = append(types, typ)
 	}
 	return types

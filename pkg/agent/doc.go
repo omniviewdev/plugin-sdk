@@ -28,9 +28,19 @@
 // A skill folder holds SKILL.md, a references folder and an evals folder. Load
 // reads SKILL.md, every reference (and keeps only its name and size),
 // evals/evals.json and each file evals.json names, once, by the same reader
-// and the same rules of every file. Every other file under agent/ is a
-// finding, and its listed size counts against MaxFolderBytes with the files
-// read: the bound is on the whole folder.
+// and the same rules of every file; a named .json file is also decoded, and
+// every string in it checked. Every other file under agent/ is a finding,
+// and its listed size counts against MaxFolderBytes with the files read: the
+// bound is on the whole folder.
+//
+// Each prompt, skill and reference carries the SHA-256 of the bytes Load
+// checked. A host that reads a file again later, as a reference is read on
+// demand, must refuse bytes whose digest differs: the rules held for those
+// bytes only.
+//
+// Resource types (a skill's applies_to, a prompt argument's types and a use's
+// type) are resource type keys, and signals are identifiers (see [Use] and
+// the schema README).
 //
 // # Rules added to the plan
 //
