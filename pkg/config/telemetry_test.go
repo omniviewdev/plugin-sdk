@@ -143,7 +143,6 @@ func TestTelemetryValidCases(t *testing.T) {
 		"single int":          ui("{events: [{name: a, attributes: [{key: plugin.n, type: int, min: 3, max: 3}]}]}"),
 		"dotted key":          ui("{events: [{name: a, attributes: [{key: plugin.result.bucket, type: bool}]}]}"),
 		"underscore id":       "id: my_plugin-2\ncapabilities: [ui]\ntelemetry: {ui: {events: [{name: a}]}}\n",
-		"yaml anchor":         telemetryHeader + "x: &ev {name: a}\ntelemetry: {ui: {events: [*ev]}}\n",
 		"histogram no bounds": ui("{metrics: [{name: a, instrument: histogram}]}"),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -327,7 +326,8 @@ func TestTelemetryShapeErrors(t *testing.T) {
 		"telemetry list":          telemetryHeader + "telemetry: [registry]\n",
 		"ui scalar":               ui("spans"),
 		"span scalar":             ui("{spans: [logs.search]}"),
-		"merge key":               telemetryHeader + "x: &base {name: a}\ntelemetry: {ui: {events: [{<<: *base}]}}\n",
+		"yaml anchor":             telemetryHeader + "telemetry: {ui: {events: [{name: a, attributes: [&k {key: plugin.a, type: bool}]}, {name: b, attributes: [*k]}]}}\n",
+		"merge key":               telemetryHeader + "telemetry: {ui: {events: [{<<: {name: a}}]}}\n",
 		"float min":               ui("{events: [{name: a, attributes: [{key: plugin.a, type: int, min: 0.5, max: 1}]}]}"),
 	} {
 		t.Run(name, func(t *testing.T) {

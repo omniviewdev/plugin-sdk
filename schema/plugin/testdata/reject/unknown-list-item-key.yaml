@@ -1,0 +1,5 @@
+id: acme-widgets
+capabilities: [resource]
+maintainers:
+  - name: Ada
+    phone: "1"

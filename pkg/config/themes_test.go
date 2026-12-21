@@ -166,7 +166,6 @@ func TestThemeManifestRejectsRetiredBrandingKey(t *testing.T) {
 	for _, input := range []string{
 		`theme: {colors: {primary: "#112233"}}`,
 		"theme: null\n" + `accent: {colors: {primary: "#445566"}}`,
-		"branding: &branding {theme: null}\n<<: *branding",
 	} {
 		var meta config.PluginMeta
 		require.ErrorContains(t, meta.Load(strings.NewReader(input)), rename)
@@ -219,7 +218,7 @@ func TestThemeManifestRoleDeclarations(t *testing.T) {
 		{"unknown default scheme", owner + strings.Replace(roles, "default: {dark", "default: {dim", 1), "unknown scheme"},
 		{"CSS default", owner + strings.Replace(roles, "#33445580", "var(--ov-accent)", 1), "hex literal"},
 		{"palette default", owner + strings.Replace(roles, "#33445580", "{palette.ice}", 1), "hex literal"},
-		{"unknown role field", owner + strings.Replace(roles, "description:", "label:", 1), "unknown role field"},
+		{"unknown role field", owner + strings.Replace(roles, "description:", "label:", 1), "roles[0].label"},
 		{"second document", owner + "---\n" + roles, "unexpected second YAML document"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

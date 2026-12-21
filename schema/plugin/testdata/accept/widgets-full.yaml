@@ -1,0 +1,80 @@
+id: acme-widgets
+version: 1.2.3
+name: Widgets
+icon: widgets
+icon_url: https://acme.test/icon.png
+description: Widgets for gadgets.
+repository: https://acme.test/widgets
+website: https://acme.test
+category: tools
+license: Apache-2.0
+author:
+  name: Ada
+  email: ada@acme.test
+  url: https://acme.test/ada
+maintainers:
+  - name: Bo
+    email: bo@acme.test
+tags: [widgets, gadgets]
+dependencies: [acme-gadgets]
+capabilities: [resource, exec, log, metric, settings, ui, themes, visuals, checks]
+accent:
+  colors:
+    primary: "#111111"
+    secondary: "#222222"
+    tertiary: "#333333"
+components:
+  resource:
+    - name: panel
+      plugin: acme-widgets
+      area: SIDEBAR
+      resources: ["widgets::v1::Widget"]
+      extension: Panel
+schema_version: 2
+sdk_protocol_version: 3
+exports:
+  connections:
+    operations: [get]
+    resource_types: ["widgets/*"]
+requires:
+  connections:
+    - plugin: acme-gadgets
+      operations: [get, enumerate]
+      resource_types: ["gadgets/*"]
+visuals:
+  packs: [visuals/core.yaml]
+checks:
+  packs: [checks/core.yaml]
+themes:
+  families: [themes/acme.theme.json]
+roles:
+  - id: retrying
+    description: A retry runs.
+    derive: border-control
+    default:
+      dark: "#81A1C1"
+state_isolation:
+  schema_version: 1
+  capability: state-isolation
+  sdk_module: github.com/omniviewdev/plugin-sdk
+  sdk_revision: abc
+  sdk_source_sha256: def
+  binary_sha256: "012"
+telemetry:
+  registry: telemetry/registry.yaml
+  ui:
+    spans:
+      - name: widgets.open
+        attributes:
+          - {key: plugin.kind, type: enum, values: [a, b]}
+    metrics:
+      - name: widgets.count
+        instrument: histogram
+        unit: "1"
+        bounds: [1, 5]
+        attributes:
+          - {key: plugin.size, type: int, min: 0, max: 9}
+    events:
+      - name: widgets.shown
+        attributes:
+          - {key: plugin.ok, type: bool}

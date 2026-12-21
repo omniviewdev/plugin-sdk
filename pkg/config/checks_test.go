@@ -174,7 +174,7 @@ func TestChecksManifestRejectsDataOnlyConnectionConsumer(t *testing.T) {
 
 func TestChecksManifestReload(t *testing.T) {
 	const valid = `{"capabilities":["checks"],"checks":{"packs":["checks/core.yaml"]}}`
-	const unrelated = `{"capabilities":["resource","exec"],"visuals":{"packs":["visuals/core.yaml"]},"extra":1}`
+	const unrelated = `{"capabilities":["resource","exec"],"visuals":{"packs":["visuals/core.yaml"]}}`
 	for _, codec := range []struct {
 		name      string
 		marshal   func(any) ([]byte, error)

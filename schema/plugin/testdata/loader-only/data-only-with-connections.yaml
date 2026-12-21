@@ -1,0 +1,9 @@
+id: acme-windward
+capabilities: [themes]
+themes:
+  families: [themes/windward.theme.json]
+requires:
+  connections:
+    - plugin: acme-gadgets
+      operations: [get]
+      resource_types: ["gadgets/*"]

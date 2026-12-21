@@ -66,7 +66,10 @@ func TestLintRejectsInvalidManifestOnOneLine(t *testing.T) {
 		{"legacy theme", "theme: null\naccent: {}\ncapabilities: [themes]\n", `key "theme" has been renamed to "accent"`},
 		{"second document", "capabilities: [themes]\n---\n", "unexpected second YAML document"},
 		{"unknown capability", "capabilities: [themes, typoz]\n", "unknown capability"},
-		{"connection requirement", "capabilities: [themes]\nrequires:\n  connections:\n    - type: gcp\n", "cannot declare requires.connections"},
+		{
+			"connection requirement", "capabilities: [themes]\nrequires:\n  connections:\n    - plugin: gcp\n",
+			"cannot declare requires.connections",
+		},
 		{"empty connection requirements", "capabilities: [themes]\nrequires:\n  connections: []\n", "connection requirements must not be empty"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

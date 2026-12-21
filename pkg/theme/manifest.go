@@ -47,9 +47,6 @@ func (s *ThemesSpec) UnmarshalYAML(node *yaml.Node) error {
 		return nil
 	}
 	families := node.Content[1]
-	if families.Kind == yaml.AliasNode {
-		families = families.Alias
-	}
 	if families.Kind != yaml.SequenceNode {
 		return errors.New("themes.families must be a list of paths")
 	}
