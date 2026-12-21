@@ -15,6 +15,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/internal/obs"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/resource/v2/internal/pointread"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
 
@@ -155,6 +156,9 @@ func sourceOpenHandler(srv any, stream grpc.ServerStream) (handlerErr error) {
 	ctx, err := incomingSession(stream.Context(), s.owner.settings)
 	if err != nil {
 		return rpcError(err)
+	}
+	if !announcesFeature(ctx, resourcev2.FeaturePointReads) {
+		ctx = pointread.Withhold(ctx)
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()

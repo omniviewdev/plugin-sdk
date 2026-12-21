@@ -1130,6 +1130,9 @@ func validateResourceType(t *ResourceType) error {
 	if _, err := dimensions(t.QueryDimensions); err != nil {
 		return err
 	}
+	if err := validateSelectsID(t); err != nil {
+		return err
+	}
 	representations := make(map[string]bool, len(t.Representations))
 	for i := range t.Representations {
 		representation := &t.Representations[i]

@@ -184,8 +184,15 @@ type SourceStream interface {
 
 // SourceRequest is passed to Registration.Source. Limits are the session
 // limits; one Changes call must stay within Limits.MaxBatchItems.
+//
+// Point is set when Target names one record by its ID (see PointReadAddress) and
+// is that record's address. A Source that can watch one record, as a watch with a
+// field selector can, watches only it. One that cannot may list-watch the
+// collection that Target's other dimensions select: the SDK drops every other
+// record before it reaches the host.
 type SourceRequest struct {
 	Target         ReadTarget
 	Representation Representation
 	Limits         SourceLimits
+	Point          *ResourceAddress
 }

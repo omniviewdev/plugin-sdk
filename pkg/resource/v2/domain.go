@@ -175,9 +175,19 @@ type Representation struct {
 
 // Dimension declares a required identity or query coordinate. AllowEmpty permits
 // the literal empty string; it does not permit omitting the coordinate.
+//
+// SelectsID marks the query dimension whose values are the native IDs of the
+// type's records: a oneOf of one value on it names the record whose address ID is
+// that value. A source whose scope names one record this way is a point read (see
+// PointReadAddress). Only a query dimension declares it, never an identity one, at
+// most one per type, and every identity dimension of the type is then also a query
+// dimension, so that the scope carries the whole address. A plugin that declares it
+// filters the dimension in Enumerate and Source like any other, and serves Get. A
+// plugin sends it only to a host that announced FeaturePointReads.
 type Dimension struct {
 	Name       string `json:"name"`
 	AllowEmpty bool   `json:"allowEmpty"`
+	SelectsID  bool   `json:"selectsId,omitempty"`
 }
 
 // Operation names independently admitted capabilities, not required methods.

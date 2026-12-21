@@ -336,7 +336,27 @@ A link whose relation is outside the vocabulary, or whose direction does not fit
 | Empty `oneOf` | Matches nothing; return an honest empty page without broad acquisition |
 | Empty query scope | Valid only when the type has no query dimensions |
 
-Query-only dimensions cannot be inferred from identity.
+Query-only dimensions cannot be inferred from identity. The one exception is a dimension the type declares to select the ID, below.
+
+### Point reads
+
+A host that shows one record names it by its `ResourceAddress`. `ScopeForAddress(address, descriptor)` narrows only the dimensions the address carries, so every selection-only dimension stays `any` and a source opened with that scope reads, and with updates watches, the whole collection that holds the record. A type declares which query dimension holds the native ID with `Dimension.SelectsID`, and then a host can read the one record:
+
+| Piece | Rule |
+| --- | --- |
+| `Dimension.SelectsID` | On a query dimension, never an identity one, at most one per type. Every identity dimension of the type is then also a query dimension. `ValidateCatalog` refuses any other declaration. The plugin filters the dimension in `Enumerate` and `Source` like any other and serves `Get`. |
+| `ScopeForPointRead(address, descriptor)` | `ScopeForAddress` with that dimension narrowed to `oneOf [address.ID]`. A type that declares none gets `ScopeForAddress` unchanged, so the host keeps reading the collection. It does not authorize: the host admits the scope it returns. |
+| `PointReadAddress(target, descriptor)` | Whether a target names one record by ID, and its address: one value on the ID dimension and on each identity dimension, and `any` on every other query dimension. Any other scope, including two IDs or an ID with a label selection, is a collection. |
+
+A `Controller` opens a source whose scope is a point read this way:
+
+- **Snapshot.** It calls the registration's `Get` once with the address and never `Enumerate`. The snapshot holds that record, `exhausted` and `pointInTime`. When `Get` answers `NOT_FOUND`, typed or classified by the registration's `ErrorClassifier`, the snapshot ends `exhausted` with no record, which is how a source says the record is not there. Any other error fails the source.
+- **Snapshot and updates.** It calls `Source` with the narrowed target and `SourceRequest.Point`, the record's address. A `Source` that can watch one record, as a watch with a field selector can, watches only it. One that cannot may list-watch the collection that the target's other dimensions select: the controller drops every observation, upsert and removal of another record before it is checked or sent, and a batch left empty is not sent.
+- **No read by ID.** A type whose catalog or registration has no `get` refuses a point scope with `UNSUPPORTED` in both modes. It never falls back to listing.
+
+A native query is never a point read, and the finite `Enumerate` call is unchanged.
+
+Point reads travel under the announced extension feature `pointReads` (`FeaturePointReads`). `Client` announces it on every call and source open. A plugin sends `SelectsID` only on a call that announced it, so a host built on an earlier SDK never receives a field its strict admission would refuse. A plugin also reads a source opened without the announcement as a collection, whatever its scope: such a host keeps the enumeration it had, even for a scope that names one ID. A host built on this SDK that reaches a plugin built on an earlier one finds no `SelectsID` in its catalog, so `ScopeForPointRead` gives the collection scope it used before. `WireVersion` is unchanged.
 
 ## Request and result lookup
 

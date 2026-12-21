@@ -121,6 +121,9 @@ message Representation {
 message Dimension {
   string name = 1;
   bool allow_empty = 2;
+  // selects_id marks the query dimension whose values are native ids. A plugin
+  // sends it only to a host that announced the pointReads feature.
+  bool selects_id = 3;
 }
 
 // Finite write operations are independently declared as create, mutationUpdate,

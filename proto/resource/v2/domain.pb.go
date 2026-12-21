@@ -1138,9 +1138,12 @@ func (x *Representation) GetRevision() string {
 }
 
 type Dimension struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	AllowEmpty    bool                   `protobuf:"varint,2,opt,name=allow_empty,json=allowEmpty,proto3" json:"allow_empty,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Name       string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	AllowEmpty bool                   `protobuf:"varint,2,opt,name=allow_empty,json=allowEmpty,proto3" json:"allow_empty,omitempty"`
+	// selects_id marks the query dimension whose values are native ids. A plugin
+	// sends it only to a host that announced the pointReads feature.
+	SelectsId     bool `protobuf:"varint,3,opt,name=selects_id,json=selectsId,proto3" json:"selects_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1185,6 +1188,13 @@ func (x *Dimension) GetName() string {
 func (x *Dimension) GetAllowEmpty() bool {
 	if x != nil {
 		return x.AllowEmpty
+	}
+	return false
+}
+
+func (x *Dimension) GetSelectsId() bool {
+	if x != nil {
+		return x.SelectsId
 	}
 	return false
 }
@@ -4174,11 +4184,13 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"validationR\vunvalidated\"[\n" +
 	"\x0eRepresentation\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
-	"\brevision\x18\x02 \x01(\tR\brevisionJ\x04\b\x03\x10\x04R\x06schemaR\x0fschema_revision\"@\n" +
+	"\brevision\x18\x02 \x01(\tR\brevisionJ\x04\b\x03\x10\x04R\x06schemaR\x0fschema_revision\"_\n" +
 	"\tDimension\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1f\n" +
 	"\vallow_empty\x18\x02 \x01(\bR\n" +
-	"allowEmpty\"\x80\x01\n" +
+	"allowEmpty\x12\x1d\n" +
+	"\n" +
+	"selects_id\x18\x03 \x01(\bR\tselectsId\"\x80\x01\n" +
 	"\n" +
 	"Capability\x12\x1c\n" +
 	"\toperation\x18\x01 \x01(\tR\toperation\x126\n" +
