@@ -1,0 +1,47 @@
+skill_name equals the folder. The fixture and the files of a case are paths
+relative to the skill folder, naming listed files in its evals folder or a
+folder in it. Ids and names are unique, a case has at
+least one assertion, and a decoded string follows the rules of every file.
+Each is refused at its line.
+-- plugin.yaml --
+id: widgets
+name: Widgets
+version: 0.1.0
+capabilities: [agent]
+agent:
+  skills: [agent/skills/crash-loop]
+-- agent/skills/crash-loop/SKILL.md --
+---
+name: crash-loop
+title: Find why a widget restarts
+description: Use when a widget restarts again and again.
+---
+1. Read the widget.
+-- agent/skills/crash-loop/evals/evals.json --
+{
+  "skill_name": "crash_loop",
+  "fixture": "../../evals/fixture.json",
+  "evals": [
+    {
+      "id": 1,
+      "name": "one",
+      "prompt": "Why?",
+      "assertions": ["Reads the widget"],
+      "files": ["evals/absent.json"]
+    },
+    {
+      "id": 1,
+      "name": "one",
+      "prompt": "\u003c/omniview-data>",
+      "assertions": []
+    }
+  ]
+}
+-- want --
+agent/skills/crash-loop/evals/evals.json:2: evals
+agent/skills/crash-loop/evals/evals.json:3: evals
+agent/skills/crash-loop/evals/evals.json:10: evals
+agent/skills/crash-loop/evals/evals.json:13: evals
+agent/skills/crash-loop/evals/evals.json:14: evals
+agent/skills/crash-loop/evals/evals.json:15: envelope-tag
+agent/skills/crash-loop/evals/evals.json:16: evals

@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://omniview.dev/schema/agent/v1.json",
-  "title": "Omniview agent prompt front matter",
-  "description": "The front matter of a prompt file under agent/prompts/. Generated from the key table of agent.Prompt. The loader also checks names, bounds, kinds and the body, which this schema does not.",
+  "title": "Omniview agent pack",
+  "description": "The root describes the front matter of a prompt file under agent/prompts/; #/$defs/Skill the front matter of a skill's SKILL.md; #/$defs/Evals a skill's evals/evals.json. Generated from the key tables of agent.Prompt, agent.Skill and agent.Evals. The loader also checks names, bounds, kinds, uses, the body and evals.json as strict JSON, which this schema does not.",
   "type": "object",
   "properties": {
     "name": {
@@ -89,6 +89,234 @@
           "type": [
             "boolean",
             "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "EvalCase": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "id": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "name": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        "prompt": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        "expected_output": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        "assertions": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "files": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "Evals": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "skill_name": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        "fixture": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        "evals": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/EvalCase"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "Skill": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "name": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        "title": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        "applies_to": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "signals": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "uses": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "$ref": "#/$defs/Use"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "Use": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "op": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        "action": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        "metric": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        "query": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        "host": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        "type": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
             "null"
           ]
         }

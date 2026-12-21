@@ -1,0 +1,37 @@
+A use names exactly one thing. An entry with two kinds, one with none, an op,
+an action, a metric or a query with no type, and a host with a type are
+refused at the line of the entry's key.
+-- plugin.yaml --
+id: widgets
+name: Widgets
+version: 0.1.0
+capabilities: [agent]
+agent:
+  skills: [agent/skills/crash-loop]
+-- agent/skills/crash-loop/SKILL.md --
+---
+name: crash-loop
+title: Find why a widget restarts
+description: Use when a widget restarts again and again.
+uses:
+  both: {op: list, action: restart, type: "widgets:/widgets"}
+  none: {type: "widgets:/widgets"}
+  untyped: {action: restart}
+  hosted: {host: omniview/graph.find.v1, type: "widgets:/widgets"}
+  nometric: {metric: memory_bytes}
+  noquery: {query: widgets-label-selector.v1}
+  noop: {op: list}
+  widgets: {op: list, type: "widgets:/widgets"}
+---
+Find why the widget restarts.
+
+1. List the widgets with [[widgets]], [[both]], [[none]], [[untyped]] and [[hosted]].
+2. Read [[nometric]], [[noquery]] and [[noop]].
+-- want --
+agent/skills/crash-loop/SKILL.md:6: uses
+agent/skills/crash-loop/SKILL.md:7: uses
+agent/skills/crash-loop/SKILL.md:8: uses
+agent/skills/crash-loop/SKILL.md:9: uses
+agent/skills/crash-loop/SKILL.md:10: uses
+agent/skills/crash-loop/SKILL.md:11: uses
+agent/skills/crash-loop/SKILL.md:12: uses

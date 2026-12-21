@@ -2,6 +2,8 @@ package agent_test
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"io/fs"
@@ -78,6 +80,77 @@ func TestValidFixtureLoads(t *testing.T) {
 		{Name: "question", Description: "What the person wants to know.", Kind: agent.ArgumentText},
 	}, summarize.Arguments)
 	require.Equal(t, "Summarize the widget logs. Answer this question: {{question}}\n", summarize.Body)
+
+	require.Len(t, pack.Skills, 2)
+	crash := pack.Skills[0]
+	require.Equal(t, "crash-loop", crash.Name)
+	require.Equal(t, "crash_loop", agent.MCPLocalName(crash.Folder))
+	require.Equal(t, "agent/skills/crash-loop", crash.Folder)
+	require.Equal(t, "Find why a widget restarts", crash.Title)
+	require.Equal(t, "Use when a widget restarts again and again and the person asks why.", crash.Description)
+	require.Equal(t, []string{"widgets:/widgets"}, crash.AppliesTo)
+	require.Equal(t, []string{"CrashLoopBackOff", "restarts"}, crash.Signals)
+	require.Equal(t, map[string]agent.Use{
+		"widgets":    {Op: "list", Type: "widgets:/widgets"},
+		"restart":    {Action: "restart", Type: "widgets:/widgets"},
+		"memory":     {Metric: "memory_bytes", Type: "widgets:/widgets"},
+		"neighbours": {Host: "omniview/graph.find.v1"},
+		"siblings":   {Query: "widgets-label-selector.v1", Type: "widgets:/widgets"},
+	}, crash.Uses)
+	kind, name := crash.Uses["neighbours"].Kind()
+	require.Equal(t, agent.UseHost, kind)
+	require.Equal(t, "omniview/graph.find.v1", name)
+	skillFile, err := root.ReadFile("agent/skills/crash-loop/SKILL.md")
+	require.NoError(t, err)
+	require.True(t, strings.HasSuffix(string(skillFile), crash.Body))
+	require.True(t, strings.HasPrefix(crash.Body, "Find why the widget restarts before you suggest a change.\n"))
+	require.Equal(t, digest(skillFile), crash.SHA256, "the digest of the bytes that were checked")
+	explainFile, err := root.ReadFile(explain.File)
+	require.NoError(t, err)
+	require.Equal(t, digest(explainFile), explain.SHA256)
+	reference := func(name string) agent.Reference {
+		file := "agent/skills/crash-loop/references/" + name
+		content, readErr := root.ReadFile(file)
+		require.NoError(t, readErr)
+		return agent.Reference{Name: name, File: file, Size: int64(len(content)), SHA256: digest(content)}
+	}
+	require.Equal(t, []agent.Reference{reference("OOM-Notes.md"), reference("memory.md"), reference("sizes.md")},
+		crash.References)
+	fixture, err := root.ReadFile("agent/skills/crash-loop/evals/fixture.json")
+	require.NoError(t, err)
+	input, err := root.ReadFile("agent/skills/crash-loop/evals/inputs/big-one.json")
+	require.NoError(t, err)
+	require.Equal(t, &agent.Evals{
+		SkillName: "crash-loop",
+		Fixture:   "evals/fixture.json",
+		Cases: []agent.EvalCase{{
+			ID:     1,
+			Name:   "memory-grows",
+			Prompt: "The widget big-one restarts every ten minutes. Why?",
+			ExpectedOutput: "Reads the memory metric, finds it grows until each restart, and suggests a " +
+				"larger widget.",
+			Assertions: []string{
+				"Reads the memory of big-one before it suggests a change",
+				"Suggests moving items to a larger widget",
+			},
+			Files: []string{"evals/inputs/big-one.json", "evals/fixture.json"},
+		}},
+		Inputs: map[string]string{"evals/fixture.json": string(fixture), "evals/inputs/big-one.json": string(input)},
+		File:   "agent/skills/crash-loop/evals/evals.json",
+	}, crash.Evals)
+
+	size := pack.Skills[1]
+	require.Equal(t, "size_check", size.Name)
+	require.Empty(t, size.Uses)
+	require.Empty(t, size.References)
+	require.Nil(t, size.Evals)
+	require.Equal(t, "Check the widget's size against what it holds.\n\n1. Read the size of the widget.\n"+
+		"2. Count its items and compare.\n", size.Body)
+}
+
+func digest(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
 }
 
 // TestRefusalFixtures loads each testdata/refuse/*.txtar archive: its

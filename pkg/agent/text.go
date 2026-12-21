@@ -60,16 +60,18 @@ func checkText(c *findings, file, text string) bool {
 
 // checkValue applies the character, envelope and host text rules to a string
 // decoded from front matter, whose escapes can write what the file does not
-// hold. Every finding is at the line of the value's key.
-func checkValue(c *findings, file string, line int, value string) {
+// hold. Every finding is at the line of the value's key. It reports whether
+// the value broke none of the rules.
+func checkValue(c *findings, file string, line int, value string) bool {
 	at := func(int) int { return line }
 	if !utf8.ValidString(value) {
 		c.errorf(file, line, RuleUTF8, "the value is not valid UTF-8")
-		return
+		return false
 	}
-	checkCharacters(c, file, value, at, false)
-	checkEnvelopeTag(c, file, value, at)
-	checkHostText(c, file, value, line)
+	clean := checkCharacters(c, file, value, at, false)
+	tagged := checkEnvelopeTag(c, file, value, at)
+	imitates := checkHostText(c, file, value, line)
+	return clean && !tagged && !imitates
 }
 
 // checkCharacters refuses every control character but newline and tab, and
@@ -114,22 +116,29 @@ func firstInvalid(text string) int {
 // selector, every other default-ignorable code point (fillers, the combining
 // grapheme joiner) and the line and paragraph separators.
 func formatCharacter(r rune) bool {
+	// No ASCII character is in any of these sets.
+	if r < utf8.RuneSelf {
+		return false
+	}
 	return r == '\u2028' || r == '\u2029' ||
 		unicode.In(r, unicode.Cf, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point)
 }
 
 // checkEnvelopeTag refuses a "<" that starts a tag whose name starts with
 // envelopeTagPrefix, in any case, with any white space and "/" before the
-// name: the tags the host escapes when it quotes data.
-func checkEnvelopeTag(c *findings, file, text string, lineAt func(int) int) {
+// name: the tags the host escapes when it quotes data. It reports whether it
+// found one.
+func checkEnvelopeTag(c *findings, file, text string, lineAt func(int) int) bool {
+	found := false
 	for offset := 0; ; {
 		at := strings.IndexByte(text[offset:], '<')
 		if at < 0 {
-			return
+			return found
 		}
 		at += offset
 		rest := strings.TrimLeftFunc(text[at+1:], isTagPadding)
 		if len(rest) >= len(envelopeTagPrefix) && strings.EqualFold(rest[:len(envelopeTagPrefix)], envelopeTagPrefix) {
+			found = true
 			c.errorf(file, lineAt(at), RuleEnvelopeTag,
 				"a tag named like the host's %s envelope; plugin text may not open or close it", EnvelopeTag)
 		}
@@ -179,10 +188,13 @@ func phrase(sentence string) string {
 // checkHostText refuses the sentences the host writes around plugin text, in
 // any case and however white space breaks them. The header's first sentence
 // is found by its two fixed parts with at most maxDisplayNameBytes between.
-// A finding is at line, or at the line it is found on when line is 0.
-func checkHostText(c *findings, file, text string, line int) {
+// A finding is at line, or at the line it is found on when line is 0. It
+// reports whether it found one.
+func checkHostText(c *findings, file, text string, line int) bool {
 	norm := normalize(text)
+	found := false
 	report := func(offset int) {
+		found = true
 		at := line
 		if at == 0 {
 			at = norm.lines.line(offset)
@@ -216,4 +228,5 @@ func checkHostText(c *findings, file, text string, line int) {
 			offset += at + len(want)
 		}
 	}
+	return found
 }

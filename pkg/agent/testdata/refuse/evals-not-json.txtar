@@ -1,0 +1,51 @@
+evals.json holds one JSON object of the evals shape and nothing after it.
+A value of the wrong type ends the read at its line.
+-- plugin.yaml --
+id: widgets
+name: Widgets
+version: 0.1.0
+capabilities: [agent]
+agent:
+  skills: [agent/skills/crash-loop, agent/skills/size-check, agent/skills/trailing]
+-- agent/skills/crash-loop/SKILL.md --
+---
+name: crash-loop
+title: Find why a widget restarts
+description: Use when a widget restarts again and again.
+---
+1. Read the widget.
+-- agent/skills/crash-loop/evals/evals.json --
+{
+  "skill_name": "crash-loop",
+  "evals": [
+    {"id": 1, "name": "one", "prompt": "Why?", "assertions": ["Reads"],}
+  ]
+}
+-- agent/skills/size-check/SKILL.md --
+---
+name: size-check
+title: Check a widget's size
+description: Use when the person asks whether a widget is the right size.
+---
+1. Read the size.
+-- agent/skills/size-check/evals/evals.json --
+{
+  "skill_name": "size-check",
+  "evals": [
+    {"id": "1", "name": "one", "prompt": "Why?", "assertions": ["Reads"]}
+  ]
+}
+-- agent/skills/trailing/SKILL.md --
+---
+name: trailing
+title: Check a widget
+description: Use when the person asks about a widget.
+---
+1. Read the widget.
+-- agent/skills/trailing/evals/evals.json --
+{"skill_name": "trailing", "evals": [{"id": 1, "name": "one", "prompt": "Why?", "assertions": ["Reads"]}]}
+{}
+-- want --
+agent/skills/crash-loop/evals/evals.json:4: evals
+agent/skills/size-check/evals/evals.json:4: evals
+agent/skills/trailing/evals/evals.json:2: evals

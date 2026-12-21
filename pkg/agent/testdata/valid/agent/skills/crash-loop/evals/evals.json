@@ -1,0 +1,17 @@
+{
+  "skill_name": "crash-loop",
+  "fixture": "evals/fixture.json",
+  "evals": [
+    {
+      "id": 1,
+      "name": "memory-grows",
+      "prompt": "The widget big-one restarts every ten minutes. Why?",
+      "expected_output": "Reads the memory metric, finds it grows until each restart, and suggests a larger widget.",
+      "assertions": [
+        "Reads the memory of big-one before it suggests a change",
+        "Suggests moving items to a larger widget"
+      ],
+      "files": ["evals/inputs/big-one.json", "evals/fixture.json"]
+    }
+  ]
+}

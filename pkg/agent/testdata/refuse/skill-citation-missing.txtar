@@ -1,0 +1,27 @@
+A [[key]] in the body must name a use. Any other [[ form is refused at its
+line.
+-- plugin.yaml --
+id: widgets
+name: Widgets
+version: 0.1.0
+capabilities: [agent]
+agent:
+  skills: [agent/skills/crash-loop]
+-- agent/skills/crash-loop/SKILL.md --
+---
+name: crash-loop
+title: Find why a widget restarts
+description: Use when a widget restarts again and again.
+uses:
+  widgets: {op: list, type: "widgets:/widgets"}
+---
+Find why the widget restarts.
+
+1. List the widgets with [[widgets]].
+2. Read its memory with [[missing]].
+3. Read [[ widgets ]] and [[Widgets]].
+4. Then [[widgets
+-- want --
+agent/skills/crash-loop/SKILL.md:11: citation
+agent/skills/crash-loop/SKILL.md:12: citation
+agent/skills/crash-loop/SKILL.md:13: citation

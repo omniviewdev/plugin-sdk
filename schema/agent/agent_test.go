@@ -25,11 +25,16 @@ const schemaID = "https://omniview.dev/schema/agent/v1.json"
 
 func generate(t *testing.T) []byte {
 	t.Helper()
-	data, err := manifestschema.Generate(manifestschema.NewTable(reflect.TypeFor[agent.Prompt]()), manifestschema.Options{
+	skill, evals := reflect.TypeFor[agent.Skill](), reflect.TypeFor[agent.Evals]()
+	table := manifestschema.NewTable(reflect.TypeFor[agent.Prompt](), skill, evals)
+	data, err := manifestschema.Generate(table, manifestschema.Options{
 		ID:    schemaID,
-		Title: "Omniview agent prompt front matter",
-		Description: "The front matter of a prompt file under agent/prompts/. Generated from the key table of " +
-			"agent.Prompt. The loader also checks names, bounds, kinds and the body, which this schema does not.",
+		Title: "Omniview agent pack",
+		Description: "The root describes the front matter of a prompt file under agent/prompts/; #/$defs/Skill " +
+			"the front matter of a skill's SKILL.md; #/$defs/Evals a skill's evals/evals.json. Generated from " +
+			"the key tables of agent.Prompt, agent.Skill and agent.Evals. The loader also checks names, bounds, " +
+			"kinds, uses, the body and evals.json as strict JSON, which this schema does not.",
+		Defs: []reflect.Type{skill, evals},
 	})
 	require.NoError(t, err)
 	return data
@@ -47,7 +52,9 @@ func TestSchemaIsCurrent(t *testing.T) {
 	require.True(t, bytes.Equal(want, got), "schema/agent/v1.json is out of date: run go test ./schema/agent -update")
 }
 
-func compile(t *testing.T) *jsonschema.Schema {
+// compile compiles the schema at fragment: "" for the prompt, or a $defs
+// pointer.
+func compile(t *testing.T, fragment string) *jsonschema.Schema {
 	t.Helper()
 	data, err := os.ReadFile("v1.json")
 	require.NoError(t, err)
@@ -55,10 +62,15 @@ func compile(t *testing.T) *jsonschema.Schema {
 	require.NoError(t, err)
 	compiler := jsonschema.NewCompiler()
 	require.NoError(t, compiler.AddResource(schemaID, document))
-	schema, err := compiler.Compile(schemaID)
+	schema, err := compiler.Compile(schemaID + fragment)
 	require.NoError(t, err)
 	return schema
 }
+
+const (
+	skillFragment = "#/$defs/Skill"
+	evalsFragment = "#/$defs/Evals"
+)
 
 // frontMatter returns the YAML between the fences at the top of a file.
 func frontMatter(t *testing.T, text string) []byte {
@@ -82,30 +94,45 @@ func validate(t *testing.T, schema *jsonschema.Schema, data []byte) error {
 	return schema.Validate(instance)
 }
 
-// TestSchemaNeverRefusesWhatTheLoaderAccepts covers every prompt of the valid
-// fixture, which pkg/agent's tests load without a finding.
+// TestSchemaNeverRefusesWhatTheLoaderAccepts covers every prompt, skill and
+// evals.json of the valid fixture, which pkg/agent's tests load without a
+// finding.
 func TestSchemaNeverRefusesWhatTheLoaderAccepts(t *testing.T) {
-	schema := compile(t)
-	valid := filepath.Join("..", "..", "pkg", "agent", "testdata", "valid")
-	paths, err := filepath.Glob(filepath.Join(valid, "agent", "prompts", "*.prompt.md"))
-	require.NoError(t, err)
-	require.NotEmpty(t, paths)
-	for _, p := range paths {
-		data, readErr := os.ReadFile(p)
-		require.NoError(t, readErr)
-		require.NoError(t, validate(t, schema, frontMatter(t, string(data))), p)
+	valid := filepath.Join("..", "..", "pkg", "agent", "testdata", "valid", "agent")
+	for _, tc := range []struct {
+		glob, fragment string
+		document       func(t *testing.T, text string) []byte
+	}{
+		{"prompts/*.prompt.md", "", frontMatter},
+		{"skills/*/SKILL.md", skillFragment, frontMatter},
+		{"skills/*/evals/evals.json", evalsFragment, func(_ *testing.T, text string) []byte { return []byte(text) }},
+	} {
+		schema := compile(t, tc.fragment)
+		paths, err := filepath.Glob(filepath.Join(valid, filepath.FromSlash(tc.glob)))
+		require.NoError(t, err)
+		require.NotEmpty(t, paths, tc.glob)
+		for _, p := range paths {
+			data, readErr := os.ReadFile(p)
+			require.NoError(t, readErr)
+			require.NoError(t, validate(t, schema, tc.document(t, string(data))), p)
+		}
 	}
 }
 
 // TestSchemaRefusesUnknownKeys: an unknown key fails in both, so an editor
 // shows the typo.
 func TestSchemaRefusesUnknownKeys(t *testing.T) {
-	schema := compile(t)
-	for name, text := range map[string]string{
-		"top level": "name: explain\ncolour: red\n",
-		"argument":  "name: explain\narguments:\n  - name: widget\n    kind: text\n    colour: red\n",
+	for _, tc := range []struct {
+		name, fragment, text string
+	}{
+		{"prompt", "", "name: explain\ncolour: red\n"},
+		{"argument", "", "name: explain\narguments:\n  - name: widget\n    kind: text\n    colour: red\n"},
+		{"skill", skillFragment, "name: crash-loop\ncolour: red\n"},
+		{"use", skillFragment, "name: crash-loop\nuses:\n  w: {url: x}\n"},
+		{"evals", evalsFragment, `{"skill_name": "crash-loop", "model": "x"}`},
+		{"case", evalsFragment, `{"evals": [{"id": 1, "weight": 2}]}`},
 	} {
-		require.Error(t, validate(t, schema, []byte(text)), name)
+		require.Error(t, validate(t, compile(t, tc.fragment), []byte(tc.text)), tc.name)
 	}
 }
 
@@ -133,5 +160,5 @@ func TestEveryObjectRefusesUnknownProperties(t *testing.T) {
 	var document any
 	require.NoError(t, json.Unmarshal(data, &document))
 	walk(document)
-	require.Equal(t, 2, count, "the prompt and its argument")
+	require.Equal(t, 6, count, "the prompt, its argument, the skill, a use, evals.json and a case")
 }

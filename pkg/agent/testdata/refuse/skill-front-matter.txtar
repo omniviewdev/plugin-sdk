@@ -1,0 +1,25 @@
+A skill's name equals its folder, its description starts with "Use when ",
+applies_to lists resource types, signals are short one-line strings, and the
+body gives numbered steps. Each is refused at its line.
+-- plugin.yaml --
+id: widgets
+name: Widgets
+version: 0.1.0
+capabilities: [agent]
+agent:
+  skills: [agent/skills/crash-loop]
+-- agent/skills/crash-loop/SKILL.md --
+---
+name: crash_loop
+title: Find why a widget restarts
+description: Find why a widget restarts again and again.
+applies_to: ["widgets :/widgets"]
+signals: [restarts, 7]
+---
+Find why the widget restarts. There are no steps.
+-- want --
+agent/skills/crash-loop/SKILL.md:2: name
+agent/skills/crash-loop/SKILL.md:4: description
+agent/skills/crash-loop/SKILL.md:5: applies-to
+agent/skills/crash-loop/SKILL.md:6: signals
+agent/skills/crash-loop/SKILL.md:8: steps

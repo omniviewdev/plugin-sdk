@@ -35,12 +35,17 @@ type Table struct {
 	structs map[reflect.Type]*object
 }
 
-// NewTable derives the table of root and every struct type below it. A yaml
-// tag that the table cannot represent (inline, a duplicate key) is a mistake
-// in the manifest types and panics, so a test catches it at once.
-func NewTable(root reflect.Type) *Table {
+// NewTable derives the table of root and every struct type below it, and of
+// each of more: Check walks a document from root, and Generate can describe
+// the others under $defs (Options.Defs). A yaml tag that the table cannot
+// represent (inline, a duplicate key) is a mistake in the manifest types and
+// panics, so a test catches it at once.
+func NewTable(root reflect.Type, more ...reflect.Type) *Table {
 	t := &Table{root: indirect(root), structs: map[reflect.Type]*object{}}
 	t.add(t.root)
+	for _, typ := range more {
+		t.add(typ)
+	}
 	return t
 }
 

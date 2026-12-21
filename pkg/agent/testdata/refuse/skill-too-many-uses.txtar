@@ -1,0 +1,52 @@
+A skill has at most 32 uses. The list is refused at the uses key before any
+entry is read.
+-- plugin.yaml --
+id: widgets
+name: Widgets
+version: 0.1.0
+capabilities: [agent]
+agent:
+  skills: [agent/skills/crash-loop]
+-- agent/skills/crash-loop/SKILL.md --
+---
+name: crash-loop
+title: Find why a widget restarts
+description: Use when a widget restarts again and again.
+uses:
+  u01: {op: list, type: w}
+  u02: {op: list, type: w}
+  u03: {op: list, type: w}
+  u04: {op: list, type: w}
+  u05: {op: list, type: w}
+  u06: {op: list, type: w}
+  u07: {op: list, type: w}
+  u08: {op: list, type: w}
+  u09: {op: list, type: w}
+  u10: {op: list, type: w}
+  u11: {op: list, type: w}
+  u12: {op: list, type: w}
+  u13: {op: list, type: w}
+  u14: {op: list, type: w}
+  u15: {op: list, type: w}
+  u16: {op: list, type: w}
+  u17: {op: list, type: w}
+  u18: {op: list, type: w}
+  u19: {op: list, type: w}
+  u20: {op: list, type: w}
+  u21: {op: list, type: w}
+  u22: {op: list, type: w}
+  u23: {op: list, type: w}
+  u24: {op: list, type: w}
+  u25: {op: list, type: w}
+  u26: {op: list, type: w}
+  u27: {op: list, type: w}
+  u28: {op: list, type: w}
+  u29: {op: list, type: w}
+  u30: {op: list, type: w}
+  u31: {op: list, type: w}
+  u32: {op: list, type: w}
+  u33: {op: list, type: w}
+---
+1. Read the widget.
+-- want --
+agent/skills/crash-loop/SKILL.md:5: uses

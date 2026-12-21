@@ -1,0 +1,41 @@
+A skill folder holds SKILL.md, references/ and evals/, and nothing else.
+SKILL.md must be there. A reference is a .md file with no front matter; a
+folder or another file in references/ is refused.
+-- plugin.yaml --
+id: widgets
+name: Widgets
+version: 0.1.0
+capabilities: [agent]
+agent:
+  skills:
+    - agent/skills/crash-loop
+    - agent/skills/empty
+-- agent/skills/crash-loop/SKILL.md --
+---
+name: crash-loop
+title: Find why a widget restarts
+description: Use when a widget restarts again and again.
+---
+1. Read the widget.
+-- agent/skills/crash-loop/notes.md --
+Draft notes.
+-- agent/skills/crash-loop/references/memory.md --
+Memory grows.
+-- agent/skills/crash-loop/references/notes.txt --
+Not markdown.
+-- agent/skills/crash-loop/references/more/deep.md --
+A folder in references.
+-- agent/skills/crash-loop/references/front.md --
+---
+title: x
+---
+Front matter.
+-- agent/skills/empty/README.md --
+No SKILL.md here.
+-- want --
+agent/skills/crash-loop/notes.md:0: undeclared
+agent/skills/crash-loop/references/front.md:1: front-matter
+agent/skills/crash-loop/references/more:0: reference
+agent/skills/crash-loop/references/notes.txt:0: reference
+agent/skills/empty/README.md:0: undeclared
+agent/skills/empty/SKILL.md:0: missing

@@ -54,6 +54,15 @@ const (
 	RulePlaceholder      Rule = "placeholder"
 	RuleUnusedArgument   Rule = "unused-argument"
 	RuleBodySize         Rule = "body-size"
+	RuleSkillFolder      Rule = "skill-folder"
+	RuleAppliesTo        Rule = "applies-to"
+	RuleSignals          Rule = "signals"
+	RuleUses             Rule = "uses"
+	RuleCitation         Rule = "citation"
+	RuleUnusedUse        Rule = "unused-use"
+	RuleSteps            Rule = "steps"
+	RuleReference        Rule = "reference"
+	RuleEvals            Rule = "evals"
 )
 
 // Finding is one broken rule. Its message is a fixed sentence of this package
@@ -90,28 +99,55 @@ type findingKey struct {
 
 // findings collects at most one finding per file, line and rule, and at most
 // MaxFindings-1 of them; sorted adds the finding that says the list was cut.
+// When the list is full, an error takes the place of a warning, so a warning
+// never hides an error. The finding that says the list was cut is an error
+// when an error was cut, so that warnings alone never fail a pack.
 type findings struct {
-	list []Finding
-	seen map[findingKey]struct{}
-	cut  bool
+	list     []Finding
+	seen     map[findingKey]struct{}
+	cut      bool
+	cutError bool
 }
 
 func (c *findings) errorf(file string, line int, rule Rule, format string, args ...any) {
+	c.addf(SeverityError, file, line, rule, format, args...)
+}
+
+func (c *findings) warnf(file string, line int, rule Rule, format string, args ...any) {
+	c.addf(SeverityWarning, file, line, rule, format, args...)
+}
+
+func (c *findings) addf(severity Severity, file string, line int, rule Rule, format string, args ...any) {
 	key := findingKey{file: file, line: line, rule: rule}
-	if _, dup := c.seen[key]; dup || c.cut {
+	if _, dup := c.seen[key]; dup {
 		return
 	}
 	if len(c.list) == MaxFindings-1 {
 		c.cut = true
-		return
+		if severity == SeverityWarning || !c.dropWarning() {
+			c.cutError = c.cutError || severity == SeverityError
+			return
+		}
 	}
 	if c.seen == nil {
 		c.seen = map[findingKey]struct{}{}
 	}
 	c.seen[key] = struct{}{}
 	c.list = append(c.list, Finding{
-		File: shownPath(file), Line: line, Rule: rule, Severity: SeverityError, Message: fmt.Sprintf(format, args...),
+		File: shownPath(file), Line: line, Rule: rule, Severity: severity, Message: fmt.Sprintf(format, args...),
 	})
+}
+
+// dropWarning removes the last warning of the list, and reports whether there
+// was one.
+func (c *findings) dropWarning() bool {
+	for i := len(c.list) - 1; i >= 0; i-- {
+		if c.list[i].Severity == SeverityWarning {
+			c.list = slices.Delete(c.list, i, i+1)
+			return true
+		}
+	}
+	return false
 }
 
 // sorted returns the findings by file, line and rule, then the finding that
@@ -122,8 +158,12 @@ func (c *findings) sorted() []Finding {
 			strings.Compare(string(a.Rule), string(b.Rule)))
 	})
 	if c.cut {
+		severity := SeverityWarning
+		if c.cutError {
+			severity = SeverityError
+		}
 		c.list = append(c.list, Finding{
-			File: agentDir, Rule: RuleTooManyFindings, Severity: SeverityError,
+			File: agentDir, Rule: RuleTooManyFindings, Severity: severity,
 			Message: fmt.Sprintf("more than %d findings; the rest are not shown", MaxFindings-1),
 		})
 	}

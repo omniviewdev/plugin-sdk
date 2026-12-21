@@ -38,6 +38,9 @@ type Options struct {
 	Description string
 	Enums       []Enum
 	Tolerated   []Tolerated
+	// Defs are struct types of the table, other than its root, described
+	// under $defs by their names whether or not the root refers to them.
+	Defs []reflect.Type
 }
 
 // member and obj keep the keys of a JSON object in the order they are written,
@@ -106,6 +109,12 @@ func Generate(table *Table, opts Options) ([]byte, error) {
 		g.extra[typ] = append(g.extra[typ], t)
 	}
 	root := g.object(table.root, false)
+	for _, typ := range opts.Defs {
+		if table.structs[indirect(typ)] == nil {
+			return nil, fmt.Errorf("manifestschema: %s is not a struct of the table", typ)
+		}
+		g.schema(typ)
+	}
 	if g.err != nil {
 		return nil, g.err
 	}

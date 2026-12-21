@@ -27,11 +27,16 @@ const (
 	placeholderClose = "}}"
 )
 
-// promptReader decodes one prompt's front matter from its nodes, so that each
-// finding has the line of its key.
-type promptReader struct {
+// fieldReader decodes the values of one file's front matter from its nodes,
+// so that each finding has the line of its key.
+type fieldReader struct {
 	c    *findings
 	file string
+}
+
+// promptReader decodes one prompt's front matter.
+type promptReader struct {
+	fieldReader
 	// argLines holds the line of each argument's name; argsOK is false when
 	// the arguments could not be read, and the body's placeholders cannot be
 	// checked against them.
@@ -56,7 +61,7 @@ func (l *loader) loadPrompt(file string) {
 	if !ok {
 		return
 	}
-	r := promptReader{c: &l.c, file: file, argLines: map[string]int{}, argsOK: true}
+	r := promptReader{fieldReader: fieldReader{c: &l.c, file: file}, argLines: map[string]int{}, argsOK: true}
 	prompt := r.decode(root, strings.TrimSuffix(path.Base(file), config.AgentPromptSuffix))
 	if len(fm.body) > MaxPromptBodyBytes {
 		l.c.errorf(file, fm.bodyLine, RuleBodySize, "the body must be at most %d bytes", MaxPromptBodyBytes)
@@ -67,6 +72,7 @@ func (l *loader) loadPrompt(file string) {
 	}
 	prompt.File = file
 	prompt.Body = fm.body
+	prompt.SHA256 = digest(data)
 	l.pack.Prompts = append(l.pack.Prompts, prompt)
 }
 
@@ -97,7 +103,7 @@ func (r *promptReader) decode(root *yaml.Node, stem string) Prompt {
 // text returns a string value, or reports that the key needs one. The decoded
 // value is checked by the rules of every file: escapes of a quoted scalar can
 // write characters the file does not hold.
-func (r *promptReader) text(value *yaml.Node, line int, rule Rule, key string) string {
+func (r *fieldReader) text(value *yaml.Node, line int, rule Rule, key string) string {
 	s, ok := stringValue(value)
 	if !ok {
 		r.c.errorf(r.file, line, rule, "%s must be a string", key)
@@ -123,7 +129,7 @@ func (r *promptReader) checkName(name string, line int, stem string) {
 	}
 }
 
-func (r *promptReader) checkTitle(title string, line int) {
+func (r *fieldReader) checkTitle(title string, line int) {
 	switch {
 	case line == 0 || title == "":
 		r.c.errorf(r.file, lineOr(line), RuleTitle, "the front matter needs a title")
@@ -134,7 +140,7 @@ func (r *promptReader) checkTitle(title string, line int) {
 	}
 }
 
-func (r *promptReader) checkDescription(description string, line int) {
+func (r *fieldReader) checkDescription(description string, line int) {
 	switch {
 	case line == 0 || description == "":
 		r.c.errorf(r.file, lineOr(line), RuleDescription, "the front matter needs a description")
@@ -188,7 +194,7 @@ func (r *promptReader) argument(item *yaml.Node) Argument {
 		case "kind":
 			arg.Kind = ArgumentKind(r.text(value, line, RuleArgument, "an argument kind"))
 		case "types":
-			arg.Types = r.types(value, line)
+			arg.Types = r.types(value, line, RuleArgument, "types", MaxArgumentTypes)
 		case "required":
 			required, ok := boolValue(value)
 			if !ok {
@@ -221,25 +227,30 @@ func (r *promptReader) argument(item *yaml.Node) Argument {
 	return arg
 }
 
-// types checks the length of the list before it reads an entry.
-func (r *promptReader) types(value *yaml.Node, line int) []string {
+// types reads a list of resource types, each a resource type key (see Use).
+// It checks the length of the list before it reads an entry. A value that
+// breaks a text rule is reported by that rule alone.
+func (r *fieldReader) types(value *yaml.Node, line int, rule Rule, key string, limit int) []string {
 	if value.Kind != yaml.SequenceNode {
-		r.c.errorf(r.file, line, RuleArgument, "types must be a list")
+		r.c.errorf(r.file, line, rule, "%s must be a list", key)
 		return nil
 	}
-	if len(value.Content) > MaxArgumentTypes {
-		r.c.errorf(r.file, line, RuleArgument, "an argument names at most %d types", MaxArgumentTypes)
+	if len(value.Content) > limit {
+		r.c.errorf(r.file, line, rule, "%s holds at most %d types", key, limit)
 		return nil
 	}
 	types := make([]string, 0, len(value.Content))
 	for _, item := range value.Content {
+		itemLine := fileLine(item.Line)
 		typ, ok := stringValue(item)
-		if !ok || typ == "" || len(typ) > MaxTypeBytes || strings.ContainsAny(typ, " \n\t") {
-			r.c.errorf(r.file, fileLine(item.Line), RuleArgument,
-				"a type must be a string of 1 to %d bytes with no white space", MaxTypeBytes)
+		if ok && !checkValue(r.c, r.file, itemLine, typ) {
 			continue
 		}
-		checkValue(r.c, r.file, fileLine(item.Line), typ)
+		if !ok || len(typ) > MaxTypeBytes || !resourceTypeKey(typ) {
+			r.c.errorf(r.file, itemLine, rule,
+				"a type must be a resource type key, <provider>:<path>, of at most %d bytes", MaxTypeBytes)
+			continue
+		}
 		types = append(types, typ)
 	}
 	return types
