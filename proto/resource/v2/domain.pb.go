@@ -1203,10 +1203,13 @@ func (x *Dimension) GetSelectsId() bool {
 // and delete. The update operation exclusively describes advisory watches.
 // Each declaration owns its scope; no coarse mutation fallback exists.
 type Capability struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Operation     string                 `protobuf:"bytes,1,opt,name=operation,proto3" json:"operation,omitempty"`
-	Scope         *QueryScope            `protobuf:"bytes,2,opt,name=scope,proto3" json:"scope,omitempty"`
-	Guarantee     string                 `protobuf:"bytes,3,opt,name=guarantee,proto3" json:"guarantee,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Operation string                 `protobuf:"bytes,1,opt,name=operation,proto3" json:"operation,omitempty"`
+	Scope     *QueryScope            `protobuf:"bytes,2,opt,name=scope,proto3" json:"scope,omitempty"`
+	Guarantee string                 `protobuf:"bytes,3,opt,name=guarantee,proto3" json:"guarantee,omitempty"`
+	// dry_run says the provider answers a dry run of this create or update. A plugin sets it only
+	// for a host that announced mutationDryRun.
+	DryRun        bool `protobuf:"varint,4,opt,name=dry_run,json=dryRun,proto3" json:"dry_run,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1260,6 +1263,13 @@ func (x *Capability) GetGuarantee() string {
 		return x.Guarantee
 	}
 	return ""
+}
+
+func (x *Capability) GetDryRun() bool {
+	if x != nil {
+		return x.DryRun
+	}
+	return false
 }
 
 type NativeQueryDescriptor struct {
@@ -3716,8 +3726,12 @@ type MutationInput struct {
 	Operation        string                 `protobuf:"bytes,3,opt,name=operation,proto3" json:"operation,omitempty"`
 	Input            *Value                 `protobuf:"bytes,4,opt,name=input,proto3" json:"input,omitempty"`
 	ExpectedRevision *string                `protobuf:"bytes,5,opt,name=expected_revision,json=expectedRevision,proto3,oneof" json:"expected_revision,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// dry_run asks for the record the write would store, with nothing written. A host sets it only
+	// for a plugin that stated mutationDryRun and a capability that declares dry_run: a plugin on an
+	// SDK before this field ignores it and performs the write.
+	DryRun        bool `protobuf:"varint,6,opt,name=dry_run,json=dryRun,proto3" json:"dry_run,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *MutationInput) Reset() {
@@ -3783,6 +3797,13 @@ func (x *MutationInput) GetExpectedRevision() string {
 		return *x.ExpectedRevision
 	}
 	return ""
+}
+
+func (x *MutationInput) GetDryRun() bool {
+	if x != nil {
+		return x.DryRun
+	}
+	return false
 }
 
 type TypeActionTarget struct {
@@ -4610,12 +4631,13 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"\vallow_empty\x18\x02 \x01(\bR\n" +
 	"allowEmpty\x12\x1d\n" +
 	"\n" +
-	"selects_id\x18\x03 \x01(\bR\tselectsId\"\x80\x01\n" +
+	"selects_id\x18\x03 \x01(\bR\tselectsId\"\x99\x01\n" +
 	"\n" +
 	"Capability\x12\x1c\n" +
 	"\toperation\x18\x01 \x01(\tR\toperation\x126\n" +
 	"\x05scope\x18\x02 \x01(\v2 .omniview.resource.v2.QueryScopeR\x05scope\x12\x1c\n" +
-	"\tguarantee\x18\x03 \x01(\tR\tguarantee\"\x81\x01\n" +
+	"\tguarantee\x18\x03 \x01(\tR\tguarantee\x12\x17\n" +
+	"\adry_run\x18\x04 \x01(\bR\x06dryRun\"\x81\x01\n" +
 	"\x15NativeQueryDescriptor\x12\x1a\n" +
 	"\blanguage\x18\x01 \x01(\tR\blanguage\x12*\n" +
 	"\x11input_schema_json\x18\x02 \x01(\fR\x0finputSchemaJson\x12 \n" +
@@ -4807,13 +4829,14 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"\vconsistency\x18\x05 \x01(\tR\vconsistency\x12,\n" +
 	"\x0fsource_revision\x18\x06 \x01(\tH\x01R\x0esourceRevision\x88\x01\x01B\x0e\n" +
 	"\f_next_cursorB\x12\n" +
-	"\x10_source_revision\"\xa8\x02\n" +
+	"\x10_source_revision\"\xc1\x02\n" +
 	"\rMutationInput\x127\n" +
 	"\x05route\x18\x01 \x01(\v2!.omniview.resource.v2.AccessRouteR\x05route\x12E\n" +
 	"\treference\x18\x02 \x01(\v2'.omniview.resource.v2.ResourceReferenceR\treference\x12\x1c\n" +
 	"\toperation\x18\x03 \x01(\tR\toperation\x121\n" +
 	"\x05input\x18\x04 \x01(\v2\x1b.omniview.resource.v2.ValueR\x05input\x120\n" +
-	"\x11expected_revision\x18\x05 \x01(\tH\x00R\x10expectedRevision\x88\x01\x01B\x14\n" +
+	"\x11expected_revision\x18\x05 \x01(\tH\x00R\x10expectedRevision\x88\x01\x01\x12\x17\n" +
+	"\adry_run\x18\x06 \x01(\bR\x06dryRunB\x14\n" +
 	"\x12_expected_revision\"\x98\x01\n" +
 	"\x10TypeActionTarget\x12\x1a\n" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x1c\n" +

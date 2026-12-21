@@ -25,8 +25,10 @@ func (*gatedCatalogService) Catalog(
 		Types: []resourcev2.ResourceType{{
 			Type: "widgets", IdentityDimensions: []resourcev2.Dimension{}, QueryDimensions: []resourcev2.Dimension{},
 			Representations: []resourcev2.Representation{{ID: "json", Revision: "1"}},
-			Capabilities:    []resourcev2.Capability{},
-			ShortNames:      []string{"wd"}, Categories: []string{"all"}, Keywords: []string{"widget"},
+			Capabilities: []resourcev2.Capability{
+				{Operation: resourcev2.OperationMutationUpdate, Scope: resourcev2.QueryScope{}, DryRun: true},
+			},
+			ShortNames: []string{"wd"}, Categories: []string{"all"}, Keywords: []string{"widget"},
 			Presentation: &resourcev2.TypePresentation{Group: "custom"},
 		}},
 	}, nil
@@ -70,6 +72,7 @@ func TestDelegatedCatalogCarriesOnlyWhatTheConsumerAnnounced(t *testing.T) {
 		{"search metadata only", "searchMetadata", true, false},
 		{"type presentation only", "typePresentation", false, true},
 		{"both", "searchMetadata,typePresentation", true, true},
+		{"a consumer that announces mutation dry runs", "mutationDryRun", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := rawCatalogCall(t, conn, tc.announced)
@@ -78,6 +81,10 @@ func TestDelegatedCatalogCarriesOnlyWhatTheConsumerAnnounced(t *testing.T) {
 			require.Equal(t, tc.search, len(got.GetCategories()) > 0, "categories")
 			require.Equal(t, tc.search, len(got.GetKeywords()) > 0, "keywords")
 			require.Equal(t, tc.bloc, got.GetPresentation() != nil, "presentation")
+			// A delegated update has no dry run, so the capability never carries one, even for a consumer that
+			// announced it.
+			require.Len(t, got.GetCapabilities(), 1)
+			require.False(t, got.GetCapabilities()[0].GetDryRun(), "dry run")
 		})
 	}
 }

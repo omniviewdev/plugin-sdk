@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/url"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -1131,13 +1132,26 @@ func ValidateCatalogFeatures(c Catalog, features FeatureSet) error {
 			}
 		}
 	}
+	if !features.Has(FeatureMutationDryRun) && catalogDeclaresDryRun(c) {
+		return invalid("dry run capability requires the mutationDryRun trait")
+	}
 	return nil
+}
+
+// catalogDeclaresDryRun reports whether any capability of the catalog declares Capability.DryRun.
+func catalogDeclaresDryRun(c Catalog) bool {
+	return slices.ContainsFunc(c.Types, func(t ResourceType) bool {
+		return slices.ContainsFunc(t.Capabilities, func(capability Capability) bool { return capability.DryRun })
+	})
 }
 
 // ValidateProviderCatalog checks a catalog against its provider's reported features, and holds it to the rules of an
 // author (ValidateAuthoredCatalogFeatures). A plugin's controller and transport server run it on the catalog the plugin
 // declares; a host does not, and admits the catalog of an older plugin with ValidateCatalogFeatures.
 func ValidateProviderCatalog(ctx context.Context, provider Provider, catalog Catalog) error {
+	if _, dryRuns := provider.(DryRunMutator); !dryRuns && catalogDeclaresDryRun(catalog) {
+		return invalid("dry run capability requires a provider that implements DryRunMutator")
+	}
 	features, err := DetectFeatures(ctx, provider)
 	if err != nil {
 		return err
@@ -1274,10 +1288,14 @@ func ValidateNativeQueryRequest(v NativeQueryRequest) error {
 }
 
 // ValidateMutationRequest checks reference, operation token, revision presence, and input shape.
-// It does not infer supported mutation verbs from the request.
+// It does not infer supported mutation verbs from the request, except that a dry run is a
+// dry run of create or update alone: a dry run of delete is invalid.
 func ValidateMutationRequest(v MutationRequest) error {
 	if err := admission(v); err != nil {
 		return err
+	}
+	if v.DryRun && v.Operation == "delete" {
+		return invalid("delete has no dry run")
 	}
 	if err := validateRoute(v.Route); err != nil {
 		return err

@@ -179,7 +179,7 @@ func (s *server) Call(ctx context.Context, req *pb.CallRequest) (out *pb.CallRes
 			if e != nil {
 				return nil, e
 			}
-			if in.Operation != "update" || in.ExpectedRevision == nil || *in.ExpectedRevision == "" {
+			if in.Operation != "update" || in.DryRun || in.ExpectedRevision == nil || *in.ExpectedRevision == "" {
 				return nil, invalid()
 			}
 			result, e := s.service.Update(ctx, token, owner, target, in)

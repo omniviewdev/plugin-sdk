@@ -133,6 +133,9 @@ message Capability {
   string operation = 1;
   QueryScope scope = 2;
   string guarantee = 3;
+  // dry_run says the provider answers a dry run of this create or update. A plugin sets it only
+  // for a host that announced mutationDryRun.
+  bool dry_run = 4;
 }
 message NativeQueryDescriptor {
   string language = 1;
@@ -437,6 +440,10 @@ message MutationInput {
   string operation = 3;
   Value input = 4;
   optional string expected_revision = 5;
+  // dry_run asks for the record the write would store, with nothing written. A host sets it only
+  // for a plugin that stated mutationDryRun and a capability that declares dry_run: a plugin on an
+  // SDK before this field ignores it and performs the write.
+  bool dry_run = 6;
 }
 
 message TypeActionTarget {

@@ -13,9 +13,10 @@ import (
 )
 
 // gatedAnnouncements lists every combination of the announcements that gate a part of the catalog: point reads, search
-// metadata and type presentation. A feature is added here when its declarations are gated the same way.
+// metadata, type presentation and mutation dry runs. A feature is added here when its declarations are gated the same
+// way.
 func gatedAnnouncements() []string {
-	traits := []string{"pointReads", "searchMetadata", "typePresentation"}
+	traits := []string{"pointReads", "searchMetadata", "typePresentation", "mutationDryRun"}
 	out := make([]string, 0, 1<<len(traits))
 	for mask := range 1 << len(traits) {
 		var announced []string
@@ -31,13 +32,21 @@ func gatedAnnouncements() []string {
 
 // A catalog that a host was sent with some gated declarations is confirmed only to a host whose announcement gives the
 // same declarations: for each pair of announcements, the token of the first is a confirmation for the second exactly
-// when the two are equal. One rule holds for point reads, search metadata and type presentation together.
+// when the two are equal. One rule holds for point reads, search metadata, type presentation and mutation dry runs
+// together. The provider states the dry run trait and its catalog declares one, so the flag is what the announcement
+// of that feature gates.
 func TestCatalogConfirmationHoldsOnlyForTheSameAnnouncementOfEveryGatedFeature(t *testing.T) {
-	provider := snapshotFixture(1)
-	catalog := *provider.current.Load()
+	provider := &dryRunSnapshotProvider{}
+	provider.stated.Store(true)
+	catalog := *snapshotFixture(1).current.Load()
 	catalog.Types[0].QueryDimensions = []resourcev2.Dimension{{Name: "namespace"}, {Name: "name", SelectsID: true}}
 	catalog.Types[0].ShortNames = []string{"wd"}
 	catalog.Types[0].Presentation = typePresentation()
+	for i := range catalog.Types[0].Capabilities {
+		if catalog.Types[0].Capabilities[i].Operation == resourcev2.OperationMutationUpdate {
+			catalog.Types[0].Capabilities[i].DryRun = true
+		}
+	}
 	provider.current.Store(&catalog)
 	server := grpc.NewServer()
 	RegisterServer(server, provider)

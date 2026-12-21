@@ -137,8 +137,30 @@ func (c *Controller[T]) dispatchPage(
 // after the catalog fence. It never starts clients or grants resource authority.
 // Inputs/results follow Registration's ownership rules. An error can occur after
 // the native write, so it does not prove the side effect failed or permit blind
-// replay; the returned record is not accepted on error.
-func (c *Controller[T]) Mutate(ctx context.Context, request MutationRequest) (record Record, err error) {
+// replay; the returned record is not accepted on error. A request with DryRun set is
+// INVALID_REQUEST here and never reaches the registration's Mutate: a dry run is
+// MutateDryRun's alone.
+func (c *Controller[T]) Mutate(ctx context.Context, request MutationRequest) (Record, error) {
+	if request.DryRun {
+		return Record{}, NewError("INVALID_REQUEST", "A dry run goes to MutateDryRun, never to Mutate.")
+	}
+	return c.mutate(ctx, request)
+}
+
+// MutateDryRun answers a dry run of an update or create: the Record the write would
+// store, with nothing written. The request must have DryRun set, and its capability
+// must declare Capability.DryRun for the verb and scope; the registration that handles
+// the verb must have MutateDryRun. Admission, the lease, the catalog fence and the
+// result checks are Mutate's. The registration's Mutate is never called.
+func (c *Controller[T]) MutateDryRun(ctx context.Context, request MutationRequest) (Record, error) {
+	if !request.DryRun {
+		return Record{}, NewError("INVALID_REQUEST", "MutateDryRun takes a dry run: DryRun must be set.")
+	}
+	return c.mutate(ctx, request)
+}
+
+//nolint:nonamedreturns // guardContext classifies the final error.
+func (c *Controller[T]) mutate(ctx context.Context, request MutationRequest) (record Record, err error) {
 	var r *Registration[T]
 	defer c.guardContext(ctx, "mutate", &r, &err)
 	if err = ValidateMutationRequest(request); err != nil {
@@ -151,20 +173,22 @@ func (c *Controller[T]) Mutate(ctx context.Context, request MutationRequest) (re
 	defer done()
 	a := request.Reference.Address
 	var descriptor ResourceType
-	r, descriptor, err = c.resolve(
-		ctx,
-		request.Route,
-		a.Provider,
-		a.Type,
-		"",
-		nil,
-		&a,
-		mutationOperation(request.Operation),
-	)
+	r, descriptor, err = c.resolveTarget(ctx, operationTarget{
+		route:     request.Route,
+		provider:  a.Provider,
+		typ:       a.Type,
+		address:   &a,
+		operation: mutationOperation(request.Operation),
+		dryRun:    request.DryRun,
+	})
 	if err != nil {
 		return record, err
 	}
-	record, err = r.Mutate(ctx, client, request)
+	if request.DryRun {
+		record, err = r.MutateDryRun(ctx, client, request)
+	} else {
+		record, err = r.Mutate(ctx, client, request)
+	}
 	if err == nil {
 		err = c.fenceCatalog(ctx, request.Route)
 	}

@@ -395,10 +395,11 @@ func (c *client) Enumerate(ctx context.Context, owner, target string, in resourc
 	return resourcev2.FromProtoSourcePage(r.GetPage())
 }
 
-// Update requires optimistic concurrency and preserves the requested resource identity.
+// Update requires optimistic concurrency and preserves the requested resource identity. It has no
+// dry run: an owner plugin on an SDK from before the field would perform the write.
 func (c *client) Update(ctx context.Context, owner, target string, in resourcev2.MutationRequest) (resourcev2.Record, error) {
 	var z resourcev2.Record
-	if target == "" || in.Operation != "update" || in.ExpectedRevision == nil || *in.ExpectedRevision == "" {
+	if target == "" || in.Operation != "update" || in.DryRun || in.ExpectedRevision == nil || *in.ExpectedRevision == "" {
 		return z, invalid()
 	}
 	if err := c.check(in.Route); err != nil {

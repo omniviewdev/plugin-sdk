@@ -183,6 +183,9 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 	if !announcesFeature(ctx, resourcev2.FeatureTypePresentation) {
 		withoutTypePresentation(out)
 	}
+	if !announcesFeature(ctx, resourcev2.FeatureMutationDryRun) {
+		withoutMutationDryRun(out)
+	}
 	if err = responseError(out, nil); err != nil {
 		if r.GetAction() != nil && !r.GetAction().GetDryRun() {
 			err = invalidActionResponse(err)
@@ -368,7 +371,21 @@ func (s *server) dispatchNativeQuery(
 		provider.NativeQuery, encodePageResponse)
 }
 
+// dispatchMutate is the one path of a write and the one path of a dry run, and they never meet: a request with
+// dry_run set goes to the provider's MutateDryRun and never to its Mutate, whatever else the provider implements,
+// and only for a host that announced mutationDryRun and a capability that declares it.
 func (s *server) dispatchMutate(ctx context.Context, op *resourcepb.Request_Mutate) (*resourcepb.Response, error) {
+	if op.Mutate.GetDryRun() {
+		if err := checkAnnouncedMutationDryRun(ctx, op.Mutate); err != nil {
+			return nil, err
+		}
+		provider, ok := s.impl.(resourcev2.DryRunMutator)
+		if !ok {
+			return nil, unsupported("MutateDryRun unsupported")
+		}
+		return finiteServerOperation(ctx, s, op.Mutate, resourcev2.FromProtoMutationRequest,
+			provider.MutateDryRun, encodeRecordResponse)
+	}
 	provider, ok := s.impl.(resourcev2.Mutator)
 	if !ok {
 		return nil, unsupported("Mutate unsupported")
