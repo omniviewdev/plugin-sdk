@@ -1,6 +1,14 @@
 package signals
 
-import "context"
+import (
+	"context"
+	"errors"
+)
+
+// ErrSessionEnded is the one error of a session that has ended. Send and Report return it as soon as the session ends,
+// whatever context they were given, and the calls of a Session (Update, ListSources, ListFacetValues) return it once
+// the session has ended. It is the same error whichever way the session ended, and the end report says why.
+var ErrSessionEnded = errors.New("signals: the session has ended")
 
 // Streamer is the optional half of a provider that serves a signal live. A provider that has only Query is complete:
 // the host polls it, which gives its series and numeric signals live values, and reads its logs and events by rows. A
@@ -8,7 +16,7 @@ import "context"
 // opens a session for them. The server of a provider that does not implement it answers Unimplemented, which the host
 // reads as unsupported.
 type Streamer interface {
-	// Open starts a session of the logs or events signals that the request names, and returns it. The request is valid
+	// Open starts a session of the logs or events signal that the request names, and returns it. The request is valid
 	// (OpenRequest.Validate). The provider sends the session's frames and its reports to the sink for as long as the
 	// session lasts, and it never sends one after Close has returned. The context ends with the session: it is
 	// canceled when the host closes the session, when the host's stream breaks and when the plugin stops, and a
@@ -21,21 +29,48 @@ type Streamer interface {
 // releases credit when it has taken a frame, and the sink holds the sender until there is credit, so that a host that
 // stops reading stops the readers and never makes the plugin drop a line.
 //
-// A sink belongs to one session. The frames of a session are sent in the order that they are numbered in, by one
-// sender at a time: a provider that builds a frame from Next and sends it does not build another before Send returns
-// or fails.
+// A sink belongs to one session, and it has one sender. The frames and the reports of a session are sent by one
+// goroutine at a time, never at the same time: a provider that builds a frame from Next and sends it does not build
+// another before Send returns or fails, and it does not call Report while a Send runs.
+//
+// Tables. A stream frame holds the entries of the subject table and of the log source table that are new to its
+// session, and its rows name entries by number. A session holds at most MaxSessionTableEntries entries of each table
+// at one time. To go on it retires entries: a SessionRetired report lists the numbers of entries that the provider
+// will never name again, and the host forgets them. A number is never reused, so an entry that is retired and is wanted
+// again, as a source that restarts is, is a new entry of a new number. Send refuses with an *Error of the rule
+// RuleTableSize a frame whose new entries would take a table past the bound, and with RuleSourceRef or RuleSubjectRef
+// one that names an entry that is retired. A provider retires the entries of its least recently used sources before it
+// sends the frame that needs the room.
+//
+// The end. A session ends when the host closes it (EndClosed), when the plugin stops (EndPluginStopped), and when the
+// provider ends it (EndCompleted, EndConnectionLost, EndFailed). The transport sends the end report for the causes that
+// the host starts, EndClosed and EndPluginStopped, and a provider reports the others with Report. Once a session has
+// ended, Send and Report return ErrSessionEnded at once, whatever their context, and nothing more is sent.
 type Sink interface {
 	// Next returns the numbers that the next frame of the session must carry, as the Stream of a builder's spec says
 	// it: the sequence number of the frame, and the numbers that its first new subject and its first new log source
 	// get. Every number of an entry that the session already holds is behind them, and a number is never reused.
 	Next() Stream
-	// Send hands the session a stream frame, and waits until the session has credit for it, or ctx ends. The frame is
-	// one that Frame.Validate accepts with the session's tables and that follows the frames sent before it: a frame
-	// that does not is refused with an *Error of the rule RuleStream, and nothing of it is sent. A frame that is sent
-	// is never sent again, and nor are the table entries in it. Send returns the error of the context when it ends.
+	// Send hands the session a stream frame, and waits until the session has credit for it, or ctx ends, or the session
+	// ends. The frame is one that Frame.Validate accepts with the session's tables and that follows the frames sent
+	// before it: a frame that does not is refused with an *Error of the rule RuleStream, and nothing of it is sent. A
+	// frame that is sent is never sent again, and nor are the table entries in it. Send returns the error of the
+	// context when it ends, and ErrSessionEnded when the session ends, first of the two.
+	//
+	// Send takes the frame. A frame holds its columns and tables as slices that a builder keeps and does not copy, and
+	// the transport reads them after Send has returned, until the host has taken the frame. The provider never changes
+	// a slice that is reachable from the frame after the call: not one of the frame, and not one that it passed to the
+	// builder, and it makes a new frame for what comes next.
 	Send(ctx context.Context, frame Frame) error
-	// Report sends a report on the session: the state of a source, the counts of the catalog or the end of the
-	// session. A report that is not valid (SessionEvent.Validate) is refused with its *Error and nothing is sent.
+	// Report sends a report on the session: the state of a source, the counts of the catalog, the retirement of table
+	// entries or the end of the session. A report that is not valid (SessionEvent.Validate) is refused with its *Error
+	// and nothing is sent.
+	//
+	// Report runs on the one sender of Send, never at the same time as it, and a report is delivered after every frame
+	// whose Send had returned before the Report was called. It waits for room in the plugin's output, and not for credit,
+	// so that a host that sends no credit does not stop the reports: it waits until ctx ends, or the session ends. A
+	// report that the host would take only the latest of, such as a summary, is coalesced by the provider and not by the
+	// sink, which delivers every report that it is given.
 	Report(ctx context.Context, event SessionEvent) error
 }
 
@@ -43,15 +78,21 @@ type Sink interface {
 // from more than one goroutine, and each honours its context. An acknowledgement is not one of them: acks are flow
 // credit, which the transport keeps, and a provider never sees one.
 type Session interface {
-	// Update replaces the session's selection and limit, and returns what was applied. The selection is valid
-	// (Selection.Validate). A selection that selects nothing stops every stream of the session.
+	// Update replaces the session's selection, and returns what was applied. The selection is valid
+	// (Selection.Validate). A selection that selects nothing stops every stream of the session. The limit is the one of
+	// the selection, and a limit of zero keeps the limit that the session has: zero takes DefaultSourceLimit only when
+	// the session opens (Selection.AppliedLimit). Update returns ErrSessionEnded once the session has ended.
 	Update(ctx context.Context, selection Selection) (SelectionResult, error)
-	// ListSources returns a page of the session's catalog, in label order and then id.
+	// ListSources returns a page of the session's catalog, in label order and then id. It returns ErrSessionEnded once
+	// the session has ended.
 	ListSources(ctx context.Context, request SourcesRequest) (SourcePage, error)
-	// ListFacetValues returns a page of the values of one dimension of the session's catalog, in value order.
+	// ListFacetValues returns a page of the values of one dimension of the session's catalog, in value order. It
+	// returns ErrSessionEnded once the session has ended.
 	ListFacetValues(ctx context.Context, request FacetValuesRequest) (FacetValuePage, error)
-	// Close ends the session and frees what it holds. It waits for what the session runs to stop, and it is the end of
-	// the session's reports: none comes after it returns. Closing a session that has ended is not an error.
+	// Close ends the session with the cause EndClosed, and frees what it holds: the transport sends the end report.
+	// It waits for what the session runs to stop, or for ctx to end, and no frame and no report is sent after it has
+	// returned. Close returns nil for a session that has ended already, however it ended, and the second Close of a
+	// session is not an error.
 	Close(ctx context.Context) error
 }
 
@@ -63,8 +104,9 @@ type OpenRequest struct {
 	// Origin is what the session shows the signals of: the subject whose sources it streams, such as a pod, or the
 	// connection alone. A session has one origin. Its route names the connection of the request.
 	Origin QuerySubject
-	// Signals are the ids of the logs or events signals that the session serves: from one to MaxSignals, none repeated,
-	// each in the grammar of a signal id.
+	// Signals holds the id of the one logs or events signal that the session serves, in the grammar of a signal id:
+	// exactly one id. A logs frame and an events frame carry no signal id, so the host tells which signal a frame
+	// answers for by its session. The host opens one session for each signal, as a read of rows has one signal.
 	Signals []string
 	// Selection says which sources of the origin stream. The zero selection selects none, so a host that wants the
 	// default sources sends DefaultSelection.
@@ -82,9 +124,9 @@ type OpenRequest struct {
 }
 
 // Validate checks the request against its caps, and returns the first refusal as an *Error, or nil. The rule is
-// RuleRequest for a connection, a count, a repeat or a selection that breaks its caps, RuleSubjectEntry for an origin
-// that is not valid or is of another connection, RuleFieldName for the id of a signal and RuleWindow for the start or
-// the tail.
+// RuleRequest for a connection, a number of signals other than one or a selection that breaks its caps,
+// RuleSubjectEntry for an origin that is not valid or is of another connection, RuleFieldName for the id of a signal
+// and RuleWindow for the start or the tail.
 func (r OpenRequest) Validate() error {
 	if err := checkOpenRequest(&r); err != nil {
 		return err
@@ -128,8 +170,9 @@ type Selection struct {
 	Include []string
 	// Exclude are the ids of the sources that are never selected.
 	Exclude []string
-	// Limit is how many selected sources stream at once. Zero asks for DefaultSourceLimit, and a limit above the
-	// session's ceiling is clamped to it, which SelectionResult says. It is at most MaxSourceLimitCeiling.
+	// Limit is how many selected sources stream at once. Zero asks for no change: in the opening of a session it is
+	// DefaultSourceLimit, and in an Update it is the limit that the session has. A limit above the session's ceiling is
+	// clamped to it, which SelectionResult says. It is at most MaxSourceLimitCeiling. AppliedLimit is the rule.
 	Limit int
 }
 
@@ -146,6 +189,41 @@ func (s Selection) Validate() error {
 		return err
 	}
 	return nil
+}
+
+// Size returns the bytes of the texts of the selection, which MaxSelectionBytes bounds. It adds up lengths and
+// allocates nothing.
+func (s Selection) Size() int {
+	size := 0
+	for i := range s.Rules {
+		size += len(s.Rules[i].Text)
+		for j := range s.Rules[i].Where {
+			f := &s.Rules[i].Where[j]
+			size += len(f.Key)
+			for _, value := range f.Values {
+				size += len(value)
+			}
+		}
+	}
+	for _, refs := range [...][]string{s.Include, s.Exclude} {
+		for _, id := range refs {
+			size += len(id)
+		}
+	}
+	return size
+}
+
+// AppliedLimit returns how many sources the session streams at once after the selection is applied. The limit of the
+// selection is taken, and a limit of zero keeps the limit that the session has: current is that limit, which is
+// DefaultSourceLimit when the session opens and the limit that it streams with when it is updated. A limit above the
+// session's ceiling, which is at least one, is clamped to it. The sessions of the SDK and of a provider that writes its
+// own use this one rule.
+func (s Selection) AppliedLimit(current, ceiling int) int {
+	limit := s.Limit
+	if limit == 0 {
+		limit = current
+	}
+	return min(limit, ceiling)
 }
 
 // SelectionResult is what Update applied.

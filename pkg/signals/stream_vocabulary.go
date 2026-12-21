@@ -64,8 +64,22 @@ func WaitingReasons() []WaitingReason { return []WaitingReason{WaitingLimit, Wai
 // Code returns the wire code of r, and 0 when r is not a waiting reason, which the empty text is not either.
 func (r WaitingReason) Code() int { return codeOf(r, WaitingReasons()) }
 
-// WaitingReasonFromCode returns the waiting reason with the wire code, and the empty text for a code that none has.
-func WaitingReasonFromCode(code int) WaitingReason { return wordOf(code, WaitingReasons()) }
+// WaitingReasonUnknown is what WaitingReasonFromCode returns for a code that no word has, a word that a newer version
+// added. It is not one of WaitingReasons and it has no code, so that Validate refuses a source that holds it, and it is
+// told from no reason at all, which is the empty text and the code zero.
+const WaitingReasonUnknown WaitingReason = "unknown"
+
+// WaitingReasonFromCode returns the waiting reason with the wire code: the empty text for the code zero, which is no
+// reason, and WaitingReasonUnknown for a code that no word has.
+func WaitingReasonFromCode(code int) WaitingReason {
+	if code == 0 {
+		return ""
+	}
+	if reason := wordOf(code, WaitingReasons()); reason != "" {
+		return reason
+	}
+	return WaitingReasonUnknown
+}
 
 // SessionEventKind says what a SessionEvent reports.
 type SessionEventKind string
@@ -82,11 +96,13 @@ const (
 	SessionReady SessionEventKind = "ready"
 	// SessionEnded reports that the session has ended, and why.
 	SessionEnded SessionEventKind = "ended"
+	// SessionRetired reports the entries of the session's tables that the provider retires.
+	SessionRetired SessionEventKind = "retired"
 )
 
 // SessionEventKinds returns the kinds of session event in code order.
 func SessionEventKinds() []SessionEventKind {
-	return []SessionEventKind{SessionSource, SessionCaughtUp, SessionSummary, SessionReady, SessionEnded}
+	return []SessionEventKind{SessionSource, SessionCaughtUp, SessionSummary, SessionReady, SessionEnded, SessionRetired}
 }
 
 // Code returns the wire code of k, and 0 when k is not a kind of session event.

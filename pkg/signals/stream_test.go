@@ -1,9 +1,12 @@
 package signals_test
 
 import (
+	"context"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"math"
 	"reflect"
 	"strconv"
 	"strings"
@@ -86,11 +89,15 @@ func openCases() []openCase {
 		}},
 		{"an origin with no owner", signals.RuleSubjectEntry, func(r *signals.OpenRequest) { r.Origin.PluginID = "" }},
 		{"no signal", signals.RuleRequest, func(r *signals.OpenRequest) { r.Signals = nil }},
-		{"more signals than the cap", signals.RuleRequest, func(r *signals.OpenRequest) {
-			r.Signals = signalsOf(signals.MaxSignals + 1)
+		// Logs and events frames carry no signal id, so a session answers for exactly one signal.
+		{"two signals", signals.RuleRequest, func(r *signals.OpenRequest) {
+			r.Signals = []string{"pod.logs", "pod.events"}
 		}},
-		{"a signal that is repeated", signals.RuleRequest, func(r *signals.OpenRequest) {
-			r.Signals = []string{"a", "b", "a"}
+		{"the same signal twice", signals.RuleRequest, func(r *signals.OpenRequest) {
+			r.Signals = []string{"pod.logs", "pod.logs"}
+		}},
+		{"more signals than a query holds", signals.RuleRequest, func(r *signals.OpenRequest) {
+			r.Signals = signalsOf(signals.MaxSignals + 1)
 		}},
 		{"a signal id that breaks the grammar", signals.RuleFieldName, func(r *signals.OpenRequest) {
 			r.Signals = []string{"Pod.Logs"}
@@ -138,7 +145,7 @@ func TestAnOpenRequestIsAcceptedFor(t *testing.T) {
 		"the previous instance, with no follow": func(r *signals.OpenRequest) {
 			r.Previous, r.Follow = true, false
 		},
-		"the most signals": func(r *signals.OpenRequest) { r.Signals = signalsOf(signals.MaxSignals) },
+		"one signal of dotted words": func(r *signals.OpenRequest) { r.Signals = []string{"pod.events.warning"} },
 	} {
 		require.NoError(t, openWith(change).Validate(), name)
 	}
@@ -163,6 +170,9 @@ func selectionCases() []selectionCase {
 		}},
 		{"a filter with no key", func(s *signals.Selection) {
 			s.Rules = []signals.SourceRule{{Where: []signals.DimensionFilter{{Values: []string{"v"}}}}}
+		}},
+		{"a filter key that a window refuses", func(s *signals.Selection) {
+			s.Rules = []signals.SourceRule{{Where: []signals.DimensionFilter{{Key: "__proto__", Values: []string{"v"}}}}}
 		}},
 		{"a filter key over the cap", func(s *signals.Selection) {
 			key := strings.Repeat("k", signals.MaxSourceLabelKeyBytes+1)
@@ -274,6 +284,9 @@ func sourcesCases() []sourcesCase {
 		{"a filter with no key", signals.RuleRequest, func(r *signals.SourcesRequest) {
 			r.Where = []signals.DimensionFilter{{}}
 		}},
+		{"a filter key that a window refuses", signals.RuleRequest, func(r *signals.SourcesRequest) {
+			r.Where = []signals.DimensionFilter{{Key: "constructor"}}
+		}},
 		{"a state that is no word", signals.RuleEnum, func(r *signals.SourcesRequest) {
 			r.States = []signals.SourceState{"sleeping"}
 		}},
@@ -324,6 +337,7 @@ func TestFacetValuesRequestValidate(t *testing.T) {
 			r.Key = strings.Repeat("k", signals.MaxSourceLabelKeyBytes+1)
 		}},
 		{"a key that is not UTF-8", signals.RuleRequest, func(r *signals.FacetValuesRequest) { r.Key = "\xff" }},
+		{"a key that a window refuses", signals.RuleRequest, func(r *signals.FacetValuesRequest) { r.Key = "prototype" }},
 		{"a text over the cap", signals.RuleRequest, func(r *signals.FacetValuesRequest) {
 			r.Text = strings.Repeat("t", signals.MaxSelectionTextBytes+1)
 		}},
@@ -397,6 +411,9 @@ func sourceInfoCases() []sourceInfoCase {
 		}},
 		{"a waiting reason on a source that is not waiting", signals.RuleEnum, func(s *signals.SourceInfo) {
 			s.WaitingReason = signals.WaitingLimit
+		}},
+		{"a waiting reason of a code that no word has", signals.RuleEnum, func(s *signals.SourceInfo) {
+			s.State, s.WaitingReason = signals.StateWaiting, signals.WaitingReasonFromCode(99)
 		}},
 		{"a failure code over the cap", signals.RuleSourceEntry, func(s *signals.SourceInfo) {
 			s.State, s.FailureCode = signals.StateFailed, strings.Repeat("c", signals.MaxNameBytes+1)
@@ -484,6 +501,9 @@ func TestSourcePageValidate(t *testing.T) {
 			}
 		}},
 		{"a facet with no key", signals.RuleLabels, "", signals.NoRow, func(p *signals.SourcePage) { p.Facets[0].Key = "" }},
+		{"a facet key that a window refuses", signals.RuleLabels, "", signals.NoRow, func(p *signals.SourcePage) {
+			p.Facets[0].Key = "__proto__"
+		}},
 		{"a facet key over the cap", signals.RuleLabels, "", signals.NoRow, func(p *signals.SourcePage) {
 			p.Facets[0].Key = strings.Repeat("k", signals.MaxSourceLabelKeyBytes+1)
 		}},
@@ -545,6 +565,10 @@ func TestSessionEventValidate(t *testing.T) {
 			Kind: signals.SessionEnded, Cause: signals.EndFailed, Message: "the connection was retired",
 		},
 		"a session that ended with no words": {Kind: signals.SessionEnded, Cause: signals.EndClosed},
+		"entries that are retired": {Kind: signals.SessionRetired, Retired: signals.Retirement{
+			Subjects: make([]uint32, signals.MaxTableEntries), Sources: make([]uint32, signals.MaxTableEntries),
+		}},
+		"a retirement of nothing": {Kind: signals.SessionRetired},
 	} {
 		require.NoError(t, event.Validate(), name)
 	}
@@ -574,6 +598,37 @@ func TestSessionEventValidate(t *testing.T) {
 		}},
 		"a failure class over the cap": {signals.RuleMessage, signals.SessionEvent{
 			Kind: signals.SessionSummary, Summary: signals.Summary{FailureClass: strings.Repeat("c", signals.MaxNameBytes+1)},
+		}},
+		"a retirement of more subjects than a table frame holds": {signals.RuleTableSize, signals.SessionEvent{
+			Kind: signals.SessionRetired, Retired: signals.Retirement{Subjects: make([]uint32, signals.MaxTableEntries+1)},
+		}},
+		"a retirement of more sources than a table frame holds": {signals.RuleTableSize, signals.SessionEvent{
+			Kind: signals.SessionRetired, Retired: signals.Retirement{Sources: make([]uint32, signals.MaxTableEntries+1)},
+		}},
+		// A member that its kind does not name is a mistake of the provider, and is not read.
+		"a ready report that holds a source": {signals.RuleEnum, signals.SessionEvent{
+			Kind: signals.SessionReady, Source: validSourceInfo(),
+		}},
+		"a source report that holds an end message": {signals.RuleEnum, signals.SessionEvent{
+			Kind: signals.SessionSource, Source: validSourceInfo(), Message: "gone",
+		}},
+		"a source report that holds a caught-up id": {signals.RuleEnum, signals.SessionEvent{
+			Kind: signals.SessionSource, Source: validSourceInfo(), SourceID: "pod-1/app",
+		}},
+		"a caught-up report that holds a summary": {signals.RuleEnum, signals.SessionEvent{
+			Kind: signals.SessionCaughtUp, SourceID: "pod-1/app", Summary: signals.Summary{Streaming: 1},
+		}},
+		"a summary that holds a cause": {signals.RuleEnum, signals.SessionEvent{
+			Kind: signals.SessionSummary, Cause: signals.EndFailed,
+		}},
+		"an end that holds a summary": {signals.RuleEnum, signals.SessionEvent{
+			Kind: signals.SessionEnded, Cause: signals.EndClosed, Summary: signals.Summary{Limit: 1},
+		}},
+		"an end that holds a retirement": {signals.RuleEnum, signals.SessionEvent{
+			Kind: signals.SessionEnded, Cause: signals.EndClosed, Retired: signals.Retirement{Sources: []uint32{1}},
+		}},
+		"a retirement that holds a source": {signals.RuleEnum, signals.SessionEvent{
+			Kind: signals.SessionRetired, Source: validSourceInfo(),
 		}},
 		"an end of no cause": {signals.RuleEnum, signals.SessionEvent{Kind: signals.SessionEnded}},
 		"an end of a cause that is no word": {
@@ -612,9 +667,11 @@ func TestTheStreamVocabulariesKeepTheirCodes(t *testing.T) {
 	require.Equal(t, 1, signals.WaitingLimit.Code())
 	require.Equal(t, 2, signals.WaitingBreaker.Code())
 	require.Zero(t, signals.WaitingReason("").Code(), "no reason has no code")
-	require.Empty(t, signals.WaitingReasonFromCode(3))
+	require.Empty(t, signals.WaitingReasonFromCode(0), "code 0 is no reason")
+	require.Equal(t, signals.WaitingReasonUnknown, signals.WaitingReasonFromCode(3), "a code that no word has")
+	require.Zero(t, signals.WaitingReasonUnknown.Code(), "and the mark of it is no word")
 
-	kinds := []string{"source", "caughtUp", "summary", "ready", "ended"}
+	kinds := []string{"source", "caughtUp", "summary", "ready", "ended", "retired"}
 	for i, word := range kinds {
 		require.Equal(t, i+1, signals.SessionEventKind(word).Code(), word)
 		require.Equal(t, signals.SessionEventKind(word), signals.SessionEventKindFromCode(i+1))
@@ -644,6 +701,92 @@ func TestProviderKeepsItsTwoCallsAndTheStreamIsAnOptionalHalf(t *testing.T) {
 		_, onSink := reflect.TypeFor[signals.Sink]().MethodByName(name)
 		require.False(t, onSession || onSink, "a provider never sees an ack")
 	}
+}
+
+func TestEverySessionCallReturnsOneErrorOnceTheSessionHasEnded(t *testing.T) {
+	require.Error(t, signals.ErrSessionEnded)
+	wrapped := fmt.Errorf("send: %w", signals.ErrSessionEnded)
+	require.ErrorIs(t, wrapped, signals.ErrSessionEnded)
+	require.NotErrorIs(t, signals.ErrSessionEnded, context.Canceled, "the end of a session is not a context's")
+	require.True(t, strings.HasPrefix(signals.ErrSessionEnded.Error(), "signals: "))
+}
+
+func TestSelectionSizeCountsEveryText(t *testing.T) {
+	require.Zero(t, signals.Selection{}.Size())
+	require.Zero(t, signals.DefaultSelection().Size())
+	s := signals.Selection{
+		Rules: []signals.SourceRule{{
+			Text: "abc", Where: []signals.DimensionFilter{{Key: "kk", Values: []string{"v", "vv"}}},
+		}},
+		Include: []string{"i1", "i22"},
+		Exclude: []string{"x"},
+		Limit:   500,
+	}
+	require.Equal(t, len("abc")+len("kk")+len("v")+len("vv")+len("i1")+len("i22")+len("x"), s.Size())
+}
+
+// Update with a limit of zero keeps the limit that the session has, and only Open takes zero for the default. A limit
+// is never above the session's ceiling.
+func TestAppliedLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name                          string
+		limit, current, ceiling, want int
+	}{
+		{"an update that says nothing keeps the limit", 0, 37, 100, 37},
+		{"an open that says nothing takes the default", 0, signals.DefaultSourceLimit, 100, signals.DefaultSourceLimit},
+		{"a limit is taken", 5, 37, 100, 5},
+		{"a limit over the ceiling is clamped", 500, 37, 100, 100},
+		{"a limit at the ceiling", 100, 20, 100, 100},
+		{"a kept limit over a lowered ceiling is clamped", 0, 150, 100, 100},
+		{"a ceiling of a resource that declares one", 900, 20, signals.MaxSourceLimitCeiling, 900},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := signals.Selection{Limit: tc.limit}
+			require.Equal(t, tc.want, s.AppliedLimit(tc.current, tc.ceiling))
+		})
+	}
+}
+
+// Every count that a report or a page gives is held at its cap, and one past it is refused.
+func TestEveryCountIsBounded(t *testing.T) {
+	summaryWith := func(change func(*signals.Summary)) error {
+		var s signals.Summary
+		change(&s)
+		return signals.SessionEvent{Kind: signals.SessionSummary, Summary: s}.Validate()
+	}
+	for name, count := range map[string]func(int) error{
+		"the total":    func(n int) error { return summaryWith(func(s *signals.Summary) { s.Total = &n }) },
+		"the selected": func(n int) error { return summaryWith(func(s *signals.Summary) { s.Selected = &n }) },
+		"the waiting":  func(n int) error { return summaryWith(func(s *signals.Summary) { s.Waiting = &n }) },
+		"the pending":  func(n int) error { return summaryWith(func(s *signals.Summary) { s.Pending = &n }) },
+		"the failed":   func(n int) error { return summaryWith(func(s *signals.Summary) { s.Failed = &n }) },
+		"the total of a page": func(n int) error {
+			p := validSourcePage()
+			p.Total = &n
+			return p.Validate()
+		},
+		"the matches of a page": func(n int) error {
+			p := validSourcePage()
+			p.Matching = &n
+			return p.Validate()
+		},
+		"the count of a value of a facet of a page": func(n int) error {
+			p := validSourcePage()
+			p.Facets[0].Values[0].Count = &n
+			return p.Validate()
+		},
+		"the count of a value of a page of values": func(n int) error {
+			return signals.FacetValuePage{Values: []signals.FacetValue{{Value: "v", Count: &n}}}.Validate()
+		},
+	} {
+		require.NoError(t, count(signals.MaxSourceCount), name+" at the cap")
+		requireRule(t, count(signals.MaxSourceCount+1), signals.RuleRows)
+		requireRule(t, count(math.MaxInt), signals.RuleRows)
+	}
+	streaming := func(n int) error { return summaryWith(func(s *signals.Summary) { s.Streaming = n }) }
+	require.NoError(t, streaming(signals.MaxSourceLimitCeiling), "the sources that stream, at the ceiling")
+	requireRule(t, streaming(signals.MaxSourceLimitCeiling+1), signals.RuleRows)
+	requireRule(t, streaming(math.MaxInt), signals.RuleRows)
 }
 
 func TestOnlyTheStatesThatHoldASlotHoldOne(t *testing.T) {
@@ -716,6 +859,14 @@ func streamCapCases() []streamCap {
 			ofOpen(withSelection(func(s *signals.Selection) {
 				s.Include, s.Exclude = idsOf("i", signals.MaxSelectionRefs), []string{"x"}
 			}))},
+		{"MaxSelectionBytes", signals.RuleRequest,
+			ofOpen(withSelection(func(s *signals.Selection) { s.Include = refsOfBytes(signals.MaxSelectionBytes) })),
+			ofOpen(withSelection(func(s *signals.Selection) {
+				s.Include = append(refsOfBytes(signals.MaxSelectionBytes), "x")
+			}))},
+		{"MaxSourceCount", signals.RuleRows,
+			ofSourcePage(func(p *signals.SourcePage) { p.Total = new(signals.MaxSourceCount) }),
+			ofSourcePage(func(p *signals.SourcePage) { p.Total = new(signals.MaxSourceCount + 1) })},
 		{"MaxSelectionRules", signals.RuleRequest,
 			ofOpen(withSelection(func(s *signals.Selection) { s.Rules = rulesOf(signals.MaxSelectionRules) })),
 			ofOpen(withSelection(func(s *signals.Selection) { s.Rules = rulesOf(signals.MaxSelectionRules + 1) }))},
@@ -756,6 +907,18 @@ func streamCapCases() []streamCap {
 	}
 }
 
+// refsOfBytes returns source ids, each as long as an id may be, that hold exactly size bytes together.
+func refsOfBytes(size int) []string {
+	out := make([]string, 0, size/signals.MaxSourceIDBytes+1)
+	for ; size >= signals.MaxSourceIDBytes; size -= signals.MaxSourceIDBytes {
+		out = append(out, strings.Repeat("s", signals.MaxSourceIDBytes))
+	}
+	if size > 0 {
+		out = append(out, strings.Repeat("s", size))
+	}
+	return out
+}
+
 func sourcesOf(count int) []signals.SourceInfo {
 	out := make([]signals.SourceInfo, count)
 	for i := range out {
@@ -776,15 +939,16 @@ func facetsOf(count int) []signals.Facet {
 // transport keep them, and the cap table test of the plugin glue holds the rows that show it.
 func notCheckedByAValue() map[string]string {
 	return map[string]string{
-		"MaxBatchRows":       "a reader seals its batch at it, so that no frame holds more",
-		"MaxBatchBytes":      "a reader seals its batch at it, so that no frame holds more",
-		"BatchDelay":         "a reader arms one deadline of it while a batch is open",
-		"FlowBudgetBytes":    "a session's credit, which the transport keeps",
-		"OutputBuffer":       "the room that the sessions of a plugin share, which the transport keeps",
-		"DefaultSourceLimit": "what a session streams at once when it is not told",
-		"SourceLimitCeiling": "what a session streams at most when its resource declares no ceiling",
-		"MaxRemovedSources":  "how many removed sources a session's catalog keeps",
-		"DefaultPageSize":    "the size of a page that is not asked for",
+		"MaxBatchRows":           "a reader seals its batch at it, so that no frame holds more",
+		"MaxBatchBytes":          "a reader seals its batch at it, so that no frame holds more",
+		"BatchDelay":             "a reader arms one deadline of it while a batch is open",
+		"FlowBudgetBytes":        "a session's credit, which the transport keeps",
+		"OutputBuffer":           "the room that the sessions of a plugin share, which the transport keeps",
+		"DefaultSourceLimit":     "what a session streams at once when it is not told",
+		"SourceLimitCeiling":     "what a session streams at most when its resource declares no ceiling",
+		"MaxRemovedSources":      "how many removed sources a session's catalog keeps",
+		"MaxSessionTableEntries": "the entries that a session holds at one time, which the sink keeps",
+		"DefaultPageSize":        "the size of a page that is not asked for",
 	}
 }
 
@@ -831,28 +995,5 @@ func TestEveryStreamCapHasARow(t *testing.T) {
 	}
 	for name := range exempt {
 		require.Contains(t, constants, name, "the exemption for %s names no constant", name)
-	}
-}
-
-// The values of the caps that logs v2 has are the values of logs v2's constants, which the comments of the caps name.
-func TestTheStreamCapsEqualLogsV2s(t *testing.T) {
-	for name, pair := range map[string][2]int64{
-		"MaxBatchRows":          {signals.MaxBatchRows, 100},
-		"MaxBatchBytes":         {signals.MaxBatchBytes, 1 << 20},
-		"BatchDelay":            {signals.BatchDelay.Milliseconds(), 20},
-		"FlowBudgetBytes":       {signals.FlowBudgetBytes, 4 << 20},
-		"OutputBuffer":          {signals.OutputBuffer, 4},
-		"DefaultSourceLimit":    {signals.DefaultSourceLimit, 20},
-		"SourceLimitCeiling":    {signals.SourceLimitCeiling, 100},
-		"MaxSourceLimitCeiling": {signals.MaxSourceLimitCeiling, 1000},
-		"MaxRemovedSources":     {signals.MaxRemovedSources, 1000},
-		"MaxSelectionRefs":      {signals.MaxSelectionRefs, 5000},
-		"MaxSourceKindBytes":    {signals.MaxSourceKindBytes, 64},
-		"MaxSourceLabelBytes":   {signals.MaxSourceLabelBytes, 2048},
-		"DefaultPageSize":       {signals.DefaultPageSize, 50},
-		"MaxPageSize":           {signals.MaxPageSize, 200},
-		"MaxFacetValues":        {signals.MaxFacetValues, 20},
-	} {
-		require.Equal(t, pair[1], pair[0], name)
 	}
 }

@@ -35,7 +35,8 @@ const (
 	// live session that holds more sources or values than the largest page, and of a count or a limit of a report of a
 	// session that is out of its range.
 	RuleRows Rule = "rows"
-	// RuleTableSize is a table with more entries than MaxTableEntries.
+	// RuleTableSize is a table with more entries than MaxTableEntries. It is also the rule of a retirement that names
+	// more entries than that, and of a stream frame that would take a session's table past MaxSessionTableEntries.
 	RuleTableSize Rule = "tableSize"
 	// RuleSize is a frame that holds more bytes than MaxResponseBytes.
 	RuleSize Rule = "size"

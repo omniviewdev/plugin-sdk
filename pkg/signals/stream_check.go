@@ -10,7 +10,11 @@ func checkOpenRequest(r *OpenRequest) *Error {
 	if _, err := checkQuerySubject(r.Connection, &r.Origin); err != nil {
 		return refuseFrame(err.Rule, "the origin of the session: "+err.Detail)
 	}
-	if err := checkQuerySignals(r.Signals); err != nil {
+	// A logs frame and an events frame carry no signal id, so a frame answers for the one signal of its session.
+	if len(r.Signals) != 1 {
+		return refuseFrame(RuleRequest, "a session answers for exactly one signal")
+	}
+	if err := checkSignalID(r.Signals[0]); err != nil {
 		return err
 	}
 	if err := checkSelection(&r.Selection); err != nil {
@@ -50,6 +54,10 @@ func checkSelection(s *Selection) *Error {
 	if s.Limit < 0 || s.Limit > MaxSourceLimitCeiling {
 		return refuseFrame(RuleRequest, "the limit of the selection is negative or above the ceiling")
 	}
+	// Every count and every length is held by now, so adding up the texts costs what the caps allow.
+	if s.Size() > MaxSelectionBytes {
+		return refuseFrame(RuleRequest, "the selection holds more bytes than the cap allows")
+	}
 	return nil
 }
 
@@ -72,6 +80,9 @@ func checkFilters(where []DimensionFilter) *Error {
 		}
 		if err := refuseText(RuleRequest, "", "the key of a filter", f.Key, MaxSourceLabelKeyBytes); err != nil {
 			return err
+		}
+		if refusedLabelKey(f.Key) {
+			return refuseFrame(RuleRequest, "the key of a filter is one that is refused")
 		}
 		if len(f.Values) > MaxFilterValues {
 			return refuseFrame(RuleRequest, "a filter has more values than the cap allows")
@@ -174,8 +185,8 @@ func checkSourcePage(p *SourcePage) *Error {
 		return err
 	}
 	for _, count := range [...]*int{p.Total, p.Matching} {
-		if count != nil && *count < 0 {
-			return refuseFrame(RuleRows, "a count of the page is below zero")
+		if !countInRange(count, MaxSourceCount) {
+			return refuseFrame(RuleRows, "a count of the page is below zero or above the cap on sources")
 		}
 	}
 	if len(p.Facets) > MaxFacets {
@@ -196,6 +207,9 @@ func checkFacet(f *Facet) *Error {
 	if err := refuseText(RuleLabels, "", "the key of a facet", f.Key, MaxSourceLabelKeyBytes); err != nil {
 		return err
 	}
+	if refusedLabelKey(f.Key) {
+		return refuseFrame(RuleLabels, "the key of a facet is one that is refused")
+	}
 	if len(f.Values) > MaxFacetValues {
 		return refuseFrame(RuleLabels, "a facet has more values than the cap allows")
 	}
@@ -211,10 +225,15 @@ func checkFacetValue(v *FacetValue) *Error {
 	if err := refuseText(RuleLabels, "", "the value of a facet", v.Value, MaxSourceLabelValueBytes); err != nil {
 		return err
 	}
-	if v.Count != nil && *v.Count < 0 {
-		return refuseFrame(RuleRows, "the count of a value of a facet is below zero")
+	if !countInRange(v.Count, MaxSourceCount) {
+		return refuseFrame(RuleRows, "the count of a value of a facet is below zero or above the cap on sources")
 	}
 	return nil
+}
+
+// countInRange reports whether a count that may be absent is absent or from zero to limit.
+func countInRange(count *int, limit int) bool {
+	return count == nil || (*count >= 0 && *count <= limit)
 }
 
 func checkFacetValuesRequest(r *FacetValuesRequest) *Error {
@@ -223,6 +242,9 @@ func checkFacetValuesRequest(r *FacetValuesRequest) *Error {
 	}
 	if err := refuseText(RuleRequest, "", "the key of the request", r.Key, MaxSourceLabelKeyBytes); err != nil {
 		return err
+	}
+	if refusedLabelKey(r.Key) {
+		return refuseFrame(RuleRequest, "the key of the request is one that is refused")
 	}
 	if err := refuseText(RuleRequest, "", "the text of the request", r.Text, MaxSelectionTextBytes); err != nil {
 		return err
@@ -245,7 +267,48 @@ func checkFacetValuePage(p *FacetValuePage) *Error {
 	return refuseText(RuleCursor, "", "the cursor", p.Next, MaxPageCursorBytes)
 }
 
+// checkEventMembers refuses an event that holds a member that its kind does not name. A member that its kind names may
+// be zero.
+func checkEventMembers(e *SessionEvent) *Error {
+	var named [5]bool // source, caught-up id, summary, end, retirement
+	switch e.Kind {
+	case SessionSource:
+		named[0] = true
+	case SessionCaughtUp:
+		named[1] = true
+	case SessionSummary:
+		named[2] = true
+	case SessionEnded:
+		named[3] = true
+	case SessionRetired:
+		named[4] = true
+	case SessionReady:
+	default:
+		return refuseFrame(RuleEnum, "the kind of the event is not a kind of event of a session")
+	}
+	held := [...]bool{
+		!zeroSource(&e.Source), e.SourceID != "", e.Summary != (Summary{}), e.Cause != "" || e.Message != "",
+		len(e.Retired.Subjects) > 0 || len(e.Retired.Sources) > 0,
+	}
+	for i := range held {
+		if held[i] && !named[i] {
+			return refuseFrame(RuleEnum, "the event holds a member that its kind does not name")
+		}
+	}
+	return nil
+}
+
+// zeroSource reports whether a source holds nothing, which a slice that is empty and not nil does too.
+func zeroSource(s *SourceInfo) bool {
+	return s.ID == "" && s.Kind == "" && s.Label == "" && len(s.Labels) == 0 && !s.Default && s.State == "" &&
+		s.WaitingReason == "" && s.FailureCode == "" && s.FailureMessage == "" && s.EndedMessage == "" &&
+		!s.Selected && !s.Pinned
+}
+
 func checkSessionEvent(e *SessionEvent) *Error {
+	if err := checkEventMembers(e); err != nil {
+		return err
+	}
 	switch e.Kind {
 	case SessionSource:
 		return checkSourceInfo(&e.Source)
@@ -257,6 +320,11 @@ func checkSessionEvent(e *SessionEvent) *Error {
 	case SessionSummary:
 		return checkSummary(&e.Summary)
 	case SessionReady:
+		return nil
+	case SessionRetired:
+		if len(e.Retired.Subjects) > MaxTableEntries || len(e.Retired.Sources) > MaxTableEntries {
+			return refuseFrame(RuleTableSize, "the retirement names more entries than a table holds in a frame")
+		}
 		return nil
 	case SessionEnded:
 		if e.Cause.Code() == 0 {
@@ -270,12 +338,12 @@ func checkSessionEvent(e *SessionEvent) *Error {
 
 func checkSummary(s *Summary) *Error {
 	for _, count := range [...]*int{s.Total, s.Selected, s.Waiting, s.Pending, s.Failed} {
-		if count != nil && *count < 0 {
-			return refuseFrame(RuleRows, "a count of the summary is below zero")
+		if !countInRange(count, MaxSourceCount) {
+			return refuseFrame(RuleRows, "a count of the summary is below zero or above the cap on sources")
 		}
 	}
-	if s.Streaming < 0 {
-		return refuseFrame(RuleRows, "the count of the sources that stream is below zero")
+	if s.Streaming < 0 || s.Streaming > MaxSourceLimitCeiling {
+		return refuseFrame(RuleRows, "the count of the sources that stream is below zero or above the ceiling")
 	}
 	for _, limit := range [...]int{s.Limit, s.Ceiling} {
 		if limit < 0 || limit > MaxSourceLimitCeiling {

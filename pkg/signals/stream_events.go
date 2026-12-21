@@ -1,8 +1,8 @@
 package signals
 
 // SessionEvent is a report of a session to the host, which a provider sends with Sink.Report: the state of a source,
-// the counts of the catalog or the end of the session. Exactly the member that Kind names is read, and the others are
-// zero.
+// the counts of the catalog, the retirement of table entries or the end of the session. Only the member that Kind
+// names may be set, and Validate refuses an event that holds another one.
 //
 // The reports of a session are not frames. A host that is busy may hold the state of a source back and replace a
 // summary that it has not sent, which is the reader's to decide, and a report never makes a provider wait for credit.
@@ -20,6 +20,16 @@ type SessionEvent struct {
 	// MaxMessageBytes, and may be empty.
 	Cause   EndCause
 	Message string
+	// Retired is the entries of the tables that the provider retires, for SessionRetired.
+	Retired Retirement
+}
+
+// Retirement lists entries of a session's tables that the provider will never name again.
+type Retirement struct {
+	// Subjects and Sources are the numbers of entries of the subject table and of the log source table, each at most
+	// MaxTableEntries in one report.
+	Subjects []uint32
+	Sources  []uint32
 }
 
 // Validate checks the event against its caps, and returns the first refusal as an *Error, or nil. A kind or a cause

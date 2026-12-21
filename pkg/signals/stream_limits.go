@@ -48,6 +48,18 @@ const (
 	MaxFilterValues = 256
 	// MaxSelectionTextBytes bounds the text that a rule or a request searches for. It is this package's own cap.
 	MaxSelectionTextBytes = 256
+	// MaxSelectionBytes bounds the bytes of the texts of a selection, as Selection.Size counts them. The caps of its
+	// parts alone let a selection hold tens of megabytes, which the transport's budget for a message does not. It is
+	// this package's own cap.
+	MaxSelectionBytes = 1 << 20
+
+	// MaxSourceCount bounds a count of sources that a report or a page gives: the sources of a catalog, those that
+	// match, the sources of a state, and the sources that have a value of a facet. It is this package's own cap.
+	MaxSourceCount = 1 << 20
+	// MaxSessionTableEntries bounds the entries that a session holds in each of its tables, the subjects and the log
+	// sources, at one time. Past it the session retires entries (SessionRetired) before it sends a frame that has a
+	// new one, and a number is never reused. It is this package's own cap, four frames of MaxTableEntries.
+	MaxSessionTableEntries = 4 * MaxTableEntries
 
 	// MaxSourceKindBytes bounds the kind of a source. It is logs v2's MaxSourceKindBytes.
 	MaxSourceKindBytes = 64

@@ -76,15 +76,19 @@
 // # Live sessions
 //
 // A provider that serves a signal live implements Streamer, whose Open takes an OpenRequest and a Sink and returns a
-// Session. The request names one origin, the logs or events signals, the Selection of sources that stream, how far back
-// it reads and whether it follows. The sink is where the provider puts what it sends: the stream frames of the session,
-// which Send holds until the session has credit for them, so that a host that stops reading stops the readers and no
-// line is dropped in the plugin, and the reports (SessionEvent) of a source's state, of the counts of the catalog and
-// of the end. The numbers of a stream frame, its Seq and the first number of a new subject and of a new log source,
-// come from the sink (Next). The session takes the host's calls: Update of the selection, a page of the sources
-// (ListSources) and a page of the values of a facet (ListFacetValues), and Close. An acknowledgement is flow credit,
-// which the transport keeps, and a provider never sees one. The caps of a session are the constants of
-// stream_limits.go, which give each constant of logs v2 that they equal.
+// Session. The request names one origin, the one logs or events signal, the Selection of sources that stream, how far
+// back it reads and whether it follows. A session answers for one signal, because a logs frame and an events frame
+// carry no signal id. The sink is where the provider puts what it sends, from one sender: the stream frames of the
+// session, which Send holds until the session has credit for them, so that a host that stops reading stops the readers
+// and no line is dropped in the plugin, and the reports (SessionEvent) of a source's state, of the counts of the
+// catalog, of the entries of the session's tables that are retired, and of the end. The numbers of a stream frame, its
+// Seq and the first number of a new subject and of a new log source, come from the sink (Next). A session holds at
+// most MaxSessionTableEntries entries of each table, and retires entries to go on, and a number is never reused. Once
+// a session has ended every call returns ErrSessionEnded. The session takes the host's calls: Update of the selection,
+// whose limit of zero keeps the limit that the session has, a page of the sources (ListSources) and a page of the
+// values of a facet (ListFacetValues), and Close. An acknowledgement is flow credit, which the transport keeps, and a
+// provider never sees one. The caps of a session are the constants of stream_limits.go, which give each constant of
+// logs v2 that they equal.
 //
 // These are Go types, with a Validate for each that refuses by the same *Error and Rule as a frame. The wire of the
 // provider, which is gRPC, is not in this package.
