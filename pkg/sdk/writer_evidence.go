@@ -55,8 +55,12 @@ func (w *writerEvidence) HandleServerWriteFailure(ctx context.Context, class str
 		return
 	}
 	at := time.Now().UTC()
-	pcs := make([]uintptr, 32)
-	n := runtime.Callers(2, pcs)
+	const (
+		maxCallbackPCs = 32
+		skipFrames     = 2 // runtime.Callers and HandleServerWriteFailure
+	)
+	pcs := make([]uintptr, maxCallbackPCs)
+	n := runtime.Callers(skipFrames, pcs)
 	go func() {
 		defer close(w.done)
 		crash.SaveWriterEvidence(w.dir, w.state, cfg.Generation, at, ordinal, class, pcs[:n])

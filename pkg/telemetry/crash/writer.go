@@ -31,7 +31,9 @@ type writerReport struct {
 
 // SaveWriterEvidence saves a local-only transport snapshot. This is not a
 // crash session: the crash collector must never enqueue it for upload.
-func SaveWriterEvidence(dir string, state *live.State, generation uint64, at time.Time, ordinal uint64, class string, pcs []uintptr) {
+func SaveWriterEvidence(
+	dir string, state *live.State, generation uint64, at time.Time, ordinal uint64, class string, pcs []uintptr,
+) {
 	if class != "timeout" && class != "closed" && class != "io" {
 		return
 	}
@@ -50,7 +52,10 @@ func SaveWriterEvidence(dir string, state *live.State, generation uint64, at tim
 			path := filepath.Join(dir, fmt.Sprintf("writer-%d.evidence", i))
 			if i == slot {
 				_ = writeAtomic(dir, path, data)
-			} else if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() && at.Sub(info.ModTime()) > flight.DefaultMaxAge {
+				continue
+			}
+			info, statErr := os.Lstat(path)
+			if statErr == nil && info.Mode().IsRegular() && at.Sub(info.ModTime()) > flight.DefaultMaxAge {
 				_ = os.Remove(path)
 			}
 		}

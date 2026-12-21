@@ -12,7 +12,8 @@ func TestWriterEvidenceProfileExhausted(t *testing.T) {
 	// A zero-sized budget cannot hold even this goroutine. The runtime
 	// returns the required capacity, not a number of usable stack records.
 	r.profile(nil)
-	if !r.Truncated || len(r.Stacks) != 0 || len(r.Callback) == 0 || r.Callback[0] != "crash.TestWriterEvidenceProfileExhausted" {
+	if !r.Truncated || len(r.Stacks) != 0 ||
+		len(r.Callback) == 0 || r.Callback[0] != "crash.TestWriterEvidenceProfileExhausted" {
 		t.Fatalf("expected a truncated callback-only snapshot: %+v", r)
 	}
 }

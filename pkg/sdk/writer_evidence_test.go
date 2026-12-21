@@ -55,18 +55,21 @@ func testWriterEvidenceTransport(t *testing.T, opts ...grpc.ServerOption) {
 	listener := &writerFaultListener{Listener: tcp, accepted: make(chan net.Conn, 1)}
 	server := GRPCServerFactory(append(opts,
 		grpc.StatsHandler(w),
-		grpc.ChainUnaryInterceptor(func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
-			reply, err := handler(ctx, req)
+		grpc.ChainUnaryInterceptor(func(
+			ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler,
+		) (any, error) {
+			reply, handlerErr := handler(ctx, req)
 			if deadlineErr := (<-listener.accepted).SetWriteDeadline(time.Now().Add(-time.Second)); deadlineErr != nil {
 				return nil, deadlineErr
 			}
-			return reply, err
+			return reply, handlerErr
 		}),
 	))
 	healthpb.RegisterHealthServer(server, health.NewServer())
 	go func() { _ = server.Serve(listener) }()
 	defer server.Stop()
-	client, err := grpc.NewClient("passthrough:///"+tcp.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	client, err := grpc.NewClient("passthrough:///"+tcp.Addr().String(),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
 	require.NoError(t, err)
 	defer client.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -130,9 +133,9 @@ func TestWriterEvidence(t *testing.T) {
 		require.NotContains(t, string(data), forbidden)
 	}
 	var report struct {
-		Connection uint64
-		Class      string
-		Callback   []string
+		Connection uint64   `json:"connection"`
+		Class      string   `json:"class"`
+		Callback   []string `json:"callback"`
 	}
 	require.NoError(t, json.Unmarshal(data, &report))
 	require.Equal(t, uint64(2), report.Connection)
