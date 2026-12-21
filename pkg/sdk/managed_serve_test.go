@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/plugin-sdk/internal/testutil"
-	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/lifecycle"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
@@ -78,9 +77,8 @@ func TestManagedServePreservesLegacyDiscoveryAndProductionState(t *testing.T) {
 	cmd := exec.Command(os.Args[0], "-test.run=^TestManagedServeHelperProcess$")
 	marker := filepath.Join(t.TempDir(), "close-marker")
 	cmd.Env = append(os.Environ(), "OMNIVIEW_SDK_MANAGED_TEST_CHILD=1", "GOWORK=off", "OMNIVIEW_SDK_CLOSE_MARKER="+marker)
-	meta := config.PluginMeta{ID: "managed-test-plugin"}
 	client := plugin.NewClient(&plugin.ClientConfig{
-		HandshakeConfig: meta.GenerateHandshakeConfig(),
+		HandshakeConfig: HandshakeConfig("managed-test-plugin"),
 		VersionedPlugins: map[int]plugin.PluginSet{
 			CurrentProtocolVersion: {"lifecycle": &lifecycle.Plugin{}},
 		},

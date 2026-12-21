@@ -135,7 +135,7 @@ A host and a plugin each state these versions, and they change independently: a 
 | Signal frame (`omniview.signals.frame`, type version major.minor) | `1.0` | `signals.CurrentVersion` (`pkg/signals`) |
 | gRPC metadata header `omniview-protocol-version` | `2` | `rpcmeta.ProtocolVersion` (`internal/rpcmeta`) |
 | go-plugin process protocol | `1` | `sdk.CurrentProtocolVersion` (`pkg/sdk`) |
-| go-plugin handshake cookie key (its value is the plugin ID) | `OMNIVIEW` | `(*config.PluginMeta).GenerateHandshakeConfig` (`pkg/config`) |
+| go-plugin handshake cookie key (its value is the plugin ID) | `OMNIVIEW` | `sdk.HandshakeConfig` (`pkg/sdk`) |
 <!-- wire-table:end -->
 
 A successful handshake does not establish that the resource, tools or utility versions match; rebuild the host and the plugin together when one of those changes.

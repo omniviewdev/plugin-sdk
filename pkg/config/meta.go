@@ -11,7 +11,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/hashicorp/go-plugin"
 	"github.com/omniviewdev/plugin-sdk/internal/manifestschema"
 	"github.com/omniviewdev/plugin-sdk/pkg/theme"
 	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
@@ -439,20 +438,4 @@ func (m *PluginMeta) Load(reader io.Reader) error {
 	}
 	*m = next
 	return nil
-}
-
-// GenerateHandshakeConfig generates a handshake config for the plugin.
-// The magic cookie value uses only the plugin ID (not version) so that
-// version bumps don't force binary rebuilds just for the handshake.
-// Version negotiation is handled by the PluginLifecycle.GetInfo() RPC.
-func (m *PluginMeta) GenerateHandshakeConfig() plugin.HandshakeConfig {
-	if m.ID == "" {
-		panic("plugin ID must be set")
-	}
-
-	return plugin.HandshakeConfig{
-		ProtocolVersion:  1,
-		MagicCookieKey:   "OMNIVIEW",
-		MagicCookieValue: m.ID,
-	}
 }

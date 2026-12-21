@@ -355,7 +355,7 @@ func (p *Plugin) Serve() {
 	defer server.CloseTelemetry()
 	telemetry.Health().SetReady()
 	plugin.Serve(&plugin.ServeConfig{
-		HandshakeConfig: p.meta.GenerateHandshakeConfig(),
+		HandshakeConfig: HandshakeConfig(p.meta.ID),
 		VersionedPlugins: map[int]plugin.PluginSet{
 			p.effectiveProtocolVersion(): p.pluginMap,
 		},
