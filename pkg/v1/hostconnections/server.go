@@ -136,6 +136,7 @@ func (s *server) Call(ctx context.Context, req *pb.CallRequest) (out *pb.CallRes
 				return nil, e
 			}
 			r.Result = &resourcepb.Response_Catalog{Catalog: p}
+			rp.ProjectDelegatedCatalog(ctx, r)
 		case *resourcepb.Request_Get:
 			if target == "" {
 				return nil, invalid()

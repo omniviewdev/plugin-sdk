@@ -113,6 +113,8 @@ func (b *protoAdmissionBudget) scalar(fd protoreflect.FieldDescriptor, v protore
 type adapterDecoder struct {
 	err   error
 	nodes int
+	// droppedPresentations counts the type presentations that were dropped for breaking a rule.
+	droppedPresentations int
 }
 
 func (d *adapterDecoder) fail(detail string) {

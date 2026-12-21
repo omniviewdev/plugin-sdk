@@ -45,6 +45,13 @@
 // same answer, and a plugin that declares nothing gets safe defaults. A plugin
 // sends them only to a host that announced FeatureHistoryDeclarations.
 //
+// ResourceType.Presentation optionally declares how a host draws a list and a
+// detail of the type from data: column hints, the status word and its roles, the
+// conditions, the paths the server owns, a grouping word and whether an unscoped
+// list makes sense. It grants no capability. A plugin sends it only to a host that
+// announced FeatureTypePresentation; it is not FeaturePresentation, which serves
+// the column definitions of the earlier interface.
+//
 // CatalogRequest observes installed support by default. Refresh explicitly asks
 // for eligible discovery; schema acquisition is never catalog readiness work.
 // Representation contains only body-format ID and revision for finite and source

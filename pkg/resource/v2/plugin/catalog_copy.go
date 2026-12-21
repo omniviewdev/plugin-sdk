@@ -166,6 +166,9 @@ func (a *catalogArenas) fillType(t *resourcev2.ResourceType) {
 		slot.WithholdLabelValues = carve(&a.strs, h.WithholdLabelValues)
 		t.History = slot
 	}
+	// A presentation is rare and holds its paths in one array of its own, so it is
+	// copied by itself rather than counted into the arenas.
+	t.Presentation = t.Presentation.Clone()
 }
 
 // scope copies one query scope, preserving a nil scope and nonnil empty Values.

@@ -171,6 +171,7 @@ func toResourceType(v ResourceType) *resourcepb.ResourceType {
 	}
 	p.History = toHistoryPolicy(v.History)
 	p.Keys = toKeyFields(v.Keys)
+	p.Presentation = toTypePresentation(v.Presentation)
 	for i, query := range v.NativeQueries {
 		schema, _ := json.Marshal(query.InputSchema)
 		p.NativeQueries[i] = &resourcepb.NativeQueryDescriptor{
@@ -504,6 +505,7 @@ func (d *adapterDecoder) resourceType(p *resourcepb.ResourceType) ResourceType {
 	}
 	v.History = d.historyPolicy(p.History)
 	v.Keys = d.keyFields(p.GetKeys())
+	v.Presentation = d.typePresentation(p.GetPresentation())
 	for i, query := range p.NativeQueries {
 		if query == nil {
 			d.fail("missing native query descriptor")
@@ -554,6 +556,7 @@ func (d *adapterDecoder) catalog(p *resourcepb.Catalog) Catalog {
 	for i, p := range p.Types {
 		v.Types[i] = d.resourceType(p)
 	}
+	v.Dropped.Presentation = d.droppedPresentations
 	return v
 }
 
@@ -818,7 +821,21 @@ func FromProtoResourceReference(p *resourcepb.ResourceReference) (ResourceRefere
 // ToProtoCatalog encodes catalog declarations and coverage without granting capabilities.
 // It validates before encoding, returns nil on error, and owns output storage.
 func ToProtoCatalog(v Catalog) (*resourcepb.Catalog, error) {
-	return toProto(v, ValidateCatalog, toCatalog)
+	return toProto(v, validateCatalogToEncode, toCatalog)
+}
+
+// validateCatalogToEncode admits a catalog that is about to be sent: a sender holds every type's Presentation to its
+// rules, as an author does, where a host that reads one drops a block that breaks them.
+func validateCatalogToEncode(c Catalog) error {
+	if err := ValidateCatalog(c); err != nil {
+		return err
+	}
+	for i := range c.Types {
+		if err := c.Types[i].Presentation.Validate(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // FromProtoCatalog decodes catalog declarations and coverage without granting capabilities.

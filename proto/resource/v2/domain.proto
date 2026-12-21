@@ -190,6 +190,65 @@ message ResourceType {
   repeated string short_names = 18;
   repeated string categories = 19;
   repeated string keywords = 20;
+  // How a host draws the type's list and detail from data: column hints, the
+  // status word and its roles, the conditions list, the paths the server owns.
+  // Sent only on calls that announce the typePresentation feature, so a receiver
+  // that predates the field never sees it.
+  TypePresentation presentation = 21;
+}
+
+// FieldPath names one place in the body of a record by its plain keys, from the
+// root: one to sixteen segments, each one to 256 bytes. It has no wildcard,
+// filter or index.
+message FieldPath {
+  repeated string segments = 1;
+}
+
+// TypePresentation is what a plugin says about how its type reads, as data: the
+// host draws a list and a detail from it and runs none of the plugin's code.
+message TypePresentation {
+  // At most 32 columns of the list.
+  repeated ColumnHint columns = 1;
+  // Where the creation time is, and where the status word is.
+  FieldPath created_field = 2;
+  FieldPath status_field = 3;
+  // The role of each status word, a word at most once: one of healthy, running,
+  // progress, attention, error, stopped or info. At most 64 words.
+  repeated StatusRole status_roles = 4;
+  ConditionsHint conditions_field = 5;
+  // Paths the server owns and a person cannot write. At most 64.
+  repeated FieldPath read_only_paths = 6;
+  // The plugin's own grouping word, at most 64 bytes. A host reads none of it.
+  string group = 7;
+  // "" or "none": whether the host may serve an unscoped list of the type.
+  string list = 8;
+}
+
+message StatusRole {
+  string word = 1;
+  string role = 2;
+}
+
+message ColumnHint {
+  string id = 1;
+  string title = 2;
+  FieldPath path = 3;
+  // One of text, number, bool, age, time or status.
+  string cell = 4;
+  // 0 is always shown, 1 only on wide screens.
+  int32 priority = 5;
+  string description = 6;
+}
+
+// ConditionsHint says where the list of conditions is and which member of each
+// condition holds what.
+message ConditionsHint {
+  FieldPath path = 1;
+  string type = 2;
+  string status = 3;
+  string reason = 4;
+  string message = 5;
+  string time = 6;
 }
 
 // KeyField declares one key the records of a type carry: a value at a path of the

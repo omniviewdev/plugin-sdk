@@ -284,6 +284,15 @@ type ResourceType struct {
 	// Keywords are other words that find the type: at most 8 keywords (see action.ValidateKeywords). A
 	// plugin sends them only to a host that announced FeatureSearchMetadata.
 	Keywords []string `json:"keywords,omitempty"`
+	// Presentation optionally declares how a host draws this type's list and detail
+	// from data: column hints, the status word and its roles, the conditions, the
+	// paths the server owns, a grouping word and whether an unscoped list makes
+	// sense. It is descriptive data like Facts and Keys: it grants no capability
+	// and a host runs none of the plugin's code for it. A plugin sends it only to a
+	// host that announced FeatureTypePresentation. It is not FeaturePresentation or
+	// PresentationProvider, which serve the column definitions of the earlier
+	// interface.
+	Presentation *TypePresentation `json:"presentation,omitempty"`
 }
 
 // CatalogRequest observes support through one explicit access route. Refresh
@@ -378,6 +387,19 @@ type Catalog struct {
 	// catalog is for reaches: its cluster, its account. A plugin sends it only to a
 	// host that announced FeatureLinkKeys.
 	ConnectionKeys []link.ConnectionKey `json:"connectionKeys,omitempty"`
+	// Dropped counts the declarations that a host dropped while it read this catalog, because they broke a rule, by
+	// the member that held them. A decoder sets it; a plugin never does, and it is never encoded. See
+	// [DroppedDeclarations].
+	Dropped DroppedDeclarations `json:"-"`
+}
+
+// DroppedDeclarations counts, by member, what a host dropped from a catalog it read instead of refusing the catalog.
+// A host keeps the catalog and the type that held the declaration, reads the declaration as absent, and can report
+// the count. The zero value says nothing was dropped.
+type DroppedDeclarations struct {
+	// Presentation is the number of types whose ResourceType.Presentation broke a rule and was dropped. The rules
+	// are those of [TypePresentation.Validate], which an author is held to strictly (see [ValidateAuthoredCatalog]).
+	Presentation int
 }
 
 // ReadTarget binds a scoped acquisition to an explicit route and host authority.

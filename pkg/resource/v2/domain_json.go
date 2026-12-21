@@ -788,6 +788,9 @@ func (v ResourceType) MarshalJSON() ([]byte, error) {
 	if err := validateType(v); err != nil {
 		return nil, err
 	}
+	if err := v.Presentation.Validate(); err != nil {
+		return nil, err
+	}
 	type plain ResourceType
 	out := plain(v)
 	if out.IdentityDimensions == nil {

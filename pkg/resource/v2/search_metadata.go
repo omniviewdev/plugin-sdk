@@ -114,6 +114,10 @@ func copyStringList(s []string) []string {
 // description that only an author meets (sdkaction.ValidateDescription): at most 1,024 characters, and a first sentence
 // of at most 160.
 //
+// It holds each type's Presentation to every rule of [TypePresentation.Validate] too. A host that reads a block
+// that breaks one does not refuse the catalog: it drops that type's block and counts it (Catalog.Dropped), so the
+// rules are the author's to keep and the author is the one who sees the refusal.
+//
 // A plugin runs it where it declares its catalog (ValidateProviderCatalog does), so the author sees a breach at
 // build or test time. A host never does: the description is an existing member, so the catalog of a plugin built
 // before the limits is admitted as it was under SDK v0.58.0. An installed plugin cannot be fixed by a later release
@@ -137,6 +141,9 @@ func validateAuthoredDescriptions(c Catalog) error {
 	for i := range c.Types {
 		if err := sdkaction.ValidateDescription(c.Types[i].Description); err != nil {
 			return invalid(err.Error())
+		}
+		if err := c.Types[i].Presentation.Validate(); err != nil {
+			return err
 		}
 	}
 	return nil
