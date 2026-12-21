@@ -71,6 +71,28 @@ integer at most the platform's maximum `int`. Validation fails on budget
 exhaustion, duplicate JSON keys, or unsupported constraints rather than skipping
 assertions. References and coercion are not supported.
 
+## Manifest capability names
+
+The `capabilities` list of `plugin.yaml` takes only the names of [`pkg/types/capability`](../pkg/types/capability/capability.go). A name that is not on the list, or one written twice, fails `PluginMeta.Load` and names the offender. A plugin whose names are all data names ships declarations and runs nothing: `PluginMeta.IsDataOnly()`.
+
+<!-- capability-names:start (checked against capability.Names() by internal/docsgen) -->
+| Name | Kind |
+| --- | --- |
+| `resource` | backend |
+| `exec` | backend |
+| `networker` | backend |
+| `log` | backend |
+| `log.v2` | backend |
+| `metric` | backend |
+| `settings` | backend |
+| `tools` | backend |
+| `credential` | backend |
+| `ui` | UI |
+| `visuals` | data |
+| `themes` | data |
+| `checks` | data |
+<!-- capability-names:end -->
+
 ## Wire and contract versions
 
 A host and a plugin each state these versions, and they change independently: a new resource wire does not change the process protocol, and the reverse. The table is generated from the Go constants by [`internal/docsgen`](../internal/docsgen), and a test in that package fails when a constant changes and this table does not. After changing a constant, run `DOCSGEN_UPDATE=1 GOWORK=off go test ./internal/docsgen` and commit this file with the change.

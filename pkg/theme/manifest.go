@@ -13,9 +13,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Capability is the manifest capability for declarative theme families.
-const Capability = "themes"
-
 // MaxFamilies is the maximum number of family files one plugin may declare.
 const MaxFamilies = 16
 

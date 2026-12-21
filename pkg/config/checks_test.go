@@ -10,7 +10,6 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
-	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 const (
@@ -68,7 +67,7 @@ func TestChecksManifestRoundTrip(t *testing.T) {
 					require.Equal(t, meta.Checks, decoded.Checks)
 					require.Equal(t, tc.backend, decoded.HasBackendCapabilities())
 					require.Equal(t, tc.ui, decoded.HasUICapabilities())
-					require.Equal(t, !tc.backend && !tc.ui, types.HasOnlyDataCapabilities(decoded.Capabilities))
+					require.Equal(t, !tc.backend && !tc.ui, decoded.IsDataOnly())
 					if tc.theme {
 						require.Equal(t, &config.ThemesSpec{Families: []string{"themes/arctic.theme.json"}}, decoded.Themes)
 					}
@@ -175,7 +174,7 @@ func TestChecksManifestRejectsDataOnlyConnectionConsumer(t *testing.T) {
 
 func TestChecksManifestReload(t *testing.T) {
 	const valid = `{"capabilities":["checks"],"checks":{"packs":["checks/core.yaml"]}}`
-	const unrelated = `{"capabilities":["resource","future"],"visuals":{"packs":["visuals/core.yaml"]},"extra":1}`
+	const unrelated = `{"capabilities":["resource","exec"],"visuals":{"packs":["visuals/core.yaml"]},"extra":1}`
 	for _, codec := range []struct {
 		name      string
 		marshal   func(any) ([]byte, error)
@@ -234,7 +233,7 @@ state_isolation: {sdk_revision: new}
 `
 	const replacement = changes + "checks: {packs: [checks/new.yaml]}\n"
 
-	defaults := config.PluginMeta{Markdown: "readme"}
+	defaults := config.PluginMeta{Website: "https://example.test"}
 	meta, want := defaults, defaults
 	require.NoError(t, meta.Load(strings.NewReader(original)))
 	// Decode independently so the expected values cannot alias the reload target.

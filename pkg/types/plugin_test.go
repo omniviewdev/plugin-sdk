@@ -110,35 +110,6 @@ func TestLoadPluginMetadata_ClosesItsFile(t *testing.T) {
 	}
 }
 
-func TestLoadPluginMarkdown_ClosesItsFile(t *testing.T) {
-	cases := []struct {
-		name    string
-		files   map[string]string
-		want    string
-		wantErr string
-	}{
-		{name: "valid", files: map[string]string{"README.md": "# Fixture\n"}, want: "# Fixture\n"},
-		{name: "empty", files: map[string]string{"README.md": ""}},
-		{name: "missing", wantErr: "error loading plugin markdown file"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			dir := pluginDirectory(t, tc.files)
-
-			markdown, err := LoadPluginMarkdown(dir)
-			if tc.wantErr == "" {
-				require.NoError(t, err)
-				require.Equal(t, tc.want, markdown)
-			} else {
-				require.ErrorContains(t, err, tc.wantErr)
-				require.Empty(t, markdown)
-			}
-
-			requireFileClosed(t, dir, func() { _, _ = LoadPluginMarkdown(dir) })
-		})
-	}
-}
-
 // openFile stands in for an open file: it counts its Close calls, and its
 // reads and its close fail on demand.
 type openFile struct {
@@ -202,51 +173,6 @@ func TestDecodePluginMetadata_ClosesTheFileOnEveryPath(t *testing.T) {
 			}
 			require.ErrorContains(t, err, tc.wantErr)
 			require.Zero(t, meta.ID, "an error comes with no metadata")
-			if tc.wantErrIs != nil {
-				require.ErrorIs(t, err, tc.wantErrIs)
-			}
-			if tc.wantErrIsNot != nil {
-				require.NotErrorIs(t, err, tc.wantErrIsNot)
-			}
-		})
-	}
-}
-
-func TestReadPluginMarkdown_ClosesTheFileOnEveryPath(t *testing.T) {
-	cases := []struct {
-		name         string
-		file         *openFile
-		wantErr      string
-		wantErrIs    error
-		wantErrIsNot error
-	}{
-		{name: "read", file: &openFile{reader: strings.NewReader("# Fixture\n")}},
-		{
-			name:      "read but the close fails",
-			file:      &openFile{reader: strings.NewReader("# Fixture\n"), closeErr: errClose},
-			wantErr:   "error closing plugin markdown file",
-			wantErrIs: errClose,
-		},
-		{
-			name:         "unreadable, so the close failure does not replace the reason",
-			file:         &openFile{reader: failingReader{err: errRead}, closeErr: errClose},
-			wantErr:      "error reading plugin markdown file",
-			wantErrIs:    errRead,
-			wantErrIsNot: errClose,
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			markdown, err := readPluginMarkdown(tc.file)
-
-			require.Equal(t, 1, tc.file.closed, "the file must be closed exactly once")
-			if tc.wantErr == "" {
-				require.NoError(t, err)
-				require.Equal(t, "# Fixture\n", markdown)
-				return
-			}
-			require.ErrorContains(t, err, tc.wantErr)
-			require.Empty(t, markdown, "an error comes with no markdown")
 			if tc.wantErrIs != nil {
 				require.ErrorIs(t, err, tc.wantErrIs)
 			}

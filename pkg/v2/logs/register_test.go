@@ -19,6 +19,7 @@ import (
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	logsv1 "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
 	logsv2 "github.com/omniviewdev/plugin-sdk/pkg/v2/logs"
 )
@@ -113,13 +114,13 @@ func TestAPluginThatRegistersV2AloneServesOnlyV2(t *testing.T) {
 	if err := logsv2.RegisterPlugin(p, v2Opts()); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := capabilities(p), []string{string(types.CapabilityLogV2), "settings"}; !slices.Equal(got, want) {
+	if got, want := capabilities(p), []string{string(capability.LogV2), "settings"}; !slices.Equal(got, want) {
 		t.Fatalf("capabilities %v, want %v", got, want)
 	}
 	if logsv2.PluginID != "log.v2" || p.GetPluginMap()[logsv2.PluginID] == nil {
 		t.Fatalf("the capability is registered under %q", logsv2.PluginID)
 	}
-	if _, ok := p.GetPluginMap()[string(types.CapabilityLog)]; ok {
+	if _, ok := p.GetPluginMap()[string(capability.Log)]; ok {
 		t.Fatal("registering v2 registered v1 as well")
 	}
 
@@ -149,7 +150,8 @@ func TestAPluginThatRegistersV1AndV2ServesBothWithoutACollision(t *testing.T) {
 	if err := logsv2.RegisterPlugin(p, v2Opts()); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := capabilities(p), []string{string(types.CapabilityLog), string(types.CapabilityLogV2), "settings"}; !slices.Equal(got, want) {
+	want := []string{string(capability.Log), string(capability.LogV2), "settings"}
+	if got := capabilities(p); !slices.Equal(got, want) {
 		t.Fatalf("capabilities %v, want %v", got, want)
 	}
 	if v1Plugin, v2Plugin := p.GetPluginMap()["log"], p.GetPluginMap()["log.v2"]; v1Plugin == v2Plugin {
