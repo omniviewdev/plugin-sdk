@@ -11,7 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/omniviewdev/plugin-sdk/internal/identity"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	"github.com/omniviewdev/plugin-sdk/pkg/profilecontract"
 )
 
@@ -137,14 +137,14 @@ func contained(root, path string) bool {
 
 // ValidateComponent rejects path syntax for plugin IDs and capability filenames.
 func ValidateComponent(name string) error {
-	switch identity.ClassifyComponent(name) {
-	case identity.ComponentValid:
+	switch ident.ClassifyComponent(name) {
+	case ident.ComponentValid:
 		return nil
-	case identity.ComponentTrailingDot:
+	case ident.ComponentTrailingDot:
 		return errors.New("invalid trailing dot in state path component")
-	case identity.ComponentReserved:
+	case ident.ComponentReserved:
 		return fmt.Errorf("reserved state path component %q", name)
-	case identity.ComponentInvalid:
+	case ident.ComponentInvalid:
 		return fmt.Errorf("invalid state path component %q", name)
 	}
 	return errors.New("unknown state path component classification")

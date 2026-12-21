@@ -1,4 +1,5 @@
-// Package ident holds the rules for the ids that name actions and tools.
+// Package ident holds the rules for every id and name that the SDK and a host check: the ids of plugins, actions and
+// tools, the names that an MCP client sees, and the path components that name an installed plugin.
 //
 // A plugin names its own tools. A tool id is 1 to 64 bytes of lower case letters, digits and underscores:
 // [ValidToolID] is the rule, and [ToolIDPattern] states it as a pattern.
@@ -36,11 +37,23 @@
 // that differ only in where an underscore falls between the area and the verb. A host that lists several ids has to
 // check their names for duplicates.
 //
+// # Plugin ids and MCP names
+//
+// A plugin id is checked by [CheckPluginID]: at most [MaxPluginIDBytes] bytes, no underscore, not
+// [HostPlugin], and a lower case form: it starts and ends with a letter or a digit, holds only letters, digits, hyphens
+// and dots, and has no two dots in a row. The local name of a prompt or a skill is checked by [ValidContentName].
+// [MCPName] joins a plugin id and a local name as <plugin>_<local>. Because an id holds no underscore, the name tells
+// one plugin and one local name, and [ValidMCPName] accepts it: an id of at most 63 bytes, an underscore and a tool
+// id of at most 64 bytes make at most 128 bytes.
+//
+// # Path components
+//
+// [ClassifyComponent] checks the name of an installed plugin or a capability file as a path component, and
+// [MaxConnectionIDBytes] bounds a connection id.
+//
 // # Growth
 //
-// The package imports no other package of the SDK, so every package may use it. It grows with the rules for ids. The
-// agent context work (AC0) adds the rules for the ids of a plugin: PluginID, LocalName, MCPName(plugin, local) and the
-// checks that a catalog passes when it loads.
+// The package imports no other package of the SDK, so every package may use it.
 package ident
 
 import (

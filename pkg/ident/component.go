@@ -1,5 +1,4 @@
-// Package identity holds identity rules shared by SDK state and wire admission.
-package identity
+package ident
 
 import "strings"
 
