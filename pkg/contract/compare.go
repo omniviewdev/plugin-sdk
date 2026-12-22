@@ -54,8 +54,9 @@ const (
 	VerdictMixed Verdict = "mixed"
 	// VerdictPartial: nothing seen is wrong, and what was seen is not all there is. Two indexes hold the structure of
 	// a surface and not its detail, so without the digest of the whole item set on both sides they cannot say that
-	// the detail is the same. It is never compatible. A difference that was seen stays a difference: partial is only
-	// for what could not be seen.
+	// the detail is the same, nor, at a later revision, that it only grew. It is never compatible, newer or older on
+	// that ground. A difference that was seen stays a difference: partial is only for what could not be seen. A row
+	// whose digest is that of its own items (a surface with no detail) is complete and needs no file.
 	VerdictPartial Verdict = "partial"
 	// VerdictIncompatible: an item is missing where it must be, two builds disagree on what a revision holds, or the
 	// majors differ. The surface names the item or the id.
@@ -83,6 +84,9 @@ const (
 	ReasonDetailDiffers Reason = "detail-differs"
 	// ReasonNoDetail: an index has no digest, so the detail that it leaves out cannot be compared.
 	ReasonNoDetail Reason = "no-detail"
+	// ReasonDetailUnproven: the digests differ at a later revision, which says the detail is not the same and not that
+	// it only grew: from indexes alone a detail item may have been removed or replaced. The snapshot files settle it.
+	ReasonDetailUnproven Reason = "detail-unproven"
 	// ReasonMajor: the other build has another major of the surface.
 	ReasonMajor Reason = "major"
 	// ReasonSurfaceAbsent: the other build has no such surface.
@@ -626,10 +630,11 @@ const (
 	detailUnknown
 )
 
-// detailOf is what two snapshots say of their detail: seen when they are full, else what their digests say.
+// detailOf is what two snapshots say of their detail: seen when they are full, or when each row's digest is that of
+// the items the row holds (the surface has no detail items, so the row is complete), else what their digests say.
 func detailOf(this, that Snapshot, full bool) detailState {
 	switch {
-	case full:
+	case full || (complete(this) && complete(that)):
 		return detailSeen
 	case this.Digest == "" || that.Digest == "":
 		return detailUnknown
@@ -637,6 +642,11 @@ func detailOf(this, that Snapshot, full bool) detailState {
 		return detailSame
 	}
 	return detailChanged
+}
+
+// complete is whether the digest of a snapshot is that of its own items: it has every item it provides.
+func complete(snapshot Snapshot) bool {
+	return snapshot.Digest != "" && snapshot.Digest == ItemsDigest(snapshot.Items)
 }
 
 // compareSnapshots is CompareSnapshots for two snapshots that are full (hold every item) or are rows of an index. For
@@ -696,9 +706,12 @@ func ahead(
 	switch {
 	case detail == detailUnknown:
 		return verdict(VerdictPartial, ReasonNoDetail, "")
-	case len(added) == 0 && (detail == detailSeen || detail == detailSame):
+	case detail == detailChanged:
+		// The digests differ, which says that the detail is not the same and not that it only grew.
+		return verdict(VerdictPartial, ReasonDetailUnproven, "")
+	case len(added) == 0:
 		return verdict(VerdictIncompatible, ReasonRevision, "")
-	case len(added) > 0 && detail == detailSame:
+	case detail == detailSame:
 		return verdict(VerdictIncompatible, ReasonDetailDiffers, "")
 	}
 	return verdict(v, ReasonAdditions, "")

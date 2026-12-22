@@ -157,6 +157,31 @@ func TestEndingAMajorThatCoexistsIsABump(t *testing.T) {
 	}), "the heading is the one the rule writes, with its code spans")
 }
 
+// A bump goes up: a surface whose major is replaced by a lower one is not a bump, whatever the log says, and the
+// baseline comparison skips both ids, so only this rule can see it. A successor that is only a number apart in text
+// (@10 after @9) is greater.
+func TestAMajorThatGoesDownIsNotABump(t *testing.T) {
+	check := func(oldID, newID string, log string) []string {
+		baseline := map[string]contract.Snapshot{oldID: {ID: oldID, Native: "N"}}
+		table := []contract.Surface{{ID: newID, Native: "N"}}
+		var out []string
+		for _, finding := range contractgen.CheckChanges(contractgen.Changes{
+			Baseline: baseline, Table: table, Log: []byte(log),
+		}) {
+			out = append(out, finding.Rule)
+		}
+		return out
+	}
+	heading := func(oldID, newID string) string { return "### `" + oldID + "` → `" + newID + "`\n" }
+
+	require.Equal(t, []string{"major-not-greater"}, check("sdk/x@5", "sdk/x@4", heading("sdk/x@5", "sdk/x@4")),
+		"a downgrade with a heading")
+	require.Equal(t, []string{"major-not-greater"}, check("sdk/x@5", "sdk/x@4", ""), "and without one, once")
+	require.Empty(t, check("sdk/x@5", "sdk/x@6", heading("sdk/x@5", "sdk/x@6")))
+	require.Empty(t, check("sdk/x@9", "sdk/x@10", heading("sdk/x@9", "sdk/x@10")), "numbers, not text")
+	require.Equal(t, []string{"major-not-greater"}, check("sdk/x@10", "sdk/x@9", heading("sdk/x@10", "sdk/x@9")))
+}
+
 // fstestMap is a tree of files, by path.
 func fstestMap(files map[string]string) fs.FS {
 	tree := fstest.MapFS{}

@@ -79,13 +79,17 @@ func TestADigestSaysWhatTheIndexItemsDoNot(t *testing.T) {
 		"detail that differs at one revision": {
 			same, withDigest(same, otherDigest), contract.VerdictIncompatible, contract.ReasonDetailDiffers,
 		},
-		"detail added at a later revision, no new index item": {
+		"a later revision with a changed digest, that is no proof of an addition": {
 			surfaceOf(resource, 1, a), withDigest(surfaceOf(resource, 2, a), otherDigest),
-			contract.VerdictNewer, contract.ReasonAdditions,
+			contract.VerdictPartial, contract.ReasonDetailUnproven,
 		},
-		"detail added at a later revision, seen from the other side": {
+		"the same, seen from the other side": {
 			withDigest(surfaceOf(resource, 2, a), otherDigest), surfaceOf(resource, 1, a),
-			contract.VerdictOlder, contract.ReasonAdditions,
+			contract.VerdictPartial, contract.ReasonDetailUnproven,
+		},
+		"a surface with no detail items is complete in its row, and ahead means more": {
+			surfaceOf(resource, 1, a), surfaceOf(resource, 2, a, item("rpc:x.S.B:i->o", 2)),
+			contract.VerdictNewer, contract.ReasonAdditions,
 		},
 		"a later revision, the same detail": {
 			surfaceOf(resource, 1, a), withDigest(surfaceOf(resource, 2, a), surfaceOf(resource, 1, a).Digest),
@@ -101,6 +105,63 @@ func TestADigestSaysWhatTheIndexItemsDoNot(t *testing.T) {
 			require.Equal(t, c.verdict, report.Verdict())
 		})
 	}
+}
+
+// rowOf is the row of an index for a surface that holds detail: the structure, and the digest of all of it.
+func rowOf(snapshot contract.Snapshot) contract.Snapshot {
+	row := snapshot
+	row.Items = nil
+	for _, item := range snapshot.Items {
+		if !contract.IsDetail(item.Key) {
+			row.Items = append(row.Items, item)
+		}
+	}
+	return row
+}
+
+// A changed digest at a later revision proves that the detail is different, not that it only grew: a detail item that
+// was removed or replaced while the revision advanced looks the same from the index. From indexes alone that is
+// partial; with the files, which hold the detail, it is seen.
+func TestAChangedDigestIsNotProofOfAnAddition(t *testing.T) {
+	structure := item("rpc:x.S.A:i->o", 0)
+	detail := item("field:x.M.f=1:singular:string:json=f", 0)
+	replaced := item("field:x.M.f=1:singular:int32:json=f", 1)
+	more := item("field:x.M.g=2:singular:string:json=g", 1)
+	newStructure := item("rpc:x.S.B:i->o", 1)
+
+	base := surfaceOf("sdk/a@1", 0, detail, structure)
+	grew := surfaceOf("sdk/a@1", 1, detail, more, structure)
+	swapped := surfaceOf("sdk/a@1", 1, replaced, structure)
+	dropped := surfaceOf("sdk/a@1", 1, structure)
+	swappedWithNew := surfaceOf("sdk/a@1", 1, replaced, structure, newStructure)
+
+	for name, c := range map[string]struct {
+		later contract.Snapshot
+		want  contract.Verdict
+	}{
+		"detail added":                        {grew, contract.VerdictPartial},
+		"detail replaced":                     {swapped, contract.VerdictPartial},
+		"detail removed":                      {dropped, contract.VerdictPartial},
+		"detail replaced and structure added": {swappedWithNew, contract.VerdictPartial},
+	} {
+		t.Run(name, func(t *testing.T) {
+			report := contract.CompareIndexes(indexOf(rowOf(base)), indexOf(rowOf(c.later)))
+			require.Equal(t, c.want, report.Verdict())
+			require.NotEqual(t, contract.VerdictNewer, verdictOf(t, report, "sdk/a@1").Verdict)
+			back := contract.CompareIndexes(indexOf(rowOf(c.later)), indexOf(rowOf(base)))
+			require.NotEqual(t, contract.VerdictOlder, back.Verdict())
+		})
+	}
+
+	// With the files the detail is seen: added is newer, and replaced or removed is an item that left.
+	file := func(s contract.Snapshot) fstest.MapFS {
+		data, err := contract.MarshalSnapshot(s)
+		require.NoError(t, err)
+		return fstest.MapFS{contract.SnapshotFile(s.ID): {Data: data}}
+	}
+	require.Equal(t, contract.VerdictNewer, contract.CompareFolders(file(base), file(grew)).Verdict())
+	require.Equal(t, contract.VerdictIncompatible, contract.CompareFolders(file(base), file(swapped)).Verdict())
+	require.Equal(t, contract.VerdictIncompatible, contract.CompareFolders(file(base), file(dropped)).Verdict())
 }
 
 // One partial surface makes the two builds partial, unless a surface is unreadable or incompatible, which is certain.

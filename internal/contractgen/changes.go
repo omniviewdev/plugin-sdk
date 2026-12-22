@@ -192,6 +192,11 @@ func (c Changes) checkBump(old contract.Snapshot, newer []string) []Finding {
 	_, oldMajor, _ := strings.Cut(old.ID, "@")
 	slices.SortFunc(newer, func(a, b string) int { return strings.Compare(majorOf(a), majorOf(b)) })
 	next := newer[len(newer)-1]
+	if majorOf(next) <= majorOf(old.ID) {
+		// A successor goes up. Replacing @5 with @4 is a downgrade, whatever the log says, and the baseline comparison
+		// skips both ids.
+		return []Finding{{Rule: "major-not-greater", Surface: old.ID, Detail: "the successor is " + next}}
+	}
 	var findings []Finding
 	if !hasHeading(c.Log, old.ID, next) {
 		findings = append(findings,

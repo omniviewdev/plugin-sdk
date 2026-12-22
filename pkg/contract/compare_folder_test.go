@@ -1,6 +1,7 @@
 package contract_test
 
 import (
+	"errors"
 	"io/fs"
 	"strconv"
 	"testing"
@@ -111,6 +112,55 @@ func TestAFolderIsBoundedInAllItsFiles(t *testing.T) {
 	require.NoError(t, contract.CompareFolders(fits, fits).Err)
 	require.Less(t, 4*(contract.MaxIndexBytes-1), contract.MaxFolderBytes)
 	require.LessOrEqual(t, contract.MaxFolderBytes, 4<<20, "the committed snapshots are about half a MiB")
+}
+
+// leakyFS lists files that say they are small and hand over a good deal before they fail, as a file system that is
+// failing may: a read returns bytes together with an error.
+type leakyFS struct {
+	fstest.MapFS
+	read *int
+}
+
+type leakyFile struct {
+	fs.File
+	left int
+	read *int
+}
+
+func (f leakyFS) Open(name string) (fs.File, error) {
+	file, err := f.MapFS.Open(name)
+	if err != nil || name == "." {
+		return file, err
+	}
+	return &leakyFile{File: file, left: contract.MaxIndexBytes - 1, read: f.read}, nil
+}
+
+func (f *leakyFile) Read(p []byte) (int, error) {
+	if f.left <= 0 {
+		return 0, errors.New("the disk failed")
+	}
+	n := min(len(p), f.left)
+	for i := range p[:n] {
+		p[i] = ' '
+	}
+	*f.read += n
+	f.left -= n
+	return n, nil
+}
+
+// A read that fails after some bytes is charged for them: a folder of files that each fail late cannot be read past
+// the bound of the folder.
+func TestABudgetIsChargedForABrokenRead(t *testing.T) {
+	var read int
+	files := fstest.MapFS{}
+	for i := range 40 {
+		files[contract.SnapshotFile("sdk/s"+strconv.Itoa(i)+"@1")] = &fstest.MapFile{Data: []byte("{}")}
+	}
+	report := contract.CompareFolders(leakyFS{MapFS: files, read: &read}, fstest.MapFS{})
+	require.NoError(t, report.Err)
+	require.Equal(t, contract.VerdictUnreadable, report.Verdict())
+	require.LessOrEqual(t, read, contract.MaxFolderBytes+1)
+	require.Greater(t, read, contract.MaxFolderBytes/2, "the files were read, up to the bound")
 }
 
 // An entry that is not a regular file is not opened: a link can lead out of the folder and a pipe can block the read.

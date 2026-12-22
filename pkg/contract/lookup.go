@@ -50,8 +50,8 @@ func readSnapshot(folder fs.FS, id string, limit int) (Snapshot, int, error) {
 		return Snapshot{}, 0, fmt.Errorf("contract: %s is not a regular file", name)
 	}
 	data, err := io.ReadAll(io.LimitReader(file, int64(limit)+1))
-	if err != nil {
-		return Snapshot{}, 0, err
+	if err != nil { // A failed read may have handed over bytes, which are charged all the same.
+		return Snapshot{}, len(data), err
 	}
 	if len(data) > limit {
 		return Snapshot{}, len(data), ErrIndexTooLarge
