@@ -24,12 +24,53 @@ type commands struct {
 	archived []string
 	// apidiffReport is what the comparison of apidiff writes.
 	apidiffReport string
+	// lintRaw is written after the findings of buf lint, as it is, and lintFlood writes without end.
+	lintRaw   string
+	lintFlood bool
+	// lintExit is how buf lint ends: 0 as buf does (100 with findings, success without), a status to end with it, -1
+	// for success whatever was written, -2 for a program that was killed.
+	lintExit int
 }
+
+// exitError is the error of a program that exited with a status.
+type exitError int
+
+func (e exitError) Error() string { return "exit status " + strconv.Itoa(int(e)) }
+func (e exitError) ExitCode() int { return int(e) }
 
 // finding is a finding of buf lint as buf writes it with --error-format=json.
 func finding(path, kind, message string, line int) string {
 	return `{"path":"` + path + `","start_line":` + strconv.Itoa(line) +
 		`,"type":"` + kind + `","message":"` + message + `"}`
+}
+
+// lint is buf lint: the findings of the tree, or of the previous tag, written as buf writes them, then whatever the
+// test adds, and the end that the test chose.
+func (c *commands) lint(stdout io.Writer, previous bool) error {
+	findings := c.lintNow
+	if previous {
+		findings = c.lintThen
+	}
+	for _, f := range findings {
+		_, _ = io.WriteString(stdout, f+"\n")
+	}
+	_, _ = io.WriteString(stdout, c.lintRaw)
+	for c.lintFlood {
+		if _, err := io.WriteString(stdout, strings.Repeat("x", 1<<20)); err != nil {
+			return err
+		}
+	}
+	switch {
+	case c.lintExit == -1:
+		return nil
+	case c.lintExit == -2:
+		return errors.New("signal: killed")
+	case c.lintExit > 0:
+		return exitError(c.lintExit)
+	case len(findings) > 0 || c.lintRaw != "":
+		return exitError(100) // buf exits with 100 when it has findings
+	}
+	return nil
 }
 
 func (c *commands) tools() release.ProtoTools {
@@ -43,17 +84,7 @@ func (c *commands) tools() release.ProtoTools {
 				}
 			}
 			if strings.HasPrefix(line, "buf lint") {
-				findings := c.lintNow
-				if strings.Contains(line, ".git#tag=") {
-					findings = c.lintThen
-				}
-				for _, f := range findings {
-					_, _ = io.WriteString(stdout, f+"\n")
-				}
-				if len(findings) > 0 {
-					return errors.New("exit status 100") // buf exits non-zero when it has findings
-				}
-				return nil
+				return c.lint(stdout, strings.Contains(line, ".git#tag="))
 			}
 			if strings.HasPrefix(line, "apidiff -incompatible") {
 				_, _ = io.WriteString(stdout, c.apidiffReport)
@@ -161,6 +192,44 @@ func TestTheProtoCheckLintGatesOnlyNewFindings(t *testing.T) {
 				require.Contains(t, out.String(), tc.wantErr)
 				require.Contains(t, out.String(), "  new: proto/")
 			}
+		})
+	}
+}
+
+// The answer of buf lint is trusted only whole: exit 0 with nothing written, or exactly the findings status (100) with
+// findings that are all there. A crash or another status after a finding, a line that is cut short or is not a
+// finding, one that is too long to read, an output beyond the limit, a status 0 with findings and a findings status
+// with none are each a buf that gave no answer, and fail the check: the findings that were read are not a result.
+func TestTheProtoCheckLintIsTrustedOnlyWhole(t *testing.T) {
+	f := newFixture(t)
+	one := finding("proto/a.proto", "SERVICE_SUFFIX", "Service name A should be suffixed.", 10)
+	whole := &commands{lintNow: []string{one}, lintThen: []string{one}}
+	tools := whole.tools()
+	tools.ContractCheck = (&recorder{}).tools().ContractCheck
+	require.NoError(t, release.ProtoCheck(t.Context(), release.ProtoOptions{Dir: f.dir, Stdout: &bytes.Buffer{}}, tools),
+		"the same findings, ended with the findings status, are a result")
+
+	for name, c := range map[string]*commands{
+		"a crash after one finding":      {lintNow: []string{one}, lintThen: []string{one}, lintExit: -2},
+		"another status after a finding": {lintNow: []string{one}, lintThen: []string{one}, lintExit: 1},
+		"success with findings":          {lintNow: []string{one}, lintThen: []string{one}, lintExit: -1},
+		"the findings status with none":  {lintExit: 100},
+		"a line cut short": {
+			lintNow: []string{one}, lintThen: []string{one}, lintRaw: `{"path":"proto/b.proto","start_li`,
+		},
+		"a line that is not a finding": {lintNow: []string{one}, lintThen: []string{one}, lintRaw: "not json\n"},
+		"a line too long to read": {
+			lintNow: []string{one}, lintThen: []string{one}, lintRaw: `{"path":"` + strings.Repeat("a", 2<<20) + "\"}\n",
+		},
+		"output beyond the limit": {lintNow: []string{one}, lintThen: []string{one}, lintFlood: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			broken := c.tools()
+			broken.ContractCheck = (&recorder{}).tools().ContractCheck
+			var out bytes.Buffer
+			err := release.ProtoCheck(t.Context(), release.ProtoOptions{Dir: f.dir, Stdout: &out}, broken)
+			require.Error(t, err)
+			require.Contains(t, err.Error(), "buf lint")
 		})
 	}
 }

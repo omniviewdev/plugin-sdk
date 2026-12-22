@@ -121,6 +121,7 @@ func Run(ctx context.Context, opts Options, tools ProtoTools) (Plan, error) {
 		return Plan{}, err
 	}
 	var indexOut destination
+	defer func() { indexOut.close() }() // The destination is set below, after this line.
 	if opts.IndexOut != "" {
 		if indexOut, err = checkIndexOut(ctx, opts); err != nil {
 			return Plan{}, err

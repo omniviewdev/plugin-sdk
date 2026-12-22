@@ -2,6 +2,7 @@ package release_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -205,6 +206,48 @@ func TestIndexOutIsANewFileOutsideTheRepository(t *testing.T) {
 	again, err := os.ReadFile(fresh)
 	require.NoError(t, err)
 	require.Equal(t, data, again)
+}
+
+// The folder of --index-out is opened once and the file is created through that handle: a folder that is swapped for a
+// link to the working tree while the long checks run (here, in the contract rules) does not redirect the file.
+func TestIndexOutIsWrittenThroughTheFolderThatWasChecked(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("links need privileges there")
+	}
+	f := newFixture(t)
+	outside := t.TempDir()
+	dest := filepath.Join(outside, "dest")
+	moved := filepath.Join(outside, "dest-moved")
+	require.NoError(t, os.Mkdir(dest, 0o750))
+
+	tools := (&recorder{}).tools()
+	tools.ContractCheck = func(context.Context, string, string) error {
+		require.NoError(t, os.Rename(dest, moved))
+		require.NoError(t, os.Symlink(f.dir, dest))
+		return nil
+	}
+	_, err := f.run(release.Options{Version: "0.2.0", IndexOut: filepath.Join(dest, "index.json"), NoFetch: true}, tools)
+	require.NoError(t, err)
+	require.FileExists(t, filepath.Join(moved, "index.json"), "written to the folder that was checked")
+	require.NoFileExists(t, filepath.Join(f.dir, "index.json"), "not to what its path became")
+	require.Empty(t, git(t, f.dir, "status", "--porcelain"))
+}
+
+// The destination is compared with the working tree by identity, not by name: on a file system that does not tell
+// upper from lower case, another spelling of the tree's path is still the tree.
+func TestIndexOutInTheTreeIsFoundWhateverItsSpelling(t *testing.T) {
+	f := newFixture(t)
+	spelled := filepath.Join(filepath.Dir(f.dir), strings.ToUpper(filepath.Base(f.dir)))
+	treeInfo, err := os.Stat(f.dir)
+	require.NoError(t, err)
+	if info, statErr := os.Stat(spelled); statErr != nil || !os.SameFile(info, treeInfo) {
+		t.Skip("this file system tells upper from lower case")
+	}
+	_, err = f.run(release.Options{
+		Version: "0.2.0", IndexOut: filepath.Join(spelled, "index.json"), NoFetch: true,
+	}, (&recorder{}).tools())
+	require.Equal(t, release.ReasonPath, refusal(t, err))
+	require.NoFileExists(t, filepath.Join(f.dir, "index.json"))
 }
 
 // CHANGELOG.md is read and replaced only as a regular file: a link (to a file outside the tree, say) or a folder is

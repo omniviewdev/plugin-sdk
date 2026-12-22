@@ -16,7 +16,7 @@ is not installed or does not run fails its step, it is never skipped.
 
 | Step | Decides the exit code | What it does |
 | --- | --- | --- |
-| `buf lint` | yes, for new findings only | Lints the tree and the previous tag (`buf lint .git#tag=<tag>`) and fails on a finding the tag did not have. The tree carries a backlog of findings (262 at v0.59.0), so lint cannot gate on its own; a finding that only moved to another line is not new. |
+| `buf lint` | yes, for new findings only | Lints the tree and the previous tag (`buf lint .git#tag=<tag>`) and fails on a finding the tag did not have. The tree carries a backlog of findings (262 at v0.59.0), so lint cannot gate on its own; a finding that only moved to another line is not new. buf's answer is trusted only whole: exit 0 with no output, or exit 100 (buf's findings status) with every line a finding; any other status, a cut or oversized output, or a crash after a finding fails the step. |
 | `buf breaking` | yes | `buf breaking --against .git#tag=<tag>` with the `WIRE_JSON` rule set, since several services carry JSON. |
 | contract rules | yes | All of `internal/contractgen`: the committed files (the snapshots and the index) are a fresh generation, the change control passes, and, when the previous tag holds snapshots, the tree is compared with them (`-against=<tag> -against-required`). A tag whose snapshots cannot be read fails. |
 | `apidiff` | what it lists, no; that it runs, yes | The incompatible changes of the module's Go API since the tag are information and do not fail the check. The tag is unpacked in a temporary folder that is removed; an `apidiff` that is not installed or fails fails the step. |

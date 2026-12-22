@@ -134,8 +134,23 @@ type finding struct {
 // key identifies a finding without its line, so that a finding that only moved is not a new one.
 func (f finding) key() string { return f.Path + "|" + f.Type + "|" + f.Message }
 
-// lintFindings runs buf lint with JSON output on an input ("" is the tree) and reads the findings. buf exits non-zero
-// when it has findings, so an error with findings is a result; an error with none is a buf that did not run.
+// bufFindingsStatus is the exit status with which buf says that it ran and found problems (buf's documented exit code
+// for file annotations). Any other non-zero status is a buf that failed, and zero is a buf with nothing to say.
+const bufFindingsStatus = 100
+
+// exitStatus is the exit status of a command that ran and exited, and whether it is one.
+func exitStatus(err error) (int, bool) {
+	var exited interface{ ExitCode() int }
+	if errors.As(err, &exited) {
+		return exited.ExitCode(), true
+	}
+	return 0, false
+}
+
+// lintFindings runs buf lint with JSON output on an input ("" is the tree) and reads the findings. The answer is
+// trusted only whole: buf exited 0 with no output (no findings) or exactly 100 with findings (every line one finding,
+// the output within its limits, read to the end). Any other status, a line that is not a finding, an output that is cut
+// short or too large, or a read that failed is a buf that did not give an answer, and is an error.
 func lintFindings(ctx context.Context, dir, input string, tools ProtoTools) ([]finding, error) {
 	if !tools.Found("buf") {
 		return nil, errBufMissing
@@ -146,34 +161,47 @@ func lintFindings(ctx context.Context, dir, input string, tools ProtoTools) ([]f
 	}
 	args = append(args, "--error-format=json")
 	var output bytes.Buffer
-	runErr := tools.Run(ctx, dir, &limitedBuffer{buffer: &output, left: maxLintOutput}, "buf", args...)
+	limited := &limitedBuffer{buffer: &output, left: maxLintOutput}
+	runErr := tools.Run(ctx, dir, limited, "buf", args...)
+	if limited.exceeded {
+		return nil, errors.New("buf lint wrote more than the limit")
+	}
+	status, exited := exitStatus(runErr)
+	if runErr != nil && (!exited || status != bufFindingsStatus) {
+		return nil, fmt.Errorf("buf lint did not give an answer: %w", runErr)
+	}
 	var findings []finding
 	scanner := bufio.NewScanner(&output)
 	scanner.Buffer(make([]byte, 0, scanStart), scanMax)
 	for scanner.Scan() {
 		var f finding
 		if err := json.Unmarshal(scanner.Bytes(), &f); err != nil || f.Path == "" {
-			if runErr != nil {
-				return nil, fmt.Errorf("buf lint did not run: %w", runErr)
-			}
 			return nil, errors.New("buf lint wrote something that is not a finding")
 		}
 		findings = append(findings, f)
 	}
-	if runErr != nil && len(findings) == 0 {
-		return nil, fmt.Errorf("buf lint did not run: %w", runErr)
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("buf lint output cannot be read: %w", err)
+	}
+	switch {
+	case runErr == nil && len(findings) > 0:
+		return nil, errors.New("buf lint exited 0 and wrote findings")
+	case runErr != nil && len(findings) == 0:
+		return nil, errors.New("buf lint exited with findings and wrote none")
 	}
 	return findings, nil
 }
 
 // limitedBuffer keeps what is written up to a bound and says that it was too much after.
 type limitedBuffer struct {
-	buffer *bytes.Buffer
-	left   int
+	buffer   *bytes.Buffer
+	left     int
+	exceeded bool
 }
 
 func (b *limitedBuffer) Write(p []byte) (int, error) {
 	if len(p) > b.left {
+		b.exceeded = true
 		return 0, errors.New("the output is larger than the limit")
 	}
 	b.left -= len(p)
