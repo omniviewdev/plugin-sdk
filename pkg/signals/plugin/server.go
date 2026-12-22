@@ -2,6 +2,7 @@ package signalsplugin
 
 import (
 	"context"
+	"sync/atomic"
 
 	"google.golang.org/grpc"
 
@@ -13,6 +14,8 @@ import (
 // code of the provider runs, and each answer before it is sent.
 type Server struct {
 	impl signals.Provider
+	// streams is the number of live streams that Open serves at once, which is at most maxServerStreams.
+	streams atomic.Int32
 }
 
 var _ signalspb.SignalsPluginServer = (*Server)(nil)

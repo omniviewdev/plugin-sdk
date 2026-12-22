@@ -11,9 +11,13 @@ import (
 // What both ends of the stream hold to. The stream is one for every session of a plugin, and every list on either end
 // of it is bounded by a number below or by the credit of a session: no queue here grows with what a peer sends.
 const (
-	// maxStreamSessions is the most sessions that one stream carries at once. The host never has more, and a host that
-	// asks for another has its session refused.
+	// maxStreamSessions is the most sessions that one stream carries at once. The host never has more: a session holds
+	// one of its client's places until its sink has had the last of it, whichever stream it was on. A host that asks for
+	// another has its session refused.
 	maxStreamSessions = 256
+	// maxServerStreams is the most streams that a plugin serves at once: the host's one stream, and the one that it
+	// opens again while the first is ending.
+	maxServerStreams = 2
 	// maxSessionCalls is the most calls that one session has in flight: an update, a page of sources, a page of the
 	// values of a facet. A host that makes another has it refused.
 	maxSessionCalls = 8

@@ -105,7 +105,7 @@ func (sc *script) open(t testing.TB, rec *recorder) (*pipeStream, signals.Sessio
 }
 
 func (sc *script) answer(
-	t testing.TB, stream *pipeStream, res chan opening, _ *recorder,
+	t testing.TB, stream *pipeStream, res <-chan opening, _ *recorder,
 ) (*pipeStream, signals.Session, uint64) {
 	t.Helper()
 	in := stream.recvInput(t)

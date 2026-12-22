@@ -24,10 +24,10 @@ var errClientClosed = errors.New("signals: the client was closed")
 // the session in order, and the client acknowledges the frame when Send has returned, which releases the plugin's
 // credit for it, so a consumer that is slow makes the plugin wait and never makes the host hold more than the credit.
 // Report takes the reports, and the last report that it takes is always the end of the session: the plugin's own, or
-// one of the SDK's when the stream breaks or the plugin breaks the protocol. Next is never called. A sink may be called
-// before Open returns, because a plugin sends the frames of a session when it opens it. Send and Report honour their
-// context, which ends when the session has been delivered to its end, and a sink that does not return when it ends
-// holds the session.
+// one of the SDK's when the stream breaks or the plugin breaks the protocol. Next is never called. The sink is called
+// once the plugin has said that the session is open, which may be before Open returns, and never for a session whose
+// open failed: such a sink hears nothing. Send and Report honour their context, which ends when the session has been
+// delivered to its end, and when the client is closed, and a sink that does not return when it ends holds the session.
 //
 // ctx bounds the wait for the plugin's answer and no more: a session that is open does not end with it, it ends with
 // Close.
@@ -35,7 +35,8 @@ var errClientClosed = errors.New("signals: the client was closed")
 // A message of the plugin that breaks the protocol ends the session that it is for, or the stream, with a sentence of
 // this SDK that holds nothing the plugin sent: the session ends with the cause EndFailed, and a stream that ended with
 // the cause EndConnectionLost for every session on it. The error of an open that failed is the code that the plugin
-// said, with the sentence of the code.
+// said, with the sentence of the code. A session holds one of the client's places until its sink has had the last of
+// it: past maxStreamSessions places, Open fails with ResourceExhausted.
 func (c *Client) Open(ctx context.Context, request signals.OpenRequest, sink signals.Sink) (signals.Session, error) {
 	if sink == nil {
 		return nil, status.Error(codes.InvalidArgument, signals.FailInvalid.Sentence())
@@ -47,13 +48,33 @@ func (c *Client) Open(ctx context.Context, request signals.OpenRequest, sink sig
 	if err != nil {
 		return nil, err
 	}
+	if c.hookStream != nil {
+		c.hookStream()
+	}
 	return m.open(ctx, request, sink)
 }
 
 // Close ends the stream, and every session on it with the cause EndConnectionLost. The client opens another stream for
 // a session that is opened after it, unless it is closed: then Open fails.
+//
+// Close cancels what every sink is in, drops what is queued for it, and returns when every goroutine of the client has
+// returned: each sink has then been given the last report of its session, with a context that is live.
 func (c *Client) Close() error {
 	c.stop(errClientClosed)
+	c.mu.Lock()
+	m := c.mux
+	held := make([]*clientSession, 0, len(c.held))
+	for s := range c.held {
+		held = append(held, s)
+	}
+	c.mu.Unlock()
+	if m != nil {
+		m.fail(signals.EndConnectionLost, sentenceLost, nil)
+	}
+	for _, s := range held {
+		s.shutdown()
+	}
+	c.wg.Wait()
 	return nil
 }
 
@@ -76,11 +97,12 @@ func (c *Client) stream() (*clientMux, error) {
 	m := &clientMux{
 		c: c, stream: stream, ctx: ctx, cancel: cancel,
 		out:      make(chan *signalspb.OpenInput, signals.OutputBuffer),
+		order:    make(chan struct{}, 1),
 		sessions: map[uint64]*clientSession{},
 	}
 	c.mux = m
-	go m.write()
-	go m.read()
+	c.wg.Go(m.write)
+	c.wg.Go(m.read)
 	return m, nil
 }
 
@@ -90,6 +112,28 @@ func (c *Client) forget(m *clientMux) {
 	if c.mux == m {
 		c.mux = nil
 	}
+	c.mu.Unlock()
+}
+
+// hold gives a session a place, and starts its delivery. There is no place after Close, nor past maxStreamSessions.
+func (c *Client) hold(s *clientSession) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch {
+	case c.root.Err() != nil:
+		return status.Error(codes.Unavailable, signals.FailUnavailable.Sentence())
+	case len(c.held) >= maxStreamSessions:
+		return status.Error(codes.ResourceExhausted, signals.FailTooLarge.Sentence())
+	}
+	c.held[s] = struct{}{}
+	c.wg.Go(s.deliver)
+	return nil
+}
+
+// release frees the place of a session that has left its stream and whose sink has had the last of it.
+func (c *Client) release(s *clientSession) {
+	c.mu.Lock()
+	delete(c.held, s)
 	c.mu.Unlock()
 }
 
@@ -103,11 +147,27 @@ type clientMux struct {
 	cancel context.CancelCauseFunc
 	// out is what the writer sends. A sender waits for room in it, and there is no other queue of what the host sends.
 	out chan *signalspb.OpenInput
+	// order is held by the open that is numbered and sent, so that the numbers reach the plugin in the order in which
+	// they were given: the plugin ends the stream for a number that is not above every number before it. It is a
+	// channel, so that an open that waits for it gives up with its context.
+	order chan struct{}
 
 	mu       sync.Mutex
 	sessions map[uint64]*clientSession
 	issued   uint64
 	failed   bool
+	// endErr is what an open fails with once the stream has ended: the code that the plugin ended it with, cleaned.
+	endErr error
+}
+
+// endError returns what an open fails with on a stream that has ended.
+func (m *clientMux) endError() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.endErr != nil {
+		return m.endErr
+	}
+	return status.Error(codes.Unavailable, signals.FailUnavailable.Sentence())
 }
 
 // send puts a message of the host in the output, and waits for room until ctx ends or the stream does.
@@ -118,7 +178,7 @@ func (m *clientMux) send(ctx context.Context, msg *signalspb.OpenInput) error {
 	case <-ctx.Done():
 		return context.Cause(ctx)
 	case <-m.ctx.Done():
-		return status.Error(codes.Unavailable, signals.FailUnavailable.Sentence())
+		return m.endError()
 	}
 }
 
@@ -166,14 +226,19 @@ func (m *clientMux) read() {
 }
 
 // fail ends the stream, and every session on it. It is the one end of a stream, whatever ends it. openErr is what a
-// session that was waiting to open fails with, and nil says that the plugin is unavailable.
+// session that was waiting to open fails with, and so does every open after, and nil says that the plugin is
+// unavailable.
 func (m *clientMux) fail(cause signals.EndCause, sentence string, openErr error) {
+	if openErr == nil {
+		openErr = status.Error(codes.Unavailable, signals.FailUnavailable.Sentence())
+	}
 	m.mu.Lock()
 	if m.failed {
 		m.mu.Unlock()
 		return
 	}
 	m.failed = true
+	m.endErr = openErr
 	sessions := m.sessions
 	m.sessions = map[uint64]*clientSession{}
 	m.mu.Unlock()
@@ -181,45 +246,57 @@ func (m *clientMux) fail(cause signals.EndCause, sentence string, openErr error)
 	// The sessions are told first, so that a call that is released by the end of the stream finds why.
 	for _, s := range sessions {
 		s.abort(cause, sentence, openErr)
+		s.leave()
 	}
 	m.cancel(violation(sentence))
 }
 
 // open registers a session, asks the plugin to open it, and waits for the answer.
 func (m *clientMux) open(ctx context.Context, request signals.OpenRequest, sink signals.Sink) (signals.Session, error) {
-	m.mu.Lock()
-	switch {
-	case m.failed:
-		m.mu.Unlock()
-		return nil, status.Error(codes.Unavailable, signals.FailUnavailable.Sentence())
-	case len(m.sessions) >= maxStreamSessions:
-		m.mu.Unlock()
-		return nil, status.Error(codes.ResourceExhausted, signals.FailTooLarge.Sentence())
+	select {
+	case m.order <- struct{}{}:
+	case <-ctx.Done():
+		return nil, context.Cause(ctx)
+	case <-m.ctx.Done():
+		return nil, m.endError()
 	}
-	m.issued++
-	s := newClientSession(m, m.issued, sink)
-	m.sessions[s.id] = s
-	m.mu.Unlock()
-
-	go s.deliver()
-	msg := &signalspb.OpenInput{Session: s.id, Input: &signalspb.OpenInput_Open{Open: request.ToProto()}}
-	if err := m.send(ctx, msg); err != nil {
-		s.beginClose()
-		if opened := s.openError(); opened != nil {
-			return nil, opened // the stream ended, and the session knows how
-		}
+	s, err := m.register(sink)
+	if err != nil {
+		<-m.order
 		return nil, err
+	}
+	if m.c.hookIssued != nil {
+		m.c.hookIssued(s.id)
+	}
+	err = m.send(ctx, &signalspb.OpenInput{Session: s.id, Input: &signalspb.OpenInput_Open{Open: request.ToProto()}})
+	<-m.order
+	if err != nil {
+		// The plugin never heard of the session: it is dropped here, and the plugin is told nothing of it.
+		m.remove(s)
+		return nil, s.unsent(err)
 	}
 	select {
 	case <-s.opened:
-		if err := s.openError(); err != nil {
-			return nil, err
-		}
-		return s, nil
 	case <-ctx.Done():
-		s.beginClose()
-		return nil, context.Cause(ctx)
+		s.giveUp(context.Cause(ctx))
 	}
+	return s.result()
+}
+
+// register numbers a session, gives it a place and puts it on the stream.
+func (m *clientMux) register(sink signals.Sink) (*clientSession, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.failed {
+		return nil, m.endErr
+	}
+	s := newClientSession(m, m.issued+1, sink)
+	if err := m.c.hold(s); err != nil {
+		return nil, err
+	}
+	m.issued = s.id
+	m.sessions[s.id] = s
+	return s, nil
 }
 
 // receive acts on one message of the plugin. It returns an error, which is a sentence of this package, for a message
@@ -234,6 +311,12 @@ func (m *clientMux) receive(out *signalspb.OpenOutput, size int) error {
 	if id == 0 || id > issued || s == nil {
 		// A session that was never opened, or that has ended: nothing is for it.
 		return violation(sentenceProtocol)
+	}
+	if over, taken := s.afterEnd(out); over {
+		if !taken {
+			return violation(sentenceProtocol) // after its end, a session takes only the answers to its calls
+		}
+		return nil
 	}
 	switch o := out.GetOutput().(type) {
 	case nil:
@@ -257,8 +340,11 @@ func (m *clientMux) receive(out *signalspb.OpenOutput, size int) error {
 }
 
 // remove drops a session that has ended from the stream: a message for it from now on is a break of the protocol.
-func (m *clientMux) remove(id uint64) {
+func (m *clientMux) remove(s *clientSession) {
 	m.mu.Lock()
-	delete(m.sessions, id)
+	if m.sessions[s.id] == s {
+		delete(m.sessions, s.id)
+	}
 	m.mu.Unlock()
+	s.leave()
 }

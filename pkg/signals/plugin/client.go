@@ -25,8 +25,21 @@ type Client struct {
 	root context.Context
 	stop context.CancelCauseFunc
 
+	// wg holds every goroutine of the client's streams: the reader and the writer of each, and the delivery of each
+	// session. Close waits for it.
+	wg sync.WaitGroup
+
 	mu  sync.Mutex
 	mux *clientMux
+	// held is every session that holds a place: from its open until it has left its stream and its sink has had the
+	// last of it. A stream that ends does not free the places of its sessions that are still being delivered, so the
+	// sessions of a plugin are bounded however its streams end.
+	held map[*clientSession]struct{}
+
+	// The seams of the tests of this package, nil outside them: hookStream runs when Open has its stream and before it
+	// opens the session on it, and hookIssued when a session has its number and before its open is sent.
+	hookStream func()
+	hookIssued func(id uint64)
 }
 
 var _ signals.Provider = (*Client)(nil)
@@ -34,7 +47,9 @@ var _ signals.Provider = (*Client)(nil)
 // NewClient returns the client of the signals service on a connection.
 func NewClient(conn grpc.ClientConnInterface) *Client {
 	root, stop := context.WithCancelCause(context.Background())
-	return &Client{client: signalspb.NewSignalsPluginClient(conn), root: root, stop: stop}
+	return &Client{
+		client: signalspb.NewSignalsPluginClient(conn), root: root, stop: stop, held: map[*clientSession]struct{}{},
+	}
 }
 
 // options are those of a call that reads its reply through the codec.

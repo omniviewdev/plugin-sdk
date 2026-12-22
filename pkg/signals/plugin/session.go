@@ -3,12 +3,15 @@ package signalsplugin
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/proto"
 
+	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
+	"github.com/omniviewdev/plugin-sdk/pkg/telemetry"
 	signalspb "github.com/omniviewdev/plugin-sdk/proto/v1/signals"
 )
 
@@ -35,7 +38,9 @@ type serverSession struct {
 	mu      sync.Mutex
 	session signals.Session
 	// ending is true from the first moment of the end: a call that arrives is refused, and those in flight are
-	// canceled and waited for, so that every answer goes ahead of the end report.
+	// canceled. The close that the host asks for waits for them, so that their answers go ahead of its end report; the
+	// provider's own end does not, because it may come from inside a call, and the host takes an answer that comes
+	// after the end of its session.
 	ending bool
 	calls  map[uint64]struct{}
 	callWG sync.WaitGroup
@@ -51,10 +56,25 @@ func newServerSession(m *serverMux, id uint64) *serverSession {
 	return s
 }
 
+// errProviderPanicked is what a session or a call whose provider code panicked fails with: the kind is Internal, and
+// nothing of the panic is in it.
+var errProviderPanicked = errors.New("signals: the provider panicked")
+
+// logPanic logs a panic of provider code by the type of its value and the frames of its stack, as the SDK's
+// interceptors do. The value is not logged: it can hold the provider's data.
+func logPanic(ctx context.Context, msg string, recovered any) {
+	summary := telemetry.SummarizePanic(recovered)
+	logging.Default().Errorw(ctx, msg,
+		"panic_type", summary.Type,
+		"panic_frames", strings.Join(summary.Frames, " < "),
+		"panic_fingerprint", summary.Fingerprint,
+	)
+}
+
 // run opens the provider's session and holds it until it ends, and then closes it.
 func (s *serverSession) run(request signals.OpenRequest) {
 	defer s.m.wg.Done()
-	session, err := s.m.streamer.Open(s.ctx, request, s.sink)
+	session, err := s.openProvider(request)
 	if err != nil || session == nil {
 		s.refuse(err)
 		return
@@ -62,14 +82,37 @@ func (s *serverSession) run(request signals.OpenRequest) {
 	s.mu.Lock()
 	s.session = session
 	s.mu.Unlock()
-	if s.ctx.Err() == nil {
-		s.m.emit(&signalspb.OpenOutput{Session: s.id, Output: &signalspb.OpenOutput_Opened{Opened: &signalspb.Opened{}}})
-	}
+	s.sink.open(s.ctx.Err() == nil)
 	select {
 	case <-s.ctx.Done():
 	case <-s.done:
 	}
 	s.teardown(session)
+}
+
+// openProvider runs the provider's Open. A panic in it fails the session with Internal, and nothing else.
+func (s *serverSession) openProvider(
+	request signals.OpenRequest,
+) (session signals.Session, err error) { //nolint:nonamedreturns // The recovery replaces both.
+	defer func() {
+		if p := recover(); p != nil {
+			logPanic(s.ctx, "signals: the provider's Open of a live session panicked", p)
+			session, err = nil, errProviderPanicked
+		}
+	}()
+	return s.m.streamer.Open(s.ctx, request, s.sink)
+}
+
+// closeProvider runs the provider's Close. A panic in it is logged, and the session ends as if Close had returned.
+func (s *serverSession) closeProvider(session signals.Session) {
+	defer func() {
+		if p := recover(); p != nil {
+			logPanic(s.m.ctx, "signals: the provider's Close of a live session panicked", p)
+		}
+	}()
+	// The stream's context: a close that the host asked for waits for the provider, and a stream that has ended does
+	// not wait for anything. Nothing of what a provider says of its own close is sent.
+	_ = session.Close(s.m.ctx)
 }
 
 // refuse ends a session that did not open: the provider said no, or the host or the stream ended it first. No other
@@ -99,9 +142,7 @@ var errSessionOver = errors.New("signals: the session is over")
 func (s *serverSession) teardown(session signals.Session) {
 	hostClosed := errors.Is(context.Cause(s.ctx), errHostClosed)
 	s.cancel(errSessionOver)
-	// The stream's context: a close that the host asked for waits for the provider, and a stream that has ended does
-	// not wait for anything.
-	_ = session.Close(s.m.ctx) // Nothing of what a provider says of its own close is sent.
+	s.closeProvider(session)
 	s.endCalls()
 	switch {
 	case hostClosed:
@@ -112,13 +153,18 @@ func (s *serverSession) teardown(session signals.Session) {
 	s.m.remove(s.id)
 }
 
-// endCalls refuses the calls that come from now on, cancels those in flight and waits for them, and for the answers
-// to be sent.
-func (s *serverSession) endCalls() {
+// stopCalls refuses the calls that come from now on, and cancels those in flight.
+func (s *serverSession) stopCalls() {
 	s.mu.Lock()
 	s.ending = true
 	s.mu.Unlock()
 	s.callStop()
+}
+
+// endCalls stops the calls, and waits for those in flight and for their answers to be sent. It is never called from
+// inside a call: run, which calls it, is no call.
+func (s *serverSession) endCalls() {
+	s.stopCalls()
 	s.callWG.Wait()
 }
 
@@ -153,12 +199,24 @@ func (s *serverSession) call(call callIn, run callFn) {
 	go func() {
 		defer s.m.wg.Done()
 		defer s.callWG.Done()
-		reply := run(s.callCtx, session)
-		s.m.emit(reply)
+		s.m.emit(s.runCall(call, run, session))
 		s.mu.Lock()
 		delete(s.calls, number)
 		s.mu.Unlock()
 	}()
+}
+
+// runCall runs a call on the provider's session. A panic in it fails the call with Internal, and nothing else.
+func (s *serverSession) runCall(
+	call callIn, run callFn, session signals.Session,
+) (reply *signalspb.OpenOutput) { //nolint:nonamedreturns // The recovery replaces the answer.
+	defer func() {
+		if p := recover(); p != nil {
+			logPanic(s.callCtx, "signals: a call of the provider's live session panicked", p)
+			reply = callFailure(call, failure(codes.Internal))
+		}
+	}()
+	return run(s.callCtx, session)
 }
 
 // sessionSink is the sink that a provider sends a session through. It keeps the numbers of the session, the tables of
@@ -167,10 +225,14 @@ func (s *serverSession) call(call callIn, run callFn) {
 type sessionSink struct {
 	s *serverSession
 
-	// mu guards ended and the order in which messages are put on the stream. The tables and the numbers are the
-	// sender's own: a session has one sender.
+	// mu guards ended, opened and early, and the order in which messages are put on the stream. The tables and the
+	// numbers are the sender's own: a session has one sender.
 	mu    sync.Mutex
 	ended bool
+	// opened is true once the plugin has said that the session is open, or that it will not say it. Before, the
+	// provider's end of the session is held in early, and sent after Opened: a session never ends ahead of its open.
+	opened bool
+	early  *signalspb.OpenOutput
 
 	tables      signals.SessionTables
 	nextSubject uint32
@@ -259,8 +321,9 @@ func (k *sessionSink) Report(ctx context.Context, event signals.SessionEvent) er
 	if err := event.Validate(); err != nil {
 		return err
 	}
+	message := &signalspb.OpenOutput{Session: s.id, Output: &signalspb.OpenOutput_Event{Event: event.ToProto()}}
 	if event.Kind == signals.SessionEnded {
-		s.endCalls() // every answer goes ahead of the end
+		return k.end(ctx, message)
 	}
 	if err := s.m.reserve(ctx, s.done, nil); err != nil {
 		return err
@@ -277,12 +340,66 @@ func (k *sessionSink) Report(ctx context.Context, event signals.SessionEvent) er
 			return err
 		}
 	}
-	s.m.push(&signalspb.OpenOutput{Session: s.id, Output: &signalspb.OpenOutput_Event{Event: event.ToProto()}})
-	if event.Kind == signals.SessionEnded {
-		k.ended = true
-		close(s.done)
-	}
+	s.m.push(message)
 	return nil
+}
+
+// end is the provider's end of its session. Before the plugin has said that the session is open, the end is held and
+// sent after Opened (open); after, it is put on the stream. The calls in flight are canceled and not waited for: the
+// provider may end its session from inside one of them.
+func (k *sessionSink) end(ctx context.Context, message *signalspb.OpenOutput) error {
+	s := k.s
+	k.mu.Lock()
+	switch {
+	case k.ended:
+		k.mu.Unlock()
+		return signals.ErrSessionEnded
+	case !k.opened:
+		k.ended, k.early = true, message
+		close(s.done)
+		k.mu.Unlock()
+		s.stopCalls()
+		return nil
+	}
+	k.mu.Unlock()
+	if err := s.m.reserve(ctx, s.done, nil); err != nil {
+		return err
+	}
+	k.mu.Lock()
+	if k.ended {
+		k.mu.Unlock()
+		s.m.unreserve()
+		return signals.ErrSessionEnded
+	}
+	s.m.push(message)
+	k.ended = true
+	close(s.done)
+	k.mu.Unlock()
+	s.stopCalls()
+	return nil
+}
+
+// open says that the session is open, unless the host or the stream has ended it first (opened is false), and then
+// sends the end that the provider reported before that, if it did: the end of a session never goes ahead of its
+// Opened, and the host has it either way.
+func (k *sessionSink) open(opened bool) {
+	s := k.s
+	if s.m.reserve(s.m.ctx, nil, nil) != nil {
+		return // the stream has ended
+	}
+	k.mu.Lock()
+	k.opened = true
+	early := k.early
+	k.early = nil
+	if opened {
+		s.m.push(&signalspb.OpenOutput{Session: s.id, Output: &signalspb.OpenOutput_Opened{Opened: &signalspb.Opened{}}})
+	} else {
+		s.m.unreserve()
+	}
+	k.mu.Unlock()
+	if early != nil {
+		s.m.emit(early)
+	}
 }
 
 // endWith ends the session with a report that the transport sends, for a cause that the host starts. A session that has

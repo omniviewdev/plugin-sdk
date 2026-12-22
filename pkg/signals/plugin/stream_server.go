@@ -21,11 +21,19 @@ import (
 // ends the stream with a sentence that holds nothing of it: the host is broken, and every session on the stream ends
 // with it. A request that opens a session, or a call, that does not pass its own checks is refused for that session or
 // call, and no provider code runs.
+//
+// A server serves at most maxServerStreams streams at once, and answers another with ResourceExhausted: the sessions of
+// a stream are bounded, and so a broken host that opens streams does not multiply them.
 func (s *Server) Open(stream signalspb.SignalsPlugin_OpenServer) error {
 	streamer, ok := s.impl.(signals.Streamer)
 	if !ok {
 		return status.Error(codes.Unimplemented, signals.FailUnsupported.Sentence())
 	}
+	if s.streams.Add(1) > maxServerStreams {
+		s.streams.Add(-1)
+		return status.Error(codes.ResourceExhausted, signals.FailTooLarge.Sentence())
+	}
+	defer s.streams.Add(-1)
 	m := newServerMux(stream, streamer)
 	err := m.serve()
 	m.cancel(err)

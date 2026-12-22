@@ -3,7 +3,6 @@ package signalsplugin_test
 import (
 	"context"
 	"errors"
-	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -249,10 +248,10 @@ func TestClosingOneSessionLeavesTheOthers(t *testing.T) {
 	})
 }
 
+// Close joins what it started: when it returns, every sink has had its end. The bubble proves the rest: synctest.Test
+// fails a test that leaves a goroutine blocked in it.
 func TestTheHostCancellingTheStreamEndsEverySessionAndLeavesNoGoroutine(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		synctest.Wait()
-		before := runtime.NumGoroutine()
 		var canceled atomic.Int64
 		r := newRig(t, func(ctx context.Context, _ signals.OpenRequest, sink signals.Sink) (signals.Session, error) {
 			go func() {
@@ -272,18 +271,14 @@ func TestTheHostCancellingTheStreamEndsEverySessionAndLeavesNoGoroutine(t *testi
 		}
 		require.NoError(t, r.client.Close())
 		for _, rec := range recs {
-			end := rec.ended(t)
-			require.Equal(t, signals.EndConnectionLost, end.Cause)
+			require.Len(t, rec.events, 1, "Close returned after the sink had its end")
+			require.Equal(t, signals.EndConnectionLost, (<-rec.events).Cause)
+		}
+		for _, s := range r.conn.streams {
+			<-s.handlerDone // the plugin's handler returned, which it does after every goroutine of the stream
 		}
 		synctest.Wait()
 		require.Equal(t, int64(len(recs)), canceled.Load(), "every provider's sender returned")
-		for _, s := range r.conn.streams {
-			<-s.handlerDone
-		}
-		synctest.Wait()
-		stacks := make([]byte, 1<<16)
-		stacks = stacks[:runtime.Stack(stacks, true)]
-		require.Equal(t, before, runtime.NumGoroutine(), "no goroutine of the stream is left:\n%s", stacks)
 	})
 }
 
