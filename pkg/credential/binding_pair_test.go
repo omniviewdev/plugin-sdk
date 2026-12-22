@@ -65,6 +65,9 @@ func (b *independentBinder) Bind(ctx context.Context, req *pb.BindRequest) (*pb.
 		_ = conn.Close()
 		return nil, err
 	}
+	// The proof RPC can finish before the ClientConn publishes Ready. As the real plugin does, wait
+	// for that before going on: the tests take this connection to have been Ready once they have it.
+	b.peer.sockets.awaitReady(ctx, conn)
 	b.peer.callback <- conn
 	if b.peer.reply != nil {
 		select {
@@ -310,6 +313,9 @@ func TestOutgoingPrimaryReconnectBetweenReceiptAndPublication(t *testing.T) {
 	pin, incoming := f.client.binding.channels.primary, f.client.binding.callback
 	f.client.mu.RUnlock()
 	require.NotNil(t, incoming)
+	// The held receipt is ahead of the host's own wait for the primary to publish Ready.
+	f.client.observer.awaitReady(t.Context(), f.conn)
+	require.Equal(t, connectivity.Ready, f.conn.GetState())
 	require.NoError(t, awaitValue(t, gate.first, "original outgoing primary").Close())
 	awaitSignal(t, f.client.observer.original().Done(), "host observed original outgoing TLS socket end")
 	gate.awaitReady(t, f.conn)
