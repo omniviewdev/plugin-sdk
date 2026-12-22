@@ -136,7 +136,7 @@ func Check(t *testing.T, provider signals.Provider, fixtures Fixtures) []Violati
 	case ok:
 		r := c.report.at(overWire)
 		_, glued := newMemConn(inspected{Provider: provider, configurer: configurer, r: r, fx: c.fx}, c.fx.glue()...)
-		(&queries{reporter: r, fx: c.fx, p: glued}).settings(ctx, glued)
+		(&queries{reporter: r, fx: c.fx, p: glued}).settings(ctx, glued, configurer)
 		_ = glued.Close(ctx)
 	}
 

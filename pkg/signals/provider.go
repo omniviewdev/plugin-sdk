@@ -26,7 +26,8 @@ import "context"
 // failure of the provider.
 type Provider interface {
 	// Describe returns the signals that the provider serves for the connection of the request. The catalog is valid
-	// (Catalog.Validate). A host may call it often and cache it, and drops what it holds when Epoch changes.
+	// (Catalog.Validate). A host may call it often and cache it, and drops what it holds when Epoch changes. It does not
+	// fail because a source of the provider, a datasource among them, is unreachable or misconfigured.
 	Describe(ctx context.Context, request DescribeRequest) (Catalog, error)
 	// Query returns the frames that answer the request, which is valid (QueryRequest.Validate). Every pair of a subject
 	// and a signal of the request is answered with a value or with a status, never with a value that stands for one.

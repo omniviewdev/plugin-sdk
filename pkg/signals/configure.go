@@ -36,7 +36,15 @@ import (
 //   - It pins a slot to the origins that the slot's Origins name, when it knows them: in the CreateClient of the
 //     connection, credential.SourceFor with credential.WithTarget of credential.Origin for each, so that the host can
 //     compare them with what it authorized.
+//   - The destination of a slot that is pinned is a field of SettingURL, which is what is compared with the pins: a
+//     form that pins a slot and has no such field is refused.
+//   - It follows no redirect to another origin with a credential attached, pinned or not: a CheckRedirect of its HTTP
+//     client refuses it. Go's client sends again what a Transport attaches and a client certificate, to wherever it is
+//     redirected.
 //   - A Test of a datasource that is not ByID is a test of values that are not saved, and it sends no credential.
+//   - Its Describe does not fail because a datasource is unreachable or misconfigured: it says what it can serve, and
+//     a signal of a broken source answers a Query with a status. A person mends a datasource with a Save, which a host
+//     reaches through the catalog.
 //
 // # Datasources
 //
@@ -132,7 +140,8 @@ type SettingValue struct {
 // Datasource is a datasource of a connection and the values of its settings.
 type Datasource struct {
 	// ID names the datasource in its connection, at most MaxDatasourceIDBytes. It is the DatasourceUID of the source
-	// of what is read from it. A datasource that is saved with no id is new, and the provider makes its id.
+	// of what is read from it. The host makes it, and a datasource that is saved always has one. The provider keys its
+	// datasources by the connection and the id together: an id is unique only within its connection.
 	ID string
 	// Name is what a person reads, at most MaxDisplayBytes.
 	Name string
@@ -672,20 +681,53 @@ func validSettingURL(s string) bool {
 		u.RawQuery == "" && !u.ForceQuery && !strings.Contains(s, "#")
 }
 
-// Conform holds what a provider answered to its form. It returns the answer without the values of a saved or listed
-// datasource that are of no field of the form, counted in DroppedValues, and refuses an issue of a test that names no
-// field of the form. It does not hold a saved datasource to the types and the required fields of the form, which may
-// have changed since it was saved. The answer that it is given is not changed.
+// Conform holds what a provider answered to its form. It returns the answer Redacted and without the values of a saved
+// or listed datasource that are of no field of the form, counted in DroppedValues, and refuses an issue of a test that
+// names no field of the form. It does not hold a saved datasource to the types and the required fields of the form,
+// which may have changed since it was saved. The answer that it is given is not changed.
 func (f Form) Conform(r ConfigureResponse) (ConfigureResponse, error) {
+	if r.Test != nil {
+		for i, issue := range r.Test.Issues {
+			if issue.Field != "" && f.field(issue.Field) == nil {
+				return ConfigureResponse{}, refuse(RuleSetting, "issues", i,
+					"an issue is of a setting that the form does not have")
+			}
+		}
+	}
+	// What the provider counted is not the count of this answer.
+	r.DroppedValues = 0
+	return r.leftOut(func(v SettingValue) bool { return f.field(v.Name) != nil && readable(v) }), nil
+}
+
+// Redacted returns the answer as a reader takes it: a value of a saved or listed datasource that looks like a
+// credential, or whose name says that it is one, is left out, and a name that looks like one gives way to the id, each
+// counted in DroppedValues. Such a text is refused when it is sent, and one that is read, a false positive or one that
+// was saved before the rules grew, takes no other datasource with it. A reader calls Redacted and then Validate. The
+// answer that it is given is not changed.
+func (r ConfigureResponse) Redacted() ConfigureResponse {
+	return r.leftOut(readable)
+}
+
+// readable reports whether a value of a datasource may be read by a host.
+func readable(v SettingValue) bool {
+	return !credentialshape.NamesCredential(v.Name) && !carriesSecret(v.Value)
+}
+
+// leftOut returns the answer with only the values that keep takes, and no name that looks like a secret.
+func (r ConfigureResponse) leftOut(keep func(SettingValue) bool) ConfigureResponse {
 	dropped := 0
-	declared := func(v SettingValue) bool { return f.field(v.Name) != nil }
-	keep := func(d Datasource) Datasource {
-		if !slices.ContainsFunc(d.Values, func(v SettingValue) bool { return !declared(v) }) {
+	refused := func(v SettingValue) bool { return !keep(v) }
+	one := func(d Datasource) Datasource {
+		if carriesSecret(d.Name) {
+			d.Name = d.ID
+			dropped++
+		}
+		if !slices.ContainsFunc(d.Values, refused) {
 			return d
 		}
 		var values []SettingValue
 		for _, v := range d.Values {
-			if declared(v) {
+			if keep(v) {
 				values = append(values, v)
 			} else {
 				dropped++
@@ -696,24 +738,19 @@ func (f Form) Conform(r ConfigureResponse) (ConfigureResponse, error) {
 	}
 	switch {
 	case r.Saved != nil:
-		saved := keep(*r.Saved)
+		saved := one(*r.Saved)
 		r.Saved = &saved
 	case r.List != nil:
 		datasources := slices.Clone(r.List.Datasources)
 		for i := range datasources {
-			datasources[i] = keep(datasources[i])
+			datasources[i] = one(datasources[i])
 		}
 		r.List = &DatasourceList{Datasources: datasources}
-	case r.Test != nil:
-		for i, issue := range r.Test.Issues {
-			if issue.Field != "" && f.field(issue.Field) == nil {
-				return ConfigureResponse{}, refuse(RuleSetting, "issues", i,
-					"an issue is of a setting that the form does not have")
-			}
-		}
 	}
-	r.DroppedValues = min(dropped, MaxDroppedValues)
-	return r, nil
+	if dropped > 0 {
+		r.DroppedValues = min(r.DroppedValues+dropped, MaxDroppedValues)
+	}
+	return r
 }
 
 // Validate checks the response against its caps and against the request that it answers: it holds the result of the

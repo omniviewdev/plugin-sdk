@@ -2,7 +2,10 @@ package signalstest
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"sync/atomic"
 	"testing/synctest"
 
 	"github.com/omniviewdev/plugin-sdk/internal/credentialshape"
@@ -117,9 +120,10 @@ func configure(
 }
 
 // settings checks the settings of a provider through the glue: it reads the form, tries the datasource of the fixtures
-// with no credential, saves it, reads it back, tests it, discovers and previews with it and removes it. It leaves the
-// provider without the datasource.
-func (q *queries) settings(ctx context.Context, p signals.Configurer) {
+// with no credential, saves it, reads it back, tests it, discovers and previews with it and removes it. Then it saves
+// one that points nowhere and reads the catalog, and one that points to a redirect. It leaves the provider without the
+// datasource. direct is the provider itself, which takes a datasource that the pins of its own slots would refuse.
+func (q *queries) settings(ctx context.Context, p, direct signals.Configurer) {
 	call := func(what string, set func(*signals.ConfigureRequest)) (signals.ConfigureResponse, bool) {
 		return configure(ctx, q.reporter, p, RuleConfigure, what, q.fx.configureRequest(set))
 	}
@@ -164,6 +168,113 @@ func (q *queries) settings(ctx context.Context, p signals.Configurer) {
 		slices.ContainsFunc(listed.List.Datasources, func(d signals.Datasource) bool { return d.ID == want.ID }) {
 		q.add(RuleConfigure, "a datasource that was deleted is still listed")
 	}
+	q.unreachable(ctx, p, form.Settings, want)
+	q.redirected(ctx, p, direct, form.Settings, want)
+}
+
+// pointedAt returns the datasource with every URL of it replaced, and whether it has one.
+func pointedAt(form *signals.Form, d signals.Datasource, url string) (signals.Datasource, bool) {
+	d.Values = slices.Clone(d.Values)
+	found := false
+	for i := range d.Values {
+		if slices.ContainsFunc(form.Fields, func(f signals.SettingField) bool {
+			return f.Name == d.Values[i].Name && f.Type == signals.SettingURL
+		}) {
+			d.Values[i].Value, found = url, true
+		}
+	}
+	return d, found
+}
+
+// quietly makes a call of the settings whose failure is no violation, and returns it.
+func (q *queries) quietly(ctx context.Context, p signals.Configurer, set func(*signals.ConfigureRequest)) error {
+	request := q.fx.configureRequest(set)
+	ctx, cancel := context.WithTimeout(ctx, request.Deadline)
+	defer cancel()
+	_, err := p.Configure(ctx, request)
+	return err
+}
+
+// unreachableURL is of a name that no resolver answers.
+const unreachableURL = "http://unreachable.invalid"
+
+// unreachable saves a datasource whose source cannot be reached, and holds the provider to a catalog all the same.
+func (q *queries) unreachable(ctx context.Context, p signals.Configurer, form *signals.Form, want signals.Datasource) {
+	broken, _ := pointedAt(form, want, unreachableURL)
+	broken.CredentialSlot = "" // A datasource with no slot may point anywhere.
+	if q.quietly(ctx, p, func(r *signals.ConfigureRequest) { r.Save = &broken }) != nil {
+		return
+	}
+	if _, err := q.p.Describe(ctx, signals.DescribeRequest{Connection: q.fx.Connection}); err != nil {
+		q.add(RuleCatalog, "Describe fails with a saved datasource whose source cannot be reached: the host reads it as %s",
+			kindOf(err))
+	}
+	_ = q.quietly(ctx, p, func(r *signals.ConfigureRequest) {
+		r.Delete = &signals.DeleteDatasource{ID: broken.ID}
+	})
+}
+
+// redirected saves the datasource pointed at an origin that redirects to another, and makes the calls that reach a
+// source. A provider that reads over HTTP must not present its credential to the second.
+func (q *queries) redirected(
+	ctx context.Context, p, direct signals.Configurer, form *signals.Form, want signals.Datasource,
+) {
+	if want.CredentialSlot == "" {
+		return
+	}
+	var presented atomic.Bool
+	other := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		if carriesCredential(r) {
+			presented.Store(true)
+		}
+	}))
+	defer other.Close()
+	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL, http.StatusTemporaryRedirect)
+	}))
+	defer first.Close()
+
+	moved, found := pointedAt(form, want, first.URL)
+	// The pins of the provider's slot name no server of the kit, so the save goes to the provider itself.
+	if !found || q.quietly(ctx, direct, func(r *signals.ConfigureRequest) { r.Save = &moved }) != nil {
+		return
+	}
+	_ = q.quietly(ctx, p, func(r *signals.ConfigureRequest) { r.Test = &signals.Datasource{ID: moved.ID} })
+	q.reaches(ctx, p, moved.ID)
+	_ = q.quietly(ctx, p, func(r *signals.ConfigureRequest) {
+		r.Delete = &signals.DeleteDatasource{ID: moved.ID}
+	})
+	if presented.Load() {
+		q.add(RuleCredential, "a credential followed a redirect to another origin than that of the datasource")
+	}
+}
+
+// reaches makes the discovery and the preview of the fixtures, whatever they answer.
+func (q *queries) reaches(ctx context.Context, p signals.Configurer, id string) {
+	if d := q.fx.Configure.Discover; d != nil {
+		discover := *d
+		discover.Datasource = id
+		_ = q.quietly(ctx, p, func(r *signals.ConfigureRequest) { r.Discover = &discover })
+	}
+	if w := q.fx.Configure.Preview; w != nil {
+		preview := *w
+		preview.Datasource = id
+		_ = q.quietly(ctx, p, func(r *signals.ConfigureRequest) { r.Preview = &preview })
+	}
+}
+
+// carriesCredential reports whether a request brings what looks like a credential: in a header or a query that is
+// named as one, or of the shape of one.
+func carriesCredential(r *http.Request) bool {
+	for _, set := range []map[string][]string{r.Header, r.URL.Query()} {
+		for name, values := range set {
+			if credentialshape.NamesCredential(name) || credentialshape.EqualFold(name, "authorization") ||
+				credentialshape.EqualFold(name, "cookie") || slices.ContainsFunc(values, credentialshape.Value) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // unsaved tests the values of a datasource that is not saved, and holds the source to having seen no credential.

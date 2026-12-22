@@ -129,8 +129,13 @@ func (s *Server) readForm(
 	return response.Settings, nil
 }
 
-// checkSlots holds a form to what the plugin declared to the credential service, and each pin to an origin.
+// fieldSlots is the Field of an Error about a credential slot of a form.
+const fieldSlots = "credential_slots"
+
+// checkSlots holds a form to what the plugin declared to the credential service, and each pin to an origin and to a
+// field of SettingURL that it can be compared with.
 func (s *Server) checkSlots(form *signals.Form) error {
+	hasURL := slices.ContainsFunc(form.Fields, func(f signals.SettingField) bool { return f.Type == signals.SettingURL })
 	var declared []string
 	if len(form.CredentialSlots) > 0 && s.slots != nil {
 		declared = s.slots()
@@ -138,14 +143,20 @@ func (s *Server) checkSlots(form *signals.Form) error {
 	for i, slot := range form.CredentialSlots {
 		if !slices.Contains(declared, slot.Name) {
 			return &signals.Error{
-				Rule: signals.RuleSetting, Field: "credential_slots", Row: i,
+				Rule: signals.RuleSetting, Field: fieldSlots, Row: i,
 				Detail: "the form names a credential slot that the plugin did not declare",
+			}
+		}
+		if len(slot.Origins) > 0 && !hasURL {
+			return &signals.Error{
+				Rule: signals.RuleSetting, Field: fieldSlots, Row: i,
+				Detail: "a slot is pinned to origins and the form has no URL to compare with them",
 			}
 		}
 		for _, pin := range slot.Origins {
 			if _, err := credential.Origin(pin); err != nil {
 				return &signals.Error{
-					Rule: signals.RuleSetting, Field: "credential_slots", Row: i,
+					Rule: signals.RuleSetting, Field: fieldSlots, Row: i,
 					Detail: "a slot is pinned to what is no origin",
 				}
 			}
@@ -249,9 +260,10 @@ func admissionStatus(err error) error {
 // Configure asks the plugin for one operation on the settings of a connection, and returns the response that passes
 // ConfigureResponse.Validate.
 //
-// It is sent only to a plugin that has said in a catalog that it serves it (Catalog.Configure), and a client that has
-// read none reads the catalog of the connection first. A plugin that has not, which one built before the operation
-// cannot, is answered here with Unimplemented.
+// It is not sent to a plugin that has said in a catalog that it does not serve it (Catalog.Configure), which one built
+// before the operation always does: such a call is answered here with Unimplemented. A client that has read no catalog
+// reads that of the connection first. A catalog that fails says nothing, and the request is sent: a person mends a
+// broken datasource with it, and a plugin that does not know the method answers Unimplemented and does nothing.
 func (c *Client) Configure(
 	ctx context.Context, request signals.ConfigureRequest,
 ) (signals.ConfigureResponse, error) {
@@ -260,11 +272,11 @@ func (c *Client) Configure(
 	}
 	if c.configures.Load() == configureUnknown {
 		_, err := c.Describe(ctx, signals.DescribeRequest{Connection: request.Connection})
-		if err != nil && c.configures.Load() == configureUnknown {
+		if c.configures.Load() == configureUnknown && status.Code(err) == codes.Unimplemented {
 			return signals.ConfigureResponse{}, err
 		}
 	}
-	if c.configures.Load() != configureServed {
+	if c.configures.Load() == configureNotServed {
 		return signals.ConfigureResponse{}, status.Error(codes.Unimplemented, signals.FailUnsupported.Sentence())
 	}
 	reply := &replyCodec{}
@@ -277,6 +289,7 @@ func (c *Client) Configure(
 	}
 	response, err := signals.ConfigureResponseFromProto(out)
 	if err == nil {
+		response = response.Redacted()
 		err = response.Validate(request)
 	}
 	if err != nil {

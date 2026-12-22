@@ -334,6 +334,39 @@ func TestAReplyIsHeldToTheNamesOfTheForm(t *testing.T) {
 	requireRule(t, err, signals.RuleSetting)
 }
 
+// A value that looks like a credential in what is read, a false positive or one that was saved before the rules grew,
+// is left out and counted: it does not lock the person out of every datasource of the connection.
+func TestASecretThatIsReadIsDroppedAndCounted(t *testing.T) {
+	held := func(id, name string, values ...signals.SettingValue) signals.Datasource {
+		return signals.Datasource{ID: id, Name: name, Values: values}
+	}
+	org := signals.SettingValue{Name: "org", Value: "1"}
+	leaked := signals.SettingValue{Name: "tenant", Value: "Bearer 0123456789abcdef"}
+	named := signals.SettingValue{Name: "api_token", Value: "x"}
+	queried := signals.SettingValue{Name: "url", Value: "https://m/?k=1"}
+	list := configureWith(func(r *signals.ConfigureRequest) { r.List = &signals.ListDatasources{} })
+	given := []signals.Datasource{
+		held("d1", "One", org, leaked, named, queried), held("d2", "password=hunter2", org), held("d3", "Three", org),
+	}
+	reply := signals.ConfigureResponse{List: &signals.DatasourceList{Datasources: given}, DroppedValues: 2}
+
+	got := reply.Redacted()
+	require.Equal(t, []signals.Datasource{held("d1", "One", org), held("d2", "d2", org), held("d3", "Three", org)},
+		got.List.Datasources, "a name that is dropped is the id in its place")
+	require.Equal(t, 6, got.DroppedValues)
+	require.NoError(t, got.Validate(list))
+	require.Len(t, given[0].Values, 4, "the answer that is given is not changed")
+
+	d := held("d1", "One", org, leaked)
+	saved := signals.ConfigureResponse{Saved: &d}.Redacted()
+	require.Equal(t, held("d1", "One", org), *saved.Saved)
+	require.Equal(t, 1, saved.DroppedValues)
+
+	conformed, err := testForm().Conform(signals.ConfigureResponse{Saved: &d})
+	require.NoError(t, err)
+	require.Equal(t, saved, conformed)
+}
+
 func TestAUsedSlotIsOneOfTheForm(t *testing.T) {
 	d := datasource(func(d *signals.Datasource) { d.CredentialSlot = "bearer" })
 	require.NoError(t, testForm().Check(d))

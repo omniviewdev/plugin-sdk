@@ -110,6 +110,12 @@ func TestAProviderWithSettingsThatKeepsTheContractPasses(t *testing.T) {
 	require.Empty(t, violations, summary(violations))
 }
 
+func TestAProviderThatStaysOnItsOriginPasses(t *testing.T) {
+	p, fx := overHTTP(sameOrigin)()
+	violations := signalstest.Check(t, p, fx)
+	require.Empty(t, violations, summary(violations))
+}
+
 // Every rule that the kit checks has a provider that breaks it, and the kit fails that provider with the rule.
 func TestEveryBrokenProviderFailsWithItsRule(t *testing.T) {
 	cases := []struct {
@@ -131,6 +137,9 @@ func TestEveryBrokenProviderFailsWithItsRule(t *testing.T) {
 			configured(func(p *configurable) signals.Provider { return refusesToDeleteTwice{p} })},
 		{"a save that adds a datasource each time that it is sent", signalstest.RuleConfigure,
 			configured(func(p *configurable) signals.Provider { return addsOnEverySave{p} })},
+		{"a credential that follows a redirect to another origin", signalstest.RuleCredential, overHTTP(nil)},
+		{"a catalog that fails when a datasource is unreachable", signalstest.RuleCatalog,
+			configured(func(p *configurable) signals.Provider { return describeNeedsItsSource{p} })},
 		{"a discovery of more values than were asked for", signalstest.RuleDiscover, settings(discoversTooMany)},
 		{"a preview of another connection", signalstest.RulePreview, settings(previewsAnotherConnection)},
 		{"a save that ends the open sessions", signalstest.RuleReconfigure,

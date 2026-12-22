@@ -37,9 +37,10 @@
 // (signals.Form.Conform) and is held to the request (ConfigureResponse.Validate).
 //
 // The plugin's server says in each catalog whether it serves Configure (signals.Catalog.Configure), and the client
-// sends none to a plugin that has not said it: such a call is answered Unimplemented here, and a plugin built before
-// the operation is never sent it. Configure is told to no session: a session keeps the settings that it was opened
-// with.
+// sends none to a plugin whose catalog does not say it: such a call is answered Unimplemented here. When the catalog
+// cannot be read the client sends the request, which a plugin that does not know the method answers Unimplemented.
+// The client reads an answer Redacted, so that one text that looks like a credential is left out and counted and does
+// not fail the list. Configure is told to no session: a session keeps the settings that it was opened with.
 //
 // # The stream
 //

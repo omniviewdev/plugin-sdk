@@ -40,10 +40,12 @@ type configurable struct {
 	*fake
 	form      signals.Form
 	configure func(context.Context, signals.ConfigureRequest) (signals.ConfigureResponse, error)
+	// broken is what Describe fails with.
+	broken error
 }
 
 func (p *configurable) Describe(context.Context, signals.DescribeRequest) (signals.Catalog, error) {
-	return signals.Catalog{}, nil
+	return signals.Catalog{}, p.broken
 }
 
 func (p *configurable) Configure(
@@ -176,6 +178,79 @@ func TestAProviderWithoutConfigureIsUnimplemented(t *testing.T) {
 	}}
 	_, err := serveSettings(t, plain).Configure(t.Context(), listRequest())
 	require.Equal(t, codes.Unimplemented, status.Code(err), "the host reads that as unsupported")
+}
+
+// A provider whose catalog depends on a source that is broken must still take the save that mends it: a client that
+// could not read the catalog sends Configure, and a plugin that does not know it answers Unimplemented.
+func TestAPluginWhoseDescribeFailsIsStillSentItsSave(t *testing.T) {
+	provider := settingsProvider(t, echoSave)
+	provider.broken = signals.Unavailable(nil)
+	got, err := serveSettings(t, provider).Configure(t.Context(), saveRequest("https://m"))
+	require.NoError(t, err)
+	require.Equal(t, "d1", got.Saved.ID)
+
+	for name, tc := range map[string]struct {
+		describe codes.Code
+		sent     bool
+	}{
+		"a plugin that does not know Configure": {codes.Unavailable, true},
+		"a plugin that does not know Describe":  {codes.Unimplemented, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sent := false
+			client := signalsplugin.NewClient(serveRogue(t, &rogue{
+				describe: func(context.Context, *signalspb.DescribeRequest) (*signalspb.Catalog, error) {
+					return nil, status.Error(tc.describe, "no")
+				},
+				configure: func(context.Context, *signalspb.ConfigureRequest) (*signalspb.ConfigureResponse, error) {
+					sent = true
+					return nil, status.Error(codes.Unimplemented, "unknown method")
+				},
+			}))
+			_, refused := client.Configure(t.Context(), listRequest())
+			require.Equal(t, codes.Unimplemented, status.Code(refused), "%v", refused)
+			require.Equal(t, signals.FailUnsupported.Sentence(), status.Convert(refused).Message())
+			require.Equal(t, tc.sent, sent)
+		})
+	}
+}
+
+// What a slot is pinned to is checked against the URLs of a datasource, so a form that pins one and has no URL says
+// its destination in a field that nothing checks.
+func TestAFormThatPinsASlotAndHasNoURLIsInternal(t *testing.T) {
+	provider := settingsProvider(t, nil)
+	provider.form.Fields = []signals.SettingField{{Name: "host", Type: signals.SettingText}}
+	for _, request := range []signals.ConfigureRequest{
+		listRequest(), configuration(func(r *signals.ConfigureRequest) { r.Settings = &signals.ReadSettings{} }),
+	} {
+		_, err := serveSettings(t, provider).Configure(t.Context(), request)
+		require.Equal(t, codes.Internal, status.Code(err), "%v", err)
+	}
+}
+
+// What a plugin holds that looks like a credential never reaches the host, and does not take the rest with it.
+func TestACredentialInAnAnswerIsDroppedByBothEnds(t *testing.T) {
+	leaking := newDatasource("https://m")
+	leaking.Values = append(leaking.Values, signals.SettingValue{Name: "note", Value: "Bearer hunter2hunter2"})
+	reply := signals.ConfigureResponse{List: &signals.DatasourceList{Datasources: []signals.Datasource{leaking}}}
+	served := serveSettings(t, settingsProvider(t,
+		func(context.Context, signals.ConfigureRequest) (signals.ConfigureResponse, error) { return reply, nil }))
+	rogued := signalsplugin.NewClient(serveRogue(t, &rogue{
+		describe: func(context.Context, *signalspb.DescribeRequest) (*signalspb.Catalog, error) {
+			return &signalspb.Catalog{Configure: true}, nil
+		},
+		configure: func(context.Context, *signalspb.ConfigureRequest) (*signalspb.ConfigureResponse, error) {
+			return reply.ToProto(), nil
+		},
+	}))
+	for name, client := range map[string]*signalsplugin.Client{"the SDK's server": served, "another's": rogued} {
+		t.Run(name, func(t *testing.T) {
+			got, err := client.Configure(t.Context(), listRequest())
+			require.NoError(t, err)
+			require.Equal(t, []signals.Datasource{newDatasource("https://m")}, got.List.Datasources)
+			require.Equal(t, 1, got.DroppedValues)
+		})
+	}
 }
 
 // The operation runs under the admission of its connection, as the resources' own calls do. A plugin that has no
@@ -346,13 +421,11 @@ func TestAValueOfASettingThatTheFormNoLongerHasIsDroppedAndCounted(t *testing.T)
 }
 
 func TestAConfigureAnswerThatBreaksTheContractIsInternal(t *testing.T) {
-	leaking := newDatasource("https://m")
-	leaking.Values = append(leaking.Values, signals.SettingValue{Name: "note", Value: "Bearer hunter2hunter2"})
 	for name, reply := range map[string]signals.ConfigureResponse{
 		"the result of another operation": {Deleted: &signals.Deleted{}},
 		"no result":                       {},
-		"a credential in a value": {
-			List: &signals.DatasourceList{Datasources: []signals.Datasource{leaking}},
+		"a datasource with no id": {
+			List: &signals.DatasourceList{Datasources: []signals.Datasource{{Name: "n"}}},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -361,7 +434,6 @@ func TestAConfigureAnswerThatBreaksTheContractIsInternal(t *testing.T) {
 			got, err := client.Configure(t.Context(), listRequest())
 			require.Equal(t, codes.Internal, status.Code(err), "%v", err)
 			require.Equal(t, signals.ConfigureResponse{}, got)
-			require.NotContains(t, err.Error(), "hunter2")
 		})
 	}
 }
@@ -392,14 +464,10 @@ func TestTheClientRefusesAConfigureAnswerThatBreaksTheContract(t *testing.T) {
 	smuggled := signals.ConfigureResponse{Settings: &signals.Form{
 		Fields: []signals.SettingField{{Name: "password", Type: signals.SettingText}},
 	}}
-	secret := newDatasource("https://m/?key=1")
 	for name, reply := range map[string]signals.ConfigureResponse{
 		"more values than the cap": long,
 		"a form with a secret":     smuggled,
 		"another operation":        {Deleted: &signals.Deleted{}},
-		"a URL that carries more than a place": {
-			Saved: &secret,
-		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			client := signalsplugin.NewClient(serveRogue(t, &rogue{
@@ -410,11 +478,8 @@ func TestTheClientRefusesAConfigureAnswerThatBreaksTheContract(t *testing.T) {
 					return reply.ToProto(), nil
 				},
 			}))
-			request := configuration(func(r *signals.ConfigureRequest) { r.Settings = &signals.ReadSettings{} })
-			if reply.Saved != nil {
-				request = saveRequest("https://m")
-			}
-			got, err := client.Configure(t.Context(), request)
+			got, err := client.Configure(t.Context(),
+				configuration(func(r *signals.ConfigureRequest) { r.Settings = &signals.ReadSettings{} }))
 			require.Equal(t, codes.Internal, status.Code(err), "%v", err)
 			require.Equal(t, signals.ConfigureResponse{}, got)
 		})

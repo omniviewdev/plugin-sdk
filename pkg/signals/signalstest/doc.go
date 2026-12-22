@@ -41,7 +41,10 @@
 //     no credential (credential); the datasource of the fixtures is saved twice and listed once, tested, and removed
 //     twice (configure); the discovery and the preview of the fixtures answer within their caps and of the connection
 //     and the subject that were asked (discover, preview). With a live session, a save over the datasource and its
-//     removal neither end the session nor take a line from it (reconfigure).
+//     removal neither end the session nor take a line from it (reconfigure). With a saved datasource that cannot be
+//     reached, Describe still answers (catalog). A datasource that uses a slot is pointed at a server of the kit that
+//     redirects to another, and no credential reaches the second (credential). This sees a provider that reads over
+//     plain HTTP, and not one that presents a client certificate.
 //
 // # How it runs
 //

@@ -3,6 +3,7 @@ package signalstest_test
 import (
 	"context"
 	"io"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -451,6 +452,91 @@ func (p addsOnEverySave) Configure(
 		return signals.ConfigureResponse{Saved: r.Save}, nil
 	}
 	return p.configurable.Configure(ctx, r)
+}
+
+// describeNeedsItsSource fails Describe while a datasource is saved whose source it cannot reach, so that a person who
+// saved a wrong URL is left with no catalog.
+type describeNeedsItsSource struct{ *configurable }
+
+func (p describeNeedsItsSource) Describe(ctx context.Context, r signals.DescribeRequest) (signals.Catalog, error) {
+	p.mu.Lock()
+	broken := slices.ContainsFunc(p.saved, func(d signals.Datasource) bool {
+		return slices.ContainsFunc(d.Values, func(v signals.SettingValue) bool {
+			return strings.HasSuffix(v.Value, ".invalid")
+		})
+	})
+	p.mu.Unlock()
+	if broken {
+		return signals.Catalog{}, signals.Unavailable(nil)
+	}
+	return p.configurable.Describe(ctx, r)
+}
+
+// readsOverHTTP tests a saved datasource by a request to its URL, with the credential attached by the transport, which
+// attaches it to every request that the client makes, a redirect's too.
+type readsOverHTTP struct {
+	*configurable
+	client *http.Client
+}
+
+type attachesACredential struct{ base http.RoundTripper }
+
+func (a attachesACredential) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer kit-test")
+	return a.base.RoundTrip(r)
+}
+
+// overHTTP is a provider that reads over HTTP, with the redirect rule of the client.
+func overHTTP(redirect func(*http.Request, []*http.Request) error) build {
+	return configured(func(p *configurable) signals.Provider {
+		return readsOverHTTP{p, &http.Client{
+			Transport:     attachesACredential{&http.Transport{DisableKeepAlives: true}},
+			CheckRedirect: redirect,
+		}}
+	})
+}
+
+// sameOrigin is the redirect rule that the contract asks for.
+func sameOrigin(r *http.Request, via []*http.Request) error {
+	if r.URL.Scheme != via[0].URL.Scheme || r.URL.Host != via[0].URL.Host {
+		return http.ErrUseLastResponse
+	}
+	return nil
+}
+
+func (p readsOverHTTP) Configure(
+	ctx context.Context, r signals.ConfigureRequest,
+) (signals.ConfigureResponse, error) {
+	if r.Test != nil && r.Test.ByID() {
+		if err := p.reach(ctx, r.Test.ID); err != nil {
+			return signals.ConfigureResponse{}, signals.Unavailable(err)
+		}
+	}
+	return p.configurable.Configure(ctx, r)
+}
+
+// reach makes the request to the URL of a saved datasource.
+func (p readsOverHTTP) reach(ctx context.Context, id string) error {
+	p.mu.Lock()
+	url := ""
+	if i := p.at(id); i >= 0 {
+		url = p.saved[i].Values[0].Value
+	}
+	p.mu.Unlock()
+	// Only the kit's own servers: the fixtures' URL is of no server.
+	if !strings.HasPrefix(url, "http://127.0.0.1:") {
+		return nil
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	response, err := p.client.Do(request)
+	if err != nil {
+		return err
+	}
+	return response.Body.Close()
 }
 
 // endsSessionsOnSave ends the session that was opened last when a datasource is saved over or removed, which the
