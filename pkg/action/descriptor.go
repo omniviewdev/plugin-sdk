@@ -175,7 +175,7 @@ type Descriptor struct {
 	// Keywords are the words a search matches besides the label and the description: at most 8, each one
 	// lowercase word of 1 to 32 characters, none twice. Nothing folds or trims them, so a keyword that is
 	// not already in that form refuses the descriptor.
-	Keywords  []string `json:"keywords,omitempty"`
+	Keywords  []string `budget:"free-when-absent" json:"keywords,omitempty"`
 	Icon      string   `json:"icon"`
 	Scope     Scope    `json:"scope"`
 	Streaming bool     `json:"streaming"`

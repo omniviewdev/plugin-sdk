@@ -31,16 +31,17 @@ func admissionNodes(t *testing.T, c Catalog) int {
 }
 
 // A type that declares no presentation costs the reflection admission nothing for it: the nodes of a catalog without
-// blocks are what they were before the member existed (measured on SDK main before it: 10, 34 and 58 nodes for 0, 1
-// and 2 minimal types), so a catalog that was admitted before is admitted still.
+// blocks are what they were before the member existed. They are what SDK v0.58.0 charged (10, 31 and 52 nodes for 0,
+// 1 and 2 minimal types, read off the walk of that tag), so a catalog that was admitted then is admitted still. The
+// other members added since are held in admission_legacy_cost_internal_test.go.
 func TestAnAbsentPresentationCostsNoAdmissionNodes(t *testing.T) {
-	for n, want := range map[int]int{0: 10, 1: 34, 2: 58} {
+	for n, want := range map[int]int{0: 10, 1: 31, 2: 52} {
 		if got := admissionNodes(t, minimalCatalog(n)); got != want {
 			t.Errorf("%d minimal types cost %d nodes, want %d", n, got, want)
 		}
 	}
 	// The most minimal types that the budget admitted before the member.
-	const admittedBefore = (maxDomainNodes*reflectionNodeAllowance - 10) / 24
+	const admittedBefore = (maxDomainNodes*reflectionNodeAllowance - 10) / 21
 	if err := admission(minimalCatalog(admittedBefore)); err != nil {
 		t.Fatalf("a catalog of %d minimal types was admitted before and is refused now: %v", admittedBefore, err)
 	}
