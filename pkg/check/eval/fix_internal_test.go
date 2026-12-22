@@ -172,8 +172,8 @@ func TestAnElementOfATypedBodyHasItsType(t *testing.T) {
 	}
 }
 
-// A value is followed 32 levels down and no further. CEL's memory limit measures a value 5 levels deep, so no
-// expression gives the encoder such a value today: the cap is pinned on the encoder.
+// A value is followed 32 levels down and no further. CEL measures a value 5 levels deep, but it remembers the
+// size of each list once measured, so a literal that is built level by level reaches the encoder.
 func TestEvidenceHasADepthCap(t *testing.T) {
 	var value ref.Val = types.Int(1)
 	for depth := 1; depth <= 40; depth++ {
@@ -182,6 +182,19 @@ func TestEvidenceHasADepthCap(t *testing.T) {
 		if want := depth > 32; errors.Is(err, errUnrepresentable) != want {
 			t.Fatalf("depth %d: %v", depth, err)
 		}
+	}
+}
+
+// Evidence that a literal nests deeper than the cap has no JSON form.
+func TestANestedLiteralReachesTheDepthCap(t *testing.T) {
+	data := widgetCheck()
+	data.When = "true"
+	data.Evidence = map[string]string{
+		"x": strings.Repeat("[", maxJSONDepth+1) + "self.facts.n" + strings.Repeat("]", maxJSONDepth+1),
+	}
+	got := evaluate(t, load(t, data), widget(facts{"n": resourcev2.NumberFact(1)})).Evidence[0]
+	if got.Reason != check.ReasonInvalid || got.Value != nil {
+		t.Fatalf("%+v", got)
 	}
 }
 
@@ -209,6 +222,77 @@ func TestTheRedactorIsGivenTheSubject(t *testing.T) {
 	}
 	if redactor.source != "the-source" || !redactor.sensitive {
 		t.Fatalf("given %v, %v", redactor.source, redactor.sensitive)
+	}
+}
+
+// A body is held to the rule of the protocol before it is converted.
+func TestABodyIsAdmittedByTheRuleOfTheProtocol(t *testing.T) {
+	epoch := resourcev2.Value{Kind: "timestamp", Timestamp: "1970-01-01T00:00:00Z"}
+	fits := []resourcev2.Value{{Kind: "string", String: strings.Repeat("s", resourcev2.MaxDocumentBytes-100)}}
+	for range 8 {
+		fits = append(fits, epoch)
+	}
+	for _, row := range []struct {
+		name  string
+		value resourcev2.Value
+		want  failure
+	}{
+		{"a list that fits the wire", resourcev2.Value{Kind: "list", List: fits}, noFailure()},
+		{
+			"a string of the byte limit, over it once framed",
+			resourcev2.Value{Kind: "string", String: strings.Repeat("s", resourcev2.MaxDocumentBytes)},
+			failure{reason: check.ReasonOverBudget, detail: detailBodySize},
+		},
+		{
+			"a kind of a megabyte", resourcev2.Value{Kind: strings.Repeat("k", 1<<20)},
+			failure{reason: check.ReasonInvalid, detail: detailBodyValue},
+		},
+		{
+			"a payload of another kind", resourcev2.Value{Kind: "null", String: "x"},
+			failure{reason: check.ReasonInvalid, detail: detailBodyValue},
+		},
+	} {
+		if got := admitBody(row.value); got != row.want {
+			t.Errorf("%s: %+v, want %+v", row.name, got, row.want)
+		}
+	}
+}
+
+// cancellingFacts ends the context of the evaluation when a fact is read.
+type cancellingFacts struct {
+	facts
+
+	cancel context.CancelFunc
+}
+
+func (c cancellingFacts) Lookup(name string) (resourcev2.FactValue, bool) {
+	c.cancel()
+	return c.facts.Lookup(name)
+}
+
+// A context that ends while the facts are read gives no verdict, whichever way the evaluation returns.
+func TestAContextThatEndsInPreparationGivesNoVerdict(t *testing.T) {
+	prefiltered := widgetCheck()
+	missing := widgetCheck()
+	missing.When = `self.facts.other == "x"`
+	tooLong := eachCheck()
+	list := make([]string, MaxEachElements+1)
+	for name, row := range map[string]struct {
+		data  check.Check
+		facts facts
+	}{
+		"decided by an anchor":     {prefiltered, facts{"status": text("ok")}},
+		"a fact is absent":         {missing, facts{}},
+		"the list of each is long": {tooLong, facts{"pods": resourcev2.StringsFact(list)}},
+	} {
+		p, _ := load(t, row.data).Program(Env{})
+		ctx, cancel := context.WithCancel(context.Background())
+		b := newBinding(passthrough{})
+		b.reset(Subject{Source: nil, Sensitive: false, Facts: cancellingFacts{row.facts, cancel}, Body: nil})
+		out, spent, err := b.evaluate(ctx, p, request{params: nil, now: epoch(), fired: nil}, nil)
+		if !errors.Is(err, context.Canceled) || len(out) != 0 || spent != 0 || b.takePrefiltered() != 0 {
+			t.Errorf("%s: %d results, %d units, %v", name, len(out), spent, err)
+		}
 	}
 }
 

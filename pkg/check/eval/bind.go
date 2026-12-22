@@ -24,35 +24,18 @@ const (
 	detailBodySize  = "the body is larger than an evaluation reads"
 )
 
-// bodyBudget is what is left of the limits of a body: those of a value that the protocol carries, so that no
-// body a plugin can send is over them.
-type bodyBudget struct{ nodes, bytes int }
-
-// withinBodyBudget reports whether a body is within the limits. It is asked before the body is converted, and
-// its work is bounded by them, for a value that holds itself too.
-func withinBodyBudget(value resourcev2.Value) bool {
-	budget := bodyBudget{nodes: resourcev2.MaxValueNodes, bytes: resourcev2.MaxDocumentBytes}
-	return budget.take(&value, 0)
-}
-
-func (left *bodyBudget) take(v *resourcev2.Value, depth int) bool {
-	left.nodes--
-	left.bytes -= len(v.String) + len(v.Int) + len(v.Uint) + len(v.Timestamp)
-	if left.nodes < 0 || left.bytes < 0 || depth > resourcev2.MaxValueDepth || len(v.List)+len(v.Map) > left.nodes {
-		return false
+// admitBody says why a body is not converted: it is held to the rule of the protocol for a value
+// (resourcev2.ValidateValue), so no body a plugin can send is refused. The rule bounds its own work, for a value
+// that holds itself too, and its refusals hold no text of the value.
+func admitBody(value resourcev2.Value) failure {
+	err := resourcev2.ValidateValue(value)
+	switch {
+	case err == nil:
+		return noFailure()
+	case resourcev2.ErrorCode(err) == "RESOURCE_LIMIT":
+		return failure{reason: check.ReasonOverBudget, detail: detailBodySize}
 	}
-	for i := range v.List {
-		if !left.take(&v.List[i], depth+1) {
-			return false
-		}
-	}
-	for key, item := range v.Map {
-		left.bytes -= len(key)
-		if !left.take(&item, depth+1) {
-			return false
-		}
-	}
-	return true
+	return failure{reason: check.ReasonInvalid, detail: detailBodyValue}
 }
 
 // binding is what a subject offers to the checks that are evaluated on it. It
@@ -218,9 +201,9 @@ func (b *binding) readBody(ctx context.Context) failure {
 			b.body.fail = fail
 			return fail
 		}
-		if !withinBodyBudget(value) {
-			b.body.fail = failure{reason: check.ReasonOverBudget, detail: detailBodySize}
-			return b.body.fail
+		if refused := admitBody(value); refused.failed() {
+			b.body.fail = refused
+			return refused
 		}
 		converted, err := celprofile.ToCEL(value)
 		if err != nil {

@@ -21,6 +21,9 @@ import (
 // alone and no buffer of the binding refers to it, so a receiver may keep it as it is: the findings store does, without
 // a copy, and nothing changes it afterwards. Part points into the storage of the parts of one evaluate call, which
 // would stay in memory for as long as the pointer does, so a receiver that keeps a part copies it.
+//
+// Part.Name is data of the subject, part of the identity of a finding. It never passes the Redactor and it is
+// not escaped: whoever shows it escapes it.
 type Evaluation struct {
 	// Check is the id of the check.
 	Check string
@@ -29,9 +32,6 @@ type Evaluation struct {
 	// from a check that has parts, says the whole list could not be judged, and it
 	// holds for every part the check had on the subject.
 	Part *resourcev2.Part
-	// Part.Name is data of the subject, part of the identity of a finding. It never passes the Redactor and it is
-	// not escaped: whoever shows it escapes it.
-
 	// Result is what the evaluation decided.
 	Result check.Result
 }
@@ -71,15 +71,37 @@ func (b *binding) evaluate(
 	if err := ctx.Err(); err != nil {
 		return dst, 0, err
 	}
+	start, prefiltered := len(dst), b.prefiltered
+	out, spent, err := b.verdicts(ctx, p, r, dst)
+	// The one way out with a verdict: whatever decided it, a context that has ended gives none.
+	if err == nil {
+		err = ctx.Err()
+	}
+	if err != nil {
+		b.prefiltered = prefiltered
+		return out[:start], 0, err
+	}
+	return out, spent, nil
+}
+
+// verdicts is evaluate without the last look at the context.
+func (b *binding) verdicts(
+	ctx context.Context,
+	p *Program,
+	r request,
+	dst []Evaluation,
+) ([]Evaluation, uint64, error) {
 	b.meter = meter{spent: 0}
 	b.act = activation{self: b.self, params: r.params, now: nil, element: nil, as: ""}
 	if p.check.step > 0 {
 		b.act.now = types.Timestamp{Time: r.now.Truncate(p.check.step).UTC()}
 	}
-	if fail := b.prepare(ctx, p); fail.failed() {
-		if err := ctx.Err(); err != nil {
-			return dst, 0, err
-		}
+	fail := b.prepare(ctx, p)
+	// The ports ran: no program runs for a context that they outlived.
+	if err := ctx.Err(); err != nil {
+		return dst, 0, err
+	}
+	if fail.failed() {
 		return append(dst, b.unknown(p, fail)), 0, nil
 	}
 	if p.check.data.Each == nil {
@@ -98,11 +120,7 @@ func (b *binding) evaluate(
 				Evaluation{Check: p.check.data.ID, Part: nil, Result: cleared},
 			), 0, nil
 		}
-		result := b.judge(ctx, p)
-		if err := ctx.Err(); err != nil {
-			return dst, 0, err
-		}
-		return append(dst, Evaluation{Check: p.check.data.ID, Part: nil, Result: result}), b.meter.spent, nil
+		return append(dst, Evaluation{Check: p.check.data.ID, Part: nil, Result: b.judge(ctx, p)}), b.meter.spent, nil
 	}
 	return b.judgeEach(ctx, p, r.fired, dst)
 }
@@ -218,9 +236,6 @@ func (b *binding) judgeEach(
 			dst,
 			Evaluation{Check: p.check.data.ID, Part: &parts[len(parts)-1], Result: result},
 		)
-	}
-	if err := ctx.Err(); err != nil {
-		return dst[:start], 0, err
 	}
 	// The last element can pass the limit too, and then the list is no more judged than if an earlier one had.
 	if b.meter.over() {
