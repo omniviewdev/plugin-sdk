@@ -29,6 +29,9 @@ type Evaluation struct {
 	// from a check that has parts, says the whole list could not be judged, and it
 	// holds for every part the check had on the subject.
 	Part *resourcev2.Part
+	// Part.Name is data of the subject, part of the identity of a finding. It never passes the Redactor and it is
+	// not escaped: whoever shows it escapes it.
+
 	// Result is what the evaluation decided.
 	Result check.Result
 }
@@ -95,10 +98,11 @@ func (b *binding) evaluate(
 				Evaluation{Check: p.check.data.ID, Part: nil, Result: cleared},
 			), 0, nil
 		}
-		return append(
-			dst,
-			Evaluation{Check: p.check.data.ID, Part: nil, Result: b.judge(ctx, p)},
-		), b.meter.spent, nil
+		result := b.judge(ctx, p)
+		if err := ctx.Err(); err != nil {
+			return dst, 0, err
+		}
+		return append(dst, Evaluation{Check: p.check.data.ID, Part: nil, Result: result}), b.meter.spent, nil
 	}
 	return b.judgeEach(ctx, p, r.fired, dst)
 }
@@ -214,6 +218,14 @@ func (b *binding) judgeEach(
 			dst,
 			Evaluation{Check: p.check.data.ID, Part: &parts[len(parts)-1], Result: result},
 		)
+	}
+	if err := ctx.Err(); err != nil {
+		return dst[:start], 0, err
+	}
+	// The last element can pass the limit too, and then the list is no more judged than if an earlier one had.
+	if b.meter.over() {
+		return append(dst[:start], b.unknown(p, failure{reason: check.ReasonOverBudget, detail: detailCost})),
+			b.meter.spent, nil
 	}
 	return b.clearGone(p, kind, fired, dst), b.meter.spent, nil
 }

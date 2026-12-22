@@ -111,6 +111,10 @@ func (s *paramSet) bind(overrides map[string]json.RawMessage) (map[string]any, e
 
 // value checks one JSON value against the schema of the param, and converts it to the CEL value of its type.
 func (d *paramDecl) value(raw json.RawMessage) (any, error) {
+	// Asked before the value is copied: the reader of the validator takes no more.
+	if len(raw)+len(d.name)+len(`{"":}`) > maxWrappedValueBytes {
+		return nil, errParamType
+	}
 	wrapped := make([]byte, 0, len(raw)+len(d.name)+len(`{"":}`))
 	wrapped = append(wrapped, `{"`...)
 	wrapped = append(wrapped, d.name...)
@@ -128,6 +132,9 @@ func (d *paramDecl) value(raw json.RawMessage) (any, error) {
 	}
 	return nativeValue(d.property, decoded)
 }
+
+// maxWrappedValueBytes is the most bytes that the validator of an action schema reads (package action).
+const maxWrappedValueBytes = 1 << 20
 
 // paramType is the type of a param for the checker.
 func paramType(property action.SchemaProperty) *types.Type {

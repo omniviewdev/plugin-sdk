@@ -21,7 +21,39 @@ const (
 	detailNoBody    = "the subject has no body"
 	detailBodyRead  = "the body could not be read"
 	detailBodyValue = "the body holds a value that CEL cannot read"
+	detailBodySize  = "the body is larger than an evaluation reads"
 )
+
+// bodyBudget is what is left of the limits of a body: those of a value that the protocol carries, so that no
+// body a plugin can send is over them.
+type bodyBudget struct{ nodes, bytes int }
+
+// withinBodyBudget reports whether a body is within the limits. It is asked before the body is converted, and
+// its work is bounded by them, for a value that holds itself too.
+func withinBodyBudget(value resourcev2.Value) bool {
+	budget := bodyBudget{nodes: resourcev2.MaxValueNodes, bytes: resourcev2.MaxDocumentBytes}
+	return budget.take(&value, 0)
+}
+
+func (left *bodyBudget) take(v *resourcev2.Value, depth int) bool {
+	left.nodes--
+	left.bytes -= len(v.String) + len(v.Int) + len(v.Uint) + len(v.Timestamp)
+	if left.nodes < 0 || left.bytes < 0 || depth > resourcev2.MaxValueDepth || len(v.List)+len(v.Map) > left.nodes {
+		return false
+	}
+	for i := range v.List {
+		if !left.take(&v.List[i], depth+1) {
+			return false
+		}
+	}
+	for key, item := range v.Map {
+		left.bytes -= len(key)
+		if !left.take(&item, depth+1) {
+			return false
+		}
+	}
+	return true
+}
 
 // binding is what a subject offers to the checks that are evaluated on it. It
 // converts each fact and the body to CEL values at most once for all of them, and
@@ -112,6 +144,10 @@ func (b *binding) release() {
 	clear(b.absent)
 	clear(b.self)
 	b.self[factsField] = b.facts
+	// The scratch holds text of the subject.
+	clear(b.keys)
+	clear(b.json[:cap(b.json)])
+	b.json = b.json[:0]
 	b.act.element = nil
 	b.body = bodyState{done: false, fail: noFailure()}
 }
@@ -173,7 +209,17 @@ func (b *binding) readBody(ctx context.Context) failure {
 	default:
 		value, err := b.subject.Body(ctx)
 		if err != nil {
-			b.body.fail = failure{reason: check.ReasonUnavailable, detail: detailBodyRead}
+			fail := failure{reason: check.ReasonUnavailable, detail: detailBodyRead}
+			// A read that the context stopped says nothing about the body: it is read again.
+			if ctx.Err() != nil {
+				b.body.done = false
+				return fail
+			}
+			b.body.fail = fail
+			return fail
+		}
+		if !withinBodyBudget(value) {
+			b.body.fail = failure{reason: check.ReasonOverBudget, detail: detailBodySize}
 			return b.body.fail
 		}
 		converted, err := celprofile.ToCEL(value)

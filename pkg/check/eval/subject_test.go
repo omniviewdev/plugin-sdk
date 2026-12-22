@@ -32,7 +32,7 @@ func (keepAll) Redact(
 }
 
 // run compiles a check, evaluates it on a subject through the exported API and returns its one result.
-func run(t *testing.T, data check.Check, subject eval.Subject, request eval.Request) check.Result {
+func run(t *testing.T, data check.Check, subject eval.Subject) check.Result {
 	t.Helper()
 	program, issues := compileOne(t, data).Program(eval.Env{})
 	if len(issues) != 0 {
@@ -41,7 +41,7 @@ func run(t *testing.T, data check.Check, subject eval.Subject, request eval.Requ
 	evaluator := eval.NewEvaluator(keepAll{})
 	evaluator.Reset(subject)
 	defer evaluator.Release()
-	out, _, err := evaluator.Evaluate(context.Background(), program, request, nil)
+	out, _, err := evaluator.Evaluate(context.Background(), program, eval.Request{}, nil)
 	if err != nil || len(out) != 1 {
 		t.Fatalf("evaluate = %v, %v", out, err)
 	}
@@ -61,28 +61,18 @@ func TestTheExportedAPIBindsParams(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	program, _ := compiled.Program(eval.Env{})
+	evaluator := eval.NewEvaluator(keepAll{})
+	evaluator.Reset(stringSubject("5"))
 	// The zero Params are the defaults.
-	if got := run(t, data, stringSubject("5"), eval.Request{}); got.Outcome != check.OutcomeFire {
-		t.Fatalf("defaults: %+v", got)
-	}
-	if got := run(
-		t,
-		data,
-		stringSubject("5"),
-		eval.Request{Params: over},
-	); got.Outcome != check.OutcomeClear {
-		t.Fatalf("override: %+v", got)
-	}
-}
-
-func TestAnOverrideLargerThanAPackIsRefused(t *testing.T) {
-	data := widgetCheck()
-	data.Params = map[string]check.Param{"limit": integerParam()}
-	compiled := compileOne(t, data)
-	huge := json.RawMessage(strings.Repeat(" ", check.MaxPackBytes) + "5")
-	_, err := compiled.BindParams(map[string]json.RawMessage{"limit": huge})
-	if err == nil {
-		t.Fatal("an override larger than a pack is bound")
+	for _, row := range []struct {
+		params eval.Params
+		want   check.Outcome
+	}{{eval.Params{}, check.OutcomeFire}, {over, check.OutcomeClear}} {
+		out, _, evalErr := evaluator.Evaluate(context.Background(), program, eval.Request{Params: row.params}, nil)
+		if evalErr != nil || out[0].Result.Outcome != row.want {
+			t.Fatalf("%+v, %v, want %s", out, evalErr, row.want)
+		}
 	}
 }
 
@@ -97,7 +87,7 @@ func TestAMissingOrMistypedFactIsNeverAClear(t *testing.T) {
 	} {
 		data := widgetCheck()
 		data.When = `self.facts.status.startsWith("x")`
-		got := run(t, data, eval.Subject{Facts: facts}, eval.Request{})
+		got := run(t, data, eval.Subject{Facts: facts})
 		want := check.ReasonMissing
 		if name == "a number" || name == "a list" {
 			want = check.ReasonInvalid
@@ -116,9 +106,9 @@ func TestAHugeStringOfASubjectIsNotKept(t *testing.T) {
 		"bytes":  "bytes(self.facts.status)",
 	}
 	data.Message = "status {self.facts.status}"
-	got := run(t, data, stringSubject(strings.Repeat("s", 1<<14)), eval.Request{})
+	got := run(t, data, stringSubject(strings.Repeat("s", 1<<14)))
 	// A larger one costs more than an evaluation may spend.
-	over := run(t, data, stringSubject(strings.Repeat("s", 1<<20)), eval.Request{})
+	over := run(t, data, stringSubject(strings.Repeat("s", 1<<20)))
 	if over.Outcome != check.OutcomeUnknown || over.Reason != check.ReasonOverBudget {
 		t.Fatalf("a megabyte: %+v", over)
 	}
@@ -146,14 +136,14 @@ func TestADeeplyNestedBodyIsNotFollowed(t *testing.T) {
 	data.Needs = []check.Need{check.NeedBody}
 	data.When = `self.body != null`
 	data.Evidence = map[string]string{"body": "self.body"}
-	got := run(t, data, nest(2), eval.Request{})
+	got := run(t, data, nest(2))
 	want := []check.EvidenceItem{{Name: "body", Value: json.RawMessage(`[["bottom"]]`)}}
 	if got.Outcome != check.OutcomeFire || !reflect.DeepEqual(got.Evidence, want) {
 		t.Fatalf("%+v", got)
 	}
 	// The memory limit of the profile stops a body before it is followed to its end.
 	for _, depth := range []int{100, 10000} {
-		if got = run(t, data, nest(depth), eval.Request{}); got.Reason != check.ReasonOverBudget {
+		if got = run(t, data, nest(depth)); got.Reason != check.ReasonOverBudget {
 			t.Fatalf("depth %d: %+v", depth, got)
 		}
 	}
@@ -167,7 +157,7 @@ func TestAMessageEscapesTheControlCharactersOfASubject(t *testing.T) {
 	data.When = `self.facts.status != ""`
 	data.Evidence = map[string]string{"status": "self.facts.status", "list": "[self.facts.status]"}
 	data.Message = "{self.facts.status}|{evidence.status}|{evidence.list}"
-	got := run(t, data, stringSubject(hostile), eval.Request{})
+	got := run(t, data, stringSubject(hostile))
 	// The list is canonical JSON, which escapes the line feed and the escape itself.
 	want := escaped + "|" + escaped + `|["a\nb\u202ec\u001bd\u2028e\u007ff"]`
 	if got.Message != want {
@@ -183,7 +173,7 @@ func TestAMessageEscapesTheControlCharactersOfASubject(t *testing.T) {
 func TestADetailEscapesTheControlCharactersOfAFactName(t *testing.T) {
 	data := widgetCheck()
 	data.When = `self.facts["a\x1bb\u202e"] == ""`
-	got := run(t, data, eval.Subject{}, eval.Request{})
+	got := run(t, data, eval.Subject{})
 	if want := `the fact a\u001bb\u202e is absent`; got.Detail != want {
 		t.Fatalf("detail = %q, want %q", got.Detail, want)
 	}

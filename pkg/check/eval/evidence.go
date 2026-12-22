@@ -312,6 +312,10 @@ func (b *binding) evidence(ctx context.Context, p *Program) []check.EvidenceItem
 	}
 	items := make([]check.EvidenceItem, len(p.evidence))
 	for i := range p.evidence {
+		// The evaluation is abandoned, so what is left of the items does not matter.
+		if ctx.Err() != nil {
+			break
+		}
 		source := &p.evidence[i]
 		items[i] = check.EvidenceItem{Name: source.name, Value: nil, Reason: ""}
 		if b.meter.over() {
@@ -330,24 +334,44 @@ func (b *binding) evidence(ctx context.Context, p *Program) []check.EvidenceItem
 
 // message fills in the placeholders of the message of the program. A value that
 // is not available is a question mark, so that a finding is not held back by the
-// evidence that explains it. The message is cut to MaxMessageBytes.
+// evidence that explains it. The message is cut to check.MaxMessageBytes.
 func (b *binding) message(ctx context.Context, p *Program, items []check.EvidenceItem) string {
 	if p.static {
 		return p.segments[0].text
 	}
 	var out strings.Builder
+	b.render(ctx, p, items, &out)
+	return clip(out.String())
+}
+
+// render writes the segments of a message with placeholders into out, and at most one byte past the cap, which
+// is enough for clip to know that it cuts: a pack can repeat a placeholder many thousand times. Every path
+// placeholder still runs, so that the cost does not depend on how much of the message is kept. It stops when
+// ctx is done.
+func (b *binding) render(ctx context.Context, p *Program, items []check.EvidenceItem, out *strings.Builder) {
+	write := func(text string) {
+		out.WriteString(text[:min(len(text), check.MaxMessageBytes+1-out.Len())])
+	}
 	for i := range p.segments {
+		if ctx.Err() != nil {
+			return
+		}
 		part := &p.segments[i]
+		full := out.Len() > check.MaxMessageBytes
 		switch {
+		case part.prog != nil && full:
+			if !b.meter.over() {
+				b.run(part.prog)
+			}
 		case part.prog != nil:
-			out.WriteString(b.quote(ctx, part))
+			write(b.quote(ctx, part))
+		case full:
 		case part.evidence >= 0:
-			out.WriteString(quoteItem(items[part.evidence]))
+			write(quoteItem(items[part.evidence]))
 		default:
-			out.WriteString(part.text)
+			write(part.text)
 		}
 	}
-	return clip(out.String())
 }
 
 // quote evaluates a placeholder that reads the subject or the element of Each.
