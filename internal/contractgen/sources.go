@@ -17,9 +17,12 @@ import (
 const manifestSchemaPath = "schema/plugin/v1.json"
 
 // The Native of the surfaces that more than one source reads.
+//
+//nolint:gosec // Names of surfaces of the table, not credentials.
 const (
 	nativeResource     = "ResourceWire"
 	nativeMetricFinite = "MetricFiniteWire"
+	nativeCredential   = "CredentialWire"
 )
 
 // Sources are the surfaces whose items the code states: the capability list, the transport traits of the resource and
@@ -29,7 +32,7 @@ func Sources() []Source {
 	sources := []Source{
 		{Native: "CapabilitiesMajor", Items: capabilityItems},
 		{Native: nativeResource, Items: resourceTraitItems},
-		{Native: "CredentialWire", Items: credentialTraitItems},
+		{Native: nativeCredential, Items: credentialTraitItems},
 		{Native: "ManifestMajor", Items: manifestKeyItems},
 	}
 	sources = append(sources, ProtoSources()...)

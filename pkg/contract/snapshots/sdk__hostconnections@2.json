@@ -8,71 +8,71 @@
   "direction": "provided",
   "items": [
     {
-      "key": "field:omniview.sdk.hostconnections.v1.CallRequest.delegation_token=2:singular:bytes",
+      "key": "field:omniview.sdk.hostconnections.v1.CallRequest.delegation_token=2:singular:bytes:json=delegationToken",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.hostconnections.v1.CallRequest.owner_plugin=1:singular:string",
+      "key": "field:omniview.sdk.hostconnections.v1.CallRequest.owner_plugin=1:singular:string:json=ownerPlugin",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.hostconnections.v1.CallRequest.resolve_schema=7:singular:omniview.resource.v2.SchemaRequest:oneof=operation",
+      "key": "field:omniview.sdk.hostconnections.v1.CallRequest.resolve_schema=7:singular:omniview.resource.v2.SchemaRequest:oneof=operation:json=resolveSchema",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.hostconnections.v1.CallRequest.resolve_target=5:singular:omniview.sdk.hostconnections.v1.ResolveTargetInput:oneof=operation",
+      "key": "field:omniview.sdk.hostconnections.v1.CallRequest.resolve_target=5:singular:omniview.sdk.hostconnections.v1.ResolveTargetInput:oneof=operation:json=resolveTarget",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.hostconnections.v1.CallRequest.resource=4:singular:omniview.resource.v2.Request:oneof=operation",
+      "key": "field:omniview.sdk.hostconnections.v1.CallRequest.resource=4:singular:omniview.resource.v2.Request:oneof=operation:json=resource",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.hostconnections.v1.CallRequest.schema_document_request=8:singular:omniview.resource.v2.SchemaDocumentRequest:oneof=operation",
+      "key": "field:omniview.sdk.hostconnections.v1.CallRequest.schema_document_request=8:singular:omniview.resource.v2.SchemaDocumentRequest:oneof=operation:json=schemaDocumentRequest",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.hostconnections.v1.CallRequest.target_id=3:singular:string",
+      "key": "field:omniview.sdk.hostconnections.v1.CallRequest.target_id=3:singular:string:json=targetId",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.hostconnections.v1.CallResponse.resolved_target=2:singular:omniview.sdk.hostconnections.v1.ResolvedTarget:oneof=result",
+      "key": "field:omniview.sdk.hostconnections.v1.CallResponse.resolved_target=2:singular:omniview.sdk.hostconnections.v1.ResolvedTarget:oneof=result:json=resolvedTarget",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.hostconnections.v1.CallResponse.resource=1:singular:omniview.resource.v2.Response:oneof=result",
+      "key": "field:omniview.sdk.hostconnections.v1.CallResponse.resource=1:singular:omniview.resource.v2.Response:oneof=result:json=resource",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.hostconnections.v1.CallResponse.schema_binding=4:singular:omniview.resource.v2.SchemaBinding:oneof=result",
+      "key": "field:omniview.sdk.hostconnections.v1.CallResponse.schema_binding=4:singular:omniview.resource.v2.SchemaBinding:oneof=result:json=schemaBinding",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.hostconnections.v1.CallResponse.schema_document=3:singular:omniview.resource.v2.SchemaDocument:oneof=result",
+      "key": "field:omniview.sdk.hostconnections.v1.CallResponse.schema_document=3:singular:omniview.resource.v2.SchemaDocument:oneof=result:json=schemaDocument",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.hostconnections.v1.ResolveTargetInput.representation=4:singular:string",
+      "key": "field:omniview.sdk.hostconnections.v1.ResolveTargetInput.representation=4:singular:string:json=representation",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.hostconnections.v1.ResolveTargetInput.route=1:singular:omniview.resource.v2.AccessRoute",
+      "key": "field:omniview.sdk.hostconnections.v1.ResolveTargetInput.route=1:singular:omniview.resource.v2.AccessRoute:json=route",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.hostconnections.v1.ResolveTargetInput.scope=3:singular:omniview.resource.v2.QueryScope",
+      "key": "field:omniview.sdk.hostconnections.v1.ResolveTargetInput.scope=3:singular:omniview.resource.v2.QueryScope:json=scope",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.hostconnections.v1.ResolveTargetInput.type=2:singular:string",
+      "key": "field:omniview.sdk.hostconnections.v1.ResolveTargetInput.type=2:singular:string:json=type",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.hostconnections.v1.ResolvedTarget.target=2:singular:omniview.resource.v2.ReadTarget",
+      "key": "field:omniview.sdk.hostconnections.v1.ResolvedTarget.target=2:singular:omniview.resource.v2.ReadTarget:json=target",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.hostconnections.v1.ResolvedTarget.target_id=1:singular:string",
+      "key": "field:omniview.sdk.hostconnections.v1.ResolvedTarget.target_id=1:singular:string:json=targetId",
       "since": 1
     },
     {
@@ -101,6 +101,42 @@
     },
     {
       "key": "rpc:omniview.sdk.hostconnections.v1.HostConnections.Call:omniview.sdk.hostconnections.v1.CallRequest->omniview.sdk.hostconnections.v1.CallResponse",
+      "since": 1
+    },
+    {
+      "key": "uses:omniview.resource.v2.AccessRoute",
+      "since": 1
+    },
+    {
+      "key": "uses:omniview.resource.v2.QueryScope",
+      "since": 1
+    },
+    {
+      "key": "uses:omniview.resource.v2.ReadTarget",
+      "since": 1
+    },
+    {
+      "key": "uses:omniview.resource.v2.Request",
+      "since": 1
+    },
+    {
+      "key": "uses:omniview.resource.v2.Response",
+      "since": 1
+    },
+    {
+      "key": "uses:omniview.resource.v2.SchemaBinding",
+      "since": 1
+    },
+    {
+      "key": "uses:omniview.resource.v2.SchemaDocument",
+      "since": 1
+    },
+    {
+      "key": "uses:omniview.resource.v2.SchemaDocumentRequest",
+      "since": 1
+    },
+    {
+      "key": "uses:omniview.resource.v2.SchemaRequest",
       "since": 1
     }
   ]

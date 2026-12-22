@@ -28,267 +28,259 @@
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.CloseLogSessionResponse.error=2:singular:string",
+      "key": "field:omniview.sdk.logs.v1.CloseLogSessionResponse.error=2:singular:string:json=error",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.CloseLogSessionResponse.success=1:singular:bool",
+      "key": "field:omniview.sdk.logs.v1.CloseLogSessionResponse.success=1:singular:bool:json=success",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.CreateLogSessionRequest.options=4:singular:omniview.sdk.logs.v1.LogSessionOptions",
+      "key": "field:omniview.sdk.logs.v1.CreateLogSessionRequest.options=4:singular:omniview.sdk.logs.v1.LogSessionOptions:json=options",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.CreateLogSessionRequest.reference=7:singular:omniview.resource.v2.ResourceReference",
+      "key": "field:omniview.sdk.logs.v1.CreateLogSessionRequest.reference=7:singular:omniview.resource.v2.ResourceReference:json=reference",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.CreateLogSessionRequest.resource_data=5:singular:omniview.resource.v2.Value",
+      "key": "field:omniview.sdk.logs.v1.CreateLogSessionRequest.resource_data=5:singular:omniview.resource.v2.Value:json=resourceData",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.CreateLogSessionRequest.resource_id=2:singular:string",
+      "key": "field:omniview.sdk.logs.v1.CreateLogSessionRequest.resource_id=2:singular:string:json=resourceId",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.CreateLogSessionRequest.resource_key=1:singular:string",
+      "key": "field:omniview.sdk.logs.v1.CreateLogSessionRequest.resource_key=1:singular:string:json=resourceKey",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.CreateLogSessionRequest.resource_wire_version=6:singular:uint32",
+      "key": "field:omniview.sdk.logs.v1.CreateLogSessionRequest.resource_wire_version=6:singular:uint32:json=resourceWireVersion",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.CreateLogSessionRequest.route=8:singular:omniview.resource.v2.AccessRoute",
+      "key": "field:omniview.sdk.logs.v1.CreateLogSessionRequest.route=8:singular:omniview.resource.v2.AccessRoute:json=route",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.CreateLogSessionRequest.session_id=9:singular:string",
+      "key": "field:omniview.sdk.logs.v1.CreateLogSessionRequest.session_id=9:singular:string:json=sessionId",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.CreateLogSessionResponse.error=3:singular:string",
+      "key": "field:omniview.sdk.logs.v1.CreateLogSessionResponse.error=3:singular:string:json=error",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.CreateLogSessionResponse.session=1:singular:omniview.sdk.logs.v1.LogSession",
+      "key": "field:omniview.sdk.logs.v1.CreateLogSessionResponse.session=1:singular:omniview.sdk.logs.v1.LogSession:json=session",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.CreateLogSessionResponse.success=2:singular:bool",
+      "key": "field:omniview.sdk.logs.v1.CreateLogSessionResponse.success=2:singular:bool:json=success",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.GetSupportedLogResourcesResponse.handlers=1:repeated:omniview.sdk.logs.v1.LogHandler",
+      "key": "field:omniview.sdk.logs.v1.GetSupportedLogResourcesResponse.handlers=1:repeated:omniview.sdk.logs.v1.LogHandler:json=handlers",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.ListLogSessionsResponse.error=3:singular:string",
+      "key": "field:omniview.sdk.logs.v1.ListLogSessionsResponse.error=3:singular:string:json=error",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.ListLogSessionsResponse.sessions=1:repeated:omniview.sdk.logs.v1.LogSession",
+      "key": "field:omniview.sdk.logs.v1.ListLogSessionsResponse.sessions=1:repeated:omniview.sdk.logs.v1.LogSession:json=sessions",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.ListLogSessionsResponse.success=2:singular:bool",
+      "key": "field:omniview.sdk.logs.v1.ListLogSessionsResponse.success=2:singular:bool:json=success",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogHandler.plugin=1:singular:string",
+      "key": "field:omniview.sdk.logs.v1.LogHandler.plugin=1:singular:string:json=plugin",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogHandler.resource=2:singular:string",
+      "key": "field:omniview.sdk.logs.v1.LogHandler.resource=2:singular:string:json=resource",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogHandler.target_builder=3:singular:omniview.sdk.common.v1.ActionTargetBuilder",
+      "key": "field:omniview.sdk.logs.v1.LogHandler.target_builder=3:singular:omniview.sdk.common.v1.ActionTargetBuilder:json=targetBuilder",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogLine.content=5:singular:bytes",
+      "key": "field:omniview.sdk.logs.v1.LogLine.content=5:singular:bytes:json=content",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogLine.labels=3:map:map<string,string>",
+      "key": "field:omniview.sdk.logs.v1.LogLine.labels=3:map:map<string,string>:json=labels",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogLine.level=7:singular:omniview.sdk.logs.v1.LogLevel",
+      "key": "field:omniview.sdk.logs.v1.LogLine.level=7:singular:omniview.sdk.logs.v1.LogLevel:json=level",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogLine.origin=6:singular:omniview.sdk.logs.v1.LogLineOrigin",
+      "key": "field:omniview.sdk.logs.v1.LogLine.origin=6:singular:omniview.sdk.logs.v1.LogLineOrigin:json=origin",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogLine.replay=9:singular:bool",
+      "key": "field:omniview.sdk.logs.v1.LogLine.replay=9:singular:bool:json=replay",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogLine.session_id=1:singular:string",
+      "key": "field:omniview.sdk.logs.v1.LogLine.session_id=1:singular:string:json=sessionId",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogLine.source_id=2:singular:string",
+      "key": "field:omniview.sdk.logs.v1.LogLine.source_id=2:singular:string:json=sourceId",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogLine.timestamp=4:singular:google.protobuf.Timestamp",
+      "key": "field:omniview.sdk.logs.v1.LogLine.timestamp=4:singular:google.protobuf.Timestamp:json=timestamp",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogSession.active_sources=8:repeated:omniview.sdk.logs.v1.LogSource",
+      "key": "field:omniview.sdk.logs.v1.LogSession.active_sources=8:repeated:omniview.sdk.logs.v1.LogSource:json=activeSources",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogSession.connection_id=3:singular:string",
+      "key": "field:omniview.sdk.logs.v1.LogSession.connection_id=3:singular:string:json=connectionId",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogSession.created_at=9:singular:google.protobuf.Timestamp",
+      "key": "field:omniview.sdk.logs.v1.LogSession.created_at=9:singular:google.protobuf.Timestamp:json=createdAt",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogSession.id=1:singular:string",
+      "key": "field:omniview.sdk.logs.v1.LogSession.id=1:singular:string:json=id",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogSession.options=6:singular:omniview.sdk.logs.v1.LogSessionOptions",
+      "key": "field:omniview.sdk.logs.v1.LogSession.options=6:singular:omniview.sdk.logs.v1.LogSessionOptions:json=options",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogSession.plugin_id=2:singular:string",
+      "key": "field:omniview.sdk.logs.v1.LogSession.plugin_id=2:singular:string:json=pluginId",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogSession.resource_id=5:singular:string",
+      "key": "field:omniview.sdk.logs.v1.LogSession.resource_id=5:singular:string:json=resourceId",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogSession.resource_key=4:singular:string",
+      "key": "field:omniview.sdk.logs.v1.LogSession.resource_key=4:singular:string:json=resourceKey",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogSession.status=7:singular:omniview.sdk.logs.v1.LogSessionStatus",
+      "key": "field:omniview.sdk.logs.v1.LogSession.status=7:singular:omniview.sdk.logs.v1.LogSessionStatus:json=status",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogSessionByIdRequest.session_id=1:singular:string",
+      "key": "field:omniview.sdk.logs.v1.LogSessionByIdRequest.session_id=1:singular:string:json=sessionId",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogSessionByIdResponse.error=3:singular:string",
+      "key": "field:omniview.sdk.logs.v1.LogSessionByIdResponse.error=3:singular:string:json=error",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogSessionByIdResponse.session=1:singular:omniview.sdk.logs.v1.LogSession",
+      "key": "field:omniview.sdk.logs.v1.LogSessionByIdResponse.session=1:singular:omniview.sdk.logs.v1.LogSession:json=session",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogSessionByIdResponse.success=2:singular:bool",
+      "key": "field:omniview.sdk.logs.v1.LogSessionByIdResponse.success=2:singular:bool:json=success",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogSessionOptions.follow=2:singular:bool",
+      "key": "field:omniview.sdk.logs.v1.LogSessionOptions.follow=2:singular:bool:json=follow",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogSessionOptions.include_previous=3:singular:bool",
+      "key": "field:omniview.sdk.logs.v1.LogSessionOptions.include_previous=3:singular:bool:json=includePrevious",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogSessionOptions.include_source_events=9:singular:bool",
+      "key": "field:omniview.sdk.logs.v1.LogSessionOptions.include_source_events=9:singular:bool:json=includeSourceEvents",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogSessionOptions.include_timestamps=4:singular:bool",
+      "key": "field:omniview.sdk.logs.v1.LogSessionOptions.include_timestamps=4:singular:bool:json=includeTimestamps",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogSessionOptions.limit_bytes=8:singular:int64",
+      "key": "field:omniview.sdk.logs.v1.LogSessionOptions.limit_bytes=8:singular:int64:json=limitBytes",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogSessionOptions.params=10:map:map<string,string>",
+      "key": "field:omniview.sdk.logs.v1.LogSessionOptions.params=10:map:map<string,string>:json=params",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogSessionOptions.since_seconds=6:singular:int64",
+      "key": "field:omniview.sdk.logs.v1.LogSessionOptions.since_seconds=6:singular:int64:json=sinceSeconds",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogSessionOptions.since_time=7:singular:google.protobuf.Timestamp",
+      "key": "field:omniview.sdk.logs.v1.LogSessionOptions.since_time=7:singular:google.protobuf.Timestamp:json=sinceTime",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogSessionOptions.tail_lines=5:singular:int64",
+      "key": "field:omniview.sdk.logs.v1.LogSessionOptions.tail_lines=5:singular:int64:json=tailLines",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogSessionOptions.target=1:singular:string",
+      "key": "field:omniview.sdk.logs.v1.LogSessionOptions.target=1:singular:string:json=target",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogSource.id=1:singular:string",
+      "key": "field:omniview.sdk.logs.v1.LogSource.id=1:singular:string:json=id",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogSource.labels=2:map:map<string,string>",
+      "key": "field:omniview.sdk.logs.v1.LogSource.labels=2:map:map<string,string>:json=labels",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogStreamEvent.message=3:singular:string",
+      "key": "field:omniview.sdk.logs.v1.LogStreamEvent.message=3:singular:string:json=message",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogStreamEvent.source_id=2:singular:string",
+      "key": "field:omniview.sdk.logs.v1.LogStreamEvent.source_id=2:singular:string:json=sourceId",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogStreamEvent.timestamp=4:singular:google.protobuf.Timestamp",
+      "key": "field:omniview.sdk.logs.v1.LogStreamEvent.timestamp=4:singular:google.protobuf.Timestamp:json=timestamp",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogStreamEvent.type=1:singular:omniview.sdk.logs.v1.LogStreamEventType",
+      "key": "field:omniview.sdk.logs.v1.LogStreamEvent.type=1:singular:omniview.sdk.logs.v1.LogStreamEventType:json=type",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogStreamInput.command=2:singular:omniview.sdk.logs.v1.LogStreamCommand",
+      "key": "field:omniview.sdk.logs.v1.LogStreamInput.command=2:singular:omniview.sdk.logs.v1.LogStreamCommand:json=command",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogStreamInput.session_id=1:singular:string",
+      "key": "field:omniview.sdk.logs.v1.LogStreamInput.session_id=1:singular:string:json=sessionId",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogStreamOutput.event=3:singular:omniview.sdk.logs.v1.LogStreamEvent:oneof=payload",
+      "key": "field:omniview.sdk.logs.v1.LogStreamOutput.event=3:singular:omniview.sdk.logs.v1.LogStreamEvent:oneof=payload:json=event",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogStreamOutput.line=2:singular:omniview.sdk.logs.v1.LogLine:oneof=payload",
+      "key": "field:omniview.sdk.logs.v1.LogStreamOutput.line=2:singular:omniview.sdk.logs.v1.LogLine:oneof=payload:json=line",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.LogStreamOutput.session_id=1:singular:string",
+      "key": "field:omniview.sdk.logs.v1.LogStreamOutput.session_id=1:singular:string:json=sessionId",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.ResourceLogSessionResponse.resource_wire_version=1:singular:uint32",
+      "key": "field:omniview.sdk.logs.v1.UpdateLogSessionOptionsRequest.options=2:singular:omniview.sdk.logs.v1.LogSessionOptions:json=options",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.logs.v1.ResourceLogSessionResponse.session=2:singular:omniview.sdk.logs.v1.LogSession",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.logs.v1.UpdateLogSessionOptionsRequest.options=2:singular:omniview.sdk.logs.v1.LogSessionOptions",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.logs.v1.UpdateLogSessionOptionsRequest.session_id=1:singular:string",
+      "key": "field:omniview.sdk.logs.v1.UpdateLogSessionOptionsRequest.session_id=1:singular:string:json=sessionId",
       "since": 1
     },
     {
@@ -352,10 +344,6 @@
       "since": 1
     },
     {
-      "key": "message:omniview.sdk.logs.v1.ResourceLogSessionResponse",
-      "since": 1
-    },
-    {
       "key": "message:omniview.sdk.logs.v1.UpdateLogSessionOptionsRequest",
       "since": 1
     },
@@ -369,10 +357,6 @@
     },
     {
       "key": "rpc:omniview.sdk.logs.v1.LogPlugin.CloseSession:omniview.sdk.logs.v1.LogSessionByIdRequest->omniview.sdk.logs.v1.CloseLogSessionResponse",
-      "since": 1
-    },
-    {
-      "key": "rpc:omniview.sdk.logs.v1.LogPlugin.CreateResourceSession:omniview.sdk.logs.v1.CreateLogSessionRequest->omniview.sdk.logs.v1.ResourceLogSessionResponse",
       "since": 1
     },
     {
@@ -397,6 +381,22 @@
     },
     {
       "key": "rpc:omniview.sdk.logs.v1.LogPlugin.UpdateSessionOptions:omniview.sdk.logs.v1.UpdateLogSessionOptionsRequest->omniview.sdk.logs.v1.LogSessionByIdResponse",
+      "since": 1
+    },
+    {
+      "key": "uses:omniview.resource.v2.AccessRoute",
+      "since": 1
+    },
+    {
+      "key": "uses:omniview.resource.v2.ResourceReference",
+      "since": 1
+    },
+    {
+      "key": "uses:omniview.resource.v2.Value",
+      "since": 1
+    },
+    {
+      "key": "uses:omniview.sdk.common.v1.ActionTargetBuilder",
       "since": 1
     },
     {

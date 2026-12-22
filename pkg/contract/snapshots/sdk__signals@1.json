@@ -49,831 +49,831 @@
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Ack.seq=1:singular:uint64",
+      "key": "field:omniview.sdk.signals.v1.Ack.seq=1:singular:uint64:json=seq",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Applies.connection=1:singular:bool",
+      "key": "field:omniview.sdk.signals.v1.Applies.connection=1:singular:bool:json=connection",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Applies.targets=2:repeated:omniview.sdk.signals.v1.Target",
+      "key": "field:omniview.sdk.signals.v1.Applies.targets=2:repeated:omniview.sdk.signals.v1.Target:json=targets",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Catalog.descriptors=1:repeated:omniview.sdk.signals.v1.SignalDescriptor",
+      "key": "field:omniview.sdk.signals.v1.Catalog.descriptors=1:repeated:omniview.sdk.signals.v1.SignalDescriptor:json=descriptors",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Catalog.epoch=2:singular:string",
+      "key": "field:omniview.sdk.signals.v1.Catalog.epoch=2:singular:string:json=epoch",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.CurrentRead.at=1:singular:sint64",
+      "key": "field:omniview.sdk.signals.v1.CurrentRead.at=1:singular:sint64:json=at",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.CurrentRead.max_sample_age_ns=2:singular:int64",
+      "key": "field:omniview.sdk.signals.v1.CurrentRead.max_sample_age_ns=2:singular:int64:json=maxSampleAgeNs",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.DescribeRequest.connection=1:singular:string",
+      "key": "field:omniview.sdk.signals.v1.DescribeRequest.connection=1:singular:string:json=connection",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.DimensionFilter.key=1:singular:string",
+      "key": "field:omniview.sdk.signals.v1.DimensionFilter.key=1:singular:string:json=key",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.DimensionFilter.not=3:singular:bool",
+      "key": "field:omniview.sdk.signals.v1.DimensionFilter.not=3:singular:bool:json=not",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.DimensionFilter.values=2:repeated:string",
+      "key": "field:omniview.sdk.signals.v1.DimensionFilter.values=2:repeated:string:json=values",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Facet.key=1:singular:string",
+      "key": "field:omniview.sdk.signals.v1.Facet.key=1:singular:string:json=key",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Facet.more=3:singular:bool",
+      "key": "field:omniview.sdk.signals.v1.Facet.more=3:singular:bool:json=more",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Facet.values=2:repeated:omniview.sdk.signals.v1.FacetValue",
+      "key": "field:omniview.sdk.signals.v1.Facet.values=2:repeated:omniview.sdk.signals.v1.FacetValue:json=values",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.FacetValue.count=2:optional:int64",
+      "key": "field:omniview.sdk.signals.v1.FacetValue.count=2:optional:int64:json=count",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.FacetValue.value=1:singular:string",
+      "key": "field:omniview.sdk.signals.v1.FacetValue.value=1:singular:string:json=value",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.FacetValuePage.next=2:singular:string",
+      "key": "field:omniview.sdk.signals.v1.FacetValuePage.next=2:singular:string:json=next",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.FacetValuePage.values=1:repeated:omniview.sdk.signals.v1.FacetValue",
+      "key": "field:omniview.sdk.signals.v1.FacetValuePage.values=1:repeated:omniview.sdk.signals.v1.FacetValue:json=values",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.FacetValuesRequest.cursor=3:singular:string",
+      "key": "field:omniview.sdk.signals.v1.FacetValuesRequest.cursor=3:singular:string:json=cursor",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.FacetValuesRequest.key=1:singular:string",
+      "key": "field:omniview.sdk.signals.v1.FacetValuesRequest.key=1:singular:string:json=key",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.FacetValuesRequest.limit=4:singular:int64",
+      "key": "field:omniview.sdk.signals.v1.FacetValuesRequest.limit=4:singular:int64:json=limit",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.FacetValuesRequest.text=2:singular:string",
+      "key": "field:omniview.sdk.signals.v1.FacetValuesRequest.text=2:singular:string:json=text",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Failure.code=1:singular:int32",
+      "key": "field:omniview.sdk.signals.v1.Failure.code=1:singular:int32:json=code",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Field.bits=13:singular:bytes",
+      "key": "field:omniview.sdk.signals.v1.Field.bits=13:singular:bytes:json=bits",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Field.blob=11:singular:bytes",
+      "key": "field:omniview.sdk.signals.v1.Field.blob=11:singular:bytes:json=blob",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Field.codes=14:repeated:uint32",
+      "key": "field:omniview.sdk.signals.v1.Field.codes=14:repeated:uint32:json=codes:packed",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Field.display=2:singular:string",
+      "key": "field:omniview.sdk.signals.v1.Field.display=2:singular:string:json=display",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Field.grid=8:singular:omniview.sdk.signals.v1.Grid",
+      "key": "field:omniview.sdk.signals.v1.Field.grid=8:singular:omniview.sdk.signals.v1.Grid:json=grid",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Field.ints=10:repeated:sint64",
+      "key": "field:omniview.sdk.signals.v1.Field.ints=10:repeated:sint64:json=ints:packed",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Field.labels=5:repeated:omniview.sdk.signals.v1.Label",
+      "key": "field:omniview.sdk.signals.v1.Field.labels=5:repeated:omniview.sdk.signals.v1.Label:json=labels",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Field.name=1:singular:string",
+      "key": "field:omniview.sdk.signals.v1.Field.name=1:singular:string:json=name",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Field.numbers=9:repeated:double",
+      "key": "field:omniview.sdk.signals.v1.Field.numbers=9:repeated:double:json=numbers:packed",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Field.offsets=12:repeated:uint32",
+      "key": "field:omniview.sdk.signals.v1.Field.offsets=12:repeated:uint32:json=offsets:packed",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Field.refs=15:repeated:uint32",
+      "key": "field:omniview.sdk.signals.v1.Field.refs=15:repeated:uint32:json=refs:packed",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Field.times=7:repeated:sint64",
+      "key": "field:omniview.sdk.signals.v1.Field.times=7:repeated:sint64:json=times:packed",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Field.type=3:singular:omniview.sdk.signals.v1.FieldType",
+      "key": "field:omniview.sdk.signals.v1.Field.type=3:singular:omniview.sdk.signals.v1.FieldType:json=type",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Field.unit=4:singular:string",
+      "key": "field:omniview.sdk.signals.v1.Field.unit=4:singular:string:json=unit",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Field.valid=6:singular:bytes",
+      "key": "field:omniview.sdk.signals.v1.Field.valid=6:singular:bytes:json=valid",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Frame.fields=15:repeated:omniview.sdk.signals.v1.Field",
+      "key": "field:omniview.sdk.signals.v1.Frame.fields=15:repeated:omniview.sdk.signals.v1.Field:json=fields",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Frame.identity_scope=11:singular:omniview.sdk.signals.v1.IdentityScope",
+      "key": "field:omniview.sdk.signals.v1.Frame.identity_scope=11:singular:omniview.sdk.signals.v1.IdentityScope:json=identityScope",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Frame.kind=1:singular:omniview.sdk.signals.v1.Kind",
+      "key": "field:omniview.sdk.signals.v1.Frame.kind=1:singular:omniview.sdk.signals.v1.Kind:json=kind",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Frame.message=10:singular:string",
+      "key": "field:omniview.sdk.signals.v1.Frame.message=10:singular:string:json=message",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Frame.observed_at=8:optional:sint64",
+      "key": "field:omniview.sdk.signals.v1.Frame.observed_at=8:optional:sint64:json=observedAt",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Frame.rows=14:singular:uint32",
+      "key": "field:omniview.sdk.signals.v1.Frame.rows=14:singular:uint32:json=rows",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Frame.seq=13:optional:uint64",
+      "key": "field:omniview.sdk.signals.v1.Frame.seq=13:optional:uint64:json=seq",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Frame.source=4:singular:omniview.sdk.signals.v1.Source",
+      "key": "field:omniview.sdk.signals.v1.Frame.source=4:singular:omniview.sdk.signals.v1.Source:json=source",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Frame.sources=6:repeated:omniview.sdk.signals.v1.SourceEntry",
+      "key": "field:omniview.sdk.signals.v1.Frame.sources=6:repeated:omniview.sdk.signals.v1.SourceEntry:json=sources",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Frame.status=9:singular:omniview.sdk.signals.v1.Status",
+      "key": "field:omniview.sdk.signals.v1.Frame.status=9:singular:omniview.sdk.signals.v1.Status:json=status",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Frame.subjects=5:repeated:omniview.sdk.signals.v1.SubjectEntry",
+      "key": "field:omniview.sdk.signals.v1.Frame.subjects=5:repeated:omniview.sdk.signals.v1.SubjectEntry:json=subjects",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Frame.truncated_causes=12:repeated:omniview.sdk.signals.v1.Cause",
+      "key": "field:omniview.sdk.signals.v1.Frame.truncated_causes=12:repeated:omniview.sdk.signals.v1.Cause:json=truncatedCauses:packed",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Frame.version_major=2:singular:uint32",
+      "key": "field:omniview.sdk.signals.v1.Frame.version_major=2:singular:uint32:json=versionMajor",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Frame.version_minor=3:singular:uint32",
+      "key": "field:omniview.sdk.signals.v1.Frame.version_minor=3:singular:uint32:json=versionMinor",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Frame.window=7:singular:omniview.sdk.signals.v1.Window",
+      "key": "field:omniview.sdk.signals.v1.Frame.window=7:singular:omniview.sdk.signals.v1.Window:json=window",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Grid.from=1:singular:sint64",
+      "key": "field:omniview.sdk.signals.v1.Grid.from=1:singular:sint64:json=from",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Grid.step=2:singular:sint64",
+      "key": "field:omniview.sdk.signals.v1.Grid.step=2:singular:sint64:json=step",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Label.key=1:singular:string",
+      "key": "field:omniview.sdk.signals.v1.Label.key=1:singular:string:json=key",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Label.value=2:singular:string",
+      "key": "field:omniview.sdk.signals.v1.Label.value=2:singular:string:json=value",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.ListFacetValuesInput.call=1:singular:uint64",
+      "key": "field:omniview.sdk.signals.v1.ListFacetValuesInput.call=1:singular:uint64:json=call",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.ListFacetValuesInput.request=2:singular:omniview.sdk.signals.v1.FacetValuesRequest",
+      "key": "field:omniview.sdk.signals.v1.ListFacetValuesInput.request=2:singular:omniview.sdk.signals.v1.FacetValuesRequest:json=request",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.ListFacetValuesOutput.call=1:singular:uint64",
+      "key": "field:omniview.sdk.signals.v1.ListFacetValuesOutput.call=1:singular:uint64:json=call",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.ListFacetValuesOutput.failed=3:singular:omniview.sdk.signals.v1.Failure:oneof=result",
+      "key": "field:omniview.sdk.signals.v1.ListFacetValuesOutput.failed=3:singular:omniview.sdk.signals.v1.Failure:oneof=result:json=failed",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.ListFacetValuesOutput.page=2:singular:omniview.sdk.signals.v1.FacetValuePage:oneof=result",
+      "key": "field:omniview.sdk.signals.v1.ListFacetValuesOutput.page=2:singular:omniview.sdk.signals.v1.FacetValuePage:oneof=result:json=page",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.ListSourcesInput.call=1:singular:uint64",
+      "key": "field:omniview.sdk.signals.v1.ListSourcesInput.call=1:singular:uint64:json=call",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.ListSourcesInput.request=2:singular:omniview.sdk.signals.v1.SourcesRequest",
+      "key": "field:omniview.sdk.signals.v1.ListSourcesInput.request=2:singular:omniview.sdk.signals.v1.SourcesRequest:json=request",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.ListSourcesOutput.call=1:singular:uint64",
+      "key": "field:omniview.sdk.signals.v1.ListSourcesOutput.call=1:singular:uint64:json=call",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.ListSourcesOutput.failed=3:singular:omniview.sdk.signals.v1.Failure:oneof=result",
+      "key": "field:omniview.sdk.signals.v1.ListSourcesOutput.failed=3:singular:omniview.sdk.signals.v1.Failure:oneof=result:json=failed",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.ListSourcesOutput.page=2:singular:omniview.sdk.signals.v1.SourcePage:oneof=result",
+      "key": "field:omniview.sdk.signals.v1.ListSourcesOutput.page=2:singular:omniview.sdk.signals.v1.SourcePage:oneof=result:json=page",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.OpenInput.ack=3:singular:omniview.sdk.signals.v1.Ack:oneof=input",
+      "key": "field:omniview.sdk.signals.v1.OpenInput.ack=3:singular:omniview.sdk.signals.v1.Ack:oneof=input:json=ack",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.OpenInput.close=7:singular:omniview.sdk.signals.v1.Close:oneof=input",
+      "key": "field:omniview.sdk.signals.v1.OpenInput.close=7:singular:omniview.sdk.signals.v1.Close:oneof=input:json=close",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.OpenInput.list_facet_values=6:singular:omniview.sdk.signals.v1.ListFacetValuesInput:oneof=input",
+      "key": "field:omniview.sdk.signals.v1.OpenInput.list_facet_values=6:singular:omniview.sdk.signals.v1.ListFacetValuesInput:oneof=input:json=listFacetValues",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.OpenInput.list_sources=5:singular:omniview.sdk.signals.v1.ListSourcesInput:oneof=input",
+      "key": "field:omniview.sdk.signals.v1.OpenInput.list_sources=5:singular:omniview.sdk.signals.v1.ListSourcesInput:oneof=input:json=listSources",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.OpenInput.open=2:singular:omniview.sdk.signals.v1.OpenRequest:oneof=input",
+      "key": "field:omniview.sdk.signals.v1.OpenInput.open=2:singular:omniview.sdk.signals.v1.OpenRequest:oneof=input:json=open",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.OpenInput.session=1:singular:uint64",
+      "key": "field:omniview.sdk.signals.v1.OpenInput.session=1:singular:uint64:json=session",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.OpenInput.update=4:singular:omniview.sdk.signals.v1.UpdateInput:oneof=input",
+      "key": "field:omniview.sdk.signals.v1.OpenInput.update=4:singular:omniview.sdk.signals.v1.UpdateInput:oneof=input:json=update",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.OpenOutput.event=5:singular:omniview.sdk.signals.v1.SessionEvent:oneof=output",
+      "key": "field:omniview.sdk.signals.v1.OpenOutput.event=5:singular:omniview.sdk.signals.v1.SessionEvent:oneof=output:json=event",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.OpenOutput.frame=4:singular:omniview.sdk.signals.v1.Frame:oneof=output",
+      "key": "field:omniview.sdk.signals.v1.OpenOutput.frame=4:singular:omniview.sdk.signals.v1.Frame:oneof=output:json=frame",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.OpenOutput.list_facet_values=8:singular:omniview.sdk.signals.v1.ListFacetValuesOutput:oneof=output",
+      "key": "field:omniview.sdk.signals.v1.OpenOutput.list_facet_values=8:singular:omniview.sdk.signals.v1.ListFacetValuesOutput:oneof=output:json=listFacetValues",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.OpenOutput.list_sources=7:singular:omniview.sdk.signals.v1.ListSourcesOutput:oneof=output",
+      "key": "field:omniview.sdk.signals.v1.OpenOutput.list_sources=7:singular:omniview.sdk.signals.v1.ListSourcesOutput:oneof=output:json=listSources",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.OpenOutput.opened=2:singular:omniview.sdk.signals.v1.Opened:oneof=output",
+      "key": "field:omniview.sdk.signals.v1.OpenOutput.opened=2:singular:omniview.sdk.signals.v1.Opened:oneof=output:json=opened",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.OpenOutput.refused=3:singular:omniview.sdk.signals.v1.Failure:oneof=output",
+      "key": "field:omniview.sdk.signals.v1.OpenOutput.refused=3:singular:omniview.sdk.signals.v1.Failure:oneof=output:json=refused",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.OpenOutput.session=1:singular:uint64",
+      "key": "field:omniview.sdk.signals.v1.OpenOutput.session=1:singular:uint64:json=session",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.OpenOutput.update=6:singular:omniview.sdk.signals.v1.UpdateOutput:oneof=output",
+      "key": "field:omniview.sdk.signals.v1.OpenOutput.update=6:singular:omniview.sdk.signals.v1.UpdateOutput:oneof=output:json=update",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.OpenRequest.connection=1:singular:string",
+      "key": "field:omniview.sdk.signals.v1.OpenRequest.connection=1:singular:string:json=connection",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.OpenRequest.follow=7:singular:bool",
+      "key": "field:omniview.sdk.signals.v1.OpenRequest.follow=7:singular:bool:json=follow",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.OpenRequest.origin=2:singular:omniview.sdk.signals.v1.QuerySubject",
+      "key": "field:omniview.sdk.signals.v1.OpenRequest.origin=2:singular:omniview.sdk.signals.v1.QuerySubject:json=origin",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.OpenRequest.previous=8:singular:bool",
+      "key": "field:omniview.sdk.signals.v1.OpenRequest.previous=8:singular:bool:json=previous",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.OpenRequest.selection=4:singular:omniview.sdk.signals.v1.Selection",
+      "key": "field:omniview.sdk.signals.v1.OpenRequest.selection=4:singular:omniview.sdk.signals.v1.Selection:json=selection",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.OpenRequest.signals=3:repeated:string",
+      "key": "field:omniview.sdk.signals.v1.OpenRequest.signals=3:repeated:string:json=signals",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.OpenRequest.since=5:singular:sint64",
+      "key": "field:omniview.sdk.signals.v1.OpenRequest.since=5:singular:sint64:json=since",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.OpenRequest.tail=6:singular:int64",
+      "key": "field:omniview.sdk.signals.v1.OpenRequest.tail=6:singular:int64:json=tail",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Part.kind=1:singular:string",
+      "key": "field:omniview.sdk.signals.v1.Part.kind=1:singular:string:json=kind",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Part.name=2:singular:string",
+      "key": "field:omniview.sdk.signals.v1.Part.name=2:singular:string:json=name",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.QueryRequest.connection=1:singular:string",
+      "key": "field:omniview.sdk.signals.v1.QueryRequest.connection=1:singular:string:json=connection",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.QueryRequest.deadline_ns=6:singular:int64",
+      "key": "field:omniview.sdk.signals.v1.QueryRequest.deadline_ns=6:singular:int64:json=deadlineNs",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.QueryRequest.recipes=5:repeated:omniview.sdk.signals.v1.Recipe",
+      "key": "field:omniview.sdk.signals.v1.QueryRequest.recipes=5:repeated:omniview.sdk.signals.v1.Recipe:json=recipes",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.QueryRequest.signals=3:repeated:string",
+      "key": "field:omniview.sdk.signals.v1.QueryRequest.signals=3:repeated:string:json=signals",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.QueryRequest.subjects=2:repeated:omniview.sdk.signals.v1.QuerySubject",
+      "key": "field:omniview.sdk.signals.v1.QueryRequest.subjects=2:repeated:omniview.sdk.signals.v1.QuerySubject:json=subjects",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.QueryRequest.window=4:singular:omniview.sdk.signals.v1.ReadWindow",
+      "key": "field:omniview.sdk.signals.v1.QueryRequest.window=4:singular:omniview.sdk.signals.v1.ReadWindow:json=window",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.QueryResponse.frames=1:repeated:omniview.sdk.signals.v1.Frame",
+      "key": "field:omniview.sdk.signals.v1.QueryResponse.frames=1:repeated:omniview.sdk.signals.v1.Frame:json=frames",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.QueryResponse.next_cursor=2:singular:string",
+      "key": "field:omniview.sdk.signals.v1.QueryResponse.next_cursor=2:singular:string:json=nextCursor",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.QuerySubject.plugin_id=1:singular:string",
+      "key": "field:omniview.sdk.signals.v1.QuerySubject.plugin_id=1:singular:string:json=pluginId",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.QuerySubject.subject=2:singular:omniview.sdk.signals.v1.Subject",
+      "key": "field:omniview.sdk.signals.v1.QuerySubject.subject=2:singular:omniview.sdk.signals.v1.Subject:json=subject",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.ReadWindow.current=1:singular:omniview.sdk.signals.v1.CurrentRead:oneof=read",
+      "key": "field:omniview.sdk.signals.v1.ReadWindow.current=1:singular:omniview.sdk.signals.v1.CurrentRead:oneof=read:json=current",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.ReadWindow.range=2:singular:omniview.sdk.signals.v1.Window:oneof=read",
+      "key": "field:omniview.sdk.signals.v1.ReadWindow.range=2:singular:omniview.sdk.signals.v1.Window:oneof=read:json=range",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.ReadWindow.rows=3:singular:omniview.sdk.signals.v1.RowsRead:oneof=read",
+      "key": "field:omniview.sdk.signals.v1.ReadWindow.rows=3:singular:omniview.sdk.signals.v1.RowsRead:oneof=read:json=rows",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Recipe.evaluator=2:singular:string",
+      "key": "field:omniview.sdk.signals.v1.Recipe.evaluator=2:singular:string:json=evaluator",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Recipe.expression=3:singular:string",
+      "key": "field:omniview.sdk.signals.v1.Recipe.expression=3:singular:string:json=expression",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Recipe.id=1:singular:string",
+      "key": "field:omniview.sdk.signals.v1.Recipe.id=1:singular:string:json=id",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Recipe.params=4:repeated:omniview.sdk.signals.v1.RecipeParam",
+      "key": "field:omniview.sdk.signals.v1.Recipe.params=4:repeated:omniview.sdk.signals.v1.RecipeParam:json=params",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.RecipeParam.name=1:singular:string",
+      "key": "field:omniview.sdk.signals.v1.RecipeParam.name=1:singular:string:json=name",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.RecipeParam.value=2:singular:string",
+      "key": "field:omniview.sdk.signals.v1.RecipeParam.value=2:singular:string:json=value",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Retirement.sources=2:repeated:uint32",
+      "key": "field:omniview.sdk.signals.v1.Retirement.sources=2:repeated:uint32:json=sources:packed",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Retirement.subjects=1:repeated:uint32",
+      "key": "field:omniview.sdk.signals.v1.Retirement.subjects=1:repeated:uint32:json=subjects:packed",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.RowsRead.cursor=4:singular:string",
+      "key": "field:omniview.sdk.signals.v1.RowsRead.cursor=4:singular:string:json=cursor",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.RowsRead.limit=3:singular:int64",
+      "key": "field:omniview.sdk.signals.v1.RowsRead.limit=3:singular:int64:json=limit",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.RowsRead.order=5:singular:omniview.sdk.signals.v1.Order",
+      "key": "field:omniview.sdk.signals.v1.RowsRead.order=5:singular:omniview.sdk.signals.v1.Order:json=order",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.RowsRead.since=1:singular:sint64",
+      "key": "field:omniview.sdk.signals.v1.RowsRead.since=1:singular:sint64:json=since",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.RowsRead.until=2:singular:sint64",
+      "key": "field:omniview.sdk.signals.v1.RowsRead.until=2:singular:sint64:json=until",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Selection.exclude=3:repeated:string",
+      "key": "field:omniview.sdk.signals.v1.Selection.exclude=3:repeated:string:json=exclude",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Selection.include=2:repeated:string",
+      "key": "field:omniview.sdk.signals.v1.Selection.include=2:repeated:string:json=include",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Selection.limit=4:singular:int64",
+      "key": "field:omniview.sdk.signals.v1.Selection.limit=4:singular:int64:json=limit",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Selection.rules=1:repeated:omniview.sdk.signals.v1.SourceRule",
+      "key": "field:omniview.sdk.signals.v1.Selection.rules=1:repeated:omniview.sdk.signals.v1.SourceRule:json=rules",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SelectionResult.limit=2:singular:int64",
+      "key": "field:omniview.sdk.signals.v1.SelectionResult.limit=2:singular:int64:json=limit",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SelectionResult.revision=1:singular:uint64",
+      "key": "field:omniview.sdk.signals.v1.SelectionResult.revision=1:singular:uint64:json=revision",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SessionEvent.cause=5:singular:omniview.sdk.signals.v1.EndCause",
+      "key": "field:omniview.sdk.signals.v1.SessionEvent.cause=5:singular:omniview.sdk.signals.v1.EndCause:json=cause",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SessionEvent.kind=1:singular:omniview.sdk.signals.v1.SessionEventKind",
+      "key": "field:omniview.sdk.signals.v1.SessionEvent.kind=1:singular:omniview.sdk.signals.v1.SessionEventKind:json=kind",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SessionEvent.message=6:singular:string",
+      "key": "field:omniview.sdk.signals.v1.SessionEvent.message=6:singular:string:json=message",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SessionEvent.retired=7:singular:omniview.sdk.signals.v1.Retirement",
+      "key": "field:omniview.sdk.signals.v1.SessionEvent.retired=7:singular:omniview.sdk.signals.v1.Retirement:json=retired",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SessionEvent.source=2:singular:omniview.sdk.signals.v1.SourceInfo",
+      "key": "field:omniview.sdk.signals.v1.SessionEvent.source=2:singular:omniview.sdk.signals.v1.SourceInfo:json=source",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SessionEvent.source_id=3:singular:string",
+      "key": "field:omniview.sdk.signals.v1.SessionEvent.source_id=3:singular:string:json=sourceId",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SessionEvent.summary=4:singular:omniview.sdk.signals.v1.Summary",
+      "key": "field:omniview.sdk.signals.v1.SessionEvent.summary=4:singular:omniview.sdk.signals.v1.Summary:json=summary",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SignalDescriptor.applies=5:singular:omniview.sdk.signals.v1.Applies",
+      "key": "field:omniview.sdk.signals.v1.SignalDescriptor.applies=5:singular:omniview.sdk.signals.v1.Applies:json=applies",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SignalDescriptor.display=4:singular:string",
+      "key": "field:omniview.sdk.signals.v1.SignalDescriptor.display=4:singular:string:json=display",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SignalDescriptor.id=1:singular:string",
+      "key": "field:omniview.sdk.signals.v1.SignalDescriptor.id=1:singular:string:json=id",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SignalDescriptor.kind=2:singular:omniview.sdk.signals.v1.Kind",
+      "key": "field:omniview.sdk.signals.v1.SignalDescriptor.kind=2:singular:omniview.sdk.signals.v1.Kind:json=kind",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SignalDescriptor.min_interval_ns=7:singular:int64",
+      "key": "field:omniview.sdk.signals.v1.SignalDescriptor.min_interval_ns=7:singular:int64:json=minIntervalNs",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SignalDescriptor.range_reuse=8:singular:bool",
+      "key": "field:omniview.sdk.signals.v1.SignalDescriptor.range_reuse=8:singular:bool:json=rangeReuse",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SignalDescriptor.range_to_current=9:singular:bool",
+      "key": "field:omniview.sdk.signals.v1.SignalDescriptor.range_to_current=9:singular:bool:json=rangeToCurrent",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SignalDescriptor.recipe=11:singular:omniview.sdk.signals.v1.Recipe",
+      "key": "field:omniview.sdk.signals.v1.SignalDescriptor.recipe=11:singular:omniview.sdk.signals.v1.Recipe:json=recipe",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SignalDescriptor.source=6:singular:omniview.sdk.signals.v1.Source",
+      "key": "field:omniview.sdk.signals.v1.SignalDescriptor.source=6:singular:omniview.sdk.signals.v1.Source:json=source",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SignalDescriptor.stream=10:singular:bool",
+      "key": "field:omniview.sdk.signals.v1.SignalDescriptor.stream=10:singular:bool:json=stream",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SignalDescriptor.unit=3:singular:string",
+      "key": "field:omniview.sdk.signals.v1.SignalDescriptor.unit=3:singular:string:json=unit",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Source.connection_id=2:singular:string",
+      "key": "field:omniview.sdk.signals.v1.Source.connection_id=2:singular:string:json=connectionId",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Source.datasource_kind=5:singular:string",
+      "key": "field:omniview.sdk.signals.v1.Source.datasource_kind=5:singular:string:json=datasourceKind",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Source.datasource_uid=4:singular:string",
+      "key": "field:omniview.sdk.signals.v1.Source.datasource_uid=4:singular:string:json=datasourceUid",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Source.native=6:singular:bool",
+      "key": "field:omniview.sdk.signals.v1.Source.native=6:singular:bool:json=native",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Source.plugin_id=1:singular:string",
+      "key": "field:omniview.sdk.signals.v1.Source.plugin_id=1:singular:string:json=pluginId",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Source.provider_id=3:singular:string",
+      "key": "field:omniview.sdk.signals.v1.Source.provider_id=3:singular:string:json=providerId",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SourceEntry.id=2:singular:string",
+      "key": "field:omniview.sdk.signals.v1.SourceEntry.id=2:singular:string:json=id",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SourceEntry.labels=4:repeated:omniview.sdk.signals.v1.Label",
+      "key": "field:omniview.sdk.signals.v1.SourceEntry.labels=4:repeated:omniview.sdk.signals.v1.Label:json=labels",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SourceEntry.n=1:singular:uint32",
+      "key": "field:omniview.sdk.signals.v1.SourceEntry.n=1:singular:uint32:json=n",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SourceEntry.subject=3:singular:uint32",
+      "key": "field:omniview.sdk.signals.v1.SourceEntry.subject=3:singular:uint32:json=subject",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SourceEntry.times_are_source=5:singular:bool",
+      "key": "field:omniview.sdk.signals.v1.SourceEntry.times_are_source=5:singular:bool:json=timesAreSource",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SourceInfo.default=5:singular:bool",
+      "key": "field:omniview.sdk.signals.v1.SourceInfo.default=5:singular:bool:json=default",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SourceInfo.ended_message=10:singular:string",
+      "key": "field:omniview.sdk.signals.v1.SourceInfo.ended_message=10:singular:string:json=endedMessage",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SourceInfo.failure_code=8:singular:string",
+      "key": "field:omniview.sdk.signals.v1.SourceInfo.failure_code=8:singular:string:json=failureCode",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SourceInfo.failure_message=9:singular:string",
+      "key": "field:omniview.sdk.signals.v1.SourceInfo.failure_message=9:singular:string:json=failureMessage",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SourceInfo.id=1:singular:string",
+      "key": "field:omniview.sdk.signals.v1.SourceInfo.id=1:singular:string:json=id",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SourceInfo.kind=2:singular:string",
+      "key": "field:omniview.sdk.signals.v1.SourceInfo.kind=2:singular:string:json=kind",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SourceInfo.label=3:singular:string",
+      "key": "field:omniview.sdk.signals.v1.SourceInfo.label=3:singular:string:json=label",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SourceInfo.labels=4:repeated:omniview.sdk.signals.v1.Label",
+      "key": "field:omniview.sdk.signals.v1.SourceInfo.labels=4:repeated:omniview.sdk.signals.v1.Label:json=labels",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SourceInfo.pinned=12:singular:bool",
+      "key": "field:omniview.sdk.signals.v1.SourceInfo.pinned=12:singular:bool:json=pinned",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SourceInfo.selected=11:singular:bool",
+      "key": "field:omniview.sdk.signals.v1.SourceInfo.selected=11:singular:bool:json=selected",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SourceInfo.state=6:singular:omniview.sdk.signals.v1.SourceState",
+      "key": "field:omniview.sdk.signals.v1.SourceInfo.state=6:singular:omniview.sdk.signals.v1.SourceState:json=state",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SourceInfo.waiting_reason=7:singular:omniview.sdk.signals.v1.WaitingReason",
+      "key": "field:omniview.sdk.signals.v1.SourceInfo.waiting_reason=7:singular:omniview.sdk.signals.v1.WaitingReason:json=waitingReason",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SourcePage.facets=6:repeated:omniview.sdk.signals.v1.Facet",
+      "key": "field:omniview.sdk.signals.v1.SourcePage.facets=6:repeated:omniview.sdk.signals.v1.Facet:json=facets",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SourcePage.matching=5:optional:int64",
+      "key": "field:omniview.sdk.signals.v1.SourcePage.matching=5:optional:int64:json=matching",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SourcePage.next=2:singular:string",
+      "key": "field:omniview.sdk.signals.v1.SourcePage.next=2:singular:string:json=next",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SourcePage.revision=3:singular:uint64",
+      "key": "field:omniview.sdk.signals.v1.SourcePage.revision=3:singular:uint64:json=revision",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SourcePage.sources=1:repeated:omniview.sdk.signals.v1.SourceInfo",
+      "key": "field:omniview.sdk.signals.v1.SourcePage.sources=1:repeated:omniview.sdk.signals.v1.SourceInfo:json=sources",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SourcePage.total=4:optional:int64",
+      "key": "field:omniview.sdk.signals.v1.SourcePage.total=4:optional:int64:json=total",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SourceRule.defaults_only=1:singular:bool",
+      "key": "field:omniview.sdk.signals.v1.SourceRule.defaults_only=1:singular:bool:json=defaultsOnly",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SourceRule.text=2:singular:string",
+      "key": "field:omniview.sdk.signals.v1.SourceRule.text=2:singular:string:json=text",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SourceRule.where=3:repeated:omniview.sdk.signals.v1.DimensionFilter",
+      "key": "field:omniview.sdk.signals.v1.SourceRule.where=3:repeated:omniview.sdk.signals.v1.DimensionFilter:json=where",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SourcesRequest.cursor=4:singular:string",
+      "key": "field:omniview.sdk.signals.v1.SourcesRequest.cursor=4:singular:string:json=cursor",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SourcesRequest.limit=5:singular:int64",
+      "key": "field:omniview.sdk.signals.v1.SourcesRequest.limit=5:singular:int64:json=limit",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SourcesRequest.states=3:repeated:omniview.sdk.signals.v1.SourceState",
+      "key": "field:omniview.sdk.signals.v1.SourcesRequest.states=3:repeated:omniview.sdk.signals.v1.SourceState:json=states:packed",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SourcesRequest.text=1:singular:string",
+      "key": "field:omniview.sdk.signals.v1.SourcesRequest.text=1:singular:string:json=text",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SourcesRequest.where=2:repeated:omniview.sdk.signals.v1.DimensionFilter",
+      "key": "field:omniview.sdk.signals.v1.SourcesRequest.where=2:repeated:omniview.sdk.signals.v1.DimensionFilter:json=where",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Subject.part=3:singular:omniview.sdk.signals.v1.Part",
+      "key": "field:omniview.sdk.signals.v1.Subject.part=3:singular:omniview.sdk.signals.v1.Part:json=part",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Subject.reference=2:singular:omniview.resource.v2.ResourceReference",
+      "key": "field:omniview.sdk.signals.v1.Subject.reference=2:singular:omniview.resource.v2.ResourceReference:json=reference",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Subject.route=1:singular:omniview.resource.v2.AccessRoute",
+      "key": "field:omniview.sdk.signals.v1.Subject.route=1:singular:omniview.resource.v2.AccessRoute:json=route",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SubjectEntry.address_key=4:singular:string",
+      "key": "field:omniview.sdk.signals.v1.SubjectEntry.address_key=4:singular:string:json=addressKey",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SubjectEntry.n=1:singular:uint32",
+      "key": "field:omniview.sdk.signals.v1.SubjectEntry.n=1:singular:uint32:json=n",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SubjectEntry.plugin_id=2:singular:string",
+      "key": "field:omniview.sdk.signals.v1.SubjectEntry.plugin_id=2:singular:string:json=pluginId",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SubjectEntry.subject=3:singular:omniview.sdk.signals.v1.Subject",
+      "key": "field:omniview.sdk.signals.v1.SubjectEntry.subject=3:singular:omniview.sdk.signals.v1.Subject:json=subject",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Summary.catalog_stopped=11:singular:bool",
+      "key": "field:omniview.sdk.signals.v1.Summary.catalog_stopped=11:singular:bool:json=catalogStopped",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Summary.ceiling=9:singular:int64",
+      "key": "field:omniview.sdk.signals.v1.Summary.ceiling=9:singular:int64:json=ceiling",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Summary.failed=5:optional:int64",
+      "key": "field:omniview.sdk.signals.v1.Summary.failed=5:optional:int64:json=failed",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Summary.failure_class=7:singular:string",
+      "key": "field:omniview.sdk.signals.v1.Summary.failure_class=7:singular:string:json=failureClass",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Summary.limit=8:singular:int64",
+      "key": "field:omniview.sdk.signals.v1.Summary.limit=8:singular:int64:json=limit",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Summary.pending=4:optional:int64",
+      "key": "field:omniview.sdk.signals.v1.Summary.pending=4:optional:int64:json=pending",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Summary.revision=10:singular:uint64",
+      "key": "field:omniview.sdk.signals.v1.Summary.revision=10:singular:uint64:json=revision",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Summary.selected=2:optional:int64",
+      "key": "field:omniview.sdk.signals.v1.Summary.selected=2:optional:int64:json=selected",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Summary.streaming=6:singular:int64",
+      "key": "field:omniview.sdk.signals.v1.Summary.streaming=6:singular:int64:json=streaming",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Summary.total=1:optional:int64",
+      "key": "field:omniview.sdk.signals.v1.Summary.total=1:optional:int64:json=total",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Summary.waiting=3:optional:int64",
+      "key": "field:omniview.sdk.signals.v1.Summary.waiting=3:optional:int64:json=waiting",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Target.provider=1:singular:string",
+      "key": "field:omniview.sdk.signals.v1.Target.provider=1:singular:string:json=provider",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Target.type=2:singular:string",
+      "key": "field:omniview.sdk.signals.v1.Target.type=2:singular:string:json=type",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.UpdateInput.call=1:singular:uint64",
+      "key": "field:omniview.sdk.signals.v1.UpdateInput.call=1:singular:uint64:json=call",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.UpdateInput.selection=2:singular:omniview.sdk.signals.v1.Selection",
+      "key": "field:omniview.sdk.signals.v1.UpdateInput.selection=2:singular:omniview.sdk.signals.v1.Selection:json=selection",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.UpdateOutput.applied=2:singular:omniview.sdk.signals.v1.SelectionResult:oneof=result",
+      "key": "field:omniview.sdk.signals.v1.UpdateOutput.applied=2:singular:omniview.sdk.signals.v1.SelectionResult:oneof=result:json=applied",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.UpdateOutput.call=1:singular:uint64",
+      "key": "field:omniview.sdk.signals.v1.UpdateOutput.call=1:singular:uint64:json=call",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.UpdateOutput.failed=3:singular:omniview.sdk.signals.v1.Failure:oneof=result",
+      "key": "field:omniview.sdk.signals.v1.UpdateOutput.failed=3:singular:omniview.sdk.signals.v1.Failure:oneof=result:json=failed",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Window.from=1:singular:sint64",
+      "key": "field:omniview.sdk.signals.v1.Window.from=1:singular:sint64:json=from",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Window.step=3:singular:sint64",
+      "key": "field:omniview.sdk.signals.v1.Window.step=3:singular:sint64:json=step",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.signals.v1.Window.to=2:singular:sint64",
+      "key": "field:omniview.sdk.signals.v1.Window.to=2:singular:sint64:json=to",
       "since": 1
     },
     {
@@ -1086,6 +1086,14 @@
     },
     {
       "key": "rpc:omniview.sdk.signals.v1.SignalsPlugin.Query:omniview.sdk.signals.v1.QueryRequest->omniview.sdk.signals.v1.QueryResponse",
+      "since": 1
+    },
+    {
+      "key": "uses:omniview.resource.v2.AccessRoute",
+      "since": 1
+    },
+    {
+      "key": "uses:omniview.resource.v2.ResourceReference",
       "since": 1
     },
     {

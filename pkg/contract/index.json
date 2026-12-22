@@ -43,14 +43,6 @@
           "since": 1
         },
         {
-          "key": "enum:omniview.sdk.lifecycle.v1.DiagKey",
-          "since": 1
-        },
-        {
-          "key": "enum:omniview.sdk.lifecycle.v1.DiagKind",
-          "since": 1
-        },
-        {
           "key": "enum:omniview.sdk.lifecycle.v1.HealthReadiness",
           "since": 1
         },
@@ -87,43 +79,11 @@
           "since": 1
         },
         {
-          "key": "message:omniview.sdk.lifecycle.v1.DiagAttr",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.lifecycle.v1.DiagBuildInfo",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.lifecycle.v1.DiagExemplar",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.lifecycle.v1.DiagExpHistogram",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.lifecycle.v1.DiagMetric",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.lifecycle.v1.DiagPoint",
-          "since": 1
-        },
-        {
           "key": "message:omniview.sdk.lifecycle.v1.FlightGrant",
           "since": 1
         },
         {
           "key": "message:omniview.sdk.lifecycle.v1.GetCapabilitiesResponse",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.lifecycle.v1.GetDiagnosticsRequest",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.lifecycle.v1.GetDiagnosticsResponse",
           "since": 1
         },
         {
@@ -184,10 +144,6 @@
         },
         {
           "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.GetCapabilities:google.protobuf.Empty->omniview.sdk.lifecycle.v1.GetCapabilitiesResponse",
-          "since": 1
-        },
-        {
-          "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.GetDiagnostics:omniview.sdk.lifecycle.v1.GetDiagnosticsRequest->omniview.sdk.lifecycle.v1.GetDiagnosticsResponse",
           "since": 1
         },
         {
@@ -869,6 +825,42 @@
         {
           "key": "rpc:omniview.sdk.hostconnections.v1.HostConnections.Call:omniview.sdk.hostconnections.v1.CallRequest->omniview.sdk.hostconnections.v1.CallResponse",
           "since": 1
+        },
+        {
+          "key": "uses:omniview.resource.v2.AccessRoute",
+          "since": 1
+        },
+        {
+          "key": "uses:omniview.resource.v2.QueryScope",
+          "since": 1
+        },
+        {
+          "key": "uses:omniview.resource.v2.ReadTarget",
+          "since": 1
+        },
+        {
+          "key": "uses:omniview.resource.v2.Request",
+          "since": 1
+        },
+        {
+          "key": "uses:omniview.resource.v2.Response",
+          "since": 1
+        },
+        {
+          "key": "uses:omniview.resource.v2.SchemaBinding",
+          "since": 1
+        },
+        {
+          "key": "uses:omniview.resource.v2.SchemaDocument",
+          "since": 1
+        },
+        {
+          "key": "uses:omniview.resource.v2.SchemaDocumentRequest",
+          "since": 1
+        },
+        {
+          "key": "uses:omniview.resource.v2.SchemaRequest",
+          "since": 1
         }
       ]
     },
@@ -1016,6 +1008,22 @@
         {
           "key": "rpc:omniview.sdk.exec.v1.ExecPlugin.Stream:*omniview.sdk.exec.v1.StreamInput->*omniview.sdk.exec.v1.StreamOutput",
           "since": 1
+        },
+        {
+          "key": "uses:omniview.resource.v2.AccessRoute",
+          "since": 1
+        },
+        {
+          "key": "uses:omniview.resource.v2.ResourceReference",
+          "since": 1
+        },
+        {
+          "key": "uses:omniview.resource.v2.Value",
+          "since": 1
+        },
+        {
+          "key": "uses:omniview.sdk.common.v1.ActionTargetBuilder",
+          "since": 1
         }
       ]
     },
@@ -1029,95 +1037,7 @@
       "direction": "both",
       "items": [
         {
-          "key": "enum:omniview.sdk.logs.v1.LogLevel",
-          "since": 1
-        },
-        {
-          "key": "enum:omniview.sdk.logs.v1.LogLineOrigin",
-          "since": 1
-        },
-        {
-          "key": "enum:omniview.sdk.logs.v1.LogSessionStatus",
-          "since": 1
-        },
-        {
-          "key": "enum:omniview.sdk.logs.v1.LogStreamCommand",
-          "since": 1
-        },
-        {
-          "key": "enum:omniview.sdk.logs.v1.LogStreamEventType",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.logs.v1.CloseLogSessionResponse",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.logs.v1.CreateLogSessionRequest",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.logs.v1.CreateLogSessionResponse",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.logs.v1.GetSupportedLogResourcesResponse",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.logs.v1.ListLogSessionsResponse",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.logs.v1.LogHandler",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.logs.v1.LogLine",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.logs.v1.LogSession",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.logs.v1.LogSessionByIdRequest",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.logs.v1.LogSessionByIdResponse",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.logs.v1.LogSessionOptions",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.logs.v1.LogSource",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.logs.v1.LogStreamEvent",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.logs.v1.LogStreamInput",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.logs.v1.LogStreamOutput",
-          "since": 1
-        },
-        {
           "key": "message:omniview.sdk.logs.v1.ResourceLogSessionResponse",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.logs.v1.UpdateLogSessionOptionsRequest",
-          "since": 1
-        },
-        {
-          "key": "rpc:omniview.sdk.logs.v1.LogPlugin.CloseSession:omniview.sdk.logs.v1.LogSessionByIdRequest->omniview.sdk.logs.v1.CloseLogSessionResponse",
           "since": 1
         },
         {
@@ -1125,27 +1045,11 @@
           "since": 1
         },
         {
-          "key": "rpc:omniview.sdk.logs.v1.LogPlugin.CreateSession:omniview.sdk.logs.v1.CreateLogSessionRequest->omniview.sdk.logs.v1.CreateLogSessionResponse",
+          "key": "uses:omniview.sdk.logs.v1.CreateLogSessionRequest",
           "since": 1
         },
         {
-          "key": "rpc:omniview.sdk.logs.v1.LogPlugin.GetSession:omniview.sdk.logs.v1.LogSessionByIdRequest->omniview.sdk.logs.v1.LogSessionByIdResponse",
-          "since": 1
-        },
-        {
-          "key": "rpc:omniview.sdk.logs.v1.LogPlugin.GetSupportedResources:google.protobuf.Empty->omniview.sdk.logs.v1.GetSupportedLogResourcesResponse",
-          "since": 1
-        },
-        {
-          "key": "rpc:omniview.sdk.logs.v1.LogPlugin.ListSessions:google.protobuf.Empty->omniview.sdk.logs.v1.ListLogSessionsResponse",
-          "since": 1
-        },
-        {
-          "key": "rpc:omniview.sdk.logs.v1.LogPlugin.Stream:*omniview.sdk.logs.v1.LogStreamInput->*omniview.sdk.logs.v1.LogStreamOutput",
-          "since": 1
-        },
-        {
-          "key": "rpc:omniview.sdk.logs.v1.LogPlugin.UpdateSessionOptions:omniview.sdk.logs.v1.UpdateLogSessionOptionsRequest->omniview.sdk.logs.v1.LogSessionByIdResponse",
+          "key": "uses:omniview.sdk.logs.v1.LogSession",
           "since": 1
         }
       ]
@@ -1184,14 +1088,6 @@
           "since": 1
         },
         {
-          "key": "message:omniview.sdk.metric.v1.FiniteMetricCapabilities",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.metric.v1.FiniteMetricDescriptor",
-          "since": 1
-        },
-        {
           "key": "message:omniview.sdk.metric.v1.GetSupportedMetricResourcesResponse",
           "since": 1
         },
@@ -1200,15 +1096,7 @@
           "since": 1
         },
         {
-          "key": "message:omniview.sdk.metric.v1.MetricDefinition",
-          "since": 1
-        },
-        {
           "key": "message:omniview.sdk.metric.v1.MetricDescriptor",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.metric.v1.MetricFieldBinding",
           "since": 1
         },
         {
@@ -1220,27 +1108,11 @@
           "since": 1
         },
         {
-          "key": "message:omniview.sdk.metric.v1.MetricOwnerCatalog",
-          "since": 1
-        },
-        {
           "key": "message:omniview.sdk.metric.v1.MetricProviderInfo",
           "since": 1
         },
         {
-          "key": "message:omniview.sdk.metric.v1.MetricQueryContext",
-          "since": 1
-        },
-        {
           "key": "message:omniview.sdk.metric.v1.MetricResult",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.metric.v1.MetricScopeField",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.metric.v1.MetricSourceRef",
           "since": 1
         },
         {
@@ -1260,35 +1132,7 @@
           "since": 1
         },
         {
-          "key": "message:omniview.sdk.metric.v1.ResourceMetricPoint",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.metric.v1.ResourceMetricResult",
-          "since": 1
-        },
-        {
           "key": "message:omniview.sdk.metric.v1.ResourceMetricStreamOutput",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.metric.v1.ResourceMetricTarget",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.metric.v1.ResourceMetricsCatalog",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.metric.v1.ResourceMetricsCatalogRequest",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.metric.v1.ResourceMetricsQuery",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.metric.v1.ResourceMetricsResponse",
           "since": 1
         },
         {
@@ -1297,18 +1141,6 @@
         },
         {
           "key": "message:omniview.sdk.metric.v1.TimeSeries",
-          "since": 1
-        },
-        {
-          "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.GetFiniteCapabilities:google.protobuf.Empty->omniview.sdk.metric.v1.FiniteMetricCapabilities",
-          "since": 1
-        },
-        {
-          "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.GetMetricOwnerCatalog:google.protobuf.Empty->omniview.sdk.metric.v1.MetricOwnerCatalog",
-          "since": 1
-        },
-        {
-          "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.GetResourceMetricsCatalog:omniview.sdk.metric.v1.ResourceMetricsCatalogRequest->omniview.sdk.metric.v1.ResourceMetricsCatalog",
           "since": 1
         },
         {
@@ -1324,15 +1156,23 @@
           "since": 1
         },
         {
-          "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.QueryResources:omniview.sdk.metric.v1.ResourceMetricsQuery->omniview.sdk.metric.v1.ResourceMetricsResponse",
-          "since": 1
-        },
-        {
           "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.StreamMetrics:*omniview.sdk.metric.v1.MetricStreamInput->*omniview.sdk.metric.v1.MetricStreamOutput",
           "since": 1
         },
         {
           "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.StreamResourceMetrics:*omniview.sdk.metric.v1.MetricStreamInput->*omniview.sdk.metric.v1.ResourceMetricStreamOutput",
+          "since": 1
+        },
+        {
+          "key": "uses:omniview.resource.v2.AccessRoute",
+          "since": 1
+        },
+        {
+          "key": "uses:omniview.resource.v2.ResourceReference",
+          "since": 1
+        },
+        {
+          "key": "uses:omniview.resource.v2.Value",
           "since": 1
         }
       ]
@@ -1425,6 +1265,18 @@
         {
           "key": "rpc:omniview.sdk.networker.v1.NetworkerPlugin.StartResourcePortForwardSession:omniview.sdk.networker.v1.PortForwardSessionOptions->omniview.sdk.networker.v1.ResourcePortForwardSessionResponse",
           "since": 1
+        },
+        {
+          "key": "uses:omniview.resource.v2.AccessRoute",
+          "since": 1
+        },
+        {
+          "key": "uses:omniview.resource.v2.ResourceReference",
+          "since": 1
+        },
+        {
+          "key": "uses:omniview.resource.v2.Value",
+          "since": 1
         }
       ]
     },
@@ -1433,35 +1285,10 @@
       "native": "MetricFiniteWire",
       "revision": 1,
       "kind": [
-        "proto",
-        "wire-json"
+        "proto"
       ],
       "direction": "both",
       "items": [
-        {
-          "key": "enum:omniview.sdk.metric.v1.MetricShape",
-          "since": 1
-        },
-        {
-          "key": "enum:omniview.sdk.metric.v1.MetricStreamCommand",
-          "since": 1
-        },
-        {
-          "key": "enum:omniview.sdk.metric.v1.MetricUnit",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.metric.v1.AggregateValue",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.metric.v1.CurrentValue",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.metric.v1.DataPoint",
-          "since": 1
-        },
         {
           "key": "message:omniview.sdk.metric.v1.FiniteMetricCapabilities",
           "since": 1
@@ -1471,19 +1298,7 @@
           "since": 1
         },
         {
-          "key": "message:omniview.sdk.metric.v1.GetSupportedMetricResourcesResponse",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.metric.v1.MetricColorRange",
-          "since": 1
-        },
-        {
           "key": "message:omniview.sdk.metric.v1.MetricDefinition",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.metric.v1.MetricDescriptor",
           "since": 1
         },
         {
@@ -1491,27 +1306,11 @@
           "since": 1
         },
         {
-          "key": "message:omniview.sdk.metric.v1.MetricHandler",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.metric.v1.MetricOperationError",
-          "since": 1
-        },
-        {
           "key": "message:omniview.sdk.metric.v1.MetricOwnerCatalog",
           "since": 1
         },
         {
-          "key": "message:omniview.sdk.metric.v1.MetricProviderInfo",
-          "since": 1
-        },
-        {
           "key": "message:omniview.sdk.metric.v1.MetricQueryContext",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.metric.v1.MetricResult",
           "since": 1
         },
         {
@@ -1523,31 +1322,11 @@
           "since": 1
         },
         {
-          "key": "message:omniview.sdk.metric.v1.MetricStreamInput",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.metric.v1.MetricStreamOutput",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.metric.v1.QueryMetricsRequest",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.metric.v1.QueryMetricsResponse",
-          "since": 1
-        },
-        {
           "key": "message:omniview.sdk.metric.v1.ResourceMetricPoint",
           "since": 1
         },
         {
           "key": "message:omniview.sdk.metric.v1.ResourceMetricResult",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.metric.v1.ResourceMetricStreamOutput",
           "since": 1
         },
         {
@@ -1571,14 +1350,6 @@
           "since": 1
         },
         {
-          "key": "message:omniview.sdk.metric.v1.ResourceQueryMetricsResponse",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.metric.v1.TimeSeries",
-          "since": 1
-        },
-        {
           "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.GetFiniteCapabilities:google.protobuf.Empty->omniview.sdk.metric.v1.FiniteMetricCapabilities",
           "since": 1
         },
@@ -1591,27 +1362,15 @@
           "since": 1
         },
         {
-          "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.GetSupportedResources:google.protobuf.Empty->omniview.sdk.metric.v1.GetSupportedMetricResourcesResponse",
-          "since": 1
-        },
-        {
-          "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.Query:omniview.sdk.metric.v1.QueryMetricsRequest->omniview.sdk.metric.v1.QueryMetricsResponse",
-          "since": 1
-        },
-        {
-          "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.QueryResource:omniview.sdk.metric.v1.QueryMetricsRequest->omniview.sdk.metric.v1.ResourceQueryMetricsResponse",
-          "since": 1
-        },
-        {
           "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.QueryResources:omniview.sdk.metric.v1.ResourceMetricsQuery->omniview.sdk.metric.v1.ResourceMetricsResponse",
           "since": 1
         },
         {
-          "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.StreamMetrics:*omniview.sdk.metric.v1.MetricStreamInput->*omniview.sdk.metric.v1.MetricStreamOutput",
+          "key": "uses:omniview.resource.v2.AccessRoute",
           "since": 1
         },
         {
-          "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.StreamResourceMetrics:*omniview.sdk.metric.v1.MetricStreamInput->*omniview.sdk.metric.v1.ResourceMetricStreamOutput",
+          "key": "uses:omniview.resource.v2.ResourceReference",
           "since": 1
         }
       ]
@@ -1937,7 +1696,8 @@
       "native": "ActivityWire",
       "revision": 1,
       "kind": [
-        "proto"
+        "proto",
+        "wire-json"
       ],
       "direction": "provided",
       "items": [
@@ -1984,61 +1744,16 @@
       "native": "DiagnosticsSchema",
       "revision": 1,
       "kind": [
-        "proto",
-        "wire-json"
+        "proto"
       ],
       "direction": "produced",
       "items": [
-        {
-          "key": "enum:omniview.sdk.lifecycle.v1.DegradedReasonCode",
-          "since": 1
-        },
-        {
-          "key": "enum:omniview.sdk.lifecycle.v1.DegradedReasonScope",
-          "since": 1
-        },
         {
           "key": "enum:omniview.sdk.lifecycle.v1.DiagKey",
           "since": 1
         },
         {
           "key": "enum:omniview.sdk.lifecycle.v1.DiagKind",
-          "since": 1
-        },
-        {
-          "key": "enum:omniview.sdk.lifecycle.v1.HealthReadiness",
-          "since": 1
-        },
-        {
-          "key": "enum:omniview.sdk.lifecycle.v1.SensitiveLiteralKind",
-          "since": 1
-        },
-        {
-          "key": "enum:omniview.sdk.lifecycle.v1.ServingStatus",
-          "since": 1
-        },
-        {
-          "key": "enum:omniview.sdk.lifecycle.v1.TelemetryLevel",
-          "since": 1
-        },
-        {
-          "key": "enum:omniview.sdk.lifecycle.v1.TelemetryLogLevel",
-          "since": 1
-        },
-        {
-          "key": "enum:omniview.sdk.lifecycle.v1.TelemetryProfilingMode",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.lifecycle.v1.BindHostServicesRequest",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.lifecycle.v1.BindHostServicesResponse",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.lifecycle.v1.DegradedReason",
           "since": 1
         },
         {
@@ -2066,14 +1781,6 @@
           "since": 1
         },
         {
-          "key": "message:omniview.sdk.lifecycle.v1.FlightGrant",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.lifecycle.v1.GetCapabilitiesResponse",
-          "since": 1
-        },
-        {
           "key": "message:omniview.sdk.lifecycle.v1.GetDiagnosticsRequest",
           "since": 1
         },
@@ -2082,87 +1789,7 @@
           "since": 1
         },
         {
-          "key": "message:omniview.sdk.lifecycle.v1.GetInfoResponse",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.lifecycle.v1.GetSensitiveLiteralsRequest",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.lifecycle.v1.GetSensitiveLiteralsResponse",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.lifecycle.v1.HealthCheckResponse",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.lifecycle.v1.ProfilingStatusResponse",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.lifecycle.v1.RefRequest",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.lifecycle.v1.RefResponse",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.lifecycle.v1.SensitiveLiteral",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.lifecycle.v1.TelemetryConfig",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.lifecycle.v1.TelemetryConfigAck",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.lifecycle.v1.TelemetryProfiling",
-          "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.lifecycle.v1.TraceSampling",
-          "since": 1
-        },
-        {
-          "key": "rpc:omniview.sdk.lifecycle.v1.HostTelemetry.Ref:omniview.sdk.lifecycle.v1.RefRequest->omniview.sdk.lifecycle.v1.RefResponse",
-          "since": 1
-        },
-        {
-          "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.BindHostServices:omniview.sdk.lifecycle.v1.BindHostServicesRequest->omniview.sdk.lifecycle.v1.BindHostServicesResponse",
-          "since": 1
-        },
-        {
-          "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.GetCapabilities:google.protobuf.Empty->omniview.sdk.lifecycle.v1.GetCapabilitiesResponse",
-          "since": 1
-        },
-        {
           "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.GetDiagnostics:omniview.sdk.lifecycle.v1.GetDiagnosticsRequest->omniview.sdk.lifecycle.v1.GetDiagnosticsResponse",
-          "since": 1
-        },
-        {
-          "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.GetInfo:google.protobuf.Empty->omniview.sdk.lifecycle.v1.GetInfoResponse",
-          "since": 1
-        },
-        {
-          "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.GetProfilingStatus:google.protobuf.Empty->omniview.sdk.lifecycle.v1.ProfilingStatusResponse",
-          "since": 1
-        },
-        {
-          "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.GetSensitiveLiterals:omniview.sdk.lifecycle.v1.GetSensitiveLiteralsRequest->omniview.sdk.lifecycle.v1.GetSensitiveLiteralsResponse",
-          "since": 1
-        },
-        {
-          "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.HealthCheck:google.protobuf.Empty->omniview.sdk.lifecycle.v1.HealthCheckResponse",
-          "since": 1
-        },
-        {
-          "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.SetTelemetryConfig:omniview.sdk.lifecycle.v1.TelemetryConfig->omniview.sdk.lifecycle.v1.TelemetryConfigAck",
           "since": 1
         }
       ]
@@ -2473,6 +2100,18 @@
         {
           "key": "rpc:omniview.hostgraph.v1.HostGraphBinding.Bind:omniview.hostgraph.v1.BindRequest->omniview.hostgraph.v1.BindResponse",
           "since": 1
+        },
+        {
+          "key": "uses:omniview.resource.v2.QueryScope",
+          "since": 1
+        },
+        {
+          "key": "uses:omniview.resource.v2.ResourceReference",
+          "since": 1
+        },
+        {
+          "key": "uses:omniview.resource.v2.ScopeEntry",
+          "since": 1
         }
       ]
     },
@@ -2736,6 +2375,14 @@
         },
         {
           "key": "rpc:omniview.sdk.signals.v1.SignalsPlugin.Query:omniview.sdk.signals.v1.QueryRequest->omniview.sdk.signals.v1.QueryResponse",
+          "since": 1
+        },
+        {
+          "key": "uses:omniview.resource.v2.AccessRoute",
+          "since": 1
+        },
+        {
+          "key": "uses:omniview.resource.v2.ResourceReference",
           "since": 1
         }
       ]
@@ -3273,19 +2920,11 @@
           "since": 1
         },
         {
-          "key": "message:omniview.sdk.logs.v1.ResourceLogSessionResponse",
-          "since": 1
-        },
-        {
           "key": "message:omniview.sdk.logs.v1.UpdateLogSessionOptionsRequest",
           "since": 1
         },
         {
           "key": "rpc:omniview.sdk.logs.v1.LogPlugin.CloseSession:omniview.sdk.logs.v1.LogSessionByIdRequest->omniview.sdk.logs.v1.CloseLogSessionResponse",
-          "since": 1
-        },
-        {
-          "key": "rpc:omniview.sdk.logs.v1.LogPlugin.CreateResourceSession:omniview.sdk.logs.v1.CreateLogSessionRequest->omniview.sdk.logs.v1.ResourceLogSessionResponse",
           "since": 1
         },
         {
@@ -3310,6 +2949,22 @@
         },
         {
           "key": "rpc:omniview.sdk.logs.v1.LogPlugin.UpdateSessionOptions:omniview.sdk.logs.v1.UpdateLogSessionOptionsRequest->omniview.sdk.logs.v1.LogSessionByIdResponse",
+          "since": 1
+        },
+        {
+          "key": "uses:omniview.resource.v2.AccessRoute",
+          "since": 1
+        },
+        {
+          "key": "uses:omniview.resource.v2.ResourceReference",
+          "since": 1
+        },
+        {
+          "key": "uses:omniview.resource.v2.Value",
+          "since": 1
+        },
+        {
+          "key": "uses:omniview.sdk.common.v1.ActionTargetBuilder",
           "since": 1
         }
       ]
@@ -3541,6 +3196,18 @@
         },
         {
           "key": "rpc:omniview.sdk.logs.v2.LogPlugin.UpdateSelection:omniview.sdk.logs.v2.UpdateSelectionRequest->omniview.sdk.logs.v2.UpdateSelectionResponse",
+          "since": 1
+        },
+        {
+          "key": "uses:omniview.resource.v2.AccessRoute",
+          "since": 1
+        },
+        {
+          "key": "uses:omniview.resource.v2.ResourceReference",
+          "since": 1
+        },
+        {
+          "key": "uses:omniview.resource.v2.Value",
           "since": 1
         }
       ]

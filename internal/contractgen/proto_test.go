@@ -43,6 +43,8 @@ func fixtureFile(t *testing.T, options ...fixtureOption) protoreflect.FileDescri
 	optional.Proto3Optional = proto.Bool(true)
 	list := scalar("tags", 3, descriptorpb.FieldDescriptorProto_TYPE_STRING)
 	list.Label = descriptorpb.FieldDescriptorProto_LABEL_REPEATED.Enum()
+	nums := scalar("nums", 8, descriptorpb.FieldDescriptorProto_TYPE_INT32)
+	nums.Label = descriptorpb.FieldDescriptorProto_LABEL_REPEATED.Enum()
 	first := scalar("a", 4, descriptorpb.FieldDescriptorProto_TYPE_STRING)
 	first.OneofIndex = proto.Int32(0)
 	second := scalar("b", 5, descriptorpb.FieldDescriptorProto_TYPE_BOOL)
@@ -65,6 +67,7 @@ func fixtureFile(t *testing.T, options ...fixtureOption) protoreflect.FileDescri
 		Name: proto.String("Ping"),
 		Field: []*fieldProto{
 			scalar("id", 1, descriptorpb.FieldDescriptorProto_TYPE_STRING), first, second, optional, list, labels, mode,
+			nums,
 		},
 		OneofDecl:  []*descriptorpb.OneofDescriptorProto{{Name: proto.String("choice")}, {Name: proto.String("_n")}},
 		NestedType: []*descriptorpb.DescriptorProto{entry},
@@ -122,13 +125,14 @@ func TestProtoFileItemsAreTheDescriptor(t *testing.T) {
 	require.ElementsMatch(t, []string{
 		"rpc:fixture.v1.Echo.Say:fixture.v1.Ping->*fixture.v1.Ping",
 		"message:fixture.v1.Ping",
-		"field:fixture.v1.Ping.id=1:singular:string",
-		"field:fixture.v1.Ping.n=2:optional:int32",
-		"field:fixture.v1.Ping.tags=3:repeated:string",
-		"field:fixture.v1.Ping.a=4:singular:string:oneof=choice",
-		"field:fixture.v1.Ping.b=5:singular:bool:oneof=choice",
-		"field:fixture.v1.Ping.labels=6:map:map<string,int32>",
-		"field:fixture.v1.Ping.mode=7:singular:fixture.v1.Mode",
+		"field:fixture.v1.Ping.id=1:singular:string:json=id",
+		"field:fixture.v1.Ping.n=2:optional:int32:json=n",
+		"field:fixture.v1.Ping.tags=3:repeated:string:json=tags",
+		"field:fixture.v1.Ping.a=4:singular:string:oneof=choice:json=a",
+		"field:fixture.v1.Ping.b=5:singular:bool:oneof=choice:json=b",
+		"field:fixture.v1.Ping.labels=6:map:map<string,int32>:json=labels",
+		"field:fixture.v1.Ping.mode=7:singular:fixture.v1.Mode:json=mode",
+		"field:fixture.v1.Ping.nums=8:repeated:int32:json=nums:packed",
 		"reserved:fixture.v1.Ping:number=9",
 		"reserved:fixture.v1.Ping:number=20-22",
 		"reserved:fixture.v1.Ping:name=old",
@@ -148,9 +152,11 @@ type breakCase struct {
 }
 
 const (
-	idKey     = "field:fixture.v1.Ping.id=1:singular:string"
-	sayKey    = "rpc:fixture.v1.Echo.Say:fixture.v1.Ping->*fixture.v1.Ping"
-	choiceKey = "field:fixture.v1.Ping.a=4:singular:string"
+	idBase     = "field:fixture.v1.Ping.id=1:singular:string"
+	idKey      = idBase + ":json=id"
+	sayKey     = "rpc:fixture.v1.Echo.Say:fixture.v1.Ping->*fixture.v1.Ping"
+	choiceBase = "field:fixture.v1.Ping.a=4:singular:string"
+	numsKey    = "field:fixture.v1.Ping.nums=8:repeated:int32:json=nums"
 )
 
 func protoBreaks(t *testing.T) map[string]breakCase {
@@ -160,29 +166,39 @@ func protoBreaks(t *testing.T) map[string]breakCase {
 			change: func(f *fileProto) {
 				ping(f).Field = slices.DeleteFunc(ping(f).GetField(), func(c *fieldProto) bool { return c.GetName() == "tags" })
 			},
-			lost: "field:fixture.v1.Ping.tags=3:repeated:string",
+			lost: "field:fixture.v1.Ping.tags=3:repeated:string:json=tags",
 		},
 		"a field renumbered": {
 			change: func(f *fileProto) { fieldOf(t, f, "id").Number = proto.Int32(31) },
-			lost:   idKey, gained: "field:fixture.v1.Ping.id=31:singular:string",
+			lost:   idKey, gained: "field:fixture.v1.Ping.id=31:singular:string:json=id",
 		},
 		"a field retyped": {
 			change: func(f *fileProto) { fieldOf(t, f, "id").Type = descriptorpb.FieldDescriptorProto_TYPE_BYTES.Enum() },
-			lost:   idKey, gained: "field:fixture.v1.Ping.id=1:singular:bytes",
+			lost:   idKey, gained: "field:fixture.v1.Ping.id=1:singular:bytes:json=id",
 		},
 		"a field moved into a oneof": {
 			change: func(f *fileProto) { fieldOf(t, f, "id").OneofIndex = proto.Int32(0) },
-			lost:   idKey, gained: idKey + ":oneof=choice",
+			lost:   idKey, gained: idBase + ":oneof=choice:json=id",
 		},
 		"a field moved out of a oneof": {
 			change: func(f *fileProto) { fieldOf(t, f, "a").OneofIndex = nil },
-			lost:   choiceKey + ":oneof=choice", gained: choiceKey,
+			lost:   choiceBase + ":oneof=choice:json=a", gained: choiceBase + ":json=a",
 		},
 		"a label changed": {
 			change: func(f *fileProto) {
 				fieldOf(t, f, "id").Label = descriptorpb.FieldDescriptorProto_LABEL_REPEATED.Enum()
 			},
-			lost: idKey, gained: "field:fixture.v1.Ping.id=1:repeated:string",
+			lost: idKey, gained: "field:fixture.v1.Ping.id=1:repeated:string:json=id",
+		},
+		"a json name changed": {
+			change: func(f *fileProto) { fieldOf(t, f, "id").JsonName = proto.String("ident") },
+			lost:   idKey, gained: idBase + ":json=ident",
+		},
+		"packing turned off": {
+			change: func(f *fileProto) {
+				fieldOf(t, f, "nums").Options = &descriptorpb.FieldOptions{Packed: proto.Bool(false)}
+			},
+			lost: numsKey + ":packed", gained: numsKey,
 		},
 		"a reserved number released": {
 			change: func(f *fileProto) { ping(f).ReservedRange = ping(f).GetReservedRange()[1:] },
@@ -263,7 +279,8 @@ func TestAProtoBreakNamesTheItem(t *testing.T) {
 		require.Empty(t, contractgen.Against(next.Snapshots, baseline))
 		got := snapshotNamed(t, next, id)
 		require.Equal(t, 1, got.Revision)
-		require.Contains(t, got.Items, contract.Item{Key: "field:fixture.v1.Ping.extra=40:singular:string", Since: 1})
+		require.Contains(t, got.Items,
+			contract.Item{Key: "field:fixture.v1.Ping.extra=40:singular:string:json=extra", Since: 1})
 	})
 }
 
@@ -289,28 +306,102 @@ func TestProtoItemsDoNotDependOnDeclarationOrder(t *testing.T) {
 	require.ElementsMatch(t, want, shuffled)
 }
 
-// Every descriptor of the SDK's own proto packages belongs to at least one surface, so a new file, with its messages,
-// cannot be left out of the index; and every file a surface names is registered.
-func TestEveryProtoFileOfTheSDKHasASurface(t *testing.T) {
-	owned := map[string]bool{}
+// Every message, enum and method of the SDK's proto files is owned by exactly one surface of the table, so a new
+// declaration, in an old file or a new one, cannot be left out of the index; and each declaration's items are in the
+// snapshot of its owner and of no other.
+func TestEveryProtoDeclarationHasOneOwner(t *testing.T) {
+	owners, err := contractgen.ProtoOwners()
+	require.NoError(t, err)
 	table := map[string]bool{}
 	for _, surface := range contract.Surfaces() {
 		table[surface.Native] = true
 	}
-	for native, files := range contractgen.ProtoFiles() {
-		require.True(t, table[native], "%s names no surface of the table", native)
-		for _, name := range files {
-			owned[name] = true
-			_, err := protoregistry.GlobalFiles.FindFileByPath(name)
-			require.NoError(t, err, "%s: %s is not registered", native, name)
-		}
-	}
+	seen := 0
 	protoregistry.GlobalFiles.RangeFiles(func(file protoreflect.FileDescriptor) bool {
-		if strings.HasPrefix(file.Path(), "proto/") {
-			require.True(t, owned[file.Path()], "%s belongs to no surface: add it to the table of proto files", file.Path())
+		if !strings.HasPrefix(file.Path(), "proto/") {
+			return true
+		}
+		check := func(name protoreflect.FullName) {
+			seen++
+			owner, owned := owners[string(name)]
+			require.True(t, owned, "%s belongs to no surface", name)
+			require.True(t, table[owner], "%s is owned by %s, which names no surface of the table", name, owner)
+		}
+		for i := range file.Messages().Len() {
+			if message := file.Messages().Get(i); !message.IsMapEntry() {
+				check(message.FullName())
+			}
+		}
+		for i := range file.Enums().Len() {
+			check(file.Enums().Get(i).FullName())
+		}
+		for i := range file.Services().Len() {
+			for j := range file.Services().Get(i).Methods().Len() {
+				check(file.Services().Get(i).Methods().Get(j).FullName())
+			}
 		}
 		return true
 	})
+	require.Len(t, owners, seen, "an owner is named for a declaration that does not exist")
+}
+
+// A message that two surfaces use belongs to the one that declares it, and the other holds a uses item: the owner of a
+// declaration is the only snapshot that a change to it touches.
+func TestADeclarationIsTheOwnersAndUsedByTheOther(t *testing.T) {
+	file := fixtureFile(t)
+	messages := func(name protoreflect.FullName) bool { return name == "fixture.v1.Ping" }
+	rest := func(name protoreflect.FullName) bool { return name != "fixture.v1.Ping" }
+
+	owner := contractgen.ProtoItems(file, messages)
+	require.Contains(t, owner, "message:fixture.v1.Ping")
+	require.Contains(t, owner, "uses:fixture.v1.Mode", "the field of the enum is a dependency on the other surface's enum")
+	require.NotContains(t, owner, "enum:fixture.v1.Mode")
+	require.NotContains(t, owner, "rpc:"+strings.TrimPrefix(sayKey, "rpc:"))
+
+	other := contractgen.ProtoItems(file, rest)
+	require.Contains(t, other, "enum:fixture.v1.Mode")
+	require.Contains(t, other, sayKey)
+	require.Contains(t, other, "uses:fixture.v1.Ping", "the call names the other surface's message")
+	require.NotContains(t, other, "message:fixture.v1.Ping")
+	for _, key := range other {
+		require.False(t, strings.HasPrefix(key, "field:"), "a field is its message's owner's: %s", key)
+	}
+	for _, key := range contractgen.ProtoItems(file, nil) {
+		require.False(t, strings.HasPrefix(key, "uses:"), "a surface that owns every declaration uses none: %s", key)
+	}
+}
+
+// Two surfaces on one file are independent: a field of a message of the diagnostics surface is not an item of plugin
+// identification, and the other way round, so removing one is a change of one surface's major only.
+func TestSurfacesOfOneFileAreIndependent(t *testing.T) {
+	result, err := contractgen.Generate(os.DirFS(moduleRoot(t)))
+	require.NoError(t, err)
+	keys := func(id string) []string {
+		var out []string
+		for _, item := range snapshotNamed(t, result, id).Items {
+			out = append(out, item.Key)
+		}
+		return out
+	}
+	const lifecycle = "omniview.sdk.lifecycle.v1."
+	diagnostics, identity := keys("sdk/diagnostics@2"), keys("sdk/plugin-info@1")
+	require.True(t, slices.ContainsFunc(diagnostics, func(k string) bool {
+		return strings.HasPrefix(k, "field:"+lifecycle+"GetDiagnosticsRequest.max_schema_version=")
+	}))
+	require.True(t, slices.ContainsFunc(identity, func(k string) bool {
+		return strings.HasPrefix(k, "field:"+lifecycle+"GetInfoResponse.sdk_protocol_version=")
+	}))
+	for _, key := range identity {
+		require.NotContains(t, key, "GetDiagnostics", "plugin identification holds none of diagnostics")
+		require.NotContains(t, key, "DiagMetric")
+	}
+	for _, key := range diagnostics {
+		require.NotContains(t, key, "GetInfo", "diagnostics holds none of plugin identification")
+	}
+	require.Contains(t, keys("sdk/logs-session@2"),
+		"rpc:omniview.sdk.logs.v1.LogPlugin.CreateResourceSession:omniview.sdk.logs.v1.CreateLogSessionRequest->"+
+			"omniview.sdk.logs.v1.ResourceLogSessionResponse")
+	require.Contains(t, keys("sdk/logs-session@2"), "uses:omniview.sdk.logs.v1.CreateLogSessionRequest")
 }
 
 // The recent additions are in the snapshots: the signals stream, a patch with an absent expectation, the presentation
@@ -329,10 +420,14 @@ func TestRecentProtoAdditionsAreInTheSnapshots(t *testing.T) {
 	require.Contains(t, keys("sdk/signals@1"),
 		"rpc:"+signals+"SignalsPlugin.Open:*"+signals+"OpenInput->*"+signals+"OpenOutput")
 	got := keys("sdk/resource@5")
-	require.Contains(t, got, "field:"+resource+"FieldChange.expected_absent=5:singular:bool")
-	require.Contains(t, got, "field:"+resource+"MutationInput.patch=7:repeated:"+resource+"FieldChange")
-	require.Contains(t, got, "field:"+resource+"Capability.patch=5:singular:bool")
-	require.Contains(t, got, "field:"+resource+"ResourceType.presentation=21:singular:"+resource+"TypePresentation")
+	for _, key := range []string{
+		"field:" + resource + "FieldChange.expected_absent=5:singular:bool:json=expectedAbsent",
+		"field:" + resource + "MutationInput.patch=7:repeated:" + resource + "FieldChange:json=patch",
+		"field:" + resource + "Capability.patch=5:singular:bool:json=patch",
+		"field:" + resource + "ResourceType.presentation=21:singular:" + resource + "TypePresentation:json=presentation",
+	} {
+		require.Contains(t, got, key)
+	}
 	for _, snapshot := range result.Snapshots {
 		for _, item := range snapshot.Items {
 			require.NotContains(t, item.Key, "tools", "the tools proto is gone")

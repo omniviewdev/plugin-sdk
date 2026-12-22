@@ -13,13 +13,24 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/plugin-sdk/internal/contractgen"
+	"github.com/omniviewdev/plugin-sdk/internal/jsonshape"
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 )
 
-// jsonRaw writes itself, so its tags and fields say nothing of the wire.
+// jsonRaw writes itself, so its tags and fields say nothing of the wire; it declares its shape.
 type jsonRaw []byte
 
-func (jsonRaw) MarshalJSON() ([]byte, error) { return []byte("null"), nil }
+func (jsonRaw) MarshalJSON() ([]byte, error) { return []byte(`"raw"`), nil }
+
+// jsonUndeclared writes itself and declares nothing.
+type jsonUndeclared struct{ Hidden int }
+
+func (jsonUndeclared) MarshalJSON() ([]byte, error) { return []byte(`{"a":1}`), nil }
+
+// jsonObject writes itself as an object whose members are not its fields.
+type jsonObject struct{}
+
+func (jsonObject) MarshalJSON() ([]byte, error) { return []byte(`{"state":"x"}`), nil }
 
 type jsonInner struct {
 	N int `json:"n"`
@@ -40,6 +51,7 @@ type jsonFixture struct {
 	Labels  map[string]string `json:"labels"`
 	Hidden  string            `json:"-"`
 	Raw     jsonRaw           `json:"raw"`
+	Object  jsonObject        `json:"object"`
 	When    time.Time         `json:"when"`
 	Any     any               `json:"any"`
 	Count   uint32            `json:"count,omitzero"`
@@ -47,9 +59,26 @@ type jsonFixture struct {
 	private int
 }
 
+//nolint:gochecknoinits // The declaration is what the generator reads, next to the type, as a real encoder's is.
+func init() {
+	jsonshape.Declare(reflect.TypeFor[jsonRaw](), jsonshape.Shape{Value: "string"})
+	jsonshape.Declare(reflect.TypeFor[jsonObject](), jsonshape.Shape{Members: []jsonshape.Member{
+		{Name: "state", Of: reflect.TypeFor[string]()},
+		{Name: "detail", Of: reflect.TypeFor[jsonInner](), Optional: true},
+	}})
+}
+
+func wireItems(t *testing.T, roots ...contractgen.WireJSONRoot) []string {
+	t.Helper()
+	items, err := contractgen.WireJSONItems(roots)
+	require.NoError(t, err)
+	return items
+}
+
 // A type that travels as JSON is read from the Go type: the tag decides the name, omitempty makes it optional, the
-// type is part of the item, nested types are walked, an embedded struct is inline, and a field the encoder skips is not
-// a property.
+// type is part of the item, nested types are walked, an embedded struct is inline, a field the encoder skips is not a
+// property, a type that writes itself is read from its declared shape and not from its fields, and a type of the
+// standard library that writes itself is a leaf.
 func TestWireJSONItemsAreTheTags(t *testing.T) {
 	_ = jsonFixture{}.private
 	require.ElementsMatch(t, []string{
@@ -59,27 +88,65 @@ func TestWireJSONItemsAreTheTags(t *testing.T) {
 		"prop:contractgen_test.jsonFixture.inner:contractgen_test.jsonInner",
 		"prop:contractgen_test.jsonFixture.pointer:contractgen_test.jsonInner:optional",
 		"prop:contractgen_test.jsonFixture.labels:map[string]string",
-		"prop:contractgen_test.jsonFixture.raw:custom:contractgen_test.jsonRaw",
+		"prop:contractgen_test.jsonFixture.raw:contractgen_test.jsonRaw",
+		"prop:contractgen_test.jsonFixture.object:contractgen_test.jsonObject",
 		"prop:contractgen_test.jsonFixture.when:custom:time.Time",
 		"prop:contractgen_test.jsonFixture.any:any",
 		"prop:contractgen_test.jsonFixture.count:uint32:optional",
 		"prop:contractgen_test.jsonFixture.Plain:bool",
 		"prop:contractgen_test.jsonFixture.fromEmbedded:string:optional",
 		"prop:contractgen_test.jsonInner.n:int",
-	}, contractgen.WireJSONItems([]contractgen.WireJSONRoot{{Type: reflect.TypeFor[jsonFixture]()}}))
+		"prop:contractgen_test.jsonRaw.@:string",
+		"prop:contractgen_test.jsonObject.state:string",
+		"prop:contractgen_test.jsonObject.detail:contractgen_test.jsonInner:optional",
+	}, wireItems(t, contractgen.WireJSONRoot{Type: reflect.TypeFor[jsonFixture]()}))
 }
 
-// A root that is a list or a pointer is walked to its element, and a type that refers to itself is walked once.
+// A type that writes itself and has declared no shape is an error that names it: its tags would state what it does not
+// write.
+func TestAnUndeclaredEncoderIsAnError(t *testing.T) {
+	_, err := contractgen.WireJSONItems([]contractgen.WireJSONRoot{{Type: reflect.TypeFor[jsonUndeclared]()}})
+	require.ErrorContains(t, err, "jsonUndeclared")
+	_, err = contractgen.WireJSONItems([]contractgen.WireJSONRoot{{Type: reflect.TypeFor[[]map[string]*jsonUndeclared]()}})
+	require.ErrorContains(t, err, "jsonUndeclared", "a type in a container is found too")
+	type holder struct {
+		Inner jsonUndeclared `json:"inner"`
+	}
+	_, err = contractgen.WireJSONItems([]contractgen.WireJSONRoot{{Type: reflect.TypeFor[holder]()}})
+	require.ErrorContains(t, err, "jsonUndeclared", "a type in a field is found too")
+}
+
+// A root that is a list or a pointer is walked to its element, and a type that refers to itself is walked once; an
+// embedded struct that embeds another is flattened to any depth without looping.
 func TestWireJSONWalksListsPointersAndCycles(t *testing.T) {
 	type node struct {
 		Name     string  `json:"name"`
 		Children []*node `json:"children,omitempty"`
 	}
-	items := contractgen.WireJSONItems([]contractgen.WireJSONRoot{{Name: "tree.Node", Type: reflect.TypeFor[[]*node]()}})
 	require.ElementsMatch(t, []string{
 		"prop:tree.Node.name:string",
 		"prop:tree.Node.children:[]contractgen_test.node:optional",
-	}, items)
+	}, wireItems(t, contractgen.WireJSONRoot{Name: "tree.Node", Type: reflect.TypeFor[[]*node]()}))
+
+	type twin struct {
+		Other *twin `json:"other,omitempty"`
+		Peers map[string][]*twin
+	}
+	require.NotEmpty(t, wireItems(t, contractgen.WireJSONRoot{Type: reflect.TypeFor[twin]()}))
+
+	type level3 struct{ C string }
+	type level2 struct {
+		level3
+		B string
+	}
+	type level1 struct {
+		level2
+		A string
+	}
+	require.ElementsMatch(t, []string{
+		"prop:contractgen_test.level1.A:string", "prop:contractgen_test.level1.B:string",
+		"prop:contractgen_test.level1.C:string",
+	}, wireItems(t, contractgen.WireJSONRoot{Type: reflect.TypeFor[level1]()}))
 }
 
 // The shape of a property is part of the item, so a removal, a rename, a retype and a change of optional all take the
@@ -99,7 +166,7 @@ func TestAWireJSONBreakNamesTheItem(t *testing.T) {
 		query := []contractgen.WireJSONRoot{{Name: "wire.Query", Type: reflect.StructOf(fields)}}
 		result, err := contractgen.GenerateFrom(root, []contractgen.Source{{
 			Native: "MetricFiniteWire",
-			Items:  func(fs.FS) ([]string, error) { return contractgen.WireJSONItems(query), nil },
+			Items:  func(fs.FS) ([]string, error) { return contractgen.WireJSONItems(query) },
 		}})
 		require.NoError(t, err)
 		return result
@@ -149,9 +216,9 @@ func TestAWireJSONBreakNamesTheItem(t *testing.T) {
 	})
 }
 
-// The roots are Go types of the SDK that a proto message carries as JSON in bytes: the snapshots hold their
-// properties, and no root is left out of the surface it travels with.
-func TestWireJSONSnapshotsHoldTheRealTypes(t *testing.T) {
+// The snapshots hold the properties of what the JSON fields carry, of the surface that owns each field, and no other
+// surface has a property.
+func TestWireJSONSnapshotsHoldWhatTheFieldsCarry(t *testing.T) {
 	result, err := contractgen.Generate(os.DirFS(moduleRoot(t)))
 	require.NoError(t, err)
 	keys := func(id string) []string {
@@ -163,22 +230,21 @@ func TestWireJSONSnapshotsHoldTheRealTypes(t *testing.T) {
 	}
 	resource := keys("sdk/resource@5")
 	for _, want := range []string{
-		"prop:resourcev2.ResourceAddress.",
-		"prop:resourcev2.ScopeConstraint.",
-		"prop:resourcev2.ConnectionMetadataSnapshot.",
-		"prop:resourcev2.ActivityPresentation.",
-		"prop:action.Descriptor.",
-		"prop:types.Connection.",
+		"prop:types.Connection.", "prop:types.ConnectionStatus.", "prop:action.Descriptor.", "prop:action.Preview.",
+		"prop:action.AffectedFrame.", "prop:resourcev2.ActivityPresentation.", "prop:resourcev2.RelationshipExtractor.",
+		"prop:resourcev2.ConnectionMetadataEntry.", "prop:resourcev2.ActionAccessRequest.",
+		"prop:resourcev2.ActionAccess.", "prop:resourcev2.ResourceDefinition.",
 	} {
 		require.True(t, slices.ContainsFunc(resource, func(k string) bool { return strings.HasPrefix(k, want) }), want)
 	}
-	finite := keys("sdk/metric-finite@2")
-	require.Contains(t, finite, "prop:metric.FiniteMetricDescriptor.range_reuse:bool:optional")
-	require.Contains(t, finite, "prop:metric.MetricSourceRef.plugin_id:string")
+	activity := keys("sdk/activity@1")
+	require.True(t, slices.ContainsFunc(activity, func(k string) bool {
+		return strings.HasPrefix(k, "prop:activity.ReportTaskRequest.")
+	}))
 
-	// Nothing but properties of these types is in a wire-json item of another surface.
+	owners := map[string]bool{"sdk/resource@5": true, "sdk/activity@1": true}
 	for _, snapshot := range result.Snapshots {
-		if snapshot.ID == "sdk/resource@5" || snapshot.ID == "sdk/metric-finite@2" {
+		if owners[snapshot.ID] {
 			continue
 		}
 		for _, item := range snapshot.Items {

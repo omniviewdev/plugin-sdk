@@ -3,19 +3,10 @@
   "native": "DiagnosticsSchema",
   "revision": 1,
   "kind": [
-    "proto",
-    "wire-json"
+    "proto"
   ],
   "direction": "produced",
   "items": [
-    {
-      "key": "enum:omniview.sdk.lifecycle.v1.DegradedReasonCode",
-      "since": 1
-    },
-    {
-      "key": "enum:omniview.sdk.lifecycle.v1.DegradedReasonScope",
-      "since": 1
-    },
     {
       "key": "enum:omniview.sdk.lifecycle.v1.DiagKey",
       "since": 1
@@ -25,355 +16,131 @@
       "since": 1
     },
     {
-      "key": "enum:omniview.sdk.lifecycle.v1.HealthReadiness",
+      "key": "field:omniview.sdk.lifecycle.v1.DiagAttr.key=1:singular:omniview.sdk.lifecycle.v1.DiagKey:json=key",
       "since": 1
     },
     {
-      "key": "enum:omniview.sdk.lifecycle.v1.SensitiveLiteralKind",
+      "key": "field:omniview.sdk.lifecycle.v1.DiagAttr.value=2:singular:string:json=value",
       "since": 1
     },
     {
-      "key": "enum:omniview.sdk.lifecycle.v1.ServingStatus",
+      "key": "field:omniview.sdk.lifecycle.v1.DiagBuildInfo.go_version=3:singular:string:json=goVersion",
       "since": 1
     },
     {
-      "key": "enum:omniview.sdk.lifecycle.v1.TelemetryLevel",
+      "key": "field:omniview.sdk.lifecycle.v1.DiagBuildInfo.plugin_version=1:singular:string:json=pluginVersion",
       "since": 1
     },
     {
-      "key": "enum:omniview.sdk.lifecycle.v1.TelemetryLogLevel",
+      "key": "field:omniview.sdk.lifecycle.v1.DiagBuildInfo.sdk_version=2:singular:string:json=sdkVersion",
       "since": 1
     },
     {
-      "key": "enum:omniview.sdk.lifecycle.v1.TelemetryProfilingMode",
+      "key": "field:omniview.sdk.lifecycle.v1.DiagExemplar.span_id=2:singular:bytes:json=spanId",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.lifecycle.v1.BindHostServicesRequest.host_connections_broker_id=1:singular:uint32",
+      "key": "field:omniview.sdk.lifecycle.v1.DiagExemplar.time_unix_ns=4:singular:int64:json=timeUnixNs",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.lifecycle.v1.BindHostServicesRequest.telemetry_broker_id=3:singular:uint32",
+      "key": "field:omniview.sdk.lifecycle.v1.DiagExemplar.trace_id=1:singular:bytes:json=traceId",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.lifecycle.v1.BindHostServicesRequest.version=2:singular:uint32",
+      "key": "field:omniview.sdk.lifecycle.v1.DiagExemplar.value=3:singular:double:json=value",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.lifecycle.v1.BindHostServicesResponse.version=1:singular:uint32",
+      "key": "field:omniview.sdk.lifecycle.v1.DiagExpHistogram.counts=4:repeated:uint64:json=counts:packed",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.lifecycle.v1.DegradedReason.code=1:singular:omniview.sdk.lifecycle.v1.DegradedReasonCode",
+      "key": "field:omniview.sdk.lifecycle.v1.DiagExpHistogram.offset=3:singular:sint32:json=offset",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.lifecycle.v1.DegradedReason.count=3:singular:uint32",
+      "key": "field:omniview.sdk.lifecycle.v1.DiagExpHistogram.scale=1:singular:sint32:json=scale",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.lifecycle.v1.DegradedReason.scope=2:singular:omniview.sdk.lifecycle.v1.DegradedReasonScope",
+      "key": "field:omniview.sdk.lifecycle.v1.DiagExpHistogram.zero_count=2:singular:uint64:json=zeroCount",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.lifecycle.v1.DiagAttr.key=1:singular:omniview.sdk.lifecycle.v1.DiagKey",
+      "key": "field:omniview.sdk.lifecycle.v1.DiagMetric.kind=3:singular:omniview.sdk.lifecycle.v1.DiagKind:json=kind",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.lifecycle.v1.DiagAttr.value=2:singular:string",
+      "key": "field:omniview.sdk.lifecycle.v1.DiagMetric.name=1:singular:string:json=name",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.lifecycle.v1.DiagBuildInfo.go_version=3:singular:string",
+      "key": "field:omniview.sdk.lifecycle.v1.DiagMetric.points=4:repeated:omniview.sdk.lifecycle.v1.DiagPoint:json=points",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.lifecycle.v1.DiagBuildInfo.plugin_version=1:singular:string",
+      "key": "field:omniview.sdk.lifecycle.v1.DiagMetric.unit=2:singular:string:json=unit",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.lifecycle.v1.DiagBuildInfo.sdk_version=2:singular:string",
+      "key": "field:omniview.sdk.lifecycle.v1.DiagPoint.attrs=1:repeated:omniview.sdk.lifecycle.v1.DiagAttr:json=attrs",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.lifecycle.v1.DiagExemplar.span_id=2:singular:bytes",
+      "key": "field:omniview.sdk.lifecycle.v1.DiagPoint.bounds=5:repeated:double:json=bounds:packed",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.lifecycle.v1.DiagExemplar.time_unix_ns=4:singular:int64",
+      "key": "field:omniview.sdk.lifecycle.v1.DiagPoint.bucket_counts=6:repeated:uint64:json=bucketCounts:packed",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.lifecycle.v1.DiagExemplar.trace_id=1:singular:bytes",
+      "key": "field:omniview.sdk.lifecycle.v1.DiagPoint.count=3:singular:uint64:json=count",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.lifecycle.v1.DiagExemplar.value=3:singular:double",
+      "key": "field:omniview.sdk.lifecycle.v1.DiagPoint.exemplar=7:singular:omniview.sdk.lifecycle.v1.DiagExemplar:json=exemplar",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.lifecycle.v1.DiagExpHistogram.counts=4:repeated:uint64",
+      "key": "field:omniview.sdk.lifecycle.v1.DiagPoint.exp=8:singular:omniview.sdk.lifecycle.v1.DiagExpHistogram:json=exp",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.lifecycle.v1.DiagExpHistogram.offset=3:singular:sint32",
+      "key": "field:omniview.sdk.lifecycle.v1.DiagPoint.sum=4:singular:double:json=sum",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.lifecycle.v1.DiagExpHistogram.scale=1:singular:sint32",
+      "key": "field:omniview.sdk.lifecycle.v1.DiagPoint.value=2:singular:double:json=value",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.lifecycle.v1.DiagExpHistogram.zero_count=2:singular:uint64",
+      "key": "field:omniview.sdk.lifecycle.v1.GetDiagnosticsRequest.max_schema_version=1:singular:uint32:json=maxSchemaVersion",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.lifecycle.v1.DiagMetric.kind=3:singular:omniview.sdk.lifecycle.v1.DiagKind",
+      "key": "field:omniview.sdk.lifecycle.v1.GetDiagnosticsResponse.build_info=6:singular:omniview.sdk.lifecycle.v1.DiagBuildInfo:json=buildInfo",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.lifecycle.v1.DiagMetric.name=1:singular:string",
+      "key": "field:omniview.sdk.lifecycle.v1.GetDiagnosticsResponse.metrics=5:repeated:omniview.sdk.lifecycle.v1.DiagMetric:json=metrics",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.lifecycle.v1.DiagMetric.points=4:repeated:omniview.sdk.lifecycle.v1.DiagPoint",
+      "key": "field:omniview.sdk.lifecycle.v1.GetDiagnosticsResponse.plugin_id=2:singular:string:json=pluginId",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.lifecycle.v1.DiagMetric.unit=2:singular:string",
+      "key": "field:omniview.sdk.lifecycle.v1.GetDiagnosticsResponse.process_start_unix_ns=3:singular:int64:json=processStartUnixNs",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.lifecycle.v1.DiagPoint.attrs=1:repeated:omniview.sdk.lifecycle.v1.DiagAttr",
+      "key": "field:omniview.sdk.lifecycle.v1.GetDiagnosticsResponse.schema_version=1:singular:uint32:json=schemaVersion",
       "since": 1
     },
     {
-      "key": "field:omniview.sdk.lifecycle.v1.DiagPoint.bounds=5:repeated:double",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.DiagPoint.bucket_counts=6:repeated:uint64",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.DiagPoint.count=3:singular:uint64",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.DiagPoint.exemplar=7:singular:omniview.sdk.lifecycle.v1.DiagExemplar",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.DiagPoint.exp=8:singular:omniview.sdk.lifecycle.v1.DiagExpHistogram",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.DiagPoint.sum=4:singular:double",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.DiagPoint.value=2:singular:double",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.FlightGrant.deadline_unix_ms=2:singular:int64",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.FlightGrant.directory=3:singular:string",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.FlightGrant.version=1:singular:uint32",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.GetCapabilitiesResponse.capabilities=1:repeated:string",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.GetDiagnosticsRequest.max_schema_version=1:singular:uint32",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.GetDiagnosticsResponse.build_info=6:singular:omniview.sdk.lifecycle.v1.DiagBuildInfo",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.GetDiagnosticsResponse.metrics=5:repeated:omniview.sdk.lifecycle.v1.DiagMetric",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.GetDiagnosticsResponse.plugin_id=2:singular:string",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.GetDiagnosticsResponse.process_start_unix_ns=3:singular:int64",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.GetDiagnosticsResponse.schema_version=1:singular:uint32",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.GetDiagnosticsResponse.truncated=4:singular:bool",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.GetInfoResponse.host_connections_version=4:singular:uint32",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.GetInfoResponse.plugin_id=1:singular:string",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.GetInfoResponse.sdk_protocol_version=3:singular:int32",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.GetInfoResponse.version=2:singular:string",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.GetSensitiveLiteralsResponse.literals=1:repeated:omniview.sdk.lifecycle.v1.SensitiveLiteral",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.GetSensitiveLiteralsResponse.truncated=2:singular:bool",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.HealthCheckResponse.readiness=2:singular:omniview.sdk.lifecycle.v1.HealthReadiness",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.HealthCheckResponse.reasons=3:repeated:omniview.sdk.lifecycle.v1.DegradedReason",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.HealthCheckResponse.status=1:singular:omniview.sdk.lifecycle.v1.ServingStatus",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.ProfilingStatusResponse.error=3:singular:string",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.ProfilingStatusResponse.pid=4:singular:int64",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.ProfilingStatusResponse.running=1:singular:bool",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.ProfilingStatusResponse.url=2:singular:string",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.RefRequest.kind=1:singular:string",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.RefRequest.value=2:singular:string",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.RefResponse.ref=1:singular:string",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.SensitiveLiteral.kind=1:singular:omniview.sdk.lifecycle.v1.SensitiveLiteralKind",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.SensitiveLiteral.value=2:singular:string",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.TelemetryConfig.diag_metric_budget=7:singular:uint32",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.TelemetryConfig.diag_schema_version=8:singular:uint32",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.TelemetryConfig.flight=9:singular:omniview.sdk.lifecycle.v1.FlightGrant",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.TelemetryConfig.generation=1:singular:uint64",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.TelemetryConfig.level=2:singular:omniview.sdk.lifecycle.v1.TelemetryLevel",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.TelemetryConfig.log_level=4:singular:omniview.sdk.lifecycle.v1.TelemetryLogLevel",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.TelemetryConfig.profiling=5:singular:omniview.sdk.lifecycle.v1.TelemetryProfiling",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.TelemetryConfig.pseudonym_key=6:singular:bytes",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.TelemetryConfig.sampling=3:singular:omniview.sdk.lifecycle.v1.TraceSampling",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.TelemetryConfigAck.applied_generation=1:singular:uint64",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.TelemetryConfigAck.capabilities=2:repeated:string",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.TelemetryProfiling.deadline_unix_ms=2:singular:int64",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.TelemetryProfiling.mode=1:singular:omniview.sdk.lifecycle.v1.TelemetryProfilingMode",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.TelemetryProfiling.mutex_block=3:singular:bool",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.TelemetryProfiling.span_id_labels=4:singular:bool",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.TraceSampling.keep_errors=3:singular:bool",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.TraceSampling.root_rate_per_name=1:singular:double",
-      "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.lifecycle.v1.TraceSampling.slow_threshold_ms=2:singular:uint32",
-      "since": 1
-    },
-    {
-      "key": "message:omniview.sdk.lifecycle.v1.BindHostServicesRequest",
-      "since": 1
-    },
-    {
-      "key": "message:omniview.sdk.lifecycle.v1.BindHostServicesResponse",
-      "since": 1
-    },
-    {
-      "key": "message:omniview.sdk.lifecycle.v1.DegradedReason",
+      "key": "field:omniview.sdk.lifecycle.v1.GetDiagnosticsResponse.truncated=4:singular:bool:json=truncated",
       "since": 1
     },
     {
@@ -401,14 +168,6 @@
       "since": 1
     },
     {
-      "key": "message:omniview.sdk.lifecycle.v1.FlightGrant",
-      "since": 1
-    },
-    {
-      "key": "message:omniview.sdk.lifecycle.v1.GetCapabilitiesResponse",
-      "since": 1
-    },
-    {
       "key": "message:omniview.sdk.lifecycle.v1.GetDiagnosticsRequest",
       "since": 1
     },
@@ -417,135 +176,7 @@
       "since": 1
     },
     {
-      "key": "message:omniview.sdk.lifecycle.v1.GetInfoResponse",
-      "since": 1
-    },
-    {
-      "key": "message:omniview.sdk.lifecycle.v1.GetSensitiveLiteralsRequest",
-      "since": 1
-    },
-    {
-      "key": "message:omniview.sdk.lifecycle.v1.GetSensitiveLiteralsResponse",
-      "since": 1
-    },
-    {
-      "key": "message:omniview.sdk.lifecycle.v1.HealthCheckResponse",
-      "since": 1
-    },
-    {
-      "key": "message:omniview.sdk.lifecycle.v1.ProfilingStatusResponse",
-      "since": 1
-    },
-    {
-      "key": "message:omniview.sdk.lifecycle.v1.RefRequest",
-      "since": 1
-    },
-    {
-      "key": "message:omniview.sdk.lifecycle.v1.RefResponse",
-      "since": 1
-    },
-    {
-      "key": "message:omniview.sdk.lifecycle.v1.SensitiveLiteral",
-      "since": 1
-    },
-    {
-      "key": "message:omniview.sdk.lifecycle.v1.TelemetryConfig",
-      "since": 1
-    },
-    {
-      "key": "message:omniview.sdk.lifecycle.v1.TelemetryConfigAck",
-      "since": 1
-    },
-    {
-      "key": "message:omniview.sdk.lifecycle.v1.TelemetryProfiling",
-      "since": 1
-    },
-    {
-      "key": "message:omniview.sdk.lifecycle.v1.TraceSampling",
-      "since": 1
-    },
-    {
-      "key": "rpc:omniview.sdk.lifecycle.v1.HostTelemetry.Ref:omniview.sdk.lifecycle.v1.RefRequest->omniview.sdk.lifecycle.v1.RefResponse",
-      "since": 1
-    },
-    {
-      "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.BindHostServices:omniview.sdk.lifecycle.v1.BindHostServicesRequest->omniview.sdk.lifecycle.v1.BindHostServicesResponse",
-      "since": 1
-    },
-    {
-      "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.GetCapabilities:google.protobuf.Empty->omniview.sdk.lifecycle.v1.GetCapabilitiesResponse",
-      "since": 1
-    },
-    {
       "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.GetDiagnostics:omniview.sdk.lifecycle.v1.GetDiagnosticsRequest->omniview.sdk.lifecycle.v1.GetDiagnosticsResponse",
-      "since": 1
-    },
-    {
-      "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.GetInfo:google.protobuf.Empty->omniview.sdk.lifecycle.v1.GetInfoResponse",
-      "since": 1
-    },
-    {
-      "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.GetProfilingStatus:google.protobuf.Empty->omniview.sdk.lifecycle.v1.ProfilingStatusResponse",
-      "since": 1
-    },
-    {
-      "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.GetSensitiveLiterals:omniview.sdk.lifecycle.v1.GetSensitiveLiteralsRequest->omniview.sdk.lifecycle.v1.GetSensitiveLiteralsResponse",
-      "since": 1
-    },
-    {
-      "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.HealthCheck:google.protobuf.Empty->omniview.sdk.lifecycle.v1.HealthCheckResponse",
-      "since": 1
-    },
-    {
-      "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.SetTelemetryConfig:omniview.sdk.lifecycle.v1.TelemetryConfig->omniview.sdk.lifecycle.v1.TelemetryConfigAck",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.DegradedReasonCode.DEGRADED_REASON_CODE_AUTH_FAILED=1",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.DegradedReasonCode.DEGRADED_REASON_CODE_CONFIG_INVALID=8",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.DegradedReasonCode.DEGRADED_REASON_CODE_DEPENDENCY_MISSING=7",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.DegradedReasonCode.DEGRADED_REASON_CODE_ENDPOINT_UNREACHABLE=2",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.DegradedReasonCode.DEGRADED_REASON_CODE_PANIC_RECOVERED=5",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.DegradedReasonCode.DEGRADED_REASON_CODE_QUEUE_OVERFLOW=4",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.DegradedReasonCode.DEGRADED_REASON_CODE_QUOTA_EXCEEDED=6",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.DegradedReasonCode.DEGRADED_REASON_CODE_SYNC_BACKLOG=3",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.DegradedReasonCode.DEGRADED_REASON_CODE_UNSPECIFIED=0",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.DegradedReasonScope.DEGRADED_REASON_SCOPE_CONNECTION=2",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.DegradedReasonScope.DEGRADED_REASON_SCOPE_PLUGIN=1",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.DegradedReasonScope.DEGRADED_REASON_SCOPE_UNSPECIFIED=0",
       "since": 1
     },
     {
@@ -614,118 +245,6 @@
     },
     {
       "key": "value:omniview.sdk.lifecycle.v1.DiagKind.DIAG_KIND_UNSPECIFIED=0",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.HealthReadiness.HEALTH_READINESS_DEGRADED=3",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.HealthReadiness.HEALTH_READINESS_FAILING=4",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.HealthReadiness.HEALTH_READINESS_READY=2",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.HealthReadiness.HEALTH_READINESS_STARTING=1",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.HealthReadiness.HEALTH_READINESS_UNSPECIFIED=0",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.SensitiveLiteralKind.SENSITIVE_LITERAL_KIND_CONTEXT=1",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.SensitiveLiteralKind.SENSITIVE_LITERAL_KIND_NAMESPACE=3",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.SensitiveLiteralKind.SENSITIVE_LITERAL_KIND_OTHER=4",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.SensitiveLiteralKind.SENSITIVE_LITERAL_KIND_SERVER=2",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.SensitiveLiteralKind.SENSITIVE_LITERAL_KIND_UNSPECIFIED=0",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.ServingStatus.SERVING_STATUS_NOT_SERVING=2",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.ServingStatus.SERVING_STATUS_SERVING=1",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.ServingStatus.SERVING_STATUS_UNKNOWN=0",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.TelemetryLevel.TELEMETRY_LEVEL_ALL=5",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.TelemetryLevel.TELEMETRY_LEVEL_CRASH=3",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.TelemetryLevel.TELEMETRY_LEVEL_ERROR=4",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.TelemetryLevel.TELEMETRY_LEVEL_LOCAL=2",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.TelemetryLevel.TELEMETRY_LEVEL_OFF=1",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.TelemetryLevel.TELEMETRY_LEVEL_UNSPECIFIED=0",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.TelemetryLogLevel.TELEMETRY_LOG_LEVEL_DEBUG=1",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.TelemetryLogLevel.TELEMETRY_LOG_LEVEL_ERROR=4",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.TelemetryLogLevel.TELEMETRY_LOG_LEVEL_INFO=2",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.TelemetryLogLevel.TELEMETRY_LOG_LEVEL_UNSPECIFIED=0",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.TelemetryLogLevel.TELEMETRY_LOG_LEVEL_WARN=3",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.TelemetryProfilingMode.TELEMETRY_PROFILING_MODE_COHORT=2",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.TelemetryProfilingMode.TELEMETRY_PROFILING_MODE_OFF=1",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.TelemetryProfilingMode.TELEMETRY_PROFILING_MODE_UNSPECIFIED=0",
-      "since": 1
-    },
-    {
-      "key": "value:omniview.sdk.lifecycle.v1.TelemetryProfilingMode.TELEMETRY_PROFILING_MODE_WINDOW=3",
       "since": 1
     }
   ]
