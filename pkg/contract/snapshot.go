@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"reflect"
 	"strings"
 )
 
@@ -130,17 +132,97 @@ func ParseIndex(data []byte) (Index, error) {
 	return index, nil
 }
 
+// decodeStrict decodes one document into a pointer to a struct. encoding/json matches a member in any case, keeps the
+// last of two equal members and stops after the first value, so the document is checked first: every object member
+// has exactly the name of a field, once, and one value is followed by the end of the input. Messages name no member
+// and no value of the document.
 func decodeStrict(data []byte, into any) error {
 	if len(data) > MaxIndexBytes {
 		return ErrIndexTooLarge
+	}
+	walker := json.NewDecoder(bytes.NewReader(data))
+	if err := walkExact(walker, reflect.TypeOf(into).Elem(), 0); err != nil {
+		return err
+	}
+	if _, err := walker.Token(); !errors.Is(err, io.EOF) {
+		return errors.New("contract: the document holds more than one value")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(into); err != nil {
 		return fmt.Errorf("contract: decode: %w", err)
 	}
-	if decoder.More() {
-		return errors.New("contract: the document holds more than one value")
-	}
 	return nil
+}
+
+// maxDepth bounds the nesting that the walk follows, whatever the document nests.
+const maxDepth = 16
+
+// walkExact consumes one value of the decoder, which is to have the shape of t.
+func walkExact(decoder *json.Decoder, t reflect.Type, depth int) error {
+	if depth > maxDepth {
+		return errors.New("contract: the document nests too deeply")
+	}
+	for t != nil && t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	token, err := decoder.Token()
+	if err != nil {
+		return fmt.Errorf("contract: decode: %w", err)
+	}
+	delim, isDelim := token.(json.Delim)
+	if !isDelim {
+		return nil
+	}
+	switch delim {
+	case '{':
+		return walkObject(decoder, t, depth)
+	case '[':
+		var element reflect.Type
+		if t != nil && t.Kind() == reflect.Slice {
+			element = t.Elem()
+		}
+		for decoder.More() {
+			if err = walkExact(decoder, element, depth+1); err != nil {
+				return err
+			}
+		}
+	default:
+		return errors.New("contract: decode: unexpected closing bracket")
+	}
+	_, err = decoder.Token()
+	return err
+}
+
+// walkObject consumes the members of an object up to its closing brace. A struct names the members it allows; a type
+// that is not a struct allows none, and the decode that follows reports the mismatch.
+func walkObject(decoder *json.Decoder, t reflect.Type, depth int) error {
+	fields := map[string]reflect.Type{}
+	if t != nil && t.Kind() == reflect.Struct {
+		for i := range t.NumField() {
+			name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
+			fields[name] = t.Field(i).Type
+		}
+	}
+	seen := map[string]bool{}
+	for decoder.More() {
+		token, err := decoder.Token()
+		if err != nil {
+			return fmt.Errorf("contract: decode: %w", err)
+		}
+		name, _ := token.(string)
+		field, known := fields[name]
+		switch {
+		case !known:
+			return errors.New("contract: a member is not one the format names, or is not spelled as it is")
+		case seen[name]:
+			return errors.New("contract: a member is there twice")
+		}
+		seen[name] = true
+		if err = walkExact(decoder, field, depth+1); err != nil {
+			return err
+		}
+	}
+	_, err := decoder.Token()
+	return err
 }

@@ -13,6 +13,7 @@ package contractgen
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"path"
 	"regexp"
@@ -191,6 +192,24 @@ func merge(surface contract.Surface, fresh []string, previous *contract.Snapshot
 	return snapshot, missing
 }
 
+// readLimited reads a file through the limit of the format, so a file of any size costs at most that much: one byte
+// above the limit is enough to know that the file is too large.
+func readLimited(root fs.FS, name string) ([]byte, error) {
+	file, err := root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, contract.MaxIndexBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > contract.MaxIndexBytes {
+		return nil, contract.ErrIndexTooLarge
+	}
+	return data, nil
+}
+
 // readSnapshots reads the committed snapshot files by surface id. A folder that does not exist holds none.
 func readSnapshots(root fs.FS) (map[string]*contract.Snapshot, error) {
 	entries, err := fs.ReadDir(root, SnapshotDir)
@@ -205,9 +224,9 @@ func readSnapshots(root fs.FS) (map[string]*contract.Snapshot, error) {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
 			return nil, fmt.Errorf("%s holds %q, which is not a snapshot file", SnapshotDir, entry.Name())
 		}
-		data, readErr := fs.ReadFile(root, path.Join(SnapshotDir, entry.Name()))
+		data, readErr := readLimited(root, path.Join(SnapshotDir, entry.Name()))
 		if readErr != nil {
-			return nil, readErr
+			return nil, fmt.Errorf("%s: %w", entry.Name(), readErr)
 		}
 		snapshot, parseErr := contract.ParseSnapshot(data)
 		if parseErr != nil {
