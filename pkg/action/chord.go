@@ -99,7 +99,7 @@ func reservedHostChord(modifiers int, key string) bool {
 			return true
 		}
 		switch key {
-		case "Tab", "W", "K", "J", ",", "R", "Plus", "=", "-":
+		case "Tab", "W", "B", "K", "J", ",", "R", "Plus", "=", "-":
 			return true
 		case "A", "C", "H", "M", "Q", "V", "X", "Z":
 			return modifiers == chordMeta
