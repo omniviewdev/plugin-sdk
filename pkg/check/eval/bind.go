@@ -19,10 +19,12 @@ const selfFields = 2
 
 const (
 	detailSensitive = "the body of this type is sensitive and no check may read it"
-	detailNoBody    = "the subject has no body"
-	detailBodyRead  = "the body could not be read"
-	detailBodyValue = "the body holds a value that CEL cannot read"
-	detailBodySize  = "the body is larger than an evaluation reads"
+	// detailSensitiveKey refuses a part whose name would be data of a sensitive subject.
+	detailSensitiveKey = "the key of each reads data of a sensitive subject"
+	detailNoBody       = "the subject has no body"
+	detailBodyRead     = "the body could not be read"
+	detailBodyValue    = "the body holds a value that CEL cannot read"
+	detailBodySize     = "the body is larger than an evaluation reads"
 )
 
 // admitBody says why a body is not converted: it is held to the rule of the protocol for a value
@@ -143,7 +145,7 @@ func (b *binding) release() {
 // fact makes the fact name available to CEL if the subject has it, and reports
 // whether it does. The subject is asked once for a name, however many checks read
 // it.
-func (b *binding) fact(name string) bool {
+func (b *binding) fact(ctx context.Context, name string) bool {
 	if _, ok := b.facts[name]; ok {
 		return true
 	}
@@ -151,11 +153,14 @@ func (b *binding) fact(name string) bool {
 		return false
 	}
 	if b.subject.Facts != nil {
-		if raw, ok := b.subject.Facts.Lookup(name); ok {
-			if value := factValue(raw); value != nil {
-				b.facts[name] = value
-				return true
-			}
+		raw, ok := b.subject.Facts.Lookup(name)
+		// What a reader gave as the context ended is dropped, and is not remembered as absent.
+		if ctx.Err() != nil {
+			return false
+		}
+		if value := factValue(raw); ok && value != nil {
+			b.facts[name] = value
+			return true
 		}
 	}
 	b.absent[name] = struct{}{}
@@ -206,6 +211,10 @@ func (b *binding) readBody(ctx context.Context) failure {
 			b.body.fail = fail
 			return fail
 		}
+		if ctx.Err() != nil {
+			b.body.done = false
+			return noFailure()
+		}
 		if refused := admitBody(value); refused.failed() {
 			b.body.fail = refused
 			return refused
@@ -230,7 +239,11 @@ func (b *binding) prepare(ctx context.Context, p *Program) failure {
 		}
 	}
 	for _, read := range p.check.facts {
-		if !b.fact(read.Name) && read.Required {
+		present := b.fact(ctx, read.Name)
+		if ctx.Err() != nil {
+			return noFailure()
+		}
+		if !present && read.Required {
 			// The name is the pack's text.
 			return unknownBecause(
 				check.ReasonMissing,
@@ -239,8 +252,13 @@ func (b *binding) prepare(ctx context.Context, p *Program) failure {
 		}
 	}
 	// Each binding is read once, before any program runs, so that one that cannot be read is never a clear.
+	// A subject with no reader at all is one whose host serves no bindings: one that no expression names is left
+	// out rather than unknown.
 	for i := range p.check.bindings {
 		declared := &p.check.bindings[i]
+		if b.subject.Bindings == nil && !declared.named && !slices.Contains(p.fixNames, declared.name) {
+			continue
+		}
 		fail := b.readBinding(ctx, p, declared)
 		if ctx.Err() != nil {
 			return fail

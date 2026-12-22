@@ -237,6 +237,6 @@ func FuzzBind(f *testing.F) {
 		// Every fact is a value CEL can read, or it is absent.
 		b := newBinding(passthrough{})
 		b.reset(subject)
-		b.fact(key)
+		b.fact(context.Background(), key)
 	})
 }

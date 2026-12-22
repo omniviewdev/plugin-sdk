@@ -13,6 +13,12 @@
 // An Evaluator judges one Subject at a time with those programs. It reads no clock, keeps what a Redactor allows
 // of the subject, and ends every evaluation in fire, clear or unknown.
 //
+// # For the host engine
+//
+// Evidence is data. It keeps the value of a fact and of a binding as it was, control and format characters
+// included, is never escaped in storage and is never drawn unescaped: escaping it is the displayer's duty. A
+// part name is the same. Offer no fix that Program.DisabledFixes names.
+//
 // # Bindings
 //
 // An expression reads each binding of its check (check.Binding) as a variable with the binding's name. The

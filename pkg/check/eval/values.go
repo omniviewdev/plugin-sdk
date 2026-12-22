@@ -21,6 +21,12 @@ const (
 	findingValueType   = "omniview.check.FindingValue"
 )
 
+// The nodes of a finding and of a related object beside its facts: the map and its members.
+const (
+	nodesOfAFinding       = 6
+	nodesOfARelatedObject = 6
+)
+
 // The kinds of a resource value and the names of members that are written more than once.
 const (
 	kindList       = "list"
@@ -134,8 +140,8 @@ func convertBinding(declaration check.Binding, given *BindingValue) (resourcev2.
 		}
 		return listValue(given.Events, eventValue)
 	case declaration.Findings != nil:
-		// A finding is a map and its five members.
-		if len(given.Findings) > resourcev2.MaxValueNodes/6 {
+		// The list, and for each finding a map and its five members.
+		if len(given.Findings) > (resourcev2.MaxValueNodes-1)/nodesOfAFinding {
 			return resourcev2.Value{}, overBudget()
 		}
 		return listValue(given.Findings, findingValue)
@@ -151,15 +157,19 @@ func relatedValue(declared *check.Related, nodes []check.RelatedNode) (resourcev
 	if len(nodes) > limit {
 		return resourcev2.Value{}, overBudget()
 	}
-	// The members of the facts have no cap of their own, so they are counted before they are built.
-	left := resourcev2.MaxValueNodes
+	// The members of the facts have no cap of their own, so every node is charged before one is built: the list,
+	// each object with its five members, and each fact with its items.
+	left := resourcev2.MaxValueNodes - 1
 	for i := range nodes {
-		left -= len(nodes[i].Facts)
-		for _, fact := range nodes[i].Facts {
-			left -= len(fact.Strings) + len(fact.StringMap)
-		}
-		if left < 0 {
+		left -= nodesOfARelatedObject
+		if len(nodes[i].Facts) > left {
 			return resourcev2.Value{}, overBudget()
+		}
+		for _, fact := range nodes[i].Facts {
+			left -= 1 + len(fact.Strings) + len(fact.StringMap)
+			if left < 0 {
+				return resourcev2.Value{}, overBudget()
+			}
 		}
 	}
 	return listValue(nodes, func(n *check.RelatedNode) (resourcev2.Value, failure) {
@@ -222,7 +232,12 @@ func historyValue(kind check.HistoryKind, given *BindingValue) (resourcev2.Value
 		if size > resourcev2.MaxDocumentBytes {
 			return resourcev2.Value{}, overBudget()
 		}
-		return listValue(given.Changes, changeValue)
+		// Each change is a map, a time and two values.
+		left := resourcev2.MaxValueNodes - 1
+		return listValue(given.Changes, func(c *check.HistoryChange) (resourcev2.Value, failure) {
+			left -= 2
+			return changeValue(c, &left)
+		})
 	case check.HistoryVersions:
 	}
 	if len(given.Versions) > MaxHistoryItems {
@@ -235,11 +250,57 @@ func historyValue(kind check.HistoryKind, given *BindingValue) (resourcev2.Value
 	if size > resourcev2.MaxDocumentBytes {
 		return resourcev2.Value{}, overBudget()
 	}
-	return listValue(given.Versions, versionValue)
+	// Each version is a map, a time and a value.
+	left := resourcev2.MaxValueNodes - 1
+	return listValue(given.Versions, func(v *check.HistoryVersion) (resourcev2.Value, failure) {
+		left -= 2
+		return versionValue(v, &left)
+	})
 }
 
-// jsonValue reads one JSON value of a history, null when the field was absent.
-func jsonValue(raw json.RawMessage) (resourcev2.Value, failure) {
+// jsonNodes counts the values that a JSON text holds, without building one: the root, and one more for each
+// container that is not empty and for each comma outside a string.
+func jsonNodes(raw json.RawMessage) int {
+	count, quoted, opened := 1, false, false
+	for i := 0; i < len(raw); i++ {
+		c := raw[i]
+		if quoted {
+			switch c {
+			case '\\':
+				i++
+			case '"':
+				quoted = false
+			}
+			continue
+		}
+		switch c {
+		case ' ', '\t', '\n', '\r':
+			continue
+		}
+		if opened && c != ']' && c != '}' {
+			count++
+		}
+		opened = c == '[' || c == '{'
+		switch c {
+		case '"':
+			quoted = true
+		case ',':
+			count++
+		}
+	}
+	return count
+}
+
+// jsonValue reads one JSON value of a history, null when the field was absent. Its nodes are taken from left,
+// the budget that the values of one history share, before it is decoded.
+func jsonValue(raw json.RawMessage, left *int) (resourcev2.Value, failure) {
+	nodes := 1
+	if len(raw) > 0 {
+		nodes = jsonNodes(raw)
+	}
+	if *left -= nodes; *left < 0 {
+		return resourcev2.Value{}, overBudget()
+	}
 	if len(raw) == 0 {
 		return resourcev2.Value{Kind: "null"}, noFailure()
 	}
@@ -257,12 +318,12 @@ func jsonValue(raw json.RawMessage) (resourcev2.Value, failure) {
 	return value, noFailure()
 }
 
-func changeValue(c *check.HistoryChange) (resourcev2.Value, failure) {
-	before, fail := jsonValue(c.Before)
+func changeValue(c *check.HistoryChange, left *int) (resourcev2.Value, failure) {
+	before, fail := jsonValue(c.Before, left)
 	if fail.failed() {
 		return resourcev2.Value{}, fail
 	}
-	after, fail := jsonValue(c.After)
+	after, fail := jsonValue(c.After, left)
 	if fail.failed() {
 		return resourcev2.Value{}, fail
 	}
@@ -270,8 +331,8 @@ func changeValue(c *check.HistoryChange) (resourcev2.Value, failure) {
 		noFailure()
 }
 
-func versionValue(v *check.HistoryVersion) (resourcev2.Value, failure) {
-	value, fail := jsonValue(v.Value)
+func versionValue(v *check.HistoryVersion, left *int) (resourcev2.Value, failure) {
+	value, fail := jsonValue(v.Value, left)
 	if fail.failed() {
 		return resourcev2.Value{}, fail
 	}

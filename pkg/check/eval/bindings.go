@@ -73,6 +73,8 @@ type declaredBinding struct {
 	// may be, or zero for no limit.
 	window  string
 	longest time.Duration
+	// named says that an expression that judges a subject names the binding, and hidden that no expression can.
+	named, hidden bool
 }
 
 // declaredBindings returns the bindings of a check in the order of their names, which is the order in which
@@ -80,7 +82,9 @@ type declaredBinding struct {
 func declaredBindings(bind map[string]check.Binding) []declaredBinding {
 	out := make([]declaredBinding, 0, len(bind))
 	for _, name := range slices.Sorted(maps.Keys(bind)) {
-		declared := declaredBinding{name: name, declaration: bind[name], window: "", longest: 0}
+		declared := declaredBinding{
+			name: name, declaration: bind[name], window: "", longest: 0, named: false, hidden: false,
+		}
 		switch d := bind[name]; {
 		case d.History != nil:
 			declared.window = d.History.Window
@@ -119,6 +123,23 @@ func windowOf(declared *declaredBinding, params map[string]any) (time.Duration, 
 	return window, noFailure()
 }
 
+// ofAnotherKind reports whether a value fills a member that is not the one of the kind of its binding, so that
+// the value that was asked for would read as empty.
+func ofAnotherKind(declaration check.Binding, given *BindingValue) bool {
+	var history check.HistoryKind
+	if declaration.History != nil {
+		history = declaration.History.Kind
+	}
+	return (declaration.Related == nil && len(given.Related) > 0) ||
+		(history != check.HistoryChanges && len(given.Changes) > 0) ||
+		(history != check.HistoryCount && given.Count != 0) ||
+		(history != check.HistoryVersions && len(given.Versions) > 0) ||
+		(declaration.Metric == nil && given.Metric != nil) ||
+		(declaration.Events == nil && len(given.Events) > 0) ||
+		(declaration.Findings == nil && len(given.Findings) > 0) ||
+		(declaration.Detector == nil && given.Detector != nil)
+}
+
 // readBinding asks the reader of the subject for one binding and makes it available to CEL. The failure has no
 // detail: the caller names the binding.
 func (b *binding) readBinding(ctx context.Context, p *Program, declared *declaredBinding) failure {
@@ -139,11 +160,12 @@ func (b *binding) readBinding(ctx context.Context, p *Program, declared *declare
 		Check: p.check.data.ID, Name: declared.name, Binding: declared.declaration, Window: window, Now: b.now,
 	})
 	switch {
-	case err != nil:
+	// What a reader gave as the context ended is dropped before it is converted.
+	case ctx.Err() != nil, err != nil:
 		return failure{reason: check.ReasonUnavailable, detail: ""}
 	case given.Reason.Valid():
 		return failure{reason: given.Reason, detail: ""}
-	case given.Reason != "":
+	case given.Reason != "", ofAnotherKind(declared.declaration, &given):
 		return invalidBinding()
 	}
 	value, fail := convertBinding(declared.declaration, &given)
@@ -157,6 +179,8 @@ func (b *binding) readBinding(ctx context.Context, p *Program, declared *declare
 	if err != nil {
 		return invalidBinding()
 	}
-	b.act.bound[declared.name] = converted
+	if !declared.hidden {
+		b.act.bound[declared.name] = converted
+	}
 	return noFailure()
 }

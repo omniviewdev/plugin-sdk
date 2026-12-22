@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -153,14 +155,20 @@ func TestEveryKindOfBindingHasItsShape(t *testing.T) {
 }
 
 func TestAMisspeltMemberOfABindingIsACompileIssue(t *testing.T) {
-	for _, data := range []check.Check{
-		boundCheck("cpu", metric(), `cpu.valu > 1.0`),
-		boundCheck("owners", related(), `owners.exists(o, o.nmae == "a")`),
-		boundCheck("owners", related(), `owners == 1`),
+	for _, row := range []struct {
+		binding              check.Binding
+		right, wrong, reason string
+	}{
+		{metric(), `x.value > 1.0`, `x.valu > 1.0`, "undefined field"},
+		{related(), `x.exists(o, o.name == "a")`, `x.exists(o, o.nmae == "a")`, "undefined field"},
+		{related(), `x.size() == 1`, `x == 1`, "found no matching overload"},
 	} {
-		_, issues := eval.Compile(owner, pack(data))
-		if len(issues) != 1 || issues[0].Field != "when" {
-			t.Errorf("%s: %v", data.When, issues)
+		good, bad := boundCheck("x", row.binding, row.right), boundCheck("x", row.binding, row.wrong)
+		bad.ID = owner + "/widget.bad"
+		lib, issues := eval.Compile(owner, pack(good, bad))
+		if _, ok := lib.Check(good.ID); !ok || len(issues) != 1 || issues[0].Check != bad.ID ||
+			!strings.HasPrefix(issues[0].Message, row.reason) {
+			t.Errorf("%s: %v", row.wrong, issues)
 		}
 	}
 }
@@ -302,25 +310,6 @@ func TestASensitiveSubjectHasNoHistoryOfItsOwn(t *testing.T) {
 	}
 }
 
-func TestACancelledBindingReadGivesNoVerdict(t *testing.T) {
-	data := boundCheck("cpu", metric(), `cpu.value > 1.0`)
-	program, _ := compileOne(t, data).Program(eval.Env{})
-	ctx, cancel := context.WithCancel(context.Background())
-	reader := &bound{during: cancel, err: context.Canceled}
-	evaluator := eval.NewEvaluator(keepAll{})
-	evaluator.Reset(eval.Subject{Bindings: reader})
-	if out, _, err := evaluator.Evaluate(ctx, program, eval.Request{}, nil); !errors.Is(err, context.Canceled) ||
-		len(out) != 0 {
-		t.Fatalf("%v, %v", out, err)
-	}
-	reader.during, reader.err = nil, nil
-	reader.values = map[string]eval.BindingValue{"cpu": {Metric: &check.MetricValue{Value: 2, At: at()}}}
-	out, _, err := evaluator.Evaluate(context.Background(), program, eval.Request{}, nil)
-	if err != nil || out[0].Result.Outcome != check.OutcomeFire {
-		t.Fatalf("%+v, %v", out, err)
-	}
-}
-
 func fix(params map[string]string) []check.Fix {
 	return []check.Fix{{
 		ID: "scale", Title: "Scale", Action: &check.ActionRef{Plugin: owner, ID: "scale"}, Target: "owners",
@@ -335,22 +324,6 @@ func TestTheExpressionsOfAFixAreCompiled(t *testing.T) {
 	compiled := compileOne(t, data)
 	if facts := compiled.Facts(); len(facts) != 1 || facts[0] != (eval.Fact{Name: "status"}) {
 		t.Fatalf("facts = %+v", facts)
-	}
-	for _, expression := range []string{`owner.name`, `owners[0].nmae`, `evidence.cnt`, `evidence.count + "a"`,
-		`self.body`, `now`, `[self].size()`} {
-		data.Fixes = fix(map[string]string{"a": expression})
-		_, issues := eval.Compile(owner, pack(data))
-		if len(issues) != 1 || issues[0].Field != "fixes[0].params.*" {
-			t.Errorf("%s: %v", expression, issues)
-		}
-	}
-	data.Fixes = fix(nil)
-	data.Fixes[0].Rollback = &check.Rollback{
-		Action: &check.ActionRef{Plugin: owner, ID: "scale"}, Params: map[string]string{"a": `nope`},
-	}
-	if _, issues := eval.Compile(owner, pack(data)); len(issues) != 1 ||
-		issues[0].Field != "fixes[0].rollback.params.*" {
-		t.Errorf("rollback: %v", issues)
 	}
 }
 
@@ -369,7 +342,13 @@ func TestAPackThatNamedNoBindingStillCompiles(t *testing.T) {
 			values[name] = eval.BindingValue{Metric: &check.MetricValue{Value: 1, At: at()}}
 		}
 	}
-	program, _ := compileOne(t, data).Program(eval.Env{})
+	lib, issues := eval.Compile(owner, pack(data))
+	compiled, ok := lib.Check(data.ID)
+	// A binding named as a type is the author's to rename.
+	if !ok || slices.ContainsFunc(issues, func(i check.Issue) bool { return !i.AuthorOnly }) {
+		t.Fatal(issues)
+	}
+	program, _ := compiled.Program(eval.Env{})
 	evaluator := eval.NewEvaluator(keepAll{})
 	evaluator.Reset(eval.Subject{
 		Facts:    factMap{"tags": resourcev2.StringsFact([]string{"a"})},

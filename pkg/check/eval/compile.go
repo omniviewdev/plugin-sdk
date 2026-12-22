@@ -34,7 +34,7 @@ const (
 
 // compileCheck turns one check that check.Validate does not refuse into a compiled check, or says what is
 // wrong with its expressions.
-func compileCheck(label string, data *check.Check) (*Check, problems) {
+func compileCheck(label string, data *check.Check) (*Check, problems, problems) {
 	c := &Check{
 		data: clone(
 			*data,
@@ -50,7 +50,9 @@ func compileCheck(label string, data *check.Check) (*Check, problems) {
 		facts:     nil,
 		anchors:   nil,
 		bindings:  nil,
-		programs:  programCache{mu: sync.Mutex{}, entries: nil},
+
+		keyOfSubject: false,
+		programs:     programCache{mu: sync.Mutex{}, entries: nil},
 	}
 	var errs problems
 	c.owner, _, _ = strings.Cut(c.data.ID, "/")
@@ -73,17 +75,39 @@ func compileCheck(label string, data *check.Check) (*Check, problems) {
 	}
 	slices.SortFunc(c.evidence, func(a, b evidenceSource) int { return strings.Compare(a.name, b.name) })
 	c.template = parseTemplate(c.data.Message)
+	var advice problems
 	c.bindings = declaredBindings(c.data.Bind)
+	c.hideTypeNames(&advice)
 	if len(errs.kept) == 0 {
 		c.readSet(&errs)
 	}
 	if len(errs.kept) == 0 {
-		errs = c.entry(Env{}).found
+		entry := c.entry(Env{})
+		errs = entry.found
+		for _, problem := range entry.advice.kept {
+			advice.add(problem)
+		}
+		advice.left += entry.advice.left
 	}
 	if len(errs.kept) > 0 {
-		return nil, errs
+		return nil, errs, advice
 	}
-	return c, errs
+	return c, errs, advice
+}
+
+// hideTypeNames leaves a binding that has the name of a CEL type undeclared, so that the name keeps the meaning
+// that an expression gave it before bindings were declared.
+func (c *Check) hideTypeNames(advice *problems) {
+	parser, err := celprofile.Parser()
+	if err != nil {
+		return
+	}
+	for i := range c.bindings {
+		if _, isType := parser.CELTypeProvider().FindIdent(c.bindings[i].name); isType {
+			c.bindings[i].hidden = true
+			c.failf(advice, "bind.*", "a binding has the name of a CEL type, so no expression can read it")
+		}
+	}
 }
 
 // problems collects the problems of a check: the first check.MaxIssues, and the number of the others, so that
@@ -95,13 +119,15 @@ type problems struct {
 
 // failf adds a problem of one field of the check. The arguments hold no text of the pack.
 func (c *Check) failf(errs *problems, field, format string, args ...any) {
-	if len(errs.kept) == check.MaxIssues {
-		errs.left++
+	errs.add(check.Issue{Check: c.label, Field: field, Message: fmt.Sprintf(format, args...), AuthorOnly: false})
+}
+
+func (p *problems) add(issue check.Issue) {
+	if len(p.kept) == check.MaxIssues {
+		p.left++
 		return
 	}
-	errs.kept = append(errs.kept, check.Issue{
-		Check: c.label, Field: field, Message: fmt.Sprintf(format, args...), AuthorOnly: false,
-	})
+	p.kept = append(p.kept, issue)
 }
 
 // list returns the problems as check.Validate lists issues: a last one counts those that were left out.
@@ -125,6 +151,8 @@ type programCache struct {
 type programEntry struct {
 	program *Program
 	found   problems
+	// advice holds the problems of the fixes, which do not refuse the check.
+	advice problems
 	// issues is found.list().
 	issues []check.Issue
 }
@@ -142,6 +170,10 @@ type Program struct {
 	segments []segment
 	// static says the message has no placeholder, and segments holds the one text.
 	static bool
+	// fixNames holds the names that the expressions of the fixes read, and disabled the ids of the fixes of
+	// which one does not compile.
+	fixNames []string
+	disabled []string
 }
 
 type evidenceProgram struct {
@@ -212,16 +244,18 @@ func (c *Check) compile(env Env) programEntry {
 		evidence: nil,
 		segments: nil,
 		static:   false,
+		fixNames: nil,
+		disabled: nil,
 	}
 	checking, structs, err := c.environment(env)
 	if err != nil {
 		c.failf(&errs, "env", "%s", err)
-		return programEntry{program: nil, found: errs, issues: nil}
+		return programEntry{program: nil, found: errs, advice: problems{}, issues: nil}
 	}
 	if each := c.data.Each; each != nil {
 		checking = c.compileEach(p, checking, each, &errs)
 		if checking == nil {
-			return programEntry{program: nil, found: errs, issues: nil}
+			return programEntry{program: nil, found: errs, advice: problems{}, issues: nil}
 		}
 	}
 	var whenType *types.Type
@@ -244,43 +278,54 @@ func (c *Check) compile(env Env) programEntry {
 		}
 	}
 	p.segments, p.static = c.compileMessage(checking, &errs)
+	var advice problems
 	// An evidence expression that does not compile would be reported again by every fix that reads it.
 	if len(evidence) == len(c.evidence) {
-		c.compileFixes(checking, structs, evidence, &errs)
+		c.compileFixes(p, checking, structs, evidence, &advice)
 	}
 	if len(errs.kept) > 0 {
-		return programEntry{program: nil, found: errs, issues: nil}
+		return programEntry{program: nil, found: errs, advice: advice, issues: nil}
 	}
-	return programEntry{program: p, found: errs, issues: nil}
+	return programEntry{program: p, found: errs, advice: advice, issues: nil}
 }
 
-// fixExpression is one expression of a fix, and the field that holds it.
-type fixExpression struct{ field, source string }
+// DisabledFixes returns the ids of the fixes of which an expression does not compile for the type of the
+// program, in the order of the check. Such a fix is not to be offered. The slice is the program's.
+func (p *Program) DisabledFixes() []string { return p.disabled }
+
+// fixExpression is one expression of a fix, the field that holds it and the position of the fix.
+type fixExpression struct {
+	field, source string
+	fix           int
+}
 
 // fixExpressions returns the expressions that give the params of the actions of the fixes and their rollbacks,
 // in the order of the fixes and then of the names of the params.
 func (c *Check) fixExpressions() []fixExpression {
 	var out []fixExpression
-	add := func(field string, params map[string]string) {
+	add := func(fix int, field string, params map[string]string) {
 		for _, name := range slices.Sorted(maps.Keys(params)) {
-			out = append(out, fixExpression{field: field, source: params[name]})
+			out = append(out, fixExpression{field: field, source: params[name], fix: fix})
 		}
 	}
 	for i := range c.data.Fixes {
 		fix := &c.data.Fixes[i]
 		at := "fixes[" + strconv.Itoa(i) + "]"
-		add(at+".params.*", fix.Params)
+		add(i, at+".params.*", fix.Params)
 		if fix.Rollback != nil {
-			add(at+".rollback.params.*", fix.Rollback.Params)
+			add(i, at+".rollback.params.*", fix.Rollback.Params)
 		}
 	}
 	return out
 }
 
-// compileFixes checks the expressions of the fixes, which read what the predicate reads and also evidence. The
-// programs are not kept: the code that runs a fix does not exist yet.
+// compileFixes checks the expressions of the fixes, which read what the predicate reads and also evidence. A
+// fix with an expression that does not compile is disabled, and the problem is advice to the author: a host
+// loads the check whatever its fixes say. The programs are not kept: the code that runs a fix does not exist
+// yet.
 func (c *Check) compileFixes(
-	env *cel.Env, structs map[string]map[string]*types.Type, evidence map[string]*types.Type, errs *problems,
+	p *Program, env *cel.Env, structs map[string]map[string]*types.Type, evidence map[string]*types.Type,
+	advice *problems,
 ) {
 	expressions := c.fixExpressions()
 	if len(expressions) == 0 {
@@ -289,12 +334,45 @@ func (c *Check) compileFixes(
 	structs[evidenceType] = evidence
 	extended, err := env.Extend(cel.Variable(evidenceVar, cel.ObjectType(evidenceType)))
 	if err != nil {
-		c.failf(errs, "fixes", "%s", errEnvironment)
-		return
+		extended = nil
 	}
+	disabled := make(map[int]bool)
 	for _, e := range expressions {
-		c.expression(extended, e.field, e.source, errs)
+		var found problems
+		switch ast, problem := c.fixSyntax(env, e.source); {
+		case extended == nil:
+			c.failf(&found, "fixes", "%s", errEnvironment)
+		case problem != "":
+			c.failf(&found, e.field, "%s", problem)
+		default:
+			if checked, _ := c.expression(extended, e.field, e.source, &found); checked != nil {
+				p.fixNames = append(p.fixNames, globalNames(ast)...)
+			}
+		}
+		if len(found.kept) > 0 {
+			disabled[e.fix] = true
+			advice.add(found.kept[0])
+		}
 	}
+	for i := range c.data.Fixes {
+		if disabled[i] {
+			p.disabled = append(p.disabled, c.data.Fixes[i].ID)
+		}
+	}
+}
+
+// fixSyntax parses an expression of a fix and applies the rules that need no types: those of the gates and of
+// the reads of self.
+func (c *Check) fixSyntax(env *cel.Env, source string) (*cel.Ast, string) {
+	ast, problem := c.parse(env, source)
+	if problem != "" {
+		return nil, problem
+	}
+	found, problem := analyze(ast)
+	if problem == "" && found.usesBody && !c.needsBody {
+		problem = "the expression reads self.body, so the check must list \"body\" in needs"
+	}
+	return ast, problem
 }
 
 // compileEach compiles the list and the key of Each, and returns the environment in which the other expressions
@@ -504,7 +582,9 @@ func (c *Check) environment(env Env) (*cel.Env, map[string]map[string]*types.Typ
 		options = append(options, cel.Variable(nowVar, cel.TimestampType))
 	}
 	for _, declared := range c.bindings {
-		options = append(options, cel.Variable(declared.name, bindingType(declared.declaration)))
+		if !declared.hidden {
+			options = append(options, cel.Variable(declared.name, bindingType(declared.declaration)))
+		}
 	}
 	extended, err := parser.Extend(options...)
 	if err != nil {

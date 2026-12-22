@@ -79,11 +79,16 @@ func (s *issues) keep(issue Issue) {
 	}
 }
 
-// merge adds the refusals that a further rule found on the check whose issues begin at mark, and counts the
-// left refusals that it did not collect. The issues of the check are then in the order of its fields, and those
-// of one field keep the order in which they were found.
-func (s *issues) merge(mark int, found []Issue, left int) {
-	s.refusals += len(found) + left
+// merge adds the issues that a further rule found on the check whose issues begin at mark, and counts the left
+// ones that it did not collect, of which leftRefusals are refusals. The issues of the check are then in the
+// order of its fields, and those of one field keep the order in which they were found.
+func (s *issues) merge(mark int, found []Issue, left, leftRefusals int) {
+	s.refusals += leftRefusals
+	for _, issue := range found {
+		if !issue.AuthorOnly {
+			s.refusals++
+		}
+	}
 	all := append(slices.Clone(s.kept[mark:]), found...)
 	slices.SortStableFunc(all, func(a, b Issue) int { return cmp.Compare(fieldRank(a.Field), fieldRank(b.Field)) })
 	s.kept = s.kept[:mark]
@@ -91,7 +96,7 @@ func (s *issues) merge(mark int, found []Issue, left int) {
 		s.keep(issue)
 	}
 	s.left += left
-	s.leftRefusals += left
+	s.leftRefusals += leftRefusals
 }
 
 // fieldRank is the position of a field among the fields of a check, in the order of Check. env is the
