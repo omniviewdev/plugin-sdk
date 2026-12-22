@@ -155,7 +155,7 @@ func TestTheVersionIsValidatedFirst(t *testing.T) {
 	} {
 		rec := &recorder{}
 		_, err := f.run(release.Options{Version: bad, NoFetch: true}, rec.tools())
-		require.Equal(t, release.ReasonVersion, refusal(t, err), "%q", bad)
+		require.Equal(t, release.ReasonSemver, refusal(t, err), "%q", bad)
 		require.Empty(t, rec.calls, "nothing runs for a version that is not one: %q", bad)
 	}
 	for _, good := range []string{"0.2.0", "v0.2.0", "0.2.0-rc.1", "1.0.0"} {

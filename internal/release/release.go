@@ -28,7 +28,7 @@ type Reason string
 
 // The reasons.
 const (
-	ReasonVersion     Reason = "version"       // The version is not a semantic version.
+	ReasonSemver      Reason = "version"       // The version is not a semantic version.
 	ReasonDirty       Reason = "dirty"         // The tree has uncommitted or untracked files.
 	ReasonBranch      Reason = "branch"        // The tree is not on main.
 	ReasonNotAtOrigin Reason = "not-at-origin" // main is not at origin/main.
@@ -108,7 +108,7 @@ const documentMode = 0o644
 func Run(ctx context.Context, opts Options, tools Tools) (Plan, error) {
 	target, ok := parseVersion(opts.Version)
 	if !ok {
-		return Plan{}, refuse(ReasonVersion,
+		return Plan{}, refuse(ReasonSemver,
 			"%q is not a version: use MAJOR.MINOR.PATCH, with an optional -prerelease", opts.Version)
 	}
 	date, err := dateOf(opts.Date)
