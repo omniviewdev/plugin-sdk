@@ -47,3 +47,30 @@ A wire surface of the SDK has a major (`sdk/resource@5`, `sdk/link@2`): the [con
 ```
 
 The entry says what a plugin author changes. A test fails for a major that ended with no such heading, for a switch or a comparison on the old major in a package that names the surface's constant (or a name set from it), and for a function or type of that package whose name ends in `V<old>` or `v<old>`; a decoder chosen by a map, a table or a value read from a message is not seen by the search, so a review looks for one. A required JSON property added to an object that a plugin already writes (a surface that is `produced` or `both`) is a break too, since a plugin built before it does not write it: make the property optional, or move the major. The one surface that has two majors at once is `sdk/logs`, until the signals work ends the first.
+
+## Surface migrations
+
+One entry for each major that ended, newest first.
+
+### `sdk/link@1` → `sdk/link@2` (SDK v0.47.0)
+
+**What broke.** `KindAWSLogsGroup` (`aws.logs.group`) is removed, and `aws.ec2.instance`, `aws.ebs.volume`, `aws.efs.filesystem`, `aws.efs.accesspoint` and `aws.vpc.id` refuse an identifier that is not in lower case. `KeyField` gains `When`, a `KeyCondition`, and the kinds of AWS read the forms that a body carries.
+
+**Why.** A log group named by its name alone joined the groups of two accounts as one resource, `SG-0123abcd` is a name and joins no group, and a condition lets a field be read for the records it is about: a Service of type `LoadBalancer`, a volume of one driver.
+
+**Before.**
+
+    link.KeyField{Kind: link.KindAWSLogsGroup, Path: "LogGroupName"}
+    link.KeyField{Kind: link.KindAWSVPCID, Path: `metadata.annotations.example\.test/security-groups`, Split: ",", Relationship: "uses"} // read for every Service, of any type
+
+**After.**
+
+    link.KeyField{Kind: link.KindAWSARN, Path: "LogGroupArn"}
+    link.KeyField{
+        Kind: link.KindAWSVPCID, Path: `metadata.annotations.example\.test/security-groups`, Split: ",", Relationship: "uses",
+        When: &link.KeyCondition{Path: "spec.type", Values: []string{"LoadBalancer"}},
+    }
+
+**Plugin changes.** Rebuild on SDK `v0.47.0`. Hold and refer to a log group by its ARN, `arn:<partition>:logs:<region>:<account>:log-group:<name>`. Write AWS identifiers in lower case; a field that holds one in capitals counts it as a value its kind refuses. Declare `When` where a field is about one type of record. The condition travels with the key declarations, under `linkKeys`, and `WireVersion` is unchanged: a host built on an SDK before `v0.47.0` refuses a catalog that declares one, and a host built on `v0.47.0` or later reads it in the scan of the body that reads the keys. A record that does not meet a condition gives no key of the field and counts nothing. The rows of the table above give the same moves by what you used: the core kind of log groups, AWS identifiers in capitals, and a key field that had to be read for every record of its type.
+
+**First-party plugins.** `omniview-plugin-kubernetes` declares conditions and `omniview-plugin-aws` holds log groups by ARN; both move to `v0.47.0` in the same release train.
