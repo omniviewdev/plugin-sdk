@@ -19,6 +19,7 @@ import (
 //	go test ./pkg/signals -run '^$' -fuzz '^FuzzDecodeOpenInput$' -fuzztime 60s
 //	go test ./pkg/signals -run '^$' -fuzz '^FuzzDecodeOpenOutput$' -fuzztime 60s
 //	go test ./pkg/signals -run '^$' -fuzz '^FuzzDecodeCatalogAndResponse$' -fuzztime 60s
+//	go test ./pkg/signals -run '^$' -fuzz '^FuzzDecodeConfigure$' -fuzztime 60s
 //
 // Each holds two things for every input. The decoders never panic, and a message that is admitted, decoded and valid
 // is the value that Go writes again with the same meaning: what a provider's Validate accepts is never refused by the
@@ -159,6 +160,42 @@ func FuzzDecodeOpenOutput(f *testing.F) {
 		var m signalspb.OpenOutput
 		if decoded(t, "OpenOutput", data, &m) {
 			again(t, "OpenOutput", rewrapOutput(&m))
+		}
+	})
+}
+
+// What Configure carries in both directions. A response is valid only for a request, so each golden request is held
+// against what is decoded.
+func FuzzDecodeConfigure(f *testing.F) {
+	for _, seed := range wireSeeds(f, "ConfigureRequest", "ConfigureResponse") {
+		f.Add(seed)
+	}
+	var requests []signals.ConfigureRequest
+	for _, seed := range wireSeeds(f, "ConfigureRequest") {
+		var m signalspb.ConfigureRequest
+		require.NoError(f, proto.Unmarshal(seed, &m))
+		request, err := signals.ConfigureRequestFromProto(&m)
+		require.NoError(f, err)
+		requests = append(requests, request)
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var request signalspb.ConfigureRequest
+		if decoded(t, "ConfigureRequest", data, &request) {
+			if r, err := signals.ConfigureRequestFromProto(&request); err == nil && r.Validate() == nil {
+				again(t, "ConfigureRequest", r.ToProto())
+			}
+		}
+		var response signalspb.ConfigureResponse
+		if decoded(t, "ConfigureResponse", data, &response) {
+			r, err := signals.ConfigureResponseFromProto(&response)
+			if err != nil {
+				return
+			}
+			for _, asked := range requests {
+				if r.Validate(asked) == nil {
+					again(t, "ConfigureResponse", r.ToProto())
+				}
+			}
 		}
 	})
 }

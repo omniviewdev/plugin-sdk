@@ -101,11 +101,24 @@
 // frame never depends on. What this package holds of the service is the conversions of its messages and the admission
 // of their bytes, described under "The service wire".
 //
+// # Settings
+//
+// A provider with datasources implements Configurer, whose one call takes a ConfigureRequest that holds exactly one
+// operation: the Form of the settings, the list, the save or the removal of a datasource, a test of one, the values of
+// a label (DiscoverRequest, with the bounds of the finite discovery of the metric package) and the preview of a recipe,
+// answered with frames under the caps of a query. No type of it holds a secret, and there is no type of a setting that
+// is one: a datasource that needs a credential names a credential slot of the plugin (Form.CredentialSlots), the host
+// binds it to the connection through the credential service and the provider reads it with credential.SourceFor in the
+// client that it makes for the connection. A value is held to the form (Form.Check) before it reaches the provider, and
+// a refusal holds a position and never a text. The caps are the constants of configure_limits.go. Configure ends and
+// changes no live session: a session keeps the settings that it was opened with.
+//
 // # The service wire
 //
-// The messages of the provider are in proto/v1/signals/signals.proto: the service SignalsPlugin, whose Describe and
-// Query are unary and whose Open is one stream for every session of a plugin, and their messages. Each type has a
-// ToProto and a From function (DescribeRequestFromProto, CatalogFromProto, QueryRequestFromProto,
+// The messages of the provider are in proto/v1/signals/signals.proto: the service SignalsPlugin, whose Describe, Query
+// and Configure are unary and whose Open is one stream for every session of a plugin, and their messages. Each type has
+// a ToProto and a From function (DescribeRequestFromProto, CatalogFromProto, QueryRequestFromProto,
+// ConfigureRequestFromProto, ConfigureResponseFromProto,
 // QueryResponseFromProto, OpenRequestFromProto, SelectionFromProto, SelectionResultFromProto,
 // SourcesRequestFromProto, SourcePageFromProto,
 // FacetValuesRequestFromProto, FacetValuePageFromProto and SessionEventFromProto), under the rules of the frame's:

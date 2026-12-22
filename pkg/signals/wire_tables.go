@@ -195,7 +195,7 @@ func buildCommonTables() commonTables {
 
 // providerTables are the messages of Describe and Query.
 type providerTables struct {
-	describe, catalog, query, response, querySubject *wireMessage
+	describe, catalog, query, response, querySubject, recipe, read *wireMessage
 }
 
 func buildProviderTables(c commonTables) providerTables {
@@ -227,7 +227,7 @@ func buildProviderTables(c commonTables) providerTables {
 			nesteds("recipes", recipe, MaxRecipes).budgeted(MaxRecipesBytes), varint("deadline_ns")),
 		response: message(signalsPackage+"QueryResponse",
 			nesteds("frames", c.frame, MaxResponseFrames), str("next_cursor", MaxCursorBytes)),
-		querySubject: querySubject,
+		querySubject: querySubject, recipe: recipe, read: read,
 	}
 }
 
@@ -316,6 +316,46 @@ func buildStreamTables(c commonTables, s sessionTables) (*wireMessage, *wireMess
 	return input, output
 }
 
+// buildConfigureTables makes the request and the response of Configure.
+func buildConfigureTables(c commonTables, p providerTables) (*wireMessage, *wireMessage) {
+	value := message(signalsPackage+"SettingValue",
+		str("name", MaxSettingNameBytes), str("value", MaxSettingValueBytes))
+	datasource := message(signalsPackage+"Datasource",
+		str("id", MaxDatasourceIDBytes), str("name", MaxDisplayBytes), nesteds("values", value, MaxSettingFields))
+	discover := message(signalsPackage+"DiscoverRequest",
+		str("datasource", MaxDatasourceIDBytes), str("metric", MaxMetricNameBytes), str("label", MaxLabelKeyBytes),
+		nesteds("matchers", c.label, MaxDiscoveryMatchers), varint("from"), varint("to"), varint("limit"))
+	preview := message(signalsPackage+"PreviewRequest",
+		str("datasource", MaxDatasourceIDBytes), nested("recipe", p.recipe), nested("subject", p.querySubject),
+		nested("window", p.read))
+	request := message(signalsPackage+"ConfigureRequest",
+		str("connection", MaxIDBytes), varint("deadline_ns"),
+		nested("settings", message(signalsPackage+"ReadSettings")).member(),
+		nested("list", message(signalsPackage+"ListDatasources")).member(),
+		nested("save", datasource).budgeted(MaxDatasourceBytes).member(),
+		nested("delete", message(signalsPackage+"DeleteDatasource", str("id", MaxDatasourceIDBytes))).member(),
+		nested("test", datasource).budgeted(MaxDatasourceBytes).member(),
+		nested("discover", discover).member(), nested("preview", preview).member())
+
+	field := message(signalsPackage+"SettingField",
+		str("name", MaxSettingNameBytes), str("display", MaxDisplayBytes), str("help", MaxSettingHelpBytes),
+		enumeration("type"), flag("required"), strs("choices", MaxSettingChoices, MaxSettingChoiceBytes))
+	form := message(signalsPackage+"SettingsForm",
+		nesteds("fields", field, MaxSettingFields), strs("credential_slots", MaxCredentialSlots, MaxNameBytes))
+	list := message(signalsPackage+"DatasourceList",
+		nesteds("datasources", datasource, MaxDatasources).budgeted(MaxDatasourceListBytes))
+	issue := message(signalsPackage+"SettingIssue", str("field", MaxSettingNameBytes), enumeration("code"))
+	test := message(signalsPackage+"TestResult", flag("ok"), nesteds("issues", issue, MaxSettingFields))
+	discovered := message(signalsPackage+"DiscoverResult",
+		strs("values", MaxDiscoveryValues, MaxLabelValueBytes), flag("truncated"))
+	response := message(signalsPackage+"ConfigureResponse",
+		nested("settings", form).member(), nested("list", list).member(),
+		nested("saved", datasource).budgeted(MaxDatasourceBytes).member(),
+		nested("deleted", message(signalsPackage+"Deleted")).member(), nested("test", test).member(),
+		nested("discover", discovered).member(), nested("preview", p.response).member())
+	return request, response
+}
+
 // wireShape is the messages that the cost of a response is counted from, which Validate counts as admission does.
 type wireShape struct {
 	common   commonTables
@@ -331,14 +371,17 @@ func buildWireTables() (map[string]wireRoot, wireShape) {
 	p := buildProviderTables(c)
 	s := buildSessionTables(c, p)
 	input, output := buildStreamTables(c, s)
+	configure, configured := buildConfigureTables(c, p)
 	return map[string]wireRoot{
-		signalsPackage + "DescribeRequest": {msg: p.describe, strict: true},
-		signalsPackage + "QueryRequest":    {msg: p.query, strict: true},
-		signalsPackage + "OpenInput":       {msg: input, strict: true},
-		signalsPackage + "Catalog":         {msg: p.catalog, budget: MaxCatalogBytes},
-		signalsPackage + "QueryResponse":   {msg: p.response},
-		signalsPackage + "OpenOutput":      {msg: output},
-		signalsPackage + "Frame":           {msg: c.frame},
+		signalsPackage + "ConfigureRequest":  {msg: configure, strict: true},
+		signalsPackage + "ConfigureResponse": {msg: configured},
+		signalsPackage + "DescribeRequest":   {msg: p.describe, strict: true},
+		signalsPackage + "QueryRequest":      {msg: p.query, strict: true},
+		signalsPackage + "OpenInput":         {msg: input, strict: true},
+		signalsPackage + "Catalog":           {msg: p.catalog, budget: MaxCatalogBytes},
+		signalsPackage + "QueryResponse":     {msg: p.response},
+		signalsPackage + "OpenOutput":        {msg: output},
+		signalsPackage + "Frame":             {msg: c.frame},
 	}, wireShape{common: c, response: p.response}
 }
 

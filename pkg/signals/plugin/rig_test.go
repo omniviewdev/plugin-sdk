@@ -173,6 +173,14 @@ type rogue struct {
 	describe func(context.Context, *signalspb.DescribeRequest) (*signalspb.Catalog, error)
 	query    func(context.Context, *signalspb.QueryRequest) (*signalspb.QueryResponse, error)
 	open     func(signalspb.SignalsPlugin_OpenServer) error
+
+	configure func(context.Context, *signalspb.ConfigureRequest) (*signalspb.ConfigureResponse, error)
+}
+
+func (r *rogue) Configure(
+	ctx context.Context, in *signalspb.ConfigureRequest,
+) (*signalspb.ConfigureResponse, error) {
+	return r.configure(ctx, in)
 }
 
 func (r *rogue) Describe(ctx context.Context, in *signalspb.DescribeRequest) (*signalspb.Catalog, error) {

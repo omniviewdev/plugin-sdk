@@ -230,10 +230,21 @@ type bed struct {
 	release chan struct{}
 }
 
+// configuringWatcher is the watcher of a provider that has settings, which the watcher leaves to the provider.
+type configuringWatcher struct {
+	*watcher
+	signals.Configurer
+}
+
 func newBed(r *reporter, p signals.Provider, fx *Fixtures) *bed {
 	fx.Stream.Source.Reset()
 	release := make(chan struct{})
-	conn, client := newMemConn(&watcher{Provider: p, r: r, release: release})
+	w := &watcher{Provider: p, r: r, release: release}
+	var served signals.Provider = w
+	if configurer, ok := p.(signals.Configurer); ok {
+		served = configuringWatcher{w, configurer}
+	}
+	conn, client := newMemConn(served)
 	return &bed{r: r, fx: fx, conn: conn, client: client, host: &hostSink{}, release: release}
 }
 
@@ -437,7 +448,11 @@ func cancelling(b *bed) {
 
 // streams runs the checks of a live session on a provider that streams.
 func (c *checker) streams(t *testing.T, p signals.Provider) {
-	for _, check := range []func(*bed){delivery, credit, closing, cancelling} {
+	checks := []func(*bed){delivery, credit, closing, cancelling}
+	if _, ok := p.(signals.Configurer); ok && c.fx.Configure != nil {
+		checks = append(checks, reconfigure)
+	}
+	for _, check := range checks {
 		inBubble(t, func() {
 			b := newBed(c.report.at(overWire), p, c.fx)
 			defer b.teardown()

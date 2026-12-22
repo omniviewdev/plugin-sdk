@@ -21,8 +21,17 @@
 // breaks the contract is the provider's Internal error and never a frame on the wire. A provider's error is read by its
 // kind (signals.ProviderErrorKindOf, with the typed constructors signals.Unavailable and the others): the call fails
 // with the gRPC code of the kind and the sentence of this SDK, and nothing that the provider wrote about the failure
-// is sent. Configure answers Unimplemented, which the host reads as unsupported, until the provider serves it, and so
-// does Open for a provider that is not a signals.Streamer.
+// is sent. Configure answers Unimplemented, which the host reads as unsupported, for a provider that is not a
+// signals.Configurer, and so does Open for a provider that is not a signals.Streamer.
+//
+// # Settings
+//
+// Configure is one operation on the datasources of a connection, admitted as the other unary requests are. No message
+// of it holds a secret. A datasource is saved or tested only after the plugin's server has read the provider's form
+// and the form accepts its values (signals.Form.Check), so that a value that the form does not declare, or a URL with
+// a user or a query, never reaches the operation. The answer is held to the request (ConfigureResponse.Validate) and,
+// for datasources and test issues, to the names of the form. A plugin built before the operation answers
+// Unimplemented. Configure is told to no session: a session keeps the settings that it was opened with.
 //
 // # The stream
 //

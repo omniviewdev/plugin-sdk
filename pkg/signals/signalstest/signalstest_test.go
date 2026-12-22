@@ -104,6 +104,12 @@ func TestTheMinimalProviderPasses(t *testing.T) {
 	signalstest.Run(t, p, fx)
 }
 
+func TestAProviderWithSettingsThatKeepsTheContractPasses(t *testing.T) {
+	p, fx := configured(func(p *configurable) signals.Provider { return p })()
+	violations := signalstest.Check(t, p, fx)
+	require.Empty(t, violations, summary(violations))
+}
+
 // Every rule that the kit checks has a provider that breaks it, and the kit fails that provider with the rule.
 func TestEveryBrokenProviderFailsWithItsRule(t *testing.T) {
 	cases := []struct {
@@ -111,6 +117,16 @@ func TestEveryBrokenProviderFailsWithItsRule(t *testing.T) {
 		rule  signalstest.Rule
 		build build
 	}{
+		{"a form that has a setting for a secret", signalstest.RuleConfigure,
+			configured(func(p *configurable) signals.Provider { return asksForAToken{p} })},
+		{"a datasource that is saved and not listed", signalstest.RuleConfigure,
+			configured(func(p *configurable) signals.Provider { return forgetsWhatItSaves{p} })},
+		{"a datasource that is deleted and still listed", signalstest.RuleConfigure,
+			configured(func(p *configurable) signals.Provider { return keepsWhatItDeletes{p} })},
+		{"a save that ends the open sessions", signalstest.RuleReconfigure,
+			configured(func(p *configurable) signals.Provider { return endsSessionsOnSave{p, &lastSession{}} })},
+		{"settings that the fixtures do not drive", signalstest.RuleFixtures,
+			wrapping(func(p *minimal.Provider) signals.Provider { return newConfigurable(p) })},
 		{"a gap of a current value answered with a zero", signalstest.RuleGap,
 			wrapping(func(p *minimal.Provider) signals.Provider { return zeroForNumericGap{base{p}} })},
 		{"a gap in a series answered with a zero", signalstest.RuleGap,

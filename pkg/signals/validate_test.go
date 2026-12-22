@@ -588,6 +588,8 @@ func TestEveryRuleHasARow(t *testing.T) {
 	for _, rule := range providerRules() {
 		covered[rule] = true
 	}
+	// The rule of the settings of a provider is broken by the tables of configure_test.go.
+	covered[signals.RuleSetting] = true
 	for _, rule := range signals.Rules() {
 		if rule == signals.RuleWire {
 			// Only the decoders of the wire refuse by it, and Validate never does: codec_json_test.go and

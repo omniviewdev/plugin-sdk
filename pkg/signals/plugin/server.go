@@ -36,6 +36,8 @@ func RegisterServer(registrar grpc.ServiceRegistrar, impl signals.Provider) {
 			descriptor.Methods[i].Handler = admitted("Describe", (*Server).Describe)
 		case "Query":
 			descriptor.Methods[i].Handler = admitted("Query", (*Server).Query)
+		case "Configure":
+			descriptor.Methods[i].Handler = admitted("Configure", (*Server).Configure)
 		}
 	}
 	registrar.RegisterService(&descriptor, NewServer(impl))

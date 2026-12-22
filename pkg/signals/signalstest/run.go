@@ -65,6 +65,11 @@ const (
 	RuleCancel Rule = "cancel"
 	// RulePreOpen: the provider sends from Open, before it has returned the session, more than its first credit.
 	RulePreOpen Rule = "preOpen"
+	// RuleConfigure: the settings break the contract: a form that is not valid or that names a secret, a datasource
+	// that is saved and not read back as it was, or one that is removed and still listed.
+	RuleConfigure Rule = "configure"
+	// RuleReconfigure: a save or a delete of a datasource ended a live session, or lost or changed what it streams.
+	RuleReconfigure Rule = "reconfigure"
 )
 
 // Violation is one rule that a provider broke. Detail is in the words of the kit and of the SDK, and holds no byte that
@@ -112,7 +117,19 @@ func Check(t *testing.T, provider signals.Provider, fixtures Fixtures) []Violati
 	own := &queries{reporter: c.report.at(inProcess), fx: c.fx, p: provider}
 	own.run(ctx)
 	_, client := newMemConn(provider)
-	(&queries{reporter: c.report.at(overWire), fx: c.fx, p: client}).run(ctx)
+	glued := &queries{reporter: c.report.at(overWire), fx: c.fx, p: client}
+	glued.run(ctx)
+
+	// The settings, the same way.
+	switch configurer, ok := provider.(signals.Configurer); {
+	case !ok && fixtures.Configure != nil:
+		own.add(RuleFixtures, "the fixtures have a Configure, and the provider has no settings")
+	case ok && fixtures.Configure == nil:
+		own.add(RuleFixtures, "the provider has settings, and the fixtures have no Configure to drive them")
+	case ok:
+		own.settings(ctx, configurer)
+		glued.settings(ctx, client)
+	}
 	_ = client.Close(ctx)
 
 	// A held source, in a bubble, in the process and through the glue.

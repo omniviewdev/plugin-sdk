@@ -10,8 +10,8 @@ import "context"
 // numeric signals live values and current values, and it reads its logs and events by rows. What more a provider does
 // is an optional half, an interface of its own that a provider implements when it has it. Streamer serves a signal live
 // through Open (a Descriptor says so with Stream), and the server of a provider that lacks it answers Unimplemented,
-// which the host reads as unsupported. The datasource surface, Configure, is the other optional half and is added with
-// its wire. A member that is added to a type here is a member that the wire must carry, so a type holds only what the
+// which the host reads as unsupported. Configurer is the other optional half: the settings of the datasources of a
+// connection. A member that is added to a type here is a member that the wire must carry, so a type holds only what the
 // host's reads need. The wire is not in this package: the gRPC service, its server and its client belong to
 // pkg/signals/plugin, which a frame never depends on.
 //

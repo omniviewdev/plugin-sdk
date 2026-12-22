@@ -30,6 +30,16 @@ type Fixtures struct {
 	// Stream says how to drive a live session of logs. It is required for a provider that is a signals.Streamer, and
 	// it is held to be set for one whose catalog says that a signal streams.
 	Stream *Stream
+	// Configure says what to save in the provider's settings. It is required for a provider that is a
+	// signals.Configurer, and held to be nil for one that is not.
+	Configure *Configuration
+}
+
+// Configuration drives the checks of a provider's settings. The provider's source of settings starts with none of
+// this datasource, and the kit saves it, reads it back and removes it.
+type Configuration struct {
+	// Datasource is a datasource that the provider's form accepts, with a name and no id.
+	Datasource signals.Datasource
 }
 
 // Number is the current value of one signal for one subject as the source holds it.
@@ -104,6 +114,12 @@ func (f *Fixtures) problems() []string {
 // sourceProblems returns what is wrong with what the fixtures say that the source holds.
 func (f *Fixtures) sourceProblems() []string {
 	var out []string
+	if c := f.Configure; c != nil {
+		save := f.configureRequest(func(r *signals.ConfigureRequest) { r.Save = &c.Datasource })
+		if err := save.Validate(); err != nil || c.Datasource.ID != "" {
+			out = append(out, "the datasource of Configure is not one that can be saved: it has a name and no id")
+		}
+	}
 	for _, n := range f.Numbers {
 		switch {
 		case n.Subject < 0 || n.Subject >= len(f.Subjects):

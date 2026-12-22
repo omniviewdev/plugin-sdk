@@ -3,11 +3,14 @@ package signalstest_test
 import (
 	"context"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals/signalstest"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals/signalstest/minimal"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals/unit"
 )
@@ -242,6 +245,143 @@ func (p descendingSeries) Query(ctx context.Context, r signals.QueryRequest) (si
 		resp.Frames[i] = frame
 	}
 	return resp, err
+}
+
+// configurable is the minimal provider with settings that it keeps in memory, which is a provider that keeps the
+// contract of Configure. Each broken provider below breaks it in one way.
+type configurable struct {
+	base
+	mu    sync.Mutex
+	saved []signals.Datasource
+	made  int
+}
+
+func newConfigurable(p *minimal.Provider) *configurable { return &configurable{base: base{p}} }
+
+func (p *configurable) Configure(
+	_ context.Context, r signals.ConfigureRequest,
+) (signals.ConfigureResponse, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	at := func(id string) int {
+		return slices.IndexFunc(p.saved, func(d signals.Datasource) bool { return d.ID == id })
+	}
+	switch {
+	case r.Settings != nil:
+		form := signals.Form{
+			Fields:          []signals.SettingField{{Name: "url", Type: signals.SettingURL, Required: true}},
+			CredentialSlots: []string{"bearer"},
+		}
+		return signals.ConfigureResponse{Settings: &form}, nil
+	case r.List != nil:
+		return signals.ConfigureResponse{List: &signals.DatasourceList{Datasources: slices.Clone(p.saved)}}, nil
+	case r.Save != nil:
+		d := *r.Save
+		if d.ID == "" {
+			p.made++
+			d.ID = "d" + strconv.Itoa(p.made)
+			p.saved = append(p.saved, d)
+		} else if i := at(d.ID); i >= 0 {
+			p.saved[i] = d
+		} else {
+			return signals.ConfigureResponse{}, signals.NotFound(nil)
+		}
+		return signals.ConfigureResponse{Saved: &d}, nil
+	case r.Delete != nil:
+		i := at(r.Delete.ID)
+		if i < 0 {
+			return signals.ConfigureResponse{}, signals.NotFound(nil)
+		}
+		p.saved = slices.Delete(p.saved, i, i+1)
+		return signals.ConfigureResponse{Deleted: &signals.Deleted{}}, nil
+	case r.Test != nil:
+		return signals.ConfigureResponse{Test: &signals.TestResult{OK: true}}, nil
+	}
+	return signals.ConfigureResponse{}, signals.Unsupported(nil)
+}
+
+// asksForAToken is a provider whose form has a setting for a secret.
+type asksForAToken struct{ *configurable }
+
+func (p asksForAToken) Configure(
+	ctx context.Context, r signals.ConfigureRequest,
+) (signals.ConfigureResponse, error) {
+	response, err := p.configurable.Configure(ctx, r)
+	if response.Settings != nil {
+		response.Settings.Fields = append(response.Settings.Fields,
+			signals.SettingField{Name: "token", Type: signals.SettingText})
+	}
+	return response, err
+}
+
+// forgetsWhatItSaves answers a save and keeps nothing.
+type forgetsWhatItSaves struct{ *configurable }
+
+func (p forgetsWhatItSaves) Configure(
+	ctx context.Context, r signals.ConfigureRequest,
+) (signals.ConfigureResponse, error) {
+	if r.List != nil {
+		return signals.ConfigureResponse{List: &signals.DatasourceList{}}, nil
+	}
+	return p.configurable.Configure(ctx, r)
+}
+
+// keepsWhatItDeletes answers a delete and keeps the datasource.
+type keepsWhatItDeletes struct{ *configurable }
+
+func (p keepsWhatItDeletes) Configure(
+	ctx context.Context, r signals.ConfigureRequest,
+) (signals.ConfigureResponse, error) {
+	if r.Delete != nil {
+		return signals.ConfigureResponse{Deleted: &signals.Deleted{}}, nil
+	}
+	return p.configurable.Configure(ctx, r)
+}
+
+// endsSessionsOnSave ends the session that was opened last when a datasource is saved over or removed, which the
+// contract does not let it do: a session keeps the settings that it was opened with.
+type endsSessionsOnSave struct {
+	*configurable
+	open *lastSession
+}
+
+type lastSession struct {
+	mu   sync.Mutex
+	sink signals.Sink
+}
+
+func (p endsSessionsOnSave) Open(
+	ctx context.Context, r signals.OpenRequest, sink signals.Sink,
+) (signals.Session, error) {
+	p.open.mu.Lock()
+	p.open.sink = sink
+	p.open.mu.Unlock()
+	return p.configurable.Open(ctx, r, sink)
+}
+
+func (p endsSessionsOnSave) Configure(
+	ctx context.Context, r signals.ConfigureRequest,
+) (signals.ConfigureResponse, error) {
+	if r.Delete != nil || (r.Save != nil && r.Save.ID != "") {
+		p.open.mu.Lock()
+		if p.open.sink != nil {
+			ended(ctx, p.open.sink)
+			p.open.sink = nil
+		}
+		p.open.mu.Unlock()
+	}
+	return p.configurable.Configure(ctx, r)
+}
+
+// configured is the minimal provider with settings, broken by wrap, and the fixtures that drive both.
+func configured(wrap func(*configurable) signals.Provider) build {
+	return func() (signals.Provider, signalstest.Fixtures) {
+		p, fx := newMinimal()
+		fx.Configure = &signalstest.Configuration{Datasource: signals.Datasource{
+			Name: "Production", Values: []signals.SettingValue{{Name: "url", Value: "https://metrics.example"}},
+		}}
+		return wrap(newConfigurable(p)), fx
+	}
 }
 
 // A streamer that is not the minimal one: it sends what its frames function makes, from a goroutine of its own.

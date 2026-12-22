@@ -387,7 +387,7 @@ func wireGoldens() []wireGolden {
 			},
 		},
 	}
-	return cases
+	return append(cases, configureGoldens()...)
 }
 
 func rangeWindowOf(r *signals.QueryRequest) {
