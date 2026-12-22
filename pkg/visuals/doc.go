@@ -21,10 +21,12 @@
 // rule's size, and the length of its lists and strings, before it decodes them,
 // and [ValidateRule] checks each against the language's own bound. A pack is
 // bounded the same way: its file and each asset by size before they are read,
-// each list by length before it is built. Nothing in a rule or a pack is run,
-// expanded or fetched: there are no expressions and no regular expressions, and
-// artwork is kept as bytes. No function here uses the network, and a file is
-// read only through the [io/fs.FS] or [ReadFunc] the caller passes.
+// each list by length and each string outside the graph section before they are
+// built. The graph section is bounded as a whole, and its lists are counted: the
+// style budget measures its strings and names them. Nothing in a rule or a pack
+// is run, expanded or fetched: there are no expressions and no regular
+// expressions, and artwork is kept as bytes. No function here uses the network,
+// and a file is read only through the [io/fs.FS] or [ReadFunc] the caller passes.
 //
 // An error message is a fixed sentence, with where the fault is: the file, the
 // section and the position in it. Some also name what is wrong: a path, an id,

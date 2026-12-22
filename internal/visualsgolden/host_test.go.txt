@@ -275,8 +275,39 @@ func visualsPackCorpus() []visualsPackCase {
 		{"escaping the bundle", asset("../../secret.svg", "mask")}, {"beside the bundle root", asset("../shared.svg", "mask")},
 		{"long file", asset(strings.Repeat("a", 253)+".svg", "mask")}, {"missing", asset("none.svg", "mask")},
 		{"backslash", asset(`a\b.svg`, "mask")}, {"not canonical", asset("./a.svg", "mask")},
+		{"absolute", asset("/a.svg", "mask")}, {"absolute outside the bundle", asset("/../../a.svg", "mask")},
 	} {
 		members("asset "+c.name, assets(c.asset), art)
+	}
+
+	// Strings longer than anything a pack may hold, where no refusal repeats them.
+	long := strings.Repeat("a", 600)
+	quoted := q(long)
+	for _, c := range []struct{ name, text string }{
+		{"schema", `{"schema":` + quoted + `,"id":"fixture/icons"}`},
+		{"asset id", doc(assets(`{"id":` + quoted + `,"file":"a.svg","mode":"mask"}`))},
+		{"asset mode", doc(assets(asset("a.svg", long)))},
+		{"asset file", doc(assets(asset(long+".svg", "mask")))},
+		{"asset file that cleans to a short one", doc(assets(asset(strings.Repeat("a/", 300)+strings.Repeat("../", 300)+"a.svg", "mask")))},
+		{"type provider", doc(types(`{"target":{"provider":` + quoted + `,"type":"pods"},` + red + `}`))},
+		{"type of a type style", doc(types(`{"target":{"provider":"fixture","type":` + quoted + `},` + red + `}`))},
+		{"icon", doc(types(`{` + podSet + `,"style":{"icon":` + quoted + `}}`))},
+		{"tone", doc(types(`{` + podSet + `,"style":{"tone":` + quoted + `}}`))},
+		{"identity", doc(types(`{` + podSet + `,"style":{"identity":` + quoted + `}}`))},
+		{"connection id", doc(connections(conn(`,"id":` + quoted)))},
+		{"connection plugin", doc(connections(`{"target":{"plugin":` + quoted + `},` + red + `}`))},
+		{"condition field", doc(connections(conn(`,"when":[{"field":` + quoted + `,"op":"present"}]`)))},
+		{"condition key", doc(connections(conn(`,"when":[{"field":"name","key":` + quoted + `,"op":"present"}]`)))},
+		{"condition operation", doc(connections(conn(`,"when":[{"field":"name","op":` + quoted + `}]`)))},
+		{"condition value", doc(connections(conn(`,"when":[{"field":"name","op":"eq","value":` + quoted + `}]`)))},
+		{"condition of a late connection", `{"schema":"omniview.visuals/v1","id":"fixture/icons","connections":` +
+			at(300, 280, conn(``), conn(`,"when":[{"field":`+quoted+`,"op":1}]`)) + `}`},
+		{"provenance", doc(`,"provenance":{` + quoted + `:` + quoted + `}`)},
+		{"connection id written in escapes", doc(connections(conn(`,"id":"` + strings.Repeat(`\u0061`, 100) + `"`)))},
+		{"value over the style budget of the graph", doc(`,"graph":{"types":[{` + podSet + `,"when":[{"field":"name","op":"eq","value":` +
+			q(strings.Repeat("a", 33000)) + `}],"tier":1}]}`)},
+	} {
+		parse("long "+c.name, c.text, art)
 	}
 	members("asset declared twice", assets(a, a), art)
 	members("asset too large", assets(a), map[string]visualsFile{"visuals/a.svg": big})
@@ -359,7 +390,7 @@ func visualsPackCorpus() []visualsPackCase {
 	declared("a missing asset", declares, true, []string{"visuals/a.json"}, map[string]visualsFile{"visuals/a.json": files["visuals/a.json"]})
 	for _, c := range []struct{ name, file string }{
 		{"outside the bundle", "../../secret.svg"}, {"outside visuals", "../shared.svg"}, {"not canonical", "./a.svg"},
-		{"with a backslash", `a\b.svg`}, {"with a colon", "a:b.svg"},
+		{"with a backslash", `a\b.svg`}, {"with a colon", "a:b.svg"}, {"with an absolute path", "/a.svg"},
 	} {
 		files["visuals/x.json"] = packFile("x", assets(`{"id":"logo","file":`+q(c.file)+`,"mode":"mask"}`))
 		bundle := map[string]visualsFile{"visuals/x.json": files["visuals/x.json"], "shared.svg": {Text: svg}, "visuals/a.svg": {Text: svg}}

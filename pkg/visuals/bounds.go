@@ -353,24 +353,31 @@ func editMembers(object []byte, edit func(key, value []byte) []byte) []byte {
 	}
 	var out []byte
 	kept := 0 // where the text not yet copied to out starts
-	for i := skipSpace(object, 1); object[i] != '}'; {
-		keyEnd := stringEnd(object, i) + 1
-		start := skipSpace(object, skipSpace(object, keyEnd)+1) // past the colon
-		end := entryEnd(object, start)
-		value := bytes.TrimSpace(object[start:end])
-		if next := edit(object[i:keyEnd], value); len(next) != len(value) {
+	eachMember(object, func(key []byte, start, end int) {
+		if next := edit(key, object[start:end]); len(next) != end-start {
 			out = append(append(out, object[kept:start]...), next...)
-			kept = start + len(value)
+			kept = end
 		}
-		if object[end] == '}' {
-			break
-		}
-		i = skipSpace(object, end+1)
-	}
+	})
 	if out == nil {
 		return object
 	}
 	return append(out, object[kept:]...)
+}
+
+// eachMember calls visit with the quoted key of each member of the well-formed
+// object, and where its value starts and ends.
+func eachMember(object []byte, visit func(key []byte, start, end int)) {
+	for i := skipSpace(object, 1); object[i] != '}'; {
+		keyEnd := stringEnd(object, i) + 1
+		start := skipSpace(object, skipSpace(object, keyEnd)+1) // past the colon
+		end := entryEnd(object, start)
+		visit(object[i:keyEnd], start, start+len(bytes.TrimRight(object[start:end], jsonSpace)))
+		if object[end] == '}' {
+			return
+		}
+		i = skipSpace(object, end+1)
+	}
 }
 
 // jsonSpace is the white space of JSON.
@@ -383,8 +390,12 @@ func skipSpace(text []byte, i int) int {
 	return i
 }
 
-// memberName is the string that the quoted key decodes to.
+// memberName is the string that the quoted key decodes to, or nothing for a key
+// longer than the name of any member that is looked for.
 func memberName(key []byte) string {
+	if len(key) > maxDecodedString {
+		return ""
+	}
 	if bytes.IndexByte(key, '\\') < 0 {
 		return string(key[1 : len(key)-1])
 	}

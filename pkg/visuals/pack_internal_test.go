@@ -32,6 +32,65 @@ func TestAPacksListsAreNotDecodedPastTheirBounds(t *testing.T) {
 	require.Len(t, doc.Rules, maxPackRules+1)
 }
 
+// longestString is the longest string token of a well-formed text.
+func longestString(text []byte) int {
+	longest := 0
+	for i := 0; i < len(text); i++ {
+		if text[i] != '"' {
+			continue
+		}
+		end := stringEnd(text, i)
+		longest = max(longest, end-i-1)
+		i = end
+	}
+	return longest
+}
+
+// No string of a pack is decoded past what a refusal needs of it: not in the text that is decoded, and not in the
+// documents that check what is left out of a list.
+func TestAPacksStringsAreNotDecodedWhole(t *testing.T) {
+	long := `"` + strings.Repeat("a", 100_000) + `"`
+	entry := `{"id":` + long + `,"file":` + long + `,"style":{"asset":` + long + `,"identity":` + long + `},` +
+		`"target":{"provider":` + long + `,"type":` + long + `,"plugin":` + long + `},` +
+		`"when":[{"field":` + long + `,"key":` + long + `,"op":` + long + `}]}`
+	late := func(n int) string { return "[" + strings.Repeat(`{},`, n) + entry + "]" }
+	for name, text := range map[string]string{
+		"the header":             `{"schema":` + long + `,"id":` + long + `}`,
+		"a member name":          `{` + long + `:1}`,
+		"provenance":             `{"provenance":{` + long + `:[` + long + `]}}`,
+		"an asset":               `{"assets":[` + entry + `]}`,
+		"a late asset":           `{"assets":` + late(2000) + `}`,
+		"a late type":            `{"types":` + late(5000) + `}`,
+		"a late connection":      `{"connections":` + late(300) + `}`,
+		"a late condition":       `{"connections":[{"when":` + late(40) + `}]}`,
+		"a late value":           `{"connections":[{"when":[{"values":[` + strings.Repeat(`1,`, 40) + long + `]}]}]}`,
+		"a rule":                 `{"rules":[` + entry + `]}`,
+		"a list of lists":        `{"types":[[` + long + `]]}`,
+		"a text, not an object":  long,
+		"an array, not a pack":   `[` + long + `]`,
+		"text after the value":   `{} ` + long,
+		"a graph after a header": `{"schema":` + long + `,"graph":{},"id":` + long + `}`,
+	} {
+		decoded := 0
+		bounded, _ := boundPack([]byte(text), func(document []byte) error {
+			decoded = max(decoded, longestString(document))
+			return nil
+		})
+		require.LessOrEqual(t, longestString(bounded), maxDecodedString+1, name)
+		require.LessOrEqual(t, decoded, maxDecodedString+1, "%s, left out", name)
+	}
+}
+
+// The graph section measures what it holds against the style budget and names it, so its strings reach it whole.
+func TestAPacksGraphIsDecodedAsItIsWritten(t *testing.T) {
+	graph := `{"types":[{"target":{"provider":"a","type":"` + strings.Repeat("a", 1000) + `"},"tier":1}]}`
+	bounded, err := boundPack([]byte(`{"Graph":`+graph+`,"id":"`+strings.Repeat("a", 1000)+`"}`),
+		decodesAs[Document])
+	require.NoError(t, err)
+	require.Contains(t, string(bounded), graph)
+	require.Less(t, len(bounded), len(graph)+600)
+}
+
 // A list of conditions within its own bound still has its values cut.
 func TestAConnectionsValuesAreCutOnTheirOwn(t *testing.T) {
 	doc, err := decodeDocument([]byte(`{"connections":[{"when":[{"values":` + listOf(1000, "1") + `}]}]}`))

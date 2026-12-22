@@ -116,17 +116,58 @@ func packLists() []listShape {
 	}
 }
 
+// boundPack returns the text of the pack file data as it is safe to decode,
+// and the first fault of what it leaves out, which decode finds.
+func boundPack(data []byte, decode func([]byte) error) ([]byte, error) {
+	value, end := firstValue(data)
+	if value == nil {
+		return data, nil // not JSON: the decoder builds nothing from it
+	}
+	bounded, fault := boundLists(shortenPack(value), packLists(), decode)
+	switch {
+	case end < len(data):
+		// Something follows the value. Any one token says so as well as the whole of it does.
+		return append(slices.Clip(bounded), " x"...), fault
+	case len(bounded) == len(value):
+		return data, fault
+	}
+	return bounded, fault
+}
+
+// shortenPack cuts, after what a refusal needs of them, the strings of the
+// well-formed pack. Those of the graph section it leaves whole: the section
+// measures them against the style budget and names them.
+func shortenPack(pack []byte) []byte {
+	if pack[0] != '{' {
+		return shortenStrings(pack)
+	}
+	var out []byte
+	from, copied := 0, 0 // where the text not yet shortened, and not yet in out, starts
+	shorten := func(end int) {
+		if short := shortenStrings(pack[from:end]); len(short) < end-from {
+			out = append(append(out, pack[copied:from]...), short...)
+			copied = end
+		}
+	}
+	eachMember(pack, func(key []byte, start, end int) {
+		if strings.EqualFold(memberName(key), "graph") {
+			shorten(start)
+			from = end
+		}
+	})
+	shorten(len(pack))
+	if out == nil {
+		return pack
+	}
+	return append(out, pack[copied:]...)
+}
+
 // decodeDocument decodes a pack file. A list longer than a pack may declare is
 // decoded one entry past its bound, and the rest of it a few entries at a time.
+// Outside the graph section, a string longer than any a pack may hold is
+// decoded only past what refuses it.
 func decodeDocument(data []byte) (Document, error) {
-	text, leftOut := data, error(nil)
-	if value, end := firstValue(data); value != nil {
-		bounded, fault := boundLists(value, packLists(), decodesAs[Document])
-		if len(bounded) != len(value) {
-			text = slices.Concat(bounded, data[end:])
-		}
-		leftOut = fault
-	}
+	text, leftOut := boundPack(data, decodesAs[Document])
 	var doc Document
 	err := strictDecode(text, &doc)
 	if err == nil {
@@ -349,6 +390,7 @@ func fullRuleID(packID, id string) string {
 
 // readBounded reads a regular file of at most limit bytes.
 func readBounded(fsys fs.FS, name string, limit int) ([]byte, error) {
+	// A first look, so that a pipe is not opened: that would wait for a writer.
 	info, err := fs.Stat(fsys, name)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -357,16 +399,23 @@ func readBounded(fsys fs.FS, name string, limit int) ([]byte, error) {
 		return nil, unreadable(name)
 	}
 	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s is not a regular file", echo(name))
-	}
-	if info.Size() > int64(limit) {
-		return nil, tooLarge(name, limit)
+		return nil, notRegular(name)
 	}
 	file, err := fsys.Open(name)
 	if err != nil {
 		return nil, unreadable(name)
 	}
 	defer file.Close()
+	// The name may hold another file by now: what counts is the one opened.
+	if info, err = file.Stat(); err != nil {
+		return nil, unreadable(name)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, notRegular(name)
+	}
+	if info.Size() > int64(limit) {
+		return nil, tooLarge(name, limit)
+	}
 	data, err := io.ReadAll(io.LimitReader(file, int64(limit)+1))
 	if err != nil {
 		return nil, unreadable(name)
@@ -378,6 +427,8 @@ func readBounded(fsys fs.FS, name string, limit int) ([]byte, error) {
 }
 
 func unreadable(name string) error { return fmt.Errorf("%s cannot be read", echo(name)) }
+
+func notRegular(name string) error { return fmt.Errorf("%s is not a regular file", echo(name)) }
 
 func tooLarge(name string, limit int) error {
 	return fmt.Errorf("%s is larger than %d KiB", echo(name), limit/kib)
