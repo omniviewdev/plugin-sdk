@@ -37,12 +37,25 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          # The contract baseline check below reads the snapshots of origin/main (a pull request) or of the commit
+          # before the push (HEAD^), so the history is fetched.
+          fetch-depth: 0
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
       - name: Exercise SDK
         run: go test ./... -count=1
+      # The contract snapshots may only grow: a surface of the same major loses no item and no revision. A pull request
+      # is held to origin/main, a push to main to the commit before it. Reproduce locally with
+      # `go test ./internal/contractgen -run TestCommittedSnapshotsAgainstTheBaseline -against origin/main -against-required`.
+      - name: Contract baseline
+        env:
+          # A fixed choice by event; nothing from the pull request is read.
+          BASELINE: ${{ github.event_name == 'pull_request' && 'origin/main' || 'HEAD^' }}
+        run: >-
+          go test ./internal/contractgen -run TestCommittedSnapshotsAgainstTheBaseline
+          -against "$BASELINE" -against-required -count=1
   sdk-race:
     name: SDK suite (race)
     runs-on: ubuntu-latest

@@ -387,6 +387,35 @@ func TestContractChanges(t *testing.T) {
 	require.Empty(t, lines, "a break of a major that is not a new major")
 }
 
+// The real log has the entry of the `sdk/link@1` to `sdk/link@2` move under exactly the heading that the change control
+// looks for: with the old major in a baseline, the check finds no missing entry, and it does when the log lacks it.
+func TestTheLinkMajorMoveHasItsEntryInTheLog(t *testing.T) {
+	root := os.DirFS(moduleRoot(t))
+	result, err := contractgen.Generate(root)
+	require.NoError(t, err)
+	committed, err := contractgen.CommittedSnapshots(root)
+	require.NoError(t, err)
+	old, ok := committed["sdk/link@2"]
+	require.True(t, ok)
+	old.ID = "sdk/link@1"
+	log, err := fs.ReadFile(root, contractgen.MigrationLog)
+	require.NoError(t, err)
+
+	missing := func(log []byte) bool {
+		for _, finding := range contractgen.CheckChanges(contractgen.Changes{
+			Baseline: map[string]contract.Snapshot{"sdk/link@1": old}, Table: contract.Surfaces(), Fresh: result.Fresh,
+			Log: log,
+		}) {
+			if finding.Rule == "no-migration-entry" && finding.Surface == "sdk/link@1" {
+				return true
+			}
+		}
+		return false
+	}
+	require.False(t, missing(log), "the log has the heading of the move")
+	require.True(t, missing(nil), "the check does ask for it")
+}
+
 // continuingProblems are the surfaces whose major both builds have and that are not compatible or older: this build
 // is to be compatible with the baseline, or ahead of it, on every major that goes on. A major that only one of them has
 // is a transition, which the change control checks (the heading in the log, no shim left), so it is not asked of here:
