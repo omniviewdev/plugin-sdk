@@ -1,0 +1,4 @@
+{
+  "verdict": "fail",
+  "findings": [{ "rule": "K002", "severity": "error", "surface": "sdk/resource@3" }]
+}

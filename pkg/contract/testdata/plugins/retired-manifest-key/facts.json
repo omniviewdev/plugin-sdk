@@ -1,0 +1,5 @@
+{
+  "format": "omniview.plugin-facts/v1",
+  "plugin": { "id": "acme-widgets", "version": "0.1.0" },
+  "uses": [{ "surface": "sdk/capabilities@1", "required": 0, "items": ["capability:resource"] }]
+}

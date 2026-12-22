@@ -1,0 +1,1 @@
+{ "format": "omniview.plugin-facts/v1", "plugin": { "id": "unreadable-facts", "version": "0.1.0" }, "uses": [], "secret-token-123": true }

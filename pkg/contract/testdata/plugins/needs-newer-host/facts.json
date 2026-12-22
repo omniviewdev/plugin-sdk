@@ -1,0 +1,13 @@
+{
+  "format": "omniview.plugin-facts/v1",
+  "plugin": { "id": "needs-newer-host", "version": "0.1.0" },
+  "uses": [
+    {
+      "surface": "sdk/resource@5",
+      "required": 9,
+      "items": [
+        "rpc:omniview.resource.v2.ResourceAncillary.Call:omniview.resource.v2.AncillaryRequest->omniview.resource.v2.AncillaryResponse"
+      ]
+    }
+  ]
+}

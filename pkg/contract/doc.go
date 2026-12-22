@@ -29,6 +29,25 @@
 // TestContractChanges in internal/contractgen: no item leaves a major, no required property is added to an object a
 // plugin writes, and a major that ends needs a heading in docs/plugins/MIGRATING.md and no shim in the code.
 //
+// Check is tier 1 of the compatibility checker: a plugin's facts (contract.json, read by ParseFacts) against an index
+// (the SDK's, from SDKIndex, parsed once per process, or a host's), giving a VerifyReport of omniview.verify-report/v1.
+// It reads nothing but its arguments, so a host calls it on every plugin load. Per surface the plugin uses:
+//
+//	K001  no surface of that name in the index           error
+//	K002  the surface at other majors only               error
+//	K003  the plugin needs a revision above the index's  error; warning if it lists only traits and capabilities
+//	K004  an item the plugin lists is not in the index   error; warning for a trait or a capability
+//	K007  no facts                                       information, verdict unverified, never a refusal
+//
+// The direction of a surface does not change a verdict, only the hint: a build that is older than the plugin can
+// neither serve what the plugin uses nor read what it writes, and a build that is newer is compatible, since additions
+// never break. A trait or a capability is the exception, because both sides state it and the host enables what both
+// state, so the plugin loses the feature and loads. A plugin built before facts existed (Kubernetes and AWS today)
+// has no document, which is K007 and unverified: not the same as incompatible. A document that is there and cannot
+// be read, and an index row that cannot be believed, are refusals of their own; nothing that could not be read is a
+// pass.
+// ManifestFindings adds K009 for what the manifest loader refused. VerifyReport.Refused is what a host acts on.
+//
 // The package imports only the standard library, so every package of the SDK can import it, and a tool that checks a
 // plugin against a host can import it without carrying gRPC. What reads the code and the table together, to say that
 // they agree, is in the tests of this package.

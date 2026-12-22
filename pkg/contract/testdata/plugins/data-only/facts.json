@@ -1,0 +1,5 @@
+{
+  "format": "omniview.plugin-facts/v1",
+  "plugin": { "id": "data-only", "version": "1.0.0" },
+  "uses": []
+}

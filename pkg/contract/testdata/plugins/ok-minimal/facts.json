@@ -1,0 +1,20 @@
+{
+  "format": "omniview.plugin-facts/v1",
+  "plugin": { "id": "ok-minimal", "version": "0.1.0" },
+  "built": { "sdk": "v0.58.0", "go": "go1.24.0" },
+  "uses": [
+    {
+      "surface": "sdk/capabilities@1",
+      "required": 0,
+      "items": ["capability:resource"]
+    },
+    {
+      "surface": "sdk/resource@5",
+      "required": 0,
+      "items": [
+        "rpc:omniview.resource.v2.ResourceAncillary.Call:omniview.resource.v2.AncillaryRequest->omniview.resource.v2.AncillaryResponse",
+        "trait:actionAccess"
+      ]
+    }
+  ]
+}

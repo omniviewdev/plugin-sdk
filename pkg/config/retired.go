@@ -116,5 +116,20 @@ func retiredKeyError(root *yaml.Node, key, sentence string) error {
 			break
 		}
 	}
-	return fmt.Errorf("plugin.yaml: line %d: %s (at %s)", line, sentence, key)
+	return &RetiredKeyError{Key: key, Line: line, Sentence: sentence}
 }
+
+// RetiredKeyError is the error of a manifest that has a retired top-level key with a value. A tool that reports the
+// refusal reads the key, the line and the loader's sentence from it with errors.As, and never from the message.
+type RetiredKeyError struct {
+	Key      string
+	Line     int
+	Sentence string
+}
+
+func (e *RetiredKeyError) Error() string {
+	return fmt.Sprintf("plugin.yaml: line %d: %s (at %s)", e.Line, e.Sentence, e.Key)
+}
+
+// RetiredKey is the refused key, its line and the loader's sentence for it.
+func (e *RetiredKeyError) RetiredKey() (string, int, string) { return e.Key, e.Line, e.Sentence }

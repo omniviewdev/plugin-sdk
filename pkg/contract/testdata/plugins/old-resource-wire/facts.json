@@ -1,0 +1,7 @@
+{
+  "format": "omniview.plugin-facts/v1",
+  "plugin": { "id": "old-resource-wire", "version": "0.1.0" },
+  "uses": [
+    { "surface": "sdk/resource@3", "required": 2, "items": ["trait:actionAccess"] }
+  ]
+}
