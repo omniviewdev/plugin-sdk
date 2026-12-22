@@ -107,6 +107,17 @@ func TestAnIntegerDefaultOutOfRangeIsRefused(t *testing.T) {
 	}
 }
 
+// The elements of an array param that declares no items are typed by no schema: one that no int64 holds is a
+// double, and the check loads.
+func TestAnUntypedNumberOutOfIntegerRangeLoads(t *testing.T) {
+	data := widgetCheck()
+	data.Params = map[string]check.Param{
+		"samples": {Schema: action.SchemaProperty{Type: action.SchemaArray}, Default: json.RawMessage("[1e300]")},
+	}
+	data.When = `params.samples.size() == 1`
+	compileOne(t, data)
+}
+
 func TestExpressionBounds(t *testing.T) {
 	for text, when := range map[string]string{
 		"is longer than":     `"` + strings.Repeat("a", celprofile.MaxSourceBytes) + `" == ""`,

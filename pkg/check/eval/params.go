@@ -151,11 +151,7 @@ func paramType(property action.SchemaProperty) *types.Type {
 	return types.DynType
 }
 
-var (
-	errParamType = errors.New("the value does not have the type of its schema")
-	// errIntegerRange is an integral value that an int64 cannot hold, however it is written.
-	errIntegerRange = errors.New("the value is an integer out of range")
-)
+var errParamType = errors.New("the value does not have the type of its schema")
 
 // nativeValue converts a decoded JSON value, whose numbers are json.Number, to the Go value that CEL reads as
 // the type of its schema: int64 for an integer, float64 for a number, and lists and maps of the same.
@@ -226,13 +222,8 @@ func nativeObject(properties map[string]action.SchemaProperty, object map[string
 func dynamicValue(decoded any) (any, error) {
 	switch v := decoded.(type) {
 	case json.Number:
-		i, err := integerValue(v)
-		if err == nil {
+		if i, err := integerValue(v); err == nil {
 			return i, nil
-		}
-		// An integral value that does not fit is refused rather than rounded.
-		if errors.Is(err, errIntegerRange) {
-			return nil, err
 		}
 		return numberValue(v)
 	case []any:
@@ -268,11 +259,8 @@ func integerValue(number json.Number) (int64, error) {
 	if significant == "" {
 		return 0, nil
 	}
-	if point < len(significant) {
+	if point < len(significant) || point > maxIntegerDigits {
 		return 0, errParamType
-	}
-	if point > maxIntegerDigits {
-		return 0, errIntegerRange
 	}
 	text := significant + strings.Repeat("0", point-len(significant))
 	if negative {
@@ -280,7 +268,7 @@ func integerValue(number json.Number) (int64, error) {
 	}
 	value, err := strconv.ParseInt(text, 10, 64)
 	if err != nil {
-		return 0, errIntegerRange
+		return 0, errParamType
 	}
 	return value, nil
 }
