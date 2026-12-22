@@ -38,9 +38,11 @@ func callOptions() []grpc.CallOption {
 type admission struct {
 	// Message is that of an empty message, which gives this one the rest of the interface that a message has.
 	protoreflect.Message
-	name    string
-	into    proto.Message
-	err     error
+	name string
+	into proto.Message
+	err  error
+	// size is the bytes of the message on the wire, which a stream charges to the credit of a session.
+	size    int
 	methods protoiface.Methods
 }
 
@@ -59,6 +61,7 @@ func (a *admission) Interface() protoreflect.ProtoMessage { return a }
 func (a *admission) ProtoMethods() *protoiface.Methods    { return &a.methods }
 func (a *admission) unmarshal(in protoiface.UnmarshalInput) (protoiface.UnmarshalOutput, error) {
 	out := protoiface.UnmarshalOutput{Flags: protoiface.UnmarshalInitialized}
+	a.size = len(in.Buf)
 	if err := signals.AdmitWire(a.name, in.Buf); err != nil {
 		a.err = err
 		// The refusal is the handler's to answer, as InvalidArgument: a codec's own error would reach the caller as a

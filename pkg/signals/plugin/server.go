@@ -4,8 +4,6 @@ import (
 	"context"
 
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 	signalspb "github.com/omniviewdev/plugin-sdk/proto/v1/signals"
@@ -81,10 +79,4 @@ func (s *Server) Query(ctx context.Context, m *signalspb.QueryRequest) (*signals
 		return nil, answerRefused(err)
 	}
 	return response.ToProto(), nil
-}
-
-// Open is the stream of live sessions, which a later change serves. Until then every plugin answers that it does not,
-// which the host reads as unsupported.
-func (s *Server) Open(signalspb.SignalsPlugin_OpenServer) error {
-	return status.Error(codes.Unimplemented, signals.FailUnsupported.Sentence())
 }

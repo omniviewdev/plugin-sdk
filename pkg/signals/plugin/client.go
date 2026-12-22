@@ -2,6 +2,7 @@ package signalsplugin
 
 import (
 	"context"
+	"sync"
 
 	"google.golang.org/grpc"
 
@@ -18,13 +19,22 @@ import (
 // plugin context, no outgoing metadata, no baggage, no trace state.
 type Client struct {
 	client signalspb.SignalsPluginClient
+
+	// root is the context that the client's stream is made from, and the end of it ends the stream: Close ends it. It
+	// holds no value and no deadline of anyone's, for the reason that a stream is the plugin's and not a caller's.
+	root context.Context
+	stop context.CancelCauseFunc
+
+	mu  sync.Mutex
+	mux *clientMux
 }
 
 var _ signals.Provider = (*Client)(nil)
 
 // NewClient returns the client of the signals service on a connection.
 func NewClient(conn grpc.ClientConnInterface) *Client {
-	return &Client{client: signalspb.NewSignalsPluginClient(conn)}
+	root, stop := context.WithCancelCause(context.Background())
+	return &Client{client: signalspb.NewSignalsPluginClient(conn), root: root, stop: stop}
 }
 
 // options are those of a call that reads its reply through the codec.
