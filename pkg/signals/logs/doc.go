@@ -78,6 +78,16 @@
 // source at once; BreakerThreshold of them in a row open the breaker, which frees the slot of the source that failed
 // and lets one probe through after a backoff. A source opens at the pace of StartBurst, then one per StartInterval.
 //
+// Nothing that a stalled sink leaves waiting grows without bound. The frames that wait are bounded by the flow budget
+// below. The lifecycle lines, the reports of the state of a source and of its having caught up wait for room in the
+// output (maxQueuedOutput items and maxQueuedOutputBytes bytes): lifecycle lines are held, at most maxMarksPerSource
+// for a source and maxPendingMarks in all, and one that does not fit is not kept and the next says that some were not;
+// a state is the latest of the source, once, whatever it was on the way. The sender wakes the scheduler when the output
+// has drained, and what was held back goes then. Retirements are queued after the lines of the source that they retire
+// and count against MaxSources until the sink has taken them, so that Add refuses a source (ErrTooManySources) before
+// the tables of the session could be passed. A subject is retired with the last source that named it, and a number is
+// never reused.
+//
 // What a session holds is bounded: the lines that wait for the host are held against a budget of
 // signals.FlowBudgetBytes for the session and SourceBufferBytes for each source, a reader that cannot take the credit
 // of its next chunk waits and no line is dropped, and credit goes back to the source whose lines the host took. A noisy
@@ -90,7 +100,11 @@
 // Nothing here holds a ticker or polls. ReadSource runs in the goroutine of its caller. The Scheduler runs one
 // goroutine for its loop, one for its sender and one for each source that is open, and every one of them ends when the
 // context of Run does. The clock, the backoff and the jitter are injected (Clock, Config.Jitter), so a test drives them
-// by hand. The loop arms one one-shot deadline, with Clock.After, for the earliest of: the batch that is open (the
+// by hand. A call to the scheduler (Add, Remove, Want, SetLimit, Finish) honours its context in every wait, and once
+// the loop has ended it returns ErrSchedulerEnded at once, before the sender has finished: the last report of the
+// sender may be waiting for such a call. Run returns nil for a session that completed and sent all that it had, and the
+// failure of the sender, or the cause that ended it, otherwise. The loop arms one one-shot deadline, with Clock.After,
+// for the earliest of: the batch that is open (the
 // Deadline of the Batcher), the next start that the opening pace allows, the next source that is due to reconnect, and
 // the probe of an open breaker. It arms none while it has none of these, which an idle session does not. RealClock is
 // the one use of time.After.

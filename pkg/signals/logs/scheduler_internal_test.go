@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -87,6 +88,15 @@ type recordSink struct {
 	frames  []signals.Frame
 	events  []signals.SessionEvent
 	sendErr error
+	// reportGate holds the reports back too, as a sink whose output is full does (holdAll).
+	reportGate chan struct{}
+	// introduced is how many sources the frames introduced.
+	introduced atomic.Int64
+	// order is what was taken, in order: "frame" or the kind of a report.
+	order []string
+	// onReport is called, without the lock, with each report before it is taken; what it returns is the result of
+	// the report.
+	onReport func(signals.SessionEvent) error
 }
 
 func newSink(t testing.TB) *recordSink { return &recordSink{t: t} }
@@ -113,21 +123,70 @@ func (s *recordSink) Send(ctx context.Context, f signals.Frame) error {
 	if s.sendErr != nil {
 		return s.sendErr
 	}
-	require.NoError(s.t, f.Validate(&s.tables))
-	require.NoError(s.t, s.tables.Add(&f))
+	if err := f.Validate(&s.tables); err != nil {
+		return err
+	}
+	if err := s.tables.Add(&f); err != nil {
+		return err
+	}
 	s.seq++
 	s.nSubj += uint32(len(f.Meta.Subjects))
 	s.nSrc += uint32(len(f.Meta.Sources))
+	s.introduced.Add(int64(len(f.Meta.Sources)))
 	s.frames = append(s.frames, f)
+	s.order = append(s.order, "frame")
 	return nil
 }
 
-func (s *recordSink) Report(_ context.Context, ev signals.SessionEvent) error {
+func (s *recordSink) Report(ctx context.Context, ev signals.SessionEvent) error {
+	s.mu.Lock()
+	hook, gate := s.onReport, s.reportGate
+	s.mu.Unlock()
+	if gate != nil {
+		select {
+		case <-gate:
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		}
+	}
+	if hook != nil {
+		if err := hook(ev); err != nil {
+			return err
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	require.NoError(s.t, ev.Validate())
+	if err := ev.Validate(); err != nil {
+		return err
+	}
+	if ev.Kind == signals.SessionRetired {
+		if err := s.tables.Retire(ev.Retired); err != nil {
+			return err
+		}
+	}
 	s.events = append(s.events, ev)
+	s.order = append(s.order, string(ev.Kind))
 	return nil
+}
+
+// tableEntries is how many subjects and sources the session's tables hold.
+func (s *recordSink) tableEntries() (int, int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.tables.Entries()
+}
+
+// retirements is the retirements that were reported, in order.
+func (s *recordSink) retirements() []signals.Retirement {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []signals.Retirement
+	for _, ev := range s.events {
+		if ev.Kind == signals.SessionRetired {
+			out = append(out, ev.Retired)
+		}
+	}
+	return out
 }
 
 func (s *recordSink) hold() {
@@ -136,9 +195,18 @@ func (s *recordSink) hold() {
 	s.mu.Unlock()
 }
 
+// holdAll holds the reports back as well as the frames: a sink whose output is full and takes nothing.
+func (s *recordSink) holdAll() {
+	s.hold()
+	s.mu.Lock()
+	s.reportGate = s.gate
+	s.mu.Unlock()
+}
+
 func (s *recordSink) release() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.reportGate = nil
 	if s.gate != nil {
 		close(s.gate)
 		s.gate = nil
@@ -528,7 +596,10 @@ func TestCancelEndsEveryGoroutineWhateverItWaitsFor(t *testing.T) {
 		block := make(chan struct{})
 		r.next++
 		require.NoError(t, r.s.Add(t.Context(), Source{
-			Ref: r.next, ID: "opening", Intro: Introduction{Source: r.next, ID: "opening", Subject: 1},
+			Ref: r.next, ID: "opening", Intro: Introduction{
+				Source: r.next, ID: "opening", Subject: SubjectRef(r.next),
+				NewSubject: &NewSubject{PluginID: "p", Subject: podSubject("pod-opening")},
+			},
 			Open: func(ctx context.Context, _ StreamRequest) (io.ReadCloser, error) {
 				select {
 				case <-block:

@@ -46,6 +46,9 @@ var (
 	ErrResumeSkip = errors.New("logs: a resume point has a count of lines that is not in range")
 	// ErrResumeTwice is a resume that names a source twice.
 	ErrResumeTwice = errors.New("logs: a resume names a source twice")
+	// ErrResumeBeforeStart is a point that is earlier than the time that the session reads from: the lines before it
+	// are not the session's to read.
+	ErrResumeBeforeStart = errors.New("logs: a resume point is earlier than the time that the session reads from")
 )
 
 // ValidateResume checks the points of a resume, which the host sent, and returns the first refusal. It reads each point

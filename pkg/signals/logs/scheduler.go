@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math/rand/v2"
+	"reflect"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -26,6 +27,9 @@ var ErrSchedulerEnded = errors.New("logs: the scheduler has ended")
 
 // ErrBadConfig is a configuration of a scheduler that is not valid.
 var ErrBadConfig = errors.New("logs: the configuration of a scheduler is not valid")
+
+// ErrSubjectConflict is a source that defines a subject that the session already holds with another definition.
+var ErrSubjectConflict = errors.New("logs: a subject is defined twice, and not the same")
 
 // errNoStream is what a source's Open gave when it returned neither a stream nor an error.
 var errNoStream = errors.New("logs: a source returned no stream")
@@ -53,7 +57,8 @@ type Config struct {
 	// SinceTime is the time that the session reads from, or nil.
 	SinceTime *time.Time
 	// Resume is where the sources of an earlier session stopped, as the host gave it back. New checks it with
-	// ValidateResume.
+	// ValidateResume, and refuses (ErrResumeBeforeStart) a point that is earlier than SinceTime: it would let lines
+	// through that the session did not ask for.
 	Resume []ResumePoint
 }
 
@@ -85,15 +90,28 @@ type Scheduler struct {
 	readers map[SourceRef]*opening
 	batch   Batcher
 	dirty   map[SourceRef]struct{}
-	timerCh <-chan time.Time
-	timerAt time.Time
+	// deferred is the sources that have lifecycle lines or a report of having caught up that wait for room in the
+	// output, which MaxSources bounds; pendingMarks is how many lifecycle lines wait, in all the sources.
+	deferred     map[SourceRef]struct{}
+	pendingMarks int
+	// subjects is the definitions of the subjects that the sources that were added name, which Add registers: a
+	// subject is introduced by whichever source of it reaches a frame first.
+	subjects map[SubjectRef]*subjectEntry
+	timerCh  <-chan time.Time
+	timerAt  time.Time
 
-	// The output: what the goroutine of Run queues and the sender sends. num is the sender's.
-	outMu   sync.Mutex
-	out     []outItem
-	outWake chan struct{}
-	closing bool
-	num     Numbering
+	// The output: what the goroutine of Run queues and the sender sends. num is the sender's. gated says that the
+	// goroutine of Run waits for the output to drain, and drained wakes it when it has. retiring is how many
+	// retirements are queued, which count against the tables of the session until the sender has reported them.
+	outMu    sync.Mutex
+	out      []outItem
+	outSize  int
+	outWake  chan struct{}
+	closing  bool
+	gated    atomic.Bool
+	drained  chan struct{}
+	retiring atomic.Int64
+	num      Numbering
 }
 
 type sourceState struct {
@@ -102,6 +120,34 @@ type sourceState struct {
 	owed       []action
 	last       nodeInfo
 	lastOK     bool
+	// marks are the lifecycle lines that wait for room in the output, in order, and lost how many were not kept.
+	marks []mark
+	lost  int
+	// caughtUp says that the report of having caught up is held back.
+	caughtUp bool
+}
+
+// mark is a lifecycle line that waits for room in the output.
+type mark struct {
+	level severity.Severity
+	text  string
+	ts    int64
+}
+
+// subjectEntry is a subject that sources were added for: its definition, how many added sources name it, and how many
+// of those have been introduced and not retired, which hold its entry in the session's table.
+type subjectEntry struct {
+	def   *NewSubject
+	added int
+	live  int
+}
+
+// retireItem is the retirement of a source, and of its subject when it was the last that named it, which goes in the
+// output after the lines of the source.
+type retireItem struct {
+	source         SourceRef
+	subject        SubjectRef
+	releaseSubject bool
 }
 
 // opening is one opening of a source: the goroutine that opens its stream and reads it.
@@ -117,8 +163,17 @@ type opening struct {
 }
 
 type outItem struct {
-	batch *Batch
-	event *signals.SessionEvent
+	batch  *Batch
+	event  *signals.SessionEvent
+	retire *retireItem
+}
+
+// size is what the item weighs in the output: the bodies and a fixed cost for each line, or a report.
+func (it outItem) size() int {
+	if it.batch != nil {
+		return it.batch.bodyBytes + len(it.batch.Lines)*outLineBytes
+	}
+	return outEventBytes
 }
 
 type (
@@ -161,6 +216,14 @@ func New(cfg Config) (*Scheduler, error) {
 	if err := ValidateResume(cfg.Resume); err != nil {
 		return nil, err
 	}
+	if cfg.SinceTime != nil {
+		since := cfg.SinceTime.UnixMicro()
+		for _, p := range cfg.Resume {
+			if p.After < since {
+				return nil, ErrResumeBeforeStart
+			}
+		}
+	}
 	if cfg.Limit == 0 {
 		cfg.Limit = signals.DefaultSourceLimit
 	}
@@ -177,7 +240,8 @@ func New(cfg Config) (*Scheduler, error) {
 		cfg: cfg, clock: cfg.Clock, flow: newFlow(signals.FlowBudgetBytes, SourceBufferBytes),
 		ctl: make(chan msgCall, controlBuffer), in: make(chan any, readerBuffer), stopped: make(chan struct{}),
 		srcs: map[SourceRef]*sourceState{}, readers: map[SourceRef]*opening{}, dirty: map[SourceRef]struct{}{},
-		outWake: make(chan struct{}, 1),
+		deferred: map[SourceRef]struct{}{}, subjects: map[SubjectRef]*subjectEntry{},
+		outWake: make(chan struct{}, 1), drained: make(chan struct{}, 1),
 	}
 	s.batch.Source = cfg.Source
 	s.eng = newEngine(engineConfig{
@@ -201,21 +265,21 @@ func (s *Scheduler) Run(ctx context.Context) error {
 		s.sendLoop()
 	}()
 	completed := s.loop()
+	// No call is taken from here: one that comes later returns ErrSchedulerEnded at once, so that the sender, which
+	// may be in a report that waits for such a call, is never waited for by one.
+	close(s.stopped)
 	if completed {
 		// The session ran out of work: what is queued goes first, and then the end.
 		s.closeOutput()
 		sending.Wait()
-		cancel(nil)
-	} else {
-		cancel(context.Cause(ctx))
 	}
-	close(s.stopped)
+	// The cause is nil for a session that completed and sent everything, and is the failure of the sender, or of
+	// the context, otherwise.
+	err := context.Cause(ctx)
+	cancel(err)
 	sending.Wait()
 	s.wg.Wait()
-	if completed {
-		return nil
-	}
-	return context.Cause(ctx)
+	return err
 }
 
 // loop is the goroutine of the scheduler's decisions. It reports whether the session ran out of work.
@@ -230,6 +294,8 @@ func (s *Scheduler) loop() bool {
 			return false
 		case m := <-s.ctl:
 			m.fn()
+		case <-s.drained:
+			// The sender took what was in its way: afterChange sends what was held back.
 		case m := <-s.in:
 			s.handleIn(m)
 		case <-timerCh:
@@ -238,11 +304,18 @@ func (s *Scheduler) loop() bool {
 	}
 }
 
-// call runs fn on the scheduler's goroutine and returns what it returned, or fails when the scheduler has ended.
+// call runs fn on the scheduler's goroutine and returns what it returned. It fails when the scheduler has ended, or
+// when ctx ends first, and every wait of it honours both. A call whose context has ended by the time that the loop
+// takes it does not run.
 func (s *Scheduler) call(ctx context.Context, fn func() error) error {
-	var err error
-	ran := make(chan struct{})
-	m := msgCall{fn: func() { err = fn(); close(ran) }}
+	result := make(chan error, 1)
+	m := msgCall{fn: func() {
+		if ctx.Err() != nil {
+			result <- context.Cause(ctx)
+			return
+		}
+		result <- fn()
+	}}
 	select {
 	case s.ctl <- m:
 	case <-s.stopped:
@@ -251,14 +324,21 @@ func (s *Scheduler) call(ctx context.Context, fn func() error) error {
 		return context.Cause(ctx)
 	}
 	select {
-	case <-ran:
+	case err := <-result:
 		return err
 	case <-s.stopped:
 		select {
-		case <-ran:
+		case err := <-result:
 			return err
 		default:
 			return ErrSchedulerEnded
+		}
+	case <-ctx.Done():
+		select {
+		case err := <-result:
+			return err
+		default:
+			return context.Cause(ctx)
 		}
 	}
 }
@@ -273,24 +353,77 @@ func (s *Scheduler) Add(ctx context.Context, src Source) error {
 		if info.Validate() != nil {
 			return ErrBadSource
 		}
+		// The entries that the session's tables hold, and the retirements that are queued, are at most the size of the
+		// tables: a source is refused while the sink has not taken the retirements that make room for it.
+		if len(s.srcs)+int(s.retiring.Load()) >= MaxSources {
+			return ErrTooManySources
+		}
+		if err := s.checkSubject(&src.Intro); err != nil {
+			return err
+		}
 		if err := s.eng.add(src); err != nil {
 			return err
 		}
+		e := s.subjects[src.Intro.Subject]
+		if e == nil {
+			e = &subjectEntry{def: src.Intro.NewSubject}
+			s.subjects[src.Intro.Subject] = e
+		}
+		e.added++
 		s.srcs[src.Ref] = &sourceState{src: src}
 		s.apply(s.eng.take())
 		return nil
 	})
 }
 
-// Remove forgets a source and stops what it holds.
+// checkSubject refuses a source whose subject nothing defines, or that defines it as another source did.
+func (s *Scheduler) checkSubject(in *Introduction) error {
+	e := s.subjects[in.Subject]
+	switch {
+	case e == nil && in.NewSubject == nil:
+		return ErrUnknownSubject
+	case e != nil && in.NewSubject != nil && !reflect.DeepEqual(*in.NewSubject, *e.def):
+		return ErrSubjectConflict
+	}
+	return nil
+}
+
+// Remove forgets a source and stops what it holds. A source whose lines were sent is retired from the tables of the
+// session, after them, and so is its subject when no other source names it.
 func (s *Scheduler) Remove(ctx context.Context, ref SourceRef) error {
 	return s.call(ctx, func() error {
+		st := s.srcs[ref]
 		s.eng.remove(ref)
 		s.apply(s.eng.take())
+		if st != nil {
+			s.flushMarks(ref, st, true)
+			s.retire(ref, st)
+			if e := s.subjects[st.src.Intro.Subject]; e != nil {
+				if e.added--; e.added == 0 {
+					delete(s.subjects, st.src.Intro.Subject)
+				}
+			}
+		}
 		delete(s.srcs, ref)
 		delete(s.dirty, ref)
+		delete(s.deferred, ref)
 		return nil
 	})
+}
+
+// retire queues the retirement of a source that was introduced, after its lines.
+func (s *Scheduler) retire(ref SourceRef, st *sourceState) {
+	if !st.introduced {
+		return
+	}
+	item := retireItem{source: ref, subject: st.src.Intro.Subject}
+	if e := s.subjects[item.subject]; e != nil {
+		e.live--
+		item.releaseSubject = e.live == 0
+	}
+	s.retiring.Add(1)
+	s.sealBatch()
+	s.push(outItem{retire: &item})
 }
 
 // Want says whether the selection covers a source and whether it includes it.
@@ -357,14 +490,17 @@ func (s *Scheduler) applyCaughtUp(ref SourceRef) {
 		r.caughtUp = true
 	}
 	if st := s.srcs[ref]; st != nil {
-		s.report(signals.SessionEvent{Kind: signals.SessionCaughtUp, SourceID: st.src.ID})
+		st.caughtUp = true
+		s.deferred[ref] = struct{}{}
 	}
 }
 
-// afterChange reports the sources whose state changed, and the end of a session that has run out of work.
+// afterChange sends what was held back as far as the output has room, and reports the end of a session that has run out
+// of work, once everything that was held back has gone.
 func (s *Scheduler) afterChange() bool {
+	s.flushDeferred()
 	s.flushStates()
-	if s.eng.complete() {
+	if len(s.dirty) == 0 && len(s.deferred) == 0 && s.eng.complete() {
 		s.sealBatch()
 		s.push(outItem{event: &signals.SessionEvent{Kind: signals.SessionEnded, Cause: signals.EndCompleted}})
 		return true
@@ -372,12 +508,80 @@ func (s *Scheduler) afterChange() bool {
 	return false
 }
 
-// flushStates reports the sources whose state changed, as far as the output has room: while more than maxQueuedOutput
-// items wait for it, the sources stay on the list, which MaxSources bounds, and their reports go when the queue has
-// gone down.
+// hasRoom reports whether the output has room for what may be held back: fewer than maxQueuedOutput items and
+// maxQueuedOutputBytes bytes wait in it. When it has none it says that the loop waits, so that the sender wakes it when
+// the output has drained: what is held back is never left until something else happens.
+func (s *Scheduler) hasRoom() bool {
+	if s.outRoom() {
+		return true
+	}
+	s.gated.Store(true)
+	// The sender may have taken an item before the flag was up: look again, now that it will see the flag.
+	if s.outRoom() {
+		s.gated.Store(false)
+		return true
+	}
+	return false
+}
+
+func (s *Scheduler) outRoom() bool {
+	s.outMu.Lock()
+	defer s.outMu.Unlock()
+	return len(s.out) < maxQueuedOutput && s.outSize < maxQueuedOutputBytes
+}
+
+// flushDeferred writes the lifecycle lines of the sources, and reports that they caught up, as far as the output has
+// room.
+func (s *Scheduler) flushDeferred() {
+	for ref := range s.deferred {
+		st := s.srcs[ref]
+		if st == nil {
+			delete(s.deferred, ref)
+			continue
+		}
+		if !s.flushMarks(ref, st, false) {
+			return
+		}
+		if st.caughtUp {
+			if !s.hasRoom() {
+				return
+			}
+			st.caughtUp = false
+			s.report(signals.SessionEvent{Kind: signals.SessionCaughtUp, SourceID: st.src.ID})
+		}
+		delete(s.deferred, ref)
+	}
+}
+
+// flushMarks writes the lifecycle lines of a source that wait, ahead of what is written after them, and says whether
+// all of them are written. It stops when the output has no room, unless force says that they are to go whatever: the
+// lines of one source are at most maxMarksPerSource.
+func (s *Scheduler) flushMarks(ref SourceRef, st *sourceState, force bool) bool {
+	if st.lost > 0 {
+		if !force && !s.hasRoom() {
+			return false
+		}
+		st.lost = 0
+		s.addLine(Lifecycle(ref, severity.Warning, "some lifecycle lines were not kept", s.clock.Now().UnixMicro(), false), 0)
+	}
+	for len(st.marks) > 0 {
+		if !force && !s.hasRoom() {
+			return false
+		}
+		m := st.marks[0]
+		st.marks = st.marks[:copy(st.marks, st.marks[1:])]
+		s.pendingMarks--
+		s.addLine(Lifecycle(ref, m.level, m.text, m.ts, false), 0)
+	}
+	return true
+}
+
+// flushStates reports the sources whose state changed, as far as the output has room: while it has none the sources
+// stay on the list, which MaxSources bounds, and a source that changed again is reported once, as it is when the output
+// has drained.
 func (s *Scheduler) flushStates() {
 	for ref := range s.dirty {
-		if s.outLen() >= maxQueuedOutput {
+		if !s.hasRoom() {
 			return
 		}
 		delete(s.dirty, ref)
@@ -430,19 +634,37 @@ func (s *Scheduler) addLine(line Line, credit int64) {
 	var intro *Introduction
 	if st := s.srcs[line.Source]; st != nil && !st.introduced {
 		st.introduced = true
-		intro = &st.src.Intro
+		in := st.src.Intro
+		if e := s.subjects[in.Subject]; e != nil {
+			// Whichever source of a subject reaches a frame first introduces it, with the definition that Add took.
+			in.NewSubject = e.def
+			e.live++
+		}
+		intro = &in
 	}
 	for _, b := range s.batch.Add(line, credit, intro, s.clock.Now()) {
 		s.push(outItem{batch: &b})
 	}
 }
 
-// marker writes a lifecycle line of a source, with the time ts, or the time that it is written when ts is zero.
+// marker holds a lifecycle line of a source until the output has room for it, with the time ts, or the time that it is
+// made when ts is zero. A source holds at most maxMarksPerSource of them and all the sources maxPendingMarks, and a
+// line past either is not kept, and the next line that is written says that some were not.
 func (s *Scheduler) marker(ref SourceRef, level severity.Severity, text string, ts int64) {
+	st := s.srcs[ref]
+	if st == nil {
+		return
+	}
+	s.deferred[ref] = struct{}{}
+	if len(st.marks) >= maxMarksPerSource || s.pendingMarks >= maxPendingMarks {
+		st.lost++
+		return
+	}
 	if ts == 0 {
 		ts = s.clock.Now().UnixMicro()
 	}
-	s.addLine(Lifecycle(ref, level, text, ts, false), 0)
+	st.marks = append(st.marks, mark{level: level, text: text, ts: ts})
+	s.pendingMarks++
 }
 
 // writeOwed writes the lines that an opening owes, ahead of the first line that it delivers, with that line's time, or,
@@ -614,6 +836,9 @@ func (s *Scheduler) onChunk(m msgChunk) {
 		if i == 0 {
 			credit += slack
 		}
+		if st := s.srcs[m.ref]; st != nil {
+			s.flushMarks(m.ref, st, true)
+		}
 		s.addLine(c.Line(i, m.ref, origin), credit)
 		if row.Last {
 			s.apply([]action{{kind: actCaughtUp, ref: m.ref}})
@@ -681,6 +906,7 @@ func (s *Scheduler) onTimer() {
 func (s *Scheduler) push(it outItem) {
 	s.outMu.Lock()
 	s.out = append(s.out, it)
+	s.outSize += it.size()
 	s.outMu.Unlock()
 	select {
 	case s.outWake <- struct{}{}:
@@ -692,6 +918,13 @@ func (s *Scheduler) outLen() int {
 	s.outMu.Lock()
 	defer s.outMu.Unlock()
 	return len(s.out)
+}
+
+// outBytes is what the queued output weighs.
+func (s *Scheduler) outBytes() int {
+	s.outMu.Lock()
+	defer s.outMu.Unlock()
+	return s.outSize
 }
 
 // closeOutput tells the sender that nothing more is queued, so that it returns when it has sent what is.
@@ -716,7 +949,15 @@ func (s *Scheduler) nextOut() (outItem, bool) {
 			if len(s.out) == 0 {
 				s.out = nil
 			}
+			s.outSize -= it.size()
+			room := len(s.out) < maxQueuedOutput && s.outSize < maxQueuedOutputBytes
 			s.outMu.Unlock()
+			if room && s.gated.CompareAndSwap(true, false) {
+				select {
+				case s.drained <- struct{}{}:
+				default:
+				}
+			}
 			return it, true
 		}
 		closing := s.closing
@@ -732,6 +973,27 @@ func (s *Scheduler) nextOut() (outItem, bool) {
 	}
 }
 
+// sendRetire reports the retirement of a source, and of its subject when it was the last that named it, in the numbers
+// that the session gave them, and frees them in the numbering. A source that no frame numbered has nothing to retire.
+func (s *Scheduler) sendRetire(r *retireItem) error {
+	defer s.retiring.Add(-1)
+	n, ok := s.num.sources[r.source]
+	if !ok {
+		return nil
+	}
+	retired := signals.Retirement{Sources: []uint32{n}}
+	var subjects []SubjectRef
+	if sn, held := s.num.subjects[r.subject]; held && r.releaseSubject {
+		retired.Subjects = []uint32{sn}
+		subjects = []SubjectRef{r.subject}
+	}
+	if err := s.cfg.Sink.Report(s.ctx, signals.SessionEvent{Kind: signals.SessionRetired, Retired: retired}); err != nil {
+		return err
+	}
+	s.num.Retire([]SourceRef{r.source}, subjects)
+	return nil
+}
+
 // sendLoop is the one goroutine that sends: it makes the frame of each batch with the numbers that the sink gives,
 // sends it, which waits for the host's credit, and gives the flow credit of its lines back to the sources that held it.
 func (s *Scheduler) sendLoop() {
@@ -742,6 +1004,13 @@ func (s *Scheduler) sendLoop() {
 		}
 		if it.event != nil {
 			if err := s.cfg.Sink.Report(s.ctx, *it.event); err != nil {
+				s.cancel(err)
+				return
+			}
+			continue
+		}
+		if it.retire != nil {
+			if err := s.sendRetire(it.retire); err != nil {
 				s.cancel(err)
 				return
 			}

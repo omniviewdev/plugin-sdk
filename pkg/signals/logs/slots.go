@@ -52,6 +52,15 @@ const (
 	// held back: the sources stay on the list of those that changed, which is bounded by MaxSources, and their
 	// reports go when the queue has gone down. It is logs v2's maxQueuedFrames.
 	maxQueuedOutput = 64
+	// maxQueuedOutputBytes is how many bytes may wait in the output before the same things are held back.
+	maxQueuedOutputBytes = 1 << 20
+	// maxPendingMarks is how many lifecycle lines of all the sources may wait for room in the output, and
+	// maxMarksPerSource how many of one: a line past either is not kept and is counted.
+	maxPendingMarks   = 256
+	maxMarksPerSource = 8
+	// outLineBytes and outEventBytes are what a line and a report weigh in the output, beyond the bodies.
+	outLineBytes  = 64
+	outEventBytes = 4096
 	// stateKinds is how many states a source has.
 	stateKinds = 9
 )
@@ -108,7 +117,11 @@ type Source struct {
 	// Info describes the source in the reports of the session: its kind, label and labels. The scheduler sets its ID,
 	// state, reason and flags. The zero value describes a source by its id.
 	Info signals.SourceInfo
-	// Intro is the entry that the frame of the first line of the source introduces. Its Source is Ref.
+	// Intro is the entry that the frame of the first line of the source introduces. Its Source is Ref. Its NewSubject
+	// is the definition of its subject, which the first source of a subject gives and the others may leave nil: Add
+	// keeps the definition of each subject, refuses a source of a subject that nothing defined (ErrUnknownSubject) or
+	// that defines it differently (ErrSubjectConflict), and the frame of whichever source of the subject reaches one
+	// first introduces it.
 	Intro Introduction
 	// Open opens the stream of the source. A nil Open fails the source with the kind FailUnsupported.
 	Open func(ctx context.Context, req StreamRequest) (io.ReadCloser, error)
