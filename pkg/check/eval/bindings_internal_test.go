@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -82,6 +83,20 @@ func TestNothingIsReadAfterABodyReadThatCancels(t *testing.T) {
 	_, _, err := b.evaluate(ctx, p, request{params: nil, now: epoch(), fired: nil}, nil)
 	if !errors.Is(err, context.Canceled) || len(facts.asked) != 0 || len(reader.asked) != 0 {
 		t.Fatalf("facts %v, bindings %v, %v", facts.asked, reader.asked, err)
+	}
+}
+
+// A read is looked for in a set, so that an expression of a thousand reads is not searched a thousand times over.
+func TestTheReadsOfAFieldAreHeldOnce(t *testing.T) {
+	reads := make([]factRead, 1000)
+	for i := range reads {
+		reads[i].name = "f" + strconv.Itoa(i)
+	}
+	var list readList
+	list.add("when", reads)
+	list.add("when", reads)
+	if len(list.reads) != len(reads) || len(list.seen) != len(reads) || list.reads[999].name != "f999" {
+		t.Errorf("%d reads, %d in the set", len(list.reads), len(list.seen))
 	}
 }
 

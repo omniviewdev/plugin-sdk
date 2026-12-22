@@ -95,17 +95,44 @@ func TestATypeThatIsNotKnownKeepsDynamicFacts(t *testing.T) {
 	}
 }
 
+// advised asks that a check is kept for a type with one piece of advice on its predicate.
+func advised(t *testing.T, expression string, typ resourcev2.ResourceType) {
+	t.Helper()
+	program, issues := forType(t, when(expression), typ)
+	if program == nil || len(issues) != 1 || !issues[0].AuthorOnly || issues[0].Field != "when" ||
+		!strings.HasPrefix(issues[0].Message, "the check uses the fact ") {
+		t.Errorf("%s: %v, %v", expression, program != nil, issues)
+	}
+}
+
+// A walk of an expression cannot prove every guard of it, so a fact used as another kind is advice to the
+// author, and the check judges as it did.
+func TestAFactUsedAsAnotherKindKeepsItsVerdict(t *testing.T) {
+	for _, expression := range []string{
+		`type(self.facts.restarts) == string ? self.facts.restarts.startsWith("3") : self.facts.restarts > 0.0`,
+		`self.facts.restarts != "3"`,
+	} {
+		advised(t, expression, declared())
+		program, _ := forType(t, when(expression), declared())
+		if program == nil {
+			continue
+		}
+		evaluator := eval.NewEvaluator(nil)
+		evaluator.Reset(eval.Subject{Facts: factMap{"restarts": resourcev2.NumberFact(3)}})
+		out, _, err := evaluator.Evaluate(context.Background(), program, eval.Request{}, nil)
+		if err != nil || out[0].Result.Outcome != check.OutcomeFire {
+			t.Errorf("%s: %+v, %v", expression, out, err)
+		}
+	}
+}
+
 func TestAFactHasTheTypeOfItsKind(t *testing.T) {
 	for _, expression := range []string{
 		`self.facts.restarts == "3"`, `self.facts.restarts.startsWith("3")`, `self.facts.status > 1`,
 		`self.facts.ready == "true"`, `self.facts.zones == "a"`, `self.facts.limits["a"] == 1`,
 		`self.facts.name == 1`, `self.facts.region == true`, `self.facts.labels == "a"`,
 	} {
-		_, issues := forType(t, when(expression), declared())
-		if len(issues) != 1 || issues[0].Field != "when" ||
-			!strings.HasPrefix(issues[0].Message, "the check uses the fact ") {
-			t.Errorf("%s: %v", expression, issues)
-		}
+		advised(t, expression, declared())
 	}
 }
 
@@ -176,8 +203,8 @@ func TestAFixThatReadsAnUndeclaredFactIsDisabled(t *testing.T) {
 	}
 }
 
-// A fix that compares a number fact with a whole number stays offered, whatever the predicate does with it, and
-// one that reads it as text does not.
+// A fix that compares a number fact with a whole number draws no advice, and one that compares it with text is
+// advised on and stays offered.
 func TestAFixIsHeldToTheTypesOfTheFacts(t *testing.T) {
 	data := when(`self.facts.restarts > 2`)
 	data.Fixes = fix(map[string]string{"a": `self.facts.restarts == 3`})
@@ -186,7 +213,7 @@ func TestAFixIsHeldToTheTypesOfTheFacts(t *testing.T) {
 	data.Fixes[1].ID, data.Fixes[1].Params = "text", map[string]string{"a": `self.facts.restarts == "3"`}
 	program, issues := forType(t, data, declared())
 	if len(issues) != 1 || !issues[0].AuthorOnly || issues[0].Field != "fixes[1].params.*" ||
-		!slices.Equal(program.DisabledFixes(), []string{"text"}) {
+		len(program.DisabledFixes()) != 0 {
 		t.Fatalf("%v, disabled %v", issues, program.DisabledFixes())
 	}
 }
@@ -312,11 +339,9 @@ func TestAFactReadInBracketsHasTheTypeOfItsKind(t *testing.T) {
 		`self.facts["status"] > 2.0`, `self.facts["a.b"].startsWith("1")`, `self.facts["zones"][0] == 1`,
 		`1 in self.facts["zones"]`, `self.facts["a.b"] in ["1"]`, `self.facts["status"] - 1 > 0`,
 	} {
-		if _, issues := forType(t, when(expression), typ); len(issues) != 1 {
-			t.Errorf("%s: %v", expression, issues)
-		}
+		advised(t, expression, typ)
 	}
-	// What can give a verdict is not refused.
+	// What is not a sure mistake is not reported.
 	for _, expression := range []string{
 		`self.facts["a.b"] == 3`, `self.facts["a.b"] != null`, `self.facts["status"] in ["a", 1]`,
 		`(self.facts["a.b"] > 1.0 ? self.facts["status"] : 0) == 0`, `string(self.facts["a.b"]) == "3"`,
@@ -364,11 +389,13 @@ func TestUsesAreNoMoreThanAPluginMayList(t *testing.T) {
 	var checks []check.Check
 	for c := range 17 {
 		var reads []string
+		// The names of the first check sort after all the others.
+		prefix := string(rune('z' - c))
 		for i := range 1000 {
-			reads = append(reads, "has(self.facts.f"+strconv.Itoa(c*1000+i)+")")
+			reads = append(reads, "has(self.facts."+prefix+strconv.Itoa(i)+")")
 		}
 		data := when(strings.Join(reads[:500], " || "))
-		data.ID = owner + "/widget.c" + strconv.Itoa(c)
+		data.ID = owner + "/widget.c" + strconv.Itoa(100+c)
 		data.Evidence = map[string]string{"a": strings.Join(reads[500:], " || ")}
 		checks = append(checks, data)
 	}
@@ -383,6 +410,29 @@ func TestUsesAreNoMoreThanAPluginMayList(t *testing.T) {
 	}
 	if total != contract.MaxFactItems || len(left) != 1 || !left[0].AuthorOnly {
 		t.Errorf("%d items, %v", total, left)
+	}
+	// Those that are listed are the first that were found, in the order of the checks.
+	facts := items(uses, check.SurfaceCheckFacts)
+	if !slices.Contains(facts, "fact:z0") || !slices.Contains(facts, "fact:z999") {
+		t.Error("the facts of the first check are left out")
+	}
+	again, _ := eval.Uses(lib)
+	if !slices.Equal(items(again, check.SurfaceCheckFacts), facts) {
+		t.Error("another run lists other facts")
+	}
+}
+
+// An issue names a check as the other issues do, never by an id that is not one.
+func TestAUseThatCannotBeListedNamesNoInvalidID(t *testing.T) {
+	data := when(`"a b" in self.facts`)
+	data.ID = owner + "/bad id"
+	lib, _ := eval.Compile(owner, pack(data))
+	if len(lib.Checks()) != 1 {
+		t.Fatal("the check is not in the library")
+	}
+	_, left := eval.Uses(lib)
+	if len(left) != 1 || strings.Contains(left[0].Check, "bad id") {
+		t.Errorf("%q", left)
 	}
 }
 

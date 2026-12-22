@@ -68,7 +68,7 @@ func (c *Check) readSet(errs *problems) {
 				check.NeedBody,
 			)
 		}
-		c.addFactReads(field, found.reads)
+		c.factReads.add(field, found.reads)
 		for _, fact := range found.reads {
 			explained[fact.name] = true
 			switch {
@@ -91,6 +91,7 @@ func (c *Check) readSet(errs *problems) {
 	for _, path := range messagePaths(c.template) {
 		read("message", path, false)
 	}
+	c.factReads.seen = nil
 	c.admitNames(names)
 	c.readExplains(parser)
 	c.readFixes(parser, explained)
@@ -102,11 +103,21 @@ func (c *Check) readSet(errs *problems) {
 // fieldFact is a fact that a field of a check reads.
 type fieldFact struct{ field, name string }
 
-// addFactReads records the facts that an expression of a field reads, each once.
-func (c *Check) addFactReads(field string, reads []factRead) {
+// readList is the reads of facts by the fields of a check, in the order in which they were found.
+type readList struct {
+	reads []fieldFact
+	seen  map[fieldFact]bool
+}
+
+// add records the facts that an expression of a field reads, each once for the field.
+func (l *readList) add(field string, reads []factRead) {
 	for _, fact := range reads {
-		if read := (fieldFact{field: field, name: fact.name}); !slices.Contains(c.factReads, read) {
-			c.factReads = append(c.factReads, read)
+		if read := (fieldFact{field: field, name: fact.name}); !l.seen[read] {
+			if l.seen == nil {
+				l.seen = make(map[fieldFact]bool)
+			}
+			l.seen[read] = true
+			l.reads = append(l.reads, read)
 		}
 	}
 }

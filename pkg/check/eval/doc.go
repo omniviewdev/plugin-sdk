@@ -23,17 +23,14 @@
 //
 // Env.Facts, built by NewFacts from the declaration of a resource type, holds a check against what the type
 // declares: name, type, labels, one string for each identity or query dimension, and ResourceType.Facts.
-// Check.Program refuses a check that reads a fact the type does not declare, or compares or works on one as
-// something its kind is not, and disables a fix that does; a host skips the check for that type. A fact read by
-// name, or by a literal name in brackets, is judged the same way.
+// Check.Program refuses a check that reads a fact the type does not declare, and disables a fix that does; a
+// host skips the check for that type. A fact read by name, or by a literal name in brackets, is one read.
+//
+// A declared fact that is compared, or worked on, as something its kind is not draws an AuthorOnly issue and
+// refuses nothing: a walk of an expression cannot prove every guard of it. All numbers are one kind.
 //
 // Typing changes no verdict: CEL sees the facts as dynamic, the programs that run are those of dynamic facts,
 // and a declared fact that a subject lacks is missing. Without Env.Facts, nothing is judged.
-//
-// Only a sure mistake is reported: a comparison or an operation whose other side is a value of another kind, and
-// a string or number function on the wrong one. All numbers are one kind, so a mistake between a double and a
-// whole number goes unreported (self.facts.restarts + 1 == 4 ends unknown), as does one through a variable of a
-// macro or of each, a condition that is not a bool, and a predicate that is a fact of another kind.
 //
 // # Bindings
 //

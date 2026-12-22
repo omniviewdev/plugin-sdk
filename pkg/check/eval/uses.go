@@ -20,35 +20,39 @@ const hostPlugin = "omniview"
 // The items are keys of the facts of a plugin, which bounds what a key may be and how many there are. An item
 // that cannot be listed is left out, and an AuthorOnly issue says so: it refuses no check.
 func Uses(lib *Library) ([]check.Use, []check.Issue) {
-	found := usage{format: map[string]bool{}, facts: map[string]bool{}, actions: map[string]bool{}, issues: nil}
-	for _, c := range lib.checks {
-		found.add(c)
+	found := usage{
+		format: map[string]bool{}, facts: map[string]bool{}, actions: map[string]bool{},
+		issues: nil, room: contract.MaxFactItems, over: false,
 	}
-	// The format and the actions are few, so what is left of the bound is the facts'.
-	room := contract.MaxFactItems
+	// The checks are in the order of their ids, so the items that fit are the same on every run. The format and
+	// the actions are few, and come first: what is left of the bound is the facts'.
+	for _, c := range lib.checks {
+		c.formatUses(found.format)
+	}
+	found.room -= len(found.format)
+	for _, c := range lib.checks {
+		found.calls(c)
+	}
+	for _, c := range lib.checks {
+		found.reads(c)
+	}
+	if found.over {
+		found.report("", "uses", "the checks use more items than the uses of a plugin can list")
+	}
 	var out []check.Use
-	over := false
+	// In the order of the ids of the surfaces.
 	for _, use := range [...]struct {
 		surface string
 		items   map[string]bool
 	}{
-		{check.SurfaceCheckPack, found.format},
 		{check.SurfaceAction, found.actions},
 		{check.SurfaceCheckFacts, found.facts},
+		{check.SurfaceCheckPack, found.format},
 	} {
-		items := slices.Sorted(maps.Keys(use.items))
-		if len(items) > room {
-			items, over = items[:room], true
-		}
-		room -= len(items)
-		if len(items) > 0 {
-			out = append(out, check.Use{Surface: use.surface, Items: items})
+		if len(use.items) > 0 {
+			out = append(out, check.Use{Surface: use.surface, Items: slices.Sorted(maps.Keys(use.items))})
 		}
 	}
-	if over {
-		found.report("", "uses", "the checks use more items than the uses of a plugin can list")
-	}
-	slices.SortFunc(out, func(a, b check.Use) int { return strings.Compare(a.Surface, b.Surface) })
 	return out, found.issues
 }
 
@@ -56,6 +60,9 @@ func Uses(lib *Library) ([]check.Use, []check.Issue) {
 type usage struct {
 	format, facts, actions map[string]bool
 	issues                 []check.Issue
+	// room is how many more items the facts and the actions may list, and over says that one did not fit.
+	room int
+	over bool
 }
 
 func (u *usage) report(id, field, message string) {
@@ -64,9 +71,8 @@ func (u *usage) report(id, field, message string) {
 	}
 }
 
-// add adds what one check uses.
-func (u *usage) add(c *Check) {
-	c.formatUses(u.format)
+// reads adds the facts that one check reads.
+func (u *usage) reads(c *Check) {
 	names := make([]string, 0, len(c.facts)+len(c.explained))
 	for _, fact := range c.facts {
 		names = append(names, fact.Name)
@@ -74,13 +80,17 @@ func (u *usage) add(c *Check) {
 	names = append(names, c.explained...)
 	slices.Sort(names)
 	for _, name := range slices.Compact(names) {
-		u.item(u.facts, c.data.ID, "uses.facts", "fact:"+name)
+		u.item(u.facts, c.label, "uses.facts", "fact:"+name)
 	}
+}
+
+// calls adds the actions that the fixes of one check call.
+func (u *usage) calls(c *Check) {
 	for i := range c.data.Fixes {
 		fix := &c.data.Fixes[i]
-		u.action(c.data.ID, fix.Action)
+		u.action(c.label, fix.Action)
 		if fix.Rollback != nil {
-			u.action(c.data.ID, fix.Rollback.Action)
+			u.action(c.label, fix.Rollback.Action)
 		}
 	}
 }
@@ -103,7 +113,14 @@ func (u *usage) item(items map[string]bool, id, field, key string) {
 		u.report(id, field, "a name that the check reads or calls cannot be listed in the uses of a plugin")
 		return
 	}
-	items[key] = true
+	switch {
+	case items[key]:
+	case u.room <= 0:
+		u.over = true
+	default:
+		items[key] = true
+		u.room--
+	}
 }
 
 // formatUses adds the items of the pack format that the check uses.
