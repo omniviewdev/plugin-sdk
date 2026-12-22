@@ -1,0 +1,316 @@
+// Code of internal/visualsgolden in the plugin SDK. It runs as a test of the host's package derived.
+package derived
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+type visualsGoldenCase struct {
+	Name    string `json:"name"`
+	Context string `json:"context"`
+	Rule    string `json:"rule"`
+	Message string `json:"message,omitempty"`
+	ID      string `json:"id,omitempty"`
+	Decoded string `json:"decoded,omitempty"`
+}
+
+func TestWriteVisualsGolden(t *testing.T) {
+	var out bytes.Buffer
+	encoder := json.NewEncoder(&out)
+	encoder.SetEscapeHTML(false)
+	for _, c := range visualsCorpus() {
+		context := ruleContext{user: c.Context == "user", assets: nil}
+		if c.Context == "pack" {
+			context.assets = map[string]Mode{"logo": ModeImage}
+		}
+		decoded, err := decodeRule(json.RawMessage(c.Rule))
+		c.ID = decoded.ID
+		if err == nil {
+			err = validateRule(&decoded, context)
+		}
+		if err != nil {
+			c.Message = err.Error()
+		} else {
+			data, marshalErr := json.Marshal(decoded)
+			if marshalErr != nil {
+				t.Fatal(marshalErr)
+			}
+			c.Decoded = string(data)
+		}
+		if err := encoder.Encode(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(os.Getenv("VISUALS_GOLDEN"), out.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func visualsCorpus() []visualsGoldenCase {
+	q := strconv.Quote
+	join := func(n int, item string) string { return strings.TrimSuffix(strings.Repeat(item+",", n), ",") }
+	list := func(n int, item string) string { return "[" + join(n, item) + "]" }
+	type kv = map[string]string
+	// rule builds a rule from a valid base; a member set to "" is left out.
+	rule := func(id string, over kv) string {
+		members := kv{"id": q(id), "target": `{"provider":"fixture","type":"pods"}`, "style": `{"tone":"red"}`}
+		for k, v := range over {
+			members[k] = v
+		}
+		var out []string
+		for _, k := range []string{"id", "label", "enabled", "target", "when", "part", "style", "propagate", "order", "script"} {
+			if v := members[k]; v != "" {
+				out = append(out, q(k)+":"+v)
+			}
+		}
+		return "{" + strings.Join(out, ",") + "}"
+	}
+	cond := func(c string) kv { return kv{"when": "[" + c + "]"} }
+	style := func(s string) kv { return kv{"style": s} }
+	target := func(s string) kv { return kv{"target": s} }
+	const present = `{"field":"name","op":"present"}`
+	in := func(values string) string { return `{"field":"name","op":"in","values":` + values + `}` }
+	eq := func(value string) string { return `{"field":"name","op":"eq","value":` + value + `}` }
+
+	var cases []visualsGoldenCase
+	both := func(name, id string, over kv) {
+		cases = append(cases,
+			visualsGoldenCase{Name: name, Context: "user", Rule: rule("user/"+id, over)},
+			visualsGoldenCase{Name: name, Context: "pack", Rule: rule(id, over)})
+	}
+	one := func(context, name, raw string) {
+		cases = append(cases, visualsGoldenCase{Name: name, Context: context, Rule: raw})
+	}
+
+	// Decoding.
+	one("user", "empty value", "")
+	one("user", "invalid json", "{")
+	one("user", "trailing value", rule("user/a", nil)+" {}")
+	one("user", "trailing garbage", rule("user/a", nil)+" x")
+	one("user", "a list", "[1]")
+	one("user", "a string", `"x"`)
+	one("user", "null", "null")
+	for _, raw := range []string{"][", "]", "}", "}{", "]]][[[", "[]]", "{}}", `"]["`} {
+		one("user", "brackets "+raw, raw)
+	}
+	one("user", "closers before a long list", "]]]]"+list(100, "1"))
+	one("user", "a long list after the rule", rule("user/a", nil)+"]["+list(100, "1"))
+	one("user", "unknown field", rule("user/a", kv{"script": `"x"`}))
+	one("user", "unknown target field", rule("user/a", target(`{"provider":"fixture","type":"pods","extra":1}`)))
+	one("user", "unknown selector field", rule("user/a", cond(`{"field":"name","op":"present","regex":"x"}`)))
+	one("user", "unknown style field", rule("user/a", style(`{"tone":"red","color":"x"}`)))
+	one("user", "id is a number", `{"id":1,"target":{"provider":"fixture","type":"pods"},"style":{"tone":"red"}}`)
+	one("user", "order is a string", rule("user/a", kv{"order": `"1"`}))
+	one("user", "order is a fraction", rule("user/a", kv{"order": "1.5"}))
+	one("user", "order overflows", rule("user/a", kv{"order": "1e30"}))
+	one("user", "when is an object", rule("user/a", kv{"when": "{}"}))
+	one("user", "a condition is a string", rule("user/a", cond(`"x"`)))
+	one("user", "target is a string", rule("user/a", target(`"x"`)))
+	one("user", "enabled is a string", rule("user/a", kv{"enabled": `"true"`}))
+	one("user", "field is a list", rule("user/a", cond(`{"field":[1],"op":"present"}`)))
+	one("user", "value is null", rule("user/a", cond(eq("null"))))
+	one("user", "value is a list", rule("user/a", cond(eq("[1]"))))
+	one("user", "value is an object", rule("user/a", cond(eq("{}"))))
+	one("user", "values holds null", rule("user/a", cond(in("[null]"))))
+	one("user", "values is a string", rule("user/a", cond(in(`"x"`))))
+	one("user", "value overflows", rule("user/a", cond(eq("1e999"))))
+
+	// Ids, label and order.
+	one("user", "id without user", rule("pack/a", nil))
+	one("user", "id is only user", rule("user/", nil))
+	one("user", "id with a space", rule("user/a b", nil))
+	one("user", "id of 128 bytes", rule("user/"+strings.Repeat("a", 123), nil))
+	one("user", "id of 129 bytes", rule("user/"+strings.Repeat("a", 124), nil))
+	one("user", "id with every character", rule("user/Az0._:/-", nil))
+	one("pack", "pack id empty", rule("", nil))
+	one("pack", "pack id with a space", rule("a b", nil))
+	one("pack", "pack id of 128 bytes", rule(strings.Repeat("a", 128), nil))
+	one("pack", "pack id of 129 bytes", rule(strings.Repeat("a", 129), nil))
+	both("label of 128 runes", "a", kv{"label": q(strings.Repeat("é", 128))})
+	both("label of 129 runes", "a", kv{"label": q(strings.Repeat("é", 129))})
+	both("label with a control", "a", kv{"label": `"a\u0007b"`})
+	both("order at the limit", "a", kv{"order": "9007199254740991"})
+	both("order above the limit", "a", kv{"order": "9007199254740992"})
+	both("order below the limit", "a", kv{"order": "-9007199254740992"})
+	both("disabled rule", "a", kv{"enabled": "false"})
+
+	// Targets.
+	for _, c := range []struct{ name, target string }{
+		{"no target form", `{}`},
+		{"two target forms", `{"provider":"fixture","type":"pods","folder":{"plugin":"k"}}`},
+		{"connection and folder", `{"connection":{"plugin":"k"},"folder":{"plugin":"k"}}`},
+		{"connection", `{"connection":{"plugin":"a.B_c-1"}}`},
+		{"connection without plugin", `{"connection":{}}`},
+		{"connection bad plugin", `{"connection":{"plugin":"a b"}}`},
+		{"connection long plugin", `{"connection":{"plugin":` + q(strings.Repeat("a", 129)) + `}}`},
+		{"folder", `{"folder":{"plugin":"k"}}`},
+		{"folder bad plugin", `{"folder":{"plugin":"a/b"}}`},
+		{"no provider", `{"type":"pods"}`},
+		{"long provider", `{"provider":` + q(strings.Repeat("a", 129)) + `,"type":"pods"}`},
+		{"provider with a control", `{"provider":"a\u0001","type":"pods"}`},
+		{"no type", `{"provider":"fixture"}`},
+		{"any type", `{"provider":"fixture","type":"*"}`},
+		{"prefix type", `{"provider":"fixture","type":"apps/*"}`},
+		{"bare glob prefix", `{"provider":"fixture","type":"/*"}`},
+		{"glob in the middle", `{"provider":"fixture","type":"a*/pods"}`},
+		{"two globs", `{"provider":"fixture","type":"a*/*"}`},
+		{"trailing star", `{"provider":"fixture","type":"pods*"}`},
+		{"type of 256 bytes", `{"provider":"fixture","type":` + q(strings.Repeat("a", 256)) + `}`},
+		{"type of 257 bytes", `{"provider":"fixture","type":` + q(strings.Repeat("a", 257)) + `}`},
+		{"type with a control", `{"provider":"fixture","type":"a\n"}`},
+	} {
+		both(c.name, "a", target(c.target))
+	}
+
+	// Conditions.
+	both("eight conditions", "a", kv{"when": list(8, present)})
+	both("nine conditions", "a", kv{"when": list(9, present)})
+	both("forty conditions", "a", kv{"when": list(40, present)})
+	both("two hundred conditions", "a", kv{"when": list(200, eq(`"x"`))})
+	one("user", "nine conditions and a bad id", rule("bad id", kv{"when": list(9, present)}))
+	one("user", "forty conditions and a bad label", rule("user/a", kv{"when": list(40, present), "label": `"a\u0007"`}))
+	for _, c := range []struct{ name, condition string }{
+		{"no field", `{"op":"present"}`},
+		{"field with a space", `{"field":"a b","op":"present"}`},
+		{"field starting with a digit", `{"field":"1a","op":"present"}`},
+		{"field of 64 bytes", `{"field":` + q(strings.Repeat("a", 64)) + `,"op":"present"}`},
+		{"field of 65 bytes", `{"field":` + q(strings.Repeat("a", 65)) + `,"op":"present"}`},
+		{"field with every character", `{"field":"Az0._-","op":"present"}`},
+		{"key of 256 bytes", `{"field":"name","key":` + q(strings.Repeat("a", 256)) + `,"op":"present"}`},
+		{"key of 257 bytes", `{"field":"name","key":` + q(strings.Repeat("a", 257)) + `,"op":"present"}`},
+		{"key with a control", `{"field":"name","key":"a\t","op":"present"}`},
+		{"no operation", `{"field":"name"}`},
+		{"unknown operation", `{"field":"name","op":"matches"}`},
+		{"present with a value", `{"field":"name","op":"present","value":"x"}`},
+		{"present with values", `{"field":"name","op":"present","values":["x"]}`},
+		{"present with empty values", `{"field":"name","op":"present","values":[]}`},
+		{"present with a hundred values", `{"field":"name","op":"present","values":` + list(100, "1") + `}`},
+		{"eq without a value", `{"field":"name","op":"eq"}`},
+		{"eq with values", `{"field":"name","op":"eq","value":"x","values":["x"]}`},
+		{"eq with a hundred values", `{"field":"name","op":"eq","value":"x","values":` + list(100, "1") + `}`},
+		{"eq string", eq(`"x"`)},
+		{"eq number", eq("3.5")},
+		{"eq negative zero", eq("-0")},
+		{"eq bool", eq("true")},
+		{"eq value of 256 bytes", eq(q(strings.Repeat("a", 256)))},
+		{"eq value of 257 bytes", eq(q(strings.Repeat("a", 257)))},
+		{"in with a value", `{"field":"name","op":"in","value":"x"}`},
+		{"in without values", `{"field":"name","op":"in"}`},
+		{"in with no values", in("[]")},
+		{"in with 32 values", in(list(32, "1"))},
+		{"in with 33 values", in(list(33, "1"))},
+		{"in with a hundred values", in(list(100, "1"))},
+		{"in with a hundred mixed values", in("[1," + join(100, `"a"`) + "]")},
+		{"in with mixed values", in(`[1,"a"]`)},
+		{"in with a long value", in(`[` + q(strings.Repeat("a", 257)) + `]`)},
+		{"in with bools", in(`[true,false]`)},
+	} {
+		both(c.name, "a", cond(c.condition))
+	}
+	both("second condition fails", "a", cond(present+`,{"field":"","op":"present"}`))
+
+	// A later member of the same name replaces a list, but every entry of the list it replaces is still decoded.
+	both("repeated when keeps the last", "a", kv{"when": list(50, present) + `,"when":[]`})
+	replaced := func(name, when string) { both("replaced: "+name, "a", kv{"when": when + `,"when":[]`}) }
+	for _, at := range []int{32, 33, 70} {
+		before := "[" + join(at, present) + ","
+		n := " at " + strconv.Itoa(at)
+		replaced("a string"+n, before+`"x"]`)
+		replaced("a wrong field type"+n, before+`{"field":1}]`)
+		replaced("an unknown field"+n, before+`{"regex":"x"}]`)
+		replaced("a bad value"+n, before+eq("null")+`]`)
+		replaced("a value that overflows"+n, before+eq("1e999")+`]`)
+		replaced("values that are a string"+n, before+in(`"x"`)+`]`)
+		replaced("nothing wrong"+n, before+present+`]`)
+	}
+	replaced("a null condition", "["+join(40, present)+",null]")
+	for _, c := range []struct{ name, last string }{
+		{"a list", `[1]`}, {"an object", `{}`}, {"a null", `null`}, {"a number", `1`},
+	} {
+		values := "[" + join(40, "1") + "," + c.last + "]"
+		both("replaced values: "+c.name, "a", cond(`{"field":"name","op":"in","values":`+values+`,"values":[1]}`))
+		both("replaced values past the list: "+c.name, "a", cond(join(40, present)+","+in(values)))
+		replaced("values of a condition: "+c.name, "["+join(40, present)+",{\"values\":"+values+"}]")
+	}
+	both("long values replaced", "a", cond(`{"field":"name","op":"in","values":`+list(100, "1")+`,"values":[2]}`))
+	both("a condition merged into a long list", "a",
+		kv{"when": list(40, in("[1]")) + `,"when":[{"op":"present"}]`})
+	both("a condition merged into a replaced list", "a",
+		kv{"when": list(40, in("[1]")) + `,"when":[],"when":[{"op":"eq","value":1}]`})
+	one("user", "a long list under another case",
+		rule("user/a", kv{"when": "[" + join(40, present) + `,"x"],"WHEN":[]`}))
+	one("user", "a long list under an escaped name",
+		`{"id":"user/a","wh\u0065n":[`+join(40, present)+`,"x"],"when":[],"target":{"provider":"fixture","type":"pods"},"style":{"tone":"red"}}`)
+	one("user", "a long unknown list", rule("user/a", kv{"script": list(100, `{}`)}))
+	one("user", "a long list where an object goes", rule("user/a", target(list(100, "1"))))
+	one("user", "long when inside an object", rule("user/a", kv{"when": `{"values":` + list(100, "{}") + `}`}))
+
+	// Strings far over every bound.
+	long := func(unit string) string { return `"` + strings.Repeat(unit, 520) + `"` }
+	s := long("a")
+	both("long id", "a", kv{"id": s})
+	both("long part", "a", kv{"part": s})
+	both("long field", "a", cond(`{"field":`+s+`,"op":"present"}`))
+	both("long key", "a", cond(`{"field":"name","key":`+s+`,"op":"present"}`))
+	both("long op", "a", cond(`{"field":"name","op":`+s+`}`))
+	both("long values", "a", cond(in("["+s+"]")))
+	both("long provider", "a", target(`{"provider":`+s+`,"type":"pods"}`))
+	both("long type", "a", target(`{"provider":"fixture","type":`+s+`}`))
+	both("long plugin", "a", target(`{"folder":{"plugin":`+s+`}}`))
+	both("long icon", "a", style(`{"icon":`+s+`}`))
+	both("long tone", "a", style(`{"tone":`+s+`}`))
+	both("long identity", "a", style(`{"identity":`+s+`}`))
+	// How a string is written changes how much of it is read.
+	for _, unit := range []struct{ name, text string }{
+		{"letters", "a"}, {"two-byte runes", "é"}, {"escapes", `\u0061`}, {"surrogate pairs", `\ud83d\ude00`},
+		{"escaped quotes", `\"`}, {"slashes", `\\`},
+	} {
+		n := " of " + unit.name
+		s := long(unit.text)
+		both("long label"+n, "a", kv{"label": s})
+		both("long value"+n, "a", cond(eq(s)))
+		both("long label replaced"+n, "a", kv{"label": s + `,"label":"ok"`})
+		both("long value replaced"+n, "a", cond(eq(s+`,"value":"ok"`)))
+	}
+	one("user", "long uploaded image id", rule("user/a", style(`{"asset":`+long("a")+`}`)))
+	one("user", "long order", rule("user/a", kv{"order": long("1")}))
+
+	// Part and propagate.
+	both("part", "a", kv{"part": `"container"`})
+	both("bad part", "a", kv{"part": `"Container"`})
+	both("part on a connection", "a", kv{"part": `"container"`, "target": `{"connection":{"plugin":"k"}}`})
+	both("propagate", "a", kv{"propagate": "true"})
+	both("propagate with a part", "a", kv{"propagate": "false", "part": `"container"`})
+	both("propagate on a folder", "a", kv{"propagate": "true", "target": `{"folder":{"plugin":"k"}}`})
+
+	// Styles.
+	digest := strings.Repeat("0123456789abcdef", 4)
+	for _, c := range []struct{ name, style string }{
+		{"empty style", `{}`},
+		{"icon", `{"icon":"box-2"}`},
+		{"icon in capitals", `{"icon":"Box"}`},
+		{"icon of 64 bytes", `{"icon":` + q(strings.Repeat("a", 64)) + `}`},
+		{"icon of 65 bytes", `{"icon":` + q(strings.Repeat("a", 65)) + `}`},
+		{"declared asset", `{"asset":"logo"}`},
+		{"uploaded image id", `{"asset":` + q(digest) + `}`},
+		{"uploaded image id in capitals", `{"asset":` + q(strings.ToUpper(digest)) + `}`},
+		{"short image id", `{"asset":` + q(digest[1:]) + `}`},
+		{"path as asset", `{"asset":"../../etc/passwd"}`},
+		{"asset with a quote", `{"asset":"a\"b\u0007"}`},
+		{"asset of 200 bytes", `{"asset":` + q(strings.Repeat("a", 200)) + `}`},
+		{"unknown tone", `{"tone":"gold"}`},
+		{"every tone orange", `{"tone":"orange"}`},
+		{"identity of 256 bytes", `{"identity":` + q(strings.Repeat("a", 256)) + `}`},
+		{"identity of 257 bytes", `{"identity":` + q(strings.Repeat("a", 257)) + `}`},
+		{"identity with a control", `{"identity":"a\u0000"}`},
+	} {
+		both(c.name, "a", style(c.style))
+	}
+	one("user", "unknown field of 100 bytes", rule("user/a", nil)[:1]+q(strings.Repeat("u", 100))+":1,"+rule("user/a", nil)[1:])
+	return cases
+}

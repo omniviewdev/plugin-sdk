@@ -66,7 +66,9 @@ func (s Scalar) MarshalJSON() ([]byte, error) {
 	return nil, errors.New("unset selector value")
 }
 
-// UnmarshalJSON decodes a plain JSON string, number or boolean.
+// UnmarshalJSON decodes a plain JSON string, number or boolean. Of a string
+// longer than any a rule admits it keeps only the start, past 512 bytes, which
+// [ValidateRule] still refuses.
 func (s *Scalar) UnmarshalJSON(data []byte) error {
 	data = bytes.TrimSpace(data)
 	if len(data) == 0 {
@@ -74,6 +76,9 @@ func (s *Scalar) UnmarshalJSON(data []byte) error {
 	}
 	switch data[0] {
 	case '"':
+		if len(data) > maxDecodedString && json.Valid(data) {
+			data = shortenStrings(data)
+		}
 		var text string
 		if err := json.Unmarshal(data, &text); err != nil {
 			return err

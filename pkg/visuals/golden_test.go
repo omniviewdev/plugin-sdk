@@ -43,7 +43,12 @@ func TestRulesAreAcceptedAndRefusedAsTheHostDid(t *testing.T) {
 				context.Assets = map[string]visuals.Mode{"logo": visuals.ModeImage}
 			}
 			rule, got := visuals.DecodeRule(json.RawMessage(c.Rule))
-			require.Equal(t, c.ID, rule.ID)
+			// An id too long to name a rule by is not kept whole.
+			if len(c.ID) > visuals.MaxRuleIDBytes {
+				require.Greater(t, len(rule.ID), visuals.MaxRuleIDBytes)
+			} else {
+				require.Equal(t, c.ID, rule.ID)
+			}
 			if got == nil {
 				got = visuals.ValidateRule(rule, context)
 			}

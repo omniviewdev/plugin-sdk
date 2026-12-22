@@ -77,6 +77,24 @@ func TestARuleLargerThanAPackIsNotDecoded(t *testing.T) {
 	require.NoError(t, err)
 }
 
+// A string longer than every bound of the language is kept only far enough to stay over its bound.
+func TestAnOverLongStringIsNotDecodedWhole(t *testing.T) {
+	long := `"` + strings.Repeat("a", 100_000) + `"`
+	rule, err := visuals.DecodeRule(rawRule(`[{"field":` + long + `,"key":` + long + `,"op":"eq","value":` + long + `}]`))
+	require.NoError(t, err)
+	require.LessOrEqual(t, len(rule.When[0].Field), 520)
+	require.LessOrEqual(t, len(rule.When[0].Key), 520)
+	require.LessOrEqual(t, len(rule.When[0].Value.Text()), 520)
+	require.EqualError(t, visuals.ValidateRule(rule, visuals.RuleContext{}), "condition 1: the field is not a fact name")
+
+	var value visuals.Scalar
+	require.NoError(t, json.Unmarshal([]byte(long), &value))
+	require.LessOrEqual(t, len(value.Text()), 520)
+	selector := visuals.Selector{Field: "name", Op: visuals.OpEq, Value: &value}
+	require.EqualError(t, visuals.ValidateRule(podRule("a", selector), visuals.RuleContext{}),
+		"condition 1: a text value is longer than 256 bytes or is not UTF-8")
+}
+
 func TestAMessageCutsTheTextItRepeats(t *testing.T) {
 	name := strings.Repeat("u", 100_000)
 	_, err := visuals.DecodeRule(json.RawMessage(`{"` + name + `":1}`))
