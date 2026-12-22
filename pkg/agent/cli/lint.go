@@ -66,11 +66,16 @@ func lintDir(dir string) ([]agent.Finding, error) {
 		return nil, err
 	}
 	if meta.Agent == nil {
-		return nil, cliexit.Fail(cliexit.StatusInvalid, "no_agent",
-			"plugin.yaml declares no agent pack; run ov agent new --dir to add one")
+		return nil, errNoAgent()
 	}
 	_, findings := agent.LoadDir(dir, *meta.Agent, meta.ID)
 	return findings, nil
+}
+
+// errNoAgent is the error of a plugin.yaml that declares no agent pack.
+func errNoAgent() error {
+	return cliexit.Fail(cliexit.StatusInvalid, "no_agent",
+		"plugin.yaml declares no agent pack; run ov agent new --dir to add one")
 }
 
 // writeLint prints the findings. A file name in a finding is already escaped by the loader, and a message is a
@@ -83,6 +88,18 @@ func writeLint(out io.Writer, findings []agent.Finding, jsonOutput bool) error {
 		}
 		return json.NewEncoder(out).Encode(report)
 	}
+	if err := writeFindings(out, findings); err != nil {
+		return err
+	}
+	if !agent.HasErrors(findings) {
+		_, err := fmt.Fprintln(out, "Agent lint passed.")
+		return err
+	}
+	return nil
+}
+
+// writeFindings prints one line for each finding: file:line: rule: message.
+func writeFindings(out io.Writer, findings []agent.Finding) error {
 	for _, f := range findings {
 		warning := ""
 		if f.Severity == agent.SeverityWarning {
@@ -91,10 +108,6 @@ func writeLint(out io.Writer, findings []agent.Finding, jsonOutput bool) error {
 		if _, err := fmt.Fprintf(out, "%s:%d: %s: %s%s\n", f.File, f.Line, f.Rule, warning, f.Message); err != nil {
 			return err
 		}
-	}
-	if !agent.HasErrors(findings) {
-		_, err := fmt.Fprintln(out, "Agent lint passed.")
-		return err
 	}
 	return nil
 }

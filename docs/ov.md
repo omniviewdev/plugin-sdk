@@ -10,7 +10,7 @@ ov --version
 | Group | What it does | Guide |
 | --- | --- | --- |
 | `theme` | Create, lint, report on, preview, pack, import and export theme plugins. | [Author an Omniview theme plugin](themes.md), [theme import and export](theme-interchange.md) |
-| `agent` | Create an agent pack (instructions, prompts and skills) and check it with the loader's rules. | [Agent packs](agent-packs.md) |
+| `agent` | Create an agent pack (instructions, prompts and skills), check it with the loader's rules, and run its evals with a command you name. | [Agent packs](agent-packs.md) |
 
 More groups are added to this table as they ship.
 

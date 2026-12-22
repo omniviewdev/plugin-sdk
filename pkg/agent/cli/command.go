@@ -21,6 +21,6 @@ func NewCommand() *cobra.Command {
 		RunE:          func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
 	root.SetFlagErrorFunc(cliexit.FlagError)
-	root.AddCommand(newCommand(hooks{}), lintCommand())
+	root.AddCommand(newCommand(hooks{}), lintCommand(), evalCommand(hooks{}))
 	return root
 }

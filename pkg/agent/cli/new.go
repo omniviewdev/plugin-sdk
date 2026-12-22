@@ -11,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
@@ -52,6 +53,8 @@ type hooks struct {
 	beforeCreate func(root *os.Root, name string)
 	// afterOpenFolder is called once the plugin folder of --dir is open and before ov looks at what it opened.
 	afterOpenFolder func()
+	// now is the clock that names a run of ov agent eval. It is time.Now when nil.
+	now func() time.Time
 }
 
 func (h hooks) before(root *os.Root, name string) {
@@ -338,6 +341,28 @@ func (c *creator) mkdir(name string) error {
 		return err
 	}
 	c.created = append(c.created, createdEntry{name: name, info: info})
+	return nil
+}
+
+// ensureDir makes sure that the folder name, a slash path, exists, making each folder of it that does not. A name
+// that exists and is not a folder, a link included, is an error. The folders it makes are recorded.
+func (c *creator) ensureDir(name string) error {
+	parts := strings.Split(name, "/")
+	for i := range parts {
+		prefix := strings.Join(parts[:i+1], "/")
+		info, err := c.root.Lstat(filepath.FromSlash(prefix))
+		switch {
+		case err == nil && info.IsDir():
+		case err == nil:
+			return fmt.Errorf("%s is not a folder", prefix)
+		case errors.Is(err, fs.ErrNotExist):
+			if mkdirErr := c.mkdir(prefix); mkdirErr != nil {
+				return mkdirErr
+			}
+		default:
+			return err
+		}
+	}
 	return nil
 }
 
