@@ -2,6 +2,7 @@ package signalstest
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"slices"
 	"time"
@@ -55,6 +56,7 @@ func (q *queries) run(ctx context.Context) {
 	if !q.describe(ctx) {
 		return
 	}
+	q.fixturesDescribed()
 	for _, at := range []int64{q.fx.At, q.fx.At + later} { // two instants: a time that is the call's would differ
 		q.current(ctx, at)
 	}
@@ -112,12 +114,79 @@ func (f *Fixtures) request(ids []string, window signals.ReadWindow) signals.Quer
 
 // ask makes a read, and returns the response when it is one that the SDK accepts.
 func (q *queries) ask(ctx context.Context, request signals.QueryRequest) (signals.QueryResponse, bool) {
-	response, err := q.p.Query(ctx, request)
-	if err != nil {
-		q.add(RuleAnswer, "Query failed, and the host would read it as %s", kindOf(err))
-		return response, false
+	r, returned := q.guarded(ctx, request)
+	if !returned {
+		return r.response, false
 	}
-	return response, q.valid(response)
+	if r.err != nil {
+		q.add(RuleAnswer, "Query failed, and the host would read it as %s", kindOf(r.err))
+		return r.response, false
+	}
+	return r.response, q.valid(r.response)
+}
+
+type reply struct {
+	response signals.QueryResponse
+	err      error
+}
+
+// guarded makes a read in a goroutine, and waits for it to return. Past patience it cancels the context of the read and
+// waits again: a read that returns then did not stop by itself, and one that never returns ignores its context. Either
+// is the rule shape, for the shape of the read. It reports whether the read returned in time.
+func (q *queries) guarded(ctx context.Context, request signals.QueryRequest) (reply, bool) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan reply, 1)
+	go func() {
+		response, err := q.p.Query(ctx, request)
+		done <- reply{response, err}
+	}()
+	timer := time.NewTimer(patience)
+	defer timer.Stop()
+	select {
+	case r := <-done:
+		return r, true
+	case <-timer.C:
+	}
+	cancel()
+	timer.Reset(patience)
+	select {
+	case <-done:
+		q.add(RuleShape, "%s did not return until its context was cancelled", shapeOf(request))
+	case <-timer.C:
+		q.add(RuleShape, "%s did not return, and did not stop when its context was cancelled", shapeOf(request))
+	}
+	return reply{}, false
+}
+
+// shapeOf says what shape of read a request is.
+func shapeOf(r signals.QueryRequest) string {
+	switch w := r.Window; {
+	case w.Current != nil:
+		return "a read of current values"
+	case w.Range != nil && w.Range.Step > 0:
+		return "a read of a series on a grid"
+	case w.Range != nil:
+		return "a read of the raw samples of a series"
+	}
+	return "a read of rows"
+}
+
+// name says which signal an id is, by its place in the catalog: the id is the provider's own text, and a failure holds
+// none of it.
+func (q *queries) name(id string) string {
+	if i := slices.IndexFunc(q.catalog.Descriptors, func(d signals.Descriptor) bool { return d.ID == id }); i >= 0 {
+		return fmt.Sprintf("signal %d of the catalog", i)
+	}
+	return "a signal that the catalog does not describe"
+}
+
+// kindWord says a kind that a frame has, which Validate has held to the kinds there are.
+func kindWord(k signals.Kind) string {
+	if k.Code() == 0 {
+		return "no kind"
+	}
+	return string(k)
 }
 
 // valid checks the response frame by frame, and then as a whole, which holds its bytes to the budget of a response.
@@ -178,7 +247,7 @@ func (q *queries) read(response signals.QueryResponse, asked []string, kind sign
 	for i := range response.Frames {
 		f := &response.Frames[i]
 		if f.Meta.Kind != kind {
-			q.add(RuleFrame, "a frame of kind %s answers a read of kind %s", quote(string(f.Meta.Kind)), kind)
+			q.add(RuleFrame, "a frame of kind %s answers a read of kind %s", kindWord(f.Meta.Kind), kind)
 			continue
 		}
 		if f.Meta.Status != signals.StatusOK {
@@ -201,7 +270,7 @@ func (q *queries) signalOf(name string, asked []string) bool {
 		return true // checked by the caller: a value for it is the violation
 	}
 	if !slices.Contains(asked, name) {
-		q.add(RuleFrame, "a frame answers the signal %s, which was not asked for", quote(name))
+		q.add(RuleFrame, "a frame answers a signal that was not asked for")
 		return false
 	}
 	return true
@@ -246,38 +315,46 @@ func (q *queries) seriesFrame(f *signals.Frame, asked []string, out *answers) {
 	out.pairs[pair{name, i}] = append(out.pairs[pair{name, i}], answer{status: signals.StatusOK, frame: f})
 }
 
-// numberFor returns the fixture that says what the source holds for a pair.
-func (q *queries) numberFor(p pair) (Number, bool) {
+// fixturesDescribed reports a signal of the fixtures that the catalog does not describe: the source holds a value of a
+// signal that the provider does not say it serves.
+func (q *queries) fixturesDescribed() {
 	for _, n := range q.fx.Numbers {
-		if n.Signal == p.signal && n.Subject == p.subject {
-			return n, true
+		if !q.described(n.Signal) {
+			q.add(RuleCatalog, "the catalog does not describe a signal that the fixtures say the source holds")
 		}
 	}
-	return Number{}, false
+	for _, s := range q.fx.Series {
+		if !q.described(s.Signal) {
+			q.add(RuleCatalog, "the catalog does not describe a series that the fixtures say the source holds")
+		}
+	}
 }
 
-// current reads the current value of every described numeric signal for every subject that it applies to, and asks for
-// a signal that the catalog does not describe as well.
+// current reads the current value of every described numeric signal for every subject that it applies to, in requests
+// that hold as many signals as a request may, and then asks for a signal that the catalog does not describe, in a
+// request of its own: a status for it must not stand for the answer to another signal.
 func (q *queries) current(ctx context.Context, at int64) {
-	numeric := q.covered(signals.KindNumeric)
-	if len(numeric) == 0 {
-		return
-	}
-	asked := append(ids(numeric), notDescribed)
-	response, ok := q.ask(ctx, q.fx.request(asked, signals.ReadWindow{Current: &signals.CurrentRead{At: at}}))
-	if !ok {
-		return
-	}
-	got := q.read(response, asked, signals.KindNumeric)
-	q.undescribed(got)
-	q.pairsAnswered(numeric, got, signals.KindNumeric)
-	for p, as := range got.pairs {
-		if len(as) != 1 {
+	read := signals.ReadWindow{Current: &signals.CurrentRead{At: at}}
+	for batch := range slices.Chunk(q.covered(signals.KindNumeric), signals.MaxSignals) {
+		asked := ids(batch)
+		response, ok := q.ask(ctx, q.fx.request(asked, read))
+		if !ok {
 			continue
 		}
-		if n, held := q.numberFor(p); held {
-			q.number(p, n, as[0])
+		got := q.read(response, asked, signals.KindNumeric)
+		q.pairsAnswered(batch, got, signals.KindNumeric)
+		for _, n := range q.fx.Numbers {
+			if slices.Contains(asked, n.Signal) {
+				q.number(pair{n.Signal, n.Subject}, n, got.pairs[pair{n.Signal, n.Subject}])
+			}
 		}
+	}
+	if len(q.covered(signals.KindNumeric)) == 0 {
+		return
+	}
+	asked := []string{notDescribed}
+	if response, ok := q.ask(ctx, q.fx.request(asked, read)); ok {
+		q.undescribed(q.read(response, asked, signals.KindNumeric))
 	}
 }
 
@@ -286,7 +363,7 @@ func (q *queries) undescribed(got answers) {
 	for p, as := range got.pairs {
 		for _, a := range as {
 			if !q.described(p.signal) && a.status == signals.StatusOK {
-				q.add(RuleUndescribed, "a value for the signal %s, which the catalog does not describe", quote(p.signal))
+				q.add(RuleUndescribed, "a value is given for a signal that the catalog does not describe")
 			}
 		}
 	}
@@ -302,52 +379,69 @@ func (q *queries) pairsAnswered(ds []signals.Descriptor, got answers, kind signa
 			}
 			switch n := len(got.pairs[pair{d.ID, i}]); {
 			case n == 0 && len(got.statuses) == 0:
-				q.add(RulePair, "the signal %s is not answered for subject %d, by a value or by a status", quote(d.ID), i)
+				q.add(RulePair, "%s is not answered for subject %d, by a value or by a status", q.name(d.ID), i)
 			case n > 1 && kind == signals.KindNumeric:
-				q.add(RulePair, "the signal %s is answered %d times for subject %d", quote(d.ID), n, i)
+				q.add(RulePair, "%s is answered %d times for subject %d", q.name(d.ID), n, i)
 			case n > signals.MaxSeriesPerSubject:
-				q.add(RuleBudget, "the signal %s has more series for subject %d than a subject may have", quote(d.ID), i)
+				q.add(RuleBudget, "%s has more series for subject %d than a subject may have", q.name(d.ID), i)
 			}
 		}
 	}
 }
 
-// number compares the answer for a pair with what the source holds.
-func (q *queries) number(p pair, want Number, a answer) {
+// number compares the answers for a pair with what the source holds: a value that the source holds is answered, with
+// the value and the time that it has, and a gap is a status, never a value.
+func (q *queries) number(p pair, want Number, answers []answer) {
+	if len(answers) != 1 { // more than one is the rule pair, which pairsAnswered reports
+		if len(answers) == 0 && !want.Gap {
+			q.add(RuleValue, "%s has no answer for subject %d, where the source holds a value", q.name(p.signal), p.subject)
+		}
+		return
+	}
+	a := answers[0]
 	switch {
 	case want.Gap && a.status == signals.StatusOK && a.value == 0:
-		q.add(RuleGap, "a zero stands for the gap of signal %s at subject %d", quote(p.signal), p.subject)
+		q.add(RuleGap, "a zero stands for the gap of %s at subject %d", q.name(p.signal), p.subject)
 		return
 	case want.Gap && a.status == signals.StatusOK:
-		q.add(RuleValue, "a value is given for the gap of signal %s at subject %d", quote(p.signal), p.subject)
+		q.add(RuleValue, "a value is given for the gap of %s at subject %d", q.name(p.signal), p.subject)
 		return
 	case want.Gap:
 		return
 	case a.status != signals.StatusOK:
-		q.add(RuleValue, "signal %s at subject %d has status %s where the source holds a value",
-			quote(p.signal), p.subject, a.status)
+		q.add(RuleValue, "%s at subject %d has status %s where the source holds a value",
+			q.name(p.signal), p.subject, a.status)
 		return
 	case math.Abs(a.value-want.Value) > tolerance:
-		q.add(RuleValue, "signal %s at subject %d has not the value that the source holds", quote(p.signal), p.subject)
+		q.add(RuleValue, "%s at subject %d has not the value that the source holds", q.name(p.signal), p.subject)
 	}
 	if want.ObservedAt != 0 && (!a.hasObserved || a.observed != want.ObservedAt) {
-		q.add(RuleObservedAt, "signal %s at subject %d is not observed when its source says", quote(p.signal), p.subject)
+		q.add(RuleObservedAt, "%s at subject %d is not observed when its source says", q.name(p.signal), p.subject)
 	}
 }
 
-// series reads the range of every described series for every subject that it applies to, twice, and compares the
+// series reads the range of every described series for every subject that it applies to, in each shape that a series
+// claims: on the grid of the window, and as raw samples, a window with no step. It reads each twice, and compares the
 // points with the source's and the labels of the two reads with each other.
 func (q *queries) series(ctx context.Context) {
-	ds := q.covered(signals.KindSeries)
-	if len(ds) == 0 {
+	all := q.covered(signals.KindSeries)
+	if len(all) == 0 {
 		return
 	}
 	if q.fx.Window.Step <= 0 {
 		q.add(RuleFixtures, "the catalog describes a series, and Fixtures.Window is not set")
 		return
 	}
+	raw := signals.Window{From: q.fx.Window.From, To: q.fx.Window.To}
+	for _, window := range []signals.Window{q.fx.Window, raw} {
+		for batch := range slices.Chunk(all, signals.MaxSignals) {
+			q.seriesIn(ctx, batch, window)
+		}
+	}
+}
+
+func (q *queries) seriesIn(ctx context.Context, ds []signals.Descriptor, window signals.Window) {
 	asked := ids(ds)
-	window := q.fx.Window
 	request := q.fx.request(asked, signals.ReadWindow{Range: &window})
 	var first map[pair][][]signals.Label
 	for read := range 2 {
@@ -364,9 +458,9 @@ func (q *queries) series(ctx context.Context) {
 				points += a.frame.Rows
 				labels[p] = append(labels[p], a.frame.Fields[valueField].Labels)
 			}
-			if read == 0 {
-				q.points(p, as[0].frame)
-			}
+		}
+		if read == 0 {
+			q.fixturePoints(asked, got)
 		}
 		if points > signals.MaxPoints {
 			q.add(RuleBudget, "the series of the response hold more points than a read may")
@@ -376,6 +470,22 @@ func (q *queries) series(ctx context.Context) {
 		} else if !sameLabels(first, labels) {
 			q.add(RuleLabels, "the labels of a series are not the same in two reads of the same source")
 		}
+	}
+}
+
+// fixturePoints holds each series that the fixtures say the source holds to its points: a series that is not answered
+// is the rule value.
+func (q *queries) fixturePoints(asked []string, got answers) {
+	for _, s := range q.fx.Series {
+		if !slices.Contains(asked, s.Signal) {
+			continue
+		}
+		p := pair{s.Signal, s.Subject}
+		if len(got.pairs[p]) == 0 {
+			q.add(RuleValue, "%s has no series for subject %d, where the source holds one", q.name(s.Signal), s.Subject)
+			continue
+		}
+		q.points(p, got.pairs[p][0].frame)
 	}
 }
 
@@ -409,7 +519,7 @@ func (q *queries) points(p pair, f *signals.Frame) {
 		return
 	}
 	if want.ObservedAt != 0 && (f.Meta.ObservedAt == nil || *f.Meta.ObservedAt != want.ObservedAt) {
-		q.add(RuleObservedAt, "series %s at subject %d is not observed when its source says", quote(p.signal), p.subject)
+		q.add(RuleObservedAt, "series of %s at subject %d is not observed when its source says", q.name(p.signal), p.subject)
 	}
 	value := &f.Fields[valueField]
 	for _, point := range want.Points {
@@ -417,13 +527,14 @@ func (q *queries) points(p pair, f *signals.Frame) {
 		has := row >= 0 && !value.IsNull(row)
 		switch {
 		case point.Gap && has && value.Numbers[row] == 0:
-			q.add(RuleGap, "a zero stands for a gap of series %s at subject %d", quote(p.signal), p.subject)
+			q.add(RuleGap, "a zero stands for a gap of the series of %s at subject %d", q.name(p.signal), p.subject)
 		case point.Gap && has:
-			q.add(RuleValue, "a value is given for a gap of series %s at subject %d", quote(p.signal), p.subject)
+			q.add(RuleValue, "a value is given for a gap of the series of %s at subject %d", q.name(p.signal), p.subject)
 		case !point.Gap && !has:
-			q.add(RuleValue, "series %s at subject %d lacks a point that the source holds", quote(p.signal), p.subject)
+			q.add(RuleValue, "the series of %s at subject %d lacks a point that the source holds", q.name(p.signal), p.subject)
 		case !point.Gap && math.Abs(value.Numbers[row]-point.Value) > tolerance:
-			q.add(RuleValue, "series %s at subject %d has not the value that the source holds", quote(p.signal), p.subject)
+			q.add(RuleValue, "the series of %s at subject %d has not the value that the source holds",
+				q.name(p.signal), p.subject)
 		}
 	}
 }
@@ -464,7 +575,7 @@ func (q *queries) checkRows(response signals.QueryResponse, kind signals.Kind, o
 	for i := range response.Frames {
 		f := &response.Frames[i]
 		if f.Meta.Kind != kind {
-			q.add(RuleFrame, "a frame of kind %s answers a read of kind %s", quote(string(f.Meta.Kind)), kind)
+			q.add(RuleFrame, "a frame of kind %s answers a read of kind %s", kindWord(f.Meta.Kind), kind)
 			continue
 		}
 		if f.Meta.Status != signals.StatusOK {

@@ -22,6 +22,9 @@
 //     reads at two instants.
 //   - sort: a series ascends in time, and rows come in the order that the read asked for, newest first and oldest
 //     first.
+//   - shape: every shape of read that a descriptor claims is made, and returns: a current value, a series on a grid and
+//     as raw samples (a window with no step), rows newest first and oldest first. A read that does not return when its
+//     context is cancelled is failed.
 //   - labels: the labels of a series are the same in two reads of the same source.
 //   - budget: an answer is within the budgets of a read: the rows that it asked for, the points and series that a read
 //     may hold, the bytes of a frame and of a response.
@@ -29,8 +32,10 @@
 //     the call returns with what it has and the status failed for the rest.
 //   - the live session, for a provider that streams: the frames are numbered 1, 2, 3 and carry each table entry once
 //     (sequence, tables); the provider sends nothing from Open that does not fit in the first credit (preOpen); a
-//     host that gives no credit gets a provider that waits and loses no line (credit); the session ends once, when
-//     its source does (end); and a session stops when the host closes it or cancels the stream (cancel).
+//     host that gives no credit gets a provider that waits, loses no line and reads no more of its source than the
+//     credit and two batches (credit); the session ends once, when its source does, and nothing is sent to it after
+//     (end); and a session stops when the host closes it or cancels the stream, and the provider's workers let go of
+//     the source (cancel). The source says what was read from it and what is open (LogSource).
 //
 // # How it runs
 //
@@ -44,8 +49,14 @@
 // provider's that never returns: it ends the bubble with a deadlock. Fixtures.Stream.Source's End, which the kit calls
 // when it has done with a session, is what lets a provider that waits on its source go on.
 //
+// One wait is of the clock outside a bubble: a read that does not return is waited for, then asked to stop by its
+// context and waited for again, before it is given up. It decides nothing for a provider that returns. A loop that
+// never looks at its context cannot be told from a slow one by anything but a wait, and it cannot be stopped; it is
+// left running.
+//
 // A failure is in the words of the kit and of the SDK. It holds no byte that the provider sent, and never the text of
-// an error that the provider returned: a provider's text may be hostile or secret, and a failure goes into a log.
+// an error that the provider returned: a provider's text may be hostile or secret, and a failure goes into a log. A
+// signal is named by its place in the catalog.
 //
 // A test that needs a bubble of its own cannot call Check inside one, because bubbles do not nest.
 package signalstest

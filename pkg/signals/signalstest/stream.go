@@ -2,6 +2,7 @@ package signalstest
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -17,6 +18,10 @@ import (
 
 // stopLimit is how long, on the clock of the bubble, the kit gives a session or a stream to stop.
 const stopLimit = 5 * time.Second
+
+// readAhead is how far, in bytes of its source, a provider may read while the host gives no credit: the credit of a
+// session, the batch that waits to be sent and the batch that is being read.
+const readAhead = signals.FlowBudgetBytes + 2*signals.MaxBatchBytes
 
 // The lines that the checks write: the lines of a session that ends, and of a session that is still live.
 const (
@@ -82,6 +87,8 @@ func (h *hostSink) snapshot() ([]signals.Frame, []signals.SessionEvent) {
 type watcher struct {
 	signals.Provider
 	r *reporter
+	// release is closed when the check is over, and lets go of a provider that the watcher held.
+	release <-chan struct{}
 }
 
 func (w *watcher) Open(ctx context.Context, request signals.OpenRequest, sink signals.Sink) (signals.Session, error) {
@@ -89,7 +96,7 @@ func (w *watcher) Open(ctx context.Context, request signals.OpenRequest, sink si
 	if !ok {
 		return nil, signals.Unsupported(nil)
 	}
-	s := &watchSink{Sink: sink, r: w.r, seq: 1}
+	s := &watchSink{Sink: sink, r: w.r, release: w.release, seq: 1}
 	session, err := streamer.Open(ctx, request, s)
 	s.returned.Store(true)
 	return session, err
@@ -98,6 +105,7 @@ func (w *watcher) Open(ctx context.Context, request signals.OpenRequest, sink si
 type watchSink struct {
 	signals.Sink
 	r        *reporter
+	release  <-chan struct{}
 	returned atomic.Bool
 	inSend   atomic.Int32
 
@@ -105,11 +113,48 @@ type watchSink struct {
 	seq     uint64
 	subject uint32
 	source  uint32
+	// over is true once the provider has reported the end of its session, or has been told that the session is over.
+	over bool
+}
+
+// afterTheEnd reports a call that the provider makes to a session that is over: a second report of the end, a frame
+// after it, or a retry of a send that said that the session had ended. It holds the call until the check is over, so
+// that a provider that retries does not spin, and says whether it did.
+func (s *watchSink) afterTheEnd() bool {
+	s.mu.Lock()
+	over := s.over
+	s.mu.Unlock()
+	if over {
+		s.r.add(RuleEnd, "the provider sent to its session after the end of the session")
+		<-s.release
+	}
+	return over
+}
+
+func (s *watchSink) end() {
+	s.mu.Lock()
+	s.over = true
+	s.mu.Unlock()
+}
+
+// Report gives the report to the transport, and notes the end of the session: the provider's own, or the transport's.
+func (s *watchSink) Report(ctx context.Context, e signals.SessionEvent) error {
+	if s.afterTheEnd() {
+		return signals.ErrSessionEnded
+	}
+	err := s.Sink.Report(ctx, e)
+	if (err == nil && e.Kind == signals.SessionEnded) || errors.Is(err, signals.ErrSessionEnded) {
+		s.end()
+	}
+	return err
 }
 
 // Send checks the numbering of the frame as the provider's own, and then gives it to the transport, whose refusal is
 // reported by the rule that it is, unless the numbering has said it already.
 func (s *watchSink) Send(ctx context.Context, f signals.Frame) error {
+	if s.afterTheEnd() {
+		return signals.ErrSessionEnded
+	}
 	if s.inSend.Add(1) > 1 {
 		s.r.add(RuleCredit, "the provider sent from more than one goroutine at once, where a session has one sender")
 	}
@@ -123,6 +168,8 @@ func (s *watchSink) Send(ctx context.Context, f signals.Frame) error {
 		s.subject += uint32(len(f.Meta.Subjects)) //nolint:gosec // A frame holds at most MaxTableEntries entries.
 		s.source += uint32(len(f.Meta.Sources))   //nolint:gosec // The same.
 		s.mu.Unlock()
+	case errors.Is(err, signals.ErrSessionEnded):
+		s.end()
 	case explained || isEnd(err):
 	case !s.returned.Load() && streamRule(err):
 		s.r.add(RulePreOpen, "the provider sent from Open, before it returned, more than a session's first credit")
@@ -179,12 +226,15 @@ type bed struct {
 	client  *signalsplugin.Client
 	host    *hostSink
 	session signals.Session
+	// release lets go of a provider that the watcher held because it sent to a session that was over.
+	release chan struct{}
 }
 
 func newBed(r *reporter, p signals.Provider, fx *Fixtures) *bed {
 	fx.Stream.Source.Reset()
-	conn, client := newMemConn(&watcher{Provider: p, r: r})
-	return &bed{r: r, fx: fx, conn: conn, client: client, host: &hostSink{}}
+	release := make(chan struct{})
+	conn, client := newMemConn(&watcher{Provider: p, r: r, release: release})
+	return &bed{r: r, fx: fx, conn: conn, client: client, host: &hostSink{}, release: release}
 }
 
 func limit() (context.Context, context.CancelFunc) {
@@ -213,6 +263,7 @@ func (b *bed) feed(lines []string) {
 // teardown ends the source, so that a provider that waits on it goes on, and ends the stream.
 func (b *bed) teardown() {
 	b.fx.Stream.Source.End()
+	close(b.release)
 	ctx, cancel := limit()
 	defer cancel()
 	_ = b.client.Close(ctx)
@@ -275,6 +326,15 @@ func (b *bed) endedEarly() bool {
 	return true
 }
 
+// released checks that the provider has let go of its source: every worker that read it has stopped, and has closed
+// what it read with. The source is not ended first, which would let a worker that never stops go.
+func (b *bed) released() {
+	synctest.Wait()
+	if n := b.fx.Stream.Source.Readers(); n > 0 {
+		b.r.add(RuleCancel, "the provider still reads its source, with %d reads open, after its session was stopped", n)
+	}
+}
+
 // ended checks that the session ended in one report, which is the last thing that the host was given, with the cause.
 func (b *bed) ended(cause signals.EndCause) {
 	_, events := b.host.snapshot()
@@ -291,7 +351,7 @@ func (b *bed) ended(cause signals.EndCause) {
 		b.r.add(RuleEnd, "the session ended more than once, or reported after it ended")
 	case events[ends[0]].Cause != cause:
 		b.r.add(RuleEnd, "the session ended with %s, where it was due to end with %s",
-			quote(string(events[ends[0]].Cause)), cause)
+			causeWord(events[ends[0]].Cause), cause)
 	}
 }
 
@@ -324,6 +384,10 @@ func credit(b *bed) {
 	b.feed(lines)
 	b.fx.Stream.Source.End()
 	synctest.Wait()
+	if read := b.fx.Stream.Source.Consumed(); read > readAhead {
+		b.r.add(RuleCredit, "the provider read %d bytes of its source while the host gave no credit, which is more "+
+			"than the %d that a session's credit and the two batches that it holds come to", read, readAhead)
+	}
 	close(gate)
 	synctest.Wait()
 	b.frames(lines, RuleCredit)
@@ -346,6 +410,7 @@ func closing(b *bed) {
 		return
 	}
 	b.ended(signals.EndClosed)
+	b.released()
 }
 
 // cancelling: the host cancels the stream, which ends every session on it. The provider stops, the glue returns, and
@@ -367,6 +432,7 @@ func cancelling(b *bed) {
 		b.r.add(RuleCancel, "the provider's session did not stop when the host cancelled the stream")
 	}
 	b.ended(signals.EndConnectionLost)
+	b.released()
 }
 
 // streams runs the checks of a live session on a provider that streams.

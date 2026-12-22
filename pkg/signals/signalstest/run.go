@@ -29,6 +29,9 @@ const (
 	RuleFrame Rule = "frame"
 	// RuleAnswer: Query fails where it is due to answer.
 	RuleAnswer Rule = "answer"
+	// RuleShape: a read of a shape that the descriptor claims (a series on a grid or of raw samples, a current value,
+	// rows) does not return, or does not stop when its context is cancelled.
+	RuleShape Rule = "shape"
 	// RulePair: a pair of a described signal and a covered subject is not answered, or is answered twice.
 	RulePair Rule = "pair"
 	// RuleUndescribed: a signal that the catalog does not describe is answered with a value.

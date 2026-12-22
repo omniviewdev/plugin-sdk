@@ -1,7 +1,11 @@
 package minimal_test
 
 import (
+	"context"
 	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
@@ -24,6 +28,46 @@ func pod(name string) resourcev2.Subject {
 			Provider: "kubernetes", Authority: "auth-1", Type: "core/v1/Pod", ID: name,
 			Scope: []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "default"}},
 		}},
+	}
+}
+
+// rawRead asks for the samples of api-1 in a window with no step: the raw samples of the source, as they are.
+func rawRead(from, to int64) signals.QueryRequest {
+	return signals.QueryRequest{
+		Connection: "prod", Signals: []string{minimal.CPU}, Deadline: time.Second,
+		Subjects: []signals.QuerySubject{{PluginID: "kubernetes", Subject: pod("api-1")}},
+		Window:   signals.ReadWindow{Range: &signals.Window{From: from, To: to}},
+	}
+}
+
+func TestAReadOfRawSamplesReturnsTheSamplesOfTheWindow(t *testing.T) {
+	p := minimal.New()
+	p.CPU["api-1"] = []minimal.Sample{{At: 10, Value: 1}, {At: 12, Missing: true}, {At: 17, Value: 2}, {At: 99, Value: 3}}
+	request := rawRead(10, 20)
+	require.NoError(t, request.Validate())
+	response, err := p.Query(t.Context(), request)
+	require.NoError(t, err)
+	require.Len(t, response.Frames, 1)
+	require.NoError(t, response.Validate())
+	frame := response.Frames[0]
+	require.False(t, frame.Fields[0].OnGrid())
+	require.Equal(t, []int64{10, 12, 17}, frame.Fields[0].Times)
+	require.False(t, frame.Fields[1].IsNull(0))
+	require.True(t, frame.Fields[1].IsNull(1), "the gap of the source is a null, never a zero")
+	require.InDelta(t, 2, frame.Fields[1].Numbers[2], 0)
+}
+
+func TestAReadThatIsCancelledReturnsAtOnceWhateverItsShape(t *testing.T) {
+	p := minimal.New()
+	p.CPU["api-1"] = []minimal.Sample{{At: 10, Value: 1}}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	grid := rawRead(10, 510)
+	grid.Window.Range.Step = 5
+	for name, request := range map[string]signals.QueryRequest{"raw": rawRead(10, 20), "grid": grid} {
+		response, err := p.Query(ctx, request)
+		require.NoError(t, err, name)
+		require.Equal(t, signals.StatusFailed, response.Frames[0].Meta.Status, name)
 	}
 }
 

@@ -3,6 +3,7 @@ package signalstest
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -16,6 +17,14 @@ const (
 	// grace is how long past its deadline, on the clock of the bubble, a held call has to answer.
 	grace = time.Second
 )
+
+// patience is how long, in real time, the kit waits for a call to return before it asks it to stop, and then again
+// before it gives the call up. It decides nothing for a provider that returns: a call that returns is judged on what it
+// answered. A provider whose loop never looks at its context cannot be stopped, and cannot be told from a slow one by
+// anything but a wait, so this one wait is the kit's only use of the clock outside a bubble.
+//
+//nolint:gochecknoglobals // export_test.go shortens it, to test a call that never returns.
+var patience = 30 * time.Second
 
 // inBubble runs f in a bubble of testing/synctest, where time is the bubble's and stands still while any goroutine can
 // go on. f reports through the report and not through t, so the subtest of the bubble passes.
@@ -50,7 +59,7 @@ func (c *checker) deadline(t *testing.T, over string, provider func() (signals.P
 		if !q.describe(ctx) {
 			return
 		}
-		numeric := q.covered(signals.KindNumeric)
+		numeric := q.backed(q.covered(signals.KindNumeric))
 		if len(numeric) == 0 {
 			return
 		}
@@ -85,6 +94,18 @@ func (c *checker) deadline(t *testing.T, over string, provider func() (signals.P
 			q.add(RuleDeadline, "Query did not return after its deadline, with its source held")
 		}
 	})
+}
+
+// backed returns the signals that the fixtures hold a value of, which are the ones that a provider answers from its
+// source, in a request that is within what a request may hold. With none, it returns the signals as they are.
+func (q *queries) backed(ds []signals.Descriptor) []signals.Descriptor {
+	out := slices.DeleteFunc(slices.Clone(ds), func(d signals.Descriptor) bool {
+		return !slices.ContainsFunc(q.fx.Numbers, func(n Number) bool { return n.Signal == d.ID })
+	})
+	if len(out) == 0 {
+		out = ds
+	}
+	return out[:min(len(out), signals.MaxSignals)]
 }
 
 // held checks the answer of a call whose source was held: a value or the status failed for each pair.

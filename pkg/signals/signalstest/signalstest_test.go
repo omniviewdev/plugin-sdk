@@ -3,9 +3,11 @@ package signalstest_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -53,6 +55,46 @@ func rows(frame func(signals.QueryRequest) signals.Frame) build {
 
 func streaming(run func(context.Context, signals.OpenRequest, signals.Sink)) build {
 	return wrapping(func(p *minimal.Provider) signals.Provider { return streams{base{p}, run} })
+}
+
+// A read of raw samples is a shape that a series claims. A provider that never returns from one, and never looks at its
+// context, is failed by the kit and not waited for.
+func TestAProviderThatNeverReturnsFromARawReadIsFailed(t *testing.T) {
+	defer signalstest.SetPatience(100 * time.Millisecond)()
+	stop := make(chan struct{})
+	t.Cleanup(func() { close(stop) })
+	p, fx := newMinimal()
+	violations := signalstest.Check(t, loopsOnRawSamples{base{p}, stop}, fx)
+	require.Contains(t, rulesOf(violations), signalstest.RuleShape, summary(violations))
+}
+
+// Which signal a failure is about is said by its place in the catalog and not by its id: the id is the provider's text.
+func TestAFailureNamesNoSignalByTheProvidersWords(t *testing.T) {
+	m, fx := newMinimal()
+	for i := range fx.Numbers {
+		fx.Numbers[i].Signal = secretIDs()[fx.Numbers[i].Signal]
+	}
+	for i := range fx.Series {
+		fx.Series[i].Signal = secretIDs()[fx.Series[i].Signal]
+	}
+	violations := signalstest.Check(t, renames{base{m}}, fx)
+	require.Contains(t, rulesOf(violations), signalstest.RuleGap, summary(violations))
+	for _, v := range violations {
+		require.NotContains(t, v.String(), "secret")
+	}
+}
+
+// A catalog that describes more signals than a request may ask for is read in requests that are valid.
+func TestMoreSignalsThanARequestMayAskForAreReadInBatches(t *testing.T) {
+	p, fx := edits(func(c *signals.Catalog) {
+		for i := range signals.MaxSignals + 4 {
+			d := c.Descriptors[0]
+			d.ID = fmt.Sprintf("minimal.extra_%d", i)
+			c.Descriptors = append(c.Descriptors, d)
+		}
+	})()
+	violations := signalstest.Check(t, p, fx)
+	require.Empty(t, violations, summary(violations))
 }
 
 func TestTheMinimalProviderPasses(t *testing.T) {
@@ -111,6 +153,16 @@ func TestEveryBrokenProviderFailsWithItsRule(t *testing.T) {
 			wrapping(func(p *minimal.Provider) signals.Provider { return ignoresClose{base{p}} })},
 		{"a signal that streams, from a provider that has no Open", signalstest.RuleOpen,
 			wrapping(func(p *minimal.Provider) signals.Provider { return notAStreamer{p} })},
+		{"a known signal that is answered with a status for the kind and no value", signalstest.RuleValue,
+			wrapping(func(p *minimal.Provider) signals.Provider { return answersNothing{base{p}} })},
+		{"the end of a session reported twice", signalstest.RuleEnd,
+			wrapping(func(p *minimal.Provider) signals.Provider { return endsTwice{base{p}} })},
+		{"a frame sent after the end of a session", signalstest.RuleEnd,
+			wrapping(func(p *minimal.Provider) signals.Provider { return sendsAfterItsEnd{base{p}} })},
+		{"the whole source read while the host gives no credit", signalstest.RuleCredit,
+			wrapping(func(p *minimal.Provider) signals.Provider { return readsAhead{base{p}} })},
+		{"a worker that still reads the source after the stream was cancelled", signalstest.RuleCancel,
+			wrapping(func(p *minimal.Provider) signals.Provider { return keepsAWorker{base{p}} })},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

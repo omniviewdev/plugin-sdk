@@ -2,6 +2,7 @@ package signalstest_test
 
 import (
 	"context"
+	"io"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -390,6 +391,135 @@ type stubborn struct{ signals.Session }
 func (stubborn) Close(ctx context.Context) error {
 	<-ctx.Done()
 	return context.Cause(ctx)
+}
+
+// loopsOnRawSamples never returns from a read of raw samples, a window with no step, and never looks at its context: it
+// stops only when the test says.
+type loopsOnRawSamples struct {
+	base
+	stop <-chan struct{}
+}
+
+func (p loopsOnRawSamples) Query(ctx context.Context, r signals.QueryRequest) (signals.QueryResponse, error) {
+	if r.Window.Range != nil && r.Window.Range.Step == 0 {
+		for {
+			select {
+			case <-p.stop:
+				return signals.QueryResponse{}, signals.Unavailable(nil)
+			default: //nolint:staticcheck // The loop spins on purpose: it is the provider that the kit must give up on.
+			}
+		}
+	}
+	return p.base.Query(ctx, r)
+}
+
+// answersNothing answers every current read, for the signals that it describes, with a status for the kind.
+type answersNothing struct{ base }
+
+func (p answersNothing) Query(ctx context.Context, r signals.QueryRequest) (signals.QueryResponse, error) {
+	if r.Window.Current != nil {
+		return signals.QueryResponse{Frames: []signals.Frame{
+			signals.NoData(signals.KindNumeric, signals.StatusUnsupported, ""),
+		}}, nil
+	}
+	return p.base.Query(ctx, r)
+}
+
+// renames serves the signals of the minimal provider under ids that hold a word that a failure must not repeat, and
+// answers every gap with a zero.
+type renames struct{ base }
+
+func secretIDs() map[string]string {
+	return map[string]string{minimal.Now: "secret_now", minimal.CPU: "secret_cpu"}
+}
+
+func (p renames) Describe(ctx context.Context, r signals.DescribeRequest) (signals.Catalog, error) {
+	c, err := p.base.Describe(ctx, r)
+	for i := range c.Descriptors {
+		if to, ok := secretIDs()[c.Descriptors[i].ID]; ok {
+			c.Descriptors[i].ID = to
+		}
+	}
+	return c, err
+}
+
+func (p renames) Query(ctx context.Context, r signals.QueryRequest) (signals.QueryResponse, error) {
+	ids := make([]string, len(r.Signals))
+	for i, id := range r.Signals {
+		ids[i] = id
+		for from, to := range secretIDs() {
+			if id == to {
+				ids[i] = from
+			}
+		}
+	}
+	r.Signals = ids
+	resp, err := zeroForNumericGap(p).Query(ctx, r)
+	for i := range resp.Frames {
+		f := &resp.Frames[i]
+		if f.Meta.Status == signals.StatusOK && (f.Meta.Kind == signals.KindNumeric || f.Meta.Kind == signals.KindSeries) {
+			f.Fields[1].Name = secretIDs()[f.Fields[1].Name]
+		}
+	}
+	return resp, err
+}
+
+// endsTwice reports the end of its session twice.
+type endsTwice struct{ base }
+
+func (p endsTwice) Open(ctx context.Context, r signals.OpenRequest, sink signals.Sink) (signals.Session, error) {
+	return p.base.Open(ctx, r, twice{sink})
+}
+
+type twice struct{ signals.Sink }
+
+func (t twice) Report(ctx context.Context, e signals.SessionEvent) error {
+	err := t.Sink.Report(ctx, e)
+	if e.Kind == signals.SessionEnded {
+		_ = t.Sink.Report(ctx, e)
+	}
+	return err
+}
+
+// sendsAfterItsEnd sends a frame after it has reported the end of its session.
+type sendsAfterItsEnd struct{ base }
+
+func (p sendsAfterItsEnd) Open(ctx context.Context, r signals.OpenRequest, sink signals.Sink) (signals.Session, error) {
+	return p.base.Open(ctx, r, late{sink})
+}
+
+type late struct{ signals.Sink }
+
+func (l late) Report(ctx context.Context, e signals.SessionEvent) error {
+	err := l.Sink.Report(ctx, e)
+	if e.Kind == signals.SessionEnded {
+		_ = l.Send(ctx, lineFrame(l.Next(), "late"))
+	}
+	return err
+}
+
+// readsAhead reads the whole of its source into memory, whatever credit the host gives.
+type readsAhead struct{ base }
+
+func (p readsAhead) Open(ctx context.Context, r signals.OpenRequest, sink signals.Sink) (signals.Session, error) {
+	go func() {
+		rc := p.Lines.Reader()
+		defer rc.Close()
+		_, _ = io.ReadAll(rc)
+	}()
+	return p.base.Open(ctx, r, sink)
+}
+
+// keepsAWorker starts a worker that reads its source, and never stops it.
+type keepsAWorker struct{ base }
+
+func (p keepsAWorker) Open(ctx context.Context, r signals.OpenRequest, sink signals.Sink) (signals.Session, error) {
+	go func() {
+		rc := p.Lines.Reader()
+		defer rc.Close()
+		_, _ = io.Copy(io.Discard, rc)
+	}()
+	return p.base.Open(ctx, r, sink)
 }
 
 // notAStreamer describes a signal that it streams, and has no Open.

@@ -87,14 +87,14 @@ func (p *Provider) Describe(_ context.Context, r signals.DescribeRequest) (signa
 
 func (p *Provider) Query(ctx context.Context, r signals.QueryRequest) (signals.QueryResponse, error) {
 	src := signals.Source{PluginID: PluginID, ConnectionID: r.Connection, Native: true}
-	up := p.available(ctx) // false when the source did not answer before the deadline
+	up := p.available(ctx) && ctx.Err() == nil // false when the source did not answer before the deadline
 	var frames []signals.Frame
 	for _, id := range r.Signals {
 		switch {
 		case id == Now && r.Window.Current != nil:
 			frames = append(frames, p.now(r, src, up))
 		case id == CPU && r.Window.Range != nil:
-			frames = append(frames, p.series(r, src, up)...)
+			frames = append(frames, p.series(ctx, r, src, up)...)
 		default: // not a signal of this provider, or not a read of it: unsupported, and never a value
 			frames = append(frames, signals.NoData(frameKind(r.Window), signals.StatusUnsupported, ""))
 		}
@@ -133,10 +133,12 @@ func (p *Provider) now(r signals.QueryRequest, src signals.Source, up bool) sign
 	return frame
 }
 
-// series answers the samples of each pod on the grid of the window, with a gap where the source has none.
-func (p *Provider) series(r signals.QueryRequest, src signals.Source, up bool) []signals.Frame {
+// series answers the samples of each pod in the window: on its grid when it has a step, and as they are when it has
+// none. Both loops are bounded by the request and look at ctx at each step.
+func (p *Provider) series(ctx context.Context, r signals.QueryRequest, src signals.Source, up bool) []signals.Frame {
+	failed := []signals.Frame{signals.NoData(signals.KindSeries, signals.StatusFailed, "")}
 	if !up {
-		return []signals.Frame{signals.NoData(signals.KindSeries, signals.StatusFailed, "")}
+		return failed
 	}
 	w := r.Window.Range
 	var frames []signals.Frame
@@ -146,19 +148,61 @@ func (p *Provider) series(r signals.QueryRequest, src signals.Source, up bool) [
 		if len(history) > 0 {
 			spec.ObservedAt = history[len(history)-1].At
 		}
-		b := signals.NewGridSeries(spec, signals.Grid{From: w.From, Step: w.Step})
-		_, _ = b.AddSubject(s.PluginID, s.Subject)
-		for at := w.From; at <= w.To; at += w.Step {
-			if sample, ok := sampleAt(history, at); ok && !sample.Missing {
-				b.Point(sample.Value)
-			} else {
-				b.Gap()
-			}
+		var frame signals.Frame
+		var err error
+		if w.Step > 0 {
+			frame, err = grid(ctx, spec, s, history, w)
+		} else {
+			frame, err = raw(ctx, spec, s, history, w)
 		}
-		frame, _ := b.Frame()
+		if err != nil { // the context ended, or the source could not make a frame
+			return failed
+		}
 		frames = append(frames, frame)
 	}
 	return frames
+}
+
+// grid answers a slot for each step of the window, with a gap where the source has no sample. A valid window holds at
+// most MaxPoints slots.
+func grid(
+	ctx context.Context, spec signals.SeriesSpec, s signals.QuerySubject, history []Sample, w *signals.Window,
+) (signals.Frame, error) {
+	b := signals.NewGridSeries(spec, signals.Grid{From: w.From, Step: w.Step})
+	_, _ = b.AddSubject(s.PluginID, s.Subject)
+	for at, n := w.From, 0; at <= w.To && n < signals.MaxPoints; at, n = at+w.Step, n+1 {
+		if err := ctx.Err(); err != nil {
+			return signals.Frame{}, err
+		}
+		if sample, ok := sampleAt(history, at); ok && !sample.Missing {
+			b.Point(sample.Value)
+		} else {
+			b.Gap()
+		}
+	}
+	return b.Frame()
+}
+
+// raw answers the samples of the window as the source holds them, a point for each and a gap for each that is missing.
+func raw(
+	ctx context.Context, spec signals.SeriesSpec, s signals.QuerySubject, history []Sample, w *signals.Window,
+) (signals.Frame, error) {
+	b := signals.NewSeries(spec)
+	b.Window(w.From, w.To)
+	_, _ = b.AddSubject(s.PluginID, s.Subject)
+	for i := 0; i < len(history) && i < signals.MaxPoints; i++ {
+		if err := ctx.Err(); err != nil {
+			return signals.Frame{}, err
+		}
+		switch sample := history[i]; {
+		case sample.At < w.From || sample.At > w.To:
+		case sample.Missing:
+			b.Gap(sample.At)
+		default:
+			b.Point(sample.At, sample.Value)
+		}
+	}
+	return b.Frame()
 }
 
 // podOf is the id of the pod that a subject names, and empty for a subject that names no resource.
@@ -182,7 +226,7 @@ func sampleAt(history []Sample, at int64) (Sample, bool) {
 func (p *Provider) Open(ctx context.Context, r signals.OpenRequest, sink signals.Sink) (signals.Session, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	s := &session{cancel: cancel, done: make(chan struct{})}
-	go s.run(ctx, r, sink, p.Lines.reader())
+	go s.run(ctx, r, sink, p.Lines.Reader())
 	return s, nil
 }
 

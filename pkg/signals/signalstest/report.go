@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
+	"slices"
 	"strings"
 	"sync"
 
@@ -114,11 +114,10 @@ func kindOf(err error) string {
 	return codes.Internal.String()
 }
 
-// quote returns text that a provider sent as a short, quoted, ASCII-only word that can go into a log.
-func quote(s string) string {
-	const most = 40
-	if len(s) > most {
-		s = s[:most]
+// causeWord says the cause that a session ended with, which the SDK has held to the causes there are.
+func causeWord(c signals.EndCause) string {
+	if !slices.Contains(signals.EndCauses(), c) {
+		return "no cause"
 	}
-	return strconv.QuoteToASCII(s)
+	return string(c)
 }

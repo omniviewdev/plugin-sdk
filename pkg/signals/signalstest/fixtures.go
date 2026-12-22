@@ -140,4 +140,8 @@ type LogSource interface {
 	Feed(line string)
 	// End ends the source, as the end of a log's stream does.
 	End()
+	// Consumed returns the bytes of the fed lines that the provider has read since Reset.
+	Consumed() int
+	// Readers returns how many reads of the source the provider has open: a reader that it has not closed.
+	Readers() int
 }
