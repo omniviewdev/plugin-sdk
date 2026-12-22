@@ -418,10 +418,12 @@ func (m *Manager) createSession(
 	m.sessions[sessionID] = ss
 	m.mu.Unlock()
 
+	// Taken before orchestration starts: the caller is told of the session as it was
+	// admitted, connecting, however far its sources have got by the time this returns.
+	snap := ss.snapshot()
 	go m.orchestrateSession(ss)
 
 	logger.Debugw(ctx, "log session created", "session_id", sessionID)
-	snap := ss.snapshot()
 	return &snap, ss, nil
 }
 

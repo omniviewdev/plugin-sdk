@@ -2,6 +2,7 @@ package logsv2
 
 import (
 	"errors"
+	"fmt"
 	"runtime"
 	"slices"
 	"strings"
@@ -17,20 +18,15 @@ import (
 func lineAt(sec, micro int, text string) string { return timestamped(sec, micro*1000, text) }
 
 // deliver feeds lines to a stream, and returns once the scheduler has sent the last of them,
-// moving the fake clock in steps of a batch delay until it has.
+// moving the fake clock as flush does.
 func (r *rig) deliver(id string, s *fakeStream, lines ...string) {
 	r.t.Helper()
 	before := len(r.rec.texts(id))
 	s.Feed(lines...)
 	_, last := splitTimestamp([]byte(lines[len(lines)-1]))
-	for range 1000 {
-		if slices.Contains(r.rec.texts(id)[before:], string(last)) {
-			return
-		}
-		r.advance(BatchDelay)
-		runtime.Gosched()
-	}
-	r.t.Fatalf("the last line %q of %s was not sent", last, id)
+	r.flush(fmt.Sprintf("the line %q of %s to be sent", last, id), func() bool {
+		return slices.Contains(r.rec.texts(id)[before:], string(last))
+	})
 }
 
 // breakAndReconnect breaks the stream of a source with a transient error and lets the

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
@@ -18,12 +19,53 @@ import (
 	"github.com/omniviewdev/plugin-sdk/settings/settingstest"
 )
 
-// SM-001: CreateSession → status is CONNECTING immediately (not ACTIVE).
-func TestCreateSessionStatusConnecting(t *testing.T) {
-	src := logtest.NewTestLogSource()
-	h := logtest.Mount(t, logtest.WithSource("container-1", src))
+// createdGate holds createSession, at the log it writes once the session is running, until
+// the session's source has been opened.
+type createdGate struct {
+	logging.Logger
+	opened <-chan struct{}
+}
 
-	session := h.CreateSession("container-1")
+func (g createdGate) Named(string) logging.Logger { return g }
+
+func (g createdGate) With(...logging.Field) logging.Logger { return g }
+
+func (g createdGate) Debugw(_ context.Context, msg string, _ ...any) {
+	if msg == "log session created" {
+		<-g.opened
+	}
+}
+
+// SM-001: CreateSession → status is CONNECTING immediately (not ACTIVE), however far
+// orchestration has got before it returns.
+func TestCreateSessionStatusConnecting(t *testing.T) {
+	opened := make(chan struct{})
+	open := logtest.NewTestLogSource().HandlerFunc()
+	m := logs.NewManager(logs.ManagerConfig{
+		Logger: createdGate{Logger: logging.NewNop(), opened: opened},
+		Handlers: map[string]logs.Handler{"test/container-1": {
+			Plugin:   "test",
+			Resource: "container-1",
+			Handler: func(pctx *types.PluginContext, req logs.LogStreamRequest) (io.ReadCloser, error) {
+				close(opened) // The session has left CONNECTING by now.
+				return open(pctx, req)
+			},
+		}},
+		Sink: logtest.NewRecordingOutput(),
+	})
+	defer m.Close()
+
+	session, err := m.CreateResourceSession(
+		types.NewPluginContext(t.Context(), "test", nil, nil, nil),
+		logs.CreateSessionOptions{
+			ResourceKey:  "container-1",
+			ResourceID:   "test-resource",
+			ResourceData: &resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{}},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if session.Status != logs.LogSessionStatusConnecting {
 		t.Errorf("initial status = %d, want CONNECTING (%d)", session.Status, logs.LogSessionStatusConnecting)
 	}

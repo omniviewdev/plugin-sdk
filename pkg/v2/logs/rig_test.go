@@ -650,17 +650,29 @@ func (r *rig) advance(d time.Duration) {
 	r.sync()
 }
 
-// flushUntil moves the fake clock in steps of a batch delay until a source has delivered n lines.
+// flush waits for the recorder to see something, and lets a batch delay pass whenever the
+// scheduler holds a batch that waits for one. The clock does not move while there is no such
+// batch: how long a reader takes to be scheduled changes nothing that the test sees.
+func (r *rig) flush(what string, done func() bool) {
+	r.t.Helper()
+	sched := r.sched()
+	r.pollUntil(what, func() bool {
+		if done() {
+			return true
+		}
+		var pending bool
+		// A session that ended holds no batch: what it queued reaches the recorder as it is.
+		if sched.call(func() { _, pending = sched.batch.deadline() }) == nil && pending {
+			r.advance(BatchDelay)
+		}
+		return false
+	})
+}
+
+// flushUntil waits until a source has delivered n lines, moving the fake clock as flush does.
 func (r *rig) flushUntil(id string, n int) {
 	r.t.Helper()
-	for range 2000 {
-		if len(r.rec.texts(id)) >= n {
-			return
-		}
-		r.advance(BatchDelay)
-		runtime.Gosched()
-	}
-	r.t.Fatalf("%s delivered %d of %d lines", id, len(r.rec.texts(id)), n)
+	r.flush(fmt.Sprintf("%d lines of %s", n, id), func() bool { return len(r.rec.texts(id)) >= n })
 }
 
 // pollUntil waits for a condition on state that nothing announces, giving other goroutines the
