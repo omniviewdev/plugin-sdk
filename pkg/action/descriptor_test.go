@@ -266,7 +266,7 @@ func TestValidateCondition(t *testing.T) {
 
 func TestValidateKeybinding(t *testing.T) {
 	for _, chord := range []string{"", "Mod+Shift+G", "Control+Alt+Shift+F12", "Alt+Meta+R", "F24", "Mod+Shift+K",
-		"Control+Alt+H", "Control+Alt+Shift+V"} {
+		"Control+Alt+H", "Control+Alt+Shift+V", "Mod+Shift+B"} {
 		d := validDescriptor()
 		d.Keybinding = chord
 		require.NoError(t, action.Validate(d), chord)
@@ -278,6 +278,7 @@ func TestValidateKeybinding(t *testing.T) {
 		require.ErrorContains(t, action.Validate(d), "canonical chord", chord)
 	}
 	for _, chord := range []string{"Mod+K", "Control+K", "Meta+K", "Mod+W", "Mod+Shift+W", "Mod+Shift+T", "Mod+Shift+E", "Mod+Shift+F",
+		"Mod+B", "Control+B", "Meta+B",
 		"Mod+J", "Mod+Shift+J", "Mod+9", "Mod+,", "Mod+Plus", "Control+Tab", "Control+Alt+ArrowLeft", "Alt+Meta+ArrowUp", "Escape",
 		"F6", "Shift+F6", "Backspace", "Mod+Alt+H", "Alt+Meta+H", "Mod+Alt+Shift+V", "Alt+Shift+Meta+V",
 		"Mod+Alt+Shift+.", "Alt+Shift+Meta+.", "Mod+Alt+Shift+,", "Alt+Shift+Meta+,"} {
