@@ -40,7 +40,7 @@ checks:
     needs: [body]
     each: {in: self.body.containers, as: c, key: c.name}
     when: "!has(c.memoryLimit)"
-    message: "Container {c.name} has no memory limit"
+    message: "Container {c.name} of {self.facts.name} has no memory limit"
     tests:
       fires: [fixtures/container-without-limit.yaml]
       clears: [fixtures/container-without-limit.yaml]
@@ -150,7 +150,8 @@ checks:
       threshold: {schema: {type: number, minimum: 0, maximum: 1}, default: 0.8}
     bind:
       cpu: {metric: {signal: cpu.usage, aggregate: avg, window: 15m}}
-    when: cpu.value > params.threshold
+    # The threshold is a ratio. The lookup has no answer for a value in another unit, so the check cannot tell.
+    when: '{"ratio": cpu.value}[cpu.unit] > params.threshold'
     evidence:
       cpu: cpu.value
     message: "{self.facts.name} is using too much CPU"
@@ -162,7 +163,10 @@ checks:
   # Events about the subject, filtered by reason.
   - id: example/service.restarting
     version: 1.0.0
-    title: Service keeps restarting
+    title: One restart event keeps repeating
+    description: >-
+      One restart event of the service happened five times or more in 15 minutes. Events are not added up: two
+      different events of three each do not count.
     category: availability
     class: service.restarts
     severity: warning
@@ -172,8 +176,8 @@ checks:
       restarts: {events: {reasons: [Restarted], window: 15m}}
     when: restarts.exists(e, e.count >= 5)
     evidence:
-      count: restarts.filter(e, e.count >= 5)[0].count
-    message: "{self.facts.name} restarted {evidence.count} times in 15 minutes"
+      counts: restarts.filter(e, e.count >= 5).map(e, e.count)
+    message: "{self.facts.name} has a restart event that happened five times or more in 15 minutes"
     tests:
       fires: [fixtures/restarting.yaml]
       clears: [fixtures/restarting.yaml]
@@ -193,13 +197,19 @@ checks:
       deployment: {related: {follow: [{rel: owns, dir: in, type: deployment}], max: 1}}
       limitChanges: {history: {of: deployment, field: spec.memoryLimit, window: 24h, kind: changes}}
     each: {in: self.body.containers, as: c, key: c.name}
+    # Only the last change of the limit counts: changes are listed oldest first. It happened before the exit, it
+    # lowered the limit, and that limit is still the one of the container.
     when: >
-      has(c.lastExit) && c.lastExit.reason == "OutOfMemory" &&
-      limitChanges.exists(x, x.after < x.before && x.at < timestamp(c.lastExit.finishedAt))
+      has(c.lastExit) && c.lastExit.reason == "OutOfMemory" && limitChanges.size() > 0 &&
+      limitChanges[limitChanges.size() - 1].at < timestamp(c.lastExit.finishedAt) &&
+      limitChanges[limitChanges.size() - 1].after < limitChanges[limitChanges.size() - 1].before &&
+      limitChanges[limitChanges.size() - 1].after == c.memoryLimit
     evidence:
-      before: limitChanges.filter(x, x.after < x.before)[0].before
-      after: limitChanges.filter(x, x.after < x.before)[0].after
-    message: "{c.name} ran out of memory after its limit was lowered from {evidence.before} to {evidence.after}"
+      before: limitChanges[limitChanges.size() - 1].before
+      after: limitChanges[limitChanges.size() - 1].after
+    message: >-
+      Container {c.name} of {self.facts.name} ran out of memory after its limit was lowered from {evidence.before}
+      to {evidence.after}
     fixes:
       - id: restore-limit
         title: Restore the previous memory limit

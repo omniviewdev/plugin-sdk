@@ -1,4 +1,5 @@
-# A container ran out of memory after its deployment lowered the limit.
+# A container ran out of memory after its deployment lowered the limit. What is judged is the last change of the
+# limit: it happened before the exit, it lowered the limit and that limit is the one in force.
 types:
   - type: service
     displayName: Service
@@ -8,44 +9,79 @@ types:
     capabilities: []
     acquireOnConnect: false
     environment: [{scheme: example.account.v1, id: "1234", strength: strong}]
-    facts:
-      - {name: statusRole, kind: string}
-      - {name: replicas, kind: number}
 now: 2026-12-01T12:00:00Z
 subjects:
   - id: web
     type: service
     address: {id: web, scope: {namespace: shop}}
-    facts: {}
     body:
       containers: [{name: api, memoryLimit: 256, lastExit: {reason: OutOfMemory, finishedAt: "2026-12-01T11:00:00Z"}}]
     bindings:
       deployment: {related: [{type: deployment, name: web, relation: owns, direction: in}]}
       limitChanges: {changes: [{at: "2026-12-01T10:00:00Z", before: 512, after: 256}]}
+  # Lowered twice: the fix goes back one step, not two.
+  - id: twice
+    type: service
+    address: {id: twice, scope: {namespace: shop}}
+    body:
+      containers: [{name: api, memoryLimit: 128, lastExit: {reason: OutOfMemory, finishedAt: "2026-12-01T11:00:00Z"}}]
+    bindings:
+      deployment: {related: [{type: deployment, name: twice, relation: owns, direction: in}]}
+      limitChanges:
+        changes:
+          - {at: "2026-12-01T09:00:00Z", before: 512, after: 256}
+          - {at: "2026-12-01T10:00:00Z", before: 256, after: 128}
+  # The limit was put back before the exit, so lowering it is not why.
+  - id: restored
+    type: service
+    address: {id: restored, scope: {namespace: shop}}
+    body:
+      containers: [{name: api, memoryLimit: 512, lastExit: {reason: OutOfMemory, finishedAt: "2026-12-01T11:00:00Z"}}]
+    bindings:
+      deployment: {related: [{type: deployment, name: restored, relation: owns, direction: in}]}
+      limitChanges:
+        changes:
+          - {at: "2026-12-01T09:00:00Z", before: 512, after: 256}
+          - {at: "2026-12-01T10:00:00Z", before: 256, after: 512}
+  # Lowered after the exit.
+  - id: later
+    type: service
+    address: {id: later, scope: {namespace: shop}}
+    body:
+      containers: [{name: api, memoryLimit: 256, lastExit: {reason: OutOfMemory, finishedAt: "2026-12-01T11:00:00Z"}}]
+    bindings:
+      deployment: {related: [{type: deployment, name: later, relation: owns, direction: in}]}
+      limitChanges: {changes: [{at: "2026-12-01T11:30:00Z", before: 512, after: 256}]}
   - id: api
     type: service
     address: {id: api, scope: {namespace: shop}}
-    facts: {}
     body:
       containers: [{name: api, memoryLimit: 256}]
     bindings:
-      deployment: {related: [{type: deployment, name: web, relation: owns, direction: in}]}
+      deployment: {related: [{type: deployment, name: api, relation: owns, direction: in}]}
       limitChanges: {changes: [{at: "2026-12-01T10:00:00Z", before: 512, after: 256}]}
   - id: new
     type: service
     address: {id: new, scope: {namespace: shop}}
-    facts: {}
     body:
       containers: [{name: api, memoryLimit: 256, lastExit: {reason: OutOfMemory, finishedAt: "2026-12-01T11:00:00Z"}}]
     bindings:
-      deployment: {related: [{type: deployment, name: web, relation: owns, direction: in}]}
+      deployment: {related: [{type: deployment, name: new, relation: owns, direction: in}]}
       limitChanges: {status: unavailable}
 expect:
   - subject: web
     check: example/service.out-of-memory-after-limit-lowered
     part: api
     outcome: fire
-    message: api ran out of memory after its limit was lowered from 512 to 256
+    message: Container api of web ran out of memory after its limit was lowered from 512 to 256
     evidence: {before: 512, after: 256}
+  - subject: twice
+    check: example/service.out-of-memory-after-limit-lowered
+    part: api
+    outcome: fire
+    message: Container api of twice ran out of memory after its limit was lowered from 256 to 128
+    evidence: {before: 256, after: 128}
+  - {subject: restored, check: example/service.out-of-memory-after-limit-lowered, part: api, outcome: clear}
+  - {subject: later, check: example/service.out-of-memory-after-limit-lowered, part: api, outcome: clear}
   - {subject: api, check: example/service.out-of-memory-after-limit-lowered, part: api, outcome: clear}
   - {subject: new, check: example/service.out-of-memory-after-limit-lowered, outcome: unknown, reason: unavailable}

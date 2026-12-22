@@ -8,27 +8,27 @@ types:
     capabilities: []
     acquireOnConnect: false
     environment: [{scheme: example.account.v1, id: "1234", strength: strong}]
-    facts:
-      - {name: statusRole, kind: string}
-      - {name: replicas, kind: number}
 now: 2026-12-01T12:00:00Z
 subjects:
   - id: web
     type: service
     address: {id: web, scope: {namespace: shop}}
-    facts: {}
     bindings:
       cpu: {metric: {value: 0.95, at: "2026-12-01T12:00:00Z", unit: ratio}}
   - id: api
     type: service
     address: {id: api, scope: {namespace: shop}}
-    facts: {}
     bindings:
       cpu: {metric: {value: 0.4, at: "2026-12-01T12:00:00Z", unit: ratio}}
+  # 40 percent is not 40 times the threshold: the check does not judge a value in another unit.
+  - id: percent
+    type: service
+    address: {id: percent, scope: {namespace: shop}}
+    bindings:
+      cpu: {metric: {value: 40, at: "2026-12-01T12:00:00Z", unit: percent}}
   - id: new
     type: service
     address: {id: new, scope: {namespace: shop}}
-    facts: {}
     bindings:
       cpu: {status: unavailable}
 expect:
@@ -37,4 +37,5 @@ expect:
     outcome: fire
     evidence: {cpu: 0.95}
   - {subject: api, check: example/service.high-cpu, outcome: clear}
+  - {subject: percent, check: example/service.high-cpu, outcome: unknown, reason: missing}
   - {subject: new, check: example/service.high-cpu, outcome: unknown, reason: unavailable}

@@ -8,26 +8,21 @@ types:
     capabilities: []
     acquireOnConnect: false
     environment: [{scheme: example.account.v1, id: "1234", strength: strong}]
-    facts:
-      - {name: statusRole, kind: string}
-      - {name: replicas, kind: number}
 now: 2026-12-01T12:00:00Z
 subjects:
   - id: web
     type: service
     address: {id: web, scope: {namespace: shop}}
-    facts: {}
     body:
       containers: [{name: api, memoryLimit: 256}, {name: proxy}]
   - id: new
     type: service
     address: {id: new, scope: {namespace: shop}}
-    facts: {}
 expect:
   - subject: web
     check: example/service.container-without-limit
     part: proxy
     outcome: fire
-    message: Container proxy has no memory limit
+    message: Container proxy of web has no memory limit
   - {subject: web, check: example/service.container-without-limit, part: api, outcome: clear}
   - {subject: new, check: example/service.container-without-limit, outcome: unknown, reason: missing}

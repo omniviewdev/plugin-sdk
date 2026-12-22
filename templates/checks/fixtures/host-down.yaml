@@ -20,7 +20,6 @@ types:
     environment: [{scheme: example.account.v1, id: "1234", strength: strong}]
     facts:
       - {name: statusRole, kind: string}
-      - {name: replicas, kind: number}
 now: 2026-12-01T12:00:00Z
 subjects:
   - id: h1
@@ -28,7 +27,7 @@ subjects:
     address: {id: h1, scope: {namespace: shop}}
     facts: {statusRole: failed}
     bindings:
-      services: {related: [{subject: web, type: service, name: web, relation: runs_on, direction: in}]}
+      services: {related: [{subject: web, relation: runs_on, direction: in}]}
   - id: h2
     type: host
     address: {id: h2, scope: {namespace: shop}}
@@ -38,7 +37,6 @@ subjects:
   - id: h3
     type: host
     address: {id: h3, scope: {namespace: shop}}
-    facts: {}
   - id: web
     type: service
     address: {id: web, scope: {namespace: shop}}

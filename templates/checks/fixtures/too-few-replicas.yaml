@@ -9,7 +9,6 @@ types:
     acquireOnConnect: false
     environment: [{scheme: example.account.v1, id: "1234", strength: strong}]
     facts:
-      - {name: statusRole, kind: string}
       - {name: replicas, kind: number}
 now: 2026-12-01T12:00:00Z
 subjects:
@@ -24,7 +23,6 @@ subjects:
   - id: new
     type: service
     address: {id: new, scope: {namespace: shop}}
-    facts: {}
 expect:
   - subject: web
     check: example/service.too-few-replicas

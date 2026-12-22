@@ -8,27 +8,21 @@ types:
     capabilities: []
     acquireOnConnect: false
     environment: [{scheme: example.account.v1, id: "1234", strength: strong}]
-    facts:
-      - {name: statusRole, kind: string}
-      - {name: replicas, kind: number}
 now: 2026-12-01T12:00:00Z
 subjects:
   - id: web
     type: service
     address: {id: web, scope: {namespace: shop}}
-    facts: {}
     bindings:
       problems: {findings: [{fingerprint: f1, check: example/service.unhealthy, class: service.unhealthy, severity: warning, part: ""}, {fingerprint: f2, check: example/service.capacity, class: service.capacity, severity: warning, part: ""}]}
   - id: api
     type: service
     address: {id: api, scope: {namespace: shop}}
-    facts: {}
     bindings:
       problems: {findings: [{fingerprint: f3, check: example/service.capacity, class: service.capacity, severity: warning, part: ""}]}
   - id: new
     type: service
     address: {id: new, scope: {namespace: shop}}
-    facts: {}
     bindings:
       problems: {status: unavailable}
 expect:
