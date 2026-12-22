@@ -11,4 +11,9 @@ set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root"
 export GOWORK=off
-exec go run ./hack/release "$@"
+build=$(mktemp -d)
+trap 'rm -rf "$build"' EXIT
+go build -o "$build/release" ./hack/release
+status=0
+"$build/release" "$@" || status=$?
+exit "$status"
