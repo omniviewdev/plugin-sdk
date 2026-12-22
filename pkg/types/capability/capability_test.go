@@ -45,7 +45,7 @@ func TestCapabilitySignalsIsABackendCapability(t *testing.T) {
 	require.True(t, capability.HasBackend([]string{"signals"}))
 	names := capability.Names()
 	require.Equal(t, "signals", names[len(names)-1], "the row is the last one")
-	require.Len(t, names, 15)
+	require.Len(t, names, 14)
 	require.NoError(t, capability.Validate([]string{"signals", "log.v2"}), "it is declared beside the log capabilities")
 }
 
