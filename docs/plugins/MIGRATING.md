@@ -52,9 +52,9 @@ The entry says what a plugin author changes. A test fails for a major that ended
 
 One entry for each major that ended, newest first.
 
-### `sdk/link@1` → `sdk/link@2` (SDK v0.47.0)
+### `sdk/link@1` → `sdk/link@2`
 
-**What broke.** `KindAWSLogsGroup` (`aws.logs.group`) is removed, and `aws.ec2.instance`, `aws.ebs.volume`, `aws.efs.filesystem`, `aws.efs.accesspoint` and `aws.vpc.id` refuse an identifier that is not in lower case. `KeyField` gains `When`, a `KeyCondition`, and the kinds of AWS read the forms that a body carries.
+**What broke.** In SDK `v0.47.0`, `KindAWSLogsGroup` (`aws.logs.group`) is removed, and `aws.ec2.instance`, `aws.ebs.volume`, `aws.efs.filesystem`, `aws.efs.accesspoint` and `aws.vpc.id` refuse an identifier that is not in lower case. `KeyField` gains `When`, a `KeyCondition`, and the kinds of AWS read the forms that a body carries.
 
 **Why.** A log group named by its name alone joined the groups of two accounts as one resource, `SG-0123abcd` is a name and joins no group, and a condition lets a field be read for the records it is about: a Service of type `LoadBalancer`, a volume of one driver.
 
