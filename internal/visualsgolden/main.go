@@ -8,7 +8,7 @@
 //	git -C <omniview> worktree remove /tmp/omniview-golden
 //
 // It adds the corpus to the host's package derived as a test, runs that test and
-// removes it again.
+// removes it again. It refuses when the host already has a file of that name.
 package main
 
 import (
@@ -45,7 +45,7 @@ func main() {
 	}
 }
 
-func generate(ctx context.Context, host string) (err error) {
+func generate(ctx context.Context, host string) error {
 	if host == "" {
 		return errors.New("-host is required")
 	}
@@ -61,13 +61,27 @@ func generate(ctx context.Context, host string) (err error) {
 		return err
 	}
 	test := filepath.Join(host, "backend", "pkg", "derived", "zz_visuals_golden_test.go")
-	if err = os.WriteFile(test, corpus, ownerOnly); err != nil {
+	return withNewFile(test, corpus, func() error {
+		run := exec.CommandContext(ctx, "go", "test", "-run", "^TestWriteVisualsGolden$", "-count=1",
+			"./backend/pkg/derived")
+		run.Dir = host
+		run.Env = append(os.Environ(), "GOWORK=off", "VISUALS_GOLDEN="+out)
+		run.Stdout, run.Stderr = os.Stdout, os.Stderr
+		return run.Run()
+	})
+}
+
+// withNewFile runs use while a file of content is at name. It creates the file,
+// so it never writes over one, and removes only the file it created.
+func withNewFile(name string, content []byte, use func() error) (err error) {
+	file, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, ownerOnly)
+	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, os.Remove(test)) }()
-	run := exec.CommandContext(ctx, "go", "test", "-run", "^TestWriteVisualsGolden$", "-count=1", "./backend/pkg/derived")
-	run.Dir = host
-	run.Env = append(os.Environ(), "GOWORK=off", "VISUALS_GOLDEN="+out)
-	run.Stdout, run.Stderr = os.Stdout, os.Stderr
-	return run.Run()
+	defer func() { err = errors.Join(err, os.Remove(name)) }()
+	_, err = file.Write(content)
+	if err = errors.Join(err, file.Close()); err != nil {
+		return err
+	}
+	return use()
 }

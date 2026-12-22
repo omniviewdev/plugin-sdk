@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 )
 
 // ScalarKind is the type of a selector value.
@@ -66,10 +67,14 @@ func (s Scalar) MarshalJSON() ([]byte, error) {
 	return nil, errors.New("unset selector value")
 }
 
-// UnmarshalJSON decodes a plain JSON string, number or boolean. Of a string
-// longer than any a rule admits it keeps only the start, past 512 bytes, which
-// [ValidateRule] still refuses.
+// UnmarshalJSON decodes a plain JSON string, number or boolean. It refuses a
+// text over [MaxRuleBytes] without reading it. Of a string longer than any a
+// rule admits it keeps only the start, past 512 bytes, which [ValidateRule]
+// still refuses.
 func (s *Scalar) UnmarshalJSON(data []byte) error {
+	if len(data) > MaxRuleBytes {
+		return fmt.Errorf("a selector value is larger than %d MiB", MaxRuleBytes/mib)
+	}
 	data = bytes.TrimSpace(data)
 	if len(data) == 0 {
 		return errors.New("missing selector value")

@@ -95,6 +95,20 @@ func TestAnOverLongStringIsNotDecodedWhole(t *testing.T) {
 		"condition 1: a text value is longer than 256 bytes or is not UTF-8")
 }
 
+// A selector value decoded on its own has the bound of a rule, and the refusal does not repeat it.
+func TestAScalarLargerThanARuleIsNotDecoded(t *testing.T) {
+	overflowing := "1" + strings.Repeat("0", visuals.MaxRuleBytes)
+	padded := "true" + strings.Repeat(" ", visuals.MaxRuleBytes)
+	for _, data := range []string{overflowing, `"` + overflowing + `"`, padded} {
+		var value visuals.Scalar
+		require.EqualError(t, value.UnmarshalJSON([]byte(data)), "a selector value is larger than 4 MiB")
+		require.Zero(t, value)
+	}
+	var value visuals.Scalar
+	require.NoError(t, value.UnmarshalJSON([]byte("1"+strings.Repeat(" ", visuals.MaxRuleBytes-1))))
+	require.Equal(t, visuals.NumberScalar(1), value)
+}
+
 func TestAMessageCutsTheTextItRepeats(t *testing.T) {
 	name := strings.Repeat("u", 100_000)
 	_, err := visuals.DecodeRule(json.RawMessage(`{"` + name + `":1}`))
