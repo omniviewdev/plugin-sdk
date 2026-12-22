@@ -76,7 +76,7 @@ func TestParseRefusesWhatItShouldNot(t *testing.T) {
 	huge := []byte(head + strings.Repeat(" ", contract.MaxIndexBytes))
 	_, err = contract.ParseIndex(huge)
 	require.ErrorIs(t, err, contract.ErrIndexTooLarge)
-	_, err = contract.ParseSnapshot(huge)
+	_, err = contract.ParseSnapshot(append(huge, make([]byte, contract.MaxSnapshotBytes-contract.MaxIndexBytes)...))
 	require.ErrorIs(t, err, contract.ErrIndexTooLarge)
 }
 
@@ -143,6 +143,9 @@ func TestIndexHoldsNoDetail(t *testing.T) {
 		"value:omniview.x.v1.E.V=0":                 true,
 		"reserved:omniview.x.v1.M:number=3":         true,
 		"prop:pkg.T.name:string":                    true,
+		"member:DataTableProps.columns":             true,
+		"export:DataTable":                          false,
+		"member":                                    false,
 		"rpc:omniview.x.v1.S.M:a->b":                false,
 		"message:omniview.x.v1.M":                   false,
 		"enum:omniview.x.v1.E":                      false,

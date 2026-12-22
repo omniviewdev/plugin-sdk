@@ -3,6 +3,7 @@ package contractgen_test
 import (
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -107,6 +108,37 @@ func TestAgainstRules(t *testing.T) {
 	t.Run("a surface of the baseline that left the table is not this check's", func(t *testing.T) {
 		require.Empty(t, contractgen.Against(nil, base))
 	})
+}
+
+// A snapshot holds every item of its surface, so it may be larger than an index: the committed files and the files of
+// a ref are both read through the limit of a snapshot.
+func TestASnapshotAboveTheIndexLimitIsRead(t *testing.T) {
+	items := []contract.Item{}
+	for i := range 6000 {
+		items = append(items, contract.Item{Key: fmt.Sprintf("member:Widget%06d.property", i)})
+	}
+	large := contract.Snapshot{
+		ID: "host/kit@0", Native: "kit", Kind: []string{"ts"}, Direction: contract.Provided,
+		Digest: contract.ItemsDigest(items), Items: items,
+	}
+	data, err := contract.MarshalSnapshot(large)
+	require.NoError(t, err)
+	require.Greater(t, len(data), contract.MaxIndexBytes)
+
+	dir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, contractgen.SnapshotDir), 0o750))
+	require.NoError(t, os.WriteFile(
+		filepath.Join(dir, contractgen.SnapshotDir, contract.SnapshotFile(large.ID)), data, 0o600))
+	committed, err := contractgen.CommittedSnapshots(os.DirFS(dir))
+	require.NoError(t, err)
+	require.Equal(t, large, committed[large.ID])
+
+	git(t, dir, "init", "-q")
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "one")
+	baseline, err := contractgen.ReadBaseline(t.Context(), dir, "HEAD")
+	require.NoError(t, err)
+	require.Equal(t, large, baseline[large.ID])
 }
 
 // git runs a git command in dir with no user configuration, and fails the test when it fails.
@@ -236,15 +268,15 @@ func (f countingFile) Read(p []byte) (int, error) {
 
 var _ io.Reader = countingFile{}
 
-// A snapshot file is read through the limit of the format, so a file of any size costs at most that much.
+// A snapshot file is read through the limit of a snapshot, so a file of any size costs at most that much.
 func TestSnapshotsAreReadThroughTheLimit(t *testing.T) {
 	var read int
 	files := fstest.MapFS{
 		path.Join(contractgen.SnapshotDir, contract.SnapshotFile("sdk/capabilities@1")): {
-			Data: make([]byte, 8*contract.MaxIndexBytes),
+			Data: make([]byte, 8*contract.MaxSnapshotBytes),
 		},
 	}
 	_, err := contractgen.GenerateFrom(countingFS{files: files, read: &read}, nil)
 	require.ErrorIs(t, err, contract.ErrIndexTooLarge)
-	require.LessOrEqual(t, read, contract.MaxIndexBytes+1)
+	require.LessOrEqual(t, read, contract.MaxSnapshotBytes+1)
 }

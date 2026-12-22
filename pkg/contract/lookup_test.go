@@ -101,10 +101,17 @@ func TestReadSnapshotIsBoundedAndStrict(t *testing.T) {
 	name := contract.SnapshotFile(id)
 
 	var read int
-	huge := countingFS{files: fstest.MapFS{name: {Data: make([]byte, 8*contract.MaxIndexBytes)}}, read: &read}
+	huge := countingFS{files: fstest.MapFS{name: {Data: make([]byte, 8*contract.MaxSnapshotBytes)}}, read: &read}
 	_, err := contract.ReadSnapshot(huge, id)
 	require.ErrorIs(t, err, contract.ErrIndexTooLarge)
-	require.LessOrEqual(t, read, contract.MaxIndexBytes+1)
+	require.Zero(t, read, "refused by its size, before it is read")
+
+	// A file that grew after its size was taken is read through the limit all the same.
+	grown := leakyFS{MapFS: fstest.MapFS{name: {Data: []byte("{}")}}, read: &read, size: 2 * contract.MaxSnapshotBytes}
+	_, err = contract.ReadSnapshot(grown, id)
+	require.ErrorIs(t, err, contract.ErrIndexTooLarge)
+	require.Positive(t, read)
+	require.LessOrEqual(t, read, contract.MaxSnapshotBytes+1)
 
 	valid := `{"id":"sdk/capabilities@1","native":"CapabilitiesMajor","revision":0,"kind":["enum"],` +
 		`"direction":"produced","items":[{"key":"capability:a","since":0}]}`

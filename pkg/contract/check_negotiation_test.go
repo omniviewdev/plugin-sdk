@@ -252,8 +252,7 @@ func detailRow(t *testing.T, index contract.Index, id string) contract.Snapshot 
 }
 
 // The snapshot files of a folder resolve detail, read within the folder bound; a snapshot that is not the one the row
-// describes, or cannot be read, or is not a regular file, is not used. (This drives the reader on an fs.FS; the public
-// CheckWithSnapshots takes a directory path and reads it through an os.Root, see the unix test.)
+// describes, or cannot be read, or is not a regular file, is not used.
 func TestDetailFromAFolderOfSnapshots(t *testing.T) {
 	detail := item("field:x.M.f=1:singular:string:json=f", 1)
 	full := surfaceOf(hostRow, 2, detail, item(rpcA, 0))

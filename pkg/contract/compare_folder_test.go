@@ -114,11 +114,12 @@ func TestAFolderIsBoundedInAllItsFiles(t *testing.T) {
 	require.LessOrEqual(t, contract.MaxFolderBytes, 4<<20, "the committed snapshots are about half a MiB")
 }
 
-// leakyFS lists files that say they are small and hand over a good deal before they fail, as a file system that is
-// failing may: a read returns bytes together with an error.
+// leakyFS lists files that say they are small and hand over size bytes before they fail, as a file system that is
+// failing may (a read returns bytes together with an error), or as a file that grew does.
 type leakyFS struct {
 	fstest.MapFS
 	read *int
+	size int
 }
 
 type leakyFile struct {
@@ -132,7 +133,7 @@ func (f leakyFS) Open(name string) (fs.File, error) {
 	if err != nil || name == "." {
 		return file, err
 	}
-	return &leakyFile{File: file, left: contract.MaxIndexBytes - 1, read: f.read}, nil
+	return &leakyFile{File: file, left: f.size, read: f.read}, nil
 }
 
 func (f *leakyFile) Read(p []byte) (int, error) {
@@ -156,7 +157,8 @@ func TestABudgetIsChargedForABrokenRead(t *testing.T) {
 	for i := range 40 {
 		files[contract.SnapshotFile("sdk/s"+strconv.Itoa(i)+"@1")] = &fstest.MapFile{Data: []byte("{}")}
 	}
-	report := contract.CompareFolders(leakyFS{MapFS: files, read: &read}, fstest.MapFS{})
+	leaky := leakyFS{MapFS: files, read: &read, size: contract.MaxIndexBytes - 1}
+	report := contract.CompareFolders(leaky, fstest.MapFS{})
 	require.NoError(t, report.Err)
 	require.Equal(t, contract.VerdictUnreadable, report.Verdict())
 	require.LessOrEqual(t, read, contract.MaxFolderBytes+1)

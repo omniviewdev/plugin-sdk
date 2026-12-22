@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/fstest"
 
 	"github.com/stretchr/testify/require"
 
@@ -75,6 +76,22 @@ func TestKubernetesSizedFactsPass(t *testing.T) {
 	report := contract.Check(facts, index)
 	require.Equal(t, contract.VerifyPass, report.Verdict, "%+v", report.Findings)
 	require.Empty(t, report.Findings)
+}
+
+// BenchmarkCheckWithFolder is tier 1 for a host's surface with a detail item: its snapshot, about as large as the kit's
+// will be, is read, decoded and hashed on every call.
+func BenchmarkCheckWithFolder(b *testing.B) {
+	full, data := largeSnapshot(b, 252<<10)
+	folder := fstest.MapFS{contract.SnapshotFile(full.ID): {Data: data}}
+	index := hostIndexWithout(full, []contract.Item{}...)
+	facts := factsOf(use(full.ID, 0, full.Items[0].Key))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		if contract.CheckWithFolder(facts, index, folder).Verdict != contract.VerifyPass {
+			b.Fatal("the item is not found")
+		}
+	}
 }
 
 // BenchmarkCheck is tier 1 on a warm index with facts of the size of the Kubernetes plugin. The target is a p95 under

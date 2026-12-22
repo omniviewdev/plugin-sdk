@@ -19,15 +19,15 @@ import (
 // fails a check is unreadable and is never called compatible; and no message holds a byte of the input, except an item
 // key or a surface id that passed the checks, which is bounded, printable and made of the characters the format allows.
 
-// Bounds that a document must meet to be compared, in addition to MaxIndexBytes.
+// Bounds that a document must meet to be compared, in addition to MaxIndexBytes for an index and MaxSnapshotBytes for
+// a snapshot.
 const (
 	// MaxSurfaces is the most surfaces an index, or a folder of snapshots, may hold.
 	MaxSurfaces = 1024
 	// MaxItems is the most items one surface may hold.
 	MaxItems = 16384
 	// MaxFolderBytes is the most that the files of one folder of snapshots may hold together: the sizes that the
-	// listing gives are added before any file is opened. The committed snapshots are about half a MiB, and a surface
-	// that outgrows its own file fails ReadSnapshot long before it reaches this.
+	// listing gives are added before any file is opened. The committed snapshots are about half a MiB.
 	MaxFolderBytes = 4 << 20
 
 	maxKinds        = 16
@@ -490,7 +490,7 @@ func (s *side) sort(entries []fs.DirEntry) map[string]bool {
 // readInto reads the snapshot of an id from a folder into a side, through a limit of what is left to read of the
 // folder, and returns the bytes read.
 func readInto(s *side, folder fs.FS, id string, remaining int) int {
-	snapshot, read, err := readSnapshot(folder, id, min(MaxIndexBytes, remaining))
+	snapshot, read, err := readSnapshot(folder, id, min(MaxSnapshotBytes, remaining))
 	if err != nil || validateSnapshot(snapshot, true) != nil {
 		s.unreadable[id] = true
 		return read

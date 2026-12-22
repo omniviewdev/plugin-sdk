@@ -24,12 +24,41 @@ func CompareDirectories(this, that string) Report {
 	return CompareFolders(rootFolder{first}, rootFolder{second})
 }
 
+// RootedFolder is the directory of root as a folder of snapshot files, for CheckWithFolder, ReadSnapshot and
+// CompareFolders, read as CompareDirectories reads one: regular files of that one level only, nothing that leads out of
+// the directory, and an open that does not wait for the writer of a pipe put in the place of a file. The caller closes
+// root, after the last read.
+func RootedFolder(root *os.Root) fs.FS { return rootFolder{root} }
+
 // rootFolder is a folder opened as a root. It holds the entries of one level, and opens regular files only.
 type rootFolder struct{ root *os.Root }
 
+// oneLevel refuses a name that is neither the folder nor an entry of it.
+func oneLevel(op, name string) error {
+	if !fs.ValidPath(name) || strings.Contains(name, "/") {
+		return &fs.PathError{Op: op, Path: name, Err: fs.ErrInvalid}
+	}
+	return nil
+}
+
+// Lstat and ReadLink make the folder an fs.ReadLinkFS, so that what an entry is can be asked without opening it.
+func (r rootFolder) Lstat(name string) (fs.FileInfo, error) {
+	if err := oneLevel("lstat", name); err != nil {
+		return nil, err
+	}
+	return r.root.Lstat(name)
+}
+
+func (r rootFolder) ReadLink(name string) (string, error) {
+	if err := oneLevel("readlink", name); err != nil {
+		return "", err
+	}
+	return r.root.Readlink(name)
+}
+
 func (r rootFolder) Open(name string) (fs.File, error) {
-	if !fs.ValidPath(name) || (name != "." && strings.Contains(name, "/")) {
-		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrInvalid}
+	if err := oneLevel("open", name); err != nil {
+		return nil, err
 	}
 	if name == "." {
 		return r.root.Open(".")

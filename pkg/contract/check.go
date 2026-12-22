@@ -73,15 +73,26 @@ func markedNegotiated(surface, key string) bool { return sdkMarkers()[surface][k
 // one included, is a refusal (contract.facts-invalid): the archive is defective. subject names the plugin for a report
 // that has no readable facts; it is written only if it is fit to be.
 func CheckDocument(subject Plugin, document []byte, index Index) VerifyReport {
+	return checkDocument(subject, document, index, embeddedDetails)
+}
+
+// CheckDocumentWithFolder is CheckDocument for a host that holds the snapshot files of its own surfaces in folder,
+// which it reads as CheckWithFolder does. A file that is there and cannot be read is the same refusal, never the
+// unverified of an archive with no facts.
+func CheckDocumentWithFolder(subject Plugin, document []byte, index Index, folder fs.FS) VerifyReport {
+	return checkDocument(subject, document, index, hostDetails(folder))
+}
+
+func checkDocument(subject Plugin, document []byte, index Index, details detailSource) VerifyReport {
 	if document == nil {
-		return Check(NoFacts(subject), index)
+		return check(NoFacts(subject), index, details)
 	}
 	facts, err := ParseFacts(document)
 	if err != nil {
 		report := newReport(subject, index)
 		return report.Add(stageFinding(RuleFactsInvalid))
 	}
-	return Check(facts, index)
+	return check(facts, index, details)
 }
 
 // Check checks facts against an index and reports, per surface the plugin uses:
@@ -91,15 +102,27 @@ func CheckDocument(subject Plugin, document []byte, index Index) VerifyReport {
 //	K003  the plugin needs a revision above the index's (a plugin that is newer than the build)
 //	K004  an item that the plugin lists is not in the index at that major
 //
-// and K007 for facts that are absent. A detail item (a field, a value, a reservation, a JSON property) is not in an
-// index; it is looked up in the snapshot of the build that the row describes, which Check has for the surfaces of this
-// SDK build (the row must be that build's: the same revision and digest). Where no snapshot stands in, the item is
-// unverifiable, a finding of its own that makes the verdict unverified: it is never passed. Facts that fail
-// ValidateFacts are a refusal of their own; an index row that cannot be believed is the checker's failure
-// (contract.index-invalid), a warning with the verdict unverified. The findings are ordered by surface, then K003
-// before the items, items in ascending order, errors before the rest, at most MaxFindings of them, the notice that
-// says more were left out included.
+// and K007 for facts that are absent. A detail item (a field, a value, a reservation, a JSON property, a member of a
+// type) is not in an index; it is looked up in the snapshot of the build that the row describes, which Check has for
+// the surfaces of this SDK build (the row must be that build's: the same revision and digest); a host that has its own
+// surfaces passes their snapshots to CheckWithFolder. Where no snapshot stands in, the item is unverifiable, a finding
+// of its own that makes the verdict unverified: it is never passed. Facts that fail ValidateFacts are a refusal of
+// their own; an index row that cannot be believed is the checker's failure (contract.index-invalid), a warning with the
+// verdict unverified. The findings are ordered by surface, then K003 before the items, items in ascending order, errors
+// before the rest, at most MaxFindings of them, the notice that says more were left out included.
 func Check(facts Facts, index Index) VerifyReport { return check(facts, index, embeddedDetails) }
+
+// CheckWithFolder is Check for a host that holds the snapshot files of its own surfaces in folder, such as one it
+// embeds. A detail item is looked up in the snapshot of this SDK build where that is the one its row describes, and
+// else in folder; either is used only if it has the row's revision and digest, and its own digest is right. folder is
+// the folder of the snapshot files themselves (for an embedded tree, fs.Sub(files, "snapshots")): one that holds them
+// anywhere else resolves nothing, and the items are unverifiable. It is read as ReadSnapshot reads one, at most
+// MaxFolderBytes in all, and each call reads it again. A directory on disk is given as RootedFolder.
+//
+// CheckWithSnapshots, which takes a directory, does not look in the embedded snapshots.
+func CheckWithFolder(facts Facts, index Index, folder fs.FS) VerifyReport {
+	return check(facts, index, hostDetails(folder))
+}
 
 // CheckWithSnapshots is Check with the snapshot files of the build that the index describes, in a directory on disk
 // (a host's, an archive's). The directory is opened as a root and read as CompareDirectories reads one: an entry that
@@ -107,6 +130,10 @@ func Check(facts Facts, index Index) VerifyReport { return check(facts, index, e
 // nothing leads out of the directory, and at most MaxFolderBytes are read in all. A snapshot is read only for a
 // surface that has a detail item, and is used only if it is the one the row describes: the same revision and digest,
 // and its own digest right. Anything else, a directory that cannot be opened included, leaves the item unverifiable.
+//
+// Only the directory is looked in: unlike CheckWithFolder, it does not answer a row of this SDK build from the embedded
+// snapshots, so the directory is to hold those too. An index that merges a host's rows with the SDK's, with a directory
+// of the host's snapshots only, goes to CheckWithFolder with RootedFolder.
 func CheckWithSnapshots(facts Facts, index Index, dir string) VerifyReport {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -172,14 +199,27 @@ func embeddedDetails(row Snapshot) (Snapshot, bool) {
 	return snapshot, matches(snapshot, row)
 }
 
-// folderDetails is the source of CheckWithSnapshots: the files of a folder, read within MaxFolderBytes in all.
+// hostDetails is the source of CheckWithFolder: the embedded snapshot of the row if the row is this build's, else the
+// folder's.
+func hostDetails(folder fs.FS) detailSource {
+	host := folderDetails(folder)
+	return func(row Snapshot) (Snapshot, bool) {
+		if snapshot, found := embeddedDetails(row); found {
+			return snapshot, true
+		}
+		return host(row)
+	}
+}
+
+// folderDetails reads the files of a folder, within MaxFolderBytes in all: the source of CheckWithSnapshots and, behind
+// the embedded snapshots, of CheckWithFolder.
 func folderDetails(folder fs.FS) detailSource {
 	budget := MaxFolderBytes
 	return func(row Snapshot) (Snapshot, bool) {
 		if row.Digest == "" || budget <= 0 {
 			return Snapshot{}, false
 		}
-		snapshot, read, err := readSnapshot(folder, row.ID, min(MaxIndexBytes, budget))
+		snapshot, read, err := readSnapshot(folder, row.ID, min(MaxSnapshotBytes, budget))
 		budget -= read
 		if err != nil || !matches(snapshot, row) {
 			return Snapshot{}, false

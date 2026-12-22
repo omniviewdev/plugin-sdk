@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"reflect"
 	"strconv"
 	"strings"
@@ -19,8 +20,12 @@ const IndexFormat = "omniview.contract-index/v1"
 // IndexOwnerSDK is the owner of an index that this module writes.
 const IndexOwnerSDK = "sdk"
 
-// MaxIndexBytes bounds an index or a snapshot before it is decoded. The committed index stays well below it.
+// MaxIndexBytes bounds an index, and a facts file, before it is decoded. The committed index stays well below it.
 const MaxIndexBytes = 256 << 10
+
+// MaxSnapshotBytes bounds one snapshot file before it is decoded. A snapshot holds every item of its surface, the
+// detail that an index leaves out among them, so it may be larger than an index.
+const MaxSnapshotBytes = 1 << 20
 
 // Item is one thing a surface provides: a capability name, a trait, a manifest key.
 type Item struct {
@@ -107,14 +112,15 @@ const NegotiatedKind = "negotiated"
 func NegotiatedKey(key string) string { return NegotiatedKind + ":" + key }
 
 // IsDetail reports whether an item key is detail: held by the snapshot file of its surface and not by the index. The
-// detail kinds are field, value, reserved and prop: the number, label and type of a field, an enum value, a
-// reservation and a JSON property. The index holds the structure around them, which is what a check against a build
-// asks about, so it stays under MaxIndexBytes as the protos grow. A detail that changes still moves the revision of its
-// surface, which the index holds.
+// detail kinds are field, value, reserved, prop and member: the number, label and type of a field, an enum value, a
+// reservation, a JSON property and a member of an exported type (a host's surfaces have members; none of the SDK's
+// does). The index holds the structure around them, which is what a check against a build asks about, so it stays under
+// MaxIndexBytes as the protos and the types grow. A detail that changes still moves the revision of its surface, which
+// the index holds.
 func IsDetail(key string) bool {
 	kind, _, _ := strings.Cut(key, ":")
 	switch kind {
-	case "field", "value", "reserved", "prop":
+	case "field", "value", "reserved", "prop", "member":
 		return strings.Contains(key, ":")
 	}
 	return false
@@ -165,14 +171,15 @@ func marshal(value any) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// ErrIndexTooLarge reports a document above MaxIndexBytes.
-var ErrIndexTooLarge = errors.New("contract: the document is larger than the index limit")
+// ErrIndexTooLarge reports a document above its limit: MaxSnapshotBytes for a snapshot, MaxIndexBytes for an index
+// and a facts file.
+var ErrIndexTooLarge = errors.New("contract: the document is larger than its limit")
 
-// ParseSnapshot reads one snapshot file. It refuses a document above MaxIndexBytes before decoding it, a key it does
-// not know, and a second JSON value.
+// ParseSnapshot reads one snapshot file. It refuses a document above MaxSnapshotBytes before decoding it, more than
+// MaxItems items or more kinds than the format allows, a key it does not know, and a second JSON value.
 func ParseSnapshot(data []byte) (Snapshot, error) {
 	var snapshot Snapshot
-	if err := decodeStrict(data, &snapshot); err != nil {
+	if err := decodeStrict(data, &snapshot, MaxSnapshotBytes); err != nil {
 		return Snapshot{}, err
 	}
 	return snapshot, nil
@@ -182,7 +189,7 @@ func ParseSnapshot(data []byte) (Snapshot, error) {
 // second JSON value and a format other than IndexFormat.
 func ParseIndex(data []byte) (Index, error) {
 	var index Index
-	if err := decodeStrict(data, &index); err != nil {
+	if err := decodeStrict(data, &index, MaxIndexBytes); err != nil {
 		return Index{}, err
 	}
 	if index.Format != IndexFormat {
@@ -191,16 +198,16 @@ func ParseIndex(data []byte) (Index, error) {
 	return index, nil
 }
 
-// decodeStrict decodes one document into a pointer to a struct. encoding/json matches a member in any case, keeps the
-// last of two equal members and stops after the first value, so the document is checked first: every object member
-// has exactly the name of a field, once, and one value is followed by the end of the input. Messages name no member
-// and no value of the document.
-func decodeStrict(data []byte, into any) error {
-	if len(data) > MaxIndexBytes {
+// decodeStrict decodes one document of at most limit bytes into a pointer to a struct. encoding/json matches a member
+// in any case, keeps the last of two equal members and stops after the first value, so the document is checked first:
+// every object member has exactly the name of a field, once, and one value is followed by the end of the input.
+// Messages name no member and no value of the document.
+func decodeStrict(data []byte, into any, limit int) error {
+	if len(data) > limit {
 		return ErrIndexTooLarge
 	}
 	walker := json.NewDecoder(bytes.NewReader(data))
-	if err := walkExact(walker, reflect.TypeOf(into).Elem(), 0); err != nil {
+	if err := walkExact(walker, reflect.TypeOf(into).Elem(), 0, math.MaxInt); err != nil {
 		return err
 	}
 	if _, err := walker.Token(); !errors.Is(err, io.EOF) {
@@ -217,8 +224,8 @@ func decodeStrict(data []byte, into any) error {
 // maxDepth bounds the nesting that the walk follows, whatever the document nests.
 const maxDepth = 16
 
-// walkExact consumes one value of the decoder, which is to have the shape of t.
-func walkExact(decoder *json.Decoder, t reflect.Type, depth int) error {
+// walkExact consumes one value of the decoder, which is to have the shape of t. A list may hold at most most elements.
+func walkExact(decoder *json.Decoder, t reflect.Type, depth, most int) error {
 	if depth > maxDepth {
 		return errors.New("contract: the document nests too deeply")
 	}
@@ -241,8 +248,11 @@ func walkExact(decoder *json.Decoder, t reflect.Type, depth int) error {
 		if t != nil && t.Kind() == reflect.Slice {
 			element = t.Elem()
 		}
-		for decoder.More() {
-			if err = walkExact(decoder, element, depth+1); err != nil {
+		for n := 0; decoder.More(); n++ {
+			if n == most {
+				return invalid("a list is longer than the format allows")
+			}
+			if err = walkExact(decoder, element, depth+1, math.MaxInt); err != nil {
 				return err
 			}
 		}
@@ -251,6 +261,21 @@ func walkExact(decoder *json.Decoder, t reflect.Type, depth int) error {
 	}
 	_, err = decoder.Token()
 	return err
+}
+
+// listBound is how many elements the walk lets the list of a member hold. A snapshot file may be long enough to hold
+// more items and kinds than the format allows, so the two lists of a snapshot, a file or a row of an index, are bounded
+// here, before anything is decoded into them; the other lists are bounded by the bytes of their document.
+func listBound(t reflect.Type, member string) int {
+	if t == reflect.TypeFor[Snapshot]() {
+		switch member {
+		case "kind":
+			return maxKinds
+		case "items":
+			return MaxItems
+		}
+	}
+	return math.MaxInt
 }
 
 // walkObject consumes the members of an object up to its closing brace. A struct names the members it allows; a type
@@ -280,7 +305,7 @@ func walkObject(decoder *json.Decoder, t reflect.Type, depth int) error {
 			return errors.New("contract: a member is there twice")
 		}
 		seen[name] = true
-		if err = walkExact(decoder, field, depth+1); err != nil {
+		if err = walkExact(decoder, field, depth+1, listBound(t, name)); err != nil {
 			return err
 		}
 	}
