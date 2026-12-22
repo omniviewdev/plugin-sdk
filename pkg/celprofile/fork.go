@@ -40,7 +40,7 @@ func probeNumeric() (numericAnswers, error) {
 		if err = issues.Err(); err != nil {
 			return answers, err
 		}
-		program, programErr := env.Program(ast, ProgramOptions()...)
+		program, programErr := env.Program(ast, programOptions()...)
 		if programErr != nil {
 			return answers, programErr
 		}

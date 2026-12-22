@@ -61,7 +61,9 @@ func TestProgramOptions(t *testing.T) {
 		t.Helper()
 		ast, issues := env.Compile(source)
 		require.NoError(t, issues.Err(), source)
-		program, err := env.Program(ast, celprofile.ProgramOptions()...)
+		options, err := celprofile.ProgramOptions()
+		require.NoError(t, err)
+		program, err := env.Program(ast, options...)
 		require.NoError(t, err, source)
 		return program
 	}

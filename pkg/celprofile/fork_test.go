@@ -18,6 +18,8 @@ import (
 // are from the fork's receipt, docs/numeric-comparison-review.md.
 func TestNumericComparisonsAreExact(t *testing.T) {
 	env := checkedEnv(t)
+	options, refused := celprofile.ProgramOptions()
+	require.NoError(t, refused)
 	for _, tc := range []struct {
 		source string
 		want   types.Bool
@@ -29,7 +31,7 @@ func TestNumericComparisonsAreExact(t *testing.T) {
 		t.Run(tc.source, func(t *testing.T) {
 			ast, issues := env.Compile(tc.source)
 			require.NoError(t, issues.Err())
-			program, err := env.Program(ast, celprofile.ProgramOptions()...)
+			program, err := env.Program(ast, options...)
 			require.NoError(t, err)
 			out, _, err := program.Eval(cel.NoVars())
 			require.NoError(t, err)

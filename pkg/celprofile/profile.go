@@ -53,7 +53,7 @@ var parser = sync.OnceValues(func() (*cel.Env, error) {
 // Extend, and never change the one returned.
 //
 // Parser refuses a cel-go which is not the exact-comparison fork, as Admit,
-// AdmitRegex and ToCEL do (see the package documentation).
+// AdmitRegex, ProgramOptions and ToCEL do (see the package documentation).
 func Parser() (*cel.Env, error) {
 	if err := exactNumeric(); err != nil {
 		return nil, err
@@ -67,7 +67,19 @@ func Parser() (*cel.Env, error) {
 // a cancelled context stops a long evaluation. The cost an evaluation reports
 // depends on these options, so a caller that counts it builds its program with
 // them. The slice is the caller's, to append the options of its own.
-func ProgramOptions() []cel.ProgramOption {
+//
+// A program needs no environment of Parser, so ProgramOptions refuses a cel-go
+// which is not the fork too.
+func ProgramOptions() ([]cel.ProgramOption, error) {
+	if err := exactNumeric(); err != nil {
+		return nil, err
+	}
+	return programOptions(), nil
+}
+
+// programOptions are ProgramOptions without the question about the fork, for the
+// probe which answers it.
+func programOptions() []cel.ProgramOption {
 	return []cel.ProgramOption{
 		cel.EvalOptions(cel.OptOptimize, cel.OptTrackCost),
 		cel.CostLimit(MaxCost),
