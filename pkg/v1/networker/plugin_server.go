@@ -8,6 +8,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -260,7 +261,7 @@ func (s *PluginServer) StartResourcePortForwardSession(
 		return nil, resourceplugin.ResourceRPCError(err)
 	}
 	out := &networkerpb.ResourcePortForwardSessionResponse{
-		ResourceWireVersion: ResourceWireVersion,
+		ResourceWireVersion: contract.NetworkerSessionWire,
 		Session:             wire,
 	}
 	if err = validateFrame(out); err != nil {

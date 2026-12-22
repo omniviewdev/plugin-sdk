@@ -17,6 +17,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
@@ -79,7 +80,7 @@ func boundBroker(t *testing.T, clock timeutil.Clock, opts PluginOpts, offer []pr
 
 // rawIssue is the frame the host client builds, for a sender which does not use the client.
 func rawIssue(r IssueRequest) *pb.IssueRequest {
-	return &pb.IssueRequest{Version: protocol.Version, IssuerId: r.IssuerID, CandidateKey: r.CandidateKey,
+	return &pb.IssueRequest{Version: contract.CredentialWire, IssuerId: r.IssuerID, CandidateKey: r.CandidateKey,
 		OperationId: r.OperationID, Target: convertList(r.Target, toClaim), Silent: r.Silent, MaxTtl: duration(r.MaxTTL)}
 }
 
@@ -410,7 +411,7 @@ func TestHostRefusesAnAWSDraftItDidNotNegotiate(t *testing.T) {
 			clock := timeutil.NewFakeClock()
 			opts := testOpts(clock)
 			peer := uncheckedPeer(t, clock, opts)
-			draft := &pb.ImportDrafts{Version: protocol.Version, Credentials: []*pb.CredentialDraft{{
+			draft := &pb.ImportDrafts{Version: contract.CredentialWire, Credentials: []*pb.CredentialDraft{{
 				LocalKey: "draft", Metadata: &pb.Metadata{TypeId: TypeAWSCredentials, IdentityLabel: "robot"},
 				Material: &pb.Material{Fields: map[string][]byte{
 					"access_key_id": []byte("AKIAEXAMPLE"), "secret_access_key": []byte("example-secret"),
@@ -436,7 +437,7 @@ func TestHostRefusesAnAWSDraftItDidNotNegotiate(t *testing.T) {
 // to the agreement too: the plugin never sends a host a field or a type that host did not negotiate.
 func TestPluginRefusesAnInterceptedReplyBeyondTheAgreement(t *testing.T) {
 	audience := []*pb.Claim{{Kind: ClaimOrigin, Value: "https://registry.example.test:443"}}
-	draft := &pb.ImportDrafts{Version: protocol.Version, Credentials: []*pb.CredentialDraft{{
+	draft := &pb.ImportDrafts{Version: contract.CredentialWire, Credentials: []*pb.CredentialDraft{{
 		LocalKey: "draft", Metadata: &pb.Metadata{TypeId: TypeAWSCredentials, IdentityLabel: "robot"},
 		Material: &pb.Material{Fields: map[string][]byte{
 			"access_key_id": []byte("AKIAEXAMPLE"), "secret_access_key": []byte("example-secret"),
@@ -473,7 +474,7 @@ func TestPluginRefusesAnInterceptedReplyBeyondTheAgreement(t *testing.T) {
 
 			issued, err := f.wire.Issue(ctx, rawIssue(testIssue()))
 			require.Equal(t, tc.code, status.Code(err))
-			imported, err := f.wire.Import(ctx, &pb.ImportRequest{Version: protocol.Version, TypeId: fixtureType,
+			imported, err := f.wire.Import(ctx, &pb.ImportRequest{Version: contract.CredentialWire, TypeId: fixtureType,
 				Document: []byte(canary)})
 			require.Equal(t, tc.code, status.Code(err))
 			if tc.code == codes.OK {

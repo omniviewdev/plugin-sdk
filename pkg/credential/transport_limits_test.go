@@ -18,7 +18,7 @@ import (
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
-	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
 )
@@ -105,7 +105,7 @@ func TestCredentialReplyLimitPrecedesResponseAdmission(t *testing.T) {
 	}
 	// Explicit per-call options cannot relax the terminal boundary either.
 	foreignReply.Store(over)
-	in := &pb.DiscoveryRequest{Version: protocol.Version, IssuerId: fixtureIssuer}
+	in := &pb.DiscoveryRequest{Version: contract.CredentialWire, IssuerId: fixtureIssuer}
 	_, err := fixture.client.rpc.Discover(t.Context(), in, grpc.MaxCallRecvMsgSize(4<<20))
 	require.Equal(t, codes.ResourceExhausted, status.Code(err))
 	require.Zero(t, probe.decodes.Load())
@@ -137,7 +137,9 @@ func TestCredentialRequestFrameLimits(t *testing.T) {
 	}
 	f := newFixture(t, clock, opts, fixtureConfig{bound: true})
 	handshake(t, f.client)
-	in := &pb.TypedMaterial{Version: protocol.Version, TypeId: fixtureType, Material: &pb.Material{Fields: material}}
+	in := &pb.TypedMaterial{
+		Version: contract.CredentialWire, TypeId: fixtureType, Material: &pb.Material{Fields: material},
+	}
 	n := len(value) - (proto.Size(in) - cw.MaxFrameBytes)
 	material["token"] = value[:n]
 	require.Equal(t, cw.MaxFrameBytes, proto.Size(in))

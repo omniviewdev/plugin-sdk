@@ -20,7 +20,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 
-	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
 )
@@ -248,7 +248,7 @@ func checkHostAcknowledgement(t *testing.T, method, phase string) {
 		}
 		switch phase {
 		case "wrong-message":
-			msg = &pb.Features{Version: protocol.Version} // Wire-compatible with a Version, but not this RPC's reply.
+			msg = &pb.Features{Version: contract.CredentialWire} // Wire-compatible with a Version, but not this RPC's reply.
 		case "before-export":
 			mutate(msg)
 		}
@@ -260,7 +260,7 @@ func checkHostAcknowledgement(t *testing.T, method, phase string) {
 		prompt:     func(context.Context, string, Prompt) (PromptDisposition, error) { return PromptPresented, nil },
 	}
 	f, _ := serverCallbackFixture(t, timeutil.NewFakeClock(), host, intercept)
-	req := serverRefusalCase{method: method, request: &pb.Rejection{Version: protocol.Version,
+	req := serverRefusalCase{method: method, request: &pb.Rejection{Version: contract.CredentialWire,
 		SourceRef: serverSourceRequest().GetSourceRef(), LeaseHandle: []byte("lease"),
 		Revision: 1, Reason: string(TargetRejected)}}
 	if method == pb.CredentialHost_Prompt_FullMethodName {
@@ -322,7 +322,7 @@ func TestRawServersRefuseLeaseAtLocalDeliveryExpiry(t *testing.T) {
 					if method == pb.CredentialPlugin_Renew_FullMethodName {
 						return f.wire.Renew(ctx, toOperation(testOperation()), opts...)
 					}
-					return f.wire.Issue(ctx, &pb.IssueRequest{Version: protocol.Version, IssuerId: fixtureIssuer,
+					return f.wire.Issue(ctx, &pb.IssueRequest{Version: contract.CredentialWire, IssuerId: fixtureIssuer,
 						CandidateKey: "candidate", OperationId: "expiry"}, opts...)
 				}
 			}
@@ -475,7 +475,7 @@ func checkRawIssuerWindow(t *testing.T, method, change string) {
 	var trailer metadata.MD
 	var err error
 	if method == pb.CredentialPlugin_Issue_FullMethodName {
-		req := &pb.IssueRequest{Version: protocol.Version, IssuerId: fixtureIssuer,
+		req := &pb.IssueRequest{Version: contract.CredentialWire, IssuerId: fixtureIssuer,
 			CandidateKey: "candidate", OperationId: "attempt", MaxTtl: duration(ttl)}
 		reply, err = f.wire.Issue(ctx, req, grpc.Trailer(&trailer))
 	} else {
@@ -664,7 +664,7 @@ func TestProtectedSendersRefuseOriginalRPCCanceledDuringExport(t *testing.T) {
 				require.NoError(t, err)
 				defer stop()
 				rpc = func() (proto.Message, error) {
-					return f.wire.Validate(t.Context(), &pb.TypedMaterial{Version: protocol.Version, TypeId: fixtureType,
+					return f.wire.Validate(t.Context(), &pb.TypedMaterial{Version: contract.CredentialWire, TypeId: fixtureType,
 						Material: &pb.Material{Fields: testMaterial()}}, grpc.Trailer(&trailer))
 				}
 			} else {

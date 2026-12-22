@@ -16,6 +16,7 @@ import (
 
 	"github.com/omniviewdev/plugin-sdk/internal/actionoutcome"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -91,7 +92,7 @@ func rawDryRun(
 	out := &resourcepb.Response{}
 	e := &envelope{message: out}
 	err = c.conn.Invoke(ctx, resourcepb.ResourceProvider_Call_FullMethodName,
-		&resourcepb.Request{Version: resourcev2.WireVersion, Operation: &resourcepb.Request_Action{Action: p}}, e,
+		&resourcepb.Request{Version: contract.ResourceWire, Operation: &resourcepb.Request_Action{Action: p}}, e,
 		grpc.MaxCallRecvMsgSize(MaxWireBytes), grpc.MaxCallSendMsgSize(MaxWireBytes))
 	if err == nil {
 		err = e.err
@@ -269,7 +270,7 @@ func rawDryRunStream(ctx context.Context, t *testing.T, c *Client, in resourcev2
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = stream.SendMsg(&resourcepb.ActionStreamRequest{Version: resourcev2.WireVersion, Action: input}); err != nil {
+	if err = stream.SendMsg(&resourcepb.ActionStreamRequest{Version: contract.ResourceWire, Action: input}); err != nil {
 		t.Fatal(err)
 	}
 	if err = stream.CloseSend(); err != nil {
@@ -340,7 +341,7 @@ func previewDocument(changes, warnings string) []byte {
 func TestPreviewJSONIsAdmittedAtTheWire(t *testing.T) {
 	response := (&resourcepb.Response{}).ProtoReflect().Descriptor()
 	frame := func(raw []byte) []byte {
-		version := protowire.AppendVarint(protowire.AppendTag(nil, 1, protowire.VarintType), uint64(resourcev2.WireVersion))
+		version := protowire.AppendVarint(protowire.AppendTag(nil, 1, protowire.VarintType), uint64(contract.ResourceWire))
 		return protowire.AppendBytes(protowire.AppendTag(version, 8, protowire.BytesType), raw)
 	}
 	valid, err := previewTestAnswer().MarshalJSON()
@@ -378,7 +379,7 @@ func TestPreviewJSONIsAdmittedAtTheWire(t *testing.T) {
 func TestPreviewWireGolden(t *testing.T) {
 	marshal := proto.MarshalOptions{Deterministic: true}
 	request, err := marshal.Marshal(&resourcepb.Request{
-		Version:   resourcev2.WireVersion,
+		Version:   contract.ResourceWire,
 		Operation: &resourcepb.Request_Action{Action: &resourcepb.ActionInput{Action: "scale", DryRun: true}},
 	})
 	if err != nil {
@@ -388,7 +389,7 @@ func TestPreviewWireGolden(t *testing.T) {
 		t.Fatalf("dry run request = %s", got)
 	}
 	response, err := marshal.Marshal(&resourcepb.Response{
-		Version: resourcev2.WireVersion, Result: &resourcepb.Response_PreviewJson{PreviewJson: []byte("{}")},
+		Version: contract.ResourceWire, Result: &resourcepb.Response_PreviewJson{PreviewJson: []byte("{}")},
 	})
 	if err != nil {
 		t.Fatal(err)

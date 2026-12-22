@@ -10,6 +10,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
 )
@@ -17,7 +18,7 @@ import (
 func (s *pluginServer) Negotiate(_ context.Context, r *pb.Features) (*pb.Features, error) {
 	offer := features(r.GetFeatures())
 	local := s.manager.advertise(offer)
-	agreed, err := protocol.Negotiate(protocol.Version, r.GetVersion(), local, offer, nil)
+	agreed, err := protocol.Negotiate(contract.CredentialWire, r.GetVersion(), local, offer, nil)
 	if err != nil {
 		return nil, classError(codes.FailedPrecondition)
 	}
@@ -27,7 +28,7 @@ func (s *pluginServer) Negotiate(_ context.Context, r *pb.Features) (*pb.Feature
 	if err = s.agreement.install(agreed); err != nil {
 		return nil, err
 	}
-	return &pb.Features{Version: protocol.Version, Features: offered(local)}, nil
+	return &pb.Features{Version: contract.CredentialWire, Features: offered(local)}, nil
 }
 
 // Declarations are shown only to a host that negotiated every extension they
@@ -78,7 +79,7 @@ func (s *pluginServer) Describe(ctx context.Context, r *pb.TypedMaterial) (*pb.D
 	if meta.Type != id {
 		return nil, classError(codes.Internal)
 	}
-	return &pb.Description{Version: protocol.Version, Metadata: toMetadata(meta)}, nil
+	return &pb.Description{Version: contract.CredentialWire, Metadata: toMetadata(meta)}, nil
 }
 
 func (s *pluginServer) Import(ctx context.Context, r *pb.ImportRequest) (*pb.ImportDrafts, error) {
@@ -113,7 +114,7 @@ func (s *pluginServer) Import(ctx context.Context, r *pb.ImportRequest) (*pb.Imp
 			return nil, classError(codes.Internal)
 		}
 	}
-	return &pb.ImportDrafts{Version: protocol.Version, Credentials: convertList(result.Credentials, toDraft),
+	return &pb.ImportDrafts{Version: contract.CredentialWire, Credentials: convertList(result.Credentials, toDraft),
 		Connections: convertList(result.Connections, toConnection)}, nil
 }
 
@@ -137,7 +138,7 @@ func (s *pluginServer) Discover(ctx context.Context, r *pb.DiscoveryRequest) (*p
 			return nil, classError(codes.DataLoss)
 		}
 	}
-	return &pb.Candidates{Version: protocol.Version, Candidates: convertList(candidates, toCandidate)}, nil
+	return &pb.Candidates{Version: contract.CredentialWire, Candidates: convertList(candidates, toCandidate)}, nil
 }
 
 func issuerNeedsHost(d *pb.Issuer) bool {
@@ -316,7 +317,7 @@ func (s *pluginServer) observation(ctx context.Context, r *pb.LeaseOperation, re
 	if _, valid := observationTime(at); !valid {
 		return nil, classError(codes.DataLoss)
 	}
-	return &pb.Observation{Version: protocol.Version, Outcome: string(v.Outcome), ObservedAt: at}, nil
+	return &pb.Observation{Version: contract.CredentialWire, Outcome: string(v.Outcome), ObservedAt: at}, nil
 }
 
 // An absent timestamp is not the Unix epoch, and Go's zero time is not an

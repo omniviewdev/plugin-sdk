@@ -10,6 +10,7 @@ import (
 	"testing/synctest"
 
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/activity"
 	"google.golang.org/grpc"
@@ -331,7 +332,8 @@ func TestReporterReplyLeavesOutRecordMembersOfV035(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			response, err := server.Report(context.Background(), &pb.ReportRequest{Version: Version, Operation: operation, Payload: payload})
+			response, err := server.Report(context.Background(),
+				&pb.ReportRequest{Version: contract.ActivityWire, Operation: operation, Payload: payload})
 			if err != nil {
 				t.Fatal(err)
 			}

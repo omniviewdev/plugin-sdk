@@ -8,6 +8,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
 )
@@ -116,7 +117,7 @@ func managerFromInventory(owner string, inventory *pb.Inventory) (*Manager, erro
 	if !cw.ValidPluginID(owner) {
 		return nil, errors.New("credential owner: invalid installed plugin ID")
 	}
-	if inventory.GetVersion() != protocol.Version {
+	if inventory.GetVersion() != contract.CredentialWire {
 		return nil, protocol.ErrUnsupportedVersion
 	}
 	err := inventoryCounts(len(inventory.GetTypes()), len(inventory.GetIssuers()), len(inventory.GetSlots()))
@@ -145,7 +146,7 @@ func inventoryCounts(types, issuers, slots int) error {
 // admission. Bound every other collection before allocating its wire shape.
 func authorInventory(opts PluginOpts) (*pb.Inventory, error) {
 	out := &pb.Inventory{
-		Version: protocol.Version,
+		Version: contract.CredentialWire,
 		Types:   make([]*pb.Type, len(opts.Types)),
 		Issuers: make([]*pb.Issuer, len(opts.Issuers)),
 	}

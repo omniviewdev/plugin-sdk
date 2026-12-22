@@ -11,6 +11,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -118,7 +119,9 @@ type actionCatalogServer struct {
 
 func (*actionCatalogServer) Call(ctx context.Context, request *resourcepb.Request) (*resourcepb.Response, error) {
 	if request.GetFeatures() != nil {
-		return &resourcepb.Response{Version: resourcev2.WireVersion, Result: &resourcepb.Response_Features{Features: &resourcepb.FeatureSet{}}}, nil
+		return &resourcepb.Response{
+			Version: contract.ResourceWire, Result: &resourcepb.Response_Features{Features: &resourcepb.FeatureSet{}},
+		}, nil
 	}
 	p := &streamProvider{}
 	v, err := p.Catalog(ctx, resourcev2.CatalogRequest{})
@@ -126,7 +129,9 @@ func (*actionCatalogServer) Call(ctx context.Context, request *resourcepb.Reques
 		return nil, err
 	}
 	catalog, err := resourcev2.ToProtoCatalog(v)
-	return &resourcepb.Response{Version: resourcev2.WireVersion, Result: &resourcepb.Response_Catalog{Catalog: catalog}}, err
+	return &resourcepb.Response{
+		Version: contract.ResourceWire, Result: &resourcepb.Response_Catalog{Catalog: catalog},
+	}, err
 }
 
 type unknownActionCodeServer struct {
@@ -146,10 +151,12 @@ func (*unknownActionCodeServer) StreamAction(
 	_ *resourcepb.ActionStreamRequest,
 	s resourcepb.ResourceAncillary_StreamActionServer,
 ) error {
-	if err := s.Send(&resourcepb.ActionStreamEvent{Version: resourcev2.WireVersion, Type: "ready"}); err != nil {
+	if err := s.Send(&resourcepb.ActionStreamEvent{Version: contract.ResourceWire, Type: "ready"}); err != nil {
 		return err
 	}
-	return s.Send(&resourcepb.ActionStreamEvent{Version: resourcev2.WireVersion, Type: "error", ErrorCode: "HOST_ROOT_GRANT"})
+	return s.Send(&resourcepb.ActionStreamEvent{
+		Version: contract.ResourceWire, Type: "error", ErrorCode: "HOST_ROOT_GRANT",
+	})
 }
 
 func TestUnknownActionErrorCodeRejectedBeforeDelivery(t *testing.T) {

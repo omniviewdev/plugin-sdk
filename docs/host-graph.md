@@ -11,7 +11,7 @@ around, err := graph.Neighbourhood(ctx, hostgraph.NeighbourhoodRequest{
 })
 ```
 
-The package states its surface, `sdk/graph-queries@1`, and the version of the binding, `hostgraph.Version`, which the [wire table](capabilities.md#wire-and-contract-versions) lists. [Package documentation](../pkg/v1/hostgraph/doc.go) is the reference; this page is the way in.
+The package states its surface, `sdk/graph-queries@1`, and the version of the binding, `contract.HostGraphWire`, which the [wire table](capabilities.md#wire-and-contract-versions) lists. [Package documentation](../pkg/v1/hostgraph/doc.go) is the reference; this page is the way in.
 
 ## What you can read
 

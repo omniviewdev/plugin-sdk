@@ -6,6 +6,8 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 )
 
 const (
@@ -84,6 +86,22 @@ func utilityPackage(d protoreflect.MessageDescriptor) bool {
 		return true
 	}
 	return false
+}
+
+// utilityWireVersion is the wire version that a message of a utility package must carry in its
+// resource_wire_version field: the constant of that package's session wire.
+func utilityWireVersion(d protoreflect.MessageDescriptor) (uint64, bool) {
+	switch d.ParentFile().Package() {
+	case "omniview.sdk.exec.v1":
+		return uint64(contract.ExecSessionWire), true
+	case "omniview.sdk.logs.v1":
+		return uint64(contract.LogsSessionWire), true
+	case "omniview.sdk.metric.v1":
+		return uint64(contract.MetricSessionWire), true
+	case "omniview.sdk.networker.v1":
+		return uint64(contract.NetworkerSessionWire), true
+	}
+	return 0, false
 }
 
 func strictUtilityRoot(d protoreflect.MessageDescriptor) bool {

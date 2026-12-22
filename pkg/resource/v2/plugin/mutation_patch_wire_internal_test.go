@@ -17,6 +17,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/descriptorpb"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -156,7 +157,7 @@ func (s *patchlessPlugin) Call(_ context.Context, in *resourcepb.Request) (*reso
 	switch {
 	case in.GetFeatures() != nil:
 		return &resourcepb.Response{
-			Version: resourcev2.WireVersion,
+			Version: contract.ResourceWire,
 			Result:  &resourcepb.Response_Features{Features: &resourcepb.FeatureSet{Traits: s.traits}},
 		}, nil
 	case in.GetCatalogRequest() != nil:
@@ -168,14 +169,14 @@ func (s *patchlessPlugin) Call(_ context.Context, in *resourcepb.Request) (*reso
 			capability.Patch = s.flagged
 			capability.DryRun = s.dryRun
 		}
-		return &resourcepb.Response{Version: resourcev2.WireVersion, Result: &resourcepb.Response_Catalog{Catalog: p}}, nil
+		return &resourcepb.Response{Version: contract.ResourceWire, Result: &resourcepb.Response_Catalog{Catalog: p}}, nil
 	case in.GetMutate() != nil:
 		s.writes.Add(1) // An old SDK has no patch: every Mutate it is sent is a write.
 		p, err := resourcev2.ToProtoRecord(storedRecord(false))
 		if err != nil {
 			return nil, err
 		}
-		return &resourcepb.Response{Version: resourcev2.WireVersion, Result: &resourcepb.Response_Record{Record: p}}, nil
+		return &resourcepb.Response{Version: contract.ResourceWire, Result: &resourcepb.Response_Record{Record: p}}, nil
 	default:
 		return nil, unsupported("not served by the fixture")
 	}
@@ -300,7 +301,7 @@ func rawCatalogCapability(t *testing.T, conn grpc.ClientConnInterface, announced
 	}
 	var out resourcepb.Response
 	err := conn.Invoke(ctx, resourcepb.ResourceProvider_Call_FullMethodName, &resourcepb.Request{
-		Version: resourcev2.WireVersion,
+		Version: contract.ResourceWire,
 		Operation: &resourcepb.Request_CatalogRequest{CatalogRequest: &resourcepb.CatalogRequest{
 			Route: &resourcepb.AccessRoute{Connection: testGet().Route.Connection},
 		}},
@@ -542,7 +543,7 @@ func TestAHostThatPredatesMutationPatchAdmitsWhatAPluginSends(t *testing.T) {
 func patchFrame(t *testing.T, input *resourcepb.MutationInput) []byte {
 	t.Helper()
 	encoded, err := proto.Marshal(&resourcepb.Request{
-		Version: resourcev2.WireVersion, Operation: &resourcepb.Request_Mutate{Mutate: input},
+		Version: contract.ResourceWire, Operation: &resourcepb.Request_Mutate{Mutate: input},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -744,7 +745,7 @@ func (s *longDescriptionPlugin) Call(_ context.Context, in *resourcepb.Request) 
 	switch {
 	case in.GetFeatures() != nil:
 		return &resourcepb.Response{
-			Version: resourcev2.WireVersion,
+			Version: contract.ResourceWire,
 			Result:  &resourcepb.Response_Features{Features: &resourcepb.FeatureSet{Traits: []string{}}},
 		}, nil
 	case in.GetCatalogRequest() != nil:
@@ -754,14 +755,14 @@ func (s *longDescriptionPlugin) Call(_ context.Context, in *resourcepb.Request) 
 		if err != nil {
 			return nil, err
 		}
-		return &resourcepb.Response{Version: resourcev2.WireVersion, Result: &resourcepb.Response_Catalog{Catalog: p}}, nil
+		return &resourcepb.Response{Version: contract.ResourceWire, Result: &resourcepb.Response_Catalog{Catalog: p}}, nil
 	case in.GetMutate() != nil:
 		s.writes.Add(1)
 		p, err := resourcev2.ToProtoRecord(storedRecord(false))
 		if err != nil {
 			return nil, err
 		}
-		return &resourcepb.Response{Version: resourcev2.WireVersion, Result: &resourcepb.Response_Record{Record: p}}, nil
+		return &resourcepb.Response{Version: contract.ResourceWire, Result: &resourcepb.Response_Record{Record: p}}, nil
 	default:
 		return nil, unsupported("not served by the fixture")
 	}

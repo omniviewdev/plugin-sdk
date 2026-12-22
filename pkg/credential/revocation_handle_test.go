@@ -16,6 +16,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
@@ -464,7 +465,7 @@ func TestPluginRefusesAnInterceptedLeaseBeyondTheRevocationAgreement(t *testing.
 func TestPluginRefusesAnInterceptedRevokeWhichNamesItsLeaseTheWrongWay(t *testing.T) {
 	answer := func(ctx context.Context, in any, info *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
 		if info.FullMethod == pb.CredentialPlugin_Revoke_FullMethodName {
-			return &pb.Observation{Version: protocol.Version, Outcome: string(ObservationRevoked),
+			return &pb.Observation{Version: contract.CredentialWire, Outcome: string(ObservationRevoked),
 				ObservedAt: timestamppb.New(time.Unix(1, 0))}, nil // Not the issuer.
 		}
 		return next(ctx, in)

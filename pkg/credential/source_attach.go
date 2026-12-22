@@ -12,6 +12,7 @@ import (
 
 	"github.com/omniviewdev/plugin-sdk/internal/credentialgen"
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
@@ -54,7 +55,7 @@ func (p *PluginClient) AttachSources(
 			err = callbackDeliveryError(ctx, g, err)
 		}
 	}()
-	_, err = p.rpc.AttachSources(ctx, &pb.SourceSet{Version: protocol.Version, ConnectionId: connection,
+	_, err = p.rpc.AttachSources(ctx, &pb.SourceSet{Version: contract.CredentialWire, ConnectionId: connection,
 		BindingRevision: revision, Slots: sourceFrames(sources)})
 	if err = callbackDeliveryError(ctx, g, err); err != nil {
 		return err
@@ -102,7 +103,7 @@ func validSourceSet(connection string, revision uint64, count int) bool {
 }
 
 func (s *pluginServer) AttachSources(ctx context.Context, r *pb.SourceSet) (*pb.Version, error) {
-	if r.GetVersion() != protocol.Version ||
+	if r.GetVersion() != contract.CredentialWire ||
 		!validSourceSet(r.GetConnectionId(), r.GetBindingRevision(), len(r.GetSlots())) {
 		return nil, classError(codes.InvalidArgument)
 	}

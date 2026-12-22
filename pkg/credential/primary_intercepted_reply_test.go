@@ -18,7 +18,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
-	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
 )
@@ -151,7 +151,7 @@ func primaryReplyBytes(reply proto.Message) [][]byte {
 func (f interceptedPrimaryFrame) change(fault string) {
 	if fault == "version" {
 		m := f.reply.ProtoReflect()
-		m.Set(m.Descriptor().Fields().ByName("version"), protoreflect.ValueOfUint32(protocol.Version+1))
+		m.Set(m.Descriptor().Fields().ByName("version"), protoreflect.ValueOfUint32(contract.CredentialWire+1))
 		return
 	}
 	switch r := f.reply.(type) {
@@ -281,7 +281,7 @@ func primaryIntercept(good proto.Message, fault string, during, redirect bool, h
 		}
 		if fault == "wrong-type" {
 			// No native reply to compare against. This encodes the very same bytes as a Version acknowledgement.
-			wrong := &pb.Features{Version: protocol.Version}
+			wrong := &pb.Features{Version: contract.CredentialWire}
 			held <- interceptedPrimaryFrame{request: req, reply: wrong}
 			return wrong, nil
 		}
@@ -307,9 +307,9 @@ func primaryIntercept(good proto.Message, fault string, during, redirect bool, h
 }
 
 func TestRawPrimaryInterceptedReplies(t *testing.T) {
-	material := &pb.TypedMaterial{Version: protocol.Version, TypeId: fixtureType,
+	material := &pb.TypedMaterial{Version: contract.CredentialWire, TypeId: fixtureType,
 		Material: &pb.Material{Fields: testMaterial()}}
-	issue := &pb.IssueRequest{Version: protocol.Version, IssuerId: fixedPrimaryIssuer,
+	issue := &pb.IssueRequest{Version: contract.CredentialWire, IssuerId: fixedPrimaryIssuer,
 		OperationId: "issue", CandidateKey: "selected"}
 	pending := proto.CloneOf(issue)
 	pending.OperationId = "pending"
@@ -324,7 +324,7 @@ func TestRawPrimaryInterceptedReplies(t *testing.T) {
 		{"Validate", pb.CredentialPlugin_Validate_FullMethodName, material, nil},
 		{"Describe", pb.CredentialPlugin_Describe_FullMethodName, material, []string{"original-type"}},
 		{"Import", pb.CredentialPlugin_Import_FullMethodName,
-			&pb.ImportRequest{Version: protocol.Version, TypeId: fixtureType, Document: []byte(canary)},
+			&pb.ImportRequest{Version: contract.CredentialWire, TypeId: fixtureType, Document: []byte(canary)},
 			[]string{"draft-schema", "draft-binding", "frame-limit"}},
 		{"Issue", pb.CredentialPlugin_Issue_FullMethodName, issue,
 			[]string{"renewability", "original-schema", "hidden-material", "redirect-input"}},
@@ -334,7 +334,7 @@ func TestRawPrimaryInterceptedReplies(t *testing.T) {
 		{"Revoke", pb.CredentialPlugin_Revoke_FullMethodName, op, []string{"zero-time", "outcome", "redirect-ttl"}},
 		{"Observe", pb.CredentialPlugin_Observe_FullMethodName, op, []string{"zero-time", "outcome", "redirect-answer"}},
 		{"AttachSources", pb.CredentialPlugin_AttachSources_FullMethodName,
-			&pb.SourceSet{Version: protocol.Version, ConnectionId: sourceConnection}, nil},
+			&pb.SourceSet{Version: contract.CredentialWire, ConnectionId: sourceConnection}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newPrimaryReplyEndpoint(t, tc.method)

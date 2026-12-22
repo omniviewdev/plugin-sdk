@@ -21,7 +21,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
-	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
@@ -274,7 +274,7 @@ func TestHostClientPromptAdmitsDispositionAndScopedErrors(t *testing.T) {
 		case "slotless":
 			return nil, slotless
 		}
-		return &pb.PromptReply{Version: protocol.Version, Disposition: id}, nil
+		return &pb.PromptReply{Version: contract.CredentialWire, Disposition: id}, nil
 	}}).client(t, clock, m)
 	for _, tc := range []struct {
 		operation string

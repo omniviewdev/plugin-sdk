@@ -15,7 +15,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 
-	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
 )
@@ -108,7 +108,7 @@ func TestRawBindReplyRequiresLiveGenerationAfterExport(t *testing.T) {
 			}
 			if mode == "healthy" {
 				require.NoError(t, raw.err)
-				require.Equal(t, protocol.Version, raw.reply.GetVersion())
+				require.Equal(t, contract.CredentialWire, raw.reply.GetVersion())
 				require.NoError(t, got.err)
 				require.NotNil(t, f.client.currentBind())
 				return

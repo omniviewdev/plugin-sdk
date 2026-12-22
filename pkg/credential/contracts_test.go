@@ -20,6 +20,7 @@ import (
 
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
@@ -70,7 +71,7 @@ func TestCredentialFailuresAndSecretCanary(t *testing.T) {
 			_, err := f.client.Issue(t.Context(), r)
 			tc.want.host(t, err)
 			var trailer metadata.MD
-			_, raw := f.wire.Issue(t.Context(), &pb.IssueRequest{Version: protocol.Version, IssuerId: fixtureIssuer,
+			_, raw := f.wire.Issue(t.Context(), &pb.IssueRequest{Version: contract.CredentialWire, IssuerId: fixtureIssuer,
 				CandidateKey: r.CandidateKey, OperationId: tc.key, PendingHandle: r.PendingHandle}, grpc.Trailer(&trailer))
 			tc.want.wire(t, raw, trailer)
 		})
@@ -225,7 +226,7 @@ func TestOuterFailureScopeUsesDecodedRequest(t *testing.T) {
 	wantFailure{code: codes.Unauthenticated, kind: ErrCredentialRequired, slot: "cloud"}.discover(t, f, "with-input")
 	// A type call has no issuer, even though the inventory contains this input.
 	var trailer metadata.MD
-	_, raw := f.wire.Describe(t.Context(), &pb.TypedMaterial{Version: protocol.Version, TypeId: fixtureType,
+	_, raw := f.wire.Describe(t.Context(), &pb.TypedMaterial{Version: contract.CredentialWire, TypeId: fixtureType,
 		Material: &pb.Material{Fields: testMaterial()}}, grpc.Trailer(&trailer))
 	classOnly.wire(t, raw, trailer)
 	_, err := f.client.Describe(t.Context(), fixtureType, testMaterial())
@@ -318,7 +319,7 @@ func TestIssuerInputsAndInteractionRequireNegotiatedCallbacks(t *testing.T) {
 			_, err = f.client.Renew(ctx, testOperation())
 			require.Equal(t, want, status.Code(err))
 			_, err = f.wire.Issue(ctx, &pb.IssueRequest{
-				Version: protocol.Version, IssuerId: fixtureIssuer, CandidateKey: "candidate", OperationId: "attempt",
+				Version: contract.CredentialWire, IssuerId: fixtureIssuer, CandidateKey: "candidate", OperationId: "attempt",
 			})
 			require.Equal(t, want, status.Code(err))
 			require.Empty(t, status.Convert(err).Message())
@@ -445,24 +446,24 @@ func TestServerNegotiationCommitsOnlyTheReceivedIntersection(t *testing.T) {
 	s := uncheckedPeer(t, clock, testOpts(clock))
 	offer := []protocol.Feature{protocol.FeatureMaterial, protocol.FeatureIssuers, protocol.FeaturePrompt}
 	for _, invalid := range []*pb.Features{
-		{Version: protocol.Version + 1, Features: offered(offer)},
-		{Version: protocol.Version, Features: []string{string(protocol.FeatureIssuers)}},
-		{Version: protocol.Version, Features: []string{string(protocol.FeatureMaterial), "bad name"}},
+		{Version: contract.CredentialWire + 1, Features: offered(offer)},
+		{Version: contract.CredentialWire, Features: []string{string(protocol.FeatureIssuers)}},
+		{Version: contract.CredentialWire, Features: []string{string(protocol.FeatureMaterial), "bad name"}},
 	} {
 		reply, err := s.Negotiate(t.Context(), invalid)
 		require.Nil(t, reply)
 		require.Equal(t, codes.FailedPrecondition, status.Code(err))
 		require.Nil(t, s.agreement.features)
 	}
-	reply, err := s.Negotiate(t.Context(), &pb.Features{Version: protocol.Version, Features: offered(offer)})
+	reply, err := s.Negotiate(t.Context(), &pb.Features{Version: contract.CredentialWire, Features: offered(offer)})
 	require.NoError(t, err)
 	require.ElementsMatch(t, offered(testRoles()), reply.GetFeatures()) // Full advertisement, not an echo.
 	want := []protocol.Feature{protocol.FeatureIssuers, protocol.FeatureMaterial}
-	host, err := protocol.Negotiate(protocol.Version, reply.GetVersion(), offer, features(reply.GetFeatures()), nil)
+	host, err := protocol.Negotiate(contract.CredentialWire, reply.GetVersion(), offer, features(reply.GetFeatures()), nil)
 	require.NoError(t, err)
 	require.Equal(t, want, host)
 	require.Equal(t, host, s.agreement.features)
-	_, err = s.Negotiate(t.Context(), &pb.Features{Version: protocol.Version, Features: offered(testRoles())})
+	_, err = s.Negotiate(t.Context(), &pb.Features{Version: contract.CredentialWire, Features: offered(testRoles())})
 	require.Equal(t, codes.FailedPrecondition, status.Code(err))
 	require.Equal(t, want, s.agreement.features) // A refused reoffer does not overwrite the process agreement.
 }
@@ -474,7 +475,7 @@ func TestMutualRoleRequired(t *testing.T) {
 	require.NoError(t, err)
 	_, err = f.client.Declarations(t.Context(), fixtureOwner)
 	require.NoError(t, err)
-	_, err = f.wire.Discover(t.Context(), &pb.DiscoveryRequest{Version: protocol.Version, IssuerId: fixtureIssuer})
+	_, err = f.wire.Discover(t.Context(), &pb.DiscoveryRequest{Version: contract.CredentialWire, IssuerId: fixtureIssuer})
 	require.Equal(t, codes.FailedPrecondition, status.Code(err))
 	_, err = f.client.Negotiate(t.Context(), testRoles())
 	require.Equal(t, codes.FailedPrecondition, status.Code(err))

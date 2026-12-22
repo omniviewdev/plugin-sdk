@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
@@ -159,7 +160,7 @@ func leaseReplyAdmission(r *pb.LeaseReply) error {
 	if proto.Size(r) > cw.MaxFrameBytes {
 		return classError(codes.ResourceExhausted)
 	}
-	if r.GetVersion() != protocol.Version || e == nil || m == nil ||
+	if r.GetVersion() != contract.CredentialWire || e == nil || m == nil ||
 		len(r.ProtoReflect().GetUnknown()) != 0 || len(m.ProtoReflect().GetUnknown()) != 0 ||
 		len(m.GetFields()) > cw.MaxMaterialFields {
 		return classError(codes.DataLoss)
@@ -503,7 +504,7 @@ func (s *hostServer) Prompt(ctx context.Context, r *pb.PromptRequest) (*pb.Promp
 	if err != nil {
 		return nil, err
 	}
-	out := &pb.PromptReply{Version: protocol.Version, Disposition: string(d)}
+	out := &pb.PromptReply{Version: contract.CredentialWire, Disposition: string(d)}
 	if !admitFrame(out) {
 		return nil, classError(codes.Internal)
 	}
@@ -603,7 +604,7 @@ func (s *hostServer) guardStream(next grpc.StreamHandler, path string) grpc.Stre
 const hostWatchQueue = 8
 
 func replacementFrame(v Replacement) *pb.Replacement {
-	f := &pb.Replacement{Version: protocol.Version, Revision: v.Revision, Status: string(v.Status)}
+	f := &pb.Replacement{Version: contract.CredentialWire, Revision: v.Revision, Status: string(v.Status)}
 	if !admitFrame(f) {
 		return nil
 	}

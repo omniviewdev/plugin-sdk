@@ -8,6 +8,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/hostconnections"
@@ -45,7 +46,7 @@ func rawCatalogCall(t *testing.T, conn *grpc.ClientConn, announced string) *reso
 	request := &pb.CallRequest{
 		OwnerPlugin: "owner", DelegationToken: []byte("token"),
 		Operation: &pb.CallRequest_Resource{Resource: &resourcepb.Request{
-			Version: resourcev2.WireVersion,
+			Version: contract.ResourceWire,
 			Operation: &resourcepb.Request_CatalogRequest{CatalogRequest: &resourcepb.CatalogRequest{
 				Route: &resourcepb.AccessRoute{Connection: "route"},
 			}},

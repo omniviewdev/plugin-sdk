@@ -8,6 +8,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	execpb "github.com/omniviewdev/plugin-sdk/proto/v1/exec"
@@ -34,7 +35,7 @@ func (p *changedResourceSessionServer) CreateResourceSession(
 	*execpb.SessionOptions,
 ) (*execpb.ResourceSessionResponse, error) {
 	return &execpb.ResourceSessionResponse{
-		ResourceWireVersion: ResourceSessionWireVersion,
+		ResourceWireVersion: contract.ExecSessionWire,
 		Session:             &execpb.Session{Id: p.id, CreatedAt: timestamppb.Now()},
 	}, nil
 }

@@ -1,8 +1,6 @@
 package rpcmeta
 
-// ProtocolVersionKey is the gRPC metadata header for the plugin context format.
+// ProtocolVersionKey is the gRPC metadata header for the plugin context format. Its value is
+// contract.RPCMetaProtocol, which names the format independently of the go-plugin handshake and the capability wire
+// versions.
 const ProtocolVersionKey = "omniview-protocol-version"
-
-// ProtocolVersion identifies the plugin context format independently of the
-// go-plugin handshake and capability wire versions.
-const ProtocolVersion = "2"

@@ -16,6 +16,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/descriptorpb"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -223,7 +224,7 @@ func TestCatalogConfirmationFollowsTheSearchMetadataAnnouncement(t *testing.T) {
 		)
 		var header metadata.MD
 		var out resourcepb.Response
-		request := &resourcepb.Request{Version: resourcev2.WireVersion, Operation: &resourcepb.Request_CatalogRequest{
+		request := &resourcepb.Request{Version: contract.ResourceWire, Operation: &resourcepb.Request_CatalogRequest{
 			CatalogRequest: &resourcepb.CatalogRequest{Route: &resourcepb.AccessRoute{Connection: "route"}},
 		}}
 		method := resourcepb.ResourceProvider_Call_FullMethodName
@@ -303,7 +304,7 @@ func TestWireBoundsSearchWordLists(t *testing.T) {
 		}
 		set(catalog.GetTypes()[0])
 		raw, err := proto.Marshal(&resourcepb.Response{
-			Version: resourcev2.WireVersion, Result: &resourcepb.Response_Catalog{Catalog: catalog},
+			Version: contract.ResourceWire, Result: &resourcepb.Response_Catalog{Catalog: catalog},
 		})
 		if err != nil {
 			t.Fatal(err)

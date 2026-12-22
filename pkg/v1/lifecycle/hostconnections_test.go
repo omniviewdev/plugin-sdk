@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostconnections"
 	lifecyclepb "github.com/omniviewdev/plugin-sdk/proto/v1/lifecycle"
 	"google.golang.org/grpc/codes"
@@ -11,11 +12,11 @@ import (
 )
 
 func TestHostConnectionsRejectsIncompatibleBindings(t *testing.T) {
-	if hostconnections.Version != 2 {
-		t.Fatalf("host connections version = %d, want 2", hostconnections.Version)
+	if contract.HostConnectionsWire != 2 {
+		t.Fatalf("host connections version = %d, want 2", contract.HostConnectionsWire)
 	}
 	server := &Server{HostConnections: &hostconnections.Binding{}}
-	for _, version := range []uint32{1, hostconnections.Version + 1} {
+	for _, version := range []uint32{1, contract.HostConnectionsWire + 1} {
 		_, err := server.BindHostServices(context.Background(), &lifecyclepb.BindHostServicesRequest{
 			Version: version, HostConnectionsBrokerId: 1,
 		})

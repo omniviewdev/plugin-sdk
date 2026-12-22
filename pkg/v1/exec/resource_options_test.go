@@ -10,6 +10,7 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 	execpb "github.com/omniviewdev/plugin-sdk/proto/v1/exec"
@@ -48,7 +49,7 @@ func TestExecOptionsCanonicalBinaryRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if wire.ResourceWireVersion != ResourceSessionWireVersion ||
+	if wire.GetResourceWireVersion() != contract.ExecSessionWire ||
 		wire.ProtoReflect().Descriptor().Fields().ByName("resource_data").Number() != 9 {
 		t.Fatal("resource payload did not select explicit canonical wire")
 	}

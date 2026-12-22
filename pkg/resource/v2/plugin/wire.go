@@ -658,8 +658,10 @@ func (s *wireMessage) finish() error {
 	if s.schemaReason && !s.schemaUnavailable {
 		return invalid("schema unavailable reason requires unavailable state")
 	}
-	if s.versionField != 0 && s.version != 2 {
-		return unsupported("resource utility wire version must be 2")
+	if s.versionField != 0 {
+		if want, _ := utilityWireVersion(s.descriptor); s.version != want {
+			return unsupported("resource utility wire version is not the one of its package")
+		}
 	}
 	if s.descriptor.FullName() == "google.protobuf.Duration" && !s.validDuration() {
 		return invalid("invalid utility duration")

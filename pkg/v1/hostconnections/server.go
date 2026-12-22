@@ -3,6 +3,7 @@ package hostconnections
 import (
 	"context"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	rp "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
@@ -114,10 +115,10 @@ func (s *server) Call(ctx context.Context, req *pb.CallRequest) (out *pb.CallRes
 		}
 		return &pb.CallResponse{Result: &pb.CallResponse_SchemaDocument{SchemaDocument: p}}, nil
 	case *pb.CallRequest_Resource:
-		if op.Resource == nil || op.Resource.GetVersion() != resourcev2.WireVersion {
+		if op.Resource == nil || op.Resource.GetVersion() != contract.ResourceWire {
 			return nil, invalid()
 		}
-		r := &resourcepb.Response{Version: resourcev2.WireVersion}
+		r := &resourcepb.Response{Version: contract.ResourceWire}
 		switch v := op.Resource.Operation.(type) {
 		case *resourcepb.Request_CatalogRequest:
 			if target != "" {

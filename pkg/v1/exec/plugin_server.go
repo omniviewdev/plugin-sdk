@@ -11,11 +11,11 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 
+	"github.com/omniviewdev/plugin-sdk/internal/obs"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
-
-	"github.com/omniviewdev/plugin-sdk/internal/obs"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils"
 	execpb "github.com/omniviewdev/plugin-sdk/proto/v1/exec"
@@ -171,7 +171,7 @@ func (s *PluginServer) CreateResourceSession(
 	if contextErr != nil {
 		return nil, resourceplugin.ResourceRPCError(contextErr)
 	}
-	if in == nil || in.ResourceWireVersion != ResourceSessionWireVersion {
+	if in == nil || in.GetResourceWireVersion() != contract.ExecSessionWire {
 		return nil, resourceplugin.ResourceRPCError(
 			resourcev2.NewError("UNSUPPORTED", "resource session wire version must be 2"),
 		)
@@ -201,7 +201,7 @@ func (s *PluginServer) CreateResourceSession(
 		return nil, resourceplugin.ResourceRPCError(err)
 	}
 	response := &execpb.ResourceSessionResponse{
-		ResourceWireVersion: ResourceSessionWireVersion,
+		ResourceWireVersion: contract.ExecSessionWire,
 		Session:             session.ToProto(),
 	}
 	if proto.Size(response) > resourcev2.MaxMessageBytes {
@@ -221,7 +221,7 @@ func (s *PluginServer) PlanNativeCommand(
 	if err != nil {
 		return nil, resourceplugin.ResourceRPCError(err)
 	}
-	if in == nil || in.ResourceWireVersion != ResourceSessionWireVersion {
+	if in == nil || in.GetResourceWireVersion() != contract.ExecSessionWire {
 		return nil, resourceplugin.ResourceRPCError(
 			resourcev2.NewError("UNSUPPORTED", "native command resource wire version must be 2"),
 		)
@@ -251,7 +251,7 @@ func (s *PluginServer) PlanNativeCommand(
 		return nil, resourceplugin.ResourceRPCError(err)
 	}
 	response := &execpb.PlanNativeCommandResponse{
-		ResourceWireVersion: ResourceSessionWireVersion,
+		ResourceWireVersion: contract.ExecSessionWire,
 		Command: &execpb.NativeCommand{
 			Executable: command.Executable,
 			Args:       command.Args,

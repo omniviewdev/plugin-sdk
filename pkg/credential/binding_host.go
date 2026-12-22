@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/omniviewdev/plugin-sdk/internal/credentialwire/channel"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	rp "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
@@ -171,14 +172,14 @@ func (p *PluginClient) ServeCredentials(ctx context.Context, service HostService
 		return nil, ProviderError(ctx.Err())
 	}
 	v, err := p.bindRPC.Bind(ctx, &pb.BindRequest{
-		Version: protocol.Version, BrokerId: id, ChannelAuthenticated: proto.Bool(true),
+		Version: contract.CredentialWire, BrokerId: id, ChannelAuthenticated: proto.Bool(true),
 	})
 	if err != nil {
 		b.stop()
 		return nil, ProviderError(err)
 	}
 	p.mu.Lock()
-	if !p.pinnedLocked() || ctx.Err() != nil || v.GetVersion() != protocol.Version || b.callback == nil {
+	if !p.pinnedLocked() || ctx.Err() != nil || v.GetVersion() != contract.CredentialWire || b.callback == nil {
 		cause := ctx.Err()
 		p.mu.Unlock()
 		b.stop()

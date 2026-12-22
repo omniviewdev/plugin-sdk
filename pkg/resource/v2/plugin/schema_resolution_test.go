@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -279,9 +280,9 @@ func (s schemaBindingWire) Call(context.Context, *resourcepb.AncillaryRequest) (
 
 func TestActualRPCClientRejectsInvalidSchemaBindingResults(t *testing.T) {
 	for name, result := range map[string]*resourcepb.AncillaryResponse{
-		"missing binding": {Version: resourcev2.WireVersion},
-		"wrong result":    {Version: resourcev2.WireVersion, Result: &resourcepb.AncillaryResponse_Json{Json: []byte(`{}`)}},
-		"invalid binding": {Version: resourcev2.WireVersion, Result: &resourcepb.AncillaryResponse_SchemaBinding{
+		"missing binding": {Version: contract.ResourceWire},
+		"wrong result":    {Version: contract.ResourceWire, Result: &resourcepb.AncillaryResponse_Json{Json: []byte(`{}`)}},
+		"invalid binding": {Version: contract.ResourceWire, Result: &resourcepb.AncillaryResponse_SchemaBinding{
 			SchemaBinding: &resourcepb.SchemaBinding{State: "available"},
 		}},
 	} {
@@ -350,7 +351,7 @@ func TestTargetedSchemaRawWireRequiredFields(t *testing.T) {
 		t.Fatalf("multiple schema targets passed raw admission: %v", err)
 	}
 	removed := protowire.AppendTag(nil, 1, protowire.VarintType)
-	removed = protowire.AppendVarint(removed, uint64(resourcev2.WireVersion))
+	removed = protowire.AppendVarint(removed, uint64(contract.ResourceWire))
 	if err := ValidateWire(removed, (&resourcepb.AncillaryResponse{}).ProtoReflect().Descriptor()); err != nil {
 		t.Fatalf("valid empty ancillary response rejected: %v", err)
 	}

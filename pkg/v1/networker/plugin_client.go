@@ -13,6 +13,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -277,7 +278,7 @@ func (p *PluginClient) StartResourcePortForwardSession(
 	if err := admissionError(); err != nil {
 		return nil, err
 	}
-	if response.GetResourceWireVersion() != ResourceWireVersion {
+	if response.GetResourceWireVersion() != contract.NetworkerSessionWire {
 		return nil, resourcev2.NewError("UNSUPPORTED", "Resource wire version 2 is required.")
 	}
 	if response.GetSession() == nil || response.GetSession().GetResourceConnection() == nil {

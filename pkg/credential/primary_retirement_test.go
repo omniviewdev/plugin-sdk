@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
@@ -62,7 +63,7 @@ func TestPrimaryServerWithholdsInFlightIssuerOutcome(t *testing.T) {
 				if event == "raw-negotiation-refused" {
 					r.result, r.err = f.wire.Renew(t.Context(), toOperation(testOperation()), grpc.Trailer(&r.trailer))
 				} else {
-					req := &pb.IssueRequest{Version: protocol.Version, IssuerId: fixtureIssuer,
+					req := &pb.IssueRequest{Version: contract.CredentialWire, IssuerId: fixtureIssuer,
 						CandidateKey: "candidate", OperationId: "retire"}
 					r.result, r.err = f.wire.Issue(t.Context(), req, grpc.Trailer(&r.trailer))
 				}
@@ -73,7 +74,7 @@ func TestPrimaryServerWithholdsInFlightIssuerOutcome(t *testing.T) {
 			case "host-stop":
 				stop()
 			case "raw-negotiation-refused":
-				req := &pb.Features{Version: protocol.Version, Features: []string{string(protocol.FeatureMaterial)}}
+				req := &pb.Features{Version: contract.CredentialWire, Features: []string{string(protocol.FeatureMaterial)}}
 				_, err = f.wire.Negotiate(t.Context(), req)
 				require.Equal(t, codes.FailedPrecondition, status.Code(err))
 			default:
@@ -192,7 +193,7 @@ func TestRawPrimaryReplyCannotOutliveBindDuringTelemetry(t *testing.T) {
 		close(ended)
 	})
 	var trailer metadata.MD
-	r, err := f.wire.Issue(t.Context(), &pb.IssueRequest{Version: protocol.Version, IssuerId: fixtureIssuer,
+	r, err := f.wire.Issue(t.Context(), &pb.IssueRequest{Version: contract.CredentialWire, IssuerId: fixtureIssuer,
 		OperationId: "retire", CandidateKey: "candidate"}, grpc.Trailer(&trailer))
 	awaitSignal(t, ended, "bind retired after native successful result")
 	require.Nil(t, r)
@@ -256,7 +257,7 @@ func TestPrimaryClientFencesProtectedResultsAfterSpanExport(t *testing.T) {
 			require.NoError(t, received.err)
 			version, ok := received.out.(interface{ GetVersion() uint32 })
 			require.True(t, ok)
-			require.Equal(t, protocol.Version, version.GetVersion())
+			require.Equal(t, contract.CredentialWire, version.GetVersion())
 			var token []byte
 			if tc.method == pb.CredentialPlugin_Import_FullMethodName {
 				drafts, isDraft := received.out.(*pb.ImportDrafts)

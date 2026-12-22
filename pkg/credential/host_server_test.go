@@ -20,7 +20,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
 )
@@ -150,7 +150,7 @@ func setCallbackTestRefs(t *testing.T, scopes *callbackScopes, revision uint64, 
 
 func callbackTestSource(t *testing.T, scopes *callbackScopes) (*pb.SourceRequest, []*pb.Slot) {
 	t.Helper()
-	r := &pb.SourceRequest{Version: protocol.Version, SourceRef: []byte(canary)}
+	r := &pb.SourceRequest{Version: contract.CredentialWire, SourceRef: []byte(canary)}
 	slots := []*pb.Slot{{Name: "api", Accepts: []string{TypeBearer}}}
 	setCallbackTestRefs(t, scopes, 1, []SourceRef{{Slot: "api", Ref: r.GetSourceRef()}}, slots)
 	return r, slots
@@ -188,10 +188,10 @@ func TestIssuerInputDoesNotAuthorizeConsumerMethods(t *testing.T) {
 	defer done()
 	host := &callbackTestHost{get: func(context.Context, []byte) (Lease, error) { return callbackTestLease(), nil }}
 	client := callbackTestRPC(t, host, &scope)
-	src := &pb.SourceRequest{Version: protocol.Version, SourceRef: input.Ref}
+	src := &pb.SourceRequest{Version: contract.CredentialWire, SourceRef: input.Ref}
 	_, err = client.Get(t.Context(), src)
 	require.NoError(t, err)
-	_, err = client.Invalidate(t.Context(), &pb.Rejection{Version: protocol.Version, SourceRef: input.Ref,
+	_, err = client.Invalidate(t.Context(), &pb.Rejection{Version: contract.CredentialWire, SourceRef: input.Ref,
 		LeaseHandle: []byte("lease"), Revision: 1, Reason: string(TargetRejected)})
 	require.Equal(t, codes.PermissionDenied, status.Code(err))
 	stream, err := client.Watch(t.Context(), src)
@@ -225,7 +225,7 @@ func TestHostGatePrecedesEveryRequestDecoder(t *testing.T) {
 				&scope, nil, nil, testCallbackGeneration(t))
 			cc := connectFixture(t, s, transport, nil)
 			wire := pb.NewCredentialHostClient(cc)
-			rejection := &pb.Rejection{Version: protocol.Version, SourceRef: src.GetSourceRef(),
+			rejection := &pb.Rejection{Version: contract.CredentialWire, SourceRef: src.GetSourceRef(),
 				LeaseHandle: []byte(canary), Revision: 1, Reason: string(TargetRejected)}
 			prompt := promptFrame("op", DeviceCodePrompt{VerificationURI: "https://example.test", UserCode: canary})
 			// A generated protobuf decoder accepts a duplicate version. Force the
@@ -295,7 +295,7 @@ func TestHostServerPinsFailureSlotsBeforeMiddleware(t *testing.T) {
 	var trailer metadata.MD
 	_, err = wire.Get(t.Context(), src, grpc.Trailer(&trailer))
 	wantFailure{code: codes.PermissionDenied}.wire(t, err, trailer)
-	_, err = wire.Invalidate(t.Context(), &pb.Rejection{Version: protocol.Version, SourceRef: src.GetSourceRef(),
+	_, err = wire.Invalidate(t.Context(), &pb.Rejection{Version: contract.CredentialWire, SourceRef: src.GetSourceRef(),
 		LeaseHandle: []byte(canary), Revision: 1, Reason: string(TargetRejected)}, grpc.Trailer(&trailer))
 	wantFailure{code: codes.Internal}.wire(t, err, trailer)
 	device := DeviceCodePrompt{VerificationURI: "https://example.test", UserCode: canary}
@@ -316,7 +316,7 @@ func TestHostServerPinsFailureSlotsBeforeMiddleware(t *testing.T) {
 		require.NotContains(t, status.Convert(err).Proto().String(), canary)
 	}
 
-	_, err = wire.Get(t.Context(), &pb.SourceRequest{Version: protocol.Version, SourceRef: []byte("unknown")},
+	_, err = wire.Get(t.Context(), &pb.SourceRequest{Version: contract.CredentialWire, SourceRef: []byte("unknown")},
 		grpc.Trailer(&trailer))
 	wantFailure{code: codes.PermissionDenied}.wire(t, err, trailer)
 	for _, req := range []*pb.PromptRequest{promptFrame("silent", device), promptFrame("unknown", device),
@@ -367,7 +367,7 @@ func TestHostServerFencesCallbacksAcrossRetirement(t *testing.T) {
 				case "Get":
 					_, callErr = wire.Get(t.Context(), src)
 				case "Invalidate":
-					_, callErr = wire.Invalidate(t.Context(), &pb.Rejection{Version: protocol.Version,
+					_, callErr = wire.Invalidate(t.Context(), &pb.Rejection{Version: contract.CredentialWire,
 						SourceRef: src.GetSourceRef(), LeaseHandle: []byte(canary), Revision: 1, Reason: string(TargetRejected)})
 				case "Prompt":
 					_, callErr = wire.Prompt(t.Context(), promptFrame("attempt", ApprovalPendingPrompt{}))
@@ -442,7 +442,7 @@ func TestHostWatchSnapshotUpdatesAndTerminal(t *testing.T) {
 			} {
 				r, recvErr := stream.Recv()
 				require.NoError(t, recvErr)
-				require.Equal(t, protocol.Version, r.GetVersion())
+				require.Equal(t, contract.CredentialWire, r.GetVersion())
 				require.Equal(t, expected, Replacement{Revision: r.GetRevision(), Status: ReplacementStatus(r.GetStatus())})
 			}
 			last, err := stream.Recv()

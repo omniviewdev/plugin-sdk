@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	rp "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
@@ -139,7 +140,7 @@ func (c *credentialConn) invokeFrame(
 		return classError(codes.DataLoss)
 	}
 	v, ok := reply.(interface{ GetVersion() uint32 })
-	if !ok || v.GetVersion() != protocol.Version {
+	if !ok || v.GetVersion() != contract.CredentialWire {
 		return classError(codes.FailedPrecondition)
 	}
 	return nil
@@ -263,11 +264,11 @@ func (p *PluginClient) exchangeFeatures(
 		}
 		offer[i] = f
 	}
-	r, err := p.rpc.Negotiate(ctx, &pb.Features{Version: protocol.Version, Features: offered(offer)}, receipt)
+	r, err := p.rpc.Negotiate(ctx, &pb.Features{Version: contract.CredentialWire, Features: offered(offer)}, receipt)
 	if err != nil {
 		return nil, err
 	}
-	agreed, err := protocol.Negotiate(protocol.Version, r.GetVersion(), offer, features(r.GetFeatures()), nil)
+	agreed, err := protocol.Negotiate(contract.CredentialWire, r.GetVersion(), offer, features(r.GetFeatures()), nil)
 	if err != nil {
 		return nil, classError(codes.FailedPrecondition)
 	}
@@ -363,7 +364,9 @@ func (p *PluginClient) typed(id string, material Material) (*Manager, *pb.TypedM
 	if m.checkMaterial(id, material) != nil {
 		return nil, nil, classError(codes.InvalidArgument)
 	}
-	return m, &pb.TypedMaterial{Version: protocol.Version, TypeId: id, Material: &pb.Material{Fields: material}}, nil
+	return m, &pb.TypedMaterial{
+		Version: contract.CredentialWire, TypeId: id, Material: &pb.Material{Fields: material},
+	}, nil
 }
 
 // Validate checks material against a declared type and its base schemas.
@@ -417,7 +420,7 @@ func (p *PluginClient) Import(ctx context.Context, r ImportRequest) (ImportResul
 	if !t.GetImports() {
 		return ImportResult{}, classError(codes.Unimplemented)
 	}
-	req := &pb.ImportRequest{Version: protocol.Version, TypeId: r.Type, Document: r.Document}
+	req := &pb.ImportRequest{Version: contract.CredentialWire, TypeId: r.Type, Document: r.Document}
 	g := p.currentBind()
 	v, err := p.rpc.Import(ctx, req)
 	if err != nil {
@@ -456,7 +459,7 @@ func (p *PluginClient) Discover(ctx context.Context, issuer string) ([]Candidate
 	if err != nil {
 		return nil, err
 	}
-	req := &pb.DiscoveryRequest{Version: protocol.Version, IssuerId: issuer}
+	req := &pb.DiscoveryRequest{Version: contract.CredentialWire, IssuerId: issuer}
 	v, err := p.rpc.Discover(ctx, req, pinnedIssuer{declaration: d})
 	if err != nil {
 		return nil, err
@@ -482,7 +485,7 @@ func (p *PluginClient) Issue(ctx context.Context, r IssueRequest) (IssueResult, 
 	if len(r.Target) > cw.MaxClaims || len(r.Inputs) > cw.MaxParentLeases || !admitsParameters(d, r.Parameters) {
 		return nil, classError(codes.InvalidArgument)
 	}
-	req := &pb.IssueRequest{Version: protocol.Version, IssuerId: r.IssuerID, CandidateKey: r.CandidateKey,
+	req := &pb.IssueRequest{Version: contract.CredentialWire, IssuerId: r.IssuerID, CandidateKey: r.CandidateKey,
 		OperationId: r.OperationID, Target: convertList(r.Target, toClaim), Silent: r.Silent,
 		PendingHandle: r.PendingHandle, MaxTtl: duration(r.MaxTTL), Inputs: sourceFrames(r.Inputs),
 		ProtectedPromptAnswer: r.ProtectedPromptAnswer, Parameters: parameterFrame(r.Parameters)}

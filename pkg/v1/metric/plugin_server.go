@@ -10,6 +10,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils"
@@ -97,7 +98,7 @@ func (s *PluginServer) QueryResource(
 		return nil, resourceplugin.ResourceRPCError(err)
 	}
 	return &metricpb.ResourceQueryMetricsResponse{
-		ResourceWireVersion: ResourceWireVersion,
+		ResourceWireVersion: contract.MetricSessionWire,
 		Response:            response.ToProto(),
 	}, nil
 }
@@ -140,20 +141,21 @@ func (s *PluginServer) StreamResourceMetrics(stream metricpb.MetricPlugin_Stream
 		return err
 	}
 	const resourceOpenFrameBytes = 4
-	if p.ResourceWireVersion != ResourceWireVersion || !p.ResourceOpen || proto.Size(p) != resourceOpenFrameBytes {
+	if p.GetResourceWireVersion() != contract.MetricSessionWire || !p.GetResourceOpen() ||
+		proto.Size(p) != resourceOpenFrameBytes {
 		return resourceplugin.ResourceRPCError(metricError("INVALID_REQUEST", "Expected resource stream open frame."))
 	}
 	return s.serveStream(stream.Context(), true, stream.Recv, func(output StreamOutput) error {
 		return stream.Send(
 			&metricpb.ResourceMetricStreamOutput{
-				ResourceWireVersion: ResourceWireVersion,
+				ResourceWireVersion: contract.MetricSessionWire,
 				Payload:             &metricpb.ResourceMetricStreamOutput_Output{Output: streamOutputToProto(output)},
 			},
 		)
 	}, func() error {
 		return stream.Send(
 			&metricpb.ResourceMetricStreamOutput{
-				ResourceWireVersion: ResourceWireVersion,
+				ResourceWireVersion: contract.MetricSessionWire,
 				Payload:             &metricpb.ResourceMetricStreamOutput_Ready{Ready: true},
 			},
 		)

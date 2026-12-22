@@ -8,6 +8,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -107,7 +108,7 @@ func TestWireBoundsSearchWordsAndPresentationTogether(t *testing.T) {
 		}
 		set(wire.GetTypes()[0])
 		raw, err := proto.Marshal(&resourcepb.Response{
-			Version: resourcev2.WireVersion, Result: &resourcepb.Response_Catalog{Catalog: wire},
+			Version: contract.ResourceWire, Result: &resourcepb.Response_Catalog{Catalog: wire},
 		})
 		if err != nil {
 			t.Fatal(err)

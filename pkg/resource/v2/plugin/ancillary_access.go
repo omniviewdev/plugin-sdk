@@ -6,6 +6,7 @@ import (
 
 	"google.golang.org/protobuf/reflect/protoreflect"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -106,7 +107,7 @@ func (s *ancillaryServer) actionAccessCall(
 		return nil, resourcev2.NewError("INTERNAL", "Action access returned an invalid answer.")
 	}
 	return &resourcepb.AncillaryResponse{
-		Version: resourcev2.WireVersion,
+		Version: contract.ResourceWire,
 		Result:  &resourcepb.AncillaryResponse_Json{Json: raw},
 	}, nil
 }

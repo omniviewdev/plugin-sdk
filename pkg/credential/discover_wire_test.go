@@ -14,7 +14,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
-	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
 )
@@ -50,7 +50,7 @@ func TestDiscoverAdmitsCandidatesFromWire(t *testing.T) {
 			hidden := Candidate{Key: "hidden", Metadata: Metadata{Type: tc.typeID, IdentityLabel: "robot"}}
 			body, err := proto.Marshal(toCandidate(hidden))
 			require.NoError(t, err)
-			frame := &pb.Candidates{Version: protocol.Version, Candidates: make([]*pb.Candidate, tc.visible)}
+			frame := &pb.Candidates{Version: contract.CredentialWire, Candidates: make([]*pb.Candidate, tc.visible)}
 			for i := range frame.GetCandidates() {
 				frame.Candidates[i] = toCandidate(Candidate{Key: "robot-" + strconv.Itoa(i), Metadata: hidden.Metadata})
 			}

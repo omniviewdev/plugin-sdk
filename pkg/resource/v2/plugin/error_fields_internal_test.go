@@ -19,7 +19,7 @@ import (
 
 // The field map of a provider error rides in the gRPC status as a BadRequest
 // detail, beside the ErrorInfo and the LocalizedMessage. Like the sentence it is
-// not a field of a resource message, so WireVersion does not move.
+// not a field of a resource message, so contract.ResourceWire does not move.
 
 func fieldsError(code, message string, fields map[string]string) *resourcev2.ResourceOperationError {
 	return &resourcev2.ResourceOperationError{

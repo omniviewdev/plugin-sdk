@@ -12,7 +12,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
-	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
 )
 
@@ -262,7 +262,7 @@ func promptKind(p Prompt) PromptKind {
 }
 
 func promptFrame(operation string, p Prompt) *pb.PromptRequest {
-	r := &pb.PromptRequest{Version: protocol.Version, OperationId: operation}
+	r := &pb.PromptRequest{Version: contract.CredentialWire, OperationId: operation}
 	switch v := promptValue(p).(type) {
 	case DeviceCodePrompt:
 		if !sameOrigin(v.VerificationURI, v.VerificationURIComplete) {
@@ -370,7 +370,7 @@ func leaseFrame(l Lease) *pb.LeaseReply {
 	if !l.RenewAfter.IsZero() {
 		e.RenewAfter = timestamppb.New(l.RenewAfter)
 	}
-	out := &pb.LeaseReply{Version: protocol.Version, Envelope: e, Material: &pb.Material{Fields: l.Material}}
+	out := &pb.LeaseReply{Version: contract.CredentialWire, Envelope: e, Material: &pb.Material{Fields: l.Material}}
 	if !admitFrame(out) {
 		return nil
 	}
@@ -400,7 +400,7 @@ func readLeaseTiming(e *pb.Envelope) (Expiry, time.Time, time.Duration, bool) {
 // Transfer the fresh decoder-owned bytes rather than retaining a second copy.
 func readLease(r *pb.LeaseReply) (Lease, error) {
 	e := r.GetEnvelope()
-	if r.GetVersion() != protocol.Version || r.GetMaterial() == nil || e.GetDeliveryMode() != "material" ||
+	if r.GetVersion() != contract.CredentialWire || r.GetMaterial() == nil || e.GetDeliveryMode() != "material" ||
 		e.GrantId != nil || len(e.GetPrincipalChain()) != 0 || e.Tenant != nil || len(e.GetScope()) != 0 ||
 		e.GetHolderBinding() != nil {
 		return Lease{}, classError(codes.DataLoss)

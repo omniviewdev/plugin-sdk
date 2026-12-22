@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 )
 
@@ -26,7 +27,7 @@ func requireRefusal(t *testing.T, got []protocol.Feature, err error, want protoc
 }
 
 func TestWireVocabulary(t *testing.T) {
-	if protocol.Version != 1 {
+	if contract.CredentialWire != 1 {
 		t.Fatal("unexpected credential wire cohort")
 	}
 	got := []protocol.Feature{
@@ -43,7 +44,7 @@ func TestWireVocabulary(t *testing.T) {
 }
 
 func TestNegotiateExactCohort(t *testing.T) {
-	const version = protocol.Version
+	const version = contract.CredentialWire
 	base := []protocol.Feature{protocol.FeatureMaterial}
 	versions := []uint32{0, version, version + 1, ^uint32(0)}
 	for _, local := range versions {
@@ -96,7 +97,7 @@ func (row featureRow) check(t *testing.T, name protocol.Feature, known bool) {
 	if row.required {
 		required = []protocol.Feature{name}
 	}
-	got, err := protocol.Negotiate(protocol.Version, protocol.Version, local, remote, required)
+	got, err := protocol.Negotiate(contract.CredentialWire, contract.CredentialWire, local, remote, required)
 	if want == refused {
 		requireRefusal(t, got, err, protocol.ErrRequiredFeature)
 		return
@@ -162,7 +163,7 @@ func TestNegotiateSetOrderAndOwnership(t *testing.T) {
 		protocol.FeatureHostCallback, protocol.FeatureIssuers, protocol.FeatureMaterial,
 		protocol.FeaturePrompt, protocol.FeatureSlots, protocol.FeatureTypes,
 	}
-	got, err := protocol.Negotiate(protocol.Version, protocol.Version, local, remote, required)
+	got, err := protocol.Negotiate(contract.CredentialWire, contract.CredentialWire, local, remote, required)
 	requireAgreement(t, got, err, want)
 	got[0] = unknown
 	if !slices.Equal(local, originalLocal) || !slices.Equal(remote, originalRemote) ||
@@ -170,7 +171,7 @@ func TestNegotiateSetOrderAndOwnership(t *testing.T) {
 		t.Fatal("agreement changed or aliased an input set")
 	}
 	slices.Reverse(required)
-	got, err = protocol.Negotiate(protocol.Version, protocol.Version, remote, local, required)
+	got, err = protocol.Negotiate(contract.CredentialWire, contract.CredentialWire, remote, local, required)
 	requireAgreement(t, got, err, want)
 }
 
@@ -178,7 +179,7 @@ func TestNegotiateFeatureLimits(t *testing.T) {
 	base := []protocol.Feature{protocol.FeatureMaterial}
 	atLimit := slices.Repeat(base, cw.MaxFeatures)
 	t.Run("at limit", func(t *testing.T) {
-		got, err := protocol.Negotiate(protocol.Version, protocol.Version, atLimit, atLimit, atLimit)
+		got, err := protocol.Negotiate(contract.CredentialWire, contract.CredentialWire, atLimit, atLimit, atLimit)
 		requireAgreement(t, got, err, base)
 	})
 	const unknown protocol.Feature = "credential.future.v1"
@@ -199,7 +200,7 @@ func TestNegotiateFeatureLimits(t *testing.T) {
 			t.Run(bad.label+"/"+role, func(t *testing.T) {
 				sets := [3][]protocol.Feature{base, base, nil}
 				sets[i] = bad.list
-				got, err := protocol.Negotiate(protocol.Version, protocol.Version, sets[0], sets[1], sets[2])
+				got, err := protocol.Negotiate(contract.CredentialWire, contract.CredentialWire, sets[0], sets[1], sets[2])
 				requireRefusal(t, got, err, protocol.ErrInvalidFeatures)
 			})
 		}
@@ -211,7 +212,7 @@ func TestRefusalsDoNotEchoPeerData(t *testing.T) {
 	const unknown protocol.Feature = "credential." + marker + ".v1"
 	advertised := []protocol.Feature{protocol.FeatureMaterial, unknown}
 	for _, required := range [][]protocol.Feature{{unknown}, {protocol.Feature(marker)}} {
-		got, err := protocol.Negotiate(protocol.Version, protocol.Version, advertised, advertised, required)
+		got, err := protocol.Negotiate(contract.CredentialWire, contract.CredentialWire, advertised, advertised, required)
 		if got != nil || err == nil || strings.Contains(err.Error(), marker) {
 			t.Fatal("refusal did not contain only safe diagnostics")
 		}

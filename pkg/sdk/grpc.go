@@ -14,6 +14,7 @@ import (
 
 	"github.com/omniviewdev/plugin-sdk/internal/rpcmeta"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/interceptors"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils"
@@ -43,7 +44,7 @@ func UseClientPluginContext(ctx context.Context) (context.Context, error) {
 	pairs := []string{
 		MDKeyRequestID, pc.RequestID,
 		MDKeyRequesterID, pc.RequesterID,
-		MDKeyProtocolVersion, rpcmeta.ProtocolVersion,
+		MDKeyProtocolVersion, contract.RPCMetaProtocol,
 	}
 
 	if pc.Connection != nil {

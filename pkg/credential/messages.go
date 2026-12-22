@@ -9,6 +9,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
 )
@@ -25,7 +26,7 @@ func convertList[A, B any](src []A, convert func(A) B) []B {
 	return out
 }
 
-func versionFrame() *pb.Version { return &pb.Version{Version: protocol.Version} }
+func versionFrame() *pb.Version { return &pb.Version{Version: contract.CredentialWire} }
 func offered(f []protocol.Feature) []string {
 	return convertList(f, func(v protocol.Feature) string { return string(v) })
 }
@@ -97,7 +98,7 @@ func fromConnection(d *pb.ConnectionDraft) ConnectionDraft {
 }
 
 func toOperation(r LeaseOperation) *pb.LeaseOperation {
-	return &pb.LeaseOperation{Version: protocol.Version, IssuerId: r.IssuerID, OperationId: r.OperationID,
+	return &pb.LeaseOperation{Version: contract.CredentialWire, IssuerId: r.IssuerID, OperationId: r.OperationID,
 		LeaseHandle: r.LeaseHandle, Revision: r.Revision, IssuerPrivateState: r.IssuerPrivateState,
 		Silent: r.Silent, MaxTtl: duration(r.MaxTTL), PendingHandle: r.PendingHandle,
 		RevocationHandle: r.RevocationHandle}
@@ -208,11 +209,11 @@ func issuedFrame(v IssuedLease) *pb.IssueResult {
 	if !v.RenewAfter.IsZero() {
 		p.RenewAfter = timestamppb.New(v.RenewAfter)
 	}
-	return &pb.IssueResult{Version: protocol.Version, Outcome: &pb.IssueResult_Issued{Issued: p}}
+	return &pb.IssueResult{Version: contract.CredentialWire, Outcome: &pb.IssueResult_Issued{Issued: p}}
 }
 
 func pendingFrame(p Pending) *pb.IssueResult {
-	return &pb.IssueResult{Version: protocol.Version, Outcome: &pb.IssueResult_Pending{Pending: &pb.Pending{
+	return &pb.IssueResult{Version: contract.CredentialWire, Outcome: &pb.IssueResult_Pending{Pending: &pb.Pending{
 		Handle: p.Handle, RetryAfter: duration(p.RetryAfter)}}}
 }
 

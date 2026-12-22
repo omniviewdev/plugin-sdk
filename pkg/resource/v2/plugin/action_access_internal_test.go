@@ -11,6 +11,7 @@ import (
 	"google.golang.org/grpc/metadata"
 
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -99,7 +100,7 @@ func rawActionAccess(
 	e := &envelope{message: &resourcepb.AncillaryResponse{}}
 	err = conn.Invoke(ctx, resourcepb.ResourceAncillary_Call_FullMethodName,
 		&resourcepb.AncillaryRequest{
-			Version: resourcev2.WireVersion, Operation: ancillaryActionAccess, Route: p, AccessJson: body,
+			Version: contract.ResourceWire, Operation: ancillaryActionAccess, Route: p, AccessJson: body,
 		}, e, grpc.MaxCallRecvMsgSize(MaxWireBytes), grpc.MaxCallSendMsgSize(MaxWireBytes))
 	if err == nil {
 		err = e.err
@@ -246,7 +247,7 @@ func TestActionAccessIsRefusedOnAnyOtherOperation(t *testing.T) {
 	e := &envelope{message: out}
 	err = conn.Invoke(ctx, resourcepb.ResourceAncillary_Call_FullMethodName,
 		&resourcepb.AncillaryRequest{
-			Version: resourcev2.WireVersion, Operation: ancillaryListConnections,
+			Version: contract.ResourceWire, Operation: ancillaryListConnections,
 			AccessJson: []byte(`{"actions":["drop"]}`),
 		}, e)
 	if err == nil {

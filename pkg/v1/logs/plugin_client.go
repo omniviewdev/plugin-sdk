@@ -11,9 +11,9 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
-
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	logspb "github.com/omniviewdev/plugin-sdk/proto/v1/logs"
 )
@@ -85,7 +85,7 @@ func (c *PluginClient) CreateResourceSession(ctx *types.PluginContext, opts Crea
 	if err != nil {
 		return nil, err
 	}
-	request.ResourceWireVersion = ResourceSessionWireVersion
+	request.ResourceWireVersion = contract.LogsSessionWire
 	rpcContext, err := resourceplugin.OutgoingSessionContext(logsClientContext(ctx))
 	if err != nil {
 		return nil, err
@@ -109,7 +109,7 @@ func (c *PluginClient) CreateResourceSession(ctx *types.PluginContext, opts Crea
 	if err := admissionError(); err != nil {
 		return nil, err
 	}
-	if resp == nil || resp.ResourceWireVersion != ResourceSessionWireVersion || resp.Session == nil {
+	if resp == nil || resp.GetResourceWireVersion() != contract.LogsSessionWire || resp.GetSession() == nil {
 		return nil, resourceError("INVALID_REQUEST", "Invalid resource logs response.")
 	}
 	if resp.Session.CreatedAt == nil || resp.Session.CreatedAt.CheckValid() != nil {

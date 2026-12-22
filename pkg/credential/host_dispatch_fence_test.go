@@ -18,7 +18,7 @@ import (
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 
-	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
 )
@@ -91,7 +91,7 @@ func hostDispatchFixture(t *testing.T, host HostService, m hostDispatchMiddlewar
 	t.Cleanup(end)
 	return f, []serverRefusalCase{
 		{method: pb.CredentialHost_Get_FullMethodName, request: src},
-		{method: pb.CredentialHost_Invalidate_FullMethodName, request: &pb.Rejection{Version: protocol.Version,
+		{method: pb.CredentialHost_Invalidate_FullMethodName, request: &pb.Rejection{Version: contract.CredentialWire,
 			SourceRef: src.GetSourceRef(), LeaseHandle: []byte("lease"), Revision: 1, Reason: string(TargetRejected)}},
 		{method: pb.CredentialHost_Prompt_FullMethodName, request: promptFrame("attempt", ApprovalPendingPrompt{})},
 		{method: pb.CredentialHost_Watch_FullMethodName, request: src},
@@ -385,7 +385,7 @@ func TestHostWatchRequiresOriginalTransportLifetime(t *testing.T) {
 	_, err = w.Recv()
 	require.ErrorIs(t, err, io.EOF)
 	unknown := serverRefusalCase{method: watch.method,
-		request: &pb.SourceRequest{Version: protocol.Version, SourceRef: []byte("absent")}}
+		request: &pb.SourceRequest{Version: contract.CredentialWire, SourceRef: []byte("absent")}}
 	unknown.raw(t.Context(), conn).check(t, codes.PermissionDenied) // No installation was established.
 	obs := installRPCRecorder(t)
 	loseHandle.Store(true)

@@ -4,6 +4,7 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	execpb "github.com/omniviewdev/plugin-sdk/proto/v1/exec"
 )
@@ -148,7 +149,7 @@ func (o *SessionOptions) ToProto() (*execpb.SessionOptions, error) {
 		ResourceKey:    opts.ResourceKey,
 	}
 	if opts.HasResourceIntent() {
-		out.ResourceWireVersion = ResourceSessionWireVersion
+		out.ResourceWireVersion = contract.ExecSessionWire
 	}
 	if opts.Reference != nil {
 		out.Reference, err = resourcev2.ToProtoResourceReference(*opts.Reference)
@@ -226,7 +227,7 @@ func validateExecOptionWire(p *execpb.SessionOptions) (bool, error) {
 	resourceIntent := p.ResourceData != nil || p.ResourcePlugin != "" || p.ResourceKey != "" || p.Reference != nil ||
 		p.Route != nil ||
 		p.ResourceWireVersion != 0
-	if resourceIntent && p.ResourceWireVersion != ResourceSessionWireVersion {
+	if resourceIntent && p.GetResourceWireVersion() != contract.ExecSessionWire {
 		return false, optionError("UNSUPPORTED", "Resource exec wire version is unsupported.")
 	}
 	if resourceIntent && len(unknown) > 0 {

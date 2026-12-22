@@ -7,6 +7,7 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/link"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
@@ -148,7 +149,7 @@ func TestACatalogWithAKeyConditionIsAdmittedAtTheWire(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, err := proto.Marshal(&resourcepb.Response{
-		Version: resourcev2.WireVersion, Result: &resourcepb.Response_Catalog{Catalog: encoded},
+		Version: contract.ResourceWire, Result: &resourcepb.Response_Catalog{Catalog: encoded},
 	})
 	if err != nil {
 		t.Fatal(err)

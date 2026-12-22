@@ -19,6 +19,7 @@ import (
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"github.com/omniviewdev/plugin-sdk/internal/rpcmeta"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/resource/v2/internal/relatedwire"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -244,7 +245,7 @@ func (s *relatedOwnerServer) session(ctx context.Context, in resourcev2.RelatedR
 				continue
 			}
 		case rpcmeta.ProtocolVersionKey:
-			if len(v) == 1 && v[0] == rpcmeta.ProtocolVersion {
+			if len(v) == 1 && v[0] == contract.RPCMetaProtocol {
 				continue
 			}
 		}

@@ -3,20 +3,16 @@ package signals
 import (
 	"slices"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // ContractName is the name of the frame contract.
 const ContractName = "omniview.signals.frame"
 
-// The type version of the frame contract that this package reads and writes. A reader refuses a frame of another
-// version. A later minor version widens what a reader accepts, and a major version is a new contract.
-const (
-	// VersionMajor is the major number of the type version.
-	VersionMajor = 1
-	// VersionMinor is the minor number of the type version.
-	VersionMinor = 0
-)
+// The type version of the frame contract that this package reads and writes is contract.SignalsFrameMajor and
+// contract.SignalsFrameMinor. A reader refuses a frame of another version. A later minor version widens what a reader
+// accepts, and a major version is a new contract.
 
 // Version is the type version of a frame, which is 1.0 in the contract ContractName.
 type Version struct {
@@ -25,7 +21,9 @@ type Version struct {
 }
 
 // CurrentVersion returns the type version that this package reads and writes.
-func CurrentVersion() Version { return Version{Major: VersionMajor, Minor: VersionMinor} }
+func CurrentVersion() Version {
+	return Version{Major: contract.SignalsFrameMajor, Minor: contract.SignalsFrameMinor}
+}
 
 // Meta is what a frame says about itself besides its fields. Every time in it is the source's own, and never the time
 // that the host received the data.

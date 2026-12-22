@@ -9,6 +9,7 @@ import (
 	"google.golang.org/grpc/encoding"
 	"google.golang.org/grpc/mem"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	hostconnectionspb "github.com/omniviewdev/plugin-sdk/proto/v1/hostconnections"
 )
@@ -17,7 +18,8 @@ import (
 // the author API or SDK. Unknown fields of a stock-decoded message must survive.
 func TestCredentialImportPreservesStockCodec(t *testing.T) {
 	material := []protocol.Feature{protocol.FeatureMaterial}
-	if _, err := protocol.Negotiate(protocol.Version, protocol.Version, material, material, nil); err != nil {
+	_, err := protocol.Negotiate(contract.CredentialWire, contract.CredentialWire, material, material, nil)
+	if err != nil {
 		t.Fatal(err)
 	}
 	unknown := []byte{120, 1}

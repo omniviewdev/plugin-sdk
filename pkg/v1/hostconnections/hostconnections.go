@@ -10,15 +10,13 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	rp "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/hostconnections"
 	"google.golang.org/grpc"
 )
-
-// Version is the negotiated host callback protocol version.
-const Version uint32 = 2
 
 // ErrHostConnectionsUnavailable rejects calls without a live process binding.
 var ErrHostConnectionsUnavailable = errors.New("host connections service is unavailable")
@@ -231,12 +229,14 @@ func (c *client) Catalog(ctx context.Context, owner string, in resourcev2.Catalo
 	if err != nil {
 		return z, err
 	}
-	out, err := c.call(ctx, owner, "", &resourcepb.Request{Version: resourcev2.WireVersion, Operation: &resourcepb.Request_CatalogRequest{CatalogRequest: p}})
+	out, err := c.call(ctx, owner, "", &resourcepb.Request{
+		Version: contract.ResourceWire, Operation: &resourcepb.Request_CatalogRequest{CatalogRequest: p},
+	})
 	if err != nil {
 		return z, err
 	}
 	r := out.GetResource()
-	if r == nil || r.GetVersion() != resourcev2.WireVersion || r.GetCatalog() == nil {
+	if r == nil || r.GetVersion() != contract.ResourceWire || r.GetCatalog() == nil {
 		return z, invalid()
 	}
 	return resourcev2.FromProtoCatalog(r.GetCatalog())
@@ -353,12 +353,14 @@ func (c *client) Get(ctx context.Context, owner, target string, in resourcev2.Ge
 	if err != nil {
 		return z, err
 	}
-	out, err := c.call(ctx, owner, target, &resourcepb.Request{Version: resourcev2.WireVersion, Operation: &resourcepb.Request_Get{Get: p}})
+	out, err := c.call(ctx, owner, target, &resourcepb.Request{
+		Version: contract.ResourceWire, Operation: &resourcepb.Request_Get{Get: p},
+	})
 	if err != nil {
 		return z, err
 	}
 	r := out.GetResource()
-	if r == nil || r.GetVersion() != resourcev2.WireVersion || r.GetRecord() == nil {
+	if r == nil || r.GetVersion() != contract.ResourceWire || r.GetRecord() == nil {
 		return z, invalid()
 	}
 	record, err := resourcev2.FromProtoRecord(r.GetRecord())
@@ -384,12 +386,14 @@ func (c *client) Enumerate(ctx context.Context, owner, target string, in resourc
 	if err != nil {
 		return z, err
 	}
-	out, err := c.call(ctx, owner, target, &resourcepb.Request{Version: resourcev2.WireVersion, Operation: &resourcepb.Request_Enumerate{Enumerate: p}})
+	out, err := c.call(ctx, owner, target, &resourcepb.Request{
+		Version: contract.ResourceWire, Operation: &resourcepb.Request_Enumerate{Enumerate: p},
+	})
 	if err != nil {
 		return z, err
 	}
 	r := out.GetResource()
-	if r == nil || r.GetVersion() != resourcev2.WireVersion || r.GetPage() == nil {
+	if r == nil || r.GetVersion() != contract.ResourceWire || r.GetPage() == nil {
 		return z, invalid()
 	}
 	return resourcev2.FromProtoSourcePage(r.GetPage())
@@ -411,12 +415,14 @@ func (c *client) Update(ctx context.Context, owner, target string, in resourcev2
 	if err != nil {
 		return z, err
 	}
-	out, err := c.call(ctx, owner, target, &resourcepb.Request{Version: resourcev2.WireVersion, Operation: &resourcepb.Request_Mutate{Mutate: p}})
+	out, err := c.call(ctx, owner, target, &resourcepb.Request{
+		Version: contract.ResourceWire, Operation: &resourcepb.Request_Mutate{Mutate: p},
+	})
 	if err != nil {
 		return z, err
 	}
 	r := out.GetResource()
-	if r == nil || r.GetVersion() != resourcev2.WireVersion || r.GetRecord() == nil {
+	if r == nil || r.GetVersion() != contract.ResourceWire || r.GetRecord() == nil {
 		return z, invalid()
 	}
 	record, err := resourcev2.FromProtoRecord(r.GetRecord())

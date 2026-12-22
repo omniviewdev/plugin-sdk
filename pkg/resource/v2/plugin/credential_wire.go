@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 )
 
 // admitFrameSize is also called on the scatter/gather gRPC buffer, before it
@@ -76,7 +77,7 @@ func (c *credentialState) field(f protoreflect.FieldDescriptor) error {
 func (c *credentialState) varint(f protoreflect.FieldDescriptor, v uint64) error {
 	switch f.Name() {
 	case "version":
-		if v != uint64(cw.Version) {
+		if v != uint64(contract.CredentialWire) {
 			return unsupported("unsupported credential wire version")
 		}
 	case "secret", "multiline":

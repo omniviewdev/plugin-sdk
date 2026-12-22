@@ -11,7 +11,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 
-	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
 )
@@ -29,7 +29,7 @@ func callbackReceiptPeer(t *testing.T, outcome string) hostClientPeer {
 				if outcome == "prompt-denied" {
 					disposition = PromptDenied
 				}
-				return &pb.PromptReply{Version: protocol.Version, Disposition: string(disposition)}, nil
+				return &pb.PromptReply{Version: contract.CredentialWire, Disposition: string(disposition)}, nil
 			}
 			return nil, detail
 		},

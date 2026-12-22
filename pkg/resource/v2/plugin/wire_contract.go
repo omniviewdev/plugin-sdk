@@ -1,9 +1,10 @@
 package plugin
 
 import (
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/reflect/protoreflect"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 )
 
 // admitResourceContractVersion rejects incompatible cohorts before descending
@@ -34,7 +35,7 @@ func admitResourceContractVersion(data []byte, descriptor protoreflect.MessageDe
 			if count < 0 || count != protowire.SizeVarint(value) {
 				return invalid("malformed resource wire version")
 			}
-			if value != uint64(resourcev2.WireVersion) {
+			if value != uint64(contract.ResourceWire) {
 				return unsupported("unsupported resource wire version; coordinated SDK cohort required")
 			}
 			return nil

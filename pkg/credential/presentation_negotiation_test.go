@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
@@ -321,7 +322,7 @@ func TestAPluginMayNamePresentationWhateverItDeclares(t *testing.T) {
 	consumer := PluginOpts{Slots: []Slot{{Name: "registry", Accepts: []string{TypeBearer}}}}
 	advertised := []protocol.Feature{protocol.FeatureMaterial, protocol.FeatureSlots, protocol.FeatureHostCallback,
 		protocol.FeaturePresentation}
-	probe := negotiationProbe{reply: &pb.Features{Version: protocol.Version, Features: offered(advertised)}}
+	probe := negotiationProbe{reply: &pb.Features{Version: contract.CredentialWire, Features: offered(advertised)}}
 	probe.replace.Store(true)
 	f := newFixture(t, clock, consumer, fixtureConfig{foreign: uncheckedPeer(t, clock, consumer),
 		interceptor: probe.intercept})

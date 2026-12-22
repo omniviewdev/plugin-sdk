@@ -7,16 +7,18 @@ import (
 	"testing"
 	"time"
 
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	rp "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
-	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
-	pb "github.com/omniviewdev/plugin-sdk/proto/v1/hostconnections"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	rp "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
+	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
+	pb "github.com/omniviewdev/plugin-sdk/proto/v1/hostconnections"
 )
 
 type testService struct {
@@ -105,7 +107,13 @@ func TestCallbackSchemaAndAdmission(t *testing.T) {
 	require.Equal(t, "GRANT_DENIED", resourcev2.ErrorCode(err))
 	require.NotContains(t, err.Error(), "private diagnostic")
 	raw := pb.NewHostConnectionsClient(conn)
-	_, err = raw.Call(ctx, &pb.CallRequest{OwnerPlugin: "owner", DelegationToken: []byte("token"), Operation: &pb.CallRequest_Resource{Resource: &resourcepb.Request{Version: resourcev2.WireVersion, Operation: &resourcepb.Request_Features{Features: &resourcepb.FeatureRequest{}}}}})
+	_, err = raw.Call(ctx, &pb.CallRequest{
+		OwnerPlugin: "owner", DelegationToken: []byte("token"),
+		Operation: &pb.CallRequest_Resource{Resource: &resourcepb.Request{
+			Version:   contract.ResourceWire,
+			Operation: &resourcepb.Request_Features{Features: &resourcepb.FeatureRequest{}},
+		}},
+	})
 	require.Error(t, err)
 	_, err = binding.Context(context.Background(), "owner", route, nil)
 	require.ErrorIs(t, err, ErrHostConnectionsUnavailable)

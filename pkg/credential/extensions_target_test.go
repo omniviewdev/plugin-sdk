@@ -11,6 +11,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
@@ -122,7 +123,7 @@ func TestHostServerKeepsTargetsOutOfIssuerInputs(t *testing.T) {
 	host := &targetHost{targets: make(chan []Claim, 4)}
 	client := targetHostRPC(t, host, &scope, append(testRoles(), protocol.FeatureTarget))
 
-	request := &pb.SourceRequest{Version: protocol.Version, SourceRef: input.Ref}
+	request := &pb.SourceRequest{Version: contract.CredentialWire, SourceRef: input.Ref}
 	_, err = client.Get(t.Context(), request)
 	require.NoError(t, err)
 	require.Nil(t, awaitValue(t, host.targets, "Get of an input without a target"))

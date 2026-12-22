@@ -22,6 +22,7 @@ import (
 
 	"github.com/omniviewdev/plugin-sdk/internal/actionoutcome"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -259,7 +260,7 @@ func rawActionStream(
 	defer cancel()
 	stream, err := c.openStream(
 		ctx, 1, resourcepb.ResourceAncillary_StreamAction_FullMethodName,
-		&resourcepb.ActionStreamRequest{Version: resourcev2.WireVersion, Action: p},
+		&resourcepb.ActionStreamRequest{Version: contract.ResourceWire, Action: p},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -485,7 +486,8 @@ func TestStreamActionSuppressesOnlyValidatedAffectedFrames(t *testing.T) {
 			}
 			// The raw stub sends no extension announcement.
 			legacy := resourcepb.NewResourceAncillaryClient(c.conn)
-			stream, err := legacy.StreamAction(ctx, &resourcepb.ActionStreamRequest{Version: resourcev2.WireVersion, Action: request})
+			stream, err := legacy.StreamAction(ctx,
+				&resourcepb.ActionStreamRequest{Version: contract.ResourceWire, Action: request})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1124,7 +1126,7 @@ func (s *wireActionServer) StreamAction(
 }
 
 func wireEvent(eventType string) *resourcepb.ActionStreamEvent {
-	return &resourcepb.ActionStreamEvent{Version: resourcev2.WireVersion, Type: eventType}
+	return &resourcepb.ActionStreamEvent{Version: contract.ResourceWire, Type: eventType}
 }
 
 func TestClientRejectsUntrustedAffectedFrames(t *testing.T) {

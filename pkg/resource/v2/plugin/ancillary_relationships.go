@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -30,7 +31,7 @@ func (s *ancillaryServer) relationshipCatalog(
 	route resourcev2.AccessRoute,
 ) (*resourcepb.AncillaryResponse, error) {
 	impl := s.owner.impl
-	out := &resourcepb.AncillaryResponse{Version: resourcev2.WireVersion}
+	out := &resourcepb.AncillaryResponse{Version: contract.ResourceWire}
 	if route.Connection == "" || r.Type == "" {
 		return nil, invalid("missing relationship target")
 	}
@@ -74,7 +75,7 @@ func (s *ancillaryServer) resourceHealth(
 	in resourcev2.GetRequest,
 ) (*resourcepb.AncillaryResponse, error) {
 	impl := s.owner.impl
-	out := &resourcepb.AncillaryResponse{Version: resourcev2.WireVersion}
+	out := &resourcepb.AncillaryResponse{Version: contract.ResourceWire}
 	p, ok := impl.(resourcev2.HealthProvider)
 	if !ok {
 		return nil, unsupported("health unsupported")
@@ -104,7 +105,7 @@ func (s *ancillaryServer) resourceEvents(
 	in resourcev2.GetRequest,
 ) (*resourcepb.AncillaryResponse, error) {
 	impl := s.owner.impl
-	out := &resourcepb.AncillaryResponse{Version: resourcev2.WireVersion}
+	out := &resourcepb.AncillaryResponse{Version: contract.ResourceWire}
 	if r.Limit > MaxPageSize {
 		return nil, limited("event limit exceeds bound")
 	}

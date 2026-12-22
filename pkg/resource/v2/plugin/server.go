@@ -11,6 +11,7 @@ import (
 
 	"github.com/omniviewdev/plugin-sdk/internal/actionoutcome"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
@@ -130,7 +131,7 @@ func callHandler(
 }
 
 func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.Response, error) {
-	if r.GetVersion() != resourcev2.WireVersion {
+	if r.GetVersion() != contract.ResourceWire {
 		return nil, rpcError(unsupported("unsupported resource wire version"))
 	}
 	var err error
@@ -160,7 +161,7 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 	if err != nil {
 		return nil, rpcErrorContext(ctx, "call", s.classify(err))
 	}
-	out.Version = resourcev2.WireVersion
+	out.Version = contract.ResourceWire
 	if out.Result == nil {
 		// Version-only catalog confirmation has no declarations to project.
 		return out, nil

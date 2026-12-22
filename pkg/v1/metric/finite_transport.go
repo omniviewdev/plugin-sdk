@@ -2,18 +2,18 @@ package metric
 
 import (
 	"context"
+	"time"
+
+	"google.golang.org/protobuf/types/known/durationpb"
+	"google.golang.org/protobuf/types/known/emptypb"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	metricpb "github.com/omniviewdev/plugin-sdk/proto/v1/metric"
-	"google.golang.org/protobuf/types/known/durationpb"
-	"google.golang.org/protobuf/types/known/emptypb"
-	"google.golang.org/protobuf/types/known/timestamppb"
-	"time"
 )
-
-// FiniteWireVersion is the finite-resource metrics wire the host and plugin must share.
-const FiniteWireVersion = 2
 
 func sourceToProto(s MetricSourceRef) *metricpb.MetricSourceRef {
 	return &metricpb.MetricSourceRef{PluginId: s.PluginID, ConnectionId: s.ConnectionID, DatasourceUid: s.DatasourceUID, DatasourceKind: s.DatasourceKind, Native: s.Native}
@@ -220,7 +220,7 @@ func (s *PluginServer) GetFiniteCapabilities(_ context.Context, _ *emptypb.Empty
 	}
 	var version uint32
 	if finite {
-		version = FiniteWireVersion
+		version = contract.MetricFiniteWire
 	}
 	return &metricpb.FiniteMetricCapabilities{Version: version, OwnerCatalog: owner}, nil
 }
@@ -284,7 +284,7 @@ func (c *PluginClient) negotiateFinite(ctx context.Context) error {
 	if err != nil {
 		return metricDomainError(err)
 	}
-	if p.GetVersion() != FiniteWireVersion {
+	if p.GetVersion() != contract.MetricFiniteWire {
 		return metricError("UNSUPPORTED", "Finite metric protocol version is unsupported.")
 	}
 	return nil

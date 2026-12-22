@@ -8,6 +8,7 @@ import (
 	"google.golang.org/grpc"
 
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -72,18 +73,28 @@ func TestClientRefusesCatalogThatBreaksAuthoringRules(t *testing.T) {
 		code    string
 	}{
 		{"old peer", typ, 3, legacy, "UNSUPPORTED"},
-		{"legacy descriptor", typ, resourcev2.WireVersion, legacy, "INVALID_REQUEST"},
-		{"missing effect", typ, resourcev2.WireVersion, `[{"id":"restart","scope":"instance","streaming":false}]`, "INVALID_REQUEST"},
-		{"legacy member despite explicit effect", typ, resourcev2.WireVersion, `[{"id":"restart","scope":"instance","streaming":false,"effect":"write","dangerous":true}]`, "INVALID_REQUEST"},
-		{"legacy schema root", typ, resourcev2.WireVersion, `[{"id":"restart","scope":"instance","streaming":false,"effect":"write","paramsSchema":{"properties":{"name":{"type":"string"}}}}]`, "INVALID_REQUEST"},
-		{"unsupported nested schema assertion", typ, resourcev2.WireVersion, `[{"id":"restart","scope":"instance","streaming":false,"effect":"write","paramsSchema":{"type":"object","properties":{"name":{"type":"string","format":"hostname"}}}}]`, "INVALID_REQUEST"},
-		{"destructive confirmation missing", typ, resourcev2.WireVersion, `[{"id":"restart","scope":"instance","streaming":false,"effect":"destructive","hidden":true}]`, "INVALID_REQUEST"},
-		{"duplicate IDs", typ, resourcev2.WireVersion, "[" + valid + "," + valid + "]", "INVALID_REQUEST"},
-		{"wrong scope", typ, resourcev2.WireVersion, `[{"id":"restart","scope":"plugin","streaming":false,"effect":"write"}]`, "INVALID_REQUEST"},
-		{"owner on an instance action", typ, resourcev2.WireVersion, ownedAction("instance", false, ""), "INVALID_REQUEST"},
-		{"owner on a plugin action", "", resourcev2.WireVersion, ownedAction("plugin", false, ""), "INVALID_REQUEST"},
-		{"owner on a streaming action", "", resourcev2.WireVersion, ownedAction("connection", true, ""), "INVALID_REQUEST"},
-		{"owner with a preview", "", resourcev2.WireVersion, ownedAction("connection", false, "dryRun"), "INVALID_REQUEST"},
+		{"legacy descriptor", typ, contract.ResourceWire, legacy, "INVALID_REQUEST"},
+		{"missing effect", typ, contract.ResourceWire, `[{"id":"restart","scope":"instance","streaming":false}]`,
+			"INVALID_REQUEST"},
+		{"legacy member despite explicit effect", typ, contract.ResourceWire,
+			`[{"id":"restart","scope":"instance","streaming":false,"effect":"write","dangerous":true}]`, "INVALID_REQUEST"},
+		{"legacy schema root", typ, contract.ResourceWire,
+			`[{"id":"restart","scope":"instance","streaming":false,"effect":"write",` +
+				`"paramsSchema":{"properties":{"name":{"type":"string"}}}}]`,
+			"INVALID_REQUEST"},
+		{"unsupported nested schema assertion", typ, contract.ResourceWire,
+			`[{"id":"restart","scope":"instance","streaming":false,"effect":"write",` +
+				`"paramsSchema":{"type":"object","properties":{"name":{"type":"string","format":"hostname"}}}}]`,
+			"INVALID_REQUEST"},
+		{"destructive confirmation missing", typ, contract.ResourceWire,
+			`[{"id":"restart","scope":"instance","streaming":false,"effect":"destructive","hidden":true}]`, "INVALID_REQUEST"},
+		{"duplicate IDs", typ, contract.ResourceWire, "[" + valid + "," + valid + "]", "INVALID_REQUEST"},
+		{"wrong scope", typ, contract.ResourceWire,
+			`[{"id":"restart","scope":"plugin","streaming":false,"effect":"write"}]`, "INVALID_REQUEST"},
+		{"owner on an instance action", typ, contract.ResourceWire, ownedAction("instance", false, ""), "INVALID_REQUEST"},
+		{"owner on a plugin action", "", contract.ResourceWire, ownedAction("plugin", false, ""), "INVALID_REQUEST"},
+		{"owner on a streaming action", "", contract.ResourceWire, ownedAction("connection", true, ""), "INVALID_REQUEST"},
+		{"owner with a preview", "", contract.ResourceWire, ownedAction("connection", false, "dryRun"), "INVALID_REQUEST"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := grpc.NewServer()

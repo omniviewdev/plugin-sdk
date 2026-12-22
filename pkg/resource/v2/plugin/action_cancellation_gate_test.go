@@ -9,6 +9,7 @@ import (
 	"google.golang.org/grpc/metadata"
 
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -49,7 +50,7 @@ func rawStreamErrorMessage(t *testing.T, announced string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = stream.SendMsg(&resourcepb.ActionStreamRequest{Version: resourcev2.WireVersion, Action: p}); err != nil {
+	if err = stream.SendMsg(&resourcepb.ActionStreamRequest{Version: contract.ResourceWire, Action: p}); err != nil {
 		t.Fatal(err)
 	}
 	if err = stream.CloseSend(); err != nil {

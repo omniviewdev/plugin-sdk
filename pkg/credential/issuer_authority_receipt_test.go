@@ -15,7 +15,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
 )
@@ -147,7 +147,7 @@ func checkIssuerCompletion(t *testing.T, method, outcome string) {
 	// Even a foreign plugin bypassing its own client cannot start fresh work.
 	call, stop := context.WithTimeout(t.Context(), testWatchdog)
 	defer stop()
-	lease, err := raw.Get(call, &pb.SourceRequest{Version: protocol.Version, SourceRef: ref.Ref})
+	lease, err := raw.Get(call, &pb.SourceRequest{Version: contract.CredentialWire, SourceRef: ref.Ref})
 	require.Nil(t, lease)
 	require.Equal(t, codes.PermissionDenied, status.Code(err))
 	prompt, err := raw.Prompt(call, promptFrame("attempt", ApprovalPendingPrompt{}))
@@ -241,7 +241,7 @@ func TestCallerCancellationRevokesPinsIndependentlyOfTransportReturn(t *testing.
 	raw := pb.NewCredentialHostClient(f.manager.callbackClient().conn)
 	bounded, done := context.WithTimeout(t.Context(), testWatchdog)
 	defer done()
-	req := &pb.SourceRequest{Version: protocol.Version, SourceRef: r.Inputs[0].Ref}
+	req := &pb.SourceRequest{Version: contract.CredentialWire, SourceRef: r.Inputs[0].Ref}
 	prompt := promptFrame(r.OperationID, ApprovalPendingPrompt{})
 	live, err := raw.Get(bounded, req)
 	require.NoError(t, err)

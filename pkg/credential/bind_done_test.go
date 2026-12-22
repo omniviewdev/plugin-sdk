@@ -14,6 +14,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
@@ -90,7 +91,7 @@ func TestBindDoneStaysOpenWhileBoundAndIgnoresOrdinaryFailures(t *testing.T) {
 	require.Error(t, f.client.Validate(canceled, fixtureType, testMaterial()))
 	callback := f.manager.callbackClient()
 	require.NotNil(t, callback)
-	missing := &pb.SourceRequest{Version: protocol.Version, SourceRef: []byte("not-installed")}
+	missing := &pb.SourceRequest{Version: contract.CredentialWire, SourceRef: []byte("not-installed")}
 	_, err = pb.NewCredentialHostClient(callback.conn).Get(t.Context(), missing, grpc.PerRPCCredentials(callback.auth))
 	require.Error(t, err)
 	requireBindOpen(t, done)
@@ -123,7 +124,7 @@ func TestBindDoneClosesOnEveryRetirementAfterTheFence(t *testing.T) {
 				require.NoError(t, conn.Close())
 				// The primary connection is still healthy: only the host's own
 				// observation of the callback connection can have ended the bind.
-				_, err := f.wire.Validate(t.Context(), &pb.TypedMaterial{Version: protocol.Version, TypeId: fixtureType,
+				_, err := f.wire.Validate(t.Context(), &pb.TypedMaterial{Version: contract.CredentialWire, TypeId: fixtureType,
 					Material: &pb.Material{Fields: testMaterial()}})
 				require.NoError(t, err)
 			}},

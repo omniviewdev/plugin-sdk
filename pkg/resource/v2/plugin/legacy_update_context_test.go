@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 	"google.golang.org/grpc"
@@ -37,14 +38,17 @@ func (s *legacyUpdateWireServer) Call(ctx context.Context, request *resourcepb.R
 		for i, trait := range s.provider.features.Traits {
 			traits[i] = string(trait)
 		}
-		return &resourcepb.Response{Version: resourcev2.WireVersion, Result: &resourcepb.Response_Features{Features: &resourcepb.FeatureSet{Traits: traits}}}, nil
+		return &resourcepb.Response{
+			Version: contract.ResourceWire,
+			Result:  &resourcepb.Response_Features{Features: &resourcepb.FeatureSet{Traits: traits}},
+		}, nil
 	}
 	catalog, err := s.provider.Catalog(ctx, resourcev2.CatalogRequest{})
 	if err != nil {
 		return nil, err
 	}
 	wire, err := resourcev2.ToProtoCatalog(catalog)
-	return &resourcepb.Response{Version: resourcev2.WireVersion, Result: &resourcepb.Response_Catalog{Catalog: wire}}, err
+	return &resourcepb.Response{Version: contract.ResourceWire, Result: &resourcepb.Response_Catalog{Catalog: wire}}, err
 }
 
 func TestLegacyUpdateProviderContext(t *testing.T) {

@@ -14,6 +14,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
@@ -325,7 +326,7 @@ func TestAttachSourcesRejectsInvalidSetsOnBothSides(t *testing.T) {
 			err := f.client.AttachSources(ctx, tc.connection, tc.revision, tc.refs)
 			require.Equal(t, tc.code, status.Code(err))
 			require.NotContains(t, err.Error(), canary)
-			_, err = f.wire.AttachSources(ctx, &pb.SourceSet{Version: protocol.Version, ConnectionId: tc.connection,
+			_, err = f.wire.AttachSources(ctx, &pb.SourceSet{Version: contract.CredentialWire, ConnectionId: tc.connection,
 				BindingRevision: tc.revision, Slots: sourceFrames(tc.refs)})
 			require.Equal(t, tc.code, status.Code(err), "bypass the typed host to test plugin admission")
 			require.Empty(t, status.Convert(err).Message())
@@ -523,7 +524,7 @@ func TestSourceFencesReattachmentRetirementAndRollback(t *testing.T) {
 	require.NoError(t, f.controller.ApplyConnections(ctx, nil))
 	requireRetiredSource(t, freshA)
 	require.NoError(t, f.controller.ApplyConnections(ctx, []types.Connection{{ID: sourceConnection}}))
-	_, err = f.wire.AttachSources(ctx, &pb.SourceSet{Version: protocol.Version, ConnectionId: sourceConnection,
+	_, err = f.wire.AttachSources(ctx, &pb.SourceSet{Version: contract.CredentialWire, ConnectionId: sourceConnection,
 		BindingRevision: 3, Slots: sourceFrames(fixtureSourceRefs("replayed"))})
 	require.Equal(t, codes.FailedPrecondition, status.Code(err))
 	_, err = f.controller.StartConnection(ctx, sourceConnection)

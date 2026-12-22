@@ -5,11 +5,13 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/omniviewdev/plugin-sdk/pkg/activity"
-	pb "github.com/omniviewdev/plugin-sdk/proto/v1/activity"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/activity"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
+	pb "github.com/omniviewdev/plugin-sdk/proto/v1/activity"
 )
 
 type activityBindingServer struct {
@@ -21,7 +23,7 @@ func (s *activityBindingServer) Bind(_ context.Context, req *pb.BindRequest) (*p
 	owner := s.owner
 	owner.mu.Lock()
 	defer owner.mu.Unlock()
-	if req.Version != activity.Version || req.BrokerId == 0 {
+	if req.GetVersion() != contract.ActivityWire || req.GetBrokerId() == 0 {
 		return nil, status.Error(codes.FailedPrecondition, "Unsupported activity binding.")
 	}
 	if owner.broker == nil || owner.Activities == nil {
@@ -35,14 +37,14 @@ func (s *activityBindingServer) Bind(_ context.Context, req *pb.BindRequest) (*p
 		conn.Close()
 		return nil, status.Error(codes.FailedPrecondition, "Activity reporter is already bound.")
 	}
-	return &pb.BindResponse{Version: activity.Version}, nil
+	return &pb.BindResponse{Version: contract.ActivityWire}, nil
 }
 
 // CancelTask runs the OnCancel of a task this process began with Cancellation, and
 // answers whether the task was still running. The host asks only for tasks it was
 // told were cancellable.
 func (s *activityBindingServer) CancelTask(_ context.Context, req *pb.CancelTaskRequest) (*pb.CancelTaskResponse, error) {
-	if req.Version != activity.Version {
+	if req.GetVersion() != contract.ActivityWire {
 		return nil, status.Error(codes.FailedPrecondition, "Unsupported activity binding.")
 	}
 	if req.TaskId == "" {
@@ -55,7 +57,7 @@ func (s *activityBindingServer) CancelTask(_ context.Context, req *pb.CancelTask
 	if reporter == nil {
 		return nil, status.Error(codes.FailedPrecondition, "Activity reporter is unavailable.")
 	}
-	return &pb.CancelTaskResponse{Version: activity.Version, Found: reporter.Cancel(req.TaskId)}, nil
+	return &pb.CancelTaskResponse{Version: contract.ActivityWire, Found: reporter.Cancel(req.GetTaskId())}, nil
 }
 
 // CancelTask asks the plugin to cancel a task it reported itself and reports whether
@@ -66,13 +68,13 @@ func (c *Client) CancelTask(ctx context.Context, taskID string) (found bool, err
 		return false, errors.New("activity broker is unavailable")
 	}
 	response, err := c.activityClient.CancelTask(ctx, &pb.CancelTaskRequest{
-		Version: activity.Version,
+		Version: contract.ActivityWire,
 		TaskId:  taskID,
 	})
 	if err != nil {
 		return false, err
 	}
-	if response.Version != activity.Version {
+	if response.GetVersion() != contract.ActivityWire {
 		return false, errors.New("unsupported activity version")
 	}
 	return response.Found, nil
@@ -129,14 +131,14 @@ func (c *Client) ServeActivities(ctx context.Context, reporter activity.Reporter
 		return nil, ctx.Err()
 	}
 	response, err := c.activityClient.Bind(ctx, &pb.BindRequest{
-		Version:  activity.Version,
+		Version:  contract.ActivityWire,
 		BrokerId: id,
 	})
 	if err != nil {
 		stop()
 		return nil, err
 	}
-	if response.Version != activity.Version {
+	if response.GetVersion() != contract.ActivityWire {
 		stop()
 		return nil, errors.New("unsupported activity version")
 	}

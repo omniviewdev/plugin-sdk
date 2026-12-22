@@ -22,6 +22,7 @@ import (
 
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/internal/instanceclock"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/internal/testbroker"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
@@ -289,7 +290,7 @@ func TestCredentialRPCRoundTrip(t *testing.T) {
 		require.Equal(t, Observation{Outcome: ObservationRevoked, ObservedAt: clock.Now()}, observation)
 	}
 	_, err = fixture.wire.AttachSources(ctx, &pb.SourceSet{
-		Version: protocol.Version, ConnectionId: "conn", BindingRevision: 1,
+		Version: contract.CredentialWire, ConnectionId: "conn", BindingRevision: 1,
 	})
 	require.Equal(t, codes.FailedPrecondition, status.Code(err), "no resource controller owns this connection")
 }
@@ -364,10 +365,10 @@ func TestPositiveBindDoesNotSubstituteForMTLS(t *testing.T) {
 	require.NoError(t, (&Plugin{Impl: bound.manager}).GRPCServer(nil, server))
 	plain := connectFixture(t, server, insecure.NewCredentials(), nil)
 	wire := pb.NewCredentialPluginClient(plain)
-	_, err = wire.Negotiate(t.Context(), &pb.Features{Version: protocol.Version, Features: offered(testRoles())})
+	_, err = wire.Negotiate(t.Context(), &pb.Features{Version: contract.CredentialWire, Features: offered(testRoles())})
 	require.NoError(t, err)
 	_, err = wire.Validate(t.Context(), &pb.TypedMaterial{
-		Version: protocol.Version, TypeId: fixtureType, Material: &pb.Material{Fields: testMaterial()},
+		Version: contract.CredentialWire, TypeId: fixtureType, Material: &pb.Material{Fields: testMaterial()},
 	})
 	require.Equal(t, codes.Unauthenticated, status.Code(err))
 }
@@ -388,7 +389,7 @@ func TestTypedClientRefusesPlaintextBeforeSendingValidate(t *testing.T) {
 	client := newFixture(t, clock, testOpts(clock), fixtureConfig{bound: true}).client
 	client.rpc = pb.NewCredentialPluginClient(&credentialConn{ClientConnInterface: conn, client: client})
 	_, err := pb.NewCredentialPluginClient(conn).Validate(ctx, &pb.TypedMaterial{
-		Version: protocol.Version, TypeId: fixtureType, Material: &pb.Material{Fields: testMaterial()},
+		Version: contract.CredentialWire, TypeId: fixtureType, Material: &pb.Material{Fields: testMaterial()},
 	})
 	require.NoError(t, err)
 	require.Equal(t, int32(1), received.Load())

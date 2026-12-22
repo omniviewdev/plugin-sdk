@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/plugin-sdk/internal/docsgen"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 )
 
 // updateEnvironment makes the drift test rewrite the table in the guide instead of failing on it.
@@ -16,8 +17,8 @@ const updateEnvironment = "DOCSGEN_UPDATE"
 
 const guideFilePermissions = 0o644
 
-// wireRowCount is the number of versions the SDK puts on a wire or in a handshake.
-const wireRowCount = 14
+// extraRows is the rows of the guide that are not a surface of pkg/contract: the cookie key of the handshake.
+const extraRows = 1
 
 func TestCapabilitiesGuideCarriesTheWireVersionsOfTheCode(t *testing.T) {
 	path := filepath.Join("..", "..", "docs", "capabilities.md")
@@ -43,11 +44,24 @@ func TestAChangedConstantFailsTheCheck(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, docsgen.Check(current, rows))
 
-	require.Len(t, rows, wireRowCount, "a version was added or removed: update this count with the guide")
 	for index := range rows {
 		changed := slices.Clone(rows)
 		changed[index].Value += "1"
 		require.ErrorIs(t, docsgen.Check(current, changed), docsgen.ErrStale, rows[index].Contract)
+	}
+}
+
+// The guide's table is the contract table: one row for each surface of pkg/contract, in its order, so a surface
+// added to the table is a row in the guide and a surface removed is a row less.
+func TestEverySurfaceOfTheTableHasARow(t *testing.T) {
+	surfaces := contract.Surfaces()
+	rows := docsgen.WireRows()
+	require.Len(t, rows, len(surfaces)+extraRows)
+	for index, surface := range surfaces {
+		require.Equal(t, surface.ID, rows[index].Surface)
+		require.NotEmpty(t, rows[index].Contract, surface.ID)
+		require.NotEmpty(t, rows[index].Value, surface.ID)
+		require.Contains(t, rows[index].Symbol, "contract."+surface.Native, surface.ID)
 	}
 }
 

@@ -13,9 +13,6 @@ import (
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 )
 
-// WireVersion identifies the resource transport contract, not a catalog revision.
-const WireVersion uint32 = 5
-
 // ScopeEntry is one literal identity dimension, not a query constraint.
 // Empty Value is meaningful only when the declared dimension permits it.
 type ScopeEntry struct {

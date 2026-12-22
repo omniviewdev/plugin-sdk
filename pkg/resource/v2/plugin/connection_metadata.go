@@ -12,6 +12,7 @@ import (
 
 	"github.com/omniviewdev/plugin-sdk/internal/obs"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -82,7 +83,7 @@ func watchConnectionMetadataHandler(srv any, stream grpc.ServerStream) error {
 	if e.err != nil {
 		return rpcError(e.err)
 	}
-	if r.Version != resourcev2.WireVersion {
+	if r.GetVersion() != contract.ResourceWire {
 		obs.Reject(stream.Context(), logging.Default(), "watch_connection_metadata", "UNSUPPORTED", "reason", "wire_version")
 		return rpcError(unsupported("unsupported stream wire version"))
 	}
@@ -115,7 +116,8 @@ func watchConnectionMetadataHandler(srv any, stream grpc.ServerStream) error {
 		if err != nil {
 			return err
 		}
-		return sendResource(stream, &resourcepb.ConnectionStreamEvent{Version: resourcev2.WireVersion, ConnectionsJson: out.GetJson()})
+		return sendResource(stream,
+			&resourcepb.ConnectionStreamEvent{Version: contract.ResourceWire, ConnectionsJson: out.GetJson()})
 	})
 	classified := s.owner.classify(err)
 	wireErr := rpcErrorContext(ctx, "watch_metadata", classified)
@@ -139,7 +141,9 @@ func (c *Client) WatchConnectionMetadata(ctx context.Context, sink resourcev2.Co
 	if err != nil {
 		return domainError(err)
 	}
-	if err = s.SendMsg(&resourcepb.AncillaryRequest{Version: resourcev2.WireVersion, Operation: watchConnectionMetadataOperation}); err != nil {
+	if err = s.SendMsg(&resourcepb.AncillaryRequest{
+		Version: contract.ResourceWire, Operation: watchConnectionMetadataOperation,
+	}); err != nil {
 		return domainError(err)
 	}
 	if err = s.CloseSend(); err != nil {
@@ -157,7 +161,7 @@ func (c *Client) WatchConnectionMetadata(ctx context.Context, sink resourcev2.Co
 		if e.err != nil {
 			return e.err
 		}
-		if p.Version != resourcev2.WireVersion {
+		if p.GetVersion() != contract.ResourceWire {
 			return unsupported("unsupported stream response version")
 		}
 		var event resourcev2.ConnectionMetadataEvent

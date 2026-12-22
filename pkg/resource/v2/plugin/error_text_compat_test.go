@@ -22,7 +22,7 @@ import (
 
 // The sentence rides in the gRPC status, not in a resource message, so the
 // strict admission of resource messages (ValidateWire, which rejects any field
-// its descriptor does not know) never sees it and WireVersion does not move.
+// its descriptor does not know) never sees it and contract.ResourceWire does not move.
 // What remains to prove is that the two readers agree across the change, in
 // both directions. The "old" ones below are frozen copies of what every SDK up
 // to v0.20.0 ships.

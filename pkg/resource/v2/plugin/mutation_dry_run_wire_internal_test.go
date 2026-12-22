@@ -10,6 +10,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -141,7 +142,7 @@ func (s *oldSDKPlugin) Call(_ context.Context, in *resourcepb.Request) (*resourc
 	switch {
 	case in.GetFeatures() != nil:
 		return &resourcepb.Response{
-			Version: resourcev2.WireVersion,
+			Version: contract.ResourceWire,
 			Result:  &resourcepb.Response_Features{Features: &resourcepb.FeatureSet{Traits: s.traits}},
 		}, nil
 	case in.GetCatalogRequest() != nil:
@@ -152,7 +153,7 @@ func (s *oldSDKPlugin) Call(_ context.Context, in *resourcepb.Request) (*resourc
 		for _, capability := range p.GetTypes()[0].GetCapabilities() {
 			capability.DryRun = s.flagged
 		}
-		return &resourcepb.Response{Version: resourcev2.WireVersion, Result: &resourcepb.Response_Catalog{Catalog: p}}, nil
+		return &resourcepb.Response{Version: contract.ResourceWire, Result: &resourcepb.Response_Catalog{Catalog: p}}, nil
 	case in.GetMutate() != nil:
 		s.mutates.Add(1)
 		s.writes.Add(1) // An old SDK has no dry run: every Mutate it is sent is a write.
@@ -160,7 +161,7 @@ func (s *oldSDKPlugin) Call(_ context.Context, in *resourcepb.Request) (*resourc
 		if err != nil {
 			return nil, err
 		}
-		return &resourcepb.Response{Version: resourcev2.WireVersion, Result: &resourcepb.Response_Record{Record: p}}, nil
+		return &resourcepb.Response{Version: contract.ResourceWire, Result: &resourcepb.Response_Record{Record: p}}, nil
 	default:
 		return nil, unsupported("not served by the fixture")
 	}
@@ -280,7 +281,7 @@ func rawCatalogFlag(t *testing.T, conn grpc.ClientConnInterface, announced ...st
 	}
 	var out resourcepb.Response
 	err := conn.Invoke(ctx, resourcepb.ResourceProvider_Call_FullMethodName, &resourcepb.Request{
-		Version: resourcev2.WireVersion,
+		Version: contract.ResourceWire,
 		Operation: &resourcepb.Request_CatalogRequest{CatalogRequest: &resourcepb.CatalogRequest{
 			Route: &resourcepb.AccessRoute{Connection: testGet().Route.Connection},
 		}},
@@ -322,7 +323,7 @@ func rawMutate(
 	}
 	var out resourcepb.Response
 	return domainError(conn.Invoke(ctx, resourcepb.ResourceProvider_Call_FullMethodName, &resourcepb.Request{
-		Version: resourcev2.WireVersion, Operation: &resourcepb.Request_Mutate{Mutate: input},
+		Version: contract.ResourceWire, Operation: &resourcepb.Request_Mutate{Mutate: input},
 	}, &out))
 }
 

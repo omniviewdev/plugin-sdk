@@ -10,6 +10,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -145,8 +146,10 @@ func TestActualGRPCMultiMiBResourceBodies(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			size := proto.Size(&resourcepb.Response{Version: resourcev2.WireVersion, Result: &resourcepb.Response_Record{Record: wire}})
-			t.Logf("payload_bytes=%d encoded_response_bytes=%d elapsed=%s", len(p.payload), size, elapsed)
+			encoded := proto.Size(&resourcepb.Response{
+				Version: contract.ResourceWire, Result: &resourcepb.Response_Record{Record: wire},
+			})
+			t.Logf("payload_bytes=%d encoded_response_bytes=%d elapsed=%s", len(p.payload), encoded, elapsed)
 			if p.calls.Load() != 1 {
 				t.Fatal("Get dispatch count mismatch")
 			}
@@ -191,7 +194,7 @@ func TestActualGRPCAggregatePageFrameLimit(t *testing.T) {
 	for range 3 {
 		page = append(page, framedRecord...)
 	}
-	data := append([]byte{8, byte(resourcev2.WireVersion)}, bytesField(4, page)...)
+	data := append([]byte{8, byte(contract.ResourceWire)}, bytesField(4, page)...)
 	if err := ValidateWire(
 		data,
 		(&resourcepb.Response{}).ProtoReflect().Descriptor(),

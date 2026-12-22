@@ -3,6 +3,7 @@ package resourcev2
 import (
 	"sort"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
 
@@ -285,7 +286,7 @@ func (d *adapterDecoder) sourceAcquisition(p *resourcepb.SourceAcquisition) Sour
 }
 func toSourceOpenRequest(v SourceOpenRequest) *resourcepb.SourceOpenRequest {
 	p := &resourcepb.SourceOpenRequest{
-		Version: WireVersion, SessionId: v.SessionID, Generation: v.Generation, Target: toReadTarget(v.Target),
+		Version: contract.ResourceWire, SessionId: v.SessionID, Generation: v.Generation, Target: toReadTarget(v.Target),
 		Mode: v.Mode, Acquisition: toSourceAcquisition(v.Acquisition), Limits: toSourceLimits(v.Limits),
 		Binding: &resourcepb.RepresentationBinding{Representation: toRepresentation(v.Binding.Representation)},
 	}
@@ -295,7 +296,7 @@ func toSourceOpenRequest(v SourceOpenRequest) *resourcepb.SourceOpenRequest {
 	return p
 }
 func (d *adapterDecoder) sourceOpenRequest(p *resourcepb.SourceOpenRequest) SourceOpenRequest {
-	if p.GetVersion() != WireVersion {
+	if p.GetVersion() != contract.ResourceWire {
 		d.fail("invalid wire version")
 	}
 	var binding RepresentationBinding
@@ -475,7 +476,9 @@ func (d *adapterDecoder) sourceFailure(p *resourcepb.SourceFailure) SourceFailur
 	return SourceFailure{Code: p.GetCode(), Message: p.GetMessage()}
 }
 func toSourceFrame(v SourceFrame) *resourcepb.SourceFrame {
-	p := &resourcepb.SourceFrame{Version: WireVersion, SessionId: v.SessionID, Generation: v.Generation, Sequence: v.Sequence}
+	p := &resourcepb.SourceFrame{
+		Version: contract.ResourceWire, SessionId: v.SessionID, Generation: v.Generation, Sequence: v.Sequence,
+	}
 	switch {
 	case v.Begin != nil:
 		p.Payload = &resourcepb.SourceFrame_Begin{Begin: toSourceBegin(*v.Begin)}
@@ -493,7 +496,7 @@ func toSourceFrame(v SourceFrame) *resourcepb.SourceFrame {
 	return p
 }
 func (d *adapterDecoder) sourceFrame(p *resourcepb.SourceFrame) SourceFrame {
-	if p.GetVersion() != WireVersion {
+	if p.GetVersion() != contract.ResourceWire {
 		d.fail("invalid wire version")
 	}
 	v := SourceFrame{SessionID: p.GetSessionId(), Generation: p.GetGeneration(), Sequence: p.GetSequence()}

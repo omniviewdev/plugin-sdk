@@ -14,7 +14,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
-	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
@@ -82,7 +82,7 @@ func TestDiscoveryIsolatesAuthorFromAmbientContexts(t *testing.T) {
 	_, hasDeadline := call.Deadline()
 	require.True(t, hasDeadline)
 	require.Equal(t, parentID, trace.SpanContextFromContext(call).TraceID())
-	_, err = f.wire.Discover(ctx, &pb.DiscoveryRequest{Version: protocol.Version, IssuerId: fixtureIssuer})
+	_, err = f.wire.Discover(ctx, &pb.DiscoveryRequest{Version: contract.CredentialWire, IssuerId: fixtureIssuer})
 	require.NoError(t, err)
 	requireCleanAuthorContext(<-author, t)
 	parent.End()

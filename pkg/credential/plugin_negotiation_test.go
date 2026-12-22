@@ -11,6 +11,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	rp "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
@@ -71,7 +72,7 @@ func requireAgreementClosed(t *testing.T, client *PluginClient) {
 
 func TestHostNegotiatesOnlyTheKnownIntersection(t *testing.T) {
 	// The peer advertises implemented but unoffered roles, a known future role, and an unknown optional role.
-	peer := negotiationProbe{reply: &pb.Features{Version: protocol.Version, Features: append(offered(testRoles()),
+	peer := negotiationProbe{reply: &pb.Features{Version: contract.CredentialWire, Features: append(offered(testRoles()),
 		string(protocol.FeaturePrompt), "credential.future.v2")}}
 	peer.replace.Store(true)
 	client := negotiationClient(t, peer.intercept)
@@ -104,7 +105,7 @@ func TestHostNegotiatesOnlyTheKnownIntersection(t *testing.T) {
 
 func TestPromptAdvertisementNeedsPinnedInteractionDeclaration(t *testing.T) {
 	offer := []protocol.Feature{protocol.FeatureMaterial, protocol.FeatureHostCallback, protocol.FeaturePrompt}
-	peer := negotiationProbe{reply: &pb.Features{Version: protocol.Version, Features: offered(offer)}}
+	peer := negotiationProbe{reply: &pb.Features{Version: contract.CredentialWire, Features: offered(offer)}}
 	peer.replace.Store(true)
 	client := negotiationClient(t, peer.intercept)
 	agreed, err := client.Negotiate(t.Context(), offer)
@@ -118,7 +119,7 @@ func TestPromptAdvertisementNeedsPinnedInteractionDeclaration(t *testing.T) {
 func TestHostRefusedReofferRetiresAgreementAndPin(t *testing.T) {
 	all := testRoles()
 	frame := func(roles ...protocol.Feature) *pb.Features {
-		return &pb.Features{Version: protocol.Version, Features: offered(roles)}
+		return &pb.Features{Version: contract.CredentialWire, Features: offered(roles)}
 	}
 	wrongVersion := frame(all...)
 	wrongVersion.Version++

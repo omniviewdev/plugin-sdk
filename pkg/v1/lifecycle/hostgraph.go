@@ -11,6 +11,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostgraph"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/hostgraph"
 )
@@ -28,7 +29,7 @@ func (s *hostGraphBindingServer) Bind(_ context.Context, req *pb.BindRequest) (*
 	owner := s.owner
 	owner.mu.Lock()
 	defer owner.mu.Unlock()
-	if req.GetVersion() != hostgraph.Version || req.GetBrokerId() == 0 {
+	if req.GetVersion() != contract.HostGraphWire || req.GetBrokerId() == 0 {
 		return nil, status.Error(codes.FailedPrecondition, "Unsupported host graph binding.")
 	}
 	dial := owner.hostGraphDial
@@ -46,7 +47,7 @@ func (s *hostGraphBindingServer) Bind(_ context.Context, req *pb.BindRequest) (*
 		conn.Close()
 		return nil, status.Error(codes.FailedPrecondition, "Host graph service is already bound.")
 	}
-	return &pb.BindResponse{Version: hostgraph.Version}, nil
+	return &pb.BindResponse{Version: contract.HostGraphWire}, nil
 }
 
 // callbackBroker is the part of the go-plugin broker that serves a callback: the host opens a server for the plugin to
@@ -142,12 +143,12 @@ func serveHostGraph(
 		stop()
 		return nil, ctx.Err()
 	}
-	response, err := binding.Bind(ctx, &pb.BindRequest{Version: hostgraph.Version, BrokerId: id})
+	response, err := binding.Bind(ctx, &pb.BindRequest{Version: contract.HostGraphWire, BrokerId: id})
 	if err != nil {
 		stop()
 		return nil, err
 	}
-	if response.GetVersion() != hostgraph.Version {
+	if response.GetVersion() != contract.HostGraphWire {
 		stop()
 		return nil, errors.New("unsupported host graph version")
 	}

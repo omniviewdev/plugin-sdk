@@ -15,6 +15,7 @@ import (
 
 	"github.com/omniviewdev/plugin-sdk/internal/obs"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -192,7 +193,7 @@ func sourceOpenHandler(srv any, stream grpc.ServerStream) (handlerErr error) {
 	if env.err != nil {
 		return rpcError(env.err)
 	}
-	if p.GetVersion() != resourcev2.WireVersion {
+	if p.GetVersion() != contract.ResourceWire {
 		return rpcError(unsupported("unsupported source wire version"))
 	}
 	r, err := resourcev2.FromProtoSourceOpenRequest(p)
@@ -373,7 +374,9 @@ func (e *sourceEmitter) encodeFrame(f resourcev2.SourceFrame) (*resourcepb.Sourc
 			}
 			return nil, resourcev2.NewError("PROVIDER_ERROR", "invalid source frame")
 		}
-		header := &resourcepb.SourceFrame{Version: resourcev2.WireVersion, SessionId: f.SessionID, Generation: f.Generation, Sequence: f.Sequence}
+		header := &resourcepb.SourceFrame{
+			Version: contract.ResourceWire, SessionId: f.SessionID, Generation: f.Generation, Sequence: f.Sequence,
+		}
 		if proto.Size(header)+protowire.SizeTag(8)+protowire.SizeBytes(size) > int(e.request.Limits.MaxFrameBytes) {
 			return nil, limited("source changes exceed frame limit")
 		}
@@ -499,7 +502,9 @@ func (e *sourceEmitter) Snapshot(ctx context.Context, observations []resourcev2.
 			return e.contextError()
 		}
 		f := resourcev2.SourceFrame{SessionID: e.request.SessionID, Generation: e.request.Generation, Sequence: e.sequence + 1}
-		p := &resourcepb.SourceFrame{Version: resourcev2.WireVersion, SessionId: f.SessionID, Generation: f.Generation, Sequence: f.Sequence}
+		p := &resourcepb.SourceFrame{
+			Version: contract.ResourceWire, SessionId: f.SessionID, Generation: f.Generation, Sequence: f.Sequence,
+		}
 		headerSize := proto.Size(p)
 		nodes, fields := protoWireCost(p.ProtoReflect())
 		nodes++  // snapshot payload

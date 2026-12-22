@@ -11,6 +11,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
@@ -73,7 +74,7 @@ func TestPluginNamesAnExtensionOnlyToAHostThatOfferedIt(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t, clock, tc.opts, fixtureConfig{})
 			reply, err := f.wire.Negotiate(t.Context(),
-				&pb.Features{Version: protocol.Version, Features: offered(tc.offer)})
+				&pb.Features{Version: contract.CredentialWire, Features: offered(tc.offer)})
 			require.NoError(t, err)
 			require.Equal(t, tc.want, extensionsIn(reply.GetFeatures()))
 		})
@@ -171,7 +172,7 @@ func TestHostRefusesAnExtensionTheDeclarationsDoNotSupport(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			roles := []protocol.Feature{protocol.FeatureMaterial, protocol.FeatureSlots, protocol.FeatureHostCallback}
 			advertised := append(slices.Clone(roles), tc.advertise)
-			probe := negotiationProbe{reply: &pb.Features{Version: protocol.Version, Features: offered(advertised)}}
+			probe := negotiationProbe{reply: &pb.Features{Version: contract.CredentialWire, Features: offered(advertised)}}
 			probe.replace.Store(true)
 			f := newFixture(t, clock, consumer, fixtureConfig{foreign: uncheckedPeer(t, clock, consumer),
 				interceptor: probe.intercept})

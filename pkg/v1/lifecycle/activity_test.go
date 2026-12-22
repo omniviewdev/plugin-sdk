@@ -6,21 +6,23 @@ import (
 	"testing"
 	"time"
 
-	"github.com/omniviewdev/plugin-sdk/pkg/activity"
-	pb "github.com/omniviewdev/plugin-sdk/proto/v1/activity"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/activity"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
+	pb "github.com/omniviewdev/plugin-sdk/proto/v1/activity"
 )
 
 func TestActivityNegotiationRejectsUnsupportedAndUnavailableBindings(t *testing.T) {
 	server := &activityBindingServer{owner: &Server{Activities: &activity.Binding{}}}
 	for _, request := range []*pb.BindRequest{
-		{Version: activity.Version + 1, BrokerId: 1},
-		{Version: activity.Version, BrokerId: 0},
-		{Version: activity.Version, BrokerId: 1},
+		{Version: contract.ActivityWire + 1, BrokerId: 1},
+		{Version: contract.ActivityWire, BrokerId: 0},
+		{Version: contract.ActivityWire, BrokerId: 1},
 	} {
 		if _, err := server.Bind(context.Background(), request); status.Code(err) != codes.FailedPrecondition {
 			t.Fatalf("unexpected binding result: %v", err)
@@ -101,8 +103,9 @@ func TestCancelTaskRunsOnCancelAndAnswersFound(t *testing.T) {
 	}
 	client := activityPair(t, &Server{Activities: binding})
 
-	response, err := client.CancelTask(context.Background(), &pb.CancelTaskRequest{Version: activity.Version, TaskId: "task-1"})
-	if err != nil || !response.Found || response.Version != activity.Version {
+	response, err := client.CancelTask(context.Background(),
+		&pb.CancelTaskRequest{Version: contract.ActivityWire, TaskId: "task-1"})
+	if err != nil || !response.GetFound() || response.GetVersion() != contract.ActivityWire {
 		t.Fatalf("cancel of a live task: %v %v", response, err)
 	}
 	select {
@@ -110,14 +113,16 @@ func TestCancelTaskRunsOnCancelAndAnswersFound(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("OnCancel never ran")
 	}
-	response, err = client.CancelTask(context.Background(), &pb.CancelTaskRequest{Version: activity.Version, TaskId: "unknown"})
+	response, err = client.CancelTask(context.Background(),
+		&pb.CancelTaskRequest{Version: contract.ActivityWire, TaskId: "unknown"})
 	if err != nil || response.Found {
 		t.Fatalf("cancel of an unknown task: %v %v", response, err)
 	}
 	if _, err := binding.FinishTask(context.Background(), activity.FinishTaskRequest{ID: "task-1", State: "cancelled"}); err != nil {
 		t.Fatal(err)
 	}
-	response, err = client.CancelTask(context.Background(), &pb.CancelTaskRequest{Version: activity.Version, TaskId: "task-1"})
+	response, err = client.CancelTask(context.Background(),
+		&pb.CancelTaskRequest{Version: contract.ActivityWire, TaskId: "task-1"})
 	if err != nil || response.Found {
 		t.Fatalf("cancel after FinishTask: %v %v", response, err)
 	}
@@ -131,9 +136,13 @@ func TestCancelTaskRefusesBadRequests(t *testing.T) {
 		req    *pb.CancelTaskRequest
 		code   codes.Code
 	}{
-		"version":     {bound, &pb.CancelTaskRequest{Version: activity.Version + 1, TaskId: "t"}, codes.FailedPrecondition},
-		"empty id":    {bound, &pb.CancelTaskRequest{Version: activity.Version}, codes.InvalidArgument},
-		"no reporter": {unbound, &pb.CancelTaskRequest{Version: activity.Version, TaskId: "t"}, codes.FailedPrecondition},
+		"version": {
+			bound, &pb.CancelTaskRequest{Version: contract.ActivityWire + 1, TaskId: "t"}, codes.FailedPrecondition,
+		},
+		"empty id": {bound, &pb.CancelTaskRequest{Version: contract.ActivityWire}, codes.InvalidArgument},
+		"no reporter": {
+			unbound, &pb.CancelTaskRequest{Version: contract.ActivityWire, TaskId: "t"}, codes.FailedPrecondition,
+		},
 	} {
 		if _, err := call.client.CancelTask(context.Background(), call.req); status.Code(err) != call.code {
 			t.Fatalf("%s: got %v, want %v", name, err, call.code)

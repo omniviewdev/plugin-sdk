@@ -8,6 +8,7 @@ import (
 	"google.golang.org/grpc"
 
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
@@ -22,7 +23,7 @@ func (c *Client) ancillary(
 	if err != nil {
 		return nil, err
 	}
-	in.Version = resourcev2.WireVersion
+	in.Version = contract.ResourceWire
 	out := &resourcepb.AncillaryResponse{}
 	e := &envelope{message: out}
 	if err := c.conn.Invoke(
@@ -38,7 +39,7 @@ func (c *Client) ancillary(
 	if e.err != nil {
 		return nil, e.err
 	}
-	if out.Version != resourcev2.WireVersion {
+	if out.GetVersion() != contract.ResourceWire {
 		return nil, unsupported("unsupported ancillary response version")
 	}
 	return out, nil
@@ -289,7 +290,7 @@ func (c *Client) CancelAction(ctx context.Context, operationID string) (found bo
 	if err = c.conn.Invoke(
 		ctx,
 		resourcepb.ResourceAncillary_CancelAction_FullMethodName,
-		&resourcepb.CancelActionRequest{Version: resourcev2.WireVersion, OperationId: operationID},
+		&resourcepb.CancelActionRequest{Version: contract.ResourceWire, OperationId: operationID},
 		e,
 		grpc.MaxCallRecvMsgSize(MaxWireBytes),
 		grpc.MaxCallSendMsgSize(MaxWireBytes),
@@ -299,7 +300,7 @@ func (c *Client) CancelAction(ctx context.Context, operationID string) (found bo
 	if e.err != nil {
 		return false, e.err
 	}
-	if out.Version != resourcev2.WireVersion {
+	if out.GetVersion() != contract.ResourceWire {
 		return false, unsupported("unsupported cancel action response version")
 	}
 	return out.Found, nil

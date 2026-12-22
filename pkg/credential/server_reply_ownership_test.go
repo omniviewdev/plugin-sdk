@@ -21,6 +21,7 @@ import (
 
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
 	"github.com/omniviewdev/plugin-sdk/internal/credentialwire/channel"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
@@ -54,7 +55,7 @@ func serveCallbackWithInterceptor(
 	defer cancel()
 	reply, err := p.bindRPC.Bind(ctx, validBind(id))
 	require.NoError(t, err)
-	require.Equal(t, protocol.Version, reply.GetVersion())
+	require.Equal(t, contract.CredentialWire, reply.GetVersion())
 	p.mu.Lock()
 	live := b.gen.observe(b.callback, p.observer.original(), p.primary)
 	b.live = live
@@ -86,7 +87,7 @@ func serverCallbackFixture(
 }
 
 func serverSourceRequest() *pb.SourceRequest {
-	return &pb.SourceRequest{Version: protocol.Version, SourceRef: []byte("current")}
+	return &pb.SourceRequest{Version: contract.CredentialWire, SourceRef: []byte("current")}
 }
 
 type serverOwnershipCall func(context.Context, ...grpc.CallOption) (proto.Message, error)
@@ -182,7 +183,7 @@ func ownershipFixture(
 	t.Cleanup(stop)
 	g := f.manager.callbackClient().generation
 	call := func(ctx context.Context, opts ...grpc.CallOption) (proto.Message, error) {
-		return f.wire.Issue(ctx, &pb.IssueRequest{Version: protocol.Version, IssuerId: fixtureIssuer,
+		return f.wire.Issue(ctx, &pb.IssueRequest{Version: contract.CredentialWire, IssuerId: fixtureIssuer,
 			OperationId: "ownership", CandidateKey: "candidate"}, opts...)
 	}
 	original := [][]byte{issued.Material["token"], issued.IssuerPrivateState, issued.RevocationHandle}
@@ -564,10 +565,10 @@ func TestFailureExportCannotRestoreAbandonedPrimaryState(t *testing.T) {
 			var trailer metadata.MD
 			var reply proto.Message
 			if method == pb.CredentialPlugin_Issue_FullMethodName {
-				reply, err = f.wire.Issue(ctx, &pb.IssueRequest{Version: protocol.Version, IssuerId: fixtureIssuer,
+				reply, err = f.wire.Issue(ctx, &pb.IssueRequest{Version: contract.CredentialWire, IssuerId: fixtureIssuer,
 					OperationId: "ticket", CandidateKey: "candidate"}, grpc.Trailer(&trailer))
 			} else {
-				reply, err = f.wire.Import(ctx, &pb.ImportRequest{Version: protocol.Version, TypeId: fixtureType,
+				reply, err = f.wire.Import(ctx, &pb.ImportRequest{Version: contract.CredentialWire, TypeId: fixtureType,
 					Document: []byte("document")}, grpc.Trailer(&trailer))
 			}
 			require.True(t, awaitValue(t, wiped, "abandoned replies wiped before export"))

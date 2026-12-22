@@ -12,6 +12,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/link"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -148,7 +149,7 @@ func (p *keyedConnections) ApplyConnectionOverlay(context.Context, resourcev2.Co
 
 func connectionRequest(operation, id string) *resourcepb.Request {
 	return &resourcepb.Request{
-		Version: resourcev2.WireVersion,
+		Version: contract.ResourceWire,
 		Operation: &resourcepb.Request_Connection{
 			Connection: &resourcepb.ConnectionInput{Operation: operation, Id: id},
 		},
@@ -229,7 +230,7 @@ func TestConnectionKeysOfTheAncillaryServiceReachOnlyHostsThatAnnouncedThem(t *t
 		t.Run(host.name, func(t *testing.T) {
 			for _, call := range calls {
 				out, callErr := ancillary.call(announcing(host.announced...), &resourcepb.AncillaryRequest{
-					Version: resourcev2.WireVersion, Operation: call.operation, ConnectionJson: update,
+					Version: contract.ResourceWire, Operation: call.operation, ConnectionJson: update,
 				})
 				require.NoError(t, callErr, call.operation)
 				data := out.GetJson()
@@ -271,7 +272,7 @@ func (r rawClient) list(t *testing.T) []byte {
 	err := r.conn.Invoke(
 		r.context(t),
 		resourcepb.ResourceAncillary_Call_FullMethodName,
-		&resourcepb.AncillaryRequest{Version: resourcev2.WireVersion, Operation: ancillaryListConnections},
+		&resourcepb.AncillaryRequest{Version: contract.ResourceWire, Operation: ancillaryListConnections},
 		&out,
 	)
 	require.NoError(t, err)
@@ -287,7 +288,7 @@ func (r rawClient) watchStream(t *testing.T) grpc.ClientStream {
 	)
 	require.NoError(t, err)
 	require.NoError(t, stream.SendMsg(
-		&resourcepb.AncillaryRequest{Version: resourcev2.WireVersion, Operation: "watchConnections"},
+		&resourcepb.AncillaryRequest{Version: contract.ResourceWire, Operation: "watchConnections"},
 	))
 	require.NoError(t, stream.CloseSend())
 	return stream
@@ -420,7 +421,7 @@ func TestInvalidConnectionKeysFailBeforeAncillaryProjection(t *testing.T) {
 	for _, announced := range [][]string{nil, {thisSDKAnnounces}} {
 		for _, op := range []string{nativeConnectionsOperation, ancillaryListConnections, ancillaryUpdateConnection} {
 			_, err := ancillary.call(announcing(announced...), &resourcepb.AncillaryRequest{
-				Version: resourcev2.WireVersion, Operation: op, ConnectionJson: []byte(`{"id":"a"}`),
+				Version: contract.ResourceWire, Operation: op, ConnectionJson: []byte(`{"id":"a"}`),
 			})
 			var refused *resourcev2.ResourceOperationError
 			require.ErrorAs(t, err, &refused, "%s for %v", op, announced)

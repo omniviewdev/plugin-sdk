@@ -14,7 +14,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
-	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
 )
@@ -48,15 +48,15 @@ func TestPrimaryDispatchChecksOriginalBindBeforeNativeEntry(t *testing.T) {
 	issuer.Revoke = func(context.Context, LeaseOperation) (Observation, error) { return Observation{}, native() }
 	issuer.Observe = issuer.Revoke
 
-	material := &pb.TypedMaterial{Version: protocol.Version, TypeId: fixtureType,
+	material := &pb.TypedMaterial{Version: contract.CredentialWire, TypeId: fixtureType,
 		Material: &pb.Material{Fields: testMaterial()}}
 	op := toOperation(testOperation())
 	cases := []serverRefusalCase{
 		{method: pb.CredentialPlugin_Validate_FullMethodName, request: material},
 		{method: pb.CredentialPlugin_Describe_FullMethodName, request: material},
-		{method: pb.CredentialPlugin_Import_FullMethodName, request: &pb.ImportRequest{Version: protocol.Version,
+		{method: pb.CredentialPlugin_Import_FullMethodName, request: &pb.ImportRequest{Version: contract.CredentialWire,
 			TypeId: fixtureType, Document: []byte(canary)}},
-		{method: pb.CredentialPlugin_Issue_FullMethodName, request: &pb.IssueRequest{Version: protocol.Version,
+		{method: pb.CredentialPlugin_Issue_FullMethodName, request: &pb.IssueRequest{Version: contract.CredentialWire,
 			IssuerId: fixtureIssuer, CandidateKey: "candidate", OperationId: "issue"}},
 		{method: pb.CredentialPlugin_Renew_FullMethodName, request: op},
 		{method: pb.CredentialPlugin_Revoke_FullMethodName, request: op},
@@ -114,7 +114,8 @@ func TestPrimaryDispatchChecksOriginalBindBeforeNativeEntry(t *testing.T) {
 		awaitValue(t, done, "stale raw primary result").check(t, codes.Unauthenticated)
 	}
 	require.Equal(t, liveCalls, calls.Load())
-	items, err := f.wire.Discover(t.Context(), &pb.DiscoveryRequest{Version: protocol.Version, IssuerId: fixtureIssuer})
+	items, err := f.wire.Discover(t.Context(),
+		&pb.DiscoveryRequest{Version: contract.CredentialWire, IssuerId: fixtureIssuer})
 	require.NoError(t, err)
 	require.NotEmpty(t, items.GetCandidates(), "the original primary still serves public discovery")
 }
@@ -154,7 +155,7 @@ func TestPrimaryDispatchKeepsEnteredHookLifetime(t *testing.T) {
 			var trailer metadata.MD
 			done := make(chan error, 1)
 			go func() {
-				_, callErr := f.wire.Import(ctx, &pb.ImportRequest{Version: protocol.Version, TypeId: fixtureType,
+				_, callErr := f.wire.Import(ctx, &pb.ImportRequest{Version: contract.CredentialWire, TypeId: fixtureType,
 					Document: []byte(canary)}, grpc.Trailer(&trailer))
 				done <- callErr
 			}()
@@ -209,7 +210,7 @@ func TestPrimaryDispatchCanceledAttachmentLeavesRevisionAvailable(t *testing.T) 
 	stop, err := f.client.ServeCredentials(t.Context(), rejectCallbacks{})
 	require.NoError(t, err)
 	t.Cleanup(stop)
-	set := &pb.SourceSet{Version: protocol.Version, ConnectionId: sourceConnection, BindingRevision: 1,
+	set := &pb.SourceSet{Version: contract.CredentialWire, ConnectionId: sourceConnection, BindingRevision: 1,
 		Slots: []*pb.Source{{Slot: "registry", SourceRef: []byte("attached")}}}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -254,7 +255,9 @@ func TestPrimaryDispatchRetiresBetweenInheritedValidators(t *testing.T) {
 	t.Cleanup(stop)
 	g := f.manager.callbackClient().generation
 	call := serverRefusalCase{method: pb.CredentialPlugin_Validate_FullMethodName,
-		request: &pb.TypedMaterial{Version: protocol.Version, TypeId: leaf, Material: &pb.Material{Fields: testMaterial()}}}
+		request: &pb.TypedMaterial{
+			Version: contract.CredentialWire, TypeId: leaf, Material: &pb.Material{Fields: testMaterial()},
+		}}
 	call.raw(t.Context(), f.conn).check(t, codes.Aborted)
 	require.Equal(t, int32(1), parents.Load())
 	require.Equal(t, int32(1), children.Load())

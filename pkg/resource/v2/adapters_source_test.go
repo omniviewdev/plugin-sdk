@@ -6,6 +6,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
 
@@ -126,18 +127,18 @@ func TestSourceOpenAndWireVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := p.GetVersion(); got != WireVersion {
-		t.Fatalf("open request version = %d, want %d", got, WireVersion)
+	if got := p.GetVersion(); got != contract.ResourceWire {
+		t.Fatalf("open request version = %d, want %d", got, contract.ResourceWire)
 	}
 	frame, err := ToProtoSourceFrame(SourceFrame{SessionID: "session", Generation: "generation", Sequence: 1, Begin: &SourceBegin{Mode: SourceModeSnapshot}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := frame.GetVersion(); got != WireVersion {
-		t.Fatalf("frame version = %d, want %d", got, WireVersion)
+	if got := frame.GetVersion(); got != contract.ResourceWire {
+		t.Fatalf("frame version = %d, want %d", got, contract.ResourceWire)
 	}
 	// Version 4 is the build that predates the relationship vocabulary: its frames and open requests are refused.
-	for _, version := range []uint32{0, 3, 4, WireVersion + 1} {
+	for _, version := range []uint32{0, 3, 4, contract.ResourceWire + 1} {
 		p.Version = version
 		if _, err := FromProtoSourceOpenRequest(p); ErrorCode(err) != "INVALID_REQUEST" {
 			t.Fatalf("open request version %d: %v", version, err)

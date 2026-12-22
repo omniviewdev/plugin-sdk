@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	logspb "github.com/omniviewdev/plugin-sdk/proto/v1/logs"
@@ -96,7 +97,7 @@ func TestResourceLogsRejectsInvalidResponseIdentityAndTimestamp(t *testing.T) {
 				s,
 				responseLogServer{
 					response: &logspb.ResourceLogSessionResponse{
-						ResourceWireVersion: ResourceSessionWireVersion,
+						ResourceWireVersion: contract.LogsSessionWire,
 						Session:             session,
 					},
 				},

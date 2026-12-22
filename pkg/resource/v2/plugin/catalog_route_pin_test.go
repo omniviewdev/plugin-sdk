@@ -11,6 +11,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/encoding/protowire"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -51,7 +52,7 @@ func TestQualifiedCatalogMetadataRejectsMalformedBeforeDispatch(t *testing.T) {
 			outgoing,
 			resourcepb.ResourceAncillary_Call_FullMethodName,
 			&resourcepb.AncillaryRequest{
-				Version:   resourcev2.WireVersion,
+				Version:   contract.ResourceWire,
 				Operation: "relationships",
 				Route:     &resourcepb.AccessRoute{Connection: route.Connection},
 				Type:      "opaque/type",
@@ -71,7 +72,7 @@ func TestRemovedResolveRelationshipsOperationIsUnknown(t *testing.T) {
 	conn := pipe(t, s)
 	// An old client sent the operation name with the removed field 11 (a
 	// RelationshipResolutionInput: an empty source GetInput and no targets).
-	request := &resourcepb.AncillaryRequest{Version: resourcev2.WireVersion, Operation: "resolveRelationships"}
+	request := &resourcepb.AncillaryRequest{Version: contract.ResourceWire, Operation: "resolveRelationships"}
 	field := protowire.AppendTag(nil, 11, protowire.BytesType)
 	field = protowire.AppendBytes(field, protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), nil))
 	request.ProtoReflect().SetUnknown(field)

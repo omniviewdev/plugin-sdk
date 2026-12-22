@@ -10,16 +10,16 @@ import (
 	"runtime/debug"
 	"sync"
 
-	"github.com/omniviewdev/plugin-sdk/internal/obs"
-	logging "github.com/omniviewdev/plugin-sdk/log"
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	pb "github.com/omniviewdev/plugin-sdk/proto/v1/activity"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-)
 
-const Version uint32 = 1
+	"github.com/omniviewdev/plugin-sdk/internal/obs"
+	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	pb "github.com/omniviewdev/plugin-sdk/proto/v1/activity"
+)
 
 // Requests reserve room for independently persisted source and presentation data.
 // Responses also include host identity, timestamps, task/alert state, and visibility.
@@ -95,7 +95,7 @@ func (b *Binding) call(ctx context.Context, operation string, request any) (Reco
 		return Record{}, errors.New("activity payload exceeds limit")
 	}
 	response, err := pb.NewActivityReporterClient(conn).Report(ctx, &pb.ReportRequest{
-		Version:   Version,
+		Version:   contract.ActivityWire,
 		Operation: operation,
 		Payload:   payload,
 	})
@@ -219,8 +219,8 @@ func decodeLimit(data []byte, out any, limit int) error {
 
 func (s *reporterServer) Report(ctx context.Context, req *pb.ReportRequest) (*pb.ReportResponse, error) {
 	log := logging.Default().Named("activity.server")
-	if req.Version != Version {
-		obs.Reject(ctx, log, "activity_report", "unsupported_version", "version", req.Version)
+	if req.GetVersion() != contract.ActivityWire {
+		obs.Reject(ctx, log, "activity_report", "unsupported_version", "version", req.GetVersion())
 		return nil, status.Error(codes.FailedPrecondition, "Unsupported activity version.")
 	}
 	var record Record

@@ -17,6 +17,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/descriptorpb"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -255,7 +256,7 @@ func TestACatalogFromAPluginBeforeTypePresentationHasNone(t *testing.T) {
 		t.Fatal(err)
 	}
 	encoded, err := proto.Marshal(
-		&resourcepb.Response{Version: resourcev2.WireVersion, Result: &resourcepb.Response_Catalog{Catalog: wire}},
+		&resourcepb.Response{Version: contract.ResourceWire, Result: &resourcepb.Response_Catalog{Catalog: wire}},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -291,7 +292,7 @@ func presentationWire(t *testing.T, mutate func(p *resourcepb.TypePresentation))
 	}
 	mutate(wire.GetTypes()[0].GetPresentation())
 	encoded, err := proto.Marshal(
-		&resourcepb.Response{Version: resourcev2.WireVersion, Result: &resourcepb.Response_Catalog{Catalog: wire}},
+		&resourcepb.Response{Version: contract.ResourceWire, Result: &resourcepb.Response_Catalog{Catalog: wire}},
 	)
 	if err != nil {
 		t.Fatal(err)

@@ -10,7 +10,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 
-	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
@@ -194,7 +194,7 @@ func checkRecreatedProfileGrant(t *testing.T, replacementFirst bool) {
 	defer cancel()
 	host.replace(oldRef)
 	require.NoError(t, controller.ApplyConnections(ctx, []types.Connection{{ID: sourceConnection, Name: "original"}}))
-	req := &pb.SourceRequest{Version: protocol.Version, SourceRef: []byte(oldRef)}
+	req := &pb.SourceRequest{Version: contract.CredentialWire, SourceRef: []byte(oldRef)}
 	control, err := raw.Get(ctx, req)
 	require.NoError(t, err)
 	require.Equal(t, []byte(oldRef+"/"+canary), control.GetMaterial().GetFields()["token"])
@@ -203,7 +203,7 @@ func checkRecreatedProfileGrant(t *testing.T, replacementFirst bool) {
 
 	attach := func(ref string, revision uint64) profileAttachReply {
 		var r profileAttachReply
-		set := &pb.SourceSet{Version: protocol.Version, ConnectionId: sourceConnection, BindingRevision: revision,
+		set := &pb.SourceSet{Version: contract.CredentialWire, ConnectionId: sourceConnection, BindingRevision: revision,
 			Slots: []*pb.Source{{Slot: "registry", SourceRef: []byte(ref)}}}
 		r.version, r.err = f.wire.AttachSources(ctx, set, grpc.Trailer(&r.trailer))
 		return r
@@ -211,7 +211,7 @@ func checkRecreatedProfileGrant(t *testing.T, replacementFirst bool) {
 	ack := func(r profileAttachReply) {
 		t.Helper()
 		require.NoError(t, r.err)
-		require.Equal(t, protocol.Version, r.version.GetVersion())
+		require.Equal(t, contract.CredentialWire, r.version.GetVersion())
 	}
 	first := make(chan profileAttachReply, 1)
 	go func() { first <- attach(oldRef, 1) }()

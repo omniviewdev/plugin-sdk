@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -33,7 +34,7 @@ func encodePresentationJSON(value any) (*resourcepb.AncillaryResponse, error) {
 		return nil, err
 	}
 	return &resourcepb.AncillaryResponse{
-		Version: resourcev2.WireVersion,
+		Version: contract.ResourceWire,
 		Result:  &resourcepb.AncillaryResponse_Json{Json: data},
 	}, nil
 }
@@ -87,7 +88,7 @@ func (s *ancillaryServer) schemaDocument(
 	route resourcev2.AccessRoute,
 ) (*resourcepb.AncillaryResponse, error) {
 	impl := s.owner.impl
-	out := &resourcepb.AncillaryResponse{Version: resourcev2.WireVersion}
+	out := &resourcepb.AncillaryResponse{Version: contract.ResourceWire}
 	if route.Connection == "" {
 		return nil, invalid("missing access route")
 	}
@@ -178,7 +179,7 @@ func (s *ancillaryServer) resolveSchema(
 		return nil, err
 	}
 	return &resourcepb.AncillaryResponse{
-		Version: resourcev2.WireVersion,
+		Version: contract.ResourceWire,
 		Result:  &resourcepb.AncillaryResponse_SchemaBinding{SchemaBinding: result},
 	}, nil
 }

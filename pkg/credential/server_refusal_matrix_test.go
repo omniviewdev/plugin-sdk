@@ -25,6 +25,7 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
@@ -47,25 +48,25 @@ type serverRefusalCase struct {
 }
 
 func TestCredentialServerRefusalMatrix(t *testing.T) {
-	material := &pb.TypedMaterial{Version: protocol.Version, TypeId: fixtureType,
+	material := &pb.TypedMaterial{Version: contract.CredentialWire, TypeId: fixtureType,
 		Material: &pb.Material{Fields: testMaterial()}}
 	op := toOperation(testOperation())
-	source := &pb.SourceRequest{Version: protocol.Version, SourceRef: []byte(canary)}
+	source := &pb.SourceRequest{Version: contract.CredentialWire, SourceRef: []byte(canary)}
 	cases := []serverRefusalCase{
 		{pb.CredentialPlugin_Negotiate_FullMethodName, refusalMetadata, codes.FailedPrecondition,
-			&pb.Features{Version: protocol.Version, Features: []string{string(protocol.FeatureMaterial)}}},
+			&pb.Features{Version: contract.CredentialWire, Features: []string{string(protocol.FeatureMaterial)}}},
 		{pb.CredentialPlugin_Declarations_FullMethodName, refusalMetadata, codes.InvalidArgument,
-			&pb.Version{Version: protocol.Version + 1}},
+			&pb.Version{Version: contract.CredentialWire + 1}},
 		{pb.CredentialPlugin_Discover_FullMethodName, refusalMetadata, codes.NotFound,
-			&pb.DiscoveryRequest{Version: protocol.Version, IssuerId: "missing"}},
+			&pb.DiscoveryRequest{Version: contract.CredentialWire, IssuerId: "missing"}},
 		{pb.CredentialPlugin_AttachSources_FullMethodName, refusalMissingRole, codes.FailedPrecondition,
-			&pb.SourceSet{Version: protocol.Version, ConnectionId: sourceConnection, BindingRevision: 1}},
+			&pb.SourceSet{Version: contract.CredentialWire, ConnectionId: sourceConnection, BindingRevision: 1}},
 		{pb.CredentialPlugin_Validate_FullMethodName, refusalMissingRole, codes.FailedPrecondition, material},
 		{pb.CredentialPlugin_Describe_FullMethodName, refusalMissingRole, codes.FailedPrecondition, material},
 		{pb.CredentialPlugin_Import_FullMethodName, refusalMissingRole, codes.FailedPrecondition,
-			&pb.ImportRequest{Version: protocol.Version, TypeId: fixtureType, Document: []byte(canary)}},
+			&pb.ImportRequest{Version: contract.CredentialWire, TypeId: fixtureType, Document: []byte(canary)}},
 		{pb.CredentialPlugin_Issue_FullMethodName, refusalMissingRole, codes.FailedPrecondition,
-			&pb.IssueRequest{Version: protocol.Version, IssuerId: fixtureIssuer,
+			&pb.IssueRequest{Version: contract.CredentialWire, IssuerId: fixtureIssuer,
 				CandidateKey: "candidate", OperationId: "issue"}},
 		{pb.CredentialPlugin_Renew_FullMethodName, refusalMissingRole, codes.FailedPrecondition, op},
 		{pb.CredentialPlugin_Revoke_FullMethodName, refusalMissingRole, codes.FailedPrecondition, op},
@@ -73,7 +74,7 @@ func TestCredentialServerRefusalMatrix(t *testing.T) {
 		{pb.CredentialBinding_Bind_FullMethodName, refusalRebind, codes.FailedPrecondition, validBind(1)},
 		{pb.CredentialHost_Get_FullMethodName, refusalMissingScope, codes.PermissionDenied, source},
 		{pb.CredentialHost_Invalidate_FullMethodName, refusalMissingScope, codes.PermissionDenied,
-			&pb.Rejection{Version: protocol.Version, SourceRef: source.GetSourceRef(), LeaseHandle: []byte("lease"),
+			&pb.Rejection{Version: contract.CredentialWire, SourceRef: source.GetSourceRef(), LeaseHandle: []byte("lease"),
 				Revision: 1, Reason: string(TargetRejected)}},
 		{pb.CredentialHost_Watch_FullMethodName, refusalMissingScope, codes.PermissionDenied, source},
 		{pb.CredentialHost_Prompt_FullMethodName, refusalMissingScope, codes.PermissionDenied,
@@ -336,16 +337,17 @@ func (c serverRefusalCase) checkSocket(
 	switch {
 	case c.gate == refusalMissingScope:
 		var trailer metadata.MD
-		req := &pb.SourceRequest{Version: protocol.Version, SourceRef: []byte(canary)}
+		req := &pb.SourceRequest{Version: contract.CredentialWire, SourceRef: []byte(canary)}
 		r, err := pb.NewCredentialHostClient(conn).Get(ctx, req, grpc.Peer(&remote), grpc.Trailer(&trailer))
 		require.Nil(t, r)
 		wantFailure{code: codes.Unauthenticated}.wire(t, err, trailer)
 	case c.method == pb.CredentialPlugin_Negotiate_FullMethodName:
-		r, err := p.Negotiate(ctx, &pb.Features{Version: protocol.Version, Features: offered(roles)}, grpc.Peer(&remote))
+		r, err := p.Negotiate(ctx,
+			&pb.Features{Version: contract.CredentialWire, Features: offered(roles)}, grpc.Peer(&remote))
 		require.NoError(t, err)
 		require.ElementsMatch(t, offered(roles), r.GetFeatures())
 	case c.method == pb.CredentialPlugin_Discover_FullMethodName:
-		req := &pb.DiscoveryRequest{Version: protocol.Version, IssuerId: fixtureIssuer}
+		req := &pb.DiscoveryRequest{Version: contract.CredentialWire, IssuerId: fixtureIssuer}
 		r, err := p.Discover(ctx, req, grpc.Peer(&remote))
 		require.NoError(t, err)
 		require.Len(t, r.GetCandidates(), 1)
