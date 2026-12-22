@@ -10,11 +10,15 @@ import (
 	"strings"
 )
 
-const mib = 1 << 20
+// Byte units of the bounds and their messages.
+const (
+	kib = 1 << 10
+	mib = 1 << 20
+)
 
 // MaxRuleBytes bounds the text of one rule. It is the bound of a whole pack
 // file, so no rule of a pack that a host loads is larger.
-const MaxRuleBytes = 4 * mib
+const MaxRuleBytes = maxPackBytes
 
 // strictDecode decodes one JSON value, rejecting unknown fields and trailing
 // data. It bounds nothing: the caller bounds data first.
@@ -53,7 +57,7 @@ func DecodeRule(raw json.RawMessage) (Rule, error) {
 		if err := strictDecode(raw, &whole); err != nil {
 			return rule, notWellFormed(err)
 		}
-		text, leftOut = boundLists(shortenStrings(whole))
+		text, leftOut = boundLists(shortenStrings(whole), ruleLists(), decodesAs[Rule])
 	}
 	err := strictDecode(text, &rule)
 	if err == nil {

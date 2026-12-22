@@ -4,11 +4,16 @@ package derived
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"testing/fstest"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
 type visualsGoldenCase struct {
@@ -49,6 +54,343 @@ func TestWriteVisualsGolden(t *testing.T) {
 	}
 	writeVisualsGolden(t, "refusals.golden", out.Bytes())
 	writeVisualsGraphGolden(t)
+	writeVisualsPackGolden(t)
+}
+
+// visualsFile is a file of a bundle: text, padded with spaces up to size bytes, or a folder.
+type visualsFile struct {
+	Text string `json:"text,omitempty"`
+	Size int    `json:"size,omitempty"`
+	Dir  bool   `json:"dir,omitempty"`
+}
+
+func (f visualsFile) data() []byte {
+	return []byte(f.Text + strings.Repeat(" ", max(0, f.Size-len(f.Text))))
+}
+
+// visualsPackCase is one pack read by ParsePack (Parse), or a manifest's declarations checked whole.
+type visualsPackCase struct {
+	Name         string                 `json:"name"`
+	Plugin       string                 `json:"plugin"`
+	Files        map[string]visualsFile `json:"files"`
+	Parse        string                 `json:"parse,omitempty"`
+	Capabilities []string               `json:"capabilities,omitempty"`
+	Visuals      bool                   `json:"visuals,omitempty"` // the manifest has a visuals key
+	Packs        []string               `json:"packs,omitempty"`
+	Message      string                 `json:"message,omitempty"`
+	Result       string                 `json:"result,omitempty"` // the pack, or the report, encoded
+}
+
+func writeVisualsPackGolden(t *testing.T) {
+	t.Helper()
+	var out bytes.Buffer
+	encoder := json.NewEncoder(&out)
+	encoder.SetEscapeHTML(false)
+	for _, c := range visualsPackCorpus() {
+		var result any
+		var err error
+		if c.Parse != "" {
+			bundle := fstest.MapFS{}
+			for name, file := range c.Files {
+				if file.Dir {
+					bundle[name] = &fstest.MapFile{Mode: fs.ModeDir | 0o755}
+					continue
+				}
+				bundle[name] = &fstest.MapFile{Data: file.data()}
+			}
+			var pack Pack
+			pack, err = ParsePack(c.Plugin, bundle, c.Parse)
+			if err == nil {
+				result = pack
+			}
+		} else {
+			meta := config.PluginMeta{ID: c.Plugin, Capabilities: c.Capabilities}
+			if c.Visuals {
+				meta.Visuals = &config.VisualsSpec{Packs: c.Packs}
+			}
+			result, err = ValidateDataPacksWithReport(meta, func(name string, limit int) ([]byte, error) {
+				file, ok := c.Files[name]
+				if !ok {
+					return nil, fmt.Errorf("%s does not exist", name)
+				}
+				data := file.data()
+				if len(data) > limit {
+					return nil, fmt.Errorf("%s exceeds %d bytes", name, limit)
+				}
+				return data, nil
+			})
+		}
+		if err != nil {
+			c.Message = err.Error()
+		}
+		if result != nil {
+			data, marshalErr := json.Marshal(result)
+			if marshalErr != nil {
+				t.Fatal(marshalErr)
+			}
+			c.Result = string(data)
+		}
+		if err := encoder.Encode(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeVisualsGolden(t, "pack.golden", out.Bytes())
+}
+
+func visualsPackCorpus() []visualsPackCase {
+	q := strconv.Quote
+	join := func(n int, item string) string { return strings.TrimSuffix(strings.Repeat(item+",", n), ",") }
+	list := func(n int, item string) string { return "[" + join(n, item) + "]" }
+	// at is a list of n entries that are fill, but for other at one position.
+	at := func(n, position int, fill, other string) string {
+		items := make([]string, n)
+		for i := range items {
+			items[i] = fill
+		}
+		items[position] = other
+		return "[" + strings.Join(items, ",") + "]"
+	}
+	const (
+		path   = "visuals/pack.json"
+		svg    = `<svg xmlns="http://www.w3.org/2000/svg"/>`
+		podSet = `"target":{"provider":"fixture","type":"pods"}`
+		red    = `"style":{"tone":"red"}`
+		a      = `{"id":"logo","file":"a.svg","mode":"mask"}`
+	)
+	doc := func(members string) string {
+		return `{"schema":"omniview.visuals/v1","id":"fixture/icons"` + members + `}`
+	}
+	var cases []visualsPackCase
+	parse := func(name, text string, files ...map[string]visualsFile) {
+		bundle := map[string]visualsFile{path: {Text: text}}
+		for _, more := range files {
+			for k, v := range more {
+				bundle[k] = v
+			}
+		}
+		cases = append(cases, visualsPackCase{Name: name, Plugin: "fixture", Files: bundle, Parse: path})
+	}
+	members := func(name, text string, files ...map[string]visualsFile) { parse(name, doc(text), files...) }
+	art := map[string]visualsFile{
+		"visuals/a.svg": {Text: svg}, "visuals/b.png": {Text: "PNG"}, "visuals/icons/logo.svg": {Text: svg},
+		"shared.svg": {Text: svg},
+	}
+	assets := func(items ...string) string { return `,"assets":[` + strings.Join(items, ",") + `]` }
+	types := func(items ...string) string { return `,"types":[` + strings.Join(items, ",") + `]` }
+	connections := func(items ...string) string { return `,"connections":[` + strings.Join(items, ",") + `]` }
+	rules := func(items ...string) string { return `,"rules":[` + strings.Join(items, ",") + `]` }
+	rule := func(id, extra string) string { return `{"id":` + q(id) + `,` + podSet + `,` + red + extra + `}` }
+	conn := func(members string) string { return `{"target":{"plugin":"fixture"},` + red + members + `}` }
+	full := assets(`{"id":"logo","file":"icons/logo.svg","mode":"mask"}`, `{"id":"brand","file":"b.png","mode":"image"}`) +
+		types(`{`+podSet+`,"style":{"asset":"logo"}}`, `{"target":{"provider":"fixture","type":"*"},"style":{"icon":"box","tone":"blue","identity":"thing"}}`) +
+		connections(conn(``), conn(`,"id":"local","order":3,"when":[{"field":"name","op":"in","values":["a","b"]}]`), conn(`,"id":"fixture/icons/full"`)) +
+		rules(rule("red", `,"when":[{"field":"phase","op":"eq","value":"Failed"}],"label":"Failed","propagate":true`), rule("fixture/icons/done", `,"part":"container"`)) +
+		`,"graph":{"types":[{` + podSet + `,"tier":99}]},"provenance":{"sources":["anything"]}`
+
+	// Whole packs.
+	members("a whole pack", full, art)
+	members("nothing but the header", "")
+	members("empty lists", `,"assets":[],"types":[],"connections":[],"rules":[]`)
+	members("null lists", `,"assets":null,"types":null,"connections":null,"rules":null`)
+	parse("with white space", "{\n \"schema\" : \"omniview.visuals/v1\" ,\n \"id\" : \"fixture/icons\" ,\n \"types\" : [ { "+podSet+" , "+red+" } ] \n}\n")
+
+	// Paths.
+	for _, name := range []string{"../pack.json", "visuals/pack.yaml", "/visuals/pack.json", "visuals//pack.json", "visuals/missing.json"} {
+		cases = append(cases, visualsPackCase{Name: "pack path " + name, Plugin: "fixture", Files: map[string]visualsFile{path: {Text: doc("")}}, Parse: name})
+	}
+	cases = append(cases, visualsPackCase{Name: "pack path that is a folder", Plugin: "fixture",
+		Files: map[string]visualsFile{"visuals/dir.json": {Dir: true}}, Parse: "visuals/dir.json"})
+
+	// The document.
+	cases = append(cases,
+		visualsPackCase{Name: "pack at the byte cap", Plugin: "fixture", Files: map[string]visualsFile{path: {Text: doc(""), Size: 4 << 20}}, Parse: path},
+		visualsPackCase{Name: "pack over the byte cap", Plugin: "fixture", Files: map[string]visualsFile{path: {Text: doc(""), Size: 4<<20 + 1}}, Parse: path})
+	for _, c := range []struct{ name, text string }{
+		{"empty file", ""}, {"not JSON", "{"}, {"a list", "[]"}, {"null", "null"}, {"trailing data", doc("") + " {}"},
+		{"trailing data after a type error", doc(`,"assets":1`) + " x"}, {"unknown member", doc(`,"script":"x"`)},
+		{"assets is an object", doc(`,"assets":{}`)}, {"a type is a number", doc(`,"types":[1]`)},
+		{"a connection target is text", doc(`,"connections":[{"target":"x"}]`)}, {"unknown member of an asset", doc(`,"assets":[{"extra":1}]`)},
+		{"unknown member of a type target", doc(`,"types":[{"target":{"connection":{}}}]`)}, {"order is text", doc(`,"connections":[{"order":"1"}]`)},
+		{"a bad selector value", doc(`,"connections":[{"when":[{"value":[1]}]}]`)},
+		{"another schema", strings.Replace(doc(""), "v1", "v0", 1)}, {"no schema", `{"id":"fixture/icons"}`},
+		{"id of another plugin", strings.Replace(doc(""), "fixture/icons", "other/icons", 1)},
+		{"id without a name", strings.Replace(doc(""), "fixture/icons", "fixture/", 1)},
+		{"id of 129 bytes", strings.Replace(doc(""), "fixture/icons", "fixture/"+strings.Repeat("a", 121), 1)},
+		{"id with a space", strings.Replace(doc(""), "fixture/icons", "fixture/a b", 1)},
+		{"graph refused", doc(`,"graph":{"types":[{` + podSet + `}]}`)}, {"graph is null", doc(`,"graph":null`)},
+		{"graph twice", doc(`,"graph":{},"graph":{}`)}, {"provenance is anything", doc(`,"provenance":[1,{"a":null}]`)},
+		{"other case member", doc(`,"Types":[{` + podSet + `,` + red + `}]`)},
+	} {
+		parse(c.name, c.text)
+	}
+
+	// List bounds. Every entry is empty: the counts are checked before the entries.
+	for _, c := range []struct {
+		member string
+		limit  int
+	}{{"assets", 1024}, {"types", 4096}, {"connections", 256}, {"rules", 8192}} {
+		members(c.member+" at the limit", `,"`+c.member+`":`+list(c.limit, `{}`))
+		members(c.member+" over the limit", `,"`+c.member+`":`+list(c.limit+1, `{}`))
+		members(c.member+" over the limit and replaced", `,"`+c.member+`":`+list(c.limit+40, `{}`)+`,"`+c.member+`":[]`)
+		for _, bad := range []struct{ name, entry string }{{"a number", `1`}, {"an unknown field", `{"regex":1}`}} {
+			entries := at(c.limit+40, c.limit+20, `{}`, bad.entry)
+			members(c.member+" over the limit with "+bad.name, `,"`+c.member+`":`+entries)
+			members(c.member+" replaced with "+bad.name+" past the limit", `,"`+c.member+`":`+entries+`,"`+c.member+`":[]`)
+		}
+	}
+	members("an over long list with trailing data", "")
+	cases[len(cases)-1].Files[path] = visualsFile{Text: doc(`,"types":`+list(4100, `{}`)) + " x"}
+	members("an over long list with white space", ",\n \"types\" : [ "+join(4097, "{ }")+" ] ")
+	parse("an over long list under an escaped name", doc(`,"t\u0079pes":`+at(4100, 4099, `{}`, `1`)+`,"types":[]`))
+	parse("an over long list under another case", doc(`,"TYPES":`+at(4100, 4099, `{}`, `1`)+`,"types":[]`))
+	members("an over long list then a graph refusal", `,"types":`+list(4100, `{}`)+`,"graph":{"layout":1}`)
+	members("an over long list of another schema", "")
+	cases[len(cases)-1].Files[path] = visualsFile{Text: `{"schema":"x","types":` + list(4100, `{}`) + `}`}
+
+	// The lists inside a connection.
+	present := `{"field":"name","op":"present"}`
+	when := func(entries string) string { return conn(`,"when":` + entries) }
+	members("nine conditions", connections(when(list(9, present))))
+	members("forty conditions", connections(when(list(40, present))))
+	members("a hundred values", connections(when(`[{"field":"name","op":"in","values":`+list(100, "1")+`}]`)))
+	for _, position := range []int{8, 33, 60} {
+		p := strconv.Itoa(position)
+		entries := at(70, position, present, `{"field":1}`)
+		members("a condition with a bad field at "+p, connections(when(entries)))
+		members("a replaced condition with a bad field at "+p, connections(conn(`,"when":`+entries+`,"when":[]`)))
+		members("a condition that is text at "+p, connections(when(at(70, position, present, `"x"`))))
+		members("a value that is a list at "+p, connections(when(`[{"field":"name","op":"in","values":`+at(70, position, "1", "[1]")+`}]`)))
+	}
+	late := at(300, 299, conn(``), when(at(70, 60, present, `{"field":1}`)))
+	members("a bad condition of a late connection", `,"connections":`+late)
+	members("a bad condition of a late replaced connection", `,"connections":`+late+`,"connections":[]`)
+	members("many connections, one with many conditions", `,"connections":`+at(100, 90, conn(``), when(list(40, present))))
+
+	// Assets.
+	big := visualsFile{Size: 256<<10 + 1}
+	asset := func(file, mode string) string { return `{"id":"logo","file":` + q(file) + `,"mode":` + q(mode) + `}` }
+	for _, c := range []struct{ name, asset string }{
+		{"no id", `{"file":"a.svg","mode":"mask"}`}, {"long id", `{"id":` + q(strings.Repeat("a", 65)) + `,"file":"a.svg","mode":"mask"}`},
+		{"no mode", asset("a.svg", "")}, {"no file", `{"id":"logo","mode":"mask"}`}, {"gif", asset("logo.gif", "mask")},
+		{"escaping the bundle", asset("../../secret.svg", "mask")}, {"beside the bundle root", asset("../shared.svg", "mask")},
+		{"long file", asset(strings.Repeat("a", 253)+".svg", "mask")}, {"missing", asset("none.svg", "mask")},
+		{"backslash", asset(`a\b.svg`, "mask")}, {"not canonical", asset("./a.svg", "mask")},
+	} {
+		members("asset "+c.name, assets(c.asset), art)
+	}
+	members("asset declared twice", assets(a, a), art)
+	members("asset too large", assets(a), map[string]visualsFile{"visuals/a.svg": big})
+	members("asset beside a type style", assets(a)+types(`{`+podSet+`,`+red+`}`), map[string]visualsFile{"visuals/a.svg": {Text: svg}})
+	members("asset that is a folder", assets(a), map[string]visualsFile{"visuals/a.svg": {Dir: true}})
+	total := map[string]visualsFile{}
+	var many []string
+	for i := range 65 {
+		name := "a" + strconv.Itoa(i) + ".svg"
+		total["visuals/"+name] = visualsFile{Size: 256 << 10}
+		many = append(many, `{"id":"a`+strconv.Itoa(i)+`","file":`+q(name)+`,"mode":"image"}`)
+	}
+	members("assets over the total", assets(many...), total)
+
+	// Type styles, connection rules and rules.
+	for _, c := range []struct{ name, text string }{
+		{"type style without a provider", types(`{"target":{"type":"pods"},` + red + `}`)},
+		{"type style without a type", types(`{` + podSet + `,` + red + `}`, `{"target":{"provider":"fixture"},`+red+`}`)},
+		{"type style without a style", types(`{` + podSet + `}`)},
+		{"type style of an undeclared asset", types(`{` + podSet + `,"style":{"asset":"missing"}}`)},
+		{"connection rule without a plugin", connections(`{` + red + `}`)},
+		{"connection rule with a bad id", connections(conn(`,"id":"a b"`))},
+		{"connection rule with a long id", connections(conn(`,"id":` + q(strings.Repeat("a", 200))))},
+		{"connection rule twice", connections(conn(`,"id":"x"`), conn(`,"id":"fixture/icons/x"`))},
+		{"connection rule with nine conditions", connections(conn(``), when(list(9, present)))},
+		{"rule that is a number", rules("1")}, {"rule that is null", rules("null")},
+		{"rule with an unknown field", rules(rule("a", `,"script":"x"`))},
+		{"rule aimed at connections", rules(`{"id":"r","target":{"connection":{"plugin":"fixture"}},` + red + `}`)},
+		{"rule aimed at folders", rules(`{"id":"r","target":{"folder":{"plugin":"fixture"}},` + red + `}`)},
+		{"rule without an id", rules(rule("", ""))}, {"rule with a long id", rules(rule(strings.Repeat("a", 129), ""))},
+		{"rule whose full id is long", rules(rule(strings.Repeat("a", 120), ""))},
+		{"rule with a bad part", rules(rule("a", ""), rule("b", `,"part":"Bad"`))},
+		{"rule twice", rules(rule("a", ""), rule("fixture/icons/a", ""))},
+		{"rule of an undeclared asset", rules(rule("a", ``)[:len(rule("a", ""))-len(red)-2] + `,"style":{"asset":"missing"}}`)},
+		{"a connection rule and a rule of one id", connections(conn(`,"id":"x"`)) + rules(rule("x", ""))},
+	} {
+		members(c.name, c.text)
+	}
+
+	// The declarations of a manifest.
+	declared := func(name string, capabilities []string, visuals bool, packs []string, files map[string]visualsFile) {
+		cases = append(cases, visualsPackCase{Name: name, Plugin: "fixture", Files: files, Capabilities: capabilities, Visuals: visuals, Packs: packs})
+	}
+	declares := []string{"visuals"}
+	packFile := func(id, members string) visualsFile {
+		return visualsFile{Text: `{"schema":"omniview.visuals/v1","id":"fixture/` + id + `"` + members + `}`}
+	}
+	files := map[string]visualsFile{
+		"visuals/a.json": packFile("a", assets(a)+types(`{`+podSet+`,"style":{"asset":"logo"}}`)+
+			`,"graph":{"relations":[{"type":"fixture.a","role":"flow","first":"source"}],"types":[{`+podSet+`,"tier":99}]}`),
+		"visuals/b.json": packFile("b", `,"graph":{"lenses":[{"id":"l","label":"L","spine":[],"groupBy":[],"lanes":true,"direction":"down","fold":{"dock":true,"stackAt":1},"relations":"all"}]}`),
+		"visuals/a.svg":  {Text: svg},
+	}
+	declared("neither the capability nor the key", nil, false, nil, nil)
+	declared("another capability", []string{"resource"}, false, nil, nil)
+	declared("the capability without the key", declares, false, nil, nil)
+	declared("the key without the capability", nil, true, []string{"visuals/a.json"}, files)
+	declared("an empty key without the capability", nil, true, nil, nil)
+	declared("an empty list", declares, true, []string{}, nil)
+	paths := make([]string, 33)
+	for i := range paths {
+		paths[i] = "visuals/" + strconv.Itoa(i) + ".json"
+		files[paths[i]] = packFile("p"+strconv.Itoa(i), "")
+	}
+	declared("thirty-two packs", declares, true, paths[:32], files)
+	declared("thirty-three packs", declares, true, paths, files)
+	declared("two packs", declares, true, []string{"visuals/a.json", "visuals/b.json"}, files)
+	for _, bad := range []string{
+		"", "pack.json", "visuals/a.svg", "visuals/a.yaml", "visuals/../a.json", `visuals/a\b.json`, "visuals/a:b.json",
+		"visuals/a\x01.json", "visuals/" + strings.Repeat("a", 243) + ".json",
+	} {
+		declared("pack path "+q(bad), declares, true, []string{"visuals/a.json", bad}, files)
+	}
+	declared("the same path twice", declares, true, []string{"visuals/a.json", "visuals/a.json"}, files)
+	files["visuals/A.json"] = packFile("other", "")
+	declared("the same path in other case", declares, true, []string{"visuals/a.json", "visuals/A.json"}, files)
+	files["visuals/again.json"] = packFile("a", "")
+	declared("the same pack id twice", declares, true, []string{"visuals/a.json", "visuals/again.json"}, files)
+	declared("a missing pack after a good one", declares, true, []string{"visuals/a.json", "visuals/none.json"}, files)
+	declared("a missing asset", declares, true, []string{"visuals/a.json"}, map[string]visualsFile{"visuals/a.json": files["visuals/a.json"]})
+	for _, c := range []struct{ name, file string }{
+		{"outside the bundle", "../../secret.svg"}, {"outside visuals", "../shared.svg"}, {"not canonical", "./a.svg"},
+		{"with a backslash", `a\b.svg`}, {"with a colon", "a:b.svg"},
+	} {
+		files["visuals/x.json"] = packFile("x", assets(`{"id":"logo","file":`+q(c.file)+`,"mode":"mask"}`))
+		bundle := map[string]visualsFile{"visuals/x.json": files["visuals/x.json"], "shared.svg": {Text: svg}, "visuals/a.svg": {Text: svg}}
+		declared("an asset "+c.name, declares, true, []string{"visuals/x.json"}, bundle)
+	}
+	files["visuals/big.json"] = visualsFile{Text: doc(""), Size: 4<<20 + 1}
+	declared("a pack over the byte cap", declares, true, []string{"visuals/big.json"}, map[string]visualsFile{"visuals/big.json": files["visuals/big.json"]})
+	over := map[string]visualsFile{}
+	relations := func(prefix string, n int) string {
+		items := make([]string, n)
+		for i := range items {
+			items[i] = `{"type":"fixture.` + prefix + strconv.Itoa(i) + `","role":"flow","first":"source"}`
+		}
+		return `,"graph":{"relations":[` + strings.Join(items, ",") + `]}`
+	}
+	over["visuals/a.json"] = packFile("a", relations("a", 200))
+	over["visuals/b.json"] = packFile("b", relations("b", 57))
+	declared("relations over the budget of two packs", declares, true, []string{"visuals/a.json", "visuals/b.json"}, over)
+	clamped := map[string]visualsFile{}
+	var names []string
+	for i := range 3 {
+		hints := make([]string, 30)
+		for j := range hints {
+			hints[j] = `{"target":{"provider":"fixture","type":"t` + strconv.Itoa(i) + `x` + strconv.Itoa(j) + `"},"tier":99}`
+		}
+		name := "visuals/" + strconv.Itoa(i) + ".json"
+		clamped[name] = packFile(strconv.Itoa(i), `,"graph":{"types":[`+strings.Join(hints, ",")+`]}`)
+		names = append(names, name)
+	}
+	declared("more warnings than are reported", declares, true, names, clamped)
+	return cases
 }
 
 func writeVisualsGolden(t *testing.T, name string, data []byte) {

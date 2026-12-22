@@ -1,0 +1,23 @@
+{
+  "schema": "omniview.visuals/v1",
+  "id": "fixture-plugin/graph",
+  "graph": {
+    "relations": [{ "type": "fixture-plugin.holds", "role": "hierarchy", "first": "source" }],
+    "types": [
+      { "target": { "provider": "fixture-plugin", "type": "shelves" }, "tier": 20 },
+      { "target": { "provider": "fixture-plugin", "type": "boxes" }, "tier": 1, "chips": [{ "fact": "weight", "format": "bytes" }] }
+    ],
+    "lenses": [
+      {
+        "id": "shelving",
+        "label": "Shelving",
+        "spine": ["hierarchy"],
+        "groupBy": [{ "by": "kind" }],
+        "lanes": false,
+        "direction": "right",
+        "fold": { "dock": true, "stackAt": 4 },
+        "relations": ["fixture-plugin.holds"]
+      }
+    ]
+  }
+}

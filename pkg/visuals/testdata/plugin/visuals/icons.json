@@ -1,0 +1,23 @@
+{
+  "schema": "omniview.visuals/v1",
+  "id": "fixture-plugin/icons",
+  "assets": [
+    { "id": "box", "file": "icons/box.svg", "mode": "mask" },
+    { "id": "brand", "file": "icons/brand.svg", "mode": "image" }
+  ],
+  "types": [
+    { "target": { "provider": "fixture-plugin", "type": "boxes" }, "style": { "asset": "box", "tone": "blue" } }
+  ],
+  "connections": [
+    { "target": { "plugin": "fixture-plugin" }, "style": { "asset": "brand" } }
+  ],
+  "rules": [
+    {
+      "id": "broken",
+      "target": { "provider": "fixture-plugin", "type": "boxes" },
+      "when": [{ "field": "status", "op": "eq", "value": "broken" }],
+      "style": { "tone": "red" }
+    }
+  ],
+  "provenance": { "artwork": "drawn for this fixture" }
+}

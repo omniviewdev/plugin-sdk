@@ -1,8 +1,9 @@
 // Command visualsgolden writes the golden files of pkg/visuals/testdata: what
-// the host's validator does with each rule (refusals.golden) and each graph
-// section (graph.golden) of the corpus in host_test.go.txt. A golden is the
-// host's answer, so it is only ever written by the host's code, at the commit
-// named by hostCommit. Run it from the module root:
+// the host's validator does with each rule (refusals.golden), graph section
+// (graph.golden), pack and declaration (pack.golden) of the corpus in
+// host_test.go.txt. A golden is the host's answer, so it is only ever written by
+// the host's code, at the commit named by hostCommit. Run it from the module
+// root:
 //
 //	git -C <omniview> worktree add --detach /tmp/omniview-golden <hostCommit>
 //	go run ./internal/visualsgolden -host /tmp/omniview-golden

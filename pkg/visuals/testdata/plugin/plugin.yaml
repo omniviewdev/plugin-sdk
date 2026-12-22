@@ -1,0 +1,8 @@
+id: fixture-plugin
+version: 0.1.0
+name: Fixture
+capabilities: [visuals]
+visuals:
+  packs:
+    - visuals/icons.json
+    - visuals/graph.json

@@ -199,45 +199,72 @@ func escapedRune(text []byte) (rune, bool) {
 	return rune(value), err == nil
 }
 
-// boundLists returns the well-formed rule with its lists cut to
-// maxDecodedElements entries. The entries it leaves out are decoded all the
-// same, that many at a time, and the first fault among them is returned: a
-// later member of the same name may replace the list, but the rule is still
-// refused for what the list held.
-func boundLists(rule []byte) ([]byte, error) {
-	var lists listBounds
-	bounded := editMembers(rule, whenMember, func(when []byte) []byte {
-		return lists.bound(when, `{"when":`, `}`, func(condition []byte) []byte {
-			if !overBounds(condition) {
-				return condition
-			}
-			return editMembers(condition, valuesMember, func(values []byte) []byte {
-				return lists.bound(values, `{"when":[{"values":`, `}]}`, nil)
-			})
-		})
-	})
-	return bounded, lists.fault
+// listShape is a member of an object that holds a list: how many of its entries
+// are kept, and the lists of each entry.
+type listShape struct {
+	name    string
+	keep    int
+	entries []listShape
 }
 
-// listBounds cuts the lists of one rule and keeps the first fault of what it
-// leaves out.
-type listBounds struct{ fault error }
+// ruleLists are the lists of a rule. One entry more is kept than the language
+// admits, so validation still refuses a list beyond its bound.
+func ruleLists() []listShape {
+	return []listShape{{name: whenMember, keep: maxDecodedElements, entries: []listShape{
+		{name: valuesMember, keep: maxDecodedElements},
+	}}}
+}
 
-// bound keeps the first maxDecodedElements entries of list, each passed through
-// edit. It checks the others as lists of the rule that before and after make.
-// Anything but a list within bounds is returned as it is.
-func (b *listBounds) bound(list []byte, before, after string, edit func([]byte) []byte) []byte {
-	if len(list) == 0 || list[0] != '[' || !overBounds(list) {
+// cutter cuts the lists of one document and keeps the first fault of what it
+// leaves out.
+type cutter struct {
+	decode func([]byte) error // decodes a document of the kind, strictly
+	fault  error
+}
+
+// boundLists returns the well-formed object with its lists cut to what shapes
+// keeps of them; object itself when none is longer. The entries it leaves out
+// are decoded all the same, a few at a time, and the first fault among them is
+// returned: a later member of the same name may replace the list, but the
+// document is still refused for what the list held.
+func boundLists(object []byte, shapes []listShape, decode func([]byte) error) ([]byte, error) {
+	c := cutter{decode: decode, fault: nil}
+	bounded := c.object(object, shapes, "", "", nil)
+	return bounded, c.fault
+}
+
+// object cuts the lists of object. before and after make, around it, the
+// smallest document that holds it, and at are the positions it has there in the
+// lists above it.
+func (c *cutter) object(object []byte, shapes []listShape, before, after string, at []int) []byte {
+	return editMembers(object, func(key, value []byte) []byte {
+		name := memberName(key)
+		for i := range shapes {
+			if shape := &shapes[i]; strings.EqualFold(name, shape.name) { // as encoding/json matches names
+				// The key is written as the document wrote it: a fault names the member that way.
+				return c.list(value, shape, before+"{"+string(key)+":", "}"+after, at)
+			}
+		}
+		return value
+	})
+}
+
+// list keeps the first entries of list, cutting the lists of each, and checks
+// the others. Anything but a list with something to cut is returned as it is.
+func (c *cutter) list(list []byte, shape *listShape, before, after string, at []int) []byte {
+	if len(list) == 0 || list[0] != '[' || (shape.entries == nil && !listLongerThan(list, shape.keep)) {
 		return list
 	}
 	var kept []byte
 	batch := []byte{'['}
-	first, count := 0, 0 // of the entries in batch
+	first, count, changed := 0, 0, false // count and first are of the entries in batch
 	for start := 1; ; {
 		end := entryEnd(list, start)
-		entry := list[start:end]
-		if edit != nil {
-			entry = edit(entry)
+		entry := bytes.TrimSpace(list[start:end])
+		if shape.entries != nil && overBounds(entry) {
+			cut := c.object(entry, shape.entries, before+"[", "]"+after, append(at, first+count))
+			changed = changed || len(cut) != len(entry)
+			entry = cut
 		}
 		if count > 0 {
 			batch = append(batch, ',')
@@ -245,20 +272,25 @@ func (b *listBounds) bound(list []byte, before, after string, edit func([]byte) 
 		batch = append(batch, entry...)
 		count++
 		last := list[end] == ']'
-		if last || count == maxDecodedElements {
+		if last || count == shape.keep {
 			batch = append(batch, ']')
 			if first == 0 {
 				kept = slices.Clone(batch)
 			} else {
-				b.check(slices.Concat([]byte(before), batch, []byte(after)), first)
+				changed = true
+				c.check(slices.Concat([]byte(before), batch, []byte(after)), at, first)
 			}
 			first, count, batch = first+count, 0, batch[:1]
 		}
 		if last {
-			return kept
+			break
 		}
 		start = end + 1
 	}
+	if !changed {
+		return list
+	}
+	return kept
 }
 
 // entryEnd is the index of the comma or the bracket that ends the entry of a
@@ -284,58 +316,101 @@ func entryEnd(list []byte, start int) int {
 	}
 }
 
-// check decodes rule, whose list starts with the entry at first.
-func (b *listBounds) check(rule []byte, first int) {
-	if b.fault != nil {
+// check decodes document, in which a list starts with the entry at first, below
+// entries at the positions at of the lists above it.
+func (c *cutter) check(document []byte, at []int, first int) {
+	if c.fault != nil {
 		return
 	}
-	var decoded Rule
-	err := strictDecode(rule, &decoded)
-	// The decoder names an entry by its position, "when.3.field": word it with the entry's own.
+	err := c.decode(document)
+	// The decoder names an entry by its position, "when.3.field": word each with the entry's own.
 	var kind *json.UnmarshalTypeError
 	if errors.As(err, &kind) {
-		if parts := strings.Split(kind.Field, "."); len(parts) > 1 {
-			if index, notIndex := strconv.Atoi(parts[1]); notIndex == nil {
-				parts[1] = strconv.Itoa(first + index)
-				kind.Field = strings.Join(parts, ".")
+		parts := strings.Split(kind.Field, ".")
+		for level := 0; level <= len(at) && 2*level+1 < len(parts); level++ {
+			index, notIndex := strconv.Atoi(parts[2*level+1])
+			if notIndex != nil {
+				break
 			}
+			if level < len(at) {
+				index = at[level]
+			} else {
+				index += first
+			}
+			parts[2*level+1] = strconv.Itoa(index)
 		}
+		kind.Field = strings.Join(parts, ".")
 	}
-	b.fault = err
+	c.fault = err
 }
 
-// editMembers returns object with the value of every member called name, as
-// encoding/json matches names, passed through edit. Any other value is returned
-// as it is.
-func editMembers(object []byte, name string, edit func([]byte) []byte) []byte {
-	decoder, ok := open(object, '{')
-	if !ok {
+// editMembers returns the well-formed object with the value of each member
+// passed through edit, which returns the value or a shorter one. Anything but
+// an object, and an object with no value changed, is returned as it is.
+func editMembers(object []byte, edit func(key, value []byte) []byte) []byte {
+	if len(object) == 0 || object[0] != '{' {
 		return object
 	}
-	out := []byte{'{'}
-	for decoder.More() {
-		token, _ := decoder.Token() // object is well formed
-		key, _ := token.(string)
-		var value json.RawMessage
-		_ = decoder.Decode(&value)
-		if strings.EqualFold(key, name) {
-			value = edit(value)
+	var out []byte
+	kept := 0 // where the text not yet copied to out starts
+	for i := skipSpace(object, 1); object[i] != '}'; {
+		keyEnd := stringEnd(object, i) + 1
+		start := skipSpace(object, skipSpace(object, keyEnd)+1) // past the colon
+		end := entryEnd(object, start)
+		value := bytes.TrimSpace(object[start:end])
+		if next := edit(object[i:keyEnd], value); len(next) != len(value) {
+			out = append(append(out, object[kept:start]...), next...)
+			kept = start + len(value)
 		}
-		if len(out) > 1 {
-			out = append(out, ',')
+		if object[end] == '}' {
+			break
 		}
-		quoted, _ := json.Marshal(key) // a string always encodes
-		out = append(append(append(out, quoted...), ':'), value...)
+		i = skipSpace(object, end+1)
 	}
-	return append(out, '}')
+	if out == nil {
+		return object
+	}
+	return append(out, object[kept:]...)
 }
 
-// open starts reading value, and reports whether it is the container that
-// delim opens.
-func open(value []byte, delim json.Delim) (*json.Decoder, bool) {
-	decoder := json.NewDecoder(bytes.NewReader(value))
-	token, err := decoder.Token()
-	return decoder, err == nil && token == delim
+// jsonSpace is the white space of JSON.
+const jsonSpace = " \t\r\n"
+
+func skipSpace(text []byte, i int) int {
+	for strings.IndexByte(jsonSpace, text[i]) >= 0 {
+		i++
+	}
+	return i
+}
+
+// memberName is the string that the quoted key decodes to.
+func memberName(key []byte) string {
+	if bytes.IndexByte(key, '\\') < 0 {
+		return string(key[1 : len(key)-1])
+	}
+	var name string
+	_ = json.Unmarshal(key, &name) // the key is well formed
+	return name
+}
+
+// firstValue is the first JSON value of data and where it ends; nil when data
+// does not start with one.
+func firstValue(data []byte) ([]byte, int) {
+	if json.Valid(data) {
+		return bytes.Trim(data, jsonSpace), len(data)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	var value json.RawMessage
+	if decoder.Decode(&value) != nil {
+		return nil, 0
+	}
+	return value, int(decoder.InputOffset())
+}
+
+// decodesAs decodes document strictly as a T, to find its fault.
+func decodesAs[T any](document []byte) error {
+	var into T
+	return strictDecode(document, &into)
 }
 
 // echo cuts text of a document to what a message repeats.
