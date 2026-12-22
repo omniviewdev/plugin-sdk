@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"time"
-	"unicode/utf8"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
@@ -56,24 +55,6 @@ type piece struct {
 	final bool
 }
 
-// splitAt returns where to cut b, which is longer than limit, so that no more than limit bytes are kept and a character
-// is not cut in two: limit, or the start of the character that limit falls in. Bytes that are not a character are cut
-// where limit falls.
-func splitAt(b []byte, limit int) int {
-	if utf8.RuneStart(b[limit]) {
-		return limit
-	}
-	for back := 1; back < utf8.UTFMax && back <= limit; back++ {
-		if i := limit - back; utf8.RuneStart(b[i]) {
-			if utf8.FullRune(b[i:limit]) {
-				return limit
-			}
-			return i
-		}
-	}
-	return limit
-}
-
 // splitter cuts a stream into lines for scanLines.
 type splitter struct {
 	emit  func(piece) bool
@@ -100,7 +81,7 @@ func (s *splitter) cut(line []byte) bool {
 		line = line[:n-1]
 	}
 	for len(line) > s.limit {
-		n := splitBody(line, s.limit)
+		n := signals.LogBodySplit(line, s.limit)
 		if !s.piece(line[:n], false) {
 			return false
 		}
@@ -146,7 +127,7 @@ func scanLines(r io.Reader, sz sizes, beforeRead func(), emit func(piece) bool) 
 			carry = append(carry, part...)
 			// A cut waits for the bytes after it that say whether it falls inside a colour sequence.
 			for len(carry) >= sz.line+maxSGRBytes {
-				n := splitBody(carry, sz.line)
+				n := signals.LogBodySplit(carry, sz.line)
 				// The cut waits for at least maxSGRBytes bytes after the piece, so the line goes on.
 				if !s.piece(carry[:n], false) {
 					return errScanStopped

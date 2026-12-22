@@ -21,14 +21,14 @@
   ],
   "rows": [
     [1795000000000000,"GET /api/v1/pods 200","info",0,"current",false],
-    [1795000000001000,"said \"hi\" \\ back\nand\ttabbed","warning",1,"current",false],
+    [1795000000001000,"said \"hi\" \\ back�and\ttabbed","warning",1,"current",false],
     [0,"...continued from the line before",null,0,"current",false],
     [1795000000002000,"a line from before","debug",0,"current",true],
     [1795000000003000,"restarted: back-off",null,1,"system",false],
     [1795000000004000,"ok��! �",null,0,"current",false],
-    [1795000000005000,"<b>&</b> \u2028 café 😀","info",0,"current",false],
+    [1795000000005000,"<b>&</b> � café 😀","info",0,"current",false],
     [1795000000003500,"last words","error",1,"previous",false],
     [1795000000006000,"","fatal",0,"current",false],
-    [1795000000007000,"\u0001\u001f","trace",0,"current",false]
+    [1795000000007000,"��","trace",0,"current",false]
   ]
 }

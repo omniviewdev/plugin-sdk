@@ -53,8 +53,13 @@ func (c *Chunk) Credit() int64 { return c.credit }
 // Row returns row i of the chunk.
 func (c *Chunk) Row(i int) Row { return c.rows[i] }
 
-// Body returns the body of row i, as a slice of the slab that cannot be appended to.
-func (c *Chunk) Body(i int) []byte {
+// Body returns the body of row i as a string, which is a copy: a body is read, and what a frame is made of is not a
+// slice that a caller holds.
+func (c *Chunk) Body(i int) string { return string(c.bodyBytes(i)) }
+
+// bodyBytes returns the body of row i as a slice of the slab, without a copy, which a frame is made from. Nothing
+// outside the package holds it.
+func (c *Chunk) bodyBytes(i int) []byte {
 	r := &c.rows[i]
 	return c.slab[r.Off : r.Off+r.Len : r.Off+r.Len]
 }
@@ -80,8 +85,9 @@ type Line struct {
 	repaired, cut bool
 }
 
-// Body is the text of the line: UTF-8 without the characters that the body rule refuses, at most MaxLineBytes.
-func (l Line) Body() []byte { return l.body }
+// Body is the text of the line, as a string, which is a copy: UTF-8 without the characters that the body rule refuses,
+// at most MaxLineBytes. The line keeps the bytes that a frame is made from, and no caller can write to them.
+func (l Line) Body() string { return string(l.body) }
 
 // Repaired is true when the body rule changed the body.
 func (l Line) Repaired() bool { return l.repaired }
@@ -91,7 +97,7 @@ func (c *Chunk) Line(i int, source SourceRef, origin signals.LogOrigin) Line {
 	r := &c.rows[i]
 	return Line{
 		Source: source, Time: r.Time, Severity: r.Severity, Origin: origin, Replay: r.Replay,
-		body: c.Body(i), repaired: r.Repaired,
+		body: c.bodyBytes(i), repaired: r.Repaired,
 	}
 }
 
@@ -101,7 +107,7 @@ func (c *Chunk) Line(i int, source SourceRef, origin signals.LogOrigin) Line {
 func NewLine(
 	source SourceRef, at int64, text []byte, level severity.Severity, origin signals.LogOrigin, replay bool,
 ) Line {
-	body, repaired, cut := capBody(text, MaxLineBytes)
+	body, repaired, cut := signals.CapLogBody(text, MaxLineBytes)
 	return Line{
 		Source: source, Time: at, Severity: level, Origin: origin, Replay: replay,
 		body: body, repaired: repaired, cut: cut,

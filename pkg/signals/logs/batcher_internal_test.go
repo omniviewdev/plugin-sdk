@@ -114,7 +114,7 @@ func TestAChunkBecomesLinesAndItsFirstLineBringsTheIntroduction(t *testing.T) {
 	require.True(t, ok)
 	require.Len(t, batch.Lines, 3)
 	require.Len(t, batch.Introductions, 1)
-	require.Equal(t, "two", string(batch.Lines[1].Body()))
+	require.Equal(t, "two", batch.Lines[1].Body())
 	require.Equal(t, signals.OriginPrevious, batch.Lines[2].Origin)
 	require.Equal(t, c.Credit(), batch.Credit)
 	require.Equal(t, SourceRef(9), batch.Lines[2].Source)

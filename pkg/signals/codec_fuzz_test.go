@@ -145,14 +145,7 @@ func FuzzWindowJSONText(f *testing.F) {
 		f.Add([]byte(seed))
 	}
 	f.Fuzz(func(t *testing.T, body []byte) {
-		b := signals.NewLogs(signals.LogsSpec{})
-		pod, err := b.AddSubject(testPlugin, clusterWide())
-		require.NoError(t, err)
-		source, err := b.AddSource("s", pod, true)
-		require.NoError(t, err)
-		b.Line(signals.Line{Source: source, Body: body})
-		frame, err := b.Frame()
-		require.NoError(t, err)
+		frame := logsWithBodiesByHand(t, string(body))
 
 		window := jsonOf(t, frame)
 		want := string([]rune(string(body)))

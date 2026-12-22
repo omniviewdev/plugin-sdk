@@ -74,6 +74,9 @@ const (
 	RuleEnum Rule = "enum"
 	// RuleStringBytes is a string value longer than its cap.
 	RuleStringBytes Rule = "stringBytes"
+	// RuleLogBody is the body of a log line that breaks the log body rule: it is not UTF-8, or it holds a control or a
+	// format character, or an escape sequence that is not a colour of the list (see MaxLogSGRBytes and LogBodyChange).
+	RuleLogBody Rule = "logBody"
 	// RuleSubjectRef is a row that names a subject that no table holds.
 	RuleSubjectRef Rule = "subjectRef"
 	// RuleSourceRef is a row that names a log source that no table holds.
@@ -139,7 +142,7 @@ func Rules() []Rule {
 		RuleTruncated, RuleStream,
 		RuleRows, RuleTableSize, RuleSize, RuleNoData,
 		RuleFieldName, RuleDisplay, RuleFieldType, RuleColumn, RuleValidity, RuleOffsets, RuleFields, RuleUnit,
-		RuleLabels, RuleNull, RuleNumber, RuleSafeInt, RuleEnum, RuleStringBytes, RuleSubjectRef, RuleSourceRef,
+		RuleLabels, RuleNull, RuleNumber, RuleSafeInt, RuleEnum, RuleStringBytes, RuleLogBody, RuleSubjectRef, RuleSourceRef,
 		RuleSubjectTable, RuleSubjectEntry, RuleAddressKey, RuleSourceTable, RuleSourceEntry,
 		RuleGrid, RuleTimeOrder, RuleSubjectDuplicate, RuleStatusValue, RuleEventOrder, RuleEventID, RuleEventCount,
 		RuleApplies, RuleDuration, RuleRecipe, RuleCatalog, RuleRequest, RuleCursor,

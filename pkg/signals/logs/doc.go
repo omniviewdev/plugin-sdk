@@ -29,7 +29,10 @@
 //
 // # The body rule
 //
-// A log body is untrusted text. It is held to the rule that text.go states, where the body is made: it is UTF-8 (a
+// A log body is untrusted text. It is held to the rule of pkg/signals (logbody.go), where the body is made, and again
+// where the host admits a frame, which refuses a body that breaks it (signals.RuleLogBody): the cleaner here and the
+// check there are one function, so that a body that this package makes is one that Validate accepts, and a plugin that
+// does not use this package cannot put an escape sequence in a frame. The rule: it is UTF-8 (a
 // byte that is not part of a character becomes U+FFFD), a tab is kept, and a colour sequence is kept as data for the
 // window's log view to draw, if every parameter of it is of the list: 0 (reset), 1, 2, 3, 4, 22, 23, 24, the colours
 // 30-37, 39, 90-97 (foreground) and 40-47, 49, 100-107 (background), and the extended colours 38;5;n, 48;5;n,

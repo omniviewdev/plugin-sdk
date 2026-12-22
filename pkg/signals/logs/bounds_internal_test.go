@@ -5,6 +5,8 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -31,11 +33,12 @@ func TestALineThatTheRuleMakesThreeTimesLongerIsRepairedAChunkAtATime(t *testing
 		for j := range chunk.Len() {
 			body := chunk.Body(j)
 			total += len(body)
-			require.Equal(t, strings.Repeat(fffd, len(body)/len(fffd)), string(body))
+			require.Equal(t, strings.Repeat(fffd, len(body)/len(fffd)), body)
 			require.True(t, chunk.Row(j).Repaired)
 			credit += LineCredit(len(body))
 		}
-		require.Equal(t, credit, chunk.Credit(), "the credit of a chunk is what the rows in it cost")
+		require.GreaterOrEqual(t, chunk.Credit(), credit, "the credit of a chunk is at least what the rows in it cost")
+		require.LessOrEqual(t, chunk.Credit(), credit+maxSGRBytes, "and what its room did not use, which is a colour")
 	}
 	require.Equal(t, MaxLineBytes*len(fffd), total)
 
@@ -112,13 +115,71 @@ func TestALongLineIsKeptOrDroppedWholeByTheFilter(t *testing.T) {
 	c := read(t, strings.Repeat("a", 25)+"\nshort\n", opts)
 	_, bodies := c.rows()
 	require.Equal(t, []string{"short"}, bodies, "the pieces of a dropped line are dropped with it")
-	require.Equal(t, []int{10, 5}, sizes)
+	require.Equal(t, []int{10, 10, 5, 5}, sizes, "the pieces of a dropped line are asked of the filter, which counts them")
 	require.Equal(t, 1, replays, "a dropped line is not replay")
 
 	opts.Filter = func(int64, int) (bool, bool, bool) { return false, false, true }
 	err := ReadSource(t.Context(), io.NopCloser(strings.NewReader(strings.Repeat("a", 25)+"\n")), opts,
 		func(_ context.Context, _ *Chunk) error { return nil })
 	require.ErrorIs(t, err, ErrResumeCut)
+}
+
+// A line that is dropped is skipped to its end, and what that takes is bounded, whatever the filter says: a resume that
+// cannot find its point within the bound of a line is cut, and a stream of one endless line ends there and not never.
+func TestAnEndlessDroppedLineEndsAtTheBound(t *testing.T) {
+	src := &endless{}
+	opts := Options{Filter: func(int64, int) (bool, bool, bool) { return false, false, false }}
+	err := ReadSource(t.Context(), io.NopCloser(src), opts, func(context.Context, *Chunk) error { return nil })
+	require.ErrorIs(t, err, ErrResumeCut)
+	require.LessOrEqual(t, src.served, 2*MaxLineBytes+2*scanBufferSize+2*maxSGRBytes,
+		"what was read of a line that is dropped is its bound and what the buffer holds ahead of it")
+}
+
+func TestTheFilterThatCutsOnAContinuationOfADroppedLineCutsTheRead(t *testing.T) {
+	var calls int
+	opts := Options{sizes: defaultSizes(), Filter: func(ts int64, _ int) (bool, bool, bool) {
+		calls++
+		return false, false, ts == 0 // a piece that has no time to compare, as a skipper reads it
+	}}
+	opts.sizes.line, opts.sizes.body = 40, 40
+	err := ReadSource(t.Context(), io.NopCloser(strings.NewReader("2026-01-01T00:00:00Z "+strings.Repeat("a", 60)+"\n")),
+		opts, func(context.Context, *Chunk) error { return nil })
+	require.ErrorIs(t, err, ErrResumeCut)
+	require.Equal(t, 2, calls, "the head is dropped, and its first continuation is where the filter cuts")
+}
+
+// A body can be read, and not written to: what a frame is made of is not a slice that the caller holds.
+func TestWhatABodyGivesBackCannotBeWrittenThrough(t *testing.T) {
+	line := NewLine(1, 1, []byte("abc"), "", "", false)
+	method, ok := reflect.TypeOf(line).MethodByName("Body")
+	require.True(t, ok)
+	require.Equal(t, reflect.String, method.Type.Out(0).Kind())
+	method, ok = reflect.TypeOf(&Chunk{}).MethodByName("Body")
+	require.True(t, ok)
+	require.Equal(t, reflect.String, method.Type.Out(0).Kind())
+}
+
+// What a flushed chunk holds is what its lines need: a line that the rule changes reserves three times its bytes at
+// most, and a hundred of them that are each handed over alone are a hundred small slabs and not a hundred chunks.
+func TestAChunkOfARepairedLineReservesWhatTheLineNeedsAndChargesWhatItReserved(t *testing.T) {
+	pieces := slices.Repeat([]string{"\x00\n"}, 100)
+	var c collector
+	require.NoError(t, ReadSource(t.Context(), io.NopCloser(&chunked{pieces: pieces}), Options{}, c.deliver))
+	chunks := c.all()
+	require.Len(t, chunks, 100, "each line is handed over before the next read")
+	for i, chunk := range chunks {
+		require.LessOrEqual(t, cap(chunk.slab), minHintBytes, "chunk %d", i)
+		require.Equal(t, LineCredit(len(fffd)), chunk.Credit())
+	}
+
+	// A line that keeps most of what it reserves is charged the reservation: three bytes of room for each byte that is
+	// left to read, and the room that a colour sequence did not use is paid for.
+	c = collector{}
+	line := "\x00\x1b[31m\n"
+	require.NoError(t, ReadSource(t.Context(), io.NopCloser(&chunked{pieces: []string{line}}), Options{}, c.deliver))
+	chunk := c.all()[0]
+	reserved := 3 * len(strings.TrimSuffix(line, "\n"))
+	require.Equal(t, LineCredit(len(fffd)+len("\x1b[31m"))+int64(reserved-len(fffd)-len("\x1b[31m")), chunk.Credit())
 }
 
 // A source may end a stream with a reason, as a value or as a pointer, and a wrapper of either. The last line, which no

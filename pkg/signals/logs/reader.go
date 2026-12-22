@@ -6,6 +6,7 @@ import (
 	"io"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/severity"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
 
 // ErrResumeCut is what ReadSource returns when its filter cut the read: the stream of a resume did not reach the point
@@ -112,6 +113,8 @@ type reader struct {
 	// dropLine is true while the pieces of a line that the filter dropped go by, and lineReplay and lineLast are what
 	// the replay said of the line that is being read: a line has one of each, and every piece of it has them.
 	dropLine, lineReplay, lineLast bool
+	// skipped is how much of the line that is being dropped has been read.
+	skipped int
 }
 
 const (
@@ -119,6 +122,8 @@ const (
 	minHintBytes = 1 << 10
 	// growth is how much a slab that is too small grows by, up to the size of a chunk.
 	growth = 2
+	// expansion is the most that a byte becomes under the body rule: U+FFFD is three bytes.
+	expansion = 3
 )
 
 func newReader(ctx context.Context, cancel context.CancelCauseFunc, opts Options, deliver Deliver) *reader {
@@ -182,9 +187,25 @@ func (rd *reader) piece(p piece) bool {
 		}
 		level = rd.detect(p.content)
 	} else if rd.dropLine {
-		return true
+		return rd.skip(p)
 	}
 	return rd.add(p, level, gap)
+}
+
+// skip reads a piece after the head of a line that was dropped. The line is dropped whole, and every piece of it is
+// asked of the filter, so that what it counts of the bytes that a resume skips is all of them, and none is read past
+// the bound of a line: a line that takes more than that to skip cuts the read, whatever the filter says.
+func (rd *reader) skip(p piece) bool {
+	rd.skipped += len(p.content)
+	var cut bool
+	if filter := rd.opts.Filter; filter != nil {
+		_, _, cut = filter(0, len(p.content))
+	}
+	if cut || rd.skipped > rd.sizes.skip {
+		rd.fail(ErrResumeCut)
+		return false
+	}
+	return true
 }
 
 // beginLine asks the filter and the replay about the line whose head is p, and says whether the line is read. When it
@@ -199,7 +220,7 @@ func (rd *reader) beginLine(p piece) (bool, bool) {
 			return false, false
 		}
 		if !keep {
-			rd.dropLine = true
+			rd.dropLine, rd.skipped = true, len(p.content)
 			return false, false
 		}
 		gap = g
@@ -239,7 +260,7 @@ func (rd *reader) add(p piece, level severity.Severity, gap bool) bool {
 		if rd.rows == nil {
 			rd.rows = make([]Row, 0, rd.hintRows)
 		}
-		from := firstChange(rest)
+		from := signals.LogBodyChange(rest)
 		start := len(rd.slab)
 		var consumed int
 		if from == len(rest) {
@@ -249,9 +270,14 @@ func (rd *reader) add(p piece, level severity.Severity, gap bool) bool {
 		} else {
 			repaired = true
 			budget := max(rd.sizes.chunkBytes-len(rd.slab)-from, 1)
-			rd.reserve(from + budget + maxSGRBytes)
+			// A byte that the rule changes makes at most three, so the room that is needed is three times what is left
+			// of the piece, and no more than a chunk: a line is not given the room of a chunk that it will not use. The
+			// room that is not used is paid for in the credit of the chunk, as the room that is.
+			need := from + min(expansion*(len(rest)-from), budget+maxSGRBytes)
+			rd.reserve(need)
 			rd.slab = append(rd.slab, rest[:from]...)
-			rd.slab, consumed = appendRepaired(rd.slab, rest, from, budget)
+			rd.slab, consumed = signals.AppendLogBodyRepaired(rd.slab, rest, from, budget)
+			rd.credit += int64(max(need-(len(rd.slab)-start), 0))
 		}
 		rest = rest[consumed:]
 		rd.addRows(start, p, level, gap, first, repaired, len(rest) == 0)
@@ -275,7 +301,7 @@ func (rd *reader) addRows(start int, p piece, level severity.Severity, gap, firs
 	for off := 0; ; first = false {
 		n := total - off
 		if n > rd.sizes.body {
-			n = splitBody(rd.slab[start+off:], rd.sizes.body)
+			n = signals.LogBodySplit(rd.slab[start+off:], rd.sizes.body)
 		}
 		row := Row{Off: start + off, Len: n, Replay: rd.lineReplay, Repaired: repaired}
 		if first {

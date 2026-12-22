@@ -1,7 +1,6 @@
 package logs
 
 import (
-	"bytes"
 	"strings"
 	"testing"
 
@@ -64,7 +63,7 @@ func TestAChunkOfAReaderIsAlsoHeldToTheRule(t *testing.T) {
 	require.Empty(t, batches)
 	batch, _ := b.Take()
 	require.True(t, batch.Repaired)
-	require.NotContains(t, string(batch.Lines[0].Body()), "\x1b")
+	require.NotContains(t, batch.Lines[0].Body(), "\x1b")
 }
 
 func TestTheZeroLineIsAnEmptyBody(t *testing.T) {
@@ -96,10 +95,10 @@ func TestTheCutOfABodyIsBetweenCompleteSequences(t *testing.T) {
 		require.LessOrEqual(t, len(line.Body()), MaxLineBytes, "%d", before)
 		requireCleanBody(t, line.Body())
 		require.True(t, line.cut)
-		tail := string(line.Body()[len(line.Body())-3:])
+		tail := line.Body()[len(line.Body())-3:]
 		require.NotContains(t, tail, "\x1b", "%d", before)
-		if i := bytes.LastIndexByte(line.Body(), escape); i >= 0 {
-			require.Equal(t, colour, string(line.Body()[i:i+len(colour)]), "%d", before)
+		if i := strings.LastIndexByte(line.Body(), '\x1b'); i >= 0 {
+			require.Equal(t, colour, line.Body()[i:i+len(colour)], "%d", before)
 		}
 	}
 }
@@ -112,7 +111,7 @@ func TestATextThatTheRuleMadeLongerIsCutAfterTheRule(t *testing.T) {
 	text := strings.Repeat("\x00", nuls) + sgr("1", "1") + strings.Repeat("y", MaxLineBytes)
 	line := NewLine(1, 1, []byte(text), "", "", false)
 	require.Len(t, line.Body(), MaxLineBytes-4)
-	require.NotContains(t, string(line.Body()), "\x1b")
+	require.NotContains(t, line.Body(), "\x1b")
 	requireCleanBody(t, line.Body())
 	require.True(t, line.Repaired())
 	require.True(t, line.cut)

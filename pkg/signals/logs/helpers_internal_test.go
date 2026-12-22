@@ -6,6 +6,7 @@ import (
 	"math"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
 
 // podSubject is the subject of the pod with the name given, reached through the connection "prod".
@@ -27,12 +28,12 @@ func podSubject(name string) resourcev2.Subject {
 // body that it does not change is appended as it is. It allocates only when dst has no room. It is the rule in one
 // call, which the readers of the package apply a piece at a time.
 func appendBody(dst, src []byte) ([]byte, bool) {
-	from := firstChange(src)
+	from := signals.LogBodyChange(src)
 	if from == len(src) {
 		return append(dst, src...), false
 	}
 	dst = append(dst, src[:from]...)
-	dst, _ = appendRepaired(dst, src, from, math.MaxInt/2)
+	dst, _ = signals.AppendLogBodyRepaired(dst, src, from, math.MaxInt/2)
 	return dst, true
 }
 

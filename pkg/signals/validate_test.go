@@ -213,6 +213,8 @@ func logsCases() []ruleCase {
 	return []ruleCase{
 		fieldRule("a line of a source that no table holds", signals.RuleSourceRef, "source", 2,
 			with(logsBase, func(f *signals.Frame) { f.Fields[logsSource].Refs[2] = 2 })),
+		fieldRule("a log body that holds a clipboard write", signals.RuleLogBody, "body", 1,
+			logWithBody("x\x1b]52;c;aGk=\x07")),
 	}
 }
 

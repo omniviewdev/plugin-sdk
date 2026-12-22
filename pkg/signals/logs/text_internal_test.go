@@ -2,6 +2,7 @@ package logs
 
 import (
 	"bytes"
+	"regexp"
 	"strings"
 	"testing"
 	"unicode"
@@ -23,6 +24,9 @@ import (
 //   - A body that the rule changed is flagged, and its frame says CauseUTF8.
 
 const fffd = "\uFFFD"
+
+// colour is the shape of a colour sequence, which the parameters of it are checked against in pkg/signals.
+var colourShape = regexp.MustCompile(`^\x1b\[[0-9;]{0,29}m`)
 
 func TestTheBodyRule(t *testing.T) {
 	for _, tc := range []struct {
@@ -97,12 +101,13 @@ func unsafeRune(r rune) bool {
 }
 
 // requireCleanBody checks what the body rule promises of a body.
-func requireCleanBody(t testing.TB, body []byte) {
+func requireCleanBody[S ~string | ~[]byte](t testing.TB, text S) {
 	t.Helper()
+	body := []byte(text)
 	require.True(t, utf8.Valid(body), "a body is UTF-8")
 	for i := 0; i < len(body); {
-		if body[i] == escape {
-			n := sgrLen(body[i:])
+		if body[i] == '\x1b' {
+			n := len(colourShape.Find(body[i:]))
 			require.Positive(t, n, "an escape is the start of a colour and nothing else")
 			i += n
 			continue

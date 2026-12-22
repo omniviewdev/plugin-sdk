@@ -43,7 +43,7 @@ func (c *collector) rows() ([]Row, []string) {
 	for _, chunk := range c.all() {
 		for i := range chunk.rows {
 			rows = append(rows, chunk.rows[i])
-			bodies = append(bodies, string(chunk.Body(i)))
+			bodies = append(bodies, chunk.Body(i))
 		}
 	}
 	return rows, bodies
@@ -111,12 +111,12 @@ func TestALifecycleLineKeepsItsOwnLevel(t *testing.T) {
 	require.Equal(t, SourceRef(7), line.Source)
 	require.Equal(t, int64(42), line.Time)
 	require.True(t, line.Replay)
-	require.Equal(t, "ERROR: restarted: the container exited", string(line.Body()))
+	require.Equal(t, "ERROR: restarted: the container exited", line.Body())
 	require.False(t, line.Repaired())
 
 	// The text of a reason is held to the body rule like any other body.
 	bad := Lifecycle(1, severity.Warning, "restarted: \x1b]0;x\x07", 0, false)
-	require.Equal(t, "restarted: "+fffd+"]0;x"+fffd, string(bad.Body()))
+	require.Equal(t, "restarted: "+fffd+"]0;x"+fffd, bad.Body())
 	require.True(t, bad.Repaired())
 }
 
@@ -425,7 +425,10 @@ func FuzzReadSource(f *testing.F) {
 				requireCleanBody(t, body)
 				credit += LineCredit(len(body))
 			}
-			require.Equal(t, credit, chunk.Credit())
+			// The rows are charged, and so is the room that a line that the rule changed reserved and did not use,
+			// which is at most what three times the input comes to.
+			require.GreaterOrEqual(t, chunk.Credit(), credit)
+			require.LessOrEqual(t, chunk.Credit(), credit+expansion*int64(len(in)))
 		}
 	})
 }

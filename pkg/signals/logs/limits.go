@@ -28,11 +28,13 @@ const (
 	// columns, which hold at most a hundred rows. A batch goes before a line that would take it past this bound.
 	maxBatchFrameBytes = signals.MaxResponseBytes - 1<<20
 
-	// maxSGRBytes is the longest escape sequence that a body keeps, the introducer and the final byte included.
-	maxSGRBytes = 32
+	// maxSkippedLineBytes is the most that the reader skips of one line that it drops: a line that is dropped is read
+	// to its end, which is the bound of a resume (a line that is longer than a line may be does not let a resume find
+	// its point), and a stream of one line that never ends is not read for ever.
+	maxSkippedLineBytes = MaxLineBytes
 
-	// escape is the byte that begins an escape sequence.
-	escape = 0x1b
+	// maxSGRBytes is the longest escape sequence that a body keeps, the introducer and the final byte included.
+	maxSGRBytes = signals.MaxLogSGRBytes
 )
 
 // LineCredit is what a line of n bytes costs against the flow budget of its session. It is logs v2's lineCredit.
@@ -49,11 +51,13 @@ type sizes struct {
 	body int
 	// chunkRows and chunkBytes bound a chunk.
 	chunkRows, chunkBytes int
+	// skip is the most that is read of a line that is dropped.
+	skip int
 }
 
 func defaultSizes() sizes {
 	return sizes{
 		buffer: scanBufferSize, line: MaxLineBytes, body: signals.MaxLogBodyBytes, chunkRows: maxChunkRows,
-		chunkBytes: maxChunkBytes,
+		chunkBytes: maxChunkBytes, skip: maxSkippedLineBytes,
 	}
 }

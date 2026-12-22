@@ -8,9 +8,11 @@ import "unicode/utf8"
 //
 // The rules are checked in this order: the frame's meta, its caps, its fields and its values, its tables, and the rules
 // of its kind. A frame of a status that is not ok has no fields and is checked up to its tables. Nothing about a
-// frame's text is read except what travels as a protobuf string: the meta, the names, the labels and the tables. The
-// values of a string column are bytes, and a log body keeps the bytes that the source wrote, so none of them is scanned
-// for UTF-8, and the window's encoder replaces what is not.
+// frame's text is read except what travels as a protobuf string (the meta, the names, the labels and the tables) and
+// the bodies of a logs frame. The other values of a string column are bytes, and none of them is scanned for UTF-8. A
+// log body is read once, as its length is checked, and a frame is refused (RuleLogBody) for a body that is not UTF-8 or
+// that holds what the log body rule refuses: whoever made the frame, a body that the SDK's builders and cleaners made
+// is accepted, because they are the same function (LogBodyChange).
 //
 // A query frame, which has no Seq, is self-contained: its tables hold every entry that its rows name, and tables is not
 // read. A stream frame has a Seq and holds only the entries that are new to its session, so tables answers for the
