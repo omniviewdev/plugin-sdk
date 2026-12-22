@@ -49,8 +49,11 @@ type Check struct {
 	template []templatePart
 	// facts holds every fact that any expression reads, ordered by name.
 	facts    []Fact
-	anchors  []Anchor
-	programs programCache
+	bindings []declaredBinding
+	// keyOfSubject says that the key of an element of each is read from data of the subject.
+	keyOfSubject bool
+	anchors      []Anchor
+	programs     programCache
 }
 
 type evidenceSource struct {
@@ -123,12 +126,17 @@ func (l *Library) Check(id string) (*Check, bool) {
 // Expressions are compiled against the zero Env: a body reads as dyn until Check.Program compiles the check for a type.
 func Compile(owner string, packs ...check.Pack) (*Library, []check.Issue) {
 	lib := &Library{checks: nil}
-	rule := func(label string, data *check.Check, fail func(field, message string), omit func(count int)) {
-		compiled, found := compileCheck(label, data)
+	rule := func(
+		label string, data *check.Check, fail, advise func(field, message string), omit func(refusals, advised int),
+	) {
+		compiled, found, advice := compileCheck(label, data)
 		for _, problem := range found.kept {
 			fail(problem.Field, problem.Message)
 		}
-		omit(found.left)
+		for _, problem := range advice.kept {
+			advise(problem.Field, problem.Message)
+		}
+		omit(found.left, advice.left)
 		if compiled != nil {
 			lib.checks = append(lib.checks, compiled)
 		}

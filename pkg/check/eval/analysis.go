@@ -44,12 +44,15 @@ func (c *Check) readSet(errs *problems) {
 	), make(
 		map[string]bool,
 	)
+	// names holds the names that each field reads.
+	names := make(map[string][]string)
 	read := func(field, source string, decides bool) {
 		ast, problem := c.parse(parser, source)
 		if problem != "" {
 			c.failf(errs, field, "%s", problem)
 			return
 		}
+		names[field] = append(names[field], globalNames(ast)...)
 		if field == "when" {
 			c.admitAnchors(ast)
 		}
@@ -87,6 +90,8 @@ func (c *Check) readSet(errs *problems) {
 	for _, path := range messagePaths(c.template) {
 		read("message", path, false)
 	}
+	c.admitNames(names)
+	c.readFixes(parser, explained)
 	for _, name := range slices.Sorted(maps.Keys(explained)) {
 		c.facts = append(c.facts, Fact{Name: name, Required: plain[name] && !optional[name]})
 	}
@@ -115,6 +120,107 @@ const (
 		"so that the facts the check reads are known before it runs"
 	problemSelf = "self is read only as self.facts or self.body"
 )
+
+// readFixes adds the facts that the expressions of the fixes read. One that does not compile reads nothing:
+// compileFixes reports it.
+func (c *Check) readFixes(parser *cel.Env, facts map[string]bool) {
+	for _, e := range c.fixExpressions() {
+		if ast, problem := c.fixSyntax(parser, e.source); problem == "" {
+			found, _ := analyze(ast)
+			for _, fact := range found.reads {
+				facts[fact.name] = true
+			}
+		}
+	}
+}
+
+// admitNames records which bindings the verdict of a check names, in an expression that decides or describes it,
+// and whether the key of an element is read from data of the subject: self, or a binding, in the key itself or
+// in the list whose element the key reads. A fix is not run with the verdict and explains only links findings,
+// so neither names a binding here: without a reader the verdict stands and the link is left out.
+func (c *Check) admitNames(names map[string][]string) {
+	for i := range c.bindings {
+		declared := &c.bindings[i]
+		for _, read := range names {
+			declared.named = declared.named || (!declared.hidden && slices.Contains(read, declared.name))
+		}
+	}
+	each := c.data.Each
+	if each == nil {
+		return
+	}
+	ofSubject := func(name string) bool {
+		return name == selfVar || slices.ContainsFunc(c.bindings, func(b declaredBinding) bool {
+			return !b.hidden && b.name == name
+		})
+	}
+	key := names["each.key"]
+	c.keyOfSubject = slices.ContainsFunc(key, ofSubject) ||
+		(slices.Contains(key, each.As) && slices.ContainsFunc(names["each.in"], ofSubject))
+}
+
+// globalNames returns the names of the variables that an expression reads from its environment: an identifier
+// that no macro around it declares, or one that a leading dot takes past them.
+func globalNames(ast *cel.Ast) []string {
+	var w nameWalker
+	w.walk(ast.NativeRep().Expr(), nil)
+	return w.names
+}
+
+// nameWalker collects the names that globalNames returns. locals are the variables of the macros around an
+// expression.
+type nameWalker struct{ names []string }
+
+func (w *nameWalker) walk(expr celast.Expr, locals []string) {
+	if expr.Kind() == celast.IdentKind {
+		name, global := strings.CutPrefix(expr.AsIdent(), ".")
+		if global || !slices.Contains(locals, name) {
+			w.names = append(w.names, name)
+		}
+		return
+	}
+	if expr.Kind() != celast.ComprehensionKind {
+		for _, child := range children(expr) {
+			w.walk(child, locals)
+		}
+		return
+	}
+	loop := expr.AsComprehension()
+	w.walk(loop.IterRange(), locals)
+	w.walk(loop.AccuInit(), locals)
+	inner := append(slices.Clip(locals), loop.AccuVar())
+	w.walk(loop.Result(), inner)
+	inner = append(inner, loop.IterVar(), loop.IterVar2())
+	w.walk(loop.LoopCondition(), inner)
+	w.walk(loop.LoopStep(), inner)
+}
+
+// children returns the expressions directly under one that declares no variable.
+func children(expr celast.Expr) []celast.Expr {
+	var out []celast.Expr
+	switch expr.Kind() {
+	case celast.SelectKind:
+		out = append(out, expr.AsSelect().Operand())
+	case celast.CallKind:
+		call := expr.AsCall()
+		if call.IsMemberFunction() {
+			out = append(out, call.Target())
+		}
+		out = append(out, call.Args()...)
+	case celast.ListKind:
+		out = expr.AsList().Elements()
+	case celast.MapKind:
+		for _, entry := range expr.AsMap().Entries() {
+			out = append(out, entry.AsMapEntry().Key(), entry.AsMapEntry().Value())
+		}
+	case celast.StructKind:
+		for _, field := range expr.AsStruct().Fields() {
+			out = append(out, field.AsStructField().Value())
+		}
+	case celast.IdentKind, celast.ComprehensionKind, celast.LiteralKind, celast.UnspecifiedExprKind:
+	}
+	return out
+}
 
 // messagePaths returns the paths of the placeholders of a message that read the subject or the element, each
 // once, in the order in which the message first has them.

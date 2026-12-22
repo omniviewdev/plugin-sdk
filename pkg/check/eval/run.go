@@ -32,6 +32,9 @@ type Subject struct {
 	// Body reads the body of the object. It is called only for a check that needs the body, and at most once for
 	// each subject. A nil Body is a subject whose body is not there.
 	Body func(context.Context) (resourcev2.Value, error)
+	// Bindings computes the bindings of the object. It is asked only for a check that declares some. A nil
+	// Bindings cannot read any.
+	Bindings BindingReader
 }
 
 // ErrWithheld is what a Redactor returns for a value that may not be kept at all.

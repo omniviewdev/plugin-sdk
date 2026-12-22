@@ -63,6 +63,9 @@ func Reasons() []Reason {
 }
 
 // EvidenceItem is one named value that a check computed to explain a finding.
+//
+// A value is data of the subject or of what a binding read, kept as it was: it is never escaped in storage, and
+// JSON leaves some control and format characters as they are. Whoever shows it escapes it.
 type EvidenceItem struct {
 	// Name is the name the check gave the value in its Evidence map.
 	Name string `json:"name"`

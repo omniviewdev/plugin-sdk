@@ -3,6 +3,7 @@ package eval
 import (
 	"context"
 	"slices"
+	"time"
 
 	"cel.dev/cel-go/cel"
 	"cel.dev/cel-go/common/types"
@@ -18,10 +19,12 @@ const selfFields = 2
 
 const (
 	detailSensitive = "the body of this type is sensitive and no check may read it"
-	detailNoBody    = "the subject has no body"
-	detailBodyRead  = "the body could not be read"
-	detailBodyValue = "the body holds a value that CEL cannot read"
-	detailBodySize  = "the body is larger than an evaluation reads"
+	// detailSensitiveKey refuses a part whose name would be data of a sensitive subject.
+	detailSensitiveKey = "the key of each reads data of a sensitive subject"
+	detailNoBody       = "the subject has no body"
+	detailBodyRead     = "the body could not be read"
+	detailBodyValue    = "the body holds a value that CEL cannot read"
+	detailBodySize     = "the body is larger than an evaluation reads"
 )
 
 // admitBody says why a body is not converted: it is held to the rule of the protocol for a value
@@ -53,7 +56,9 @@ type binding struct {
 	absent map[string]struct{}
 	self   map[string]any
 	body   bodyState
-	// act is the activation of the evaluation in progress.
+	// act is the activation of the evaluation in progress, and now is its Request.Now. act.bound holds the
+	// bindings that the evaluation read.
+	now   time.Time
 	act   activation
 	meter meter
 	// json and keys are scratch for the evidence and for the keys of an Each list.
@@ -107,6 +112,7 @@ func newBinding(redactor Redactor) *binding {
 	b.self = make(map[string]any, selfFields)
 	b.keys = make(map[string]struct{})
 	b.self[factsField] = b.facts
+	b.act.bound = make(map[string]any)
 	return b
 }
 
@@ -131,6 +137,7 @@ func (b *binding) release() {
 	clear(b.keys)
 	clear(b.json[:cap(b.json)])
 	b.json = b.json[:0]
+	clear(b.act.bound)
 	b.act.element = nil
 	b.body = bodyState{done: false, fail: noFailure()}
 }
@@ -138,7 +145,7 @@ func (b *binding) release() {
 // fact makes the fact name available to CEL if the subject has it, and reports
 // whether it does. The subject is asked once for a name, however many checks read
 // it.
-func (b *binding) fact(name string) bool {
+func (b *binding) fact(ctx context.Context, name string) bool {
 	if _, ok := b.facts[name]; ok {
 		return true
 	}
@@ -146,11 +153,14 @@ func (b *binding) fact(name string) bool {
 		return false
 	}
 	if b.subject.Facts != nil {
-		if raw, ok := b.subject.Facts.Lookup(name); ok {
-			if value := factValue(raw); value != nil {
-				b.facts[name] = value
-				return true
-			}
+		raw, ok := b.subject.Facts.Lookup(name)
+		// What a reader gave as the context ended is dropped, and is not remembered as absent.
+		if ctx.Err() != nil {
+			return false
+		}
+		if value := factValue(raw); ok && value != nil {
+			b.facts[name] = value
+			return true
 		}
 	}
 	b.absent[name] = struct{}{}
@@ -201,6 +211,10 @@ func (b *binding) readBody(ctx context.Context) failure {
 			b.body.fail = fail
 			return fail
 		}
+		if ctx.Err() != nil {
+			b.body.done = false
+			return noFailure()
+		}
 		if refused := admitBody(value); refused.failed() {
 			b.body.fail = refused
 			return refused
@@ -220,17 +234,38 @@ func (b *binding) readBody(ctx context.Context) failure {
 // reads without testing for presence, in name order.
 func (b *binding) prepare(ctx context.Context, p *Program) failure {
 	if p.check.needsBody {
-		if fail := b.readBody(ctx); fail.failed() {
+		// The read may have outlived the context: nothing else is asked then.
+		if fail := b.readBody(ctx); fail.failed() || ctx.Err() != nil {
 			return fail
 		}
 	}
 	for _, read := range p.check.facts {
-		if !b.fact(read.Name) && read.Required {
+		present := b.fact(ctx, read.Name)
+		if ctx.Err() != nil {
+			return noFailure()
+		}
+		if !present && read.Required {
 			// The name is the pack's text.
 			return unknownBecause(
 				check.ReasonMissing,
 				"the fact "+printable(read.Name)+" is absent",
 			)
+		}
+	}
+	// Each binding is read once, before any program runs, so that one that cannot be read is never a clear.
+	// A subject with no reader at all is one whose host serves no bindings: one that no expression names is left
+	// out rather than unknown.
+	for i := range p.check.bindings {
+		declared := &p.check.bindings[i]
+		if b.subject.Bindings == nil && !declared.named {
+			continue
+		}
+		fail := b.readBinding(ctx, p, declared)
+		if ctx.Err() != nil {
+			return fail
+		}
+		if fail.failed() {
+			return unknownBecause(fail.reason, "the binding "+declared.name+" cannot be read")
 		}
 	}
 	return noFailure()
@@ -244,6 +279,7 @@ type activation struct {
 	now     any
 	element any
 	as      string
+	bound   map[string]any
 }
 
 // ResolveName implements cel.Activation.
@@ -259,7 +295,8 @@ func (a *activation) ResolveName(name string) (any, bool) {
 	if a.as != "" && name == a.as {
 		return a.element, true
 	}
-	return nil, false
+	value, ok := a.bound[name]
+	return value, ok
 }
 
 // Parent implements cel.Activation.

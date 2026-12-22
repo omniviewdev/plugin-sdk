@@ -23,7 +23,8 @@ import (
 // would stay in memory for as long as the pointer does, so a receiver that keeps a part copies it.
 //
 // Part.Name is data of the subject, part of the identity of a finding. It never passes the Redactor and it is
-// not escaped: whoever shows it escapes it.
+// not escaped: whoever shows it escapes it. On a sensitive subject a check whose key reads data of the subject
+// judges no part: it is unknown as forbidden.
 type Evaluation struct {
 	// Check is the id of the check.
 	Check string
@@ -92,9 +93,15 @@ func (b *binding) verdicts(
 	dst []Evaluation,
 ) ([]Evaluation, uint64, error) {
 	b.meter = meter{spent: 0}
-	b.act = activation{self: b.self, params: r.params, now: nil, element: nil, as: ""}
+	clear(b.act.bound)
+	b.now = r.now
+	b.act = activation{self: b.self, params: r.params, now: nil, element: nil, as: "", bound: b.act.bound}
 	if p.check.step > 0 {
 		b.act.now = types.Timestamp{Time: r.now.Truncate(p.check.step).UTC()}
+	}
+	// The key of an element is the name of its part, which no Redactor sees and a findings store keeps.
+	if b.subject.Sensitive && p.check.keyOfSubject {
+		return append(dst, b.unknown(p, failure{reason: check.ReasonForbidden, detail: detailSensitiveKey})), 0, nil
 	}
 	fail := b.prepare(ctx, p)
 	// The ports ran: no program runs for a context that they outlived.

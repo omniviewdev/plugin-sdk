@@ -112,9 +112,13 @@ func Validate(owner string, packs ...Pack) []Issue { return ValidateWith(owner, 
 
 // Rule is a further rule on one check that the rules of Validate do not refuse, such as the rules of its
 // expressions. It reports each problem through fail, with the field in the words of the pack and a sentence
-// that holds no text of the pack, as an Issue does. A rule that stops collecting at MaxIssues problems reports
-// the number that it left out through omit. label is what an issue of the check calls it.
-type Rule func(label string, c *Check, fail func(field, message string), omit func(count int))
+// that holds no text of the pack, as an Issue does. advise reports a problem that only the author of the pack
+// mends: it is AuthorOnly, and the check is admitted. A rule that stops collecting at MaxIssues problems
+// reports the number that it left out through omit, the refusals and the others. label is what an issue of the
+// check calls it.
+type Rule func(
+	label string, c *Check, fail, advise func(field, message string), omit func(refusals, advised int),
+)
 
 // ValidateWith is Validate with one further rule, whose problems are refusals in the same list: they are merged with
 // the problems of their check in the order of its fields, under the same cap, and a check that the rule refuses does
@@ -270,15 +274,25 @@ func (x *checker) validate() {
 // further runs the further rule of the check, whose issues begin at mark.
 func (x *checker) further(mark int) {
 	var found []Issue
-	left := 0
-	x.rule(x.label, x.c, func(field, message string) {
-		if len(found) == MaxIssues {
-			left++
-			return
+	left, leftRefusals := 0, 0
+	report := func(authorOnly bool) func(field, message string) {
+		return func(field, message string) {
+			// A refusal is kept before an advice, so that the cap never hides why a check is left out.
+			if len(found) == MaxIssues {
+				left++
+				if !authorOnly {
+					leftRefusals++
+				}
+				return
+			}
+			found = append(found, Issue{Check: x.label, Field: field, Message: message, AuthorOnly: authorOnly})
 		}
-		found = append(found, Issue{Check: x.label, Field: field, Message: message, AuthorOnly: false})
-	}, func(count int) { left += count })
-	x.v.out.merge(mark, found, left)
+	}
+	x.rule(x.label, x.c, report(false), report(true), func(refusals, advised int) {
+		left += refusals + advised
+		leftRefusals += refusals
+	})
+	x.v.out.merge(mark, found, left, leftRefusals)
 }
 
 // text reports, as a rule that only an author fixes, the problem of text that a person or an agent reads.
