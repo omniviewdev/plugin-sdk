@@ -22,5 +22,5 @@ func run() int {
 	if len(args) > 0 && args[0] == "proto-check" {
 		return release.ProtoMain(ctx, args[1:], release.DefaultProtoTools(), os.Stdout, os.Stderr)
 	}
-	return release.Main(ctx, args, release.DefaultTools(), os.Stdout, os.Stderr)
+	return release.Main(ctx, args, release.DefaultProtoTools(), os.Stdout, os.Stderr)
 }

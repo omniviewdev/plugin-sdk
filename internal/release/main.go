@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -25,7 +26,7 @@ It never commits, tags or pushes: it prints the annotated tag command.`
 // Main is the command line of hack/release.sh: the version, then flags in any order. It returns the exit code: 0 when
 // the release is clear, 1 when it was refused or could not be checked (the reason on stderr, nothing on stdout), 2 for
 // arguments that are not a command.
-func Main(ctx context.Context, args []string, tools Tools, stdout, stderr io.Writer) int {
+func Main(ctx context.Context, args []string, tools ProtoTools, stdout, stderr io.Writer) int {
 	set := flag.NewFlagSet("release", flag.ContinueOnError)
 	set.SetOutput(io.Discard)
 	var opts Options
@@ -62,6 +63,12 @@ func Main(ctx context.Context, args []string, tools Tools, stdout, stderr io.Wri
 		return exitFailed
 	}
 	opts.Dir = root
+	if opts.IndexOut != "" { // A relative path is the caller's: it is taken from the current directory.
+		if opts.IndexOut, err = filepath.Abs(opts.IndexOut); err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			return exitFailed
+		}
+	}
 	var buffer strings.Builder
 	opts.Stdout = &buffer
 	if _, err = Run(ctx, opts, tools); err != nil {

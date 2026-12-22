@@ -70,9 +70,11 @@ type ProtoOptions struct {
 
 // ProtoCheck is the hand-run check of what a release would break: buf lint, for findings that the previous tag did not
 // have; buf breaking against the previous tag with the WIRE_JSON rule set; the contract rules (the committed snapshots
-// and the change control) against the same tag; and apidiff as a report. It runs every step, whatever an earlier one
-// said, and fails when lint, breaking or the contract rules do; apidiff is information and never fails it. It changes
-// nothing: every step reads, and the previous tag is unpacked in a temporary folder that is removed.
+// and the change control) against the same tag; and apidiff. It runs every step, whatever an earlier one said, and
+// fails when any step fails: a tool that is not installed or does not run is a failure, never a skipped step. What
+// apidiff reports (the incompatible changes of the Go API) is information and does not fail the check; apidiff not
+// running does. It changes nothing: every step reads, and the previous tag is unpacked in a temporary folder that is
+// removed.
 func ProtoCheck(ctx context.Context, opts ProtoOptions, tools ProtoTools) error {
 	previous, err := previousForCheck(ctx, opts)
 	if err != nil {
@@ -96,6 +98,9 @@ func ProtoCheck(ctx context.Context, opts ProtoOptions, tools ProtoTools) error 
 	}
 	step("buf lint", func(w io.Writer) error { return lintNoNewFindings(ctx, opts.Dir, previous, tools, w) })
 	step("buf breaking (WIRE_JSON)", func(w io.Writer) error {
+		if !tools.Found("buf") {
+			return errBufMissing
+		}
 		return tools.Run(ctx, opts.Dir, w, "buf", "breaking", "--against", ".git#tag="+previous, "--config", wireJSONConfig)
 	})
 	step("contract rules", func(w io.Writer) error {
@@ -106,15 +111,17 @@ func ProtoCheck(ctx context.Context, opts ProtoOptions, tools ProtoTools) error 
 		}
 		return tools.ContractCheck(ctx, opts.Dir, previous)
 	})
-	_, _ = fmt.Fprintf(out, "\n== apidiff (a report; it does not fail the check)\n")
-	if reportErr := apiReport(ctx, opts.Dir, previous, tools, out); reportErr != nil {
-		_, _ = fmt.Fprintf(out, "no API report: %v\n", reportErr)
-	}
+	step("apidiff", func(w io.Writer) error {
+		return apiReport(ctx, opts.Dir, previous, tools, w)
+	})
 	if len(failed) > 0 {
 		return fmt.Errorf("proto check failed: %s", strings.Join(failed, ", "))
 	}
 	return nil
 }
+
+// errBufMissing is the failure of a check that needs buf where it is not installed.
+var errBufMissing = errors.New("buf is not installed (https://buf.build/docs/installation)")
 
 // finding is one finding of buf lint, as buf writes it with --error-format=json.
 type finding struct {
@@ -130,6 +137,9 @@ func (f finding) key() string { return f.Path + "|" + f.Type + "|" + f.Message }
 // lintFindings runs buf lint with JSON output on an input ("" is the tree) and reads the findings. buf exits non-zero
 // when it has findings, so an error with findings is a result; an error with none is a buf that did not run.
 func lintFindings(ctx context.Context, dir, input string, tools ProtoTools) ([]finding, error) {
+	if !tools.Found("buf") {
+		return nil, errBufMissing
+	}
 	args := []string{"lint"}
 	if input != "" {
 		args = append(args, input)
@@ -204,7 +214,7 @@ func lintNoNewFindings(ctx context.Context, dir, previous string, tools ProtoToo
 }
 
 // apiReport is apidiff over the module: the export data of the previous tag, unpacked in a temporary folder, against
-// the tree. Only the incompatible changes are shown. It is a report: the caller prints what it could not do.
+// the tree. Only the incompatible changes are shown, and they are information. That apidiff cannot be run is an error.
 func apiReport(ctx context.Context, dir, previous string, tools ProtoTools, out io.Writer) error {
 	if !tools.Found("apidiff") {
 		return errors.New("apidiff is not installed (go install golang.org/x/exp/cmd/apidiff@latest)")
@@ -287,28 +297,29 @@ func DefaultProtoTools() ProtoTools {
 		Run:           runCommand,
 		Found:         func(name string) bool { _, err := exec.LookPath(name); return err == nil },
 		Archive:       archiveTag,
-		ContractCheck: DefaultTools().ContractCheck,
+		ContractCheck: goTestCheck,
 	}
 }
 
-// DefaultTools run the contract rules with go test.
-func DefaultTools() Tools { return Tools{ContractCheck: goTestCheck} }
+// contractArgs is the go test command of the contract rules: the whole of internal/contractgen, so that the committed
+// files are a fresh generation and the change control passes, whatever the baseline. With a baseline the tests compare
+// the tree with it and require it. Without one (a tag from before the snapshots) -against is given empty and explicitly:
+// left out, it would default to origin/main, which is not the previous tag.
+func contractArgs(previous string, hasBaseline bool) []string {
+	if hasBaseline {
+		return []string{"test", "./internal/contractgen", "-count=1", "-against=" + previous, "-against-required"}
+	}
+	return []string{"test", "./internal/contractgen", "-count=1", "-against="}
+}
 
-// goTestCheck runs the contract rules of the tree: the committed snapshots are a fresh generation, the change control
-// passes, and, when the previous tag holds snapshots, they are compared with the baseline of that tag, which is then
-// required. A tag from before the snapshots has nothing to compare with: its absence is not a failure of the tree, and
-// the rules that need no baseline still run.
+// goTestCheck runs the contract rules of the tree against the snapshots of the previous tag. A tag whose snapshots
+// cannot be read is a failure; a tag that holds none (from before the snapshots) has nothing to compare with.
 func goTestCheck(ctx context.Context, dir, previous string) error {
 	baseline, err := contractgen.ReadBaseline(ctx, dir, previous)
 	if err != nil {
 		return fmt.Errorf("the snapshots of %s cannot be read: %w", previous, err)
 	}
-	args := []string{"test", "./internal/contractgen", "-count=1"}
-	if len(baseline) > 0 {
-		tests := "TestCommittedSnapshotsAgainstTheBaseline|TestContractChanges|" +
-			"TestThisBuildIsNotBehindOrAtOddsWithTheBaseline"
-		args = append(args, "-run", tests, "-against", previous, "-against-required")
-	}
+	args := contractArgs(previous, len(baseline) > 0)
 	var output bytes.Buffer
 	if err = runCommand(ctx, dir, &output, "go", args...); err == nil {
 		return nil
@@ -325,7 +336,7 @@ func goTestCheck(ctx context.Context, dir, previous string) error {
 func runCommand(ctx context.Context, dir string, stdout io.Writer, name string, args ...string) error {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GOWORK=off", "GIT_TERMINAL_PROMPT=0")
+	cmd.Env = environment("GOWORK=off")
 	cmd.Stdout, cmd.Stderr = stdout, stdout
 	return cmd.Run()
 }
@@ -339,8 +350,8 @@ func archiveTag(ctx context.Context, dir, tag string) (string, func(), error) {
 	}
 	cleanup := func() { _ = os.RemoveAll(tmp) }
 	// The tag is checked as a release tag by the caller; no shell reads it.
-	cmd := exec.CommandContext(ctx, "git", "archive", "--format=tar", "refs/tags/"+tag) //nolint:gosec // See above.
-	cmd.Dir = dir
+	cmd := exec.CommandContext(ctx, "git", "-C", dir, "archive", "--format=tar", "refs/tags/"+tag) //nolint:gosec // See above.
+	cmd.Env = environment()
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		cleanup()

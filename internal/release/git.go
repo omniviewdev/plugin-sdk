@@ -6,10 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"slices"
 	"strings"
+
+	"github.com/omniviewdev/plugin-sdk/internal/contractgen"
 )
 
 // maxGitOutput bounds what is read from one git command: a list of tags is far smaller.
@@ -18,12 +19,16 @@ const maxGitOutput = 1 << 20
 // maxGitStderr bounds what is kept of git's complaint.
 const maxGitStderr = 4096
 
-// git runs git in dir with a fixed argument list (never a shell, never text that is not already checked) and returns
-// its standard output, read through a bound. Git never asks for a password here.
+// environment is the environment of the programs that a release runs. A release reads the repository it is given and no
+// other, so no variable that relocates one reaches a program that it runs.
+func environment(extra ...string) []string { return contractgen.GitEnvironment(extra...) }
+
+// git runs git on the repository at dir (named with -C, so that no current directory or inherited variable chooses
+// another one) with a fixed argument list (never a shell, never text that is not already checked) and returns its
+// standard output, read through a bound. Git never asks for a password here.
 func git(ctx context.Context, dir string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = environment("LC_ALL=C")
 	var stderr bytes.Buffer
 	cmd.Stderr = &cappedWriter{buffer: &stderr, left: maxGitStderr}
 	stdout, err := cmd.StdoutPipe()

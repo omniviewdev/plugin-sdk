@@ -14,13 +14,11 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/omniviewdev/plugin-sdk/internal/contractgen"
-	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 )
 
 // Reason is why a release was refused, in a fixed word.
@@ -36,7 +34,8 @@ const (
 	ReasonExists      Reason = "exists"        // CHANGELOG.md has a section of the version that is not this tree's.
 	ReasonNotGreater  Reason = "not-greater"   // The version is not above the previous tag and every other tag.
 	ReasonMajorMoved  Reason = "major-moved"   // A surface major moved and the version does not break.
-	ReasonContract    Reason = "contract"      // The contract rules fail against the previous tag.
+	ReasonCheck       Reason = "check"         // The proto check fails against the latest tag (lint, breaking, contract, apidiff).
+	ReasonPath        Reason = "path"          // A file that the release would write is not one that it may write.
 )
 
 // RefusalError is the error of a release that was refused. Its message says what to change; it holds no file content.
@@ -56,23 +55,20 @@ func refuse(reason Reason, format string, args ...any) error {
 // ErrUsage is the error of arguments that are not a command.
 var ErrUsage = errors.New("release: usage")
 
-// Tools are the parts of a release that run other programs, so that a test can say what they answer.
-type Tools struct {
-	// ContractCheck runs the contract rules of the tree in dir against the snapshots of the previous tag.
-	ContractCheck func(ctx context.Context, dir, previous string) error
-}
-
 // Options is one release.
 type Options struct {
 	// Dir is the root of the repository.
 	Dir string
 	// Version is the version to release, with or without the v.
 	Version string
-	// Previous names the tag to compare with; empty is the one git describe finds.
+	// Previous names the tag that the CHANGELOG section compares with; empty is the one git describe finds. It is an
+	// additional comparison: the checks that gate the release, and the breaking level of the version, are always
+	// against the latest release tag.
 	Previous string
 	// Write writes the CHANGELOG.md section; without it nothing is written.
 	Write bool
-	// IndexOut is where the stamped index is written, if it is.
+	// IndexOut is where the stamped index is written, if it is: a file that does not exist yet, outside the working
+	// tree (nothing inside it, and nothing under .git, is a destination), in a folder that is there.
 	IndexOut string
 	// Date is the date of the section, YYYY-MM-DD; empty is today in UTC.
 	Date string
@@ -84,8 +80,11 @@ type Options struct {
 
 // Plan is what a release does, or would.
 type Plan struct {
-	Version    string
-	Tag        string
+	Version string
+	Tag     string
+	// Latest is the highest release tag of the repository: what the release is checked against.
+	Latest string
+	// Previous is the tag that the section compares with: Latest unless --previous names another.
 	Previous   string
 	Commit     string
 	Section    string
@@ -102,10 +101,11 @@ const originMain = "origin/main"
 const documentMode = 0o644
 
 // Run checks the release in this order, stopping at the first refusal, and each check only reads: the version; a clean
-// tree; the branch main; origin/main fetched and the tree exactly at it; the previous tag, and the version above every
-// tag; a major that moved needing a breaking version; the contract rules
-// against the previous tag. Then it builds the section, writes what --write asks for and says what it did.
-func Run(ctx context.Context, opts Options, tools Tools) (Plan, error) {
+// tree; the branch main; origin/main fetched and the tree exactly at it; where the stamped index would go; the latest
+// release tag, and the version above it; a major that moved since the latest tag needing a breaking version; then the
+// whole proto check (lint, breaking, contract rules, apidiff) against the latest tag, in which a tool that is missing
+// or fails is a refusal. Only then does it build the section, write what --write asks for and say what it did.
+func Run(ctx context.Context, opts Options, tools ProtoTools) (Plan, error) {
 	target, ok := parseVersion(opts.Version)
 	if !ok {
 		return Plan{}, refuse(ReasonSemver,
@@ -120,30 +120,42 @@ func Run(ctx context.Context, opts Options, tools Tools) (Plan, error) {
 	if plan.Commit, err = checkTree(ctx, opts); err != nil {
 		return Plan{}, err
 	}
-	plan.Previous, err = previousTag(ctx, opts, target)
-	if err != nil {
+	var indexOut destination
+	if opts.IndexOut != "" {
+		if indexOut, err = checkIndexOut(ctx, opts); err != nil {
+			return Plan{}, err
+		}
+	}
+	if plan.Latest, plan.Previous, err = selectTags(ctx, opts, target); err != nil {
 		return Plan{}, err
 	}
-	previous, _ := parseVersion(plan.Previous)
+	latest, _ := parseVersion(plan.Latest)
 
-	snapshotsBefore, err := contractgen.ReadBaseline(ctx, opts.Dir, plan.Previous)
-	if err != nil {
-		return Plan{}, fmt.Errorf("release: the snapshots of %s cannot be read: %w", plan.Previous, err)
-	}
 	snapshotsNow, err := contractgen.CommittedSnapshots(os.DirFS(opts.Dir))
 	if err != nil {
 		return Plan{}, fmt.Errorf("release: the committed snapshots cannot be read: %w", err)
 	}
-	plan.NoBaseline = len(snapshotsBefore) == 0
-	if moved(snapshotsBefore, snapshotsNow) && !target.breaks(previous) {
+	snapshotsLatest, err := contractgen.ReadBaseline(ctx, opts.Dir, plan.Latest)
+	if err != nil {
+		return Plan{}, fmt.Errorf("release: the snapshots of %s cannot be read: %w", plan.Latest, err)
+	}
+	if moved(snapshotsLatest, snapshotsNow) && !target.breaks(latest) {
 		return Plan{}, refuse(ReasonMajorMoved,
 			"a surface major moved since %s, which is a break of the contract: %s is not a breaking version "+
 				"(the major from 1.0.0, the minor in 0.x)",
-			plan.Previous, plan.Tag)
+			plan.Latest, plan.Tag)
 	}
-	if err = tools.ContractCheck(ctx, opts.Dir, plan.Previous); err != nil {
-		return Plan{}, refuse(ReasonContract, "the contract rules fail against %s: %v", plan.Previous, err)
+	var report strings.Builder
+	if err = ProtoCheck(ctx, ProtoOptions{Dir: opts.Dir, Previous: plan.Latest, Stdout: &report}, tools); err != nil {
+		return Plan{}, refuse(ReasonCheck, "%v against %s: run hack/proto-check.sh for the report", err, plan.Latest)
 	}
+	snapshotsBefore := snapshotsLatest
+	if plan.Previous != plan.Latest {
+		if snapshotsBefore, err = contractgen.ReadBaseline(ctx, opts.Dir, plan.Previous); err != nil {
+			return Plan{}, fmt.Errorf("release: the snapshots of %s cannot be read: %w", plan.Previous, err)
+		}
+	}
+	plan.NoBaseline = len(snapshotsBefore) == 0
 
 	plan.Section = section(plan.Tag, date, plan.Previous, snapshotsBefore, snapshotsNow)
 	plan.TagCommand = fmt.Sprintf("git tag -a %s %s -m %q", plan.Tag, plan.Commit, "plugin-sdk "+plan.Tag)
@@ -153,37 +165,12 @@ func Run(ctx context.Context, opts Options, tools Tools) (Plan, error) {
 		return Plan{}, err
 	}
 	if opts.IndexOut != "" {
-		if err = writeStampedIndex(opts.Dir, opts.IndexOut, plan); err != nil {
+		if err = writeStampedIndex(opts.Dir, indexOut, plan); err != nil {
 			return Plan{}, err
 		}
 	}
-	say(opts, plan)
+	say(opts, plan, report.String())
 	return plan, nil
-}
-
-// settleChangelog is whether CHANGELOG.md already holds the section of this tree for the tag, and writes it when it
-// does not and --write asks. A section that is there and says something else is a refusal: it was written by hand, or
-// by another tree.
-func settleChangelog(opts Options, plan Plan) (bool, error) {
-	changelogPath := filepath.Join(opts.Dir, "CHANGELOG.md")
-	existing, err := os.ReadFile(changelogPath)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return false, fmt.Errorf("release: CHANGELOG.md cannot be read: %w", err)
-	}
-	if found, has := existingSection(string(existing), plan.Tag); has {
-		if !sameBody(found, plan.Section) {
-			return false, refuse(ReasonExists,
-				"CHANGELOG.md has a section of %s that is not the contract changes of this tree: fix or remove it", plan.Tag)
-		}
-		return true, nil // The section is written and is right: the release is clear to tag.
-	}
-	if opts.Write {
-		written := []byte(withSection(string(existing), plan.Section))
-		if err = os.WriteFile(changelogPath, written, documentMode); err != nil { //nolint:gosec // A public document.
-			return false, fmt.Errorf("release: CHANGELOG.md cannot be written: %w", err)
-		}
-	}
-	return false, nil
 }
 
 // dateOf is the date of the section: the one given, checked, or today in UTC.
@@ -226,36 +213,41 @@ func checkTree(ctx context.Context, opts Options) (string, error) {
 	return head, nil
 }
 
-// previousTag is the tag to compare with: the one given, or the one git describe finds, as a release tag that is there;
-// and it refuses a version that is not above every tag of the repository, which a tag that exists already never is.
-func previousTag(ctx context.Context, opts Options, target version) (string, error) {
+// selectTags is the latest release tag of the repository, which the release is checked against and which the version
+// must be above (a tag that exists already never is), and the tag that the CHANGELOG section compares with: the one
+// given, or the one git describe finds, as a release tag that is there. The two are the same tag in the usual case; a
+// --previous that names another does not change what the release is checked against.
+func selectTags(ctx context.Context, opts Options, target version) (string, string, error) {
 	tagList, err := git(ctx, opts.Dir, "tag", "--list", "v*")
 	if err != nil {
-		return "", fmt.Errorf("release: %w", err)
+		return "", "", fmt.Errorf("release: %w", err)
 	}
 	tags := lines(tagList)
+	latest, latestVersion := "", version{}
+	for _, tag := range tags {
+		if v, valid := parseVersion(tag); valid && strings.HasPrefix(tag, "v") && (latest == "" || v.compare(latestVersion) > 0) {
+			latest, latestVersion = tag, v
+		}
+	}
+	if latest == "" {
+		return "", "", refuse(ReasonNoPrevious, "the repository has no release tag to check against")
+	}
+	if target.compare(latestVersion) <= 0 {
+		return "", "", refuse(ReasonNotGreater, "v%s is not above the latest tag %s", target, latest)
+	}
 
 	previous := opts.Previous
 	if previous == "" {
 		found, describeErr := git(ctx, opts.Dir, "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*.[0-9]*.[0-9]*")
 		if describeErr != nil {
-			return "", refuse(ReasonNoPrevious, "no release tag is reachable from main; name one with --previous")
+			return "", "", refuse(ReasonNoPrevious, "no release tag is reachable from main; name one with --previous")
 		}
 		previous = highestAt(ctx, opts.Dir, found)
 	}
-	prev, ok := parseVersion(previous)
-	if !ok || !strings.HasPrefix(previous, "v") || !slices.Contains(tags, previous) {
-		return "", refuse(ReasonNoPrevious, "%q is not a release tag of this repository", previous)
+	if _, ok := parseVersion(previous); !ok || !strings.HasPrefix(previous, "v") || !slices.Contains(tags, previous) {
+		return "", "", refuse(ReasonNoPrevious, "%q is not a release tag of this repository", previous)
 	}
-	for _, other := range tags {
-		if v, valid := parseVersion(other); valid && strings.HasPrefix(other, "v") && v.compare(prev) > 0 {
-			prev = v
-		}
-	}
-	if target.compare(prev) <= 0 {
-		return "", refuse(ReasonNotGreater, "v%s is not above the latest tag v%s", target, prev)
-	}
-	return previous, nil
+	return latest, previous, nil
 }
 
 // highestAt is the highest release tag that names the commit of tag: git describe finds one tag, and a commit may have
@@ -277,30 +269,8 @@ func highestAt(ctx context.Context, dir, tag string) string {
 	return best
 }
 
-// writeStampedIndex writes the committed index with the version and the commit of this release in its build record. The
-// committed file holds neither: it is generated from the tree, and a commit cannot hold its own hash.
-func writeStampedIndex(dir, out string, plan Plan) error {
-	data, err := os.ReadFile(filepath.Join(dir, "pkg", "contract", "index.json"))
-	if err != nil {
-		return fmt.Errorf("release: the committed index cannot be read: %w", err)
-	}
-	index, err := contract.ParseIndex(data)
-	if err != nil {
-		return fmt.Errorf("release: the committed index cannot be read: %w", err)
-	}
-	index.Build = contract.Build{Owner: contract.IndexOwnerSDK, Version: plan.Version, Commit: plan.Commit}
-	stamped, err := contract.MarshalIndex(index)
-	if err != nil {
-		return fmt.Errorf("release: the index cannot be written: %w", err)
-	}
-	if err = os.WriteFile(out, stamped, documentMode); err != nil { //nolint:gosec // The release artifact is public.
-		return fmt.Errorf("release: the index cannot be written: %w", err)
-	}
-	return nil
-}
-
 // say tells what the release did or would do, and the commands for the person who cuts the tag.
-func say(opts Options, plan Plan) {
+func say(opts Options, plan Plan, report string) {
 	out := opts.Stdout
 	if out == nil {
 		return
@@ -317,12 +287,16 @@ func say(opts Options, plan Plan) {
 		mode = "wrote " + strings.Join(wrote, " and ")
 	}
 	_, _ = fmt.Fprintf(out, "release %s (%s)\n", plan.Tag, mode)
-	_, _ = fmt.Fprintf(out, "  previous tag  %s\n  commit        %s (%s)\n  contract      the rules pass against %s\n",
-		plan.Previous, plan.Commit, originMain, plan.Previous)
+	_, _ = fmt.Fprintf(out, "  latest tag    %s (the release is checked against it)\n", plan.Latest)
+	if plan.Previous != plan.Latest {
+		_, _ = fmt.Fprintf(out, "  previous tag  %s (the section compares with it)\n", plan.Previous)
+	}
+	_, _ = fmt.Fprintf(out, "  commit        %s (%s)\n  proto check   passes against %s\n", plan.Commit, originMain, plan.Latest)
 	if plan.NoBaseline {
 		_, _ = fmt.Fprintf(out, "  snapshots     %s holds none: every surface is new\n", plan.Previous)
 	}
-	_, _ = fmt.Fprintf(out, "\n%s\n", plan.Section)
+	_, _ = fmt.Fprintf(out, "\n%s\n", report)
+	_, _ = fmt.Fprintf(out, "%s\n", plan.Section)
 	switch {
 	case plan.InChangelog:
 		_, _ = fmt.Fprintf(out, "CHANGELOG.md already has this section.\n\n")

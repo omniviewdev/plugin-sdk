@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -24,14 +25,80 @@ type fixture struct {
 	dir    string
 }
 
-// git runs git in dir with no configuration of the person who runs the tests.
+// homes holds, for each test, the folder that stands for the home of the person who runs it: empty git configurations
+// are in it, so that no configuration of theirs (a signing key, a URL rewrite, a hook path) reaches the fixture.
+var homes sync.Map
+
+// home is the empty home of the test, made once.
+func home(t *testing.T) string {
+	t.Helper()
+	if dir, ok := homes.Load(t.Name()); ok {
+		return dir.(string) //nolint:forcetypeassert // Only strings are stored.
+	}
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "gitconfig"), nil, 0o600))
+	homes.Store(t.Name(), dir)
+	return dir
+}
+
+// isolatedEnvironment is the environment of a git that runs in the fixture: the caller's, without any GIT_ variable (the
+// ones that point git at another repository, another index, or other configuration among them), with HOME and the
+// configuration files pointed at the empty ones of the test.
+func isolatedEnvironment(t *testing.T) []string {
+	t.Helper()
+	dir := home(t)
+	env := make([]string, 0, len(os.Environ())+6)
+	for _, entry := range os.Environ() {
+		name, _, _ := strings.Cut(entry, "=")
+		if !strings.HasPrefix(name, "GIT_") && name != "HOME" && name != "XDG_CONFIG_HOME" {
+			env = append(env, entry)
+		}
+	}
+	return append(env, "HOME="+dir, "XDG_CONFIG_HOME="+dir, "GIT_CONFIG_GLOBAL="+filepath.Join(dir, "gitconfig"),
+		"GIT_CONFIG_SYSTEM="+filepath.Join(dir, "gitconfig"), "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0")
+}
+
+// isolateProcess gives the test process the same environment for the release code that runs in it: no GIT_ variable
+// and the empty configurations, restored when the test ends. A test that sets one of them after this does it on purpose.
+func isolateProcess(t *testing.T) {
+	t.Helper()
+	for _, entry := range os.Environ() {
+		if name, _, _ := strings.Cut(entry, "="); strings.HasPrefix(name, "GIT_") {
+			t.Setenv(name, "") // Registers the restore.
+			require.NoError(t, os.Unsetenv(name))
+		}
+	}
+	dir := home(t)
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(dir, "gitconfig"))
+	t.Setenv("GIT_CONFIG_SYSTEM", filepath.Join(dir, "gitconfig"))
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+}
+
+// insideTemp refuses a directory that is not inside the temporary folder: a test that runs git, commits, resets or
+// pushes must never do it in a repository that it did not make.
+func insideTemp(t *testing.T, dir string) {
+	t.Helper()
+	resolved, err := filepath.EvalSymlinks(dir)
+	require.NoError(t, err, "git runs in a folder that is there: %s", dir)
+	temp, err := filepath.EvalSymlinks(os.TempDir())
+	require.NoError(t, err)
+	rel, err := filepath.Rel(temp, resolved)
+	require.NoError(t, err)
+	require.False(t, rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)),
+		"git runs only inside the temporary folder of the test, not in %s", dir)
+}
+
+// git runs git in dir, a folder of the test's own temporary repositories, in an environment that holds nothing of the
+// person who runs the tests.
 func git(t *testing.T, dir string, args ...string) string {
 	t.Helper()
+	insideTemp(t, dir)
 	cmd := exec.CommandContext(t.Context(), "git",
-		append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
+		append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
 			"-c", "tag.gpgsign=false", "-c", "init.defaultBranch=main"}, args...)...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null", "GIT_TERMINAL_PROMPT=0")
+	cmd.Env = isolatedEnvironment(t)
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, "git %s: %s", strings.Join(args, " "), out)
 	return strings.TrimSpace(string(out))
@@ -85,6 +152,7 @@ func (f *fixture) commitSnapshots(message string, surfaces ...contract.Snapshot)
 // to its origin.
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
+	isolateProcess(t)
 	root := t.TempDir()
 	origin := filepath.Join(root, "origin.git")
 	git(t, root, "init", "-q", "--bare", "-b", "main", origin)
@@ -112,20 +180,24 @@ func (f *fixture) refs() string {
 
 func (f *fixture) head() string { return git(f.t, f.dir, "rev-parse", "HEAD") }
 
-// passing is the contract check of a tree that passes; failing is one that does not. Each records its arguments.
+// recorder is the tools of a release whose programs all pass: buf, apidiff and the contract check, which records its
+// arguments, and fails with err when it is given one.
 type recorder struct {
 	calls [][2]string
 	err   error
 }
 
-func (r *recorder) tools() release.Tools {
-	return release.Tools{ContractCheck: func(_ context.Context, dir, previous string) error {
+// tools are the recorder's, over a runner that does what a clean tree gets from buf and apidiff.
+func (r *recorder) tools() release.ProtoTools {
+	tools := (&commands{}).tools()
+	tools.ContractCheck = func(_ context.Context, dir, previous string) error {
 		r.calls = append(r.calls, [2]string{dir, previous})
 		return r.err
-	}}
+	}
+	return tools
 }
 
-func (f *fixture) run(options release.Options, tools release.Tools) (release.Plan, error) {
+func (f *fixture) run(options release.Options, tools release.ProtoTools) (release.Plan, error) {
 	f.t.Helper()
 	options.Dir = f.dir
 	if options.Date == "" {
@@ -200,13 +272,16 @@ func TestThePreviousTag(t *testing.T) {
 	plan, err := f.run(release.Options{Version: "0.2.0", NoFetch: true}, rec.tools())
 	require.NoError(t, err)
 	require.Equal(t, "v0.1.5", plan.Previous)
+	require.Equal(t, "v0.1.5", plan.Latest)
 	require.Equal(t, [][2]string{{f.dir, "v0.1.5"}}, rec.calls)
 
+	// A tag named with --previous is the comparison of the section; the release is still checked against the latest.
 	rec = &recorder{}
 	plan, err = f.run(release.Options{Version: "0.2.0", Previous: "v0.1.0", NoFetch: true}, rec.tools())
 	require.NoError(t, err)
 	require.Equal(t, "v0.1.0", plan.Previous)
-	require.Equal(t, [][2]string{{f.dir, "v0.1.0"}}, rec.calls)
+	require.Equal(t, "v0.1.5", plan.Latest)
+	require.Equal(t, [][2]string{{f.dir, "v0.1.5"}}, rec.calls)
 
 	for _, bad := range []string{"v9.9.9", "main", "v0.1.0; id", "--output=x", "HEAD"} {
 		_, err = f.run(release.Options{Version: "0.2.0", Previous: bad, NoFetch: true}, (&recorder{}).tools())
@@ -290,8 +365,8 @@ func TestTheReleaseRefusesATreeThatIsNotOriginMain(t *testing.T) {
 	}
 }
 
-// The contract rules decide: the script runs the check against the previous tag, and a failure is a refusal that does
-// not print a tag command.
+// The contract rules decide: the script runs the check against the latest tag, and a failure is a refusal that does not
+// print a tag command.
 func TestTheContractRulesMustPass(t *testing.T) {
 	f := newFixture(t)
 	rec := &recorder{err: errors.New("TestContractChanges failed")}
@@ -299,7 +374,7 @@ func TestTheContractRulesMustPass(t *testing.T) {
 	_, err := release.Run(t.Context(), release.Options{
 		Dir: f.dir, Version: "0.2.0", NoFetch: true, Stdout: &out,
 	}, rec.tools())
-	require.Equal(t, release.ReasonContract, refusal(t, err))
+	require.Equal(t, release.ReasonCheck, refusal(t, err))
 	require.Equal(t, [][2]string{{f.dir, "v0.1.0"}}, rec.calls)
 	require.NotContains(t, out.String(), "git tag", "a refused release names no tag to cut")
 }
@@ -399,19 +474,29 @@ func TestTheChangelogSection(t *testing.T) {
 	require.Contains(t, plan.Section, "- `sdk/b@1`: removed\n")
 }
 
-// A previous tag from before the snapshots existed (v0.59.0 is one) holds none: every surface is new, the section says
-// why, the contract check still runs against the tag, and no major is taken to have moved.
+// tagBeforeTheSnapshots adds the tag v0.0.5 on a commit from before the snapshots existed (v0.59.0 is such a tag), and
+// leaves the work tree on main.
+func (f *fixture) tagBeforeTheSnapshots() {
+	f.t.Helper()
+	git(f.t, f.dir, "checkout", "-q", "--orphan", "old")
+	git(f.t, f.dir, "rm", "-rq", "--cached", ".")
+	require.NoError(f.t, os.RemoveAll(filepath.Join(f.dir, "pkg")))
+	write(f.t, f.dir, "README.md", "old\n")
+	git(f.t, f.dir, "add", "-A")
+	git(f.t, f.dir, "commit", "-q", "-m", "before snapshots")
+	git(f.t, f.dir, "tag", "-a", "v0.0.5", "-m", "v0.0.5")
+	git(f.t, f.dir, "checkout", "-q", "-f", "main")
+	git(f.t, f.dir, "push", "-q", "origin", "--tags")
+}
+
+// A tag from before the snapshots existed holds none: every surface is new, the section says why, the checks still run
+// against the tag, and no major is taken to have moved.
 func TestAPreviousTagWithNoSnapshots(t *testing.T) {
 	f := newFixture(t)
-	git(t, f.dir, "checkout", "-q", "--orphan", "old")
-	git(t, f.dir, "rm", "-rq", "--cached", ".")
-	require.NoError(t, os.RemoveAll(filepath.Join(f.dir, "pkg")))
-	write(t, f.dir, "README.md", "old\n")
-	git(t, f.dir, "add", "-A")
-	git(t, f.dir, "commit", "-q", "-m", "before snapshots")
-	git(t, f.dir, "tag", "-a", "v0.0.5", "-m", "v0.0.5")
-	git(t, f.dir, "checkout", "-q", "-f", "main")
-	git(t, f.dir, "push", "-q", "origin", "--tags")
+	f.tagBeforeTheSnapshots()
+	// It is the only release tag, as v0.59.0 was.
+	git(t, f.dir, "tag", "-d", "v0.1.0")
+	git(t, f.dir, "push", "-q", "origin", ":refs/tags/v0.1.0")
 
 	rec := &recorder{}
 	plan, err := f.run(release.Options{Version: "0.2.0", Previous: "v0.0.5", NoFetch: true}, rec.tools())

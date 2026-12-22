@@ -18,10 +18,12 @@ import (
 type commands struct {
 	ran      []string
 	fail     map[string]error
-	have     map[string]bool
-	lintNow  []string // findings of buf lint on the tree, as buf writes them
-	lintThen []string // findings of buf lint on the previous tag
+	missing  map[string]bool // programs that are not installed
+	lintNow  []string        // findings of buf lint on the tree, as buf writes them
+	lintThen []string        // findings of buf lint on the previous tag
 	archived []string
+	// apidiffReport is what the comparison of apidiff writes.
+	apidiffReport string
 }
 
 // finding is a finding of buf lint as buf writes it with --error-format=json.
@@ -53,10 +55,14 @@ func (c *commands) tools() release.ProtoTools {
 				}
 				return nil
 			}
+			if strings.HasPrefix(line, "apidiff -incompatible") {
+				_, _ = io.WriteString(stdout, c.apidiffReport)
+				return nil
+			}
 			_, _ = io.WriteString(stdout, "output of "+name+"\n")
 			return nil
 		},
-		Found: func(name string) bool { return c.have[name] },
+		Found: func(name string) bool { return !c.missing[name] },
 		Archive: func(_ context.Context, _, tag string) (string, func(), error) {
 			c.archived = append(c.archived, tag)
 			return "/fake/" + tag, func() {}, nil
@@ -72,7 +78,7 @@ const wireJSON = `{"version":"v1","breaking":{"use":["WIRE_JSON"]}}`
 // so one run shows everything that is wrong.
 func TestTheProtoCheckRunsEveryStepAgainstThePreviousTag(t *testing.T) {
 	f := newFixture(t)
-	c := &commands{have: map[string]bool{"apidiff": true}}
+	c := &commands{}
 	rec := &recorder{}
 	tools := c.tools()
 	tools.ContractCheck = rec.tools().ContractCheck
@@ -159,46 +165,52 @@ func TestTheProtoCheckLintGatesOnlyNewFindings(t *testing.T) {
 	}
 }
 
-// buf breaking and the contract rules decide too; apidiff reports and never fails the check. A step that cannot run
-// (apidiff is not installed) is said, not skipped silently.
+// Every tool decides: buf lint, buf breaking, the contract rules, and apidiff, which is information in what it lists
+// but a failure when it does not run. A program that is not installed fails its step and is never skipped; the other
+// steps run whatever one of them said.
 func TestTheProtoCheckFailuresAndTheReport(t *testing.T) {
 	f := newFixture(t)
 	for name, tc := range map[string]struct {
 		fail     map[string]error
+		missing  map[string]bool
 		contract error
 		wantFail string
 	}{
-		"breaking": {map[string]error{"buf breaking": errors.New("x")}, nil, "buf breaking"},
-		"contract": {nil, errors.New("x"), "contract rules"},
-		"apidiff":  {map[string]error{"apidiff": errors.New("x")}, nil, ""},
+		"breaking":         {map[string]error{"buf breaking": errors.New("x")}, nil, nil, "buf breaking"},
+		"contract":         {nil, nil, errors.New("x"), "contract rules"},
+		"apidiff fails":    {map[string]error{"apidiff": errors.New("x")}, nil, nil, "apidiff"},
+		"no apidiff":       {nil, map[string]bool{"apidiff": true}, nil, "apidiff"},
+		"no buf":           {nil, map[string]bool{"buf": true}, nil, "buf lint"},
+		"no buf, breaking": {nil, map[string]bool{"buf": true}, nil, "buf breaking"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			c := &commands{fail: tc.fail, have: map[string]bool{"apidiff": true}}
+			c := &commands{fail: tc.fail, missing: tc.missing}
 			rec := &recorder{err: tc.contract}
 			tools := c.tools()
 			tools.ContractCheck = rec.tools().ContractCheck
 			var out bytes.Buffer
 			err := release.ProtoCheck(t.Context(), release.ProtoOptions{Dir: f.dir, Stdout: &out}, tools)
-			if tc.wantFail == "" {
-				require.NoError(t, err, "apidiff is a report")
-				require.Contains(t, out.String(), "no API report")
-			} else {
-				require.Error(t, err)
-				require.Contains(t, err.Error(), tc.wantFail)
-			}
+			require.Error(t, err)
+			require.Contains(t, err.Error(), tc.wantFail)
 			require.Len(t, rec.calls, 1, "the contract rules run whatever an earlier step said")
-			require.GreaterOrEqual(t, len(c.ran), 3, "so do the other steps")
+			if tc.missing["buf"] {
+				require.NotContains(t, strings.Join(c.ran, "\n"), "buf ", "a buf that is not there is not run")
+				require.Contains(t, out.String(), "buf is not installed")
+			}
+			if tc.missing["apidiff"] {
+				require.Contains(t, out.String(), "apidiff is not installed")
+				require.Empty(t, c.archived, "the previous tag is not unpacked for a report that cannot be made")
+			}
 		})
 	}
 
-	c := &commands{have: map[string]bool{}}
+	// What apidiff lists is information: incompatible changes do not fail the check, and are in its report.
+	c := &commands{apidiffReport: "- ./pkg/x.Y: removed\n"}
 	tools := c.tools()
 	tools.ContractCheck = (&recorder{}).tools().ContractCheck
 	var out bytes.Buffer
 	require.NoError(t, release.ProtoCheck(t.Context(), release.ProtoOptions{Dir: f.dir, Stdout: &out}, tools))
-	require.Contains(t, out.String(), "apidiff is not installed")
-	require.NotContains(t, strings.Join(c.ran, "\n"), "apidiff")
-	require.Empty(t, c.archived, "the previous tag is not unpacked for a report that cannot be made")
+	require.Contains(t, out.String(), "- ./pkg/x.Y: removed")
 }
 
 // With a previous tag that holds no snapshot (v0.59.0 is one) the check still runs: buf breaks against the tag's
