@@ -83,10 +83,14 @@
 // output (maxQueuedOutput items and maxQueuedOutputBytes bytes): lifecycle lines are held, at most maxMarksPerSource
 // for a source and maxPendingMarks in all, and one that does not fit is not kept and the next says that some were not;
 // a state is the latest of the source, once, whatever it was on the way. The sender wakes the scheduler when the output
-// has drained, and what was held back goes then. Retirements are queued after the lines of the source that they retire
-// and count against MaxSources until the sink has taken them, so that Add refuses a source (ErrTooManySources) before
-// the tables of the session could be passed. A subject is retired with the last source that named it, and a number is
-// never reused.
+// has drained, and what was held back goes then. The report that a source caught up comes after the last line of its
+// replay and before the lines that follow it, so when the output has no room for it the lines that follow wait behind
+// it, under the flow credit that they took. A removal waits in an ordered queue, at most MaxSources long, and is
+// written, with the lifecycle lines of the source, and then its retirement, when the output has room, never
+// blocking the loop. A retirement comes after the lines of the source that it retires, and counts against MaxSources
+// until the sink has taken it, and the bytes of the entries of a source are reserved at Add and given back by that
+// retirement, so that Add refuses a source (ErrTooManySources, ErrTablesFull) before the tables of the session could
+// be passed. A subject is retired with the last source that named it, and a number is never reused.
 //
 // What a session holds is bounded: the lines that wait for the host are held against a budget of
 // signals.FlowBudgetBytes for the session and SourceBufferBytes for each source, a reader that cannot take the credit

@@ -169,6 +169,36 @@ func (s *recordSink) Report(ctx context.Context, ev signals.SessionEvent) error 
 	return nil
 }
 
+// framesInOrder describes what was taken, in order: each frame as the bodies of its lines, and each report as its
+// kind.
+func (s *recordSink) framesInOrder() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []string
+	frame := 0
+	for _, what := range s.order {
+		if what != "frame" {
+			out = append(out, what)
+			continue
+		}
+		f := &s.frames[frame]
+		frame++
+		bodies := make([]string, 0, f.Rows)
+		for row := range f.Rows {
+			bodies = append(bodies, string(f.Fields[1].Bytes(row)))
+		}
+		out = append(out, "frame["+strings.Join(bodies, "|")+"]")
+	}
+	return out
+}
+
+// tableBytes is what the entries of the session's tables weigh.
+func (s *recordSink) tableBytes() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.tables.Bytes()
+}
+
 // tableEntries is how many subjects and sources the session's tables hold.
 func (s *recordSink) tableEntries() (int, int) {
 	s.mu.Lock()

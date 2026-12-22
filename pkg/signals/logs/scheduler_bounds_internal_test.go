@@ -362,7 +362,9 @@ func TestChurnBehindAStalledSinkIsRefusedAtTheSizeOfTheTables(t *testing.T) {
 		for i := 1; i <= MaxSources+10; i++ {
 			ref, id := SourceRef(i), strconv.Itoa(i)
 			def := &NewSubject{PluginID: "p", Subject: podSubject("pod-" + id)}
-			err := r.s.Add(t.Context(), subjectSource(ref, id, SubjectRef(ref), def, lineOpen(ts(1, "x"))))
+			src := subjectSource(ref, id, SubjectRef(ref), def, lineOpen(ts(1, "x")))
+			src.ReplayCount = nil // no report of having caught up waits for the output
+			err := r.s.Add(t.Context(), src)
 			if err != nil {
 				require.ErrorIs(t, err, ErrTooManySources)
 				refused = i

@@ -31,6 +31,10 @@ var ErrBadConfig = errors.New("logs: the configuration of a scheduler is not val
 // ErrSubjectConflict is a source that defines a subject that the session already holds with another definition.
 var ErrSubjectConflict = errors.New("logs: a subject is defined twice, and not the same")
 
+// ErrTablesFull is a source whose entries would take the tables of the session past the bytes that they may hold: the
+// entries of the sources that were removed count until the sink has retired them.
+var ErrTablesFull = errors.New("logs: the tables of the session cannot hold the entries of this source")
+
 // errNoStream is what a source's Open gave when it returned neither a stream nor an error.
 var errNoStream = errors.New("logs: a source returned no stream")
 
@@ -94,6 +98,14 @@ type Scheduler struct {
 	// output, which MaxSources bounds; pendingMarks is how many lifecycle lines wait, in all the sources.
 	deferred     map[SourceRef]struct{}
 	pendingMarks int
+	// removals are the sources that were removed and whose retirement waits for room in the output, in the order
+	// that they were removed, and removing the handles of those, which a new source does not take. They are at most
+	// MaxSources: a removal counts in retiring until the sink has taken it.
+	removals []removal
+	removing map[SourceRef]struct{}
+	// reserved is the bytes that the entries of the sources that were added hold, or will hold, in the tables of the
+	// session, from Add until the sink has retired them: the tables may hold at most MaxSessionTableBytes.
+	reserved atomic.Int64
 	// subjects is the definitions of the subjects that the sources that were added name, which Add registers: a
 	// subject is introduced by whichever source of it reaches a frame first.
 	subjects map[SubjectRef]*subjectEntry
@@ -123,8 +135,25 @@ type sourceState struct {
 	// marks are the lifecycle lines that wait for room in the output, in order, and lost how many were not kept.
 	marks []mark
 	lost  int
-	// caughtUp says that the report of having caught up is held back.
+	// caughtUp says that the report of having caught up is held back. parked is the chunks of the source whose lines
+	// wait behind it, or behind lines that do: they are held under the flow credit that they took.
 	caughtUp bool
+	parked   []parkedChunk
+	// bytes is what the source's entry reserves in the tables.
+	bytes int64
+}
+
+// parkedChunk is a chunk of which the rows from `from` have not been put in the batch.
+type parkedChunk struct {
+	m    msgChunk
+	from int
+}
+
+// removal is a source that was removed, with the lifecycle lines that it had not written, which go before its
+// retirement.
+type removal struct {
+	ref SourceRef
+	st  *sourceState
 }
 
 // mark is a lifecycle line that waits for room in the output.
@@ -140,6 +169,7 @@ type subjectEntry struct {
 	def   *NewSubject
 	added int
 	live  int
+	bytes int64
 }
 
 // retireItem is the retirement of a source, and of its subject when it was the last that named it, which goes in the
@@ -148,6 +178,9 @@ type retireItem struct {
 	source         SourceRef
 	subject        SubjectRef
 	releaseSubject bool
+	// srcBytes and subjectBytes are what the sink's retirement frees of the reservation: the entry of the source, and
+	// that of the subject when no source is left that could name it.
+	srcBytes, subjectBytes int64
 }
 
 // opening is one opening of a source: the goroutine that opens its stream and reads it.
@@ -240,7 +273,7 @@ func New(cfg Config) (*Scheduler, error) {
 		cfg: cfg, clock: cfg.Clock, flow: newFlow(signals.FlowBudgetBytes, SourceBufferBytes),
 		ctl: make(chan msgCall, controlBuffer), in: make(chan any, readerBuffer), stopped: make(chan struct{}),
 		srcs: map[SourceRef]*sourceState{}, readers: map[SourceRef]*opening{}, dirty: map[SourceRef]struct{}{},
-		deferred: map[SourceRef]struct{}{}, subjects: map[SubjectRef]*subjectEntry{},
+		deferred: map[SourceRef]struct{}{}, subjects: map[SubjectRef]*subjectEntry{}, removing: map[SourceRef]struct{}{},
 		outWake: make(chan struct{}, 1), drained: make(chan struct{}, 1),
 	}
 	s.batch.Source = cfg.Source
@@ -358,22 +391,62 @@ func (s *Scheduler) Add(ctx context.Context, src Source) error {
 		if len(s.srcs)+int(s.retiring.Load()) >= MaxSources {
 			return ErrTooManySources
 		}
+		if _, busy := s.removing[src.Ref]; busy {
+			return ErrDuplicateSource
+		}
 		if err := s.checkSubject(&src.Intro); err != nil {
 			return err
 		}
-		if err := s.eng.add(src); err != nil {
+		e := s.subjects[src.Intro.Subject]
+		def := src.Intro.NewSubject
+		if def == nil {
+			def = e.def
+		}
+		sizes, err := entrySizes(&src.Intro, def)
+		if err != nil {
 			return err
 		}
-		e := s.subjects[src.Intro.Subject]
+		need := sizes.source
 		if e == nil {
-			e = &subjectEntry{def: src.Intro.NewSubject}
+			need += sizes.subject
+		}
+		if s.reserved.Load()+need > signals.MaxSessionTableBytes {
+			return ErrTablesFull
+		}
+		if err = s.eng.add(src); err != nil {
+			return err
+		}
+		if e == nil {
+			e = &subjectEntry{def: def, bytes: sizes.subject}
 			s.subjects[src.Intro.Subject] = e
 		}
 		e.added++
-		s.srcs[src.Ref] = &sourceState{src: src}
+		s.reserved.Add(need)
+		s.srcs[src.Ref] = &sourceState{src: src, bytes: sizes.source}
 		s.apply(s.eng.take())
 		return nil
 	})
+}
+
+// tableSizes is what the entries of a source and of its subject weigh in the tables of a session.
+type tableSizes struct{ source, subject int64 }
+
+// entrySizes makes the entries of the source and of its subject as a frame would, and weighs them, as the session's
+// tables do, once the text rule has repaired what it repairs. An introduction that no frame could carry is refused.
+func entrySizes(in *Introduction, def *NewSubject) (tableSizes, error) {
+	b := signals.NewLogs(signals.LogsSpec{})
+	subject, err := b.AddSubject(def.PluginID, def.Subject)
+	if err != nil {
+		return tableSizes{}, ErrBadSource
+	}
+	if _, err = b.AddSource(in.ID, subject, in.TimesAreSource, in.Labels...); err != nil {
+		return tableSizes{}, ErrBadSource
+	}
+	f, err := b.Frame()
+	if err != nil {
+		return tableSizes{}, ErrBadSource
+	}
+	return tableSizes{source: int64(f.Meta.Sources[0].Size()), subject: int64(f.Meta.Subjects[0].Size())}, nil
 }
 
 // checkSubject refuses a source whose subject nothing defines, or that defines it as another source did.
@@ -389,41 +462,93 @@ func (s *Scheduler) checkSubject(in *Introduction) error {
 }
 
 // Remove forgets a source and stops what it holds. A source whose lines were sent is retired from the tables of the
-// session, after them, and so is its subject when no other source names it.
+// session, and so is its subject when no other source names it: the removal waits, in the order of removals, until the
+// output has room, and goes after the lifecycle lines and the lines of the source. It never waits for the output.
 func (s *Scheduler) Remove(ctx context.Context, ref SourceRef) error {
 	return s.call(ctx, func() error {
 		st := s.srcs[ref]
 		s.eng.remove(ref)
 		s.apply(s.eng.take())
-		if st != nil {
-			s.flushMarks(ref, st, true)
-			s.retire(ref, st)
-			if e := s.subjects[st.src.Intro.Subject]; e != nil {
-				if e.added--; e.added == 0 {
-					delete(s.subjects, st.src.Intro.Subject)
-				}
-			}
-		}
 		delete(s.srcs, ref)
 		delete(s.dirty, ref)
 		delete(s.deferred, ref)
+		if st != nil {
+			s.dropSource(ref, st)
+		}
 		return nil
 	})
 }
 
-// retire queues the retirement of a source that was introduced, after its lines.
-func (s *Scheduler) retire(ref SourceRef, st *sourceState) {
-	if !st.introduced {
+// dropSource takes a source that was removed out of what the scheduler holds. A source that no frame introduced holds
+// no entry in the tables of the session, and its reservation is given back; one that did is queued for its retirement.
+func (s *Scheduler) dropSource(ref SourceRef, st *sourceState) {
+	for _, p := range st.parked {
+		s.flow.release(ref, remainingCredit(p.m.chunk, p.from))
+	}
+	st.parked = nil
+	e := s.subjects[st.src.Intro.Subject]
+	if e != nil {
+		e.added--
+	}
+	if st.introduced {
+		s.retiring.Add(1)
+		s.removing[ref] = struct{}{}
+		s.removals = append(s.removals, removal{ref: ref, st: st})
 		return
 	}
-	item := retireItem{source: ref, subject: st.src.Intro.Subject}
+	s.pendingMarks -= len(st.marks)
+	s.reserved.Add(-st.bytes)
+	if e != nil && e.added == 0 && e.live == 0 {
+		delete(s.subjects, st.src.Intro.Subject)
+		s.reserved.Add(-e.bytes)
+	}
+}
+
+// flushRemovals writes the lifecycle lines of the sources that were removed and queues their retirements, one removal
+// at a time, in order, while the output has room.
+func (s *Scheduler) flushRemovals() {
+	for len(s.removals) > 0 {
+		if !s.hasRoom() {
+			return
+		}
+		r := s.removals[0]
+		if !s.flushMarks(r.ref, r.st, false) {
+			return
+		}
+		s.removals[0] = removal{}
+		if s.removals = s.removals[1:]; len(s.removals) == 0 {
+			s.removals = nil
+		}
+		delete(s.removing, r.ref)
+		s.retire(r)
+	}
+}
+
+// retire queues the retirement of a source that was introduced, after its lines.
+func (s *Scheduler) retire(r removal) {
+	item := retireItem{source: r.ref, subject: r.st.src.Intro.Subject, srcBytes: r.st.bytes}
 	if e := s.subjects[item.subject]; e != nil {
 		e.live--
 		item.releaseSubject = e.live == 0
+		if e.added == 0 && e.live == 0 {
+			delete(s.subjects, item.subject)
+			item.subjectBytes = e.bytes
+		}
 	}
-	s.retiring.Add(1)
 	s.sealBatch()
 	s.push(outItem{retire: &item})
+}
+
+// remainingCredit is the flow credit of the rows of a chunk from the row `from`, which have not been given to a batch.
+func remainingCredit(c *Chunk, from int) int64 {
+	if from == 0 {
+		return c.Credit()
+	}
+	var credit int64
+	for i := from; i < c.Len(); i++ {
+		credit += LineCredit(c.Row(i).Len)
+	}
+	return credit
 }
 
 // Want says whether the selection covers a source and whether it includes it.
@@ -498,9 +623,10 @@ func (s *Scheduler) applyCaughtUp(ref SourceRef) {
 // afterChange sends what was held back as far as the output has room, and reports the end of a session that has run out
 // of work, once everything that was held back has gone.
 func (s *Scheduler) afterChange() bool {
+	s.flushRemovals()
 	s.flushDeferred()
 	s.flushStates()
-	if len(s.dirty) == 0 && len(s.deferred) == 0 && s.eng.complete() {
+	if len(s.dirty) == 0 && len(s.deferred) == 0 && len(s.removals) == 0 && s.eng.complete() {
 		s.sealBatch()
 		s.push(outItem{event: &signals.SessionEvent{Kind: signals.SessionEnded, Cause: signals.EndCompleted}})
 		return true
@@ -539,18 +665,49 @@ func (s *Scheduler) flushDeferred() {
 			delete(s.deferred, ref)
 			continue
 		}
-		if !s.flushMarks(ref, st, false) {
+		if !s.drainParked(st) || !s.flushMarks(ref, st, false) || !s.flushCaughtUp(st) {
 			return
-		}
-		if st.caughtUp {
-			if !s.hasRoom() {
-				return
-			}
-			st.caughtUp = false
-			s.report(signals.SessionEvent{Kind: signals.SessionCaughtUp, SourceID: st.src.ID})
 		}
 		delete(s.deferred, ref)
 	}
+}
+
+// flushCaughtUp reports that a source caught up, if it is held back, and says whether it has been. The report seals
+// the batch, so that it comes after the lines that were put in it, and the lines that are put in after it come after
+// it. When the output has no room it stays held back, and the lines that come after it wait with it.
+func (s *Scheduler) flushCaughtUp(st *sourceState) bool {
+	if !st.caughtUp {
+		return true
+	}
+	if !s.hasRoom() {
+		s.deferred[st.src.Ref] = struct{}{}
+		return false
+	}
+	st.caughtUp = false
+	s.report(signals.SessionEvent{Kind: signals.SessionCaughtUp, SourceID: st.src.ID})
+	return true
+}
+
+// drainParked puts in the batch the lines of a source that waited behind its report of having caught up, once the
+// report has gone, and says whether none is left waiting.
+func (s *Scheduler) drainParked(st *sourceState) bool {
+	if !s.flushCaughtUp(st) {
+		return false
+	}
+	for len(st.parked) > 0 {
+		p := st.parked[0]
+		if next := s.processChunk(p.m, p.from); next >= 0 {
+			st.parked[0].from = next
+			return false
+		}
+		st.parked[0] = parkedChunk{}
+		st.parked = st.parked[1:]
+		if !s.flushCaughtUp(st) {
+			return false
+		}
+	}
+	st.parked = nil
+	return true
 }
 
 // flushMarks writes the lifecycle lines of a source that wait, ahead of what is written after them, and says whether
@@ -809,24 +966,45 @@ func (s *Scheduler) handleIn(m any) {
 	}
 }
 
-// onChunk puts the lines that a reader read in the batch, and moves the source's resume point. The credit of a chunk
-// goes back when its lines have been sent, or at once when the chunk is of a reader that was stopped.
+// onChunk puts the lines that a reader read in the batch, and moves the source's resume point. A chunk of a source
+// that holds a report that must come before its lines waits behind it.
 func (s *Scheduler) onChunk(m msgChunk) {
-	c := m.chunk
-	if !s.eng.live(m.ref, m.gen) {
-		s.flow.release(m.ref, c.Credit())
+	if st := s.srcs[m.ref]; st != nil && (len(st.parked) > 0 || st.caughtUp) {
+		st.parked = append(st.parked, parkedChunk{m: m})
+		s.deferred[m.ref] = struct{}{}
 		return
 	}
-	var rows int64
-	for i := range c.Len() {
-		rows += LineCredit(c.Row(i).Len)
+	if next := s.processChunk(m, 0); next >= 0 {
+		st := s.srcs[m.ref]
+		st.parked = append(st.parked, parkedChunk{m: m, from: next})
+		s.deferred[m.ref] = struct{}{}
 	}
-	slack := c.Credit() - rows
+}
+
+// processChunk puts the rows of a chunk from row `from` in the batch, and moves the source's resume point. The credit
+// of a chunk goes back when its lines have been sent, or at once when the chunk is of a reader that was stopped. When
+// the last line of the replay has been put in and the report of having caught up cannot be sent, it returns the row
+// that comes after it, which must wait for the report: -1 is a chunk that is all done.
+func (s *Scheduler) processChunk(m msgChunk, from int) int {
+	c := m.chunk
+	if !s.eng.live(m.ref, m.gen) {
+		s.flow.release(m.ref, remainingCredit(c, from))
+		return -1
+	}
+	st := s.srcs[m.ref]
+	var slack int64
+	if from == 0 {
+		var rows int64
+		for i := range c.Len() {
+			rows += LineCredit(c.Row(i).Len)
+		}
+		slack = c.Credit() - rows
+	}
 	origin := signals.OriginCurrent
 	if s.cfg.Previous {
 		origin = signals.OriginPrevious
 	}
-	for i := range c.Len() {
+	for i := from; i < c.Len(); i++ {
 		row := c.Row(i)
 		s.writeOwed(m.ref, row.Time, true)
 		if row.Gap {
@@ -836,15 +1014,20 @@ func (s *Scheduler) onChunk(m msgChunk) {
 		if i == 0 {
 			credit += slack
 		}
-		if st := s.srcs[m.ref]; st != nil {
-			s.flushMarks(m.ref, st, true)
-		}
+		s.flushMarks(m.ref, st, true)
 		s.addLine(c.Line(i, m.ref, origin), credit)
 		if row.Last {
 			s.apply([]action{{kind: actCaughtUp, ref: m.ref}})
 		}
 		s.eng.delivered(m.ref, m.gen, row.Time)
+		if row.Last && !s.flushCaughtUp(st) {
+			if i+1 < c.Len() {
+				return i + 1
+			}
+			return -1
+		}
 	}
+	return -1
 }
 
 // onDone handles a reader that has returned.
@@ -977,6 +1160,7 @@ func (s *Scheduler) nextOut() (outItem, bool) {
 // that the session gave them, and frees them in the numbering. A source that no frame numbered has nothing to retire.
 func (s *Scheduler) sendRetire(r *retireItem) error {
 	defer s.retiring.Add(-1)
+	defer s.reserved.Add(-(r.srcBytes + r.subjectBytes))
 	n, ok := s.num.sources[r.source]
 	if !ok {
 		return nil

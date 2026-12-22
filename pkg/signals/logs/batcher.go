@@ -26,6 +26,9 @@ type Batcher struct {
 	bytes   int
 	tables  int
 	firstAt time.Time
+	// rows is how many lines the last batch had, which is what the next reserves room for: a batch of one line does
+	// not hold the room of a hundred while it waits in the output. The first batch reserves a full one.
+	rows int
 }
 
 // Add appends a line, with the flow credit that its reader acquired for it (zero for a line that the SDK wrote itself),
@@ -44,7 +47,7 @@ func (b *Batcher) Add(line Line, credit int64, in *Introduction, now time.Time) 
 	if len(b.cur.Lines) == 0 {
 		b.firstAt = now
 		b.cur.Source = b.Source
-		b.cur.Lines = make([]Line, 0, signals.MaxBatchRows)
+		b.cur.Lines = make([]Line, 0, b.reserve())
 	}
 	if in != nil {
 		b.cur.Introductions = append(b.cur.Introductions, *in)
@@ -94,8 +97,17 @@ func (b *Batcher) Take() (Batch, bool) {
 	return b.seal(), true
 }
 
+// reserve is how many lines a new batch reserves room for.
+func (b *Batcher) reserve() int {
+	if b.rows == 0 {
+		return signals.MaxBatchRows
+	}
+	return b.rows
+}
+
 func (b *Batcher) seal() Batch {
 	sealed := b.cur
+	b.rows = len(sealed.Lines)
 	b.cur, b.bytes, b.tables = Batch{}, 0, 0
 	return sealed
 }
