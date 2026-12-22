@@ -93,6 +93,13 @@ func TestAFrameWhoseLogBodiesKeepTheRuleIsAdmitted(t *testing.T) {
 	}
 }
 
+// The client of a provider checks a response with Validate, so a log body that breaks the rule is refused there.
+func TestAResponseWhoseLogBodyBreaksTheRuleIsRefusedWhereTheClientChecksIt(t *testing.T) {
+	response := signals.QueryResponse{Frames: []signals.Frame{logWithBody("x\x1b]52;c;aGk=\x07")(t)}}
+	refusal := requireRefusal(t, response.Validate(), signals.RuleLogBody)
+	require.Equal(t, "body", refusal.Field)
+}
+
 // Only the body column of a logs frame is held to the rule: the other texts of a frame have their own rules, and the
 // reason of an event, which is not a log body, is checked for its length.
 func TestOnlyTheBodyOfALogsFrameIsHeldToTheBodyRule(t *testing.T) {

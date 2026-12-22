@@ -270,9 +270,10 @@ func TestEveryKindOfProviderTextAcceptsPlainText(t *testing.T) {
 	}
 }
 
-// What a provider returns that a person does not read as a sentence, or that is data and not a label, keeps its bytes.
-// A log line is as the source wrote it, a recipe is the evaluator's own language and the host never reads it, and the
-// values of a string column are rows.
+// What a provider returns that a person does not read as a sentence, or that is data and not a label, is not held to
+// this rule. A log line is held to its own rule (logbody.go: it keeps a tab and a colour and refuses an escape or a
+// format character), a recipe is the evaluator's own language and the host never reads it, and the values of a string
+// column are rows.
 func TestTextThatIsDataIsNotHeldToTheRule(t *testing.T) {
 	r := validRecipe()
 	r.Expression = "sum(rate(x[5m]))\n  / on() group_left\n\tcount(y)"
@@ -281,8 +282,10 @@ func TestTextThatIsDataIsNotHeldToTheRule(t *testing.T) {
 	require.NoError(t, descriptorWith(func(d *signals.Descriptor) { d.Recipe = &r }).Validate())
 
 	logs := logsFrame(t, 2)
-	setStrings(&logs.Fields[logsBody], "a\tb\x1b[0m\n", "\u202e")
+	setStrings(&logs.Fields[logsBody], "a\tb\x1b[0m", "tab\there")
 	require.NoError(t, logs.Validate(nil))
+	setStrings(&logs.Fields[logsBody], "a\tb\x1b[0m", "\u202e")
+	_ = requireRefusal(t, logs.Validate(nil), signals.RuleLogBody)
 
 	events := with(func(t testing.TB) signals.Frame { return eventsFrame(t, 3) }, func(f *signals.Frame) {
 		setStrings(&f.Fields[eventsMessage], "two\nlines", "tab\there", "plain")
