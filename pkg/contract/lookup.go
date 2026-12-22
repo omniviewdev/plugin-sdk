@@ -52,16 +52,21 @@ func ReadSnapshot(folder fs.FS, id string) (Snapshot, error) {
 	return snapshot, nil
 }
 
+// EmbeddedSnapshots is the folder of the snapshot files of this build, as ReadSnapshot and CompareFolders read one.
+func EmbeddedSnapshots() fs.FS {
+	folder, err := fs.Sub(snapshotFiles, "snapshots")
+	if err != nil { // The folder is embedded, so its name is valid.
+		panic("contract: the embedded snapshots folder is missing")
+	}
+	return folder
+}
+
 // EmbeddedSnapshot reads the snapshot of a surface of this build, which is the committed file.
 func EmbeddedSnapshot(id string) (Snapshot, error) {
 	if !slices.ContainsFunc(Surfaces(), func(surface Surface) bool { return surface.ID == id }) {
 		return Snapshot{}, ErrNoSnapshot
 	}
-	folder, err := fs.Sub(snapshotFiles, "snapshots")
-	if err != nil {
-		return Snapshot{}, err
-	}
-	return ReadSnapshot(folder, id)
+	return ReadSnapshot(EmbeddedSnapshots(), id)
 }
 
 // Lookup answers whether a surface of this build provides an item, from the embedded snapshot of that surface, and

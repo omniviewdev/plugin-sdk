@@ -1,0 +1,3 @@
+{
+  "ResourceWire": ["prop:fixture.T.limit:int", "prop:fixture.T.name:string"]
+}

@@ -164,7 +164,7 @@ func decodeStrict(data []byte, into any) error {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(into); err != nil {
-		return fmt.Errorf("contract: decode: %w", err)
+		return ErrUnreadable // The decoder's message can quote a byte of the input.
 	}
 	return nil
 }
@@ -182,7 +182,7 @@ func walkExact(decoder *json.Decoder, t reflect.Type, depth int) error {
 	}
 	token, err := decoder.Token()
 	if err != nil {
-		return fmt.Errorf("contract: decode: %w", err)
+		return ErrUnreadable
 	}
 	delim, isDelim := token.(json.Delim)
 	if !isDelim {
@@ -202,7 +202,7 @@ func walkExact(decoder *json.Decoder, t reflect.Type, depth int) error {
 			}
 		}
 	default:
-		return errors.New("contract: decode: unexpected closing bracket")
+		return ErrUnreadable
 	}
 	_, err = decoder.Token()
 	return err
@@ -222,7 +222,7 @@ func walkObject(decoder *json.Decoder, t reflect.Type, depth int) error {
 	for decoder.More() {
 		token, err := decoder.Token()
 		if err != nil {
-			return fmt.Errorf("contract: decode: %w", err)
+			return ErrUnreadable
 		}
 		name, _ := token.(string)
 		field, known := fields[name]

@@ -1,0 +1,6 @@
+{
+  "findings": [
+    {"rule": "shim-name", "surface": "sdk/exec-session@1"},
+    {"rule": "shim-name", "surface": "sdk/exec-session@1"}
+  ]
+}

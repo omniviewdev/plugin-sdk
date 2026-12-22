@@ -1,0 +1,5 @@
+{
+  "findings": [
+    {"rule": "optional-made-required", "surface": "sdk/resource@5", "item": "prop:fixture.T.limit:int:optional"}
+  ]
+}

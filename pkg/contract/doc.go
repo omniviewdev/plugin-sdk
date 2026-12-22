@@ -18,6 +18,13 @@
 // the ref holds. When two parallel additions have merged at one revision, that check names the surface on the next
 // change, or on the base with `-against HEAD^`; the fix is to rebase and run -update, which moves the surface on.
 //
+// Compare answers whether this build is compatible with that one, from two indexes, two index documents or two folders
+// of snapshots: per surface compatible, newer, older, incompatible with the item named, or unreadable, and for the two
+// builds one verdict. What it reads is untrusted, so it is read through the strict reader and the size cap, checked
+// before it is compared, and never echoed. The build version in an index is not compared. Change control, which
+// compares this tree with its last release, is TestContractChanges in internal/contractgen: no item leaves a major, and
+// a major that ends needs a heading in docs/plugins/MIGRATING.md and no shim in the code.
+//
 // The package imports only the standard library, so every package of the SDK can import it, and a tool that checks a
 // plugin against a host can import it without carrying gRPC. What reads the code and the table together, to say that
 // they agree, is in the tests of this package.

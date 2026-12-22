@@ -1,0 +1,11 @@
+{
+  "id": "sdk/exec-session@2",
+  "native": "ExecSessionWire",
+  "revision": 1,
+  "kind": ["proto"],
+  "direction": "both",
+  "items": [
+    {"key": "rpc:fixture.v1.S.A:fixture.v1.In->fixture.v1.Out", "since": 0},
+    {"key": "rpc:fixture.v1.S.B:fixture.v1.In->fixture.v1.Out", "since": 1}
+  ]
+}

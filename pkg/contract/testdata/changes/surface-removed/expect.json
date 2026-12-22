@@ -1,0 +1,5 @@
+{
+  "findings": [
+    {"rule": "surface-removed", "surface": "sdk/gone@1"}
+  ]
+}
