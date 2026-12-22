@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -152,6 +154,17 @@ func TestADelegatedCatalogCarriesStatusConditionsOnlyToAConsumerThatAnnouncedThe
 		if len(block.GetStatusConditions()) != want || block.GetConditionsField() == nil {
 			t.Errorf("announcing %q: %v", announced, block)
 		}
+	}
+}
+
+// A plugin that declares status conditions and no conditions field is told so: its catalog is not served.
+func TestAPluginThatDeclaresStatusConditionsWithoutTheConditionsFieldIsRefused(t *testing.T) {
+	catalog := conditionedCatalog()
+	catalog.Types[0].Presentation.ConditionsField = nil
+	s := &server{impl: &mixedAuthorityProvider{catalog: catalog}}
+	_, err := s.Call(announcing(thisSDKAnnounces), environmentCatalogRequest())
+	if got := status.Code(err); got != codes.InvalidArgument {
+		t.Errorf("code %s (%v), want InvalidArgument", got, err)
 	}
 }
 

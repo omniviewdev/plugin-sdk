@@ -89,12 +89,154 @@ func TestStatusConditionsValidate(t *testing.T) {
 }
 
 // The words are read from conditions, so a declaration that does not say where the conditions are is a mistake of its
-// author.
-func TestStatusConditionsNeedTheConditionsField(t *testing.T) {
+// author. It is inert when a block is encoded or read: a host that withholds ConditionsField and keeps the entries
+// still encodes its catalog.
+func TestStatusConditionsWithoutTheConditionsFieldAreRefusedOnlyForAnAuthor(t *testing.T) {
 	p := conditionedPresentation()
 	p.ConditionsField = nil
-	if got := ErrorCode(p.Validate()); got != "INVALID_REQUEST" {
-		t.Errorf("status conditions with no conditions field: code %q, want INVALID_REQUEST", got)
+	catalog := presentationCatalog(p)
+
+	for name, err := range map[string]error{
+		"ValidateAuthoredCatalog":         ValidateAuthoredCatalog(catalog),
+		"ValidateAuthoredCatalogFeatures": ValidateAuthoredCatalogFeatures(catalog, FeatureSet{}),
+	} {
+		if got := ErrorCode(err); got != "INVALID_REQUEST" {
+			t.Errorf("%s: code %q (%v), want INVALID_REQUEST", name, got, err)
+		}
+	}
+
+	if err := p.Validate(); err != nil {
+		t.Errorf("Validate: %v", err)
+	}
+	document, err := json.Marshal(catalog)
+	if err != nil {
+		t.Fatalf("the catalog was not encoded as JSON: %v", err)
+	}
+	var read Catalog
+	if err = json.Unmarshal(document, &read); err != nil {
+		t.Fatalf("the JSON was not read: %v", err)
+	}
+	if !reflect.DeepEqual(read.Types[0].Presentation, p) {
+		t.Errorf("through JSON: %#v", read.Types[0].Presentation)
+	}
+	wire, err := ToProtoCatalog(catalog)
+	if err != nil {
+		t.Fatalf("the catalog was not encoded for the wire: %v", err)
+	}
+	got, err := FromProtoCatalog(wire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Dropped.Presentation != 0 || !reflect.DeepEqual(got.Types[0].Presentation, p) {
+		t.Errorf("over the wire: dropped %d, %#v", got.Dropped.Presentation, got.Types[0].Presentation)
+	}
+}
+
+// The adapter refuses a count over its bound before it builds the list: Validate would refuse the block too, after
+// every entry had been built.
+func TestTheAdapterBoundsStatusConditionsBeforeBuildingThem(t *testing.T) {
+	entries := make([]*resourcepb.StatusCondition, MaxPresentationStatusConditions+1)
+	for i := range entries {
+		entries[i] = &resourcepb.StatusCondition{Type: "a", TrueWord: "b"}
+	}
+	decoder := adapterDecoder{}
+	got := decoder.presentation(&resourcepb.TypePresentation{StatusConditions: entries})
+	if got != nil || ErrorCode(decoder.err) != "RESOURCE_LIMIT" {
+		t.Errorf("five entries: built %#v, error %v", got, decoder.err)
+	}
+}
+
+// A presentation or one of its parts read on its own passes the raw admission before the typed decode, so a list over
+// its bound is refused as a count and not after its elements were decoded. An element of these lists is not valid on
+// its own, which the typed decode would answer first.
+func TestAPresentationReadAloneIsAdmittedBeforeItIsDecoded(t *testing.T) {
+	for name, document := range map[string]string{
+		"status conditions": `{"statusConditions":` + repeatJSON(`{}`, MaxPresentationStatusConditions+1) + `}`,
+		"columns":           `{"columns":` + repeatJSON(`{}`, MaxPresentationColumns+1) + `}`,
+	} {
+		var out TypePresentation
+		err := json.Unmarshal([]byte(document), &out)
+		if got := ErrorCode(err); got != "RESOURCE_LIMIT" {
+			t.Errorf("%s: code %q (%v), want RESOURCE_LIMIT", name, got, err)
+		}
+	}
+}
+
+// A string is bounded on its raw token, before the decoder reads it into a string. A token that never ends shows the
+// order: the decoder would answer that the document is not JSON.
+func TestPresentationStringsAreBoundedOnTheRawToken(t *testing.T) {
+	endless := strings.Repeat("w", 6*MaxFieldPathSegmentBytes+1)
+	alone := map[string]json.Unmarshaler{
+		`{"type":"`: &StatusCondition{}, `{"type":"a","true":"`: &StatusCondition{},
+		`{"type":"a","false":"`: &StatusCondition{}, `{"group":"`: &TypePresentation{},
+		`{"statusRoles":{"`: &TypePresentation{}, `{"statusConditions":[{"type":"`: &TypePresentation{},
+		`{"id":"c","title":"`: &ColumnHint{}, `{"path":["a"],"type":"`: &ConditionsHint{},
+	}
+	for opening, out := range alone {
+		err := out.UnmarshalJSON([]byte(opening + endless))
+		if got := ErrorCode(err); got != "RESOURCE_LIMIT" {
+			t.Errorf("%T after %s: code %q (%v), want RESOURCE_LIMIT", out, opening, got, err)
+		}
+	}
+	nested := `{"type":"t","presentation":{"group":"` + endless
+	_, err := readJSON([]byte(nested), MaxMessageBytes, jsonReadDomain)
+	if got := ErrorCode(err); got != "RESOURCE_LIMIT" {
+		t.Errorf("in a type: code %q (%v), want RESOURCE_LIMIT", got, err)
+	}
+	// A string where a list or an object is expected is not read either.
+	for _, opening := range []string{`{"columns":"`, `{"conditionsField":"`, `{"statusConditions":["`} {
+		var block TypePresentation
+		err = block.UnmarshalJSON([]byte(opening + endless))
+		if ErrorCode(err) != "INVALID_REQUEST" || !strings.Contains(err.Error(), "must be") {
+			t.Errorf("an endless string after %s: %v", opening, err)
+		}
+	}
+	var condition StatusCondition
+	err = condition.UnmarshalJSON([]byte(`{"` + endless))
+	if ErrorCode(err) != "INVALID_REQUEST" || !strings.Contains(err.Error(), "unknown presentation member") {
+		t.Errorf("an endless member name: %v", err)
+	}
+}
+
+// The raw bound leaves room for the longest escape of every byte.
+func TestPresentationStringsAtTheirCapMayBeEscaped(t *testing.T) {
+	word := strings.Repeat(`\u0077`, MaxStatusWordBytes)
+	document := `{"type":"` + word + `","true":"` + word + `","false":"` + word + `"}`
+	var condition StatusCondition
+	if err := json.Unmarshal([]byte(document), &condition); err != nil {
+		t.Fatalf("strings at the cap, escaped: %v", err)
+	}
+	if want := strings.Repeat("w", MaxStatusWordBytes); condition.Type != want || condition.True != want {
+		t.Errorf("read %#v", condition)
+	}
+	block := `{"conditionsField":{"path":["c"],"type":"t","status":"s"},"statusConditions":[` + document +
+		`],"statusRoles":{"` + word + `":"info"}}`
+	var out TypePresentation
+	if err := json.Unmarshal([]byte(block), &out); err != nil {
+		t.Errorf("in a block: %v", err)
+	}
+}
+
+// A member name is the plugin's own text, escaped characters included: an error names none of it.
+func TestPresentationErrorsHoldNoMemberName(t *testing.T) {
+	const member = `"zzmarker\u202e":1`
+	for document, out := range map[string]json.Unmarshaler{
+		`{` + member + `}`:                                   &StatusCondition{},
+		`{"type":"a",` + member + `}`:                        &ConditionsHint{},
+		`{"id":"a",` + member + `}`:                          &ColumnHint{},
+		`{"group":"a",` + member + `}`:                       &TypePresentation{},
+		`{"columns":[{` + member + `}]}`:                     &TypePresentation{},
+		`{"conditionsField":{` + member + `}}`:               &TypePresentation{},
+		`{"statusConditions":[{"type":"a",` + member + `}]}`: &TypePresentation{},
+	} {
+		err := json.Unmarshal([]byte(document), out)
+		if ErrorCode(err) != "INVALID_REQUEST" {
+			t.Errorf("%T %s: %v", out, document, err)
+			continue
+		}
+		if strings.Contains(err.Error(), "zzmarker") || strings.ContainsRune(err.Error(), '\u202e') {
+			t.Errorf("%T: the error holds the member name: %q", out, err.Error())
+		}
 	}
 }
 
@@ -153,7 +295,6 @@ func TestAHostDropsAPresentationWithBadStatusConditions(t *testing.T) {
 		"a long word": func(p *resourcepb.TypePresentation) {
 			p.StatusConditions[0].FalseWord = strings.Repeat("w", MaxStatusWordBytes+1)
 		},
-		"no conditions field": func(p *resourcepb.TypePresentation) { p.ConditionsField = nil },
 	} {
 		wire := mustProtoCatalog(t, presentationCatalog(conditionedPresentation()))
 		mutate(wire.GetTypes()[0].GetPresentation())

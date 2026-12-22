@@ -121,7 +121,7 @@ func readJSON(data []byte, byteLimit int, mode jsonReadMode) (any, error) {
 	}
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.UseNumber()
-	reader := jsonTreeReader{decoder: d, mode: mode}
+	reader := jsonTreeReader{decoder: d, data: data, mode: mode}
 	v, err := reader.read(0)
 	if err != nil {
 		return nil, err
@@ -134,7 +134,9 @@ func readJSON(data []byte, byteLimit int, mode jsonReadMode) (any, error) {
 
 type jsonTreeReader struct {
 	decoder *json.Decoder
-	mode    jsonReadMode
+	// data is the whole document, which the decoder reads from its start.
+	data []byte
+	mode jsonReadMode
 	// member is the name of the object member whose value is being read.
 	member            string
 	nodes, fields     int

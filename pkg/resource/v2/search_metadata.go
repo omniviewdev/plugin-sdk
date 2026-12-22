@@ -116,7 +116,8 @@ func copyStringList(s []string) []string {
 //
 // It holds each type's Presentation to every rule of [TypePresentation.Validate] too. A host that reads a block
 // that breaks one does not refuse the catalog: it drops that type's block and counts it (Catalog.Dropped), so the
-// rules are the author's to keep and the author is the one who sees the refusal.
+// rules are the author's to keep and the author is the one who sees the refusal. One rule is held here alone:
+// StatusConditions need ConditionsField. A block without it is encoded and read, and its entries do nothing.
 //
 // A plugin runs it where it declares its catalog (ValidateProviderCatalog does), so the author sees a breach at
 // build or test time. A host never does: the description is an existing member, so the catalog of a plugin built
@@ -142,7 +143,7 @@ func validateAuthoredDescriptions(c Catalog) error {
 		if err := sdkaction.ValidateDescription(c.Types[i].Description); err != nil {
 			return invalid(err.Error())
 		}
-		if err := c.Types[i].Presentation.Validate(); err != nil {
+		if err := c.Types[i].Presentation.validateAuthored(); err != nil {
 			return err
 		}
 	}
