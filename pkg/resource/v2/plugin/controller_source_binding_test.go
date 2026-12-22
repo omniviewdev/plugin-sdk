@@ -2,8 +2,10 @@ package plugin
 
 import (
 	"context"
+	"slices"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -151,4 +153,121 @@ func TestControllerSourceEndWithTransientCatalogErrorResets(t *testing.T) {
 	if err != nil || frame.Reset == nil || frame.Reset.Reason != resourcev2.SourceResetSourceInvalidated {
 		t.Fatalf("reset frame = %+v, err = %v", frame, err)
 	}
+}
+
+// watchedCatalog serves the transport fixture's catalog: it counts the reads and
+// can withdraw every capability of its type.
+type watchedCatalog struct {
+	transportSourceProvider
+	reads     atomic.Int32
+	withdrawn atomic.Bool
+}
+
+func (c *watchedCatalog) Catalog(
+	ctx context.Context, request resourcev2.CatalogRequest,
+) (resourcev2.Catalog, error) {
+	c.reads.Add(1)
+	catalog, err := c.transportSourceProvider.Catalog(ctx, request)
+	if err == nil && c.withdrawn.Load() {
+		catalog.Types = slices.Clone(catalog.Types)
+		catalog.Types[0].Capabilities = nil
+	}
+	return catalog, err
+}
+
+// changeOnSignal is a source that ends an empty snapshot and then emits change
+// each time it is asked for the next.
+func changeOnSignal(
+	next <-chan struct{}, change resourcev2.SourceChange,
+) func(context.Context, *string, resourcev2.SourceRequest, resourcev2.SourceEmitter) error {
+	return func(ctx context.Context, _ *string, _ resourcev2.SourceRequest, emitter resourcev2.SourceEmitter) error {
+		coverage := resourcev2.SourceCoverage{
+			Enumeration: resourcev2.EnumerationExhausted, Consistency: resourcev2.ConsistencyBestEffort,
+		}
+		err := emitter.EndSnapshot(ctx, coverage, resourcev2.ContinuityBestEffort)
+		for err == nil {
+			select {
+			case <-next:
+				err = emitter.Changes(ctx, []resourcev2.SourceChange{change}, nil)
+			case <-ctx.Done():
+				err = ctx.Err()
+			}
+		}
+		return err
+	}
+}
+
+func receiveFrame(t *testing.T, stream resourcev2.SourceStream) resourcev2.SourceFrame {
+	t.Helper()
+	frame, err := stream.Recv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return frame
+}
+
+// The catalog is read when a source opens and when its controller was told that
+// it changed, however long the source runs and whichever side of the transport
+// asks.
+func TestControllerSourceReadsCatalogOnlyWhenToldItChanged(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		record, err := (&qualifiedProvider{}).Get(t.Context(), testGet())
+		if err != nil {
+			t.Fatal(err)
+		}
+		catalog, next := &watchedCatalog{}, make(chan struct{})
+		controller, err := resourcev2.NewController(resourcev2.Config[string]{
+			Catalog: catalog.Catalog,
+			Registrations: []resourcev2.Registration[string]{{
+				Type: "opaque/type", Enumerate: emptyBindingEnumeration,
+				Source: changeOnSignal(next, resourcev2.SourceChange{
+					Kind:        resourcev2.SourceChangeUpsert,
+					Observation: &resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(record)},
+				}),
+			}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		server := grpc.NewServer()
+		RegisterServer(server, controller)
+		client := NewClient(pipe(t, server))
+		request := transportSourceRequest()
+		request.Mode = resourcev2.SourceModeSnapshotAndUpdates
+		stream, err := client.OpenSourceStream(
+			acceptedCatalogContext(t.Context(), t, client, request.Target.Route), request,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer stream.Close()
+		receiveFrame(t, stream) // begin
+		receiveFrame(t, stream) // snapshot end
+		opened := catalog.reads.Load()
+		// Each change comes two seconds after the one before it.
+		wantChanges := func(count int, reads int32) {
+			t.Helper()
+			for range count {
+				time.Sleep(2 * time.Second)
+				next <- struct{}{}
+				if frame := receiveFrame(t, stream); frame.Changes == nil {
+					t.Fatalf("frame = %+v, want changes", frame)
+				}
+			}
+			if got := catalog.reads.Load() - opened; got != reads {
+				t.Fatalf("the catalog was read %d times since the open, want %d", got, reads)
+			}
+		}
+		wantChanges(3, 0)
+		controller.CatalogChanged()
+		wantChanges(2, 1)
+
+		catalog.withdrawn.Store(true)
+		controller.CatalogChanged()
+		next <- struct{}{}
+		frame := receiveFrame(t, stream)
+		if frame.Reset == nil || frame.Reset.Reason != resourcev2.SourceResetBindingChanged {
+			t.Fatalf("frame = %+v, want a reset before anything else is told", frame)
+		}
+	})
 }

@@ -153,6 +153,19 @@ catalog/descriptor observation is not replaced with a fresh one to make a stale
 request succeed. These fences are not rollback guarantees: a native side effect
 may have begun before cancellation or retirement is observed.
 
+An open source is checked against the catalog when it opens, and again only after
+the plugin calls `Controller.CatalogChanged`. **Call it each time `Config.Catalog`
+or `ResolveRegistration` starts to answer something else** (access was revoked, a
+type was installed or removed), once the new answer is served. The next thing an
+open source emits is then checked first: a source whose own contract is no longer
+offered ends with a `bindingChanged` reset, and any other goes on. No timer reads
+the catalog, and neither the transport nor the host checks a second time, so a
+plugin that does not call it keeps its open sources on the contract they opened
+with. A provider that is not a `Controller` ends its own sources.
+
+`SourceEmitter.Snapshot` and `Changes` take a batch of any length and send it in
+order, in as many frames as the session's limits need.
+
 ### Durable identity
 
 `Authority` is host-issued and connection-local. The host retires it when a connection stops, when its endpoint or credentials change, and on the first catalog observation after a restart, so it cannot name a resource across those events. Use it, and `ResourceAddress`, for authorization, consent, call binding and reference currency, exactly as before.

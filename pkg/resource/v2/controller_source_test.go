@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 type recordingSourceEmitter struct {
@@ -163,6 +165,69 @@ func TestControllerSourceDoesNotRebuildCatalogPerEmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// openWhileCatalogChanges opens a source whose catalog changes right after the
+// admission read it. Every later read is answered by reread. The source tries to
+// emit one record, which must never pass.
+func openWhileCatalogChanges(
+	t *testing.T, reread func(context.Context, Catalog) (Catalog, error),
+) (*recordingSourceEmitter, error) {
+	t.Helper()
+	cfg := controllerConfig()
+	catalog := cfg.Catalog
+	var c *Controller[string]
+	opening, admitted := false, false
+	cfg.Catalog = func(ctx context.Context, request CatalogRequest) (Catalog, error) {
+		result, err := catalog(ctx, request)
+		if err != nil || !opening {
+			return result, err
+		}
+		if !admitted {
+			admitted = true
+			c.CatalogChanged()
+			return result, nil
+		}
+		return reread(ctx, result)
+	}
+	cfg.Registrations = []Registration[string]{{
+		Type: "opaque/type",
+		Source: func(ctx context.Context, _ *string, _ SourceRequest, emitter SourceEmitter) error {
+			return emitter.Snapshot(ctx, []SourceObservation{{}})
+		},
+	}}
+	c = newTestController(t, cfg)
+	ctx := acceptedControllerContext(t.Context(), t, c)
+	opening = true
+	emitter := &recordingSourceEmitter{}
+	err := c.OpenSource(ctx, controllerSourceOpen(SourceModeSnapshotAndUpdates), emitter)
+	if len(emitter.observations) != 0 {
+		t.Fatal("a source emitted under a catalog it was not checked against")
+	}
+	return emitter, err
+}
+
+func TestControllerSourceKeepsACatalogChangeToldWhileItOpens(t *testing.T) {
+	emitter, err := openWhileCatalogChanges(t, func(_ context.Context, catalog Catalog) (Catalog, error) {
+		catalog.Types[0].Representations[0].Revision = "changed"
+		return catalog, nil
+	})
+	if err != nil || emitter.reset != SourceResetBindingChanged {
+		t.Fatalf("reset = %q, err = %v", emitter.reset, err)
+	}
+}
+
+func TestControllerSourceBoundsACatalogThatDoesNotAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		started := time.Now()
+		_, err := openWhileCatalogChanges(t, func(ctx context.Context, _ Catalog) (Catalog, error) {
+			<-ctx.Done()
+			return Catalog{}, ctx.Err()
+		})
+		if ErrorCode(err) != "TIMEOUT" || time.Since(started) != sourceCatalogCheckTimeout {
+			t.Fatalf("stalled catalog: %v after %s", err, time.Since(started))
+		}
+	})
 }
 
 func TestControllerSourceCatalogFailureIsNotBindingReset(t *testing.T) {

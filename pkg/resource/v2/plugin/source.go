@@ -22,7 +22,8 @@ import (
 
 var sourceSendStallTimeout = 5 * time.Second
 
-const sourceCatalogCheckTimeout = 5 * time.Second
+// errSourceChangesFrame says that changes do not fit in one frame. Nothing of them was sent.
+var errSourceChangesFrame = limited("source changes exceed frame limit")
 
 type sourceServer struct {
 	resourcepb.UnimplementedResourceSourcesServer
@@ -36,18 +37,16 @@ type sourceDelivery struct {
 }
 
 type sourceEmitter struct {
-	mu               sync.Mutex
-	ctx              context.Context
-	request          resourcev2.SourceOpenRequest
-	owner            *server
-	descriptor       resourcev2.ResourceType
-	nextCatalogCheck time.Time
-	tracker          *resourcev2.SourcePhaseTracker
-	queue            chan sourceDelivery
-	stalled          chan struct{}
-	sequence         uint64
-	ended, terminal  bool
-	derivedDropped   bool
+	mu              sync.Mutex
+	ctx             context.Context
+	request         resourcev2.SourceOpenRequest
+	descriptor      resourcev2.ResourceType
+	tracker         *resourcev2.SourcePhaseTracker
+	queue           chan sourceDelivery
+	stalled         chan struct{}
+	sequence        uint64
+	ended, terminal bool
+	derivedDropped  bool
 }
 
 func sourceCatalog(
@@ -151,28 +150,6 @@ func sourceBinding(
 	return resourcev2.ResourceType{}, resourcev2.NewError("RESET_REQUIRED", "source binding changed")
 }
 
-// sourceCatalogCheck bounds one periodic fence without cancelling the source.
-// Providers must honor cancellation; the deadline does not preempt in-process code.
-func sourceCatalogCheck(ctx context.Context, provider resourcev2.Provider, request resourcev2.SourceOpenRequest, descriptor resourcev2.ResourceType) error {
-	ctx, cancel := context.WithTimeout(ctx, sourceCatalogCheckTimeout)
-	defer cancel()
-	catalog, err := sourceCatalog(ctx, provider, request.Target)
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	if err != nil {
-		// A peer can report its own deadline before this context's timer has set
-		// ctx.Err(). The caller's cancellation was checked above and still wins; a
-		// provider classification is never reclassified.
-		var typed *resourcev2.ResourceOperationError
-		if !errors.As(err, &typed) && status.Code(err) == codes.DeadlineExceeded {
-			return context.DeadlineExceeded
-		}
-		return err
-	}
-	return resourcev2.CheckSourceCatalog(ctx, catalog, request, descriptor)
-}
-
 func registerSources(s *grpc.Server, owner *server) {
 	desc := resourcepb.ResourceSources_ServiceDesc
 	desc.Streams = append([]grpc.StreamDesc(nil), desc.Streams...)
@@ -214,7 +191,7 @@ func sourceOpenHandler(srv any, stream grpc.ServerStream) (handlerErr error) {
 	}()
 	queue := make(chan sourceDelivery, 1)
 	stalled := make(chan struct{})
-	e := &sourceEmitter{ctx: ctx, request: r, owner: s.owner, queue: queue, stalled: stalled, nextCatalogCheck: time.Now().Add(time.Second)}
+	e := &sourceEmitter{ctx: ctx, request: r, queue: queue, stalled: stalled}
 	done := make(chan error, 1)
 	go func() {
 		defer close(done)
@@ -346,7 +323,7 @@ func (e *sourceEmitter) send(ctx context.Context, f resourcev2.SourceFrame) erro
 		}
 	}
 	p, err := e.encodeFrame(f)
-	if err != nil && f.Changes != nil && changesCarryDerived(f.Changes.Changes) {
+	if err != nil && f.Changes != nil && len(f.Changes.Changes) == 1 && changesCarryDerived(f.Changes.Changes) {
 		changes := *f.Changes
 		changes.Changes = changesWithoutDerived(changes.Changes)
 		base := f
@@ -370,7 +347,7 @@ func (e *sourceEmitter) encodeFrame(f resourcev2.SourceFrame) (*resourcepb.Sourc
 		size, err := resourcev2.SourceChangesWireSize(*f.Changes)
 		if err != nil {
 			if resourcev2.ErrorCode(err) == "RESOURCE_LIMIT" {
-				return nil, limited("source changes exceed frame limit")
+				return nil, errSourceChangesFrame
 			}
 			return nil, resourcev2.NewError("PROVIDER_ERROR", "invalid source frame")
 		}
@@ -378,20 +355,20 @@ func (e *sourceEmitter) encodeFrame(f resourcev2.SourceFrame) (*resourcepb.Sourc
 			Version: contract.ResourceWire, SessionId: f.SessionID, Generation: f.Generation, Sequence: f.Sequence,
 		}
 		if proto.Size(header)+protowire.SizeTag(8)+protowire.SizeBytes(size) > int(e.request.Limits.MaxFrameBytes) {
-			return nil, limited("source changes exceed frame limit")
+			return nil, errSourceChangesFrame
 		}
 	}
 	p, err := resourcev2.ToProtoSourceFrame(f)
 	if err != nil {
 		if f.Changes != nil && resourcev2.ErrorCode(err) == "RESOURCE_LIMIT" {
-			return nil, limited("source changes exceed frame limit")
+			return nil, errSourceChangesFrame
 		}
 		return nil, resourcev2.NewError("PROVIDER_ERROR", "invalid source frame")
 	}
 	if f.Changes != nil {
 		nodes, fields := protoWireCost(p.ProtoReflect())
 		if nodes > MaxNodes || fields > MaxFields {
-			return nil, limited("source changes exceed frame limit")
+			return nil, errSourceChangesFrame
 		}
 	}
 	return p, nil
@@ -410,12 +387,6 @@ func (e *sourceEmitter) logDerivedDrop(ctx context.Context, err error) {
 }
 
 func (e *sourceEmitter) sendEncoded(f resourcev2.SourceFrame, p *resourcepb.SourceFrame) error {
-	if e.owner != nil && (f.Snapshot != nil || f.SnapshotEnd != nil || f.Changes != nil) && !time.Now().Before(e.nextCatalogCheck) {
-		e.nextCatalogCheck = time.Now().Add(time.Second)
-		if err := sourceCatalogCheck(e.ctx, e.owner.impl, e.request, e.descriptor); err != nil {
-			return err
-		}
-	}
 	if err := e.tracker.AdmitSized(f, proto.Size(p)); err != nil {
 		return err
 	}
@@ -457,14 +428,6 @@ func (e *sourceEmitter) begin(ctx context.Context) error {
 	return e.send(ctx, resourcev2.SourceFrame{Begin: begin})
 }
 
-func (e *sourceEmitter) emit(ctx context.Context, f resourcev2.SourceFrame) error {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if err := e.begin(ctx); err != nil {
-		return err
-	}
-	return e.send(ctx, f)
-}
 func (e *sourceEmitter) Snapshot(ctx context.Context, observations []resourcev2.SourceObservation) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -583,15 +546,15 @@ func (e *sourceEmitter) EndSnapshot(ctx context.Context, coverage resourcev2.Sou
 	}
 	return err
 }
+
+// Changes sends changes in order, in as many frames as the session's item and
+// byte limits need. Coverage goes with the last of them.
 func (e *sourceEmitter) Changes(ctx context.Context, changes []resourcev2.SourceChange, coverage *resourcev2.SourceCoverage) error {
 	if err := e.ctx.Err(); err != nil {
 		return e.contextError()
 	}
 	if err := ctx.Err(); err != nil {
 		return err
-	}
-	if len(changes) > int(e.request.Limits.MaxBatchItems) {
-		return limited("source changes exceed batch limit")
 	}
 	if e.request.Point != nil {
 		if changes = resourcev2.PointChanges(*e.request.Point, changes); len(changes) == 0 && coverage == nil {
@@ -602,7 +565,30 @@ func (e *sourceEmitter) Changes(ctx context.Context, changes []resourcev2.Source
 			coverage = &pointed
 		}
 	}
-	return e.emit(ctx, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: changes, Coverage: coverage}})
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := e.begin(ctx); err != nil {
+		return err
+	}
+	size := int(e.request.Limits.MaxBatchItems)
+	for {
+		n := min(size, len(changes))
+		frame := &resourcev2.SourceChanges{Changes: changes[:n]}
+		if n == len(changes) {
+			frame.Coverage = coverage
+		}
+		err := e.send(ctx, resourcev2.SourceFrame{Changes: frame})
+		if errors.Is(err, errSourceChangesFrame) && n > 1 {
+			size = n >> 1 // half as many may fit
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if changes = changes[n:]; len(changes) == 0 {
+			return nil
+		}
+	}
 }
 
 // pointCoverage keeps a point read's enumeration and consistency and replaces

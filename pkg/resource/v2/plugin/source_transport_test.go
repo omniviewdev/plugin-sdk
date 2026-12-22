@@ -739,6 +739,19 @@ func TestSourceEmitterLimitsAndPhases(t *testing.T) {
 	medium := record
 	medium.Body = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"payload": {Kind: "string", String: strings.Repeat("x", 40<<10)}}}
 	coverage := resourcev2.SourceCoverage{Enumeration: resourcev2.EnumerationExhausted, Consistency: resourcev2.ConsistencyBestEffort}
+	changesOf := func(records ...resourcev2.Record) func(context.Context, resourcev2.SourceEmitter) error {
+		return func(ctx context.Context, e resourcev2.SourceEmitter) error {
+			if endErr := e.EndSnapshot(ctx, coverage, resourcev2.ContinuityBestEffort); endErr != nil {
+				return endErr
+			}
+			changes := make([]resourcev2.SourceChange, len(records))
+			for i := range records {
+				observation := resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(records[i])}
+				changes[i] = resourcev2.SourceChange{Kind: resourcev2.SourceChangeUpsert, Observation: &observation}
+			}
+			return e.Changes(ctx, changes, &coverage)
+		}
+	}
 	for _, tc := range []struct {
 		name     string
 		mode     string
@@ -769,14 +782,11 @@ func TestSourceEmitterLimitsAndPhases(t *testing.T) {
 		{"changes before boundary", resourcev2.SourceModeSnapshotAndUpdates, func(ctx context.Context, e resourcev2.SourceEmitter) error {
 			return e.Changes(ctx, nil, nil)
 		}, nil, "PROVIDER_ERROR"},
-		{"changes exceed atomic limit", resourcev2.SourceModeSnapshotAndUpdates, func(ctx context.Context, e resourcev2.SourceEmitter) error {
-			if err := e.EndSnapshot(ctx, coverage, resourcev2.ContinuityBestEffort); err != nil {
-				return err
-			}
-			observation := resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(record)}
-			change := resourcev2.SourceChange{Kind: resourcev2.SourceChangeUpsert, Observation: &observation}
-			return e.Changes(ctx, []resourcev2.SourceChange{change, change, change}, nil)
-		}, nil, "RESOURCE_LIMIT"},
+		{"changes batch splitting", resourcev2.SourceModeSnapshotAndUpdates,
+			changesOf(record, record, record, record, record), []int{2, 2, 1}, ""},
+		{"changes byte splitting", resourcev2.SourceModeSnapshotAndUpdates,
+			changesOf(medium, medium, record), []int{1, 1, 1}, ""},
+		{"oversized change", resourcev2.SourceModeSnapshotAndUpdates, changesOf(large), nil, "RESOURCE_LIMIT"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := grpc.NewServer(ServerOptions()...)
@@ -804,7 +814,10 @@ func TestSourceEmitterLimitsAndPhases(t *testing.T) {
 					sizes = append(sizes, len(frame.Snapshot.Observations))
 				}
 				if frame.Changes != nil {
-					t.Fatal("unexpected partial changes frame")
+					sizes = append(sizes, len(frame.Changes.Changes))
+					if last := len(sizes) == len(tc.sizes); last != (frame.Changes.Coverage != nil) {
+						t.Fatalf("frame %d of %v: coverage = %v", len(sizes), tc.sizes, frame.Changes.Coverage)
+					}
 				}
 				if frame.Failed != nil {
 					failed = frame.Failed.Code
@@ -915,13 +928,12 @@ func TestSourceEmitterRejectsWireComplexityOversize(t *testing.T) {
 		return resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(item)}
 	}
 	for _, tc := range []struct {
-		name         string
-		observations int
-		values       int
+		name   string
+		change bool
+		values int
 	}{
-		{"single snapshot observation", 1, 132000},
-		{"atomic changes", 2, 70000},
-		{"aggregate value admission", 3, 90000},
+		{"snapshot observation", false, 132000},
+		{"change", true, 132000},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			observation := makeObservation(tc.values)
@@ -930,8 +942,8 @@ func TestSourceEmitterRejectsWireComplexityOversize(t *testing.T) {
 				t.Fatal(err)
 			}
 			nodes, _ := protoWireCost(encoded.ProtoReflect())
-			if nodes*tc.observations <= MaxNodes {
-				t.Fatalf("fixture has %d nodes, want over %d", nodes*tc.observations, MaxNodes)
+			if nodes <= MaxNodes {
+				t.Fatalf("fixture has %d nodes, want over %d", nodes, MaxNodes)
 			}
 			request := transportSourceRequest()
 			request.Limits.MaxBatchItems = 256
@@ -952,18 +964,15 @@ func TestSourceEmitterRejectsWireComplexityOversize(t *testing.T) {
 					}
 				}
 			}()
-			if tc.observations == 1 {
+			if !tc.change {
 				err = emitter.Snapshot(ctx, []resourcev2.SourceObservation{observation})
 			} else {
 				coverage := resourcev2.SourceCoverage{Enumeration: resourcev2.EnumerationExhausted, Consistency: resourcev2.ConsistencyBestEffort}
 				if err = emitter.EndSnapshot(ctx, coverage, resourcev2.ContinuityBestEffort); err != nil {
 					t.Fatal(err)
 				}
-				changes := make([]resourcev2.SourceChange, tc.observations)
-				for i := range changes {
-					changes[i] = resourcev2.SourceChange{Kind: resourcev2.SourceChangeUpsert, Observation: &observation}
-				}
-				err = emitter.Changes(ctx, changes, nil)
+				change := resourcev2.SourceChange{Kind: resourcev2.SourceChangeUpsert, Observation: &observation}
+				err = emitter.Changes(ctx, []resourcev2.SourceChange{change}, nil)
 			}
 			if resourcev2.ErrorCode(err) != "RESOURCE_LIMIT" {
 				t.Fatalf("got %v, want RESOURCE_LIMIT", err)
@@ -1473,75 +1482,5 @@ func TestSourceUpdatesDoNotRequireFiniteEnumeration(t *testing.T) {
 	}
 	if _, err := client.Enumerate(ctx, resourcev2.EnumerateRequest{Target: request.Target}); resourcev2.ErrorCode(err) != "UNSUPPORTED" {
 		t.Fatalf("source-only support granted finite enumeration: %v", err)
-	}
-}
-
-func TestSourceServerCatalogRecheckBound(t *testing.T) {
-	for _, stop := range []string{"timeout", "context"} {
-		t.Run(stop, func(t *testing.T) {
-			provider := &sourceRecheckProvider{stall: true, entered: make(chan context.Context, 1), exited: make(chan error, 1)}
-			request := transportSourceRequest()
-			request.Mode = resourcev2.SourceModeSnapshotAndUpdates
-			catalog, err := provider.Catalog(context.Background(), resourcev2.CatalogRequest{Route: request.Target.Route})
-			if err != nil {
-				t.Fatal(err)
-			}
-			ctx, cancel := context.WithCancel(resourcev2.WithCatalogRevision(context.Background(), catalog.Revision))
-			defer cancel()
-			tracker := resourcev2.NewCatalogBoundSourcePhaseTracker(request, catalog.Types[0])
-			if err := tracker.Admit(resourcev2.SourceFrame{SessionID: request.SessionID, Generation: request.Generation, Sequence: 1, Begin: &resourcev2.SourceBegin{Mode: request.Mode}}); err != nil {
-				t.Fatal(err)
-			}
-			emitter := &sourceEmitter{
-				ctx: ctx, request: request, owner: &server{impl: provider}, descriptor: catalog.Types[0],
-				tracker: tracker, queue: make(chan sourceDelivery, 1), stalled: make(chan struct{}), sequence: 1,
-			}
-			provider.checking.Store(true)
-			sent := make(chan error, 1)
-			started := time.Now()
-			go func() {
-				sent <- emitter.EndSnapshot(ctx, resourcev2.SourceCoverage{Enumeration: resourcev2.EnumerationExhausted, Consistency: resourcev2.ConsistencyBestEffort}, resourcev2.ContinuityBestEffort)
-			}()
-			var checkCtx context.Context
-			select {
-			case checkCtx = <-provider.entered:
-			case <-time.After(time.Second):
-				t.Fatal("server catalog recheck did not start")
-			}
-			deadline, bounded := checkCtx.Deadline()
-			if !bounded || time.Until(deadline) > 5*time.Second+100*time.Millisecond {
-				t.Error("server catalog recheck lacks a five-second bound")
-				cancel()
-			}
-			want := "TIMEOUT"
-			if stop == "context" {
-				want = "CANCELLED"
-				cancel()
-			}
-			select {
-			case err := <-sent:
-				if resourcev2.ErrorCode(err) != want {
-					t.Errorf("recheck %s: %v", stop, err)
-				}
-				t.Logf("server recheck %s returned after %s", stop, time.Since(started))
-			case <-time.After(6 * time.Second):
-				cancel()
-				t.Fatal("server catalog recheck did not unblock")
-			}
-			select {
-			case err := <-provider.exited:
-				if err == nil {
-					t.Fatal("stalled server catalog did not observe cancellation")
-				}
-			case <-time.After(time.Second):
-				t.Fatal("stalled server catalog callback did not exit")
-			}
-			if len(emitter.queue) != 0 || emitter.sequence != 1 {
-				t.Fatal("failed catalog recheck admitted or queued a source frame")
-			}
-			if bounded && stop == "timeout" && ctx.Err() != nil {
-				t.Fatal("catalog deadline cancelled source context before terminal error delivery")
-			}
-		})
 	}
 }
