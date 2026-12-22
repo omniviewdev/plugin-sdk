@@ -480,7 +480,10 @@ type Catalog struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
 	Descriptors []*SignalDescriptor    `protobuf:"bytes,1,rep,name=descriptors,proto3" json:"descriptors,omitempty"`
 	// Changes when the plugin's catalog changes.
-	Epoch         string `protobuf:"bytes,2,opt,name=epoch,proto3" json:"epoch,omitempty"`
+	Epoch string `protobuf:"bytes,2,opt,name=epoch,proto3" json:"epoch,omitempty"`
+	// True when the plugin serves Configure for its connections. The plugin's server sets it, and a host sends no
+	// Configure to a plugin that has not said it, which a plugin built before the call cannot.
+	Configure     bool `protobuf:"varint,3,opt,name=configure,proto3" json:"configure,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -527,6 +530,13 @@ func (x *Catalog) GetEpoch() string {
 		return x.Epoch
 	}
 	return ""
+}
+
+func (x *Catalog) GetConfigure() bool {
+	if x != nil {
+		return x.Configure
+	}
+	return false
 }
 
 type SignalDescriptor struct {
@@ -3386,12 +3396,15 @@ func (x *DeleteDatasource) GetId() string {
 
 // A datasource of a connection and the values of its settings, none of which is a secret.
 type Datasource struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	Values        []*SettingValue        `protobuf:"bytes,3,rep,name=values,proto3" json:"values,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The host makes it, so that a save that is sent again replaces and never adds.
+	Id     string          `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name   string          `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Values []*SettingValue `protobuf:"bytes,3,rep,name=values,proto3" json:"values,omitempty"`
+	// The credential slot of the form that the datasource uses, and empty when it needs no credential.
+	CredentialSlot string `protobuf:"bytes,4,opt,name=credential_slot,json=credentialSlot,proto3" json:"credential_slot,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Datasource) Reset() {
@@ -3443,6 +3456,13 @@ func (x *Datasource) GetValues() []*SettingValue {
 		return x.Values
 	}
 	return nil
+}
+
+func (x *Datasource) GetCredentialSlot() string {
+	if x != nil {
+		return x.CredentialSlot
+	}
+	return ""
 }
 
 type SettingValue struct {
@@ -3671,7 +3691,9 @@ type ConfigureResponse struct {
 	//	*ConfigureResponse_Test
 	//	*ConfigureResponse_Discover
 	//	*ConfigureResponse_Preview
-	Result        isConfigureResponse_Result `protobuf_oneof:"result"`
+	Result isConfigureResponse_Result `protobuf_oneof:"result"`
+	// The values of a saved or listed datasource that were dropped because the form no longer declares their names.
+	DroppedValues uint32 `protobuf:"varint,8,opt,name=dropped_values,json=droppedValues,proto3" json:"dropped_values,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3776,6 +3798,13 @@ func (x *ConfigureResponse) GetPreview() *QueryResponse {
 	return nil
 }
 
+func (x *ConfigureResponse) GetDroppedValues() uint32 {
+	if x != nil {
+		return x.DroppedValues
+	}
+	return 0
+}
+
 type isConfigureResponse_Result interface {
 	isConfigureResponse_Result()
 }
@@ -3826,9 +3855,9 @@ func (*ConfigureResponse_Preview) isConfigureResponse_Result() {}
 type SettingsForm struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Fields []*SettingField        `protobuf:"bytes,1,rep,name=fields,proto3" json:"fields,omitempty"`
-	// The names of the credential slots of the plugin that a datasource of the connection needs bound. The secret is in
-	// the host's credential store and never on this wire.
-	CredentialSlots []string `protobuf:"bytes,2,rep,name=credential_slots,json=credentialSlots,proto3" json:"credential_slots,omitempty"`
+	// The credential slots of the plugin that a datasource of the connection may use. The secret is in the host's
+	// credential store and never on this wire.
+	CredentialSlots []*CredentialSlot `protobuf:"bytes,2,rep,name=credential_slots,json=credentialSlots,proto3" json:"credential_slots,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -3870,9 +3899,63 @@ func (x *SettingsForm) GetFields() []*SettingField {
 	return nil
 }
 
-func (x *SettingsForm) GetCredentialSlots() []string {
+func (x *SettingsForm) GetCredentialSlots() []*CredentialSlot {
 	if x != nil {
 		return x.CredentialSlots
+	}
+	return nil
+}
+
+// A credential slot of the plugin, and the origins that the plugin pins it to.
+type CredentialSlot struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// Each is scheme://host[:port]. None says that the plugin pins the slot to none.
+	Origins       []string `protobuf:"bytes,2,rep,name=origins,proto3" json:"origins,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CredentialSlot) Reset() {
+	*x = CredentialSlot{}
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[47]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CredentialSlot) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CredentialSlot) ProtoMessage() {}
+
+func (x *CredentialSlot) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[47]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CredentialSlot.ProtoReflect.Descriptor instead.
+func (*CredentialSlot) Descriptor() ([]byte, []int) {
+	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{47}
+}
+
+func (x *CredentialSlot) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *CredentialSlot) GetOrigins() []string {
+	if x != nil {
+		return x.Origins
 	}
 	return nil
 }
@@ -3891,7 +3974,7 @@ type SettingField struct {
 
 func (x *SettingField) Reset() {
 	*x = SettingField{}
-	mi := &file_proto_v1_signals_signals_proto_msgTypes[47]
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3903,7 +3986,7 @@ func (x *SettingField) String() string {
 func (*SettingField) ProtoMessage() {}
 
 func (x *SettingField) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_signals_signals_proto_msgTypes[47]
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3916,7 +3999,7 @@ func (x *SettingField) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SettingField.ProtoReflect.Descriptor instead.
 func (*SettingField) Descriptor() ([]byte, []int) {
-	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{47}
+	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *SettingField) GetName() string {
@@ -3970,7 +4053,7 @@ type DatasourceList struct {
 
 func (x *DatasourceList) Reset() {
 	*x = DatasourceList{}
-	mi := &file_proto_v1_signals_signals_proto_msgTypes[48]
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3982,7 +4065,7 @@ func (x *DatasourceList) String() string {
 func (*DatasourceList) ProtoMessage() {}
 
 func (x *DatasourceList) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_signals_signals_proto_msgTypes[48]
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3995,7 +4078,7 @@ func (x *DatasourceList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DatasourceList.ProtoReflect.Descriptor instead.
 func (*DatasourceList) Descriptor() ([]byte, []int) {
-	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{48}
+	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *DatasourceList) GetDatasources() []*Datasource {
@@ -4013,7 +4096,7 @@ type Deleted struct {
 
 func (x *Deleted) Reset() {
 	*x = Deleted{}
-	mi := &file_proto_v1_signals_signals_proto_msgTypes[49]
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4025,7 +4108,7 @@ func (x *Deleted) String() string {
 func (*Deleted) ProtoMessage() {}
 
 func (x *Deleted) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_signals_signals_proto_msgTypes[49]
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4038,7 +4121,7 @@ func (x *Deleted) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Deleted.ProtoReflect.Descriptor instead.
 func (*Deleted) Descriptor() ([]byte, []int) {
-	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{49}
+	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{50}
 }
 
 type TestResult struct {
@@ -4051,7 +4134,7 @@ type TestResult struct {
 
 func (x *TestResult) Reset() {
 	*x = TestResult{}
-	mi := &file_proto_v1_signals_signals_proto_msgTypes[50]
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4063,7 +4146,7 @@ func (x *TestResult) String() string {
 func (*TestResult) ProtoMessage() {}
 
 func (x *TestResult) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_signals_signals_proto_msgTypes[50]
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4076,7 +4159,7 @@ func (x *TestResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestResult.ProtoReflect.Descriptor instead.
 func (*TestResult) Descriptor() ([]byte, []int) {
-	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{50}
+	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *TestResult) GetOk() bool {
@@ -4104,7 +4187,7 @@ type SettingIssue struct {
 
 func (x *SettingIssue) Reset() {
 	*x = SettingIssue{}
-	mi := &file_proto_v1_signals_signals_proto_msgTypes[51]
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4116,7 +4199,7 @@ func (x *SettingIssue) String() string {
 func (*SettingIssue) ProtoMessage() {}
 
 func (x *SettingIssue) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_signals_signals_proto_msgTypes[51]
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4129,7 +4212,7 @@ func (x *SettingIssue) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SettingIssue.ProtoReflect.Descriptor instead.
 func (*SettingIssue) Descriptor() ([]byte, []int) {
-	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{51}
+	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *SettingIssue) GetField() string {
@@ -4156,7 +4239,7 @@ type DiscoverResult struct {
 
 func (x *DiscoverResult) Reset() {
 	*x = DiscoverResult{}
-	mi := &file_proto_v1_signals_signals_proto_msgTypes[52]
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4168,7 +4251,7 @@ func (x *DiscoverResult) String() string {
 func (*DiscoverResult) ProtoMessage() {}
 
 func (x *DiscoverResult) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_signals_signals_proto_msgTypes[52]
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4181,7 +4264,7 @@ func (x *DiscoverResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscoverResult.ProtoReflect.Descriptor instead.
 func (*DiscoverResult) Descriptor() ([]byte, []int) {
-	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{52}
+	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *DiscoverResult) GetValues() []string {
@@ -4212,7 +4295,7 @@ type UpdateOutput struct {
 
 func (x *UpdateOutput) Reset() {
 	*x = UpdateOutput{}
-	mi := &file_proto_v1_signals_signals_proto_msgTypes[53]
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4224,7 +4307,7 @@ func (x *UpdateOutput) String() string {
 func (*UpdateOutput) ProtoMessage() {}
 
 func (x *UpdateOutput) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_signals_signals_proto_msgTypes[53]
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4237,7 +4320,7 @@ func (x *UpdateOutput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateOutput.ProtoReflect.Descriptor instead.
 func (*UpdateOutput) Descriptor() ([]byte, []int) {
-	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{53}
+	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *UpdateOutput) GetCall() uint64 {
@@ -4302,7 +4385,7 @@ type ListSourcesOutput struct {
 
 func (x *ListSourcesOutput) Reset() {
 	*x = ListSourcesOutput{}
-	mi := &file_proto_v1_signals_signals_proto_msgTypes[54]
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4314,7 +4397,7 @@ func (x *ListSourcesOutput) String() string {
 func (*ListSourcesOutput) ProtoMessage() {}
 
 func (x *ListSourcesOutput) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_signals_signals_proto_msgTypes[54]
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4327,7 +4410,7 @@ func (x *ListSourcesOutput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSourcesOutput.ProtoReflect.Descriptor instead.
 func (*ListSourcesOutput) Descriptor() ([]byte, []int) {
-	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{54}
+	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *ListSourcesOutput) GetCall() uint64 {
@@ -4392,7 +4475,7 @@ type ListFacetValuesOutput struct {
 
 func (x *ListFacetValuesOutput) Reset() {
 	*x = ListFacetValuesOutput{}
-	mi := &file_proto_v1_signals_signals_proto_msgTypes[55]
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4404,7 +4487,7 @@ func (x *ListFacetValuesOutput) String() string {
 func (*ListFacetValuesOutput) ProtoMessage() {}
 
 func (x *ListFacetValuesOutput) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_signals_signals_proto_msgTypes[55]
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4417,7 +4500,7 @@ func (x *ListFacetValuesOutput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFacetValuesOutput.ProtoReflect.Descriptor instead.
 func (*ListFacetValuesOutput) Descriptor() ([]byte, []int) {
-	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{55}
+	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *ListFacetValuesOutput) GetCall() uint64 {
@@ -4476,10 +4559,11 @@ const file_proto_v1_signals_signals_proto_rawDesc = "" +
 	"\x0fDescribeRequest\x12\x1e\n" +
 	"\n" +
 	"connection\x18\x01 \x01(\tR\n" +
-	"connection\"l\n" +
+	"connection\"\x8a\x01\n" +
 	"\aCatalog\x12K\n" +
 	"\vdescriptors\x18\x01 \x03(\v2).omniview.sdk.signals.v1.SignalDescriptorR\vdescriptors\x12\x14\n" +
-	"\x05epoch\x18\x02 \x01(\tR\x05epoch\"\xbc\x03\n" +
+	"\x05epoch\x18\x02 \x01(\tR\x05epoch\x12\x1c\n" +
+	"\tconfigure\x18\x03 \x01(\bR\tconfigure\"\xbc\x03\n" +
 	"\x10SignalDescriptor\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x121\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x1d.omniview.sdk.signals.v1.KindR\x04kind\x12\x12\n" +
@@ -4704,12 +4788,13 @@ const file_proto_v1_signals_signals_proto_rawDesc = "" +
 	"\fReadSettings\"\x11\n" +
 	"\x0fListDatasources\"\"\n" +
 	"\x10DeleteDatasource\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"o\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\x98\x01\n" +
 	"\n" +
 	"Datasource\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12=\n" +
-	"\x06values\x18\x03 \x03(\v2%.omniview.sdk.signals.v1.SettingValueR\x06values\"8\n" +
+	"\x06values\x18\x03 \x03(\v2%.omniview.sdk.signals.v1.SettingValueR\x06values\x12'\n" +
+	"\x0fcredential_slot\x18\x04 \x01(\tR\x0ecredentialSlot\"8\n" +
 	"\fSettingValue\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value\"\xd5\x01\n" +
@@ -4729,7 +4814,7 @@ const file_proto_v1_signals_signals_proto_rawDesc = "" +
 	"datasource\x127\n" +
 	"\x06recipe\x18\x02 \x01(\v2\x1f.omniview.sdk.signals.v1.RecipeR\x06recipe\x12?\n" +
 	"\asubject\x18\x03 \x01(\v2%.omniview.sdk.signals.v1.QuerySubjectR\asubject\x12;\n" +
-	"\x06window\x18\x04 \x01(\v2#.omniview.sdk.signals.v1.ReadWindowR\x06window\"\xe2\x03\n" +
+	"\x06window\x18\x04 \x01(\v2#.omniview.sdk.signals.v1.ReadWindowR\x06window\"\x89\x04\n" +
 	"\x11ConfigureResponse\x12C\n" +
 	"\bsettings\x18\x01 \x01(\v2%.omniview.sdk.signals.v1.SettingsFormH\x00R\bsettings\x12=\n" +
 	"\x04list\x18\x02 \x01(\v2'.omniview.sdk.signals.v1.DatasourceListH\x00R\x04list\x12;\n" +
@@ -4737,11 +4822,15 @@ const file_proto_v1_signals_signals_proto_rawDesc = "" +
 	"\adeleted\x18\x04 \x01(\v2 .omniview.sdk.signals.v1.DeletedH\x00R\adeleted\x129\n" +
 	"\x04test\x18\x05 \x01(\v2#.omniview.sdk.signals.v1.TestResultH\x00R\x04test\x12E\n" +
 	"\bdiscover\x18\x06 \x01(\v2'.omniview.sdk.signals.v1.DiscoverResultH\x00R\bdiscover\x12B\n" +
-	"\apreview\x18\a \x01(\v2&.omniview.sdk.signals.v1.QueryResponseH\x00R\apreviewB\b\n" +
-	"\x06result\"x\n" +
+	"\apreview\x18\a \x01(\v2&.omniview.sdk.signals.v1.QueryResponseH\x00R\apreview\x12%\n" +
+	"\x0edropped_values\x18\b \x01(\rR\rdroppedValuesB\b\n" +
+	"\x06result\"\xa1\x01\n" +
 	"\fSettingsForm\x12=\n" +
-	"\x06fields\x18\x01 \x03(\v2%.omniview.sdk.signals.v1.SettingFieldR\x06fields\x12)\n" +
-	"\x10credential_slots\x18\x02 \x03(\tR\x0fcredentialSlots\"\xc0\x01\n" +
+	"\x06fields\x18\x01 \x03(\v2%.omniview.sdk.signals.v1.SettingFieldR\x06fields\x12R\n" +
+	"\x10credential_slots\x18\x02 \x03(\v2'.omniview.sdk.signals.v1.CredentialSlotR\x0fcredentialSlots\">\n" +
+	"\x0eCredentialSlot\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
+	"\aorigins\x18\x02 \x03(\tR\aorigins\"\xc0\x01\n" +
 	"\fSettingField\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\adisplay\x18\x02 \x01(\tR\adisplay\x12\x12\n" +
@@ -4844,7 +4933,7 @@ func file_proto_v1_signals_signals_proto_rawDescGZIP() []byte {
 }
 
 var file_proto_v1_signals_signals_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
-var file_proto_v1_signals_signals_proto_msgTypes = make([]protoimpl.MessageInfo, 56)
+var file_proto_v1_signals_signals_proto_msgTypes = make([]protoimpl.MessageInfo, 57)
 var file_proto_v1_signals_signals_proto_goTypes = []any{
 	(Order)(0),                    // 0: omniview.sdk.signals.v1.Order
 	(SourceState)(0),              // 1: omniview.sdk.signals.v1.SourceState
@@ -4900,46 +4989,47 @@ var file_proto_v1_signals_signals_proto_goTypes = []any{
 	(*PreviewRequest)(nil),        // 51: omniview.sdk.signals.v1.PreviewRequest
 	(*ConfigureResponse)(nil),     // 52: omniview.sdk.signals.v1.ConfigureResponse
 	(*SettingsForm)(nil),          // 53: omniview.sdk.signals.v1.SettingsForm
-	(*SettingField)(nil),          // 54: omniview.sdk.signals.v1.SettingField
-	(*DatasourceList)(nil),        // 55: omniview.sdk.signals.v1.DatasourceList
-	(*Deleted)(nil),               // 56: omniview.sdk.signals.v1.Deleted
-	(*TestResult)(nil),            // 57: omniview.sdk.signals.v1.TestResult
-	(*SettingIssue)(nil),          // 58: omniview.sdk.signals.v1.SettingIssue
-	(*DiscoverResult)(nil),        // 59: omniview.sdk.signals.v1.DiscoverResult
-	(*UpdateOutput)(nil),          // 60: omniview.sdk.signals.v1.UpdateOutput
-	(*ListSourcesOutput)(nil),     // 61: omniview.sdk.signals.v1.ListSourcesOutput
-	(*ListFacetValuesOutput)(nil), // 62: omniview.sdk.signals.v1.ListFacetValuesOutput
-	(Kind)(0),                     // 63: omniview.sdk.signals.v1.Kind
-	(*Source)(nil),                // 64: omniview.sdk.signals.v1.Source
-	(*Subject)(nil),               // 65: omniview.sdk.signals.v1.Subject
-	(*Window)(nil),                // 66: omniview.sdk.signals.v1.Window
-	(*Frame)(nil),                 // 67: omniview.sdk.signals.v1.Frame
-	(*Label)(nil),                 // 68: omniview.sdk.signals.v1.Label
+	(*CredentialSlot)(nil),        // 54: omniview.sdk.signals.v1.CredentialSlot
+	(*SettingField)(nil),          // 55: omniview.sdk.signals.v1.SettingField
+	(*DatasourceList)(nil),        // 56: omniview.sdk.signals.v1.DatasourceList
+	(*Deleted)(nil),               // 57: omniview.sdk.signals.v1.Deleted
+	(*TestResult)(nil),            // 58: omniview.sdk.signals.v1.TestResult
+	(*SettingIssue)(nil),          // 59: omniview.sdk.signals.v1.SettingIssue
+	(*DiscoverResult)(nil),        // 60: omniview.sdk.signals.v1.DiscoverResult
+	(*UpdateOutput)(nil),          // 61: omniview.sdk.signals.v1.UpdateOutput
+	(*ListSourcesOutput)(nil),     // 62: omniview.sdk.signals.v1.ListSourcesOutput
+	(*ListFacetValuesOutput)(nil), // 63: omniview.sdk.signals.v1.ListFacetValuesOutput
+	(Kind)(0),                     // 64: omniview.sdk.signals.v1.Kind
+	(*Source)(nil),                // 65: omniview.sdk.signals.v1.Source
+	(*Subject)(nil),               // 66: omniview.sdk.signals.v1.Subject
+	(*Window)(nil),                // 67: omniview.sdk.signals.v1.Window
+	(*Frame)(nil),                 // 68: omniview.sdk.signals.v1.Frame
+	(*Label)(nil),                 // 69: omniview.sdk.signals.v1.Label
 }
 var file_proto_v1_signals_signals_proto_depIdxs = []int32{
 	9,  // 0: omniview.sdk.signals.v1.Catalog.descriptors:type_name -> omniview.sdk.signals.v1.SignalDescriptor
-	63, // 1: omniview.sdk.signals.v1.SignalDescriptor.kind:type_name -> omniview.sdk.signals.v1.Kind
+	64, // 1: omniview.sdk.signals.v1.SignalDescriptor.kind:type_name -> omniview.sdk.signals.v1.Kind
 	10, // 2: omniview.sdk.signals.v1.SignalDescriptor.applies:type_name -> omniview.sdk.signals.v1.Applies
-	64, // 3: omniview.sdk.signals.v1.SignalDescriptor.source:type_name -> omniview.sdk.signals.v1.Source
+	65, // 3: omniview.sdk.signals.v1.SignalDescriptor.source:type_name -> omniview.sdk.signals.v1.Source
 	12, // 4: omniview.sdk.signals.v1.SignalDescriptor.recipe:type_name -> omniview.sdk.signals.v1.Recipe
 	11, // 5: omniview.sdk.signals.v1.Applies.targets:type_name -> omniview.sdk.signals.v1.Target
 	13, // 6: omniview.sdk.signals.v1.Recipe.params:type_name -> omniview.sdk.signals.v1.RecipeParam
 	15, // 7: omniview.sdk.signals.v1.QueryRequest.subjects:type_name -> omniview.sdk.signals.v1.QuerySubject
 	16, // 8: omniview.sdk.signals.v1.QueryRequest.window:type_name -> omniview.sdk.signals.v1.ReadWindow
 	12, // 9: omniview.sdk.signals.v1.QueryRequest.recipes:type_name -> omniview.sdk.signals.v1.Recipe
-	65, // 10: omniview.sdk.signals.v1.QuerySubject.subject:type_name -> omniview.sdk.signals.v1.Subject
+	66, // 10: omniview.sdk.signals.v1.QuerySubject.subject:type_name -> omniview.sdk.signals.v1.Subject
 	17, // 11: omniview.sdk.signals.v1.ReadWindow.current:type_name -> omniview.sdk.signals.v1.CurrentRead
-	66, // 12: omniview.sdk.signals.v1.ReadWindow.range:type_name -> omniview.sdk.signals.v1.Window
+	67, // 12: omniview.sdk.signals.v1.ReadWindow.range:type_name -> omniview.sdk.signals.v1.Window
 	18, // 13: omniview.sdk.signals.v1.ReadWindow.rows:type_name -> omniview.sdk.signals.v1.RowsRead
 	0,  // 14: omniview.sdk.signals.v1.RowsRead.order:type_name -> omniview.sdk.signals.v1.Order
-	67, // 15: omniview.sdk.signals.v1.QueryResponse.frames:type_name -> omniview.sdk.signals.v1.Frame
+	68, // 15: omniview.sdk.signals.v1.QueryResponse.frames:type_name -> omniview.sdk.signals.v1.Frame
 	15, // 16: omniview.sdk.signals.v1.OpenRequest.origin:type_name -> omniview.sdk.signals.v1.QuerySubject
 	21, // 17: omniview.sdk.signals.v1.OpenRequest.selection:type_name -> omniview.sdk.signals.v1.Selection
 	22, // 18: omniview.sdk.signals.v1.Selection.rules:type_name -> omniview.sdk.signals.v1.SourceRule
 	23, // 19: omniview.sdk.signals.v1.SourceRule.where:type_name -> omniview.sdk.signals.v1.DimensionFilter
 	23, // 20: omniview.sdk.signals.v1.SourcesRequest.where:type_name -> omniview.sdk.signals.v1.DimensionFilter
 	1,  // 21: omniview.sdk.signals.v1.SourcesRequest.states:type_name -> omniview.sdk.signals.v1.SourceState
-	68, // 22: omniview.sdk.signals.v1.SourceInfo.labels:type_name -> omniview.sdk.signals.v1.Label
+	69, // 22: omniview.sdk.signals.v1.SourceInfo.labels:type_name -> omniview.sdk.signals.v1.Label
 	1,  // 23: omniview.sdk.signals.v1.SourceInfo.state:type_name -> omniview.sdk.signals.v1.SourceState
 	2,  // 24: omniview.sdk.signals.v1.SourceInfo.waiting_reason:type_name -> omniview.sdk.signals.v1.WaitingReason
 	27, // 25: omniview.sdk.signals.v1.SourcePage.sources:type_name -> omniview.sdk.signals.v1.SourceInfo
@@ -4962,11 +5052,11 @@ var file_proto_v1_signals_signals_proto_depIdxs = []int32{
 	26, // 42: omniview.sdk.signals.v1.ListFacetValuesInput.request:type_name -> omniview.sdk.signals.v1.FacetValuesRequest
 	43, // 43: omniview.sdk.signals.v1.OpenOutput.opened:type_name -> omniview.sdk.signals.v1.Opened
 	35, // 44: omniview.sdk.signals.v1.OpenOutput.refused:type_name -> omniview.sdk.signals.v1.Failure
-	67, // 45: omniview.sdk.signals.v1.OpenOutput.frame:type_name -> omniview.sdk.signals.v1.Frame
+	68, // 45: omniview.sdk.signals.v1.OpenOutput.frame:type_name -> omniview.sdk.signals.v1.Frame
 	34, // 46: omniview.sdk.signals.v1.OpenOutput.event:type_name -> omniview.sdk.signals.v1.SessionEvent
-	60, // 47: omniview.sdk.signals.v1.OpenOutput.update:type_name -> omniview.sdk.signals.v1.UpdateOutput
-	61, // 48: omniview.sdk.signals.v1.OpenOutput.list_sources:type_name -> omniview.sdk.signals.v1.ListSourcesOutput
-	62, // 49: omniview.sdk.signals.v1.OpenOutput.list_facet_values:type_name -> omniview.sdk.signals.v1.ListFacetValuesOutput
+	61, // 47: omniview.sdk.signals.v1.OpenOutput.update:type_name -> omniview.sdk.signals.v1.UpdateOutput
+	62, // 48: omniview.sdk.signals.v1.OpenOutput.list_sources:type_name -> omniview.sdk.signals.v1.ListSourcesOutput
+	63, // 49: omniview.sdk.signals.v1.OpenOutput.list_facet_values:type_name -> omniview.sdk.signals.v1.ListFacetValuesOutput
 	45, // 50: omniview.sdk.signals.v1.ConfigureRequest.settings:type_name -> omniview.sdk.signals.v1.ReadSettings
 	46, // 51: omniview.sdk.signals.v1.ConfigureRequest.list:type_name -> omniview.sdk.signals.v1.ListDatasources
 	48, // 52: omniview.sdk.signals.v1.ConfigureRequest.save:type_name -> omniview.sdk.signals.v1.Datasource
@@ -4975,41 +5065,42 @@ var file_proto_v1_signals_signals_proto_depIdxs = []int32{
 	50, // 55: omniview.sdk.signals.v1.ConfigureRequest.discover:type_name -> omniview.sdk.signals.v1.DiscoverRequest
 	51, // 56: omniview.sdk.signals.v1.ConfigureRequest.preview:type_name -> omniview.sdk.signals.v1.PreviewRequest
 	49, // 57: omniview.sdk.signals.v1.Datasource.values:type_name -> omniview.sdk.signals.v1.SettingValue
-	68, // 58: omniview.sdk.signals.v1.DiscoverRequest.matchers:type_name -> omniview.sdk.signals.v1.Label
+	69, // 58: omniview.sdk.signals.v1.DiscoverRequest.matchers:type_name -> omniview.sdk.signals.v1.Label
 	12, // 59: omniview.sdk.signals.v1.PreviewRequest.recipe:type_name -> omniview.sdk.signals.v1.Recipe
 	15, // 60: omniview.sdk.signals.v1.PreviewRequest.subject:type_name -> omniview.sdk.signals.v1.QuerySubject
 	16, // 61: omniview.sdk.signals.v1.PreviewRequest.window:type_name -> omniview.sdk.signals.v1.ReadWindow
 	53, // 62: omniview.sdk.signals.v1.ConfigureResponse.settings:type_name -> omniview.sdk.signals.v1.SettingsForm
-	55, // 63: omniview.sdk.signals.v1.ConfigureResponse.list:type_name -> omniview.sdk.signals.v1.DatasourceList
+	56, // 63: omniview.sdk.signals.v1.ConfigureResponse.list:type_name -> omniview.sdk.signals.v1.DatasourceList
 	48, // 64: omniview.sdk.signals.v1.ConfigureResponse.saved:type_name -> omniview.sdk.signals.v1.Datasource
-	56, // 65: omniview.sdk.signals.v1.ConfigureResponse.deleted:type_name -> omniview.sdk.signals.v1.Deleted
-	57, // 66: omniview.sdk.signals.v1.ConfigureResponse.test:type_name -> omniview.sdk.signals.v1.TestResult
-	59, // 67: omniview.sdk.signals.v1.ConfigureResponse.discover:type_name -> omniview.sdk.signals.v1.DiscoverResult
+	57, // 65: omniview.sdk.signals.v1.ConfigureResponse.deleted:type_name -> omniview.sdk.signals.v1.Deleted
+	58, // 66: omniview.sdk.signals.v1.ConfigureResponse.test:type_name -> omniview.sdk.signals.v1.TestResult
+	60, // 67: omniview.sdk.signals.v1.ConfigureResponse.discover:type_name -> omniview.sdk.signals.v1.DiscoverResult
 	19, // 68: omniview.sdk.signals.v1.ConfigureResponse.preview:type_name -> omniview.sdk.signals.v1.QueryResponse
-	54, // 69: omniview.sdk.signals.v1.SettingsForm.fields:type_name -> omniview.sdk.signals.v1.SettingField
-	5,  // 70: omniview.sdk.signals.v1.SettingField.type:type_name -> omniview.sdk.signals.v1.SettingType
-	48, // 71: omniview.sdk.signals.v1.DatasourceList.datasources:type_name -> omniview.sdk.signals.v1.Datasource
-	58, // 72: omniview.sdk.signals.v1.TestResult.issues:type_name -> omniview.sdk.signals.v1.SettingIssue
-	6,  // 73: omniview.sdk.signals.v1.SettingIssue.code:type_name -> omniview.sdk.signals.v1.SettingIssueCode
-	24, // 74: omniview.sdk.signals.v1.UpdateOutput.applied:type_name -> omniview.sdk.signals.v1.SelectionResult
-	35, // 75: omniview.sdk.signals.v1.UpdateOutput.failed:type_name -> omniview.sdk.signals.v1.Failure
-	29, // 76: omniview.sdk.signals.v1.ListSourcesOutput.page:type_name -> omniview.sdk.signals.v1.SourcePage
-	35, // 77: omniview.sdk.signals.v1.ListSourcesOutput.failed:type_name -> omniview.sdk.signals.v1.Failure
-	32, // 78: omniview.sdk.signals.v1.ListFacetValuesOutput.page:type_name -> omniview.sdk.signals.v1.FacetValuePage
-	35, // 79: omniview.sdk.signals.v1.ListFacetValuesOutput.failed:type_name -> omniview.sdk.signals.v1.Failure
-	7,  // 80: omniview.sdk.signals.v1.SignalsPlugin.Describe:input_type -> omniview.sdk.signals.v1.DescribeRequest
-	14, // 81: omniview.sdk.signals.v1.SignalsPlugin.Query:input_type -> omniview.sdk.signals.v1.QueryRequest
-	36, // 82: omniview.sdk.signals.v1.SignalsPlugin.Open:input_type -> omniview.sdk.signals.v1.OpenInput
-	44, // 83: omniview.sdk.signals.v1.SignalsPlugin.Configure:input_type -> omniview.sdk.signals.v1.ConfigureRequest
-	8,  // 84: omniview.sdk.signals.v1.SignalsPlugin.Describe:output_type -> omniview.sdk.signals.v1.Catalog
-	19, // 85: omniview.sdk.signals.v1.SignalsPlugin.Query:output_type -> omniview.sdk.signals.v1.QueryResponse
-	42, // 86: omniview.sdk.signals.v1.SignalsPlugin.Open:output_type -> omniview.sdk.signals.v1.OpenOutput
-	52, // 87: omniview.sdk.signals.v1.SignalsPlugin.Configure:output_type -> omniview.sdk.signals.v1.ConfigureResponse
-	84, // [84:88] is the sub-list for method output_type
-	80, // [80:84] is the sub-list for method input_type
-	80, // [80:80] is the sub-list for extension type_name
-	80, // [80:80] is the sub-list for extension extendee
-	0,  // [0:80] is the sub-list for field type_name
+	55, // 69: omniview.sdk.signals.v1.SettingsForm.fields:type_name -> omniview.sdk.signals.v1.SettingField
+	54, // 70: omniview.sdk.signals.v1.SettingsForm.credential_slots:type_name -> omniview.sdk.signals.v1.CredentialSlot
+	5,  // 71: omniview.sdk.signals.v1.SettingField.type:type_name -> omniview.sdk.signals.v1.SettingType
+	48, // 72: omniview.sdk.signals.v1.DatasourceList.datasources:type_name -> omniview.sdk.signals.v1.Datasource
+	59, // 73: omniview.sdk.signals.v1.TestResult.issues:type_name -> omniview.sdk.signals.v1.SettingIssue
+	6,  // 74: omniview.sdk.signals.v1.SettingIssue.code:type_name -> omniview.sdk.signals.v1.SettingIssueCode
+	24, // 75: omniview.sdk.signals.v1.UpdateOutput.applied:type_name -> omniview.sdk.signals.v1.SelectionResult
+	35, // 76: omniview.sdk.signals.v1.UpdateOutput.failed:type_name -> omniview.sdk.signals.v1.Failure
+	29, // 77: omniview.sdk.signals.v1.ListSourcesOutput.page:type_name -> omniview.sdk.signals.v1.SourcePage
+	35, // 78: omniview.sdk.signals.v1.ListSourcesOutput.failed:type_name -> omniview.sdk.signals.v1.Failure
+	32, // 79: omniview.sdk.signals.v1.ListFacetValuesOutput.page:type_name -> omniview.sdk.signals.v1.FacetValuePage
+	35, // 80: omniview.sdk.signals.v1.ListFacetValuesOutput.failed:type_name -> omniview.sdk.signals.v1.Failure
+	7,  // 81: omniview.sdk.signals.v1.SignalsPlugin.Describe:input_type -> omniview.sdk.signals.v1.DescribeRequest
+	14, // 82: omniview.sdk.signals.v1.SignalsPlugin.Query:input_type -> omniview.sdk.signals.v1.QueryRequest
+	36, // 83: omniview.sdk.signals.v1.SignalsPlugin.Open:input_type -> omniview.sdk.signals.v1.OpenInput
+	44, // 84: omniview.sdk.signals.v1.SignalsPlugin.Configure:input_type -> omniview.sdk.signals.v1.ConfigureRequest
+	8,  // 85: omniview.sdk.signals.v1.SignalsPlugin.Describe:output_type -> omniview.sdk.signals.v1.Catalog
+	19, // 86: omniview.sdk.signals.v1.SignalsPlugin.Query:output_type -> omniview.sdk.signals.v1.QueryResponse
+	42, // 87: omniview.sdk.signals.v1.SignalsPlugin.Open:output_type -> omniview.sdk.signals.v1.OpenOutput
+	52, // 88: omniview.sdk.signals.v1.SignalsPlugin.Configure:output_type -> omniview.sdk.signals.v1.ConfigureResponse
+	85, // [85:89] is the sub-list for method output_type
+	81, // [81:85] is the sub-list for method input_type
+	81, // [81:81] is the sub-list for extension type_name
+	81, // [81:81] is the sub-list for extension extendee
+	0,  // [0:81] is the sub-list for field type_name
 }
 
 func init() { file_proto_v1_signals_signals_proto_init() }
@@ -5061,15 +5152,15 @@ func file_proto_v1_signals_signals_proto_init() {
 		(*ConfigureResponse_Discover)(nil),
 		(*ConfigureResponse_Preview)(nil),
 	}
-	file_proto_v1_signals_signals_proto_msgTypes[53].OneofWrappers = []any{
+	file_proto_v1_signals_signals_proto_msgTypes[54].OneofWrappers = []any{
 		(*UpdateOutput_Applied)(nil),
 		(*UpdateOutput_Failed)(nil),
 	}
-	file_proto_v1_signals_signals_proto_msgTypes[54].OneofWrappers = []any{
+	file_proto_v1_signals_signals_proto_msgTypes[55].OneofWrappers = []any{
 		(*ListSourcesOutput_Page)(nil),
 		(*ListSourcesOutput_Failed)(nil),
 	}
-	file_proto_v1_signals_signals_proto_msgTypes[55].OneofWrappers = []any{
+	file_proto_v1_signals_signals_proto_msgTypes[56].OneofWrappers = []any{
 		(*ListFacetValuesOutput_Page)(nil),
 		(*ListFacetValuesOutput_Failed)(nil),
 	}
@@ -5079,7 +5170,7 @@ func file_proto_v1_signals_signals_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_v1_signals_signals_proto_rawDesc), len(file_proto_v1_signals_signals_proto_rawDesc)),
 			NumEnums:      7,
-			NumMessages:   56,
+			NumMessages:   57,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

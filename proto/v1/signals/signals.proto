@@ -103,6 +103,9 @@ message Catalog {
   repeated SignalDescriptor descriptors = 1;
   // Changes when the plugin's catalog changes.
   string epoch = 2;
+  // True when the plugin serves Configure for its connections. The plugin's server sets it, and a host sends no
+  // Configure to a plugin that has not said it, which a plugin built before the call cannot.
+  bool configure = 3;
 }
 
 message SignalDescriptor {
@@ -429,9 +432,12 @@ message DeleteDatasource {
 
 // A datasource of a connection and the values of its settings, none of which is a secret.
 message Datasource {
+  // The host makes it, so that a save that is sent again replaces and never adds.
   string id = 1;
   string name = 2;
   repeated SettingValue values = 3;
+  // The credential slot of the form that the datasource uses, and empty when it needs no credential.
+  string credential_slot = 4;
 }
 
 message SettingValue {
@@ -469,14 +475,23 @@ message ConfigureResponse {
     DiscoverResult discover = 6;
     QueryResponse preview = 7;
   }
+  // The values of a saved or listed datasource that were dropped because the form no longer declares their names.
+  uint32 dropped_values = 8;
 }
 
 // The settings that a datasource takes.
 message SettingsForm {
   repeated SettingField fields = 1;
-  // The names of the credential slots of the plugin that a datasource of the connection needs bound. The secret is in
-  // the host's credential store and never on this wire.
-  repeated string credential_slots = 2;
+  // The credential slots of the plugin that a datasource of the connection may use. The secret is in the host's
+  // credential store and never on this wire.
+  repeated CredentialSlot credential_slots = 2;
+}
+
+// A credential slot of the plugin, and the origins that the plugin pins it to.
+message CredentialSlot {
+  string name = 1;
+  // Each is scheme://host[:port]. None says that the plugin pins the slot to none.
+  repeated string origins = 2;
 }
 
 message SettingField {
