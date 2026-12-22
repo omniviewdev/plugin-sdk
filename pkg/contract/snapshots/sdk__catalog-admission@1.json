@@ -1,0 +1,10 @@
+{
+  "id": "sdk/catalog-admission@1",
+  "native": "CatalogAdmissionFrame",
+  "revision": 0,
+  "kind": [
+    "frame"
+  ],
+  "direction": "produced",
+  "items": []
+}

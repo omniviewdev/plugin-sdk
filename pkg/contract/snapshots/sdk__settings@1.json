@@ -1,0 +1,10 @@
+{
+  "id": "sdk/settings@1",
+  "native": "SettingsMajor",
+  "revision": 0,
+  "kind": [
+    "proto"
+  ],
+  "direction": "both",
+  "items": []
+}

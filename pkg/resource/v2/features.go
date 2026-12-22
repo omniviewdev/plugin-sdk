@@ -194,6 +194,47 @@ type FeatureNegotiator interface {
 	Features(context.Context) (FeatureSet, error)
 }
 
+// knownFeatures is every transport trait that this SDK announces or states: the one list that ValidateFeatures reads
+// and that the contract index snapshots. The legacy best-effort name is not in it; it is accepted and grants nothing.
+//
+//nolint:gochecknoglobals // Read-only table.
+var knownFeatures = []Feature{
+	FeatureConnections,
+	FeatureConnectionReadiness,
+	FeatureConnectionBrowser,
+	FeatureConnectionOverlay,
+	FeatureScopeValues,
+	FeatureScopeValuesWatch,
+	FeaturePresentation,
+	FeatureSchemaResolver,
+	FeatureSchemaDocuments,
+	FeatureRelationships,
+	FeatureHealth,
+	FeatureActionCatalog,
+	FeatureStreamingActions,
+	FeatureSourceSessions,
+	FeatureDerivedFacts,
+	FeatureEnvironmentIdentity,
+	FeatureHistoryDeclarations,
+	FeatureActionCancellation,
+	FeaturePreparedActions,
+	FeatureActionReceipts,
+	FeatureActionPreview,
+	FeatureActionAccess,
+	FeatureLinkKeys,
+	FeatureConnectionKeys,
+	FeaturePointReads,
+	FeatureSearchMetadata,
+	FeatureTypePresentation,
+	FeatureMutationDryRun,
+	FeatureMutationPatch,
+	FeatureConnectionMetadata,
+}
+
+// KnownFeatures returns every transport trait that this SDK announces or states, in the order of the table. Each call
+// returns a new slice.
+func KnownFeatures() []Feature { return slices.Clone(knownFeatures) }
+
 // ValidateFeatures rejects duplicate, conflicting, or unknown trait names.
 // Unknown traits return UNSUPPORTED; malformed declarations return INVALID_REQUEST.
 func ValidateFeatures(f FeatureSet) error {
@@ -203,39 +244,7 @@ func ValidateFeatures(f FeatureSet) error {
 			return NewError("INVALID_REQUEST", "duplicate ancillary feature")
 		}
 		seen[feature] = true
-		switch feature {
-		case FeatureConnections,
-			FeatureConnectionReadiness,
-			FeatureConnectionBrowser,
-			FeatureConnectionOverlay,
-			FeatureScopeValues,
-			FeatureScopeValuesWatch,
-			FeaturePresentation,
-			FeatureSchemaResolver,
-			FeatureSchemaDocuments,
-			FeatureRelationships,
-			FeatureHealth,
-			FeatureActionCatalog,
-			FeatureStreamingActions,
-			FeatureSourceSessions,
-			featureLegacyBestEffortUpdates,
-			FeatureDerivedFacts,
-			FeatureEnvironmentIdentity,
-			FeatureHistoryDeclarations,
-			FeatureActionCancellation,
-			FeaturePreparedActions,
-			FeatureActionReceipts,
-			FeatureActionPreview,
-			FeatureActionAccess,
-			FeatureLinkKeys,
-			FeatureConnectionKeys,
-			FeaturePointReads,
-			FeatureSearchMetadata,
-			FeatureTypePresentation,
-			FeatureMutationDryRun,
-			FeatureMutationPatch,
-			FeatureConnectionMetadata:
-		default:
+		if feature != featureLegacyBestEffortUpdates && !slices.Contains(knownFeatures, feature) {
 			return NewError("UNSUPPORTED", "unknown ancillary feature")
 		}
 	}

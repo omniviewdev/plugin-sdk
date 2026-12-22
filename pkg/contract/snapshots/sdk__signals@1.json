@@ -1,0 +1,11 @@
+{
+  "id": "sdk/signals@1",
+  "native": "SignalsFrameMajor",
+  "revision": 0,
+  "kind": [
+    "proto",
+    "frame"
+  ],
+  "direction": "both",
+  "items": []
+}

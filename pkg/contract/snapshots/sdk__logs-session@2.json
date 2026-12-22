@@ -1,0 +1,10 @@
+{
+  "id": "sdk/logs-session@2",
+  "native": "LogsSessionWire",
+  "revision": 0,
+  "kind": [
+    "proto"
+  ],
+  "direction": "both",
+  "items": []
+}

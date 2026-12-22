@@ -1,0 +1,10 @@
+{
+  "id": "sdk/handshake@1",
+  "native": "HandshakeProtocol",
+  "revision": 0,
+  "kind": [
+    "protocol"
+  ],
+  "direction": "both",
+  "items": []
+}

@@ -1,0 +1,10 @@
+{
+  "id": "sdk/metric-session@2",
+  "native": "MetricSessionWire",
+  "revision": 0,
+  "kind": [
+    "proto"
+  ],
+  "direction": "both",
+  "items": []
+}

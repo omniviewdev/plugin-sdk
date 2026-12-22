@@ -1,0 +1,11 @@
+{
+  "id": "sdk/link@2",
+  "native": "LinkMajor",
+  "revision": 0,
+  "kind": [
+    "enum",
+    "schema"
+  ],
+  "direction": "both",
+  "items": []
+}

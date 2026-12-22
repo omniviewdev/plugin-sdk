@@ -1,0 +1,10 @@
+{
+  "id": "sdk/plugin-info@1",
+  "native": "PluginInfoMajor",
+  "revision": 0,
+  "kind": [
+    "proto"
+  ],
+  "direction": "produced",
+  "items": []
+}

@@ -1,0 +1,4 @@
+# The contract index is embedded and the snapshots are compared byte for byte with a fresh generation: a checkout
+# that converted line endings would change them.
+pkg/contract/*.json text eol=lf
+pkg/contract/snapshots/*.json text eol=lf

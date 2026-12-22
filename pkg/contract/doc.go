@@ -5,6 +5,17 @@
 // major as a constant. A package that puts a version on a wire reads the constant here, so the number is written once
 // and a change to it is a change to this package.
 //
+// The index (index.json, embedded, see EmbeddedIndex) lists every surface of the table with its revision and the
+// items it provides, and snapshots/ holds one file for each surface. Both are generated from the table and the code,
+// never typed: `go test ./internal/contractgen -update` writes them, and the same test fails when a committed file
+// differs from a fresh generation. An item keeps the revision that introduced it, a regeneration that adds items
+// moves the revision of its surface by one, and an item never leaves a surface of the same major. The working tree
+// cannot say that about itself (a snapshot file deleted before -update starts its history again, and two branches that
+// each add an item take the same revision), so `go test ./internal/contractgen -run
+// TestCommittedSnapshotsAgainstTheBaseline -against origin/main -against-required` compares the snapshots with the ones
+// the ref holds. When two parallel additions have merged at one revision, that check names the surface on the next
+// change, or on the base with `-against HEAD^`; the fix is to rebase and run -update, which moves the surface on.
+//
 // The package imports only the standard library, so every package of the SDK can import it, and a tool that checks a
 // plugin against a host can import it without carrying gRPC. What reads the code and the table together, to say that
 // they agree, is in the tests of this package.
