@@ -30,6 +30,8 @@ func TestTheGlueImportsOnlyWhatItMust(t *testing.T) {
 		module + "pkg/resource/v2":                        true,
 		module + "proto/v1/signals":                       true,
 		module + "internal/traceprop":                     true,
+		module + "log":                                    true, // a provider's panic is logged by its type and frames
+		module + "pkg/telemetry":                          true,
 		"go.opentelemetry.io/otel/trace":                  true,
 		"github.com/hashicorp/go-plugin":                  true,
 		"google.golang.org/grpc":                          true,

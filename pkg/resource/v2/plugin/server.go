@@ -60,6 +60,8 @@ func ServerOptions() []grpc.ServerOption {
 		// The signals wire holds a message to its own cap, and gRPC refuses a longer one from its announced length.
 		grpc.MethodMaxRecvMsgSize(signalspb.SignalsPlugin_Describe_FullMethodName, signals.MaxWireMessageBytes),
 		grpc.MethodMaxRecvMsgSize(signalspb.SignalsPlugin_Query_FullMethodName, signals.MaxWireMessageBytes),
+		// Open is a stream, and the cap holds for each message of it.
+		grpc.MethodMaxRecvMsgSize(signalspb.SignalsPlugin_Open_FullMethodName, signals.MaxWireMessageBytes),
 	}
 }
 

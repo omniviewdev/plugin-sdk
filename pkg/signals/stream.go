@@ -52,10 +52,12 @@ type Streamer interface {
 //     and a session of logs retires the least recently used sources first and a subject when no source names it.
 //     The provider retires when a bound is reached, before it sends the frame that needs the room.
 //
-// The end. A session ends when the host closes it (EndClosed), when the plugin stops (EndPluginStopped), and when the
-// provider ends it (EndCompleted, EndConnectionLost, EndFailed). The transport sends the end report for the causes that
-// the host starts, EndClosed and EndPluginStopped, and a provider reports the others with Report. Once a session has
-// ended, Send and Report return ErrSessionEnded at once, whatever their context, and nothing more is sent.
+// The end. A session ends when the host closes it (EndClosed), and when the provider ends it (EndCompleted,
+// EndPluginStopped, EndConnectionLost, EndFailed). The transport sends the end report for the cause that the host
+// starts, EndClosed, after the provider's Session.Close has returned; a provider reports the others with Report. The
+// host itself ends a session whose stream broke (EndConnectionLost) or whose plugin broke the protocol (EndFailed),
+// in a report of its own. Once a session has ended, Send and Report return ErrSessionEnded at once, whatever their
+// context, and nothing more is sent.
 type Sink interface {
 	// Next returns the numbers that the next frame of the session must carry, as the Stream of a builder's spec says
 	// it: the sequence number of the frame, and the numbers that its first new subject and its first new log source
@@ -66,6 +68,10 @@ type Sink interface {
 	// before it: a frame that does not is refused with an *Error of the rule RuleStream, and nothing of it is sent. A
 	// frame that is sent is never sent again, and nor are the table entries in it. Send returns the error of the
 	// context when it ends, and ErrSessionEnded when the session ends, first of the two.
+	//
+	// The host takes nothing of a session before the provider's Streamer.Open has returned it: send after Open returns,
+	// or within the initial credit. A frame sent before that, which would wait for credit, is refused at once with an
+	// *Error of the rule RuleStream, and nothing of it is sent.
 	//
 	// Send takes the frame. A frame holds its columns and tables as slices that a builder keeps and does not copy, and
 	// the transport reads them after Send has returned, until the host has taken the frame. The provider never changes

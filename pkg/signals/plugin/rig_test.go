@@ -172,6 +172,7 @@ func seriesResponse(t testing.TB) signals.QueryResponse {
 type rogue struct {
 	describe func(context.Context, *signalspb.DescribeRequest) (*signalspb.Catalog, error)
 	query    func(context.Context, *signalspb.QueryRequest) (*signalspb.QueryResponse, error)
+	open     func(signalspb.SignalsPlugin_OpenServer) error
 }
 
 func (r *rogue) Describe(ctx context.Context, in *signalspb.DescribeRequest) (*signalspb.Catalog, error) {
@@ -182,8 +183,11 @@ func (r *rogue) Query(ctx context.Context, in *signalspb.QueryRequest) (*signals
 	return r.query(ctx, in)
 }
 
-func (r *rogue) Open(signalspb.SignalsPlugin_OpenServer) error {
-	return nil
+func (r *rogue) Open(stream signalspb.SignalsPlugin_OpenServer) error {
+	if r.open == nil {
+		return nil
+	}
+	return r.open(stream)
 }
 
 func serveRogue(t testing.TB, r *rogue) *grpc.ClientConn {

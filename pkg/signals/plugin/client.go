@@ -2,6 +2,7 @@ package signalsplugin
 
 import (
 	"context"
+	"sync"
 
 	"google.golang.org/grpc"
 
@@ -18,13 +19,47 @@ import (
 // plugin context, no outgoing metadata, no baggage, no trace state.
 type Client struct {
 	client signalspb.SignalsPluginClient
+
+	// root is the context that the client's stream is made from, and the end of it ends the stream: Close ends it. It
+	// holds no value and no deadline of anyone's, for the reason that a stream is the plugin's and not a caller's.
+	root context.Context
+	stop context.CancelCauseFunc
+
+	// sinks is the context of the last report of each session, which Close ends when its own context ends.
+	sinks    context.Context
+	endSinks context.CancelFunc
+
+	// life counts the goroutines of the client (running: the reader and the writer of each stream, and the delivery of
+	// each session) and those of them that are in a call of a sink's (sinking). Close waits on cond for them.
+	life    sync.Mutex
+	cond    *sync.Cond
+	running int
+	sinking int
+
+	mu  sync.Mutex
+	mux *clientMux
+	// held is every session that holds a place: from its open until it has left its stream and its sink has had the
+	// last of it. A stream that ends does not free the places of its sessions that are still being delivered, so the
+	// sessions of a plugin are bounded however its streams end.
+	held map[*clientSession]struct{}
+
+	// The seams of the tests of this package, nil outside them: hookStream runs when Open has its stream and before it
+	// opens the session on it, and hookIssued when a session has its number and before its open is sent.
+	hookStream func()
+	hookIssued func(id uint64)
 }
 
 var _ signals.Provider = (*Client)(nil)
 
 // NewClient returns the client of the signals service on a connection.
 func NewClient(conn grpc.ClientConnInterface) *Client {
-	return &Client{client: signalspb.NewSignalsPluginClient(conn)}
+	root, stop := context.WithCancelCause(context.Background())
+	c := &Client{
+		client: signalspb.NewSignalsPluginClient(conn), root: root, stop: stop, held: map[*clientSession]struct{}{},
+	}
+	c.sinks, c.endSinks = context.WithCancel(context.Background())
+	c.cond = sync.NewCond(&c.life)
+	return c
 }
 
 // options are those of a call that reads its reply through the codec.
