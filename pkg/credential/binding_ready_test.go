@@ -28,7 +28,7 @@ import (
 type scriptedConn struct {
 	state   connectivity.State
 	script  []connectivity.State
-	block   bool          // After the script: wait for the context, like an idle ClientConn.
+	block   bool          // After the script: wait for the context, like a ClientConn whose state stays.
 	waiting chan struct{} // Receives once when a wait blocks.
 	waits   []connectivity.State
 	waitErr []error
@@ -71,9 +71,14 @@ func TestAwaitReadyWaitsForPublishedReady(t *testing.T) {
 		{"lagging state catches up", scriptedConn{state: connectivity.Connecting,
 			script: []connectivity.State{connectivity.Ready}}, t.Context(), t.Context(),
 			[]connectivity.State{connectivity.Connecting}, connectivity.Ready},
-		{"flapping state settles", scriptedConn{state: connectivity.Connecting,
+		{"a failure ends the wait", scriptedConn{state: connectivity.Connecting,
 			script: []connectivity.State{connectivity.TransientFailure, connectivity.Ready}}, t.Context(), t.Context(),
-			[]connectivity.State{connectivity.Connecting, connectivity.TransientFailure}, connectivity.Ready},
+			[]connectivity.State{connectivity.Connecting}, connectivity.TransientFailure},
+		{"idle is never waited on", scriptedConn{state: connectivity.Idle,
+			script: []connectivity.State{connectivity.Ready}}, t.Context(), t.Context(), nil, connectivity.Idle},
+		{"a failed connection is never waited on", scriptedConn{state: connectivity.TransientFailure,
+			script: []connectivity.State{connectivity.Ready}}, t.Context(), t.Context(), nil,
+			connectivity.TransientFailure},
 		// The fake checks the context it receives: a wait which dropped the bind deadline would be
 		// handed a live context here, consume the scripted Ready and fail the final-state check.
 		{"expired wait context", scriptedConn{state: connectivity.Connecting,
@@ -99,7 +104,7 @@ func TestAwaitReadyWaitsForPublishedReady(t *testing.T) {
 	}
 }
 
-// A wait blocked on an idle connection must end when the original socket ends, so a callback
+// A wait blocked on a connecting connection must end when the original socket ends, so a callback
 // transport lost in that window fails the bind at once (Unavailable, from observe) rather than at
 // the bind deadline, and when the caller gives up. Either way the wait leaves nothing running.
 func TestAwaitReadyEndsWhenTheOriginalSocketEndsOrTheCallerGivesUp(t *testing.T) {
@@ -109,20 +114,20 @@ func TestAwaitReadyEndsWhenTheOriginalSocketEndsOrTheCallerGivesUp(t *testing.T)
 			defer endOriginal()
 			caller, endCaller := context.WithCancel(t.Context())
 			defer endCaller()
-			conn := &scriptedConn{state: connectivity.Idle, block: true, waiting: make(chan struct{}, 1)}
+			conn := &scriptedConn{state: connectivity.Connecting, block: true, waiting: make(chan struct{}, 1)}
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
 				observerFor(original).awaitReady(caller, conn)
 			}()
-			awaitSignal(t, conn.waiting, "the wait to block on an idle connection")
+			awaitSignal(t, conn.waiting, "the wait to block on a connecting connection")
 			if end == "original socket ends" {
 				endOriginal()
 			} else {
 				endCaller()
 			}
 			awaitSignal(t, done, "the wait to end")
-			require.Equal(t, []connectivity.State{connectivity.Idle}, conn.waits)
+			require.Equal(t, []connectivity.State{connectivity.Connecting}, conn.waits)
 		})
 	}
 }
@@ -130,8 +135,10 @@ func TestAwaitReadyEndsWhenTheOriginalSocketEndsOrTheCallerGivesUp(t *testing.T)
 // The tests below force the publication gap on a real callback ClientConn inside the real bind. A
 // pick_first wrapper splits the one {Ready, picker} update into {Connecting, ready picker}, which
 // already lets the proof RPC complete, and publishes Ready only when the test releases it: the
-// observable sequence of grpc-go's picker-before-state ordering, held open.
+// observable sequence of grpc-go's picker-before-state ordering, held open. A test may hold another
+// state over the ready picker: the RPCs complete on a connection which reports that state.
 type readyGate struct {
+	lag       connectivity.State // What is published over the ready picker.
 	installed chan struct{}
 	release   chan struct{}
 	published chan struct{}
@@ -162,7 +169,7 @@ type gapConn struct{ balancer.ClientConn }
 func (c *gapConn) UpdateState(s balancer.State) {
 	if s.ConnectivityState == connectivity.Ready {
 		if g := armedGate.Swap(nil); g != nil {
-			c.ClientConn.UpdateState(balancer.State{ConnectivityState: connectivity.Connecting, Picker: s.Picker})
+			c.ClientConn.UpdateState(balancer.State{ConnectivityState: g.lag, Picker: s.Picker})
 			close(g.installed)
 			go func() {
 				<-g.release
@@ -219,12 +226,13 @@ func wrappersRegistered() bool {
 
 // An armed gate holds back the first connection which starts connecting while it is armed, whichever test
 // made that connection: no test in this package may run in parallel with one which arms a gate, and none does.
-func armGap(t *testing.T) *readyGate {
+func armGap(t *testing.T, lag connectivity.State) *readyGate {
 	t.Helper()
 	if !wrappersRegistered() {
 		t.Fatal("the gRPC pick_first or passthrough builder was not wrapped at init")
 	}
-	g := &readyGate{installed: make(chan struct{}), release: make(chan struct{}), published: make(chan struct{})}
+	g := &readyGate{lag: lag, installed: make(chan struct{}), release: make(chan struct{}),
+		published: make(chan struct{})}
 	armedGate.Store(g)
 	t.Cleanup(func() { armedGate.CompareAndSwap(g, nil); g.open() })
 	return g
@@ -322,7 +330,7 @@ func forcedGap(ctx context.Context, t *testing.T) (*brokerFixture, *readyGate, <
 	clock := timeutil.NewFakeClock()
 	f := newBrokerFixture(t, clock, testOpts(clock))
 	handshake(t, f.client)
-	g := armGap(t)
+	g := armGap(t, connectivity.Connecting)
 	ch := make(chan served, 1)
 	go func() {
 		stop, err := f.client.ServeCredentials(ctx, rejectCallbacks{})
@@ -356,7 +364,7 @@ func TestBindWaitsForReadyPublicationOnTheRealCallbackConnection(t *testing.T) {
 // every RPC which negotiates and binds can finish before that connection publishes Ready.
 func TestServeCredentialsWaitsForReadyPublicationOnTheRealPrimaryConnection(t *testing.T) {
 	clock := timeutil.NewFakeClock()
-	g := armGap(t) // Before the dial, so that the gate takes the primary connection.
+	g := armGap(t, connectivity.Connecting) // Before the dial, so that the gate takes the primary connection.
 	f := newBrokerFixture(t, clock, testOpts(clock))
 	handshake(t, f.client)
 	awaitSignal(t, g.installed, "ready picker installed while the published state lags")
@@ -376,6 +384,25 @@ func TestServeCredentialsWaitsForReadyPublicationOnTheRealPrimaryConnection(t *t
 	require.NoError(t, r.err)
 	require.NotNil(t, r.stop)
 	r.stop()
+}
+
+// Only Connecting is the publication gap. A primary connection which reports that it is idle or
+// failing is lost to the bind, even while its original socket is still open: the bind is refused,
+// not waited out to its deadline.
+func TestServeCredentialsRefusesALostPrimaryConnectionAtOnce(t *testing.T) {
+	for _, state := range []connectivity.State{connectivity.Idle, connectivity.TransientFailure} {
+		t.Run(state.String(), func(t *testing.T) {
+			clock := timeutil.NewFakeClock()
+			g := armGap(t, state)
+			f := newBrokerFixture(t, clock, testOpts(clock))
+			handshake(t, f.client)
+			awaitSignal(t, g.installed, "ready picker installed under a lost state")
+			require.Equal(t, state, f.conn.GetState())
+			stop, err := f.client.ServeCredentials(t.Context(), rejectCallbacks{})
+			require.Equal(t, codes.Unauthenticated, status.Code(err))
+			require.Nil(t, stop)
+		})
+	}
 }
 
 // An interruption during the wait fails the bind closed, leaves no goroutine in the wait, and a

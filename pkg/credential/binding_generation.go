@@ -86,15 +86,17 @@ type connState interface {
 	WaitForStateChange(ctx context.Context, from connectivity.State) bool
 }
 
-// awaitReady waits until conn publishes Ready, this observer's original socket
-// ends, or ctx expires, whichever comes first. A ClientConn installs its ready
-// picker before it publishes the ready state, so an RPC (the proof on the
-// plugin's side, Bind on the host's) can finish while GetState still says
-// Connecting. Ending the wait with the original socket makes a transport lost in
-// that window fail at once instead of at the bind deadline. The wait is not an
-// admission:
-// observe still refuses an ended socket and any state other than Ready. It
-// starts no goroutine that outlives it and holds no lock.
+// awaitReady waits while conn still says Connecting, until this observer's
+// original socket ends or ctx expires. A ClientConn installs its ready picker
+// before it publishes the ready state, so an RPC (the proof on the plugin's
+// side, Bind on the host's) can finish while GetState still says Connecting.
+// Every other state is returned from at once: Idle, TransientFailure and
+// Shutdown say that the connection is lost, even while the original socket is
+// still open, as after a graceful GOAWAY. Ending the wait with the original
+// socket makes a transport lost in that window fail at once too, instead of at
+// the bind deadline. The wait is not an admission: observe still refuses an
+// ended socket and any state other than Ready. It starts no goroutine that
+// outlives it and holds no lock.
 func (o *dialObserver) awaitReady(ctx context.Context, conn connState) {
 	original := o.original()
 	if original == nil {
@@ -103,8 +105,8 @@ func (o *dialObserver) awaitReady(ctx context.Context, conn connState) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer context.AfterFunc(original, cancel)()
-	for state := conn.GetState(); state != connectivity.Ready; state = conn.GetState() {
-		if state == connectivity.Shutdown || original.Err() != nil || !conn.WaitForStateChange(ctx, state) {
+	for conn.GetState() == connectivity.Connecting {
+		if original.Err() != nil || !conn.WaitForStateChange(ctx, connectivity.Connecting) {
 			return
 		}
 	}
