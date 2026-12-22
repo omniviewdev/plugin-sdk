@@ -109,7 +109,7 @@ func TestOnlyWhatJudgesOrDescribesNamesABinding(t *testing.T) {
 		}, check.OutcomeUnknown},
 		"explains": {func(c *check.Check) {
 			c.Class, c.Explains = "a.cause", []check.Explain{{Class: "a.b", Via: "owners", Reason: "it owns them"}}
-		}, check.OutcomeUnknown},
+		}, check.OutcomeFire},
 	} {
 		data := boundCheck("owners", related(), "true")
 		row.change(&data)
