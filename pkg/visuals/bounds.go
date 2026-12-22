@@ -73,6 +73,27 @@ func overBounds(raw []byte) bool {
 	return false
 }
 
+// listLongerThan reports, without decoding, that the list raw has more than
+// limit entries.
+func listLongerThan(raw []byte, limit int) bool {
+	depth, commas := 0, 0
+	for i := 0; i < len(raw); i++ {
+		switch raw[i] {
+		case '"':
+			i = stringEnd(raw, i)
+		case '[', '{':
+			depth++
+		case ']', '}':
+			depth--
+		case ',':
+			if depth == 1 {
+				commas++
+			}
+		}
+	}
+	return commas >= limit
+}
+
 // stringEnd is the index of the quote that closes the string opened at start,
 // or len(raw) when none does.
 func stringEnd(raw []byte, start int) int {
@@ -107,6 +128,23 @@ func shortenStrings(text []byte) []byte {
 		return text
 	}
 	return append(out, text[kept:]...)
+}
+
+// encodedSize is the length of what [json.Marshal] writes for the string that
+// the well-formed literal decodes to. It works a piece at a time, so it never
+// holds the string whole.
+func encodedSize(literal []byte) int {
+	content := literal[1 : len(literal)-1]
+	size := len(`""`)
+	for start := 0; start < len(content); {
+		end := cutString(content, start)
+		var piece string
+		_ = json.Unmarshal(slices.Concat([]byte{'"'}, content[start:end], []byte{'"'}), &piece) // content is well formed
+		encoded, _ := json.Marshal(piece)                                                       // a string always encodes
+		size += len(encoded) - len(`""`)
+		start = end
+	}
+	return size
 }
 
 // cutString is where the string content of literal, which starts at start, has
