@@ -145,7 +145,10 @@ type GraphSection struct {
 }
 
 // UnmarshalJSON decodes the section and checks its form, within the bounds of
-// [DecodeGraphHints].
+// [DecodeGraphHints]. It decodes a string whole, but for a selector value,
+// which is cut and remembers its size. No string is larger than the section,
+// which is already in memory and at most [MaxGraphBytes], so nothing is
+// amplified, and the style budget needs the size of each.
 func (s *GraphSection) UnmarshalJSON(data []byte) error {
 	if s.hints != nil {
 		return graphErrorf("graph is declared twice")
