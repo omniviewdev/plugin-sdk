@@ -16,6 +16,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/descriptorpb"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	rp "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
@@ -79,7 +80,7 @@ func TestADelegatedUpdateNeverCarriesAPatch(t *testing.T) {
 	_, err = pb.NewHostConnectionsClient(conn).Call(ctx, &pb.CallRequest{
 		OwnerPlugin: "owner", TargetId: "target", DelegationToken: []byte("token"),
 		Operation: &pb.CallRequest_Resource{Resource: &resourcepb.Request{
-			Version: resourcev2.WireVersion, Operation: &resourcepb.Request_Mutate{Mutate: p},
+			Version: contract.ResourceWire, Operation: &resourcepb.Request_Mutate{Mutate: p},
 		}},
 	})
 	require.Error(t, err)
@@ -132,7 +133,7 @@ func TestADelegatedCatalogCarriesNoPatch(t *testing.T) {
 	reply, err := pb.NewHostConnectionsClient(conn).Call(context.Background(), &pb.CallRequest{
 		OwnerPlugin: "owner", DelegationToken: []byte("token"),
 		Operation: &pb.CallRequest_Resource{Resource: &resourcepb.Request{
-			Version: resourcev2.WireVersion,
+			Version: contract.ResourceWire,
 			Operation: &resourcepb.Request_CatalogRequest{CatalogRequest: &resourcepb.CatalogRequest{
 				Route: &resourcepb.AccessRoute{Connection: "route"},
 			}},
