@@ -337,7 +337,7 @@ func checkSessionEvent(e *SessionEvent) *Error {
 }
 
 func checkSummary(s *Summary) *Error {
-	for _, count := range [...]*int{s.Total, s.Selected, s.Waiting, s.Pending, s.Failed} {
+	for _, count := range [...]*int{s.Total, s.Selected, s.Waiting, s.Pending, s.Failed, s.Dropped} {
 		if !countInRange(count, MaxSourceCount) {
 			return refuseFrame(RuleRows, "a count of the summary is below zero or above the cap on sources")
 		}

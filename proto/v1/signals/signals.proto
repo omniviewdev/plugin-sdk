@@ -278,6 +278,10 @@ message Summary {
   int64 ceiling = 9;
   uint64 revision = 10;
   bool catalog_stopped = 11;
+  // The sources that the plugin named for this session and left out of its catalog: a description beyond its bounds, a
+  // catalog or a listing that was full, or a source that the session had no room to schedule. It counts sources, and
+  // never log lines, and a read of rows does not add to it.
+  optional int64 dropped = 12;
 }
 
 message SourcePage {

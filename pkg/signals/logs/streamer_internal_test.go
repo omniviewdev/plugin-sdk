@@ -197,6 +197,119 @@ func TestABadLabelDropsThatSourceOnly(t *testing.T) {
 	})
 }
 
+// leftOut is the dropped count of the latest summary of the session, once the interval of the summaries has passed.
+func (r *streamRig) leftOut() int {
+	r.t.Helper()
+	r.clock.Advance(SummaryInterval)
+	synctest.Wait()
+	sums := r.sink.summaries()
+	require.NotEmpty(r.t, sums)
+	last := sums[len(sums)-1]
+	require.NotNil(r.t, last.Dropped)
+	return *last.Dropped
+}
+
+// The dropped count is of the sources that the resolver named and the catalog of the session does not hold, as they are
+// now: a source is counted once, however often it is named, and not once it is admitted or gone.
+func TestTheSummaryCountsTheSourcesThatTheSessionLeftOut(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		unfit := map[string]string{"__proto__": "x"}
+		r := newStreamRig(t, []LogSource{pod("bad", unfit), pod("good", nil)})
+		require.Equal(t, 1, r.leftOut())
+		r.event(SourceEvent{Type: SourceUpdated, Source: pod("bad", unfit)})
+		require.Equal(t, 1, r.leftOut(), "one source, named twice")
+		r.event(SourceEvent{Type: SourceAdded, Source: pod("worse \x1b", nil)})
+		require.Equal(t, 2, r.leftOut())
+		r.event(SourceEvent{Type: SourceUpdated, Source: pod("good", unfit)})
+		require.Equal(t, 2, r.leftOut(), "a bad description of a source that the catalog holds leaves it there")
+		r.event(SourceEvent{Type: SourceUpdated, Source: pod("bad", nil)})
+		require.Equal(t, 1, r.leftOut(), "a source that was repaired is in the catalog")
+		r.event(SourceEvent{Type: SourceRemoved, Source: pod("worse \x1b", nil)})
+		require.Zero(t, r.leftOut(), "a source that is gone is no longer left out")
+		r.close()
+	})
+}
+
+// An id over its bound is a source of its own, whatever it begins with: neither another such id nor the id that is its
+// beginning is the same source.
+func TestIDsOverTheirBoundAreCountedApart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		prefix := strings.Repeat("i", signals.MaxSourceIDBytes)
+		named := func(id string) LogSource {
+			s := pod("x", nil)
+			s.ID = id
+			return s
+		}
+		r := newStreamRig(t, []LogSource{named(prefix + "a"), named(prefix + "b")})
+		require.Equal(t, 2, r.leftOut())
+		r.event(SourceEvent{Type: SourceAdded, Source: named(prefix)})
+		require.Equal(t, 2, r.leftOut(), "admitting the source that their ids begin with admits neither")
+		r.event(SourceEvent{Type: SourceRemoved, Source: named(prefix)})
+		require.Equal(t, 2, r.leftOut(), "nor does removing it")
+		r.event(SourceEvent{Type: SourceRemoved, Source: named(prefix + "a")})
+		require.Equal(t, 1, r.leftOut())
+		r.close()
+	})
+}
+
+// A session that has more sources to tell apart than it tracks can no longer say how many are left out: the count is
+// absent from then on, and never a number that the sources it forgot are missing from.
+func TestACountThatCannotBeKeptIsNotKnownFromThenOn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		unfit := make([]LogSource, maxExamined)
+		for i := range unfit {
+			unfit[i] = pod("\x1b"+strconv.Itoa(i), nil)
+		}
+		r := newStreamRig(t, unfit)
+		require.Equal(t, maxExamined, r.leftOut(), "as many as are tracked are still a count")
+
+		dropped := func() *int {
+			t.Helper()
+			r.clock.Advance(SummaryInterval)
+			synctest.Wait()
+			sums := r.sink.summaries()
+			require.NotEmpty(t, sums)
+			return sums[len(sums)-1].Dropped
+		}
+		r.event(SourceEvent{Type: SourceAdded, Source: unfit[0]})
+		require.NotNil(t, dropped(), "a source that is tracked already needs no room")
+		r.event(SourceEvent{Type: SourceAdded, Source: pod("\x1bone more", nil)})
+		require.Nil(t, dropped())
+		r.event(SourceEvent{Type: SourceRemoved, Source: unfit[0]})
+		require.Nil(t, dropped(), "room again does not bring the count back")
+		r.close()
+	})
+}
+
+// The count is the session's own, where Service.Dropped adds up every session and every read of rows.
+func TestADroppedCountIsOfItsSessionAlone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newStreamRig(t, []LogSource{pod("a\x1b", nil)})
+		require.Equal(t, 1, r.leftOut())
+
+		r.listed = []LogSource{pod("b\x1b", nil), pod("c\x1b", nil)}
+		second := newSink(t)
+		ses, err := r.l.Open(t.Context(), openRequest(), second)
+		require.NoError(t, err)
+		synctest.Wait()
+
+		// Nothing that this read lists can be read, so it answers at once.
+		r.listed = []LogSource{pod("d\x1b", nil)}
+		_, err = r.l.Query(t.Context(), subjectsQuery(10, "", "web"))
+		require.NoError(t, err)
+		require.Equal(t, int64(4), r.l.Dropped(), "the service adds up both sessions and the row read")
+
+		// A change of the catalog of each brings its next summary.
+		r.event(SourceEvent{Type: SourceRemoved, Source: pod("nobody", nil)})
+		require.Equal(t, 1, r.leftOut())
+		others := second.summaries()
+		require.NotEmpty(t, others)
+		require.Equal(t, 2, *others[len(others)-1].Dropped)
+		require.NoError(t, ses.Close(t.Context()))
+		r.close()
+	})
+}
+
 func TestUpdateReplacesTheSelectionAndLimitAndNeverReachesWhatTheCatalogDoesNotList(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newStreamRig(t, []LogSource{pod("a", nil), pod("b", nil)})
@@ -598,7 +711,8 @@ func TestCancellingTheContextOfOpenEndsTheSession(t *testing.T) {
 
 func TestAResolverThatListsMoreSourcesThanASessionHoldsIsBounded(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		big := make([]LogSource, MaxCatalogSources+500)
+		// Past both bounds: of what a session holds, and of what it looks at of one listing.
+		big := make([]LogSource, maxExamined+500)
 		for i := range big {
 			big[i] = pod("s"+strconv.Itoa(i), nil)
 			big[i].Default = false
@@ -608,6 +722,15 @@ func TestAResolverThatListsMoreSourcesThanASessionHoldsIsBounded(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, MaxCatalogSources, *page.Total)
 		require.NoError(t, page.Validate())
+		out := len(big) - MaxCatalogSources
+		require.Equal(t, out, r.leftOut(), "what the catalog had no room for, and what was not looked at")
+
+		refused := big[MaxCatalogSources]
+		r.event(SourceEvent{Type: SourceUpdated, Source: refused})
+		require.Equal(t, out, r.leftOut(), "a source that is refused again is the same source")
+		r.event(SourceEvent{Type: SourceRemoved, Source: big[0]})
+		r.event(SourceEvent{Type: SourceUpdated, Source: refused})
+		require.Equal(t, out-1, r.leftOut(), "it is admitted once there is room")
 		r.close()
 	})
 }

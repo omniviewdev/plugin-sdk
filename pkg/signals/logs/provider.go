@@ -26,8 +26,8 @@ type Service struct {
 // maxResolvers is how many resolvers of a service run at once.
 const maxResolvers = 16
 
-// Dropped is how many sources the service has left out, for the provider's own account of it: the wire has no field for
-// it yet.
+// Dropped is how many times the service has left a source out, over every session and every read of rows, for the
+// provider's own account of it. A session's summary counts its own sources: see signals.Summary.Dropped.
 func (l *Service) Dropped() int64 { return l.dropped.Load() }
 
 var _ signals.Streamer = (*Service)(nil)

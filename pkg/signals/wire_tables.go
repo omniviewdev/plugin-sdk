@@ -258,7 +258,7 @@ func buildSessionTables(c commonTables, p providerTables) sessionTables {
 		varint("total").optional(), varint("selected").optional(), varint("waiting").optional(),
 		varint("pending").optional(), varint("failed").optional(),
 		varint("streaming"), str("failure_class", MaxNameBytes), varint("limit"), varint("ceiling"),
-		varint("revision"), flag("catalog_stopped"))
+		varint("revision"), flag("catalog_stopped"), varint("dropped").optional())
 	facetValue := message(signalsPackage+"FacetValue",
 		str("value", MaxSourceLabelValueBytes), varint("count").optional())
 	facet := message(signalsPackage+"Facet",

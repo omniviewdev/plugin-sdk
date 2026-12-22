@@ -1,13 +1,13 @@
 {
   "id": "sdk/signals@1",
   "native": "SignalsFrameMajor",
-  "revision": 2,
+  "revision": 3,
   "kind": [
     "proto",
     "frame"
   ],
   "direction": "both",
-  "digest": "sha256:cdb6e27aedf303273a4e4c1c149ceee787f22a7e7e525e5bc57477680ec14d2f",
+  "digest": "sha256:74b992b2a8daa624239cc3a92278ced3c89bc1c28f6f57c682394ad26774dc59",
   "items": [
     {
       "key": "enum:omniview.sdk.signals.v1.Cause",
@@ -1012,6 +1012,10 @@
     {
       "key": "field:omniview.sdk.signals.v1.Summary.ceiling=9:singular:int64:json=ceiling",
       "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.Summary.dropped=12:optional:int64:json=dropped",
+      "since": 3
     },
     {
       "key": "field:omniview.sdk.signals.v1.Summary.failed=5:optional:int64:json=failed",

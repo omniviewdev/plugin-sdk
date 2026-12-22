@@ -590,6 +590,12 @@ func TestSessionEventValidate(t *testing.T) {
 		"a count below zero": {signals.RuleRows, signals.SessionEvent{
 			Kind: signals.SessionSummary, Summary: signals.Summary{Failed: new(-1)},
 		}},
+		"a dropped count below zero": {signals.RuleRows, signals.SessionEvent{
+			Kind: signals.SessionSummary, Summary: signals.Summary{Dropped: new(-1)},
+		}},
+		"a dropped count over the cap on sources": {signals.RuleRows, signals.SessionEvent{
+			Kind: signals.SessionSummary, Summary: signals.Summary{Dropped: new(signals.MaxSourceCount + 1)},
+		}},
 		"a streaming count below zero": {signals.RuleRows, signals.SessionEvent{
 			Kind: signals.SessionSummary, Summary: signals.Summary{Streaming: -1},
 		}},

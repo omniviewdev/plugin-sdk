@@ -84,6 +84,27 @@ func TestTheSummaryIsReportedOncePerIntervalWithTheLatestCounts(t *testing.T) {
 	})
 }
 
+// An owner of a catalog that does not count what it left out says nothing of it, and one that counts more than a report
+// may hold is cut to the cap, which keeps the report one that is sent.
+func TestTheSummaryHoldsTheDroppedCountToTheCapOnSources(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := startSched(t)
+		require.NoError(t, r.s.SetCatalog(t.Context(), CatalogInfo{Revision: 1}))
+		synctest.Wait()
+		require.NoError(t, r.s.SetCatalog(t.Context(),
+			CatalogInfo{Revision: 2, Dropped: new(signals.MaxSourceCount + 1)}))
+		r.clock.Advance(SummaryInterval)
+		synctest.Wait()
+		all := r.sink.summaries()
+		require.Len(t, all, 2)
+		require.Nil(t, all[0].Dropped)
+		require.NotNil(t, all[1].Dropped)
+		require.Equal(t, signals.MaxSourceCount, *all[1].Dropped)
+		require.NoError(t, signals.SessionEvent{Kind: signals.SessionSummary, Summary: all[1]}.Validate())
+		require.ErrorIs(t, r.stop(), context.Canceled)
+	})
+}
+
 func TestTheSessionIsReadyOnceTheSourcesOfItsStartHaveSettled(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := startSched(t, func(c *Config) { c.Limit = 2 })

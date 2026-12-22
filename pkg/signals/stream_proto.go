@@ -387,7 +387,7 @@ func summaryToProto(s *Summary) *signalspb.Summary {
 		Total: optionalToProto(s.Total), Selected: optionalToProto(s.Selected), Waiting: optionalToProto(s.Waiting),
 		Pending: optionalToProto(s.Pending), Failed: optionalToProto(s.Failed), Streaming: int64(s.Streaming),
 		FailureClass: s.FailureClass, Limit: int64(s.Limit), Ceiling: int64(s.Ceiling), Revision: s.Revision,
-		CatalogStopped: s.CatalogStopped,
+		CatalogStopped: s.CatalogStopped, Dropped: optionalToProto(s.Dropped),
 	}
 }
 
@@ -452,6 +452,6 @@ func summaryFromProto(m *signalspb.Summary) Summary {
 		Total: optionalFromProto(m.Total), Selected: optionalFromProto(m.Selected), Waiting: optionalFromProto(m.Waiting),
 		Pending: optionalFromProto(m.Pending), Failed: optionalFromProto(m.Failed), Streaming: intOf(m.GetStreaming()),
 		FailureClass: m.GetFailureClass(), Limit: intOf(m.GetLimit()), Ceiling: intOf(m.GetCeiling()),
-		Revision: m.GetRevision(), CatalogStopped: m.GetCatalogStopped(),
+		Revision: m.GetRevision(), CatalogStopped: m.GetCatalogStopped(), Dropped: optionalFromProto(m.Dropped),
 	}
 }

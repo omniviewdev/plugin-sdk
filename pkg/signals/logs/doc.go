@@ -125,6 +125,16 @@
 // failure. The summary, at most one in SummaryInterval, counts the sources that the catalog and the scheduler hold, and
 // ready is reported once the sources that were given a slot at the start have opened, ended, failed or turned pending.
 //
+// The summary's Dropped is the sources that the resolver named for the session and the catalog does not hold because
+// they were left out: a description beyond its bounds, a catalog that was full, a source that the scheduler had no room
+// for, and those of the first listing past what is looked at (twice MaxCatalogSources). A source is counted once
+// however often the resolver names it, and not once it is admitted or removed; those past the listing are not told
+// apart and stay counted. A catalog's source whose new description or instance is refused goes on as it was and is not
+// counted. The count holds sources and never lines, which a stream does not drop, and nothing of a read of rows. An id
+// over its bound is told apart by its SHA-256. A session tells apart at most twice MaxCatalogSources of the sources
+// that it left out: at one more it has lost the count, and its summaries have no Dropped, which says that it is not
+// known, for the rest of the session.
+//
 // # Time
 //
 // Nothing here holds a ticker or polls. ReadSource runs in the goroutine of its caller. The Scheduler runs one

@@ -142,6 +142,12 @@ func (s *watchSink) Report(ctx context.Context, e signals.SessionEvent) error {
 	if s.afterTheEnd() {
 		return signals.ErrSessionEnded
 	}
+	// The transport refuses a summary that breaks its rules, such as a count over its cap, and the host never sees it.
+	if e.Kind == signals.SessionSummary {
+		if err := e.Validate(); err != nil {
+			s.r.refused("a summary of the session", err, RuleFrame)
+		}
+	}
 	err := s.Sink.Report(ctx, e)
 	if (err == nil && e.Kind == signals.SessionEnded) || errors.Is(err, signals.ErrSessionEnded) {
 		s.end()
