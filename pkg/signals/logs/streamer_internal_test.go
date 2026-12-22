@@ -230,6 +230,57 @@ func TestTheSummaryCountsTheSourcesThatTheSessionLeftOut(t *testing.T) {
 	})
 }
 
+// An id over its bound is a source of its own, whatever it begins with: neither another such id nor the id that is its
+// beginning is the same source.
+func TestIDsOverTheirBoundAreCountedApart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		prefix := strings.Repeat("i", signals.MaxSourceIDBytes)
+		named := func(id string) LogSource {
+			s := pod("x", nil)
+			s.ID = id
+			return s
+		}
+		r := newStreamRig(t, []LogSource{named(prefix + "a"), named(prefix + "b")})
+		require.Equal(t, 2, r.leftOut())
+		r.event(SourceEvent{Type: SourceAdded, Source: named(prefix)})
+		require.Equal(t, 2, r.leftOut(), "admitting the source that their ids begin with admits neither")
+		r.event(SourceEvent{Type: SourceRemoved, Source: named(prefix)})
+		require.Equal(t, 2, r.leftOut(), "nor does removing it")
+		r.event(SourceEvent{Type: SourceRemoved, Source: named(prefix + "a")})
+		require.Equal(t, 1, r.leftOut())
+		r.close()
+	})
+}
+
+// A session that has more sources to tell apart than it tracks can no longer say how many are left out: the count is
+// absent from then on, and never a number that the sources it forgot are missing from.
+func TestACountThatCannotBeKeptIsNotKnownFromThenOn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		unfit := make([]LogSource, maxExamined)
+		for i := range unfit {
+			unfit[i] = pod("\x1b"+strconv.Itoa(i), nil)
+		}
+		r := newStreamRig(t, unfit)
+		require.Equal(t, maxExamined, r.leftOut(), "as many as are tracked are still a count")
+
+		dropped := func() *int {
+			t.Helper()
+			r.clock.Advance(SummaryInterval)
+			synctest.Wait()
+			sums := r.sink.summaries()
+			require.NotEmpty(t, sums)
+			return sums[len(sums)-1].Dropped
+		}
+		r.event(SourceEvent{Type: SourceAdded, Source: unfit[0]})
+		require.NotNil(t, dropped(), "a source that is tracked already needs no room")
+		r.event(SourceEvent{Type: SourceAdded, Source: pod("\x1bone more", nil)})
+		require.Nil(t, dropped())
+		r.event(SourceEvent{Type: SourceRemoved, Source: unfit[0]})
+		require.Nil(t, dropped(), "room again does not bring the count back")
+		r.close()
+	})
+}
+
 // The count is the session's own, where Service.Dropped adds up every session and every read of rows.
 func TestADroppedCountIsOfItsSessionAlone(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

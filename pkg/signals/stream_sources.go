@@ -55,8 +55,9 @@ type Summary struct {
 	Failed   *int
 	// Dropped counts the sources that the provider named for the session and left out of its catalog: a description
 	// beyond its bounds, a catalog or a listing that was full, or a source that the session had no room to schedule. It
-	// counts sources and never log lines, which the stream does not drop, and a read of rows does not add to it. Nil is a
-	// provider that does not count them; otherwise it is from zero to MaxSourceCount.
+	// counts sources and never log lines, which the stream does not drop, and a read of rows does not add to it. Nil is
+	// not known, as from a provider that does not count them or can no longer; otherwise it is from zero to
+	// MaxSourceCount.
 	Dropped *int
 	// Streaming counts the sources that hold a slot: connecting, streaming or reconnecting.
 	Streaming int

@@ -130,7 +130,10 @@
 // for, and those of the first listing past what is looked at (twice MaxCatalogSources). A source is counted once
 // however often the resolver names it, and not once it is admitted or removed; those past the listing are not told
 // apart and stay counted. A catalog's source whose new description or instance is refused goes on as it was and is not
-// counted. The count holds sources and never lines, which a stream does not drop, and nothing of a read of rows.
+// counted. The count holds sources and never lines, which a stream does not drop, and nothing of a read of rows. An id
+// over its bound is told apart by its SHA-256. A session tells apart at most twice MaxCatalogSources of the sources
+// that it left out: at one more it has lost the count, and its summaries have no Dropped, which says that it is not
+// known, for the rest of the session.
 //
 // # Time
 //

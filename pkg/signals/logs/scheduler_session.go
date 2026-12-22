@@ -20,7 +20,7 @@ const SummaryInterval = 250 * time.Millisecond
 // CatalogInfo is what the catalog of a session tells its scheduler for the summary.
 type CatalogInfo struct {
 	// Dropped counts the sources that the catalog's owner named for this session and left out of the catalog; see
-	// signals.Summary.Dropped. Nil is an owner that does not count them.
+	// signals.Summary.Dropped. Nil is not known: an owner that does not count them, or can no longer.
 	Dropped *int
 	// Total is the sources of the catalog that are not removed.
 	Total int

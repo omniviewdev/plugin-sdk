@@ -2,6 +2,7 @@ package logs
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"io"
 	"slices"
@@ -58,9 +59,11 @@ type session struct {
 	removedQ   []string
 	// leftOut names the sources that the resolver named and the catalog does not hold because they were left out, at
 	// most maxExamined of them, and unexamined is how many of the first listing were past what is looked at. Together
-	// they are the dropped count of the summaries.
-	leftOut    map[string]struct{}
+	// they are the dropped count of the summaries, until one source more than leftOut may name was left out: from then
+	// on lostCount is true, leftOut is nil and the count is not known.
+	leftOut    map[leftOutKey]struct{}
 	unexamined int
+	lostCount  bool
 	// wants are the changes of selection that wait to go to the scheduler in one call.
 	wants []SourceWant
 	// cancelReport ends the report of the end of a session that failed, which waits for the sink.
@@ -286,30 +289,60 @@ func (s *session) apply(ev SourceEvent) {
 
 // syncLocked tells the scheduler what the summary says of the catalog.
 func (s *session) syncLocked() {
-	_ = s.sched.SetCatalog(s.ctx, CatalogInfo{
-		Total: s.nLive, Revision: s.revision, Stopped: s.stopped, Dropped: new(len(s.leftOut) + s.unexamined),
-	})
+	info := CatalogInfo{Total: s.nLive, Revision: s.revision, Stopped: s.stopped}
+	if !s.lostCount {
+		info.Dropped = new(len(s.leftOut) + s.unexamined)
+	}
+	_ = s.sched.SetCatalog(s.ctx, info)
 }
 
-// leftOutKey is what leftOut holds of an id: an id that is over its bound is cut to it, so that what a session holds of
-// what it left out is bounded.
-func leftOutKey(id string) string { return id[:min(len(id), signals.MaxSourceIDBytes)] }
+// leftOutKey is the identity of a source in leftOut: its id, or, for an id that is over its bound and is never held,
+// the SHA-256 of the whole of it, so that what a session holds of each source that it left out is bounded.
+type leftOutKey struct {
+	id     string
+	digest [sha256.Size]byte
+}
+
+// digestChunk is how much of an id is hashed at a time.
+const digestChunk = 512
+
+// keyOf is the key of an id. It does not copy the id: one over its bound is hashed a chunk at a time.
+func keyOf(id string) leftOutKey {
+	if len(id) <= signals.MaxSourceIDBytes {
+		return leftOutKey{id: id}
+	}
+	hash := sha256.New()
+	var chunk [digestChunk]byte
+	for len(id) > 0 {
+		n := copy(chunk[:], id)
+		_, _ = hash.Write(chunk[:n])
+		id = id[n:]
+	}
+	var key leftOutKey
+	hash.Sum(key.digest[:0])
+	return key
+}
 
 // leaveOut counts a source that was left out. One that the catalog holds, as one whose new description or instance is
 // refused, stays as it was and is not counted.
 func (s *session) leaveOut(id string) {
 	s.svc.dropped.Add(1)
-	if e := s.cat.get(id); e != nil && !e.removed {
+	if e := s.cat.get(id); s.lostCount || (e != nil && !e.removed) {
 		return
 	}
-	key := leftOutKey(id)
-	if _, counted := s.leftOut[key]; counted || len(s.leftOut) >= maxExamined {
+	key := keyOf(id)
+	if _, counted := s.leftOut[key]; counted {
+		return
+	}
+	if len(s.leftOut) >= maxExamined {
+		s.lostCount, s.leftOut = true, nil
 		return
 	}
 	if s.leftOut == nil {
-		s.leftOut = make(map[string]struct{})
+		s.leftOut = make(map[leftOutKey]struct{})
 	}
-	s.leftOut[strings.Clone(key)] = struct{}{}
+	key.id = strings.Clone(key.id) // the resolver's string may be a part of something far larger
+	s.leftOut[key] = struct{}{}
 }
 
 // reasonLine is the line that says why, in the words of the SDK and the reason that the resolver gave, cleaned.
@@ -364,7 +397,7 @@ func (s *session) upsert(src LogSource, reason string) {
 			return // the scheduler refused it: the source goes on as it was
 		}
 	}
-	delete(s.leftOut, src.ID)
+	delete(s.leftOut, leftOutKey{id: src.ID}) // a source that is admitted has an id within its bound
 	s.cat.put(e)
 	s.revision++
 }
@@ -449,7 +482,7 @@ func (s *session) openRequest(ref SourceRef, src LogSource, sr StreamRequest) Op
 // remove takes a source out of the catalog, and keeps it there as removed: the latest MaxRemovedSources of them are
 // kept, and every one that a selection pins.
 func (s *session) remove(id, reason string) {
-	delete(s.leftOut, leftOutKey(id))
+	delete(s.leftOut, keyOf(id))
 	if len(id) > signals.MaxSourceIDBytes {
 		return
 	}
