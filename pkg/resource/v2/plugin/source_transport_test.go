@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -835,6 +836,70 @@ func TestSourceEmitterLimitsAndPhases(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A frame of several records stays small however much the session allows, and a
+// record that is larger than that has a frame of its own.
+func TestSourceFramesOfSeveralRecordsStayUnderTheTarget(t *testing.T) {
+	base, err := (&qualifiedProvider{}).Get(t.Context(), testGet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	records := make([]resourcev2.SourceObservation, 0, 31)
+	for i := range cap(records) {
+		size := 40 << 10
+		if i == 20 {
+			size = 1 << 20
+		}
+		record := base
+		record.Body = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
+			"payload": {Kind: "string", String: strings.Repeat("x", size)},
+		}}
+		records = append(records, resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(record)})
+	}
+	changes := make([]resourcev2.SourceChange, len(records))
+	for i := range records {
+		changes[i] = resourcev2.SourceChange{Kind: resourcev2.SourceChangeUpsert, Observation: &records[i]}
+	}
+	request := transportSourceRequest()
+	request.Mode = resourcev2.SourceModeSnapshotAndUpdates
+	request.Limits = resourcev2.SourceLimits{
+		MaxFrameBytes: resourcev2.MaxSourceFrameBytes, MaxBatchItems: resourcev2.MaxSourceBatchItems,
+	}
+	coverage := resourcev2.SourceCoverage{
+		Enumeration: resourcev2.EnumerationExhausted, Consistency: resourcev2.ConsistencyBestEffort,
+	}
+	emitter := &sourceEmitter{
+		ctx: t.Context(), request: request, queue: make(chan sourceDelivery), stalled: make(chan struct{}),
+		tracker: resourcev2.NewSourcePhaseTracker(request, resourcev2.ContinuityBestEffort),
+	}
+	sent, done := map[string]int{}, make(chan struct{})
+	go func() {
+		defer close(done)
+		for delivery := range emitter.queue {
+			kind, count := "snapshot", len(delivery.frame.GetSnapshot().GetObservations())
+			if delivery.frame.GetChanges() != nil {
+				kind, count = "changes", len(delivery.frame.GetChanges().GetChanges())
+			}
+			if size := proto.Size(delivery.frame); count > 1 && size > sourceFrameTargetBytes {
+				t.Errorf("a %s frame of %d records has %d bytes", kind, count, size)
+			}
+			sent[kind] += count
+			delivery.ack <- nil
+		}
+	}()
+	if err = errors.Join(
+		emitter.Snapshot(t.Context(), records),
+		emitter.EndSnapshot(t.Context(), coverage, resourcev2.ContinuityBestEffort),
+		emitter.Changes(t.Context(), changes, nil),
+	); err != nil {
+		t.Fatal(err)
+	}
+	close(emitter.queue)
+	<-done
+	if sent["snapshot"] != len(records) || sent["changes"] != len(records) {
+		t.Fatalf("sent %v, want %d of each", sent, len(records))
 	}
 }
 

@@ -22,6 +22,18 @@ import (
 
 var sourceSendStallTimeout = 5 * time.Second
 
+// sourceFrameTargetBytes bounds a frame of several records below the session's
+// MaxFrameBytes. A receiver holds up to 260 times the wire size of a dense object
+// while it admits a frame, so the count of records alone does not bound its
+// memory. A record that is larger on its own has a frame to itself.
+const sourceFrameTargetBytes = 256 << 10
+
+// The field numbers of a SourceFrame's payloads.
+const (
+	sourceFrameSnapshotField = 6
+	sourceFrameChangesField  = 8
+)
+
 // errSourceChangesFrame says that changes do not fit in one frame. Nothing of them was sent.
 var errSourceChangesFrame = limited("source changes exceed frame limit")
 
@@ -354,7 +366,8 @@ func (e *sourceEmitter) encodeFrame(f resourcev2.SourceFrame) (*resourcepb.Sourc
 		header := &resourcepb.SourceFrame{
 			Version: contract.ResourceWire, SessionId: f.SessionID, Generation: f.Generation, Sequence: f.Sequence,
 		}
-		if proto.Size(header)+protowire.SizeTag(8)+protowire.SizeBytes(size) > int(e.request.Limits.MaxFrameBytes) {
+		if proto.Size(header)+protowire.SizeTag(sourceFrameChangesField)+protowire.SizeBytes(size) >
+			e.frameBytes(len(f.Changes.Changes)) {
 			return nil, errSourceChangesFrame
 		}
 	}
@@ -494,7 +507,7 @@ func (e *sourceEmitter) Snapshot(ctx context.Context, observations []resourcev2.
 				return resourcev2.NewError("PROVIDER_ERROR", "invalid source observation")
 			}
 			nextSize := payloadSize + protowire.SizeTag(1) + protowire.SizeBytes(itemSize)
-			if headerSize+protowire.SizeTag(6)+protowire.SizeBytes(nextSize) > int(e.request.Limits.MaxFrameBytes) {
+			if headerSize+protowire.SizeTag(sourceFrameSnapshotField)+protowire.SizeBytes(nextSize) > e.frameBytes(i+1) {
 				break
 			}
 			observation, err := resourcev2.ToProtoSourceObservation(observations[len(snapshot.Observations)])
@@ -545,6 +558,15 @@ func (e *sourceEmitter) EndSnapshot(ctx context.Context, coverage resourcev2.Sou
 		e.terminal = e.request.Mode == resourcev2.SourceModeSnapshot
 	}
 	return err
+}
+
+// frameBytes is the most bytes a frame of that many records may have.
+func (e *sourceEmitter) frameBytes(records int) int {
+	limit := int(e.request.Limits.MaxFrameBytes)
+	if records > 1 {
+		return min(limit, sourceFrameTargetBytes)
+	}
+	return limit
 }
 
 // Changes sends changes in order, in as many frames as the session's item and

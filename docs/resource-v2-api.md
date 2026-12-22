@@ -164,7 +164,9 @@ plugin that does not call it keeps its open sources on the contract they opened
 with. A provider that is not a `Controller` ends its own sources.
 
 `SourceEmitter.Snapshot` and `Changes` take a batch of any length and send it in
-order, in as many frames as the session's limits need.
+order, in as many frames as the session's limits need. A frame of several
+records also stays under 256 KiB, because a host holds far more than the wire
+size of a dense object while it admits a frame. A larger record travels alone.
 
 ### Durable identity
 
