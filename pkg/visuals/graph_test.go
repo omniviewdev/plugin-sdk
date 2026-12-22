@@ -141,6 +141,21 @@ func TestARefusalCutsTheTypeNameItRepeats(t *testing.T) {
 		`"`+name[:256]+`…"`)
 }
 
+// Verification prints the message, so it does not change from one run to the next.
+func TestARefusalNamesTheFirstTypeOverItsBudget(t *testing.T) {
+	heavy := strings.Repeat("a", 33_000)
+	hints := make([]string, 20)
+	for i := range hints {
+		hints[i] = fmt.Sprintf(`{"target":{"provider":"pgo","type":"t%02d"},"chips":[{"fact":%q}]}`, len(hints)-1-i, heavy)
+	}
+	graph := []byte(`{"types":[` + strings.Join(hints, ",") + `]}`)
+	for range 8 {
+		_, _, err := visuals.DecodeGraphHints("pgo", graph)
+		require.EqualError(t, err,
+			`graph.types: at most 296 declarations and 32768 bytes of hints in the style of the type "t00"`)
+	}
+}
+
 func TestARejectedPackLeavesTheBudgetForALaterOne(t *testing.T) {
 	types := func(n int) *visuals.GraphHints {
 		hints := make([]string, n)

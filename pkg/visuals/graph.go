@@ -70,6 +70,22 @@ type GraphTypeHint struct {
 	Chips   []GraphChipHint `json:"chips,omitempty"`
 }
 
+// cut is how many more bytes the hint encodes to than what is held of it. A
+// value too long to keep is cut as it is decoded, and the budget of a type's
+// style still counts it whole.
+func (t *GraphTypeHint) cut() int {
+	size := 0
+	for i := range t.When {
+		if value := t.When[i].Value; value != nil {
+			size += value.cut
+		}
+		for _, value := range t.When[i].Values {
+			size += value.cut
+		}
+	}
+	return size
+}
+
 // GraphFoldHint sets the minimum sibling count for a stack.
 type GraphFoldHint struct {
 	AtLeast int `json:"atLeast"`

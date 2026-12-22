@@ -170,6 +170,7 @@ func (b *GraphBudget) checkView(h *GraphHints, pending *GraphBudget) error {
 		hint := &h.Types[i]
 		if wildcardTarget(hint.Target.Type) {
 			view.add(1, hint)
+			view.bytes += hint.cut()
 			continue
 		}
 		cost, ok := pending.exact[hint.Target]
@@ -177,6 +178,7 @@ func (b *GraphBudget) checkView(h *GraphHints, pending *GraphBudget) error {
 			cost = b.exact[hint.Target]
 		}
 		cost.add(1, hint)
+		cost.bytes += hint.cut()
 		pending.exact[hint.Target] = cost
 	}
 	pending.view = view
@@ -184,11 +186,22 @@ func (b *GraphBudget) checkView(h *GraphHints, pending *GraphBudget) error {
 		return graphErrorf("graph: at most %d declarations and %d bytes of relations, lenses and wildcard type hints "+
 			"per plugin, because the style of every type carries them", maxGraphViewDeclarations, maxGraphViewBytes)
 	}
-	for target, cost := range pending.exact {
-		if view.plus(cost).over() {
-			return graphErrorf("graph.types: at most %d declarations and %d bytes of hints in the style of the type %q",
-				maxGraphViewDeclarations, maxGraphViewBytes, echo(target.Type))
-		}
+	if name, over := pending.firstTypeOver(view); over {
+		return graphErrorf("graph.types: at most %d declarations and %d bytes of hints in the style of the type %q",
+			maxGraphViewDeclarations, maxGraphViewBytes, echo(name))
 	}
 	return nil
+}
+
+// firstTypeOver is the first name, in sorted order, of a type whose own hints
+// take its style over the cap on top of view: a refusal names the same type
+// every time.
+func (b *GraphBudget) firstTypeOver(view graphCost) (string, bool) {
+	first, over := "", false
+	for target, cost := range b.exact {
+		if view.plus(cost).over() && (!over || target.Type < first) {
+			first, over = target.Type, true
+		}
+	}
+	return first, over
 }

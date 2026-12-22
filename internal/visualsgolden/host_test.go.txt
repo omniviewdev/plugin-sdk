@@ -376,6 +376,22 @@ func visualsGraphCorpus() []visualsGraphCase {
 	one("declarations of one type over the cap", named("a", 297))
 	one("wildcard bytes over the cap", heavy("apps/*", 20))
 	one("bytes of one type over the cap", heavy("a", 20))
+	// One long value weighs on the style budget in full, although it is also longer than a value may be.
+	valued := func(typ, op, value string) string {
+		return types(hint(typ, `,"when":[{"field":"name","op":"`+op+`",`+value+`}],"tier":1`))
+	}
+	long := func(unit string, n int) string { return `"` + strings.Repeat(unit, n) + `"` }
+	// The bytes of a hint with an empty value, so that the two cases after it stand on each side of the cap.
+	const empty = `{"target":{"provider":"pgo","type":"a"},"when":[{"field":"name","op":"eq","value":""}],"tier":1}`
+	one("a value at the byte cap", valued("a", "eq", `"value":`+long("a", 32<<10-len(empty))))
+	one("a value one byte over the cap", valued("a", "eq", `"value":`+long("a", 32<<10-len(empty)+1)))
+	one("a value heavier than the style budget", valued("a", "eq", `"value":`+long("a", 33000)))
+	one("a value heavier than the wildcard budget", valued("*", "eq", `"value":`+long("a", 33000)))
+	one("values heavier than the style budget together", valued("a", "in", `"values":[`+long("a", 17000)+","+long("b", 17000)+`]`))
+	one("a value that is heavy once escaped", valued("a", "eq", `"value":`+long("<", 6000)))
+	one("a value that is light once unescaped", valued("a", "eq", `"value":`+long(`\u0061`, 6000)))
+	one("a heavy value of escapes and runes", valued("a", "eq", `"value":`+long(`\ud83d\ude00é\n\"\u0001\u2028>`, 1200)))
+	one("a light value of runes", valued("a", "eq", `"value":`+long(`\ud83d\ude00é`, 2000)))
 	packs("wildcard declarations across packs", wildcard("a", 148), wildcard("b", 149), wildcard("c", 148))
 	packs("wildcard bytes across packs", heavy("*", 10), heavy("*", 10))
 	packs("declarations of one type across packs", named("core::v1::Pod", 148), named("core::v1::Pod", 149))

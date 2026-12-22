@@ -83,6 +83,7 @@ func FuzzScalarUnmarshalJSON(f *testing.F) {
 		``, `"`, `"a"`, `1`, `-0`, `1e999`, `true`, `null`, `[]`,
 		`"` + strings.Repeat(`\ud83d\ude00`, 200) + `"`, `"` + strings.Repeat("é", 600) + `\q"`,
 		`"` + strings.Repeat("a", 600) + `\`,
+		`"` + strings.Repeat(`\ud83d\ude00é\n\"\u0001\u2028<`, 100) + "\x81\xe2\x80" + `\ud800"`,
 	} {
 		f.Add([]byte(seed))
 	}
@@ -95,8 +96,17 @@ func FuzzScalarUnmarshalJSON(f *testing.F) {
 		require.LessOrEqual(t, len(value.Text()), mostKept)
 		encoded, err := json.Marshal(value)
 		require.NoError(t, err)
+		if value.Kind() == ScalarString {
+			// What was cut is counted to the byte.
+			var whole string
+			require.NoError(t, json.Unmarshal(bytes.TrimSpace(data), &whole))
+			wholeEncoded, wholeErr := json.Marshal(whole)
+			require.NoError(t, wholeErr)
+			require.Equal(t, len(wholeEncoded), len(encoded)+value.cut)
+		}
 		var again Scalar
 		require.NoError(t, again.UnmarshalJSON(encoded))
+		value.cut = 0 // encoding holds only what was kept
 		if len(value.Text()) <= maxDecodedString {
 			require.Equal(t, value, again)
 		} else {

@@ -130,6 +130,23 @@ func shortenStrings(text []byte) []byte {
 	return append(out, text[kept:]...)
 }
 
+// encodedSize is the length of what [json.Marshal] writes for the string that
+// the well-formed literal decodes to. It works a piece at a time, so it never
+// holds the string whole.
+func encodedSize(literal []byte) int {
+	content := literal[1 : len(literal)-1]
+	size := len(`""`)
+	for start := 0; start < len(content); {
+		end := cutString(content, start)
+		var piece string
+		_ = json.Unmarshal(slices.Concat([]byte{'"'}, content[start:end], []byte{'"'}), &piece) // content is well formed
+		encoded, _ := json.Marshal(piece)                                                       // a string always encodes
+		size += len(encoded) - len(`""`)
+		start = end
+	}
+	return size
+}
+
 // cutString is where the string content of literal, which starts at start, has
 // decoded to maxDecodedString bytes; len(literal) when it never does. It never
 // splits an escape, a surrogate pair or a rune.

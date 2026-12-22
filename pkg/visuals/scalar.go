@@ -23,6 +23,9 @@ type Scalar struct {
 	kind ScalarKind
 	text string
 	num  float64
+	// cut is how many more bytes the string encodes to than what text holds of
+	// it, when it was too long to keep. Only the graph's style budget reads it.
+	cut int
 }
 
 // StringScalar returns a string selector value.
@@ -81,14 +84,19 @@ func (s *Scalar) UnmarshalJSON(data []byte) error {
 	}
 	switch data[0] {
 	case '"':
+		cut := 0
 		if len(data) > maxDecodedString && json.Valid(data) {
-			data = shortenStrings(data)
+			if short := shortenStrings(data); len(short) < len(data) {
+				cut = encodedSize(data) - encodedSize(short)
+				data = short
+			}
 		}
 		var text string
 		if err := json.Unmarshal(data, &text); err != nil {
 			return err
 		}
 		*s = StringScalar(text)
+		s.cut = cut
 	case 't', 'f':
 		var value bool
 		if err := json.Unmarshal(data, &value); err != nil {
