@@ -17,7 +17,9 @@
 // # Fixtures
 //
 // A fixture is evaluated for the checks that name it, those that it expects a result of and those at the other end
-// of a link that it expects. It declares its types whole, with the facts that those checks read.
+// of a link that it expects. An expectation with links, an empty list included, also has every check judged that
+// the finding could be linked to, by explains or same_as. A fixture declares its types whole, with the facts that
+// those checks read.
 //
 // One YAML document. Every YAML file under fixtures/, and beside a fixture that a check names, must be named by a
 // check, so keep fixtures in a directory of their own:

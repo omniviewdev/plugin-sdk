@@ -182,6 +182,26 @@ func (l *linker) add(link Link) {
 	l.links[key] = link
 }
 
+// LinkTargets returns the ids of the checks of the library a finding of which can be linked to a finding of the
+// check with the id: those of a class that its explains or same_as names, and those whose same_as names its class,
+// since a duplicate is declared by either end. They are in the order of their ids.
+func (l *Library) LinkTargets(id string) []string {
+	of, ok := l.Check(id)
+	if !ok {
+		return nil
+	}
+	var out []string
+	for _, other := range l.checks {
+		reaches := func(pattern string) bool { return classMatches(pattern, other.data.Class) }
+		if slices.ContainsFunc(of.data.Explains, func(e check.Explain) bool { return reaches(e.Class) }) ||
+			slices.ContainsFunc(of.data.SameAs, reaches) ||
+			slices.ContainsFunc(other.data.SameAs, func(p string) bool { return classMatches(p, of.data.Class) }) {
+			out = append(out, other.data.ID)
+		}
+	}
+	return out
+}
+
 // classMatches reports whether a class is the one a pattern names: itself, or one under the prefix of a pattern
 // that ends in .*.
 func classMatches(pattern, class string) bool {

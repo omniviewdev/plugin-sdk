@@ -212,15 +212,20 @@ func (h *harness) fixture(path string, data *fixture, claims named) {
 		return
 	}
 	var found []result
-	judges := judgedChecks(data, claims)
+	judges, targets := judgedChecks(data, claims), h.linkTargets(data)
 	for _, c := range h.lib.Checks() {
-		if !judges[c.Data().ID] {
+		id := c.Data().ID
+		if !judges[id] && !targets[id] {
 			continue
 		}
 		for i := range w.subjects {
-			if c.Matches(w.subjects[i].provider, w.subjects[i].given.Type) {
-				found = append(found, h.evaluate(w, c, &w.subjects[i])...)
+			if !c.Matches(w.subjects[i].provider, w.subjects[i].given.Type) {
+				continue
 			}
+			if !judges[id] && !h.judgeable(w, c, &w.subjects[i]) {
+				continue
+			}
+			found = append(found, h.evaluate(w, c, &w.subjects[i])...)
 		}
 	}
 	h.compare(w, claims, found)
@@ -243,6 +248,39 @@ func judgedChecks(data *fixture, claims named) map[string]bool {
 		}
 	}
 	return out
+}
+
+// linkTargets returns the ids of the checks that a finding can be linked to whose links a fixture expects, an
+// empty list included: that there is no other link is held only by judging them.
+func (h *harness) linkTargets(data *fixture) map[string]bool {
+	out := map[string]bool{}
+	for i := range data.Expect {
+		if data.Expect[i].Links == nil {
+			continue
+		}
+		for _, id := range h.lib.LinkTargets(data.Expect[i].Check) {
+			out[id] = true
+		}
+	}
+	return out
+}
+
+// judgeable reports whether a check that is judged only for the links of a fixture compiles for a subject, and
+// says what the fixture lacks where it does not.
+func (h *harness) judgeable(w *world, c *eval.Check, s *judged) bool {
+	program, issues := c.Program(s.env)
+	if program != nil {
+		return true
+	}
+	said := w.path + " " + c.Data().ID + " " + s.given.Type
+	if !h.reported[said] {
+		h.reported[said] = true
+		for _, issue := range issues {
+			h.failf("fixture %s: links: the check %s can be linked to and cannot be judged for the type %s: %s: %s",
+				w.path, c.Data().ID, s.given.Type, issue.Field, issue.Message)
+		}
+	}
+	return false
 }
 
 // expected holds what the expectations of a fixture say by themselves: each item of evidence has a value or the
