@@ -174,14 +174,14 @@
     {
       "id": "sdk/resource@5",
       "native": "ResourceWire",
-      "revision": 2,
+      "revision": 3,
       "kind": [
         "proto",
         "wire-json",
         "traits"
       ],
       "direction": "both",
-      "digest": "sha256:d4a6aadc99338c2e483f2a4f86e6749e379fe802aaf8177e86dcf22c55cc7ab5",
+      "digest": "sha256:12a4500e15a47903a584a5232bdfe43beae950c56f47235a8fc9dece56a1613f",
       "items": [
         {
           "key": "enum:omniview.sdk.common.v1.ConnectionAutoConnectRetry",
@@ -604,6 +604,10 @@
           "since": 1
         },
         {
+          "key": "message:omniview.resource.v2.StatusCondition",
+          "since": 3
+        },
+        {
           "key": "message:omniview.resource.v2.StatusRole",
           "since": 1
         },
@@ -698,6 +702,10 @@
         {
           "key": "negotiated:trait:searchMetadata",
           "since": 2
+        },
+        {
+          "key": "negotiated:trait:statusConditions",
+          "since": 3
         },
         {
           "key": "negotiated:trait:typePresentation",
@@ -846,6 +854,10 @@
         {
           "key": "trait:sourceSessions",
           "since": 0
+        },
+        {
+          "key": "trait:statusConditions",
+          "since": 3
         },
         {
           "key": "trait:streamingActions",

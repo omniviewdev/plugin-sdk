@@ -29,9 +29,12 @@ const (
 	MaxColumnIDBytes             = 64
 	MaxColumnTitleBytes          = 64
 	MaxColumnDescriptionBytes    = 256
-	MaxStatusWordBytes           = 128
+	MaxStatusWordBytes           = 128 // a status word, and a condition type that gives one
 	MaxPresentationGroupBytes    = 64
 )
+
+// MaxPresentationStatusConditions bounds the status conditions of one type.
+const MaxPresentationStatusConditions = 4
 
 // CellKind is how a host draws the value of a column.
 type CellKind string
@@ -85,13 +88,33 @@ type TypePresentation struct {
 	Columns []ColumnHint `json:"columns,omitempty"`
 	// CreatedField is where the creation time is.
 	CreatedField FieldPath `json:"createdField,omitempty"`
-	// StatusField is where the status word is.
+	// StatusField is where the status word is. With StatusConditions, it is used
+	// when they give no word.
 	StatusField FieldPath `json:"statusField,omitempty"`
 	// StatusRoles maps a status word to one of the seven StatusRole values, at most
 	// MaxPresentationStatusRoles words. A word it does not name has no role.
 	StatusRoles map[string]string `json:"statusRoles,omitempty"`
 	// ConditionsField says where the list of conditions is.
 	ConditionsField *ConditionsHint `json:"conditionsField,omitempty"`
+	// StatusConditions takes the type's status word from a condition of the record, at
+	// most MaxPresentationStatusConditions entries. It needs ConditionsField, which
+	// says where the conditions are: without it the entries do nothing, and
+	// ValidateAuthoredCatalog refuses the declaration. It does not change a column:
+	// a column of CellKindStatus always reads its own Path.
+	//
+	// A host looks for the entries in their order. The first entry whose Type the
+	// record has a condition of decides, and no later entry is looked for; of two
+	// conditions of that type, the first of the record's list counts. The word is the
+	// entry's True when the condition's status is true and its False when the status
+	// is false, and StatusRoles gives the role of that word. A status is true when the
+	// status member is the boolean true or the text "true" in any ASCII case, and false
+	// likewise. When there is no word (the status is neither, or the entry's word for
+	// it is empty), and when the record has a condition of no listed type, StatusField
+	// applies as it does without this member. An entry with one word still ends the
+	// search: list it last, unless StatusField is wanted for its other outcome.
+	//
+	// It travels only to a host that announced FeatureStatusConditions.
+	StatusConditions []StatusCondition `budget:"free-when-absent" json:"statusConditions,omitempty"`
 	// ReadOnlyPaths are the paths the server owns: a person never writes them, and
 	// a diff of an edit leaves them out. At most MaxPresentationReadOnlyPaths.
 	ReadOnlyPaths []FieldPath `json:"readOnlyPaths,omitempty"`
@@ -107,13 +130,27 @@ type ColumnHint struct {
 	// ID is stable within the type.
 	ID    string `json:"id"`
 	Title string `json:"title"`
-	// Path is where the value is in the body of a record.
+	// Path is where the value is in the body of a record. A column of CellKindStatus
+	// reads it too: StatusConditions do not apply to a column.
 	Path FieldPath `json:"path"`
 	Cell CellKind  `json:"cell"`
 	// Priority is 0 for a column that is always shown and 1 for one that wide
 	// screens show.
 	Priority    int    `json:"priority"`
 	Description string `json:"description,omitempty"`
+}
+
+// StatusCondition names one condition type and the status word for each outcome of
+// it. See TypePresentation.StatusConditions for how a host reads it.
+type StatusCondition struct {
+	// Type is the condition type as a record spells it, compared byte for byte with
+	// the member that ConditionsHint.Type names. It is 1 to MaxStatusWordBytes bytes.
+	Type string `json:"type"`
+	// True is the status word when the condition is true, and False when it is false,
+	// each at most MaxStatusWordBytes bytes. An empty one is no word. At least one of
+	// the two is set.
+	True  string `json:"true,omitempty"`
+	False string `json:"false,omitempty"`
 }
 
 // ConditionsHint says where the conditions of a record are and which member of each
@@ -143,6 +180,9 @@ func (p *TypePresentation) Validate() error {
 	if len(p.ReadOnlyPaths) > MaxPresentationReadOnlyPaths {
 		return limited("presentation declares too many read-only paths")
 	}
+	if len(p.StatusConditions) > MaxPresentationStatusConditions {
+		return limited("presentation declares too many status conditions")
+	}
 	if err := validateColumns(p); err != nil {
 		return err
 	}
@@ -156,6 +196,9 @@ func (p *TypePresentation) Validate() error {
 		return err
 	}
 	if err := validateConditionsHint(p.ConditionsField); err != nil {
+		return err
+	}
+	if err := validateStatusConditions(p); err != nil {
 		return err
 	}
 	if err := validateReadOnlyPaths(p.ReadOnlyPaths); err != nil {
@@ -182,6 +225,48 @@ func validateStatusRoles(roles map[string]string) error {
 		}
 	}
 	return nil
+}
+
+// validateAuthored is Validate with the rules that only the author of a declaration
+// meets: what breaks one of them does nothing where a block is encoded or read, so
+// a host that withholds a member of a block it was sent can still encode it.
+func (p *TypePresentation) validateAuthored() error {
+	if err := p.Validate(); err != nil {
+		return err
+	}
+	if p != nil && len(p.StatusConditions) > 0 && p.ConditionsField == nil {
+		return invalid("presentation has status conditions and no conditions field")
+	}
+	return nil
+}
+
+func validateStatusConditions(p *TypePresentation) error {
+	for i := range p.StatusConditions {
+		condition := &p.StatusConditions[i]
+		if err := validateStatusCondition(condition); err != nil {
+			return err
+		}
+		for j := range i {
+			if p.StatusConditions[j].Type == condition.Type {
+				return invalid("presentation declares a status condition type twice")
+			}
+		}
+	}
+	return nil
+}
+
+// validateStatusCondition checks one status condition alone.
+func validateStatusCondition(c *StatusCondition) error {
+	if err := validateBoundedText(c.Type, MaxStatusWordBytes, "status condition type"); err != nil {
+		return err
+	}
+	if c.True == "" && c.False == "" {
+		return invalid("presentation status condition gives no word")
+	}
+	if err := validateBoundedTextOrEmpty(c.True, MaxStatusWordBytes, "status word"); err != nil {
+		return err
+	}
+	return validateBoundedTextOrEmpty(c.False, MaxStatusWordBytes, "status word")
 }
 
 func validateReadOnlyPaths(paths []FieldPath) error {
@@ -410,6 +495,7 @@ func (p *TypePresentation) Clone() *TypePresentation {
 		}
 	}
 	out.StatusRoles = maps.Clone(p.StatusRoles)
+	out.StatusConditions = slices.Clone(p.StatusConditions)
 	if p.ConditionsField != nil {
 		conditions := *p.ConditionsField
 		conditions.Path = take(conditions.Path)
@@ -427,6 +513,9 @@ func (p *TypePresentation) Clone() *TypePresentation {
 // UnmarshalJSON decodes TypePresentation, rejecting duplicate members, unknown
 // fields, nulls and invalid values.
 func (p *TypePresentation) UnmarshalJSON(data []byte) error {
+	if err := admitPresentationJSON(data, (*jsonTreeReader).presentationBlock); err != nil {
+		return err
+	}
 	type plain TypePresentation
 	var out plain
 	if _, err := decodeDomainObject(data, &out); err != nil {
@@ -443,6 +532,9 @@ func (p *TypePresentation) UnmarshalJSON(data []byte) error {
 // UnmarshalJSON decodes ColumnHint, rejecting duplicate members, unknown fields,
 // nulls and invalid values.
 func (c *ColumnHint) UnmarshalJSON(data []byte) error {
+	if err := admitPresentationJSON(data, (*jsonTreeReader).presentationColumn); err != nil {
+		return err
+	}
 	type plain ColumnHint
 	var out plain
 	if _, err := decodeDomainObject(data, &out, "id", "title", "path", "cell"); err != nil {
@@ -456,9 +548,31 @@ func (c *ColumnHint) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// UnmarshalJSON decodes StatusCondition, rejecting duplicate members, unknown
+// fields, nulls and invalid values.
+func (c *StatusCondition) UnmarshalJSON(data []byte) error {
+	if err := admitPresentationJSON(data, (*jsonTreeReader).presentationStatusCondition); err != nil {
+		return err
+	}
+	type plain StatusCondition
+	var out plain
+	if _, err := decodeDomainObject(data, &out, "type"); err != nil {
+		return err
+	}
+	value := StatusCondition(out)
+	if err := validateStatusCondition(&value); err != nil {
+		return err
+	}
+	*c = value
+	return nil
+}
+
 // UnmarshalJSON decodes ConditionsHint, rejecting duplicate members, unknown
 // fields, nulls and invalid values.
 func (c *ConditionsHint) UnmarshalJSON(data []byte) error {
+	if err := admitPresentationJSON(data, (*jsonTreeReader).presentationConditions); err != nil {
+		return err
+	}
 	type plain ConditionsHint
 	var out plain
 	if _, err := decodeDomainObject(data, &out, "path", "type", "status"); err != nil {

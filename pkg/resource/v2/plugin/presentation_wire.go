@@ -24,6 +24,7 @@ const (
 	columnHintMessage       protoreflect.Name = "ColumnHint"
 	statusRoleMessage       protoreflect.Name = "StatusRole"
 	conditionsHintMessage   protoreflect.Name = "ConditionsHint"
+	statusConditionMessage  protoreflect.Name = "StatusCondition"
 
 	// Field numbers are untyped so that a switch on one is not an enum switch.
 	presentationColumnsField       = 1
@@ -31,6 +32,7 @@ const (
 	presentationReadOnlyPathsField = 6
 	presentationGroupField         = 7
 	presentationListField          = 8
+	presentationConditionsField    = 9
 	fieldPathSegmentsField         = 1
 	columnIDField                  = 1
 	columnTitleField               = 2
@@ -53,6 +55,8 @@ func presentationWireLimit(d protoreflect.MessageDescriptor, number protoreflect
 			limit, slot = resourcev2.MaxPresentationStatusRoles, 1
 		case presentationReadOnlyPathsField:
 			limit, slot = resourcev2.MaxPresentationReadOnlyPaths, 2
+		case presentationConditionsField:
+			limit, slot = resourcev2.MaxPresentationStatusConditions, 3
 		}
 	case fieldPathMessage:
 		if number == fieldPathSegmentsField {
@@ -83,6 +87,9 @@ func presentationTextLimit(f protoreflect.FieldDescriptor) int {
 		if f.Number() == statusRoleWordField {
 			limit = resourcev2.MaxStatusWordBytes
 		}
+	case statusConditionMessage:
+		// A condition type and two status words.
+		limit = resourcev2.MaxStatusWordBytes
 	case conditionsHintMessage:
 		// The members of a condition are keys, like a segment of a path.
 		limit = resourcev2.MaxFieldPathSegmentBytes

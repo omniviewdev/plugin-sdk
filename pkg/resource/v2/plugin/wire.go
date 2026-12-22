@@ -90,7 +90,7 @@ type wireMessage struct {
 	patchChanges     int
 	patchBytes       int
 	derived          [3]int
-	presentation     [3]int
+	presentation     [4]int
 	environment      int
 	searchWords      [3]int
 	historyPatterns  int
