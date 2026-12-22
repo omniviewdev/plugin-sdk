@@ -170,9 +170,7 @@ type Program struct {
 	segments []segment
 	// static says the message has no placeholder, and segments holds the one text.
 	static bool
-	// fixNames holds the names that the expressions of the fixes read, and disabled the ids of the fixes of
-	// which one does not compile.
-	fixNames []string
+	// disabled holds the ids of the fixes of which an expression does not compile.
 	disabled []string
 }
 
@@ -244,7 +242,6 @@ func (c *Check) compile(env Env) programEntry {
 		evidence: nil,
 		segments: nil,
 		static:   false,
-		fixNames: nil,
 		disabled: nil,
 	}
 	checking, structs, err := c.environment(env)
@@ -339,15 +336,13 @@ func (c *Check) compileFixes(
 	disabled := make(map[int]bool)
 	for _, e := range expressions {
 		var found problems
-		switch ast, problem := c.fixSyntax(env, e.source); {
+		switch _, problem := c.fixSyntax(env, e.source); {
 		case extended == nil:
 			c.failf(&found, "fixes", "%s", errEnvironment)
 		case problem != "":
 			c.failf(&found, e.field, "%s", problem)
 		default:
-			if checked, _ := c.expression(extended, e.field, e.source, &found); checked != nil {
-				p.fixNames = append(p.fixNames, globalNames(ast)...)
-			}
+			c.expression(extended, e.field, e.source, &found)
 		}
 		if len(found.kept) > 0 {
 			disabled[e.fix] = true

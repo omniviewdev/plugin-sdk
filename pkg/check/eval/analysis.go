@@ -134,23 +134,28 @@ func (c *Check) readFixes(parser *cel.Env, facts map[string]bool) {
 	}
 }
 
-// admitNames records which bindings the expressions that judge a subject name, and whether the key of an
-// element is read from data of the subject: self, or a binding, in the key itself or in the list whose element
-// the key reads.
+// admitNames records which bindings the verdict of a check names, in an expression that decides or describes it
+// or as the objects that explains reaches, and whether the key of an element is read from data of the subject:
+// self, or a binding, in the key itself or in the list whose element the key reads. A fix is not run with the
+// verdict, so it names nothing here.
 func (c *Check) admitNames(names map[string][]string) {
 	for i := range c.bindings {
+		declared := &c.bindings[i]
 		for _, read := range names {
-			c.bindings[i].named = c.bindings[i].named ||
-				(!c.bindings[i].hidden && slices.Contains(read, c.bindings[i].name))
+			declared.named = declared.named || (!declared.hidden && slices.Contains(read, declared.name))
 		}
+		declared.named = declared.named || slices.ContainsFunc(c.data.Explains, func(e check.Explain) bool {
+			return e.Via == declared.name
+		})
 	}
 	each := c.data.Each
 	if each == nil {
 		return
 	}
 	ofSubject := func(name string) bool {
-		_, binding := c.data.Bind[name]
-		return name == selfVar || binding
+		return name == selfVar || slices.ContainsFunc(c.bindings, func(b declaredBinding) bool {
+			return !b.hidden && b.name == name
+		})
 	}
 	key := names["each.key"]
 	c.keyOfSubject = slices.ContainsFunc(key, ofSubject) ||

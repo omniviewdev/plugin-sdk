@@ -12,12 +12,12 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-func evaluateOn(t *testing.T, data check.Check, subject eval.Subject) []eval.Evaluation {
+func evaluateOn(t *testing.T, data check.Check, subject eval.Subject, others ...check.Check) []eval.Evaluation {
 	t.Helper()
-	lib, _ := eval.Compile(owner, pack(data))
+	lib, refused := eval.Compile(owner, pack(append([]check.Check{data}, others...)...))
 	compiled, ok := lib.Check(data.ID)
 	if !ok {
-		t.Fatal("the check is not in the library")
+		t.Fatalf("the check is not in the library: %v", refused)
 	}
 	program, issues := compiled.Program(eval.Env{})
 	if len(issues) != 0 {
@@ -67,7 +67,8 @@ func TestAKeyOfSubjectDataGivesASensitiveSubjectNoParts(t *testing.T) {
 		closed := subject
 		closed.Sensitive, closed.Body = true, nil
 		out := evaluateOn(t, data, closed)
-		if len(out) != 1 || out[0].Part != nil || out[0].Result.Reason != check.ReasonForbidden {
+		if len(out) != 1 || out[0].Part != nil || out[0].Result.Reason != check.ReasonForbidden ||
+			out[0].Result.Detail != "the key of each reads data of a sensitive subject" {
 			t.Errorf("%s: sensitive: %+v", name, out)
 		}
 	}
@@ -76,6 +77,48 @@ func TestAKeyOfSubjectDataGivesASensitiveSubjectNoParts(t *testing.T) {
 	constant.Each = &check.Each{In: `["x"]`, As: "self_", Key: "self_"}
 	if out := evaluateOn(t, constant, eval.Subject{Sensitive: true}); len(out) != 1 || out[0].Part == nil {
 		t.Errorf("a key of the pack's own text: %+v", out)
+	}
+	// A binding that is named as a type is no variable: the name is the type's.
+	typed := boundCheck("int", metric(), "true")
+	typed.Each = &check.Each{In: `["x"]`, As: "p", Key: `type(1) == int ? "a" : "b"`}
+	out := evaluateOn(t, typed, eval.Subject{Sensitive: true, Bindings: &bound{values: map[string]eval.BindingValue{
+		"int": {Metric: &check.MetricValue{Value: 1, At: at()}},
+	}}})
+	if len(out) != 1 || out[0].Part == nil || out[0].Part.Name != "a" {
+		t.Errorf("a key that names a type: %+v", out)
+	}
+}
+
+// A fix is not run with the verdict, so what only a fix names is not needed to judge.
+func TestOnlyWhatJudgesOrDescribesNamesABinding(t *testing.T) {
+	rollback := fix(map[string]string{"a": "1"})
+	rollback[0].Rollback = &check.Rollback{
+		Action: &check.ActionRef{Plugin: owner, ID: "scale"}, Params: map[string]string{"a": "owners.size()"},
+	}
+	for name, row := range map[string]struct {
+		change func(*check.Check)
+		want   check.Outcome
+	}{
+		"a fix":      {func(c *check.Check) { c.Fixes = fix(map[string]string{"a": "owners.size()"}) }, check.OutcomeFire},
+		"a rollback": {func(c *check.Check) { c.Fixes = rollback }, check.OutcomeFire},
+		"a disabled fix": {func(c *check.Check) {
+			c.Fixes = fix(map[string]string{"a": "owners.size()", "b": "nope"})
+		}, check.OutcomeFire},
+		"evidence": {func(c *check.Check) {
+			c.Evidence = map[string]string{"n": "owners.size()"}
+		}, check.OutcomeUnknown},
+		"explains": {func(c *check.Check) {
+			c.Class, c.Explains = "a.cause", []check.Explain{{Class: "a.b", Via: "owners", Reason: "it owns them"}}
+		}, check.OutcomeUnknown},
+	} {
+		data := boundCheck("owners", related(), "true")
+		row.change(&data)
+		// The class that the link of explains names.
+		effect := widgetCheck()
+		effect.ID, effect.Class = owner+"/widget.effect", "a.b"
+		if got := evaluateOn(t, data, stringSubject("a"), effect)[0].Result; got.Outcome != row.want {
+			t.Errorf("%s: %+v", name, got)
+		}
 	}
 }
 
@@ -166,9 +209,14 @@ func TestAResponseOfAnotherKindIsInvalid(t *testing.T) {
 		"a detector for nodes": {
 			related(), eval.BindingValue{Detector: &resourcev2.Value{Kind: "bool"}}, check.ReasonInvalid,
 		},
-		"no events":             {events, eval.BindingValue{}, ""},
-		"an empty list":         {events, eval.BindingValue{Events: []check.EventValue{}}, ""},
-		"no changes of a count": {history(check.HistoryCount), eval.BindingValue{}, ""},
+		"no nodes for events":    {events, eval.BindingValue{Related: []check.RelatedNode{}}, check.ReasonInvalid},
+		"no changes for events":  {events, eval.BindingValue{Changes: []check.HistoryChange{}}, check.ReasonInvalid},
+		"no versions for events": {events, eval.BindingValue{Versions: []check.HistoryVersion{}}, check.ReasonInvalid},
+		"no findings for events": {events, eval.BindingValue{Findings: []check.FindingValue{}}, check.ReasonInvalid},
+		"no events for nodes":    {related(), eval.BindingValue{Events: []check.EventValue{}}, check.ReasonInvalid},
+		"no events":              {events, eval.BindingValue{}, ""},
+		"an empty list":          {events, eval.BindingValue{Events: []check.EventValue{}}, ""},
+		"no changes of a count":  {history(check.HistoryCount), eval.BindingValue{}, ""},
 	} {
 		data := boundCheck("x", row.binding, `x != 1`)
 		if row.binding.History != nil && row.binding.History.Kind == check.HistoryCount {

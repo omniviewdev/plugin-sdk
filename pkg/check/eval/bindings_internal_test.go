@@ -62,6 +62,29 @@ func TestRelatedNodesAreChargedBeforeTheyAreBuilt(t *testing.T) {
 	}
 }
 
+func TestNothingIsReadAfterABodyReadThatCancels(t *testing.T) {
+	data := widgetCheck()
+	data.Needs = []check.Need{check.NeedBody}
+	data.Bind = map[string]check.Binding{"a": {Detector: &check.Detector{Name: "d"}}}
+	data.When = `self.body.x == 1 && self.facts.first == "x" && a`
+	p, _ := load(t, data).Program(Env{})
+	ctx, cancel := context.WithCancel(context.Background())
+	facts := &countingFacts{facts: facts{"first": text("x")}, asked: map[string]int{}}
+	reader := &cancellingReader{cancel: cancel, asked: nil}
+	b := newBinding(passthrough{})
+	b.reset(Subject{
+		Source: nil, Sensitive: false, Facts: facts, Bindings: reader,
+		Body: func(context.Context) (resourcev2.Value, error) {
+			cancel()
+			return resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{}}, nil
+		},
+	})
+	_, _, err := b.evaluate(ctx, p, request{params: nil, now: epoch(), fired: nil}, nil)
+	if !errors.Is(err, context.Canceled) || len(facts.asked) != 0 || len(reader.asked) != 0 {
+		t.Fatalf("facts %v, bindings %v, %v", facts.asked, reader.asked, err)
+	}
+}
+
 // cancellingReader ends the context of the evaluation as it answers, and records what it was asked.
 type cancellingReader struct {
 	cancel context.CancelFunc

@@ -130,13 +130,14 @@ func ofAnotherKind(declaration check.Binding, given *BindingValue) bool {
 	if declaration.History != nil {
 		history = declaration.History.Kind
 	}
-	return (declaration.Related == nil && len(given.Related) > 0) ||
-		(history != check.HistoryChanges && len(given.Changes) > 0) ||
+	// An empty list of another kind is still the answer to another question.
+	return (declaration.Related == nil && given.Related != nil) ||
+		(history != check.HistoryChanges && given.Changes != nil) ||
 		(history != check.HistoryCount && given.Count != 0) ||
-		(history != check.HistoryVersions && len(given.Versions) > 0) ||
+		(history != check.HistoryVersions && given.Versions != nil) ||
 		(declaration.Metric == nil && given.Metric != nil) ||
-		(declaration.Events == nil && len(given.Events) > 0) ||
-		(declaration.Findings == nil && len(given.Findings) > 0) ||
+		(declaration.Events == nil && given.Events != nil) ||
+		(declaration.Findings == nil && given.Findings != nil) ||
 		(declaration.Detector == nil && given.Detector != nil)
 }
 

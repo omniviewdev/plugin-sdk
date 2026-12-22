@@ -234,7 +234,8 @@ func (b *binding) readBody(ctx context.Context) failure {
 // reads without testing for presence, in name order.
 func (b *binding) prepare(ctx context.Context, p *Program) failure {
 	if p.check.needsBody {
-		if fail := b.readBody(ctx); fail.failed() {
+		// The read may have outlived the context: nothing else is asked then.
+		if fail := b.readBody(ctx); fail.failed() || ctx.Err() != nil {
 			return fail
 		}
 	}
@@ -256,7 +257,7 @@ func (b *binding) prepare(ctx context.Context, p *Program) failure {
 	// out rather than unknown.
 	for i := range p.check.bindings {
 		declared := &p.check.bindings[i]
-		if b.subject.Bindings == nil && !declared.named && !slices.Contains(p.fixNames, declared.name) {
+		if b.subject.Bindings == nil && !declared.named {
 			continue
 		}
 		fail := b.readBinding(ctx, p, declared)
