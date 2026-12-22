@@ -1,0 +1,35 @@
+[
+  {
+    "surface": "host/action@1",
+    "items": [
+      "action:example/service.scale",
+      "action:example/service.set-memory"
+    ]
+  },
+  {
+    "surface": "host/check-facts@1",
+    "items": [
+      "fact:name",
+      "fact:replicas",
+      "fact:startedAt",
+      "fact:state",
+      "fact:statusRole"
+    ]
+  },
+  {
+    "surface": "host/check-pack@1",
+    "items": [
+      "binding:events",
+      "binding:findings",
+      "binding:history",
+      "binding:metric",
+      "binding:related",
+      "feature:clock",
+      "feature:each",
+      "feature:explains",
+      "feature:same-as",
+      "need:body",
+      "schema:omniview.checks/v1"
+    ]
+  }
+]

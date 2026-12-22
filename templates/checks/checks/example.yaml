@@ -1,0 +1,225 @@
+# A sample check pack for a provider named example, with the types service, host and job. Each check shows one
+# thing a check can do. The fixtures under fixtures/ prove that each fires, clears and cannot tell:
+# go test runs them.
+schema: omniview.checks/v1
+checks:
+  # The smallest check: one fact of the subject.
+  - id: example/service.degraded
+    version: 1.0.0
+    title: Service is not healthy
+    category: availability
+    class: service.unhealthy
+    severity: error
+    maturity: stable
+    target: {provider: example, type: service}
+    when: self.facts.statusRole in ["failed", "degraded"]
+    evidence:
+      status: self.facts.statusRole
+    message: "{self.facts.name} is not healthy"
+    # An alert of this class on the same service is the same problem, so the two are shown as one.
+    same_as: [alert.service-down]
+    fixes:
+      - id: investigate
+        title: Find out why the service is unhealthy
+        steps: docs/service-degraded.md
+    docs: docs/service-degraded.md
+    tests:
+      fires: [fixtures/service-degraded.yaml]
+      clears: [fixtures/service-degraded.yaml]
+      unknown: [fixtures/service-degraded.yaml]
+
+  # One finding for each container, read from the body of the service.
+  - id: example/service.container-without-limit
+    version: 1.0.0
+    title: Container has no memory limit
+    category: reliability
+    class: resources.limits
+    severity: warning
+    maturity: stable
+    target: {provider: example, type: service}
+    needs: [body]
+    each: {in: self.body.containers, as: c, key: c.name}
+    when: "!has(c.memoryLimit)"
+    message: "Container {c.name} of {self.facts.name} has no memory limit"
+    tests:
+      fires: [fixtures/container-without-limit.yaml]
+      clears: [fixtures/container-without-limit.yaml]
+      unknown: [fixtures/container-without-limit.yaml]
+
+  # A number that a person can change, and a fix that calls an action and can be undone.
+  - id: example/service.too-few-replicas
+    version: 1.0.0
+    title: Service has too few replicas
+    category: reliability
+    class: service.capacity
+    severity: warning
+    maturity: stable
+    target: {provider: example, type: service}
+    params:
+      minimum: {schema: {type: integer, minimum: 1}, default: 2}
+    when: self.facts.replicas < params.minimum
+    evidence:
+      replicas: self.facts.replicas
+    message: "{self.facts.name} has fewer replicas than its minimum"
+    fixes:
+      - id: scale-up
+        title: Scale up to the minimum
+        action: {plugin: example, id: service.scale}
+        params: {replicas: params.minimum}
+        verify: {within: 10m}
+        rollback:
+          action: {plugin: example, id: service.scale}
+          params: {replicas: evidence.replicas}
+        # A person may let this fix run on its own. That needs a rollback and a stable check.
+        automation: eligible
+    tests:
+      fires: [fixtures/too-few-replicas.yaml, fixtures/too-few-replicas-override.yaml]
+      clears: [fixtures/too-few-replicas.yaml]
+      unknown: [fixtures/too-few-replicas.yaml]
+
+  # A check about age. clock gives it now, rounded to the step, and judges it again at that pace.
+  - id: example/job.stuck
+    version: 1.0.0
+    title: Job has been running for too long
+    category: availability
+    class: job.stuck
+    severity: warning
+    maturity: stable
+    target: {provider: example, type: job}
+    clock: 1m
+    when: >
+      self.facts.state == "running" && now - timestamp(self.facts.startedAt) > duration("1h")
+    message: "{self.facts.name} has been running for more than an hour"
+    tests:
+      fires: [fixtures/job-stuck.yaml]
+      clears: [fixtures/job-stuck.yaml]
+      unknown: [fixtures/job-stuck.yaml]
+
+  # A cause. Its finding groups the findings of the services that run on the host.
+  - id: example/host.down
+    version: 1.0.0
+    title: Host is down
+    category: availability
+    class: host.down
+    severity: error
+    maturity: stable
+    target: {provider: example, type: host}
+    bind:
+      services: {related: {follow: [{rel: runs_on, dir: in, type: service}]}}
+    when: self.facts.statusRole == "failed"
+    message: "{self.facts.name} is down"
+    explains:
+      - class: service.unhealthy
+        via: services
+        reason: The service runs on this host.
+    tests:
+      fires: [fixtures/host-down.yaml]
+      clears: [fixtures/host-down.yaml]
+      unknown: [fixtures/host-down.yaml]
+
+  # A combined risk: it reads the other findings of the service.
+  - id: example/service.several-problems
+    version: 1.0.0
+    title: Service has several problems at once
+    category: reliability
+    class: risk.combined
+    severity: error
+    maturity: stable
+    target: {provider: example, type: service}
+    bind:
+      problems: {findings: {of: self, classes: ["service.*"]}}
+    when: problems.size() >= 2
+    evidence:
+      count: problems.size()
+    message: "{self.facts.name} has {evidence.count} problems at once"
+    tests:
+      fires: [fixtures/several-problems.yaml]
+      clears: [fixtures/several-problems.yaml]
+      unknown: [fixtures/several-problems.yaml]
+
+  # A signal, averaged over a window.
+  - id: example/service.high-cpu
+    version: 1.0.0
+    title: Service is using too much CPU
+    category: performance
+    class: resources.cpu
+    severity: warning
+    maturity: stable
+    target: {provider: example, type: service}
+    params:
+      threshold: {schema: {type: number, minimum: 0, maximum: 1}, default: 0.8}
+    bind:
+      cpu: {metric: {signal: cpu.usage, aggregate: avg, window: 15m}}
+    # The threshold is a ratio. The lookup has no answer for a value in another unit, so the check cannot tell.
+    when: '{"ratio": cpu.value}[cpu.unit] > params.threshold'
+    evidence:
+      cpu: cpu.value
+    message: "{self.facts.name} is using too much CPU"
+    tests:
+      fires: [fixtures/high-cpu.yaml]
+      clears: [fixtures/high-cpu.yaml]
+      unknown: [fixtures/high-cpu.yaml]
+
+  # Events about the subject, filtered by reason.
+  - id: example/service.restarting
+    version: 1.0.0
+    title: One restart event keeps repeating
+    description: >-
+      One restart event of the service happened five times or more in 15 minutes. Events are not added up: two
+      different events of three each do not count.
+    category: availability
+    class: service.restarts
+    severity: warning
+    maturity: stable
+    target: {provider: example, type: service}
+    bind:
+      restarts: {events: {reasons: [Restarted], window: 15m}}
+    when: restarts.exists(e, e.count >= 5)
+    evidence:
+      counts: restarts.filter(e, e.count >= 5).map(e, e.count)
+    message: "{self.facts.name} has a restart event that happened five times or more in 15 minutes"
+    tests:
+      fires: [fixtures/restarting.yaml]
+      clears: [fixtures/restarting.yaml]
+      unknown: [fixtures/restarting.yaml]
+
+  # A change that led to a failure: the history of a related object.
+  - id: example/service.out-of-memory-after-limit-lowered
+    version: 1.0.0
+    title: Container ran out of memory after its limit was lowered
+    category: reliability
+    class: resources.memory
+    severity: error
+    maturity: stable
+    target: {provider: example, type: service}
+    needs: [body]
+    bind:
+      deployment: {related: {follow: [{rel: owns, dir: in, type: deployment}], max: 1}}
+      limitChanges: {history: {of: deployment, field: spec.memoryLimit, window: 24h, kind: changes}}
+    each: {in: self.body.containers, as: c, key: c.name}
+    # Only the last change of the limit counts: changes are listed oldest first. It happened before the exit, it
+    # lowered the limit, and that limit is still the one of the container.
+    when: >
+      has(c.lastExit) && c.lastExit.reason == "OutOfMemory" && limitChanges.size() > 0 &&
+      limitChanges[limitChanges.size() - 1].at < timestamp(c.lastExit.finishedAt) &&
+      limitChanges[limitChanges.size() - 1].after < limitChanges[limitChanges.size() - 1].before &&
+      limitChanges[limitChanges.size() - 1].after == c.memoryLimit
+    evidence:
+      before: limitChanges[limitChanges.size() - 1].before
+      after: limitChanges[limitChanges.size() - 1].after
+    message: >-
+      Container {c.name} of {self.facts.name} ran out of memory after its limit was lowered from {evidence.before}
+      to {evidence.after}
+    fixes:
+      - id: restore-limit
+        title: Restore the previous memory limit
+        action: {plugin: example, id: service.set-memory}
+        params: {container: c.name, memory: evidence.before}
+        verify: {within: 10m}
+        rollback:
+          action: {plugin: example, id: service.set-memory}
+          params: {container: c.name, memory: evidence.after}
+    tests:
+      fires: [fixtures/out-of-memory.yaml]
+      clears: [fixtures/out-of-memory.yaml]
+      unknown: [fixtures/out-of-memory.yaml]

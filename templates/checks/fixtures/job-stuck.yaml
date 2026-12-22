@@ -1,0 +1,34 @@
+# The time of the evaluation is now, at the top of this file.
+types:
+  - type: job
+    displayName: Job
+    identityDimensions: [{name: namespace, allowEmpty: false}]
+    queryDimensions: [{name: namespace, allowEmpty: false}]
+    representations: []
+    capabilities: []
+    acquireOnConnect: false
+    environment: [{scheme: example.account.v1, id: "1234", strength: strong}]
+    facts:
+      - {name: state, kind: string}
+      - {name: startedAt, kind: string}
+now: 2026-12-01T12:00:00Z
+subjects:
+  - id: report
+    type: job
+    address: {id: report, scope: {namespace: shop}}
+    facts: {state: running, startedAt: "2026-12-01T09:00:00Z"}
+  - id: backup
+    type: job
+    address: {id: backup, scope: {namespace: shop}}
+    facts: {state: running, startedAt: "2026-12-01T11:30:00Z"}
+  - id: import
+    type: job
+    address: {id: import, scope: {namespace: shop}}
+    facts: {state: running}
+expect:
+  - subject: report
+    check: example/job.stuck
+    outcome: fire
+    message: report has been running for more than an hour
+  - {subject: backup, check: example/job.stuck, outcome: clear}
+  - {subject: import, check: example/job.stuck, outcome: unknown, reason: missing}
