@@ -381,12 +381,16 @@ func TestCompareFoldersAreBounded(t *testing.T) {
 	require.Equal(t, contract.VerdictUnreadable, report.Verdict())
 	require.Error(t, report.Err)
 
+	// A file that the listing says is small and is not: it is read through the limit of a snapshot.
 	var read int
-	huge := countingFS{files: fstest.MapFS{
-		contract.SnapshotFile("sdk/a@1"): {Data: make([]byte, 8*contract.MaxSnapshotBytes)},
-	}, read: &read}
-	report = contract.CompareFolders(huge, fstest.MapFS{})
+	grown := leakyFS{
+		MapFS: fstest.MapFS{contract.SnapshotFile("sdk/a@1"): {Data: []byte("{}")}},
+		read:  &read, size: 2 * contract.MaxSnapshotBytes,
+	}
+	report = contract.CompareFolders(grown, fstest.MapFS{})
+	require.NoError(t, report.Err)
 	require.Equal(t, contract.VerdictUnreadable, report.Verdict())
+	require.Positive(t, read)
 	require.LessOrEqual(t, read, contract.MaxSnapshotBytes+1)
 
 	// A name that is not the file of a snapshot is unreadable, and not named.

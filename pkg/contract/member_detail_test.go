@@ -79,7 +79,7 @@ func TestCheckWithFolderResolvesAMergedIndex(t *testing.T) {
 }
 
 // largeSnapshot holds as many members as make its file at least size bytes long.
-func largeSnapshot(t *testing.T, size int) (contract.Snapshot, []byte) {
+func largeSnapshot(t testing.TB, size int) (contract.Snapshot, []byte) {
 	t.Helper()
 	items := []contract.Item{}
 	for written := 0; written < size; {

@@ -263,11 +263,11 @@ func walkExact(decoder *json.Decoder, t reflect.Type, depth, most int) error {
 	return err
 }
 
-// listBound is how many elements the walk lets the list of a member hold. A snapshot may be long enough to hold more
-// items and kinds than the format allows, so its two lists are bounded here, before anything is decoded into them; an
-// index and a facts file are bounded by their bytes, and their lists are checked after.
-func listBound(t reflect.Type, member string, depth int) int {
-	if depth == 0 && t == reflect.TypeFor[Snapshot]() {
+// listBound is how many elements the walk lets the list of a member hold. A snapshot file may be long enough to hold
+// more items and kinds than the format allows, so the two lists of a snapshot, a file or a row of an index, are bounded
+// here, before anything is decoded into them; the other lists are bounded by the bytes of their document.
+func listBound(t reflect.Type, member string) int {
+	if t == reflect.TypeFor[Snapshot]() {
 		switch member {
 		case "kind":
 			return maxKinds
@@ -305,7 +305,7 @@ func walkObject(decoder *json.Decoder, t reflect.Type, depth int) error {
 			return errors.New("contract: a member is there twice")
 		}
 		seen[name] = true
-		if err = walkExact(decoder, field, depth+1, listBound(t, name, depth)); err != nil {
+		if err = walkExact(decoder, field, depth+1, listBound(t, name)); err != nil {
 			return err
 		}
 	}

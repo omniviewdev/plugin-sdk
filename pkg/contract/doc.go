@@ -44,12 +44,12 @@
 // never break. A trait that the index marks (an item negotiated:trait:<name>, written by the generator from the code
 // that knows) is the exception, because a host announces it and a plugin states it only in answer, so the plugin
 // loses the feature and loads; a capability is never marked, and the prefix of a key decides nothing. A detail item
-// is looked up in the snapshot of the build that the row describes (the embedded one, a host's folder given to
-// CheckWithFolder, or a directory given to CheckWithSnapshots); without one it is unverifiable, a finding of its own,
-// never a pass. A plugin built before facts existed (Kubernetes and AWS today) has no document, which is K007 and
-// unverified: not the same as incompatible. A file that is there and cannot be read, empty included, is a refusal of
-// the plugin; an index that cannot be believed is the checker's failure, a warning with the verdict unverified. Nothing
-// that could not be read is a pass.
+// is looked up in the snapshot of the build that the row describes (the embedded one or a host's folder given to
+// CheckWithFolder or CheckDocumentWithFolder, or a directory given to CheckWithSnapshots, which looks in the directory
+// only); without one it is unverifiable, a finding of its own, never a pass. A plugin built before facts existed
+// (Kubernetes and AWS today) has no document, which is K007 and unverified: not the same as incompatible. A file that
+// is there and cannot be read, empty included, is a refusal of the plugin; an index that cannot be believed is the
+// checker's failure, a warning with the verdict unverified. Nothing that could not be read is a pass.
 // ManifestFindings adds K009 for what the manifest loader refused. VerifyReport.Refused is what a host acts on.
 //
 // The package imports only the standard library, so every package of the SDK can import it, and a tool that checks a

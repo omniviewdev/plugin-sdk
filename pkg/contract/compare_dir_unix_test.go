@@ -3,6 +3,7 @@
 package contract_test
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -12,6 +13,57 @@ import (
 
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 )
+
+// CheckWithFolder over a folder on disk (os.DirFS) follows no link and opens no pipe: what is not a regular file is
+// refused before it is opened.
+func TestCheckWithFolderOpensRegularFilesOnly(t *testing.T) {
+	detail := item("field:x.M.f=1:singular:string:json=f", 1)
+	full := surfaceOf(hostRow, 2, detail, item(rpcA, 0))
+	index := indexOf(rowOf(full))
+	facts := factsOf(use(hostRow, 1, detail.Key))
+	name := contract.SnapshotFile(hostRow)
+
+	outside := t.TempDir()
+	writeSnapshots(t, outside, full)
+	linked, piped := t.TempDir(), t.TempDir()
+	require.NoError(t, os.Symlink(filepath.Join(outside, name), filepath.Join(linked, name)))
+	require.NoError(t, syscall.Mkfifo(filepath.Join(piped, name), 0o600))
+
+	for what, dir := range map[string]string{"a link out of the folder": linked, "a pipe": piped} {
+		folder, ok := os.DirFS(dir).(fs.ReadLinkFS)
+		require.True(t, ok)
+		var opened []string
+		contract.CheckWithFolder(facts, index, guardedFS{ReadLinkFS: folder, opened: &opened})
+		require.Empty(t, opened, what)
+
+		report := contract.CheckWithFolder(facts, index, folder)
+		require.Equal(t, []string{"contract.detail-unverifiable info"}, rulesOf(report), what)
+	}
+}
+
+// RootedFolder is a directory on disk for CheckWithFolder, read inside its os.Root as CheckWithSnapshots reads one.
+func TestRootedFolderReadsWithinItsRoot(t *testing.T) {
+	detail := item("field:x.M.f=1:singular:string:json=f", 1)
+	full := surfaceOf(hostRow, 2, detail, item(rpcA, 0))
+	index := indexOf(rowOf(full))
+	facts := factsOf(use(hostRow, 1, detail.Key))
+	name := contract.SnapshotFile(hostRow)
+	check := func(dir string) contract.VerifyReport {
+		root, err := os.OpenRoot(dir)
+		require.NoError(t, err)
+		defer root.Close()
+		return contract.CheckWithFolder(facts, index, contract.RootedFolder(root))
+	}
+
+	regular, linked, piped := t.TempDir(), t.TempDir(), t.TempDir()
+	writeSnapshots(t, regular, full)
+	require.NoError(t, os.Symlink(filepath.Join(regular, name), filepath.Join(linked, name)))
+	require.NoError(t, syscall.Mkfifo(filepath.Join(piped, name), 0o600))
+
+	require.Equal(t, contract.VerifyPass, check(regular).Verdict)
+	require.Equal(t, contract.VerifyUnverified, check(linked).Verdict, "a link")
+	require.Equal(t, contract.VerifyUnverified, check(piped).Verdict, "a pipe")
+}
 
 func writeSnapshots(t *testing.T, dir string, snapshots ...contract.Snapshot) {
 	t.Helper()
