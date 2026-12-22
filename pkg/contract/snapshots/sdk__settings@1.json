@@ -1,10 +1,547 @@
 {
   "id": "sdk/settings@1",
   "native": "SettingsMajor",
-  "revision": 0,
+  "revision": 1,
   "kind": [
     "proto"
   ],
   "direction": "both",
-  "items": []
+  "items": [
+    {
+      "key": "enum:omniview.sdk.settings.v1.SettingType",
+      "since": 1
+    },
+    {
+      "key": "enum:omniview.sdk.settings.v1.VisualResourceComponent.ComponentType",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.CommitSettingsRequest.persisted=2:singular:bool:oneof=phase",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.CommitSettingsRequest.proposal=1:singular:omniview.sdk.settings.v1.SettingsValues:oneof=phase",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.CommitSettingsResponse.prepared=1:singular:omniview.sdk.settings.v1.SettingsValues:oneof=phase",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.CommitSettingsResponse.result=2:singular:omniview.sdk.settings.v1.CommitSettingsResult:oneof=phase",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.CommitSettingsResult.applied=2:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.CommitSettingsResult.committed=1:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.CommitSettingsResult.uncertain=3:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Condition.all=6:repeated:omniview.sdk.settings.v1.Condition",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Condition.any=7:repeated:omniview.sdk.settings.v1.Condition",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Condition.equals=2:singular:google.protobuf.Any",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Condition.in=4:repeated:google.protobuf.Any",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Condition.not_equals=3:singular:google.protobuf.Any",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Condition.setting=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Condition.truthy=5:optional:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.ConnectionOverrides.connections=1:map:map<string,omniview.sdk.settings.v1.OverrideValues>",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.GetSettingRequest.id=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.GetSettingValueRequest.id=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.GetSettingValueResponse.value=1:singular:google.protobuf.Any",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.ListCategoriesResponse.categories=1:repeated:omniview.sdk.settings.v1.SettingsCategory",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.ListSettingsResponse.settings=1:map:map<string,omniview.sdk.settings.v1.Setting>",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.OverrideValues.values=1:map:map<string,google.protobuf.Any>",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Setting.advanced=28:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Setting.connection_overridable=13:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Setting.default=6:singular:google.protobuf.Any",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Setting.deprecated=29:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Setting.description=3:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Setting.dev_only=9:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Setting.disabled_reason=27:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Setting.display=17:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Setting.editor=18:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Setting.effects=14:repeated:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Setting.enabled_when=26:singular:omniview.sdk.settings.v1.Condition",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Setting.file_selection=8:optional:omniview.sdk.settings.v1.SettingFileSelection",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Setting.group=15:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Setting.id=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Setting.keywords=24:repeated:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Setting.label=2:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Setting.max=22:optional:double",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Setting.min=21:optional:double",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Setting.options=7:repeated:omniview.sdk.settings.v1.SettingOption",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Setting.order=16:singular:int32",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Setting.pending_restart=12:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Setting.placeholder=19:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Setting.requires_restart=11:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Setting.sensitive=10:optional:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Setting.step=23:optional:double",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Setting.type=4:singular:omniview.sdk.settings.v1.SettingType",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Setting.unit=20:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Setting.value=5:singular:google.protobuf.Any",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.Setting.visible_when=25:singular:omniview.sdk.settings.v1.Condition",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.SettingFileSelection.allow_folders=2:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.SettingFileSelection.default_path=6:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.SettingFileSelection.enabled=1:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.SettingFileSelection.extensions=3:repeated:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.SettingFileSelection.multiple=4:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.SettingFileSelection.relative=5:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.SettingOption.description=2:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.SettingOption.disabled=4:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.SettingOption.group=5:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.SettingOption.label=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.SettingOption.value=3:singular:google.protobuf.Any",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.SettingsCategory.description=3:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.SettingsCategory.groups=9:repeated:omniview.sdk.settings.v1.SettingsGroup",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.SettingsCategory.icon=4:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.SettingsCategory.id=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.SettingsCategory.keywords=8:repeated:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.SettingsCategory.label=2:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.SettingsCategory.order=7:singular:int32",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.SettingsCategory.page=10:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.SettingsCategory.page_only=11:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.SettingsCategory.parent=6:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.SettingsCategory.settings=5:map:map<string,omniview.sdk.settings.v1.Setting>",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.SettingsGroup.collapsed=5:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.SettingsGroup.description=3:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.SettingsGroup.id=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.SettingsGroup.label=2:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.SettingsGroup.order=6:singular:int32",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.SettingsGroup.parent=4:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.SettingsGroup.visible_when=7:singular:omniview.sdk.settings.v1.Condition",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.SettingsValues.baseline=3:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.SettingsValues.overrides=2:singular:omniview.sdk.settings.v1.ConnectionOverrides",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.SettingsValues.values=1:map:map<string,google.protobuf.Any>",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.ValidateSettingRequest.id=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.ValidateSettingRequest.value=2:singular:google.protobuf.Any",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.ValidateSettingResponse.code=2:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.ValidateSettingResponse.message=3:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.ValidateSettingResponse.valid=1:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.VisualComponentList.resource=1:repeated:omniview.sdk.settings.v1.VisualResourceComponent",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.VisualResourceComponent.id=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.VisualResourceComponent.plugin=2:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.VisualResourceComponent.resources=4:repeated:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.settings.v1.VisualResourceComponent.type=3:singular:omniview.sdk.settings.v1.VisualResourceComponent.ComponentType",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.settings.v1.CommitSettingsRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.settings.v1.CommitSettingsResponse",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.settings.v1.CommitSettingsResult",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.settings.v1.Condition",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.settings.v1.ConnectionOverrides",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.settings.v1.GetSettingRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.settings.v1.GetSettingValueRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.settings.v1.GetSettingValueResponse",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.settings.v1.ListCategoriesResponse",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.settings.v1.ListSettingsResponse",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.settings.v1.OverrideValues",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.settings.v1.Setting",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.settings.v1.SettingFileSelection",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.settings.v1.SettingOption",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.settings.v1.SettingsCategory",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.settings.v1.SettingsGroup",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.settings.v1.SettingsValues",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.settings.v1.ValidateSettingRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.settings.v1.ValidateSettingResponse",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.settings.v1.VisualComponentList",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.settings.v1.VisualResourceComponent",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.sdk.settings.v1.SettingsPlugin.CommitSettings:*omniview.sdk.settings.v1.CommitSettingsRequest->*omniview.sdk.settings.v1.CommitSettingsResponse",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.sdk.settings.v1.SettingsPlugin.GetSetting:omniview.sdk.settings.v1.GetSettingRequest->omniview.sdk.settings.v1.Setting",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.sdk.settings.v1.SettingsPlugin.GetSettingValue:omniview.sdk.settings.v1.GetSettingValueRequest->omniview.sdk.settings.v1.GetSettingValueResponse",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.sdk.settings.v1.SettingsPlugin.ListCategories:google.protobuf.Empty->omniview.sdk.settings.v1.ListCategoriesResponse",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.sdk.settings.v1.SettingsPlugin.ListSettings:google.protobuf.Empty->omniview.sdk.settings.v1.ListSettingsResponse",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.sdk.settings.v1.SettingsPlugin.ValidateSetting:omniview.sdk.settings.v1.ValidateSettingRequest->omniview.sdk.settings.v1.ValidateSettingResponse",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.settings.v1.SettingType.SETTING_TYPE_COLOR=6",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.settings.v1.SettingType.SETTING_TYPE_DATETIME=7",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.settings.v1.SettingType.SETTING_TYPE_FLOAT=4",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.settings.v1.SettingType.SETTING_TYPE_INTEGER=3",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.settings.v1.SettingType.SETTING_TYPE_MULTI_SELECT=2",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.settings.v1.SettingType.SETTING_TYPE_PASSWORD=8",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.settings.v1.SettingType.SETTING_TYPE_SELECT=1",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.settings.v1.SettingType.SETTING_TYPE_TEXT=0",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.settings.v1.SettingType.SETTING_TYPE_TOGGLE=5",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.settings.v1.VisualResourceComponent.ComponentType.SIDEBAR=0",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.settings.v1.VisualResourceComponent.ComponentType.TABLE=1",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.settings.v1.VisualResourceComponent.ComponentType.TABLE_CELL=3",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.settings.v1.VisualResourceComponent.ComponentType.TABLE_ROW=2",
+      "since": 1
+    }
+  ]
 }

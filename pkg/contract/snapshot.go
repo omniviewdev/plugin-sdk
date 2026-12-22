@@ -61,6 +61,20 @@ type Index struct {
 	Surfaces []Snapshot `json:"surfaces"`
 }
 
+// IsDetail reports whether an item key is detail: held by the snapshot file of its surface and not by the index. The
+// detail kinds are field, value, reserved and prop: the number, label and type of a field, an enum value, a
+// reservation and a JSON property. The index holds the structure around them, which is what a check against a build
+// asks about, so it stays under MaxIndexBytes as the protos grow. A detail that changes still moves the revision of its
+// surface, which the index holds.
+func IsDetail(key string) bool {
+	kind, _, _ := strings.Cut(key, ":")
+	switch kind {
+	case "field", "value", "reserved", "prop":
+		return strings.Contains(key, ":")
+	}
+	return false
+}
+
 // SnapshotFile is the file name of the snapshot of a surface: its id with the slash written as two underscores, and
 // .json. An id and a file name are one to one, since an id holds no underscore.
 func SnapshotFile(id string) string {

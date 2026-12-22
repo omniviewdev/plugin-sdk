@@ -1,10 +1,279 @@
 {
   "id": "sdk/networker-session@2",
   "native": "NetworkerSessionWire",
-  "revision": 0,
+  "revision": 1,
   "kind": [
     "proto"
   ],
   "direction": "both",
-  "items": []
+  "items": [
+    {
+      "key": "enum:omniview.sdk.networker.v1.PortForwardProtocol",
+      "since": 1
+    },
+    {
+      "key": "enum:omniview.sdk.networker.v1.PortForwardSession.SessionState",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.FindPortForwardSessionRequest.connection_id=2:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.FindPortForwardSessionRequest.resource_id=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.GetSupportedPortForwardTargetsResponse.resources=1:repeated:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardResourceConnection.connection_id=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardResourceConnection.plugin_id=2:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardResourceConnection.reference=8:singular:omniview.resource.v2.ResourceReference",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardResourceConnection.resource_data=6:singular:omniview.resource.v2.Value",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardResourceConnection.resource_id=3:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardResourceConnection.resource_key=4:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardResourceConnection.resource_wire_version=7:singular:uint32",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardResourceConnection.route=9:singular:omniview.resource.v2.AccessRoute",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardSession.created_at=5:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardSession.encryption=9:singular:omniview.sdk.networker.v1.PortForwardSessionEncryption",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardSession.id=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardSession.labels=7:map:map<string,string>",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardSession.local_host=10:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardSession.local_port=2:singular:int32",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardSession.protocol=4:singular:omniview.sdk.networker.v1.PortForwardProtocol",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardSession.remote_port=3:singular:int32",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardSession.resource_connection=20:singular:omniview.sdk.networker.v1.PortForwardResourceConnection:oneof=connection",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardSession.state=8:singular:omniview.sdk.networker.v1.PortForwardSession.SessionState",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardSession.static_connection=21:singular:omniview.sdk.networker.v1.PortForwardStaticConnection:oneof=connection",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardSession.updated_at=6:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardSessionByIdRequest.id=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardSessionByIdResponse.session=1:singular:omniview.sdk.networker.v1.PortForwardSession",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardSessionEncryption.algorithm=2:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardSessionEncryption.enabled=1:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardSessionEncryption.key=3:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardSessionListResponse.sessions=1:repeated:omniview.sdk.networker.v1.PortForwardSession",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardSessionOptions.encryption=6:singular:omniview.sdk.networker.v1.PortForwardSessionEncryption",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardSessionOptions.labels=4:map:map<string,string>",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardSessionOptions.local_port=1:singular:int32",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardSessionOptions.params=5:map:map<string,string>",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardSessionOptions.protocol=3:singular:omniview.sdk.networker.v1.PortForwardProtocol",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardSessionOptions.remote_port=2:singular:int32",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardSessionOptions.resource_connection=10:singular:omniview.sdk.networker.v1.PortForwardResourceConnection:oneof=connection",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardSessionOptions.static_connection=11:singular:omniview.sdk.networker.v1.PortForwardStaticConnection:oneof=connection",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.PortForwardStaticConnection.address=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.ResourcePortForwardSessionResponse.resource_wire_version=1:singular:uint32",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.networker.v1.ResourcePortForwardSessionResponse.session=2:singular:omniview.sdk.networker.v1.PortForwardSession",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.networker.v1.FindPortForwardSessionRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.networker.v1.GetSupportedPortForwardTargetsResponse",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.networker.v1.PortForwardResourceConnection",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.networker.v1.PortForwardSession",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.networker.v1.PortForwardSessionByIdRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.networker.v1.PortForwardSessionByIdResponse",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.networker.v1.PortForwardSessionEncryption",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.networker.v1.PortForwardSessionListResponse",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.networker.v1.PortForwardSessionOptions",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.networker.v1.PortForwardStaticConnection",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.networker.v1.ResourcePortForwardSessionResponse",
+      "since": 1
+    },
+    {
+      "key": "reserved:omniview.sdk.networker.v1.PortForwardResourceConnection:number=5",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.sdk.networker.v1.NetworkerPlugin.ClosePortForwardSession:omniview.sdk.networker.v1.PortForwardSessionByIdRequest->omniview.sdk.networker.v1.PortForwardSessionByIdResponse",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.sdk.networker.v1.NetworkerPlugin.FindPortForwardSessions:omniview.sdk.networker.v1.FindPortForwardSessionRequest->omniview.sdk.networker.v1.PortForwardSessionListResponse",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.sdk.networker.v1.NetworkerPlugin.GetPortForwardSession:omniview.sdk.networker.v1.PortForwardSessionByIdRequest->omniview.sdk.networker.v1.PortForwardSessionByIdResponse",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.sdk.networker.v1.NetworkerPlugin.GetSupportedPortForwardTargets:google.protobuf.Empty->omniview.sdk.networker.v1.GetSupportedPortForwardTargetsResponse",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.sdk.networker.v1.NetworkerPlugin.ListPortForwardSessions:google.protobuf.Empty->omniview.sdk.networker.v1.PortForwardSessionListResponse",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.sdk.networker.v1.NetworkerPlugin.StartPortForwardSession:omniview.sdk.networker.v1.PortForwardSessionOptions->omniview.sdk.networker.v1.PortForwardSessionByIdResponse",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.sdk.networker.v1.NetworkerPlugin.StartResourcePortForwardSession:omniview.sdk.networker.v1.PortForwardSessionOptions->omniview.sdk.networker.v1.ResourcePortForwardSessionResponse",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.networker.v1.PortForwardProtocol.PORT_FORWARD_PROTOCOL_TCP=0",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.networker.v1.PortForwardProtocol.PORT_FORWARD_PROTOCOL_UDP=1",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.networker.v1.PortForwardSession.SessionState.ACTIVE=0",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.networker.v1.PortForwardSession.SessionState.FAILED=3",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.networker.v1.PortForwardSession.SessionState.PAUSED=1",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.networker.v1.PortForwardSession.SessionState.STOPPED=2",
+      "since": 1
+    }
+  ]
 }

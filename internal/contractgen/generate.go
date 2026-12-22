@@ -100,7 +100,7 @@ func GenerateFrom(root fs.FS, sources []Source) (Result, error) {
 	result.Index = contract.Index{
 		Format:   contract.IndexFormat,
 		Build:    contract.Build{Owner: contract.IndexOwnerSDK, Version: IndexRelease},
-		Surfaces: result.Snapshots,
+		Surfaces: indexed(result.Snapshots),
 	}
 	index, err := contract.MarshalIndex(result.Index)
 	if err != nil {
@@ -110,21 +110,29 @@ func GenerateFrom(root fs.FS, sources []Source) (Result, error) {
 	return result, nil
 }
 
-// checkSources refuses a source that names no surface of the table, or one that a surface has twice.
+// indexed is the snapshots as the index holds them: without the items that contract.IsDetail names.
+func indexed(snapshots []contract.Snapshot) []contract.Snapshot {
+	out := make([]contract.Snapshot, len(snapshots))
+	for i, snapshot := range snapshots {
+		snapshot.Items = slices.DeleteFunc(slices.Clone(snapshot.Items), func(item contract.Item) bool {
+			return contract.IsDetail(item.Key)
+		})
+		out[i] = snapshot
+	}
+	return out
+}
+
+// checkSources refuses a source that names no surface of the table. A surface may have several sources: its items are
+// the union of what they read.
 func checkSources(surfaces []contract.Surface, sources []Source) error {
 	known := map[string]bool{}
 	for _, surface := range surfaces {
 		known[surface.Native] = true
 	}
-	seen := map[string]bool{}
 	for _, source := range sources {
-		switch {
-		case !known[source.Native]:
+		if !known[source.Native] {
 			return fmt.Errorf("a source names %q, which is not the Native of a surface of the table", source.Native)
-		case seen[source.Native]:
-			return fmt.Errorf("two sources name %q", source.Native)
 		}
-		seen[source.Native] = true
 	}
 	return nil
 }

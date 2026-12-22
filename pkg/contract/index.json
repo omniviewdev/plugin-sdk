@@ -28,17 +28,194 @@
     {
       "id": "sdk/plugin-info@1",
       "native": "PluginInfoMajor",
-      "revision": 0,
+      "revision": 1,
       "kind": [
         "proto"
       ],
       "direction": "produced",
-      "items": []
+      "items": [
+        {
+          "key": "enum:omniview.sdk.lifecycle.v1.DegradedReasonCode",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.lifecycle.v1.DegradedReasonScope",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.lifecycle.v1.DiagKey",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.lifecycle.v1.DiagKind",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.lifecycle.v1.HealthReadiness",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.lifecycle.v1.SensitiveLiteralKind",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.lifecycle.v1.ServingStatus",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.lifecycle.v1.TelemetryLevel",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.lifecycle.v1.TelemetryLogLevel",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.lifecycle.v1.TelemetryProfilingMode",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.BindHostServicesRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.BindHostServicesResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.DegradedReason",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.DiagAttr",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.DiagBuildInfo",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.DiagExemplar",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.DiagExpHistogram",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.DiagMetric",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.DiagPoint",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.FlightGrant",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.GetCapabilitiesResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.GetDiagnosticsRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.GetDiagnosticsResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.GetInfoResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.GetSensitiveLiteralsRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.GetSensitiveLiteralsResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.HealthCheckResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.ProfilingStatusResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.RefRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.RefResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.SensitiveLiteral",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.TelemetryConfig",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.TelemetryConfigAck",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.TelemetryProfiling",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.TraceSampling",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.lifecycle.v1.HostTelemetry.Ref:omniview.sdk.lifecycle.v1.RefRequest->omniview.sdk.lifecycle.v1.RefResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.BindHostServices:omniview.sdk.lifecycle.v1.BindHostServicesRequest->omniview.sdk.lifecycle.v1.BindHostServicesResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.GetCapabilities:google.protobuf.Empty->omniview.sdk.lifecycle.v1.GetCapabilitiesResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.GetDiagnostics:omniview.sdk.lifecycle.v1.GetDiagnosticsRequest->omniview.sdk.lifecycle.v1.GetDiagnosticsResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.GetInfo:google.protobuf.Empty->omniview.sdk.lifecycle.v1.GetInfoResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.GetProfilingStatus:google.protobuf.Empty->omniview.sdk.lifecycle.v1.ProfilingStatusResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.GetSensitiveLiterals:omniview.sdk.lifecycle.v1.GetSensitiveLiteralsRequest->omniview.sdk.lifecycle.v1.GetSensitiveLiteralsResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.HealthCheck:google.protobuf.Empty->omniview.sdk.lifecycle.v1.HealthCheckResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.SetTelemetryConfig:omniview.sdk.lifecycle.v1.TelemetryConfig->omniview.sdk.lifecycle.v1.TelemetryConfigAck",
+          "since": 1
+        }
+      ]
     },
     {
       "id": "sdk/resource@5",
       "native": "ResourceWire",
-      "revision": 0,
+      "revision": 1,
       "kind": [
         "proto",
         "wire-json",
@@ -46,6 +223,502 @@
       ],
       "direction": "both",
       "items": [
+        {
+          "key": "enum:omniview.sdk.common.v1.ConnectionAutoConnectRetry",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.common.v1.ConnectionAutoConnectTrigger",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.common.v1.ConnectionState",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.AccessRoute",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.ActionInput",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.ActionStreamEvent",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.ActionStreamRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.AncillaryRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.AncillaryResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.AnyScope",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.AuxiliarySchemaTarget",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.CancelActionRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.CancelActionResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.Capability",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.Catalog",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.CatalogRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.ColumnHint",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.ConditionsHint",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.ConnectionInput",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.ConnectionKey",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.ConnectionOutput",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.ConnectionStreamEvent",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.Count",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.Coverage",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.DerivedFacts",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.DerivedLink",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.DerivedPart",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.Dimension",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.DocumentCoverage",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.DocumentFieldPath",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.EnumerateInput",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.EnvironmentIdentity",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.FactEntry",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.FactField",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.FactMapEntry",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.FactStringMap",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.FactStrings",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.FactValue",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.FeatureRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.FeatureSet",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.FieldChange",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.FieldPath",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.FieldPathIndex",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.FieldPathMember",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.FieldPathSegment",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.GetInput",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.HealthCondition",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.HistoryPolicy",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.KeyCondition",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.KeyField",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.KeyKind",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.LabelEntry",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.ListValue",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.MapValue",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.MutationInput",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.NativeAuthorityHint",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.NativeQueryDescriptor",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.NativeQueryInput",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.NullValue",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.OneOfScope",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.OptionalHealth",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.QueryScope",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.ReadTarget",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.Record",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.RelationshipDescriptor",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.RelationshipDescriptors",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.Representation",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.RepresentationBinding",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.Request",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.ResourceAddress",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.ResourceEvent",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.ResourceEvents",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.ResourceHealth",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.ResourceMetadata",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.ResourceReference",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.ResourceType",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.Response",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.SchemaBinding",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.SchemaDocument",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.SchemaDocumentReference",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.SchemaDocumentRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.SchemaRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.SchemaTarget",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.ScopeConstraint",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.ScopeEntry",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.ScopeExtractor",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.ScopeValuesStreamEvent",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.SourceAcquisition",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.SourceBegin",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.SourceChange",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.SourceChanges",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.SourceCoverage",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.SourceEnumerate",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.SourceFailure",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.SourceFrame",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.SourceLimits",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.SourceNativeQuery",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.SourceObservation",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.SourceOpenRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.SourcePage",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.SourceRecord",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.SourceRemove",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.SourceReset",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.SourceSnapshot",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.SourceSnapshotEnd",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.StatusRole",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.TimestampValue",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.TypeActionTarget",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.TypePresentation",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.Value",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.ValueEntry",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.common.v1.ActionTargetBuilder",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.common.v1.Connection",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.common.v1.ConnectionAutoConnect",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.common.v1.ConnectionLifecycle",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.common.v1.ConnectionStatus",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.resource.v2.ResourceAncillary.Call:omniview.resource.v2.AncillaryRequest->omniview.resource.v2.AncillaryResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.resource.v2.ResourceAncillary.CancelAction:omniview.resource.v2.CancelActionRequest->omniview.resource.v2.CancelActionResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.resource.v2.ResourceAncillary.StreamAction:omniview.resource.v2.ActionStreamRequest->*omniview.resource.v2.ActionStreamEvent",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.resource.v2.ResourceAncillary.WatchConnectionMetadata:omniview.resource.v2.AncillaryRequest->*omniview.resource.v2.ConnectionStreamEvent",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.resource.v2.ResourceAncillary.WatchConnections:omniview.resource.v2.AncillaryRequest->*omniview.resource.v2.ConnectionStreamEvent",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.resource.v2.ResourceAncillary.WatchScopeValues:omniview.resource.v2.AncillaryRequest->*omniview.resource.v2.ScopeValuesStreamEvent",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.resource.v2.ResourceProvider.Call:omniview.resource.v2.Request->omniview.resource.v2.Response",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.resource.v2.ResourceSources.Open:omniview.resource.v2.SourceOpenRequest->*omniview.resource.v2.SourceFrame",
+          "since": 1
+        },
         {
           "key": "trait:actionAccess",
           "since": 0
@@ -171,74 +844,1040 @@
     {
       "id": "sdk/hostconnections@2",
       "native": "HostConnectionsWire",
-      "revision": 0,
+      "revision": 1,
       "kind": [
         "proto"
       ],
       "direction": "provided",
-      "items": []
+      "items": [
+        {
+          "key": "message:omniview.sdk.hostconnections.v1.CallRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.hostconnections.v1.CallResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.hostconnections.v1.ResolveTargetInput",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.hostconnections.v1.ResolvedTarget",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.hostconnections.v1.HostConnections.Call:omniview.sdk.hostconnections.v1.CallRequest->omniview.sdk.hostconnections.v1.CallResponse",
+          "since": 1
+        }
+      ]
     },
     {
       "id": "sdk/exec-session@2",
       "native": "ExecSessionWire",
-      "revision": 0,
+      "revision": 1,
       "kind": [
         "proto"
       ],
       "direction": "both",
-      "items": []
+      "items": [
+        {
+          "key": "enum:omniview.sdk.exec.v1.StreamOutput.Target",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.exec.v1.StreamSignal",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.exec.v1.AttachSessionRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.exec.v1.AttachSessionResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.exec.v1.CloseSessionRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.exec.v1.CloseSessionResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.exec.v1.CreateSessionRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.exec.v1.CreateSessionResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.exec.v1.ExecHandler",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.exec.v1.GetSessionRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.exec.v1.GetSessionResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.exec.v1.GetSupportedResourcesResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.exec.v1.ListSessionsResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.exec.v1.NativeCommand",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.exec.v1.PlanNativeCommandResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.exec.v1.ResizeSessionRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.exec.v1.ResizeSessionResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.exec.v1.ResourceSessionResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.exec.v1.Session",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.exec.v1.SessionOptions",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.exec.v1.StreamError",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.exec.v1.StreamInput",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.exec.v1.StreamOutput",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.exec.v1.ExecPlugin.AttachSession:omniview.sdk.exec.v1.AttachSessionRequest->omniview.sdk.exec.v1.AttachSessionResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.exec.v1.ExecPlugin.CloseSession:omniview.sdk.exec.v1.CloseSessionRequest->omniview.sdk.exec.v1.CloseSessionResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.exec.v1.ExecPlugin.CreateResourceSession:omniview.sdk.exec.v1.SessionOptions->omniview.sdk.exec.v1.ResourceSessionResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.exec.v1.ExecPlugin.CreateSession:omniview.sdk.exec.v1.SessionOptions->omniview.sdk.exec.v1.CreateSessionResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.exec.v1.ExecPlugin.DetachSession:omniview.sdk.exec.v1.AttachSessionRequest->omniview.sdk.exec.v1.AttachSessionResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.exec.v1.ExecPlugin.GetSession:omniview.sdk.exec.v1.GetSessionRequest->omniview.sdk.exec.v1.GetSessionResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.exec.v1.ExecPlugin.GetSupportedResources:google.protobuf.Empty->omniview.sdk.exec.v1.GetSupportedResourcesResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.exec.v1.ExecPlugin.ListSessions:google.protobuf.Empty->omniview.sdk.exec.v1.ListSessionsResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.exec.v1.ExecPlugin.PlanNativeCommand:omniview.sdk.exec.v1.SessionOptions->omniview.sdk.exec.v1.PlanNativeCommandResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.exec.v1.ExecPlugin.ResizeSession:omniview.sdk.exec.v1.ResizeSessionRequest->omniview.sdk.exec.v1.ResizeSessionResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.exec.v1.ExecPlugin.Stream:*omniview.sdk.exec.v1.StreamInput->*omniview.sdk.exec.v1.StreamOutput",
+          "since": 1
+        }
+      ]
     },
     {
       "id": "sdk/logs-session@2",
       "native": "LogsSessionWire",
-      "revision": 0,
+      "revision": 1,
       "kind": [
         "proto"
       ],
       "direction": "both",
-      "items": []
+      "items": [
+        {
+          "key": "enum:omniview.sdk.logs.v1.LogLevel",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.logs.v1.LogLineOrigin",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.logs.v1.LogSessionStatus",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.logs.v1.LogStreamCommand",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.logs.v1.LogStreamEventType",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v1.CloseLogSessionResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v1.CreateLogSessionRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v1.CreateLogSessionResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v1.GetSupportedLogResourcesResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v1.ListLogSessionsResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v1.LogHandler",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v1.LogLine",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v1.LogSession",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v1.LogSessionByIdRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v1.LogSessionByIdResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v1.LogSessionOptions",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v1.LogSource",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v1.LogStreamEvent",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v1.LogStreamInput",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v1.LogStreamOutput",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v1.ResourceLogSessionResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v1.UpdateLogSessionOptionsRequest",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.logs.v1.LogPlugin.CloseSession:omniview.sdk.logs.v1.LogSessionByIdRequest->omniview.sdk.logs.v1.CloseLogSessionResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.logs.v1.LogPlugin.CreateResourceSession:omniview.sdk.logs.v1.CreateLogSessionRequest->omniview.sdk.logs.v1.ResourceLogSessionResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.logs.v1.LogPlugin.CreateSession:omniview.sdk.logs.v1.CreateLogSessionRequest->omniview.sdk.logs.v1.CreateLogSessionResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.logs.v1.LogPlugin.GetSession:omniview.sdk.logs.v1.LogSessionByIdRequest->omniview.sdk.logs.v1.LogSessionByIdResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.logs.v1.LogPlugin.GetSupportedResources:google.protobuf.Empty->omniview.sdk.logs.v1.GetSupportedLogResourcesResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.logs.v1.LogPlugin.ListSessions:google.protobuf.Empty->omniview.sdk.logs.v1.ListLogSessionsResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.logs.v1.LogPlugin.Stream:*omniview.sdk.logs.v1.LogStreamInput->*omniview.sdk.logs.v1.LogStreamOutput",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.logs.v1.LogPlugin.UpdateSessionOptions:omniview.sdk.logs.v1.UpdateLogSessionOptionsRequest->omniview.sdk.logs.v1.LogSessionByIdResponse",
+          "since": 1
+        }
+      ]
     },
     {
       "id": "sdk/metric-session@2",
       "native": "MetricSessionWire",
-      "revision": 0,
+      "revision": 1,
       "kind": [
         "proto"
       ],
       "direction": "both",
-      "items": []
+      "items": [
+        {
+          "key": "enum:omniview.sdk.metric.v1.MetricShape",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.metric.v1.MetricStreamCommand",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.metric.v1.MetricUnit",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.AggregateValue",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.CurrentValue",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.DataPoint",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.FiniteMetricCapabilities",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.FiniteMetricDescriptor",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.GetSupportedMetricResourcesResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.MetricColorRange",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.MetricDefinition",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.MetricDescriptor",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.MetricFieldBinding",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.MetricHandler",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.MetricOperationError",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.MetricOwnerCatalog",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.MetricProviderInfo",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.MetricQueryContext",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.MetricResult",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.MetricScopeField",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.MetricSourceRef",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.MetricStreamInput",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.MetricStreamOutput",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.QueryMetricsRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.QueryMetricsResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.ResourceMetricPoint",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.ResourceMetricResult",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.ResourceMetricStreamOutput",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.ResourceMetricTarget",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.ResourceMetricsCatalog",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.ResourceMetricsCatalogRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.ResourceMetricsQuery",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.ResourceMetricsResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.ResourceQueryMetricsResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.TimeSeries",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.GetFiniteCapabilities:google.protobuf.Empty->omniview.sdk.metric.v1.FiniteMetricCapabilities",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.GetMetricOwnerCatalog:google.protobuf.Empty->omniview.sdk.metric.v1.MetricOwnerCatalog",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.GetResourceMetricsCatalog:omniview.sdk.metric.v1.ResourceMetricsCatalogRequest->omniview.sdk.metric.v1.ResourceMetricsCatalog",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.GetSupportedResources:google.protobuf.Empty->omniview.sdk.metric.v1.GetSupportedMetricResourcesResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.Query:omniview.sdk.metric.v1.QueryMetricsRequest->omniview.sdk.metric.v1.QueryMetricsResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.QueryResource:omniview.sdk.metric.v1.QueryMetricsRequest->omniview.sdk.metric.v1.ResourceQueryMetricsResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.QueryResources:omniview.sdk.metric.v1.ResourceMetricsQuery->omniview.sdk.metric.v1.ResourceMetricsResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.StreamMetrics:*omniview.sdk.metric.v1.MetricStreamInput->*omniview.sdk.metric.v1.MetricStreamOutput",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.StreamResourceMetrics:*omniview.sdk.metric.v1.MetricStreamInput->*omniview.sdk.metric.v1.ResourceMetricStreamOutput",
+          "since": 1
+        }
+      ]
     },
     {
       "id": "sdk/networker-session@2",
       "native": "NetworkerSessionWire",
-      "revision": 0,
+      "revision": 1,
       "kind": [
         "proto"
       ],
       "direction": "both",
-      "items": []
+      "items": [
+        {
+          "key": "enum:omniview.sdk.networker.v1.PortForwardProtocol",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.networker.v1.PortForwardSession.SessionState",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.networker.v1.FindPortForwardSessionRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.networker.v1.GetSupportedPortForwardTargetsResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.networker.v1.PortForwardResourceConnection",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.networker.v1.PortForwardSession",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.networker.v1.PortForwardSessionByIdRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.networker.v1.PortForwardSessionByIdResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.networker.v1.PortForwardSessionEncryption",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.networker.v1.PortForwardSessionListResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.networker.v1.PortForwardSessionOptions",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.networker.v1.PortForwardStaticConnection",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.networker.v1.ResourcePortForwardSessionResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.networker.v1.NetworkerPlugin.ClosePortForwardSession:omniview.sdk.networker.v1.PortForwardSessionByIdRequest->omniview.sdk.networker.v1.PortForwardSessionByIdResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.networker.v1.NetworkerPlugin.FindPortForwardSessions:omniview.sdk.networker.v1.FindPortForwardSessionRequest->omniview.sdk.networker.v1.PortForwardSessionListResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.networker.v1.NetworkerPlugin.GetPortForwardSession:omniview.sdk.networker.v1.PortForwardSessionByIdRequest->omniview.sdk.networker.v1.PortForwardSessionByIdResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.networker.v1.NetworkerPlugin.GetSupportedPortForwardTargets:google.protobuf.Empty->omniview.sdk.networker.v1.GetSupportedPortForwardTargetsResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.networker.v1.NetworkerPlugin.ListPortForwardSessions:google.protobuf.Empty->omniview.sdk.networker.v1.PortForwardSessionListResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.networker.v1.NetworkerPlugin.StartPortForwardSession:omniview.sdk.networker.v1.PortForwardSessionOptions->omniview.sdk.networker.v1.PortForwardSessionByIdResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.networker.v1.NetworkerPlugin.StartResourcePortForwardSession:omniview.sdk.networker.v1.PortForwardSessionOptions->omniview.sdk.networker.v1.ResourcePortForwardSessionResponse",
+          "since": 1
+        }
+      ]
     },
     {
       "id": "sdk/metric-finite@2",
       "native": "MetricFiniteWire",
-      "revision": 0,
+      "revision": 1,
       "kind": [
         "proto",
         "wire-json"
       ],
       "direction": "both",
-      "items": []
+      "items": [
+        {
+          "key": "enum:omniview.sdk.metric.v1.MetricShape",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.metric.v1.MetricStreamCommand",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.metric.v1.MetricUnit",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.AggregateValue",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.CurrentValue",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.DataPoint",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.FiniteMetricCapabilities",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.FiniteMetricDescriptor",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.GetSupportedMetricResourcesResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.MetricColorRange",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.MetricDefinition",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.MetricDescriptor",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.MetricFieldBinding",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.MetricHandler",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.MetricOperationError",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.MetricOwnerCatalog",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.MetricProviderInfo",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.MetricQueryContext",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.MetricResult",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.MetricScopeField",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.MetricSourceRef",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.MetricStreamInput",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.MetricStreamOutput",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.QueryMetricsRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.QueryMetricsResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.ResourceMetricPoint",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.ResourceMetricResult",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.ResourceMetricStreamOutput",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.ResourceMetricTarget",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.ResourceMetricsCatalog",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.ResourceMetricsCatalogRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.ResourceMetricsQuery",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.ResourceMetricsResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.ResourceQueryMetricsResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.metric.v1.TimeSeries",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.GetFiniteCapabilities:google.protobuf.Empty->omniview.sdk.metric.v1.FiniteMetricCapabilities",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.GetMetricOwnerCatalog:google.protobuf.Empty->omniview.sdk.metric.v1.MetricOwnerCatalog",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.GetResourceMetricsCatalog:omniview.sdk.metric.v1.ResourceMetricsCatalogRequest->omniview.sdk.metric.v1.ResourceMetricsCatalog",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.GetSupportedResources:google.protobuf.Empty->omniview.sdk.metric.v1.GetSupportedMetricResourcesResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.Query:omniview.sdk.metric.v1.QueryMetricsRequest->omniview.sdk.metric.v1.QueryMetricsResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.QueryResource:omniview.sdk.metric.v1.QueryMetricsRequest->omniview.sdk.metric.v1.ResourceQueryMetricsResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.QueryResources:omniview.sdk.metric.v1.ResourceMetricsQuery->omniview.sdk.metric.v1.ResourceMetricsResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.StreamMetrics:*omniview.sdk.metric.v1.MetricStreamInput->*omniview.sdk.metric.v1.MetricStreamOutput",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.StreamResourceMetrics:*omniview.sdk.metric.v1.MetricStreamInput->*omniview.sdk.metric.v1.ResourceMetricStreamOutput",
+          "since": 1
+        }
+      ]
     },
     {
       "id": "sdk/credential@1",
       "native": "CredentialWire",
-      "revision": 0,
+      "revision": 1,
       "kind": [
         "proto",
         "traits"
       ],
       "direction": "both",
       "items": [
+        {
+          "key": "message:omniview.sdk.credential.v1.ApprovalPending",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.BindRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.Candidate",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.Candidates",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.Choice",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.Claim",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.ConnectionDraft",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.CredentialDraft",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.CredentialFailure",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.Description",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.DeviceCode",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.DiscoveryRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.Envelope",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.Expiry",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.Features",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.Field",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.FieldGroup",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.Form",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.HolderBinding",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.ImportDrafts",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.ImportRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.Inventory",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.IssueRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.IssueResult",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.Issued",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.Issuer",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.IssuerRef",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.LeaseOperation",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.LeaseReply",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.Material",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.Metadata",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.Observation",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.OpenURL",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.Pending",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.Principal",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.PrivilegeTier",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.PromptReply",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.PromptRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.Rejection",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.Replacement",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.Slot",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.Source",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.SourceRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.SourceSet",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.Type",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.TypedMaterial",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.credential.v1.Version",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.credential.v1.CredentialBinding.Bind:omniview.sdk.credential.v1.BindRequest->omniview.sdk.credential.v1.Version",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.credential.v1.CredentialHost.Get:omniview.sdk.credential.v1.SourceRequest->omniview.sdk.credential.v1.LeaseReply",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.credential.v1.CredentialHost.Invalidate:omniview.sdk.credential.v1.Rejection->omniview.sdk.credential.v1.Version",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.credential.v1.CredentialHost.Prompt:omniview.sdk.credential.v1.PromptRequest->omniview.sdk.credential.v1.PromptReply",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.credential.v1.CredentialHost.Watch:omniview.sdk.credential.v1.SourceRequest->*omniview.sdk.credential.v1.Replacement",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.credential.v1.CredentialPlugin.AttachSources:omniview.sdk.credential.v1.SourceSet->omniview.sdk.credential.v1.Version",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.credential.v1.CredentialPlugin.Declarations:omniview.sdk.credential.v1.Version->omniview.sdk.credential.v1.Inventory",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.credential.v1.CredentialPlugin.Describe:omniview.sdk.credential.v1.TypedMaterial->omniview.sdk.credential.v1.Description",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.credential.v1.CredentialPlugin.Discover:omniview.sdk.credential.v1.DiscoveryRequest->omniview.sdk.credential.v1.Candidates",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.credential.v1.CredentialPlugin.Import:omniview.sdk.credential.v1.ImportRequest->omniview.sdk.credential.v1.ImportDrafts",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.credential.v1.CredentialPlugin.Issue:omniview.sdk.credential.v1.IssueRequest->omniview.sdk.credential.v1.IssueResult",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.credential.v1.CredentialPlugin.Negotiate:omniview.sdk.credential.v1.Features->omniview.sdk.credential.v1.Features",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.credential.v1.CredentialPlugin.Observe:omniview.sdk.credential.v1.LeaseOperation->omniview.sdk.credential.v1.Observation",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.credential.v1.CredentialPlugin.Renew:omniview.sdk.credential.v1.LeaseOperation->omniview.sdk.credential.v1.IssueResult",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.credential.v1.CredentialPlugin.Revoke:omniview.sdk.credential.v1.LeaseOperation->omniview.sdk.credential.v1.Observation",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.credential.v1.CredentialPlugin.Validate:omniview.sdk.credential.v1.TypedMaterial->omniview.sdk.credential.v1.Version",
+          "since": 1
+        },
         {
           "key": "trait:credential.audience.v1",
           "since": 0
@@ -296,23 +1935,237 @@
     {
       "id": "sdk/activity@1",
       "native": "ActivityWire",
-      "revision": 0,
+      "revision": 1,
       "kind": [
         "proto"
       ],
       "direction": "provided",
-      "items": []
+      "items": [
+        {
+          "key": "message:omniview.activity.v1.BindRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.activity.v1.BindResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.activity.v1.CancelTaskRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.activity.v1.CancelTaskResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.activity.v1.ReportRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.activity.v1.ReportResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.activity.v1.ActivityBinding.Bind:omniview.activity.v1.BindRequest->omniview.activity.v1.BindResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.activity.v1.ActivityBinding.CancelTask:omniview.activity.v1.CancelTaskRequest->omniview.activity.v1.CancelTaskResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.activity.v1.ActivityReporter.Report:omniview.activity.v1.ReportRequest->omniview.activity.v1.ReportResponse",
+          "since": 1
+        }
+      ]
     },
     {
       "id": "sdk/diagnostics@2",
       "native": "DiagnosticsSchema",
-      "revision": 0,
+      "revision": 1,
       "kind": [
         "proto",
         "wire-json"
       ],
       "direction": "produced",
-      "items": []
+      "items": [
+        {
+          "key": "enum:omniview.sdk.lifecycle.v1.DegradedReasonCode",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.lifecycle.v1.DegradedReasonScope",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.lifecycle.v1.DiagKey",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.lifecycle.v1.DiagKind",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.lifecycle.v1.HealthReadiness",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.lifecycle.v1.SensitiveLiteralKind",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.lifecycle.v1.ServingStatus",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.lifecycle.v1.TelemetryLevel",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.lifecycle.v1.TelemetryLogLevel",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.lifecycle.v1.TelemetryProfilingMode",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.BindHostServicesRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.BindHostServicesResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.DegradedReason",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.DiagAttr",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.DiagBuildInfo",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.DiagExemplar",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.DiagExpHistogram",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.DiagMetric",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.DiagPoint",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.FlightGrant",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.GetCapabilitiesResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.GetDiagnosticsRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.GetDiagnosticsResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.GetInfoResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.GetSensitiveLiteralsRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.GetSensitiveLiteralsResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.HealthCheckResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.ProfilingStatusResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.RefRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.RefResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.SensitiveLiteral",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.TelemetryConfig",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.TelemetryConfigAck",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.TelemetryProfiling",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.lifecycle.v1.TraceSampling",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.lifecycle.v1.HostTelemetry.Ref:omniview.sdk.lifecycle.v1.RefRequest->omniview.sdk.lifecycle.v1.RefResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.BindHostServices:omniview.sdk.lifecycle.v1.BindHostServicesRequest->omniview.sdk.lifecycle.v1.BindHostServicesResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.GetCapabilities:google.protobuf.Empty->omniview.sdk.lifecycle.v1.GetCapabilitiesResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.GetDiagnostics:omniview.sdk.lifecycle.v1.GetDiagnosticsRequest->omniview.sdk.lifecycle.v1.GetDiagnosticsResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.GetInfo:google.protobuf.Empty->omniview.sdk.lifecycle.v1.GetInfoResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.GetProfilingStatus:google.protobuf.Empty->omniview.sdk.lifecycle.v1.ProfilingStatusResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.GetSensitiveLiterals:omniview.sdk.lifecycle.v1.GetSensitiveLiteralsRequest->omniview.sdk.lifecycle.v1.GetSensitiveLiteralsResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.HealthCheck:google.protobuf.Empty->omniview.sdk.lifecycle.v1.HealthCheckResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.SetTelemetryConfig:omniview.sdk.lifecycle.v1.TelemetryConfig->omniview.sdk.lifecycle.v1.TelemetryConfigAck",
+          "since": 1
+        }
+      ]
     },
     {
       "id": "sdk/catalog-admission@1",
@@ -327,23 +2180,565 @@
     {
       "id": "sdk/graph-queries@1",
       "native": "HostGraphWire",
-      "revision": 0,
+      "revision": 1,
       "kind": [
         "proto"
       ],
       "direction": "provided",
-      "items": []
+      "items": [
+        {
+          "key": "message:omniview.hostgraph.v1.ActionOrigin",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.ActionRun",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.ActionRunsRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.ActionRunsResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.AttributeCount",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.BindRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.BindResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.CatalogEntry",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.CatalogRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.CatalogResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.ChangeRun",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.ChangesRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.ChangesResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.Count",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.CountRow",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.Counts",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.Coverage",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.CoverageRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.CoverageResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.DiffRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.Edge",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.EdgeChange",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.ExplainRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.ExplainResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.FindCount",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.FindKey",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.FindRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.FindResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.Gap",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.HistoryRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.HistoryResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.InfoRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.InfoResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.Match",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.NeighbourhoodRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.NeighbourhoodResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.Node",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.NodeChange",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.Page",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.PathRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.PathResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.Population",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.PopulationCoverage",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.RelationshipCount",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.Resource",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.Resync",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.RunChange",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.RunLink",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.Skipped",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.Target",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.Truncation",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.Unit",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.Unread",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.Version",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.WatchConnection",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.WatchDelta",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.WatchRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.WatchRoot",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.hostgraph.v1.WatchedConnection",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.hostgraph.v1.HostGraph.ActionRuns:omniview.hostgraph.v1.ActionRunsRequest->omniview.hostgraph.v1.ActionRunsResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.hostgraph.v1.HostGraph.Catalog:omniview.hostgraph.v1.CatalogRequest->omniview.hostgraph.v1.CatalogResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.hostgraph.v1.HostGraph.Changes:omniview.hostgraph.v1.ChangesRequest->omniview.hostgraph.v1.ChangesResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.hostgraph.v1.HostGraph.Coverage:omniview.hostgraph.v1.CoverageRequest->omniview.hostgraph.v1.CoverageResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.hostgraph.v1.HostGraph.Diff:omniview.hostgraph.v1.DiffRequest->omniview.hostgraph.v1.ChangesResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.hostgraph.v1.HostGraph.Explain:omniview.hostgraph.v1.ExplainRequest->omniview.hostgraph.v1.ExplainResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.hostgraph.v1.HostGraph.Find:omniview.hostgraph.v1.FindRequest->omniview.hostgraph.v1.FindResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.hostgraph.v1.HostGraph.History:omniview.hostgraph.v1.HistoryRequest->omniview.hostgraph.v1.HistoryResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.hostgraph.v1.HostGraph.Info:omniview.hostgraph.v1.InfoRequest->omniview.hostgraph.v1.InfoResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.hostgraph.v1.HostGraph.Neighbourhood:omniview.hostgraph.v1.NeighbourhoodRequest->omniview.hostgraph.v1.NeighbourhoodResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.hostgraph.v1.HostGraph.Path:omniview.hostgraph.v1.PathRequest->omniview.hostgraph.v1.PathResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.hostgraph.v1.HostGraph.Watch:omniview.hostgraph.v1.WatchRequest->*omniview.hostgraph.v1.WatchDelta",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.hostgraph.v1.HostGraphBinding.Bind:omniview.hostgraph.v1.BindRequest->omniview.hostgraph.v1.BindResponse",
+          "since": 1
+        }
+      ]
     },
     {
       "id": "sdk/signals@1",
       "native": "SignalsFrameMajor",
-      "revision": 0,
+      "revision": 1,
       "kind": [
         "proto",
         "frame"
       ],
       "direction": "both",
-      "items": []
+      "items": [
+        {
+          "key": "enum:omniview.sdk.signals.v1.Cause",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.signals.v1.EndCause",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.signals.v1.FieldType",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.signals.v1.IdentityScope",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.signals.v1.Kind",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.signals.v1.Order",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.signals.v1.SessionEventKind",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.signals.v1.SourceState",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.signals.v1.Status",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.signals.v1.WaitingReason",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.Ack",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.Applies",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.Catalog",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.Close",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.CurrentRead",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.DescribeRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.DimensionFilter",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.Facet",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.FacetValue",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.FacetValuePage",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.FacetValuesRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.Failure",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.Field",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.Frame",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.Grid",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.Label",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.ListFacetValuesInput",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.ListFacetValuesOutput",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.ListSourcesInput",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.ListSourcesOutput",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.OpenInput",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.OpenOutput",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.OpenRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.Opened",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.Part",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.QueryRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.QueryResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.QuerySubject",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.ReadWindow",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.Recipe",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.RecipeParam",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.Retirement",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.RowsRead",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.Selection",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.SelectionResult",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.SessionEvent",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.SignalDescriptor",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.Source",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.SourceEntry",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.SourceInfo",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.SourcePage",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.SourceRule",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.SourcesRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.Subject",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.SubjectEntry",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.Summary",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.Target",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.UpdateInput",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.UpdateOutput",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.Window",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.signals.v1.SignalsPlugin.Describe:omniview.sdk.signals.v1.DescribeRequest->omniview.sdk.signals.v1.Catalog",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.signals.v1.SignalsPlugin.Open:*omniview.sdk.signals.v1.OpenInput->*omniview.sdk.signals.v1.OpenOutput",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.signals.v1.SignalsPlugin.Query:omniview.sdk.signals.v1.QueryRequest->omniview.sdk.signals.v1.QueryResponse",
+          "since": 1
+        }
+      ]
     },
     {
       "id": "sdk/link@2",
@@ -791,32 +3186,491 @@
     {
       "id": "sdk/logs@1",
       "native": "LogsV1Major",
-      "revision": 0,
+      "revision": 1,
       "kind": [
         "proto"
       ],
       "direction": "both",
-      "items": []
+      "items": [
+        {
+          "key": "enum:omniview.sdk.logs.v1.LogLevel",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.logs.v1.LogLineOrigin",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.logs.v1.LogSessionStatus",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.logs.v1.LogStreamCommand",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.logs.v1.LogStreamEventType",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v1.CloseLogSessionResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v1.CreateLogSessionRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v1.CreateLogSessionResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v1.GetSupportedLogResourcesResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v1.ListLogSessionsResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v1.LogHandler",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v1.LogLine",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v1.LogSession",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v1.LogSessionByIdRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v1.LogSessionByIdResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v1.LogSessionOptions",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v1.LogSource",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v1.LogStreamEvent",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v1.LogStreamInput",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v1.LogStreamOutput",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v1.ResourceLogSessionResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v1.UpdateLogSessionOptionsRequest",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.logs.v1.LogPlugin.CloseSession:omniview.sdk.logs.v1.LogSessionByIdRequest->omniview.sdk.logs.v1.CloseLogSessionResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.logs.v1.LogPlugin.CreateResourceSession:omniview.sdk.logs.v1.CreateLogSessionRequest->omniview.sdk.logs.v1.ResourceLogSessionResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.logs.v1.LogPlugin.CreateSession:omniview.sdk.logs.v1.CreateLogSessionRequest->omniview.sdk.logs.v1.CreateLogSessionResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.logs.v1.LogPlugin.GetSession:omniview.sdk.logs.v1.LogSessionByIdRequest->omniview.sdk.logs.v1.LogSessionByIdResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.logs.v1.LogPlugin.GetSupportedResources:google.protobuf.Empty->omniview.sdk.logs.v1.GetSupportedLogResourcesResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.logs.v1.LogPlugin.ListSessions:google.protobuf.Empty->omniview.sdk.logs.v1.ListLogSessionsResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.logs.v1.LogPlugin.Stream:*omniview.sdk.logs.v1.LogStreamInput->*omniview.sdk.logs.v1.LogStreamOutput",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.logs.v1.LogPlugin.UpdateSessionOptions:omniview.sdk.logs.v1.UpdateLogSessionOptionsRequest->omniview.sdk.logs.v1.LogSessionByIdResponse",
+          "since": 1
+        }
+      ]
     },
     {
       "id": "sdk/logs@2",
       "native": "LogsV2Major",
-      "revision": 0,
+      "revision": 1,
       "kind": [
         "proto"
       ],
       "direction": "both",
-      "items": []
+      "items": [
+        {
+          "key": "enum:omniview.sdk.logs.v2.LogLevel",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.logs.v2.LogLineOrigin",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.logs.v2.LogOptionKind",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.logs.v2.SessionEndCause",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.logs.v2.SessionStatus",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.logs.v2.SourceState",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.logs.v2.StreamCommand",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.logs.v2.WaitingReason",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.CloseSessionResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.CreateSessionRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.CreateSessionResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.DimensionFilter",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.Facet",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.FacetValue",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.GetSessionResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.GetSupportedResourcesResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.ListFacetValuesRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.ListFacetValuesResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.ListSessionsResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.ListSourcesRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.ListSourcesResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.LogLine",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.LogLineBatch",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.LogOption",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.LogSessionOptions",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.OriginInfo",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.ResourceInfo",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.Session",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.SessionByIdRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.SessionEndedEvent",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.SessionReadyEvent",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.SessionSummary",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.SourceCaughtUpEvent",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.SourceDimension",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.SourceEntry",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.SourceInfo",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.SourceOrigin",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.SourceRef",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.SourceRule",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.SourceSelection",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.SourceStateEvent",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.StreamInput",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.StreamOutput",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.SummaryEvent",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.UpdateSelectionRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.logs.v2.UpdateSelectionResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.logs.v2.LogPlugin.CloseSession:omniview.sdk.logs.v2.SessionByIdRequest->omniview.sdk.logs.v2.CloseSessionResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.logs.v2.LogPlugin.CreateSession:omniview.sdk.logs.v2.CreateSessionRequest->omniview.sdk.logs.v2.CreateSessionResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.logs.v2.LogPlugin.GetSession:omniview.sdk.logs.v2.SessionByIdRequest->omniview.sdk.logs.v2.GetSessionResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.logs.v2.LogPlugin.GetSupportedResources:google.protobuf.Empty->omniview.sdk.logs.v2.GetSupportedResourcesResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.logs.v2.LogPlugin.ListFacetValues:omniview.sdk.logs.v2.ListFacetValuesRequest->omniview.sdk.logs.v2.ListFacetValuesResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.logs.v2.LogPlugin.ListSessions:google.protobuf.Empty->omniview.sdk.logs.v2.ListSessionsResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.logs.v2.LogPlugin.ListSources:omniview.sdk.logs.v2.ListSourcesRequest->omniview.sdk.logs.v2.ListSourcesResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.logs.v2.LogPlugin.Stream:*omniview.sdk.logs.v2.StreamInput->*omniview.sdk.logs.v2.StreamOutput",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.logs.v2.LogPlugin.UpdateSelection:omniview.sdk.logs.v2.UpdateSelectionRequest->omniview.sdk.logs.v2.UpdateSelectionResponse",
+          "since": 1
+        }
+      ]
     },
     {
       "id": "sdk/settings@1",
       "native": "SettingsMajor",
-      "revision": 0,
+      "revision": 1,
       "kind": [
         "proto"
       ],
       "direction": "both",
-      "items": []
+      "items": [
+        {
+          "key": "enum:omniview.sdk.settings.v1.SettingType",
+          "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.settings.v1.VisualResourceComponent.ComponentType",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.settings.v1.CommitSettingsRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.settings.v1.CommitSettingsResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.settings.v1.CommitSettingsResult",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.settings.v1.Condition",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.settings.v1.ConnectionOverrides",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.settings.v1.GetSettingRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.settings.v1.GetSettingValueRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.settings.v1.GetSettingValueResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.settings.v1.ListCategoriesResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.settings.v1.ListSettingsResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.settings.v1.OverrideValues",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.settings.v1.Setting",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.settings.v1.SettingFileSelection",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.settings.v1.SettingOption",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.settings.v1.SettingsCategory",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.settings.v1.SettingsGroup",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.settings.v1.SettingsValues",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.settings.v1.ValidateSettingRequest",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.settings.v1.ValidateSettingResponse",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.settings.v1.VisualComponentList",
+          "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.settings.v1.VisualResourceComponent",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.settings.v1.SettingsPlugin.CommitSettings:*omniview.sdk.settings.v1.CommitSettingsRequest->*omniview.sdk.settings.v1.CommitSettingsResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.settings.v1.SettingsPlugin.GetSetting:omniview.sdk.settings.v1.GetSettingRequest->omniview.sdk.settings.v1.Setting",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.settings.v1.SettingsPlugin.GetSettingValue:omniview.sdk.settings.v1.GetSettingValueRequest->omniview.sdk.settings.v1.GetSettingValueResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.settings.v1.SettingsPlugin.ListCategories:google.protobuf.Empty->omniview.sdk.settings.v1.ListCategoriesResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.settings.v1.SettingsPlugin.ListSettings:google.protobuf.Empty->omniview.sdk.settings.v1.ListSettingsResponse",
+          "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.settings.v1.SettingsPlugin.ValidateSetting:omniview.sdk.settings.v1.ValidateSettingRequest->omniview.sdk.settings.v1.ValidateSettingResponse",
+          "since": 1
+        }
+      ]
     }
   ]
 }

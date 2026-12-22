@@ -1,10 +1,91 @@
 {
   "id": "sdk/activity@1",
   "native": "ActivityWire",
-  "revision": 0,
+  "revision": 1,
   "kind": [
     "proto"
   ],
   "direction": "provided",
-  "items": []
+  "items": [
+    {
+      "key": "field:omniview.activity.v1.BindRequest.broker_id=2:singular:uint32",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.activity.v1.BindRequest.version=1:singular:uint32",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.activity.v1.BindResponse.version=1:singular:uint32",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.activity.v1.CancelTaskRequest.task_id=2:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.activity.v1.CancelTaskRequest.version=1:singular:uint32",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.activity.v1.CancelTaskResponse.found=2:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.activity.v1.CancelTaskResponse.version=1:singular:uint32",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.activity.v1.ReportRequest.operation=2:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.activity.v1.ReportRequest.payload=3:singular:bytes",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.activity.v1.ReportRequest.version=1:singular:uint32",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.activity.v1.ReportResponse.record=1:singular:bytes",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.activity.v1.BindRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.activity.v1.BindResponse",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.activity.v1.CancelTaskRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.activity.v1.CancelTaskResponse",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.activity.v1.ReportRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.activity.v1.ReportResponse",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.activity.v1.ActivityBinding.Bind:omniview.activity.v1.BindRequest->omniview.activity.v1.BindResponse",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.activity.v1.ActivityBinding.CancelTask:omniview.activity.v1.CancelTaskRequest->omniview.activity.v1.CancelTaskResponse",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.activity.v1.ActivityReporter.Report:omniview.activity.v1.ReportRequest->omniview.activity.v1.ReportResponse",
+      "since": 1
+    }
+  ]
 }

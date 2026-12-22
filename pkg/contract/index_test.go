@@ -135,6 +135,37 @@ func TestReadersAreExact(t *testing.T) {
 	require.NoError(t, err)
 }
 
+// A snapshot file holds every item; the index holds the structural ones, so that it stays under its limit however many
+// fields the protos grow. The detail of a field, an enum value, a reservation and a JSON property is the snapshot's.
+func TestIndexHoldsNoDetail(t *testing.T) {
+	for key, detail := range map[string]bool{
+		"field:omniview.x.v1.M.f=1:singular:string": true,
+		"value:omniview.x.v1.E.V=0":                 true,
+		"reserved:omniview.x.v1.M:number=3":         true,
+		"prop:pkg.T.name:string":                    true,
+		"rpc:omniview.x.v1.S.M:a->b":                false,
+		"message:omniview.x.v1.M":                   false,
+		"enum:omniview.x.v1.E":                      false,
+		"trait:watch":                               false,
+		"capability:log":                            false,
+		"key:id":                                    false,
+		"fieldset:x":                                false,
+	} {
+		require.Equal(t, detail, contract.IsDetail(key), key)
+	}
+
+	index, err := contract.ParseIndex([]byte(contract.EmbeddedIndex()))
+	require.NoError(t, err)
+	var items int
+	for _, surface := range index.Surfaces {
+		for _, item := range surface.Items {
+			items++
+			require.False(t, contract.IsDetail(item.Key), "%s: %s", surface.ID, item.Key)
+		}
+	}
+	require.Positive(t, items)
+}
+
 func TestSnapshotFileIsOneToOneWithTheID(t *testing.T) {
 	seen := map[string]string{}
 	for _, surface := range contract.Surfaces() {

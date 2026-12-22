@@ -1,10 +1,1411 @@
 {
   "id": "sdk/graph-queries@1",
   "native": "HostGraphWire",
-  "revision": 0,
+  "revision": 1,
   "kind": [
     "proto"
   ],
   "direction": "provided",
-  "items": []
+  "items": [
+    {
+      "key": "field:omniview.hostgraph.v1.ActionOrigin.check_id=2:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ActionOrigin.check_version=3:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ActionOrigin.finding_id=4:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ActionOrigin.fix_id=5:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ActionOrigin.kind=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ActionOrigin.of_run=6:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ActionRun.action_id=2:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ActionRun.actor_kind=3:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ActionRun.disposition=9:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ActionRun.finished=6:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ActionRun.incomplete=10:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ActionRun.links=11:repeated:omniview.hostgraph.v1.RunLink",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ActionRun.origin=4:singular:omniview.hostgraph.v1.ActionOrigin",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ActionRun.outcome=7:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ActionRun.role=8:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ActionRun.run_id=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ActionRun.started=5:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ActionRunsRequest.cursor=6:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ActionRunsRequest.from=3:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ActionRunsRequest.limit=5:singular:int64",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ActionRunsRequest.target=1:singular:omniview.hostgraph.v1.Target",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ActionRunsRequest.to=4:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ActionRunsRequest.units=2:repeated:omniview.hostgraph.v1.Unit",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ActionRunsResponse.next=2:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ActionRunsResponse.runs=1:repeated:omniview.hostgraph.v1.ActionRun",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ActionRunsResponse.settled=3:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ActionRunsResponse.skipped=5:repeated:omniview.hostgraph.v1.Skipped",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ActionRunsResponse.truncation=4:singular:omniview.hostgraph.v1.Truncation",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.AttributeCount.count=2:singular:omniview.hostgraph.v1.Count",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.AttributeCount.value=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.BindRequest.broker_id=2:singular:uint32",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.BindRequest.version=1:singular:uint32",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.BindResponse.version=1:singular:uint32",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.CatalogEntry.count=2:singular:int64",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.CatalogEntry.name=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.CatalogRequest.target=1:singular:omniview.hostgraph.v1.Target",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.CatalogResponse.label_keys=4:repeated:omniview.hostgraph.v1.CatalogEntry",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.CatalogResponse.page=1:singular:omniview.hostgraph.v1.Page",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.CatalogResponse.relationships=3:repeated:omniview.hostgraph.v1.CatalogEntry",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.CatalogResponse.types=2:repeated:omniview.hostgraph.v1.CatalogEntry",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ChangeRun.at=2:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ChangeRun.run=1:singular:omniview.hostgraph.v1.RunChange",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ChangesRequest.connections=5:repeated:omniview.hostgraph.v1.WatchConnection",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ChangesRequest.cursor=10:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ChangesRequest.down=3:singular:int64",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ChangesRequest.from=6:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ChangesRequest.limit=9:singular:int64",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ChangesRequest.relationships=4:repeated:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ChangesRequest.runs=8:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ChangesRequest.target=1:singular:omniview.hostgraph.v1.Target",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ChangesRequest.to=7:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ChangesRequest.up=2:singular:int64",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ChangesResponse.edges=3:repeated:omniview.hostgraph.v1.EdgeChange",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ChangesResponse.nodes=2:repeated:omniview.hostgraph.v1.NodeChange",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ChangesResponse.page=1:singular:omniview.hostgraph.v1.Page",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ChangesResponse.run_truncation=5:singular:omniview.hostgraph.v1.Truncation",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ChangesResponse.runs=4:repeated:omniview.hostgraph.v1.ChangeRun",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Count.at_least=2:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Count.n=1:singular:int64",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.CountRow.connection=2:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.CountRow.count=4:singular:omniview.hostgraph.v1.Count",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.CountRow.plugin=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.CountRow.reason=5:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.CountRow.type=3:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Counts.by_attribute=3:repeated:omniview.hostgraph.v1.AttributeCount",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Counts.by_relationship=2:repeated:omniview.hostgraph.v1.RelationshipCount",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Counts.reason=4:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Counts.total=1:singular:omniview.hostgraph.v1.Count",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Coverage.before_history_start=5:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Coverage.history_start=4:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Coverage.partial=1:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Coverage.skipped=6:repeated:omniview.hostgraph.v1.Skipped",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Coverage.unobserved=2:repeated:omniview.hostgraph.v1.Population",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Coverage.unobserved_total=3:singular:int64",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Coverage.unread=7:repeated:omniview.hostgraph.v1.Unread",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.CoverageRequest.from=4:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.CoverageRequest.target=1:singular:omniview.hostgraph.v1.Target",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.CoverageRequest.to=5:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.CoverageRequest.type=3:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.CoverageRequest.units=2:repeated:omniview.hostgraph.v1.Unit",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.CoverageResponse.page=1:singular:omniview.hostgraph.v1.Page",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.CoverageResponse.populations=2:repeated:omniview.hostgraph.v1.PopulationCoverage",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.DiffRequest.down=3:singular:int64",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.DiffRequest.from=5:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.DiffRequest.relationships=4:repeated:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.DiffRequest.runs=7:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.DiffRequest.target=1:singular:omniview.hostgraph.v1.Target",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.DiffRequest.to=6:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.DiffRequest.up=2:singular:int64",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Edge.from=8:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Edge.label=4:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Edge.origin=6:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Edge.sense=5:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Edge.source=1:singular:int64",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Edge.target=2:singular:int64",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Edge.to=9:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Edge.type=3:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.EdgeChange.at=2:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.EdgeChange.at_gap=3:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.EdgeChange.depth=10:singular:int64",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.EdgeChange.kind=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.EdgeChange.label=7:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.EdgeChange.origin=9:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.EdgeChange.sense=8:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.EdgeChange.source=4:singular:omniview.hostgraph.v1.Resource",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.EdgeChange.target=5:singular:omniview.hostgraph.v1.Resource",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.EdgeChange.type=6:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ExplainRequest.at=3:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ExplainRequest.from=1:singular:omniview.hostgraph.v1.Target",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ExplainRequest.hops=4:singular:int64",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ExplainRequest.to=2:singular:omniview.hostgraph.v1.Target",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ExplainResponse.edges=5:repeated:omniview.hostgraph.v1.Edge",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ExplainResponse.nodes=4:repeated:omniview.hostgraph.v1.Node",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ExplainResponse.page=1:singular:omniview.hostgraph.v1.Page",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ExplainResponse.reason=3:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.ExplainResponse.related=2:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.FindCount.types=1:repeated:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.FindKey.kind=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.FindKey.relationship=3:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.FindKey.value=2:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.FindRequest.at=5:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.FindRequest.attributes=13:repeated:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.FindRequest.count=14:singular:omniview.hostgraph.v1.FindCount",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.FindRequest.cursor=7:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.FindRequest.identifier=12:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.FindRequest.include_removed=8:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.FindRequest.key=11:singular:omniview.hostgraph.v1.FindKey",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.FindRequest.labels=10:map:map<string,string>",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.FindRequest.limit=6:singular:int64",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.FindRequest.name=9:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.FindRequest.prefix=4:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.FindRequest.scope=3:repeated:omniview.resource.v2.ScopeEntry",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.FindRequest.target=1:singular:omniview.hostgraph.v1.Target",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.FindRequest.type=2:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.FindResponse.counts=3:repeated:omniview.hostgraph.v1.CountRow",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.FindResponse.matches=2:repeated:omniview.hostgraph.v1.Match",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.FindResponse.page=1:singular:omniview.hostgraph.v1.Page",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Gap.from=1:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Gap.to=2:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.HistoryRequest.attributes=4:repeated:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.HistoryRequest.count=5:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.HistoryRequest.cursor=7:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.HistoryRequest.from=2:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.HistoryRequest.limit=6:singular:int64",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.HistoryRequest.target=1:singular:omniview.hostgraph.v1.Target",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.HistoryRequest.to=3:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.HistoryResponse.count=3:singular:omniview.hostgraph.v1.Count",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.HistoryResponse.page=1:singular:omniview.hostgraph.v1.Page",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.HistoryResponse.versions=2:repeated:omniview.hostgraph.v1.Version",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.InfoRequest.connection=2:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.InfoRequest.plugin_id=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.InfoResponse.available=1:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.InfoResponse.history_start=4:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.InfoResponse.promptness=5:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.InfoResponse.reason=2:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.InfoResponse.skipped=6:repeated:omniview.hostgraph.v1.Skipped",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.InfoResponse.version=3:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Match.attributes=6:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Match.removed=3:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Match.removed_at=4:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Match.removed_gap=5:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Match.resource=1:singular:omniview.hostgraph.v1.Resource",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Match.state=2:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.NeighbourhoodRequest.at=2:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.NeighbourhoodRequest.attributes=6:repeated:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.NeighbourhoodRequest.count_by=8:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.NeighbourhoodRequest.counts=7:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.NeighbourhoodRequest.down=4:singular:int64",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.NeighbourhoodRequest.max_nodes=9:singular:int64",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.NeighbourhoodRequest.relationships=5:repeated:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.NeighbourhoodRequest.target=1:singular:omniview.hostgraph.v1.Target",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.NeighbourhoodRequest.up=3:singular:int64",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.NeighbourhoodResponse.counts=4:singular:omniview.hostgraph.v1.Counts",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.NeighbourhoodResponse.edges=3:repeated:omniview.hostgraph.v1.Edge",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.NeighbourhoodResponse.nodes=2:repeated:omniview.hostgraph.v1.Node",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.NeighbourhoodResponse.page=1:singular:omniview.hostgraph.v1.Page",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Node.attributes=5:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Node.depth=2:singular:int64",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Node.resource=1:singular:omniview.hostgraph.v1.Resource",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Node.state=3:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Node.unresolved=4:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.NodeChange.at=2:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.NodeChange.at_gap=3:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.NodeChange.depth=5:singular:int64",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.NodeChange.kind=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.NodeChange.resource=4:singular:omniview.hostgraph.v1.Resource",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Page.coverage=2:singular:omniview.hostgraph.v1.Coverage",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Page.next=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Page.settled=4:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Page.truncation=3:singular:omniview.hostgraph.v1.Truncation",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.PathRequest.at=4:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.PathRequest.direction=3:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.PathRequest.from=1:singular:omniview.hostgraph.v1.Target",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.PathRequest.hops=5:singular:int64",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.PathRequest.relationships=6:repeated:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.PathRequest.to=2:singular:omniview.hostgraph.v1.Target",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.PathResponse.edges=4:repeated:omniview.hostgraph.v1.Edge",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.PathResponse.found=2:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.PathResponse.nodes=3:repeated:omniview.hostgraph.v1.Node",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.PathResponse.page=1:singular:omniview.hostgraph.v1.Page",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Population.connection=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Population.scope=3:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Population.type=2:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.PopulationCoverage.first_observed=2:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.PopulationCoverage.gaps=4:repeated:omniview.hostgraph.v1.Gap",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.PopulationCoverage.observed_since=3:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.PopulationCoverage.population=1:singular:omniview.hostgraph.v1.Population",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.RelationshipCount.count=5:singular:omniview.hostgraph.v1.Count",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.RelationshipCount.direction=3:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.RelationshipCount.relationship=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.RelationshipCount.sense=2:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.RelationshipCount.type=4:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Resource.address_key=4:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Resource.connection=2:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Resource.handle=5:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Resource.plugin_id=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Resource.reference=3:singular:omniview.resource.v2.ResourceReference",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Resync.cause=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Resync.connections=2:repeated:omniview.hostgraph.v1.WatchedConnection",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.RunChange.action_id=2:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.RunChange.actor_kind=3:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.RunChange.finished=5:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.RunChange.incomplete=7:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.RunChange.links=8:repeated:omniview.hostgraph.v1.RunLink",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.RunChange.outcome=6:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.RunChange.run_id=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.RunChange.started=4:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.RunLink.disposition=3:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.RunLink.resource=1:singular:omniview.hostgraph.v1.Resource",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.RunLink.role=2:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Skipped.connection=2:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Skipped.plugin=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Skipped.reason=3:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Target.connection=2:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Target.handle=4:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Target.plugin_id=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Target.reference=3:singular:omniview.resource.v2.ResourceReference",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Truncation.causes=2:repeated:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Truncation.truncated=1:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Unit.scope=2:repeated:omniview.resource.v2.ScopeEntry",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Unit.type=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Unread.connection=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Unread.reason=3:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Unread.type=2:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Version.attributes=8:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Version.end_event_time=12:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Version.end_reason=9:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Version.event_time=11:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Version.from=1:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Version.from_gap=2:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Version.incarnation=5:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Version.labels=6:map:map<string,string>",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Version.source_revision=10:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Version.to=3:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Version.to_gap=4:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.Version.withheld_labels=7:repeated:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.WatchConnection.connection=2:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.WatchConnection.plugin_id=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.WatchConnection.scope=4:singular:omniview.resource.v2.QueryScope",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.WatchConnection.types=3:repeated:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.WatchDelta.coverage=4:singular:omniview.hostgraph.v1.Coverage",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.WatchDelta.cursor=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.WatchDelta.edges=7:repeated:omniview.hostgraph.v1.EdgeChange",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.WatchDelta.more=2:singular:bool",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.WatchDelta.nodes=6:repeated:omniview.hostgraph.v1.NodeChange",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.WatchDelta.resync=9:singular:omniview.hostgraph.v1.Resync",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.WatchDelta.runs=8:repeated:omniview.hostgraph.v1.RunChange",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.WatchDelta.settled=3:singular:google.protobuf.Timestamp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.WatchDelta.truncation=5:singular:omniview.hostgraph.v1.Truncation",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.WatchRequest.connections=1:repeated:omniview.hostgraph.v1.WatchConnection",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.WatchRequest.cursor=3:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.WatchRequest.root=2:singular:omniview.hostgraph.v1.WatchRoot",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.WatchRoot.down=3:singular:int64",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.WatchRoot.relationships=4:repeated:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.WatchRoot.target=1:singular:omniview.hostgraph.v1.Target",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.WatchRoot.up=2:singular:int64",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.WatchedConnection.connection=2:singular:string",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.hostgraph.v1.WatchedConnection.plugin=1:singular:string",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.ActionOrigin",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.ActionRun",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.ActionRunsRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.ActionRunsResponse",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.AttributeCount",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.BindRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.BindResponse",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.CatalogEntry",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.CatalogRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.CatalogResponse",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.ChangeRun",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.ChangesRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.ChangesResponse",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.Count",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.CountRow",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.Counts",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.Coverage",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.CoverageRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.CoverageResponse",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.DiffRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.Edge",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.EdgeChange",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.ExplainRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.ExplainResponse",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.FindCount",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.FindKey",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.FindRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.FindResponse",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.Gap",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.HistoryRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.HistoryResponse",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.InfoRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.InfoResponse",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.Match",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.NeighbourhoodRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.NeighbourhoodResponse",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.Node",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.NodeChange",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.Page",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.PathRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.PathResponse",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.Population",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.PopulationCoverage",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.RelationshipCount",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.Resource",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.Resync",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.RunChange",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.RunLink",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.Skipped",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.Target",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.Truncation",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.Unit",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.Unread",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.Version",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.WatchConnection",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.WatchDelta",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.WatchRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.WatchRoot",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.hostgraph.v1.WatchedConnection",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.hostgraph.v1.HostGraph.ActionRuns:omniview.hostgraph.v1.ActionRunsRequest->omniview.hostgraph.v1.ActionRunsResponse",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.hostgraph.v1.HostGraph.Catalog:omniview.hostgraph.v1.CatalogRequest->omniview.hostgraph.v1.CatalogResponse",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.hostgraph.v1.HostGraph.Changes:omniview.hostgraph.v1.ChangesRequest->omniview.hostgraph.v1.ChangesResponse",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.hostgraph.v1.HostGraph.Coverage:omniview.hostgraph.v1.CoverageRequest->omniview.hostgraph.v1.CoverageResponse",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.hostgraph.v1.HostGraph.Diff:omniview.hostgraph.v1.DiffRequest->omniview.hostgraph.v1.ChangesResponse",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.hostgraph.v1.HostGraph.Explain:omniview.hostgraph.v1.ExplainRequest->omniview.hostgraph.v1.ExplainResponse",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.hostgraph.v1.HostGraph.Find:omniview.hostgraph.v1.FindRequest->omniview.hostgraph.v1.FindResponse",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.hostgraph.v1.HostGraph.History:omniview.hostgraph.v1.HistoryRequest->omniview.hostgraph.v1.HistoryResponse",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.hostgraph.v1.HostGraph.Info:omniview.hostgraph.v1.InfoRequest->omniview.hostgraph.v1.InfoResponse",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.hostgraph.v1.HostGraph.Neighbourhood:omniview.hostgraph.v1.NeighbourhoodRequest->omniview.hostgraph.v1.NeighbourhoodResponse",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.hostgraph.v1.HostGraph.Path:omniview.hostgraph.v1.PathRequest->omniview.hostgraph.v1.PathResponse",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.hostgraph.v1.HostGraph.Watch:omniview.hostgraph.v1.WatchRequest->*omniview.hostgraph.v1.WatchDelta",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.hostgraph.v1.HostGraphBinding.Bind:omniview.hostgraph.v1.BindRequest->omniview.hostgraph.v1.BindResponse",
+      "since": 1
+    }
+  ]
 }

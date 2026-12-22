@@ -16,16 +16,24 @@ import (
 // manifestSchemaPath is the generated schema of plugin.yaml, from the module root.
 const manifestSchemaPath = "schema/plugin/v1.json"
 
-// Sources are the surfaces whose items the code states today: the capability list, the transport traits of the
-// resource and credential surfaces, and the keys of plugin.yaml. A surface of the table that no source names has no
-// items yet; the proto and JSON generators add theirs.
+// The Native of the surfaces that more than one source reads.
+const (
+	nativeResource     = "ResourceWire"
+	nativeMetricFinite = "MetricFiniteWire"
+)
+
+// Sources are the surfaces whose items the code states: the capability list, the transport traits of the resource and
+// credential surfaces, the keys of plugin.yaml, the registered proto descriptors of each proto surface, and the Go
+// types that travel as JSON. A surface of the table that no source names has no items: the constant surfaces.
 func Sources() []Source {
-	return []Source{
+	sources := []Source{
 		{Native: "CapabilitiesMajor", Items: capabilityItems},
-		{Native: "ResourceWire", Items: resourceTraitItems},
+		{Native: nativeResource, Items: resourceTraitItems},
 		{Native: "CredentialWire", Items: credentialTraitItems},
 		{Native: "ManifestMajor", Items: manifestKeyItems},
 	}
+	sources = append(sources, ProtoSources()...)
+	return append(sources, WireJSONSources()...)
 }
 
 func capabilityItems(fs.FS) ([]string, error) {
