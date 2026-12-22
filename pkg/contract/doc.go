@@ -11,11 +11,11 @@
 // differs from a fresh generation. An item keeps the revision that introduced it, a regeneration that adds items
 // moves the revision of its surface by one, and an item never leaves a surface of the same major. A snapshot holds
 // every item, the field numbers, labels and types of the protos and the properties of the JSON types among them; the
-// index holds the structure (see IsDetail), so it stays under MaxIndexBytes. The working tree cannot say that about
-// itself (a snapshot file deleted before -update starts its history again, and two branches that
-// each add an item take the same revision), so `go test ./internal/contractgen -run
-// TestCommittedSnapshotsAgainstTheBaseline -against origin/main -against-required` compares the snapshots with the ones
-// the ref holds. When two parallel additions have merged at one revision, that check names the surface on the next
+// index holds the structure (see IsDetail), so it stays under MaxIndexBytes, and a snapshot may be larger, up to
+// MaxSnapshotBytes. The working tree cannot say that about itself (a snapshot file deleted before -update starts its
+// history again, and two branches that each add an item take the same revision), so `go test ./internal/contractgen
+// -run TestCommittedSnapshotsAgainstTheBaseline -against origin/main -against-required` compares the snapshots with the
+// ones the ref holds. When two parallel additions have merged at one revision, that check names the surface on the next
 // change, or on the base with `-against HEAD^`; the fix is to rebase and run -update, which moves the surface on.
 //
 // Compare answers whether this build is compatible with that one, from two indexes, two index documents or two folders
@@ -44,12 +44,12 @@
 // never break. A trait that the index marks (an item negotiated:trait:<name>, written by the generator from the code
 // that knows) is the exception, because a host announces it and a plugin states it only in answer, so the plugin
 // loses the feature and loads; a capability is never marked, and the prefix of a key decides nothing. A detail item
-// is looked up in the snapshot of the build that the row describes (the embedded one, or a folder given to
-// CheckWithSnapshots); without one it is unverifiable, a finding of its own, never a pass. A plugin built before
-// facts existed (Kubernetes and AWS today) has no document, which is K007 and unverified: not the same as
-// incompatible. A file that is there and cannot be read, empty included, is a refusal of the plugin; an index that
-// cannot be believed is the checker's failure, a warning with the verdict unverified. Nothing that could not be read
-// is a pass.
+// is looked up in the snapshot of the build that the row describes (the embedded one, a host's folder given to
+// CheckWithFolder, or a directory given to CheckWithSnapshots); without one it is unverifiable, a finding of its own,
+// never a pass. A plugin built before facts existed (Kubernetes and AWS today) has no document, which is K007 and
+// unverified: not the same as incompatible. A file that is there and cannot be read, empty included, is a refusal of
+// the plugin; an index that cannot be believed is the checker's failure, a warning with the verdict unverified. Nothing
+// that could not be read is a pass.
 // ManifestFindings adds K009 for what the manifest loader refused. VerifyReport.Refused is what a host acts on.
 //
 // The package imports only the standard library, so every package of the SDK can import it, and a tool that checks a

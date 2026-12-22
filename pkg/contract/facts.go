@@ -82,7 +82,7 @@ func NoFacts(plugin Plugin) Facts { return Facts{Plugin: plugin} }
 // errors are fixed sentences that hold none of the document.
 func ParseFacts(data []byte) (Facts, error) {
 	var facts Facts
-	if err := decodeStrict(data, &facts); err != nil {
+	if err := decodeStrict(data, &facts, MaxIndexBytes); err != nil {
 		return Facts{}, err
 	}
 	if err := ValidateFacts(facts); err != nil {

@@ -123,7 +123,7 @@ func ReadBaseline(ctx context.Context, dir, ref string) (map[string]contract.Sna
 		if path.Dir(name) != SnapshotDir || !strings.HasSuffix(name, ".json") {
 			return nil, fmt.Errorf("%w: the ref holds a file in the snapshot folder that is not a snapshot", ErrNoBaseline)
 		}
-		data, showErr := gitOutput(ctx, dir, contract.MaxIndexBytes, "show", sha+":"+name)
+		data, showErr := gitOutput(ctx, dir, contract.MaxSnapshotBytes, "show", sha+":"+name)
 		if showErr != nil {
 			return nil, fmt.Errorf("%w: git cannot read a snapshot", ErrNoBaseline)
 		}

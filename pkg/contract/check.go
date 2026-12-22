@@ -93,13 +93,29 @@ func CheckDocument(subject Plugin, document []byte, index Index) VerifyReport {
 //
 // and K007 for facts that are absent. A detail item (a field, a value, a reservation, a JSON property) is not in an
 // index; it is looked up in the snapshot of the build that the row describes, which Check has for the surfaces of this
-// SDK build (the row must be that build's: the same revision and digest). Where no snapshot stands in, the item is
+// SDK build (the row must be that build's: the same revision and digest); a host that has its own surfaces passes
+// their snapshots to CheckWithFolder. Where no snapshot stands in, the item is
 // unverifiable, a finding of its own that makes the verdict unverified: it is never passed. Facts that fail
 // ValidateFacts are a refusal of their own; an index row that cannot be believed is the checker's failure
 // (contract.index-invalid), a warning with the verdict unverified. The findings are ordered by surface, then K003
 // before the items, items in ascending order, errors before the rest, at most MaxFindings of them, the notice that
 // says more were left out included.
 func Check(facts Facts, index Index) VerifyReport { return check(facts, index, embeddedDetails) }
+
+// CheckWithFolder is Check for a host that holds the snapshot files of its own surfaces in folder, such as one it
+// embeds. A detail item is looked up in the snapshot of this SDK build where that is the one its row describes, and
+// else in folder; either is used only if it has the row's revision and digest, and its own digest is right. The folder
+// is read as ReadSnapshot reads one, at most MaxFolderBytes in all. A folder on disk goes to CheckWithSnapshots, which
+// keeps the reads inside it.
+func CheckWithFolder(facts Facts, index Index, folder fs.FS) VerifyReport {
+	host := folderDetails(folder)
+	return check(facts, index, func(row Snapshot) (Snapshot, bool) {
+		if snapshot, found := embeddedDetails(row); found {
+			return snapshot, true
+		}
+		return host(row)
+	})
+}
 
 // CheckWithSnapshots is Check with the snapshot files of the build that the index describes, in a directory on disk
 // (a host's, an archive's). The directory is opened as a root and read as CompareDirectories reads one: an entry that
@@ -179,7 +195,7 @@ func folderDetails(folder fs.FS) detailSource {
 		if row.Digest == "" || budget <= 0 {
 			return Snapshot{}, false
 		}
-		snapshot, read, err := readSnapshot(folder, row.ID, min(MaxIndexBytes, budget))
+		snapshot, read, err := readSnapshot(folder, row.ID, min(MaxSnapshotBytes, budget))
 		budget -= read
 		if err != nil || !matches(snapshot, row) {
 			return Snapshot{}, false

@@ -383,11 +383,11 @@ func TestCompareFoldersAreBounded(t *testing.T) {
 
 	var read int
 	huge := countingFS{files: fstest.MapFS{
-		contract.SnapshotFile("sdk/a@1"): {Data: make([]byte, 8*contract.MaxIndexBytes)},
+		contract.SnapshotFile("sdk/a@1"): {Data: make([]byte, 8*contract.MaxSnapshotBytes)},
 	}, read: &read}
 	report = contract.CompareFolders(huge, fstest.MapFS{})
 	require.Equal(t, contract.VerdictUnreadable, report.Verdict())
-	require.LessOrEqual(t, read, contract.MaxIndexBytes+1)
+	require.LessOrEqual(t, read, contract.MaxSnapshotBytes+1)
 
 	// A name that is not the file of a snapshot is unreadable, and not named.
 	odd := fstest.MapFS{"not a snapshot.json": {Data: []byte("{}")}, "dir": {Mode: fs.ModeDir}}

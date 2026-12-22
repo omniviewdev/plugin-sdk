@@ -20,11 +20,11 @@ var snapshotFiles embed.FS
 var ErrNoSnapshot = errors.New("contract: no snapshot of that surface")
 
 // ReadSnapshot reads the snapshot of a surface from a folder of snapshot files, such as the snapshots/ folder.
-// The file is read through a limit of MaxIndexBytes, so a file of any size costs at most that much, and decoded by the
-// strict reader of ParseSnapshot. A snapshot that holds another surface's id is an error, and so is a file that is not
-// a regular one.
+// The file is read through a limit of MaxSnapshotBytes, so a file of any size costs at most that much, and decoded by
+// the strict reader of ParseSnapshot. A snapshot that holds another surface's id is an error, and so is a file that is
+// not a regular one.
 func ReadSnapshot(folder fs.FS, id string) (Snapshot, error) {
-	snapshot, _, err := readSnapshot(folder, id, MaxIndexBytes)
+	snapshot, _, err := readSnapshot(folder, id, MaxSnapshotBytes)
 	return snapshot, err
 }
 

@@ -206,19 +206,19 @@ func merge(surface contract.Surface, fresh []string, previous *contract.Snapshot
 	return snapshot, missing
 }
 
-// readLimited reads a file through the limit of the format, so a file of any size costs at most that much: one byte
-// above the limit is enough to know that the file is too large.
+// readLimited reads a snapshot file through its limit, so a file of any size costs at most that much: one byte above
+// the limit is enough to know that the file is too large.
 func readLimited(root fs.FS, name string) ([]byte, error) {
 	file, err := root.Open(name)
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, contract.MaxIndexBytes+1))
+	data, err := io.ReadAll(io.LimitReader(file, contract.MaxSnapshotBytes+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(data) > contract.MaxIndexBytes {
+	if len(data) > contract.MaxSnapshotBytes {
 		return nil, contract.ErrIndexTooLarge
 	}
 	return data, nil
