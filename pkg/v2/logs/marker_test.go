@@ -23,7 +23,7 @@ func (r *rig) waitOpened(id, instance string) {
 	r.t.Helper()
 	r.pollUntil(fmt.Sprintf("%s to be open on %s", id, instance), func() bool {
 		var got string
-		if err := r.sched().call(func() { got = r.sched().catalog[SourceRef{ID: id}].openedInstance }); err != nil {
+		if err := r.call(r.sched(), func() { got = r.sched().catalog[SourceRef{ID: id}].openedInstance }); err != nil {
 			r.t.Fatalf("waitOpened: %v", err)
 		}
 		return got == instance
@@ -36,7 +36,7 @@ func (r *rig) waitDelivered(id string, n int64) {
 	r.t.Helper()
 	r.pollUntil(fmt.Sprintf("%d lines of %s to be written", n, id), func() bool {
 		var got int64
-		if err := r.sched().call(func() { got = r.sched().catalog[SourceRef{ID: id}].delivered }); err != nil {
+		if err := r.call(r.sched(), func() { got = r.sched().catalog[SourceRef{ID: id}].delivered }); err != nil {
 			r.t.Fatalf("waitDelivered: %v", err)
 		}
 		return got >= n

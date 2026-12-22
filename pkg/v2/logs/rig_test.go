@@ -485,19 +485,24 @@ func newRig(t testing.TB, sources []LogSource, opts ...rigOption) *rig {
 		// measures. It passes while Close waits, so that a test that failed does not hang here.
 		closed := make(chan struct{})
 		go func() {
-			tick := time.NewTicker(time.Millisecond)
-			defer tick.Stop()
-			for {
-				select {
-				case <-closed:
-					return
-				case <-tick.C:
-					r.clock.Advance(endGrace)
-				}
-			}
+			defer close(closed)
+			m.Close()
 		}()
-		m.Close()
-		close(closed)
+		deadline := time.NewTimer(mustHappen)
+		defer deadline.Stop()
+		tick := time.NewTicker(time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-closed:
+				return
+			case <-deadline.C:
+				t.Error("timed out waiting for the manager to close")
+				return
+			case <-tick.C:
+				r.clock.Advance(endGrace)
+			}
+		}
 	})
 	return r
 }
@@ -629,13 +634,42 @@ func (r *rig) remove(id string) {
 	r.send(SourceEvent{Type: SourceRemoved, Source: LogSource{ID: id}})
 }
 
+// call runs fn in the scheduler's goroutine, as scheduler.call does, and fails the test when
+// the scheduler has not taken it and answered within mustHappen: a scheduler that stalls
+// fails its test instead of hanging the package.
+func (r *rig) call(s *scheduler, fn func()) error {
+	r.t.Helper()
+	deadline := time.NewTimer(mustHappen)
+	defer deadline.Stop()
+	ran := make(chan struct{})
+	select {
+	case s.ctl <- msgCall{fn: func() { fn(); close(ran) }}:
+	case <-s.stopped:
+		return errSessionEnded
+	case <-deadline.C:
+		r.t.Fatal("the scheduler did not take a call")
+	}
+	select {
+	case <-ran:
+	case <-s.stopped:
+		select {
+		case <-ran:
+		default:
+			return errSessionEnded
+		}
+	case <-deadline.C:
+		r.t.Fatal("the scheduler did not answer a call")
+	}
+	return nil
+}
+
 // sync returns once the scheduler has handled everything that was handed to it before and
 // has armed its timer for what it knows: the second call is handled after the loop went
 // round, which is where the timer is armed.
 func (r *rig) sync() {
 	r.t.Helper()
 	for range 2 {
-		if err := r.sched().call(func() {}); err != nil {
+		if err := r.call(r.sched(), func() {}); err != nil {
 			r.t.Fatalf("sync: %v", err)
 		}
 	}
@@ -662,7 +696,7 @@ func (r *rig) flush(what string, done func() bool) {
 		}
 		var pending bool
 		// A session that ended holds no batch: what it queued reaches the recorder as it is.
-		if sched.call(func() { _, pending = sched.batch.deadline() }) == nil && pending {
+		if r.call(sched, func() { _, pending = sched.batch.deadline() }) == nil && pending {
 			r.advance(BatchDelay)
 		}
 		return false
@@ -697,7 +731,7 @@ func (r *rig) waitPending(n int) {
 	deadline := time.Now().Add(mustHappen)
 	for {
 		var have int
-		if err := r.sched().call(func() { have = len(r.sched().batch.cur.Lines) }); err != nil {
+		if err := r.call(r.sched(), func() { have = len(r.sched().batch.cur.Lines) }); err != nil {
 			r.t.Fatalf("waitPending: %v", err)
 		}
 		if have >= n {
@@ -742,7 +776,7 @@ func (r *rig) waitRetry(id string) time.Duration {
 	deadline := time.Now().Add(mustHappen)
 	for {
 		var at, now time.Time
-		if err := r.sched().call(func() {
+		if err := r.call(r.sched(), func() {
 			if e := r.sched().catalog[SourceRef{ID: id}]; e != nil {
 				at = e.retryAt
 			}
