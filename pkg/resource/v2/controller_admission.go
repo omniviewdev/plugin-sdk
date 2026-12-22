@@ -243,8 +243,12 @@ func registeredCapability[T any](
 	if ok && capability.DryRun && registration.MutateDryRun == nil {
 		return Capability{}, false, NewError("INVALID_REQUEST", "A dry run capability needs a MutateDryRun handler.")
 	}
+	if ok && capability.Patch && registration.MutatePatch == nil {
+		return Capability{}, false, NewError("INVALID_REQUEST", "A patch capability needs a MutatePatch handler.")
+	}
 	return Capability{
-		Operation: capability.Operation, Scope: scope, Guarantee: capability.Guarantee, DryRun: capability.DryRun,
+		Operation: capability.Operation, Scope: scope, Guarantee: capability.Guarantee,
+		DryRun: capability.DryRun, Patch: capability.Patch,
 	}, ok, nil
 }
 
@@ -314,6 +318,9 @@ type operationTarget struct {
 	// dryRun is set for a mutation that asks for a dry run: admission then needs a capability
 	// that declares Capability.DryRun, whatever other capability covers the scope.
 	dryRun bool
+	// patch is set for a mutation that carries a field patch: admission then needs a capability
+	// that declares Capability.Patch, and with dryRun one capability that declares both.
+	patch bool
 	// actionScope is set for an action only. A connection action names a route and
 	// no type, and a plugin action neither: no catalog capability admits them.
 	actionScope sdkaction.Scope
@@ -358,14 +365,21 @@ func admitTarget(catalog Catalog, target operationTarget) (ResourceType, QuerySc
 	if target.representation != "" && !declaresRepresentation(descriptor, target.representation) {
 		return ResourceType{}, nil, NewError("UNSUPPORTED", "Representation is not declared by the route catalog.")
 	}
-	covered := false
+	covered, patchable := false, false
 	for _, capability := range descriptor.Capabilities {
 		if capability.Operation == target.operation && scopeContains(capability.Scope, scope) {
 			covered = true
-			if !target.dryRun || capability.DryRun {
+			patchable = patchable || capability.Patch
+			if (!target.dryRun || capability.DryRun) && (!target.patch || capability.Patch) {
 				return *descriptor, scope, nil
 			}
 		}
+	}
+	if covered && target.patch && !patchable {
+		return ResourceType{}, nil, NewError("UNSUPPORTED", "Patch is not declared for this type and scope.")
+	}
+	if covered && target.patch && target.dryRun {
+		return ResourceType{}, nil, NewError("UNSUPPORTED", "Dry run of a patch is not declared for this type and scope.")
 	}
 	if covered {
 		return ResourceType{}, nil, NewError("UNSUPPORTED", "Dry run is not declared for this type and scope.")
@@ -460,6 +474,7 @@ func describeOperation(request any) (operationTarget, error) {
 			address:   &a,
 			operation: mutationOperation(request.Operation),
 			dryRun:    request.DryRun,
+			patch:     len(request.Patch) != 0,
 		}, validationErr
 	case ActionRequest:
 		target := actionOperationTarget(request)
@@ -512,10 +527,17 @@ func AdmitOperation(ctx context.Context, provider Provider, request any) (descri
 	case OperationNativeQuery:
 		_, supported = provider.(NativeQuerier)
 	case OperationCreate, OperationMutationUpdate, OperationDelete:
-		if target.dryRun {
+		switch {
+		case target.dryRun:
 			_, supported = provider.(DryRunMutator)
-		} else {
+		case target.patch:
+			_, supported = provider.(PatchMutator)
+		default:
 			_, supported = provider.(Mutator)
+		}
+		if target.patch && supported {
+			// A dry run of a patch needs the patch lane as well: the capability declares both.
+			_, supported = provider.(PatchMutator)
 		}
 	case OperationAction:
 		_, supported = provider.(Actioner)
@@ -607,7 +629,7 @@ func admitRouteCatalog(ctx context.Context, provider Provider, target operationT
 	if err = ctx.Err(); err != nil {
 		return Catalog{}, &ResourceOperationError{Code: ErrorCode(err), Err: err}
 	}
-	if err = ValidateProviderCatalog(ctx, provider, catalog); err != nil {
+	if err = validateAdmittedCatalog(ctx, provider, catalog); err != nil {
 		return Catalog{}, err
 	}
 	if err = CheckCatalogRevisionForRoute(ctx, catalog, target.route); err != nil {
@@ -742,6 +764,11 @@ func (c *Controller[T]) resolveTarget(
 	if target.dryRun && selected.MutateDryRun == nil {
 		return nil, ResourceType{}, admissionRejected(
 			ctx, "resolve", NewError("UNSUPPORTED", "Dry run handler is not registered."),
+		)
+	}
+	if target.patch && selected.MutatePatch == nil {
+		return nil, ResourceType{}, admissionRejected(
+			ctx, "resolve", NewError("UNSUPPORTED", "Patch handler is not registered."),
 		)
 	}
 	return selected, descriptor, nil

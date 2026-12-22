@@ -296,6 +296,9 @@ func (r *jsonTreeReader) array(depth int) (any, error) {
 			return r.searchWords(list)
 		}
 	}
+	if r.mode == jsonReadDomainValue && r.member == "patch" && depth == 1 {
+		return r.patchArray()
+	}
 	var a []any
 	if r.mode == jsonReadTree || r.mode == jsonReadTagged {
 		a = []any{}

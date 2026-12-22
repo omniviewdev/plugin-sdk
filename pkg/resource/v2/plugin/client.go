@@ -94,6 +94,9 @@ func (c *Client) readCatalog(
 	if features, err = c.withStatedDryRun(ctx, catalog, features); err != nil {
 		return resourcev2.Catalog{}, err
 	}
+	if features, err = c.withStatedPatch(ctx, catalog, features); err != nil {
+		return resourcev2.Catalog{}, err
+	}
 	if err = resourcev2.ValidateCatalogFeatures(catalog, features); err != nil {
 		return resourcev2.Catalog{}, err
 	}
@@ -197,13 +200,20 @@ func (c *Client) NativeQuery(ctx context.Context, in resourcev2.NativeQueryReque
 		}, decodePageResponse)
 }
 
-var _ resourcev2.DryRunMutator = (*Client)(nil)
+var (
+	_ resourcev2.DryRunMutator = (*Client)(nil)
+	_ resourcev2.PatchMutator  = (*Client)(nil)
+)
 
 // Mutate admits the exact requested write verb and validates the returned record. It takes
-// no dry run: a request with DryRun set is INVALID_REQUEST and nothing is sent.
+// no dry run and no patch: a request with DryRun or Patch set is INVALID_REQUEST and nothing
+// is sent.
 func (c *Client) Mutate(ctx context.Context, in resourcev2.MutationRequest) (resourcev2.Record, error) {
 	if in.DryRun {
 		return resourcev2.Record{}, invalid("a dry run goes to MutateDryRun, never to Mutate")
+	}
+	if in.Patch != nil {
+		return resourcev2.Record{}, invalid("a patch goes to MutatePatch, never to Mutate")
 	}
 	return c.mutate(ctx, in)
 }
@@ -212,12 +222,36 @@ func (c *Client) Mutate(ctx context.Context, in resourcev2.MutationRequest) (res
 // The request must have DryRun set. It goes to a plugin only if the plugin states
 // FeatureMutationDryRun and the catalog declares Capability.DryRun for the verb and
 // scope; otherwise it is answered UNSUPPORTED with nothing sent, since a plugin that does
-// not know the field would perform the write.
+// not know the field would perform the write. A dry run of a patch needs the plugin to state
+// FeatureMutationPatch as well, and a capability that declares both.
 func (c *Client) MutateDryRun(ctx context.Context, in resourcev2.MutationRequest) (resourcev2.Record, error) {
 	if !in.DryRun {
 		return resourcev2.Record{}, invalid("MutateDryRun takes a dry run: DryRun must be set")
 	}
 	if err := c.checkMutationDryRun(ctx, in); err != nil {
+		return resourcev2.Record{}, err
+	}
+	if in.Patch != nil {
+		if err := c.checkMutationPatch(ctx, in); err != nil {
+			return resourcev2.Record{}, err
+		}
+	}
+	return c.mutate(ctx, in)
+}
+
+// MutatePatch applies a field patch to an update, all or none. The request must have Patch
+// set and DryRun clear. It goes to a plugin only if the plugin states FeatureMutationPatch
+// and the catalog declares Capability.Patch for the update and scope; otherwise it is
+// answered UNSUPPORTED with nothing sent, so a host that cannot patch offers whole-object
+// edits only.
+func (c *Client) MutatePatch(ctx context.Context, in resourcev2.MutationRequest) (resourcev2.Record, error) {
+	if in.Patch == nil {
+		return resourcev2.Record{}, invalid("MutatePatch takes a patch: Patch must be set")
+	}
+	if in.DryRun {
+		return resourcev2.Record{}, invalid("a dry run of a patch goes to MutateDryRun, never to MutatePatch")
+	}
+	if err := c.checkMutationPatch(ctx, in); err != nil {
 		return resourcev2.Record{}, err
 	}
 	return c.mutate(ctx, in)

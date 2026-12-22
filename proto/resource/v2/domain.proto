@@ -136,6 +136,9 @@ message Capability {
   // dry_run says the provider answers a dry run of this create or update. A plugin sets it only
   // for a host that announced mutationDryRun.
   bool dry_run = 4;
+  // patch says the provider takes a field patch for this update. A plugin sets it only for a host
+  // that announced mutationPatch.
+  bool patch = 5;
 }
 message NativeQueryDescriptor {
   string language = 1;
@@ -444,6 +447,22 @@ message MutationInput {
   // for a plugin that stated mutationDryRun and a capability that declares dry_run: a plugin on an
   // SDK before this field ignores it and performs the write.
   bool dry_run = 6;
+  // patch is a field patch of an update: at most 256 changes, and then input is absent. A host sets
+  // it only for a plugin that stated mutationPatch and a capability that declares patch: a plugin on
+  // an SDK before this field refuses it or reads an update with no input as a write of nothing.
+  repeated FieldChange patch = 7;
+}
+
+// FieldChange is one change of a field patch: set the value at path, or remove it. expected, when
+// present, is the value the person saw there: the whole patch is refused if any place holds
+// another.
+message FieldChange {
+  FieldPath path = 1;
+  Value value = 2;
+  bool remove = 3;
+  Value expected = 4;
+  // expected_absent says the place must not exist. It is set only with no expected value.
+  bool expected_absent = 5;
 }
 
 message TypeActionTarget {

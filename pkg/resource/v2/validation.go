@@ -1135,7 +1135,17 @@ func ValidateCatalogFeatures(c Catalog, features FeatureSet) error {
 	if !features.Has(FeatureMutationDryRun) && catalogDeclaresDryRun(c) {
 		return invalid("dry run capability requires the mutationDryRun trait")
 	}
+	if !features.Has(FeatureMutationPatch) && catalogDeclaresPatch(c) {
+		return invalid("patch capability requires the mutationPatch trait")
+	}
 	return nil
+}
+
+// catalogDeclaresPatch reports whether any capability of the catalog declares Capability.Patch.
+func catalogDeclaresPatch(c Catalog) bool {
+	return slices.ContainsFunc(c.Types, func(t ResourceType) bool {
+		return slices.ContainsFunc(t.Capabilities, func(capability Capability) bool { return capability.Patch })
+	})
 }
 
 // catalogDeclaresDryRun reports whether any capability of the catalog declares Capability.DryRun.
@@ -1149,14 +1159,35 @@ func catalogDeclaresDryRun(c Catalog) bool {
 // author (ValidateAuthoredCatalogFeatures). A plugin's controller and transport server run it on the catalog the plugin
 // declares; a host does not, and admits the catalog of an older plugin with ValidateCatalogFeatures.
 func ValidateProviderCatalog(ctx context.Context, provider Provider, catalog Catalog) error {
-	if _, dryRuns := provider.(DryRunMutator); !dryRuns && catalogDeclaresDryRun(catalog) {
-		return invalid("dry run capability requires a provider that implements DryRunMutator")
-	}
-	features, err := DetectFeatures(ctx, provider)
+	features, err := providerCatalogFeatures(ctx, provider, catalog)
 	if err != nil {
 		return err
 	}
 	return ValidateAuthoredCatalogFeatures(catalog, features)
+}
+
+// validateAdmittedCatalog is ValidateProviderCatalog for a catalog that a caller admits to an operation, and so one
+// that may come from an installed plugin: it holds the catalog to what a consumer admits (ValidateCatalogFeatures)
+// and not to the rules of an author, which only the plugin that writes a catalog is held to. A plugin built before
+// an author rule was added serves a catalog that rule would refuse, and every ordinary operation on its types
+// must still be admitted.
+func validateAdmittedCatalog(ctx context.Context, provider Provider, catalog Catalog) error {
+	features, err := providerCatalogFeatures(ctx, provider, catalog)
+	if err != nil {
+		return err
+	}
+	return ValidateCatalogFeatures(catalog, features)
+}
+
+// providerCatalogFeatures checks that provider implements what the catalog declares and returns its features.
+func providerCatalogFeatures(ctx context.Context, provider Provider, catalog Catalog) (FeatureSet, error) {
+	if _, dryRuns := provider.(DryRunMutator); !dryRuns && catalogDeclaresDryRun(catalog) {
+		return FeatureSet{}, invalid("dry run capability requires a provider that implements DryRunMutator")
+	}
+	if _, patches := provider.(PatchMutator); !patches && catalogDeclaresPatch(catalog) {
+		return FeatureSet{}, invalid("patch capability requires a provider that implements PatchMutator")
+	}
+	return DetectFeatures(ctx, provider)
 }
 
 func validateResourceType(t *ResourceType) error {
@@ -1291,6 +1322,9 @@ func ValidateNativeQueryRequest(v NativeQueryRequest) error {
 // It does not infer supported mutation verbs from the request, except that a dry run is a
 // dry run of create or update alone: a dry run of delete is invalid.
 func ValidateMutationRequest(v MutationRequest) error {
+	if err := checkPatchCount(len(v.Patch)); err != nil {
+		return err
+	}
 	if err := admission(v); err != nil {
 		return err
 	}
@@ -1308,6 +1342,12 @@ func ValidateMutationRequest(v MutationRequest) error {
 	}
 	if err := token(v.ExpectedRevision); err != nil {
 		return err
+	}
+	if v.Patch != nil {
+		return validatePatch(v)
+	}
+	if zeroValue(v.Input) {
+		return invalid(mutationInputOrPatch)
 	}
 	return ValidateValue(v.Input)
 }

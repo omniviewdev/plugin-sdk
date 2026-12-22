@@ -134,6 +134,7 @@ func toDimension(v Dimension) *resourcepb.Dimension {
 func toCapability(v Capability) *resourcepb.Capability {
 	return &resourcepb.Capability{
 		Operation: string(v.Operation), Scope: toQueryScope(v.Scope), Guarantee: v.Guarantee, DryRun: v.DryRun,
+		Patch: v.Patch,
 	}
 }
 
@@ -286,15 +287,35 @@ func toSourcePage(v SourcePage) *resourcepb.SourcePage {
 	return p
 }
 
+// toMutationRequest writes the Input of a whole-object request, or the Patch of a patch request, which has
+// no Input: the wire carries one of the two, never both.
 func toMutationRequest(v MutationRequest) *resourcepb.MutationInput {
-	return &resourcepb.MutationInput{
+	p := &resourcepb.MutationInput{
 		Route:            toAccessRoute(v.Route),
 		Reference:        toResourceReference(v.Reference),
 		Operation:        v.Operation,
-		Input:            toValue(v.Input),
 		ExpectedRevision: copyToken(v.ExpectedRevision),
 		DryRun:           v.DryRun,
 	}
+	if len(v.Patch) == 0 {
+		p.Input = toValue(v.Input)
+		return p
+	}
+	p.Patch = make([]*resourcepb.FieldChange, len(v.Patch))
+	for i := range v.Patch {
+		change := &v.Patch[i]
+		p.Patch[i] = &resourcepb.FieldChange{
+			Path: &resourcepb.FieldPath{Segments: copyStrings(change.Path)}, Remove: change.Remove,
+			ExpectedAbsent: change.ExpectAbsent,
+		}
+		if change.Value != nil {
+			p.Patch[i].Value = toValue(*change.Value)
+		}
+		if change.Expected != nil {
+			p.Patch[i].Expected = toValue(*change.Expected)
+		}
+	}
+	return p
 }
 
 // toActionRequest writes the target of the request's scope and nothing else: a
@@ -462,7 +483,7 @@ func (d *adapterDecoder) capability(p *resourcepb.Capability) Capability {
 	}
 	return Capability{
 		Operation: Operation(p.GetOperation()), Scope: d.scope(p.GetScope()),
-		Guarantee: p.GetGuarantee(), DryRun: p.GetDryRun(),
+		Guarantee: p.GetGuarantee(), DryRun: p.GetDryRun(), Patch: p.GetPatch(),
 	}
 }
 
@@ -671,14 +692,64 @@ func (d *adapterDecoder) mutation(p *resourcepb.MutationInput) MutationRequest {
 		d.fail("missing mutation request")
 		return MutationRequest{}
 	}
-	return MutationRequest{
+	v := MutationRequest{
 		Route:            d.route(p.Route),
 		Reference:        d.reference(p.Reference),
 		Operation:        p.Operation,
-		Input:            d.value(p.Input),
 		ExpectedRevision: copyToken(p.ExpectedRevision),
 		DryRun:           p.GetDryRun(),
 	}
+	if len(p.GetPatch()) == 0 {
+		if p.GetInput() == nil {
+			d.fail(mutationInputOrPatch)
+			return v
+		}
+		v.Input = d.value(p.GetInput())
+		return v
+	}
+	// A patch request has no input. The count is checked before the list is allocated.
+	if p.GetInput() != nil {
+		d.fail(mutationInputOrPatch)
+		return v
+	}
+	if err := checkPatchCount(len(p.GetPatch())); err != nil {
+		if d.err == nil {
+			d.err = err
+		}
+		return v
+	}
+	v.Patch = make([]FieldChange, len(p.GetPatch()))
+	for i, change := range p.GetPatch() {
+		v.Patch[i] = d.fieldChange(change)
+	}
+	return v
+}
+
+// fieldChange decodes one change of a patch. A path of too many segments is refused before it is copied, and
+// a missing value or expectation stays nil.
+func (d *adapterDecoder) fieldChange(p *resourcepb.FieldChange) FieldChange {
+	if p == nil {
+		d.fail("missing patch change")
+		return FieldChange{}
+	}
+	if len(p.GetPath().GetSegments()) > MaxFieldPathSegments {
+		if d.err == nil {
+			d.err = limited("patch path has too many segments")
+		}
+		return FieldChange{}
+	}
+	v := FieldChange{
+		Path: copyStrings(p.GetPath().GetSegments()), Remove: p.GetRemove(), ExpectAbsent: p.GetExpectedAbsent(),
+	}
+	if p.GetValue() != nil {
+		value := d.value(p.GetValue())
+		v.Value = &value
+	}
+	if p.GetExpected() != nil {
+		expected := d.value(p.GetExpected())
+		v.Expected = &expected
+	}
+	return v
 }
 
 func (d *adapterDecoder) action(p *resourcepb.ActionInput) ActionRequest {
@@ -740,6 +811,9 @@ func validateConstraint(v ScopeConstraint) error { return ValidateScope(QuerySco
 func validateCapability(v Capability) error {
 	if v.DryRun && v.Operation != OperationCreate && v.Operation != OperationMutationUpdate {
 		return invalid("only create and update capabilities declare a dry run")
+	}
+	if v.Patch && v.Operation != OperationMutationUpdate {
+		return invalid("only update capabilities declare a patch")
 	}
 	switch v.Operation {
 	case OperationGet,

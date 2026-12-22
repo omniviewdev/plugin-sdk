@@ -25,7 +25,10 @@ const v037Announces = "scopeValuesWatch,derivedFacts,environmentIdentity,history
 
 // thisSDKAnnounces is what Client announces on every call: every extension trait
 // this SDK's host side understands.
-const thisSDKAnnounces = typePresentationAnnounces + ",mutationDryRun"
+const thisSDKAnnounces = mutationDryRunAnnounces + ",mutationPatch"
+
+// mutationDryRunAnnounces is what a client announces that has every trait of this SDK but field patches.
+const mutationDryRunAnnounces = typePresentationAnnounces + ",mutationDryRun"
 
 // typePresentationAnnounces is what a client announces that has every trait of this SDK but mutation dry runs.
 const typePresentationAnnounces = searchMetadataAnnounces + ",typePresentation"

@@ -307,14 +307,17 @@ func (c *Controller[T]) Features(ctx context.Context) (FeatureSet, error) {
 	actionCatalog := c.cfg.ResolveRegistration != nil
 	streamingActions := c.cfg.DynamicStreamingActions
 	actionAccess := c.cfg.DynamicActionAccess
-	// A resolver may install MutateDryRun on a type no registration names yet. The trait says the
-	// SDK gates a dry run; the catalog's Capability.DryRun says which verbs answer one.
+	// A resolver may install MutateDryRun or MutatePatch on a type no registration names yet. The
+	// traits say the SDK gates a dry run and a patch; the catalog's Capability.DryRun and
+	// Capability.Patch say which verbs answer one.
 	mutates := c.cfg.ResolveRegistration != nil
+	patches := mutates
 	for _, registration := range c.cfg.Registrations {
 		actionCatalog = actionCatalog || len(registration.Actions) != 0
 		streamingActions = streamingActions || registration.StreamAction != nil
 		actionAccess = actionAccess || registration.ActionAccess != nil
 		mutates = mutates || registration.MutateDryRun != nil
+		patches = patches || registration.MutatePatch != nil
 	}
 	for _, registration := range []*Registration[T]{c.connectionActions, c.pluginActions} {
 		if registration != nil {
@@ -328,6 +331,9 @@ func (c *Controller[T]) Features(ctx context.Context) (FeatureSet, error) {
 	}
 	if mutates {
 		features.Traits = append(features.Traits, FeatureMutationDryRun)
+	}
+	if patches {
+		features.Traits = append(features.Traits, FeatureMutationPatch)
 	}
 	if actionCatalog {
 		features.Traits = append(features.Traits, FeatureActionCatalog)
