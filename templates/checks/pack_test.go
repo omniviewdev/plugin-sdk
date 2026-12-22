@@ -1,3 +1,7 @@
+// Go does not inherit a dependency's replace line, so a plugin that evaluates checks adds the SDK's to its own go.mod,
+// and checktest.Run refuses to run without it:
+// replace cel.dev/cel-go => github.com/omniviewdev/cel-go v0.33.2-0.20261028172556-d7bb038d8c7b
+
 package checks_test
 
 import (

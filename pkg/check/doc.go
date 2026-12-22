@@ -97,7 +97,9 @@
 //  2. Prove. Name fixtures under tests: one in which the check fires, one in which it clears and one in which it
 //     cannot tell. A fixture holds the subjects, what they are and what is expected of each.
 //  3. Test. One Go test calls checktest.Run with the pack. It validates, compiles and runs the pack with the
-//     evaluator that the host runs.
+//     evaluator that the host runs. Go does not inherit a dependency's replace line, so a plugin that evaluates
+//     checks adds the SDK's to its own go.mod, and checktest.Run refuses to run without it:
+//     replace cel.dev/cel-go => github.com/omniviewdev/cel-go v0.33.2-0.20261028172556-d7bb038d8c7b
 //
 // # Growth
 //
