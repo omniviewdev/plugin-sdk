@@ -1,6 +1,7 @@
 package checktest_test
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -95,6 +96,93 @@ func TestLinksAreComparedByTheirParts(t *testing.T) {
 func TestAFixtureIsOneDocument(t *testing.T) {
 	content := header + subjects + expect + "---\nexpect: []\n"
 	says(t, "two documents", run(t, map[string]string{"f.yaml": content}, failed()), "f.yaml", "one document")
+}
+
+func TestAnExpectationThatContradictsItselfFails(t *testing.T) {
+	for name, row := range map[string]struct {
+		given string
+		parts []string
+	}{
+		"both":                  {"evidence: {status: failed}, no_evidence: {status: forbidden}", []string{"status", "both"}},
+		"a reason that is none": {"no_evidence: {status: gone}", []string{"no_evidence.status", "reason"}},
+		"no reason":             {`no_evidence: {status: ""}`, []string{"no_evidence.status", "reason"}},
+	} {
+		content := header + subjects + strings.Replace(expect, "evidence: {status: failed}", row.given, 1)
+		says(t, name, run(t, map[string]string{"f.yaml": content}, failed()), row.parts...)
+	}
+}
+
+// related declares n bindings that only explains reads, under a prefix of its own.
+func relatedCheck(name, prefix string, n int) check.Check {
+	data := base(name)
+	data.Class = "widget.cause"
+	data.Bind = map[string]check.Binding{}
+	for i := range n {
+		data.Bind[prefix+strconv.Itoa(i)] = check.Binding{Related: &check.Related{
+			Follow: []check.Hop{{Rel: "owns", Dir: check.DirectionIn}},
+		}}
+	}
+	return data
+}
+
+// The limit of bindings is one check's: what two checks declare for one subject is not one finding's.
+func TestAFindingHasTheBindingsOfItsOwnCheck(t *testing.T) {
+	one, two := relatedCheck("widget.one", "a", 9), relatedCheck("widget.two", "b", 9)
+	var given []string
+	for i := range 9 {
+		node := ": {related: [{subject: good, relation: owns, direction: in}]}"
+		given = append(given, "a"+strconv.Itoa(i)+node, "b"+strconv.Itoa(i)+node)
+	}
+	content := header + `subjects:
+- id: bad
+  type: widget
+  address: {id: bad, scope: {namespace: default}}
+  facts: {status: failed}
+  bindings: {` + strings.Join(given, ", ") + `}
+- {id: good, type: widget, address: {id: good, scope: {namespace: default}}, facts: {status: ok}}
+- {id: mute, type: widget, address: {id: mute, scope: {namespace: default}}, facts: {}}
+expect:
+- {subject: bad, check: demo/widget.one, outcome: fire}
+- {subject: good, check: demo/widget.one, outcome: clear}
+- {subject: mute, check: demo/widget.one, outcome: unknown}
+- {subject: bad, check: demo/widget.two, outcome: fire}
+- {subject: good, check: demo/widget.two, outcome: clear}
+- {subject: mute, check: demo/widget.two, outcome: unknown}
+`
+	if got := run(t, map[string]string{"f.yaml": content}, one, two); len(got) != 0 {
+		t.Error(got)
+	}
+}
+
+// A fixture declares the facts of the checks it judges, not those of every check of its type.
+func TestAFixtureJudgesOnlyItsChecks(t *testing.T) {
+	other := base("widget.other")
+	other.When = `self.facts.elsewhere == "x"`
+	other.Tests = &check.Tests{Fires: []string{"g.yaml"}, Clears: []string{"g.yaml"}, Unknown: []string{"g.yaml"}}
+	got := run(t, map[string]string{"f.yaml": header + subjects + expect}, failed(), other)
+	for _, failure := range got {
+		if strings.Contains(failure, "f.yaml") || strings.Contains(failure, "for the type") {
+			t.Errorf("%q", failure)
+		}
+	}
+	// One that the fixture expects is judged, and needs its facts.
+	says(t, "an expected check", run(t, map[string]string{"f.yaml": header + subjects + expect +
+		"- {subject: good, check: demo/widget.other, outcome: clear}\n"}, failed(), other), "elsewhere")
+}
+
+// A related object that is a subject of the fixture has the type and the name of that subject.
+func TestARelatedSubjectGivesItsTypeAndName(t *testing.T) {
+	data := cause()
+	data.When = `self.facts.status == "failed" && owners[0].type == "widget" && owners[0].name == "slow"`
+	content := header + strings.Replace(linked, "facts: {status: slow}}",
+		"facts: {status: slow}, bindings: {owners: {related: []}}}", 1)
+	if got := run(t, map[string]string{"f.yaml": content}, data, effect()); len(got) != 0 {
+		t.Error(got)
+	}
+	for _, wrong := range []string{"name: other", "type: gadget"} {
+		renamed := strings.Replace(content, "{subject: slow, relation", "{subject: slow, "+wrong+", relation", 1)
+		says(t, wrong, run(t, map[string]string{"f.yaml": renamed}, data, effect()), "slow", strings.Split(wrong, ":")[0])
+	}
 }
 
 // A fixture that no check names is one that its author thinks runs.

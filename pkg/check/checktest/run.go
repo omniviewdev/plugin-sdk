@@ -40,6 +40,12 @@ func Run(t TB, packs []check.Pack, dir string) {
 // fixtureDirectory is where a pack keeps its fixtures by habit.
 const fixtureDirectory = "fixtures"
 
+// The host facts that every subject has, which a related object takes from the subject that it is.
+const (
+	factName = "name"
+	factType = "type"
+)
+
 // harness is one Run.
 type harness struct {
 	owner    string
@@ -206,7 +212,11 @@ func (h *harness) fixture(path string, data *fixture, claims named) {
 		return
 	}
 	var found []result
+	judges := judgedChecks(data, claims)
 	for _, c := range h.lib.Checks() {
+		if !judges[c.Data().ID] {
+			continue
+		}
 		for i := range w.subjects {
 			if c.Matches(w.subjects[i].provider, w.subjects[i].given.Type) {
 				found = append(found, h.evaluate(w, c, &w.subjects[i])...)
@@ -214,6 +224,41 @@ func (h *harness) fixture(path string, data *fixture, claims named) {
 		}
 	}
 	h.compare(w, claims, found)
+}
+
+// judgedChecks returns the ids of the checks that a fixture is evaluated for: those that name it, those that it
+// expects a result of and those at the other end of a link that it expects. The others need nothing of it.
+func judgedChecks(data *fixture, claims named) map[string]bool {
+	out := map[string]bool{}
+	for id := range claims {
+		out[id] = true
+	}
+	for i := range data.Expect {
+		want := &data.Expect[i]
+		out[want.Check] = true
+		if want.Links != nil {
+			for _, link := range *want.Links {
+				out[link.Check] = true
+			}
+		}
+	}
+	return out
+}
+
+// expected holds what the expectations of a fixture say by themselves: each item of evidence has a value or the
+// reason it has none.
+func expected(data *fixture, add func(string, ...any)) {
+	for i := range data.Expect {
+		want := &data.Expect[i]
+		for _, name := range slices.Sorted(maps.Keys(want.NoEvidence)) {
+			if !want.NoEvidence[name].Valid() {
+				add("expect[%d].no_evidence.%s: %q is not a reason", i, name, want.NoEvidence[name])
+			}
+			if _, both := want.Evidence[name]; both {
+				add("expect[%d]: %s is in both evidence and no_evidence", i, name)
+			}
+		}
+	}
 }
 
 // world reads the types and the subjects of a fixture, and says what is wrong with them.
@@ -228,6 +273,7 @@ func (h *harness) world(path string, data *fixture) (*world, []string) {
 			add("params.%s: no check has this id", id)
 		}
 	}
+	expected(data, add)
 	types := map[string]resourcev2.ResourceType{}
 	for i, raw := range data.Types {
 		typ, err := strictType(raw)
@@ -260,16 +306,43 @@ func (h *harness) world(path string, data *fixture) (*world, []string) {
 	return w, problems
 }
 
-// references holds what the bindings of a subject name: a reason, and the other subjects.
+// references holds what the bindings of a subject name: a reason, and the other subjects. A related object that is
+// a subject has its type and name.
 func (w *world) references(i int, add func(string, ...any)) {
 	for name, given := range w.subjects[i].given.Bindings {
 		if given.Status != "" && !given.Status.Valid() {
 			add("subjects[%d].bindings.%s.status: %s is not a reason", i, name, given.Status)
 		}
-		for _, node := range given.Related {
-			if node.Subject != "" && !w.has(node.Subject) {
-				add("subjects[%d].bindings.%s.related: no subject has the id %s", i, name, node.Subject)
+		for j := range given.Related {
+			node := &given.Related[j]
+			at := fmt.Sprintf("subjects[%d].bindings.%s.related[%d]", i, name, j)
+			switch {
+			case node.Subject == "":
+			case !w.has(node.Subject):
+				add("%s: no subject has the id %s", at, node.Subject)
+			default:
+				w.isSubject(node, at, add)
 			}
+		}
+	}
+}
+
+// isSubject gives a related object the type and the name of the subject that it is, and refuses other ones.
+func (w *world) isSubject(node *relatedNode, at string, add func(string, ...any)) {
+	other := &w.subjects[w.byID[node.Subject]]
+	for _, member := range []struct {
+		name  string
+		value *string
+		is    string
+	}{
+		{factType, &node.Type, other.given.Type},
+		{factName, &node.Name, *other.facts[factName].String},
+	} {
+		switch *member.value {
+		case "", member.is:
+			*member.value = member.is
+		default:
+			add("%s.%s: the subject %s has the %s %s", at, member.name, node.Subject, member.name, member.is)
 		}
 	}
 }
@@ -336,10 +409,10 @@ func (h *harness) bindingNames(provider, typ string) map[string]bool {
 // host's own where it leaves them out.
 func factsOf(typ resourcev2.ResourceType, given *subject) (facts, error) {
 	kinds := map[string]resourcev2.FactKind{
-		"name": resourcev2.FactKindString, "type": resourcev2.FactKindString,
+		factName: resourcev2.FactKindString, factType: resourcev2.FactKindString,
 		"labels": resourcev2.FactKindStringMap,
 	}
-	out := facts{"name": resourcev2.StringFact(given.Address.ID), "type": resourcev2.StringFact(given.Type)}
+	out := facts{factName: resourcev2.StringFact(given.Address.ID), factType: resourcev2.StringFact(given.Type)}
 	for _, field := range typ.Facts {
 		kinds[field.Name] = field.Kind
 	}

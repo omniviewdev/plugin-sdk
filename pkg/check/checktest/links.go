@@ -18,8 +18,9 @@ func (h *harness) links(w *world, found []result) ([]eval.Link, error) {
 	return eval.DeclaredLinks(h.lib, findings)
 }
 
-// findings returns the findings that links are read of, those that fire. The related keys are those of a subject
-// and are made once for it, and only for findings that are few enough to be read.
+// findings returns the findings that links are read of, those that fire. Each has the related keys of the
+// bindings that its check declares, made once for a subject and a check, and only for findings that are few enough
+// to be read.
 func (w *world) findings(found []result) ([]eval.LinkedFinding, error) {
 	firing := 0
 	for i := range found {
@@ -30,29 +31,34 @@ func (w *world) findings(found []result) ([]eval.LinkedFinding, error) {
 	if firing > eval.MaxLinkFindings {
 		return nil, eval.ErrTooManyLinks
 	}
-	reached := map[*judged]map[string][]string{}
+	type owner struct {
+		subject *judged
+		check   *eval.Check
+	}
+	reached := map[owner]map[string][]string{}
 	findings := make([]eval.LinkedFinding, 0, firing)
 	for i := range found {
 		r := &found[i]
 		if r.found.Result.Outcome != check.OutcomeFire {
 			continue
 		}
-		if reached[r.at] == nil {
-			reached[r.at] = w.related(r.at)
+		of := owner{subject: r.at, check: r.check}
+		if reached[of] == nil {
+			reached[of] = w.related(r.at, r.check.Data().Bind)
 		}
 		findings = append(findings, eval.LinkedFinding{
 			Check: r.found.Check, Class: "", Subject: r.at.key, Part: r.found.Part, Fingerprint: r.fingerprint,
-			Related: reached[r.at],
+			Related: reached[of],
 		})
 	}
 	return findings, nil
 }
 
-// related returns the keys of the subjects that the bindings of a subject reach, by binding.
-func (w *world) related(s *judged) map[string][]string {
+// related returns the keys of the subjects that the declared bindings of a subject reach, by binding.
+func (w *world) related(s *judged, declared map[string]check.Binding) map[string][]string {
 	out := map[string][]string{}
 	for name, given := range s.given.Bindings {
-		if given.Status != "" {
+		if _, ok := declared[name]; !ok || given.Status != "" {
 			continue
 		}
 		for _, node := range given.Related {

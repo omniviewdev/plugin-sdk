@@ -121,7 +121,8 @@ func evidenceHeld(want *expectation, got []check.EvidenceItem, add func(string, 
 		is, ok := values[name]
 		switch {
 		case !ok && reasons[name] != "":
-			continue
+			add("evidence.%s: has no value (%s), want %s", name, reasons[name], want.Evidence[name])
+			delete(reasons, name)
 		case !ok:
 			add("evidence.%s: there is none", name)
 		case !sameValue(is, want.Evidence[name]):

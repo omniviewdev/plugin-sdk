@@ -16,6 +16,9 @@
 //
 // # Fixtures
 //
+// A fixture is evaluated for the checks that name it, those that it expects a result of and those at the other end
+// of a link that it expects. It declares its types whole, with the facts that those checks read.
+//
 // One YAML document. Every YAML file under fixtures/, and beside a fixture that a check names, must be named by a
 // check, so keep fixtures in a directory of their own:
 //
@@ -47,7 +50,8 @@
 //	    links: [{kind: causes, subject: api, check: demo/widget.slow}]   # optional: every link from the finding
 //
 // A related value holds type, name, relation, direction and facts, and subject, which names the subject of the
-// fixture that the object is and is what a link is made to. The other values are those of eval.BindingValue:
-// changes, count, versions, metric, events, findings and detector. A subject that gives no binding has no reader,
-// as a host that serves none; one that gives some cannot read the others.
+// fixture that the object is and is what a link is made to; such a value takes type and name from the subject.
+// The other values are those of eval.BindingValue: changes, count, versions, metric, events, findings and
+// detector. A subject that gives no binding has no reader, as a host that serves none; one that gives some cannot
+// read the others.
 package checktest
