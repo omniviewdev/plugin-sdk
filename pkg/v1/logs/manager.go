@@ -194,6 +194,10 @@ type Manager struct {
 	// per session, started under mu with the check of closed, so that Close and Wait,
 	// which set closed under mu before they wait, cannot miss a session or race one.
 	running producers.Group
+
+	// hookPublished, when a test sets it, runs once a session is visible to the manager's
+	// other calls and before its creation goes on.
+	hookPublished func(sessionID string)
 }
 
 var _ Provider = (*Manager)(nil)
@@ -396,6 +400,9 @@ func (m *Manager) createSession(
 		// orchestration reaches later.
 		replayMarkers: replayRequested(opts.Options.Params) && m.registry.declaresReplayCount(opts.ResourceKey),
 	}
+	// Taken before the session is published: the caller is told of it as it was admitted,
+	// connecting, whatever its sources and the manager's other calls have done to it since.
+	snap := ss.snapshot()
 
 	m.mu.Lock()
 	if m.closed {
@@ -417,11 +424,13 @@ func (m *Manager) createSession(
 	}
 	m.sessions[sessionID] = ss
 	m.mu.Unlock()
+	if m.hookPublished != nil {
+		m.hookPublished(sessionID)
+	}
 
 	go m.orchestrateSession(ss)
 
 	logger.Debugw(ctx, "log session created", "session_id", sessionID)
-	snap := ss.snapshot()
 	return &snap, ss, nil
 }
 
