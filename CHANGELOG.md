@@ -3,6 +3,16 @@
 The contract changes of each release of the SDK, from the snapshots of its surfaces (pkg/contract/snapshots).
 Written by hack/release.sh; do not edit a section by hand.
 
+## v0.64.0 - 2026-12-22
+
+### Contract changes
+
+No contract changes.
+
+## Notes for plugin authors: v0.64.0
+
+A plugin whose catalog changes while the app runs must call `Controller.CatalogChanged()`.
+
 ## v0.63.0 - 2026-12-22
 
 ### Contract changes
