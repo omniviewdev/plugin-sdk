@@ -138,19 +138,31 @@ func validateUses(uses []Use) error {
 		if total += len(use.Items); total > MaxFactItems {
 			return invalid("the facts list too many items")
 		}
-		for _, key := range use.Items {
-			if !validKey(key) {
-				return invalid("an item key is not a kind prefix and a name")
-			}
-		}
-		if !strictlyAscending(use.Items) {
-			return invalid("an item is listed twice")
+		if err := validateItems(use.Items); err != nil {
+			return err
 		}
 		for _, earlier := range uses[:i] {
 			if earlier.Surface == use.Surface {
 				return invalid("a surface is used twice")
 			}
 		}
+	}
+	return nil
+}
+
+// validateItems checks the keys a plugin lists for one surface: keys of the format, none of the kind that only an index
+// may hold (negotiated:, the marker of a trait: it is metadata the generator writes, not an item to use), none twice.
+func validateItems(items []string) error {
+	for _, key := range items {
+		if !validKey(key) {
+			return invalid("an item key is not a kind prefix and a name")
+		}
+		if strings.HasPrefix(key, NegotiatedKind+":") {
+			return invalid("an item key is of the kind that only an index may hold")
+		}
+	}
+	if !strictlyAscending(items) {
+		return invalid("an item is listed twice")
 	}
 	return nil
 }

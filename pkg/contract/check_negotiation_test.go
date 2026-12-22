@@ -1,6 +1,7 @@
 package contract_test
 
 import (
+	"encoding/json"
 	"io/fs"
 	"strings"
 	"testing"
@@ -55,6 +56,12 @@ func TestNegotiationIsDataOfTheIndex(t *testing.T) {
 		"a credential extension the index marks": {
 			use("sdk/credential@1", 0, "trait:credential.target.v1"), []string{"K004 warning"}, contract.VerifyPass,
 		},
+		"a credential extension a declaration can need: parameters": {
+			use("sdk/credential@1", 0, "trait:credential.parameters.v1"), []string{"K004 error"}, contract.VerifyFail,
+		},
+		"a credential extension a declaration can need: the AWS type": {
+			use("sdk/credential@1", 0, "trait:credential.aws-credentials.v1"), []string{"K004 error"}, contract.VerifyFail,
+		},
 		"a credential role": {
 			use("sdk/credential@1", 0, "trait:credential.material.v1"), []string{"K004 error"}, contract.VerifyFail,
 		},
@@ -63,9 +70,6 @@ func TestNegotiationIsDataOfTheIndex(t *testing.T) {
 		},
 		"a capability that no index knows": {
 			use("sdk/capabilities@1", 0, "capability:aFutureOne"), []string{"K004 error"}, contract.VerifyFail,
-		},
-		"a marker is not a feature to refuse": {
-			use("sdk/resource@5", 0, "negotiated:trait:derivedFacts"), nil, contract.VerifyPass,
 		},
 		"marked traits and a newer revision": {
 			use("sdk/resource@5", 9, "trait:derivedFacts", "trait:mutationPatch"),
@@ -91,6 +95,22 @@ func TestNegotiationIsDataOfTheIndex(t *testing.T) {
 				require.Equal(t, c.verdict, report.Verdict)
 			})
 		}
+	}
+}
+
+// The negotiated: kind is reserved metadata of the index. A plugin's facts that hold such a key, whether it names a
+// marker that exists or not, are not facts of the format: refused as invalid, never skipped, so a plugin cannot list
+// what only an index may say.
+func TestFactsCannotHoldAReservedKey(t *testing.T) {
+	for _, key := range []string{"negotiated:trait:derivedFacts", "negotiated:trait:doesNotExist", "negotiated:x"} {
+		facts := factsOf(use("sdk/resource@5", 0, "trait:actionAccess", key))
+		report := contract.Check(facts, hostIndex(contract.Both))
+		require.Equal(t, []string{"contract.facts-invalid error"}, rulesOf(report), key)
+		require.True(t, report.Refused(), key)
+		data, err := json.Marshal(facts)
+		require.NoError(t, err)
+		fromBytes := contract.CheckDocument(contract.Plugin{ID: "p", Version: "1"}, data, hostIndex(contract.Both))
+		require.Equal(t, []string{"contract.facts-invalid error"}, rulesOf(fromBytes), key)
 	}
 }
 
@@ -231,9 +251,10 @@ func detailRow(t *testing.T, index contract.Index, id string) contract.Snapshot 
 	return contract.Snapshot{}
 }
 
-// CheckWithSnapshots resolves detail against a folder of snapshot files that the caller holds (an archive's, a host's),
-// read within the folder bound; a snapshot that is not the one the row describes, or cannot be read, is not used.
-func TestCheckWithSnapshots(t *testing.T) {
+// The snapshot files of a folder resolve detail, read within the folder bound; a snapshot that is not the one the row
+// describes, or cannot be read, or is not a regular file, is not used. (This drives the reader on an fs.FS; the public
+// CheckWithSnapshots takes a directory path and reads it through an os.Root, see the unix test.)
+func TestDetailFromAFolderOfSnapshots(t *testing.T) {
 	detail := item("field:x.M.f=1:singular:string:json=f", 1)
 	full := surfaceOf(hostRow, 2, detail, item(rpcA, 0))
 	index := indexOf(rowOf(full))
@@ -243,10 +264,10 @@ func TestCheckWithSnapshots(t *testing.T) {
 		return fstest.MapFS{contract.SnapshotFile(s.ID): {Data: data}}
 	}
 
-	pass := contract.CheckWithSnapshots(factsOf(use(hostRow, 1, rpcA, detail.Key)), index, folder(full))
+	pass := contract.CheckWithFolder(factsOf(use(hostRow, 1, rpcA, detail.Key)), index, folder(full))
 	require.Equal(t, contract.VerifyPass, pass.Verdict, "%+v", pass.Findings)
 
-	absent := contract.CheckWithSnapshots(factsOf(use(hostRow, 0, "prop:x.O.p:string")), index, folder(full))
+	absent := contract.CheckWithFolder(factsOf(use(hostRow, 0, "prop:x.O.p:string")), index, folder(full))
 	require.Equal(t, []string{"K004 error"}, rulesOf(absent))
 
 	// Not the snapshot the row describes: another revision, another items, a file that is not there, one that is not
@@ -262,7 +283,7 @@ func TestCheckWithSnapshots(t *testing.T) {
 			Data: folder(full)[contract.SnapshotFile(hostRow)].Data, Mode: fs.ModeSymlink,
 		}},
 	} {
-		report := contract.CheckWithSnapshots(factsOf(use(hostRow, 1, detail.Key)), index, files)
+		report := contract.CheckWithFolder(factsOf(use(hostRow, 1, detail.Key)), index, files)
 		require.Equal(t, contract.VerifyUnverified, report.Verdict, name)
 		require.Equal(t, []string{"contract.detail-unverifiable info"}, rulesOf(report), name)
 		data, err := contract.MarshalReport(report)

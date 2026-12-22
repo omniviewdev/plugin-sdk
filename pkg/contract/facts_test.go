@@ -111,7 +111,13 @@ func TestValidateFactsRefusesWhatTheSchemaAndTheBoundsRefuse(t *testing.T) {
 		"an item that is not one":   func(f *contract.Facts) { f.Uses[0].Items = []string{"no kind"} },
 		"an item with a bidi mark":  func(f *contract.Facts) { f.Uses[0].Items = []string{"rpc:a\u202eb"} },
 		"an item twice":             func(f *contract.Facts) { f.Uses[0].Items = []string{"rpc:a", "rpc:a"} },
-		"a digest in capitals":      func(f *contract.Facts) { f.Built.SDKIndex = "sha256:" + strings.Repeat("AB", 32) },
+		"a key of the reserved negotiated kind": func(f *contract.Facts) {
+			f.Uses[0].Items = []string{"negotiated:trait:actionAccess"}
+		},
+		"a negotiated key that is no marker": func(f *contract.Facts) { f.Uses[0].Items = []string{"negotiated:x"} },
+		"a digest in capitals": func(f *contract.Facts) {
+			f.Built.SDKIndex = "sha256:" + strings.Repeat("AB", 32)
+		},
 		"a digest that is short":    func(f *contract.Facts) { f.ManifestDigest = "sha256:abc" },
 		"an sdk that is not one":    func(f *contract.Facts) { f.Built.SDK = "0.58.0" },
 		"a go that is not one":      func(f *contract.Facts) { f.Built.Go = "1.24" },

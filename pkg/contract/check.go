@@ -2,6 +2,7 @@ package contract
 
 import (
 	"io/fs"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -100,14 +101,23 @@ func CheckDocument(subject Plugin, document []byte, index Index) VerifyReport {
 // says more were left out included.
 func Check(facts Facts, index Index) VerifyReport { return check(facts, index, embeddedDetails) }
 
-// CheckWithSnapshots is Check with the snapshot files of the build that the index describes, in a folder that the
-// caller holds (a host's, an archive's). A snapshot is read only for a surface that has a detail item, through the
-// limit of ReadSnapshot and MaxFolderBytes in all, only if it is a regular file, and it is used only if it is the one
-// the row describes: the same revision and digest, and its own digest right. Anything else leaves the item
-// unverifiable.
-func CheckWithSnapshots(facts Facts, index Index, folder fs.FS) VerifyReport {
-	return check(facts, index, folderDetails(folder))
+// CheckWithSnapshots is Check with the snapshot files of the build that the index describes, in a directory on disk
+// (a host's, an archive's). The directory is opened as a root and read as CompareDirectories reads one: an entry that
+// is not a regular file (a link, a pipe, a device) is refused before it is opened, a file is opened without blocking,
+// nothing leads out of the directory, and at most MaxFolderBytes are read in all. A snapshot is read only for a
+// surface that has a detail item, and is used only if it is the one the row describes: the same revision and digest,
+// and its own digest right. Anything else, a directory that cannot be opened included, leaves the item unverifiable.
+func CheckWithSnapshots(facts Facts, index Index, dir string) VerifyReport {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return check(facts, index, noDetails)
+	}
+	defer root.Close()
+	return check(facts, index, folderDetails(rootFolder{root}))
 }
+
+// noDetails is the source that has no snapshot.
+func noDetails(Snapshot) (Snapshot, bool) { return Snapshot{}, false }
 
 // detailSource gives the snapshot of the build that a row describes, if it has it.
 type detailSource func(row Snapshot) (Snapshot, bool)
@@ -332,8 +342,6 @@ func (r *reference) check(c *collector, use Use) bool {
 	unverifiable := 0
 	for _, key := range items {
 		switch {
-		case strings.HasPrefix(key, NegotiatedKind+":"):
-			continue // A marker states a fact of the index; it is not a feature to provide.
 		case IsDetail(key):
 			snapshot, resolved := view.snapshot()
 			if !resolved {
@@ -376,17 +384,12 @@ func countOf(n int) string {
 // marks as negotiated: the plugin then loses those features and loads. One item that is not (or that the build has,
 // which makes the claim of a newer revision an inflated one) leaves the finding an error.
 func lostNegotiated(surface string, row Snapshot, items []string) bool {
-	listed := 0
 	for _, key := range items {
-		if strings.HasPrefix(key, NegotiatedKind+":") {
-			continue
-		}
-		listed++
 		if !markedNegotiated(surface, key) || hasKey(row.Items, key) {
 			return false
 		}
 	}
-	return listed > 0
+	return len(items) > 0
 }
 
 // detailView resolves the detail items of one use against the snapshot of the row, at most once.

@@ -76,15 +76,16 @@ func KnownFeatures() []Feature {
 	return slices.Clone(names[:])
 }
 
-// NegotiatedFeatures returns the traits that a host offers and a plugin names only in answer to an offer: the
-// extensions of the first release. A peer which predates one offers none and is never sent what it admits, so a plugin
-// that names one still loads against an older host. The six roles are not here. Each call returns a new slice, in
-// lexical order.
+// NegotiatedFeatures returns the extensions that a plugin can do without: a host offers the ones it supports and a
+// plugin names one only in answer to an offer, and a plugin that names one still loads against a host that offers
+// none. Each falls back to what the first release did: without the target a source sends none, without the audience
+// the plugin drops the claims it would state, without the lease inputs Revoke and Observe carry none, without the
+// presentation the declarations are shown plain, and without the revocation handle a revoking issuer keeps its own
+// state. The AWS type and the parameters are not here: a declaration that uses either needs the extension, and a host
+// that did not negotiate it refuses to bind the plugin (see needs in the manager). The six roles are not here either.
+// Each call returns a new slice, in lexical order.
 func NegotiatedFeatures() []Feature {
-	return []Feature{
-		FeatureAudience, FeatureAWSCredentials, FeatureLeaseInputs, FeatureParameters, FeaturePresentation,
-		FeatureRevocationHandle, FeatureTarget,
-	}
+	return []Feature{FeatureAudience, FeatureLeaseInputs, FeaturePresentation, FeatureRevocationHandle, FeatureTarget}
 }
 
 // knownFeatures fixes the lexical order of agreed names without shared mutable state.

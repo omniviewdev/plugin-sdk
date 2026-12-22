@@ -57,6 +57,9 @@ func kubernetesSized(tb testing.TB) (contract.Facts, contract.Index) {
 			if len(items) == 17 {
 				break
 			}
+			if strings.HasPrefix(it.Key, contract.NegotiatedKind+":") {
+				continue // Reserved for the index: facts never list one.
+			}
 			items = append(items, it.Key)
 		}
 		total += len(items)

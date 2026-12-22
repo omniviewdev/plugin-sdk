@@ -1450,7 +1450,7 @@
         "traits"
       ],
       "direction": "both",
-      "digest": "sha256:ae476bce723296f952ce7cd2021265a0181b52518fd3ec31a07e4f025c61649b",
+      "digest": "sha256:49d1aef573289cbe6d3a4a072b1be689d3db723e42b1ae2dbf71d4c015b90c58",
       "items": [
         {
           "key": "message:omniview.sdk.credential.v1.ApprovalPending",
@@ -1645,15 +1645,7 @@
           "since": 2
         },
         {
-          "key": "negotiated:trait:credential.aws-credentials.v1",
-          "since": 2
-        },
-        {
           "key": "negotiated:trait:credential.lease-inputs.v1",
-          "since": 2
-        },
-        {
-          "key": "negotiated:trait:credential.parameters.v1",
           "since": 2
         },
         {
