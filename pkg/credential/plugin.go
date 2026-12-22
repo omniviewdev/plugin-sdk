@@ -57,6 +57,19 @@ type Plugin struct {
 	observer       dialObserver
 }
 
+// SlotNames returns the names of the consumer slots that the plugin declared at registration.
+func (p *Plugin) SlotNames() []string {
+	if p.Impl == nil {
+		return nil
+	}
+	slots := p.Impl.inventory.GetSlots()
+	names := make([]string, len(slots))
+	for i, slot := range slots {
+		names[i] = slot.GetName()
+	}
+	return names
+}
+
 // GRPCDialOption observes the lifetime of this process's primary connection.
 // Add it to the go-plugin client's standard dial options on the host. Without
 // the matching observer the credential bind fails closed. Other services,

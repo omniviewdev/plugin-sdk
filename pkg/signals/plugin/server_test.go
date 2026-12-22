@@ -145,7 +145,10 @@ func TestARequestOverTheWireCapIsRefusedByGRPCBeforeItIsRead(t *testing.T) {
 		head = protowire.AppendVarint(head, uint64(fill))
 		return append(head, make([]byte, fill)...)
 	}
-	methods := []string{signalspb.SignalsPlugin_Query_FullMethodName, signalspb.SignalsPlugin_Describe_FullMethodName}
+	methods := []string{
+		signalspb.SignalsPlugin_Query_FullMethodName, signalspb.SignalsPlugin_Describe_FullMethodName,
+		signalspb.SignalsPlugin_Configure_FullMethodName,
+	}
 	for _, method := range methods {
 		at := padded(signals.MaxWireMessageBytes)
 		require.Len(t, at, signals.MaxWireMessageBytes)

@@ -104,6 +104,18 @@ func TestTheMinimalProviderPasses(t *testing.T) {
 	signalstest.Run(t, p, fx)
 }
 
+func TestAProviderWithSettingsThatKeepsTheContractPasses(t *testing.T) {
+	p, fx := configured(func(p *configurable) signals.Provider { return p })()
+	violations := signalstest.Check(t, p, fx)
+	require.Empty(t, violations, summary(violations))
+}
+
+func TestAProviderThatStaysOnItsOriginPasses(t *testing.T) {
+	p, fx := overHTTP(sameOrigin)()
+	violations := signalstest.Check(t, p, fx)
+	require.Empty(t, violations, summary(violations))
+}
+
 // Every rule that the kit checks has a provider that breaks it, and the kit fails that provider with the rule.
 func TestEveryBrokenProviderFailsWithItsRule(t *testing.T) {
 	cases := []struct {
@@ -111,6 +123,29 @@ func TestEveryBrokenProviderFailsWithItsRule(t *testing.T) {
 		rule  signalstest.Rule
 		build build
 	}{
+		{"a form that has a setting for a token", signalstest.RuleCredential, settings(alsoAsksFor("token"))},
+		{"a form that has a setting for a client secret", signalstest.RuleCredential,
+			settings(alsoAsksFor("client_secret"))},
+		{"a credential in a value of the list", signalstest.RuleCredential, settings(returnsACredential)},
+		{"a slot that the plugin did not declare", signalstest.RuleCredential, settings(namesAnUndeclaredSlot)},
+		{"a test of values that are not saved that uses a credential", signalstest.RuleCredential,
+			configured(func(p *configurable) signals.Provider { return testsWithTheCredential{p} })},
+		{"a datasource that is saved and not listed", signalstest.RuleConfigure, settings(forgetsWhatItSaves)},
+		{"a datasource that is deleted and still listed", signalstest.RuleConfigure,
+			configured(func(p *configurable) signals.Provider { return keepsWhatItDeletes{p} })},
+		{"a delete that cannot be sent again", signalstest.RuleConfigure,
+			configured(func(p *configurable) signals.Provider { return refusesToDeleteTwice{p} })},
+		{"a save that adds a datasource each time that it is sent", signalstest.RuleConfigure,
+			configured(func(p *configurable) signals.Provider { return addsOnEverySave{p} })},
+		{"a credential that follows a redirect to another origin", signalstest.RuleCredential, overHTTP(nil)},
+		{"a catalog that fails when a datasource is unreachable", signalstest.RuleCatalog,
+			configured(func(p *configurable) signals.Provider { return describeNeedsItsSource{p} })},
+		{"a discovery of more values than were asked for", signalstest.RuleDiscover, settings(discoversTooMany)},
+		{"a preview of another connection", signalstest.RulePreview, settings(previewsAnotherConnection)},
+		{"a save that ends the open sessions", signalstest.RuleReconfigure,
+			configured(func(p *configurable) signals.Provider { return endsSessionsOnSave{p, &lastSession{}} })},
+		{"settings that the fixtures do not drive", signalstest.RuleFixtures,
+			wrapping(func(p *minimal.Provider) signals.Provider { return newConfigurable(p) })},
 		{"a gap of a current value answered with a zero", signalstest.RuleGap,
 			wrapping(func(p *minimal.Provider) signals.Provider { return zeroForNumericGap{base{p}} })},
 		{"a gap in a series answered with a zero", signalstest.RuleGap,

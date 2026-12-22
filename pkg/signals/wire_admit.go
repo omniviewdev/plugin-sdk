@@ -105,6 +105,8 @@ type wireField struct {
 	pool int
 	// budget is not zero for a message whose texts are added up, in bytes, wherever it is nested.
 	budget int
+	// each says that the budget of a list is that of each of its elements.
+	each bool
 }
 
 // wireMessage is the table of one message.
@@ -309,7 +311,11 @@ func (s *wireScan) field(m *wireMessage, i int, wire uint64, value []byte, seen 
 	case wireText:
 		return s.charge(m, len(value))
 	case wireNested:
-		return s.nested(value, f, &seen.spent[i])
+		spent := &seen.spent[i]
+		if f.each {
+			spent = new(int)
+		}
+		return s.nested(value, f, spent)
 	case wireVarint, wireFixed64:
 		return nil
 	default:

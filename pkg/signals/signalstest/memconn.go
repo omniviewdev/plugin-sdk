@@ -36,9 +36,9 @@ var _ grpc.ClientConnInterface = (*memConn)(nil)
 func (c *memConn) RegisterService(desc *grpc.ServiceDesc, impl any) { c.desc, c.impl = desc, impl }
 
 // newMemConn returns a connection to the signals service of the provider, and the client of it.
-func newMemConn(p signals.Provider) (*memConn, *signalsplugin.Client) {
+func newMemConn(p signals.Provider, options ...signalsplugin.ServerOption) (*memConn, *signalsplugin.Client) {
 	c := &memConn{}
-	signalsplugin.RegisterServer(c, p)
+	signalsplugin.RegisterServer(c, p, options...)
 	return c, signalsplugin.NewClient(c)
 }
 

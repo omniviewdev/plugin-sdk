@@ -3,6 +3,8 @@ package resourcev2
 import (
 	"strings"
 	"unicode/utf8"
+
+	"github.com/omniviewdev/plugin-sdk/internal/credentialshape"
 )
 
 // Resource history. A host that keeps history records the observed state of
@@ -142,7 +144,8 @@ func (p *HistoryPolicy) LabelDisposition(key, value string) LabelDisposition {
 			}
 		}
 	}
-	if namesCredential(key) || !printableText(value, MaxHistoryLabelValueBytes) || credentialShaped(value) {
+	if credentialshape.NamesCredential(key) || !printableText(value, MaxHistoryLabelValueBytes) ||
+		credentialshape.Value(value) {
 		return LabelKeyOnly
 	}
 	return LabelRecord
@@ -162,127 +165,6 @@ func printableText(s string, limit int) bool {
 	return true
 }
 
-// credentialWords are the words that make a label key name a credential, in lower case.
-var credentialWords = [...]string{
-	"password", "passwd", "passphrase", "secret", "token", "credential",
-	"apikey", "api-key", "api_key", "private-key", "private_key", "privatekey",
-	"access-key", "access_key", "accesskey", "bearer", "basicauth",
-	"connection-string", "connection_string", "connectionstring",
-}
-
-func namesCredential(key string) bool {
-	for _, word := range credentialWords {
-		if containsFold(key, word) {
-			return true
-		}
-	}
-	return false
-}
-
-// credentialPrefixes are the beginnings of well-known credential formats. Each
-// counts only with at least minCredentialTail characters after it, so a name that
-// merely starts alike is not mistaken for one.
-var credentialPrefixes = [...]string{
-	"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", // GitHub
-	"glpat-",                                             // GitLab
-	"xoxb-", "xoxp-", "xoxa-", "xoxr-", "xoxs-", "xapp-", // Slack
-	"sk_live_", "sk_test_", "rk_live_", "rk_test_", // Stripe
-	"ya29.",     // Google OAuth access token
-	"npm_",      // npm
-	"dckr_pat_", // Docker Hub
-	"hvs.",      // Vault
-	"SG.",       // SendGrid
-}
-
-const (
-	minCredentialTail = 16
-	minBearerTail     = 8
-)
-
-// credentialShaped reports whether a label value looks like a credential.
-func credentialShaped(value string) bool {
-	for _, prefix := range credentialPrefixes {
-		if strings.HasPrefix(value, prefix) && len(value)-len(prefix) >= minCredentialTail {
-			return true
-		}
-	}
-	switch {
-	case awsAccessKeyID(value), googleAPIKey(value):
-		return true
-	case strings.HasPrefix(value, "eyJ") && strings.Count(value, ".") >= 2: // a JSON Web Token
-		return true
-	case strings.Contains(value, "-----BEGIN "): // PEM armor
-		return true
-	case hasPrefixFold(value, "bearer ") && len(value) >= len("bearer ")+minBearerTail:
-		return true
-	}
-	return urlWithUserinfo(value) || assignsCredential(value)
-}
-
-// awsAccessKeyID reports whether v is an AWS access key ID: AKIA or ASIA and 16
-// upper-case letters or digits.
-func awsAccessKeyID(v string) bool {
-	if len(v) != 20 || (!strings.HasPrefix(v, "AKIA") && !strings.HasPrefix(v, "ASIA")) {
-		return false
-	}
-	for i := 4; i < len(v); i++ {
-		if !upperOrDigit(v[i]) {
-			return false
-		}
-	}
-	return true
-}
-
-func upperOrDigit(c byte) bool { return c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' }
-
-// googleAPIKey reports whether v is a Google API key: AIza and 35 letters,
-// digits, "-" or "_".
-func googleAPIKey(v string) bool {
-	if len(v) != 39 || !strings.HasPrefix(v, "AIza") {
-		return false
-	}
-	for i := 4; i < len(v); i++ {
-		if !urlSafeAlphanumeric(v[i]) {
-			return false
-		}
-	}
-	return true
-}
-
-func urlSafeAlphanumeric(c byte) bool {
-	return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_'
-}
-
-// urlWithUserinfo reports whether v holds a URL with credentials before its host.
-func urlWithUserinfo(v string) bool {
-	_, rest, found := strings.Cut(v, "://")
-	if !found {
-		return false
-	}
-	if end := strings.IndexAny(rest, "/?#"); end >= 0 {
-		rest = rest[:end]
-	}
-	return strings.Contains(rest, "@")
-}
-
-// assignsCredential reports whether v assigns a credential word inside itself,
-// as a connection string or a query does: "password=...", "token: ...". A value
-// with neither "=" nor ":", which is every ordinary Kubernetes label value, is
-// not searched.
-func assignsCredential(v string) bool {
-	if !strings.ContainsAny(v, "=:") {
-		return false
-	}
-	for _, word := range credentialWords {
-		for i := 0; i+len(word) < len(v); i++ {
-			if next := v[i+len(word)]; (next == '=' || next == ':') && equalFold(v[i:i+len(word)], word) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 // matchLabelPattern reports whether a label key matches a pattern: exact,
 // "prefix*", "*suffix", "*contains*" or "*". ASCII letters match in either case.
 // It is meant for patterns that validateLabelPattern admits, and reads any other
@@ -294,50 +176,17 @@ func matchLabelPattern(pattern, key string) bool {
 	front, back := strings.HasPrefix(pattern, "*"), strings.HasSuffix(pattern, "*")
 	switch {
 	case front && back && len(pattern) > 1:
-		return containsFold(key, pattern[1:len(pattern)-1])
+		return credentialshape.ContainsFold(key, pattern[1:len(pattern)-1])
 	case front:
 		return hasSuffixFold(key, pattern[1:])
 	case back:
-		return hasPrefixFold(key, pattern[:len(pattern)-1])
+		return credentialshape.HasPrefixFold(key, pattern[:len(pattern)-1])
 	}
-	return equalFold(key, pattern)
-}
-
-func lowerASCII(c byte) byte {
-	if c >= 'A' && c <= 'Z' {
-		return c + 'a' - 'A'
-	}
-	return c
-}
-
-// equalFold compares ASCII letters without regard to case and every other byte exactly.
-func equalFold(a, b string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range len(a) {
-		if lowerASCII(a[i]) != lowerASCII(b[i]) {
-			return false
-		}
-	}
-	return true
-}
-
-func hasPrefixFold(s, prefix string) bool {
-	return len(s) >= len(prefix) && equalFold(s[:len(prefix)], prefix)
+	return credentialshape.EqualFold(key, pattern)
 }
 
 func hasSuffixFold(s, suffix string) bool {
-	return len(s) >= len(suffix) && equalFold(s[len(s)-len(suffix):], suffix)
-}
-
-func containsFold(s, sub string) bool {
-	for i := 0; i+len(sub) <= len(s); i++ {
-		if equalFold(s[i:i+len(sub)], sub) {
-			return true
-		}
-	}
-	return false
+	return len(s) >= len(suffix) && credentialshape.EqualFold(s[len(s)-len(suffix):], suffix)
 }
 
 // FactTrack says what a host that keeps resource history does with one declared
@@ -414,7 +263,7 @@ func validateHistory(p *HistoryPolicy) error {
 			return err
 		}
 		for _, previous := range p.WithholdLabelValues[:i] {
-			if equalFold(previous, pattern) {
+			if credentialshape.EqualFold(previous, pattern) {
 				return invalid("duplicate history label pattern")
 			}
 		}

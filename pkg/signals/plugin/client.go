@@ -3,6 +3,7 @@ package signalsplugin
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 
 	"google.golang.org/grpc"
 
@@ -35,6 +36,9 @@ type Client struct {
 	cond    *sync.Cond
 	running int
 	sinking int
+
+	// configures is what the plugin's catalogs have said of Configure.
+	configures atomic.Int32
 
 	mu  sync.Mutex
 	mux *clientMux
@@ -82,6 +86,7 @@ func (c *Client) Describe(ctx context.Context, request signals.DescribeRequest) 
 	}
 	catalog, err := signals.CatalogFromProto(out)
 	if err == nil {
+		c.heard(catalog.Configure)
 		err = catalog.Validate()
 	}
 	if err != nil {

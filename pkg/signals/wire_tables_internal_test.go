@@ -121,6 +121,15 @@ func syntheticOneofs(d protoreflect.MessageDescriptor) int {
 func TestNoRequestCarriesMoreThanTheHubAsked(t *testing.T) {
 	want := []string{
 		"AccessRoute.connection", "Ack.seq", "Close.", "CurrentRead.at", "CurrentRead.max_sample_age_ns",
+		// Configure. None of it is a secret: a datasource's credential is a slot of its connection.
+		"ConfigureRequest.connection", "ConfigureRequest.deadline_ns", "ConfigureRequest.delete",
+		"ConfigureRequest.discover", "ConfigureRequest.list", "ConfigureRequest.preview", "ConfigureRequest.save",
+		"ConfigureRequest.settings", "ConfigureRequest.test", "Datasource.credential_slot", "Datasource.id",
+		"Datasource.name", "Datasource.values",
+		"DeleteDatasource.id", "DiscoverRequest.datasource", "DiscoverRequest.from", "DiscoverRequest.label",
+		"DiscoverRequest.limit", "DiscoverRequest.matchers", "DiscoverRequest.metric", "DiscoverRequest.to",
+		"Label.key", "Label.value", "ListDatasources.", "PreviewRequest.datasource", "PreviewRequest.recipe",
+		"PreviewRequest.subject", "PreviewRequest.window", "ReadSettings.", "SettingValue.name", "SettingValue.value",
 		"DescribeRequest.connection", "DimensionFilter.key", "DimensionFilter.not", "DimensionFilter.values",
 		"FacetValuesRequest.cursor", "FacetValuesRequest.key", "FacetValuesRequest.limit", "FacetValuesRequest.text",
 		"ListFacetValuesInput.call", "ListFacetValuesInput.request", "ListSourcesInput.call", "ListSourcesInput.request",

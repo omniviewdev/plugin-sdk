@@ -133,6 +133,10 @@ const (
 	// window JSON that is malformed, that has a member a frame does not have or that has a member twice. Only the
 	// decoders of the wire refuse a frame by it, and Validate never does.
 	RuleWire Rule = "wire"
+
+	// RuleSetting is a form of the settings of a datasource, a datasource or a value of a setting that breaks a cap or
+	// the declaration of the form. A secret has no place in a form, so a field that is named as one is refused by it.
+	RuleSetting Rule = "setting"
 )
 
 // Rules returns every rule, in the order that they are declared in.
@@ -146,7 +150,7 @@ func Rules() []Rule {
 		RuleSubjectTable, RuleSubjectEntry, RuleAddressKey, RuleSourceTable, RuleSourceEntry,
 		RuleGrid, RuleTimeOrder, RuleSubjectDuplicate, RuleStatusValue, RuleEventOrder, RuleEventID, RuleEventCount,
 		RuleApplies, RuleDuration, RuleRecipe, RuleCatalog, RuleRequest, RuleCursor,
-		RuleWire,
+		RuleWire, RuleSetting,
 	}
 }
 

@@ -1,0 +1,48 @@
+package signals
+
+// Caps of the datasource surface of a provider (Configure). What a host saves is untrusted by the plugin, and what a
+// plugin answers is untrusted by the host, so each cap holds in both directions and is read before the list or the text
+// that it bounds is allocated (AdmitWire). Every constant of this file has a row in the test of its caps.
+const (
+	// MaxSettingFields bounds the fields of the settings that a datasource takes, and so the values of a datasource and
+	// the issues of a test.
+	MaxSettingFields = 32
+	// MaxSettingNameBytes bounds the name of a setting.
+	MaxSettingNameBytes = 64
+	// MaxSettingHelpBytes bounds the help of a setting. Its display name has the cap of one, MaxDisplayBytes.
+	MaxSettingHelpBytes = 256
+	// MaxSettingChoices bounds the values that a setting of the type choice offers.
+	MaxSettingChoices = 32
+	// MaxSettingChoiceBytes bounds one of them.
+	MaxSettingChoiceBytes = 128
+	// MaxSettingValueBytes bounds the value of a setting.
+	MaxSettingValueBytes = 2 << 10
+	// MaxCredentialSlots bounds the credential slots that a datasource of a connection may use.
+	MaxCredentialSlots = 8
+	// MaxSlotOrigins bounds the origins that a slot is pinned to.
+	MaxSlotOrigins = 16
+	// MaxOriginBytes bounds one of them. It is the cap of a claim of the credential package.
+	MaxOriginBytes = 512
+
+	// MaxDatasources bounds the datasources of one connection.
+	MaxDatasources = 64
+	// MaxDatasourceIDBytes bounds the id of a datasource. Its name has the cap of a display name, MaxDisplayBytes.
+	MaxDatasourceIDBytes = 128
+	// MaxDatasourceBytes bounds the texts of one datasource.
+	MaxDatasourceBytes = 16 << 10
+	// MaxDatasourceListBytes bounds the texts of the datasources of one answer together.
+	MaxDatasourceListBytes = 256 << 10
+	// MaxDroppedValues bounds the count of the values that are dropped from an answer.
+	MaxDroppedValues = MaxDatasources * MaxSettingFields
+
+	// MaxDiscoveryValues bounds the label values of one discovery. It is the finite limit of the metric package.
+	MaxDiscoveryValues = 100
+	// MaxDiscoveryMatchers bounds the exact matchers of one discovery. It is the finite limit of the metric package.
+	MaxDiscoveryMatchers = 32
+	// MaxMetricNameBytes bounds the name that a source has for a metric.
+	MaxMetricNameBytes = 256
+
+	// MaxPreviewFrames bounds the frames of a preview, which reads one recipe for one subject: the series that one
+	// subject and signal may have.
+	MaxPreviewFrames = MaxSeriesPerSubject
+)

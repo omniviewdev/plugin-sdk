@@ -71,6 +71,9 @@ func (f wireField) pooled() wireField { f.pool = 1; return f }
 // budgeted adds up the bytes of the texts of the nested message.
 func (f wireField) budgeted(bytes int) wireField { f.budget = bytes; return f }
 
+// perElement holds the budget to each element of a list by itself, and not to them together.
+func (f wireField) perElement() wireField { f.each = true; return f }
+
 // The bytes that the fields of a generated message take in its struct, which are lower bounds: a bool or a number of
 // 64 bits is counted as one byte, and padding is not counted. A test holds the cost of every message to the size of its
 // generated type.
@@ -195,7 +198,7 @@ func buildCommonTables() commonTables {
 
 // providerTables are the messages of Describe and Query.
 type providerTables struct {
-	describe, catalog, query, response, querySubject *wireMessage
+	describe, catalog, query, response, querySubject, recipe, read *wireMessage
 }
 
 func buildProviderTables(c commonTables) providerTables {
@@ -220,14 +223,14 @@ func buildProviderTables(c commonTables) providerTables {
 	return providerTables{
 		describe: message(signalsPackage+"DescribeRequest", str("connection", MaxIDBytes)),
 		catalog: message(signalsPackage+"Catalog",
-			nesteds("descriptors", descriptor, MaxDescriptors), str("epoch", MaxNameBytes)),
+			nesteds("descriptors", descriptor, MaxDescriptors), str("epoch", MaxNameBytes), flag("configure")),
 		query: message(signalsPackage+"QueryRequest",
 			str("connection", MaxIDBytes), nesteds("subjects", querySubject, MaxSubjects),
 			strs("signals", MaxSignals, MaxNameBytes), nested("window", read),
 			nesteds("recipes", recipe, MaxRecipes).budgeted(MaxRecipesBytes), varint("deadline_ns")),
 		response: message(signalsPackage+"QueryResponse",
 			nesteds("frames", c.frame, MaxResponseFrames), str("next_cursor", MaxCursorBytes)),
-		querySubject: querySubject,
+		querySubject: querySubject, recipe: recipe, read: read,
 	}
 }
 
@@ -316,6 +319,53 @@ func buildStreamTables(c commonTables, s sessionTables) (*wireMessage, *wireMess
 	return input, output
 }
 
+// buildConfigureTables makes the request and the response of Configure.
+func buildConfigureTables(c commonTables, p providerTables) (*wireMessage, *wireMessage) {
+	value := message(signalsPackage+"SettingValue",
+		str("name", MaxSettingNameBytes), str("value", MaxSettingValueBytes))
+	datasource := message(signalsPackage+"Datasource",
+		str("id", MaxDatasourceIDBytes), str("name", MaxDisplayBytes), nesteds("values", value, MaxSettingFields),
+		str("credential_slot", MaxNameBytes))
+	discover := message(signalsPackage+"DiscoverRequest",
+		str("datasource", MaxDatasourceIDBytes), str("metric", MaxMetricNameBytes), str("label", MaxLabelKeyBytes),
+		nesteds("matchers", c.label, MaxDiscoveryMatchers), varint("from"), varint("to"), varint("limit"))
+	preview := message(signalsPackage+"PreviewRequest",
+		str("datasource", MaxDatasourceIDBytes), nested("recipe", p.recipe), nested("subject", p.querySubject),
+		nested("window", p.read))
+	request := message(signalsPackage+"ConfigureRequest",
+		str("connection", MaxIDBytes), varint("deadline_ns"),
+		nested("settings", message(signalsPackage+"ReadSettings")).member(),
+		nested("list", message(signalsPackage+"ListDatasources")).member(),
+		nested("save", datasource).budgeted(MaxDatasourceBytes).member(),
+		nested("delete", message(signalsPackage+"DeleteDatasource", str("id", MaxDatasourceIDBytes))).member(),
+		nested("test", datasource).budgeted(MaxDatasourceBytes).member(),
+		nested("discover", discover).member(), nested("preview", preview).member())
+
+	field := message(signalsPackage+"SettingField",
+		str("name", MaxSettingNameBytes), str("display", MaxDisplayBytes), str("help", MaxSettingHelpBytes),
+		enumeration("type"), flag("required"), strs("choices", MaxSettingChoices, MaxSettingChoiceBytes))
+	slot := message(signalsPackage+"CredentialSlot",
+		str("name", MaxNameBytes), strs("origins", MaxSlotOrigins, MaxOriginBytes))
+	form := message(signalsPackage+"SettingsForm",
+		nesteds("fields", field, MaxSettingFields), nesteds("credential_slots", slot, MaxCredentialSlots))
+	list := message(signalsPackage+"DatasourceList",
+		nesteds("datasources", datasource, MaxDatasources).budgeted(MaxDatasourceBytes).perElement())
+	// A preview is a response of a query with a cap of its own on the frames.
+	previewed := message(signalsPackage+"QueryResponse",
+		nesteds("frames", c.frame, MaxPreviewFrames), str("next_cursor", MaxCursorBytes))
+	issue := message(signalsPackage+"SettingIssue", str("field", MaxSettingNameBytes), enumeration("code"))
+	test := message(signalsPackage+"TestResult", flag("ok"), nesteds("issues", issue, MaxSettingFields))
+	discovered := message(signalsPackage+"DiscoverResult",
+		strs("values", MaxDiscoveryValues, MaxLabelValueBytes), flag("truncated"))
+	response := message(signalsPackage+"ConfigureResponse",
+		nested("settings", form).member(), nested("list", list).budgeted(MaxDatasourceListBytes).member(),
+		nested("saved", datasource).budgeted(MaxDatasourceBytes).member(),
+		nested("deleted", message(signalsPackage+"Deleted")).member(), nested("test", test).member(),
+		nested("discover", discovered).member(), nested("preview", previewed).member(),
+		varint("dropped_values").u32())
+	return request, response
+}
+
 // wireShape is the messages that the cost of a response is counted from, which Validate counts as admission does.
 type wireShape struct {
 	common   commonTables
@@ -331,14 +381,17 @@ func buildWireTables() (map[string]wireRoot, wireShape) {
 	p := buildProviderTables(c)
 	s := buildSessionTables(c, p)
 	input, output := buildStreamTables(c, s)
+	configure, configured := buildConfigureTables(c, p)
 	return map[string]wireRoot{
-		signalsPackage + "DescribeRequest": {msg: p.describe, strict: true},
-		signalsPackage + "QueryRequest":    {msg: p.query, strict: true},
-		signalsPackage + "OpenInput":       {msg: input, strict: true},
-		signalsPackage + "Catalog":         {msg: p.catalog, budget: MaxCatalogBytes},
-		signalsPackage + "QueryResponse":   {msg: p.response},
-		signalsPackage + "OpenOutput":      {msg: output},
-		signalsPackage + "Frame":           {msg: c.frame},
+		signalsPackage + "ConfigureRequest":  {msg: configure, strict: true},
+		signalsPackage + "ConfigureResponse": {msg: configured},
+		signalsPackage + "DescribeRequest":   {msg: p.describe, strict: true},
+		signalsPackage + "QueryRequest":      {msg: p.query, strict: true},
+		signalsPackage + "OpenInput":         {msg: input, strict: true},
+		signalsPackage + "Catalog":           {msg: p.catalog, budget: MaxCatalogBytes},
+		signalsPackage + "QueryResponse":     {msg: p.response},
+		signalsPackage + "OpenOutput":        {msg: output},
+		signalsPackage + "Frame":             {msg: c.frame},
 	}, wireShape{common: c, response: p.response}
 }
 

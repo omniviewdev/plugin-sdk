@@ -2209,13 +2209,13 @@
     {
       "id": "sdk/signals@1",
       "native": "SignalsFrameMajor",
-      "revision": 1,
+      "revision": 2,
       "kind": [
         "proto",
         "frame"
       ],
       "direction": "both",
-      "digest": "sha256:b7dda3f09f114a9ae104a6f6676a19017b706e3de47f41467328f1054df27da6",
+      "digest": "sha256:cdb6e27aedf303273a4e4c1c149ceee787f22a7e7e525e5bc57477680ec14d2f",
       "items": [
         {
           "key": "enum:omniview.sdk.signals.v1.Cause",
@@ -2246,6 +2246,14 @@
           "since": 1
         },
         {
+          "key": "enum:omniview.sdk.signals.v1.SettingIssueCode",
+          "since": 2
+        },
+        {
+          "key": "enum:omniview.sdk.signals.v1.SettingType",
+          "since": 2
+        },
+        {
           "key": "enum:omniview.sdk.signals.v1.SourceState",
           "since": 1
         },
@@ -2274,8 +2282,36 @@
           "since": 1
         },
         {
+          "key": "message:omniview.sdk.signals.v1.ConfigureRequest",
+          "since": 2
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.ConfigureResponse",
+          "since": 2
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.CredentialSlot",
+          "since": 2
+        },
+        {
           "key": "message:omniview.sdk.signals.v1.CurrentRead",
           "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.Datasource",
+          "since": 2
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.DatasourceList",
+          "since": 2
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.DeleteDatasource",
+          "since": 2
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.Deleted",
+          "since": 2
         },
         {
           "key": "message:omniview.sdk.signals.v1.DescribeRequest",
@@ -2284,6 +2320,14 @@
         {
           "key": "message:omniview.sdk.signals.v1.DimensionFilter",
           "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.DiscoverRequest",
+          "since": 2
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.DiscoverResult",
+          "since": 2
         },
         {
           "key": "message:omniview.sdk.signals.v1.Facet",
@@ -2322,6 +2366,10 @@
           "since": 1
         },
         {
+          "key": "message:omniview.sdk.signals.v1.ListDatasources",
+          "since": 2
+        },
+        {
           "key": "message:omniview.sdk.signals.v1.ListFacetValuesInput",
           "since": 1
         },
@@ -2358,6 +2406,10 @@
           "since": 1
         },
         {
+          "key": "message:omniview.sdk.signals.v1.PreviewRequest",
+          "since": 2
+        },
+        {
           "key": "message:omniview.sdk.signals.v1.QueryRequest",
           "since": 1
         },
@@ -2368,6 +2420,10 @@
         {
           "key": "message:omniview.sdk.signals.v1.QuerySubject",
           "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.ReadSettings",
+          "since": 2
         },
         {
           "key": "message:omniview.sdk.signals.v1.ReadWindow",
@@ -2400,6 +2456,22 @@
         {
           "key": "message:omniview.sdk.signals.v1.SessionEvent",
           "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.SettingField",
+          "since": 2
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.SettingIssue",
+          "since": 2
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.SettingValue",
+          "since": 2
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.SettingsForm",
+          "since": 2
         },
         {
           "key": "message:omniview.sdk.signals.v1.SignalDescriptor",
@@ -2446,6 +2518,10 @@
           "since": 1
         },
         {
+          "key": "message:omniview.sdk.signals.v1.TestResult",
+          "since": 2
+        },
+        {
           "key": "message:omniview.sdk.signals.v1.UpdateInput",
           "since": 1
         },
@@ -2456,6 +2532,10 @@
         {
           "key": "message:omniview.sdk.signals.v1.Window",
           "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.signals.v1.SignalsPlugin.Configure:omniview.sdk.signals.v1.ConfigureRequest->omniview.sdk.signals.v1.ConfigureResponse",
+          "since": 2
         },
         {
           "key": "rpc:omniview.sdk.signals.v1.SignalsPlugin.Describe:omniview.sdk.signals.v1.DescribeRequest->omniview.sdk.signals.v1.Catalog",

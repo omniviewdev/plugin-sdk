@@ -28,6 +28,8 @@ func TestTheGlueImportsOnlyWhatItMust(t *testing.T) {
 		module + "pkg/sdk":                                true,
 		module + "pkg/types/capability":                   true,
 		module + "pkg/resource/v2":                        true,
+		module + "pkg/credential":                         true, // the origins that a slot is pinned to
+		module + "pkg/types":                              true, // the connection that the registry admits
 		module + "proto/v1/signals":                       true,
 		module + "internal/traceprop":                     true,
 		module + "log":                                    true, // a provider's panic is logged by its type and frames
