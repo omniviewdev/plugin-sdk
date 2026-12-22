@@ -12,6 +12,10 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
+// sourceCatalogCheckTimeout bounds one check of a changed catalog. A provider must
+// honor cancellation: the deadline does not preempt in-process code.
+const sourceCatalogCheckTimeout = 5 * time.Second
+
 // OpenSource dispatches a source session under a route lease and catalog fence.
 func (c *Controller[T]) OpenSource(ctx context.Context, request SourceOpenRequest, emitter SourceEmitter) (err error) {
 	var registration *Registration[T]
@@ -51,6 +55,8 @@ func (c *Controller[T]) OpenSource(ctx context.Context, request SourceOpenReques
 		return err
 	}
 	defer done()
+	// Read before the catalog is: a change told while the source is admitted is checked for at its first emission.
+	catalogChanges := c.catalogChanges.Load()
 	operation := sourceOperation(request)
 	target := request.Target
 	var address *ResourceAddress
@@ -89,7 +95,7 @@ func (c *Controller[T]) OpenSource(ctx context.Context, request SourceOpenReques
 	fenced := &controllerSourceEmitter[T]{
 		controller: c, route: target.Route, descriptor: descriptor, request: request, target: target,
 		binding: request.Binding.Representation, emitter: emitter, cancel: cancel, streamCtx: streamCtx, leaseCtx: ctx,
-		updates: operation == OperationSourceUpdates, point: point, nextCatalogCheck: time.Now().Add(time.Second),
+		updates: operation == OperationSourceUpdates, point: point, catalogChanges: catalogChanges,
 	}
 	if operation == OperationSourceUpdates {
 		var representation Representation
@@ -255,21 +261,22 @@ func (c *Controller[T]) pointGetter(
 }
 
 type controllerSourceEmitter[T any] struct {
-	controller       *Controller[T]
-	route            AccessRoute
-	descriptor       ResourceType
-	request          SourceOpenRequest
-	target           ReadTarget
-	binding          Representation
-	emitter          SourceEmitter
-	reset            atomic.Bool
-	cancel           context.CancelFunc
-	streamCtx        context.Context
-	leaseCtx         context.Context
-	updates          bool
-	mu               sync.Mutex
-	nextCatalogCheck time.Time
-	derivedDropped   atomic.Bool
+	controller *Controller[T]
+	route      AccessRoute
+	descriptor ResourceType
+	request    SourceOpenRequest
+	target     ReadTarget
+	binding    Representation
+	emitter    SourceEmitter
+	reset      atomic.Bool
+	cancel     context.CancelFunc
+	streamCtx  context.Context
+	leaseCtx   context.Context
+	updates    bool
+	mu         sync.Mutex
+	// catalogChanges is the count of catalog changes this source was last checked at.
+	catalogChanges uint64
+	derivedDropped atomic.Bool
 	// point is the one record a point read delivers; nil for a collection.
 	point *ResourceAddress
 }
@@ -450,11 +457,17 @@ func (e *controllerSourceEmitter[T]) fence(ctx context.Context) error {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if time.Now().Before(e.nextCatalogCheck) {
+	changes := e.controller.catalogChanges.Load()
+	if changes == e.catalogChanges {
 		return ctx.Err()
 	}
-	e.nextCatalogCheck = time.Now().Add(time.Second)
-	return e.checkCatalog(ctx)
+	checkCtx, cancel := context.WithTimeout(ctx, sourceCatalogCheckTimeout)
+	defer cancel()
+	if err := e.checkCatalog(checkCtx); err != nil {
+		return err
+	}
+	e.catalogChanges = changes
+	return nil
 }
 
 // readPoint answers a point read that does not follow with one Get: the record,

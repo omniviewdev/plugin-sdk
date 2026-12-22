@@ -170,7 +170,10 @@ type SourceProvider interface {
 	OpenSource(ctx context.Context, request SourceOpenRequest, emitter SourceEmitter) error
 }
 
-// SourceEmitter emits source data while the framework enforces session phases and limits.
+// SourceEmitter emits source data while the framework enforces session phases
+// and limits. A batch of any length may be given: Snapshot and Changes send it
+// in order, in as many frames as the session's limits need, and return when the
+// last is sent. Only a single record that no frame can hold is refused.
 type SourceEmitter interface {
 	Snapshot(ctx context.Context, observations []SourceObservation) error
 	EndSnapshot(ctx context.Context, coverage SourceCoverage, continuity string) error

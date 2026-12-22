@@ -198,6 +198,16 @@ func (c *Controller[T]) Catalog(ctx context.Context, request CatalogRequest) (ca
 	return catalog, nil
 }
 
+// CatalogChanged tells the controller that Config.Catalog or ResolveRegistration
+// answers something else than before, for any route. Call it after the new answer
+// is served and outside a catalog callback. An open source that follows is
+// checked against the new catalog before it emits again, and ends with a
+// bindingChanged reset when its own selected contract is no longer offered. A
+// provider whose catalog never changes while a source is open needs no call.
+func (c *Controller[T]) CatalogChanged() {
+	c.catalogChanges.Add(1)
+}
+
 // catalogCapabilities intersects declared support with installed registration
 // scopes without changing the provider-owned capability slice.
 func (c *Controller[T]) catalogCapabilities(ctx context.Context, route AccessRoute, typ *ResourceType) error {

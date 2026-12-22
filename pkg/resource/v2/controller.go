@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/omniviewdev/plugin-sdk/internal/actionoutcome"
@@ -60,10 +61,12 @@ type Controller[ClientT any] struct {
 	relatedReaders map[string]struct{}
 	// failedStarts retains only safe lifecycle outcome, never clients or errors.
 	// Entries are bounded by configured IDs and survive failed-client cleanup.
-	failedStarts     map[string]bool
-	closeOnce        sync.Once
-	closeErr         error
-	catalogNonce     [32]byte
+	failedStarts map[string]bool
+	closeOnce    sync.Once
+	closeErr     error
+	catalogNonce [32]byte
+	// catalogChanges counts the changes CatalogChanged told of.
+	catalogChanges   atomic.Uint64
 	metadata         map[string]*connectionMetadataState[ClientT]
 	metadataWatchers map[*metadataWatcher]struct{}
 	// acquisitionTimeout resolves the bound on one connection start. It is
