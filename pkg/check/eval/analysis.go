@@ -68,6 +68,7 @@ func (c *Check) readSet(errs *problems) {
 				check.NeedBody,
 			)
 		}
+		c.addFactReads(field, found.reads)
 		for _, fact := range found.reads {
 			explained[fact.name] = true
 			switch {
@@ -94,6 +95,18 @@ func (c *Check) readSet(errs *problems) {
 	c.readFixes(parser, explained)
 	for _, name := range slices.Sorted(maps.Keys(explained)) {
 		c.facts = append(c.facts, Fact{Name: name, Required: plain[name] && !optional[name]})
+	}
+}
+
+// fieldFact is a fact that a field of a check reads.
+type fieldFact struct{ field, name string }
+
+// addFactReads records the facts that an expression of a field reads, each once.
+func (c *Check) addFactReads(field string, reads []factRead) {
+	for _, fact := range reads {
+		if read := (fieldFact{field: field, name: fact.name}); !slices.Contains(c.factReads, read) {
+			c.factReads = append(c.factReads, read)
+		}
 	}
 }
 
@@ -125,7 +138,7 @@ const (
 // compileFixes reports it.
 func (c *Check) readFixes(parser *cel.Env, facts map[string]bool) {
 	for _, e := range c.fixExpressions() {
-		if ast, problem := c.fixSyntax(parser, e.source); problem == "" {
+		if ast, problem := c.fixSyntax(parser, e.source, nil); problem == "" {
 			found, _ := analyze(ast)
 			for _, fact := range found.reads {
 				facts[fact.name] = true

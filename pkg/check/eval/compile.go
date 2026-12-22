@@ -50,6 +50,7 @@ func compileCheck(label string, data *check.Check) (*Check, problems, problems) 
 		facts:     nil,
 		anchors:   nil,
 		bindings:  nil,
+		factReads: nil,
 
 		keyOfSubject: false,
 		programs:     programCache{mu: sync.Mutex{}, entries: nil},
@@ -143,7 +144,7 @@ func (p problems) list() []check.Issue {
 // programCache holds the programs that a check has compiled, by the content key of the body.
 type programCache struct {
 	mu      sync.Mutex
-	entries map[string]programEntry
+	entries map[programKey]programEntry
 }
 
 // programEntry is the result of compiling a check for one Env, kept so that a check that does not compile is
@@ -189,18 +190,25 @@ type segment struct {
 	prog     cel.Program
 }
 
-// contentKey names the programs that a check compiles for an Env. A check that does not read the body does not
-// depend on the Env at all.
-func (c *Check) contentKey(env Env) string {
-	if !c.needsBody || env.Body == nil {
-		return ""
+// programKey names the programs that a check compiles for an Env: by the declarations of the facts and of the
+// body, each empty for a check that does not read them.
+type programKey struct{ facts, body string }
+
+func (c *Check) programKey(env Env) programKey {
+	var key programKey
+	if len(c.facts) > 0 {
+		key.facts = env.Facts.ContentKey()
 	}
-	return env.Body.ContentKey
+	if c.needsBody && env.Body != nil {
+		key.body = env.Body.ContentKey
+	}
+	return key
 }
 
 // Program returns the programs of the check for the resource type of its subject, compiling them the first time, or the
-// problems of its expressions for that type. Programs are cached by the content key of the body, so one program serves
-// every subject of a schema revision. The result is shared between calls.
+// problems of its expressions for that type: a fact that it reads and the type does not declare is one. Programs are
+// cached by the content keys of the facts and of the body, so one program serves every subject of a type and schema
+// revision. The result is shared between calls.
 func (c *Check) Program(env Env) (*Program, []check.Issue) {
 	entry := c.entry(env)
 	return entry.program, entry.issues
@@ -208,31 +216,99 @@ func (c *Check) Program(env Env) (*Program, []check.Issue) {
 
 // entry returns the cached result of compiling the check for env, compiling it the first time.
 func (c *Check) entry(env Env) programEntry {
-	key := c.contentKey(env)
+	key := c.programKey(env)
 	cache := &c.programs
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
 	if entry, ok := cache.entries[key]; ok {
 		return entry
 	}
-	entry := c.compile(env)
+	entry := c.compile(env, nil)
+	if env.Facts != nil && len(c.facts) > 0 && entry.program != nil {
+		entry = c.typeFacts(env, entry)
+	}
 	entry.issues = entry.found.list()
 	if cache.entries == nil {
-		cache.entries = make(map[string]programEntry, 1)
+		cache.entries = make(map[programKey]programEntry, 1)
 	}
 	cache.entries[key] = entry
 	return entry
 }
 
-// Release forgets the programs of one content key, so that a schema revision that was retired does not stay in memory.
+// Release forgets the programs of one content key, of a body or of facts, so that a revision that was retired does
+// not stay in memory. The empty key names the program that depends on neither.
 func (c *Check) Release(contentKey string) {
 	c.programs.mu.Lock()
 	defer c.programs.mu.Unlock()
-	delete(c.programs.entries, contentKey)
+	maps.DeleteFunc(c.programs.entries, func(key programKey, _ programEntry) bool {
+		if contentKey == "" {
+			return key == programKey{}
+		}
+		return key.facts == contentKey || key.body == contentKey
+	})
+}
+
+// undeclaredFacts reports each read of a fact that the type of env does not declare.
+func (c *Check) undeclaredFacts(env Env, errs *problems) {
+	if env.Facts == nil {
+		return
+	}
+	for _, read := range c.factReads {
+		if _, ok := env.Facts.fields[read.name]; !ok {
+			c.failf(errs, read.field, "%s", undeclared(read.name))
+		}
+	}
+}
+
+// typeFacts holds the expressions of a compiled check against the types of the declared facts. The programs
+// that run stay those of dynamic facts, so typing changes no verdict: it refuses a check, or disables a fix,
+// that reads a fact as something its kind is not.
+func (c *Check) typeFacts(env Env, dynamic programEntry) programEntry {
+	var refused programEntry
+	passed := false
+	for i, number := range [...]*types.Type{types.DoubleType, types.IntType, types.UintType} {
+		typed := c.compile(env, env.Facts.readAs(number))
+		switch {
+		case typed.program == nil:
+			// The issues are those of the type that the kind has.
+			if i == 0 {
+				refused = typed
+			}
+			continue
+		case !passed:
+			dynamic.program.disabled, dynamic.advice = typed.program.disabled, typed.advice
+			passed = true
+		default:
+			c.offerFixes(&dynamic, typed.program.disabled)
+		}
+		if len(dynamic.program.disabled) == 0 {
+			break
+		}
+	}
+	if !passed {
+		return refused
+	}
+	return dynamic
+}
+
+// offerFixes offers again each disabled fix of an entry that another typing of the facts does not disable, and
+// drops the advice on it.
+func (c *Check) offerFixes(entry *programEntry, disabled []string) {
+	for i := range c.data.Fixes {
+		id := c.data.Fixes[i].ID
+		if !slices.Contains(entry.program.disabled, id) || slices.Contains(disabled, id) {
+			continue
+		}
+		entry.program.disabled = slices.DeleteFunc(entry.program.disabled, func(other string) bool { return other == id })
+		entry.advice.kept = slices.DeleteFunc(entry.advice.kept, func(issue check.Issue) bool {
+			return strings.HasPrefix(issue.Field, "fixes["+strconv.Itoa(i)+"].")
+		})
+	}
 }
 
 // compile builds the programs of the check against one Env, and reports every expression that does not compile.
-func (c *Check) compile(env Env) programEntry {
+// facts types self.facts, and is nil for dynamic facts.
+func (c *Check) compile(env Env, facts map[string]*types.Type) programEntry {
 	var errs problems
 	p := &Program{
 		check:    c,
@@ -244,7 +320,11 @@ func (c *Check) compile(env Env) programEntry {
 		static:   false,
 		disabled: nil,
 	}
-	checking, structs, err := c.environment(env)
+	// An undeclared fact is named before CEL sees the expression, which would not name it.
+	if c.undeclaredFacts(env, &errs); len(errs.kept) > 0 {
+		return programEntry{program: nil, found: errs, advice: problems{}, issues: nil}
+	}
+	checking, structs, err := c.environment(env, facts)
 	if err != nil {
 		c.failf(&errs, "env", "%s", err)
 		return programEntry{program: nil, found: errs, advice: problems{}, issues: nil}
@@ -278,7 +358,7 @@ func (c *Check) compile(env Env) programEntry {
 	var advice problems
 	// An evidence expression that does not compile would be reported again by every fix that reads it.
 	if len(evidence) == len(c.evidence) {
-		c.compileFixes(p, checking, structs, evidence, &advice)
+		c.compileFixes(p, env.Facts, checking, structs, evidence, &advice)
 	}
 	if len(errs.kept) > 0 {
 		return programEntry{program: nil, found: errs, advice: advice, issues: nil}
@@ -321,8 +401,8 @@ func (c *Check) fixExpressions() []fixExpression {
 // loads the check whatever its fixes say. The programs are not kept: the code that runs a fix does not exist
 // yet.
 func (c *Check) compileFixes(
-	p *Program, env *cel.Env, structs map[string]map[string]*types.Type, evidence map[string]*types.Type,
-	advice *problems,
+	p *Program, facts *Facts, env *cel.Env, structs map[string]map[string]*types.Type,
+	evidence map[string]*types.Type, advice *problems,
 ) {
 	expressions := c.fixExpressions()
 	if len(expressions) == 0 {
@@ -336,7 +416,7 @@ func (c *Check) compileFixes(
 	disabled := make(map[int]bool)
 	for _, e := range expressions {
 		var found problems
-		switch _, problem := c.fixSyntax(env, e.source); {
+		switch _, problem := c.fixSyntax(env, e.source, facts); {
 		case extended == nil:
 			c.failf(&found, "fixes", "%s", errEnvironment)
 		case problem != "":
@@ -356,9 +436,9 @@ func (c *Check) compileFixes(
 	}
 }
 
-// fixSyntax parses an expression of a fix and applies the rules that need no types: those of the gates and of
-// the reads of self.
-func (c *Check) fixSyntax(env *cel.Env, source string) (*cel.Ast, string) {
+// fixSyntax parses an expression of a fix and applies the rules that need no types: those of the gates, of the
+// reads of self and, for a type whose facts are declared, of the names of the facts.
+func (c *Check) fixSyntax(env *cel.Env, source string, facts *Facts) (*cel.Ast, string) {
 	ast, problem := c.parse(env, source)
 	if problem != "" {
 		return nil, problem
@@ -366,6 +446,11 @@ func (c *Check) fixSyntax(env *cel.Env, source string) (*cel.Ast, string) {
 	found, problem := analyze(ast)
 	if problem == "" && found.usesBody && !c.needsBody {
 		problem = "the expression reads self.body, so the check must list \"body\" in needs"
+	}
+	for _, read := range found.reads {
+		if facts != nil && problem == "" && facts.fields[read.name] == nil {
+			problem = undeclared(read.name)
+		}
 	}
 	return ast, problem
 }
@@ -547,7 +632,9 @@ func firstIssue(issues *cel.Issues) string {
 // variables self, params, the bindings and, for a check that sets Clock, now. It also returns the object types
 // that the environment's provider knows, to which a caller may add. Its errors are fixed sentences or those of
 // package celprofile.
-func (c *Check) environment(env Env) (*cel.Env, map[string]map[string]*types.Type, error) {
+func (c *Check) environment(
+	env Env, facts map[string]*types.Type,
+) (*cel.Env, map[string]map[string]*types.Type, error) {
 	parser, err := celprofile.Parser()
 	if err != nil {
 		return nil, nil, err
@@ -567,6 +654,10 @@ func (c *Check) environment(env Env) (*cel.Env, map[string]map[string]*types.Typ
 		self[bodyField] = body
 	}
 	structs := bindingStructs()
+	if facts != nil {
+		self[factsField] = types.NewObjectType(factsType)
+		structs[factsType] = facts
+	}
 	structs[selfType], structs[paramsType] = self, c.params.fields
 	options := []cel.EnvOption{
 		cel.CustomTypeProvider(&shapes{inner: inner, structs: structs}),
@@ -575,6 +666,9 @@ func (c *Check) environment(env Env) (*cel.Env, map[string]map[string]*types.Typ
 	}
 	if c.step > 0 {
 		options = append(options, cel.Variable(nowVar, cel.TimestampType))
+	}
+	if facts != nil {
+		options = append(options, factOperators()...)
 	}
 	for _, declared := range c.bindings {
 		if !declared.hidden {

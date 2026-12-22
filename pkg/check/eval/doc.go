@@ -19,6 +19,16 @@
 // included, is never escaped in storage and is never drawn unescaped: escaping it is the displayer's duty. A
 // part name is the same. Offer no fix that Program.DisabledFixes names.
 //
+// # Typed facts
+//
+// Env.Facts, built by NewFacts from the declaration of a resource type, holds a check against what the type
+// declares: name, type, labels, one string for each identity or query dimension, and ResourceType.Facts, a
+// number as a double. Check.Program refuses a check that reads a fact the type does not declare, or reads one as
+// something its kind is not, and disables a fix that does; a host skips the check for that type. A number fact
+// may be compared with a whole number, as it could be when it was dynamic. A fact read in brackets has no type.
+// Typing changes no verdict: the programs that run are those of dynamic facts, and a declared fact that a
+// subject lacks is missing. Without Env.Facts, the facts are dynamic.
+//
 // # Bindings
 //
 // An expression reads each binding of its check (check.Binding) as a variable with the binding's name. The
