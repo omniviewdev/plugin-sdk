@@ -1,0 +1,11 @@
+{
+  "id": "sdk/diagnostics@2",
+  "native": "DiagnosticsSchema",
+  "revision": 0,
+  "kind": [
+    "proto",
+    "wire-json"
+  ],
+  "direction": "produced",
+  "items": []
+}

@@ -1,0 +1,10 @@
+{
+  "id": "sdk/hostconnections@2",
+  "native": "HostConnectionsWire",
+  "revision": 0,
+  "kind": [
+    "proto"
+  ],
+  "direction": "provided",
+  "items": []
+}

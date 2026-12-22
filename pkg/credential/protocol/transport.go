@@ -70,6 +70,12 @@ const (
 
 const featureCount = 13
 
+// KnownFeatures returns every transport trait of this cohort, in lexical order. Each call returns a new slice.
+func KnownFeatures() []Feature {
+	names := knownFeatures()
+	return slices.Clone(names[:])
+}
+
 // knownFeatures fixes the lexical order of agreed names without shared mutable state.
 func knownFeatures() [featureCount]Feature {
 	return [...]Feature{

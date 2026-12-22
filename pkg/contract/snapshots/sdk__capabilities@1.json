@@ -1,0 +1,67 @@
+{
+  "id": "sdk/capabilities@1",
+  "native": "CapabilitiesMajor",
+  "revision": 0,
+  "kind": [
+    "enum"
+  ],
+  "direction": "produced",
+  "items": [
+    {
+      "key": "capability:agent",
+      "since": 0
+    },
+    {
+      "key": "capability:checks",
+      "since": 0
+    },
+    {
+      "key": "capability:credential",
+      "since": 0
+    },
+    {
+      "key": "capability:exec",
+      "since": 0
+    },
+    {
+      "key": "capability:log",
+      "since": 0
+    },
+    {
+      "key": "capability:log.v2",
+      "since": 0
+    },
+    {
+      "key": "capability:metric",
+      "since": 0
+    },
+    {
+      "key": "capability:networker",
+      "since": 0
+    },
+    {
+      "key": "capability:resource",
+      "since": 0
+    },
+    {
+      "key": "capability:settings",
+      "since": 0
+    },
+    {
+      "key": "capability:signals",
+      "since": 0
+    },
+    {
+      "key": "capability:themes",
+      "since": 0
+    },
+    {
+      "key": "capability:ui",
+      "since": 0
+    },
+    {
+      "key": "capability:visuals",
+      "since": 0
+    }
+  ]
+}

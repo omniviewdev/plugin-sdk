@@ -1,0 +1,10 @@
+{
+  "id": "sdk/rpcmeta@2",
+  "native": "RPCMetaProtocol",
+  "revision": 0,
+  "kind": [
+    "header"
+  ],
+  "direction": "provided",
+  "items": []
+}

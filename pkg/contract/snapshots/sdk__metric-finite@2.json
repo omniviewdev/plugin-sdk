@@ -1,0 +1,11 @@
+{
+  "id": "sdk/metric-finite@2",
+  "native": "MetricFiniteWire",
+  "revision": 0,
+  "kind": [
+    "proto",
+    "wire-json"
+  ],
+  "direction": "both",
+  "items": []
+}

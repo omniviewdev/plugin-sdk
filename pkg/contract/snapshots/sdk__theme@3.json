@@ -1,0 +1,10 @@
+{
+  "id": "sdk/theme@3",
+  "native": "ThemeMajor",
+  "revision": 0,
+  "kind": [
+    "schema"
+  ],
+  "direction": "produced",
+  "items": []
+}

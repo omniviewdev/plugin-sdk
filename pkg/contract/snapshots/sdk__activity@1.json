@@ -1,0 +1,10 @@
+{
+  "id": "sdk/activity@1",
+  "native": "ActivityWire",
+  "revision": 0,
+  "kind": [
+    "proto"
+  ],
+  "direction": "provided",
+  "items": []
+}

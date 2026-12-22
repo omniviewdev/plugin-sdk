@@ -1,0 +1,822 @@
+{
+  "format": "omniview.contract-index/v1",
+  "build": {
+    "owner": "sdk",
+    "version": "dev"
+  },
+  "surfaces": [
+    {
+      "id": "sdk/handshake@1",
+      "native": "HandshakeProtocol",
+      "revision": 0,
+      "kind": [
+        "protocol"
+      ],
+      "direction": "both",
+      "items": []
+    },
+    {
+      "id": "sdk/rpcmeta@2",
+      "native": "RPCMetaProtocol",
+      "revision": 0,
+      "kind": [
+        "header"
+      ],
+      "direction": "provided",
+      "items": []
+    },
+    {
+      "id": "sdk/plugin-info@1",
+      "native": "PluginInfoMajor",
+      "revision": 0,
+      "kind": [
+        "proto"
+      ],
+      "direction": "produced",
+      "items": []
+    },
+    {
+      "id": "sdk/resource@5",
+      "native": "ResourceWire",
+      "revision": 0,
+      "kind": [
+        "proto",
+        "wire-json",
+        "traits"
+      ],
+      "direction": "both",
+      "items": [
+        {
+          "key": "trait:actionAccess",
+          "since": 0
+        },
+        {
+          "key": "trait:actionCancellation",
+          "since": 0
+        },
+        {
+          "key": "trait:actionCatalog",
+          "since": 0
+        },
+        {
+          "key": "trait:actionPreview",
+          "since": 0
+        },
+        {
+          "key": "trait:actionReceipts",
+          "since": 0
+        },
+        {
+          "key": "trait:connectionBrowser",
+          "since": 0
+        },
+        {
+          "key": "trait:connectionKeys",
+          "since": 0
+        },
+        {
+          "key": "trait:connectionMetadata",
+          "since": 0
+        },
+        {
+          "key": "trait:connectionOverlay",
+          "since": 0
+        },
+        {
+          "key": "trait:connectionReadiness",
+          "since": 0
+        },
+        {
+          "key": "trait:connections",
+          "since": 0
+        },
+        {
+          "key": "trait:derivedFacts",
+          "since": 0
+        },
+        {
+          "key": "trait:environmentIdentity",
+          "since": 0
+        },
+        {
+          "key": "trait:health",
+          "since": 0
+        },
+        {
+          "key": "trait:historyDeclarations",
+          "since": 0
+        },
+        {
+          "key": "trait:linkKeys",
+          "since": 0
+        },
+        {
+          "key": "trait:mutationDryRun",
+          "since": 0
+        },
+        {
+          "key": "trait:mutationPatch",
+          "since": 0
+        },
+        {
+          "key": "trait:pointReads",
+          "since": 0
+        },
+        {
+          "key": "trait:preparedActions",
+          "since": 0
+        },
+        {
+          "key": "trait:presentation",
+          "since": 0
+        },
+        {
+          "key": "trait:relationships",
+          "since": 0
+        },
+        {
+          "key": "trait:schemaDocuments",
+          "since": 0
+        },
+        {
+          "key": "trait:schemaResolver",
+          "since": 0
+        },
+        {
+          "key": "trait:scopeValues",
+          "since": 0
+        },
+        {
+          "key": "trait:scopeValuesWatch",
+          "since": 0
+        },
+        {
+          "key": "trait:searchMetadata",
+          "since": 0
+        },
+        {
+          "key": "trait:sourceSessions",
+          "since": 0
+        },
+        {
+          "key": "trait:streamingActions",
+          "since": 0
+        },
+        {
+          "key": "trait:typePresentation",
+          "since": 0
+        }
+      ]
+    },
+    {
+      "id": "sdk/hostconnections@2",
+      "native": "HostConnectionsWire",
+      "revision": 0,
+      "kind": [
+        "proto"
+      ],
+      "direction": "provided",
+      "items": []
+    },
+    {
+      "id": "sdk/exec-session@2",
+      "native": "ExecSessionWire",
+      "revision": 0,
+      "kind": [
+        "proto"
+      ],
+      "direction": "both",
+      "items": []
+    },
+    {
+      "id": "sdk/logs-session@2",
+      "native": "LogsSessionWire",
+      "revision": 0,
+      "kind": [
+        "proto"
+      ],
+      "direction": "both",
+      "items": []
+    },
+    {
+      "id": "sdk/metric-session@2",
+      "native": "MetricSessionWire",
+      "revision": 0,
+      "kind": [
+        "proto"
+      ],
+      "direction": "both",
+      "items": []
+    },
+    {
+      "id": "sdk/networker-session@2",
+      "native": "NetworkerSessionWire",
+      "revision": 0,
+      "kind": [
+        "proto"
+      ],
+      "direction": "both",
+      "items": []
+    },
+    {
+      "id": "sdk/metric-finite@2",
+      "native": "MetricFiniteWire",
+      "revision": 0,
+      "kind": [
+        "proto",
+        "wire-json"
+      ],
+      "direction": "both",
+      "items": []
+    },
+    {
+      "id": "sdk/credential@1",
+      "native": "CredentialWire",
+      "revision": 0,
+      "kind": [
+        "proto",
+        "traits"
+      ],
+      "direction": "both",
+      "items": [
+        {
+          "key": "trait:credential.audience.v1",
+          "since": 0
+        },
+        {
+          "key": "trait:credential.aws-credentials.v1",
+          "since": 0
+        },
+        {
+          "key": "trait:credential.host-callback.v1",
+          "since": 0
+        },
+        {
+          "key": "trait:credential.issuers.v1",
+          "since": 0
+        },
+        {
+          "key": "trait:credential.lease-inputs.v1",
+          "since": 0
+        },
+        {
+          "key": "trait:credential.material.v1",
+          "since": 0
+        },
+        {
+          "key": "trait:credential.parameters.v1",
+          "since": 0
+        },
+        {
+          "key": "trait:credential.presentation.v1",
+          "since": 0
+        },
+        {
+          "key": "trait:credential.prompt.v1",
+          "since": 0
+        },
+        {
+          "key": "trait:credential.revocation-handle.v1",
+          "since": 0
+        },
+        {
+          "key": "trait:credential.slots.v1",
+          "since": 0
+        },
+        {
+          "key": "trait:credential.target.v1",
+          "since": 0
+        },
+        {
+          "key": "trait:credential.types.v1",
+          "since": 0
+        }
+      ]
+    },
+    {
+      "id": "sdk/activity@1",
+      "native": "ActivityWire",
+      "revision": 0,
+      "kind": [
+        "proto"
+      ],
+      "direction": "provided",
+      "items": []
+    },
+    {
+      "id": "sdk/diagnostics@2",
+      "native": "DiagnosticsSchema",
+      "revision": 0,
+      "kind": [
+        "proto",
+        "wire-json"
+      ],
+      "direction": "produced",
+      "items": []
+    },
+    {
+      "id": "sdk/catalog-admission@1",
+      "native": "CatalogAdmissionFrame",
+      "revision": 0,
+      "kind": [
+        "frame"
+      ],
+      "direction": "produced",
+      "items": []
+    },
+    {
+      "id": "sdk/graph-queries@1",
+      "native": "HostGraphWire",
+      "revision": 0,
+      "kind": [
+        "proto"
+      ],
+      "direction": "provided",
+      "items": []
+    },
+    {
+      "id": "sdk/signals@1",
+      "native": "SignalsFrameMajor",
+      "revision": 0,
+      "kind": [
+        "proto",
+        "frame"
+      ],
+      "direction": "both",
+      "items": []
+    },
+    {
+      "id": "sdk/link@2",
+      "native": "LinkMajor",
+      "revision": 0,
+      "kind": [
+        "enum",
+        "schema"
+      ],
+      "direction": "both",
+      "items": []
+    },
+    {
+      "id": "sdk/theme@3",
+      "native": "ThemeMajor",
+      "revision": 0,
+      "kind": [
+        "schema"
+      ],
+      "direction": "produced",
+      "items": []
+    },
+    {
+      "id": "sdk/capabilities@1",
+      "native": "CapabilitiesMajor",
+      "revision": 0,
+      "kind": [
+        "enum"
+      ],
+      "direction": "produced",
+      "items": [
+        {
+          "key": "capability:agent",
+          "since": 0
+        },
+        {
+          "key": "capability:checks",
+          "since": 0
+        },
+        {
+          "key": "capability:credential",
+          "since": 0
+        },
+        {
+          "key": "capability:exec",
+          "since": 0
+        },
+        {
+          "key": "capability:log",
+          "since": 0
+        },
+        {
+          "key": "capability:log.v2",
+          "since": 0
+        },
+        {
+          "key": "capability:metric",
+          "since": 0
+        },
+        {
+          "key": "capability:networker",
+          "since": 0
+        },
+        {
+          "key": "capability:resource",
+          "since": 0
+        },
+        {
+          "key": "capability:settings",
+          "since": 0
+        },
+        {
+          "key": "capability:signals",
+          "since": 0
+        },
+        {
+          "key": "capability:themes",
+          "since": 0
+        },
+        {
+          "key": "capability:ui",
+          "since": 0
+        },
+        {
+          "key": "capability:visuals",
+          "since": 0
+        }
+      ]
+    },
+    {
+      "id": "sdk/manifest@1",
+      "native": "ManifestMajor",
+      "revision": 0,
+      "kind": [
+        "schema"
+      ],
+      "direction": "produced",
+      "items": [
+        {
+          "key": "key:accent",
+          "since": 0
+        },
+        {
+          "key": "key:accent.colors",
+          "since": 0
+        },
+        {
+          "key": "key:accent.colors.primary",
+          "since": 0
+        },
+        {
+          "key": "key:accent.colors.secondary",
+          "since": 0
+        },
+        {
+          "key": "key:accent.colors.tertiary",
+          "since": 0
+        },
+        {
+          "key": "key:agent",
+          "since": 0
+        },
+        {
+          "key": "key:agent.instructions",
+          "since": 0
+        },
+        {
+          "key": "key:agent.prompts",
+          "since": 0
+        },
+        {
+          "key": "key:agent.skills",
+          "since": 0
+        },
+        {
+          "key": "key:author",
+          "since": 0
+        },
+        {
+          "key": "key:author.email",
+          "since": 0
+        },
+        {
+          "key": "key:author.name",
+          "since": 0
+        },
+        {
+          "key": "key:author.url",
+          "since": 0
+        },
+        {
+          "key": "key:capabilities",
+          "since": 0
+        },
+        {
+          "key": "key:category",
+          "since": 0
+        },
+        {
+          "key": "key:checks",
+          "since": 0
+        },
+        {
+          "key": "key:checks.packs",
+          "since": 0
+        },
+        {
+          "key": "key:description",
+          "since": 0
+        },
+        {
+          "key": "key:exports",
+          "since": 0
+        },
+        {
+          "key": "key:exports.connections",
+          "since": 0
+        },
+        {
+          "key": "key:exports.connections.operations",
+          "since": 0
+        },
+        {
+          "key": "key:exports.connections.resource_types",
+          "since": 0
+        },
+        {
+          "key": "key:icon",
+          "since": 0
+        },
+        {
+          "key": "key:icon_url",
+          "since": 0
+        },
+        {
+          "key": "key:id",
+          "since": 0
+        },
+        {
+          "key": "key:license",
+          "since": 0
+        },
+        {
+          "key": "key:maintainers",
+          "since": 0
+        },
+        {
+          "key": "key:maintainers[].email",
+          "since": 0
+        },
+        {
+          "key": "key:maintainers[].name",
+          "since": 0
+        },
+        {
+          "key": "key:name",
+          "since": 0
+        },
+        {
+          "key": "key:repository",
+          "since": 0
+        },
+        {
+          "key": "key:requires",
+          "since": 0
+        },
+        {
+          "key": "key:requires.connections",
+          "since": 0
+        },
+        {
+          "key": "key:requires.connections[].operations",
+          "since": 0
+        },
+        {
+          "key": "key:requires.connections[].plugin",
+          "since": 0
+        },
+        {
+          "key": "key:requires.connections[].resource_types",
+          "since": 0
+        },
+        {
+          "key": "key:roles",
+          "since": 0
+        },
+        {
+          "key": "key:roles[].default",
+          "since": 0
+        },
+        {
+          "key": "key:roles[].derive",
+          "since": 0
+        },
+        {
+          "key": "key:roles[].description",
+          "since": 0
+        },
+        {
+          "key": "key:roles[].id",
+          "since": 0
+        },
+        {
+          "key": "key:roles[].refines",
+          "since": 0
+        },
+        {
+          "key": "key:state_isolation",
+          "since": 0
+        },
+        {
+          "key": "key:state_isolation.binary_sha256",
+          "since": 0
+        },
+        {
+          "key": "key:state_isolation.capability",
+          "since": 0
+        },
+        {
+          "key": "key:state_isolation.schema_version",
+          "since": 0
+        },
+        {
+          "key": "key:state_isolation.sdk_module",
+          "since": 0
+        },
+        {
+          "key": "key:state_isolation.sdk_revision",
+          "since": 0
+        },
+        {
+          "key": "key:state_isolation.sdk_source_sha256",
+          "since": 0
+        },
+        {
+          "key": "key:tags",
+          "since": 0
+        },
+        {
+          "key": "key:telemetry",
+          "since": 0
+        },
+        {
+          "key": "key:telemetry.registry",
+          "since": 0
+        },
+        {
+          "key": "key:telemetry.ui",
+          "since": 0
+        },
+        {
+          "key": "key:telemetry.ui.events",
+          "since": 0
+        },
+        {
+          "key": "key:telemetry.ui.events[].attributes",
+          "since": 0
+        },
+        {
+          "key": "key:telemetry.ui.events[].attributes[].key",
+          "since": 0
+        },
+        {
+          "key": "key:telemetry.ui.events[].attributes[].max",
+          "since": 0
+        },
+        {
+          "key": "key:telemetry.ui.events[].attributes[].min",
+          "since": 0
+        },
+        {
+          "key": "key:telemetry.ui.events[].attributes[].type",
+          "since": 0
+        },
+        {
+          "key": "key:telemetry.ui.events[].attributes[].values",
+          "since": 0
+        },
+        {
+          "key": "key:telemetry.ui.events[].name",
+          "since": 0
+        },
+        {
+          "key": "key:telemetry.ui.metrics",
+          "since": 0
+        },
+        {
+          "key": "key:telemetry.ui.metrics[].attributes",
+          "since": 0
+        },
+        {
+          "key": "key:telemetry.ui.metrics[].attributes[].key",
+          "since": 0
+        },
+        {
+          "key": "key:telemetry.ui.metrics[].attributes[].max",
+          "since": 0
+        },
+        {
+          "key": "key:telemetry.ui.metrics[].attributes[].min",
+          "since": 0
+        },
+        {
+          "key": "key:telemetry.ui.metrics[].attributes[].type",
+          "since": 0
+        },
+        {
+          "key": "key:telemetry.ui.metrics[].attributes[].values",
+          "since": 0
+        },
+        {
+          "key": "key:telemetry.ui.metrics[].bounds",
+          "since": 0
+        },
+        {
+          "key": "key:telemetry.ui.metrics[].instrument",
+          "since": 0
+        },
+        {
+          "key": "key:telemetry.ui.metrics[].name",
+          "since": 0
+        },
+        {
+          "key": "key:telemetry.ui.metrics[].unit",
+          "since": 0
+        },
+        {
+          "key": "key:telemetry.ui.spans",
+          "since": 0
+        },
+        {
+          "key": "key:telemetry.ui.spans[].attributes",
+          "since": 0
+        },
+        {
+          "key": "key:telemetry.ui.spans[].attributes[].key",
+          "since": 0
+        },
+        {
+          "key": "key:telemetry.ui.spans[].attributes[].max",
+          "since": 0
+        },
+        {
+          "key": "key:telemetry.ui.spans[].attributes[].min",
+          "since": 0
+        },
+        {
+          "key": "key:telemetry.ui.spans[].attributes[].type",
+          "since": 0
+        },
+        {
+          "key": "key:telemetry.ui.spans[].attributes[].values",
+          "since": 0
+        },
+        {
+          "key": "key:telemetry.ui.spans[].name",
+          "since": 0
+        },
+        {
+          "key": "key:themes",
+          "since": 0
+        },
+        {
+          "key": "key:themes.families",
+          "since": 0
+        },
+        {
+          "key": "key:version",
+          "since": 0
+        },
+        {
+          "key": "key:visuals",
+          "since": 0
+        },
+        {
+          "key": "key:visuals.packs",
+          "since": 0
+        },
+        {
+          "key": "key:website",
+          "since": 0
+        }
+      ]
+    },
+    {
+      "id": "sdk/logs@1",
+      "native": "LogsV1Major",
+      "revision": 0,
+      "kind": [
+        "proto"
+      ],
+      "direction": "both",
+      "items": []
+    },
+    {
+      "id": "sdk/logs@2",
+      "native": "LogsV2Major",
+      "revision": 0,
+      "kind": [
+        "proto"
+      ],
+      "direction": "both",
+      "items": []
+    },
+    {
+      "id": "sdk/settings@1",
+      "native": "SettingsMajor",
+      "revision": 0,
+      "kind": [
+        "proto"
+      ],
+      "direction": "both",
+      "items": []
+    }
+  ]
+}

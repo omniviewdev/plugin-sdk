@@ -1,0 +1,10 @@
+{
+  "id": "sdk/logs@1",
+  "native": "LogsV1Major",
+  "revision": 0,
+  "kind": [
+    "proto"
+  ],
+  "direction": "both",
+  "items": []
+}

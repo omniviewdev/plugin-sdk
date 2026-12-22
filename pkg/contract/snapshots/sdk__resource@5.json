@@ -1,0 +1,133 @@
+{
+  "id": "sdk/resource@5",
+  "native": "ResourceWire",
+  "revision": 0,
+  "kind": [
+    "proto",
+    "wire-json",
+    "traits"
+  ],
+  "direction": "both",
+  "items": [
+    {
+      "key": "trait:actionAccess",
+      "since": 0
+    },
+    {
+      "key": "trait:actionCancellation",
+      "since": 0
+    },
+    {
+      "key": "trait:actionCatalog",
+      "since": 0
+    },
+    {
+      "key": "trait:actionPreview",
+      "since": 0
+    },
+    {
+      "key": "trait:actionReceipts",
+      "since": 0
+    },
+    {
+      "key": "trait:connectionBrowser",
+      "since": 0
+    },
+    {
+      "key": "trait:connectionKeys",
+      "since": 0
+    },
+    {
+      "key": "trait:connectionMetadata",
+      "since": 0
+    },
+    {
+      "key": "trait:connectionOverlay",
+      "since": 0
+    },
+    {
+      "key": "trait:connectionReadiness",
+      "since": 0
+    },
+    {
+      "key": "trait:connections",
+      "since": 0
+    },
+    {
+      "key": "trait:derivedFacts",
+      "since": 0
+    },
+    {
+      "key": "trait:environmentIdentity",
+      "since": 0
+    },
+    {
+      "key": "trait:health",
+      "since": 0
+    },
+    {
+      "key": "trait:historyDeclarations",
+      "since": 0
+    },
+    {
+      "key": "trait:linkKeys",
+      "since": 0
+    },
+    {
+      "key": "trait:mutationDryRun",
+      "since": 0
+    },
+    {
+      "key": "trait:mutationPatch",
+      "since": 0
+    },
+    {
+      "key": "trait:pointReads",
+      "since": 0
+    },
+    {
+      "key": "trait:preparedActions",
+      "since": 0
+    },
+    {
+      "key": "trait:presentation",
+      "since": 0
+    },
+    {
+      "key": "trait:relationships",
+      "since": 0
+    },
+    {
+      "key": "trait:schemaDocuments",
+      "since": 0
+    },
+    {
+      "key": "trait:schemaResolver",
+      "since": 0
+    },
+    {
+      "key": "trait:scopeValues",
+      "since": 0
+    },
+    {
+      "key": "trait:scopeValuesWatch",
+      "since": 0
+    },
+    {
+      "key": "trait:searchMetadata",
+      "since": 0
+    },
+    {
+      "key": "trait:sourceSessions",
+      "since": 0
+    },
+    {
+      "key": "trait:streamingActions",
+      "since": 0
+    },
+    {
+      "key": "trait:typePresentation",
+      "since": 0
+    }
+  ]
+}

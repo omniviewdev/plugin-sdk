@@ -1,0 +1,10 @@
+{
+  "id": "sdk/networker-session@2",
+  "native": "NetworkerSessionWire",
+  "revision": 0,
+  "kind": [
+    "proto"
+  ],
+  "direction": "both",
+  "items": []
+}

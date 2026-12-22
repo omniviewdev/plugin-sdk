@@ -1,0 +1,10 @@
+{
+  "id": "sdk/graph-queries@1",
+  "native": "HostGraphWire",
+  "revision": 0,
+  "kind": [
+    "proto"
+  ],
+  "direction": "provided",
+  "items": []
+}
