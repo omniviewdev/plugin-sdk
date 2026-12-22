@@ -18,9 +18,10 @@ const (
 // Rule ids that are not rows of the K table: what Check says when it cannot read what it was given, and when it left
 // findings out. They share the namespace of the dotted ids of the other stages.
 const (
-	RuleFactsInvalid = "contract.facts-invalid"
-	RuleIndexInvalid = "contract.index-invalid"
-	RuleTruncated    = "contract.findings-truncated"
+	RuleFactsInvalid       = "contract.facts-invalid"
+	RuleIndexInvalid       = "contract.index-invalid"
+	RuleDetailUnverifiable = "contract.detail-unverifiable"
+	RuleTruncated          = "contract.findings-truncated"
 )
 
 // Rule is one rule of the checker: an id, a name, a severity and the one sentence that the host, the CLI and the
@@ -55,8 +56,10 @@ var rules = []Rule{ //nolint:gochecknoglobals // The one table of the rules.
 var stageRules = []Rule{ //nolint:gochecknoglobals // The rows that are not of the K table.
 	{RuleFactsInvalid, "facts-invalid", SeverityError,
 		"The plugin's contract file cannot be read, or is not of the plugin facts format.", true},
-	{RuleIndexInvalid, "index-invalid", SeverityError,
-		"This Omniview's contract index cannot be read, or is not of the contract index format.", true},
+	{RuleIndexInvalid, "index-invalid", SeverityWarning,
+		"This Omniview's contract index cannot be read, so the plugin was not checked.", true},
+	{RuleDetailUnverifiable, "detail-unverifiable", SeverityInfo,
+		"{count} of {surface} cannot be checked: this index holds no detail and no snapshot stands in for it.", true},
 	{RuleTruncated, "findings-truncated", SeverityInfo, "{n} more findings were left out.", true},
 }
 

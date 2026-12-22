@@ -46,7 +46,9 @@ func TestRulesHaveOneHome(t *testing.T) {
 
 // The ids that are not K rows are the ones Check adds for what it cannot read, and have rows of their own.
 func TestTheStageRulesAreTable(t *testing.T) {
-	for _, id := range []string{contract.RuleFactsInvalid, contract.RuleIndexInvalid, contract.RuleTruncated} {
+	for _, id := range []string{
+		contract.RuleFactsInvalid, contract.RuleIndexInvalid, contract.RuleDetailUnverifiable, contract.RuleTruncated,
+	} {
 		rule, ok := contract.LookupRule(id)
 		require.True(t, ok, id)
 		require.True(t, rule.Emitted, id)
@@ -54,7 +56,9 @@ func TestTheStageRulesAreTable(t *testing.T) {
 	}
 	require.Equal(t, contract.SeverityInfo, mustRule(t, contract.RuleTruncated).Severity)
 	require.Equal(t, contract.SeverityError, mustRule(t, contract.RuleFactsInvalid).Severity)
-	require.Equal(t, contract.SeverityError, mustRule(t, contract.RuleIndexInvalid).Severity)
+	// A defect of the checker's own index is not the plugin's: a warning, and the verdict is unverified.
+	require.Equal(t, contract.SeverityWarning, mustRule(t, contract.RuleIndexInvalid).Severity)
+	require.Equal(t, contract.SeverityInfo, mustRule(t, contract.RuleDetailUnverifiable).Severity)
 }
 
 func mustRule(t *testing.T, id string) contract.Rule {

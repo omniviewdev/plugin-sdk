@@ -2,6 +2,6 @@
   "format": "omniview.plugin-facts/v1",
   "plugin": { "id": "negotiated-newer", "version": "0.1.0" },
   "uses": [
-    { "surface": "sdk/resource@5", "required": 9, "items": ["trait:aFutureTrait"] }
+    { "surface": "sdk/resource@5", "required": 9, "items": ["trait:derivedFacts"] }
   ]
 }

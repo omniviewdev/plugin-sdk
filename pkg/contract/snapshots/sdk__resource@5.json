@@ -1,14 +1,14 @@
 {
   "id": "sdk/resource@5",
   "native": "ResourceWire",
-  "revision": 1,
+  "revision": 2,
   "kind": [
     "proto",
     "wire-json",
     "traits"
   ],
   "direction": "both",
-  "digest": "sha256:78b79746d4b71bc9d27e64cab6100b7287202212939aafbadcb80db94ba216cd",
+  "digest": "sha256:d4a6aadc99338c2e483f2a4f86e6749e379fe802aaf8177e86dcf22c55cc7ab5",
   "items": [
     {
       "key": "enum:omniview.sdk.common.v1.ConnectionAutoConnectRetry",
@@ -2073,6 +2073,62 @@
     {
       "key": "message:omniview.sdk.common.v1.ConnectionStatus",
       "since": 1
+    },
+    {
+      "key": "negotiated:trait:actionAccess",
+      "since": 2
+    },
+    {
+      "key": "negotiated:trait:actionCancellation",
+      "since": 2
+    },
+    {
+      "key": "negotiated:trait:actionPreview",
+      "since": 2
+    },
+    {
+      "key": "negotiated:trait:actionReceipts",
+      "since": 2
+    },
+    {
+      "key": "negotiated:trait:connectionKeys",
+      "since": 2
+    },
+    {
+      "key": "negotiated:trait:derivedFacts",
+      "since": 2
+    },
+    {
+      "key": "negotiated:trait:environmentIdentity",
+      "since": 2
+    },
+    {
+      "key": "negotiated:trait:historyDeclarations",
+      "since": 2
+    },
+    {
+      "key": "negotiated:trait:linkKeys",
+      "since": 2
+    },
+    {
+      "key": "negotiated:trait:mutationDryRun",
+      "since": 2
+    },
+    {
+      "key": "negotiated:trait:mutationPatch",
+      "since": 2
+    },
+    {
+      "key": "negotiated:trait:pointReads",
+      "since": 2
+    },
+    {
+      "key": "negotiated:trait:searchMetadata",
+      "since": 2
+    },
+    {
+      "key": "negotiated:trait:typePresentation",
+      "since": 2
     },
     {
       "key": "prop:action.AffectedFrame.final:bool",

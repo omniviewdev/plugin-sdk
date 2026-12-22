@@ -101,11 +101,15 @@ func FuzzCheck(f *testing.F) {
 		`{"surface":"sdk/resource@4","required":0,"items":[]}]}`))
 	f.Add([]byte(`{"format":"omniview.plugin-facts/v1","plugin":{"id":"a","version":"1"},"uses":[` +
 		`{"surface":"sdk/resource@5","required":99,"items":["trait:x"]}]}`))
+	f.Add([]byte(`{"format":"omniview.plugin-facts/v1","plugin":{"id":"a","version":"1"},"uses":[` +
+		`{"surface":"sdk/resource@5","required":0,"items":["field:omniview.resource.v2.Nope.f=1:singular:string:json=f"]}]}`))
+	f.Add([]byte(`{"format":"omniview.plugin-facts/v1","plugin":{"id":"a","version":"1"},"uses":[` +
+		`{"surface":"sdk/resource@5","required":99,"items":["trait:derivedFacts"]}]}`))
 	f.Add([]byte(`{}`))
 	f.Add([]byte(``))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		report := contract.CheckDocument(contract.Plugin{ID: "fuzz", Version: "1"}, data, index)
-		require.LessOrEqual(t, len(report.Findings), contract.MaxFindings+1)
+		require.LessOrEqual(t, len(report.Findings), contract.MaxFindings)
 		for _, finding := range report.Findings {
 			require.NotContains(t, finding.Message, "\n")
 			require.NotContains(t, finding.Message, "\x1b")
@@ -123,34 +127,20 @@ func FuzzCheck(f *testing.F) {
 		for _, u := range parsed.Uses {
 			row, ok := rows[u.Surface]
 			require.True(t, ok, "a surface that the index lacks passed")
-			if !onlyNegotiated(u.Items) {
-				require.LessOrEqual(t, u.Required, row.Revision, "a revision above the host's passed")
-			}
+			require.LessOrEqual(t, u.Required, row.Revision, "a revision above the host's passed")
 			for _, key := range u.Items {
-				if contract.IsDetail(key) || negotiated(key) {
-					continue
+				switch {
+				case strings.HasPrefix(key, contract.NegotiatedKind+":"):
+				case contract.IsDetail(key):
+					_, found, lookupErr := contract.Lookup(u.Surface, key)
+					require.NoError(t, lookupErr)
+					require.True(t, found, "a detail item that no snapshot has passed: %s", key)
+				default:
+					require.True(t, hasItem(row, key), "an item that the index lacks passed: %s", key)
 				}
-				require.True(t, hasItem(row, key), "an item that the index lacks passed: %s", key)
 			}
 		}
 	})
-}
-
-func negotiated(key string) bool {
-	kind, _, _ := strings.Cut(key, ":")
-	return kind == "trait" || kind == "capability"
-}
-
-func onlyNegotiated(items []string) bool {
-	if len(items) == 0 {
-		return false
-	}
-	for _, key := range items {
-		if !negotiated(key) {
-			return false
-		}
-	}
-	return true
 }
 
 func hasItem(row contract.Snapshot, key string) bool {

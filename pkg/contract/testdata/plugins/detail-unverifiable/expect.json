@@ -1,0 +1,4 @@
+{
+  "verdict": "unverified",
+  "findings": [{ "rule": "contract.detail-unverifiable", "severity": "info", "surface": "sdk/resource@5" }]
+}

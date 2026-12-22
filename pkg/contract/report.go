@@ -1,12 +1,16 @@
 package contract
 
-import "slices"
+import (
+	"slices"
+	"strconv"
+	"strings"
+)
 
 // VerifyFormat is the format name of a verify report, as schema/contract/verify-report/v1.json spells it.
 const VerifyFormat = "omniview.verify-report/v1"
 
-// MaxFindings bounds the findings of one report. Past it the report says how many were left out. Errors come first, so
-// the bound never hides a refusal.
+// MaxFindings bounds the findings of one report, the notice that says how many were left out included. Errors come
+// first, and the verdict is made from all the findings before the bound, so the bound never hides a refusal.
 const MaxFindings = 100
 
 // VerifyVerdict is the verdict of a report.
@@ -53,27 +57,95 @@ type VerifyReport struct {
 // Refused is whether a host is to refuse the plugin: the verdict is fail. An unverified plugin is not refused.
 func (r VerifyReport) Refused() bool { return r.Verdict == VerifyFail }
 
-// Add is the report with more findings, from another stage (the manifest's K009, for one), and the verdict that
-// follows from all of them. The report it is called on is not changed.
+// Add is the report with more findings, from another stage (the manifest's K009, for one). The findings are bounded
+// together as one list: errors first, at most MaxFindings with the one notice that counts what was left out (the
+// counts of earlier notices added). The verdict follows from the report's own and from the added findings, before the
+// bound, so a finding that falls off the end still counts. The report it is called on is not changed.
 func (r VerifyReport) Add(findings ...Finding) VerifyReport {
-	r.Findings = append(slices.Clone(r.Findings), findings...)
-	r.Verdict = verdictOf(r.Findings)
+	verdict := r.Verdict
+	if verdict == "" {
+		verdict = verdictOf(r.Findings)
+	}
+	r.Verdict = mergeVerdict(verdict, verdictOf(findings))
+	all := append(slices.Clone(r.Findings), findings...)
+	r.Findings = bound(all)
 	return r
 }
 
-// verdictOf is fail when any finding is an error, else unverified when the facts are absent (K007), else pass.
+// unverifying is whether a finding of the rule leaves the plugin not checked, which is not the plugin's fault: facts
+// that are absent, an index that cannot be believed, and an item that cannot be resolved.
+func unverifying(rule string) bool {
+	return rule == "K007" || rule == RuleIndexInvalid || rule == RuleDetailUnverifiable
+}
+
+// verdictOf is fail when any finding is an error, else unverified when any finding leaves the plugin not checked,
+// else pass.
 func verdictOf(findings []Finding) VerifyVerdict {
-	absent := false
+	verdict := VerifyPass
 	for _, finding := range findings {
 		if finding.Severity == SeverityError {
 			return VerifyFail
 		}
-		absent = absent || finding.Rule == "K007"
+		if unverifying(finding.Rule) {
+			verdict = VerifyUnverified
+		}
 	}
-	if absent {
+	return verdict
+}
+
+// mergeVerdict is the worse of two verdicts: fail, then unverified, then pass.
+func mergeVerdict(a, b VerifyVerdict) VerifyVerdict {
+	switch {
+	case a == VerifyFail || b == VerifyFail:
+		return VerifyFail
+	case a == VerifyUnverified || b == VerifyUnverified:
 		return VerifyUnverified
 	}
 	return VerifyPass
+}
+
+// truncation is the information finding that says how many findings were left out.
+func truncation(n int) Finding {
+	notice := stageFinding(RuleTruncated)
+	notice.Message = sentence(RuleTruncated, "n", strconv.Itoa(n))
+	return notice
+}
+
+// noticeCount is the number that a notice of truncation holds.
+func noticeCount(notice Finding) int {
+	count, err := strconv.Atoi(strings.Fields(notice.Message + " ")[0])
+	if err != nil || count < 1 {
+		return 1
+	}
+	return count
+}
+
+// bound puts findings within the one bound of a report: the notices of truncation among them are taken out and
+// counted, errors come first (the order within errors and within the rest is the order given), at most MaxFindings
+// are kept, and when any were left out, the last place is the one notice of how many.
+func bound(findings []Finding) []Finding {
+	dropped := 0
+	ordered := make([]Finding, 0, len(findings))
+	var rest []Finding
+	for _, finding := range findings {
+		switch {
+		case finding.Rule == RuleTruncated:
+			dropped += noticeCount(finding)
+		case finding.Severity == SeverityError:
+			ordered = append(ordered, finding)
+		default:
+			rest = append(rest, finding)
+		}
+	}
+	ordered = append(ordered, rest...)
+	if dropped == 0 && len(ordered) <= MaxFindings {
+		return ordered
+	}
+	if len(ordered) > MaxFindings-1 {
+		dropped += len(ordered) - (MaxFindings - 1)
+		ordered = ordered[:MaxFindings-1]
+	}
+	return append(ordered, truncation(dropped))
 }
 
 // MarshalReport writes a report as the format has it: two-space indentation, no escaped markup, a final newline, and

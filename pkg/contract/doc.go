@@ -35,17 +35,21 @@
 //
 //	K001  no surface of that name in the index           error
 //	K002  the surface at other majors only               error
-//	K003  the plugin needs a revision above the index's  error; warning if it lists only traits and capabilities
-//	K004  an item the plugin lists is not in the index   error; warning for a trait or a capability
+//	K003  the plugin needs a revision above the index's  error; warning if every item it lists is negotiated and absent
+//	K004  an item the plugin lists is not in the index   error; warning for a trait that the index marks negotiated
 //	K007  no facts                                       information, verdict unverified, never a refusal
 //
 // The direction of a surface does not change a verdict, only the hint: a build that is older than the plugin can
 // neither serve what the plugin uses nor read what it writes, and a build that is newer is compatible, since additions
-// never break. A trait or a capability is the exception, because both sides state it and the host enables what both
-// state, so the plugin loses the feature and loads. A plugin built before facts existed (Kubernetes and AWS today)
-// has no document, which is K007 and unverified: not the same as incompatible. A document that is there and cannot
-// be read, and an index row that cannot be believed, are refusals of their own; nothing that could not be read is a
-// pass.
+// never break. A trait that the index marks (an item negotiated:trait:<name>, written by the generator from the code
+// that knows) is the exception, because a host announces it and a plugin states it only in answer, so the plugin
+// loses the feature and loads; a capability is never marked, and the prefix of a key decides nothing. A detail item
+// is looked up in the snapshot of the build that the row describes (the embedded one, or a folder given to
+// CheckWithSnapshots); without one it is unverifiable, a finding of its own, never a pass. A plugin built before
+// facts existed (Kubernetes and AWS today) has no document, which is K007 and unverified: not the same as
+// incompatible. A file that is there and cannot be read, empty included, is a refusal of the plugin; an index that
+// cannot be believed is the checker's failure, a warning with the verdict unverified. Nothing that could not be read
+// is a pass.
 // ManifestFindings adds K009 for what the manifest loader refused. VerifyReport.Refused is what a host acts on.
 //
 // The package imports only the standard library, so every package of the SDK can import it, and a tool that checks a

@@ -53,10 +53,11 @@ func rulesOf(report contract.VerifyReport) []string {
 	return out
 }
 
-// For each direction of a surface, the same eight situations give the same verdicts: the major and the surface decide
-// first; then a plugin that is newer than the host (a revision or an item the host lacks) is refused, except where
-// the feature is negotiated (a trait or a capability: the host enables only what both sides state), where it is a
-// warning; a plugin older than the host, or at the same revision, passes. The direction changes only the hint.
+// For each direction of a surface, the same situations give the same verdicts: the major and the surface decide
+// first; then a plugin that is newer than the host (a revision or an item the host lacks) is refused, whatever the
+// kind of the item: a prefix such as trait: or capability: says nothing of negotiation, only the index does (see
+// TestNegotiationIsDataOfTheIndex); a plugin older than the host, or at the same revision, passes. The direction
+// changes only the hint.
 func TestCheckPerDirectionAndSituation(t *testing.T) {
 	type cell struct {
 		use      contract.Use
@@ -68,15 +69,16 @@ func TestCheckPerDirectionAndSituation(t *testing.T) {
 		"the same revision":      {use(hostRow, 3, rpcA, rpcB, traitFeat), nil, contract.VerifyPass, ""},
 		"a host that is newer":   {use(hostRow, 0, rpcA), nil, contract.VerifyPass, ""},
 		"a plugin that is newer": {use(hostRow, 5, rpcA), []string{"K003 error"}, contract.VerifyFail, ""},
-		"a plugin that is newer, negotiated": {
-			use(hostRow, 5, traitFeat), []string{"K003 warning"}, contract.VerifyPass, "",
+		"a plugin that is newer, a trait": {
+			use(hostRow, 5, traitFeat), []string{"K003 error"}, contract.VerifyFail, "",
 		},
 		"a plugin that is newer, mixed": {
 			use(hostRow, 5, traitFeat, rpcA), []string{"K003 error"}, contract.VerifyFail, "",
 		},
 		"an item the host lacks": {use(hostRow, 0, rpcGone), []string{"K004 error"}, contract.VerifyFail, rpcGone},
-		"an item the host lacks, negotiated": {
-			use(hostRow, 0, traitGone), []string{"K004 warning"}, contract.VerifyPass, traitGone,
+		"a trait the host lacks": {use(hostRow, 0, traitGone), []string{"K004 error"}, contract.VerifyFail, traitGone},
+		"a capability the host lacks": {
+			use(hostRow, 0, "capability:gone"), []string{"K004 error"}, contract.VerifyFail, "capability:gone",
 		},
 		"an item and a revision the host lack": {
 			use(hostRow, 5, rpcGone), []string{"K003 error", "K004 error"}, contract.VerifyFail, "",
@@ -143,15 +145,6 @@ func TestCheckFindsOneOfTwoMajors(t *testing.T) {
 	}
 }
 
-// A detail item is not in the index: it is covered by the revision, and neither found nor missed by name.
-func TestCheckDoesNotJudgeDetailByName(t *testing.T) {
-	detail := "field:x.M.f=1:singular:string:json=f"
-	index := indexOf(rowOf(surfaceOf(hostRow, 2, item(detail, 1), item(rpcA, 0))))
-	require.Equal(t, contract.VerifyPass, contract.Check(factsOf(use(hostRow, 1, rpcA, detail)), index).Verdict)
-	report := contract.Check(factsOf(use(hostRow, 3, rpcA, detail)), index)
-	require.Equal(t, []string{"K003 error"}, rulesOf(report), "the claim is above the host's revision")
-}
-
 // The target is the build record of the index that was used, and the subject the plugin; a report names the tier.
 func TestCheckReportHeader(t *testing.T) {
 	index := hostIndex(contract.Both)
@@ -172,9 +165,8 @@ func TestAbsentFactsAreNotARefusal(t *testing.T) {
 		{ID: "kubernetes", Version: "0.21.2"}, {ID: "aws", Version: "0.4.0"}, {ID: "vault", Version: "0.1.0"},
 	} {
 		for name, report := range map[string]contract.VerifyReport{
-			"NoFacts":    contract.Check(contract.NoFacts(plugin), hostIndex(contract.Both)),
-			"no bytes":   contract.CheckDocument(plugin, nil, hostIndex(contract.Both)),
-			"empty file": contract.CheckDocument(plugin, []byte{}, hostIndex(contract.Both)),
+			"NoFacts":  contract.Check(contract.NoFacts(plugin), hostIndex(contract.Both)),
+			"no bytes": contract.CheckDocument(plugin, nil, hostIndex(contract.Both)),
 		} {
 			require.Equal(t, contract.VerifyUnverified, report.Verdict, plugin.ID+" "+name)
 			require.False(t, report.Refused(), plugin.ID+" "+name)
@@ -220,22 +212,37 @@ func edited(t *testing.T, document map[string]any, value string, path ...string)
 	return edit(t, document, path, func(parent map[string]any, name string) { parent[name] = value })
 }
 
-// An index that fails its own checks cannot be the reference: the report says so and refuses, whatever the facts say.
-func TestAnIndexThatFailsItsChecksIsARefusal(t *testing.T) {
+// An index that fails its own checks cannot be the reference, and that is the checker's failure and not the plugin's:
+// every plugin with facts would otherwise be refused for a defect of the build. The report says so with one visible
+// finding and the verdict is unverified, as it is for a plugin with no facts; it is never a pass, and never a refusal.
+// A defect of the plugin's own facts is still the plugin's, whatever the index is.
+func TestAnIndexThatFailsItsChecksIsNotAPluginRefusal(t *testing.T) {
 	bad := hostIndex(contract.Both)
 	bad.Surfaces[0].Items = []contract.Item{item("has space", 0)}
 	report := contract.Check(factsOf(use(hostRow, 0, rpcA)), bad)
-	require.Equal(t, []string{"contract.index-invalid error"}, rulesOf(report))
-	require.Equal(t, contract.VerifyFail, report.Verdict)
+	require.Equal(t, []string{"contract.index-invalid warning"}, rulesOf(report))
+	require.Equal(t, contract.VerifyUnverified, report.Verdict)
+	require.False(t, report.Refused())
+
+	twice := indexOf(surfaceOf(hostRow, hostRev, item(rpcA, 0)), surfaceOf(hostRow, hostRev, item(rpcA, 0)))
+	report = contract.Check(factsOf(use(hostRow, 0, rpcA)), twice)
+	require.Equal(t, []string{"contract.index-invalid warning"}, rulesOf(report), "a row twice cannot be believed")
+	require.False(t, report.Refused())
 
 	header := hostIndex(contract.Both)
 	header.Build.Owner = "secret-token-123"
 	report = contract.Check(factsOf(use(hostRow, 0, rpcA)), header)
-	require.Equal(t, []string{"contract.index-invalid error"}, rulesOf(report))
+	require.Equal(t, []string{"contract.index-invalid warning"}, rulesOf(report))
+	require.Equal(t, contract.VerifyUnverified, report.Verdict)
 	require.Equal(t, contract.Target{Owner: "host", Version: "unknown"}, report.Target)
 	data, err := contract.MarshalReport(report)
 	require.NoError(t, err)
 	require.NotContains(t, string(data), "secret-token-123")
+
+	// The facts are judged first: a plugin whose facts cannot be read is refused whatever the index is.
+	defective := contract.CheckDocument(contract.Plugin{ID: "p", Version: "1"}, []byte("{"), header)
+	require.Equal(t, []string{"contract.facts-invalid error"}, rulesOf(defective))
+	require.True(t, defective.Refused())
 
 	// A row that no fact uses is not read, so a defect in it costs nothing here.
 	unused := indexOf(surfaceOf(hostRow, hostRev, item(rpcA, 0)), surfaceOf("sdk/z@1", 0, item("has space", 0)))
@@ -267,29 +274,66 @@ func TestCheckIsDeterministic(t *testing.T) {
 // most MaxFindings findings and one that says more were left out, errors first, and the verdict is still fail.
 func TestCheckBoundsItsFindings(t *testing.T) {
 	items := make([]string, 0, contract.MaxFactItems)
-	for i := range 2000 {
-		items = append(items, "trait:t"+strconv.Itoa(i)) // negotiated: warnings
-	}
-	for i := range 2000 {
+	for i := range 4000 {
 		items = append(items, "rpc:x.S.M"+strconv.Itoa(i)+":x.In->x.Out") // errors
 	}
 	report := contract.Check(factsOf(use(hostRow, 0, items...)), hostIndex(contract.Both))
 	require.Equal(t, contract.VerifyFail, report.Verdict)
-	require.Len(t, report.Findings, contract.MaxFindings+1)
-	require.Equal(t, "contract.findings-truncated", report.Findings[len(report.Findings)-1].Rule)
-	require.Equal(t, contract.SeverityInfo, report.Findings[len(report.Findings)-1].Severity)
-	for _, finding := range report.Findings[:contract.MaxFindings] {
+	require.Len(t, report.Findings, contract.MaxFindings, "one cap for all of it, the notice included")
+	last := report.Findings[len(report.Findings)-1]
+	require.Equal(t, "contract.findings-truncated", last.Rule)
+	require.Equal(t, contract.SeverityInfo, last.Severity)
+	require.Equal(t, "3901 more findings were left out.", last.Message)
+	for _, finding := range report.Findings[:contract.MaxFindings-1] {
 		require.Equal(t, contract.SeverityError, finding.Severity, "errors come first")
 	}
 
-	// Errors come before warnings whatever the order of the keys.
-	mixed := contract.Check(factsOf(use(hostRow, 0, "capability:gone", rpcGone)), hostIndex(contract.Both))
+	// Errors come before warnings whatever the order of the keys: trait:actionAccess is negotiated against an older
+	// host and sorts before trait:connections, which is not.
+	older := indexOf(surfaceOf("sdk/resource@5", 0), surfaceOf("sdk/capabilities@1", 0))
+	mixed := contract.Check(factsOf(use("sdk/resource@5", 0, "trait:actionAccess", "trait:connections")), older)
 	require.Equal(t, []string{"K004 error", "K004 warning"}, rulesOf(mixed))
+}
 
-	// Warnings only: still bounded, still a pass.
-	warnings := contract.Check(factsOf(use(hostRow, 0, items[:2000]...)), hostIndex(contract.Both))
-	require.Equal(t, contract.VerifyPass, warnings.Verdict)
-	require.Len(t, warnings.Findings, contract.MaxFindings+1)
+// Add keeps the same bound: one cap over what the report had and what is added, the notice included, errors first,
+// the counts of what was left out added together, and a verdict that is over all of it. A manifest refusal added to
+// a report that already holds the most warnings it can is not lost behind them.
+func TestAddKeepsOneBoundAndErrorsFirst(t *testing.T) {
+	warn := func(n int) []contract.Finding {
+		out := make([]contract.Finding, n)
+		for i := range out {
+			out[i] = contract.Finding{
+				Stage: "x", Rule: "x.warn", Severity: contract.SeverityWarning, Message: "w" + strconv.Itoa(i),
+			}
+		}
+		return out
+	}
+	base := contract.Check(factsOf(use(hostRow, 0, rpcA)), hostIndex(contract.Both)).Add(warn(150)...)
+	require.Len(t, base.Findings, contract.MaxFindings)
+	require.Equal(t, contract.VerifyPass, base.Verdict)
+	require.Equal(t, "51 more findings were left out.", base.Findings[len(base.Findings)-1].Message)
+
+	manifest := contract.ManifestFindings([]contract.ManifestProblem{{Key: "theme", Line: 3, Sentence: "gone"}})
+	refused := base.Add(manifest...)
+	require.Len(t, refused.Findings, contract.MaxFindings)
+	require.Equal(t, "K009", refused.Findings[0].Rule, "an error is not behind the warnings")
+	require.Equal(t, contract.VerifyFail, refused.Verdict)
+	notices := 0
+	for _, finding := range refused.Findings {
+		if finding.Rule == contract.RuleTruncated {
+			notices++
+			require.Equal(t, "52 more findings were left out.", finding.Message)
+		}
+	}
+	require.Equal(t, 1, notices, "one notice, with the counts added")
+
+	// A verdict over all of it: what is left out still counts. An unverifying finding that falls off the end keeps the
+	// verdict unverified.
+	unverified := contract.Check(contract.NoFacts(contract.Plugin{ID: "p", Version: "1"}), hostIndex(contract.Both))
+	crowded := unverified.Add(warn(300)...)
+	require.Equal(t, contract.VerifyUnverified, crowded.Verdict)
+	require.Equal(t, contract.VerifyUnverified, crowded.Add(warn(5)...).Verdict)
+	require.LessOrEqual(t, len(crowded.Add(warn(500)...).Findings), contract.MaxFindings)
 }
 
 // What a report says of the plugin's input is escaped: an item with characters that are not printable ASCII is shown
