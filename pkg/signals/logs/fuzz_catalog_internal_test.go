@@ -24,6 +24,8 @@ func requireValueFree(t *testing.T, err error, sent string) {
 // says nothing of what was sent, and a selection that is accepted selects only sources of the catalog.
 func FuzzSelectionAndCursors(f *testing.F) {
 	f.Add("text", "id", "key", "value", uint8(0), "cursor")
+	valid := encodeTailCursor(digest{1, 2, 3}, &tailRow{time: 5, key: digest{9}, seq: 2})
+	f.Add("text", "id", "key", "value", uint8(0), valid)
 	f.Add("", "", "", "", uint8(7), "AQ")
 	f.Add("\xff\x1b[8m", "a\x00b", "k", "\xff", uint8(3), "AAAA")
 	f.Fuzz(func(t *testing.T, text, id, key, value string, flags uint8, cursor string) {
@@ -50,11 +52,11 @@ func FuzzSelectionAndCursors(f *testing.F) {
 		if _, err := c.facetValues(signals.FacetValuesRequest{Key: "namespace", Cursor: cursor}); err != nil {
 			requireValueFree(t, err, cursor)
 		}
-		digest := [8]byte{1, 2, 3}
-		if row, err := decodeTailCursor(cursor, digest); err != nil {
+		query := digest{1, 2, 3}
+		if row, err := decodeTailCursor(cursor, query); err != nil {
 			requireValueFree(t, err, cursor)
 		} else {
-			again, derr := decodeTailCursor(encodeTailCursor(digest, row), digest)
+			again, derr := decodeTailCursor(encodeTailCursor(query, row), query)
 			require.NoError(t, derr)
 			require.Equal(t, row, again, "a cursor that decodes is the place that it names")
 		}

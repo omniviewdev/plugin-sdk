@@ -26,8 +26,21 @@ type successor struct {
 // all before the lines of the new one. src is admitted now, with the room that it needs in the tables held back: a
 // source that would not be admitted is refused here, and old goes on as it was. selected and pinned are what the
 // selection says of it, and Wants changes them until it is added.
+//
+// A source has one replacement at a time: when old is itself a replacement that waits, src takes its place, so that the
+// latest instance is the one that opens and the grace that was running goes on. The next reader of a source starts
+// after the previous one has returned, so a source never has two.
 func (s *Scheduler) Replace(ctx context.Context, old SourceRef, src Source, selected, pinned bool) error {
 	return s.call(ctx, func() error {
+		if sc := s.queuedFor(old); sc != nil {
+			need, err := s.admit(&src, sc.held, false)
+			if err != nil {
+				return err
+			}
+			s.held += need - sc.held
+			sc.src, sc.selected, sc.pinned, sc.held = src, selected, pinned, need
+			return nil
+		}
 		if s.srcs[old] == nil {
 			if err := s.addLocked(src); err != nil {
 				return err
@@ -36,28 +49,9 @@ func (s *Scheduler) Replace(ctx context.Context, old SourceRef, src Source, sele
 			s.apply(s.eng.take())
 			return nil
 		}
-		info := src.Info
-		info.ID, info.State = src.ID, signals.StateAvailable
-		if info.Validate() != nil {
-			return ErrBadSource
-		}
-		if len(s.srcs)+int(s.retiring.Load())+len(s.succ) >= MaxSources {
-			return ErrTooManySources
-		}
-		if err := s.checkSubject(&src.Intro); err != nil {
-			return err
-		}
-		def := src.Intro.NewSubject
-		if def == nil {
-			def = s.subjects[src.Intro.Subject].def
-		}
-		sizes, err := entrySizes(&src.Intro, def)
+		need, err := s.admit(&src, 0, true)
 		if err != nil {
 			return err
-		}
-		need := sizes.source + sizes.subject
-		if s.reserved.Load()+s.held+need > signals.MaxSessionTableBytes {
-			return ErrTablesFull
 		}
 		s.dropSuccessor(old)
 		s.succ[old] = &successor{
@@ -69,10 +63,50 @@ func (s *Scheduler) Replace(ctx context.Context, old SourceRef, src Source, sele
 	})
 }
 
-// advanceSuccessors takes the old source out and adds the new one for each replacement whose old stream has ended or
-// whose grace has run out.
+// queuedFor is the replacement that waits, whose source has the ref, or nil.
+func (s *Scheduler) queuedFor(ref SourceRef) *successor {
+	for _, sc := range s.succ {
+		if sc.src.Ref == ref {
+			return sc
+		}
+	}
+	return nil
+}
+
+// admit says what the tables of the session must hold back for src, and refuses it as Add would. credit is what is
+// already held for the replacement that src takes the place of, and newSlot says that src takes a slot of its own.
+func (s *Scheduler) admit(src *Source, credit int64, newSlot bool) (int64, error) {
+	info := src.Info
+	info.ID, info.State = src.ID, signals.StateAvailable
+	if info.Validate() != nil {
+		return 0, ErrBadSource
+	}
+	if newSlot && len(s.srcs)+int(s.retiring.Load())+len(s.succ) >= MaxSources {
+		return 0, ErrTooManySources
+	}
+	if err := s.checkSubject(&src.Intro); err != nil {
+		return 0, err
+	}
+	def := src.Intro.NewSubject
+	if def == nil {
+		def = s.subjects[src.Intro.Subject].def
+	}
+	sizes, err := entrySizes(&src.Intro, def)
+	if err != nil {
+		return 0, err
+	}
+	need := sizes.source + sizes.subject
+	if s.reserved.Load()+s.held-credit+need > signals.MaxSessionTableBytes {
+		return 0, ErrTablesFull
+	}
+	return need, nil
+}
+
+// advanceSuccessors takes the old source out when its stream has ended or its grace has run out, which cancels the
+// reader, and adds the new one when the reader has returned: a reader that does not stop holds its source and no more.
 func (s *Scheduler) advanceSuccessors() {
 	now := s.clock.Now()
+	stuck := int64(0)
 	for old, sc := range s.succ {
 		if !sc.removed {
 			if s.readers[old] != nil && now.Before(sc.deadline) {
@@ -80,6 +114,10 @@ func (s *Scheduler) advanceSuccessors() {
 			}
 			s.removeLocked(old, "")
 			sc.removed = true
+		}
+		if s.readers[old] != nil {
+			stuck++
+			continue
 		}
 		s.held -= sc.held
 		sc.held = 0
@@ -89,6 +127,7 @@ func (s *Scheduler) advanceSuccessors() {
 			s.apply(s.eng.take())
 		}
 	}
+	s.stuck.Store(stuck)
 }
 
 // successorDeadline is when the earliest old stream that is waited for has to be cut.
@@ -128,6 +167,9 @@ func (s *Scheduler) updateSuccessorWant(ref SourceRef, selected, pinned bool) bo
 	}
 	return false
 }
+
+// Stuck is how many old readers were cancelled at the end of their grace and have not returned yet.
+func (s *Scheduler) Stuck() int64 { return s.stuck.Load() }
 
 // Reopen opens a source that its kind said was not ready (ErrSourceNotReady) again, as an update of its catalog entry
 // with the same instance asks. A source that was not pending is left as it is.

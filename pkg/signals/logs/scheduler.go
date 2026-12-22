@@ -138,7 +138,9 @@ type Scheduler struct {
 	// starved says that a reader waits for credit, which a batch that is open may hold.
 	starved  chan struct{}
 	retiring atomic.Int64
-	num      Numbering
+	// stuck is how many readers were cancelled when the grace of their replacement ran out and have not returned.
+	stuck atomic.Int64
+	num   Numbering
 }
 
 type sourceState struct {

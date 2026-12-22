@@ -243,7 +243,7 @@ func TestACursorIsBoundToItsQueryAndItsPlaceAndIsCompact(t *testing.T) {
 		}
 
 		query := subjectsQuery(10, "", "web")
-		forged := encodeTailCursor(queryDigest(&query), &tailRow{time: 1, gi: 7, seq: 1})
+		forged := encodeTailCursor(queryDigest(&query), &tailRow{time: 1, key: digest{7}, seq: 1})
 		_, err = l.Query(t.Context(), subjectsQuery(10, forged, "web"))
 		require.Error(t, err, "a place in a source that the read does not have")
 

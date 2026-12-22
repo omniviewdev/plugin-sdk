@@ -471,6 +471,26 @@ func TestANewInstanceOfAStreamingSourceOpensFromItsStartAfterTheOldStreamEnded(t
 	})
 }
 
+func TestTwoNewInstancesWhileTheOldStreamRunsOpenTheLatestOnly(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newStreamRig(t, []LogSource{pod("a", nil)})
+		for _, instance := range []string{"i2", "i3"} {
+			next := pod("a", nil)
+			next.Instance = instance
+			r.event(SourceEvent{Type: SourceUpdated, Source: next, Reason: "the container restarted"})
+		}
+		require.Equal(t, 1, r.opener("a").opens())
+		r.opener("a").stream(0).end()
+		synctest.Wait()
+		require.Equal(t, 2, r.opener("a").opens(), "the latest instance opens, and the one before it never does")
+		r.opener("a").stream(1).write(ts(1, "latest"))
+		synctest.Wait()
+		r.flush()
+		require.Contains(t, r.sink.bodies(), "latest")
+		r.close()
+	})
+}
+
 func TestANewInstanceCutsAnOldStreamThatDoesNotEndAtTheGrace(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newStreamRig(t, []LogSource{pod("a", nil)})

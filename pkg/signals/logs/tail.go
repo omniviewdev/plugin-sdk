@@ -1,6 +1,7 @@
 package logs
 
 import (
+	"bytes"
 	"cmp"
 	"container/heap"
 	"context"
@@ -36,15 +37,23 @@ const (
 	// cursorLead is the first byte of the cursor of a read of rows, which names its layout. The host never reads a cursor,
 	// and so this is not a version of the wire.
 	cursorLead = 1
+	// keyBytes is the size of the digest that names a query and the digest that names a source, and tagBytes the size of
+	// the digest that holds a cursor together.
+	keyBytes = 16
+	tagBytes = 8
 )
+
+// digest is the name of a query, or of a source in a read, which are the first bytes of a SHA-256.
+type digest [keyBytes]byte
 
 // errTailDeadline is the cause that the deadline of a read gives its context.
 var errTailDeadline = errors.New("logs: the deadline of the read has passed")
 
-// tailRow is a line that a read of rows holds. gi is the index of its source among the sources of the read, which
-// names the subject and the source, whatever their ids.
+// tailRow is a line that a read of rows holds. key names its source by its subject and its id, and gi is the index of
+// the source among the sources of this read, which the frame numbers it by.
 type tailRow struct {
 	time     int64
+	key      digest
 	gi       int
 	seq      int
 	body     string
@@ -53,9 +62,9 @@ type tailRow struct {
 }
 
 // older reports whether a is before b in the order of a read: by time, then by source, then by the position in the
-// stream.
+// stream. The order does not depend on where a source is in a list: a source is named by its subject and its id.
 func (a *tailRow) older(b *tailRow) bool {
-	return cmp.Or(cmp.Compare(a.time, b.time), cmp.Compare(a.gi, b.gi), cmp.Compare(a.seq, b.seq)) < 0
+	return cmp.Or(cmp.Compare(a.time, b.time), bytes.Compare(a.key[:], b.key[:]), cmp.Compare(a.seq, b.seq)) < 0
 }
 
 // tailHeap holds the newest rows, the oldest of them at the top.
@@ -86,39 +95,61 @@ type tailRead struct {
 	droppedOlder bool
 	since, until int64
 	after        *tailRow // the cursor: only rows older than it are held
+	// evicted is the newest row that was let go for the limit or the bytes. A row that is not newer than it is for a
+	// later page, and is not held: the cursor of a page is its oldest row, and a row that was left out and is older than
+	// that would be skipped.
+	evicted *tailRow
 	// incomplete says that the answer is not all of what was asked: a source failed or went on past what the read can
 	// see, a bound of the read was reached, or the deadline passed.
 	incomplete atomic.Bool
 }
 
 // wants says whether a line is one that the read still wants, before its body is copied.
-func (t *tailRead) wants(time int64, gi, seq int) bool {
+func (t *tailRead) wants(time int64, key digest, seq int) bool {
 	if (t.since > 0 && time < t.since) || (t.until > 0 && time > t.until) {
 		return false
 	}
-	row := tailRow{time: time, gi: gi, seq: seq}
+	row := tailRow{time: time, key: key, seq: seq}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	return t.fits(&row)
+}
+
+// fits says whether a row is one that the read holds now, and notes that older ones were left out when it is not
+// because of the limit or the bytes. It is called with the lock.
+func (t *tailRead) fits(row *tailRow) bool {
 	if t.after != nil && !row.older(t.after) {
 		return false
 	}
-	if len(t.rows) >= t.limit && !t.rows[0].older(&row) {
+	if t.evicted != nil && !t.evicted.older(row) {
+		t.droppedOlder = true
+		return false
+	}
+	if len(t.rows) >= t.limit && !t.rows[0].older(row) {
 		t.droppedOlder = true
 		return false
 	}
 	return true
 }
 
-// offer keeps a row, and lets go of the oldest while there are more than the limit or the bytes allow.
+// offer keeps a row, and lets go of the oldest while there are more than the limit or the bytes allow. A row that
+// another reader has made too old to be held, since wants said that it was, is not kept.
 func (t *tailRead) offer(row tailRow) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if !t.fits(&row) {
+		return
+	}
 	heap.Push(&t.rows, row)
 	t.bytes += len(row.body)
 	for len(t.rows) > t.limit || t.bytes > tailBodyBytes {
 		oldest, _ := heap.Pop(&t.rows).(tailRow)
 		t.bytes -= len(oldest.body)
 		t.droppedOlder = true
+		if t.evicted == nil || t.evicted.older(&oldest) {
+			oldest.body = "" // only its place in the order is kept
+			t.evicted = &oldest
+		}
 	}
 }
 
@@ -130,71 +161,105 @@ func (t *tailRead) snapshot() (tailHeap, bool) {
 	return slices.Clone(t.rows), t.droppedOlder
 }
 
-// queryDigest binds a cursor to the query that issued it: the connection, the subjects, the window and the limit.
-func queryDigest(req *signals.QueryRequest) [8]byte {
+// queryDigest names a query, for the cursors that it issues: everything that the query asks, and the answer of a
+// cursor depends on, that is the connection, each subject, the signals, the order, the window and the limit. The
+// cursor of one query is of no other.
+func queryDigest(req *signals.QueryRequest) digest {
 	h := sha256.New()
 	rows := req.Window.Rows
-	_, _ = h.Write([]byte(req.Connection))
+	writeText(h, req.Connection)
 	for i := range req.Subjects {
 		raw, _ := json.Marshal(req.Subjects[i].Subject)
-		_, _ = h.Write([]byte{0})
-		_, _ = h.Write([]byte(req.Subjects[i].PluginID))
-		_, _ = h.Write(raw)
+		writeText(h, req.Subjects[i].PluginID)
+		writeText(h, string(raw))
 	}
-	_, _ = h.Write([]byte{0})
-	_, _ = h.Write([]byte(strconv.FormatInt(rows.Since, 10) + "/" + strconv.FormatInt(rows.Until, 10) + "/" +
-		strconv.Itoa(rows.Limit)))
-	var out [8]byte
+	writeText(h, "signals")
+	for _, id := range req.Signals {
+		writeText(h, id)
+	}
+	writeText(h, string(rows.Order))
+	writeText(h, strconv.FormatInt(rows.Since, 10)+"/"+strconv.FormatInt(rows.Until, 10)+"/"+strconv.Itoa(rows.Limit))
+	var out digest
 	copy(out[:], h.Sum(nil))
 	return out
 }
 
-// encodeTailCursor names the place of a row in the order of a read, in the query that made it: a version, a digest of
-// the query, and the time, the source and the position of the row. It is a few bytes, whatever the id of the source.
-func encodeTailCursor(digest [8]byte, row *tailRow) string {
-	b := append([]byte{cursorLead}, digest[:]...)
+// writeText writes a text to a hash with its length, so that two lists of texts that join to one text are two inputs.
+func writeText(h interface{ Write([]byte) (int, error) }, text string) {
+	_, _ = h.Write(binary.AppendUvarint(nil, uint64(len(text))))
+	_, _ = h.Write([]byte(text))
+}
+
+// sourceKey names a source of a read by its subject and its id, and by nothing of where it is in a list.
+func sourceKey(subject *signals.QuerySubject, id string) digest {
+	h := sha256.New()
+	raw, _ := json.Marshal(subject.Subject)
+	writeText(h, subject.PluginID)
+	writeText(h, string(raw))
+	writeText(h, id)
+	var out digest
+	copy(out[:], h.Sum(nil))
+	return out
+}
+
+// cursorTag holds the parts of a cursor together: a byte of it that is changed does not match.
+func cursorTag(body []byte) []byte {
+	sum := sha256.Sum256(body)
+	return sum[:tagBytes]
+}
+
+// encodeTailCursor names the place of a row in the order of a read, in the query that made it: a lead, the digest of
+// the query, the time of the row, the digest of its source, its position, and the tag that holds them together. It is
+// a few bytes, whatever the id of the source.
+func encodeTailCursor(query digest, row *tailRow) string {
+	b := append([]byte{cursorLead}, query[:]...)
 	b = binary.AppendVarint(b, row.time)
-	b = binary.AppendUvarint(b, uint64(row.gi))  //nolint:gosec // gi counts sources from zero.
+	b = append(b, row.key[:]...)
 	b = binary.AppendUvarint(b, uint64(row.seq)) //nolint:gosec // seq counts lines from one.
+	b = append(b, cursorTag(b)...)
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-// decodeTailCursor reads the cursor of a read of rows, which is the host's text: bounded, of this version, issued for
-// this query, and read as a time, a source and a position that fill it. Anything else is refused as one whole, without
-// being repeated.
-func decodeTailCursor(cursor string, digest [8]byte) (*tailRow, error) {
+// decodeTailCursor reads the cursor of a read of rows, which is the host's text: bounded, of this layout, issued for
+// this query, held together by its tag, and read as a time, a source and a position that fill it. Anything else is
+// refused as one whole, without being repeated. The tag keeps a cursor that was changed, or cut, from naming another
+// place: it is the integrity of the pages of a read, and it authorizes nothing, since a read reads only the sources
+// that the resolvers listed, whatever a cursor says.
+func decodeTailCursor(cursor string, query digest) (*tailRow, error) {
 	bad := refuseHost(signals.RuleCursor, "the cursor is not one that this read issued")
 	if len(cursor) > signals.MaxCursorBytes {
 		return nil, bad
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(cursor)
-	if err != nil || len(raw) < 1+len(digest) || raw[0] != cursorLead || [8]byte(raw[1:1+len(digest)]) != digest {
+	if err != nil || len(raw) < 1+keyBytes+tagBytes || raw[0] != cursorLead {
 		return nil, bad
 	}
-	raw = raw[1+len(digest):]
-	at, k := binary.Varint(raw)
-	if k <= 0 {
+	body, tag := raw[:len(raw)-tagBytes], raw[len(raw)-tagBytes:]
+	if !bytes.Equal(tag, cursorTag(body)) || !bytes.Equal(body[1:1+keyBytes], query[:]) {
 		return nil, bad
 	}
-	raw = raw[k:]
-	gi, k := binary.Uvarint(raw)
-	if k <= 0 || gi >= maxTailSources {
+	body = body[1+keyBytes:]
+	at, k := binary.Varint(body)
+	if k <= 0 || len(body) < k+keyBytes {
 		return nil, bad
 	}
-	raw = raw[k:]
-	seq, k := binary.Uvarint(raw)
-	if k <= 0 || k != len(raw) || seq > 1<<31 {
+	row := &tailRow{time: at}
+	copy(row.key[:], body[k:k+keyBytes])
+	seq, k2 := binary.Uvarint(body[k+keyBytes:])
+	if k2 <= 0 || k+keyBytes+k2 != len(body) || seq > 1<<31 {
 		return nil, bad
 	}
-	return &tailRow{time: at, gi: int(gi), seq: int(seq)}, nil
+	row.seq = int(seq)
+	return row, nil
 }
 
-// tailSource is a source that a read reads.
+// tailSource is a source that a read reads. key names it by its subject and its id.
 type tailSource struct {
 	subject int
 	src     LogSource
 	kind    Kind
 	labels  []signals.Label
+	key     digest
 }
 
 // Query answers a read of rows of a logs signal: the newest lines across the sources of the subjects, up to the limit
@@ -215,10 +280,10 @@ func (l *Service) Query(ctx context.Context, req signals.QueryRequest) (signals.
 	if rows == nil {
 		return signals.QueryResponse{}, signals.Unsupported(nil)
 	}
-	digest := queryDigest(&req)
+	query := queryDigest(&req)
 	read := &tailRead{limit: rows.Limit, since: rows.Since, until: rows.Until}
 	if rows.Cursor != "" {
-		after, err := decodeTailCursor(rows.Cursor, digest)
+		after, err := decodeTailCursor(rows.Cursor, query)
 		if err != nil {
 			return signals.QueryResponse{}, err
 		}
@@ -263,7 +328,8 @@ func (l *Service) Query(ctx context.Context, req signals.QueryRequest) (signals.
 		}
 		read.incomplete.Store(true)
 	}
-	if read.after != nil && read.after.gi >= len(sources) {
+	if read.after != nil && !slices.ContainsFunc(sources, func(s tailSource) bool { return s.key == read.after.key }) {
+		// the cursor names a source that this read does not have: it is not a place in this read
 		return signals.QueryResponse{}, refuseHost(signals.RuleCursor, "the cursor is not one that this read issued")
 	}
 	l.readAll(rctx, req, sources, read) // returns when every reader has
@@ -273,7 +339,7 @@ func (l *Service) Query(ctx context.Context, req signals.QueryRequest) (signals.
 	if expired.Load() || ctx.Err() != nil {
 		read.incomplete.Store(true)
 	}
-	return l.tailResponse(req, sources, read, digest)
+	return l.tailResponse(req, sources, read, query)
 }
 
 // hostStopped says that the host ended the read: its context was cancelled. The deadline of the host's own context is
@@ -297,7 +363,7 @@ func (l *Service) findTailSources(
 		if err != nil {
 			return sources, err
 		}
-		picked, more := l.tailSources(i, listed.Sources, maxTailSources-len(sources))
+		picked, more := l.tailSources(i, &req.Subjects[i], listed.Sources, maxTailSources-len(sources))
 		sources = append(sources, picked...)
 		if more {
 			read.incomplete.Store(true)
@@ -308,16 +374,20 @@ func (l *Service) findTailSources(
 
 // tailSources picks the sources that a read reads, at most room of them, from what a resolver listed, and says whether
 // there were more.
-func (l *Service) tailSources(subject int, listed []LogSource, room int) ([]tailSource, bool) {
+func (l *Service) tailSources(
+	subject int, origin *signals.QuerySubject, listed []LogSource, room int,
+) ([]tailSource, bool) {
 	if len(listed) > maxExamined {
 		l.dropped.Add(int64(len(listed) - maxExamined))
 	}
 	var valid, picked []LogSource
+	seen := make(map[string]struct{})
 	for i := range min(len(listed), maxExamined) {
-		if sourceProblem(&listed[i]) != "" {
-			l.dropped.Add(1)
+		if _, twice := seen[listed[i].ID]; twice || sourceProblem(&listed[i]) != "" {
+			l.dropped.Add(1) // an id that a subject lists twice names no one source
 			continue
 		}
+		seen[listed[i].ID] = struct{}{}
 		valid = append(valid, listed[i])
 		if listed[i].Default {
 			picked = append(picked, listed[i])
@@ -340,7 +410,9 @@ func (l *Service) tailSources(subject int, listed []LogSource, room int) ([]tail
 			more = true
 			break
 		}
-		out = append(out, tailSource{subject: subject, src: src, kind: kind, labels: sortedLabels(src.Labels)})
+		out = append(out, tailSource{
+			subject: subject, src: src, kind: kind, labels: sortedLabels(src.Labels), key: sourceKey(origin, src.ID),
+		})
 	}
 	return out, more
 }
@@ -391,11 +463,11 @@ func (l *Service) readTail(ctx context.Context, req signals.QueryRequest, s *tai
 		for i := range c.Len() {
 			row := c.Row(i)
 			seq++
-			if !read.wants(row.Time, gi, seq) {
+			if !read.wants(row.Time, s.key, seq) {
 				continue
 			}
 			read.offer(tailRow{
-				time: row.Time, gi: gi, seq: seq, body: c.Body(i), level: row.Severity, repaired: row.Repaired,
+				time: row.Time, key: s.key, gi: gi, seq: seq, body: c.Body(i), level: row.Severity, repaired: row.Repaired,
 			})
 		}
 		return nil
@@ -419,7 +491,7 @@ func (l *Service) run(wg *sync.WaitGroup, fn func()) {
 
 // tailResponse makes the answer: one logs frame of the rows that were kept, in the order that the read asked for.
 func (l *Service) tailResponse(
-	req signals.QueryRequest, sources []tailSource, read *tailRead, digest [8]byte,
+	req signals.QueryRequest, sources []tailSource, read *tailRead, query digest,
 ) (signals.QueryResponse, error) {
 	kept, droppedOlder := read.snapshot()
 	slices.SortFunc(kept, func(a, b tailRow) int {
@@ -430,7 +502,7 @@ func (l *Service) tailResponse(
 	}) // newest first
 	var cursor string
 	if droppedOlder && len(kept) > 0 {
-		cursor = encodeTailCursor(digest, &kept[len(kept)-1])
+		cursor = encodeTailCursor(query, &kept[len(kept)-1])
 	}
 	if req.Window.Rows.Order == signals.OrderOldestFirst {
 		slices.Reverse(kept)
