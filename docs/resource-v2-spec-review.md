@@ -2,7 +2,7 @@
 
 Status at review: **SDK direction accepted by the user; MCP alignment implementation authorized**. The earlier direction-review hold was superseded. The candidate choices and dated receipts below record the contract and evidence at that review, not approval of a later release.
 
-For the current SDK contract, use the [resource API reference](resource-v2-api.md) and [custom tools guide](tools.md). They supersede this review's resource wire `3`, custom tools contract `2`, and separate schema profiles.
+For the current SDK contract, use the [resource API reference](resource-v2-api.md) and [agent-only work](capabilities.md#agent-only-work). They supersede this review's resource wire `3`, custom tools contract `2`, and separate schema profiles.
 
 ## Conclusion
 

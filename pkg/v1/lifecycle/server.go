@@ -69,8 +69,12 @@ func (s *Server) GetInfo(_ context.Context, _ *emptypb.Empty) (*lifecyclepb.GetI
 	}, nil
 }
 
-// GetCapabilities returns the registered capability snapshot. Direct callers must not mutate its slice.
+// GetCapabilities returns the registered capability snapshot. Direct callers must not mutate its slice. It refuses
+// a snapshot that holds a name the capability list does not know.
 func (s *Server) GetCapabilities(_ context.Context, _ *emptypb.Empty) (*lifecyclepb.GetCapabilitiesResponse, error) {
+	if err := validateCapabilities(s.Capabilities); err != nil {
+		return nil, status.Error(codes.FailedPrecondition, err.Error())
+	}
 	return &lifecyclepb.GetCapabilitiesResponse{
 		Capabilities: s.Capabilities,
 	}, nil

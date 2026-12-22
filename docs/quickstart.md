@@ -237,9 +237,9 @@ Before launching the default entrypoint, the host must:
 The SDK handshake uses the protocol version the SDK was built with, `1`. The
 manifest does not name it: `plugin.yaml` has no `sdk_protocol_version` key. It is
 independent of the `omniview-protocol-version: 2` gRPC metadata header and the
-resource RPC wire version `5`. If you add tools, their separate contract is `3`.
+resource RPC wire version `5`.
 Rebuild against a matching host; a successful SDK handshake does not establish
-resource or tools compatibility.
+resource compatibility.
 
 ## 6. Link the example into Omniview
 

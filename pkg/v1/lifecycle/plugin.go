@@ -23,6 +23,9 @@ type Plugin struct {
 
 // GRPCServer installs the lifecycle server supplied in Impl.
 func (p *Plugin) GRPCServer(broker *plugin.GRPCBroker, s *grpc.Server) error {
+	if err := validateCapabilities(p.Impl.Capabilities); err != nil {
+		return err
+	}
 	p.Impl.broker = broker
 	lifecyclepb.RegisterPluginLifecycleServer(s, p.Impl)
 	activitypb.RegisterActivityBindingServer(s, &activityBindingServer{owner: p.Impl})

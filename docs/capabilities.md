@@ -26,14 +26,13 @@ A [theme-only plugin](themes.md) is different: declare `themes` and list its JSO
 | Metrics | [`metric.RegisterPlugin`](../pkg/v1/metric/plugin.go) | Query, polling, and streaming handlers. |
 | Signals | [`signalsplugin.RegisterPlugin`](../pkg/signals/plugin/plugin.go) | A [`signals.Provider`](../pkg/signals/provider.go): metrics, logs and events as frames. Registered capability name is `signals`. **Every host released before this SDK refuses a plugin that registers it:** a host on v0.58.0 or earlier refuses the manifest value (`unknown capability "signals"`), and a host refuses at start a plugin that reports a capability it does not know. Upgrade the host first; see [migrating plugin authoring](plugins/MIGRATING.md). |
 | Forwarding | [`networker.RegisterPlugin`](../pkg/v1/networker/plugin.go) | Resource or static port-forward handlers. |
-| Tools | [`tools.RegisterPlugin`](../pkg/v1/tools/plugin.go) | Unary non-resource tools with a shared [`action.Descriptor`](../pkg/action/descriptor.go) and typed schemas. |
 | Credentials | [`credential.RegisterPlugin`](../pkg/credential/plugin.go) | Credential types, issuers, discovery and generation-bound consumer slots; protected operations require an authenticated host callback. |
 | Settings | `sdk.NewPlugin` and `PluginOpts.Settings` | Registered automatically; exposes settings and validation. |
 | Lifecycle | `plugin.Serve()` | Registered automatically; exposes plugin identity, protocol, and capabilities. |
 
 The utility `RegisterPlugin` helpers above return errors; check them. `RegisterResourcePlugin` does not return an error and rejects nil arguments by panicking. Host support and UI integration are separate from registering a Go implementation.
 
-The Go package paths `pkg/v1/exec` and `pkg/v1/logs` are independent of resource RPC wire `5`. Both utilities use `action.TargetBuilder`. For backend work without a resource type, use [connection- or plugin-scoped actions](resource-v2-api.md#action-scopes-lanes-events-and-cancellation). Use a custom tool for agent-only work that does not belong to the resource action catalog.
+The Go package paths `pkg/v1/exec` and `pkg/v1/logs` are independent of resource RPC wire `5`. Both utilities use `action.TargetBuilder`. For backend work without a resource type, use [connection- or plugin-scoped actions](resource-v2-api.md#action-scopes-lanes-events-and-cancellation). Use a connection or plugin action that opts in to agents for agent-only work that does not belong to the resource action catalog: see [agent-only work](#agent-only-work).
 
 For `credential`, add the manifest capability and register at least one type, issuer or slot. The lifecycle service advertises only registered capabilities. The host installs the per-process `(*credential.Plugin).GRPCDialOption()` before dialing, negotiates version 1, pins declarations to the installed plugin ID, and binds its callback service over mutually verified TLS before protected calls. Consume an attached slot with `credential.SourceFor` inside `CreateClient` or `OnStart`; never put material in connection data as a fallback. See the [author API](credentials-proposal.md#author-experience) and [host requirements](credentials-proposal.md#host-integration).
 
@@ -41,36 +40,16 @@ A forwarder states where it listens. `ForwarderResult.LocalHost` is the host its
 
 **Reading `local_host`.** A consumer takes the forward as reachable only from this computer if and only if the host is not empty and is `localhost` (ASCII, any case) or an IP address that is loopback once an IPv4-mapped IPv6 address is unmapped: `127.0.0.0/8`, `::1` or `::ffff:127.x.y.z` (parse it with its zone, which does not change the answer). Every other host is reachable from other computers: `0.0.0.0` and `::` (every interface), a LAN address, a link-local address. Empty is unknown and is never loopback.
 
-Connection-scoped custom tools require `tools.CallInput.Route` with an explicit,
-nonempty resource-v2 `AccessRoute.Connection`. The body route may select a
-connection without metadata; selected connection metadata, when present, must
-match. The SDK binds tools to the resource provider's sole native registry and
-replaces caller profile data with the configured connection under a generation
-lease. Unknown, unstarted, or retired connections fail closed; cancellation or
-retirement prevents a late handler result from being accepted. Opaque tools do
-not require or fabricate resource catalog pins. Plugin-scoped tools accept
-neither a route nor selected connection metadata and need no registry.
+## Agent-only work
 
-Callers that previously supplied only connection metadata must migrate with the host: the SDK does not infer a missing body route. The handler still receives its admitted `PluginContext`; it does not construct a protobuf request or create a second client registry.
+A plugin has no custom-tool capability. Work that only an agent should do is a connection or plugin action that opts in to agents:
 
-Custom tools use the `omniview.sdk.tools.v3` namespace and contract version `3`.
-There is no legacy namespace or metadata-route fallback. Discovery provides
-shared action descriptors; calls require the digest of the descriptor admitted
-by the caller. Effects and MCP hints do not grant access.
+- Declare it in `Config.ConnectionActions` or `Config.PluginActions` (see [connection- or plugin-scoped actions](resource-v2-api.md#action-scopes-lanes-events-and-cancellation)), with a `ParamsSchema` and an `action.EffectRead`, `EffectWrite` or `EffectDestructive` effect.
+- Set `Presentation.Agent` to `true`, and give the action a description: an agent reads it as the description of the tool. A connection or plugin action reaches agents only with an explicit `true`.
+- A connection action that works on another plugin's connection names its `ConnectionOwner` (see [connection actions on another plugin's connection](resource-v2-api.md#connection-actions-on-another-plugins-connection)).
+- Keywords and the limits on a label and a description are in [search metadata](resource-v2-api.md#search-metadata).
 
-The tool manager admits and compiles the required `ParamsSchema` and any
-`OutputSchema` at registration. It validates arguments before native admission
-and checks declared structured output before success. See the [tool guide](tools.md)
-for the shared Draft 2020-12 subset, descriptor pins, and safe error contract.
-
-Schema JSON and raw tool values are bounded to 1 MiB, 10,000 JSON nodes, and
-depth 128. Schema declaration work (JSON nodes plus schema nodes) is bounded
-to 10,000; that work multiplied by the square of the raw instance node count
-must not exceed 1,000,000. Numbers remain exact, with a 4,096-character token
-limit and exponent magnitude at most 4,096. `minLength` is a nonnegative
-integer at most the platform's maximum `int`. Validation fails on budget
-exhaustion, duplicate JSON keys, or unsupported constraints rather than skipping
-assertions. References and coercion are not supported.
+The host decides what an agent may run, and consent and policy still apply. The declaration is not permission. A plugin that lists `tools` in `capabilities` is refused as an unknown capability.
 
 ## Manifest capability names
 
@@ -88,7 +67,6 @@ The `capabilities` list of `plugin.yaml` takes only the names of [`pkg/types/cap
 | `log.v2` | backend |
 | `metric` | backend |
 | `settings` | backend |
-| `tools` | backend |
 | `credential` | backend |
 | `ui` | UI |
 | `visuals` | data |
@@ -124,7 +102,6 @@ A host and a plugin each state these versions, and they change independently: a 
 | Contract | Version | Go constant |
 | --- | --- | --- |
 | Resource RPC | `5` | `resourcev2.WireVersion` (`pkg/resource/v2`) |
-| Custom tools contract | `3` | `tools.ContractVersion` (`pkg/v1/tools`) |
 | Host callback broker | `2` | `hostconnections.Version` (`pkg/v1/hostconnections`) |
 | Resource-aware exec sessions | `2` | `exec.ResourceSessionWireVersion` (`pkg/v1/exec`) |
 | Resource-aware log sessions | `2` | `logs.ResourceSessionWireVersion` (`pkg/v1/logs`) |
@@ -140,7 +117,7 @@ A host and a plugin each state these versions, and they change independently: a 
 | go-plugin handshake cookie key (its value is the plugin ID) | `OMNIVIEW` | `sdk.HandshakeConfig` (`pkg/sdk`) |
 <!-- wire-table:end -->
 
-A successful handshake does not establish that the resource, tools or utility versions match; rebuild the host and the plugin together when one of those changes.
+A successful handshake does not establish that the resource or utility versions match; rebuild the host and the plugin together when one of those changes.
 
 ## Exec sessions: how they end
 
@@ -239,7 +216,6 @@ Register **one** resource provider. Within its catalog, advertise only the resou
 flowchart TD
     Plugin[Plugin process] --> Resource[resource capability]
     Plugin --> Logs[log capability]
-    Plugin --> Tools[tools capability]
     Resource --> Catalog[Catalog: required]
     Resource --> Get[Get: optional]
     Resource --> Enumerate[Enumerate: optional]
@@ -250,7 +226,7 @@ You do not register a new go-plugin service for each resource type or mutation v
 
 ## Share connection ownership
 
-When the resource provider supplies `ConnectionContextProvider`, SDK registration binds compatible utilities to that provider's connection registry. Do not create a second native-client registry just for logs, exec, metrics, or custom tools.
+When the resource provider supplies `ConnectionContextProvider`, SDK registration binds compatible utilities to that provider's connection registry. Do not create a second native-client registry just for logs, exec, metrics, or agent actions.
 
 Reference-bearing utility work requires its accepted catalog observation. Body-only or opaque utility work does not need a fabricated reference or catalog pin. An explicit route still requires the selected configured connection. Accepted sessions have utility-specific lifetimes; [manage connections](connections.md) before adding these integrations.
 
@@ -294,6 +270,6 @@ boundary.
 ## Next
 
 - [Expose a resource type and implement Get](resources.md).
-- [Expose a non-resource custom tool](tools.md).
+- [Expose agent-only work](#agent-only-work).
 - [Manage native clients](connections.md).
 - [Look up the resource API surface](resource-v2-api.md).

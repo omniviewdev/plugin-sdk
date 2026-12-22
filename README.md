@@ -8,7 +8,7 @@ Start with the [plugin author guides](docs/README.md),
 [run the read-only plugin quickstart](docs/quickstart.md), or
 [build a theme plugin without code](docs/themes.md).
 Use the [resource API reference](docs/resource-v2-api.md) for signatures and
-contracts or the [tools guide](docs/tools.md) for custom tools.
+contracts, or [agent-only work](docs/capabilities.md#agent-only-work) for what an agent may run.
 
 ## Internal Logging
 
@@ -378,22 +378,21 @@ The [Go package overview](pkg/resource/v2/doc.go) links those concepts to the
 get-only, controller lifecycle and custom-provider generation issuance.
 
 Resource RPC wire `5` carries strict JSON action descriptors with a required
-effect. Resource actions and the separate tools contract `3` share
+effect. Resource actions, connection actions and plugin actions share
 [`pkg/action`](pkg/action) descriptors and schemas. Rebuild host and plugin
 consumers when moving from an older resource wire; mismatched versions have no
 fallback. The host callback broker and resource-aware utility wire remain
 independently `2`; the plugin context metadata header remains `2`, distinct
 from go-plugin handshake `1`.
 
-SDK v0.41.0 adds `(*tools.PluginClient).CallToolWithDispatch` so a host can tell
-whether a failed tool call reached the RPC boundary. The tools wire and
-`Provider.CallTool` are unchanged. See the [tools guide](docs/tools.md#migrate-callers-together).
+SDK v0.41.0 added `(*tools.PluginClient).CallToolWithDispatch`. The custom tools
+lane, with that method, was removed later: see [Migrating plugin authoring](docs/plugins/MIGRATING.md).
 
 SDK v0.42.0 adds `Issuer.SignsIn`, an issuer that signs in the plugin's own
 connections when a host that negotiated `credential.prompt.v1` asks it to, and
 `DeviceCodePrompt.VerificationURIComplete`, the address that already carries a
 device code, on the origin of `VerificationURI`. Without prompts the issuer is an
-ordinary one; the resource, tools and broker wires are unchanged. See the
+ordinary one; the resource and broker wires are unchanged. See the
 [credential capability](docs/credentials-proposal.md#sign-a-connection-in).
 
 On wire `5`, negotiate optional traits separately from the wire version.

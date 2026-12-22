@@ -2,7 +2,7 @@
 
 **API status:** This reference targets SDK v0.45.0 with resource RPC wire `5` and host callback broker `2`. Rebuild hosts and providers together when changing wire versions. Optional action features are negotiated separately on wire `5`.
 
-[Documentation home](README.md) · [Quickstart](quickstart.md) · [Resource tasks](resources.md) · [Connections](connections.md) · [Custom tools](tools.md)
+[Documentation home](README.md) · [Quickstart](quickstart.md) · [Resource tasks](resources.md) · [Connections](connections.md) · [Agent-only work](capabilities.md#agent-only-work)
 
 Use this page to find interfaces, request fields, capabilities, values, and errors. Migrate and rebuild resource consumers together; no legacy resource-method fallback is provided. Use [advanced contracts](resource-v2-contracts.md) for admission edge cases, ownership, limits, and historical design rationale.
 
@@ -1017,7 +1017,7 @@ The [advanced export inventory](resource-v2-contracts.md#export-inventory) separ
 
 - [Add a resource operation](resources.md).
 - [Own a native connection lifecycle](connections.md).
-- [Expose a non-resource tool](tools.md).
+- [Expose agent-only work](capabilities.md#agent-only-work).
 - Look up [concurrency and ownership](resource-v2-contracts.md#concurrency-and-ownership), [safety ceilings](resource-v2-contracts.md#safety-ceilings-and-exclusions), or [recorded boundary decisions](resource-v2-contracts.md#cleanup-contract-decisions).
 
 ## Link keys

@@ -22,6 +22,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/emptypb"
 
 	cw "github.com/omniviewdev/plugin-sdk/internal/credentialwire"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -29,9 +30,8 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/utils/timeutil"
-	"github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
-	toolspb "github.com/omniviewdev/plugin-sdk/proto/v1/tools"
+	settingspb "github.com/omniviewdev/plugin-sdk/proto/v1/settings"
 )
 
 // Observe the SDK's gRPC duration instruments through the existing metric API,
@@ -212,14 +212,18 @@ func assertCredentialTelemetry(t *testing.T, obs rpcRecorder, name string, expec
 	}
 }
 
-type toolsProbe struct {
-	toolspb.UnimplementedToolsPluginServer
+// ordinaryProbe is a service that has nothing to do with credentials: the settings service, whose one unary call stands
+// for every ordinary service of a plugin.
+type ordinaryProbe struct {
+	settingspb.UnimplementedSettingsPluginServer
 	received chan *types.PluginContext
 }
 
-func (t toolsProbe) ListTools(ctx context.Context, req *toolspb.ListToolsRequest) (*toolspb.ListToolsResponse, error) {
+func (t ordinaryProbe) ListSettings(
+	ctx context.Context, _ *emptypb.Empty,
+) (*settingspb.ListSettingsResponse, error) {
 	t.received <- types.PluginContextFromContext(ctx)
-	return &toolspb.ListToolsResponse{ContractVersion: req.GetContractVersion()}, nil
+	return &settingspb.ListSettingsResponse{}, nil
 }
 
 type spanShape struct {
@@ -228,23 +232,23 @@ type spanShape struct {
 	attrs       []attribute.KeyValue
 }
 
-func TestToolsSpansAndAmbientContextAreUnchanged(t *testing.T) {
+func TestOrdinarySpansAndAmbientContextAreUnchanged(t *testing.T) {
 	var baseline []spanShape
 	var ordinary []rpcMetricRecord
 	for _, mode := range []struct{ sdkFilter, observer bool }{{false, false}, {true, false}, {true, true}} {
 		obs := installRPCRecorder(t)
-		shapes := recordToolsCall(t, obs, mode.sdkFilter, mode.observer)
+		shapes := recordOrdinaryCall(t, obs, mode.sdkFilter, mode.observer)
 		require.Len(t, shapes, 2)
 		metrics := obs.metrics.snapshot()
 		require.True(t, slices.ContainsFunc(metrics, func(r rpcMetricRecord) bool {
-			return strings.HasSuffix(r.method, "ListTools")
+			return strings.HasSuffix(r.method, "ListSettings")
 		}), "the unfiltered RPC must produce a duration with its method")
 		if !mode.sdkFilter {
 			baseline = shapes
 		} else {
-			require.ElementsMatch(t, baseline, shapes, "existing Tools client and server span names and attributes")
+			require.ElementsMatch(t, baseline, shapes, "existing client and server span names and attributes")
 			if mode.observer {
-				require.ElementsMatch(t, ordinary, metrics, "the credential option must neither add nor change Tools metrics")
+				require.ElementsMatch(t, ordinary, metrics, "the credential option must not change ordinary metrics")
 			} else {
 				ordinary = metrics
 			}
@@ -252,7 +256,7 @@ func TestToolsSpansAndAmbientContextAreUnchanged(t *testing.T) {
 	}
 }
 
-func recordToolsCall(t *testing.T, obs rpcRecorder, sdkFilter, observer bool) []spanShape {
+func recordOrdinaryCall(t *testing.T, obs rpcRecorder, sdkFilter, observer bool) []spanShape {
 	t.Helper()
 	transport := testTLS(t, timeutil.NewFakeClock())
 	var server *grpc.Server
@@ -268,16 +272,14 @@ func recordToolsCall(t *testing.T, obs rpcRecorder, sdkFilter, observer bool) []
 	if observer {
 		dial = append(dial, new(Plugin).GRPCDialOption())
 	}
-	peer := toolsProbe{received: make(chan *types.PluginContext, 1)}
-	toolspb.RegisterToolsPluginServer(server, peer)
+	peer := ordinaryProbe{received: make(chan *types.PluginContext, 1)}
+	settingspb.RegisterSettingsPluginServer(server, peer)
 	conn := connectFixture(t, server, transport, dial)
 	ctx := ambientContext(t.Context())
-	_, err := toolspb.NewToolsPluginClient(conn).ListTools(ctx, &toolspb.ListToolsRequest{
-		ContractVersion: tools.ContractVersion,
-	})
+	_, err := settingspb.NewSettingsPluginClient(conn).ListSettings(ctx, &emptypb.Empty{})
 	require.NoError(t, err)
 	server.GracefulStop() // Wait for server End stats, not a duration-based verdict.
-	pc := awaitValue(t, peer.received, "ordinary Tools context")
+	pc := awaitValue(t, peer.received, "ordinary context")
 	if sdkFilter {
 		require.NotNil(t, pc)
 		require.Equal(t, canary, pc.Connection.ID)

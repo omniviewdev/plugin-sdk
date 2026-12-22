@@ -13,7 +13,6 @@ import (
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/resource/v2/internal/wirecost"
-	toolspb "github.com/omniviewdev/plugin-sdk/proto/v1/tools"
 )
 
 // WirePolicy is an implementation-candidate transport ceiling, not predicate policy or an SLO.
@@ -478,15 +477,6 @@ func (b *wireBudget) consumeBytes(
 		return 0, err
 	}
 	if f.Kind() != protoreflect.MessageKind {
-		// Count entries, even empty ones, before protobuf can allocate the list.
-		// They also consume the node budget, as the old nested descriptors did.
-		if f.FullName() == toolsWireNamespace+".ListToolsResponse.descriptors_json" {
-			s.records++
-			if s.records > toolspb.MaxCatalogDescriptors {
-				return 0, limited("tool catalog descriptors exceed limit")
-			}
-			return n, b.admitNode(MaxNodes)
-		}
 		return n, nil
 	}
 	if err := b.message(v, f.Message(), depth+1); err != nil {

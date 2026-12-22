@@ -220,7 +220,7 @@ type Descriptor struct {
 	// a polling period, and nothing runs an action on a timer.
 	MinIntervalMs uint32 `json:"minIntervalMs,omitempty"`
 	// ConnectionOwner names the plugin that owns the connection borrowed by
-	// a connection-scoped tool or a finite connection action without a preview.
+	// a finite connection action without a preview.
 	ConnectionOwner string `json:"connectionOwner,omitempty"`
 }
 

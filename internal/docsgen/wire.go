@@ -20,7 +20,6 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/networker"
-	"github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
 const (
@@ -52,7 +51,6 @@ func WireRows() []WireRow {
 	frame := signals.CurrentVersion()
 	return []WireRow{
 		row("Resource RPC", number(resourcev2.WireVersion), "resourcev2.WireVersion", "pkg/resource/v2"),
-		row("Custom tools contract", number(tools.ContractVersion), "tools.ContractVersion", "pkg/v1/tools"),
 		row("Host callback broker", number(hostconnections.Version), "hostconnections.Version", "pkg/v1/hostconnections"),
 		row("Resource-aware exec sessions", number(exec.ResourceSessionWireVersion),
 			"exec.ResourceSessionWireVersion", "pkg/v1/exec"),

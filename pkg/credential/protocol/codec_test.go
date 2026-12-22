@@ -10,21 +10,21 @@ import (
 	"google.golang.org/grpc/mem"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
-	toolspb "github.com/omniviewdev/plugin-sdk/proto/v1/tools"
+	hostconnectionspb "github.com/omniviewdev/plugin-sdk/proto/v1/hostconnections"
 )
 
 // This test binary imports the negotiation leaf and generated bindings, not
-// the author API or SDK. Unknown tools fields must survive the stock decoder.
+// the author API or SDK. Unknown fields of a stock-decoded message must survive.
 func TestCredentialImportPreservesStockCodec(t *testing.T) {
 	material := []protocol.Feature{protocol.FeatureMaterial}
 	if _, err := protocol.Negotiate(protocol.Version, protocol.Version, material, material, nil); err != nil {
 		t.Fatal(err)
 	}
 	unknown := []byte{120, 1}
-	var in toolspb.ListToolsRequest
+	var in hostconnectionspb.CallRequest
 	if err := encoding.GetCodecV2("proto").Unmarshal(mem.BufferSlice{mem.SliceBuffer(unknown)}, &in); err != nil ||
 		!bytes.Equal(in.ProtoReflect().GetUnknown(), unknown) {
-		t.Fatal("importing negotiation changed the stock tools decoder")
+		t.Fatal("importing negotiation changed the stock decoder")
 	}
 }
 

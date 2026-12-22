@@ -95,7 +95,6 @@ Use the [quickstart checkpoints](quickstart.md), existing native-boundary confor
 | Name | Current meaning |
 | --- | --- |
 | Resource wire version `5` | Schema-independent resource contract with shared action descriptors and one closed [relationship vocabulary](resource-v2-api.md#relationships); negotiate [optional action traits](resource-v2-api.md#action-feature-negotiation) on this wire |
-| Custom tools contract `3` | Separate unary tool protocol that uses the same descriptors and schema subset |
 | Shared SDK/go-plugin protocol `1` | Process/lifecycle transport version; not bumped merely by resource v2 |
 | `pkg/v1/exec`, `logs`, `metric`, … | Retained utility package paths |
 | Go module release tag | Coordinated publication decision; not inferred from the numbers above |

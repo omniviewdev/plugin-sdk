@@ -26,7 +26,6 @@ func rows() []testRow {
 		{name: "log.v2", backend: true},
 		{name: "metric", backend: true},
 		{name: "settings", backend: true},
-		{name: "tools", backend: true},
 		{name: "credential", backend: true},
 		{name: "ui", ui: true},
 		{name: "visuals", data: true},
@@ -46,7 +45,7 @@ func TestCapabilitySignalsIsABackendCapability(t *testing.T) {
 	require.True(t, capability.HasBackend([]string{"signals"}))
 	names := capability.Names()
 	require.Equal(t, "signals", names[len(names)-1], "the row is the last one")
-	require.Len(t, names, 15)
+	require.Len(t, names, 14)
 	require.NoError(t, capability.Validate([]string{"signals", "log.v2"}), "it is declared beside the log capabilities")
 }
 
@@ -81,6 +80,8 @@ func TestNamesIsACopy(t *testing.T) {
 func TestParseRefusesWhatIsNotAName(t *testing.T) {
 	for _, name := range []string{
 		"", "Resource", "UI", "THEMES", "log.V2", " ui", "ui ", "agents", "Agent", "credential-future",
+		// The custom tools lane is gone: its capability is no longer a name.
+		"tools", "Tools",
 	} {
 		parsed, ok := capability.Parse(name)
 		require.False(t, ok, name)

@@ -4,7 +4,7 @@
 
 The user accepted the SDK direction and authorized MCP alignment. The current
 author-facing contracts are documented in [the API reference](resource-v2-api.md),
-[custom tools guide](tools.md), and [capability profile](capabilities.md).
+[agent-only work](capabilities.md#agent-only-work), and [capability profile](capabilities.md).
 Acceptance is not merge, release, tag, publication, API-freeze, or SDK-completion
 approval.
 

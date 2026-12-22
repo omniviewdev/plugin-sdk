@@ -73,6 +73,7 @@ var manifestTable = map[string]answers{
 	"reject/retired-schema-version-key.yaml":       refused(`plugin.yaml: line 3: plugin manifest key "schema_version" was removed; delete it (at schema_version)`),
 	"reject/retired-sdk-protocol-version-key.yaml": refused(`plugin.yaml: line 3: plugin manifest key "sdk_protocol_version" was removed; the SDK sends the protocol it was built with (at sdk_protocol_version)`),
 	"reject/retired-theme-key.yaml":                refused(`plugin.yaml: line 3: plugin manifest key "theme" has been renamed to "accent" (at theme)`),
+	"reject/tools-capability.yaml":                 refused(`unknown capability "tools"`),
 	"reject/unknown-agent-key.yaml":                refused(`plugin.yaml: line 5: unknown key "rules" (at agent.rules)`),
 	"reject/unknown-capability.yaml":               refused(`unknown capability "bogus"`),
 	"reject/unknown-list-item-key.yaml":            refused(`plugin.yaml: line 5: unknown key "phone" (at maintainers[0].phone)`),

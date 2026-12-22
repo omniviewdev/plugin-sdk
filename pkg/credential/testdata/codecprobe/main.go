@@ -19,14 +19,13 @@ import (
 	logspb "github.com/omniviewdev/plugin-sdk/proto/v1/logs"
 	metricpb "github.com/omniviewdev/plugin-sdk/proto/v1/metric"
 	networkerpb "github.com/omniviewdev/plugin-sdk/proto/v1/networker"
-	toolspb "github.com/omniviewdev/plugin-sdk/proto/v1/tools"
 )
 
 func main() {
 	codec := encoding.GetCodecV2("proto")
 	unknown := []byte{0xf8, 0x7f, 1} // Unknown varint field 2047.
 	for _, message := range []proto.Message{
-		&toolspb.ListToolsRequest{}, &resourcepb.Request{}, &hostpb.CallRequest{}, &pb.Version{},
+		&resourcepb.Request{}, &hostpb.CallRequest{}, &pb.Version{},
 		&execpb.ResourceSessionResponse{}, &logspb.ResourceLogSessionResponse{},
 		&metricpb.FiniteMetricCapabilities{}, &networkerpb.ResourcePortForwardSessionResponse{},
 		&activitypb.BindRequest{}, &execpb.SessionOptions{},
