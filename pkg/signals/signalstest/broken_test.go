@@ -667,6 +667,14 @@ func ended(ctx context.Context, sink signals.Sink) {
 	_ = sink.Report(ctx, signals.SessionEvent{Kind: signals.SessionEnded, Cause: signals.EndCompleted})
 }
 
+// countsTooManyDropped reports a summary whose count of dropped sources is over the cap on sources.
+func countsTooManyDropped(ctx context.Context, _ signals.OpenRequest, sink signals.Sink) {
+	_ = sink.Report(ctx, signals.SessionEvent{
+		Kind: signals.SessionSummary, Summary: signals.Summary{Dropped: new(signals.MaxSourceCount + 1)},
+	})
+	ended(ctx, sink)
+}
+
 // repeatsAnEntry sends the entries of its subject and its source again in its second frame, with the numbers that it
 // sent them under.
 func repeatsAnEntry(ctx context.Context, _ signals.OpenRequest, sink signals.Sink) {

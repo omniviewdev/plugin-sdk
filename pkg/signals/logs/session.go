@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -55,6 +56,11 @@ type session struct {
 	removedSeq uint64
 	removedN   int
 	removedQ   []string
+	// leftOut names the sources that the resolver named and the catalog does not hold because they were left out, at
+	// most maxExamined of them, and unexamined is how many of the first listing were past what is looked at. Together
+	// they are the dropped count of the summaries.
+	leftOut    map[string]struct{}
+	unexamined int
 	// wants are the changes of selection that wait to go to the scheduler in one call.
 	wants []SourceWant
 	// cancelReport ends the report of the end of a session that failed, which waits for the sink.
@@ -142,7 +148,8 @@ func (l *Service) Open(ctx context.Context, req signals.OpenRequest, sink signal
 // populate gives the sources of the first listing to the catalog, as many as are looked at, and counts the others.
 func (s *session) populate(listed []LogSource) {
 	if len(listed) > maxExamined {
-		s.svc.dropped.Add(int64(len(listed) - maxExamined))
+		s.unexamined = len(listed) - maxExamined
+		s.svc.dropped.Add(int64(s.unexamined))
 	}
 	for i := range min(len(listed), maxExamined) {
 		s.upsert(listed[i], "")
@@ -279,7 +286,30 @@ func (s *session) apply(ev SourceEvent) {
 
 // syncLocked tells the scheduler what the summary says of the catalog.
 func (s *session) syncLocked() {
-	_ = s.sched.SetCatalog(s.ctx, CatalogInfo{Total: s.nLive, Revision: s.revision, Stopped: s.stopped})
+	_ = s.sched.SetCatalog(s.ctx, CatalogInfo{
+		Total: s.nLive, Revision: s.revision, Stopped: s.stopped, Dropped: new(len(s.leftOut) + s.unexamined),
+	})
+}
+
+// leftOutKey is what leftOut holds of an id: an id that is over its bound is cut to it, so that what a session holds of
+// what it left out is bounded.
+func leftOutKey(id string) string { return id[:min(len(id), signals.MaxSourceIDBytes)] }
+
+// leaveOut counts a source that was left out. One that the catalog holds, as one whose new description or instance is
+// refused, stays as it was and is not counted.
+func (s *session) leaveOut(id string) {
+	s.svc.dropped.Add(1)
+	if e := s.cat.get(id); e != nil && !e.removed {
+		return
+	}
+	key := leftOutKey(id)
+	if _, counted := s.leftOut[key]; counted || len(s.leftOut) >= maxExamined {
+		return
+	}
+	if s.leftOut == nil {
+		s.leftOut = make(map[string]struct{})
+	}
+	s.leftOut[strings.Clone(key)] = struct{}{}
 }
 
 // reasonLine is the line that says why, in the words of the SDK and the reason that the resolver gave, cleaned.
@@ -295,7 +325,7 @@ func reasonLine(word, reason string) string {
 // dropped alone.
 func (s *session) upsert(src LogSource, reason string) {
 	if sourceProblem(&src) != "" {
-		s.svc.dropped.Add(1)
+		s.leaveOut(src.ID)
 		return
 	}
 	old := s.cat.get(src.ID)
@@ -303,7 +333,7 @@ func (s *session) upsert(src LogSource, reason string) {
 	switch {
 	case old == nil || old.removed:
 		if s.nLive >= MaxCatalogSources || !s.schedule(e, "") {
-			s.svc.dropped.Add(1)
+			s.leaveOut(src.ID)
 			return
 		}
 		if old != nil {
@@ -330,10 +360,11 @@ func (s *session) upsert(src LogSource, reason string) {
 			first = reasonLine("restarted", reason)
 		}
 		if !s.replace(old, e, first) {
-			s.svc.dropped.Add(1)
+			s.leaveOut(src.ID)
 			return // the scheduler refused it: the source goes on as it was
 		}
 	}
+	delete(s.leftOut, src.ID)
 	s.cat.put(e)
 	s.revision++
 }
@@ -418,6 +449,7 @@ func (s *session) openRequest(ref SourceRef, src LogSource, sr StreamRequest) Op
 // remove takes a source out of the catalog, and keeps it there as removed: the latest MaxRemovedSources of them are
 // kept, and every one that a selection pins.
 func (s *session) remove(id, reason string) {
+	delete(s.leftOut, leftOutKey(id))
 	if len(id) > signals.MaxSourceIDBytes {
 		return
 	}

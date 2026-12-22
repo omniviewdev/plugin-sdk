@@ -1943,8 +1943,12 @@ type Summary struct {
 	Ceiling        int64                  `protobuf:"varint,9,opt,name=ceiling,proto3" json:"ceiling,omitempty"`
 	Revision       uint64                 `protobuf:"varint,10,opt,name=revision,proto3" json:"revision,omitempty"`
 	CatalogStopped bool                   `protobuf:"varint,11,opt,name=catalog_stopped,json=catalogStopped,proto3" json:"catalog_stopped,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The sources that the plugin named for this session and left out of its catalog: a description beyond its bounds, a
+	// catalog or a listing that was full, or a source that the session had no room to schedule. It counts sources, and
+	// never log lines, and a read of rows does not add to it.
+	Dropped       *int64 `protobuf:"varint,12,opt,name=dropped,proto3,oneof" json:"dropped,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Summary) Reset() {
@@ -2052,6 +2056,13 @@ func (x *Summary) GetCatalogStopped() bool {
 		return x.CatalogStopped
 	}
 	return false
+}
+
+func (x *Summary) GetDropped() int64 {
+	if x != nil && x.Dropped != nil {
+		return *x.Dropped
+	}
+	return 0
 }
 
 type SourcePage struct {
@@ -4681,7 +4692,7 @@ const file_proto_v1_signals_signals_proto_rawDesc = "" +
 	"\rended_message\x18\n" +
 	" \x01(\tR\fendedMessage\x12\x1a\n" +
 	"\bselected\x18\v \x01(\bR\bselected\x12\x16\n" +
-	"\x06pinned\x18\f \x01(\bR\x06pinned\"\x92\x03\n" +
+	"\x06pinned\x18\f \x01(\bR\x06pinned\"\xbd\x03\n" +
 	"\aSummary\x12\x19\n" +
 	"\x05total\x18\x01 \x01(\x03H\x00R\x05total\x88\x01\x01\x12\x1f\n" +
 	"\bselected\x18\x02 \x01(\x03H\x01R\bselected\x88\x01\x01\x12\x1d\n" +
@@ -4694,14 +4705,17 @@ const file_proto_v1_signals_signals_proto_rawDesc = "" +
 	"\aceiling\x18\t \x01(\x03R\aceiling\x12\x1a\n" +
 	"\brevision\x18\n" +
 	" \x01(\x04R\brevision\x12'\n" +
-	"\x0fcatalog_stopped\x18\v \x01(\bR\x0ecatalogStoppedB\b\n" +
+	"\x0fcatalog_stopped\x18\v \x01(\bR\x0ecatalogStopped\x12\x1d\n" +
+	"\adropped\x18\f \x01(\x03H\x05R\adropped\x88\x01\x01B\b\n" +
 	"\x06_totalB\v\n" +
 	"\t_selectedB\n" +
 	"\n" +
 	"\b_waitingB\n" +
 	"\n" +
 	"\b_pendingB\t\n" +
-	"\a_failed\"\x86\x02\n" +
+	"\a_failedB\n" +
+	"\n" +
+	"\b_dropped\"\x86\x02\n" +
 	"\n" +
 	"SourcePage\x12=\n" +
 	"\asources\x18\x01 \x03(\v2#.omniview.sdk.signals.v1.SourceInfoR\asources\x12\x12\n" +

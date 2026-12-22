@@ -144,7 +144,7 @@ func wireSummary() signals.SessionEvent {
 	return signals.SessionEvent{
 		Kind: signals.SessionSummary,
 		Summary: signals.Summary{
-			Total: new(120), Selected: new(20), Waiting: new(0), Streaming: 20, FailureClass: "unavailable",
+			Total: new(120), Selected: new(20), Waiting: new(0), Dropped: new(3), Streaming: 20, FailureClass: "unavailable",
 			Limit: 20, Ceiling: 100, Revision: 9, CatalogStopped: true,
 		},
 	}

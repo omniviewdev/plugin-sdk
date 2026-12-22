@@ -19,6 +19,9 @@ const SummaryInterval = 250 * time.Millisecond
 
 // CatalogInfo is what the catalog of a session tells its scheduler for the summary.
 type CatalogInfo struct {
+	// Dropped counts the sources that the catalog's owner named for this session and left out of the catalog; see
+	// signals.Summary.Dropped. Nil is an owner that does not count them.
+	Dropped *int
 	// Total is the sources of the catalog that are not removed.
 	Total int
 	// Revision counts the changes of the selection, the limit and the catalog, and starts at 1.
@@ -50,6 +53,10 @@ func (i inspector) Info(ref SourceRef) (signals.SourceInfo, bool) {
 // SetCatalog sets what the summary says of the catalog, and starts the summaries: a summary is reported when the
 // counts change, at most once in SummaryInterval, as the latest of them.
 func (s *Scheduler) SetCatalog(ctx context.Context, info CatalogInfo) error {
+	if info.Dropped != nil {
+		// A copy, which the caller cannot change under the loop, and within what a report may hold.
+		info.Dropped = new(min(*info.Dropped, signals.MaxSourceCount))
+	}
 	return s.call(ctx, func() error {
 		s.cat = &info
 		s.summaryDirty = true
@@ -179,6 +186,7 @@ func (s *Scheduler) summary() signals.Summary {
 		Waiting:        new(c[signals.StateWaiting]),
 		Pending:        new(c[signals.StatePending]),
 		Failed:         new(c[signals.StateFailed]),
+		Dropped:        s.cat.Dropped,
 		Streaming:      c[signals.StateConnecting] + c[signals.StateStreaming] + c[signals.StateReconnecting],
 		FailureClass:   s.eng.failureClass(),
 		Limit:          s.eng.cfg.Limit,
