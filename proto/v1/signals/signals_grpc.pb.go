@@ -19,9 +19,10 @@ import (
 const _ = grpc.SupportPackageIsVersion7
 
 const (
-	SignalsPlugin_Describe_FullMethodName = "/omniview.sdk.signals.v1.SignalsPlugin/Describe"
-	SignalsPlugin_Query_FullMethodName    = "/omniview.sdk.signals.v1.SignalsPlugin/Query"
-	SignalsPlugin_Open_FullMethodName     = "/omniview.sdk.signals.v1.SignalsPlugin/Open"
+	SignalsPlugin_Describe_FullMethodName  = "/omniview.sdk.signals.v1.SignalsPlugin/Describe"
+	SignalsPlugin_Query_FullMethodName     = "/omniview.sdk.signals.v1.SignalsPlugin/Query"
+	SignalsPlugin_Open_FullMethodName      = "/omniview.sdk.signals.v1.SignalsPlugin/Open"
+	SignalsPlugin_Configure_FullMethodName = "/omniview.sdk.signals.v1.SignalsPlugin/Configure"
 )
 
 // SignalsPluginClient is the client API for SignalsPlugin service.
@@ -35,6 +36,11 @@ type SignalsPluginClient interface {
 	// Open carries every live session of the plugin on one stream. The host sends OpenInput and the plugin sends
 	// OpenOutput.
 	Open(ctx context.Context, opts ...grpc.CallOption) (SignalsPlugin_OpenClient, error)
+	// Configure does one operation of the datasource surface of a plugin: it says what settings a datasource takes, or
+	// lists, saves, deletes or tests datasources, discovers label values or previews a recipe. A plugin that does not
+	// serve it answers Unimplemented. No message of it holds a secret: a datasource's credential is bound to a
+	// credential slot of its connection through the credential service, and only the name of the slot is said here.
+	Configure(ctx context.Context, in *ConfigureRequest, opts ...grpc.CallOption) (*ConfigureResponse, error)
 }
 
 type signalsPluginClient struct {
@@ -94,6 +100,15 @@ func (x *signalsPluginOpenClient) Recv() (*OpenOutput, error) {
 	return m, nil
 }
 
+func (c *signalsPluginClient) Configure(ctx context.Context, in *ConfigureRequest, opts ...grpc.CallOption) (*ConfigureResponse, error) {
+	out := new(ConfigureResponse)
+	err := c.cc.Invoke(ctx, SignalsPlugin_Configure_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // SignalsPluginServer is the server API for SignalsPlugin service.
 // All implementations should embed UnimplementedSignalsPluginServer
 // for forward compatibility
@@ -105,6 +120,11 @@ type SignalsPluginServer interface {
 	// Open carries every live session of the plugin on one stream. The host sends OpenInput and the plugin sends
 	// OpenOutput.
 	Open(SignalsPlugin_OpenServer) error
+	// Configure does one operation of the datasource surface of a plugin: it says what settings a datasource takes, or
+	// lists, saves, deletes or tests datasources, discovers label values or previews a recipe. A plugin that does not
+	// serve it answers Unimplemented. No message of it holds a secret: a datasource's credential is bound to a
+	// credential slot of its connection through the credential service, and only the name of the slot is said here.
+	Configure(context.Context, *ConfigureRequest) (*ConfigureResponse, error)
 }
 
 // UnimplementedSignalsPluginServer should be embedded to have forward compatible implementations.
@@ -119,6 +139,9 @@ func (UnimplementedSignalsPluginServer) Query(context.Context, *QueryRequest) (*
 }
 func (UnimplementedSignalsPluginServer) Open(SignalsPlugin_OpenServer) error {
 	return status.Errorf(codes.Unimplemented, "method Open not implemented")
+}
+func (UnimplementedSignalsPluginServer) Configure(context.Context, *ConfigureRequest) (*ConfigureResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method Configure not implemented")
 }
 
 // UnsafeSignalsPluginServer may be embedded to opt out of forward compatibility for this service.
@@ -194,6 +217,24 @@ func (x *signalsPluginOpenServer) Recv() (*OpenInput, error) {
 	return m, nil
 }
 
+func _SignalsPlugin_Configure_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ConfigureRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SignalsPluginServer).Configure(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SignalsPlugin_Configure_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SignalsPluginServer).Configure(ctx, req.(*ConfigureRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // SignalsPlugin_ServiceDesc is the grpc.ServiceDesc for SignalsPlugin service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -208,6 +249,10 @@ var SignalsPlugin_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Query",
 			Handler:    _SignalsPlugin_Query_Handler,
+		},
+		{
+			MethodName: "Configure",
+			Handler:    _SignalsPlugin_Configure_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

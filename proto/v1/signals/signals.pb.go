@@ -313,6 +313,124 @@ func (EndCause) EnumDescriptor() ([]byte, []int) {
 	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{4}
 }
 
+// What a value of a setting of a datasource is. There is no type of a secret.
+type SettingType int32
+
+const (
+	SettingType_SETTING_TYPE_UNSPECIFIED SettingType = 0
+	SettingType_SETTING_TYPE_TEXT        SettingType = 1
+	SettingType_SETTING_TYPE_URL         SettingType = 2
+	SettingType_SETTING_TYPE_INTEGER     SettingType = 3
+	SettingType_SETTING_TYPE_BOOLEAN     SettingType = 4
+	SettingType_SETTING_TYPE_CHOICE      SettingType = 5
+)
+
+// Enum value maps for SettingType.
+var (
+	SettingType_name = map[int32]string{
+		0: "SETTING_TYPE_UNSPECIFIED",
+		1: "SETTING_TYPE_TEXT",
+		2: "SETTING_TYPE_URL",
+		3: "SETTING_TYPE_INTEGER",
+		4: "SETTING_TYPE_BOOLEAN",
+		5: "SETTING_TYPE_CHOICE",
+	}
+	SettingType_value = map[string]int32{
+		"SETTING_TYPE_UNSPECIFIED": 0,
+		"SETTING_TYPE_TEXT":        1,
+		"SETTING_TYPE_URL":         2,
+		"SETTING_TYPE_INTEGER":     3,
+		"SETTING_TYPE_BOOLEAN":     4,
+		"SETTING_TYPE_CHOICE":      5,
+	}
+)
+
+func (x SettingType) Enum() *SettingType {
+	p := new(SettingType)
+	*p = x
+	return p
+}
+
+func (x SettingType) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (SettingType) Descriptor() protoreflect.EnumDescriptor {
+	return file_proto_v1_signals_signals_proto_enumTypes[5].Descriptor()
+}
+
+func (SettingType) Type() protoreflect.EnumType {
+	return &file_proto_v1_signals_signals_proto_enumTypes[5]
+}
+
+func (x SettingType) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use SettingType.Descriptor instead.
+func (SettingType) EnumDescriptor() ([]byte, []int) {
+	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{5}
+}
+
+// Why a test of a datasource did not pass.
+type SettingIssueCode int32
+
+const (
+	SettingIssueCode_SETTING_ISSUE_CODE_UNSPECIFIED  SettingIssueCode = 0
+	SettingIssueCode_SETTING_ISSUE_CODE_REQUIRED     SettingIssueCode = 1
+	SettingIssueCode_SETTING_ISSUE_CODE_INVALID      SettingIssueCode = 2
+	SettingIssueCode_SETTING_ISSUE_CODE_UNREACHABLE  SettingIssueCode = 3
+	SettingIssueCode_SETTING_ISSUE_CODE_UNAUTHORIZED SettingIssueCode = 4
+	SettingIssueCode_SETTING_ISSUE_CODE_FAILED       SettingIssueCode = 5
+)
+
+// Enum value maps for SettingIssueCode.
+var (
+	SettingIssueCode_name = map[int32]string{
+		0: "SETTING_ISSUE_CODE_UNSPECIFIED",
+		1: "SETTING_ISSUE_CODE_REQUIRED",
+		2: "SETTING_ISSUE_CODE_INVALID",
+		3: "SETTING_ISSUE_CODE_UNREACHABLE",
+		4: "SETTING_ISSUE_CODE_UNAUTHORIZED",
+		5: "SETTING_ISSUE_CODE_FAILED",
+	}
+	SettingIssueCode_value = map[string]int32{
+		"SETTING_ISSUE_CODE_UNSPECIFIED":  0,
+		"SETTING_ISSUE_CODE_REQUIRED":     1,
+		"SETTING_ISSUE_CODE_INVALID":      2,
+		"SETTING_ISSUE_CODE_UNREACHABLE":  3,
+		"SETTING_ISSUE_CODE_UNAUTHORIZED": 4,
+		"SETTING_ISSUE_CODE_FAILED":       5,
+	}
+)
+
+func (x SettingIssueCode) Enum() *SettingIssueCode {
+	p := new(SettingIssueCode)
+	*p = x
+	return p
+}
+
+func (x SettingIssueCode) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (SettingIssueCode) Descriptor() protoreflect.EnumDescriptor {
+	return file_proto_v1_signals_signals_proto_enumTypes[6].Descriptor()
+}
+
+func (SettingIssueCode) Type() protoreflect.EnumType {
+	return &file_proto_v1_signals_signals_proto_enumTypes[6]
+}
+
+func (x SettingIssueCode) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use SettingIssueCode.Descriptor instead.
+func (SettingIssueCode) EnumDescriptor() ([]byte, []int) {
+	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{6}
+}
+
 type DescribeRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Connection    string                 `protobuf:"bytes,1,opt,name=connection,proto3" json:"connection,omitempty"`
@@ -2971,6 +3089,1115 @@ func (*Opened) Descriptor() ([]byte, []int) {
 	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{36}
 }
 
+type ConfigureRequest struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Connection string                 `protobuf:"bytes,1,opt,name=connection,proto3" json:"connection,omitempty"`
+	// How long the plugin has from when it takes the request, in nanoseconds.
+	DeadlineNs int64 `protobuf:"varint,2,opt,name=deadline_ns,json=deadlineNs,proto3" json:"deadline_ns,omitempty"`
+	// Types that are valid to be assigned to Operation:
+	//
+	//	*ConfigureRequest_Settings
+	//	*ConfigureRequest_List
+	//	*ConfigureRequest_Save
+	//	*ConfigureRequest_Delete
+	//	*ConfigureRequest_Test
+	//	*ConfigureRequest_Discover
+	//	*ConfigureRequest_Preview
+	Operation     isConfigureRequest_Operation `protobuf_oneof:"operation"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ConfigureRequest) Reset() {
+	*x = ConfigureRequest{}
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConfigureRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConfigureRequest) ProtoMessage() {}
+
+func (x *ConfigureRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConfigureRequest.ProtoReflect.Descriptor instead.
+func (*ConfigureRequest) Descriptor() ([]byte, []int) {
+	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *ConfigureRequest) GetConnection() string {
+	if x != nil {
+		return x.Connection
+	}
+	return ""
+}
+
+func (x *ConfigureRequest) GetDeadlineNs() int64 {
+	if x != nil {
+		return x.DeadlineNs
+	}
+	return 0
+}
+
+func (x *ConfigureRequest) GetOperation() isConfigureRequest_Operation {
+	if x != nil {
+		return x.Operation
+	}
+	return nil
+}
+
+func (x *ConfigureRequest) GetSettings() *ReadSettings {
+	if x != nil {
+		if x, ok := x.Operation.(*ConfigureRequest_Settings); ok {
+			return x.Settings
+		}
+	}
+	return nil
+}
+
+func (x *ConfigureRequest) GetList() *ListDatasources {
+	if x != nil {
+		if x, ok := x.Operation.(*ConfigureRequest_List); ok {
+			return x.List
+		}
+	}
+	return nil
+}
+
+func (x *ConfigureRequest) GetSave() *Datasource {
+	if x != nil {
+		if x, ok := x.Operation.(*ConfigureRequest_Save); ok {
+			return x.Save
+		}
+	}
+	return nil
+}
+
+func (x *ConfigureRequest) GetDelete() *DeleteDatasource {
+	if x != nil {
+		if x, ok := x.Operation.(*ConfigureRequest_Delete); ok {
+			return x.Delete
+		}
+	}
+	return nil
+}
+
+func (x *ConfigureRequest) GetTest() *Datasource {
+	if x != nil {
+		if x, ok := x.Operation.(*ConfigureRequest_Test); ok {
+			return x.Test
+		}
+	}
+	return nil
+}
+
+func (x *ConfigureRequest) GetDiscover() *DiscoverRequest {
+	if x != nil {
+		if x, ok := x.Operation.(*ConfigureRequest_Discover); ok {
+			return x.Discover
+		}
+	}
+	return nil
+}
+
+func (x *ConfigureRequest) GetPreview() *PreviewRequest {
+	if x != nil {
+		if x, ok := x.Operation.(*ConfigureRequest_Preview); ok {
+			return x.Preview
+		}
+	}
+	return nil
+}
+
+type isConfigureRequest_Operation interface {
+	isConfigureRequest_Operation()
+}
+
+type ConfigureRequest_Settings struct {
+	Settings *ReadSettings `protobuf:"bytes,3,opt,name=settings,proto3,oneof"`
+}
+
+type ConfigureRequest_List struct {
+	List *ListDatasources `protobuf:"bytes,4,opt,name=list,proto3,oneof"`
+}
+
+type ConfigureRequest_Save struct {
+	Save *Datasource `protobuf:"bytes,5,opt,name=save,proto3,oneof"`
+}
+
+type ConfigureRequest_Delete struct {
+	Delete *DeleteDatasource `protobuf:"bytes,6,opt,name=delete,proto3,oneof"`
+}
+
+type ConfigureRequest_Test struct {
+	Test *Datasource `protobuf:"bytes,7,opt,name=test,proto3,oneof"`
+}
+
+type ConfigureRequest_Discover struct {
+	Discover *DiscoverRequest `protobuf:"bytes,8,opt,name=discover,proto3,oneof"`
+}
+
+type ConfigureRequest_Preview struct {
+	Preview *PreviewRequest `protobuf:"bytes,9,opt,name=preview,proto3,oneof"`
+}
+
+func (*ConfigureRequest_Settings) isConfigureRequest_Operation() {}
+
+func (*ConfigureRequest_List) isConfigureRequest_Operation() {}
+
+func (*ConfigureRequest_Save) isConfigureRequest_Operation() {}
+
+func (*ConfigureRequest_Delete) isConfigureRequest_Operation() {}
+
+func (*ConfigureRequest_Test) isConfigureRequest_Operation() {}
+
+func (*ConfigureRequest_Discover) isConfigureRequest_Operation() {}
+
+func (*ConfigureRequest_Preview) isConfigureRequest_Operation() {}
+
+type ReadSettings struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReadSettings) Reset() {
+	*x = ReadSettings{}
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReadSettings) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReadSettings) ProtoMessage() {}
+
+func (x *ReadSettings) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReadSettings.ProtoReflect.Descriptor instead.
+func (*ReadSettings) Descriptor() ([]byte, []int) {
+	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{38}
+}
+
+type ListDatasources struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListDatasources) Reset() {
+	*x = ListDatasources{}
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListDatasources) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListDatasources) ProtoMessage() {}
+
+func (x *ListDatasources) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListDatasources.ProtoReflect.Descriptor instead.
+func (*ListDatasources) Descriptor() ([]byte, []int) {
+	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{39}
+}
+
+type DeleteDatasource struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteDatasource) Reset() {
+	*x = DeleteDatasource{}
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteDatasource) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteDatasource) ProtoMessage() {}
+
+func (x *DeleteDatasource) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteDatasource.ProtoReflect.Descriptor instead.
+func (*DeleteDatasource) Descriptor() ([]byte, []int) {
+	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{40}
+}
+
+func (x *DeleteDatasource) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+// A datasource of a connection and the values of its settings, none of which is a secret.
+type Datasource struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Values        []*SettingValue        `protobuf:"bytes,3,rep,name=values,proto3" json:"values,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Datasource) Reset() {
+	*x = Datasource{}
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[41]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Datasource) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Datasource) ProtoMessage() {}
+
+func (x *Datasource) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[41]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Datasource.ProtoReflect.Descriptor instead.
+func (*Datasource) Descriptor() ([]byte, []int) {
+	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{41}
+}
+
+func (x *Datasource) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *Datasource) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Datasource) GetValues() []*SettingValue {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
+type SettingValue struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Value         string                 `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SettingValue) Reset() {
+	*x = SettingValue{}
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[42]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SettingValue) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SettingValue) ProtoMessage() {}
+
+func (x *SettingValue) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[42]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SettingValue.ProtoReflect.Descriptor instead.
+func (*SettingValue) Descriptor() ([]byte, []int) {
+	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{42}
+}
+
+func (x *SettingValue) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *SettingValue) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+// A bounded read of the values of one label of one source metric, with exact matches only.
+type DiscoverRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Datasource    string                 `protobuf:"bytes,1,opt,name=datasource,proto3" json:"datasource,omitempty"`
+	Metric        string                 `protobuf:"bytes,2,opt,name=metric,proto3" json:"metric,omitempty"`
+	Label         string                 `protobuf:"bytes,3,opt,name=label,proto3" json:"label,omitempty"`
+	Matchers      []*Label               `protobuf:"bytes,4,rep,name=matchers,proto3" json:"matchers,omitempty"`
+	From          int64                  `protobuf:"zigzag64,5,opt,name=from,proto3" json:"from,omitempty"`
+	To            int64                  `protobuf:"zigzag64,6,opt,name=to,proto3" json:"to,omitempty"`
+	Limit         int64                  `protobuf:"varint,7,opt,name=limit,proto3" json:"limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiscoverRequest) Reset() {
+	*x = DiscoverRequest{}
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[43]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiscoverRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiscoverRequest) ProtoMessage() {}
+
+func (x *DiscoverRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[43]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiscoverRequest.ProtoReflect.Descriptor instead.
+func (*DiscoverRequest) Descriptor() ([]byte, []int) {
+	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{43}
+}
+
+func (x *DiscoverRequest) GetDatasource() string {
+	if x != nil {
+		return x.Datasource
+	}
+	return ""
+}
+
+func (x *DiscoverRequest) GetMetric() string {
+	if x != nil {
+		return x.Metric
+	}
+	return ""
+}
+
+func (x *DiscoverRequest) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *DiscoverRequest) GetMatchers() []*Label {
+	if x != nil {
+		return x.Matchers
+	}
+	return nil
+}
+
+func (x *DiscoverRequest) GetFrom() int64 {
+	if x != nil {
+		return x.From
+	}
+	return 0
+}
+
+func (x *DiscoverRequest) GetTo() int64 {
+	if x != nil {
+		return x.To
+	}
+	return 0
+}
+
+func (x *DiscoverRequest) GetLimit() int64 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+// A read of one recipe for one subject and window, answered with frames under the caps of a query.
+type PreviewRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Datasource    string                 `protobuf:"bytes,1,opt,name=datasource,proto3" json:"datasource,omitempty"`
+	Recipe        *Recipe                `protobuf:"bytes,2,opt,name=recipe,proto3" json:"recipe,omitempty"`
+	Subject       *QuerySubject          `protobuf:"bytes,3,opt,name=subject,proto3" json:"subject,omitempty"`
+	Window        *ReadWindow            `protobuf:"bytes,4,opt,name=window,proto3" json:"window,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PreviewRequest) Reset() {
+	*x = PreviewRequest{}
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[44]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PreviewRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PreviewRequest) ProtoMessage() {}
+
+func (x *PreviewRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[44]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PreviewRequest.ProtoReflect.Descriptor instead.
+func (*PreviewRequest) Descriptor() ([]byte, []int) {
+	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{44}
+}
+
+func (x *PreviewRequest) GetDatasource() string {
+	if x != nil {
+		return x.Datasource
+	}
+	return ""
+}
+
+func (x *PreviewRequest) GetRecipe() *Recipe {
+	if x != nil {
+		return x.Recipe
+	}
+	return nil
+}
+
+func (x *PreviewRequest) GetSubject() *QuerySubject {
+	if x != nil {
+		return x.Subject
+	}
+	return nil
+}
+
+func (x *PreviewRequest) GetWindow() *ReadWindow {
+	if x != nil {
+		return x.Window
+	}
+	return nil
+}
+
+// The answer of the operation of a request, in the member that has its name.
+type ConfigureResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Result:
+	//
+	//	*ConfigureResponse_Settings
+	//	*ConfigureResponse_List
+	//	*ConfigureResponse_Saved
+	//	*ConfigureResponse_Deleted
+	//	*ConfigureResponse_Test
+	//	*ConfigureResponse_Discover
+	//	*ConfigureResponse_Preview
+	Result        isConfigureResponse_Result `protobuf_oneof:"result"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ConfigureResponse) Reset() {
+	*x = ConfigureResponse{}
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[45]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConfigureResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConfigureResponse) ProtoMessage() {}
+
+func (x *ConfigureResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[45]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConfigureResponse.ProtoReflect.Descriptor instead.
+func (*ConfigureResponse) Descriptor() ([]byte, []int) {
+	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{45}
+}
+
+func (x *ConfigureResponse) GetResult() isConfigureResponse_Result {
+	if x != nil {
+		return x.Result
+	}
+	return nil
+}
+
+func (x *ConfigureResponse) GetSettings() *SettingsForm {
+	if x != nil {
+		if x, ok := x.Result.(*ConfigureResponse_Settings); ok {
+			return x.Settings
+		}
+	}
+	return nil
+}
+
+func (x *ConfigureResponse) GetList() *DatasourceList {
+	if x != nil {
+		if x, ok := x.Result.(*ConfigureResponse_List); ok {
+			return x.List
+		}
+	}
+	return nil
+}
+
+func (x *ConfigureResponse) GetSaved() *Datasource {
+	if x != nil {
+		if x, ok := x.Result.(*ConfigureResponse_Saved); ok {
+			return x.Saved
+		}
+	}
+	return nil
+}
+
+func (x *ConfigureResponse) GetDeleted() *Deleted {
+	if x != nil {
+		if x, ok := x.Result.(*ConfigureResponse_Deleted); ok {
+			return x.Deleted
+		}
+	}
+	return nil
+}
+
+func (x *ConfigureResponse) GetTest() *TestResult {
+	if x != nil {
+		if x, ok := x.Result.(*ConfigureResponse_Test); ok {
+			return x.Test
+		}
+	}
+	return nil
+}
+
+func (x *ConfigureResponse) GetDiscover() *DiscoverResult {
+	if x != nil {
+		if x, ok := x.Result.(*ConfigureResponse_Discover); ok {
+			return x.Discover
+		}
+	}
+	return nil
+}
+
+func (x *ConfigureResponse) GetPreview() *QueryResponse {
+	if x != nil {
+		if x, ok := x.Result.(*ConfigureResponse_Preview); ok {
+			return x.Preview
+		}
+	}
+	return nil
+}
+
+type isConfigureResponse_Result interface {
+	isConfigureResponse_Result()
+}
+
+type ConfigureResponse_Settings struct {
+	Settings *SettingsForm `protobuf:"bytes,1,opt,name=settings,proto3,oneof"`
+}
+
+type ConfigureResponse_List struct {
+	List *DatasourceList `protobuf:"bytes,2,opt,name=list,proto3,oneof"`
+}
+
+type ConfigureResponse_Saved struct {
+	Saved *Datasource `protobuf:"bytes,3,opt,name=saved,proto3,oneof"`
+}
+
+type ConfigureResponse_Deleted struct {
+	Deleted *Deleted `protobuf:"bytes,4,opt,name=deleted,proto3,oneof"`
+}
+
+type ConfigureResponse_Test struct {
+	Test *TestResult `protobuf:"bytes,5,opt,name=test,proto3,oneof"`
+}
+
+type ConfigureResponse_Discover struct {
+	Discover *DiscoverResult `protobuf:"bytes,6,opt,name=discover,proto3,oneof"`
+}
+
+type ConfigureResponse_Preview struct {
+	Preview *QueryResponse `protobuf:"bytes,7,opt,name=preview,proto3,oneof"`
+}
+
+func (*ConfigureResponse_Settings) isConfigureResponse_Result() {}
+
+func (*ConfigureResponse_List) isConfigureResponse_Result() {}
+
+func (*ConfigureResponse_Saved) isConfigureResponse_Result() {}
+
+func (*ConfigureResponse_Deleted) isConfigureResponse_Result() {}
+
+func (*ConfigureResponse_Test) isConfigureResponse_Result() {}
+
+func (*ConfigureResponse_Discover) isConfigureResponse_Result() {}
+
+func (*ConfigureResponse_Preview) isConfigureResponse_Result() {}
+
+// The settings that a datasource takes.
+type SettingsForm struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Fields []*SettingField        `protobuf:"bytes,1,rep,name=fields,proto3" json:"fields,omitempty"`
+	// The names of the credential slots of the plugin that a datasource of the connection needs bound. The secret is in
+	// the host's credential store and never on this wire.
+	CredentialSlots []string `protobuf:"bytes,2,rep,name=credential_slots,json=credentialSlots,proto3" json:"credential_slots,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *SettingsForm) Reset() {
+	*x = SettingsForm{}
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[46]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SettingsForm) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SettingsForm) ProtoMessage() {}
+
+func (x *SettingsForm) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[46]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SettingsForm.ProtoReflect.Descriptor instead.
+func (*SettingsForm) Descriptor() ([]byte, []int) {
+	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{46}
+}
+
+func (x *SettingsForm) GetFields() []*SettingField {
+	if x != nil {
+		return x.Fields
+	}
+	return nil
+}
+
+func (x *SettingsForm) GetCredentialSlots() []string {
+	if x != nil {
+		return x.CredentialSlots
+	}
+	return nil
+}
+
+type SettingField struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Display       string                 `protobuf:"bytes,2,opt,name=display,proto3" json:"display,omitempty"`
+	Help          string                 `protobuf:"bytes,3,opt,name=help,proto3" json:"help,omitempty"`
+	Type          SettingType            `protobuf:"varint,4,opt,name=type,proto3,enum=omniview.sdk.signals.v1.SettingType" json:"type,omitempty"`
+	Required      bool                   `protobuf:"varint,5,opt,name=required,proto3" json:"required,omitempty"`
+	Choices       []string               `protobuf:"bytes,6,rep,name=choices,proto3" json:"choices,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SettingField) Reset() {
+	*x = SettingField{}
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[47]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SettingField) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SettingField) ProtoMessage() {}
+
+func (x *SettingField) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[47]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SettingField.ProtoReflect.Descriptor instead.
+func (*SettingField) Descriptor() ([]byte, []int) {
+	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{47}
+}
+
+func (x *SettingField) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *SettingField) GetDisplay() string {
+	if x != nil {
+		return x.Display
+	}
+	return ""
+}
+
+func (x *SettingField) GetHelp() string {
+	if x != nil {
+		return x.Help
+	}
+	return ""
+}
+
+func (x *SettingField) GetType() SettingType {
+	if x != nil {
+		return x.Type
+	}
+	return SettingType_SETTING_TYPE_UNSPECIFIED
+}
+
+func (x *SettingField) GetRequired() bool {
+	if x != nil {
+		return x.Required
+	}
+	return false
+}
+
+func (x *SettingField) GetChoices() []string {
+	if x != nil {
+		return x.Choices
+	}
+	return nil
+}
+
+type DatasourceList struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Datasources   []*Datasource          `protobuf:"bytes,1,rep,name=datasources,proto3" json:"datasources,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DatasourceList) Reset() {
+	*x = DatasourceList{}
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[48]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DatasourceList) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DatasourceList) ProtoMessage() {}
+
+func (x *DatasourceList) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[48]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DatasourceList.ProtoReflect.Descriptor instead.
+func (*DatasourceList) Descriptor() ([]byte, []int) {
+	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{48}
+}
+
+func (x *DatasourceList) GetDatasources() []*Datasource {
+	if x != nil {
+		return x.Datasources
+	}
+	return nil
+}
+
+type Deleted struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Deleted) Reset() {
+	*x = Deleted{}
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[49]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Deleted) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Deleted) ProtoMessage() {}
+
+func (x *Deleted) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[49]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Deleted.ProtoReflect.Descriptor instead.
+func (*Deleted) Descriptor() ([]byte, []int) {
+	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{49}
+}
+
+type TestResult struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
+	Issues        []*SettingIssue        `protobuf:"bytes,2,rep,name=issues,proto3" json:"issues,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TestResult) Reset() {
+	*x = TestResult{}
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[50]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TestResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TestResult) ProtoMessage() {}
+
+func (x *TestResult) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[50]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TestResult.ProtoReflect.Descriptor instead.
+func (*TestResult) Descriptor() ([]byte, []int) {
+	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{50}
+}
+
+func (x *TestResult) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *TestResult) GetIssues() []*SettingIssue {
+	if x != nil {
+		return x.Issues
+	}
+	return nil
+}
+
+// One thing that is wrong, with the name of the setting when it is one setting, and no text of the plugin.
+type SettingIssue struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Field         string                 `protobuf:"bytes,1,opt,name=field,proto3" json:"field,omitempty"`
+	Code          SettingIssueCode       `protobuf:"varint,2,opt,name=code,proto3,enum=omniview.sdk.signals.v1.SettingIssueCode" json:"code,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SettingIssue) Reset() {
+	*x = SettingIssue{}
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[51]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SettingIssue) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SettingIssue) ProtoMessage() {}
+
+func (x *SettingIssue) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[51]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SettingIssue.ProtoReflect.Descriptor instead.
+func (*SettingIssue) Descriptor() ([]byte, []int) {
+	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{51}
+}
+
+func (x *SettingIssue) GetField() string {
+	if x != nil {
+		return x.Field
+	}
+	return ""
+}
+
+func (x *SettingIssue) GetCode() SettingIssueCode {
+	if x != nil {
+		return x.Code
+	}
+	return SettingIssueCode_SETTING_ISSUE_CODE_UNSPECIFIED
+}
+
+type DiscoverResult struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Values        []string               `protobuf:"bytes,1,rep,name=values,proto3" json:"values,omitempty"`
+	Truncated     bool                   `protobuf:"varint,2,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiscoverResult) Reset() {
+	*x = DiscoverResult{}
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[52]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiscoverResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiscoverResult) ProtoMessage() {}
+
+func (x *DiscoverResult) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[52]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiscoverResult.ProtoReflect.Descriptor instead.
+func (*DiscoverResult) Descriptor() ([]byte, []int) {
+	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{52}
+}
+
+func (x *DiscoverResult) GetValues() []string {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
+func (x *DiscoverResult) GetTruncated() bool {
+	if x != nil {
+		return x.Truncated
+	}
+	return false
+}
+
 type UpdateOutput struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Call  uint64                 `protobuf:"varint,1,opt,name=call,proto3" json:"call,omitempty"`
@@ -2985,7 +4212,7 @@ type UpdateOutput struct {
 
 func (x *UpdateOutput) Reset() {
 	*x = UpdateOutput{}
-	mi := &file_proto_v1_signals_signals_proto_msgTypes[37]
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2997,7 +4224,7 @@ func (x *UpdateOutput) String() string {
 func (*UpdateOutput) ProtoMessage() {}
 
 func (x *UpdateOutput) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_signals_signals_proto_msgTypes[37]
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3010,7 +4237,7 @@ func (x *UpdateOutput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateOutput.ProtoReflect.Descriptor instead.
 func (*UpdateOutput) Descriptor() ([]byte, []int) {
-	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{37}
+	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *UpdateOutput) GetCall() uint64 {
@@ -3075,7 +4302,7 @@ type ListSourcesOutput struct {
 
 func (x *ListSourcesOutput) Reset() {
 	*x = ListSourcesOutput{}
-	mi := &file_proto_v1_signals_signals_proto_msgTypes[38]
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3087,7 +4314,7 @@ func (x *ListSourcesOutput) String() string {
 func (*ListSourcesOutput) ProtoMessage() {}
 
 func (x *ListSourcesOutput) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_signals_signals_proto_msgTypes[38]
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3100,7 +4327,7 @@ func (x *ListSourcesOutput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSourcesOutput.ProtoReflect.Descriptor instead.
 func (*ListSourcesOutput) Descriptor() ([]byte, []int) {
-	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{38}
+	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *ListSourcesOutput) GetCall() uint64 {
@@ -3165,7 +4392,7 @@ type ListFacetValuesOutput struct {
 
 func (x *ListFacetValuesOutput) Reset() {
 	*x = ListFacetValuesOutput{}
-	mi := &file_proto_v1_signals_signals_proto_msgTypes[39]
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3177,7 +4404,7 @@ func (x *ListFacetValuesOutput) String() string {
 func (*ListFacetValuesOutput) ProtoMessage() {}
 
 func (x *ListFacetValuesOutput) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_signals_signals_proto_msgTypes[39]
+	mi := &file_proto_v1_signals_signals_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3190,7 +4417,7 @@ func (x *ListFacetValuesOutput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFacetValuesOutput.ProtoReflect.Descriptor instead.
 func (*ListFacetValuesOutput) Descriptor() ([]byte, []int) {
-	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{39}
+	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *ListFacetValuesOutput) GetCall() uint64 {
@@ -3459,7 +4686,82 @@ const file_proto_v1_signals_signals_proto_rawDesc = "" +
 	"\flist_sources\x18\a \x01(\v2*.omniview.sdk.signals.v1.ListSourcesOutputH\x00R\vlistSources\x12\\\n" +
 	"\x11list_facet_values\x18\b \x01(\v2..omniview.sdk.signals.v1.ListFacetValuesOutputH\x00R\x0flistFacetValuesB\b\n" +
 	"\x06output\"\b\n" +
-	"\x06Opened\"\xae\x01\n" +
+	"\x06Opened\"\xad\x04\n" +
+	"\x10ConfigureRequest\x12\x1e\n" +
+	"\n" +
+	"connection\x18\x01 \x01(\tR\n" +
+	"connection\x12\x1f\n" +
+	"\vdeadline_ns\x18\x02 \x01(\x03R\n" +
+	"deadlineNs\x12C\n" +
+	"\bsettings\x18\x03 \x01(\v2%.omniview.sdk.signals.v1.ReadSettingsH\x00R\bsettings\x12>\n" +
+	"\x04list\x18\x04 \x01(\v2(.omniview.sdk.signals.v1.ListDatasourcesH\x00R\x04list\x129\n" +
+	"\x04save\x18\x05 \x01(\v2#.omniview.sdk.signals.v1.DatasourceH\x00R\x04save\x12C\n" +
+	"\x06delete\x18\x06 \x01(\v2).omniview.sdk.signals.v1.DeleteDatasourceH\x00R\x06delete\x129\n" +
+	"\x04test\x18\a \x01(\v2#.omniview.sdk.signals.v1.DatasourceH\x00R\x04test\x12F\n" +
+	"\bdiscover\x18\b \x01(\v2(.omniview.sdk.signals.v1.DiscoverRequestH\x00R\bdiscover\x12C\n" +
+	"\apreview\x18\t \x01(\v2'.omniview.sdk.signals.v1.PreviewRequestH\x00R\apreviewB\v\n" +
+	"\toperation\"\x0e\n" +
+	"\fReadSettings\"\x11\n" +
+	"\x0fListDatasources\"\"\n" +
+	"\x10DeleteDatasource\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"o\n" +
+	"\n" +
+	"Datasource\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12=\n" +
+	"\x06values\x18\x03 \x03(\v2%.omniview.sdk.signals.v1.SettingValueR\x06values\"8\n" +
+	"\fSettingValue\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\"\xd5\x01\n" +
+	"\x0fDiscoverRequest\x12\x1e\n" +
+	"\n" +
+	"datasource\x18\x01 \x01(\tR\n" +
+	"datasource\x12\x16\n" +
+	"\x06metric\x18\x02 \x01(\tR\x06metric\x12\x14\n" +
+	"\x05label\x18\x03 \x01(\tR\x05label\x12:\n" +
+	"\bmatchers\x18\x04 \x03(\v2\x1e.omniview.sdk.signals.v1.LabelR\bmatchers\x12\x12\n" +
+	"\x04from\x18\x05 \x01(\x12R\x04from\x12\x0e\n" +
+	"\x02to\x18\x06 \x01(\x12R\x02to\x12\x14\n" +
+	"\x05limit\x18\a \x01(\x03R\x05limit\"\xe7\x01\n" +
+	"\x0ePreviewRequest\x12\x1e\n" +
+	"\n" +
+	"datasource\x18\x01 \x01(\tR\n" +
+	"datasource\x127\n" +
+	"\x06recipe\x18\x02 \x01(\v2\x1f.omniview.sdk.signals.v1.RecipeR\x06recipe\x12?\n" +
+	"\asubject\x18\x03 \x01(\v2%.omniview.sdk.signals.v1.QuerySubjectR\asubject\x12;\n" +
+	"\x06window\x18\x04 \x01(\v2#.omniview.sdk.signals.v1.ReadWindowR\x06window\"\xe2\x03\n" +
+	"\x11ConfigureResponse\x12C\n" +
+	"\bsettings\x18\x01 \x01(\v2%.omniview.sdk.signals.v1.SettingsFormH\x00R\bsettings\x12=\n" +
+	"\x04list\x18\x02 \x01(\v2'.omniview.sdk.signals.v1.DatasourceListH\x00R\x04list\x12;\n" +
+	"\x05saved\x18\x03 \x01(\v2#.omniview.sdk.signals.v1.DatasourceH\x00R\x05saved\x12<\n" +
+	"\adeleted\x18\x04 \x01(\v2 .omniview.sdk.signals.v1.DeletedH\x00R\adeleted\x129\n" +
+	"\x04test\x18\x05 \x01(\v2#.omniview.sdk.signals.v1.TestResultH\x00R\x04test\x12E\n" +
+	"\bdiscover\x18\x06 \x01(\v2'.omniview.sdk.signals.v1.DiscoverResultH\x00R\bdiscover\x12B\n" +
+	"\apreview\x18\a \x01(\v2&.omniview.sdk.signals.v1.QueryResponseH\x00R\apreviewB\b\n" +
+	"\x06result\"x\n" +
+	"\fSettingsForm\x12=\n" +
+	"\x06fields\x18\x01 \x03(\v2%.omniview.sdk.signals.v1.SettingFieldR\x06fields\x12)\n" +
+	"\x10credential_slots\x18\x02 \x03(\tR\x0fcredentialSlots\"\xc0\x01\n" +
+	"\fSettingField\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
+	"\adisplay\x18\x02 \x01(\tR\adisplay\x12\x12\n" +
+	"\x04help\x18\x03 \x01(\tR\x04help\x128\n" +
+	"\x04type\x18\x04 \x01(\x0e2$.omniview.sdk.signals.v1.SettingTypeR\x04type\x12\x1a\n" +
+	"\brequired\x18\x05 \x01(\bR\brequired\x12\x18\n" +
+	"\achoices\x18\x06 \x03(\tR\achoices\"W\n" +
+	"\x0eDatasourceList\x12E\n" +
+	"\vdatasources\x18\x01 \x03(\v2#.omniview.sdk.signals.v1.DatasourceR\vdatasources\"\t\n" +
+	"\aDeleted\"[\n" +
+	"\n" +
+	"TestResult\x12\x0e\n" +
+	"\x02ok\x18\x01 \x01(\bR\x02ok\x12=\n" +
+	"\x06issues\x18\x02 \x03(\v2%.omniview.sdk.signals.v1.SettingIssueR\x06issues\"c\n" +
+	"\fSettingIssue\x12\x14\n" +
+	"\x05field\x18\x01 \x01(\tR\x05field\x12=\n" +
+	"\x04code\x18\x02 \x01(\x0e2).omniview.sdk.signals.v1.SettingIssueCodeR\x04code\"F\n" +
+	"\x0eDiscoverResult\x12\x16\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\x12\x1c\n" +
+	"\ttruncated\x18\x02 \x01(\bR\ttruncated\"\xae\x01\n" +
 	"\fUpdateOutput\x12\x12\n" +
 	"\x04call\x18\x01 \x01(\x04R\x04call\x12D\n" +
 	"\aapplied\x18\x02 \x01(\v2(.omniview.sdk.signals.v1.SelectionResultH\x00R\aapplied\x12:\n" +
@@ -3508,11 +4810,26 @@ const file_proto_v1_signals_signals_proto_rawDesc = "" +
 	"\x13END_CAUSE_COMPLETED\x10\x02\x12\x1c\n" +
 	"\x18END_CAUSE_PLUGIN_STOPPED\x10\x03\x12\x1d\n" +
 	"\x19END_CAUSE_CONNECTION_LOST\x10\x04\x12\x14\n" +
-	"\x10END_CAUSE_FAILED\x10\x052\x94\x02\n" +
+	"\x10END_CAUSE_FAILED\x10\x05*\xa5\x01\n" +
+	"\vSettingType\x12\x1c\n" +
+	"\x18SETTING_TYPE_UNSPECIFIED\x10\x00\x12\x15\n" +
+	"\x11SETTING_TYPE_TEXT\x10\x01\x12\x14\n" +
+	"\x10SETTING_TYPE_URL\x10\x02\x12\x18\n" +
+	"\x14SETTING_TYPE_INTEGER\x10\x03\x12\x18\n" +
+	"\x14SETTING_TYPE_BOOLEAN\x10\x04\x12\x17\n" +
+	"\x13SETTING_TYPE_CHOICE\x10\x05*\xdf\x01\n" +
+	"\x10SettingIssueCode\x12\"\n" +
+	"\x1eSETTING_ISSUE_CODE_UNSPECIFIED\x10\x00\x12\x1f\n" +
+	"\x1bSETTING_ISSUE_CODE_REQUIRED\x10\x01\x12\x1e\n" +
+	"\x1aSETTING_ISSUE_CODE_INVALID\x10\x02\x12\"\n" +
+	"\x1eSETTING_ISSUE_CODE_UNREACHABLE\x10\x03\x12#\n" +
+	"\x1fSETTING_ISSUE_CODE_UNAUTHORIZED\x10\x04\x12\x1d\n" +
+	"\x19SETTING_ISSUE_CODE_FAILED\x10\x052\xf8\x02\n" +
 	"\rSignalsPlugin\x12V\n" +
 	"\bDescribe\x12(.omniview.sdk.signals.v1.DescribeRequest\x1a .omniview.sdk.signals.v1.Catalog\x12V\n" +
 	"\x05Query\x12%.omniview.sdk.signals.v1.QueryRequest\x1a&.omniview.sdk.signals.v1.QueryResponse\x12S\n" +
-	"\x04Open\x12\".omniview.sdk.signals.v1.OpenInput\x1a#.omniview.sdk.signals.v1.OpenOutput(\x010\x01B>Z<github.com/omniviewdev/plugin-sdk/proto/v1/signals;signalspbb\x06proto3"
+	"\x04Open\x12\".omniview.sdk.signals.v1.OpenInput\x1a#.omniview.sdk.signals.v1.OpenOutput(\x010\x01\x12b\n" +
+	"\tConfigure\x12).omniview.sdk.signals.v1.ConfigureRequest\x1a*.omniview.sdk.signals.v1.ConfigureResponseB>Z<github.com/omniviewdev/plugin-sdk/proto/v1/signals;signalspbb\x06proto3"
 
 var (
 	file_proto_v1_signals_signals_proto_rawDescOnce sync.Once
@@ -3526,129 +4843,173 @@ func file_proto_v1_signals_signals_proto_rawDescGZIP() []byte {
 	return file_proto_v1_signals_signals_proto_rawDescData
 }
 
-var file_proto_v1_signals_signals_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_proto_v1_signals_signals_proto_msgTypes = make([]protoimpl.MessageInfo, 40)
+var file_proto_v1_signals_signals_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
+var file_proto_v1_signals_signals_proto_msgTypes = make([]protoimpl.MessageInfo, 56)
 var file_proto_v1_signals_signals_proto_goTypes = []any{
 	(Order)(0),                    // 0: omniview.sdk.signals.v1.Order
 	(SourceState)(0),              // 1: omniview.sdk.signals.v1.SourceState
 	(WaitingReason)(0),            // 2: omniview.sdk.signals.v1.WaitingReason
 	(SessionEventKind)(0),         // 3: omniview.sdk.signals.v1.SessionEventKind
 	(EndCause)(0),                 // 4: omniview.sdk.signals.v1.EndCause
-	(*DescribeRequest)(nil),       // 5: omniview.sdk.signals.v1.DescribeRequest
-	(*Catalog)(nil),               // 6: omniview.sdk.signals.v1.Catalog
-	(*SignalDescriptor)(nil),      // 7: omniview.sdk.signals.v1.SignalDescriptor
-	(*Applies)(nil),               // 8: omniview.sdk.signals.v1.Applies
-	(*Target)(nil),                // 9: omniview.sdk.signals.v1.Target
-	(*Recipe)(nil),                // 10: omniview.sdk.signals.v1.Recipe
-	(*RecipeParam)(nil),           // 11: omniview.sdk.signals.v1.RecipeParam
-	(*QueryRequest)(nil),          // 12: omniview.sdk.signals.v1.QueryRequest
-	(*QuerySubject)(nil),          // 13: omniview.sdk.signals.v1.QuerySubject
-	(*ReadWindow)(nil),            // 14: omniview.sdk.signals.v1.ReadWindow
-	(*CurrentRead)(nil),           // 15: omniview.sdk.signals.v1.CurrentRead
-	(*RowsRead)(nil),              // 16: omniview.sdk.signals.v1.RowsRead
-	(*QueryResponse)(nil),         // 17: omniview.sdk.signals.v1.QueryResponse
-	(*OpenRequest)(nil),           // 18: omniview.sdk.signals.v1.OpenRequest
-	(*Selection)(nil),             // 19: omniview.sdk.signals.v1.Selection
-	(*SourceRule)(nil),            // 20: omniview.sdk.signals.v1.SourceRule
-	(*DimensionFilter)(nil),       // 21: omniview.sdk.signals.v1.DimensionFilter
-	(*SelectionResult)(nil),       // 22: omniview.sdk.signals.v1.SelectionResult
-	(*SourcesRequest)(nil),        // 23: omniview.sdk.signals.v1.SourcesRequest
-	(*FacetValuesRequest)(nil),    // 24: omniview.sdk.signals.v1.FacetValuesRequest
-	(*SourceInfo)(nil),            // 25: omniview.sdk.signals.v1.SourceInfo
-	(*Summary)(nil),               // 26: omniview.sdk.signals.v1.Summary
-	(*SourcePage)(nil),            // 27: omniview.sdk.signals.v1.SourcePage
-	(*Facet)(nil),                 // 28: omniview.sdk.signals.v1.Facet
-	(*FacetValue)(nil),            // 29: omniview.sdk.signals.v1.FacetValue
-	(*FacetValuePage)(nil),        // 30: omniview.sdk.signals.v1.FacetValuePage
-	(*Retirement)(nil),            // 31: omniview.sdk.signals.v1.Retirement
-	(*SessionEvent)(nil),          // 32: omniview.sdk.signals.v1.SessionEvent
-	(*Failure)(nil),               // 33: omniview.sdk.signals.v1.Failure
-	(*OpenInput)(nil),             // 34: omniview.sdk.signals.v1.OpenInput
-	(*Ack)(nil),                   // 35: omniview.sdk.signals.v1.Ack
-	(*Close)(nil),                 // 36: omniview.sdk.signals.v1.Close
-	(*UpdateInput)(nil),           // 37: omniview.sdk.signals.v1.UpdateInput
-	(*ListSourcesInput)(nil),      // 38: omniview.sdk.signals.v1.ListSourcesInput
-	(*ListFacetValuesInput)(nil),  // 39: omniview.sdk.signals.v1.ListFacetValuesInput
-	(*OpenOutput)(nil),            // 40: omniview.sdk.signals.v1.OpenOutput
-	(*Opened)(nil),                // 41: omniview.sdk.signals.v1.Opened
-	(*UpdateOutput)(nil),          // 42: omniview.sdk.signals.v1.UpdateOutput
-	(*ListSourcesOutput)(nil),     // 43: omniview.sdk.signals.v1.ListSourcesOutput
-	(*ListFacetValuesOutput)(nil), // 44: omniview.sdk.signals.v1.ListFacetValuesOutput
-	(Kind)(0),                     // 45: omniview.sdk.signals.v1.Kind
-	(*Source)(nil),                // 46: omniview.sdk.signals.v1.Source
-	(*Subject)(nil),               // 47: omniview.sdk.signals.v1.Subject
-	(*Window)(nil),                // 48: omniview.sdk.signals.v1.Window
-	(*Frame)(nil),                 // 49: omniview.sdk.signals.v1.Frame
-	(*Label)(nil),                 // 50: omniview.sdk.signals.v1.Label
+	(SettingType)(0),              // 5: omniview.sdk.signals.v1.SettingType
+	(SettingIssueCode)(0),         // 6: omniview.sdk.signals.v1.SettingIssueCode
+	(*DescribeRequest)(nil),       // 7: omniview.sdk.signals.v1.DescribeRequest
+	(*Catalog)(nil),               // 8: omniview.sdk.signals.v1.Catalog
+	(*SignalDescriptor)(nil),      // 9: omniview.sdk.signals.v1.SignalDescriptor
+	(*Applies)(nil),               // 10: omniview.sdk.signals.v1.Applies
+	(*Target)(nil),                // 11: omniview.sdk.signals.v1.Target
+	(*Recipe)(nil),                // 12: omniview.sdk.signals.v1.Recipe
+	(*RecipeParam)(nil),           // 13: omniview.sdk.signals.v1.RecipeParam
+	(*QueryRequest)(nil),          // 14: omniview.sdk.signals.v1.QueryRequest
+	(*QuerySubject)(nil),          // 15: omniview.sdk.signals.v1.QuerySubject
+	(*ReadWindow)(nil),            // 16: omniview.sdk.signals.v1.ReadWindow
+	(*CurrentRead)(nil),           // 17: omniview.sdk.signals.v1.CurrentRead
+	(*RowsRead)(nil),              // 18: omniview.sdk.signals.v1.RowsRead
+	(*QueryResponse)(nil),         // 19: omniview.sdk.signals.v1.QueryResponse
+	(*OpenRequest)(nil),           // 20: omniview.sdk.signals.v1.OpenRequest
+	(*Selection)(nil),             // 21: omniview.sdk.signals.v1.Selection
+	(*SourceRule)(nil),            // 22: omniview.sdk.signals.v1.SourceRule
+	(*DimensionFilter)(nil),       // 23: omniview.sdk.signals.v1.DimensionFilter
+	(*SelectionResult)(nil),       // 24: omniview.sdk.signals.v1.SelectionResult
+	(*SourcesRequest)(nil),        // 25: omniview.sdk.signals.v1.SourcesRequest
+	(*FacetValuesRequest)(nil),    // 26: omniview.sdk.signals.v1.FacetValuesRequest
+	(*SourceInfo)(nil),            // 27: omniview.sdk.signals.v1.SourceInfo
+	(*Summary)(nil),               // 28: omniview.sdk.signals.v1.Summary
+	(*SourcePage)(nil),            // 29: omniview.sdk.signals.v1.SourcePage
+	(*Facet)(nil),                 // 30: omniview.sdk.signals.v1.Facet
+	(*FacetValue)(nil),            // 31: omniview.sdk.signals.v1.FacetValue
+	(*FacetValuePage)(nil),        // 32: omniview.sdk.signals.v1.FacetValuePage
+	(*Retirement)(nil),            // 33: omniview.sdk.signals.v1.Retirement
+	(*SessionEvent)(nil),          // 34: omniview.sdk.signals.v1.SessionEvent
+	(*Failure)(nil),               // 35: omniview.sdk.signals.v1.Failure
+	(*OpenInput)(nil),             // 36: omniview.sdk.signals.v1.OpenInput
+	(*Ack)(nil),                   // 37: omniview.sdk.signals.v1.Ack
+	(*Close)(nil),                 // 38: omniview.sdk.signals.v1.Close
+	(*UpdateInput)(nil),           // 39: omniview.sdk.signals.v1.UpdateInput
+	(*ListSourcesInput)(nil),      // 40: omniview.sdk.signals.v1.ListSourcesInput
+	(*ListFacetValuesInput)(nil),  // 41: omniview.sdk.signals.v1.ListFacetValuesInput
+	(*OpenOutput)(nil),            // 42: omniview.sdk.signals.v1.OpenOutput
+	(*Opened)(nil),                // 43: omniview.sdk.signals.v1.Opened
+	(*ConfigureRequest)(nil),      // 44: omniview.sdk.signals.v1.ConfigureRequest
+	(*ReadSettings)(nil),          // 45: omniview.sdk.signals.v1.ReadSettings
+	(*ListDatasources)(nil),       // 46: omniview.sdk.signals.v1.ListDatasources
+	(*DeleteDatasource)(nil),      // 47: omniview.sdk.signals.v1.DeleteDatasource
+	(*Datasource)(nil),            // 48: omniview.sdk.signals.v1.Datasource
+	(*SettingValue)(nil),          // 49: omniview.sdk.signals.v1.SettingValue
+	(*DiscoverRequest)(nil),       // 50: omniview.sdk.signals.v1.DiscoverRequest
+	(*PreviewRequest)(nil),        // 51: omniview.sdk.signals.v1.PreviewRequest
+	(*ConfigureResponse)(nil),     // 52: omniview.sdk.signals.v1.ConfigureResponse
+	(*SettingsForm)(nil),          // 53: omniview.sdk.signals.v1.SettingsForm
+	(*SettingField)(nil),          // 54: omniview.sdk.signals.v1.SettingField
+	(*DatasourceList)(nil),        // 55: omniview.sdk.signals.v1.DatasourceList
+	(*Deleted)(nil),               // 56: omniview.sdk.signals.v1.Deleted
+	(*TestResult)(nil),            // 57: omniview.sdk.signals.v1.TestResult
+	(*SettingIssue)(nil),          // 58: omniview.sdk.signals.v1.SettingIssue
+	(*DiscoverResult)(nil),        // 59: omniview.sdk.signals.v1.DiscoverResult
+	(*UpdateOutput)(nil),          // 60: omniview.sdk.signals.v1.UpdateOutput
+	(*ListSourcesOutput)(nil),     // 61: omniview.sdk.signals.v1.ListSourcesOutput
+	(*ListFacetValuesOutput)(nil), // 62: omniview.sdk.signals.v1.ListFacetValuesOutput
+	(Kind)(0),                     // 63: omniview.sdk.signals.v1.Kind
+	(*Source)(nil),                // 64: omniview.sdk.signals.v1.Source
+	(*Subject)(nil),               // 65: omniview.sdk.signals.v1.Subject
+	(*Window)(nil),                // 66: omniview.sdk.signals.v1.Window
+	(*Frame)(nil),                 // 67: omniview.sdk.signals.v1.Frame
+	(*Label)(nil),                 // 68: omniview.sdk.signals.v1.Label
 }
 var file_proto_v1_signals_signals_proto_depIdxs = []int32{
-	7,  // 0: omniview.sdk.signals.v1.Catalog.descriptors:type_name -> omniview.sdk.signals.v1.SignalDescriptor
-	45, // 1: omniview.sdk.signals.v1.SignalDescriptor.kind:type_name -> omniview.sdk.signals.v1.Kind
-	8,  // 2: omniview.sdk.signals.v1.SignalDescriptor.applies:type_name -> omniview.sdk.signals.v1.Applies
-	46, // 3: omniview.sdk.signals.v1.SignalDescriptor.source:type_name -> omniview.sdk.signals.v1.Source
-	10, // 4: omniview.sdk.signals.v1.SignalDescriptor.recipe:type_name -> omniview.sdk.signals.v1.Recipe
-	9,  // 5: omniview.sdk.signals.v1.Applies.targets:type_name -> omniview.sdk.signals.v1.Target
-	11, // 6: omniview.sdk.signals.v1.Recipe.params:type_name -> omniview.sdk.signals.v1.RecipeParam
-	13, // 7: omniview.sdk.signals.v1.QueryRequest.subjects:type_name -> omniview.sdk.signals.v1.QuerySubject
-	14, // 8: omniview.sdk.signals.v1.QueryRequest.window:type_name -> omniview.sdk.signals.v1.ReadWindow
-	10, // 9: omniview.sdk.signals.v1.QueryRequest.recipes:type_name -> omniview.sdk.signals.v1.Recipe
-	47, // 10: omniview.sdk.signals.v1.QuerySubject.subject:type_name -> omniview.sdk.signals.v1.Subject
-	15, // 11: omniview.sdk.signals.v1.ReadWindow.current:type_name -> omniview.sdk.signals.v1.CurrentRead
-	48, // 12: omniview.sdk.signals.v1.ReadWindow.range:type_name -> omniview.sdk.signals.v1.Window
-	16, // 13: omniview.sdk.signals.v1.ReadWindow.rows:type_name -> omniview.sdk.signals.v1.RowsRead
+	9,  // 0: omniview.sdk.signals.v1.Catalog.descriptors:type_name -> omniview.sdk.signals.v1.SignalDescriptor
+	63, // 1: omniview.sdk.signals.v1.SignalDescriptor.kind:type_name -> omniview.sdk.signals.v1.Kind
+	10, // 2: omniview.sdk.signals.v1.SignalDescriptor.applies:type_name -> omniview.sdk.signals.v1.Applies
+	64, // 3: omniview.sdk.signals.v1.SignalDescriptor.source:type_name -> omniview.sdk.signals.v1.Source
+	12, // 4: omniview.sdk.signals.v1.SignalDescriptor.recipe:type_name -> omniview.sdk.signals.v1.Recipe
+	11, // 5: omniview.sdk.signals.v1.Applies.targets:type_name -> omniview.sdk.signals.v1.Target
+	13, // 6: omniview.sdk.signals.v1.Recipe.params:type_name -> omniview.sdk.signals.v1.RecipeParam
+	15, // 7: omniview.sdk.signals.v1.QueryRequest.subjects:type_name -> omniview.sdk.signals.v1.QuerySubject
+	16, // 8: omniview.sdk.signals.v1.QueryRequest.window:type_name -> omniview.sdk.signals.v1.ReadWindow
+	12, // 9: omniview.sdk.signals.v1.QueryRequest.recipes:type_name -> omniview.sdk.signals.v1.Recipe
+	65, // 10: omniview.sdk.signals.v1.QuerySubject.subject:type_name -> omniview.sdk.signals.v1.Subject
+	17, // 11: omniview.sdk.signals.v1.ReadWindow.current:type_name -> omniview.sdk.signals.v1.CurrentRead
+	66, // 12: omniview.sdk.signals.v1.ReadWindow.range:type_name -> omniview.sdk.signals.v1.Window
+	18, // 13: omniview.sdk.signals.v1.ReadWindow.rows:type_name -> omniview.sdk.signals.v1.RowsRead
 	0,  // 14: omniview.sdk.signals.v1.RowsRead.order:type_name -> omniview.sdk.signals.v1.Order
-	49, // 15: omniview.sdk.signals.v1.QueryResponse.frames:type_name -> omniview.sdk.signals.v1.Frame
-	13, // 16: omniview.sdk.signals.v1.OpenRequest.origin:type_name -> omniview.sdk.signals.v1.QuerySubject
-	19, // 17: omniview.sdk.signals.v1.OpenRequest.selection:type_name -> omniview.sdk.signals.v1.Selection
-	20, // 18: omniview.sdk.signals.v1.Selection.rules:type_name -> omniview.sdk.signals.v1.SourceRule
-	21, // 19: omniview.sdk.signals.v1.SourceRule.where:type_name -> omniview.sdk.signals.v1.DimensionFilter
-	21, // 20: omniview.sdk.signals.v1.SourcesRequest.where:type_name -> omniview.sdk.signals.v1.DimensionFilter
+	67, // 15: omniview.sdk.signals.v1.QueryResponse.frames:type_name -> omniview.sdk.signals.v1.Frame
+	15, // 16: omniview.sdk.signals.v1.OpenRequest.origin:type_name -> omniview.sdk.signals.v1.QuerySubject
+	21, // 17: omniview.sdk.signals.v1.OpenRequest.selection:type_name -> omniview.sdk.signals.v1.Selection
+	22, // 18: omniview.sdk.signals.v1.Selection.rules:type_name -> omniview.sdk.signals.v1.SourceRule
+	23, // 19: omniview.sdk.signals.v1.SourceRule.where:type_name -> omniview.sdk.signals.v1.DimensionFilter
+	23, // 20: omniview.sdk.signals.v1.SourcesRequest.where:type_name -> omniview.sdk.signals.v1.DimensionFilter
 	1,  // 21: omniview.sdk.signals.v1.SourcesRequest.states:type_name -> omniview.sdk.signals.v1.SourceState
-	50, // 22: omniview.sdk.signals.v1.SourceInfo.labels:type_name -> omniview.sdk.signals.v1.Label
+	68, // 22: omniview.sdk.signals.v1.SourceInfo.labels:type_name -> omniview.sdk.signals.v1.Label
 	1,  // 23: omniview.sdk.signals.v1.SourceInfo.state:type_name -> omniview.sdk.signals.v1.SourceState
 	2,  // 24: omniview.sdk.signals.v1.SourceInfo.waiting_reason:type_name -> omniview.sdk.signals.v1.WaitingReason
-	25, // 25: omniview.sdk.signals.v1.SourcePage.sources:type_name -> omniview.sdk.signals.v1.SourceInfo
-	28, // 26: omniview.sdk.signals.v1.SourcePage.facets:type_name -> omniview.sdk.signals.v1.Facet
-	29, // 27: omniview.sdk.signals.v1.Facet.values:type_name -> omniview.sdk.signals.v1.FacetValue
-	29, // 28: omniview.sdk.signals.v1.FacetValuePage.values:type_name -> omniview.sdk.signals.v1.FacetValue
+	27, // 25: omniview.sdk.signals.v1.SourcePage.sources:type_name -> omniview.sdk.signals.v1.SourceInfo
+	30, // 26: omniview.sdk.signals.v1.SourcePage.facets:type_name -> omniview.sdk.signals.v1.Facet
+	31, // 27: omniview.sdk.signals.v1.Facet.values:type_name -> omniview.sdk.signals.v1.FacetValue
+	31, // 28: omniview.sdk.signals.v1.FacetValuePage.values:type_name -> omniview.sdk.signals.v1.FacetValue
 	3,  // 29: omniview.sdk.signals.v1.SessionEvent.kind:type_name -> omniview.sdk.signals.v1.SessionEventKind
-	25, // 30: omniview.sdk.signals.v1.SessionEvent.source:type_name -> omniview.sdk.signals.v1.SourceInfo
-	26, // 31: omniview.sdk.signals.v1.SessionEvent.summary:type_name -> omniview.sdk.signals.v1.Summary
+	27, // 30: omniview.sdk.signals.v1.SessionEvent.source:type_name -> omniview.sdk.signals.v1.SourceInfo
+	28, // 31: omniview.sdk.signals.v1.SessionEvent.summary:type_name -> omniview.sdk.signals.v1.Summary
 	4,  // 32: omniview.sdk.signals.v1.SessionEvent.cause:type_name -> omniview.sdk.signals.v1.EndCause
-	31, // 33: omniview.sdk.signals.v1.SessionEvent.retired:type_name -> omniview.sdk.signals.v1.Retirement
-	18, // 34: omniview.sdk.signals.v1.OpenInput.open:type_name -> omniview.sdk.signals.v1.OpenRequest
-	35, // 35: omniview.sdk.signals.v1.OpenInput.ack:type_name -> omniview.sdk.signals.v1.Ack
-	37, // 36: omniview.sdk.signals.v1.OpenInput.update:type_name -> omniview.sdk.signals.v1.UpdateInput
-	38, // 37: omniview.sdk.signals.v1.OpenInput.list_sources:type_name -> omniview.sdk.signals.v1.ListSourcesInput
-	39, // 38: omniview.sdk.signals.v1.OpenInput.list_facet_values:type_name -> omniview.sdk.signals.v1.ListFacetValuesInput
-	36, // 39: omniview.sdk.signals.v1.OpenInput.close:type_name -> omniview.sdk.signals.v1.Close
-	19, // 40: omniview.sdk.signals.v1.UpdateInput.selection:type_name -> omniview.sdk.signals.v1.Selection
-	23, // 41: omniview.sdk.signals.v1.ListSourcesInput.request:type_name -> omniview.sdk.signals.v1.SourcesRequest
-	24, // 42: omniview.sdk.signals.v1.ListFacetValuesInput.request:type_name -> omniview.sdk.signals.v1.FacetValuesRequest
-	41, // 43: omniview.sdk.signals.v1.OpenOutput.opened:type_name -> omniview.sdk.signals.v1.Opened
-	33, // 44: omniview.sdk.signals.v1.OpenOutput.refused:type_name -> omniview.sdk.signals.v1.Failure
-	49, // 45: omniview.sdk.signals.v1.OpenOutput.frame:type_name -> omniview.sdk.signals.v1.Frame
-	32, // 46: omniview.sdk.signals.v1.OpenOutput.event:type_name -> omniview.sdk.signals.v1.SessionEvent
-	42, // 47: omniview.sdk.signals.v1.OpenOutput.update:type_name -> omniview.sdk.signals.v1.UpdateOutput
-	43, // 48: omniview.sdk.signals.v1.OpenOutput.list_sources:type_name -> omniview.sdk.signals.v1.ListSourcesOutput
-	44, // 49: omniview.sdk.signals.v1.OpenOutput.list_facet_values:type_name -> omniview.sdk.signals.v1.ListFacetValuesOutput
-	22, // 50: omniview.sdk.signals.v1.UpdateOutput.applied:type_name -> omniview.sdk.signals.v1.SelectionResult
-	33, // 51: omniview.sdk.signals.v1.UpdateOutput.failed:type_name -> omniview.sdk.signals.v1.Failure
-	27, // 52: omniview.sdk.signals.v1.ListSourcesOutput.page:type_name -> omniview.sdk.signals.v1.SourcePage
-	33, // 53: omniview.sdk.signals.v1.ListSourcesOutput.failed:type_name -> omniview.sdk.signals.v1.Failure
-	30, // 54: omniview.sdk.signals.v1.ListFacetValuesOutput.page:type_name -> omniview.sdk.signals.v1.FacetValuePage
-	33, // 55: omniview.sdk.signals.v1.ListFacetValuesOutput.failed:type_name -> omniview.sdk.signals.v1.Failure
-	5,  // 56: omniview.sdk.signals.v1.SignalsPlugin.Describe:input_type -> omniview.sdk.signals.v1.DescribeRequest
-	12, // 57: omniview.sdk.signals.v1.SignalsPlugin.Query:input_type -> omniview.sdk.signals.v1.QueryRequest
-	34, // 58: omniview.sdk.signals.v1.SignalsPlugin.Open:input_type -> omniview.sdk.signals.v1.OpenInput
-	6,  // 59: omniview.sdk.signals.v1.SignalsPlugin.Describe:output_type -> omniview.sdk.signals.v1.Catalog
-	17, // 60: omniview.sdk.signals.v1.SignalsPlugin.Query:output_type -> omniview.sdk.signals.v1.QueryResponse
-	40, // 61: omniview.sdk.signals.v1.SignalsPlugin.Open:output_type -> omniview.sdk.signals.v1.OpenOutput
-	59, // [59:62] is the sub-list for method output_type
-	56, // [56:59] is the sub-list for method input_type
-	56, // [56:56] is the sub-list for extension type_name
-	56, // [56:56] is the sub-list for extension extendee
-	0,  // [0:56] is the sub-list for field type_name
+	33, // 33: omniview.sdk.signals.v1.SessionEvent.retired:type_name -> omniview.sdk.signals.v1.Retirement
+	20, // 34: omniview.sdk.signals.v1.OpenInput.open:type_name -> omniview.sdk.signals.v1.OpenRequest
+	37, // 35: omniview.sdk.signals.v1.OpenInput.ack:type_name -> omniview.sdk.signals.v1.Ack
+	39, // 36: omniview.sdk.signals.v1.OpenInput.update:type_name -> omniview.sdk.signals.v1.UpdateInput
+	40, // 37: omniview.sdk.signals.v1.OpenInput.list_sources:type_name -> omniview.sdk.signals.v1.ListSourcesInput
+	41, // 38: omniview.sdk.signals.v1.OpenInput.list_facet_values:type_name -> omniview.sdk.signals.v1.ListFacetValuesInput
+	38, // 39: omniview.sdk.signals.v1.OpenInput.close:type_name -> omniview.sdk.signals.v1.Close
+	21, // 40: omniview.sdk.signals.v1.UpdateInput.selection:type_name -> omniview.sdk.signals.v1.Selection
+	25, // 41: omniview.sdk.signals.v1.ListSourcesInput.request:type_name -> omniview.sdk.signals.v1.SourcesRequest
+	26, // 42: omniview.sdk.signals.v1.ListFacetValuesInput.request:type_name -> omniview.sdk.signals.v1.FacetValuesRequest
+	43, // 43: omniview.sdk.signals.v1.OpenOutput.opened:type_name -> omniview.sdk.signals.v1.Opened
+	35, // 44: omniview.sdk.signals.v1.OpenOutput.refused:type_name -> omniview.sdk.signals.v1.Failure
+	67, // 45: omniview.sdk.signals.v1.OpenOutput.frame:type_name -> omniview.sdk.signals.v1.Frame
+	34, // 46: omniview.sdk.signals.v1.OpenOutput.event:type_name -> omniview.sdk.signals.v1.SessionEvent
+	60, // 47: omniview.sdk.signals.v1.OpenOutput.update:type_name -> omniview.sdk.signals.v1.UpdateOutput
+	61, // 48: omniview.sdk.signals.v1.OpenOutput.list_sources:type_name -> omniview.sdk.signals.v1.ListSourcesOutput
+	62, // 49: omniview.sdk.signals.v1.OpenOutput.list_facet_values:type_name -> omniview.sdk.signals.v1.ListFacetValuesOutput
+	45, // 50: omniview.sdk.signals.v1.ConfigureRequest.settings:type_name -> omniview.sdk.signals.v1.ReadSettings
+	46, // 51: omniview.sdk.signals.v1.ConfigureRequest.list:type_name -> omniview.sdk.signals.v1.ListDatasources
+	48, // 52: omniview.sdk.signals.v1.ConfigureRequest.save:type_name -> omniview.sdk.signals.v1.Datasource
+	47, // 53: omniview.sdk.signals.v1.ConfigureRequest.delete:type_name -> omniview.sdk.signals.v1.DeleteDatasource
+	48, // 54: omniview.sdk.signals.v1.ConfigureRequest.test:type_name -> omniview.sdk.signals.v1.Datasource
+	50, // 55: omniview.sdk.signals.v1.ConfigureRequest.discover:type_name -> omniview.sdk.signals.v1.DiscoverRequest
+	51, // 56: omniview.sdk.signals.v1.ConfigureRequest.preview:type_name -> omniview.sdk.signals.v1.PreviewRequest
+	49, // 57: omniview.sdk.signals.v1.Datasource.values:type_name -> omniview.sdk.signals.v1.SettingValue
+	68, // 58: omniview.sdk.signals.v1.DiscoverRequest.matchers:type_name -> omniview.sdk.signals.v1.Label
+	12, // 59: omniview.sdk.signals.v1.PreviewRequest.recipe:type_name -> omniview.sdk.signals.v1.Recipe
+	15, // 60: omniview.sdk.signals.v1.PreviewRequest.subject:type_name -> omniview.sdk.signals.v1.QuerySubject
+	16, // 61: omniview.sdk.signals.v1.PreviewRequest.window:type_name -> omniview.sdk.signals.v1.ReadWindow
+	53, // 62: omniview.sdk.signals.v1.ConfigureResponse.settings:type_name -> omniview.sdk.signals.v1.SettingsForm
+	55, // 63: omniview.sdk.signals.v1.ConfigureResponse.list:type_name -> omniview.sdk.signals.v1.DatasourceList
+	48, // 64: omniview.sdk.signals.v1.ConfigureResponse.saved:type_name -> omniview.sdk.signals.v1.Datasource
+	56, // 65: omniview.sdk.signals.v1.ConfigureResponse.deleted:type_name -> omniview.sdk.signals.v1.Deleted
+	57, // 66: omniview.sdk.signals.v1.ConfigureResponse.test:type_name -> omniview.sdk.signals.v1.TestResult
+	59, // 67: omniview.sdk.signals.v1.ConfigureResponse.discover:type_name -> omniview.sdk.signals.v1.DiscoverResult
+	19, // 68: omniview.sdk.signals.v1.ConfigureResponse.preview:type_name -> omniview.sdk.signals.v1.QueryResponse
+	54, // 69: omniview.sdk.signals.v1.SettingsForm.fields:type_name -> omniview.sdk.signals.v1.SettingField
+	5,  // 70: omniview.sdk.signals.v1.SettingField.type:type_name -> omniview.sdk.signals.v1.SettingType
+	48, // 71: omniview.sdk.signals.v1.DatasourceList.datasources:type_name -> omniview.sdk.signals.v1.Datasource
+	58, // 72: omniview.sdk.signals.v1.TestResult.issues:type_name -> omniview.sdk.signals.v1.SettingIssue
+	6,  // 73: omniview.sdk.signals.v1.SettingIssue.code:type_name -> omniview.sdk.signals.v1.SettingIssueCode
+	24, // 74: omniview.sdk.signals.v1.UpdateOutput.applied:type_name -> omniview.sdk.signals.v1.SelectionResult
+	35, // 75: omniview.sdk.signals.v1.UpdateOutput.failed:type_name -> omniview.sdk.signals.v1.Failure
+	29, // 76: omniview.sdk.signals.v1.ListSourcesOutput.page:type_name -> omniview.sdk.signals.v1.SourcePage
+	35, // 77: omniview.sdk.signals.v1.ListSourcesOutput.failed:type_name -> omniview.sdk.signals.v1.Failure
+	32, // 78: omniview.sdk.signals.v1.ListFacetValuesOutput.page:type_name -> omniview.sdk.signals.v1.FacetValuePage
+	35, // 79: omniview.sdk.signals.v1.ListFacetValuesOutput.failed:type_name -> omniview.sdk.signals.v1.Failure
+	7,  // 80: omniview.sdk.signals.v1.SignalsPlugin.Describe:input_type -> omniview.sdk.signals.v1.DescribeRequest
+	14, // 81: omniview.sdk.signals.v1.SignalsPlugin.Query:input_type -> omniview.sdk.signals.v1.QueryRequest
+	36, // 82: omniview.sdk.signals.v1.SignalsPlugin.Open:input_type -> omniview.sdk.signals.v1.OpenInput
+	44, // 83: omniview.sdk.signals.v1.SignalsPlugin.Configure:input_type -> omniview.sdk.signals.v1.ConfigureRequest
+	8,  // 84: omniview.sdk.signals.v1.SignalsPlugin.Describe:output_type -> omniview.sdk.signals.v1.Catalog
+	19, // 85: omniview.sdk.signals.v1.SignalsPlugin.Query:output_type -> omniview.sdk.signals.v1.QueryResponse
+	42, // 86: omniview.sdk.signals.v1.SignalsPlugin.Open:output_type -> omniview.sdk.signals.v1.OpenOutput
+	52, // 87: omniview.sdk.signals.v1.SignalsPlugin.Configure:output_type -> omniview.sdk.signals.v1.ConfigureResponse
+	84, // [84:88] is the sub-list for method output_type
+	80, // [80:84] is the sub-list for method input_type
+	80, // [80:80] is the sub-list for extension type_name
+	80, // [80:80] is the sub-list for extension extendee
+	0,  // [0:80] is the sub-list for field type_name
 }
 
 func init() { file_proto_v1_signals_signals_proto_init() }
@@ -3683,14 +5044,32 @@ func file_proto_v1_signals_signals_proto_init() {
 		(*OpenOutput_ListFacetValues)(nil),
 	}
 	file_proto_v1_signals_signals_proto_msgTypes[37].OneofWrappers = []any{
+		(*ConfigureRequest_Settings)(nil),
+		(*ConfigureRequest_List)(nil),
+		(*ConfigureRequest_Save)(nil),
+		(*ConfigureRequest_Delete)(nil),
+		(*ConfigureRequest_Test)(nil),
+		(*ConfigureRequest_Discover)(nil),
+		(*ConfigureRequest_Preview)(nil),
+	}
+	file_proto_v1_signals_signals_proto_msgTypes[45].OneofWrappers = []any{
+		(*ConfigureResponse_Settings)(nil),
+		(*ConfigureResponse_List)(nil),
+		(*ConfigureResponse_Saved)(nil),
+		(*ConfigureResponse_Deleted)(nil),
+		(*ConfigureResponse_Test)(nil),
+		(*ConfigureResponse_Discover)(nil),
+		(*ConfigureResponse_Preview)(nil),
+	}
+	file_proto_v1_signals_signals_proto_msgTypes[53].OneofWrappers = []any{
 		(*UpdateOutput_Applied)(nil),
 		(*UpdateOutput_Failed)(nil),
 	}
-	file_proto_v1_signals_signals_proto_msgTypes[38].OneofWrappers = []any{
+	file_proto_v1_signals_signals_proto_msgTypes[54].OneofWrappers = []any{
 		(*ListSourcesOutput_Page)(nil),
 		(*ListSourcesOutput_Failed)(nil),
 	}
-	file_proto_v1_signals_signals_proto_msgTypes[39].OneofWrappers = []any{
+	file_proto_v1_signals_signals_proto_msgTypes[55].OneofWrappers = []any{
 		(*ListFacetValuesOutput_Page)(nil),
 		(*ListFacetValuesOutput_Failed)(nil),
 	}
@@ -3699,8 +5078,8 @@ func file_proto_v1_signals_signals_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_v1_signals_signals_proto_rawDesc), len(file_proto_v1_signals_signals_proto_rawDesc)),
-			NumEnums:      5,
-			NumMessages:   40,
+			NumEnums:      7,
+			NumMessages:   56,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

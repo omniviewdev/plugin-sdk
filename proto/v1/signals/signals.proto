@@ -10,9 +10,11 @@ import "proto/v1/signals/frame.proto";
 // the conversions between them and these messages, and the raw admission (AdmitWire) that every message of this file
 // passes through, with the caps of pkg/signals, before a generated decoder reads it.
 //
-// Direction decides how strict a reader is. What the host sends (DescribeRequest, QueryRequest, OpenInput) is admitted
+// Direction decides how strict a reader is. What the host sends (DescribeRequest, QueryRequest, OpenInput,
+// ConfigureRequest) is admitted
 // strictly: a field that this version does not know is refused, so a host sets a new field only for a plugin that has
-// announced it. What a plugin sends (Catalog, QueryResponse, OpenOutput and the frames in them) is read leniently: a
+// announced it. What a plugin sends (Catalog, QueryResponse, OpenOutput, ConfigureResponse and the frames in them) is
+// read leniently: a
 // field that this version does not know is skipped, so a plugin may add one at any time, and an enum number that this
 // version does not know is kept as no word.
 //
@@ -29,6 +31,11 @@ service SignalsPlugin {
   // Open carries every live session of the plugin on one stream. The host sends OpenInput and the plugin sends
   // OpenOutput.
   rpc Open(stream OpenInput) returns (stream OpenOutput);
+  // Configure does one operation of the datasource surface of a plugin: it says what settings a datasource takes, or
+  // lists, saves, deletes or tests datasources, discovers label values or previews a recipe. A plugin that does not
+  // serve it answers Unimplemented. No message of it holds a secret: a datasource's credential is bound to a
+  // credential slot of its connection through the credential service, and only the name of the slot is said here.
+  rpc Configure(ConfigureRequest) returns (ConfigureResponse);
 }
 
 // ===================== ENUMS ===================== //
@@ -374,6 +381,134 @@ message OpenOutput {
 }
 
 message Opened {}
+
+// ===================== CONFIGURE ===================== //
+
+// What a value of a setting of a datasource is. There is no type of a secret.
+enum SettingType {
+  SETTING_TYPE_UNSPECIFIED = 0;
+  SETTING_TYPE_TEXT = 1;
+  SETTING_TYPE_URL = 2;
+  SETTING_TYPE_INTEGER = 3;
+  SETTING_TYPE_BOOLEAN = 4;
+  SETTING_TYPE_CHOICE = 5;
+}
+
+// Why a test of a datasource did not pass.
+enum SettingIssueCode {
+  SETTING_ISSUE_CODE_UNSPECIFIED = 0;
+  SETTING_ISSUE_CODE_REQUIRED = 1;
+  SETTING_ISSUE_CODE_INVALID = 2;
+  SETTING_ISSUE_CODE_UNREACHABLE = 3;
+  SETTING_ISSUE_CODE_UNAUTHORIZED = 4;
+  SETTING_ISSUE_CODE_FAILED = 5;
+}
+
+message ConfigureRequest {
+  string connection = 1;
+  // How long the plugin has from when it takes the request, in nanoseconds.
+  int64 deadline_ns = 2;
+  oneof operation {
+    ReadSettings settings = 3;
+    ListDatasources list = 4;
+    Datasource save = 5;
+    DeleteDatasource delete = 6;
+    Datasource test = 7;
+    DiscoverRequest discover = 8;
+    PreviewRequest preview = 9;
+  }
+}
+
+message ReadSettings {}
+
+message ListDatasources {}
+
+message DeleteDatasource {
+  string id = 1;
+}
+
+// A datasource of a connection and the values of its settings, none of which is a secret.
+message Datasource {
+  string id = 1;
+  string name = 2;
+  repeated SettingValue values = 3;
+}
+
+message SettingValue {
+  string name = 1;
+  string value = 2;
+}
+
+// A bounded read of the values of one label of one source metric, with exact matches only.
+message DiscoverRequest {
+  string datasource = 1;
+  string metric = 2;
+  string label = 3;
+  repeated Label matchers = 4;
+  sint64 from = 5;
+  sint64 to = 6;
+  int64 limit = 7;
+}
+
+// A read of one recipe for one subject and window, answered with frames under the caps of a query.
+message PreviewRequest {
+  string datasource = 1;
+  Recipe recipe = 2;
+  QuerySubject subject = 3;
+  ReadWindow window = 4;
+}
+
+// The answer of the operation of a request, in the member that has its name.
+message ConfigureResponse {
+  oneof result {
+    SettingsForm settings = 1;
+    DatasourceList list = 2;
+    Datasource saved = 3;
+    Deleted deleted = 4;
+    TestResult test = 5;
+    DiscoverResult discover = 6;
+    QueryResponse preview = 7;
+  }
+}
+
+// The settings that a datasource takes.
+message SettingsForm {
+  repeated SettingField fields = 1;
+  // The names of the credential slots of the plugin that a datasource of the connection needs bound. The secret is in
+  // the host's credential store and never on this wire.
+  repeated string credential_slots = 2;
+}
+
+message SettingField {
+  string name = 1;
+  string display = 2;
+  string help = 3;
+  SettingType type = 4;
+  bool required = 5;
+  repeated string choices = 6;
+}
+
+message DatasourceList {
+  repeated Datasource datasources = 1;
+}
+
+message Deleted {}
+
+message TestResult {
+  bool ok = 1;
+  repeated SettingIssue issues = 2;
+}
+
+// One thing that is wrong, with the name of the setting when it is one setting, and no text of the plugin.
+message SettingIssue {
+  string field = 1;
+  SettingIssueCode code = 2;
+}
+
+message DiscoverResult {
+  repeated string values = 1;
+  bool truncated = 2;
+}
 
 message UpdateOutput {
   uint64 call = 1;
