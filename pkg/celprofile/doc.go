@@ -33,7 +33,11 @@
 // Upstream cel-go v0.33.1 compares some integers with some doubles wrongly.
 // Go does not inherit a dependency's replace directive, so every module that
 // evaluates with this package needs the SDK's cel.dev/cel-go replacement, copied
-// from the SDK's go.mod into its own.
+// from the SDK's go.mod into its own. A module without it gets an UNSUPPORTED
+// error that carries the line from Parser, Admit, AdmitRegex and ToCEL, and not
+// a different result: the first of them to be called asks the linked cel-go
+// three comparisons, once. ProgramOptions returns no error; its options go to
+// Env.Program of an environment built from Parser.
 //
 // The package imports only the standard library, cel-go and the SDK's
 // resource/v2 package (TestCelprofileImportBoundary). It declares no variable

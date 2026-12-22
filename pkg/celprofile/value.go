@@ -14,6 +14,9 @@ import (
 // ToCEL converts a tagged resource value to a CEL value through
 // types.DefaultTypeAdapter. Maps stay plain CEL maps at every depth.
 func ToCEL(v resourcev2.Value) (ref.Val, error) {
+	if err := exactNumeric(); err != nil {
+		return nil, err
+	}
 	native, err := toNative(v, "")
 	if err != nil {
 		return nil, err

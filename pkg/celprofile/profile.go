@@ -51,7 +51,15 @@ var parser = sync.OnceValues(func() (*cel.Env, error) {
 // that admits saved queries and checks, so there is one parser configuration.
 // The environment is immutable and shared: build a checking environment with
 // Extend, and never change the one returned.
-func Parser() (*cel.Env, error) { return parser() }
+//
+// Parser refuses a cel-go which is not the exact-comparison fork, as Admit,
+// AdmitRegex and ToCEL do (see the package documentation).
+func Parser() (*cel.Env, error) {
+	if err := exactNumeric(); err != nil {
+		return nil, err
+	}
+	return parser()
+}
 
 // ProgramOptions returns the options a profile passes to Env.Program: constant
 // folding, cost tracking, the cost limit (MaxCost), the memory limit

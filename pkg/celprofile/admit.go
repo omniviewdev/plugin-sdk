@@ -23,6 +23,9 @@ func limit(message string) error       { return resourcev2.NewError("RESOURCE_LI
 // them or CEL reserves them. The errors carry the codes RESOURCE_LIMIT and
 // INVALID_REQUEST.
 func Admit(ast *cel.Ast, shadows func(name string) bool) error {
+	if err := exactNumeric(); err != nil {
+		return err
+	}
 	if celast.ExceedsDepth(ast.NativeRep(), MaxDepth) {
 		return limit("predicate AST exceeds depth limit")
 	}
@@ -59,6 +62,9 @@ func (g *predicateGate) VisitEntryExpr(celast.EntryExpr) { g.nodes++ }
 // before CEL's evaluation budgets apply, so the bound has to come first. The
 // errors carry the codes UNSUPPORTED, INVALID_REQUEST and RESOURCE_LIMIT.
 func AdmitRegex(ast *cel.Ast) error {
+	if err := exactNumeric(); err != nil {
+		return err
+	}
 	remaining := MaxRegexWork
 	var admissionErr error
 	celast.PreOrderVisit(ast.NativeRep().Expr(), celast.NewExprVisitor(func(expr celast.Expr) {
