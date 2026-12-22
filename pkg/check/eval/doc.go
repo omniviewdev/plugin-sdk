@@ -9,4 +9,7 @@
 //
 // A check compiles once for each content of the body of a resource type (Check.Program), and any number of
 // goroutines may share it.
+//
+// An Evaluator judges one Subject at a time with those programs. It reads no clock, keeps what a Redactor allows
+// of the subject, and ends every evaluation in fire, clear or unknown.
 package eval

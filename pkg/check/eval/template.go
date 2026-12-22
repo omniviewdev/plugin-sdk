@@ -29,7 +29,8 @@ func parseTemplate(message string) []templatePart {
 	var text strings.Builder
 	flush := func() {
 		if text.Len() > 0 {
-			parts = append(parts, templatePart{literal: text.String(), evidence: "", path: ""})
+			// The rule on hidden characters is an author's, so a pack that loads can hold them.
+			parts = append(parts, templatePart{literal: printable(text.String()), evidence: "", path: ""})
 			text.Reset()
 		}
 	}

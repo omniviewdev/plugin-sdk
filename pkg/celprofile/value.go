@@ -17,14 +17,38 @@ func ToCEL(v resourcev2.Value) (ref.Val, error) {
 	if err := exactNumeric(); err != nil {
 		return nil, err
 	}
-	native, err := toNative(v, "")
-	if err != nil {
-		return nil, err
+	native, refused := toNative(v)
+	if refused != nil {
+		return nil, refused.err()
 	}
 	return types.DefaultTypeAdapter.NativeToValue(native), nil
 }
 
-func toNative(v resourcev2.Value, pointer string) (any, error) {
+// refusal is a value that cannot be converted. Its pointer is built as the refusal is returned, from the value
+// that is refused up, so that a value which converts costs no copy of its path.
+type refusal struct {
+	message string
+	// path holds the tokens of the pointer, from the refused value to the root.
+	path []string
+}
+
+func (r *refusal) under(token string) *refusal {
+	r.path = append(r.path, token)
+	return r
+}
+
+func (r *refusal) err() error {
+	var pointer strings.Builder
+	for i := len(r.path) - 1; i >= 0; i-- {
+		pointer.WriteByte('/')
+		pointer.WriteString(escapePointerToken(r.path[i]))
+	}
+	return invalid(r.message + " at pointer '" + pointer.String() + "'")
+}
+
+func refuse(message string) *refusal { return &refusal{message: message, path: nil} }
+
+func toNative(v resourcev2.Value) (any, *refusal) {
 	switch v.Kind {
 	case "null":
 		return types.NullValue, nil
@@ -35,13 +59,13 @@ func toNative(v resourcev2.Value, pointer string) (any, error) {
 	case "int64":
 		n, err := strconv.ParseInt(v.Int, 10, 64)
 		if err != nil {
-			return nil, invalidValue(pointer, "invalid int64 value")
+			return nil, refuse("invalid int64 value")
 		}
 		return n, nil
 	case "uint64":
 		n, err := strconv.ParseUint(v.Uint, 10, 64)
 		if err != nil {
-			return nil, invalidValue(pointer, "invalid uint64 value")
+			return nil, refuse("invalid uint64 value")
 		}
 		return n, nil
 	case "double":
@@ -49,15 +73,15 @@ func toNative(v resourcev2.Value, pointer string) (any, error) {
 	case "timestamp":
 		t, err := time.Parse(time.RFC3339Nano, v.Timestamp)
 		if err != nil {
-			return nil, invalidValue(pointer, "invalid timestamp value")
+			return nil, refuse("invalid timestamp value")
 		}
 		return t, nil
 	case "list":
 		out := make([]any, len(v.List))
 		for i := range v.List {
-			item, err := toNative(v.List[i], pointer+"/"+strconv.Itoa(i))
-			if err != nil {
-				return nil, err
+			item, refused := toNative(v.List[i])
+			if refused != nil {
+				return nil, refused.under(strconv.Itoa(i))
 			}
 			out[i] = item
 		}
@@ -65,20 +89,16 @@ func toNative(v resourcev2.Value, pointer string) (any, error) {
 	case "map":
 		out := make(map[string]any, len(v.Map))
 		for k, item := range v.Map {
-			converted, err := toNative(item, pointer+"/"+escapePointerToken(k))
-			if err != nil {
-				return nil, err
+			converted, refused := toNative(item)
+			if refused != nil {
+				return nil, refused.under(k)
 			}
 			out[k] = converted
 		}
 		return out, nil
 	default:
-		return nil, invalidValue(pointer, "unknown value kind "+strconv.Quote(v.Kind))
+		return nil, refuse("unknown value kind " + strconv.Quote(v.Kind))
 	}
-}
-
-func invalidValue(pointer, message string) error {
-	return invalid(message + " at pointer '" + pointer + "'")
 }
 
 //nolint:gochecknoglobals // Immutable and safe for concurrent use.
