@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -25,28 +24,15 @@ type fixture struct {
 	dir    string
 }
 
-// homes holds, for each test, the folder that stands for the home of the person who runs it: empty git configurations
-// are in it, so that no configuration of theirs (a signing key, a URL rewrite, a hook path) reaches the fixture.
-var homes sync.Map
-
-// home is the empty home of the test, made once.
-func home(t *testing.T) string {
-	t.Helper()
-	if dir, ok := homes.Load(t.Name()); ok {
-		return dir.(string) //nolint:forcetypeassert // Only strings are stored.
-	}
-	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "gitconfig"), nil, 0o600))
-	homes.Store(t.Name(), dir)
-	return dir
-}
-
-// isolatedEnvironment is the environment of a git that runs in the fixture: the caller's, without any GIT_ variable (the
-// ones that point git at another repository, another index, or other configuration among them), with HOME and the
-// configuration files pointed at the empty ones of the test.
+// isolatedEnvironment is the environment of a git that runs in the fixture: the caller's, without any GIT_ variable
+// (the ones that point git at another repository, another index, or other configuration among them), with HOME and the
+// configuration files pointed at the empty ones that isolateProcess made in a temporary folder. A test that did not
+// call it (newFixture does) is refused: its git would read the configuration of the person who runs the tests.
 func isolatedEnvironment(t *testing.T) []string {
 	t.Helper()
-	dir := home(t)
+	dir := os.Getenv("HOME")
+	insideTemp(t, dir)
+	require.FileExists(t, filepath.Join(dir, "gitconfig"), "the test isolated its environment (isolateProcess)")
 	env := make([]string, 0, len(os.Environ())+6)
 	for _, entry := range os.Environ() {
 		name, _, _ := strings.Cut(entry, "=")
@@ -59,7 +45,8 @@ func isolatedEnvironment(t *testing.T) []string {
 }
 
 // isolateProcess gives the test process the same environment for the release code that runs in it: no GIT_ variable
-// and the empty configurations, restored when the test ends. A test that sets one of them after this does it on purpose.
+// and the empty configurations, restored when the test ends. A test that sets one of them after this does so on
+// purpose.
 func isolateProcess(t *testing.T) {
 	t.Helper()
 	for _, entry := range os.Environ() {
@@ -68,7 +55,8 @@ func isolateProcess(t *testing.T) {
 			require.NoError(t, os.Unsetenv(name))
 		}
 	}
-	dir := home(t)
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "gitconfig"), nil, 0o600))
 	t.Setenv("HOME", dir)
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(dir, "gitconfig"))

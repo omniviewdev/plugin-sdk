@@ -27,7 +27,7 @@ func environment(extra ...string) []string { return contractgen.GitEnvironment(e
 // another one) with a fixed argument list (never a shell, never text that is not already checked) and returns its
 // standard output, read through a bound. Git never asks for a password here.
 func git(ctx context.Context, dir string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...) //nolint:gosec // See above.
 	cmd.Env = environment("LC_ALL=C")
 	var stderr bytes.Buffer
 	cmd.Stderr = &cappedWriter{buffer: &stderr, left: maxGitStderr}

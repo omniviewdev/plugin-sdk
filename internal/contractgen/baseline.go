@@ -152,17 +152,16 @@ func checkCompared(file string, snapshot contract.Snapshot) error {
 	return nil
 }
 
-// locationVariables are the variables with which git is pointed at another repository, another work tree, another index
-// or other objects than the ones of the directory it runs in.
-var locationVariables = []string{
-	"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-	"GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_INDEX_VERSION", "GIT_QUARANTINE_PATH",
-}
-
 // GitEnvironment is the environment of a program that reads the repository of a directory it is given: the caller's,
 // without the variables that relocate a repository (so that the answer is the directory's own and no other), with git
 // never asking for a password, and with extra (KEY=value) set last.
 func GitEnvironment(extra ...string) []string {
+	// The variables with which git is pointed at another repository, another work tree, another index or other
+	// objects than the ones of the directory it runs in.
+	locationVariables := []string{
+		"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+		"GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_INDEX_VERSION", "GIT_QUARANTINE_PATH",
+	}
 	env := make([]string, 0, len(os.Environ())+len(extra)+1)
 	for _, entry := range os.Environ() {
 		name, _, _ := strings.Cut(entry, "=")
@@ -176,7 +175,8 @@ func GitEnvironment(extra ...string) []string {
 
 // gitOutput runs git on the repository of dir (named with -C) and returns its standard output, read through a limit.
 func gitOutput(ctx context.Context, dir string, limit int, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	// A fixed argument list: no shell, and the callers pass refs they have checked.
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...) //nolint:gosec // See above.
 	cmd.Env = GitEnvironment()
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

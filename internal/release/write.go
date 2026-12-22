@@ -22,8 +22,8 @@ const (
 	changelogTemp = ".CHANGELOG.md.release.tmp"
 )
 
-// destination is where the stamped index goes: a folder that was resolved (no symbolic link left in it), and the name of
-// a file that is not there yet.
+// destination is where the stamped index goes: a folder that was resolved (no symbolic link left in it), and the name
+// of a file that is not there yet.
 type destination struct {
 	dir, name string
 }
@@ -34,8 +34,8 @@ func within(path, base string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-// checkIndexOut is the rule for --index-out, checked before anything is written. The index of the release is an artifact
-// that leaves the repository, so the destination is:
+// checkIndexOut is the rule for --index-out, checked before anything is written. The index of the release is an
+// artifact that leaves the repository, so the destination is:
 //   - an absolute path, named by the caller (the command line makes a relative one absolute from its own directory);
 //   - in a folder that is there, outside the working tree and outside the git directory, which keeps the committed
 //     files (the index and the snapshots among them), .git and the rest of the tree out of reach;
@@ -142,10 +142,10 @@ func writeStampedIndex(dir string, out destination, plan Plan) error {
 	return nil
 }
 
-// settleChangelog is whether CHANGELOG.md already holds the section of this tree for the tag, and writes it when it does
-// not and --write asks. A section that is there and says something else is a refusal: it was written by hand, or by
-// another tree. The file is read and replaced inside the working tree only if it is a regular file (never a link), and
-// replaced whole: the new text is written to a new file that is renamed over the old one.
+// settleChangelog is whether CHANGELOG.md already holds the section of this tree for the tag, and writes it when it
+// does not and --write asks. A section that is there and says something else is a refusal: it was written by hand, or
+// by another tree. The file is read and replaced inside the working tree only if it is a regular file (never a link),
+// and replaced whole: the new text is written to a new file that is renamed over the old one.
 func settleChangelog(opts Options, plan Plan) (bool, error) {
 	tree, err := os.OpenRoot(opts.Dir)
 	if err != nil {
@@ -159,7 +159,7 @@ func settleChangelog(opts Options, plan Plan) (bool, error) {
 	case statErr != nil:
 		return false, fmt.Errorf("release: %s cannot be read: %w", changelogFile, statErr)
 	case !info.Mode().IsRegular():
-		return false, refuse(ReasonPath, "%s is not a regular file (a link, a folder): a release does not write it", changelogFile)
+		return false, refuse(ReasonPath, "%s is not a regular file (a link, a folder): it is not written", changelogFile)
 	default:
 		mode = info.Mode().Perm()
 		if existing, err = readBounded(tree, changelogFile); err != nil {

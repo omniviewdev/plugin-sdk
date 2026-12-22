@@ -303,8 +303,8 @@ func DefaultProtoTools() ProtoTools {
 
 // contractArgs is the go test command of the contract rules: the whole of internal/contractgen, so that the committed
 // files are a fresh generation and the change control passes, whatever the baseline. With a baseline the tests compare
-// the tree with it and require it. Without one (a tag from before the snapshots) -against is given empty and explicitly:
-// left out, it would default to origin/main, which is not the previous tag.
+// the tree with it and require it. Without one (a tag from before the snapshots) -against is given empty and
+// explicitly: left out, it would default to origin/main, which is not the previous tag.
 func contractArgs(previous string, hasBaseline bool) []string {
 	if hasBaseline {
 		return []string{"test", "./internal/contractgen", "-count=1", "-against=" + previous, "-against-required"}
@@ -350,7 +350,8 @@ func archiveTag(ctx context.Context, dir, tag string) (string, func(), error) {
 	}
 	cleanup := func() { _ = os.RemoveAll(tmp) }
 	// The tag is checked as a release tag by the caller; no shell reads it.
-	cmd := exec.CommandContext(ctx, "git", "-C", dir, "archive", "--format=tar", "refs/tags/"+tag) //nolint:gosec // See above.
+	args := []string{"-C", dir, "archive", "--format=tar", "refs/tags/" + tag}
+	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Env = environment()
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

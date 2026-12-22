@@ -34,7 +34,7 @@ const (
 	ReasonExists      Reason = "exists"        // CHANGELOG.md has a section of the version that is not this tree's.
 	ReasonNotGreater  Reason = "not-greater"   // The version is not above the previous tag and every other tag.
 	ReasonMajorMoved  Reason = "major-moved"   // A surface major moved and the version does not break.
-	ReasonCheck       Reason = "check"         // The proto check fails against the latest tag (lint, breaking, contract, apidiff).
+	ReasonCheck       Reason = "check"         // The proto check fails against the latest tag.
 	ReasonPath        Reason = "path"          // A file that the release would write is not one that it may write.
 )
 
@@ -225,7 +225,8 @@ func selectTags(ctx context.Context, opts Options, target version) (string, stri
 	tags := lines(tagList)
 	latest, latestVersion := "", version{}
 	for _, tag := range tags {
-		if v, valid := parseVersion(tag); valid && strings.HasPrefix(tag, "v") && (latest == "" || v.compare(latestVersion) > 0) {
+		v, valid := parseVersion(tag)
+		if valid && strings.HasPrefix(tag, "v") && (latest == "" || v.compare(latestVersion) > 0) {
 			latest, latestVersion = tag, v
 		}
 	}
@@ -291,7 +292,8 @@ func say(opts Options, plan Plan, report string) {
 	if plan.Previous != plan.Latest {
 		_, _ = fmt.Fprintf(out, "  previous tag  %s (the section compares with it)\n", plan.Previous)
 	}
-	_, _ = fmt.Fprintf(out, "  commit        %s (%s)\n  proto check   passes against %s\n", plan.Commit, originMain, plan.Latest)
+	_, _ = fmt.Fprintf(out, "  commit        %s (%s)\n", plan.Commit, originMain)
+	_, _ = fmt.Fprintf(out, "  proto check   passes against %s\n", plan.Latest)
 	if plan.NoBaseline {
 		_, _ = fmt.Fprintf(out, "  snapshots     %s holds none: every surface is new\n", plan.Previous)
 	}

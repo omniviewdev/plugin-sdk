@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -14,9 +15,9 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 )
 
-// The release runs the whole proto check against the latest tag before it writes or prints anything: a new lint finding,
-// a wire break, a buf or an apidiff that is not installed or does not run each refuse it. Nothing is skipped, and
-// nothing is written for a release that is refused.
+// The release runs the whole proto check against the latest tag before it writes or prints anything: a new lint
+// finding, a wire break, a buf or an apidiff that is not installed or does not run each refuse it. Nothing is skipped,
+// and nothing is written for a release that is refused.
 func TestTheReleaseRunsTheWholeProtoCheck(t *testing.T) {
 	f := newFixture(t)
 	fresh := finding("proto/b.proto", "RPC_REQUEST_STANDARD_NAME", "RPC request type B should be named C.", 7)
@@ -58,8 +59,9 @@ func TestTheReleaseRunsTheWholeProtoCheck(t *testing.T) {
 	require.Contains(t, out.String(), "- ./pkg/x.Y: removed")
 }
 
-// The breaking level of the version is always judged against the latest release tag: --previous names another tag for the
-// CHANGELOG section and cannot make a moved major pass, however old or low that tag is, or however few snapshots it has.
+// The breaking level of the version is always judged against the latest release tag: --previous names another tag for
+// the CHANGELOG section and cannot make a moved major pass, however old or low that tag is, or however few snapshots it
+// has.
 func TestTheBreakingGateIsTheLatestTagWhateverIsPrevious(t *testing.T) {
 	f := newFixture(t)
 	f.tagBeforeTheSnapshots()
@@ -82,8 +84,41 @@ func TestTheBreakingGateIsTheLatestTagWhateverIsPrevious(t *testing.T) {
 	require.Contains(t, plan.Section, "holds no contract snapshots", "the section compares with the tag named")
 }
 
-// The contract rules of a release are the whole of the contract tests, so that a stale committed index cannot be
-// released, and a previous tag that holds snapshots that cannot be read is a failure, never a tag with no baseline.
+// goArguments runs the contract check of the real tools with a stand-in for the go program on the path, and returns
+// what it was run with.
+func goArguments(t *testing.T, f *fixture, previous string) []string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in is a shell script")
+	}
+	bin := t.TempDir()
+	record := filepath.Join(bin, "arguments")
+	script := "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\" >> '" + record + "'; done\n"
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "go"), []byte(script), 0o700))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	require.NoError(t, release.DefaultProtoTools().ContractCheck(t.Context(), f.dir, previous))
+	data, err := os.ReadFile(record)
+	require.NoError(t, err)
+	return strings.Split(strings.TrimSpace(string(data)), "\n")
+}
+
+// The contract rules of a release run the whole of internal/contractgen, never a chosen few of its tests: a stale
+// committed index (TestCommittedFilesAreAFreshGeneration) is found whatever the baseline is. With a baseline the
+// previous tag is named and required; without one, -against is given empty and explicitly, because left out it
+// defaults to origin/main, which is not the previous tag.
+func TestTheContractRulesRunWholeAndNameTheirBaseline(t *testing.T) {
+	f := newFixture(t)
+	require.Equal(t,
+		[]string{"test", "./internal/contractgen", "-count=1", "-against=v0.1.0", "-against-required"},
+		goArguments(t, f, "v0.1.0"))
+
+	f.tagBeforeTheSnapshots()
+	require.Equal(t,
+		[]string{"test", "./internal/contractgen", "-count=1", "-against="},
+		goArguments(t, f, "v0.0.5"))
+}
+
+// A previous tag that holds snapshots that cannot be read is a failure, never a tag with no baseline.
 func TestASnapshotThatCannotBeReadIsNotAnEmptyBaseline(t *testing.T) {
 	f := newFixture(t)
 	write(t, f.dir, filepath.Join("pkg", "contract", "snapshots", contract.SnapshotFile("sdk/a@1")), "{not json")
