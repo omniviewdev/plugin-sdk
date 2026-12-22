@@ -33,8 +33,9 @@ const (
 	// tailReserve is the share of the deadline of a read, as one over it, that is kept for building the answer: the
 	// read stops reading at the rest, before the host's context, which has the deadline of the request, ends.
 	tailReserve = 8
-	// cursorVersion is the first byte of the cursor of a read of rows.
-	cursorVersion = 1
+	// cursorLead is the first byte of the cursor of a read of rows, which names its layout. The host never reads a cursor,
+	// and so this is not a version of the wire.
+	cursorLead = 1
 )
 
 // errTailDeadline is the cause that the deadline of a read gives its context.
@@ -151,7 +152,7 @@ func queryDigest(req *signals.QueryRequest) [8]byte {
 // encodeTailCursor names the place of a row in the order of a read, in the query that made it: a version, a digest of
 // the query, and the time, the source and the position of the row. It is a few bytes, whatever the id of the source.
 func encodeTailCursor(digest [8]byte, row *tailRow) string {
-	b := append([]byte{cursorVersion}, digest[:]...)
+	b := append([]byte{cursorLead}, digest[:]...)
 	b = binary.AppendVarint(b, row.time)
 	b = binary.AppendUvarint(b, uint64(row.gi))  //nolint:gosec // gi counts sources from zero.
 	b = binary.AppendUvarint(b, uint64(row.seq)) //nolint:gosec // seq counts lines from one.
@@ -167,7 +168,7 @@ func decodeTailCursor(cursor string, digest [8]byte) (*tailRow, error) {
 		return nil, bad
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(cursor)
-	if err != nil || len(raw) < 1+len(digest) || raw[0] != cursorVersion || [8]byte(raw[1:1+len(digest)]) != digest {
+	if err != nil || len(raw) < 1+len(digest) || raw[0] != cursorLead || [8]byte(raw[1:1+len(digest)]) != digest {
 		return nil, bad
 	}
 	raw = raw[1+len(digest):]
