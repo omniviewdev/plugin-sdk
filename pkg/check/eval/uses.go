@@ -6,42 +6,104 @@ import (
 	"strings"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 )
+
+// hostPlugin names the host where a fix calls one of its actions.
+const hostPlugin = "omniview"
 
 // Uses returns what the checks of a library ask of each surface, computed from the checks: the pack format, the
 // facts that are read and the actions that fixes and their rollbacks call. The surfaces and the items of each are
 // sorted, with no repeat, and a surface that nothing uses is left out. A check that Compile left out of the
 // library asks nothing. An item that names a fact holds text of the pack.
-func Uses(lib *Library) []check.Use {
-	format, facts, actions := map[string]bool{}, map[string]bool{}, map[string]bool{}
+//
+// The items are keys of the facts of a plugin, which bounds what a key may be and how many there are. An item
+// that cannot be listed is left out, and an AuthorOnly issue says so: it refuses no check.
+func Uses(lib *Library) ([]check.Use, []check.Issue) {
+	found := usage{format: map[string]bool{}, facts: map[string]bool{}, actions: map[string]bool{}, issues: nil}
 	for _, c := range lib.checks {
-		c.formatUses(format)
-		for _, fact := range c.facts {
-			facts["fact:"+fact.Name] = true
-		}
-		for i := range c.data.Fixes {
-			fix := &c.data.Fixes[i]
-			actionUse(actions, fix.Action)
-			if fix.Rollback != nil {
-				actionUse(actions, fix.Rollback.Action)
-			}
-		}
+		found.add(c)
 	}
+	// The format and the actions are few, so what is left of the bound is the facts'.
+	room := contract.MaxFactItems
 	var out []check.Use
-	// In the order of the ids of the surfaces.
+	over := false
 	for _, use := range [...]struct {
 		surface string
 		items   map[string]bool
 	}{
-		{check.SurfaceAction, actions},
-		{check.SurfaceCheckFacts, facts},
-		{check.SurfaceCheckPack, format},
+		{check.SurfaceCheckPack, found.format},
+		{check.SurfaceAction, found.actions},
+		{check.SurfaceCheckFacts, found.facts},
 	} {
-		if len(use.items) > 0 {
-			out = append(out, check.Use{Surface: use.surface, Items: slices.Sorted(maps.Keys(use.items))})
+		items := slices.Sorted(maps.Keys(use.items))
+		if len(items) > room {
+			items, over = items[:room], true
+		}
+		room -= len(items)
+		if len(items) > 0 {
+			out = append(out, check.Use{Surface: use.surface, Items: items})
 		}
 	}
-	return out
+	if over {
+		found.report("", "uses", "the checks use more items than the uses of a plugin can list")
+	}
+	slices.SortFunc(out, func(a, b check.Use) int { return strings.Compare(a.Surface, b.Surface) })
+	return out, found.issues
+}
+
+// usage gathers the items of each surface, and the problems of those that cannot be listed.
+type usage struct {
+	format, facts, actions map[string]bool
+	issues                 []check.Issue
+}
+
+func (u *usage) report(id, field, message string) {
+	if len(u.issues) < check.MaxIssues {
+		u.issues = append(u.issues, check.Issue{Check: id, Field: field, Message: message, AuthorOnly: true})
+	}
+}
+
+// add adds what one check uses.
+func (u *usage) add(c *Check) {
+	c.formatUses(u.format)
+	names := make([]string, 0, len(c.facts)+len(c.explained))
+	for _, fact := range c.facts {
+		names = append(names, fact.Name)
+	}
+	names = append(names, c.explained...)
+	slices.Sort(names)
+	for _, name := range slices.Compact(names) {
+		u.item(u.facts, c.data.ID, "uses.facts", "fact:"+name)
+	}
+	for i := range c.data.Fixes {
+		fix := &c.data.Fixes[i]
+		u.action(c.data.ID, fix.Action)
+		if fix.Rollback != nil {
+			u.action(c.data.ID, fix.Rollback.Action)
+		}
+	}
+}
+
+// action adds the action that a fix calls, if it calls one. The id of an action of the host names the host
+// already.
+func (u *usage) action(id string, action *check.ActionRef) {
+	if action == nil {
+		return
+	}
+	name := action.ID
+	if action.Plugin == hostPlugin {
+		name = strings.TrimPrefix(name, hostPlugin+"/")
+	}
+	u.item(u.actions, id, "uses.actions", "action:"+action.Plugin+"/"+name)
+}
+
+func (u *usage) item(items map[string]bool, id, field, key string) {
+	if !contract.ValidKey(key) {
+		u.report(id, field, "a name that the check reads or calls cannot be listed in the uses of a plugin")
+		return
+	}
+	items[key] = true
 }
 
 // formatUses adds the items of the pack format that the check uses.
@@ -78,14 +140,4 @@ func bindingKind(binding check.Binding) string {
 		return "findings"
 	}
 	return "detector"
-}
-
-// actionUse adds the action that a fix calls, if it calls one. The id of an action of the host names the host
-// already.
-func actionUse(items map[string]bool, action *check.ActionRef) {
-	if action == nil {
-		return
-	}
-	id := strings.TrimPrefix(action.ID, action.Plugin+"/")
-	items["action:"+action.Plugin+"/"+id] = true
 }

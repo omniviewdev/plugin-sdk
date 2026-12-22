@@ -92,6 +92,7 @@ func (c *Check) readSet(errs *problems) {
 		read("message", path, false)
 	}
 	c.admitNames(names)
+	c.readExplains(parser)
 	c.readFixes(parser, explained)
 	for _, name := range slices.Sorted(maps.Keys(explained)) {
 		c.facts = append(c.facts, Fact{Name: name, Required: plain[name] && !optional[name]})
@@ -133,6 +134,23 @@ const (
 		"so that the facts the check reads are known before it runs"
 	problemSelf = "self is read only as self.facts or self.body"
 )
+
+// readExplains records the facts that the sentences of explains read. They are uses of the check, and no part
+// of its verdict.
+func (c *Check) readExplains(parser *cel.Env) {
+	for i := range c.data.Explains {
+		for _, path := range messagePaths(parseTemplate(c.data.Explains[i].Reason)) {
+			ast, problem := c.parse(parser, path)
+			if problem != "" {
+				continue
+			}
+			found, _ := analyze(ast)
+			for _, fact := range found.reads {
+				c.explained = append(c.explained, fact.name)
+			}
+		}
+	}
+}
 
 // readFixes adds the facts that the expressions of the fixes read. One that does not compile reads nothing:
 // compileFixes reports it.

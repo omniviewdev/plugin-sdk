@@ -3,21 +3,19 @@ package eval
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"maps"
 	"slices"
+	"strconv"
 
 	"cel.dev/cel-go/cel"
+	celast "cel.dev/cel-go/common/ast"
 	"cel.dev/cel-go/common/operators"
+	"cel.dev/cel-go/common/overloads"
 	"cel.dev/cel-go/common/types"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
-
-// maxDimensions bounds the identity dimensions of a type, and its query dimensions, that are read as facts.
-const maxDimensions = 64
-
-// factsType names the object type of self.facts for a type whose facts are declared.
-const factsType = "omniview.check.facts"
 
 // The facts that a host derives for every object, beside one for each dimension of its type.
 const (
@@ -26,35 +24,52 @@ const (
 	factLabels = "labels"
 )
 
-// Facts is the CEL declarations of the facts of a resource type. It does not change once built, so a host builds
-// it once for a type and any number of checks share it.
+// Why NewFacts gives no Facts.
+var (
+	// ErrNoDescriptor is for a descriptor that names no type: there is nothing to hold a check against.
+	ErrNoDescriptor = errors.New("there is no descriptor of the type")
+	// ErrUnsupportedDescriptor is for a descriptor past the bounds of the protocol, which this code does not read.
+	ErrUnsupportedDescriptor = errors.New("the declarations of the type are past the bounds of the protocol")
+)
+
+// Facts is what a resource type declares of its facts. It does not change once built, so a host builds it once for
+// a type and any number of checks share it.
 type Facts struct {
 	fields map[string]*types.Type
 	key    string
 }
 
-// NewFacts returns the declarations of the facts of a resource type: name, type and labels, one string for each
-// identity or query dimension, and the facts that the type declares. It returns nil, which leaves the facts
-// dynamic, for a descriptor that names no type and for one that is past the bounds of the protocol.
-func NewFacts(typ resourcev2.ResourceType) *Facts {
+// NewFacts returns the facts of a resource type: name, type and labels, one string for each identity or query
+// dimension, and the facts that the type declares. It returns ErrNoDescriptor or ErrUnsupportedDescriptor and a
+// nil Facts otherwise, which leaves the facts dynamic.
+func NewFacts(typ resourcev2.ResourceType) (*Facts, error) {
+	if typ.Type == "" {
+		return nil, ErrNoDescriptor
+	}
 	dimensions := [...][]resourcev2.Dimension{typ.IdentityDimensions, typ.QueryDimensions}
-	if typ.Type == "" || len(typ.Facts) > resourcev2.MaxFactFields ||
-		len(dimensions[0]) > maxDimensions || len(dimensions[1]) > maxDimensions {
-		return nil
+	// Every count is held before the map is made. A descriptor that a host admitted is within them.
+	if len(typ.Facts) > resourcev2.MaxFactFields ||
+		len(dimensions[0]) > resourcev2.MaxValueNodes || len(dimensions[1]) > resourcev2.MaxValueNodes {
+		return nil, ErrUnsupportedDescriptor
+	}
+	left := resourcev2.MaxMessageBytes
+	for _, list := range dimensions {
+		for _, dimension := range list {
+			if left -= len(dimension.Name); left < 0 {
+				return nil, ErrUnsupportedDescriptor
+			}
+		}
 	}
 	fields := make(map[string]*types.Type, len(typ.Facts)+len(dimensions[0])+len(dimensions[1]))
 	for i := range typ.Facts {
-		if len(typ.Facts[i].Name) > resourcev2.MaxFactTextBytes {
-			return nil
+		if len(typ.Facts[i].Name) > resourcev2.MaxFactNameBytes {
+			return nil, ErrUnsupportedDescriptor
 		}
 		fields[typ.Facts[i].Name] = factCELType(typ.Facts[i].Kind)
 	}
 	// The host's own facts come before a declared fact of the same name, as they do when one is read.
 	for _, list := range dimensions {
 		for _, dimension := range list {
-			if len(dimension.Name) > resourcev2.MaxFactTextBytes {
-				return nil
-			}
 			fields[dimension.Name] = types.StringType
 		}
 	}
@@ -63,12 +78,12 @@ func NewFacts(typ resourcev2.ResourceType) *Facts {
 
 	digest := sha256.New()
 	for _, name := range slices.Sorted(maps.Keys(fields)) {
-		// A digest takes every write.
-		for _, part := range [...]string{name, "\x00", fields[name].String(), "\x00"} {
-			digest.Write([]byte(part))
+		// Each part says its length, so that no name can pass for a name and what follows it.
+		for _, part := range [...]string{name, fields[name].String()} {
+			digest.Write([]byte(strconv.Itoa(len(part)) + ":" + part))
 		}
 	}
-	return &Facts{fields: fields, key: "facts:" + hex.EncodeToString(digest.Sum(nil))}
+	return &Facts{fields: fields, key: "facts:" + hex.EncodeToString(digest.Sum(nil))}, nil
 }
 
 // ContentKey names the declarations by their content, and is empty for a nil Facts. Two types that declare the
@@ -96,29 +111,160 @@ func factCELType(kind resourcev2.FactKind) *types.Type {
 	return types.DynType
 }
 
-// factOperators lets an expression read a typed fact by its name in brackets and test for one with in, as it
-// does with dynamic facts. A fact read in brackets has no type.
-func factOperators() []cel.EnvOption {
-	facts := cel.ObjectType(factsType)
-	return []cel.EnvOption{
-		cel.Function(operators.Index,
-			cel.Overload("index_check_facts", []*cel.Type{facts, cel.StringType}, cel.DynType)),
-		cel.Function(operators.In,
-			cel.Overload("in_check_facts", []*cel.Type{cel.StringType, facts}, cel.BoolType)),
+// The classes of a value, by which a use of a fact is judged. All numbers are one class. The empty class is a
+// value whose kind is not known before it is read.
+const (
+	classNumber = "number"
+	classString = "string"
+	classBool   = "bool"
+	classList   = "list"
+	classMap    = "map"
+	classNull   = "null"
+)
+
+func classOf(t *types.Type) string {
+	if t == nil {
+		return ""
+	}
+	switch t.Kind() { //nolint:exhaustive // Every other kind says nothing certain of a value.
+	case types.IntKind, types.UintKind, types.DoubleKind:
+		return classNumber
+	case types.StringKind:
+		return classString
+	case types.BoolKind:
+		return classBool
+	case types.ListKind:
+		return classList
+	case types.MapKind:
+		return classMap
+	case types.NullTypeKind:
+		return classNull
+	case types.BytesKind:
+		return "bytes"
+	case types.TimestampKind:
+		return "timestamp"
+	case types.DurationKind:
+		return "duration"
+	default:
+		return ""
 	}
 }
 
-// readAs returns the types of the facts with each number fact of the given type. A number fact is a double, which
-// CEL compares with no whole number by equality, although the two compare at run time: so an expression is
-// refused only when it has no type under any of the types that a number can be written as.
-func (f *Facts) readAs(number *types.Type) map[string]*types.Type {
-	out := maps.Clone(f.fields)
-	for name, declared := range out {
-		if declared == types.DoubleType {
-			out[name] = number
+// misused returns the name of a fact that a checked expression compares, or works on, as something its kind is
+// not. It reads only what the type of each operand says for certain, so that it refuses nothing that the values
+// of the declared kinds could satisfy: a mistake that it cannot be sure of goes unreported.
+func (f *Facts) misused(checked *cel.Ast) (string, bool) {
+	native := checked.NativeRep()
+	use := factUse{facts: f, ast: native, name: "", found: false}
+	celast.PostOrderVisit(native.Expr(), celast.NewExprVisitor(use.visit))
+	return use.name, use.found
+}
+
+// factUse looks for the first misuse of a fact in one expression.
+type factUse struct {
+	facts *Facts
+	ast   *celast.AST
+	name  string
+	found bool
+}
+
+// operand is an argument of a call: its class, and the fact that it reads, if it reads one.
+type operand struct {
+	of    *types.Type
+	class string
+	fact  string
+	reads bool
+}
+
+func (u *factUse) visit(expr celast.Expr) {
+	if u.found || expr.Kind() != celast.CallKind {
+		return
+	}
+	call := expr.AsCall()
+	exprs := call.Args()
+	if call.IsMemberFunction() {
+		exprs = append([]celast.Expr{call.Target()}, exprs...)
+	}
+	args := make([]operand, len(exprs))
+	for i, arg := range exprs {
+		name, declared, reads := u.read(arg)
+		if !reads {
+			declared = u.ast.GetType(arg.ID())
+		}
+		args[i] = operand{of: declared, class: classOf(declared), fact: name, reads: reads}
+	}
+	for i := range args {
+		if args[i].reads && args[i].class != "" && wrong(call.FunctionName(), args, i) {
+			u.name, u.found = args[i].fact, true
+			return
 		}
 	}
-	return out
+}
+
+// wrong reports whether the call of a function cannot be meant with the fact that its argument at reads, whose
+// class is known.
+func wrong(function string, args []operand, at int) bool {
+	class := args[at].class
+	switch function {
+	case operators.Equals, operators.NotEquals:
+		return differ(class, args[len(args)-1-at].class)
+	case operators.Less, operators.LessEquals, operators.Greater, operators.GreaterEquals:
+		return class == classList || class == classMap || differ(class, args[len(args)-1-at].class)
+	case operators.Add:
+		return class == classBool || class == classMap || differ(class, args[len(args)-1-at].class)
+	case operators.Subtract, operators.Multiply, operators.Divide, operators.Modulo, operators.Negate:
+		return class != classNumber || (len(args) > 1 && differ(class, args[len(args)-1-at].class))
+	case operators.In:
+		if at == 0 {
+			return differ(class, elementClass(args[1].of))
+		}
+		return (class != classList && class != classMap) || differ(args[0].class, elementClass(args[1].of))
+	case overloads.StartsWith, overloads.EndsWith, overloads.Contains, overloads.Matches:
+		return class != classString
+	case overloads.Size:
+		return class == classNumber || class == classBool
+	}
+	return false
+}
+
+// differ reports whether two classes are both known, neither of them null, and are not one.
+func differ(a, b string) bool {
+	return a != "" && b != "" && a != classNull && b != classNull && a != b
+}
+
+// elementClass is the class of what in looks for in a list or a map.
+func elementClass(t *types.Type) string {
+	if (classOf(t) != classList && classOf(t) != classMap) || len(t.Parameters()) == 0 {
+		return ""
+	}
+	return classOf(t.Parameters()[0])
+}
+
+// read returns the declared type of what an expression reads of a fact, a fact or an element of one, and the name
+// of the fact.
+func (u *factUse) read(expr celast.Expr) (string, *types.Type, bool) {
+	if name, ok := factOf(expr); ok {
+		declared, known := u.facts.fields[name]
+		return name, declared, known
+	}
+	var of celast.Expr
+	indexed := false
+	switch {
+	case expr.Kind() == celast.SelectKind && !expr.AsSelect().IsTestOnly():
+		of = expr.AsSelect().Operand()
+	case expr.Kind() == celast.CallKind && expr.AsCall().FunctionName() == operators.Index:
+		of, indexed = expr.AsCall().Args()[0], true
+	default:
+		return "", nil, false
+	}
+	name, declared, ok := u.read(of)
+	switch {
+	case ok && classOf(declared) == classList && indexed:
+		return name, declared.Parameters()[0], true
+	case ok && classOf(declared) == classMap:
+		return name, declared.Parameters()[1], true
+	}
+	return "", nil, false
 }
 
 // undeclared is the problem of a read of a fact that a type does not declare. The name is written only when it
@@ -128,6 +274,15 @@ func undeclared(name string) string {
 		return "the check reads a fact that the type does not declare"
 	}
 	return "the check reads the fact " + name + ", which the type does not declare"
+}
+
+// misuse is the problem of a fact that is used as something its kind is not, with its name written as undeclared
+// writes it.
+func misuse(name string) string {
+	if !isFactName(name) {
+		return "the check uses a fact as a value of another kind"
+	}
+	return "the check uses the fact " + name + " as a value of another kind"
 }
 
 // isFactName reports whether name matches [a-z][a-zA-Z0-9.]{0,63}.

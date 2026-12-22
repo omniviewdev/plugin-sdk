@@ -52,6 +52,8 @@ type Check struct {
 	// factReads are the facts that each field of the check reads, those of its fixes aside, to be held against
 	// the declarations of a type.
 	factReads []fieldFact
+	// explained are the facts that the sentences of explains read, which no verdict needs.
+	explained []string
 	// keyOfSubject says that the key of an element of each is read from data of the subject.
 	keyOfSubject bool
 	anchors      []Anchor
