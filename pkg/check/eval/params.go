@@ -238,14 +238,29 @@ func dynamicValue(decoded any) (any, error) {
 // maxIntegerDigits is the count of digits of the longest int64.
 const maxIntegerDigits = 19
 
-// integerValue reads a JSON number that is integral and fits an int64, from its digits and exponent: a float64
-// would round it above 2^53.
+// integerValue reads a number as an integer. One that is integral and fits an int64 is that exact int64. Any
+// other is read as the host has always read it, through a float64, so that no default that loads is refused: the
+// decoder of a pack writes -9223372036854775808.0 as -9223372036854776000, which is -2^63 only as a float64.
 func integerValue(number json.Number) (int64, error) {
-	mantissa, exponent := number.String(), 0
+	if value, ok := exactInteger(number.String()); ok {
+		return value, nil
+	}
+	f, err := strconv.ParseFloat(number.String(), 64)
+	// 2^63 is the first float64 that an int64 cannot hold.
+	if err != nil || f != math.Trunc(f) || f < float64(math.MinInt64) || f >= -float64(math.MinInt64) {
+		return 0, errParamType
+	}
+	return int64(f), nil
+}
+
+// exactInteger reads a JSON number that is integral and fits an int64 from its digits and exponent, since a
+// float64 would round it above 2^53. It reports false for every other number.
+func exactInteger(number string) (int64, bool) {
+	mantissa, exponent := number, 0
 	if at := strings.IndexAny(mantissa, "eE"); at >= 0 {
 		var err error
 		if exponent, err = strconv.Atoi(mantissa[at+1:]); err != nil {
-			return 0, errParamType
+			return 0, false
 		}
 		mantissa = mantissa[:at]
 	}
@@ -257,20 +272,17 @@ func integerValue(number json.Number) (int64, error) {
 	point := len(whole) + exponent - (len(digits) - len(significant))
 	significant = strings.TrimRight(significant, "0")
 	if significant == "" {
-		return 0, nil
+		return 0, true
 	}
 	if point < len(significant) || point > maxIntegerDigits {
-		return 0, errParamType
+		return 0, false
 	}
 	text := significant + strings.Repeat("0", point-len(significant))
 	if negative {
 		text = "-" + text
 	}
 	value, err := strconv.ParseInt(text, 10, 64)
-	if err != nil {
-		return 0, errParamType
-	}
-	return value, nil
+	return value, err == nil
 }
 
 func numberValue(number json.Number) (float64, error) {

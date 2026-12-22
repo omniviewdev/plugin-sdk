@@ -3,6 +3,8 @@ package eval
 import (
 	"encoding/json"
 	"maps"
+	"math"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -89,12 +91,15 @@ func TestIntegersAreBoundExactly(t *testing.T) {
 		"9007199254740993.0": 9007199254740993, "90071992547409930e-1": 9007199254740993,
 		"9.223372036854775807e18": 9223372036854775807, "-9223372036854775808.0": -9223372036854775808,
 		"0.0": 0, "12e2": 1200,
+		// Not integral, or too large, as written: read through a float64, as the host reads it.
+		"9007199254740993.5": 9007199254740994, "1e-999999999": 0, "-9223372036854775809.0": -9223372036854775808,
+		"-9223372036854776000": -9223372036854775808,
 	} {
 		if got, err := integerValue(json.Number(value)); err != nil || got != want {
 			t.Errorf("%s = %d, %v, want %d", value, got, err, want)
 		}
 	}
-	for _, value := range []string{"9007199254740993.5", "9223372036854775808.0", "1e19", "1e999999999", "1e-999999999"} {
+	for _, value := range []string{"1.5", "9223372036854775808.0", "1e19", "1e999999999"} {
 		if got, err := integerValue(json.Number(value)); err == nil {
 			t.Errorf("%s = %d, want a refusal", value, got)
 		}
@@ -104,7 +109,7 @@ func TestIntegersAreBoundExactly(t *testing.T) {
 	typed := action.SchemaProperty{Type: action.SchemaInteger}
 	for value, double := range map[string]float64{
 		"18446744073709551615": 1 << 64, "18446744073709551615.0": 1 << 64, "1.8446744073709551615e19": 1 << 64,
-		"184467440737095516150e-1": 1 << 64, "-9223372036854775809.0": -(1 << 63), "1e300": 1e300,
+		"184467440737095516150e-1": 1 << 64, "1e300": 1e300,
 	} {
 		if got, err := nativeValue(typed, json.Number(value)); err == nil {
 			t.Errorf("typed %s = %v, want a refusal", value, got)
@@ -116,6 +121,60 @@ func TestIntegersAreBoundExactly(t *testing.T) {
 	for _, value := range []string{"1200", "1200.0", "12e2"} {
 		if got, err := dynamicValue(json.Number(value)); err != nil || got != int64(1200) {
 			t.Errorf("untyped %s = %T %v, %v, want the integer 1200", value, got, got, err)
+		}
+	}
+}
+
+// A default is read from the text of a pack as the host reads it. The decoder reads a number that is not written
+// as an integer through a float64, so the digits that reach the binding are not always those of the file. The
+// lines named are those of the host's backend/pkg/checks/bind.go.
+func TestDefaultsOfAPackFileBindAsTheHostBindsThem(t *testing.T) {
+	const file = `schema: omniview.checks/v1
+checks:
+  - id: demo/a
+    version: 1.0.0
+    title: A
+    category: reliability
+    severity: warning
+    maturity: stable
+    target: { provider: demo, type: widget }
+    params:
+      p: { schema: SCHEMA, default: DEFAULT }
+    when: "true"
+`
+	for _, row := range []struct {
+		schema, value string
+		// want is nil for a default that the host refuses.
+		want any
+	}{
+		// The decoder gives -9223372036854776000. Line 505 reads it as -2^63, which line 507 admits.
+		{"{ type: integer }", "-9223372036854775808.0", int64(math.MinInt64)},
+		// Line 502 reads it.
+		{"{ type: integer }", "9223372036854775807", int64(math.MaxInt64)},
+		// The decoder gives 9007199254740992, which line 502 reads.
+		{"{ type: integer }", "9007199254740993.0", int64(9007199254740992)},
+		// Line 507 refuses it.
+		{"{ type: integer }", "18446744073709551615", nil},
+		// Line 507 refuses 1e+300 as an integer, and line 491 binds it through line 514.
+		{"{ type: array }", "[1e300]", []any{1e300}},
+		// The decoder gives 1200, which line 489 binds.
+		{"{ type: array }", "[12e2]", []any{int64(1200)}},
+	} {
+		text := strings.NewReplacer("SCHEMA", row.schema, "DEFAULT", row.value).Replace(file)
+		pack, err := check.DecodePack([]byte(text))
+		if err != nil {
+			t.Fatalf("%s: %v", row.value, err)
+		}
+		lib, issues := Compile("demo", pack)
+		switch {
+		case row.want == nil:
+			if len(lib.checks) != 0 {
+				t.Errorf("%s is admitted", row.value)
+			}
+		case len(issues) != 0:
+			t.Errorf("%s: %v", row.value, issues)
+		case !reflect.DeepEqual(lib.checks[0].params.defaults["p"], row.want):
+			t.Errorf("%s binds %#v, want %#v", row.value, lib.checks[0].params.defaults["p"], row.want)
 		}
 	}
 }
