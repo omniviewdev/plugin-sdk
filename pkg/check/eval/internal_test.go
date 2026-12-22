@@ -99,8 +99,26 @@ func TestIntegersAreBoundExactly(t *testing.T) {
 			t.Errorf("%s = %d, want a refusal", value, got)
 		}
 	}
-	if got, err := dynamicValue(json.Number("18446744073709551615")); err == nil {
-		t.Errorf("an untyped integer out of range = %v, want a refusal", got)
+	// An integral value that does not fit is refused however it is written, by a schema and without one.
+	typed := action.SchemaProperty{Type: action.SchemaInteger}
+	for _, value := range []string{
+		"18446744073709551615", "18446744073709551615.0", "1.8446744073709551615e19", "184467440737095516150e-1",
+		"-9223372036854775809.0", "1e300",
+	} {
+		if got, err := nativeValue(typed, json.Number(value)); err == nil {
+			t.Errorf("typed %s = %v, want a refusal", value, got)
+		}
+		if got, err := nativeValue(action.SchemaProperty{Type: action.SchemaArray}, []any{json.Number(value)}); err == nil {
+			t.Errorf("untyped %s = %v, want a refusal", value, got)
+		}
+	}
+	// A value that is not integral is a double when no schema types it, whatever its size.
+	for _, value := range []string{"1.5", "18446744073709551615.5", "15e-1"} {
+		if got, err := dynamicValue(json.Number(value)); err != nil {
+			t.Errorf("untyped %s: %v", value, err)
+		} else if _, ok := got.(float64); !ok {
+			t.Errorf("untyped %s = %T, want a double", value, got)
+		}
 	}
 }
 
