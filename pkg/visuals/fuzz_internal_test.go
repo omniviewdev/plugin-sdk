@@ -124,6 +124,73 @@ func FuzzValidateRule(f *testing.F) {
 	})
 }
 
+func FuzzDecodeGraphHints(f *testing.F) {
+	file, err := os.Open("testdata/graph.golden")
+	require.NoError(f, err)
+	defer file.Close()
+	decoder := json.NewDecoder(file)
+	for {
+		var c struct {
+			Packs []string `json:"packs"`
+		}
+		if err = decoder.Decode(&c); errors.Is(err, io.EOF) {
+			break
+		}
+		require.NoError(f, err)
+		for _, pack := range c.Packs {
+			f.Add([]byte(pack))
+		}
+	}
+	for _, seed := range []string{"][", `{"lenses":[{"relations":[[[[[[[[`, "{\"types\":\"\xff\"}"} {
+		f.Add([]byte(seed))
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		hints, warnings, refused := DecodeGraphHints("pgo", data)
+		if refused != nil {
+			var problem *GraphHintError
+			require.ErrorAs(t, refused, &problem)
+			require.Less(t, len(refused.Error()), 2048) // no message grows with the text it refuses
+			require.Nil(t, hints)
+			require.Nil(t, warnings)
+			return
+		}
+		require.LessOrEqual(t, len(hints.Types), maxGraphTypes)
+		require.LessOrEqual(t, len(hints.Relations), maxGraphRelations)
+		require.LessOrEqual(t, len(hints.Lenses), maxGraphLenses)
+		require.LessOrEqual(t, len(warnings), maxGraphWarnings+1)
+		var budget GraphBudget
+		require.NoError(t, budget.Add(hints))
+		// What is accepted and encoded again is accepted again, with nothing left to move into range.
+		encoded, marshalErr := json.Marshal(hints)
+		require.NoError(t, marshalErr)
+		if len(encoded) > MaxGraphBytes {
+			return
+		}
+		_, again, refusal := DecodeGraphHints("pgo", encoded)
+		if refusal == nil {
+			require.Empty(t, again)
+		}
+	})
+}
+
+func FuzzGraphLensRelationsUnmarshalJSON(f *testing.F) {
+	for _, seed := range []string{
+		``, `"all"`, `"`, `[]`, `["owns"]`, `[1]`, `null`, `][`, `[[[[`, `["a,b",`,
+		"[" + strings.Repeat(`"owns",`, 300) + `"owns"]`,
+	} {
+		f.Add([]byte(seed))
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var relations GraphLensRelations
+		if relations.UnmarshalJSON(data) != nil {
+			require.Nil(t, relations)
+			return
+		}
+		require.True(t, json.Valid(data))
+		require.LessOrEqual(t, len(relations), maxGraphRelations)
+	})
+}
+
 func FuzzValidPackID(f *testing.F) {
 	for _, seed := range []string{"", "/", "a/b", "a b/c", strings.Repeat("a", 200) + "/b"} {
 		f.Add(seed)

@@ -73,6 +73,27 @@ func overBounds(raw []byte) bool {
 	return false
 }
 
+// listLongerThan reports, without decoding, that the list raw has more than
+// limit entries.
+func listLongerThan(raw []byte, limit int) bool {
+	depth, commas := 0, 0
+	for i := 0; i < len(raw); i++ {
+		switch raw[i] {
+		case '"':
+			i = stringEnd(raw, i)
+		case '[', '{':
+			depth++
+		case ']', '}':
+			depth--
+		case ',':
+			if depth == 1 {
+				commas++
+			}
+		}
+	}
+	return commas >= limit
+}
+
 // stringEnd is the index of the quote that closes the string opened at start,
 // or len(raw) when none does.
 func stringEnd(raw []byte, start int) int {

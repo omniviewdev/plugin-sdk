@@ -1,7 +1,8 @@
-// Command visualsgolden writes pkg/visuals/testdata/refusals.golden: what the
-// host's rule validator does with each rule of the corpus in host_test.go.txt.
-// The golden is the host's answer, so it is only ever written by the host's
-// code, at the commit named by hostCommit. Run it from the module root:
+// Command visualsgolden writes the golden files of pkg/visuals/testdata: what
+// the host's validator does with each rule (refusals.golden) and each graph
+// section (graph.golden) of the corpus in host_test.go.txt. A golden is the
+// host's answer, so it is only ever written by the host's code, at the commit
+// named by hostCommit. Run it from the module root:
 //
 //	git -C <omniview> worktree add --detach /tmp/omniview-golden <hostCommit>
 //	go run ./internal/visualsgolden -host /tmp/omniview-golden
@@ -24,11 +25,11 @@ import (
 	_ "embed"
 )
 
-// hostCommit is the omniview commit whose validator the golden records: the
+// hostCommit is the omniview commit whose validator the goldens record: the
 // last one before the rule language moved to the SDK.
 const hostCommit = "535b0100aa3ac4199d0cd2cc8ea809676ece10cf"
 
-const golden = "pkg/visuals/testdata/refusals.golden"
+const goldenDir = "pkg/visuals/testdata"
 
 // ownerOnly is the mode of the test file the host runs.
 const ownerOnly = 0o600
@@ -56,7 +57,7 @@ func generate(ctx context.Context, host string) error {
 	if got := strings.TrimSpace(string(head)); got != hostCommit {
 		return fmt.Errorf("%s is at %s, the golden records %s", host, got, hostCommit)
 	}
-	out, err := filepath.Abs(golden)
+	out, err := filepath.Abs(goldenDir)
 	if err != nil {
 		return err
 	}

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -46,9 +47,356 @@ func TestWriteVisualsGolden(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(os.Getenv("VISUALS_GOLDEN"), out.Bytes(), 0o644); err != nil {
+	writeVisualsGolden(t, "refusals.golden", out.Bytes())
+	writeVisualsGraphGolden(t)
+}
+
+func writeVisualsGolden(t *testing.T, name string, data []byte) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(os.Getenv("VISUALS_GOLDEN"), name), data, 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// visualsGraphCase is the graph sections of one plugin's packs, loaded in order into one budget.
+type visualsGraphCase struct {
+	Name    string               `json:"name"`
+	Plugin  string               `json:"plugin"`
+	Packs   []string             `json:"packs"`
+	Results []visualsGraphResult `json:"results"`
+}
+
+type visualsGraphResult struct {
+	Message  string   `json:"message,omitempty"`
+	Warnings []string `json:"warnings,omitempty"`
+	Hints    string   `json:"hints,omitempty"`
+}
+
+func writeVisualsGraphGolden(t *testing.T) {
+	t.Helper()
+	var out bytes.Buffer
+	encoder := json.NewEncoder(&out)
+	encoder.SetEscapeHTML(false)
+	for _, c := range visualsGraphCorpus() {
+		var budget GraphBudget
+		for _, pack := range c.Packs {
+			var result visualsGraphResult
+			var section graphSection
+			err := section.UnmarshalJSON([]byte(pack))
+			if err == nil {
+				result.Warnings, err = section.hints.validate(c.Plugin)
+			}
+			if err == nil {
+				err = budget.Add(section.hints)
+			}
+			if err != nil {
+				result.Message = err.Error()
+			} else {
+				data, marshalErr := json.Marshal(section.hints)
+				if marshalErr != nil {
+					t.Fatal(marshalErr)
+				}
+				result.Hints = string(data)
+			}
+			c.Results = append(c.Results, result)
+		}
+		if err := encoder.Encode(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeVisualsGolden(t, "graph.golden", out.Bytes())
+}
+
+func visualsGraphCorpus() []visualsGraphCase {
+	q := strconv.Quote
+	list := func(items []string) string { return "[" + strings.Join(items, ",") + "]" }
+	numbered := func(n int, item func(i int) string) []string {
+		items := make([]string, n)
+		for i := range items {
+			items[i] = item(i)
+		}
+		return items
+	}
+	repeated := func(n int, item string) []string { return numbered(n, func(int) string { return item }) }
+	const example = `{"relations":[{"type":"pgo.replicates","role":"flow","first":"source"}],"types":[` +
+		`{"target":{"provider":"pgo","type":"pgo::v1::PostgresCluster"},"tier":0},` +
+		`{"target":{"provider":"kubernetes","type":"core::v1::Pod"},"when":[{"field":"pgo.cluster","op":"present"}],"tier":2,` +
+		`"groupBy":{"fact":"pgo.role"},"chips":[{"fact":"pgo.role"},{"fact":"pgo.lagMs","format":"duration","attentionAbove":1000}]},` +
+		`{"target":{"provider":"kubernetes","type":"batch::v1::Job"},"when":[{"field":"pgo.cluster","op":"present"}],"tier":3,"fold":{"atLeast":2}}` +
+		`],"lenses":[]}`
+	// lens is a valid lens with the named members replaced; a member set to "" is left out.
+	lens := func(over map[string]string) string {
+		members := map[string]string{
+			"id": `"groups"`, "label": `"Groups"`, "spine": `["flow"]`, "groupBy": `[{"by":"connection"}]`,
+			"boundaries": `[{"by":"kind"}]`, "lanes": "true", "direction": `"right"`,
+			"fold": `{"dock":true,"stackAt":4}`, "relations": `"all"`,
+		}
+		for k, v := range over {
+			members[k] = v
+		}
+		var out []string
+		for _, k := range []string{"id", "label", "spine", "groupBy", "boundaries", "keepTogether", "lanes", "direction", "dock", "fold", "relations"} {
+			if v := members[k]; v != "" {
+				out = append(out, q(k)+":"+v)
+			}
+		}
+		return "{" + strings.Join(out, ",") + "}"
+	}
+	lensID := func(id string) string { return lens(map[string]string{"id": q(id)}) }
+	lenses := func(items ...string) string { return `{"lenses":` + list(items) + `}` }
+	types := func(items ...string) string { return `{"types":` + list(items) + `}` }
+	relations := func(items ...string) string { return `{"relations":` + list(items) + `}` }
+	relation := func(typ string) string { return `{"type":` + q(typ) + `,"role":"flow","first":"source"}` }
+	// hint is a type hint of the plugin's own provider with the given members after the target.
+	hint := func(typ, members string) string {
+		return `{"target":{"provider":"pgo","type":` + q(typ) + `}` + members + `}`
+	}
+	tiered := func(typ string) string { return hint(typ, `,"tier":1`) }
+	chips := func(facts string) string {
+		return list(numbered(len(facts), func(i int) string { return `{"fact":` + q(facts[i:i+1]) + `}` }))
+	}
+
+	var cases []visualsGraphCase
+	packs := func(name string, graphs ...string) {
+		cases = append(cases, visualsGraphCase{Name: name, Plugin: "pgo", Packs: graphs})
+	}
+	one := func(name, graph string) { packs(name, graph) }
+
+	// Shapes.
+	for _, c := range []struct{ name, graph string }{
+		{"empty object", `{}`}, {"empty lists", `{"relations":[],"types":[],"lenses":[]}`}, {"example", example},
+		{"empty input", ``}, {"null", `null`}, {"array", `[]`}, {"array of one", `[1]`}, {"string", `"x"`}, {"empty string", `""`},
+		{"number", `1`}, {"open object", `{`}, {"open list", `{"types":[`}, {"trailing value", `{} {}`}, {"bare closer", `]`},
+		{"closers", `][`}, {"mismatched", `{"types":[}`}, {"types object", `{"types":{}}`}, {"types null", `{"types":null}`},
+		{"null entry", `{"types":[null]}`}, {"false hint", `{"types":[false]}`}, {"unknown member", `{"layout":true}`},
+		{"other case", `{"Types":[]}`}, {"nested too deep", `{"types":[{"when":[{"values":[[[1]]]}]}]}`},
+		{"duplicate member", `{"types":[],"types":[]}`},
+	} {
+		one(c.name, c.graph)
+	}
+	for _, c := range []struct{ name, anchor, field string }{
+		{"graph", `"relations":[`, "layout"}, {"relation", `"type":"pgo.replicates"`, "weight"},
+		{"type", `"tier":0`, "coordinates"}, {"target", `"provider":"pgo"`, "pattern"},
+		{"selector", `"field":"pgo.cluster"`, "expression"}, {"fold", `"atLeast":2`, "limit"},
+		{"groupBy", `"fact":"pgo.role"`, "caption"}, {"known member in the wrong object", `"fact":"pgo.role"`, "label"},
+		{"chip", `"fact":"pgo.lagMs"`, "color"},
+	} {
+		one("unknown field: "+c.name, strings.Replace(example, c.anchor, q(c.field)+":true,"+c.anchor, 1))
+	}
+	for _, c := range []struct{ name, anchor, field string }{
+		{"lens", `"label":"Groups"`, "renderer"}, {"lens group", `"by":"connection"`, "colors"},
+		{"lens boundary", `"by":"kind"`, "pattern"}, {"lens fold", `"dock":true`, "threshold"},
+	} {
+		one("unknown field: "+c.name, lenses(strings.Replace(lens(nil), c.anchor, q(c.field)+":true,"+c.anchor, 1)))
+	}
+
+	// List bounds.
+	for _, c := range []struct {
+		name  string
+		limit int
+		graph func(entries string) string
+		item  string
+	}{
+		{"types", 4096, func(e string) string { return `{"types":` + e + `}` }, `{}`},
+		{"relations", 256, func(e string) string { return `{"relations":` + e + `}` }, `{}`},
+		{"lenses", 8, func(e string) string { return `{"lenses":` + e + `}` }, lens(nil)},
+		{"when", 8, func(e string) string { return types(hint("a", `,"tier":1,"when":`+e)) }, `{"field":"name","op":"present"}`},
+		{"values", 32, func(e string) string { return types(hint("a", `,"tier":1,"when":[{"field":"name","op":"in","values":`+e+`}]`)) }, `1`},
+		{"chips", 4, func(e string) string { return types(hint("a", `,"chips":`+e)) }, `{"fact":"a"}`},
+		{"spine", 4, func(e string) string { return lenses(lens(map[string]string{"spine": e})) }, `"flow"`},
+		{"groupBy", 2, func(e string) string { return lenses(lens(map[string]string{"groupBy": e})) }, `{"by":"kind"}`},
+		{"boundaries", 3, func(e string) string { return lenses(lens(map[string]string{"boundaries": e})) }, `{"by":"kind"}`},
+		{"lens relations", 256, func(e string) string { return lenses(lens(map[string]string{"relations": e})) }, `"owns"`},
+		{"list where an object goes", 0, func(e string) string { return types(`{"target":` + e + `}`) }, `1`},
+	} {
+		one(c.name+" at the limit", c.graph(list(repeated(c.limit, c.item))))
+		one(c.name+" over the limit", c.graph(list(repeated(c.limit+1, c.item))))
+	}
+
+	// Empty strings.
+	for _, c := range []struct{ name, graph string }{
+		{"form", types(hint("a", `,"form":""`))}, {"format", types(hint("a", `,"chips":[{"fact":"a","format":""}]`))},
+		{"key", types(hint("a", `,"tier":1,"when":[{"field":"name","key":"","op":"present"}]`))},
+		{"name", lenses(lens(map[string]string{"groupBy": `[{"by":"fact","name":""}]`}))},
+		{"type", types(hint("", `,"tier":1`))},
+		{"provider", types(`{"target":{"provider":"","type":"a"},"tier":1}`)},
+		{"dimension", lenses(lens(map[string]string{"groupBy": `[{"by":"scope","dimension":""}]`}))},
+	} {
+		one("empty "+c.name, c.graph)
+	}
+
+	// Relations.
+	for _, typ := range []string{"owns", "manages", "exposes", "selects", "backed_by", "runs_on", "member_of", "uses", "authenticates_with", "issued_by", "same_resource"} {
+		one("core relation "+typ, relations(relation("pgo.a"), relation(typ)))
+	}
+	for _, typ := range []string{"other.foreign", "pgoish.lookalike", "pgo.", "pgo", "pgo.A", "pgo." + strings.Repeat("a", 60), "pgo." + strings.Repeat("a", 61)} {
+		one("relation type "+typ, relations(relation(typ)))
+	}
+	one("relation role", relations(`{"type":"pgo.a","role":"PRIVATE","first":"source"}`))
+	one("relation first", relations(`{"type":"pgo.a","role":"flow","first":"left"}`))
+	for _, role := range []string{"hierarchy", "flow", "placement", "reference"} {
+		one("relation "+role, relations(`{"type":"pgo.a","role":`+q(role)+`,"first":"target"}`))
+	}
+	one("duplicate relation", relations(relation("pgo.a"), relation("pgo.a")))
+
+	// Type hints.
+	one("nothing declared", types(hint("a", "")))
+	one("form card", types(hint("a", `,"form":"card"`)))
+	one("form dot", types(hint("a", `,"form":"dot"`)))
+	one("form other", types(hint("a", `,"form":"PRIVATE"`)))
+	one("groupBy a fact", types(hint("a", `,"groupBy":{"fact":"phase"}`)))
+	one("groupBy no fact", types(hint("a", `,"groupBy":{}`)))
+	one("groupBy a bad fact", types(hint("a", `,"groupBy":{"fact":"Bad Fact"}`)))
+	for _, format := range []string{"duration", "bytes", "cores", "percent", "parsecs"} {
+		one("chip format "+format, types(hint("a", `,"chips":[{"fact":"a","format":`+q(format)+`}]`)))
+	}
+	one("chip without a fact", types(hint("a", `,"chips":[{}]`)))
+	one("chip attention zero", types(hint("a", `,"chips":[{"fact":"a","attentionAbove":0}]`)))
+	one("chip attention overflows", types(hint("a", `,"chips":[{"fact":"a","attentionAbove":1e999}]`)))
+	one("chip attention is text", types(hint("a", `,"chips":[{"fact":"a","attentionAbove":"PRIVATE"}]`)))
+	one("fractional tier", types(hint("a", `,"tier":1.5`)))
+	one("tier overflows", types(hint("a", `,"tier":1e30`)))
+	one("fold without atLeast", types(hint("a", `,"fold":{}`)))
+	one("fold is text", types(hint("a", `,"fold":{"atLeast":"PRIVATE"}`)))
+	one("connection target", types(`{"target":{"connection":{"plugin":"pgo"}},"tier":4}`))
+	one("no provider", types(`{"target":{"type":"a"},"tier":4}`))
+	one("no target", types(`{"tier":4}`))
+	one("any type", types(hint("*", `,"tier":1`)))
+	one("glob in the middle", types(hint("a*/b", `,"tier":1`)))
+	for _, c := range []struct{ name, selector string }{
+		{"unknown operation", `{"field":"pgo.cluster","op":"PRIVATE"}`},
+		{"invalid field", `{"field":"PRIVATE bad field","op":"present"}`},
+		{"present with a value", `{"field":"pgo.cluster","op":"present","value":"PRIVATE"}`},
+		{"eq without a value", `{"field":"pgo.cluster","op":"eq"}`},
+		{"mixed values", `{"field":"pgo.cluster","op":"in","values":["PRIVATE",1]}`},
+		{"a long value", `{"field":"name","op":"eq","value":` + q(strings.Repeat("a", 600)) + `}`},
+		{"long values", `{"field":"name","op":"in","values":[` + q(strings.Repeat("a", 600)) + `]}`},
+		{"a long key", `{"field":"name","key":` + q(strings.Repeat("a", 600)) + `,"op":"present"}`},
+		{"a null value", `{"field":"name","op":"eq","value":null}`},
+		{"a list value", `{"field":"name","op":"eq","value":[1]}`},
+		{"a value that overflows", `{"field":"name","op":"eq","value":1e999}`},
+		{"a scalar of each kind", `{"field":"name","op":"in","values":[true,false]}`},
+	} {
+		one("selector: "+c.name, types(tiered("good"), hint("bad", `,"when":[`+c.selector+`],"tier":2`)))
+	}
+	for _, c := range []struct{ name, when string }{
+		{"unconditional", ""},
+		{"own fact", `,"when":[{"field":"pgo.cluster","op":"present"}]`},
+		{"label spoof", `,"when":[{"field":"labels","key":"pgo.cluster","op":"eq","value":"a"}]`},
+		{"prefix lookalike", `,"when":[{"field":"pgoish.cluster","op":"present"}]`},
+		{"empty suffix", `,"when":[{"field":"pgo.","op":"present"}]`},
+		{"suffix starting with a digit", `,"when":[{"field":"pgo.1","op":"present"}]`},
+	} {
+		one("foreign target: "+c.name, types(tiered("own"), `{"target":{"provider":"kubernetes","type":"pods"},"tier":2`+c.when+`}`))
+	}
+
+	// Clamps.
+	for _, c := range []struct {
+		name       string
+		tier, fold int
+	}{{"minimum", 0, 2}, {"maximum", 15, 50}, {"below", -1, 1}, {"above", 16, 51}} {
+		t, f := strconv.Itoa(c.tier), strconv.Itoa(c.fold)
+		one("clamp "+c.name, `{"types":[`+hint("a", `,"tier":`+t+`,"fold":{"atLeast":`+f+`}`)+`],"lenses":[`+
+			lens(map[string]string{"fold": `{"dock":true,"stackAt":` + f + `}`})+`]}`)
+	}
+	one("more clamps than are reported", types(numbered(40, func(i int) string { return hint("t"+strconv.Itoa(i), `,"tier":99`) })...))
+
+	// Lenses.
+	for _, id := range []string{"ownership", "traffic", "placement", "dependencies", "a b", "", strings.Repeat("a", 129), "user/a"} {
+		one("lens id "+id, lenses(lensID(id)))
+	}
+	for _, c := range []struct {
+		name string
+		over map[string]string
+	}{
+		{"no label", map[string]string{"label": ""}}, {"blank label", map[string]string{"label": `"  "`}},
+		{"long label", map[string]string{"label": q(strings.Repeat("é", 129))}},
+		{"label of 128 runes", map[string]string{"label": q(strings.Repeat("é", 128))}},
+		{"label with a control", map[string]string{"label": `"a\u0007"`}},
+		{"direction down", map[string]string{"direction": `"down"`}}, {"direction other", map[string]string{"direction": `"PRIVATE"`}},
+		{"no direction", map[string]string{"direction": ""}}, {"no spine", map[string]string{"spine": ""}},
+		{"no groupBy", map[string]string{"groupBy": ""}}, {"empty spine and groupBy", map[string]string{"spine": "[]", "groupBy": "[]"}},
+		{"null spine", map[string]string{"spine": "null"}}, {"repeated spine role", map[string]string{"spine": `["flow","flow"]`}},
+		{"unknown spine role", map[string]string{"spine": `["PRIVATE"]`}},
+		{"no lanes", map[string]string{"lanes": ""}}, {"no fold", map[string]string{"fold": ""}},
+		{"no relations", map[string]string{"relations": ""}}, {"fold without dock", map[string]string{"fold": `{"stackAt":4}`}},
+		{"fold without stackAt", map[string]string{"fold": `{"dock":true}`}},
+		{"keepTogether", map[string]string{"keepTogether": "true", "lanes": "false"}},
+		{"relations empty", map[string]string{"relations": "[]"}},
+		{"relations listed", map[string]string{"relations": `["owns","pgo.a"]`}},
+		{"relations repeated", map[string]string{"relations": `["owns","owns"]`}},
+		{"relations invalid", map[string]string{"relations": `["PRIVATE"]`}},
+		{"relations other word", map[string]string{"relations": `"some"`}},
+		{"relations number", map[string]string{"relations": "1"}},
+		{"relations of numbers", map[string]string{"relations": "[1]"}},
+		{"relations with null", map[string]string{"relations": "[null]"}},
+	} {
+		one("lens: "+c.name, lenses(lens(c.over)))
+	}
+	for _, c := range []struct{ name, group string }{
+		{"scope", `{"by":"scope","dimension":"namespace"}`}, {"scope without a dimension", `{"by":"scope"}`},
+		{"scope with a bad dimension", `{"by":"scope","dimension":"a b"}`},
+		{"scope with a name", `{"by":"scope","dimension":"a","name":"b"}`},
+		{"fact", `{"by":"fact","name":"phase"}`}, {"fact without a name", `{"by":"fact"}`},
+		{"fact with a type", `{"by":"fact","name":"a","type":"b"}`},
+		{"relation", `{"by":"relation","type":"owns"}`}, {"relation invalid", `{"by":"relation","type":"PRIVATE"}`},
+		{"plugin", `{"by":"plugin"}`}, {"kind with a name", `{"by":"kind","name":"a"}`}, {"unknown", `{"by":"PRIVATE"}`},
+		{"nothing", `{}`},
+	} {
+		one("group: "+c.name, lenses(lens(map[string]string{"groupBy": `[` + c.group + `]`})))
+		one("boundary: "+c.name, lenses(lens(map[string]string{"boundaries": `[` + c.group + `]`})))
+	}
+	one("duplicate lens", lenses(lensID("a"), lensID("a")))
+
+	// The limits of one pack.
+	withChips := func(facts ...string) string {
+		return types(numbered(len(facts), func(i int) string { return hint("t"+strconv.Itoa(i), `,"chips":`+chips(facts[i])) })...)
+	}
+	one("fourteen chip facts", withChips("abcd", "efgh", "ijkl", "mna"))
+	one("fifteen chip facts", withChips("abcd", "efgh", "ijkl", "mnao"))
+	one("five chips of one type", types(hint("a", `,"chips":`+chips("abcd")), hint("a", `,"chips":`+chips("e"))))
+	one("two groupBy of one type", types(hint("a", `,"groupBy":{"fact":"a"}`), hint("a", `,"groupBy":{"fact":"b"}`)))
+	one("one selector set each", types(
+		hint("a", `,"when":[{"field":"phase","op":"eq","value":"active"}],"tier":1,"chips":[{"fact":"phase"}]`),
+		hint("a", `,"when":[{"field":"phase","op":"eq","value":"pending"}],"tier":3`)))
+
+	// What one type's style carries: 296 declarations and 32 KiB.
+	wildcard := func(prefix string, n int) string {
+		return types(numbered(n, func(i int) string { return hint("*", `,"tier":1,"form":"dot"`) })...)
+	}
+	named := func(typ string, n int) string { return types(repeated(n, tiered(typ))...) }
+	heavy := func(typ string, n int) string {
+		when := list(numbered(8, func(i int) string {
+			return `{"field":"name","key":` + q(strings.Repeat("k", 200)) + `,"op":"present"}`
+		}))
+		return types(repeated(n, hint(typ, `,"tier":1,"when":`+when))...)
+	}
+	one("wildcard declarations at the cap", wildcard("a", 296))
+	one("wildcard declarations over the cap", wildcard("a", 297))
+	one("declarations of one type over the cap", named("a", 297))
+	one("wildcard bytes over the cap", heavy("apps/*", 20))
+	one("bytes of one type over the cap", heavy("a", 20))
+	packs("wildcard declarations across packs", wildcard("a", 148), wildcard("b", 149), wildcard("c", 148))
+	packs("wildcard bytes across packs", heavy("*", 10), heavy("*", 10))
+	packs("declarations of one type across packs", named("core::v1::Pod", 148), named("core::v1::Pod", 149))
+	packs("a wildcard after a named type", named("a", 200), wildcard("b", 97))
+
+	// The limits that the packs of one plugin share.
+	manyRelations := func(prefix string, n int) string {
+		return relations(numbered(n, func(i int) string { return relation("pgo." + prefix + strconv.Itoa(i)) })...)
+	}
+	packs("relations across packs", manyRelations("a", 200), manyRelations("b", 57), manyRelations("c", 56))
+	packs("lenses across packs", lenses(numbered(5, func(i int) string { return lensID("a" + strconv.Itoa(i)) })...),
+		lenses(numbered(4, func(i int) string { return lensID("b" + strconv.Itoa(i)) })...), lenses(lensID("c")))
+	packs("a relation in two packs", relations(relation("pgo.a")), relations(relation("pgo.b"), relation("pgo.a")), relations(relation("pgo.b")))
+	packs("a lens in two packs", lenses(lensID("a")), lenses(lensID("b"), lensID("a")), lenses(lensID("b")))
+	packs("chips across packs", types(hint("a", `,"chips":`+chips("abc"))), types(hint("a", `,"chips":`+chips("de"))),
+		types(hint("a", `,"chips":`+chips("d"))))
+	packs("groupBy across packs", types(hint("a", `,"groupBy":{"fact":"a"}`)), types(hint("a", `,"groupBy":{"fact":"b"}`)))
+	packs("a refused pack leaves the budget", types(hint("a", `,"chips":`+chips("abc"))),
+		`{"relations":`+list([]string{relation("pgo.x")})+`,"types":`+list([]string{hint("a", `,"chips":`+chips("de"))})+`}`,
+		relations(relation("pgo.x")))
+	return cases
 }
 
 func visualsCorpus() []visualsGoldenCase {
