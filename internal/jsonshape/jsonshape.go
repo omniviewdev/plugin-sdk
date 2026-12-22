@@ -8,6 +8,7 @@ package jsonshape
 
 import (
 	"bytes"
+	"encoding"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -47,6 +48,26 @@ func Declare(t reflect.Type, shape Shape) {
 		panic("jsonshape: " + t.String() + " is declared twice")
 	}
 	declared[t] = shape
+}
+
+//nolint:gochecknoglobals // The registry of wire types, written by the init of the packages that declare.
+var wires = map[string]reflect.Type{}
+
+// DeclareWire declares the shape of a type that is private to the package that encodes it, and names it so that the
+// contract generator can reach it: a request or reply whose wire type is not exported. The name is the package path
+// from the module root, a dot and the type name. A name is used once; a second use panics, as Declare does.
+func DeclareWire(name string, t reflect.Type, shape Shape) {
+	if _, twice := wires[name]; twice {
+		panic("jsonshape: the wire " + name + " is declared twice")
+	}
+	Declare(t, shape)
+	wires[name] = t
+}
+
+// Wire returns the type declared under a name by DeclareWire.
+func Wire(name string) (reflect.Type, bool) {
+	t, ok := wires[name]
+	return t, ok
 }
 
 // Tags is the shape that encoding/json gives a struct from its tags: the tag decides the name (no tag: the field
@@ -142,44 +163,73 @@ func Lookup(t reflect.Type) (Shape, bool) {
 	return shape, ok
 }
 
+// kindNull is the JSON kind of null, which an absent pointer or list writes.
+const kindNull = "null"
+
+// maxCheckDepth bounds how far Check follows what a member holds; a document that nests deeper is checked to this
+// depth and no further.
+const maxCheckDepth = 16
+
 // Check compares a shape with real encodings, and says what differs. For an object: every encoding is an object, no
 // encoding has a member that the shape does not declare, every declared member is in some encoding, and a member that
-// is not optional is in every encoding; and the kind of each member's value is the kind of its Go type. For another
-// value: each encoding is one of the kinds the shape names. Messages name members and kinds, never a value.
+// is not optional is in every encoding; and the kind of each member's value is the kind of its Go type. The members
+// of what a member holds are checked the same way, through lists, maps and pointers, to a fixed depth: against the
+// declared shape of the type, or the shape of its struct tags for a struct that writes them, with the one difference
+// that a nested member that no encoding has is not an error (a nested type's own declaration is checked for that).
+// For another value: each encoding is one of the kinds the shape names. Messages name members and kinds, never a
+// value.
 func Check(shape Shape, encodings ...[]byte) error {
 	if len(encodings) == 0 {
 		return errors.New("jsonshape: no encoding to check the shape against")
 	}
-	if shape.Value != "" {
-		return checkValue(shape.Value, encodings)
+	return check(shape, encodings, true, 0)
+}
+
+// Conforms is Check without the demand that every declared member is in some encoding: it asks only that each
+// encoding is of the shape, with no member the shape lacks, every required member, and every member of the kind of its
+// type, nested to the same depth. It is for a single real document, such as a request, and the shape of the type that
+// the document is meant to be.
+func Conforms(shape Shape, encodings ...[]byte) error {
+	if len(encodings) == 0 {
+		return errors.New("jsonshape: no encoding to check the shape against")
 	}
-	declaredMembers := map[string]Member{}
-	for _, member := range shape.Members {
-		declaredMembers[member.Name] = member
+	return check(shape, encodings, false, 0)
+}
+
+// ShapeOf is the declared shape of a type, or the shape of its struct tags for a struct that has none declared.
+func ShapeOf(t reflect.Type) (Shape, bool) {
+	t = indirect(t)
+	if shape, declared := Lookup(t); declared {
+		return shape, true
+	}
+	if t.Kind() == reflect.Struct && !WritesItself(t) && !IsStandard(t) {
+		return Tags(t), true
+	}
+	return Shape{}, false
+}
+
+func check(shape Shape, encodings [][]byte, coverage bool, depth int) error {
+	if shape.Value != "" {
+		if err := checkValue(shape.Value, encodings); err != nil {
+			return err
+		}
+		if shape.Elem != nil {
+			return checkNested(reflect.SliceOf(shape.Elem), encodings, depth)
+		}
+		return nil
 	}
 	seen := map[string]int{}
 	for _, encoding := range encodings {
-		var object map[string]json.RawMessage
-		if err := json.Unmarshal(encoding, &object); err != nil {
-			return errors.New("jsonshape: an encoding is not a JSON object")
-		}
-		for name, raw := range object {
-			member, known := declaredMembers[name]
-			if !known {
-				return fmt.Errorf("jsonshape: an encoding has the member %q, which the shape does not declare", name)
-			}
-			if err := checkKind(member, raw); err != nil {
-				return err
-			}
-			seen[name]++
+		if err := checkObject(shape, encoding, seen, depth); err != nil {
+			return err
 		}
 	}
 	var problems []string
 	for _, member := range shape.Members {
 		switch count := seen[member.Name]; {
-		case count == 0:
+		case count == 0 && coverage:
 			problems = append(problems, fmt.Sprintf("the member %q is in no encoding", member.Name))
-		case !member.Optional && count != len(encodings):
+		case count != 0 && !member.Optional && count != len(encodings):
 			problems = append(problems,
 				fmt.Sprintf("the member %q is not optional and is missing from an encoding", member.Name))
 		}
@@ -189,6 +239,122 @@ func Check(shape Shape, encodings ...[]byte) error {
 		return errors.New("jsonshape: " + strings.Join(problems, "; "))
 	}
 	return nil
+}
+
+// checkObject checks one encoding against the members of a shape, counts the members it has, and checks what each
+// holds.
+func checkObject(shape Shape, encoding []byte, seen map[string]int, depth int) error {
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(encoding, &object); err != nil {
+		return errors.New("jsonshape: an encoding is not a JSON object")
+	}
+	for name, raw := range object {
+		member, known := shape.member(name)
+		if !known {
+			return fmt.Errorf("jsonshape: an encoding has the member %q, which the shape does not declare", name)
+		}
+		if err := checkKind(member, raw); err != nil {
+			return err
+		}
+		if member.Of != nil {
+			if err := checkNested(member.Of, [][]byte{raw}, depth); err != nil {
+				return err
+			}
+		}
+		seen[name]++
+	}
+	return nil
+}
+
+func (s Shape) member(name string) (Member, bool) {
+	for _, member := range s.Members {
+		if member.Name == name {
+			return member, true
+		}
+	}
+	return Member{}, false
+}
+
+// elementsOf is the elements of each JSON array, or the values of each JSON object, of a list of documents.
+func elementsOf(values [][]byte, array bool) ([][]byte, error) {
+	var out [][]byte
+	for _, value := range nonNull(values) {
+		if array {
+			var list []json.RawMessage
+			if json.Unmarshal(value, &list) != nil {
+				return nil, errors.New("jsonshape: a value of a list type is not a JSON array")
+			}
+			for _, element := range list {
+				out = append(out, element)
+			}
+			continue
+		}
+		var object map[string]json.RawMessage
+		if json.Unmarshal(value, &object) != nil {
+			return nil, errors.New("jsonshape: a value of a map type is not a JSON object")
+		}
+		for _, entry := range object {
+			out = append(out, entry)
+		}
+	}
+	return out, nil
+}
+
+// checkNested checks the values of a member of Go type of against the shape of that type: a list's elements and a
+// map's values one by one, a struct by its declared shape or its tags. A value that is null, a type that writes itself
+// without a declaration, and a type of the standard library are not checked.
+func checkNested(of reflect.Type, values [][]byte, depth int) error {
+	if depth >= maxCheckDepth {
+		return nil
+	}
+	t := indirect(of)
+	if shape, declared := Lookup(t); declared {
+		return check(shape, nonNull(values), false, depth+1)
+	}
+	switch t.Kind() { //nolint:exhaustive // Only the kinds that hold other values are followed.
+	case reflect.Slice, reflect.Array, reflect.Map:
+		elements, err := elementsOf(values, t.Kind() != reflect.Map)
+		if err != nil {
+			return err
+		}
+		return checkNested(t.Elem(), elements, depth+1)
+	case reflect.Struct:
+		if !WritesItself(t) && !IsStandard(t) {
+			return check(Tags(t), nonNull(values), false, depth+1)
+		}
+	}
+	return nil
+}
+
+func nonNull(values [][]byte) [][]byte {
+	out := make([][]byte, 0, len(values))
+	for _, value := range values {
+		if kindOf(bytes.TrimSpace(value)) != kindNull {
+			out = append(out, value)
+		}
+	}
+	return out
+}
+
+// WritesItself is whether encoding/json asks the type, or a pointer to it, for its own text.
+func WritesItself(t reflect.Type) bool {
+	marshalers := []reflect.Type{reflect.TypeFor[json.Marshaler](), reflect.TypeFor[encoding.TextMarshaler]()}
+	for _, marshaler := range marshalers {
+		if t.Implements(marshaler) || reflect.PointerTo(t).Implements(marshaler) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsStandard is whether a type comes from the standard library, whose paths have no dot in the first element, or is
+// predeclared. A type made by reflect.StructOf has no name and is not.
+func IsStandard(t reflect.Type) bool {
+	if t.PkgPath() == "" {
+		return t.Name() != ""
+	}
+	first, _, _ := strings.Cut(t.PkgPath(), "/")
+	return !strings.Contains(first, ".")
 }
 
 func checkValue(kinds string, encodings [][]byte) error {
@@ -228,7 +394,7 @@ func kindOf(raw []byte) string {
 	case 't', 'f':
 		return "bool"
 	case 'n':
-		return "null"
+		return kindNull
 	default:
 		return "number"
 	}
@@ -258,7 +424,7 @@ func goKind(t reflect.Type) string {
 
 func checkKind(member Member, raw json.RawMessage) error {
 	got := kindOf(bytes.TrimSpace(raw))
-	if member.Of == nil || got == "null" {
+	if member.Of == nil || got == kindNull {
 		return nil
 	}
 	of := indirect(member.Of)

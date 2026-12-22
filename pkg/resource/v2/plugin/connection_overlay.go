@@ -30,8 +30,23 @@ type connectionOverlayUpsert struct {
 //
 //nolint:musttag // Nested types.Connection retains its established JSON field names.
 func (c *Client) ApplyConnectionOverlay(ctx context.Context, overlay resourcev2.ConnectionOverlay) error {
-	if err := resourcev2.ValidateConnectionOverlay(overlay); err != nil {
+	data, err := encodeConnectionOverlay(overlay)
+	if err != nil {
 		return err
+	}
+	return c.ancillaryJSON(
+		ctx,
+		&resourcepb.AncillaryRequest{Operation: connectionOverlayOperation, ConnectionJson: data},
+		&struct{}{},
+	)
+}
+
+// encodeConnectionOverlay is the JSON body of an overlay request, with the private credentials of each upsert.
+//
+//nolint:musttag // Nested types.Connection retains its established JSON field names.
+func encodeConnectionOverlay(overlay resourcev2.ConnectionOverlay) ([]byte, error) {
+	if err := resourcev2.ValidateConnectionOverlay(overlay); err != nil {
+		return nil, err
 	}
 	wire := connectionOverlayWire{
 		Upserts: make([]connectionOverlayUpsert, len(overlay.Upserts)), DisabledIDs: overlay.DisabledIDs,
@@ -43,20 +58,16 @@ func (c *Client) ApplyConnectionOverlay(ctx context.Context, overlay resourcev2.
 		}
 	}
 	if err := resourcev2.ValidateMetadata(wire); err != nil {
-		return err
+		return nil, err
 	}
 	data, err := json.Marshal(wire)
 	if err != nil {
-		return invalid("invalid connection overlay JSON")
+		return nil, invalid("invalid connection overlay JSON")
 	}
 	if err = resourcev2.ValidateJSON(data); err != nil {
-		return err
+		return nil, err
 	}
-	return c.ancillaryJSON(
-		ctx,
-		&resourcepb.AncillaryRequest{Operation: connectionOverlayOperation, ConnectionJson: data},
-		&struct{}{},
-	)
+	return data, nil
 }
 
 // NativeConnections returns source-owned profiles before host overlays apply.

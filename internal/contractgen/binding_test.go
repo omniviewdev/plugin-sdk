@@ -127,8 +127,12 @@ func bindingProblems(pkgs []*packages.Package, field contractgen.JSONField) []st
 	if len(handling) == 0 {
 		return []string{field.Field + ": no function of " + strings.Join(field.Codec, ", ") + " reads or writes it"}
 	}
+	roots, err := field.FieldRoots()
+	if err != nil {
+		return []string{err.Error()}
+	}
 	var problems []string
-	for _, root := range field.Roots {
+	for _, root := range roots {
 		key := reflectKey(root)
 		if !slices.ContainsFunc(handling, func(s *source) bool { return s.seen[key] }) {
 			problems = append(problems, fmt.Sprintf("%s: %s appears in no file that handles the field", field.Field, root))
@@ -211,7 +215,7 @@ func TestTheFieldTableIsCheckedBothWays(t *testing.T) {
 func TestEveryMappedTypeIsHandledWhereItsFieldIs(t *testing.T) {
 	pkgs := codecPackages(t)
 	for _, field := range contractgen.JSONFields() {
-		if len(field.Roots) == 0 {
+		if len(field.Roots)+len(field.Wires) == 0 {
 			continue
 		}
 		require.Empty(t, bindingProblems(pkgs, field), field.Field)

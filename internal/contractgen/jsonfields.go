@@ -10,10 +10,13 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
 
+	"github.com/omniviewdev/plugin-sdk/internal/jsonshape"
 	"github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
+
+	_ "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin" // Declares the private wire types that the table names.
 )
 
 // JSONField says what one proto field that carries JSON holds. The field is a bytes (or string) field, and the JSON
@@ -23,6 +26,9 @@ type JSONField struct {
 	Field string
 	// Roots are the Go types the field holds. A field that holds a list names the element type.
 	Roots []reflect.Type
+	// Wires are the types the field holds that are private to the package that encodes them, by the name they were
+	// declared under with jsonshape.DeclareWire.
+	Wires []string
 	// Free is the reason the field holds a document with no members of its own, such as a JSON Schema, when it holds
 	// no Roots.
 	Free string
@@ -81,7 +87,8 @@ var jsonFields = []JSONField{
 	},
 	{
 		Field: "omniview.resource.v2.AncillaryRequest.connection_json",
-		Roots: []reflect.Type{reflect.TypeFor[types.Connection](), reflect.TypeFor[resourcev2.ConnectionOverlay]()},
+		Roots: []reflect.Type{reflect.TypeFor[types.Connection]()},
+		Wires: []string{"pkg/resource/v2/plugin.connectionOverlayWire"},
 		Codec: []string{codecPlugin},
 	},
 	{
@@ -104,9 +111,16 @@ var jsonFields = []JSONField{
 	{
 		Field: "omniview.activity.v1.ReportRequest.payload",
 		Roots: []reflect.Type{
+			reflect.TypeFor[activity.BeginTaskRequest](), reflect.TypeFor[activity.Spec](),
 			reflect.TypeFor[activity.ReportTaskRequest](), reflect.TypeFor[activity.FinishTaskRequest](),
 			reflect.TypeFor[activity.AlertRequest](), reflect.TypeFor[activity.ResolveAlertRequest](),
 		},
+		Codec: []string{codecActivity},
+	},
+	{
+		// The reply is the record with what SDK v0.34 does not know left out, so it is its own wire type.
+		Field: "omniview.activity.v1.ReportResponse.record",
+		Wires: []string{"pkg/activity.replyRecord"},
 		Codec: []string{codecActivity},
 	},
 }
@@ -117,10 +131,44 @@ var jsonFields = []JSONField{
 var jsonFieldExtras = map[string]string{
 	"omniview.resource.v2.AncillaryResponse.json": "the answer of an ancillary call: a JSON document, named json",
 	"omniview.activity.v1.ReportRequest.payload":  "the request of an activity operation, encoded as JSON in bytes",
+	"omniview.activity.v1.ReportResponse.record":  "the record that answers an activity report, encoded as JSON in bytes",
 }
 
 // JSONFields returns what each proto field that carries JSON holds. The result is a copy.
 func JSONFields() []JSONField { return slices.Clone(jsonFields) }
+
+// FieldRoots are the Go types that a field holds: its Roots, and the private wire types it names. A wire that no
+// package declared is an error.
+func (f JSONField) FieldRoots() ([]reflect.Type, error) {
+	roots := slices.Clone(f.Roots)
+	for _, name := range f.Wires {
+		wire, declared := jsonshape.Wire(name)
+		if !declared {
+			return nil, fmt.Errorf("%s names the wire %s, which no package declared", f.Field, name)
+		}
+		roots = append(roots, wire)
+	}
+	return roots, nil
+}
+
+// JSONFieldItems are the items of what one field holds, as the snapshot of its surface has them.
+func JSONFieldItems(field string) ([]string, error) {
+	for _, entry := range jsonFields {
+		if entry.Field != field {
+			continue
+		}
+		roots, err := entry.FieldRoots()
+		if err != nil {
+			return nil, err
+		}
+		wire := make([]WireJSONRoot, len(roots))
+		for i, root := range roots {
+			wire[i] = WireJSONRoot{Type: root}
+		}
+		return WireJSONItems(wire)
+	}
+	return nil, fmt.Errorf("%s is not in the table of JSON fields", field)
+}
 
 // JSONFieldNames are the full names of the proto fields that carry JSON, read from the descriptors: every bytes or
 // string field of a file of the SDK that is named *_json, and the fields of jsonFieldExtras that exist.
@@ -166,9 +214,9 @@ func CheckJSONFields(names []string, table []JSONField) error {
 		switch {
 		case mapped[entry.Field]:
 			problems = append(problems, entry.Field+" is mapped twice")
-		case len(entry.Roots) == 0 && entry.Free == "":
+		case len(entry.Roots) == 0 && len(entry.Wires) == 0 && entry.Free == "":
 			problems = append(problems, entry.Field+" holds no root type and gives no reason")
-		case len(entry.Roots) > 0 && entry.Free != "":
+		case len(entry.Roots)+len(entry.Wires) > 0 && entry.Free != "":
 			problems = append(problems, entry.Field+" holds root types and is also free-form")
 		}
 		mapped[entry.Field] = true

@@ -2398,6 +2398,66 @@
       "since": 1
     },
     {
+      "key": "prop:plugin.connectionOverlayUpsert.Client:any",
+      "since": 1
+    },
+    {
+      "key": "prop:plugin.connectionOverlayUpsert.avatar:string",
+      "since": 1
+    },
+    {
+      "key": "prop:plugin.connectionOverlayUpsert.data:map[string]any",
+      "since": 1
+    },
+    {
+      "key": "prop:plugin.connectionOverlayUpsert.description:string",
+      "since": 1
+    },
+    {
+      "key": "prop:plugin.connectionOverlayUpsert.expiry_time:int64",
+      "since": 1
+    },
+    {
+      "key": "prop:plugin.connectionOverlayUpsert.id:string",
+      "since": 1
+    },
+    {
+      "key": "prop:plugin.connectionOverlayUpsert.keys:[]link.ConnectionKey:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:plugin.connectionOverlayUpsert.labels:map[string]any",
+      "since": 1
+    },
+    {
+      "key": "prop:plugin.connectionOverlayUpsert.last_refresh:custom:time.Time",
+      "since": 1
+    },
+    {
+      "key": "prop:plugin.connectionOverlayUpsert.lifecycle:types.ConnectionLifecycle",
+      "since": 1
+    },
+    {
+      "key": "prop:plugin.connectionOverlayUpsert.name:string",
+      "since": 1
+    },
+    {
+      "key": "prop:plugin.connectionOverlayUpsert.sensitiveData:map[string]any:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:plugin.connectionOverlayUpsert.uid:string",
+      "since": 1
+    },
+    {
+      "key": "prop:plugin.connectionOverlayWire.disabledIDs:[]string",
+      "since": 1
+    },
+    {
+      "key": "prop:plugin.connectionOverlayWire.upserts:[]plugin.connectionOverlayUpsert",
+      "since": 1
+    },
+    {
       "key": "prop:resourcev2.AccessRoute.connection:string",
       "since": 1
     },
@@ -2659,14 +2719,6 @@
     },
     {
       "key": "prop:resourcev2.ConnectionMetadataSnapshot.revision:string",
-      "since": 1
-    },
-    {
-      "key": "prop:resourcev2.ConnectionOverlay.disabledIDs:[]string",
-      "since": 1
-    },
-    {
-      "key": "prop:resourcev2.ConnectionOverlay.upserts:[]types.Connection",
       "since": 1
     },
     {

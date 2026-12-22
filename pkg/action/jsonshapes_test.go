@@ -2,6 +2,7 @@ package action_test
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -49,6 +50,23 @@ func TestDeclaredJSONShapesAreWhatTheEncodersWrite(t *testing.T) {
 			`{"type":"object","properties":{"b":{"type":"boolean"}},"required":["b"],"additionalProperties":false}`,
 		))
 	})
+}
+
+// What an encoder writes inside a list is checked too: an affected resource that spells `incarnation` another way is a
+// change of the wire, though the frame's own members are the same.
+func TestANestedMemberOfARealEncodingIsChecked(t *testing.T) {
+	encodings, err := jsonshape.RoundTrip[action.AffectedFrame](
+		`{"sequence":1,"resources":[{"type":"pods","scope":[{"dimension":"namespace","value":"a"}],` +
+			`"id":"x","incarnation":"i","disposition":"accepted"}],"final":false}`)
+	require.NoError(t, err)
+	shape, ok := jsonshape.Lookup(reflect.TypeFor[action.AffectedFrame]())
+	require.True(t, ok)
+	require.NoError(t, jsonshape.Check(shape, encodings...))
+
+	renamed := []byte(strings.Replace(string(encodings[0]), `"incarnation"`, `"incarnatio"`, 1))
+	require.ErrorContains(t, jsonshape.Check(shape, renamed), `"incarnatio"`)
+	scoped := []byte(strings.Replace(string(encodings[0]), `"dimension"`, `"dimensions"`, 1))
+	require.ErrorContains(t, jsonshape.Check(shape, scoped), `"dimensions"`)
 }
 
 // A declaration that is wrong is found: a member left out, a member that is not always written declared as required,

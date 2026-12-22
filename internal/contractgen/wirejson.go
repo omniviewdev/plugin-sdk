@@ -33,7 +33,12 @@ func WireJSONSources() []Source {
 			break
 		}
 		native := owners[string(topLevelOf(field.Field))]
-		for _, root := range field.Roots {
+		roots, err := field.FieldRoots()
+		if err != nil {
+			ownersErr = err
+			break
+		}
+		for _, root := range roots {
 			byNative[native] = append(byNative[native], WireJSONRoot{Type: root})
 		}
 	}

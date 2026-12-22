@@ -325,6 +325,26 @@
       "since": 1
     },
     {
+      "key": "prop:activity.Alert.acknowledgedAt:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.Alert.key:string",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.Alert.occurrences:uint64",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.Alert.snoozedUntil:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.Alert.state:string",
+      "since": 1
+    },
+    {
       "key": "prop:activity.AlertRequest.key:string",
       "since": 1
     },
@@ -346,6 +366,26 @@
     },
     {
       "key": "prop:activity.AlertRequest.source:activity.Source:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.BeginTaskRequest.cancellation:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.BeginTaskRequest.parentId:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.BeginTaskRequest.presentation:resourcev2.ActivityPresentation",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.BeginTaskRequest.severity:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.BeginTaskRequest.source:activity.Source:optional",
       "since": 1
     },
     {
@@ -402,6 +442,98 @@
     },
     {
       "key": "prop:activity.Source.resource:resourcev2.ResourceNavigationIntent:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.Spec.parentId:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.Spec.presentation:resourcev2.ActivityPresentation",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.Spec.severity:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.Spec.source:activity.Source:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.Visibility.collapsed:bool",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.Visibility.read:bool",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.Visibility.toastDismissed:bool",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.replyRecord.alert:activity.Alert:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.replyRecord.createdAt:string",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.replyRecord.id:string",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.replyRecord.kind:string",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.replyRecord.observedAt:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.replyRecord.parentId:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.replyRecord.presentation:resourcev2.ActivityPresentation",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.replyRecord.revision:uint64",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.replyRecord.severity:string",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.replyRecord.source:activity.Source",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.replyRecord.task:activity.replyTask:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.replyRecord.updatedAt:string",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.replyRecord.visibility:activity.Visibility",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.replyTask.cancellation:string",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.replyTask.state:string",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.replyTask.unknownReason:string:optional",
       "since": 1
     },
     {
