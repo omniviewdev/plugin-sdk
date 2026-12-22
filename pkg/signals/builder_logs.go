@@ -111,6 +111,20 @@ func (b *LogsBuilder) AddSource(id string, subject uint32, timesAreSource bool, 
 	return entry.N, nil
 }
 
+// logBodyOf makes the body of a line: the bytes of the line when the log body rule keeps them, which are not copied,
+// and otherwise a copy with the rule applied. A body over its cap is cut between characters and sequences, with the
+// marker. What the rule makes of a body that is far over the cap is bounded by the cap, and not by the body.
+func logBodyOf(text []byte) (capped[[]byte], bool) {
+	if from := LogBodyChange(text); from == len(text) && len(text) <= MaxLogBodyBytes {
+		return capped[[]byte]{text: text}, false
+	}
+	body, repaired, cut := CapLogBody(text, MaxLogBodyBytes)
+	if room := MaxLogBodyBytes - len(ellipsis); cut && len(body) > room {
+		body = body[:LogBodySplit(body, room)]
+	}
+	return capped[[]byte]{text: body, marker: cut}, repaired
+}
+
 // Line adds a log line. It refuses a time beyond MaxSafeInt, a severity that is not one of the six and an origin that
 // is not one of the three, and it cuts a body that is over its cap.
 func (b *LogsBuilder) Line(l Line) {
@@ -131,9 +145,12 @@ func (b *LogsBuilder) Line(l Line) {
 		b.fail(RuleEnum, roleOrigin, b.rows, "the origin of the line is not an origin")
 		return
 	}
-	body := capValue(l.Body, MaxLogBodyBytes)
+	body, repaired := logBodyOf(l.Body)
 	if !b.admit(body.width()) {
 		return
+	}
+	if repaired {
+		b.cut(CauseUTF8)
 	}
 	if body.marker {
 		b.cut(CauseBytes)

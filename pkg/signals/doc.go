@@ -14,8 +14,11 @@
 //     source's own and strictly ascend. A gap is a null in the value, never a dropped point and never zero.
 //   - numeric: subject, value, status and observed time, a row for each subject, for current values. A row has a value
 //     exactly when its status is ok.
-//   - logs: time, body, severity, source, origin and replay. A body keeps the bytes that the source wrote. A time of
-//     zero is a line that has none, such as a continuation piece of a long line.
+//   - logs: time, body, severity, source, origin and replay. A body is held to the log body rule (logbody.go): it is
+//     UTF-8 and keeps a tab and the colour sequences of a list, and holds no other control character, escape
+//     sequence or format character. A builder repairs a body to the rule, and Validate refuses a frame whose body
+//     breaks it, whoever made the frame (RuleLogBody). A time of zero is a line that has none, such as a continuation
+//     piece of a long line.
 //   - events: time, last, severity, reason, message, subject, count, id and origin, newest first, an id for each event.
 //
 // A time is int64 microseconds since the Unix epoch, UTC. An int or a time is within MaxSafeInt, so that a window needs

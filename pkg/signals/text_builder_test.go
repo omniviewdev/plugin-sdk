@@ -130,6 +130,7 @@ func TestTheTextOfALogSourceIsRepaired(t *testing.T) {
 		require.NotContains(t, entry.Labels[0].Value, bad.text, bad.name)
 		require.Equal(t, signals.Cut(signals.CauseUTF8), frame.Meta.Truncated, bad.name)
 		body := stringsOfField(&frame.Fields[logsBody], 1)[0]
-		require.Equal(t, "line"+bad.text+"kept", body, "a log body keeps its bytes")
+		want, _, _ := signals.CapLogBody([]byte("line"+bad.text+"kept"), signals.MaxLogBodyBytes)
+		require.Equal(t, string(want), body, "a log body is held to the log body rule, which keeps a tab and a colour")
 	}
 }

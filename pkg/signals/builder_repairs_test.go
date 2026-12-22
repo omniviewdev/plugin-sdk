@@ -165,16 +165,56 @@ func TestAStringValueOverItsCapIsCutAtACharacterAndSaysSo(t *testing.T) {
 	require.NoError(t, frame.Validate(nil))
 }
 
-// A log body keeps the bytes that the source wrote. The window's encoder replaces what is not UTF-8, and a body that is
-// is not checked here.
-func TestALogBodyKeepsItsBytes(t *testing.T) {
-	body := []byte("\x1b[31mred\x1b[0m \xff\xfe not UTF-8 \x00 and a NUL")
+// A log body is held to the log body rule where the builder takes it: it keeps a tab and the colours of the list, and
+// everything else that the rule names is replaced, so that the frame is one that admission accepts.
+func TestALogBodyKeepsWhatTheRuleKeeps(t *testing.T) {
+	body := []byte("\x1b[1;31mred\x1b[0m\ttabbed \u00e9\U0001F600 \x1b[38;5;196mx")
 	b, source := logsWithASource(t)
 	b.Line(signals.Line{Source: source, Body: body})
 	frame, err := b.Frame()
 	require.NoError(t, err)
 	require.Equal(t, body, frame.Fields[1].Bytes(0))
-	require.Equal(t, signals.Truncation{}, frame.Meta.Truncated, "nothing was repaired and nothing is said of UTF-8")
+	require.Equal(t, signals.Truncation{}, frame.Meta.Truncated, "nothing was repaired")
+	require.NoError(t, frame.Validate(nil))
+}
+
+func TestALogBodyIsRepairedToTheRuleAndTheFrameSaysSo(t *testing.T) {
+	b, source := logsWithASource(t)
+	dirty := "\x1b[31mred\x1b[0m \xff\xfe not UTF-8 \x00 a NUL \x1b]52;c;aGk=\x07 \x1b[8mx"
+	b.Line(signals.Line{Source: source, Body: []byte(dirty)})
+	frame, err := b.Frame()
+	require.NoError(t, err)
+	require.Equal(t,
+		"\x1b[31mred\x1b[0m "+logReplacement+logReplacement+" not UTF-8 "+logReplacement+" a NUL "+logReplacement+
+			"]52;c;aGk="+logReplacement+" "+logReplacement+"[8mx",
+		string(frame.Fields[1].Bytes(0)))
+	require.Equal(t, signals.Cut(signals.CauseUTF8), frame.Meta.Truncated)
+	require.NoError(t, frame.Validate(nil))
+}
+
+// A body that is cut at its cap is cut between characters and never inside a colour sequence.
+func TestALogBodyIsNotCutInsideAColourSequence(t *testing.T) {
+	colour := "\x1b[1;31m"
+	for before := signals.MaxLogBodyBytes - len("…") - len(colour); before <= signals.MaxLogBodyBytes; before++ {
+		b, source := logsWithASource(t)
+		b.Line(signals.Line{Source: source, Body: []byte(strings.Repeat("a", before) + colour + "tail")})
+		frame, err := b.Frame()
+		require.NoError(t, err)
+		body := frame.Fields[1].Bytes(0)
+		require.LessOrEqual(t, len(body), signals.MaxLogBodyBytes)
+		require.NoError(t, frame.Validate(nil), "%d", before)
+	}
+}
+
+// A body that the rule makes three times longer is not held whole: the text is cut to the cap first.
+func TestABodyThatTheRuleMakesLongerIsCutAtTheCap(t *testing.T) {
+	b, source := logsWithASource(t)
+	b.Line(signals.Line{Source: source, Body: []byte(strings.Repeat("\x00", signals.MaxLogBodyBytes))})
+	frame, err := b.Frame()
+	require.NoError(t, err)
+	body := frame.Fields[1].Bytes(0)
+	require.LessOrEqual(t, len(body), signals.MaxLogBodyBytes)
+	require.Equal(t, signals.Cut(signals.CauseUTF8, signals.CauseBytes), frame.Meta.Truncated)
 	require.NoError(t, frame.Validate(nil))
 }
 

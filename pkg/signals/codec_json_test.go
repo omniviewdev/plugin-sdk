@@ -49,6 +49,24 @@ func column(t testing.TB, doc map[string]any, name, member string) []any {
 	return nil
 }
 
+// logsWithBodiesByHand is a logs frame of one line for each body, whose bodies are the values given, as a plugin that
+// does not use the builder can make them: the codec writes and reads any string, and the log body rule is Validate's.
+func logsWithBodiesByHand(t testing.TB, bodies ...string) signals.Frame {
+	t.Helper()
+	b := signals.NewLogs(signals.LogsSpec{})
+	pod, err := b.AddSubject(testPlugin, clusterWide())
+	require.NoError(t, err)
+	source, err := b.AddSource("api-1", pod, true)
+	require.NoError(t, err)
+	for i := range bodies {
+		b.Line(signals.Line{Source: source, Time: int64(i), Body: []byte("x")})
+	}
+	frame, err := b.Frame()
+	require.NoError(t, err)
+	setStrings(&frame.Fields[logsBody], bodies...)
+	return frame
+}
+
 // A log line costs the bytes that it has: the encoder escapes the quote, the backslash and the characters below
 // U+0020 and nothing else, and it replaces a byte that is not UTF-8 with U+FFFD, which it says in the truncation.
 func TestAStringIsEscapedByTheRulesOfTheWindow(t *testing.T) {
@@ -57,16 +75,7 @@ func TestAStringIsEscapedByTheRulesOfTheWindow(t *testing.T) {
 		"line\u2028separator\u2029", "caf\u00e9 \U0001F600", "\x7f", "", "ok\xff\xfe!", "\xc3", "\xf0\x9f\x98",
 		"\xed\xa0\x80",
 	}
-	b := signals.NewLogs(signals.LogsSpec{})
-	pod, err := b.AddSubject(testPlugin, clusterWide())
-	require.NoError(t, err)
-	source, err := b.AddSource("api-1", pod, true)
-	require.NoError(t, err)
-	for i, body := range bodies {
-		b.Line(signals.Line{Source: source, Time: int64(i), Body: []byte(body)})
-	}
-	frame, err := b.Frame()
-	require.NoError(t, err)
+	frame := logsWithBodiesByHand(t, bodies...)
 	out := jsonOf(t, frame)
 	doc := parse(t, out)
 
@@ -475,14 +484,7 @@ func TestStringsOfAnyLengthAndEscapesDecodeToTheBytesThatWereWritten(t *testing.
 		"", "a", strings.Repeat("x", 70_000), "\"\\\n\r\t\b\f\x00\x1f", "caf\u00e9 \U0001F600 \u2028",
 		strings.Repeat("\u00e9", 5000),
 	}
-	b := signals.NewLogs(signals.LogsSpec{})
-	pod, _ := b.AddSubject(testPlugin, clusterWide())
-	source, _ := b.AddSource("s", pod, true)
-	for i, body := range bodies {
-		b.Line(signals.Line{Source: source, Time: int64(i), Body: []byte(body)})
-	}
-	frame, err := b.Frame()
-	require.NoError(t, err)
+	frame := logsWithBodiesByHand(t, bodies...)
 	back, err := signals.FromJSON(jsonOf(t, frame))
 	require.NoError(t, err)
 	require.Equal(t, bodies, stringsOfField(&back.Fields[logsBody], back.Rows))

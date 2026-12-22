@@ -1,0 +1,66 @@
+// Package logs is the logs v2 reader, ported to logs frames: it reads the byte stream of a log source, cuts it into
+// lines, and makes the rows of the logs frames that a provider streams. It is written fresh beside logs v2
+// (pkg/v2/logs)
+// and imports nothing of it, nor of the finite metric types, which are deleted when the old app is removed.
+//
+// This part is the line read, the severity, the body rule and the batching. A provider's source is an io.ReadCloser, as
+// in logs v2: it returns the bytes that its source wrote, and the SDK does the rest.
+//
+// # Reading
+//
+// ReadSource reads one source's stream to its end. The stream is cut into lines through a 64 KiB buffer without a copy
+// while it is scanned. A line is cut while it is read: what the reader holds of a line is at most MaxLineBytes (1 MiB),
+// one buffer and the 32 bytes that a cut looks ahead to see whether it falls inside a colour sequence (it does not, and
+// the sequence goes whole into the next piece). A longer line comes as pieces of at most MaxLineBytes, cut between
+// characters, and a line is never
+// read whole and cut afterwards, so a source that never ends a line costs a piece of memory and not the stream. Only
+// the head of a line holds its timestamp, an RFC 3339 time that starts the line and is read to microseconds, and a
+// continuation piece has time zero. The last line of a stream that ends without a line break is delivered at io.EOF
+// and at an EndedError.
+//
+// The severity of a line is read once, by severity.Detect, from the line without its timestamp, and only for the head
+// of a line: a continuation piece has none, which is a null in the frame, and the lines that the SDK writes itself
+// (Lifecycle) have the level that they state and are never read.
+//
+// Lines are copied into the one slab of a chunk, at most a hundred lines or 256 KiB, and a chunk is handed to the
+// receiver before the reader waits for the stream, so that a quiet stream is not held back. The receiver takes the flow
+// credit of the chunk first (LineCredit, the bytes of the line and 64 for the line), and a receiver that waits for it
+// stops the reader and nothing else: no line is dropped.
+//
+// # The body rule
+//
+// A log body is untrusted text. It is held to the rule of pkg/signals (logbody.go), where the body is made, and again
+// where the host admits a frame, which refuses a body that breaks it (signals.RuleLogBody): the cleaner here and the
+// check there are one function, so that a body that this package makes is one that Validate accepts, and a plugin that
+// does not use this package cannot put an escape sequence in a frame. The rule: it is UTF-8 (a
+// byte that is not part of a character becomes U+FFFD), a tab is kept, and a colour sequence is kept as data for the
+// window's log view to draw, if every parameter of it is of the list: 0 (reset), 1, 2, 3, 4, 22, 23, 24, the colours
+// 30-37, 39, 90-97 (foreground) and 40-47, 49, 100-107 (background), and the extended colours 38;5;n, 48;5;n,
+// 38;2;r;g;b and 48;2;r;g;b with each of n, r, g, b at most 255, at most 16 parameters, at most 32 bytes, with
+// semicolons and no colon. Every other sequence (blink, reverse, conceal, strike, fonts, titles, links, cursor moves,
+// clipboard writes), every other control character, every format character and the line and paragraph separators
+// become U+FFFD, and what is left of a refused sequence is inert text. A body that the rule changed is flagged and its
+// frame says CauseUTF8. A body that it did not change is the bytes of the source.
+//
+// The rule has one choke point, the making of a Line: a line is made by a reader (from a source's stream), by NewLine
+// and by Lifecycle, and a Line has no field that a caller sets its body through, so no text reaches a frame without the
+// rule and the cap of a body (MaxLineBytes, with a cut between characters and between sequences, which the frame says
+// with CauseBytes). What the reader holds of a line that the rule makes longer is a chunk: it repairs a segment at a
+// time.
+//
+// # Batching
+//
+// A Batcher groups lines into batches of at most a hundred lines and 1 MiB of body, and a batch is made into the stream
+// frame of the session (Batch.Frame) with the numbers that the sink gives. A source and a subject are introduced in the
+// frame of the first line that names them, once, and Numbering keeps the numbers. A frame is a stream frame that
+// Frame.Validate accepts with the session's tables, and the message that carries it is inside the budgets of the wire:
+// 64 MiB for its messages, 8 MiB for its texts and numbers, 5 MiB on the wire, which budget_test.go holds the largest
+// batch to with AdmitWire.
+//
+// # Time
+//
+// Nothing here holds a timer or a goroutine of its own. ReadSource runs in the goroutine of its caller, and the one it
+// waits on at its end is the close of the stream, which it starts and has finished before it returns. A Batcher arms
+// nothing: the batch that is open has a Deadline, from the times that its caller gave, and the caller arms the one-shot
+// deadline and takes the batch when it passes.
+package logs

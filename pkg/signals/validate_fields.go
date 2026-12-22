@@ -305,7 +305,10 @@ func checkNumbers(f *Field, spec *fieldSpec) *Error {
 	return nil
 }
 
-// checkStrings checks the length of each value of a string field. It reads the offsets and no byte of the blob.
+// checkStrings checks the length of each value of a string field, and the bytes of the values of the field that holds
+// log bodies, which are held to the log body rule (LogBodyChange). The other string fields are checked by their
+// offsets, which is all that they read of the blob. A body is read once, where its length is checked, and nothing is
+// copied.
 func checkStrings(f *Field, spec *fieldSpec) *Error {
 	offsets := f.Offsets
 	for i := range len(offsets) - 1 {
@@ -318,6 +321,12 @@ func checkStrings(f *Field, spec *fieldSpec) *Error {
 		}
 		if length > spec.bytes {
 			return refuse(RuleStringBytes, spec.role, i, "a value is longer than its cap")
+		}
+		if spec.body {
+			if body := f.Blob[offsets[i]:offsets[i+1]]; LogBodyChange(body) != len(body) {
+				return refuse(RuleLogBody, spec.role, i, "a log body is not UTF-8 or holds a character or a sequence that "+
+					"the log body rule refuses")
+			}
 		}
 	}
 	return nil

@@ -27,9 +27,10 @@ import (
 //
 // What the rule leaves out, and who owns the cleaning of each, so that none is left to nobody:
 //
-//   - The bytes of a log line (the body column of a logs frame) are as the source wrote them. The logs port states the
-//     rule of a log body (S2 PR 8). The window shows them as written, and an agent receives them redacted through the
-//     host's agentout.
+//   - The bytes of a log line (the body column of a logs frame) are held to the log body rule (logbody.go), which keeps
+//     a tab and the colour sequences of a list. Validate refuses a frame whose body breaks it (RuleLogBody) and the
+//     builder repairs to it. The window draws the colours, and an agent receives a log redacted through the host's
+//     agentout, which removes them.
 //   - The other values of a string column, which include the reason, message and origin columns of an events frame, are
 //     text that a person reads and an agent receives, and this package checks their length only. They are rows, and a
 //     rule on a row would make a frame refuse for one bad cell. The host's window renders them as text and never as

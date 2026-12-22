@@ -77,6 +77,8 @@ type fieldSpec struct {
 	unit bool
 	// labels is true for the field that may have labels.
 	labels bool
+	// body is true for the field that holds the bodies of log lines, whose values are held to the log body rule.
+	body bool
 }
 
 // schema is what a kind is: its fields, in order, and the rules that its frames follow beyond those of every frame.
@@ -140,7 +142,7 @@ func numericSchema() schema {
 func logsSchema() schema {
 	return newSchema(KindLogs, MaxRows,
 		fieldSpec{role: roleTime, typ: TypeTime},
-		fieldSpec{role: roleBody, typ: TypeString, bytes: MaxLogBodyBytes},
+		fieldSpec{role: roleBody, typ: TypeString, bytes: MaxLogBodyBytes, body: true},
 		fieldSpec{role: roleSeverity, typ: TypeEnum, null: true, codes: severity.Fatal.Rank()},
 		fieldSpec{role: roleSource, typ: TypeSource},
 		fieldSpec{role: roleOrigin, typ: TypeEnum, codes: len(LogOrigins())},
