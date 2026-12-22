@@ -19,7 +19,7 @@ const MaxGraphBytes = MaxRuleBytes
 
 const (
 	maxGraphRelations = 256
-	maxGraphTypes     = 4096
+	maxGraphTypes     = maxPackTypes
 	maxGraphLenses    = 8
 	maxGraphChips     = 4
 	maxGraphFacts     = 14
@@ -126,7 +126,7 @@ func graphErrorf(format string, args ...any) error {
 // list before it builds it. The limits that the packs of one plugin share are
 // [GraphBudget]'s.
 func DecodeGraphHints(plugin string, data []byte) (*GraphHints, []string, error) {
-	var section graphSection
+	var section GraphSection
 	if err := section.UnmarshalJSON(data); err != nil {
 		return nil, nil, err
 	}
@@ -137,14 +137,19 @@ func DecodeGraphHints(plugin string, data []byte) (*GraphHints, []string, error)
 	return section.hints, warnings, nil
 }
 
-// graphSection is the graph member of a pack document. A value receiver field
-// on the document distinguishes absence from an explicit null or a second graph
+// GraphSection is the graph member of a [Document]. A value field on the
+// document distinguishes absence from an explicit null or a second graph
 // section. Only this section is stricter.
-type graphSection struct {
+type GraphSection struct {
 	hints *GraphHints
 }
 
-func (s *graphSection) UnmarshalJSON(data []byte) error {
+// UnmarshalJSON decodes the section and checks its form, within the bounds of
+// [DecodeGraphHints]. It decodes a string whole, but for a selector value,
+// which is cut and remembers its size. No string is larger than the section,
+// which is already in memory and at most [MaxGraphBytes], so nothing is
+// amplified, and the style budget needs the size of each.
+func (s *GraphSection) UnmarshalJSON(data []byte) error {
 	if s.hints != nil {
 		return graphErrorf("graph is declared twice")
 	}
