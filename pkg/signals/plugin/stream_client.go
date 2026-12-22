@@ -14,7 +14,10 @@ import (
 
 var _ signals.Streamer = (*Client)(nil)
 
-var errClientClosed = errors.New("signals: the client was closed")
+var (
+	errClientClosed = errors.New("signals: the client was closed")
+	errSinksHeld    = errors.New("signals: a sink did not return when its context ended")
+)
 
 // Open opens a session of live logs or events on the plugin's stream, and returns it once the plugin has said that it
 // is open. The stream is one for every session of the plugin: it is opened with the first session, and opened again,
@@ -57,9 +60,13 @@ func (c *Client) Open(ctx context.Context, request signals.OpenRequest, sink sig
 // Close ends the stream, and every session on it with the cause EndConnectionLost. The client opens another stream for
 // a session that is opened after it, unless it is closed: then Open fails.
 //
-// Close cancels what every sink is in, drops what is queued for it, and returns when every goroutine of the client has
-// returned: each sink has then been given the last report of its session, with a context that is live.
-func (c *Client) Close() error {
+// Close cancels what every sink is in, but its last report, drops what is queued for it, and waits for every goroutine
+// of the client to return, until ctx ends: each sink has then been given the last report of its session, with a context
+// that is live. When ctx ends first, the context of the last reports is canceled too, and Close returns when every
+// goroutine of the client has returned or is in a call of a sink's, without waiting for a sink. A goroutine that is
+// still in a sink then is held by the host's own code, which has not returned since its context ended, and nothing of
+// the client holds it: it returns when the sink does, and Close returns an error that says that one is left.
+func (c *Client) Close(ctx context.Context) error {
 	c.stop(errClientClosed)
 	c.mu.Lock()
 	m := c.mux
@@ -74,8 +81,62 @@ func (c *Client) Close() error {
 	for _, s := range held {
 		s.shutdown()
 	}
-	c.wg.Wait()
+	stopWaking := context.AfterFunc(ctx, c.wake)
+	defer stopWaking()
+	defer c.endSinks()
+	c.life.Lock()
+	defer c.life.Unlock()
+	for c.running > 0 && ctx.Err() == nil {
+		c.cond.Wait()
+	}
+	if c.running == 0 {
+		return nil
+	}
+	// The goroutines that are left are in the sinks, or will be or return: nothing else that they wait for is live.
+	c.endSinks()
+	for c.running > c.sinking {
+		c.cond.Wait()
+	}
+	if c.sinking > 0 {
+		return errSinksHeld
+	}
 	return nil
+}
+
+// spawnLocked starts a goroutine of the client, which Close waits for. c.mu is held.
+func (c *Client) spawnLocked(f func()) {
+	c.life.Lock()
+	c.running++
+	c.life.Unlock()
+	go func() {
+		defer c.counted(&c.running)
+		f()
+	}()
+}
+
+// sink runs a call of a sink, counted, so that Close tells a goroutine that is in the host's code from one in the
+// client's.
+func (c *Client) sink(call func() error) error {
+	c.life.Lock()
+	c.sinking++
+	c.life.Unlock()
+	defer c.counted(&c.sinking)
+	return call()
+}
+
+// counted takes one off a count of the goroutines of the client, and wakes Close.
+func (c *Client) counted(n *int) {
+	c.life.Lock()
+	*n--
+	c.cond.Broadcast()
+	c.life.Unlock()
+}
+
+// wake wakes Close when its context ends.
+func (c *Client) wake() {
+	c.life.Lock()
+	c.cond.Broadcast()
+	c.life.Unlock()
 }
 
 // stream returns the stream of the client, and opens it when there is none.
@@ -99,10 +160,11 @@ func (c *Client) stream() (*clientMux, error) {
 		out:      make(chan *signalspb.OpenInput, signals.OutputBuffer),
 		order:    make(chan struct{}, 1),
 		sessions: map[uint64]*clientSession{},
+		late:     map[lateCall]callKind{},
 	}
 	c.mux = m
-	c.wg.Go(m.write)
-	c.wg.Go(m.read)
+	c.spawnLocked(m.write)
+	c.spawnLocked(m.read)
 	return m, nil
 }
 
@@ -126,7 +188,7 @@ func (c *Client) hold(s *clientSession) error {
 		return status.Error(codes.ResourceExhausted, signals.FailTooLarge.Sentence())
 	}
 	c.held[s] = struct{}{}
-	c.wg.Go(s.deliver)
+	c.spawnLocked(s.deliver)
 	return nil
 }
 
@@ -155,10 +217,19 @@ type clientMux struct {
 	mu       sync.Mutex
 	sessions map[uint64]*clientSession
 	issued   uint64
-	failed   bool
+	// committed is the number of the last session whose open the writer has taken to send. A message of the plugin for
+	// a session above it is for an open that the plugin cannot have had: it guessed the number.
+	committed uint64
+	failed    bool
 	// endErr is what an open fails with once the stream has ended: the code that the plugin ended it with, cleaned.
 	endErr error
+	// late is the calls of the sessions that the plugin has ended whose answers have not come: a call that crossed the
+	// end of its session is answered after it, which is no break of the protocol. It holds at most maxLateAnswers.
+	late map[lateCall]callKind
 }
+
+// lateCall is a call of a session that has ended, whose answer may still come.
+type lateCall struct{ session, call uint64 }
 
 // endError returns what an open fails with on a stream that has ended.
 func (m *clientMux) endError() error {
@@ -187,6 +258,12 @@ func (m *clientMux) write() {
 	for {
 		select {
 		case msg := <-m.out:
+			if msg.GetOpen() != nil {
+				// From here the plugin may answer the session. Opens are put in out in the order of their numbers.
+				m.mu.Lock()
+				m.committed = msg.GetSession()
+				m.mu.Unlock()
+			}
 			if err := m.stream.SendMsg(msg); err != nil {
 				// A send that fails is a stream that has ended, and the read says how: with the plugin's status, which
 				// is the code that the host acts on. The sends that wait for room are released when the read has failed.
@@ -305,18 +382,14 @@ func (m *clientMux) register(sink signals.Sink) (*clientSession, error) {
 func (m *clientMux) receive(out *signalspb.OpenOutput, size int) error {
 	id := out.GetSession()
 	m.mu.Lock()
-	issued := m.issued
+	committed := m.committed
 	s := m.sessions[id]
 	m.mu.Unlock()
-	if id == 0 || id > issued || s == nil {
-		// A session that was never opened, or that has ended: nothing is for it.
-		return violation(sentenceProtocol)
-	}
-	if over, taken := s.afterEnd(out); over {
-		if !taken {
-			return violation(sentenceProtocol) // after its end, a session takes only the answers to its calls
-		}
-		return nil
+	switch {
+	case id == 0 || id > committed:
+		return violation(sentenceProtocol) // a session whose open the plugin has not had
+	case s == nil:
+		return m.lateAnswer(id, out) // a session that has ended takes only the answers to its calls
 	}
 	switch o := out.GetOutput().(type) {
 	case nil:
@@ -328,7 +401,7 @@ func (m *clientMux) receive(out *signalspb.OpenOutput, size int) error {
 	case *signalspb.OpenOutput_Frame:
 		return s.onFrame(o.Frame, size)
 	case *signalspb.OpenOutput_Event:
-		s.onEvent(o.Event)
+		return s.onEvent(o.Event)
 	case *signalspb.OpenOutput_Update:
 		s.onUpdate(o.Update)
 	case *signalspb.OpenOutput_ListSources:
@@ -337,6 +410,44 @@ func (m *clientMux) receive(out *signalspb.OpenOutput, size int) error {
 		s.onListFacetValues(o.ListFacetValues)
 	}
 	return nil
+}
+
+// expectLate keeps the calls of a session that the plugin has ended, whose answers may still come. It returns the
+// sentence that retires the stream when more answers are due than a stream waits for.
+func (m *clientMux) expectLate(session uint64, calls map[uint64]*pendingCall) error {
+	if len(calls) == 0 {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for number, c := range calls {
+		m.late[lateCall{session, number}] = c.kind
+	}
+	if len(m.late) > maxLateAnswers {
+		return violation(sentenceLate)
+	}
+	return nil
+}
+
+// lateAnswer takes the answer to a call of a session that has ended. Anything else for such a session, and an answer
+// that no call waits for, is a break of the protocol.
+func (m *clientMux) lateAnswer(session uint64, out *signalspb.OpenOutput) error {
+	kind, number, isAnswer := answerOf(out)
+	key := lateCall{session, number}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if want, due := m.late[key]; isAnswer && due && want == kind {
+		delete(m.late, key)
+		return nil
+	}
+	return violation(sentenceProtocol)
+}
+
+// forgetLate drops a call whose send failed: no answer to it is to come.
+func (m *clientMux) forgetLate(session, call uint64) {
+	m.mu.Lock()
+	delete(m.late, lateCall{session, call})
+	m.mu.Unlock()
 }
 
 // remove drops a session that has ended from the stream: a message for it from now on is a break of the protocol.

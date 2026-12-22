@@ -168,7 +168,7 @@ const rogueSentence = "the plugin broke the protocol of the signals stream"
 func TestAPluginThatIgnoresCreditIsEndedAndItsFramesAreNotBuffered(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		sc := newScript(t)
-		defer sc.client.Close()
+		defer sc.client.Close(t.Context())
 		rec := newRecorder()
 		rec.gate = make(chan struct{}) // the consumer takes nothing, so no frame is acked
 		stream, _, id := sc.open(t, rec)
@@ -191,7 +191,7 @@ func TestAFrameThatBreaksTheSequenceEndsTheSession(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				sc := newScript(t)
-				defer sc.client.Close()
+				defer sc.client.Close(t.Context())
 				rec := newRecorder()
 				stream, _, id := sc.open(t, rec)
 				for _, seq := range seqs {
@@ -210,7 +210,7 @@ func TestAFrameThatBreaksTheSequenceEndsTheSession(t *testing.T) {
 func TestAFrameThatBreaksTheContractEndsTheSessionWithTheRuleAndNoText(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		sc := newScript(t)
-		defer sc.client.Close()
+		defer sc.client.Close(t.Context())
 		rec := newRecorder()
 		stream, _, id := sc.open(t, rec)
 		// The first frame's entries are not numbered from the session's counter.
@@ -235,7 +235,7 @@ func TestAFrameThatBreaksTheContractEndsTheSessionWithTheRuleAndNoText(t *testin
 func TestAFrameAfterTheEndEndsTheStream(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		sc := newScript(t)
-		defer sc.client.Close()
+		defer sc.client.Close(t.Context())
 		first, second := newRecorder(), newRecorder()
 		stream, _, id := sc.open(t, first)
 		// A second session on the same stream.
@@ -276,7 +276,7 @@ func TestAMessageForASessionThatWasNeverOpenedEndsTheStream(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				sc := newScript(t)
-				defer sc.client.Close()
+				defer sc.client.Close(t.Context())
 				rec := newRecorder()
 				stream, _, _ := sc.open(t, rec)
 				stream.send(t, eventOut(session, signals.SessionEvent{Kind: signals.SessionReady}))
@@ -292,7 +292,7 @@ func TestAMessageForASessionThatWasNeverOpenedEndsTheStream(t *testing.T) {
 func TestReportsThatTheHostDoesNotTakeAreBounded(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		sc := newScript(t)
-		defer sc.client.Close()
+		defer sc.client.Close(t.Context())
 		rec := newRecorder()
 		rec.hold = make(chan struct{}) // the consumer takes no report
 		stream, _, id := sc.open(t, rec)
@@ -310,7 +310,7 @@ func TestReportsThatTheHostDoesNotTakeAreBounded(t *testing.T) {
 func TestACallerThatGivesUpBeforeTheSessionIsOpenClosesIt(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		sc := newScript(t)
-		defer sc.client.Close()
+		defer sc.client.Close(t.Context())
 		ctx, cancel := context.WithCancel(t.Context())
 		res := make(chan opening, 1)
 		go func() {
@@ -340,7 +340,7 @@ func TestTheStatusOfAPluginIsKeptAsItsCodeAndNoText(t *testing.T) {
 		} {
 			synctest.Test(t, func(t *testing.T) {
 				sc := newScript(t)
-				defer sc.client.Close()
+				defer sc.client.Close(t.Context())
 				res := make(chan opening, 1)
 				go func() {
 					s, err := sc.client.Open(t.Context(), logsRequest("prod"), newRecorder())
@@ -359,7 +359,7 @@ func TestTheStatusOfAPluginIsKeptAsItsCodeAndNoText(t *testing.T) {
 	t.Run("a stream that ends with a status", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			sc := newScript(t)
-			defer sc.client.Close()
+			defer sc.client.Close(t.Context())
 			rec := newRecorder()
 			stream, _, _ := sc.open(t, rec)
 			stream.closeWith(status.Error(codes.Unavailable, secret))
@@ -414,7 +414,7 @@ func codeOfKind(kind signals.ProviderErrorKind) codes.Code {
 func TestTheClientAcksAFrameWhenTheConsumerHasTakenIt(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		sc := newScript(t)
-		defer sc.client.Close()
+		defer sc.client.Close(t.Context())
 		rec := newRecorder()
 		rec.gate = make(chan struct{})
 		stream, _, id := sc.open(t, rec)
@@ -435,7 +435,7 @@ func TestTheClientAcksAFrameWhenTheConsumerHasTakenIt(t *testing.T) {
 func TestAnAnswerForACallThatWasNeverMadeEndsTheSession(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		sc := newScript(t)
-		defer sc.client.Close()
+		defer sc.client.Close(t.Context())
 		rec := newRecorder()
 		stream, _, id := sc.open(t, rec)
 		stray := &signalspb.OpenOutput_Update{Update: &signalspb.UpdateOutput{
@@ -450,7 +450,7 @@ func TestAnAnswerForACallThatWasNeverMadeEndsTheSession(t *testing.T) {
 func TestAMessageWithNothingInItIsIgnored(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		sc := newScript(t)
-		defer sc.client.Close()
+		defer sc.client.Close(t.Context())
 		rec := newRecorder()
 		stream, _, id := sc.open(t, rec)
 		stream.send(t, &signalspb.OpenOutput{Session: id})
@@ -463,7 +463,7 @@ func TestAMessageWithNothingInItIsIgnored(t *testing.T) {
 func TestTwoCallsInFlightAreAnsweredByTheirNumbers(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		sc := newScript(t)
-		defer sc.client.Close()
+		defer sc.client.Close(t.Context())
 		stream, session, id := sc.open(t, newRecorder())
 		var wg sync.WaitGroup
 		results := make([]signals.SelectionResult, 2)

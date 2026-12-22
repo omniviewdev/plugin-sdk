@@ -41,7 +41,7 @@ func TestFramesOfASessionHaveRisingSeq(t *testing.T) {
 			go sender(ctx, t, sink, 3, 2, "x")
 			return newLiveSession(), nil
 		})
-		defer r.client.Close()
+		defer r.client.Close(t.Context())
 		rec := newRecorder()
 		session, err := r.client.Open(t.Context(), logsRequest("prod"), rec)
 		require.NoError(t, err)
@@ -60,7 +60,7 @@ func TestATableEntryIsSentOnceInTheFrameOfItsFirstUse(t *testing.T) {
 			go sender(ctx, t, sink, 3, 2, "x")
 			return newLiveSession(), nil
 		})
-		defer r.client.Close()
+		defer r.client.Close(t.Context())
 		rec := newRecorder()
 		session, err := r.client.Open(t.Context(), logsRequest("prod"), rec)
 		require.NoError(t, err)
@@ -104,7 +104,7 @@ func TestASinkRefusesAFrameThatDoesNotFollowTheSession(t *testing.T) {
 			}()
 			return newLiveSession(), nil
 		})
-		defer r.client.Close()
+		defer r.client.Close(t.Context())
 		rec := newRecorder()
 		session, err := r.client.Open(t.Context(), logsRequest("prod"), rec)
 		require.NoError(t, err)
@@ -140,7 +140,7 @@ func TestASessionWithNoCreditSendsNothingAndLosesNothing(t *testing.T) {
 			}()
 			return newLiveSession(), nil
 		})
-		defer r.client.Close()
+		defer r.client.Close(t.Context())
 		rec := newRecorder()
 		rec.gate = make(chan struct{}) // the consumer takes nothing, so the host acks nothing
 		session, err := r.client.Open(t.Context(), logsRequest("prod"), rec)
@@ -216,7 +216,7 @@ func TestClosingOneSessionLeavesTheOthers(t *testing.T) {
 			}()
 			return s, nil
 		})
-		defer r.client.Close()
+		defer r.client.Close(t.Context())
 		a, b := newRecorder(), newRecorder()
 		sessionA, err := r.client.Open(t.Context(), logsRequest("prod"), a)
 		require.NoError(t, err)
@@ -269,7 +269,7 @@ func TestTheHostCancellingTheStreamEndsEverySessionAndLeavesNoGoroutine(t *testi
 			_, err := r.client.Open(t.Context(), logsRequest("prod"), rec)
 			require.NoError(t, err)
 		}
-		require.NoError(t, r.client.Close())
+		require.NoError(t, r.client.Close(t.Context()))
 		for _, rec := range recs {
 			require.Len(t, rec.events, 1, "Close returned after the sink had its end")
 			require.Equal(t, signals.EndConnectionLost, (<-rec.events).Cause)
@@ -293,7 +293,7 @@ func TestAnUpdateReachesTheSession(t *testing.T) {
 			}
 			return s, nil
 		})
-		defer r.client.Close()
+		defer r.client.Close(t.Context())
 		session, err := r.client.Open(t.Context(), logsRequest("prod"), newRecorder())
 		require.NoError(t, err)
 		where := []signals.DimensionFilter{{Key: "container", Values: []string{"main"}}}
@@ -328,7 +328,7 @@ func TestListSourcesAndFacetsAreAnsweredOnTheStream(t *testing.T) {
 			}
 			return s, nil
 		})
-		defer r.client.Close()
+		defer r.client.Close(t.Context())
 		session, err := r.client.Open(t.Context(), logsRequest("prod"), newRecorder())
 		require.NoError(t, err)
 		gotPage, err := session.ListSources(t.Context(), signals.SourcesRequest{Text: "ma", Limit: 10})
@@ -357,7 +357,7 @@ func TestACallThatTheProviderFailsKeepsItsCodeAndNoText(t *testing.T) {
 			}
 			return s, nil
 		})
-		defer r.client.Close()
+		defer r.client.Close(t.Context())
 		session, err := r.client.Open(t.Context(), logsRequest("prod"), newRecorder())
 		require.NoError(t, err)
 		_, err = session.Update(t.Context(), signals.DefaultSelection())
@@ -381,7 +381,7 @@ func TestAProviderThatFailsToOpenEndsThatSessionOnly(t *testing.T) {
 			go sender(ctx, t, sink, 1<<30, 1, "x")
 			return newLiveSession(), nil
 		})
-		defer r.client.Close()
+		defer r.client.Close(t.Context())
 		good, bad := newRecorder(), newRecorder()
 		_, err := r.client.Open(t.Context(), logsRequest("prod"), good)
 		require.NoError(t, err)
@@ -399,7 +399,7 @@ func TestAProviderWithoutAStreamIsUnsupportedThroughTheClient(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		conn := &pipeConn{server: signalsplugin.NewServer(neverCalled(t))} // a provider that is not a Streamer
 		client := signalsplugin.NewClient(conn)
-		defer client.Close()
+		defer client.Close(t.Context())
 		_, err := client.Open(t.Context(), logsRequest("prod"), newRecorder())
 		require.Equal(t, codes.Unimplemented, status.Code(err), "the host reads that as unsupported: %v", err)
 		require.Equal(t, signals.FailUnsupported.Sentence(), status.Convert(err).Message())

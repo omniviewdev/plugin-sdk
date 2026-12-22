@@ -41,6 +41,8 @@
 // panicked with Internal and ends nothing else: the session is refused, the call fails, or the session ends as if
 // Close had returned. It is logged by the type of its value and the frames of its stack, never by its value. The
 // provider's own end does not wait for the calls in flight, which it may end from inside: their answers may follow it.
+// The host takes nothing of a session before its Open has returned, so a frame that a provider sends before that, and
+// that does not fit in the first credit, is refused at once rather than left to wait for ever.
 //
 // Flow is explicit and bounded. A frame costs the bytes of its message (at least a small floor) against the credit of
 // its session, signals.FlowBudgetBytes, and Send waits for credit; the host releases it with an acknowledgement, and an
@@ -73,15 +75,18 @@
 // sink has taken it, and ends a session whose plugin breaks a rule: the plugin is told to close, and the sink is
 // given one report of the end, with the cause EndFailed and a sentence that holds nothing that the plugin sent. A
 // message that cannot be told to any session (it does not decode, or names a session that is not live) ends the
-// stream and every session on it; an answer to a call that crossed the end of its session is no such message, and
-// fails only that call. A sink is called only once the plugin has said that its session is open, and the last item
-// that it is given is always exactly one report that the session ended: the plugin's own, or the client's, with the
-// cause EndFailed or EndConnectionLost. A sink whose open failed is given nothing. A plugin that sends past its credit
-// is ended and not buffered for: the client's queue of a session is bounded by its credit and by a cap on the reports
-// that are not yet taken, and a session holds one of the client's places until its sink has had the last of it, so
-// that sessions that the plugin ends while their sinks are slow are bounded too. The opens are sent in the order of
-// their numbers, and an open that was never sent is dropped without a word to the plugin. The stream is opened with a
+// stream and every session on it, and so does a message for a session whose open the client has not yet sent. An
+// answer to a call that crossed the end of its session is no such message: the call fails at the end, and the stream
+// waits for its answer, for at most a bounded number of such answers, past which it is retired. A sink is called only
+// once the plugin has said that its session is open, and the last item that it is given is always exactly one report
+// that the session ended: the plugin's own, or the client's, with the cause EndFailed or EndConnectionLost. A sink
+// whose open failed is given nothing. A plugin that sends past its credit is ended and not buffered for: the client's
+// queue of a session is bounded by its credit and by a cap on the reports that are not yet taken, and a session holds
+// one of the client's places until its sink has had the last of it, so that sessions that the plugin ends while their
+// sinks are slow are bounded too. The opens are sent in the order of their numbers, and an open that was never sent
+// is dropped without a word to the plugin. The stream is opened with a
 // context of the client's own, and carries nothing of the caller's: no deadline, no metadata and no trace; the
 // caller's context decides only how long Open waits. Close ends the stream, and every session on it, cancels what
-// every sink is in, and returns when every goroutine of the client has returned.
+// every sink is in, and waits for every goroutine of the client until its context ends; then it cancels the last
+// reports too, and returns once every goroutine of the client has returned or is held in a sink's own code.
 package signalsplugin

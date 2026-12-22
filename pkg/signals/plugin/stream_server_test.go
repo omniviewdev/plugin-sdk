@@ -231,7 +231,7 @@ func TestAProviderThatEndsItsSessionIsHeldToIt(t *testing.T) {
 			}()
 			return newLiveSession(), nil
 		})
-		defer r.client.Close()
+		defer r.client.Close(t.Context())
 		rec := newRecorder()
 		_, err := r.client.Open(t.Context(), logsRequest("prod"), rec)
 		require.NoError(t, err)

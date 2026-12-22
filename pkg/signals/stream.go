@@ -69,6 +69,10 @@ type Sink interface {
 	// frame that is sent is never sent again, and nor are the table entries in it. Send returns the error of the
 	// context when it ends, and ErrSessionEnded when the session ends, first of the two.
 	//
+	// The host takes nothing of a session before the provider's Streamer.Open has returned it: send after Open returns,
+	// or within the initial credit. A frame sent before that, which would wait for credit, is refused at once with an
+	// *Error of the rule RuleStream, and nothing of it is sent.
+	//
 	// Send takes the frame. A frame holds its columns and tables as slices that a builder keeps and does not copy, and
 	// the transport reads them after Send has returned, until the host has taken the frame. The provider never changes
 	// a slice that is reachable from the frame after the call: not one of the frame, and not one that it passed to the

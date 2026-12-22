@@ -32,7 +32,7 @@ func TestAStreamStatusTextReachesNoSpan(t *testing.T) {
 	require.NoError(t, err)
 	conn := serveRogue(t, &rogue{open: func(signalspb.SignalsPlugin_OpenServer) error { return detailed.Err() }})
 	client := signalsplugin.NewClient(conn)
-	defer client.Close()
+	defer client.Close(t.Context())
 
 	ctx, parent := otel.Tracer("test").Start(t.Context(), "parent")
 	rec := newRecorder()
@@ -66,7 +66,7 @@ func TestTheStreamCarriesNothingOfTheContextOfWhoOpenedIt(t *testing.T) {
 	}}
 	conn := serve(t, func(s *grpc.Server) { signalsplugin.RegisterServer(s, provider) })
 	client := signalsplugin.NewClient(conn)
-	defer client.Close()
+	defer client.Close(t.Context())
 
 	member, err := baggage.NewMember("user", canary)
 	require.NoError(t, err)
@@ -147,7 +147,7 @@ func TestAStreamMessageOfAPluginOverTheCapEndsItsSessions(t *testing.T) {
 		return stream.Send(&signalspb.OpenOutput{Session: in.GetSession(), Output: over})
 	}})
 	client := signalsplugin.NewClient(conn)
-	defer client.Close()
+	defer client.Close(t.Context())
 	rec := newRecorder()
 	_, err := client.Open(t.Context(), logsRequest("prod"), rec)
 	<-opened

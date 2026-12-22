@@ -1,7 +1,18 @@
 package signalsplugin
 
-// MaxStreamSessions is the most sessions that a client holds at once.
-const MaxStreamSessions = maxStreamSessions
+// MaxStreamSessions is the most sessions that a client holds at once, and MaxLateAnswers the most answers of ended
+// sessions that a stream waits for.
+const (
+	MaxStreamSessions = maxStreamSessions
+	MaxLateAnswers    = maxLateAnswers
+)
+
+// HeldSinks returns how many goroutines of the client are in a call of a sink's.
+func HeldSinks(c *Client) int {
+	c.life.Lock()
+	defer c.life.Unlock()
+	return c.sinking
+}
 
 // SetStreamHook makes f run when c.Open has its stream and before it opens the session on it. It is set before c opens
 // anything.

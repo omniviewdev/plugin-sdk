@@ -233,6 +233,9 @@ type sessionSink struct {
 	// provider's end of the session is held in early, and sent after Opened: a session never ends ahead of its open.
 	opened bool
 	early  *signalspb.OpenOutput
+	// returned is true once the provider's Open has returned. Before, the host takes nothing of the session, so a
+	// frame that does not fit in the first credit is refused at once: it would wait for ever.
+	returned bool
 
 	tables      signals.SessionTables
 	nextSubject uint32
@@ -284,6 +287,12 @@ func (k *sessionSink) Send(ctx context.Context, frame signals.Frame) error {
 	}
 	message := &signalspb.OpenOutput{Session: s.id, Output: &signalspb.OpenOutput_Frame{Frame: frame.ToProto()}}
 	credit := frameCredit(proto.Size(message))
+	k.mu.Lock()
+	returned := k.returned
+	k.mu.Unlock()
+	if !returned && !s.flow.fits(credit) {
+		return streamRefusal("the frame does not fit in the first credit of a session whose Open has not returned")
+	}
 	if err := s.flow.wait(ctx, credit, s.done, s.ctx.Done()); err != nil {
 		return err
 	}
@@ -384,6 +393,9 @@ func (k *sessionSink) end(ctx context.Context, message *signalspb.OpenOutput) er
 // Opened, and the host has it either way.
 func (k *sessionSink) open(opened bool) {
 	s := k.s
+	k.mu.Lock()
+	k.returned = true
+	k.mu.Unlock()
 	if s.m.reserve(s.m.ctx, nil, nil) != nil {
 		return // the stream has ended
 	}

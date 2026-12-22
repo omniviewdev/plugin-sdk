@@ -74,7 +74,7 @@ func (q *quitter) Report(_ context.Context, e signals.SessionEvent) error {
 func TestOpensThatRaceReachThePluginInTheOrderOfTheirNumbers(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		sc := newScript(t)
-		defer sc.client.Close()
+		defer sc.client.Close(t.Context())
 		parked, release := make(chan struct{}), make(chan struct{})
 		signalsplugin.SetIssuedHook(sc.client, func(id uint64) {
 			if id == 1 {
@@ -111,7 +111,7 @@ func TestOpensThatRaceReachThePluginInTheOrderOfTheirNumbers(t *testing.T) {
 func TestAnOpenThatWasNeverSentIsDroppedWithoutAClose(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		sc := newScript(t)
-		defer sc.client.Close()
+		defer sc.client.Close(t.Context())
 		// The plugin reads nothing yet: the writer holds one open, and the output holds the others.
 		const sent = signals.OutputBuffer + 1
 		results := make([]<-chan opening, 0, sent)
@@ -150,7 +150,7 @@ func TestAnOpenThatWasNeverSentIsDroppedWithoutAClose(t *testing.T) {
 func TestASinkIsNotCalledBeforeItsSessionIsOpen(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		sc := newScript(t)
-		defer sc.client.Close()
+		defer sc.client.Close(t.Context())
 		sink := newQuitter()
 		res := openAsync(t.Context(), sc.client, sink)
 		stream := <-sc.conn.streams
@@ -208,7 +208,7 @@ func TestAnOpenThatFailsTellsTheSinkNothing(t *testing.T) {
 				fail(t, stream, id, cancel)
 				require.Error(t, (<-res).err)
 				synctest.Wait()
-				require.NoError(t, sc.client.Close())
+				require.NoError(t, sc.client.Close(t.Context()))
 				require.Empty(t, rec.frames, "a sink hears nothing of a session whose open failed")
 				require.Empty(t, rec.events, "a sink hears nothing of a session whose open failed")
 			})
@@ -248,7 +248,7 @@ func TestSessionsThatEndWhileTheirSinkIsBlockedHoldTheirPlaceAndCloseJoinsThem(t
 		default:
 			t.Fatal("an open past the sessions whose sinks are not done was sent to the plugin")
 		}
-		require.NoError(t, sc.client.Close())
+		require.NoError(t, sc.client.Close(t.Context()))
 		for _, rec := range recs {
 			require.Len(t, rec.events, 1, "Close returned after every sink had its end")
 			require.Equal(t, signals.EndCompleted, (<-rec.events).Cause)
@@ -262,7 +262,7 @@ func TestSessionsThatEndWhileTheirSinkIsBlockedHoldTheirPlaceAndCloseJoinsThem(t
 func TestACallThatCrossesTheEndOfItsSessionFailsAlone(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		sc := newScript(t)
-		defer sc.client.Close()
+		defer sc.client.Close(t.Context())
 		stream, a, idA := sc.open(t, newRecorder())
 		_, b, idB := sc.answer(t, stream, openAsync(t.Context(), sc.client, newRecorder()), nil)
 		updated := make(chan error, 1)
@@ -296,7 +296,7 @@ func TestACallThatCrossesTheEndOfItsSessionFailsAlone(t *testing.T) {
 func TestAnOpenThatRacesTheEndOfItsStreamKeepsThePluginsCode(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		sc := newScript(t)
-		defer sc.client.Close()
+		defer sc.client.Close(t.Context())
 		parked, release := make(chan struct{}), make(chan struct{})
 		signalsplugin.SetStreamHook(sc.client, func() {
 			close(parked)
@@ -322,7 +322,7 @@ func TestAProviderThatEndsItsSessionAsItOpensItIsOpenedFirst(t *testing.T) {
 			check(t, sink.Report(ctx, signals.SessionEvent{Kind: signals.SessionEnded, Cause: signals.EndCompleted}))
 			return newLiveSession(), nil
 		})
-		defer r.client.Close()
+		defer r.client.Close(t.Context())
 		rec := newRecorder()
 		_, err := r.client.Open(t.Context(), logsRequest("prod"), rec)
 		require.NoError(t, err, "a session that ends as it opens is opened first")
@@ -350,7 +350,7 @@ func TestAProviderThatEndsItsSessionInsideACallDoesNotHang(t *testing.T) {
 		_, err = session.Update(t.Context(), signals.DefaultSelection())
 		require.ErrorIs(t, err, signals.ErrSessionEnded, "the session ended inside the call")
 		require.Equal(t, signals.EndCompleted, rec.ended(t).Cause)
-		require.NoError(t, r.client.Close())
+		require.NoError(t, r.client.Close(t.Context()))
 		for _, s := range r.conn.streams {
 			<-s.handlerDone // Server.Open returned
 		}
@@ -498,7 +498,7 @@ func TestAPanicOfTheProviderFailsWhatPanickedAndNotThePlugin(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				r := newRig(t, panickingOpen(c.where))
 				c.act(t, r.client)
-				require.NoError(t, r.client.Close())
+				require.NoError(t, r.client.Close(t.Context()))
 			})
 			requirePanicLogged(t, records)
 		})

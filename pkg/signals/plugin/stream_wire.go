@@ -18,6 +18,9 @@ const (
 	// maxServerStreams is the most streams that a plugin serves at once: the host's one stream, and the one that it
 	// opens again while the first is ending.
 	maxServerStreams = 2
+	// maxLateAnswers is the most answers that a stream waits for to calls of sessions that the plugin has ended: one
+	// for each place of the client. A plugin that leaves more unanswered has its stream retired.
+	maxLateAnswers = maxStreamSessions
 	// maxSessionCalls is the most calls that one session has in flight: an update, a page of sources, a page of the
 	// values of a facet. A host that makes another has it refused.
 	maxSessionCalls = 8
@@ -46,6 +49,7 @@ const (
 	sentenceEvent    = "the plugin sent a report that breaks the contract"
 	sentenceReply    = "the plugin answered a call that the host did not make"
 	sentenceHost     = "the host broke the protocol of the signals stream"
+	sentenceLate     = "the plugin left more calls unanswered than the host waits for"
 )
 
 // violation is the error that ends a stream, or a session, for a peer that broke the protocol. It is a sentence of

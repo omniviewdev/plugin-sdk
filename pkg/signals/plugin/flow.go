@@ -60,6 +60,13 @@ func (f *flow) wait(ctx context.Context, n int, ended, stopped <-chan struct{}) 
 	}
 }
 
+// fits reports whether n fits in what is left of the budget now: whether wait would return at once.
+func (f *flow) fits(n int) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.used == 0 || f.used+n <= f.budget
+}
+
 // commit charges a frame that is sent. The caller has waited for room, and a session has one sender, so the room is
 // still there.
 func (f *flow) commit(n int) {

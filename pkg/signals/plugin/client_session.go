@@ -46,9 +46,9 @@ type clientSession struct {
 	id   uint64
 	sink signals.Sink
 
-	// ctx is the context of everything that is delivered, and ends with the delivery. data is the context of frames and
-	// reports before the last, and ends when the session is closed, so that a consumer that is in a call returns
-	// at once and the end report is still delivered.
+	// ctx is the context of everything that is delivered, and ends with the delivery, or when Close gives up waiting
+	// for the sinks. data is the context of frames and reports before the last, and ends when the session is closed,
+	// so that a consumer that is in a call returns at once and the end report is still delivered.
 	ctx      context.Context
 	stop     context.CancelFunc
 	data     context.Context
@@ -77,9 +77,6 @@ type clientSession struct {
 	needsEnd bool // the plugin is to be told to close
 	calls    map[uint64]*pendingCall
 	callNo   uint64
-	// over is true once the plugin has ended the session: only the answers to the calls that are still on the list
-	// can come for it, and it leaves the stream when none is.
-	over bool
 	// routed is true while the session is on its stream, and delivering while its delivery runs. Its place is free
 	// when both are false.
 	routed     bool
@@ -103,7 +100,7 @@ func newClientSession(m *clientMux, id uint64, sink signals.Sink) *clientSession
 		wake: make(chan struct{}, 1), opened: make(chan struct{}), done: make(chan struct{}),
 		calls: map[uint64]*pendingCall{}, routed: true, delivering: true,
 	}
-	s.ctx, s.stop = context.WithCancel(context.WithoutCancel(m.ctx))
+	s.ctx, s.stop = context.WithCancel(m.c.sinks)
 	s.data, s.dataStop = context.WithCancel(s.ctx)
 	return s
 }
@@ -149,13 +146,16 @@ func (s *clientSession) giveUp(cause error) {
 }
 
 // unsent drops a session whose open was never sent: the plugin knows nothing of it, so it is told nothing. It returns
-// what Open fails with: the end of the stream, when the stream ended first, or err.
+// what Open fails with, which is never nil: the end of the stream, when the stream ended first, or err.
 func (s *clientSession) unsent(err error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.settleLocked(stateFailed, err)
 	s.stopLocked()
-	return s.openErr
+	if s.openErr != nil {
+		return s.openErr
+	}
+	return err
 }
 
 // stopLocked ends a session whose open failed: nothing is queued for its sink but the stop, and nothing of it is
@@ -224,16 +224,16 @@ func (s *clientSession) deliver() {
 		case it.stop:
 			return
 		case it.final:
-			_ = s.sink.Report(s.ctx, *it.event)
+			_ = s.m.c.sink(func() error { return s.sink.Report(s.ctx, *it.event) })
 			return
 		case it.frame != nil:
-			if s.sink.Send(s.data, *it.frame) != nil {
+			if s.m.c.sink(func() error { return s.sink.Send(s.data, *it.frame) }) != nil {
 				s.consumerQuit()
 				continue
 			}
 			s.acknowledge(it)
 		case it.event != nil:
-			if s.sink.Report(s.data, *it.event) != nil {
+			if s.m.c.sink(func() error { return s.sink.Report(s.data, *it.event) }) != nil {
 				s.consumerQuit()
 			}
 		}
@@ -481,8 +481,9 @@ func (s *clientSession) follow(f *signals.Frame) string {
 }
 
 // onEvent checks a report and queues it. The plugin's end report is the last item of the session, and the session
-// leaves the stream with it.
-func (s *clientSession) onEvent(message *signalspb.SessionEvent) {
+// leaves the stream with it: its calls fail, and the answers to them that may still come are the stream's to wait for.
+// It returns the sentence that retires the stream when the stream waits for too many such answers.
+func (s *clientSession) onEvent(message *signalspb.SessionEvent) error {
 	event, err := signals.SessionEventFromProto(message)
 	if err == nil {
 		err = event.Validate()
@@ -493,7 +494,7 @@ func (s *clientSession) onEvent(message *signalspb.SessionEvent) {
 	switch {
 	case err != nil && skip:
 		s.mu.Unlock()
-		return
+		return nil
 	case err != nil:
 		s.endLocked(signals.EndFailed, ruleSentence(sentenceEvent, err), true, nil)
 	case ended:
@@ -509,14 +510,12 @@ func (s *clientSession) onEvent(message *signalspb.SessionEvent) {
 			s.settleLocked(stateFailed, status.Error(codes.Unavailable, signals.FailUnavailable.Sentence()))
 			s.stopLocked()
 		}
-		s.over = true
 		s.failCallsLocked()
-		idle := len(s.calls) == 0
+		calls := s.calls
+		s.calls = map[uint64]*pendingCall{}
 		s.mu.Unlock()
-		if idle {
-			s.m.remove(s)
-		}
-		return
+		s.m.remove(s)
+		return s.m.expectLate(s.id, calls)
 	case skip:
 	case event.Kind == signals.SessionRetired:
 		if err = s.tables.Retire(event.Retired); err != nil {
@@ -534,6 +533,7 @@ func (s *clientSession) onEvent(message *signalspb.SessionEvent) {
 		s.signal()
 	}
 	s.mu.Unlock()
+	return nil
 }
 
 // ---- calls ----
@@ -561,11 +561,8 @@ func (s *clientSession) call(
 	if err := s.m.send(ctx, build(number)); err != nil {
 		s.mu.Lock()
 		delete(s.calls, number) // nothing was sent, so no answer is to come
-		idle := s.over && len(s.calls) == 0
 		s.mu.Unlock()
-		if idle {
-			s.m.remove(s)
-		}
+		s.m.forgetLate(s.id, number) // nor one that the stream waits for, if the session has ended meanwhile
 		return nil, err
 	}
 	select {
@@ -593,30 +590,6 @@ func (s *clientSession) answer(kind callKind, number uint64, out *signalspb.Open
 	default:
 		s.endLocked(signals.EndFailed, sentenceReply, true, nil)
 	}
-}
-
-// afterEnd takes what comes for a session after the plugin has ended it, and reports whether it has. What can come
-// then is only an answer to a call that the host made before it heard of the end: the call and the end crossed, which
-// is no break of the protocol, and its caller has had the end already. taken reports whether what came is such an
-// answer. The session leaves the stream when no answer is still to come.
-func (s *clientSession) afterEnd(out *signalspb.OpenOutput) (bool, bool) {
-	kind, number, isAnswer := answerOf(out)
-	s.mu.Lock()
-	if !s.over {
-		s.mu.Unlock()
-		return false, false
-	}
-	pending, ok := s.calls[number]
-	taken := isAnswer && ok && pending.kind == kind
-	if taken {
-		delete(s.calls, number)
-	}
-	idle := len(s.calls) == 0
-	s.mu.Unlock()
-	if taken && idle {
-		s.m.remove(s)
-	}
-	return true, taken
 }
 
 // answerOf returns the kind and the number of the call that a message answers, and false for a message that answers

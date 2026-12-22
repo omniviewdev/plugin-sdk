@@ -78,7 +78,7 @@ func FuzzStreamPluginOutput(f *testing.F) {
 		stream, _, _ := sc.open(t, rec)
 		stream.sendRaw(data)
 		stream.send(t, frameOut(1, scriptFrame(t, 1, true, "y")))
-		require.NoError(t, sc.client.Close())
+		require.NoError(t, sc.client.Close(t.Context()))
 		ended := 0
 		for e := range rec.events {
 			if e.Kind == signals.SessionEnded {

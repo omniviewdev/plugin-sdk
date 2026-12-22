@@ -25,9 +25,16 @@ type Client struct {
 	root context.Context
 	stop context.CancelCauseFunc
 
-	// wg holds every goroutine of the client's streams: the reader and the writer of each, and the delivery of each
-	// session. Close waits for it.
-	wg sync.WaitGroup
+	// sinks is the context of the last report of each session, which Close ends when its own context ends.
+	sinks    context.Context
+	endSinks context.CancelFunc
+
+	// life counts the goroutines of the client (running: the reader and the writer of each stream, and the delivery of
+	// each session) and those of them that are in a call of a sink's (sinking). Close waits on cond for them.
+	life    sync.Mutex
+	cond    *sync.Cond
+	running int
+	sinking int
 
 	mu  sync.Mutex
 	mux *clientMux
@@ -47,9 +54,12 @@ var _ signals.Provider = (*Client)(nil)
 // NewClient returns the client of the signals service on a connection.
 func NewClient(conn grpc.ClientConnInterface) *Client {
 	root, stop := context.WithCancelCause(context.Background())
-	return &Client{
+	c := &Client{
 		client: signalspb.NewSignalsPluginClient(conn), root: root, stop: stop, held: map[*clientSession]struct{}{},
 	}
+	c.sinks, c.endSinks = context.WithCancel(context.Background())
+	c.cond = sync.NewCond(&c.life)
+	return c
 }
 
 // options are those of a call that reads its reply through the codec.
