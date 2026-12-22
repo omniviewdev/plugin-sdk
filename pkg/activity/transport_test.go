@@ -9,7 +9,9 @@ import (
 	"testing"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
@@ -29,6 +31,16 @@ func (r *recordingReporter) BeginTask(_ context.Context, v BeginTaskRequest) (Re
 		Source:       Source{PluginID: "authenticated-plugin"},
 		Presentation: v.Presentation,
 	}, nil
+}
+
+// A request that is not a message at all is a version the server does not speak: it is refused, and the refusal does
+// not read a field of it.
+func TestReportRefusesANilRequest(t *testing.T) {
+	server := &reporterServer{reporter: &recordingReporter{}}
+	_, err := server.Report(context.Background(), nil)
+	if status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("a nil request: %v", err)
+	}
 }
 
 func TestReporterRoundTripAndRetirement(t *testing.T) {

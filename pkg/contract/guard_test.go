@@ -63,9 +63,9 @@ func sourceFiles(t *testing.T, skipContract bool) []sourceFile {
 		if skipContract && strings.HasPrefix(rel, "pkg/contract/") {
 			return nil
 		}
-		parsed, parseErr := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
+		parsed, shipped, parseErr := parseShipped(path, nil)
 		require.NoError(t, parseErr, rel)
-		if !ast.IsGenerated(parsed) {
+		if shipped {
 			files = append(files, sourceFile{path: rel, file: parsed})
 		}
 		return nil
@@ -74,15 +74,28 @@ func sourceFiles(t *testing.T, skipContract bool) []sourceFile {
 	return files
 }
 
-// versionConstants returns every constant of the files whose name says it is a version and whose value is written
-// as a number, a string or the name of another constant in a selector, as "<file>: <name>".
+// parseShipped parses one Go file with its comments, which a generated-file header lives in, and reports whether it
+// ships in a build: it is not generated. Without the comments a generated file looks hand-written.
+func parseShipped(path string, src any) (*ast.File, bool, error) {
+	parsed, err := parser.ParseFile(token.NewFileSet(), path, src, parser.SkipObjectResolution|parser.ParseComments)
+	if err != nil {
+		return nil, false, err
+	}
+	return parsed, !ast.IsGenerated(parsed), nil
+}
+
+// versionConstants returns every package-level name of the files that holds a wire version outside the table, as
+// "<file>: <name>". A constant is one when its name says it is a version and its value is written as a number, a
+// string or the name of another constant in a selector. A constant or a variable is one, whatever its name, when its
+// value reads the table (an alias such as `const WireVersion = contract.ResourceWire`).
 func versionConstants(files []sourceFile) []string {
 	var found []string
 	for _, source := range files {
+		table := contractName(source.file)
 		for _, decl := range source.file.Decls {
 			gen, ok := decl.(*ast.GenDecl)
-			if ok && gen.Tok == token.CONST {
-				found = append(found, versionSpecs(source.path, gen)...)
+			if ok && (gen.Tok == token.CONST || gen.Tok == token.VAR) {
+				found = append(found, versionSpecs(source.path, gen, table)...)
 			}
 		}
 	}
@@ -90,8 +103,9 @@ func versionConstants(files []sourceFile) []string {
 	return found
 }
 
-// versionSpecs is the constants of one const declaration that versionConstants reports.
-func versionSpecs(path string, gen *ast.GenDecl) []string {
+// versionSpecs is the names of one const or var declaration that versionConstants reports. table is the name that the
+// file gives the contract package, or empty.
+func versionSpecs(path string, gen *ast.GenDecl, table string) []string {
 	var found []string
 	for _, spec := range gen.Specs {
 		value, isValue := spec.(*ast.ValueSpec)
@@ -99,12 +113,34 @@ func versionSpecs(path string, gen *ast.GenDecl) []string {
 			continue
 		}
 		for i, name := range value.Names {
-			if i < len(value.Values) && versionName(name.Name) && versionValue(value.Values[i]) {
+			if i >= len(value.Values) {
+				continue
+			}
+			literal := gen.Tok == token.CONST && versionName(name.Name) && versionValue(value.Values[i])
+			if literal || readsTable(value.Values[i], table) {
 				found = append(found, path+": "+name.Name)
 			}
 		}
 	}
 	return found
+}
+
+// readsTable reports whether an expression names a constant of the contract package, as an alias of it does. table is
+// the name the file gives the package.
+func readsTable(expr ast.Expr, table string) bool {
+	if table == "" {
+		return false
+	}
+	reads := false
+	ast.Inspect(expr, func(node ast.Node) bool {
+		if selector, ok := node.(*ast.SelectorExpr); ok {
+			if pkg, isIdent := selector.X.(*ast.Ident); isIdent && pkg.Name == table {
+				reads = true
+			}
+		}
+		return !reads
+	})
+	return reads
 }
 
 // versionName reports whether a constant name ends in "version" (any case), or starts with it, as VersionMajor does.
@@ -171,6 +207,39 @@ func TestNoWireVersionOutsideTheTable(t *testing.T) {
 		unexpected = append(unexpected, hit)
 	}
 	require.Empty(t, unexpected, "move each into pkg/contract/surfaces.go, or name it in notWire with the reason")
+}
+
+// The guard finds what it names. Each source below is a violation or a clean file, checked as the module's files are:
+// a constant that aliases the table under another name, a variable that does, a version-named literal, and a
+// generated file that is skipped only because its header comment was parsed.
+func TestGuardFindsTheViolationsItNames(t *testing.T) {
+	const header = "package p\n\nimport \"github.com/omniviewdev/plugin-sdk/pkg/contract\"\n\n"
+	for _, tc := range []struct {
+		name, body string
+		want       []string
+	}{
+		{"alias constant", "const WireVersion = contract.ResourceWire\n", []string{"p.go: WireVersion"}},
+		{"alias under another name", "const Wire = contract.ResourceWire\n", []string{"p.go: Wire"}},
+		{"alias variable", "var Current = uint32(contract.ActivityWire)\n", []string{"p.go: Current"}},
+		{"alias in a group", "const (\n\tA = 1\n\tB = contract.HostGraphWire + 1\n)\n", []string{"p.go: B"}},
+		{"literal version", "const FooVersion = 4\n", []string{"p.go: FooVersion"}},
+		{"clean", "const limit = 4\n\nvar ok = limit + 1\n", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			file, shipped, err := parseShipped("p.go", header+tc.body)
+			require.NoError(t, err)
+			require.True(t, shipped)
+			require.Equal(t, tc.want, versionConstants([]sourceFile{{path: "p.go", file: file}}))
+		})
+	}
+	// An aliased import is read under its own name.
+	file, _, err := parseShipped("p.go", "package p\n\nimport c \"github.com/omniviewdev/plugin-sdk/pkg/contract\"\n\nconst X = c.ResourceWire\n")
+	require.NoError(t, err)
+	require.Equal(t, []string{"p.go: X"}, versionConstants([]sourceFile{{path: "p.go", file: file}}))
+
+	_, shipped, err := parseShipped("gen.go", "// Code generated by a tool. DO NOT EDIT.\n\npackage p\n\nconst FooVersion = 4\n")
+	require.NoError(t, err)
+	require.False(t, shipped, "a generated file is not a shipped file")
 }
 
 // A row of notWire or mirrored that names a constant that is gone is a stale row, and it would hide a new constant

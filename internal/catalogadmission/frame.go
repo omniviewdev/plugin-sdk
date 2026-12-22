@@ -29,7 +29,7 @@ func Marshal(ctx context.Context, defaultRevision string, limits Limits) ([]byte
 		return nil, &ViolationError{resourceLimit, tooManyObservations}
 	}
 	frame := make([]byte, size)
-	frame[0] = 1
+	frame[0] = contract.CatalogAdmissionFrame
 	//nolint:gosec // EncodedSize and the local guard bound the count to uint16 before allocation.
 	binary.BigEndian.PutUint16(frame[1:3], uint16(len(entries)))
 	offset := 3

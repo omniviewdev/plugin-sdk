@@ -220,7 +220,7 @@ func decodeLimit(data []byte, out any, limit int) error {
 func (s *reporterServer) Report(ctx context.Context, req *pb.ReportRequest) (*pb.ReportResponse, error) {
 	log := logging.Default().Named("activity.server")
 	if req.GetVersion() != contract.ActivityWire {
-		obs.Reject(ctx, log, "activity_report", "unsupported_version", "version", req.Version)
+		obs.Reject(ctx, log, "activity_report", "unsupported_version", "version", req.GetVersion())
 		return nil, status.Error(codes.FailedPrecondition, "Unsupported activity version.")
 	}
 	var record Record

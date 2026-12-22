@@ -5,7 +5,35 @@ import (
 	"math"
 	"strings"
 	"testing"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 )
+
+// Marshal writes the frame version of the contract table, and Unmarshal reads that same one: a frame the writer made
+// round-trips, and a frame of the next version is refused. A writer and a reader that took the number from two places
+// would stop agreeing the day the constant moved.
+func TestFrameVersionIsTheTablesOnBothSides(t *testing.T) {
+	limits := Limits{RevisionBytes: 64, MetadataBytes: 1 << 16, Observations: 8}
+	ctx := Append(context.Background(), Observation{Provider: "acme", Connection: "one", Revision: "r1"})
+	frame, err := Marshal(ctx, "", limits)
+	if err != nil || len(frame) == 0 {
+		t.Fatalf("marshal: %v", err)
+	}
+	if frame[0] != contract.CatalogAdmissionFrame {
+		t.Fatalf("the writer wrote version %d, the table says %d", frame[0], contract.CatalogAdmissionFrame)
+	}
+	decoded, err := Unmarshal(context.Background(), frame, "", limits)
+	if err != nil {
+		t.Fatalf("a frame the writer made is refused: %v", err)
+	}
+	if got := Entries(decoded); len(got) != 1 || got[0].Provider != "acme" {
+		t.Fatalf("round trip lost the entry: %v", got)
+	}
+	frame[0] = contract.CatalogAdmissionFrame + 1
+	if _, err = Unmarshal(context.Background(), frame, "", limits); err == nil {
+		t.Fatal("a frame of another version is admitted")
+	}
+}
 
 // Domain limits normally sit below these bounds. Wider caller-supplied limits
 // must still never truncate the private frame's uint16 count or field lengths.
