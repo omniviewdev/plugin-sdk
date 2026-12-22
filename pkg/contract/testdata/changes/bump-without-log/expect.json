@@ -1,0 +1,6 @@
+{
+  "findings": [
+    {"rule": "no-migration-entry", "surface": "sdk/exec-session@1"}
+  ],
+  "revisions": {"sdk/exec-session@2": 0}
+}

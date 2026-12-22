@@ -6,6 +6,7 @@
     "proto"
   ],
   "direction": "provided",
+  "digest": "sha256:a6520b3fbab87c92cece85c10791ea6b5bf7c0562b26c3bfb33ea083755047d6",
   "items": [
     {
       "key": "field:omniview.hostgraph.v1.ActionOrigin.check_id=2:singular:string:json=checkId",

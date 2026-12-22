@@ -6,6 +6,7 @@
     "proto"
   ],
   "direction": "both",
+  "digest": "sha256:662db132c3da7b283d1c8ee6f35bd39e51a06e5071dcf71f60abd8ab0e40466f",
   "items": [
     {
       "key": "enum:omniview.sdk.logs.v1.LogLevel",

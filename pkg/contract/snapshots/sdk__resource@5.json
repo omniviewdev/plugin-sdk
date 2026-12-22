@@ -8,6 +8,7 @@
     "traits"
   ],
   "direction": "both",
+  "digest": "sha256:78b79746d4b71bc9d27e64cab6100b7287202212939aafbadcb80db94ba216cd",
   "items": [
     {
       "key": "enum:omniview.sdk.common.v1.ConnectionAutoConnectRetry",

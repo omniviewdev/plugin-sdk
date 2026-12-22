@@ -6,6 +6,7 @@
     "proto"
   ],
   "direction": "produced",
+  "digest": "sha256:debbde7618a59175e38ce6ba985d17d0e325c429edc2c73bbfa01f24b274ad4f",
   "items": [
     {
       "key": "enum:omniview.sdk.lifecycle.v1.DegradedReasonCode",

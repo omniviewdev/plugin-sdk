@@ -1,0 +1,7 @@
+{
+  "ExecSessionWire": [
+    "rpc:fixture.v1.S.A:fixture.v1.In->fixture.v1.Out",
+    "rpc:fixture.v1.S.B:fixture.v1.In->fixture.v1.Out",
+    "rpc:fixture.v1.S.C:fixture.v1.In->fixture.v1.Out"
+  ]
+}

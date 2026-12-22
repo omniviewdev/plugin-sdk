@@ -2,11 +2,14 @@ package contract
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"reflect"
+	"strconv"
 	"strings"
 )
 
@@ -40,8 +43,41 @@ type Snapshot struct {
 	Kind []string `json:"kind"`
 	// Direction is Provided, Produced or Both.
 	Direction string `json:"direction"`
+	// Digest is ItemsDigest of the whole item set of the surface, detail included. The index holds the structural items
+	// only, so its digest is what lets two indexes tell that the detail changed. A snapshot file holds every item, and
+	// its digest is of its own items.
+	Digest string `json:"digest,omitempty"`
 	// Items are sorted by key.
 	Items []Item `json:"items"`
+}
+
+// digestPrefix starts a digest; the rest is the lower-case hex of a SHA-256.
+const (
+	digestPrefix = "sha256:"
+	decimal      = 10
+)
+
+// ItemsDigest is the digest of an item set, which is in ascending key order: SHA-256 over each item's key length, key
+// and revision, one per line, so two sets have one digest only when they are the same set with the same revisions.
+func ItemsDigest(items []Item) string {
+	hash := sha256.New()
+	var line []byte
+	for _, item := range items {
+		line = strconv.AppendInt(line[:0], int64(len(item.Key)), decimal)
+		line = append(line, ':')
+		line = append(line, item.Key...)
+		line = append(line, ' ')
+		line = strconv.AppendInt(line, int64(item.Since), decimal)
+		line = append(line, '\n')
+		hash.Write(line)
+	}
+	return digestPrefix + hex.EncodeToString(hash.Sum(nil))
+}
+
+// validDigest reports whether text has the form of a digest.
+func validDigest(text string) bool {
+	hexDigits, found := strings.CutPrefix(text, digestPrefix)
+	return found && len(hexDigits) == 2*sha256.Size && strings.Trim(hexDigits, "0123456789abcdef") == ""
 }
 
 // Build says what an index describes.
@@ -164,7 +200,7 @@ func decodeStrict(data []byte, into any) error {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(into); err != nil {
-		return fmt.Errorf("contract: decode: %w", err)
+		return ErrUnreadable // The decoder's message can quote a byte of the input.
 	}
 	return nil
 }
@@ -181,8 +217,8 @@ func walkExact(decoder *json.Decoder, t reflect.Type, depth int) error {
 		t = t.Elem()
 	}
 	token, err := decoder.Token()
-	if err != nil {
-		return fmt.Errorf("contract: decode: %w", err)
+	if err != nil || token == nil { // The format has no null: an omitted member and a null one must not read alike.
+		return ErrUnreadable
 	}
 	delim, isDelim := token.(json.Delim)
 	if !isDelim {
@@ -202,7 +238,7 @@ func walkExact(decoder *json.Decoder, t reflect.Type, depth int) error {
 			}
 		}
 	default:
-		return errors.New("contract: decode: unexpected closing bracket")
+		return ErrUnreadable
 	}
 	_, err = decoder.Token()
 	return err
@@ -212,17 +248,19 @@ func walkExact(decoder *json.Decoder, t reflect.Type, depth int) error {
 // that is not a struct allows none, and the decode that follows reports the mismatch.
 func walkObject(decoder *json.Decoder, t reflect.Type, depth int) error {
 	fields := map[string]reflect.Type{}
+	required := map[string]bool{}
 	if t != nil && t.Kind() == reflect.Struct {
 		for i := range t.NumField() {
-			name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
+			name, options, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
 			fields[name] = t.Field(i).Type
+			required[name] = !strings.Contains(options, "omitempty")
 		}
 	}
 	seen := map[string]bool{}
 	for decoder.More() {
 		token, err := decoder.Token()
 		if err != nil {
-			return fmt.Errorf("contract: decode: %w", err)
+			return ErrUnreadable
 		}
 		name, _ := token.(string)
 		field, known := fields[name]
@@ -237,6 +275,13 @@ func walkObject(decoder *json.Decoder, t reflect.Type, depth int) error {
 			return err
 		}
 	}
-	_, err := decoder.Token()
-	return err
+	if _, err := decoder.Token(); err != nil {
+		return err
+	}
+	for name, mustHave := range required {
+		if mustHave && !seen[name] {
+			return ErrUnreadable // A member the format requires is missing.
+		}
+	}
+	return nil
 }

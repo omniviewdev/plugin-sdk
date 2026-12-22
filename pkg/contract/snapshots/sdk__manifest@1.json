@@ -6,6 +6,7 @@
     "schema"
   ],
   "direction": "produced",
+  "digest": "sha256:5aa56533b96b3f460317ca5e5685cbaf3dec23eae194c4a1003969bdf751526f",
   "items": [
     {
       "key": "key:accent",

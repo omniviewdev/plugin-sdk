@@ -1,0 +1,11 @@
+{
+  "id": "sdk/resource@5",
+  "native": "ResourceWire",
+  "revision": 0,
+  "kind": ["proto", "wire-json", "traits"],
+  "direction": "both",
+  "items": [
+    {"key": "prop:fixture.T.limit:int:optional", "since": 0},
+    {"key": "prop:fixture.T.name:string", "since": 0}
+  ]
+}

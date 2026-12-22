@@ -6,6 +6,7 @@
     "enum"
   ],
   "direction": "produced",
+  "digest": "sha256:e8299297aef4e501f91a409fe2e2a9904283587b3b27fde36cefcbe7b592dacd",
   "items": [
     {
       "key": "capability:agent",

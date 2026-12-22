@@ -13,6 +13,7 @@
         "protocol"
       ],
       "direction": "both",
+      "digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "items": []
     },
     {
@@ -23,6 +24,7 @@
         "header"
       ],
       "direction": "provided",
+      "digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "items": []
     },
     {
@@ -33,6 +35,7 @@
         "proto"
       ],
       "direction": "produced",
+      "digest": "sha256:debbde7618a59175e38ce6ba985d17d0e325c429edc2c73bbfa01f24b274ad4f",
       "items": [
         {
           "key": "enum:omniview.sdk.lifecycle.v1.DegradedReasonCode",
@@ -178,6 +181,7 @@
         "traits"
       ],
       "direction": "both",
+      "digest": "sha256:78b79746d4b71bc9d27e64cab6100b7287202212939aafbadcb80db94ba216cd",
       "items": [
         {
           "key": "enum:omniview.sdk.common.v1.ConnectionAutoConnectRetry",
@@ -805,6 +809,7 @@
         "proto"
       ],
       "direction": "provided",
+      "digest": "sha256:8a209657aab450322c407407bd6bceb8f79a5cc3469af149725109e05568eb3b",
       "items": [
         {
           "key": "message:omniview.sdk.hostconnections.v1.CallRequest",
@@ -872,6 +877,7 @@
         "proto"
       ],
       "direction": "both",
+      "digest": "sha256:7f5cdf07910f902306cf54ae5bfe21334273283565d78d86e2340e2f91750a13",
       "items": [
         {
           "key": "enum:omniview.sdk.exec.v1.StreamOutput.Target",
@@ -1035,6 +1041,7 @@
         "proto"
       ],
       "direction": "both",
+      "digest": "sha256:80c3eee0e2498bd72bfd6bedf650b4a98adcd4a83e0135ae072388f2b7442440",
       "items": [
         {
           "key": "message:omniview.sdk.logs.v1.ResourceLogSessionResponse",
@@ -1062,6 +1069,7 @@
         "proto"
       ],
       "direction": "both",
+      "digest": "sha256:c79c69f45938ff27ca3b8d9797ccc75ee00aa98ce476485aabbee3cd580c56c4",
       "items": [
         {
           "key": "enum:omniview.sdk.metric.v1.MetricShape",
@@ -1185,6 +1193,7 @@
         "proto"
       ],
       "direction": "both",
+      "digest": "sha256:c5e760059332e053a7c641652544e8591aa0983ad9c45ad4b1771ad017e20758",
       "items": [
         {
           "key": "enum:omniview.sdk.networker.v1.PortForwardProtocol",
@@ -1288,6 +1297,7 @@
         "proto"
       ],
       "direction": "both",
+      "digest": "sha256:7e3ea653d8c9d0cd2a9900d482b19c012b02e6697659ea98866fa388b62684f2",
       "items": [
         {
           "key": "message:omniview.sdk.metric.v1.FiniteMetricCapabilities",
@@ -1384,6 +1394,7 @@
         "traits"
       ],
       "direction": "both",
+      "digest": "sha256:c5e75e1f1ae16d99312290949e23cfc12cd8dcf0e9e2774f82eab21c462d96ce",
       "items": [
         {
           "key": "message:omniview.sdk.credential.v1.ApprovalPending",
@@ -1700,6 +1711,7 @@
         "wire-json"
       ],
       "direction": "provided",
+      "digest": "sha256:da693f077ff88b7bfb9d658d91593036748387ce804b95f95c4e857d5ed28fab",
       "items": [
         {
           "key": "message:omniview.activity.v1.BindRequest",
@@ -1747,6 +1759,7 @@
         "proto"
       ],
       "direction": "produced",
+      "digest": "sha256:26e4451e71ad950f8d40a440c04edeaef1d92673789e85069fb7e5f9f9f2912c",
       "items": [
         {
           "key": "enum:omniview.sdk.lifecycle.v1.DiagKey",
@@ -1802,6 +1815,7 @@
         "frame"
       ],
       "direction": "produced",
+      "digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "items": []
     },
     {
@@ -1812,6 +1826,7 @@
         "proto"
       ],
       "direction": "provided",
+      "digest": "sha256:a6520b3fbab87c92cece85c10791ea6b5bf7c0562b26c3bfb33ea083755047d6",
       "items": [
         {
           "key": "message:omniview.hostgraph.v1.ActionOrigin",
@@ -2124,6 +2139,7 @@
         "frame"
       ],
       "direction": "both",
+      "digest": "sha256:b7dda3f09f114a9ae104a6f6676a19017b706e3de47f41467328f1054df27da6",
       "items": [
         {
           "key": "enum:omniview.sdk.signals.v1.Cause",
@@ -2396,6 +2412,7 @@
         "schema"
       ],
       "direction": "both",
+      "digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "items": []
     },
     {
@@ -2406,6 +2423,7 @@
         "schema"
       ],
       "direction": "produced",
+      "digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "items": []
     },
     {
@@ -2416,6 +2434,7 @@
         "enum"
       ],
       "direction": "produced",
+      "digest": "sha256:e8299297aef4e501f91a409fe2e2a9904283587b3b27fde36cefcbe7b592dacd",
       "items": [
         {
           "key": "capability:agent",
@@ -2483,6 +2502,7 @@
         "schema"
       ],
       "direction": "produced",
+      "digest": "sha256:5aa56533b96b3f460317ca5e5685cbaf3dec23eae194c4a1003969bdf751526f",
       "items": [
         {
           "key": "key:accent",
@@ -2838,6 +2858,7 @@
         "proto"
       ],
       "direction": "both",
+      "digest": "sha256:662db132c3da7b283d1c8ee6f35bd39e51a06e5071dcf71f60abd8ab0e40466f",
       "items": [
         {
           "key": "enum:omniview.sdk.logs.v1.LogLevel",
@@ -2977,6 +2998,7 @@
         "proto"
       ],
       "direction": "both",
+      "digest": "sha256:fee57463e554198c62ee529e7e22744f92ccc2073edd3471af52737b1ee5165f",
       "items": [
         {
           "key": "enum:omniview.sdk.logs.v2.LogLevel",
@@ -3220,6 +3242,7 @@
         "proto"
       ],
       "direction": "both",
+      "digest": "sha256:41ae7c1db9b5755426d51a7dab789a51fec7f130396fedd634cf75c3151b8658",
       "items": [
         {
           "key": "enum:omniview.sdk.settings.v1.SettingType",

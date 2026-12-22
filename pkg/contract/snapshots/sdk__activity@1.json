@@ -7,6 +7,7 @@
     "wire-json"
   ],
   "direction": "provided",
+  "digest": "sha256:da693f077ff88b7bfb9d658d91593036748387ce804b95f95c4e857d5ed28fab",
   "items": [
     {
       "key": "field:omniview.activity.v1.BindRequest.broker_id=2:singular:uint32:json=brokerId",

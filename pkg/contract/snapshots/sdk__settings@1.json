@@ -6,6 +6,7 @@
     "proto"
   ],
   "direction": "both",
+  "digest": "sha256:41ae7c1db9b5755426d51a7dab789a51fec7f130396fedd634cf75c3151b8658",
   "items": [
     {
       "key": "enum:omniview.sdk.settings.v1.SettingType",

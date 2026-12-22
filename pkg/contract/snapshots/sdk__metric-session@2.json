@@ -6,6 +6,7 @@
     "proto"
   ],
   "direction": "both",
+  "digest": "sha256:c79c69f45938ff27ca3b8d9797ccc75ee00aa98ce476485aabbee3cd580c56c4",
   "items": [
     {
       "key": "enum:omniview.sdk.metric.v1.MetricShape",
