@@ -91,6 +91,6 @@
 // # Growth
 //
 // The package grows in phases. This one holds what an engine runs or stores, the whole of what a pack can say and the
-// rules of a pack that need no CEL. A later phase adds, in other packages, the compilation of a pack and the harness
-// that runs a pack against fixtures.
+// rules of a pack that need no CEL. Package check/eval compiles a pack, adding its rules through ValidateWith. A later
+// phase adds the harness that runs a pack against fixtures.
 package check

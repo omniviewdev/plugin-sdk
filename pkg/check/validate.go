@@ -108,11 +108,22 @@ const (
 // pack wrote: see Issue. At most MaxIssues are returned, and a last issue counts the rest. It returns nil when there is
 // no issue. A pack that has more than MaxChecksPerPack checks has its first MaxChecksPerPack checked, and the set has
 // its first config.MaxCheckPacks packs checked.
-func Validate(owner string, packs ...Pack) []Issue {
+func Validate(owner string, packs ...Pack) []Issue { return ValidateWith(owner, nil, packs...) }
+
+// Rule is a further rule on one check that the rules of Validate do not refuse, such as the rules of its
+// expressions. It reports each problem through fail, with the field in the words of the pack and a sentence
+// that holds no text of the pack, as an Issue does. label is what an issue of the check calls it.
+type Rule func(label string, c *Check, fail func(field, message string))
+
+// ValidateWith is Validate with one further rule, whose problems are refusals in the same list: they come after the
+// problems of their check and before those of the next one, under the same cap, and a check that the rule refuses does
+// not hold its id. The rule is run once for each check of a pack of the right schema that has no other refusal, and
+// never when the owner is not well formed. So a caller that runs it learns the checks that are admitted.
+func ValidateWith(owner string, rule Rule, packs ...Pack) []Issue {
 	var out issues
 	v := &validation{
 		out: &out, owner: owner, ownerOK: owner == userOwner || ident.CheckPluginID(owner) == nil, set: nil,
-		seen: make(map[string]struct{}),
+		seen: make(map[string]struct{}), rule: rule,
 	}
 	if !v.ownerOK {
 		out.add(Issue{Check: "", Field: "owner", Message: "the owner is the id of a plugin, or user", AuthorOnly: false})
@@ -138,6 +149,7 @@ type validation struct {
 	set     *setIndex
 	// seen holds the ids of the checks that have been validated with no refusal, to find an id that is used twice.
 	seen map[string]struct{}
+	rule Rule
 }
 
 // fail reports a refusal of the set: a problem that no one check owns.
@@ -162,6 +174,9 @@ func (v *validation) pack(i int, pack *Pack, first int) int {
 	}
 	for j := range count {
 		x := newChecker(v, first+j)
+		if v.ownerOK && pack.Schema == PackSchema {
+			x.rule = v.rule
+		}
 		x.validate()
 	}
 	return first + count
@@ -179,6 +194,8 @@ type checker struct {
 	kinds map[string]Kind
 	// evidence is the names of the evidence values that are plain names.
 	evidence map[string]struct{}
+	// rule is the further rule of the check, or nil when none runs for it.
+	rule Rule
 }
 
 func newChecker(v *validation, at int) *checker {
@@ -241,6 +258,9 @@ func (x *checker) validate() {
 	x.controls()
 	x.docs()
 	x.tests()
+	if x.rule != nil && x.v.out.refusals == refused {
+		x.rule(x.label, x.c, x.fail)
+	}
 }
 
 // text reports, as a rule that only an author fixes, the problem of text that a person or an agent reads.
