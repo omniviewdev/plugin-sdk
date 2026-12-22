@@ -1,0 +1,23 @@
+# With the minimum raised to 3, two replicas are too few.
+types:
+  - type: service
+    displayName: Service
+    identityDimensions: [{name: namespace, allowEmpty: false}]
+    queryDimensions: [{name: namespace, allowEmpty: false}]
+    representations: []
+    capabilities: []
+    acquireOnConnect: false
+    environment: [{scheme: example.account.v1, id: "1234", strength: strong}]
+    facts:
+      - {name: statusRole, kind: string}
+      - {name: replicas, kind: number}
+now: 2026-12-01T12:00:00Z
+params:
+  example/service.too-few-replicas: {minimum: 3}
+subjects:
+  - id: api
+    type: service
+    address: {id: api, scope: {namespace: shop}}
+    facts: {replicas: 2}
+expect:
+  - {subject: api, check: example/service.too-few-replicas, outcome: fire}

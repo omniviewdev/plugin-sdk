@@ -1,0 +1,52 @@
+# A failed host explains why the services on it are unhealthy.
+types:
+  - type: host
+    displayName: Host
+    identityDimensions: [{name: namespace, allowEmpty: false}]
+    queryDimensions: [{name: namespace, allowEmpty: false}]
+    representations: []
+    capabilities: []
+    acquireOnConnect: false
+    environment: [{scheme: example.account.v1, id: "1234", strength: strong}]
+    facts:
+      - {name: statusRole, kind: string}
+  - type: service
+    displayName: Service
+    identityDimensions: [{name: namespace, allowEmpty: false}]
+    queryDimensions: [{name: namespace, allowEmpty: false}]
+    representations: []
+    capabilities: []
+    acquireOnConnect: false
+    environment: [{scheme: example.account.v1, id: "1234", strength: strong}]
+    facts:
+      - {name: statusRole, kind: string}
+      - {name: replicas, kind: number}
+now: 2026-12-01T12:00:00Z
+subjects:
+  - id: h1
+    type: host
+    address: {id: h1, scope: {namespace: shop}}
+    facts: {statusRole: failed}
+    bindings:
+      services: {related: [{subject: web, type: service, name: web, relation: runs_on, direction: in}]}
+  - id: h2
+    type: host
+    address: {id: h2, scope: {namespace: shop}}
+    facts: {statusRole: healthy}
+    bindings:
+      services: {related: []}
+  - id: h3
+    type: host
+    address: {id: h3, scope: {namespace: shop}}
+    facts: {}
+  - id: web
+    type: service
+    address: {id: web, scope: {namespace: shop}}
+    facts: {statusRole: failed}
+expect:
+  - subject: h1
+    check: example/host.down
+    outcome: fire
+    links: [{kind: causes, subject: web, check: example/service.degraded}]
+  - {subject: h2, check: example/host.down, outcome: clear}
+  - {subject: h3, check: example/host.down, outcome: unknown, reason: missing}

@@ -13,6 +13,12 @@
 // An Evaluator judges one Subject at a time with those programs. It reads no clock, keeps what a Redactor allows
 // of the subject, and ends every evaluation in fire, clear or unknown.
 //
+// # For the author of a pack
+//
+// An author does not call this package: package check/checktest compiles the pack and runs it against its
+// fixtures, and templates/checks is a sample to start from. In an expression, self.facts holds the facts of the
+// subject, self.body its value for a check that needs it, params the params and each binding its own name.
+//
 // # For the host engine
 //
 // Evidence is data. It keeps the value of a fact and of a binding as it was, control and format characters

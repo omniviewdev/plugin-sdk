@@ -88,9 +88,20 @@
 // SurfaceCheckPack and SurfaceCheckFacts name the surfaces that the packs of a plugin use, and Use is what a set of
 // packs asks of one of them.
 //
+// # Writing a pack
+//
+// Start from templates/checks, a sample pack with one check for each thing a check can do.
+//
+//  1. Write. A pack is one YAML file, such as checks/example.yaml. Each check says in when what is wrong, with a
+//     title and a message that a person understands.
+//  2. Prove. Name fixtures under tests: one in which the check fires, one in which it clears and one in which it
+//     cannot tell. A fixture holds the subjects, what they are and what is expected of each.
+//  3. Test. One Go test calls checktest.Run with the pack. It validates, compiles and runs the pack with the
+//     evaluator that the host runs.
+//
 // # Growth
 //
 // The package grows in phases. This one holds what an engine runs or stores, the whole of what a pack can say and the
-// rules of a pack that need no CEL. Package check/eval compiles a pack, adding its rules through ValidateWith. A later
-// phase adds the harness that runs a pack against fixtures.
+// rules of a pack that need no CEL. Package check/eval compiles a pack, adding its rules through ValidateWith, and
+// package check/checktest runs a pack against its fixtures.
 package check
