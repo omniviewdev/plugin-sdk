@@ -182,6 +182,7 @@ func TestABadLabelDropsThatSourceOnly(t *testing.T) {
 			pod("escape \x1b[8m", nil),
 			pod("bidi", map[string]string{"k": "a\u202eb"}),
 			pod("", nil),
+			pod("prototype", map[string]string{"__proto__": "x"}), // a key that the report of a source refuses
 		}
 		r := newStreamRig(t, append(bad, pod("good", nil)))
 		r.opener("good").stream(0).write(ts(1, "x"))
@@ -190,6 +191,7 @@ func TestABadLabelDropsThatSourceOnly(t *testing.T) {
 		page, err := r.session.ListSources(t.Context(), signals.SourcesRequest{})
 		require.NoError(t, err)
 		require.Equal(t, []string{"good"}, ids(page), "the others are in no page")
+		require.Equal(t, int64(len(bad)), r.l.Dropped(), "and every one of them was counted")
 		require.Equal(t, []string{"x"}, r.sink.bodies())
 		r.close()
 	})
@@ -440,7 +442,7 @@ func TestAnInstanceThatIsNotThereIsPendingAndANewOneOpensTheSource(t *testing.T)
 	})
 }
 
-func TestANewInstanceOfAStreamingSourceOpensItAgainFromItsStart(t *testing.T) {
+func TestANewInstanceOfAStreamingSourceOpensFromItsStartAfterTheOldStreamEnded(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newStreamRig(t, []LogSource{pod("a", nil)})
 		r.opener("a").stream(0).write(ts(1, "old"))
@@ -448,17 +450,42 @@ func TestANewInstanceOfAStreamingSourceOpensItAgainFromItsStart(t *testing.T) {
 		next := pod("a", nil)
 		next.Instance = "i2"
 		r.event(SourceEvent{Type: SourceUpdated, Source: next, Reason: "the container restarted"})
+		require.Equal(t, 1, r.opener("a").opens(), "the old stream is allowed to finish")
+		pending := signals.SourcesRequest{States: []signals.SourceState{signals.StatePending}}
+		page, err := r.session.ListSources(t.Context(), pending)
+		require.NoError(t, err)
+		require.Equal(t, []string{"a"}, ids(page), "the new instance is pending until it opens")
+
+		r.opener("a").stream(0).write(ts(2, "old, the last line"))
+		r.opener("a").stream(0).end()
+		synctest.Wait()
+		require.Equal(t, 2, r.opener("a").opens(), "the old stream ended")
+		r.opener("a").stream(1).write(ts(3, "new"))
+		synctest.Wait()
+		r.flush()
+		require.Equal(t, []string{
+			"old", "old, the last line", "restarted: the container restarted", "new",
+		}, r.sink.bodies())
+		require.Nil(t, r.opener("a").request(1).Resume, "a new instance opens from its start")
+		r.close()
+	})
+}
+
+func TestANewInstanceCutsAnOldStreamThatDoesNotEndAtTheGrace(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newStreamRig(t, []LogSource{pod("a", nil)})
+		next := pod("a", nil)
+		next.Instance = "i2"
+		r.event(SourceEvent{Type: SourceUpdated, Source: next, Reason: "the container restarted"})
+		require.Equal(t, 1, r.opener("a").opens())
+		r.clock.Advance(ReplaceGrace)
+		synctest.Wait()
 		require.Equal(t, 2, r.opener("a").opens())
 		select {
 		case <-r.opener("a").stream(0).closed:
 		default:
-			t.Fatal("the stream of the old instance is still open")
+			t.Fatal("the old stream was not cut")
 		}
-		r.opener("a").stream(1).write(ts(2, "new"))
-		synctest.Wait()
-		r.flush()
-		require.Equal(t, []string{"old", "restarted: the container restarted", "new"}, r.sink.bodies())
-		require.Nil(t, r.opener("a").request(1).Resume, "a new instance opens from its start")
 		r.close()
 	})
 }

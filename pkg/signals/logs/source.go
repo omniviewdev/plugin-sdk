@@ -222,14 +222,6 @@ func validateOptions(opts *ProviderOptions) error {
 // it says holds none of the source's text.
 func sourceProblem(src *LogSource) string {
 	switch {
-	case src.ID == "":
-		return "the id is empty"
-	case !shownFits(src.ID, signals.MaxSourceIDBytes):
-		return "the id is too long, not UTF-8 or holds a control character"
-	case !shownFits(src.Kind, signals.MaxSourceKindBytes):
-		return "the kind is too long, not UTF-8 or holds a control character"
-	case !shownFits(src.Label, signals.MaxSourceLabelBytes):
-		return "the label is too long, not UTF-8 or holds a control character"
 	case len(src.Labels) > signals.MaxLabels:
 		return "there are too many labels"
 	case len(src.Rank) > MaxSourceRankValues:
@@ -237,11 +229,14 @@ func sourceProblem(src *LogSource) string {
 	case !textFits(src.Instance, MaxSourceInstanceBytes):
 		return "the instance is too long or not UTF-8"
 	}
-	for key, value := range src.Labels {
-		if key == "" || !shownFits(key, signals.MaxSourceLabelKeyBytes) ||
-			!shownFits(value, signals.MaxSourceLabelValueBytes) {
-			return "a label is not within its bounds"
-		}
+	// The rest is the rule of the report that carries the source, which is the one rule that there is: what it refuses
+	// is not listed, and what it accepts is a source that a page and a report can hold.
+	info := signals.SourceInfo{
+		ID: src.ID, Kind: src.Kind, Label: src.Label, Labels: sortedLabels(src.Labels), Default: src.Default,
+		State: signals.StateAvailable,
+	}
+	if info.Validate() != nil {
+		return "the description of the source is not within its bounds"
 	}
 	return ""
 }
@@ -258,3 +253,6 @@ func sortedLabels(m map[string]string) []signals.Label {
 	slices.SortFunc(labels, func(a, b signals.Label) int { return strings.Compare(a.Key, b.Key) })
 	return labels
 }
+
+// timeOfMicros is the time of an instant in microseconds.
+func timeOfMicros(micros int64) time.Time { return time.UnixMicro(micros) }

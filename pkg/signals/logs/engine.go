@@ -837,6 +837,17 @@ func (e *engine) info(ref SourceRef) (nodeInfo, bool) {
 	return info, true
 }
 
+// reopen tries a source again that its kind said was not ready: it waits for a slot as a selected source does.
+func (e *engine) reopen(ref SourceRef) {
+	n := e.nodes[ref]
+	if n == nil || n.removed || !n.pending || n.state != signals.StatePending {
+		return
+	}
+	n.pending = false
+	e.place(n)
+	e.reconcile()
+}
+
 // setRank changes the rank of a source. A source that streams keeps streaming, and the order of the waiting changes.
 func (e *engine) setRank(ref SourceRef, rank []int64) {
 	n := e.nodes[ref]

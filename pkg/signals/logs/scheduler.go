@@ -100,8 +100,13 @@ type Scheduler struct {
 	pendingMarks int
 	// The reports of the session: the catalog that the summary counts, the reports of the sources that left, and where
 	// the summary and the readiness stand.
-	cat          *CatalogInfo
-	posted       map[string]signals.SessionEvent
+	cat           *CatalogInfo
+	posted        map[string]signals.SessionEvent
+	queuedSummary *signals.SessionEvent
+	// succ are the sources that wait to replace another that is still streaming, by the ref of the one they replace,
+	// and held the bytes of the tables that they hold back, so that nothing else takes the room that they need.
+	succ         map[SourceRef]*successor
+	held         int64
 	summaryDirty bool
 	nextSummary  time.Time
 	begun        bool
@@ -123,13 +128,15 @@ type Scheduler struct {
 	// The output: what the goroutine of Run queues and the sender sends. num is the sender's. gated says that the
 	// goroutine of Run waits for the output to drain, and drained wakes it when it has. retiring is how many
 	// retirements are queued, which count against the tables of the session until the sender has reported them.
-	outMu    sync.Mutex
-	out      []outItem
-	outSize  int
-	outWake  chan struct{}
-	closing  bool
-	gated    atomic.Bool
-	drained  chan struct{}
+	outMu   sync.Mutex
+	out     []outItem
+	outSize int
+	outWake chan struct{}
+	closing bool
+	gated   atomic.Bool
+	drained chan struct{}
+	// starved says that a reader waits for credit, which a batch that is open may hold.
+	starved  chan struct{}
 	retiring atomic.Int64
 	num      Numbering
 }
@@ -283,7 +290,14 @@ func New(cfg Config) (*Scheduler, error) {
 		srcs: map[SourceRef]*sourceState{}, readers: map[SourceRef]*opening{}, dirty: map[SourceRef]struct{}{},
 		deferred: map[SourceRef]struct{}{}, subjects: make(map[SubjectRef]*subjectEntry), removing: map[SourceRef]struct{}{},
 		posted:  map[string]signals.SessionEvent{},
-		outWake: make(chan struct{}, 1), drained: make(chan struct{}, 1),
+		succ:    map[SourceRef]*successor{},
+		outWake: make(chan struct{}, 1), drained: make(chan struct{}, 1), starved: make(chan struct{}, 1),
+	}
+	s.flow.onWait = func() {
+		select {
+		case s.starved <- struct{}{}:
+		default:
+		}
 	}
 	s.batch.Source = cfg.Source
 	s.eng = newEngine(engineConfig{
@@ -338,6 +352,8 @@ func (s *Scheduler) loop() bool {
 			m.fn()
 		case <-s.drained:
 			// The sender took what was in its way: afterChange sends what was held back.
+		case <-s.starved:
+			// A reader waits for credit: afterChange sends the lines of the batch that is open, which hold some.
 		case m := <-s.in:
 			s.handleIn(m)
 		case <-timerCh:
@@ -388,60 +404,61 @@ func (s *Scheduler) call(ctx context.Context, fn func() error) error {
 // Add makes a source known to the scheduler. It is not read until Want selects it. A source that is not valid, or that
 // would be more than MaxSources, is refused and holds nothing. The scheduler keeps the source's Intro and Info as they
 // are given: the caller does not change them.
-//
-//nolint:gocognit // The refusals of a source, one after another, before it is held.
 func (s *Scheduler) Add(ctx context.Context, src Source) error {
-	return s.call(ctx, func() error {
-		info := src.Info
-		info.ID, info.State = src.ID, signals.StateAvailable
-		if info.Validate() != nil {
-			return ErrBadSource
-		}
-		// The entries that the session's tables hold, and the retirements that are queued, are at most the size of the
-		// tables: a source is refused while the sink has not taken the retirements that make room for it.
-		if len(s.srcs)+int(s.retiring.Load()) >= MaxSources {
-			return ErrTooManySources
-		}
-		if _, busy := s.removing[src.Ref]; busy {
-			return ErrDuplicateSource
-		}
-		if err := s.checkSubject(&src.Intro); err != nil {
-			return err
-		}
-		e := s.subjects[src.Intro.Subject]
-		def := src.Intro.NewSubject
-		if def == nil {
-			def = e.def
-		}
-		sizes, err := entrySizes(&src.Intro, def)
-		if err != nil {
-			return err
-		}
-		need := sizes.source
-		if e == nil {
-			need += sizes.subject
-		}
-		if s.reserved.Load()+need > signals.MaxSessionTableBytes {
-			return ErrTablesFull
-		}
-		if err = s.eng.add(src); err != nil {
-			return err
-		}
-		if e == nil {
-			e = &subjectEntry{def: def, bytes: sizes.subject}
-			s.subjects[src.Intro.Subject] = e
-		}
-		e.added++
-		s.reserved.Add(need)
-		st := &sourceState{src: src, bytes: sizes.source}
-		if src.FirstLine != "" {
-			st.owed = []action{{kind: actLine, level: severity.Info, text: src.FirstLine, owed: true, atEnd: true}}
-		}
-		s.srcs[src.Ref] = st
-		s.summaryDirty = true
-		s.apply(s.eng.take())
-		return nil
-	})
+	return s.call(ctx, func() error { return s.addLocked(src) })
+}
+
+// addLocked is Add, in the goroutine of the loop.
+func (s *Scheduler) addLocked(src Source) error {
+	info := src.Info
+	info.ID, info.State = src.ID, signals.StateAvailable
+	if info.Validate() != nil {
+		return ErrBadSource
+	}
+	// The entries that the session's tables hold, the retirements that are queued and the replacements that wait are at
+	// most the size of the tables: a source is refused while the sink has not taken the retirements that make room.
+	if len(s.srcs)+int(s.retiring.Load())+len(s.succ) >= MaxSources {
+		return ErrTooManySources
+	}
+	if _, busy := s.removing[src.Ref]; busy {
+		return ErrDuplicateSource
+	}
+	if err := s.checkSubject(&src.Intro); err != nil {
+		return err
+	}
+	e := s.subjects[src.Intro.Subject]
+	def := src.Intro.NewSubject
+	if def == nil {
+		def = e.def
+	}
+	sizes, err := entrySizes(&src.Intro, def)
+	if err != nil {
+		return err
+	}
+	need := sizes.source
+	if e == nil {
+		need += sizes.subject
+	}
+	if s.reserved.Load()+s.held+need > signals.MaxSessionTableBytes {
+		return ErrTablesFull
+	}
+	if err = s.eng.add(src); err != nil {
+		return err
+	}
+	if e == nil {
+		e = &subjectEntry{def: def, bytes: sizes.subject}
+		s.subjects[src.Intro.Subject] = e
+	}
+	e.added++
+	s.reserved.Add(need)
+	st := &sourceState{src: src, bytes: sizes.source}
+	if src.FirstLine != "" {
+		st.owed = []action{{kind: actLine, level: severity.Info, text: src.FirstLine, owed: true, atEnd: true}}
+	}
+	s.srcs[src.Ref] = st
+	s.summaryDirty = true
+	s.apply(s.eng.take())
+	return nil
 }
 
 // tableSizes is what the entries of a source and of its subject weigh in the tables of a session.
@@ -623,11 +640,17 @@ func (s *Scheduler) applyCaughtUp(ref SourceRef) {
 // afterChange sends what was held back as far as the output has room, and reports the end of a session that has run out
 // of work, once everything that was held back has gone.
 func (s *Scheduler) afterChange() bool {
+	if s.flow.waiting() > 0 {
+		// A reader waits for credit, and the lines in the batch that is open hold some: they go, and give it back when
+		// the sink has taken them, without waiting for the deadline of the batch.
+		s.sealBatch()
+	}
+	s.advanceSuccessors()
 	s.flushRemovals()
 	s.flushDeferred()
 	s.flushStates()
 	s.flushSession()
-	if len(s.dirty) == 0 && len(s.deferred) == 0 && len(s.removals) == 0 && !s.sessionPending() && s.eng.complete() {
+	if s.idle() && !s.sessionPending() {
 		s.sealBatch()
 		s.push(outItem{event: &signals.SessionEvent{Kind: signals.SessionEnded, Cause: signals.EndCompleted}})
 		return true
@@ -1056,6 +1079,9 @@ func (s *Scheduler) nextDeadline() (time.Time, bool) {
 		at, have = t, true
 	}
 	if t, ok := s.eng.deadline(); ok && (!have || t.Before(at)) {
+		at, have = t, true
+	}
+	if t, ok := s.successorDeadline(); ok && (!have || t.Before(at)) {
 		at, have = t, true
 	}
 	return at, have

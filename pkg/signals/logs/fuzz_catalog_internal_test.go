@@ -50,8 +50,13 @@ func FuzzSelectionAndCursors(f *testing.F) {
 		if _, err := c.facetValues(signals.FacetValuesRequest{Key: "namespace", Cursor: cursor}); err != nil {
 			requireValueFree(t, err, cursor)
 		}
-		if _, err := decodeTailCursor(cursor); err != nil {
+		digest := [8]byte{1, 2, 3}
+		if row, err := decodeTailCursor(cursor, digest); err != nil {
 			requireValueFree(t, err, cursor)
+		} else {
+			again, derr := decodeTailCursor(encodeTailCursor(digest, row), digest)
+			require.NoError(t, derr)
+			require.Equal(t, row, again, "a cursor that decodes is the place that it names")
 		}
 	})
 }

@@ -4,10 +4,13 @@ import (
 	"cmp"
 	"container/heap"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"sync"
 	"sync/atomic"
 
@@ -19,30 +22,39 @@ const (
 	// tailBodyBytes bounds the bytes of the bodies of the rows that a read of rows answers: a fourth of the bytes of a
 	// response, so that the frame, its tables and its columns are inside the budget that a response has.
 	tailBodyBytes = signals.MaxResponseBytes / 4
-	// maxTailSources bounds the sources that a read of rows reads, and tailConcurrency how many it reads at once.
+	// maxTailSources bounds the sources that a read of rows reads in all, across its subjects, and the calls of
+	// resolvers that it makes to find them: one cap for the read. tailConcurrency is how many it reads at once.
 	maxTailSources  = signals.DefaultSourceLimit
 	tailConcurrency = StartBurst
+	// tailScanLines is how many of the last lines of each source a read asks its kind for: enough for a page of the
+	// largest limit, and the window that a read looks back through. A source that gives exactly that many has older
+	// lines beyond what the read can see, and the frame says that it is not all.
+	tailScanLines = signals.MaxRows
+	// tailReserve is the share of the deadline of a read, as one over it, that is kept for building the answer: the
+	// read stops reading at the rest, before the host's context, which has the deadline of the request, ends.
+	tailReserve = 8
+	// cursorVersion is the first byte of the cursor of a read of rows.
+	cursorVersion = 1
 )
 
 // errTailDeadline is the cause that the deadline of a read gives its context.
 var errTailDeadline = errors.New("logs: the deadline of the read has passed")
 
-// tailRow is a line that a read of rows holds.
+// tailRow is a line that a read of rows holds. gi is the index of its source among the sources of the read, which
+// names the subject and the source, whatever their ids.
 type tailRow struct {
-	time    int64
-	source  string
-	seq     int
-	subject int
-	body    string
-	level   severity.Severity
-	// repaired says that the body rule changed the line.
+	time     int64
+	gi       int
+	seq      int
+	body     string
+	level    severity.Severity
 	repaired bool
 }
 
-// older reports whether a is before b in the order of a read: by time, then by the id of the source, then by the
-// position in the stream.
+// older reports whether a is before b in the order of a read: by time, then by source, then by the position in the
+// stream.
 func (a *tailRow) older(b *tailRow) bool {
-	return cmp.Or(cmp.Compare(a.time, b.time), cmp.Compare(a.source, b.source), cmp.Compare(a.seq, b.seq)) < 0
+	return cmp.Or(cmp.Compare(a.time, b.time), cmp.Compare(a.gi, b.gi), cmp.Compare(a.seq, b.seq)) < 0
 }
 
 // tailHeap holds the newest rows, the oldest of them at the top.
@@ -73,14 +85,17 @@ type tailRead struct {
 	droppedOlder bool
 	since, until int64
 	after        *tailRow // the cursor: only rows older than it are held
+	// incomplete says that the answer is not all of what was asked: a source failed or went on past what the read can
+	// see, a bound of the read was reached, or the deadline passed.
+	incomplete atomic.Bool
 }
 
 // wants says whether a line is one that the read still wants, before its body is copied.
-func (t *tailRead) wants(time int64, source string, seq int) bool {
+func (t *tailRead) wants(time int64, gi, seq int) bool {
 	if (t.since > 0 && time < t.since) || (t.until > 0 && time > t.until) {
 		return false
 	}
-	row := tailRow{time: time, source: source, seq: seq}
+	row := tailRow{time: time, gi: gi, seq: seq}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.after != nil && !row.older(t.after) {
@@ -106,41 +121,71 @@ func (t *tailRead) offer(row tailRow) {
 	}
 }
 
-func encodeTailCursor(row *tailRow) string {
-	b := binary.AppendVarint(nil, row.time)
-	b = binary.AppendUvarint(b, uint64(len(row.source)))
-	b = append(b, row.source...)
+// snapshot is the rows that the read holds, and whether older ones were left out, taken under the lock that the readers
+// write under.
+func (t *tailRead) snapshot() (tailHeap, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return slices.Clone(t.rows), t.droppedOlder
+}
+
+// queryDigest binds a cursor to the query that issued it: the connection, the subjects, the window and the limit.
+func queryDigest(req *signals.QueryRequest) [8]byte {
+	h := sha256.New()
+	rows := req.Window.Rows
+	_, _ = h.Write([]byte(req.Connection))
+	for i := range req.Subjects {
+		raw, _ := json.Marshal(req.Subjects[i].Subject)
+		_, _ = h.Write([]byte{0})
+		_, _ = h.Write([]byte(req.Subjects[i].PluginID))
+		_, _ = h.Write(raw)
+	}
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(strconv.FormatInt(rows.Since, 10) + "/" + strconv.FormatInt(rows.Until, 10) + "/" +
+		strconv.Itoa(rows.Limit)))
+	var out [8]byte
+	copy(out[:], h.Sum(nil))
+	return out
+}
+
+// encodeTailCursor names the place of a row in the order of a read, in the query that made it: a version, a digest of
+// the query, and the time, the source and the position of the row. It is a few bytes, whatever the id of the source.
+func encodeTailCursor(digest [8]byte, row *tailRow) string {
+	b := append([]byte{cursorVersion}, digest[:]...)
+	b = binary.AppendVarint(b, row.time)
+	b = binary.AppendUvarint(b, uint64(row.gi))  //nolint:gosec // gi counts sources from zero.
 	b = binary.AppendUvarint(b, uint64(row.seq)) //nolint:gosec // seq counts lines from one.
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-// decodeTailCursor reads the cursor of a read of rows, which is the host's text: bounded, read as a time, an id and a
-// position that fill it, and refused as one whole, without being repeated, when it is anything else.
-func decodeTailCursor(cursor string) (*tailRow, error) {
+// decodeTailCursor reads the cursor of a read of rows, which is the host's text: bounded, of this version, issued for
+// this query, and read as a time, a source and a position that fill it. Anything else is refused as one whole, without
+// being repeated.
+func decodeTailCursor(cursor string, digest [8]byte) (*tailRow, error) {
 	bad := refuseHost(signals.RuleCursor, "the cursor is not one that this read issued")
 	if len(cursor) > signals.MaxCursorBytes {
 		return nil, bad
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(cursor)
-	if err != nil {
+	if err != nil || len(raw) < 1+len(digest) || raw[0] != cursorVersion || [8]byte(raw[1:1+len(digest)]) != digest {
 		return nil, bad
 	}
+	raw = raw[1+len(digest):]
 	at, k := binary.Varint(raw)
 	if k <= 0 {
 		return nil, bad
 	}
 	raw = raw[k:]
-	n, k := binary.Uvarint(raw)
-	if k <= 0 || n > signals.MaxSourceIDBytes || n > uint64(len(raw)-k) { //nolint:gosec // len(raw) is at least k.
+	gi, k := binary.Uvarint(raw)
+	if k <= 0 || gi >= maxTailSources {
 		return nil, bad
 	}
-	id := string(raw[k : k+int(n)])
-	raw = raw[k+int(n):]
+	raw = raw[k:]
 	seq, k := binary.Uvarint(raw)
 	if k <= 0 || k != len(raw) || seq > 1<<31 {
 		return nil, bad
 	}
-	return &tailRow{time: at, source: id, seq: int(seq)}, nil
+	return &tailRow{time: at, gi: int(gi), seq: int(seq)}, nil
 }
 
 // tailSource is a source that a read reads.
@@ -153,10 +198,12 @@ type tailSource struct {
 
 // Query answers a read of rows of a logs signal: the newest lines across the sources of the subjects, up to the limit
 // of the read, in one logs frame. It reads the sources that the resolver of each subject lists and that are in the
-// default rule (all of them when none is), at most maxTailSources of them, in the order of their rank and id,
-// tailConcurrency at a time, and keeps no more than the limit of the read and tailBodyBytes of bodies: a line that does
-// not fit is for the next page, which the cursor names. A line goes through the same rule as the line of a session. At
-// the deadline of the request it answers with what it has, and the frame says that it is not all.
+// default rule (all of them when none is), in the order of their rank and id, tailConcurrency at a time. maxTailSources
+// is the one cap of the read: it reads at most that many sources in all, and calls at most that many resolvers to find
+// them. It asks each source for its last tailScanLines lines, keeps no more than the limit of the read and
+// tailBodyBytes of bodies, and a line that does not fit is for the next page, which the cursor names; the cursor is
+// bound to the query that issued it. A line goes through the same rule as the line of a session. When the deadline of
+// the request passes, a source fails, or a bound of the read is reached, the frame says that it is not all.
 //
 //nolint:gocognit // The checks of the request, the deadline and the reads, in the order that they happen.
 func (l *Service) Query(ctx context.Context, req signals.QueryRequest) (signals.QueryResponse, error) {
@@ -167,9 +214,10 @@ func (l *Service) Query(ctx context.Context, req signals.QueryRequest) (signals.
 	if rows == nil {
 		return signals.QueryResponse{}, signals.Unsupported(nil)
 	}
+	digest := queryDigest(&req)
 	read := &tailRead{limit: rows.Limit, since: rows.Since, until: rows.Until}
 	if rows.Cursor != "" {
-		after, err := decodeTailCursor(rows.Cursor)
+		after, err := decodeTailCursor(rows.Cursor, digest)
 		if err != nil {
 			return signals.QueryResponse{}, err
 		}
@@ -193,7 +241,7 @@ func (l *Service) Query(ctx context.Context, req signals.QueryRequest) (signals.
 	var expired atomic.Bool
 	l.run(&running, func() {
 		select {
-		case <-l.clock.After(req.Deadline):
+		case <-l.clock.After(req.Deadline - req.Deadline/tailReserve):
 			expired.Store(true)
 			cancel(errTailDeadline)
 		case <-rctx.Done():
@@ -204,60 +252,103 @@ func (l *Service) Query(ctx context.Context, req signals.QueryRequest) (signals.
 		running.Wait()
 	}()
 
-	var sources []tailSource
-	for i := range req.Subjects {
-		listed, err := l.resolve(rctx, resources[i], req.Subjects[i], false)
-		if err != nil {
-			if ctx.Err() != nil {
-				return signals.QueryResponse{}, context.Cause(ctx)
-			}
-			if expired.Load() {
-				break
-			}
+	sources, err := l.findTailSources(rctx, req, resources, read)
+	if err != nil {
+		if hostStopped(ctx) {
+			return signals.QueryResponse{}, context.Cause(ctx)
+		}
+		if !expired.Load() && ctx.Err() == nil {
 			return signals.QueryResponse{}, err
 		}
-		sources = append(sources, l.tailSources(i, listed.Sources)...)
+		read.incomplete.Store(true)
 	}
-	l.readAll(rctx, &running, req, sources, read)
-	if ctx.Err() != nil {
+	if read.after != nil && read.after.gi >= len(sources) {
+		return signals.QueryResponse{}, refuseHost(signals.RuleCursor, "the cursor is not one that this read issued")
+	}
+	l.readAll(rctx, req, sources, read) // returns when every reader has
+	if hostStopped(ctx) {
 		return signals.QueryResponse{}, context.Cause(ctx)
 	}
-	return l.tailResponse(req, sources, read, expired.Load())
+	if expired.Load() || ctx.Err() != nil {
+		read.incomplete.Store(true)
+	}
+	return l.tailResponse(req, sources, read, digest)
 }
 
-// tailSources picks the sources that a read reads from what a resolver listed.
-func (l *Service) tailSources(subject int, listed []LogSource) []tailSource {
-	var picked []LogSource
+// hostStopped says that the host ended the read: its context was cancelled. The deadline of the host's own context is
+// the deadline of the request, which the read answers at, with what it has, and does not take for a refusal.
+func hostStopped(ctx context.Context) bool {
+	return ctx.Err() != nil && !errors.Is(ctx.Err(), context.DeadlineExceeded)
+}
+
+// findTailSources asks the resolvers of the subjects, in order, for the sources to read, until the one cap of the read
+// is reached.
+func (l *Service) findTailSources(
+	ctx context.Context, req signals.QueryRequest, resources []Resource, read *tailRead,
+) ([]tailSource, error) {
+	var sources []tailSource
+	for i := range req.Subjects {
+		if len(sources) >= maxTailSources || i >= maxTailSources {
+			read.incomplete.Store(true)
+			break
+		}
+		listed, err := l.resolve(ctx, resources[i], req.Subjects[i], false)
+		if err != nil {
+			return sources, err
+		}
+		picked, more := l.tailSources(i, listed.Sources, maxTailSources-len(sources))
+		sources = append(sources, picked...)
+		if more {
+			read.incomplete.Store(true)
+		}
+	}
+	return sources, nil
+}
+
+// tailSources picks the sources that a read reads, at most room of them, from what a resolver listed, and says whether
+// there were more.
+func (l *Service) tailSources(subject int, listed []LogSource, room int) ([]tailSource, bool) {
+	if len(listed) > maxExamined {
+		l.dropped.Add(int64(len(listed) - maxExamined))
+	}
+	var valid, picked []LogSource
 	for i := range min(len(listed), maxExamined) {
-		if sourceProblem(&listed[i]) == "" && listed[i].Default {
+		if sourceProblem(&listed[i]) != "" {
+			l.dropped.Add(1)
+			continue
+		}
+		valid = append(valid, listed[i])
+		if listed[i].Default {
 			picked = append(picked, listed[i])
 		}
 	}
 	if len(picked) == 0 {
-		for i := range min(len(listed), maxExamined) {
-			if sourceProblem(&listed[i]) == "" {
-				picked = append(picked, listed[i])
-			}
-		}
+		picked = valid
 	}
 	slices.SortFunc(picked, func(a, b LogSource) int {
 		return cmp.Or(slices.Compare(a.Rank, b.Rank), cmp.Compare(a.ID, b.ID))
 	})
-	out := make([]tailSource, 0, min(len(picked), maxTailSources))
+	out := make([]tailSource, 0, min(len(picked), room))
+	more := false
 	for _, src := range picked {
 		kind, ok := l.kinds[src.Kind]
-		if !ok || len(out) == maxTailSources {
+		if !ok {
 			continue
+		}
+		if len(out) == room {
+			more = true
+			break
 		}
 		out = append(out, tailSource{subject: subject, src: src, kind: kind, labels: sortedLabels(src.Labels)})
 	}
-	return out
+	return out, more
 }
 
-// readAll reads the sources, tailConcurrency of them at a time, until they have ended or ctx has.
-func (l *Service) readAll(
-	ctx context.Context, running *sync.WaitGroup, req signals.QueryRequest, sources []tailSource, read *tailRead,
-) {
+// readAll reads the sources, tailConcurrency of them at a time, and returns when every reader has: what it returns
+// is a read that no goroutine still writes to.
+func (l *Service) readAll(ctx context.Context, req signals.QueryRequest, sources []tailSource, read *tailRead) {
+	var readers sync.WaitGroup
+	defer readers.Wait()
 	slots := make(chan struct{}, tailConcurrency)
 	for i := range sources {
 		select {
@@ -265,46 +356,53 @@ func (l *Service) readAll(
 		case <-ctx.Done():
 			return
 		}
-		l.run(running, func() {
+		l.run(&readers, func() {
 			defer func() { <-slots }()
-			l.readTail(ctx, req, &sources[i], SourceRef(i+1), read) //nolint:gosec // at most maxTailSources.
+			l.readTail(ctx, req, &sources[i], i, read)
 		})
-	}
-	for range tailConcurrency {
-		select {
-		case slots <- struct{}{}:
-		case <-ctx.Done():
-			return
-		}
 	}
 }
 
-// readTail reads one source to its end, and offers its lines to the read. A source that cannot be read has no lines.
-func (l *Service) readTail(
-	ctx context.Context, req signals.QueryRequest, s *tailSource, ref SourceRef, read *tailRead,
-) {
-	defer func() { _ = recover() }() // the code of a kind is the plugin's: a panic in it ends that source, and no more
+// readTail reads one source to its end, and offers its lines to the read. A source that cannot be read, or that fails
+// on the way, makes the answer incomplete.
+func (l *Service) readTail(ctx context.Context, req signals.QueryRequest, s *tailSource, gi int, read *tailRead) {
+	defer func() {
+		if recover() != nil { // the code of a kind is the plugin's: a panic in it ends that source, and no more
+			read.incomplete.Store(true)
+		}
+	}()
 	rows := req.Window.Rows
-	open := OpenRequest{Ref: ref, Origin: req.Subjects[s.subject], Source: s.src, TailLines: int64(rows.Limit)}
+	ref := SourceRef(gi + 1) //nolint:gosec // gi is below maxTailSources.
+	open := OpenRequest{
+		Ref: ref, Origin: req.Subjects[s.subject], Source: s.src, TailLines: tailScanLines,
+	}
+	if rows.Since > 0 {
+		since := timeOfMicros(rows.Since)
+		open.SinceTime = &since
+	}
 	rc, err := s.kind.Open(ctx, open)
 	if err != nil || rc == nil {
+		read.incomplete.Store(true)
 		return
 	}
 	seq := 0
-	_ = ReadSource(ctx, rc, Options{}, func(_ context.Context, c *Chunk) error {
+	err = ReadSource(ctx, rc, Options{}, func(_ context.Context, c *Chunk) error {
 		for i := range c.Len() {
 			row := c.Row(i)
 			seq++
-			if !read.wants(row.Time, s.src.ID, seq) {
+			if !read.wants(row.Time, gi, seq) {
 				continue
 			}
 			read.offer(tailRow{
-				time: row.Time, source: s.src.ID, seq: seq, subject: s.subject, body: c.Body(i), level: row.Severity,
-				repaired: row.Repaired,
+				time: row.Time, gi: gi, seq: seq, body: c.Body(i), level: row.Severity, repaired: row.Repaired,
 			})
 		}
 		return nil
 	})
+	if (err != nil && ctx.Err() == nil) || seq == tailScanLines {
+		// The stream failed, or it gave exactly the lines that were asked for and has older ones beyond them.
+		read.incomplete.Store(true)
+	}
 }
 
 // run starts a goroutine of a read, which the read waits for before it answers.
@@ -319,12 +417,10 @@ func (l *Service) run(wg *sync.WaitGroup, fn func()) {
 }
 
 // tailResponse makes the answer: one logs frame of the rows that were kept, in the order that the read asked for.
-//
-//nolint:gocognit // The rows in order, the entries that they need, and the causes that the frame says.
 func (l *Service) tailResponse(
-	req signals.QueryRequest, sources []tailSource, read *tailRead, expired bool,
+	req signals.QueryRequest, sources []tailSource, read *tailRead, digest [8]byte,
 ) (signals.QueryResponse, error) {
-	kept := slices.Clone(read.rows)
+	kept, droppedOlder := read.snapshot()
 	slices.SortFunc(kept, func(a, b tailRow) int {
 		if a.older(&b) {
 			return 1
@@ -332,54 +428,27 @@ func (l *Service) tailResponse(
 		return -1
 	}) // newest first
 	var cursor string
-	if read.droppedOlder && len(kept) > 0 {
-		cursor = encodeTailCursor(&kept[len(kept)-1])
+	if droppedOlder && len(kept) > 0 {
+		cursor = encodeTailCursor(digest, &kept[len(kept)-1])
 	}
 	if req.Window.Rows.Order == signals.OrderOldestFirst {
 		slices.Reverse(kept)
 	}
-	bytes, repaired := 0, false
-	for i := range kept {
-		bytes += len(kept[i].body)
-		repaired = repaired || kept[i].repaired
-	}
-	builder := signals.NewLogs(signals.LogsSpec{
-		Source: signals.Source{PluginID: req.Subjects[0].PluginID, ConnectionID: req.Connection, Native: true},
-		Rows:   len(kept), Bytes: bytes,
-	})
-	subjects := make(map[int]uint32)
-	numbers := make(map[string]uint32)
-	byID := make(map[string]*tailSource, len(sources))
-	for i := range sources {
-		byID[sources[i].src.ID] = &sources[i]
-	}
-	for i := range kept {
-		row := &kept[i]
-		n, ok := numbers[row.source]
-		if !ok {
-			var err error
-			if n, err = introduceTail(builder, req, byID[row.source], subjects); err != nil {
-				continue // a source whose entry the builder refuses is dropped alone
-			}
-			numbers[row.source] = n
-		}
-		builder.Line(signals.Line{
-			Source: n, Time: row.time, Body: []byte(row.body), Severity: row.level, Origin: signals.OriginCurrent,
-		})
-	}
-	frame, err := builder.Frame()
+	frame, err := tailFrame(req, sources, kept)
 	if err != nil {
 		return signals.QueryResponse{}, signals.TooLarge(err)
 	}
 	causes := slices.Clone(frame.Meta.Truncated.Causes)
-	if read.droppedOlder {
-		causes = append(causes, signals.CauseRows)
-	}
-	if repaired && !slices.Contains(causes, signals.CauseUTF8) {
-		causes = append(causes, signals.CauseUTF8)
-	}
-	if expired {
-		causes = append(causes, signals.CauseBudget)
+	for _, c := range []struct {
+		when  bool
+		cause signals.Cause
+	}{
+		{droppedOlder, signals.CauseRows},
+		{read.incomplete.Load(), signals.CauseBudget},
+	} {
+		if c.when && !slices.Contains(causes, c.cause) {
+			causes = append(causes, c.cause)
+		}
 	}
 	if len(causes) != len(frame.Meta.Truncated.Causes) {
 		frame.Meta.Truncated = signals.Cut(causes...)
@@ -389,6 +458,44 @@ func (l *Service) tailResponse(
 		return signals.QueryResponse{}, signals.TooLarge(err)
 	}
 	return resp, nil
+}
+
+// tailFrame makes the logs frame of the rows. Each source, and each subject, has an entry of its own, whatever the ids:
+// two subjects may both list a source with the id of another's.
+func tailFrame(req signals.QueryRequest, sources []tailSource, kept []tailRow) (signals.Frame, error) {
+	bytes, repaired := 0, false
+	for i := range kept {
+		bytes += len(kept[i].body)
+		repaired = repaired || kept[i].repaired
+	}
+	b := signals.NewLogs(signals.LogsSpec{
+		Source: signals.Source{PluginID: req.Subjects[0].PluginID, ConnectionID: req.Connection, Native: true},
+		Rows:   len(kept), Bytes: bytes,
+	})
+	subjects := make(map[int]uint32)
+	numbers := make(map[int]uint32)
+	for i := range kept {
+		row := &kept[i]
+		n, ok := numbers[row.gi]
+		if !ok {
+			var err error
+			if n, err = introduceTail(b, req, &sources[row.gi], subjects); err != nil {
+				continue // a source whose entry the builder refuses is dropped alone
+			}
+			numbers[row.gi] = n
+		}
+		b.Line(signals.Line{
+			Source: n, Time: row.time, Body: []byte(row.body), Severity: row.level, Origin: signals.OriginCurrent,
+		})
+	}
+	frame, err := b.Frame()
+	if err != nil {
+		return signals.Frame{}, err
+	}
+	if repaired && !slices.Contains(frame.Meta.Truncated.Causes, signals.CauseUTF8) {
+		frame.Meta.Truncated = signals.Cut(append(slices.Clone(frame.Meta.Truncated.Causes), signals.CauseUTF8)...)
+	}
+	return frame, nil
 }
 
 // introduceTail gives a source, and its subject, their numbers in the frame of a read.

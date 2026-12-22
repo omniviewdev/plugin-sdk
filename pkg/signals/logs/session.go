@@ -14,6 +14,10 @@ import (
 // errSessionClosed is the cause that Close gives the context of a session.
 var errSessionClosed = errors.New("logs: the session was closed")
 
+// errResolversBusy is what a call that would start a resolver gets when maxResolvers are running, and a stuck one holds
+// a permit: it is answered at once.
+var errResolversBusy = signals.Unavailable(errors.New("logs: too many resolvers are running"))
+
 // errResolverPanicked is what a resolver that panicked is reported as, which says nothing of the panic.
 var errResolverPanicked = signals.Unavailable(errors.New("logs: the resolver panicked"))
 
@@ -53,6 +57,8 @@ type session struct {
 	removedQ   []string
 	// wants are the changes of selection that wait to go to the scheduler in one call.
 	wants []SourceWant
+	// cancelReport ends the report of the end of a session that failed, which waits for the sink.
+	cancelReport context.CancelCauseFunc
 }
 
 var _ signals.Session = (*session)(nil)
@@ -87,8 +93,11 @@ func (l *Service) Open(ctx context.Context, req signals.OpenRequest, sink signal
 		cancel(err)
 		return nil, err
 	}
+	// Nothing is sent before Open has returned: the transport takes a frame before the session is open only as far as
+	// the first credit goes, and a session that has begun to read would send more.
+	gate := &gateSink{Sink: sink, open: make(chan struct{})}
 	cfg := Config{
-		Sink: sink, Source: signals.Source{PluginID: req.Origin.PluginID, ConnectionID: req.Connection, Native: true},
+		Sink: gate, Source: signals.Source{PluginID: req.Origin.PluginID, ConnectionID: req.Connection, Native: true},
 		Clock: l.clock, Follow: req.Follow, Previous: req.Previous, Limit: limit, Ceiling: ceiling, TailBudget: req.Tail,
 	}
 	if req.Since > 0 {
@@ -100,21 +109,17 @@ func (l *Service) Open(ctx context.Context, req signals.OpenRequest, sink signal
 		cancel(err)
 		return nil, signals.Invalid(err)
 	}
+	rctx, rcancel := context.WithCancelCause(ctx)
 	s := &session{
 		svc: l, res: res, origin: req.Origin, req: req, sched: sched, ctx: sctx, cancel: cancel, ceiling: ceiling,
-		subject: &NewSubject{PluginID: req.Origin.PluginID, Subject: req.Origin.Subject},
-		ended:   make(chan struct{}), done: make(chan struct{}), cat: newCatalog(res.Dimensions), sel: sel, limit: limit,
+		cancelReport: rcancel,
+		subject:      &NewSubject{PluginID: req.Origin.PluginID, Subject: req.Origin.Subject},
+		ended:        make(chan struct{}), done: make(chan struct{}), cat: newCatalog(res.Dimensions), sel: sel, limit: limit,
 		revision: 1,
 	}
-	s.goroutine(func() {
-		defer close(s.ended)
-		_ = sched.Run(sctx)
-		cancel(context.Cause(sctx))
-	})
+	s.goroutine(func() { s.runScheduler(ctx, rctx, sink) })
 	s.mu.Lock()
-	for i := range min(len(listed.Sources), maxExamined) {
-		s.upsert(listed.Sources[i], "")
-	}
+	s.populate(listed.Sources)
 	s.flushWants()
 	s.syncLocked()
 	_ = sched.Begin(sctx)
@@ -130,7 +135,59 @@ func (l *Service) Open(ctx context.Context, req signals.OpenRequest, sink signal
 		s.wg.Wait()
 		close(s.done)
 	}()
+	close(gate.open)
 	return s, nil
+}
+
+// populate gives the sources of the first listing to the catalog, as many as are looked at, and counts the others.
+func (s *session) populate(listed []LogSource) {
+	if len(listed) > maxExamined {
+		s.svc.dropped.Add(int64(len(listed) - maxExamined))
+	}
+	for i := range min(len(listed), maxExamined) {
+		s.upsert(listed[i], "")
+	}
+}
+
+// runScheduler runs the scheduler until it stops. A session that stopped for a reason that is not the host's tells the
+// host that it is over, or the host would keep a session that sends nothing.
+func (s *session) runScheduler(ctx, reportCtx context.Context, sink signals.Sink) {
+	defer close(s.ended)
+	runErr := s.sched.Run(s.ctx)
+	if ctx.Err() == nil && runErr != nil && !errors.Is(runErr, errSessionClosed) &&
+		!errors.Is(runErr, signals.ErrSessionEnded) && !errors.Is(runErr, context.Canceled) {
+		_ = sink.Report(reportCtx, signals.SessionEvent{
+			Kind: signals.SessionEnded, Cause: signals.EndFailed, Message: endFailedMessage,
+		})
+	}
+	s.cancel(context.Cause(s.ctx))
+}
+
+// endFailedMessage is what the host is told when a session ends for a reason of the provider's own.
+const endFailedMessage = "the logs of the session stopped"
+
+// gateSink holds back the frames and the reports of a session until it is open.
+type gateSink struct {
+	signals.Sink
+	open chan struct{}
+}
+
+func (g *gateSink) Send(ctx context.Context, f signals.Frame) error {
+	select {
+	case <-g.open:
+		return g.Sink.Send(ctx, f)
+	case <-ctx.Done():
+		return context.Cause(ctx)
+	}
+}
+
+func (g *gateSink) Report(ctx context.Context, ev signals.SessionEvent) error {
+	select {
+	case <-g.open:
+		return g.Sink.Report(ctx, ev)
+	case <-ctx.Done():
+		return context.Cause(ctx)
+	}
 }
 
 // goroutine runs fn in a goroutine of the session, which Close waits for.
@@ -153,8 +210,14 @@ func (l *Service) resolve(
 		res *ResolveResult
 		err error
 	}
+	select {
+	case l.permits <- struct{}{}:
+	default:
+		return nil, errResolversBusy
+	}
 	got := make(chan answer, 1)
 	go func() {
+		defer func() { <-l.permits }() // the permit goes when the resolver has really returned
 		defer func() {
 			if recover() != nil {
 				got <- answer{err: errResolverPanicked}
@@ -232,6 +295,7 @@ func reasonLine(word, reason string) string {
 // dropped alone.
 func (s *session) upsert(src LogSource, reason string) {
 	if sourceProblem(&src) != "" {
+		s.svc.dropped.Add(1)
 		return
 	}
 	old := s.cat.get(src.ID)
@@ -239,6 +303,7 @@ func (s *session) upsert(src LogSource, reason string) {
 	switch {
 	case old == nil || old.removed:
 		if s.nLive >= MaxCatalogSources || !s.schedule(e, "") {
+			s.svc.dropped.Add(1)
 			return
 		}
 		if old != nil {
@@ -247,24 +312,42 @@ func (s *session) upsert(src LogSource, reason string) {
 		}
 		s.nLive++
 	case old.src.Instance == src.Instance:
+		// The same instance: what the resolver says of it may have changed, and so may what the selection says of it,
+		// and a source that was not ready is told to try again.
 		e.ref, e.selected, e.pinned = old.ref, old.selected, old.pinned
-		if e.ref != 0 {
-			_ = s.sched.Update(s.ctx, e.ref, s.infoOf(e), e.src.Rank)
+		_ = s.sched.Update(s.ctx, e.ref, s.infoOf(e), e.src.Rank)
+		if src.Instance != "" {
+			_ = s.sched.Reopen(s.ctx, e.ref)
+		}
+		selected, pinned := s.sel.selected(e), s.sel.pinned(src.ID)
+		if selected != e.selected || pinned != e.pinned {
+			e.selected, e.pinned = selected, pinned
+			s.wants = append(s.wants, SourceWant{Ref: e.ref, Selected: selected, Pinned: pinned})
 		}
 	default:
 		first := ""
 		if old.src.Instance != "" {
 			first = reasonLine("restarted", reason)
 		}
-		if old.ref != 0 {
-			_ = s.sched.RemoveWith(s.ctx, old.ref, "")
-		}
-		if !s.schedule(e, first) {
-			e.ref = 0
+		if !s.replace(old, e, first) {
+			s.svc.dropped.Add(1)
+			return // the scheduler refused it: the source goes on as it was
 		}
 	}
 	s.cat.put(e)
 	s.revision++
+}
+
+// replace gives a source a new instance. The old stream is allowed to finish, within ReplaceGrace, and the new one
+// opens after it: the scheduler admits the new source now, and refuses it here if it cannot.
+func (s *session) replace(old, e *entry, first string) bool {
+	source := s.sourceOf(e, first)
+	e.selected, e.pinned = s.sel.selected(e), s.sel.pinned(e.src.ID)
+	if err := s.sched.Replace(s.ctx, old.ref, source, e.selected, e.pinned); err != nil {
+		return false
+	}
+	e.ref = source.Ref
+	return true
 }
 
 // infoOf is the source as the scheduler is told of it.
@@ -277,6 +360,20 @@ func (s *session) infoOf(e *entry) signals.SourceInfo {
 // schedule gives the source to the scheduler, and has the selection cover it if it does. It reports whether the
 // scheduler took it.
 func (s *session) schedule(e *entry, firstLine string) bool {
+	source := s.sourceOf(e, firstLine)
+	if err := s.sched.Add(s.ctx, source); err != nil {
+		return false
+	}
+	e.ref = source.Ref
+	e.selected, e.pinned = s.sel.selected(e), s.sel.pinned(e.src.ID)
+	if e.selected || e.pinned {
+		s.wants = append(s.wants, SourceWant{Ref: source.Ref, Selected: e.selected, Pinned: e.pinned})
+	}
+	return true
+}
+
+// sourceOf makes the scheduler's source of an entry, with a ref of its own.
+func (s *session) sourceOf(e *entry, firstLine string) Source {
 	s.nextRef++
 	ref := s.nextRef
 	src := e.src
@@ -298,15 +395,7 @@ func (s *session) schedule(e *entry, firstLine string) bool {
 			return kind.ReplayCount(ctx, s.openRequest(ref, src, sr))
 		}
 	}
-	if err := s.sched.Add(s.ctx, source); err != nil {
-		return false
-	}
-	e.ref = ref
-	e.selected, e.pinned = s.sel.selected(e), s.sel.pinned(src.ID)
-	if e.selected || e.pinned {
-		s.wants = append(s.wants, SourceWant{Ref: ref, Selected: e.selected, Pinned: e.pinned})
-	}
-	return true
+	return source
 }
 
 // flushWants gives the scheduler the changes of selection that wait, in one call.
@@ -453,6 +542,11 @@ func (s *session) ListSources(ctx context.Context, req signals.SourcesRequest) (
 				if info, ok := in.Info(e.ref); ok {
 					return info
 				}
+				if !e.removed { // a new instance that waits for the old stream to end
+					info := e.baseInfo()
+					info.State = signals.StatePending
+					return info
+				}
 			}
 			return e.baseInfo()
 		}, s.revision)
@@ -482,6 +576,7 @@ func (s *session) ListFacetValues(
 // after it returns, and the second call is not an error.
 func (s *session) Close(ctx context.Context) error {
 	s.cancel(errSessionClosed)
+	s.cancelReport(errSessionClosed)
 	select {
 	case <-s.done:
 		return nil
