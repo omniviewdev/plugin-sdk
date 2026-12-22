@@ -244,9 +244,20 @@ func TestGapWrappersAreRegisteredAtInit(t *testing.T) {
 // Only a hang guard for the state barriers below, never a verdict.
 const gapWatchdog = 10 * time.Second
 
-func inAwaitReady() bool {
+// Each end of a bind waits under its own frame.
+const (
+	pluginWaits = "bindingServer).connect("
+	hostWaits   = "PluginClient).ServeCredentials("
+)
+
+func inAwaitReady(caller string) bool {
 	buf := make([]byte, 4<<20)
-	return strings.Contains(string(buf[:runtime.Stack(buf, true)]), "dialObserver).awaitReady(")
+	for g := range strings.SplitSeq(string(buf[:runtime.Stack(buf, true)]), "\n\n") {
+		if strings.Contains(g, "dialObserver).awaitReady(") && strings.Contains(g, caller) {
+			return true
+		}
+	}
+	return false
 }
 
 type served struct {
@@ -254,9 +265,9 @@ type served struct {
 	err  error
 }
 
-// untilWaitOrReturn is a state barrier: the plugin goroutine is inside the readiness wait, or the
+// untilWaitOrReturn is a state barrier: caller's goroutine is inside the readiness wait, or the
 // host's ServeCredentials has returned.
-func untilWaitOrReturn(t *testing.T, ch <-chan served) (bool, served) {
+func untilWaitOrReturn(t *testing.T, ch <-chan served, caller string) (bool, served) {
 	t.Helper()
 	deadline := time.Now().Add(gapWatchdog)
 	for {
@@ -265,7 +276,7 @@ func untilWaitOrReturn(t *testing.T, ch <-chan served) (bool, served) {
 			return false, r
 		default:
 		}
-		if inAwaitReady() {
+		if inAwaitReady(caller) {
 			return true, served{}
 		}
 		if time.Now().After(deadline) {
@@ -278,7 +289,7 @@ func untilWaitOrReturn(t *testing.T, ch <-chan served) (bool, served) {
 func untilWaitLeft(t *testing.T) {
 	t.Helper()
 	deadline := time.Now().Add(gapWatchdog)
-	for inAwaitReady() {
+	for inAwaitReady(pluginWaits) {
 		if time.Now().After(deadline) {
 			t.Fatal("a goroutine is still inside the readiness wait")
 		}
@@ -325,7 +336,7 @@ func forcedGap(ctx context.Context, t *testing.T) (*brokerFixture, *readyGate, <
 // symptom of the original CI failure: the bind returns Unavailable while Ready is still unpublished.
 func TestBindWaitsForReadyPublicationOnTheRealCallbackConnection(t *testing.T) {
 	f, g, ch := forcedGap(t.Context(), t)
-	inWait, r := untilWaitOrReturn(t, ch)
+	inWait, r := untilWaitOrReturn(t, ch, pluginWaits)
 	if !inWait {
 		t.Fatalf("bind returned while Ready was still unpublished: stop=%t code=%s", r.stop != nil, status.Code(r.err))
 	}
@@ -341,6 +352,32 @@ func TestBindWaitsForReadyPublicationOnTheRealCallbackConnection(t *testing.T) {
 	r.stop()
 }
 
+// The host observes its primary connection at the end of the bind, and the same gap is open there:
+// every RPC which negotiates and binds can finish before that connection publishes Ready.
+func TestServeCredentialsWaitsForReadyPublicationOnTheRealPrimaryConnection(t *testing.T) {
+	clock := timeutil.NewFakeClock()
+	g := armGap(t) // Before the dial, so that the gate takes the primary connection.
+	f := newBrokerFixture(t, clock, testOpts(clock))
+	handshake(t, f.client)
+	awaitSignal(t, g.installed, "ready picker installed while the published state lags")
+	require.Equal(t, connectivity.Connecting, f.conn.GetState())
+	ch := make(chan served, 1)
+	go func() {
+		stop, err := f.client.ServeCredentials(t.Context(), rejectCallbacks{})
+		ch <- served{stop, err}
+	}()
+	inWait, r := untilWaitOrReturn(t, ch, hostWaits)
+	if !inWait {
+		t.Fatalf("bind returned while Ready was still unpublished: stop=%t code=%s", r.stop != nil, status.Code(r.err))
+	}
+	g.open()
+	r = awaitValue(t, ch, "bind result")
+	awaitSignal(t, g.published, "Ready publication")
+	require.NoError(t, r.err)
+	require.NotNil(t, r.stop)
+	r.stop()
+}
+
 // An interruption during the wait fails the bind closed, leaves no goroutine in the wait, and a
 // Ready published afterwards publishes nothing.
 func TestBindInterruptedWhileWaitingForReadyFailsClosed(t *testing.T) {
@@ -349,7 +386,7 @@ func TestBindInterruptedWhileWaitingForReadyFailsClosed(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			f, g, ch := forcedGap(ctx, t)
-			inWait, r := untilWaitOrReturn(t, ch)
+			inWait, r := untilWaitOrReturn(t, ch, pluginWaits)
 			if !inWait {
 				t.Fatalf("bind returned without waiting: code=%s", status.Code(r.err))
 			}

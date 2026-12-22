@@ -178,6 +178,8 @@ func (p *PluginClient) ServeCredentials(ctx context.Context, service HostService
 		b.stop()
 		return nil, ProviderError(err)
 	}
+	// The Bind RPC can finish before the primary ClientConn publishes Ready to observe.
+	p.observer.awaitReady(ctx, p.primary)
 	p.mu.Lock()
 	if !p.pinnedLocked() || ctx.Err() != nil || v.GetVersion() != contract.CredentialWire || b.callback == nil {
 		cause := ctx.Err()

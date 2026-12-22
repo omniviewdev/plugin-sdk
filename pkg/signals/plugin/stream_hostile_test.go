@@ -256,7 +256,7 @@ func TestAFrameAfterTheEndEndsTheStream(t *testing.T) {
 		end := second.ended(t)
 		require.Equal(t, signals.EndFailed, end.Cause, "the stream ended, and every session with it")
 		require.Equal(t, rogueSentence, end.Message)
-		require.Error(t, stream.clientCtx.Err(), "the host ended the stream")
+		<-stream.clientCtx.Done() // The host ends the stream after it has told the sessions.
 
 		// The next session is on a stream of its own.
 		go func() {
@@ -283,7 +283,7 @@ func TestAMessageForASessionThatWasNeverOpenedEndsTheStream(t *testing.T) {
 				end := rec.ended(t)
 				require.Equal(t, signals.EndFailed, end.Cause)
 				require.Equal(t, rogueSentence, end.Message)
-				require.Error(t, stream.clientCtx.Err())
+				<-stream.clientCtx.Done() // The host ends the stream after it has told the sessions.
 			})
 		})
 	}

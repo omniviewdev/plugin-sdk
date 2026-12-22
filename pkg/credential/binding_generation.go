@@ -88,10 +88,11 @@ type connState interface {
 
 // awaitReady waits until conn publishes Ready, this observer's original socket
 // ends, or ctx expires, whichever comes first. A ClientConn installs its ready
-// picker before it publishes the ready state, so the proof RPC can finish while
-// GetState still says Connecting. Ending the wait with the original socket makes
-// a callback transport lost in that window fail at once, as it did before this
-// wait existed, instead of at the bind deadline. The wait is not an admission:
+// picker before it publishes the ready state, so an RPC (the proof on the
+// plugin's side, Bind on the host's) can finish while GetState still says
+// Connecting. Ending the wait with the original socket makes a transport lost in
+// that window fail at once instead of at the bind deadline. The wait is not an
+// admission:
 // observe still refuses an ended socket and any state other than Ready. It
 // starts no goroutine that outlives it and holds no lock.
 func (o *dialObserver) awaitReady(ctx context.Context, conn connState) {
