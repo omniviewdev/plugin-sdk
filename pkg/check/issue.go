@@ -1,6 +1,11 @@
 package check
 
-import "strconv"
+import (
+	"cmp"
+	"slices"
+	"strconv"
+	"strings"
+)
 
 // MaxIssues is the most issues that Validate returns besides the last one, which counts the rest. A pack that is wrong
 // everywhere gives its author the first MaxIssues in a fixed order and the number that were left out, never a list as
@@ -59,6 +64,11 @@ func (s *issues) add(issue Issue) {
 	if !issue.AuthorOnly {
 		s.refusals++
 	}
+	s.keep(issue)
+}
+
+// keep holds an issue that has been counted as a refusal or not, or counts it as left out.
+func (s *issues) keep(issue Issue) {
 	if len(s.kept) < MaxIssues {
 		s.kept = append(s.kept, issue)
 		return
@@ -67,6 +77,35 @@ func (s *issues) add(issue Issue) {
 	if !issue.AuthorOnly {
 		s.leftRefusals++
 	}
+}
+
+// merge adds the refusals that a further rule found on the check whose issues begin at mark, and counts the
+// left refusals that it did not collect. The issues of the check are then in the order of its fields, and those
+// of one field keep the order in which they were found.
+func (s *issues) merge(mark int, found []Issue, left int) {
+	s.refusals += len(found) + left
+	all := append(slices.Clone(s.kept[mark:]), found...)
+	slices.SortStableFunc(all, func(a, b Issue) int { return cmp.Compare(fieldRank(a.Field), fieldRank(b.Field)) })
+	s.kept = s.kept[:mark]
+	for _, issue := range all {
+		s.keep(issue)
+	}
+	s.left += left
+	s.leftRefusals += left
+}
+
+// fieldRank is the position of a field among the fields of a check, in the order of Check. env is the
+// environment in which the expressions compile, from bind on.
+func fieldRank(field string) int {
+	order := [...]string{
+		"id", "version", "title", "description", "category", "class", "severity", "maturity", "target", "params",
+		"needs", "bind", "env", "each.in", "each.as", "each.key", "each.part", "clock", "when", evidenceName,
+		"message", "fixes", "explains", "same_as", "controls", "skill", "docs", "tests",
+	}
+	return slices.IndexFunc(order[:], func(name string) bool {
+		rest, ok := strings.CutPrefix(field, name)
+		return ok && (rest == "" || rest[0] == '.' || rest[0] == '[')
+	})
 }
 
 // list returns the kept issues and, when there are more, a last one that counts them. It returns nil when there is no

@@ -17,6 +17,8 @@ type entry struct {
 	// label is what an issue of the check calls it: its id when the id is well formed, and its position otherwise. The
 	// position is the one thing about a check that the pack did not choose.
 	label string
+	// skipped says the check is of a pack of another schema, which takes no part in what joins the checks.
+	skipped bool
 }
 
 // linkKey names one link of cause of one check of the set.
@@ -49,10 +51,11 @@ func indexSet(packs []Pack) *setIndex {
 			if !wellFormedID(label) {
 				label = "packs[" + strconv.Itoa(i) + "].checks[" + strconv.Itoa(j) + "]"
 			}
-			if c.Class != "" {
+			skipped := packs[i].Schema != PackSchema
+			if c.Class != "" && !skipped {
 				s.byClass = append(s.byClass, len(s.entries))
 			}
-			s.entries = append(s.entries, entry{check: c, label: label})
+			s.entries = append(s.entries, entry{check: c, label: label, skipped: skipped})
 		}
 	}
 	slices.SortStableFunc(s.byClass, func(a, b int) int {
@@ -183,7 +186,7 @@ func (s *setIndex) readers() *readers {
 	}
 	isReader := make([]bool, len(s.entries))
 	for at := range s.entries {
-		if c := s.entries[at].check; hasFindings(c.Bind) {
+		if c := s.entries[at].check; !s.entries[at].skipped && hasFindings(c.Bind) {
 			isReader[at] = true
 			r.all = append(r.all, at)
 			r.byID[c.ID] = append(r.byID[c.ID], at)
