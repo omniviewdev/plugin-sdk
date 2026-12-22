@@ -1,0 +1,1 @@
+[{"direction":"in","facts":{"tags":["a"]},"name":"web","relation":"owns","type":"apps::v1::Deployment"}]

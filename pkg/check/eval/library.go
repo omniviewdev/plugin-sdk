@@ -49,6 +49,7 @@ type Check struct {
 	template []templatePart
 	// facts holds every fact that any expression reads, ordered by name.
 	facts    []Fact
+	bindings []declaredBinding
 	anchors  []Anchor
 	programs programCache
 }

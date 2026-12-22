@@ -3,6 +3,7 @@ package eval
 import (
 	"context"
 	"slices"
+	"time"
 
 	"cel.dev/cel-go/cel"
 	"cel.dev/cel-go/common/types"
@@ -53,7 +54,9 @@ type binding struct {
 	absent map[string]struct{}
 	self   map[string]any
 	body   bodyState
-	// act is the activation of the evaluation in progress.
+	// act is the activation of the evaluation in progress, and now is its Request.Now. act.bound holds the
+	// bindings that the evaluation read.
+	now   time.Time
 	act   activation
 	meter meter
 	// json and keys are scratch for the evidence and for the keys of an Each list.
@@ -107,6 +110,7 @@ func newBinding(redactor Redactor) *binding {
 	b.self = make(map[string]any, selfFields)
 	b.keys = make(map[string]struct{})
 	b.self[factsField] = b.facts
+	b.act.bound = make(map[string]any)
 	return b
 }
 
@@ -131,6 +135,7 @@ func (b *binding) release() {
 	clear(b.keys)
 	clear(b.json[:cap(b.json)])
 	b.json = b.json[:0]
+	clear(b.act.bound)
 	b.act.element = nil
 	b.body = bodyState{done: false, fail: noFailure()}
 }
@@ -233,6 +238,17 @@ func (b *binding) prepare(ctx context.Context, p *Program) failure {
 			)
 		}
 	}
+	// Each binding is read once, before any program runs, so that one that cannot be read is never a clear.
+	for i := range p.check.bindings {
+		declared := &p.check.bindings[i]
+		fail := b.readBinding(ctx, p, declared)
+		if ctx.Err() != nil {
+			return fail
+		}
+		if fail.failed() {
+			return unknownBecause(fail.reason, "the binding "+declared.name+" cannot be read")
+		}
+	}
 	return noFailure()
 }
 
@@ -244,6 +260,7 @@ type activation struct {
 	now     any
 	element any
 	as      string
+	bound   map[string]any
 }
 
 // ResolveName implements cel.Activation.
@@ -259,7 +276,8 @@ func (a *activation) ResolveName(name string) (any, bool) {
 	if a.as != "" && name == a.as {
 		return a.element, true
 	}
-	return nil, false
+	value, ok := a.bound[name]
+	return value, ok
 }
 
 // Parent implements cel.Activation.

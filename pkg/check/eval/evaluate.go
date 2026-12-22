@@ -92,7 +92,9 @@ func (b *binding) verdicts(
 	dst []Evaluation,
 ) ([]Evaluation, uint64, error) {
 	b.meter = meter{spent: 0}
-	b.act = activation{self: b.self, params: r.params, now: nil, element: nil, as: ""}
+	clear(b.act.bound)
+	b.now = r.now
+	b.act = activation{self: b.self, params: r.params, now: nil, element: nil, as: "", bound: b.act.bound}
 	if p.check.step > 0 {
 		b.act.now = types.Timestamp{Time: r.now.Truncate(p.check.step).UTC()}
 	}

@@ -87,6 +87,9 @@ func (c *Check) readSet(errs *problems) {
 	for _, path := range messagePaths(c.template) {
 		read("message", path, false)
 	}
+	for _, e := range c.fixExpressions() {
+		read(e.field, e.source, false)
+	}
 	for _, name := range slices.Sorted(maps.Keys(explained)) {
 		c.facts = append(c.facts, Fact{Name: name, Required: plain[name] && !optional[name]})
 	}

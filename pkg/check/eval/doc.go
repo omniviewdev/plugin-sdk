@@ -12,4 +12,25 @@
 //
 // An Evaluator judges one Subject at a time with those programs. It reads no clock, keeps what a Redactor allows
 // of the subject, and ends every evaluation in fire, clear or unknown.
+//
+// # Bindings
+//
+// An expression reads each binding of its check (check.Binding) as a variable with the binding's name. The
+// Subject's BindingReader gives the values. Every declared binding is read once in an evaluation, before any
+// program runs, in the order of the names; one that cannot be read makes the evaluation unknown with its
+// reason, never a clear. A variable of a macro shadows a binding of its name. The shapes are those of package
+// check, and testdata/bindings pins them:
+//
+//   - related: a list of {type, name, relation, direction, facts}, at most related.max, or
+//     check.MaxRelatedNodes
+//   - history, changes: a list of {at, before, after}; count: an int; versions: a list of {at, value}. At most
+//     MaxHistoryItems
+//   - metric: {value, at, unit}
+//   - events: a list of {at, reason, severity, message, count}, at most MaxEvents
+//   - findings: a list of {fingerprint, check, class, severity, part}
+//   - detector: a bool, number or string, or a map of these
+//
+// at is a timestamp. A list beyond its cap is over-budget, and a value beyond the protocol's rule for one
+// (resourcev2.ValidateValue) is over-budget or invalid by that rule. The params of a fix and its rollback also
+// read evidence.<name>; they are compiled and not run.
 package eval

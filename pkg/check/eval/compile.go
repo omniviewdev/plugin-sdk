@@ -2,7 +2,9 @@ package eval
 
 import (
 	"fmt"
+	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -18,14 +20,16 @@ import (
 // The names of the variables of the check predicate profile, and of the two object types that the checker
 // knows them by.
 const (
-	selfVar     = "self"
-	paramsVar   = "params"
-	nowVar      = "now"
-	factsField  = "facts"
-	bodyField   = "body"
-	selfType    = "omniview.check.Self"
-	paramsType  = "omniview.check.Params"
-	resourceVar = "resource" // the variable of the body environment that holds the body
+	selfVar      = "self"
+	paramsVar    = "params"
+	nowVar       = "now"
+	factsField   = "facts"
+	bodyField    = "body"
+	selfType     = "omniview.check.Self"
+	paramsType   = "omniview.check.Params"
+	evidenceVar  = "evidence" // the variable of the expressions of a fix
+	evidenceType = "omniview.check.Evidence"
+	resourceVar  = "resource" // the variable of the body environment that holds the body
 )
 
 // compileCheck turns one check that check.Validate does not refuse into a compiled check, or says what is
@@ -45,6 +49,7 @@ func compileCheck(label string, data *check.Check) (*Check, problems) {
 		template:  nil,
 		facts:     nil,
 		anchors:   nil,
+		bindings:  nil,
 		programs:  programCache{mu: sync.Mutex{}, entries: nil},
 	}
 	var errs problems
@@ -68,6 +73,7 @@ func compileCheck(label string, data *check.Check) (*Check, problems) {
 	}
 	slices.SortFunc(c.evidence, func(a, b evidenceSource) int { return strings.Compare(a.name, b.name) })
 	c.template = parseTemplate(c.data.Message)
+	c.bindings = declaredBindings(c.data.Bind)
 	if len(errs.kept) == 0 {
 		c.readSet(&errs)
 	}
@@ -207,7 +213,7 @@ func (c *Check) compile(env Env) programEntry {
 		segments: nil,
 		static:   false,
 	}
-	checking, err := c.environment(env)
+	checking, structs, err := c.environment(env)
 	if err != nil {
 		c.failf(&errs, "env", "%s", err)
 		return programEntry{program: nil, found: errs, issues: nil}
@@ -229,15 +235,66 @@ func (c *Check) compile(env Env) programEntry {
 		)
 	}
 	p.evidence = make([]evidenceProgram, 0, len(c.evidence))
+	evidence := make(map[string]*types.Type, len(c.evidence))
 	for _, source := range c.evidence {
-		prog, _ := c.expression(checking, "evidence.*", source.expression, &errs)
+		prog, valueType := c.expression(checking, "evidence.*", source.expression, &errs)
 		p.evidence = append(p.evidence, evidenceProgram{name: source.name, prog: prog})
+		if valueType != nil {
+			evidence[source.name] = valueType
+		}
 	}
 	p.segments, p.static = c.compileMessage(checking, &errs)
+	// An evidence expression that does not compile would be reported again by every fix that reads it.
+	if len(evidence) == len(c.evidence) {
+		c.compileFixes(checking, structs, evidence, &errs)
+	}
 	if len(errs.kept) > 0 {
 		return programEntry{program: nil, found: errs, issues: nil}
 	}
 	return programEntry{program: p, found: errs, issues: nil}
+}
+
+// fixExpression is one expression of a fix, and the field that holds it.
+type fixExpression struct{ field, source string }
+
+// fixExpressions returns the expressions that give the params of the actions of the fixes and their rollbacks,
+// in the order of the fixes and then of the names of the params.
+func (c *Check) fixExpressions() []fixExpression {
+	var out []fixExpression
+	add := func(field string, params map[string]string) {
+		for _, name := range slices.Sorted(maps.Keys(params)) {
+			out = append(out, fixExpression{field: field, source: params[name]})
+		}
+	}
+	for i := range c.data.Fixes {
+		fix := &c.data.Fixes[i]
+		at := "fixes[" + strconv.Itoa(i) + "]"
+		add(at+".params.*", fix.Params)
+		if fix.Rollback != nil {
+			add(at+".rollback.params.*", fix.Rollback.Params)
+		}
+	}
+	return out
+}
+
+// compileFixes checks the expressions of the fixes, which read what the predicate reads and also evidence. The
+// programs are not kept: the code that runs a fix does not exist yet.
+func (c *Check) compileFixes(
+	env *cel.Env, structs map[string]map[string]*types.Type, evidence map[string]*types.Type, errs *problems,
+) {
+	expressions := c.fixExpressions()
+	if len(expressions) == 0 {
+		return
+	}
+	structs[evidenceType] = evidence
+	extended, err := env.Extend(cel.Variable(evidenceVar, cel.ObjectType(evidenceType)))
+	if err != nil {
+		c.failf(errs, "fixes", "%s", errEnvironment)
+		return
+	}
+	for _, e := range expressions {
+		c.expression(extended, e.field, e.source, errs)
+	}
 }
 
 // compileEach compiles the list and the key of Each, and returns the environment in which the other expressions
@@ -286,9 +343,9 @@ func typeName(t *types.Type) string {
 	case types.StructKind:
 		return "object"
 	case types.ListKind:
-		return "list"
+		return kindList
 	case types.MapKind:
-		return "map"
+		return kindMap
 	default:
 		return t.TypeName()
 	}
@@ -414,19 +471,20 @@ func firstIssue(issues *cel.Issues) string {
 }
 
 // environment builds the checking environment of the check against one Env: the profile's parser plus the
-// variables self, params and, for a check that sets Clock, now. Its errors are fixed sentences or those of
+// variables self, params, the bindings and, for a check that sets Clock, now. It also returns the object types
+// that the environment's provider knows, to which a caller may add. Its errors are fixed sentences or those of
 // package celprofile.
-func (c *Check) environment(env Env) (*cel.Env, error) {
+func (c *Check) environment(env Env) (*cel.Env, map[string]map[string]*types.Type, error) {
 	parser, err := celprofile.Parser()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	inner := parser.CELTypeProvider()
 	body := types.DynType
 	if c.needsBody && env.Body != nil {
 		probe, probeErr := parser.Extend(env.Body.Options...)
 		if probeErr != nil {
-			return nil, errBodyEnvironment
+			return nil, nil, errBodyEnvironment
 		}
 		inner = probe.CELTypeProvider()
 		body = variableType(probe, resourceVar)
@@ -435,22 +493,24 @@ func (c *Check) environment(env Env) (*cel.Env, error) {
 	if c.needsBody {
 		self[bodyField] = body
 	}
+	structs := bindingStructs()
+	structs[selfType], structs[paramsType] = self, c.params.fields
 	options := []cel.EnvOption{
-		cel.CustomTypeProvider(&shapes{inner: inner, structs: map[string]map[string]*types.Type{
-			selfType:   self,
-			paramsType: c.params.fields,
-		}}),
+		cel.CustomTypeProvider(&shapes{inner: inner, structs: structs}),
 		cel.Variable(selfVar, cel.ObjectType(selfType)),
 		cel.Variable(paramsVar, cel.ObjectType(paramsType)),
 	}
 	if c.step > 0 {
 		options = append(options, cel.Variable(nowVar, cel.TimestampType))
 	}
+	for _, declared := range c.bindings {
+		options = append(options, cel.Variable(declared.name, bindingType(declared.declaration)))
+	}
 	extended, err := parser.Extend(options...)
 	if err != nil {
-		return nil, errEnvironment
+		return nil, nil, errEnvironment
 	}
-	return extended, nil
+	return extended, structs, nil
 }
 
 // variableType is the type that env declares for a variable.

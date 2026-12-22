@@ -104,7 +104,7 @@ func BenchmarkEvaluate(b *testing.B) {
 		{"no-cost-tracking", []cel.ProgramOption{cel.EvalOptions(cel.OptOptimize)}},
 	} {
 		b.Run(variant.name, func(b *testing.B) {
-			env, err := f.compiled.environment(Env{})
+			env, _, err := f.compiled.environment(Env{})
 			if err != nil {
 				b.Fatal(err)
 			}
