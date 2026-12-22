@@ -1,0 +1,5 @@
+{
+  "verdict": "unverified",
+  "subject": { "id": "kubernetes", "version": "0.21.2" },
+  "findings": [{ "rule": "K007", "severity": "info" }]
+}

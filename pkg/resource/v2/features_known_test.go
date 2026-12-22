@@ -50,6 +50,39 @@ func TestKnownFeaturesAreTheDeclaredFeatures(t *testing.T) {
 	require.Error(t, resourcev2.ValidateFeatures(resourcev2.FeatureSet{Traits: []resourcev2.Feature{"notATrait"}}))
 }
 
+// The negotiated traits are the ones whose own comments say the host announces them and a plugin states or sends them
+// only to a host that announced: a host that predates one is never told. They are a subset of the known traits, none
+// twice, and a list that is a copy. The contract index marks exactly these, so a plugin that lists one against an
+// older host loses the feature and loads.
+func TestNegotiatedFeaturesAreAnnouncementGated(t *testing.T) {
+	negotiated := resourcev2.NegotiatedFeatures()
+	known := resourcev2.KnownFeatures()
+	require.NotEmpty(t, negotiated)
+	require.Len(t, slices.Compact(slices.Sorted(slices.Values(negotiated))), len(negotiated))
+	for _, trait := range negotiated {
+		require.Contains(t, known, trait)
+	}
+	for _, announced := range []resourcev2.Feature{
+		resourcev2.FeatureDerivedFacts, resourcev2.FeatureEnvironmentIdentity, resourcev2.FeatureHistoryDeclarations,
+		resourcev2.FeatureActionCancellation, resourcev2.FeatureActionReceipts, resourcev2.FeatureActionPreview,
+		resourcev2.FeatureActionAccess, resourcev2.FeatureLinkKeys, resourcev2.FeatureConnectionKeys,
+		resourcev2.FeaturePointReads, resourcev2.FeatureSearchMetadata, resourcev2.FeatureTypePresentation,
+		resourcev2.FeatureMutationDryRun, resourcev2.FeatureMutationPatch,
+	} {
+		require.Contains(t, negotiated, announced)
+	}
+	// The traits of the first transport are stated to every host and are not negotiated.
+	for _, first := range []resourcev2.Feature{
+		resourcev2.FeatureConnections, resourcev2.FeatureConnectionReadiness, resourcev2.FeaturePresentation,
+		resourcev2.FeatureSchemaResolver, resourcev2.FeatureHealth, resourcev2.FeatureActionCatalog,
+		resourcev2.FeatureStreamingActions, resourcev2.FeatureSourceSessions, resourcev2.FeaturePreparedActions,
+	} {
+		require.NotContains(t, negotiated, first)
+	}
+	negotiated[0] = "changed"
+	require.NotEqual(t, resourcev2.Feature("changed"), resourcev2.NegotiatedFeatures()[0])
+}
+
 // A caller that edits the list it got does not edit the SDK's.
 func TestKnownFeaturesReturnsACopy(t *testing.T) {
 	first := resourcev2.KnownFeatures()

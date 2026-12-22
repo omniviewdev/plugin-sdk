@@ -235,6 +235,33 @@ var knownFeatures = []Feature{
 // returns a new slice.
 func KnownFeatures() []Feature { return slices.Clone(knownFeatures) }
 
+// negotiatedFeatures are the traits that a host announces and a plugin states or sends only to a host that announced
+// it, as the comment of each says: a host that predates one is never told, and a plugin on a newer SDK works without
+// it. The traits of the first transport are not here: every host is told them. The contract index marks these, so a
+// check can tell a feature that is lost from a plugin that cannot load.
+//
+//nolint:gochecknoglobals // Read-only table.
+var negotiatedFeatures = []Feature{
+	FeatureDerivedFacts,
+	FeatureEnvironmentIdentity,
+	FeatureHistoryDeclarations,
+	FeatureActionCancellation,
+	FeatureActionReceipts,
+	FeatureActionPreview,
+	FeatureActionAccess,
+	FeatureLinkKeys,
+	FeatureConnectionKeys,
+	FeaturePointReads,
+	FeatureSearchMetadata,
+	FeatureTypePresentation,
+	FeatureMutationDryRun,
+	FeatureMutationPatch,
+}
+
+// NegotiatedFeatures returns the traits that are announced before they are stated, in the order of the table. Each
+// call returns a new slice.
+func NegotiatedFeatures() []Feature { return slices.Clone(negotiatedFeatures) }
+
 // ValidateFeatures rejects duplicate, conflicting, or unknown trait names.
 // Unknown traits return UNSUPPORTED; malformed declarations return INVALID_REQUEST.
 func ValidateFeatures(f FeatureSet) error {

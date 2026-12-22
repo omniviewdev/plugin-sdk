@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	credentialprotocol "github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
@@ -52,6 +53,9 @@ func resourceTraitItems(fs.FS) ([]string, error) {
 	for _, feature := range resourcev2.KnownFeatures() {
 		keys = append(keys, "trait:"+string(feature))
 	}
+	for _, feature := range resourcev2.NegotiatedFeatures() {
+		keys = append(keys, contract.NegotiatedKey("trait:"+string(feature)))
+	}
 	return keys, nil
 }
 
@@ -59,6 +63,9 @@ func credentialTraitItems(fs.FS) ([]string, error) {
 	var keys []string
 	for _, feature := range credentialprotocol.KnownFeatures() {
 		keys = append(keys, "trait:"+string(feature))
+	}
+	for _, feature := range credentialprotocol.NegotiatedFeatures() {
+		keys = append(keys, contract.NegotiatedKey("trait:"+string(feature)))
 	}
 	return keys, nil
 }

@@ -1,0 +1,7 @@
+{
+  "verdict": "pass",
+  "findings": [
+    { "rule": "K003", "severity": "warning", "surface": "sdk/resource@5" },
+    { "rule": "K004", "severity": "warning", "surface": "sdk/resource@5", "item": "trait:derivedFacts" }
+  ]
+}

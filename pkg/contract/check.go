@@ -1,0 +1,490 @@
+package contract
+
+import (
+	"io/fs"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+)
+
+// The facts check, tier 1: does this build of Omniview, or of the SDK, offer what this plugin says it uses. It is the
+// check that every gate runs (install, load, auto-update, the listing, `ov plugin verify`), so it is cheap and total:
+//
+//   - The input is untrusted. A facts document is read through ParseFacts (size cap, strict members, required
+//     members, bounded counts); the index is checked for the rows that the facts use; every name that a report shows
+//     passed the format's checks and is shown escaped and cut.
+//   - It reads nothing but its arguments: no file, no network. The embedded index and snapshots are memory, and each
+//     is parsed once per process.
+//   - The answer is conservative. A surface or item the index lacks, another major, and a revision above the build's
+//     are errors, and an error is a refusal; a plugin with no facts, an index that cannot be believed and an item that
+//     cannot be resolved are not the plugin's fault and are not refused, but they are never a pass: the verdict is
+//     unverified and a finding says why.
+//
+// Who produces and who consumes a surface (its direction) does not change a verdict: a host that is older than the
+// plugin cannot serve what the plugin asks for, and cannot read what the plugin writes, so both are errors, and a
+// build that is newer than the plugin is compatible, because additions never break (change control, PR 19). The
+// direction chooses the hint: who has to update. The one exception is a trait that the index marks as negotiated
+// (negotiated:trait:<name>, written by the generator from the code that knows): a host announces it and a plugin
+// states it only in answer, so a plugin that lists one the build lacks loses that feature and loads, and the finding
+// is a warning. The marker is read from the SDK index of this build, never inferred from the prefix of a key: a
+// capability is never negotiated, and a trait that no index marks is an error.
+
+// tier is the tier of the facts check.
+const tier = 1
+
+// stageContract is the stage of the findings of this check.
+const stageContract = "contract"
+
+// maxListed is how many ids a message lists before it counts the rest.
+const maxListed = 4
+
+// unknownText stands in a report where the subject or the target cannot be written as it was given.
+const unknownText = "unknown"
+
+// sdkMarkers are the negotiated markers of this build's SDK index, by surface id: the keys of the items that it marks.
+//
+//nolint:gochecknoglobals // The once of the markers.
+var sdkMarkers = sync.OnceValue(func() map[string]map[string]bool {
+	markers := map[string]map[string]bool{}
+	index, err := SDKIndex()
+	if err != nil {
+		return markers
+	}
+	for _, row := range index.Surfaces {
+		for _, it := range row.Items {
+			if marked, isMarker := strings.CutPrefix(it.Key, NegotiatedKind+":"); isMarker {
+				if markers[row.ID] == nil {
+					markers[row.ID] = map[string]bool{}
+				}
+				markers[row.ID][marked] = true
+			}
+		}
+	}
+	return markers
+})
+
+// markedNegotiated is whether the SDK index of this build marks the item of the surface as negotiated.
+func markedNegotiated(surface, key string) bool { return sdkMarkers()[surface][key] }
+
+// CheckDocument checks the facts file of a plugin archive against an index. document is the bytes of contract.json, or
+// nil when the archive has none, which is K007 and not a refusal. A file that is there and cannot be read, an empty
+// one included, is a refusal (contract.facts-invalid): the archive is defective. subject names the plugin for a report
+// that has no readable facts; it is written only if it is fit to be.
+func CheckDocument(subject Plugin, document []byte, index Index) VerifyReport {
+	if document == nil {
+		return Check(NoFacts(subject), index)
+	}
+	facts, err := ParseFacts(document)
+	if err != nil {
+		report := newReport(subject, index)
+		return report.Add(stageFinding(RuleFactsInvalid))
+	}
+	return Check(facts, index)
+}
+
+// Check checks facts against an index and reports, per surface the plugin uses:
+//
+//	K001  the index has no such surface (under any major)
+//	K002  the index has the surface at other majors only
+//	K003  the plugin needs a revision above the index's (a plugin that is newer than the build)
+//	K004  an item that the plugin lists is not in the index at that major
+//
+// and K007 for facts that are absent. A detail item (a field, a value, a reservation, a JSON property) is not in an
+// index; it is looked up in the snapshot of the build that the row describes, which Check has for the surfaces of this
+// SDK build (the row must be that build's: the same revision and digest). Where no snapshot stands in, the item is
+// unverifiable, a finding of its own that makes the verdict unverified: it is never passed. Facts that fail
+// ValidateFacts are a refusal of their own; an index row that cannot be believed is the checker's failure
+// (contract.index-invalid), a warning with the verdict unverified. The findings are ordered by surface, then K003
+// before the items, items in ascending order, errors before the rest, at most MaxFindings of them, the notice that
+// says more were left out included.
+func Check(facts Facts, index Index) VerifyReport { return check(facts, index, embeddedDetails) }
+
+// CheckWithSnapshots is Check with the snapshot files of the build that the index describes, in a directory on disk
+// (a host's, an archive's). The directory is opened as a root and read as CompareDirectories reads one: an entry that
+// is not a regular file (a link, a pipe, a device) is refused before it is opened, a file is opened without blocking,
+// nothing leads out of the directory, and at most MaxFolderBytes are read in all. A snapshot is read only for a
+// surface that has a detail item, and is used only if it is the one the row describes: the same revision and digest,
+// and its own digest right. Anything else, a directory that cannot be opened included, leaves the item unverifiable.
+func CheckWithSnapshots(facts Facts, index Index, dir string) VerifyReport {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return check(facts, index, noDetails)
+	}
+	defer root.Close()
+	return check(facts, index, folderDetails(rootFolder{root}))
+}
+
+// noDetails is the source that has no snapshot.
+func noDetails(Snapshot) (Snapshot, bool) { return Snapshot{}, false }
+
+// detailSource gives the snapshot of the build that a row describes, if it has it.
+type detailSource func(row Snapshot) (Snapshot, bool)
+
+func check(facts Facts, index Index, details detailSource) VerifyReport {
+	report := newReport(facts.Plugin, index)
+	if facts.Format == "" {
+		return report.Add(stageFinding("K007"))
+	}
+	if err := ValidateFacts(facts); err != nil {
+		return report.Add(stageFinding(RuleFactsInvalid))
+	}
+	if err := validateHeader(index); err != nil {
+		return report.Add(stageFinding(RuleIndexInvalid))
+	}
+	c := collector{}
+	ref := newReference(index, details)
+	for _, use := range orderedUses(facts.Uses) {
+		if !ref.check(&c, use) {
+			return report.Add(stageFinding(RuleIndexInvalid))
+		}
+	}
+	report.Findings = c.findings()
+	report.Verdict = c.verdict()
+	return report
+}
+
+// matches is whether a snapshot is the one a row describes: the same revision and digest, and a digest that is that
+// of its own items.
+func matches(snapshot, row Snapshot) bool {
+	return row.Digest != "" && snapshot.Revision == row.Revision && snapshot.Digest == row.Digest &&
+		validateSnapshot(snapshot, true) == nil
+}
+
+// embeddedSnapshots caches the parsed embedded snapshots by surface id: at most the surfaces of the table.
+var embeddedSnapshots sync.Map //nolint:gochecknoglobals // The cache of the embedded snapshots.
+
+// embeddedDetails is the source of Check: the embedded snapshot of the row's surface, if the row is that build's.
+func embeddedDetails(row Snapshot) (Snapshot, bool) {
+	if row.Digest == "" {
+		return Snapshot{}, false
+	}
+	cached, found := embeddedSnapshots.Load(row.ID)
+	if !found {
+		snapshot, err := EmbeddedSnapshot(row.ID)
+		if err != nil || validateSnapshot(snapshot, true) != nil {
+			return Snapshot{}, false // Not cached: an id of the facts that is not a surface costs nothing to keep.
+		}
+		cached, _ = embeddedSnapshots.LoadOrStore(row.ID, snapshot)
+	}
+	snapshot, _ := cached.(Snapshot)
+	return snapshot, matches(snapshot, row)
+}
+
+// folderDetails is the source of CheckWithSnapshots: the files of a folder, read within MaxFolderBytes in all.
+func folderDetails(folder fs.FS) detailSource {
+	budget := MaxFolderBytes
+	return func(row Snapshot) (Snapshot, bool) {
+		if row.Digest == "" || budget <= 0 {
+			return Snapshot{}, false
+		}
+		snapshot, read, err := readSnapshot(folder, row.ID, min(MaxIndexBytes, budget))
+		budget -= read
+		if err != nil || !matches(snapshot, row) {
+			return Snapshot{}, false
+		}
+		return snapshot, true
+	}
+}
+
+// newReport is the report with its header and no findings: the subject if it is fit to be written, and the target of
+// the index if its header is.
+func newReport(subject Plugin, index Index) VerifyReport {
+	if !validPlugin(subject) {
+		subject = Plugin{ID: unknownText, Version: unknownText}
+	}
+	target := Target{Owner: "host", Version: unknownText}
+	if validateHeader(index) == nil {
+		target = Target{Owner: index.Build.Owner, Version: index.Build.Version, Commit: index.Build.Commit}
+	}
+	return VerifyReport{
+		Format: VerifyFormat, Subject: subject, Target: target, Tier: tier, Verdict: VerifyPass,
+		Findings: []Finding{},
+	}
+}
+
+// stageFinding is the finding of a rule whose sentence has nothing to fill in.
+func stageFinding(id string) Finding {
+	rule, _ := LookupRule(id)
+	return Finding{Stage: stageContract, Rule: id, Severity: rule.Severity, Message: rule.Sentence}
+}
+
+// collector keeps the findings of a report, bounded: errors and the rest each up to MaxFindings, however many there
+// are, a count of what did not fit, and whether any finding was an error or left the plugin unverified, which the
+// verdict is made from whatever was kept.
+type collector struct {
+	errs, rest []Finding
+	left       int
+	failed     bool
+	unverified bool
+}
+
+func (c *collector) add(finding Finding) {
+	c.unverified = c.unverified || unverifying(finding.Rule)
+	if finding.Severity == SeverityError {
+		c.failed = true
+		if len(c.errs) < MaxFindings {
+			c.errs = append(c.errs, finding)
+		} else {
+			c.left++
+		}
+		return
+	}
+	if len(c.rest) < MaxFindings {
+		c.rest = append(c.rest, finding)
+	} else {
+		c.left++
+	}
+}
+
+func (c *collector) verdict() VerifyVerdict {
+	switch {
+	case c.failed:
+		return VerifyFail
+	case c.unverified:
+		return VerifyUnverified
+	}
+	return VerifyPass
+}
+
+// findings are the errors, then the rest, within the one bound of the report.
+func (c *collector) findings() []Finding {
+	all := make([]Finding, 0, len(c.errs)+len(c.rest)+1)
+	all = append(all, c.errs...)
+	all = append(all, c.rest...)
+	if c.left > 0 {
+		all = append(all, truncation(c.left))
+	}
+	return bound(all)
+}
+
+// reference is an index as the check reads it: its rows by id, and, when a surface is missing, its majors by name.
+type reference struct {
+	index   Index
+	rows    map[string]int
+	majors  map[string][]string
+	details detailSource
+}
+
+func newReference(index Index, details detailSource) *reference {
+	rows := make(map[string]int, len(index.Surfaces))
+	for i, row := range index.Surfaces {
+		if _, twice := rows[row.ID]; twice {
+			rows[row.ID] = -1 // Two rows of one id: neither can be believed.
+		} else {
+			rows[row.ID] = i
+		}
+	}
+	return &reference{index: index, rows: rows, details: details}
+}
+
+// majorsOf are the ids that the index has of a surface name, in ascending order of major.
+func (r *reference) majorsOf(name string) []string {
+	if r.majors == nil {
+		r.majors = map[string][]string{}
+		for _, row := range r.index.Surfaces {
+			if prefix, _, found := strings.Cut(row.ID, "@"); found && validID(row.ID) {
+				r.majors[prefix] = append(r.majors[prefix], row.ID)
+			}
+		}
+		for _, ids := range r.majors {
+			slices.SortFunc(ids, compareMajors)
+		}
+	}
+	return r.majors[name]
+}
+
+// compareMajors orders two ids of one name by the number after the @.
+func compareMajors(a, b string) int {
+	_, majorA, _ := strings.Cut(a, "@")
+	_, majorB, _ := strings.Cut(b, "@")
+	if len(majorA) != len(majorB) {
+		return len(majorA) - len(majorB)
+	}
+	return strings.Compare(majorA, majorB)
+}
+
+// hasKey is whether an ascending list of items has the key.
+func hasKey(items []Item, key string) bool {
+	_, found := slices.BinarySearchFunc(items, key, func(it Item, key string) int { return strings.Compare(it.Key, key) })
+	return found
+}
+
+// check adds the findings of one use. It is false when the index row for the surface cannot be believed.
+func (r *reference) check(c *collector, use Use) bool {
+	at, found := r.rows[use.Surface]
+	if !found {
+		c.add(r.missing(use))
+		return true
+	}
+	if at < 0 {
+		return false
+	}
+	row := r.index.Surfaces[at]
+	if validateSnapshot(row, false) != nil {
+		return false
+	}
+	hint := hintFor(row.Direction)
+	items := orderedKeys(use.Items)
+	if use.Required > row.Revision {
+		finding := Finding{
+			Stage: stageContract, Rule: "K003", Severity: SeverityError, Surface: use.Surface, Hint: hint,
+			Message: sentence("K003", "surface", shown(use.Surface), "n", strconv.Itoa(use.Required),
+				"m", strconv.Itoa(row.Revision)),
+		}
+		if lostNegotiated(use.Surface, row, items) {
+			finding.Severity = SeverityWarning
+		}
+		c.add(finding)
+	}
+	view := detailView{source: r.details, row: row}
+	unverifiable := 0
+	for _, key := range items {
+		switch {
+		case IsDetail(key):
+			snapshot, resolved := view.snapshot()
+			if !resolved {
+				unverifiable++
+				continue
+			}
+			if hasKey(snapshot.Items, key) {
+				continue
+			}
+		case hasKey(row.Items, key):
+			continue
+		}
+		finding := Finding{
+			Stage: stageContract, Rule: "K004", Severity: SeverityError, Surface: use.Surface, Item: key, Hint: hint,
+			Message: sentence("K004", "item", shown(key), "surface", shown(use.Surface)),
+		}
+		if markedNegotiated(use.Surface, key) {
+			finding.Severity = SeverityWarning
+		}
+		c.add(finding)
+	}
+	if unverifiable > 0 {
+		finding := stageFinding(RuleDetailUnverifiable)
+		finding.Surface = use.Surface
+		finding.Message = sentence(RuleDetailUnverifiable, "count", countOf(unverifiable), "surface", shown(use.Surface))
+		c.add(finding)
+	}
+	return true
+}
+
+// countOf writes a number of items.
+func countOf(n int) string {
+	if n == 1 {
+		return "1 item"
+	}
+	return strconv.Itoa(n) + " items"
+}
+
+// lostNegotiated is whether the plugin lists items and every one is a feature the build lacks that the SDK index
+// marks as negotiated: the plugin then loses those features and loads. One item that is not (or that the build has,
+// which makes the claim of a newer revision an inflated one) leaves the finding an error.
+func lostNegotiated(surface string, row Snapshot, items []string) bool {
+	for _, key := range items {
+		if !markedNegotiated(surface, key) || hasKey(row.Items, key) {
+			return false
+		}
+	}
+	return len(items) > 0
+}
+
+// detailView resolves the detail items of one use against the snapshot of the row, at most once.
+type detailView struct {
+	source   detailSource
+	row      Snapshot
+	resolved bool
+	have     bool
+	found    Snapshot
+}
+
+// snapshot is the snapshot that holds the detail of the row, if there is one: the row itself when it holds every item
+// (its digest is that of its own items), else the one the source has for the row.
+func (v *detailView) snapshot() (Snapshot, bool) {
+	if !v.resolved {
+		v.resolved = true
+		if complete(v.row) {
+			v.found, v.have = v.row, true
+		} else {
+			v.found, v.have = v.source(v.row)
+		}
+	}
+	return v.found, v.have
+}
+
+// missing is the finding for a surface that the index lacks: K002 when it has the name at other majors, else K001.
+func (r *reference) missing(use Use) Finding {
+	name, _, _ := strings.Cut(use.Surface, "@")
+	have := r.majorsOf(name)
+	if len(have) == 0 {
+		return Finding{
+			Stage: stageContract, Rule: "K001", Severity: SeverityError, Surface: use.Surface,
+			Message: sentence("K001", "surface", shown(use.Surface)),
+		}
+	}
+	link := "docs/contract/MIGRATING.md"
+	hint := ""
+	if strings.HasPrefix(use.Surface, IndexOwnerSDK+"/") {
+		link = "docs/plugins/MIGRATING.md"
+		hint = "Rebuild the plugin against the current plugin SDK."
+	}
+	return Finding{
+		Stage: stageContract, Rule: "K002", Severity: SeverityError, Surface: use.Surface, Hint: hint,
+		Message: sentence("K002", "surface", shown(use.Surface), "host", list(have), "migrating", link),
+	}
+}
+
+// list writes ids as "a", "a and b", "a, b and c", at most four of them and the number of the rest.
+func list(ids []string) string {
+	more := 0
+	if len(ids) > maxListed {
+		more, ids = len(ids)-maxListed, ids[:maxListed]
+	}
+	var text strings.Builder
+	for i, id := range ids {
+		switch {
+		case i == 0:
+		case i == len(ids)-1 && more == 0:
+			text.WriteString(" and ")
+		default:
+			text.WriteString(", ")
+		}
+		text.WriteString(shown(id))
+	}
+	if more > 0 {
+		text.WriteString(" and " + strconv.Itoa(more) + " more")
+	}
+	return text.String()
+}
+
+// hintFor is who has to update, by who produces the surface.
+func hintFor(direction string) string {
+	if direction == Provided {
+		return "This Omniview supplies this surface. Update Omniview."
+	}
+	return "The plugin writes what this Omniview reads. Update Omniview, or install a plugin built for it."
+}
+
+// orderedUses are the uses in ascending order of surface, as they are when the build wrote them; a list that is not is
+// sorted as a copy.
+func orderedUses(uses []Use) []Use {
+	if slices.IsSortedFunc(uses, func(a, b Use) int { return strings.Compare(a.Surface, b.Surface) }) {
+		return uses
+	}
+	sorted := slices.Clone(uses)
+	slices.SortFunc(sorted, func(a, b Use) int { return strings.Compare(a.Surface, b.Surface) })
+	return sorted
+}
+
+// orderedKeys are keys in ascending order, as a copy only when they are not.
+func orderedKeys(keys []string) []string {
+	if slices.IsSorted(keys) {
+		return keys
+	}
+	sorted := slices.Clone(keys)
+	slices.Sort(sorted)
+	return sorted
+}

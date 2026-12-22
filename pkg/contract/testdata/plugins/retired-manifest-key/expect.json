@@ -1,0 +1,4 @@
+{
+  "verdict": "fail",
+  "findings": [{ "rule": "K009", "severity": "error" }]
+}

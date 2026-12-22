@@ -22,6 +22,49 @@ func writeSnapshots(t *testing.T, dir string, snapshots ...contract.Snapshot) {
 	}
 }
 
+// CheckWithSnapshots takes the directory of the snapshots of the build and reads it as CompareDirectories does: through
+// an os.Root, regular files only and refused before they are opened (a link, inside or outside the folder, and a pipe
+// are not opened, and a pipe cannot hold the check up), within the folder bound. Anything it cannot use leaves the
+// detail unverifiable, which is not a pass; a directory that is not there is the same.
+func TestCheckWithSnapshotsReadsADirectoryWithinItsRoot(t *testing.T) {
+	detail := item("field:x.M.f=1:singular:string:json=f", 1)
+	full := surfaceOf(hostRow, 2, detail, item(rpcA, 0))
+	index := indexOf(rowOf(full))
+	facts := factsOf(use(hostRow, 1, detail.Key))
+	unverifiable := func(report contract.VerifyReport, name string) {
+		t.Helper()
+		require.Equal(t, contract.VerifyUnverified, report.Verdict, name)
+		require.Equal(t, []string{"contract.detail-unverifiable info"}, rulesOf(report), name)
+	}
+
+	dir := t.TempDir()
+	writeSnapshots(t, dir, full)
+	pass := contract.CheckWithSnapshots(facts, index, dir)
+	require.Equal(t, contract.VerifyPass, pass.Verdict, "%+v", pass.Findings)
+
+	outside := t.TempDir()
+	writeSnapshots(t, outside, full)
+	linked := t.TempDir()
+	require.NoError(t, os.Symlink(filepath.Join(outside, contract.SnapshotFile(hostRow)),
+		filepath.Join(linked, contract.SnapshotFile(hostRow))))
+	unverifiable(contract.CheckWithSnapshots(facts, index, linked), "a link out of the folder")
+
+	inside := t.TempDir()
+	writeSnapshots(t, inside, full)
+	require.NoError(t, os.Rename(filepath.Join(inside, contract.SnapshotFile(hostRow)),
+		filepath.Join(inside, "real.json")))
+	require.NoError(t, os.Symlink("real.json", filepath.Join(inside, contract.SnapshotFile(hostRow))))
+	unverifiable(contract.CheckWithSnapshots(facts, index, inside), "a link inside the folder")
+
+	piped := t.TempDir()
+	require.NoError(t, syscall.Mkfifo(filepath.Join(piped, contract.SnapshotFile(hostRow)), 0o600))
+	unverifiable(contract.CheckWithSnapshots(facts, index, piped), "a pipe, which is not opened")
+
+	unverifiable(contract.CheckWithSnapshots(facts, index, filepath.Join(dir, "absent")), "a directory that is not there")
+	unverifiable(contract.CheckWithSnapshots(facts, index, filepath.Join(dir, contract.SnapshotFile(hostRow))),
+		"a path that is a file")
+}
+
 // A folder on disk is read through the root of the folder, as regular files only: a link, to a file outside the folder
 // or inside it, and a pipe, are unreadable and never opened (a pipe with no writer would block the open).
 func TestADirectoryIsReadWithinItsRoot(t *testing.T) {

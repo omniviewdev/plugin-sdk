@@ -97,6 +97,15 @@ type Index struct {
 	Surfaces []Snapshot `json:"surfaces"`
 }
 
+// NegotiatedKind is the kind of an item that marks another: negotiated:trait:<name> says that the trait is announced
+// before it is stated, so a plugin that names it still loads against a build that lacks it. The marker is data of the
+// index, written by the generator from the code that knows; a checker reads it and never infers it from the prefix of
+// a key. A capability is never marked.
+const NegotiatedKind = "negotiated"
+
+// NegotiatedKey is the key of the item that marks key as negotiated.
+func NegotiatedKey(key string) string { return NegotiatedKind + ":" + key }
+
 // IsDetail reports whether an item key is detail: held by the snapshot file of its surface and not by the index. The
 // detail kinds are field, value, reserved and prop: the number, label and type of a field, an enum value, a
 // reservation and a JSON property. The index holds the structure around them, which is what a check against a build

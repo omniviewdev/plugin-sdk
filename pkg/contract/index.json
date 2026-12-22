@@ -174,14 +174,14 @@
     {
       "id": "sdk/resource@5",
       "native": "ResourceWire",
-      "revision": 1,
+      "revision": 2,
       "kind": [
         "proto",
         "wire-json",
         "traits"
       ],
       "direction": "both",
-      "digest": "sha256:78b79746d4b71bc9d27e64cab6100b7287202212939aafbadcb80db94ba216cd",
+      "digest": "sha256:d4a6aadc99338c2e483f2a4f86e6749e379fe802aaf8177e86dcf22c55cc7ab5",
       "items": [
         {
           "key": "enum:omniview.sdk.common.v1.ConnectionAutoConnectRetry",
@@ -646,6 +646,62 @@
         {
           "key": "message:omniview.sdk.common.v1.ConnectionStatus",
           "since": 1
+        },
+        {
+          "key": "negotiated:trait:actionAccess",
+          "since": 2
+        },
+        {
+          "key": "negotiated:trait:actionCancellation",
+          "since": 2
+        },
+        {
+          "key": "negotiated:trait:actionPreview",
+          "since": 2
+        },
+        {
+          "key": "negotiated:trait:actionReceipts",
+          "since": 2
+        },
+        {
+          "key": "negotiated:trait:connectionKeys",
+          "since": 2
+        },
+        {
+          "key": "negotiated:trait:derivedFacts",
+          "since": 2
+        },
+        {
+          "key": "negotiated:trait:environmentIdentity",
+          "since": 2
+        },
+        {
+          "key": "negotiated:trait:historyDeclarations",
+          "since": 2
+        },
+        {
+          "key": "negotiated:trait:linkKeys",
+          "since": 2
+        },
+        {
+          "key": "negotiated:trait:mutationDryRun",
+          "since": 2
+        },
+        {
+          "key": "negotiated:trait:mutationPatch",
+          "since": 2
+        },
+        {
+          "key": "negotiated:trait:pointReads",
+          "since": 2
+        },
+        {
+          "key": "negotiated:trait:searchMetadata",
+          "since": 2
+        },
+        {
+          "key": "negotiated:trait:typePresentation",
+          "since": 2
         },
         {
           "key": "rpc:omniview.resource.v2.ResourceAncillary.Call:omniview.resource.v2.AncillaryRequest->omniview.resource.v2.AncillaryResponse",
@@ -1388,13 +1444,13 @@
     {
       "id": "sdk/credential@1",
       "native": "CredentialWire",
-      "revision": 1,
+      "revision": 2,
       "kind": [
         "proto",
         "traits"
       ],
       "direction": "both",
-      "digest": "sha256:c5e75e1f1ae16d99312290949e23cfc12cd8dcf0e9e2774f82eab21c462d96ce",
+      "digest": "sha256:49d1aef573289cbe6d3a4a072b1be689d3db723e42b1ae2dbf71d4c015b90c58",
       "items": [
         {
           "key": "message:omniview.sdk.credential.v1.ApprovalPending",
@@ -1583,6 +1639,26 @@
         {
           "key": "message:omniview.sdk.credential.v1.Version",
           "since": 1
+        },
+        {
+          "key": "negotiated:trait:credential.audience.v1",
+          "since": 2
+        },
+        {
+          "key": "negotiated:trait:credential.lease-inputs.v1",
+          "since": 2
+        },
+        {
+          "key": "negotiated:trait:credential.presentation.v1",
+          "since": 2
+        },
+        {
+          "key": "negotiated:trait:credential.revocation-handle.v1",
+          "since": 2
+        },
+        {
+          "key": "negotiated:trait:credential.target.v1",
+          "since": 2
         },
         {
           "key": "rpc:omniview.sdk.credential.v1.CredentialBinding.Bind:omniview.sdk.credential.v1.BindRequest->omniview.sdk.credential.v1.Version",

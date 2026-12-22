@@ -1,0 +1,4 @@
+{
+  "verdict": "fail",
+  "findings": [{ "rule": "contract.facts-invalid", "severity": "error" }]
+}

@@ -23,3 +23,30 @@ func TestKnownFeaturesAreTheOnesNegotiateKnows(t *testing.T) {
 	known[0] = "credential.changed.v1"
 	require.NotEqual(t, protocol.Feature("credential.changed.v1"), protocol.KnownFeatures()[0])
 }
+
+// The negotiated traits are the extensions that a plugin can do without: a host offers the ones it supports and a
+// plugin names one only in answer to an offer, and a plugin that lacks one still loads (the target, the audience, the
+// lease inputs, the presentation and the revocation handle each fall back to what the first release did). The two
+// that a declaration can need (the AWS type and the parameters: the host refuses to bind without them) are not here,
+// and neither are the six roles. The list is a copy.
+func TestNegotiatedFeaturesAreTheExtensionsAPluginCanDoWithout(t *testing.T) {
+	negotiated := protocol.NegotiatedFeatures()
+	require.ElementsMatch(t, []protocol.Feature{
+		protocol.FeatureTarget, protocol.FeatureAudience, protocol.FeatureLeaseInputs, protocol.FeaturePresentation,
+		protocol.FeatureRevocationHandle,
+	}, negotiated)
+	require.NotContains(t, negotiated, protocol.FeatureAWSCredentials)
+	require.NotContains(t, negotiated, protocol.FeatureParameters)
+	known := protocol.KnownFeatures()
+	for _, trait := range negotiated {
+		require.Contains(t, known, trait)
+	}
+	for _, role := range []protocol.Feature{
+		protocol.FeatureMaterial, protocol.FeatureTypes, protocol.FeatureIssuers, protocol.FeatureSlots,
+		protocol.FeatureHostCallback, protocol.FeaturePrompt,
+	} {
+		require.NotContains(t, negotiated, role)
+	}
+	negotiated[0] = "credential.changed.v1"
+	require.NotEqual(t, protocol.Feature("credential.changed.v1"), protocol.NegotiatedFeatures()[0])
+}

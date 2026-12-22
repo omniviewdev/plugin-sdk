@@ -1,0 +1,4 @@
+{
+  "verdict": "unverified",
+  "findings": [{ "rule": "contract.index-invalid", "severity": "warning" }]
+}

@@ -34,6 +34,11 @@ func (r rootFolder) Open(name string) (fs.File, error) {
 	if name == "." {
 		return r.root.Open(".")
 	}
+	// A link, a pipe or a device is refused here, before anything is opened; the check after the open settles the
+	// entry that was swapped in between.
+	if listed, err := r.root.Lstat(name); err != nil || !listed.Mode().IsRegular() {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrInvalid}
+	}
 	file, err := r.root.OpenFile(name, os.O_RDONLY|nonBlock, 0)
 	if err != nil {
 		return nil, err

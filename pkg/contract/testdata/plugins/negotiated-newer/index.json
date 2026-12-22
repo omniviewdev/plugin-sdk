@@ -1,0 +1,14 @@
+{
+  "format": "omniview.contract-index/v1",
+  "build": { "owner": "host", "version": "0.30.0" },
+  "surfaces": [
+    {
+      "id": "sdk/resource@5",
+      "native": "ResourceWire",
+      "revision": 1,
+      "kind": ["proto", "wire-json", "traits"],
+      "direction": "both",
+      "items": [{ "key": "trait:actionAccess", "since": 0 }]
+    }
+  ]
+}

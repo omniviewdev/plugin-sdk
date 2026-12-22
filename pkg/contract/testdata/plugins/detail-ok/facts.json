@@ -1,0 +1,14 @@
+{
+  "format": "omniview.plugin-facts/v1",
+  "plugin": { "id": "detail-ok", "version": "0.1.0" },
+  "uses": [
+    {
+      "surface": "sdk/resource@5",
+      "required": 1,
+      "items": [
+        "field:omniview.resource.v2.AccessRoute.connection=1:singular:string:json=connection",
+        "trait:actionAccess"
+      ]
+    }
+  ]
+}
