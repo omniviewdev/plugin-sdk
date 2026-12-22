@@ -6,6 +6,7 @@
     "proto"
   ],
   "direction": "both",
+  "digest": "sha256:7e3ea653d8c9d0cd2a9900d482b19c012b02e6697659ea98866fa388b62684f2",
   "items": [
     {
       "key": "field:omniview.sdk.metric.v1.FiniteMetricCapabilities.owner_catalog=2:singular:bool:json=ownerCatalog",

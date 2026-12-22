@@ -142,7 +142,11 @@ func TestReadBaselineReadsTheCommittedFilesOfARef(t *testing.T) {
 	git(t, dir, "tag", "before")
 
 	const id = "sdk/capabilities@1"
-	data, err := contract.MarshalSnapshot(snapshot(id, 4, contract.Item{Key: "capability:a", Since: 4}))
+	committed := contract.Snapshot{
+		ID: id, Native: "CapabilitiesMajor", Revision: 4, Kind: []string{contract.KindEnum},
+		Direction: contract.Produced, Items: []contract.Item{{Key: "capability:a", Since: 4}},
+	}
+	data, err := contract.MarshalSnapshot(committed)
 	require.NoError(t, err)
 	writeFile(t, dir, path.Join(contractgen.SnapshotDir, contract.SnapshotFile(id)), data)
 	git(t, dir, "add", ".")
@@ -159,9 +163,19 @@ func TestReadBaselineReadsTheCommittedFilesOfARef(t *testing.T) {
 
 	got, err := contractgen.ReadBaseline(t.Context(), dir, "HEAD")
 	require.NoError(t, err)
-	require.Equal(t, map[string]contract.Snapshot{
-		id: {ID: id, Revision: 4, Kind: []string{}, Items: []contract.Item{{Key: "capability:a", Since: 4}}},
-	}, got)
+	require.Equal(t, map[string]contract.Snapshot{id: committed}, got)
+
+	// A snapshot that fails the checks of the format is refused, whatever it holds, and the error holds none of it.
+	hostile := committed
+	hostile.Items = []contract.Item{{Key: "capability:secret-token-123\n\x1b[31m", Since: 4}}
+	data, err = contract.MarshalSnapshot(hostile)
+	require.NoError(t, err)
+	writeFile(t, dir, path.Join(contractgen.SnapshotDir, contract.SnapshotFile(id)), data)
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-q", "-m", "third")
+	_, err = contractgen.ReadBaseline(t.Context(), dir, "HEAD")
+	require.ErrorIs(t, err, contract.ErrInvalid)
+	require.NotContains(t, err.Error(), "secret-token-123")
 
 	_, err = contractgen.ReadBaseline(t.Context(), dir, "no-such-ref")
 	require.ErrorIs(t, err, contractgen.ErrNoBaseline)

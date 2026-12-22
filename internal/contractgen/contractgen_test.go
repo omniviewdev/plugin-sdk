@@ -266,11 +266,33 @@ func TestAFirstSnapshotStartsAtRevisionZero(t *testing.T) {
 	result, err := contractgen.GenerateFrom(fstest.MapFS{},
 		[]contractgen.Source{fixed("CapabilitiesMajor", "capability:b", "capability:a")})
 	require.NoError(t, err)
+	items := []contract.Item{{Key: "capability:a"}, {Key: "capability:b"}}
 	require.Equal(t, contract.Snapshot{
 		ID: "sdk/capabilities@1", Native: "CapabilitiesMajor", Revision: 0, Kind: []string{contract.KindEnum},
-		Direction: contract.Produced,
-		Items:     []contract.Item{{Key: "capability:a"}, {Key: "capability:b"}},
+		Direction: contract.Produced, Digest: contract.ItemsDigest(items), Items: items,
 	}, capabilitiesSnapshot(t, result))
+}
+
+// Every snapshot carries the digest of its own items, and its row of the index carries the same digest although the
+// index holds only the structure: that is what lets two indexes tell that the detail of a surface moved.
+func TestEverySnapshotCarriesTheDigestOfItsItems(t *testing.T) {
+	result, err := contractgen.Generate(os.DirFS(moduleRoot(t)))
+	require.NoError(t, err)
+	rows := map[string]contract.Snapshot{}
+	for _, row := range result.Index.Surfaces {
+		rows[row.ID] = row
+	}
+	var withDetail int
+	for _, snapshot := range result.Snapshots {
+		require.Equal(t, contract.ItemsDigest(snapshot.Items), snapshot.Digest, snapshot.ID)
+		require.Equal(t, snapshot.Digest, rows[snapshot.ID].Digest, snapshot.ID)
+		if len(rows[snapshot.ID].Items) < len(snapshot.Items) {
+			withDetail++
+			require.NotEqual(t, contract.ItemsDigest(rows[snapshot.ID].Items), rows[snapshot.ID].Digest,
+				"the digest of a row is of all the items, not of the row's")
+		}
+	}
+	require.NotZero(t, withDetail, "a surface whose snapshot holds detail that its row leaves out")
 }
 
 // An item that is new takes the revision after the committed one, the revision moves once for any number of new items,

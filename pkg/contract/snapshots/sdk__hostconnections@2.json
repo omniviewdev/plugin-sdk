@@ -6,6 +6,7 @@
     "proto"
   ],
   "direction": "provided",
+  "digest": "sha256:8a209657aab450322c407407bd6bceb8f79a5cc3469af149725109e05568eb3b",
   "items": [
     {
       "key": "field:omniview.sdk.hostconnections.v1.CallRequest.delegation_token=2:singular:bytes:json=delegationToken",

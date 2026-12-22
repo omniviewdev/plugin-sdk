@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io/fs"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
@@ -40,10 +41,21 @@ type Finding struct {
 	Detail  string
 }
 
+// maxItemText bounds an item as a finding writes it.
+const maxItemText = 200
+
+// String writes the finding on one line. An item is written in quotes with what a key could hold (a line break, a
+// control or format character, any byte that is not text) escaped, and cut at maxItemText bytes, so a key that came
+// from a baseline cannot put anything into a log through a finding.
 func (f Finding) String() string {
 	out := f.Rule + ": " + f.Surface
 	if f.Item != "" {
-		out += " " + f.Item
+		item := f.Item
+		cut := ""
+		if len(item) > maxItemText {
+			item, cut = strings.ToValidUTF8(item[:maxItemText], ""), "…"
+		}
+		out += " " + strconv.QuoteToASCII(item) + cut
 	}
 	if f.Detail != "" {
 		out += " (" + f.Detail + ")"
@@ -55,6 +67,8 @@ func (f Finding) String() string {
 //
 //   - missing-item: an item of the baseline that the code of the same major no longer provides. An item leaves only
 //     with a new major. optional-made-required names the one case where a property that was optional is now required.
+//   - required-property-added: a required JSON property on an object that the baseline had, on a surface that a plugin
+//     produces (produced or both), which breaks the producers built before it.
 //   - surface-removed: a surface of the baseline whose name has no major left in the table.
 //   - two-majors: a name with two majors in the table, except the named exception of sdk/logs.
 //   - for a surface whose major ended while a new one stands in the table: shim-case (a case on the old major in code
@@ -91,8 +105,11 @@ func CheckChanges(c Changes) []Finding {
 	slices.Sort(baselineIDs)
 	for _, id := range baselineIDs {
 		snapshot := c.Baseline[id]
-		if _, stands := table[id]; stands {
+		if surface, stands := table[id]; stands {
 			findings = append(findings, missingItems(snapshot, c.Fresh[id])...)
+			if surface.Direction != contract.Provided {
+				findings = append(findings, addedRequired(snapshot, c.Fresh[id])...)
+			}
 			continue
 		}
 		name, _, _ := strings.Cut(id, "@")
@@ -122,6 +139,52 @@ func missingItems(snapshot contract.Snapshot, fresh []string) []Finding {
 		findings = append(findings, Finding{Rule: rule, Surface: snapshot.ID, Item: item.Key})
 	}
 	return findings
+}
+
+// addedRequired are the JSON properties that the code now has, required, on an object that the baseline already had,
+// when a plugin writes the object: a producer built before the property does not write it, so the host that requires
+// it refuses what the plugin sends. A property that is new on an object that is new, one that is optional, and one that
+// was optional (optional-made-required says that) are not.
+func addedRequired(snapshot contract.Snapshot, fresh []string) []Finding {
+	had := map[string]bool{}
+	objects := map[string]bool{}
+	for _, item := range snapshot.Items {
+		had[item.Key] = true
+		if object, isProp := propObject(item.Key); isProp {
+			objects[object] = true
+		}
+	}
+	var findings []Finding
+	for _, key := range fresh {
+		object, isProp := propObject(key)
+		if !isProp || had[key] || strings.HasSuffix(key, ":optional") || had[key+":optional"] || !objects[object] {
+			continue
+		}
+		findings = append(findings, Finding{
+			Rule: "required-property-added", Surface: snapshot.ID, Item: key,
+			Detail: "make it optional, or move the major",
+		})
+	}
+	return findings
+}
+
+// propObject is the object that a property key belongs to: prop:<object>.<name>:<shape>.
+func propObject(key string) (string, bool) {
+	rest, isProp := strings.CutPrefix(key, "prop:")
+	if !isProp {
+		return "", false
+	}
+	name, _, _ := strings.Cut(rest, ":")
+	object, _, found := cutLast(name, ".")
+	return object, found
+}
+
+func cutLast(text, separator string) (string, string, bool) {
+	i := strings.LastIndex(text, separator)
+	if i < 0 {
+		return text, "", false
+	}
+	return text[:i], text[i+len(separator):], true
 }
 
 // checkBump is the rules for an old major that left the table while another major of its name stands.

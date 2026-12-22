@@ -21,35 +21,49 @@ var ErrNoSnapshot = errors.New("contract: no snapshot of that surface")
 
 // ReadSnapshot reads the snapshot of a surface from a folder of snapshot files, such as the snapshots/ folder.
 // The file is read through a limit of MaxIndexBytes, so a file of any size costs at most that much, and decoded by the
-// strict reader of ParseSnapshot. A snapshot that holds another surface's id is an error.
+// strict reader of ParseSnapshot. A snapshot that holds another surface's id is an error, and so is a file that is not
+// a regular one.
 func ReadSnapshot(folder fs.FS, id string) (Snapshot, error) {
+	snapshot, _, err := readSnapshot(folder, id, MaxIndexBytes)
+	return snapshot, err
+}
+
+// readSnapshot is ReadSnapshot with a limit on the bytes read, which it also returns.
+func readSnapshot(folder fs.FS, id string, limit int) (Snapshot, int, error) {
 	name := SnapshotFile(id)
 	if !fs.ValidPath(name) || name != SnapshotFile(id) || len(id) == 0 {
-		return Snapshot{}, ErrNoSnapshot
+		return Snapshot{}, 0, ErrNoSnapshot
 	}
 	file, err := folder.Open(name)
 	if errors.Is(err, fs.ErrNotExist) {
-		return Snapshot{}, ErrNoSnapshot
+		return Snapshot{}, 0, ErrNoSnapshot
 	}
 	if err != nil {
-		return Snapshot{}, err
+		return Snapshot{}, 0, err
 	}
 	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, MaxIndexBytes+1))
+	info, err := file.Stat()
 	if err != nil {
-		return Snapshot{}, err
+		return Snapshot{}, 0, err
 	}
-	if len(data) > MaxIndexBytes {
-		return Snapshot{}, ErrIndexTooLarge
+	if !info.Mode().IsRegular() {
+		return Snapshot{}, 0, fmt.Errorf("contract: %s is not a regular file", name)
+	}
+	data, err := io.ReadAll(io.LimitReader(file, int64(limit)+1))
+	if err != nil {
+		return Snapshot{}, 0, err
+	}
+	if len(data) > limit {
+		return Snapshot{}, len(data), ErrIndexTooLarge
 	}
 	snapshot, err := ParseSnapshot(data)
 	if err != nil {
-		return Snapshot{}, err
+		return Snapshot{}, len(data), err
 	}
 	if snapshot.ID != id {
-		return Snapshot{}, fmt.Errorf("contract: %s holds the snapshot of %s", name, snapshot.ID)
+		return Snapshot{}, len(data), fmt.Errorf("contract: %s holds the snapshot of %s", name, snapshot.ID)
 	}
-	return snapshot, nil
+	return snapshot, len(data), nil
 }
 
 // EmbeddedSnapshots is the folder of the snapshot files of this build, as ReadSnapshot and CompareFolders read one.

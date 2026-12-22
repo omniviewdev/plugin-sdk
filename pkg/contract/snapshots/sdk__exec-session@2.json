@@ -6,6 +6,7 @@
     "proto"
   ],
   "direction": "both",
+  "digest": "sha256:7f5cdf07910f902306cf54ae5bfe21334273283565d78d86e2340e2f91750a13",
   "items": [
     {
       "key": "enum:omniview.sdk.exec.v1.StreamOutput.Target",

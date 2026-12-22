@@ -130,12 +130,25 @@ func ReadBaseline(ctx context.Context, dir, ref string) (map[string]contract.Sna
 		if parseErr != nil {
 			return nil, fmt.Errorf("%s: %w", path.Base(name), parseErr)
 		}
-		if contract.SnapshotFile(snapshot.ID) != path.Base(name) {
-			return nil, fmt.Errorf("%s holds the snapshot of %s", path.Base(name), snapshot.ID)
+		if checkErr := checkCompared(path.Base(name), snapshot); checkErr != nil {
+			return nil, checkErr
 		}
 		baseline[snapshot.ID] = snapshot
 	}
 	return baseline, nil
+}
+
+// checkCompared is the checks of the format for a snapshot that another build, or another commit, wrote and that is to
+// be compared with: its own checks, and that its file is the file of its id. The error names the file and none of the
+// content.
+func checkCompared(file string, snapshot contract.Snapshot) error {
+	if err := contract.ValidateSnapshot(snapshot); err != nil {
+		return fmt.Errorf("%s: %w", file, err)
+	}
+	if contract.SnapshotFile(snapshot.ID) != file {
+		return fmt.Errorf("%s holds the snapshot of another surface", file)
+	}
+	return nil
 }
 
 // gitOutput runs git in dir and returns its standard output, read through a limit.

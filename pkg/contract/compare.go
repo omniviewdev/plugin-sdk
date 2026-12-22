@@ -6,6 +6,7 @@ import (
 	"io"
 	"io/fs"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -24,6 +25,10 @@ const (
 	MaxSurfaces = 1024
 	// MaxItems is the most items one surface may hold.
 	MaxItems = 16384
+	// MaxFolderBytes is the most that the files of one folder of snapshots may hold together: the sizes that the
+	// listing gives are added before any file is opened. The committed snapshots are about half a MiB, and a surface
+	// that outgrows its own file fails ReadSnapshot long before it reaches this.
+	MaxFolderBytes = 4 << 20
 
 	maxKinds        = 16
 	maxMajorDigits  = 9
@@ -47,6 +52,11 @@ const (
 	VerdictOlder Verdict = "older"
 	// VerdictMixed is for the whole comparison only: that build is ahead on some surfaces and behind on others.
 	VerdictMixed Verdict = "mixed"
+	// VerdictPartial: nothing seen is wrong, and what was seen is not all there is. Two indexes hold the structure of
+	// a surface and not its detail, so without the digest of the whole item set on both sides they cannot say that
+	// the detail is the same. It is never compatible. A difference that was seen stays a difference: partial is only
+	// for what could not be seen.
+	VerdictPartial Verdict = "partial"
 	// VerdictIncompatible: an item is missing where it must be, two builds disagree on what a revision holds, or the
 	// majors differ. The surface names the item or the id.
 	VerdictIncompatible Verdict = "incompatible"
@@ -69,6 +79,10 @@ const (
 	ReasonHistory Reason = "history"
 	// ReasonRevision: a later revision that holds no item that an earlier one lacks.
 	ReasonRevision Reason = "revision"
+	// ReasonDetailDiffers: the structure is the same and the digests of the whole item sets are not.
+	ReasonDetailDiffers Reason = "detail-differs"
+	// ReasonNoDetail: an index has no digest, so the detail that it leaves out cannot be compared.
+	ReasonNoDetail Reason = "no-detail"
 	// ReasonMajor: the other build has another major of the surface.
 	ReasonMajor Reason = "major"
 	// ReasonSurfaceAbsent: the other build has no such surface.
@@ -87,6 +101,31 @@ type SurfaceVerdict struct {
 	Item string
 }
 
+// String writes the verdict on one line for a log: the id and the item in quotes, with anything that is not printable
+// ASCII escaped, and the item cut at 128 bytes. An id and an item passed the checks of the format already; this is the
+// second line, for a verdict that a caller built itself or a format that later allows more.
+func (s SurfaceVerdict) String() string {
+	out := string(s.Verdict)
+	if s.Reason != "" {
+		out += " (" + string(s.Reason) + ")"
+	}
+	if s.ID != "" {
+		out += " " + strconv.QuoteToASCII(clip(s.ID, maxTextBytes))
+	}
+	if s.Item != "" {
+		out += " " + strconv.QuoteToASCII(clip(s.Item, maxTextBytes))
+	}
+	return out
+}
+
+// clip cuts text at limit bytes, on a character boundary, and marks the cut.
+func clip(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	return strings.ToValidUTF8(text[:limit], "") + "…"
+}
+
 // Report is the comparison of two builds.
 type Report struct {
 	// Surfaces are in ascending order of id; the surfaces that could not be named come last.
@@ -95,13 +134,14 @@ type Report struct {
 	Err error
 }
 
-// Verdict is the answer for the two builds: unreadable if anything was, else incompatible if any surface is, else mixed
-// if the other build is ahead on some surfaces and behind on others, else newer, older or compatible.
+// Verdict is the answer for the two builds: unreadable if anything was, else incompatible if any surface is, else
+// partial if any surface is, else mixed if the other build is ahead on some surfaces and behind on others, else newer,
+// older or compatible.
 func (r Report) Verdict() Verdict {
 	if r.Err != nil {
 		return VerdictUnreadable
 	}
-	var newer, older, incompatible bool
+	var newer, older, incompatible, partial bool
 	for _, surface := range r.Surfaces {
 		switch surface.Verdict {
 		case VerdictUnreadable:
@@ -112,12 +152,16 @@ func (r Report) Verdict() Verdict {
 			newer = true
 		case VerdictOlder:
 			older = true
+		case VerdictPartial:
+			partial = true
 		case VerdictCompatible, VerdictMixed:
 		}
 	}
 	switch {
 	case incompatible:
 		return VerdictIncompatible
+	case partial:
+		return VerdictPartial
 	case newer && older:
 		return VerdictMixed
 	case newer:
@@ -223,10 +267,15 @@ func validKey(key string) bool {
 	return true
 }
 
-// ValidateSnapshot checks a snapshot that another build wrote: its id, kinds, direction and native; its revision;
-// and its items, which are keys of the format, in ascending order with none twice, each introduced at a revision from 0
-// to the snapshot's. The error names the check and holds nothing of the snapshot.
-func ValidateSnapshot(snapshot Snapshot) error {
+// ValidateSnapshot checks a snapshot file that another build wrote: its id, kinds, direction and native; its revision;
+// its items, which are keys of the format, in ascending order with none twice, each introduced at a revision from 0
+// to the snapshot's; and its digest, if it has one, which is that of its items. The error names the check and holds
+// nothing of the snapshot.
+func ValidateSnapshot(snapshot Snapshot) error { return validateSnapshot(snapshot, true) }
+
+// validateSnapshot is ValidateSnapshot, or, for a surface of an index (full is false), the same without the check that
+// the digest is that of the items: an index leaves detail out, and the digest is of all of it.
+func validateSnapshot(snapshot Snapshot, full bool) error {
 	switch {
 	case !validID(snapshot.ID):
 		return invalid("the id is not owner/name@major")
@@ -240,6 +289,8 @@ func ValidateSnapshot(snapshot Snapshot) error {
 		return invalid("the direction is not one the format names")
 	case len(snapshot.Items) > MaxItems:
 		return invalid("the surface holds too many items")
+	case snapshot.Digest != "" && !validDigest(snapshot.Digest):
+		return invalid("the digest is not a sha256 digest")
 	}
 	for i, kind := range snapshot.Kind {
 		if !validKind(kind) || slices.Contains(snapshot.Kind[:i], kind) {
@@ -255,6 +306,9 @@ func ValidateSnapshot(snapshot Snapshot) error {
 		case i > 0 && snapshot.Items[i-1].Key >= item.Key:
 			return invalid("the items are not in ascending order without repeats")
 		}
+	}
+	if full && snapshot.Digest != "" && snapshot.Digest != ItemsDigest(snapshot.Items) {
+		return invalid("the digest is not that of the items")
 	}
 	return nil
 }
@@ -285,9 +339,14 @@ type side struct {
 	read       map[string]Snapshot
 	unreadable map[string]bool
 	unnamed    int
+	// full is whether the snapshots hold every item, detail included (a folder of files), or the structure only (an
+	// index).
+	full bool
 }
 
-func newSide() *side { return &side{read: map[string]Snapshot{}, unreadable: map[string]bool{}} }
+func newSide(full bool) *side {
+	return &side{read: map[string]Snapshot{}, unreadable: map[string]bool{}, full: full}
+}
 
 func (s *side) add(snapshot Snapshot) {
 	switch {
@@ -295,7 +354,7 @@ func (s *side) add(snapshot Snapshot) {
 		s.unnamed++
 	case s.unreadable[snapshot.ID]:
 	default:
-		if _, twice := s.read[snapshot.ID]; twice || ValidateSnapshot(snapshot) != nil {
+		if _, twice := s.read[snapshot.ID]; twice || validateSnapshot(snapshot, s.full) != nil {
 			delete(s.read, snapshot.ID)
 			s.unreadable[snapshot.ID] = true
 			return
@@ -332,7 +391,7 @@ func CompareIndexes(this, that Index) Report {
 			return Report{Err: err}
 		}
 	}
-	mine, theirs := newSide(), newSide()
+	mine, theirs := newSide(false), newSide(false)
 	for _, snapshot := range this.Surfaces {
 		mine.add(snapshot)
 	}
@@ -367,54 +426,78 @@ func unreadable(err error) error {
 }
 
 // CompareFolders compares two folders of snapshot files, such as the snapshots/ folder of a build or of an archive: the
-// snapshots hold every item, detail included. At most MaxSurfaces files are read of each, and each through the limit
-// of ReadSnapshot. A file that cannot be read, or fails the checks, is an unreadable surface; a file that only one
-// folder has is an absent surface; a folder with more files than the limit, or one that cannot be listed, is an error
-// and no surface is compared.
+// snapshots hold every item, detail included, so no digest is needed. Each folder is listed to its end, and at most
+// MaxSurfaces entries and MaxFolderBytes (by the sizes of the listing) are accepted; more is an error and no surface
+// is compared. Only a regular file is opened, so an entry that is a link, a pipe or a directory is an unreadable
+// surface (named, if its name is that of a snapshot) and is never opened. A file is read through the limit of
+// ReadSnapshot and what is left of MaxFolderBytes; a file that cannot be read, or fails the checks, is an unreadable
+// surface; a file that only one folder has is an absent surface. A folder on disk is to be opened with
+// CompareDirectories, which also keeps a link from leading out of it.
 func CompareFolders(this, that fs.FS) Report {
-	names := map[string]bool{}
-	var unnamed [2]int
+	folders := [2]fs.FS{this, that}
+	sides := [2]*side{newSide(true), newSide(true)}
 	var listed [2]map[string]bool
-	for i, folder := range []fs.FS{this, that} {
-		listed[i] = map[string]bool{}
+	names := map[string]bool{}
+	for i, folder := range folders {
 		entries, err := listFolder(folder)
 		if err != nil {
 			return Report{Err: err}
 		}
-		for _, entry := range entries {
-			id, ok := idFromFile(entry)
-			if !ok {
-				unnamed[i]++
-				continue
-			}
-			listed[i][id] = true
+		listed[i] = sides[i].sort(entries)
+		for id := range listed[i] {
 			names[id] = true
 		}
 	}
-	mine, theirs := newSide(), newSide()
-	mine.unnamed, theirs.unnamed = unnamed[0], unnamed[1]
+	sorted := make([]string, 0, len(names))
 	for id := range names {
-		readInto(mine, this, id, listed[0][id])
-		readInto(theirs, that, id, listed[1][id])
+		sorted = append(sorted, id)
 	}
-	return compareSides(mine, theirs)
+	slices.Sort(sorted)
+	remaining := [2]int{MaxFolderBytes, MaxFolderBytes}
+	for _, id := range sorted {
+		for i, folder := range folders {
+			if listed[i][id] {
+				remaining[i] -= readInto(sides[i], folder, id, remaining[i])
+			}
+		}
+	}
+	return compareSides(sides[0], sides[1])
 }
 
-// readInto reads the snapshot of an id from a folder into a side; an id that the folder lacks is left out.
-func readInto(s *side, folder fs.FS, id string, listed bool) {
-	if !listed {
-		return
+// sort sorts the entries of a listing into the side: an entry that is not named like a snapshot file is counted and
+// not named, one that is named like one and is not a regular file is an unreadable surface and is never opened, and
+// the rest are returned, by surface id, to be read.
+func (s *side) sort(entries []fs.DirEntry) map[string]bool {
+	toRead := map[string]bool{}
+	for _, entry := range entries {
+		id, ok := idFromFile(entry.Name())
+		switch {
+		case !ok:
+			s.unnamed++
+		case !entry.Type().IsRegular():
+			s.unreadable[id] = true
+		default:
+			toRead[id] = true
+		}
 	}
-	snapshot, err := ReadSnapshot(folder, id)
-	if err != nil || ValidateSnapshot(snapshot) != nil {
+	return toRead
+}
+
+// readInto reads the snapshot of an id from a folder into a side, through a limit of what is left to read of the
+// folder, and returns the bytes read.
+func readInto(s *side, folder fs.FS, id string, remaining int) int {
+	snapshot, read, err := readSnapshot(folder, id, min(MaxIndexBytes, remaining))
+	if err != nil || validateSnapshot(snapshot, true) != nil {
 		s.unreadable[id] = true
-		return
+		return read
 	}
 	s.read[id] = snapshot
+	return read
 }
 
-// listFolder lists the names of a folder of snapshot files, reading at most MaxSurfaces+1 entries: more is an error.
-func listFolder(folder fs.FS) ([]string, error) {
+// listFolder lists a folder of snapshot files to its end, and takes at most MaxSurfaces entries and MaxFolderBytes of
+// regular files: one call of ReadDir may return fewer entries than there are.
+func listFolder(folder fs.FS) ([]fs.DirEntry, error) {
 	dir, err := folder.Open(".")
 	if err != nil {
 		return nil, ErrUnreadable
@@ -424,21 +507,34 @@ func listFolder(folder fs.FS) ([]string, error) {
 	if !ok {
 		return nil, ErrUnreadable
 	}
-	entries, err := lister.ReadDir(MaxSurfaces + 1)
-	if err != nil && !errors.Is(err, io.EOF) {
-		return nil, ErrUnreadable
+	var entries []fs.DirEntry
+	for len(entries) <= MaxSurfaces {
+		batch, readErr := lister.ReadDir(MaxSurfaces + 1 - len(entries))
+		entries = append(entries, batch...)
+		if errors.Is(readErr, io.EOF) || (readErr == nil && len(batch) == 0) {
+			break
+		}
+		if readErr != nil {
+			return nil, ErrUnreadable
+		}
 	}
 	if len(entries) > MaxSurfaces {
 		return nil, invalid("the folder holds too many files")
 	}
-	names := make([]string, len(entries))
-	for i, entry := range entries {
-		names[i] = entry.Name()
-		if entry.IsDir() {
-			names[i] = ""
+	var total int64
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() {
+			continue
+		}
+		info, infoErr := entry.Info()
+		if infoErr != nil {
+			return nil, ErrUnreadable
+		}
+		if total += info.Size(); total > MaxFolderBytes {
+			return nil, invalid("the files of the folder are larger than the limit together")
 		}
 	}
-	return names, nil
+	return entries, nil
 }
 
 // idFromFile is the surface id of a snapshot file name, the inverse of SnapshotFile.
@@ -488,7 +584,7 @@ func compareSurface(id string, this, that *side) SurfaceVerdict {
 	mine, inThis := this.read[id]
 	theirs, inThat := that.read[id]
 	if inThis && inThat {
-		return CompareSnapshots(mine, theirs)
+		return compareSnapshots(mine, theirs, this.full && that.full)
 	}
 	name, major, _ := strings.Cut(id, "@")
 	absent, present, ahead := that, this, VerdictOlder
@@ -517,9 +613,39 @@ func compareSurface(id string, this, that *side) SurfaceVerdict {
 //
 // A later revision that adds no item is incompatible too: a revision moves only when items are added. The item that a
 // verdict names is the first, in ascending key order, that breaks the rule.
-func CompareSnapshots(this, that Snapshot) SurfaceVerdict {
+func CompareSnapshots(this, that Snapshot) SurfaceVerdict { return compareSnapshots(this, that, true) }
+
+// detailState is what a comparison knows of the detail, which an index leaves out.
+type detailState int
+
+const (
+	// detailSeen: the items hold all the detail.
+	detailSeen detailState = iota
+	detailSame
+	detailChanged
+	detailUnknown
+)
+
+// detailOf is what two snapshots say of their detail: seen when they are full, else what their digests say.
+func detailOf(this, that Snapshot, full bool) detailState {
+	switch {
+	case full:
+		return detailSeen
+	case this.Digest == "" || that.Digest == "":
+		return detailUnknown
+	case this.Digest == that.Digest:
+		return detailSame
+	}
+	return detailChanged
+}
+
+// compareSnapshots is CompareSnapshots for two snapshots that are full (hold every item) or are rows of an index. For
+// a row the structure is compared as for a file, and the digests stand for the detail: the same digest is the same
+// detail, another is changed detail, and a missing one is detail that is not known, which no verdict of compatible,
+// newer or older can rest on.
+func compareSnapshots(this, that Snapshot, full bool) SurfaceVerdict {
 	unreadableVerdict := SurfaceVerdict{Verdict: VerdictUnreadable, Reason: ReasonUnreadable}
-	if ValidateSnapshot(this) != nil || ValidateSnapshot(that) != nil || this.ID != that.ID {
+	if validateSnapshot(this, full) != nil || validateSnapshot(that, full) != nil || this.ID != that.ID {
 		if validID(this.ID) && this.ID == that.ID {
 			unreadableVerdict.ID = this.ID
 		}
@@ -532,34 +658,48 @@ func CompareSnapshots(this, that Snapshot) SurfaceVerdict {
 	if history != "" {
 		return verdict(VerdictIncompatible, ReasonHistory, history)
 	}
+	detail := detailOf(this, that, full)
 	switch {
 	case this.Revision == that.Revision:
 		if key := firstOf(onlyThis, onlyThat); key != "" {
 			return verdict(VerdictIncompatible, ReasonItemsDiffer, key)
 		}
+		switch detail {
+		case detailChanged:
+			return verdict(VerdictIncompatible, ReasonDetailDiffers, "")
+		case detailUnknown:
+			return verdict(VerdictPartial, ReasonNoDetail, "")
+		case detailSeen, detailSame:
+		}
 		return verdict(VerdictCompatible, "", "")
 	case that.Revision > this.Revision:
-		return ahead(verdict, VerdictNewer, this.Revision, onlyThis, onlyThat)
+		return ahead(verdict, VerdictNewer, this.Revision, onlyThis, onlyThat, detail)
 	}
-	return ahead(verdict, VerdictOlder, that.Revision, onlyThat, onlyThis)
+	return ahead(verdict, VerdictOlder, that.Revision, onlyThat, onlyThis, detail)
 }
 
 // ahead is the verdict when one build, the behind one, is at revision behind: the ahead build must have every item of
 // the behind one (missing is what the behind one has and the ahead one lacks), and each item that only the ahead one
-// has must say it was introduced after the behind revision.
+// has must say it was introduced after the behind revision. A revision that adds no item the comparison can see is
+// one that added detail, which only a changed digest says.
 func ahead(
-	verdict func(Verdict, Reason, string) SurfaceVerdict, v Verdict, behind int, missing, added []Item,
+	verdict func(Verdict, Reason, string) SurfaceVerdict, v Verdict, behind int, missing, added []Item, detail detailState,
 ) SurfaceVerdict {
 	if len(missing) > 0 {
 		return verdict(VerdictIncompatible, ReasonItemMissing, missing[0].Key)
-	}
-	if len(added) == 0 {
-		return verdict(VerdictIncompatible, ReasonRevision, "")
 	}
 	for _, item := range added {
 		if item.Since <= behind {
 			return verdict(VerdictIncompatible, ReasonHistory, item.Key)
 		}
+	}
+	switch {
+	case detail == detailUnknown:
+		return verdict(VerdictPartial, ReasonNoDetail, "")
+	case len(added) == 0 && (detail == detailSeen || detail == detailSame):
+		return verdict(VerdictIncompatible, ReasonRevision, "")
+	case len(added) > 0 && detail == detailSame:
+		return verdict(VerdictIncompatible, ReasonDetailDiffers, "")
 	}
 	return verdict(v, ReasonAdditions, "")
 }

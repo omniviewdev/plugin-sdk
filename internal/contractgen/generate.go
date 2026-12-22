@@ -176,6 +176,7 @@ func merge(surface contract.Surface, fresh []string, previous *contract.Snapshot
 		for _, key := range fresh {
 			snapshot.Items = append(snapshot.Items, contract.Item{Key: key})
 		}
+		snapshot.Digest = contract.ItemsDigest(snapshot.Items)
 		return snapshot, nil
 	}
 
@@ -200,6 +201,7 @@ func merge(surface contract.Surface, fresh []string, previous *contract.Snapshot
 		}
 	}
 	slices.SortFunc(snapshot.Items, func(a, b contract.Item) int { return strings.Compare(a.Key, b.Key) })
+	snapshot.Digest = contract.ItemsDigest(snapshot.Items)
 	slices.Sort(missing)
 	return snapshot, missing
 }
@@ -222,7 +224,8 @@ func readLimited(root fs.FS, name string) ([]byte, error) {
 	return data, nil
 }
 
-// CommittedSnapshots reads the snapshot files under root, by surface id. A folder that does not exist holds none.
+// CommittedSnapshots reads the snapshot files under root, by surface id, and checks each as ValidateSnapshot does. A
+// folder that does not exist holds none.
 func CommittedSnapshots(root fs.FS) (map[string]contract.Snapshot, error) {
 	read, err := readSnapshots(root)
 	if err != nil {
@@ -230,6 +233,9 @@ func CommittedSnapshots(root fs.FS) (map[string]contract.Snapshot, error) {
 	}
 	out := make(map[string]contract.Snapshot, len(read))
 	for id, snapshot := range read {
+		if checkErr := checkCompared(contract.SnapshotFile(id), *snapshot); checkErr != nil {
+			return nil, checkErr
+		}
 		out[id] = *snapshot
 	}
 	return out, nil
@@ -258,7 +264,7 @@ func readSnapshots(root fs.FS) (map[string]*contract.Snapshot, error) {
 			return nil, fmt.Errorf("%s: %w", entry.Name(), parseErr)
 		}
 		if contract.SnapshotFile(snapshot.ID) != entry.Name() {
-			return nil, fmt.Errorf("%s holds the snapshot of %s", entry.Name(), snapshot.ID)
+			return nil, fmt.Errorf("%s holds the snapshot of another surface", entry.Name())
 		}
 		snapshots[snapshot.ID] = &snapshot
 	}

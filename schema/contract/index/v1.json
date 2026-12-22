@@ -46,6 +46,11 @@
           "enum": ["provided", "produced", "both"],
           "description": "provided: the host or SDK supplies and the plugin consumes. produced: the plugin supplies and the host consumes."
         },
+        "digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "The digest of the whole item set of the surface, detail included, which the index leaves out: SHA-256 over, for each item in key order, the key length, a colon, the key, a space, the revision and a line feed. It lets two indexes tell that the detail of a surface changed. Optional, so an index from before it is still valid; a comparison with an index that has none is partial."
+        },
         "items": { "type": "array", "items": { "$ref": "#/$defs/item" } }
       }
     },

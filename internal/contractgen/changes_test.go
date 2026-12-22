@@ -166,8 +166,101 @@ func fstestMap(files map[string]string) fs.FS {
 	return tree
 }
 
-// The shim search reads Go: a case on the old major is found whatever the spacing, in a switch that reads the surface's
-// constant, and a case in a file that does not read it is another switch about another number.
+// A required JSON property added to an object that already exists breaks the producers that were built before it: they
+// do not write it. It is a break of the major on a surface that a plugin produces (produced or both), and not on one
+// that only the host supplies; a new object, an optional property, and a property that was optional are not.
+func TestARequiredPropertyAddedToAnExistingObjectNeedsAMajor(t *testing.T) {
+	const (
+		name   = "prop:x.Obj.name:string"
+		extra  = "prop:x.Obj.extra:string"
+		maybe  = "prop:x.Obj.maybe:string:optional"
+		fresh  = "prop:x.New.field:string"
+		rpc    = "rpc:x.S.A:x.In->x.Out"
+		before = "sdk/resource@5"
+	)
+	snapshot := func(direction string, keys ...string) contract.Snapshot {
+		items := make([]contract.Item, len(keys))
+		for i, key := range keys {
+			items[i] = contract.Item{Key: key}
+		}
+		return contract.Snapshot{ID: before, Native: "ResourceWire", Direction: direction, Items: items}
+	}
+	check := func(direction string, now ...string) []string {
+		table := []contract.Surface{{ID: before, Native: "ResourceWire", Direction: direction}}
+		found := contractgen.CheckChanges(contractgen.Changes{
+			Baseline: map[string]contract.Snapshot{before: snapshot(direction, rpc, name, maybe)},
+			Table:    table,
+			Fresh:    map[string][]string{before: now},
+		})
+		var out []string
+		for _, finding := range found {
+			out = append(out, finding.Rule+" "+finding.Item)
+		}
+		return out
+	}
+	same := []string{rpc, name, maybe}
+
+	for _, direction := range []string{contract.Produced, contract.Both} {
+		require.Equal(t, []string{"required-property-added " + extra}, check(direction, append(slices.Clone(same), extra)...),
+			direction)
+		require.Empty(t, check(direction, append(slices.Clone(same), fresh)...), "a property of a new object")
+		require.Empty(t, check(direction, append(slices.Clone(same), "prop:x.Obj.more:string:optional")...), "optional")
+	}
+	require.Empty(t, check(contract.Provided, append(slices.Clone(same), extra)...), "the host supplies the object")
+	// A property that was optional and is now required is the rule that names it, once.
+	require.Equal(t, []string{"optional-made-required " + maybe},
+		check(contract.Both, rpc, name, "prop:x.Obj.maybe:string"))
+}
+
+// A finding writes an item in quotes, with whatever a key could hold escaped, and bounded: no line break, no control
+// character and no bidirectional mark reaches a log through it, however the baseline came by the key.
+func TestAFindingEscapesAndBoundsTheItem(t *testing.T) {
+	hostile := "capability:a\n\x1b[31m\u202e" + strings.Repeat("x", 1000)
+	text := contractgen.Finding{Rule: "missing-item", Surface: "sdk/a@1", Item: hostile}.String()
+	require.NotContains(t, text, "\n")
+	require.NotContains(t, text, "\x1b")
+	require.NotContains(t, text, "\u202e")
+	require.LessOrEqual(t, len(text), 400)
+	require.Contains(t, text, `"capability:a\n\x1b[31m\u202e`)
+
+	plain := contractgen.Finding{Rule: "missing-item", Surface: "sdk/a@1", Item: "capability:log"}.String()
+	require.Equal(t, `missing-item: sdk/a@1 "capability:log"`, plain)
+}
+
+// The snapshots that are compared with are read as a consumer reads another build's: one that fails the checks of the
+// format is an error, and the error holds none of it, not a key that the change control would go on to print.
+func TestCommittedSnapshotsAreCheckedAsTheyAreRead(t *testing.T) {
+	file := func(snapshot contract.Snapshot) *fstest.MapFile {
+		data, err := contract.MarshalSnapshot(snapshot)
+		require.NoError(t, err)
+		return &fstest.MapFile{Data: data}
+	}
+	snapshot := contract.Snapshot{
+		ID: "sdk/a@1", Native: "N", Kind: []string{contract.KindProto}, Direction: contract.Both,
+		Items: []contract.Item{{Key: "capability:a"}},
+	}
+	read := func(name string, s contract.Snapshot) error {
+		_, err := contractgen.CommittedSnapshots(fstest.MapFS{contractgen.SnapshotDir + "/" + name: file(s)})
+		return err
+	}
+	require.NoError(t, read("sdk__a@1.json", snapshot))
+
+	hostile := snapshot
+	hostile.Items = []contract.Item{{Key: "capability:secret-token-123\n\x1b[31m"}}
+	err := read("sdk__a@1.json", hostile)
+	require.ErrorIs(t, err, contract.ErrInvalid)
+	require.NotContains(t, err.Error(), "secret-token-123")
+
+	misnamed := snapshot
+	misnamed.ID = "sdk/secret-token-123@1"
+	err = read("sdk__a@1.json", misnamed)
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "secret-token-123")
+}
+
+// The shim search reads Go, in the packages that name the surface's constant: a case or a comparison on the old major
+// is found in a switch or an expression on the constant or on a name set from it, wherever in the package; a name that
+// ends in the old major is found in the package; and what is about another number, or in another package, is not.
 func TestTheShimSearchReadsGo(t *testing.T) {
 	baseline := map[string]contract.Snapshot{"sdk/exec-session@1": {ID: "sdk/exec-session@1", Native: "ExecSessionWire"}}
 	table := []contract.Surface{{ID: "sdk/exec-session@2", Native: "ExecSessionWire"}}
@@ -176,23 +269,47 @@ func TestTheShimSearchReadsGo(t *testing.T) {
 		source := fstestMap(files)
 		return contractgen.CheckChanges(contractgen.Changes{Baseline: baseline, Table: table, Log: log, Source: source})
 	}
-	reads := "package p\nimport \"c\"\nvar _ = c.ExecSessionWire\n"
-	onOne := "func f(v int) { switch v { case 1: } }\n"
+	reads := "package p\nimport \"c\"\nvar wire = c.ExecSessionWire\n"
+	onOne := "func f() { switch wire { case 1: } }\n"
+	other := "package p\nfunc f(v int) { switch v { case 1: } }\n"
 
-	require.Len(t, check(map[string]string{"a.go": reads + "func f(v int) { switch v { case 0, 1: } }\n"}), 1)
-	require.Len(t, check(map[string]string{"a.go": reads + "func f(v string) { switch v { case \"1\": } }\n"}), 1,
-		"a string major")
-	require.Empty(t, check(map[string]string{"a.go": reads + "func f(v int) { switch v { case 2, 3: } }\n"}))
-	require.Empty(t, check(map[string]string{"a.go": "package p\n" + onOne}), "a file that does not read the constant")
+	// A switch on the constant, on a name set from it (in the package, by any statement), or with the constant as one
+	// of its cases; and a comparison.
+	for name, body := range map[string]string{
+		"a name set from the constant": "func f() { switch wire { case 0, 1: } }\n",
+		"a string major":               "func f() { switch string(wire) { case \"1\": } }\n",
+		"the constant":                 "func f() { switch c.ExecSessionWire { case 1: } }\n",
+		"a case that is the constant":  "func f(v int) { switch v { case 1: case c.ExecSessionWire: } }\n",
+		"a local copy of a name":       "func f() { w := wire; switch w { case 1: } }\n",
+		"a field set from the constant": "type T struct{ wire int }\n" +
+			"func f(t T) { t.wire = c.ExecSessionWire; switch t.wire { case 1: } }\n",
+		"an equality":                          "func f() bool { return wire == 1 }\n",
+		"an inequality with the sides swapped": "func f() bool { return 1 != wire }\n",
+	} {
+		require.Len(t, check(map[string]string{"a.go": reads + body}), 1, name)
+	}
+	require.Empty(t, check(map[string]string{"a.go": reads + "func f() { switch wire { case 2, 3: } }\n"}))
+	require.Empty(t, check(map[string]string{"a.go": reads + "func f() bool { return wire == 10 }\n"}))
+
+	// Blind spots, which the doc of the search states: a switch on a value that is not set from the constant.
+	require.Empty(t, check(map[string]string{"a.go": reads + "func f(v int) { switch v { case 1: } }\n"}), "a parameter")
+
+	// The package is searched, not the file: a switch in another file of it, and not one in another package.
+	require.Len(t, check(map[string]string{"a.go": reads, "b.go": "package p\n" + onOne}), 1)
+	require.Empty(t, check(map[string]string{"a.go": reads, "other/b.go": other}), "a package that does not name it")
+	require.Empty(t, check(map[string]string{"a.go": "package p\n" + onOne}), "a package that does not name the constant")
 	require.Empty(t, check(map[string]string{"a_test.go": reads + onOne}), "tests are not code")
 	require.Empty(t, check(map[string]string{"testdata/a.go": reads + onOne}), "testdata is not code")
+	require.Empty(t, check(map[string]string{"a.go": "package p\n// ExecSessionWire is a word here.\n" + onOne}),
+		"a word in a comment is not the constant")
 	generated := "// Code generated by x. DO NOT EDIT.\n\n" + reads + onOne
 	require.Empty(t, check(map[string]string{"a.pb.go": generated}))
 
-	// A name that ends in V1 or v1, in a function, a method or a type, and not one that only holds the digits.
+	// A name that ends in V1 or v1, in a function, a method or a type, and not one that only holds the digits; in a file
+	// of the package that names the constant, and not in another package.
 	declarations := []string{"func decodeV1() {}", "type wirev1 struct{}", "func (x T) ReadV1() {}", "type T struct{}"}
 	for _, declaration := range declarations {
-		got := check(map[string]string{"a.go": reads + declaration + "\n"})
+		got := check(map[string]string{"a.go": reads, "b.go": "package p\n" + declaration + "\n"})
 		if strings.Contains(declaration, "1") {
 			require.Len(t, got, 1, declaration)
 			require.Equal(t, "shim-name", got[0].Rule)
@@ -201,11 +318,13 @@ func TestTheShimSearchReadsGo(t *testing.T) {
 		}
 	}
 	require.Empty(t, check(map[string]string{"a.go": reads + "func decodeV11() {}\nvar v10 = 1\nfunc Revision1() {}\n"}))
+	require.Empty(t, check(map[string]string{"a.go": reads, "other/b.go": "package p\nfunc decodeV1() {}\n"}))
 
-	// A file that does not parse is a finding: a shim could be in it.
-	broken := check(map[string]string{"a.go": "package p\nfunc ("})
+	// A file of such a package that does not parse is a finding: a shim could be in it.
+	broken := check(map[string]string{"a.go": reads, "b.go": "package p\nfunc ("})
 	require.Len(t, broken, 1)
 	require.Equal(t, "unreadable-source", broken[0].Rule)
+	require.Equal(t, "b.go", broken[0].Detail)
 }
 
 // The code is what the committed snapshots say: for this tree, the real generation, against the committed snapshots and
@@ -243,8 +362,75 @@ func TestContractChanges(t *testing.T) {
 	require.Empty(t, lines, "a break of a major that is not a new major")
 }
 
+// continuingProblems are the surfaces whose major both builds have and that are not compatible or older: this build
+// is to be compatible with the baseline, or ahead of it, on every major that goes on. A major that only one of them has
+// is a transition, which the change control checks (the heading in the log, no shim left), so it is not asked of here:
+// it could never pass, and a bump would never be allowed. A surface that could not be named is a problem.
+func continuingProblems(report contract.Report, this, baseline map[string]bool) []string {
+	var problems []string
+	for _, surface := range report.Surfaces {
+		if surface.ID != "" && (!this[surface.ID] || !baseline[surface.ID]) {
+			continue
+		}
+		if surface.Verdict != contract.VerdictCompatible && surface.Verdict != contract.VerdictOlder {
+			problems = append(problems, surface.ID+": "+string(surface.Verdict)+" "+string(surface.Reason))
+		}
+	}
+	return problems
+}
+
+// The baseline comparison asks nothing of a major that ends or begins, and everything of one that goes on.
+func TestOnlyAMajorThatGoesOnIsHeldToTheBaseline(t *testing.T) {
+	file := func(snapshot contract.Snapshot) *fstest.MapFile {
+		data, err := contract.MarshalSnapshot(snapshot)
+		require.NoError(t, err)
+		return &fstest.MapFile{Data: data}
+	}
+	row := func(id string, revision int, items ...contract.Item) contract.Snapshot {
+		return contract.Snapshot{
+			ID: id, Native: "N", Revision: revision, Kind: []string{contract.KindProto}, Direction: contract.Both,
+			Items: items,
+		}
+	}
+	a, b := contract.Item{Key: "rpc:x.S.A:i->o"}, contract.Item{Key: "rpc:x.S.B:i->o", Since: 1}
+	folder := func(snapshots ...contract.Snapshot) fstest.MapFS {
+		out := fstest.MapFS{}
+		for _, snapshot := range snapshots {
+			out[contract.SnapshotFile(snapshot.ID)] = file(snapshot)
+		}
+		return out
+	}
+	problems := func(this, baseline fstest.MapFS) []string {
+		report := contract.CompareFolders(this, baseline)
+		require.NoError(t, report.Err)
+		ids := func(folder fstest.MapFS) map[string]bool {
+			out := map[string]bool{}
+			for name := range folder {
+				id, _ := strings.CutSuffix(strings.Replace(name, "__", "/", 1), ".json")
+				out[id] = true
+			}
+			return out
+		}
+		return continuingProblems(report, ids(this), ids(baseline))
+	}
+
+	// sdk/logs@1 ends and sdk/logs@2 begins, beside a surface that goes on unchanged and one that goes on and grows.
+	baseline := folder(row("sdk/logs@1", 1, a), row("sdk/x@1", 0, a), row("sdk/y@1", 0, a))
+	this := folder(row("sdk/logs@2", 0, a), row("sdk/x@1", 0, a), row("sdk/y@1", 1, a, b))
+	require.Empty(t, problems(this, baseline), "a bump, and an addition")
+
+	// A major that goes on and has lost an item, or is behind, or cannot be read, is a problem.
+	lost := folder(row("sdk/logs@2", 0, a), row("sdk/x@1", 1, a, b), row("sdk/y@1", 0, a))
+	require.Len(t, problems(folder(row("sdk/logs@2", 0, a), row("sdk/x@1", 0, a), row("sdk/y@1", 0, a)),
+		folder(row("sdk/x@1", 1, a, b), row("sdk/y@1", 0, a))), 1, "this is behind the baseline")
+	require.NotEmpty(t, problems(lost, folder(row("sdk/x@1", 0, a, contract.Item{Key: "rpc:x.S.Z:i->o"}))), "an item left")
+	broken := fstest.MapFS{contract.SnapshotFile("sdk/x@1"): {Data: []byte("{}")}}
+	require.NotEmpty(t, problems(broken, folder(row("sdk/x@1", 0, a))), "unreadable")
+}
+
 // This build, compared with the snapshots of the baseline ref the way a consumer compares two builds, is compatible
-// with it or ahead of it: never behind, never at odds, and never unreadable. It is skipped where the baseline is not.
+// with it or ahead of it on every major that goes on: never behind, never at odds, and never unreadable. A major that
+// ends or begins is the change control's. It is skipped where the baseline is not.
 func TestThisBuildIsNotBehindOrAtOddsWithTheBaseline(t *testing.T) {
 	if *against == "" {
 		t.Skip("-against is empty: no baseline to compare with")
@@ -265,10 +451,15 @@ func TestThisBuildIsNotBehindOrAtOddsWithTheBaseline(t *testing.T) {
 	}
 	report := contract.CompareFolders(contract.EmbeddedSnapshots(), folder)
 	require.NoError(t, report.Err)
-	for _, surface := range report.Surfaces {
-		require.Contains(t, []contract.Verdict{contract.VerdictCompatible, contract.VerdictOlder}, surface.Verdict,
-			"%s: %s %s", surface.ID, surface.Verdict, surface.Reason)
+	this := map[string]bool{}
+	for _, surface := range contract.Surfaces() {
+		this[surface.ID] = true
 	}
+	baseline := map[string]bool{}
+	for id := range fromRef {
+		baseline[id] = true
+	}
+	require.Empty(t, continuingProblems(report, this, baseline))
 }
 
 // The check is sharp on the real tree: an item that the code stops providing is named, with its surface.

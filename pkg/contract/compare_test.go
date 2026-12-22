@@ -12,12 +12,19 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 )
 
-// surfaceOf is a snapshot of a surface of the table, with the items given as key and revision pairs.
+// surfaceOf is a snapshot of a surface of the table, with the items given as key and revision pairs, and the digest
+// that the generator writes for them.
 func surfaceOf(id string, revision int, items ...contract.Item) contract.Snapshot {
 	return contract.Snapshot{
 		ID: id, Native: "Native", Revision: revision, Kind: []string{contract.KindProto},
-		Direction: contract.Both, Items: items,
+		Direction: contract.Both, Digest: contract.ItemsDigest(items), Items: items,
 	}
+}
+
+// undigested is a snapshot as an older generator wrote it: with no digest.
+func undigested(snapshot contract.Snapshot) contract.Snapshot {
+	snapshot.Digest = ""
+	return snapshot
 }
 
 func indexOf(surfaces ...contract.Snapshot) contract.Index {

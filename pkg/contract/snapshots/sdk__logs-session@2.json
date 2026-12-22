@@ -6,6 +6,7 @@
     "proto"
   ],
   "direction": "both",
+  "digest": "sha256:80c3eee0e2498bd72bfd6bedf650b4a98adcd4a83e0135ae072388f2b7442440",
   "items": [
     {
       "key": "field:omniview.sdk.logs.v1.ResourceLogSessionResponse.resource_wire_version=1:singular:uint32:json=resourceWireVersion",

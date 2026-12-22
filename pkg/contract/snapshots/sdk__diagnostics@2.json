@@ -6,6 +6,7 @@
     "proto"
   ],
   "direction": "produced",
+  "digest": "sha256:26e4451e71ad950f8d40a440c04edeaef1d92673789e85069fb7e5f9f9f2912c",
   "items": [
     {
       "key": "enum:omniview.sdk.lifecycle.v1.DiagKey",
