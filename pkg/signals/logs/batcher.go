@@ -54,6 +54,7 @@ func (b *Batcher) Add(line Line, credit int64, in *Introduction, now time.Time) 
 	b.bytes += size
 	b.cur.bodyBytes += size
 	b.cur.Credit += credit
+	b.cur.addCredit(line.Source, credit)
 	b.cur.Repaired = b.cur.Repaired || line.repaired
 	b.cur.Cut = b.cur.Cut || line.cut
 	if len(b.cur.Lines) >= signals.MaxBatchRows || b.bytes >= signals.MaxBatchBytes ||
