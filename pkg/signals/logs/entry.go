@@ -160,12 +160,35 @@ type Batch struct {
 	Introductions []Introduction
 	// Credit is the flow credit of the lines, which the sender releases once the frame has been taken.
 	Credit int64
+	// Credits is the same credit, by the source whose lines hold it: a source holds a share of the session's credit,
+	// and what it gets back is what its lines held. A source that holds no credit (the SDK's own lines) has no entry.
+	Credits []SourceCredit
 	// Repaired is true when the body rule changed a line of the batch, which the frame says with CauseUTF8.
 	Repaired bool
 	// Cut is true when a line of the batch was cut to the cap of a body, which the frame says with CauseBytes.
 	Cut bool
 
 	bodyBytes int
+}
+
+// addCredit adds credit that the lines of a source hold. A line that holds none has no entry.
+func (b *Batch) addCredit(source SourceRef, credit int64) {
+	if credit == 0 {
+		return
+	}
+	for i := range b.Credits {
+		if b.Credits[i].Source == source {
+			b.Credits[i].Credit += credit
+			return
+		}
+	}
+	b.Credits = append(b.Credits, SourceCredit{Source: source, Credit: credit})
+}
+
+// SourceCredit is the flow credit that the lines of one source hold in a batch.
+type SourceCredit struct {
+	Source SourceRef
+	Credit int64
 }
 
 // Numbering is the numbers that a session has given its sources and its subjects, which a batcher's frames follow. A

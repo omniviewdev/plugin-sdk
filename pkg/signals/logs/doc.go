@@ -3,8 +3,9 @@
 // (pkg/v2/logs)
 // and imports nothing of it, nor of the finite metric types, which are deleted when the old app is removed.
 //
-// This part is the line read, the severity, the body rule and the batching. A provider's source is an io.ReadCloser, as
-// in logs v2: it returns the bytes that its source wrote, and the SDK does the rest.
+// This part is the line read, the severity, the body rule and the batching, and the scheduler that runs the sources of
+// a session: its slots, its flow budget, its resume and its breaker. A provider's source is an io.ReadCloser, as in
+// logs v2: it returns the bytes that its source wrote, and the SDK does the rest.
 //
 // # Reading
 //
@@ -57,10 +58,58 @@
 // 64 MiB for its messages, 8 MiB for its texts and numbers, 5 MiB on the wire, which budget_test.go holds the largest
 // batch to with AdmitWire.
 //
+// # Scheduling
+//
+// A Scheduler runs the sources of one session and sends what they read to a signals.Sink, which is the whole of what it
+// knows of the transport: Next gives the numbers of a frame, Send waits for the host's credit and sends it, Report
+// tells of the state of a source. Add gives it a Source (an id, a rank, how to open its stream), Want says which
+// sources the session wants, SetLimit sets how many stream at once, Finish says that no source is to be added, and Run
+// runs the session until it ends or its context does.
+//
+// The state machine is the engine (engine.go), which holds no goroutine and no timer, takes the time from its caller
+// and says what to do (start a reader, stop one, write a lifecycle line, report a state). The slot rules are its:
+// at most Limit sources stream, a source that the host pins goes first, then the lower rank, then the id, a pinned
+// source takes the slot of an unpinned one, and a source that waits is told why. At most MaxSources sources are held,
+// and a source of a later session never shares anything with this one.
+//
+// A source that fails opens again after a backoff of 1 s that doubles to 30 s, spread by a fifth, and starts over after
+// a stream that stayed open for StableAfter. A session that does not follow fails a source after
+// MaxAttemptsWithoutFollow attempts. A failure of a kind that cannot pass (unsupported, not found, invalid) fails the
+// source at once; BreakerThreshold of them in a row open the breaker, which frees the slot of the source that failed
+// and lets one probe through after a backoff. A source opens at the pace of StartBurst, then one per StartInterval.
+//
+// Nothing that a stalled sink leaves waiting grows without bound. The frames that wait are bounded by the flow budget
+// below. The lifecycle lines, the reports of the state of a source and of its having caught up wait for room in the
+// output (maxQueuedOutput items and maxQueuedOutputBytes bytes): lifecycle lines are held, at most maxMarksPerSource
+// for a source and maxPendingMarks in all, and one that does not fit is not kept and the next says that some were not;
+// a state is the latest of the source, once, whatever it was on the way. The sender wakes the scheduler when the output
+// has drained, and what was held back goes then. The report that a source caught up comes after the last line of its
+// replay and before the lines that follow it, so when the output has no room for it the lines that follow wait behind
+// it, under the flow credit that they took. A removal waits in an ordered queue, at most MaxSources long, and is
+// written, with the lifecycle lines of the source, and then its retirement, when the output has room, never
+// blocking the loop. A retirement comes after the lines of the source that it retires, and counts against MaxSources
+// until the sink has taken it, and the bytes of the entries of a source are reserved at Add and given back by that
+// retirement, so that Add refuses a source (ErrTooManySources, ErrTablesFull) before the tables of the session could
+// be passed. A subject is retired with the last source that named it, and a number is never reused.
+//
+// What a session holds is bounded: the lines that wait for the host are held against a budget of
+// signals.FlowBudgetBytes for the session and SourceBufferBytes for each source, a reader that cannot take the credit
+// of its next chunk waits and no line is dropped, and credit goes back to the source whose lines the host took. A noisy
+// source can hold its own share and no more, so a quiet one is not starved. Everything that the host gives back to
+// resume with is untrusted: ValidateResume bounds the number of points before anything is allocated, and refuses a
+// point without echoing it.
+//
 // # Time
 //
-// Nothing here holds a timer or a goroutine of its own. ReadSource runs in the goroutine of its caller, and the one it
-// waits on at its end is the close of the stream, which it starts and has finished before it returns. A Batcher arms
-// nothing: the batch that is open has a Deadline, from the times that its caller gave, and the caller arms the one-shot
-// deadline and takes the batch when it passes.
+// Nothing here holds a ticker or polls. ReadSource runs in the goroutine of its caller. The Scheduler runs one
+// goroutine for its loop, one for its sender and one for each source that is open, and every one of them ends when the
+// context of Run does. The clock, the backoff and the jitter are injected (Clock, Config.Jitter), so a test drives them
+// by hand. A call to the scheduler (Add, Remove, Want, SetLimit, Finish) honours its context in every wait, and once
+// the loop has ended it returns ErrSchedulerEnded at once, before the sender has finished: the last report of the
+// sender may be waiting for such a call. Run returns nil for a session that completed and sent all that it had, and the
+// failure of the sender, or the cause that ended it, otherwise. The loop arms one one-shot deadline, with Clock.After,
+// for the earliest of: the batch that is open (the
+// Deadline of the Batcher), the next start that the opening pace allows, the next source that is due to reconnect, and
+// the probe of an open breaker. It arms none while it has none of these, which an idle session does not. RealClock is
+// the one use of time.After.
 package logs

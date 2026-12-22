@@ -44,6 +44,12 @@ func metaSize(m *Meta) int {
 	return size
 }
 
+// Size returns the bytes that the entry holds in a session's tables, which is what MaxSessionTableBytes bounds.
+func (e SubjectEntry) Size() int { return subjectEntrySize(&e) }
+
+// Size returns the bytes that the entry holds in a session's tables, which is what MaxSessionTableBytes bounds.
+func (e SourceEntry) Size() int { return sourceEntrySize(&e) }
+
 // subjectEntrySize returns the bytes of an entry of the subject table: its number and all of its text.
 func subjectEntrySize(e *SubjectEntry) int {
 	size := refWidth + len(e.PluginID) + len(e.AddressKey) + len(e.Subject.Route.Connection)
