@@ -50,6 +50,8 @@ func compileCheck(label string, data *check.Check) (*Check, problems, problems) 
 		facts:     nil,
 		anchors:   nil,
 		bindings:  nil,
+		factReads: readList{reads: nil, seen: nil},
+		explained: nil,
 
 		keyOfSubject: false,
 		programs:     programCache{mu: sync.Mutex{}, entries: nil},
@@ -143,7 +145,7 @@ func (p problems) list() []check.Issue {
 // programCache holds the programs that a check has compiled, by the content key of the body.
 type programCache struct {
 	mu      sync.Mutex
-	entries map[string]programEntry
+	entries map[programKey]programEntry
 }
 
 // programEntry is the result of compiling a check for one Env, kept so that a check that does not compile is
@@ -189,18 +191,27 @@ type segment struct {
 	prog     cel.Program
 }
 
-// contentKey names the programs that a check compiles for an Env. A check that does not read the body does not
-// depend on the Env at all.
-func (c *Check) contentKey(env Env) string {
-	if !c.needsBody || env.Body == nil {
-		return ""
+// programKey names the programs that a check compiles for an Env: by the declarations of the facts and of the
+// body, each empty for a check that does not read them.
+type programKey struct{ facts, body string }
+
+func (c *Check) programKey(env Env) programKey {
+	var key programKey
+	if len(c.facts) > 0 {
+		key.facts = env.Facts.ContentKey()
 	}
-	return env.Body.ContentKey
+	if c.needsBody && env.Body != nil {
+		key.body = env.Body.ContentKey
+	}
+	return key
 }
 
 // Program returns the programs of the check for the resource type of its subject, compiling them the first time, or the
-// problems of its expressions for that type. Programs are cached by the content key of the body, so one program serves
-// every subject of a schema revision. The result is shared between calls.
+// problems of its expressions for that type: a fact that it reads and the type does not declare is one. The
+// program is nil when the check is refused for the type. With a program, every issue is AuthorOnly: a fact
+// that is used as something its kind is not, or a fix that Program.DisabledFixes names. Programs are
+// cached by the content keys of the facts and of the body, so one program serves every subject of a type and
+// schema revision. The result is shared between calls.
 func (c *Check) Program(env Env) (*Program, []check.Issue) {
 	entry := c.entry(env)
 	return entry.program, entry.issues
@@ -208,7 +219,7 @@ func (c *Check) Program(env Env) (*Program, []check.Issue) {
 
 // entry returns the cached result of compiling the check for env, compiling it the first time.
 func (c *Check) entry(env Env) programEntry {
-	key := c.contentKey(env)
+	key := c.programKey(env)
 	cache := &c.programs
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
@@ -217,18 +228,42 @@ func (c *Check) entry(env Env) programEntry {
 	}
 	entry := c.compile(env)
 	entry.issues = entry.found.list()
+	if entry.program != nil {
+		for _, issue := range entry.advice.list() {
+			issue.AuthorOnly = true
+			entry.issues = append(entry.issues, issue)
+		}
+	}
 	if cache.entries == nil {
-		cache.entries = make(map[string]programEntry, 1)
+		cache.entries = make(map[programKey]programEntry, 1)
 	}
 	cache.entries[key] = entry
 	return entry
 }
 
-// Release forgets the programs of one content key, so that a schema revision that was retired does not stay in memory.
+// Release forgets the programs of one content key, of a body or of facts, so that a revision that was retired does
+// not stay in memory. The empty key names the program that depends on neither.
 func (c *Check) Release(contentKey string) {
 	c.programs.mu.Lock()
 	defer c.programs.mu.Unlock()
-	delete(c.programs.entries, contentKey)
+	maps.DeleteFunc(c.programs.entries, func(key programKey, _ programEntry) bool {
+		if contentKey == "" {
+			return key == programKey{}
+		}
+		return key.facts == contentKey || key.body == contentKey
+	})
+}
+
+// undeclaredFacts reports each read of a fact that the type of env does not declare.
+func (c *Check) undeclaredFacts(env Env, errs *problems) {
+	if env.Facts == nil {
+		return
+	}
+	for _, read := range c.factReads.reads {
+		if _, ok := env.Facts.fields[read.name]; !ok {
+			c.failf(errs, read.field, "%s", undeclared(read.name))
+		}
+	}
 }
 
 // compile builds the programs of the check against one Env, and reports every expression that does not compile.
@@ -244,19 +279,25 @@ func (c *Check) compile(env Env) programEntry {
 		static:   false,
 		disabled: nil,
 	}
+	// An undeclared fact is named before CEL sees the expression, which would not name it.
+	if c.undeclaredFacts(env, &errs); len(errs.kept) > 0 {
+		return programEntry{program: nil, found: errs, advice: problems{}, issues: nil}
+	}
 	checking, structs, err := c.environment(env)
 	if err != nil {
 		c.failf(&errs, "env", "%s", err)
 		return programEntry{program: nil, found: errs, advice: problems{}, issues: nil}
 	}
+	var advice problems
+	kinds := kindCheck{facts: env.Facts, advice: &advice}
 	if each := c.data.Each; each != nil {
-		checking = c.compileEach(p, checking, each, &errs)
+		checking = c.compileEach(p, checking, kinds, each, &errs)
 		if checking == nil {
 			return programEntry{program: nil, found: errs, advice: problems{}, issues: nil}
 		}
 	}
 	var whenType *types.Type
-	p.when, whenType = c.expression(checking, "when", c.data.When, &errs)
+	p.when, whenType = c.expression(checking, kinds, "when", c.data.When, &errs)
 	if whenType != nil && whenType.Kind() != types.BoolKind && whenType.Kind() != types.DynKind {
 		c.failf(
 			&errs,
@@ -268,17 +309,16 @@ func (c *Check) compile(env Env) programEntry {
 	p.evidence = make([]evidenceProgram, 0, len(c.evidence))
 	evidence := make(map[string]*types.Type, len(c.evidence))
 	for _, source := range c.evidence {
-		prog, valueType := c.expression(checking, "evidence.*", source.expression, &errs)
+		prog, valueType := c.expression(checking, kinds, "evidence.*", source.expression, &errs)
 		p.evidence = append(p.evidence, evidenceProgram{name: source.name, prog: prog})
 		if valueType != nil {
 			evidence[source.name] = valueType
 		}
 	}
-	p.segments, p.static = c.compileMessage(checking, &errs)
-	var advice problems
+	p.segments, p.static = c.compileMessage(checking, kinds, &errs)
 	// An evidence expression that does not compile would be reported again by every fix that reads it.
 	if len(evidence) == len(c.evidence) {
-		c.compileFixes(p, checking, structs, evidence, &advice)
+		c.compileFixes(p, kinds, checking, structs, evidence)
 	}
 	if len(errs.kept) > 0 {
 		return programEntry{program: nil, found: errs, advice: advice, issues: nil}
@@ -316,14 +356,22 @@ func (c *Check) fixExpressions() []fixExpression {
 	return out
 }
 
+// kindCheck is what an expression is judged by for the kinds of the facts it uses: the declarations of the
+// type, nil where none are known, and where the advice goes.
+type kindCheck struct {
+	facts  *Facts
+	advice *problems
+}
+
 // compileFixes checks the expressions of the fixes, which read what the predicate reads and also evidence. A
 // fix with an expression that does not compile is disabled, and the problem is advice to the author: a host
 // loads the check whatever its fixes say. The programs are not kept: the code that runs a fix does not exist
 // yet.
 func (c *Check) compileFixes(
-	p *Program, env *cel.Env, structs map[string]map[string]*types.Type, evidence map[string]*types.Type,
-	advice *problems,
+	p *Program, kinds kindCheck, env *cel.Env, structs map[string]map[string]*types.Type,
+	evidence map[string]*types.Type,
 ) {
+	advice := kinds.advice
 	expressions := c.fixExpressions()
 	if len(expressions) == 0 {
 		return
@@ -336,13 +384,13 @@ func (c *Check) compileFixes(
 	disabled := make(map[int]bool)
 	for _, e := range expressions {
 		var found problems
-		switch _, problem := c.fixSyntax(env, e.source); {
+		switch _, problem := c.fixSyntax(env, e.source, kinds.facts); {
 		case extended == nil:
 			c.failf(&found, "fixes", "%s", errEnvironment)
 		case problem != "":
 			c.failf(&found, e.field, "%s", problem)
 		default:
-			c.expression(extended, e.field, e.source, &found)
+			c.expression(extended, kinds, e.field, e.source, &found)
 		}
 		if len(found.kept) > 0 {
 			disabled[e.fix] = true
@@ -356,9 +404,9 @@ func (c *Check) compileFixes(
 	}
 }
 
-// fixSyntax parses an expression of a fix and applies the rules that need no types: those of the gates and of
-// the reads of self.
-func (c *Check) fixSyntax(env *cel.Env, source string) (*cel.Ast, string) {
+// fixSyntax parses an expression of a fix and applies the rules that need no types: those of the gates, of the
+// reads of self and, for a type whose facts are declared, of the names of the facts.
+func (c *Check) fixSyntax(env *cel.Env, source string, facts *Facts) (*cel.Ast, string) {
 	ast, problem := c.parse(env, source)
 	if problem != "" {
 		return nil, problem
@@ -367,14 +415,19 @@ func (c *Check) fixSyntax(env *cel.Env, source string) (*cel.Ast, string) {
 	if problem == "" && found.usesBody && !c.needsBody {
 		problem = "the expression reads self.body, so the check must list \"body\" in needs"
 	}
+	for _, read := range found.reads {
+		if facts != nil && problem == "" && facts.fields[read.name] == nil {
+			problem = undeclared(read.name)
+		}
+	}
 	return ast, problem
 }
 
 // compileEach compiles the list and the key of Each, and returns the environment in which the other expressions
 // run: the one that also declares the variable of the element. It returns nil when the list does not compile,
 // because then the type of the element is not known and the rest would only repeat the error.
-func (c *Check) compileEach(p *Program, env *cel.Env, each *check.Each, errs *problems) *cel.Env {
-	in, listType := c.expression(env, "each.in", each.In, errs)
+func (c *Check) compileEach(p *Program, env *cel.Env, kinds kindCheck, each *check.Each, errs *problems) *cel.Env {
+	in, listType := c.expression(env, kinds, "each.in", each.In, errs)
 	if listType == nil {
 		return nil
 	}
@@ -398,7 +451,7 @@ func (c *Check) compileEach(p *Program, env *cel.Env, each *check.Each, errs *pr
 		return nil
 	}
 	var keyType *types.Type
-	p.key, keyType = c.expression(inner, "each.key", each.KeyExpression(), errs)
+	p.key, keyType = c.expression(inner, kinds, "each.key", each.KeyExpression(), errs)
 	if keyType != nil && keyType.Kind() != types.StringKind && keyType.Kind() != types.DynKind {
 		c.failf(
 			errs,
@@ -425,7 +478,7 @@ func typeName(t *types.Type) string {
 }
 
 // compileMessage compiles the placeholders of the message that read the subject or the element of Each.
-func (c *Check) compileMessage(env *cel.Env, errs *problems) ([]segment, bool) {
+func (c *Check) compileMessage(env *cel.Env, kinds kindCheck, errs *problems) ([]segment, bool) {
 	if len(c.template) == 1 && c.template[0].path == "" && c.template[0].evidence == "" {
 		return []segment{{text: c.template[0].literal, evidence: -1, prog: nil}}, true
 	}
@@ -437,7 +490,7 @@ func (c *Check) compileMessage(env *cel.Env, errs *problems) ([]segment, bool) {
 		case part.path != "":
 			prog, done := paths[part.path]
 			if !done {
-				prog, _ = c.expression(env, "message", part.path, errs)
+				prog, _ = c.expression(env, kinds, "message", part.path, errs)
 				paths[part.path] = prog
 			}
 			segments = append(segments, segment{text: part.path, evidence: -1, prog: prog})
@@ -458,7 +511,7 @@ func (c *Check) compileMessage(env *cel.Env, errs *problems) ([]segment, bool) {
 // builds its program. It returns the program and the type of the result, or records the first problem under field and
 // returns nils.
 func (c *Check) expression(
-	env *cel.Env,
+	env *cel.Env, kinds kindCheck,
 	field, source string,
 	errs *problems,
 ) (cel.Program, *types.Type) {
@@ -471,6 +524,13 @@ func (c *Check) expression(
 	if issues.Err() != nil {
 		c.failf(errs, field, "%s", firstIssue(issues))
 		return nil, nil
+	}
+	// The facts are dynamic to CEL, so that typing them changes no verdict: what their declarations say of each
+	// use is asked here. A walk cannot prove every guard of an expression, so what it finds is advice.
+	if kinds.facts != nil {
+		if name, wrong := kinds.facts.misused(checked); wrong {
+			c.failf(kinds.advice, field, "%s", misuse(name))
+		}
 	}
 	if err := celprofile.AdmitRegex(checked); err != nil {
 		c.failf(errs, field, "%s", err)

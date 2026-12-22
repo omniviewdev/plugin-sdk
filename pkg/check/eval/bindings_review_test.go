@@ -20,7 +20,7 @@ func evaluateOn(t *testing.T, data check.Check, subject eval.Subject, others ...
 		t.Fatalf("the check is not in the library: %v", refused)
 	}
 	program, issues := compiled.Program(eval.Env{})
-	if len(issues) != 0 {
+	if program == nil {
 		t.Fatal(issues)
 	}
 	evaluator := eval.NewEvaluator(nil)
@@ -148,7 +148,8 @@ func TestABrokenFixDoesNotRefuseItsCheck(t *testing.T) {
 			continue
 		}
 		program, problems := compiled.Program(eval.Env{})
-		if len(problems) != 0 || !slices.Equal(program.DisabledFixes(), []string{"scale", "undo"}) {
+		disabled := []string{"scale", "undo"}
+		if len(problems) != 2 || !problems[0].AuthorOnly || !slices.Equal(program.DisabledFixes(), disabled) {
 			t.Errorf("%.20s: %v, disabled %v", expression, problems, program.DisabledFixes())
 		}
 	}

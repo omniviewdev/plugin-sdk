@@ -154,7 +154,7 @@ func validateUses(uses []Use) error {
 // may hold (negotiated:, the marker of a trait: it is metadata the generator writes, not an item to use), none twice.
 func validateItems(items []string) error {
 	for _, key := range items {
-		if !validKey(key) {
+		if !ValidKey(key) {
 			return invalid("an item key is not a kind prefix and a name")
 		}
 		if strings.HasPrefix(key, NegotiatedKind+":") {

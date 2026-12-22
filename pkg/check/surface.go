@@ -6,6 +6,8 @@ const (
 	SurfaceCheckPack = "host/check-pack@1"
 	// SurfaceCheckFacts is the surface of the facts that a check reads from the subject. Each item names one fact.
 	SurfaceCheckFacts = "host/check-facts@1"
+	// SurfaceAction is the surface of the actions that a fix calls. Each item names one action.
+	SurfaceAction = "host/action@1"
 )
 
 // Use is what a set of packs asks of one surface: the surface, and the items of it that the packs use, as the keys of

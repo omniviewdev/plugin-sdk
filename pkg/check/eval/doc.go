@@ -19,6 +19,19 @@
 // included, is never escaped in storage and is never drawn unescaped: escaping it is the displayer's duty. A
 // part name is the same. Offer no fix that Program.DisabledFixes names.
 //
+// # Typed facts
+//
+// Env.Facts, built by NewFacts from the declaration of a resource type, holds a check against what the type
+// declares: name, type, labels, one string for each identity or query dimension, and ResourceType.Facts.
+// Check.Program refuses a check that reads a fact the type does not declare, and disables a fix that does; a
+// host skips the check for that type. A fact read by name, or by a literal name in brackets, is one read.
+//
+// A declared fact that is compared, or worked on, as something its kind is not draws an AuthorOnly issue and
+// refuses nothing: a walk of an expression cannot prove every guard of it. All numbers are one kind.
+//
+// Typing changes no verdict: CEL sees the facts as dynamic, the programs that run are those of dynamic facts,
+// and a declared fact that a subject lacks is missing. Without Env.Facts, nothing is judged.
+//
 // # Bindings
 //
 // An expression reads each binding of its check (check.Binding) as a variable with the binding's name. The

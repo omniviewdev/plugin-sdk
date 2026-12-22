@@ -68,6 +68,7 @@ func (c *Check) readSet(errs *problems) {
 				check.NeedBody,
 			)
 		}
+		c.factReads.add(field, found.reads)
 		for _, fact := range found.reads {
 			explained[fact.name] = true
 			switch {
@@ -90,10 +91,34 @@ func (c *Check) readSet(errs *problems) {
 	for _, path := range messagePaths(c.template) {
 		read("message", path, false)
 	}
+	c.factReads.seen = nil
 	c.admitNames(names)
+	c.readExplains(parser)
 	c.readFixes(parser, explained)
 	for _, name := range slices.Sorted(maps.Keys(explained)) {
 		c.facts = append(c.facts, Fact{Name: name, Required: plain[name] && !optional[name]})
+	}
+}
+
+// fieldFact is a fact that a field of a check reads.
+type fieldFact struct{ field, name string }
+
+// readList is the reads of facts by the fields of a check, in the order in which they were found.
+type readList struct {
+	reads []fieldFact
+	seen  map[fieldFact]bool
+}
+
+// add records the facts that an expression of a field reads, each once for the field.
+func (l *readList) add(field string, reads []factRead) {
+	for _, fact := range reads {
+		if read := (fieldFact{field: field, name: fact.name}); !l.seen[read] {
+			if l.seen == nil {
+				l.seen = make(map[fieldFact]bool)
+			}
+			l.seen[read] = true
+			l.reads = append(l.reads, read)
+		}
 	}
 }
 
@@ -121,11 +146,28 @@ const (
 	problemSelf = "self is read only as self.facts or self.body"
 )
 
+// readExplains records the facts that the sentences of explains read. They are uses of the check, and no part
+// of its verdict.
+func (c *Check) readExplains(parser *cel.Env) {
+	for i := range c.data.Explains {
+		for _, path := range messagePaths(parseTemplate(c.data.Explains[i].Reason)) {
+			ast, problem := c.parse(parser, path)
+			if problem != "" {
+				continue
+			}
+			found, _ := analyze(ast)
+			for _, fact := range found.reads {
+				c.explained = append(c.explained, fact.name)
+			}
+		}
+	}
+}
+
 // readFixes adds the facts that the expressions of the fixes read. One that does not compile reads nothing:
 // compileFixes reports it.
 func (c *Check) readFixes(parser *cel.Env, facts map[string]bool) {
 	for _, e := range c.fixExpressions() {
-		if ast, problem := c.fixSyntax(parser, e.source); problem == "" {
+		if ast, problem := c.fixSyntax(parser, e.source, nil); problem == "" {
 			found, _ := analyze(ast)
 			for _, fact := range found.reads {
 				facts[fact.name] = true

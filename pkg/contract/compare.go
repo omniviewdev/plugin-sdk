@@ -248,9 +248,10 @@ func validSegment(segment string) bool {
 	return true
 }
 
-// validKey is whether an item key is a kind prefix and a name: UTF-8, bounded, with no space, control or format
-// character, which could hide text or move a cursor where the key is shown.
-func validKey(key string) bool {
+// ValidKey is whether an item key is a kind prefix and a name: UTF-8, bounded, with no space, control or format
+// character, which could hide text or move a cursor where the key is shown. A surface's snapshot and a plugin's
+// facts list only such keys.
+func ValidKey(key string) bool {
 	if len(key) < 3 || len(key) > maxKeyBytes || !utf8.ValidString(key) {
 		return false
 	}
@@ -303,7 +304,7 @@ func validateSnapshot(snapshot Snapshot, full bool) error {
 	}
 	for i, item := range snapshot.Items {
 		switch {
-		case !validKey(item.Key):
+		case !ValidKey(item.Key):
 			return invalid("an item key is not a kind prefix and a name")
 		case item.Since < 0 || item.Since > snapshot.Revision:
 			return invalid("an item is introduced at a revision the surface does not have")

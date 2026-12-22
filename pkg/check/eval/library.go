@@ -8,15 +8,14 @@ import (
 	"cel.dev/cel-go/cel"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // Env is what a check is compiled against: one resource type. The zero value is a type of which nothing is known, whose
 // body reads as dyn.
 type Env struct {
-	// Type holds the declarations of the resource type. The facts of a subject read as map(string, dyn) whatever it
-	// declares.
-	Type resourcev2.ResourceType
+	// Facts types self.facts by what the resource type declares, and is nil for a type whose declarations are
+	// not known: its facts read as map(string, dyn).
+	Facts *Facts
 	// Body types the body of the subjects of the type, and is nil for a type without a schema.
 	Body *Body
 }
@@ -50,6 +49,11 @@ type Check struct {
 	// facts holds every fact that any expression reads, ordered by name.
 	facts    []Fact
 	bindings []declaredBinding
+	// factReads are the facts that each field of the check reads, those of its fixes aside, to be held against
+	// the declarations of a type.
+	factReads readList
+	// explained are the facts that the sentences of explains read, which no verdict needs.
+	explained []string
 	// keyOfSubject says that the key of an element of each is read from data of the subject.
 	keyOfSubject bool
 	anchors      []Anchor

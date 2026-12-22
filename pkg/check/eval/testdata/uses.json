@@ -1,0 +1,30 @@
+[
+  {
+    "surface": "host/action@1",
+    "items": [
+      "action:demo/scale",
+      "action:omniview/resource.delete.v1"
+    ]
+  },
+  {
+    "surface": "host/check-facts@1",
+    "items": [
+      "fact:restarts",
+      "fact:status",
+      "fact:zones"
+    ]
+  },
+  {
+    "surface": "host/check-pack@1",
+    "items": [
+      "binding:metric",
+      "binding:related",
+      "feature:clock",
+      "feature:each",
+      "feature:explains",
+      "feature:same-as",
+      "need:body",
+      "schema:omniview.checks/v1"
+    ]
+  }
+]
