@@ -228,6 +228,20 @@ message TypePresentation {
   string group = 7;
   // "" or "none": whether the host may serve an unscoped list of the type.
   string list = 8;
+  // The conditions that give the status word, in the order they are looked for.
+  // At most 4. Sent only to a host that announced "statusConditions".
+  repeated StatusCondition status_conditions = 9;
+}
+
+// StatusCondition names one condition type and the status word for each outcome
+// of it. The first listed type that a record has decides.
+message StatusCondition {
+  // The condition type as a record spells it, at most 128 bytes.
+  string type = 1;
+  // The status word when the condition is true, and when it is false, at most
+  // 128 bytes each. An empty word is no word.
+  string true_word = 2;
+  string false_word = 3;
 }
 
 message StatusRole {

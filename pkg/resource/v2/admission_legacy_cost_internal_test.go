@@ -221,6 +221,7 @@ var legacyTypeFields = map[string]int{
 //nolint:gochecknoglobals // A table of golden names, read by one test.
 var typesAddedAfterV058 = map[string]bool{
 	"v2.TypePresentation": true, "v2.ColumnHint": true, "v2.ConditionsHint": true, "v2.FieldChange": true,
+	"v2.StatusCondition": true,
 }
 
 // TestEveryMemberAddedAfterV058IsFreeWhenAbsent is the guard of the rule. A member added to a type of the walk that

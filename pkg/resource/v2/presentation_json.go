@@ -50,6 +50,8 @@ func (r *jsonTreeReader) presentationBlock() error {
 			return r.presentationRoles()
 		case "conditionsField":
 			return r.presentationConditions()
+		case "statusConditions":
+			return r.presentationStatusConditions()
 		case "readOnlyPaths":
 			return r.presentationReadOnlyPaths()
 		case "group":
@@ -192,6 +194,31 @@ func (r *jsonTreeReader) presentationRoles() error {
 	return r.expectDelim('}', "presentation status roles")
 }
 
+// presentationStatusConditions reads the status conditions: an array of at most
+// MaxPresentationStatusConditions objects whose strings are at most
+// MaxStatusWordBytes bytes.
+func (r *jsonTreeReader) presentationStatusConditions() error {
+	if err := r.expectDelim('[', "presentation status conditions"); err != nil {
+		return err
+	}
+	for n := 0; r.decoder.More(); n++ {
+		if n == MaxPresentationStatusConditions {
+			return limited("presentation declares too many status conditions")
+		}
+		err := r.presentationObject(map[string]bool{}, func(key string) error {
+			switch key {
+			case conditionTypeKey, "true", "false":
+				return r.presentationString(MaxStatusWordBytes)
+			}
+			return invalid("unknown presentation member: " + key)
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return r.expectDelim(']', "presentation status conditions")
+}
+
 func (r *jsonTreeReader) presentationConditions() error {
 	return r.presentationObject(map[string]bool{}, func(key string) error {
 		if key == "path" {
@@ -207,11 +234,15 @@ func (r *jsonTreeReader) presentationConditions() error {
 // isConditionMemberKey reports whether key is a JSON member of a ConditionsHint that names a member of a condition.
 func isConditionMemberKey(key string) bool {
 	switch key {
-	case "type", "status", conditionReasonKey, "message", "time":
+	case conditionTypeKey, "status", conditionReasonKey, "message", "time":
 		return true
 	}
 	return false
 }
+
+// conditionTypeKey is the JSON member of a ConditionsHint that names the type member of a condition, and of a
+// StatusCondition that names its condition type.
+const conditionTypeKey = "type"
 
 // conditionReasonKey is the JSON member of a ConditionsHint that names the reason member of a condition.
 const conditionReasonKey = "reason"

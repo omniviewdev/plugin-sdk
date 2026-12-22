@@ -147,6 +147,13 @@ const (
 	// from data. It is not FeaturePresentation, which serves the column definitions
 	// of the earlier interface.
 	FeatureTypePresentation Feature = "typePresentation"
+	// FeatureStatusConditions is announced by a host that reads
+	// TypePresentation.StatusConditions. A plugin sends the member only on calls that
+	// announce it, so a host that reads type presentation from before the member never
+	// receives a field its strict admission would refuse: it is sent the rest of the
+	// block and takes the status word from StatusField. A plugin built on an SDK
+	// without the member ignores the announcement and declares none.
+	FeatureStatusConditions Feature = "statusConditions"
 	// FeatureMutationDryRun is stated by a plugin whose SDK reads MutationRequest.DryRun
 	// and Capability.DryRun, and refuses a dry run, before its provider is called, for a
 	// capability that does not declare it. A host that reads capabilities with the flag
@@ -226,6 +233,7 @@ var knownFeatures = []Feature{
 	FeaturePointReads,
 	FeatureSearchMetadata,
 	FeatureTypePresentation,
+	FeatureStatusConditions,
 	FeatureMutationDryRun,
 	FeatureMutationPatch,
 	FeatureConnectionMetadata,
@@ -254,6 +262,7 @@ var negotiatedFeatures = []Feature{
 	FeaturePointReads,
 	FeatureSearchMetadata,
 	FeatureTypePresentation,
+	FeatureStatusConditions,
 	FeatureMutationDryRun,
 	FeatureMutationPatch,
 }

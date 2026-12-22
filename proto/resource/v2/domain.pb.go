@@ -1705,9 +1705,12 @@ type TypePresentation struct {
 	// The plugin's own grouping word, at most 64 bytes. A host reads none of it.
 	Group string `protobuf:"bytes,7,opt,name=group,proto3" json:"group,omitempty"`
 	// "" or "none": whether the host may serve an unscoped list of the type.
-	List          string `protobuf:"bytes,8,opt,name=list,proto3" json:"list,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	List string `protobuf:"bytes,8,opt,name=list,proto3" json:"list,omitempty"`
+	// The conditions that give the status word, in the order they are looked for.
+	// At most 4. Sent only to a host that announced "statusConditions".
+	StatusConditions []*StatusCondition `protobuf:"bytes,9,rep,name=status_conditions,json=statusConditions,proto3" json:"status_conditions,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *TypePresentation) Reset() {
@@ -1796,6 +1799,78 @@ func (x *TypePresentation) GetList() string {
 	return ""
 }
 
+func (x *TypePresentation) GetStatusConditions() []*StatusCondition {
+	if x != nil {
+		return x.StatusConditions
+	}
+	return nil
+}
+
+// StatusCondition names one condition type and the status word for each outcome
+// of it. The first listed type that a record has decides.
+type StatusCondition struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The condition type as a record spells it, at most 128 bytes.
+	Type string `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"`
+	// The status word when the condition is true, and when it is false, at most
+	// 128 bytes each. An empty word is no word.
+	TrueWord      string `protobuf:"bytes,2,opt,name=true_word,json=trueWord,proto3" json:"true_word,omitempty"`
+	FalseWord     string `protobuf:"bytes,3,opt,name=false_word,json=falseWord,proto3" json:"false_word,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StatusCondition) Reset() {
+	*x = StatusCondition{}
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StatusCondition) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StatusCondition) ProtoMessage() {}
+
+func (x *StatusCondition) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StatusCondition.ProtoReflect.Descriptor instead.
+func (*StatusCondition) Descriptor() ([]byte, []int) {
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *StatusCondition) GetType() string {
+	if x != nil {
+		return x.Type
+	}
+	return ""
+}
+
+func (x *StatusCondition) GetTrueWord() string {
+	if x != nil {
+		return x.TrueWord
+	}
+	return ""
+}
+
+func (x *StatusCondition) GetFalseWord() string {
+	if x != nil {
+		return x.FalseWord
+	}
+	return ""
+}
+
 type StatusRole struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Word          string                 `protobuf:"bytes,1,opt,name=word,proto3" json:"word,omitempty"`
@@ -1806,7 +1881,7 @@ type StatusRole struct {
 
 func (x *StatusRole) Reset() {
 	*x = StatusRole{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[25]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1818,7 +1893,7 @@ func (x *StatusRole) String() string {
 func (*StatusRole) ProtoMessage() {}
 
 func (x *StatusRole) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[25]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1831,7 +1906,7 @@ func (x *StatusRole) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StatusRole.ProtoReflect.Descriptor instead.
 func (*StatusRole) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{25}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *StatusRole) GetWord() string {
@@ -1864,7 +1939,7 @@ type ColumnHint struct {
 
 func (x *ColumnHint) Reset() {
 	*x = ColumnHint{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[26]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1876,7 +1951,7 @@ func (x *ColumnHint) String() string {
 func (*ColumnHint) ProtoMessage() {}
 
 func (x *ColumnHint) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[26]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1889,7 +1964,7 @@ func (x *ColumnHint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ColumnHint.ProtoReflect.Descriptor instead.
 func (*ColumnHint) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{26}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ColumnHint) GetId() string {
@@ -1950,7 +2025,7 @@ type ConditionsHint struct {
 
 func (x *ConditionsHint) Reset() {
 	*x = ConditionsHint{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[27]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1962,7 +2037,7 @@ func (x *ConditionsHint) String() string {
 func (*ConditionsHint) ProtoMessage() {}
 
 func (x *ConditionsHint) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[27]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1975,7 +2050,7 @@ func (x *ConditionsHint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConditionsHint.ProtoReflect.Descriptor instead.
 func (*ConditionsHint) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{27}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ConditionsHint) GetPath() *FieldPath {
@@ -2041,7 +2116,7 @@ type KeyField struct {
 
 func (x *KeyField) Reset() {
 	*x = KeyField{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[28]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2053,7 +2128,7 @@ func (x *KeyField) String() string {
 func (*KeyField) ProtoMessage() {}
 
 func (x *KeyField) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[28]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2066,7 +2141,7 @@ func (x *KeyField) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KeyField.ProtoReflect.Descriptor instead.
 func (*KeyField) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{28}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *KeyField) GetKind() string {
@@ -2118,7 +2193,7 @@ type KeyCondition struct {
 
 func (x *KeyCondition) Reset() {
 	*x = KeyCondition{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[29]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2130,7 +2205,7 @@ func (x *KeyCondition) String() string {
 func (*KeyCondition) ProtoMessage() {}
 
 func (x *KeyCondition) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[29]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2143,7 +2218,7 @@ func (x *KeyCondition) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KeyCondition.ProtoReflect.Descriptor instead.
 func (*KeyCondition) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{29}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *KeyCondition) GetPath() string {
@@ -2183,7 +2258,7 @@ type KeyKind struct {
 
 func (x *KeyKind) Reset() {
 	*x = KeyKind{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[30]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2195,7 +2270,7 @@ func (x *KeyKind) String() string {
 func (*KeyKind) ProtoMessage() {}
 
 func (x *KeyKind) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[30]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2208,7 +2283,7 @@ func (x *KeyKind) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KeyKind.ProtoReflect.Descriptor instead.
 func (*KeyKind) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{30}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *KeyKind) GetName() string {
@@ -2258,7 +2333,7 @@ type ConnectionKey struct {
 
 func (x *ConnectionKey) Reset() {
 	*x = ConnectionKey{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[31]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2270,7 +2345,7 @@ func (x *ConnectionKey) String() string {
 func (*ConnectionKey) ProtoMessage() {}
 
 func (x *ConnectionKey) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[31]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2283,7 +2358,7 @@ func (x *ConnectionKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectionKey.ProtoReflect.Descriptor instead.
 func (*ConnectionKey) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{31}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ConnectionKey) GetKind() string {
@@ -2311,7 +2386,7 @@ type NativeAuthorityHint struct {
 
 func (x *NativeAuthorityHint) Reset() {
 	*x = NativeAuthorityHint{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[32]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2323,7 +2398,7 @@ func (x *NativeAuthorityHint) String() string {
 func (*NativeAuthorityHint) ProtoMessage() {}
 
 func (x *NativeAuthorityHint) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[32]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2336,7 +2411,7 @@ func (x *NativeAuthorityHint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NativeAuthorityHint.ProtoReflect.Descriptor instead.
 func (*NativeAuthorityHint) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{32}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *NativeAuthorityHint) GetScheme() string {
@@ -2378,7 +2453,7 @@ type EnvironmentIdentity struct {
 
 func (x *EnvironmentIdentity) Reset() {
 	*x = EnvironmentIdentity{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[33]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2390,7 +2465,7 @@ func (x *EnvironmentIdentity) String() string {
 func (*EnvironmentIdentity) ProtoMessage() {}
 
 func (x *EnvironmentIdentity) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[33]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2403,7 +2478,7 @@ func (x *EnvironmentIdentity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnvironmentIdentity.ProtoReflect.Descriptor instead.
 func (*EnvironmentIdentity) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{33}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *EnvironmentIdentity) GetScheme() string {
@@ -2455,7 +2530,7 @@ type HistoryPolicy struct {
 
 func (x *HistoryPolicy) Reset() {
 	*x = HistoryPolicy{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[34]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2467,7 +2542,7 @@ func (x *HistoryPolicy) String() string {
 func (*HistoryPolicy) ProtoMessage() {}
 
 func (x *HistoryPolicy) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[34]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2480,7 +2555,7 @@ func (x *HistoryPolicy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistoryPolicy.ProtoReflect.Descriptor instead.
 func (*HistoryPolicy) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{34}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *HistoryPolicy) GetSensitive() bool {
@@ -2521,7 +2596,7 @@ type Catalog struct {
 
 func (x *Catalog) Reset() {
 	*x = Catalog{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[35]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2533,7 +2608,7 @@ func (x *Catalog) String() string {
 func (*Catalog) ProtoMessage() {}
 
 func (x *Catalog) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[35]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2546,7 +2621,7 @@ func (x *Catalog) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Catalog.ProtoReflect.Descriptor instead.
 func (*Catalog) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{35}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *Catalog) GetProvider() string {
@@ -2601,7 +2676,7 @@ type CatalogRequest struct {
 
 func (x *CatalogRequest) Reset() {
 	*x = CatalogRequest{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[36]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2613,7 +2688,7 @@ func (x *CatalogRequest) String() string {
 func (*CatalogRequest) ProtoMessage() {}
 
 func (x *CatalogRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[36]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2626,7 +2701,7 @@ func (x *CatalogRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CatalogRequest.ProtoReflect.Descriptor instead.
 func (*CatalogRequest) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{36}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *CatalogRequest) GetRoute() *AccessRoute {
@@ -2657,7 +2732,7 @@ type ReadTarget struct {
 
 func (x *ReadTarget) Reset() {
 	*x = ReadTarget{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[37]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2669,7 +2744,7 @@ func (x *ReadTarget) String() string {
 func (*ReadTarget) ProtoMessage() {}
 
 func (x *ReadTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[37]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2682,7 +2757,7 @@ func (x *ReadTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadTarget.ProtoReflect.Descriptor instead.
 func (*ReadTarget) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{37}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *ReadTarget) GetRoute() *AccessRoute {
@@ -2738,7 +2813,7 @@ type GetInput struct {
 
 func (x *GetInput) Reset() {
 	*x = GetInput{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[38]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2750,7 +2825,7 @@ func (x *GetInput) String() string {
 func (*GetInput) ProtoMessage() {}
 
 func (x *GetInput) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[38]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2763,7 +2838,7 @@ func (x *GetInput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetInput.ProtoReflect.Descriptor instead.
 func (*GetInput) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{38}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *GetInput) GetRoute() *AccessRoute {
@@ -2798,7 +2873,7 @@ type EnumerateInput struct {
 
 func (x *EnumerateInput) Reset() {
 	*x = EnumerateInput{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[39]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2810,7 +2885,7 @@ func (x *EnumerateInput) String() string {
 func (*EnumerateInput) ProtoMessage() {}
 
 func (x *EnumerateInput) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[39]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2823,7 +2898,7 @@ func (x *EnumerateInput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnumerateInput.ProtoReflect.Descriptor instead.
 func (*EnumerateInput) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{39}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *EnumerateInput) GetTarget() *ReadTarget {
@@ -2860,7 +2935,7 @@ type NativeQueryInput struct {
 
 func (x *NativeQueryInput) Reset() {
 	*x = NativeQueryInput{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[40]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2872,7 +2947,7 @@ func (x *NativeQueryInput) String() string {
 func (*NativeQueryInput) ProtoMessage() {}
 
 func (x *NativeQueryInput) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[40]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2885,7 +2960,7 @@ func (x *NativeQueryInput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NativeQueryInput.ProtoReflect.Descriptor instead.
 func (*NativeQueryInput) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{40}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *NativeQueryInput) GetTarget() *ReadTarget {
@@ -2934,7 +3009,7 @@ type Coverage struct {
 
 func (x *Coverage) Reset() {
 	*x = Coverage{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[41]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2946,7 +3021,7 @@ func (x *Coverage) String() string {
 func (*Coverage) ProtoMessage() {}
 
 func (x *Coverage) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[41]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2959,7 +3034,7 @@ func (x *Coverage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Coverage.ProtoReflect.Descriptor instead.
 func (*Coverage) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{41}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *Coverage) GetKind() string {
@@ -2993,7 +3068,7 @@ type Count struct {
 
 func (x *Count) Reset() {
 	*x = Count{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[42]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3005,7 +3080,7 @@ func (x *Count) String() string {
 func (*Count) ProtoMessage() {}
 
 func (x *Count) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[42]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3018,7 +3093,7 @@ func (x *Count) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Count.ProtoReflect.Descriptor instead.
 func (*Count) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{42}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *Count) GetKind() string {
@@ -3049,7 +3124,7 @@ type FactStrings struct {
 
 func (x *FactStrings) Reset() {
 	*x = FactStrings{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[43]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3061,7 +3136,7 @@ func (x *FactStrings) String() string {
 func (*FactStrings) ProtoMessage() {}
 
 func (x *FactStrings) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[43]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3074,7 +3149,7 @@ func (x *FactStrings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FactStrings.ProtoReflect.Descriptor instead.
 func (*FactStrings) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{43}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *FactStrings) GetValues() []string {
@@ -3094,7 +3169,7 @@ type FactMapEntry struct {
 
 func (x *FactMapEntry) Reset() {
 	*x = FactMapEntry{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[44]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3106,7 +3181,7 @@ func (x *FactMapEntry) String() string {
 func (*FactMapEntry) ProtoMessage() {}
 
 func (x *FactMapEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[44]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3119,7 +3194,7 @@ func (x *FactMapEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FactMapEntry.ProtoReflect.Descriptor instead.
 func (*FactMapEntry) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{44}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *FactMapEntry) GetKey() string {
@@ -3145,7 +3220,7 @@ type FactStringMap struct {
 
 func (x *FactStringMap) Reset() {
 	*x = FactStringMap{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[45]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3157,7 +3232,7 @@ func (x *FactStringMap) String() string {
 func (*FactStringMap) ProtoMessage() {}
 
 func (x *FactStringMap) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[45]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3170,7 +3245,7 @@ func (x *FactStringMap) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FactStringMap.ProtoReflect.Descriptor instead.
 func (*FactStringMap) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{45}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *FactStringMap) GetEntries() []*FactMapEntry {
@@ -3196,7 +3271,7 @@ type FactValue struct {
 
 func (x *FactValue) Reset() {
 	*x = FactValue{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[46]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3208,7 +3283,7 @@ func (x *FactValue) String() string {
 func (*FactValue) ProtoMessage() {}
 
 func (x *FactValue) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[46]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3221,7 +3296,7 @@ func (x *FactValue) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FactValue.ProtoReflect.Descriptor instead.
 func (*FactValue) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{46}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *FactValue) GetValue() isFactValue_Value {
@@ -3320,7 +3395,7 @@ type FactEntry struct {
 
 func (x *FactEntry) Reset() {
 	*x = FactEntry{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[47]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3332,7 +3407,7 @@ func (x *FactEntry) String() string {
 func (*FactEntry) ProtoMessage() {}
 
 func (x *FactEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[47]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3345,7 +3420,7 @@ func (x *FactEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FactEntry.ProtoReflect.Descriptor instead.
 func (*FactEntry) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{47}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *FactEntry) GetName() string {
@@ -3373,7 +3448,7 @@ type DerivedPart struct {
 
 func (x *DerivedPart) Reset() {
 	*x = DerivedPart{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[48]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3385,7 +3460,7 @@ func (x *DerivedPart) String() string {
 func (*DerivedPart) ProtoMessage() {}
 
 func (x *DerivedPart) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[48]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3398,7 +3473,7 @@ func (x *DerivedPart) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DerivedPart.ProtoReflect.Descriptor instead.
 func (*DerivedPart) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{48}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *DerivedPart) GetCategory() string {
@@ -3437,7 +3512,7 @@ type DerivedLink struct {
 
 func (x *DerivedLink) Reset() {
 	*x = DerivedLink{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[49]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3449,7 +3524,7 @@ func (x *DerivedLink) String() string {
 func (*DerivedLink) ProtoMessage() {}
 
 func (x *DerivedLink) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[49]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3462,7 +3537,7 @@ func (x *DerivedLink) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DerivedLink.ProtoReflect.Descriptor instead.
 func (*DerivedLink) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{49}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *DerivedLink) GetRelation() string {
@@ -3511,7 +3586,7 @@ type DerivedFacts struct {
 
 func (x *DerivedFacts) Reset() {
 	*x = DerivedFacts{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[50]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3523,7 +3598,7 @@ func (x *DerivedFacts) String() string {
 func (*DerivedFacts) ProtoMessage() {}
 
 func (x *DerivedFacts) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[50]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3536,7 +3611,7 @@ func (x *DerivedFacts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DerivedFacts.ProtoReflect.Descriptor instead.
 func (*DerivedFacts) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{50}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *DerivedFacts) GetFacts() []*FactEntry {
@@ -3575,7 +3650,7 @@ type Record struct {
 
 func (x *Record) Reset() {
 	*x = Record{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[51]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3587,7 +3662,7 @@ func (x *Record) String() string {
 func (*Record) ProtoMessage() {}
 
 func (x *Record) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[51]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3600,7 +3675,7 @@ func (x *Record) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Record.ProtoReflect.Descriptor instead.
 func (*Record) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{51}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *Record) GetReference() *ResourceReference {
@@ -3659,7 +3734,7 @@ type SourcePage struct {
 
 func (x *SourcePage) Reset() {
 	*x = SourcePage{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[52]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3671,7 +3746,7 @@ func (x *SourcePage) String() string {
 func (*SourcePage) ProtoMessage() {}
 
 func (x *SourcePage) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[52]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3684,7 +3759,7 @@ func (x *SourcePage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SourcePage.ProtoReflect.Descriptor instead.
 func (*SourcePage) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{52}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *SourcePage) GetRecords() []*Record {
@@ -3750,7 +3825,7 @@ type MutationInput struct {
 
 func (x *MutationInput) Reset() {
 	*x = MutationInput{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[53]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3762,7 +3837,7 @@ func (x *MutationInput) String() string {
 func (*MutationInput) ProtoMessage() {}
 
 func (x *MutationInput) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[53]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3775,7 +3850,7 @@ func (x *MutationInput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MutationInput.ProtoReflect.Descriptor instead.
 func (*MutationInput) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{53}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *MutationInput) GetRoute() *AccessRoute {
@@ -3844,7 +3919,7 @@ type FieldChange struct {
 
 func (x *FieldChange) Reset() {
 	*x = FieldChange{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[54]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3856,7 +3931,7 @@ func (x *FieldChange) String() string {
 func (*FieldChange) ProtoMessage() {}
 
 func (x *FieldChange) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[54]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3869,7 +3944,7 @@ func (x *FieldChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FieldChange.ProtoReflect.Descriptor instead.
 func (*FieldChange) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{54}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *FieldChange) GetPath() *FieldPath {
@@ -3919,7 +3994,7 @@ type TypeActionTarget struct {
 
 func (x *TypeActionTarget) Reset() {
 	*x = TypeActionTarget{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[55]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3931,7 +4006,7 @@ func (x *TypeActionTarget) String() string {
 func (*TypeActionTarget) ProtoMessage() {}
 
 func (x *TypeActionTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[55]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3944,7 +4019,7 @@ func (x *TypeActionTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TypeActionTarget.ProtoReflect.Descriptor instead.
 func (*TypeActionTarget) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{55}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *TypeActionTarget) GetProvider() string {
@@ -4004,7 +4079,7 @@ type ActionInput struct {
 
 func (x *ActionInput) Reset() {
 	*x = ActionInput{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[56]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4016,7 +4091,7 @@ func (x *ActionInput) String() string {
 func (*ActionInput) ProtoMessage() {}
 
 func (x *ActionInput) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[56]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4029,7 +4104,7 @@ func (x *ActionInput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActionInput.ProtoReflect.Descriptor instead.
 func (*ActionInput) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{56}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *ActionInput) GetRoute() *AccessRoute {
@@ -4104,7 +4179,7 @@ type FeatureRequest struct {
 
 func (x *FeatureRequest) Reset() {
 	*x = FeatureRequest{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[57]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4116,7 +4191,7 @@ func (x *FeatureRequest) String() string {
 func (*FeatureRequest) ProtoMessage() {}
 
 func (x *FeatureRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[57]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4129,7 +4204,7 @@ func (x *FeatureRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FeatureRequest.ProtoReflect.Descriptor instead.
 func (*FeatureRequest) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{57}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{58}
 }
 
 type FeatureSet struct {
@@ -4141,7 +4216,7 @@ type FeatureSet struct {
 
 func (x *FeatureSet) Reset() {
 	*x = FeatureSet{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[58]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4153,7 +4228,7 @@ func (x *FeatureSet) String() string {
 func (*FeatureSet) ProtoMessage() {}
 
 func (x *FeatureSet) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[58]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4166,7 +4241,7 @@ func (x *FeatureSet) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FeatureSet.ProtoReflect.Descriptor instead.
 func (*FeatureSet) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{58}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *FeatureSet) GetTraits() []string {
@@ -4200,7 +4275,7 @@ type Request struct {
 
 func (x *Request) Reset() {
 	*x = Request{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[59]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4212,7 +4287,7 @@ func (x *Request) String() string {
 func (*Request) ProtoMessage() {}
 
 func (x *Request) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[59]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4225,7 +4300,7 @@ func (x *Request) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Request.ProtoReflect.Descriptor instead.
 func (*Request) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{59}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *Request) GetVersion() uint32 {
@@ -4376,7 +4451,7 @@ type ConnectionInput struct {
 
 func (x *ConnectionInput) Reset() {
 	*x = ConnectionInput{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[60]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4388,7 +4463,7 @@ func (x *ConnectionInput) String() string {
 func (*ConnectionInput) ProtoMessage() {}
 
 func (x *ConnectionInput) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[60]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4401,7 +4476,7 @@ func (x *ConnectionInput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectionInput.ProtoReflect.Descriptor instead.
 func (*ConnectionInput) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{60}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *ConnectionInput) GetOperation() string {
@@ -4429,7 +4504,7 @@ type ConnectionOutput struct {
 
 func (x *ConnectionOutput) Reset() {
 	*x = ConnectionOutput{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[61]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4441,7 +4516,7 @@ func (x *ConnectionOutput) String() string {
 func (*ConnectionOutput) ProtoMessage() {}
 
 func (x *ConnectionOutput) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[61]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4454,7 +4529,7 @@ func (x *ConnectionOutput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectionOutput.ProtoReflect.Descriptor instead.
 func (*ConnectionOutput) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{61}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *ConnectionOutput) GetConnectionJson() []byte {
@@ -4490,7 +4565,7 @@ type Response struct {
 
 func (x *Response) Reset() {
 	*x = Response{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[62]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4502,7 +4577,7 @@ func (x *Response) String() string {
 func (*Response) ProtoMessage() {}
 
 func (x *Response) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[62]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4515,7 +4590,7 @@ func (x *Response) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Response.ProtoReflect.Descriptor instead.
 func (*Response) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{62}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *Response) GetVersion() uint32 {
@@ -4776,7 +4851,7 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"\bkeywords\x18\x14 \x03(\tR\bkeywords\x12J\n" +
 	"\fpresentation\x18\x15 \x01(\v2&.omniview.resource.v2.TypePresentationR\fpresentation\"'\n" +
 	"\tFieldPath\x12\x1a\n" +
-	"\bsegments\x18\x01 \x03(\tR\bsegments\"\xe1\x03\n" +
+	"\bsegments\x18\x01 \x03(\tR\bsegments\"\xb5\x04\n" +
 	"\x10TypePresentation\x12:\n" +
 	"\acolumns\x18\x01 \x03(\v2 .omniview.resource.v2.ColumnHintR\acolumns\x12D\n" +
 	"\rcreated_field\x18\x02 \x01(\v2\x1f.omniview.resource.v2.FieldPathR\fcreatedField\x12B\n" +
@@ -4785,7 +4860,13 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"\x10conditions_field\x18\x05 \x01(\v2$.omniview.resource.v2.ConditionsHintR\x0fconditionsField\x12G\n" +
 	"\x0fread_only_paths\x18\x06 \x03(\v2\x1f.omniview.resource.v2.FieldPathR\rreadOnlyPaths\x12\x14\n" +
 	"\x05group\x18\a \x01(\tR\x05group\x12\x12\n" +
-	"\x04list\x18\b \x01(\tR\x04list\"4\n" +
+	"\x04list\x18\b \x01(\tR\x04list\x12R\n" +
+	"\x11status_conditions\x18\t \x03(\v2%.omniview.resource.v2.StatusConditionR\x10statusConditions\"a\n" +
+	"\x0fStatusCondition\x12\x12\n" +
+	"\x04type\x18\x01 \x01(\tR\x04type\x12\x1b\n" +
+	"\ttrue_word\x18\x02 \x01(\tR\btrueWord\x12\x1d\n" +
+	"\n" +
+	"false_word\x18\x03 \x01(\tR\tfalseWord\"4\n" +
 	"\n" +
 	"StatusRole\x12\x12\n" +
 	"\x04word\x18\x01 \x01(\tR\x04word\x12\x12\n" +
@@ -5015,7 +5096,7 @@ func file_proto_resource_v2_domain_proto_rawDescGZIP() []byte {
 	return file_proto_resource_v2_domain_proto_rawDescData
 }
 
-var file_proto_resource_v2_domain_proto_msgTypes = make([]protoimpl.MessageInfo, 63)
+var file_proto_resource_v2_domain_proto_msgTypes = make([]protoimpl.MessageInfo, 64)
 var file_proto_resource_v2_domain_proto_goTypes = []any{
 	(*ScopeEntry)(nil),              // 0: omniview.resource.v2.ScopeEntry
 	(*ResourceAddress)(nil),         // 1: omniview.resource.v2.ResourceAddress
@@ -5042,44 +5123,45 @@ var file_proto_resource_v2_domain_proto_goTypes = []any{
 	(*ResourceType)(nil),            // 22: omniview.resource.v2.ResourceType
 	(*FieldPath)(nil),               // 23: omniview.resource.v2.FieldPath
 	(*TypePresentation)(nil),        // 24: omniview.resource.v2.TypePresentation
-	(*StatusRole)(nil),              // 25: omniview.resource.v2.StatusRole
-	(*ColumnHint)(nil),              // 26: omniview.resource.v2.ColumnHint
-	(*ConditionsHint)(nil),          // 27: omniview.resource.v2.ConditionsHint
-	(*KeyField)(nil),                // 28: omniview.resource.v2.KeyField
-	(*KeyCondition)(nil),            // 29: omniview.resource.v2.KeyCondition
-	(*KeyKind)(nil),                 // 30: omniview.resource.v2.KeyKind
-	(*ConnectionKey)(nil),           // 31: omniview.resource.v2.ConnectionKey
-	(*NativeAuthorityHint)(nil),     // 32: omniview.resource.v2.NativeAuthorityHint
-	(*EnvironmentIdentity)(nil),     // 33: omniview.resource.v2.EnvironmentIdentity
-	(*HistoryPolicy)(nil),           // 34: omniview.resource.v2.HistoryPolicy
-	(*Catalog)(nil),                 // 35: omniview.resource.v2.Catalog
-	(*CatalogRequest)(nil),          // 36: omniview.resource.v2.CatalogRequest
-	(*ReadTarget)(nil),              // 37: omniview.resource.v2.ReadTarget
-	(*GetInput)(nil),                // 38: omniview.resource.v2.GetInput
-	(*EnumerateInput)(nil),          // 39: omniview.resource.v2.EnumerateInput
-	(*NativeQueryInput)(nil),        // 40: omniview.resource.v2.NativeQueryInput
-	(*Coverage)(nil),                // 41: omniview.resource.v2.Coverage
-	(*Count)(nil),                   // 42: omniview.resource.v2.Count
-	(*FactStrings)(nil),             // 43: omniview.resource.v2.FactStrings
-	(*FactMapEntry)(nil),            // 44: omniview.resource.v2.FactMapEntry
-	(*FactStringMap)(nil),           // 45: omniview.resource.v2.FactStringMap
-	(*FactValue)(nil),               // 46: omniview.resource.v2.FactValue
-	(*FactEntry)(nil),               // 47: omniview.resource.v2.FactEntry
-	(*DerivedPart)(nil),             // 48: omniview.resource.v2.DerivedPart
-	(*DerivedLink)(nil),             // 49: omniview.resource.v2.DerivedLink
-	(*DerivedFacts)(nil),            // 50: omniview.resource.v2.DerivedFacts
-	(*Record)(nil),                  // 51: omniview.resource.v2.Record
-	(*SourcePage)(nil),              // 52: omniview.resource.v2.SourcePage
-	(*MutationInput)(nil),           // 53: omniview.resource.v2.MutationInput
-	(*FieldChange)(nil),             // 54: omniview.resource.v2.FieldChange
-	(*TypeActionTarget)(nil),        // 55: omniview.resource.v2.TypeActionTarget
-	(*ActionInput)(nil),             // 56: omniview.resource.v2.ActionInput
-	(*FeatureRequest)(nil),          // 57: omniview.resource.v2.FeatureRequest
-	(*FeatureSet)(nil),              // 58: omniview.resource.v2.FeatureSet
-	(*Request)(nil),                 // 59: omniview.resource.v2.Request
-	(*ConnectionInput)(nil),         // 60: omniview.resource.v2.ConnectionInput
-	(*ConnectionOutput)(nil),        // 61: omniview.resource.v2.ConnectionOutput
-	(*Response)(nil),                // 62: omniview.resource.v2.Response
+	(*StatusCondition)(nil),         // 25: omniview.resource.v2.StatusCondition
+	(*StatusRole)(nil),              // 26: omniview.resource.v2.StatusRole
+	(*ColumnHint)(nil),              // 27: omniview.resource.v2.ColumnHint
+	(*ConditionsHint)(nil),          // 28: omniview.resource.v2.ConditionsHint
+	(*KeyField)(nil),                // 29: omniview.resource.v2.KeyField
+	(*KeyCondition)(nil),            // 30: omniview.resource.v2.KeyCondition
+	(*KeyKind)(nil),                 // 31: omniview.resource.v2.KeyKind
+	(*ConnectionKey)(nil),           // 32: omniview.resource.v2.ConnectionKey
+	(*NativeAuthorityHint)(nil),     // 33: omniview.resource.v2.NativeAuthorityHint
+	(*EnvironmentIdentity)(nil),     // 34: omniview.resource.v2.EnvironmentIdentity
+	(*HistoryPolicy)(nil),           // 35: omniview.resource.v2.HistoryPolicy
+	(*Catalog)(nil),                 // 36: omniview.resource.v2.Catalog
+	(*CatalogRequest)(nil),          // 37: omniview.resource.v2.CatalogRequest
+	(*ReadTarget)(nil),              // 38: omniview.resource.v2.ReadTarget
+	(*GetInput)(nil),                // 39: omniview.resource.v2.GetInput
+	(*EnumerateInput)(nil),          // 40: omniview.resource.v2.EnumerateInput
+	(*NativeQueryInput)(nil),        // 41: omniview.resource.v2.NativeQueryInput
+	(*Coverage)(nil),                // 42: omniview.resource.v2.Coverage
+	(*Count)(nil),                   // 43: omniview.resource.v2.Count
+	(*FactStrings)(nil),             // 44: omniview.resource.v2.FactStrings
+	(*FactMapEntry)(nil),            // 45: omniview.resource.v2.FactMapEntry
+	(*FactStringMap)(nil),           // 46: omniview.resource.v2.FactStringMap
+	(*FactValue)(nil),               // 47: omniview.resource.v2.FactValue
+	(*FactEntry)(nil),               // 48: omniview.resource.v2.FactEntry
+	(*DerivedPart)(nil),             // 49: omniview.resource.v2.DerivedPart
+	(*DerivedLink)(nil),             // 50: omniview.resource.v2.DerivedLink
+	(*DerivedFacts)(nil),            // 51: omniview.resource.v2.DerivedFacts
+	(*Record)(nil),                  // 52: omniview.resource.v2.Record
+	(*SourcePage)(nil),              // 53: omniview.resource.v2.SourcePage
+	(*MutationInput)(nil),           // 54: omniview.resource.v2.MutationInput
+	(*FieldChange)(nil),             // 55: omniview.resource.v2.FieldChange
+	(*TypeActionTarget)(nil),        // 56: omniview.resource.v2.TypeActionTarget
+	(*ActionInput)(nil),             // 57: omniview.resource.v2.ActionInput
+	(*FeatureRequest)(nil),          // 58: omniview.resource.v2.FeatureRequest
+	(*FeatureSet)(nil),              // 59: omniview.resource.v2.FeatureSet
+	(*Request)(nil),                 // 60: omniview.resource.v2.Request
+	(*ConnectionInput)(nil),         // 61: omniview.resource.v2.ConnectionInput
+	(*ConnectionOutput)(nil),        // 62: omniview.resource.v2.ConnectionOutput
+	(*Response)(nil),                // 63: omniview.resource.v2.Response
 }
 var file_proto_resource_v2_domain_proto_depIdxs = []int32{
 	0,  // 0: omniview.resource.v2.ResourceAddress.scope:type_name -> omniview.resource.v2.ScopeEntry
@@ -5101,85 +5183,86 @@ var file_proto_resource_v2_domain_proto_depIdxs = []int32{
 	18, // 16: omniview.resource.v2.ResourceType.query_dimensions:type_name -> omniview.resource.v2.Dimension
 	17, // 17: omniview.resource.v2.ResourceType.representations:type_name -> omniview.resource.v2.Representation
 	19, // 18: omniview.resource.v2.ResourceType.capabilities:type_name -> omniview.resource.v2.Capability
-	32, // 19: omniview.resource.v2.ResourceType.native_authority_hint:type_name -> omniview.resource.v2.NativeAuthorityHint
+	33, // 19: omniview.resource.v2.ResourceType.native_authority_hint:type_name -> omniview.resource.v2.NativeAuthorityHint
 	20, // 20: omniview.resource.v2.ResourceType.native_queries:type_name -> omniview.resource.v2.NativeQueryDescriptor
 	21, // 21: omniview.resource.v2.ResourceType.facts:type_name -> omniview.resource.v2.FactField
-	33, // 22: omniview.resource.v2.ResourceType.environment:type_name -> omniview.resource.v2.EnvironmentIdentity
-	34, // 23: omniview.resource.v2.ResourceType.history:type_name -> omniview.resource.v2.HistoryPolicy
-	28, // 24: omniview.resource.v2.ResourceType.keys:type_name -> omniview.resource.v2.KeyField
+	34, // 22: omniview.resource.v2.ResourceType.environment:type_name -> omniview.resource.v2.EnvironmentIdentity
+	35, // 23: omniview.resource.v2.ResourceType.history:type_name -> omniview.resource.v2.HistoryPolicy
+	29, // 24: omniview.resource.v2.ResourceType.keys:type_name -> omniview.resource.v2.KeyField
 	24, // 25: omniview.resource.v2.ResourceType.presentation:type_name -> omniview.resource.v2.TypePresentation
-	26, // 26: omniview.resource.v2.TypePresentation.columns:type_name -> omniview.resource.v2.ColumnHint
+	27, // 26: omniview.resource.v2.TypePresentation.columns:type_name -> omniview.resource.v2.ColumnHint
 	23, // 27: omniview.resource.v2.TypePresentation.created_field:type_name -> omniview.resource.v2.FieldPath
 	23, // 28: omniview.resource.v2.TypePresentation.status_field:type_name -> omniview.resource.v2.FieldPath
-	25, // 29: omniview.resource.v2.TypePresentation.status_roles:type_name -> omniview.resource.v2.StatusRole
-	27, // 30: omniview.resource.v2.TypePresentation.conditions_field:type_name -> omniview.resource.v2.ConditionsHint
+	26, // 29: omniview.resource.v2.TypePresentation.status_roles:type_name -> omniview.resource.v2.StatusRole
+	28, // 30: omniview.resource.v2.TypePresentation.conditions_field:type_name -> omniview.resource.v2.ConditionsHint
 	23, // 31: omniview.resource.v2.TypePresentation.read_only_paths:type_name -> omniview.resource.v2.FieldPath
-	23, // 32: omniview.resource.v2.ColumnHint.path:type_name -> omniview.resource.v2.FieldPath
-	23, // 33: omniview.resource.v2.ConditionsHint.path:type_name -> omniview.resource.v2.FieldPath
-	29, // 34: omniview.resource.v2.KeyField.when:type_name -> omniview.resource.v2.KeyCondition
-	22, // 35: omniview.resource.v2.Catalog.types:type_name -> omniview.resource.v2.ResourceType
-	41, // 36: omniview.resource.v2.Catalog.coverage:type_name -> omniview.resource.v2.Coverage
-	30, // 37: omniview.resource.v2.Catalog.key_kinds:type_name -> omniview.resource.v2.KeyKind
-	31, // 38: omniview.resource.v2.Catalog.connection_keys:type_name -> omniview.resource.v2.ConnectionKey
-	2,  // 39: omniview.resource.v2.CatalogRequest.route:type_name -> omniview.resource.v2.AccessRoute
-	2,  // 40: omniview.resource.v2.ReadTarget.route:type_name -> omniview.resource.v2.AccessRoute
-	7,  // 41: omniview.resource.v2.ReadTarget.scope:type_name -> omniview.resource.v2.QueryScope
-	2,  // 42: omniview.resource.v2.GetInput.route:type_name -> omniview.resource.v2.AccessRoute
-	3,  // 43: omniview.resource.v2.GetInput.reference:type_name -> omniview.resource.v2.ResourceReference
-	37, // 44: omniview.resource.v2.EnumerateInput.target:type_name -> omniview.resource.v2.ReadTarget
-	37, // 45: omniview.resource.v2.NativeQueryInput.target:type_name -> omniview.resource.v2.ReadTarget
-	13, // 46: omniview.resource.v2.NativeQueryInput.query:type_name -> omniview.resource.v2.Value
-	44, // 47: omniview.resource.v2.FactStringMap.entries:type_name -> omniview.resource.v2.FactMapEntry
-	43, // 48: omniview.resource.v2.FactValue.strings_value:type_name -> omniview.resource.v2.FactStrings
-	45, // 49: omniview.resource.v2.FactValue.string_map_value:type_name -> omniview.resource.v2.FactStringMap
-	46, // 50: omniview.resource.v2.FactEntry.value:type_name -> omniview.resource.v2.FactValue
-	47, // 51: omniview.resource.v2.DerivedPart.facts:type_name -> omniview.resource.v2.FactEntry
-	3,  // 52: omniview.resource.v2.DerivedLink.target:type_name -> omniview.resource.v2.ResourceReference
-	47, // 53: omniview.resource.v2.DerivedLink.facts:type_name -> omniview.resource.v2.FactEntry
-	47, // 54: omniview.resource.v2.DerivedFacts.facts:type_name -> omniview.resource.v2.FactEntry
-	48, // 55: omniview.resource.v2.DerivedFacts.parts:type_name -> omniview.resource.v2.DerivedPart
-	49, // 56: omniview.resource.v2.DerivedFacts.links:type_name -> omniview.resource.v2.DerivedLink
-	3,  // 57: omniview.resource.v2.Record.reference:type_name -> omniview.resource.v2.ResourceReference
-	13, // 58: omniview.resource.v2.Record.body:type_name -> omniview.resource.v2.Value
-	17, // 59: omniview.resource.v2.Record.representation:type_name -> omniview.resource.v2.Representation
-	41, // 60: omniview.resource.v2.Record.coverage:type_name -> omniview.resource.v2.Coverage
-	50, // 61: omniview.resource.v2.Record.derived:type_name -> omniview.resource.v2.DerivedFacts
-	51, // 62: omniview.resource.v2.SourcePage.records:type_name -> omniview.resource.v2.Record
-	42, // 63: omniview.resource.v2.SourcePage.count:type_name -> omniview.resource.v2.Count
-	41, // 64: omniview.resource.v2.SourcePage.coverage:type_name -> omniview.resource.v2.Coverage
-	2,  // 65: omniview.resource.v2.MutationInput.route:type_name -> omniview.resource.v2.AccessRoute
-	3,  // 66: omniview.resource.v2.MutationInput.reference:type_name -> omniview.resource.v2.ResourceReference
-	13, // 67: omniview.resource.v2.MutationInput.input:type_name -> omniview.resource.v2.Value
-	54, // 68: omniview.resource.v2.MutationInput.patch:type_name -> omniview.resource.v2.FieldChange
-	23, // 69: omniview.resource.v2.FieldChange.path:type_name -> omniview.resource.v2.FieldPath
-	13, // 70: omniview.resource.v2.FieldChange.value:type_name -> omniview.resource.v2.Value
-	13, // 71: omniview.resource.v2.FieldChange.expected:type_name -> omniview.resource.v2.Value
-	7,  // 72: omniview.resource.v2.TypeActionTarget.scope:type_name -> omniview.resource.v2.QueryScope
-	2,  // 73: omniview.resource.v2.ActionInput.route:type_name -> omniview.resource.v2.AccessRoute
-	3,  // 74: omniview.resource.v2.ActionInput.reference:type_name -> omniview.resource.v2.ResourceReference
-	13, // 75: omniview.resource.v2.ActionInput.input:type_name -> omniview.resource.v2.Value
-	55, // 76: omniview.resource.v2.ActionInput.type_target:type_name -> omniview.resource.v2.TypeActionTarget
-	36, // 77: omniview.resource.v2.Request.catalog_request:type_name -> omniview.resource.v2.CatalogRequest
-	38, // 78: omniview.resource.v2.Request.get:type_name -> omniview.resource.v2.GetInput
-	39, // 79: omniview.resource.v2.Request.enumerate:type_name -> omniview.resource.v2.EnumerateInput
-	40, // 80: omniview.resource.v2.Request.native_query:type_name -> omniview.resource.v2.NativeQueryInput
-	53, // 81: omniview.resource.v2.Request.mutate:type_name -> omniview.resource.v2.MutationInput
-	56, // 82: omniview.resource.v2.Request.action:type_name -> omniview.resource.v2.ActionInput
-	60, // 83: omniview.resource.v2.Request.connection:type_name -> omniview.resource.v2.ConnectionInput
-	57, // 84: omniview.resource.v2.Request.features:type_name -> omniview.resource.v2.FeatureRequest
-	35, // 85: omniview.resource.v2.Response.catalog:type_name -> omniview.resource.v2.Catalog
-	51, // 86: omniview.resource.v2.Response.record:type_name -> omniview.resource.v2.Record
-	52, // 87: omniview.resource.v2.Response.page:type_name -> omniview.resource.v2.SourcePage
-	13, // 88: omniview.resource.v2.Response.value:type_name -> omniview.resource.v2.Value
-	61, // 89: omniview.resource.v2.Response.connection:type_name -> omniview.resource.v2.ConnectionOutput
-	58, // 90: omniview.resource.v2.Response.features:type_name -> omniview.resource.v2.FeatureSet
-	59, // 91: omniview.resource.v2.ResourceProvider.Call:input_type -> omniview.resource.v2.Request
-	62, // 92: omniview.resource.v2.ResourceProvider.Call:output_type -> omniview.resource.v2.Response
-	92, // [92:93] is the sub-list for method output_type
-	91, // [91:92] is the sub-list for method input_type
-	91, // [91:91] is the sub-list for extension type_name
-	91, // [91:91] is the sub-list for extension extendee
-	0,  // [0:91] is the sub-list for field type_name
+	25, // 32: omniview.resource.v2.TypePresentation.status_conditions:type_name -> omniview.resource.v2.StatusCondition
+	23, // 33: omniview.resource.v2.ColumnHint.path:type_name -> omniview.resource.v2.FieldPath
+	23, // 34: omniview.resource.v2.ConditionsHint.path:type_name -> omniview.resource.v2.FieldPath
+	30, // 35: omniview.resource.v2.KeyField.when:type_name -> omniview.resource.v2.KeyCondition
+	22, // 36: omniview.resource.v2.Catalog.types:type_name -> omniview.resource.v2.ResourceType
+	42, // 37: omniview.resource.v2.Catalog.coverage:type_name -> omniview.resource.v2.Coverage
+	31, // 38: omniview.resource.v2.Catalog.key_kinds:type_name -> omniview.resource.v2.KeyKind
+	32, // 39: omniview.resource.v2.Catalog.connection_keys:type_name -> omniview.resource.v2.ConnectionKey
+	2,  // 40: omniview.resource.v2.CatalogRequest.route:type_name -> omniview.resource.v2.AccessRoute
+	2,  // 41: omniview.resource.v2.ReadTarget.route:type_name -> omniview.resource.v2.AccessRoute
+	7,  // 42: omniview.resource.v2.ReadTarget.scope:type_name -> omniview.resource.v2.QueryScope
+	2,  // 43: omniview.resource.v2.GetInput.route:type_name -> omniview.resource.v2.AccessRoute
+	3,  // 44: omniview.resource.v2.GetInput.reference:type_name -> omniview.resource.v2.ResourceReference
+	38, // 45: omniview.resource.v2.EnumerateInput.target:type_name -> omniview.resource.v2.ReadTarget
+	38, // 46: omniview.resource.v2.NativeQueryInput.target:type_name -> omniview.resource.v2.ReadTarget
+	13, // 47: omniview.resource.v2.NativeQueryInput.query:type_name -> omniview.resource.v2.Value
+	45, // 48: omniview.resource.v2.FactStringMap.entries:type_name -> omniview.resource.v2.FactMapEntry
+	44, // 49: omniview.resource.v2.FactValue.strings_value:type_name -> omniview.resource.v2.FactStrings
+	46, // 50: omniview.resource.v2.FactValue.string_map_value:type_name -> omniview.resource.v2.FactStringMap
+	47, // 51: omniview.resource.v2.FactEntry.value:type_name -> omniview.resource.v2.FactValue
+	48, // 52: omniview.resource.v2.DerivedPart.facts:type_name -> omniview.resource.v2.FactEntry
+	3,  // 53: omniview.resource.v2.DerivedLink.target:type_name -> omniview.resource.v2.ResourceReference
+	48, // 54: omniview.resource.v2.DerivedLink.facts:type_name -> omniview.resource.v2.FactEntry
+	48, // 55: omniview.resource.v2.DerivedFacts.facts:type_name -> omniview.resource.v2.FactEntry
+	49, // 56: omniview.resource.v2.DerivedFacts.parts:type_name -> omniview.resource.v2.DerivedPart
+	50, // 57: omniview.resource.v2.DerivedFacts.links:type_name -> omniview.resource.v2.DerivedLink
+	3,  // 58: omniview.resource.v2.Record.reference:type_name -> omniview.resource.v2.ResourceReference
+	13, // 59: omniview.resource.v2.Record.body:type_name -> omniview.resource.v2.Value
+	17, // 60: omniview.resource.v2.Record.representation:type_name -> omniview.resource.v2.Representation
+	42, // 61: omniview.resource.v2.Record.coverage:type_name -> omniview.resource.v2.Coverage
+	51, // 62: omniview.resource.v2.Record.derived:type_name -> omniview.resource.v2.DerivedFacts
+	52, // 63: omniview.resource.v2.SourcePage.records:type_name -> omniview.resource.v2.Record
+	43, // 64: omniview.resource.v2.SourcePage.count:type_name -> omniview.resource.v2.Count
+	42, // 65: omniview.resource.v2.SourcePage.coverage:type_name -> omniview.resource.v2.Coverage
+	2,  // 66: omniview.resource.v2.MutationInput.route:type_name -> omniview.resource.v2.AccessRoute
+	3,  // 67: omniview.resource.v2.MutationInput.reference:type_name -> omniview.resource.v2.ResourceReference
+	13, // 68: omniview.resource.v2.MutationInput.input:type_name -> omniview.resource.v2.Value
+	55, // 69: omniview.resource.v2.MutationInput.patch:type_name -> omniview.resource.v2.FieldChange
+	23, // 70: omniview.resource.v2.FieldChange.path:type_name -> omniview.resource.v2.FieldPath
+	13, // 71: omniview.resource.v2.FieldChange.value:type_name -> omniview.resource.v2.Value
+	13, // 72: omniview.resource.v2.FieldChange.expected:type_name -> omniview.resource.v2.Value
+	7,  // 73: omniview.resource.v2.TypeActionTarget.scope:type_name -> omniview.resource.v2.QueryScope
+	2,  // 74: omniview.resource.v2.ActionInput.route:type_name -> omniview.resource.v2.AccessRoute
+	3,  // 75: omniview.resource.v2.ActionInput.reference:type_name -> omniview.resource.v2.ResourceReference
+	13, // 76: omniview.resource.v2.ActionInput.input:type_name -> omniview.resource.v2.Value
+	56, // 77: omniview.resource.v2.ActionInput.type_target:type_name -> omniview.resource.v2.TypeActionTarget
+	37, // 78: omniview.resource.v2.Request.catalog_request:type_name -> omniview.resource.v2.CatalogRequest
+	39, // 79: omniview.resource.v2.Request.get:type_name -> omniview.resource.v2.GetInput
+	40, // 80: omniview.resource.v2.Request.enumerate:type_name -> omniview.resource.v2.EnumerateInput
+	41, // 81: omniview.resource.v2.Request.native_query:type_name -> omniview.resource.v2.NativeQueryInput
+	54, // 82: omniview.resource.v2.Request.mutate:type_name -> omniview.resource.v2.MutationInput
+	57, // 83: omniview.resource.v2.Request.action:type_name -> omniview.resource.v2.ActionInput
+	61, // 84: omniview.resource.v2.Request.connection:type_name -> omniview.resource.v2.ConnectionInput
+	58, // 85: omniview.resource.v2.Request.features:type_name -> omniview.resource.v2.FeatureRequest
+	36, // 86: omniview.resource.v2.Response.catalog:type_name -> omniview.resource.v2.Catalog
+	52, // 87: omniview.resource.v2.Response.record:type_name -> omniview.resource.v2.Record
+	53, // 88: omniview.resource.v2.Response.page:type_name -> omniview.resource.v2.SourcePage
+	13, // 89: omniview.resource.v2.Response.value:type_name -> omniview.resource.v2.Value
+	62, // 90: omniview.resource.v2.Response.connection:type_name -> omniview.resource.v2.ConnectionOutput
+	59, // 91: omniview.resource.v2.Response.features:type_name -> omniview.resource.v2.FeatureSet
+	60, // 92: omniview.resource.v2.ResourceProvider.Call:input_type -> omniview.resource.v2.Request
+	63, // 93: omniview.resource.v2.ResourceProvider.Call:output_type -> omniview.resource.v2.Response
+	93, // [93:94] is the sub-list for method output_type
+	92, // [92:93] is the sub-list for method input_type
+	92, // [92:92] is the sub-list for extension type_name
+	92, // [92:92] is the sub-list for extension extendee
+	0,  // [0:92] is the sub-list for field type_name
 }
 
 func init() { file_proto_resource_v2_domain_proto_init() }
@@ -5204,20 +5287,20 @@ func file_proto_resource_v2_domain_proto_init() {
 		(*Value_MapValue)(nil),
 	}
 	file_proto_resource_v2_domain_proto_msgTypes[16].OneofWrappers = []any{}
-	file_proto_resource_v2_domain_proto_msgTypes[39].OneofWrappers = []any{}
 	file_proto_resource_v2_domain_proto_msgTypes[40].OneofWrappers = []any{}
-	file_proto_resource_v2_domain_proto_msgTypes[42].OneofWrappers = []any{}
-	file_proto_resource_v2_domain_proto_msgTypes[46].OneofWrappers = []any{
+	file_proto_resource_v2_domain_proto_msgTypes[41].OneofWrappers = []any{}
+	file_proto_resource_v2_domain_proto_msgTypes[43].OneofWrappers = []any{}
+	file_proto_resource_v2_domain_proto_msgTypes[47].OneofWrappers = []any{
 		(*FactValue_StringValue)(nil),
 		(*FactValue_StringsValue)(nil),
 		(*FactValue_StringMapValue)(nil),
 		(*FactValue_BoolValue)(nil),
 		(*FactValue_NumberValue)(nil),
 	}
-	file_proto_resource_v2_domain_proto_msgTypes[51].OneofWrappers = []any{}
 	file_proto_resource_v2_domain_proto_msgTypes[52].OneofWrappers = []any{}
 	file_proto_resource_v2_domain_proto_msgTypes[53].OneofWrappers = []any{}
-	file_proto_resource_v2_domain_proto_msgTypes[59].OneofWrappers = []any{
+	file_proto_resource_v2_domain_proto_msgTypes[54].OneofWrappers = []any{}
+	file_proto_resource_v2_domain_proto_msgTypes[60].OneofWrappers = []any{
 		(*Request_CatalogRequest)(nil),
 		(*Request_Get)(nil),
 		(*Request_Enumerate)(nil),
@@ -5227,7 +5310,7 @@ func file_proto_resource_v2_domain_proto_init() {
 		(*Request_Connection)(nil),
 		(*Request_Features)(nil),
 	}
-	file_proto_resource_v2_domain_proto_msgTypes[62].OneofWrappers = []any{
+	file_proto_resource_v2_domain_proto_msgTypes[63].OneofWrappers = []any{
 		(*Response_Catalog)(nil),
 		(*Response_Record)(nil),
 		(*Response_Page)(nil),
@@ -5242,7 +5325,7 @@ func file_proto_resource_v2_domain_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_resource_v2_domain_proto_rawDesc), len(file_proto_resource_v2_domain_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   63,
+			NumMessages:   64,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

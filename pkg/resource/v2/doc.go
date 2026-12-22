@@ -49,7 +49,9 @@
 // detail of the type from data: column hints, the status word and its roles, the
 // conditions, the paths the server owns, a grouping word and whether an unscoped
 // list makes sense. It grants no capability. A plugin sends it only to a host that
-// announced FeatureTypePresentation; it is not FeaturePresentation, which serves
+// announced FeatureTypePresentation (its StatusConditions, the status word from a
+// named condition, only to one that also announced FeatureStatusConditions); it is
+// not FeaturePresentation, which serves
 // the column definitions of the earlier interface.
 //
 // CatalogRequest observes installed support by default. Refresh explicitly asks

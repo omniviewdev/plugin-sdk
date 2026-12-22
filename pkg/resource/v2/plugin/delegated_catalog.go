@@ -28,6 +28,9 @@ func ProjectDelegatedCatalog(ctx context.Context, out *resourcepb.Response) {
 	if !announcesFeature(ctx, resourcev2.FeatureTypePresentation) {
 		withoutTypePresentation(out)
 	}
+	if !announcesFeature(ctx, resourcev2.FeatureStatusConditions) {
+		withoutStatusConditions(out)
+	}
 	// A delegated update has no dry run, so a delegated catalog never declares one, whatever the consumer
 	// announced: the consumer could not use it, and one built before the member refuses it.
 	withoutMutationDryRun(out)

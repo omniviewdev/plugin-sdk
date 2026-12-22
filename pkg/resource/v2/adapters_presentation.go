@@ -42,6 +42,12 @@ func toTypePresentation(v *TypePresentation) *resourcepb.TypePresentation {
 			Path: toFieldPath(c.Path), Type: c.Type, Status: c.Status, Reason: c.Reason, Message: c.Message, Time: c.Time,
 		}
 	}
+	if len(v.StatusConditions) > 0 {
+		p.StatusConditions = make([]*resourcepb.StatusCondition, len(v.StatusConditions))
+		for i, c := range v.StatusConditions {
+			p.StatusConditions[i] = &resourcepb.StatusCondition{Type: c.Type, TrueWord: c.True, FalseWord: c.False}
+		}
+	}
 	if len(v.ReadOnlyPaths) > 0 {
 		p.ReadOnlyPaths = make([]*resourcepb.FieldPath, len(v.ReadOnlyPaths))
 		for i, path := range v.ReadOnlyPaths {
@@ -90,15 +96,19 @@ func (d *adapterDecoder) presentation(p *resourcepb.TypePresentation) *TypePrese
 	case len(p.GetReadOnlyPaths()) > MaxPresentationReadOnlyPaths:
 		d.err = limited("presentation declares too many read-only paths")
 		return nil
+	case len(p.GetStatusConditions()) > MaxPresentationStatusConditions:
+		d.err = limited("presentation declares too many status conditions")
+		return nil
 	}
 	v := &TypePresentation{
-		CreatedField:  d.fieldPath(p.GetCreatedField()),
-		StatusField:   d.fieldPath(p.GetStatusField()),
-		Columns:       d.columnHints(p.GetColumns()),
-		StatusRoles:   d.statusRoles(p.GetStatusRoles()),
-		ReadOnlyPaths: d.readOnlyPaths(p.GetReadOnlyPaths()),
-		Group:         p.GetGroup(),
-		List:          ListMode(p.GetList()),
+		CreatedField:     d.fieldPath(p.GetCreatedField()),
+		StatusField:      d.fieldPath(p.GetStatusField()),
+		Columns:          d.columnHints(p.GetColumns()),
+		StatusRoles:      d.statusRoles(p.GetStatusRoles()),
+		StatusConditions: d.statusConditions(p.GetStatusConditions()),
+		ReadOnlyPaths:    d.readOnlyPaths(p.GetReadOnlyPaths()),
+		Group:            p.GetGroup(),
+		List:             ListMode(p.GetList()),
 	}
 	if c := p.GetConditionsField(); c != nil {
 		v.ConditionsField = &ConditionsHint{
@@ -145,6 +155,21 @@ func (d *adapterDecoder) statusRoles(p []*resourcepb.StatusRole) map[string]stri
 			return nil
 		}
 		v[entry.GetWord()] = entry.GetRole()
+	}
+	return v
+}
+
+func (d *adapterDecoder) statusConditions(p []*resourcepb.StatusCondition) []StatusCondition {
+	if len(p) == 0 || d.err != nil {
+		return nil
+	}
+	v := make([]StatusCondition, len(p))
+	for i, c := range p {
+		if c == nil {
+			d.fail("missing status condition")
+			return nil
+		}
+		v[i] = StatusCondition{Type: c.GetType(), True: c.GetTrueWord(), False: c.GetFalseWord()}
 	}
 	return v
 }
