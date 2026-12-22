@@ -70,6 +70,38 @@ func TestCommittedFilesAreAFreshGeneration(t *testing.T) {
 		"a committed item is no longer provided; an item leaves a surface only with a new major")
 }
 
+// withPrefix is the keys that start with prefix.
+func withPrefix(keys []string, prefix string) []string {
+	return slices.DeleteFunc(slices.Clone(keys), func(key string) bool { return !strings.HasPrefix(key, prefix) })
+}
+
+// The index is the snapshots without their detail: the same surfaces, revisions and items, minus the items that
+// contract.IsDetail names, and the snapshots keep all of them.
+func TestIndexIsTheSnapshotsWithoutDetail(t *testing.T) {
+	result, err := contractgen.Generate(os.DirFS(moduleRoot(t)))
+	require.NoError(t, err)
+	require.Len(t, result.Index.Surfaces, len(result.Snapshots))
+	var detail int
+	for i, snapshot := range result.Snapshots {
+		indexed := result.Index.Surfaces[i]
+		require.Equal(t, snapshot.ID, indexed.ID)
+		require.Equal(t, snapshot.Revision, indexed.Revision)
+		want := []contract.Item{}
+		for _, item := range snapshot.Items {
+			if contract.IsDetail(item.Key) {
+				detail++
+			} else {
+				want = append(want, item)
+			}
+		}
+		require.Equal(t, want, indexed.Items, snapshot.ID)
+	}
+	require.Positive(t, detail, "the snapshots hold the detail")
+	data, err := contract.MarshalIndex(result.Index)
+	require.NoError(t, err)
+	require.Less(t, len(data), contract.MaxIndexBytes)
+}
+
 func TestEverySurfaceOfTheTableHasASnapshot(t *testing.T) {
 	result, err := contractgen.Generate(os.DirFS(moduleRoot(t)))
 	require.NoError(t, err)
@@ -116,11 +148,11 @@ func TestSnapshotsHoldWhatTheCodeStates(t *testing.T) {
 	require.Contains(t, resource, "trait:connectionReadiness")
 	require.Contains(t, resource, "trait:mutationPatch")
 	require.NotContains(t, resource, "trait:bestEffortUpdates", "the legacy name grants nothing")
-	require.Len(t, resource, 30)
+	require.Len(t, withPrefix(resource, "trait:"), 30)
 
 	credential := keys(byNative["CredentialWire"])
 	require.Contains(t, credential, "trait:credential.material.v1")
-	require.Len(t, credential, 13)
+	require.Len(t, withPrefix(credential, "trait:"), 13)
 
 	manifest := keys(byNative["ManifestMajor"])
 	for _, key := range []string{
@@ -301,14 +333,16 @@ func TestASnapshotWithNoSurfaceIsAnOrphan(t *testing.T) {
 	require.Zero(t, capabilitiesSnapshot(t, result).Revision, "a new major starts again at revision 0")
 }
 
-// A source that names no surface, or two sources for one surface, are refused, so a typo cannot drop a generator.
+// A source that names no surface is refused, so a typo cannot drop a generator; a surface read by several sources
+// (traits, descriptors and JSON types of one wire) holds the union of what they read.
 func TestSourcesMustNameSurfacesOfTheTable(t *testing.T) {
 	_, err := contractgen.GenerateFrom(fstest.MapFS{}, []contractgen.Source{fixed("NoSuchMajor", "a:b")})
 	require.ErrorContains(t, err, "NoSuchMajor")
-	_, err = contractgen.GenerateFrom(fstest.MapFS{}, []contractgen.Source{
-		fixed("CapabilitiesMajor", "a:b"), fixed("CapabilitiesMajor", "a:c"),
+	union, err := contractgen.GenerateFrom(fstest.MapFS{}, []contractgen.Source{
+		fixed("CapabilitiesMajor", "a:c", "a:b"), fixed("CapabilitiesMajor", "a:a", "a:b"),
 	})
-	require.ErrorContains(t, err, "two sources")
+	require.NoError(t, err)
+	require.Equal(t, []contract.Item{{Key: "a:a"}, {Key: "a:b"}, {Key: "a:c"}}, capabilitiesSnapshot(t, union).Items)
 	for _, source := range contractgen.Sources() {
 		require.NotEmpty(t, source.Native)
 	}

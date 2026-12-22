@@ -9,8 +9,10 @@
 // items it provides, and snapshots/ holds one file for each surface. Both are generated from the table and the code,
 // never typed: `go test ./internal/contractgen -update` writes them, and the same test fails when a committed file
 // differs from a fresh generation. An item keeps the revision that introduced it, a regeneration that adds items
-// moves the revision of its surface by one, and an item never leaves a surface of the same major. The working tree
-// cannot say that about itself (a snapshot file deleted before -update starts its history again, and two branches that
+// moves the revision of its surface by one, and an item never leaves a surface of the same major. A snapshot holds
+// every item, the field numbers, labels and types of the protos and the properties of the JSON types among them; the
+// index holds the structure (see IsDetail), so it stays under MaxIndexBytes. The working tree cannot say that about
+// itself (a snapshot file deleted before -update starts its history again, and two branches that
 // each add an item take the same revision), so `go test ./internal/contractgen -run
 // TestCommittedSnapshotsAgainstTheBaseline -against origin/main -against-required` compares the snapshots with the ones
 // the ref holds. When two parallel additions have merged at one revision, that check names the surface on the next

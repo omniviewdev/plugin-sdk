@@ -1,7 +1,7 @@
 {
   "id": "sdk/resource@5",
   "native": "ResourceWire",
-  "revision": 0,
+  "revision": 1,
   "kind": [
     "proto",
     "wire-json",
@@ -9,6 +9,3070 @@
   ],
   "direction": "both",
   "items": [
+    {
+      "key": "enum:omniview.sdk.common.v1.ConnectionAutoConnectRetry",
+      "since": 1
+    },
+    {
+      "key": "enum:omniview.sdk.common.v1.ConnectionAutoConnectTrigger",
+      "since": 1
+    },
+    {
+      "key": "enum:omniview.sdk.common.v1.ConnectionState",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.AccessRoute.connection=1:singular:string:json=connection",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ActionInput.action=3:singular:string:json=action",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ActionInput.delegation_token=9:singular:bytes:json=delegationToken",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ActionInput.dry_run=8:singular:bool:json=dryRun",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ActionInput.expected_descriptor_json=6:singular:bytes:json=expectedDescriptorJson",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ActionInput.input=4:singular:omniview.resource.v2.Value:json=input",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ActionInput.operation_id=7:singular:string:json=operationId",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ActionInput.reference=2:singular:omniview.resource.v2.ResourceReference:json=reference",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ActionInput.route=1:singular:omniview.resource.v2.AccessRoute:json=route",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ActionInput.type_target=5:singular:omniview.resource.v2.TypeActionTarget:json=typeTarget",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ActionStreamEvent.activity_json=5:singular:bytes:json=activityJson",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ActionStreamEvent.affected_json=7:singular:bytes:json=affectedJson",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ActionStreamEvent.data=3:singular:omniview.resource.v2.Value:json=data",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ActionStreamEvent.error_code=4:singular:string:json=errorCode",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ActionStreamEvent.error_message=6:singular:string:json=errorMessage",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ActionStreamEvent.type=2:singular:string:json=type",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ActionStreamEvent.version=1:singular:uint32:json=version",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ActionStreamRequest.action=2:singular:omniview.resource.v2.ActionInput:json=action",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ActionStreamRequest.version=1:singular:uint32:json=version",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.AncillaryRequest.access_json=13:singular:bytes:json=accessJson",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.AncillaryRequest.connection_json=7:singular:bytes:json=connectionJson",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.AncillaryRequest.document_ref=10:singular:omniview.resource.v2.SchemaDocumentReference:json=documentRef",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.AncillaryRequest.get=5:singular:omniview.resource.v2.GetInput:json=get",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.AncillaryRequest.id=8:singular:string:json=id",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.AncillaryRequest.limit=9:singular:uint32:json=limit",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.AncillaryRequest.operation=2:singular:string:json=operation",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.AncillaryRequest.route=3:singular:omniview.resource.v2.AccessRoute:json=route",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.AncillaryRequest.schema_request=12:singular:omniview.resource.v2.SchemaRequest:json=schemaRequest",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.AncillaryRequest.type=4:singular:string:json=type",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.AncillaryRequest.value=6:singular:omniview.resource.v2.Value:json=value",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.AncillaryRequest.version=1:singular:uint32:json=version",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.AncillaryResponse.document=7:singular:omniview.resource.v2.SchemaDocument:oneof=result:json=document",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.AncillaryResponse.events=6:singular:omniview.resource.v2.ResourceEvents:oneof=result:json=events",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.AncillaryResponse.health=5:singular:omniview.resource.v2.OptionalHealth:oneof=result:json=health",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.AncillaryResponse.json=2:singular:bytes:oneof=result:json=json",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.AncillaryResponse.relationships=3:singular:omniview.resource.v2.RelationshipDescriptors:oneof=result:json=relationships",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.AncillaryResponse.schema_binding=9:singular:omniview.resource.v2.SchemaBinding:oneof=result:json=schemaBinding",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.AncillaryResponse.version=1:singular:uint32:json=version",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.AuxiliarySchemaTarget.key=1:singular:string:json=key",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.AuxiliarySchemaTarget.reference=2:singular:omniview.resource.v2.ResourceReference:json=reference",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.AuxiliarySchemaTarget.source_revision=3:optional:string:json=sourceRevision",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.CancelActionRequest.operation_id=2:singular:string:json=operationId",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.CancelActionRequest.version=1:singular:uint32:json=version",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.CancelActionResponse.found=2:singular:bool:json=found",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.CancelActionResponse.version=1:singular:uint32:json=version",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Capability.dry_run=4:singular:bool:json=dryRun",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Capability.guarantee=3:singular:string:json=guarantee",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Capability.operation=1:singular:string:json=operation",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Capability.patch=5:singular:bool:json=patch",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Capability.scope=2:singular:omniview.resource.v2.QueryScope:json=scope",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Catalog.connection_keys=7:repeated:omniview.resource.v2.ConnectionKey:json=connectionKeys",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Catalog.coverage=5:singular:omniview.resource.v2.Coverage:json=coverage",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Catalog.key_kinds=6:repeated:omniview.resource.v2.KeyKind:json=keyKinds",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Catalog.provider=1:singular:string:json=provider",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Catalog.revision=3:singular:string:json=revision",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Catalog.types=2:repeated:omniview.resource.v2.ResourceType:json=types",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.CatalogRequest.refresh=2:singular:bool:json=refresh",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.CatalogRequest.route=1:singular:omniview.resource.v2.AccessRoute:json=route",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ColumnHint.cell=4:singular:string:json=cell",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ColumnHint.description=6:singular:string:json=description",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ColumnHint.id=1:singular:string:json=id",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ColumnHint.path=3:singular:omniview.resource.v2.FieldPath:json=path",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ColumnHint.priority=5:singular:int32:json=priority",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ColumnHint.title=2:singular:string:json=title",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ConditionsHint.message=5:singular:string:json=message",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ConditionsHint.path=1:singular:omniview.resource.v2.FieldPath:json=path",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ConditionsHint.reason=4:singular:string:json=reason",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ConditionsHint.status=3:singular:string:json=status",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ConditionsHint.time=6:singular:string:json=time",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ConditionsHint.type=2:singular:string:json=type",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ConnectionInput.id=2:singular:string:json=id",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ConnectionInput.operation=1:singular:string:json=operation",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ConnectionKey.kind=1:singular:string:json=kind",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ConnectionKey.value=2:singular:string:json=value",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ConnectionOutput.connection_json=1:singular:bytes:json=connectionJson",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ConnectionOutput.status_json=2:singular:bytes:json=statusJson",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ConnectionStreamEvent.connections_json=2:singular:bytes:json=connectionsJson",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ConnectionStreamEvent.version=1:singular:uint32:json=version",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Count.kind=1:singular:string:json=kind",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Count.value=2:optional:string:json=value",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Coverage.kind=1:singular:string:json=kind",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Coverage.paths=2:repeated:string:json=paths",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Coverage.reason=3:singular:string:json=reason",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.DerivedFacts.facts=1:repeated:omniview.resource.v2.FactEntry:json=facts",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.DerivedFacts.links=3:repeated:omniview.resource.v2.DerivedLink:json=links",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.DerivedFacts.parts=2:repeated:omniview.resource.v2.DerivedPart:json=parts",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.DerivedLink.direction=5:singular:string:json=direction",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.DerivedLink.facts=4:repeated:omniview.resource.v2.FactEntry:json=facts",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.DerivedLink.relation=1:singular:string:json=relation",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.DerivedLink.target=2:singular:omniview.resource.v2.ResourceReference:json=target",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.DerivedLink.uid=3:singular:string:json=uid",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.DerivedPart.category=1:singular:string:json=category",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.DerivedPart.facts=3:repeated:omniview.resource.v2.FactEntry:json=facts",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.DerivedPart.name=2:singular:string:json=name",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Dimension.allow_empty=2:singular:bool:json=allowEmpty",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Dimension.name=1:singular:string:json=name",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Dimension.selects_id=3:singular:bool:json=selectsId",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.DocumentCoverage.known_absent=1:repeated:omniview.resource.v2.DocumentFieldPath:json=knownAbsent",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.DocumentFieldPath.segments=1:repeated:omniview.resource.v2.FieldPathSegment:json=segments",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.EnumerateInput.cursor=3:optional:string:json=cursor",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.EnumerateInput.page_size=2:singular:uint32:json=pageSize",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.EnumerateInput.target=1:singular:omniview.resource.v2.ReadTarget:json=target",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.EnvironmentIdentity.exclusive=4:singular:bool:json=exclusive",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.EnvironmentIdentity.id=2:singular:string:json=id",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.EnvironmentIdentity.scheme=1:singular:string:json=scheme",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.EnvironmentIdentity.strength=3:singular:string:json=strength",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.FactEntry.name=1:singular:string:json=name",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.FactEntry.value=2:singular:omniview.resource.v2.FactValue:json=value",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.FactField.description=3:singular:string:json=description",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.FactField.kind=2:singular:string:json=kind",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.FactField.name=1:singular:string:json=name",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.FactField.track=4:singular:string:json=track",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.FactMapEntry.key=1:singular:string:json=key",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.FactMapEntry.value=2:singular:string:json=value",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.FactStringMap.entries=1:repeated:omniview.resource.v2.FactMapEntry:json=entries",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.FactStrings.values=1:repeated:string:json=values",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.FactValue.bool_value=4:singular:bool:oneof=value:json=boolValue",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.FactValue.number_value=5:singular:double:oneof=value:json=numberValue",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.FactValue.string_map_value=3:singular:omniview.resource.v2.FactStringMap:oneof=value:json=stringMapValue",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.FactValue.string_value=1:singular:string:oneof=value:json=stringValue",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.FactValue.strings_value=2:singular:omniview.resource.v2.FactStrings:oneof=value:json=stringsValue",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.FeatureSet.traits=1:repeated:string:json=traits",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.FieldChange.expected=4:singular:omniview.resource.v2.Value:json=expected",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.FieldChange.expected_absent=5:singular:bool:json=expectedAbsent",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.FieldChange.path=1:singular:omniview.resource.v2.FieldPath:json=path",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.FieldChange.remove=3:singular:bool:json=remove",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.FieldChange.value=2:singular:omniview.resource.v2.Value:json=value",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.FieldPath.segments=1:repeated:string:json=segments",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.FieldPathIndex.index=1:singular:uint32:json=index",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.FieldPathMember.name=1:singular:string:json=name",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.FieldPathSegment.index=2:singular:omniview.resource.v2.FieldPathIndex:oneof=segment:json=index",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.FieldPathSegment.member=1:singular:omniview.resource.v2.FieldPathMember:oneof=segment:json=member",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.GetInput.reference=2:singular:omniview.resource.v2.ResourceReference:json=reference",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.GetInput.representation=3:singular:string:json=representation",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.GetInput.route=1:singular:omniview.resource.v2.AccessRoute:json=route",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.HealthCondition.last_probe_time=5:singular:omniview.resource.v2.TimestampValue:json=lastProbeTime",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.HealthCondition.last_transition_time=6:singular:omniview.resource.v2.TimestampValue:json=lastTransitionTime",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.HealthCondition.message=4:singular:string:json=message",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.HealthCondition.reason=3:singular:string:json=reason",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.HealthCondition.status=2:singular:string:json=status",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.HealthCondition.type=1:singular:string:json=type",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.HistoryPolicy.record_listings=3:singular:bool:json=recordListings",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.HistoryPolicy.sensitive=1:singular:bool:json=sensitive",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.HistoryPolicy.withhold_label_values=2:repeated:string:json=withholdLabelValues",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.KeyCondition.path=1:singular:string:json=path",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.KeyCondition.prefix=3:singular:bool:json=prefix",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.KeyCondition.values=2:repeated:string:json=values",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.KeyField.kind=1:singular:string:json=kind",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.KeyField.path=2:singular:string:json=path",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.KeyField.relationship=4:singular:string:json=relationship",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.KeyField.split=3:singular:string:json=split",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.KeyField.when=5:singular:omniview.resource.v2.KeyCondition:json=when",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.KeyKind.cardinality=4:singular:string:json=cardinality",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.KeyKind.form=2:singular:string:json=form",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.KeyKind.name=1:singular:string:json=name",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.KeyKind.prefix=3:singular:string:json=prefix",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.KeyKind.strength=5:singular:string:json=strength",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.LabelEntry.key=1:singular:string:json=key",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.LabelEntry.value=2:singular:string:json=value",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ListValue.values=1:repeated:omniview.resource.v2.Value:json=values",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.MapValue.entries=1:repeated:omniview.resource.v2.ValueEntry:json=entries",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.MutationInput.dry_run=6:singular:bool:json=dryRun",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.MutationInput.expected_revision=5:optional:string:json=expectedRevision",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.MutationInput.input=4:singular:omniview.resource.v2.Value:json=input",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.MutationInput.operation=3:singular:string:json=operation",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.MutationInput.patch=7:repeated:omniview.resource.v2.FieldChange:json=patch",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.MutationInput.reference=2:singular:omniview.resource.v2.ResourceReference:json=reference",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.MutationInput.route=1:singular:omniview.resource.v2.AccessRoute:json=route",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.NativeAuthorityHint.continuity=3:singular:string:json=continuity",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.NativeAuthorityHint.id=2:singular:string:json=id",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.NativeAuthorityHint.scheme=1:singular:string:json=scheme",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.NativeQueryDescriptor.description=3:singular:string:json=description",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.NativeQueryDescriptor.input_schema_json=2:singular:bytes:json=inputSchemaJson",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.NativeQueryDescriptor.language=1:singular:string:json=language",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.NativeQueryInput.cursor=5:optional:string:json=cursor",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.NativeQueryInput.language=2:singular:string:json=language",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.NativeQueryInput.page_size=4:singular:uint32:json=pageSize",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.NativeQueryInput.query=3:singular:omniview.resource.v2.Value:json=query",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.NativeQueryInput.target=1:singular:omniview.resource.v2.ReadTarget:json=target",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.OneOfScope.values=1:repeated:string:json=values",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.OptionalHealth.health=1:singular:omniview.resource.v2.ResourceHealth:json=health",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.QueryScope.constraints=1:repeated:omniview.resource.v2.ScopeConstraint:json=constraints",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ReadTarget.authority=3:singular:string:json=authority",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ReadTarget.provider=2:singular:string:json=provider",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ReadTarget.representation=6:singular:string:json=representation",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ReadTarget.route=1:singular:omniview.resource.v2.AccessRoute:json=route",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ReadTarget.scope=5:singular:omniview.resource.v2.QueryScope:json=scope",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ReadTarget.type=4:singular:string:json=type",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Record.body=2:singular:omniview.resource.v2.Value:json=body",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Record.coverage=4:singular:omniview.resource.v2.Coverage:json=coverage",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Record.derived=6:singular:omniview.resource.v2.DerivedFacts:json=derived",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Record.reference=1:singular:omniview.resource.v2.ResourceReference:json=reference",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Record.representation=3:singular:omniview.resource.v2.Representation:json=representation",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Record.source_revision=5:optional:string:json=sourceRevision",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.RelationshipDescriptor.cardinality=5:singular:string:json=cardinality",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.RelationshipDescriptor.direction=6:singular:string:json=direction",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.RelationshipDescriptor.extractor_json=7:singular:bytes:json=extractorJson",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.RelationshipDescriptor.inverse_label=4:singular:string:json=inverseLabel",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.RelationshipDescriptor.label=3:singular:string:json=label",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.RelationshipDescriptor.scope_extractors=9:repeated:omniview.resource.v2.ScopeExtractor:json=scopeExtractors",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.RelationshipDescriptor.target_scope=8:repeated:omniview.resource.v2.ScopeEntry:json=targetScope",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.RelationshipDescriptor.target_type=2:singular:string:json=targetType",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.RelationshipDescriptor.type=1:singular:string:json=type",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.RelationshipDescriptors.descriptors=1:repeated:omniview.resource.v2.RelationshipDescriptor:json=descriptors",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Representation.id=1:singular:string:json=id",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Representation.revision=2:singular:string:json=revision",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.RepresentationBinding.representation=1:singular:omniview.resource.v2.Representation:json=representation",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Request.action=7:singular:omniview.resource.v2.ActionInput:oneof=operation:json=action",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Request.catalog_request=10:singular:omniview.resource.v2.CatalogRequest:oneof=operation:json=catalogRequest",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Request.connection=8:singular:omniview.resource.v2.ConnectionInput:oneof=operation:json=connection",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Request.enumerate=4:singular:omniview.resource.v2.EnumerateInput:oneof=operation:json=enumerate",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Request.features=9:singular:omniview.resource.v2.FeatureRequest:oneof=operation:json=features",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Request.get=3:singular:omniview.resource.v2.GetInput:oneof=operation:json=get",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Request.mutate=6:singular:omniview.resource.v2.MutationInput:oneof=operation:json=mutate",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Request.native_query=5:singular:omniview.resource.v2.NativeQueryInput:oneof=operation:json=nativeQuery",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Request.version=1:singular:uint32:json=version",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceAddress.authority=2:singular:string:json=authority",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceAddress.id=5:singular:string:json=id",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceAddress.provider=1:singular:string:json=provider",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceAddress.scope=4:repeated:omniview.resource.v2.ScopeEntry:json=scope",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceAddress.type=3:singular:string:json=type",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceEvent.count=5:singular:int32:json=count",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceEvent.first_seen=6:singular:omniview.resource.v2.TimestampValue:json=firstSeen",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceEvent.last_seen=7:singular:omniview.resource.v2.TimestampValue:json=lastSeen",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceEvent.message=3:singular:string:json=message",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceEvent.reason=2:singular:string:json=reason",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceEvent.source=4:singular:string:json=source",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceEvent.type=1:singular:string:json=type",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceEvents.events=1:repeated:omniview.resource.v2.ResourceEvent:json=events",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceHealth.conditions=5:repeated:omniview.resource.v2.HealthCondition:json=conditions",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceHealth.message=3:singular:string:json=message",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceHealth.reason=2:singular:string:json=reason",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceHealth.since=4:singular:omniview.resource.v2.TimestampValue:json=since",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceHealth.status=1:singular:string:json=status",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceMetadata.created_at=2:singular:omniview.resource.v2.TimestampValue:json=createdAt",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceMetadata.labels=1:repeated:omniview.resource.v2.LabelEntry:json=labels",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceReference.address=1:singular:omniview.resource.v2.ResourceAddress:json=address",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceReference.incarnation=2:optional:string:json=incarnation",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceType.acquire_on_connect=11:singular:bool:json=acquireOnConnect",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceType.capabilities=6:repeated:omniview.resource.v2.Capability:json=capabilities",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceType.categories=19:repeated:string:json=categories",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceType.default_representation=7:singular:string:json=defaultRepresentation",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceType.description=12:singular:string:json=description",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceType.display_name=2:singular:string:json=displayName",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceType.environment=15:repeated:omniview.resource.v2.EnvironmentIdentity:json=environment",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceType.facts=13:repeated:omniview.resource.v2.FactField:json=facts",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceType.history=16:singular:omniview.resource.v2.HistoryPolicy:json=history",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceType.identity_dimensions=3:repeated:omniview.resource.v2.Dimension:json=identityDimensions",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceType.keys=17:repeated:omniview.resource.v2.KeyField:json=keys",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceType.keywords=20:repeated:string:json=keywords",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceType.links=14:repeated:string:json=links",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceType.model_representation=9:singular:string:json=modelRepresentation",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceType.native_authority_hint=8:singular:omniview.resource.v2.NativeAuthorityHint:json=nativeAuthorityHint",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceType.native_queries=10:repeated:omniview.resource.v2.NativeQueryDescriptor:json=nativeQueries",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceType.presentation=21:singular:omniview.resource.v2.TypePresentation:json=presentation",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceType.query_dimensions=4:repeated:omniview.resource.v2.Dimension:json=queryDimensions",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceType.representations=5:repeated:omniview.resource.v2.Representation:json=representations",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceType.short_names=18:repeated:string:json=shortNames",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceType.type=1:singular:string:json=type",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Response.catalog=2:singular:omniview.resource.v2.Catalog:oneof=result:json=catalog",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Response.connection=6:singular:omniview.resource.v2.ConnectionOutput:oneof=result:json=connection",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Response.features=7:singular:omniview.resource.v2.FeatureSet:oneof=result:json=features",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Response.page=4:singular:omniview.resource.v2.SourcePage:oneof=result:json=page",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Response.preview_json=8:singular:bytes:oneof=result:json=previewJson",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Response.record=3:singular:omniview.resource.v2.Record:oneof=result:json=record",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Response.value=5:singular:omniview.resource.v2.Value:oneof=result:json=value",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Response.version=1:singular:uint32:json=version",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SchemaBinding.dialect=3:singular:string:json=dialect",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SchemaBinding.document=4:singular:bytes:json=document",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SchemaBinding.document_ref=7:singular:omniview.resource.v2.SchemaDocumentReference:json=documentRef",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SchemaBinding.revision=2:optional:string:json=revision",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SchemaBinding.root=8:singular:string:json=root",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SchemaBinding.state=1:singular:string:json=state",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SchemaBinding.unavailable_reason=9:optional:string:json=unavailableReason",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SchemaDocument.dialect=2:singular:string:json=dialect",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SchemaDocument.document=3:singular:bytes:json=document",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SchemaDocument.reference=1:singular:omniview.resource.v2.SchemaDocumentReference:json=reference",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SchemaDocumentReference.id=1:singular:string:json=id",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SchemaDocumentReference.revision=2:singular:string:json=revision",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SchemaDocumentRequest.reference=2:singular:omniview.resource.v2.SchemaDocumentReference:json=reference",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SchemaDocumentRequest.request=1:singular:omniview.resource.v2.SchemaRequest:json=request",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SchemaRequest.route=1:singular:omniview.resource.v2.AccessRoute:json=route",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SchemaRequest.target=3:singular:omniview.resource.v2.SchemaTarget:json=target",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SchemaRequest.type=2:singular:string:json=type",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SchemaTarget.auxiliary=2:singular:omniview.resource.v2.AuxiliarySchemaTarget:oneof=selection:json=auxiliary",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SchemaTarget.representation=1:singular:omniview.resource.v2.Representation:oneof=selection:json=representation",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ScopeConstraint.any=2:singular:omniview.resource.v2.AnyScope:oneof=selection:json=any",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ScopeConstraint.dimension=1:singular:string:json=dimension",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ScopeConstraint.one_of=3:singular:omniview.resource.v2.OneOfScope:oneof=selection:json=oneOf",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ScopeEntry.dimension=1:singular:string:json=dimension",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ScopeEntry.value=2:singular:string:json=value",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ScopeExtractor.dimension=1:singular:string:json=dimension",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ScopeExtractor.field_path=2:singular:string:json=fieldPath",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ScopeValuesStreamEvent.version=1:singular:uint32:json=version",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceAcquisition.enumerate=1:singular:omniview.resource.v2.SourceEnumerate:oneof=kind:json=enumerate",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceAcquisition.native_query=2:singular:omniview.resource.v2.SourceNativeQuery:oneof=kind:json=nativeQuery",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceBegin.mode=1:singular:string:json=mode",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceBegin.point=2:singular:bool:json=point",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceChange.remove=2:singular:omniview.resource.v2.SourceRemove:oneof=change:json=remove",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceChange.upsert=1:singular:omniview.resource.v2.SourceObservation:oneof=change:json=upsert",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceChanges.changes=1:repeated:omniview.resource.v2.SourceChange:json=changes",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceChanges.coverage=2:singular:omniview.resource.v2.SourceCoverage:json=coverage",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceCoverage.consistency=2:singular:string:json=consistency",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceCoverage.enumeration=1:singular:string:json=enumeration",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceCoverage.limitations=3:repeated:string:json=limitations",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceFailure.code=1:singular:string:json=code",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceFailure.message=2:singular:string:json=message",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceFrame.begin=5:singular:omniview.resource.v2.SourceBegin:oneof=payload:json=begin",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceFrame.changes=8:singular:omniview.resource.v2.SourceChanges:oneof=payload:json=changes",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceFrame.failed=10:singular:omniview.resource.v2.SourceFailure:oneof=payload:json=failed",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceFrame.generation=3:singular:string:json=generation",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceFrame.reset=9:singular:omniview.resource.v2.SourceReset:oneof=payload:json=reset",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceFrame.sequence=4:singular:uint64:json=sequence",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceFrame.session_id=2:singular:string:json=sessionId",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceFrame.snapshot=6:singular:omniview.resource.v2.SourceSnapshot:oneof=payload:json=snapshot",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceFrame.snapshot_end=7:singular:omniview.resource.v2.SourceSnapshotEnd:oneof=payload:json=snapshotEnd",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceFrame.version=1:singular:uint32:json=version",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceLimits.max_batch_items=2:singular:uint32:json=maxBatchItems",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceLimits.max_frame_bytes=1:singular:uint32:json=maxFrameBytes",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceNativeQuery.language=1:singular:string:json=language",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceNativeQuery.query=2:singular:omniview.resource.v2.Value:json=query",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceObservation.derived=6:singular:omniview.resource.v2.DerivedFacts:json=derived",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceObservation.display_name=3:optional:string:json=displayName",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceObservation.document_coverage=4:singular:omniview.resource.v2.DocumentCoverage:json=documentCoverage",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceObservation.metadata=2:singular:omniview.resource.v2.ResourceMetadata:json=metadata",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceObservation.record=5:singular:omniview.resource.v2.SourceRecord:json=record",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceOpenRequest.acquisition=6:singular:omniview.resource.v2.SourceAcquisition:json=acquisition",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceOpenRequest.binding=8:singular:omniview.resource.v2.RepresentationBinding:json=binding",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceOpenRequest.generation=3:singular:string:json=generation",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceOpenRequest.limits=7:singular:omniview.resource.v2.SourceLimits:json=limits",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceOpenRequest.mode=5:singular:string:json=mode",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceOpenRequest.point=9:singular:omniview.resource.v2.ResourceAddress:json=point",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceOpenRequest.session_id=2:singular:string:json=sessionId",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceOpenRequest.target=4:singular:omniview.resource.v2.ReadTarget:json=target",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceOpenRequest.version=1:singular:uint32:json=version",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourcePage.consistency=5:singular:string:json=consistency",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourcePage.count=3:singular:omniview.resource.v2.Count:json=count",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourcePage.coverage=4:singular:omniview.resource.v2.Coverage:json=coverage",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourcePage.next_cursor=2:optional:string:json=nextCursor",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourcePage.records=1:repeated:omniview.resource.v2.Record:json=records",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourcePage.source_revision=6:optional:string:json=sourceRevision",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceRecord.body=2:singular:omniview.resource.v2.Value:json=body",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceRecord.coverage=4:singular:omniview.resource.v2.Coverage:json=coverage",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceRecord.reference=1:singular:omniview.resource.v2.ResourceReference:json=reference",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceRecord.representation=3:singular:omniview.resource.v2.Representation:json=representation",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceRecord.source_revision=5:optional:string:json=sourceRevision",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceRemove.reference=1:singular:omniview.resource.v2.ResourceReference:json=reference",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceRemove.source_revision=2:optional:string:json=sourceRevision",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceReset.message=2:singular:string:json=message",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceReset.reason=1:singular:string:json=reason",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceSnapshot.observations=1:repeated:omniview.resource.v2.SourceObservation:json=observations",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceSnapshotEnd.continuity=2:singular:string:json=continuity",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.SourceSnapshotEnd.coverage=1:singular:omniview.resource.v2.SourceCoverage:json=coverage",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.StatusRole.role=2:singular:string:json=role",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.StatusRole.word=1:singular:string:json=word",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.TimestampValue.nanos=2:singular:uint32:json=nanos",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.TimestampValue.seconds=1:singular:sint64:json=seconds",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.TypeActionTarget.authority=2:singular:string:json=authority",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.TypeActionTarget.provider=1:singular:string:json=provider",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.TypeActionTarget.scope=4:singular:omniview.resource.v2.QueryScope:json=scope",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.TypeActionTarget.type=3:singular:string:json=type",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.TypePresentation.columns=1:repeated:omniview.resource.v2.ColumnHint:json=columns",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.TypePresentation.conditions_field=5:singular:omniview.resource.v2.ConditionsHint:json=conditionsField",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.TypePresentation.created_field=2:singular:omniview.resource.v2.FieldPath:json=createdField",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.TypePresentation.group=7:singular:string:json=group",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.TypePresentation.list=8:singular:string:json=list",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.TypePresentation.read_only_paths=6:repeated:omniview.resource.v2.FieldPath:json=readOnlyPaths",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.TypePresentation.status_field=3:singular:omniview.resource.v2.FieldPath:json=statusField",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.TypePresentation.status_roles=4:repeated:omniview.resource.v2.StatusRole:json=statusRoles",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Value.bool_value=2:singular:bool:oneof=selection:json=boolValue",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Value.double_value=6:singular:double:oneof=selection:json=doubleValue",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Value.int64_value=4:singular:sint64:oneof=selection:json=int64Value",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Value.list_value=8:singular:omniview.resource.v2.ListValue:oneof=selection:json=listValue",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Value.map_value=9:singular:omniview.resource.v2.MapValue:oneof=selection:json=mapValue",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Value.null_value=1:singular:omniview.resource.v2.NullValue:oneof=selection:json=nullValue",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Value.string_value=3:singular:string:oneof=selection:json=stringValue",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Value.timestamp_value=7:singular:omniview.resource.v2.TimestampValue:oneof=selection:json=timestampValue",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Value.uint64_value=5:singular:uint64:oneof=selection:json=uint64Value",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ValueEntry.key=1:singular:string:json=key",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ValueEntry.value=2:singular:omniview.resource.v2.Value:json=value",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.common.v1.ActionTargetBuilder.label=1:singular:string:json=label",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.common.v1.ActionTargetBuilder.label_selector=2:singular:string:json=labelSelector",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.common.v1.ActionTargetBuilder.paths=3:repeated:string:json=paths",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.common.v1.ActionTargetBuilder.selectors=4:map:map<string,string>:json=selectors",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.common.v1.Connection.avatar=4:singular:string:json=avatar",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.common.v1.Connection.data=6:singular:google.protobuf.Struct:json=data",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.common.v1.Connection.description=3:singular:string:json=description",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.common.v1.Connection.id=1:singular:string:json=id",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.common.v1.Connection.labels=5:map:map<string,string>:json=labels",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.common.v1.Connection.lifecycle=7:singular:omniview.sdk.common.v1.ConnectionLifecycle:json=lifecycle",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.common.v1.Connection.name=2:singular:string:json=name",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.common.v1.ConnectionAutoConnect.enabled=1:singular:bool:json=enabled",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.common.v1.ConnectionAutoConnect.retry=3:singular:omniview.sdk.common.v1.ConnectionAutoConnectRetry:json=retry",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.common.v1.ConnectionAutoConnect.triggers=2:repeated:omniview.sdk.common.v1.ConnectionAutoConnectTrigger:json=triggers:packed",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.common.v1.ConnectionLifecycle.auto_connect=1:singular:omniview.sdk.common.v1.ConnectionAutoConnect:json=autoConnect",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.common.v1.ConnectionStatus.connection=1:singular:omniview.sdk.common.v1.Connection:json=connection",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.common.v1.ConnectionStatus.error=4:singular:string:json=error",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.common.v1.ConnectionStatus.message=3:singular:string:json=message",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.common.v1.ConnectionStatus.metadata=5:singular:google.protobuf.Struct:json=metadata",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.common.v1.ConnectionStatus.state=2:singular:omniview.sdk.common.v1.ConnectionState:json=state",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.AccessRoute",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.ActionInput",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.ActionStreamEvent",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.ActionStreamRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.AncillaryRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.AncillaryResponse",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.AnyScope",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.AuxiliarySchemaTarget",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.CancelActionRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.CancelActionResponse",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.Capability",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.Catalog",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.CatalogRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.ColumnHint",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.ConditionsHint",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.ConnectionInput",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.ConnectionKey",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.ConnectionOutput",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.ConnectionStreamEvent",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.Count",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.Coverage",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.DerivedFacts",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.DerivedLink",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.DerivedPart",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.Dimension",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.DocumentCoverage",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.DocumentFieldPath",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.EnumerateInput",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.EnvironmentIdentity",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.FactEntry",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.FactField",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.FactMapEntry",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.FactStringMap",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.FactStrings",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.FactValue",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.FeatureRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.FeatureSet",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.FieldChange",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.FieldPath",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.FieldPathIndex",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.FieldPathMember",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.FieldPathSegment",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.GetInput",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.HealthCondition",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.HistoryPolicy",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.KeyCondition",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.KeyField",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.KeyKind",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.LabelEntry",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.ListValue",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.MapValue",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.MutationInput",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.NativeAuthorityHint",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.NativeQueryDescriptor",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.NativeQueryInput",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.NullValue",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.OneOfScope",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.OptionalHealth",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.QueryScope",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.ReadTarget",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.Record",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.RelationshipDescriptor",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.RelationshipDescriptors",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.Representation",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.RepresentationBinding",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.Request",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.ResourceAddress",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.ResourceEvent",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.ResourceEvents",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.ResourceHealth",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.ResourceMetadata",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.ResourceReference",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.ResourceType",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.Response",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.SchemaBinding",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.SchemaDocument",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.SchemaDocumentReference",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.SchemaDocumentRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.SchemaRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.SchemaTarget",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.ScopeConstraint",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.ScopeEntry",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.ScopeExtractor",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.ScopeValuesStreamEvent",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.SourceAcquisition",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.SourceBegin",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.SourceChange",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.SourceChanges",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.SourceCoverage",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.SourceEnumerate",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.SourceFailure",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.SourceFrame",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.SourceLimits",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.SourceNativeQuery",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.SourceObservation",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.SourceOpenRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.SourcePage",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.SourceRecord",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.SourceRemove",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.SourceReset",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.SourceSnapshot",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.SourceSnapshotEnd",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.StatusRole",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.TimestampValue",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.TypeActionTarget",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.TypePresentation",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.Value",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.ValueEntry",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.common.v1.ActionTargetBuilder",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.common.v1.Connection",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.common.v1.ConnectionAutoConnect",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.common.v1.ConnectionLifecycle",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.common.v1.ConnectionStatus",
+      "since": 1
+    },
+    {
+      "key": "prop:action.AffectedFrame.final:bool",
+      "since": 1
+    },
+    {
+      "key": "prop:action.AffectedFrame.resources:[]action.AffectedResource",
+      "since": 1
+    },
+    {
+      "key": "prop:action.AffectedFrame.sequence:uint32",
+      "since": 1
+    },
+    {
+      "key": "prop:action.AffectedResource.disposition:string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.AffectedResource.id:string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.AffectedResource.incarnation:string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.AffectedResource.scope:[]action.AffectedScope",
+      "since": 1
+    },
+    {
+      "key": "prop:action.AffectedResource.type:string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.AffectedScope.dimension:string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.AffectedScope.value:string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Availability.provider:action.ProviderAccess:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Availability.reason:string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Availability.representation:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Availability.when:[]action.Condition:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Change.after:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Change.before:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Change.op:string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Change.path:string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Condition.field:[]string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Condition.op:string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Condition.value:action.Scalar:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Confirmation.label:string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Confirmation.message:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Confirmation.title:string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.availability:action.Availability:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.bulk:bool:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.cancellation:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.confirmation:action.Confirmation:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.connectionOwner:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.deadlineSeconds:uint32:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.description:string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.effect:string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.follows:action.Follows:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.group:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.hidden:bool:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.icon:string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.id:string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.idempotent:bool:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.keybinding:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.keywords:[]string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.label:string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.minIntervalMs:uint32:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.openWorld:bool:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.order:int32:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.outputSchema:action.Schema:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.paramsSchema:action.Schema:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.presentation:action.Presentation:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.preview:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.progressSchema:action.Schema:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.scope:string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.streaming:bool",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Follows.dimension:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Follows.self:bool:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Follows.types:[]string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Follows.where:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Presentation.agent:bool:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Presentation.palette:bool:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Presentation.primary:bool:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Preview.blockers:[]string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Preview.changes:[]action.Change",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Preview.warnings:[]string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.ProviderAccess.operations:[]string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Scalar.kind:string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Scalar.value:any:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Schema.additionalProperties:bool:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Schema.description:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Schema.properties:map[string]action.SchemaProperty:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Schema.required:[]string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Schema.type:string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.SchemaProperty.additionalProperties:bool:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.SchemaProperty.description:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.SchemaProperty.enum:[]string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.SchemaProperty.items:action.SchemaProperty:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.SchemaProperty.maximum:float64:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.SchemaProperty.minLength:uint64:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.SchemaProperty.minimum:float64:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.SchemaProperty.properties:map[string]action.SchemaProperty:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.SchemaProperty.required:[]string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.SchemaProperty.type:string",
+      "since": 1
+    },
+    {
+      "key": "prop:link.ConnectionKey.kind:string",
+      "since": 1
+    },
+    {
+      "key": "prop:link.ConnectionKey.value:string",
+      "since": 1
+    },
+    {
+      "key": "prop:plugin.connectionOverlayUpsert.Client:any",
+      "since": 1
+    },
+    {
+      "key": "prop:plugin.connectionOverlayUpsert.avatar:string",
+      "since": 1
+    },
+    {
+      "key": "prop:plugin.connectionOverlayUpsert.data:map[string]any",
+      "since": 1
+    },
+    {
+      "key": "prop:plugin.connectionOverlayUpsert.description:string",
+      "since": 1
+    },
+    {
+      "key": "prop:plugin.connectionOverlayUpsert.expiry_time:int64",
+      "since": 1
+    },
+    {
+      "key": "prop:plugin.connectionOverlayUpsert.id:string",
+      "since": 1
+    },
+    {
+      "key": "prop:plugin.connectionOverlayUpsert.keys:[]link.ConnectionKey:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:plugin.connectionOverlayUpsert.labels:map[string]any",
+      "since": 1
+    },
+    {
+      "key": "prop:plugin.connectionOverlayUpsert.last_refresh:custom:time.Time",
+      "since": 1
+    },
+    {
+      "key": "prop:plugin.connectionOverlayUpsert.lifecycle:types.ConnectionLifecycle",
+      "since": 1
+    },
+    {
+      "key": "prop:plugin.connectionOverlayUpsert.name:string",
+      "since": 1
+    },
+    {
+      "key": "prop:plugin.connectionOverlayUpsert.sensitiveData:map[string]any:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:plugin.connectionOverlayUpsert.uid:string",
+      "since": 1
+    },
+    {
+      "key": "prop:plugin.connectionOverlayWire.disabledIDs:[]string",
+      "since": 1
+    },
+    {
+      "key": "prop:plugin.connectionOverlayWire.upserts:[]plugin.connectionOverlayUpsert",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.AccessRoute.connection:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActionAccess.action:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActionAccess.reason:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActionAccess.state:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActionAccessRequest.actions:[]string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActionAccessRequest.reference:resourcev2.ResourceReference:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActionAccessRequest.typeTarget:resourcev2.TypeActionTarget:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActionRequest.action:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActionRequest.expectedDescriptor:action.Descriptor:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActionRequest.input:resourcev2.Value",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActionRequest.operationId:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActionRequest.reference:resourcev2.ResourceReference:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActionRequest.route:resourcev2.AccessRoute:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActionRequest.typeTarget:resourcev2.TypeActionTarget:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityAction.id:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityAction.intent:resourcev2.ResourceActionIntent:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityAction.kind:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityAction.label:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityAction.target:resourcev2.ResourceNavigationIntent:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityAction.taskId:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityMetric.id:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityMetric.label:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityMetric.tone:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityMetric.unit:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityMetric.value:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityPresentation.actions:[]resourcev2.ActivityAction:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityPresentation.details:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityPresentation.message:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityPresentation.metrics:[]resourcev2.ActivityMetric:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityPresentation.progress:resourcev2.ActivityProgress:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityPresentation.title:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityProgress.current:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityProgress.kind:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityProgress.label:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityProgress.message:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityProgress.total:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityProgress.unit:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ColumnDefinition.accessor:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ColumnDefinition.accessorPriority:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ColumnDefinition.align:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ColumnDefinition.color:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ColumnDefinition.colorMap:map[string]string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ColumnDefinition.component:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ColumnDefinition.componentParams:any:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ColumnDefinition.formatter:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ColumnDefinition.header:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ColumnDefinition.hidden:bool:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ColumnDefinition.id:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ColumnDefinition.resourceLink:resourcev2.ResourceLink:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ColumnDefinition.valueMap:map[string]string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ColumnDefinition.width:int:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ConnectionMetadataEntry.error:resourcev2.ConnectionMetadataError:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ConnectionMetadataEntry.observedAt:custom:time.Time:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ConnectionMetadataEntry.state:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ConnectionMetadataEntry.value:any:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ConnectionMetadataError.code:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ConnectionMetadataError.message:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ConnectionMetadataEvent.removed:bool",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ConnectionMetadataEvent.snapshot:resourcev2.ConnectionMetadataSnapshot",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ConnectionMetadataSnapshot.active:bool",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ConnectionMetadataSnapshot.connectionID:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ConnectionMetadataSnapshot.entries:map[string]resourcev2.ConnectionMetadataEntry",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ConnectionMetadataSnapshot.generation:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ConnectionMetadataSnapshot.lastRefreshError:resourcev2.ConnectionMetadataError:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ConnectionMetadataSnapshot.refreshing:bool",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ConnectionMetadataSnapshot.revision:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.QueryScope.@:[]resourcev2.ScopeConstraint",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.RelationshipExtractor.fieldPath:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.RelationshipExtractor.labelSelector:map[string]string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.RelationshipExtractor.method:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceActionIntent.pluginID:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceActionIntent.request:resourcev2.ActionRequest",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceAddress.authority:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceAddress.id:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceAddress.provider:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceAddress.scope:[]resourcev2.ScopeEntry",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceAddress.type:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceDefinition.columnDefs:[]resourcev2.ColumnDefinition",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceGroup.description:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceGroup.icon:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceGroup.id:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceGroup.name:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceGroup.resources:[]string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceLink.displayId:bool",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceLink.idAccessor:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceLink.scopeAccessors:[]resourcev2.ScopeExtractor",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceLink.type:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceLink.typeAccessor:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceLink.typeMap:map[string]string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceNavigationIntent.pluginID:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceNavigationIntent.reference:resourcev2.ResourceReference",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceNavigationIntent.representation:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceNavigationIntent.route:resourcev2.AccessRoute",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceNavigationIntent.targetId:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceReference.address:resourcev2.ResourceAddress",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceReference.incarnation:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ScopeConstraint.dimension:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ScopeConstraint.match:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ScopeConstraint.values:[]string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ScopeEntry.dimension:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ScopeEntry.value:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ScopeExtractor.dimension:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ScopeExtractor.fieldPath:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.TypeActionTarget.authority:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.TypeActionTarget.provider:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.TypeActionTarget.scope:resourcev2.QueryScope",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.TypeActionTarget.type:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.Value.kind:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.Value.value:any:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:types.Connection.Client:any",
+      "since": 1
+    },
+    {
+      "key": "prop:types.Connection.avatar:string",
+      "since": 1
+    },
+    {
+      "key": "prop:types.Connection.data:map[string]any",
+      "since": 1
+    },
+    {
+      "key": "prop:types.Connection.description:string",
+      "since": 1
+    },
+    {
+      "key": "prop:types.Connection.expiry_time:int64",
+      "since": 1
+    },
+    {
+      "key": "prop:types.Connection.id:string",
+      "since": 1
+    },
+    {
+      "key": "prop:types.Connection.keys:[]link.ConnectionKey:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:types.Connection.labels:map[string]any",
+      "since": 1
+    },
+    {
+      "key": "prop:types.Connection.last_refresh:custom:time.Time",
+      "since": 1
+    },
+    {
+      "key": "prop:types.Connection.lifecycle:types.ConnectionLifecycle",
+      "since": 1
+    },
+    {
+      "key": "prop:types.Connection.name:string",
+      "since": 1
+    },
+    {
+      "key": "prop:types.Connection.uid:string",
+      "since": 1
+    },
+    {
+      "key": "prop:types.ConnectionAutoConnect.enabled:bool",
+      "since": 1
+    },
+    {
+      "key": "prop:types.ConnectionAutoConnect.retry:string",
+      "since": 1
+    },
+    {
+      "key": "prop:types.ConnectionAutoConnect.triggers:[]string",
+      "since": 1
+    },
+    {
+      "key": "prop:types.ConnectionLifecycle.auto_connect:types.ConnectionAutoConnect:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:types.ConnectionStatus.connection:types.Connection",
+      "since": 1
+    },
+    {
+      "key": "prop:types.ConnectionStatus.details:string",
+      "since": 1
+    },
+    {
+      "key": "prop:types.ConnectionStatus.error:string",
+      "since": 1
+    },
+    {
+      "key": "prop:types.ConnectionStatus.status:string",
+      "since": 1
+    },
+    {
+      "key": "reserved:omniview.resource.v2.AncillaryRequest:name=relationship_resolution",
+      "since": 1
+    },
+    {
+      "key": "reserved:omniview.resource.v2.AncillaryRequest:number=11",
+      "since": 1
+    },
+    {
+      "key": "reserved:omniview.resource.v2.AncillaryResponse:name=editor_schemas",
+      "since": 1
+    },
+    {
+      "key": "reserved:omniview.resource.v2.AncillaryResponse:name=resolved",
+      "since": 1
+    },
+    {
+      "key": "reserved:omniview.resource.v2.AncillaryResponse:number=4",
+      "since": 1
+    },
+    {
+      "key": "reserved:omniview.resource.v2.AncillaryResponse:number=8",
+      "since": 1
+    },
+    {
+      "key": "reserved:omniview.resource.v2.Catalog:number=4",
+      "since": 1
+    },
+    {
+      "key": "reserved:omniview.resource.v2.Representation:name=schema",
+      "since": 1
+    },
+    {
+      "key": "reserved:omniview.resource.v2.Representation:name=schema_revision",
+      "since": 1
+    },
+    {
+      "key": "reserved:omniview.resource.v2.Representation:number=3",
+      "since": 1
+    },
+    {
+      "key": "reserved:omniview.resource.v2.Request:name=catalog",
+      "since": 1
+    },
+    {
+      "key": "reserved:omniview.resource.v2.Request:number=2",
+      "since": 1
+    },
+    {
+      "key": "reserved:omniview.resource.v2.SchemaBinding:name=unvalidated",
+      "since": 1
+    },
+    {
+      "key": "reserved:omniview.resource.v2.SchemaBinding:name=validation",
+      "since": 1
+    },
+    {
+      "key": "reserved:omniview.resource.v2.SchemaBinding:number=5",
+      "since": 1
+    },
+    {
+      "key": "reserved:omniview.resource.v2.SchemaBinding:number=6",
+      "since": 1
+    },
+    {
+      "key": "reserved:omniview.resource.v2.SourceObservation:number=1",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.resource.v2.ResourceAncillary.Call:omniview.resource.v2.AncillaryRequest->omniview.resource.v2.AncillaryResponse",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.resource.v2.ResourceAncillary.CancelAction:omniview.resource.v2.CancelActionRequest->omniview.resource.v2.CancelActionResponse",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.resource.v2.ResourceAncillary.StreamAction:omniview.resource.v2.ActionStreamRequest->*omniview.resource.v2.ActionStreamEvent",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.resource.v2.ResourceAncillary.WatchConnectionMetadata:omniview.resource.v2.AncillaryRequest->*omniview.resource.v2.ConnectionStreamEvent",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.resource.v2.ResourceAncillary.WatchConnections:omniview.resource.v2.AncillaryRequest->*omniview.resource.v2.ConnectionStreamEvent",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.resource.v2.ResourceAncillary.WatchScopeValues:omniview.resource.v2.AncillaryRequest->*omniview.resource.v2.ScopeValuesStreamEvent",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.resource.v2.ResourceProvider.Call:omniview.resource.v2.Request->omniview.resource.v2.Response",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.resource.v2.ResourceSources.Open:omniview.resource.v2.SourceOpenRequest->*omniview.resource.v2.SourceFrame",
+      "since": 1
+    },
     {
       "key": "trait:actionAccess",
       "since": 0
@@ -128,6 +3192,50 @@
     {
       "key": "trait:typePresentation",
       "since": 0
+    },
+    {
+      "key": "value:omniview.sdk.common.v1.ConnectionAutoConnectRetry.CONNECTION_AUTO_CONNECT_RETRY_NONE=1",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.common.v1.ConnectionAutoConnectRetry.CONNECTION_AUTO_CONNECT_RETRY_ON_CHANGE=2",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.common.v1.ConnectionAutoConnectRetry.CONNECTION_AUTO_CONNECT_RETRY_UNSPECIFIED=0",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.common.v1.ConnectionAutoConnectTrigger.CONNECTION_AUTO_CONNECT_TRIGGER_CONNECTION_DISCOVERED=2",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.common.v1.ConnectionAutoConnectTrigger.CONNECTION_AUTO_CONNECT_TRIGGER_PLUGIN_START=1",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.common.v1.ConnectionAutoConnectTrigger.CONNECTION_AUTO_CONNECT_TRIGGER_UNSPECIFIED=0",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.common.v1.ConnectionState.CONNECTION_STATE_CONNECTED=1",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.common.v1.ConnectionState.CONNECTION_STATE_DISCONNECTED=2",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.common.v1.ConnectionState.CONNECTION_STATE_ERROR=4",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.common.v1.ConnectionState.CONNECTION_STATE_RECONNECTING=3",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.common.v1.ConnectionState.CONNECTION_STATE_UNSPECIFIED=0",
+      "since": 1
     }
   ]
 }

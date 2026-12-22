@@ -1,10 +1,35 @@
 {
   "id": "sdk/logs-session@2",
   "native": "LogsSessionWire",
-  "revision": 0,
+  "revision": 1,
   "kind": [
     "proto"
   ],
   "direction": "both",
-  "items": []
+  "items": [
+    {
+      "key": "field:omniview.sdk.logs.v1.ResourceLogSessionResponse.resource_wire_version=1:singular:uint32:json=resourceWireVersion",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.logs.v1.ResourceLogSessionResponse.session=2:singular:omniview.sdk.logs.v1.LogSession:json=session",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.logs.v1.ResourceLogSessionResponse",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.sdk.logs.v1.LogPlugin.CreateResourceSession:omniview.sdk.logs.v1.CreateLogSessionRequest->omniview.sdk.logs.v1.ResourceLogSessionResponse",
+      "since": 1
+    },
+    {
+      "key": "uses:omniview.sdk.logs.v1.CreateLogSessionRequest",
+      "since": 1
+    },
+    {
+      "key": "uses:omniview.sdk.logs.v1.LogSession",
+      "since": 1
+    }
+  ]
 }

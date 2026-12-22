@@ -1,11 +1,251 @@
 {
   "id": "sdk/diagnostics@2",
   "native": "DiagnosticsSchema",
-  "revision": 0,
+  "revision": 1,
   "kind": [
-    "proto",
-    "wire-json"
+    "proto"
   ],
   "direction": "produced",
-  "items": []
+  "items": [
+    {
+      "key": "enum:omniview.sdk.lifecycle.v1.DiagKey",
+      "since": 1
+    },
+    {
+      "key": "enum:omniview.sdk.lifecycle.v1.DiagKind",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.lifecycle.v1.DiagAttr.key=1:singular:omniview.sdk.lifecycle.v1.DiagKey:json=key",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.lifecycle.v1.DiagAttr.value=2:singular:string:json=value",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.lifecycle.v1.DiagBuildInfo.go_version=3:singular:string:json=goVersion",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.lifecycle.v1.DiagBuildInfo.plugin_version=1:singular:string:json=pluginVersion",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.lifecycle.v1.DiagBuildInfo.sdk_version=2:singular:string:json=sdkVersion",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.lifecycle.v1.DiagExemplar.span_id=2:singular:bytes:json=spanId",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.lifecycle.v1.DiagExemplar.time_unix_ns=4:singular:int64:json=timeUnixNs",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.lifecycle.v1.DiagExemplar.trace_id=1:singular:bytes:json=traceId",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.lifecycle.v1.DiagExemplar.value=3:singular:double:json=value",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.lifecycle.v1.DiagExpHistogram.counts=4:repeated:uint64:json=counts:packed",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.lifecycle.v1.DiagExpHistogram.offset=3:singular:sint32:json=offset",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.lifecycle.v1.DiagExpHistogram.scale=1:singular:sint32:json=scale",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.lifecycle.v1.DiagExpHistogram.zero_count=2:singular:uint64:json=zeroCount",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.lifecycle.v1.DiagMetric.kind=3:singular:omniview.sdk.lifecycle.v1.DiagKind:json=kind",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.lifecycle.v1.DiagMetric.name=1:singular:string:json=name",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.lifecycle.v1.DiagMetric.points=4:repeated:omniview.sdk.lifecycle.v1.DiagPoint:json=points",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.lifecycle.v1.DiagMetric.unit=2:singular:string:json=unit",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.lifecycle.v1.DiagPoint.attrs=1:repeated:omniview.sdk.lifecycle.v1.DiagAttr:json=attrs",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.lifecycle.v1.DiagPoint.bounds=5:repeated:double:json=bounds:packed",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.lifecycle.v1.DiagPoint.bucket_counts=6:repeated:uint64:json=bucketCounts:packed",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.lifecycle.v1.DiagPoint.count=3:singular:uint64:json=count",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.lifecycle.v1.DiagPoint.exemplar=7:singular:omniview.sdk.lifecycle.v1.DiagExemplar:json=exemplar",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.lifecycle.v1.DiagPoint.exp=8:singular:omniview.sdk.lifecycle.v1.DiagExpHistogram:json=exp",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.lifecycle.v1.DiagPoint.sum=4:singular:double:json=sum",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.lifecycle.v1.DiagPoint.value=2:singular:double:json=value",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.lifecycle.v1.GetDiagnosticsRequest.max_schema_version=1:singular:uint32:json=maxSchemaVersion",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.lifecycle.v1.GetDiagnosticsResponse.build_info=6:singular:omniview.sdk.lifecycle.v1.DiagBuildInfo:json=buildInfo",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.lifecycle.v1.GetDiagnosticsResponse.metrics=5:repeated:omniview.sdk.lifecycle.v1.DiagMetric:json=metrics",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.lifecycle.v1.GetDiagnosticsResponse.plugin_id=2:singular:string:json=pluginId",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.lifecycle.v1.GetDiagnosticsResponse.process_start_unix_ns=3:singular:int64:json=processStartUnixNs",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.lifecycle.v1.GetDiagnosticsResponse.schema_version=1:singular:uint32:json=schemaVersion",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.lifecycle.v1.GetDiagnosticsResponse.truncated=4:singular:bool:json=truncated",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.lifecycle.v1.DiagAttr",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.lifecycle.v1.DiagBuildInfo",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.lifecycle.v1.DiagExemplar",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.lifecycle.v1.DiagExpHistogram",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.lifecycle.v1.DiagMetric",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.lifecycle.v1.DiagPoint",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.lifecycle.v1.GetDiagnosticsRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.lifecycle.v1.GetDiagnosticsResponse",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.sdk.lifecycle.v1.PluginLifecycle.GetDiagnostics:omniview.sdk.lifecycle.v1.GetDiagnosticsRequest->omniview.sdk.lifecycle.v1.GetDiagnosticsResponse",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.lifecycle.v1.DiagKey.DIAG_KEY_CACHE=6",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.lifecycle.v1.DiagKey.DIAG_KEY_DIRECTION=8",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.lifecycle.v1.DiagKey.DIAG_KEY_EVENT=9",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.lifecycle.v1.DiagKey.DIAG_KEY_KIND_CLASS=10",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.lifecycle.v1.DiagKey.DIAG_KEY_OPERATION=1",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.lifecycle.v1.DiagKey.DIAG_KEY_OUTCOME=2",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.lifecycle.v1.DiagKey.DIAG_KEY_PHASE=3",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.lifecycle.v1.DiagKey.DIAG_KEY_QUEUE=7",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.lifecycle.v1.DiagKey.DIAG_KEY_REASON=5",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.lifecycle.v1.DiagKey.DIAG_KEY_REASON_CLASS=12",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.lifecycle.v1.DiagKey.DIAG_KEY_STATE=4",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.lifecycle.v1.DiagKey.DIAG_KEY_UNSPECIFIED=0",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.lifecycle.v1.DiagKey.DIAG_KEY_VERB_CLASS=11",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.lifecycle.v1.DiagKind.DIAG_KIND_COUNTER=1",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.lifecycle.v1.DiagKind.DIAG_KIND_GAUGE=2",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.lifecycle.v1.DiagKind.DIAG_KIND_HISTOGRAM=3",
+      "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.lifecycle.v1.DiagKind.DIAG_KIND_UNSPECIFIED=0",
+      "since": 1
+    }
+  ]
 }

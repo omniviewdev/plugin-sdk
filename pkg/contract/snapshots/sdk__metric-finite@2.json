@@ -1,11 +1,423 @@
 {
   "id": "sdk/metric-finite@2",
   "native": "MetricFiniteWire",
-  "revision": 0,
+  "revision": 1,
   "kind": [
-    "proto",
-    "wire-json"
+    "proto"
   ],
   "direction": "both",
-  "items": []
+  "items": [
+    {
+      "key": "field:omniview.sdk.metric.v1.FiniteMetricCapabilities.owner_catalog=2:singular:bool:json=ownerCatalog",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.FiniteMetricCapabilities.version=1:singular:uint32:json=version",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.FiniteMetricDescriptor.description=6:singular:string:json=description",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.FiniteMetricDescriptor.id=1:singular:string:json=id",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.FiniteMetricDescriptor.name=2:singular:string:json=name",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.FiniteMetricDescriptor.range_reuse=8:singular:bool:json=rangeReuse",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.FiniteMetricDescriptor.range_to_current=9:singular:bool:json=rangeToCurrent",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.FiniteMetricDescriptor.resource_key=3:singular:string:json=resourceKey",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.FiniteMetricDescriptor.shapes=5:repeated:string:json=shapes",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.FiniteMetricDescriptor.source=7:singular:omniview.sdk.metric.v1.MetricSourceRef:json=source",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.FiniteMetricDescriptor.unit=4:singular:string:json=unit",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricDefinition.batch_strategy=13:singular:string:json=batchStrategy",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricDefinition.dimensions=6:repeated:string:json=dimensions",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricDefinition.field_bindings=10:repeated:omniview.sdk.metric.v1.MetricFieldBinding:json=fieldBindings",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricDefinition.id=1:singular:string:json=id",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricDefinition.identity_labels=11:repeated:string:json=identityLabels",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricDefinition.name=2:singular:string:json=name",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricDefinition.native=15:singular:bool:json=native",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricDefinition.query=9:singular:string:json=query",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricDefinition.query_language=8:singular:string:json=queryLanguage",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricDefinition.range_reuse=16:singular:bool:json=rangeReuse",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricDefinition.reducer=12:singular:string:json=reducer",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricDefinition.resource_keys=3:repeated:string:json=resourceKeys",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricDefinition.revision=14:singular:string:json=revision",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricDefinition.semantics=5:singular:string:json=semantics",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricDefinition.supported_shapes=7:repeated:string:json=supportedShapes",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricDefinition.unit=4:singular:string:json=unit",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricFieldBinding.field=1:singular:string:json=field",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricFieldBinding.label=2:singular:string:json=label",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricFieldBinding.required=4:singular:bool:json=required",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricFieldBinding.resource_path=6:singular:string:json=resourcePath",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricFieldBinding.source=3:singular:string:json=source",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricFieldBinding.transform=5:singular:string:json=transform",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricOwnerCatalog.definitions=1:repeated:omniview.sdk.metric.v1.MetricDefinition:json=definitions",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricOwnerCatalog.scope_fields=2:repeated:omniview.sdk.metric.v1.MetricScopeField:json=scopeFields",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricQueryContext.definitions=1:repeated:omniview.sdk.metric.v1.MetricDefinition:json=definitions",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricQueryContext.mapping_revision=3:singular:string:json=mappingRevision",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricQueryContext.projection_revision=4:singular:string:json=projectionRevision",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricQueryContext.public_scope=2:map:map<string,string>:json=publicScope",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricScopeField.description=3:singular:string:json=description",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricScopeField.key=1:singular:string:json=key",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricScopeField.name=2:singular:string:json=name",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricSourceRef.connection_id=2:singular:string:json=connectionId",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricSourceRef.datasource_kind=4:singular:string:json=datasourceKind",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricSourceRef.datasource_uid=3:singular:string:json=datasourceUid",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricSourceRef.native=5:singular:bool:json=native",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.MetricSourceRef.plugin_id=1:singular:string:json=pluginId",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricPoint.time=1:singular:google.protobuf.Timestamp:json=time",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricPoint.value=2:optional:double:json=value",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricResult.dimensions=6:map:map<string,string>:json=dimensions",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricResult.identity_scope=10:singular:string:json=identityScope",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricResult.message=9:singular:string:json=message",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricResult.metric_id=2:singular:string:json=metricId",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricResult.observed_at=7:singular:google.protobuf.Timestamp:json=observedAt",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricResult.points=5:repeated:omniview.sdk.metric.v1.ResourceMetricPoint:json=points",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricResult.resource_token=1:singular:string:json=resourceToken",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricResult.source=11:singular:omniview.sdk.metric.v1.MetricSourceRef:json=source",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricResult.status=3:singular:string:json=status",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricResult.value=4:optional:double:json=value",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricResult.window=8:singular:google.protobuf.Duration:json=window",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricTarget.public_data=4:map:map<string,string>:json=publicData",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricTarget.reference=2:singular:omniview.resource.v2.ResourceReference:json=reference",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricTarget.route=3:singular:omniview.resource.v2.AccessRoute:json=route",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricTarget.token=1:singular:string:json=token",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricsCatalog.max_sample_age=4:singular:google.protobuf.Duration:json=maxSampleAge",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricsCatalog.max_targets=3:singular:int32:json=maxTargets",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricsCatalog.metrics=2:repeated:omniview.sdk.metric.v1.FiniteMetricDescriptor:json=metrics",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricsCatalog.source=1:singular:omniview.sdk.metric.v1.MetricSourceRef:json=source",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricsCatalogRequest.context=3:singular:omniview.sdk.metric.v1.MetricQueryContext:json=context",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricsCatalogRequest.resource_key=1:singular:string:json=resourceKey",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricsCatalogRequest.source=2:singular:omniview.sdk.metric.v1.MetricSourceRef:json=source",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricsQuery.context=8:singular:omniview.sdk.metric.v1.MetricQueryContext:json=context",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricsQuery.end_time=6:singular:google.protobuf.Timestamp:json=endTime",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricsQuery.metric_ids=3:repeated:string:json=metricIds",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricsQuery.shape=4:singular:string:json=shape",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricsQuery.source=1:singular:omniview.sdk.metric.v1.MetricSourceRef:json=source",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricsQuery.start_time=5:singular:google.protobuf.Timestamp:json=startTime",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricsQuery.step=7:singular:google.protobuf.Duration:json=step",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricsQuery.targets=2:repeated:omniview.sdk.metric.v1.ResourceMetricTarget:json=targets",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricsResponse.complete=2:singular:bool:json=complete",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricsResponse.results=1:repeated:omniview.sdk.metric.v1.ResourceMetricResult:json=results",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.metric.v1.ResourceMetricsResponse.warnings=3:repeated:string:json=warnings",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.metric.v1.FiniteMetricCapabilities",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.metric.v1.FiniteMetricDescriptor",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.metric.v1.MetricDefinition",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.metric.v1.MetricFieldBinding",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.metric.v1.MetricOwnerCatalog",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.metric.v1.MetricQueryContext",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.metric.v1.MetricScopeField",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.metric.v1.MetricSourceRef",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.metric.v1.ResourceMetricPoint",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.metric.v1.ResourceMetricResult",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.metric.v1.ResourceMetricTarget",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.metric.v1.ResourceMetricsCatalog",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.metric.v1.ResourceMetricsCatalogRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.metric.v1.ResourceMetricsQuery",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.metric.v1.ResourceMetricsResponse",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.GetFiniteCapabilities:google.protobuf.Empty->omniview.sdk.metric.v1.FiniteMetricCapabilities",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.GetMetricOwnerCatalog:google.protobuf.Empty->omniview.sdk.metric.v1.MetricOwnerCatalog",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.GetResourceMetricsCatalog:omniview.sdk.metric.v1.ResourceMetricsCatalogRequest->omniview.sdk.metric.v1.ResourceMetricsCatalog",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.sdk.metric.v1.MetricPlugin.QueryResources:omniview.sdk.metric.v1.ResourceMetricsQuery->omniview.sdk.metric.v1.ResourceMetricsResponse",
+      "since": 1
+    },
+    {
+      "key": "uses:omniview.resource.v2.AccessRoute",
+      "since": 1
+    },
+    {
+      "key": "uses:omniview.resource.v2.ResourceReference",
+      "since": 1
+    }
+  ]
 }

@@ -279,7 +279,7 @@ func (s *reporterServer) Report(ctx context.Context, req *pb.ReportRequest) (*pb
 			"error_code", "invalid_request", "error_type", fmt.Sprintf("%T", err))
 		return nil, status.Error(codes.InvalidArgument, "Activity report rejected.")
 	}
-	data, err := json.Marshal(replyRecord(record))
+	data, err := json.Marshal(toReply(record))
 	if err != nil || len(data) > maxResponseBytes {
 		log.Warnw(ctx, "activity response unavailable", "operation", req.Operation, "response_bytes", len(data))
 		return nil, status.Error(codes.Internal, "Activity response unavailable.")
@@ -287,19 +287,45 @@ func (s *reporterServer) Report(ctx context.Context, req *pb.ReportRequest) (*pb
 	return &pb.ReportResponse{Record: data}, nil
 }
 
-// replyRecord is the record a plugin is told. It leaves out the members SDK v0.34
-// does not know (FinishedAt, Action, Data and Task.CancelEffect), which a v0.34
-// decoder of the reply refuses. The reporter's own record is not changed.
-func replyRecord(record Record) Record {
-	record.FinishedAt = ""
-	record.Action = nil
-	record.Data = nil
-	if record.Task != nil {
-		task := *record.Task
-		task.CancelEffect = ""
-		record.Task = &task
+// replyRecord is the record a plugin is told, as it is written: Record without the members SDK v0.34 does not know
+// (FinishedAt, Action, Data and Task.CancelEffect), which a v0.34 decoder of the reply refuses. It is a type of its own
+// so that the members of the reply are the ones this struct has, and the contract index says them.
+type replyRecord struct {
+	ID           string       `json:"id"`
+	Revision     uint64       `json:"revision"`
+	Source       Source       `json:"source"`
+	Kind         string       `json:"kind"`
+	Severity     string       `json:"severity"`
+	CreatedAt    string       `json:"createdAt"`
+	UpdatedAt    string       `json:"updatedAt"`
+	ObservedAt   string       `json:"observedAt,omitempty"`
+	ParentID     string       `json:"parentId,omitempty"`
+	Presentation Presentation `json:"presentation"`
+	Task         *replyTask   `json:"task,omitempty"`
+	Alert        *Alert       `json:"alert,omitempty"`
+	Visibility   Visibility   `json:"visibility"`
+}
+
+// replyTask is Task without CancelEffect.
+type replyTask struct {
+	State         string `json:"state"`
+	Cancellation  string `json:"cancellation"`
+	UnknownReason string `json:"unknownReason,omitempty"`
+}
+
+// toReply is the record a plugin is told. The reporter's own record is not changed.
+func toReply(record Record) replyRecord {
+	reply := replyRecord{
+		ID: record.ID, Revision: record.Revision, Source: record.Source, Kind: record.Kind, Severity: record.Severity,
+		CreatedAt: record.CreatedAt, UpdatedAt: record.UpdatedAt, ObservedAt: record.ObservedAt,
+		ParentID: record.ParentID, Presentation: record.Presentation, Alert: record.Alert, Visibility: record.Visibility,
 	}
-	return record
+	if record.Task != nil {
+		reply.Task = &replyTask{
+			State: record.Task.State, Cancellation: record.Task.Cancellation, UnknownReason: record.Task.UnknownReason,
+		}
+	}
+	return reply
 }
 
 func indirect(v any) any {

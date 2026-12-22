@@ -1,10 +1,780 @@
 {
   "id": "sdk/activity@1",
   "native": "ActivityWire",
-  "revision": 0,
+  "revision": 1,
   "kind": [
-    "proto"
+    "proto",
+    "wire-json"
   ],
   "direction": "provided",
-  "items": []
+  "items": [
+    {
+      "key": "field:omniview.activity.v1.BindRequest.broker_id=2:singular:uint32:json=brokerId",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.activity.v1.BindRequest.version=1:singular:uint32:json=version",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.activity.v1.BindResponse.version=1:singular:uint32:json=version",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.activity.v1.CancelTaskRequest.task_id=2:singular:string:json=taskId",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.activity.v1.CancelTaskRequest.version=1:singular:uint32:json=version",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.activity.v1.CancelTaskResponse.found=2:singular:bool:json=found",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.activity.v1.CancelTaskResponse.version=1:singular:uint32:json=version",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.activity.v1.ReportRequest.operation=2:singular:string:json=operation",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.activity.v1.ReportRequest.payload=3:singular:bytes:json=payload",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.activity.v1.ReportRequest.version=1:singular:uint32:json=version",
+      "since": 1
+    },
+    {
+      "key": "field:omniview.activity.v1.ReportResponse.record=1:singular:bytes:json=record",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.activity.v1.BindRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.activity.v1.BindResponse",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.activity.v1.CancelTaskRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.activity.v1.CancelTaskResponse",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.activity.v1.ReportRequest",
+      "since": 1
+    },
+    {
+      "key": "message:omniview.activity.v1.ReportResponse",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Availability.provider:action.ProviderAccess:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Availability.reason:string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Availability.representation:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Availability.when:[]action.Condition:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Condition.field:[]string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Condition.op:string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Condition.value:action.Scalar:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Confirmation.label:string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Confirmation.message:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Confirmation.title:string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.availability:action.Availability:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.bulk:bool:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.cancellation:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.confirmation:action.Confirmation:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.connectionOwner:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.deadlineSeconds:uint32:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.description:string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.effect:string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.follows:action.Follows:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.group:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.hidden:bool:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.icon:string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.id:string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.idempotent:bool:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.keybinding:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.keywords:[]string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.label:string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.minIntervalMs:uint32:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.openWorld:bool:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.order:int32:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.outputSchema:action.Schema:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.paramsSchema:action.Schema:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.presentation:action.Presentation:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.preview:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.progressSchema:action.Schema:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.scope:string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.streaming:bool",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Follows.dimension:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Follows.self:bool:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Follows.types:[]string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Follows.where:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Presentation.agent:bool:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Presentation.palette:bool:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Presentation.primary:bool:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.ProviderAccess.operations:[]string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Scalar.kind:string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Scalar.value:any:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Schema.additionalProperties:bool:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Schema.description:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Schema.properties:map[string]action.SchemaProperty:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Schema.required:[]string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.Schema.type:string",
+      "since": 1
+    },
+    {
+      "key": "prop:action.SchemaProperty.additionalProperties:bool:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.SchemaProperty.description:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.SchemaProperty.enum:[]string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.SchemaProperty.items:action.SchemaProperty:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.SchemaProperty.maximum:float64:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.SchemaProperty.minLength:uint64:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.SchemaProperty.minimum:float64:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.SchemaProperty.properties:map[string]action.SchemaProperty:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.SchemaProperty.required:[]string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:action.SchemaProperty.type:string",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.Alert.acknowledgedAt:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.Alert.key:string",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.Alert.occurrences:uint64",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.Alert.snoozedUntil:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.Alert.state:string",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.AlertRequest.key:string",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.AlertRequest.observedAt:string",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.AlertRequest.parentId:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.AlertRequest.presentation:resourcev2.ActivityPresentation",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.AlertRequest.severity:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.AlertRequest.source:activity.Source:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.BeginTaskRequest.cancellation:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.BeginTaskRequest.parentId:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.BeginTaskRequest.presentation:resourcev2.ActivityPresentation",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.BeginTaskRequest.severity:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.BeginTaskRequest.source:activity.Source:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.FinishTaskRequest.data:resourcev2.Value:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.FinishTaskRequest.id:string",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.FinishTaskRequest.presentation:resourcev2.ActivityPresentation:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.FinishTaskRequest.state:string",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.ReportTaskRequest.data:resourcev2.Value:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.ReportTaskRequest.id:string",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.ReportTaskRequest.observedAt:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.ReportTaskRequest.presentation:resourcev2.ActivityPresentation",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.ReportTaskRequest.state:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.ResolveAlertRequest.key:string",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.ResolveAlertRequest.observedAt:string",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.Source.connectionID:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.Source.pluginID:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.Source.resource:resourcev2.ResourceNavigationIntent:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.Spec.parentId:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.Spec.presentation:resourcev2.ActivityPresentation",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.Spec.severity:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.Spec.source:activity.Source:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.Visibility.collapsed:bool",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.Visibility.read:bool",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.Visibility.toastDismissed:bool",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.replyRecord.alert:activity.Alert:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.replyRecord.createdAt:string",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.replyRecord.id:string",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.replyRecord.kind:string",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.replyRecord.observedAt:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.replyRecord.parentId:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.replyRecord.presentation:resourcev2.ActivityPresentation",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.replyRecord.revision:uint64",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.replyRecord.severity:string",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.replyRecord.source:activity.Source",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.replyRecord.task:activity.replyTask:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.replyRecord.updatedAt:string",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.replyRecord.visibility:activity.Visibility",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.replyTask.cancellation:string",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.replyTask.state:string",
+      "since": 1
+    },
+    {
+      "key": "prop:activity.replyTask.unknownReason:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.AccessRoute.connection:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActionRequest.action:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActionRequest.expectedDescriptor:action.Descriptor:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActionRequest.input:resourcev2.Value",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActionRequest.operationId:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActionRequest.reference:resourcev2.ResourceReference:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActionRequest.route:resourcev2.AccessRoute:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActionRequest.typeTarget:resourcev2.TypeActionTarget:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityAction.id:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityAction.intent:resourcev2.ResourceActionIntent:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityAction.kind:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityAction.label:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityAction.target:resourcev2.ResourceNavigationIntent:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityAction.taskId:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityMetric.id:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityMetric.label:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityMetric.tone:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityMetric.unit:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityMetric.value:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityPresentation.actions:[]resourcev2.ActivityAction:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityPresentation.details:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityPresentation.message:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityPresentation.metrics:[]resourcev2.ActivityMetric:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityPresentation.progress:resourcev2.ActivityProgress:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityPresentation.title:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityProgress.current:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityProgress.kind:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityProgress.label:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityProgress.message:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityProgress.total:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityProgress.unit:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.QueryScope.@:[]resourcev2.ScopeConstraint",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceActionIntent.pluginID:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceActionIntent.request:resourcev2.ActionRequest",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceAddress.authority:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceAddress.id:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceAddress.provider:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceAddress.scope:[]resourcev2.ScopeEntry",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceAddress.type:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceNavigationIntent.pluginID:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceNavigationIntent.reference:resourcev2.ResourceReference",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceNavigationIntent.representation:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceNavigationIntent.route:resourcev2.AccessRoute",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceNavigationIntent.targetId:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceReference.address:resourcev2.ResourceAddress",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ResourceReference.incarnation:string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ScopeConstraint.dimension:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ScopeConstraint.match:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ScopeConstraint.values:[]string:optional",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ScopeEntry.dimension:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ScopeEntry.value:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.TypeActionTarget.authority:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.TypeActionTarget.provider:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.TypeActionTarget.scope:resourcev2.QueryScope",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.TypeActionTarget.type:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.Value.kind:string",
+      "since": 1
+    },
+    {
+      "key": "prop:resourcev2.Value.value:any:optional",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.activity.v1.ActivityBinding.Bind:omniview.activity.v1.BindRequest->omniview.activity.v1.BindResponse",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.activity.v1.ActivityBinding.CancelTask:omniview.activity.v1.CancelTaskRequest->omniview.activity.v1.CancelTaskResponse",
+      "since": 1
+    },
+    {
+      "key": "rpc:omniview.activity.v1.ActivityReporter.Report:omniview.activity.v1.ReportRequest->omniview.activity.v1.ReportResponse",
+      "since": 1
+    }
+  ]
 }
