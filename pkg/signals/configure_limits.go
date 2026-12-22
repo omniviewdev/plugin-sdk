@@ -17,8 +17,12 @@ const (
 	MaxSettingChoiceBytes = 128
 	// MaxSettingValueBytes bounds the value of a setting.
 	MaxSettingValueBytes = 2 << 10
-	// MaxCredentialSlots bounds the credential slots that a datasource of a connection needs.
+	// MaxCredentialSlots bounds the credential slots that a datasource of a connection may use.
 	MaxCredentialSlots = 8
+	// MaxSlotOrigins bounds the origins that a slot is pinned to.
+	MaxSlotOrigins = 16
+	// MaxOriginBytes bounds one of them. It is the cap of a claim of the credential package.
+	MaxOriginBytes = 512
 
 	// MaxDatasources bounds the datasources of one connection.
 	MaxDatasources = 64
@@ -28,6 +32,8 @@ const (
 	MaxDatasourceBytes = 16 << 10
 	// MaxDatasourceListBytes bounds the texts of the datasources of one answer together.
 	MaxDatasourceListBytes = 256 << 10
+	// MaxDroppedValues bounds the count of the values that are dropped from an answer.
+	MaxDroppedValues = MaxDatasources * MaxSettingFields
 
 	// MaxDiscoveryValues bounds the label values of one discovery. It is the finite limit of the metric package.
 	MaxDiscoveryValues = 100

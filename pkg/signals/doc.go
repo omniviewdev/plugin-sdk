@@ -107,11 +107,14 @@
 // operation: the Form of the settings, the list, the save or the removal of a datasource, a test of one, the values of
 // a label (DiscoverRequest, with the bounds of the finite discovery of the metric package) and the preview of a recipe,
 // answered with frames under the caps of a query. No type of it holds a secret, and there is no type of a setting that
-// is one: a datasource that needs a credential names a credential slot of the plugin (Form.CredentialSlots), the host
-// binds it to the connection through the credential service and the provider reads it with credential.SourceFor in the
-// client that it makes for the connection. A value is held to the form (Form.Check) before it reaches the provider, and
-// a refusal holds a position and never a text. The caps are the constants of configure_limits.go. Configure ends and
-// changes no live session: a session keeps the settings that it was opened with.
+// is one: a datasource that needs a credential names the slot of the plugin that it uses (Datasource.CredentialSlot),
+// the host binds a credential to that slot of the connection through the credential service and the provider reads it
+// with credential.SourceFor in the client that it makes for the connection. A name or a value that looks like a
+// credential is refused in both directions, because everything that is saved is echoed by List. Save, Test, Preview and
+// Discover are actions that a person confirms: a host never exposes them to a plugin's pages or to an agent
+// (Configurer says why, and what a provider keeps). A value is held to the form (Form.Check) before it reaches the
+// provider, and a refusal holds a position and never a text. The caps are the constants of configure_limits.go.
+// Configure ends and changes no live session: a session keeps the settings that it was opened with.
 //
 // # The service wire
 //

@@ -40,7 +40,7 @@ func configureResponseGolden(
 }
 
 func configureGoldens() []wireGolden {
-	saved := datasource(nil)
+	saved := datasource(func(d *signals.Datasource) { d.CredentialSlot = "bearer" })
 	op := configureWith
 	settings := op(func(r *signals.ConfigureRequest) { r.Settings = &signals.ReadSettings{} })
 	list := op(func(r *signals.ConfigureRequest) { r.List = &signals.ListDatasources{} })

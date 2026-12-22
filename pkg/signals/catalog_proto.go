@@ -85,7 +85,7 @@ func DescribeRequestFromProto(m *signalspb.DescribeRequest) (DescribeRequest, er
 // ToProto returns the message of the catalog. Its descriptors are made once, and the targets and the params of a
 // descriptor are made with it.
 func (c Catalog) ToProto() *signalspb.Catalog {
-	out := &signalspb.Catalog{Epoch: c.Epoch}
+	out := &signalspb.Catalog{Epoch: c.Epoch, Configure: c.Configure}
 	if len(c.Descriptors) > 0 {
 		out.Descriptors = make([]*signalspb.SignalDescriptor, len(c.Descriptors))
 		for i := range c.Descriptors {
@@ -149,7 +149,7 @@ func catalogFromProto(m *signalspb.Catalog) (Catalog, *Error) {
 	if holdsNil(m.GetDescriptors()) {
 		return Catalog{}, refuseNilElement()
 	}
-	out := Catalog{Epoch: m.GetEpoch()}
+	out := Catalog{Epoch: m.GetEpoch(), Configure: m.GetConfigure()}
 	if len(m.GetDescriptors()) == 0 {
 		return out, nil
 	}

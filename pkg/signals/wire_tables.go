@@ -71,6 +71,9 @@ func (f wireField) pooled() wireField { f.pool = 1; return f }
 // budgeted adds up the bytes of the texts of the nested message.
 func (f wireField) budgeted(bytes int) wireField { f.budget = bytes; return f }
 
+// perElement holds the budget to each element of a list by itself, and not to them together.
+func (f wireField) perElement() wireField { f.each = true; return f }
+
 // The bytes that the fields of a generated message take in its struct, which are lower bounds: a bool or a number of
 // 64 bits is counted as one byte, and padding is not counted. A test holds the cost of every message to the size of its
 // generated type.
@@ -220,7 +223,7 @@ func buildProviderTables(c commonTables) providerTables {
 	return providerTables{
 		describe: message(signalsPackage+"DescribeRequest", str("connection", MaxIDBytes)),
 		catalog: message(signalsPackage+"Catalog",
-			nesteds("descriptors", descriptor, MaxDescriptors), str("epoch", MaxNameBytes)),
+			nesteds("descriptors", descriptor, MaxDescriptors), str("epoch", MaxNameBytes), flag("configure")),
 		query: message(signalsPackage+"QueryRequest",
 			str("connection", MaxIDBytes), nesteds("subjects", querySubject, MaxSubjects),
 			strs("signals", MaxSignals, MaxNameBytes), nested("window", read),
@@ -321,7 +324,8 @@ func buildConfigureTables(c commonTables, p providerTables) (*wireMessage, *wire
 	value := message(signalsPackage+"SettingValue",
 		str("name", MaxSettingNameBytes), str("value", MaxSettingValueBytes))
 	datasource := message(signalsPackage+"Datasource",
-		str("id", MaxDatasourceIDBytes), str("name", MaxDisplayBytes), nesteds("values", value, MaxSettingFields))
+		str("id", MaxDatasourceIDBytes), str("name", MaxDisplayBytes), nesteds("values", value, MaxSettingFields),
+		str("credential_slot", MaxNameBytes))
 	discover := message(signalsPackage+"DiscoverRequest",
 		str("datasource", MaxDatasourceIDBytes), str("metric", MaxMetricNameBytes), str("label", MaxLabelKeyBytes),
 		nesteds("matchers", c.label, MaxDiscoveryMatchers), varint("from"), varint("to"), varint("limit"))
@@ -340,19 +344,25 @@ func buildConfigureTables(c commonTables, p providerTables) (*wireMessage, *wire
 	field := message(signalsPackage+"SettingField",
 		str("name", MaxSettingNameBytes), str("display", MaxDisplayBytes), str("help", MaxSettingHelpBytes),
 		enumeration("type"), flag("required"), strs("choices", MaxSettingChoices, MaxSettingChoiceBytes))
+	slot := message(signalsPackage+"CredentialSlot",
+		str("name", MaxNameBytes), strs("origins", MaxSlotOrigins, MaxOriginBytes))
 	form := message(signalsPackage+"SettingsForm",
-		nesteds("fields", field, MaxSettingFields), strs("credential_slots", MaxCredentialSlots, MaxNameBytes))
+		nesteds("fields", field, MaxSettingFields), nesteds("credential_slots", slot, MaxCredentialSlots))
 	list := message(signalsPackage+"DatasourceList",
-		nesteds("datasources", datasource, MaxDatasources).budgeted(MaxDatasourceListBytes))
+		nesteds("datasources", datasource, MaxDatasources).budgeted(MaxDatasourceBytes).perElement())
+	// A preview is a response of a query with a cap of its own on the frames.
+	previewed := message(signalsPackage+"QueryResponse",
+		nesteds("frames", c.frame, MaxPreviewFrames), str("next_cursor", MaxCursorBytes))
 	issue := message(signalsPackage+"SettingIssue", str("field", MaxSettingNameBytes), enumeration("code"))
 	test := message(signalsPackage+"TestResult", flag("ok"), nesteds("issues", issue, MaxSettingFields))
 	discovered := message(signalsPackage+"DiscoverResult",
 		strs("values", MaxDiscoveryValues, MaxLabelValueBytes), flag("truncated"))
 	response := message(signalsPackage+"ConfigureResponse",
-		nested("settings", form).member(), nested("list", list).member(),
+		nested("settings", form).member(), nested("list", list).budgeted(MaxDatasourceListBytes).member(),
 		nested("saved", datasource).budgeted(MaxDatasourceBytes).member(),
 		nested("deleted", message(signalsPackage+"Deleted")).member(), nested("test", test).member(),
-		nested("discover", discovered).member(), nested("preview", p.response).member())
+		nested("discover", discovered).member(), nested("preview", previewed).member(),
+		varint("dropped_values").u32())
 	return request, response
 }
 

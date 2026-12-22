@@ -38,8 +38,18 @@ type Fixtures struct {
 // Configuration drives the checks of a provider's settings. The provider's source of settings starts with none of
 // this datasource, and the kit saves it, reads it back and removes it.
 type Configuration struct {
-	// Datasource is a datasource that the provider's form accepts, with a name and no id.
+	// Datasource is a datasource that the provider's form accepts, with a name and no id: the kit makes the id. It
+	// names the credential slot that it uses, when it uses one.
 	Datasource signals.Datasource
+	// CredentialSlots are the names of the slots that the plugin declares to the credential service.
+	CredentialSlots []string
+	// CredentialUses returns how many requests the source of the provider has received with a credential, of any slot.
+	// It is required when the form has a slot.
+	CredentialUses func() int
+	// Discover is a discovery that the source answers, and Preview a preview. The kit names the saved datasource in
+	// them. Either may be nil, and is then not checked.
+	Discover *signals.DiscoverRequest
+	Preview  *signals.PreviewRequest
 }
 
 // Number is the current value of one signal for one subject as the source holds it.
@@ -115,7 +125,8 @@ func (f *Fixtures) problems() []string {
 func (f *Fixtures) sourceProblems() []string {
 	var out []string
 	if c := f.Configure; c != nil {
-		save := f.configureRequest(func(r *signals.ConfigureRequest) { r.Save = &c.Datasource })
+		saved := f.kitDatasource()
+		save := f.configureRequest(func(r *signals.ConfigureRequest) { r.Save = &saved })
 		if err := save.Validate(); err != nil || c.Datasource.ID != "" {
 			out = append(out, "the datasource of Configure is not one that can be saved: it has a name and no id")
 		}

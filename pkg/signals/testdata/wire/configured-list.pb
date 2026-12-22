@@ -1,5 +1,5 @@
-$
-"
+,
+*
 d1
 Production
-url	https://m
+url	https://m"bearer

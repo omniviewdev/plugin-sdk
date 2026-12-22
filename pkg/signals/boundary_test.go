@@ -31,6 +31,8 @@ func TestTheFrameImportsOnlyWhatItMust(t *testing.T) {
 		module + "pkg/resource/v2":  true,
 		// The table of wire versions, which holds the version of the frame. It imports only the standard library.
 		module + "pkg/contract": true,
+		// The shapes of a credential, which the settings of a provider refuse. It imports only the standard library.
+		module + "internal/credentialshape": true,
 		// The wire: the messages of the frame, and the messages of the resource identity that a subject is made of.
 		module + "proto/v1/signals":  true,
 		module + "proto/resource/v2": true,

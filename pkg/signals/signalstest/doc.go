@@ -36,10 +36,12 @@
 //     credit and two batches (credit); the session ends once, when its source does, and nothing is sent to it after
 //     (end); and a session stops when the host closes it or cancels the stream, and the provider's workers let go of
 //     the source (cancel). The source says what was read from it and what is open (LogSource).
-//   - settings, for a provider that is a signals.Configurer (Fixtures.Configure): the form is valid and names no
-//     secret; the datasource of the fixtures is saved, listed with its name and its values, tested and removed
-//     (configure). With a live session, a save over it and its removal neither end the session nor take a line from it
-//     (reconfigure).
+//   - settings, for a provider that is a signals.Configurer (Fixtures.Configure), through the glue: the form is valid,
+//     names no secret and only declared slots, and no answer holds a secret; a test of values that are not saved uses
+//     no credential (credential); the datasource of the fixtures is saved twice and listed once, tested, and removed
+//     twice (configure); the discovery and the preview of the fixtures answer within their caps and of the connection
+//     and the subject that were asked (discover, preview). With a live session, a save over the datasource and its
+//     removal neither end the session nor take a line from it (reconfigure).
 //
 // # How it runs
 //

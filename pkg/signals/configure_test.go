@@ -163,26 +163,79 @@ func testForm() signals.Form {
 			{Name: "flavor", Type: signals.SettingChoice, Choices: []string{"prometheus", "mimir"}},
 			{Name: "tenant", Type: signals.SettingText},
 		},
-		CredentialSlots: []string{"bearer"},
+		CredentialSlots: []signals.CredentialSlot{{Name: "bearer", Origins: []string{"https://metrics.example"}}},
 	}
 }
 
 // A secret is a credential slot and never a setting: there is no type of one, and a field that is named as one is
-// refused, so that a form that is carried over from one that stored a token fails where it is declared.
+// refused, so that a form that is carried over from one that stored a token fails where it is declared. The names are
+// those that the resource history rules take for a credential.
 func TestAFormHasNoPlaceForASecret(t *testing.T) {
 	require.NoError(t, testForm().Validate())
 	for _, name := range []string{
 		"password", "token", "api_token", "client_secret", "secret", "api_key", "private_key", "credential", "passphrase",
+		"token_url", "secret_name", "bearer_header", "basicauth", "access_key_id", "connection_string",
 	} {
 		f := testForm()
 		f.Fields[4].Name = name
 		requireRule(t, f.Validate(), signals.RuleSetting)
 	}
-	for _, name := range []string{"token_url", "secret_name", "key_prefix", "monkey"} {
+	for _, name := range []string{"key_prefix", "monkey", "tenant_id"} {
 		f := testForm()
 		f.Fields[4].Name = name
 		require.NoError(t, f.Validate(), name)
 	}
+}
+
+// Values that look like a credential are refused where they are saved, tested and answered, whatever the field is
+// named, and no refusal holds a byte of one.
+func TestAValueThatIsACredentialIsRefusedBothWays(t *testing.T) {
+	const canary = "hunter2hunter2hunter2"
+	for name, value := range map[string]string{
+		"a JSON web token":     "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIx." + canary,
+		"a bearer credential":  "Bearer " + canary,
+		"an AWS key id":        "AKIAIOSFODNN7EXAMPLE",
+		"a temporary key id":   "ASIAIOSFODNN7EXAMPLE",
+		"PEM armor":            "-----BEGIN PRIVATE KEY----- " + canary,
+		"a vendor token":       "ghp_" + canary,
+		"an assignment":        "host=m;token=" + canary,
+		"a URL with a user":    "https://u:" + canary + "@m",
+		"a URL with a query":   "https://m/?k=" + canary,
+		"a URL with a part":    "https://m/#" + canary,
+		"a URL with no scheme": "postgres://u:" + canary + "@m",
+	} {
+		t.Run(name, func(t *testing.T) {
+			held := func(d signals.Datasource) {
+				save := configureWith(func(r *signals.ConfigureRequest) { r.Save = &d })
+				try := configureWith(func(r *signals.ConfigureRequest) { r.Test = &d })
+				list := configureWith(func(r *signals.ConfigureRequest) { r.List = &signals.ListDatasources{} })
+				for _, err := range []error{
+					save.Validate(), try.Validate(),
+					signals.ConfigureResponse{Saved: &d}.Validate(save),
+					signals.ConfigureResponse{List: &signals.DatasourceList{Datasources: []signals.Datasource{d}}}.
+						Validate(list),
+				} {
+					requireRule(t, err, signals.RuleSetting)
+					require.NotContains(t, err.Error(), canary)
+					require.NotContains(t, err.Error(), value)
+				}
+			}
+			held(datasource(func(d *signals.Datasource) { d.Values[0] = signals.SettingValue{Name: "tenant", Value: value} }))
+			held(datasource(func(d *signals.Datasource) { d.Name = value }))
+			choice := testForm()
+			choice.Fields[3].Choices = []string{value}
+			requireRule(t, choice.Validate(), signals.RuleSetting)
+		})
+	}
+	named := datasource(func(d *signals.Datasource) { d.Values[0].Name = "api_token" })
+	requireRule(t, configureWith(func(r *signals.ConfigureRequest) { r.Save = &named }).Validate(), signals.RuleSetting)
+}
+
+// The host makes the id of a datasource, so that a save that is sent again replaces the datasource and never makes a
+// second.
+func TestASaveHasTheIDThatTheHostMade(t *testing.T) {
+	d := datasource(func(d *signals.Datasource) { d.ID = "" })
+	requireRule(t, configureWith(func(r *signals.ConfigureRequest) { r.Save = &d }).Validate(), signals.RuleSetting)
 }
 
 func TestAFormIsHeldToItsDeclaration(t *testing.T) {
@@ -195,8 +248,10 @@ func TestAFormIsHeldToItsDeclaration(t *testing.T) {
 		"a repeated choice":           func(f *signals.Form) { f.Fields[3].Choices = []string{"a", "a"} },
 		"an empty choice":             func(f *signals.Form) { f.Fields[3].Choices = []string{""} },
 		"an escape in a display name": func(f *signals.Form) { f.Fields[0].Display = "URL\x1b[31m" },
-		"an empty slot":               func(f *signals.Form) { f.CredentialSlots = []string{""} },
-		"a repeated slot":             func(f *signals.Form) { f.CredentialSlots = []string{"a", "a"} },
+		"an empty slot":               func(f *signals.Form) { f.CredentialSlots = []signals.CredentialSlot{{}} },
+		"a repeated slot": func(f *signals.Form) {
+			f.CredentialSlots = []signals.CredentialSlot{{Name: "a"}, {Name: "a"}}
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := testForm()
@@ -250,24 +305,111 @@ func TestAValueIsHeldToTheFieldOfTheForm(t *testing.T) {
 }
 
 // A reply is held to the form by its names only: the fields that a form requires may have changed since a datasource
-// was saved, and a plugin cannot smuggle a value that no field of the form declares.
+// was saved. A value of a setting that the form no longer has is left out and counted, so that a form that loses a
+// field does not lose the list.
 func TestAReplyIsHeldToTheNamesOfTheForm(t *testing.T) {
 	form := testForm()
-	old := signals.Datasource{ID: "d1", Name: "Old", Values: []signals.SettingValue{{Name: "org", Value: "x"}}}
-	smuggled := signals.Datasource{ID: "d1", Name: "n", Values: []signals.SettingValue{{Name: "bearer", Value: "x"}}}
-	require.NoError(t, form.CheckResponse(signals.ConfigureResponse{Saved: &old}))
-	require.NoError(t, form.CheckResponse(signals.ConfigureResponse{
-		Test: &signals.TestResult{Issues: []signals.SettingIssue{
-			{Field: "url", Code: signals.IssueInvalid}, {Code: signals.IssueFailed},
-		}},
-	}))
-	for _, reply := range []signals.ConfigureResponse{
-		{Saved: &smuggled},
-		{List: &signals.DatasourceList{Datasources: []signals.Datasource{old, smuggled}}},
-		{Test: &signals.TestResult{Issues: []signals.SettingIssue{{Field: "bearer", Code: signals.IssueInvalid}}}},
-	} {
-		requireRule(t, form.CheckResponse(reply), signals.RuleSetting)
+	old := signals.Datasource{ID: "d1", Name: "Old", Values: []signals.SettingValue{
+		{Name: "org", Value: "x"}, {Name: "removed", Value: "y"},
+	}}
+	kept := signals.Datasource{ID: "d1", Name: "Old", Values: []signals.SettingValue{{Name: "org", Value: "x"}}}
+	got, err := form.Conform(signals.ConfigureResponse{Saved: &old})
+	require.NoError(t, err)
+	require.Equal(t, signals.ConfigureResponse{Saved: &kept, DroppedValues: 1}, got)
+	got, err = form.Conform(signals.ConfigureResponse{List: &signals.DatasourceList{
+		Datasources: []signals.Datasource{old, kept, old},
+	}})
+	require.NoError(t, err)
+	require.Equal(t, []signals.Datasource{kept, kept, kept}, got.List.Datasources)
+	require.Equal(t, 2, got.DroppedValues)
+	require.Len(t, old.Values, 2, "the answer that is given is not changed")
+
+	_, err = form.Conform(signals.ConfigureResponse{Test: &signals.TestResult{Issues: []signals.SettingIssue{
+		{Field: "url", Code: signals.IssueInvalid}, {Code: signals.IssueFailed},
+	}}})
+	require.NoError(t, err)
+	_, err = form.Conform(signals.ConfigureResponse{Test: &signals.TestResult{
+		Issues: []signals.SettingIssue{{Field: "removed", Code: signals.IssueInvalid}},
+	}})
+	requireRule(t, err, signals.RuleSetting)
+}
+
+func TestAUsedSlotIsOneOfTheForm(t *testing.T) {
+	d := datasource(func(d *signals.Datasource) { d.CredentialSlot = "bearer" })
+	require.NoError(t, testForm().Check(d))
+	d.CredentialSlot = "other"
+	requireRule(t, testForm().Check(d), signals.RuleSetting)
+}
+
+// A test of values that are not saved ran with no credential, and its answer says only what that can say.
+func TestATestOfUnsavedValuesSaysOnlyReachedOrNot(t *testing.T) {
+	d := datasource(nil)
+	unsaved := configureWith(func(r *signals.ConfigureRequest) { r.Test = &d })
+	saved := configureWith(func(r *signals.ConfigureRequest) { r.Test = &signals.Datasource{ID: "d1"} })
+	for _, code := range signals.SettingIssueCodes() {
+		response := signals.ConfigureResponse{Test: &signals.TestResult{Issues: []signals.SettingIssue{{Code: code}}}}
+		require.NoError(t, response.Validate(saved), code)
+		if code == signals.IssueUnreachable || code == signals.IssueInvalid {
+			require.NoError(t, response.Validate(unsaved), code)
+		} else {
+			requireRule(t, response.Validate(unsaved), signals.RuleSetting)
+		}
 	}
+}
+
+// A preview reads the subject of its request through its connection, and no frame of an answer is of another.
+func TestAPreviewIsOfItsConnectionAndSubject(t *testing.T) {
+	request := preview(func(p *signals.PreviewRequest) { p.Subject = subject(0) })
+	frame := func(connection string, of signals.QuerySubject) signals.ConfigureResponse {
+		b := signals.NewNumeric(signals.NumericSpec{
+			Source: signals.Source{PluginID: testPlugin, ConnectionID: connection, Native: true}, Signal: "cpu",
+		})
+		n, err := b.AddSubject(of.PluginID, of.Subject)
+		require.NoError(t, err)
+		b.Value(n, 1, testStart)
+		f, err := b.Frame()
+		return signals.ConfigureResponse{Preview: &signals.QueryResponse{Frames: []signals.Frame{mustFrame(t, f, err)}}}
+	}
+	require.NoError(t, frame("prod", subject(0)).Validate(request))
+	requireRule(t, frame("", subject(0)).Validate(request), signals.RuleSource)
+	requireRule(t, frame("staging", subject(0)).Validate(request), signals.RuleSource)
+	requireRule(t, frame("prod", subject(1)).Validate(request), signals.RuleSubjectEntry)
+	other := subject(0)
+	other.PluginID = "another-plugin"
+	requireRule(t, frame("prod", other).Validate(request), signals.RuleSubjectEntry)
+}
+
+// The caps of an answer of Configure that are tighter than those of a query hold on the raw bytes, before any decoder
+// reads them.
+func TestTheCapsOfAConfigureAnswerHoldBeforeItIsDecoded(t *testing.T) {
+	admitted := func(r signals.ConfigureResponse) error {
+		return admit("ConfigureResponse", marshal(t, r.ToProto()))
+	}
+	preview := func(n int) signals.ConfigureResponse {
+		frames := make([]signals.Frame, n)
+		for i := range frames {
+			frames[i] = signals.NoData(signals.KindSeries, signals.StatusMissing, "")
+		}
+		return signals.ConfigureResponse{Preview: &signals.QueryResponse{Frames: frames}}
+	}
+	require.NoError(t, admitted(preview(signals.MaxPreviewFrames)))
+	requireRule(t, admitted(preview(signals.MaxPreviewFrames+1)), signals.RuleWire)
+
+	listed := func(sizes ...int) signals.ConfigureResponse {
+		out := make([]signals.Datasource, len(sizes))
+		for i, size := range sizes {
+			out[i] = signals.Datasource{ID: "d" + strconv.Itoa(i)}
+			for v, left := 0, size-len(out[i].ID); left > 0; v++ {
+				name := "f" + strconv.Itoa(100+v)
+				take := min(left-len(name), signals.MaxSettingValueBytes)
+				out[i].Values = append(out[i].Values, signals.SettingValue{Name: name, Value: strings.Repeat("x", take)})
+				left -= len(name) + take
+			}
+		}
+		return signals.ConfigureResponse{List: &signals.DatasourceList{Datasources: out}}
+	}
+	require.NoError(t, admitted(listed(signals.MaxDatasourceBytes, signals.MaxDatasourceBytes)))
+	requireRule(t, admitted(listed(16, signals.MaxDatasourceBytes+1)), signals.RuleWire)
 }
 
 func TestConfigureResponseAnswersTheOperationOfItsRequest(t *testing.T) {
@@ -390,9 +532,27 @@ func capRows() map[string]func(over int) error {
 			return form(func(f *signals.Form) {
 				f.CredentialSlots = nil
 				for i := range signals.MaxCredentialSlots + over {
-					f.CredentialSlots = append(f.CredentialSlots, strconv.Itoa(i))
+					f.CredentialSlots = append(f.CredentialSlots, signals.CredentialSlot{Name: strconv.Itoa(i)})
 				}
 			})
+		},
+		"MaxSlotOrigins": func(over int) error {
+			return form(func(f *signals.Form) {
+				f.CredentialSlots[0].Origins = nil
+				for i := range signals.MaxSlotOrigins + over {
+					f.CredentialSlots[0].Origins = append(f.CredentialSlots[0].Origins, "https://m"+strconv.Itoa(i))
+				}
+			})
+		},
+		"MaxOriginBytes": func(over int) error {
+			return form(func(f *signals.Form) {
+				f.CredentialSlots[0].Origins = []string{"https://" + a(signals.MaxOriginBytes-len("https://")+over)}
+			})
+		},
+		"MaxDroppedValues": func(over int) error {
+			return signals.ConfigureResponse{
+				List: &signals.DatasourceList{}, DroppedValues: signals.MaxDroppedValues + over,
+			}.Validate(configureWith(func(r *signals.ConfigureRequest) { r.List = &signals.ListDatasources{} }))
 		},
 		"MaxDatasources": func(over int) error { return listOf(signals.MaxDatasources+over, 16) },
 		"MaxDatasourceIDBytes": func(over int) error {
@@ -469,7 +629,7 @@ func TestNoConfigureMessageCarriesASecret(t *testing.T) {
 		for i := range m.Fields().Len() {
 			f := m.Fields().Get(i)
 			name := string(f.Name())
-			if m.ParentFile() == file && name != "credential_slots" {
+			if m.ParentFile() == file && name != "credential_slots" && name != "credential_slot" {
 				for _, word := range []string{"secret", "password", "token", "credential", "private"} {
 					require.NotContains(t, name, word, "%s.%s", m.FullName(), name)
 				}

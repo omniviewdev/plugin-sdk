@@ -2215,7 +2215,7 @@
         "frame"
       ],
       "direction": "both",
-      "digest": "sha256:2da146081b248bb9a8852c7a612810f4e28f42174ef847d7cba94eaf614a63cb",
+      "digest": "sha256:cdb6e27aedf303273a4e4c1c149ceee787f22a7e7e525e5bc57477680ec14d2f",
       "items": [
         {
           "key": "enum:omniview.sdk.signals.v1.Cause",
@@ -2287,6 +2287,10 @@
         },
         {
           "key": "message:omniview.sdk.signals.v1.ConfigureResponse",
+          "since": 2
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.CredentialSlot",
           "since": 2
         },
         {

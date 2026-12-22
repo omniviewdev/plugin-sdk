@@ -1,5 +1,5 @@
 
-f
+
 
 urlURL (
 
@@ -12,4 +12,5 @@ f
 prometheus2mimir
 
 
-tenant bearer
+tenant !
+bearerhttps://metrics.example

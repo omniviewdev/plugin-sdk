@@ -253,75 +253,158 @@ type configurable struct {
 	base
 	mu    sync.Mutex
 	saved []signals.Datasource
-	made  int
+	// uses counts the requests that its source had with a credential.
+	uses int
 }
 
 func newConfigurable(p *minimal.Provider) *configurable { return &configurable{base: base{p}} }
+
+func (p *configurable) credentialUses() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.uses
+}
+
+func (p *configurable) use() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.uses++
+}
+
+func (p *configurable) at(id string) int {
+	return slices.IndexFunc(p.saved, func(d signals.Datasource) bool { return d.ID == id })
+}
+
+func configurableForm() signals.Form {
+	return signals.Form{
+		Fields:          []signals.SettingField{{Name: "url", Type: signals.SettingURL, Required: true}},
+		CredentialSlots: []signals.CredentialSlot{{Name: "bearer"}},
+	}
+}
 
 func (p *configurable) Configure(
 	_ context.Context, r signals.ConfigureRequest,
 ) (signals.ConfigureResponse, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	at := func(id string) int {
-		return slices.IndexFunc(p.saved, func(d signals.Datasource) bool { return d.ID == id })
-	}
 	switch {
 	case r.Settings != nil:
-		form := signals.Form{
-			Fields:          []signals.SettingField{{Name: "url", Type: signals.SettingURL, Required: true}},
-			CredentialSlots: []string{"bearer"},
-		}
+		form := configurableForm()
 		return signals.ConfigureResponse{Settings: &form}, nil
 	case r.List != nil:
 		return signals.ConfigureResponse{List: &signals.DatasourceList{Datasources: slices.Clone(p.saved)}}, nil
 	case r.Save != nil:
 		d := *r.Save
-		if d.ID == "" {
-			p.made++
-			d.ID = "d" + strconv.Itoa(p.made)
-			p.saved = append(p.saved, d)
-		} else if i := at(d.ID); i >= 0 {
+		if i := p.at(d.ID); i >= 0 {
 			p.saved[i] = d
 		} else {
-			return signals.ConfigureResponse{}, signals.NotFound(nil)
+			p.saved = append(p.saved, d)
 		}
 		return signals.ConfigureResponse{Saved: &d}, nil
 	case r.Delete != nil:
-		i := at(r.Delete.ID)
-		if i < 0 {
-			return signals.ConfigureResponse{}, signals.NotFound(nil)
+		if i := p.at(r.Delete.ID); i >= 0 {
+			p.saved = slices.Delete(p.saved, i, i+1)
 		}
-		p.saved = slices.Delete(p.saved, i, i+1)
 		return signals.ConfigureResponse{Deleted: &signals.Deleted{}}, nil
 	case r.Test != nil:
+		// A saved datasource is tested with its credential, and values that are not saved name no slot.
+		if i := p.at(r.Test.ID); (i >= 0 && p.saved[i].CredentialSlot != "") || r.Test.CredentialSlot != "" {
+			p.uses++
+		}
 		return signals.ConfigureResponse{Test: &signals.TestResult{OK: true}}, nil
+	case r.Discover != nil:
+		return signals.ConfigureResponse{Discover: &signals.DiscoverResult{Values: []string{"api-1", "api-2"}}}, nil
+	case r.Preview != nil:
+		frame, err := previewFrame(r.Connection, r.Preview.Subject)
+		return signals.ConfigureResponse{Preview: &signals.QueryResponse{Frames: []signals.Frame{frame}}}, err
 	}
 	return signals.ConfigureResponse{}, signals.Unsupported(nil)
 }
 
-// asksForAToken is a provider whose form has a setting for a secret.
-type asksForAToken struct{ *configurable }
+func previewFrame(connection string, subject signals.QuerySubject) (signals.Frame, error) {
+	b := signals.NewNumeric(signals.NumericSpec{
+		Source: signals.Source{PluginID: minimal.PluginID, ConnectionID: connection, Native: true},
+		Signal: minimal.Now, Unit: unit.Count,
+	})
+	n, err := b.AddSubject(subject.PluginID, subject.Subject)
+	if err != nil {
+		return signals.Frame{}, err
+	}
+	b.Value(n, 1, at-step)
+	return b.Frame()
+}
 
-func (p asksForAToken) Configure(
+// editsSettings changes what the configurable provider answers.
+type editsSettings struct {
+	*configurable
+	edit func(signals.ConfigureRequest, *signals.ConfigureResponse)
+}
+
+func (p editsSettings) Configure(
 	ctx context.Context, r signals.ConfigureRequest,
 ) (signals.ConfigureResponse, error) {
 	response, err := p.configurable.Configure(ctx, r)
-	if response.Settings != nil {
-		response.Settings.Fields = append(response.Settings.Fields,
-			signals.SettingField{Name: "token", Type: signals.SettingText})
+	if err == nil {
+		p.edit(r, &response)
 	}
 	return response, err
 }
 
-// forgetsWhatItSaves answers a save and keeps nothing.
-type forgetsWhatItSaves struct{ *configurable }
+func alsoAsksFor(field string) func(signals.ConfigureRequest, *signals.ConfigureResponse) {
+	return func(_ signals.ConfigureRequest, response *signals.ConfigureResponse) {
+		if response.Settings != nil {
+			response.Settings.Fields = append(response.Settings.Fields,
+				signals.SettingField{Name: field, Type: signals.SettingText})
+		}
+	}
+}
 
-func (p forgetsWhatItSaves) Configure(
+// returnsACredential answers the list with a credential in a value.
+func returnsACredential(_ signals.ConfigureRequest, response *signals.ConfigureResponse) {
+	if response.List != nil && len(response.List.Datasources) > 0 {
+		response.List.Datasources[0].Values = []signals.SettingValue{{Name: "url", Value: "Bearer 0123456789abcdef"}}
+	}
+}
+
+// namesAnUndeclaredSlot asks for a slot that the plugin did not declare.
+func namesAnUndeclaredSlot(_ signals.ConfigureRequest, response *signals.ConfigureResponse) {
+	if response.Settings != nil {
+		response.Settings.CredentialSlots = append(response.Settings.CredentialSlots,
+			signals.CredentialSlot{Name: "other"})
+	}
+}
+
+// forgetsWhatItSaves lists nothing.
+func forgetsWhatItSaves(_ signals.ConfigureRequest, response *signals.ConfigureResponse) {
+	if response.List != nil {
+		response.List.Datasources = nil
+	}
+}
+
+// discoversTooMany answers more values than were asked for.
+func discoversTooMany(r signals.ConfigureRequest, response *signals.ConfigureResponse) {
+	if response.Discover != nil {
+		response.Discover.Values = make([]string, r.Discover.Limit+1)
+	}
+}
+
+// previewsAnotherConnection answers a preview with a frame of a connection that was not asked about.
+func previewsAnotherConnection(r signals.ConfigureRequest, response *signals.ConfigureResponse) {
+	if response.Preview != nil {
+		frame, _ := previewFrame(r.Connection, r.Preview.Subject)
+		frame.Meta.Source.ConnectionID = "another"
+		response.Preview.Frames = []signals.Frame{frame}
+	}
+}
+
+// testsWithTheCredential sends the credential of the connection wherever the values of a test point.
+type testsWithTheCredential struct{ *configurable }
+
+func (p testsWithTheCredential) Configure(
 	ctx context.Context, r signals.ConfigureRequest,
 ) (signals.ConfigureResponse, error) {
-	if r.List != nil {
-		return signals.ConfigureResponse{List: &signals.DatasourceList{}}, nil
+	if r.Test != nil {
+		p.use()
 	}
 	return p.configurable.Configure(ctx, r)
 }
@@ -334,6 +417,38 @@ func (p keepsWhatItDeletes) Configure(
 ) (signals.ConfigureResponse, error) {
 	if r.Delete != nil {
 		return signals.ConfigureResponse{Deleted: &signals.Deleted{}}, nil
+	}
+	return p.configurable.Configure(ctx, r)
+}
+
+// refusesToDeleteTwice fails the removal of a datasource that it does not have, so that a removal cannot be sent again.
+type refusesToDeleteTwice struct{ *configurable }
+
+func (p refusesToDeleteTwice) Configure(
+	ctx context.Context, r signals.ConfigureRequest,
+) (signals.ConfigureResponse, error) {
+	if r.Delete != nil {
+		p.mu.Lock()
+		known := p.at(r.Delete.ID) >= 0
+		p.mu.Unlock()
+		if !known {
+			return signals.ConfigureResponse{}, signals.NotFound(nil)
+		}
+	}
+	return p.configurable.Configure(ctx, r)
+}
+
+// addsOnEverySave makes a datasource for each save, so that a save that is sent again makes a second.
+type addsOnEverySave struct{ *configurable }
+
+func (p addsOnEverySave) Configure(
+	ctx context.Context, r signals.ConfigureRequest,
+) (signals.ConfigureResponse, error) {
+	if r.Save != nil {
+		p.mu.Lock()
+		p.saved = append(p.saved, *r.Save)
+		p.mu.Unlock()
+		return signals.ConfigureResponse{Saved: r.Save}, nil
 	}
 	return p.configurable.Configure(ctx, r)
 }
@@ -362,7 +477,14 @@ func (p endsSessionsOnSave) Open(
 func (p endsSessionsOnSave) Configure(
 	ctx context.Context, r signals.ConfigureRequest,
 ) (signals.ConfigureResponse, error) {
-	if r.Delete != nil || (r.Save != nil && r.Save.ID != "") {
+	p.mu.Lock()
+	changed := r.Delete != nil
+	if r.Save != nil {
+		i := p.at(r.Save.ID)
+		changed = i >= 0 && p.saved[i].Name != r.Save.Name
+	}
+	p.mu.Unlock()
+	if changed {
 		p.open.mu.Lock()
 		if p.open.sink != nil {
 			ended(ctx, p.open.sink)
@@ -376,12 +498,28 @@ func (p endsSessionsOnSave) Configure(
 // configured is the minimal provider with settings, broken by wrap, and the fixtures that drive both.
 func configured(wrap func(*configurable) signals.Provider) build {
 	return func() (signals.Provider, signalstest.Fixtures) {
-		p, fx := newMinimal()
-		fx.Configure = &signalstest.Configuration{Datasource: signals.Datasource{
-			Name: "Production", Values: []signals.SettingValue{{Name: "url", Value: "https://metrics.example"}},
-		}}
-		return wrap(newConfigurable(p)), fx
+		m, fx := newMinimal()
+		p := newConfigurable(m)
+		fx.Configure = &signalstest.Configuration{
+			Datasource: signals.Datasource{
+				Name: "Production", CredentialSlot: "bearer",
+				Values: []signals.SettingValue{{Name: "url", Value: "https://metrics.example"}},
+			},
+			CredentialSlots: []string{"bearer"},
+			CredentialUses:  p.credentialUses,
+			Discover:        &signals.DiscoverRequest{Metric: "up", Label: "pod", From: at - step, To: at, Limit: 2},
+			Preview: &signals.PreviewRequest{
+				Recipe:  signals.Recipe{ID: "cpu", Evaluator: "minimal", Expression: "up"},
+				Subject: signals.QuerySubject{PluginID: "kubernetes", Subject: pod("api-1")},
+				Window:  signals.ReadWindow{Current: &signals.CurrentRead{At: at}},
+			},
+		}
+		return wrap(p), fx
 	}
+}
+
+func settings(edit func(signals.ConfigureRequest, *signals.ConfigureResponse)) build {
+	return configured(func(p *configurable) signals.Provider { return editsSettings{p, edit} })
 }
 
 // A streamer that is not the minimal one: it sends what its frames function makes, from a goroutine of its own.

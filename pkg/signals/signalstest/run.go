@@ -70,6 +70,13 @@ const (
 	RuleConfigure Rule = "configure"
 	// RuleReconfigure: a save or a delete of a datasource ended a live session, or lost or changed what it streams.
 	RuleReconfigure Rule = "reconfigure"
+	// RuleCredential: the settings handle a credential against the contract: a setting or a value that is a secret, a
+	// slot that the plugin did not declare, or a test of values that are not saved that used a credential.
+	RuleCredential Rule = "credential"
+	// RuleDiscover: a discovery fails, or answers more than was asked or what is no label value.
+	RuleDiscover Rule = "discover"
+	// RulePreview: a preview fails, or answers frames over its caps or of another connection or subject.
+	RulePreview Rule = "preview"
 )
 
 // Violation is one rule that a provider broke. Detail is in the words of the kit and of the SDK, and holds no byte that
@@ -117,20 +124,21 @@ func Check(t *testing.T, provider signals.Provider, fixtures Fixtures) []Violati
 	own := &queries{reporter: c.report.at(inProcess), fx: c.fx, p: provider}
 	own.run(ctx)
 	_, client := newMemConn(provider)
-	glued := &queries{reporter: c.report.at(overWire), fx: c.fx, p: client}
-	glued.run(ctx)
+	(&queries{reporter: c.report.at(overWire), fx: c.fx, p: client}).run(ctx)
+	_ = client.Close(ctx)
 
-	// The settings, the same way.
+	// The settings, through the glue only: the glue is what holds a provider to the contract of a credential.
 	switch configurer, ok := provider.(signals.Configurer); {
 	case !ok && fixtures.Configure != nil:
 		own.add(RuleFixtures, "the fixtures have a Configure, and the provider has no settings")
 	case ok && fixtures.Configure == nil:
 		own.add(RuleFixtures, "the provider has settings, and the fixtures have no Configure to drive them")
 	case ok:
-		own.settings(ctx, configurer)
-		glued.settings(ctx, client)
+		r := c.report.at(overWire)
+		_, glued := newMemConn(inspected{Provider: provider, configurer: configurer, r: r, fx: c.fx}, c.fx.glue()...)
+		(&queries{reporter: r, fx: c.fx, p: glued}).settings(ctx, glued)
+		_ = glued.Close(ctx)
 	}
-	_ = client.Close(ctx)
 
 	// A held source, in a bubble, in the process and through the glue.
 	c.deadline(t, inProcess, func() (signals.Provider, func()) { return provider, func() {} })

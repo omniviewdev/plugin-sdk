@@ -244,7 +244,7 @@ func newBed(r *reporter, p signals.Provider, fx *Fixtures) *bed {
 	if configurer, ok := p.(signals.Configurer); ok {
 		served = configuringWatcher{w, configurer}
 	}
-	conn, client := newMemConn(served)
+	conn, client := newMemConn(served, fx.glue()...)
 	return &bed{r: r, fx: fx, conn: conn, client: client, host: &hostSink{}, release: release}
 }
 

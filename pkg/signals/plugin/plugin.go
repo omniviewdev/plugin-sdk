@@ -23,6 +23,11 @@ type Plugin struct {
 
 	// Impl is the provider that the plugin serves.
 	Impl signals.Provider
+
+	// connections is the registry that the SDK bound, and nil when the plugin has none.
+	connections resourcev2.ConnectionContextProvider
+	// slots names the credential slots that the plugin declared.
+	slots func() []string
 }
 
 var (
@@ -30,9 +35,10 @@ var (
 	_ resourcev2.ConnectionContextConsumer = (*Plugin)(nil)
 )
 
-// BindConnectionContextProvider forwards the binding of the connections to a provider that consumes it, so that a
-// provider reaches the client of its connection.
+// BindConnectionContextProvider takes the registry of the connections, which Configure is admitted by, and forwards it
+// to a provider that consumes it, so that a provider reaches the client of its connection.
 func (p *Plugin) BindConnectionContextProvider(provider resourcev2.ConnectionContextProvider) {
+	p.connections = provider
 	if consumer, ok := p.Impl.(resourcev2.ConnectionContextConsumer); ok {
 		consumer.BindConnectionContextProvider(provider)
 	}
@@ -40,7 +46,14 @@ func (p *Plugin) BindConnectionContextProvider(provider resourcev2.ConnectionCon
 
 // GRPCServer registers the signals service, with the admission of requests of server.go.
 func (p *Plugin) GRPCServer(_ *plugin.GRPCBroker, s *grpc.Server) error {
-	RegisterServer(s, p.Impl)
+	var options []ServerOption
+	if p.connections != nil {
+		options = append(options, WithConnections(p.connections))
+	}
+	if p.slots != nil {
+		options = append(options, WithCredentialSlots(p.slots))
+	}
+	RegisterServer(s, p.Impl, options...)
 	return nil
 }
 
@@ -58,6 +71,13 @@ func RegisterPlugin(p *sdk.Plugin, provider signals.Provider) error {
 	if provider == nil {
 		return errors.New("signals: the provider is nil")
 	}
-	p.RegisterCapability(PluginID, &Plugin{Impl: provider})
+	// The credential capability may be registered after this one, so its slots are read when a form is.
+	slots := func() []string {
+		if declared, ok := p.GetPluginMap()["credential"].(interface{ SlotNames() []string }); ok {
+			return declared.SlotNames()
+		}
+		return nil
+	}
+	p.RegisterCapability(PluginID, &Plugin{Impl: provider, slots: slots})
 	return nil
 }

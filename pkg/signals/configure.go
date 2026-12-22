@@ -7,16 +7,46 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/omniviewdev/plugin-sdk/internal/credentialshape"
 )
 
 // Configurer is the optional half of a Provider that has settings of its own: the datasources of a connection. A
 // provider that does not implement it is never called for them, and the server answers Unimplemented for it.
 //
-// No type of it holds a secret. A datasource that needs a credential says the credential slot of the plugin that it
-// needs (Form.CredentialSlots); the host binds a credential of its store to that slot of the connection, through the
-// credential service, and the provider reads it with credential.SourceFor in the client that it makes for the
-// connection. A setting holds what a person may read back: a URL with no user, no query and no fragment, a name, a
-// number, a switch or one of a list.
+// # Who may call
+//
+// Save, Test, Preview and Discover are actions that a person confirms. A credential is bound to a slot of a
+// connection, and the destination of a datasource is a URL that whoever saves it chooses: a saved URL is where the
+// next query sends the credential. A host must never expose these actions to a plugin's pages or to an agent, and it
+// shows the person the destination and the slot before it sends a Save.
+//
+// # Secrets
+//
+// No type of it holds a secret. A datasource that needs a credential names the credential slot that it uses
+// (Datasource.CredentialSlot, one of Form.CredentialSlots); the host binds a credential of its store to that slot of
+// the connection, through the credential service, and the provider reads it with credential.SourceFor in the client
+// that it makes for the connection. Everything that is saved is echoed by List and is read by the host and by
+// whatever it shows, so a name or a value that looks like a credential is refused, and so is a URL with a user, a query
+// or a fragment.
+//
+// A provider keeps these rules, which no type can:
+//
+//   - It sends what is bound to a slot only for a saved datasource that names the slot.
+//   - It pins a slot to the origins that the slot's Origins name, when it knows them: in the CreateClient of the
+//     connection, credential.SourceFor with credential.WithTarget of credential.Origin for each, so that the host can
+//     compare them with what it authorized.
+//   - A Test of a datasource that is not ByID is a test of values that are not saved, and it sends no credential.
+//
+// # Datasources
+//
+// The host makes the id of a datasource, so that a Save that is sent again replaces the datasource of its id and never
+// makes a second; a provider that does not hold the id makes the datasource. The removal of an id that the provider
+// does not hold succeeds. A provider refuses a Save that would take the connection past MaxDatasources or
+// MaxDatasourceListBytes. A provider with no datasource yet answers Describe with a catalog that holds no signal, and
+// not an error: a host learns from the catalog that the plugin serves Configure.
+//
+// # Sessions
 //
 // Configure does not end or change a live session: a session keeps the settings that it was opened with until it
 // closes, and a query or a session that starts after a Save or a Delete has returned uses what is saved. A host that
@@ -24,8 +54,9 @@ import (
 // as it does today.
 type Configurer interface {
 	// Configure does the one operation of the request, which is valid (ConfigureRequest.Validate), and answers it in
-	// the member of the response that has its name. The values of a datasource that is saved or tested are the ones
-	// that Form.Check accepts, when the call comes through pkg/signals/plugin.
+	// the member of the response that has its name. Through pkg/signals/plugin, the connection of the request is one
+	// that the plugin has started, the values of a datasource that is saved are ones that Form.Check accepts, and a
+	// test of values that are not saved holds no id and no slot.
 	Configure(ctx context.Context, request ConfigureRequest) (ConfigureResponse, error)
 }
 
@@ -76,9 +107,21 @@ type SettingField struct {
 type Form struct {
 	// Fields are the settings, at most MaxSettingFields, with names that are not repeated.
 	Fields []SettingField
-	// CredentialSlots are the names of the credential slots of the plugin that a datasource needs bound, at most
-	// MaxCredentialSlots.
-	CredentialSlots []string
+	// CredentialSlots are the credential slots of the plugin that a datasource may use, at most MaxCredentialSlots,
+	// with names that are not repeated.
+	CredentialSlots []CredentialSlot
+}
+
+// CredentialSlot is a slot that the plugin declared to the credential service, and the origins that it pins the slot
+// to: the only places that the provider sends what is bound to it.
+type CredentialSlot struct {
+	// Name is the name of the slot.
+	Name string
+	// Origins are scheme://host[:port], at most MaxSlotOrigins. A provider that pins a slot reports each of them to
+	// the credential service in the CreateClient of the connection (credential.WithTarget with credential.Origin), and
+	// its plugin's server refuses a datasource of the slot whose URL is of another origin. None says that the
+	// provider pins the slot to none, and the destination is then the person's choice alone.
+	Origins []string
 }
 
 // SettingValue is the value of one setting. A value of the empty text is one that is not set.
@@ -95,10 +138,15 @@ type Datasource struct {
 	Name string
 	// Values are the values of the settings, at most MaxSettingFields, with names that are not repeated.
 	Values []SettingValue
+	// CredentialSlot is the slot of Form.CredentialSlots that the datasource uses, and empty when it needs no
+	// credential. A provider sends what is bound to a slot only for a datasource that names it.
+	CredentialSlot string
 }
 
 // ByID reports whether the datasource holds an id and nothing else, which in a test names the saved one.
-func (d Datasource) ByID() bool { return d.ID != "" && d.Name == "" && len(d.Values) == 0 }
+func (d Datasource) ByID() bool {
+	return d.ID != "" && d.Name == "" && len(d.Values) == 0 && d.CredentialSlot == ""
+}
 
 // ReadSettings asks for the Form of a connection.
 type ReadSettings struct{}
@@ -149,12 +197,12 @@ type ConfigureRequest struct {
 	// Settings asks for the form, and List for the datasources.
 	Settings *ReadSettings
 	List     *ListDatasources
-	// Save makes a datasource, or replaces the one of its id. It has a name.
+	// Save makes a datasource, or replaces the one of its id. It has an id, which the host made, and a name.
 	Save *Datasource
 	// Delete removes a datasource.
 	Delete *DeleteDatasource
-	// Test tries a datasource: the saved one of the id, when it holds an id and nothing else, and otherwise the values
-	// that it holds.
+	// Test tries a datasource: the saved one of the id, with its credential, when it holds an id and nothing else
+	// (ByID), and otherwise the values that it holds, with no credential.
 	Test *Datasource
 	// Discover reads label values, and Preview reads a recipe.
 	Discover *DiscoverRequest
@@ -171,6 +219,9 @@ type Deleted struct{}
 
 // SettingIssueCode is why a test of a datasource did not pass. The words are this package's, and a provider sends no
 // text of its own.
+// The test of values that are not saved sends no credential, so it says only that a setting is invalid or that the
+// source is unreachable: the plugin's server turns a required setting into an invalid one, a failure into an
+// unreachable source, and drops the refusal of a credential that was not sent.
 type SettingIssueCode string
 
 const (
@@ -227,6 +278,9 @@ type ConfigureResponse struct {
 	Discover *DiscoverResult
 	// Preview is frames under the caps of a query, at most MaxPreviewFrames of them and with no next cursor.
 	Preview *QueryResponse
+	// DroppedValues counts the values of Saved or List that were left out because the form no longer declares their
+	// names (Form.Conform).
+	DroppedValues int
 }
 
 // Validate checks the request against its caps, and returns the first refusal as an *Error, or nil. The rule is
@@ -292,10 +346,7 @@ func checkConfigureRequest(r *ConfigureRequest) *Error {
 	case opSettings, opList:
 		return nil
 	case opSave:
-		if r.Save.Name == "" {
-			return refuseFrame(RuleSetting, "the datasource that is saved has no name")
-		}
-		return checkDatasource(r.Save)
+		return checkSaved(r.Save)
 	case opDelete:
 		if r.Delete.ID == "" {
 			return refuseFrame(RuleRequest, "the request removes a datasource with no id")
@@ -320,6 +371,14 @@ func checkDatasource(d *Datasource) *Error {
 	if err := refuseProviderText(RuleSetting, "", "the name of a datasource", d.Name, MaxDisplayBytes); err != nil {
 		return err
 	}
+	if carriesSecret(d.Name) {
+		return refuseFrame(RuleSetting, detailShapedHidden)
+	}
+	if err := refuseProviderText(
+		RuleSetting, "", "the credential slot of a datasource", d.CredentialSlot, MaxNameBytes,
+	); err != nil {
+		return err
+	}
 	if len(d.Values) > MaxSettingFields {
 		return refuseFrame(RuleSetting, "the datasource has more values than the cap allows")
 	}
@@ -327,6 +386,12 @@ func checkDatasource(d *Datasource) *Error {
 		v := &d.Values[i]
 		if !validSettingName(v.Name) {
 			return refuse(RuleSetting, fieldValues, i, "the name of a value is not the name of a setting")
+		}
+		if credentialshape.NamesCredential(v.Name) {
+			return refuse(RuleSetting, fieldValues, i, detailNamedHidden)
+		}
+		if carriesSecret(v.Value) {
+			return refuse(RuleSetting, fieldValues, i, detailShapedHidden)
 		}
 		for j := range i {
 			if d.Values[j].Name == v.Name {
@@ -346,7 +411,7 @@ func checkDatasource(d *Datasource) *Error {
 
 // datasourceBytes is what the texts of a datasource come to, as admission adds them up.
 func datasourceBytes(d *Datasource) int {
-	size := len(d.ID) + len(d.Name)
+	size := len(d.ID) + len(d.Name) + len(d.CredentialSlot)
 	for i := range d.Values {
 		size += len(d.Values[i].Name) + len(d.Values[i].Value)
 	}
@@ -362,13 +427,22 @@ func validSettingName(name string) bool {
 	return len(name) <= MaxSettingNameBytes && !strings.Contains(name, ".") && validSignalID(name)
 }
 
-// secretName reports whether the last word of the name of a setting says that its value is a secret.
-func secretName(name string) bool {
-	switch name[strings.LastIndexByte(name, '_')+1:] {
-	case "password", "passwd", "passphrase", "secret", "token", "key", "apikey", "credential", "credentials":
+const (
+	detailNamedHidden  = "a setting is named as a secret, which is a credential slot and not a setting"
+	detailShapedHidden = "a text looks like a credential or is a URL that carries more than a place"
+)
+
+// carriesSecret reports whether a text that is saved looks like it holds a secret: a shape of a credential, or an http
+// or https URL with a user, a query or a fragment, which is where a secret is put in one.
+func carriesSecret(text string) bool {
+	if credentialshape.Value(text) {
 		return true
 	}
-	return false
+	if !credentialshape.HasPrefixFold(text, "http://") && !credentialshape.HasPrefixFold(text, "https://") {
+		return false
+	}
+	u, err := url.Parse(text)
+	return err == nil && (u.User != nil || u.RawQuery != "" || u.ForceQuery || strings.Contains(text, "#"))
 }
 
 func checkDiscover(d *DiscoverRequest) *Error {
@@ -461,15 +535,27 @@ func checkForm(f *Form) *Error {
 			}
 		}
 	}
-	return checkChoiceList(f.CredentialSlots, "credential slot", MaxCredentialSlots, MaxNameBytes)
+	names := make([]string, len(f.CredentialSlots))
+	for i := range f.CredentialSlots {
+		names[i] = f.CredentialSlots[i].Name
+	}
+	if err := checkChoiceList(names, "credential slot", MaxCredentialSlots, MaxNameBytes); err != nil {
+		return err
+	}
+	for i := range f.CredentialSlots {
+		if err := checkChoiceList(f.CredentialSlots[i].Origins, "origin", MaxSlotOrigins, MaxOriginBytes); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func checkSettingField(f *SettingField) *Error {
 	if !validSettingName(f.Name) {
 		return refuseFrame(RuleSetting, "the name of a setting is not a name")
 	}
-	if secretName(f.Name) {
-		return refuseFrame(RuleSetting, "a setting is named as a secret, which is a credential slot and not a setting")
+	if credentialshape.NamesCredential(f.Name) {
+		return refuseFrame(RuleSetting, detailNamedHidden)
 	}
 	if err := refuseProviderText(RuleSetting, "", "the display name", f.Display, MaxDisplayBytes); err != nil {
 		return err
@@ -485,11 +571,14 @@ func checkSettingField(f *SettingField) *Error {
 	case f.Type == SettingChoice && len(f.Choices) == 0:
 		return refuseFrame(RuleSetting, "a setting that is a choice offers none")
 	}
+	if slices.ContainsFunc(f.Choices, carriesSecret) {
+		return refuseFrame(RuleSetting, detailShapedHidden)
+	}
 	return checkChoiceList(f.Choices, "choice", MaxSettingChoices, MaxSettingChoiceBytes)
 }
 
-// checkChoiceList holds a list of names, the choices of a setting or the slots of a form, to its caps: none is empty
-// and none is repeated.
+// checkChoiceList holds a list of names, the choices of a setting, the slots of a form or the origins of a slot, to
+// its caps: none is empty and none is repeated.
 func checkChoiceList(list []string, what string, most, limit int) *Error {
 	if len(list) > most {
 		return refuseFrame(RuleSetting, "there are more of the "+what+"s than the cap allows")
@@ -530,6 +619,11 @@ func (f Form) Check(d Datasource) error {
 func (f *Form) check(d *Datasource) *Error {
 	if err := checkDatasource(d); err != nil {
 		return err
+	}
+	if d.CredentialSlot != "" && !slices.ContainsFunc(f.CredentialSlots, func(s CredentialSlot) bool {
+		return s.Name == d.CredentialSlot
+	}) {
+		return refuseFrame(RuleSetting, "the datasource uses a credential slot that the form does not have")
 	}
 	for i := range d.Values {
 		field := f.field(d.Values[i].Name)
@@ -578,31 +672,48 @@ func validSettingURL(s string) bool {
 		u.RawQuery == "" && !u.ForceQuery && !strings.Contains(s, "#")
 }
 
-// CheckResponse holds what a provider answered to its form: a datasource of a reply holds values of fields of the form
-// only, and an issue of a test names a field of the form. It does not hold a saved datasource to the types and the
-// required fields of the form, which may have changed since it was saved.
-func (f Form) CheckResponse(r ConfigureResponse) error {
-	var saved []Datasource
+// Conform holds what a provider answered to its form. It returns the answer without the values of a saved or listed
+// datasource that are of no field of the form, counted in DroppedValues, and refuses an issue of a test that names no
+// field of the form. It does not hold a saved datasource to the types and the required fields of the form, which may
+// have changed since it was saved. The answer that it is given is not changed.
+func (f Form) Conform(r ConfigureResponse) (ConfigureResponse, error) {
+	dropped := 0
+	declared := func(v SettingValue) bool { return f.field(v.Name) != nil }
+	keep := func(d Datasource) Datasource {
+		if !slices.ContainsFunc(d.Values, func(v SettingValue) bool { return !declared(v) }) {
+			return d
+		}
+		var values []SettingValue
+		for _, v := range d.Values {
+			if declared(v) {
+				values = append(values, v)
+			} else {
+				dropped++
+			}
+		}
+		d.Values = values
+		return d
+	}
 	switch {
 	case r.Saved != nil:
-		saved = []Datasource{*r.Saved}
+		saved := keep(*r.Saved)
+		r.Saved = &saved
 	case r.List != nil:
-		saved = r.List.Datasources
+		datasources := slices.Clone(r.List.Datasources)
+		for i := range datasources {
+			datasources[i] = keep(datasources[i])
+		}
+		r.List = &DatasourceList{Datasources: datasources}
 	case r.Test != nil:
 		for i, issue := range r.Test.Issues {
 			if issue.Field != "" && f.field(issue.Field) == nil {
-				return refuse(RuleSetting, "issues", i, "an issue is of a setting that the form does not have")
+				return ConfigureResponse{}, refuse(RuleSetting, "issues", i,
+					"an issue is of a setting that the form does not have")
 			}
 		}
 	}
-	for i := range saved {
-		for _, v := range saved[i].Values {
-			if f.field(v.Name) == nil {
-				return refuse(RuleSetting, "datasources", i, "a datasource has a value of a setting that the form does not have")
-			}
-		}
-	}
-	return nil
+	r.DroppedValues = min(dropped, MaxDroppedValues)
+	return r, nil
 }
 
 // Validate checks the response against its caps and against the request that it answers: it holds the result of the
@@ -612,6 +723,9 @@ func (r ConfigureResponse) Validate(request ConfigureRequest) error {
 	if op == opNone || op != request.op() {
 		return refuseFrame(RuleRequest, "the response does not hold the result of the operation of the request")
 	}
+	if most := droppedMost(op); r.DroppedValues < 0 || r.DroppedValues > most {
+		return refuseFrame(RuleSetting, "the count of dropped values is out of its range")
+	}
 	var err *Error
 	switch op {
 	case opSettings:
@@ -620,26 +734,64 @@ func (r ConfigureResponse) Validate(request ConfigureRequest) error {
 		err = checkDatasourceList(r.List)
 	case opSave:
 		err = checkSaved(r.Saved)
-		if err == nil && request.Save.ID != "" && r.Saved.ID != request.Save.ID {
+		if err == nil && r.Saved.ID != request.Save.ID {
 			err = refuseFrame(RuleSetting, "the datasource is saved under another id")
 		}
 	case opTest:
-		err = checkTestResult(r.Test)
+		err = checkTestResult(r.Test, !request.Test.ByID())
 	case opDiscover:
 		err = checkDiscovered(r.Discover, request.Discover.Limit)
 	case opPreview:
-		switch {
-		case len(r.Preview.Frames) > MaxPreviewFrames:
-			err = refuseFrame(RuleSize, "the preview has more frames than the cap allows")
-		case r.Preview.NextCursor != "":
-			err = refuseFrame(RuleCursor, "a preview has a next cursor")
-		default:
+		err = checkPreviewed(r.Preview, request.Connection, &request.Preview.Subject)
+		if err == nil {
 			return r.Preview.Validate()
 		}
 	case opDelete, opNone:
 	}
 	if err != nil {
 		return err
+	}
+	return nil
+}
+
+// droppedMost is the most values that an answer of the operation counts as dropped.
+func droppedMost(op configureOp) int {
+	if op == opList || op == opSave {
+		return MaxDroppedValues
+	}
+	return 0
+}
+
+// checkPreviewed holds a preview to the caps of its own and to what was asked: the connection, and the one subject.
+// The frames themselves are held to the caps of a response by QueryResponse.Validate.
+func checkPreviewed(r *QueryResponse, connection string, asked *QuerySubject) *Error {
+	if len(r.Frames) > MaxPreviewFrames {
+		return refuseFrame(RuleSize, "the preview has more frames than the cap allows")
+	}
+	if r.NextCursor != "" {
+		return refuseFrame(RuleCursor, "a preview has a next cursor")
+	}
+	want, err := checkQuerySubject(connection, asked)
+	if err != nil {
+		return err
+	}
+	for i := range r.Frames {
+		meta := &r.Frames[i].Meta
+		// A frame that holds no data may say no source.
+		if id := meta.Source.ConnectionID; id != connection && (id != "" || meta.Status == StatusOK) {
+			return refuse(RuleSource, "frames", i, "a frame of the preview is not of the connection of the request")
+		}
+		for j := range meta.Subjects {
+			entry := meta.Subjects[j]
+			key, refused := entryKey(&entry)
+			if refused != nil {
+				return refused
+			}
+			entry.AddressKey = key
+			if subjectIdentity(&entry) != want {
+				return refuse(RuleSubjectEntry, "frames", i, "a frame of the preview is of a subject that was not asked")
+			}
+		}
 	}
 	return nil
 }
@@ -674,7 +826,7 @@ func checkDatasourceList(list *DatasourceList) *Error {
 	return nil
 }
 
-func checkTestResult(r *TestResult) *Error {
+func checkTestResult(r *TestResult, unsaved bool) *Error {
 	if len(r.Issues) > MaxSettingFields {
 		return refuseFrame(RuleSetting, "the test has more issues than the cap allows")
 	}
@@ -687,6 +839,10 @@ func checkTestResult(r *TestResult) *Error {
 		}
 		if issue.Code.Code() == 0 {
 			return refuse(RuleEnum, "issues", i, "the code of an issue is not a code")
+		}
+		if unsaved && issue.Code != IssueInvalid && issue.Code != IssueUnreachable {
+			return refuse(RuleSetting, "issues", i,
+				"a test of values that are not saved says more than that a value is invalid or a source unreachable")
 		}
 	}
 	return nil

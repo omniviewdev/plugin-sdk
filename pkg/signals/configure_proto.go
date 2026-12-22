@@ -75,7 +75,7 @@ func configureRequestFromProto(m *signalspb.ConfigureRequest) (ConfigureRequest,
 }
 
 func datasourceToProto(d *Datasource) *signalspb.Datasource {
-	out := &signalspb.Datasource{Id: d.ID, Name: d.Name}
+	out := &signalspb.Datasource{Id: d.ID, Name: d.Name, CredentialSlot: d.CredentialSlot}
 	if len(d.Values) > 0 {
 		out.Values = make([]*signalspb.SettingValue, len(d.Values))
 		for i := range d.Values {
@@ -92,7 +92,7 @@ func datasourceFromProto(m *signalspb.Datasource) (*Datasource, *Error) {
 	if holdsNil(m.GetValues()) {
 		return nil, refuseNilElement()
 	}
-	out := &Datasource{ID: m.GetId(), Name: m.GetName()}
+	out := &Datasource{ID: m.GetId(), Name: m.GetName(), CredentialSlot: m.GetCredentialSlot()}
 	if len(m.GetValues()) > 0 {
 		out.Values = make([]SettingValue, len(m.GetValues()))
 		for i, v := range m.GetValues() {
@@ -133,7 +133,7 @@ func previewFromProto(m *signalspb.PreviewRequest) (*PreviewRequest, *Error) {
 
 // ToProto returns the message of the response.
 func (r ConfigureResponse) ToProto() *signalspb.ConfigureResponse {
-	out := &signalspb.ConfigureResponse{}
+	out := &signalspb.ConfigureResponse{DroppedValues: clampU32(int64(r.DroppedValues))}
 	switch {
 	case r.Settings != nil:
 		out.Result = &signalspb.ConfigureResponse_Settings{Settings: formToProto(r.Settings)}
@@ -163,7 +163,15 @@ func (r ConfigureResponse) ToProto() *signalspb.ConfigureResponse {
 }
 
 func formToProto(f *Form) *signalspb.SettingsForm {
-	out := &signalspb.SettingsForm{CredentialSlots: f.CredentialSlots}
+	out := &signalspb.SettingsForm{}
+	if len(f.CredentialSlots) > 0 {
+		out.CredentialSlots = make([]*signalspb.CredentialSlot, len(f.CredentialSlots))
+		for i := range f.CredentialSlots {
+			out.CredentialSlots[i] = &signalspb.CredentialSlot{
+				Name: f.CredentialSlots[i].Name, Origins: f.CredentialSlots[i].Origins,
+			}
+		}
+	}
 	if len(f.Fields) > 0 {
 		out.Fields = make([]*signalspb.SettingField, len(f.Fields))
 		for i := range f.Fields {
@@ -199,7 +207,7 @@ func configureResponseFromProto(m *signalspb.ConfigureResponse) (ConfigureRespon
 	if m == nil {
 		return ConfigureResponse{}, refuseNoMessage("response")
 	}
-	var out ConfigureResponse
+	out := ConfigureResponse{DroppedValues: int(m.GetDroppedValues())}
 	var err *Error
 	switch result := m.GetResult().(type) {
 	case *signalspb.ConfigureResponse_Settings:
@@ -240,10 +248,19 @@ func formFromProto(m *signalspb.SettingsForm) (*Form, *Error) {
 	if len(m.GetCredentialSlots()) > MaxCredentialSlots {
 		return nil, refuseCount("credential slots")
 	}
-	if holdsNil(m.GetFields()) {
+	if holdsNil(m.GetFields()) || holdsNil(m.GetCredentialSlots()) {
 		return nil, refuseNilElement()
 	}
-	out := &Form{CredentialSlots: nilIfNoStrings(m.GetCredentialSlots())}
+	out := &Form{}
+	if len(m.GetCredentialSlots()) > 0 {
+		out.CredentialSlots = make([]CredentialSlot, len(m.GetCredentialSlots()))
+		for i, slot := range m.GetCredentialSlots() {
+			if len(slot.GetOrigins()) > MaxSlotOrigins {
+				return nil, refuseCount("origins")
+			}
+			out.CredentialSlots[i] = CredentialSlot{Name: slot.GetName(), Origins: nilIfNoStrings(slot.GetOrigins())}
+		}
+	}
 	if len(m.GetFields()) > 0 {
 		out.Fields = make([]SettingField, len(m.GetFields()))
 		for i, f := range m.GetFields() {

@@ -7,7 +7,7 @@
     "frame"
   ],
   "direction": "both",
-  "digest": "sha256:2da146081b248bb9a8852c7a612810f4e28f42174ef847d7cba94eaf614a63cb",
+  "digest": "sha256:cdb6e27aedf303273a4e4c1c149ceee787f22a7e7e525e5bc57477680ec14d2f",
   "items": [
     {
       "key": "enum:omniview.sdk.signals.v1.Cause",
@@ -70,6 +70,10 @@
       "since": 1
     },
     {
+      "key": "field:omniview.sdk.signals.v1.Catalog.configure=3:singular:bool:json=configure",
+      "since": 2
+    },
+    {
       "key": "field:omniview.sdk.signals.v1.Catalog.descriptors=1:repeated:omniview.sdk.signals.v1.SignalDescriptor:json=descriptors",
       "since": 1
     },
@@ -122,6 +126,10 @@
       "since": 2
     },
     {
+      "key": "field:omniview.sdk.signals.v1.ConfigureResponse.dropped_values=8:singular:uint32:json=droppedValues",
+      "since": 2
+    },
+    {
       "key": "field:omniview.sdk.signals.v1.ConfigureResponse.list=2:singular:omniview.sdk.signals.v1.DatasourceList:oneof=result:json=list",
       "since": 2
     },
@@ -142,12 +150,24 @@
       "since": 2
     },
     {
+      "key": "field:omniview.sdk.signals.v1.CredentialSlot.name=1:singular:string:json=name",
+      "since": 2
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.CredentialSlot.origins=2:repeated:string:json=origins",
+      "since": 2
+    },
+    {
       "key": "field:omniview.sdk.signals.v1.CurrentRead.at=1:singular:sint64:json=at",
       "since": 1
     },
     {
       "key": "field:omniview.sdk.signals.v1.CurrentRead.max_sample_age_ns=2:singular:int64:json=maxSampleAgeNs",
       "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.Datasource.credential_slot=4:singular:string:json=credentialSlot",
+      "since": 2
     },
     {
       "key": "field:omniview.sdk.signals.v1.Datasource.id=1:singular:string:json=id",
@@ -758,7 +778,7 @@
       "since": 2
     },
     {
-      "key": "field:omniview.sdk.signals.v1.SettingsForm.credential_slots=2:repeated:string:json=credentialSlots",
+      "key": "field:omniview.sdk.signals.v1.SettingsForm.credential_slots=2:repeated:omniview.sdk.signals.v1.CredentialSlot:json=credentialSlots",
       "since": 2
     },
     {
@@ -1099,6 +1119,10 @@
     },
     {
       "key": "message:omniview.sdk.signals.v1.ConfigureResponse",
+      "since": 2
+    },
+    {
+      "key": "message:omniview.sdk.signals.v1.CredentialSlot",
       "since": 2
     },
     {

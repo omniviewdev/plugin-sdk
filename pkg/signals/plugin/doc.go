@@ -27,11 +27,19 @@
 // # Settings
 //
 // Configure is one operation on the datasources of a connection, admitted as the other unary requests are. No message
-// of it holds a secret. A datasource is saved or tested only after the plugin's server has read the provider's form
-// and the form accepts its values (signals.Form.Check), so that a value that the form does not declare, or a URL with
-// a user or a query, never reaches the operation. The answer is held to the request (ConfigureResponse.Validate) and,
-// for datasources and test issues, to the names of the form. A plugin built before the operation answers
-// Unimplemented. Configure is told to no session: a session keeps the settings that it was opened with.
+// of it holds a secret. It runs under the admission of its connection (resourcev2.ConnectionContextProvider), the
+// registry that the SDK binds or the provider's own, and a plugin with none does not serve it. A datasource is saved or
+// tested only after the plugin's server has read the provider's form and the form accepts its values
+// (signals.Form.Check), so that a value that the form does not declare, or a URL with a user or a query, never reaches
+// the operation. The form names only slots that the plugin declared to the credential service, a datasource of a slot
+// with pinned origins is saved only with URLs of them, and a test of values that are not saved reaches the provider
+// with no id and no slot. The answer loses the values of settings that the form no longer has
+// (signals.Form.Conform) and is held to the request (ConfigureResponse.Validate).
+//
+// The plugin's server says in each catalog whether it serves Configure (signals.Catalog.Configure), and the client
+// sends none to a plugin that has not said it: such a call is answered Unimplemented here, and a plugin built before
+// the operation is never sent it. Configure is told to no session: a session keeps the settings that it was opened
+// with.
 //
 // # The stream
 //

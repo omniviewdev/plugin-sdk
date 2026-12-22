@@ -2,26 +2,41 @@ package signalsplugin
 
 import (
 	"context"
+	"net/url"
+	"slices"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/credential"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	signalspb "github.com/omniviewdev/plugin-sdk/proto/v1/signals"
 )
 
 var _ signals.Configurer = (*Client)(nil)
 
-// Configure does one operation on the settings of a connection. A provider that is no signals.Configurer is never
-// called and is answered Unimplemented.
+// configurer returns the provider's settings, when the plugin serves Configure: its provider has them, and the plugin
+// has a registry that admits a connection.
+func (s *Server) configurer() (signals.Configurer, bool) {
+	configurer, ok := s.impl.(signals.Configurer)
+	return configurer, ok && s.connections != nil
+}
+
+// Configure does one operation on the settings of a connection. A provider that is no signals.Configurer, and one of a
+// plugin that has no registry of connections, is never called and is answered Unimplemented.
 //
-// The form of the provider is what a datasource is held to: it is read from the provider before a datasource is saved
-// or tested, and the values that it does not accept never reach the operation. The answer is checked before it is sent,
-// against the request and against the form. No session is told of a change.
+// The operation runs under the admission of the connection of the request (WithConnection), so that a connection that
+// the plugin has not started is refused. The form of the provider is what a datasource is held to: it is read from the
+// provider before a datasource is saved or tested, and the values that it does not accept never reach the operation.
+// The form names only slots that the plugin declared, and a datasource whose slot is pinned to origins is saved only
+// with URLs of them. A test of values that are not saved reaches the provider with no id and no slot. The answer is
+// checked before it is sent, against the request and against the form. No session is told of a change.
 func (s *Server) Configure(
 	ctx context.Context, m *signalspb.ConfigureRequest,
 ) (*signalspb.ConfigureResponse, error) {
-	configurer, ok := s.impl.(signals.Configurer)
+	configurer, ok := s.configurer()
 	if !ok {
 		return nil, status.Error(codes.Unimplemented, signals.FailUnsupported.Sentence())
 	}
@@ -35,32 +50,67 @@ func (s *Server) Configure(
 	ctx, cancel := context.WithTimeout(ctx, request.Deadline)
 	defer cancel()
 
-	var form *signals.Form
-	if request.Save != nil || request.List != nil || request.Test != nil {
-		if form, err = readForm(ctx, configurer, request); err != nil {
-			return nil, err
-		}
-		if err = checkValues(form, request); err != nil {
-			return nil, requestRefused(err)
-		}
+	var response signals.ConfigureResponse
+	var refused error // The status of the operation, which the registry is not told of.
+	err = s.connections.WithConnection(ctx, resourcev2.AccessRoute{Connection: request.Connection},
+		func(admitted context.Context, _ types.Connection) error {
+			response, refused = s.operate(admitted, configurer, request)
+			return nil
+		})
+	if refused != nil {
+		return nil, refused
 	}
-	response, err := configurer.Configure(ctx, request)
 	if err != nil {
-		return nil, providerStatus(err)
-	}
-	if err = response.Validate(request); err != nil {
-		return nil, answerRefused(err)
-	}
-	if form != nil {
-		if err = form.CheckResponse(response); err != nil {
-			return nil, answerRefused(err)
-		}
+		return nil, admissionStatus(err)
 	}
 	return response.ToProto(), nil
 }
 
+// operate does the operation of an admitted request. The error is the status of the call.
+func (s *Server) operate(
+	ctx context.Context, configurer signals.Configurer, request signals.ConfigureRequest,
+) (signals.ConfigureResponse, error) {
+	var none signals.ConfigureResponse
+	var form *signals.Form
+	if request.Save != nil || request.List != nil || request.Test != nil {
+		var err error
+		if form, err = s.readForm(ctx, configurer, request); err != nil {
+			return none, err
+		}
+		if err = checkDestination(form, request); err != nil {
+			return none, requestRefused(err)
+		}
+	}
+	unsaved := request.Test != nil && !request.Test.ByID()
+	if unsaved {
+		// With no id and no slot the provider has no credential to find.
+		request.Test = &signals.Datasource{Name: request.Test.Name, Values: request.Test.Values}
+	}
+	response, err := configurer.Configure(ctx, request)
+	if err != nil {
+		return none, providerStatus(err)
+	}
+	if unsaved && response.Test != nil {
+		response.Test = uncredentialed(response.Test)
+	}
+	if form != nil {
+		if response, err = form.Conform(response); err != nil {
+			return none, answerRefused(err)
+		}
+	}
+	if err = response.Validate(request); err != nil {
+		return none, answerRefused(err)
+	}
+	if response.Settings != nil {
+		if err = s.checkSlots(response.Settings); err != nil {
+			return none, answerRefused(err)
+		}
+	}
+	return response, nil
+}
+
 // readForm asks the provider for the form of the connection of the request. The error is the status of the call.
-func readForm(
+func (s *Server) readForm(
 	ctx context.Context, configurer signals.Configurer, request signals.ConfigureRequest,
 ) (*signals.Form, error) {
 	ask := signals.ConfigureRequest{
@@ -70,31 +120,152 @@ func readForm(
 	if err != nil {
 		return nil, providerStatus(err)
 	}
-	if err = response.Validate(ask); err != nil {
+	if err = response.Validate(ask); err == nil {
+		err = s.checkSlots(response.Settings)
+	}
+	if err != nil {
 		return nil, answerRefused(err)
 	}
 	return response.Settings, nil
 }
 
-// checkValues holds the datasource that a request saves or tests to the form. A test of a saved datasource holds none.
-func checkValues(form *signals.Form, request signals.ConfigureRequest) error {
+// checkSlots holds a form to what the plugin declared to the credential service, and each pin to an origin.
+func (s *Server) checkSlots(form *signals.Form) error {
+	var declared []string
+	if len(form.CredentialSlots) > 0 && s.slots != nil {
+		declared = s.slots()
+	}
+	for i, slot := range form.CredentialSlots {
+		if !slices.Contains(declared, slot.Name) {
+			return &signals.Error{
+				Rule: signals.RuleSetting, Field: "credential_slots", Row: i,
+				Detail: "the form names a credential slot that the plugin did not declare",
+			}
+		}
+		for _, pin := range slot.Origins {
+			if _, err := credential.Origin(pin); err != nil {
+				return &signals.Error{
+					Rule: signals.RuleSetting, Field: "credential_slots", Row: i,
+					Detail: "a slot is pinned to what is no origin",
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// checkDestination holds the datasource that a request saves or tests to the form, and the URLs of one that is saved
+// to the origins that its slot is pinned to. A test of a saved datasource holds no datasource.
+func checkDestination(form *signals.Form, request signals.ConfigureRequest) error {
 	switch {
 	case request.Save != nil:
-		return form.Check(*request.Save)
+		if err := form.Check(*request.Save); err != nil {
+			return err
+		}
+		return checkPins(form, request.Save)
 	case request.Test != nil && !request.Test.ByID():
 		return form.Check(*request.Test)
 	}
 	return nil
 }
 
+// checkPins refuses a URL of a datasource that is of no origin that its slot is pinned to. A datasource with no slot,
+// and one of a slot with no pins, may use any origin. The datasource is one that the form accepts.
+func checkPins(form *signals.Form, d *signals.Datasource) error {
+	slot := slices.IndexFunc(form.CredentialSlots, func(s signals.CredentialSlot) bool {
+		return s.Name == d.CredentialSlot
+	})
+	if slot < 0 || len(form.CredentialSlots[slot].Origins) == 0 {
+		return nil
+	}
+	pinned := make([]string, 0, len(form.CredentialSlots[slot].Origins))
+	for _, pin := range form.CredentialSlots[slot].Origins {
+		claim, err := credential.Origin(pin)
+		if err != nil {
+			return err
+		}
+		pinned = append(pinned, claim.Value)
+	}
+	for i, value := range d.Values {
+		isURL := slices.ContainsFunc(form.Fields, func(f signals.SettingField) bool {
+			return f.Name == value.Name && f.Type == signals.SettingURL
+		})
+		if !isURL || value.Value == "" {
+			continue
+		}
+		u, err := url.Parse(value.Value)
+		if err != nil {
+			return err
+		}
+		claim, err := credential.Origin(u.Scheme + "://" + u.Host)
+		if err != nil || !slices.Contains(pinned, claim.Value) {
+			return &signals.Error{
+				Rule: signals.RuleSetting, Field: "values", Row: i,
+				Detail: "a URL is of no origin that the credential slot of the datasource is pinned to",
+			}
+		}
+	}
+	return nil
+}
+
+// uncredentialed returns what a test of values that are not saved may say, which sent no credential: a source that
+// refused for want of one was reached, a failure is a source that was not, and a setting that is required or wrong is
+// invalid.
+func uncredentialed(r *signals.TestResult) *signals.TestResult {
+	out := &signals.TestResult{}
+	refusedOnly := len(r.Issues) > 0
+	for _, issue := range r.Issues[:min(len(r.Issues), signals.MaxSettingFields)] {
+		switch issue.Code {
+		case signals.IssueUnauthorized:
+			continue
+		case signals.IssueFailed:
+			issue.Code = signals.IssueUnreachable
+		case signals.IssueRequired:
+			issue.Code = signals.IssueInvalid
+		case signals.IssueInvalid, signals.IssueUnreachable:
+		}
+		refusedOnly = false
+		out.Issues = append(out.Issues, issue)
+	}
+	out.OK = len(out.Issues) == 0 && (r.OK || refusedOnly)
+	if !out.OK && len(out.Issues) == 0 {
+		out.Issues = []signals.SettingIssue{{Code: signals.IssueUnreachable}}
+	}
+	return out
+}
+
+// admissionStatus returns the status of a connection that the registry did not admit, or retired while the operation
+// ran. It says the kind and nothing of the registry's text.
+func admissionStatus(err error) error {
+	switch resourcev2.ErrorCode(err) {
+	case "NOT_FOUND":
+		return providerStatus(signals.NotFound(err))
+	case "CONNECTION_ERROR", "CONNECTION_NOT_STARTED":
+		return providerStatus(signals.Unavailable(err))
+	}
+	return providerStatus(err)
+}
+
 // Configure asks the plugin for one operation on the settings of a connection, and returns the response that passes
-// ConfigureResponse.Validate. A plugin that was built before the operation, or whose provider has no settings,
-// answers Unimplemented.
+// ConfigureResponse.Validate.
+//
+// It is sent only to a plugin that has said in a catalog that it serves it (Catalog.Configure), and a client that has
+// read none reads the catalog of the connection first. A plugin that has not, which one built before the operation
+// cannot, is answered here with Unimplemented.
 func (c *Client) Configure(
 	ctx context.Context, request signals.ConfigureRequest,
 ) (signals.ConfigureResponse, error) {
 	if err := request.Validate(); err != nil {
 		return signals.ConfigureResponse{}, requestRefused(err)
+	}
+	if c.configures.Load() == configureUnknown {
+		_, err := c.Describe(ctx, signals.DescribeRequest{Connection: request.Connection})
+		if err != nil && c.configures.Load() == configureUnknown {
+			return signals.ConfigureResponse{}, err
+		}
+	}
+	if c.configures.Load() != configureServed {
+		return signals.ConfigureResponse{}, status.Error(codes.Unimplemented, signals.FailUnsupported.Sentence())
 	}
 	reply := &replyCodec{}
 	out, err := c.client.Configure(callContext(ctx), request.ToProto(), options(reply)...)
@@ -112,4 +283,20 @@ func (c *Client) Configure(
 		return signals.ConfigureResponse{}, answerRefused(err)
 	}
 	return response, nil
+}
+
+// What a client knows of whether its plugin serves Configure.
+const (
+	configureUnknown int32 = iota
+	configureServed
+	configureNotServed
+)
+
+// heard notes what a catalog of the plugin says of Configure.
+func (c *Client) heard(served bool) {
+	if served {
+		c.configures.Store(configureServed)
+		return
+	}
+	c.configures.Store(configureNotServed)
 }

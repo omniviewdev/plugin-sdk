@@ -388,6 +388,9 @@ type Catalog struct {
 	// is text of at most MaxNameBytes that has no meaning to the host beyond equal and not equal, and the empty text
 	// is an epoch too.
 	Epoch string
+	// Configure says that the plugin serves Configure for its connections. The plugin's server sets it from what the
+	// provider is, whatever the provider puts here, and a client sends no Configure to a plugin that has not said it.
+	Configure bool
 }
 
 // Size returns the bytes of the texts of the catalog, which is what a cache charges for it, and what the cap
