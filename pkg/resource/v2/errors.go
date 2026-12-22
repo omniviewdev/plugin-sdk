@@ -39,7 +39,7 @@ type ResourceOperationError struct {
 	Title       string            `json:"title"`
 	Message     string            `json:"message"`
 	Suggestions []string          `json:"suggestions,omitempty"`
-	Fields      map[string]string `json:"fields,omitempty"`
+	Fields      map[string]string `budget:"free-when-absent"    json:"fields,omitempty"`
 }
 
 // Error returns JSON containing public classification and presentation only.

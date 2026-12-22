@@ -112,7 +112,15 @@ type metadataBudget struct {
 type metadataFieldPlan struct {
 	index     int
 	omitEmpty bool
+	// freeWhenAbsent marks a member that SDK v0.58.0 did not have (budget:"free-when-absent"): while it is unset,
+	// nil or empty it costs the admission nothing, so a catalog or a request that was admitted before the member
+	// existed is admitted now. A member that is present is charged like any other.
+	freeWhenAbsent bool
 }
+
+// freeWhenAbsentTag is the value of the `budget` struct tag that marks a member added after SDK v0.58.0. Every such
+// member of a type the walk visits carries it (TestEveryMemberAddedAfterV058IsFreeWhenAbsent holds that).
+const freeWhenAbsentTag = "free-when-absent"
 
 // Plans cover only these fixed SDK roots and their statically reachable fields.
 // Caller-defined types, including reflect.StructOf types, are never retained.
@@ -156,7 +164,11 @@ func buildMetadataFieldPlans(roots ...reflect.Type) map[reflect.Type][]metadataF
 				if field.PkgPath != "" || tag == "-" {
 					continue
 				}
-				fields = append(fields, metadataFieldPlan{index: i, omitEmpty: strings.Contains(tag, ",omitempty")})
+				fields = append(fields, metadataFieldPlan{
+					index:          i,
+					omitEmpty:      strings.Contains(tag, ",omitempty"),
+					freeWhenAbsent: field.Tag.Get("budget") == freeWhenAbsentTag,
+				})
 				add(field.Type)
 			}
 			plans[t] = fields
@@ -253,7 +265,7 @@ func (b *metadataBudget) structFields(v reflect.Value, depth int) error {
 	if fields, ok := metadataFieldPlans[v.Type()]; ok {
 		for _, field := range fields {
 			value := v.Field(field.index)
-			if b.jsonOutput && field.omitEmpty && emptyJSONField(value) || absentPresentation(value) {
+			if b.jsonOutput && field.omitEmpty && emptyJSONField(value) || field.freeWhenAbsent && absent(value) {
 				continue
 			}
 			if err := b.visit(value, depth+1); err != nil {
@@ -269,7 +281,7 @@ func (b *metadataBudget) structFields(v reflect.Value, depth int) error {
 			continue
 		}
 		if b.jsonOutput && strings.Contains(tag, ",omitempty") && emptyJSONField(v.Field(i)) ||
-			absentPresentation(v.Field(i)) {
+			field.Tag.Get("budget") == freeWhenAbsentTag && absent(v.Field(i)) {
 			continue
 		}
 		if err := b.visit(v.Field(i), depth+1); err != nil {
@@ -279,11 +291,18 @@ func (b *metadataBudget) structFields(v reflect.Value, depth int) error {
 	return nil
 }
 
-// absentPresentation reports a ResourceType.Presentation that is not declared. It costs the admission no node, so
-// that a catalog of types that declare none costs what it cost before the member existed, and a catalog that was
-// admitted then is admitted now.
-func absentPresentation(v reflect.Value) bool {
-	return v.Type() == reflect.TypeFor[*TypePresentation]() && v.IsNil()
+// absent reports a member that holds nothing: the zero value, or a list or a map with no element. It costs the
+// admission no node when the member is tagged free-when-absent.
+func absent(v reflect.Value) bool {
+	switch v.Kind() {
+	case reflect.Slice, reflect.Map, reflect.Array:
+		return v.Len() == 0
+	case reflect.Invalid, reflect.Bool, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
+		reflect.Float32, reflect.Float64, reflect.Complex64, reflect.Complex128, reflect.Chan, reflect.Func,
+		reflect.Interface, reflect.Pointer, reflect.String, reflect.Struct, reflect.UnsafePointer:
+	}
+	return v.IsZero()
 }
 
 func (b *metadataBudget) chargeValue() error {

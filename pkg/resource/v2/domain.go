@@ -224,7 +224,7 @@ type Capability struct {
 	// FeatureMutationDryRun. A plugin sends it only to a host that announced that
 	// trait, so a host built before it never receives a field its strict admission
 	// would refuse. A capability without it is never sent a dry run.
-	DryRun bool `json:"dryRun,omitempty"`
+	DryRun bool `budget:"free-when-absent" json:"dryRun,omitempty"`
 	// Patch says the provider takes a field patch for this update on this scope: a
 	// MutationRequest with Patch set changes the places it names, all or none. Only
 	// OperationMutationUpdate declares it, a catalog that declares it needs the plugin
@@ -232,7 +232,7 @@ type Capability struct {
 	// PatchMutator. Declared beside DryRun on one capability, it also says a dry run
 	// of a patch is answered, by MutateDryRun. A capability without it is never sent
 	// a patch.
-	Patch bool `json:"patch,omitempty"`
+	Patch bool `budget:"free-when-absent" json:"patch,omitempty"`
 }
 
 // NativeQueryDescriptor declares one provider-native language and its object input.
@@ -290,13 +290,13 @@ type ResourceType struct {
 	// ShortNames are the names a person types for the type, such as "po" for pods: at most 8, each
 	// 1 to 16 lowercase letters or digits, none twice. A search matches them as it matches the display
 	// name. A plugin sends them only to a host that announced FeatureSearchMetadata.
-	ShortNames []string `json:"shortNames,omitempty"`
+	ShortNames []string `budget:"free-when-absent" json:"shortNames,omitempty"`
 	// Categories are the groups the type belongs to, such as "all": at most 8 keywords (see
 	// action.ValidateKeywords). A plugin sends them only to a host that announced FeatureSearchMetadata.
-	Categories []string `json:"categories,omitempty"`
+	Categories []string `budget:"free-when-absent" json:"categories,omitempty"`
 	// Keywords are other words that find the type: at most 8 keywords (see action.ValidateKeywords). A
 	// plugin sends them only to a host that announced FeatureSearchMetadata.
-	Keywords []string `json:"keywords,omitempty"`
+	Keywords []string `budget:"free-when-absent" json:"keywords,omitempty"`
 	// Presentation optionally declares how a host draws this type's list and detail
 	// from data: column hints, the status word and its roles, the conditions, the
 	// paths the server owns, a grouping word and whether an unscoped list makes
@@ -305,7 +305,7 @@ type ResourceType struct {
 	// host that announced FeatureTypePresentation. It is not FeaturePresentation or
 	// PresentationProvider, which serve the column definitions of the earlier
 	// interface.
-	Presentation *TypePresentation `json:"presentation,omitempty"`
+	Presentation *TypePresentation `budget:"free-when-absent" json:"presentation,omitempty"`
 }
 
 // CatalogRequest observes support through one explicit access route. Refresh
@@ -529,7 +529,7 @@ type MutationRequest struct {
 	// the SDK sends it only to a plugin that states FeatureMutationDryRun, and
 	// admission refuses it, before the provider is called, for a capability that
 	// does not declare Capability.DryRun.
-	DryRun bool `json:"dryRun,omitempty"`
+	DryRun bool `budget:"free-when-absent" json:"dryRun,omitempty"`
 	// Patch changes the places it names in the stored object, all or none, instead of
 	// replacing the whole object: at most MaxPatchChanges changes, update only, and
 	// never beside an Input. A plugin on an SDK from before the field refuses it, or
@@ -538,7 +538,7 @@ type MutationRequest struct {
 	// the provider is called, for a capability that does not declare Capability.Patch.
 	// It is delivered to PatchMutator.MutatePatch and never to Mutate; with DryRun it
 	// is delivered to MutateDryRun, for a capability that declares both. See FieldChange.
-	Patch []FieldChange `json:"patch,omitzero"`
+	Patch []FieldChange `budget:"free-when-absent" json:"patch,omitzero"`
 }
 
 // TypeActionTarget selects a resource type without inventing an object identity.
