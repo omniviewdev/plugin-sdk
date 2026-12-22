@@ -24,6 +24,9 @@ type flow struct {
 	used      int64
 	bySource  map[SourceRef]int64
 	queue     []*waiter
+	// onWait is called, without the lock, when a request has to wait: what the readers have handed over may be in a batch
+	// that has not gone, and holds the credit that the request waits for.
+	onWait func()
 }
 
 // waiter is a request for credit that has to wait.
@@ -73,7 +76,11 @@ func (f *flow) acquire(ctx context.Context, src SourceRef, n int64) error {
 	w := &waiter{src: src, n: n, granted: make(chan struct{})}
 	f.queue = append(f.queue, w)
 	f.serve()
+	queued := !w.done
 	f.mu.Unlock()
+	if f.onWait != nil && queued {
+		f.onWait()
+	}
 	select {
 	case <-w.granted:
 		return nil

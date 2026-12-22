@@ -118,6 +118,11 @@ type engine struct {
 	nextGen    uint64
 	sealed     bool
 	resumeByID map[string]ResumePoint
+	failSeq    uint64
+	// startSet is the sources that held a slot when the start of the session was marked, which the readiness of the
+	// session waits for.
+	startSet map[*node]struct{}
+	started  bool
 }
 
 func newEngine(cfg engineConfig) *engine {
@@ -159,7 +164,7 @@ func (e *engine) add(src Source) error {
 		return ErrTooManySources
 	}
 	src.Rank = slices.Clone(src.Rank)
-	n := &node{src: src, state: signals.StateAvailable, heapIdx: -1, dlIdx: -1}
+	n := &node{src: src, state: signals.StateAvailable, heapIdx: -1, dlIdx: -1, pending: src.Pending}
 	if p, ok := e.resumeByID[src.ID]; ok {
 		n.lastTS, n.skipAt, n.delivered = p.After, p.SkipAt, p.SkipAt
 		delete(e.resumeByID, src.ID)
@@ -259,6 +264,9 @@ func (e *engine) place(n *node) {
 		e.release(n)
 		n.failClass = ""
 		e.setState(n, signals.StateAvailable)
+	case n.pending && !n.slot:
+		e.leaveQueues(n)
+		e.setState(n, signals.StatePending)
 	case n.slot && !n.stopping, n.state == signals.StateFailed, n.state == signals.StateEnded:
 	default:
 		e.setWaiting(n)
@@ -591,6 +599,11 @@ func (e *engine) done(ref SourceRef, gen uint64, err error) {
 		// The stream did not reach where the source stopped: it opens with its tail.
 		n.tailNext = true
 		e.requeue(n)
+	case errors.Is(err, ErrSourceNotReady):
+		// The source cannot be opened yet: it takes no slot, and nothing is counted against it.
+		e.freeSlot(n)
+		n.pending = true
+		e.setState(n, signals.StatePending)
 	case ended:
 		e.endSource(n, reason)
 	case isCleanEnd(err):
@@ -637,6 +650,8 @@ func (e *engine) failSource(n *node, class string) {
 func (e *engine) markFailed(n *node, class string) {
 	e.freeSlot(n)
 	n.failClass = class
+	e.failSeq++
+	n.failSeq = e.failSeq
 	n.attempts = 0
 	e.setState(n, signals.StateFailed)
 	e.acts = append(e.acts, action{kind: actLine, ref: n.src.Ref, level: severity.Error, text: "failed: " + class})
@@ -820,6 +835,73 @@ func (e *engine) info(ref SourceRef) (nodeInfo, bool) {
 		}
 	}
 	return info, true
+}
+
+// reopen tries a source again that its kind said was not ready: it waits for a slot as a selected source does.
+func (e *engine) reopen(ref SourceRef) {
+	n := e.nodes[ref]
+	if n == nil || n.removed || !n.pending || n.state != signals.StatePending {
+		return
+	}
+	n.pending = false
+	e.place(n)
+	e.reconcile()
+}
+
+// setRank changes the rank of a source. A source that streams keeps streaming, and the order of the waiting changes.
+func (e *engine) setRank(ref SourceRef, rank []int64) {
+	n := e.nodes[ref]
+	if n == nil || n.removed {
+		return
+	}
+	n.src.Rank = slices.Clone(rank)
+	if n.heapIdx >= 0 {
+		heap.Fix(&e.waiting, n.heapIdx)
+	}
+	e.touch(n)
+}
+
+// failureClass is the class of the failure that holds promotions back, or of the latest failed source, or empty.
+func (e *engine) failureClass() string {
+	if e.br.run >= BreakerThreshold {
+		return e.br.class
+	}
+	if e.allReconnecting() && e.br.transient != "" {
+		return e.br.transient
+	}
+	var latest *node
+	for _, n := range e.nodes {
+		if n.state == signals.StateFailed && !n.removed && (latest == nil || n.failSeq > latest.failSeq) {
+			latest = n
+		}
+	}
+	if latest != nil {
+		return latest.failClass
+	}
+	return ""
+}
+
+// markStart notes the sources that hold a slot now as the start of the session.
+func (e *engine) markStart() {
+	e.started = true
+	e.startSet = make(map[*node]struct{}, e.holders)
+	for n := range e.holdSet {
+		e.startSet[n] = struct{}{}
+	}
+}
+
+// readyNow reports whether the start has been marked and every source that was in it has opened, ended, failed or
+// turned pending.
+func (e *engine) readyNow() bool {
+	if !e.started {
+		return false
+	}
+	for n := range e.startSet {
+		if !n.removed && !n.everOpened && (n.state == signals.StateConnecting || n.state == signals.StateReconnecting) {
+			return false
+		}
+	}
+	return true
 }
 
 // state returns the state of a source and, for a waiting one, why.

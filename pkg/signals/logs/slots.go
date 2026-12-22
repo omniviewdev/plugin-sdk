@@ -123,6 +123,13 @@ type Source struct {
 	// that defines it differently (ErrSubjectConflict), and the frame of whichever source of the subject reaches one
 	// first introduces it.
 	Intro Introduction
+	// Pending says that the source cannot be opened yet: selected, it takes no slot and counts no failure, and it is
+	// pending until the source is replaced by a new instance of itself (Remove, and Add with a new Ref).
+	Pending bool
+	// FirstLine is a lifecycle line that is written ahead of the first line that the source delivers, with that
+	// line's time, or when its stream ends if it delivers none: "restarted: ..." for a new instance. It is cleaned and
+	// held to the body rule as every lifecycle line is. Empty writes none.
+	FirstLine string
 	// Open opens the stream of the source. A nil Open fails the source with the kind FailUnsupported.
 	Open func(ctx context.Context, req StreamRequest) (io.ReadCloser, error)
 	// ReplayCount says how many of the first lines of a stream that Open is about to open are replay, for a session
@@ -191,6 +198,8 @@ type node struct {
 	tailNext   bool
 	everOpened bool
 	failClass  string
+	failSeq    uint64
+	pending    bool
 	endedMsg   string
 	// reported is true when the last state that the session reported of the source was a selected one.
 	reported bool
