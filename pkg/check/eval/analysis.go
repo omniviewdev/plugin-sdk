@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 
 	"cel.dev/cel-go/cel"
 	celast "cel.dev/cel-go/common/ast"
@@ -49,6 +50,9 @@ func (c *Check) readSet(errs *problems) {
 			c.failf(errs, field, "%s", problem)
 			return
 		}
+		if field == "when" {
+			c.admitAnchors(ast)
+		}
 		found, problem := analyze(ast)
 		switch {
 		case problem != "":
@@ -80,10 +84,8 @@ func (c *Check) readSet(errs *problems) {
 	for _, source := range c.evidence {
 		read("evidence.*", source.expression, false)
 	}
-	for _, part := range c.template {
-		if part.path != "" {
-			read("message", part.path, false)
-		}
+	for _, path := range messagePaths(c.template) {
+		read("message", path, false)
 	}
 	for _, name := range slices.Sorted(maps.Keys(explained)) {
 		c.facts = append(c.facts, Fact{Name: name, Required: plain[name] && !optional[name]})
@@ -111,31 +113,43 @@ const (
 		"name the fact in the expression, as self.facts.name or self.facts[\"name\"]"
 	problemBare = "self.facts may only be read by name, as self.facts.name or self.facts[\"name\"], " +
 		"so that the facts the check reads are known before it runs"
+	problemSelf = "self is read only as self.facts or self.body"
 )
 
+// messagePaths returns the paths of the placeholders of a message that read the subject or the element, each
+// once, in the order in which the message first has them.
+func messagePaths(template []templatePart) []string {
+	var paths []string
+	seen := make(map[string]bool)
+	for _, part := range template {
+		if part.path != "" && !seen[part.path] {
+			seen[part.path] = true
+			paths = append(paths, part.path)
+		}
+	}
+	return paths
+}
+
+// admitAnchors finds the anchors of a check that judges the subject whole, from the predicate that the gates
+// admitted.
+func (c *Check) admitAnchors(when *cel.Ast) {
+	if c.data.Each == nil {
+		collectAnchors(when.NativeRep().Expr(), &c.anchors)
+	}
+}
+
 // analyze finds what a parsed expression reads of self: the facts it reads by name, and whether it reads the body. It
-// returns the text of the first problem, which is a read of self.facts that is not by a literal name.
+// returns the text of the first problem: self used other than by selecting a member, which would hide what is
+// read, or a read of self.facts that is not by a literal name.
 func analyze(ast *cel.Ast) (analysis, string) {
 	root := ast.NativeRep().Expr()
 	var result analysis
 	// The self.facts nodes of the expression, each marked when it has been read by name. One that is not marked at the end
 	// is read some other way.
-	facts := map[int64]bool{}
-	celast.PreOrderVisit(root, celast.NewExprVisitor(func(expr celast.Expr) {
-		if expr.Kind() != celast.SelectKind {
-			return
-		}
-		selected := expr.AsSelect()
-		if operand := selected.Operand(); operand.Kind() == celast.IdentKind &&
-			operand.AsIdent() == selfVar {
-			switch selected.FieldName() {
-			case factsField:
-				facts[expr.ID()] = false
-			case bodyField:
-				result.usesBody = true
-			}
-		}
-	}))
+	facts, bare := selectSelf(root, &result)
+	if bare {
+		return result, problemSelf
+	}
 	if len(facts) == 0 {
 		return result, ""
 	}
@@ -161,6 +175,33 @@ func analyze(ast *cel.Ast) (analysis, string) {
 		}
 	}
 	return result, problem
+}
+
+// selectSelf finds the members that an expression selects from self. It returns the self.facts nodes, none yet
+// marked as read by name, notes a read of the body, and reports whether self is used in any other way.
+func selectSelf(root celast.Expr, result *analysis) (map[int64]bool, bool) {
+	facts := map[int64]bool{}
+	// Every self of the expression, less those that a member is selected from.
+	bare := 0
+	celast.PreOrderVisit(root, celast.NewExprVisitor(func(expr celast.Expr) {
+		if isSelf(expr) {
+			bare++
+		}
+		if expr.Kind() != celast.SelectKind {
+			return
+		}
+		selected := expr.AsSelect()
+		if isSelf(selected.Operand()) {
+			bare--
+			switch selected.FieldName() {
+			case factsField:
+				facts[expr.ID()] = false
+			case bodyField:
+				result.usesBody = true
+			}
+		}
+	}))
+	return facts, bare != 0
 }
 
 // readByCall records a read of self.facts that is an index or a presence test with the in operator, and returns the
@@ -200,18 +241,9 @@ type Anchor struct {
 	Values []string
 }
 
-// admitAnchors finds the anchors of a check that judges the subject whole. The predicate has parsed: readSet did it.
-func (c *Check) admitAnchors() {
-	if c.data.Each != nil {
-		return
-	}
-	parser, err := celprofile.Parser()
-	if err != nil {
-		return
-	}
-	if ast, issues := parser.Parse(c.data.When); issues.Err() == nil {
-		collectAnchors(ast.NativeRep().Expr(), &c.anchors)
-	}
+// isSelf reports whether an expression is the variable self, which a leading dot may name too.
+func isSelf(expr celast.Expr) bool {
+	return expr.Kind() == celast.IdentKind && strings.TrimPrefix(expr.AsIdent(), ".") == selfVar
 }
 
 // collectAnchors adds the anchors of an expression to the list: the conjuncts of its top level that are tests
@@ -260,9 +292,7 @@ func isFacts(expr celast.Expr) bool {
 		return false
 	}
 	selected := expr.AsSelect()
-	operand := selected.Operand()
-	return selected.FieldName() == factsField && operand.Kind() == celast.IdentKind &&
-		operand.AsIdent() == selfVar
+	return selected.FieldName() == factsField && isSelf(selected.Operand())
 }
 
 // factOf returns the name of the fact an expression reads by a literal name: self.facts.name or self.facts["name"].

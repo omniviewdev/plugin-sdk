@@ -4,20 +4,17 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"maps"
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 
 	"cel.dev/cel-go/common/types"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
 )
-
-// Overrides are the values that a person gave the params of a check, by name, each as one JSON value.
-type Overrides = map[string]json.RawMessage
 
 // paramSet is the typed params of a check: their names, their types for the checker and what it takes to bind
 // a value to each.
@@ -75,20 +72,19 @@ func newParamSet(params map[string]check.Param) (*paramSet, error) {
 	return set, nil
 }
 
-// paramError says which param a value was refused for, and why.
-type paramError struct {
-	name string
-	err  error
-}
+// The refusals of bind. They name no param and hold no value: a name and a value are text of a person or of a
+// pack, and a value can be a secret.
+var (
+	errUnknownParam = errors.New("an override names no param of the check")
+	errParamValue   = errors.New("the value of a param does not satisfy its schema")
+)
 
-func (e paramError) Error() string { return fmt.Sprintf("the value of %s: %v", e.name, e.err) }
-func (e paramError) Unwrap() error { return e.err }
-
-// bind returns the defaults and then the overrides, each checked against the schema of its param.
-func (s *paramSet) bind(overrides Overrides) (map[string]any, error) {
-	for _, name := range slices.Sorted(maps.Keys(overrides)) {
+// bind returns the defaults and then the overrides, by name, each one JSON value checked against the schema of
+// its param.
+func (s *paramSet) bind(overrides map[string]json.RawMessage) (map[string]any, error) {
+	for name := range overrides {
 		if !slices.ContainsFunc(s.decls, func(d paramDecl) bool { return d.name == name }) {
-			return nil, paramError{name: name, err: errors.New("the check has no such parameter")}
+			return nil, errUnknownParam
 		}
 	}
 	if len(overrides) == 0 && s.defaults != nil {
@@ -106,7 +102,7 @@ func (s *paramSet) bind(overrides Overrides) (map[string]any, error) {
 		}
 		value, err := decl.value(raw)
 		if err != nil {
-			return nil, paramError{name: decl.name, err: err}
+			return nil, errParamValue
 		}
 		values[decl.name] = value
 	}
@@ -226,8 +222,13 @@ func nativeObject(properties map[string]action.SchemaProperty, object map[string
 func dynamicValue(decoded any) (any, error) {
 	switch v := decoded.(type) {
 	case json.Number:
-		if i, err := integerValue(v); err == nil {
+		i, err := integerValue(v)
+		if err == nil {
 			return i, nil
+		}
+		// A number that is written as an integer and does not fit is refused rather than rounded.
+		if !strings.ContainsAny(v.String(), ".eE") {
+			return nil, err
 		}
 		return numberValue(v)
 	case []any:
@@ -239,17 +240,42 @@ func dynamicValue(decoded any) (any, error) {
 	}
 }
 
+// maxIntegerDigits is the count of digits of the longest int64.
+const maxIntegerDigits = 19
+
+// integerValue reads a JSON number that is integral and fits an int64, from its digits and exponent: a float64
+// would round it above 2^53.
 func integerValue(number json.Number) (int64, error) {
-	if i, err := strconv.ParseInt(number.String(), 10, 64); err == nil {
-		return i, nil
+	mantissa, exponent := number.String(), 0
+	if at := strings.IndexAny(mantissa, "eE"); at >= 0 {
+		var err error
+		if exponent, err = strconv.Atoi(mantissa[at+1:]); err != nil {
+			return 0, errParamType
+		}
+		mantissa = mantissa[:at]
 	}
-	f, err := strconv.ParseFloat(number.String(), 64)
-	// 2^63 is the first float64 that an int64 cannot hold.
-	if err != nil || f != math.Trunc(f) || f < float64(math.MinInt64) ||
-		f >= -float64(math.MinInt64) {
+	mantissa, negative := strings.CutPrefix(mantissa, "-")
+	whole, fraction, _ := strings.Cut(mantissa, ".")
+	digits := whole + fraction
+	significant := strings.TrimLeft(digits, "0")
+	// point is the count of digits of significant that are before the decimal point.
+	point := len(whole) + exponent - (len(digits) - len(significant))
+	significant = strings.TrimRight(significant, "0")
+	if significant == "" {
+		return 0, nil
+	}
+	if point < len(significant) || point > maxIntegerDigits {
 		return 0, errParamType
 	}
-	return int64(f), nil
+	text := significant + strings.Repeat("0", point-len(significant))
+	if negative {
+		text = "-" + text
+	}
+	value, err := strconv.ParseInt(text, 10, 64)
+	if err != nil {
+		return 0, errParamType
+	}
+	return value, nil
 }
 
 func numberValue(number json.Number) (float64, error) {

@@ -30,7 +30,7 @@ const (
 
 // compileCheck turns one check that check.Validate does not refuse into a compiled check, or says what is
 // wrong with its expressions.
-func compileCheck(label string, data *check.Check) (*Check, []check.Issue) {
+func compileCheck(label string, data *check.Check) (*Check, problems) {
 	c := &Check{
 		data: clone(
 			*data,
@@ -61,46 +61,51 @@ func compileCheck(label string, data *check.Check) (*Check, []check.Issue) {
 		}
 	}
 	if c.params, err = newParamSet(c.data.Params); err != nil {
-		c.failf(
-			&errs,
-			"params.*",
-			"a param has a plain name, a schema and a default that satisfies it",
-		)
+		c.failf(&errs, "params.*", "a param has a plain name, a schema and a default that satisfies it")
 	}
 	for name, expression := range c.data.Evidence {
 		c.evidence = append(c.evidence, evidenceSource{name: name, expression: expression})
 	}
-	slices.SortFunc(
-		c.evidence,
-		func(a, b evidenceSource) int { return strings.Compare(a.name, b.name) },
-	)
+	slices.SortFunc(c.evidence, func(a, b evidenceSource) int { return strings.Compare(a.name, b.name) })
 	c.template = parseTemplate(c.data.Message)
-	if len(errs) == 0 {
+	if len(errs.kept) == 0 {
 		c.readSet(&errs)
-		c.admitAnchors()
 	}
-	if len(errs) == 0 {
-		_, errs = c.Program(Env{})
+	if len(errs.kept) == 0 {
+		errs = c.entry(Env{}).found
 	}
-	if len(errs) > 0 {
+	if len(errs.kept) > 0 {
 		return nil, errs
 	}
-	return c, nil
+	return c, errs
 }
 
-type problems = []check.Issue
+// problems collects the problems of a check: the first check.MaxIssues, and the number of the others, so that
+// a long message cannot make a list as long as itself.
+type problems struct {
+	kept []check.Issue
+	left int
+}
 
 // failf adds a problem of one field of the check. The arguments hold no text of the pack.
 func (c *Check) failf(errs *problems, field, format string, args ...any) {
-	*errs = append(
-		*errs,
-		check.Issue{
-			Check:      c.label,
-			Field:      field,
-			Message:    fmt.Sprintf(format, args...),
-			AuthorOnly: false,
-		},
-	)
+	if len(errs.kept) == check.MaxIssues {
+		errs.left++
+		return
+	}
+	errs.kept = append(errs.kept, check.Issue{
+		Check: c.label, Field: field, Message: fmt.Sprintf(format, args...), AuthorOnly: false,
+	})
+}
+
+// list returns the problems as check.Validate lists issues: a last one counts those that were left out.
+func (p problems) list() []check.Issue {
+	if p.left == 0 {
+		return p.kept
+	}
+	return append(p.kept, check.Issue{
+		Check: "", Field: "", Message: fmt.Sprintf("and %d more", p.left), AuthorOnly: false,
+	})
 }
 
 // programCache holds the programs that a check has compiled, by the content key of the body.
@@ -113,7 +118,9 @@ type programCache struct {
 // not compiled again for every subject.
 type programEntry struct {
 	program *Program
-	issues  []check.Issue
+	found   problems
+	// issues is found.list().
+	issues []check.Issue
 }
 
 // Program is the compiled form of a check for one Env: the CEL programs of its expressions.
@@ -159,19 +166,26 @@ func (c *Check) contentKey(env Env) string {
 // problems of its expressions for that type. Programs are cached by the content key of the body, so one program serves
 // every subject of a schema revision. The result is shared between calls.
 func (c *Check) Program(env Env) (*Program, []check.Issue) {
+	entry := c.entry(env)
+	return entry.program, entry.issues
+}
+
+// entry returns the cached result of compiling the check for env, compiling it the first time.
+func (c *Check) entry(env Env) programEntry {
 	key := c.contentKey(env)
 	cache := &c.programs
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
 	if entry, ok := cache.entries[key]; ok {
-		return entry.program, entry.issues
+		return entry
 	}
 	entry := c.compile(env)
+	entry.issues = entry.found.list()
 	if cache.entries == nil {
 		cache.entries = make(map[string]programEntry, 1)
 	}
 	cache.entries[key] = entry
-	return entry.program, entry.issues
+	return entry
 }
 
 // Release forgets the programs of one content key, so that a schema revision that was retired does not stay in memory.
@@ -196,12 +210,12 @@ func (c *Check) compile(env Env) programEntry {
 	checking, err := c.environment(env)
 	if err != nil {
 		c.failf(&errs, "env", "%s", err)
-		return programEntry{program: nil, issues: errs}
+		return programEntry{program: nil, found: errs, issues: nil}
 	}
 	if each := c.data.Each; each != nil {
 		checking = c.compileEach(p, checking, each, &errs)
 		if checking == nil {
-			return programEntry{program: nil, issues: errs}
+			return programEntry{program: nil, found: errs, issues: nil}
 		}
 	}
 	var whenType *types.Type
@@ -220,10 +234,10 @@ func (c *Check) compile(env Env) programEntry {
 		p.evidence = append(p.evidence, evidenceProgram{name: source.name, prog: prog})
 	}
 	p.segments, p.static = c.compileMessage(checking, &errs)
-	if len(errs) > 0 {
-		return programEntry{program: nil, issues: errs}
+	if len(errs.kept) > 0 {
+		return programEntry{program: nil, found: errs, issues: nil}
 	}
-	return programEntry{program: p, issues: nil}
+	return programEntry{program: p, found: errs, issues: nil}
 }
 
 // compileEach compiles the list and the key of Each, and returns the environment in which the other expressions
@@ -286,10 +300,16 @@ func (c *Check) compileMessage(env *cel.Env, errs *problems) ([]segment, bool) {
 		return []segment{{text: c.template[0].literal, evidence: -1, prog: nil}}, true
 	}
 	segments := make([]segment, 0, len(c.template))
+	// A path that the message repeats is compiled, and refused, once.
+	paths := make(map[string]cel.Program)
 	for _, part := range c.template {
 		switch {
 		case part.path != "":
-			prog, _ := c.expression(env, "message", part.path, errs)
+			prog, done := paths[part.path]
+			if !done {
+				prog, _ = c.expression(env, "message", part.path, errs)
+				paths[part.path] = prog
+			}
 			segments = append(segments, segment{text: part.path, evidence: -1, prog: prog})
 		case part.evidence != "":
 			index := slices.IndexFunc(

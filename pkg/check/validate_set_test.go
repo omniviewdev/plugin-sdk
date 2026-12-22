@@ -1,6 +1,7 @@
 package check_test
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -106,6 +107,25 @@ func TestValidateRefusesWhatJoinsTheChecksOfASet(t *testing.T) {
 		{"a pack with no check", func(check.Pack) []check.Pack {
 			return []check.Pack{{Schema: check.PackSchema, Checks: nil}}
 		}, []wantIssue{{"", "packs[0].checks", "at least one check"}}},
+		{"a pack of another schema holds no id", func(pack check.Pack) []check.Pack {
+			skipped := check.Pack{Schema: "omniview.checks/v2", Checks: []check.Check{pack.Checks[workloadCheck]}}
+			return []check.Pack{skipped, pack}
+		}, []wantIssue{{"", "packs[0].schema", "the schema of a pack"}}},
+		{"a check of another schema is in no cycle of causes", func(pack check.Pack) []check.Pack {
+			skipped := pack.Checks[podCheck]
+			skipped.ID = "example/skipped"
+			skipped.Explains = []check.Explain{{Class: "nodes.condition.not-ready", Via: "owner", Reason: "x"}}
+			return []check.Pack{pack, {Schema: "omniview.checks/v2", Checks: []check.Check{skipped}}}
+		}, []wantIssue{{"", "packs[1].schema", "the schema of a pack"}}},
+		{"a check of another schema is no reader of findings", func(pack check.Pack) []check.Pack {
+			skipped := pack.Checks[podCheck]
+			skipped.ID = "example/skipped"
+			skipped.Bind = maps.Clone(skipped.Bind)
+			skipped.Bind["risk"] = findingsOfSelf
+			pack.Checks[workloadCheck].Bind["problems"].Findings.Checks = []string{skipped.ID}
+			pack.Checks[workloadCheck].Bind["problems"].Findings.Classes = nil
+			return []check.Pack{pack, {Schema: "omniview.checks/v2", Checks: []check.Check{skipped}}}
+		}, []wantIssue{{"", "packs[1].schema", "the schema of a pack"}}},
 		{"a check that was refused does not hold its id", one(func(p *check.Pack) {
 			p.Checks[podCheck].ID = node
 			p.Checks[nodeCheck].Severity = severity.Trace

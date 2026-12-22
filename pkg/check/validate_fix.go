@@ -202,7 +202,7 @@ func (x *checker) explains() {
 		switch {
 		case len(e.Class) > MaxClassBytes || !isClassPattern(e.Class):
 			x.fail(where+".class", "the class of a link is a class, or a prefix that ends in .*")
-		case len(x.v.set.matching(e.Class)) == 0:
+		case !x.skipped && len(x.v.set.matching(e.Class)) == 0:
 			x.fail(where+".class", "no check of the set has a class that this class names")
 		case x.v.set.cyclic[linkKey{at: x.at, explain: i}]:
 			x.fail(where+".class", "this link is part of a cycle of causes: a cause of its own effect")

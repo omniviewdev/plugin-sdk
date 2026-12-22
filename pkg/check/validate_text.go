@@ -197,6 +197,10 @@ func templateProblem(message string, evidence map[string]struct{}, as string) st
 	return ""
 }
 
+// evidenceName is the word of the evidence values of a check: the field that holds them and the root of their
+// placeholders.
+const evidenceName = "evidence"
+
 // evidencePathLen is the count of names in the path of an evidence placeholder: evidence and the name of the value.
 const evidencePathLen = 2
 
@@ -209,7 +213,7 @@ func placeholderProblem(path string, evidence map[string]struct{}, as string) st
 		}
 	}
 	switch root := names[0]; {
-	case root == "evidence":
+	case root == evidenceName:
 		if len(names) != evidencePathLen {
 			return "an evidence placeholder names one value, as {evidence.name}"
 		}

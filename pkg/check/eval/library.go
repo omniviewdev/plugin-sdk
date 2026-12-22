@@ -80,13 +80,6 @@ func (c *Check) Facts() []Fact { return c.facts }
 // Anchors returns the tests of facts that the predicate of a check that judges the subject whole cannot pass without.
 func (c *Check) Anchors() []Anchor { return c.anchors }
 
-// BindParams returns the values of the params of the check: the defaults, and then the overrides, each checked
-// against the schema of its param. A param without a default and without an override has no value, and reading
-// it makes an evaluation unknown. No evaluation changes the map, so one may serve every evaluation.
-func (c *Check) BindParams(overrides Overrides) (map[string]any, error) {
-	return c.params.bind(overrides)
-}
-
 // Matches reports whether the target of the check covers a type of a provider.
 func (c *Check) Matches(provider, typ string) bool {
 	target := c.data.Target
@@ -130,11 +123,12 @@ func (l *Library) Check(id string) (*Check, bool) {
 // Expressions are compiled against the zero Env: a body reads as dyn until Check.Program compiles the check for a type.
 func Compile(owner string, packs ...check.Pack) (*Library, []check.Issue) {
 	lib := &Library{checks: nil}
-	rule := func(label string, data *check.Check, fail func(field, message string)) {
+	rule := func(label string, data *check.Check, fail func(field, message string), omit func(count int)) {
 		compiled, found := compileCheck(label, data)
-		for _, problem := range found {
+		for _, problem := range found.kept {
 			fail(problem.Field, problem.Message)
 		}
+		omit(found.left)
 		if compiled != nil {
 			lib.checks = append(lib.checks, compiled)
 		}

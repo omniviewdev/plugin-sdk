@@ -33,7 +33,10 @@ func TestCompileReturnsStaticAndCELProblemsInOrder(t *testing.T) {
 	broken.ID = owner + "/widget.broken"
 	broken.When = "self.facts.status =="
 
-	_, issues := eval.Compile(owner, pack(static, broken))
+	lib, issues := eval.Compile(owner, pack(static, broken))
+	if len(lib.Checks()) != 0 {
+		t.Fatalf("a refused check is in the library: %d checks", len(lib.Checks()))
+	}
 	if len(issues) != 2 || issues[0].Check != static.ID || issues[0].Field != "severity" ||
 		issues[1].Check != broken.ID || issues[1].Field != "when" {
 		t.Fatalf(

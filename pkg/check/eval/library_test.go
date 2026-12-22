@@ -182,17 +182,14 @@ func TestCompileRefusesExpressions(t *testing.T) {
 }
 
 func TestCompileKeepsTheGoodChecks(t *testing.T) {
-	good, bad, other := widgetCheck(), widgetCheck(), widgetCheck()
+	good, bad := widgetCheck(), widgetCheck()
 	bad.ID = owner + "/widget.bad"
 	bad.When = "self.facts.status =="
-	other.ID = owner + "/widget.other"
 
-	lib, issues := eval.Compile(
-		owner,
-		pack(bad, good),
-		check.Pack{Schema: "omniview.checks/v0", Checks: []check.Check{other}},
-	)
-	if len(issues) != 2 || issues[0].Check != bad.ID || issues[1].Field != "packs[1].schema" {
+	// A pack of another schema is skipped whole, so its check does not hold the id of the good one.
+	skipped := check.Pack{Schema: "omniview.checks/v0", Checks: []check.Check{good}}
+	lib, issues := eval.Compile(owner, skipped, pack(bad, good))
+	if len(issues) != 2 || issues[0].Field != "packs[0].schema" || issues[1].Check != bad.ID {
 		t.Fatalf("issues = %v", issues)
 	}
 	if checks := lib.Checks(); len(checks) != 1 || checks[0].Data().ID != good.ID {
@@ -214,8 +211,8 @@ func TestARuleForAnAuthorDoesNotRefuse(t *testing.T) {
 	data.Title = strings.Repeat("t", check.MaxTitleBytes+1)
 	data.Message = strings.Repeat("é", check.MaxMessageBytes)
 	lib, issues := eval.Compile(owner, pack(data))
-	if len(issues) != 2 || len(lib.Checks()) != 1 {
-		t.Fatalf("issues = %v, checks = %d", issues, len(lib.Checks()))
+	if len(issues) != 2 || !issues[0].AuthorOnly || !issues[1].AuthorOnly || len(lib.Checks()) != 1 {
+		t.Fatalf("issues = %+v, checks = %d", issues, len(lib.Checks()))
 	}
 }
 
@@ -224,8 +221,11 @@ func TestCompiledCheck(t *testing.T) {
 	data.Version = "2.1.0"
 	data.Clock = "1m"
 	data.Needs = []check.Need{check.NeedBody}
-	data.Params = map[string]check.Param{"limit": integerParam()}
-	data.When = `self.facts.status in ["error", "attention"] && has(self.facts.kind) && ` +
+	data.Params = map[string]check.Param{
+		"limit": integerParam(),
+		"ratio": {Schema: action.SchemaProperty{Type: action.SchemaNumber}, Default: json.RawMessage("2")},
+	}
+	data.When = `self.facts.status in ["error", "attention"] && has(self.facts.kind) && self.facts.kind != "" && ` +
 		`self.facts["name"] == "a" && self.facts.score > params.limit && now > timestamp(0) && self.body.x == 1`
 	data.Evidence = map[string]string{"owner": "self.facts.owner"}
 	data.Message = "{self.facts.zone} {{x}} {evidence.owner}"
@@ -268,18 +268,10 @@ func TestCompiledCheck(t *testing.T) {
 	if !reflect.DeepEqual(compiled.Anchors(), anchors) {
 		t.Fatalf("anchors = %+v", compiled.Anchors())
 	}
-	defaults, err := compiled.BindParams(nil)
-	if err != nil || defaults["limit"] != int64(3) {
-		t.Fatalf("defaults = %v, %v", defaults, err)
-	}
-	over, err := compiled.BindParams(eval.Overrides{"limit": json.RawMessage("5")})
-	if err != nil || over["limit"] != int64(5) {
-		t.Fatalf("override = %v, %v", over, err)
-	}
-	for _, refused := range []eval.Overrides{{"limit": json.RawMessage("0")}, {"nope": json.RawMessage("1")}} {
-		if _, err = compiled.BindParams(refused); err == nil {
-			t.Fatalf("%s is bound", refused)
-		}
+	// A param has the type of its schema in an expression, so one that is used as another type is refused.
+	data.When = `params.limit.startsWith("a")`
+	if _, issues := eval.Compile(owner, pack(data)); len(issues) != 1 || issues[0].Field != "when" {
+		t.Fatalf("a param used as another type: %v", issues)
 	}
 }
 
@@ -310,18 +302,20 @@ func TestTargetMatching(t *testing.T) {
 		typ      string
 		want     bool
 	}{
-		{"ec2/instance", owner, "ec2/instance", true},
-		{"ec2/instance", owner, "ec2/volume", false},
+		{"ec2/instance", "aws", "ec2/instance", true},
+		{"ec2/instance", "aws", "ec2/volume", false},
 		{"ec2/instance", "gcp", "ec2/instance", false},
-		{"ec2/*", owner, "ec2/volume", true},
-		{"ec2/*", owner, "ec2", false},
-		{"ec2/*", owner, "ec2x/volume", false},
-		{"*", owner, "anything/at/all", true},
+		{"ec2/instance", owner, "ec2/instance", false},
+		{"ec2/*", "aws", "ec2/volume", true},
+		{"ec2/*", "aws", "ec2", false},
+		{"ec2/*", "aws", "ec2x/volume", false},
+		{"*", "aws", "anything/at/all", true},
 		{"*", "gcp", "anything", false},
 	}
 	for _, test := range tests {
 		data := widgetCheck()
-		data.Target.Type = test.target
+		// The provider of the target is not the owner of the check.
+		data.Target = check.Target{Provider: "aws", Type: test.target}
 		if got := compileOne(t, data).Matches(test.provider, test.typ); got != test.want {
 			t.Errorf(
 				"target %s on %s %s = %v, want %v",
@@ -354,7 +348,8 @@ func TestProgramsAreCachedByContentKey(t *testing.T) {
 	if len(issues) != 0 {
 		t.Fatal(issues)
 	}
-	again, _ := compiled.Program(one)
+	// Equal content that is held elsewhere is the same program.
+	again, _ := compiled.Program(body("one", cel.StringType))
 	other, _ := compiled.Program(two)
 	dyn, _ := compiled.Program(eval.Env{})
 	if first != again || first == other || first == dyn || other == dyn {

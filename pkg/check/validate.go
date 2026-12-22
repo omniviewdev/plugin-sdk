@@ -112,11 +112,12 @@ func Validate(owner string, packs ...Pack) []Issue { return ValidateWith(owner, 
 
 // Rule is a further rule on one check that the rules of Validate do not refuse, such as the rules of its
 // expressions. It reports each problem through fail, with the field in the words of the pack and a sentence
-// that holds no text of the pack, as an Issue does. label is what an issue of the check calls it.
-type Rule func(label string, c *Check, fail func(field, message string))
+// that holds no text of the pack, as an Issue does. A rule that stops collecting at MaxIssues problems reports
+// the number that it left out through omit. label is what an issue of the check calls it.
+type Rule func(label string, c *Check, fail func(field, message string), omit func(count int))
 
-// ValidateWith is Validate with one further rule, whose problems are refusals in the same list: they come after the
-// problems of their check and before those of the next one, under the same cap, and a check that the rule refuses does
+// ValidateWith is Validate with one further rule, whose problems are refusals in the same list: they are merged with
+// the problems of their check in the order of its fields, under the same cap, and a check that the rule refuses does
 // not hold its id. The rule is run once for each check of a pack of the right schema that has no other refusal, and
 // never when the owner is not well formed. So a caller that runs it learns the checks that are admitted.
 func ValidateWith(owner string, rule Rule, packs ...Pack) []Issue {
@@ -174,7 +175,7 @@ func (v *validation) pack(i int, pack *Pack, first int) int {
 	}
 	for j := range count {
 		x := newChecker(v, first+j)
-		if v.ownerOK && pack.Schema == PackSchema {
+		if v.ownerOK && !x.skipped {
 			x.rule = v.rule
 		}
 		x.validate()
@@ -196,12 +197,15 @@ type checker struct {
 	evidence map[string]struct{}
 	// rule is the further rule of the check, or nil when none runs for it.
 	rule Rule
+	// skipped says the check is of a pack of another schema, which a host skips whole: it is validated, and it
+	// takes no part in what joins the checks of the set.
+	skipped bool
 }
 
 func newChecker(v *validation, at int) *checker {
 	e := &v.set.entries[at]
 	x := &checker{
-		v: v, at: at, c: e.check, label: e.label,
+		v: v, at: at, c: e.check, label: e.label, skipped: e.skipped,
 		kinds: make(map[string]Kind, len(e.check.Bind)), evidence: make(map[string]struct{}, len(e.check.Evidence)),
 	}
 	for name, b := range e.check.Bind {
@@ -231,9 +235,9 @@ func (x *checker) advise(field, message string) {
 // that a later check with the same id is refused. A check that is refused reserves none, as the host's loader leaves
 // a refused check out of what it loads: the next one is judged on its own.
 func (x *checker) validate() {
-	refused := x.v.out.refusals
+	refused, mark := x.v.out.refusals, len(x.v.out.kept)
 	defer func() {
-		if x.v.out.refusals == refused {
+		if !x.skipped && x.v.out.refusals == refused {
 			x.v.seen[x.c.ID] = struct{}{}
 		}
 	}()
@@ -259,8 +263,22 @@ func (x *checker) validate() {
 	x.docs()
 	x.tests()
 	if x.rule != nil && x.v.out.refusals == refused {
-		x.rule(x.label, x.c, x.fail)
+		x.further(mark)
 	}
+}
+
+// further runs the further rule of the check, whose issues begin at mark.
+func (x *checker) further(mark int) {
+	var found []Issue
+	left := 0
+	x.rule(x.label, x.c, func(field, message string) {
+		if len(found) == MaxIssues {
+			left++
+			return
+		}
+		found = append(found, Issue{Check: x.label, Field: field, Message: message, AuthorOnly: false})
+	}, func(count int) { left += count })
+	x.v.out.merge(mark, found, left)
 }
 
 // text reports, as a rule that only an author fixes, the problem of text that a person or an agent reads.
@@ -380,7 +398,7 @@ func (x *checker) each() {
 
 // reservedVariable reports whether name is a variable that every expression of a check has.
 func reservedVariable(name string) bool {
-	return name == selfName || name == "params" || name == "now" || name == "evidence"
+	return name == selfName || name == "params" || name == "now" || name == evidenceName
 }
 
 func (x *checker) clock() {
