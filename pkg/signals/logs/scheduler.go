@@ -98,6 +98,14 @@ type Scheduler struct {
 	// output, which MaxSources bounds; pendingMarks is how many lifecycle lines wait, in all the sources.
 	deferred     map[SourceRef]struct{}
 	pendingMarks int
+	// The reports of the session: the catalog that the summary counts, the reports of the sources that left, and where
+	// the summary and the readiness stand.
+	cat          *CatalogInfo
+	posted       map[string]signals.SessionEvent
+	summaryDirty bool
+	nextSummary  time.Time
+	begun        bool
+	readySent    bool
 	// removals are the sources that were removed and whose retirement waits for room in the output, in the order
 	// that they were removed, and removing the handles of those, which a new source does not take. They are at most
 	// MaxSources: a removal counts in retiring until the sink has taken it.
@@ -273,7 +281,8 @@ func New(cfg Config) (*Scheduler, error) {
 		cfg: cfg, clock: cfg.Clock, flow: newFlow(signals.FlowBudgetBytes, SourceBufferBytes),
 		ctl: make(chan msgCall, controlBuffer), in: make(chan any, readerBuffer), stopped: make(chan struct{}),
 		srcs: map[SourceRef]*sourceState{}, readers: map[SourceRef]*opening{}, dirty: map[SourceRef]struct{}{},
-		deferred: map[SourceRef]struct{}{}, subjects: map[SubjectRef]*subjectEntry{}, removing: map[SourceRef]struct{}{},
+		deferred: map[SourceRef]struct{}{}, subjects: make(map[SubjectRef]*subjectEntry), removing: map[SourceRef]struct{}{},
+		posted:  map[string]signals.SessionEvent{},
 		outWake: make(chan struct{}, 1), drained: make(chan struct{}, 1),
 	}
 	s.batch.Source = cfg.Source
@@ -379,6 +388,8 @@ func (s *Scheduler) call(ctx context.Context, fn func() error) error {
 // Add makes a source known to the scheduler. It is not read until Want selects it. A source that is not valid, or that
 // would be more than MaxSources, is refused and holds nothing. The scheduler keeps the source's Intro and Info as they
 // are given: the caller does not change them.
+//
+//nolint:gocognit // The refusals of a source, one after another, before it is held.
 func (s *Scheduler) Add(ctx context.Context, src Source) error {
 	return s.call(ctx, func() error {
 		info := src.Info
@@ -422,7 +433,12 @@ func (s *Scheduler) Add(ctx context.Context, src Source) error {
 		}
 		e.added++
 		s.reserved.Add(need)
-		s.srcs[src.Ref] = &sourceState{src: src, bytes: sizes.source}
+		st := &sourceState{src: src, bytes: sizes.source}
+		if src.FirstLine != "" {
+			st.owed = []action{{kind: actLine, level: severity.Info, text: src.FirstLine, owed: true, atEnd: true}}
+		}
+		s.srcs[src.Ref] = st
+		s.summaryDirty = true
 		s.apply(s.eng.take())
 		return nil
 	})
@@ -459,24 +475,6 @@ func (s *Scheduler) checkSubject(in *Introduction) error {
 		return ErrSubjectConflict
 	}
 	return nil
-}
-
-// Remove forgets a source and stops what it holds. A source whose lines were sent is retired from the tables of the
-// session, and so is its subject when no other source names it: the removal waits, in the order of removals, until the
-// output has room, and goes after the lifecycle lines and the lines of the source. It never waits for the output.
-func (s *Scheduler) Remove(ctx context.Context, ref SourceRef) error {
-	return s.call(ctx, func() error {
-		st := s.srcs[ref]
-		s.eng.remove(ref)
-		s.apply(s.eng.take())
-		delete(s.srcs, ref)
-		delete(s.dirty, ref)
-		delete(s.deferred, ref)
-		if st != nil {
-			s.dropSource(ref, st)
-		}
-		return nil
-	})
 }
 
 // dropSource takes a source that was removed out of what the scheduler holds. A source that no frame introduced holds
@@ -564,6 +562,7 @@ func (s *Scheduler) Want(ctx context.Context, ref SourceRef, selected, pinned bo
 func (s *Scheduler) SetLimit(ctx context.Context, n int) error {
 	return s.call(ctx, func() error {
 		s.eng.setLimit(n)
+		s.summaryDirty = true
 		s.apply(s.eng.take())
 		return nil
 	})
@@ -592,6 +591,7 @@ func (s *Scheduler) apply(acts []action) {
 			s.applyLine(a)
 		case actState:
 			s.dirty[a.ref] = struct{}{}
+			s.summaryDirty = true
 		case actCaughtUp:
 			s.applyCaughtUp(a.ref)
 		}
@@ -626,7 +626,8 @@ func (s *Scheduler) afterChange() bool {
 	s.flushRemovals()
 	s.flushDeferred()
 	s.flushStates()
-	if len(s.dirty) == 0 && len(s.deferred) == 0 && len(s.removals) == 0 && s.eng.complete() {
+	s.flushSession()
+	if len(s.dirty) == 0 && len(s.deferred) == 0 && len(s.removals) == 0 && !s.sessionPending() && s.eng.complete() {
 		s.sealBatch()
 		s.push(outItem{event: &signals.SessionEvent{Kind: signals.SessionEnded, Cause: signals.EndCompleted}})
 		return true
@@ -1051,6 +1052,9 @@ func (s *Scheduler) onDone(m msgDone) {
 
 func (s *Scheduler) nextDeadline() (time.Time, bool) {
 	at, have := s.batch.Deadline()
+	if t, ok := s.summaryDeadline(); ok && (!have || t.Before(at)) {
+		at, have = t, true
+	}
 	if t, ok := s.eng.deadline(); ok && (!have || t.Before(at)) {
 		at, have = t, true
 	}

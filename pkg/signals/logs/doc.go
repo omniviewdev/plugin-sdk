@@ -99,6 +99,32 @@
 // resume with is untrusted: ValidateResume bounds the number of points before anything is allocated, and refuses a
 // point without echoing it.
 //
+// # Sources, selection and the Streamer
+//
+// A provider gives the package the tables that logs v2 takes, retyped onto the frame (ProviderOptions: Resources with
+// a Resolver and the Dimensions of each, Kinds with the Open of each), and gets a Service. Service is a
+// signals.Streamer: Open lists the sources of the origin of the request with the resolver of its resource, puts them
+// in a catalog, and streams the ones that the selection covers through a Scheduler into the session's sink. Its
+// signals.Session answers Update, ListSources and ListFacetValues, and Close ends everything that the session runs.
+// Service.Query is the read of rows: the newest lines across the sources of the subjects, up to the limit, in one logs
+// frame, with a cursor for the next older page.
+//
+// What the host sends is untrusted and is checked before it is used. A selection is checked against its caps and only
+// ever decides about the sources that the resolver listed: an id that it names which the catalog does not hold selects
+// nothing, so a host cannot make the plugin read what the catalog did not offer. A cursor is read as bounded text, and
+// a refusal is the SDK's sentence, which holds none of what was sent. What a resolver lists is checked too: a source
+// beyond the bounds of its description (the length of its texts, the number of its labels, a control or format
+// character in a text that is shown) is dropped alone, the catalog holds at most MaxCatalogSources sources and the
+// latest MaxRemovedSources that left it, beside those that a selection pins. The resolver is called in a goroutine of
+// its own, so that one that is slow, or ignores its context, does not hold Open past the end of its context.
+//
+// Every source of a session is about the one subject, the origin, which the scheduler introduces once. A source that
+// writes nothing has no entry in the session's table. A new instance of a source (a changed LogSource.Instance) is a
+// new stream of it: the scheduler removes the old source, which retires its entry, and adds the new one, with the line
+// "restarted: <reason>" ahead of its first line. A source without an instance is pending, takes no slot and counts no
+// failure. The summary, at most one in SummaryInterval, counts the sources that the catalog and the scheduler hold, and
+// ready is reported once the sources that were given a slot at the start have opened, ended, failed or turned pending.
+//
 // # Time
 //
 // Nothing here holds a ticker or polls. ReadSource runs in the goroutine of its caller. The Scheduler runs one
