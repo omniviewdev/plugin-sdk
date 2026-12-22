@@ -74,6 +74,9 @@ func DeclaredLinks(lib *Library, findings []LinkedFinding) ([]Link, error) {
 		return nil, ErrTooManyLinks
 	}
 	for i := range findings {
+		if len(findings[i].Related) > check.MaxBindings {
+			return nil, ErrTooManyLinks
+		}
 		for _, reached := range findings[i].Related {
 			if len(reached) > check.MaxRelatedNodes {
 				return nil, ErrTooManyLinks

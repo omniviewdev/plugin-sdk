@@ -3,9 +3,12 @@ package checktest
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -33,6 +36,9 @@ func Run(t TB, packs []check.Pack, dir string) {
 		t.Errorf("%s", failure)
 	}
 }
+
+// fixtureDirectory is where a pack keeps its fixtures by habit.
+const fixtureDirectory = "fixtures"
 
 // harness is one Run.
 type harness struct {
@@ -82,7 +88,57 @@ func run(packs []check.Pack, dir string) []string {
 		}
 		h.fixture(path, data, fixtures[path])
 	}
+	h.unnamed(root.FS(), packs)
 	return h.failures
+}
+
+// unnamed fails each YAML file that lies where fixtures do and that no check names: its author may think that it
+// runs. Fixtures lie in fixtures/, at any depth, and in the directory of each fixture that a check names.
+func (h *harness) unnamed(files fs.FS, packs []check.Pack) {
+	named, directories := testPaths(packs)
+	found := map[string]bool{}
+	note := func(name string, entry fs.DirEntry) {
+		ext := path.Ext(name)
+		if !entry.IsDir() && (ext == ".yaml" || ext == ".yml") && !named[name] {
+			found[name] = true
+		}
+	}
+	for directory := range directories {
+		// A directory that cannot be listed holds no fixture: reading the one named in it has failed.
+		entries, _ := fs.ReadDir(files, directory)
+		for _, entry := range entries {
+			note(path.Join(directory, entry.Name()), entry)
+		}
+	}
+	err := fs.WalkDir(files, fixtureDirectory, func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		note(name, entry)
+		return nil
+	})
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		h.failf("%v", err)
+	}
+	for _, name := range slices.Sorted(maps.Keys(found)) {
+		h.failf("fixture %s: no check names it under tests, so it does not run", name)
+	}
+}
+
+// testPaths returns the fixtures that the checks of the packs name, and the directories that hold them.
+func testPaths(packs []check.Pack) (map[string]bool, map[string]bool) {
+	named, directories := map[string]bool{}, map[string]bool{}
+	for _, pack := range packs {
+		for i := range pack.Checks {
+			if tests := pack.Checks[i].Tests; tests != nil {
+				for _, name := range slices.Concat(tests.Fires, tests.Clears, tests.Unknown) {
+					named[path.Clean(name)] = true
+					directories[path.Dir(path.Clean(name))] = true
+				}
+			}
+		}
+	}
+	return named, directories
 }
 
 // named returns the fixtures of the checks, and says which check lacks one of the three.
@@ -328,7 +384,8 @@ func (r *result) part() string {
 func (h *harness) evaluate(w *world, c *eval.Check, s *judged) []result {
 	id := c.Data().ID
 	program, issues := c.Program(s.env)
-	if said := id + " " + s.given.Type; !h.reported[said] {
+	// Another fixture may declare the type another way, and is judged by what it declares.
+	if said := id + " " + s.given.Type + " " + s.env.Facts.ContentKey(); !h.reported[said] {
 		h.reported[said] = true
 		for _, issue := range issues {
 			h.failf("check %s: for the type %s: %s: %s", id, s.given.Type, issue.Field, issue.Message)
@@ -348,7 +405,7 @@ func (h *harness) evaluate(w *world, c *eval.Check, s *judged) []result {
 	for _, name := range s.given.Fired[id] {
 		kind := ""
 		if each := c.Data().Each; each != nil {
-			kind = each.Part
+			kind = each.PartKind()
 		}
 		fired = append(fired, resourcev2.Part{Kind: kind, Name: name})
 	}

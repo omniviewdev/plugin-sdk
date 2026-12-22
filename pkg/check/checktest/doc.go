@@ -16,7 +16,8 @@
 //
 // # Fixtures
 //
-// One YAML file:
+// One YAML document. Every YAML file under fixtures/, and beside a fixture that a check names, must be named by a
+// check, so keep fixtures in a directory of their own:
 //
 //	types:            # the resource types of the subjects, as a catalog declares them, with a strong environment
 //	now: 2026-12-01T00:00:00Z
@@ -40,7 +41,8 @@
 //	    outcome: fire       # fire, clear or unknown
 //	    reason: ""          # optional, for unknown
 //	    message: ...        # optional
-//	    evidence: {name: value}   # optional: every item
+//	    evidence: {name: value}   # optional: every item that has a value
+//	    no_evidence: {name: forbidden}   # optional: every item that has none, and why
 //	    fingerprint: ...    # optional
 //	    links: [{kind: causes, subject: api, check: demo/widget.slow}]   # optional: every link from the finding
 //

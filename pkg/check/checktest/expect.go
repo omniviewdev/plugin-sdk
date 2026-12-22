@@ -1,10 +1,11 @@
 package checktest
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
-	"reflect"
+	"math/big"
 	"slices"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
@@ -28,7 +29,12 @@ func placeOf(r *result) place { return place{subject: r.subject, check: r.found.
 func (h *harness) compare(w *world, claims named, found []result) {
 	places := make(map[place]*result, len(found))
 	for i := range found {
-		places[placeOf(&found[i])] = &found[i]
+		at := placeOf(&found[i])
+		if places[at] != nil {
+			h.failf("fixture %s: %v: two results, of which one would not be judged", w.path, at)
+			return
+		}
+		places[at] = &found[i]
 	}
 	links, err := h.links(w, found)
 	if err != nil {
@@ -94,36 +100,77 @@ func held(want *expectation, got *result) []string {
 	if want.Fingerprint != "" && got.fingerprint != want.Fingerprint {
 		add("fingerprint: got %s, want %s", got.fingerprint, want.Fingerprint)
 	}
-	if want.Evidence != nil {
-		evidenceHeld(want.Evidence, is.Evidence, add)
+	if want.Evidence != nil || want.NoEvidence != nil {
+		evidenceHeld(want, is.Evidence, add)
 	}
 	return out
 }
 
-// evidenceHeld compares the evidence by name, as values: an item with no value is its reason.
-func evidenceHeld(want map[string]json.RawMessage, got []check.EvidenceItem, add func(string, ...any)) {
-	values := make(map[string]string, len(got))
+// evidenceHeld compares every item by name: one with a value under evidence, as a value, and one without under
+// no_evidence, by its reason.
+func evidenceHeld(want *expectation, got []check.EvidenceItem, add func(string, ...any)) {
+	values, reasons := map[string]json.RawMessage{}, map[string]check.Reason{}
 	for _, item := range got {
-		values[item.Name] = string(item.Value)
 		if item.Reason != "" {
-			values[item.Name] = "no value: " + string(item.Reason)
+			reasons[item.Name] = item.Reason
+		} else {
+			values[item.Name] = item.Value
 		}
 	}
-	for _, name := range slices.Sorted(maps.Keys(want)) {
+	for _, name := range slices.Sorted(maps.Keys(want.Evidence)) {
 		is, ok := values[name]
-		if !ok {
+		switch {
+		case !ok && reasons[name] != "":
+			continue
+		case !ok:
 			add("evidence.%s: there is none", name)
-		} else if !sameValue([]byte(is), want[name]) {
-			add("evidence.%s: got %s, want %s", name, is, want[name])
+		case !sameValue(is, want.Evidence[name]):
+			add("evidence.%s: got %s, want %s", name, is, want.Evidence[name])
 		}
 		delete(values, name)
 	}
 	for _, name := range slices.Sorted(maps.Keys(values)) {
 		add("evidence.%s: got %s, which is not expected", name, values[name])
 	}
+	for _, name := range slices.Sorted(maps.Keys(want.NoEvidence)) {
+		if reasons[name] != want.NoEvidence[name] {
+			add("no_evidence.%s: got %q, want %s", name, reasons[name], want.NoEvidence[name])
+		}
+		delete(reasons, name)
+	}
+	for _, name := range slices.Sorted(maps.Keys(reasons)) {
+		add("evidence.%s: has no value (%s), which is not expected", name, reasons[name])
+	}
 }
 
+// sameValue reports whether two JSON values are one, with numbers compared as they are written: a float64 does
+// not tell a large whole number from the next.
 func sameValue(a, b []byte) bool {
-	var x, y any
-	return json.Unmarshal(a, &x) == nil && json.Unmarshal(b, &y) == nil && reflect.DeepEqual(x, y)
+	x, okX := decodeExact(a)
+	y, okY := decodeExact(b)
+	return okX && okY && equalValue(x, y)
+}
+
+func decodeExact(data []byte) (any, bool) {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	var out any
+	return out, decoder.Decode(&out) == nil
+}
+
+func equalValue(a, b any) bool {
+	switch a := a.(type) {
+	case json.Number:
+		other, ok := b.(json.Number)
+		x, okX := new(big.Rat).SetString(a.String())
+		y, okY := new(big.Rat).SetString(other.String())
+		return ok && okX && okY && x.Cmp(y) == 0
+	case []any:
+		other, ok := b.([]any)
+		return ok && slices.EqualFunc(a, other, equalValue)
+	case map[string]any:
+		other, ok := b.(map[string]any)
+		return ok && maps.EqualFunc(a, other, equalValue)
+	}
+	return a == b
 }

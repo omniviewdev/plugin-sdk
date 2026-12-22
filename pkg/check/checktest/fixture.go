@@ -78,15 +78,17 @@ type relatedNode struct {
 }
 
 type expectation struct {
-	Subject     string                     `json:"subject"`
-	Check       string                     `json:"check"`
-	Part        string                     `json:"part"`
-	Outcome     check.Outcome              `json:"outcome"`
-	Reason      check.Reason               `json:"reason"`
-	Message     *string                    `json:"message"`
-	Evidence    map[string]json.RawMessage `json:"evidence"`
-	Fingerprint string                     `json:"fingerprint"`
-	Links       *[]expectedLink            `json:"links"`
+	Subject  string                     `json:"subject"`
+	Check    string                     `json:"check"`
+	Part     string                     `json:"part"`
+	Outcome  check.Outcome              `json:"outcome"`
+	Reason   check.Reason               `json:"reason"`
+	Message  *string                    `json:"message"`
+	Evidence map[string]json.RawMessage `json:"evidence"`
+	// NoEvidence are the items of evidence that have no value, and why.
+	NoEvidence  map[string]check.Reason `json:"no_evidence"`
+	Fingerprint string                  `json:"fingerprint"`
+	Links       *[]expectedLink         `json:"links"`
 }
 
 // expectedLink is the other end of a link of a finding.
@@ -113,9 +115,14 @@ func readFixture(root *os.Root, path string) (*fixture, error) {
 	if len(data) > maxFixtureBytes {
 		return nil, fmt.Errorf("a fixture is at most %d bytes", maxFixtureBytes)
 	}
-	var tree any
-	if err = yaml.Unmarshal(data, &tree); err != nil {
+	// Every document is read, so that nothing after the first goes unjudged.
+	documents := yaml.NewDecoder(bytes.NewReader(data))
+	var tree, more any
+	if err = documents.Decode(&tree); err != nil && !errors.Is(err, io.EOF) {
 		return nil, err
+	}
+	if !errors.Is(documents.Decode(&more), io.EOF) {
+		return nil, errors.New("a fixture is one document")
 	}
 	tree = asJSON(tree)
 	if err = members(tree, reflect.TypeFor[fixture](), ""); err != nil {
