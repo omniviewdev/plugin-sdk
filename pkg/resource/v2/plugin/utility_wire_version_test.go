@@ -1,13 +1,13 @@
-package plugin
+package plugin_test
 
 import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
+	"github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	execpb "github.com/omniviewdev/plugin-sdk/proto/v1/exec"
 	logspb "github.com/omniviewdev/plugin-sdk/proto/v1/logs"
 	metricpb "github.com/omniviewdev/plugin-sdk/proto/v1/metric"
@@ -38,28 +38,11 @@ func TestUtilityWireVersionIsTheConstantOfItsOwnPackage(t *testing.T) {
 				message := tc.build(version)
 				data, err := proto.Marshal(message)
 				require.NoError(t, err)
-				return ValidateWire(data, message.ProtoReflect().Descriptor())
+				return plugin.ValidateWire(data, message.ProtoReflect().Descriptor())
 			}
 			require.NoError(t, admit(tc.current))
 			require.Error(t, admit(tc.current+1))
 			require.Error(t, admit(tc.current-1))
 		})
-	}
-}
-
-// The wire version of a utility package is looked up by package, and a package that is not one of the four has none.
-func TestUtilityWireVersionOfAPackage(t *testing.T) {
-	for _, tc := range []struct {
-		descriptor protoreflect.MessageDescriptor
-		want       uint32
-	}{
-		{(&execpb.ResourceSessionResponse{}).ProtoReflect().Descriptor(), contract.ExecSessionWire},
-		{(&logspb.ResourceLogSessionResponse{}).ProtoReflect().Descriptor(), contract.LogsSessionWire},
-		{(&metricpb.ResourceQueryMetricsResponse{}).ProtoReflect().Descriptor(), contract.MetricSessionWire},
-		{(&networkerpb.ResourcePortForwardSessionResponse{}).ProtoReflect().Descriptor(), contract.NetworkerSessionWire},
-	} {
-		got, ok := utilityWireVersion(tc.descriptor)
-		require.True(t, ok, tc.descriptor.FullName())
-		require.Equal(t, uint64(tc.want), got, tc.descriptor.FullName())
 	}
 }

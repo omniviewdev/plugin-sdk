@@ -3,10 +3,11 @@ package plugin
 import (
 	"slices"
 
-	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 )
 
 const (
