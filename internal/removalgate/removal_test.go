@@ -82,6 +82,15 @@ func removalGates() []removalGate {
 			found:   `handshake := meta.GenerateHandshakeConfig()`, clean: `handshake := sdk.HandshakeConfig(id)`,
 		},
 		{
+			// PluginContext.PluginConfig and Session.PluginConfig are the live settings provider; the deleted type is
+			// config.PluginConfig and the helpers that put it in a context.
+			name: "no config.PluginConfig", phase: "K2", on: true,
+			pattern: regexp.MustCompile(`\bconfig\.PluginConfig\b|\btype PluginConfig struct\b|` +
+				`\b(PluginConfigFromContext|NewPluginConfig|NewEmptyPluginConfig|WithPluginConfig)\b`),
+			found: `cfg := config.PluginConfigFromContext(ctx)`,
+			clean: `ctx = WithSession(ctx, Session{PluginConfig: provider})`,
+		},
+		{
 			// The lifecycle server and the wire keep their own SDKProtocolVersion; the manifest field is what left.
 			name: "no PluginMeta.SDKProtocolVersion", phase: "K1", on: true,
 			pattern: regexp.MustCompile(`\bmeta\.SDKProtocolVersion\b|\bPluginMeta\{[^}]*\bSDKProtocolVersion\b|` +
