@@ -168,6 +168,7 @@ func versionValue(expr ast.Expr) bool {
 //
 //nolint:gochecknoglobals,lll // One table, one row per constant.
 var notWire = map[string]string{
+	"pkg/check/checktest/celfork.go: forkVersion":                   "the module version of the CEL fork in go.mod; a build pin, not a wire",
 	"pkg/check/fingerprint.go: FingerprintVersion":                  "the domain tag that starts the preimage of a finding fingerprint",
 	"pkg/check/fingerprint.go: DurableSubjectKeyVersion":            "the domain tag that starts a durable subject key",
 	"pkg/check/types.go: versionNumbers":                            "the count of numbers in a semantic version of a check",
