@@ -434,11 +434,6 @@ func (s *server) dispatchMutate(ctx context.Context, op *resourcepb.Request_Muta
 		provider.Mutate, encodeRecordResponse)
 }
 
-// dispatchActionPreview answers a dry run. It is the one path a dry run takes: it calls
-// the provider's PreviewAction and never its Action, whatever else the provider
-// implements, and it answers only a host that announced actionPreview, for an action
-// whose pinned descriptor declares a preview. A preview changes nothing, so no error
-// of it is an unknown outcome.
 // admitRevision refuses a request pinned to a revision for a provider that does not state FeatureActionRevision: it
 // would write whatever the object is at.
 func (s *server) admitRevision(ctx context.Context, in resourcev2.ActionRequest) error {
@@ -455,6 +450,11 @@ func (s *server) admitRevision(ctx context.Context, in resourcev2.ActionRequest)
 	return nil
 }
 
+// dispatchActionPreview answers a dry run. It is the one path a dry run takes: it calls
+// the provider's PreviewAction and never its Action, whatever else the provider
+// implements, and it answers only a host that announced actionPreview, for an action
+// whose pinned descriptor declares a preview. A preview changes nothing, so no error
+// of it is an unknown outcome.
 func (s *server) dispatchActionPreview(
 	ctx context.Context,
 	op *resourcepb.Request_Action,
@@ -512,9 +512,18 @@ func (s *server) dispatchActionPreview(
 	if err = s.checkActionRoute(ctx, op.Action.GetRoute()); err != nil {
 		return nil, err
 	}
-	// An older host refuses a preview with a member it does not know.
+	// An older host refuses a preview with a member it does not know, and any host takes a revision to mean that the
+	// run can be held to it, which a provider that does not state the feature cannot do.
 	if !announcesFeature(ctx, resourcev2.FeatureActionRevision) {
 		preview.Revision = ""
+	} else if preview.Revision != "" {
+		features, detected := resourcev2.DetectFeatures(ctx, s.impl)
+		if detected != nil {
+			return nil, detected
+		}
+		if !features.Has(resourcev2.FeatureActionRevision) {
+			preview.Revision = ""
+		}
 	}
 	raw, err := preview.MarshalJSON()
 	if err != nil {

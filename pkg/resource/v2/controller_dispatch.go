@@ -301,6 +301,10 @@ func (c *Controller[T]) previewAction(
 	if err = c.fenceAction(run, request); err != nil {
 		return sdkaction.Preview{}, err
 	}
+	// A host takes a revision to mean that the run can be held to it, which only a type that pins can.
+	if !run.registration.PinsRevision {
+		preview.Revision = ""
+	}
 	if err = ValidateActionPreview(preview); err != nil {
 		return sdkaction.Preview{}, err
 	}

@@ -83,6 +83,15 @@ func rawDryRun(
 		t.Fatal(err)
 	}
 	p.DryRun = true
+	return rawRequest(ctx, t, c, p, announced)
+}
+
+// rawRequest sends a wire request on the finite lane with the announcement given.
+func rawRequest(
+	ctx context.Context, t *testing.T, c *Client, p *resourcepb.ActionInput, announced string,
+) (*resourcepb.Response, error) {
+	t.Helper()
+	var err error
 	if announced != "" {
 		ctx = metadata.AppendToOutgoingContext(ctx, featureExtensionsMetadata, announced)
 	}

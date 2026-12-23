@@ -117,7 +117,11 @@ func useOf(index contract.Index, name string, items []string) (contract.Use, err
 			switch {
 			case held:
 				use.Items = append(use.Items, key)
-				use.Required = max(use.Required, introduced)
+				// A feature that is announced before it is stated is lost on a build without it, and the plugin
+				// loads: it asks no revision of that build.
+				if _, negotiated := since[contract.NegotiatedKey(key)]; !negotiated {
+					use.Required = max(use.Required, introduced)
+				}
 			case !strings.HasPrefix(key, "key:"):
 				return contract.Use{}, fmt.Errorf("pack: the SDK index has no %q in %s", key, surface.ID)
 			}

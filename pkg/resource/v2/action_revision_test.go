@@ -94,3 +94,43 @@ func TestAControllerRunsAgainstARevisionOnlyATypeThatPins(t *testing.T) {
 	require.Equal(t, "UNSUPPORTED", resourcev2.ErrorCode(err))
 	require.Empty(t, seen)
 }
+
+// A preview of a type that does not pin carries no revision, whatever its handler set: a host would take it for one
+// that a run can be held to.
+func TestATypeThatDoesNotPinAnswersNoRevision(t *testing.T) {
+	cfg := previewConfig()
+	cfg.Registrations = []resourcev2.Registration[string]{{
+		Type: "opaque/type", Actions: previewDeclared(),
+		Action: func(context.Context, *string, resourcev2.ActionRequest) (resourcev2.Value, error) {
+			return resourcev2.Value{Kind: "null"}, nil
+		},
+		PreviewAction: func(context.Context, *string, resourcev2.ActionRequest) (sdkaction.Preview, error) {
+			answer := previewAnswer()
+			answer.Revision = "41"
+			return answer, nil
+		},
+	}}
+	controller := newPreviewController(t, cfg)
+	catalog, err := controller.Catalog(t.Context(), resourcev2.CatalogRequest{Route: previewRoute()})
+	require.NoError(t, err)
+	preview, err := controller.PreviewAction(
+		resourcev2.WithCatalogRevision(t.Context(), catalog.Revision), previewRequest("scale"))
+	require.NoError(t, err)
+	require.Empty(t, preview.Revision)
+}
+
+// A provider whose registrations all come from a resolver says so itself, as for provider access.
+func TestADynamicControllerStatesThatItPins(t *testing.T) {
+	resolver := func(context.Context, resourcev2.AccessRoute, string) (resourcev2.Registration[string], error) {
+		return resourcev2.Registration[string]{}, nil
+	}
+	cfg := previewConfig()
+	cfg.ResolveRegistration, cfg.DynamicActionRevision = resolver, true
+	features, err := newPreviewController(t, cfg).Features(t.Context())
+	require.NoError(t, err)
+	require.True(t, features.Has(resourcev2.FeatureActionRevision))
+
+	cfg.ResolveRegistration = nil
+	_, err = resourcev2.NewController(cfg)
+	require.Error(t, err)
+}

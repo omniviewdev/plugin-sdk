@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/omniviewdev/plugin-sdk/internal/actionoutcome"
@@ -111,20 +112,74 @@ func TestARevisionIsNeverSentToAPluginThatDoesNotPin(t *testing.T) {
 	requirePreviews(t, p, 0)
 }
 
-// conflictingProvider finds the object at another revision.
-type conflictingProvider struct{ revisionProvider }
+// versionedProvider writes its object only at the revision that a run names.
+type versionedProvider struct {
+	revisionProvider
+	at *atomic.Pointer[string]
+}
 
-func (conflictingProvider) Action(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error) {
-	return resourcev2.Value{}, resourcev2.NewError("CONFLICT", "The object changed.")
+func (p versionedProvider) Action(ctx context.Context, in resourcev2.ActionRequest) (resourcev2.Value, error) {
+	if in.ExpectedRevision != nil && *in.ExpectedRevision != *p.at.Load() {
+		return resourcev2.Value{}, resourcev2.NewError("CONFLICT", "The object changed.")
+	}
+	return p.revisionProvider.Action(ctx, in)
 }
 
 func TestAConflictOfAPinnedRunIsAKnownOutcome(t *testing.T) {
-	p := newPreviewProvider(previewTestDescriptor(sdkaction.ScopeInstance), answersPreview(pinnedAnswer()))
-	c := NewClient(pipe(t, serverOf(conflictingProvider{revisionProvider{p}})))
+	at := &atomic.Pointer[string]{}
+	at.Store(new("41"))
+	p := newPreviewProvider(previewTestDescriptor(sdkaction.ScopeInstance),
+		func(context.Context, resourcev2.ActionRequest) (sdkaction.Preview, error) {
+			answer := previewTestAnswer()
+			answer.Revision = *at.Load()
+			return answer, nil
+		})
+	c := NewClient(pipe(t, serverOf(versionedProvider{revisionProvider{p}, at})))
 	ctx, in, typ := discoverPreparedAction(t, t.Context(), c, p.descriptor)
-	in.OperationID, in.ExpectedRevision = "", new("40")
-	_, err := c.ActionPrepared(ctx, in, typ)
-	if resourcev2.ErrorCode(err) != "CONFLICT" || actionoutcome.IsUnknown(err) {
-		t.Fatalf("got %v", err)
+	in.OperationID = ""
+	preview, err := c.PreviewActionPrepared(ctx, in, typ)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Someone else writes the object between the question and the run.
+	at.Store(new("42"))
+	in.ExpectedRevision = &preview.Revision
+	_, err = c.ActionPrepared(ctx, in, typ)
+	if resourcev2.ErrorCode(err) != "CONFLICT" || actionoutcome.IsUnknown(err) || p.executions.Load() != 0 {
+		t.Fatalf("got %v, %d runs", err, p.executions.Load())
+	}
+	in.ExpectedRevision = new("42")
+	if _, err = c.ActionPrepared(ctx, in, typ); err != nil || p.executions.Load() != 1 {
+		t.Fatalf("run at the current revision: %v, %d runs", err, p.executions.Load())
+	}
+}
+
+// A provider that does not state the trait cannot be held to a revision, so its preview names none.
+func TestAPreviewOfAPluginThatDoesNotPinNamesNoRevision(t *testing.T) {
+	p := newPreviewProvider(previewTestDescriptor(sdkaction.ScopeInstance), answersPreview(pinnedAnswer()))
+	c := NewClient(pipe(t, serverOf(p)))
+	ctx, in, typ := discoverPreparedAction(t, t.Context(), c, p.descriptor)
+	in.OperationID = ""
+	got, err := c.PreviewActionPrepared(ctx, in, typ)
+	if err != nil || got.Revision != "" {
+		t.Fatalf("preview = %+v, %v", got, err)
+	}
+}
+
+// The revision is bounded before the request that holds it is decoded.
+func TestAnOversizedRevisionIsRefusedAtTheWire(t *testing.T) {
+	p := newPreviewProvider(previewTestDescriptor(sdkaction.ScopeInstance), answersPreview(pinnedAnswer()))
+	c := NewClient(pipe(t, serverOf(revisionProvider{p})))
+	ctx, in, _ := discoverPreparedAction(t, t.Context(), c, p.descriptor)
+	in.OperationID, in.ExpectedDescriptor = "", nil
+	wire, err := resourcev2.ToProtoActionRequest(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire.ExpectedRevision = new(strings.Repeat("r", 1<<20))
+	wire.DryRun = true
+	_, err = rawRequest(ctx, t, c, wire, "actionPreview,actionRevision")
+	if resourcev2.ErrorCode(err) != "RESOURCE_LIMIT" {
+		t.Fatalf("got %v, want RESOURCE_LIMIT", err)
 	}
 }

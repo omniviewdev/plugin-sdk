@@ -349,6 +349,10 @@ func (p *Preview) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	if member, present := fields["revision"]; present {
+		// The longest text of a revision, each byte of it written as a six-byte escape, and its quotes.
+		if len(member) > 6*MaxRevisionBytes+2 {
+			return limitError("revision byte budget")
+		}
 		if json.Unmarshal(member, &out.Revision) != nil || out.Revision == "" {
 			return errors.New("invalid preview revision")
 		}

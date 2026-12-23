@@ -682,7 +682,7 @@ A person who approves a preview approves a change to the object as it was then. 
 - `Action` and `StreamAction` read `ActionRequest.ExpectedRevision`. When it is set, they **write nothing and answer `CONFLICT`** unless the object is still at it. The check is atomic with the write: a read followed by a write does not keep the promise.
 - A `Controller` registration declares this with `PinsRevision: true`; a direct provider states `FeatureActionRevision` (`actionRevision`) from `Features`. Do not declare it unless both sides of the promise hold.
 
-The SDK puts `revision` in a preview only for a host that announced `actionRevision`, and sends `ExpectedRevision` only to a plugin that states it; otherwise the call is `UNSUPPORTED` and reaches no handler. A registration that does not pin is never run against a revision. On the wire it is `ActionInput.expected_revision` (field 10).
+The SDK puts `revision` in a preview only for a host that announced `actionRevision`, and sends `ExpectedRevision` only to a plugin that states it; otherwise the call is `UNSUPPORTED` and reaches no handler. A registration that does not pin is never run against a revision, and its previews carry none. An action of a pinning type that cannot be held to a revision returns no `Revision` and answers `UNSUPPORTED` to `ExpectedRevision`. A controller whose types all come from `ResolveRegistration` sets `Config.DynamicActionRevision`. On the wire it is `ActionInput.expected_revision` (field 10).
 
 ### Provider access
 
