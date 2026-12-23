@@ -272,9 +272,11 @@ A plugin that declares nothing, or is built on an SDK without these fields, gets
 | `AgentValuesHidden` (`hidden`) | no value of the body, nor anything read from it | a Helm release, whose chart facts are history and whose body holds rendered Secrets |
 | `AgentValuesReadable` (`readable`) | the object, a sensitive type's too | a ConfigMap, kept out of history as arbitrary user configuration |
 
-For a hidden type a host still gives an agent what says which object it is and what it holds: the identity, the names of the keys, and single metadata values such as a timestamp or a count. This is not access control: the person's own window is unchanged, no permission is granted and no action is hidden: who may run an action, and what it may return to an agent, is declared on the action.
+For a hidden type, a read of an object gives an agent no value of the body and none of the facts derived with the record; a model representation is withheld too, however safe it already is. The host keeps what says which object it is and what it holds: the reference; `apiVersion`, `kind` and `type`; of `metadata` the `name`, `generateName`, `uid`, `resourceVersion`, `generation`, creation and deletion timestamps and any text that repeats the identity; and the name of every key, the length of every list and every null. A map key that holds data therefore stays visible. What history records (facts, labels and keys) stays readable to agents through the host's graph tools: `History` decides that.
 
-The member travels only to a host that announced `agentValues` (`FeatureAgentValues`). A host that predates it is sent the rest of the type and follows `History.Sensitive`, which hides less than a `hidden` declaration on a type that is not sensitive.
+The answers of a hidden type's actions are withheld as well. `Presentation.Agent` on an action says only whether an agent may see the action. This is not access control: the person's own window is unchanged, no permission is granted and no action is hidden.
+
+The member travels only to a host that announced `agentValues` (`FeatureAgentValues`). A host that predates it is sent the rest of the type and may hide nothing by type: type-level hiding starts with omniview #1653. A caller that announces `agentValues` and not `historyDeclarations` is told `hidden` for a sensitive type that says nothing. A value the SDK does not know makes the catalog invalid, so a third value needs a feature of its own. `Client` announces the feature on every call, so a host that takes this SDK applies `HiddenFromAgents` in the same change.
 
 ### Relationships
 

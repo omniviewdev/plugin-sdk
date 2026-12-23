@@ -178,6 +178,9 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 		withoutEnvironmentIdentity(out)
 	}
 	if !announcesHistoryDeclarations(ctx) {
+		if announcesFeature(ctx, resourcev2.FeatureAgentValues) {
+			hideSensitiveFromAgents(out)
+		}
 		withoutHistoryDeclarations(out)
 	}
 	if !announcesLinkKeys(ctx) {

@@ -61,6 +61,25 @@ func TestAgentValuesReachOnlyHostsThatAnnouncedThem(t *testing.T) {
 	}
 }
 
+// A caller that reads the member and no history declaration is told what the sensitive mark it loses would have said:
+// without it, HiddenFromAgents would answer that agents may read a sensitive type.
+func TestASensitiveTypeStaysHiddenFromAgentsWithoutItsHistory(t *testing.T) {
+	declared := historyCatalog()
+	declared.Types[1].History = &resourcev2.HistoryPolicy{Sensitive: true}
+	declared.Types[1].AgentValues = resourcev2.AgentValuesReadable
+	for announced, want := range map[string][]string{
+		"agentValues":                     {"hidden", "readable", ""},
+		"agentValues,historyDeclarations": {"", "readable", ""},
+		"":                                {"", "", ""},
+	} {
+		types := sentCatalog(t, declared, announced).GetCatalog().GetTypes()
+		got := []string{types[0].GetAgentValues(), types[1].GetAgentValues(), types[2].GetAgentValues()}
+		if !slices.Equal(got, want) {
+			t.Errorf("announcing %q: agentValues %q, want %q", announced, got, want)
+		}
+	}
+}
+
 // A consumer plugin is answered by the host, which withholds what the consumer did not announce.
 func TestDelegatedCatalogWithholdsAgentValues(t *testing.T) {
 	for announced, want := range map[string]string{beforeAgentValuesAnnounces: "", thisSDKAnnounces: "hidden"} {

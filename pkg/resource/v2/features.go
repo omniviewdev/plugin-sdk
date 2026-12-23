@@ -157,8 +157,9 @@ const (
 	// FeatureAgentValues is announced by a host that reads
 	// ResourceType.AgentValues. A plugin sends the member only on calls that
 	// announce it, so a host that predates it never receives a field its strict
-	// admission would refuse, and hides from agents what History marks sensitive.
-	// A plugin built on an SDK without the member declares none.
+	// admission would refuse; such a host may hide nothing by type. A plugin built
+	// on an SDK without the member declares none. A host announces it only once it
+	// applies ResourceType.HiddenFromAgents.
 	FeatureAgentValues Feature = "agentValues"
 	// FeatureMutationDryRun is stated by a plugin whose SDK reads MutationRequest.DryRun
 	// and Capability.DryRun, and refuses a dry run, before its provider is called, for a

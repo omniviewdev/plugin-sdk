@@ -4,11 +4,17 @@ package resourcev2
 // resource type, apart from whether a host records them in history. An agent is
 // whatever reads resources for a model: a host's AI tools and its MCP server.
 //
-// Hidden means a host gives an agent no value of the object's body, nor anything
-// read from it. It keeps what says which object this is and what it holds: the
-// identity, the names of the keys, and single metadata values such as a
-// timestamp or a count. Readable means an agent may be given the object as the
-// person sees it, subject to whatever else the host withholds.
+// Hidden means a host's reads of an object give an agent no value of its body and
+// none of the facts derived with the record, a model representation among them
+// however safe it already is, and that the answers of the type's actions are
+// withheld too. The host keeps what says which object this is and what it holds:
+// the reference; apiVersion, kind and type; of metadata the name, generateName,
+// uid, resourceVersion, generation, creation and deletion timestamps and any text
+// that repeats the identity; and the name of every key, the length of every list
+// and every null. A map key that holds data therefore stays visible. What history
+// records (facts, labels and keys) stays readable to agents through the host's
+// graph tools: History decides that. Readable means an agent may be given the
+// object as the person sees it, subject to whatever else the host withholds.
 //
 // Declare it where the two questions have different answers:
 //
@@ -20,7 +26,9 @@ package resourcev2
 //
 // It is not access control: it changes nothing the person sees in their own
 // window, grants no permission and hides no action. A plugin sends it only to a
-// host that announced FeatureAgentValues.
+// host that announced FeatureAgentValues; an older host may hide nothing by type.
+// A value this SDK does not know makes the catalog invalid, so a third value
+// needs a feature of its own.
 type AgentValues string
 
 const (
