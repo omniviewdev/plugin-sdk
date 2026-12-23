@@ -1,0 +1,4 @@
+id: ui-only
+version: 0.1.0
+name: UI only
+capabilities: [ui]

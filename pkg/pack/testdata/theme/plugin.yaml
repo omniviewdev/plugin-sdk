@@ -1,0 +1,7 @@
+id: fixture-theme
+version: 0.1.0
+name: Theme
+capabilities: [themes]
+themes:
+  families:
+    - themes/arctic.theme.json

@@ -1,0 +1,24 @@
+schema: omniview.checks/v1
+checks:
+  - id: data-only/node.not-ready
+    version: 1.0.0
+    title: Node is not ready
+    description: A node reports that it is not ready.
+    category: availability
+    class: nodes.condition.not-ready
+    severity: fatal
+    maturity: stable
+    target: { provider: example, type: core::v1::Node }
+    when: self.facts.ready == false
+    message: "Node {self.facts.name} is not ready"
+  - id: data-only/node.drift
+    version: 1.0.0
+    title: Node drifted
+    description: A node differs from what was declared.
+    category: availability
+    class: nodes.condition.drift
+    severity: warning
+    maturity: stable
+    target: { provider: example, type: core::v1::Node }
+    when: self.facts.drifted == true
+    message: "Node {self.facts.name} drifted"
