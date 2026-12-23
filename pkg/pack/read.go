@@ -25,6 +25,8 @@ const (
 	maxArchiveBytes   = 1 << 30
 	maxArchiveEntries = 16384
 	maxNameBytes      = 1024
+	// maxPartBytes is the longest part of a path that the file systems of a host hold.
+	maxPartBytes = 255
 )
 
 type archiveLimits struct {
@@ -238,6 +240,16 @@ func (r *archiveReader) listed(ctx context.Context, root *os.Root, name string, 
 	return r.entry(header, io.LimitReader(file, header.Size))
 }
 
+// longPart reports whether a part of the path is over maxPartBytes.
+func longPart(name string) bool {
+	for part := range strings.SplitSeq(name, "/") {
+		if len(part) > maxPartBytes {
+			return true
+		}
+	}
+	return false
+}
+
 // entry takes one entry. Its count, its name and its size are bounded before anything is kept of it.
 func (r *archiveReader) entry(header *tar.Header, body io.Reader) error {
 	if r.entries++; r.entries > r.limits.entries {
@@ -255,7 +267,7 @@ func (r *archiveReader) entry(header *tar.Header, body io.Reader) error {
 			return nil
 		}
 	}
-	if len(name) > maxNameBytes || !fs.ValidPath(name) || name == "." {
+	if len(name) > maxNameBytes || !fs.ValidPath(name) || name == "." || longPart(name) {
 		return refuseArchive("holds a path that is not fit, or not inside it")
 	}
 	// The name is copied so that nothing of the header is held with it. The mode is as the header has it, which is

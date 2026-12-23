@@ -2,6 +2,7 @@ package pack_test
 
 import (
 	"archive/tar"
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
@@ -234,6 +235,17 @@ func TestANameIsBounded(t *testing.T) {
 	_, err := pack.Verify(t.Context(), pack.VerifyOptions{Archive: archiveFile(t, data)})
 	var refused *pack.ArchiveError
 	require.ErrorAs(t, err, &refused)
+}
+
+// No disk holds a part of a path over 255 bytes, so a name with one is refused however short the whole name is.
+func TestAPartOfANameIsBounded(t *testing.T) {
+	for part, refuses := range map[int]bool{255: false, 256: true} {
+		name := "a/" + strings.Repeat("p", part) + "/b"
+		data := gzipped(t, tarred(t, []tar.Header{{Typeflag: tar.TypeReg, Name: name, Format: tar.FormatPAX}}, []string{""}))
+		_, err := pack.Verify(t.Context(), pack.VerifyOptions{Archive: archiveFile(t, data)})
+		var refused *pack.ArchiveError
+		require.Equal(t, refuses, errors.As(err, &refused), "%d: %v", part, err)
+	}
 }
 
 func TestFolderEntriesAreHeldToTheNames(t *testing.T) {
