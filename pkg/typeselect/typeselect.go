@@ -60,8 +60,8 @@ func Covers(a, b string) bool {
 // other.
 func Overlaps(a, b string) bool { return Covers(a, b) || Covers(b, a) }
 
-// Compare orders selectors with the more exact one first: an exact type, then the longer prefix, then "*". It returns 0
-// for two that are equally exact.
+// Compare orders selectors with the more exact one first: an exact type, then the longer prefix, counted in bytes, then
+// "*". It returns 0 for two that are equally exact, which different selectors can be: it gives a list no fixed order.
 func Compare(a, b string) int {
 	rankA, lengthA := exactness(a)
 	rankB, lengthB := exactness(b)

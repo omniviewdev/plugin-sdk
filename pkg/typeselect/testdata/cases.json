@@ -7,6 +7,8 @@
     { "pattern": "a", "valid": true },
     { "pattern": "a/", "valid": true },
     { "pattern": "a/b/*", "valid": true },
+    { "pattern": " a", "valid": true },
+    { "pattern": "a//*", "valid": true },
     { "pattern": "", "valid": false },
     { "pattern": "/*", "valid": false },
     { "pattern": "**", "valid": false },
@@ -28,6 +30,8 @@
     { "pattern": "a/*", "type": "a/", "matches": true },
     { "pattern": "a/*", "type": "a", "matches": false },
     { "pattern": "a/*", "type": "ab/c", "matches": false },
+    { "pattern": "a/*", "type": "b/a/c", "matches": false },
+    { "pattern": "a.b/*", "type": "axb/c", "matches": false },
     { "pattern": "A/*", "type": "a/b", "matches": false },
     { "pattern": "a", "type": "A", "matches": false },
     { "pattern": "a", "type": " a", "matches": false },
@@ -35,6 +39,7 @@
   ],
   "overlaps": [
     { "a": "a/*", "b": "a/b", "overlaps": true },
+    { "a": "a/b", "b": "a/*", "overlaps": true },
     { "a": "a/*", "b": "a/b/*", "overlaps": true },
     { "a": "a/*", "b": "b/*", "overlaps": false },
     { "a": "a/*", "b": "ab/*", "overlaps": false },
@@ -53,10 +58,12 @@
     { "a": "a/*", "b": "a/b", "covers": true },
     { "a": "a/b", "b": "a/*", "covers": false },
     { "a": "a/b", "b": "a/b", "covers": true },
-    { "a": "a/*", "b": "a", "covers": false }
+    { "a": "a/*", "b": "a", "covers": false },
+    { "a": "a", "b": "a/b", "covers": false }
   ],
   "compare": [
     { "a": "a/b", "b": "a/*", "order": -1 },
+    { "a": "a/*", "b": "a/b", "order": 1 },
     { "a": "a/b", "b": "*", "order": -1 },
     { "a": "a/*", "b": "*", "order": -1 },
     { "a": "a/b/*", "b": "a/*", "order": -1 },
