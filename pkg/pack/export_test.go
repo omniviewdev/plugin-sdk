@@ -11,6 +11,9 @@ var (
 	FindModule = findModule
 )
 
+// BinaryName is the name that a binary of the platform has in the folder of binaries.
+var BinaryName = binaryName //nolint:gochecknoglobals // A test's name for it.
+
 // Tools are what Build takes from outside itself.
 type Tools = tools
 

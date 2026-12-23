@@ -113,7 +113,7 @@ func backendPlugin(t *testing.T, tools built, platforms ...string) pack.Options 
 		{Surface: "host/kit@0", Required: 0, Items: []string{"export:Stack"}},
 	}, "assets/views.js")
 	for _, platform := range append([]string{hostPlatform}, platforms...) {
-		put(t, dir, "bin/"+platform+"/plugin", "binary of "+platform)
+		put(t, dir, "bin/"+platform+"/"+pack.BinaryName(platform), "binary of "+platform)
 	}
 	opts := pack.Options{
 		Dir: dir, Binaries: filepath.Join(dir, "bin"), UI: filepath.Join(dir, "ui"), Out: filepath.Join(dir, "dist"),

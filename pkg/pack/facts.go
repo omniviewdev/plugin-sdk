@@ -99,6 +99,8 @@ type plugin struct {
 	// index is the SDK index that the facts come from, and folder its snapshots.
 	index   contract.Index
 	indexID string
+	// indexData is the bytes of the index of the source's SDK.
+	indexData []byte
 	// snapshots is the folder of the index's snapshot files, empty for this build's own.
 	snapshots string
 	ui        contract.UIFacts
@@ -166,6 +168,14 @@ func readPlugin(ctx context.Context, opts *Options) (*plugin, error) {
 	return p, nil
 }
 
+// binaryName is the name of the binary of a platform, <os>_<arch>.
+func binaryName(platform string) string {
+	if strings.HasPrefix(platform, "windows_") {
+		return "plugin.exe"
+	}
+	return "plugin"
+}
+
 // readBinaries reads the build info of every binary, finds the SDK module they were built with and reads its index.
 func (p *plugin) readBinaries(ctx context.Context, opts *Options) error {
 	entries, err := os.ReadDir(opts.Binaries)
@@ -181,10 +191,7 @@ func (p *plugin) readBinaries(ctx context.Context, opts *Options) error {
 		if !entry.IsDir() {
 			continue
 		}
-		name := "plugin"
-		if strings.HasPrefix(platform, "windows_") {
-			name += ".exe"
-		}
+		name := binaryName(platform)
 		binary := binaryFile{platform: platform, path: filepath.Join(opts.Binaries, platform, name)}
 		// Hashed before anything is read of it: the archive must hold the bytes that the facts describe.
 		if binary.digest, err = fileDigest(filepath.Join(opts.Binaries, platform), name); err != nil {
@@ -207,7 +214,15 @@ func (p *plugin) readBinaries(ctx context.Context, opts *Options) error {
 	if err = oneBuild(records); err != nil {
 		return err
 	}
-	return p.readModule(ctx, opts, records[0])
+	if err = p.readModule(ctx, opts, records[0]); err != nil {
+		return err
+	}
+	for _, binary := range p.binaries {
+		if err = p.sameCopy(binary.path); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (p *plugin) readModule(ctx context.Context, opts *Options, built buildRecord) error {
@@ -215,8 +230,7 @@ func (p *plugin) readModule(ctx context.Context, opts *Options, built buildRecor
 	if p.module, err = opts.tools.Module(ctx, opts.Dir); err != nil {
 		return err
 	}
-	if p.module.Version != built.sdk || p.module.Replaced != built.replaced ||
-		p.module.Sum != "" && built.sum != "" && p.module.Sum != built.sum {
+	if p.module.Version != built.sdk || p.module.Sum != "" && built.sum != "" && p.module.Sum != built.sum {
 		return fmt.Errorf("pack: the binary links SDK %s and the module of the source is %s", built.sdk, p.module.Version)
 	}
 	data, err := readFile(p.module.Dir, "pkg/contract/index.json", contract.MaxIndexBytes)
@@ -227,8 +241,25 @@ func (p *plugin) readModule(ctx context.Context, opts *Options, built buildRecor
 		return err
 	}
 	sum := sha256.Sum256(data)
-	p.indexID = digestPrefix + hex.EncodeToString(sum[:])
+	p.indexData, p.indexID = data, digestPrefix+hex.EncodeToString(sum[:])
 	p.snapshots = filepath.Join(p.module.Dir, "pkg", "contract", "snapshots")
+	return nil
+}
+
+// sameCopy refuses a development binary that was not built with the SDK of the source. A build against a local copy
+// has no version or sum to compare, and its go.mod may spell two folders alike; every plugin binary holds the index of
+// the SDK that it was built with.
+func (p *plugin) sameCopy(binary string) error {
+	if p.module.Version != develSDK {
+		return nil
+	}
+	holds, err := holdsText(binary, string(p.indexData))
+	if err != nil {
+		return err
+	}
+	if !holds {
+		return errors.New("pack: a binary was built with another copy of the SDK than the source's: build it again")
+	}
 	return nil
 }
 
@@ -246,6 +277,9 @@ func Describe(ctx context.Context, opts Options, binary string) ([]byte, error) 
 	}
 	p := &plugin{}
 	if err = p.readModule(ctx, &opts, record); err != nil {
+		return nil, err
+	}
+	if err = p.sameCopy(binary); err != nil {
 		return nil, err
 	}
 	out, err := p.run(ctx, &opts, binary)
@@ -614,9 +648,14 @@ func hostIndex(host, hostSDK string) (contract.Index, error) {
 			return contract.Index{}, fmt.Errorf("pack: the contract index of %q cannot be read: %w", dir, err)
 		}
 		index, err := contract.ParseIndex(data)
-		if err == nil && (index.Build.Owner != owner || index.Build.Version == "") {
-			err = fmt.Errorf("pack: the header of the contract index of %q does not say that it is the %s's, "+
-				"of a version", dir, owner)
+		if err != nil {
+			return index, err
+		}
+		if err = contract.ValidateIndexHeader(index); err == nil && index.Build.Owner != owner {
+			err = fmt.Errorf("the owner is not %s", owner)
+		}
+		if err != nil {
+			err = fmt.Errorf("pack: the header of the contract index of %q cannot be believed: %w", dir, err)
 		}
 		return index, err
 	}

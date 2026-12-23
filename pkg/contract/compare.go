@@ -319,6 +319,10 @@ func validateSnapshot(snapshot Snapshot, full bool) error {
 }
 
 // validateHeader checks what an index says about itself, apart from its surfaces.
+// ValidateIndexHeader is what a checker asks of the header of an index before it believes it: the format, a known
+// owner, a printable version, a commit that is empty or a hex digest, and a bounded count of surfaces.
+func ValidateIndexHeader(index Index) error { return validateHeader(index) }
+
 func validateHeader(index Index) error {
 	switch {
 	case index.Format != IndexFormat:

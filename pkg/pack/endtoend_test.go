@@ -52,7 +52,7 @@ func TestABuiltPluginIsPacked(t *testing.T) {
 	t.Setenv("GOPROXY", "off")
 	t.Setenv("GOFLAGS", "-mod=mod")
 	dir := sourceModule(t)
-	binary := filepath.Join(dir, "bin", hostPlatform, "plugin")
+	binary := filepath.Join(dir, "bin", hostPlatform, pack.BinaryName(hostPlatform))
 	build := exec.CommandContext(t.Context(), "go", "build", "-o", binary, ".")
 	build.Dir = dir
 	out, err := build.CombinedOutput()

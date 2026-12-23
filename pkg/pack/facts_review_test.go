@@ -30,7 +30,7 @@ func TestAChangeWhileThePackReadsFailsIt(t *testing.T) {
 		t.Helper()
 		require.NoError(t, os.WriteFile(filepath.Join(opts.Dir, filepath.FromSlash(name)), []byte(content), 0o600))
 	}
-	binary := "bin/" + hostPlatform + "/plugin"
+	binary := "bin/" + hostPlatform + "/" + pack.BinaryName(hostPlatform)
 	for name, during := range map[string]func(t *testing.T, tools *pack.Tools, opts pack.Options){
 		"the binary while it describes": func(t *testing.T, tools *pack.Tools, opts pack.Options) {
 			describe := tools.Describe
@@ -86,10 +86,13 @@ func TestADevelopmentBinaryIsRunOnlyWhenItCanDescribe(t *testing.T) {
 	} {
 		b := fake(t)
 		opts := backendPlugin(t, b)
-		put(t, opts.Dir, "bin/"+hostPlatform+"/plugin", content)
+		index, err := os.ReadFile(filepath.Join(b.sdk, "pkg", "contract", "index.json"))
+		require.NoError(t, err)
+		content = string(index) + content
+		put(t, opts.Dir, "bin/"+hostPlatform+"/"+pack.BinaryName(hostPlatform), content)
 		tools := b.tools()
 		tools.Module = func(context.Context, string) (pack.Module, error) {
-			return pack.Module{Dir: b.sdk, Version: "(devel)", Replaced: "../plugin-sdk"}, nil
+			return pack.Module{Dir: b.sdk, Version: "(devel)"}, nil
 		}
 		tools.BuildInfo = func(string) (*debug.BuildInfo, error) {
 			goos, goarch, _ := strings.Cut(hostPlatform, "_")
@@ -102,7 +105,7 @@ func TestADevelopmentBinaryIsRunOnlyWhenItCanDescribe(t *testing.T) {
 				}},
 			}, nil
 		}
-		_, err := pack.Build(t.Context(), pack.WithTools(opts, tools))
+		_, err = pack.Build(t.Context(), pack.WithTools(opts, tools))
 		if runs {
 			require.NoError(t, err)
 			require.Equal(t, 1, *b.ran)
@@ -149,7 +152,7 @@ func TestLinksAndBinariesWithNoBackendAreRefused(t *testing.T) {
 	noArchive(t, opts)
 
 	dir := fixture(t, "data-only")
-	put(t, dir, "bin/"+hostPlatform+"/plugin", "x")
+	put(t, dir, "bin/"+hostPlatform+"/"+pack.BinaryName(hostPlatform), "x")
 	data := pack.Options{Dir: dir, Binaries: filepath.Join(dir, "bin"), Out: filepath.Join(dir, "dist")}
 	_, err = pack.Build(t.Context(), pack.WithTools(data, fake(t).tools()))
 	require.ErrorContains(t, err, "binaries")
@@ -170,54 +173,69 @@ func TestADescribeRunHasItsOwnSession(t *testing.T) {
 	require.Equal(t, cmd.Process.Pid, session)
 }
 
-// buildsAgainst is a tool set whose binaries link a local copy of the SDK: each platform's the folder that folders
-// names, and the source the folder source.
-func buildsAgainst(b built, source string, folders map[string]string) pack.Tools {
+// development is a tool set whose binaries, and whose source, link a local copy of the SDK.
+func development(b built) pack.Tools {
 	tools := b.tools()
 	info := tools.BuildInfo
 	tools.BuildInfo = func(path string) (*debug.BuildInfo, error) {
 		read, err := info(path)
 		if err == nil {
-			folder := folders[filepath.Base(filepath.Dir(path))]
-			read.Deps[0].Replace = &debug.Module{Path: folder}
+			// Two checkouts write their replacement alike: the string says nothing of what was built.
+			read.Deps[0].Replace = &debug.Module{Path: "../sdk"}
 		}
 		return read, err
 	}
 	tools.Module = func(context.Context, string) (pack.Module, error) {
-		return pack.Module{Dir: b.sdk, Version: "(devel)", Replaced: source}, nil
+		return pack.Module{Dir: b.sdk, Version: "(devel)"}, nil
 	}
 	return tools
 }
 
-// Two local copies of the SDK are two SDKs, and the one that a binary links is the one of the source.
-func TestLocalReplacementsKeepTheirIdentity(t *testing.T) {
+// builtWith is the bytes of a development binary that can describe and holds the index of the SDK folder.
+func builtWith(t *testing.T, sdk, platform string) string {
+	t.Helper()
+	index, err := os.ReadFile(filepath.Join(sdk, "pkg", "contract", "index.json"))
+	require.NoError(t, err)
+	return contract.DescribeFormat + platform + string(index)
+}
+
+// Every development binary is built with the SDK of the source: it holds that SDK's index.
+func TestEachDevelopmentBinaryHoldsTheIndexOfTheSource(t *testing.T) {
 	other := "linux_arm64"
 	if hostPlatform == other {
 		other = "linux_amd64"
 	}
-	for name, c := range map[string]struct {
-		folders map[string]string
-		want    string
-	}{
-		"one platform against another tree": {map[string]string{hostPlatform: "../sdk", other: "/old"}, "two versions"},
-		"both against another tree":         {map[string]string{hostPlatform: "/old", other: "/old"}, "source"},
-		"the tree of the source":            {map[string]string{hostPlatform: "../sdk", other: "../sdk"}, ""},
-	} {
+	stales := map[string]string{"both": "", "the other platform's is older": other, "this one's": hostPlatform}
+	for name, stale := range stales {
 		t.Run(name, func(t *testing.T) {
 			b := fake(t)
 			opts := backendPlugin(t, b, other)
 			for _, platform := range []string{hostPlatform, other} {
-				put(t, opts.Dir, "bin/"+platform+"/plugin", contract.DescribeFormat+platform)
+				content := builtWith(t, b.sdk, platform)
+				if platform == stale {
+					content = strings.Replace(content, `"owner": "sdk"`, `"owner":  "sdk"`, 1)
+				}
+				put(t, opts.Dir, "bin/"+platform+"/"+pack.BinaryName(platform), content)
 			}
-			_, err := pack.Build(t.Context(), pack.WithTools(opts, buildsAgainst(b, "../sdk", c.folders)))
-			if c.want == "" {
+			_, err := pack.Build(t.Context(), pack.WithTools(opts, development(b)))
+			if stale == "" {
 				require.NoError(t, err)
 				return
 			}
-			require.ErrorContains(t, err, c.want)
+			require.ErrorContains(t, err, "another copy")
 			require.Zero(t, *b.ran)
 		})
 	}
+}
+
+// A Windows binary is plugin.exe.
+func TestAWindowsBinaryIsFoundByItsName(t *testing.T) {
+	b := fake(t)
+	opts := backendPlugin(t, b, "windows_amd64")
+	_, err := pack.Build(t.Context(), opts)
+	require.NoError(t, err)
+	_, members := read(t, filepath.Join(opts.Out, "backend-windows_amd64.tar.gz"))
+	require.Contains(t, members, "bin/plugin.exe")
 }
 
 // The UI build speaks for host surfaces only: what it says of an SDK surface is left out.
@@ -246,6 +264,8 @@ func TestAnIndexWithAnotherHeaderIsRefused(t *testing.T) {
 		"the host's with no version":  {"index.json", `"version":"0.37.0"`, `"version":""`},
 		"the SDK's of another owner":  {"pkg/contract/index.json", `"owner": "sdk"`, `"owner": "host"`},
 		"the SDK's with no version":   {"pkg/contract/index.json", `"version": "dev"`, `"version": ""`},
+		"a version of two lines":      {"index.json", `"version":"0.37.0"`, `"version":"0.37.0\nx"`},
+		"a commit that is not one":    {"index.json", `"version":"0.37.0"`, `"version":"0.37.0","commit":"not-hex"`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			host, _ := hostWithMember(t)
