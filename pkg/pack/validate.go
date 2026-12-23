@@ -68,10 +68,10 @@ func (c *collector) themes(meta *config.PluginMeta) error {
 		}
 		family, err := theme.ParseFamily(meta.ID, data)
 		if err != nil {
-			return invalidData(name, err)
+			return invalidData(name, brokenFamily)
 		}
 		if seen[family.ID] {
-			return invalidData(name, nil)
+			return invalidData(name, brokenFamilyTwice)
 		}
 		seen[family.ID] = true
 		c.add(name, data)
@@ -165,7 +165,7 @@ func (c *collector) visuals(meta *config.PluginMeta) error {
 	if last == "" {
 		last = manifestName
 	}
-	return invalidData(last, err)
+	return invalidData(last, brokenVisuals)
 }
 
 // agent loads the agent pack twice: from the folder, whose loader also refuses links and special files, and from the
@@ -216,7 +216,7 @@ func agentRefusal(found []agent.Finding) error {
 // validateText refuses a README or licence of a theme bundle that a host would refuse.
 func validateText(name string, data []byte) error {
 	if err := theme.ValidateArchiveText(data); err != nil {
-		return invalidData(name, err)
+		return invalidData(name, brokenText)
 	}
 	return nil
 }

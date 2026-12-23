@@ -60,6 +60,25 @@ func (e *InvalidError) Error() string {
 	return text
 }
 
+// broken is a rule of the archive that a file breaks, in a sentence of the packer's own, which holds nothing that the
+// file chose and so is quoted by K010 (see contract.DataFileInvalid).
+type broken string
+
+// ValueFreeProblem gives the sentence: a broken rule is about the whole file.
+func (b broken) ValueFreeProblem() (string, int, string) { return "", 0, string(b) }
+
+const (
+	brokenMissing     broken = "the manifest names this file, and it is not there or is over its size limit."
+	brokenSize        broken = "the file is over its size limit."
+	brokenUndeclared  broken = "the manifest declares no such file, or it is one that may run."
+	brokenFamily      broken = "the file is not a theme family that a host loads."
+	brokenFamilyTwice broken = "another theme family of the manifest has the same id."
+	brokenVisuals     broken = "the file is not part of a visual pack that a host loads."
+	brokenIconPath    broken = "icon_url is not the path of an svg, png, webp or jpeg image in the archive."
+	brokenIconContent broken = "the content of the icon is not of the kind that its name says."
+	brokenText        broken = "the text is not one that a host shows."
+)
+
 func invalidData(file string, problem any) error {
 	return &InvalidError{Findings: []contract.Finding{contract.DataFileInvalid(file, problem)}}
 }
@@ -135,7 +154,7 @@ func (c *collector) file(name string, limit int) ([]byte, error) {
 func (c *collector) declared(name string, limit int) ([]byte, error) {
 	data, err := c.file(name, limit)
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errTooLarge) {
-		return nil, invalidData(name, nil)
+		return nil, invalidData(name, brokenMissing)
 	}
 	return data, err
 }
@@ -257,7 +276,7 @@ func (c *collector) documents(meta *config.PluginMeta) error {
 		}
 		data, ok, err := c.present(name, limit)
 		if bundle && errors.Is(err, errTooLarge) {
-			return invalidData(name, nil)
+			return invalidData(name, brokenSize)
 		}
 		if err != nil {
 			return err
@@ -290,14 +309,14 @@ func (c *collector) icon(meta *config.PluginMeta) error {
 	_, held := c.held[name]
 	if strings.ContainsAny(declared, "\\:?#\x00") || !fs.ValidPath(name) || name == "." || iconMatches(name) == nil ||
 		meta.IsThemeBundle() && !held {
-		return invalidData(manifestName, nil)
+		return invalidData(manifestName, brokenIconPath)
 	}
 	data, err := c.iconBytes(name)
 	if err != nil {
 		return err
 	}
 	if !iconMatches(name)(data) {
-		return invalidData(name, nil)
+		return invalidData(name, brokenIconContent)
 	}
 	c.add(name, data)
 	return nil
@@ -311,7 +330,7 @@ func (c *collector) iconBytes(name string) ([]byte, error) {
 	}
 	data, err := readFile(c.src.UIDir, name, maxIconBytes)
 	if errors.Is(err, errTooLarge) {
-		return nil, invalidData(name, nil)
+		return nil, invalidData(name, brokenSize)
 	}
 	if err != nil {
 		return nil, err
