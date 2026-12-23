@@ -315,10 +315,12 @@ func (c *Controller[T]) Features(ctx context.Context) (FeatureSet, error) {
 	// Capability.Patch say which verbs answer one.
 	mutates := c.cfg.ResolveRegistration != nil
 	patches := mutates
+	pins := false
 	for _, registration := range c.cfg.Registrations {
 		actionCatalog = actionCatalog || len(registration.Actions) != 0
 		streamingActions = streamingActions || registration.StreamAction != nil
 		actionAccess = actionAccess || registration.ActionAccess != nil
+		pins = pins || registration.PinsRevision
 		mutates = mutates || registration.MutateDryRun != nil
 		patches = patches || registration.MutatePatch != nil
 	}
@@ -331,6 +333,9 @@ func (c *Controller[T]) Features(ctx context.Context) (FeatureSet, error) {
 	}
 	if actionAccess {
 		features.Traits = append(features.Traits, FeatureActionAccess)
+	}
+	if pins {
+		features.Traits = append(features.Traits, FeatureActionRevision)
 	}
 	if mutates {
 		features.Traits = append(features.Traits, FeatureMutationDryRun)

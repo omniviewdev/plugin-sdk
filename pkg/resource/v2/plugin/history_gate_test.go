@@ -25,7 +25,11 @@ const v037Announces = "scopeValuesWatch,derivedFacts,environmentIdentity,history
 
 // thisSDKAnnounces is what Client announces on every call: every extension trait
 // this SDK's host side understands.
-const thisSDKAnnounces = beforeAgentValuesAnnounces + ",agentValues"
+const thisSDKAnnounces = beforeActionRevisionAnnounces + ",actionRevision"
+
+// beforeActionRevisionAnnounces is what the client of SDK v0.65.0 announces: every trait of this SDK but the revision
+// of an action.
+const beforeActionRevisionAnnounces = beforeAgentValuesAnnounces + ",agentValues"
 
 // beforeAgentValuesAnnounces is what the client of SDK v0.64.0 announces: every trait of this SDK but what agents may
 // read.

@@ -345,6 +345,9 @@ func toActionRequest(v ActionRequest) *resourcepb.ActionInput {
 	if v.ExpectedDescriptor != nil {
 		p.ExpectedDescriptorJson, _ = json.Marshal(v.ExpectedDescriptor)
 	}
+	if v.ExpectedRevision != nil {
+		p.ExpectedRevision = new(*v.ExpectedRevision)
+	}
 	return p
 }
 
@@ -795,6 +798,9 @@ func (d *adapterDecoder) action(p *resourcepb.ActionInput) ActionRequest {
 		} else {
 			v.ExpectedDescriptor = &descriptor
 		}
+	}
+	if p.ExpectedRevision != nil {
+		v.ExpectedRevision = new(p.GetExpectedRevision())
 	}
 	if p.Reference != nil && p.TypeTarget != nil {
 		d.fail("action allows at most one target")

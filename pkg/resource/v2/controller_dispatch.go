@@ -454,6 +454,10 @@ func (c *Controller[T]) beginAction(ctx context.Context, request ActionRequest, 
 	} else if run.descriptor.ConnectionOwner == "" {
 		_, err = c.admitCatalog(run.ctx, "", request.Route)
 	}
+	// A handler that does not look at the revision would write whatever the object is at.
+	if err == nil && request.ExpectedRevision != nil && !run.registration.PinsRevision {
+		err = NewError(errorCodeUnsupported, "Action does not run against a revision.")
+	}
 	if err != nil {
 		run.done()
 	}

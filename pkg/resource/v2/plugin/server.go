@@ -439,6 +439,22 @@ func (s *server) dispatchMutate(ctx context.Context, op *resourcepb.Request_Muta
 // implements, and it answers only a host that announced actionPreview, for an action
 // whose pinned descriptor declares a preview. A preview changes nothing, so no error
 // of it is an unknown outcome.
+// admitRevision refuses a request pinned to a revision for a provider that does not state FeatureActionRevision: it
+// would write whatever the object is at.
+func (s *server) admitRevision(ctx context.Context, in resourcev2.ActionRequest) error {
+	if in.ExpectedRevision == nil {
+		return nil
+	}
+	features, err := resourcev2.DetectFeatures(ctx, s.impl)
+	if err != nil {
+		return err
+	}
+	if !features.Has(resourcev2.FeatureActionRevision) {
+		return unsupported("action revisions are not supported")
+	}
+	return nil
+}
+
 func (s *server) dispatchActionPreview(
 	ctx context.Context,
 	op *resourcepb.Request_Action,
@@ -461,6 +477,9 @@ func (s *server) dispatchActionPreview(
 		return nil, err
 	}
 	if err = checkDispatchPin(in); err != nil {
+		return nil, err
+	}
+	if err = s.admitRevision(ctx, in); err != nil {
 		return nil, err
 	}
 	if err = s.checkActionRoute(ctx, actionRoute(op.Action)); err != nil {
@@ -493,6 +512,10 @@ func (s *server) dispatchActionPreview(
 	if err = s.checkActionRoute(ctx, op.Action.GetRoute()); err != nil {
 		return nil, err
 	}
+	// An older host refuses a preview with a member it does not know.
+	if !announcesFeature(ctx, resourcev2.FeatureActionRevision) {
+		preview.Revision = ""
+	}
 	raw, err := preview.MarshalJSON()
 	if err != nil {
 		return nil, err
@@ -513,6 +536,9 @@ func (s *server) dispatchAction(ctx context.Context, op *resourcepb.Request_Acti
 		return nil, err
 	}
 	if err = checkDispatchPin(in); err != nil {
+		return nil, err
+	}
+	if err = s.admitRevision(ctx, in); err != nil {
 		return nil, err
 	}
 	if err = s.checkActionRoute(ctx, actionRoute(op.Action)); err != nil {

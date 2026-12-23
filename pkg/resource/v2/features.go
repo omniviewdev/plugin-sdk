@@ -90,6 +90,14 @@ const (
 	// for an action whose descriptor declares preview dryRun: the trait says the plugin can
 	// answer a dry run, and the descriptor says which actions it answers for.
 	FeatureActionPreview Feature = "actionPreview"
+	// FeatureActionRevision is stated by a plugin whose writes can be pinned to the
+	// revision of their preview. A host that reads preview revisions announces it with
+	// every call: a plugin states it, and puts revision in a preview, only for such a
+	// host, since an older one refuses a member it does not know. A host sends
+	// ExpectedRevision only to a plugin that states it, which writes nothing and answers
+	// CONFLICT when the object is no longer at that revision, checked atomically with the
+	// write. A provider of a Controller declares it with Registration.PinsRevision.
+	FeatureActionRevision Feature = "actionRevision"
 	// FeatureActionAccess is stated by a plugin whose SDK answers the provider arm of
 	// availability: whether the person's own credential allows an action. A host that
 	// reads the answers announces it with every call, and a plugin states it only to a
@@ -234,6 +242,7 @@ var knownFeatures = []Feature{
 	FeaturePreparedActions,
 	FeatureActionReceipts,
 	FeatureActionPreview,
+	FeatureActionRevision,
 	FeatureActionAccess,
 	FeatureLinkKeys,
 	FeatureConnectionKeys,
@@ -264,6 +273,7 @@ var negotiatedFeatures = []Feature{
 	FeatureActionCancellation,
 	FeatureActionReceipts,
 	FeatureActionPreview,
+	FeatureActionRevision,
 	FeatureActionAccess,
 	FeatureLinkKeys,
 	FeatureConnectionKeys,
@@ -321,6 +331,7 @@ func DetectFeatures(ctx context.Context, p Provider) (FeatureSet, error) {
 		}
 		if _, installed := p.(ActionPreviewer); !installed {
 			f = withoutTrait(f, FeatureActionPreview)
+			f = withoutTrait(f, FeatureActionRevision)
 		}
 		if _, installed := p.(ActionAccessor); !installed {
 			f = withoutTrait(f, FeatureActionAccess)

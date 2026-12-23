@@ -513,6 +513,11 @@ message ActionInput {
   // action. It is opaque, bound to this call, and never logged. A plugin built before
   // it refuses the field as unknown, so the grant cannot be dropped silently.
   bytes delegation_token = 9;
+  // expected_revision is the revision of the preview that a person saw: the plugin
+  // writes nothing and answers CONFLICT when the object is no longer at it. A host sends
+  // it only to a plugin that states actionRevision. A plugin built before it refuses the
+  // field as unknown.
+  optional string expected_revision = 10;
 }
 
 // Every call negotiates resource wire version independently of utility transports.

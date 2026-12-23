@@ -104,6 +104,12 @@ type Registration[ClientT any] struct {
 	// descriptor that declares a preview needs it, and an action that declares none is
 	// never previewed: the SDK never calls Action for a dry run.
 	PreviewAction func(context.Context, *ClientT, ActionRequest) (sdkaction.Preview, error)
+	// PinsRevision says that PreviewAction returns the Revision of the object it read, and
+	// that Action and StreamAction write nothing and answer CONFLICT when a request's
+	// ExpectedRevision is no longer that of the object, checked atomically with the write.
+	// The controller states FeatureActionRevision when a registration pins, and refuses a
+	// request with ExpectedRevision for one that does not.
+	PinsRevision bool
 	// ActionAccess answers the provider arm of availability for the actions whose
 	// descriptor declares Availability.Provider: whether the person's own credential
 	// allows them. A descriptor that declares the arm needs it, and a registration that

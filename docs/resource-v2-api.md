@@ -674,6 +674,16 @@ On the wire a dry run is `ActionInput.dry_run` (field 8) on the finite lane, and
 
 Call `client.PreviewActionPrepared(ctx, request, typ)` after discovery, as for `ActionPrepared`: it sends one RPC. `client.PreviewAction` does cold admission first. Both answer `UNSUPPORTED`, with nothing sent, when the plugin does not state `FeatureActionPreview` or the action's descriptor declares no preview.
 
+### Previewed revisions
+
+A person who approves a preview approves a change to the object as it was then. A plugin that can hold the write to that version says so:
+
+- `PreviewAction` sets `Preview.Revision`, an opaque text of at most 256 bytes with no control character: whatever the backend uses to tell one version of the object from another.
+- `Action` and `StreamAction` read `ActionRequest.ExpectedRevision`. When it is set, they **write nothing and answer `CONFLICT`** unless the object is still at it. The check is atomic with the write: a read followed by a write does not keep the promise.
+- A `Controller` registration declares this with `PinsRevision: true`; a direct provider states `FeatureActionRevision` (`actionRevision`) from `Features`. Do not declare it unless both sides of the promise hold.
+
+The SDK puts `revision` in a preview only for a host that announced `actionRevision`, and sends `ExpectedRevision` only to a plugin that states it; otherwise the call is `UNSUPPORTED` and reaches no handler. A registration that does not pin is never run against a revision. On the wire it is `ActionInput.expected_revision` (field 10).
+
 ### Provider access
 
 An action can ask the plugin whether the person's own credential allows it, so that a host can say why it is not offered. This is advisory availability for the UI. It never authorises: your `Action` handler must still enforce the credential when it runs, and an `allowed` answer never skips a confirmation. Declare the arm on the descriptor and answer it with `ActionAccess`:
@@ -775,6 +785,7 @@ Call `Features` on the same `pkg/resource/v2/plugin.Client` you will use for the
 | `FeatureActionCancellation` (`actionCancellation`) | The transport supports `OperationID` and `CancelAction`. |
 | `FeatureActionReceipts` (`actionReceipts`) | The transport can deliver typed affected events. This does not promise that any action reports receipts. |
 | `FeatureActionPreview` (`actionPreview`) | The plugin answers a dry run through `PreviewAction`. The descriptor's `Preview` says which actions it answers for. |
+| `FeatureActionRevision` (`actionRevision`) | The plugin's writes can be pinned to the revision of their preview. See [previewed revisions](#previewed-revisions). |
 
 The SDK client announces understood extensions with each request. The server advertises prepared dispatch, cancellation, receipts, and previews (when its provider implements `ActionPreviewer`, as a `Controller` does) only to callers that announce those traits. It validates producer receipts even when the caller did not announce `actionReceipts`, but then omits those events and still sends ordinary events. Treat missing receipt support as unavailable evidence. These traits are part of wire `5` negotiation, not a fallback for an incompatible wire version.
 

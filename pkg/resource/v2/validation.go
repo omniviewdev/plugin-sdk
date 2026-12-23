@@ -1402,6 +1402,9 @@ func ValidateActionRequest(v ActionRequest) error {
 	if err := admission(v); err != nil {
 		return err
 	}
+	if v.ExpectedRevision != nil && sdkaction.ValidRevision(*v.ExpectedRevision) != nil {
+		return invalid("invalid expected revision")
+	}
 	scope := v.Scope()
 	if scope != sdkaction.ScopePlugin {
 		if err := validateRoute(v.Route); err != nil {
