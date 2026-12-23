@@ -3,6 +3,44 @@
 The contract changes of each release of the SDK, from the snapshots of its surfaces (pkg/contract/snapshots).
 Written by hack/release.sh; do not edit a section by hand.
 
+## v0.68.0 - 2026-12-23
+
+### Contract changes
+
+- `sdk/manifest@1`: revision 0 → 1, 1 item added
+- `sdk/resource@5`: revision 7 → 8, 3 items added
+
+## Notes for plugin authors: v0.68.0
+
+No surface major moved, so no installed plugin and host have to move together.
+
+### A plugin that uses `*` or `optional` needs a minimum host version
+
+A host built on SDK v0.67.0 or earlier **refuses the whole plugin** whose `plugin.yaml` holds `*` or `optional`. Publish
+such a release with a minimum host version, and say so to people who install it by hand. See `docs/connections.md`.
+
+- An export may hold `*`: every type, for `catalog`, `get` and `enumerate`, never for `update`. A host lends it only when
+  it says in code (`config.LendEveryType()`) that it holds back sensitive types, types hidden from agents and write-only
+  values. No host does so yet: until one does, `*` lends nothing, and a requirement that needs it is refused.
+- A requirement with `optional: true` is one the plugin runs without. A host that does not act on it yet still does not
+  start the plugin without its owner.
+
+### What can break a build
+
+- `config.GrantConnections` takes `...config.GrantOption`: a call still builds, a use of the function as a value does not.
+
+### New for authors
+
+- `pkg/typeselect`: the one grammar of selectors of resource types, which checks, signals and visual rules now read.
+- `Catalog.Unread`: the types that a provider could not read, so that a type missing from its list is not taken to be gone.
+  Only a host that announces `catalogUnread` is sent it.
+
+### Fixed
+
+- An expected revision over the limit is answered `RESOURCE_LIMIT`.
+- `ov plugin`: a program that ran and failed exits as a tool failure (5). A description that the reader would refuse is
+  not written, and an archive whose writing fails at its end is not left behind.
+
 ## v0.67.0 - 2026-12-23
 
 ### Contract changes
