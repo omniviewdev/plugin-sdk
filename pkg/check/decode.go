@@ -101,6 +101,11 @@ func (e *decodeError) Error() string {
 	return text.String()
 }
 
+// ValueFreeProblem gives the path, line and sentence of the refusal, which hold nothing that the file chose.
+func (e *decodeError) ValueFreeProblem() (string, int, string) {
+	return renderPath(e.path), e.line, e.message
+}
+
 // within makes e a refusal of a member of the node that is being walked: it puts the step to the member first.
 func (e *decodeError) within(part pathPart) *decodeError {
 	e.path = append([]pathPart{part}, e.path...)

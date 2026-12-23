@@ -81,6 +81,12 @@ type Finding struct {
 	Message string `json:"message"`
 }
 
+// ValueFreeProblem gives the line and the sentence, which hold no text of the pack, to a report that quotes only such
+// problems (see contract.DataFileInvalid). The file is the caller's to name.
+func (f Finding) ValueFreeProblem() (string, int, string) {
+	return "", f.Line, f.Message
+}
+
 // HasErrors reports whether any finding is an error.
 func HasErrors(findings []Finding) bool {
 	for _, f := range findings {

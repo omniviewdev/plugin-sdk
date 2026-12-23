@@ -2,6 +2,8 @@ package contract_test
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -9,6 +11,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/agent"
+	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 )
 
@@ -116,7 +120,16 @@ func TestUIFactsReaderIsBoundedAndValueFree(t *testing.T) {
 		"an absolute path":    document(file("/assets/"+canary, digest)),
 		"a control character": document(file("assets/"+canary+"\x1b", digest)),
 		"a long path":         document(file("assets/"+canary+strings.Repeat("a", 600), digest)),
-		"a digest":            document(file("assets/a.js", canary)),
+		"a backslash":         document(file(`assets/a\`+canary, digest)),
+		"a replacement rune":  document(file("assets/"+canary+"\ufffd", digest)),
+		"a filler rune":       document(file("assets/"+canary+"\u3164", digest)),
+		"a blank braille":     document(file("assets/"+canary+"\u2800", digest)),
+		"a variation":         document(file("assets/"+canary+"\ufe0f", digest)),
+		"an empty version":    document(func(d map[string]any) { d["built"] = map[string]any{"kit": ""} }),
+		"an empty use digest": document(func(d map[string]any) {
+			d["uses"] = []any{map[string]any{"surface": "host/kit@0", "required": 0, "items": []any{}, "digest": ""}}
+		}),
+		"a digest": document(file("assets/a.js", canary)),
 		"a file twice": document(func(d map[string]any) {
 			files, ok := d["files"].([]any)
 			require.True(t, ok)
@@ -150,6 +163,76 @@ func TestUIFactsReaderIsBoundedAndValueFree(t *testing.T) {
 	}
 }
 
+// Only a problem of a type that declares its sentence value-free is quoted: any other error may hold a word of the
+// file, whatever it looks like.
+func TestDataFileInvalidQuotesOnlyValueFreeProblems(t *testing.T) {
+	const file = "checks/pack.yaml"
+	const generic = "checks/pack.yaml: the file does not match its format."
+	issue := check.Issue{Check: "c4n4ry", Field: "bind.*.history", Message: "is not a duration."}
+	data := contract.DataFileInvalid(file, issue)
+	require.Equal(t, "K010", data.Rule)
+	require.Equal(t, contract.SeverityError, data.Severity)
+	require.Equal(t, file, data.File)
+	require.Equal(t, "checks/pack.yaml: bind.*.history: is not a duration.", data.Message)
+	require.Equal(t, data, contract.DataFileInvalid(file, fmt.Errorf("c4n4ry: %w", issue)), "a wrapped problem")
+
+	_, refused := check.DecodePack([]byte("schema: 1\nc4n4ry: true\n"))
+	require.Error(t, refused)
+	decoded := contract.DataFileInvalid(file, refused)
+	require.NotEqual(t, generic, decoded.Message)
+	require.Equal(t, 2, decoded.Line)
+	require.NotContains(t, decoded.Message, "c4n4ry")
+
+	found := contract.DataFileInvalid("agent/a.md", agent.Finding{Line: 3, Message: "the heading is missing"})
+	require.Equal(t, "agent/a.md: the heading is missing", found.Message)
+	require.Equal(t, 3, found.Line)
+
+	for name, problem := range map[string]any{
+		"an error that quotes the file":    errors.New(`duplicate visual pack ID "c4n4ry"`),
+		"a string":                         "is c4n4ry",
+		"nothing":                          nil,
+		"a declared sentence of two lines": check.Issue{Field: "id", Message: "c4n4ry\nsecret"},
+		"a declared long sentence":         check.Issue{Field: "id", Message: "c4n4ry" + strings.Repeat("a", 300)},
+		"a declared path with a value":     check.Issue{Field: "id: c4n4ry", Message: "is not a check id."},
+	} {
+		require.Equal(t, generic, contract.DataFileInvalid(file, problem).Message, name)
+	}
+	unfit := contract.DataFileInvalid("../c4n4ry", issue)
+	require.Empty(t, unfit.File)
+	require.Equal(t, "A data file does not match its format.", unfit.Message)
+
+	quoted := contract.DataFileInvalid(`themes/a"b.json`, nil)
+	require.Equal(t, `"themes/a\"b.json": the file does not match its format.`, quoted.Message)
+}
+
+// The lists of facts are bounded while they are walked, before anything is decoded into them.
+func TestFactsListsAreBoundedBeforeDecoding(t *testing.T) {
+	uses := func(n, items int) string {
+		one := `{"surface":"host/kit@0","required":0,"items":[` + strings.TrimSuffix(strings.Repeat(`"",`, items), ",") + `]}`
+		return strings.TrimSuffix(strings.Repeat(one+",", n), ",")
+	}
+	for name, list := range map[string]string{
+		"too many uses":           uses(contract.MaxSurfaces+1, 0),
+		"too many items in one":   uses(1, contract.MaxFactItems+1),
+		"too many items together": uses(2, contract.MaxFactItems/2+1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			facts := `{"format":"omniview.plugin-facts/v1","plugin":{"id":"a","version":"1"},"uses":[` + list + `]}`
+			_, err := contract.ParseFacts([]byte(facts))
+			require.ErrorContains(t, err, "longer than the format allows")
+			ui := `{"format":"omniview.ui-facts/v1","pluginId":"a","built":{},"files":[],"uses":[` + list + `]}`
+			_, err = contract.ParseUIFacts([]byte(ui))
+			require.ErrorContains(t, err, "longer than the format allows")
+		})
+	}
+}
+
+func TestOnePlatformHasOneBinary(t *testing.T) {
+	facts := writerFacts()
+	facts.Binaries = append(facts.Binaries, contract.Binary{OS: "linux", Arch: "amd64", SHA256: strings.Repeat("0", 64)})
+	require.ErrorIs(t, contract.ValidateFacts(facts), contract.ErrInvalid)
+}
+
 func TestNewFindings(t *testing.T) {
 	for _, id := range []string{"K005", "K006", "K010", contract.RuleNoHost} {
 		rule, ok := contract.LookupRule(id)
@@ -173,25 +256,6 @@ func TestNewFindings(t *testing.T) {
 	bad := contract.CapabilityMismatch("c4n4ry secret")
 	require.Equal(t, "Declares a capability but does not serve it, or the reverse.", bad.Message)
 	require.Empty(t, bad.Item)
-
-	data := contract.DataFileInvalid("checks/pack.yaml", "checks[2].id", "is not a check id.")
-	require.Equal(t, "K010", data.Rule)
-	require.Equal(t, contract.SeverityError, data.Severity)
-	require.Equal(t, "checks/pack.yaml", data.File)
-	require.Equal(t, "checks/pack.yaml: checks[2].id: is not a check id.", data.Message)
-	require.Equal(t, "themes/a.json: is not JSON.", contract.DataFileInvalid("themes/a.json", "", "is not JSON.").Message)
-
-	const generic = "checks/pack.yaml: the file does not match its format."
-	for name, got := range map[string]contract.Finding{
-		"a sentence of two lines": contract.DataFileInvalid("checks/pack.yaml", "id", "yaml: c4n4ry\n  secret"),
-		"a long sentence":         contract.DataFileInvalid("checks/pack.yaml", "id", "c4n4ry"+strings.Repeat("a", 300)),
-		"a path with a value":     contract.DataFileInvalid("checks/pack.yaml", "id: c4n4ry", "is not a check id."),
-	} {
-		require.Equal(t, generic, got.Message, name)
-	}
-	unfit := contract.DataFileInvalid("../c4n4ry", "id", "is not a check id.")
-	require.Empty(t, unfit.File)
-	require.Equal(t, "A data file does not match its format.", unfit.Message)
 
 	absent := contract.NoHost()
 	require.Equal(t, contract.SeverityInfo, absent.Severity)

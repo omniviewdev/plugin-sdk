@@ -1,6 +1,7 @@
 package contract
 
 import (
+	"errors"
 	"io/fs"
 	"strings"
 )
@@ -38,10 +39,28 @@ func CapabilityMismatch(capability string) Finding {
 	return finding
 }
 
-// DataFileInvalid is K010: a data file of the archive that its validator refused. file is its path in the archive, path
-// the field in it, empty for the file as a whole, and message the validator's own sentence. The sentence is written
-// only when it is printable ASCII and the path is a field path, because the message of a decoder can quote the file.
-func DataFileInvalid(file, path, message string) Finding {
+// valueFree is what a problem of a validator has when it declares that its path and sentence hold nothing that the
+// file chose: check.Issue, the refusals of check.DecodePack and agent.Finding do.
+type valueFree interface {
+	// ValueFreeProblem returns the path of the field, the line or zero, and the sentence.
+	ValueFreeProblem() (string, int, string)
+}
+
+func valueFreeOf(problem any) (valueFree, bool) {
+	if declared, ok := problem.(valueFree); ok {
+		return declared, true
+	}
+	var declared valueFree
+	if err, ok := problem.(error); ok && errors.As(err, &declared) {
+		return declared, true
+	}
+	return nil, false
+}
+
+// DataFileInvalid is K010: a data file of the archive that its validator refused. file is its path in the archive and
+// problem what the validator returned, an error or an issue. Its sentence is written only when its type declares it
+// value-free (see valueFree), because the message of any other error can quote the file.
+func DataFileInvalid(file string, problem any) Finding {
 	finding := stageFinding("K010")
 	finding.Stage = stageData
 	if len(file) > maxPathBytes || !fs.ValidPath(file) || !printableASCII(file, maxPathBytes) {
@@ -49,13 +68,21 @@ func DataFileInvalid(file, path, message string) Finding {
 		return finding
 	}
 	finding.File = file
-	switch {
-	case !printableASCII(message, maxSentenceBytes) || path != "" && !validFieldPath(path):
-		finding.Message = file + ": the file does not match its format."
-	case path == "":
-		finding.Message = file + ": " + message
-	default:
-		finding.Message = sentence("K010", "file", file, "path", path, "message", message)
+	name := shown(file)
+	finding.Message = name + ": the file does not match its format."
+	declared, ok := valueFreeOf(problem)
+	if !ok {
+		return finding
+	}
+	path, line, message := declared.ValueFreeProblem()
+	if !printableASCII(message, maxSentenceBytes) || path != "" && !validFieldPath(path) {
+		return finding
+	}
+	finding.Line = max(line, 0)
+	if path == "" {
+		finding.Message = name + ": " + message
+	} else {
+		finding.Message = sentence("K010", "file", name, "path", path, "message", message)
 	}
 	return finding
 }
@@ -67,7 +94,7 @@ func NoHost() Finding { return stageFinding(RuleNoHost) }
 // validFieldPath is a path to a member of a document: names, dots and list indexes.
 func validFieldPath(path string) bool {
 	return path != "" && len(path) <= maxFieldPathBytes && !strings.ContainsFunc(path, func(r rune) bool {
-		return !isNameRune(r) && r != '[' && r != ']'
+		return !isNameRune(r) && r != '[' && r != ']' && r != '*'
 	})
 }
 

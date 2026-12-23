@@ -140,9 +140,14 @@ func ValidateFacts(facts Facts) error {
 			return err
 		}
 	}
-	for _, binary := range facts.Binaries {
+	for i, binary := range facts.Binaries {
 		if !validBinary(binary) {
 			return invalid("a binary is not a platform and a sha256 digest")
+		}
+		for _, earlier := range facts.Binaries[:i] {
+			if earlier.OS == binary.OS && earlier.Arch == binary.Arch {
+				return invalid("a platform has two binaries")
+			}
 		}
 	}
 	if err := validateUses(facts.Uses); err != nil {

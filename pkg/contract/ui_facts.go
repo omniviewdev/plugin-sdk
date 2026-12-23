@@ -1,6 +1,7 @@
 package contract
 
 import (
+	"encoding/json"
 	"io/fs"
 	"slices"
 	"strings"
@@ -45,8 +46,8 @@ type UIFacts struct {
 
 // ParseUIFacts reads a UI facts file as ParseFacts reads a facts file: through MaxUIFactsBytes, with the exact member
 // names, at most MaxUIFiles files, and then the checks of ValidateFacts on the id, the build versions and the uses.
-// Each file is a path under assets/ with its sha256, listed once. The errors are fixed sentences that hold none of the
-// document.
+// Each file is a path under assets/ with its sha256, listed once, and an optional member that is there holds a value.
+// The errors are fixed sentences that hold none of the document.
 func ParseUIFacts(data []byte) (UIFacts, error) {
 	var facts UIFacts
 	if err := decodeStrict(data, &facts, MaxUIFactsBytes); err != nil {
@@ -55,7 +56,35 @@ func ParseUIFacts(data []byte) (UIFacts, error) {
 	if err := validateUIFacts(facts); err != nil {
 		return UIFacts{}, err
 	}
+	if err := validatePresent(data); err != nil {
+		return UIFacts{}, err
+	}
 	return facts, nil
+}
+
+// validatePresent refuses an optional member that is there and empty, which the schema refuses and the decoded facts
+// cannot tell from an absent one.
+func validatePresent(data []byte) error {
+	var present struct {
+		Built map[string]string `json:"built"`
+		Uses  []struct {
+			Digest *string `json:"digest"`
+		} `json:"uses"`
+	}
+	if err := json.Unmarshal(data, &present); err != nil {
+		return ErrUnreadable
+	}
+	for _, version := range present.Built {
+		if version == "" {
+			return invalid("the build record holds an empty version")
+		}
+	}
+	for _, use := range present.Uses {
+		if use.Digest != nil && *use.Digest == "" {
+			return invalid("a use digest is not a sha256 digest")
+		}
+	}
+	return nil
 }
 
 func validateUIFacts(facts UIFacts) error {
@@ -89,5 +118,12 @@ func validateUIFacts(facts UIFacts) error {
 // could hide text where it is shown.
 func validAssetPath(path string) bool {
 	return len(path) <= maxPathBytes && utf8.ValidString(path) && strings.HasPrefix(path, uiAssetsPrefix) &&
-		fs.ValidPath(path) && !strings.ContainsFunc(path, func(r rune) bool { return r == '\\' || !unicode.IsPrint(r) })
+		fs.ValidPath(path) && !strings.ContainsFunc(path, func(r rune) bool { return r == '\\' || !visibleRune(r) })
+}
+
+// visibleRune is a printable character that shows as something: not the replacement character, a filler or other
+// default-ignorable code point, a variation selector or the blank braille pattern.
+func visibleRune(r rune) bool {
+	return unicode.IsPrint(r) && r != utf8.RuneError && r != '\u2800' &&
+		!unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r) && !unicode.Is(unicode.Variation_Selector, r)
 }

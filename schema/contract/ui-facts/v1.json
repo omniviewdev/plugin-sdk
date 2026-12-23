@@ -8,14 +8,14 @@
   "required": ["format", "pluginId", "built", "files", "uses"],
   "properties": {
     "format": { "const": "omniview.ui-facts/v1" },
-    "pluginId": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$" },
+    "pluginId": { "type": "string", "maxLength": 63, "pattern": "^[a-z0-9][a-z0-9._-]*$" },
     "built": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "runtime": { "type": "string", "minLength": 1 },
-        "kit": { "type": "string", "minLength": 1 },
-        "vitePreset": { "type": "string", "minLength": 1 }
+        "runtime": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "kit": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "vitePreset": { "type": "string", "minLength": 1, "maxLength": 128 }
       }
     },
     "files": {
@@ -27,13 +27,18 @@
         "additionalProperties": false,
         "required": ["path", "sha256"],
         "properties": {
-          "path": { "type": "string", "pattern": "^assets/." },
+          "path": {
+            "type": "string",
+            "maxLength": 512,
+            "pattern": "^assets(/([^./\\\\\u0000-\u001f\u007f-\u009f][^/\\\\\u0000-\u001f\u007f-\u009f]*|\\.[^./\\\\\u0000-\u001f\u007f-\u009f][^/\\\\\u0000-\u001f\u007f-\u009f]*|\\.\\.[^/\\\\\u0000-\u001f\u007f-\u009f]+))+$"
+          },
           "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
         }
       }
     },
     "uses": {
       "type": "array",
+      "maxItems": 1024,
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -47,6 +52,7 @@
           "required": { "type": "integer", "minimum": 0 },
           "items": {
             "type": "array",
+            "maxItems": 16384,
             "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*:[^\\s]+$" },
             "uniqueItems": true
           },

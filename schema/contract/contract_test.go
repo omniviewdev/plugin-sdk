@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -168,6 +171,11 @@ func TestSchemasAccept(t *testing.T) {
 	}
 }
 
+// uiPath gives the first file of a UI facts document another path.
+func uiPath(path string) func(map[string]any) {
+	return func(d map[string]any) { first(d, "files")["path"] = path }
+}
+
 // first returns the first element of the array stored under key.
 func first(document map[string]any, key string) map[string]any {
 	return document[key].([]any)[0].(map[string]any)
@@ -224,6 +232,33 @@ func TestSchemasRefuse(t *testing.T) {
 		{"facts: short binary hash", "facts/examples/backend-and-ui.json", func(d map[string]any) { first(d, "binaries")["sha256"] = "abc" }},
 		{"facts: duplicate item", "facts/examples/backend-and-ui.json", func(d map[string]any) {
 			first(d, "uses")["items"] = []any{"op:ancillary.describe", "op:ancillary.describe"}
+		}},
+		{"ui: a path above assets", "ui-facts/examples/pages.json", uiPath("assets/../a.js")},
+		{"ui: a dot segment", "ui-facts/examples/pages.json", uiPath("assets/./a.js")},
+		{"ui: an empty segment", "ui-facts/examples/pages.json", uiPath("assets//a.js")},
+		{"ui: a trailing slash", "ui-facts/examples/pages.json", uiPath("assets/a/")},
+		{"ui: a path elsewhere", "ui-facts/examples/pages.json", uiPath("other/a.js")},
+		{"ui: a backslash", "ui-facts/examples/pages.json", uiPath(`assets/a\b.js`)},
+		{"ui: a control character", "ui-facts/examples/pages.json", uiPath("assets/a\x1b.js")},
+		{"ui: a long path", "ui-facts/examples/pages.json", uiPath("assets/" + strings.Repeat("a", 512))},
+		{"ui: a long version", "ui-facts/examples/pages.json", func(d map[string]any) {
+			member(d, "built")["kit"] = strings.Repeat("1", 129)
+		}},
+		{"ui: a long plugin id", "ui-facts/examples/pages.json", func(d map[string]any) {
+			d["pluginId"] = strings.Repeat("a", 64)
+		}},
+		{"ui: too many files", "ui-facts/examples/pages.json", func(d map[string]any) {
+			d["files"] = slices.Repeat([]any{first(d, "files")}, 4097)
+		}},
+		{"ui: too many uses", "ui-facts/examples/pages.json", func(d map[string]any) {
+			d["uses"] = slices.Repeat([]any{first(d, "uses")}, 1025)
+		}},
+		{"ui: too many items", "ui-facts/examples/pages.json", func(d map[string]any) {
+			items := make([]any, 16385)
+			for i := range items {
+				items[i] = "export:" + strconv.Itoa(i)
+			}
+			first(d, "uses")["items"] = items
 		}},
 		{"report: unknown verdict", "verify-report/examples/fail.json", func(d map[string]any) { d["verdict"] = "incompatible" }},
 		{"report: tier out of range", "verify-report/examples/fail.json", func(d map[string]any) { d["tier"] = 4 }},
