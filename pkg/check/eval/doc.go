@@ -57,5 +57,9 @@
 //
 // at is a timestamp. A list beyond its cap is over-budget, and a value beyond the protocol's rule for one
 // (resourcev2.ValidateValue) is over-budget or invalid by that rule. The params of a fix and its rollback also
-// read evidence.<name>; they are compiled and not run.
+// read evidence.<name>.
+//
+// An offer says what the params of each fix read (ParamReads), so that a host can refuse one that reads what it would
+// not show. A path is told whole: self.body.items.filter(i, i.ok)[0].name reads every member of the elements it keeps,
+// not only the name. A key that is computed reads any member of what it indexes.
 package eval

@@ -31,6 +31,9 @@ type FixCall struct {
 	Rollback json.RawMessage
 	// Reason says why the fix cannot be bound, or is empty.
 	Reason check.Reason
+	// Reads is what the params and the rollback params read of the object. It is the program's: a caller does not
+	// change it.
+	Reads ParamReads
 }
 
 // Offer is one part of one subject judged, and what its fixes would call.
@@ -103,7 +106,7 @@ func (b *binding) bindFixes(ctx context.Context, p *Program, taken *capture) ([]
 		fix := &p.fixes[i]
 		// Each fix has a budget of its own, which its params and those of its rollback share.
 		b.meter = meter{spent: 0}
-		call := FixCall{ID: fix.id, Params: nil, Rollback: nil, Reason: ""}
+		call := FixCall{ID: fix.id, Params: nil, Rollback: nil, Reason: "", Reads: fix.reads}
 		params, reason := b.bindParams(fix.params)
 		var rollback json.RawMessage
 		if reason == "" && fix.undone {
