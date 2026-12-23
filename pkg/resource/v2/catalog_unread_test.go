@@ -46,9 +46,6 @@ func TestUnreadCrossesTheWire(t *testing.T) {
 	}
 }
 
-// A list that breaks a rule is found by the author's tests. A live catalog is never refused for it: the SDK repairs it
-// as it sends it, and a host that is sent one as it is cannot tell what was not read, so it reads that everything may
-// be, and counts it.
 // repairs are the lists as an author may write them and as they are sent and read.
 func repairs() map[string]struct{ written, sent []string } {
 	return map[string]struct{ written, sent []string }{
@@ -76,6 +73,9 @@ func TestAListIsRepairedAsItIsSentAndReadFromJSON(t *testing.T) {
 	}
 }
 
+// A list that breaks a rule is found by the author's tests. A live catalog is never refused for it: the SDK repairs it
+// as it sends it, and a host that is sent one as it is cannot tell what was not read, so it reads that everything may
+// be, and counts it.
 func TestABadUnreadListIsRefusedToItsAuthorAndReadAsEverything(t *testing.T) {
 	for name, unread := range map[string][]string{
 		"too many":             selectors(resourcev2.MaxCatalogUnread + 1),

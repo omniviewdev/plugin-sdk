@@ -411,8 +411,9 @@ type Catalog struct {
 	//
 	// There are at most MaxCatalogUnread selectors of at most 256 bytes without control or format characters, sorted and
 	// none twice; a provider with more states "*". ValidateAuthoredCatalog holds an author's tests to that. A live
-	// catalog is never refused for this member: the SDK sorts it and drops repeats as it sends it, and states "*" for a
-	// list it cannot repair; a host that is sent such a list reads "*" and counts it in Dropped.
+	// catalog is not refused for this member, unless a selector is not valid UTF-8, as no text of a catalog may be: the
+	// SDK sorts it and drops repeats as it sends it, and states "*" for a list it cannot repair; a host that is sent such
+	// a list reads "*" and counts it in Dropped.
 	//
 	// Unread is part of what a catalog says, so a change of it changes Revision. The SDK's Controller binds it into the
 	// revision it gives; a provider of its own writes its revision and has this duty itself. A plugin sends the member
