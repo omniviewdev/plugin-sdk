@@ -77,7 +77,7 @@ type tools struct {
 
 func (o *Options) defaultTools() {
 	if o.tools.BuildInfo == nil {
-		o.tools.BuildInfo = readBuildInfo
+		o.tools.BuildInfo = guardedBuildInfo
 	}
 	if o.tools.Module == nil {
 		o.tools.Module = findModule

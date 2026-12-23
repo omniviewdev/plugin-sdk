@@ -50,3 +50,11 @@ func TestACompressedSectionNameTableIsNotInflated(t *testing.T) {
 		require.ErrorContains(t, err, "compressed")
 	}
 }
+
+// Build reads binaries that its author made or was handed, so it reads them as Verify does.
+func TestBuildReadsBuildInfoWithTheGuardedReader(t *testing.T) {
+	var options Options
+	options.defaultTools()
+	_, err := options.tools.BuildInfo(compressedNames(t, binary.LittleEndian))
+	require.ErrorIs(t, err, errCompressedNames)
+}

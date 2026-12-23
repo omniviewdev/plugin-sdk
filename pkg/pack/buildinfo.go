@@ -2,7 +2,6 @@ package pack
 
 import (
 	"context"
-	"debug/buildinfo"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,8 +13,6 @@ import (
 
 // buildInfoReader reads the Go build info of a binary without running it.
 type buildInfoReader func(path string) (*debug.BuildInfo, error)
-
-func readBuildInfo(path string) (*debug.BuildInfo, error) { return buildinfo.ReadFile(path) }
 
 // Module is the SDK module that a plugin's source builds against.
 type Module struct {
