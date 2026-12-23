@@ -38,6 +38,8 @@ type Member struct {
 	path   string
 	size   int64
 	digest string
+	// folder is an entry of a folder, which only an archive that is read holds.
+	folder bool
 }
 
 // NewMember is a member of bytes, mode 0644, for what a caller adds to the members of Collect.
@@ -113,6 +115,8 @@ func rank(name string) int {
 func checkNames(members []Member) error {
 	spelled := map[string]string{}
 	files := map[string]bool{}
+	// named are the folders that have an entry of their own.
+	named := map[string]bool{}
 	for _, member := range members {
 		name := member.Name
 		if !fs.ValidPath(name) || name == "." || !portable(name) {
@@ -121,10 +125,18 @@ func checkNames(members []Member) error {
 		if reserved(name) {
 			return fmt.Errorf("pack: %q is in a folder that the host keeps for itself", name)
 		}
-		for prefix := name; prefix != "."; prefix = path.Dir(prefix) {
-			folded := strings.ToLower(prefix)
+		// A portable name is ASCII, so it folds once and byte for byte, and each folder of it is a slice of both.
+		lower := strings.ToLower(name)
+		if member.folder {
+			if named[lower] {
+				return fmt.Errorf("pack: %q is there twice", name)
+			}
+			named[lower] = true
+		}
+		for end := len(name); end > 0; end = strings.LastIndexByte(name[:end], '/') {
+			prefix, folded := name[:end], lower[:end]
 			earlier, seen := spelled[folded]
-			file := prefix == name
+			file := end == len(name) && !member.folder
 			if seen && (earlier != prefix || file || files[folded]) {
 				return fmt.Errorf("pack: %q and %q are one name where case does not count", earlier, prefix)
 			}
@@ -170,7 +182,8 @@ func checkDataOnly(members []Member) error {
 		name := strings.ToLower(member.Name)
 		base := path.Base(name)
 		if name == "bin" || name == "backend/bin" || strings.HasPrefix(name, "bin/") ||
-			strings.HasPrefix(name, "backend/bin/") || base == "plugin" || base == "plugin.exe" {
+			strings.HasPrefix(name, "backend/bin/") ||
+			!member.folder && (base == "plugin" || base == "plugin.exe" || member.mode&^dataModes != 0) {
 			return fmt.Errorf("pack: a plugin of data only cannot hold %q", member.Name)
 		}
 	}

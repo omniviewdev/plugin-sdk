@@ -1,26 +1,32 @@
 package pack
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
-	"debug/buildinfo"
 	"encoding/hex"
 	"errors"
+	"io"
 	"io/fs"
-	"maps"
 	"os"
+	"path"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"testing/fstest"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/omniviewdev/plugin-sdk/pkg/agent"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 )
 
 // VerifyOptions is what Verify is given: an archive and, to judge its surfaces, a host's two folders.
 type VerifyOptions struct {
+	// Archive is a plugin archive, or the folder of an unpacked one.
 	Archive string
 	// Host is a contractindex folder and HostSDK the SDK module folder that the host pins; both or neither.
 	Host, HostSDK string
@@ -29,17 +35,17 @@ type VerifyOptions struct {
 	limits    archiveLimits
 }
 
-// Verify checks a plugin archive: its manifest and data files, its contract.json against what the archive holds, and,
-// with a host, what the facts say the plugin uses against what the host offers. It reads the archive in one pass,
-// extracts nothing and executes nothing. An archive that it will not read is an *ArchiveError; what it finds in one
-// is in the report.
+// Verify checks a plugin archive: its manifest and data files by the rules that a host has for an install, its
+// contract.json against what the archive holds, and, with a host, what the facts say the plugin uses against what the
+// host offers. It reads the archive in one pass, extracts nothing and executes nothing. An archive that it will not
+// read is an *ArchiveError; what it finds in one is in the report.
 func Verify(ctx context.Context, opts VerifyOptions) (contract.VerifyReport, error) {
 	none := contract.VerifyReport{}
 	if (opts.Host == "") != (opts.HostSDK == "") {
 		return none, ErrHostPair
 	}
 	if opts.buildInfo == nil {
-		opts.buildInfo = buildinfo.ReadFile
+		opts.buildInfo = guardedBuildInfo
 	}
 	if opts.limits == (archiveLimits{}) {
 		opts.limits = archiveLimits{bytes: maxArchiveBytes, entries: maxArchiveEntries}
@@ -65,6 +71,9 @@ func verifyIn(ctx context.Context, spool string, opts *VerifyOptions) (contract.
 	if err != nil {
 		return none, err
 	}
+	if loaded {
+		findings = append(findings, unmet(found, meta)...)
+	}
 	findings = append(findings, mismatched(found, meta, loaded, opts.buildInfo)...)
 	subject := contract.Plugin{ID: meta.ID, Version: meta.Version}
 	report, err := judge(opts, subject, found.data[contract.FactsFile])
@@ -72,19 +81,31 @@ func verifyIn(ctx context.Context, spool string, opts *VerifyOptions) (contract.
 		return none, err
 	}
 	if loaded {
-		report.Subject = subject
+		// The manifest's text is a subject only as the checker takes one.
+		report.Subject = contract.Check(contract.NoFacts(subject), contract.Index{}).Subject
 	}
 	return report.Add(findings...), nil
 }
 
-// checkData holds the manifest and the data files to the validators that a pack holds them to: K009 and K010. loaded
-// is false for an archive with no manifest that loads.
+func manifestFinding(key, sentence string) []contract.Finding {
+	return contract.ManifestFindings([]contract.ManifestProblem{{Key: key, Sentence: sentence}})
+}
+
+// checkData holds the manifest and the data files to what a pack and a host hold them to: K009 and K010. loaded is
+// false for an archive with no manifest that loads.
 func checkData(found contents) (config.PluginMeta, bool, []contract.Finding, error) {
-	// Sealed: the collector reads what the archive holds, and nothing of any folder.
-	c := &collector{held: map[string]int{}, sealed: true}
-	for _, name := range slices.Sorted(maps.Keys(found.data)) {
-		c.add(name, found.data[name])
+	manifest, held := found.data[manifestName]
+	if !held {
+		return config.PluginMeta{}, false, manifestFinding("", ""), nil
 	}
+	manifest = hostManifest(manifest)
+	// The collector reads what the archive holds, and nothing of any folder.
+	c := &collector{held: map[string]int{}, source: func(name string, limit int) ([]byte, error) {
+		if name == manifestName {
+			return manifest, nil
+		}
+		return found.read(name, limit)
+	}}
 	var findings []contract.Finding
 	refused := func(err error) error {
 		var invalid *InvalidError
@@ -95,37 +116,126 @@ func checkData(found contents) (config.PluginMeta, bool, []contract.Finding, err
 		return err
 	}
 	meta, err := c.manifest()
-	if errors.Is(err, fs.ErrNotExist) {
-		findings = contract.ManifestFindings([]contract.ManifestProblem{{}})
-		return config.PluginMeta{}, false, findings, nil
-	}
 	if err != nil {
-		return config.PluginMeta{}, false, findings, refused(err)
+		err = refused(err)
+		return config.PluginMeta{}, false, findings, err
 	}
-	for _, step := range []func(*config.PluginMeta) error{c.themes, c.checks, c.visuals, c.sealedAgent} {
+	for _, step := range []func(*config.PluginMeta) error{
+		c.themes, c.checks, c.visuals, c.sealedAgent(found), c.icon, c.documents,
+	} {
 		if err = refused(step(&meta)); err != nil {
 			return config.PluginMeta{}, false, nil, err
 		}
 	}
-	return meta, true, findings, nil
+	if invalid := meta.Validate(); invalid != nil {
+		findings = append(findings,
+			contract.ManifestFindings([]contract.ManifestProblem{contract.ManifestProblemOf(invalid)})...)
+	}
+	if ident.CheckPluginID(meta.ID) != nil {
+		findings = append(findings, manifestFinding("id", "a host refuses this id")...)
+	}
+	return meta, true, append(findings, forbidden(found, c, meta)...), nil
+}
+
+// hostManifest is the manifest as a host loads it: a telemetry block that is invalid is dropped, and the plugin loads.
+func hostManifest(data []byte) []byte {
+	var meta config.PluginMeta
+	if !errors.Is(meta.Load(bytes.NewReader(data)), config.ErrInvalidTelemetry) {
+		return data
+	}
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	var document, extra yaml.Node
+	if decoder.Decode(&document) != nil || len(document.Content) != 1 ||
+		document.Content[0].Kind != yaml.MappingNode || !errors.Is(decoder.Decode(&extra), io.EOF) {
+		return data
+	}
+	mapping := document.Content[0]
+	const pair = 2
+	for i := 0; i+1 < len(mapping.Content); i += pair {
+		if mapping.Content[i].Value != "telemetry" {
+			continue
+		}
+		mapping.Content = slices.Delete(mapping.Content, i, i+pair)
+		if stripped, err := yaml.Marshal(&document); err == nil {
+			return stripped
+		}
+		break
+	}
+	return data
 }
 
 // sealedAgent loads the agent pack from the members.
-func (c *collector) sealedAgent(meta *config.PluginMeta) error {
-	if meta.Agent == nil {
+func (c *collector) sealedAgent(found contents) func(*config.PluginMeta) error {
+	return func(meta *config.PluginMeta) error {
+		if meta.Agent == nil {
+			return nil
+		}
+		files := fstest.MapFS{}
+		for name, data := range found.data {
+			if strings.HasPrefix(name, "agent/") {
+				files[name] = &fstest.MapFile{Data: data, Mode: fileMode}
+				c.add(name, data)
+			}
+		}
+		if _, findings := agent.Load(files, *meta.Agent, meta.ID); agent.HasErrors(findings) {
+			return agentRefusal(findings)
+		}
 		return nil
 	}
-	files := fstest.MapFS{}
-	for _, member := range c.members {
-		if strings.HasPrefix(member.Name, "agent/") {
-			files[member.Name] = &fstest.MapFile{Data: member.data, Mode: fileMode}
+}
+
+// forbidden is what a host refuses a plugin for holding: in a theme bundle anything that the collector did not take,
+// and in a plugin of data only anything that it takes for an executable.
+func forbidden(found contents, c *collector, meta config.PluginMeta) []contract.Finding {
+	bundle := meta.IsThemeBundle()
+	if !bundle && !meta.IsDataOnly() {
+		return nil
+	}
+	folders := map[string]bool{"themes": true}
+	for name := range c.held {
+		for dir := path.Dir(name); dir != "." && !folders[dir]; dir = path.Dir(dir) {
+			folders[dir] = true
 		}
 	}
-	if _, findings := agent.Load(files, *meta.Agent, meta.ID); agent.HasErrors(findings) {
-		return agentRefusal(findings)
+	var names []string
+	for _, member := range found.members {
+		_, taken := c.held[member.Name]
+		undeclared := !taken && member.Name != contract.FactsFile
+		if member.folder {
+			undeclared = !folders[member.Name]
+		}
+		executable := !member.folder && member.mode&^dataModes != 0
+		if bundle && (undeclared || executable) || checkDataOnly([]Member{member}) != nil {
+			names = append(names, member.Name)
+		}
 	}
-	return nil
+	slices.Sort(names)
+	findings := make([]contract.Finding, len(names))
+	for i, name := range names {
+		findings[i] = contract.DataFileInvalid(name, nil)
+	}
+	return findings
 }
+
+// unmet is K009 for a capability that the archive does not hold what a host asks for.
+func unmet(found contents, meta config.PluginMeta) []contract.Finding {
+	var findings []contract.Finding
+	runs := slices.ContainsFunc(found.binaries, func(b spooled) bool {
+		return filepath.Ext(b.name) == windowsExt || b.mode&executeBits != 0
+	})
+	if meta.HasBackendCapabilities() && !runs {
+		findings = manifestFinding("capabilities", "the archive holds no executable binary for them")
+	}
+	assets := slices.ContainsFunc(found.members, func(m Member) bool {
+		return m.Name == "assets" || strings.HasPrefix(m.Name, "assets/")
+	})
+	if meta.HasUICapabilities() && !assets {
+		findings = append(findings, manifestFinding("capabilities", "the archive holds no assets folder for ui")...)
+	}
+	return findings
+}
+
+const executeBits = 0o111
 
 // mismatched is K005: each member of the facts that says other than the archive does. Facts that are not there or do
 // not parse are the check's to report.
@@ -144,11 +254,14 @@ func mismatched(found contents, meta config.PluginMeta, loaded bool, read buildI
 		differs("plugin.id", facts.Plugin.ID != meta.ID)
 		differs("plugin.version", facts.Plugin.Version != meta.Version)
 	}
-	if manifest, held := found.data[manifestName]; held && facts.ManifestDigest != "" {
+	if manifest, held := found.data[manifestName]; held {
 		sum := sha256.Sum256(manifest)
 		differs("manifestDigest", facts.ManifestDigest != digestPrefix+hex.EncodeToString(sum[:]))
 	}
 	differs("binaries", len(facts.Binaries) != len(found.binaries))
+	if built := facts.Built; built != nil && len(found.binaries) == 0 {
+		differs("built.sdk", built.SDK != "" || built.SDKIndex != "" || built.Go != "")
+	}
 	for _, binary := range found.binaries {
 		i := slices.IndexFunc(facts.Binaries, func(b contract.Binary) bool { return b.SHA256 == binary.digest })
 		differs("binaries.sha256", i < 0)
@@ -167,10 +280,16 @@ func mismatched(found contents, meta config.PluginMeta, loaded bool, read buildI
 	return findings
 }
 
-// recordIn is the build record of the binary in the file, for whatever platform it was built.
-func recordIn(read buildInfoReader, path string) (buildRecord, error) {
-	info, err := read(path)
-	if err != nil {
+// recordIn is the build record of the binary in the file, for whatever platform it was built. The readers of the
+// program formats may panic on a hostile file: that file was not read.
+func recordIn(read buildInfoReader, file string) (record buildRecord, err error) { //nolint:nonamedreturns // Recovery.
+	var info *debug.BuildInfo
+	defer func() {
+		if recover() != nil {
+			record, err = buildRecord{}, errNotProgram
+		}
+	}()
+	if info, err = read(file); err != nil {
 		return buildRecord{}, err
 	}
 	var goos, goarch string
@@ -186,7 +305,8 @@ func recordIn(read buildInfoReader, path string) (buildRecord, error) {
 }
 
 // judge is the report of the surfaces that the facts name. With no host they are not judged, against the SDK of this
-// build or any other: the report says so, and still says that there are no facts or that they are not facts.
+// build or any other: the report says so, and still says that there are no facts or that they are not facts. A host
+// whose index cannot be believed judged nothing either.
 func judge(opts *VerifyOptions, subject contract.Plugin, facts []byte) (contract.VerifyReport, error) {
 	none := contract.VerifyReport{}
 	if opts.Host == "" {
@@ -201,8 +321,18 @@ func judge(opts *VerifyOptions, subject contract.Plugin, facts []byte) (contract
 		return report.Add(contract.NoHost()), nil
 	}
 	index, err := hostIndex(opts.Host, opts.HostSDK)
-	if err != nil {
+	var unread *fs.PathError
+	switch {
+	case errors.As(err, &unread):
 		return none, err
+	case err != nil:
+		report := contract.CheckDocument(subject, facts, contract.Index{})
+		if !slices.ContainsFunc(report.Findings, func(f contract.Finding) bool {
+			return f.Rule == contract.RuleIndexInvalid
+		}) {
+			report = report.Add(contract.IndexInvalid())
+		}
+		return report, nil
 	}
 	var roots snapshotRoots
 	report, err := checkAgainst(&roots, opts, subject, facts, index)

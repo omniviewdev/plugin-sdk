@@ -87,6 +87,10 @@ func DataFileInvalid(file string, problem any) Finding {
 	return finding
 }
 
+// IndexInvalid is the finding of a check whose index could not be believed: nothing was judged, so the verdict is
+// unverified.
+func IndexInvalid() Finding { return stageFinding(RuleIndexInvalid) }
+
 // NoHost is the information finding of a check that was given no host: the surfaces were not judged, so the verdict is
 // unverified.
 func NoHost() Finding { return stageFinding(RuleNoHost) }

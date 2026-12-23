@@ -72,8 +72,8 @@ type collector struct {
 	read    int
 	// sourceID is the id that the source's manifest holds, before a stamp.
 	sourceID string
-	// sealed is a collector of what an archive held: a file that is not held is not there.
-	sealed bool
+	// source, when set, gives the files in place of the folder src.Dir: those of an archive.
+	source func(name string, limit int) ([]byte, error)
 }
 
 // Collect reads and validates a source and lists what its archive holds. It runs nothing. A data file that its
@@ -122,10 +122,11 @@ func (c *collector) file(name string, limit int) ([]byte, error) {
 		}
 		return c.members[i].data, nil
 	}
-	if c.sealed {
-		return nil, fs.ErrNotExist
+	read := c.source
+	if read == nil {
+		read = func(name string, limit int) ([]byte, error) { return readFile(c.src.Dir, name, limit) }
 	}
-	data, err := readFile(c.src.Dir, name, min(limit, maxDataBytes-c.read))
+	data, err := read(name, min(limit, maxDataBytes-c.read))
 	c.read += len(data)
 	return data, err
 }
@@ -255,6 +256,9 @@ func (c *collector) documents(meta *config.PluginMeta) error {
 			limit = theme.MaxFileSize
 		}
 		data, ok, err := c.present(name, limit)
+		if bundle && errors.Is(err, errTooLarge) {
+			return invalidData(name, nil)
+		}
 		if err != nil {
 			return err
 		}

@@ -49,11 +49,11 @@ ov plugin verify dist/example-linux_amd64.tar.gz
 ov plugin verify dist/example-linux_amd64.tar.gz --host <contractindex> --host-sdk <plugin-sdk module> --format json
 ```
 
-`verify` reads the archive once, extracts nothing and executes nothing, so it can be run on an archive from anywhere. It checks the manifest, the theme, visual, check and agent files, and that `contract.json` says what the archive holds: the plugin's id and version, the digest of the manifest and of the binary, and the SDK the binary was built with. With `--host` and `--host-sdk` (both or neither) it also checks that the host offers what the plugin uses. Without them the surfaces are not judged and the verdict is `unverified`.
+`verify` reads the archive, or the folder of an unpacked one, once. It extracts nothing and executes nothing, so it can be run on an archive from anywhere. It checks the manifest, the theme, visual, check and agent files by the rules that a host has for an install, that the binary and `assets/` that the capabilities need are there, and that `contract.json` says what the archive holds: the plugin's id and version, the digest of the manifest and of the binary, and the SDK the binary was built with. With `--host` and `--host-sdk` (both or neither) it also checks that the host offers what the plugin uses. Without them the surfaces are not judged and the verdict is `unverified`.
 
 The exit status is 1 when the verdict is `fail` or the archive is not one that can be read, and 0 for `pass` and `unverified`. `--format json` prints an [`omniview.verify-report/v1`](../schema/contract/verify-report/v1.json) report.
 
-An archive may be 1 GiB, compressed and not, and hold 16,384 entries of regular files and folders, 64 MiB of data files, and 256 KiB of `plugin.yaml` and of `contract.json`.
+An archive may be 1 GiB, compressed and not, and hold 16,384 entries of regular files and folders with names of at most 255 bytes, 64 MiB of data files, and 256 KiB of `plugin.yaml` and of `contract.json`.
 
 ## Install
 

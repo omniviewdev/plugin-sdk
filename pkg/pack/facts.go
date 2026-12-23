@@ -26,6 +26,8 @@ const (
 	// A Windows binary has its own name in an archive.
 	goosWindows = "windows"
 	windowsExt  = ".exe"
+	// dataModes are the mode bits that a file of data may have.
+	dataModes = 0o666
 	// hostOwner is the owner of a host's index and of its surfaces.
 	hostOwner = "host"
 	// maxPackedFactsBytes is the most bytes the contract.json that pack writes may be. A reader accepts more.
