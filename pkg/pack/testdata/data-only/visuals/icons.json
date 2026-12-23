@@ -1,0 +1,7 @@
+{
+  "schema": "omniview.visuals/v1",
+  "id": "data-only/icons",
+  "assets": [{ "id": "box", "file": "icons/box.svg", "mode": "mask" }],
+  "types": [{ "target": { "provider": "data-only", "type": "boxes" }, "style": { "asset": "box", "tone": "blue" } }],
+  "provenance": { "artwork": "drawn for this fixture" }
+}

@@ -1,0 +1,14 @@
+# A plugin of data and no code.
+id: data-only
+version: 0.1.0
+name: Data only
+icon_url: icon.svg
+capabilities: [agent, checks, visuals]
+agent:
+  instructions: agent/instructions.md
+checks:
+  packs:
+    - checks/nodes.yaml
+visuals:
+  packs:
+    - visuals/icons.json
