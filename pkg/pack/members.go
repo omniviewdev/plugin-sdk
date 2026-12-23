@@ -72,6 +72,8 @@ type collector struct {
 	read    int
 	// sourceID is the id that the source's manifest holds, before a stamp.
 	sourceID string
+	// sealed is a collector of what an archive held: a file that is not held is not there.
+	sealed bool
 }
 
 // Collect reads and validates a source and lists what its archive holds. It runs nothing. A data file that its
@@ -119,6 +121,9 @@ func (c *collector) file(name string, limit int) ([]byte, error) {
 			return nil, fmt.Errorf("pack: %q: %w", name, errTooLarge)
 		}
 		return c.members[i].data, nil
+	}
+	if c.sealed {
+		return nil, fs.ErrNotExist
 	}
 	data, err := readFile(c.src.Dir, name, min(limit, maxDataBytes-c.read))
 	c.read += len(data)
