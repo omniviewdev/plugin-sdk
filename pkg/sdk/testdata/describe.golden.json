@@ -4,9 +4,13 @@
   "capabilities": [
     "credential",
     "exec",
+    "log",
     "log.v2",
+    "metric",
+    "networker",
     "resource",
-    "settings"
+    "settings",
+    "signals"
   ],
   "traits": {
     "resource": [

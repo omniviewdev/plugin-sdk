@@ -262,8 +262,10 @@ func walkExact(decoder *json.Decoder, t reflect.Type, depth int, room, factItems
 	default:
 		return ErrUnreadable
 	}
-	_, err = decoder.Token()
-	return err
+	if _, err = decoder.Token(); err != nil {
+		return ErrUnreadable // The decoder's message quotes the input.
+	}
+	return nil
 }
 
 // unbounded is the room of a list that only the bytes of its document bound.
@@ -341,7 +343,7 @@ func walkObject(decoder *json.Decoder, t reflect.Type, depth int, factItems *int
 		}
 	}
 	if _, err := decoder.Token(); err != nil {
-		return err
+		return ErrUnreadable
 	}
 	for name, mustHave := range required {
 		if mustHave && !seen[name] {

@@ -313,7 +313,7 @@ func (p *Plugin) SetLogLevel(level logging.Level) {
 // It serves CurrentProtocolVersion; the manifest does not name a protocol.
 func (p *Plugin) Serve() {
 	if p.describe {
-		p.describeTo(context.Background(), os.Stdout)
+		p.describeAndReturn()
 		return
 	}
 	p.profiler = p.startProfiling()

@@ -2,3 +2,6 @@
 # that converted line endings would change them.
 pkg/contract/*.json text eol=lf
 pkg/contract/snapshots/*.json text eol=lf
+# Describe mode's documents are compared byte for byte too.
+pkg/sdk/testdata/*.json text eol=lf
+schema/contract/describe/examples/*.json text eol=lf

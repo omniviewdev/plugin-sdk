@@ -3,6 +3,8 @@ package sdk_test
 import (
 	"bytes"
 	"context"
+	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,8 +17,13 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals"
+	signalsplugin "github.com/omniviewdev/plugin-sdk/pkg/signals/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	execsdk "github.com/omniviewdev/plugin-sdk/pkg/v1/exec"
+	logsv1 "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
+	"github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
+	"github.com/omniviewdev/plugin-sdk/pkg/v1/networker"
 	logsv2 "github.com/omniviewdev/plugin-sdk/pkg/v2/logs"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 )
@@ -57,11 +64,98 @@ func TestDescribeHelperProcess(t *testing.T) {
 	require.NoError(t, credential.RegisterPlugin(p, credential.PluginOpts{
 		Slots: []credential.Slot{{Name: "api", Accepts: []string{"core.bearer/v1"}}},
 	}))
+	require.NoError(t, logsv1.RegisterPlugin(p, logsv1.PluginOpts{}))
+	require.NoError(t, metric.RegisterPlugin(p, metric.PluginOpts{}))
+	require.NoError(t, networker.RegisterPlugin(p, networker.PluginOpts{}))
+	require.NoError(t, signalsplugin.RegisterPlugin(p, untouchedSignals{}))
+	switch os.Getenv(describeFault) {
+	case "detection":
+		sdk.RegisterResourcePlugin(p, featureProvider{err: errors.New("no features")})
+	case "name":
+		p.RegisterCapability("not a name", &execsdk.Plugin{})
+	case "legacy":
+		sdk.RegisterResourcePlugin(p, featureProvider{traits: []resourcev2.Feature{
+			"bestEffortUpdates", resourcev2.FeatureHealth,
+		}})
+	}
 	p.Serve()
 	// The test runner's own output is not the plugin's.
 	os.Exit(0)
 }
 
+const describeFault = "OMNIVIEW_SDK_DESCRIBE_TEST_FAULT"
+
+type untouchedSignals struct{}
+
+func (untouchedSignals) Describe(context.Context, signals.DescribeRequest) (signals.Catalog, error) {
+	touched()
+	return signals.Catalog{}, nil
+}
+
+func (untouchedSignals) Query(context.Context, signals.QueryRequest) (signals.QueryResponse, error) {
+	touched()
+	return signals.QueryResponse{}, nil
+}
+
+// featureProvider states its own traits, or fails to.
+type featureProvider struct {
+	resourcev2.Provider
+	traits []resourcev2.Feature
+	err    error
+}
+
+func (f featureProvider) Features(context.Context) (resourcev2.FeatureSet, error) {
+	return resourcev2.FeatureSet{Traits: f.traits}, f.err
+}
+
+// describeAs runs the fixture plugin in a child with the variables set, and gives what it wrote and how it ended.
+func describeAs(t *testing.T, stdout io.Writer, variables ...string) error {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestDescribeHelperProcess$")
+	cmd.Env = append(os.Environ(), append([]string{
+		sdk.DescribeEnvironment + "=1", describeChild + "=1", "HOME=" + t.TempDir(),
+		"OMNIVIEW_STATE_DIR=" + t.TempDir(), "OMNIVIEW_WORKSPACE_FILE=",
+	}, variables...)...)
+	cmd.Stdout = stdout
+	return cmd.Run()
+}
+
+// Only a trait that the SDK's index can name is written.
+func TestDescribeWritesKnownTraitsOnly(t *testing.T) {
+	var stdout bytes.Buffer
+	require.NoError(t, describeAs(t, &stdout, describeFault+"=legacy"))
+	described, err := contract.ParseDescribe(stdout.Bytes())
+	require.NoError(t, err)
+	require.Equal(t, []string{"health"}, described.Traits.Resource)
+}
+
+// A run that cannot describe says so by its exit status and writes no document.
+func TestAFailedDescribeExitsWithAFailure(t *testing.T) {
+	for _, fault := range []string{"detection", "name"} {
+		var stdout bytes.Buffer
+		var exited *exec.ExitError
+		require.ErrorAs(t, describeAs(t, &stdout, describeFault+"="+fault), &exited, fault)
+		require.Empty(t, stdout.String(), fault)
+	}
+	readOnly, err := os.Open(os.DevNull)
+	require.NoError(t, err)
+	defer readOnly.Close()
+	var exited *exec.ExitError
+	require.ErrorAs(t, describeAs(t, readOnly), &exited, "standard output that cannot be written")
+}
+
+// A host starts a plugin with go-plugin's cookie, whatever else its own environment holds: that start is never a
+// description.
+func TestAStartByAHostIsNotADescribeRun(t *testing.T) {
+	testutil.SetHome(t, t.TempDir())
+	t.Setenv("OMNIVIEW_STATE_DIR", t.TempDir())
+	t.Setenv("OMNIVIEW_WORKSPACE_FILE", "")
+	t.Setenv(sdk.DescribeEnvironment, "1")
+	t.Setenv(sdk.HandshakeConfig("not-installed").MagicCookieKey, "not-installed")
+	require.Panics(t, func() { sdk.NewPlugin(sdk.PluginOpts{ID: "not-installed"}) })
+}
+
+// A describe run prints what the plugin registered
 // A describe run prints what the plugin registered and does nothing else: it opens no state, reads no manifest, starts
 // no go-plugin server, no profiler and no crash capture, whatever its environment asks for.
 func TestDescribeTouchesNothing(t *testing.T) {

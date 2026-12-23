@@ -56,6 +56,8 @@ func TestDescribeReaderIsBoundedAndValueFree(t *testing.T) {
 		"another format":    document(func(d map[string]any) { d["format"] = canary }),
 		"an id":             document(func(d map[string]any) { d["id"] = canary }),
 		"a capability":      document(func(d map[string]any) { d["capabilities"] = []any{canary} }),
+		"a wrong closing delimiter": []byte(
+			`{"format":"` + contract.DescribeFormat + `","id":"a","capabilities":["c"}]}`),
 		"a capability twice": document(func(d map[string]any) {
 			d["capabilities"] = []any{"resource", "resource"}
 		}),
@@ -72,6 +74,7 @@ func TestDescribeReaderIsBoundedAndValueFree(t *testing.T) {
 			got, refused := contract.ParseDescribe(data)
 			require.Error(t, refused)
 			require.NotContains(t, refused.Error(), "c4n4ry")
+			require.Contains(t, refused.Error(), "contract: ", "a sentence of this package, not the decoder's")
 			require.Empty(t, got.Format)
 		})
 	}
