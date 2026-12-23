@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"maps"
 	"strings"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/typeselect"
 )
 
 // A type's style carries every relation and lens of its plugin and each hint

@@ -8,6 +8,7 @@ import (
 	"cel.dev/cel-go/cel"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
+	"github.com/omniviewdev/plugin-sdk/pkg/typeselect"
 )
 
 // Env is what a check is compiled against: one resource type. The zero value is a type of which nothing is known, whose

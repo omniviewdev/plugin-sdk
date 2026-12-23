@@ -7,6 +7,7 @@ import (
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals/unit"
+	"github.com/omniviewdev/plugin-sdk/pkg/typeselect"
 )
 
 // Target says which resources a descriptor applies to: those of one provider whose type it matches. It has the grammar

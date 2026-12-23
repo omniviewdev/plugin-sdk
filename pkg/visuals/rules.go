@@ -6,6 +6,8 @@ import (
 	"math"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/typeselect"
 )
 
 // MaxRuleIDBytes bounds a rule's id.
