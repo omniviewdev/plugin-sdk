@@ -1026,11 +1026,15 @@ func (x *Target) GetType() string {
 
 // The recipe of an owner, carried from a descriptor to the plugin that evaluates it. The host never reads it.
 type Recipe struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Evaluator     string                 `protobuf:"bytes,2,opt,name=evaluator,proto3" json:"evaluator,omitempty"`
-	Expression    string                 `protobuf:"bytes,3,opt,name=expression,proto3" json:"expression,omitempty"`
-	Params        []*RecipeParam         `protobuf:"bytes,4,rep,name=params,proto3" json:"params,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The id of the signal that the recipe defines.
+	Id         string         `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Evaluator  string         `protobuf:"bytes,2,opt,name=evaluator,proto3" json:"evaluator,omitempty"`
+	Expression string         `protobuf:"bytes,3,opt,name=expression,proto3" json:"expression,omitempty"`
+	Params     []*RecipeParam `protobuf:"bytes,4,rep,name=params,proto3" json:"params,omitempty"`
+	// The unit of the values that the recipe evaluates to, which is the unit of its signal. A request carries it only to a
+	// plugin whose catalog lists an evaluator.
+	Unit          string `protobuf:"bytes,5,opt,name=unit,proto3" json:"unit,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1091,6 +1095,13 @@ func (x *Recipe) GetParams() []*RecipeParam {
 		return x.Params
 	}
 	return nil
+}
+
+func (x *Recipe) GetUnit() string {
+	if x != nil {
+		return x.Unit
+	}
+	return ""
 }
 
 type RecipeParam struct {
@@ -1154,8 +1165,9 @@ type QueryRequest struct {
 	Recipes    []*Recipe              `protobuf:"bytes,5,rep,name=recipes,proto3" json:"recipes,omitempty"`
 	// How long the plugin has from when it takes the request, in nanoseconds.
 	DeadlineNs int64 `protobuf:"varint,6,opt,name=deadline_ns,json=deadlineNs,proto3" json:"deadline_ns,omitempty"`
-	// The datasource that evaluates the recipes, by the datasource_uid of an evaluator's source, and empty for all of the
-	// provider's. It is sent only to a plugin whose catalog lists an evaluator.
+	// The datasource that evaluates the recipes: the datasource_uid of the source of the evaluator that is asked, and
+	// empty only for the evaluator whose source has none. A query with a datasource has a recipe. It is sent only to a
+	// plugin whose catalog lists an evaluator.
 	Datasource    string `protobuf:"bytes,7,opt,name=datasource,proto3" json:"datasource,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4879,14 +4891,15 @@ const file_proto_v1_signals_signals_proto_rawDesc = "" +
 	"\atargets\x18\x02 \x03(\v2\x1f.omniview.sdk.signals.v1.TargetR\atargets\"8\n" +
 	"\x06Target\x12\x1a\n" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x12\n" +
-	"\x04type\x18\x02 \x01(\tR\x04type\"\x94\x01\n" +
+	"\x04type\x18\x02 \x01(\tR\x04type\"\xa8\x01\n" +
 	"\x06Recipe\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +
 	"\tevaluator\x18\x02 \x01(\tR\tevaluator\x12\x1e\n" +
 	"\n" +
 	"expression\x18\x03 \x01(\tR\n" +
 	"expression\x12<\n" +
-	"\x06params\x18\x04 \x03(\v2$.omniview.sdk.signals.v1.RecipeParamR\x06params\"7\n" +
+	"\x06params\x18\x04 \x03(\v2$.omniview.sdk.signals.v1.RecipeParamR\x06params\x12\x12\n" +
+	"\x04unit\x18\x05 \x01(\tR\x04unit\"7\n" +
 	"\vRecipeParam\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value\"\xc4\x02\n" +

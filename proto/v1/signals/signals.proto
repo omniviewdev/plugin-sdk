@@ -170,10 +170,14 @@ message Target {
 
 // The recipe of an owner, carried from a descriptor to the plugin that evaluates it. The host never reads it.
 message Recipe {
+  // The id of the signal that the recipe defines.
   string id = 1;
   string evaluator = 2;
   string expression = 3;
   repeated RecipeParam params = 4;
+  // The unit of the values that the recipe evaluates to, which is the unit of its signal. A request carries it only to a
+  // plugin whose catalog lists an evaluator.
+  string unit = 5;
 }
 
 message RecipeParam {
@@ -191,8 +195,9 @@ message QueryRequest {
   repeated Recipe recipes = 5;
   // How long the plugin has from when it takes the request, in nanoseconds.
   int64 deadline_ns = 6;
-  // The datasource that evaluates the recipes, by the datasource_uid of an evaluator's source, and empty for all of the
-  // provider's. It is sent only to a plugin whose catalog lists an evaluator.
+  // The datasource that evaluates the recipes: the datasource_uid of the source of the evaluator that is asked, and
+  // empty only for the evaluator whose source has none. A query with a datasource has a recipe. It is sent only to a
+  // plugin whose catalog lists an evaluator.
   string datasource = 7;
 }
 
