@@ -99,6 +99,32 @@ func TestAQueryNamesItsRecipesAfterItsSignals(t *testing.T) {
 		"a datasource with no recipe": func(r *signals.QueryRequest) { r.Recipes = nil },
 	} {
 		ruleIs(t, signals.RuleRecipe, request(change), name)
+		// A request with no datasource and no unit is what a host from before them sends, and is taken as it was.
+		r := validRequest()
+		r.Recipes = []signals.Recipe{recipe}
+		change(&r)
+		require.NoError(t, r.Validate(), name)
+		if len(r.Recipes) > 0 {
+			ruleIs(t, signals.RuleRecipe, r.ValidatePublished(), name)
+			r.Recipes[0].Unit = unit.Cores
+			ruleIs(t, signals.RuleRecipe, r.Validate(), "for an evaluator: "+name)
+		}
+	}
+}
+
+// The bytes are the golden queries of revision 3, whose recipe is named "rate" and no signal is.
+func TestTheQueriesOfRevision3AreStillTaken(t *testing.T) {
+	for _, name := range []string{"query-current", "query-range", "query-rows"} {
+		raw, err := os.ReadFile("testdata/revision3/" + name + ".pb")
+		require.NoError(t, err)
+		require.NoError(t, admit("QueryRequest", raw))
+		var message signalspb.QueryRequest
+		require.NoError(t, proto.Unmarshal(raw, &message))
+		r, err := signals.QueryRequestFromProto(&message)
+		require.NoError(t, err)
+		require.NoError(t, r.Validate(), name)
+		require.Len(t, r.Recipes, 1)
+		require.NotContains(t, r.Signals, r.Recipes[0].ID)
 	}
 }
 

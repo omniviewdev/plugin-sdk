@@ -38,7 +38,6 @@ func TestTheGlueImportsOnlyWhatItMust(t *testing.T) {
 		"github.com/hashicorp/go-plugin":                  true,
 		"google.golang.org/grpc":                          true,
 		"google.golang.org/grpc/codes":                    true,
-		"google.golang.org/grpc/connectivity":             true, // whether the peer that was heard is the one reached
 		"google.golang.org/grpc/status":                   true,
 		"google.golang.org/grpc/encoding":                 true,
 		"google.golang.org/grpc/mem":                      true,

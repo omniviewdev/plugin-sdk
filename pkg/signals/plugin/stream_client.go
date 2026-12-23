@@ -68,8 +68,6 @@ func (c *Client) Open(ctx context.Context, request signals.OpenRequest, sink sig
 // the client holds it: it returns when the sink does, and Close returns an error that says that one is left.
 func (c *Client) Close(ctx context.Context) error {
 	c.stop(errClientClosed)
-	// The watcher of the connection runs no code of the host's, so it ends with the root context.
-	<-c.peer.watched
 	c.mu.Lock()
 	m := c.mux
 	held := make([]*clientSession, 0, len(c.held))

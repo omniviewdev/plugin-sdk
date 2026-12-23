@@ -256,11 +256,6 @@ func valueCapCases() []valueCap {
 		return func(t testing.TB) error {
 			r := validRequest()
 			r.Recipes = build(t)
-			// A recipe is of a signal of the request.
-			r.Signals = nil
-			for _, recipe := range r.Recipes[:min(len(r.Recipes), signals.MaxSignals)] {
-				r.Signals = append(r.Signals, recipe.ID)
-			}
 			return r.Validate()
 		}
 	}
@@ -292,9 +287,8 @@ func valueCapCases() []valueCap {
 		{"MaxRecipeParams", signals.RuleRecipe,
 			ofRecipe(func(r *signals.Recipe) { r.Params = params(signals.MaxRecipeParams) }),
 			ofRecipe(func(r *signals.Recipe) { r.Params = params(signals.MaxRecipeParams + 1) })},
-		// A query holds one recipe for a signal at most, so MaxSignals is the most that a valid one holds.
 		{"MaxRecipes", signals.RuleRecipe,
-			recipes(func(testing.TB) []signals.Recipe { return smallRecipes(signals.MaxSignals) }),
+			recipes(func(testing.TB) []signals.Recipe { return smallRecipes(signals.MaxRecipes) }),
 			recipes(func(testing.TB) []signals.Recipe { return smallRecipes(signals.MaxRecipes + 1) })},
 		{"MaxRecipesBytes", signals.RuleRecipe,
 			recipes(func(t testing.TB) []signals.Recipe { return recipesOfSize(t, signals.MaxRecipesBytes) }),

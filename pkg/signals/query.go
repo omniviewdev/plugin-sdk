@@ -78,7 +78,8 @@ type QueryRequest struct {
 	Window ReadWindow
 	// Recipes are the recipes of owners that the provider evaluates, at most MaxRecipes and MaxRecipesBytes, and the
 	// provider reads them and the host does not. Each defines one of Signals, which its ID names, and no two name one:
-	// a signal with no recipe is one that the provider serves itself.
+	// a signal with no recipe is one that the provider serves itself. A request with no datasource and no unit of a
+	// recipe may be from a host of before this rule (ValidatePublished).
 	Recipes []Recipe
 	// Datasource names the datasource that evaluates the recipes: the DatasourceUID of the source of the evaluator that
 	// is asked, and empty only for the evaluator whose source has none. The frames of the answer say that evaluator's
@@ -97,6 +98,19 @@ type QueryRequest struct {
 // names say.
 func (r QueryRequest) Validate() error {
 	if err := checkQuery(&r); err != nil {
+		return err
+	}
+	return nil
+}
+
+// ValidatePublished is Validate for the request that a client of this SDK sends: its recipes are of its signals, one
+// each, which Validate asks only of a request that holds a datasource or the unit of a recipe. A server takes a
+// request with neither as a host from before them sends it.
+func (r QueryRequest) ValidatePublished() error {
+	if err := r.Validate(); err != nil {
+		return err
+	}
+	if err := checkRecipeSignals(&r); err != nil {
 		return err
 	}
 	return nil
@@ -121,8 +135,10 @@ func checkQuery(r *QueryRequest) *Error {
 	if err := checkRecipes(r.Recipes); err != nil {
 		return err
 	}
-	if err := checkRecipeSignals(r); err != nil {
-		return err
+	if forAnEvaluator(r) {
+		if err := checkRecipeSignals(r); err != nil {
+			return err
+		}
 	}
 	if r.Deadline <= 0 || r.Deadline > MaxDeadline {
 		return refuseFrame(RuleDuration, "the deadline is not above zero or is above its cap")
@@ -238,6 +254,12 @@ func checkRowsRead(r *RowsRead) *Error {
 		return refuseFrame(RuleWindow, "the order of a read of rows is not an order")
 	}
 	return refuseText(RuleCursor, "", "the cursor", r.Cursor, MaxCursorBytes)
+}
+
+// forAnEvaluator reports whether the request holds a datasource or the unit of a recipe, which only a host from after
+// the evaluators sends.
+func forAnEvaluator(r *QueryRequest) bool {
+	return r.Datasource != "" || slices.ContainsFunc(r.Recipes, func(recipe Recipe) bool { return recipe.Unit != "" })
 }
 
 // checkRecipeSignals checks what a query's recipes are of: each defines one of the signals that the query asks for, and

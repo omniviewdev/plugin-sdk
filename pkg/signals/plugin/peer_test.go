@@ -2,18 +2,16 @@ package signalsplugin_test
 
 import (
 	"context"
-	"net"
+	"os"
 	"sync"
-	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/connectivity"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
-	"google.golang.org/grpc/test/bufconn"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 	signalsplugin "github.com/omniviewdev/plugin-sdk/pkg/signals/plugin"
@@ -26,19 +24,20 @@ import (
 type wirePlugin struct {
 	signalspb.SignalsPluginServer
 	catalog signals.Catalog
-	// entered and release, when not nil, hold one Describe: it says that it is in, and answers when released.
-	entered, release chan struct{}
-	hold             atomic.Bool
 
-	mu    sync.Mutex
-	asked []*signalspb.QueryRequest
+	mu         sync.Mutex
+	asked      []*signalspb.QueryRequest
+	configured []*signalspb.ConfigureRequest
+}
+
+func (p *wirePlugin) Configure(_ context.Context, m *signalspb.ConfigureRequest) (*signalspb.ConfigureResponse, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.configured = append(p.configured, m)
+	return nil, status.Error(codes.Unavailable, "")
 }
 
 func (p *wirePlugin) Describe(context.Context, *signalspb.DescribeRequest) (*signalspb.Catalog, error) {
-	if p.hold.CompareAndSwap(true, false) {
-		p.entered <- struct{}{}
-		<-p.release
-	}
 	return p.catalog.ToProto(), nil
 }
 
@@ -115,6 +114,11 @@ func TestOnlyTheRecipeOfAnInstalledPluginIsDropped(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, got.Descriptors, 1)
 	require.Nil(t, got.Descriptors[0].Recipe)
+	require.True(t, got.Descriptors[0].RecipeDropped, "the host can tell it from a signal of its plugin")
+	native, err := signalsplugin.NewClient(servePlugin(t, &wirePlugin{catalog: validCatalog()})).
+		Describe(t.Context(), validDescribe())
+	require.NoError(t, err)
+	require.False(t, native.Descriptors[0].RecipeDropped)
 
 	provider := &fake{t: t, describe: func(context.Context, signals.DescribeRequest) (signals.Catalog, error) {
 		return catalog, nil
@@ -124,87 +128,61 @@ func TestOnlyTheRecipeOfAnInstalledPluginIsDropped(t *testing.T) {
 	require.Equal(t, codes.Internal, status.Code(err))
 }
 
-// replaced is a connection that reaches one peer and then, once it has lost it, another.
-type replaced struct {
-	conn        *grpc.ClientConn
-	first, next *grpc.Server
-	target      atomic.Pointer[bufconn.Listener]
-}
+func TestAPreviewCarriesTheUnitOfItsRecipeOnlyToAPluginThatEvaluates(t *testing.T) {
+	served := evaluating()
+	served.Configure = true
+	for name, tc := range map[string]struct {
+		catalog signals.Catalog
+		unit    string
+	}{"evaluates": {served, "cores"}, "does not": {signals.Catalog{Epoch: "e1", Configure: true}, ""}} {
+		peer := &wirePlugin{catalog: tc.catalog}
+		recipe := evaluation().Recipes[0]
+		request := signals.ConfigureRequest{
+			Connection: "prod", Deadline: time.Second,
+			Preview: &signals.PreviewRequest{
+				Datasource: "d1", Recipe: recipe, Subject: validRequest().Subjects[0],
+				Window: signals.ReadWindow{Current: &signals.CurrentRead{At: testStart}},
+			},
+		}
 
-func replaceable(t *testing.T, first, next *wirePlugin) *replaced {
-	t.Helper()
-	r := &replaced{}
-	listen := func(p *wirePlugin) (*grpc.Server, *bufconn.Listener) {
-		server, listener := grpc.NewServer(), bufconn.Listen(1<<20)
-		signalspb.RegisterSignalsPluginServer(server, p)
-		go func() { _ = server.Serve(listener) }()
-		t.Cleanup(server.Stop)
-		return server, listener
+		_, err := signalsplugin.NewClient(servePlugin(t, peer)).Configure(t.Context(), request)
+
+		require.Equal(t, codes.Unavailable, status.Code(err), name)
+		require.Len(t, peer.configured, 1, name)
+		require.Equal(t, tc.unit, peer.configured[0].GetPreview().GetRecipe().GetUnit(), name)
+		require.Equal(t, unit.Cores, request.Preview.Recipe.Unit, "the request of the caller is not changed")
 	}
-	var one, two *bufconn.Listener
-	r.first, one = listen(first)
-	r.next, two = listen(next)
-	r.target.Store(one)
-	conn, err := grpc.NewClient("passthrough:///signals", grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) {
-			listener := r.target.Load()
-			if listener == one {
-				defer r.target.CompareAndSwap(one, two)
-			}
-			return listener.Dial()
-		}))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close() })
-	r.conn = conn
-	return r
 }
 
-func (r *replaced) lost(t *testing.T) {
-	t.Helper()
-	require.True(t, r.conn.WaitForStateChange(t.Context(), connectivity.Ready))
+// A client of this SDK sends no recipe that is not of a signal that it asks for, whatever a server still takes.
+func TestAClientSendsOnlyRecipesOfItsSignals(t *testing.T) {
+	peer := &wirePlugin{catalog: evaluating()}
+	request := validRequest()
+	request.Recipes = []signals.Recipe{{ID: "rate", Evaluator: "promql", Expression: "up"}}
+
+	_, err := signalsplugin.NewClient(servePlugin(t, peer)).Query(t.Context(), request)
+
+	require.Equal(t, codes.InvalidArgument, status.Code(err))
+	require.Empty(t, peer.queries())
 }
 
-func TestWhatAPeerSaidIsNotSaidOfTheNext(t *testing.T) {
-	first, next := &wirePlugin{catalog: evaluating()}, &wirePlugin{catalog: signals.Catalog{Epoch: "e2"}}
-	r := replaceable(t, first, next)
-	client := signalsplugin.NewClient(r.conn)
-	_, err := client.Query(t.Context(), evaluation())
-	require.NoError(t, err)
+// A host from before the datasource and the units sends what the golden files of revision 3 hold.
+func TestTheServerTakesAQueryOfRevision3(t *testing.T) {
+	var asked []signals.QueryRequest
+	provider := &fake{t: t, query: func(_ context.Context, r signals.QueryRequest) (signals.QueryResponse, error) {
+		asked = append(asked, r)
+		return signals.QueryResponse{}, nil
+	}}
+	wire := signalspb.NewSignalsPluginClient(serve(t, func(s *grpc.Server) { signalsplugin.RegisterServer(s, provider) }))
+	for _, name := range []string{"query-current", "query-range", "query-rows"} {
+		raw, err := os.ReadFile("../testdata/revision3/" + name + ".pb")
+		require.NoError(t, err)
+		var message signalspb.QueryRequest
+		require.NoError(t, proto.Unmarshal(raw, &message))
 
-	r.first.Stop()
-	r.lost(t)
+		_, err = wire.Query(t.Context(), &message)
 
-	_, err = client.Query(t.Context(), evaluation())
-	require.Equal(t, codes.Unimplemented, status.Code(err))
-	require.Empty(t, next.queries())
-}
-
-func TestALateCatalogOfThePeerThatWasLostSaysNothing(t *testing.T) {
-	first := &wirePlugin{catalog: evaluating(), entered: make(chan struct{}), release: make(chan struct{})}
-	next := &wirePlugin{catalog: signals.Catalog{Epoch: "e2"}}
-	r := replaceable(t, first, next)
-	client := signalsplugin.NewClient(r.conn)
-	_, err := client.Describe(t.Context(), validDescribe())
-	require.NoError(t, err)
-
-	first.hold.Store(true)
-	late := make(chan error, 1)
-	go func() {
-		_, described := client.Describe(context.WithoutCancel(t.Context()), validDescribe())
-		late <- described
-	}()
-	<-first.entered
-	stopped := make(chan struct{})
-	go func() { r.first.GracefulStop(); close(stopped) }()
-	r.lost(t)
-	_, err = client.Query(t.Context(), evaluation())
-	require.Equal(t, codes.Unimplemented, status.Code(err))
-
-	close(first.release)
-	require.NoError(t, <-late, "the call that was in flight is answered")
-	<-stopped
-
-	_, err = client.Query(t.Context(), evaluation())
-	require.Equal(t, codes.Unimplemented, status.Code(err))
-	require.Empty(t, next.queries())
+		require.NoError(t, err, name)
+	}
+	require.Len(t, asked, 3)
 }

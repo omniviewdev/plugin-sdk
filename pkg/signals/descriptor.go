@@ -219,6 +219,10 @@ type Descriptor struct {
 	// Recipe is not nil for the recipe of an owner, which another plugin evaluates. The host never reads it. A new
 	// publisher gives it the descriptor's id and unit, and only a series or a numeric signal has one (RecipeUsable).
 	Recipe *Recipe
+	// RecipeDropped is true in the catalog that a client returns for a descriptor whose recipe it took away, because no
+	// other plugin may evaluate it (RecipeUsable). Such a descriptor is the definition of another plugin's metric and
+	// not a signal that its own plugin answers, which its missing Recipe would otherwise say. It is not on the wire.
+	RecipeDropped bool
 	// Dimensions are the label keys of the sources of a logs signal that a view may group and filter by, in order: at
 	// most MaxFacets, none repeated. Only a logs signal has them.
 	Dimensions []Dimension
