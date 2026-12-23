@@ -1,6 +1,7 @@
 package logs
 
 import (
+	"bufio"
 	"context"
 	"io"
 	"strings"
@@ -78,4 +79,25 @@ func TestAReadThatEverySourceDeniesIsDenied(t *testing.T) {
 			require.True(t, resp.Frames[0].Meta.Truncated.Truncated, name)
 		}
 	})
+}
+
+// refusedOnce fails its first read and then ends.
+type refusedOnce struct {
+	err   error
+	asked bool
+}
+
+func (r *refusedOnce) Read([]byte) (int, error) {
+	if r.asked {
+		return 0, io.EOF
+	}
+	r.asked = true
+	return 0, r.err
+}
+
+// The scan asks its own control error of the reader too, and not of what a typed failure wraps.
+func TestATypedFailureThatWrapsAFullBufferIsAFailure(t *testing.T) {
+	err := ReadSource(t.Context(), io.NopCloser(&refusedOnce{err: signals.Denied(bufio.ErrBufferFull)}), Options{},
+		func(context.Context, *Chunk) error { return nil })
+	require.Equal(t, signals.FailDenied, signals.ProviderErrorKindOf(err), "%v", err)
 }

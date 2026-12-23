@@ -123,7 +123,7 @@ func scanLines(r io.Reader, sz sizes, beforeRead func(), emit func(piece) bool) 
 				return errScanStopped
 			}
 			carry = carry[:0]
-		case errors.Is(err, bufio.ErrBufferFull):
+		case errors.Is(controlCause(err), bufio.ErrBufferFull):
 			carry = append(carry, part...)
 			// A cut waits for the bytes after it that say whether it falls inside a colour sequence.
 			for len(carry) >= sz.line+maxSGRBytes {
