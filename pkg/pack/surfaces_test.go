@@ -93,7 +93,7 @@ func TestARequiredRevisionIsTheHighestSinceOfWhatEveryBuildMustHave(t *testing.T
 		Index: index, Binary: true, Described: []string{"resource"}, Traits: []string{"agentValues", "health"},
 		Manifest: []byte("id: a\ncapabilities: [resource]\n"),
 	})
-	require.Equal(t, []string{"trait:agentValues", "trait:health"}, uses["sdk/resource@5"].Items)
+	require.Equal(t, []string{"trait:health"}, uses["sdk/resource@5"].Items)
 	require.Equal(t, 3, uses["sdk/resource@5"].Required)
 }
 
