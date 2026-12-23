@@ -324,11 +324,9 @@ func TestMetricBudget(t *testing.T) {
 		opts diagnostics.Options
 		want int
 	}{
-		{diagnostics.Options{}, diagnostics.LegacyMaxMetrics},
-		{diagnostics.Options{Schema: 1, Budget: 48}, diagnostics.LegacyMaxMetrics},
-		{diagnostics.Options{Schema: 2}, diagnostics.MaxMetrics},
-		{diagnostics.Options{Schema: 2, Budget: 40}, 40},
-		{diagnostics.Options{Schema: 2, Budget: 500}, diagnostics.MaxGrantedMetrics},
+		{diagnostics.Options{}, diagnostics.MaxMetrics},
+		{diagnostics.Options{Budget: 40}, 40},
+		{diagnostics.Options{Budget: 500}, diagnostics.MaxGrantedMetrics},
 	} {
 		if got := telemetrytest.MetricBudget(c.opts); got != c.want {
 			t.Errorf("MetricBudget(%+v) = %d, want %d", c.opts, got, c.want)
@@ -337,21 +335,18 @@ func TestMetricBudget(t *testing.T) {
 }
 
 func TestDiagnosticsBudgetCount(t *testing.T) {
-	v1 := diagnostics.Options{}
-	v2 := diagnostics.Options{Schema: diagnostics.SchemaVersion}
-	v2big := diagnostics.Options{Schema: diagnostics.SchemaVersion, Budget: diagnostics.MaxGrantedMetrics}
+	plain := diagnostics.Options{}
+	granted := diagnostics.Options{Budget: diagnostics.MaxGrantedMetrics}
 	for _, c := range []struct {
 		name string
 		n    int
 		opts diagnostics.Options
 		fail bool
 	}{
-		{"v1 at limit", diagnostics.LegacyMaxMetrics, v1, false},
-		{"v1 over", diagnostics.LegacyMaxMetrics + 1, v1, true},
-		{"v2 default at limit", diagnostics.MaxMetrics, v2, false},
-		{"v2 default over", diagnostics.MaxMetrics + 1, v2, true},
-		{"v2 granted at limit", diagnostics.MaxGrantedMetrics, v2big, false},
-		{"v2 granted over", diagnostics.MaxGrantedMetrics + 1, v2big, true},
+		{"default at limit", diagnostics.MaxMetrics, plain, false},
+		{"default over", diagnostics.MaxMetrics + 1, plain, true},
+		{"granted at limit", diagnostics.MaxGrantedMetrics, granted, false},
+		{"granted over", diagnostics.MaxGrantedMetrics + 1, granted, true},
 	} {
 		ft := &fakeT{TB: t}
 		telemetrytest.AssertDiagnosticsBudget(ft, diagMetrics(c.n), c.opts)
@@ -362,8 +357,7 @@ func TestDiagnosticsBudgetCount(t *testing.T) {
 }
 
 func TestDiagnosticsBudgetRules(t *testing.T) {
-	v1 := diagnostics.Options{}
-	v2 := diagnostics.Options{Schema: diagnostics.SchemaVersion}
+	plain := diagnostics.Options{}
 	runtime := func(n int) []*lifecyclepb.DiagMetric {
 		var out []*lifecyclepb.DiagMetric
 		for i := 0; i < n; i++ {
@@ -377,27 +371,24 @@ func TestDiagnosticsBudgetRules(t *testing.T) {
 		opts    diagnostics.Options
 		fail    bool
 	}{
-		{"ok", []*lifecyclepb.DiagMetric{diagMetric("omniview.plugin.self.ok", 16, 4)}, v1, false},
-		{"points", []*lifecyclepb.DiagMetric{diagMetric("omniview.plugin.self.a", 17, 0)}, v1, true},
-		{"attrs", []*lifecyclepb.DiagMetric{diagMetric("omniview.plugin.self.a", 1, 5)}, v1, true},
-		{"name", []*lifecyclepb.DiagMetric{diagMetric("bad.name", 1, 0)}, v1, true},
+		{"ok", []*lifecyclepb.DiagMetric{diagMetric("omniview.plugin.self.ok", 16, 4)}, plain, false},
+		{"points", []*lifecyclepb.DiagMetric{diagMetric("omniview.plugin.self.a", 17, 0)}, plain, true},
+		{"attrs", []*lifecyclepb.DiagMetric{diagMetric("omniview.plugin.self.a", 1, 5)}, plain, true},
+		{"name", []*lifecyclepb.DiagMetric{diagMetric("bad.name", 1, 0)}, plain, true},
 		{"dup", []*lifecyclepb.DiagMetric{
 			diagMetric("omniview.plugin.self.a", 1, 0), diagMetric("omniview.plugin.self.a", 1, 0),
-		}, v1, true},
+		}, plain, true},
 		{"buckets", []*lifecyclepb.DiagMetric{{
 			Name:   "omniview.plugin.self.h",
 			Points: []*lifecyclepb.DiagPoint{{Bounds: []float64{1, 2}, BucketCounts: []uint64{1}}},
-		}}, v1, true},
-		{"runtime slots v2", runtime(diagnostics.RuntimeSlots), v2, false},
-		{"runtime over v2", runtime(diagnostics.RuntimeSlots + 1), v2, true},
-		{"runtime in v1", runtime(1), v1, true},
-		{"unit By", []*lifecyclepb.DiagMetric{{Name: "omniview.plugin.self.b", Unit: "By"}}, v1, false},
-		{"exp in v1", []*lifecyclepb.DiagMetric{{Name: "omniview.plugin.self.e", Points: []*lifecyclepb.DiagPoint{
-			{Exp: &lifecyclepb.DiagExpHistogram{Counts: []uint64{1}}}}}}, v1, true},
-		{"exp in v2", []*lifecyclepb.DiagMetric{{Name: "omniview.plugin.self.e", Points: []*lifecyclepb.DiagPoint{
-			{Exp: &lifecyclepb.DiagExpHistogram{Counts: []uint64{1}}}}}}, v2, false},
+		}}, plain, true},
+		{"runtime slots", runtime(diagnostics.RuntimeSlots), plain, false},
+		{"runtime over", runtime(diagnostics.RuntimeSlots + 1), plain, true},
+		{"unit By", []*lifecyclepb.DiagMetric{{Name: "omniview.plugin.self.b", Unit: "By"}}, plain, false},
+		{"exp", []*lifecyclepb.DiagMetric{{Name: "omniview.plugin.self.e", Points: []*lifecyclepb.DiagPoint{
+			{Exp: &lifecyclepb.DiagExpHistogram{Counts: []uint64{1}}}}}}, plain, false},
 		{"exp too wide", []*lifecyclepb.DiagMetric{{Name: "omniview.plugin.self.e", Points: []*lifecyclepb.DiagPoint{
-			{Exp: &lifecyclepb.DiagExpHistogram{Counts: make([]uint64, diagnostics.MaxExpBuckets+1)}}}}}, v2, true},
+			{Exp: &lifecyclepb.DiagExpHistogram{Counts: make([]uint64, diagnostics.MaxExpBuckets+1)}}}}}, plain, true},
 	}
 	for _, c := range cases {
 		ft := &fakeT{TB: t}
@@ -418,10 +409,10 @@ func TestFakeHostConfigAndPull(t *testing.T) {
 	ctx := t.Context()
 	host := telemetrytest.NewFakeHost(t, "p", reg)
 
-	// No config yet: schema 1, no runtime metrics, no build info.
+	// No config yet: the default budget.
 	resp := host.PullDiagnostics(t)
-	if resp.GetSchemaVersion() != 1 || len(resp.GetMetrics()) != 1 || resp.GetBuildInfo() != nil {
-		t.Fatalf("schema 1 pull = %v", resp)
+	if len(resp.GetMetrics()) != 1+diagnostics.RuntimeSlots || resp.GetBuildInfo() == nil {
+		t.Fatalf("pull before any config = %v", resp)
 	}
 
 	ack, err := host.SetConfig(ctx, &lifecyclepb.TelemetryConfig{

@@ -137,24 +137,29 @@ func (s *Server) GetProfilingStatus(_ context.Context, _ *emptypb.Empty) (*lifec
 	}, nil
 }
 
-// GetDiagnostics returns the bounded measurement snapshot. The payload schema
-// is the newest one both sides understand, and the response states it. A host
-// that sends no version gets schema 1 and no schema 2 field. The metric budget
-// is the one the host granted in its telemetry config.
+// schema1Refusal is what a host that cannot read schema 2 is answered.
+const schema1Refusal = "diagnostics schema 1 is no longer served: this plugin serves schema 2 and up, " +
+	"so update Omniview to read its diagnostics"
+
+// GetDiagnostics returns the bounded measurement snapshot, of schema 2. A host
+// that understands less, one that sends no version among them, is refused with
+// Unimplemented: it reads no diagnostics of this plugin, and nothing else of the
+// plugin changes. The metric budget is the one the host granted in its telemetry
+// config.
 func (s *Server) GetDiagnostics(
 	_ context.Context, req *lifecyclepb.GetDiagnosticsRequest,
 ) (*lifecyclepb.GetDiagnosticsResponse, error) {
-	schema := diagnostics.SchemaFor(req.GetMaxSchemaVersion())
+	if req.GetMaxSchemaVersion() < diagnostics.SchemaVersion {
+		return nil, status.Error(codes.Unimplemented, schema1Refusal)
+	}
 	response := &lifecyclepb.GetDiagnosticsResponse{
-		SchemaVersion:      schema,
+		SchemaVersion:      diagnostics.SchemaVersion,
 		PluginId:           s.PluginID,
 		ProcessStartUnixNs: s.StartUnixNano,
-	}
-	if schema >= diagnostics.SchemaVersion {
-		response.BuildInfo = diagnostics.BuildInfo(s.Version)
+		BuildInfo:          diagnostics.BuildInfo(s.Version),
 	}
 	if s.Diagnostics != nil {
-		opts := diagnostics.Options{Schema: schema}
+		var opts diagnostics.Options
 		if s.Telemetry != nil {
 			opts.Budget = s.Telemetry.Config().DiagMetricBudget
 		}

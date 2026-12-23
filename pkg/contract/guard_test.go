@@ -179,7 +179,6 @@ var notWire = map[string]string{
 	"pkg/signals/json.go: jsonVersion":                              "a JSON object key of a signals frame",
 	"pkg/telemetry/crash/report.go: ReportSchemaVersion":            "the schema of a crash report file the SDK writes; not a host and plugin wire",
 	"pkg/telemetry/machineclass/machineclass.go: KeyOSVersion":      "the name of a telemetry attribute",
-	"pkg/diagnostics/diagnostics.go: LegacySchemaVersion":           "behaviour of schema 1, which PR 15 deletes with the schema; not a surface major",
 }
 
 // mirrored is the version constants that the table also holds, because the file that declares them is not this

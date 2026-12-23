@@ -29,15 +29,15 @@ type FakeHost struct {
 
 	conn   *grpc.ClientConn
 	server *grpc.Server
-	// opts follows the last config the host sent.
-	opts diagnostics.Options
-	gen  uint64
+	// budget is the metric budget of the last config the host sent.
+	budget uint32
+	gen    uint64
 }
 
 // NewFakeHost serves a lifecycle server for pluginID whose diagnostics come
 // from reg (nil serves none), and registers cleanup with t. The plugin starts
-// at privacy.LevelAll with schema 1 and the default budget, like a plugin
-// that no host has configured yet.
+// at privacy.LevelAll with the default budget, like a plugin that no host has
+// configured yet.
 func NewFakeHost(t testing.TB, pluginID string, reg *diagnostics.Registry) *FakeHost {
 	t.Helper()
 	h := &FakeHost{State: live.New(privacy.LevelAll)}
@@ -80,7 +80,7 @@ func (h *FakeHost) SetConfig(
 	}
 	ack, err := h.Client.SetTelemetryConfig(ctx, cfg)
 	if err == nil && ack.GetAppliedGeneration() == cfg.GetGeneration() {
-		h.opts = diagnostics.Options{Schema: cfg.GetDiagSchemaVersion(), Budget: cfg.GetDiagMetricBudget()}
+		h.budget = cfg.GetDiagMetricBudget()
 	}
 	return ack, err
 }
@@ -92,21 +92,21 @@ func (h *FakeHost) SetLevel(
 ) (*lifecyclepb.TelemetryConfigAck, error) {
 	return h.SetConfig(ctx, &lifecyclepb.TelemetryConfig{
 		Level:             level,
-		DiagSchemaVersion: h.opts.Schema,
-		DiagMetricBudget:  h.opts.Budget,
+		DiagSchemaVersion: diagnostics.SchemaVersion,
+		DiagMetricBudget:  h.budget,
 	})
 }
 
-// PullDiagnostics asks for diagnostics at the newest schema the last config
-// announced (schema 1 when none did) and fails t when the response breaks
-// AssertDiagnosticsBudget for the schema and budget it states.
+// PullDiagnostics asks for diagnostics as a host does, at SchemaVersion, and
+// fails t when the response breaks AssertDiagnosticsBudget for the budget of
+// the last config.
 func (h *FakeHost) PullDiagnostics(t testing.TB) *lifecyclepb.GetDiagnosticsResponse {
 	t.Helper()
-	resp, err := h.Client.GetDiagnostics(t.Context(), &lifecyclepb.GetDiagnosticsRequest{MaxSchemaVersion: h.opts.Schema})
+	request := &lifecyclepb.GetDiagnosticsRequest{MaxSchemaVersion: diagnostics.SchemaVersion}
+	resp, err := h.Client.GetDiagnostics(t.Context(), request)
 	if err != nil {
 		t.Fatalf("telemetrytest: GetDiagnostics: %v", err)
 	}
-	served := diagnostics.Options{Schema: resp.GetSchemaVersion(), Budget: h.opts.Budget}
-	AssertDiagnosticsBudget(t, resp.GetMetrics(), served)
+	AssertDiagnosticsBudget(t, resp.GetMetrics(), diagnostics.Options{Budget: h.budget})
 	return resp
 }

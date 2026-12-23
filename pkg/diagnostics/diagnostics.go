@@ -33,13 +33,9 @@ import (
 
 // Wire limits. Hosts enforce the same limits and drop nonconforming data.
 const (
-	// SchemaVersion is the newest payload schema this package produces.
+	// SchemaVersion is the payload schema this package produces.
 	SchemaVersion = 2
-	// LegacySchemaVersion is the schema a host that does not negotiate gets.
-	LegacySchemaVersion = 1
-	// LegacyMaxMetrics is the metric limit of a schema 1 host.
-	LegacyMaxMetrics = 24
-	// MaxMetrics is the default metric budget of a schema 2 host.
+	// MaxMetrics is the default metric budget of a host.
 	MaxMetrics = 32
 	// MaxGrantedMetrics is the most metrics a host can grant. A registry holds
 	// at most this many instruments; a snapshot holds only the granted budget.
@@ -121,9 +117,6 @@ func ValidUnit(unit string) bool { return unitPattern.MatchString(unit) }
 func ValidKey(key Key) bool {
 	return key >= KeyOperation && key <= KeyReasonClass
 }
-
-// schema2Key reports whether key exists only in schema 2.
-func schema2Key(key Key) bool { return key > KeyEvent }
 
 var (
 	// ErrInvalidMetric means a name, unit or bucket layout was rejected.
@@ -467,23 +460,15 @@ func halve(offset int32, counts []uint64) (int32, []uint64) {
 
 // Options selects what a snapshot holds.
 type Options struct {
-	// Schema is the payload schema the host understands. Zero means 1.
-	Schema uint32
-	// Budget is the metric slots the host granted. Zero means the schema's
-	// default; it is capped at MaxGrantedMetrics. Schema 1 always uses
-	// LegacyMaxMetrics.
+	// Budget is the metric slots the host granted. Zero means MaxMetrics; it is
+	// capped at MaxGrantedMetrics.
 	Budget uint32
-}
-
-// SchemaFor returns the schema to serve a host that understands up to max.
-func SchemaFor(hostMax uint32) uint32 {
-	return min(max(hostMax, LegacySchemaVersion), SchemaVersion)
 }
 
 // StartUnixNano is when this registry was created; it changes on restart.
 func (r *Registry) StartUnixNano() int64 { return r.start.UnixNano() }
 
-// Snapshot copies current state for a schema 1 host.
+// Snapshot copies current state with the default budget.
 func (r *Registry) Snapshot() ([]*lifecyclepb.DiagMetric, bool) {
 	return r.SnapshotFor(Options{})
 }
@@ -491,22 +476,15 @@ func (r *Registry) Snapshot() ([]*lifecyclepb.DiagMetric, bool) {
 // SnapshotFor copies current state. Metrics without points are omitted, so an
 // unobserved instrument is absent rather than reported as zero. Metrics past
 // the budget are left out, latest registered first, and flag the snapshot as
-// truncated. Schema 2 adds exponential buckets, exemplars and the reserved
-// runtime metrics; for schema 1, exponential histograms become explicit bounds
-// and points with a schema 2 attribute key are left out. A snapshot takes the
-// exemplars: the next one starts empty. It is safe for concurrent use and
-// holds each instrument lock only while copying.
+// truncated. The reserved runtime metrics come with them, outside the budget. A
+// snapshot takes the exemplars: the next one starts empty. It is safe for
+// concurrent use and holds each instrument lock only while copying.
 func (r *Registry) SnapshotFor(opts Options) ([]*lifecyclepb.DiagMetric, bool) {
-	v2 := opts.Schema >= SchemaVersion
 	budget := int(opts.Budget)
-	switch {
-	case !v2:
-		budget = LegacyMaxMetrics
-	case budget == 0:
+	if budget == 0 {
 		budget = MaxMetrics
-	default:
-		budget = min(budget, MaxGrantedMetrics)
 	}
+	budget = min(budget, MaxGrantedMetrics)
 	r.mu.Lock()
 	instruments := make([]*instrument, 0, len(r.metrics))
 	for _, in := range r.metrics {
@@ -517,8 +495,7 @@ func (r *Registry) SnapshotFor(opts Options) ([]*lifecyclepb.DiagMetric, bool) {
 	sort.Slice(instruments, func(i, j int) bool { return instruments[i].seq < instruments[j].seq })
 	out := make([]*lifecyclepb.DiagMetric, 0, len(instruments)+RuntimeSlots)
 	for _, in := range instruments {
-		metric, dropped := in.snapshot(v2)
-		truncated = truncated || dropped
+		metric := in.snapshot()
 		if metric == nil {
 			continue
 		}
@@ -529,18 +506,16 @@ func (r *Registry) SnapshotFor(opts Options) ([]*lifecyclepb.DiagMetric, bool) {
 		out = append(out, metric)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].GetName() < out[j].GetName() })
-	if v2 {
-		out = append(out, runtimeMetrics()...)
-	}
+	out = append(out, runtimeMetrics()...)
 	return out, truncated
 }
 
-// snapshot copies one instrument. It reports whether points were left out.
-func (in *instrument) snapshot(v2 bool) (*lifecyclepb.DiagMetric, bool) {
+// snapshot copies one instrument, or nil when nothing was observed on it.
+func (in *instrument) snapshot() *lifecyclepb.DiagMetric {
 	in.mu.Lock()
 	defer in.mu.Unlock()
 	if len(in.series) == 0 {
-		return nil, false
+		return nil
 	}
 	metric := &lifecyclepb.DiagMetric{
 		Name: in.name, Unit: in.unit, Kind: in.kind,
@@ -551,13 +526,8 @@ func (in *instrument) snapshot(v2 bool) (*lifecyclepb.DiagMetric, bool) {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
-	dropped := false
 	for _, id := range ids {
 		s := in.series[id]
-		if !v2 && hasSchema2Key(s.attrs) {
-			dropped = true
-			continue
-		}
 		p := &lifecyclepb.DiagPoint{Attrs: s.attrs}
 		switch in.kind {
 		case lifecyclepb.DiagKind_DIAG_KIND_UNSPECIFIED:
@@ -567,18 +537,15 @@ func (in *instrument) snapshot(v2 bool) (*lifecyclepb.DiagMetric, bool) {
 			p.Value = s.gauge
 		case lifecyclepb.DiagKind_DIAG_KIND_HISTOGRAM:
 			p.Count, p.Sum = s.count, s.sum
-			switch {
-			case !in.exp:
-				p.Bounds = append([]float64(nil), in.bounds...)
-				p.BucketCounts = append([]uint64(nil), s.buckets...)
-			case v2:
+			if in.exp {
 				p.Exp = &lifecyclepb.DiagExpHistogram{
 					Scale: s.scale, ZeroCount: s.zero, Offset: s.offset, Counts: append([]uint64(nil), s.counts...),
 				}
-			default:
-				p.Bounds, p.BucketCounts = s.explicit()
+			} else {
+				p.Bounds = append([]float64(nil), in.bounds...)
+				p.BucketCounts = append([]uint64(nil), s.buckets...)
 			}
-			if v2 && s.exemplar != nil {
+			if s.exemplar != nil {
 				e := s.exemplar
 				p.Exemplar = &lifecyclepb.DiagExemplar{
 					TraceId: e.traceID[:], SpanId: e.spanID[:], Value: e.value, TimeUnixNs: e.at.UnixNano(),
@@ -588,41 +555,7 @@ func (in *instrument) snapshot(v2 bool) (*lifecyclepb.DiagMetric, bool) {
 		}
 		metric.Points = append(metric.Points, p)
 	}
-	if len(metric.GetPoints()) == 0 {
-		return nil, dropped
-	}
-	return metric, dropped
-}
-
-func hasSchema2Key(attrs []*lifecyclepb.DiagAttr) bool {
-	for _, a := range attrs {
-		if schema2Key(a.GetKey()) {
-			return true
-		}
-	}
-	return false
-}
-
-// explicit converts exponential buckets to explicit bounds for a schema 1
-// host: one bound per bucket upper edge, at most MaxBounds, plus the overflow
-// bucket. Zeros count in the first bucket.
-func (s *series) explicit() ([]float64, []uint64) {
-	scale, offset, counts := s.scale, s.offset, s.counts
-	for len(counts) > MaxBounds {
-		scale--
-		offset, counts = halve(offset, counts)
-	}
-	if len(counts) == 0 {
-		return []float64{1}, []uint64{s.zero, 0}
-	}
-	bounds := make([]float64, len(counts))
-	buckets := make([]uint64, len(counts)+1)
-	for i, c := range counts {
-		bounds[i] = math.Exp2(math.Ldexp(float64(offset)+float64(i)+1, -int(scale)))
-		buckets[i] = c
-	}
-	buckets[0] += s.zero
-	return bounds, buckets
+	return metric
 }
 
 // runtimeMetrics reports the reserved runtime slots.

@@ -4,8 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
+
+	lifecyclepb "github.com/omniviewdev/plugin-sdk/proto/v1/lifecycle"
 )
 
 func TestRegistrationRules(t *testing.T) {
@@ -49,6 +53,7 @@ func TestInvalidObservationsAreDroppedAndFlagged(t *testing.T) {
 	c.Add(1, Attr{KeyOperation, "a"}, Attr{KeyOutcome, "a"}, Attr{KeyPhase, "a"}, Attr{KeyState, "a"}, Attr{KeyReason, "a"})
 	g.Set(math.Inf(1))
 	metrics, truncated := r.Snapshot()
+	metrics = withoutRuntime(metrics)
 	if !truncated || len(metrics) != 1 || len(metrics[0].Points) != 1 || metrics[0].Points[0].Value != 1 {
 		t.Fatalf("invalid data must be dropped: %v truncated=%v", metrics, truncated)
 	}
@@ -63,6 +68,7 @@ func TestSeriesCapAndUnobservedAbsence(t *testing.T) {
 	}
 	c.Add(2, Attr{KeyOperation, "opa"}) // existing series still updates at the cap
 	metrics, truncated := r.Snapshot()
+	metrics = withoutRuntime(metrics)
 	if !truncated || len(metrics) != 1 || len(metrics[0].Points) != MaxPoints {
 		t.Fatalf("metrics=%d truncated=%v", len(metrics), truncated)
 	}
@@ -126,7 +132,7 @@ func TestConcurrentSnapshotAndSpeed(t *testing.T) {
 	// show up as extra allocations, which are deterministic and identical with
 	// and without the race detector.
 	full := NewRegistry()
-	for i := 0; i < LegacyMaxMetrics; i++ {
+	for i := range MaxMetrics {
 		h, _ := full.Histogram(fmt.Sprintf("omniview.plugin.self.h%d", i), "s", []float64{1, 2, 3, 4})
 		for j := 0; j < MaxPoints; j++ {
 			h.Observe(1, Attr{KeyOperation, "op" + string(rune('a'+j))})
@@ -134,12 +140,20 @@ func TestConcurrentSnapshotAndSpeed(t *testing.T) {
 	}
 	// Per metric: DiagMetric, points slice, ids slice. Per point: DiagPoint,
 	// bounds copy, bucket copy. Plus a few fixed allocations for the
-	// instrument list, output slice and sorting.
+	// instrument list, output slice and sorting. Each runtime slot is a metric,
+	// its points slice and its point.
 	const fixedSlack = 8
-	budget := float64(LegacyMaxMetrics*(3+3*MaxPoints) + fixedSlack)
+	budget := float64(MaxMetrics*(3+3*MaxPoints) + RuntimeSlots*3 + fixedSlack)
 	if got := testing.AllocsPerRun(20, func() { full.Snapshot() }); got > budget {
 		t.Fatalf("snapshot allocations = %v, want <= %v", got, budget)
 	}
+}
+
+// withoutRuntime leaves a snapshot's plugin metrics: the runtime slots come with every one.
+func withoutRuntime(metrics []*lifecyclepb.DiagMetric) []*lifecyclepb.DiagMetric {
+	return slices.DeleteFunc(metrics, func(m *lifecyclepb.DiagMetric) bool {
+		return strings.HasPrefix(m.GetName(), RuntimePrefix)
+	})
 }
 
 func mustOne(t *testing.T, r *Registry) *struct {
@@ -147,6 +161,7 @@ func mustOne(t *testing.T, r *Registry) *struct {
 } {
 	t.Helper()
 	m, _ := r.Snapshot()
+	m = withoutRuntime(m)
 	if len(m) != 1 {
 		t.Fatalf("metrics=%d", len(m))
 	}

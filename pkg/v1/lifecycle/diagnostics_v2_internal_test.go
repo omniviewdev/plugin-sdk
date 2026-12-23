@@ -7,11 +7,6 @@ import (
 
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
-	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/reflect/protodesc"
-	"google.golang.org/protobuf/reflect/protoreflect"
-	"google.golang.org/protobuf/types/descriptorpb"
-	"google.golang.org/protobuf/types/dynamicpb"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/diagnostics"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/live"
@@ -81,82 +76,5 @@ func TestGrantedBudgetLimitsSchema2(t *testing.T) {
 	resp, err := v2Server(reg, 2).GetDiagnostics(context.Background(), req)
 	if err != nil || len(resp.GetMetrics()) != 2+diagnostics.RuntimeSlots || !resp.GetTruncated() {
 		t.Fatalf("%+v %v", resp, err)
-	}
-}
-
-// v1Descriptor returns the lifecycle file as a v1 host knows it: without any
-// field, enum value or message added by schema 2.
-func v1Descriptor(t *testing.T) protoreflect.MessageDescriptor {
-	t.Helper()
-	fd := protodesc.ToFileDescriptorProto(lifecyclepb.File_proto_v1_lifecycle_lifecycle_proto)
-	fd.Dependency = nil
-	var msgs []*descriptorpb.DescriptorProto
-	for _, m := range fd.GetMessageType() {
-		switch m.GetName() {
-		case "GetDiagnosticsResponse", "DiagMetric", "DiagPoint", "DiagAttr":
-		default:
-			continue
-		}
-		var fields []*descriptorpb.FieldDescriptorProto
-		for _, f := range m.GetField() {
-			switch {
-			case m.GetName() == "GetDiagnosticsResponse" && f.GetNumber() > 5,
-				m.GetName() == "DiagPoint" && f.GetNumber() > 6:
-			default:
-				fields = append(fields, f)
-			}
-		}
-		m.Field = fields
-		msgs = append(msgs, m)
-	}
-	fd.MessageType, fd.Service = msgs, nil
-	fd.EnumType = nil
-	for _, m := range msgs { // enums become plain int32 for the stand-in decoder
-		for _, f := range m.GetField() {
-			if f.GetType() == descriptorpb.FieldDescriptorProto_TYPE_ENUM {
-				f.Type, f.TypeName = descriptorpb.FieldDescriptorProto_TYPE_INT32.Enum(), nil
-			}
-		}
-	}
-	file, err := protodesc.NewFile(fd, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return file.Messages().ByName("GetDiagnosticsResponse")
-}
-
-// A v1 host parses both payloads. The v1 payload is also free of anything new.
-func TestV1HostParsesResponses(t *testing.T) {
-	desc := v1Descriptor(t)
-	reg := diagnostics.NewRegistry()
-	h, _ := reg.ExpHistogram("omniview.plugin.self.lat", "By")
-	h.RecordContext(exemplarCtx(), 7)
-	h.RecordContext(exemplarCtx(), 8, diagnostics.Attr{Key: diagnostics.KeyReasonClass, Value: "timeout"})
-	srv := v2Server(reg, 0)
-	for _, ask := range []uint32{0, 1, 2} {
-		resp, err := srv.GetDiagnostics(context.Background(), &lifecyclepb.GetDiagnosticsRequest{MaxSchemaVersion: ask})
-		if err != nil {
-			t.Fatal(err)
-		}
-		wire, err := proto.Marshal(resp)
-		if err != nil {
-			t.Fatal(err)
-		}
-		msg := dynamicpb.NewMessage(desc)
-		if err = proto.Unmarshal(wire, msg); err != nil {
-			t.Fatalf("ask=%d: %v", ask, err)
-		}
-		metrics := msg.Get(desc.Fields().ByName("metrics")).List()
-		if ask <= 1 {
-			if len(msg.GetUnknown()) != 0 || metrics.Len() != 1 {
-				t.Fatalf("ask=%d: v1 payload has schema 2 content (unknown=%d metrics=%d)",
-					ask, len(msg.GetUnknown()), metrics.Len())
-			}
-			metric := metrics.Get(0).Message()
-			point := metric.Get(metric.Descriptor().Fields().ByName("points")).List().Get(0).Message()
-			if point.Get(point.Descriptor().Fields().ByName("bounds")).List().Len() == 0 || len(point.GetUnknown()) != 0 {
-				t.Fatal("v1 point lacks explicit bounds")
-			}
-		}
 	}
 }
