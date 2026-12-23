@@ -109,7 +109,7 @@ func (b *binding) verdicts(
 	// The facts are read: self.facts is one ordered map, however often it is selected, and it is that of the last
 	// evaluation where no fact has been read since.
 	if b.factsValue == nil || b.factsHeld != len(b.facts) {
-		b.factsValue, b.factsHeld = orderedAdapter{}.NativeToValue(b.facts), len(b.facts)
+		b.factsValue, b.factsHeld = orderedAdapter{memo: nil}.NativeToValue(b.facts), len(b.facts)
 	}
 	b.self[factsField] = b.factsValue
 	// The ports ran: no program runs for a context that they outlived.

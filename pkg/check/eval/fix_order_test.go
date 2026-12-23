@@ -79,3 +79,26 @@ func TestAMapIsWalkedInTheOrderOfItsKeys(t *testing.T) {
 		require.Equal(t, string(first.Calls[0].Params), string(offer.Calls[0].Params))
 	}
 }
+
+// A map that an expression writes with constants is still folded once when the program is made, so reading it in a loop
+// costs what it did.
+func TestAConstantMapIsStillFolded(t *testing.T) {
+	data := widgetCheck()
+	data.Needs = []check.Need{check.NeedBody}
+	data.When = `self.body.all(x, x in {1: true, 2: true})`
+	data.Evidence = nil
+	data.Message = "all of them"
+	list := make([]resourcev2.Value, 4000)
+	for i := range list {
+		list[i] = resourcev2.Value{Kind: "int64", Int: "1"}
+	}
+	evaluator := eval.NewEvaluator(keepAll{})
+	evaluator.Reset(eval.Subject{Body: func(context.Context) (resourcev2.Value, error) {
+		return resourcev2.Value{Kind: "list", List: list}, nil
+	}})
+	program, issues := compileOne(t, data).Program(eval.Env{})
+	require.Empty(t, issues)
+	out, _, err := evaluator.Evaluate(context.Background(), program, eval.Request{}, nil)
+	require.NoError(t, err)
+	require.Equal(t, check.OutcomeFire, out[0].Result.Outcome, "%+v", out[0].Result)
+}

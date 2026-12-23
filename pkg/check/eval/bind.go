@@ -67,6 +67,8 @@ type binding struct {
 	// factsValue is self.facts as an expression reads it, built when the subject held factsHeld facts.
 	factsValue ref.Val
 	factsHeld  int
+	// memo holds the ordered maps of the subject that have been read.
+	memo mapMemo
 	// capture, when set, takes what the fixes of one part read.
 	capture *capture
 	// prefiltered counts the evaluations that an anchor decided, since it was last taken.
@@ -118,6 +120,7 @@ func newBinding(redactor Redactor) *binding {
 	b.keys = make(map[string]struct{})
 	b.self[factsField] = b.facts
 	b.act.bound = make(map[string]any)
+	b.memo = make(mapMemo)
 	return b
 }
 
@@ -145,6 +148,7 @@ func (b *binding) release() {
 	clear(b.act.bound)
 	b.act.element, b.act.evidence = nil, nil
 	b.factsValue = nil
+	clear(b.memo)
 	b.body = bodyState{done: false, fail: noFailure()}
 }
 
@@ -182,7 +186,7 @@ func factValue(raw resourcev2.FactValue) ref.Val {
 	case resourcev2.FactKindStrings:
 		return types.NewStringList(types.DefaultTypeAdapter, raw.Strings)
 	case resourcev2.FactKindStringMap:
-		return orderedAdapter{}.NativeToValue(raw.StringMap)
+		return orderedAdapter{memo: nil}.NativeToValue(raw.StringMap)
 	case resourcev2.FactKindBool:
 		return types.Bool(*raw.Bool)
 	case resourcev2.FactKindNumber:
@@ -225,7 +229,7 @@ func (b *binding) readBody(ctx context.Context) failure {
 			b.body.fail = refused
 			return refused
 		}
-		converted, err := celprofile.AdaptCEL(orderedAdapter{}, value)
+		converted, err := celprofile.AdaptCEL(orderedAdapter{memo: b.memo}, value)
 		if err != nil {
 			b.body.fail = failure{reason: check.ReasonInvalid, detail: detailBodyValue}
 			return b.body.fail

@@ -2,7 +2,9 @@ package eval
 
 import (
 	"cmp"
+	"reflect"
 	"slices"
+	"sync/atomic"
 
 	"cel.dev/cel-go/cel"
 	"cel.dev/cel-go/common/types"
@@ -18,18 +20,43 @@ import (
 // that the expression itself writes through the decorator of its program.
 
 // ordered is a map whose iterator gives its keys in order. It holds no other way to walk the map, so comprehensions
-// use the iterator.
-type ordered struct{ traits.Mapper }
+// use the iterator. The keys are sorted when the map is first walked and are kept: the map does not change while an
+// ordered map of it is held, and a map that the program folded to a constant is read by every evaluation of it.
+//
+// This is here and not in the CEL fork: there the walk is that of four map implementations, their iterators and their
+// folds, and every other user of the engine would pay for the order.
+type ordered struct {
+	traits.Mapper
+
+	keys atomic.Pointer[[]ref.Val]
+}
 
 // Iterator implements traits.Iterable.
-func (o ordered) Iterator() traits.Iterator {
-	var keys []ref.Val
-	for it := o.Mapper.Iterator(); it.HasNext() == types.True; {
-		keys = append(keys, it.Next())
+func (o *ordered) Iterator() traits.Iterator {
+	keys := o.keys.Load()
+	if keys == nil {
+		var sorted []ref.Val
+		for it := o.Mapper.Iterator(); it.HasNext() == types.True; {
+			sorted = append(sorted, it.Next())
+		}
+		slices.SortFunc(sorted, compareKeys)
+		keys = &sorted
+		o.keys.Store(keys)
 	}
-	slices.SortFunc(keys, compareKeys)
-	return types.NewRefValList(orderedAdapter{}, keys).Iterator()
+	return types.NewRefValList(orderedAdapter{memo: nil}, *keys).Iterator()
 }
+
+// AggregateSize implements types.AggregateSizeVisitor: memory tracking reads the size that the map holds, and a size
+// does not depend on an order.
+func (o *ordered) AggregateSize(sizer types.AggregateSizer) uint32 {
+	if held, ok := o.Mapper.(types.AggregateSizeVisitor); ok {
+		return held.AggregateSize(sizer)
+	}
+	return sizer.AggregateSize(o.Mapper)
+}
+
+// IsZeroValue implements traits.Zeroer.
+func (o *ordered) IsZeroValue() bool { return o.Size() == types.IntZero }
 
 // compareKeys orders keys by their type and then by their value.
 func compareKeys(a, b ref.Val) int {
@@ -44,15 +71,28 @@ func compareKeys(a, b ref.Val) int {
 	return 0
 }
 
+// mapMemo holds the ordered map of each map of a subject that has been read, by the identity of the map. A value
+// holds its map, so no other map takes its place while it is here.
+type mapMemo map[uintptr]ref.Val
+
 // orderedAdapter is the default adapter with ordered maps, at every depth: a map and a list adapt what they hold with
-// the adapter that made them.
-type orderedAdapter struct{}
+// the adapter that made them. With a memo, a map is wrapped once however often it is read.
+type orderedAdapter struct{ memo mapMemo }
 
 // NativeToValue implements types.Adapter.
 func (a orderedAdapter) NativeToValue(value any) ref.Val {
 	switch v := value.(type) {
 	case map[string]any:
-		return orderedOf(types.NewStringInterfaceMap(a, v), len(v))
+		if a.memo == nil {
+			return orderedOf(types.NewStringInterfaceMap(a, v), len(v))
+		}
+		key := reflect.ValueOf(v).Pointer()
+		held, ok := a.memo[key]
+		if !ok {
+			held = orderedOf(types.NewStringInterfaceMap(a, v), len(v))
+			a.memo[key] = held
+		}
+		return held
 	case map[string]string:
 		return orderedOf(types.NewStringStringMap(a, v), len(v))
 	case []any:
@@ -67,16 +107,27 @@ func orderedOf(m traits.Mapper, keys int) ref.Val {
 	if keys < unordered {
 		return m
 	}
-	return ordered{m}
+	return &ordered{Mapper: m, keys: atomic.Pointer[[]ref.Val]{}}
 }
 
-// orderLiterals orders the maps that an expression writes.
+// orderLiterals orders the maps that an expression writes. A map of constants is folded here, as the engine would
+// fold it: the engine folds the maps it knows as its own, and it would not know a wrapped one.
 func orderLiterals() cel.ProgramOption {
 	return cel.CustomDecorator(func(i interpreter.Interpretable) (interpreter.Interpretable, error) {
-		if made, ok := i.(interpreter.InterpretableConstructor); ok && made.Type() == types.MapType {
+		made, ok := i.(interpreter.InterpretableConstructor)
+		if !ok || made.Type() != types.MapType {
+			return i, nil
+		}
+		for _, part := range made.InitVals() {
+			if _, constant := part.(interpreter.InterpretableConst); !constant {
+				return orderedLiteral{made}, nil
+			}
+		}
+		value := order(made.Eval(interpreter.EmptyActivation()))
+		if types.IsError(value) {
 			return orderedLiteral{made}, nil
 		}
-		return i, nil
+		return interpreter.NewConstValue(made.ID(), value), nil
 	})
 }
 

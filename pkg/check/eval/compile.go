@@ -672,7 +672,7 @@ func (c *Check) environment(env Env) (*cel.Env, map[string]map[string]*types.Typ
 	structs := bindingStructs()
 	structs[selfType], structs[paramsType] = self, c.params.fields
 	options := []cel.EnvOption{
-		cel.CustomTypeAdapter(orderedAdapter{}),
+		cel.CustomTypeAdapter(orderedAdapter{memo: nil}),
 		cel.CustomTypeProvider(&shapes{inner: inner, structs: structs}),
 		cel.Variable(selfVar, cel.ObjectType(selfType)),
 		cel.Variable(paramsVar, cel.ObjectType(paramsType)),
