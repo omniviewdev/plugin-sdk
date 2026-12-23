@@ -7,6 +7,7 @@ import (
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals/unit"
+	"github.com/omniviewdev/plugin-sdk/pkg/typeselect"
 )
 
 // Target says which resources a descriptor applies to: those of one provider whose type it matches. It has the grammar
@@ -22,14 +23,7 @@ type Target struct {
 
 // Matches reports whether the target holds a resource of the provider and the type.
 func (t Target) Matches(provider, typ string) bool {
-	if t.Provider != provider {
-		return false
-	}
-	if t.Type == "*" || t.Type == typ {
-		return true
-	}
-	prefix, wildcard := strings.CutSuffix(t.Type, "*")
-	return wildcard && strings.HasSuffix(prefix, "/") && strings.HasPrefix(typ, prefix)
+	return t.Provider == provider && typeselect.Matches(t.Type, typ)
 }
 
 // Applies says which subjects a descriptor applies to: the connection itself, and the resources that match one of its
@@ -496,7 +490,7 @@ func checkApplies(a *Applies) *Error {
 	return nil
 }
 
-// checkTarget checks a provider and a type that is exact, a prefix and "/*", or "*".
+// checkTarget checks a provider and a selector of types.
 func checkTarget(t Target) *Error {
 	if t.Provider == "" || t.Type == "" {
 		return refuseFrame(RuleApplies, "a target has no provider or no type")
@@ -509,12 +503,7 @@ func checkTarget(t Target) *Error {
 	if strings.Contains(t.Provider, "*") {
 		return refuseFrame(RuleApplies, "the provider of a target has a wildcard")
 	}
-	prefix, wildcard := strings.CutSuffix(t.Type, "*")
-	exact := !wildcard
-	everything := wildcard && prefix == ""
-	prefixed := wildcard && len(prefix) > 1 && strings.HasSuffix(prefix, "/")
-	valid := exact || everything || prefixed
-	if strings.Contains(prefix, "*") || !valid {
+	if !typeselect.Valid(t.Type) {
 		return refuseFrame(RuleApplies, "the type of a target is not an exact type, a prefix and /*, or *")
 	}
 	return nil

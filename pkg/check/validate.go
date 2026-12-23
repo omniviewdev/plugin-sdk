@@ -12,6 +12,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/typeselect"
 )
 
 // The limits that Validate holds a set of packs to.
@@ -362,7 +363,7 @@ func (x *checker) classification() {
 
 func (x *checker) target() {
 	t := x.c.Target
-	patternOK := typePattern(t.Type)
+	patternOK := typeselect.Valid(t.Type)
 	if t.Provider == "" || !patternOK {
 		x.fail("target", `a target is a provider and a type: an exact type, "<prefix>/*" or "*"`)
 	}
@@ -372,20 +373,6 @@ func (x *checker) target() {
 	if patternOK {
 		x.text("target.type", "a type", t.Type, 1, MaxTypeBytes, textToken)
 	}
-}
-
-// typePattern admits an exact type, a "<prefix>/*" glob or "*", the grammar of the targets of visual rules.
-func typePattern(pattern string) bool {
-	if pattern == "*" {
-		return true
-	}
-	if pattern == "" {
-		return false
-	}
-	if prefix, glob := strings.CutSuffix(pattern, "/*"); glob {
-		return prefix != "" && !strings.Contains(prefix, "*")
-	}
-	return !strings.Contains(pattern, "*")
 }
 
 func (x *checker) needs() {

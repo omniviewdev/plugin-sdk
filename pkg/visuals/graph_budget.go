@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"maps"
 	"strings"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/typeselect"
 )
 
 // A type's style carries every relation and lens of its plugin and each hint
@@ -155,7 +157,7 @@ func (c graphCost) over() bool {
 // wildcardTarget reports a pattern that matches more than one type: "*" or
 // "<prefix>/*".
 func wildcardTarget(pattern string) bool {
-	return pattern == "*" || strings.HasSuffix(pattern, "/*")
+	return typeselect.Valid(pattern) && strings.Contains(pattern, "*")
 }
 
 // checkView bounds what one type's style carries. Relations, lenses and
