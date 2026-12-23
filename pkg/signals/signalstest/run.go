@@ -68,6 +68,9 @@ const (
 	// RuleEvaluate: an evaluator does not send the query that its recipe compiles to, or does not answer each subject
 	// with what its source holds for it, in the unit of the recipe and with its own source.
 	RuleEvaluate Rule = "evaluate"
+	// RuleReady: a session of events says that it is ready before it has sent every event since the start of the request
+	// that its source holds, or never says it.
+	RuleReady Rule = "ready"
 	// RuleConfigure: the settings break the contract: a form that is not valid or that names a secret, a datasource
 	// that is saved and not read back as it was, or one that is removed and still listed.
 	RuleConfigure Rule = "configure"
@@ -177,23 +180,42 @@ func (c *checker) violations() []Violation {
 // the catalog says: a provider that says it streams has an Open, and fixtures that drive it.
 func (c *checker) live(t *testing.T, provider signals.Provider, catalog signals.Catalog) {
 	r := c.report.at(overWire)
-	var streams []string
+	// The signals that stream, of events and of anything else, which is logs.
+	var streams, events []string
 	for i := range catalog.Descriptors {
-		if catalog.Descriptors[i].Stream {
-			streams = append(streams, catalog.Descriptors[i].ID)
+		switch d := &catalog.Descriptors[i]; {
+		case !d.Stream:
+		case d.Kind == signals.KindEvents:
+			events = append(events, d.ID)
+		default:
+			streams = append(streams, d.ID)
 		}
 	}
-	if len(streams) == 0 {
+	if len(streams) == 0 && len(events) == 0 {
 		return
 	}
-	switch _, isStreamer := provider.(signals.Streamer); {
-	case !isStreamer:
+	if _, isStreamer := provider.(signals.Streamer); !isStreamer {
 		r.add(RuleOpen, "the catalog says that a signal streams, and the provider has no Open")
-	case c.fx.Stream == nil:
-		r.add(RuleFixtures, "the catalog says that a signal streams, and the fixtures have no Stream to drive it")
-	case !slices.Contains(streams, c.fx.Stream.Request.Signals[0]):
-		r.add(RuleFixtures, "the request of Stream opens a signal that the catalog does not say streams")
-	default:
-		c.streams(t, provider)
+		return
+	}
+	if len(streams) > 0 {
+		switch {
+		case c.fx.Stream == nil:
+			r.add(RuleFixtures, "the catalog says that a signal streams, and the fixtures have no Stream to drive it")
+		case !slices.Contains(streams, c.fx.Stream.Request.Signals[0]):
+			r.add(RuleFixtures, "the request of Stream opens a signal that the catalog does not say streams")
+		default:
+			c.streams(t, provider)
+		}
+	}
+	if len(events) > 0 {
+		switch {
+		case c.fx.Events == nil:
+			r.add(RuleFixtures, "the catalog says that events stream, and the fixtures have no Events to drive them")
+		case !slices.Contains(events, c.fx.Events.Request.Signals[0]):
+			r.add(RuleFixtures, "the request of Events opens a signal that is not of events that the catalog says stream")
+		default:
+			c.eventSessions(t, provider)
+		}
 	}
 }

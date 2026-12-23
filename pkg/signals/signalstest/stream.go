@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"slices"
 	"strings"
 	"sync"
@@ -36,6 +37,9 @@ type hostSink struct {
 	gate   chan struct{}
 	frames []signals.Frame
 	events []signals.SessionEvent
+	// ready is true once the session has said that it is ready, and framesBefore is how many frames the host had then.
+	ready        bool
+	framesBefore int
 }
 
 var _ signals.Sink = (*hostSink)(nil)
@@ -70,6 +74,9 @@ func (h *hostSink) Send(ctx context.Context, f signals.Frame) error {
 func (h *hostSink) Report(_ context.Context, e signals.SessionEvent) error {
 	h.mu.Lock()
 	h.events = append(h.events, e)
+	if e.Kind == signals.SessionReady && !h.ready {
+		h.ready, h.framesBefore = true, len(h.frames)
+	}
 	h.mu.Unlock()
 	return nil
 }
@@ -243,7 +250,9 @@ type configuringWatcher struct {
 }
 
 func newBed(r *reporter, p signals.Provider, fx *Fixtures) *bed {
-	fx.Stream.Source.Reset()
+	if fx.Stream != nil {
+		fx.Stream.Source.Reset()
+	}
 	release := make(chan struct{})
 	w := &watcher{Provider: p, r: r, release: release}
 	var served signals.Provider = w
@@ -279,7 +288,9 @@ func (b *bed) feed(lines []string) {
 
 // teardown ends the source, so that a provider that waits on it goes on, and ends the stream.
 func (b *bed) teardown() {
-	b.fx.Stream.Source.End()
+	if b.fx.Stream != nil {
+		b.fx.Stream.Source.End()
+	}
 	close(b.release)
 	ctx, cancel := limit()
 	defer cancel()
@@ -370,6 +381,89 @@ func (b *bed) ended(cause signals.EndCause) {
 		b.r.add(RuleEnd, "the session ended with %s, where it was due to end with %s",
 			causeWord(events[ends[0]].Cause), cause)
 	}
+}
+
+// The backlog of the events that the check of ready writes: events of backlogMessage bytes, more of them than a
+// session's first credit holds.
+const (
+	backlogMessage = 32 << 10
+	backlogEvents  = 3 * signals.FlowBudgetBytes / backlogMessage
+)
+
+// backlog: the source holds events since the start of the request before the session opens, more than its credit, and
+// the host takes nothing at first. When the session says that it is ready, the host has every one of them.
+func backlog(b *bed) {
+	source, request := b.fx.Events.Source, b.fx.Events.Request
+	source.Reset()
+	messages := kitLines(backlogEvents, backlogMessage)
+	for i, message := range messages {
+		source.Add(message, request.Since+int64(i)+1)
+	}
+	gate := b.host.shut()
+	session, err := b.client.Open(context.Background(), request, b.host)
+	if err != nil {
+		close(gate)
+		b.r.add(RuleOpen, "Open of a session of events failed, and the host would read it as %s", kindOf(err))
+		return
+	}
+	synctest.Wait()
+	close(gate)
+	synctest.Wait()
+
+	frames, ready := b.host.atReady()
+	if !ready {
+		b.r.add(RuleReady, "a session of events did not say that it was ready, with its backlog read")
+	} else {
+		sent := map[string]bool{}
+		for i := range frames {
+			for row := range messagesOf(&frames[i]) {
+				sent[row] = true
+			}
+		}
+		if missing := slices.IndexFunc(messages, func(m string) bool { return !sent[m] }); missing >= 0 {
+			b.r.add(RuleReady, "a session of events said that it was ready before it had sent event %d of the %d that "+
+				"its source held since the start", missing+1, len(messages))
+		}
+	}
+	ctx, cancel := limit()
+	defer cancel()
+	if closed := session.Close(ctx); closed != nil {
+		b.r.add(RuleCancel, "a session of events did not stop in the time that a host gives it when it closes it")
+	}
+}
+
+// atReady returns the frames that the host had when the session said that it was ready, and whether it did.
+func (h *hostSink) atReady() ([]signals.Frame, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Clone(h.frames[:h.framesBefore]), h.ready
+}
+
+// messagesOf are the messages of the rows of a frame of events.
+func messagesOf(f *signals.Frame) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		if f.Meta.Kind != signals.KindEvents || f.Meta.Status != signals.StatusOK {
+			return
+		}
+		column := &f.Fields[eventMessageField]
+		for i := range f.Rows {
+			if !yield(string(column.Blob[column.Offsets[i]:column.Offsets[i+1]])) {
+				return
+			}
+		}
+	}
+}
+
+// eventMessageField is the column of an events frame that holds the messages.
+const eventMessageField = 4
+
+// eventSessions checks the live session of events.
+func (c *checker) eventSessions(t *testing.T, p signals.Provider) {
+	inBubble(t, func() {
+		b := newBed(c.report.at(overWire), p, c.fx)
+		defer b.teardown()
+		backlog(b)
+	})
 }
 
 // The checks of a live session. Each opens a session in a bed of its own, so that what one provider session left does

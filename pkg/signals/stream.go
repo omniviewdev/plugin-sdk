@@ -22,6 +22,9 @@ type Streamer interface {
 	// canceled when the host closes the session, when the host's stream breaks and when the plugin stops, and a
 	// provider that does not return from what it runs when it ends holds the session, and its slots, for ever. An error
 	// from Open is the end of a session that did not start, and no other session is touched by it.
+	//
+	// A session of events reports SessionReady once it has sent every event since the request's Since that it holds, and
+	// not before. A session that never reports it is one that a host cannot take as complete.
 	Open(ctx context.Context, request OpenRequest, sink Sink) (Session, error)
 }
 

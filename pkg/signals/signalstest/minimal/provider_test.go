@@ -102,5 +102,12 @@ func TestTheMinimalProviderKeepsTheContract(t *testing.T) {
 			},
 			Source: p.Lines,
 		},
+		Events: &signalstest.Events{
+			Request: signals.OpenRequest{
+				Connection: "prod", Origin: signals.QuerySubject{PluginID: "kubernetes", Subject: pod("api-1")},
+				Signals: []string{minimal.Events}, Selection: signals.DefaultSelection(), Since: from, Follow: true,
+			},
+			Source: p.Happened,
+		},
 	})
 }

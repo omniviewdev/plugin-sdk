@@ -92,7 +92,8 @@ const (
 	// SessionSummary reports the counts of the session's catalog.
 	SessionSummary SessionEventKind = "summary"
 	// SessionReady reports that every source that was given a slot at the start has opened, ended, failed or turned
-	// pending.
+	// pending. A session of events reports it only after it has sent every event since the request's Since that it
+	// holds: a host that has heard it takes a subject with no event to have had none.
 	SessionReady SessionEventKind = "ready"
 	// SessionEnded reports that the session has ended, and why.
 	SessionEnded SessionEventKind = "ended"

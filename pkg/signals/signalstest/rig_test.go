@@ -83,6 +83,17 @@ func fixturesOf(p *minimal.Provider) signalstest.Fixtures {
 			},
 			Source: p.Lines,
 		},
+		Events: &signalstest.Events{
+			Request: signals.OpenRequest{
+				Connection: "prod",
+				Origin:     signals.QuerySubject{PluginID: "kubernetes", Subject: pod("api-1")},
+				Signals:    []string{minimal.Events},
+				Selection:  signals.DefaultSelection(),
+				Since:      w.From,
+				Follow:     true,
+			},
+			Source: p.Happened,
+		},
 	}
 }
 
