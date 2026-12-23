@@ -405,6 +405,8 @@ func codeOfKind(kind signals.ProviderErrorKind) codes.Code {
 		return codes.ResourceExhausted
 	case signals.FailCanceled:
 		return codes.Canceled
+	case signals.FailDenied:
+		return codes.PermissionDenied
 	case signals.FailInternal:
 		return codes.Internal
 	}

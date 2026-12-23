@@ -105,6 +105,8 @@ func kindOf(err error) string {
 		return codes.ResourceExhausted.String()
 	case signals.FailCanceled:
 		return codes.Canceled.String()
+	case signals.FailDenied:
+		return codes.PermissionDenied.String()
 	case signals.FailInternal:
 		return codes.Internal.String()
 	}

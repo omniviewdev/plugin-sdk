@@ -151,9 +151,10 @@ type OpenRequest struct {
 // Read return. A function that does not return when its context ends holds the slot of its source, and with it the
 // session.
 //
-// An error is classified by its kind (signals.Unsupported, NotFound, Invalid and the others): Unsupported, NotFound and
-// Invalid are permanent, and the source fails at once. Every other error is transient: the source opens again after a
-// backoff, holding its slot, for as long as it is selected. ErrSourceNotReady and EndedError are not failures.
+// An error is classified by its kind (signals.Unsupported, NotFound, Invalid and the others): Unsupported, NotFound,
+// Invalid and Denied are permanent, and the source fails at once. Every other error is transient: the source opens
+// again after a backoff, holding its slot, for as long as it is selected.
+// ErrSourceNotReady and EndedError are not failures.
 type OpenFunc func(ctx context.Context, req OpenRequest) (io.ReadCloser, error)
 
 // ReplayCountFunc says how many of the first lines of the stream that Open will open are replay: lines that the source

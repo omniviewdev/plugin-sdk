@@ -28,6 +28,11 @@
 // A frame of a status other than ok holds no data: its kind, its status, an optional message and no fields. An answer
 // that holds nothing is a frame with its fields and no rows. A provider error is a status, never a frame of zeros.
 //
+// A provider says how it failed with a typed error, such as Unavailable or Unsupported (see ProviderErrorKind), and
+// nothing else of the error reaches the host. When the source answers that the credential is not accepted or may not
+// read this (an HTTP 401 or 403), return Denied: a person is told that access was denied. Unsupported is for what the
+// provider does not serve at all, and Unavailable for a source that could not be reached.
+//
 // # Tables
 //
 // A frame names subjects and, for logs, log sources by number. A query frame is self-contained: it holds the entries

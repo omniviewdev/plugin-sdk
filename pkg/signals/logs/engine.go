@@ -26,7 +26,7 @@ func classifyFailure(err error) (string, bool) {
 	}
 	kind := signals.ProviderErrorKindOf(err)
 	switch kind {
-	case signals.FailUnsupported, signals.FailNotFound, signals.FailInvalid:
+	case signals.FailUnsupported, signals.FailNotFound, signals.FailInvalid, signals.FailDenied:
 		return string(kind), true
 	case signals.FailUnavailable, signals.FailDeadline, signals.FailTooLarge, signals.FailCanceled, signals.FailInternal:
 	}

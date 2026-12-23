@@ -183,7 +183,7 @@ func TestAStatusOfAPluginIsKeptAsItsCodeAndTheSentenceOfTheSDK(t *testing.T) {
 		{codes.ResourceExhausted, signals.FailTooLarge},
 		{codes.Canceled, signals.FailCanceled},
 		{codes.Internal, signals.FailInternal},
-		{codes.PermissionDenied, signals.FailInternal},
+		{codes.PermissionDenied, signals.FailDenied},
 		{codes.Unauthenticated, signals.FailInternal},
 		{codes.FailedPrecondition, signals.FailInternal},
 		{codes.Unknown, signals.FailInternal},
