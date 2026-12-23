@@ -1,0 +1,564 @@
+package pack
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
+)
+
+const (
+	uiFactsFile = "ui-facts.json"
+	// maxPackedFactsBytes is the most bytes the contract.json that pack writes may be. A reader accepts more.
+	maxPackedFactsBytes = 64 << 10
+	describeSchema      = "schema/contract/describe/v1.json"
+	digestPrefix        = "sha256:"
+)
+
+// Options says what Build packs.
+type Options struct {
+	// Dir is the root of the plugin's source.
+	Dir string
+	// Binaries holds <os>_<arch>/plugin[.exe], built by the caller; a plugin with no backend has none.
+	Binaries string
+	// UI is the folder of the built UI, with ui-facts.json beside assets/.
+	UI string
+	// Out is the folder that the archives are written into.
+	Out string
+	// Version and ID, when set, are stamped into the packed files.
+	Version string
+	ID      string
+	// Host is a host's contract index folder and HostSDK the folder of the SDK module that host pins. Both or neither.
+	Host    string
+	HostSDK string
+	// FactsOnly writes Out/contract.json and no archive.
+	FactsOnly bool
+
+	tools tools
+}
+
+// Result is what Build wrote.
+type Result struct {
+	Written []string
+}
+
+// tools are what Build takes from outside itself.
+type tools struct {
+	BuildInfo buildInfoReader
+	Module    moduleFinder
+	Describe  describer
+}
+
+func (o *Options) defaultTools() {
+	if o.tools.BuildInfo == nil {
+		o.tools.BuildInfo = readBuildInfo
+	}
+	if o.tools.Module == nil {
+		o.tools.Module = findModule
+	}
+	if o.tools.Describe == nil {
+		o.tools.Describe = func(ctx context.Context, binary string) ([]byte, error) {
+			return runDescribe(ctx, binary, describeDeadline)
+		}
+	}
+}
+
+// binaryFile is one built binary and what its build info says.
+type binaryFile struct {
+	platform, path string
+	record         buildRecord
+}
+
+// plugin is what Build learns of a plugin before it lists an archive.
+type plugin struct {
+	meta     config.PluginMeta
+	manifest []byte
+	binaries []binaryFile
+	module   Module
+	// index is the SDK index that the facts come from, and folder its snapshots.
+	index   contract.Index
+	indexID string
+	folder  fs.FS
+	ui      contract.UIFacts
+}
+
+// Build packs a plugin: it computes the facts of what was built, checks them against the SDK the binaries were built
+// with, and against a host when one is given, and writes one archive per binary, or one for a plugin with none. It
+// compiles nothing and downloads nothing. A failure writes no archive.
+func Build(ctx context.Context, opts Options) (Result, error) {
+	opts.defaultTools()
+	if (opts.Host == "") != (opts.HostSDK == "") {
+		return Result{}, errors.New("pack: give both --host and --host-sdk, or neither")
+	}
+	p, err := readPlugin(ctx, &opts)
+	if err != nil {
+		return Result{}, err
+	}
+	uses, err := p.uses(ctx, &opts)
+	if err != nil {
+		return Result{}, err
+	}
+	archives, facts, err := p.archives(&opts, uses)
+	if err != nil {
+		return Result{}, err
+	}
+	if err = p.check(&opts, facts); err != nil {
+		return Result{}, err
+	}
+	if opts.FactsOnly {
+		return writeFacts(opts.Out, facts)
+	}
+	return writeArchives(opts.Out, archives)
+}
+
+func readPlugin(ctx context.Context, opts *Options) (*plugin, error) {
+	c := &collector{src: Source{Dir: opts.Dir, Version: opts.Version, ID: opts.ID}, held: map[string]int{}}
+	meta, err := c.manifest()
+	if err != nil {
+		return nil, err
+	}
+	if meta.Version == "" {
+		return nil, errors.New("pack: the manifest has no version; give one with --version")
+	}
+	p := &plugin{meta: meta, manifest: c.members[c.held[manifestName]].data}
+	if meta.HasBackendCapabilities() {
+		if err = p.readBinaries(ctx, opts); err != nil {
+			return nil, err
+		}
+		return p, nil
+	}
+	if p.index, err = contract.SDKIndex(); err != nil {
+		return nil, err
+	}
+	p.folder, p.indexID = nil, ""
+	return p, nil
+}
+
+// readBinaries reads the build info of every binary, finds the SDK module they were built with and reads its index.
+func (p *plugin) readBinaries(ctx context.Context, opts *Options) error {
+	entries, err := os.ReadDir(opts.Binaries)
+	if err != nil {
+		return fmt.Errorf("pack: the binaries folder cannot be read: %w", err)
+	}
+	var records []buildRecord
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		platform := entry.Name()
+		name := "plugin"
+		if strings.HasPrefix(platform, "windows_") {
+			name += ".exe"
+		}
+		binary := binaryFile{platform: platform, path: filepath.Join(opts.Binaries, platform, name)}
+		info, unread := opts.tools.BuildInfo(binary.path)
+		if unread != nil {
+			return fmt.Errorf("pack: the build info of the binary of %s cannot be read: %w", platform, unread)
+		}
+		record, refused := recordOf(info, platform)
+		if refused != nil {
+			return refused
+		}
+		binary.record = record
+		p.binaries, records = append(p.binaries, binary), append(records, binary.record)
+	}
+	if len(records) == 0 {
+		return errors.New("pack: the manifest declares a backend capability and the binaries folder holds no binary")
+	}
+	if err = oneBuild(records); err != nil {
+		return err
+	}
+	return p.readModule(ctx, opts, records[0])
+}
+
+func (p *plugin) readModule(ctx context.Context, opts *Options, built buildRecord) error {
+	var err error
+	if p.module, err = opts.tools.Module(ctx, opts.Dir); err != nil {
+		return err
+	}
+	if p.module.Version != built.sdk || p.module.Sum != "" && built.sum != "" && p.module.Sum != built.sum {
+		return fmt.Errorf("pack: the binary links SDK %s and the module of the source is %s", built.sdk, p.module.Version)
+	}
+	data, err := readFile(p.module.Dir, "pkg/contract/index.json", contract.MaxIndexBytes)
+	if err != nil {
+		return fmt.Errorf("pack: the SDK %s has no contract index: %w", built.sdk, err)
+	}
+	if p.index, err = contract.ParseIndex(data); err != nil {
+		return err
+	}
+	sum := sha256.Sum256(data)
+	p.indexID = digestPrefix + hex.EncodeToString(sum[:])
+	p.folder = os.DirFS(filepath.Join(p.module.Dir, "pkg", "contract", "snapshots"))
+	return nil
+}
+
+// Describe runs the binary in describe mode and gives the document it printed. The binary must link the SDK module of
+// the source in opts.Dir, and one that can describe; any other is not run.
+func Describe(ctx context.Context, opts Options, binary string) ([]byte, error) {
+	opts.defaultTools()
+	info, err := opts.tools.BuildInfo(binary)
+	if err != nil {
+		return nil, fmt.Errorf("pack: the build info of the binary cannot be read: %w", err)
+	}
+	record, err := recordOf(info, runtime.GOOS+"_"+runtime.GOARCH)
+	if err != nil {
+		return nil, err
+	}
+	p := &plugin{}
+	if err = p.readModule(ctx, &opts, record); err != nil {
+		return nil, err
+	}
+	out, err := p.run(ctx, &opts, binary)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = contract.ParseDescribe(out); err != nil {
+		return nil, fmt.Errorf("pack: the binary did not print a description: %w", err)
+	}
+	return out, nil
+}
+
+// run runs a binary in describe mode, if the SDK module it links can describe: one from before is never run.
+func (p *plugin) run(ctx context.Context, opts *Options, binary string) ([]byte, error) {
+	if _, err := os.Stat(filepath.Join(p.module.Dir, filepath.FromSlash(describeSchema))); err != nil {
+		return nil, fmt.Errorf("pack: the SDK %s cannot describe a binary, so it is not run: build the plugin with a "+
+			"newer SDK", p.module.Version)
+	}
+	absolute, err := filepath.Abs(binary)
+	if err != nil {
+		return nil, err
+	}
+	return opts.tools.Describe(ctx, absolute)
+}
+
+// describe runs the binary of this platform and compares what it serves with what the manifest declares.
+func (p *plugin) describe(ctx context.Context, opts *Options) (contract.Describe, error) {
+	none := contract.Describe{}
+	host := runtime.GOOS + "_" + runtime.GOARCH
+	i := slices.IndexFunc(p.binaries, func(b binaryFile) bool { return b.platform == host })
+	if i < 0 {
+		return none, fmt.Errorf("pack: there is no binary for %s, which describes the plugin", host)
+	}
+	out, err := p.run(ctx, opts, p.binaries[i].path)
+	if err != nil {
+		return none, err
+	}
+	described, err := contract.ParseDescribe(out)
+	if err != nil {
+		return none, fmt.Errorf("pack: the binary did not print a description: %w", err)
+	}
+	if described.ID != p.meta.ID {
+		return none, fmt.Errorf("pack: the binary describes itself as %q and the packed plugin is %q; build it with its id",
+			described.ID, p.meta.ID)
+	}
+	return described, mismatches(p.meta.Capabilities, described.Capabilities)
+}
+
+// mismatches is K006: each backend capability that the manifest declares and the binary does not serve, or the reverse.
+// Settings is left out of both, since the SDK serves it for every plugin.
+func mismatches(declared, served []string) error {
+	backend := func(names []string) []string {
+		return slices.DeleteFunc(slices.Clone(names), func(name string) bool {
+			return !capability.Capability(name).IsBackend() || name == string(capability.Settings)
+		})
+	}
+	want, got := backend(declared), backend(served)
+	var findings []contract.Finding
+	for _, name := range want {
+		if !slices.Contains(got, name) {
+			findings = append(findings, contract.CapabilityMismatch(name))
+		}
+	}
+	for _, name := range got {
+		if !slices.Contains(want, name) {
+			findings = append(findings, contract.CapabilityMismatch(name))
+		}
+	}
+	if len(findings) == 0 {
+		return nil
+	}
+	return &InvalidError{Findings: findings}
+}
+
+// uses makes the uses of the plugin: the SDK rows from what the binary says and the manifest holds, and the host rows
+// that the UI build wrote.
+func (p *plugin) uses(ctx context.Context, opts *Options) ([]contract.Use, error) {
+	in := UsesInput{Index: p.index, Binary: len(p.binaries) > 0, Described: nil, Traits: nil, Manifest: p.manifest}
+	if in.Binary {
+		described, err := p.describe(ctx, opts)
+		if err != nil {
+			return nil, err
+		}
+		in.Described, in.Traits = described.Capabilities, described.Traits.Resource
+	}
+	uses, err := SDKUses(in)
+	if err != nil {
+		return nil, err
+	}
+	if !p.meta.HasUICapabilities() {
+		return uses, nil
+	}
+	if p.ui, err = readUI(opts.UI, p.meta.ID); err != nil {
+		return nil, err
+	}
+	for _, use := range p.ui.Uses {
+		if slices.ContainsFunc(uses, func(held contract.Use) bool { return held.Surface == use.Surface }) {
+			return nil, fmt.Errorf("pack: the UI facts list the surface %s, which the packager writes", use.Surface)
+		}
+		uses = append(uses, use)
+	}
+	return uses, nil
+}
+
+// readUI reads the facts that the UI build wrote and holds its assets folder to them.
+func readUI(dir, id string) (contract.UIFacts, error) {
+	none := contract.UIFacts{}
+	data, err := readFile(dir, uiFactsFile, contract.MaxUIFactsBytes)
+	if err != nil {
+		return none, fmt.Errorf("pack: %s cannot be read; build the UI with omniviewBundleV1(): %w", uiFactsFile, err)
+	}
+	facts, err := contract.ParseUIFacts(data)
+	if err != nil {
+		return none, err
+	}
+	if facts.PluginID != id {
+		return none, fmt.Errorf("pack: the UI was built for %q and the packed plugin is %q", facts.PluginID, id)
+	}
+	listed := map[string]string{}
+	for _, file := range facts.Files {
+		listed[file.Path] = file.SHA256
+	}
+	err = fs.WalkDir(os.DirFS(dir), "assets", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		want, found := listed[name]
+		if !found {
+			return fmt.Errorf("pack: %q is not a file that %s lists", name, uiFactsFile)
+		}
+		delete(listed, name)
+		got, err := fileDigest(dir, name)
+		if err == nil && got != want {
+			err = fmt.Errorf("pack: %q is not the file that %s lists", name, uiFactsFile)
+		}
+		return err
+	})
+	if err != nil {
+		return none, err
+	}
+	for name := range listed {
+		return none, fmt.Errorf("pack: %q is listed by %s and not there", path.Clean(name), uiFactsFile)
+	}
+	return facts, nil
+}
+
+func fileDigest(dir, name string) (string, error) {
+	file, _, closeFile, err := openRegular(dir, name)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.New()
+	_, err = io.Copy(sum, file)
+	if err = errors.Join(err, closeFile()); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(sum.Sum(nil)), nil
+}
+
+// archive is one archive to write.
+type archive struct {
+	name    string
+	members []Member
+}
+
+// archives lists each archive with its contract.json, and gives the facts of them all together.
+func (p *plugin) archives(opts *Options, uses []contract.Use) ([]archive, contract.Facts, error) {
+	manifest := sha256.Sum256(p.manifest)
+	all := contract.Facts{
+		Format: contract.FactsFormat, Plugin: contract.Plugin{ID: p.meta.ID, Version: p.meta.Version},
+		Built: p.built(), ManifestDigest: digestPrefix + hex.EncodeToString(manifest[:]),
+		Binaries: nil, Uses: uses, Offers: nil,
+	}
+	targets := p.binaries
+	if len(targets) == 0 {
+		targets = []binaryFile{{platform: "", path: "", record: buildRecord{}}}
+	}
+	out := make([]archive, 0, len(targets))
+	for _, target := range targets {
+		src := Source{
+			Dir: opts.Dir, Version: opts.Version, ID: opts.ID, Binary: target.path,
+			Windows: target.record.goos == "windows", UIDir: "", UIFiles: nil,
+		}
+		if p.meta.HasUICapabilities() {
+			src.UIDir, src.UIFiles = opts.UI, p.ui.Files
+		}
+		collected, err := Collect(src)
+		if err != nil {
+			return nil, contract.Facts{}, err
+		}
+		facts := all
+		name := p.meta.ID + ".tar.gz"
+		if target.platform != "" {
+			binary := contract.Binary{OS: target.record.goos, Arch: target.record.goarch, SHA256: ""}
+			for _, member := range collected.Members {
+				if member.mode == binaryMode {
+					binary.SHA256 = member.digest
+				}
+			}
+			facts.Binaries = []contract.Binary{binary}
+			all.Binaries = append(all.Binaries, binary)
+			name = p.meta.ID + "-" + target.platform + ".tar.gz"
+		}
+		data, err := contract.MarshalFacts(facts)
+		if err != nil {
+			return nil, contract.Facts{}, err
+		}
+		if len(data) > maxPackedFactsBytes {
+			return nil, contract.Facts{}, fmt.Errorf("pack: %s would be larger than %d bytes", contract.FactsFile,
+				maxPackedFactsBytes)
+		}
+		out = append(out, archive{name: name, members: append(collected.Members, NewMember(contract.FactsFile, data))})
+	}
+	return out, all, nil
+}
+
+// built is the build record: the SDK and Go of the binaries, and the versions that built the UI.
+func (p *plugin) built() *contract.Built {
+	built := contract.Built{Runtime: p.ui.Built.Runtime, Kit: p.ui.Built.Kit, VitePreset: p.ui.Built.VitePreset}
+	if len(p.binaries) > 0 {
+		record := p.binaries[0].record
+		built.SDK, built.Go, built.SDKIndex = record.sdk, record.goVersion, p.indexID
+	}
+	if built == (contract.Built{}) {
+		return nil
+	}
+	return &built
+}
+
+// check runs tier 1: the SDK rows against the index they came from, and every row against a host that is given.
+func (p *plugin) check(opts *Options, facts contract.Facts) error {
+	sdkRows := facts
+	sdkRows.Uses = slices.DeleteFunc(slices.Clone(facts.Uses), func(use contract.Use) bool {
+		return !strings.HasPrefix(use.Surface, contract.IndexOwnerSDK+"/")
+	})
+	var report contract.VerifyReport
+	if p.folder == nil {
+		report = contract.Check(sdkRows, p.index)
+	} else {
+		report = contract.CheckWithFolder(sdkRows, p.index, p.folder)
+	}
+	if err := refusals(report); err != nil || opts.Host == "" {
+		return err
+	}
+	index, folder, err := hostIndex(opts.Host, opts.HostSDK)
+	if err != nil {
+		return err
+	}
+	return refusals(contract.CheckWithFolder(facts, index, folder))
+}
+
+func refusals(report contract.VerifyReport) error {
+	// An index that cannot be believed checked nothing.
+	if slices.ContainsFunc(report.Findings, func(f contract.Finding) bool { return f.Rule == contract.RuleIndexInvalid }) {
+		return errors.New("pack: a contract index cannot be believed, so the plugin was not checked against it")
+	}
+	if !report.Refused() {
+		return nil
+	}
+	findings := slices.DeleteFunc(slices.Clone(report.Findings), func(f contract.Finding) bool {
+		return f.Severity != contract.SeverityError
+	})
+	return &InvalidError{Findings: findings}
+}
+
+// hostIndex is what a host offers: its own surfaces and those of the SDK it pins, with the snapshots of both.
+func hostIndex(host, hostSDK string) (contract.Index, fs.FS, error) {
+	read := func(dir, name string) (contract.Index, error) {
+		data, err := readFile(dir, name, contract.MaxIndexBytes)
+		if err != nil {
+			return contract.Index{}, fmt.Errorf("pack: the contract index of %q cannot be read: %w", dir, err)
+		}
+		return contract.ParseIndex(data)
+	}
+	index, err := read(host, "index.json")
+	if err != nil {
+		return contract.Index{}, nil, err
+	}
+	sdkIndex, err := read(hostSDK, "pkg/contract/index.json")
+	if err != nil {
+		return contract.Index{}, nil, err
+	}
+	index.Surfaces = append(index.Surfaces, sdkIndex.Surfaces...)
+	return index, folders{
+		os.DirFS(filepath.Join(host, "snapshots")),
+		os.DirFS(filepath.Join(hostSDK, "pkg", "contract", "snapshots")),
+	}, nil
+}
+
+// folders is the files of several folders: the first that has a name gives it.
+type folders []fs.FS
+
+// Open implements fs.FS.
+func (f folders) Open(name string) (fs.File, error) {
+	for _, folder := range f {
+		file, err := folder.Open(name)
+		if !errors.Is(err, fs.ErrNotExist) {
+			return file, err
+		}
+	}
+	return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+}
+
+func writeFacts(out string, facts contract.Facts) (Result, error) {
+	data, err := contract.MarshalFacts(facts)
+	if err != nil {
+		return Result{}, err
+	}
+	if err = os.MkdirAll(out, dirMode); err != nil {
+		return Result{}, err
+	}
+	name := filepath.Join(out, contract.FactsFile)
+	file, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode)
+	if err != nil {
+		return Result{}, err
+	}
+	_, err = file.Write(data)
+	if err = errors.Join(err, file.Close()); err != nil {
+		return Result{}, errors.Join(err, os.Remove(name))
+	}
+	return Result{Written: []string{name}}, nil
+}
+
+const dirMode = 0o755
+
+// writeArchives writes each archive, and takes away what it wrote when one fails.
+func writeArchives(out string, archives []archive) (Result, error) {
+	if err := os.MkdirAll(out, dirMode); err != nil {
+		return Result{}, err
+	}
+	var written []string
+	for _, a := range archives {
+		name := filepath.Join(out, a.name)
+		if err := Write(name, a.members); err != nil {
+			for _, earlier := range written {
+				err = errors.Join(err, os.Remove(earlier))
+			}
+			return Result{}, err
+		}
+		written = append(written, name)
+	}
+	return Result{Written: written}, nil
+}

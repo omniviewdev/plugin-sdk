@@ -9,5 +9,8 @@
 // Write writes the members as a tar.gz whose bytes depend only on the members: no time, no owner, fixed modes and one
 // order, for one Go version. It never replaces a file.
 //
-// The package runs nothing and reads nothing from the network.
+// Build packs a plugin from its source, its binaries and its built UI: it computes the facts, writes them as
+// contract.json and writes one archive per binary. It runs the Go command to find the SDK module of the source, and the
+// binary of this platform in describe mode; Collect and Write run nothing. Nothing is read from the network by the
+// package itself.
 package pack
