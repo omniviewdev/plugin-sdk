@@ -3,6 +3,25 @@
 The contract changes of each release of the SDK, from the snapshots of its surfaces (pkg/contract/snapshots).
 Written by hack/release.sh; do not edit a section by hand.
 
+## v0.67.0 - 2026-12-23
+
+### Contract changes
+
+- `sdk/resource@5`: revision 6 → 7, 4 items added
+
+## Notes for plugin authors: v0.67.0
+
+No surface major moved, so no installed plugin and host have to move together, and nothing that built stops building.
+
+- `signals.Denied`: return it when the backend refuses a read to this credential (an HTTP 401 or 403), so that a person is
+  told that access was denied. A gRPC `PermissionDenied` is now read as denied where it was read as an internal failure.
+- `types.Connection.FormerIDs` with `Config.ConnectionFormerIDs`: list every id a connection ever had when a plugin changes
+  how it makes ids, so that a host keeps what a person set for it, such as a block. Read `docs/connections.md` before
+  setting it: one missed id can turn a blocked connection into an allowed one. Only a host that announces
+  `connectionFormerIds` is sent them.
+- A CEL check over a deep object, such as a condition on every container of a Pod, is no longer refused for memory: a value
+  is counted to 64 levels and not 5.
+
 ## v0.66.0 - 2026-12-23
 
 ### Contract changes
