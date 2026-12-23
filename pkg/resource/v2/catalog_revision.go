@@ -92,7 +92,9 @@ func BindCatalogRevision(bindingEpoch, nativeRevision string) (string, error) {
 	return boundCatalogRevision(nonce, nativeRevision), nil
 }
 
-func boundCatalogRevision(nonce [32]byte, revision string) string {
+// boundCatalogRevision frames a provider's revision under a binding. What the catalog says it could not read is part of
+// it; with nothing unread the result is that of the revision alone.
+func boundCatalogRevision(nonce [32]byte, revision string, unread ...string) string {
 	h := sha256.New()
 	h.Write([]byte("omniview.resource.catalog.slot.v1\x00"))
 	h.Write(nonce[:])
@@ -100,6 +102,11 @@ func boundCatalogRevision(nonce [32]byte, revision string) string {
 	binary.BigEndian.PutUint64(size[:], uint64(len(revision)))
 	h.Write(size[:])
 	h.Write([]byte(revision))
+	for _, selector := range unread {
+		binary.BigEndian.PutUint64(size[:], uint64(len(selector)))
+		h.Write(size[:])
+		h.Write([]byte(selector))
+	}
 	return "ovc1." + base64.RawURLEncoding.EncodeToString(
 		nonce[:],
 	) + "." + base64.RawURLEncoding.EncodeToString(

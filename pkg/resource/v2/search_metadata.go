@@ -127,10 +127,14 @@ func ValidateAuthoredCatalog(c Catalog) error {
 	if err := ValidateCatalog(c); err != nil {
 		return err
 	}
+	if !validUnread(c.Unread) {
+		return invalid("unread is at most 64 selectors of at most 256 plain bytes, sorted and none twice")
+	}
 	return validateAuthoredDescriptions(c)
 }
 
-// ValidateAuthoredCatalogFeatures is [ValidateCatalogFeatures] with the rules of [ValidateAuthoredCatalog].
+// ValidateAuthoredCatalogFeatures is [ValidateCatalogFeatures] with the rules of [ValidateAuthoredCatalog], but for
+// those of Catalog.Unread: it runs on every live catalog, and a list that breaks one is repaired instead.
 func ValidateAuthoredCatalogFeatures(c Catalog, features FeatureSet) error {
 	if err := ValidateCatalogFeatures(c, features); err != nil {
 		return err
@@ -139,9 +143,6 @@ func ValidateAuthoredCatalogFeatures(c Catalog, features FeatureSet) error {
 }
 
 func validateAuthoredDescriptions(c Catalog) error {
-	if !validUnread(c.Unread) {
-		return invalid("unread is at most 64 selectors of at most 256 plain bytes, sorted and none twice")
-	}
 	for i := range c.Types {
 		if err := sdkaction.ValidateDescription(c.Types[i].Description); err != nil {
 			return invalid(err.Error())

@@ -3,7 +3,6 @@ package resourcev2
 import (
 	"bytes"
 	"encoding/json"
-	"slices"
 	"sort"
 	"strconv"
 
@@ -213,7 +212,7 @@ func toCatalog(v Catalog) *resourcepb.Catalog {
 	}
 	p.KeyKinds = toKeyKinds(v.KeyKinds)
 	p.ConnectionKeys = toConnectionKeys(v.ConnectionKeys)
-	p.Unread = slices.Clone(v.Unread)
+	p.Unread = repairUnread(v.Unread)
 	for i := range v.Types {
 		p.Types[i] = toResourceType(v.Types[i])
 	}
