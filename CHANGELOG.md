@@ -3,6 +3,32 @@
 The contract changes of each release of the SDK, from the snapshots of its surfaces (pkg/contract/snapshots).
 Written by hack/release.sh; do not edit a section by hand.
 
+## v0.66.0 - 2026-12-23
+
+### Contract changes
+
+- `sdk/resource@5`: revision 4 → 6, 10 items added
+
+## Notes for plugin authors: v0.66.0
+
+No surface major moved, so no installed plugin and host have to move together. The new traits are announced before they
+are stated: a plugin that uses them requires no newer revision, and a host that predates them is not sent them.
+
+### What can break a build
+
+- `activity.Presentation` is gone: use `resourcev2.ActivityPresentation`, the type it was an alias of. The JSON is the
+  same.
+
+### New for authors
+
+- `ov plugin pack`, `ov plugin verify` and `ov plugin describe`: pack a plugin with `contract.json`, which says what it
+  uses, and check an archive without running it. See `docs/ov.md`.
+- Previewed revisions: set `Preview.Revision` in `PreviewAction` and declare `Registration.PinsRevision`, and an approved
+  run writes nothing when the object has moved. See `docs/resource-v2-api.md`.
+- `types.Connection.SignIn`: how the configuration of a connection says it signs in. It holds no secret, and only a host
+  that announces `connectionSignIn` is sent it.
+- `pkg/check/eval` binds the params of a check's fix from the evaluation that judged its part.
+
 ## v0.65.0 - 2026-12-23
 
 ### Contract changes
