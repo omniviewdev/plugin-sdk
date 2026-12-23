@@ -24,6 +24,8 @@ Use this page to find interfaces, request fields, capabilities, values, and erro
 
 Providers define native semantics. The host authorizes access, issues authority, and pins accepted catalog observations. Transport adapters and generated protobuf messages are not required in provider handlers.
 
+A provider that could not read some types names them in `Catalog.Unread` as selectors of `pkg/typeselect`: at most `MaxCatalogUnread` (64), sorted, none twice; with more, it states `*`. The types it kept from an earlier read stay in `Types`. `Coverage` does not change. A change of `Unread` changes `Revision`; the provider writes the revision, so this is the provider's duty and no check does it for it. The member is sent only to a host that announced `catalogUnread`.
+
 `CatalogRequest{Route, Refresh}` separates observation from discovery. Default `Refresh: false` observes installed support without native discovery or schema acquisition. Explicit eligible refresh owns its discovery errors and cannot poison ordinary observation of a valid snapshot. Initial native identity, scope, and discovery remain mandatory and fail closed. Optional schema resolution never enters the support revision.
 
 ## Construction and examples

@@ -117,6 +117,10 @@ const (
 	// so a host built on an SDK from before the condition refuses a catalog that
 	// declares one: a plugin that declares conditions needs a host that reads them.
 	FeatureLinkKeys Feature = "linkKeys"
+	// FeatureCatalogUnread is announced by a host that reads Catalog.Unread. A plugin
+	// sends the member only on calls that announce it, so a host that predates it never
+	// receives a field its strict admission would refuse.
+	FeatureCatalogUnread Feature = "catalogUnread"
 	// FeatureConnectionKeys is announced by a host that reads the keys a connection
 	// holds from its configuration: types.Connection.Keys. A plugin sends them only on
 	// calls that announce it, whether the call carries a connection, a list of them or
@@ -272,6 +276,7 @@ var knownFeatures = []Feature{
 	FeatureMutationDryRun,
 	FeatureMutationPatch,
 	FeatureConnectionMetadata,
+	FeatureCatalogUnread,
 }
 
 // KnownFeatures returns every transport trait that this SDK announces or states, in the order of the table. Each call
@@ -304,6 +309,7 @@ var negotiatedFeatures = []Feature{
 	FeatureAgentValues,
 	FeatureMutationDryRun,
 	FeatureMutationPatch,
+	FeatureCatalogUnread,
 }
 
 // NegotiatedFeatures returns the traits that are announced before they are stated, in the order of the table. Each

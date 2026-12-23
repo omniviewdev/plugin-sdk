@@ -366,6 +366,9 @@ message Catalog {
   // that predates the fields never sees them.
   repeated KeyKind key_kinds = 6;
   repeated ConnectionKey connection_keys = 7;
+  // Selectors of the types that the provider could not read. Sent only on calls
+  // that announce the catalogUnread feature.
+  repeated string unread = 8;
 }
 
 message CatalogRequest {

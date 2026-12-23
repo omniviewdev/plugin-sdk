@@ -53,6 +53,7 @@ func cloneTransportCatalog(in resourcev2.Catalog) resourcev2.Catalog {
 	out.Coverage.Paths = carve(&a.strs, in.Coverage.Paths)
 	out.KeyKinds = carve(&a.kinds, in.KeyKinds)
 	out.ConnectionKeys = carve(&a.connKeys, in.ConnectionKeys)
+	out.Unread = carve(&a.strs, in.Unread)
 	out.Types = carve(&a.types, in.Types)
 	for i := range out.Types {
 		a.fillType(&out.Types[i])
@@ -62,7 +63,7 @@ func cloneTransportCatalog(in resourcev2.Catalog) resourcev2.Catalog {
 
 // reserve sizes every arena for one catalog.
 func (a *catalogArenas) reserve(in *resourcev2.Catalog) {
-	nStr := len(in.Coverage.Paths)
+	nStr := len(in.Coverage.Paths) + len(in.Unread)
 	nKinds, nConn := len(in.KeyKinds), len(in.ConnectionKeys)
 	var nDim, nRep, nCap, nScope, nScopeVals, nQ, nFact, nEnv, nKey, nCond, nHint, nHist int
 	scope := func(s resourcev2.QueryScope) {

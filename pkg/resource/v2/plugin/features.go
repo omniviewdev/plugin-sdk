@@ -38,7 +38,7 @@ var extensionFeatures = []resourcev2.Feature{
 	resourcev2.FeaturePointReads, resourcev2.FeatureSearchMetadata, resourcev2.FeatureTypePresentation,
 	resourcev2.FeatureMutationDryRun, resourcev2.FeatureMutationPatch, resourcev2.FeatureStatusConditions,
 	resourcev2.FeatureAgentValues, resourcev2.FeatureActionRevision, resourcev2.FeatureConnectionSignIn,
-	resourcev2.FeatureConnectionFormerIDs,
+	resourcev2.FeatureConnectionFormerIDs, resourcev2.FeatureCatalogUnread,
 }
 
 const (

@@ -139,6 +139,9 @@ func ValidateAuthoredCatalogFeatures(c Catalog, features FeatureSet) error {
 }
 
 func validateAuthoredDescriptions(c Catalog) error {
+	if !validUnread(c.Unread) {
+		return invalid("unread is at most 64 selectors of at most 256 plain bytes, sorted and none twice")
+	}
 	for i := range c.Types {
 		if err := sdkaction.ValidateDescription(c.Types[i].Description); err != nil {
 			return invalid(err.Error())

@@ -3,6 +3,7 @@ package resourcev2
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strconv"
 
@@ -212,6 +213,7 @@ func toCatalog(v Catalog) *resourcepb.Catalog {
 	}
 	p.KeyKinds = toKeyKinds(v.KeyKinds)
 	p.ConnectionKeys = toConnectionKeys(v.ConnectionKeys)
+	p.Unread = slices.Clone(v.Unread)
 	for i := range v.Types {
 		p.Types[i] = toResourceType(v.Types[i])
 	}
@@ -585,6 +587,7 @@ func (d *adapterDecoder) catalog(p *resourcepb.Catalog) Catalog {
 	}
 	v.KeyKinds = d.keyKinds(p.GetKeyKinds())
 	v.ConnectionKeys = d.connectionKeys(p.GetConnectionKeys())
+	v.Unread, v.Dropped.Unread = d.unread(p.GetUnread())
 	for i, p := range p.Types {
 		v.Types[i] = d.resourceType(p)
 	}

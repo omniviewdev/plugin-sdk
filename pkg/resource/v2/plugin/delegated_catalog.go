@@ -22,6 +22,9 @@ func AnnounceFeatureExtensions(ctx context.Context) context.Context {
 // call did not announce, so a consumer built on an older SDK is never sent a member it would refuse. Each declaration
 // that is gated by a feature is withheld here with the same helper the resource server uses.
 func ProjectDelegatedCatalog(ctx context.Context, out *resourcepb.Response) {
+	if !announcesFeature(ctx, resourcev2.FeatureCatalogUnread) {
+		withoutCatalogUnread(out)
+	}
 	if !announcesFeature(ctx, resourcev2.FeatureSearchMetadata) {
 		withoutSearchMetadata(out)
 	}
