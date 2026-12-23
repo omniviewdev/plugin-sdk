@@ -25,7 +25,10 @@ const v037Announces = "scopeValuesWatch,derivedFacts,environmentIdentity,history
 
 // thisSDKAnnounces is what Client announces on every call: every extension trait
 // this SDK's host side understands.
-const thisSDKAnnounces = beforeActionRevisionAnnounces + ",actionRevision"
+const thisSDKAnnounces = beforeConnectionSignInAnnounces + ",connectionSignIn"
+
+// beforeConnectionSignInAnnounces is what a client announces that does not read how a connection signs in.
+const beforeConnectionSignInAnnounces = beforeActionRevisionAnnounces + ",actionRevision"
 
 // beforeActionRevisionAnnounces is what the client of SDK v0.65.0 announces: every trait of this SDK but the revision
 // of an action.

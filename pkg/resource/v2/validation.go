@@ -222,14 +222,22 @@ func (b *metadataBudget) visit(v reflect.Value, depth int) error {
 	return nil
 }
 
-// validateConfiguredKeys checks the keys a connection holds from its configuration (types.Connection.Keys), the one
-// rule of a connection that the shape of its fields does not say. The error names the key and never holds a value.
+// validateConfiguredKeys checks what a connection holds from its configuration (types.Connection.Keys and SignIn),
+// the rules of a connection that the shape of its fields does not say. The error names the entry and never holds a
+// value.
 func validateConfiguredKeys(connection reflect.Value) error {
 	keys, ok := reflect.TypeAssert[[]link.ConnectionKey](connection.FieldByName("Keys"))
 	if !ok {
 		return invalid("invalid connection keys")
 	}
 	if err := link.ValidateConnectionKeys(keys); err != nil {
+		return invalid(err.Error())
+	}
+	signIn, ok := reflect.TypeAssert[[]link.SignIn](connection.FieldByName("SignIn"))
+	if !ok {
+		return invalid("invalid connection sign-in")
+	}
+	if err := link.ValidateSignIns(signIn); err != nil {
 		return invalid(err.Error())
 	}
 	return nil

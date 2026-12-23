@@ -37,7 +37,7 @@ var extensionFeatures = []resourcev2.Feature{
 	resourcev2.FeatureLinkKeys, resourcev2.FeatureConnectionKeys, resourcev2.FeatureActionAccess,
 	resourcev2.FeaturePointReads, resourcev2.FeatureSearchMetadata, resourcev2.FeatureTypePresentation,
 	resourcev2.FeatureMutationDryRun, resourcev2.FeatureMutationPatch, resourcev2.FeatureStatusConditions,
-	resourcev2.FeatureAgentValues, resourcev2.FeatureActionRevision,
+	resourcev2.FeatureAgentValues, resourcev2.FeatureActionRevision, resourcev2.FeatureConnectionSignIn,
 }
 
 const (
@@ -147,6 +147,13 @@ func announcesLinkKeys(ctx context.Context) bool {
 func announcesConnectionKeys(ctx context.Context) bool {
 	md, _ := metadata.FromIncomingContext(ctx)
 	return announcedIn(md.Get(featureExtensionsMetadata), resourcev2.FeatureConnectionKeys)
+}
+
+// announcesConnectionSignIn reports whether the caller of an incoming call announced
+// FeatureConnectionSignIn: a host that reads the signIn member of a connection.
+func announcesConnectionSignIn(ctx context.Context) bool {
+	md, _ := metadata.FromIncomingContext(ctx)
+	return announcedIn(md.Get(featureExtensionsMetadata), resourcev2.FeatureConnectionSignIn)
 }
 
 // announcesActionCancellation reports whether the caller of an incoming call announced

@@ -127,6 +127,10 @@ const (
 	// SDK that has the member announces it with every call, and a plugin built on one
 	// that does not ignores the announcement.
 	FeatureConnectionKeys Feature = "connectionKeys"
+	// FeatureConnectionSignIn is announced by a host that reads how a connection signs
+	// in: types.Connection.SignIn. A plugin sends it only on calls that announce it, for
+	// the reason that FeatureConnectionKeys gives.
+	FeatureConnectionSignIn Feature = "connectionSignIn"
 	// FeaturePointReads is announced by a host that reads Dimension.SelectsID and
 	// opens point reads (see ScopeForPointRead). A plugin sends the declaration only
 	// on calls that announce it, so a host that predates it never receives a field its
@@ -246,6 +250,7 @@ var knownFeatures = []Feature{
 	FeatureActionAccess,
 	FeatureLinkKeys,
 	FeatureConnectionKeys,
+	FeatureConnectionSignIn,
 	FeaturePointReads,
 	FeatureSearchMetadata,
 	FeatureTypePresentation,
@@ -277,6 +282,7 @@ var negotiatedFeatures = []Feature{
 	FeatureActionAccess,
 	FeatureLinkKeys,
 	FeatureConnectionKeys,
+	FeatureConnectionSignIn,
 	FeaturePointReads,
 	FeatureSearchMetadata,
 	FeatureTypePresentation,

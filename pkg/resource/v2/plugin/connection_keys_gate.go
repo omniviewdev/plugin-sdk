@@ -8,37 +8,56 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
-// A host that predates the keys of a connection refuses a connection with a member it does not know: it decodes a
-// connection strictly, and a list that it refuses is every connection of the plugin. A plugin therefore sends the
-// keys of a connection only on calls that announce FeatureConnectionKeys, on every path that carries a connection: the
-// lifecycle calls (a connection, a list of them, the status of one), and the ancillary calls that list, update or
-// watch connections. What it does not send, it does not rewrite: the plugin's own connections keep their keys.
+// A host that predates a member of a connection refuses a connection that has it: it decodes a connection strictly,
+// and a list that it refuses is every connection of the plugin. A plugin therefore sends the keys and the sign-in of a
+// connection only on calls that announce FeatureConnectionKeys and FeatureConnectionSignIn, on every path that carries
+// a connection: the lifecycle calls (a connection, a list of them, the status of one), and the ancillary calls that
+// list, update or watch connections. What it does not send, it does not rewrite: the plugin's own connections keep
+// their keys and sign-in.
 
 // connectionForHost validates the provider's complete result before projecting it for the caller. An older host
-// must not mask a malformed key on any lifecycle or ancillary path.
+// must not mask a malformed key or sign-in on any lifecycle or ancillary path.
 func connectionForHost(ctx context.Context, value any) (any, error) {
 	if err := resourcev2.ValidateMetadata(value); err != nil {
 		return nil, err
 	}
-	if !announcesConnectionKeys(ctx) {
-		value = withoutConnectionKeys(value)
+	reads := connectionMembers{keys: announcesConnectionKeys(ctx), signIn: announcesConnectionSignIn(ctx)}
+	if !reads.keys || !reads.signIn {
+		value = reads.of(value)
 	}
 	return value, nil
 }
 
-// withoutConnectionKeys removes the keys from a connection, a list of connections, or
-// the status of a connection. Any other value holds no connection and is returned as it is.
-func withoutConnectionKeys(value any) any {
+// connectionMembers is which of the optional members of a connection the caller reads.
+type connectionMembers struct{ keys, signIn bool }
+
+// lacks reports whether c holds a member that the caller does not read.
+func (m connectionMembers) lacks(c *types.Connection) bool {
+	return !m.keys && len(c.Keys) != 0 || !m.signIn && len(c.SignIn) != 0
+}
+
+func (m connectionMembers) trim(c *types.Connection) {
+	if !m.keys {
+		c.Keys = nil
+	}
+	if !m.signIn {
+		c.SignIn = nil
+	}
+}
+
+// of removes what the caller does not read from a connection, a list of connections, or the status of a connection.
+// Any other value holds no connection and is returned as it is, as is one that holds nothing to remove.
+func (m connectionMembers) of(value any) any {
 	switch v := value.(type) {
 	case types.Connection:
-		v.Keys = nil
+		m.trim(&v)
 		return v
 	case []types.Connection:
-		return connectionsWithoutKeys(v)
+		return m.list(v)
 	case types.ConnectionStatus:
-		if v.Connection != nil && len(v.Connection.Keys) != 0 {
+		if v.Connection != nil && m.lacks(v.Connection) {
 			connection := *v.Connection
-			connection.Keys = nil
+			m.trim(&connection)
 			v.Connection = &connection
 		}
 		return v
@@ -46,16 +65,16 @@ func withoutConnectionKeys(value any) any {
 	return value
 }
 
-// connectionsWithoutKeys returns the list as it is when no connection holds keys, and otherwise a copy of it whose
-// connections hold none.
-func connectionsWithoutKeys(list []types.Connection) []types.Connection {
+// list returns the list as it is when no connection holds what the caller does not read, and otherwise a copy of it
+// whose connections hold none of it.
+func (m connectionMembers) list(list []types.Connection) []types.Connection {
 	for i := range list {
-		if len(list[i].Keys) == 0 {
+		if !m.lacks(&list[i]) {
 			continue
 		}
 		out := slices.Clone(list)
 		for j := i; j < len(out); j++ {
-			out[j].Keys = nil
+			m.trim(&out[j])
 		}
 		return out
 	}
