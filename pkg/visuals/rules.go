@@ -228,18 +228,9 @@ func validateTarget(target Target) (TargetKind, error) {
 	return kind, nil
 }
 
-// typePattern admits an exact type, a "<prefix>/*" glob or "*".
+// typePattern admits a selector of types that is text of a bounded length.
 func typePattern(pattern string) bool {
-	if pattern == "*" {
-		return true
-	}
-	if pattern == "" || len(pattern) > maxTypeBytes || !plainText(pattern) {
-		return false
-	}
-	if prefix, glob := strings.CutSuffix(pattern, "/*"); glob {
-		return prefix != "" && !strings.Contains(prefix, "*")
-	}
-	return !strings.Contains(pattern, "*")
+	return len(pattern) <= maxTypeBytes && plainText(pattern) && typeselect.Valid(pattern)
 }
 
 func validateSelector(selector *Selector) error {

@@ -90,16 +90,7 @@ func (c *Check) Anchors() []Anchor { return c.anchors }
 // Matches reports whether the target of the check covers a type of a provider.
 func (c *Check) Matches(provider, typ string) bool {
 	target := c.data.Target
-	if target.Provider != provider {
-		return false
-	}
-	switch {
-	case target.Type == "*":
-		return true
-	case strings.HasSuffix(target.Type, "/*"):
-		return strings.HasPrefix(typ, strings.TrimSuffix(target.Type, "*"))
-	}
-	return target.Type == typ
+	return target.Provider == provider && typeselect.Matches(target.Type, typ)
 }
 
 // Library is the checks of a set of packs that compiled. It does not change once built.

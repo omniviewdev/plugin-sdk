@@ -155,7 +155,7 @@ func (c graphCost) over() bool {
 // wildcardTarget reports a pattern that matches more than one type: "*" or
 // "<prefix>/*".
 func wildcardTarget(pattern string) bool {
-	return pattern == "*" || strings.HasSuffix(pattern, "/*")
+	return typeselect.Valid(pattern) && strings.Contains(pattern, "*")
 }
 
 // checkView bounds what one type's style carries. Relations, lenses and
