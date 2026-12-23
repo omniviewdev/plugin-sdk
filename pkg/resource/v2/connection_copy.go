@@ -34,9 +34,10 @@ func sameConnectionPublicConfig(a, b types.Connection) bool {
 	return a.ID == b.ID && a.UID == b.UID && reflect.DeepEqual(a.Data, b.Data)
 }
 
-// A host may submit a snapshot it fetched before editing the target. Its keys are never host-owned configuration.
+// A host may submit a snapshot it fetched before editing the target. Its keys and its sign-in are never
+// host-owned configuration.
 func cloneConnectionOverride(connection types.Connection) types.Connection {
-	connection.Keys = nil
+	connection.Keys, connection.SignIn = nil, nil
 	return cloneConnection(connection)
 }
 
@@ -50,6 +51,7 @@ func cloneConnection(connection types.Connection) types.Connection {
 	connection.SetSensitiveData(copyMetadata(&copier, connection.GetSensitiveData()))
 	connection.Lifecycle = copyMetadata(&copier, connection.Lifecycle)
 	connection.Keys = slices.Clone(connection.Keys)
+	connection.SignIn = copyMetadata(&copier, connection.SignIn)
 	// Client is a legacy shared-utility runtime handle, not configuration. Keep
 	// opaque native handles intact, but own JSON containers stored in this field.
 	if value := reflect.ValueOf(connection.Client); value.IsValid() {

@@ -66,8 +66,8 @@ func TestNegotiatedFeaturesAreAnnouncementGated(t *testing.T) {
 		resourcev2.FeatureDerivedFacts, resourcev2.FeatureEnvironmentIdentity, resourcev2.FeatureHistoryDeclarations,
 		resourcev2.FeatureActionCancellation, resourcev2.FeatureActionReceipts, resourcev2.FeatureActionPreview,
 		resourcev2.FeatureActionAccess, resourcev2.FeatureLinkKeys, resourcev2.FeatureConnectionKeys,
-		resourcev2.FeaturePointReads, resourcev2.FeatureSearchMetadata, resourcev2.FeatureTypePresentation,
-		resourcev2.FeatureMutationDryRun, resourcev2.FeatureMutationPatch,
+		resourcev2.FeatureConnectionSignIn, resourcev2.FeaturePointReads, resourcev2.FeatureSearchMetadata,
+		resourcev2.FeatureTypePresentation, resourcev2.FeatureMutationDryRun, resourcev2.FeatureMutationPatch,
 	} {
 		require.Contains(t, negotiated, announced)
 	}

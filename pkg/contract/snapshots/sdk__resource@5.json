@@ -1,14 +1,14 @@
 {
   "id": "sdk/resource@5",
   "native": "ResourceWire",
-  "revision": 5,
+  "revision": 6,
   "kind": [
     "proto",
     "wire-json",
     "traits"
   ],
   "direction": "both",
-  "digest": "sha256:8ed3f49338f7d628c0a78d5097986a26e513332c4f8e230d411af744eae5f42c",
+  "digest": "sha256:f0137b0a5e9dbeb39ccdad3daee83870c79b588515b155c16a1c52883b63bb71",
   "items": [
     {
       "key": "enum:omniview.sdk.common.v1.ConnectionAutoConnectRetry",
@@ -2131,6 +2131,10 @@
       "since": 2
     },
     {
+      "key": "negotiated:trait:connectionSignIn",
+      "since": 6
+    },
+    {
       "key": "negotiated:trait:derivedFacts",
       "since": 2
     },
@@ -2495,6 +2499,18 @@
       "since": 1
     },
     {
+      "key": "prop:link.SignIn.kind:string",
+      "since": 6
+    },
+    {
+      "key": "prop:link.SignIn.parameters:map[string]string:optional",
+      "since": 6
+    },
+    {
+      "key": "prop:link.SignIn.value:string",
+      "since": 6
+    },
+    {
       "key": "prop:plugin.connectionOverlayUpsert.Client:any",
       "since": 1
     },
@@ -2541,6 +2557,10 @@
     {
       "key": "prop:plugin.connectionOverlayUpsert.sensitiveData:map[string]any:optional",
       "since": 1
+    },
+    {
+      "key": "prop:plugin.connectionOverlayUpsert.signIn:[]link.SignIn:optional",
+      "since": 6
     },
     {
       "key": "prop:plugin.connectionOverlayUpsert.uid:string",
@@ -3035,6 +3055,10 @@
       "since": 1
     },
     {
+      "key": "prop:types.Connection.signIn:[]link.SignIn:optional",
+      "since": 6
+    },
+    {
       "key": "prop:types.Connection.uid:string",
       "since": 1
     },
@@ -3217,6 +3241,10 @@
     {
       "key": "trait:connectionReadiness",
       "since": 0
+    },
+    {
+      "key": "trait:connectionSignIn",
+      "since": 6
     },
     {
       "key": "trait:connections",
