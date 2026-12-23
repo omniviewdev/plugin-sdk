@@ -2221,13 +2221,13 @@
     {
       "id": "sdk/signals@1",
       "native": "SignalsFrameMajor",
-      "revision": 3,
+      "revision": 4,
       "kind": [
         "proto",
         "frame"
       ],
       "direction": "both",
-      "digest": "sha256:74b992b2a8daa624239cc3a92278ced3c89bc1c28f6f57c682394ad26774dc59",
+      "digest": "sha256:7fbc4af8c3684dba52f5d8a1aadbc4072fd054aa869eb09630a0ccf6a070146e",
       "items": [
         {
           "key": "enum:omniview.sdk.signals.v1.Cause",
@@ -2248,6 +2248,10 @@
         {
           "key": "enum:omniview.sdk.signals.v1.Kind",
           "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.signals.v1.LogOptionKind",
+          "since": 4
         },
         {
           "key": "enum:omniview.sdk.signals.v1.Order",
@@ -2340,6 +2344,10 @@
         {
           "key": "message:omniview.sdk.signals.v1.DiscoverResult",
           "since": 2
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.Evaluator",
+          "since": 4
         },
         {
           "key": "message:omniview.sdk.signals.v1.Facet",
@@ -2488,6 +2496,14 @@
         {
           "key": "message:omniview.sdk.signals.v1.SignalDescriptor",
           "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.SignalDimension",
+          "since": 4
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.SignalLogOption",
+          "since": 4
         },
         {
           "key": "message:omniview.sdk.signals.v1.Source",

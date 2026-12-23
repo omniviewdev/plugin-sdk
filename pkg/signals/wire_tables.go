@@ -211,7 +211,13 @@ func buildProviderTables(c commonTables) providerTables {
 	descriptor := message(signalsPackage+"SignalDescriptor",
 		str("id", MaxNameBytes), enumeration("kind"), str("unit", MaxNameBytes), str("display", MaxDisplayBytes),
 		nested("applies", applies), nested("source", c.source), varint("min_interval_ns"), flag("range_reuse"),
-		flag("range_to_current"), flag("stream"), nested("recipe", recipe))
+		flag("range_to_current"), flag("stream"), nested("recipe", recipe),
+		nesteds("dimensions", message(signalsPackage+"SignalDimension",
+			str("key", MaxSourceLabelKeyBytes), str("label", MaxDisplayBytes)), MaxFacets),
+		nesteds("options", message(signalsPackage+"SignalLogOption",
+			enumeration("kind"), str("label", MaxDisplayBytes)), len(LogOptionKinds())))
+	evaluator := message(signalsPackage+"Evaluator",
+		str("name", MaxIDBytes), nested("source", c.source), flag("range_reuse"), flag("range_to_current"))
 	querySubject := message(signalsPackage+"QuerySubject",
 		str("plugin_id", MaxIDBytes),
 		nested("subject", c.subject).bounded(maxSubjectWireBytes).budgeted(MaxSubjectEntryBytes))
@@ -223,11 +229,13 @@ func buildProviderTables(c commonTables) providerTables {
 	return providerTables{
 		describe: message(signalsPackage+"DescribeRequest", str("connection", MaxIDBytes)),
 		catalog: message(signalsPackage+"Catalog",
-			nesteds("descriptors", descriptor, MaxDescriptors), str("epoch", MaxNameBytes), flag("configure")),
+			nesteds("descriptors", descriptor, MaxDescriptors), str("epoch", MaxNameBytes), flag("configure"),
+			nesteds("evaluators", evaluator, MaxDatasources)),
 		query: message(signalsPackage+"QueryRequest",
 			str("connection", MaxIDBytes), nesteds("subjects", querySubject, MaxSubjects),
 			strs("signals", MaxSignals, MaxNameBytes), nested("window", read),
-			nesteds("recipes", recipe, MaxRecipes).budgeted(MaxRecipesBytes), varint("deadline_ns")),
+			nesteds("recipes", recipe, MaxRecipes).budgeted(MaxRecipesBytes), varint("deadline_ns"),
+			str("datasource", MaxDatasourceIDBytes)),
 		response: message(signalsPackage+"QueryResponse",
 			nesteds("frames", c.frame, MaxResponseFrames), str("next_cursor", MaxCursorBytes)),
 		querySubject: querySubject, recipe: recipe, read: read,

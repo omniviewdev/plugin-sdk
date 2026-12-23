@@ -16,6 +16,7 @@ func (r QueryRequest) ToProto() *signalspb.QueryRequest {
 		Window:     readWindowToProto(&r.Window),
 		Recipes:    recipesToProto(r.Recipes),
 		DeadlineNs: int64(r.Deadline),
+		Datasource: r.Datasource,
 	}
 }
 
@@ -124,6 +125,7 @@ func queryRequestFromProto(m *signalspb.QueryRequest) (QueryRequest, *Error) {
 		Window:     readWindowFromProto(m.GetWindow()),
 		Recipes:    recipes,
 		Deadline:   time.Duration(m.GetDeadlineNs()),
+		Datasource: m.GetDatasource(),
 	}, nil
 }
 

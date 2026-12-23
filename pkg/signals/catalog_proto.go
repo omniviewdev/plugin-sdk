@@ -92,6 +92,15 @@ func (c Catalog) ToProto() *signalspb.Catalog {
 			out.Descriptors[i] = descriptorToProto(&c.Descriptors[i])
 		}
 	}
+	if len(c.Evaluators) > 0 {
+		out.Evaluators = make([]*signalspb.Evaluator, len(c.Evaluators))
+		for i := range c.Evaluators {
+			e := &c.Evaluators[i]
+			out.Evaluators[i] = &signalspb.Evaluator{
+				Name: e.Name, Source: sourceToProto(&e.Source), RangeReuse: e.RangeReuse, RangeToCurrent: e.RangeToCurrent,
+			}
+		}
+	}
 	return out
 }
 
@@ -110,6 +119,20 @@ func descriptorToProto(d *Descriptor) *signalspb.SignalDescriptor {
 	}
 	if d.Recipe != nil {
 		out.Recipe = recipeToProto(d.Recipe)
+	}
+	if len(d.Dimensions) > 0 {
+		out.Dimensions = make([]*signalspb.SignalDimension, len(d.Dimensions))
+		for i := range d.Dimensions {
+			out.Dimensions[i] = &signalspb.SignalDimension{Key: d.Dimensions[i].Key, Label: d.Dimensions[i].Label}
+		}
+	}
+	if len(d.Options) > 0 {
+		out.Options = make([]*signalspb.SignalLogOption, len(d.Options))
+		for i := range d.Options {
+			out.Options[i] = &signalspb.SignalLogOption{
+				Kind: wireEnum[signalspb.LogOptionKind](d.Options[i].Kind.Code()), Label: d.Options[i].Label,
+			}
+		}
 	}
 	return out
 }
@@ -143,13 +166,15 @@ func catalogFromProto(m *signalspb.Catalog) (Catalog, *Error) {
 	if m == nil {
 		return Catalog{}, refuseNoMessage("catalog")
 	}
-	if len(m.GetDescriptors()) > MaxDescriptors {
+	switch {
+	case len(m.GetDescriptors()) > MaxDescriptors:
 		return Catalog{}, refuseCount("descriptors")
-	}
-	if holdsNil(m.GetDescriptors()) {
+	case len(m.GetEvaluators()) > MaxDatasources:
+		return Catalog{}, refuseCount("evaluators")
+	case holdsNil(m.GetDescriptors()), holdsNil(m.GetEvaluators()):
 		return Catalog{}, refuseNilElement()
 	}
-	out := Catalog{Epoch: m.GetEpoch(), Configure: m.GetConfigure()}
+	out := Catalog{Epoch: m.GetEpoch(), Configure: m.GetConfigure(), Evaluators: evaluatorsFromProto(m.GetEvaluators())}
 	if len(m.GetDescriptors()) == 0 {
 		return out, nil
 	}
@@ -162,12 +187,31 @@ func catalogFromProto(m *signalspb.Catalog) (Catalog, *Error) {
 	return out, nil
 }
 
+// evaluatorsFromProto reads a list whose count the caller checked.
+func evaluatorsFromProto(evaluators []*signalspb.Evaluator) []Evaluator {
+	if len(evaluators) == 0 {
+		return nil
+	}
+	out := make([]Evaluator, len(evaluators))
+	for i, e := range evaluators {
+		out[i] = Evaluator{
+			Name: e.GetName(), Source: sourceFromProto(e.GetSource()), RangeReuse: e.GetRangeReuse(),
+			RangeToCurrent: e.GetRangeToCurrent(),
+		}
+	}
+	return out
+}
+
 func descriptorFromProto(out *Descriptor, m *signalspb.SignalDescriptor) *Error {
 	applies, err := appliesFromProto(m.GetApplies())
 	if err != nil {
 		return err
 	}
 	recipe, err := recipeFromProto(m.GetRecipe())
+	if err != nil {
+		return err
+	}
+	dimensions, options, err := logControlsFromProto(m)
 	if err != nil {
 		return err
 	}
@@ -183,8 +227,36 @@ func descriptorFromProto(out *Descriptor, m *signalspb.SignalDescriptor) *Error 
 		RangeToCurrent: m.GetRangeToCurrent(),
 		Stream:         m.GetStream(),
 		Recipe:         recipe,
+		Dimensions:     dimensions,
+		Options:        options,
 	}
 	return nil
+}
+
+func logControlsFromProto(m *signalspb.SignalDescriptor) ([]Dimension, []LogOption, *Error) {
+	switch {
+	case len(m.GetDimensions()) > MaxFacets:
+		return nil, nil, refuseCount("dimensions")
+	case len(m.GetOptions()) > len(LogOptionKinds()):
+		return nil, nil, refuseCount("options")
+	case holdsNil(m.GetDimensions()), holdsNil(m.GetOptions()):
+		return nil, nil, refuseNilElement()
+	}
+	var dimensions []Dimension
+	if len(m.GetDimensions()) > 0 {
+		dimensions = make([]Dimension, len(m.GetDimensions()))
+		for i, d := range m.GetDimensions() {
+			dimensions[i] = Dimension{Key: d.GetKey(), Label: d.GetLabel()}
+		}
+	}
+	var options []LogOption
+	if len(m.GetOptions()) > 0 {
+		options = make([]LogOption, len(m.GetOptions()))
+		for i, o := range m.GetOptions() {
+			options[i] = LogOption{Kind: LogOptionKindFromCode(int(o.GetKind())), Label: o.GetLabel()}
+		}
+	}
+	return dimensions, options, nil
 }
 
 func appliesFromProto(m *signalspb.Applies) (Applies, *Error) {

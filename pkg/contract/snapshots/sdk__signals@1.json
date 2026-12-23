@@ -1,13 +1,13 @@
 {
   "id": "sdk/signals@1",
   "native": "SignalsFrameMajor",
-  "revision": 3,
+  "revision": 4,
   "kind": [
     "proto",
     "frame"
   ],
   "direction": "both",
-  "digest": "sha256:74b992b2a8daa624239cc3a92278ced3c89bc1c28f6f57c682394ad26774dc59",
+  "digest": "sha256:7fbc4af8c3684dba52f5d8a1aadbc4072fd054aa869eb09630a0ccf6a070146e",
   "items": [
     {
       "key": "enum:omniview.sdk.signals.v1.Cause",
@@ -28,6 +28,10 @@
     {
       "key": "enum:omniview.sdk.signals.v1.Kind",
       "since": 1
+    },
+    {
+      "key": "enum:omniview.sdk.signals.v1.LogOptionKind",
+      "since": 4
     },
     {
       "key": "enum:omniview.sdk.signals.v1.Order",
@@ -80,6 +84,10 @@
     {
       "key": "field:omniview.sdk.signals.v1.Catalog.epoch=2:singular:string:json=epoch",
       "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.Catalog.evaluators=4:repeated:omniview.sdk.signals.v1.Evaluator:json=evaluators",
+      "since": 4
     },
     {
       "key": "field:omniview.sdk.signals.v1.ConfigureRequest.connection=1:singular:string:json=connection",
@@ -240,6 +248,22 @@
     {
       "key": "field:omniview.sdk.signals.v1.DiscoverResult.values=1:repeated:string:json=values",
       "since": 2
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.Evaluator.name=1:singular:string:json=name",
+      "since": 4
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.Evaluator.range_reuse=3:singular:bool:json=rangeReuse",
+      "since": 4
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.Evaluator.range_to_current=4:singular:bool:json=rangeToCurrent",
+      "since": 4
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.Evaluator.source=2:singular:omniview.sdk.signals.v1.Source:json=source",
+      "since": 4
     },
     {
       "key": "field:omniview.sdk.signals.v1.Facet.key=1:singular:string:json=key",
@@ -586,6 +610,10 @@
       "since": 1
     },
     {
+      "key": "field:omniview.sdk.signals.v1.QueryRequest.datasource=7:singular:string:json=datasource",
+      "since": 4
+    },
+    {
       "key": "field:omniview.sdk.signals.v1.QueryRequest.deadline_ns=6:singular:int64:json=deadlineNs",
       "since": 1
     },
@@ -790,6 +818,10 @@
       "since": 1
     },
     {
+      "key": "field:omniview.sdk.signals.v1.SignalDescriptor.dimensions=12:repeated:omniview.sdk.signals.v1.SignalDimension:json=dimensions",
+      "since": 4
+    },
+    {
       "key": "field:omniview.sdk.signals.v1.SignalDescriptor.display=4:singular:string:json=display",
       "since": 1
     },
@@ -804,6 +836,10 @@
     {
       "key": "field:omniview.sdk.signals.v1.SignalDescriptor.min_interval_ns=7:singular:int64:json=minIntervalNs",
       "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.SignalDescriptor.options=13:repeated:omniview.sdk.signals.v1.SignalLogOption:json=options",
+      "since": 4
     },
     {
       "key": "field:omniview.sdk.signals.v1.SignalDescriptor.range_reuse=8:singular:bool:json=rangeReuse",
@@ -828,6 +864,22 @@
     {
       "key": "field:omniview.sdk.signals.v1.SignalDescriptor.unit=3:singular:string:json=unit",
       "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.SignalDimension.key=1:singular:string:json=key",
+      "since": 4
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.SignalDimension.label=2:singular:string:json=label",
+      "since": 4
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.SignalLogOption.kind=1:singular:omniview.sdk.signals.v1.LogOptionKind:json=kind",
+      "since": 4
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.SignalLogOption.label=2:singular:string:json=label",
+      "since": 4
     },
     {
       "key": "field:omniview.sdk.signals.v1.Source.connection_id=2:singular:string:json=connectionId",
@@ -1166,6 +1218,10 @@
       "since": 2
     },
     {
+      "key": "message:omniview.sdk.signals.v1.Evaluator",
+      "since": 4
+    },
+    {
       "key": "message:omniview.sdk.signals.v1.Facet",
       "since": 1
     },
@@ -1312,6 +1368,14 @@
     {
       "key": "message:omniview.sdk.signals.v1.SignalDescriptor",
       "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.signals.v1.SignalDimension",
+      "since": 4
+    },
+    {
+      "key": "message:omniview.sdk.signals.v1.SignalLogOption",
+      "since": 4
     },
     {
       "key": "message:omniview.sdk.signals.v1.Source",
@@ -1508,6 +1572,22 @@
     {
       "key": "value:omniview.sdk.signals.v1.Kind.KIND_UNSPECIFIED=0",
       "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.signals.v1.LogOptionKind.LOG_OPTION_KIND_PREVIOUS=2",
+      "since": 4
+    },
+    {
+      "key": "value:omniview.sdk.signals.v1.LogOptionKind.LOG_OPTION_KIND_SINCE=1",
+      "since": 4
+    },
+    {
+      "key": "value:omniview.sdk.signals.v1.LogOptionKind.LOG_OPTION_KIND_TAIL=3",
+      "since": 4
+    },
+    {
+      "key": "value:omniview.sdk.signals.v1.LogOptionKind.LOG_OPTION_KIND_UNSPECIFIED=0",
+      "since": 4
     },
     {
       "key": "value:omniview.sdk.signals.v1.Order.ORDER_NEWEST_FIRST=1",

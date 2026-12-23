@@ -56,7 +56,7 @@ func through[G valid, M proto.Message](t testing.TB, m M, want G, from func(M) (
 func wireCatalog() signals.Catalog {
 	recipe := validRecipe()
 	withRecipe := descriptorWith(func(d *signals.Descriptor) {
-		d.ID = "cpu.recipe"
+		d.ID, recipe.ID = "cpu.recipe", "cpu.recipe"
 		d.Recipe = &recipe
 		d.RangeReuse, d.RangeToCurrent = true, true
 	})
@@ -67,7 +67,11 @@ func wireCatalog() signals.Catalog {
 			PluginID: "alpha", ConnectionID: "prod", ProviderID: "grafana", DatasourceUID: "d1", DatasourceKind: "loki",
 		},
 	}
-	return signals.Catalog{Descriptors: []signals.Descriptor{validDescriptor(), withRecipe, logs}, Epoch: "epoch-7"}
+	logs.Dimensions, logs.Options = controls()
+	return signals.Catalog{
+		Descriptors: []signals.Descriptor{validDescriptor(), withRecipe, logs}, Epoch: "epoch-7",
+		Evaluators: []signals.Evaluator{promql("d1")},
+	}
 }
 
 func wireQueryRequest(change func(*signals.QueryRequest)) signals.QueryRequest {
@@ -79,6 +83,7 @@ func wireQueryRequest(change func(*signals.QueryRequest)) signals.QueryRequest {
 	r.Signals = []string{"cpu_usage", "memory.working_set"}
 	recipe := validRecipe()
 	r.Recipes = []signals.Recipe{recipe}
+	r.Datasource = "d1"
 	change(&r)
 	return r
 }

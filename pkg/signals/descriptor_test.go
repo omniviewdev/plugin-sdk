@@ -166,6 +166,7 @@ func TestEveryKindOfSignalIsAccepted(t *testing.T) {
 func TestADescriptorOfARecipeIsAcceptedWithItsRecipe(t *testing.T) {
 	d := validDescriptor()
 	r := validRecipe()
+	r.ID = d.ID
 	d.Recipe = &r
 	require.NoError(t, d.Validate())
 }

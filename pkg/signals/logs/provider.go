@@ -1,6 +1,7 @@
 package logs
 
 import (
+	"slices"
 	"sync/atomic"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
@@ -31,6 +32,21 @@ const maxResolvers = 16
 func (l *Service) Dropped() int64 { return l.dropped.Load() }
 
 var _ signals.Streamer = (*Service)(nil)
+
+// Controls are the dimensions and the options of the logs of a type of resource.
+// The provider puts them in the Dimensions and Options of the descriptor of its logs signal. Both are copies, and both
+// are nil for a type that was not registered.
+func (l *Service) Controls(resourceType string) ([]signals.Dimension, []signals.LogOption) {
+	res, registered := l.resources[resourceType]
+	if !registered {
+		return nil, nil
+	}
+	var dimensions []signals.Dimension
+	for _, d := range res.Dimensions {
+		dimensions = append(dimensions, signals.Dimension{Key: d.Key, Label: d.Label})
+	}
+	return dimensions, slices.Clone(res.Options)
+}
 
 // NewService makes the logs of a provider, or refuses a registration that cannot work (ErrBadOptions).
 func NewService(opts ProviderOptions) (*Service, error) {

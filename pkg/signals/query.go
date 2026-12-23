@@ -78,6 +78,10 @@ type QueryRequest struct {
 	// Recipes are the recipes of owners that the provider evaluates, at most MaxRecipes and MaxRecipesBytes, and the
 	// provider reads them and the host does not.
 	Recipes []Recipe
+	// Datasource names the datasource that evaluates the recipes, by the DatasourceUID of an evaluator's source, and is
+	// empty for all of the provider's. It is at most MaxDatasourceIDBytes. A client sends it only to a plugin whose
+	// catalog lists an evaluator.
+	Datasource string
 	// Deadline is how long the provider has, from when it takes the request. It is above zero and at most MaxDeadline.
 	// At the deadline the provider returns the frames that it has, and a status of failed for the rest. The host
 	// enforces it too, and drops what comes after it.
@@ -106,6 +110,9 @@ func checkQuery(r *QueryRequest) *Error {
 		return err
 	}
 	if err := checkReadWindow(&r.Window); err != nil {
+		return err
+	}
+	if err := refuseProviderText(RuleRequest, "", "the datasource", r.Datasource, MaxDatasourceIDBytes); err != nil {
 		return err
 	}
 	if err := checkRecipes(r.Recipes); err != nil {

@@ -6,6 +6,8 @@ import (
 	"sync/atomic"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 	signalspb "github.com/omniviewdev/plugin-sdk/proto/v1/signals"
@@ -39,6 +41,8 @@ type Client struct {
 
 	// configures is what the plugin's catalogs have said of Configure.
 	configures atomic.Int32
+	// evaluates is set once a catalog of the plugin has listed an evaluator.
+	evaluates atomic.Bool
 
 	mu  sync.Mutex
 	mux *clientMux
@@ -87,6 +91,10 @@ func (c *Client) Describe(ctx context.Context, request signals.DescribeRequest) 
 	catalog, err := signals.CatalogFromProto(out)
 	if err == nil {
 		c.heard(catalog.Configure)
+		// One connection that lists an evaluator says that the plugin reads a datasource: one with none says nothing.
+		if len(catalog.Evaluators) > 0 {
+			c.evaluates.Store(true)
+		}
 		err = catalog.Validate()
 	}
 	if err != nil {
@@ -96,9 +104,21 @@ func (c *Client) Describe(ctx context.Context, request signals.DescribeRequest) 
 }
 
 // Query asks the plugin for the frames that answer a read, and returns the response that passes QueryResponse.Validate.
+//
+// A request that names a datasource is sent only to a plugin whose catalog has listed an evaluator: one built before
+// the member would answer from whatever it has. Such a call is answered here with Unimplemented. A client that has
+// heard of no evaluator reads the catalog of the connection first.
 func (c *Client) Query(ctx context.Context, request signals.QueryRequest) (signals.QueryResponse, error) {
 	if err := request.Validate(); err != nil {
 		return signals.QueryResponse{}, requestRefused(err)
+	}
+	if request.Datasource != "" && !c.evaluates.Load() {
+		if _, err := c.Describe(ctx, signals.DescribeRequest{Connection: request.Connection}); err != nil {
+			return signals.QueryResponse{}, err
+		}
+		if !c.evaluates.Load() {
+			return signals.QueryResponse{}, status.Error(codes.Unimplemented, signals.FailUnsupported.Sentence())
+		}
 	}
 	reply := &replyCodec{}
 	out, err := c.client.Query(callContext(ctx), request.ToProto(), options(reply)...)

@@ -121,6 +121,8 @@ type Resource struct {
 	// LimitCeiling is the highest limit that a session of the resource accepts. Zero is signals.SourceLimitCeiling. It
 	// is at most signals.MaxSourceLimitCeiling.
 	LimitCeiling int
+	// Options are what a view of the logs of the resource may offer, at most one of each kind.
+	Options []signals.LogOption
 }
 
 // OpenRequest asks a kind to open the stream of one source.
@@ -209,6 +211,9 @@ func validateOptions(opts *ProviderOptions) error {
 				}
 			}
 		}
+		if !optionsFit(res.Options) {
+			return ErrBadOptions
+		}
 	}
 	for key, kind := range opts.Kinds {
 		if key == "" || !shownFits(key, MaxKindKeyBytes) || kind.Open == nil {
@@ -216,6 +221,17 @@ func validateOptions(opts *ProviderOptions) error {
 		}
 	}
 	return nil
+}
+
+// optionsFit reports whether the options are what a descriptor may hold: each of a kind of its own, with a shown label.
+func optionsFit(options []signals.LogOption) bool {
+	for i, option := range options {
+		if option.Kind.Code() == 0 || !shownFits(option.Label, MaxDisplayLabelBytes) ||
+			slices.ContainsFunc(options[:i], func(o signals.LogOption) bool { return o.Kind == option.Kind }) {
+			return false
+		}
+	}
+	return true
 }
 
 // sourceProblem says what is wrong with the description of a source, or returns "" when it is within the bounds. What

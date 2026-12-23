@@ -88,6 +88,9 @@ func overTheCap() []wireCase {
 		{"retired sources", "OpenOutput", []protowire.Number{5, 7},
 			copies(signals.MaxTableEntries+1, varintField(2, 1))},
 		{"one signal in a session", "OpenInput", []protowire.Number{2}, copies(2, lengthDelimited(3, []byte("a")))},
+		{"evaluators", "Catalog", nil, empty(4, signals.MaxDatasources+1)},
+		{"dimensions", "Catalog", []protowire.Number{1}, empty(12, signals.MaxFacets+1)},
+		{"options", "Catalog", []protowire.Number{1}, empty(13, len(signals.LogOptionKinds())+1)},
 	}
 }
 
@@ -120,6 +123,9 @@ func TestAMessageAtItsCapIsAdmitted(t *testing.T) {
 		{"states", "OpenInput", []protowire.Number{5, 2}, copies(len(signals.SourceStates()), varintField(3, 1))},
 		{"one signal in a session", "OpenInput", []protowire.Number{2}, lengthDelimited(3, []byte("a"))},
 		{"retired", "OpenOutput", []protowire.Number{5, 7}, lengthDelimited(1, copies(signals.MaxTableEntries, []byte{1}))},
+		{"evaluators", "Catalog", nil, empty(4, signals.MaxDatasources)},
+		{"dimensions", "Catalog", []protowire.Number{1}, empty(12, signals.MaxFacets)},
+		{"options", "Catalog", []protowire.Number{1}, empty(13, len(signals.LogOptionKinds()))},
 	} {
 		t.Run(tc.name, func(t *testing.T) { require.NoError(t, tc.admit()) })
 	}
@@ -135,6 +141,11 @@ func TestATextOverItsCapIsRefusedAndOneAtItIsNot(t *testing.T) {
 	}{
 		{"connection of a describe", "DescribeRequest", nil, 1, signals.MaxIDBytes},
 		{"epoch", "Catalog", nil, 2, signals.MaxNameBytes},
+		{"name of an evaluator", "Catalog", []protowire.Number{4}, 1, signals.MaxIDBytes},
+		{"key of a dimension", "Catalog", []protowire.Number{1, 12}, 1, signals.MaxSourceLabelKeyBytes},
+		{"label of a dimension", "Catalog", []protowire.Number{1, 12}, 2, signals.MaxDisplayBytes},
+		{"label of an option", "Catalog", []protowire.Number{1, 13}, 2, signals.MaxDisplayBytes},
+		{"datasource of a query", "QueryRequest", nil, 7, signals.MaxDatasourceIDBytes},
 		{"expression of a recipe", "Catalog", []protowire.Number{1, 11}, 3, signals.MaxRecipeExpressionBytes},
 		{"cursor of a read of rows", "QueryRequest", []protowire.Number{4, 3}, 4, signals.MaxCursorBytes},
 		{"cursor of the response", "QueryResponse", nil, 2, signals.MaxCursorBytes},

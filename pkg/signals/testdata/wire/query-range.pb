@@ -22,4 +22,4 @@ kubernetes
 
 prod	cpu_usagememory.working_set"€Àù•à¢°€Ø“Òä¢°€‡§*,
 ratebetasum(rate(x[5m]))"
-window5m0€ä—Ð
+window5m0€ä—Ð:d1
