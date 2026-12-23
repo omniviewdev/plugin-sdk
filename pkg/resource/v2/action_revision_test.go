@@ -37,6 +37,20 @@ func TestARequestCarriesAnExpectedRevision(t *testing.T) {
 	}
 }
 
+// A revision over the limit is over a budget, as the wire says of it; one that is no revision is an invalid request.
+func TestAnOversizedExpectedRevisionIsAResourceLimit(t *testing.T) {
+	for code, revision := range map[string]string{
+		"RESOURCE_LIMIT":  strings.Repeat("r", sdkaction.MaxRevisionBytes+1),
+		"INVALID_REQUEST": "a\tb",
+	} {
+		request := previewRequest("scale")
+		request.ExpectedRevision = &revision
+		var refused *resourcev2.ResourceOperationError
+		require.ErrorAs(t, resourcev2.ValidateActionRequest(request), &refused)
+		require.Equal(t, code, refused.Code)
+	}
+}
+
 // revisionController is a controller of one type whose writes are pinned to a revision, or not.
 func revisionController(
 	t *testing.T, pins bool, seen *[]string,

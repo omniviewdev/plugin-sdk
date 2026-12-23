@@ -1428,8 +1428,10 @@ func ValidateActionRequest(v ActionRequest) error {
 	if err := admission(v); err != nil {
 		return err
 	}
-	if v.ExpectedRevision != nil && sdkaction.ValidRevision(*v.ExpectedRevision) != nil {
-		return invalid("invalid expected revision")
+	if v.ExpectedRevision != nil {
+		if err := sdkaction.ValidRevision(*v.ExpectedRevision); err != nil {
+			return actionBoundaryError(err, "invalid expected revision")
+		}
 	}
 	scope := v.Scope()
 	if scope != sdkaction.ScopePlugin {

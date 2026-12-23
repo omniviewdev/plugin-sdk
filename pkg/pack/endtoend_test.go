@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -34,7 +35,7 @@ func sourceModule(t *testing.T) string {
 	require.NoError(t, err)
 	const sdkModule = "github.com/omniviewdev/plugin-sdk"
 	text := strings.Replace(string(mod), "module "+sdkModule, "module example.com/fixture", 1) +
-		"\nrequire " + sdkModule + " v0.0.0\n\nreplace " + sdkModule + " => " + sdk + "\n"
+		"\nrequire " + sdkModule + " v0.0.0\n\nreplace " + sdkModule + " => " + strconv.Quote(sdk) + "\n"
 	dir := t.TempDir()
 	put(t, dir, "go.mod", text)
 	put(t, dir, "go.sum", string(sum))

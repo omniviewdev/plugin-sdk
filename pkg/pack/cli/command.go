@@ -60,7 +60,8 @@ func failure(cmd *cobra.Command, err error) error {
 	}
 	var file *fs.PathError
 	var program *exec.Error
-	if errors.As(err, &file) || errors.As(err, &program) {
+	var exited *exec.ExitError
+	if errors.As(err, &file) || errors.As(err, &program) || errors.As(err, &exited) {
 		return cliexit.Fail(cliexit.StatusFailure, "io", err.Error())
 	}
 	return cliexit.Fail(cliexit.StatusInvalid, "invalid", err.Error())
