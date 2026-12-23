@@ -129,3 +129,32 @@ func TestSignInBoundsHoldWhileAConnectionIsDecoded(t *testing.T) {
 		require.Empty(t, connection.SignIn, name)
 	}
 }
+
+// No string of a sign-in is made that is longer than any bound allows, and no member is read twice: not a second one,
+// and not one that differs from a member only in case.
+func TestASignInMemberIsBoundedAndReadOnce(t *testing.T) {
+	long := strings.Repeat("c", 1<<20)
+	for name, body := range map[string]string{
+		"a long parameter":             `{"signIn":[{"parameters":{"role":"` + long + `"}}]}`,
+		"a long parameter name":        `{"signIn":[{"parameters":{"` + long + `":"v"}}]}`,
+		"a long value":                 `{"signIn":[{"value":"` + long + `"}]}`,
+		"a long kind":                  `{"signIn":[{"kind":"` + long + `"}]}`,
+		"a second parameters":          `{"signIn":[{"parameters":{"role":"a"},"Parameters":{"role":"b"}}]}`,
+		"the same member twice":        `{"signIn":[{"value":"a","value":"b"}]}`,
+		"a member in another case":     `{"signIn":[{"Value":"a"}]}`,
+		"the same parameter twice":     `{"signIn":[{"parameters":{"role":"a","role":"b"}}]}`,
+		"an entry that is not one":     `{"signIn":[null]}`,
+		"parameters that are not text": `{"signIn":[{"parameters":{"role":1}}]}`,
+	} {
+		var connection types.Connection
+		//nolint:musttag // types.Connection owns its established wire field names.
+		err := json.Unmarshal([]byte(body), &connection)
+		require.ErrorIs(t, err, link.ErrInvalid, name)
+		require.Empty(t, connection.SignIn, name)
+	}
+	whole, err := json.Marshal(link.SignIns{signIn()})
+	require.NoError(t, err)
+	var read link.SignIns
+	require.NoError(t, json.Unmarshal(whole, &read))
+	require.Equal(t, link.SignIns{signIn()}, read)
+}

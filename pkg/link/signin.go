@@ -40,14 +40,21 @@ type SignIn struct {
 }
 
 // SignIns are the ways that one connection signs in. Decoding them from JSON holds the bounds of [MaxSignIns] and
-// [MaxSignInParameters] as each entry and parameter is read, so that no more than those are ever made, and refuses a
-// member that a [SignIn] does not have.
+// [MaxSignInParameters] as each entry and parameter is read, so that no more than those are ever made, makes no
+// string longer than a value may be, and takes each member once, under exactly its name.
 type SignIns []SignIn
+
+// maxSignInLiteral is the longest string literal of the JSON of the sign-ins: a value of the longest length with each
+// of its bytes written as a \u escape.
+const maxSignInLiteral = 6 * maxSignInBytes
 
 // UnmarshalJSON implements json.Unmarshaler.
 func (s *SignIns) UnmarshalJSON(data []byte) error {
+	// The literals are measured where they lie, before a decoder copies or makes any of them.
+	if longLiteral(data, maxSignInLiteral) {
+		return invalidf("a string of the sign-ins is longer than any of their bounds")
+	}
 	d := json.NewDecoder(bytes.NewReader(data))
-	d.DisallowUnknownFields()
 	start, err := d.Token()
 	if err != nil {
 		return invalidf("the sign-ins are not JSON")
@@ -64,18 +71,56 @@ func (s *SignIns) UnmarshalJSON(data []byte) error {
 		if len(entries) == MaxSignIns {
 			return invalidf("a connection holds at most %d sign-ins", MaxSignIns)
 		}
-		var entry struct {
-			Kind       string            `json:"kind"`
-			Value      string            `json:"value"`
-			Parameters boundedParameters `json:"parameters"`
-		}
-		if err = d.Decode(&entry); err != nil {
+		entry, ok := readSignIn(d)
+		if !ok {
 			return invalidf("sign-in %d of the connection cannot be read", len(entries))
 		}
-		entries = append(entries, SignIn{Kind: entry.Kind, Value: entry.Value, Parameters: entry.Parameters})
+		entries = append(entries, entry)
 	}
 	*s = entries
 	return nil
+}
+
+// longLiteral reports whether a string literal of the JSON text holds more than limit bytes between its quotes.
+func longLiteral(data []byte, limit int) bool {
+	start := -1
+	for i := 0; i < len(data); i++ {
+		switch {
+		case data[i] == '"' && start < 0:
+			start = i + 1
+		case data[i] == '"':
+			if i-start > limit {
+				return true
+			}
+			start = -1
+		case data[i] == '\\' && start >= 0:
+			i++
+		}
+	}
+	return false
+}
+
+// readSignIn reads one entry. Its members are kind, value and parameters, so named and each at most once: a decoder of
+// a struct would take a name in any case and keep the last of two.
+func readSignIn(d *json.Decoder) (SignIn, bool) {
+	entry := SignIn{Kind: "", Value: "", Parameters: nil}
+	var parameters boundedParameters
+	if start, err := d.Token(); err != nil || start != json.Delim('{') {
+		return entry, false
+	}
+	members := map[string]any{"kind": &entry.Kind, "value": &entry.Value, "parameters": &parameters}
+	for d.More() {
+		name, err := d.Token()
+		key, isName := name.(string)
+		into, known := members[key]
+		if err != nil || !isName || !known || d.Decode(into) != nil {
+			return entry, false
+		}
+		delete(members, key)
+	}
+	_, err := d.Token()
+	entry.Parameters = parameters
+	return entry, err == nil
 }
 
 type boundedParameters map[string]string
@@ -95,15 +140,16 @@ func (p *boundedParameters) UnmarshalJSON(data []byte) error {
 		return invalidf("the parameters are not an object")
 	}
 	out := boundedParameters{}
-	for read := 0; d.More(); read++ {
-		if read == MaxSignInParameters {
+	for d.More() {
+		if len(out) == MaxSignInParameters {
 			return invalidf("a sign-in has at most %d parameters", MaxSignInParameters)
 		}
 		name, nameErr := d.Token()
 		key, isName := name.(string)
+		_, twice := out[key]
 		var value string
-		if nameErr != nil || !isName || d.Decode(&value) != nil {
-			return invalidf("the parameters are not names with text")
+		if nameErr != nil || !isName || twice || d.Decode(&value) != nil {
+			return invalidf("the parameters are not names, each once, with text")
 		}
 		out[key] = value
 	}
