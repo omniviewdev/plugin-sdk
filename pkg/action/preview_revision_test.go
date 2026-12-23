@@ -22,6 +22,7 @@ func TestAPreviewCarriesTheRevisionItWasMadeFor(t *testing.T) {
 	// A preview with no revision is written as it was before there was one.
 	raw, err = json.Marshal(action.Preview{})
 	require.NoError(t, err)
+	//nolint:testifylint // The bytes, and not only their meaning, are what must not change.
 	require.Equal(t, []byte(`{"changes":[],"warnings":[],"blockers":[]}`), raw)
 }
 
