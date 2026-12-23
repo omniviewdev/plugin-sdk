@@ -233,7 +233,7 @@ func validateConfiguredKeys(connection reflect.Value) error {
 	if err := link.ValidateConnectionKeys(keys); err != nil {
 		return invalid(err.Error())
 	}
-	signIn, ok := reflect.TypeAssert[[]link.SignIn](connection.FieldByName("SignIn"))
+	signIn, ok := reflect.TypeAssert[link.SignIns](connection.FieldByName("SignIn"))
 	if !ok {
 		return invalid("invalid connection sign-in")
 	}

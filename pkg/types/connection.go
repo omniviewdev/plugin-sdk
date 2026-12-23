@@ -125,7 +125,7 @@ type Connection struct {
 	// SignIn is the ways that the configuration of the connection says it signs in, at most [link.MaxSignIns]. Like
 	// Keys, it is read from the plugin's own configuration, holds no secret, is never written by a host and travels
 	// only to a host that announced the connection sign-in trait.
-	SignIn []link.SignIn `budget:"free-when-absent" json:"signIn,omitempty"`
+	SignIn link.SignIns `budget:"free-when-absent" json:"signIn,omitempty"`
 
 	// ID is the unique identifier for the connection that makes sense to the plugin implementation.
 	// +required

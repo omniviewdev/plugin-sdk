@@ -2,13 +2,18 @@ package plugin
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/link"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
 
@@ -57,5 +62,69 @@ func TestTheSignInReachesOnlyHostsThatAnnouncedIt(t *testing.T) {
 			}
 			require.NotEmpty(t, provider.list[0].SignIn, "the plugin's own connection keeps its sign-in")
 		})
+	}
+}
+
+// requestCatcher is a connection that keeps the request it is given and answers nothing.
+type requestCatcher struct {
+	grpc.ClientConnInterface
+
+	request *resourcepb.AncillaryRequest
+}
+
+func (c *requestCatcher) Invoke(_ context.Context, _ string, args, _ any, _ ...grpc.CallOption) error {
+	c.request, _ = args.(*resourcepb.AncillaryRequest)
+	return errors.New("not answered")
+}
+
+type signInReceiver struct {
+	*keyedConnections
+
+	got []types.Connection
+}
+
+func (r *signInReceiver) UpdateConnection(_ context.Context, in types.Connection) (types.Connection, error) {
+	r.got = append(r.got, in)
+	return in, nil
+}
+
+func (r *signInReceiver) ApplyConnectionOverlay(_ context.Context, overlay resourcev2.ConnectionOverlay) error {
+	r.got = append(r.got, overlay.Upserts...)
+	return nil
+}
+
+// A host never writes a sign-in, and a plugin built before the member refuses a connection that holds one. A host
+// that lists a connection and sends it back sends none.
+func TestAHostSendsNoSignInBack(t *testing.T) {
+	connection := signInProvider().list[0]
+	data, err := encodeConnectionOverlay(resourcev2.ConnectionOverlay{Upserts: []types.Connection{connection}})
+	require.NoError(t, err)
+	assert.NotContains(t, string(data), "signIn")
+	require.NotEmpty(t, connection.SignIn, "the caller's connection is not edited")
+
+	sent := &requestCatcher{}
+	_, err = NewClient(sent).UpdateConnection(t.Context(), connection)
+	require.Error(t, err)
+	require.NotNil(t, sent.request)
+	assert.NotContains(t, string(sent.request.GetConnectionJson()), "signIn")
+}
+
+// A provider is given no sign-in, whoever sent one.
+func TestAProviderIsGivenNoSignIn(t *testing.T) {
+	receiver := &signInReceiver{keyedConnections: signInProvider()}
+	ancillary := &ancillaryServer{owner: &server{impl: receiver}}
+	body := `{"id":"a","signIn":[{"kind":"aws.profile","value":"prod@0011223344556677"}]}`
+	for operation, data := range map[string]string{
+		ancillaryUpdateConnection:  body,
+		connectionOverlayOperation: `{"upserts":[` + body + `]}`,
+	} {
+		_, err := ancillary.call(announcing(thisSDKAnnounces), &resourcepb.AncillaryRequest{
+			Version: contract.ResourceWire, Operation: operation, ConnectionJson: []byte(data),
+		})
+		require.NoError(t, err, operation)
+	}
+	require.Len(t, receiver.got, 2)
+	for _, got := range receiver.got {
+		assert.Empty(t, got.SignIn)
 	}
 }

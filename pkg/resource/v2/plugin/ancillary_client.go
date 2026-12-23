@@ -95,6 +95,8 @@ func (c *Client) ScopeValues(ctx context.Context, route resourcev2.AccessRoute, 
 // UpdateConnection updates one configured connection after validating its wire metadata.
 func (c *Client) UpdateConnection(ctx context.Context, in types.Connection) (types.Connection, error) {
 	var out types.Connection
+	// A host never writes a sign-in, and a plugin built before the member refuses a connection that holds one.
+	in.SignIn = nil
 	if err := resourcev2.ValidateMetadata(in); err != nil {
 		return out, err
 	}

@@ -10,8 +10,8 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
-func signInTestEntries() []link.SignIn {
-	return []link.SignIn{{
+func signInTestEntries() link.SignIns {
+	return link.SignIns{{
 		Kind: link.KindAWSProfile, Value: "prod@0011223344556677",
 		Parameters: map[string]string{link.ParameterCluster: "one"},
 	}}
