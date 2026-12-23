@@ -1,14 +1,14 @@
 {
   "id": "sdk/resource@5",
   "native": "ResourceWire",
-  "revision": 3,
+  "revision": 4,
   "kind": [
     "proto",
     "wire-json",
     "traits"
   ],
   "direction": "both",
-  "digest": "sha256:12a4500e15a47903a584a5232bdfe43beae950c56f47235a8fc9dece56a1613f",
+  "digest": "sha256:6393ae6363c1dbf3b9f5b6f3de7c10cfe948413b96dd3eae04a466e7b6f111ea",
   "items": [
     {
       "key": "enum:omniview.sdk.common.v1.ConnectionAutoConnectRetry",
@@ -977,6 +977,10 @@
     {
       "key": "field:omniview.resource.v2.ResourceType.acquire_on_connect=11:singular:bool:json=acquireOnConnect",
       "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceType.agent_values=22:singular:string:json=agentValues",
+      "since": 4
     },
     {
       "key": "field:omniview.resource.v2.ResourceType.capabilities=6:repeated:omniview.resource.v2.Capability:json=capabilities",
@@ -2111,6 +2115,10 @@
       "since": 2
     },
     {
+      "key": "negotiated:trait:agentValues",
+      "since": 4
+    },
+    {
       "key": "negotiated:trait:connectionKeys",
       "since": 2
     },
@@ -3173,6 +3181,10 @@
     {
       "key": "trait:actionReceipts",
       "since": 0
+    },
+    {
+      "key": "trait:agentValues",
+      "since": 4
     },
     {
       "key": "trait:connectionBrowser",

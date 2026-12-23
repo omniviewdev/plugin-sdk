@@ -14,10 +14,12 @@ import (
 )
 
 // gatedAnnouncements lists every combination of the announcements that gate a part of the catalog: point reads, search
-// metadata, type presentation, status conditions and mutation dry runs. A feature is added here when its declarations
-// are gated the same way.
+// metadata, type presentation, status conditions, agent values and mutation dry runs. A feature is added here when its
+// declarations are gated the same way.
 func gatedAnnouncements() []string {
-	traits := []string{"pointReads", "searchMetadata", "typePresentation", "statusConditions", "mutationDryRun"}
+	traits := []string{
+		"pointReads", "searchMetadata", "typePresentation", "statusConditions", "agentValues", "mutationDryRun",
+	}
 	out := make([]string, 0, 1<<len(traits))
 	for mask := range 1 << len(traits) {
 		var announced []string
@@ -33,9 +35,9 @@ func gatedAnnouncements() []string {
 
 // A catalog that a host was sent with some gated declarations is confirmed only to a host whose announcement gives the
 // same declarations: for each pair of announcements, the token of the first is a confirmation for the second exactly
-// when the two are equal. One rule holds for point reads, search metadata, type presentation, status conditions and
-// mutation dry runs together. The provider states the dry run trait and its catalog declares one, so the flag is what
-// the announcement of that feature gates.
+// when the two are equal. One rule holds for point reads, search metadata, type presentation, status conditions, agent
+// values and mutation dry runs together. The provider states the dry run trait and its catalog declares one, so the
+// flag is what the announcement of that feature gates.
 func TestCatalogConfirmationHoldsOnlyForTheSameAnnouncementOfEveryGatedFeature(t *testing.T) {
 	provider := &dryRunSnapshotProvider{}
 	provider.stated.Store(true)
@@ -43,6 +45,7 @@ func TestCatalogConfirmationHoldsOnlyForTheSameAnnouncementOfEveryGatedFeature(t
 	catalog.Types[0].QueryDimensions = []resourcev2.Dimension{{Name: "namespace"}, {Name: "name", SelectsID: true}}
 	catalog.Types[0].ShortNames = []string{"wd"}
 	catalog.Types[0].Presentation = typePresentation()
+	catalog.Types[0].AgentValues = resourcev2.AgentValuesHidden
 	for i := range catalog.Types[0].Capabilities {
 		if catalog.Types[0].Capabilities[i].Operation == resourcev2.OperationMutationUpdate {
 			catalog.Types[0].Capabilities[i].DryRun = true

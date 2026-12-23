@@ -45,6 +45,12 @@
 // same answer, and a plugin that declares nothing gets safe defaults. A plugin
 // sends them only to a host that announced FeatureHistoryDeclarations.
 //
+// ResourceType.AgentValues optionally declares whether AI agents may read the
+// values of the type, apart from what history records: hidden, readable, or
+// nothing said, when HistoryPolicy.Sensitive decides.
+// ResourceType.HiddenFromAgents is the rule every host applies. A plugin sends it
+// only to a host that announced FeatureAgentValues.
+//
 // ResourceType.Presentation optionally declares how a host draws a list and a
 // detail of the type from data: column hints, the status word and its roles, the
 // conditions, the paths the server owns, a grouping word and whether an unscoped

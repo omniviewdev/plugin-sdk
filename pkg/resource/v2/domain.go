@@ -281,6 +281,11 @@ type ResourceType struct {
 	// withhold. Nil declares nothing, which is safe: see HistoryPolicy. A plugin
 	// sends it only to a host that announced FeatureHistoryDeclarations.
 	History *HistoryPolicy `json:"history,omitempty"`
+	// AgentValues optionally declares whether AI agents may read the values of
+	// this type, whatever History records of them. Empty says nothing: see
+	// HiddenFromAgents. A plugin sends it only to a host that announced
+	// FeatureAgentValues.
+	AgentValues AgentValues `budget:"free-when-absent" json:"agentValues,omitempty"`
 	// Keys declares the keys the records of this type carry: where each value is in
 	// the body and what kind of value it is (package link). A host joins a resource
 	// to the resources of other plugins that hold or refer to the same value, so a

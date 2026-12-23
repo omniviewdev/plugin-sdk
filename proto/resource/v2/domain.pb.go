@@ -1458,7 +1458,12 @@ type ResourceType struct {
 	// status word and its roles, the conditions list, the paths the server owns.
 	// Sent only on calls that announce the typePresentation feature, so a receiver
 	// that predates the field never sees it.
-	Presentation  *TypePresentation `protobuf:"bytes,21,opt,name=presentation,proto3" json:"presentation,omitempty"`
+	Presentation *TypePresentation `protobuf:"bytes,21,opt,name=presentation,proto3" json:"presentation,omitempty"`
+	// Whether AI agents may read the values of this type: "hidden" or
+	// "readable"; empty says nothing, and a host then follows
+	// history.sensitive. Sent only on calls that announce the agentValues
+	// feature, so a receiver that predates the field never sees it.
+	AgentValues   string `protobuf:"bytes,22,opt,name=agent_values,json=agentValues,proto3" json:"agent_values,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1638,6 +1643,13 @@ func (x *ResourceType) GetPresentation() *TypePresentation {
 		return x.Presentation
 	}
 	return nil
+}
+
+func (x *ResourceType) GetAgentValues() string {
+	if x != nil {
+		return x.AgentValues
+	}
+	return ""
 }
 
 // FieldPath names one place in the body of a record by its plain keys, from the
@@ -4823,7 +4835,7 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12 \n" +
 	"\vdescription\x18\x03 \x01(\tR\vdescription\x12\x14\n" +
-	"\x05track\x18\x04 \x01(\tR\x05track\"\x9c\t\n" +
+	"\x05track\x18\x04 \x01(\tR\x05track\"\xbf\t\n" +
 	"\fResourceType\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12!\n" +
 	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x12P\n" +
@@ -4849,7 +4861,8 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"categories\x18\x13 \x03(\tR\n" +
 	"categories\x12\x1a\n" +
 	"\bkeywords\x18\x14 \x03(\tR\bkeywords\x12J\n" +
-	"\fpresentation\x18\x15 \x01(\v2&.omniview.resource.v2.TypePresentationR\fpresentation\"'\n" +
+	"\fpresentation\x18\x15 \x01(\v2&.omniview.resource.v2.TypePresentationR\fpresentation\x12!\n" +
+	"\fagent_values\x18\x16 \x01(\tR\vagentValues\"'\n" +
 	"\tFieldPath\x12\x1a\n" +
 	"\bsegments\x18\x01 \x03(\tR\bsegments\"\xb5\x04\n" +
 	"\x10TypePresentation\x12:\n" +

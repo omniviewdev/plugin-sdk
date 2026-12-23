@@ -178,6 +178,9 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 		withoutEnvironmentIdentity(out)
 	}
 	if !announcesHistoryDeclarations(ctx) {
+		if announcesFeature(ctx, resourcev2.FeatureAgentValues) {
+			hideSensitiveFromAgents(out)
+		}
 		withoutHistoryDeclarations(out)
 	}
 	if !announcesLinkKeys(ctx) {
@@ -194,6 +197,9 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 	}
 	if !announcesFeature(ctx, resourcev2.FeatureStatusConditions) {
 		withoutStatusConditions(out)
+	}
+	if !announcesFeature(ctx, resourcev2.FeatureAgentValues) {
+		withoutAgentValues(out)
 	}
 	if !announcesFeature(ctx, resourcev2.FeatureMutationDryRun) {
 		withoutMutationDryRun(out)
