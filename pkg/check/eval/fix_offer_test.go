@@ -76,8 +76,10 @@ func TestAFixIsBoundFromTheEvaluationOfItsPart(t *testing.T) {
 	call := offer.Calls[0]
 	require.Empty(t, call.Reason)
 	require.Equal(t, "scale", call.ID)
-	require.Equal(t, `{"double":6,"element":"bad2","evidence":"bad2","param":3,"self":"failed"}`, string(call.Params)) //nolint:testifylint // The bytes are the contract.
-	require.Equal(t, `{"name":"bad2","was":3}`, string(call.Rollback)) //nolint:testifylint // The bytes are the contract.
+	// The bytes are the contract: a whole number is written with no fraction.
+	params := `{"double":6,"element":"bad2","evidence":"bad2","param":3,"self":"failed"}`
+	require.Equal(t, params, string(call.Params))                      //nolint:testifylint // The bytes.
+	require.Equal(t, `{"name":"bad2","was":3}`, string(call.Rollback)) //nolint:testifylint // The bytes.
 }
 
 func TestAFixThatCannotBeBoundSaysWhyAndAloneDoes(t *testing.T) {
