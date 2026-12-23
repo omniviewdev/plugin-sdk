@@ -144,8 +144,9 @@ func scanLines(r io.Reader, sz sizes, beforeRead func(), emit func(piece) bool) 
 // finish ends the scan at the error that the stream returned, with the bytes that no line break ended: the last line of
 // a stream that ended, which is delivered, and nothing of a stream that failed.
 func (s *splitter) finish(last []byte, err error) error {
-	isEnded := endedBy(err)
-	if !isEnded && !errors.Is(err, io.EOF) {
+	control := controlCause(err)
+	isEnded := endedBy(control)
+	if !isEnded && !errors.Is(control, io.EOF) {
 		return err
 	}
 	if len(last) > 0 && !s.cut(last) {

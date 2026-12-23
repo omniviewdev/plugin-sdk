@@ -47,8 +47,22 @@ func endedReason(err error) (string, bool) {
 	return "", false
 }
 
+// errTypedFailure stands for a typed failure of a source where its control errors are looked for.
+var errTypedFailure = errors.New("logs: a typed failure")
+
+// controlCause is what is read of an error of a source to find a control error in it: ErrResumeCut,
+// ErrSourceNotReady, ErrReplayUnknown, an EndedError or the end of the stream. A typed failure of the SDK is judged by
+// its kind before anything that it wraps: its cause is the provider's own, and ends, resumes or holds no source.
+func controlCause(err error) error {
+	var typed *signals.ProviderError
+	if errors.As(err, &typed) {
+		return errTypedFailure
+	}
+	return err
+}
+
 // isCleanEnd reports whether a reader's result is the end of its stream.
-func isCleanEnd(err error) bool { return err == nil || errors.Is(err, io.EOF) }
+func isCleanEnd(err error) bool { return err == nil || errors.Is(controlCause(err), io.EOF) }
 
 // unsafeText reports whether a character is one that text for a report is never shown with.
 func unsafeText(r rune) bool {
@@ -593,13 +607,14 @@ func (e *engine) done(ref SourceRef, gen uint64, err error) {
 		e.reconcile()
 		return
 	}
-	reason, ended := endedReason(err)
+	control := controlCause(err)
+	reason, ended := endedReason(control)
 	switch {
-	case errors.Is(err, ErrResumeCut):
+	case errors.Is(control, ErrResumeCut):
 		// The stream did not reach where the source stopped: it opens with its tail.
 		n.tailNext = true
 		e.requeue(n)
-	case errors.Is(err, ErrSourceNotReady):
+	case errors.Is(control, ErrSourceNotReady):
 		// The source cannot be opened yet: it takes no slot, and nothing is counted against it.
 		e.freeSlot(n)
 		n.pending = true

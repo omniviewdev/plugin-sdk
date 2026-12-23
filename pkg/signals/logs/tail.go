@@ -102,6 +102,16 @@ type tailRead struct {
 	// incomplete says that the answer is not all of what was asked: a source failed or went on past what the read can
 	// see, a bound of the read was reached, or the deadline passed.
 	incomplete atomic.Bool
+	// denied counts the sources that refused to be read.
+	denied atomic.Int64
+}
+
+// failed records a source that could not be read, or that failed on the way.
+func (r *tailRead) failed(err error) {
+	r.incomplete.Store(true)
+	if signals.ProviderErrorKindOf(err) == signals.FailDenied {
+		r.denied.Add(1)
+	}
 }
 
 // wants says whether a line is one that the read still wants, before its body is copied.
@@ -455,7 +465,7 @@ func (l *Service) readTail(ctx context.Context, req signals.QueryRequest, s *tai
 	}
 	rc, err := s.kind.Open(ctx, open)
 	if err != nil || rc == nil {
-		read.incomplete.Store(true)
+		read.failed(err)
 		return
 	}
 	seq := 0
@@ -472,8 +482,11 @@ func (l *Service) readTail(ctx context.Context, req signals.QueryRequest, s *tai
 		}
 		return nil
 	})
-	if (err != nil && ctx.Err() == nil) || seq == tailScanLines {
-		// The stream failed, or it gave exactly the lines that were asked for and has older ones beyond them.
+	switch {
+	case err != nil && ctx.Err() == nil:
+		read.failed(err)
+	case seq == tailScanLines:
+		// It gave exactly the lines that were asked for and has older ones beyond them.
 		read.incomplete.Store(true)
 	}
 }
@@ -494,6 +507,10 @@ func (l *Service) tailResponse(
 	req signals.QueryRequest, sources []tailSource, read *tailRead, query digest,
 ) (signals.QueryResponse, error) {
 	kept, droppedOlder := read.snapshot()
+	// A read that no source allows was denied, and was not cut short.
+	if len(kept) == 0 && len(sources) > 0 && read.denied.Load() == int64(len(sources)) {
+		return signals.QueryResponse{}, signals.Denied(nil)
+	}
 	slices.SortFunc(kept, func(a, b tailRow) int {
 		if a.older(&b) {
 			return 1

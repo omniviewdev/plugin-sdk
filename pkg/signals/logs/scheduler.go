@@ -966,7 +966,7 @@ func (s *Scheduler) countReplay(ctx context.Context, r *opening) error {
 	}
 	n, err := r.src.ReplayCount(ctx, r.req)
 	switch {
-	case errors.Is(err, ErrReplayUnknown):
+	case errors.Is(controlCause(err), ErrReplayUnknown):
 		return nil
 	case err != nil:
 		return err
