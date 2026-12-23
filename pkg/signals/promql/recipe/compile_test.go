@@ -74,11 +74,13 @@ func requireStatus(t *testing.T, status signals.Status, err error, name string) 
 }
 
 func TestAQuoteABraceAndARegexInANameStayText(t *testing.T) {
-	hostile := []string{`a"}) or load{x="`, "a.*|b", `a\`, "a'} #\nb", "a`b", "{{fleet}}", "é(^$)[+?]"}
+	hostile := []string{`a"}) or load{x="`, "a.*|b", `a\`, "a'} #\nb", "a`b", "{{fleet}}", "é(^$)[+?]", "a\ufffdb"}
 	for _, name := range hostile {
 		c := compile(t, usage(expression), machine("g", name))
 		parts := matchers.FindStringSubmatch(c.Query)
 		require.NotNil(t, parts, "%q stays in its matcher: %s", name, c.Query)
+		// The server's lexer refuses a whole query that holds the replacement character as it is.
+		require.Equal(t, -1, strings.IndexFunc(c.Query, func(r rune) bool { return r > 127 }), "%q", c.Query)
 		m := matcher(t, parts[3])
 		require.True(t, m.MatchString(name), "%q", name)
 		require.False(t, m.MatchString("axxb"), "%q is no pattern", name)
@@ -207,7 +209,81 @@ func TestAPlaceholderWithNoParamIsInvalidMapping(t *testing.T) {
 		require.NotContains(t, err.Error(), "machine=", name)
 	}
 	ok := without(`a{ machine=~"{{machine}}" , job="x"} / a{job="y",machine=~"{{machine}}"}`, id)
-	require.Equal(t, `a{ machine=~"m" , job="x"} / a{job="y",machine=~"m"}`, compile(t, ok, machine("g", "m")).Query)
+	require.Equal(t, `a{ machine=~"m" , job="x"} / a{job="y",machine=~"m"}`, compile(t, ok, machine("", "m")).Query)
+}
+
+// A placeholder is read only as the whole value of a matcher that the server reads: not in a comment, which the server
+// drops with its constraint, and not between strings, where a value would be syntax.
+func TestAPlaceholderInAStringOrACommentIsInvalidMapping(t *testing.T) {
+	id := []signals.RecipeParam{{Name: "machine", Value: recipe.SubjectID}}
+	with := func(expression string) signals.Recipe {
+		r := usage(expression)
+		r.Params = id
+		return r
+	}
+	for name, expression := range map[string]string{
+		"a comment":                 `a{job="x"} # {machine=~"{{machine}}"}`,
+		"a comment in a selector":   "a{ # ,machine=~\"{{machine}}\"}\njob=\"x\"}",
+		"between two strings":       `a{x=",machine=~"{{machine}}",y="}`,
+		"a single quoted string":    `label_replace(a, "b", '{machine=~"{{machine}}"}', "c", "d")`,
+		"a raw string":              "label_replace(a, \"b\", `{machine=~\"{{machine}}\"}`, \"c\", \"d\")",
+		"outside a selector":        `sum(a, machine=~"{{machine}}")`,
+		"after a closed selector":   `a{job="x"} or b,machine=~"{{machine}}"}`,
+		"a string that is not shut": `a{machine=~"{{machine}}"} or "`,
+	} {
+		_, err := recipe.Compile(with(expression), []signals.QuerySubject{machine("", "m")})
+		requireStatus(t, signals.StatusInvalidMapping, err, name)
+	}
+	// Each compiles to itself with the name in the placeholder's place.
+	for _, expression := range []string{
+		"a{job=\"#\", machine=~\"{{machine}}\"} # it's \"quoted\n",
+		`a{job="}\"{",machine=~"{{machine}}"}`,
+		"a{ # the machine\n machine =~ \"{{machine}}\" # end\n}",
+		"label_replace(a{machine=~\"{{machine}}\"}, `b'`, '\\'', \"c\", \"\")",
+	} {
+		want := strings.Replace(expression, "{{machine}}", "m", 1)
+		require.Equal(t, want, compile(t, with(expression), machine("", "m")).Query, expression)
+	}
+}
+
+// The shape of the recipes that the Kubernetes plugin publishes for its pods.
+func TestTheRecipeOfAPodCompiles(t *testing.T) {
+	const selector = `{cluster=~"{{cluster}}",namespace=~"{{namespace}}",pod=~"{{pod}}",container!="",container!="POD"}`
+	r := usage(`sum by (cluster,namespace,pod) (rate(cpu` + selector + `[5m])) or on (cluster,namespace,pod) ` +
+		`max by (cluster,namespace,pod) (rate(cpu{cluster=~"{{cluster}}",namespace=~"{{namespace}}",pod=~"{{pod}}"}[5m]))`)
+	r.Params = []signals.RecipeParam{
+		{Name: "cluster"}, {Name: "namespace", Value: recipe.SubjectScope + "namespace"},
+		{Name: "pod", Value: recipe.SubjectID},
+	}
+	pod := machine("", "api-1")
+	pod.Subject.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "default"}}
+	c := compile(t, r, pod)
+	require.Contains(t, c.Query, `{cluster=~"",namespace=~"default",pod=~"api-1",container!="",container!="POD"}`)
+}
+
+// What a subject holds that the recipe does not take would be left out of the query, and the answer would be of others.
+func TestARecipeTakesTheWholeAddressOfItsSubject(t *testing.T) {
+	scoped := usage(`a{group=~"{{group}}"}`)
+	scoped.Params = []signals.RecipeParam{{Name: "group", Value: recipe.SubjectScope + "group"}}
+	_, err := recipe.Compile(scoped, []signals.QuerySubject{machine("g", "m")})
+	requireStatus(t, signals.StatusInvalidMapping, err, "no subject.id")
+
+	named := usage(`a{machine=~"{{machine}}"}`)
+	named.Params = []signals.RecipeParam{{Name: "machine", Value: recipe.SubjectID}}
+	empty := machine("", "other")
+	empty.Subject.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "group", Value: ""}}
+	c := compile(t, named, machine("g", "m"), machine("", "plain"), empty)
+	require.Equal(t, []signals.QuerySubject{machine("", "plain"), empty}, c.Subjects)
+	require.Equal(t, []recipe.Refusal{{Subject: machine("g", "m"), Status: signals.StatusInvalidContext}}, c.Refused)
+}
+
+func TestAnInputMayNotBeAWordOfTheSubject(t *testing.T) {
+	for value, reserved := range map[string]bool{
+		"subject.id": true, "subject.scope.group": true, "subject.": true, "subject": false, "east.subject.id": false,
+		"": false,
+	} {
+		require.Equal(t, reserved, recipe.ReservedInput(value), "%q", value)
+	}
 }
 
 func Test256SubjectsCompileToOneQuery(t *testing.T) {
@@ -238,7 +314,7 @@ func TestAQueryOverItsCapIsNotBuilt(t *testing.T) {
 	wide.Params = wide.Params[2:]
 	subjects := make([]signals.QuerySubject, signals.MaxSubjects)
 	for i := range subjects {
-		subjects[i] = machine("g", strings.Repeat("m", 1000)+strconv.Itoa(i))
+		subjects[i] = machine("", strings.Repeat("m", 1000)+strconv.Itoa(i))
 	}
 	_, err := recipe.Compile(wide, subjects)
 	requireStatus(t, signals.StatusFailed, err, "a query over the cap")
@@ -264,6 +340,7 @@ func TestTheAnswerIsInTheUnitOfTheRecipe(t *testing.T) {
 		require.Equal(t, want, frames[i].Meta.Subjects[0].Subject.Reference.Address.ID)
 		require.Equal(t, "cpu.usage", frames[i].Fields[1].Name)
 		require.Equal(t, unit.Cores, frames[i].Fields[1].Unit)
+		require.Equal(t, signals.ScopeName, frames[i].Meta.IdentityScope, "the subjects were matched by name")
 	}
 	require.Equal(t, []float64{0.5}, frames[0].Fields[1].Numbers)
 	require.Equal(t, signals.StatusInvalidContext.Code(), int(frames[1].Fields[2].Codes[0]))

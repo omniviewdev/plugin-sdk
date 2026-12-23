@@ -8,6 +8,11 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/signals/promql"
 )
 
+// ReservedInput reports whether a text may not be the value of an input: it begins "subject.", and a filled recipe
+// holds no more than the text, which would be read as a word of the recipe's about the subject. Whoever takes a value
+// from a person refuses it.
+func ReservedInput(value string) bool { return strings.HasPrefix(value, subjectPrefix) }
+
 // Match returns the index in Subjects of the subject that a series with these labels, sorted by key, is of. It is the
 // Match of a promql.Request. A label that the series has not is the empty text, as the server reads it, so an input
 // that has no value matches only a series without the label.
@@ -35,7 +40,8 @@ func (c *Compiled) Decode(body []byte, source signals.Source, window signals.Rea
 	var frames []signals.Frame
 	if len(c.Subjects) > 0 {
 		decoded, err := promql.Decode(body, promql.Request{
-			Source: source, Signal: c.signal, Unit: c.unit, Window: window, Subjects: c.Subjects, Match: c.Match,
+			Source: source, Signal: c.signal, Unit: c.unit, IdentityScope: signals.ScopeName, Window: window,
+			Subjects: c.Subjects, Match: c.Match,
 		})
 		if err != nil {
 			return nil, err
@@ -48,7 +54,9 @@ func (c *Compiled) Decode(body []byte, source signals.Source, window signals.Rea
 	if window.Current == nil {
 		return append(frames, c.refusedSpans()...), nil
 	}
-	b := signals.NewNumeric(signals.NumericSpec{Source: source, Rows: len(c.Refused), Signal: c.signal, Unit: c.unit})
+	b := signals.NewNumeric(signals.NumericSpec{
+		Source: source, Rows: len(c.Refused), Signal: c.signal, Unit: c.unit, IdentityScope: signals.ScopeName,
+	})
 	for _, refusal := range c.Refused {
 		n, err := b.AddSubject(refusal.Subject.PluginID, refusal.Subject.Subject)
 		if err != nil {

@@ -52,7 +52,7 @@ type Evaluation struct {
 }
 
 // EvaluatedSeries is one series that the source of an evaluator answers with: its labels, sorted by key, and the value
-// of its one sample.
+// of its one sample. It is that of a vector for a current read, and of a matrix for a range, where At is on the grid.
 type EvaluatedSeries struct {
 	Labels []signals.Label
 	Value  float64
