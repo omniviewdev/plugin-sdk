@@ -24,7 +24,7 @@ import (
 const (
 	maxArchiveBytes   = 1 << 30
 	maxArchiveEntries = 16384
-	maxNameBytes      = 255
+	maxNameBytes      = 1024
 )
 
 type archiveLimits struct {
@@ -102,7 +102,7 @@ func readArchive(ctx context.Context, path, spool string, limits archiveLimits) 
 	if err = errors.Join(err, file.Close()); err != nil {
 		return contents{}, err
 	}
-	if checkNames(r.found.members) != nil {
+	if checkLayout(r.found.members) != nil {
 		return contents{}, refuseArchive(namedTwice)
 	}
 	return r.found, nil
@@ -210,17 +210,21 @@ func (r *archiveReader) listed(ctx context.Context, root *os.Root, name string, 
 	if err != nil {
 		return err
 	}
-	header := &tar.Header{Typeflag: tar.TypeReg, Name: name, Mode: int64(info.Mode().Perm()), Size: info.Size()}
-	switch {
-	case info.IsDir():
-		header.Typeflag, header.Size = tar.TypeDir, 0
+	if !info.IsDir() && !info.Mode().IsRegular() {
+		return refuseArchive(irregular)
+	}
+	// The header that an archive of the folder would have: its mode keeps the special bits.
+	header, err := tar.FileInfoHeader(info, "")
+	if err != nil {
+		return err
+	}
+	header.Name = name
+	if info.IsDir() {
 		// The name is bounded before the folder is entered, which bounds how deep the walk goes.
 		if err = r.entry(header, nil); err != nil {
 			return err
 		}
 		return r.walk(ctx, root, name)
-	case !info.Mode().IsRegular():
-		return refuseArchive(irregular)
 	}
 	file, err := root.OpenFile(filepath.FromSlash(name), os.O_RDONLY|openFlags, 0)
 	if err != nil {
@@ -254,7 +258,9 @@ func (r *archiveReader) entry(header *tar.Header, body io.Reader) error {
 	if len(name) > maxNameBytes || !fs.ValidPath(name) || name == "." {
 		return refuseArchive("holds a path that is not fit, or not inside it")
 	}
-	member := Member{Name: name, folder: folder, mode: header.Mode & modeBits}
+	// The name is copied so that nothing of the header is held with it. The mode is as the header has it, which is
+	// what a host tests.
+	member := Member{Name: strings.Clone(name), folder: folder, mode: header.Mode}
 	if folder {
 		r.found.members = append(r.found.members, member)
 		return nil
@@ -267,9 +273,6 @@ func (r *archiveReader) entry(header *tar.Header, body io.Reader) error {
 	r.found.members = append(r.found.members, member)
 	return r.keep(member, header.Size, body)
 }
-
-// modeBits are the permission and special bits of a mode.
-const modeBits = 0o7777
 
 func (r *archiveReader) keep(member Member, size int64, body io.Reader) error {
 	name := member.Name

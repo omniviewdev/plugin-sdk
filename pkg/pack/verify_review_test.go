@@ -64,9 +64,6 @@ func TestVerifyHoldsAnArchiveToTheRulesOfAnInstall(t *testing.T) {
 		"a theme document that is not text": {"theme", func(map[string]entry) map[string]entry {
 			return map[string]entry{"README.md": text("a\x00b")}
 		}, "K010"},
-		"an icon that is not an image": {"data-only", func(map[string]entry) map[string]entry {
-			return map[string]entry{"icon.svg": text("c4n4ry")}
-		}, "K010"},
 		"connections that do not validate": {"data-only", func(m map[string]entry) map[string]entry {
 			return map[string]entry{"plugin.yaml": text(m["plugin.yaml"].content +
 				"exports:\n  connections:\n    operations: [c4n4ry, c4n4ry]\n")}

@@ -110,54 +110,105 @@ func rank(name string) int {
 	return len(order)
 }
 
-// checkNames refuses a name that is not a plain relative path, one in data/ or store/, which a host keeps for itself,
-// and names that are equal under case folding, a folder of one name included.
+// checkNames is what the writer asks of the names of an archive: that every disk holds each one, and checkLayout.
 func checkNames(members []Member) error {
-	spelled := map[string]string{}
-	files := map[string]bool{}
-	// named are the folders that have an entry of their own.
-	named := map[string]bool{}
 	for _, member := range members {
+		if !portable(member.Name) {
+			return fmt.Errorf("pack: %q is not a portable path inside the archive", member.Name)
+		}
+	}
+	return checkLayout(members)
+}
+
+// foldedName is a member's name and the same name with no case.
+type foldedName struct {
+	name, lower string
+	folder      bool
+}
+
+// checkLayout refuses a name that is not a plain relative path, one in data/ or store/, which a host keeps for itself,
+// and names that are equal under case folding, a folder of one name included. It holds nothing for each folder of a
+// name: in the order of compareNames the names of one folder are neighbors.
+func checkLayout(members []Member) error {
+	names := make([]foldedName, len(members))
+	for i, member := range members {
 		name := member.Name
-		if !fs.ValidPath(name) || name == "." || !portable(name) {
-			return fmt.Errorf("pack: %q is not a portable path inside the archive", name)
+		if !fs.ValidPath(name) || name == "." {
+			return fmt.Errorf("pack: %q is not a path inside the archive", name)
 		}
 		if reserved(name) {
 			return fmt.Errorf("pack: %q is in a folder that the host keeps for itself", name)
 		}
-		// A portable name is ASCII, so it folds once and byte for byte, and each folder of it is a slice of both.
-		lower := strings.ToLower(name)
-		if member.folder {
-			if named[lower] {
-				return fmt.Errorf("pack: %q is there twice", name)
-			}
-			named[lower] = true
-		}
-		for end := len(name); end > 0; end = strings.LastIndexByte(name[:end], '/') {
-			prefix, folded := name[:end], lower[:end]
-			earlier, seen := spelled[folded]
-			file := end == len(name) && !member.folder
-			if seen && (earlier != prefix || file || files[folded]) {
-				return fmt.Errorf("pack: %q and %q are one name where case does not count", earlier, prefix)
-			}
-			spelled[folded] = prefix
-			files[folded] = files[folded] || file
+		names[i] = foldedName{name: name, lower: strings.ToLower(name), folder: member.folder}
+	}
+	slices.SortFunc(names, func(a, b foldedName) int { return compareNames(a.lower, b.lower) })
+	for i := 1; i < len(names); i++ {
+		if err := checkNeighbors(names[i-1], names[i]); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
+// compareNames orders names with the separator before every other byte, so that what is in a folder follows it.
+func compareNames(a, b string) int {
+	for i := range min(len(a), len(b)) {
+		switch {
+		case a[i] == b[i]:
+			continue
+		case a[i] == '/':
+			return -1
+		case b[i] == '/':
+			return 1
+		}
+		return cmp.Compare(a[i], b[i])
+	}
+	return cmp.Compare(len(a), len(b))
+}
+
+// checkNeighbors walks the folders that two names share. Folding never makes or takes a separator, so each name and
+// its folded form have the same parts, however many bytes a letter folds to.
+func checkNeighbors(a, b foldedName) error {
+	refused := func() error {
+		return fmt.Errorf("pack: %q and %q are one name where case does not count", a.name, b.name)
+	}
+	aName, aLower, bName, bLower := a.name, a.lower, b.name, b.lower
+	for {
+		aPart, aRest, aMore := strings.Cut(aLower, "/")
+		bPart, bRest, bMore := strings.Cut(bLower, "/")
+		if aPart != bPart {
+			return nil
+		}
+		aSpelled, aNext, _ := strings.Cut(aName, "/")
+		bSpelled, bNext, _ := strings.Cut(bName, "/")
+		switch {
+		case aSpelled != bSpelled, !aMore && !a.folder, !bMore && !b.folder, !aMore && !bMore:
+			return refused()
+		case !aMore || !bMore:
+			return nil
+		}
+		aName, aLower, bName, bLower = aNext, aRest, bNext, bRest
+	}
+}
+
 // portable reports whether every part of a slash-separated name is one that any disk holds as it is spelled: printable
-// ASCII with none of the characters that Windows refuses, no trailing dot or space, and no name of a Windows device.
+// ASCII that Windows holds too.
 func portable(name string) bool {
+	return !strings.ContainsFunc(name, func(r rune) bool { return r > '~' }) && windowsHolds(name)
+}
+
+// windowsHolds reports whether Windows can write the name: none of the characters that it refuses, no trailing dot or
+// space, and no name of a device.
+func windowsHolds(name string) bool {
 	for part := range strings.SplitSeq(name, "/") {
 		if strings.TrimRight(part, ". ") != part || strings.ContainsFunc(part, func(r rune) bool {
-			return r < ' ' || r > '~' || strings.ContainsRune(`\:?*<>|"`, r)
+			return r < ' ' || strings.ContainsRune(`\:?*<>|"`, r)
 		}) {
 			return false
 		}
 		stem, _, _ := strings.Cut(part, ".")
-		if windowsDevice(strings.ToUpper(strings.TrimRight(stem, " "))) {
+		// A device name has three or four letters: a stem of another length is not folded to find one.
+		if stem = strings.TrimRight(stem, " "); (len(stem) == 3 || len(stem) == 4) && windowsDevice(strings.ToUpper(stem)) {
 			return false
 		}
 	}

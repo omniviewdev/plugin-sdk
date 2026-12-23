@@ -21,7 +21,6 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/agent"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
-	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 )
 
 // VerifyOptions is what Verify is given: an archive and, to judge its surfaces, a host's two folders.
@@ -120,21 +119,46 @@ func checkData(found contents) (config.PluginMeta, bool, []contract.Finding, err
 		err = refused(err)
 		return config.PluginMeta{}, false, findings, err
 	}
-	for _, step := range []func(*config.PluginMeta) error{
-		c.themes, c.checks, c.visuals, c.sealedAgent(found), c.icon, c.documents,
-	} {
+	for _, step := range []func(*config.PluginMeta) error{c.themes, c.checks, c.visuals, c.sealedAgent(found)} {
 		if err = refused(step(&meta)); err != nil {
 			return config.PluginMeta{}, false, nil, err
 		}
+	}
+	// A host installs a plugin whose icon it will not serve.
+	before := len(findings)
+	if err = refused(c.icon(&meta)); err != nil {
+		return config.PluginMeta{}, false, nil, err
+	}
+	for i := before; i < len(findings); i++ {
+		findings[i].Severity = contract.SeverityWarning
+	}
+	if err = refused(c.documents(&meta)); err != nil {
+		return config.PluginMeta{}, false, nil, err
 	}
 	if invalid := meta.Validate(); invalid != nil {
 		findings = append(findings,
 			contract.ManifestFindings([]contract.ManifestProblem{contract.ManifestProblemOf(invalid)})...)
 	}
-	if ident.CheckPluginID(meta.ID) != nil {
-		findings = append(findings, manifestFinding("id", "a host refuses this id")...)
-	}
+	findings = append(findings, unportable(found)...)
 	return meta, true, append(findings, forbidden(found, c, meta)...), nil
+}
+
+// unportable is what K010 says of a name that not every disk holds. A host installs it where it was made, so it is a
+// warning; Windows cannot write a name that it refuses, so with a binary for Windows that one is an error.
+func unportable(found contents) []contract.Finding {
+	windows := slices.ContainsFunc(found.binaries, func(b spooled) bool { return filepath.Ext(b.name) == windowsExt })
+	var findings []contract.Finding
+	for _, member := range found.members {
+		if portable(member.Name) {
+			continue
+		}
+		severity := contract.SeverityWarning
+		if windows && !windowsHolds(member.Name) {
+			severity = contract.SeverityError
+		}
+		findings = append(findings, contract.NameNotPortable(member.Name, severity))
+	}
+	return findings
 }
 
 // hostManifest is the manifest as a host loads it: a telemetry block that is invalid is dropped, and the plugin loads.
