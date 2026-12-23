@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"unicode/utf8"
 
 	"github.com/omniviewdev/plugin-sdk/internal/jsonbound"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
@@ -14,7 +15,8 @@ import (
 const MaxFormerIDs = 4
 
 // FormerIDs are the ids that one connection had before. Decoding them from JSON holds [MaxFormerIDs] as each is read,
-// and makes no string longer than an id may be written.
+// makes no string longer than an id may be written, and keeps only ids that are text, not empty and at most
+// ident.MaxConnectionIDBytes.
 type FormerIDs []string
 
 // maxFormerIDLiteral is the longest string literal of the JSON of an id: an id of the longest length with each of its
@@ -26,7 +28,8 @@ var errFormerIDs = errors.New("the former ids of the connection are not a list o
 
 // UnmarshalJSON implements json.Unmarshaler.
 func (f *FormerIDs) UnmarshalJSON(data []byte) error {
-	if jsonbound.LongLiteral(data, maxFormerIDLiteral) {
+	// A decoder would replace a byte that is not text, so it is asked here.
+	if jsonbound.LongLiteral(data, maxFormerIDLiteral) || !utf8.Valid(data) {
 		return errFormerIDs
 	}
 	d := json.NewDecoder(bytes.NewReader(data))
@@ -47,7 +50,8 @@ func (f *FormerIDs) UnmarshalJSON(data []byte) error {
 		if len(ids) == MaxFormerIDs {
 			return fmt.Errorf("%w: at most %d", errFormerIDs, MaxFormerIDs)
 		}
-		if err = d.Decode(&id); err != nil {
+		// The literal bound is that of an id with every byte escaped: the id itself is measured before it is kept.
+		if err = d.Decode(&id); err != nil || id == "" || len(id) > ident.MaxConnectionIDBytes {
 			return errFormerIDs
 		}
 		ids = append(ids, id)

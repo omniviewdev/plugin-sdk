@@ -44,10 +44,14 @@ func TestFormerIDsAreBounded(t *testing.T) {
 // No more ids and no longer a string than the bounds allow is made while a connection is decoded.
 func TestFormerIDsAreBoundedWhileTheyAreDecoded(t *testing.T) {
 	for name, body := range map[string]string{
-		"many":     `{"formerIds":[` + strings.Repeat(`"a",`, 4096) + `"a"]}`,
-		"long":     `{"formerIds":["` + strings.Repeat("c", 1<<20) + `"]}`,
-		"not text": `{"formerIds":[1]}`,
-		"not list": `{"formerIds":{}}`,
+		"many":                  `{"formerIds":[` + strings.Repeat(`"a",`, 4096) + `"a"]}`,
+		"long":                  `{"formerIds":["` + strings.Repeat("c", 1<<20) + `"]}`,
+		"not text":              `{"formerIds":[1]}`,
+		"not list":              `{"formerIds":{}}`,
+		"an id over the bound":  `{"formerIds":["` + strings.Repeat("c", ident.MaxConnectionIDBytes+1) + `"]}`,
+		"an empty id":           `{"formerIds":[""]}`,
+		"a null id":             `{"formerIds":[null]}`,
+		"an id that is no text": "{\"formerIds\":[\"a\xff\"]}",
 	} {
 		var connection types.Connection
 		//nolint:musttag // types.Connection owns its established wire field names.
@@ -134,4 +138,71 @@ func TestTheControllerStatesFormerIDsWhenItIsTold(t *testing.T) {
 		require.NoError(t, featuresErr)
 		assert.Equal(t, want, features.Has(FeatureConnectionFormerIDs))
 	}
+}
+
+// The source of a connection that a host overrides may stop being listed while the plugin still states the trait: its
+// claim stays, as its credentials do, until the source is listed again and claims otherwise.
+func TestAnOverrideKeepsItsClaimWhenItsSourceIsNoLongerListed(t *testing.T) {
+	ctx := t.Context()
+	native := formerConnection()
+	listed := []types.Connection{native}
+	cfg := controllerConfig()
+	cfg.ConnectionFormerIDs = true
+	cfg.Lifecycle = &Lifecycle[string]{
+		LoadConnections: func(context.Context) ([]types.Connection, error) { return listed, nil },
+		CreateClient:    func(context.Context, types.Connection) (*string, error) { return new(string), nil },
+		DestroyClient:   func(context.Context, *string) error { return nil },
+	}
+	c := newTestController(t, cfg)
+	_, err := c.LoadConnections(ctx)
+	require.NoError(t, err)
+	mine := types.Connection{ID: "cluster", Name: "Mine", Data: map[string]any{"context": "prod"}}
+	_, err = c.UpdateConnection(ctx, mine)
+	require.NoError(t, err)
+
+	listed = nil
+	for range 2 {
+		loaded, loadErr := c.LoadConnections(ctx)
+		require.NoError(t, loadErr)
+		require.Len(t, loaded, 1)
+		assert.Equal(t, native.FormerIDs, loaded[0].FormerIDs)
+	}
+
+	native.FormerIDs = nil
+	listed = []types.Connection{native}
+	loaded, err := c.LoadConnections(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, loaded[0].FormerIDs, "a listed source that claims nothing wins")
+}
+
+// A kubeconfig's author chooses the names, so an id that says nothing is left out and refuses nothing: the own id of
+// the connection, and an id given twice.
+func TestTheControllerLeavesOutTheOwnIDAndARepeatedOne(t *testing.T) {
+	ctx := t.Context()
+	native := keysTestConnection()
+	native.FormerIDs = types.FormerIDs{"cluster", "old", "old"}
+	alone := types.Connection{ID: "alone", FormerIDs: types.FormerIDs{"alone"}}
+	cfg := controllerConfig()
+	cfg.Lifecycle = &Lifecycle[string]{
+		LoadConnections: func(context.Context) ([]types.Connection, error) {
+			return []types.Connection{native, alone}, nil
+		},
+		CreateClient:  func(context.Context, types.Connection) (*string, error) { return new(string), nil },
+		DestroyClient: func(context.Context, *string) error { return nil },
+		CheckConnection: func(_ context.Context, connection types.Connection, _ *string) (types.ConnectionStatus, error) {
+			connection.FormerIDs = native.FormerIDs
+			return types.ConnectionStatus{Connection: &connection, Status: types.ConnectionStatusConnected}, nil
+		},
+	}
+	c := newTestController(t, cfg)
+	loaded, err := c.LoadConnections(ctx)
+	require.NoError(t, err)
+	require.Empty(t, loaded[0].FormerIDs)
+	require.Equal(t, types.FormerIDs{"old"}, loaded[1].FormerIDs)
+	_, err = c.StartConnection(ctx, "cluster")
+	require.NoError(t, err)
+	status, err := c.CheckConnection(ctx, "cluster")
+	require.NoError(t, err)
+	require.Equal(t, types.FormerIDs{"old"}, status.Connection.FormerIDs)
+	assert.Equal(t, types.FormerIDs{"cluster", "old", "old"}, native.FormerIDs, "the plugin's own list is not edited")
 }

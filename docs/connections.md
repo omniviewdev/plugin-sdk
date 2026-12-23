@@ -159,6 +159,17 @@ A profile may list the keys that identify what it reaches, read from your own co
 - The keys are yours, not the host's. The controller ignores keys submitted with an override. An override inherits keys only when it supplies no private data and its `ID`, `UID` and `Data` match the native or previous effective profile. Even an explicit empty private map clears the keys.
 - The SDK sends `keys` only to a host that announced `FeatureConnectionKeys`; a host that predates it is sent the same profiles without them, so a plugin may list keys for every host.
 
+## Say what a connection was called before
+
+A plugin that changes how it makes connection ids lists the ids that each connection had in `types.Connection.FormerIDs`, and sets `Config.ConnectionFormerIDs`, so that a host keeps what a person set for the connection, such as a block.
+
+- Set `ConnectionFormerIDs` only if **every** connection carries **every** id it ever had. A host that trusts the claim applies no rule saved for another id: one missed id can turn a blocked connection into an allowed one.
+- If an id does not fit (more than 4, or one over the length of a connection id), do not set it.
+- If your ids never changed, set it and list none.
+- Claim only an id that this same connection had.
+
+A host: only the size and the text of an id are checked. A claim may name its own connection's id or repeat one (the SDK's controller leaves both out), name another connection's present id, or be shared by two connections. It is about the ids of the same plugin only and may only narrow access. A profile that the host added, and an override whose native connection is gone, also after a restart of the plugin, count as if the trait were not stated. Clean an id before it is shown: it may hold control or bidirectional characters.
+
 ## Publish connection/server facts
 
 Set `Config.ConnectionMetadata` to negotiate the optional `connectionMetadata` trait. The callback receives the configured profile and an already-started, lease-bound client. It must return public server/service observations, not modify `Connection.Data` or return resource inventory.

@@ -131,9 +131,17 @@ const (
 	// in: types.Connection.SignIn. A plugin sends it only on calls that announce it, for
 	// the reason that FeatureConnectionKeys gives.
 	FeatureConnectionSignIn Feature = "connectionSignIn"
-	// FeatureConnectionFormerIDs is stated by a plugin whose every listed connection
-	// carries every id it had before (types.Connection.FormerIDs), and announced by a
-	// host that reads them. A plugin sends neither to a host that did not announce it.
+	// FeatureConnectionFormerIDs is announced by a host that reads former ids and
+	// stated by a plugin, and a plugin sends neither trait nor member to a host that
+	// did not announce it.
+	//
+	// State it only if every connection the plugin lists carries, in
+	// types.Connection.FormerIDs, every id that this same connection ever had: a
+	// host that trusts it applies no rule saved for another id, so one missed id
+	// can turn a connection that a person blocked into an allowed one. If an id
+	// cannot be listed (there are more than types.MaxFormerIDs, or one is too
+	// long), do not state the trait. A plugin whose ids never changed states it and
+	// lists none.
 	FeatureConnectionFormerIDs Feature = "connectionFormerIds"
 	// FeaturePointReads is announced by a host that reads Dimension.SelectsID and
 	// opens point reads (see ScopeForPointRead). A plugin sends the declaration only
