@@ -197,7 +197,8 @@ func (c *Controller[T]) Catalog(ctx context.Context, request CatalogRequest) (ca
 	if ctx.Err() != nil {
 		return Catalog{}, NewError("RESET_REQUIRED", "Catalog client generation retired.")
 	}
-	catalog.Revision = boundCatalogRevision(nonce, catalog.Revision)
+	catalog.Unread = repairUnread(catalog.Unread)
+	catalog.Revision = boundCatalogRevision(nonce, catalog.Revision, catalog.Unread...)
 	return catalog, nil
 }
 

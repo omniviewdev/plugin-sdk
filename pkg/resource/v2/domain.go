@@ -405,6 +405,20 @@ type Catalog struct {
 	// catalog is for reaches: its cluster, its account. A plugin sends it only to a
 	// host that announced FeatureLinkKeys.
 	ConnectionKeys []link.ConnectionKey `json:"connectionKeys,omitempty"`
+	// Unread names the types that the provider could not read, as selectors of package typeselect. Whether a type is
+	// there has three answers: in Types it is, also when a selector matches it; else, matched by Unread, it is not
+	// known; else it is not. It does not change Coverage: a catalog is complete but for what Unread names.
+	//
+	// There are at most MaxCatalogUnread selectors of at most 256 bytes without control or format characters, sorted and
+	// none twice; a provider with more states "*". ValidateAuthoredCatalog holds an author's tests to that. A live
+	// catalog is not refused for this member, unless a selector is not valid UTF-8, as no text of a catalog may be: the
+	// SDK sorts it and drops repeats as it sends it, and states "*" for a list it cannot repair; a host that is sent such
+	// a list reads "*" and counts it in Dropped.
+	//
+	// Unread is part of what a catalog says, so a change of it changes Revision. The SDK's Controller binds it into the
+	// revision it gives; a provider of its own writes its revision and has this duty itself. A plugin sends the member
+	// only to a host that announced FeatureCatalogUnread.
+	Unread []string `budget:"free-when-absent" json:"unread,omitempty"`
 	// Dropped counts the declarations that a host dropped while it read this catalog, because they broke a rule, by
 	// the member that held them. A decoder sets it; a plugin never does, and it is never encoded. See
 	// [DroppedDeclarations].
@@ -418,7 +432,12 @@ type DroppedDeclarations struct {
 	// Presentation is the number of types whose ResourceType.Presentation broke a rule and was dropped. The rules
 	// are those of [TypePresentation.Validate], which an author is held to strictly (see [ValidateAuthoredCatalog]).
 	Presentation int
+	// Unread is 1 when Catalog.Unread broke a rule and was read as "*".
+	Unread int
 }
+
+// MaxCatalogUnread is the most selectors that Catalog.Unread holds.
+const MaxCatalogUnread = 64
 
 // ReadTarget binds a scoped acquisition to an explicit route and host authority.
 // Representation must already be resolved from catalog metadata; empty is invalid.

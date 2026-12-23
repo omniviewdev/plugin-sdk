@@ -2602,8 +2602,11 @@ type Catalog struct {
 	// that predates the fields never sees them.
 	KeyKinds       []*KeyKind       `protobuf:"bytes,6,rep,name=key_kinds,json=keyKinds,proto3" json:"key_kinds,omitempty"`
 	ConnectionKeys []*ConnectionKey `protobuf:"bytes,7,rep,name=connection_keys,json=connectionKeys,proto3" json:"connection_keys,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Selectors of the types that the provider could not read. Sent only on calls
+	// that announce the catalogUnread feature.
+	Unread        []string `protobuf:"bytes,8,rep,name=unread,proto3" json:"unread,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Catalog) Reset() {
@@ -2674,6 +2677,13 @@ func (x *Catalog) GetKeyKinds() []*KeyKind {
 func (x *Catalog) GetConnectionKeys() []*ConnectionKey {
 	if x != nil {
 		return x.ConnectionKeys
+	}
+	return nil
+}
+
+func (x *Catalog) GetUnread() []string {
+	if x != nil {
+		return x.Unread
 	}
 	return nil
 }
@@ -4944,14 +4954,15 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"\rHistoryPolicy\x12\x1c\n" +
 	"\tsensitive\x18\x01 \x01(\bR\tsensitive\x122\n" +
 	"\x15withhold_label_values\x18\x02 \x03(\tR\x13withholdLabelValues\x12'\n" +
-	"\x0frecord_listings\x18\x03 \x01(\bR\x0erecordListings\"\xc7\x02\n" +
+	"\x0frecord_listings\x18\x03 \x01(\bR\x0erecordListings\"\xdf\x02\n" +
 	"\aCatalog\x12\x1a\n" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x128\n" +
 	"\x05types\x18\x02 \x03(\v2\".omniview.resource.v2.ResourceTypeR\x05types\x12\x1a\n" +
 	"\brevision\x18\x03 \x01(\tR\brevision\x12:\n" +
 	"\bcoverage\x18\x05 \x01(\v2\x1e.omniview.resource.v2.CoverageR\bcoverage\x12:\n" +
 	"\tkey_kinds\x18\x06 \x03(\v2\x1d.omniview.resource.v2.KeyKindR\bkeyKinds\x12L\n" +
-	"\x0fconnection_keys\x18\a \x03(\v2#.omniview.resource.v2.ConnectionKeyR\x0econnectionKeysJ\x04\b\x04\x10\x05\"c\n" +
+	"\x0fconnection_keys\x18\a \x03(\v2#.omniview.resource.v2.ConnectionKeyR\x0econnectionKeys\x12\x16\n" +
+	"\x06unread\x18\b \x03(\tR\x06unreadJ\x04\b\x04\x10\x05\"c\n" +
 	"\x0eCatalogRequest\x127\n" +
 	"\x05route\x18\x01 \x01(\v2!.omniview.resource.v2.AccessRouteR\x05route\x12\x18\n" +
 	"\arefresh\x18\x02 \x01(\bR\arefresh\"\xf3\x01\n" +

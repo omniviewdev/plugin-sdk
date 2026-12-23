@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 
@@ -713,6 +714,12 @@ func (v *Catalog) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	value := Catalog(out)
+	if repaired := repairUnread(value.Unread); !slices.Equal(repaired, value.Unread) {
+		if slices.Equal(repaired, []string{"*"}) {
+			value.Dropped.Unread = 1
+		}
+		value.Unread = repaired
+	}
 	if err := ValidateCatalog(value); err != nil {
 		return err
 	}

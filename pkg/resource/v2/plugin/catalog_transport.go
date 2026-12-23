@@ -62,6 +62,8 @@ type catalogProjection struct {
 	// dryRunStated are for a dry run.
 	patch       bool
 	patchStated bool
+	// unread: Catalog.Unread.
+	unread bool
 }
 
 // catalogProjectionOf reads which gated declarations the caller of an incoming call
@@ -77,6 +79,7 @@ func catalogProjectionOf(ctx context.Context, features resourcev2.FeatureSet) ca
 		dryRunStated:     features.Has(resourcev2.FeatureMutationDryRun),
 		patch:            announcesFeature(ctx, resourcev2.FeatureMutationPatch),
 		patchStated:      features.Has(resourcev2.FeatureMutationPatch),
+		unread:           announcesFeature(ctx, resourcev2.FeatureCatalogUnread),
 	}
 }
 
