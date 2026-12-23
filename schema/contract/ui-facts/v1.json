@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://omniview.dev/schema/contract/ui-facts/v1.json",
+  "title": "Omniview UI facts",
+  "description": "ui-facts.json beside a built UI's assets folder: what the build read of itself. Written by the build, never typed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "pluginId", "built", "files", "uses"],
+  "properties": {
+    "format": { "const": "omniview.ui-facts/v1" },
+    "pluginId": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$" },
+    "built": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "runtime": { "type": "string", "minLength": 1 },
+        "kit": { "type": "string", "minLength": 1 },
+        "vitePreset": { "type": "string", "minLength": 1 }
+      }
+    },
+    "files": {
+      "type": "array",
+      "maxItems": 4096,
+      "description": "Every file the build emitted under assets/.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "sha256"],
+        "properties": {
+          "path": { "type": "string", "pattern": "^assets/." },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        }
+      }
+    },
+    "uses": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["surface", "required", "items"],
+        "properties": {
+          "surface": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*@(0|[1-9][0-9]*)$",
+            "description": "owner/name@major"
+          },
+          "required": { "type": "integer", "minimum": 0 },
+          "items": {
+            "type": "array",
+            "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*:[^\\s]+$" },
+            "uniqueItems": true
+          },
+          "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+        }
+      }
+    }
+  }
+}

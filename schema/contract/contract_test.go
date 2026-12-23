@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-var formats = []string{"index", "facts", "verify-report"}
+var formats = []string{"index", "facts", "verify-report", "ui-facts"} //nolint:gochecknoglobals // A table.
 
 func compile(t *testing.T, format string) *jsonschema.Schema {
 	t.Helper()

@@ -265,8 +265,12 @@ func walkExact(decoder *json.Decoder, t reflect.Type, depth, most int) error {
 
 // listBound is how many elements the walk lets the list of a member hold. A snapshot file may be long enough to hold
 // more items and kinds than the format allows, so the two lists of a snapshot, a file or a row of an index, are bounded
-// here, before anything is decoded into them; the other lists are bounded by the bytes of their document.
+// here, before anything is decoded into them, and so is the file list of UI facts; the other lists are bounded by the
+// bytes of their document.
 func listBound(t reflect.Type, member string) int {
+	if t == reflect.TypeFor[UIFacts]() && member == "files" {
+		return MaxUIFiles
+	}
 	if t == reflect.TypeFor[Snapshot]() {
 		switch member {
 		case "kind":

@@ -1,0 +1,10 @@
+{
+  "format": "omniview.ui-facts/v1",
+  "pluginId": "kubernetes",
+  "built": { "runtime": "0.8.0", "kit": "0.8.0", "vitePreset": "0.8.0" },
+  "files": [
+    { "path": "assets/views.js", "sha256": "2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6" },
+    { "path": "assets/views.css", "sha256": "18ac3e7343f016890c510e93f935261169d9e3f565436429830faf0934f4f8e4" }
+  ],
+  "uses": [{ "surface": "host/kit@0", "required": 0, "items": ["export:DataTable", "export:Stack"] }]
+}
