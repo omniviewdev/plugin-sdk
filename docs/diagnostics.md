@@ -55,10 +55,10 @@ must use an SDK release that includes them and must be rebuilt to report them.
 | Rule | Limit |
 |---|---|
 | Metric names | `^omniview\.plugin\.self\.[a-z0-9_.]{1,72}$` |
-| Metrics per plugin | 24 for a schema 1 host; 32 for a schema 2 host, up to 48 if the host grants more (`diag_metric_budget`) |
+| Metrics per plugin | 32, up to 48 if the host grants more (`diag_metric_budget`) |
 | Points (series) per metric | 16 |
 | Attributes per point | 4 |
-| Attribute keys | closed enum: operation, outcome, phase, state, reason, cache, queue, direction, event; schema 2 adds kind_class, verb_class, reason_class |
+| Attribute keys | closed enum: operation, outcome, phase, state, reason, cache, queue, direction, event, kind_class, verb_class, reason_class |
 | Attribute values | `^[a-z][a-z0-9_]{0,31}$` |
 | Histogram bounds | 1–16, finite, increasing (none for an exponential histogram) |
 | Exponential histogram | at most 64 buckets per series; a wider range lowers the scale |
@@ -86,17 +86,20 @@ unobserved gauge has no value, and declaring one would invent a measurement.
 
 ## Schema 2
 
-The host sends `max_schema_version: 2` to opt in. A host that sends nothing or
-`1` gets the schema 1 payload, which it can parse as before.
+A plugin serves schema 2. The host sends `max_schema_version: 2`; a host that
+sends less, or nothing, is refused with `Unimplemented` and the sentence
+"diagnostics schema 1 is no longer served: this plugin serves schema 2 and up,
+so update Omniview to read its diagnostics". It reads no diagnostics of the
+plugin; loading it and its health are unaffected.
 
-| Feature | Schema 2 | Schema 1 host gets |
-|---|---|---|
-| Exemplar | `Histogram.RecordContext(ctx, v)` keeps the slowest observation made in a sampled span since the last pull (`DiagPoint.exemplar`: trace ID, span ID, value, time). The pull takes it. | none |
-| Exponential histogram | `Registry.ExpHistogram(name, unit)`; the point carries `exp` (scale, zero count, offset, counts) | explicit bounds derived from the buckets (at most 16) |
-| Build info | `build_info`: plugin, SDK and Go versions | none |
-| Runtime slots | `omniview.plugin.self.runtime.goroutines`, `.heap` (`By`) and `.gc_pause` (`ms`) gauges, outside the budget; the prefix is reserved | none |
-| Budget | metrics past the granted budget are left out, latest registered first, and mark the reply `truncated` | 24 |
-| Class keys | `kind_class`, `verb_class`, `reason_class` | points that carry one are left out and mark the reply `truncated` |
+| Feature | Schema 2 |
+|---|---|
+| Exemplar | `Histogram.RecordContext(ctx, v)` keeps the slowest observation made in a sampled span since the last pull (`DiagPoint.exemplar`: trace ID, span ID, value, time). The pull takes it. |
+| Exponential histogram | `Registry.ExpHistogram(name, unit)`; the point carries `exp` (scale, zero count, offset, counts) |
+| Build info | `build_info`: plugin, SDK and Go versions |
+| Runtime slots | `omniview.plugin.self.runtime.goroutines`, `.heap` (`By`) and `.gc_pause` (`ms`) gauges, outside the budget; the prefix is reserved |
+| Budget | metrics past the granted budget are left out, latest registered first, and mark the reply `truncated` |
+| Class keys | `kind_class`, `verb_class`, `reason_class` |
 
 The plugin lists `telemetry.exemplars` and `telemetry.exp_histogram` in its
 `SetTelemetryConfig` acknowledgement.

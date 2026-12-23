@@ -371,7 +371,7 @@ const (
 	DiagKey_DIAG_KEY_QUEUE       DiagKey = 7
 	DiagKey_DIAG_KEY_DIRECTION   DiagKey = 8
 	DiagKey_DIAG_KEY_EVENT       DiagKey = 9
-	// Schema 2 only: a v1 host never receives these keys.
+	// Added in schema 2.
 	DiagKey_DIAG_KEY_KIND_CLASS   DiagKey = 10
 	DiagKey_DIAG_KEY_VERB_CLASS   DiagKey = 11
 	DiagKey_DIAG_KEY_REASON_CLASS DiagKey = 12
@@ -1160,7 +1160,8 @@ func (x *ProfilingStatusResponse) GetPid() int64 {
 
 type GetDiagnosticsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Highest payload schema the host understands. Zero means 1.
+	// Highest payload schema the host understands. A plugin serves schema 2 and
+	// refuses a host that states less, zero among them, with Unimplemented.
 	MaxSchemaVersion uint32 `protobuf:"varint,1,opt,name=max_schema_version,json=maxSchemaVersion,proto3" json:"max_schema_version,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
@@ -1211,10 +1212,8 @@ type GetDiagnosticsResponse struct {
 	ProcessStartUnixNs int64 `protobuf:"varint,3,opt,name=process_start_unix_ns,json=processStartUnixNs,proto3" json:"process_start_unix_ns,omitempty"`
 	// True when the plugin dropped metrics, points or invalid observations.
 	Truncated bool `protobuf:"varint,4,opt,name=truncated,proto3" json:"truncated,omitempty"`
-	// At most 24 metrics in schema 1; in schema 2 the granted budget (32 to 48)
-	// plus the reserved runtime metrics.
-	Metrics []*DiagMetric `protobuf:"bytes,5,rep,name=metrics,proto3" json:"metrics,omitempty"`
-	// Schema 2 only.
+	// The granted budget (32 to 48) plus the reserved runtime metrics.
+	Metrics       []*DiagMetric  `protobuf:"bytes,5,rep,name=metrics,proto3" json:"metrics,omitempty"`
 	BuildInfo     *DiagBuildInfo `protobuf:"bytes,6,opt,name=build_info,json=buildInfo,proto3" json:"build_info,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1292,7 +1291,7 @@ func (x *GetDiagnosticsResponse) GetBuildInfo() *DiagBuildInfo {
 	return nil
 }
 
-// DiagBuildInfo names the plugin, SDK and Go toolchain versions. Schema 2 only.
+// DiagBuildInfo names the plugin, SDK and Go toolchain versions.
 type DiagBuildInfo struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	PluginVersion string                 `protobuf:"bytes,1,opt,name=plugin_version,json=pluginVersion,proto3" json:"plugin_version,omitempty"`

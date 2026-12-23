@@ -6,14 +6,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/omniviewdev/plugin-sdk/pkg/diagnostics"
-	"github.com/omniviewdev/plugin-sdk/pkg/telemetry"
-	lifecyclepb "github.com/omniviewdev/plugin-sdk/proto/v1/lifecycle"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/diagnostics"
+	"github.com/omniviewdev/plugin-sdk/pkg/telemetry"
+	lifecyclepb "github.com/omniviewdev/plugin-sdk/proto/v1/lifecycle"
 )
 
 func dial(t *testing.T, register func(*grpc.Server)) *Client {
@@ -44,20 +46,65 @@ func TestGetDiagnosticsRoundTrip(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	resp, err := client.GetDiagnostics(ctx, 1)
+	resp, err := client.GetDiagnostics(ctx, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.SchemaVersion != 1 || resp.PluginId != "p" || resp.ProcessStartUnixNs != reg.StartUnixNano() || len(resp.Metrics) != 1 || resp.Metrics[0].Points[0].Value != 3 {
+	metrics := resp.GetMetrics()
+	if resp.GetSchemaVersion() != 2 || resp.GetPluginId() != "p" || len(metrics) != 1+diagnostics.RuntimeSlots {
+		t.Fatalf("%+v", resp)
+	}
+	if resp.GetProcessStartUnixNs() != reg.StartUnixNano() || metrics[0].GetPoints()[0].GetValue() != 3 {
 		t.Fatalf("%+v", resp)
 	}
 }
 
 func TestGetDiagnosticsWithoutRegistryIsEmptyNotUnimplemented(t *testing.T) {
 	client := dial(t, func(s *grpc.Server) { lifecyclepb.RegisterPluginLifecycleServer(s, &Server{PluginID: "p"}) })
-	resp, err := client.GetDiagnostics(context.Background(), 1)
-	if err != nil || len(resp.Metrics) != 0 || resp.SchemaVersion != 1 {
+	resp, err := client.GetDiagnostics(context.Background(), 2)
+	if err != nil || len(resp.GetMetrics()) != 0 || resp.GetSchemaVersion() != 2 {
 		t.Fatalf("%+v %v", resp, err)
+	}
+}
+
+// A host built before schema 2 (it asks for 1, or says nothing) loses its diagnostics read and nothing else: the plugin
+// takes no snapshot, answers health as before, and serves the next read of a host that asks for schema 2.
+func TestAHostThatAsksForSchema1IsRefusedAndLosesOnlyThatRead(t *testing.T) {
+	pulls := 0
+	client := dial(t, func(s *grpc.Server) {
+		lifecyclepb.RegisterPluginLifecycleServer(s, &Server{
+			PluginID: "p", Health: telemetry.NewHealthTracker(),
+			Diagnostics: func(diagnostics.Options) ([]*lifecyclepb.DiagMetric, bool) {
+				pulls++
+				return nil, false
+			},
+		})
+	})
+	ctx := t.Context()
+	before, err := client.HealthCheck(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const sentence = "diagnostics schema 1 is no longer served: this plugin serves schema 2 and up, " +
+		"so update Omniview to read its diagnostics"
+	for _, ask := range []uint32{0, 1} {
+		resp, refused := client.GetDiagnostics(ctx, ask)
+		if resp != nil || status.Code(refused) != codes.Unimplemented || status.Convert(refused).Message() != sentence {
+			t.Errorf("asking %d: %v %v", ask, resp, refused)
+		}
+	}
+	if pulls != 0 {
+		t.Errorf("a refused read took %d snapshots", pulls)
+	}
+	after, err := client.HealthCheck(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !proto.Equal(before, after) {
+		t.Errorf("health changed: %v -> %v", before, after)
+	}
+	if _, err = client.GetDiagnostics(ctx, 2); err != nil || pulls != 1 {
+		t.Errorf("the next schema 2 read: %v, %d snapshots", err, pulls)
 	}
 }
 

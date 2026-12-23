@@ -9,32 +9,26 @@ import (
 )
 
 // MetricBudget returns the number of plugin metrics a host with opts may
-// receive: LegacyMaxMetrics for schema 1, else the granted budget (MaxMetrics
-// when zero, capped at MaxGrantedMetrics). Reserved runtime metrics count
-// apart, see DiagnosticsLimit.
+// receive: the granted budget, MaxMetrics when zero, capped at
+// MaxGrantedMetrics. Reserved runtime metrics count apart.
 func MetricBudget(opts diagnostics.Options) int {
-	switch {
-	case opts.Schema < diagnostics.SchemaVersion:
-		return diagnostics.LegacyMaxMetrics
-	case opts.Budget == 0:
+	if opts.Budget == 0 {
 		return diagnostics.MaxMetrics
-	default:
-		return min(int(opts.Budget), diagnostics.MaxGrantedMetrics)
 	}
+
+	return min(int(opts.Budget), diagnostics.MaxGrantedMetrics)
 }
 
 // AssertDiagnosticsBudget fails t when metrics, as served to a host that
 // asked for opts, break the wire rules:
 //   - more plugin metrics than MetricBudget, or more than RuntimeSlots
-//     runtime metrics (and none for schema 1);
+//     runtime metrics;
 //   - a duplicate, invalid name, unit, attribute key or attribute value;
 //   - more than MaxPoints points, MaxAttrs attributes or MaxBounds bounds;
 //   - bucket counts that do not match bounds, or more than MaxExpBuckets
-//     exponential buckets;
-//   - exemplars, exponential buckets or schema 2 keys in a schema 1 payload.
+//     exponential buckets.
 func AssertDiagnosticsBudget(t testing.TB, metrics []*lifecyclepb.DiagMetric, opts diagnostics.Options) {
 	t.Helper()
-	v2 := opts.Schema >= diagnostics.SchemaVersion
 	plugin, runtime := 0, 0
 	names := map[string]bool{}
 	for _, m := range metrics {
@@ -50,24 +44,17 @@ func AssertDiagnosticsBudget(t testing.TB, metrics []*lifecyclepb.DiagMetric, op
 				t.Errorf("diagnostics: metric name %q is not allowed", m.GetName())
 			}
 		}
-		assertDiagMetric(t, m, v2)
+		assertDiagMetric(t, m)
 	}
 	if budget := MetricBudget(opts); plugin > budget {
 		t.Errorf("diagnostics: %d plugin metrics, budget is %d", plugin, budget)
 	}
-	if limit := runtimeLimit(v2); runtime > limit {
-		t.Errorf("diagnostics: %d runtime metrics, limit is %d", runtime, limit)
+	if runtime > diagnostics.RuntimeSlots {
+		t.Errorf("diagnostics: %d runtime metrics, limit is %d", runtime, diagnostics.RuntimeSlots)
 	}
 }
 
-func runtimeLimit(v2 bool) int {
-	if v2 {
-		return diagnostics.RuntimeSlots
-	}
-	return 0
-}
-
-func assertDiagMetric(t testing.TB, m *lifecyclepb.DiagMetric, v2 bool) {
+func assertDiagMetric(t testing.TB, m *lifecyclepb.DiagMetric) {
 	t.Helper()
 	name := m.GetName()
 	if !diagnostics.ValidUnit(m.GetUnit()) {
@@ -84,18 +71,15 @@ func assertDiagMetric(t testing.TB, m *lifecyclepb.DiagMetric, v2 bool) {
 			if !diagnostics.ValidKey(a.GetKey()) {
 				t.Errorf("diagnostics: metric %q attribute key %v is not allowed", name, a.GetKey())
 			}
-			if !v2 && a.GetKey() > diagnostics.KeyEvent {
-				t.Errorf("diagnostics: metric %q has schema 2 key %v in a schema 1 payload", name, a.GetKey())
-			}
 			if !diagnostics.ValidValue(a.GetValue()) {
 				t.Errorf("diagnostics: metric %q attribute value %q is not allowed", name, a.GetValue())
 			}
 		}
-		assertDiagHistogram(t, name, p, v2)
+		assertDiagHistogram(t, name, p)
 	}
 }
 
-func assertDiagHistogram(t testing.TB, name string, p *lifecyclepb.DiagPoint, v2 bool) {
+func assertDiagHistogram(t testing.TB, name string, p *lifecyclepb.DiagPoint) {
 	t.Helper()
 	bn := len(p.GetBounds())
 	if bn > diagnostics.MaxBounds {
@@ -106,8 +90,5 @@ func assertDiagHistogram(t testing.TB, name string, p *lifecyclepb.DiagPoint, v2
 	}
 	if n := len(p.GetExp().GetCounts()); n > diagnostics.MaxExpBuckets {
 		t.Errorf("diagnostics: metric %q has %d exponential buckets, limit is %d", name, n, diagnostics.MaxExpBuckets)
-	}
-	if !v2 && (p.GetExemplar() != nil || p.GetExp() != nil) {
-		t.Errorf("diagnostics: metric %q has a schema 2 field in a schema 1 payload", name)
 	}
 }
