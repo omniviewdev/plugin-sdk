@@ -56,6 +56,8 @@ func serveCallbackWithInterceptor(
 	reply, err := p.bindRPC.Bind(ctx, validBind(id))
 	require.NoError(t, err)
 	require.Equal(t, contract.CredentialWire, reply.GetVersion())
+	// As ServeCredentials does: the Bind RPC can finish before the primary publishes Ready, which observe asks for.
+	p.observer.awaitReady(ctx, p.primary)
 	p.mu.Lock()
 	live := b.gen.observe(b.callback, p.observer.original(), p.primary)
 	b.live = live
