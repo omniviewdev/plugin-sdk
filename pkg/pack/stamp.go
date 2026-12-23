@@ -109,17 +109,33 @@ const yamlIndent = 2
 
 func readable(data []byte, document *yaml.Node) bool { return yaml.Unmarshal(data, document) == nil }
 
-// stampVisualPack moves the id of a visual pack from one plugin id to another, and the providers that its graph hints
-// target under the old id: a host drops a whole pack whose graph names another provider without a selector. The targets
-// of styles keep their provider, which names resources. No other byte changes.
+// stampVisualPack moves the id of a visual pack from one plugin id to another, and what its graph section holds as the
+// plugin's own: the providers its hints target under the old id, its relation types, and the facts its selectors name.
+// A host drops a whole pack whose graph names another plugin's. Where resources keep a provider that is not the
+// plugin's id, the moved hints match nothing; the pack loads. The targets of styles keep their provider. No other byte
+// changes.
 func stampVisualPack(data []byte, from, to string) []byte {
-	data = rewriteJSON(data, []string{"id"}, func(id string) (string, bool) {
-		rest, found := strings.CutPrefix(id, from+"/")
-		return to + "/" + rest, found
-	})
-	return rewriteJSON(data, []string{"graph", "types", anyElement, "target", "provider"}, func(id string) (string, bool) {
+	prefixed := func(separator string) func(string) (string, bool) {
+		return func(text string) (string, bool) {
+			rest, found := strings.CutPrefix(text, from+separator)
+			return to + separator + rest, found
+		}
+	}
+	data = rewriteJSON(data, []string{"id"}, prefixed("/"))
+	const graph, types, lenses, typ = "graph", "types", "lenses", "type"
+	data = rewriteJSON(data, []string{graph, types, anyElement, "target", "provider"}, func(id string) (string, bool) {
 		return to, id == from
 	})
+	for _, path := range [][]string{
+		{graph, types, anyElement, "when", anyElement, "field"},
+		{graph, "relations", anyElement, typ},
+		{graph, lenses, anyElement, "relations", anyElement},
+		{graph, lenses, anyElement, "groupBy", anyElement, typ},
+		{graph, lenses, anyElement, "boundaries", anyElement, typ},
+	} {
+		data = rewriteJSON(data, path, prefixed("."))
+	}
+	return data
 }
 
 const anyElement = "*"

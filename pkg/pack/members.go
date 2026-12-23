@@ -277,8 +277,10 @@ func (c *collector) icon(meta *config.PluginMeta) error {
 		return nil
 	}
 	name := path.Clean(declared)
+	// A theme bundle holds no file of its own for an icon; one of its declared visual files is held already.
+	_, held := c.held[name]
 	if strings.ContainsAny(declared, "\\:?#\x00") || !fs.ValidPath(name) || name == "." || iconMatches(name) == nil ||
-		meta.IsThemeBundle() {
+		meta.IsThemeBundle() && !held {
 		return invalidData(manifestName, nil)
 	}
 	data, err := c.iconBytes(name)
@@ -377,9 +379,6 @@ func (c *collector) ui(meta *config.PluginMeta) error {
 		if !strings.HasPrefix(file.Path, "assets/") {
 			return fmt.Errorf("pack: %q is not under assets/", file.Path)
 		}
-		if _, held := c.held[file.Path]; held {
-			continue
-		}
 		_, size, closeFile, err := openRegular(c.src.UIDir, file.Path)
 		if err != nil {
 			return err
@@ -387,9 +386,20 @@ func (c *collector) ui(meta *config.PluginMeta) error {
 		if err = closeFile(); err != nil {
 			return err
 		}
-		c.members = append(c.members, Member{
+		member := Member{
 			Name: file.Path, mode: fileMode, tree: c.src.UIDir, path: file.Path, size: size, digest: file.SHA256,
-		})
+		}
+		// A name that is already held, such as the icon's, is the listed file or two files claim it: what is written is
+		// checked against the list either way.
+		i, held := c.held[file.Path]
+		if !held {
+			c.members = append(c.members, member)
+			continue
+		}
+		if sum := sha256.Sum256(c.members[i].data); hex.EncodeToString(sum[:]) != file.SHA256 {
+			return fmt.Errorf("pack: %q is a file of the source and another of the UI build", file.Path)
+		}
+		c.members[i] = member
 	}
 	return nil
 }

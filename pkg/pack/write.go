@@ -69,29 +69,32 @@ func Write(dst string, members []Member) (err error) {
 	if err = errors.Join(writeArchive(temp, members), temp.Chmod(fileMode), temp.Close()); err != nil {
 		return err
 	}
-	// A link, unlike a rename, fails when the name is taken. A disk with no hard links gets a copy.
+	// A link, unlike a rename, fails when the name is taken.
 	if err = hardLink(temp.Name(), dst); err == nil || errors.Is(err, fs.ErrExist) {
 		return err
 	}
-	return copyNew(temp.Name(), dst)
+	return renameNew(temp.Name(), dst)
 }
 
-// copyNew copies src to a new file at dst, and leaves none when it cannot write the whole of it.
-func copyNew(src, dst string) (err error) {
-	in, err := os.Open(src)
+// renameNew gives the whole file at src the name dst on a disk with no hard links. A rename would replace a file, so
+// it looks first, under a lock file that only one writer can make; the name never holds part of a file.
+func renameNew(src, dst string) (err error) {
+	lock := dst + ".lock"
+	held, err := os.OpenFile(lock, os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode)
+	if errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("pack: another pack holds the lock %q; remove it if none is running", lock)
+	}
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, in.Close()) }()
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode)
-	if err != nil {
+	defer func() { err = errors.Join(err, held.Close(), os.Remove(lock)) }()
+	switch _, err = os.Lstat(dst); {
+	case err == nil:
+		return &fs.PathError{Op: "pack", Path: dst, Err: fs.ErrExist}
+	case !errors.Is(err, fs.ErrNotExist):
 		return err
 	}
-	_, err = io.Copy(out, in)
-	if err = errors.Join(err, out.Close()); err != nil {
-		return errors.Join(err, os.Remove(dst))
-	}
-	return nil
+	return os.Rename(src, dst)
 }
 
 //nolint:gochecknoglobals // Replaced by a test.
@@ -166,8 +169,8 @@ func checkDataOnly(members []Member) error {
 	for _, member := range members {
 		name := strings.ToLower(member.Name)
 		base := path.Base(name)
-		if strings.HasPrefix(name, "bin/") || strings.HasPrefix(name, "backend/bin/") || base == "plugin" ||
-			base == "plugin.exe" {
+		if name == "bin" || name == "backend/bin" || strings.HasPrefix(name, "bin/") ||
+			strings.HasPrefix(name, "backend/bin/") || base == "plugin" || base == "plugin.exe" {
 			return fmt.Errorf("pack: a plugin of data only cannot hold %q", member.Name)
 		}
 	}
