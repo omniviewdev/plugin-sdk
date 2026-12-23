@@ -174,6 +174,21 @@ type Program struct {
 	static bool
 	// disabled holds the ids of the fixes of which an expression does not compile.
 	disabled []string
+	// fixes binds the action fixes that are not disabled, in the order of the check.
+	fixes []fixProgram
+}
+
+// fixProgram is what binds one action fix: the programs of the params of its call and of its rollback, in the order
+// of their names. undone is set for a fix whose rollback calls an action.
+type fixProgram struct {
+	id               string
+	params, rollback []fixParam
+	undone           bool
+}
+
+type fixParam struct {
+	name string
+	prog cel.Program
 }
 
 type evidenceProgram struct {
@@ -278,6 +293,7 @@ func (c *Check) compile(env Env) programEntry {
 		segments: nil,
 		static:   false,
 		disabled: nil,
+		fixes:    nil,
 	}
 	// An undeclared fact is named before CEL sees the expression, which would not name it.
 	if c.undeclaredFacts(env, &errs); len(errs.kept) > 0 {
@@ -330,27 +346,29 @@ func (c *Check) compile(env Env) programEntry {
 // program, in the order of the check. Such a fix is not to be offered. The slice is the program's.
 func (p *Program) DisabledFixes() []string { return p.disabled }
 
-// fixExpression is one expression of a fix, the field that holds it and the position of the fix.
+// fixExpression is one expression of a fix, the field that holds it, the position of the fix, the param that it gives
+// and whether that is a param of the rollback.
 type fixExpression struct {
-	field, source string
-	fix           int
+	field, source, name string
+	fix                 int
+	rollback            bool
 }
 
 // fixExpressions returns the expressions that give the params of the actions of the fixes and their rollbacks,
 // in the order of the fixes and then of the names of the params.
 func (c *Check) fixExpressions() []fixExpression {
 	var out []fixExpression
-	add := func(fix int, field string, params map[string]string) {
+	add := func(fix int, field string, params map[string]string, rollback bool) {
 		for _, name := range slices.Sorted(maps.Keys(params)) {
-			out = append(out, fixExpression{field: field, source: params[name], fix: fix})
+			out = append(out, fixExpression{field: field, source: params[name], name: name, fix: fix, rollback: rollback})
 		}
 	}
 	for i := range c.data.Fixes {
 		fix := &c.data.Fixes[i]
 		at := "fixes[" + strconv.Itoa(i) + "]"
-		add(i, at+".params.*", fix.Params)
+		add(i, at+".params.*", fix.Params, false)
 		if fix.Rollback != nil {
-			add(i, at+".rollback.params.*", fix.Rollback.Params)
+			add(i, at+".rollback.params.*", fix.Rollback.Params, true)
 		}
 	}
 	return out
@@ -365,8 +383,7 @@ type kindCheck struct {
 
 // compileFixes checks the expressions of the fixes, which read what the predicate reads and also evidence. A
 // fix with an expression that does not compile is disabled, and the problem is advice to the author: a host
-// loads the check whatever its fixes say. The programs are not kept: the code that runs a fix does not exist
-// yet.
+// loads the check whatever its fixes say. The programs of the action fixes are kept for Offer.
 func (c *Check) compileFixes(
 	p *Program, kinds kindCheck, env *cel.Env, structs map[string]map[string]*types.Type,
 	evidence map[string]*types.Type,
@@ -374,6 +391,7 @@ func (c *Check) compileFixes(
 	advice := kinds.advice
 	expressions := c.fixExpressions()
 	if len(expressions) == 0 {
+		c.keepFixes(p, nil, nil)
 		return
 	}
 	structs[evidenceType] = evidence
@@ -382,7 +400,8 @@ func (c *Check) compileFixes(
 		extended = nil
 	}
 	disabled := make(map[int]bool)
-	for _, e := range expressions {
+	programs := make([]cel.Program, len(expressions))
+	for i, e := range expressions {
 		var found problems
 		switch _, problem := c.fixSyntax(env, e.source, kinds.facts); {
 		case extended == nil:
@@ -390,7 +409,7 @@ func (c *Check) compileFixes(
 		case problem != "":
 			c.failf(&found, e.field, "%s", problem)
 		default:
-			c.expression(extended, kinds, e.field, e.source, &found)
+			programs[i], _ = c.expression(extended, kinds, e.field, e.source, &found)
 		}
 		if len(found.kept) > 0 {
 			disabled[e.fix] = true
@@ -401,6 +420,30 @@ func (c *Check) compileFixes(
 		if disabled[i] {
 			p.disabled = append(p.disabled, c.data.Fixes[i].ID)
 		}
+	}
+	c.keepFixes(p, expressions, programs)
+}
+
+// keepFixes gives the program what binds each action fix that it does not disable.
+func (c *Check) keepFixes(p *Program, expressions []fixExpression, programs []cel.Program) {
+	for i := range c.data.Fixes {
+		fix := &c.data.Fixes[i]
+		if fix.Action == nil || slices.Contains(p.disabled, fix.ID) {
+			continue
+		}
+		kept := fixProgram{
+			id: fix.ID, params: nil, rollback: nil, undone: fix.Rollback != nil && fix.Rollback.Action != nil,
+		}
+		for j, e := range expressions {
+			switch {
+			case e.fix != i:
+			case e.rollback:
+				kept.rollback = append(kept.rollback, fixParam{name: e.name, prog: programs[j]})
+			default:
+				kept.params = append(kept.params, fixParam{name: e.name, prog: programs[j]})
+			}
+		}
+		p.fixes = append(p.fixes, kept)
 	}
 }
 
@@ -541,7 +584,7 @@ func (c *Check) expression(
 		c.failf(errs, field, "%s", err)
 		return nil, nil
 	}
-	prog, err := env.Program(checked, options...)
+	prog, err := env.Program(checked, append(slices.Clone(options), orderLiterals())...)
 	if err != nil {
 		c.failf(errs, field, "the expression cannot be run")
 		return nil, nil
@@ -629,6 +672,7 @@ func (c *Check) environment(env Env) (*cel.Env, map[string]map[string]*types.Typ
 	structs := bindingStructs()
 	structs[selfType], structs[paramsType] = self, c.params.fields
 	options := []cel.EnvOption{
+		cel.CustomTypeAdapter(orderedAdapter{memo: nil}),
 		cel.CustomTypeProvider(&shapes{inner: inner, structs: structs}),
 		cel.Variable(selfVar, cel.ObjectType(selfType)),
 		cel.Variable(paramsVar, cel.ObjectType(paramsType)),

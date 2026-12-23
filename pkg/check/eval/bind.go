@@ -64,6 +64,15 @@ type binding struct {
 	// json and keys are scratch for the evidence and for the keys of an Each list.
 	json []byte
 	keys map[string]struct{}
+	// factsValue is self.facts as an expression reads it, built when the subject held factsHeld facts.
+	factsValue ref.Val
+	factsHeld  int
+	// memo holds the ordered maps of the body of the subject that have been read.
+	memo mapMemo
+	// evalMemo holds those of the bindings of the evaluation in progress: see orderedAdapter.
+	evalMemo mapMemo
+	// capture, when set, takes what the fixes of one part read.
+	capture *capture
 	// prefiltered counts the evaluations that an anchor decided, since it was last taken.
 	prefiltered uint64
 }
@@ -113,6 +122,7 @@ func newBinding(redactor Redactor) *binding {
 	b.keys = make(map[string]struct{})
 	b.self[factsField] = b.facts
 	b.act.bound = make(map[string]any)
+	b.memo, b.evalMemo = make(mapMemo), make(mapMemo)
 	return b
 }
 
@@ -138,7 +148,10 @@ func (b *binding) release() {
 	clear(b.json[:cap(b.json)])
 	b.json = b.json[:0]
 	clear(b.act.bound)
-	b.act.element = nil
+	b.act.element, b.act.evidence = nil, nil
+	b.factsValue = nil
+	clear(b.memo)
+	clear(b.evalMemo)
 	b.body = bodyState{done: false, fail: noFailure()}
 }
 
@@ -176,7 +189,7 @@ func factValue(raw resourcev2.FactValue) ref.Val {
 	case resourcev2.FactKindStrings:
 		return types.NewStringList(types.DefaultTypeAdapter, raw.Strings)
 	case resourcev2.FactKindStringMap:
-		return types.NewStringStringMap(types.DefaultTypeAdapter, raw.StringMap)
+		return orderedAdapter{memo: nil}.NativeToValue(raw.StringMap)
 	case resourcev2.FactKindBool:
 		return types.Bool(*raw.Bool)
 	case resourcev2.FactKindNumber:
@@ -219,7 +232,7 @@ func (b *binding) readBody(ctx context.Context) failure {
 			b.body.fail = refused
 			return refused
 		}
-		converted, err := celprofile.ToCEL(value)
+		converted, err := celprofile.AdaptCEL(orderedAdapter{memo: b.memo}, value)
 		if err != nil {
 			b.body.fail = failure{reason: check.ReasonInvalid, detail: detailBodyValue}
 			return b.body.fail
@@ -279,7 +292,9 @@ type activation struct {
 	now     any
 	element any
 	as      string
-	bound   map[string]any
+	// evidence is set while the params of a fix are bound.
+	evidence map[string]any
+	bound    map[string]any
 }
 
 // ResolveName implements cel.Activation.
@@ -291,6 +306,11 @@ func (a *activation) ResolveName(name string) (any, bool) {
 		return a.params, true
 	case nowVar:
 		return a.now, a.now != nil
+	case evidenceVar:
+		// Only the expressions of a fix are checked against an environment that has it.
+		if a.evidence != nil {
+			return a.evidence, true
+		}
 	}
 	if a.as != "" && name == a.as {
 		return a.element, true

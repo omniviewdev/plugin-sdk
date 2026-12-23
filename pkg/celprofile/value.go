@@ -13,7 +13,10 @@ import (
 
 // ToCEL converts a tagged resource value to a CEL value through
 // types.DefaultTypeAdapter. Maps stay plain CEL maps at every depth.
-func ToCEL(v resourcev2.Value) (ref.Val, error) {
+func ToCEL(v resourcev2.Value) (ref.Val, error) { return AdaptCEL(types.DefaultTypeAdapter, v) }
+
+// AdaptCEL is ToCEL through adapter, which also adapts what the maps and lists of the value hold as they are read.
+func AdaptCEL(adapter types.Adapter, v resourcev2.Value) (ref.Val, error) {
 	if err := exactNumeric(); err != nil {
 		return nil, err
 	}
@@ -21,7 +24,7 @@ func ToCEL(v resourcev2.Value) (ref.Val, error) {
 	if refused != nil {
 		return nil, refused.err()
 	}
-	return types.DefaultTypeAdapter.NativeToValue(native), nil
+	return adapter.NativeToValue(native), nil
 }
 
 // refusal is a value that cannot be converted. Its pointer is built as the refusal is returned, from the value

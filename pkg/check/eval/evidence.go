@@ -327,6 +327,9 @@ func (b *binding) evidence(ctx context.Context, p *Program) []check.EvidenceItem
 			items[i].Reason = fail.reason
 			continue
 		}
+		if taken := b.capture; taken != nil && taken.active {
+			taken.evidence[source.name], taken.element = value, b.act.element
+		}
 		items[i].Value, items[i].Reason = b.keep(ctx, source.name, value, MaxEvidenceBytes)
 	}
 	return items

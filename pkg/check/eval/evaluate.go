@@ -94,6 +94,7 @@ func (b *binding) verdicts(
 ) ([]Evaluation, uint64, error) {
 	b.meter = meter{spent: 0}
 	clear(b.act.bound)
+	clear(b.evalMemo)
 	b.now = r.now
 	b.act = activation{self: b.self, params: r.params, now: nil, element: nil, as: "", bound: b.act.bound}
 	if p.check.step > 0 {
@@ -103,7 +104,15 @@ func (b *binding) verdicts(
 	if b.subject.Sensitive && p.check.keyOfSubject {
 		return append(dst, b.unknown(p, failure{reason: check.ReasonForbidden, detail: detailSensitiveKey})), 0, nil
 	}
+	// The facts of the last evaluation are not those of this one.
+	b.self[factsField] = b.facts
 	fail := b.prepare(ctx, p)
+	// The facts are read: self.facts is one ordered map, however often it is selected, and it is that of the last
+	// evaluation where no fact has been read since.
+	if b.factsValue == nil || b.factsHeld != len(b.facts) {
+		b.factsValue, b.factsHeld = orderedAdapter{memo: nil}.NativeToValue(b.facts), len(b.facts)
+	}
+	b.self[factsField] = b.factsValue
 	// The ports ran: no program runs for a context that they outlived.
 	if err := ctx.Err(); err != nil {
 		return dst, 0, err
@@ -236,6 +245,12 @@ func (b *binding) judgeEach(
 			return append(dst[:start], b.unknown(p, keyFail)), b.meter.spent, nil
 		}
 		parts = append(parts, resourcev2.Part{Kind: kind, Name: name})
+		if taken := b.capture; taken != nil {
+			// The element is taken here too: a check may fire with no evidence to take it with.
+			if taken.active = taken.name == name; taken.active {
+				taken.element = b.act.element
+			}
+		}
 		result := b.judge(ctx, p)
 		// The cost of an element is its key and its judgment.
 		result.Cost = b.meter.spent - spentBefore
