@@ -3,6 +3,14 @@ package pack
 // CheckDataOnly is the rule of the members of a plugin of data only.
 var CheckDataOnly = checkDataOnly //nolint:gochecknoglobals // A test's name for it.
 
+// Isolate and FindModule are the process isolation of a describe run and the question pack asks the Go command.
+//
+//nolint:gochecknoglobals // A test's names for them.
+var (
+	Isolate    = isolate
+	FindModule = findModule
+)
+
 // Tools are what Build takes from outside itself.
 type Tools = tools
 

@@ -30,6 +30,11 @@ func packCommand() *cobra.Command {
 			if err != nil {
 				return failure(cmd, err)
 			}
+			for _, finding := range result.Unverified {
+				if _, err = fmt.Fprintf(cmd.ErrOrStderr(), "unverified: %s %s\n", finding.Rule, finding.Message); err != nil {
+					return failure(cmd, err)
+				}
+			}
 			for _, written := range result.Written {
 				if _, err = fmt.Fprintln(cmd.OutOrStdout(), written); err != nil {
 					return failure(cmd, err)

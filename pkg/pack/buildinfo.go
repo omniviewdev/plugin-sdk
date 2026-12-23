@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime/debug"
 )
 
@@ -31,8 +33,14 @@ type describer func(ctx context.Context, binary string) ([]byte, error)
 func findModule(ctx context.Context, dir string) (Module, error) {
 	cmd := exec.CommandContext(ctx, "go", "list", "-m", "-json", sdkPath)
 	cmd.Dir = dir
+	// Nothing is downloaded: the module that built the binaries is in the cache.
+	cmd.Env = append(os.Environ(), "GOPROXY=off")
 	out, err := cmd.Output()
 	if err != nil {
+		if vendor, unread := os.Stat(filepath.Join(dir, "vendor")); unread == nil && vendor.IsDir() {
+			return Module{}, fmt.Errorf("pack: the source has a vendor folder, with which go list cannot say where %s "+
+				"is; pack from a source without it: %w", sdkPath, err)
+		}
 		return Module{}, fmt.Errorf("pack: go list cannot find %s in the source: %w", sdkPath, err)
 	}
 	var found struct {

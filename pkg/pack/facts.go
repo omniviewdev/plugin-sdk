@@ -1,6 +1,7 @@
 package pack
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -53,6 +54,8 @@ type Options struct {
 // Result is what Build wrote.
 type Result struct {
 	Written []string
+	// Unverified are the findings of a host check that could not judge all that the plugin uses.
+	Unverified []contract.Finding
 }
 
 // tools are what Build takes from outside itself.
@@ -76,10 +79,10 @@ func (o *Options) defaultTools() {
 	}
 }
 
-// binaryFile is one built binary and what its build info says.
+// binaryFile is one built binary, the digest it had before anything was read of it, and what its build info says.
 type binaryFile struct {
-	platform, path string
-	record         buildRecord
+	platform, path, digest string
+	record                 buildRecord
 }
 
 // plugin is what Build learns of a plugin before it lists an archive.
@@ -91,8 +94,9 @@ type plugin struct {
 	// index is the SDK index that the facts come from, and folder its snapshots.
 	index   contract.Index
 	indexID string
-	folder  fs.FS
-	ui      contract.UIFacts
+	// snapshots is the folder of the index's snapshot files, empty for this build's own.
+	snapshots string
+	ui        contract.UIFacts
 }
 
 // Build packs a plugin: it computes the facts of what was built, checks them against the SDK the binaries were built
@@ -115,13 +119,18 @@ func Build(ctx context.Context, opts Options) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	if err = p.check(&opts, facts); err != nil {
+	unverified, err := p.check(&opts, facts)
+	if err != nil {
 		return Result{}, err
 	}
+	var result Result
 	if opts.FactsOnly {
-		return writeFacts(opts.Out, facts)
+		result, err = writeFacts(opts.Out, facts)
+	} else {
+		result, err = writeArchives(opts.Out, archives)
 	}
-	return writeArchives(opts.Out, archives)
+	result.Unverified = unverified
+	return result, err
 }
 
 func readPlugin(ctx context.Context, opts *Options) (*plugin, error) {
@@ -140,10 +149,12 @@ func readPlugin(ctx context.Context, opts *Options) (*plugin, error) {
 		}
 		return p, nil
 	}
+	if opts.Binaries != "" {
+		return nil, errors.New("pack: --binaries was given and the manifest declares no backend capability")
+	}
 	if p.index, err = contract.SDKIndex(); err != nil {
 		return nil, err
 	}
-	p.folder, p.indexID = nil, ""
 	return p, nil
 }
 
@@ -155,15 +166,22 @@ func (p *plugin) readBinaries(ctx context.Context, opts *Options) error {
 	}
 	var records []buildRecord
 	for _, entry := range entries {
+		platform := entry.Name()
+		if entry.Type()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("pack: %q in the binaries folder is a link", platform)
+		}
 		if !entry.IsDir() {
 			continue
 		}
-		platform := entry.Name()
 		name := "plugin"
 		if strings.HasPrefix(platform, "windows_") {
 			name += ".exe"
 		}
 		binary := binaryFile{platform: platform, path: filepath.Join(opts.Binaries, platform, name)}
+		// Hashed before anything is read of it: the archive must hold the bytes that the facts describe.
+		if binary.digest, err = fileDigest(filepath.Join(opts.Binaries, platform), name); err != nil {
+			return fmt.Errorf("pack: the binary of %s cannot be read: %w", platform, err)
+		}
 		info, unread := opts.tools.BuildInfo(binary.path)
 		if unread != nil {
 			return fmt.Errorf("pack: the build info of the binary of %s cannot be read: %w", platform, unread)
@@ -201,7 +219,7 @@ func (p *plugin) readModule(ctx context.Context, opts *Options, built buildRecor
 	}
 	sum := sha256.Sum256(data)
 	p.indexID = digestPrefix + hex.EncodeToString(sum[:])
-	p.folder = os.DirFS(filepath.Join(p.module.Dir, "pkg", "contract", "snapshots"))
+	p.snapshots = filepath.Join(p.module.Dir, "pkg", "contract", "snapshots")
 	return nil
 }
 
@@ -237,6 +255,17 @@ func (p *plugin) run(ctx context.Context, opts *Options, binary string) ([]byte,
 		return nil, fmt.Errorf("pack: the SDK %s cannot describe a binary, so it is not run: build the plugin with a "+
 			"newer SDK", p.module.Version)
 	}
+	// A build against a local copy of the SDK has no version to go by: the binary itself is asked.
+	if p.module.Version == develSDK {
+		holds, err := holdsText(binary, contract.DescribeFormat)
+		if err != nil {
+			return nil, err
+		}
+		if !holds {
+			return nil, errors.New("pack: the binary cannot describe itself, so it is not run: build it again with " +
+				"the SDK of the source")
+		}
+	}
 	absolute, err := filepath.Abs(binary)
 	if err != nil {
 		return nil, err
@@ -270,12 +299,13 @@ func (p *plugin) describe(ctx context.Context, opts *Options) (contract.Describe
 // mismatches is K006: each backend capability that the manifest declares and the binary does not serve, or the reverse.
 // Settings is left out of both, since the SDK serves it for every plugin.
 func mismatches(declared, served []string) error {
-	backend := func(names []string) []string {
-		return slices.DeleteFunc(slices.Clone(names), func(name string) bool {
-			return !capability.Capability(name).IsBackend() || name == string(capability.Settings)
-		})
-	}
-	want, got := backend(declared), backend(served)
+	// Of the manifest only the backend capabilities are a binary's to serve. All that a binary serves counts, a name
+	// that this build does not know included.
+	settings := func(name string) bool { return name == string(capability.Settings) }
+	want := slices.DeleteFunc(slices.Clone(declared), func(name string) bool {
+		return !capability.Capability(name).IsBackend() || settings(name)
+	})
+	got := slices.DeleteFunc(slices.Clone(served), settings)
 	var findings []contract.Finding
 	for _, name := range want {
 		if !slices.Contains(got, name) {
@@ -365,6 +395,31 @@ func readUI(dir, id string) (contract.UIFacts, error) {
 	return facts, nil
 }
 
+// holdsText reports whether the file at path holds text, reading it in pieces.
+func holdsText(path, text string) (bool, error) {
+	file, _, closeFile, err := openRegular(filepath.Dir(path), filepath.Base(path))
+	if err != nil {
+		return false, err
+	}
+	// The buffer keeps the end of each piece, so that text across two pieces is found.
+	buffer := make([]byte, scanBytes+len(text))
+	kept, found := 0, false
+	for !found && err == nil {
+		var n int
+		n, err = file.Read(buffer[kept:])
+		filled := kept + n
+		found = bytes.Contains(buffer[:filled], []byte(text))
+		kept = min(filled, len(text)-1)
+		copy(buffer, buffer[filled-kept:filled])
+	}
+	if errors.Is(err, io.EOF) {
+		err = nil
+	}
+	return found, errors.Join(err, closeFile())
+}
+
+const scanBytes = 64 << 10
+
 func fileDigest(dir, name string) (string, error) {
 	file, _, closeFile, err := openRegular(dir, name)
 	if err != nil {
@@ -409,15 +464,13 @@ func (p *plugin) archives(opts *Options, uses []contract.Use) ([]archive, contra
 		if err != nil {
 			return nil, contract.Facts{}, err
 		}
+		if err = p.unchanged(collected, target); err != nil {
+			return nil, contract.Facts{}, err
+		}
 		facts := all
 		name := p.meta.ID + ".tar.gz"
 		if target.platform != "" {
-			binary := contract.Binary{OS: target.record.goos, Arch: target.record.goarch, SHA256: ""}
-			for _, member := range collected.Members {
-				if member.mode == binaryMode {
-					binary.SHA256 = member.digest
-				}
-			}
+			binary := contract.Binary{OS: target.record.goos, Arch: target.record.goarch, SHA256: target.digest}
 			facts.Binaries = []contract.Binary{binary}
 			all.Binaries = append(all.Binaries, binary)
 			name = p.meta.ID + "-" + target.platform + ".tar.gz"
@@ -435,6 +488,19 @@ func (p *plugin) archives(opts *Options, uses []contract.Use) ([]archive, contra
 	return out, all, nil
 }
 
+// unchanged refuses an archive whose manifest or binary is not the one that the facts were made from.
+func (p *plugin) unchanged(collected Package, target binaryFile) error {
+	for _, member := range collected.Members {
+		switch {
+		case member.Name == manifestName && !bytes.Equal(member.data, p.manifest):
+			return errors.New("pack: plugin.yaml changed while it was packed")
+		case member.mode == binaryMode && member.digest != target.digest:
+			return fmt.Errorf("pack: the binary of %s changed while it was packed", target.platform)
+		}
+	}
+	return nil
+}
+
 // built is the build record: the SDK and Go of the binaries, and the versions that built the UI.
 func (p *plugin) built() *contract.Built {
 	built := contract.Built{Runtime: p.ui.Built.Runtime, Kit: p.ui.Built.Kit, VitePreset: p.ui.Built.VitePreset}
@@ -448,26 +514,74 @@ func (p *plugin) built() *contract.Built {
 	return &built
 }
 
-// check runs tier 1: the SDK rows against the index they came from, and every row against a host that is given.
-func (p *plugin) check(opts *Options, facts contract.Facts) error {
+// snapshotRoots holds the snapshot folders that a check reads open until it is done.
+type snapshotRoots []*os.Root
+
+// folder is the snapshot files of dir, read as contract reads them: regular files only, so a pipe among them is not
+// waited on. A folder that is not there holds none, and what needed one is unverified.
+func (s *snapshotRoots) folder(dir string) (fs.FS, error) {
+	root, err := os.OpenRoot(dir)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return folders(nil), nil
+	case err != nil:
+		return nil, fmt.Errorf("pack: the snapshot folder cannot be opened: %w", err)
+	}
+	*s = append(*s, root)
+	return contract.RootedFolder(root), nil
+}
+
+func (s snapshotRoots) close() error {
+	var err error
+	for _, root := range s {
+		err = errors.Join(err, root.Close())
+	}
+	return err
+}
+
+// check runs tier 1: the SDK rows against the index they came from, and every row against a host that is given. It
+// gives the findings of a host check that could not judge all of it.
+func (p *plugin) check(opts *Options, facts contract.Facts) ([]contract.Finding, error) {
+	var roots snapshotRoots
+	unverified, err := p.checkWith(opts, facts, &roots)
+	return unverified, errors.Join(err, roots.close())
+}
+
+func (p *plugin) checkWith(opts *Options, facts contract.Facts, roots *snapshotRoots) ([]contract.Finding, error) {
 	sdkRows := facts
 	sdkRows.Uses = slices.DeleteFunc(slices.Clone(facts.Uses), func(use contract.Use) bool {
 		return !strings.HasPrefix(use.Surface, contract.IndexOwnerSDK+"/")
 	})
 	var report contract.VerifyReport
-	if p.folder == nil {
+	if p.snapshots == "" {
 		report = contract.Check(sdkRows, p.index)
 	} else {
-		report = contract.CheckWithFolder(sdkRows, p.index, p.folder)
+		folder, err := roots.folder(p.snapshots)
+		if err != nil {
+			return nil, err
+		}
+		report = contract.CheckWithFolder(sdkRows, p.index, folder)
 	}
 	if err := refusals(report); err != nil || opts.Host == "" {
-		return err
+		return nil, err
 	}
-	index, folder, err := hostIndex(opts.Host, opts.HostSDK)
+	index, err := hostIndex(opts.Host, opts.HostSDK)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return refusals(contract.CheckWithFolder(facts, index, folder))
+	own, err := roots.folder(filepath.Join(opts.Host, "snapshots"))
+	if err != nil {
+		return nil, err
+	}
+	pinned, err := roots.folder(filepath.Join(opts.HostSDK, "pkg", "contract", "snapshots"))
+	if err != nil {
+		return nil, err
+	}
+	report = contract.CheckWithFolder(facts, index, folders{own, pinned})
+	if report.Verdict != contract.VerifyUnverified {
+		return nil, refusals(report)
+	}
+	return report.Findings, refusals(report)
 }
 
 func refusals(report contract.VerifyReport) error {
@@ -484,8 +598,8 @@ func refusals(report contract.VerifyReport) error {
 	return &InvalidError{Findings: findings}
 }
 
-// hostIndex is what a host offers: its own surfaces and those of the SDK it pins, with the snapshots of both.
-func hostIndex(host, hostSDK string) (contract.Index, fs.FS, error) {
+// hostIndex is what a host offers: its own surfaces and those of the SDK it pins.
+func hostIndex(host, hostSDK string) (contract.Index, error) {
 	read := func(dir, name string) (contract.Index, error) {
 		data, err := readFile(dir, name, contract.MaxIndexBytes)
 		if err != nil {
@@ -495,17 +609,14 @@ func hostIndex(host, hostSDK string) (contract.Index, fs.FS, error) {
 	}
 	index, err := read(host, "index.json")
 	if err != nil {
-		return contract.Index{}, nil, err
+		return contract.Index{}, err
 	}
 	sdkIndex, err := read(hostSDK, "pkg/contract/index.json")
 	if err != nil {
-		return contract.Index{}, nil, err
+		return contract.Index{}, err
 	}
 	index.Surfaces = append(index.Surfaces, sdkIndex.Surfaces...)
-	return index, folders{
-		os.DirFS(filepath.Join(host, "snapshots")),
-		os.DirFS(filepath.Join(hostSDK, "pkg", "contract", "snapshots")),
-	}, nil
+	return index, nil
 }
 
 // folders is the files of several folders: the first that has a name gives it.
