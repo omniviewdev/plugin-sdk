@@ -65,6 +65,9 @@ const (
 	RuleCancel Rule = "cancel"
 	// RulePreOpen: the provider sends from Open, before it has returned the session, more than its first credit.
 	RulePreOpen Rule = "preOpen"
+	// RuleEvaluate: an evaluator does not send the query that its recipe compiles to, or does not answer each subject
+	// with what its source holds for it, in the unit of the recipe and with its own source.
+	RuleEvaluate Rule = "evaluate"
 	// RuleConfigure: the settings break the contract: a form that is not valid or that names a secret, a datasource
 	// that is saved and not read back as it was, or one that is removed and still listed.
 	RuleConfigure Rule = "configure"

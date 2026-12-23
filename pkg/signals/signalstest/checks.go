@@ -62,6 +62,7 @@ func (q *queries) run(ctx context.Context) {
 	}
 	q.series(ctx)
 	q.rows(ctx)
+	q.evaluate(ctx)
 }
 
 // describe reads the catalog, and returns whether it is one that the other checks can go on with.
