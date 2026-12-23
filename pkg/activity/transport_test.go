@@ -64,7 +64,7 @@ func TestReporterRoundTripAndRetirement(t *testing.T) {
 	if err := binding.Bind(conn); err != nil {
 		t.Fatal(err)
 	}
-	spec := BeginTaskRequest{Spec: Spec{Presentation: Presentation{
+	spec := BeginTaskRequest{Spec: Spec{Presentation: resourcev2.ActivityPresentation{
 		Title: "Copy",
 		Progress: &resourcev2.ActivityProgress{
 			Kind:    "units",
@@ -141,17 +141,22 @@ func TestAllReporterResponsesReservePersistedMetadata(t *testing.T) {
 	reporter := &budgetReporter{record: Record{
 		ID:           "persisted-task",
 		Source:       Source{PluginID: "authenticated-plugin", ConnectionID: strings.Repeat("s", maxRequestBytes-1024)},
-		Presentation: Presentation{Title: "Copy", Details: strings.Repeat("d", 65536)},
+		Presentation: resourcev2.ActivityPresentation{Title: "Copy", Details: strings.Repeat("d", 65536)},
 		Task:         &Task{State: "running"},
 	}}
 	server := &reporterServer{reporter: reporter}
 	for operation, request := range map[string]any{
-		"begin-task":      BeginTaskRequest{Spec: Spec{Presentation: Presentation{Title: "Copy"}}},
-		"publish-message": Spec{Presentation: Presentation{Title: "Copy"}},
-		"report-task":     ReportTaskRequest{ID: "persisted-task", Presentation: Presentation{Title: "Copy"}},
-		"finish-task":     FinishTaskRequest{ID: "persisted-task", State: "succeeded"},
-		"upsert-alert":    AlertRequest{Spec: Spec{Presentation: Presentation{Title: "Copy"}}, Key: "key", ObservedAt: "2026-11-03T00:00:00Z"},
-		"resolve-alert":   ResolveAlertRequest{Key: "key", ObservedAt: "2026-11-03T00:00:00Z"},
+		"begin-task":      BeginTaskRequest{Spec: Spec{Presentation: resourcev2.ActivityPresentation{Title: "Copy"}}},
+		"publish-message": Spec{Presentation: resourcev2.ActivityPresentation{Title: "Copy"}},
+		"report-task": ReportTaskRequest{
+			ID: "persisted-task", Presentation: resourcev2.ActivityPresentation{Title: "Copy"},
+		},
+		"finish-task": FinishTaskRequest{ID: "persisted-task", State: "succeeded"},
+		"upsert-alert": AlertRequest{
+			Spec: Spec{Presentation: resourcev2.ActivityPresentation{Title: "Copy"}},
+			Key:  "key", ObservedAt: "2026-11-03T00:00:00Z",
+		},
+		"resolve-alert": ResolveAlertRequest{Key: "key", ObservedAt: "2026-11-03T00:00:00Z"},
 	} {
 		t.Run(operation, func(t *testing.T) {
 			payload, err := json.Marshal(request)

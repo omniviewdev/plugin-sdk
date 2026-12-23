@@ -14,6 +14,7 @@ import (
 
 	"github.com/omniviewdev/plugin-sdk/pkg/activity"
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/activity"
 )
 
@@ -95,7 +96,7 @@ func TestCancelTaskRunsOnCancelAndAnswersFound(t *testing.T) {
 	binding := reportingBinding(t)
 	ran := make(chan struct{}, 4)
 	if _, err := binding.BeginTask(context.Background(), activity.BeginTaskRequest{
-		Spec:         activity.Spec{Presentation: activity.Presentation{Title: "Restart"}},
+		Spec:         activity.Spec{Presentation: resourcev2.ActivityPresentation{Title: "Restart"}},
 		Cancellation: "stop",
 		OnCancel:     func() { ran <- struct{}{} },
 	}); err != nil {
@@ -153,7 +154,7 @@ func TestCancelTaskRefusesBadRequests(t *testing.T) {
 func TestClientCancelTask(t *testing.T) {
 	binding := reportingBinding(t)
 	if _, err := binding.BeginTask(context.Background(), activity.BeginTaskRequest{
-		Spec:         activity.Spec{Presentation: activity.Presentation{Title: "Restart"}},
+		Spec:         activity.Spec{Presentation: resourcev2.ActivityPresentation{Title: "Restart"}},
 		Cancellation: "detach",
 		OnCancel:     func() {},
 	}); err != nil {
