@@ -69,7 +69,10 @@
 // A provider is what answers the host's reads of signals, and the Provider interface has two calls. Describe returns a
 // Catalog, the Descriptors of the signals that the provider serves for one connection: the id and the kind of each, its
 // unit, the subjects that it applies to, the quickest that the host may read it again (MinInterval) and, for the
-// recipe of an owner, a Recipe that the host carries and never reads. Query takes a QueryRequest, which names up to
+// recipe of an owner, a Recipe that the host carries and never reads. A descriptor of logs may say the Dimensions and
+// the Options that a view offers. A Catalog may also list Evaluators, what evaluates the recipes of other plugins: a
+// query to one carries the recipes of some of its signals and names the evaluator's datasource
+// (QueryRequest.Datasource). Query takes a QueryRequest, which names up to
 // MaxSubjects subjects, up to MaxSignals signals and one ReadWindow: a current read, a range or a read of rows. It
 // returns a QueryResponse, which holds frames. Each of these types has a Validate that refuses by the same *Error and
 // Rule as a frame, so a provider's tests see what the host sees, and each cap of it is a constant of limits.go.

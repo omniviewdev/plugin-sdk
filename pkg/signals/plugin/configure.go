@@ -279,6 +279,18 @@ func (c *Client) Configure(
 	if c.configures.Load() == configureNotServed {
 		return signals.ConfigureResponse{}, status.Error(codes.Unimplemented, signals.FailUnsupported.Sentence())
 	}
+	// The unit of the recipe of a preview is of the evaluators, as that of a query's is.
+	if preview := request.Preview; preview != nil && hasUnit(preview.Recipe) {
+		evaluates, err := c.peerEvaluates(ctx, request.Connection)
+		if err != nil {
+			return signals.ConfigureResponse{}, err
+		}
+		if !evaluates {
+			sent := *preview
+			sent.Recipe.Unit = ""
+			request.Preview = &sent
+		}
+	}
 	reply := &replyCodec{}
 	out, err := c.client.Configure(callContext(ctx), request.ToProto(), options(reply)...)
 	if err != nil {

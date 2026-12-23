@@ -1,6 +1,7 @@
 package signals
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -65,7 +66,8 @@ type RecipeParam struct {
 // evaluates. The host never reads a recipe. It carries it from the descriptor to the evaluator in a QueryRequest as it
 // is, so that nothing of it is ever formatted into a command, a query or a path.
 type Recipe struct {
-	// ID names the recipe in its owner. It is at most MaxNameBytes.
+	// ID is the id of the signal that the recipe defines: that of its descriptor, and in a query one of
+	// QueryRequest.Signals. It is at most MaxNameBytes.
 	ID string
 	// Evaluator names what evaluates the recipe, as the owner and the evaluator agree on it. It is at most MaxIDBytes.
 	Evaluator string
@@ -73,11 +75,39 @@ type Recipe struct {
 	Expression string
 	// Params are the values that the expression takes: at most MaxRecipeParams, each with a name that is not repeated.
 	Params []RecipeParam
+	// Unit is the unit of the values that the recipe evaluates to, which an evaluator puts on its frames. A new
+	// publisher sets it to the unit of the recipe's signal (Catalog.ValidatePublished). It is empty in a catalog from
+	// before the member, or a unit of the registry.
+	Unit unit.ID
+}
+
+// RecipeUsable reports whether another plugin may evaluate the recipe of the descriptor for its signal: the signal is
+// a metric, and the recipe is named by it and in its unit. A descriptor whose recipe may not be is still a signal: an
+// installed plugin may hold such a recipe, from before the rule.
+func (d Descriptor) RecipeUsable() bool {
+	return d.Recipe != nil && (d.Kind == KindSeries || d.Kind == KindNumeric) && d.Recipe.ID == d.ID &&
+		d.Recipe.Unit == d.Unit
+}
+
+// ValidatePublished is Validate for the catalog that a publisher builds now, which the SDK's server and signalstest
+// ask for: it also refuses a recipe that is not usable (Descriptor.RecipeUsable), with RuleRecipe. A host validates
+// with Validate, which refuses no installed plugin for it.
+func (c Catalog) ValidatePublished() error {
+	if err := c.Validate(); err != nil {
+		return err
+	}
+	for i := range c.Descriptors {
+		if d := &c.Descriptors[i]; d.Recipe != nil && !d.RecipeUsable() {
+			return refuseFrame(RuleRecipe,
+				"a recipe is not of a series or a numeric signal, or is not named by its signal and in its unit")
+		}
+	}
+	return nil
 }
 
 // Size returns the bytes of the texts of the recipe.
 func (r Recipe) Size() int {
-	size := len(r.ID) + len(r.Evaluator) + len(r.Expression)
+	size := len(r.ID) + len(r.Evaluator) + len(r.Expression) + len(r.Unit)
 	for i := range r.Params {
 		size += len(r.Params[i].Name) + len(r.Params[i].Value)
 	}
@@ -114,6 +144,9 @@ func checkRecipe(r *Recipe) *Error {
 		if err := check(RuleRecipe, "", text.what, text.value, text.limit); err != nil {
 			return err
 		}
+	}
+	if r.Unit != "" && !unit.Valid(r.Unit) {
+		return refuseFrame(RuleRecipe, "the unit of the recipe is not in the registry of units")
 	}
 	if len(r.Params) > MaxRecipeParams {
 		return refuseFrame(RuleRecipe, "the recipe has more params than the cap allows")
@@ -161,8 +194,10 @@ type Descriptor struct {
 	Display string
 	// Applies says which subjects the signal applies to.
 	Applies Applies
-	// Source is where the data of the signal comes from, as the frames that answer for it say. Two descriptors of one
-	// catalog may share an id when their sources differ.
+	// Source is where the data of the signal comes from, as the frames that answer for it say. For a descriptor with a
+	// Recipe it says whose definition it is instead: the frames of an evaluated recipe say the source of the
+	// evaluator. Two descriptors of one catalog may share an id when their sources differ, so a recipe and a native
+	// signal of one id need two sources (two ProviderIDs, say), or the catalog is refused.
 	Source Source
 	// MinInterval is the quickest that the host may read the signal again, which a poller keeps to however often it was
 	// asked to read. It has the name and the rule of the MinInterval of an action. It is zero or at most MaxInterval.
@@ -181,8 +216,78 @@ type Descriptor struct {
 	// shapes current, range and tail follow from Kind (FrameKind), and live follows from this. Validate refuses nothing
 	// new for it, and a provider that serves no Streamer has it false for every signal.
 	Stream bool
-	// Recipe is not nil for the recipe of an owner, which another plugin evaluates. The host never reads it.
+	// Recipe is not nil for the recipe of an owner, which another plugin evaluates. The host never reads it. A new
+	// publisher gives it the descriptor's id and unit, and only a series or a numeric signal has one (RecipeUsable).
 	Recipe *Recipe
+	// RecipeDropped is true in the catalog that a client returns for a descriptor whose recipe it took away, because no
+	// other plugin may evaluate it (RecipeUsable). Such a descriptor is the definition of another plugin's metric and
+	// not a signal that its own plugin answers, which its missing Recipe would otherwise say. It is not on the wire.
+	RecipeDropped bool
+	// Dimensions are the label keys of the sources of a logs signal that a view may group and filter by, in order: at
+	// most MaxFacets, none repeated. Only a logs signal has them.
+	Dimensions []Dimension
+	// Options are what a view of a logs signal may offer, at most one of each kind. Only a logs signal has them.
+	Options []LogOption
+}
+
+// Dimension names a label key that a view may group and filter by.
+type Dimension struct {
+	// Key is a key of the labels of a log source: not empty and at most MaxSourceLabelKeyBytes.
+	Key string
+	// Label is what a view shows, at most MaxDisplayBytes.
+	Label string
+}
+
+// LogOptionKind is a kind of option that a view of logs may offer.
+type LogOptionKind string
+
+const (
+	// LogOptionSince offers the lines since a time.
+	LogOptionSince LogOptionKind = "since"
+	// LogOptionPrevious offers the previous instance of each source.
+	LogOptionPrevious LogOptionKind = "previous"
+	// LogOptionTail offers the last lines.
+	LogOptionTail LogOptionKind = "tail"
+)
+
+// LogOptionKinds returns the kinds in code order.
+func LogOptionKinds() []LogOptionKind {
+	return []LogOptionKind{LogOptionSince, LogOptionPrevious, LogOptionTail}
+}
+
+// Code returns the wire code of k, and 0 when k is not a kind.
+func (k LogOptionKind) Code() int { return codeOf(k, LogOptionKinds()) }
+
+// LogOptionKindFromCode returns the kind with the wire code, and the empty text for a code that no kind has.
+func LogOptionKindFromCode(code int) LogOptionKind { return wordOf(code, LogOptionKinds()) }
+
+// LogOption is one option that a view of logs may offer.
+type LogOption struct {
+	Kind LogOptionKind
+	// Label is what a view shows for the option, at most MaxDisplayBytes.
+	Label string
+}
+
+// Evaluator says that a provider evaluates the recipes of other plugins: the name that a recipe asks for it by, and the
+// source that the frames of what it evaluates say. A host offers it the recipes of that name, and names its datasource
+// in the queries that carry them.
+//
+// Such a query comes on a connection of the evaluator's own plugin. Its subjects are reached through that connection
+// and keep the PluginID of the owner; the owner's connection is not said. The answer is in the unit of each recipe
+// (Recipe.Unit). There is no MinInterval of an evaluator: a datasource that is limited in rate answers the limit as
+// the status of what it could not read.
+type Evaluator struct {
+	// Name is what Recipe.Evaluator names, such as "promql". It is not empty and at most MaxIDBytes.
+	Name string
+	// Source is the source of its frames, and names at least its plugin. Its DatasourceUID is the Datasource.ID that
+	// the host made for the settings of the datasource (not an id that the datasource's own server has), is empty for
+	// an evaluator that has no datasource, and is at most MaxDatasourceIDBytes. No two evaluators of a catalog have one
+	// name and one DatasourceUID, which is all that a query says of an evaluator.
+	Source Source
+	// RangeReuse and RangeToCurrent are the promises of Descriptor, for every series that the evaluator answers. A host
+	// reuses a range of an evaluated recipe only when the owner's descriptor promises it too.
+	RangeReuse     bool
+	RangeToCurrent bool
 }
 
 // FrameKind returns the kind of frame that answers a read of the shape that window names for the signal, and false when
@@ -211,6 +316,12 @@ func (d Descriptor) Size() int {
 	}
 	if d.Recipe != nil {
 		size += d.Recipe.Size()
+	}
+	for i := range d.Dimensions {
+		size += len(d.Dimensions[i].Key) + len(d.Dimensions[i].Label)
+	}
+	for i := range d.Options {
+		size += len(d.Options[i].Label)
 	}
 	return size
 }
@@ -247,8 +358,58 @@ func checkDescriptor(d *Descriptor) *Error {
 	if d.MinInterval < 0 || d.MinInterval > MaxInterval {
 		return refuseFrame(RuleDuration, "the minimum interval is negative or above its cap")
 	}
+	if err := checkLogControls(d); err != nil {
+		return err
+	}
 	if d.Recipe != nil {
 		return checkRecipe(d.Recipe)
+	}
+	return nil
+}
+
+// checkLogControls checks what a view of a logs signal may group, filter and offer.
+func checkLogControls(d *Descriptor) *Error {
+	if d.Kind != KindLogs && (len(d.Dimensions) > 0 || len(d.Options) > 0) {
+		return refuseFrame(RuleKind, "a signal that is not logs has dimensions or options")
+	}
+	if err := checkDimensions(d.Dimensions); err != nil {
+		return err
+	}
+	// A kind is not repeated, so there are at most as many options as there are kinds.
+	seen := 0
+	for _, option := range d.Options {
+		code := option.Kind.Code()
+		if code == 0 || seen&(1<<code) != 0 {
+			return refuseFrame(RuleKind, "an option is of no kind, or of the kind of another")
+		}
+		seen |= 1 << code
+		if err := refuseProviderText(RuleDisplay, "", "the label of an option", option.Label, MaxDisplayBytes); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkDimensions(dimensions []Dimension) *Error {
+	if len(dimensions) > MaxFacets {
+		return refuseFrame(RuleLabels, "the signal has more dimensions than the cap allows")
+	}
+	for i, d := range dimensions {
+		if d.Key == "" {
+			return refuseFrame(RuleLabels, "the key of a dimension is empty")
+		}
+		if err := refuseProviderText(RuleLabels, "", "the key of a dimension", d.Key, MaxSourceLabelKeyBytes); err != nil {
+			return err
+		}
+		if refusedLabelKey(d.Key) {
+			return refuseFrame(RuleLabels, "the key of a dimension is one that is refused")
+		}
+		if err := refuseProviderText(RuleDisplay, "", "the label of a dimension", d.Label, MaxDisplayBytes); err != nil {
+			return err
+		}
+		if slices.ContainsFunc(dimensions[:i], func(o Dimension) bool { return o.Key == d.Key }) {
+			return refuseFrame(RuleLabels, "a dimension is repeated")
+		}
 	}
 	return nil
 }
@@ -388,6 +549,8 @@ type Catalog struct {
 	// is text of at most MaxNameBytes that has no meaning to the host beyond equal and not equal, and the empty text
 	// is an epoch too.
 	Epoch string
+	// Evaluators are what evaluates the recipes of other plugins for this connection, at most MaxDatasources.
+	Evaluators []Evaluator
 	// Configure says that the plugin serves Configure for its connections. The plugin's server sets it from what the
 	// provider is, whatever the provider puts here, and a client sends no Configure to a plugin that has not said it.
 	Configure bool
@@ -399,6 +562,11 @@ func (c Catalog) Size() int {
 	size := len(c.Epoch)
 	for i := range c.Descriptors {
 		size += c.Descriptors[i].Size()
+	}
+	for i := range c.Evaluators {
+		s := &c.Evaluators[i].Source
+		size += len(c.Evaluators[i].Name) + len(s.PluginID) + len(s.ConnectionID) + len(s.ProviderID) + len(s.DatasourceUID) +
+			len(s.DatasourceKind)
 	}
 	return size
 }
@@ -435,6 +603,39 @@ func checkCatalog(c *Catalog) *Error {
 		key := claim{c.Descriptors[i].ID, c.Descriptors[i].Source}
 		if _, again := seen[key]; again {
 			return refuseFrame(RuleCatalog, "two descriptors of the catalog have one id and one source")
+		}
+		seen[key] = struct{}{}
+	}
+	return checkEvaluators(c.Evaluators)
+}
+
+func checkEvaluators(evaluators []Evaluator) *Error {
+	if len(evaluators) > MaxDatasources {
+		return refuseFrame(RuleCatalog, "the catalog has more evaluators than the cap allows")
+	}
+	type named struct{ name, datasource string }
+	seen := make(map[named]struct{}, len(evaluators))
+	for i := range evaluators {
+		e := &evaluators[i]
+		if e.Name == "" {
+			return refuseFrame(RuleCatalog, "the name of an evaluator is empty")
+		}
+		if err := refuseProviderText(RuleCatalog, "", "the name of an evaluator", e.Name, MaxIDBytes); err != nil {
+			return err
+		}
+		if err := checkSourceTexts(&e.Source); err != nil {
+			return err
+		}
+		if e.Source.PluginID == "" {
+			return refuseFrame(RuleSource, "the source of an evaluator names no plugin")
+		}
+		if len(e.Source.DatasourceUID) > MaxDatasourceIDBytes {
+			return refuseFrame(RuleSource, "the datasource of an evaluator is longer than a query can name")
+		}
+		// A query says no more of an evaluator than its name and its datasource.
+		key := named{e.Name, e.Source.DatasourceUID}
+		if _, again := seen[key]; again {
+			return refuseFrame(RuleCatalog, "two evaluators of the catalog have one name and one datasource")
 		}
 		seen[key] = struct{}{}
 	}

@@ -20,6 +20,6 @@ kubernetesauth-1core/v1/Pod"
 
 kubernetes
 
-prod	cpu_usagememory.working_set"!€Àù•à¢°€Ç ¤à¢°È"page-2(*,
-ratebetasum(rate(x[5m]))"
-window5m0€ä—Ð
+prod	cpu_usagememory.working_set"!€Àù•à¢°€Ç ¤à¢°È"page-2(*8
+	cpu_usagebetasum(rate(x[5m]))"
+window5m*cores0€ä—Ð:d1

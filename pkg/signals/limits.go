@@ -73,7 +73,8 @@ const (
 	MaxRecipeExpressionBytes = 4 << 10
 	// MaxRecipeParams bounds the params of a recipe. It is the plan's cap.
 	MaxRecipeParams = 16
-	// MaxRecipes bounds the recipes that a query carries. It is the plan's cap.
+	// MaxRecipes bounds the recipes that a query carries. It is the plan's cap. A request that a client of this SDK
+	// sends holds one recipe for a signal at most, so no more than MaxSignals (QueryRequest.ValidatePublished).
 	MaxRecipes = 64
 	// MaxRecipesBytes bounds the recipes that a query carries, as Recipe.Size counts them. It is the plan's cap.
 	MaxRecipesBytes = 64 << 10

@@ -141,9 +141,9 @@ func message(name string, fields ...wireField) *wireMessage {
 
 // commonTables are the messages that the others are made of: the identity of a subject, and the frame.
 type commonTables struct {
-	sourceLabel, label, source, window, subject, frame *wireMessage
-	route, scopeEntry, reference, address, part        *wireMessage
-	subjectEntry, sourceEntry, columns, grid           *wireMessage
+	sourceLabel, label, source, evaluatorSource, window, subject, frame *wireMessage
+	route, scopeEntry, reference, address, part                         *wireMessage
+	subjectEntry, sourceEntry, columns, grid                            *wireMessage
 }
 
 // buildCommonTables makes the tables of the frame, which is read leniently wherever it is, and of what is in it.
@@ -155,6 +155,10 @@ func buildCommonTables() commonTables {
 	source := message(signalsPackage+"Source",
 		str("plugin_id", MaxIDBytes), str("connection_id", MaxIDBytes), str("provider_id", MaxIDBytes),
 		str("datasource_uid", MaxIDBytes), str("datasource_kind", MaxIDBytes), flag("native"))
+	// An evaluator's datasource is named by a query, so its cap is that of the query.
+	evaluatorSource := message(signalsPackage+"Source",
+		str("plugin_id", MaxIDBytes), str("connection_id", MaxIDBytes), str("provider_id", MaxIDBytes),
+		str("datasource_uid", MaxDatasourceIDBytes), str("datasource_kind", MaxIDBytes), flag("native"))
 	window := message(signalsPackage+"Window", varint("from"), varint("to"), varint("step"))
 	part := message(signalsPackage+"Part",
 		str("kind", resourcev2.MaxPartTextBytes), str("name", resourcev2.MaxPartTextBytes))
@@ -190,7 +194,8 @@ func buildCommonTables() commonTables {
 		varints("truncated_causes", len(Causes())).enum(), varint("seq").optional(),
 		varint("rows").u32(), nesteds("fields", columns, maxFields))
 	return commonTables{
-		sourceLabel: sourceLabel, label: label, source: source, window: window, subject: subject, frame: frame,
+		sourceLabel: sourceLabel, label: label, source: source, evaluatorSource: evaluatorSource,
+		window: window, subject: subject, frame: frame,
 		route: route, scopeEntry: scopeEntry, reference: reference, address: address, part: part,
 		subjectEntry: subjectEntry, sourceEntry: sourceEntry, columns: columns, grid: grid,
 	}
@@ -207,11 +212,17 @@ func buildProviderTables(c commonTables) providerTables {
 	param := message(signalsPackage+"RecipeParam", str("name", MaxNameBytes), str("value", MaxLabelValueBytes))
 	recipe := message(signalsPackage+"Recipe",
 		str("id", MaxNameBytes), str("evaluator", MaxIDBytes), str("expression", MaxRecipeExpressionBytes),
-		nesteds("params", param, MaxRecipeParams))
+		nesteds("params", param, MaxRecipeParams), str("unit", MaxNameBytes))
 	descriptor := message(signalsPackage+"SignalDescriptor",
 		str("id", MaxNameBytes), enumeration("kind"), str("unit", MaxNameBytes), str("display", MaxDisplayBytes),
 		nested("applies", applies), nested("source", c.source), varint("min_interval_ns"), flag("range_reuse"),
-		flag("range_to_current"), flag("stream"), nested("recipe", recipe))
+		flag("range_to_current"), flag("stream"), nested("recipe", recipe),
+		nesteds("dimensions", message(signalsPackage+"SignalDimension",
+			str("key", MaxSourceLabelKeyBytes), str("label", MaxDisplayBytes)), MaxFacets),
+		nesteds("options", message(signalsPackage+"SignalLogOption",
+			enumeration("kind"), str("label", MaxDisplayBytes)), len(LogOptionKinds())))
+	evaluator := message(signalsPackage+"Evaluator",
+		str("name", MaxIDBytes), nested("source", c.evaluatorSource), flag("range_reuse"), flag("range_to_current"))
 	querySubject := message(signalsPackage+"QuerySubject",
 		str("plugin_id", MaxIDBytes),
 		nested("subject", c.subject).bounded(maxSubjectWireBytes).budgeted(MaxSubjectEntryBytes))
@@ -223,11 +234,13 @@ func buildProviderTables(c commonTables) providerTables {
 	return providerTables{
 		describe: message(signalsPackage+"DescribeRequest", str("connection", MaxIDBytes)),
 		catalog: message(signalsPackage+"Catalog",
-			nesteds("descriptors", descriptor, MaxDescriptors), str("epoch", MaxNameBytes), flag("configure")),
+			nesteds("descriptors", descriptor, MaxDescriptors), str("epoch", MaxNameBytes), flag("configure"),
+			nesteds("evaluators", evaluator, MaxDatasources)),
 		query: message(signalsPackage+"QueryRequest",
 			str("connection", MaxIDBytes), nesteds("subjects", querySubject, MaxSubjects),
 			strs("signals", MaxSignals, MaxNameBytes), nested("window", read),
-			nesteds("recipes", recipe, MaxRecipes).budgeted(MaxRecipesBytes), varint("deadline_ns")),
+			nesteds("recipes", recipe, MaxRecipes).budgeted(MaxRecipesBytes), varint("deadline_ns"),
+			str("datasource", MaxDatasourceIDBytes)),
 		response: message(signalsPackage+"QueryResponse",
 			nesteds("frames", c.frame, MaxResponseFrames), str("next_cursor", MaxCursorBytes)),
 		querySubject: querySubject, recipe: recipe, read: read,

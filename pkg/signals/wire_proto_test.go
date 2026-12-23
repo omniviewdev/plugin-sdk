@@ -12,6 +12,7 @@ import (
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals/unit"
 	signalspb "github.com/omniviewdev/plugin-sdk/proto/v1/signals"
 )
 
@@ -56,7 +57,7 @@ func through[G valid, M proto.Message](t testing.TB, m M, want G, from func(M) (
 func wireCatalog() signals.Catalog {
 	recipe := validRecipe()
 	withRecipe := descriptorWith(func(d *signals.Descriptor) {
-		d.ID = "cpu.recipe"
+		d.ID, recipe.ID, recipe.Unit = "cpu.recipe", "cpu.recipe", d.Unit
 		d.Recipe = &recipe
 		d.RangeReuse, d.RangeToCurrent = true, true
 	})
@@ -67,7 +68,11 @@ func wireCatalog() signals.Catalog {
 			PluginID: "alpha", ConnectionID: "prod", ProviderID: "grafana", DatasourceUID: "d1", DatasourceKind: "loki",
 		},
 	}
-	return signals.Catalog{Descriptors: []signals.Descriptor{validDescriptor(), withRecipe, logs}, Epoch: "epoch-7"}
+	logs.Dimensions, logs.Options = controls()
+	return signals.Catalog{
+		Descriptors: []signals.Descriptor{validDescriptor(), withRecipe, logs}, Epoch: "epoch-7",
+		Evaluators: []signals.Evaluator{promql("d1")},
+	}
 }
 
 func wireQueryRequest(change func(*signals.QueryRequest)) signals.QueryRequest {
@@ -78,7 +83,9 @@ func wireQueryRequest(change func(*signals.QueryRequest)) signals.QueryRequest {
 	}
 	r.Signals = []string{"cpu_usage", "memory.working_set"}
 	recipe := validRecipe()
+	recipe.ID, recipe.Unit = r.Signals[0], unit.Cores
 	r.Recipes = []signals.Recipe{recipe}
+	r.Datasource = "d1"
 	change(&r)
 	return r
 }
