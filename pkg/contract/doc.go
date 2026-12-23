@@ -25,6 +25,7 @@
 // the verdict is partial, never compatible. What it reads is untrusted, so it is read through the strict reader and
 // the size cap, with every required member present and none null, checked before it is compared, and never echoed;
 // a folder on disk is read with CompareDirectories, as regular files inside its root, to a bound of MaxFolderBytes.
+//
 // The build version in an index is not compared. Change control, which compares this tree with its last release, is
 // TestContractChanges in internal/contractgen: no item leaves a major, no required property is added to an object a
 // plugin writes, and a major that ends needs a heading in docs/plugins/MIGRATING.md and no shim in the code.
@@ -55,4 +56,11 @@
 // The package imports only the standard library, so every package of the SDK can import it, and a tool that checks a
 // plugin against a host can import it without carrying gRPC. What reads the code and the table together, to say that
 // they agree, is in the tests of this package.
+//
+// # Trait names
+//
+// A trait is a name a host and a plugin negotiate within a surface. A resource feature is camelCase
+// (connectionReadiness); a credential transport feature is credential.<name>.v<N> (credential.material.v1), its name in
+// lower case with hyphens. The two spellings stay: a trait name is on the wire and a peer refuses, or ignores, one it
+// does not know, so renaming one would cost an installed plugin the feature or the provider.
 package contract
