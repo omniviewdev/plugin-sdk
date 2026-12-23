@@ -73,9 +73,9 @@ func (r VerifyReport) Add(findings ...Finding) VerifyReport {
 }
 
 // unverifying is whether a finding of the rule leaves the plugin not checked, which is not the plugin's fault: facts
-// that are absent, an index that cannot be believed, and an item that cannot be resolved.
+// that are absent, an index that cannot be believed, an item that cannot be resolved, and no host to check against.
 func unverifying(rule string) bool {
-	return rule == "K007" || rule == RuleIndexInvalid || rule == RuleDetailUnverifiable
+	return rule == "K007" || rule == RuleIndexInvalid || rule == RuleDetailUnverifiable || rule == RuleNoHost
 }
 
 // verdictOf is fail when any finding is an error, else unverified when any finding leaves the plugin not checked,

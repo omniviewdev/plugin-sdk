@@ -38,6 +38,12 @@ type Issue struct {
 	AuthorOnly bool
 }
 
+// ValueFreeProblem gives the field and the sentence, which hold nothing that the pack chose, to a report that quotes
+// only such problems (see contract.DataFileInvalid). The id of the check is left out.
+func (i Issue) ValueFreeProblem() (string, int, string) {
+	return i.Field, 0, i.Message
+}
+
 // Error implements error. It reads as the check, the field and the sentence.
 func (i Issue) Error() string {
 	switch {

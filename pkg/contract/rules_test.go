@@ -30,7 +30,10 @@ func TestRulesHaveOneHome(t *testing.T) {
 	require.False(t, ok)
 
 	severity := map[string]contract.Severity{"K007": contract.SeverityInfo}
-	emitted := map[string]bool{"K001": true, "K002": true, "K003": true, "K004": true, "K007": true, "K009": true}
+	emitted := map[string]bool{
+		"K001": true, "K002": true, "K003": true, "K004": true, "K005": true, "K006": true, "K007": true, "K009": true,
+		"K010": true,
+	}
 	for _, rule := range rules {
 		want := contract.SeverityError
 		if s, special := severity[rule.ID]; special {
@@ -48,6 +51,7 @@ func TestRulesHaveOneHome(t *testing.T) {
 func TestTheStageRulesAreTable(t *testing.T) {
 	for _, id := range []string{
 		contract.RuleFactsInvalid, contract.RuleIndexInvalid, contract.RuleDetailUnverifiable, contract.RuleTruncated,
+		contract.RuleNoHost,
 	} {
 		rule, ok := contract.LookupRule(id)
 		require.True(t, ok, id)

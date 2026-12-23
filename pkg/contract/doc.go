@@ -30,6 +30,10 @@
 // TestContractChanges in internal/contractgen: no item leaves a major, no required property is added to an object a
 // plugin writes, and a major that ends needs a heading in docs/plugins/MIGRATING.md and no shim in the code.
 //
+// A plugin's facts are written by MarshalFacts, as the file FactsFile of its archive, and a UI build's own facts
+// (omniview.ui-facts/v1) are read by ParseUIFacts. FactsMismatch, CapabilityMismatch, DataFileInvalid and NoHost are
+// the findings of the stages that read an archive.
+//
 // Check is tier 1 of the compatibility checker: a plugin's facts (contract.json, read by ParseFacts) against an index
 // (the SDK's, from SDKIndex, parsed once per process, or a host's), giving a VerifyReport of omniview.verify-report/v1.
 // It reads nothing but its arguments, so a host calls it on every plugin load. Per surface the plugin uses:

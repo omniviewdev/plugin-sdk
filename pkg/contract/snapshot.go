@@ -207,7 +207,8 @@ func decodeStrict(data []byte, into any, limit int) error {
 		return ErrIndexTooLarge
 	}
 	walker := json.NewDecoder(bytes.NewReader(data))
-	if err := walkExact(walker, reflect.TypeOf(into).Elem(), 0, math.MaxInt); err != nil {
+	factItems := MaxFactItems
+	if err := walkExact(walker, reflect.TypeOf(into).Elem(), 0, unbounded(), &factItems); err != nil {
 		return err
 	}
 	if _, err := walker.Token(); !errors.Is(err, io.EOF) {
@@ -224,8 +225,9 @@ func decodeStrict(data []byte, into any, limit int) error {
 // maxDepth bounds the nesting that the walk follows, whatever the document nests.
 const maxDepth = 16
 
-// walkExact consumes one value of the decoder, which is to have the shape of t. A list may hold at most most elements.
-func walkExact(decoder *json.Decoder, t reflect.Type, depth, most int) error {
+// walkExact consumes one value of the decoder, which is to have the shape of t. A list may hold at most *room
+// elements, which each element takes one of; factItems is the room that the item lists of all the uses of facts share.
+func walkExact(decoder *json.Decoder, t reflect.Type, depth int, room, factItems *int) error {
 	if depth > maxDepth {
 		return errors.New("contract: the document nests too deeply")
 	}
@@ -242,17 +244,18 @@ func walkExact(decoder *json.Decoder, t reflect.Type, depth, most int) error {
 	}
 	switch delim {
 	case '{':
-		return walkObject(decoder, t, depth)
+		return walkObject(decoder, t, depth, factItems)
 	case '[':
 		var element reflect.Type
 		if t != nil && t.Kind() == reflect.Slice {
 			element = t.Elem()
 		}
-		for n := 0; decoder.More(); n++ {
-			if n == most {
+		for decoder.More() {
+			if *room == 0 {
 				return invalid("a list is longer than the format allows")
 			}
-			if err = walkExact(decoder, element, depth+1, math.MaxInt); err != nil {
+			*room--
+			if err = walkExact(decoder, element, depth+1, unbounded(), factItems); err != nil {
 				return err
 			}
 		}
@@ -263,24 +266,46 @@ func walkExact(decoder *json.Decoder, t reflect.Type, depth, most int) error {
 	return err
 }
 
-// listBound is how many elements the walk lets the list of a member hold. A snapshot file may be long enough to hold
-// more items and kinds than the format allows, so the two lists of a snapshot, a file or a row of an index, are bounded
-// here, before anything is decoded into them; the other lists are bounded by the bytes of their document.
-func listBound(t reflect.Type, member string) int {
-	if t == reflect.TypeFor[Snapshot]() {
+// unbounded is the room of a list that only the bytes of its document bound.
+func unbounded() *int {
+	room := math.MaxInt
+	return &room
+}
+
+// listBound is the room of the list of a member. A document may be long enough to hold more elements than its format
+// allows, so these lists are bounded here, before anything is decoded into them: the two lists of a snapshot, a file or
+// a row of an index; the lists of facts and UI facts, with one room, factItems, for the items of all their uses. The
+// other lists are bounded by the bytes of their document.
+func listBound(t reflect.Type, member string, factItems *int) *int {
+	room := math.MaxInt
+	switch t {
+	case reflect.TypeFor[Snapshot]():
 		switch member {
 		case "kind":
-			return maxKinds
+			room = maxKinds
 		case "items":
-			return MaxItems
+			room = MaxItems
+		}
+	case reflect.TypeFor[Facts](), reflect.TypeFor[UIFacts]():
+		switch member {
+		case "uses", "offers":
+			room = MaxSurfaces
+		case "binaries":
+			room = maxBinaries
+		case "files":
+			room = MaxUIFiles
+		}
+	case reflect.TypeFor[Use]():
+		if member == "items" {
+			return factItems
 		}
 	}
-	return math.MaxInt
+	return &room
 }
 
 // walkObject consumes the members of an object up to its closing brace. A struct names the members it allows; a type
 // that is not a struct allows none, and the decode that follows reports the mismatch.
-func walkObject(decoder *json.Decoder, t reflect.Type, depth int) error {
+func walkObject(decoder *json.Decoder, t reflect.Type, depth int, factItems *int) error {
 	fields := map[string]reflect.Type{}
 	required := map[string]bool{}
 	if t != nil && t.Kind() == reflect.Struct {
@@ -305,7 +330,7 @@ func walkObject(decoder *json.Decoder, t reflect.Type, depth int) error {
 			return errors.New("contract: a member is there twice")
 		}
 		seen[name] = true
-		if err = walkExact(decoder, field, depth+1, listBound(t, name)); err != nil {
+		if err = walkExact(decoder, field, depth+1, listBound(t, name, factItems), factItems); err != nil {
 			return err
 		}
 	}

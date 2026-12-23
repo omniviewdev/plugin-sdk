@@ -22,6 +22,7 @@ const (
 	RuleIndexInvalid       = "contract.index-invalid"
 	RuleDetailUnverifiable = "contract.detail-unverifiable"
 	RuleTruncated          = "contract.findings-truncated"
+	RuleNoHost             = "contract.no-host"
 )
 
 // Rule is one rule of the checker: an id, a name, a severity and the one sentence that the host, the CLI and the
@@ -43,12 +44,12 @@ var rules = []Rule{ //nolint:gochecknoglobals // The one table of the rules.
 	{"K003", "revision-too-old", SeverityError,
 		"Needs {surface} revision {n}; this Omniview has {m}. Update Omniview.", true},
 	{"K004", "item-missing", SeverityError, "Uses {item} from {surface}, which this Omniview does not provide.", true},
-	{"K005", "facts-mismatch", SeverityError, "The plugin's files do not match its build record.", false},
-	{"K006", "capability-mismatch", SeverityError, "Declares {capability} but does not serve it, or the reverse.", false},
+	{"K005", "facts-mismatch", SeverityError, "The plugin's files do not match its build record.", true},
+	{"K006", "capability-mismatch", SeverityError, "Declares {capability} but does not serve it, or the reverse.", true},
 	{"K007", "facts-absent", SeverityInfo, "Not verified for this Omniview version.", true},
 	{"K008", "owner-waiting", SeverityError, "Waiting for {owner} {surface}.", false},
 	{"K009", "manifest-invalid", SeverityError, "{path}: {message}", true},
-	{"K010", "data-file-invalid", SeverityError, "{file}: {path}: {message}", false},
+	{"K010", "data-file-invalid", SeverityError, "{file}: {path}: {message}", true},
 	{"K011", "type-error", SeverityError, "{file}: {diagnostic}", false},
 	{"K012", "probe-failed", SeverityError, "Probe {probe} failed: {diff}", false},
 }
@@ -61,6 +62,7 @@ var stageRules = []Rule{ //nolint:gochecknoglobals // The rows that are not of t
 	{RuleDetailUnverifiable, "detail-unverifiable", SeverityInfo,
 		"{count} of {surface} cannot be checked: this index holds no detail and no snapshot stands in for it.", true},
 	{RuleTruncated, "findings-truncated", SeverityInfo, "{n} more findings were left out.", true},
+	{RuleNoHost, "no-host", SeverityInfo, "No host was given, so the surfaces were not checked.", true},
 }
 
 // Rules are the rows of the K table, K001 to K012, in order. The caller must not change the result.

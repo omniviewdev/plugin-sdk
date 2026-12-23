@@ -8,6 +8,9 @@ import (
 // FactsFormat is the format name of a plugin's facts file, as schema/contract/facts/v1.json spells it.
 const FactsFormat = "omniview.plugin-facts/v1"
 
+// FactsFile is the name of the facts file at the root of a plugin archive.
+const FactsFile = "contract.json"
+
 // MaxFactItems is the most items that the facts of one plugin may list, over all its surfaces. A plugin that uses a
 // surface lists the items it uses, so the bound is the size of the largest surface, and a document of this many items
 // is already above MaxIndexBytes.
@@ -91,6 +94,32 @@ func ParseFacts(data []byte) (Facts, error) {
 	return facts, nil
 }
 
+// MarshalFacts writes facts as contract.json holds them: validated as ValidateFacts does it, the uses in the order of
+// their surfaces and each one's items in the order of their keys, two-space indentation and a final newline, an empty
+// list as [] and never null. Facts that ParseFacts would refuse, for their values or their size, are refused. The
+// facts given are not changed.
+func MarshalFacts(facts Facts) ([]byte, error) {
+	if err := ValidateFacts(facts); err != nil {
+		return nil, err
+	}
+	uses := make([]Use, len(facts.Uses))
+	for i, use := range facts.Uses {
+		use.Items = append([]string{}, use.Items...)
+		slices.Sort(use.Items)
+		uses[i] = use
+	}
+	slices.SortFunc(uses, func(a, b Use) int { return strings.Compare(a.Surface, b.Surface) })
+	facts.Uses = uses
+	out, err := marshal(facts)
+	if err != nil {
+		return nil, err
+	}
+	if len(out) > MaxIndexBytes {
+		return nil, ErrIndexTooLarge
+	}
+	return out, nil
+}
+
 // ValidateFacts checks the values of facts that another build wrote, before anything uses them: the format; the
 // plugin's id and version; the build record; the digests and binaries; at most MaxSurfaces surfaces, each an id of the
 // format, once, with a revision in range and at most MaxFactItems items in all, each a key of the format, once; and
@@ -111,9 +140,14 @@ func ValidateFacts(facts Facts) error {
 			return err
 		}
 	}
-	for _, binary := range facts.Binaries {
+	for i, binary := range facts.Binaries {
 		if !validBinary(binary) {
 			return invalid("a binary is not a platform and a sha256 digest")
+		}
+		for _, earlier := range facts.Binaries[:i] {
+			if earlier.OS == binary.OS && earlier.Arch == binary.Arch {
+				return invalid("a platform has two binaries")
+			}
 		}
 	}
 	if err := validateUses(facts.Uses); err != nil {
@@ -273,8 +307,12 @@ func allDigits(text string) bool {
 func isDigit(c byte) bool { return c >= '0' && c <= '9' }
 
 func validBinary(binary Binary) bool {
-	return platformText(binary.OS, false) && platformText(binary.Arch, true) && len(binary.SHA256) == sha256HexBytes &&
-		strings.Trim(binary.SHA256, "0123456789abcdef") == ""
+	return platformText(binary.OS, false) && platformText(binary.Arch, true) && validHexDigest(binary.SHA256)
+}
+
+// validHexDigest is a sha256 digest in lower-case hex, with no prefix.
+func validHexDigest(text string) bool {
+	return len(text) == sha256HexBytes && strings.Trim(text, "0123456789abcdef") == ""
 }
 
 // platformText is lower-case letters and digits, and for an architecture also underscores.
