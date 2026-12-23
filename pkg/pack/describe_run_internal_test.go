@@ -58,7 +58,9 @@ func TestADescribeRunHasACleanEnvironment(t *testing.T) {
 	t.Setenv("OMNIVIEW_TEST_SECRET", "c4n4ry")
 	t.Setenv("HOME", t.TempDir())
 	seen := filepath.Join(t.TempDir(), "seen")
-	binary := script(t, "env > "+seen+"; pwd >> "+seen+"; ls -A \"$HOME\" >> "+seen+"; printf ok")
+	// Quoted for the shell: a temporary folder may hold a space.
+	into := "'" + seen + "'"
+	binary := script(t, "env > "+into+"; pwd >> "+into+"; ls -A \"$HOME\" >> "+into+"; printf ok")
 	out, err := runDescribe(context.Background(), binary, describeDeadline)
 	require.NoError(t, err)
 	require.Equal(t, "ok", string(out))

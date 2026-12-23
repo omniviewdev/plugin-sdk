@@ -49,7 +49,8 @@ func ParseDescribe(data []byte) (Describe, error) {
 	return described, nil
 }
 
-// MarshalDescribe writes a describe document: two-space indentation, a final newline, and an empty list as [].
+// MarshalDescribe writes a describe document: two-space indentation, a final newline, and an empty list as []. It
+// refuses what ParseDescribe would refuse.
 func MarshalDescribe(described Describe) ([]byte, error) {
 	if described.Capabilities == nil {
 		described.Capabilities = []string{}
@@ -57,7 +58,14 @@ func MarshalDescribe(described Describe) ([]byte, error) {
 	if described.Traits.Resource == nil {
 		described.Traits.Resource = []string{}
 	}
-	return marshal(described)
+	data, err := marshal(described)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = ParseDescribe(data); err != nil {
+		return nil, err
+	}
+	return data, nil
 }
 
 // distinctNames is whether each is a name of the characters of a capability or a trait, and none is there twice.

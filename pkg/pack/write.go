@@ -63,24 +63,33 @@ func Write(dst string, members []Member) (err error) {
 	if err != nil {
 		return err
 	}
+	// published is whether dst is this call's: a write that fails leaves none of it, so that it can be tried again.
+	published := false
 	defer func() {
 		if remove := os.Remove(temp.Name()); remove != nil && !errors.Is(remove, fs.ErrNotExist) {
 			err = errors.Join(err, remove)
+		}
+		if err != nil && published {
+			err = errors.Join(err, os.Remove(dst))
 		}
 	}()
 	if err = errors.Join(writeArchive(temp, members), temp.Chmod(fileMode), temp.Close()); err != nil {
 		return err
 	}
 	// A link, unlike a rename, fails when the name is taken.
-	if err = hardLink(temp.Name(), dst); err == nil || errors.Is(err, fs.ErrExist) {
+	if err = hardLink(temp.Name(), dst); err == nil {
+		published = true
+		return nil
+	}
+	if errors.Is(err, fs.ErrExist) {
 		return err
 	}
-	return renameNew(temp.Name(), dst)
+	return renameNew(temp.Name(), dst, &published)
 }
 
 // renameNew gives the whole file at src the name dst on a disk with no hard links. A rename would replace a file, so
 // it looks first, under a lock file that only one writer can make; the name never holds part of a file.
-func renameNew(src, dst string) (err error) {
+func renameNew(src, dst string, published *bool) (err error) {
 	lock := dst + ".lock"
 	held, err := os.OpenFile(lock, os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode)
 	if errors.Is(err, fs.ErrExist) {
@@ -96,7 +105,9 @@ func renameNew(src, dst string) (err error) {
 	case !errors.Is(err, fs.ErrNotExist):
 		return err
 	}
-	return os.Rename(src, dst)
+	err = os.Rename(src, dst)
+	*published = err == nil
+	return err
 }
 
 //nolint:gochecknoglobals // Replaced by a test.

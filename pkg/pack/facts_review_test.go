@@ -146,9 +146,14 @@ func TestAnUnverifiedHostCheckIsReported(t *testing.T) {
 func TestLinksAndBinariesWithNoBackendAreRefused(t *testing.T) {
 	b := fake(t)
 	opts := backendPlugin(t, b)
-	require.NoError(t, os.Symlink(filepath.Join(opts.Binaries, hostPlatform), filepath.Join(opts.Binaries, "linux_386")))
+	// Another platform than this machine's, whose folder is there already.
+	other := "linux_386"
+	if hostPlatform == other {
+		other = "linux_arm64"
+	}
+	require.NoError(t, os.Symlink(filepath.Join(opts.Binaries, hostPlatform), filepath.Join(opts.Binaries, other)))
 	_, err := pack.Build(t.Context(), opts)
-	require.ErrorContains(t, err, "linux_386")
+	require.ErrorContains(t, err, other)
 	noArchive(t, opts)
 
 	dir := fixture(t, "data-only")
@@ -338,7 +343,7 @@ func TestAMissingBinariesFlagIsNamed(t *testing.T) {
 func TestTheGoCommandAsksNoRepository(t *testing.T) {
 	bin := t.TempDir()
 	ran := filepath.Join(t.TempDir(), "ran")
-	require.NoError(t, os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\necho x >> "+ran+"\nexit 1\n"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\necho x >> '"+ran+"'\nexit 1\n"), 0o700))
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("GONOPROXY", "github.com/omniviewdev")
 	t.Setenv("GONOSUMDB", "github.com/omniviewdev")
