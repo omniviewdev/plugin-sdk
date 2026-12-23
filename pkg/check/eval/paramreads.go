@@ -25,12 +25,19 @@ const EveryElement = "*"
 // ParamReads is what the params of a fix and of its rollback read of the object, from the syntax of the check: the
 // expressions themselves, and through them the evidence and the element of each that they read. It does not depend on
 // the subject. A host uses it to refuse a param that reads what it would not show.
+//
+// What a path tells is the values under it. How many elements or members something has is not told: a param that only
+// counts them, as data.map(k, 1) does, reads none of them.
 type ParamReads struct {
-	// Known says the rest is all that is read. It is false for a read by a key that the check does not write, and for
+	// Known says the rest is all that is read. It is false for a name or a key that the walk cannot follow, and for
 	// more reads than the bounds admit: a host then holds the fix to read anything.
 	Known bool
 	// Body holds the paths read of self.body, sorted. A path means the value it names and everything under it; the
 	// empty path is the whole body. A segment is a member name, or EveryElement.
+	//
+	// EveryElement stands for the names of the members too: self.body.data.map(k, k) reads names, and a host checks
+	// them as it checks the names it finds under a path. In a list of name and value pairs, the name that tells what
+	// a value is lies beside it (env.*.value beside env.*.name), so a host looks at the siblings of such a path.
 	Body [][]string
 	// Facts and Bindings hold the names of the facts and of the bindings read, sorted.
 	Facts, Bindings []string
@@ -62,6 +69,30 @@ type readWalk struct {
 	body         map[string][]string
 	facts, bound map[string]bool
 	unknown      bool
+	// function says whether a name is that of a function, such as base64.encode, whose first part is no variable.
+	function func(string) bool
+	// items and elements hold what an evidence value and the element of each were found to give, so that each
+	// expression is walked once however often it is named.
+	items    map[string][]readValue
+	elements []readValue
+	walkedIn bool
+}
+
+// union holds each value of both once. More values than are told of are not known.
+func (w *readWalk) union(a, b []readValue) []readValue {
+	out := slices.Clone(a)
+	for _, v := range b {
+		same := func(have readValue) bool { return have.root == v.root && slices.Equal(have.path, v.path) }
+		if slices.ContainsFunc(out, same) {
+			continue
+		}
+		if len(out) == MaxReadPaths {
+			w.unknown = true
+			return nil
+		}
+		out = append(out, v)
+	}
+	return out
 }
 
 // fixReads is what the params of one fix and of its rollback read. Each expression parsed when the check was compiled.
@@ -69,6 +100,7 @@ func (c *Check) fixReads(env *cel.Env, fix int, expressions []fixExpression) Par
 	w := &readWalk{
 		evidence: make(map[string]celast.Expr, len(c.evidence)), element: "", in: nil, bindings: map[string]bool{},
 		body: map[string][]string{}, facts: map[string]bool{}, bound: map[string]bool{}, unknown: false,
+		function: env.HasFunction, items: map[string][]readValue{}, elements: nil, walkedIn: false,
 	}
 	parsed := func(source string) celast.Expr {
 		ast, problem := c.parse(env, source)
@@ -123,12 +155,17 @@ func (w *readWalk) consume(values []readValue) {
 
 // item is the value of one evidence item.
 func (w *readWalk) item(name string) []readValue {
+	if values, walked := w.items[name]; walked {
+		return values
+	}
 	expr, declared := w.evidence[name]
 	if !declared {
 		w.unknown = true
 		return nil
 	}
-	return w.walk(expr, nil)
+	values := w.walk(expr, nil)
+	w.items[name] = values
+	return values
 }
 
 // member is what selecting a member of the values by a written name gives.
@@ -143,14 +180,14 @@ func (w *readWalk) member(values []readValue, name string) []readValue {
 		case v.root == rootSelf && len(v.path) == 1:
 			w.facts[name] = true
 		case v.root == rootEvidence:
-			out = append(out, w.item(name)...)
+			out = w.union(out, w.item(name))
 		case v.root == rootBody:
-			// The path is bounded before it is copied.
-			if len(v.path) > MaxReadDepth {
+			// The path is bounded before it is copied, and its segments are what the paths are told apart by.
+			if len(v.path) > MaxReadDepth || name == "" || strings.ContainsRune(name, 0) {
 				w.unknown = true
 				continue
 			}
-			out = append(out, readValue{root: rootBody, path: append(slices.Clip(v.path), name)})
+			out = w.union(out, []readValue{{root: rootBody, path: append(slices.Clip(v.path), name)}})
 		}
 	}
 	return out
@@ -159,6 +196,10 @@ func (w *readWalk) member(values []readValue, name string) []readValue {
 // walk records what the expression reads and returns the values it gives that a member can still be selected from.
 // vars are the variables of the comprehensions around it.
 func (w *readWalk) walk(expr celast.Expr, vars map[string][]readValue) []readValue {
+	// Nothing that is found after this can make the reads known again.
+	if w.unknown {
+		return nil
+	}
 	switch expr.Kind() {
 	case celast.IdentKind:
 		return w.ident(expr.AsIdent(), vars)
@@ -182,8 +223,12 @@ func (w *readWalk) walk(expr celast.Expr, vars map[string][]readValue) []readVal
 	return nil
 }
 
+// ident is what a name gives. A name that the walk does not know makes the reads not known: what it could reach is not
+// told.
 func (w *readWalk) ident(name string, vars map[string][]readValue) []readValue {
-	if values, scoped := vars[name]; scoped {
+	// A leading dot names the variable of the check, past every variable of a loop.
+	name, global := strings.CutPrefix(name, ".")
+	if values, scoped := vars[name]; scoped && !global {
 		return values
 	}
 	switch {
@@ -192,9 +237,14 @@ func (w *readWalk) ident(name string, vars map[string][]readValue) []readValue {
 	case name == evidenceVar:
 		return []readValue{{root: rootEvidence, path: nil}}
 	case name == w.element && w.in != nil:
-		return w.member(w.walk(w.in, nil), EveryElement)
+		if !w.walkedIn {
+			w.elements, w.walkedIn = w.member(w.walk(w.in, nil), EveryElement), true
+		}
+		return w.elements
 	case w.bindings[name]:
 		w.bound[name] = true
+	case name != paramsVar && name != nowVar:
+		w.unknown = true
 	}
 	return nil
 }
@@ -216,9 +266,14 @@ func (w *readWalk) call(call celast.CallExpr, vars map[string][]readValue) []rea
 		of := w.walk(args[0], vars)
 		key, written := writtenKey(args[1])
 		if !written {
-			w.unknown = true
+			// A computed key into the body reads any member of what it indexes. What holds no body field, such as a
+			// literal, was read whole when it was walked.
 			w.consume(w.walk(args[1], vars))
-			return nil
+			if slices.ContainsFunc(of, func(v readValue) bool { return v.root != rootBody }) {
+				w.unknown = true
+				return nil
+			}
+			key = EveryElement
 		}
 		if name == operators.OptIndex {
 			w.consume(w.member(of, key))
@@ -227,15 +282,21 @@ func (w *readWalk) call(call celast.CallExpr, vars map[string][]readValue) []rea
 		return w.member(of, key)
 	case operators.Conditional:
 		w.consume(w.walk(args[0], vars))
-		return append(w.walk(args[1], vars), w.walk(args[2], vars)...)
+		return w.union(w.walk(args[1], vars), w.walk(args[2], vars))
 	}
-	if call.IsMemberFunction() {
+	if call.IsMemberFunction() && !w.namespaced(call) {
 		w.consume(w.walk(call.Target(), vars))
 	}
 	for _, arg := range args {
 		w.consume(w.walk(arg, vars))
 	}
 	return nil
+}
+
+// namespaced says the call is of a function whose name has parts, which parses as a call on a variable.
+func (w *readWalk) namespaced(call celast.CallExpr) bool {
+	target := call.Target()
+	return target.Kind() == celast.IdentKind && w.function(target.AsIdent()+"."+call.FunctionName())
 }
 
 // writtenKey is the member that a literal key selects.

@@ -393,6 +393,7 @@ func (c *Check) compileFixes(
 	expressions := c.fixExpressions()
 	if len(expressions) == 0 {
 		c.keepFixes(p, nil, nil)
+		c.tellReads(p, env, nil, advice)
 		return
 	}
 	structs[evidenceType] = evidence
@@ -423,6 +424,12 @@ func (c *Check) compileFixes(
 		}
 	}
 	c.keepFixes(p, expressions, programs)
+	c.tellReads(p, env, expressions, advice)
+}
+
+// tellReads gives each fix of the program what its params read, and says to the author of one whose reads are not
+// known that no host will offer it.
+func (c *Check) tellReads(p *Program, env *cel.Env, expressions []fixExpression, advice *problems) {
 	for i := range p.fixes {
 		at := slices.IndexFunc(c.data.Fixes, func(fix check.Fix) bool { return fix.ID == p.fixes[i].id })
 		p.fixes[i].reads = c.fixReads(env, at, expressions)
@@ -430,7 +437,7 @@ func (c *Check) compileFixes(
 			var found problems
 			c.failf(&found, "fixes["+strconv.Itoa(at)+"]",
 				"what the params read cannot be told, so a host will not offer the fix: "+
-					"read by keys that are written in the expression, and no more than %d paths", MaxReadPaths)
+					"name what is read in the expression, and no more than %d paths", MaxReadPaths)
 			advice.add(found.kept[0])
 		}
 	}

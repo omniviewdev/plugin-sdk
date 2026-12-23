@@ -67,8 +67,13 @@ func TestWhatTheParamsOfAFixRead(t *testing.T) {
 		"elements that are kept": {
 			`self.body.spec.items.filter(i, i.name == "a")`, known("spec.items.*", "spec.items.*.name"),
 		},
-		"a key that is computed": {"self.body.data[evidence.mode]", eval.ParamReads{}},
-		"too deep":               {"self.body" + long, eval.ParamReads{}},
+		// A computed key into the body reads any member of what it indexes, and what the key is made of.
+		"a key that is computed": {"self.body.data[evidence.mode]", known("data.*", "spec.mode")},
+		"a computed index of what holds no body field": {
+			`{"low": 1}[self.facts.status]`, eval.ParamReads{Known: true, Facts: []string{"status"}},
+		},
+		"a computed index of a list that was built": {`[self.body.a][size(self.body.b) - 1]`, known("a", "b")},
+		"too deep": {"self.body" + long, eval.ParamReads{}},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -90,6 +95,83 @@ func TestWhatTheParamsOfAFixRead(t *testing.T) {
 	})
 }
 
+func TestNoWayOfWritingARootHidesItsReads(t *testing.T) {
+	cases := map[string]struct {
+		source string
+		reads  eval.ParamReads
+	}{
+		"self with a leading dot":     {".self.body.data.token", known("data.token")},
+		"evidence with a leading dot": {".evidence.mode", known("spec.mode")},
+		"an empty key":                {`[self.body, self.body[""]][0]`, eval.ParamReads{}},
+		"a key with a NUL":            {`self.body["a\x00b"]`, eval.ParamReads{}},
+		// Each branch of the ternaries holds the three values of the loop variable and one of its own.
+		"a variable that two branches add to": {
+			`(self.facts.status == "a" ? self.body.a : (self.facts.status == "b" ? self.body.b : self.body.c))` +
+				`.map(x, (self.facts.status == "c" ? (self.facts.status == "d" ? x : self.body.p) : ` +
+				`(self.facts.status == "e" ? x : self.body.r)).q)`,
+			eval.ParamReads{Known: true, Body: [][]string{
+				{"a", "*", "q"}, {"b", "*", "q"}, {"c", "*", "q"}, {"p", "q"}, {"r", "q"},
+			}, Facts: []string{"status"}},
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			reads, _ := readsOf(t, map[string]string{"value": tc.source}, nil)
+
+			require.Equal(t, tc.reads, reads)
+		})
+	}
+
+	t.Run("the element with a leading dot", func(t *testing.T) {
+		reads, _ := readsOf(t, map[string]string{"name": ".c.name"}, nil, containers)
+
+		require.Equal(t, known("spec.containers.*.name"), reads)
+	})
+}
+
+// containers makes a check judge each container of its subject.
+func containers(data *check.Check) {
+	data.Each = &check.Each{In: "self.body.spec.containers", As: "c", Key: "c.name"}
+	data.When = "true"
+	data.Evidence = nil
+	data.Message = "A container"
+}
+
+// Each value is kept once: loops over loops over copies of a value are no more work than the expression is long.
+func TestTheWalkOfAPackIsBounded(t *testing.T) {
+	// Eight loops, each over twenty copies of the variable of the one around it.
+	source := "x8"
+	for i := 8; i > 0; i-- {
+		outer := "self.body.items"
+		if i > 1 {
+			outer = "x" + strconv.Itoa(i-1)
+		}
+		copies := outer
+		for range 20 {
+			copies = "(true ? " + outer + " : " + copies + ")"
+		}
+		source = copies + ".map(x" + strconv.Itoa(i) + ", " + source + ")"
+	}
+
+	reads, _ := readsOf(t, map[string]string{"value": source}, nil)
+
+	require.True(t, reads.Known)
+
+	// More values than are told are not known, however they come about.
+	next := 0
+	var branches func(depth int) string
+	branches = func(depth int) string {
+		if depth == 0 {
+			next++
+			return "self.body.f" + strconv.Itoa(next)
+		}
+		return "(true ? " + branches(depth-1) + " : " + branches(depth-1) + ")"
+	}
+	reads, _ = readsOf(t, map[string]string{"value": branches(6) + ".q"}, nil)
+
+	require.Equal(t, eval.ParamReads{}, reads)
+}
+
 // known is the reads of paths of the body, each written with dots.
 func known(paths ...string) eval.ParamReads {
 	reads := eval.ParamReads{Known: true}
@@ -97,6 +179,16 @@ func known(paths ...string) eval.ParamReads {
 		reads.Body = append(reads.Body, strings.Split(path, "."))
 	}
 	return reads
+}
+
+// A fix with no params reads nothing, which is known.
+func TestAFixWithNoParamsReadsNothing(t *testing.T) {
+	reads, issues := readsOf(t, nil, nil)
+
+	require.Equal(t, eval.ParamReads{Known: true}, reads)
+	for _, issue := range issues {
+		require.NotEqual(t, "fixes[0]", issue.Field, issue.Message)
+	}
 }
 
 func TestTheReadsOfAFixHoldThoseOfItsRollbackAndItsElement(t *testing.T) {
