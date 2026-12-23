@@ -580,6 +580,10 @@ type ActionRequest struct {
 	// refuses it. The SDK server registers the run under it, on either lane;
 	// a provider implements nothing for it.
 	OperationID string `json:"operationId,omitempty"`
+	// ExpectedRevision is the Revision of the preview that a person saw. The plugin writes
+	// nothing and answers CONFLICT when the object is no longer at it. A host sets it only
+	// for a plugin that states FeatureActionRevision. Nil pins nothing.
+	ExpectedRevision *string `budget:"free-when-absent" json:"expectedRevision,omitempty"`
 	// DelegationToken is the host's grant to use the owner's connection for this call. It
 	// is required at dispatch, not discovery, for a connection action with a
 	// ConnectionOwner. Only the host sets it, after consent. Route then selects the

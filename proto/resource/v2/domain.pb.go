@@ -4085,8 +4085,13 @@ type ActionInput struct {
 	// action. It is opaque, bound to this call, and never logged. A plugin built before
 	// it refuses the field as unknown, so the grant cannot be dropped silently.
 	DelegationToken []byte `protobuf:"bytes,9,opt,name=delegation_token,json=delegationToken,proto3" json:"delegation_token,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// expected_revision is the revision of the preview that a person saw: the plugin
+	// writes nothing and answers CONFLICT when the object is no longer at it. A host sends
+	// it only to a plugin that states actionRevision. A plugin built before it refuses the
+	// field as unknown.
+	ExpectedRevision *string `protobuf:"bytes,10,opt,name=expected_revision,json=expectedRevision,proto3,oneof" json:"expected_revision,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ActionInput) Reset() {
@@ -4180,6 +4185,13 @@ func (x *ActionInput) GetDelegationToken() []byte {
 		return x.DelegationToken
 	}
 	return nil
+}
+
+func (x *ActionInput) GetExpectedRevision() string {
+	if x != nil && x.ExpectedRevision != nil {
+		return *x.ExpectedRevision
+	}
+	return ""
 }
 
 // Every call negotiates resource wire version independently of utility transports.
@@ -5045,7 +5057,7 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x1c\n" +
 	"\tauthority\x18\x02 \x01(\tR\tauthority\x12\x12\n" +
 	"\x04type\x18\x03 \x01(\tR\x04type\x126\n" +
-	"\x05scope\x18\x04 \x01(\v2 .omniview.resource.v2.QueryScopeR\x05scope\"\xc2\x03\n" +
+	"\x05scope\x18\x04 \x01(\v2 .omniview.resource.v2.QueryScopeR\x05scope\"\x8a\x04\n" +
 	"\vActionInput\x127\n" +
 	"\x05route\x18\x01 \x01(\v2!.omniview.resource.v2.AccessRouteR\x05route\x12E\n" +
 	"\treference\x18\x02 \x01(\v2'.omniview.resource.v2.ResourceReferenceR\treference\x12\x16\n" +
@@ -5056,7 +5068,10 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"\x18expected_descriptor_json\x18\x06 \x01(\fR\x16expectedDescriptorJson\x12!\n" +
 	"\foperation_id\x18\a \x01(\tR\voperationId\x12\x17\n" +
 	"\adry_run\x18\b \x01(\bR\x06dryRun\x12)\n" +
-	"\x10delegation_token\x18\t \x01(\fR\x0fdelegationToken\"\x10\n" +
+	"\x10delegation_token\x18\t \x01(\fR\x0fdelegationToken\x120\n" +
+	"\x11expected_revision\x18\n" +
+	" \x01(\tH\x00R\x10expectedRevision\x88\x01\x01B\x14\n" +
+	"\x12_expected_revision\"\x10\n" +
 	"\x0eFeatureRequest\"$\n" +
 	"\n" +
 	"FeatureSet\x12\x16\n" +
@@ -5313,6 +5328,7 @@ func file_proto_resource_v2_domain_proto_init() {
 	file_proto_resource_v2_domain_proto_msgTypes[52].OneofWrappers = []any{}
 	file_proto_resource_v2_domain_proto_msgTypes[53].OneofWrappers = []any{}
 	file_proto_resource_v2_domain_proto_msgTypes[54].OneofWrappers = []any{}
+	file_proto_resource_v2_domain_proto_msgTypes[57].OneofWrappers = []any{}
 	file_proto_resource_v2_domain_proto_msgTypes[60].OneofWrappers = []any{
 		(*Request_CatalogRequest)(nil),
 		(*Request_Get)(nil),

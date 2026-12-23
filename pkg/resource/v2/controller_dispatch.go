@@ -301,6 +301,10 @@ func (c *Controller[T]) previewAction(
 	if err = c.fenceAction(run, request); err != nil {
 		return sdkaction.Preview{}, err
 	}
+	// A host takes a revision to mean that the run can be held to it, which only a type that pins can.
+	if !run.registration.PinsRevision {
+		preview.Revision = ""
+	}
 	if err = ValidateActionPreview(preview); err != nil {
 		return sdkaction.Preview{}, err
 	}
@@ -453,6 +457,10 @@ func (c *Controller[T]) beginAction(ctx context.Context, request ActionRequest, 
 		run.registration, run.descriptor, err = c.selectAction(run.ctx, request, streaming)
 	} else if run.descriptor.ConnectionOwner == "" {
 		_, err = c.admitCatalog(run.ctx, "", request.Route)
+	}
+	// A handler that does not look at the revision would write whatever the object is at.
+	if err == nil && request.ExpectedRevision != nil && !run.registration.PinsRevision {
+		err = NewError(errorCodeUnsupported, "Action does not run against a revision.")
 	}
 	if err != nil {
 		run.done()

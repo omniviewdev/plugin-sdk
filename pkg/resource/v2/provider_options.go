@@ -50,6 +50,10 @@ type Config[ClientT any] struct {
 	// handler, without it is refused. Each action still needs catalog admission and a
 	// descriptor that declares the arm.
 	DynamicActionAccess bool
+	// DynamicActionRevision declares that ResolveRegistration installs types with PinsRevision, so that the controller
+	// states FeatureActionRevision before it has resolved one. It needs ResolveRegistration, and a resolved
+	// registration that pins without it is refused.
+	DynamicActionRevision bool
 	// ConnectionActions declares the actions of a connection: actions with no
 	// resource type, discovered for a route and an empty type. Nil declares none.
 	ConnectionActions *ConnectionActionRegistration[ClientT]
@@ -104,6 +108,15 @@ type Registration[ClientT any] struct {
 	// descriptor that declares a preview needs it, and an action that declares none is
 	// never previewed: the SDK never calls Action for a dry run.
 	PreviewAction func(context.Context, *ClientT, ActionRequest) (sdkaction.Preview, error)
+	// PinsRevision says that PreviewAction returns the Revision of the object it read, and
+	// that Action and StreamAction write nothing and answer CONFLICT when a request's
+	// ExpectedRevision is no longer that of the object, checked atomically with the write.
+	// The controller states FeatureActionRevision when a registration pins, refuses a
+	// request with ExpectedRevision for one that does not, and clears the Revision of its
+	// previews. An action of a pinning type that cannot be held to a revision returns no
+	// Revision from PreviewAction and answers UNSUPPORTED to a request with
+	// ExpectedRevision.
+	PinsRevision bool
 	// ActionAccess answers the provider arm of availability for the actions whose
 	// descriptor declares Availability.Provider: whether the person's own credential
 	// allows them. A descriptor that declares the arm needs it, and a registration that

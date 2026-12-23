@@ -24,6 +24,8 @@ const (
 	MaxPreviewTextBytes = 256
 	// MaxPreviewBytes is the most a preview takes in its compact JSON encoding.
 	MaxPreviewBytes = 32 << 10
+	// MaxRevisionBytes is the longest revision of a preview or of a request.
+	MaxRevisionBytes = 256
 )
 
 // ChangeOp is what a Change does to the value at its path.
@@ -65,6 +67,10 @@ type Change struct {
 // plugin whose backend can only say that the request would succeed states the change
 // its action makes: a delete is a remove at the empty path.
 //
+// Revision, when a plugin states it, names the version of the object that the preview was made for. It is opaque to a
+// host. A host that runs the action with it as ExpectedRevision asks for a run of that version only: the plugin writes
+// nothing and answers CONFLICT when the object is no longer at it, and the check is atomic with the write.
+//
 // Every entry is a slice element of bounded size, so that a caller can cut a preview
 // by whole entries. Paths, warnings and blockers are UTF-8 text without control
 // characters. Validate holds a preview to the bounds above.
@@ -72,6 +78,19 @@ type Preview struct {
 	Changes  []Change `json:"changes"`
 	Warnings []string `json:"warnings"`
 	Blockers []string `json:"blockers"`
+	Revision string   `json:"revision,omitempty"`
+}
+
+// ValidRevision reports why text cannot be the revision of a preview or of a request: it is empty, longer than
+// MaxRevisionBytes, or not UTF-8 text without control characters.
+func ValidRevision(text string) error {
+	if len(text) > MaxRevisionBytes {
+		return limitError("revision byte budget")
+	}
+	if text == "" || !plainPreviewText(text) {
+		return errors.New("revision must be nonempty UTF-8 text without control characters")
+	}
+	return nil
 }
 
 // previewFrame is the encoding of a preview with no entries. previewValueDepth is how
@@ -89,7 +108,7 @@ const (
 	previewListNodes   = 3 // The lists of changes, warnings and blockers.
 	previewChangeNodes = 5 // A change and its four members.
 	previewJSONNodes   = 1 + previewListNodes + MaxPreviewChanges*previewChangeNodes +
-		MaxPreviewWarnings + MaxPreviewBlockers
+		MaxPreviewWarnings + MaxPreviewBlockers + 1 // The revision.
 )
 
 // Validate admits a preview: its bounds, and the rules of each change, warning and
@@ -109,6 +128,12 @@ func (p *Preview) size() (int, error) {
 		return 0, limitError("preview warning or blocker count")
 	}
 	size := previewFrame
+	if p.Revision != "" {
+		if err := ValidRevision(p.Revision); err != nil {
+			return 0, err
+		}
+		size += len(`,"revision":`) + quotedJSONSize(p.Revision)
+	}
 	for i := range p.Changes {
 		n, err := p.Changes[i].size()
 		if err != nil {
@@ -268,7 +293,11 @@ func (p Preview) MarshalJSON() ([]byte, error) {
 	}
 	out = appendPreviewTexts(append(out, `],"warnings":[`...), p.Warnings)
 	out = appendPreviewTexts(append(out, `],"blockers":[`...), p.Blockers)
-	return append(out, ']', '}'), nil
+	out = append(out, ']')
+	if p.Revision != "" {
+		out = appendQuotedJSON(append(out, `,"revision":`...), p.Revision)
+	}
+	return append(out, '}'), nil
 }
 
 func appendPreviewTexts(out []byte, texts []string) []byte {
@@ -290,7 +319,7 @@ func (p *Preview) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return err
 	}
-	if err = checkActionMembers(fields, "changes", "warnings", "blockers"); err != nil {
+	if err = checkActionMembers(fields, "changes", "warnings", "blockers", "revision"); err != nil {
 		return err
 	}
 	for _, name := range [...]string{"changes", "warnings", "blockers"} {
@@ -318,6 +347,15 @@ func (p *Preview) UnmarshalJSON(data []byte) error {
 	}
 	if out.Blockers, err = decodePreviewTexts(fields["blockers"]); err != nil {
 		return err
+	}
+	if member, present := fields["revision"]; present {
+		// The longest text of a revision, each byte of it written as a six-byte escape, and its quotes.
+		if len(member) > 6*MaxRevisionBytes+2 {
+			return limitError("revision byte budget")
+		}
+		if json.Unmarshal(member, &out.Revision) != nil || out.Revision == "" {
+			return errors.New("invalid preview revision")
+		}
 	}
 	if err = out.Validate(); err != nil {
 		return err

@@ -36,6 +36,12 @@
 //
 // Check is tier 1 of the compatibility checker: a plugin's facts (contract.json, read by ParseFacts) against an index
 // (the SDK's, from SDKIndex, parsed once per process, or a host's), giving a VerifyReport of omniview.verify-report/v1.
+// An entry of uses says what the plugin requires of one surface: the items without which it does not work as built,
+// and Required, the highest revision that brought one of them. A feature that is announced before it is stated (a
+// trait that the index marks negotiated) is not listed, whatever the plugin states of it: a build without it serves the
+// plugin, which loses the feature and nothing else, and a build that was released before the feature was made can learn
+// that only from this file.
+//
 // It reads nothing but its arguments, so a host calls it on every plugin load. Per surface the plugin uses:
 //
 //	K001  no surface of that name in the index           error

@@ -32,6 +32,9 @@ func (c *Controller[T]) registrations(ctx context.Context, route AccessRoute, ty
 		if err = validateActionAccess(r.Actions, r.ActionAccess != nil); err != nil {
 			return nil, err
 		}
+		if !c.cfg.DynamicActionRevision && r.PinsRevision {
+			return nil, NewError("INVALID_REQUEST", "Dynamic action revisions require Config.DynamicActionRevision.")
+		}
 		result = append(result, r)
 	}
 	return result, nil

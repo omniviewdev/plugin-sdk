@@ -1,7 +1,7 @@
 package pack_test
 
 import (
-	"strings"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -72,27 +72,29 @@ func TestManifestKeysAndRevisionsComeFromTheIndex(t *testing.T) {
 	require.NotContains(t, uses, "sdk/handshake@1", "a plugin with no binary speaks no protocol")
 }
 
-func TestARequiredRevisionIsTheHighestSince(t *testing.T) {
-	index := sdkIndex(t)
-	var trait string
-	since := 0
-	for _, surface := range index.Surfaces {
-		if surface.ID != "sdk/resource@5" {
-			continue
-		}
-		for _, item := range surface.Items {
-			if name, found := strings.CutPrefix(item.Key, "trait:"); found && item.Since >= since {
-				trait, since = name, item.Since
+func TestARequiredRevisionIsTheHighestSinceOfWhatEveryBuildMustHave(t *testing.T) {
+	// Two traits of later revisions, of which one is announced before it is stated.
+	index := contract.Index{Surfaces: []contract.Snapshot{}}
+	for _, surface := range sdkIndex(t).Surfaces {
+		if surface.ID == "sdk/resource@5" {
+			surface.Items = slices.Clone(surface.Items)
+			for i := range surface.Items {
+				switch surface.Items[i].Key {
+				case "trait:health":
+					surface.Items[i].Since = 3
+				case "trait:agentValues":
+					surface.Items[i].Since = 4
+				}
 			}
 		}
+		index.Surfaces = append(index.Surfaces, surface)
 	}
-	require.NotEmpty(t, trait)
 	uses := usesOf(t, pack.UsesInput{
-		Index: index, Binary: true, Described: []string{"resource"}, Traits: []string{trait},
+		Index: index, Binary: true, Described: []string{"resource"}, Traits: []string{"agentValues", "health"},
 		Manifest: []byte("id: a\ncapabilities: [resource]\n"),
 	})
-	require.Equal(t, []string{"trait:" + trait}, uses["sdk/resource@5"].Items)
-	require.Equal(t, since, uses["sdk/resource@5"].Required)
+	require.Equal(t, []string{"trait:health"}, uses["sdk/resource@5"].Items)
+	require.Equal(t, 3, uses["sdk/resource@5"].Required)
 }
 
 func TestAnItemTheIndexLacks(t *testing.T) {

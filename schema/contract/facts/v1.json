@@ -59,7 +59,7 @@
           "required": {
             "type": "integer",
             "minimum": 0,
-            "description": "The highest since over the items below. Computed, never declared."
+            "description": "The highest since over the items below. Computed, never declared. An entry says what the plugin requires: a feature that is announced before it is stated (a negotiated trait) is not among the items."
           },
           "items": { "type": "array", "items": { "$ref": "#/$defs/itemKey" }, "uniqueItems": true },
           "digest": {

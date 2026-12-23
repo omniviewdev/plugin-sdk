@@ -114,6 +114,9 @@ func streamActionHandler(srv any, stream grpc.ServerStream) (result error) {
 	if err = checkDispatchPin(in); err != nil {
 		return rpcError(err)
 	}
+	if err = s.owner.admitRevision(stream.Context(), in); err != nil {
+		return rpcError(err)
+	}
 	base, err := streamContext(stream, s)
 	if err != nil {
 		return rpcError(err)

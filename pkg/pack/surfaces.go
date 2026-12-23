@@ -116,6 +116,12 @@ func useOf(index contract.Index, name string, items []string) (contract.Use, err
 			introduced, held := since[key]
 			switch {
 			case held:
+				// A feature that is announced before it is stated is lost on a build without it, and the plugin
+				// loads: the plugin does not require it. Only this file can tell a build that was released before
+				// the feature was made.
+				if _, negotiated := since[contract.NegotiatedKey(key)]; negotiated {
+					continue
+				}
 				use.Items = append(use.Items, key)
 				use.Required = max(use.Required, introduced)
 			case !strings.HasPrefix(key, "key:"):

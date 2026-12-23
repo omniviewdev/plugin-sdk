@@ -162,6 +162,16 @@ func (c *Client) admitActionInput(
 	if err := checkDispatchPin(in); err != nil {
 		return nil, nil, err
 	}
+	if in.ExpectedRevision != nil {
+		// A plugin that does not state the trait is never sent a revision: it would write regardless.
+		features, err := c.negotiateFeatures(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !features.Has(resourcev2.FeatureActionRevision) {
+			return nil, nil, unsupported("action revisions are not supported")
+		}
+	}
 	if in.Delegated() && (streaming || typ == nil) {
 		// The token goes only to the descriptor the caller pinned, on the finite lane:
 		// prepared dispatch needs no discovery of the owner's route, which no catalog

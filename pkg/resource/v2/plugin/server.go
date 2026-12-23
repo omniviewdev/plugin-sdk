@@ -434,6 +434,22 @@ func (s *server) dispatchMutate(ctx context.Context, op *resourcepb.Request_Muta
 		provider.Mutate, encodeRecordResponse)
 }
 
+// admitRevision refuses a request pinned to a revision for a provider that does not state FeatureActionRevision: it
+// would write whatever the object is at.
+func (s *server) admitRevision(ctx context.Context, in resourcev2.ActionRequest) error {
+	if in.ExpectedRevision == nil {
+		return nil
+	}
+	features, err := resourcev2.DetectFeatures(ctx, s.impl)
+	if err != nil {
+		return err
+	}
+	if !features.Has(resourcev2.FeatureActionRevision) {
+		return unsupported("action revisions are not supported")
+	}
+	return nil
+}
+
 // dispatchActionPreview answers a dry run. It is the one path a dry run takes: it calls
 // the provider's PreviewAction and never its Action, whatever else the provider
 // implements, and it answers only a host that announced actionPreview, for an action
@@ -461,6 +477,9 @@ func (s *server) dispatchActionPreview(
 		return nil, err
 	}
 	if err = checkDispatchPin(in); err != nil {
+		return nil, err
+	}
+	if err = s.admitRevision(ctx, in); err != nil {
 		return nil, err
 	}
 	if err = s.checkActionRoute(ctx, actionRoute(op.Action)); err != nil {
@@ -493,6 +512,19 @@ func (s *server) dispatchActionPreview(
 	if err = s.checkActionRoute(ctx, op.Action.GetRoute()); err != nil {
 		return nil, err
 	}
+	// An older host refuses a preview with a member it does not know, and any host takes a revision to mean that the
+	// run can be held to it, which a provider that does not state the feature cannot do.
+	if !announcesFeature(ctx, resourcev2.FeatureActionRevision) {
+		preview.Revision = ""
+	} else if preview.Revision != "" {
+		features, detected := resourcev2.DetectFeatures(ctx, s.impl)
+		if detected != nil {
+			return nil, detected
+		}
+		if !features.Has(resourcev2.FeatureActionRevision) {
+			preview.Revision = ""
+		}
+	}
 	raw, err := preview.MarshalJSON()
 	if err != nil {
 		return nil, err
@@ -513,6 +545,9 @@ func (s *server) dispatchAction(ctx context.Context, op *resourcepb.Request_Acti
 		return nil, err
 	}
 	if err = checkDispatchPin(in); err != nil {
+		return nil, err
+	}
+	if err = s.admitRevision(ctx, in); err != nil {
 		return nil, err
 	}
 	if err = s.checkActionRoute(ctx, actionRoute(op.Action)); err != nil {
