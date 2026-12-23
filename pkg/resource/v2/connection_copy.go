@@ -34,10 +34,26 @@ func sameConnectionPublicConfig(a, b types.Connection) bool {
 	return a.ID == b.ID && a.UID == b.UID && reflect.DeepEqual(a.Data, b.Data)
 }
 
-// A host may submit a snapshot it fetched before editing the target. Its keys and its sign-in are never
-// host-owned configuration.
+// claimOf is what the controller sends of the former ids of the connection with id: without that id and without one
+// given twice. Neither says anything, and both are names that whoever wrote the configuration chose, so they are left
+// out and refuse nothing. It edits former, which is the controller's own copy.
+func claimOf(id string, former types.FormerIDs) types.FormerIDs {
+	kept := former[:0]
+	for _, old := range former {
+		if old != id && !slices.Contains(kept, old) {
+			kept = append(kept, old)
+		}
+	}
+	if len(kept) == 0 {
+		return nil
+	}
+	return kept
+}
+
+// A host may submit a snapshot it fetched before editing the target. Its keys, its sign-in and its former ids are
+// never host-owned configuration.
 func cloneConnectionOverride(connection types.Connection) types.Connection {
-	connection.Keys, connection.SignIn = nil, nil
+	connection.Keys, connection.SignIn, connection.FormerIDs = nil, nil, nil
 	return cloneConnection(connection)
 }
 
@@ -52,6 +68,7 @@ func cloneConnection(connection types.Connection) types.Connection {
 	connection.Lifecycle = copyMetadata(&copier, connection.Lifecycle)
 	connection.Keys = slices.Clone(connection.Keys)
 	connection.SignIn = copyMetadata(&copier, connection.SignIn)
+	connection.FormerIDs = slices.Clone(connection.FormerIDs)
 	// Client is a legacy shared-utility runtime handle, not configuration. Keep
 	// opaque native handles intact, but own JSON containers stored in this field.
 	if value := reflect.ValueOf(connection.Client); value.IsValid() {

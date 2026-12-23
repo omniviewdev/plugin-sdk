@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	"github.com/omniviewdev/plugin-sdk/internal/credentialwire"
+	"github.com/omniviewdev/plugin-sdk/internal/jsonbound"
 )
 
 const (
@@ -51,7 +52,7 @@ const maxSignInLiteral = 6 * maxSignInBytes
 // UnmarshalJSON implements json.Unmarshaler.
 func (s *SignIns) UnmarshalJSON(data []byte) error {
 	// The literals are measured where they lie, before a decoder copies or makes any of them.
-	if longLiteral(data, maxSignInLiteral) {
+	if jsonbound.LongLiteral(data, maxSignInLiteral) {
 		return invalidf("a string of the sign-ins is longer than any of their bounds")
 	}
 	d := json.NewDecoder(bytes.NewReader(data))
@@ -79,25 +80,6 @@ func (s *SignIns) UnmarshalJSON(data []byte) error {
 	}
 	*s = entries
 	return nil
-}
-
-// longLiteral reports whether a string literal of the JSON text holds more than limit bytes between its quotes.
-func longLiteral(data []byte, limit int) bool {
-	start := -1
-	for i := 0; i < len(data); i++ {
-		switch {
-		case data[i] == '"' && start < 0:
-			start = i + 1
-		case data[i] == '"':
-			if i-start > limit {
-				return true
-			}
-			start = -1
-		case data[i] == '\\' && start >= 0:
-			i++
-		}
-	}
-	return false
 }
 
 // readSignIn reads one entry. Its members are kind, value and parameters, so named and each at most once: a decoder of

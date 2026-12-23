@@ -54,6 +54,11 @@ type Config[ClientT any] struct {
 	// states FeatureActionRevision before it has resolved one. It needs ResolveRegistration, and a resolved
 	// registration that pins without it is refused.
 	DynamicActionRevision bool
+	// ConnectionFormerIDs states FeatureConnectionFormerIDs. Set it only if every
+	// connection the lifecycle lists carries in types.Connection.FormerIDs every id it
+	// ever had, or if ids never changed: one missed id can turn a blocked connection
+	// into an allowed one. It needs Lifecycle.
+	ConnectionFormerIDs bool
 	// ConnectionActions declares the actions of a connection: actions with no
 	// resource type, discovered for a route and an empty type. Nil declares none.
 	ConnectionActions *ConnectionActionRegistration[ClientT]

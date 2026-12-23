@@ -126,7 +126,9 @@ func (c *Controller[T]) ApplyConnections(ctx context.Context, connections []type
 		if _, exists := loaded[connection.ID]; exists {
 			return NewError("INVALID_REQUEST", "Connection inventory contains duplicate IDs.")
 		}
-		loaded[connection.ID] = cloneConnection(*connection)
+		owned := cloneConnection(*connection)
+		owned.FormerIDs = claimOf(owned.ID, owned.FormerIDs)
+		loaded[connection.ID] = owned
 	}
 	c.configMu.Lock()
 	defer c.configMu.Unlock()
@@ -199,6 +201,7 @@ func (c *Controller[T]) applyInventory(
 	// Host overlays omit private credentials. Merge only into the ephemeral
 	// effective inventory, never into the host-owned desired overlay.
 	c.inheritOverlayCredentials(effective, native, overrides)
+	c.inheritFormerIDs(effective, native, overrides)
 	changed, retired := c.stageInventory(effective)
 	c.mu.Unlock()
 	var err error
@@ -241,6 +244,25 @@ func (c *Controller[T]) applyInventory(
 	}
 	c.mu.Unlock()
 	return c.classify(nil, err)
+}
+
+// inheritFormerIDs runs under mu and gives each override the former ids of the native connection with its id,
+// whatever the override changed: a claim is of the id, and not of the client configuration that credentials and keys
+// follow. An override whose native connection is no longer listed keeps the claim it had, as it keeps credentials; a
+// listed one that claims nothing wins.
+func (c *Controller[T]) inheritFormerIDs(effective, native, overrides map[string]types.Connection) {
+	for id := range overrides {
+		source, listed := native[id]
+		if !listed {
+			source = c.connections[id]
+		}
+		if len(source.FormerIDs) == 0 {
+			continue
+		}
+		connection := effective[id]
+		connection.FormerIDs = source.FormerIDs
+		effective[id] = connection
+	}
 }
 
 // inheritOverlayCredentials runs under mu and never changes desired overrides.
@@ -365,9 +387,10 @@ func (c *Controller[T]) UpdateConnection(ctx context.Context, connection types.C
 	if err := c.applyInventory(ctx, c.nativeConnections, overrides, disabled); err != nil {
 		return types.Connection{}, err
 	}
-	// Return the published keys and sign-in without exposing inherited private data or runtime handles.
+	// Return the published keys, sign-in and former ids without exposing inherited private data or runtime handles.
 	c.mu.Lock()
 	connection.Keys, connection.SignIn = c.connections[connection.ID].Keys, c.connections[connection.ID].SignIn
+	connection.FormerIDs = c.connections[connection.ID].FormerIDs
 	c.mu.Unlock()
 	return cloneConnection(connection), nil
 }

@@ -45,7 +45,7 @@ func (c *Client) ApplyConnectionOverlay(ctx context.Context, overlay resourcev2.
 //
 //nolint:musttag // Nested types.Connection retains its established JSON field names.
 func encodeConnectionOverlay(overlay resourcev2.ConnectionOverlay) ([]byte, error) {
-	overlay.Upserts = connectionMembers{keys: true, signIn: false}.list(overlay.Upserts)
+	overlay.Upserts = forPlugin().list(overlay.Upserts)
 	if err := resourcev2.ValidateConnectionOverlay(overlay); err != nil {
 		return nil, err
 	}

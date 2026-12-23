@@ -127,6 +127,22 @@ type Connection struct {
 	// only to a host that announced the connection sign-in trait.
 	SignIn link.SignIns `budget:"free-when-absent" json:"signIn,omitempty"`
 
+	// FormerIDs are the ids that this same connection had before, at most [MaxFormerIDs], each at most
+	// ident.MaxConnectionIDBytes: a plugin that changes how it makes ids says what a connection was called, so that a
+	// host keeps what a person set for it. When to state resourcev2.FeatureConnectionFormerIDs, and why a missed id
+	// matters, is said there. They are the plugin's: a host never writes them, and they travel only to a host that
+	// announced the trait. An effective connection carries those of the native connection with its id, whatever an
+	// override changed, and keeps them while that connection is no longer listed.
+	//
+	// A host is told only that each is text of a bounded size. An id may name the connection itself or be given twice
+	// (the SDK's controller leaves both out), may be another connection's present id, and may be claimed by two
+	// connections. It is about the ids of the same plugin only, and it may only narrow access, never widen it. A
+	// connection that the host added, or an override whose native connection is gone (as after a restart of the
+	// plugin), counts as if the trait were not stated. An id may hold control or bidirectional characters: clean it
+	// before it is shown.
+	// +optional
+	FormerIDs FormerIDs `budget:"free-when-absent" json:"formerIds,omitempty"`
+
 	// ID is the unique identifier for the connection that makes sense to the plugin implementation.
 	// +required
 	ID string `json:"id"`

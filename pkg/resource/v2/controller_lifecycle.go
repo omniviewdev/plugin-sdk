@@ -532,6 +532,7 @@ func (c *Controller[T]) CheckConnection(ctx context.Context, id string) (status 
 	}
 	if status.Connection != nil {
 		owned := cloneConnection(*status.Connection)
+		owned.FormerIDs = claimOf(owned.ID, owned.FormerIDs)
 		status.Connection = &owned
 	}
 	return status, err
