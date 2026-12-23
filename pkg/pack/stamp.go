@@ -3,7 +3,6 @@ package pack
 import (
 	"bytes"
 	"encoding/json"
-	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -11,44 +10,64 @@ import (
 
 // Stamping writes another version or id into a packed file. A file in which nothing differs keeps its source bytes.
 
-// stampManifest writes version and id, where set and different, into the top-level keys of a manifest.
+// stampManifest writes version and id, where set and different, into the top-level keys of a manifest. A manifest with
+// no version is given the key, as a host does at install.
 func stampManifest(data []byte, version, id string) ([]byte, error) {
 	return rewriteYAML(data, func(document *yaml.Node) bool {
 		if len(document.Content) != 1 || document.Content[0].Kind != yaml.MappingNode {
 			return false
 		}
 		changed := false
-		members := document.Content[0].Content
-		for i := 0; i+1 < len(members); i += 2 {
-			value := ""
-			switch members[i].Value {
-			case "version":
-				value = version
-			case "id":
-				value = id
+		mapping := document.Content[0]
+		for key, value := range map[string]string{"id": id, "version": version} {
+			held := member(mapping, key)
+			if value == "" || held.Value == value {
+				continue
 			}
-			if value != "" && members[i+1].Value != value {
-				members[i+1].SetString(value)
-				changed = true
+			changed = true
+			if held.Kind != 0 {
+				held.SetString(value)
+				continue
 			}
+			var name, text yaml.Node
+			name.SetString(key)
+			text.SetString(value)
+			mapping.Content = append(mapping.Content, &name, &text)
 		}
 		return changed
 	})
 }
 
-// stampChecks moves the id of each check of a pack from one owner's prefix to another's. No member of the format names
-// a check of a pack by its id.
+// stampChecks moves what a check pack says of its own plugin from one id to another: the ids of its checks, the check
+// ids that a binding of findings filters by, and the plugin of each action of a fix and of its rollback. A target keeps
+// its provider, which names resources and not the plugin's install.
 func stampChecks(data []byte, from, to string) ([]byte, error) {
 	return rewriteYAML(data, func(document *yaml.Node) bool {
 		if len(document.Content) != 1 {
 			return false
 		}
 		changed := false
+		checkID := func(id *yaml.Node) {
+			if rest, found := strings.CutPrefix(id.Value, from+"/"); found {
+				id.Value, changed = to+"/"+rest, true
+			}
+		}
+		plugin := func(action *yaml.Node) {
+			if id := member(action, "plugin"); id.Value == from {
+				id.Value, changed = to, true
+			}
+		}
 		for _, check := range member(document.Content[0], "checks").Content {
-			id := member(check, "id")
-			if rest, found := strings.CutPrefix(id.Value, from); found {
-				id.Value = to + rest
-				changed = true
+			checkID(member(check, "id"))
+			bindings := member(check, "bind").Content
+			for i := 1; i < len(bindings); i += 2 {
+				for _, id := range member(member(bindings[i], "findings"), "checks").Content {
+					checkID(id)
+				}
+			}
+			for _, fix := range member(check, "fixes").Content {
+				plugin(member(fix, "action"))
+				plugin(member(member(fix, "rollback"), "action"))
 			}
 		}
 		return changed
@@ -90,38 +109,86 @@ const yamlIndent = 2
 
 func readable(data []byte, document *yaml.Node) bool { return yaml.Unmarshal(data, document) == nil }
 
-// stampVisualPack moves the id of a visual pack from one owner's prefix to another's, and changes no other byte. A
-// document that is not an object is returned as it is, for its validator to refuse.
-func stampVisualPack(data []byte, from, to string) ([]byte, error) {
-	id, start, end := topLevelID(data)
-	rest, found := strings.CutPrefix(id, from)
-	if !found {
-		return data, nil
-	}
-	moved, err := json.Marshal(to + rest)
-	if err != nil {
-		return nil, err
-	}
-	return slices.Concat(data[:start], moved, data[end:]), nil
+// stampVisualPack moves the id of a visual pack from one plugin id to another, and the providers that its graph hints
+// target under the old id: a host drops a whole pack whose graph names another provider without a selector. The targets
+// of styles keep their provider, which names resources. No other byte changes.
+func stampVisualPack(data []byte, from, to string) []byte {
+	data = rewriteJSON(data, []string{"id"}, func(id string) (string, bool) {
+		rest, found := strings.CutPrefix(id, from+"/")
+		return to + "/" + rest, found
+	})
+	return rewriteJSON(data, []string{"graph", "types", anyElement, "target", "provider"}, func(id string) (string, bool) {
+		return to, id == from
+	})
 }
 
-// topLevelID is the text of the id member of a JSON object and the bytes that hold it, or "" when there is none.
-func topLevelID(data []byte) (string, int, int) {
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
-		return "", 0, 0
+const anyElement = "*"
+
+// rewriteJSON replaces the strings at path, where edit says so, and no other byte. A document that is not of the path's
+// shape is returned as it is, for its validator to refuse.
+func rewriteJSON(data []byte, path []string, edit func(string) (string, bool)) []byte {
+	if len(path) == 0 {
+		return rewriteString(data, edit)
 	}
+	var out []byte
+	copied := 0
+	for _, value := range valuesAt(data, path[0]) {
+		start, end := value[0], value[1]
+		//nolint:gosec // valuesAt gives offsets inside data, in order.
+		out = append(append(out, data[copied:start]...), rewriteJSON(data[start:end], path[1:], edit)...)
+		copied = end
+	}
+	if copied == 0 {
+		return data
+	}
+	return append(out, data[copied:]...)
+}
+
+func rewriteString(data []byte, edit func(string) (string, bool)) []byte {
+	var text string
+	if json.Unmarshal(data, &text) != nil {
+		return data
+	}
+	moved, changed := edit(text)
+	if !changed {
+		return data
+	}
+	quoted, err := json.Marshal(moved)
+	if err != nil {
+		return data
+	}
+	return quoted
+}
+
+// valuesAt is where the values that step leads to begin and end: the member of that name of an object, or for
+// anyElement every element of an array. It is empty for a document of another shape.
+func valuesAt(data []byte, step string) [][2]int {
+	opening := json.Delim('{')
+	if step == anyElement {
+		opening = '['
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	if token, err := decoder.Token(); err != nil || token != opening {
+		return nil
+	}
+	var found [][2]int
 	for decoder.More() {
-		key, err := decoder.Token()
+		follow := step == anyElement
+		if !follow {
+			key, err := decoder.Token()
+			if err != nil {
+				break
+			}
+			follow = key == step
+		}
 		var raw json.RawMessage
-		if err != nil || decoder.Decode(&raw) != nil {
+		if decoder.Decode(&raw) != nil {
 			break
 		}
-		var id string
-		if key == "id" && json.Unmarshal(raw, &id) == nil {
+		if follow {
 			end := int(decoder.InputOffset())
-			return id, end - len(raw), end
+			found = append(found, [2]int{end - len(raw), end})
 		}
 	}
-	return "", 0, 0
+	return found
 }

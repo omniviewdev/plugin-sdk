@@ -46,8 +46,9 @@ func NewMember(name string, data []byte) Member {
 }
 
 // Write writes the members to a new file at dst: the manifest first, then contract.json, then the rest by name. It
-// refuses a name that a host would not extract as it is, and two names that are equal under case folding. It writes a
-// temporary file beside dst and gives it the name only when it is whole, and never replaces a file.
+// refuses a name that is not portable, and two names that are equal under case folding. It writes a temporary file
+// beside dst and gives it the name only when it is whole, and never replaces a file. The same members give the same
+// bytes from the same Go version: compress/gzip may encode them otherwise in another.
 func Write(dst string, members []Member) (err error) {
 	members = slices.Clone(members)
 	if err = checkNames(members); err != nil {
@@ -68,9 +69,33 @@ func Write(dst string, members []Member) (err error) {
 	if err = errors.Join(writeArchive(temp, members), temp.Chmod(fileMode), temp.Close()); err != nil {
 		return err
 	}
-	// A link, unlike a rename, fails when the name is taken.
-	return os.Link(temp.Name(), dst)
+	// A link, unlike a rename, fails when the name is taken. A disk with no hard links gets a copy.
+	if err = hardLink(temp.Name(), dst); err == nil || errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	return copyNew(temp.Name(), dst)
 }
+
+// copyNew copies src to a new file at dst, and leaves none when it cannot write the whole of it.
+func copyNew(src, dst string) (err error) {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, in.Close()) }()
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	if err = errors.Join(err, out.Close()); err != nil {
+		return errors.Join(err, os.Remove(dst))
+	}
+	return nil
+}
+
+//nolint:gochecknoglobals // Replaced by a test.
+var hardLink = os.Link
 
 func rank(name string) int {
 	order := [...]string{manifestName, contract.FactsFile}
@@ -87,8 +112,8 @@ func checkNames(members []Member) error {
 	files := map[string]bool{}
 	for _, member := range members {
 		name := member.Name
-		if !fs.ValidPath(name) || name == "." || strings.ContainsAny(name, "\\:\x00") {
-			return fmt.Errorf("pack: %q is not a path inside the archive", name)
+		if !fs.ValidPath(name) || name == "." || !portable(name) {
+			return fmt.Errorf("pack: %q is not a portable path inside the archive", name)
 		}
 		if reserved(name) {
 			return fmt.Errorf("pack: %q is in a folder that the host keeps for itself", name)
@@ -102,6 +127,48 @@ func checkNames(members []Member) error {
 			}
 			spelled[folded] = prefix
 			files[folded] = files[folded] || file
+		}
+	}
+	return nil
+}
+
+// portable reports whether every part of a slash-separated name is one that any disk holds as it is spelled: printable
+// ASCII with none of the characters that Windows refuses, no trailing dot or space, and no name of a Windows device.
+func portable(name string) bool {
+	for part := range strings.SplitSeq(name, "/") {
+		if strings.TrimRight(part, ". ") != part || strings.ContainsFunc(part, func(r rune) bool {
+			return r < ' ' || r > '~' || strings.ContainsRune(`\:?*<>|"`, r)
+		}) {
+			return false
+		}
+		stem, _, _ := strings.Cut(part, ".")
+		if windowsDevice(strings.ToUpper(strings.TrimRight(stem, " "))) {
+			return false
+		}
+	}
+	return true
+}
+
+func windowsDevice(stem string) bool {
+	switch stem {
+	case "CON", "PRN", "AUX", "NUL":
+		return true
+	}
+	number, found := strings.CutPrefix(stem, "COM")
+	if !found {
+		number, found = strings.CutPrefix(stem, "LPT")
+	}
+	return found && len(number) == 1 && number >= "1" && number <= "9"
+}
+
+// checkDataOnly refuses what a host takes for an executable in a plugin that runs nothing.
+func checkDataOnly(members []Member) error {
+	for _, member := range members {
+		name := strings.ToLower(member.Name)
+		base := path.Base(name)
+		if strings.HasPrefix(name, "bin/") || strings.HasPrefix(name, "backend/bin/") || base == "plugin" ||
+			base == "plugin.exe" {
+			return fmt.Errorf("pack: a plugin of data only cannot hold %q", member.Name)
 		}
 	}
 	return nil
@@ -147,7 +214,10 @@ func (m Member) copyTo(out io.Writer) (err error) {
 	}
 	sum := sha256.New()
 	if _, err = io.CopyN(io.MultiWriter(out, sum), file, m.size); err != nil {
-		return errChanged
+		if errors.Is(err, io.EOF) {
+			return errChanged
+		}
+		return err
 	}
 	if hex.EncodeToString(sum.Sum(nil)) != m.digest {
 		return errChanged

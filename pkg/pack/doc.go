@@ -7,7 +7,7 @@
 // bytes. A UI file and a binary are hashed where they are listed and the hash is checked as they are written.
 //
 // Write writes the members as a tar.gz whose bytes depend only on the members: no time, no owner, fixed modes and one
-// order. It never replaces a file.
+// order, for one Go version. It never replaces a file.
 //
 // The package runs nothing and reads nothing from the network.
 package pack

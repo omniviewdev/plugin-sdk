@@ -11,10 +11,12 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
+	"github.com/omniviewdev/plugin-sdk/pkg/theme"
 )
 
 // The bounds of what one pack reads into memory.
@@ -90,6 +92,11 @@ func Collect(src Source) (Package, error) {
 	if err = checkNames(c.members); err != nil {
 		return Package{}, err
 	}
+	if meta.IsDataOnly() {
+		if err = checkDataOnly(c.members); err != nil {
+			return Package{}, err
+		}
+	}
 	return Package{Manifest: meta, Members: c.members}, nil
 }
 
@@ -104,23 +111,49 @@ func (c *collector) add(name string, data []byte) {
 	c.members = append(c.members, member)
 }
 
-// file reads the file of the source at name, of at most limit bytes, within what one pack may hold.
+// file reads the file of the source at name, of at most limit bytes, within what one pack may hold. A file that is
+// already held is given as it is held: what is written is what was checked.
 func (c *collector) file(name string, limit int) ([]byte, error) {
+	if i, held := c.held[name]; held {
+		if len(c.members[i].data) > limit {
+			return nil, fmt.Errorf("pack: %q: %w", name, errTooLarge)
+		}
+		return c.members[i].data, nil
+	}
 	data, err := readFile(c.src.Dir, name, min(limit, maxDataBytes-c.read))
 	c.read += len(data)
 	return data, err
 }
 
-// declared reads a file that the manifest names; one that is not there is K010.
+// declared reads a file that the manifest names; one that is not there or is too large is K010.
 func (c *collector) declared(name string, limit int) ([]byte, error) {
 	data, err := c.file(name, limit)
-	if errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errTooLarge) {
 		return nil, invalidData(name, nil)
 	}
 	return data, err
 }
 
-var errIrregular = errors.New("a link or a file that is not regular is not packed")
+var (
+	errIrregular = errors.New("a link or a file that is not regular is not packed")
+	errTooLarge  = errors.New("the file is larger than its bound")
+)
+
+// spelled reports whether the folder of root that holds name lists it with these letters: a disk that does not tell
+// case apart opens a file by another spelling, which another disk and a host would not.
+func spelled(root *os.Root, name string) error {
+	entries, err := fs.ReadDir(root.FS(), path.Dir(name))
+	if err != nil {
+		return err
+	}
+	base := path.Base(name)
+	for _, entry := range entries {
+		if entry.Name() == base {
+			return nil
+		}
+	}
+	return fs.ErrNotExist
+}
 
 // openRegular opens the file at the slash-separated name inside dir, through an os.Root, and refuses a name that is not
 // a plain relative path, a link at any step of it and anything but a regular file.
@@ -141,6 +174,9 @@ func openRegular(dir, name string) (io.Reader, int64, func() error, error) {
 			continue
 		}
 		if listed, err = root.Lstat(filepath.FromSlash(name[:i])); err != nil {
+			return fail(err)
+		}
+		if err = spelled(root, name[:i]); err != nil {
 			return fail(err)
 		}
 		if listed.Mode()&fs.ModeSymlink != 0 || i < len(name) && !listed.IsDir() {
@@ -176,7 +212,7 @@ func readFile(dir, name string, limit int) ([]byte, error) {
 		return nil, err
 	}
 	if size > int64(limit) || out.Len() > limit {
-		return nil, fmt.Errorf("pack: %q is larger than %d bytes", name, limit)
+		return nil, fmt.Errorf("pack: %q is larger than %d bytes: %w", name, limit, errTooLarge)
 	}
 	return out.Bytes(), nil
 }
@@ -191,7 +227,7 @@ func (c *collector) present(name string, limit int) ([]byte, bool, error) {
 }
 
 // documents adds the README and licence files of the root, and the licence files beside the data members. A theme
-// bundle holds only the two of the root that a host allows, as text it accepts.
+// bundle holds only the two of the root that a host allows, as text it accepts and within the size it reads.
 func (c *collector) documents(meta *config.PluginMeta) error {
 	bundle := meta.IsThemeBundle()
 	names := []string{"README.md", "LICENSE"}
@@ -209,7 +245,11 @@ func (c *collector) documents(meta *config.PluginMeta) error {
 		if _, held := c.held[name]; held {
 			continue
 		}
-		data, ok, err := c.present(name, maxDataBytes)
+		limit := maxDataBytes
+		if bundle {
+			limit = theme.MaxFileSize
+		}
+		data, ok, err := c.present(name, limit)
 		if err != nil {
 			return err
 		}
@@ -226,25 +266,119 @@ func (c *collector) documents(meta *config.PluginMeta) error {
 	return nil
 }
 
-// icon adds the file that icon_url names, when it is a path and not an address.
+// maxIconBytes is the most bytes of an icon that a host serves.
+const maxIconBytes = 256 << 10
+
+// icon adds the file that icon_url names, when it is a path and not an address. It must be one that a host serves: an
+// svg, png, webp or jpeg image of at most maxIconBytes. A theme bundle holds none.
 func (c *collector) icon(meta *config.PluginMeta) error {
-	name := strings.TrimPrefix(meta.IconURL, "./")
-	if name == "" || strings.Contains(name, "://") || strings.HasPrefix(name, "data:") {
+	declared := strings.TrimSpace(meta.IconURL)
+	if declared == "" || strings.Contains(declared, "://") || strings.HasPrefix(declared, "data:") {
 		return nil
 	}
-	data, err := c.declared(name, maxDataBytes)
+	name := path.Clean(declared)
+	if strings.ContainsAny(declared, "\\:?#\x00") || !fs.ValidPath(name) || name == "." || iconMatches(name) == nil ||
+		meta.IsThemeBundle() {
+		return invalidData(manifestName, nil)
+	}
+	data, err := c.iconBytes(name)
 	if err != nil {
 		return err
+	}
+	if !iconMatches(name)(data) {
+		return invalidData(name, nil)
 	}
 	c.add(name, data)
 	return nil
 }
 
+// iconBytes reads the icon: the file that the UI build listed under that name, else the file of the source.
+func (c *collector) iconBytes(name string) ([]byte, error) {
+	i := slices.IndexFunc(c.src.UIFiles, func(file contract.UIFile) bool { return file.Path == name })
+	if i < 0 {
+		return c.declared(name, maxIconBytes)
+	}
+	data, err := readFile(c.src.UIDir, name, maxIconBytes)
+	if errors.Is(err, errTooLarge) {
+		return nil, invalidData(name, nil)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if sum := sha256.Sum256(data); hex.EncodeToString(sum[:]) != c.src.UIFiles[i].SHA256 {
+		return nil, fmt.Errorf("pack: %q: %w", name, errChanged)
+	}
+	return data, nil
+}
+
+// iconMatches is the test of the bytes of an icon of that name, or nil for a name that a host serves no icon by.
+func iconMatches(name string) func([]byte) bool {
+	prefix := func(magic string) func([]byte) bool {
+		return func(data []byte) bool { return bytes.HasPrefix(data, []byte(magic)) }
+	}
+	switch strings.ToLower(path.Ext(name)) {
+	case ".svg":
+		return svgDocument
+	case ".png":
+		return prefix("\x89PNG\r\n\x1a\n")
+	case ".jpg", ".jpeg":
+		return prefix("\xFF\xD8\xFF")
+	case ".webp":
+		return func(data []byte) bool {
+			return len(data) >= webpHeader && string(data[:4]) == "RIFF" && string(data[8:webpHeader]) == "WEBP"
+		}
+	}
+	return nil
+}
+
+// webpHeader is the bytes that say a file is WebP: "RIFF", the size and "WEBP".
+const webpHeader = 12
+
+// svgDocument is a host's rule of an SVG icon: after an optional byte order mark, XML declaration, comments and a
+// doctype with no internal subset, the svg element.
+func svgDocument(data []byte) bool {
+	rest := bytes.TrimPrefix(data, []byte("\xEF\xBB\xBF"))
+	for {
+		rest = bytes.TrimLeft(rest, " \t\r\n")
+		var end string
+		switch {
+		case bytes.HasPrefix(rest, []byte("<?")):
+			end = "?>"
+		case bytes.HasPrefix(rest, []byte("<!--")):
+			end = "-->"
+		case bytes.HasPrefix(rest, []byte("<!DOCTYPE")):
+			closing := bytes.IndexByte(rest, '>')
+			if closing < 0 || bytes.IndexByte(rest[:closing], '[') >= 0 {
+				return false
+			}
+			rest = rest[closing+1:]
+			continue
+		default:
+			after, found := bytes.CutPrefix(rest, []byte("<svg"))
+			return found && len(after) > 0 && strings.IndexByte(" \t\r\n>/", after[0]) >= 0
+		}
+		at := bytes.Index(rest, []byte(end))
+		if at < 0 {
+			return false
+		}
+		rest = rest[at+len(end):]
+	}
+}
+
 // ui lists the files that the UI build listed; they are read as they are written.
-func (c *collector) ui(*config.PluginMeta) error {
+func (c *collector) ui(meta *config.PluginMeta) error {
+	switch {
+	case meta.HasUICapabilities() && len(c.src.UIFiles) == 0:
+		return errors.New("pack: the manifest declares the ui capability and no UI files were given")
+	case !meta.HasUICapabilities() && len(c.src.UIFiles) > 0:
+		return errors.New("pack: UI files were given and the manifest declares no ui capability")
+	}
 	for _, file := range c.src.UIFiles {
 		if !strings.HasPrefix(file.Path, "assets/") {
 			return fmt.Errorf("pack: %q is not under assets/", file.Path)
+		}
+		if _, held := c.held[file.Path]; held {
+			continue
 		}
 		_, size, closeFile, err := openRegular(c.src.UIDir, file.Path)
 		if err != nil {

@@ -51,23 +51,29 @@ func loadManifest(data []byte) (config.PluginMeta, error) {
 	return meta, nil
 }
 
-// moved is the id prefixes of a stamp that changes the plugin's id.
+// moved is the ids of a stamp, and whether it changes the plugin's id.
 func (c *collector) moved(meta *config.PluginMeta) (string, string, bool) {
-	return c.sourceID + "/", meta.ID + "/", c.sourceID != meta.ID
+	return c.sourceID, meta.ID, c.sourceID != meta.ID
 }
 
 func (c *collector) themes(meta *config.PluginMeta) error {
 	if meta.Themes == nil {
 		return nil
 	}
+	seen := map[string]bool{}
 	for _, name := range meta.Themes.Families {
 		data, err := c.declared(name, theme.MaxFileSize)
 		if err != nil {
 			return err
 		}
-		if _, err = theme.ParseFamily(meta.ID, data); err != nil {
+		family, err := theme.ParseFamily(meta.ID, data)
+		if err != nil {
 			return invalidData(name, err)
 		}
+		if seen[family.ID] {
+			return invalidData(name, nil)
+		}
+		seen[family.ID] = true
 		c.add(name, data)
 	}
 	return nil
@@ -85,13 +91,17 @@ func (c *collector) checks(meta *config.PluginMeta) error {
 		if err != nil {
 			return err
 		}
+		// The source is decoded before it is stamped: a stamp encodes one document, whatever the file holds.
+		if packs[i], err = check.DecodePack(data); err != nil {
+			return invalidData(name, err)
+		}
 		if moved {
 			if data, err = stampChecks(data, from, to); err != nil {
 				return err
 			}
-		}
-		if packs[i], err = check.DecodePack(data); err != nil {
-			return invalidData(name, err)
+			if packs[i], err = check.DecodePack(data); err != nil {
+				return invalidData(name, err)
+			}
 		}
 		c.add(name, data)
 	}
@@ -130,20 +140,25 @@ func packOf(issue check.Issue, packs []check.Pack) int {
 func (c *collector) visuals(meta *config.PluginMeta) error {
 	from, to, moved := c.moved(meta)
 	var last string
+	var failed error
 	_, err := visuals.ValidateDeclared(*meta, func(name string, limit int) ([]byte, error) {
 		last = name
 		data, err := c.file(name, limit)
 		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, errTooLarge) {
+				failed = err
+			}
 			return nil, err
 		}
 		if moved && meta.Visuals != nil && slices.Contains(meta.Visuals.Packs, name) {
-			if data, err = stampVisualPack(data, from, to); err != nil {
-				return nil, err
-			}
+			data = stampVisualPack(data, from, to)
 		}
 		c.add(name, data)
 		return data, nil
 	})
+	if failed != nil {
+		return failed
+	}
 	if err == nil {
 		return nil
 	}
