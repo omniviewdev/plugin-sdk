@@ -69,8 +69,8 @@ func (s *ancillaryServer) applyOverlay(
 	}
 	for i := range wire.Upserts {
 		overlay.Upserts[i] = wire.Upserts[i].Connection
-		// A provider is given no sign-in: it is its own to say.
-		overlay.Upserts[i].SignIn = nil
+		// A provider is given no sign-in and no former ids: they are its own to say.
+		forPlugin().trim(&overlay.Upserts[i])
 		if wire.Upserts[i].SensitiveData != nil {
 			overlay.Upserts[i].SetSensitiveData(*wire.Upserts[i].SensitiveData)
 		}
@@ -114,7 +114,7 @@ func (s *ancillaryServer) updateConfiguredConnection(
 	if err := decodeConnection(r.ConnectionJson, &in); err != nil {
 		return nil, err
 	}
-	in.SignIn = nil
+	forPlugin().trim(&in)
 	v, err := p.UpdateConnection(ctx, in)
 	if err != nil {
 		return nil, err

@@ -170,6 +170,9 @@ func NewController[T any](cfg Config[T]) (*Controller[T], error) {
 	if cfg.DynamicActionRevision && cfg.ResolveRegistration == nil {
 		return nil, NewError("INVALID_REQUEST", "Dynamic action revisions require an exact registration resolver.")
 	}
+	if cfg.ConnectionFormerIDs && cfg.Lifecycle == nil {
+		return nil, NewError("INVALID_REQUEST", "Former connection IDs require a connection lifecycle.")
+	}
 	for _, r := range cfg.Registrations {
 		if r.Type == "" {
 			return nil, NewError("INVALID_REQUEST", "Registration requires an exact type.")
@@ -306,6 +309,9 @@ func (c *Controller[T]) Features(ctx context.Context) (FeatureSet, error) {
 			FeatureConnectionReadiness,
 			FeatureConnectionOverlay,
 		)
+	}
+	if c.cfg.ConnectionFormerIDs {
+		features.Traits = append(features.Traits, FeatureConnectionFormerIDs)
 	}
 	if c.cfg.ConnectionMetadata != nil {
 		features.Traits = append(features.Traits, FeatureConnectionMetadata)

@@ -131,6 +131,10 @@ const (
 	// in: types.Connection.SignIn. A plugin sends it only on calls that announce it, for
 	// the reason that FeatureConnectionKeys gives.
 	FeatureConnectionSignIn Feature = "connectionSignIn"
+	// FeatureConnectionFormerIDs is stated by a plugin whose every listed connection
+	// carries every id it had before (types.Connection.FormerIDs), and announced by a
+	// host that reads them. A plugin sends neither to a host that did not announce it.
+	FeatureConnectionFormerIDs Feature = "connectionFormerIds"
 	// FeaturePointReads is announced by a host that reads Dimension.SelectsID and
 	// opens point reads (see ScopeForPointRead). A plugin sends the declaration only
 	// on calls that announce it, so a host that predates it never receives a field its
@@ -251,6 +255,7 @@ var knownFeatures = []Feature{
 	FeatureLinkKeys,
 	FeatureConnectionKeys,
 	FeatureConnectionSignIn,
+	FeatureConnectionFormerIDs,
 	FeaturePointReads,
 	FeatureSearchMetadata,
 	FeatureTypePresentation,
@@ -283,6 +288,7 @@ var negotiatedFeatures = []Feature{
 	FeatureLinkKeys,
 	FeatureConnectionKeys,
 	FeatureConnectionSignIn,
+	FeatureConnectionFormerIDs,
 	FeaturePointReads,
 	FeatureSearchMetadata,
 	FeatureTypePresentation,

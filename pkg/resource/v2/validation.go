@@ -16,6 +16,7 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	"github.com/omniviewdev/plugin-sdk/pkg/link"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -239,6 +240,23 @@ func validateConfiguredKeys(connection reflect.Value) error {
 	}
 	if err := link.ValidateSignIns(signIn); err != nil {
 		return invalid(err.Error())
+	}
+	former, ok := reflect.TypeAssert[types.FormerIDs](connection.FieldByName("FormerIDs"))
+	if !ok {
+		return invalid("invalid former connection ids")
+	}
+	return validateFormerIDs(former)
+}
+
+// validateFormerIDs bounds what a connection claims to have been called. The error holds no id.
+func validateFormerIDs(former types.FormerIDs) error {
+	if len(former) > types.MaxFormerIDs {
+		return invalid("a connection has too many former ids")
+	}
+	for _, id := range former {
+		if len(id) > ident.MaxConnectionIDBytes || text(id, true) != nil {
+			return invalid("a former id of a connection is empty, too long or not UTF-8")
+		}
 	}
 	return nil
 }
