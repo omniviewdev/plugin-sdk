@@ -50,6 +50,8 @@ type catalogProjection struct {
 	typePresentation bool
 	// statusConditions: TypePresentation.StatusConditions.
 	statusConditions bool
+	// agentValues: ResourceType.AgentValues.
+	agentValues bool
 	// dryRun: Capability.DryRun.
 	dryRun bool
 	// dryRunStated is not an announcement but the provider's own state: whether it stated
@@ -70,6 +72,7 @@ func catalogProjectionOf(ctx context.Context, features resourcev2.FeatureSet) ca
 		searchMetadata:   announcesFeature(ctx, resourcev2.FeatureSearchMetadata),
 		typePresentation: announcesFeature(ctx, resourcev2.FeatureTypePresentation),
 		statusConditions: announcesFeature(ctx, resourcev2.FeatureStatusConditions),
+		agentValues:      announcesFeature(ctx, resourcev2.FeatureAgentValues),
 		dryRun:           announcesFeature(ctx, resourcev2.FeatureMutationDryRun),
 		dryRunStated:     features.Has(resourcev2.FeatureMutationDryRun),
 		patch:            announcesFeature(ctx, resourcev2.FeatureMutationPatch),

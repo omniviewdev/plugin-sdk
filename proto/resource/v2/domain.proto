@@ -201,6 +201,11 @@ message ResourceType {
   // Sent only on calls that announce the typePresentation feature, so a receiver
   // that predates the field never sees it.
   TypePresentation presentation = 21;
+  // Whether AI agents may read the values of this type: "hidden" or
+  // "readable"; empty says nothing, and a host then follows
+  // history.sensitive. Sent only on calls that announce the agentValues
+  // feature, so a receiver that predates the field never sees it.
+  string agent_values = 22;
 }
 
 // FieldPath names one place in the body of a record by its plain keys, from the

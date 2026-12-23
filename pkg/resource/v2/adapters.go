@@ -173,6 +173,7 @@ func toResourceType(v ResourceType) *resourcepb.ResourceType {
 		}
 	}
 	p.History = toHistoryPolicy(v.History)
+	p.AgentValues = string(v.AgentValues)
 	p.Keys = toKeyFields(v.Keys)
 	p.Presentation = toTypePresentation(v.Presentation)
 	for i, query := range v.NativeQueries {
@@ -531,6 +532,7 @@ func (d *adapterDecoder) resourceType(p *resourcepb.ResourceType) ResourceType {
 		}
 	}
 	v.History = d.historyPolicy(p.History)
+	v.AgentValues = AgentValues(p.GetAgentValues())
 	v.Keys = d.keyFields(p.GetKeys())
 	v.Presentation = d.typePresentation(p.GetPresentation())
 	for i, query := range p.NativeQueries {

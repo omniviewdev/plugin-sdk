@@ -1119,6 +1119,9 @@ func validateCatalogTypes(c Catalog) error {
 		if err := validateHistory(t.History); err != nil {
 			return err
 		}
+		if err := validateAgentValues(t.AgentValues); err != nil {
+			return err
+		}
 		if err := text(t.Type, true); err != nil {
 			return err
 		}

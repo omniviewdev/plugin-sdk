@@ -154,6 +154,12 @@ const (
 	// block and takes the status word from StatusField. A plugin built on an SDK
 	// without the member ignores the announcement and declares none.
 	FeatureStatusConditions Feature = "statusConditions"
+	// FeatureAgentValues is announced by a host that reads
+	// ResourceType.AgentValues. A plugin sends the member only on calls that
+	// announce it, so a host that predates it never receives a field its strict
+	// admission would refuse, and hides from agents what History marks sensitive.
+	// A plugin built on an SDK without the member declares none.
+	FeatureAgentValues Feature = "agentValues"
 	// FeatureMutationDryRun is stated by a plugin whose SDK reads MutationRequest.DryRun
 	// and Capability.DryRun, and refuses a dry run, before its provider is called, for a
 	// capability that does not declare it. A host that reads capabilities with the flag
@@ -234,6 +240,7 @@ var knownFeatures = []Feature{
 	FeatureSearchMetadata,
 	FeatureTypePresentation,
 	FeatureStatusConditions,
+	FeatureAgentValues,
 	FeatureMutationDryRun,
 	FeatureMutationPatch,
 	FeatureConnectionMetadata,
@@ -263,6 +270,7 @@ var negotiatedFeatures = []Feature{
 	FeatureSearchMetadata,
 	FeatureTypePresentation,
 	FeatureStatusConditions,
+	FeatureAgentValues,
 	FeatureMutationDryRun,
 	FeatureMutationPatch,
 }

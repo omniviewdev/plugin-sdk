@@ -262,6 +262,20 @@ A plugin that declares nothing, or is built on an SDK without these fields, gets
 
 `history` is an optional message field (16) of `ResourceType` and `track` an optional string field (4) of `FactField`; `contract.ResourceWire` is unchanged. They travel under the announced extension feature `historyDeclarations` (`FeatureHistoryDeclarations`), independent of `derivedFacts` and `environmentIdentity`: `Client` announces it on every call with the other extension features it understands, and a plugin sends the fields only on a call that announced it. A host built on an SDK that has no such fields never announces it, so it never receives a field its strict unknown-field admission would refuse, whatever else it announced, and a plugin built on such an SDK declares none and ignores the announcement. Host and plugin can be upgraded in either order; a type is recorded under its declarations once both have the fields.
 
+### What agents may read
+
+`History.Sensitive` answers whether history records a type's values. `ResourceType.AgentValues` answers a different question, whether an AI agent may read them, and a host applies `ResourceType.HiddenFromAgents`:
+
+| `AgentValues` | An agent is given | For example |
+|---|---|---|
+| not said (empty) | what `History.Sensitive` says: hidden for a sensitive type, readable for any other | a Kubernetes Secret, sensitive for history |
+| `AgentValuesHidden` (`hidden`) | no value of the body, nor anything read from it | a Helm release, whose chart facts are history and whose body holds rendered Secrets |
+| `AgentValuesReadable` (`readable`) | the object, a sensitive type's too | a ConfigMap, kept out of history as arbitrary user configuration |
+
+For a hidden type a host still gives an agent what says which object it is and what it holds: the identity, the names of the keys, and single metadata values such as a timestamp or a count. This is not access control: the person's own window is unchanged, no permission is granted and no action is hidden: who may run an action, and what it may return to an agent, is declared on the action.
+
+The member travels only to a host that announced `agentValues` (`FeatureAgentValues`). A host that predates it is sent the rest of the type and follows `History.Sensitive`, which hides less than a `hidden` declaration on a type that is not sensitive.
+
 ### Relationships
 
 A relationship says why two resources are linked, and its vocabulary is closed, so a host that reads declarations from many plugins reads one language. A `RelationshipType` is a core type or a plugin's own relation named `<plugin>.<name>`. It describes meaning only: it never authorizes following a link or reading its target.
