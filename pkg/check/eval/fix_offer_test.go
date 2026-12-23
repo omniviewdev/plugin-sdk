@@ -78,7 +78,7 @@ func TestAFixIsBoundFromTheEvaluationOfItsPart(t *testing.T) {
 	require.Equal(t, "scale", call.ID)
 	// The bytes are the contract: a whole number is written with no fraction.
 	params := `{"double":6,"element":"bad2","evidence":"bad2","param":3,"self":"failed"}`
-	require.Equal(t, params, string(call.Params))                      //nolint:testifylint // The bytes.
+	require.Equal(t, params, string(call.Params))
 	require.Equal(t, `{"name":"bad2","was":3}`, string(call.Rollback)) //nolint:testifylint // The bytes.
 }
 
