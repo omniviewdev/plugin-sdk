@@ -13,6 +13,7 @@ import (
 
 	"github.com/omniviewdev/plugin-sdk/internal/cliexit"
 	agentcli "github.com/omniviewdev/plugin-sdk/pkg/agent/cli"
+	packcli "github.com/omniviewdev/plugin-sdk/pkg/pack/cli"
 	themecli "github.com/omniviewdev/plugin-sdk/pkg/theme/cli"
 )
 
@@ -82,6 +83,7 @@ func newRoot() *cobra.Command {
 	root.AddCommand(
 		themecli.NewCommand(),
 		agentcli.NewCommand(),
+		packcli.NewCommand(),
 	)
 	return root
 }

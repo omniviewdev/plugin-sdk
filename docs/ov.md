@@ -11,8 +11,36 @@ ov --version
 | --- | --- | --- |
 | `theme` | Create, lint, report on, preview, pack, import and export theme plugins. | [Author an Omniview theme plugin](themes.md), [theme import and export](theme-interchange.md) |
 | `agent` | Create an agent pack (instructions, prompts and skills), check it with the loader's rules, and run its evals with a command you name. | [Agent packs](agent-packs.md) |
+| `plugin` | Pack a plugin with what it uses, and describe its binary. | [Pack a plugin](#pack-a-plugin) |
 
 More groups are added to this table as they ship.
+
+## Pack a plugin
+
+`ov plugin pack` makes the archives of a plugin. It compiles nothing: build first.
+
+```sh
+GOOS=linux GOARCH=amd64 go build -o build/linux_amd64/plugin ./pkg   # one folder per platform
+(cd ui && pnpm run build)                                             # omniviewBundleV1() writes ui/dist/ui-facts.json
+ov plugin pack --binaries build --version 1.2.3
+```
+
+It writes `dist/<id>-<os>_<arch>.tar.gz` for each binary, or `dist/<id>.tar.gz` for a plugin with no backend, and never replaces a file. Each archive holds `plugin.yaml`, `contract.json`, the README and licence files, the files that the manifest declares, the files that the UI build listed and the binary. A file that nothing declares is not packed, and a link is refused. The same inputs give the same bytes with the same Go version.
+
+`contract.json` says which surfaces and items the plugin uses. `pack` computes it: from the binary of your system, run in describe mode, from the manifest, and from `ui-facts.json`. One binary for your system is therefore needed beside any other, built from the same SDK module and Go version as they are.
+
+| Flag | Meaning |
+| --- | --- |
+| `--dir` | Root of the plugin's source, `.` by default. `pack` runs `go list` here to find the SDK module. |
+| `--binaries` | Folder of `<os>_<arch>/plugin[.exe]`. |
+| `--ui`, `--out` | The built UI (`<dir>/ui/dist`) and the folder for the archives (`<dir>/dist`). |
+| `--version`, `--id` | Stamp a version or another id into the packed files. Build the binary and the UI with that id. |
+| `--host`, `--host-sdk` | Check against a host: its contract index folder and the `plugin-sdk` module folder it pins. Both or neither. |
+| `--facts-only` | Write `<out>/contract.json` and no archive. |
+
+`ov plugin describe <binary>` prints what a binary registered. It runs only a binary that links the SDK module of `--dir`, and only when that SDK can describe.
+
+A binary in describe mode gets `PATH`, the temporary folders and an empty home, and is killed after 10 seconds. That bounds a run; it is not a sandbox. Run `pack` and `describe` only on binaries you built.
 
 ## Install
 

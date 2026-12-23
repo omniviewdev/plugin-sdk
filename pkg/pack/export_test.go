@@ -3,6 +3,26 @@ package pack
 // CheckDataOnly is the rule of the members of a plugin of data only.
 var CheckDataOnly = checkDataOnly //nolint:gochecknoglobals // A test's name for it.
 
+// Isolate and FindModule are the process isolation of a describe run and the question pack asks the Go command.
+//
+//nolint:gochecknoglobals // A test's names for them.
+var (
+	Isolate    = isolate
+	FindModule = findModule
+)
+
+// BinaryName is the name that a binary of the platform has in the folder of binaries.
+var BinaryName = binaryName //nolint:gochecknoglobals // A test's name for it.
+
+// Tools are what Build takes from outside itself.
+type Tools = tools
+
+// WithTools gives opts other tools than the machine's.
+func WithTools(opts Options, with Tools) Options {
+	opts.tools = with
+	return opts
+}
+
 // SetLink replaces the hard link that Write makes, and returns what puts it back.
 func SetLink(link func(from, to string) error) func() {
 	earlier := hardLink
