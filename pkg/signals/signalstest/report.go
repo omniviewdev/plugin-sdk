@@ -87,7 +87,9 @@ func isText(e *signals.Error) bool {
 // kindOf names, for a failure of a call, the kind of the error that the host would read: the code of the status that a
 // call through the glue returned, or the kind that the provider's error has. It never holds the text of the error.
 func kindOf(err error) string {
-	if s, ok := status.FromError(err); ok && s.Code() != codes.Unknown {
+	// A typed error is read before a status that it wraps, as the glue reads it.
+	var typed *signals.ProviderError
+	if s, ok := status.FromError(err); ok && s.Code() != codes.Unknown && !errors.As(err, &typed) {
 		return s.Code().String()
 	}
 	switch signals.ProviderErrorKindOf(err) {
@@ -105,6 +107,8 @@ func kindOf(err error) string {
 		return codes.ResourceExhausted.String()
 	case signals.FailCanceled:
 		return codes.Canceled.String()
+	case signals.FailDenied:
+		return codes.PermissionDenied.String()
 	case signals.FailInternal:
 		return codes.Internal.String()
 	}

@@ -348,6 +348,7 @@ func TestATypedProviderErrorKeepsItsCode(t *testing.T) {
 		{"unavailable", signals.Unavailable(secret), codes.Unavailable, signals.FailUnavailable},
 		{"deadline", signals.DeadlineExceeded(secret), codes.DeadlineExceeded, signals.FailDeadline},
 		{"too large", signals.TooLarge(secret), codes.ResourceExhausted, signals.FailTooLarge},
+		{"denied", signals.Denied(secret), codes.PermissionDenied, signals.FailDenied},
 		{"a typed error that is wrapped", errors.Join(errors.New("reading"), signals.Unavailable(secret)),
 			codes.Unavailable, signals.FailUnavailable},
 		{"an error that is not typed", secret, codes.Internal, signals.FailInternal},

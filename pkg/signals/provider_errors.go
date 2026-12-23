@@ -13,7 +13,7 @@ import (
 type ProviderErrorKind string
 
 // The kinds of a failure, which the hub's error table reads as unsupported, not found, invalid, unavailable, deadline,
-// too large and failed.
+// too large, denied and failed.
 const (
 	// FailUnsupported is a read that the provider does not serve.
 	FailUnsupported ProviderErrorKind = "unsupported"
@@ -29,6 +29,8 @@ const (
 	FailTooLarge ProviderErrorKind = "tooLarge"
 	// FailCanceled is a read that its caller gave up.
 	FailCanceled ProviderErrorKind = "canceled"
+	// FailDenied is a read that the source refused to this credential.
+	FailDenied ProviderErrorKind = "denied"
 	// FailInternal is every other failure: an error that is not typed, and a provider that broke the contract.
 	FailInternal ProviderErrorKind = "internal"
 )
@@ -36,7 +38,8 @@ const (
 // ProviderErrorKinds returns every kind.
 func ProviderErrorKinds() []ProviderErrorKind {
 	return []ProviderErrorKind{
-		FailUnsupported, FailNotFound, FailInvalid, FailUnavailable, FailDeadline, FailTooLarge, FailCanceled, FailInternal,
+		FailUnsupported, FailNotFound, FailInvalid, FailUnavailable, FailDeadline, FailTooLarge, FailCanceled, FailDenied,
+		FailInternal,
 	}
 }
 
@@ -58,6 +61,8 @@ func (k ProviderErrorKind) Sentence() string {
 		return "the answer is larger than the provider can send"
 	case FailCanceled:
 		return "the read was canceled"
+	case FailDenied:
+		return "the provider was not allowed to read this"
 	case FailInternal:
 	}
 	return "the provider failed"
@@ -98,6 +103,11 @@ func DeadlineExceeded(cause error) error { return &ProviderError{kind: FailDeadl
 
 // TooLarge returns the error of an answer that is more than the provider can send.
 func TooLarge(cause error) error { return &ProviderError{kind: FailTooLarge, cause: cause} }
+
+// Denied returns the error of a read that the source refused: the credential is not accepted or is not allowed to do
+// it, such as an HTTP 401 or 403. A person is then told that access was denied, and not that the read is not
+// supported or that the source could not be reached.
+func Denied(cause error) error { return &ProviderError{kind: FailDenied, cause: cause} }
 
 // ProviderErrorKindOf returns the kind of a failure: the kind of the first typed error in the chain, FailDeadline for a
 // context that ran out and FailCanceled for one that was canceled, and FailInternal for every other error. A typed

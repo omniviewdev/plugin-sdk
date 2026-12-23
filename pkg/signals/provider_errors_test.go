@@ -25,6 +25,7 @@ func TestATypedProviderErrorIsOfItsKindAndSaysTheSentenceOfItsKind(t *testing.T)
 		{signals.FailUnavailable, signals.Unavailable},
 		{signals.FailDeadline, signals.DeadlineExceeded},
 		{signals.FailTooLarge, signals.TooLarge},
+		{signals.FailDenied, signals.Denied},
 	} {
 		kind, build := tc.kind, tc.build
 		t.Run(string(kind), func(t *testing.T) {
@@ -41,6 +42,8 @@ func TestATypedProviderErrorIsOfItsKindAndSaysTheSentenceOfItsKind(t *testing.T)
 }
 
 func TestEveryKindHasASentenceOfItsOwn(t *testing.T) {
+	require.Contains(t, signals.ProviderErrorKinds(), signals.FailDenied)
+	require.NotEqual(t, signals.FailInternal.Sentence(), signals.FailDenied.Sentence())
 	seen := map[string]signals.ProviderErrorKind{}
 	for _, kind := range signals.ProviderErrorKinds() {
 		sentence := kind.Sentence()

@@ -123,7 +123,7 @@ func scanLines(r io.Reader, sz sizes, beforeRead func(), emit func(piece) bool) 
 				return errScanStopped
 			}
 			carry = carry[:0]
-		case errors.Is(err, bufio.ErrBufferFull):
+		case errors.Is(controlCause(err), bufio.ErrBufferFull):
 			carry = append(carry, part...)
 			// A cut waits for the bytes after it that say whether it falls inside a colour sequence.
 			for len(carry) >= sz.line+maxSGRBytes {
@@ -144,8 +144,9 @@ func scanLines(r io.Reader, sz sizes, beforeRead func(), emit func(piece) bool) 
 // finish ends the scan at the error that the stream returned, with the bytes that no line break ended: the last line of
 // a stream that ended, which is delivered, and nothing of a stream that failed.
 func (s *splitter) finish(last []byte, err error) error {
-	isEnded := endedBy(err)
-	if !isEnded && !errors.Is(err, io.EOF) {
+	control := controlCause(err)
+	isEnded := endedBy(control)
+	if !isEnded && !errors.Is(control, io.EOF) {
 		return err
 	}
 	if len(last) > 0 && !s.cut(last) {
