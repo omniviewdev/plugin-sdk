@@ -208,7 +208,7 @@ func cut(expression string, params map[string]param) (template, *Error) {
 	for at := 0; ; {
 		token, start, end, ok := nextToken(expression, at)
 		if !ok {
-			return t, mapping("a string of the expression is not closed")
+			return t, mapping("the expression has an unclosed string, a return in a comment or a backslash outside a string")
 		}
 		if placed && token != "}" && token != "," {
 			return t, mapping("a placeholder is not the whole value of a matcher")
@@ -259,8 +259,9 @@ func placeholder(token string) (string, bool) {
 }
 
 // nextToken returns the token of the expression from at, past space and comments, with where it starts and ends, and
-// the empty token at the end of the expression. A string is one token with its quotes. It returns false for a string
-// that is not closed. Of what is no string it reads only what a matcher is made of: words, =~ and single bytes.
+// the empty token at the end of the expression. A string is one token with its quotes. It returns false for what it
+// cannot read as the server does: a string that is not closed, a comment with a return in it and a backslash outside a
+// string. Of what is no string it reads only what a matcher is made of: words, =~ and single bytes.
 func nextToken(expression string, at int) (string, int, int, bool) {
 	for at < len(expression) {
 		switch expression[at] {
@@ -268,11 +269,15 @@ func nextToken(expression string, at int) (string, int, int, bool) {
 			at++
 			continue
 		case '#':
-			if line := strings.IndexByte(expression[at:], '\n'); line >= 0 {
-				at += line + 1
-				continue
+			next := commentEnd(expression, at)
+			if next < 0 {
+				return "", at, at, false
 			}
-			return "", len(expression), len(expression), true
+			at = next
+			continue
+		case '\\':
+			// No token of the server's begins with one outside a string.
+			return "", at, at, false
 		}
 		end := at + 1
 		switch c := expression[at]; {
@@ -290,6 +295,19 @@ func nextToken(expression string, at int) (string, int, int, bool) {
 		return expression[at:end], at, end, true
 	}
 	return "", at, at, true
+}
+
+// commentEnd returns where the comment that begins at at ends, past its newline, and -1 for one with a return that no
+// newline follows: the server ends a comment there, and reads what comes after it.
+func commentEnd(expression string, at int) int {
+	line, next := expression[at:], len(expression)
+	if end := strings.IndexByte(line, '\n'); end >= 0 {
+		line, next = strings.TrimSuffix(line[:end], "\r"), at+end+1
+	}
+	if strings.IndexByte(line, '\r') >= 0 {
+		return -1
+	}
+	return next
 }
 
 // stringEnd returns where the string that opens at at ends, past its closing quote, and -1 when it has none. A raw

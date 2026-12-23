@@ -230,6 +230,10 @@ func TestAPlaceholderInAStringOrACommentIsInvalidMapping(t *testing.T) {
 		"outside a selector":        `sum(a, machine=~"{{machine}}")`,
 		"after a closed selector":   `a{job="x"} or b,machine=~"{{machine}}"}`,
 		"a string that is not shut": `a{machine=~"{{machine}}"} or "`,
+		// The server ends a comment at a return, and would read what follows it.
+		"a return in a comment":        "a{ # \r} or b{\n machine=~\"{{machine}}\"}",
+		"a return that ends the text":  "a{machine=~\"{{machine}}\"} # c\r",
+		"a backslash outside a string": `a{machine=~"{{machine}}"} \`,
 	} {
 		_, err := recipe.Compile(with(expression), []signals.QuerySubject{machine("", "m")})
 		requireStatus(t, signals.StatusInvalidMapping, err, name)
@@ -239,6 +243,7 @@ func TestAPlaceholderInAStringOrACommentIsInvalidMapping(t *testing.T) {
 		"a{job=\"#\", machine=~\"{{machine}}\"} # it's \"quoted\n",
 		`a{job="}\"{",machine=~"{{machine}}"}`,
 		"a{ # the machine\n machine =~ \"{{machine}}\" # end\n}",
+		"a{ # lines that end with a return and a newline\r\n machine=~\"{{machine}}\"}",
 		"label_replace(a{machine=~\"{{machine}}\"}, `b'`, '\\'', \"c\", \"\")",
 	} {
 		want := strings.Replace(expression, "{{machine}}", "m", 1)

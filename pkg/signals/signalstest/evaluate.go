@@ -186,6 +186,9 @@ func (q *queries) evaluateRange(
 		q.add(RuleFixtures, "the window of the fixtures has no second point of a grid")
 		return
 	}
+	// A response holds at most signals.MaxPoints points of all its series, so a window that is long for them is read in
+	// part.
+	w.To = min(w.To, w.From+int64(signals.MaxPoints/len(compiled.Subjects)-1)*w.Step)
 	due := q.holds(e, compiled, func(int) int64 { return w.From + w.Step })
 	response, ok := q.askRecipe(ctx, e, ev, compiled, signals.ReadWindow{Range: &w})
 	if !ok {

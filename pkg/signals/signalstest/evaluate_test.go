@@ -222,6 +222,15 @@ func edit(kind signals.Kind, change func(*signals.Frame)) func([]signals.Frame) 
 	}
 }
 
+// A response holds no more than signals.MaxPoints points, so a window that is long for the series of the kit is read in
+// part.
+func TestALongWindowIsReadWithinWhatAResponseHolds(t *testing.T) {
+	e := &evaluator{}
+	fx := e.fixtures()
+	fx.Window.To = fx.Window.From + signals.MaxPoints/2*fx.Window.Step
+	require.Empty(t, signalstest.Check(t, e, fx))
+}
+
 // A subject of the fixtures may be named as the series of no subject would be.
 func TestTheSeriesOfNoSubjectIsOfNone(t *testing.T) {
 	e := &evaluator{}
