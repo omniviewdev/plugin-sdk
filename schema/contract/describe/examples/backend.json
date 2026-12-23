@@ -1,0 +1,15 @@
+{
+  "format": "omniview.plugin-describe/v1",
+  "id": "kubernetes",
+  "capabilities": [
+    "exec",
+    "resource",
+    "settings"
+  ],
+  "traits": {
+    "resource": [
+      "health",
+      "sourceSessions"
+    ]
+  }
+}

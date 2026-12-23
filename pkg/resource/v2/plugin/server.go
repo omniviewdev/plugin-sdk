@@ -265,6 +265,12 @@ func (s *server) dispatch(ctx context.Context, r *resourcepb.Request) (*resource
 	}
 }
 
+// Features are the traits of the provider this transport serves, as a plugin's description of itself states them: what
+// the provider has, before anything a host's call adds or withholds. It starts no client.
+func (p *GRPCPlugin) Features(ctx context.Context) (resourcev2.FeatureSet, error) {
+	return resourcev2.DetectFeatures(ctx, p.Impl)
+}
+
 func (s *server) dispatchFeatures(ctx context.Context) (*resourcepb.Response, error) {
 	out := &resourcepb.Response{}
 	features, err := resourcev2.DetectFeatures(ctx, s.impl)

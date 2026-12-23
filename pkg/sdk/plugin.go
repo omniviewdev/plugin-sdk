@@ -87,33 +87,40 @@ type Plugin struct {
 	// meta holds metadata for the plugin, found inside of the plugin.yaml
 	// file in the same directory as the plugin.
 	meta config.PluginMeta
+	// describe is whether this run only describes the plugin (see DescribeEnvironment).
+	describe bool
 }
 
 // NewPlugin creates a new plugin with the given configuration. This should be instantiated
 // within your main function for your plugin and passed to the Register* functions to add
 // capabilities to the plugin.
 func NewPlugin(opts PluginOpts) *Plugin {
-	path, err := state.OpenPluginRoot(opts.ID)
-	if err != nil {
-		panic(err)
-	}
-	defer path.Close()
-	if pathErr := state.RejectSymlink(path, "plugin.yaml"); pathErr != nil {
-		panic(pathErr)
-	}
-	file, err := path.Open("plugin.yaml")
-	if err != nil {
-		panic(err)
-	}
-	defer file.Close()
+	describe := describeRequested()
+	meta := config.PluginMeta{ID: opts.ID}
+	// A describe run opens no state and reads no manifest (see DescribeEnvironment).
+	if !describe { //nolint:nestif // The manifest load as it was, under the one branch that describe mode adds.
+		path, err := state.OpenPluginRoot(opts.ID)
+		if err != nil {
+			panic(err)
+		}
+		defer path.Close()
+		if pathErr := state.RejectSymlink(path, "plugin.yaml"); pathErr != nil {
+			panic(pathErr)
+		}
+		file, err := path.Open("plugin.yaml")
+		if err != nil {
+			panic(err)
+		}
+		defer file.Close()
 
-	// load in the plugin configuration
-	meta := config.PluginMeta{}
-	if err = meta.Load(file); err != nil {
-		panic(err)
-	}
-	if meta.ID != opts.ID {
-		panic("plugin.yaml ID differs from requested plugin ID")
+		// load in the plugin configuration
+		meta = config.PluginMeta{}
+		if err = meta.Load(file); err != nil {
+			panic(err)
+		}
+		if meta.ID != opts.ID {
+			panic("plugin.yaml ID differs from requested plugin ID")
+		}
 	}
 
 	pages, err := resolveSettingsPages(&opts)
@@ -183,6 +190,7 @@ func NewPlugin(opts PluginOpts) *Plugin {
 	}
 
 	return &Plugin{
+		describe:         describe,
 		telemetry:        live.New(telemetry.LevelFromEnv()),
 		Log:              sdkLogger,
 		LogLevel:         level,
@@ -304,6 +312,10 @@ func (p *Plugin) SetLogLevel(level logging.Level) {
 // removes legacy .devinfo records.
 // It serves CurrentProtocolVersion; the manifest does not name a protocol.
 func (p *Plugin) Serve() {
+	if p.describe {
+		p.describeAndReturn()
+		return
+	}
 	p.profiler = p.startProfiling()
 	if p.hostConnections == nil {
 		p.hostConnections = &hostconnections.Binding{}

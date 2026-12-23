@@ -1,0 +1,73 @@
+package contract
+
+import "slices"
+
+// DescribeFormat is the format name of the document that a plugin binary prints of itself, as
+// schema/contract/describe/v1.json spells it.
+const DescribeFormat = "omniview.plugin-describe/v1"
+
+const (
+	// MaxDescribeBytes bounds a describe document before it is read.
+	MaxDescribeBytes = 64 << 10
+
+	maxDescribedCapabilities = 64
+	maxDescribedTraits       = 256
+)
+
+// DescribeTraits are the traits a binary states, by the surface that has them.
+type DescribeTraits struct {
+	Resource []string `json:"resource"`
+}
+
+// Describe is what a plugin binary registered: its id, the capabilities it serves and the traits of its resource
+// provider.
+type Describe struct {
+	Format       string         `json:"format"`
+	ID           string         `json:"id"`
+	Capabilities []string       `json:"capabilities"`
+	Traits       DescribeTraits `json:"traits"`
+}
+
+// ParseDescribe reads a describe document, which a binary that is not trusted printed: through MaxDescribeBytes, with
+// the exact member names, every one there and none null, bounded lists, and each name once. The errors are fixed
+// sentences that hold none of the document.
+func ParseDescribe(data []byte) (Describe, error) {
+	var described Describe
+	if err := decodeStrict(data, &described, MaxDescribeBytes); err != nil {
+		return Describe{}, err
+	}
+	switch {
+	case described.Format != DescribeFormat:
+		return Describe{}, invalid("the document is not of the plugin describe format")
+	case !validPluginID(described.ID):
+		return Describe{}, invalid("the plugin id is not fit")
+	case !distinctNames(described.Capabilities):
+		return Describe{}, invalid("a capability is not a name, or is there twice")
+	case !distinctNames(described.Traits.Resource):
+		return Describe{}, invalid("a trait is not a name, or is there twice")
+	}
+	return described, nil
+}
+
+// MarshalDescribe writes a describe document: two-space indentation, a final newline, and an empty list as [].
+func MarshalDescribe(described Describe) ([]byte, error) {
+	if described.Capabilities == nil {
+		described.Capabilities = []string{}
+	}
+	if described.Traits.Resource == nil {
+		described.Traits.Resource = []string{}
+	}
+	return marshal(described)
+}
+
+// distinctNames is whether each is a name of the characters of a capability or a trait, and none is there twice.
+func distinctNames(names []string) bool {
+	for _, name := range names {
+		if !validCapability(name) {
+			return false
+		}
+	}
+	sorted := slices.Clone(names)
+	slices.Sort(sorted)
+	return len(slices.Compact(sorted)) == len(names)
+}

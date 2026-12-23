@@ -1,0 +1,22 @@
+{
+  "format": "omniview.plugin-describe/v1",
+  "id": "describe-fixture",
+  "capabilities": [
+    "credential",
+    "exec",
+    "log",
+    "log.v2",
+    "metric",
+    "networker",
+    "resource",
+    "settings",
+    "signals"
+  ],
+  "traits": {
+    "resource": [
+      "connectionOverlay",
+      "connectionReadiness",
+      "connections"
+    ]
+  }
+}
