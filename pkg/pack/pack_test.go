@@ -247,6 +247,25 @@ func TestEachValidatorStopsThePack(t *testing.T) {
 	}
 }
 
+// K010 says which rule a file breaks, also where the validator's own words could quote the file.
+func TestARefusedFileIsToldWithTheRuleItBreaks(t *testing.T) {
+	cases := map[string]struct{ fixture, file, content, told string }{
+		"theme":        {"theme", "themes/arctic.theme.json", `{"schema":"c4n4ry"}`, "not a theme family"},
+		"theme readme": {"theme", "README.md", "#!/bin/sh\n", "not one that a host shows"},
+		"visuals":      {"data-only", "visuals/icons.json", `{"schema":"c4n4ry"}`, "not part of a visual pack"},
+		"icon":         {"data-only", "icon.svg", "c4n4ry", "not of the kind that its name says"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			src := source(t, c.fixture)
+			put(t, src.Dir, c.file, c.content)
+			findings := refused(t, src)
+			require.Contains(t, findings[0].Message, c.told)
+			require.NotContains(t, findings[0].Message, "c4n4ry")
+		})
+	}
+}
+
 func TestADeclaredFileThatIsNotThere(t *testing.T) {
 	for name, file := range map[string]string{"check pack": "checks/nodes.yaml", "icon": "icon.svg"} {
 		t.Run(name, func(t *testing.T) {
@@ -255,6 +274,7 @@ func TestADeclaredFileThatIsNotThere(t *testing.T) {
 			findings := refused(t, src)
 			require.Equal(t, "K010", findings[0].Rule)
 			require.Equal(t, file, findings[0].File)
+			require.Contains(t, findings[0].Message, "it is not there")
 		})
 	}
 }

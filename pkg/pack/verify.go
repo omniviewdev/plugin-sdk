@@ -236,7 +236,7 @@ func forbidden(found contents, c *collector, meta config.PluginMeta) []contract.
 	slices.Sort(names)
 	findings := make([]contract.Finding, len(names))
 	for i, name := range names {
-		findings[i] = contract.DataFileInvalid(name, nil)
+		findings[i] = contract.DataFileInvalid(name, brokenUndeclared)
 	}
 	return findings
 }
