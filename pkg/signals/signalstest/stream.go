@@ -390,14 +390,16 @@ const (
 	backlogEvents  = 3 * signals.FlowBudgetBytes / backlogMessage
 )
 
-// backlog: the source holds events since the start of the request before the session opens, more than its credit, and
-// the host takes nothing at first. When the session says that it is ready, the host has every one of them.
+// backlog: the source holds events since the start of the request before the session opens, more than its credit, the
+// host takes nothing at first, and one more event comes while the session waits for it. When the session says that it
+// is ready, the host has every one of them.
 func backlog(b *bed) {
 	source, request := b.fx.Events.Source, b.fx.Events.Request
 	source.Reset()
-	messages := kitLines(backlogEvents, backlogMessage)
-	for i, message := range messages {
-		source.Add(message, request.Since+int64(i)+1)
+	messages := kitLines(backlogEvents+1, backlogMessage)
+	add := func(i int) { source.Add(messages[i], request.Since+int64(i)+1) }
+	for i := range backlogEvents {
+		add(i)
 	}
 	gate := b.host.shut()
 	session, err := b.client.Open(context.Background(), request, b.host)
@@ -407,8 +409,16 @@ func backlog(b *bed) {
 		return
 	}
 	synctest.Wait()
+	add(backlogEvents)
+	synctest.Wait()
 	close(gate)
 	synctest.Wait()
+	// A provider may say that it is ready a while after its last frame: it has as long as a session has to stop, on the
+	// clock of the bubble.
+	if _, ready := b.host.atReady(); !ready {
+		time.Sleep(stopLimit)
+		synctest.Wait()
+	}
 
 	frames, ready := b.host.atReady()
 	if !ready {

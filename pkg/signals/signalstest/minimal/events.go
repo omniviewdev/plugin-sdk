@@ -61,7 +61,8 @@ func (s *EventSource) from(offset int) ([]event, <-chan struct{}) {
 }
 
 // runEvents sends the events since the start that the request asks for, and only then says that the session is ready:
-// a host that has heard ready has every one that the source held. It then follows the source.
+// a host that has heard ready has every one that the source held, those that came while the others were sent included.
+// It then follows the source.
 func (s *session) runEvents(ctx context.Context, r signals.OpenRequest, sink signals.Sink, source *EventSource) {
 	defer close(s.done)
 	// The subject of the session's events is in the table from the first frame on.
@@ -78,6 +79,9 @@ func (s *session) runEvents(ctx context.Context, r signals.OpenRequest, sink sig
 		}
 		offset += len(held)
 		if !ready {
+			if pending, _ := source.from(offset); len(pending) > 0 {
+				continue
+			}
 			if err := sink.Report(ctx, signals.SessionEvent{Kind: signals.SessionReady}); err != nil {
 				return
 			}
