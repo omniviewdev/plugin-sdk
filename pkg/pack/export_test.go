@@ -14,6 +14,18 @@ var (
 // BinaryName is the name that a binary of the platform has in the folder of binaries.
 var BinaryName = binaryName //nolint:gochecknoglobals // A test's name for it.
 
+// WithBuildInfo gives Verify the build info of a binary in place of what is in its bytes.
+func WithBuildInfo(opts VerifyOptions, tools Tools) VerifyOptions {
+	opts.buildInfo = tools.BuildInfo
+	return opts
+}
+
+// WithLimits lowers the bounds of an archive, which a test could otherwise reach only with gigabytes.
+func WithLimits(opts VerifyOptions, bytes int64, entries int) VerifyOptions {
+	opts.limits = archiveLimits{bytes: bytes, entries: entries}
+	return opts
+}
+
 // Tools are what Build takes from outside itself.
 type Tools = tools
 

@@ -87,6 +87,22 @@ func DataFileInvalid(file string, problem any) Finding {
 	return finding
 }
 
+// NameNotPortable is K010 for a name of the archive that not every disk holds, an error where the plugin cannot be
+// installed with it.
+func NameNotPortable(file string, severity Severity) Finding {
+	finding := stageFinding("K010")
+	finding.Stage, finding.Severity = stageData, severity
+	finding.Message = "The archive has a name that not every disk holds."
+	if len(file) <= maxPathBytes && printableASCII(file, maxPathBytes) {
+		finding.File = file
+	}
+	return finding
+}
+
+// IndexInvalid is the finding of a check whose index could not be believed: nothing was judged, so the verdict is
+// unverified.
+func IndexInvalid() Finding { return stageFinding(RuleIndexInvalid) }
+
 // NoHost is the information finding of a check that was given no host: the surfaces were not judged, so the verdict is
 // unverified.
 func NoHost() Finding { return stageFinding(RuleNoHost) }

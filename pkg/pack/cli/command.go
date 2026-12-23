@@ -18,8 +18,8 @@ import (
 func NewCommand() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "plugin",
-		Short: "Pack a plugin and describe its binary",
-		Long: "Pack a plugin and describe its binary.\n\n" +
+		Short: "Pack a plugin, verify its archive and describe its binary",
+		Long: "Pack a plugin, verify its archive and describe its binary.\n\n" +
 			"Exit status: 0 success, 1 invalid input, 2 command usage, 5 tool or I/O failure.",
 		SilenceErrors: true,
 		SilenceUsage:  true,
@@ -27,7 +27,7 @@ func NewCommand() *cobra.Command {
 		RunE:          func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
 	root.SetFlagErrorFunc(cliexit.FlagError)
-	root.AddCommand(packCommand(), describeCommand())
+	root.AddCommand(packCommand(), verifyCommand(), describeCommand())
 	return root
 }
 

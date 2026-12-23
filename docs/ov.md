@@ -11,7 +11,7 @@ ov --version
 | --- | --- | --- |
 | `theme` | Create, lint, report on, preview, pack, import and export theme plugins. | [Author an Omniview theme plugin](themes.md), [theme import and export](theme-interchange.md) |
 | `agent` | Create an agent pack (instructions, prompts and skills), check it with the loader's rules, and run its evals with a command you name. | [Agent packs](agent-packs.md) |
-| `plugin` | Pack a plugin with what it uses, and describe its binary. | [Pack a plugin](#pack-a-plugin) |
+| `plugin` | Pack a plugin with what it uses, verify an archive and describe a binary. | [Pack a plugin](#pack-a-plugin), [verify an archive](#verify-an-archive) |
 
 More groups are added to this table as they ship.
 
@@ -41,6 +41,19 @@ It writes `dist/<id>-<os>_<arch>.tar.gz` for each binary, or `dist/<id>.tar.gz` 
 `ov plugin describe <binary>` prints what a binary registered. It runs only a binary that links the SDK module of `--dir`, and only when that SDK can describe.
 
 A binary in describe mode gets `PATH`, the temporary folders and an empty home, and is killed after 10 seconds. That bounds a run; it is not a sandbox. Run `pack` and `describe` only on binaries you built.
+
+## Verify an archive
+
+```sh
+ov plugin verify dist/example-linux_amd64.tar.gz
+ov plugin verify dist/example-linux_amd64.tar.gz --host <contractindex> --host-sdk <plugin-sdk module> --format json
+```
+
+`verify` reads the archive, or the folder of an unpacked one, once. It extracts nothing and executes nothing, so it can be run on an archive from anywhere. It checks the manifest, the theme, visual, check and agent files by the rules that a host has for an install, that the binary and `assets/` that the capabilities need are there, and that `contract.json` says what the archive holds: the plugin's id and version, the digest of the manifest and of the binary, and the SDK the binary was built with. With `--host` and `--host-sdk` (both or neither) it also checks that the host offers what the plugin uses. Without them the surfaces are not judged and the verdict is `unverified`.
+
+The exit status is 1 when the verdict is `fail` or the archive is not one that can be read, and 0 for `pass` and `unverified`. `--format json` prints an [`omniview.verify-report/v1`](../schema/contract/verify-report/v1.json) report.
+
+An archive may be 1 GiB, compressed and not, and hold 16,384 entries of regular files and folders with names of at most 255 bytes, 64 MiB of data files, and 256 KiB of `plugin.yaml` and of `contract.json`.
 
 ## Install
 
