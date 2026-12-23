@@ -64,7 +64,7 @@ func (r *fixedReporter) FinishTask(_ context.Context, v FinishTaskRequest) (Reco
 	return r.record, nil
 }
 
-func titled() Spec { return Spec{Presentation: Presentation{Title: "Restart"}} }
+func titled() Spec { return Spec{Presentation: resourcev2.ActivityPresentation{Title: "Restart"}} }
 
 func TestCancelRunsOnCancelOnceAndAnswersFound(t *testing.T) {
 	reporter := &fixedReporter{record: Record{ID: "task-1", Task: &Task{State: "running"}}}
@@ -286,19 +286,19 @@ type v034Task struct {
 }
 
 type v034Record struct {
-	ID           string       `json:"id"`
-	Revision     uint64       `json:"revision"`
-	Source       Source       `json:"source"`
-	Kind         string       `json:"kind"`
-	Severity     string       `json:"severity"`
-	CreatedAt    string       `json:"createdAt"`
-	UpdatedAt    string       `json:"updatedAt"`
-	ObservedAt   string       `json:"observedAt,omitempty"`
-	ParentID     string       `json:"parentId,omitempty"`
-	Presentation Presentation `json:"presentation"`
-	Task         *v034Task    `json:"task,omitempty"`
-	Alert        *Alert       `json:"alert,omitempty"`
-	Visibility   Visibility   `json:"visibility"`
+	ID           string                          `json:"id"`
+	Revision     uint64                          `json:"revision"`
+	Source       Source                          `json:"source"`
+	Kind         string                          `json:"kind"`
+	Severity     string                          `json:"severity"`
+	CreatedAt    string                          `json:"createdAt"`
+	UpdatedAt    string                          `json:"updatedAt"`
+	ObservedAt   string                          `json:"observedAt,omitempty"`
+	ParentID     string                          `json:"parentId,omitempty"`
+	Presentation resourcev2.ActivityPresentation `json:"presentation"`
+	Task         *v034Task                       `json:"task,omitempty"`
+	Alert        *Alert                          `json:"alert,omitempty"`
+	Visibility   Visibility                      `json:"visibility"`
 }
 
 func TestReporterReplyLeavesOutRecordMembersOfV035(t *testing.T) {
@@ -312,7 +312,7 @@ func TestReporterReplyLeavesOutRecordMembersOfV035(t *testing.T) {
 		CreatedAt:    "2026-12-09T10:00:00Z",
 		UpdatedAt:    "2026-12-09T10:00:05Z",
 		FinishedAt:   "2026-12-09T10:00:05Z",
-		Presentation: Presentation{Title: "Restart"},
+		Presentation: resourcev2.ActivityPresentation{Title: "Restart"},
 		Task:         &Task{State: "succeeded", Cancellation: "unsupported", CancelEffect: "detach"},
 		Action:       &ActionPin{ID: "restart", Label: "Restart", Streaming: true, Effect: sdkaction.EffectWrite, Scope: "instance", Digest: strings.Repeat("a", 64)},
 		Data:         &data,

@@ -4,6 +4,7 @@ What moved or was removed in plugin authoring, and where it went. The code keeps
 
 | You used | Now use |
 | --- | --- |
+| `activity.Presentation` (`pkg/activity`) | `resourcev2.ActivityPresentation` from `pkg/resource/v2`, the type it was an alias of. The JSON is the same. |
 | `examples/resource-plugin/main.go`, `provider.go` and `data/` | The same files under `examples/resource-plugin/pkg/`. Run `go run ./examples/resource-plugin/pkg --smoke` and build it with the `go build -o` command in the [quickstart](../quickstart.md). |
 | A Go entry anywhere but `./pkg`, such as `main.go` at the plugin root | `./pkg/main.go`. Omniview builds a linked plugin with `go build -o <output> ./pkg` and refuses a folder without `pkg/`. See [Plugin layout and entry](layout.md). |
 | The Omniview repository's `docs/plugin-development.md` | Deleted. Start at the [quickstart](../quickstart.md). The Go-side material that still holds is in [Plugin layout and entry](layout.md) and, for exec shells, in [capabilities](../capabilities.md#shells-inside-a-resource). |

@@ -8,8 +8,6 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-type Presentation = resourcev2.ActivityPresentation
-
 type Source struct {
 	PluginID     string                               `json:"pluginID,omitempty"`
 	ConnectionID string                               `json:"connectionID,omitempty"`
@@ -67,22 +65,22 @@ type ActionPin struct {
 // progress event's, then the result's. The reporter's reply to a plugin leaves out
 // FinishedAt, Action, Data and Task.CancelEffect, which only the host's windows read.
 type Record struct {
-	ID           string            `json:"id"`
-	Revision     uint64            `json:"revision"`
-	Source       Source            `json:"source"`
-	Kind         string            `json:"kind"`
-	Severity     string            `json:"severity"`
-	CreatedAt    string            `json:"createdAt"`
-	UpdatedAt    string            `json:"updatedAt"`
-	ObservedAt   string            `json:"observedAt,omitempty"`
-	FinishedAt   string            `json:"finishedAt,omitempty"`
-	ParentID     string            `json:"parentId,omitempty"`
-	Presentation Presentation      `json:"presentation"`
-	Task         *Task             `json:"task,omitempty"`
-	Alert        *Alert            `json:"alert,omitempty"`
-	Action       *ActionPin        `json:"action,omitempty"`
-	Data         *resourcev2.Value `json:"data,omitempty"`
-	Visibility   Visibility        `json:"visibility"`
+	ID           string                          `json:"id"`
+	Revision     uint64                          `json:"revision"`
+	Source       Source                          `json:"source"`
+	Kind         string                          `json:"kind"`
+	Severity     string                          `json:"severity"`
+	CreatedAt    string                          `json:"createdAt"`
+	UpdatedAt    string                          `json:"updatedAt"`
+	ObservedAt   string                          `json:"observedAt,omitempty"`
+	FinishedAt   string                          `json:"finishedAt,omitempty"`
+	ParentID     string                          `json:"parentId,omitempty"`
+	Presentation resourcev2.ActivityPresentation `json:"presentation"`
+	Task         *Task                           `json:"task,omitempty"`
+	Alert        *Alert                          `json:"alert,omitempty"`
+	Action       *ActionPin                      `json:"action,omitempty"`
+	Data         *resourcev2.Value               `json:"data,omitempty"`
+	Visibility   Visibility                      `json:"visibility"`
 }
 
 type Snapshot struct {
@@ -104,10 +102,10 @@ type Subscription struct {
 }
 
 type Spec struct {
-	Presentation Presentation `json:"presentation"`
-	Source       *Source      `json:"source,omitempty"`
-	Severity     string       `json:"severity,omitempty"`
-	ParentID     string       `json:"parentId,omitempty"`
+	Presentation resourcev2.ActivityPresentation `json:"presentation"`
+	Source       *Source                         `json:"source,omitempty"`
+	Severity     string                          `json:"severity,omitempty"`
+	ParentID     string                          `json:"parentId,omitempty"`
 }
 
 // BeginTaskRequest begins a task.
@@ -124,18 +122,18 @@ type BeginTaskRequest struct {
 }
 
 type ReportTaskRequest struct {
-	ID           string            `json:"id"`
-	Presentation Presentation      `json:"presentation"`
-	State        string            `json:"state,omitempty"`
-	ObservedAt   string            `json:"observedAt,omitempty"`
-	Data         *resourcev2.Value `json:"data,omitempty"`
+	ID           string                          `json:"id"`
+	Presentation resourcev2.ActivityPresentation `json:"presentation"`
+	State        string                          `json:"state,omitempty"`
+	ObservedAt   string                          `json:"observedAt,omitempty"`
+	Data         *resourcev2.Value               `json:"data,omitempty"`
 }
 
 type FinishTaskRequest struct {
-	ID           string            `json:"id"`
-	State        string            `json:"state"`
-	Presentation *Presentation     `json:"presentation,omitempty"`
-	Data         *resourcev2.Value `json:"data,omitempty"`
+	ID           string                           `json:"id"`
+	State        string                           `json:"state"`
+	Presentation *resourcev2.ActivityPresentation `json:"presentation,omitempty"`
+	Data         *resourcev2.Value                `json:"data,omitempty"`
 }
 
 type AlertRequest struct {
@@ -159,10 +157,10 @@ type SetPresentationRequest struct {
 }
 
 type StartResourceActionRequest struct {
-	PluginID     string                   `json:"pluginID"`
-	Request      resourcev2.ActionRequest `json:"request"`
-	Presentation Presentation             `json:"presentation"`
-	ParentID     string                   `json:"parentId,omitempty"`
+	PluginID     string                          `json:"pluginID"`
+	Request      resourcev2.ActionRequest        `json:"request"`
+	Presentation resourcev2.ActivityPresentation `json:"presentation"`
+	ParentID     string                          `json:"parentId,omitempty"`
 	// TargetID and Representation name the observed record of an instance action:
 	// HostRecord.targetId and record.representation.id.
 	TargetID       string `json:"targetId,omitempty"`

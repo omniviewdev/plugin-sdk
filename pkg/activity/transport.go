@@ -291,19 +291,19 @@ func (s *reporterServer) Report(ctx context.Context, req *pb.ReportRequest) (*pb
 // (FinishedAt, Action, Data and Task.CancelEffect), which a v0.34 decoder of the reply refuses. It is a type of its own
 // so that the members of the reply are the ones this struct has, and the contract index says them.
 type replyRecord struct {
-	ID           string       `json:"id"`
-	Revision     uint64       `json:"revision"`
-	Source       Source       `json:"source"`
-	Kind         string       `json:"kind"`
-	Severity     string       `json:"severity"`
-	CreatedAt    string       `json:"createdAt"`
-	UpdatedAt    string       `json:"updatedAt"`
-	ObservedAt   string       `json:"observedAt,omitempty"`
-	ParentID     string       `json:"parentId,omitempty"`
-	Presentation Presentation `json:"presentation"`
-	Task         *replyTask   `json:"task,omitempty"`
-	Alert        *Alert       `json:"alert,omitempty"`
-	Visibility   Visibility   `json:"visibility"`
+	ID           string                          `json:"id"`
+	Revision     uint64                          `json:"revision"`
+	Source       Source                          `json:"source"`
+	Kind         string                          `json:"kind"`
+	Severity     string                          `json:"severity"`
+	CreatedAt    string                          `json:"createdAt"`
+	UpdatedAt    string                          `json:"updatedAt"`
+	ObservedAt   string                          `json:"observedAt,omitempty"`
+	ParentID     string                          `json:"parentId,omitempty"`
+	Presentation resourcev2.ActivityPresentation `json:"presentation"`
+	Task         *replyTask                      `json:"task,omitempty"`
+	Alert        *Alert                          `json:"alert,omitempty"`
+	Visibility   Visibility                      `json:"visibility"`
 }
 
 // replyTask is Task without CancelEffect.
@@ -351,9 +351,7 @@ func ValidateRequest(operation string, request any) error {
 	bad := func() error {
 		return resourcev2.NewError("INVALID_REQUEST", "Invalid activity report.")
 	}
-	presentation := func(p Presentation) error {
-		return resourcev2.ValidateActivityPresentation(p)
-	}
+	presentation := resourcev2.ValidateActivityPresentation
 	// data checks a typed value and its encoded size against MaxRecordDataBytes.
 	data := func(v *resourcev2.Value) error {
 		if v == nil {

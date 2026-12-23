@@ -114,7 +114,7 @@ func TestActivityWireMembersAllHaveKeys(t *testing.T) {
 		ID: "task-1", Revision: 9, Source: activity.Source{PluginID: "p", ConnectionID: "c"}, Kind: "task",
 		Severity: "success", CreatedAt: "2026-12-09T10:00:00Z", UpdatedAt: "2026-12-09T10:00:05Z",
 		ObservedAt: "2026-12-09T10:00:04Z", FinishedAt: "2026-12-09T10:00:05Z", ParentID: "parent",
-		Presentation: activity.Presentation{Title: "Restart"},
+		Presentation: resourcev2.ActivityPresentation{Title: "Restart"},
 		Task: &activity.Task{
 			State: "unknown", Cancellation: "stop", CancelEffect: "detach", UnknownReason: "observation-lost",
 		},
@@ -150,7 +150,9 @@ func TestActivityWireMembersAllHaveKeys(t *testing.T) {
 	t.Cleanup(func() { _ = binding.Close() })
 
 	ctx := t.Context()
-	spec := activity.Spec{Presentation: activity.Presentation{Title: "Restart"}, Severity: "info", ParentID: "parent"}
+	spec := activity.Spec{
+		Presentation: resourcev2.ActivityPresentation{Title: "Restart"}, Severity: "info", ParentID: "parent",
+	}
 	timestamp := "2026-12-09T10:00:00Z"
 	for _, call := range []func() error{
 		func() error {
