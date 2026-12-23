@@ -260,7 +260,7 @@ func TestWhatTheClientSendsHoldsOnlyWhatTheHubAsked(t *testing.T) {
 	rows.Window = signals.ReadWindow{Rows: &signals.RowsRead{Limit: 50, Cursor: "c", Order: signals.OrderNewestFirst}}
 	recipe := validRequest()
 	recipe.Recipes = []signals.Recipe{{
-		ID: "rate", Evaluator: "beta", Expression: "x", Params: []signals.RecipeParam{{Name: "w", Value: "5m"}},
+		ID: "cpu_usage", Evaluator: "beta", Expression: "x", Params: []signals.RecipeParam{{Name: "w", Value: "5m"}},
 	}}
 	rng := validRequest()
 	rng.Window = signals.ReadWindow{Range: &signals.Window{From: testStart, To: testStart + 60_000_000, Step: 15_000_000}}

@@ -202,7 +202,9 @@ func validateOptions(opts *ProviderOptions) error {
 			return ErrBadOptions
 		}
 		for i, d := range res.Dimensions {
-			if d.Key == "" || !shownFits(d.Key, MaxDimensionKeyBytes) || !shownFits(d.Label, MaxDisplayLabelBytes) {
+			if d.Key == "" || !shownFits(d.Key, MaxDimensionKeyBytes) || !shownFits(d.Label, MaxDisplayLabelBytes) ||
+				// The keys that the facet of a page of sources refuses (signals.Facet).
+				d.Key == "__proto__" || d.Key == "constructor" || d.Key == "prototype" {
 				return ErrBadOptions
 			}
 			for _, o := range res.Dimensions[:i] {

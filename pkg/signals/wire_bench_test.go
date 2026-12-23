@@ -146,7 +146,7 @@ func TestTheLargestValidValuesAreAdmitted(t *testing.T) {
 		recipe.Expression = padding(signals.MaxRecipeExpressionBytes)
 		request.Recipes = nil
 		for i := range signals.MaxRecipesBytes/signals.MaxRecipeExpressionBytes - 1 {
-			recipe.ID = "r" + strconv.Itoa(i)
+			recipe.ID = request.Signals[i]
 			request.Recipes = append(request.Recipes, recipe)
 		}
 		require.NoError(t, request.Validate())

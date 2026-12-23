@@ -71,7 +71,7 @@ func (q *queries) describe(ctx context.Context) bool {
 		q.add(RuleCatalog, "Describe failed, and the host would read it as %s", kindOf(err))
 		return false
 	}
-	if err = catalog.Validate(); err != nil {
+	if err = catalog.ValidatePublished(); err != nil {
 		q.refused("the catalog", err, RuleCatalog)
 		return false
 	}

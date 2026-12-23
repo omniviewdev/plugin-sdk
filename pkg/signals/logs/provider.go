@@ -36,6 +36,10 @@ var _ signals.Streamer = (*Service)(nil)
 // Controls are the dimensions and the options of the logs of a type of resource.
 // The provider puts them in the Dimensions and Options of the descriptor of its logs signal. Both are copies, and both
 // are nil for a type that was not registered.
+//
+// They are of one type, and a descriptor applies to every type of its targets: types whose controls differ need a
+// descriptor each, with targets of their own and either ids or sources (ProviderID) of their own, because a catalog
+// holds one descriptor of an id and a source.
 func (l *Service) Controls(resourceType string) ([]signals.Dimension, []signals.LogOption) {
 	res, registered := l.resources[resourceType]
 	if !registered {

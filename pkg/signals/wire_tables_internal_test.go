@@ -140,7 +140,7 @@ func TestNoRequestCarriesMoreThanTheHubAsked(t *testing.T) {
 		"QueryRequest.recipes",
 		"QueryRequest.signals", "QueryRequest.subjects", "QueryRequest.window", "QuerySubject.plugin_id",
 		"QuerySubject.subject", "ReadWindow.current", "ReadWindow.range", "ReadWindow.rows", "Recipe.evaluator",
-		"Recipe.expression", "Recipe.id", "Recipe.params", "RecipeParam.name", "RecipeParam.value",
+		"Recipe.expression", "Recipe.id", "Recipe.params", "Recipe.unit", "RecipeParam.name", "RecipeParam.value",
 		"ResourceAddress.authority", "ResourceAddress.id", "ResourceAddress.provider", "ResourceAddress.scope",
 		"ResourceAddress.type", "ResourceReference.address", "ResourceReference.incarnation", "RowsRead.cursor",
 		"RowsRead.limit", "RowsRead.order", "RowsRead.since", "RowsRead.until", "ScopeEntry.dimension", "ScopeEntry.value",

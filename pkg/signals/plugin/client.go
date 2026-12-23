@@ -41,8 +41,8 @@ type Client struct {
 
 	// configures is what the plugin's catalogs have said of Configure.
 	configures atomic.Int32
-	// evaluates is set once a catalog of the plugin has listed an evaluator.
-	evaluates atomic.Bool
+	// peer is what is known of the peer that the connection reaches now.
+	peer peer
 
 	mu  sync.Mutex
 	mux *clientMux
@@ -67,6 +67,7 @@ func NewClient(conn grpc.ClientConnInterface) *Client {
 	}
 	c.sinks, c.endSinks = context.WithCancel(context.Background())
 	c.cond = sync.NewCond(&c.life)
+	c.peer.watch(root, conn)
 	return c
 }
 
@@ -81,6 +82,7 @@ func (c *Client) Describe(ctx context.Context, request signals.DescribeRequest) 
 		return signals.Catalog{}, requestRefused(err)
 	}
 	reply := &replyCodec{}
+	_, generation := c.peer.now()
 	out, err := c.client.Describe(callContext(ctx), request.ToProto(), options(reply)...)
 	if err != nil {
 		return signals.Catalog{}, callStatus(err)
@@ -91,33 +93,42 @@ func (c *Client) Describe(ctx context.Context, request signals.DescribeRequest) 
 	catalog, err := signals.CatalogFromProto(out)
 	if err == nil {
 		c.heard(catalog.Configure)
-		// One connection that lists an evaluator says that the plugin reads a datasource: one with none says nothing.
-		if len(catalog.Evaluators) > 0 {
-			c.evaluates.Store(true)
-		}
 		err = catalog.Validate()
 	}
 	if err != nil {
 		return signals.Catalog{}, answerRefused(err)
+	}
+	// One connection that lists an evaluator says that the plugin reads what is for one: one with none says nothing.
+	if len(catalog.Evaluators) > 0 {
+		c.peer.evaluator(generation)
+	}
+	for i := range catalog.Descriptors {
+		if d := &catalog.Descriptors[i]; !d.RecipeUsable() {
+			d.Recipe = nil
+		}
 	}
 	return catalog, nil
 }
 
 // Query asks the plugin for the frames that answer a read, and returns the response that passes QueryResponse.Validate.
 //
-// A request that names a datasource is sent only to a plugin whose catalog has listed an evaluator: one built before
-// the member would answer from whatever it has. Such a call is answered here with Unimplemented. A client that has
-// heard of no evaluator reads the catalog of the connection first.
+// A datasource and the units of recipes are sent only to a peer whose catalog has listed an evaluator: the server of a
+// plugin built before them refuses a request with a member that it does not know. A query that names a datasource is
+// otherwise answered here with Unimplemented, and the recipes of one that names none are sent without their units. A
+// client that has heard of no evaluator from the peer that it reaches reads the catalog of the connection first.
 func (c *Client) Query(ctx context.Context, request signals.QueryRequest) (signals.QueryResponse, error) {
 	if err := request.Validate(); err != nil {
 		return signals.QueryResponse{}, requestRefused(err)
 	}
-	if request.Datasource != "" && !c.evaluates.Load() {
+	if evaluates, _ := c.peer.now(); !evaluates && forAnEvaluator(&request) {
 		if _, err := c.Describe(ctx, signals.DescribeRequest{Connection: request.Connection}); err != nil {
 			return signals.QueryResponse{}, err
 		}
-		if !c.evaluates.Load() {
-			return signals.QueryResponse{}, status.Error(codes.Unimplemented, signals.FailUnsupported.Sentence())
+		if evaluates, _ = c.peer.now(); !evaluates {
+			if request.Datasource != "" {
+				return signals.QueryResponse{}, status.Error(codes.Unimplemented, signals.FailUnsupported.Sentence())
+			}
+			request.Recipes = withoutUnits(request.Recipes)
 		}
 	}
 	reply := &replyCodec{}

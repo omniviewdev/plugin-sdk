@@ -3,14 +3,14 @@ P
 	cpu_usagecores"	CPU usage*
 alphacore/v1/Pod2
 alphaprod08Äÿé·o
-â
+ê
 
 cpu.recipecores"	CPU usage*
 alphacore/v1/Pod2
-alphaprod08Äÿé·o@HZ2
+alphaprod08Äÿé·o@HZ9
 
 cpu.recipebetasum(rate(x[5m]))"
-window5m
+window5m*cores
 ï
 pod.logs"Logs*
 alpha	core/v1/*2 

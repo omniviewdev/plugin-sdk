@@ -48,4 +48,9 @@ func TestTheControlsOfAResourceGoInItsDescriptor(t *testing.T) {
 		_, err = logs.NewService(logs.ProviderOptions{Resources: resources})
 		require.ErrorIs(t, err, logs.ErrBadOptions, name)
 	}
+	for _, key := range []string{"__proto__", "constructor", "prototype"} {
+		resources := map[string]logs.Resource{"box": {Resolve: resolve, Dimensions: []logs.Dimension{{Key: key}}}}
+		_, err = logs.NewService(logs.ProviderOptions{Resources: resources})
+		require.ErrorIs(t, err, logs.ErrBadOptions, key)
+	}
 }

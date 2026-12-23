@@ -89,15 +89,16 @@ func recipeDescriptor() signals.Descriptor {
 }
 
 func TestARecipeNamedOtherThanItsSignalIsRefused(t *testing.T) {
-	d := recipeDescriptor()
-	require.NoError(t, d.Validate())
-	d.Recipe.ID = "cpu.other"
-	ruleIs(t, signals.RuleRecipe, d.Validate(), "another id")
+	c := published(func(*signals.Descriptor) {})
+	require.NoError(t, c.ValidatePublished())
+	c.Descriptors[0].Recipe.ID = "cpu.other"
+	ruleIs(t, signals.RuleRecipe, c.ValidatePublished(), "another id")
 
-	d = recipeDescriptor()
-	d.Kind = signals.KindNumeric
-	d.RangeReuse, d.RangeToCurrent = false, false
-	require.NoError(t, d.Validate(), "a numeric signal has one too")
+	numeric := published(func(d *signals.Descriptor) {
+		d.Kind = signals.KindNumeric
+		d.RangeReuse, d.RangeToCurrent = false, false
+	})
+	require.NoError(t, numeric.ValidatePublished(), "a numeric signal has one too")
 }
 
 func logsDescriptor(change func(*signals.Descriptor)) signals.Descriptor {
@@ -114,7 +115,8 @@ func TestALogsSignalHasNoRecipe(t *testing.T) {
 		recipe := validRecipe()
 		recipe.ID = "logs"
 		d := logsDescriptor(func(d *signals.Descriptor) { d.Kind, d.Recipe = kind, &recipe })
-		ruleIs(t, signals.RuleRecipe, d.Validate(), string(kind))
+		c := signals.Catalog{Descriptors: []signals.Descriptor{d}}
+		ruleIs(t, signals.RuleRecipe, c.ValidatePublished(), string(kind))
 	}
 }
 
@@ -190,7 +192,9 @@ func TestTheNewMembersSurviveTheWire(t *testing.T) {
 	require.Equal(t, catalog, decoded)
 
 	request := validRequest()
-	request.Datasource = "a"
+	recipe := validRecipe()
+	recipe.ID = request.Signals[0]
+	request.Recipes, request.Datasource = []signals.Recipe{recipe}, "a"
 	require.NoError(t, request.Validate())
 	raw, err = proto.Marshal(request.ToProto())
 	require.NoError(t, err)

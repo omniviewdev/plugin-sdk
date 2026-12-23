@@ -88,7 +88,7 @@ func (s *Server) Describe(ctx context.Context, m *signalspb.DescribeRequest) (*s
 		return nil, providerStatus(err)
 	}
 	_, catalog.Configure = s.configurer()
-	if err = catalog.Validate(); err != nil {
+	if err = catalog.ValidatePublished(); err != nil {
 		return nil, answerRefused(err)
 	}
 	return catalog.ToProto(), nil

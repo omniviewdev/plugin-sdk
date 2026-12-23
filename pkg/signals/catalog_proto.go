@@ -149,7 +149,7 @@ func appliesToProto(a *Applies) *signalspb.Applies {
 }
 
 func recipeToProto(r *Recipe) *signalspb.Recipe {
-	out := &signalspb.Recipe{Id: r.ID, Evaluator: r.Evaluator, Expression: r.Expression}
+	out := &signalspb.Recipe{Id: r.ID, Evaluator: r.Evaluator, Expression: r.Expression, Unit: string(r.Unit)}
 	if len(r.Params) > 0 {
 		out.Params = make([]*signalspb.RecipeParam, len(r.Params))
 		for i := range r.Params {
@@ -287,7 +287,7 @@ func recipeFromProto(m *signalspb.Recipe) (*Recipe, *Error) {
 	if holdsNil(m.GetParams()) {
 		return nil, refuseNilElement()
 	}
-	out := &Recipe{ID: m.GetId(), Evaluator: m.GetEvaluator(), Expression: m.GetExpression()}
+	out := &Recipe{ID: m.GetId(), Evaluator: m.GetEvaluator(), Expression: m.GetExpression(), Unit: unit.ID(m.GetUnit())}
 	if len(m.GetParams()) > 0 {
 		out.Params = make([]RecipeParam, len(m.GetParams()))
 		for i, p := range m.GetParams() {

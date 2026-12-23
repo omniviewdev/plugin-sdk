@@ -161,22 +161,18 @@ func textKinds() []textKind {
 		descriptorKind("the type of a target", signals.RuleApplies, func(d *signals.Descriptor, s string) {
 			d.Applies.Targets[0].Type = "core/v1/Pod" + s
 		}),
-		// The id of a descriptor's recipe is the descriptor's, so that of a recipe of its own is one of a query.
-		{name: "the id of a recipe", rule: signals.RuleRecipe, check: func(_ testing.TB, text string) error {
+		descriptorKind("the id of a recipe", signals.RuleRecipe, func(d *signals.Descriptor, s string) {
 			r := validRecipe()
-			r.ID += text
-			request := validRequest()
-			request.Recipes = []signals.Recipe{r}
-			return request.Validate()
-		}},
+			r.ID += s
+			d.Recipe = &r
+		}),
 		descriptorKind("the evaluator of a recipe", signals.RuleRecipe, func(d *signals.Descriptor, s string) {
 			r := validRecipe()
-			r.ID, r.Evaluator = d.ID, r.Evaluator+s
+			r.Evaluator += s
 			d.Recipe = &r
 		}),
 		descriptorKind("the name of a param of a recipe", signals.RuleRecipe, func(d *signals.Descriptor, s string) {
 			r := validRecipe()
-			r.ID = d.ID
 			r.Params[0].Name += s
 			d.Recipe = &r
 		}),
@@ -282,7 +278,6 @@ func TestTextThatIsDataIsNotHeldToTheRule(t *testing.T) {
 	r := validRecipe()
 	r.Expression = "sum(rate(x[5m]))\n  / on() group_left\n\tcount(y)"
 	r.Params[0].Value = "5m\n"
-	r.ID = validDescriptor().ID
 	require.NoError(t, r.Validate())
 	require.NoError(t, descriptorWith(func(d *signals.Descriptor) { d.Recipe = &r }).Validate())
 

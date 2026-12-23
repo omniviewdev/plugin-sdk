@@ -1,6 +1,7 @@
 package signals
 
 import (
+	"slices"
 	"time"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -76,11 +77,13 @@ type QueryRequest struct {
 	// Window says what is read.
 	Window ReadWindow
 	// Recipes are the recipes of owners that the provider evaluates, at most MaxRecipes and MaxRecipesBytes, and the
-	// provider reads them and the host does not.
+	// provider reads them and the host does not. Each defines one of Signals, which its ID names, and no two name one:
+	// a signal with no recipe is one that the provider serves itself.
 	Recipes []Recipe
-	// Datasource names the datasource that evaluates the recipes, by the DatasourceUID of an evaluator's source, and is
-	// empty for all of the provider's. It is at most MaxDatasourceIDBytes. A client sends it only to a plugin whose
-	// catalog lists an evaluator.
+	// Datasource names the datasource that evaluates the recipes: the DatasourceUID of the source of the evaluator that
+	// is asked, and empty only for the evaluator whose source has none. The frames of the answer say that evaluator's
+	// source, and no other's. A request with a datasource has a recipe. It is at most MaxDatasourceIDBytes. A client
+	// sends it only to a plugin whose catalog lists an evaluator.
 	Datasource string
 	// Deadline is how long the provider has, from when it takes the request. It is above zero and at most MaxDeadline.
 	// At the deadline the provider returns the frames that it has, and a status of failed for the rest. The host
@@ -116,6 +119,9 @@ func checkQuery(r *QueryRequest) *Error {
 		return err
 	}
 	if err := checkRecipes(r.Recipes); err != nil {
+		return err
+	}
+	if err := checkRecipeSignals(r); err != nil {
 		return err
 	}
 	if r.Deadline <= 0 || r.Deadline > MaxDeadline {
@@ -232,6 +238,24 @@ func checkRowsRead(r *RowsRead) *Error {
 		return refuseFrame(RuleWindow, "the order of a read of rows is not an order")
 	}
 	return refuseText(RuleCursor, "", "the cursor", r.Cursor, MaxCursorBytes)
+}
+
+// checkRecipeSignals checks what a query's recipes are of: each defines one of the signals that the query asks for, and
+// a datasource is named only to evaluate them.
+func checkRecipeSignals(r *QueryRequest) *Error {
+	if r.Datasource != "" && len(r.Recipes) == 0 {
+		return refuseFrame(RuleRecipe, "the request names a datasource and has no recipe")
+	}
+	for i := range r.Recipes {
+		id := r.Recipes[i].ID
+		if !slices.Contains(r.Signals, id) {
+			return refuseFrame(RuleRecipe, "a recipe of the request is of no signal that is asked for")
+		}
+		if slices.ContainsFunc(r.Recipes[:i], func(o Recipe) bool { return o.ID == id }) {
+			return refuseFrame(RuleRecipe, "two recipes of the request are of one signal")
+		}
+	}
+	return nil
 }
 
 func checkRecipes(recipes []Recipe) *Error {

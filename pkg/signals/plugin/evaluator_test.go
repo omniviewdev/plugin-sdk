@@ -30,6 +30,7 @@ func TestADatasourceIsSentOnlyToAPluginThatEvaluates(t *testing.T) {
 		return signalsplugin.NewClient(serve(t, func(s *grpc.Server) { signalsplugin.RegisterServer(s, provider) }))
 	}
 	named := validRequest()
+	named.Recipes = []signals.Recipe{{ID: named.Signals[0], Evaluator: "promql", Expression: "up"}}
 	named.Datasource = "d1"
 
 	_, err := client().Query(t.Context(), named)
