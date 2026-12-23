@@ -1,6 +1,7 @@
 // Package minimal is the smallest signals provider that passes signalstest, and the template of the signals part of a
-// plugin. It serves from memory, holds no secret and opens no connection: a numeric signal and a series by Query, and a
-// live logs signal through pkg/signals/logs. Copy it, and put your source where the memory is.
+// plugin. It serves from memory, holds no secret and opens no connection: a numeric signal and a series by Query, and
+// a live logs signal through pkg/signals/logs, and a live events signal. Copy it, and put your source where the memory
+// is.
 package minimal
 
 import (
@@ -20,6 +21,7 @@ const (
 	Now      = "minimal.cpu_now"
 	CPU      = "minimal.cpu"
 	Logs     = "minimal.logs"
+	Events   = "minimal.events"
 )
 
 // Sample is the CPU of a pod at an instant, in microseconds. Missing says that the source has no value for the instant:
@@ -36,6 +38,8 @@ type Provider struct {
 	CPU map[string][]Sample
 	// Lines is what the live logs signal reads.
 	Lines *LineSource
+	// Happened is what the live events signal reads.
+	Happened *EventSource
 
 	mu   sync.Mutex
 	gate chan struct{}
@@ -47,7 +51,9 @@ var (
 )
 
 // New returns a provider with an empty memory.
-func New() *Provider { return &Provider{CPU: map[string][]Sample{}, Lines: NewLineSource()} }
+func New() *Provider {
+	return &Provider{CPU: map[string][]Sample{}, Lines: NewLineSource(), Happened: &EventSource{}}
+}
 
 // Hold makes the memory wait until the returned function is called, as a slow source does: a read that is held gives up
 // when its context ends. signalstest holds a provider with it, past a deadline.
@@ -82,6 +88,7 @@ func (p *Provider) Describe(_ context.Context, r signals.DescribeRequest) (signa
 		{ID: Now, Kind: signals.KindNumeric, Unit: unit.Cores, Display: "CPU now", Applies: pods, Source: src},
 		{ID: CPU, Kind: signals.KindSeries, Unit: unit.Cores, Display: "CPU", Applies: pods, Source: src},
 		{ID: Logs, Kind: signals.KindLogs, Display: "Logs", Applies: pods, Source: src, Stream: true},
+		{ID: Events, Kind: signals.KindEvents, Display: "Events", Applies: pods, Source: src, Stream: true},
 	}}, nil
 }
 
@@ -95,6 +102,8 @@ func (p *Provider) Query(ctx context.Context, r signals.QueryRequest) (signals.Q
 			frames = append(frames, p.now(r, src, up))
 		case id == CPU && r.Window.Range != nil:
 			frames = append(frames, p.series(ctx, r, src, up)...)
+		case id == Events && r.Window.Rows != nil: // the events are live only
+			frames = append(frames, signals.NoData(signals.KindEvents, signals.StatusUnsupported, ""))
 		default: // not a signal of this provider, or not a read of it: unsupported, and never a value
 			frames = append(frames, signals.NoData(frameKind(r.Window), signals.StatusUnsupported, ""))
 		}
@@ -222,11 +231,16 @@ func sampleAt(history []Sample, at int64) (Sample, bool) {
 	return Sample{}, false
 }
 
-// Open starts a session that streams the lines of the memory's log, from its start, until the log ends.
+// Open starts a session of the signal that the request names: of the lines of the memory's log, from its start until
+// the log ends, or of its events.
 func (p *Provider) Open(ctx context.Context, r signals.OpenRequest, sink signals.Sink) (signals.Session, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	s := &session{cancel: cancel, done: make(chan struct{})}
-	go s.run(ctx, r, sink, p.Lines.Reader())
+	if r.Signals[0] == Events {
+		go s.runEvents(ctx, r, sink, p.Happened)
+	} else {
+		go s.run(ctx, r, sink, p.Lines.Reader())
+	}
 	return s, nil
 }
 

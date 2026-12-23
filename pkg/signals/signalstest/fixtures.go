@@ -30,6 +30,9 @@ type Fixtures struct {
 	// Stream says how to drive a live session of logs. It is required for a provider that is a signals.Streamer, and
 	// it is held to be set for one whose catalog says that a signal streams.
 	Stream *Stream
+	// Events says how to drive a live session of events. It is held to be set for a provider whose catalog says that an
+	// events signal streams.
+	Events *Events
 	// Configure says what to save in the provider's settings. It is required for a provider that is a
 	// signals.Configurer, and held to be nil for one that is not.
 	Configure *Configuration
@@ -122,6 +125,22 @@ type Stream struct {
 	Source LogSource
 }
 
+// Events says how to drive a provider's live session of events.
+type Events struct {
+	// Request opens the session. It is valid, names the events signal that the provider streams, and has a Since.
+	Request signals.OpenRequest
+	// Source is the source that the provider's session reads.
+	Source EventSource
+}
+
+// EventSource is the in-memory source of a provider's live session of events, which the kit writes to.
+type EventSource interface {
+	// Reset makes the source hold no event. The kit calls it before its check.
+	Reset()
+	// Add writes an event with the message that happened at the instant, in microseconds.
+	Add(message string, at int64)
+}
+
 // problems returns what is wrong with the fixtures, in the words of the kit, or nothing. The kit checks nothing of a
 // provider against fixtures that it cannot use.
 func (f *Fixtures) problems() []string {
@@ -178,6 +197,17 @@ func (f *Fixtures) sourceProblems() []string {
 		}
 		if err := f.Stream.Request.Validate(); err != nil {
 			out = append(out, "the request that opens the session is not valid: "+err.Error())
+		}
+	}
+	if f.Events != nil {
+		if f.Events.Source == nil {
+			out = append(out, "the events have no Source")
+		}
+		if err := f.Events.Request.Validate(); err != nil {
+			out = append(out, "the request that opens the session of events is not valid: "+err.Error())
+		}
+		if f.Events.Request.Since == 0 {
+			out = append(out, "the request that opens the session of events has no Since")
 		}
 	}
 	return out
