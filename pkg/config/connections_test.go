@@ -23,7 +23,7 @@ func TestConnectionGrants(t *testing.T) {
 	}
 }
 func TestConnectionValidation(t *testing.T) {
-	for _, pattern := range []string{"", "*", "/*", "a*", "a/*/b", "a/**"} {
+	for _, pattern := range []string{"", "/*", "a*", "a/*/b", "a/**"} {
 		m := PluginMeta{ID: "p", Exports: &ExportsSpec{Connections: &ConnectionExport{Operations: []string{"get"}, ResourceTypes: []string{pattern}}}}
 		if m.Validate() == nil {
 			t.Errorf("accepted %q", pattern)

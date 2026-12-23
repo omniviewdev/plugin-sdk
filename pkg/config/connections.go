@@ -3,7 +3,10 @@ package config
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/typeselect"
 )
 
 // ExportsSpec declares services this plugin offers to installed consumers.
@@ -16,7 +19,9 @@ type RequiresSpec struct {
 	Connections []ConnectionRequirement `json:"connections" yaml:"connections"`
 }
 
-// ConnectionExport limits exported operations to explicit resource patterns.
+// ConnectionExport limits exported operations to resource patterns. A pattern is a selector of package typeselect.
+// "*" lends every type for catalog, get and enumerate, and never for update: an update needs a named type or group
+// beside it.
 type ConnectionExport struct {
 	Operations    []string `json:"operations" yaml:"operations"`
 	ResourceTypes []string `json:"resource_types" yaml:"resource_types"`
@@ -27,27 +32,25 @@ type ConnectionRequirement struct {
 	Plugin        string   `json:"plugin" yaml:"plugin"`
 	Operations    []string `json:"operations" yaml:"operations"`
 	ResourceTypes []string `json:"resource_types" yaml:"resource_types"`
+	// Optional says the plugin runs without this access: a refusal stops the offers that need it, not the plugin.
+	Optional bool `json:"optional,omitempty" yaml:"optional,omitempty"`
 }
 
-// validPattern admits opaque literals or one terminal /* wildcard.
-func validPattern(p string) bool {
-	if p == "" {
-		return false
-	}
-	if !strings.Contains(p, "*") {
-		return true
-	}
-	return strings.HasSuffix(p, "/*") && len(p) > 2 && strings.Count(p, "*") == 1
-}
+const (
+	// everyType is the pattern of an export of all types. A requirement names what it reads and may not hold it.
+	everyType = "*"
 
-// validateConnectionLists rejects empty, duplicate, or unsupported declarations.
-func validateConnectionLists(operations, patterns []string) error {
+	operationUpdate = "update"
+)
+
+// validateConnectionLists rejects empty, duplicate, or unsupported declarations. Only an export may hold "*".
+func validateConnectionLists(operations, patterns []string, export bool) error {
 	if len(operations) == 0 || len(patterns) == 0 {
 		return fmt.Errorf("connection operations and resource types must not be empty")
 	}
 	seen := map[string]bool{}
 	for _, op := range operations {
-		if op != "catalog" && op != "get" && op != "enumerate" && op != "update" {
+		if op != "catalog" && op != "get" && op != "enumerate" && op != operationUpdate {
 			return fmt.Errorf("unknown connection operation %q", op)
 		}
 		if seen[op] {
@@ -57,7 +60,7 @@ func validateConnectionLists(operations, patterns []string) error {
 	}
 	seen = map[string]bool{}
 	for _, p := range patterns {
-		if !validPattern(p) {
+		if !typeselect.Valid(p) || p == everyType && !export {
 			return fmt.Errorf("invalid resource pattern %q", p)
 		}
 		if seen[p] {
@@ -82,7 +85,8 @@ func (m PluginMeta) validateAt() (string, error) {
 		return path, err
 	}
 	if m.Exports != nil && m.Exports.Connections != nil {
-		if err := validateConnectionLists(m.Exports.Connections.Operations, m.Exports.Connections.ResourceTypes); err != nil {
+		export := m.Exports.Connections
+		if err := validateConnectionLists(export.Operations, export.ResourceTypes, true); err != nil {
 			return pathExportsConnections, err
 		}
 	}
@@ -109,35 +113,34 @@ func (m PluginMeta) validateRequires() error {
 			return fmt.Errorf("duplicate connection owner %q", r.Plugin)
 		}
 		seen[r.Plugin] = true
-		if err := validateConnectionLists(r.Operations, r.ResourceTypes); err != nil {
+		if err := validateConnectionLists(r.Operations, r.ResourceTypes, false); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// patternCovers checks complete containment without normalizing either pattern.
-func patternCovers(export, required string) bool {
-	if export == required {
-		return true
-	}
-	if !strings.HasSuffix(export, "/*") {
-		return false
-	}
-	prefix := export[:len(export)-1]
-	if strings.HasSuffix(required, "/*") {
-		return strings.HasPrefix(required[:len(required)-1], prefix)
-	}
-	return strings.HasPrefix(required, prefix) && len(required) > len(prefix)
+// patternCovers checks complete containment without normalizing either pattern. A wildcard matches a nonempty suffix:
+// "a/*" does not cover the type "a/".
+func patternCovers(pattern, required string) bool {
+	return typeselect.Covers(pattern, required) && pattern != required+everyType
 }
 
-// ConnectionGrant is an immutable snapshot of an admitted consumer requirement.
+// exportedFor reports whether a pattern of an export lends what is required for the operation.
+func exportedFor(export []string, operation, required string) bool {
+	return slices.ContainsFunc(export, func(pattern string) bool {
+		return (pattern != everyType || operation != operationUpdate) && patternCovers(pattern, required)
+	})
+}
+
+// ConnectionGrant is an immutable snapshot of an admitted consumer requirement: the patterns granted for each
+// operation.
 type ConnectionGrant struct {
-	operations []string
-	patterns   []string
+	types map[string][]string
 }
 
-// GrantConnections requires full owner coverage and never returns a partial grant.
+// GrantConnections requires full owner coverage and never returns a partial grant, also of an optional requirement.
+// Its error names an operation and a resource type by their positions in the requirement, never by their values.
 func GrantConnections(consumer, owner PluginMeta) (ConnectionGrant, error) {
 	if err := consumer.Validate(); err != nil {
 		return ConnectionGrant{}, err
@@ -159,49 +162,28 @@ func GrantConnections(consumer, owner PluginMeta) (ConnectionGrant, error) {
 		return ConnectionGrant{}, fmt.Errorf("connection requirement missing")
 	}
 	export := owner.Exports.Connections
-	for _, op := range requirement.Operations {
-		found := false
-		for _, x := range export.Operations {
-			if x == op {
-				found = true
-				break
+	patterns := slices.Clone(requirement.ResourceTypes)
+	grant := ConnectionGrant{types: make(map[string][]string, len(requirement.Operations))}
+	for i, op := range requirement.Operations {
+		if !slices.Contains(export.Operations, op) {
+			return ConnectionGrant{}, fmt.Errorf("connection operation %d of the requirement is not exported", i)
+		}
+		for j, p := range patterns {
+			if !exportedFor(export.ResourceTypes, op, p) {
+				// op is one of the four words that Validate admits, so naming it repeats nothing of the manifest.
+				return ConnectionGrant{}, fmt.Errorf(
+					"resource type %d of the requirement is not exported for %s (operation %d)", j, op, i)
 			}
 		}
-		if !found {
-			return ConnectionGrant{}, fmt.Errorf("connection operation not exported")
-		}
+		grant.types[op] = patterns
 	}
-	for _, p := range requirement.ResourceTypes {
-		found := false
-		for _, x := range export.ResourceTypes {
-			if patternCovers(x, p) {
-				found = true
-				break
-			}
-		}
-		if !found {
-			return ConnectionGrant{}, fmt.Errorf("resource pattern not exported")
-		}
-	}
-	return ConnectionGrant{operations: append([]string(nil), requirement.Operations...), patterns: append([]string(nil), requirement.ResourceTypes...)}, nil
+	return grant, nil
 }
 
 // Allows checks an operation and literal resource type against the admitted requirement.
 func (g ConnectionGrant) Allows(operation, resourceType string) bool {
-	found := false
-	for _, op := range g.operations {
-		if op == operation {
-			found = true
-			break
-		}
-	}
-	if !found {
+	if resourceType == "" || strings.Contains(resourceType, everyType) {
 		return false
 	}
-	for _, p := range g.patterns {
-		if validPattern(resourceType) && !strings.Contains(resourceType, "*") && patternCovers(p, resourceType) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(g.types[operation], func(p string) bool { return patternCovers(p, resourceType) })
 }

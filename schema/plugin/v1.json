@@ -343,6 +343,13 @@
               "null"
             ]
           }
+        },
+        "optional": {
+          "type": [
+            "boolean",
+            "string",
+            "null"
+          ]
         }
       },
       "additionalProperties": false
