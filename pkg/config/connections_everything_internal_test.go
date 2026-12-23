@@ -24,7 +24,7 @@ func TestAnOwnerExportsEveryTypeAndAConsumerAsksByName(t *testing.T) {
 	owner := exporting([]string{"catalog", "get", "enumerate"}, "*")
 	require.NoError(t, owner.Validate())
 
-	grant, err := GrantConnections(requiring([]string{"get"}, "k8s:karpenter.sh/*", "k8s:/nodes"), owner)
+	grant, err := GrantConnections(requiring([]string{"get"}, "k8s:karpenter.sh/*", "k8s:/nodes"), owner, LendEveryType())
 
 	require.NoError(t, err)
 	assert.True(t, grant.Allows("get", "k8s:karpenter.sh/nodepools"))
@@ -39,16 +39,16 @@ func TestAnOwnerExportsEveryTypeAndAConsumerAsksByName(t *testing.T) {
 func TestEveryTypeNeverCarriesUpdate(t *testing.T) {
 	all := []string{"catalog", "get", "enumerate", "update"}
 
-	_, err := GrantConnections(requiring([]string{"update"}, "k8s:/pods"), exporting(all, "*"))
+	_, err := GrantConnections(requiring([]string{"update"}, "k8s:/pods"), exporting(all, "*"), LendEveryType())
 	require.Error(t, err)
 
 	mixed := exporting(all, "*", "flux/source/*")
-	grant, err := GrantConnections(requiring([]string{"get", "update"}, "flux/source/*"), mixed)
+	grant, err := GrantConnections(requiring([]string{"get", "update"}, "flux/source/*"), mixed, LendEveryType())
 	require.NoError(t, err)
 	assert.True(t, grant.Allows("update", "flux/source/git"))
-	_, err = GrantConnections(requiring([]string{"update"}, "k8s:/pods"), mixed)
+	_, err = GrantConnections(requiring([]string{"update"}, "k8s:/pods"), mixed, LendEveryType())
 	require.Error(t, err)
-	_, err = GrantConnections(requiring([]string{"update"}, "flux/*"), mixed)
+	_, err = GrantConnections(requiring([]string{"update"}, "flux/*"), mixed, LendEveryType())
 	require.Error(t, err, "wider than the named group")
 }
 
@@ -67,7 +67,7 @@ func TestNoPairOfManifestsGivesAWriteThroughEveryType(t *testing.T) {
 		owner := exporting([]string{"get", "update"}, types...)
 		for _, wanted := range asked {
 			for _, ops := range operations {
-				grant, err := GrantConnections(requiring(ops, wanted...), owner)
+				grant, err := GrantConnections(requiring(ops, wanted...), owner, LendEveryType())
 				if err != nil {
 					continue
 				}
@@ -112,7 +112,7 @@ func TestARefusedGrantSaysWhereAndNotWhat(t *testing.T) {
 	assert.Contains(t, err.Error(), "operation 1")
 
 	narrow := exporting([]string{"get", "update"}, "*", "a/*")
-	_, err = GrantConnections(requiring([]string{"get", "update"}, "a/b", "canary/x"), narrow)
+	_, err = GrantConnections(requiring([]string{"get", "update"}, "a/b", "canary/x"), narrow, LendEveryType())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "resource type 1 of the requirement is not exported for update")
 	assert.NotContains(t, err.Error(), "canary")

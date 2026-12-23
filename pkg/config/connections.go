@@ -68,6 +68,10 @@ func validateConnectionLists(operations, patterns []string, export bool) error {
 		}
 		seen[p] = true
 	}
+	onlyEvery := len(patterns) == 1 && patterns[0] == everyType
+	if export && onlyEvery && len(operations) == 1 && operations[0] == operationUpdate {
+		return errors.New("an export of every type for update alone lends nothing")
+	}
 	return nil
 }
 
@@ -127,11 +131,26 @@ func patternCovers(pattern, required string) bool {
 }
 
 // exportedFor reports whether a pattern of an export lends what is required for the operation.
-func exportedFor(export []string, operation, required string) bool {
+func exportedFor(export []string, operation, required string, rules grantRules) bool {
 	return slices.ContainsFunc(export, func(pattern string) bool {
-		return (pattern != everyType || operation != operationUpdate) && patternCovers(pattern, required)
+		if pattern == everyType && (!rules.everyType || operation == operationUpdate) {
+			return false
+		}
+		return patternCovers(pattern, required)
 	})
 }
+
+// GrantOption is what a host says of itself when it grants.
+type GrantOption func(*grantRules)
+
+type grantRules struct{ everyType bool }
+
+// LendEveryType makes an export of "*" count; without it "*" lends nothing, and a requirement that needs it is refused.
+//
+// "*" covers every type of the owner, sensitive ones with it, and an owner cannot exclude one. A host passes this only
+// if it holds back from every borrower, on each call: a type whose history is sensitive, a type hidden from agents
+// (AgentValuesHidden), and the write-only values of what it lends.
+func LendEveryType() GrantOption { return func(rules *grantRules) { rules.everyType = true } }
 
 // ConnectionGrant is an immutable snapshot of an admitted consumer requirement: the patterns granted for each
 // operation.
@@ -141,12 +160,17 @@ type ConnectionGrant struct {
 
 // GrantConnections requires full owner coverage and never returns a partial grant, also of an optional requirement.
 // Its error names an operation and a resource type by their positions in the requirement, never by their values.
-func GrantConnections(consumer, owner PluginMeta) (ConnectionGrant, error) {
-	if err := consumer.Validate(); err != nil {
-		return ConnectionGrant{}, err
+func GrantConnections(consumer, owner PluginMeta, options ...GrantOption) (ConnectionGrant, error) {
+	// Validate's errors quote what a manifest holds; a grant's error does not.
+	if consumer.Validate() != nil {
+		return ConnectionGrant{}, errors.New("connection grant: the manifest of the consumer is invalid")
 	}
-	if err := owner.Validate(); err != nil {
-		return ConnectionGrant{}, err
+	if owner.Validate() != nil {
+		return ConnectionGrant{}, errors.New("connection grant: the manifest of the owner is invalid")
+	}
+	var rules grantRules
+	for _, option := range options {
+		option(&rules)
 	}
 	if consumer.Requires == nil || owner.Exports == nil || owner.Exports.Connections == nil {
 		return ConnectionGrant{}, fmt.Errorf("connection grant missing")
@@ -169,7 +193,7 @@ func GrantConnections(consumer, owner PluginMeta) (ConnectionGrant, error) {
 			return ConnectionGrant{}, fmt.Errorf("connection operation %d of the requirement is not exported", i)
 		}
 		for j, p := range patterns {
-			if !exportedFor(export.ResourceTypes, op, p) {
+			if !exportedFor(export.ResourceTypes, op, p, rules) {
 				// op is one of the four words that Validate admits, so naming it repeats nothing of the manifest.
 				return ConnectionGrant{}, fmt.Errorf(
 					"resource type %d of the requirement is not exported for %s (operation %d)", j, op, i)
