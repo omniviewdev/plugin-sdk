@@ -19,6 +19,7 @@ func allowedImports() map[string]bool {
 		"github.com/omniviewdev/plugin-sdk/internal/manifestschema": true,
 		"github.com/omniviewdev/plugin-sdk/pkg/ident":               true,
 		"github.com/omniviewdev/plugin-sdk/pkg/theme":               true,
+		"github.com/omniviewdev/plugin-sdk/pkg/typeselect":          true,
 		"github.com/omniviewdev/plugin-sdk/pkg/types/capability":    true,
 	}
 }

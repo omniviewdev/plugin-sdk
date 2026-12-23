@@ -31,6 +31,14 @@ Do not add a second registry for utilities. Bind exec, logs, metrics, and forwar
 
 An owner may declare `exports.connections` with `operations` and `resource_types`. A consumer may declare `requires.connections` entries with `plugin`, `operations`, and `resource_types`. Use `catalog`, `get`, `enumerate`, or `update` for operations. A resource type is a literal token or a nonempty literal prefix ending in `/*`. Wildcards match a nonempty suffix and are case-sensitive.
 
+An export may also hold `*`: every type, for `catalog`, `get` and `enumerate`. `*` never lends `update`; that needs a named type or group beside it. A requirement may not hold `*`. A requirement with `optional: true` is one the plugin runs without.
+
+`*` includes sensitive types, and an owner cannot exclude one. So a host counts it only when it says in code (`config.LendEveryType()`) that it holds back sensitive types, types hidden from agents and write-only values; otherwise `*` lends nothing. A named type such as `k8s:/secrets` is lent whole until the host holds those back.
+
+**Known limit.** A requirement asks every operation for every type it lists, and a plugin has one requirement for each owner. So a plugin cannot ask to read many types of an owner and update few of them: ask `update` only with types the owner names for it, or the whole requirement is refused.
+
+**Minimum host version.** A host built on SDK v0.67.0 or earlier refuses the whole plugin whose `plugin.yaml` holds `*` or `optional`: `*` is an invalid pattern to it, and `optional` an unknown key. Publish a release that uses `*` with a minimum host version of the first Omniview release that holds sensitive types back and lends by it, and say so to people who install it by hand. A host that does not act on `optional` yet ignores it: the plugin does not start without its owner.
+
 Call `PluginMeta.Validate` on each manifest, then `config.GrantConnections(consumer, owner)` to require complete coverage. `ConnectionGrant.Allows` checks an individual operation and literal resource type. Catalog access permits discovery, target resolution, and schema documents for permitted types. It does not authorize reading or writing resource objects.
 
 This is installation-level opt-in, not a sandbox or per-user approval. The host must enforce live policy, per-call capabilities, target identity, connection lifetime, and grants. The callback transports only resource requests and results. It does not share credentials, native clients, or connection profile data.
