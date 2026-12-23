@@ -33,6 +33,31 @@ type Fixtures struct {
 	// Configure says what to save in the provider's settings. It is required for a provider that is a
 	// signals.Configurer, and held to be nil for one that is not.
 	Configure *Configuration
+	// Evaluation says how to drive a provider that evaluates the recipes of others. It is required for one whose
+	// catalog lists an evaluator, and held to be nil for one whose catalog lists none.
+	Evaluation *Evaluation
+}
+
+// Evaluation drives the checks of an evaluator: the kit asks it for the recipe of the subjects of the fixtures, has its
+// source hold series of them, and compares the query that the source was sent and the values that come back.
+type Evaluation struct {
+	// Recipe is a recipe that an evaluator of the catalog evaluates, with its unit. The subjects of the fixtures hold
+	// what it takes of them.
+	Recipe signals.Recipe
+	// Give makes the source of the provider answer every query from now on with these series, and forget the queries
+	// that it was sent.
+	Give func(series []EvaluatedSeries)
+	// Sent returns the queries that the source was sent since Give.
+	Sent func() []string
+}
+
+// EvaluatedSeries is one series that the source of an evaluator answers with: its labels, sorted by key, and the value
+// of its one sample. It is that of a vector for a current read, and of a matrix for a range, where At is on the grid.
+type EvaluatedSeries struct {
+	Labels []signals.Label
+	Value  float64
+	// At is when the sample is, in microseconds.
+	At int64
 }
 
 // Configuration drives the checks of a provider's settings. The provider's source of settings starts with none of
