@@ -4,12 +4,17 @@
 //	crashhelper <dir> <mode>
 //
 // Modes: panic-goroutine, fatal-map, fatal-unlock, nil-deref, exit-unclean, clean.
-// Prefix a mode with "monitor-" to use StartMonitor instead of Install.
+// Prefix a mode with "monitor-" to use StartMonitor instead of Install, or
+// with "tee-" to use StartMonitor with TeeStderr.
+// Mode kill-monitor (with "tee-") kills the monitor, waits for the fallback to
+// file mode, writes to stderr and panics.
 package main
 
 import (
 	"fmt"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -32,6 +37,9 @@ const (
 	mapWriters  = 4
 	mapKeys     = 1024
 	settleTime  = 10 * time.Millisecond
+
+	markerFields  = 2
+	fallbackPolls = 500
 )
 
 func main() {
@@ -52,10 +60,15 @@ func main() {
 		sess *crash.Session
 		err  error
 	)
-	if m, ok := strings.CutPrefix(mode, "monitor-"); ok {
-		mode = m
+	switch {
+	case strings.HasPrefix(mode, "tee-"):
+		mode = strings.TrimPrefix(mode, "tee-")
+		opts.TeeStderr = true
 		sess, err = crash.StartMonitor(dir, opts)
-	} else {
+	case strings.HasPrefix(mode, "monitor-"):
+		mode = strings.TrimPrefix(mode, "monitor-")
+		sess, err = crash.StartMonitor(dir, opts)
+	default:
 		sess, err = crash.Install(dir, opts)
 	}
 	if err != nil {
@@ -80,6 +93,11 @@ func main() {
 		unlockTwice()
 	case "nil-deref":
 		nilDeref(nil)
+	case "kill-monitor":
+		killMonitor(dir, sess.ID())
+		fmt.Fprintln(os.Stderr, "still alive after monitor died")
+		go crashInGoroutine()
+		select {}
 	case "exit-unclean":
 		os.Exit(1)
 	case "clean":
@@ -91,6 +109,31 @@ func main() {
 		fmt.Fprintln(os.Stderr, "unknown mode", mode)
 		os.Exit(exitUsage)
 	}
+}
+
+// killMonitor kills the crash monitor and waits until the session has
+// switched to file mode (the marker loses its second line).
+func killMonitor(dir, session string) {
+	marker := filepath.Join(dir, session+".running")
+	b, _ := os.ReadFile(marker) //nolint:gosec // G703: test fixture, dir is the test temp dir.
+	f := strings.Fields(string(b))
+	if len(f) < markerFields {
+		fmt.Fprintln(os.Stderr, "no monitor pid in marker")
+		os.Exit(exitInstall)
+	}
+	pid, _ := strconv.Atoi(f[1])
+	if p, err := os.FindProcess(pid); err == nil {
+		_ = p.Kill()
+	}
+	for range fallbackPolls {
+		time.Sleep(settleTime)
+		b, _ = os.ReadFile(marker) //nolint:gosec // G703: test fixture, dir is the test temp dir.
+		if len(strings.Fields(string(b))) == 1 {
+			return
+		}
+	}
+	fmt.Fprintln(os.Stderr, "fallback did not happen")
+	os.Exit(exitInstall)
 }
 
 func idleWorker() { select {} }
