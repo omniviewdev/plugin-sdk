@@ -94,6 +94,7 @@ func (b *binding) verdicts(
 ) ([]Evaluation, uint64, error) {
 	b.meter = meter{spent: 0}
 	clear(b.act.bound)
+	clear(b.evalMemo)
 	b.now = r.now
 	b.act = activation{self: b.self, params: r.params, now: nil, element: nil, as: "", bound: b.act.bound}
 	if p.check.step > 0 {

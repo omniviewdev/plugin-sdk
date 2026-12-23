@@ -130,7 +130,11 @@ func (d *paramDecl) value(raw json.RawMessage) (any, error) {
 	if err := decoder.Decode(&decoded); err != nil {
 		return nil, err
 	}
-	return nativeValue(d.property, decoded)
+	value, err := nativeValue(d.property, decoded)
+	if err != nil {
+		return nil, err
+	}
+	return frozen(value), nil
 }
 
 // maxWrappedValueBytes is the most bytes that the validator of an action schema reads (package action).

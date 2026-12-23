@@ -77,6 +77,10 @@ type mapMemo map[uintptr]ref.Val
 
 // orderedAdapter is the default adapter with ordered maps, at every depth: a map and a list adapt what they hold with
 // the adapter that made them. With a memo, a map is wrapped once however often it is read.
+//
+// A wrapped map lives as long as the value it wraps. The memo of the body of a subject is cleared with the subject,
+// that of the bindings of an evaluation with the evaluation, and the maps of a param are wrapped as it is bound, with
+// no memo, and live with the values that were bound. Nothing else holds a wrapped map.
 type orderedAdapter struct{ memo mapMemo }
 
 // NativeToValue implements types.Adapter.
@@ -99,6 +103,41 @@ func (a orderedAdapter) NativeToValue(value any) ref.Val {
 		return types.NewDynamicList(a, v)
 	}
 	return types.DefaultTypeAdapter.NativeToValue(value)
+}
+
+// frozen is a bound value with every map in it wrapped, once: a program reads it in every evaluation. A value that
+// holds no map is returned as it is.
+func frozen(value any) any {
+	adapter := orderedAdapter{memo: nil}
+	switch v := value.(type) {
+	case map[string]any:
+		members := make(map[string]any, len(v))
+		for name, member := range v {
+			members[name] = frozen(member)
+		}
+		return adapter.NativeToValue(members)
+	case []any:
+		if !holdsMap(v) {
+			return v
+		}
+		items := make([]any, len(v))
+		for i, item := range v {
+			items[i] = frozen(item)
+		}
+		return adapter.NativeToValue(items)
+	}
+	return value
+}
+
+// holdsMap reports whether a map is in the list, at any depth.
+func holdsMap(list []any) bool {
+	return slices.ContainsFunc(list, func(item any) bool {
+		if _, ok := item.(map[string]any); ok {
+			return true
+		}
+		inner, ok := item.([]any)
+		return ok && holdsMap(inner)
+	})
 }
 
 // orderedOf is m in order. A map of fewer than two keys has one order as it is, and is not wrapped.

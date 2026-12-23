@@ -67,8 +67,10 @@ type binding struct {
 	// factsValue is self.facts as an expression reads it, built when the subject held factsHeld facts.
 	factsValue ref.Val
 	factsHeld  int
-	// memo holds the ordered maps of the subject that have been read.
+	// memo holds the ordered maps of the body of the subject that have been read.
 	memo mapMemo
+	// evalMemo holds those of the bindings of the evaluation in progress: see orderedAdapter.
+	evalMemo mapMemo
 	// capture, when set, takes what the fixes of one part read.
 	capture *capture
 	// prefiltered counts the evaluations that an anchor decided, since it was last taken.
@@ -120,7 +122,7 @@ func newBinding(redactor Redactor) *binding {
 	b.keys = make(map[string]struct{})
 	b.self[factsField] = b.facts
 	b.act.bound = make(map[string]any)
-	b.memo = make(mapMemo)
+	b.memo, b.evalMemo = make(mapMemo), make(mapMemo)
 	return b
 }
 
@@ -149,6 +151,7 @@ func (b *binding) release() {
 	b.act.element, b.act.evidence = nil, nil
 	b.factsValue = nil
 	clear(b.memo)
+	clear(b.evalMemo)
 	b.body = bodyState{done: false, fail: noFailure()}
 }
 
