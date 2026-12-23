@@ -182,6 +182,7 @@ type Program struct {
 // of their names. undone is set for a fix whose rollback calls an action.
 type fixProgram struct {
 	id               string
+	reads            ParamReads
 	params, rollback []fixParam
 	undone           bool
 }
@@ -422,6 +423,28 @@ func (c *Check) compileFixes(
 		}
 	}
 	c.keepFixes(p, expressions, programs)
+	for i := range p.fixes {
+		at := slices.IndexFunc(c.data.Fixes, func(fix check.Fix) bool { return fix.ID == p.fixes[i].id })
+		p.fixes[i].reads = c.fixReads(env, at, expressions)
+		if !p.fixes[i].reads.Known {
+			var found problems
+			c.failf(&found, "fixes["+strconv.Itoa(at)+"]",
+				"what the params read cannot be told, so a host will not offer the fix: "+
+					"read by keys that are written in the expression, and no more than %d paths", MaxReadPaths)
+			advice.add(found.kept[0])
+		}
+	}
+}
+
+// FixReads returns what the params of an action fix read, and reads that are not known for a fix that the program does
+// not bind. What it holds is the program's.
+func (p *Program) FixReads(id string) ParamReads {
+	for i := range p.fixes {
+		if p.fixes[i].id == id {
+			return p.fixes[i].reads
+		}
+	}
+	return ParamReads{Known: false, Body: nil, Facts: nil, Bindings: nil}
 }
 
 // keepFixes gives the program what binds each action fix that it does not disable.
@@ -433,6 +456,7 @@ func (c *Check) keepFixes(p *Program, expressions []fixExpression, programs []ce
 		}
 		kept := fixProgram{
 			id: fix.ID, params: nil, rollback: nil, undone: fix.Rollback != nil && fix.Rollback.Action != nil,
+			reads: ParamReads{Known: false, Body: nil, Facts: nil, Bindings: nil},
 		}
 		for j, e := range expressions {
 			switch {
