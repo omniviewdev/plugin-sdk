@@ -48,7 +48,10 @@ func TestARefusedPackExitsAsInvalidAndSaysWhy(t *testing.T) {
 }
 
 func TestCommandsRefuseBadUse(t *testing.T) {
-	for _, args := range [][]string{{"describe"}, {"describe", "a", "b"}, {"pack", "extra"}, {"pack", "--nope"}} {
+	for _, args := range [][]string{
+		{"describe"}, {"describe", "a", "b"}, {"pack", "extra"}, {"pack", "--nope"},
+		{"pack", "--host", "x"}, {"pack", "--host-sdk", "x"},
+	} {
 		status, _, _ := run(t, args...)
 		require.Equal(t, cliexit.StatusUsage, status, "%v", args)
 	}

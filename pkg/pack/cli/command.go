@@ -44,6 +44,9 @@ func exactly(n int) cobra.PositionalArgs {
 // failure is how a command fails: a source that a validator refused lists its findings and is invalid input, a file or
 // a program that cannot be used is a tool failure, and anything else is invalid input.
 func failure(cmd *cobra.Command, err error) error {
+	if errors.Is(err, pack.ErrHostPair) {
+		return cliexit.Usage(err.Error())
+	}
 	var refused *pack.InvalidError
 	if errors.As(err, &refused) {
 		var lines strings.Builder

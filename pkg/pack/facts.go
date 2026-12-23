@@ -23,6 +23,8 @@ import (
 
 const (
 	uiFactsFile = "ui-facts.json"
+	// hostOwner is the owner of a host's index and of its surfaces.
+	hostOwner = "host"
 	// maxPackedFactsBytes is the most bytes the contract.json that pack writes may be. A reader accepts more.
 	maxPackedFactsBytes = 64 << 10
 	describeSchema      = "schema/contract/describe/v1.json"
@@ -50,6 +52,9 @@ type Options struct {
 
 	tools tools
 }
+
+// ErrHostPair says that one of a host's two folders was given without the other.
+var ErrHostPair = errors.New("pack: give both --host and --host-sdk, or neither")
 
 // Result is what Build wrote.
 type Result struct {
@@ -105,7 +110,7 @@ type plugin struct {
 func Build(ctx context.Context, opts Options) (Result, error) {
 	opts.defaultTools()
 	if (opts.Host == "") != (opts.HostSDK == "") {
-		return Result{}, errors.New("pack: give both --host and --host-sdk, or neither")
+		return Result{}, ErrHostPair
 	}
 	p, err := readPlugin(ctx, &opts)
 	if err != nil {
@@ -144,6 +149,9 @@ func readPlugin(ctx context.Context, opts *Options) (*plugin, error) {
 	}
 	p := &plugin{meta: meta, manifest: c.members[c.held[manifestName]].data}
 	if meta.HasBackendCapabilities() {
+		if opts.Binaries == "" {
+			return nil, errors.New("pack: the manifest declares a backend capability: give the binaries with --binaries")
+		}
 		if err = p.readBinaries(ctx, opts); err != nil {
 			return nil, err
 		}
@@ -207,7 +215,8 @@ func (p *plugin) readModule(ctx context.Context, opts *Options, built buildRecor
 	if p.module, err = opts.tools.Module(ctx, opts.Dir); err != nil {
 		return err
 	}
-	if p.module.Version != built.sdk || p.module.Sum != "" && built.sum != "" && p.module.Sum != built.sum {
+	if p.module.Version != built.sdk || p.module.Replaced != built.replaced ||
+		p.module.Sum != "" && built.sum != "" && p.module.Sum != built.sum {
 		return fmt.Errorf("pack: the binary links SDK %s and the module of the source is %s", built.sdk, p.module.Version)
 	}
 	data, err := readFile(p.module.Dir, "pkg/contract/index.json", contract.MaxIndexBytes)
@@ -344,11 +353,11 @@ func (p *plugin) uses(ctx context.Context, opts *Options) ([]contract.Use, error
 	if p.ui, err = readUI(opts.UI, p.meta.ID); err != nil {
 		return nil, err
 	}
+	// The UI build speaks for the host's surfaces. Those of the SDK are what the binary serves and the manifest holds.
 	for _, use := range p.ui.Uses {
-		if slices.ContainsFunc(uses, func(held contract.Use) bool { return held.Surface == use.Surface }) {
-			return nil, fmt.Errorf("pack: the UI facts list the surface %s, which the packager writes", use.Surface)
+		if strings.HasPrefix(use.Surface, hostOwner+"/") {
+			uses = append(uses, use)
 		}
-		uses = append(uses, use)
 	}
 	return uses, nil
 }
@@ -479,9 +488,8 @@ func (p *plugin) archives(opts *Options, uses []contract.Use) ([]archive, contra
 		if err != nil {
 			return nil, contract.Facts{}, err
 		}
-		if len(data) > maxPackedFactsBytes {
-			return nil, contract.Facts{}, fmt.Errorf("pack: %s would be larger than %d bytes", contract.FactsFile,
-				maxPackedFactsBytes)
+		if err = withinBudget(data); err != nil {
+			return nil, contract.Facts{}, err
 		}
 		out = append(out, archive{name: name, members: append(collected.Members, NewMember(contract.FactsFile, data))})
 	}
@@ -600,18 +608,23 @@ func refusals(report contract.VerifyReport) error {
 
 // hostIndex is what a host offers: its own surfaces and those of the SDK it pins.
 func hostIndex(host, hostSDK string) (contract.Index, error) {
-	read := func(dir, name string) (contract.Index, error) {
+	read := func(dir, name, owner string) (contract.Index, error) {
 		data, err := readFile(dir, name, contract.MaxIndexBytes)
 		if err != nil {
 			return contract.Index{}, fmt.Errorf("pack: the contract index of %q cannot be read: %w", dir, err)
 		}
-		return contract.ParseIndex(data)
+		index, err := contract.ParseIndex(data)
+		if err == nil && (index.Build.Owner != owner || index.Build.Version == "") {
+			err = fmt.Errorf("pack: the header of the contract index of %q does not say that it is the %s's, "+
+				"of a version", dir, owner)
+		}
+		return index, err
 	}
-	index, err := read(host, "index.json")
+	index, err := read(host, "index.json", hostOwner)
 	if err != nil {
 		return contract.Index{}, err
 	}
-	sdkIndex, err := read(hostSDK, "pkg/contract/index.json")
+	sdkIndex, err := read(hostSDK, "pkg/contract/index.json", contract.IndexOwnerSDK)
 	if err != nil {
 		return contract.Index{}, err
 	}
@@ -633,9 +646,20 @@ func (f folders) Open(name string) (fs.File, error) {
 	return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
 }
 
+func withinBudget(facts []byte) error {
+	if len(facts) > maxPackedFactsBytes {
+		return fmt.Errorf("pack: %s would be larger than %d bytes", contract.FactsFile, maxPackedFactsBytes)
+	}
+	return nil
+}
+
 func writeFacts(out string, facts contract.Facts) (Result, error) {
 	data, err := contract.MarshalFacts(facts)
 	if err != nil {
+		return Result{}, err
+	}
+	// Alone they name every binary, so they are held to the budget here too.
+	if err = withinBudget(data); err != nil {
 		return Result{}, err
 	}
 	if err = os.MkdirAll(out, dirMode); err != nil {

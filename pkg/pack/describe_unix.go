@@ -9,7 +9,7 @@ import (
 
 // isolate puts the command in a session of its own, with no controlling terminal, whose process group is killed as one,
 // and returns what kills it.
-func isolate(cmd *exec.Cmd) func() {
+func isolate(cmd *exec.Cmd) (func() error, func()) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	kill := func() {
 		if cmd.Process != nil {
@@ -21,5 +21,5 @@ func isolate(cmd *exec.Cmd) func() {
 		kill()
 		return nil
 	}
-	return kill
+	return func() error { return nil }, kill
 }

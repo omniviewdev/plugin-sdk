@@ -40,6 +40,19 @@ func TestADescribeRunIsBounded(t *testing.T) {
 	}
 }
 
+// A failed run says what the binary wrote to standard error: the end of it, bounded, with no control character.
+func TestAFailedDescribeRunShowsTheEndOfStandardError(t *testing.T) {
+	_, err := runDescribe(context.Background(), script(t, `printf 'bo\033[31mom\n' >&2; exit 7`), describeDeadline)
+	require.ErrorContains(t, err, "could not describe itself")
+	require.ErrorContains(t, err, `bo\x1b[31mom`)
+	require.NotContains(t, err.Error(), "\x1b")
+
+	long := `head -c 100000 /dev/zero | tr '\0' x >&2; echo LAST >&2; exit 1`
+	_, err = runDescribe(context.Background(), script(t, long), describeDeadline)
+	require.ErrorContains(t, err, "LAST")
+	require.Less(t, len(err.Error()), 8<<10)
+}
+
 // The author's environment does not reach the binary, and it runs in an empty home that is gone afterwards.
 func TestADescribeRunHasACleanEnvironment(t *testing.T) {
 	t.Setenv("OMNIVIEW_TEST_SECRET", "c4n4ry")

@@ -312,8 +312,10 @@ func TestAHostThatLacksWhatThePluginUsesStopsThePack(t *testing.T) {
 	noArchive(t, opts)
 
 	opts.Host = t.TempDir()
-	put(t, opts.Host, "index.json", `{"format":"omniview.contract-index/v1","build":{"owner":"host","version":""},`+
-		`"surfaces":[]}`)
+	surface := `{"id":"host/kit@0","native":"@omniviewdev/kit","revision":0,"kind":["ts"],"direction":"provided",` +
+		`"items":[]}`
+	put(t, opts.Host, "index.json", `{"format":"omniview.contract-index/v1","build":{"owner":"host","version":"0.37.0"},`+
+		`"surfaces":[`+surface+`,`+surface+`]}`)
 	_, err = pack.Build(t.Context(), opts)
 	require.ErrorContains(t, err, "cannot be believed")
 	noArchive(t, opts)

@@ -4,12 +4,14 @@ package pack_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -87,7 +89,7 @@ func TestADevelopmentBinaryIsRunOnlyWhenItCanDescribe(t *testing.T) {
 		put(t, opts.Dir, "bin/"+hostPlatform+"/plugin", content)
 		tools := b.tools()
 		tools.Module = func(context.Context, string) (pack.Module, error) {
-			return pack.Module{Dir: b.sdk, Version: "(devel)", Sum: ""}, nil
+			return pack.Module{Dir: b.sdk, Version: "(devel)", Replaced: "../plugin-sdk"}, nil
 		}
 		tools.BuildInfo = func(string) (*debug.BuildInfo, error) {
 			goos, goarch, _ := strings.Cut(hostPlatform, "_")
@@ -157,7 +159,7 @@ func TestLinksAndBinariesWithNoBackendAreRefused(t *testing.T) {
 // The describe run has a session of its own, so it has no controlling terminal and ends as one group.
 func TestADescribeRunHasItsOwnSession(t *testing.T) {
 	cmd := exec.CommandContext(t.Context(), "sleep", "1000")
-	kill := pack.Isolate(cmd)
+	_, kill := pack.Isolate(cmd)
 	require.NoError(t, cmd.Start())
 	defer func() {
 		kill()
@@ -166,6 +168,168 @@ func TestADescribeRunHasItsOwnSession(t *testing.T) {
 	session, err := unix.Getsid(cmd.Process.Pid)
 	require.NoError(t, err)
 	require.Equal(t, cmd.Process.Pid, session)
+}
+
+// buildsAgainst is a tool set whose binaries link a local copy of the SDK: each platform's the folder that folders
+// names, and the source the folder source.
+func buildsAgainst(b built, source string, folders map[string]string) pack.Tools {
+	tools := b.tools()
+	info := tools.BuildInfo
+	tools.BuildInfo = func(path string) (*debug.BuildInfo, error) {
+		read, err := info(path)
+		if err == nil {
+			folder := folders[filepath.Base(filepath.Dir(path))]
+			read.Deps[0].Replace = &debug.Module{Path: folder}
+		}
+		return read, err
+	}
+	tools.Module = func(context.Context, string) (pack.Module, error) {
+		return pack.Module{Dir: b.sdk, Version: "(devel)", Replaced: source}, nil
+	}
+	return tools
+}
+
+// Two local copies of the SDK are two SDKs, and the one that a binary links is the one of the source.
+func TestLocalReplacementsKeepTheirIdentity(t *testing.T) {
+	other := "linux_arm64"
+	if hostPlatform == other {
+		other = "linux_amd64"
+	}
+	for name, c := range map[string]struct {
+		folders map[string]string
+		want    string
+	}{
+		"one platform against another tree": {map[string]string{hostPlatform: "../sdk", other: "/old"}, "two versions"},
+		"both against another tree":         {map[string]string{hostPlatform: "/old", other: "/old"}, "source"},
+		"the tree of the source":            {map[string]string{hostPlatform: "../sdk", other: "../sdk"}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := fake(t)
+			opts := backendPlugin(t, b, other)
+			for _, platform := range []string{hostPlatform, other} {
+				put(t, opts.Dir, "bin/"+platform+"/plugin", contract.DescribeFormat+platform)
+			}
+			_, err := pack.Build(t.Context(), pack.WithTools(opts, buildsAgainst(b, "../sdk", c.folders)))
+			if c.want == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, c.want)
+			require.Zero(t, *b.ran)
+		})
+	}
+}
+
+// The UI build speaks for host surfaces only: what it says of an SDK surface is left out.
+func TestTheUIBuildGivesHostRowsOnly(t *testing.T) {
+	b := fake(t)
+	opts := backendPlugin(t, b)
+	writeUI(t, opts.UI, "backend", []contract.Use{
+		{Surface: "host/kit@0", Required: 0, Items: []string{"export:Stack"}},
+		{Surface: "sdk/logs@2", Required: 0, Items: []string{}},
+		{Surface: "sdk/handshake@1", Required: 0, Items: []string{}},
+	}, "assets/views.js")
+	_, err := pack.Build(t.Context(), opts)
+	require.NoError(t, err)
+	var surfaces []string
+	for _, use := range factsOf(t, filepath.Join(opts.Out, "backend-"+hostPlatform+".tar.gz")).Uses {
+		surfaces = append(surfaces, use.Surface)
+	}
+	require.Contains(t, surfaces, "host/kit@0")
+	require.NotContains(t, surfaces, "sdk/logs@2")
+}
+
+// An index is merged only when its header says whose it is and of which build.
+func TestAnIndexWithAnotherHeaderIsRefused(t *testing.T) {
+	for name, c := range map[string]struct{ file, from, to string }{
+		"the host's of another owner": {"index.json", `"owner":"host"`, `"owner":"sdk"`},
+		"the host's with no version":  {"index.json", `"version":"0.37.0"`, `"version":""`},
+		"the SDK's of another owner":  {"pkg/contract/index.json", `"owner": "sdk"`, `"owner": "host"`},
+		"the SDK's with no version":   {"pkg/contract/index.json", `"version": "dev"`, `"version": ""`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			host, _ := hostWithMember(t)
+			sdk := sdkFolder(t)
+			path := filepath.Join(host, c.file)
+			if strings.HasPrefix(c.file, "pkg/") {
+				path = filepath.Join(sdk, filepath.FromSlash(c.file))
+			}
+			data, err := os.ReadFile(path)
+			require.NoError(t, err)
+			require.Contains(t, string(data), c.from)
+			require.NoError(t, os.WriteFile(path, []byte(strings.Replace(string(data), c.from, c.to, 1)), 0o600))
+			opts := backendPlugin(t, fake(t))
+			opts.Host, opts.HostSDK = host, sdk
+			_, err = pack.Build(t.Context(), opts)
+			require.ErrorContains(t, err, "header")
+			noArchive(t, opts)
+		})
+	}
+}
+
+// The budget holds for the facts that are written alone too, which name every binary.
+func TestFactsAloneAreHeldToTheBudget(t *testing.T) {
+	platforms := make([]string, 0, 40)
+	for i := range 40 {
+		platforms = append(platforms, "linux_arch"+strconv.Itoa(100+i))
+	}
+	const budget = 64 << 10
+	size := func(items []string, more ...string) (int, error) {
+		b := fake(t)
+		opts := backendPlugin(t, b, more...)
+		writeUI(t, opts.UI, "backend", []contract.Use{{Surface: "host/kit@0", Required: 0, Items: items}},
+			"assets/views.js")
+		opts.FactsOnly = true
+		result, err := pack.Build(t.Context(), opts)
+		if err != nil {
+			return 0, err
+		}
+		data, err := os.ReadFile(result.Written[0])
+		require.NoError(t, err)
+		return len(data), nil
+	}
+	// Items that bring the facts of one platform close under the budget.
+	var items []string
+	for i := range 100 {
+		items = append(items, fmt.Sprintf("export:N%099d", i))
+	}
+	first, err := size(items)
+	require.NoError(t, err)
+	perItem := (first - 1000) / len(items)
+	for i := len(items); first+(i-100+1)*perItem < budget-2000; i++ {
+		items = append(items, fmt.Sprintf("export:N%099d", i))
+	}
+	alone, err := size(items)
+	require.NoError(t, err)
+	require.Less(t, alone, budget)
+	_, err = size(items, platforms...)
+	require.ErrorContains(t, err, "larger than")
+}
+
+// A plugin with a backend and no --binaries is told which flag it lacks.
+func TestAMissingBinariesFlagIsNamed(t *testing.T) {
+	opts := backendPlugin(t, fake(t))
+	opts.Binaries = ""
+	_, err := pack.Build(t.Context(), opts)
+	require.ErrorContains(t, err, "--binaries")
+}
+
+// A module that the Go command is told not to take from a proxy is not fetched from its repository either.
+func TestTheGoCommandAsksNoRepository(t *testing.T) {
+	bin := t.TempDir()
+	ran := filepath.Join(t.TempDir(), "ran")
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\necho x >> "+ran+"\nexit 1\n"), 0o700))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("GONOPROXY", "github.com/omniviewdev")
+	t.Setenv("GONOSUMDB", "github.com/omniviewdev")
+	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOMODCACHE", t.TempDir())
+	dir := t.TempDir()
+	put(t, dir, "go.mod", "module example.com/a\n\ngo 1.26\n\nrequire github.com/omniviewdev/plugin-sdk v0.999.0\n")
+	_, err := pack.FindModule(t.Context(), dir)
+	require.Error(t, err)
+	require.NoFileExists(t, ran)
 }
 
 // The Go command that pack runs reads nothing from the network, and says why it cannot answer beside a vendor folder.
@@ -183,13 +347,13 @@ func TestTheGoCommandIsOfflineAndExplainsAVendorFolder(t *testing.T) {
 	t.Setenv("GOSUMDB", "off")
 	t.Setenv("GOMODCACHE", t.TempDir())
 	dir := t.TempDir()
-	put(t, dir, "go.mod", "module example.com/a\n\ngo 1.26\n\nrequire github.com/omniviewdev/plugin-sdk v9.9.9\n")
+	put(t, dir, "go.mod", "module example.com/a\n\ngo 1.26\n\nrequire github.com/omniviewdev/plugin-sdk v0.999.0\n")
 	_, err := pack.FindModule(t.Context(), dir)
 	require.Error(t, err)
 	require.Zero(t, asked.Load())
 
 	t.Setenv("GOFLAGS", "")
-	put(t, dir, "vendor/modules.txt", "# github.com/omniviewdev/plugin-sdk v9.9.9\n## explicit\n")
+	put(t, dir, "vendor/modules.txt", "# github.com/omniviewdev/plugin-sdk v0.999.0\n## explicit\n")
 	_, err = pack.FindModule(t.Context(), dir)
 	require.ErrorContains(t, err, "vendor folder")
 }
