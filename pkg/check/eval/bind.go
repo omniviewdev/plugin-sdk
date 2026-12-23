@@ -64,6 +64,9 @@ type binding struct {
 	// json and keys are scratch for the evidence and for the keys of an Each list.
 	json []byte
 	keys map[string]struct{}
+	// factsValue is self.facts as an expression reads it, built when the subject held factsHeld facts.
+	factsValue ref.Val
+	factsHeld  int
 	// capture, when set, takes what the fixes of one part read.
 	capture *capture
 	// prefiltered counts the evaluations that an anchor decided, since it was last taken.
@@ -141,6 +144,7 @@ func (b *binding) release() {
 	b.json = b.json[:0]
 	clear(b.act.bound)
 	b.act.element, b.act.evidence = nil, nil
+	b.factsValue = nil
 	b.body = bodyState{done: false, fail: noFailure()}
 }
 
@@ -178,7 +182,7 @@ func factValue(raw resourcev2.FactValue) ref.Val {
 	case resourcev2.FactKindStrings:
 		return types.NewStringList(types.DefaultTypeAdapter, raw.Strings)
 	case resourcev2.FactKindStringMap:
-		return types.NewStringStringMap(types.DefaultTypeAdapter, raw.StringMap)
+		return orderedAdapter{}.NativeToValue(raw.StringMap)
 	case resourcev2.FactKindBool:
 		return types.Bool(*raw.Bool)
 	case resourcev2.FactKindNumber:
@@ -221,7 +225,7 @@ func (b *binding) readBody(ctx context.Context) failure {
 			b.body.fail = refused
 			return refused
 		}
-		converted, err := celprofile.ToCEL(value)
+		converted, err := celprofile.AdaptCEL(orderedAdapter{}, value)
 		if err != nil {
 			b.body.fail = failure{reason: check.ReasonInvalid, detail: detailBodyValue}
 			return b.body.fail

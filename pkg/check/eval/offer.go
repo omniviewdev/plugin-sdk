@@ -94,8 +94,6 @@ func (e *Evaluator) Offer(
 }
 
 func (b *binding) bindFixes(ctx context.Context, p *Program, taken *capture) ([]FixCall, error) {
-	// The fixes have the budget of an evaluation of their own.
-	b.meter = meter{spent: 0}
 	b.act.evidence, b.act.element = taken.evidence, taken.element
 	calls := make([]FixCall, 0, len(p.fixes))
 	for i := range p.fixes {
@@ -103,6 +101,8 @@ func (b *binding) bindFixes(ctx context.Context, p *Program, taken *capture) ([]
 			return nil, err
 		}
 		fix := &p.fixes[i]
+		// Each fix has a budget of its own, which its params and those of its rollback share.
+		b.meter = meter{spent: 0}
 		call := FixCall{ID: fix.id, Params: nil, Rollback: nil, Reason: ""}
 		params, reason := b.bindParams(fix.params)
 		var rollback json.RawMessage

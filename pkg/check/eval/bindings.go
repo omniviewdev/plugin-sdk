@@ -176,7 +176,7 @@ func (b *binding) readBinding(ctx context.Context, p *Program, declared *declare
 	if err = resourcev2.ValidateValue(value); err != nil {
 		return refusedValue(err)
 	}
-	converted, err := celprofile.ToCEL(value)
+	converted, err := celprofile.AdaptCEL(orderedAdapter{}, value)
 	if err != nil {
 		return invalidBinding()
 	}

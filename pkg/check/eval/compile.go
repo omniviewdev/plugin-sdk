@@ -584,7 +584,7 @@ func (c *Check) expression(
 		c.failf(errs, field, "%s", err)
 		return nil, nil
 	}
-	prog, err := env.Program(checked, options...)
+	prog, err := env.Program(checked, append(slices.Clone(options), orderLiterals())...)
 	if err != nil {
 		c.failf(errs, field, "the expression cannot be run")
 		return nil, nil
@@ -672,6 +672,7 @@ func (c *Check) environment(env Env) (*cel.Env, map[string]map[string]*types.Typ
 	structs := bindingStructs()
 	structs[selfType], structs[paramsType] = self, c.params.fields
 	options := []cel.EnvOption{
+		cel.CustomTypeAdapter(orderedAdapter{}),
 		cel.CustomTypeProvider(&shapes{inner: inner, structs: structs}),
 		cel.Variable(selfVar, cel.ObjectType(selfType)),
 		cel.Variable(paramsVar, cel.ObjectType(paramsType)),

@@ -103,7 +103,15 @@ func (b *binding) verdicts(
 	if b.subject.Sensitive && p.check.keyOfSubject {
 		return append(dst, b.unknown(p, failure{reason: check.ReasonForbidden, detail: detailSensitiveKey})), 0, nil
 	}
+	// The facts of the last evaluation are not those of this one.
+	b.self[factsField] = b.facts
 	fail := b.prepare(ctx, p)
+	// The facts are read: self.facts is one ordered map, however often it is selected, and it is that of the last
+	// evaluation where no fact has been read since.
+	if b.factsValue == nil || b.factsHeld != len(b.facts) {
+		b.factsValue, b.factsHeld = orderedAdapter{}.NativeToValue(b.facts), len(b.facts)
+	}
+	b.self[factsField] = b.factsValue
 	// The ports ran: no program runs for a context that they outlived.
 	if err := ctx.Err(); err != nil {
 		return dst, 0, err
