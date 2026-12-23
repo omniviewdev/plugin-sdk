@@ -236,6 +236,12 @@ func (b *binding) judgeEach(
 			return append(dst[:start], b.unknown(p, keyFail)), b.meter.spent, nil
 		}
 		parts = append(parts, resourcev2.Part{Kind: kind, Name: name})
+		if taken := b.capture; taken != nil {
+			// The element is taken here too: a check may fire with no evidence to take it with.
+			if taken.active = taken.name == name; taken.active {
+				taken.element = b.act.element
+			}
+		}
 		result := b.judge(ctx, p)
 		// The cost of an element is its key and its judgment.
 		result.Cost = b.meter.spent - spentBefore

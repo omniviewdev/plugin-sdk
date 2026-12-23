@@ -64,6 +64,8 @@ type binding struct {
 	// json and keys are scratch for the evidence and for the keys of an Each list.
 	json []byte
 	keys map[string]struct{}
+	// capture, when set, takes what the fixes of one part read.
+	capture *capture
 	// prefiltered counts the evaluations that an anchor decided, since it was last taken.
 	prefiltered uint64
 }
@@ -138,7 +140,7 @@ func (b *binding) release() {
 	clear(b.json[:cap(b.json)])
 	b.json = b.json[:0]
 	clear(b.act.bound)
-	b.act.element = nil
+	b.act.element, b.act.evidence = nil, nil
 	b.body = bodyState{done: false, fail: noFailure()}
 }
 
@@ -279,7 +281,9 @@ type activation struct {
 	now     any
 	element any
 	as      string
-	bound   map[string]any
+	// evidence is set while the params of a fix are bound.
+	evidence map[string]any
+	bound    map[string]any
 }
 
 // ResolveName implements cel.Activation.
@@ -291,6 +295,11 @@ func (a *activation) ResolveName(name string) (any, bool) {
 		return a.params, true
 	case nowVar:
 		return a.now, a.now != nil
+	case evidenceVar:
+		// Only the expressions of a fix are checked against an environment that has it.
+		if a.evidence != nil {
+			return a.evidence, true
+		}
 	}
 	if a.as != "" && name == a.as {
 		return a.element, true
