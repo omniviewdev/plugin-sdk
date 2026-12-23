@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://omniview.dev/schema/contract/describe/v1.json",
+  "title": "Omniview plugin description",
+  "description": "What a plugin binary prints of itself when OMNIVIEW_DESCRIBE is 1: the capabilities it registered and the traits of its resource provider. An SDK module that holds this file builds binaries that can describe.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "id", "capabilities", "traits"],
+  "properties": {
+    "format": { "const": "omniview.plugin-describe/v1" },
+    "id": { "type": "string", "maxLength": 63, "pattern": "^[a-z0-9][a-z0-9._-]*$" },
+    "capabilities": {
+      "type": "array",
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": { "type": "string", "maxLength": 64, "pattern": "^[A-Za-z0-9._-]+$" }
+    },
+    "traits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["resource"],
+      "properties": {
+        "resource": {
+          "type": "array",
+          "maxItems": 256,
+          "uniqueItems": true,
+          "items": { "type": "string", "maxLength": 64, "pattern": "^[A-Za-z0-9._-]+$" }
+        }
+      }
+    }
+  }
+}

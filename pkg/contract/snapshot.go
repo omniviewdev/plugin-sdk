@@ -295,6 +295,12 @@ func listBound(t reflect.Type, member string, factItems *int) *int {
 		case "files":
 			room = MaxUIFiles
 		}
+	case reflect.TypeFor[Describe]():
+		if member == "capabilities" {
+			room = maxDescribedCapabilities
+		}
+	case reflect.TypeFor[DescribeTraits]():
+		room = maxDescribedTraits
 	case reflect.TypeFor[Use]():
 		if member == "items" {
 			return factItems
