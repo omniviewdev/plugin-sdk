@@ -3,6 +3,43 @@
 The contract changes of each release of the SDK, from the snapshots of its surfaces (pkg/contract/snapshots).
 Written by hack/release.sh; do not edit a section by hand.
 
+## v0.69.0 - 2026-12-23
+
+### Contract changes
+
+No contract changes.
+
+## Notes for plugin authors: v0.69.0
+
+No surface major or revision moved: a plugin built on this release needs no newer host than one built on v0.68.0, and
+nothing that built stops building.
+
+### For hosts: what the params of a fix read
+
+`eval.FixCall.Reads` (and `Program.FixReads(id)`) is `ParamReads{Known, Body [][]string, Facts, Bindings}`: the union
+over the fix's params and rollback params. A host must refuse a fix whose param reads a secret-looking body field, also
+when no evidence holds it: a param's value alone does not say where it came from.
+
+- A body path means that value **and everything under it**; `*` is any element or member. So a host checks the segments
+  and, with the body it holds, the names under the path.
+- Reads are followed through `evidence.x`, the `each` variable and comprehension variables. Anything that uses a value
+  without selecting a member of it reads it whole.
+- A computed key into the body (`self.body.data[x]`) is told as `*`: any member. A fix without params is known to read
+  nothing. How many elements a collection has is not told.
+- `Known` is false for a name that the walk does not know, a computed key into something else that can hold body fields,
+  an empty key or one with a NUL, more than 32 paths or a depth over 16. A host then holds the fix to read anything.
+- From the syntax, at compile time: nothing is added to an evaluation.
+- A binding's value is another object: the host decides from `Bindings` whether it accepts it.
+
+A pack author writes nothing; a fix whose reads are not known gets an author-only issue.
+
+### Fixed
+
+- `ov plugin`: a file that is refused (`K010`) is told with the rule it breaks, in fixed words that quote nothing from
+  the file, and no longer only "does not match its format".
+- `typeselect/testdata/cases.json`, which other readers of the grammar are held to, has more rows. The Go behaviour is
+  unchanged.
+
 ## v0.68.0 - 2026-12-23
 
 ### Contract changes
