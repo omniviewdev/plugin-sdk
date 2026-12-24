@@ -101,9 +101,9 @@ type TestCheck struct {
 	Milliseconds int64
 }
 
-// TestChoices are the values that a source offers for one field of a type after a sign-in, such as the data sources
-// inside a Grafana. They are data of the source, which a host shows as text and never as markup, and never a message of
-// an error.
+// TestChoices are the values that a source offers for one field of a type, such as the data sources inside a Grafana.
+// The field is one that Form.Offerable takes. They are data of the source, which a host shows as text and never as
+// markup, only after a test that a person confirmed, and never a message of an error.
 type TestChoices struct {
 	// Field is the name of the field.
 	Field string
@@ -242,13 +242,7 @@ func checkTypeSignIn(f *Form, t *SourceType) *Error {
 	if !t.TriesSignIn {
 		return nil
 	}
-	urls := 0
-	for i := range t.Fields {
-		if f.field(t.Fields[i].Name).Type == SettingURL {
-			urls++
-		}
-	}
-	if urls != 1 {
+	if f.urls(t) != 1 {
 		return refuseFrame(RuleSetting, "a type that tries a sign-in does not have exactly one URL")
 	}
 	return nil
@@ -261,6 +255,31 @@ func (f *Form) slot(name string) int {
 
 func (t *SourceType) has(field string) bool {
 	return slices.ContainsFunc(t.Fields, func(f SourceField) bool { return f.Name == field })
+}
+
+// Offerable reports whether a test may offer values for the setting: it is a field of the form that is no URL, which a
+// source never chooses for a person, and, when a type is named, a field of that type.
+func (f Form) Offerable(sourceType, setting string) bool {
+	field := f.field(setting)
+	if field == nil || field.Type == SettingURL {
+		return false
+	}
+	if sourceType == "" {
+		return true
+	}
+	of := f.sourceType(sourceType)
+	return of != nil && of.has(setting)
+}
+
+// urls returns how many fields of the type are URLs.
+func (f *Form) urls(t *SourceType) int {
+	n := 0
+	for i := range t.Fields {
+		if field := f.field(t.Fields[i].Name); field != nil && field.Type == SettingURL {
+			n++
+		}
+	}
+	return n
 }
 
 // iconName returns the icon, and the empty text for what is not the name of one, such as a URL: a type with such an
@@ -280,8 +299,26 @@ func notIconRune(r rune) bool {
 	return !strings.ContainsRune("-_.:", r)
 }
 
-// checkTestFindings holds the steps and the sample of a test to their rules.
+// checkTestFindings holds the steps, the offered values and the sample of a test to their rules.
 func checkTestFindings(r *TestResult) *Error {
+	if err := checkTestSteps(r); err != nil {
+		return err
+	}
+	if r.Choices != nil {
+		if err := checkTestChoices(r); err != nil {
+			return err
+		}
+	}
+	if r.Sample == nil {
+		return nil
+	}
+	if !r.OK {
+		return refuseFrame(RuleSetting, "a test that did not pass has a sample")
+	}
+	return checkSample(r.Sample)
+}
+
+func checkTestSteps(r *TestResult) *Error {
 	if len(r.Checks) > MaxTestChecks {
 		return refuseFrame(RuleSetting, "the test has more steps than the cap allows")
 	}
@@ -300,18 +337,7 @@ func checkTestFindings(r *TestResult) *Error {
 			}
 		}
 	}
-	if r.Choices != nil {
-		if err := checkTestChoices(r); err != nil {
-			return err
-		}
-	}
-	if r.Sample == nil {
-		return nil
-	}
-	if !r.OK {
-		return refuseFrame(RuleSetting, "a test that did not pass has a sample")
-	}
-	return checkSample(r.Sample)
+	return nil
 }
 
 // checkTestStep holds one step to its own rules and to the order of those before it.
@@ -365,15 +391,18 @@ func offerable(value string) bool {
 		refuseProviderText(RuleSetting, "", "a value", value, MaxSettingChoiceBytes) == nil
 }
 
-// cleaned returns the offered values as they are sent and read: a value that cannot be kept, or that is repeated, is
-// left out, then the list is cut to its cap, and either sets More. A name is made text of the text rule and cut to its
-// cap, and one that is empty or looks like a secret gives way to the value. A nil field refuses no value by itself.
+// cleaned returns the offered values as they are sent and read: a repeated value is said once, a value that cannot be
+// kept is left out, and the list is cut to its cap; the last two set More. A name is made text of the text rule and
+// cut to its cap, and one that is blank or looks like a secret gives way to the value. A nil field refuses no value by
+// itself.
 func (c TestChoices) cleaned(field *SettingField) *TestChoices {
 	out := &TestChoices{Field: c.Field, More: c.More}
 	seen := make(map[string]struct{}, min(len(c.Choices), MaxTestChoices))
 	for _, choice := range c.Choices {
-		_, again := seen[choice.Value]
-		if again || !offerable(choice.Value) || field != nil && !field.accepts(choice.Value) {
+		if _, again := seen[choice.Value]; again {
+			continue
+		}
+		if !offerable(choice.Value) || field != nil && !field.accepts(choice.Value) {
 			out.More = true
 			continue
 		}
@@ -382,23 +411,29 @@ func (c TestChoices) cleaned(field *SettingField) *TestChoices {
 			break
 		}
 		seen[choice.Value] = struct{}{}
-		name := choice.Name
-		if hasUnsafeRune(name) || !utf8.ValidString(name) {
-			name = repairText(name)
-		}
-		if len(name) > MaxDisplayBytes {
-			cut := MaxDisplayBytes
-			for cut > 0 && !utf8.RuneStart(name[cut]) {
-				cut--
-			}
-			name = name[:cut]
-		}
-		if name == "" || carriesSecret(name) {
-			name = choice.Value
-		}
-		out.Choices = append(out.Choices, TestChoice{Value: choice.Value, Name: name})
+		out.Choices = append(out.Choices, TestChoice{Value: choice.Value, Name: offeredName(choice)})
 	}
 	return out
+}
+
+// offeredName returns the name of an offered value as text of the text rule within its cap, and the value for one that
+// is blank or looks like a secret.
+func offeredName(choice TestChoice) string {
+	name := choice.Name
+	if hasUnsafeRune(name) || !utf8.ValidString(name) {
+		name = repairText(name)
+	}
+	if len(name) > MaxDisplayBytes {
+		cut := MaxDisplayBytes
+		for cut > 0 && !utf8.RuneStart(name[cut]) {
+			cut--
+		}
+		name = name[:cut]
+	}
+	if strings.TrimSpace(name) == "" || carriesSecret(name) {
+		return choice.Value
+	}
+	return name
 }
 
 func checkSample(s *TestSample) *Error {
@@ -433,33 +468,121 @@ func checkSample(s *TestSample) *Error {
 
 func finite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
 
-// known returns the answer without what a later version added to a closed list: a kind of a type, a step or a result
-// of a test, and a sample of a unit. A reader leaves those out, so that one addition does not take the whole answer
-// with it, and cleans the values that a test offers. The answer that it is given is not changed.
+// known returns the answer without each optional part that breaks a rule that a later version may loosen, so that
+// what a later plugin says never takes the whole answer with it: a type of a form or what is optional of one, the type
+// of a datasource, and the steps, the sample and the offered values of a test, which it also cleans. What a count or a
+// length of the wire refuses is refused before this (AdmitWire). The answer that it is given is not changed.
 func (r ConfigureResponse) known() ConfigureResponse {
 	switch {
 	case r.Settings != nil && len(r.Settings.Types) > 0:
 		form := *r.Settings
-		form.Types = slices.Clone(form.Types)
-		for i := range form.Types {
-			t := &form.Types[i]
-			if slices.Contains(t.Kinds, "") {
-				t.Kinds = slices.DeleteFunc(slices.Clone(t.Kinds), func(k Kind) bool { return k == "" })
-			}
-		}
+		form.Types = readTypes(r.Settings)
 		r.Settings = &form
+	case r.Saved != nil:
+		saved := *r.Saved
+		saved.Type = readTypeID(saved.Type)
+		r.Saved = &saved
+	case r.List != nil:
+		list := slices.Clone(r.List.Datasources)
+		for i := range list {
+			list[i].Type = readTypeID(list[i].Type)
+		}
+		r.List = &DatasourceList{Datasources: list}
 	case r.Test != nil:
-		test := *r.Test
-		test.Checks = slices.DeleteFunc(slices.Clone(test.Checks), func(c TestCheck) bool {
-			return c.Step == "" || c.Result == ""
-		})
-		if test.Sample != nil && !unit.Valid(unit.ID(test.Sample.Unit)) {
-			test.Sample = nil
-		}
-		if test.Choices != nil {
-			test.Choices = test.Choices.cleaned(nil)
-		}
-		r.Test = &test
+		r.Test = readTest(*r.Test)
 	}
 	return r
+}
+
+// readTypeID returns the type of a datasource, and none for what is not the id of one.
+func readTypeID(id string) string {
+	if id != "" && (!validSettingName(id) || carriesSecret(id)) {
+		return ""
+	}
+	return id
+}
+
+func readTest(test TestResult) *TestResult {
+	test.Checks = slices.DeleteFunc(slices.Clone(test.Checks), func(c TestCheck) bool {
+		return c.Step == "" || c.Result == ""
+	})
+	// The offered values are held to the steps as they were said, before steps that break a rule are left out.
+	if test.Choices != nil {
+		test.Choices = test.Choices.cleaned(nil)
+		if checkTestChoices(&test) != nil {
+			test.Choices = nil
+		}
+	}
+	if checkTestSteps(&test) != nil {
+		test.Checks = nil
+	}
+	if test.Sample != nil && (!test.OK || checkSample(test.Sample) != nil) {
+		test.Sample = nil
+	}
+	return &test
+}
+
+// readTypes returns the types of the form that can be read, at most MaxSourceTypes and each id once.
+func readTypes(f *Form) []SourceType {
+	var out []SourceType
+	for _, t := range f.Types {
+		read, ok := readType(f, t)
+		if ok && len(out) < MaxSourceTypes &&
+			!slices.ContainsFunc(out, func(before SourceType) bool { return before.ID == read.ID }) {
+			out = append(out, read)
+		}
+	}
+	return out
+}
+
+// readType returns the type without what is optional of it and breaks a rule, and false for one that cannot be read.
+// A type of which no credential slot is left is such a one: with none it would say that it uses every slot.
+func readType(f *Form, t SourceType) (SourceType, bool) {
+	if !readableHelp(t.Description) {
+		t.Description = ""
+	}
+	var kinds []Kind
+	for _, kind := range t.Kinds {
+		if kind.Code() != 0 && !slices.Contains(kinds, kind) {
+			kinds = append(kinds, kind)
+		}
+	}
+	var slots []string
+	for _, name := range t.CredentialSlots {
+		if f.slot(name) >= 0 && !slices.Contains(slots, name) {
+			slots = append(slots, name)
+		}
+	}
+	if len(t.CredentialSlots) > 0 && len(slots) == 0 {
+		return t, false
+	}
+	t.Kinds, t.Fields, t.CredentialSlots = kinds, readFields(f, t.Fields), slots
+	t.SignInRequired = t.SignInRequired && len(f.CredentialSlots) > 0
+	t.TriesSignIn = t.TriesSignIn && len(f.CredentialSlots) > 0 && f.urls(&t) == 1
+	return t, checkSourceType(f, &t) == nil
+}
+
+// readFields returns the fields of a type that are fields of the form, each once, without a help or an example that
+// breaks a rule.
+func readFields(f *Form, fields []SourceField) []SourceField {
+	var out []SourceField
+	for _, field := range fields {
+		if f.field(field.Name) == nil ||
+			slices.ContainsFunc(out, func(before SourceField) bool { return before.Name == field.Name }) {
+			continue
+		}
+		if !readableHelp(field.Help) {
+			field.Help = ""
+		}
+		if !readableHelp(field.Example) {
+			field.Example = ""
+		}
+		out = append(out, field)
+	}
+	return out
+}
+
+// readableHelp reports whether an optional text of a type, a description, a help or an example, may be read.
+func readableHelp(text string) bool {
+	return !carriesSecret(text) && refuseProviderText(RuleSetting, "", "a text", text, MaxSettingHelpBytes) == nil
 }

@@ -284,8 +284,10 @@ type TestResult struct {
 	Checks []TestCheck
 	// Sample is one thing that the source says now, for a test that passed, and nil when the test read none.
 	Sample *TestSample
-	// Choices are what the source offers for one field after a sign-in, and nil when it offers nothing. A test that
-	// did not pass may offer them, as one that lacks the very field does.
+	// Choices are what the source offers for one field, and nil when it offers nothing. A test that did not pass may
+	// offer them, as one that lacks the very field does. A test with no sign-in may too, of a source that wants none:
+	// they are then what an address that may be inside a network says, so a host shows them only after a test that a
+	// person confirmed.
 	Choices *TestChoices
 }
 
@@ -655,7 +657,8 @@ func (f Form) Check(d Datasource) error {
 
 // CheckSave holds a datasource that is saved to the form, which is valid: it passes Check, it names a credential slot
 // when its type requires a sign-in, and a typed one whose slot is pinned has a URL, so that there is something to hold
-// to the pins. The pins themselves are held by signalsplugin.CheckPins.
+// to the pins. The pins themselves are held by signalsplugin.CheckPins. A datasource with no type is held as before
+// types, for a host that knows none: a host that knows them refuses one with no type when the form has types.
 func (f Form) CheckSave(d Datasource) error {
 	if err := f.check(&d); err != nil {
 		return err
@@ -679,24 +682,49 @@ func (f Form) CheckSave(d Datasource) error {
 	return nil
 }
 
+// CheckTest holds a datasource that is tested before it is saved to the form, which is valid. One of a type needs only
+// its URL, so that a test can be made to find another field out (TestResult.Choices): its values and slot are of the
+// type, and the URL of a type that has one, and every URL that its type requires, has a value. One with no type passes
+// Check, as before types.
+func (f Form) CheckTest(d Datasource) error {
+	if err := f.checkTest(&d); err != nil {
+		return err
+	}
+	return nil
+}
+
 // CheckSignInTest holds a datasource that is tested with a sign-in before it is saved (Datasource.WithSignIn) to the
-// form, which is valid: its type tries one, and its values and slot are of the type. The URL that the sign-in goes to
-// has a value. No other field is required, so that a test can be made to find one out (TestResult.Choices). The pins
-// of the slot are held by signalsplugin.CheckPins.
+// form, which is valid: it passes CheckTest and its type tries a sign-in, so it has the one URL that the sign-in goes
+// to. The pins of the slot are held by signalsplugin.CheckPins.
 func (f Form) CheckSignInTest(d Datasource) error {
 	if !d.WithSignIn() {
 		return refuseFrame(RuleSetting, "a test with a sign-in holds no new id, type and credential slot")
 	}
-	if err := f.checkValues(&d); err != nil {
+	if err := f.checkTest(&d); err != nil {
+		return err
+	}
+	if !f.sourceType(d.Type).TriesSignIn {
+		return refuseFrame(RuleSetting, "the type of the datasource tries no sign-in before it is saved")
+	}
+	return nil
+}
+
+func (f *Form) checkTest(d *Datasource) *Error {
+	if d.Type == "" {
+		return f.check(d)
+	}
+	if err := f.checkValues(d); err != nil {
 		return err
 	}
 	of := f.sourceType(d.Type)
-	if !of.TriesSignIn {
-		return refuseFrame(RuleSetting, "the type of the datasource tries no sign-in before it is saved")
-	}
+	urls := f.urls(of)
 	for i := range f.Fields {
-		if f.Fields[i].Type == SettingURL && of.has(f.Fields[i].Name) && !d.holds(f.Fields[i].Name) {
-			return refuse(RuleSetting, fieldFields, i, "the URL that the sign-in is sent to has no value")
+		name := f.Fields[i].Name
+		if f.Fields[i].Type != SettingURL || d.holds(name) {
+			continue
+		}
+		if slices.ContainsFunc(of.Fields, func(s SourceField) bool { return s.Name == name && (s.Required || urls == 1) }) {
+			return refuse(RuleSetting, fieldFields, i, "the URL that is tested has no value")
 		}
 	}
 	return nil
@@ -787,10 +815,10 @@ func validSettingURL(s string) bool {
 
 // Conform holds what a provider answered to its form. It returns the answer Redacted and without the values of a saved
 // or listed datasource that are of no field of the form, counted in DroppedValues, and refuses an issue of a test that
-// names no field of the form, and values that a test offers for one. It cleans those, and leaves out any that their
-// field does not take. It does not hold a saved datasource to the types and the required fields of the form, which may
-// have changed since it was saved, and it forgets a Type that the form no longer has. The answer that it is given is
-// not changed.
+// names no field of the form. It cleans the values that a test offers for a field, leaves out any that the field does
+// not take, and all of them for a field that is offered none (Offerable). It does not hold a saved datasource to the
+// types and the required fields of the form, which may have changed since it was saved, and it forgets a Type that the
+// form no longer has. The answer that it is given is not changed.
 func (f Form) Conform(r ConfigureResponse) (ConfigureResponse, error) {
 	if r.Test != nil {
 		for i, issue := range r.Test.Issues {
@@ -801,13 +829,12 @@ func (f Form) Conform(r ConfigureResponse) (ConfigureResponse, error) {
 		}
 	}
 	if r.Test != nil && r.Test.Choices != nil {
-		field := f.field(r.Test.Choices.Field)
-		if field == nil {
-			return ConfigureResponse{}, refuse(RuleSetting, "choices", NoRow,
-				"values are offered for a setting that the form does not have")
-		}
 		test := *r.Test
-		test.Choices = test.Choices.cleaned(field)
+		if f.Offerable("", test.Choices.Field) {
+			test.Choices = test.Choices.cleaned(f.field(test.Choices.Field))
+		} else {
+			test.Choices = nil
+		}
 		r.Test = &test
 	}
 	// What the provider counted is not the count of this answer.
@@ -833,9 +860,10 @@ func (f Form) Conform(r ConfigureResponse) (ConfigureResponse, error) {
 // Redacted returns the answer as a reader takes it: a value of a saved or listed datasource that looks like a
 // credential, or whose name says that it is one, is left out, and a name that looks like one gives way to the id, each
 // counted in DroppedValues. Such a text is refused when it is sent, and one that is read, a false positive or one that
-// was saved before the rules grew, takes no other datasource with it. It also leaves out what a later version added to
-// a closed list: a kind of a type, a step of a test and a sample of a unit that this version does not know. A reader
-// calls Redacted and then Validate. The answer that it is given is not changed.
+// was saved before the rules grew, takes no other datasource with it. It also leaves out each optional part of the
+// answer that breaks a rule that a later version may loosen: a type of a form or a part of one, the type of a
+// datasource, and the steps, the sample and the offered values of a test. A reader calls Redacted and then Validate.
+// The answer that it is given is not changed.
 func (r ConfigureResponse) Redacted() ConfigureResponse {
 	return r.known().leftOut(readable)
 }
@@ -1013,9 +1041,6 @@ func checkTestResult(r *TestResult, unsaved bool) *Error {
 			return refuse(RuleSetting, "issues", i,
 				"a test of values that are not saved says more than that a value is invalid or a source unreachable")
 		}
-	}
-	if unsaved && r.Choices != nil {
-		return refuseFrame(RuleSetting, "a test of values that are not saved and have no sign-in offers values")
 	}
 	return checkTestFindings(r)
 }

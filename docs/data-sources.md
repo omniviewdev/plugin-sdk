@@ -57,10 +57,14 @@ form := signals.Form{
 `TestResult.Sample` is one number that the source says now, with at most 60 points. Give it for a test that passed. Its
 name is your own words: never put a text of the server in it.
 
-`TestResult.Choices` are what the source offers for one field after a sign-in, such as the data sources inside a
-Grafana: a value that the field takes, and a name that a person reads. The names are data of the source. Never put an
-error or a message of the server in them. At most 200 are sent, and `More` says that there are more. A test with no
-sign-in offers none.
+`TestResult.Choices` are what the source offers for one field, such as the data sources inside a Grafana: a value that
+the field takes, and a name that a person reads. The names are data of the source. Never put an error or a message of
+the server in them. At most 200 are sent, and `More` says that there are more. None are offered for a `SettingURL`
+field, or for a field that the tested type does not have.
+
+A test before saving needs only the URL of its type: answer a missing field with `Choices`, or with `IssueRequired`. A
+plugin process gets a sign-in only when it tests a saved source, so it leaves a field with choices not required:
+a person could not save a source that needs a sign-in without it.
 
 ## A sign-in before saving
 
@@ -70,11 +74,10 @@ is not saved. Leave `TriesSignIn` false, and the host tests the sign-in after th
 
 A type that sets it has exactly one field of `SettingURL`. Its `Test` receives the values with a new id that no saved
 datasource has, the type and the credential slot. The built-in reads the lease of that id and slot from the host's port,
-sends it to the URL of those values only, follows no redirect with it, and keeps nothing. The URL has a value, and other
-required fields may be empty, so that a test can offer `Choices` for one.
+sends it to the URL of those values only, follows no redirect with it, and keeps nothing.
 
-A host runs `Form.CheckSignInTest` or `Form.CheckSave`, and `signalsplugin.CheckPins`, itself: the SDK's checks run in
-the plugin's process.
+A host runs `Form.CheckTest`, `Form.CheckSignInTest` or `Form.CheckSave`, and `signalsplugin.CheckPins`, itself: the
+SDK's checks run in the plugin's process.
 
 ## Sources found in a connection
 

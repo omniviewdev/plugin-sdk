@@ -162,6 +162,19 @@ func TestADatasourceOfATypeUsesASlotOfItsType(t *testing.T) {
 	requireRefusedAt(t, form.CheckSave(d), "credential_slots", signals.NoRow)
 }
 
+func TestATestOfATypeAsksForItsURLsAndNothingElse(t *testing.T) {
+	form := typedForm()
+	form.Fields = append(form.Fields, signals.SettingField{Name: "other", Type: signals.SettingURL})
+	require.NoError(t, form.CheckTest(typed("grafana_cloud", "url", "https://m")), "the username may be found")
+	requireRefusedAt(t, form.CheckTest(typed("grafana_cloud")), "fields", 0)
+	// Of two URLs, only those that the type requires.
+	form.Types[0].Fields = []signals.SourceField{{Name: "url", Required: true}, {Name: "other"}}
+	require.NoError(t, form.CheckTest(typed("prometheus", "url", "https://m")))
+	requireRefusedAt(t, form.CheckTest(typed("prometheus", "other", "https://m")), "fields", 0)
+	// A datasource with no type is held to what the form requires, as before.
+	requireRefusedAt(t, form.CheckTest(typed("")), "fields", 0)
+}
+
 func TestASignInTestAsksForTheURLAndNothingElse(t *testing.T) {
 	form := typedForm()
 	d := typed("grafana_cloud", "url", "https://m")
@@ -249,7 +262,7 @@ func TestOfferedValuesAreHeld(t *testing.T) {
 		})
 	}
 	require.NoError(t, offering(nil).Validate(saved))
-	require.Error(t, offering(nil).Validate(unsavedTest()), "a test with no sign-in offers none")
+	require.NoError(t, offering(nil).Validate(unsavedTest()), "an anonymous source offers values")
 	for name, change := range map[string]func(*signals.TestResult){
 		"a control character": func(r *signals.TestResult) { r.Choices.Choices[0].Name = "a\x1b" },
 		"no name":             func(r *signals.TestResult) { r.Choices.Choices[0].Name = "" },

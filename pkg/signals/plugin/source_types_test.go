@@ -269,15 +269,121 @@ func TestOfferedValuesReachTheHostCleanedAndCut(t *testing.T) {
 		{Value: "d", Name: strings.Repeat("\u00e9", signals.MaxDisplayBytes/2)},
 		{Value: "v0", Name: "n"},
 	}, got.Test.Choices.Choices[:4])
+}
 
-	// A source offers values after a sign-in: a test that sent none says none.
-	got, err = client.Configure(t.Context(), testRequest(newDatasource("https://metrics.example")))
+// An anonymous source offers values as one that was signed in to does, so its test needs only the URL.
+func TestATestWithNoSignInNeedsOnlyItsURLAndKeepsWhatIsOffered(t *testing.T) {
+	offered := &signals.TestChoices{Field: "note", Choices: []signals.TestChoice{{Value: "a", Name: "A"}}}
+	p := typedProvider(t, func(context.Context, signals.ConfigureRequest) (signals.ConfigureResponse, error) {
+		return signals.ConfigureResponse{Test: &signals.TestResult{OK: true, Choices: offered}}, nil
+	})
+	p.form.Fields[1].Required = true
+	p.form.Types[0].Fields = []signals.SourceField{{Name: "url"}, {Name: "note", Required: true}}
+	asked := newDatasource("https://metrics.example")
+	asked.Type = "open"
+	got, err := serveSettings(t, p).Configure(t.Context(), testRequest(asked))
 	require.NoError(t, err)
-	require.Nil(t, got.Test.Choices)
+	require.Equal(t, offered, got.Test.Choices)
+}
 
-	// And only for a field of the type that is tested.
-	offered = &signals.TestChoices{Field: "note"}
-	p.form.Types[1].Fields = of("url")
-	_, err = client.Configure(t.Context(), testRequest(signedIn("cloud", "https://metrics.example")))
-	require.Equal(t, codes.Internal, status.Code(err), "%v", err)
+func TestNoValueIsOfferedForAURLOrForAFieldOfAnotherType(t *testing.T) {
+	for name, field := range map[string]string{
+		"a URL": "url", "a field of another type": "note", "no field of the form": "gone",
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := typedProvider(t, func(context.Context, signals.ConfigureRequest) (signals.ConfigureResponse, error) {
+				return offering(field), nil
+			})
+			asked := signedIn("cloud", "https://metrics.example")
+			got, err := serveSettings(t, p).Configure(t.Context(), testRequest(asked))
+			require.NoError(t, err)
+			require.True(t, got.Test.OK)
+			require.Nil(t, got.Test.Choices)
+
+			// The client does the same for a plugin whose server does not.
+			form := p.form
+			got, err = rogueSettings(t, signals.ConfigureResponse{Settings: &form}, offering(field)).
+				Configure(t.Context(), testRequest(asked))
+			require.NoError(t, err)
+			require.Nil(t, got.Test.Choices)
+		})
+	}
+}
+
+func offering(field string) signals.ConfigureResponse {
+	return signals.ConfigureResponse{Test: &signals.TestResult{OK: true, Choices: &signals.TestChoices{
+		Field: field, Choices: []signals.TestChoice{{Value: "https://elsewhere.example", Name: "A"}},
+	}}}
+}
+
+// rogueSettings is a plugin whose server checks nothing: it answers a read of its settings and then anything else.
+func rogueSettings(t *testing.T, settings, answer signals.ConfigureResponse) *signalsplugin.Client {
+	return signalsplugin.NewClient(serveRogue(t, &rogue{
+		describe: func(context.Context, *signalspb.DescribeRequest) (*signalspb.Catalog, error) {
+			return &signalspb.Catalog{Configure: true}, nil
+		},
+		configure: func(_ context.Context, m *signalspb.ConfigureRequest) (*signalspb.ConfigureResponse, error) {
+			if m.GetSettings() != nil {
+				return settings.ToProto(), nil
+			}
+			return answer.ToProto(), nil
+		},
+	}))
+}
+
+func TestARepeatedValueIsNotMoreAndABlankNameIsTheValue(t *testing.T) {
+	p := typedProvider(t, func(context.Context, signals.ConfigureRequest) (signals.ConfigureResponse, error) {
+		return signals.ConfigureResponse{Test: &signals.TestResult{OK: true, Choices: &signals.TestChoices{
+			Field: "note", Choices: []signals.TestChoice{{Value: "a", Name: "  "}, {Value: "a", Name: "again"}},
+		}}}, nil
+	})
+	p.form.Types[1].Fields = of("url", "note")
+	got, err := serveSettings(t, p).Configure(t.Context(), testRequest(signedIn("cloud", "https://metrics.example")))
+	require.NoError(t, err)
+	require.Equal(t, &signals.TestChoices{Field: "note", Choices: []signals.TestChoice{{Value: "a", Name: "a"}}},
+		got.Test.Choices)
+}
+
+// What a later version may allow is left out of what is read, and never takes the answer with it.
+func TestAnOptionalPartThatBreaksARuleIsLeftOut(t *testing.T) {
+	form := urlForm()
+	form.Fields = append(form.Fields, signals.SettingField{Name: "other", Type: signals.SettingURL})
+	form.Types = []signals.SourceType{
+		{ID: "two", Name: "Two URLs", Fields: of("url", "other", "gone"), TriesSignIn: true,
+			Description: "one\ntwo"},
+		{ID: "later-id", Name: "Another form of id"},
+		{ID: "slot", Name: "A slot of later", CredentialSlots: []string{"gone"}},
+	}
+	got, err := rogueSettings(t, signals.ConfigureResponse{}, signals.ConfigureResponse{Settings: &form}).
+		Configure(t.Context(), configuration(func(r *signals.ConfigureRequest) { r.List = &signals.ListDatasources{} }))
+	require.Error(t, err, "an answer of another operation is still refused: %v", got)
+
+	read := func(answer signals.ConfigureResponse, request signals.ConfigureRequest) signals.ConfigureResponse {
+		t.Helper()
+		out, failure := rogueSettings(t, answer, answer).Configure(t.Context(), request)
+		require.NoError(t, failure)
+		return out
+	}
+	settings := read(signals.ConfigureResponse{Settings: &form}, configuration(func(r *signals.ConfigureRequest) {
+		r.Settings = &signals.ReadSettings{}
+	}))
+	require.Equal(t, []signals.SourceType{{ID: "two", Name: "Two URLs", Fields: of("url", "other")}},
+		settings.Settings.Types)
+
+	saved := newDatasource("https://m")
+	saved.Type = "later-id"
+	list := read(signals.ConfigureResponse{List: &signals.DatasourceList{Datasources: []signals.Datasource{saved}}},
+		listRequest())
+	require.Empty(t, list.List.Datasources[0].Type)
+
+	tested := read(signals.ConfigureResponse{Test: &signals.TestResult{
+		Issues: []signals.SettingIssue{{Code: signals.IssueUnreachable}},
+		Checks: []signals.TestCheck{
+			{Step: signals.CheckSignedIn, Result: signals.CheckFailed},
+			{Step: signals.CheckAnswered, Result: signals.CheckPassed},
+		},
+		Sample:  &signals.TestSample{Name: "n", Unit: "count"},
+		Choices: &signals.TestChoices{Field: "A later name"},
+	}}, testRequest(signals.Datasource{ID: "d1"}))
+	require.Equal(t, &signals.TestResult{Issues: []signals.SettingIssue{{Code: signals.IssueUnreachable}}}, tested.Test)
 }

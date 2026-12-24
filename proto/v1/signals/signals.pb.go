@@ -4806,7 +4806,8 @@ func (x *TestResult) GetChoices() *TestChoices {
 	return nil
 }
 
-// The values that a source offers for one field, after a sign-in.
+// The values that a source offers for one field, which is no URL. A host shows them only after a test that a person
+// confirmed.
 type TestChoices struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The name of the field.

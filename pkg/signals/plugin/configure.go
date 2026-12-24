@@ -32,7 +32,8 @@ func (s *Server) configurer() (signals.Configurer, bool) {
 // provider before a datasource is saved or tested, and the values that it does not accept never reach the operation.
 // The form names only slots that the plugin declared, and a datasource whose slot is pinned to origins is saved only
 // with URLs of them. A test of values that are not saved reaches the provider with no id and no slot, unless it is one
-// with a sign-in (signals.Datasource.WithSignIn): then it passes Form.CheckSignInTest and CheckPins. A datasource
+// with a sign-in (signals.Datasource.WithSignIn): then it passes Form.CheckSignInTest and CheckPins, and one with none
+// passes Form.CheckTest. A datasource
 // that is saved passes Form.CheckSave and CheckPins. The answer is checked before it is sent, against the request and
 // against the form. No session is told of a change.
 func (s *Server) Configure(
@@ -99,12 +100,7 @@ func (s *Server) operate(
 		if response, err = form.Conform(response); err != nil {
 			return none, answerRefused(err)
 		}
-		if !offeredOfType(form, request, response) {
-			return none, answerRefused(&signals.Error{
-				Rule: signals.RuleSetting, Row: signals.NoRow,
-				Detail: "values are offered for a setting that the type of the datasource does not have",
-			})
-		}
+		response = offeredOnly(form, request, response)
 	}
 	if err = response.Validate(request); err != nil {
 		return none, answerRefused(err)
@@ -137,16 +133,19 @@ func (s *Server) readForm(
 	return response.Settings, nil
 }
 
-// offeredOfType reports whether the values that a test of a typed datasource offers are for a field of its type.
-func offeredOfType(form *signals.Form, request signals.ConfigureRequest, response signals.ConfigureResponse) bool {
-	if request.Test == nil || request.Test.Type == "" || response.Test == nil || response.Test.Choices == nil {
-		return true
+// offeredOnly returns the answer with no values offered by a test for a setting that is offered none: a URL, or one
+// that the form, or the type that is tested, does not have. The answer that it is given is not changed.
+func offeredOnly(
+	form *signals.Form, request signals.ConfigureRequest, response signals.ConfigureResponse,
+) signals.ConfigureResponse {
+	if request.Test == nil || response.Test == nil || response.Test.Choices == nil ||
+		form.Offerable(request.Test.Type, response.Test.Choices.Field) {
+		return response
 	}
-	field := response.Test.Choices.Field
-	return slices.ContainsFunc(form.Types, func(t signals.SourceType) bool {
-		return t.ID == request.Test.Type &&
-			slices.ContainsFunc(t.Fields, func(f signals.SourceField) bool { return f.Name == field })
-	})
+	test := *response.Test
+	test.Choices = nil
+	response.Test = &test
+	return response
 }
 
 // fieldSlots is the Field of an Error about a credential slot of a form.
@@ -197,7 +196,7 @@ func checkDestination(form *signals.Form, request signals.ConfigureRequest) erro
 		return CheckPins(*form, *request.Save)
 	case request.Test != nil && !request.Test.ByID():
 		if !request.Test.WithSignIn() {
-			return form.Check(*request.Test)
+			return form.CheckTest(*request.Test)
 		}
 		if err := form.CheckSignInTest(*request.Test); err != nil {
 			return err
@@ -255,7 +254,8 @@ func CheckPins(form signals.Form, d signals.Datasource) error {
 // uncredentialed returns what a test of values that are not saved may say, which sent no credential: a source that
 // refused for want of one was reached, a failure is a source that was not, and a setting that is required or wrong is
 // invalid. A sign-in that was not sent was neither refused nor accepted, so that step is skipped. Only a test that
-// passed has a sample, and no value is offered, which a source does after a sign-in.
+// passed has a sample. The values that an anonymous source offers are kept, and none of one that did not answer or
+// wanted a sign-in.
 func uncredentialed(r *signals.TestResult) *signals.TestResult {
 	out := &signals.TestResult{}
 	refusedOnly := len(r.Issues) > 0
@@ -275,6 +275,11 @@ func uncredentialed(r *signals.TestResult) *signals.TestResult {
 	out.OK = len(out.Issues) == 0 && (r.OK || refusedOnly)
 	if !out.OK && len(out.Issues) == 0 {
 		out.Issues = []signals.SettingIssue{{Code: signals.IssueUnreachable}}
+	}
+	if !slices.ContainsFunc(r.Checks, func(c signals.TestCheck) bool {
+		return c.Result == signals.CheckFailed && c.Step != signals.CheckHasData
+	}) {
+		out.Choices = r.Choices
 	}
 	out.Checks = slices.Clone(r.Checks)
 	for i, check := range out.Checks {
@@ -350,7 +355,27 @@ func (c *Client) Configure(
 	if err != nil {
 		return signals.ConfigureResponse{}, answerRefused(err)
 	}
-	return response, nil
+	return c.offered(ctx, request, response), nil
+}
+
+// offered holds the values that a test offers to the form, which is read for it, as the plugin's server does. With no
+// form to hold them to, they are left out.
+func (c *Client) offered(
+	ctx context.Context, request signals.ConfigureRequest, response signals.ConfigureResponse,
+) signals.ConfigureResponse {
+	if response.Test == nil || response.Test.Choices == nil {
+		return response
+	}
+	settings, err := c.Configure(ctx, signals.ConfigureRequest{
+		Connection: request.Connection, Deadline: request.Deadline, Settings: &signals.ReadSettings{},
+	})
+	if err != nil {
+		test := *response.Test
+		test.Choices = nil
+		response.Test = &test
+		return response
+	}
+	return offeredOnly(settings.Settings, request, response)
 }
 
 // What a client knows of whether its plugin serves Configure.
