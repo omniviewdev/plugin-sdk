@@ -14,8 +14,8 @@ import (
 // It gives names only, from what the plugin already reads: it contacts nothing that it found, and it holds no secret
 // and no text of a server.
 type SourceFinder interface {
-	// FindSources answers a request that is valid, for a connection that the plugin has started, with at most
-	// MaxFoundSources sources; the plugin's server leaves out what is over.
+	// FindSources answers a request that is valid, for a connection that the plugin has started. The plugin's server
+	// leaves out a source that breaks a rule and then what is over MaxFoundSources, and says that more were left out.
 	FindSources(ctx context.Context, request FindSourcesRequest) (FoundSources, error)
 }
 
@@ -29,6 +29,8 @@ type FindSourcesRequest struct {
 // FoundSources are the sources that were found in a connection.
 type FoundSources struct {
 	Sources []FoundSource
+	// More says that more were found than are said.
+	More bool
 }
 
 // FoundSource is something in a connection that looks like a data source.
@@ -66,6 +68,26 @@ func (f FoundSources) Validate() error {
 		}
 	}
 	return nil
+}
+
+// Cleaned returns the answer with only the sources that Validate takes: each that breaks a rule is left out, then
+// those over MaxFoundSources, and either sets More. One bad name, which whoever may name a thing in the connection can
+// write, takes no other source with it. The plugin's server and the client both do it. The answer that it is given is
+// not changed.
+func (f FoundSources) Cleaned() FoundSources {
+	out := FoundSources{More: f.More}
+	for i := range f.Sources {
+		if checkFoundSource(&f.Sources[i]) != nil {
+			out.More = true
+			continue
+		}
+		if len(out.Sources) == MaxFoundSources {
+			out.More = true
+			break
+		}
+		out.Sources = append(out.Sources, f.Sources[i])
+	}
+	return out
 }
 
 func checkFoundSource(s *FoundSource) *Error {
@@ -112,7 +134,7 @@ func FindSourcesRequestFromProto(m *signalspb.FindSourcesRequest) (FindSourcesRe
 
 // ToProto returns the message of the answer.
 func (f FoundSources) ToProto() *signalspb.FindSourcesResponse {
-	out := &signalspb.FindSourcesResponse{}
+	out := &signalspb.FindSourcesResponse{More: f.More}
 	if len(f.Sources) > 0 {
 		out.Sources = make([]*signalspb.FoundSource, len(f.Sources))
 		for i, s := range f.Sources {
@@ -132,7 +154,7 @@ func FoundSourcesFromProto(m *signalspb.FindSourcesResponse) (FoundSources, erro
 	case holdsNil(m.GetSources()):
 		return FoundSources{}, refuseNilElement()
 	}
-	var out FoundSources
+	out := FoundSources{More: m.GetMore()}
 	if len(m.GetSources()) > 0 {
 		out.Sources = make([]FoundSource, len(m.GetSources()))
 		for i, s := range m.GetSources() {

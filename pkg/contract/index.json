@@ -2267,7 +2267,7 @@
         "frame"
       ],
       "direction": "both",
-      "digest": "sha256:e57f6222a812cb2b2b591710f3c99c5839d6d3b008efd942802e508ba58929b1",
+      "digest": "sha256:3d546339410b5c75da5b6da070a37c82864fc70d854167611922808fb8301190",
       "items": [
         {
           "key": "enum:omniview.sdk.signals.v1.Cause",
@@ -2578,6 +2578,10 @@
           "since": 1
         },
         {
+          "key": "message:omniview.sdk.signals.v1.SourceField",
+          "since": 6
+        },
+        {
           "key": "message:omniview.sdk.signals.v1.SourceInfo",
           "since": 1
         },
@@ -2615,6 +2619,14 @@
         },
         {
           "key": "message:omniview.sdk.signals.v1.TestCheck",
+          "since": 6
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.TestChoice",
+          "since": 6
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.TestChoices",
           "since": 6
         },
         {

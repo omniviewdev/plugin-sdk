@@ -18,23 +18,35 @@ import (
 	signalspb "github.com/omniviewdev/plugin-sdk/proto/v1/signals"
 )
 
+func fields(names ...string) []signals.SourceField {
+	out := make([]signals.SourceField, len(names))
+	for i, name := range names {
+		out[i] = signals.SourceField{Name: name}
+	}
+	return out
+}
+
 // typedForm offers two products with fields of their own.
 func typedForm() signals.Form {
 	return signals.Form{
 		Fields: []signals.SettingField{
 			{Name: "url", Type: signals.SettingURL, Required: true},
-			{Name: "username", Type: signals.SettingText, Required: true},
+			{Name: "username", Type: signals.SettingText},
 			{Name: "note", Type: signals.SettingText},
 		},
 		CredentialSlots: []signals.CredentialSlot{{Name: "bearer"}},
 		Types: []signals.SourceType{
 			{
 				ID: "prometheus", Name: "Prometheus", Description: "A metrics server you run.", Icon: "SiPrometheus",
-				Kinds: []signals.Kind{signals.KindSeries, signals.KindNumeric}, Fields: []string{"url", "note"},
+				Kinds: []signals.Kind{signals.KindSeries, signals.KindNumeric}, Fields: fields("url", "note"),
 			},
 			{
 				ID: "grafana_cloud", Name: "Grafana Cloud", Icon: "brand:grafana",
-				Kinds: []signals.Kind{signals.KindSeries}, Fields: []string{"url", "username"}, TriesSignIn: true,
+				Kinds: []signals.Kind{signals.KindSeries}, TriesSignIn: true,
+				Fields: []signals.SourceField{
+					{Name: "url", Required: true, Help: "The address of your stack.", Example: "https://acme.grafana.net"},
+					{Name: "username", Required: true},
+				},
 			},
 		},
 	}
@@ -75,8 +87,8 @@ func unsavedTest() signals.ConfigureRequest {
 func TestATypeIsHeldToItsForm(t *testing.T) {
 	require.NoError(t, typedForm().Validate())
 	for name, change := range map[string]func(*signals.Form){
-		"a field that is not in the form":   func(f *signals.Form) { f.Types[0].Fields = []string{"url", "token_url"} },
-		"a field twice":                     func(f *signals.Form) { f.Types[0].Fields = []string{"url", "url"} },
+		"a field that is not in the form":   func(f *signals.Form) { f.Types[0].Fields = fields("url", "token_url") },
+		"a field twice":                     func(f *signals.Form) { f.Types[0].Fields = fields("url", "url") },
 		"an unknown kind":                   func(f *signals.Form) { f.Types[0].Kinds = []signals.Kind{"traces"} },
 		"a kind twice":                      func(f *signals.Form) { f.Types[0].Kinds = []signals.Kind{"logs", "logs"} },
 		"an id twice":                       func(f *signals.Form) { f.Types[1].ID = "prometheus" },
@@ -85,7 +97,13 @@ func TestATypeIsHeldToItsForm(t *testing.T) {
 		"a control character in a name":     func(f *signals.Form) { f.Types[0].Name = "Prom\x1b[31m" },
 		"a line break in a description":     func(f *signals.Form) { f.Types[0].Description = "one\ntwo" },
 		"a description that holds a secret": func(f *signals.Form) { f.Types[0].Description = "https://u:p@metrics.example" },
-		"an icon that is a path":            func(f *signals.Form) { f.Types[0].Icon = "../icon.svg" },
+		"a line break in an example":        func(f *signals.Form) { f.Types[1].Fields[0].Example = "a\nb" },
+		"a secret in the help of a field":   func(f *signals.Form) { f.Types[1].Fields[0].Help = "https://u:p@m" },
+		"a slot that is not in the form":    func(f *signals.Form) { f.Types[0].CredentialSlots = []string{"basic"} },
+		"a slot twice": func(f *signals.Form) {
+			f.Types[0].CredentialSlots = []string{"bearer", "bearer"}
+		},
+		"a sign-in with no URL":             func(f *signals.Form) { f.Types[1].Fields = fields("username") },
 		"a sign-in with no slot":            func(f *signals.Form) { f.CredentialSlots = nil },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -96,22 +114,79 @@ func TestATypeIsHeldToItsForm(t *testing.T) {
 	}
 }
 
-func TestADatasourceOfATypeIsHeldToTheFieldsOfItsType(t *testing.T) {
-	of := func(kind string, values ...string) signals.Datasource {
-		d := signals.Datasource{ID: "d1", Name: "n", Type: kind}
-		for i := 0; i < len(values); i += 2 {
-			d.Values = append(d.Values, signals.SettingValue{Name: values[i], Value: values[i+1]})
-		}
-		return d
+func typed(kind string, values ...string) signals.Datasource {
+	d := signals.Datasource{ID: "d1", Name: "n", Type: kind}
+	for i := 0; i < len(values); i += 2 {
+		d.Values = append(d.Values, signals.SettingValue{Name: values[i], Value: values[i+1]})
 	}
+	return d
+}
+
+func requireRefusedAt(t *testing.T, err error, field string, row int) {
+	t.Helper()
+	var refusal *signals.Error
+	require.ErrorAs(t, err, &refusal)
+	require.Equal(t, signals.RuleSetting, refusal.Rule)
+	require.Equal(t, field, refusal.Field, refusal.Detail)
+	require.Equal(t, row, refusal.Row, refusal.Detail)
+}
+
+func TestADatasourceOfATypeIsHeldToTheFieldsOfItsType(t *testing.T) {
 	form := typedForm()
-	require.NoError(t, form.Check(of("prometheus", "url", "https://m")), "username is of the other type")
-	requireRule(t, form.Check(of("grafana_cloud", "url", "https://m")), signals.RuleSetting)
-	requireRule(t, form.Check(of("prometheus", "url", "https://m", "username", "u")), signals.RuleSetting)
-	requireRule(t, form.Check(of("loki", "url", "https://m")), signals.RuleSetting)
-	// A host that knows no types shows every field, and is held to all that are required, as before.
-	requireRule(t, form.Check(of("", "url", "https://m")), signals.RuleSetting)
-	require.NoError(t, form.Check(of("", "url", "https://m", "username", "u")))
+	require.NoError(t, form.Check(typed("prometheus", "url", "https://m")), "username is of the other type")
+	// A product says what it requires, and the refusal says which field.
+	requireRefusedAt(t, form.Check(typed("grafana_cloud", "url", "https://m")), "fields", 1)
+	require.NoError(t, form.Check(typed("grafana_cloud", "url", "https://m", "username", "u")))
+	requireRule(t, form.Check(typed("prometheus", "url", "https://m", "username", "u")), signals.RuleSetting)
+	requireRule(t, form.Check(typed("loki", "url", "https://m")), signals.RuleSetting)
+	// A host that knows no types shows every field, and is held to what the form requires, as before.
+	require.NoError(t, form.Check(typed("", "url", "https://m")))
+	requireRefusedAt(t, form.Check(typed("")), "fields", 0)
+}
+
+func TestADatasourceOfATypeUsesASlotOfItsType(t *testing.T) {
+	form := typedForm()
+	form.CredentialSlots = []signals.CredentialSlot{{Name: "bearer"}, {Name: "key"}}
+	form.Types[0].CredentialSlots = []string{"bearer"}
+	d := typed("prometheus", "url", "https://m")
+	require.NoError(t, form.CheckSave(d), "a type may be saved with no sign-in")
+	d.CredentialSlot = "bearer"
+	require.NoError(t, form.CheckSave(d))
+	d.CredentialSlot = "key"
+	requireRefusedAt(t, form.Check(d), "credential_slots", 1)
+	requireRefusedAt(t, form.CheckSave(d), "credential_slots", 1)
+
+	form.Types[0].SignInRequired = true
+	d.CredentialSlot = ""
+	require.NoError(t, form.Check(d), "a test may be made with no sign-in")
+	requireRefusedAt(t, form.CheckSave(d), "credential_slots", signals.NoRow)
+}
+
+func TestASignInTestAsksForTheURLAndNothingElse(t *testing.T) {
+	form := typedForm()
+	d := typed("grafana_cloud", "url", "https://m")
+	requireRule(t, form.CheckSignInTest(d), signals.RuleSetting)
+	d.CredentialSlot = "bearer"
+	require.NoError(t, form.CheckSignInTest(d), "the username may be what the test is made to find")
+	requireRefusedAt(t, form.CheckSignInTest(func() signals.Datasource {
+		out := typed("grafana_cloud")
+		out.CredentialSlot = "bearer"
+		return out
+	}()), "fields", 0)
+	d.Type = "prometheus"
+	requireRule(t, form.CheckSignInTest(d), signals.RuleSetting)
+}
+
+func TestATypedSaveWithAPinnedSlotHasAURL(t *testing.T) {
+	form := typedForm()
+	form.Fields[0].Required = false
+	form.CredentialSlots[0].Origins = []string{"https://metrics.example"}
+	d := typed("prometheus")
+	d.CredentialSlot = "bearer"
+	requireRefusedAt(t, form.CheckSave(d), "credential_slots", 0)
+	// A datasource with no type is held as before.
+	d.Type = ""
+	require.NoError(t, form.CheckSave(d))
 }
 
 func TestChecksAndASampleAreHeld(t *testing.T) {
@@ -149,6 +224,52 @@ func TestChecksAndASampleAreHeld(t *testing.T) {
 	}
 }
 
+func TestAnIconThatIsNoNameIsLeftOutAndTheFormStays(t *testing.T) {
+	form := typedForm()
+	form.Types[0].Icon = "https://example.com/icon.svg"
+	require.NoError(t, form.Validate())
+	sent := signals.ConfigureResponse{Settings: &form}.ToProto()
+	require.Empty(t, sent.GetSettings().GetTypes()[0].GetIcon())
+	// And what a plugin that did not leave it out sent is read with none.
+	sent.GetSettings().GetTypes()[0].Icon = "../icon.svg"
+	read, err := signals.ConfigureResponseFromProto(sent)
+	require.NoError(t, err)
+	require.Empty(t, read.Settings.Types[0].Icon)
+	require.Equal(t, "brand:grafana", read.Settings.Types[1].Icon)
+}
+
+func TestOfferedValuesAreHeld(t *testing.T) {
+	saved := configureWith(func(r *signals.ConfigureRequest) { r.Test = &signals.Datasource{ID: "d1"} })
+	offering := func(change func(*signals.TestResult)) signals.ConfigureResponse {
+		return testedResult(func(r *signals.TestResult) {
+			r.Choices = &signals.TestChoices{Field: "note", Choices: []signals.TestChoice{{Value: "a", Name: "Prod"}}}
+			if change != nil {
+				change(r)
+			}
+		})
+	}
+	require.NoError(t, offering(nil).Validate(saved))
+	require.Error(t, offering(nil).Validate(unsavedTest()), "a test with no sign-in offers none")
+	for name, change := range map[string]func(*signals.TestResult){
+		"a control character":   func(r *signals.TestResult) { r.Choices.Choices[0].Name = "a\x1b" },
+		"no name":               func(r *signals.TestResult) { r.Choices.Choices[0].Name = "" },
+		"no value":              func(r *signals.TestResult) { r.Choices.Choices[0].Value = "" },
+		"a value twice": func(r *signals.TestResult) {
+			r.Choices.Choices = append(r.Choices.Choices, r.Choices.Choices[0])
+		},
+		"no field":              func(r *signals.TestResult) { r.Choices.Field = "" },
+		"a refused sign-in too": func(r *signals.TestResult) { r.OK, r.Sample, r.Checks = false, nil, refusedSteps() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Error(t, offering(change).Validate(saved))
+		})
+	}
+}
+
+func refusedSteps() []signals.TestCheck {
+	return []signals.TestCheck{{Step: signals.CheckSignedIn, Result: signals.CheckFailed}}
+}
+
 func TestASampleAndTypesAreCountedBeforeTheyAreDecoded(t *testing.T) {
 	admitted := func(r signals.ConfigureResponse) error {
 		return admit("ConfigureResponse", marshal(t, r.ToProto()))
@@ -169,7 +290,7 @@ func oldSignals(t *testing.T) protoreflect.FileDescriptor {
 	t.Helper()
 	file := protodesc.ToFileDescriptorProto(signalspb.File_proto_v1_signals_signals_proto)
 	added := map[string][]string{
-		"SettingsForm": {"types"}, "Datasource": {"type"}, "TestResult": {"checks", "sample"},
+		"SettingsForm": {"types"}, "Datasource": {"type"}, "TestResult": {"checks", "sample", "choices"},
 	}
 	for _, m := range file.GetMessageType() {
 		m.Field = slices.DeleteFunc(m.GetField(), func(f *descriptorpb.FieldDescriptorProto) bool {
@@ -198,7 +319,9 @@ func TestAnOldHostSkipsTheNewMembers(t *testing.T) {
 		"a form":  {Settings: &form},
 		"a list":  {List: &signals.DatasourceList{Datasources: []signals.Datasource{saved}}},
 		"a saved": {Saved: &saved},
-		"a test":  testedResult(nil),
+		"a test": testedResult(func(r *signals.TestResult) {
+			r.Choices = &signals.TestChoices{Field: "note", More: true}
+		}),
 	} {
 		t.Run(name, func(t *testing.T) {
 			var kept signalspb.ConfigureResponse

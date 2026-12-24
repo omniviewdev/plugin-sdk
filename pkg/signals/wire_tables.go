@@ -361,10 +361,14 @@ func buildConfigureTables(c commonTables, p providerTables) (*wireMessage, *wire
 		enumeration("type"), flag("required"), strs("choices", MaxSettingChoices, MaxSettingChoiceBytes))
 	slot := message(signalsPackage+"CredentialSlot",
 		str("name", MaxNameBytes), strs("origins", MaxSlotOrigins, MaxOriginBytes))
+	sourceField := message(signalsPackage+"SourceField",
+		str("name", MaxSettingNameBytes), flag("required"), str("help", MaxSettingHelpBytes),
+		str("example", MaxSettingHelpBytes))
 	sourceType := message(signalsPackage+"SourceType",
 		str("id", MaxSettingNameBytes), str("name", MaxDisplayBytes), str("description", MaxSettingHelpBytes),
 		str("icon", MaxIconBytes), varints("kinds", MaxSourceTypeKinds).enum(),
-		strs("fields", MaxSettingFields, MaxSettingNameBytes), flag("tries_sign_in"))
+		nesteds("fields", sourceField, MaxSettingFields), flag("tries_sign_in"),
+		strs("credential_slots", MaxCredentialSlots, MaxNameBytes), flag("sign_in_required"))
 	form := message(signalsPackage+"SettingsForm",
 		nesteds("fields", field, MaxSettingFields), nesteds("credential_slots", slot, MaxCredentialSlots),
 		nesteds("types", sourceType, MaxSourceTypes))
@@ -380,7 +384,12 @@ func buildConfigureTables(c commonTables, p providerTables) (*wireMessage, *wire
 		str("name", MaxDisplayBytes), str("unit", MaxNameBytes), double("value"),
 		nesteds("points", point, MaxSamplePoints))
 	test := message(signalsPackage+"TestResult", flag("ok"), nesteds("issues", issue, MaxSettingFields),
-		nesteds("checks", check, MaxTestChecks), nested("sample", sample))
+		nesteds("checks", check, MaxTestChecks), nested("sample", sample),
+		nested("choices", message(signalsPackage+"TestChoices",
+			str("field", MaxSettingNameBytes),
+			nesteds("choices", message(signalsPackage+"TestChoice",
+				str("value", MaxSettingChoiceBytes), str("name", MaxDisplayBytes)), MaxTestChoices),
+			flag("more"))))
 	discovered := message(signalsPackage+"DiscoverResult",
 		strs("values", MaxDiscoveryValues, MaxLabelValueBytes), flag("truncated"))
 	response := message(signalsPackage+"ConfigureResponse",
@@ -412,7 +421,8 @@ func buildWireTables() (map[string]wireRoot, wireShape) {
 	found := message(signalsPackage+"FindSourcesResponse",
 		nesteds("sources", message(signalsPackage+"FoundSource",
 			str("type", MaxSettingNameBytes), str("name", MaxDisplayBytes), str("where", MaxFoundWhereBytes),
-			str("address", MaxSettingValueBytes)), MaxFoundSources))
+			str("address", MaxSettingValueBytes)), MaxFoundSources),
+		flag("more"))
 	return map[string]wireRoot{
 		signalsPackage + "FindSourcesRequest":  {msg: find, strict: true},
 		signalsPackage + "FindSourcesResponse": {msg: found},

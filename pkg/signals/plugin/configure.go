@@ -32,8 +32,8 @@ func (s *Server) configurer() (signals.Configurer, bool) {
 // provider before a datasource is saved or tested, and the values that it does not accept never reach the operation.
 // The form names only slots that the plugin declared, and a datasource whose slot is pinned to origins is saved only
 // with URLs of them. A test of values that are not saved reaches the provider with no id and no slot, unless it is one
-// with a sign-in (signals.Datasource.WithSignIn): then its type has TriesSignIn, or it is refused, and its URLs are of
-// the origins of its slot, as those of a save are. The answer is checked before it is sent, against the request and
+// with a sign-in (signals.Datasource.WithSignIn): then it passes Form.CheckSignInTest and CheckPins. A datasource
+// that is saved passes Form.CheckSave and CheckPins. The answer is checked before it is sent, against the request and
 // against the form. No session is told of a change.
 func (s *Server) Configure(
 	ctx context.Context, m *signalspb.ConfigureRequest,
@@ -99,6 +99,12 @@ func (s *Server) operate(
 		if response, err = form.Conform(response); err != nil {
 			return none, answerRefused(err)
 		}
+		if !offeredOfType(form, request, response) {
+			return none, answerRefused(&signals.Error{
+				Rule: signals.RuleSetting, Row: signals.NoRow,
+				Detail: "values are offered for a setting that the type of the datasource does not have",
+			})
+		}
 	}
 	if err = response.Validate(request); err != nil {
 		return none, answerRefused(err)
@@ -129,6 +135,18 @@ func (s *Server) readForm(
 		return nil, answerRefused(err)
 	}
 	return response.Settings, nil
+}
+
+// offeredOfType reports whether the values that a test of a typed datasource offers are for a field of its type.
+func offeredOfType(form *signals.Form, request signals.ConfigureRequest, response signals.ConfigureResponse) bool {
+	if request.Test == nil || request.Test.Type == "" || response.Test == nil || response.Test.Choices == nil {
+		return true
+	}
+	field := response.Test.Choices.Field
+	return slices.ContainsFunc(form.Types, func(t signals.SourceType) bool {
+		return t.ID == request.Test.Type &&
+			slices.ContainsFunc(t.Fields, func(f signals.SourceField) bool { return f.Name == field })
+	})
 }
 
 // fieldSlots is the Field of an Error about a credential slot of a form.
@@ -167,40 +185,34 @@ func (s *Server) checkSlots(form *signals.Form) error {
 	return nil
 }
 
-// checkDestination holds the datasource that a request saves or tests to the form, and the URLs of one that a
-// credential is sent to, which is one that is saved or tested with a sign-in, to the origins that its slot is pinned
-// to. A test of a saved datasource holds no datasource.
+// checkDestination holds the datasource that a request saves or tests to the form, and one that a credential is sent
+// to, which is one that is saved or tested with a sign-in, to the pins of its slot. A test of a saved datasource holds
+// no datasource.
 func checkDestination(form *signals.Form, request signals.ConfigureRequest) error {
 	switch {
 	case request.Save != nil:
-		if err := form.Check(*request.Save); err != nil {
+		if err := form.CheckSave(*request.Save); err != nil {
 			return err
 		}
-		return checkPins(form, request.Save)
+		return CheckPins(*form, *request.Save)
 	case request.Test != nil && !request.Test.ByID():
-		if err := form.Check(*request.Test); err != nil {
+		if !request.Test.WithSignIn() {
+			return form.Check(*request.Test)
+		}
+		if err := form.CheckSignInTest(*request.Test); err != nil {
 			return err
 		}
-		if !request.Test.WithSignIn() {
-			return nil
-		}
-		// Check has found the type in the form.
-		if !slices.ContainsFunc(form.Types, func(t signals.SourceType) bool {
-			return t.ID == request.Test.Type && t.TriesSignIn
-		}) {
-			return &signals.Error{
-				Rule: signals.RuleSetting, Row: signals.NoRow,
-				Detail: "the type of the datasource tries no sign-in before it is saved",
-			}
-		}
-		return checkPins(form, request.Test)
+		return CheckPins(*form, *request.Test)
 	}
 	return nil
 }
 
-// checkPins refuses a URL of a datasource that is of no origin that its slot is pinned to. A datasource with no slot,
-// and one of a slot with no pins, may use any origin. The datasource is one that the form accepts.
-func checkPins(form *signals.Form, d *signals.Datasource) error {
+// CheckPins refuses a URL of a datasource that is of no origin that its credential slot is pinned to. A datasource
+// with no slot, and one of a slot with no pins, may use any origin. The form is valid, and the datasource is one that
+// Form.CheckSave or Form.CheckSignInTest accepts: a host runs one of them and this before it lets a sign-in be sent,
+// whatever the plugin checks. The refusal is a *signals.Error of the rule signals.RuleSetting that holds no text of
+// either.
+func CheckPins(form signals.Form, d signals.Datasource) error {
 	slot := slices.IndexFunc(form.CredentialSlots, func(s signals.CredentialSlot) bool {
 		return s.Name == d.CredentialSlot
 	})
@@ -211,7 +223,10 @@ func checkPins(form *signals.Form, d *signals.Datasource) error {
 	for _, pin := range form.CredentialSlots[slot].Origins {
 		claim, err := credential.Origin(pin)
 		if err != nil {
-			return err
+			return &signals.Error{
+				Rule: signals.RuleSetting, Field: fieldSlots, Row: slot,
+				Detail: "a slot is pinned to what is no origin",
+			}
 		}
 		pinned = append(pinned, claim.Value)
 	}
@@ -223,15 +238,15 @@ func checkPins(form *signals.Form, d *signals.Datasource) error {
 			continue
 		}
 		u, err := url.Parse(value.Value)
-		if err != nil {
-			return err
-		}
-		claim, err := credential.Origin(u.Scheme + "://" + u.Host)
-		if err != nil || !slices.Contains(pinned, claim.Value) {
-			return &signals.Error{
-				Rule: signals.RuleSetting, Field: "values", Row: i,
-				Detail: "a URL is of no origin that the credential slot of the datasource is pinned to",
+		if err == nil {
+			var claim credential.Claim
+			if claim, err = credential.Origin(u.Scheme + "://" + u.Host); err == nil && slices.Contains(pinned, claim.Value) {
+				continue
 			}
+		}
+		return &signals.Error{
+			Rule: signals.RuleSetting, Field: "values", Row: i,
+			Detail: "a URL is of no origin that the credential slot of the datasource is pinned to",
 		}
 	}
 	return nil
@@ -239,8 +254,8 @@ func checkPins(form *signals.Form, d *signals.Datasource) error {
 
 // uncredentialed returns what a test of values that are not saved may say, which sent no credential: a source that
 // refused for want of one was reached, a failure is a source that was not, and a setting that is required or wrong is
-// invalid. A sign-in that was not sent was not refused, so that step is skipped, and only a test that passed has a
-// sample.
+// invalid. A sign-in that was not sent was neither refused nor accepted, so that step is skipped. Only a test that
+// passed has a sample, and no value is offered, which a source does after a sign-in.
 func uncredentialed(r *signals.TestResult) *signals.TestResult {
 	out := &signals.TestResult{}
 	refusedOnly := len(r.Issues) > 0
@@ -263,7 +278,7 @@ func uncredentialed(r *signals.TestResult) *signals.TestResult {
 	}
 	out.Checks = slices.Clone(r.Checks)
 	for i, check := range out.Checks {
-		if check.Step == signals.CheckSignedIn && check.Result == signals.CheckFailed {
+		if check.Step == signals.CheckSignedIn {
 			out.Checks[i].Result = signals.CheckSkipped
 		}
 	}

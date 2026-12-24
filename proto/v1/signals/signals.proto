@@ -551,11 +551,29 @@ message SourceType {
   string icon = 4;
   // What it gives.
   repeated Kind kinds = 5;
-  // The names of the fields of the form that it has.
-  repeated string fields = 6;
-  // A test of values that are not saved may use a sign-in: the host then sends the id, the type and the credential
-  // slot with the values.
+  // The fields of the form that it has, and what is its own of each.
+  repeated SourceField fields = 6;
+  // A test of values that are not saved may use a sign-in: the host then sends a new id, the type and the credential
+  // slot with the values. Only a built-in of the host sets it: no SDK call gives a plugin process the lease of one
+  // datasource, and a host ignores it from one.
   bool tries_sign_in = 7;
+  // The credential slots of the form that it may use. None means every one.
+  repeated string credential_slots = 8;
+  // A datasource of it that is saved names a credential slot.
+  bool sign_in_required = 9;
+}
+
+// A field of the form as one product has it.
+message SourceField {
+  // The name of a field of the form.
+  string name = 1;
+  // A datasource of this product has a value of it. The required of the field of the form is for a host that knows no
+  // types.
+  bool required = 2;
+  // What the product says of the field, in place of the field's help, and empty to keep that.
+  string help = 3;
+  // A value that shows the form of one, and is never filled in.
+  string example = 4;
 }
 
 // A credential slot of the plugin, and the origins that the plugin pins it to.
@@ -587,6 +605,24 @@ message TestResult {
   repeated TestCheck checks = 3;
   // One thing that the source says now, for a test that passed.
   TestSample sample = 4;
+  // What the source offers for one field, such as the data sources inside a Grafana.
+  TestChoices choices = 5;
+}
+
+// The values that a source offers for one field, after a sign-in.
+message TestChoices {
+  // The name of the field.
+  string field = 1;
+  repeated TestChoice choices = 2;
+  // True when more were left out.
+  bool more = 3;
+}
+
+message TestChoice {
+  // What the field takes.
+  string value = 1;
+  // What a person reads, shown as text and never as markup. It is data of the source, never a message of an error.
+  string name = 2;
 }
 
 // A step of a test.
@@ -633,6 +669,8 @@ message FindSourcesRequest {
 
 message FindSourcesResponse {
   repeated FoundSource sources = 1;
+  // True when more were left out.
+  bool more = 2;
 }
 
 // Something in a connection that looks like a data source.

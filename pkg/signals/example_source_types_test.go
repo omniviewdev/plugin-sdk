@@ -11,25 +11,28 @@ func ExampleSourceType() {
 	form := signals.Form{
 		Fields: []signals.SettingField{
 			{Name: "url", Display: "Address", Type: signals.SettingURL, Required: true},
-			// Not Required: a host built before types shows it for a Prometheus too.
+			// Not Required here: a host built before types shows it for a Prometheus too.
 			{Name: "username", Display: "Instance username", Type: signals.SettingText},
 		},
 		CredentialSlots: []signals.CredentialSlot{{Name: "token"}},
 		Types: []signals.SourceType{
 			{
 				ID: "prometheus", Name: "Prometheus", Description: "A metrics server you run.", Icon: "SiPrometheus",
-				Kinds: []signals.Kind{signals.KindSeries, signals.KindNumeric}, Fields: []string{"url"},
-				TriesSignIn: true,
+				Kinds:  []signals.Kind{signals.KindSeries, signals.KindNumeric},
+				Fields: []signals.SourceField{{Name: "url", Required: true, Example: "https://prometheus.example.com"}},
 			},
 			{
 				ID: "grafana_cloud", Name: "Grafana Cloud", Description: "The hosted metrics of a Grafana Cloud account.",
-				Icon: "SiGrafana", Kinds: []signals.Kind{signals.KindSeries, signals.KindNumeric},
-				Fields: []string{"url", "username"}, TriesSignIn: true,
+				Icon: "SiGrafana", Kinds: []signals.Kind{signals.KindSeries, signals.KindNumeric}, SignInRequired: true,
+				Fields: []signals.SourceField{
+					{Name: "url", Required: true, Example: "https://prometheus-prod-01.grafana.net"},
+					{Name: "username", Required: true, Help: "The number of your Prometheus instance."},
+				},
 			},
 		},
 	}
 	fmt.Println("form:", form.Validate())
-	fmt.Println("a Prometheus:", form.Check(signals.Datasource{
+	fmt.Println("a Prometheus:", form.CheckSave(signals.Datasource{
 		ID: "d1", Name: "Production", Type: "prometheus", CredentialSlot: "token",
 		Values: []signals.SettingValue{{Name: "url", Value: "https://prometheus.example.com"}},
 	}))

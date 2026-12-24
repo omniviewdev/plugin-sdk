@@ -32,9 +32,9 @@
 // tested only after the plugin's server has read the provider's form and the form accepts its values
 // (signals.Form.Check), so that a value that the form does not declare, or a URL with a user or a query, never reaches
 // the operation. The form names only slots that the plugin declared to the credential service, a datasource of a slot
-// with pinned origins is saved only with URLs of them, and a test of values that are not saved reaches the provider
-// with no id and no slot. The answer loses the values of settings that the form no longer has
-// (signals.Form.Conform) and is held to the request (ConfigureResponse.Validate).
+// with pinned origins is saved only with URLs of them (CheckPins), and a test of values that are not saved reaches the
+// provider with no id and no slot, unless it is one with a sign-in. The answer loses the values of settings that the
+// form no longer has (signals.Form.Conform) and is held to the request (ConfigureResponse.Validate).
 //
 // FindSources is what a connection holds that looks like a data source (signals.SourceFinder), admitted as Configure
 // is. A plugin that does not serve it, and one built before the call, answer Unimplemented, so no catalog says it.

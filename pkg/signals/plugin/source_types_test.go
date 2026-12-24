@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,12 +19,20 @@ import (
 	signalspb "github.com/omniviewdev/plugin-sdk/proto/v1/signals"
 )
 
+func of(names ...string) []signals.SourceField {
+	out := make([]signals.SourceField, len(names))
+	for i, name := range names {
+		out[i] = signals.SourceField{Name: name}
+	}
+	return out
+}
+
 // typedProvider has the form of urlForm with two types, of which "cloud" tries a sign-in.
 func typedProvider(t *testing.T, configure operation) *configurable {
 	p := settingsProvider(t, configure)
 	p.form.Types = []signals.SourceType{
-		{ID: "open", Name: "Open", Fields: []string{"url"}},
-		{ID: "cloud", Name: "Cloud", Fields: []string{"url"}, TriesSignIn: true},
+		{ID: "open", Name: "Open", Fields: of("url")},
+		{ID: "cloud", Name: "Cloud", Fields: of("url"), TriesSignIn: true},
 	}
 	return p
 }
@@ -142,11 +151,7 @@ func TestFoundSourcesReachTheHost(t *testing.T) {
 	got, err = many.FindSources(t.Context(), findRequest("prod"))
 	require.NoError(t, err)
 	require.Len(t, got.Sources, signals.MaxFoundSources, "what is over the cap is left out")
-
-	bad := foundSources(1)
-	bad.Sources[0].Address = "https://u:p@m"
-	_, err = serveSettings(t, finder{fake: neverCalled(t), found: bad}).FindSources(t.Context(), findRequest("prod"))
-	require.Equal(t, codes.Internal, status.Code(err), "%v", err)
+	require.True(t, got.More)
 }
 
 // A plugin that has nothing to find, and one that was built before the call, are answered alike.
@@ -166,4 +171,113 @@ func TestAPluginThatFindsNothingIsUnimplemented(t *testing.T) {
 			require.Equal(t, codes.Unimplemented, status.Code(err), "%v", err)
 		})
 	}
+}
+
+// A sign-in goes to one address that the host can name, so a test or a save with none is refused before the provider
+// is called.
+func TestASignInNeedsAnAddress(t *testing.T) {
+	signInType := func(fields ...string) []signals.SourceType {
+		return []signals.SourceType{{ID: "cloud", Name: "Cloud", Fields: of(fields...), TriesSignIn: true}}
+	}
+	noURL := signedIn("cloud", "")
+	noValues := signedIn("cloud", "")
+	noValues.Values = nil
+	for name, tc := range map[string]struct {
+		fields  []string
+		request signals.ConfigureRequest
+		want    codes.Code
+	}{
+		"a type with a text field only": {[]string{"note"}, testRequest(noValues), codes.Internal},
+		"a type with two URL fields": {
+			[]string{"url", "other"}, testRequest(signedIn("cloud", "https://metrics.example")), codes.Internal,
+		},
+		"an empty URL":                  {[]string{"url"}, testRequest(noURL), codes.InvalidArgument},
+		"no value at all":               {[]string{"url"}, testRequest(noValues), codes.InvalidArgument},
+		"a save with a pinned slot": {
+			[]string{"url"}, configuration(func(r *signals.ConfigureRequest) { r.Save = &noURL }), codes.InvalidArgument,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := settingsProvider(t, nil)
+			p.form.Fields[0].Required = false
+			p.form.Fields = append(p.form.Fields, signals.SettingField{Name: "other", Type: signals.SettingURL})
+			p.form.Types = signInType(tc.fields...)
+			_, err := serveSettings(t, p).Configure(t.Context(), tc.request)
+			require.Equal(t, tc.want, status.Code(err), "%v", err)
+		})
+	}
+}
+
+func TestASignInThatWasNotSentWasNotAccepted(t *testing.T) {
+	asked := newDatasource("https://metrics.example")
+	client := serveSettings(t, typedProvider(t,
+		func(context.Context, signals.ConfigureRequest) (signals.ConfigureResponse, error) {
+			return signals.ConfigureResponse{Test: &signals.TestResult{OK: true, Checks: []signals.TestCheck{
+				{Step: signals.CheckAnswered, Result: signals.CheckPassed},
+				{Step: signals.CheckSignedIn, Result: signals.CheckPassed},
+			}}}, nil
+		}))
+	got, err := client.Configure(t.Context(), testRequest(asked))
+	require.NoError(t, err)
+	require.Equal(t, signals.CheckSkipped, got.Test.Checks[1].Result)
+}
+
+func TestABadFoundSourceIsLeftOutAndTheRestAreSaid(t *testing.T) {
+	found := foundSources(signals.MaxFoundSources)
+	bad := signals.FoundSource{Type: "prometheus", Name: "xoxb-aaaaaaaaaaaaaaaa"}
+	found.Sources = append([]signals.FoundSource{bad, {Type: "prometheus", Name: "a\tb"}}, found.Sources...)
+	got, err := serveSettings(t, finder{fake: neverCalled(t), found: found}).FindSources(t.Context(), findRequest("prod"))
+	require.NoError(t, err)
+	require.Equal(t, foundSources(signals.MaxFoundSources).Sources, got.Sources)
+	require.True(t, got.More)
+
+	// The client does the same for a plugin whose server does not.
+	client := signalsplugin.NewClient(serveRogue(t, &rogue{
+		find: func(context.Context, *signalspb.FindSourcesRequest) (*signalspb.FindSourcesResponse, error) {
+			return signals.FoundSources{Sources: append([]signals.FoundSource{bad}, foundSources(1).Sources...)}.ToProto(), nil
+		},
+	}))
+	got, err = client.FindSources(t.Context(), findRequest("prod"))
+	require.NoError(t, err)
+	require.Equal(t, signals.FoundSources{Sources: foundSources(1).Sources, More: true}, got)
+}
+
+func TestOfferedValuesReachTheHostCleanedAndCut(t *testing.T) {
+	offered := &signals.TestChoices{Field: "note", Choices: []signals.TestChoice{
+		{Value: "a", Name: "Prod\x1b[31m"},
+		{Value: "a", Name: "again"},
+		{Value: "b\n", Name: "not a value"},
+		{Value: "xoxb-aaaaaaaaaaaaaaaa", Name: "a secret"},
+		{Value: "c", Name: ""},
+		{Value: "d", Name: strings.Repeat("\u00e9", signals.MaxDisplayBytes)},
+	}}
+	for i := range signals.MaxTestChoices {
+		offered.Choices = append(offered.Choices, signals.TestChoice{Value: "v" + strconv.Itoa(i), Name: "n"})
+	}
+	p := typedProvider(t, func(context.Context, signals.ConfigureRequest) (signals.ConfigureResponse, error) {
+		return signals.ConfigureResponse{Test: &signals.TestResult{OK: true, Choices: offered}}, nil
+	})
+	p.form.Types[1].Fields = of("url", "note")
+	client := serveSettings(t, p)
+	got, err := client.Configure(t.Context(), testRequest(signedIn("cloud", "https://metrics.example")))
+	require.NoError(t, err)
+	require.True(t, got.Test.Choices.More)
+	require.Len(t, got.Test.Choices.Choices, signals.MaxTestChoices)
+	require.Equal(t, []signals.TestChoice{
+		{Value: "a", Name: "Prod\ufffd[31m"},
+		{Value: "c", Name: "c"},
+		{Value: "d", Name: strings.Repeat("\u00e9", signals.MaxDisplayBytes/2)},
+		{Value: "v0", Name: "n"},
+	}, got.Test.Choices.Choices[:4])
+
+	// A source offers values after a sign-in: a test that sent none says none.
+	got, err = client.Configure(t.Context(), testRequest(newDatasource("https://metrics.example")))
+	require.NoError(t, err)
+	require.Nil(t, got.Test.Choices)
+
+	// And only for a field of the type that is tested.
+	offered = &signals.TestChoices{Field: "note"}
+	p.form.Types[1].Fields = of("url")
+	_, err = client.Configure(t.Context(), testRequest(signedIn("cloud", "https://metrics.example")))
+	require.Equal(t, codes.Internal, status.Code(err), "%v", err)
 }

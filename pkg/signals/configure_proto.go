@@ -193,7 +193,14 @@ func formToProto(f *Form) *signalspb.SettingsForm {
 
 func sourceTypeToProto(t *SourceType) *signalspb.SourceType {
 	out := &signalspb.SourceType{
-		Id: t.ID, Name: t.Name, Description: t.Description, Icon: t.Icon, Fields: t.Fields, TriesSignIn: t.TriesSignIn,
+		Id: t.ID, Name: t.Name, Description: t.Description, Icon: iconName(t.Icon), TriesSignIn: t.TriesSignIn,
+		CredentialSlots: t.CredentialSlots, SignInRequired: t.SignInRequired,
+	}
+	if len(t.Fields) > 0 {
+		out.Fields = make([]*signalspb.SourceField, len(t.Fields))
+		for i, f := range t.Fields {
+			out.Fields[i] = &signalspb.SourceField{Name: f.Name, Required: f.Required, Help: f.Help, Example: f.Example}
+		}
 	}
 	if len(t.Kinds) > 0 {
 		out.Kinds = make([]signalspb.Kind, len(t.Kinds))
@@ -221,6 +228,15 @@ func testResultToProto(r *TestResult) *signalspb.TestResult {
 				Step:         wireEnum[signalspb.CheckStep](check.Step.Code()),
 				Result:       wireEnum[signalspb.CheckResult](check.Result.Code()),
 				Milliseconds: check.Milliseconds,
+			}
+		}
+	}
+	if c := r.Choices; c != nil {
+		out.Choices = &signalspb.TestChoices{Field: c.Field, More: c.More}
+		if len(c.Choices) > 0 {
+			out.Choices.Choices = make([]*signalspb.TestChoice, len(c.Choices))
+			for i, choice := range c.Choices {
+				out.Choices.Choices[i] = &signalspb.TestChoice{Value: choice.Value, Name: choice.Name}
 			}
 		}
 	}
@@ -335,9 +351,24 @@ func sourceTypeFromProto(m *signalspb.SourceType) (SourceType, *Error) {
 	if len(m.GetFields()) > MaxSettingFields {
 		return SourceType{}, refuseCount("fields")
 	}
+	if len(m.GetCredentialSlots()) > MaxCredentialSlots {
+		return SourceType{}, refuseCount("credential slots")
+	}
+	if holdsNil(m.GetFields()) {
+		return SourceType{}, refuseNilElement()
+	}
 	out := SourceType{
-		ID: m.GetId(), Name: m.GetName(), Description: m.GetDescription(), Icon: m.GetIcon(),
-		Fields: nilIfNoStrings(m.GetFields()), TriesSignIn: m.GetTriesSignIn(),
+		ID: m.GetId(), Name: m.GetName(), Description: m.GetDescription(), Icon: iconName(m.GetIcon()),
+		CredentialSlots: nilIfNoStrings(m.GetCredentialSlots()), SignInRequired: m.GetSignInRequired(),
+		TriesSignIn: m.GetTriesSignIn(),
+	}
+	if len(m.GetFields()) > 0 {
+		out.Fields = make([]SourceField, len(m.GetFields()))
+		for i, f := range m.GetFields() {
+			out.Fields[i] = SourceField{
+				Name: f.GetName(), Required: f.GetRequired(), Help: f.GetHelp(), Example: f.GetExample(),
+			}
+		}
 	}
 	if len(m.GetKinds()) > 0 {
 		out.Kinds = make([]Kind, len(m.GetKinds()))
@@ -383,6 +414,21 @@ func testResultFromProto(m *signalspb.TestResult) (*TestResult, *Error) {
 		return nil, refuseNilElement()
 	}
 	out := &TestResult{OK: m.GetOk()}
+	if c := m.GetChoices(); c != nil {
+		if len(c.GetChoices()) > MaxTestChoices {
+			return nil, refuseCount("choices")
+		}
+		if holdsNil(c.GetChoices()) {
+			return nil, refuseNilElement()
+		}
+		out.Choices = &TestChoices{Field: c.GetField(), More: c.GetMore()}
+		if len(c.GetChoices()) > 0 {
+			out.Choices.Choices = make([]TestChoice, len(c.GetChoices()))
+			for i, choice := range c.GetChoices() {
+				out.Choices.Choices[i] = TestChoice{Value: choice.GetValue(), Name: choice.GetName()}
+			}
+		}
+	}
 	if len(m.GetChecks()) > 0 {
 		out.Checks = make([]TestCheck, len(m.GetChecks()))
 		for i, check := range m.GetChecks() {

@@ -633,9 +633,23 @@ func capRows() map[string]func(over int) error {
 			}}
 			return wired(signals.ConfigureResponse{Settings: &form})
 		},
+		// A longer icon is left out by the SDK's own conversions: the wire holds what another sends.
 		"MaxIconBytes": func(over int) error {
-			return signals.Form{Types: []signals.SourceType{{ID: "t", Name: "n", Icon: a(signals.MaxIconBytes + over)}}}.
-				Validate()
+			response := signals.ConfigureResponse{Settings: &signals.Form{}}.ToProto()
+			response.GetSettings().Types = []*signalspb.SourceType{{Id: "t", Icon: a(signals.MaxIconBytes + over)}}
+			data, err := proto.Marshal(response)
+			if err != nil {
+				return err
+			}
+			return admit("ConfigureResponse", data)
+		},
+		"MaxTestChoices": func(over int) error {
+			choices := &signals.TestChoices{Field: "f"}
+			for i := range signals.MaxTestChoices + over {
+				choices.Choices = append(choices.Choices, signals.TestChoice{Value: strconv.Itoa(i), Name: "n"})
+			}
+			saved := configureWith(func(r *signals.ConfigureRequest) { r.Test = &signals.Datasource{ID: "d1"} })
+			return signals.ConfigureResponse{Test: &signals.TestResult{Choices: choices}}.Validate(saved)
 		},
 		// A test has each step once, and there are fewer steps than the cap: the wire holds it.
 		"MaxTestChecks": func(over int) error {

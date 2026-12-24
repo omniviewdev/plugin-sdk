@@ -16,8 +16,8 @@ var _ signals.SourceFinder = (*Client)(nil)
 
 // FindSources asks the provider what a connection holds that looks like a data source. A provider that is no
 // signals.SourceFinder, and one of a plugin that has no registry of connections, is never called and is answered
-// Unimplemented. The call runs under the admission of the connection, as Configure does, sources over
-// signals.MaxFoundSources are left out, and the answer is checked before it is sent.
+// Unimplemented. The call runs under the admission of the connection, as Configure does, and the answer is cleaned
+// before it is sent (signals.FoundSources.Cleaned).
 func (s *Server) FindSources(
 	ctx context.Context, m *signalspb.FindSourcesRequest,
 ) (*signalspb.FindSourcesResponse, error) {
@@ -48,15 +48,11 @@ func (s *Server) FindSources(
 	if err != nil {
 		return nil, admissionStatus(err)
 	}
-	found.Sources = found.Sources[:min(len(found.Sources), signals.MaxFoundSources)]
-	if err = found.Validate(); err != nil {
-		return nil, answerRefused(err)
-	}
-	return found.ToProto(), nil
+	return found.Cleaned().ToProto(), nil
 }
 
-// FindSources asks the plugin what a connection holds, and returns an answer that passes FoundSources.Validate. A
-// plugin that serves none, or was built before the call, answers Unimplemented.
+// FindSources asks the plugin what a connection holds, and returns a cleaned answer (signals.FoundSources.Cleaned).
+// A plugin that serves none, or was built before the call, answers Unimplemented.
 func (c *Client) FindSources(
 	ctx context.Context, request signals.FindSourcesRequest,
 ) (signals.FoundSources, error) {
@@ -72,11 +68,8 @@ func (c *Client) FindSources(
 		return signals.FoundSources{}, answerRefused(reply.err)
 	}
 	found, err := signals.FoundSourcesFromProto(out)
-	if err == nil {
-		err = found.Validate()
-	}
 	if err != nil {
 		return signals.FoundSources{}, answerRefused(err)
 	}
-	return found, nil
+	return found.Cleaned(), nil
 }

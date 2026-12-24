@@ -9,9 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
-	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -177,6 +175,7 @@ type rogue struct {
 	open     func(signalspb.SignalsPlugin_OpenServer) error
 
 	configure func(context.Context, *signalspb.ConfigureRequest) (*signalspb.ConfigureResponse, error)
+	find      func(context.Context, *signalspb.FindSourcesRequest) (*signalspb.FindSourcesResponse, error)
 }
 
 func (r *rogue) Configure(
@@ -185,8 +184,10 @@ func (r *rogue) Configure(
 	return r.configure(ctx, in)
 }
 
-func (r *rogue) FindSources(context.Context, *signalspb.FindSourcesRequest) (*signalspb.FindSourcesResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "")
+func (r *rogue) FindSources(
+	ctx context.Context, in *signalspb.FindSourcesRequest,
+) (*signalspb.FindSourcesResponse, error) {
+	return r.find(ctx, in)
 }
 
 func (r *rogue) Describe(ctx context.Context, in *signalspb.DescribeRequest) (*signalspb.Catalog, error) {

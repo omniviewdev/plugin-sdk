@@ -25,8 +25,8 @@ const (
 	MaxOriginBytes = 512
 
 	// MaxSourceTypes bounds the products that a form offers. The id of one has the cap of the name of a setting, its
-	// name that of a display name, its description that of the help of a setting, and its fields are at most those of
-	// a form.
+	// name that of a display name, its description, and the help and the example of its fields, that of the help of a
+	// setting, and its fields and credential slots are at most those of a form.
 	MaxSourceTypes = 16
 	// MaxSourceTypeKinds bounds the kinds that a product gives.
 	MaxSourceTypeKinds = 16
@@ -37,6 +37,9 @@ const (
 	MaxTestChecks = 8
 	// MaxSamplePoints bounds the points of the sample of a test.
 	MaxSamplePoints = 60
+	// MaxTestChoices bounds the values that a test offers for a field. The value of one has the cap of a choice of a
+	// setting, and its name that of a display name.
+	MaxTestChoices = 200
 
 	// MaxFoundSources bounds the sources that are found in one connection. A name has the cap of a display name and
 	// an address that of the value of a setting.
