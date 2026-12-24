@@ -36,6 +36,10 @@ service SignalsPlugin {
   // serve it answers Unimplemented. No message of it holds a secret: a datasource's credential is bound to a
   // credential slot of its connection through the credential service, and only the name of the slot is said here.
   rpc Configure(ConfigureRequest) returns (ConfigureResponse);
+  // FindSources says what in a connection looks like a data source that a person may want to add: names only, from
+  // what the plugin already reads. Nothing that is found is contacted. A plugin that does not serve it, or that was
+  // built before it, answers Unimplemented.
+  rpc FindSources(FindSourcesRequest) returns (FoundSources);
 }
 
 // ===================== ENUMS ===================== //
@@ -483,6 +487,9 @@ message Datasource {
   repeated SettingValue values = 3;
   // The credential slot of the form that the datasource uses, and empty when it needs no credential.
   string credential_slot = 4;
+  // The id of the SourceType of the form that the datasource is of. A host sets it only for a plugin whose form has
+  // types, and it is empty for a datasource that was saved without one.
+  string type = 5;
 }
 
 message SettingValue {
@@ -530,6 +537,25 @@ message SettingsForm {
   // The credential slots of the plugin that a datasource of the connection may use. The secret is in the host's
   // credential store and never on this wire.
   repeated CredentialSlot credential_slots = 2;
+  // The products that the plugin can add, each with some of the fields. None means one form with every field.
+  repeated SourceType types = 3;
+}
+
+// A product that a datasource can be of.
+message SourceType {
+  string id = 1;
+  string name = 2;
+  // One sentence that says what it is.
+  string description = 3;
+  // The name of a glyph or of a brand mark of the host, never a URL or a picture.
+  string icon = 4;
+  // What it gives.
+  repeated Kind kinds = 5;
+  // The names of the fields of the form that it has.
+  repeated string fields = 6;
+  // A test of values that are not saved may use a sign-in: the host then sends the id, the type and the credential
+  // slot with the values.
+  bool tries_sign_in = 7;
 }
 
 // A credential slot of the plugin, and the origins that the plugin pins it to.
@@ -557,6 +583,67 @@ message Deleted {}
 message TestResult {
   bool ok = 1;
   repeated SettingIssue issues = 2;
+  // The steps of the test, in the order of CheckStep, each at most once.
+  repeated TestCheck checks = 3;
+  // One thing that the source says now, for a test that passed.
+  TestSample sample = 4;
+}
+
+// A step of a test.
+enum CheckStep {
+  CHECK_STEP_UNSPECIFIED = 0;
+  CHECK_STEP_ANSWERED = 1;
+  CHECK_STEP_SIGNED_IN = 2;
+  CHECK_STEP_HAS_DATA = 3;
+}
+
+enum CheckResult {
+  CHECK_RESULT_UNSPECIFIED = 0;
+  CHECK_RESULT_PASSED = 1;
+  CHECK_RESULT_FAILED = 2;
+  CHECK_RESULT_SKIPPED = 3;
+}
+
+message TestCheck {
+  CheckStep step = 1;
+  CheckResult result = 2;
+  // How long the step took.
+  int64 milliseconds = 3;
+}
+
+message TestSample {
+  string name = 1;
+  // A unit of the signals units.
+  string unit = 2;
+  double value = 3;
+  repeated SamplePoint points = 4;
+}
+
+message SamplePoint {
+  // Microseconds since the Unix epoch.
+  sint64 time = 1;
+  double value = 2;
+}
+
+message FindSourcesRequest {
+  string connection = 1;
+  // How long the plugin has from when it takes the request, in nanoseconds.
+  int64 deadline_ns = 2;
+}
+
+message FoundSources {
+  repeated FoundSource sources = 1;
+}
+
+// Something in a connection that looks like a data source.
+message FoundSource {
+  // The id of the SourceType that it looks like.
+  string type = 1;
+  string name = 2;
+  // Where in the connection it is, such as a kind and a name.
+  string where = 3;
+  // The http or https URL that a host could reach it at, and empty when the plugin knows none.
+  string address = 4;
 }
 
 // One thing that is wrong, with the name of the setting when it is one setting, and no text of the plugin.

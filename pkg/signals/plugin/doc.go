@@ -36,6 +36,9 @@
 // with no id and no slot. The answer loses the values of settings that the form no longer has
 // (signals.Form.Conform) and is held to the request (ConfigureResponse.Validate).
 //
+// FindSources is what a connection holds that looks like a data source (signals.SourceFinder), admitted as Configure
+// is. A plugin that does not serve it, and one built before the call, answer Unimplemented, so no catalog says it.
+//
 // The plugin's server says in each catalog whether it serves Configure (signals.Catalog.Configure), and the client
 // sends none to a plugin whose catalog does not say it: such a call is answered Unimplemented here. When the catalog
 // cannot be read the client sends the request, which a plugin that does not know the method answers Unimplemented.

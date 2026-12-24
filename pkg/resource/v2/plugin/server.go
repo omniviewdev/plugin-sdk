@@ -61,6 +61,7 @@ func ServerOptions() []grpc.ServerOption {
 		grpc.MethodMaxRecvMsgSize(signalspb.SignalsPlugin_Describe_FullMethodName, signals.MaxWireMessageBytes),
 		grpc.MethodMaxRecvMsgSize(signalspb.SignalsPlugin_Query_FullMethodName, signals.MaxWireMessageBytes),
 		grpc.MethodMaxRecvMsgSize(signalspb.SignalsPlugin_Configure_FullMethodName, signals.MaxWireMessageBytes),
+		grpc.MethodMaxRecvMsgSize(signalspb.SignalsPlugin_FindSources_FullMethodName, signals.MaxWireMessageBytes),
 		// Open is a stream, and the cap holds for each message of it.
 		grpc.MethodMaxRecvMsgSize(signalspb.SignalsPlugin_Open_FullMethodName, signals.MaxWireMessageBytes),
 	}

@@ -41,7 +41,10 @@ import (
 //   - It follows no redirect to another origin with a credential attached, pinned or not: a CheckRedirect of its HTTP
 //     client refuses it. Go's client sends again what a Transport attaches and a client certificate, to wherever it is
 //     redirected.
-//   - A Test of a datasource that is not ByID is a test of values that are not saved, and it sends no credential.
+//   - A Test of a datasource that is not ByID is a test of values that are not saved, and it sends no credential,
+//     unless it is one with a sign-in (Datasource.WithSignIn), which only a type with TriesSignIn is sent. The host
+//     has then opened a lease of that id and slot for the one test: the provider sends it to the URL of the values of
+//     the test and nowhere else, and keeps neither the values nor a byte of the lease.
 //   - Its Describe does not fail because a datasource is unreachable or misconfigured: it says what it can serve, and
 //     a signal of a broken source answers a Query with a status. A person mends a datasource with a Save, which a host
 //     reaches through the catalog.
@@ -118,6 +121,10 @@ type Form struct {
 	// CredentialSlots are the credential slots of the plugin that a datasource may use, at most MaxCredentialSlots,
 	// with names that are not repeated.
 	CredentialSlots []CredentialSlot
+	// Types are the products that the plugin can add, at most MaxSourceTypes, with ids that are not repeated, each
+	// with some of the Fields. None means one form with every field. A host built before types shows every field and
+	// sends no type, and is held to every Required field: mark Required only what such a host must fill.
+	Types []SourceType
 }
 
 // CredentialSlot is a slot that the plugin declared to the credential service, and the origins that it pins the slot
@@ -150,11 +157,14 @@ type Datasource struct {
 	// CredentialSlot is the slot of Form.CredentialSlots that the datasource uses, and empty when it needs no
 	// credential. A provider sends what is bound to a slot only for a datasource that names it.
 	CredentialSlot string
+	// Type is the SourceType.ID of the datasource, and empty for one of a form with no types, or one that was saved
+	// by a host that knows none. A provider works out the type of such a datasource from its values.
+	Type string
 }
 
 // ByID reports whether the datasource holds an id and nothing else, which in a test names the saved one.
 func (d Datasource) ByID() bool {
-	return d.ID != "" && d.Name == "" && len(d.Values) == 0 && d.CredentialSlot == ""
+	return d.ID != "" && d.Name == "" && len(d.Values) == 0 && d.CredentialSlot == "" && d.Type == ""
 }
 
 // ReadSettings asks for the Form of a connection.
@@ -268,6 +278,11 @@ type SettingIssue struct {
 type TestResult struct {
 	OK     bool
 	Issues []SettingIssue
+	// Checks are the steps of the test, in the order of CheckSteps, each at most once. None says nothing of them, as a
+	// plugin built before the member does.
+	Checks []TestCheck
+	// Sample is one thing that the source says now, for a test that passed, and nil when the test read none.
+	Sample *TestSample
 }
 
 // DiscoverResult is the label values that a discovery read: at most the limit of its request.
@@ -388,6 +403,12 @@ func checkDatasource(d *Datasource) *Error {
 	); err != nil {
 		return err
 	}
+	if d.Type != "" && !validSettingName(d.Type) {
+		return refuseFrame(RuleSetting, "the type of a datasource is not the id of a type")
+	}
+	if carriesSecret(d.Type) {
+		return refuseFrame(RuleSetting, detailShapedHidden)
+	}
 	if len(d.Values) > MaxSettingFields {
 		return refuseFrame(RuleSetting, "the datasource has more values than the cap allows")
 	}
@@ -420,7 +441,7 @@ func checkDatasource(d *Datasource) *Error {
 
 // datasourceBytes is what the texts of a datasource come to, as admission adds them up.
 func datasourceBytes(d *Datasource) int {
-	size := len(d.ID) + len(d.Name) + len(d.CredentialSlot)
+	size := len(d.ID) + len(d.Name) + len(d.CredentialSlot) + len(d.Type)
 	for i := range d.Values {
 		size += len(d.Values[i].Name) + len(d.Values[i].Value)
 	}
@@ -556,7 +577,7 @@ func checkForm(f *Form) *Error {
 			return err
 		}
 	}
-	return nil
+	return checkSourceTypes(f)
 }
 
 func checkSettingField(f *SettingField) *Error {
@@ -616,8 +637,9 @@ func (f *Form) field(name string) *SettingField {
 }
 
 // Check holds the values of a datasource that is saved or tested to the form, which is valid: a value names a field of
-// the form and is of its type, and every required field has one. The refusal is an *Error of the rule RuleSetting that
-// holds the position of the value or of the field and never a text of either.
+// the form and is of its type, and every required field has one. A datasource of a type is held to the fields of its
+// type: it has no value of another, and only those of its type are required. The refusal is an *Error of the rule
+// RuleSetting that holds the position of the value or of the field and never a text of either.
 func (f Form) Check(d Datasource) error {
 	if err := f.check(&d); err != nil {
 		return err
@@ -634,20 +656,29 @@ func (f *Form) check(d *Datasource) *Error {
 	}) {
 		return refuseFrame(RuleSetting, "the datasource uses a credential slot that the form does not have")
 	}
+	var of *SourceType
+	if d.Type != "" {
+		if of = f.sourceType(d.Type); of == nil {
+			return refuseFrame(RuleSetting, "the datasource is of a type that the form does not have")
+		}
+	}
 	for i := range d.Values {
 		field := f.field(d.Values[i].Name)
 		if field == nil {
 			return refuse(RuleSetting, fieldValues, i, "a value is of a setting that the form does not have")
+		}
+		if of != nil && d.Values[i].Value != "" && !slices.Contains(of.Fields, field.Name) {
+			return refuse(RuleSetting, fieldValues, i, "a value is of a setting that the type does not have")
 		}
 		if d.Values[i].Value != "" && !field.accepts(d.Values[i].Value) {
 			return refuse(RuleSetting, fieldValues, i, "a value is not of the type of its setting")
 		}
 	}
 	for i := range f.Fields {
-		if !f.Fields[i].Required {
+		name := f.Fields[i].Name
+		if !f.Fields[i].Required || of != nil && !slices.Contains(of.Fields, name) {
 			continue
 		}
-		name := f.Fields[i].Name
 		if !slices.ContainsFunc(d.Values, func(v SettingValue) bool { return v.Name == name && v.Value != "" }) {
 			return refuse(RuleSetting, fieldFields, i, "a required setting has no value")
 		}
@@ -684,7 +715,8 @@ func validSettingURL(s string) bool {
 // Conform holds what a provider answered to its form. It returns the answer Redacted and without the values of a saved
 // or listed datasource that are of no field of the form, counted in DroppedValues, and refuses an issue of a test that
 // names no field of the form. It does not hold a saved datasource to the types and the required fields of the form,
-// which may have changed since it was saved. The answer that it is given is not changed.
+// which may have changed since it was saved, and it forgets a Type that the form no longer has. The answer that it is
+// given is not changed.
 func (f Form) Conform(r ConfigureResponse) (ConfigureResponse, error) {
 	if r.Test != nil {
 		for i, issue := range r.Test.Issues {
@@ -696,16 +728,32 @@ func (f Form) Conform(r ConfigureResponse) (ConfigureResponse, error) {
 	}
 	// What the provider counted is not the count of this answer.
 	r.DroppedValues = 0
-	return r.leftOut(func(v SettingValue) bool { return f.field(v.Name) != nil && readable(v) }), nil
+	out := r.leftOut(func(v SettingValue) bool { return f.field(v.Name) != nil && readable(v) })
+	forget := func(d *Datasource) {
+		if d.Type != "" && f.sourceType(d.Type) == nil {
+			d.Type = ""
+		}
+	}
+	// leftOut made copies of the datasources, which are changed here.
+	switch {
+	case out.Saved != nil:
+		forget(out.Saved)
+	case out.List != nil:
+		for i := range out.List.Datasources {
+			forget(&out.List.Datasources[i])
+		}
+	}
+	return out, nil
 }
 
 // Redacted returns the answer as a reader takes it: a value of a saved or listed datasource that looks like a
 // credential, or whose name says that it is one, is left out, and a name that looks like one gives way to the id, each
 // counted in DroppedValues. Such a text is refused when it is sent, and one that is read, a false positive or one that
-// was saved before the rules grew, takes no other datasource with it. A reader calls Redacted and then Validate. The
-// answer that it is given is not changed.
+// was saved before the rules grew, takes no other datasource with it. It also leaves out what a later version added to
+// a closed list: a kind of a type, a step of a test and a sample of a unit that this version does not know. A reader
+// calls Redacted and then Validate. The answer that it is given is not changed.
 func (r ConfigureResponse) Redacted() ConfigureResponse {
-	return r.leftOut(readable)
+	return r.known().leftOut(readable)
 }
 
 // readable reports whether a value of a datasource may be read by a host.
@@ -775,7 +823,7 @@ func (r ConfigureResponse) Validate(request ConfigureRequest) error {
 			err = refuseFrame(RuleSetting, "the datasource is saved under another id")
 		}
 	case opTest:
-		err = checkTestResult(r.Test, !request.Test.ByID())
+		err = checkTestResult(r.Test, !request.Test.ByID() && !request.Test.WithSignIn())
 	case opDiscover:
 		err = checkDiscovered(r.Discover, request.Discover.Limit)
 	case opPreview:
@@ -882,7 +930,7 @@ func checkTestResult(r *TestResult, unsaved bool) *Error {
 				"a test of values that are not saved says more than that a value is invalid or a source unreachable")
 		}
 	}
-	return nil
+	return checkTestFindings(r)
 }
 
 func checkDiscovered(r *DiscoverResult, limit int) *Error {

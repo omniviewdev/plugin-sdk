@@ -31,8 +31,10 @@ func (s *Server) configurer() (signals.Configurer, bool) {
 // the plugin has not started is refused. The form of the provider is what a datasource is held to: it is read from the
 // provider before a datasource is saved or tested, and the values that it does not accept never reach the operation.
 // The form names only slots that the plugin declared, and a datasource whose slot is pinned to origins is saved only
-// with URLs of them. A test of values that are not saved reaches the provider with no id and no slot. The answer is
-// checked before it is sent, against the request and against the form. No session is told of a change.
+// with URLs of them. A test of values that are not saved reaches the provider with no id and no slot, unless it is one
+// with a sign-in (signals.Datasource.WithSignIn): then its type has TriesSignIn, or it is refused, and its URLs are of
+// the origins of its slot, as those of a save are. The answer is checked before it is sent, against the request and
+// against the form. No session is told of a change.
 func (s *Server) Configure(
 	ctx context.Context, m *signalspb.ConfigureRequest,
 ) (*signalspb.ConfigureResponse, error) {
@@ -81,16 +83,16 @@ func (s *Server) operate(
 			return none, requestRefused(err)
 		}
 	}
-	unsaved := request.Test != nil && !request.Test.ByID()
-	if unsaved {
+	bare := request.Test != nil && !request.Test.ByID() && !request.Test.WithSignIn()
+	if bare {
 		// With no id and no slot the provider has no credential to find.
-		request.Test = &signals.Datasource{Name: request.Test.Name, Values: request.Test.Values}
+		request.Test = &signals.Datasource{Name: request.Test.Name, Values: request.Test.Values, Type: request.Test.Type}
 	}
 	response, err := configurer.Configure(ctx, request)
 	if err != nil {
 		return none, providerStatus(err)
 	}
-	if unsaved && response.Test != nil {
+	if bare && response.Test != nil {
 		response.Test = uncredentialed(response.Test)
 	}
 	if form != nil {
@@ -165,8 +167,9 @@ func (s *Server) checkSlots(form *signals.Form) error {
 	return nil
 }
 
-// checkDestination holds the datasource that a request saves or tests to the form, and the URLs of one that is saved
-// to the origins that its slot is pinned to. A test of a saved datasource holds no datasource.
+// checkDestination holds the datasource that a request saves or tests to the form, and the URLs of one that a
+// credential is sent to, which is one that is saved or tested with a sign-in, to the origins that its slot is pinned
+// to. A test of a saved datasource holds no datasource.
 func checkDestination(form *signals.Form, request signals.ConfigureRequest) error {
 	switch {
 	case request.Save != nil:
@@ -175,7 +178,22 @@ func checkDestination(form *signals.Form, request signals.ConfigureRequest) erro
 		}
 		return checkPins(form, request.Save)
 	case request.Test != nil && !request.Test.ByID():
-		return form.Check(*request.Test)
+		if err := form.Check(*request.Test); err != nil {
+			return err
+		}
+		if !request.Test.WithSignIn() {
+			return nil
+		}
+		// Check has found the type in the form.
+		if !slices.ContainsFunc(form.Types, func(t signals.SourceType) bool {
+			return t.ID == request.Test.Type && t.TriesSignIn
+		}) {
+			return &signals.Error{
+				Rule: signals.RuleSetting, Row: signals.NoRow,
+				Detail: "the type of the datasource tries no sign-in before it is saved",
+			}
+		}
+		return checkPins(form, request.Test)
 	}
 	return nil
 }
@@ -221,7 +239,8 @@ func checkPins(form *signals.Form, d *signals.Datasource) error {
 
 // uncredentialed returns what a test of values that are not saved may say, which sent no credential: a source that
 // refused for want of one was reached, a failure is a source that was not, and a setting that is required or wrong is
-// invalid.
+// invalid. A sign-in that was not sent was not refused, so that step is skipped, and only a test that passed has a
+// sample.
 func uncredentialed(r *signals.TestResult) *signals.TestResult {
 	out := &signals.TestResult{}
 	refusedOnly := len(r.Issues) > 0
@@ -241,6 +260,15 @@ func uncredentialed(r *signals.TestResult) *signals.TestResult {
 	out.OK = len(out.Issues) == 0 && (r.OK || refusedOnly)
 	if !out.OK && len(out.Issues) == 0 {
 		out.Issues = []signals.SettingIssue{{Code: signals.IssueUnreachable}}
+	}
+	out.Checks = slices.Clone(r.Checks)
+	for i, check := range out.Checks {
+		if check.Step == signals.CheckSignedIn && check.Result == signals.CheckFailed {
+			out.Checks[i].Result = signals.CheckSkipped
+		}
+	}
+	if out.OK {
+		out.Sample = r.Sample
 	}
 	return out
 }

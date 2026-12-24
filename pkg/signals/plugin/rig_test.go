@@ -9,7 +9,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -181,6 +183,10 @@ func (r *rogue) Configure(
 	ctx context.Context, in *signalspb.ConfigureRequest,
 ) (*signalspb.ConfigureResponse, error) {
 	return r.configure(ctx, in)
+}
+
+func (r *rogue) FindSources(context.Context, *signalspb.FindSourcesRequest) (*signalspb.FoundSources, error) {
+	return nil, status.Error(codes.Unimplemented, "")
 }
 
 func (r *rogue) Describe(ctx context.Context, in *signalspb.DescribeRequest) (*signalspb.Catalog, error) {

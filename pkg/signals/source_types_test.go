@@ -1,0 +1,325 @@
+package signals_test
+
+import (
+	"math"
+	"slices"
+	"strconv"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protodesc"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
+	"google.golang.org/protobuf/types/descriptorpb"
+	"google.golang.org/protobuf/types/dynamicpb"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/signals"
+	signalspb "github.com/omniviewdev/plugin-sdk/proto/v1/signals"
+)
+
+// typedForm offers two products with fields of their own.
+func typedForm() signals.Form {
+	return signals.Form{
+		Fields: []signals.SettingField{
+			{Name: "url", Type: signals.SettingURL, Required: true},
+			{Name: "username", Type: signals.SettingText, Required: true},
+			{Name: "note", Type: signals.SettingText},
+		},
+		CredentialSlots: []signals.CredentialSlot{{Name: "bearer"}},
+		Types: []signals.SourceType{
+			{
+				ID: "prometheus", Name: "Prometheus", Description: "A metrics server you run.", Icon: "SiPrometheus",
+				Kinds: []signals.Kind{signals.KindSeries, signals.KindNumeric}, Fields: []string{"url", "note"},
+			},
+			{
+				ID: "grafana_cloud", Name: "Grafana Cloud", Icon: "brand:grafana",
+				Kinds: []signals.Kind{signals.KindSeries}, Fields: []string{"url", "username"}, TriesSignIn: true,
+			},
+		},
+	}
+}
+
+func testedResult(change func(*signals.TestResult)) signals.ConfigureResponse {
+	r := &signals.TestResult{
+		OK: true,
+		Checks: []signals.TestCheck{
+			{Step: signals.CheckAnswered, Result: signals.CheckPassed, Milliseconds: 34},
+			{Step: signals.CheckSignedIn, Result: signals.CheckSkipped},
+			{Step: signals.CheckHasData, Result: signals.CheckPassed, Milliseconds: 120},
+		},
+		Sample: &signals.TestSample{
+			Name: "CPU in use", Unit: "cores", Value: 3.42,
+			Points: []signals.SamplePoint{{Time: testStart, Value: 3.1}, {Time: testStart + testStep, Value: 3.42}},
+		},
+	}
+	if change != nil {
+		change(r)
+	}
+	return signals.ConfigureResponse{Test: r}
+}
+
+func samplePoints(n int) []signals.SamplePoint {
+	out := make([]signals.SamplePoint, n)
+	for i := range out {
+		out[i] = signals.SamplePoint{Time: testStart + int64(i), Value: float64(i)}
+	}
+	return out
+}
+
+func unsavedTest() signals.ConfigureRequest {
+	d := datasource(nil)
+	return configureWith(func(r *signals.ConfigureRequest) { r.Test = &d })
+}
+
+func TestATypeIsHeldToItsForm(t *testing.T) {
+	require.NoError(t, typedForm().Validate())
+	for name, change := range map[string]func(*signals.Form){
+		"a field that is not in the form":   func(f *signals.Form) { f.Types[0].Fields = []string{"url", "token_url"} },
+		"a field twice":                     func(f *signals.Form) { f.Types[0].Fields = []string{"url", "url"} },
+		"an unknown kind":                   func(f *signals.Form) { f.Types[0].Kinds = []signals.Kind{"traces"} },
+		"a kind twice":                      func(f *signals.Form) { f.Types[0].Kinds = []signals.Kind{"logs", "logs"} },
+		"an id twice":                       func(f *signals.Form) { f.Types[1].ID = "prometheus" },
+		"an id that is no name":             func(f *signals.Form) { f.Types[0].ID = "Grafana Cloud" },
+		"no name":                           func(f *signals.Form) { f.Types[0].Name = "" },
+		"a control character in a name":     func(f *signals.Form) { f.Types[0].Name = "Prom\x1b[31m" },
+		"a line break in a description":     func(f *signals.Form) { f.Types[0].Description = "one\ntwo" },
+		"a description that holds a secret": func(f *signals.Form) { f.Types[0].Description = "https://u:p@metrics.example" },
+		"an icon that is a path":            func(f *signals.Form) { f.Types[0].Icon = "../icon.svg" },
+		"a sign-in with no slot":            func(f *signals.Form) { f.CredentialSlots = nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			form := typedForm()
+			change(&form)
+			requireRule(t, form.Validate(), signals.RuleSetting)
+		})
+	}
+}
+
+func TestADatasourceOfATypeIsHeldToTheFieldsOfItsType(t *testing.T) {
+	of := func(kind string, values ...string) signals.Datasource {
+		d := signals.Datasource{ID: "d1", Name: "n", Type: kind}
+		for i := 0; i < len(values); i += 2 {
+			d.Values = append(d.Values, signals.SettingValue{Name: values[i], Value: values[i+1]})
+		}
+		return d
+	}
+	form := typedForm()
+	require.NoError(t, form.Check(of("prometheus", "url", "https://m")), "username is of the other type")
+	requireRule(t, form.Check(of("grafana_cloud", "url", "https://m")), signals.RuleSetting)
+	requireRule(t, form.Check(of("prometheus", "url", "https://m", "username", "u")), signals.RuleSetting)
+	requireRule(t, form.Check(of("loki", "url", "https://m")), signals.RuleSetting)
+	// A host that knows no types shows every field, and is held to all that are required, as before.
+	requireRule(t, form.Check(of("", "url", "https://m")), signals.RuleSetting)
+	require.NoError(t, form.Check(of("", "url", "https://m", "username", "u")))
+}
+
+func TestChecksAndASampleAreHeld(t *testing.T) {
+	request := unsavedTest()
+	require.NoError(t, testedResult(nil).Validate(request))
+	require.NoError(t, testedResult(func(r *signals.TestResult) {
+		r.Sample.Points = samplePoints(signals.MaxSamplePoints)
+	}).Validate(request))
+	for name, change := range map[string]func(*signals.TestResult){
+		"61 points":                  func(r *signals.TestResult) { r.Sample.Points = samplePoints(61) },
+		"a value that is no number":  func(r *signals.TestResult) { r.Sample.Value = math.NaN() },
+		"a point that is infinite":   func(r *signals.TestResult) { r.Sample.Points[0].Value = math.Inf(1) },
+		"points out of order":        func(r *signals.TestResult) { r.Sample.Points[1].Time = testStart },
+		"a time beyond the range":    func(r *signals.TestResult) { r.Sample.Points[1].Time = signals.MaxSafeInt + 1 },
+		"no name":                    func(r *signals.TestResult) { r.Sample.Name = "" },
+		"a control character":        func(r *signals.TestResult) { r.Sample.Name = "cpu\x00" },
+		"an unknown unit":            func(r *signals.TestResult) { r.Sample.Unit = "bananas" },
+		"a sample of a failed test":  func(r *signals.TestResult) { r.OK = false },
+		"an unknown step":            func(r *signals.TestResult) { r.Checks[0].Step = "paid" },
+		"an unknown result":          func(r *signals.TestResult) { r.Checks[0].Result = "maybe" },
+		"a step twice":               func(r *signals.TestResult) { r.Checks[1].Step = signals.CheckAnswered },
+		"steps out of order":         func(r *signals.TestResult) { slices.Reverse(r.Checks) },
+		"a time below zero":          func(r *signals.TestResult) { r.Checks[0].Milliseconds = -1 },
+		"a time beyond the deadline": func(r *signals.TestResult) { r.Checks[0].Milliseconds = math.MaxInt64 },
+		"passed after a failed step": func(r *signals.TestResult) { r.OK, r.Sample, r.Checks[0].Result = false, nil, signals.CheckFailed },
+		"a passed test that was not answered": func(r *signals.TestResult) {
+			r.Sample, r.Checks = nil, []signals.TestCheck{{Step: signals.CheckAnswered, Result: signals.CheckFailed}}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Error(t, testedResult(change).Validate(request))
+		})
+	}
+}
+
+func TestASampleAndTypesAreCountedBeforeTheyAreDecoded(t *testing.T) {
+	admitted := func(r signals.ConfigureResponse) error {
+		return admit("ConfigureResponse", marshal(t, r.ToProto()))
+	}
+	sample := func(n int) signals.ConfigureResponse {
+		return testedResult(func(r *signals.TestResult) { r.Sample.Points = samplePoints(n) })
+	}
+	require.NoError(t, admitted(sample(signals.MaxSamplePoints)))
+	requireRule(t, admitted(sample(signals.MaxSamplePoints+1)), signals.RuleWire)
+
+	form := signals.Form{Types: make([]signals.SourceType, signals.MaxSourceTypes+1)}
+	requireRule(t, admitted(signals.ConfigureResponse{Settings: &form}), signals.RuleWire)
+}
+
+// oldSignals is the schema as it was before the members that this version adds: what a host or a plugin that was built
+// then decodes with.
+func oldSignals(t *testing.T) protoreflect.FileDescriptor {
+	t.Helper()
+	file := protodesc.ToFileDescriptorProto(signalspb.File_proto_v1_signals_signals_proto)
+	added := map[string][]string{
+		"SettingsForm": {"types"}, "Datasource": {"type"}, "TestResult": {"checks", "sample"},
+	}
+	for _, m := range file.MessageType {
+		m.Field = slices.DeleteFunc(m.Field, func(f *descriptorpb.FieldDescriptorProto) bool {
+			return slices.Contains(added[m.GetName()], f.GetName())
+		})
+	}
+	old, err := protodesc.NewFile(file, protoregistry.GlobalFiles)
+	require.NoError(t, err)
+	return old
+}
+
+// decodedByTheOld returns what a reader of the old schema keeps of a message.
+func decodedByTheOld(t *testing.T, sent proto.Message, into proto.Message) {
+	t.Helper()
+	old := dynamicpb.NewMessage(oldSignals(t).Messages().ByName(sent.ProtoReflect().Descriptor().Name()))
+	require.NoError(t, proto.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(marshal(t, sent), old))
+	data := marshal(t, old)
+	require.NoError(t, proto.Unmarshal(data, into))
+}
+
+// An old host ignores what a new plugin adds: the answer that it reads is the old one.
+func TestAnOldHostSkipsTheNewMembers(t *testing.T) {
+	form := typedForm()
+	saved := datasource(func(d *signals.Datasource) { d.Type = "prometheus" })
+	for name, response := range map[string]signals.ConfigureResponse{
+		"a form":  {Settings: &form},
+		"a list":  {List: &signals.DatasourceList{Datasources: []signals.Datasource{saved}}},
+		"a saved": {Saved: &saved},
+		"a test":  testedResult(nil),
+	} {
+		t.Run(name, func(t *testing.T) {
+			var kept signalspb.ConfigureResponse
+			decodedByTheOld(t, response.ToProto(), &kept)
+			got, err := signals.ConfigureResponseFromProto(&kept)
+			require.NoError(t, err)
+
+			want := response
+			switch {
+			case want.Settings != nil:
+				old := *want.Settings
+				old.Types = nil
+				want.Settings = &old
+			case want.List != nil:
+				want.List = &signals.DatasourceList{Datasources: []signals.Datasource{datasource(nil)}}
+			case want.Saved != nil:
+				old := datasource(nil)
+				want.Saved = &old
+			case want.Test != nil:
+				want.Test = &signals.TestResult{OK: true}
+			}
+			require.Equal(t, want, got)
+		})
+	}
+}
+
+// A new host reads an old plugin's answers as no types, no checks and no sample, and what it sends an old plugin, whose
+// form has no types, holds nothing that the old plugin's strict reader does not know.
+func TestAnOldPluginIsReadAndWrittenAsBefore(t *testing.T) {
+	read := func(response signals.ConfigureResponse) signals.ConfigureResponse {
+		var old signalspb.ConfigureResponse
+		decodedByTheOld(t, response.ToProto(), &old)
+		var now signalspb.ConfigureResponse
+		require.NoError(t, proto.Unmarshal(marshal(t, &old), &now))
+		require.NoError(t, admit("ConfigureResponse", marshal(t, &now)))
+		got, err := signals.ConfigureResponseFromProto(&now)
+		require.NoError(t, err)
+		return got
+	}
+	form := typedForm()
+	require.Empty(t, read(signals.ConfigureResponse{Settings: &form}).Settings.Types)
+	tested := read(testedResult(nil))
+	require.Empty(t, tested.Test.Checks)
+	require.Nil(t, tested.Test.Sample)
+	require.NoError(t, tested.Validate(unsavedTest()))
+
+	for _, request := range []signals.ConfigureRequest{unsavedTest(), saveOf(datasource(nil))} {
+		old := dynamicpb.NewMessage(oldSignals(t).Messages().ByName("ConfigureRequest"))
+		require.NoError(t, proto.Unmarshal(marshal(t, request.ToProto()), old))
+		var unknown []byte
+		old.Range(func(_ protoreflect.FieldDescriptor, v protoreflect.Value) bool {
+			if m, ok := v.Interface().(protoreflect.Message); ok {
+				unknown = append(unknown, m.GetUnknown()...)
+			}
+			return true
+		})
+		require.Empty(t, unknown)
+	}
+}
+
+func saveOf(d signals.Datasource) signals.ConfigureRequest {
+	return configureWith(func(r *signals.ConfigureRequest) { r.Save = &d })
+}
+
+// A datasource whose type the form no longer has is listed with no type, and the answer stays.
+func TestATypeThatTheFormNoLongerHasIsForgotten(t *testing.T) {
+	listed := []signals.Datasource{
+		datasource(func(d *signals.Datasource) { d.Type = "prometheus" }),
+		datasource(func(d *signals.Datasource) { d.ID, d.Type = "d2", "gone" }),
+	}
+	got, err := typedForm().Conform(signals.ConfigureResponse{List: &signals.DatasourceList{Datasources: listed}})
+	require.NoError(t, err)
+	require.Equal(t, "prometheus", got.List.Datasources[0].Type)
+	require.Empty(t, got.List.Datasources[1].Type)
+	require.Equal(t, "gone", listed[1].Type, "the answer given is not changed")
+}
+
+// What a later version adds to a closed list is left out of what is read, and the rest of the answer stays.
+func TestWhatALaterPluginAddsIsLeftOut(t *testing.T) {
+	form := typedForm()
+	form.Types[0].Kinds = []signals.Kind{signals.KindSeries, ""}
+	read := signals.ConfigureResponse{Settings: &form}.Redacted()
+	require.Equal(t, []signals.Kind{signals.KindSeries}, read.Settings.Types[0].Kinds)
+	require.Equal(t, []signals.Kind{signals.KindSeries, ""}, form.Types[0].Kinds, "the answer given is not changed")
+
+	tested := testedResult(func(r *signals.TestResult) {
+		r.Checks = append(r.Checks, signals.TestCheck{Result: signals.CheckPassed})
+		r.Sample.Unit = "later"
+	}).Redacted()
+	require.Len(t, tested.Test.Checks, 3)
+	require.Nil(t, tested.Test.Sample)
+	require.NoError(t, tested.Validate(unsavedTest()))
+}
+
+func TestFoundSourcesAreNamesOnly(t *testing.T) {
+	found := func(change func(*signals.FoundSource)) signals.FoundSources {
+		s := signals.FoundSource{
+			Type: "prometheus", Name: "prometheus-server", Where: "Service monitoring/prometheus-server",
+			Address: "https://prometheus.example.com/prom",
+		}
+		if change != nil {
+			change(&s)
+		}
+		return signals.FoundSources{Sources: []signals.FoundSource{s}}
+	}
+	require.NoError(t, found(nil).Validate())
+	require.NoError(t, found(func(s *signals.FoundSource) { s.Address, s.Where = "", "" }).Validate())
+	for name, change := range map[string]func(*signals.FoundSource){
+		"no type":                  func(s *signals.FoundSource) { s.Type = "" },
+		"no name":                  func(s *signals.FoundSource) { s.Name = "" },
+		"a control character":      func(s *signals.FoundSource) { s.Where = "a\tb" },
+		"an address with a user":   func(s *signals.FoundSource) { s.Address = "https://u@m" },
+		"an address with a query":  func(s *signals.FoundSource) { s.Address = "https://m?token=1" },
+		"an address that is no URL": func(s *signals.FoundSource) { s.Address = "monitoring/prometheus:9090" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			requireRule(t, found(change).Validate(), signals.RuleSetting)
+		})
+	}
+	many := signals.FoundSources{Sources: make([]signals.FoundSource, signals.MaxFoundSources+1)}
+	for i := range many.Sources {
+		many.Sources[i] = signals.FoundSource{Type: "prometheus", Name: strconv.Itoa(i)}
+	}
+	requireRule(t, many.Validate(), signals.RuleSetting)
+	requireRule(t, admit("FoundSources", marshal(t, many.ToProto())), signals.RuleWire)
+}

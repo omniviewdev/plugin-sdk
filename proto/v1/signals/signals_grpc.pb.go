@@ -19,10 +19,11 @@ import (
 const _ = grpc.SupportPackageIsVersion7
 
 const (
-	SignalsPlugin_Describe_FullMethodName  = "/omniview.sdk.signals.v1.SignalsPlugin/Describe"
-	SignalsPlugin_Query_FullMethodName     = "/omniview.sdk.signals.v1.SignalsPlugin/Query"
-	SignalsPlugin_Open_FullMethodName      = "/omniview.sdk.signals.v1.SignalsPlugin/Open"
-	SignalsPlugin_Configure_FullMethodName = "/omniview.sdk.signals.v1.SignalsPlugin/Configure"
+	SignalsPlugin_Describe_FullMethodName    = "/omniview.sdk.signals.v1.SignalsPlugin/Describe"
+	SignalsPlugin_Query_FullMethodName       = "/omniview.sdk.signals.v1.SignalsPlugin/Query"
+	SignalsPlugin_Open_FullMethodName        = "/omniview.sdk.signals.v1.SignalsPlugin/Open"
+	SignalsPlugin_Configure_FullMethodName   = "/omniview.sdk.signals.v1.SignalsPlugin/Configure"
+	SignalsPlugin_FindSources_FullMethodName = "/omniview.sdk.signals.v1.SignalsPlugin/FindSources"
 )
 
 // SignalsPluginClient is the client API for SignalsPlugin service.
@@ -41,6 +42,10 @@ type SignalsPluginClient interface {
 	// serve it answers Unimplemented. No message of it holds a secret: a datasource's credential is bound to a
 	// credential slot of its connection through the credential service, and only the name of the slot is said here.
 	Configure(ctx context.Context, in *ConfigureRequest, opts ...grpc.CallOption) (*ConfigureResponse, error)
+	// FindSources says what in a connection looks like a data source that a person may want to add: names only, from
+	// what the plugin already reads. Nothing that is found is contacted. A plugin that does not serve it, or that was
+	// built before it, answers Unimplemented.
+	FindSources(ctx context.Context, in *FindSourcesRequest, opts ...grpc.CallOption) (*FoundSources, error)
 }
 
 type signalsPluginClient struct {
@@ -109,6 +114,15 @@ func (c *signalsPluginClient) Configure(ctx context.Context, in *ConfigureReques
 	return out, nil
 }
 
+func (c *signalsPluginClient) FindSources(ctx context.Context, in *FindSourcesRequest, opts ...grpc.CallOption) (*FoundSources, error) {
+	out := new(FoundSources)
+	err := c.cc.Invoke(ctx, SignalsPlugin_FindSources_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // SignalsPluginServer is the server API for SignalsPlugin service.
 // All implementations should embed UnimplementedSignalsPluginServer
 // for forward compatibility
@@ -125,6 +139,10 @@ type SignalsPluginServer interface {
 	// serve it answers Unimplemented. No message of it holds a secret: a datasource's credential is bound to a
 	// credential slot of its connection through the credential service, and only the name of the slot is said here.
 	Configure(context.Context, *ConfigureRequest) (*ConfigureResponse, error)
+	// FindSources says what in a connection looks like a data source that a person may want to add: names only, from
+	// what the plugin already reads. Nothing that is found is contacted. A plugin that does not serve it, or that was
+	// built before it, answers Unimplemented.
+	FindSources(context.Context, *FindSourcesRequest) (*FoundSources, error)
 }
 
 // UnimplementedSignalsPluginServer should be embedded to have forward compatible implementations.
@@ -142,6 +160,9 @@ func (UnimplementedSignalsPluginServer) Open(SignalsPlugin_OpenServer) error {
 }
 func (UnimplementedSignalsPluginServer) Configure(context.Context, *ConfigureRequest) (*ConfigureResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method Configure not implemented")
+}
+func (UnimplementedSignalsPluginServer) FindSources(context.Context, *FindSourcesRequest) (*FoundSources, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method FindSources not implemented")
 }
 
 // UnsafeSignalsPluginServer may be embedded to opt out of forward compatibility for this service.
@@ -235,6 +256,24 @@ func _SignalsPlugin_Configure_Handler(srv interface{}, ctx context.Context, dec 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _SignalsPlugin_FindSources_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(FindSourcesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SignalsPluginServer).FindSources(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SignalsPlugin_FindSources_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SignalsPluginServer).FindSources(ctx, req.(*FindSourcesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // SignalsPlugin_ServiceDesc is the grpc.ServiceDesc for SignalsPlugin service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -253,6 +292,10 @@ var SignalsPlugin_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Configure",
 			Handler:    _SignalsPlugin_Configure_Handler,
+		},
+		{
+			MethodName: "FindSources",
+			Handler:    _SignalsPlugin_FindSources_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

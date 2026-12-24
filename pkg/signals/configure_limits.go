@@ -24,6 +24,26 @@ const (
 	// MaxOriginBytes bounds one of them. It is the cap of a claim of the credential package.
 	MaxOriginBytes = 512
 
+	// MaxSourceTypes bounds the products that a form offers. The id of one has the cap of the name of a setting, its
+	// name that of a display name, its description that of the help of a setting, and its fields are at most those of
+	// a form.
+	MaxSourceTypes = 16
+	// MaxSourceTypeKinds bounds the kinds that a product gives.
+	MaxSourceTypeKinds = 16
+	// MaxIconBytes bounds the name of the icon of a product.
+	MaxIconBytes = 64
+
+	// MaxTestChecks bounds the steps of a test, which leaves room for the steps of a later version.
+	MaxTestChecks = 8
+	// MaxSamplePoints bounds the points of the sample of a test.
+	MaxSamplePoints = 60
+
+	// MaxFoundSources bounds the sources that are found in one connection. A name has the cap of a display name and
+	// an address that of the value of a setting.
+	MaxFoundSources = 64
+	// MaxFoundWhereBytes bounds where in its connection a found source is.
+	MaxFoundWhereBytes = 256
+
 	// MaxDatasources bounds the datasources of one connection.
 	MaxDatasources = 64
 	// MaxDatasourceIDBytes bounds the id of a datasource. Its name has the cap of a display name, MaxDisplayBytes.

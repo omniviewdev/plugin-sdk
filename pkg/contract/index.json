@@ -2261,17 +2261,25 @@
     {
       "id": "sdk/signals@1",
       "native": "SignalsFrameMajor",
-      "revision": 5,
+      "revision": 6,
       "kind": [
         "proto",
         "frame"
       ],
       "direction": "both",
-      "digest": "sha256:04c8f4d0eaaf9db026c86412e09732dde15718438b53d753a3b9265f834b41e6",
+      "digest": "sha256:3079f27af0e1d9e4cca275e22ee49d6b16ab05928a6fc7d7458691b5c041e3d9",
       "items": [
         {
           "key": "enum:omniview.sdk.signals.v1.Cause",
           "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.signals.v1.CheckResult",
+          "since": 6
+        },
+        {
+          "key": "enum:omniview.sdk.signals.v1.CheckStep",
+          "since": 6
         },
         {
           "key": "enum:omniview.sdk.signals.v1.EndCause",
@@ -2414,6 +2422,18 @@
           "since": 1
         },
         {
+          "key": "message:omniview.sdk.signals.v1.FindSourcesRequest",
+          "since": 6
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.FoundSource",
+          "since": 6
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.FoundSources",
+          "since": 6
+        },
+        {
           "key": "message:omniview.sdk.signals.v1.Frame",
           "since": 1
         },
@@ -2506,6 +2526,10 @@
           "since": 1
         },
         {
+          "key": "message:omniview.sdk.signals.v1.SamplePoint",
+          "since": 6
+        },
+        {
           "key": "message:omniview.sdk.signals.v1.Selection",
           "since": 1
         },
@@ -2566,6 +2590,10 @@
           "since": 1
         },
         {
+          "key": "message:omniview.sdk.signals.v1.SourceType",
+          "since": 6
+        },
+        {
           "key": "message:omniview.sdk.signals.v1.SourcesRequest",
           "since": 1
         },
@@ -2586,8 +2614,16 @@
           "since": 1
         },
         {
+          "key": "message:omniview.sdk.signals.v1.TestCheck",
+          "since": 6
+        },
+        {
           "key": "message:omniview.sdk.signals.v1.TestResult",
           "since": 2
+        },
+        {
+          "key": "message:omniview.sdk.signals.v1.TestSample",
+          "since": 6
         },
         {
           "key": "message:omniview.sdk.signals.v1.UpdateInput",
@@ -2608,6 +2644,10 @@
         {
           "key": "rpc:omniview.sdk.signals.v1.SignalsPlugin.Describe:omniview.sdk.signals.v1.DescribeRequest->omniview.sdk.signals.v1.Catalog",
           "since": 1
+        },
+        {
+          "key": "rpc:omniview.sdk.signals.v1.SignalsPlugin.FindSources:omniview.sdk.signals.v1.FindSourcesRequest->omniview.sdk.signals.v1.FoundSources",
+          "since": 6
         },
         {
           "key": "rpc:omniview.sdk.signals.v1.SignalsPlugin.Open:*omniview.sdk.signals.v1.OpenInput->*omniview.sdk.signals.v1.OpenOutput",

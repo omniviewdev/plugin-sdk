@@ -32,6 +32,8 @@ func varints(name string, most int) wireField {
 // enumeration is a varint that is read into an int32.
 func enumeration(name string) wireField { return varint(name).enum() }
 
+func double(name string) wireField { return wireField{name: name, kind: wireFixed64} }
+
 func doubles(name string, most int) wireField {
 	return wireField{name: name, kind: wireFixed64, repeated: true, max: most}
 }
@@ -338,7 +340,7 @@ func buildConfigureTables(c commonTables, p providerTables) (*wireMessage, *wire
 		str("name", MaxSettingNameBytes), str("value", MaxSettingValueBytes))
 	datasource := message(signalsPackage+"Datasource",
 		str("id", MaxDatasourceIDBytes), str("name", MaxDisplayBytes), nesteds("values", value, MaxSettingFields),
-		str("credential_slot", MaxNameBytes))
+		str("credential_slot", MaxNameBytes), str("type", MaxSettingNameBytes))
 	discover := message(signalsPackage+"DiscoverRequest",
 		str("datasource", MaxDatasourceIDBytes), str("metric", MaxMetricNameBytes), str("label", MaxLabelKeyBytes),
 		nesteds("matchers", c.label, MaxDiscoveryMatchers), varint("from"), varint("to"), varint("limit"))
@@ -359,15 +361,26 @@ func buildConfigureTables(c commonTables, p providerTables) (*wireMessage, *wire
 		enumeration("type"), flag("required"), strs("choices", MaxSettingChoices, MaxSettingChoiceBytes))
 	slot := message(signalsPackage+"CredentialSlot",
 		str("name", MaxNameBytes), strs("origins", MaxSlotOrigins, MaxOriginBytes))
+	sourceType := message(signalsPackage+"SourceType",
+		str("id", MaxSettingNameBytes), str("name", MaxDisplayBytes), str("description", MaxSettingHelpBytes),
+		str("icon", MaxIconBytes), varints("kinds", MaxSourceTypeKinds).enum(),
+		strs("fields", MaxSettingFields, MaxSettingNameBytes), flag("tries_sign_in"))
 	form := message(signalsPackage+"SettingsForm",
-		nesteds("fields", field, MaxSettingFields), nesteds("credential_slots", slot, MaxCredentialSlots))
+		nesteds("fields", field, MaxSettingFields), nesteds("credential_slots", slot, MaxCredentialSlots),
+		nesteds("types", sourceType, MaxSourceTypes))
 	list := message(signalsPackage+"DatasourceList",
 		nesteds("datasources", datasource, MaxDatasources).budgeted(MaxDatasourceBytes).perElement())
 	// A preview is a response of a query with a cap of its own on the frames.
 	previewed := message(signalsPackage+"QueryResponse",
 		nesteds("frames", c.frame, MaxPreviewFrames), str("next_cursor", MaxCursorBytes))
 	issue := message(signalsPackage+"SettingIssue", str("field", MaxSettingNameBytes), enumeration("code"))
-	test := message(signalsPackage+"TestResult", flag("ok"), nesteds("issues", issue, MaxSettingFields))
+	check := message(signalsPackage+"TestCheck", enumeration("step"), enumeration("result"), varint("milliseconds"))
+	point := message(signalsPackage+"SamplePoint", varint("time"), double("value"))
+	sample := message(signalsPackage+"TestSample",
+		str("name", MaxDisplayBytes), str("unit", MaxNameBytes), double("value"),
+		nesteds("points", point, MaxSamplePoints))
+	test := message(signalsPackage+"TestResult", flag("ok"), nesteds("issues", issue, MaxSettingFields),
+		nesteds("checks", check, MaxTestChecks), nested("sample", sample))
 	discovered := message(signalsPackage+"DiscoverResult",
 		strs("values", MaxDiscoveryValues, MaxLabelValueBytes), flag("truncated"))
 	response := message(signalsPackage+"ConfigureResponse",
@@ -395,7 +408,14 @@ func buildWireTables() (map[string]wireRoot, wireShape) {
 	s := buildSessionTables(c, p)
 	input, output := buildStreamTables(c, s)
 	configure, configured := buildConfigureTables(c, p)
+	find := message(signalsPackage+"FindSourcesRequest", str("connection", MaxIDBytes), varint("deadline_ns"))
+	found := message(signalsPackage+"FoundSources",
+		nesteds("sources", message(signalsPackage+"FoundSource",
+			str("type", MaxSettingNameBytes), str("name", MaxDisplayBytes), str("where", MaxFoundWhereBytes),
+			str("address", MaxSettingValueBytes)), MaxFoundSources))
 	return map[string]wireRoot{
+		signalsPackage + "FindSourcesRequest": {msg: find, strict: true},
+		signalsPackage + "FoundSources":       {msg: found},
 		signalsPackage + "ConfigureRequest":  {msg: configure, strict: true},
 		signalsPackage + "ConfigureResponse": {msg: configured},
 		signalsPackage + "DescribeRequest":   {msg: p.describe, strict: true},

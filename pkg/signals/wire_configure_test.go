@@ -51,8 +51,13 @@ func configureGoldens() []wireGolden {
 		d.Datasource, d.Matchers = "d1", []signals.Label{{Key: "namespace", Value: "default"}}
 	})
 	look := preview(func(p *signals.PreviewRequest) { p.Datasource = "d1" })
-	form := testForm()
+	form, typed := testForm(), typedForm()
+	typedSaved := datasource(func(d *signals.Datasource) { d.Type = "prometheus" })
+	saveTyped := op(func(r *signals.ConfigureRequest) { r.Save = &typedSaved })
 	return []wireGolden{
+		configureRequestGolden("configure-save-typed", saveTyped),
+		configureResponseGolden("configured-types", settings, signals.ConfigureResponse{Settings: &typed}),
+		configureResponseGolden("configured-findings", try, testedResult(nil)),
 		configureRequestGolden("configure-settings", settings),
 		configureRequestGolden("configure-list", list),
 		configureRequestGolden("configure-save", save),
