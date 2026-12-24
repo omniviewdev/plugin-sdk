@@ -28,6 +28,7 @@ Scaffold, lint, and install a declarative theme. No plugin backend or UI code is
 | Look up a theme color role and what it changes | [Theme color roles](theme-roles.md) |
 | Add a resource type, point reads, or source pages | [Expose resources](resources.md) |
 | Add work that only an agent runs | [Agent-only work](capabilities.md#agent-only-work) |
+| Offer data sources that a person adds, and say what a test found | [Offer data sources](data-sources.md) |
 | Open native clients and handle connection shutdown | [Manage connections](connections.md) |
 | Read the graph the host keeps of my connections, and watch it change | [Read the host graph](host-graph.md) |
 | Look up interfaces, request types, and return contracts | [Resource API reference](resource-v2-api.md) |

@@ -279,6 +279,10 @@ func carriesCredential(r *http.Request) bool {
 
 // unsaved tests the values of a datasource that is not saved, and holds the source to having seen no credential.
 func (q *queries) unsaved(ctx context.Context, p signals.Configurer, want signals.Datasource) {
+	// A datasource of a type that tries a sign-in would be one with a sign-in: this test is the one with none.
+	if want.Type != "" {
+		want.CredentialSlot = ""
+	}
 	uses := q.fx.Configure.CredentialUses
 	before := 0
 	if uses != nil {

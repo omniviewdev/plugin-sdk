@@ -75,7 +75,7 @@ func configureRequestFromProto(m *signalspb.ConfigureRequest) (ConfigureRequest,
 }
 
 func datasourceToProto(d *Datasource) *signalspb.Datasource {
-	out := &signalspb.Datasource{Id: d.ID, Name: d.Name, CredentialSlot: d.CredentialSlot}
+	out := &signalspb.Datasource{Id: d.ID, Name: d.Name, CredentialSlot: d.CredentialSlot, Type: d.Type}
 	if len(d.Values) > 0 {
 		out.Values = make([]*signalspb.SettingValue, len(d.Values))
 		for i := range d.Values {
@@ -92,7 +92,7 @@ func datasourceFromProto(m *signalspb.Datasource) (*Datasource, *Error) {
 	if holdsNil(m.GetValues()) {
 		return nil, refuseNilElement()
 	}
-	out := &Datasource{ID: m.GetId(), Name: m.GetName(), CredentialSlot: m.GetCredentialSlot()}
+	out := &Datasource{ID: m.GetId(), Name: m.GetName(), CredentialSlot: m.GetCredentialSlot(), Type: m.GetType()}
 	if len(m.GetValues()) > 0 {
 		out.Values = make([]SettingValue, len(m.GetValues()))
 		for i, v := range m.GetValues() {
@@ -182,6 +182,32 @@ func formToProto(f *Form) *signalspb.SettingsForm {
 			}
 		}
 	}
+	if len(f.Types) > 0 {
+		out.Types = make([]*signalspb.SourceType, len(f.Types))
+		for i := range f.Types {
+			out.Types[i] = sourceTypeToProto(&f.Types[i])
+		}
+	}
+	return out
+}
+
+func sourceTypeToProto(t *SourceType) *signalspb.SourceType {
+	out := &signalspb.SourceType{
+		Id: t.ID, Name: t.Name, Description: t.Description, Icon: iconName(t.Icon), TriesSignIn: t.TriesSignIn,
+		CredentialSlots: t.CredentialSlots, SignInRequired: t.SignInRequired,
+	}
+	if len(t.Fields) > 0 {
+		out.Fields = make([]*signalspb.SourceField, len(t.Fields))
+		for i, f := range t.Fields {
+			out.Fields[i] = &signalspb.SourceField{Name: f.Name, Required: f.Required, Help: f.Help, Example: f.Example}
+		}
+	}
+	if len(t.Kinds) > 0 {
+		out.Kinds = make([]signalspb.Kind, len(t.Kinds))
+		for i, kind := range t.Kinds {
+			out.Kinds[i] = wireEnum[signalspb.Kind](kind.Code())
+		}
+	}
 	return out
 }
 
@@ -192,6 +218,34 @@ func testResultToProto(r *TestResult) *signalspb.TestResult {
 		for i := range r.Issues {
 			out.Issues[i] = &signalspb.SettingIssue{
 				Field: r.Issues[i].Field, Code: wireEnum[signalspb.SettingIssueCode](r.Issues[i].Code.Code()),
+			}
+		}
+	}
+	if len(r.Checks) > 0 {
+		out.Checks = make([]*signalspb.TestCheck, len(r.Checks))
+		for i, check := range r.Checks {
+			out.Checks[i] = &signalspb.TestCheck{
+				Step:         wireEnum[signalspb.CheckStep](check.Step.Code()),
+				Result:       wireEnum[signalspb.CheckResult](check.Result.Code()),
+				Milliseconds: check.Milliseconds,
+			}
+		}
+	}
+	if c := r.Choices; c != nil {
+		out.Choices = &signalspb.TestChoices{Field: c.Field, More: c.More}
+		if len(c.Choices) > 0 {
+			out.Choices.Choices = make([]*signalspb.TestChoice, len(c.Choices))
+			for i, choice := range c.Choices {
+				out.Choices.Choices[i] = &signalspb.TestChoice{Value: choice.Value, Name: choice.Name}
+			}
+		}
+	}
+	if s := r.Sample; s != nil {
+		out.Sample = &signalspb.TestSample{Name: s.Name, Unit: s.Unit, Value: s.Value}
+		if len(s.Points) > 0 {
+			out.Sample.Points = make([]*signalspb.SamplePoint, len(s.Points))
+			for i, point := range s.Points {
+				out.Sample.Points[i] = &signalspb.SamplePoint{Time: point.Time, Value: point.Value}
 			}
 		}
 	}
@@ -248,10 +302,23 @@ func formFromProto(m *signalspb.SettingsForm) (*Form, *Error) {
 	if len(m.GetCredentialSlots()) > MaxCredentialSlots {
 		return nil, refuseCount("credential slots")
 	}
-	if holdsNil(m.GetFields()) || holdsNil(m.GetCredentialSlots()) {
+	if len(m.GetTypes()) > readHeadroom*MaxSourceTypes {
+		return nil, refuseCount("types")
+	}
+	if holdsNil(m.GetFields()) || holdsNil(m.GetCredentialSlots()) || holdsNil(m.GetTypes()) {
 		return nil, refuseNilElement()
 	}
 	out := &Form{}
+	if len(m.GetTypes()) > 0 {
+		out.Types = make([]SourceType, len(m.GetTypes()))
+		for i, t := range m.GetTypes() {
+			of, err := sourceTypeFromProto(t)
+			if err != nil {
+				return nil, err
+			}
+			out.Types[i] = of
+		}
+	}
 	if len(m.GetCredentialSlots()) > 0 {
 		out.CredentialSlots = make([]CredentialSlot, len(m.GetCredentialSlots()))
 		for i, slot := range m.GetCredentialSlots() {
@@ -272,6 +339,41 @@ func formFromProto(m *signalspb.SettingsForm) (*Form, *Error) {
 				Type: SettingTypeFromCode(int(f.GetType())), Required: f.GetRequired(),
 				Choices: nilIfNoStrings(f.GetChoices()),
 			}
+		}
+	}
+	return out, nil
+}
+
+func sourceTypeFromProto(m *signalspb.SourceType) (SourceType, *Error) {
+	if len(m.GetKinds()) > MaxSourceTypeKinds {
+		return SourceType{}, refuseCount("kinds")
+	}
+	if len(m.GetFields()) > MaxSettingFields {
+		return SourceType{}, refuseCount("fields")
+	}
+	if len(m.GetCredentialSlots()) > MaxCredentialSlots {
+		return SourceType{}, refuseCount("credential slots")
+	}
+	if holdsNil(m.GetFields()) {
+		return SourceType{}, refuseNilElement()
+	}
+	out := SourceType{
+		ID: m.GetId(), Name: m.GetName(), Description: m.GetDescription(), Icon: iconName(m.GetIcon()),
+		CredentialSlots: nilIfNoStrings(m.GetCredentialSlots()), SignInRequired: m.GetSignInRequired(),
+		TriesSignIn: m.GetTriesSignIn(),
+	}
+	if len(m.GetFields()) > 0 {
+		out.Fields = make([]SourceField, len(m.GetFields()))
+		for i, f := range m.GetFields() {
+			out.Fields[i] = SourceField{
+				Name: f.GetName(), Required: f.GetRequired(), Help: f.GetHelp(), Example: f.GetExample(),
+			}
+		}
+	}
+	if len(m.GetKinds()) > 0 {
+		out.Kinds = make([]Kind, len(m.GetKinds()))
+		for i, kind := range m.GetKinds() {
+			out.Kinds[i] = KindFromCode(int(kind))
 		}
 	}
 	return out, nil
@@ -302,10 +404,49 @@ func testResultFromProto(m *signalspb.TestResult) (*TestResult, *Error) {
 	if len(m.GetIssues()) > MaxSettingFields {
 		return nil, refuseCount("issues")
 	}
-	if holdsNil(m.GetIssues()) {
+	if len(m.GetChecks()) > MaxTestChecks {
+		return nil, refuseCount("checks")
+	}
+	if len(m.GetSample().GetPoints()) > readHeadroom*MaxSamplePoints {
+		return nil, refuseCount("points")
+	}
+	if holdsNil(m.GetIssues()) || holdsNil(m.GetChecks()) || holdsNil(m.GetSample().GetPoints()) {
 		return nil, refuseNilElement()
 	}
 	out := &TestResult{OK: m.GetOk()}
+	if c := m.GetChoices(); c != nil {
+		if len(c.GetChoices()) > readHeadroom*MaxTestChoices {
+			return nil, refuseCount("choices")
+		}
+		if holdsNil(c.GetChoices()) {
+			return nil, refuseNilElement()
+		}
+		out.Choices = &TestChoices{Field: c.GetField(), More: c.GetMore()}
+		if len(c.GetChoices()) > 0 {
+			out.Choices.Choices = make([]TestChoice, len(c.GetChoices()))
+			for i, choice := range c.GetChoices() {
+				out.Choices.Choices[i] = TestChoice{Value: choice.GetValue(), Name: choice.GetName()}
+			}
+		}
+	}
+	if len(m.GetChecks()) > 0 {
+		out.Checks = make([]TestCheck, len(m.GetChecks()))
+		for i, check := range m.GetChecks() {
+			out.Checks[i] = TestCheck{
+				Step: CheckStepFromCode(int(check.GetStep())), Result: CheckResultFromCode(int(check.GetResult())),
+				Milliseconds: check.GetMilliseconds(),
+			}
+		}
+	}
+	if s := m.GetSample(); s != nil {
+		out.Sample = &TestSample{Name: s.GetName(), Unit: s.GetUnit(), Value: s.GetValue()}
+		if len(s.GetPoints()) > 0 {
+			out.Sample.Points = make([]SamplePoint, len(s.GetPoints()))
+			for i, point := range s.GetPoints() {
+				out.Sample.Points[i] = SamplePoint{Time: point.GetTime(), Value: point.GetValue()}
+			}
+		}
+	}
 	if len(m.GetIssues()) > 0 {
 		out.Issues = make([]SettingIssue, len(m.GetIssues()))
 		for i, issue := range m.GetIssues() {

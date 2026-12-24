@@ -1,17 +1,25 @@
 {
   "id": "sdk/signals@1",
   "native": "SignalsFrameMajor",
-  "revision": 5,
+  "revision": 6,
   "kind": [
     "proto",
     "frame"
   ],
   "direction": "both",
-  "digest": "sha256:04c8f4d0eaaf9db026c86412e09732dde15718438b53d753a3b9265f834b41e6",
+  "digest": "sha256:3d546339410b5c75da5b6da070a37c82864fc70d854167611922808fb8301190",
   "items": [
     {
       "key": "enum:omniview.sdk.signals.v1.Cause",
       "since": 1
+    },
+    {
+      "key": "enum:omniview.sdk.signals.v1.CheckResult",
+      "since": 6
+    },
+    {
+      "key": "enum:omniview.sdk.signals.v1.CheckStep",
+      "since": 6
     },
     {
       "key": "enum:omniview.sdk.signals.v1.EndCause",
@@ -184,6 +192,10 @@
     {
       "key": "field:omniview.sdk.signals.v1.Datasource.name=2:singular:string:json=name",
       "since": 2
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.Datasource.type=5:singular:string:json=type",
+      "since": 6
     },
     {
       "key": "field:omniview.sdk.signals.v1.Datasource.values=3:repeated:omniview.sdk.signals.v1.SettingValue:json=values",
@@ -372,6 +384,38 @@
     {
       "key": "field:omniview.sdk.signals.v1.Field.valid=6:singular:bytes:json=valid",
       "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.FindSourcesRequest.connection=1:singular:string:json=connection",
+      "since": 6
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.FindSourcesRequest.deadline_ns=2:singular:int64:json=deadlineNs",
+      "since": 6
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.FindSourcesResponse.more=2:singular:bool:json=more",
+      "since": 6
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.FindSourcesResponse.sources=1:repeated:omniview.sdk.signals.v1.FoundSource:json=sources",
+      "since": 6
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.FoundSource.address=4:singular:string:json=address",
+      "since": 6
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.FoundSource.name=2:singular:string:json=name",
+      "since": 6
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.FoundSource.type=1:singular:string:json=type",
+      "since": 6
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.FoundSource.where=3:singular:string:json=where",
+      "since": 6
     },
     {
       "key": "field:omniview.sdk.signals.v1.Frame.fields=15:repeated:omniview.sdk.signals.v1.Field:json=fields",
@@ -718,6 +762,14 @@
       "since": 1
     },
     {
+      "key": "field:omniview.sdk.signals.v1.SamplePoint.time=1:singular:sint64:json=time",
+      "since": 6
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.SamplePoint.value=2:singular:double:json=value",
+      "since": 6
+    },
+    {
       "key": "field:omniview.sdk.signals.v1.Selection.exclude=3:repeated:string:json=exclude",
       "since": 1
     },
@@ -816,6 +868,10 @@
     {
       "key": "field:omniview.sdk.signals.v1.SettingsForm.fields=1:repeated:omniview.sdk.signals.v1.SettingField:json=fields",
       "since": 2
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.SettingsForm.types=3:repeated:omniview.sdk.signals.v1.SourceType:json=types",
+      "since": 6
     },
     {
       "key": "field:omniview.sdk.signals.v1.SignalDescriptor.applies=5:singular:omniview.sdk.signals.v1.Applies:json=applies",
@@ -930,6 +986,22 @@
       "since": 1
     },
     {
+      "key": "field:omniview.sdk.signals.v1.SourceField.example=4:singular:string:json=example",
+      "since": 6
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.SourceField.help=3:singular:string:json=help",
+      "since": 6
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.SourceField.name=1:singular:string:json=name",
+      "since": 6
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.SourceField.required=2:singular:bool:json=required",
+      "since": 6
+    },
+    {
       "key": "field:omniview.sdk.signals.v1.SourceInfo.default=5:singular:bool:json=default",
       "since": 1
     },
@@ -1012,6 +1084,42 @@
     {
       "key": "field:omniview.sdk.signals.v1.SourceRule.where=3:repeated:omniview.sdk.signals.v1.DimensionFilter:json=where",
       "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.SourceType.credential_slots=8:repeated:string:json=credentialSlots",
+      "since": 6
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.SourceType.description=3:singular:string:json=description",
+      "since": 6
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.SourceType.fields=6:repeated:omniview.sdk.signals.v1.SourceField:json=fields",
+      "since": 6
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.SourceType.icon=4:singular:string:json=icon",
+      "since": 6
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.SourceType.id=1:singular:string:json=id",
+      "since": 6
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.SourceType.kinds=5:repeated:omniview.sdk.signals.v1.Kind:json=kinds:packed",
+      "since": 6
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.SourceType.name=2:singular:string:json=name",
+      "since": 6
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.SourceType.sign_in_required=9:singular:bool:json=signInRequired",
+      "since": 6
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.SourceType.tries_sign_in=7:singular:bool:json=triesSignIn",
+      "since": 6
     },
     {
       "key": "field:omniview.sdk.signals.v1.SourcesRequest.cursor=4:singular:string:json=cursor",
@@ -1118,12 +1226,72 @@
       "since": 1
     },
     {
+      "key": "field:omniview.sdk.signals.v1.TestCheck.milliseconds=3:singular:int64:json=milliseconds",
+      "since": 6
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.TestCheck.result=2:singular:omniview.sdk.signals.v1.CheckResult:json=result",
+      "since": 6
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.TestCheck.step=1:singular:omniview.sdk.signals.v1.CheckStep:json=step",
+      "since": 6
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.TestChoice.name=2:singular:string:json=name",
+      "since": 6
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.TestChoice.value=1:singular:string:json=value",
+      "since": 6
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.TestChoices.choices=2:repeated:omniview.sdk.signals.v1.TestChoice:json=choices",
+      "since": 6
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.TestChoices.field=1:singular:string:json=field",
+      "since": 6
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.TestChoices.more=3:singular:bool:json=more",
+      "since": 6
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.TestResult.checks=3:repeated:omniview.sdk.signals.v1.TestCheck:json=checks",
+      "since": 6
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.TestResult.choices=5:singular:omniview.sdk.signals.v1.TestChoices:json=choices",
+      "since": 6
+    },
+    {
       "key": "field:omniview.sdk.signals.v1.TestResult.issues=2:repeated:omniview.sdk.signals.v1.SettingIssue:json=issues",
       "since": 2
     },
     {
       "key": "field:omniview.sdk.signals.v1.TestResult.ok=1:singular:bool:json=ok",
       "since": 2
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.TestResult.sample=4:singular:omniview.sdk.signals.v1.TestSample:json=sample",
+      "since": 6
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.TestSample.name=1:singular:string:json=name",
+      "since": 6
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.TestSample.points=4:repeated:omniview.sdk.signals.v1.SamplePoint:json=points",
+      "since": 6
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.TestSample.unit=2:singular:string:json=unit",
+      "since": 6
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.TestSample.value=3:singular:double:json=value",
+      "since": 6
     },
     {
       "key": "field:omniview.sdk.signals.v1.UpdateInput.call=1:singular:uint64:json=call",
@@ -1250,6 +1418,18 @@
       "since": 1
     },
     {
+      "key": "message:omniview.sdk.signals.v1.FindSourcesRequest",
+      "since": 6
+    },
+    {
+      "key": "message:omniview.sdk.signals.v1.FindSourcesResponse",
+      "since": 6
+    },
+    {
+      "key": "message:omniview.sdk.signals.v1.FoundSource",
+      "since": 6
+    },
+    {
       "key": "message:omniview.sdk.signals.v1.Frame",
       "since": 1
     },
@@ -1342,6 +1522,10 @@
       "since": 1
     },
     {
+      "key": "message:omniview.sdk.signals.v1.SamplePoint",
+      "since": 6
+    },
+    {
       "key": "message:omniview.sdk.signals.v1.Selection",
       "since": 1
     },
@@ -1390,6 +1574,10 @@
       "since": 1
     },
     {
+      "key": "message:omniview.sdk.signals.v1.SourceField",
+      "since": 6
+    },
+    {
       "key": "message:omniview.sdk.signals.v1.SourceInfo",
       "since": 1
     },
@@ -1400,6 +1588,10 @@
     {
       "key": "message:omniview.sdk.signals.v1.SourceRule",
       "since": 1
+    },
+    {
+      "key": "message:omniview.sdk.signals.v1.SourceType",
+      "since": 6
     },
     {
       "key": "message:omniview.sdk.signals.v1.SourcesRequest",
@@ -1422,8 +1614,24 @@
       "since": 1
     },
     {
+      "key": "message:omniview.sdk.signals.v1.TestCheck",
+      "since": 6
+    },
+    {
+      "key": "message:omniview.sdk.signals.v1.TestChoice",
+      "since": 6
+    },
+    {
+      "key": "message:omniview.sdk.signals.v1.TestChoices",
+      "since": 6
+    },
+    {
       "key": "message:omniview.sdk.signals.v1.TestResult",
       "since": 2
+    },
+    {
+      "key": "message:omniview.sdk.signals.v1.TestSample",
+      "since": 6
     },
     {
       "key": "message:omniview.sdk.signals.v1.UpdateInput",
@@ -1444,6 +1652,10 @@
     {
       "key": "rpc:omniview.sdk.signals.v1.SignalsPlugin.Describe:omniview.sdk.signals.v1.DescribeRequest->omniview.sdk.signals.v1.Catalog",
       "since": 1
+    },
+    {
+      "key": "rpc:omniview.sdk.signals.v1.SignalsPlugin.FindSources:omniview.sdk.signals.v1.FindSourcesRequest->omniview.sdk.signals.v1.FindSourcesResponse",
+      "since": 6
     },
     {
       "key": "rpc:omniview.sdk.signals.v1.SignalsPlugin.Open:*omniview.sdk.signals.v1.OpenInput->*omniview.sdk.signals.v1.OpenOutput",
@@ -1484,6 +1696,38 @@
     {
       "key": "value:omniview.sdk.signals.v1.Cause.CAUSE_UTF8=4",
       "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.signals.v1.CheckResult.CHECK_RESULT_FAILED=2",
+      "since": 6
+    },
+    {
+      "key": "value:omniview.sdk.signals.v1.CheckResult.CHECK_RESULT_PASSED=1",
+      "since": 6
+    },
+    {
+      "key": "value:omniview.sdk.signals.v1.CheckResult.CHECK_RESULT_SKIPPED=3",
+      "since": 6
+    },
+    {
+      "key": "value:omniview.sdk.signals.v1.CheckResult.CHECK_RESULT_UNSPECIFIED=0",
+      "since": 6
+    },
+    {
+      "key": "value:omniview.sdk.signals.v1.CheckStep.CHECK_STEP_ANSWERED=1",
+      "since": 6
+    },
+    {
+      "key": "value:omniview.sdk.signals.v1.CheckStep.CHECK_STEP_HAS_DATA=3",
+      "since": 6
+    },
+    {
+      "key": "value:omniview.sdk.signals.v1.CheckStep.CHECK_STEP_SIGNED_IN=2",
+      "since": 6
+    },
+    {
+      "key": "value:omniview.sdk.signals.v1.CheckStep.CHECK_STEP_UNSPECIFIED=0",
+      "since": 6
     },
     {
       "key": "value:omniview.sdk.signals.v1.EndCause.END_CAUSE_CLOSED=1",

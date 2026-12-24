@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
@@ -513,6 +514,13 @@ func listOf(n, size int) error {
 
 // capRows maps each constant of configure_limits.go to a check of a value that is over it by the number given.
 func capRows() map[string]func(over int) error {
+	wired := func(r signals.ConfigureResponse) error {
+		data, err := proto.Marshal(r.ToProto())
+		if err != nil {
+			return err
+		}
+		return admit("ConfigureResponse", data)
+	}
 	save := func(change func(*signals.Datasource)) error {
 		d := datasource(change)
 		return configureWith(func(r *signals.ConfigureRequest) { r.Save = &d }).Validate()
@@ -610,6 +618,62 @@ func capRows() map[string]func(over int) error {
 		},
 		"MaxMetricNameBytes": func(over int) error {
 			return discovery(func(d *signals.DiscoverRequest) { d.Metric = a(signals.MaxMetricNameBytes + over) }).Validate()
+		},
+		"MaxSourceTypes": func(over int) error {
+			form := signals.Form{}
+			for i := range signals.MaxSourceTypes + over {
+				form.Types = append(form.Types, signals.SourceType{ID: "t" + strconv.Itoa(i), Name: "n"})
+			}
+			return form.Validate()
+		},
+		// A form gives no kind twice, and there are fewer kinds than the cap: the wire holds it.
+		"MaxSourceTypeKinds": func(over int) error {
+			form := signals.Form{Types: []signals.SourceType{
+				{ID: "t", Name: "n", Kinds: make([]signals.Kind, signals.MaxSourceTypeKinds+over)},
+			}}
+			return wired(signals.ConfigureResponse{Settings: &form})
+		},
+		// A longer icon is left out by the SDK's own conversions: the wire holds what another sends.
+		"MaxIconBytes": func(over int) error {
+			response := signals.ConfigureResponse{Settings: &signals.Form{}}.ToProto()
+			response.GetSettings().Types = []*signalspb.SourceType{{Id: "t", Icon: a(signals.MaxIconBytes + over)}}
+			data, err := proto.Marshal(response)
+			if err != nil {
+				return err
+			}
+			return admit("ConfigureResponse", data)
+		},
+		"MaxTestChoices": func(over int) error {
+			choices := &signals.TestChoices{Field: "f"}
+			for i := range signals.MaxTestChoices + over {
+				choices.Choices = append(choices.Choices, signals.TestChoice{Value: strconv.Itoa(i), Name: "n"})
+			}
+			saved := configureWith(func(r *signals.ConfigureRequest) { r.Test = &signals.Datasource{ID: "d1"} })
+			return signals.ConfigureResponse{Test: &signals.TestResult{Choices: choices}}.Validate(saved)
+		},
+		// A test has each step once, and there are fewer steps than the cap: the wire holds it.
+		"MaxTestChecks": func(over int) error {
+			response := signals.ConfigureResponse{Test: &signals.TestResult{
+				Checks: make([]signals.TestCheck, signals.MaxTestChecks+over),
+			}}
+			return wired(response)
+		},
+		"MaxSamplePoints": func(over int) error {
+			return testedResult(func(r *signals.TestResult) {
+				r.Sample.Points = samplePoints(signals.MaxSamplePoints + over)
+			}).Validate(unsavedTest())
+		},
+		"MaxFoundSources": func(over int) error {
+			found := signals.FoundSources{}
+			for range signals.MaxFoundSources + over {
+				found.Sources = append(found.Sources, signals.FoundSource{Type: "t", Name: "n"})
+			}
+			return found.Validate()
+		},
+		"MaxFoundWhereBytes": func(over int) error {
+			return signals.FoundSources{Sources: []signals.FoundSource{
+				{Type: "t", Name: "n", Where: a(signals.MaxFoundWhereBytes + over)},
+			}}.Validate()
 		},
 		// TestAPreviewIsHeldToTheQueryCaps holds it too.
 		"MaxPreviewFrames": func(over int) error {

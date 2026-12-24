@@ -32,6 +32,8 @@ func varints(name string, most int) wireField {
 // enumeration is a varint that is read into an int32.
 func enumeration(name string) wireField { return varint(name).enum() }
 
+func double(name string) wireField { return wireField{name: name, kind: wireFixed64} }
+
 func doubles(name string, most int) wireField {
 	return wireField{name: name, kind: wireFixed64, repeated: true, max: most}
 }
@@ -332,13 +334,18 @@ func buildStreamTables(c commonTables, s sessionTables) (*wireMessage, *wireMess
 	return input, output
 }
 
+// readHeadroom is how many times the count that is sent of them the types of a form, the values that a test offers,
+// the points of a sample and the found sources may be in a message that is read, so that a later version that raises
+// one of those counts is not refused: the reader cuts the list, or leaves the sample out.
+const readHeadroom = 4
+
 // buildConfigureTables makes the request and the response of Configure.
 func buildConfigureTables(c commonTables, p providerTables) (*wireMessage, *wireMessage) {
 	value := message(signalsPackage+"SettingValue",
 		str("name", MaxSettingNameBytes), str("value", MaxSettingValueBytes))
 	datasource := message(signalsPackage+"Datasource",
 		str("id", MaxDatasourceIDBytes), str("name", MaxDisplayBytes), nesteds("values", value, MaxSettingFields),
-		str("credential_slot", MaxNameBytes))
+		str("credential_slot", MaxNameBytes), str("type", MaxSettingNameBytes))
 	discover := message(signalsPackage+"DiscoverRequest",
 		str("datasource", MaxDatasourceIDBytes), str("metric", MaxMetricNameBytes), str("label", MaxLabelKeyBytes),
 		nesteds("matchers", c.label, MaxDiscoveryMatchers), varint("from"), varint("to"), varint("limit"))
@@ -359,15 +366,35 @@ func buildConfigureTables(c commonTables, p providerTables) (*wireMessage, *wire
 		enumeration("type"), flag("required"), strs("choices", MaxSettingChoices, MaxSettingChoiceBytes))
 	slot := message(signalsPackage+"CredentialSlot",
 		str("name", MaxNameBytes), strs("origins", MaxSlotOrigins, MaxOriginBytes))
+	sourceField := message(signalsPackage+"SourceField",
+		str("name", MaxSettingNameBytes), flag("required"), str("help", MaxSettingHelpBytes),
+		str("example", MaxSettingHelpBytes))
+	sourceType := message(signalsPackage+"SourceType",
+		str("id", MaxSettingNameBytes), str("name", MaxDisplayBytes), str("description", MaxSettingHelpBytes),
+		str("icon", MaxIconBytes), varints("kinds", MaxSourceTypeKinds).enum(),
+		nesteds("fields", sourceField, MaxSettingFields), flag("tries_sign_in"),
+		strs("credential_slots", MaxCredentialSlots, MaxNameBytes), flag("sign_in_required"))
 	form := message(signalsPackage+"SettingsForm",
-		nesteds("fields", field, MaxSettingFields), nesteds("credential_slots", slot, MaxCredentialSlots))
+		nesteds("fields", field, MaxSettingFields), nesteds("credential_slots", slot, MaxCredentialSlots),
+		nesteds("types", sourceType, readHeadroom*MaxSourceTypes))
 	list := message(signalsPackage+"DatasourceList",
 		nesteds("datasources", datasource, MaxDatasources).budgeted(MaxDatasourceBytes).perElement())
 	// A preview is a response of a query with a cap of its own on the frames.
 	previewed := message(signalsPackage+"QueryResponse",
 		nesteds("frames", c.frame, MaxPreviewFrames), str("next_cursor", MaxCursorBytes))
 	issue := message(signalsPackage+"SettingIssue", str("field", MaxSettingNameBytes), enumeration("code"))
-	test := message(signalsPackage+"TestResult", flag("ok"), nesteds("issues", issue, MaxSettingFields))
+	check := message(signalsPackage+"TestCheck", enumeration("step"), enumeration("result"), varint("milliseconds"))
+	point := message(signalsPackage+"SamplePoint", varint("time"), double("value"))
+	sample := message(signalsPackage+"TestSample",
+		str("name", MaxDisplayBytes), str("unit", MaxNameBytes), double("value"),
+		nesteds("points", point, readHeadroom*MaxSamplePoints))
+	test := message(signalsPackage+"TestResult", flag("ok"), nesteds("issues", issue, MaxSettingFields),
+		nesteds("checks", check, MaxTestChecks), nested("sample", sample),
+		nested("choices", message(signalsPackage+"TestChoices",
+			str("field", MaxSettingNameBytes),
+			nesteds("choices", message(signalsPackage+"TestChoice",
+				str("value", MaxSettingChoiceBytes), str("name", MaxDisplayBytes)), readHeadroom*MaxTestChoices),
+			flag("more"))))
 	discovered := message(signalsPackage+"DiscoverResult",
 		strs("values", MaxDiscoveryValues, MaxLabelValueBytes), flag("truncated"))
 	response := message(signalsPackage+"ConfigureResponse",
@@ -395,16 +422,24 @@ func buildWireTables() (map[string]wireRoot, wireShape) {
 	s := buildSessionTables(c, p)
 	input, output := buildStreamTables(c, s)
 	configure, configured := buildConfigureTables(c, p)
+	find := message(signalsPackage+"FindSourcesRequest", str("connection", MaxIDBytes), varint("deadline_ns"))
+	found := message(signalsPackage+"FindSourcesResponse",
+		nesteds("sources", message(signalsPackage+"FoundSource",
+			str("type", MaxSettingNameBytes), str("name", MaxDisplayBytes), str("where", MaxFoundWhereBytes),
+			str("address", MaxSettingValueBytes)), readHeadroom*MaxFoundSources),
+		flag("more"))
 	return map[string]wireRoot{
-		signalsPackage + "ConfigureRequest":  {msg: configure, strict: true},
-		signalsPackage + "ConfigureResponse": {msg: configured},
-		signalsPackage + "DescribeRequest":   {msg: p.describe, strict: true},
-		signalsPackage + "QueryRequest":      {msg: p.query, strict: true},
-		signalsPackage + "OpenInput":         {msg: input, strict: true},
-		signalsPackage + "Catalog":           {msg: p.catalog, budget: MaxCatalogBytes},
-		signalsPackage + "QueryResponse":     {msg: p.response},
-		signalsPackage + "OpenOutput":        {msg: output},
-		signalsPackage + "Frame":             {msg: c.frame},
+		signalsPackage + "FindSourcesRequest":  {msg: find, strict: true},
+		signalsPackage + "FindSourcesResponse": {msg: found},
+		signalsPackage + "ConfigureRequest":    {msg: configure, strict: true},
+		signalsPackage + "ConfigureResponse":   {msg: configured},
+		signalsPackage + "DescribeRequest":     {msg: p.describe, strict: true},
+		signalsPackage + "QueryRequest":        {msg: p.query, strict: true},
+		signalsPackage + "OpenInput":           {msg: input, strict: true},
+		signalsPackage + "Catalog":             {msg: p.catalog, budget: MaxCatalogBytes},
+		signalsPackage + "QueryResponse":       {msg: p.response},
+		signalsPackage + "OpenOutput":          {msg: output},
+		signalsPackage + "Frame":               {msg: c.frame},
 	}, wireShape{common: c, response: p.response}
 }
 
