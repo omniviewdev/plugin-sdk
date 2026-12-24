@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -66,7 +67,17 @@ type PluginMeta struct {
 	// Telemetry declares the backend's registry fragment and what the plugin's
 	// pages may record. The host drops page telemetry it does not declare.
 	Telemetry *TelemetrySpec `json:"telemetry,omitempty" yaml:"telemetry,omitempty"`
+	// MinIDEVersion is the oldest Omniview that runs the plugin, such as
+	// 0.37.0. A host that is older refuses to install or start it.
+	MinIDEVersion string `json:"min_ide_version,omitempty" yaml:"min_ide_version,omitempty"`
 }
+
+// releaseVersion is a version of Omniview: major.minor.patch, with an optional
+// prerelease and build. maxVersionLength bounds it, since a host shows it.
+var releaseVersion = regexp.MustCompile(
+	`^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`)
+
+const maxVersionLength = 64
 
 // VisualsSpec lists the declarative visual packs a plugin ships. Each entry is
 // a pack file path relative to the plugin bundle root; the host validates them.
@@ -89,6 +100,10 @@ func (m *PluginMeta) validateDataDeclarations() error {
 // declaration that it refuses, for a caller that reports the path and not the
 // error text, which can quote a manifest value.
 func (m *PluginMeta) validateDataDeclarationsAt() (string, error) {
+	if m.MinIDEVersion != "" && (len(m.MinIDEVersion) > maxVersionLength || !releaseVersion.MatchString(m.MinIDEVersion)) {
+		return "min_ide_version", errors.New(
+			`plugin.yaml: min_ide_version must be a version such as "0.37.0" (at min_ide_version)`)
+	}
 	if err := m.Telemetry.validate(m.ID, m.Capabilities); err != nil {
 		return "telemetry", err
 	}

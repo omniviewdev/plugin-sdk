@@ -1,6 +1,7 @@
 package pack_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"testing"
 
@@ -231,6 +233,16 @@ func TestAPackThatFailsWritesNothing(t *testing.T) {
 		"no binary for this platform": {func(t *testing.T, _ *built, opts *pack.Options) {
 			require.NoError(t, os.RemoveAll(filepath.Join(opts.Binaries, hostPlatform)))
 		}, hostPlatform},
+		// The SDK in the plugin's process reads the manifest strictly: one that lacks the key would end the plugin at start.
+		"a minimum Omniview that the plugin's SDK cannot read": {func(t *testing.T, b *built, opts *pack.Options) {
+			path := filepath.Join(b.sdk, "pkg", "contract", "index.json")
+			index, err := os.ReadFile(path)
+			require.NoError(t, err)
+			index = bytes.ReplaceAll(index, []byte(`"key:min_ide_version"`), []byte(`"key:another"`))
+			require.NoError(t, os.WriteFile(path, index, 0o600))
+			put(t, opts.Dir, "plugin.yaml",
+				"id: backend\nversion: \"1\"\nmin_ide_version: 0.37.0\ncapabilities: [resource, ui]\n")
+		}, "plugin SDK"},
 		"a trait the index lacks": {func(_ *testing.T, b *built, _ *pack.Options) {
 			b.traits = []string{"notATrait"}
 		}, "notATrait"},
@@ -327,4 +339,18 @@ func TestAHostThatLacksWhatThePluginUsesStopsThePack(t *testing.T) {
 	opts.HostSDK = ""
 	_, err = pack.Build(t.Context(), opts)
 	require.ErrorContains(t, err, "host-sdk")
+}
+
+func TestTheMinimumOmniviewGoesIntoTheArchiveAndItsFacts(t *testing.T) {
+	tools := fake(t)
+	opts := backendPlugin(t, tools)
+	manifest := "id: backend\nversion: 0.1.0\nmin_ide_version: 0.37.0\ncapabilities: [resource, ui]\n"
+	put(t, opts.Dir, "plugin.yaml", manifest)
+	result, err := pack.Build(t.Context(), pack.WithTools(opts, tools.tools()))
+	require.NoError(t, err)
+	_, members := read(t, result.Written[0])
+	require.Equal(t, manifest, members["plugin.yaml"].content)
+	uses := factsOf(t, result.Written[0]).Uses
+	i := slices.IndexFunc(uses, func(use contract.Use) bool { return use.Surface == "sdk/manifest@1" })
+	require.Contains(t, uses[i].Items, "key:min_ide_version")
 }

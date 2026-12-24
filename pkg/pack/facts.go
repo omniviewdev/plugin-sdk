@@ -222,6 +222,11 @@ func (p *plugin) readBinaries(ctx context.Context, opts *Options) error {
 	if err = p.readModule(ctx, opts, records[0]); err != nil {
 		return err
 	}
+	// The SDK in the plugin's process reads the manifest strictly: one from before the key would end the plugin at start.
+	if p.meta.MinIDEVersion != "" && !holdsKey(p.index, "min_ide_version") {
+		return fmt.Errorf("pack: the plugin SDK %s cannot read min_ide_version, so the plugin would not start: "+
+			"build the plugin with a newer SDK", records[0].sdk)
+	}
 	for _, binary := range p.binaries {
 		if err = p.sameCopy(binary.path); err != nil {
 			return err
@@ -249,6 +254,14 @@ func (p *plugin) readModule(ctx context.Context, opts *Options, built buildRecor
 	p.indexData, p.indexID = data, digestPrefix+hex.EncodeToString(sum[:])
 	p.snapshots = filepath.Join(p.module.Dir, "pkg", "contract", "snapshots")
 	return nil
+}
+
+// holdsKey is whether the manifest of the SDK of index has the top-level key.
+func holdsKey(index contract.Index, key string) bool {
+	return slices.ContainsFunc(index.Surfaces, func(surface contract.Snapshot) bool {
+		return strings.HasPrefix(surface.ID, "sdk/manifest@") &&
+			slices.ContainsFunc(surface.Items, func(item contract.Item) bool { return item.Key == "key:"+key })
+	})
 }
 
 // sameCopy refuses a development binary that was not built with the SDK of the source. A build against a local copy
