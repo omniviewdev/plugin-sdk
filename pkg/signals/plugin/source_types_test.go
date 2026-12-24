@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -117,7 +118,7 @@ func (p finder) FindSources(_ context.Context, r signals.FindSourcesRequest) (si
 }
 
 func findRequest(connection string) signals.FindSourcesRequest {
-	return signals.FindSourcesRequest{Connection: connection, Deadline: configuration(func(*signals.ConfigureRequest) {}).Deadline}
+	return signals.FindSourcesRequest{Connection: connection, Deadline: 5 * time.Second}
 }
 
 func foundSources(n int) signals.FoundSources {

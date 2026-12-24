@@ -175,7 +175,11 @@ func checkSourceType(f *Form, t *SourceType) *Error {
 }
 
 func notIconRune(r rune) bool {
-	return !('a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' || strings.ContainsRune("-_.:", r))
+	switch {
+	case 'a' <= r && r <= 'z', 'A' <= r && r <= 'Z', '0' <= r && r <= '9':
+		return false
+	}
+	return !strings.ContainsRune("-_.:", r)
 }
 
 // checkTestFindings holds the steps and the sample of a test to their rules.
@@ -183,18 +187,10 @@ func checkTestFindings(r *TestResult) *Error {
 	if len(r.Checks) > MaxTestChecks {
 		return refuseFrame(RuleSetting, "the test has more steps than the cap allows")
 	}
-	last, failed := 0, false
+	failed := false
 	for i, check := range r.Checks {
-		step := check.Step.Code()
-		if step == 0 || check.Result.Code() == 0 {
-			return refuse(RuleEnum, "checks", i, "a step or its result is not one")
-		}
-		if step <= last {
-			return refuse(RuleSetting, "checks", i, "the steps of the test are repeated or out of order")
-		}
-		last = step
-		if check.Milliseconds < 0 || check.Milliseconds > MaxDeadline.Milliseconds() {
-			return refuse(RuleDuration, "checks", i, "the time of a step is below zero or above the longest deadline")
+		if err := checkTestStep(r.Checks[:i], check); err != nil {
+			return refuse(err.Rule, "checks", i, err.Detail)
 		}
 		if failed && check.Result == CheckPassed {
 			return refuse(RuleSetting, "checks", i, "a step passed after one that failed")
@@ -213,6 +209,19 @@ func checkTestFindings(r *TestResult) *Error {
 		return refuseFrame(RuleSetting, "a test that did not pass has a sample")
 	}
 	return checkSample(r.Sample)
+}
+
+// checkTestStep holds one step to its own rules and to the order of those before it.
+func checkTestStep(before []TestCheck, check TestCheck) *Error {
+	switch {
+	case check.Step.Code() == 0 || check.Result.Code() == 0:
+		return refuseFrame(RuleEnum, "a step or its result is not one")
+	case len(before) > 0 && check.Step.Code() <= before[len(before)-1].Step.Code():
+		return refuseFrame(RuleSetting, "the steps of the test are repeated or out of order")
+	case check.Milliseconds < 0 || check.Milliseconds > MaxDeadline.Milliseconds():
+		return refuseFrame(RuleDuration, "the time of a step is below zero or above the longest deadline")
+	}
+	return nil
 }
 
 func checkSample(s *TestSample) *Error {

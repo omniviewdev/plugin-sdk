@@ -136,7 +136,9 @@ func TestChecksAndASampleAreHeld(t *testing.T) {
 		"steps out of order":         func(r *signals.TestResult) { slices.Reverse(r.Checks) },
 		"a time below zero":          func(r *signals.TestResult) { r.Checks[0].Milliseconds = -1 },
 		"a time beyond the deadline": func(r *signals.TestResult) { r.Checks[0].Milliseconds = math.MaxInt64 },
-		"passed after a failed step": func(r *signals.TestResult) { r.OK, r.Sample, r.Checks[0].Result = false, nil, signals.CheckFailed },
+		"passed after a failed step": func(r *signals.TestResult) {
+			r.OK, r.Sample, r.Checks[0].Result = false, nil, signals.CheckFailed
+		},
 		"a passed test that was not answered": func(r *signals.TestResult) {
 			r.Sample, r.Checks = nil, []signals.TestCheck{{Step: signals.CheckAnswered, Result: signals.CheckFailed}}
 		},
@@ -169,8 +171,8 @@ func oldSignals(t *testing.T) protoreflect.FileDescriptor {
 	added := map[string][]string{
 		"SettingsForm": {"types"}, "Datasource": {"type"}, "TestResult": {"checks", "sample"},
 	}
-	for _, m := range file.MessageType {
-		m.Field = slices.DeleteFunc(m.Field, func(f *descriptorpb.FieldDescriptorProto) bool {
+	for _, m := range file.GetMessageType() {
+		m.Field = slices.DeleteFunc(m.GetField(), func(f *descriptorpb.FieldDescriptorProto) bool {
 			return slices.Contains(added[m.GetName()], f.GetName())
 		})
 	}
@@ -305,11 +307,11 @@ func TestFoundSourcesAreNamesOnly(t *testing.T) {
 	require.NoError(t, found(nil).Validate())
 	require.NoError(t, found(func(s *signals.FoundSource) { s.Address, s.Where = "", "" }).Validate())
 	for name, change := range map[string]func(*signals.FoundSource){
-		"no type":                  func(s *signals.FoundSource) { s.Type = "" },
-		"no name":                  func(s *signals.FoundSource) { s.Name = "" },
-		"a control character":      func(s *signals.FoundSource) { s.Where = "a\tb" },
-		"an address with a user":   func(s *signals.FoundSource) { s.Address = "https://u@m" },
-		"an address with a query":  func(s *signals.FoundSource) { s.Address = "https://m?token=1" },
+		"no type":                   func(s *signals.FoundSource) { s.Type = "" },
+		"no name":                   func(s *signals.FoundSource) { s.Name = "" },
+		"a control character":       func(s *signals.FoundSource) { s.Where = "a\tb" },
+		"an address with a user":    func(s *signals.FoundSource) { s.Address = "https://u@m" },
+		"an address with a query":   func(s *signals.FoundSource) { s.Address = "https://m?token=1" },
 		"an address that is no URL": func(s *signals.FoundSource) { s.Address = "monitoring/prometheus:9090" },
 	} {
 		t.Run(name, func(t *testing.T) {

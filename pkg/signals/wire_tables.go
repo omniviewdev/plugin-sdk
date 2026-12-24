@@ -416,15 +416,15 @@ func buildWireTables() (map[string]wireRoot, wireShape) {
 	return map[string]wireRoot{
 		signalsPackage + "FindSourcesRequest": {msg: find, strict: true},
 		signalsPackage + "FoundSources":       {msg: found},
-		signalsPackage + "ConfigureRequest":  {msg: configure, strict: true},
-		signalsPackage + "ConfigureResponse": {msg: configured},
-		signalsPackage + "DescribeRequest":   {msg: p.describe, strict: true},
-		signalsPackage + "QueryRequest":      {msg: p.query, strict: true},
-		signalsPackage + "OpenInput":         {msg: input, strict: true},
-		signalsPackage + "Catalog":           {msg: p.catalog, budget: MaxCatalogBytes},
-		signalsPackage + "QueryResponse":     {msg: p.response},
-		signalsPackage + "OpenOutput":        {msg: output},
-		signalsPackage + "Frame":             {msg: c.frame},
+		signalsPackage + "ConfigureRequest":   {msg: configure, strict: true},
+		signalsPackage + "ConfigureResponse":  {msg: configured},
+		signalsPackage + "DescribeRequest":    {msg: p.describe, strict: true},
+		signalsPackage + "QueryRequest":       {msg: p.query, strict: true},
+		signalsPackage + "OpenInput":          {msg: input, strict: true},
+		signalsPackage + "Catalog":            {msg: p.catalog, budget: MaxCatalogBytes},
+		signalsPackage + "QueryResponse":      {msg: p.response},
+		signalsPackage + "OpenOutput":         {msg: output},
+		signalsPackage + "Frame":              {msg: c.frame},
 	}, wireShape{common: c, response: p.response}
 }
 
