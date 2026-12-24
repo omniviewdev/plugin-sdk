@@ -45,7 +45,7 @@ type SignalsPluginClient interface {
 	// FindSources says what in a connection looks like a data source that a person may want to add: names only, from
 	// what the plugin already reads. Nothing that is found is contacted. A plugin that does not serve it, or that was
 	// built before it, answers Unimplemented.
-	FindSources(ctx context.Context, in *FindSourcesRequest, opts ...grpc.CallOption) (*FoundSources, error)
+	FindSources(ctx context.Context, in *FindSourcesRequest, opts ...grpc.CallOption) (*FindSourcesResponse, error)
 }
 
 type signalsPluginClient struct {
@@ -114,8 +114,8 @@ func (c *signalsPluginClient) Configure(ctx context.Context, in *ConfigureReques
 	return out, nil
 }
 
-func (c *signalsPluginClient) FindSources(ctx context.Context, in *FindSourcesRequest, opts ...grpc.CallOption) (*FoundSources, error) {
-	out := new(FoundSources)
+func (c *signalsPluginClient) FindSources(ctx context.Context, in *FindSourcesRequest, opts ...grpc.CallOption) (*FindSourcesResponse, error) {
+	out := new(FindSourcesResponse)
 	err := c.cc.Invoke(ctx, SignalsPlugin_FindSources_FullMethodName, in, out, opts...)
 	if err != nil {
 		return nil, err
@@ -142,7 +142,7 @@ type SignalsPluginServer interface {
 	// FindSources says what in a connection looks like a data source that a person may want to add: names only, from
 	// what the plugin already reads. Nothing that is found is contacted. A plugin that does not serve it, or that was
 	// built before it, answers Unimplemented.
-	FindSources(context.Context, *FindSourcesRequest) (*FoundSources, error)
+	FindSources(context.Context, *FindSourcesRequest) (*FindSourcesResponse, error)
 }
 
 // UnimplementedSignalsPluginServer should be embedded to have forward compatible implementations.
@@ -161,7 +161,7 @@ func (UnimplementedSignalsPluginServer) Open(SignalsPlugin_OpenServer) error {
 func (UnimplementedSignalsPluginServer) Configure(context.Context, *ConfigureRequest) (*ConfigureResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method Configure not implemented")
 }
-func (UnimplementedSignalsPluginServer) FindSources(context.Context, *FindSourcesRequest) (*FoundSources, error) {
+func (UnimplementedSignalsPluginServer) FindSources(context.Context, *FindSourcesRequest) (*FindSourcesResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method FindSources not implemented")
 }
 

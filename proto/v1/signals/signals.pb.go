@@ -4940,27 +4940,27 @@ func (x *FindSourcesRequest) GetDeadlineNs() int64 {
 	return 0
 }
 
-type FoundSources struct {
+type FindSourcesResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Sources       []*FoundSource         `protobuf:"bytes,1,rep,name=sources,proto3" json:"sources,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *FoundSources) Reset() {
-	*x = FoundSources{}
+func (x *FindSourcesResponse) Reset() {
+	*x = FindSourcesResponse{}
 	mi := &file_proto_v1_signals_signals_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *FoundSources) String() string {
+func (x *FindSourcesResponse) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*FoundSources) ProtoMessage() {}
+func (*FindSourcesResponse) ProtoMessage() {}
 
-func (x *FoundSources) ProtoReflect() protoreflect.Message {
+func (x *FindSourcesResponse) ProtoReflect() protoreflect.Message {
 	mi := &file_proto_v1_signals_signals_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -4972,12 +4972,12 @@ func (x *FoundSources) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use FoundSources.ProtoReflect.Descriptor instead.
-func (*FoundSources) Descriptor() ([]byte, []int) {
+// Deprecated: Use FindSourcesResponse.ProtoReflect.Descriptor instead.
+func (*FindSourcesResponse) Descriptor() ([]byte, []int) {
 	return file_proto_v1_signals_signals_proto_rawDescGZIP(), []int{60}
 }
 
-func (x *FoundSources) GetSources() []*FoundSource {
+func (x *FindSourcesResponse) GetSources() []*FoundSource {
 	if x != nil {
 		return x.Sources
 	}
@@ -5782,8 +5782,8 @@ const file_proto_v1_signals_signals_proto_rawDesc = "" +
 	"connection\x18\x01 \x01(\tR\n" +
 	"connection\x12\x1f\n" +
 	"\vdeadline_ns\x18\x02 \x01(\x03R\n" +
-	"deadlineNs\"N\n" +
-	"\fFoundSources\x12>\n" +
+	"deadlineNs\"U\n" +
+	"\x13FindSourcesResponse\x12>\n" +
 	"\asources\x18\x01 \x03(\v2$.omniview.sdk.signals.v1.FoundSourceR\asources\"e\n" +
 	"\vFoundSource\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12\x12\n" +
@@ -5873,13 +5873,13 @@ const file_proto_v1_signals_signals_proto_rawDesc = "" +
 	"\x18CHECK_RESULT_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13CHECK_RESULT_PASSED\x10\x01\x12\x17\n" +
 	"\x13CHECK_RESULT_FAILED\x10\x02\x12\x18\n" +
-	"\x14CHECK_RESULT_SKIPPED\x10\x032\xdb\x03\n" +
+	"\x14CHECK_RESULT_SKIPPED\x10\x032\xe2\x03\n" +
 	"\rSignalsPlugin\x12V\n" +
 	"\bDescribe\x12(.omniview.sdk.signals.v1.DescribeRequest\x1a .omniview.sdk.signals.v1.Catalog\x12V\n" +
 	"\x05Query\x12%.omniview.sdk.signals.v1.QueryRequest\x1a&.omniview.sdk.signals.v1.QueryResponse\x12S\n" +
 	"\x04Open\x12\".omniview.sdk.signals.v1.OpenInput\x1a#.omniview.sdk.signals.v1.OpenOutput(\x010\x01\x12b\n" +
-	"\tConfigure\x12).omniview.sdk.signals.v1.ConfigureRequest\x1a*.omniview.sdk.signals.v1.ConfigureResponse\x12a\n" +
-	"\vFindSources\x12+.omniview.sdk.signals.v1.FindSourcesRequest\x1a%.omniview.sdk.signals.v1.FoundSourcesB>Z<github.com/omniviewdev/plugin-sdk/proto/v1/signals;signalspbb\x06proto3"
+	"\tConfigure\x12).omniview.sdk.signals.v1.ConfigureRequest\x1a*.omniview.sdk.signals.v1.ConfigureResponse\x12h\n" +
+	"\vFindSources\x12+.omniview.sdk.signals.v1.FindSourcesRequest\x1a,.omniview.sdk.signals.v1.FindSourcesResponseB>Z<github.com/omniviewdev/plugin-sdk/proto/v1/signals;signalspbb\x06proto3"
 
 var (
 	file_proto_v1_signals_signals_proto_rawDescOnce sync.Once
@@ -5966,7 +5966,7 @@ var file_proto_v1_signals_signals_proto_goTypes = []any{
 	(*TestSample)(nil),            // 67: omniview.sdk.signals.v1.TestSample
 	(*SamplePoint)(nil),           // 68: omniview.sdk.signals.v1.SamplePoint
 	(*FindSourcesRequest)(nil),    // 69: omniview.sdk.signals.v1.FindSourcesRequest
-	(*FoundSources)(nil),          // 70: omniview.sdk.signals.v1.FoundSources
+	(*FindSourcesResponse)(nil),   // 70: omniview.sdk.signals.v1.FindSourcesResponse
 	(*FoundSource)(nil),           // 71: omniview.sdk.signals.v1.FoundSource
 	(*SettingIssue)(nil),          // 72: omniview.sdk.signals.v1.SettingIssue
 	(*DiscoverResult)(nil),        // 73: omniview.sdk.signals.v1.DiscoverResult
@@ -6067,7 +6067,7 @@ var file_proto_v1_signals_signals_proto_depIdxs = []int32{
 	8,  // 83: omniview.sdk.signals.v1.TestCheck.step:type_name -> omniview.sdk.signals.v1.CheckStep
 	9,  // 84: omniview.sdk.signals.v1.TestCheck.result:type_name -> omniview.sdk.signals.v1.CheckResult
 	68, // 85: omniview.sdk.signals.v1.TestSample.points:type_name -> omniview.sdk.signals.v1.SamplePoint
-	71, // 86: omniview.sdk.signals.v1.FoundSources.sources:type_name -> omniview.sdk.signals.v1.FoundSource
+	71, // 86: omniview.sdk.signals.v1.FindSourcesResponse.sources:type_name -> omniview.sdk.signals.v1.FoundSource
 	7,  // 87: omniview.sdk.signals.v1.SettingIssue.code:type_name -> omniview.sdk.signals.v1.SettingIssueCode
 	30, // 88: omniview.sdk.signals.v1.UpdateOutput.applied:type_name -> omniview.sdk.signals.v1.SelectionResult
 	41, // 89: omniview.sdk.signals.v1.UpdateOutput.failed:type_name -> omniview.sdk.signals.v1.Failure
@@ -6084,7 +6084,7 @@ var file_proto_v1_signals_signals_proto_depIdxs = []int32{
 	25, // 100: omniview.sdk.signals.v1.SignalsPlugin.Query:output_type -> omniview.sdk.signals.v1.QueryResponse
 	48, // 101: omniview.sdk.signals.v1.SignalsPlugin.Open:output_type -> omniview.sdk.signals.v1.OpenOutput
 	58, // 102: omniview.sdk.signals.v1.SignalsPlugin.Configure:output_type -> omniview.sdk.signals.v1.ConfigureResponse
-	70, // 103: omniview.sdk.signals.v1.SignalsPlugin.FindSources:output_type -> omniview.sdk.signals.v1.FoundSources
+	70, // 103: omniview.sdk.signals.v1.SignalsPlugin.FindSources:output_type -> omniview.sdk.signals.v1.FindSourcesResponse
 	99, // [99:104] is the sub-list for method output_type
 	94, // [94:99] is the sub-list for method input_type
 	94, // [94:94] is the sub-list for extension type_name

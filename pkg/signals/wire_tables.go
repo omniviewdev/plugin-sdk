@@ -409,22 +409,22 @@ func buildWireTables() (map[string]wireRoot, wireShape) {
 	input, output := buildStreamTables(c, s)
 	configure, configured := buildConfigureTables(c, p)
 	find := message(signalsPackage+"FindSourcesRequest", str("connection", MaxIDBytes), varint("deadline_ns"))
-	found := message(signalsPackage+"FoundSources",
+	found := message(signalsPackage+"FindSourcesResponse",
 		nesteds("sources", message(signalsPackage+"FoundSource",
 			str("type", MaxSettingNameBytes), str("name", MaxDisplayBytes), str("where", MaxFoundWhereBytes),
 			str("address", MaxSettingValueBytes)), MaxFoundSources))
 	return map[string]wireRoot{
-		signalsPackage + "FindSourcesRequest": {msg: find, strict: true},
-		signalsPackage + "FoundSources":       {msg: found},
-		signalsPackage + "ConfigureRequest":   {msg: configure, strict: true},
-		signalsPackage + "ConfigureResponse":  {msg: configured},
-		signalsPackage + "DescribeRequest":    {msg: p.describe, strict: true},
-		signalsPackage + "QueryRequest":       {msg: p.query, strict: true},
-		signalsPackage + "OpenInput":          {msg: input, strict: true},
-		signalsPackage + "Catalog":            {msg: p.catalog, budget: MaxCatalogBytes},
-		signalsPackage + "QueryResponse":      {msg: p.response},
-		signalsPackage + "OpenOutput":         {msg: output},
-		signalsPackage + "Frame":              {msg: c.frame},
+		signalsPackage + "FindSourcesRequest":  {msg: find, strict: true},
+		signalsPackage + "FindSourcesResponse": {msg: found},
+		signalsPackage + "ConfigureRequest":    {msg: configure, strict: true},
+		signalsPackage + "ConfigureResponse":   {msg: configured},
+		signalsPackage + "DescribeRequest":     {msg: p.describe, strict: true},
+		signalsPackage + "QueryRequest":        {msg: p.query, strict: true},
+		signalsPackage + "OpenInput":           {msg: input, strict: true},
+		signalsPackage + "Catalog":             {msg: p.catalog, budget: MaxCatalogBytes},
+		signalsPackage + "QueryResponse":       {msg: p.response},
+		signalsPackage + "OpenOutput":          {msg: output},
+		signalsPackage + "Frame":               {msg: c.frame},
 	}, wireShape{common: c, response: p.response}
 }
 

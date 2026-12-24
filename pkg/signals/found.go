@@ -111,8 +111,8 @@ func FindSourcesRequestFromProto(m *signalspb.FindSourcesRequest) (FindSourcesRe
 }
 
 // ToProto returns the message of the answer.
-func (f FoundSources) ToProto() *signalspb.FoundSources {
-	out := &signalspb.FoundSources{}
+func (f FoundSources) ToProto() *signalspb.FindSourcesResponse {
+	out := &signalspb.FindSourcesResponse{}
 	if len(f.Sources) > 0 {
 		out.Sources = make([]*signalspb.FoundSource, len(f.Sources))
 		for i, s := range f.Sources {
@@ -123,7 +123,7 @@ func (f FoundSources) ToProto() *signalspb.FoundSources {
 }
 
 // FoundSourcesFromProto returns the answer that a message holds. It is what a plugin sent.
-func FoundSourcesFromProto(m *signalspb.FoundSources) (FoundSources, error) {
+func FoundSourcesFromProto(m *signalspb.FindSourcesResponse) (FoundSources, error) {
 	switch {
 	case m == nil:
 		return FoundSources{}, refuseNoMessage("response")

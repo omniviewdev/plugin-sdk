@@ -20,7 +20,7 @@ var _ signals.SourceFinder = (*Client)(nil)
 // signals.MaxFoundSources are left out, and the answer is checked before it is sent.
 func (s *Server) FindSources(
 	ctx context.Context, m *signalspb.FindSourcesRequest,
-) (*signalspb.FoundSources, error) {
+) (*signalspb.FindSourcesResponse, error) {
 	finder, ok := s.impl.(signals.SourceFinder)
 	if !ok || s.connections == nil {
 		return nil, status.Error(codes.Unimplemented, signals.FailUnsupported.Sentence())

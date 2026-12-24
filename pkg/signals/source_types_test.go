@@ -323,5 +323,5 @@ func TestFoundSourcesAreNamesOnly(t *testing.T) {
 		many.Sources[i] = signals.FoundSource{Type: "prometheus", Name: strconv.Itoa(i)}
 	}
 	requireRule(t, many.Validate(), signals.RuleSetting)
-	requireRule(t, admit("FoundSources", marshal(t, many.ToProto())), signals.RuleWire)
+	requireRule(t, admit("FindSourcesResponse", marshal(t, many.ToProto())), signals.RuleWire)
 }

@@ -39,7 +39,7 @@ service SignalsPlugin {
   // FindSources says what in a connection looks like a data source that a person may want to add: names only, from
   // what the plugin already reads. Nothing that is found is contacted. A plugin that does not serve it, or that was
   // built before it, answers Unimplemented.
-  rpc FindSources(FindSourcesRequest) returns (FoundSources);
+  rpc FindSources(FindSourcesRequest) returns (FindSourcesResponse);
 }
 
 // ===================== ENUMS ===================== //
@@ -631,7 +631,7 @@ message FindSourcesRequest {
   int64 deadline_ns = 2;
 }
 
-message FoundSources {
+message FindSourcesResponse {
   repeated FoundSource sources = 1;
 }
 

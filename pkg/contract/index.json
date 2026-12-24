@@ -2267,7 +2267,7 @@
         "frame"
       ],
       "direction": "both",
-      "digest": "sha256:3079f27af0e1d9e4cca275e22ee49d6b16ab05928a6fc7d7458691b5c041e3d9",
+      "digest": "sha256:e57f6222a812cb2b2b591710f3c99c5839d6d3b008efd942802e508ba58929b1",
       "items": [
         {
           "key": "enum:omniview.sdk.signals.v1.Cause",
@@ -2426,11 +2426,11 @@
           "since": 6
         },
         {
-          "key": "message:omniview.sdk.signals.v1.FoundSource",
+          "key": "message:omniview.sdk.signals.v1.FindSourcesResponse",
           "since": 6
         },
         {
-          "key": "message:omniview.sdk.signals.v1.FoundSources",
+          "key": "message:omniview.sdk.signals.v1.FoundSource",
           "since": 6
         },
         {
@@ -2646,7 +2646,7 @@
           "since": 1
         },
         {
-          "key": "rpc:omniview.sdk.signals.v1.SignalsPlugin.FindSources:omniview.sdk.signals.v1.FindSourcesRequest->omniview.sdk.signals.v1.FoundSources",
+          "key": "rpc:omniview.sdk.signals.v1.SignalsPlugin.FindSources:omniview.sdk.signals.v1.FindSourcesRequest->omniview.sdk.signals.v1.FindSourcesResponse",
           "since": 6
         },
         {

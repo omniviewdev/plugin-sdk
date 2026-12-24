@@ -185,7 +185,7 @@ func (r *rogue) Configure(
 	return r.configure(ctx, in)
 }
 
-func (r *rogue) FindSources(context.Context, *signalspb.FindSourcesRequest) (*signalspb.FoundSources, error) {
+func (r *rogue) FindSources(context.Context, *signalspb.FindSourcesRequest) (*signalspb.FindSourcesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "")
 }
 
