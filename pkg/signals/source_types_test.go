@@ -103,8 +103,8 @@ func TestATypeIsHeldToItsForm(t *testing.T) {
 		"a slot twice": func(f *signals.Form) {
 			f.Types[0].CredentialSlots = []string{"bearer", "bearer"}
 		},
-		"a sign-in with no URL":             func(f *signals.Form) { f.Types[1].Fields = fields("username") },
-		"a sign-in with no slot":            func(f *signals.Form) { f.CredentialSlots = nil },
+		"a sign-in with no URL":  func(f *signals.Form) { f.Types[1].Fields = fields("username") },
+		"a sign-in with no slot": func(f *signals.Form) { f.CredentialSlots = nil },
 	} {
 		t.Run(name, func(t *testing.T) {
 			form := typedForm()
@@ -251,9 +251,9 @@ func TestOfferedValuesAreHeld(t *testing.T) {
 	require.NoError(t, offering(nil).Validate(saved))
 	require.Error(t, offering(nil).Validate(unsavedTest()), "a test with no sign-in offers none")
 	for name, change := range map[string]func(*signals.TestResult){
-		"a control character":   func(r *signals.TestResult) { r.Choices.Choices[0].Name = "a\x1b" },
-		"no name":               func(r *signals.TestResult) { r.Choices.Choices[0].Name = "" },
-		"no value":              func(r *signals.TestResult) { r.Choices.Choices[0].Value = "" },
+		"a control character": func(r *signals.TestResult) { r.Choices.Choices[0].Name = "a\x1b" },
+		"no name":             func(r *signals.TestResult) { r.Choices.Choices[0].Name = "" },
+		"no value":            func(r *signals.TestResult) { r.Choices.Choices[0].Value = "" },
 		"a value twice": func(r *signals.TestResult) {
 			r.Choices.Choices = append(r.Choices.Choices, r.Choices.Choices[0])
 		},

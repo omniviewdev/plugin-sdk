@@ -191,8 +191,8 @@ func TestASignInNeedsAnAddress(t *testing.T) {
 		"a type with two URL fields": {
 			[]string{"url", "other"}, testRequest(signedIn("cloud", "https://metrics.example")), codes.Internal,
 		},
-		"an empty URL":                  {[]string{"url"}, testRequest(noURL), codes.InvalidArgument},
-		"no value at all":               {[]string{"url"}, testRequest(noValues), codes.InvalidArgument},
+		"an empty URL":    {[]string{"url"}, testRequest(noURL), codes.InvalidArgument},
+		"no value at all": {[]string{"url"}, testRequest(noValues), codes.InvalidArgument},
 		"a save with a pinned slot": {
 			[]string{"url"}, configuration(func(r *signals.ConfigureRequest) { r.Save = &noURL }), codes.InvalidArgument,
 		},
