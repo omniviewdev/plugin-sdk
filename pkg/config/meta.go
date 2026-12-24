@@ -257,6 +257,11 @@ func checkManifest(node *yaml.Node) error {
 			return retiredKeyError(node, key, sentence)
 		}
 	}
+	return manifestError(key, err)
+}
+
+// manifestError is a refusal of the walk under the top-level key.
+func manifestError(key string, err error) error {
 	err = fmt.Errorf("plugin.yaml: %w", err)
 	if key == "telemetry" {
 		return telemetryYAMLError{err}
@@ -428,6 +433,26 @@ func (e pluginIDError) Unwrap() []error {
 // every reader goes through it, and a test fails on any other decode into a
 // PluginMeta. UnmarshalJSON is lenient and does not check the id.
 func (m *PluginMeta) Load(reader io.Reader) error {
+	return m.load(reader, checkManifest)
+}
+
+// LoadRunning is Load for the process of an installed plugin reading its own manifest. A key that this SDK does not
+// know, at any depth, is left out instead of refused, and answered by its key path: a newer packager or host may have
+// written it. A host and `ov plugin pack` use Load.
+func (m *PluginMeta) LoadRunning(reader io.Reader) ([]string, error) {
+	var ignored []string
+	err := m.load(reader, func(root *yaml.Node) error {
+		pruned, key, err := manifestKeys().Prune(root, toleratedRetiredValue)
+		ignored = pruned
+		if err != nil {
+			return manifestError(key, err)
+		}
+		return nil
+	})
+	return ignored, err
+}
+
+func (m *PluginMeta) load(reader io.Reader, check func(*yaml.Node) error) error {
 	decoder := yaml.NewDecoder(reader)
 	var document, extra yaml.Node
 	if err := decoder.Decode(&document); err != nil {
@@ -439,7 +464,7 @@ func (m *PluginMeta) Load(reader io.Reader) error {
 	// Do not dispatch through document.Decode: yaml.v3 skips UnmarshalYAML
 	// entirely for a mapping tagged !!null.
 	root := document.Content[0]
-	if err := checkManifest(root); err != nil {
+	if err := check(root); err != nil {
 		return err
 	}
 	err := decoder.Decode(&extra)

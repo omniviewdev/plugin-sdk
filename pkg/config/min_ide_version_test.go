@@ -24,3 +24,20 @@ func TestLoadRefusesAMinimumThatIsNotAVersion(t *testing.T) {
 			"min_ide_version", value)
 	}
 }
+
+// The process of a plugin reads its own manifest with LoadRunning: a key that this SDK does not know is left out and
+// named, at any depth, and everything else is held to as Load holds it.
+func TestLoadRunningNamesAndLeavesOutUnknownKeys(t *testing.T) {
+	manifest := strictBase + "not_yet: 1\nrequires:\n  later: 2\nmaintainers:\n  - name: Ada\n    phone: 3\n"
+	var meta config.PluginMeta
+	require.Error(t, meta.Load(strings.NewReader(manifest)))
+	ignored, err := meta.LoadRunning(strings.NewReader(manifest))
+	require.NoError(t, err)
+	require.Equal(t, []string{"not_yet", "requires.later", "maintainers[0].phone"}, ignored)
+	require.Equal(t, "Ada", meta.Maintainers[0].Name)
+
+	_, err = meta.LoadRunning(strings.NewReader("id: Not Valid\nnot_yet: 1\n"))
+	require.ErrorIs(t, err, config.ErrInvalidPluginID)
+	_, err = meta.LoadRunning(strings.NewReader(strictBase + "not_yet: &a 1\n"))
+	require.ErrorContains(t, err, "anchors")
+}

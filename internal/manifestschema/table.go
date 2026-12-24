@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -180,6 +181,9 @@ type walker struct {
 	tolerate func(key string, value *yaml.Node) bool
 	nodes    int
 	path     []step
+	// prune removes unknown keys and lists them in pruned (Prune).
+	prune  bool
+	pruned []string
 }
 
 // Check walks the entire tree, including types with their own UnmarshalYAML.
@@ -202,6 +206,17 @@ func (t *Table) CheckTolerating(node *yaml.Node, tolerate func(key string, value
 		return w.path[0].key, err
 	}
 	return "", err
+}
+
+// Prune is CheckTolerating for a reader that runs on: a key that the table does not know, at any depth, is walked as
+// any value is, removed from node with its value and answered by its key path, instead of refused.
+func (t *Table) Prune(node *yaml.Node, tolerate func(key string, value *yaml.Node) bool) ([]string, string, error) {
+	w := walker{table: t, tolerate: tolerate, prune: true}
+	err := w.value(node, t.root)
+	if len(w.path) != 0 {
+		return w.pruned, w.path[0].key, err
+	}
+	return w.pruned, "", err
 }
 
 // visit never follows an alias, even to determine its tag. Invalid keys are
@@ -297,6 +312,16 @@ func (w *walker) mapping(node *yaml.Node, typ reflect.Type) error {
 				w.path = w.path[:len(w.path)-1]
 				continue
 			}
+			if field == nil && w.prune {
+				if err := w.value(node.Content[i+1], nil); err != nil {
+					return err
+				}
+				w.pruned = append(w.pruned, w.location())
+				w.path = w.path[:len(w.path)-1]
+				node.Content = slices.Delete(node.Content, i, i+pairSize)
+				i -= pairSize
+				continue
+			}
 			if field == nil {
 				return &NodeError{
 					Line: key.Line,
@@ -305,10 +330,16 @@ func (w *walker) mapping(node *yaml.Node, typ reflect.Type) error {
 				}
 			}
 		}
-		if err := w.value(node.Content[i+1], field); err != nil {
+		value, pruned := node.Content[i+1], len(w.pruned)
+		if err := w.value(value, field); err != nil {
 			return err
 		}
 		w.path = w.path[:len(w.path)-1]
+		// A block that pruning emptied goes with its keys: an empty one can be refused where an absent one is not.
+		if len(w.pruned) > pruned && value.Kind == yaml.MappingNode && len(value.Content) == 0 {
+			node.Content = slices.Delete(node.Content, i, i+pairSize)
+			i -= pairSize
+		}
 	}
 	return nil
 }

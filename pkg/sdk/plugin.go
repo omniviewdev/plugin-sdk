@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/hashicorp/go-plugin"
 	"go.uber.org/zap"
@@ -97,6 +98,7 @@ type Plugin struct {
 func NewPlugin(opts PluginOpts) *Plugin {
 	describe := describeRequested()
 	meta := config.PluginMeta{ID: opts.ID}
+	var ignoredKeys []string
 	// A describe run opens no state and reads no manifest (see DescribeEnvironment).
 	if !describe { //nolint:nestif // The manifest load as it was, under the one branch that describe mode adds.
 		path, err := state.OpenPluginRoot(opts.ID)
@@ -115,7 +117,7 @@ func NewPlugin(opts PluginOpts) *Plugin {
 
 		// load in the plugin configuration
 		meta = config.PluginMeta{}
-		if err = meta.Load(file); err != nil {
+		if ignoredKeys, err = meta.LoadRunning(file); err != nil {
 			panic(err)
 		}
 		if meta.ID != opts.ID {
@@ -168,6 +170,10 @@ func NewPlugin(opts PluginOpts) *Plugin {
 	if invalidEnvLevel != "" {
 		sdkLogger.Warnw(context.Background(), "invalid "+LogLevelEnvironment,
 			"value", invalidEnvLevel)
+	}
+	if len(ignoredKeys) > 0 {
+		sdkLogger.Warnw(context.Background(), "plugin.yaml has keys that this SDK does not know; they are ignored",
+			"keys", strings.Join(ignoredKeys, ", "))
 	}
 
 	// init the settings provider

@@ -53,7 +53,7 @@ Set `min_ide_version` when the plugin needs something that an older Omniview doe
 
 Omniview reads it when a plugin is installed (from a registry, a file or a source folder) and when it starts. An older one says `<plugin> needs Omniview 0.37 or newer` and installs nothing. A development, nightly or prerelease build of Omniview is compared as the release that its source holds.
 
-A plugin with a backend needs a plugin SDK that knows the key: the SDK in the plugin's process reads `plugin.yaml` strictly, so an older one ends the process at start. `ov plugin pack` refuses such a build. An Omniview 0.36 or older ignores the key.
+A plugin with a backend needs a plugin SDK that knows the key. The SDK in the plugin's process reads `plugin.yaml`, and up to v0.69.0 it ends the process at a key that it does not know. `ov plugin pack` refuses a manifest with any key that the plugin's SDK does not have, and `ov plugin verify` fails an archive with `min_ide_version` and such a binary. From the SDK that has `min_ide_version`, a plugin's process leaves out a key that it does not know and logs its name. An Omniview 0.36 or older ignores `min_ide_version`.
 
 A registry has its own `min_ide_version` for each release. Give it the same value.
 
