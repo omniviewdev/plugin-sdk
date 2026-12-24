@@ -334,6 +334,11 @@ func buildStreamTables(c commonTables, s sessionTables) (*wireMessage, *wireMess
 	return input, output
 }
 
+// readHeadroom is how many times the count that is sent of them the types of a form, the values that a test offers,
+// the points of a sample and the found sources may be in a message that is read, so that a later version that raises
+// one of those counts is not refused: the reader cuts the list, or leaves the sample out.
+const readHeadroom = 4
+
 // buildConfigureTables makes the request and the response of Configure.
 func buildConfigureTables(c commonTables, p providerTables) (*wireMessage, *wireMessage) {
 	value := message(signalsPackage+"SettingValue",
@@ -371,7 +376,7 @@ func buildConfigureTables(c commonTables, p providerTables) (*wireMessage, *wire
 		strs("credential_slots", MaxCredentialSlots, MaxNameBytes), flag("sign_in_required"))
 	form := message(signalsPackage+"SettingsForm",
 		nesteds("fields", field, MaxSettingFields), nesteds("credential_slots", slot, MaxCredentialSlots),
-		nesteds("types", sourceType, MaxSourceTypes))
+		nesteds("types", sourceType, readHeadroom*MaxSourceTypes))
 	list := message(signalsPackage+"DatasourceList",
 		nesteds("datasources", datasource, MaxDatasources).budgeted(MaxDatasourceBytes).perElement())
 	// A preview is a response of a query with a cap of its own on the frames.
@@ -382,13 +387,13 @@ func buildConfigureTables(c commonTables, p providerTables) (*wireMessage, *wire
 	point := message(signalsPackage+"SamplePoint", varint("time"), double("value"))
 	sample := message(signalsPackage+"TestSample",
 		str("name", MaxDisplayBytes), str("unit", MaxNameBytes), double("value"),
-		nesteds("points", point, MaxSamplePoints))
+		nesteds("points", point, readHeadroom*MaxSamplePoints))
 	test := message(signalsPackage+"TestResult", flag("ok"), nesteds("issues", issue, MaxSettingFields),
 		nesteds("checks", check, MaxTestChecks), nested("sample", sample),
 		nested("choices", message(signalsPackage+"TestChoices",
 			str("field", MaxSettingNameBytes),
 			nesteds("choices", message(signalsPackage+"TestChoice",
-				str("value", MaxSettingChoiceBytes), str("name", MaxDisplayBytes)), MaxTestChoices),
+				str("value", MaxSettingChoiceBytes), str("name", MaxDisplayBytes)), readHeadroom*MaxTestChoices),
 			flag("more"))))
 	discovered := message(signalsPackage+"DiscoverResult",
 		strs("values", MaxDiscoveryValues, MaxLabelValueBytes), flag("truncated"))
@@ -421,7 +426,7 @@ func buildWireTables() (map[string]wireRoot, wireShape) {
 	found := message(signalsPackage+"FindSourcesResponse",
 		nesteds("sources", message(signalsPackage+"FoundSource",
 			str("type", MaxSettingNameBytes), str("name", MaxDisplayBytes), str("where", MaxFoundWhereBytes),
-			str("address", MaxSettingValueBytes)), MaxFoundSources),
+			str("address", MaxSettingValueBytes)), readHeadroom*MaxFoundSources),
 		flag("more"))
 	return map[string]wireRoot{
 		signalsPackage + "FindSourcesRequest":  {msg: find, strict: true},

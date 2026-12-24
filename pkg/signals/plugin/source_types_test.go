@@ -387,3 +387,80 @@ func TestAnOptionalPartThatBreaksARuleIsLeftOut(t *testing.T) {
 	}}, testRequest(signals.Datasource{ID: "d1"}))
 	require.Equal(t, &signals.TestResult{Issues: []signals.SettingIssue{{Code: signals.IssueUnreachable}}}, tested.Test)
 }
+
+// A later version may raise a count that is sent. What a plugin of it says, up to four times the count of this one, is
+// cut or left out as it is read, and never takes the answer with it; more than that refuses the answer.
+func TestACountOfALaterPluginIsCutAsItIsRead(t *testing.T) {
+	settingsRequest := configuration(func(r *signals.ConfigureRequest) { r.Settings = &signals.ReadSettings{} })
+	byID := testRequest(signals.Datasource{ID: "d1"})
+	types := func(n int) signals.ConfigureResponse {
+		form := urlForm()
+		for i := range n {
+			form.Types = append(form.Types, signals.SourceType{ID: "t" + strconv.Itoa(i), Name: "n"})
+		}
+		return signals.ConfigureResponse{Settings: &form}
+	}
+	choices := func(n int) signals.ConfigureResponse {
+		offered := &signals.TestChoices{Field: "note"}
+		for i := range n {
+			offered.Choices = append(offered.Choices, signals.TestChoice{Value: "v" + strconv.Itoa(i), Name: "n"})
+		}
+		return signals.ConfigureResponse{Test: &signals.TestResult{OK: true, Choices: offered}}
+	}
+	sample := func(n int) signals.ConfigureResponse {
+		points := make([]signals.SamplePoint, n)
+		for i := range points {
+			points[i].Time = int64(i)
+		}
+		return signals.ConfigureResponse{Test: &signals.TestResult{
+			OK: true, Sample: &signals.TestSample{Name: "n", Unit: "count", Points: points},
+		}}
+	}
+	form := urlForm()
+	read := func(
+		t *testing.T, answer signals.ConfigureResponse, request signals.ConfigureRequest,
+	) (signals.ConfigureResponse, error) {
+		return rogueSettings(t, signals.ConfigureResponse{Settings: &form}, answer).Configure(t.Context(), request)
+	}
+
+	t.Run("types", func(t *testing.T) {
+		most := types(4 * signals.MaxSourceTypes)
+		got, err := rogueSettings(t, most, most).Configure(t.Context(), settingsRequest)
+		require.NoError(t, err)
+		require.Len(t, got.Settings.Types, signals.MaxSourceTypes)
+		over := types(4*signals.MaxSourceTypes + 1)
+		_, err = rogueSettings(t, over, over).Configure(t.Context(), settingsRequest)
+		require.Equal(t, codes.Internal, status.Code(err), "%v", err)
+	})
+	t.Run("offered values", func(t *testing.T) {
+		got, err := read(t, choices(4*signals.MaxTestChoices), byID)
+		require.NoError(t, err)
+		require.Len(t, got.Test.Choices.Choices, signals.MaxTestChoices)
+		require.True(t, got.Test.Choices.More)
+		_, err = read(t, choices(4*signals.MaxTestChoices+1), byID)
+		require.Equal(t, codes.Internal, status.Code(err), "%v", err)
+	})
+	t.Run("points of a sample", func(t *testing.T) {
+		got, err := read(t, sample(4*signals.MaxSamplePoints), byID)
+		require.NoError(t, err)
+		require.True(t, got.Test.OK)
+		require.Nil(t, got.Test.Sample)
+		_, err = read(t, sample(4*signals.MaxSamplePoints+1), byID)
+		require.Equal(t, codes.Internal, status.Code(err), "%v", err)
+	})
+	t.Run("found sources", func(t *testing.T) {
+		found := func(n int) (signals.FoundSources, error) {
+			return signalsplugin.NewClient(serveRogue(t, &rogue{
+				find: func(context.Context, *signalspb.FindSourcesRequest) (*signalspb.FindSourcesResponse, error) {
+					return foundSources(n).ToProto(), nil
+				},
+			})).FindSources(t.Context(), findRequest("prod"))
+		}
+		got, err := found(4 * signals.MaxFoundSources)
+		require.NoError(t, err)
+		require.Len(t, got.Sources, signals.MaxFoundSources)
+		require.True(t, got.More)
+		_, err = found(4*signals.MaxFoundSources + 1)
+		require.Equal(t, codes.Internal, status.Code(err), "%v", err)
+	})
+}

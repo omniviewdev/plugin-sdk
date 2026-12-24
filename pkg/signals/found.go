@@ -149,7 +149,7 @@ func FoundSourcesFromProto(m *signalspb.FindSourcesResponse) (FoundSources, erro
 	switch {
 	case m == nil:
 		return FoundSources{}, refuseNoMessage("response")
-	case len(m.GetSources()) > MaxFoundSources:
+	case len(m.GetSources()) > readHeadroom*MaxFoundSources:
 		return FoundSources{}, refuseCount("found sources")
 	case holdsNil(m.GetSources()):
 		return FoundSources{}, refuseNilElement()

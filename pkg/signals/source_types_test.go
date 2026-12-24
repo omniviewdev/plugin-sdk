@@ -291,9 +291,10 @@ func TestASampleAndTypesAreCountedBeforeTheyAreDecoded(t *testing.T) {
 		return testedResult(func(r *signals.TestResult) { r.Sample.Points = samplePoints(n) })
 	}
 	require.NoError(t, admitted(sample(signals.MaxSamplePoints)))
-	requireRule(t, admitted(sample(signals.MaxSamplePoints+1)), signals.RuleWire)
+	require.NoError(t, admitted(sample(4*signals.MaxSamplePoints)), "a later version may send more")
+	requireRule(t, admitted(sample(4*signals.MaxSamplePoints+1)), signals.RuleWire)
 
-	form := signals.Form{Types: make([]signals.SourceType, signals.MaxSourceTypes+1)}
+	form := signals.Form{Types: make([]signals.SourceType, 4*signals.MaxSourceTypes+1)}
 	requireRule(t, admitted(signals.ConfigureResponse{Settings: &form}), signals.RuleWire)
 }
 
@@ -459,5 +460,4 @@ func TestFoundSourcesAreNamesOnly(t *testing.T) {
 		many.Sources[i] = signals.FoundSource{Type: "prometheus", Name: strconv.Itoa(i)}
 	}
 	requireRule(t, many.Validate(), signals.RuleSetting)
-	requireRule(t, admit("FindSourcesResponse", marshal(t, many.ToProto())), signals.RuleWire)
 }

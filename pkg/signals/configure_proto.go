@@ -302,7 +302,7 @@ func formFromProto(m *signalspb.SettingsForm) (*Form, *Error) {
 	if len(m.GetCredentialSlots()) > MaxCredentialSlots {
 		return nil, refuseCount("credential slots")
 	}
-	if len(m.GetTypes()) > MaxSourceTypes {
+	if len(m.GetTypes()) > readHeadroom*MaxSourceTypes {
 		return nil, refuseCount("types")
 	}
 	if holdsNil(m.GetFields()) || holdsNil(m.GetCredentialSlots()) || holdsNil(m.GetTypes()) {
@@ -407,7 +407,7 @@ func testResultFromProto(m *signalspb.TestResult) (*TestResult, *Error) {
 	if len(m.GetChecks()) > MaxTestChecks {
 		return nil, refuseCount("checks")
 	}
-	if len(m.GetSample().GetPoints()) > MaxSamplePoints {
+	if len(m.GetSample().GetPoints()) > readHeadroom*MaxSamplePoints {
 		return nil, refuseCount("points")
 	}
 	if holdsNil(m.GetIssues()) || holdsNil(m.GetChecks()) || holdsNil(m.GetSample().GetPoints()) {
@@ -415,7 +415,7 @@ func testResultFromProto(m *signalspb.TestResult) (*TestResult, *Error) {
 	}
 	out := &TestResult{OK: m.GetOk()}
 	if c := m.GetChoices(); c != nil {
-		if len(c.GetChoices()) > MaxTestChoices {
+		if len(c.GetChoices()) > readHeadroom*MaxTestChoices {
 			return nil, refuseCount("choices")
 		}
 		if holdsNil(c.GetChoices()) {
