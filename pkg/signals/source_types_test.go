@@ -461,3 +461,20 @@ func TestFoundSourcesAreNamesOnly(t *testing.T) {
 	}
 	requireRule(t, many.Validate(), signals.RuleSetting)
 }
+
+func TestATypeThatNoDatasourceCouldSayIsNotOne(t *testing.T) {
+	form := typedForm()
+	form.Types[0].ID = "npm_private_registry"
+	requireRule(t, form.Validate(), signals.RuleSetting)
+	require.Len(t, signals.ConfigureResponse{Settings: &form}.Redacted().Settings.Types, 1)
+}
+
+// A type that needs a sign-in, read from a form with no slot, is not read as one that needs none.
+func TestATypeWhoseSignInCannotBeHadIsLeftOut(t *testing.T) {
+	form := typedForm()
+	form.CredentialSlots = nil
+	form.Types[0].SignInRequired, form.Types[1].TriesSignIn = true, false
+	read := signals.ConfigureResponse{Settings: &form}.Redacted().Settings.Types
+	require.Len(t, read, 1)
+	require.Equal(t, "grafana_cloud", read[0].ID)
+}

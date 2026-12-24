@@ -102,7 +102,7 @@ type TestCheck struct {
 }
 
 // TestChoices are the values that a source offers for one field of a type, such as the data sources inside a Grafana.
-// The field is one that Form.Offerable takes. They are data of the source, which a host shows as text and never as
+// The field is one that Form.Offered takes. They are data of the source, which a host shows as text and never as
 // markup, only after a test that a person confirmed, and never a message of an error.
 type TestChoices struct {
 	// Field is the name of the field.
@@ -172,7 +172,8 @@ func checkSourceTypes(f *Form) *Error {
 }
 
 func checkSourceType(f *Form, t *SourceType) *Error {
-	if !validSettingName(t.ID) {
+	// An id that reads as a secret is refused in a datasource, so no datasource could be of such a type.
+	if !validSettingName(t.ID) || carriesSecret(t.ID) {
 		return refuseFrame(RuleSetting, "the id of a type is not a name")
 	}
 	if t.Name == "" {
@@ -257,18 +258,21 @@ func (t *SourceType) has(field string) bool {
 	return slices.ContainsFunc(t.Fields, func(f SourceField) bool { return f.Name == field })
 }
 
-// Offerable reports whether a test may offer values for the setting: it is a field of the form that is no URL, which a
-// source never chooses for a person, and, when a type is named, a field of that type.
-func (f Form) Offerable(sourceType, setting string) bool {
-	field := f.field(setting)
+// Offered returns the values that a test offers as they are taken for a datasource of the type, and nil when the
+// setting is offered none: one that is not a field of the form, that is a URL, which a source never chooses for a
+// person, or that is not a field of the type, when one is named. Those that are returned are cleaned, and the field
+// takes each. The values that it is given are not changed.
+func (f Form) Offered(sourceType string, offered TestChoices) *TestChoices {
+	field := f.field(offered.Field)
 	if field == nil || field.Type == SettingURL {
-		return false
+		return nil
 	}
-	if sourceType == "" {
-		return true
+	if sourceType != "" {
+		if of := f.sourceType(sourceType); of == nil || !of.has(offered.Field) {
+			return nil
+		}
 	}
-	of := f.sourceType(sourceType)
-	return of != nil && of.has(setting)
+	return offered.cleaned(field)
 }
 
 // urls returns how many fields of the type are URLs.
@@ -536,7 +540,8 @@ func readTypes(f *Form) []SourceType {
 }
 
 // readType returns the type without what is optional of it and breaks a rule, and false for one that cannot be read.
-// A type of which no credential slot is left is such a one: with none it would say that it uses every slot.
+// A type of which no credential slot is left is such a one, since with none it would say that it uses every slot, and
+// so is one that needs a sign-in from a form with no slot, which would otherwise be read as needing none.
 func readType(f *Form, t SourceType) (SourceType, bool) {
 	if !readableHelp(t.Description) {
 		t.Description = ""
@@ -553,11 +558,10 @@ func readType(f *Form, t SourceType) (SourceType, bool) {
 			slots = append(slots, name)
 		}
 	}
-	if len(t.CredentialSlots) > 0 && len(slots) == 0 {
+	if len(slots) == 0 && (len(t.CredentialSlots) > 0 || t.SignInRequired && len(f.CredentialSlots) == 0) {
 		return t, false
 	}
 	t.Kinds, t.Fields, t.CredentialSlots = kinds, readFields(f, t.Fields), slots
-	t.SignInRequired = t.SignInRequired && len(f.CredentialSlots) > 0
 	t.TriesSignIn = t.TriesSignIn && len(f.CredentialSlots) > 0 && f.urls(&t) == 1
 	return t, checkSourceType(f, &t) == nil
 }

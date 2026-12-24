@@ -44,7 +44,8 @@ form := signals.Form{
   host, which shows every field: set it only for what every product needs.
 - A datasource says its type in `Datasource.Type`. It is held to the fields of that type.
 - A save with no type comes from a host built before types. Keep the type that you hold for that id. For an id that
-  you do not hold, work the type out from the values.
+  you do not hold, work the type out from the values. The SDK holds such a save to the form only, not to the type: to
+  hold it to the type that you keep, set the type and call `Form.CheckSave`.
 - List a source with the values of its type only. With one value too many, the host refuses to test it.
 - `Icon` is the name of a glyph or a brand mark of the host. A URL or a path is left out.
 

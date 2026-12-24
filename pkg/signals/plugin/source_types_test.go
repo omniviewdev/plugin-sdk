@@ -464,3 +464,79 @@ func TestACountOfALaterPluginIsCutAsItIsRead(t *testing.T) {
 		require.Equal(t, codes.Internal, status.Code(err), "%v", err)
 	})
 }
+
+// A saved datasource is tested by its id alone: what it is offered is held to the type that it is listed with.
+func TestASavedDatasourceIsOfferedValuesOfItsTypeOnly(t *testing.T) {
+	for name, tc := range map[string]struct {
+		kind string
+		want bool
+	}{"a type with the field": {"cloud", true}, "a type without it": {"open", false}, "no type": {"", true}} {
+		t.Run(name, func(t *testing.T) {
+			saved := newDatasource("https://metrics.example")
+			saved.Type = tc.kind
+			list := signals.ConfigureResponse{List: &signals.DatasourceList{Datasources: []signals.Datasource{saved}}}
+			p := typedProvider(t, func(_ context.Context, r signals.ConfigureRequest) (signals.ConfigureResponse, error) {
+				if r.List != nil {
+					return list, nil
+				}
+				return offering("note"), nil
+			})
+			p.form.Types[1].Fields = of("url", "note")
+			byID := testRequest(signals.Datasource{ID: "d1"})
+			got, err := serveSettings(t, p).Configure(t.Context(), byID)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got.Test.Choices != nil)
+
+			// The client does the same for a plugin whose server does not.
+			form := p.form
+			got, err = signalsplugin.NewClient(serveRogue(t, &rogue{
+				describe: func(context.Context, *signalspb.DescribeRequest) (*signalspb.Catalog, error) {
+					return &signalspb.Catalog{Configure: true}, nil
+				},
+				configure: func(_ context.Context, m *signalspb.ConfigureRequest) (*signalspb.ConfigureResponse, error) {
+					switch {
+					case m.GetSettings() != nil:
+						return signals.ConfigureResponse{Settings: &form}.ToProto(), nil
+					case m.GetList() != nil:
+						return list.ToProto(), nil
+					}
+					return offering("note").ToProto(), nil
+				},
+			})).Configure(t.Context(), byID)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got.Test.Choices != nil)
+		})
+	}
+}
+
+func TestASourceThatWantedASignInOffersNothing(t *testing.T) {
+	answer := offering("note")
+	answer.Test.OK = false
+	answer.Test.Issues = []signals.SettingIssue{{Code: signals.IssueUnauthorized}}
+	p := typedProvider(t, func(context.Context, signals.ConfigureRequest) (signals.ConfigureResponse, error) {
+		return answer, nil
+	})
+	got, err := serveSettings(t, p).Configure(t.Context(), testRequest(newDatasource("https://metrics.example")))
+	require.NoError(t, err)
+	require.Nil(t, got.Test.Choices)
+}
+
+// The client holds what a plugin whose server does not says to what it sent and to the form.
+func TestTheClientHoldsATestToItsRequestAndToTheForm(t *testing.T) {
+	form := urlForm()
+	form.Fields = append(form.Fields, signals.SettingField{Name: "org", Type: signals.SettingInteger})
+	answer := signals.ConfigureResponse{Test: &signals.TestResult{
+		OK:     true,
+		Checks: []signals.TestCheck{{Step: signals.CheckSignedIn, Result: signals.CheckPassed}},
+		Choices: &signals.TestChoices{Field: "org", Choices: []signals.TestChoice{
+			{Value: "abc", Name: "not a number"}, {Value: "7", Name: "Seven"},
+		}},
+	}}
+	got, err := rogueSettings(t, signals.ConfigureResponse{Settings: &form}, answer).
+		Configure(t.Context(), testRequest(newDatasource("https://metrics.example")))
+	require.NoError(t, err)
+	require.Equal(t, signals.CheckSkipped, got.Test.Checks[0].Result, "no sign-in was sent")
+	require.Equal(t, &signals.TestChoices{
+		Field: "org", Choices: []signals.TestChoice{{Value: "7", Name: "Seven"}}, More: true,
+	}, got.Test.Choices)
+}

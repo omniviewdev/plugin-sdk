@@ -815,8 +815,8 @@ func validSettingURL(s string) bool {
 
 // Conform holds what a provider answered to its form. It returns the answer Redacted and without the values of a saved
 // or listed datasource that are of no field of the form, counted in DroppedValues, and refuses an issue of a test that
-// names no field of the form. It cleans the values that a test offers for a field, leaves out any that the field does
-// not take, and all of them for a field that is offered none (Offerable). It does not hold a saved datasource to the
+// names no field of the form. It holds the values that a test offers to the form (Offered), with no type, which the
+// answer does not say. It does not hold a saved datasource to the
 // types and the required fields of the form, which may have changed since it was saved, and it forgets a Type that the
 // form no longer has. The answer that it is given is not changed.
 func (f Form) Conform(r ConfigureResponse) (ConfigureResponse, error) {
@@ -830,11 +830,7 @@ func (f Form) Conform(r ConfigureResponse) (ConfigureResponse, error) {
 	}
 	if r.Test != nil && r.Test.Choices != nil {
 		test := *r.Test
-		if f.Offerable("", test.Choices.Field) {
-			test.Choices = test.Choices.cleaned(f.field(test.Choices.Field))
-		} else {
-			test.Choices = nil
-		}
+		test.Choices = f.Offered("", *test.Choices)
 		r.Test = &test
 	}
 	// What the provider counted is not the count of this answer.
