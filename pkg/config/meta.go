@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -66,7 +67,13 @@ type PluginMeta struct {
 	// Telemetry declares the backend's registry fragment and what the plugin's
 	// pages may record. The host drops page telemetry it does not declare.
 	Telemetry *TelemetrySpec `json:"telemetry,omitempty" yaml:"telemetry,omitempty"`
+	// MinIDEVersion is the oldest Omniview that runs the plugin, such as
+	// 0.37.0. A host that is older refuses to install or start it.
+	MinIDEVersion string `json:"min_ide_version,omitempty" yaml:"min_ide_version,omitempty"`
 }
+
+// releaseVersion is a release of Omniview: three numbers and nothing else, since a host shows it to a person.
+var releaseVersion = regexp.MustCompile(`^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$`)
 
 // VisualsSpec lists the declarative visual packs a plugin ships. Each entry is
 // a pack file path relative to the plugin bundle root; the host validates them.
@@ -89,6 +96,10 @@ func (m *PluginMeta) validateDataDeclarations() error {
 // declaration that it refuses, for a caller that reports the path and not the
 // error text, which can quote a manifest value.
 func (m *PluginMeta) validateDataDeclarationsAt() (string, error) {
+	if m.MinIDEVersion != "" && !releaseVersion.MatchString(m.MinIDEVersion) {
+		return "min_ide_version", errors.New(
+			`plugin.yaml: min_ide_version must be a version such as "0.37.0" (at min_ide_version)`)
+	}
 	if err := m.Telemetry.validate(m.ID, m.Capabilities); err != nil {
 		return "telemetry", err
 	}
@@ -246,6 +257,11 @@ func checkManifest(node *yaml.Node) error {
 			return retiredKeyError(node, key, sentence)
 		}
 	}
+	return manifestError(key, err)
+}
+
+// manifestError is a refusal of the walk under the top-level key.
+func manifestError(key string, err error) error {
 	err = fmt.Errorf("plugin.yaml: %w", err)
 	if key == "telemetry" {
 		return telemetryYAMLError{err}
@@ -417,6 +433,26 @@ func (e pluginIDError) Unwrap() []error {
 // every reader goes through it, and a test fails on any other decode into a
 // PluginMeta. UnmarshalJSON is lenient and does not check the id.
 func (m *PluginMeta) Load(reader io.Reader) error {
+	return m.load(reader, checkManifest)
+}
+
+// LoadRunning is Load for the process of an installed plugin reading its own manifest. A key that this SDK does not
+// know, at any depth, is left out instead of refused, and answered by its key path: a newer packager or host may have
+// written it. A host and `ov plugin pack` use Load.
+func (m *PluginMeta) LoadRunning(reader io.Reader) ([]string, error) {
+	var ignored []string
+	err := m.load(reader, func(root *yaml.Node) error {
+		pruned, key, err := manifestKeys().Prune(root, toleratedRetiredValue)
+		ignored = pruned
+		if err != nil {
+			return manifestError(key, err)
+		}
+		return nil
+	})
+	return ignored, err
+}
+
+func (m *PluginMeta) load(reader io.Reader, check func(*yaml.Node) error) error {
 	decoder := yaml.NewDecoder(reader)
 	var document, extra yaml.Node
 	if err := decoder.Decode(&document); err != nil {
@@ -428,7 +464,7 @@ func (m *PluginMeta) Load(reader io.Reader) error {
 	// Do not dispatch through document.Decode: yaml.v3 skips UnmarshalYAML
 	// entirely for a mapping tagged !!null.
 	root := document.Content[0]
-	if err := checkManifest(root); err != nil {
+	if err := check(root); err != nil {
 		return err
 	}
 	err := decoder.Decode(&extra)

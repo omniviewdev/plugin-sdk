@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing/fstest"
 
+	"golang.org/x/mod/semver"
 	"gopkg.in/yaml.v3"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/agent"
@@ -72,6 +73,7 @@ func verifyIn(ctx context.Context, spool string, opts *VerifyOptions) (contract.
 	}
 	if loaded {
 		findings = append(findings, unmet(found, meta)...)
+		findings = append(findings, unreadableMinimum(found, meta, opts.buildInfo)...)
 	}
 	findings = append(findings, mismatched(found, meta, loaded, opts.buildInfo)...)
 	subject := contract.Plugin{ID: meta.ID, Version: meta.Version}
@@ -302,6 +304,25 @@ func mismatched(found contents, meta config.PluginMeta, loaded bool, read buildI
 		findings[i] = contract.FactsMismatch(field)
 	}
 	return findings
+}
+
+// lastStrictSDK is the newest SDK release whose plugin process ends at a manifest key that it does not know, and that
+// does not know min_ide_version.
+const lastStrictSDK = "v0.69.0"
+
+// unreadableMinimum is K009 for a min_ide_version in front of a binary whose SDK would end the process at it. A build
+// against a local copy of the SDK has no version to go by.
+func unreadableMinimum(found contents, meta config.PluginMeta, read buildInfoReader) []contract.Finding {
+	if meta.MinIDEVersion == "" {
+		return nil
+	}
+	for _, binary := range found.binaries {
+		record, unread := recordIn(read, binary.path)
+		if unread == nil && semver.IsValid(record.sdk) && semver.Compare(record.sdk, lastStrictSDK) <= 0 {
+			return manifestFinding("min_ide_version", "the SDK of the binary cannot read it, so the plugin would not start")
+		}
+	}
+	return nil
 }
 
 // recordIn is the build record of the binary in the file, for whatever platform it was built. The readers of the

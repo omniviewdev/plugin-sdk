@@ -171,6 +171,14 @@
     "telemetry": {
       "$ref": "#/$defs/TelemetrySpec"
     },
+    "min_ide_version": {
+      "type": [
+        "string",
+        "number",
+        "boolean",
+        "null"
+      ]
+    },
     "dependencies": {
       "type": [
         "array",

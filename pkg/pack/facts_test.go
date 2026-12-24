@@ -1,6 +1,8 @@
 package pack_test
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -11,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"testing"
 
@@ -52,6 +55,8 @@ type built struct {
 	serves   []string
 	traits   []string
 	ran      *int
+	// module is the SDK version of the source's module, v0.65.0 where empty.
+	module string
 }
 
 func (b built) tools() pack.Tools {
@@ -70,7 +75,7 @@ func (b built) tools() pack.Tools {
 			}, nil
 		},
 		Module: func(context.Context, string) (pack.Module, error) {
-			return pack.Module{Dir: b.sdk, Version: "v0.65.0", Sum: "h1:a"}, nil
+			return pack.Module{Dir: b.sdk, Version: cmp.Or(b.module, "v0.65.0"), Sum: "h1:a"}, nil
 		},
 		Describe: func(context.Context, string) ([]byte, error) {
 			*b.ran++
@@ -231,6 +236,25 @@ func TestAPackThatFailsWritesNothing(t *testing.T) {
 		"no binary for this platform": {func(t *testing.T, _ *built, opts *pack.Options) {
 			require.NoError(t, os.RemoveAll(filepath.Join(opts.Binaries, hostPlatform)))
 		}, hostPlatform},
+		// The SDK in the plugin's process reads the manifest strictly: one that lacks the key would end the plugin at start.
+		"a minimum Omniview that the plugin's SDK cannot read": {func(t *testing.T, b *built, opts *pack.Options) {
+			path := filepath.Join(b.sdk, "pkg", "contract", "index.json")
+			index, err := os.ReadFile(path)
+			require.NoError(t, err)
+			index = bytes.ReplaceAll(index, []byte(`"key:min_ide_version"`), []byte(`"key:min_ide_versioz"`))
+			require.NoError(t, os.WriteFile(path, index, 0o600))
+			put(t, opts.Dir, "plugin.yaml",
+				"id: backend\nversion: \"1\"\nmin_ide_version: 0.37.0\ncapabilities: [resource, ui]\n")
+		}, "plugin SDK"},
+		// Any key that the plugin's SDK lacks, not only the minimum.
+		"a manifest key that the plugin's SDK does not know": {func(t *testing.T, b *built, opts *pack.Options) {
+			path := filepath.Join(b.sdk, "pkg", "contract", "index.json")
+			index, err := os.ReadFile(path)
+			require.NoError(t, err)
+			index = bytes.ReplaceAll(index, []byte(`"key:category"`), []byte(`"key:categorz"`))
+			require.NoError(t, os.WriteFile(path, index, 0o600))
+			put(t, opts.Dir, "plugin.yaml", "id: backend\nversion: \"1\"\ncategory: cloud\ncapabilities: [resource, ui]\n")
+		}, `does not know the manifest key "category"`},
 		"a trait the index lacks": {func(_ *testing.T, b *built, _ *pack.Options) {
 			b.traits = []string{"notATrait"}
 		}, "notATrait"},
@@ -327,4 +351,43 @@ func TestAHostThatLacksWhatThePluginUsesStopsThePack(t *testing.T) {
 	opts.HostSDK = ""
 	_, err = pack.Build(t.Context(), opts)
 	require.ErrorContains(t, err, "host-sdk")
+}
+
+func TestTheMinimumOmniviewGoesIntoTheArchiveAndItsFacts(t *testing.T) {
+	tools := fake(t)
+	opts := backendPlugin(t, tools)
+	manifest := "id: backend\nversion: 0.1.0\nmin_ide_version: 0.37.0\ncapabilities: [resource, ui]\n"
+	put(t, opts.Dir, "plugin.yaml", manifest)
+	result, err := pack.Build(t.Context(), pack.WithTools(opts, tools.tools()))
+	require.NoError(t, err)
+	_, members := read(t, result.Written[0])
+	require.Equal(t, manifest, members["plugin.yaml"].content)
+	uses := factsOf(t, result.Written[0]).Uses
+	i := slices.IndexFunc(uses, func(use contract.Use) bool { return use.Surface == "sdk/manifest@1" })
+	require.Contains(t, uses[i].Items, "key:min_ide_version")
+}
+
+// The pack's own check is by the source's index; verify has only the build record of the binary.
+func TestVerifyFindsAMinimumOmniviewInFrontOfAnSDKThatCannotReadIt(t *testing.T) {
+	for sdk, verdict := range map[string]contract.VerifyVerdict{
+		"v0.69.0":                               contract.VerifyFail,
+		"v0.65.0":                               contract.VerifyFail,
+		"v0.69.1-0.20261224000000-0123456789ab": contract.VerifyUnverified,
+		"v0.70.0":                               contract.VerifyUnverified,
+	} {
+		t.Run(sdk, func(t *testing.T) {
+			tools := fake(t)
+			tools.versions, tools.module = map[string]string{hostPlatform: sdk}, sdk
+			opts := backendPlugin(t, tools)
+			put(t, opts.Dir, "plugin.yaml",
+				"id: backend\nversion: 0.1.0\nmin_ide_version: 0.37.0\ncapabilities: [resource, ui]\n")
+			result, err := pack.Build(t.Context(), pack.WithTools(opts, tools.tools()))
+			require.NoError(t, err)
+			report := verified(t, tools, pack.VerifyOptions{Archive: result.Written[0]})
+			require.Equal(t, verdict, report.Verdict, report.Findings)
+			if verdict == contract.VerifyFail {
+				require.Contains(t, rules(report), "K009")
+			}
+		})
+	}
 }

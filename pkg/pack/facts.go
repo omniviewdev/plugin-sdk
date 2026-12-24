@@ -16,6 +16,8 @@ import (
 	"slices"
 	"strings"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
@@ -222,6 +224,12 @@ func (p *plugin) readBinaries(ctx context.Context, opts *Options) error {
 	if err = p.readModule(ctx, opts, records[0]); err != nil {
 		return err
 	}
+	// The SDK in the plugin's process may read the manifest strictly: a key that it does not know would end the plugin
+	// at start.
+	if key := unknownKey(p.manifest, p.index); key != "" {
+		return fmt.Errorf("pack: the plugin SDK %s does not know the manifest key %q, so the plugin would not start: "+
+			"build the plugin with a newer SDK", records[0].sdk, key)
+	}
 	for _, binary := range p.binaries {
 		if err = p.sameCopy(binary.path); err != nil {
 			return err
@@ -249,6 +257,31 @@ func (p *plugin) readModule(ctx context.Context, opts *Options, built buildRecor
 	p.indexData, p.indexID = data, digestPrefix+hex.EncodeToString(sum[:])
 	p.snapshots = filepath.Join(p.module.Dir, "pkg", "contract", "snapshots")
 	return nil
+}
+
+// unknownKey is the first top-level key of the manifest that the SDK of index does not have, or "". A retired key is
+// none: the loader that reads one takes only the empty form that earlier tools wrote.
+func unknownKey(manifest []byte, index contract.Index) string {
+	var document yaml.Node
+	if yaml.Unmarshal(manifest, &document) != nil || len(document.Content) != 1 {
+		return "" // The strict load of the manifest has refused it.
+	}
+	var known []contract.Item
+	for _, surface := range index.Surfaces {
+		if strings.HasPrefix(surface.ID, "sdk/manifest@") {
+			known = surface.Items
+		}
+	}
+	const pair = 2
+	content := document.Content[0].Content
+	for i := 0; i+1 < len(content); i += pair {
+		key := content[i].Value
+		if _, retired := config.RetiredKey(key); !retired &&
+			!slices.ContainsFunc(known, func(item contract.Item) bool { return item.Key == "key:"+key }) {
+			return key
+		}
+	}
+	return ""
 }
 
 // sameCopy refuses a development binary that was not built with the SDK of the source. A build against a local copy

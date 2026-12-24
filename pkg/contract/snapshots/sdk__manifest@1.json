@@ -1,12 +1,12 @@
 {
   "id": "sdk/manifest@1",
   "native": "ManifestMajor",
-  "revision": 1,
+  "revision": 2,
   "kind": [
     "schema"
   ],
   "direction": "produced",
-  "digest": "sha256:945eb35dc1be4450dff9eb39e2d64997453dc64055810125f26d1d124975860d",
+  "digest": "sha256:9eaa3d346717c1a63ccb11208548901aeebadfe0f6c44b10c060eb0861738785",
   "items": [
     {
       "key": "key:accent",
@@ -123,6 +123,10 @@
     {
       "key": "key:maintainers[].name",
       "since": 0
+    },
+    {
+      "key": "key:min_ide_version",
+      "since": 2
     },
     {
       "key": "key:name",
