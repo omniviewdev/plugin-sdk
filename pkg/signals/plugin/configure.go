@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/url"
 	"slices"
+	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -100,10 +101,9 @@ func (s *Server) operate(
 		if response, err = form.Conform(response); err != nil {
 			return none, answerRefused(err)
 		}
-		response = offeredOnly(form, request, response,
-			func(ask signals.ConfigureRequest) (signals.ConfigureResponse, error) {
-				return configurer.Configure(ctx, ask)
-			})
+		check, cancel := checking(ctx, request.Deadline)
+		defer cancel()
+		response = offeredOnly(check, form, request, response, configurer.Configure)
 	}
 	if err = response.Validate(request); err != nil {
 		return none, answerRefused(err)
@@ -136,19 +136,34 @@ func (s *Server) readForm(
 	return response.Settings, nil
 }
 
+// checkShare is the part of what is left of a call that the reads that check offered values have: one that does not
+// answer costs the values, and never the test that is finished.
+const checkShare = 4
+
+// checking returns the context of those reads, of a call that has the deadline.
+func checking(ctx context.Context, deadline time.Duration) (context.Context, context.CancelFunc) {
+	if end, ok := ctx.Deadline(); ok {
+		deadline = min(deadline, time.Until(end))
+	}
+	return context.WithTimeout(ctx, deadline/checkShare)
+}
+
+// asking is Configure of a provider or of a client.
+type asking func(context.Context, signals.ConfigureRequest) (signals.ConfigureResponse, error)
+
 // offeredOnly returns the answer with only the values that its test may offer: those that the form takes for the type
 // of what was tested (signals.Form.Offered). That of a saved datasource, which the request names by its id alone, is
 // the one that ask lists it with; when it cannot be read, nothing is offered. The answer that it is given is not
 // changed.
 func offeredOnly(
-	form *signals.Form, request signals.ConfigureRequest, response signals.ConfigureResponse,
-	ask func(signals.ConfigureRequest) (signals.ConfigureResponse, error),
+	ctx context.Context, form *signals.Form, request signals.ConfigureRequest, response signals.ConfigureResponse,
+	ask asking,
 ) signals.ConfigureResponse {
 	if request.Test == nil || response.Test == nil || response.Test.Choices == nil {
 		return response
 	}
 	test := *response.Test
-	if kind, known := testedType(form, request, ask); known {
+	if kind, known := testedType(ctx, form, request, ask); known {
 		test.Choices = form.Offered(kind, *test.Choices)
 	} else {
 		test.Choices = nil
@@ -160,13 +175,12 @@ func offeredOnly(
 // testedType returns the type of the datasource that a test is of, empty for one with none, and false when it cannot
 // be read.
 func testedType(
-	form *signals.Form, request signals.ConfigureRequest,
-	ask func(signals.ConfigureRequest) (signals.ConfigureResponse, error),
+	ctx context.Context, form *signals.Form, request signals.ConfigureRequest, ask asking,
 ) (string, bool) {
 	if !request.Test.ByID() || len(form.Types) == 0 {
 		return request.Test.Type, true
 	}
-	response, err := ask(signals.ConfigureRequest{
+	response, err := ask(ctx, signals.ConfigureRequest{
 		Connection: request.Connection, Deadline: request.Deadline, List: &signals.ListDatasources{},
 	})
 	if err != nil || response.List == nil {
@@ -403,15 +417,16 @@ func (c *Client) Configure(
 	if response.Test.Choices == nil {
 		return response, nil
 	}
-	ask := func(r signals.ConfigureRequest) (signals.ConfigureResponse, error) { return c.Configure(ctx, r) }
-	settings, err := ask(signals.ConfigureRequest{
+	check, cancel := checking(ctx, request.Deadline)
+	defer cancel()
+	settings, err := c.Configure(check, signals.ConfigureRequest{
 		Connection: request.Connection, Deadline: request.Deadline, Settings: &signals.ReadSettings{},
 	})
 	if err != nil {
 		response.Test.Choices = nil
-		return response, nil //nolint:nilerr // The test is answered; only what cannot be held to the form is left out.
+		return response, nil
 	}
-	return offeredOnly(settings.Settings, request, response, ask), nil
+	return offeredOnly(check, settings.Settings, request, response, c.Configure), nil
 }
 
 // What a client knows of whether its plugin serves Configure.

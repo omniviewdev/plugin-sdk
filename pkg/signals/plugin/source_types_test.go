@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -539,4 +540,63 @@ func TestTheClientHoldsATestToItsRequestAndToTheForm(t *testing.T) {
 	require.Equal(t, &signals.TestChoices{
 		Field: "org", Choices: []signals.TestChoice{{Value: "7", Name: "Seven"}}, More: true,
 	}, got.Test.Choices)
+}
+
+// The reads that check the offered values have a part of what is left of the call: a list that does not answer costs
+// the values and never the finished test.
+func TestASlowListCostsTheOfferedValuesAndNotTheTest(t *testing.T) {
+	const deadline = 8 * time.Second
+	byID := testRequest(signals.Datasource{ID: "d1"})
+	byID.Deadline = deadline
+	stuck := func(ctx context.Context, r signals.ConfigureRequest) (signals.ConfigureResponse, error) {
+		if r.List != nil {
+			<-ctx.Done()
+			return signals.ConfigureResponse{}, ctx.Err()
+		}
+		return offering("note"), nil
+	}
+
+	t.Run("the server", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			p := typedProvider(t, stuck)
+			p.form.Types[1].Fields = of("url", "note")
+			server := signalsplugin.NewServer(p, signalsplugin.WithConnections(connections{}),
+				signalsplugin.WithCredentialSlots(func() []string { return []string{"bearer", "open"} }))
+			started := time.Now()
+			got, err := server.Configure(t.Context(), byID.ToProto())
+			require.NoError(t, err)
+			require.True(t, got.GetTest().GetOk())
+			require.Nil(t, got.GetTest().GetChoices())
+			require.Equal(t, deadline/4, time.Since(started))
+		})
+	})
+	t.Run("the client", func(t *testing.T) {
+		form := typedProvider(t, nil).form
+		form.Types[1].Fields = of("url", "note")
+		client := signalsplugin.NewClient(serveRogue(t, &rogue{
+			describe: func(context.Context, *signalspb.DescribeRequest) (*signalspb.Catalog, error) {
+				return &signalspb.Catalog{Configure: true}, nil
+			},
+			configure: func(ctx context.Context, m *signalspb.ConfigureRequest) (*signalspb.ConfigureResponse, error) {
+				switch {
+				case m.GetSettings() != nil:
+					return signals.ConfigureResponse{Settings: &form}.ToProto(), nil
+				case m.GetList() != nil:
+					<-ctx.Done()
+					return nil, ctx.Err()
+				}
+				return offering("note").ToProto(), nil
+			},
+		}))
+		ctx, cancel := context.WithTimeout(t.Context(), deadline)
+		defer cancel()
+		short := byID
+		short.Deadline = 2 * time.Second
+		started := time.Now()
+		got, err := client.Configure(ctx, short)
+		require.NoError(t, err)
+		require.True(t, got.Test.OK)
+		require.Nil(t, got.Test.Choices)
+		require.Less(t, time.Since(started), short.Deadline)
+	})
 }

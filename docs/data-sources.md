@@ -95,5 +95,6 @@ signals.FoundSource{Type: "grafana", Name: "grafana", Where: "Service monitoring
 
 Every member here is additive. A host built before them skips them: it shows one form with every field, and "the test
 passed". It sends no type. Of a later plugin that sends more types, offered values or found sources than the counts
-above, a host reads the first of them, and it leaves out a sample with more points. A plugin built before them answers no types, no checks and no sample, and `Unimplemented` for
+above, a host reads the first of them, and it leaves out a sample with more points. Leaving out is only for reading:
+what your plugin sends is held to the counts, and a test that sends 61 points is refused. A plugin built before them answers no types, no checks and no sample, and `Unimplemented` for
 found sources. You need no `min_ide_version` for any of it.
