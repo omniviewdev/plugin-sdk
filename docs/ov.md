@@ -49,7 +49,7 @@ A binary in describe mode gets `PATH`, the temporary folders and an empty home, 
 min_ide_version: 0.37.0
 ```
 
-Set `min_ide_version` when the plugin needs something that an older Omniview does not do. It is a version such as `0.37.0`: three numbers, with an optional prerelease. Leave the key out when any Omniview runs the plugin.
+Set `min_ide_version` when the plugin needs something that an older Omniview does not do. It is a release such as `0.37.0`: three numbers and nothing else. Leave the key out when any Omniview runs the plugin.
 
 Omniview reads it when a plugin is installed (from a registry, a file or a source folder) and when it starts. An older one says `<plugin> needs Omniview 0.37 or newer` and installs nothing. A development, nightly or prerelease build of Omniview is compared as the release that its source holds.
 

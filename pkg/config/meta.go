@@ -72,12 +72,8 @@ type PluginMeta struct {
 	MinIDEVersion string `json:"min_ide_version,omitempty" yaml:"min_ide_version,omitempty"`
 }
 
-// releaseVersion is a version of Omniview: major.minor.patch, with an optional
-// prerelease and build. maxVersionLength bounds it, since a host shows it.
-var releaseVersion = regexp.MustCompile(
-	`^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`)
-
-const maxVersionLength = 64
+// releaseVersion is a release of Omniview: three numbers and nothing else, since a host shows it to a person.
+var releaseVersion = regexp.MustCompile(`^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$`)
 
 // VisualsSpec lists the declarative visual packs a plugin ships. Each entry is
 // a pack file path relative to the plugin bundle root; the host validates them.
@@ -100,7 +96,7 @@ func (m *PluginMeta) validateDataDeclarations() error {
 // declaration that it refuses, for a caller that reports the path and not the
 // error text, which can quote a manifest value.
 func (m *PluginMeta) validateDataDeclarationsAt() (string, error) {
-	if m.MinIDEVersion != "" && (len(m.MinIDEVersion) > maxVersionLength || !releaseVersion.MatchString(m.MinIDEVersion)) {
+	if m.MinIDEVersion != "" && !releaseVersion.MatchString(m.MinIDEVersion) {
 		return "min_ide_version", errors.New(
 			`plugin.yaml: min_ide_version must be a version such as "0.37.0" (at min_ide_version)`)
 	}
