@@ -41,7 +41,8 @@ var extensionFeatures = []resourcev2.Feature{
 	resourcev2.FeatureAgentValues, resourcev2.FeatureActionRevision, resourcev2.FeatureConnectionSignIn,
 	resourcev2.FeatureConnectionFormerIDs, resourcev2.FeatureCatalogUnread,
 	resourcev2.FeatureConditionsWithoutStatus,
-	// Announced by itself: a host that does not read it loses only a warning, and one that only raised its SDK is not left silently without it.
+	// Announced by itself: a host that does not read it loses only a warning, and one that only raised its
+	// SDK is not left silently without it.
 	resourcev2.FeatureDeletesContents,
 }
 
