@@ -40,6 +40,7 @@ func toTypePresentation(v *TypePresentation) *resourcepb.TypePresentation {
 	if c := v.ConditionsField; c != nil {
 		p.ConditionsField = &resourcepb.ConditionsHint{
 			Path: toFieldPath(c.Path), Type: c.Type, Status: c.Status, Reason: c.Reason, Message: c.Message, Time: c.Time,
+			WithoutStatus: c.WithoutStatus,
 		}
 	}
 	if len(v.StatusConditions) > 0 {
@@ -113,7 +114,7 @@ func (d *adapterDecoder) presentation(p *resourcepb.TypePresentation) *TypePrese
 	if c := p.GetConditionsField(); c != nil {
 		v.ConditionsField = &ConditionsHint{
 			Path: d.fieldPath(c.GetPath()), Type: c.GetType(), Status: c.GetStatus(), Reason: c.GetReason(),
-			Message: c.GetMessage(), Time: c.GetTime(),
+			Message: c.GetMessage(), Time: c.GetTime(), WithoutStatus: c.GetWithoutStatus(),
 		}
 	}
 	if d.err != nil {

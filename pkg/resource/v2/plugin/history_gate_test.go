@@ -25,7 +25,11 @@ const v037Announces = "scopeValuesWatch,derivedFacts,environmentIdentity,history
 
 // thisSDKAnnounces is what Client announces on every call: every extension trait
 // this SDK's host side understands.
-const thisSDKAnnounces = beforeCatalogUnreadAnnounces + ",catalogUnread"
+const thisSDKAnnounces = beforeConditionsWithoutStatusAnnounces + ",conditionsWithoutStatus"
+
+// beforeConditionsWithoutStatusAnnounces is what the client of SDK v0.70.0 announces: every trait of this SDK but
+// conditions that have no status member.
+const beforeConditionsWithoutStatusAnnounces = beforeCatalogUnreadAnnounces + ",catalogUnread"
 
 // beforeCatalogUnreadAnnounces is what the client of SDK v0.67.0 announces: every trait of this SDK but the types a
 // catalog could not read.

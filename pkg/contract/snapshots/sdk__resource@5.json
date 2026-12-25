@@ -1,14 +1,14 @@
 {
   "id": "sdk/resource@5",
   "native": "ResourceWire",
-  "revision": 8,
+  "revision": 9,
   "kind": [
     "proto",
     "wire-json",
     "traits"
   ],
   "direction": "both",
-  "digest": "sha256:910e6722354cc4a228cf6ed9e5880cfd34dc6017061bd1eafefd76ac65e40f33",
+  "digest": "sha256:4a2bd6cb15daa23279940039e20406b103604fd1af907dbee90641970111e7e9",
   "items": [
     {
       "key": "enum:omniview.sdk.common.v1.ConnectionAutoConnectRetry",
@@ -309,6 +309,10 @@
     {
       "key": "field:omniview.resource.v2.ConditionsHint.type=2:singular:string:json=type",
       "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ConditionsHint.without_status=7:singular:bool:json=withoutStatus",
+      "since": 9
     },
     {
       "key": "field:omniview.resource.v2.ConnectionInput.id=2:singular:string:json=id",
@@ -2135,6 +2139,10 @@
       "since": 8
     },
     {
+      "key": "negotiated:trait:conditionsWithoutStatus",
+      "since": 9
+    },
+    {
       "key": "negotiated:trait:connectionFormerIds",
       "since": 7
     },
@@ -3245,6 +3253,10 @@
     {
       "key": "trait:catalogUnread",
       "since": 8
+    },
+    {
+      "key": "trait:conditionsWithoutStatus",
+      "since": 9
     },
     {
       "key": "trait:connectionBrowser",

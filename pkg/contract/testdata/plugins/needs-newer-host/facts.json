@@ -4,7 +4,7 @@
   "uses": [
     {
       "surface": "sdk/resource@5",
-      "required": 9,
+      "required": 999,
       "items": [
         "rpc:omniview.resource.v2.ResourceAncillary.Call:omniview.resource.v2.AncillaryRequest->omniview.resource.v2.AncillaryResponse"
       ]

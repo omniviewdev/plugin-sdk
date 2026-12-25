@@ -274,6 +274,10 @@ message ConditionsHint {
   string reason = 4;
   string message = 5;
   string time = 6;
+  // The conditions have no status member, and status is empty. Sent only on calls
+  // that announce the conditionsWithoutStatus feature; a receiver built before the
+  // field existed drops the whole presentation of a type whose hint has no status.
+  bool without_status = 7;
 }
 
 // KeyField declares one key the records of a type carry: a value at a path of the

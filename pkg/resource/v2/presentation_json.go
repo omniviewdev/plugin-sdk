@@ -188,6 +188,21 @@ func (r *jsonTreeReader) presentationString(limit int) error {
 	return nil
 }
 
+// presentationBool reads true or false.
+func (r *jsonTreeReader) presentationBool() error {
+	if err := r.count(); err != nil {
+		return err
+	}
+	token, err := r.decoder.Token()
+	if err != nil {
+		return invalid("invalid JSON")
+	}
+	if _, ok := token.(bool); !ok {
+		return invalid("presentation flag must be true or false")
+	}
+	return nil
+}
+
 // presentationPath reads a path: an array of at most MaxFieldPathSegments strings
 // of at most MaxFieldPathSegmentBytes bytes.
 func (r *jsonTreeReader) presentationPath() error {
@@ -297,6 +312,9 @@ func (r *jsonTreeReader) presentationConditions() error {
 		}
 		if isConditionMemberKey(key) {
 			return r.presentationString(MaxFieldPathSegmentBytes)
+		}
+		if key == "withoutStatus" {
+			return r.presentationBool()
 		}
 		return invalid(unknownPresentationMember)
 	})
