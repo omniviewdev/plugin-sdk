@@ -184,8 +184,8 @@ const (
 	FeatureStatusConditions Feature = "statusConditions"
 	// FeatureConditionsWithoutStatus is announced by a host that reads
 	// ConditionsHint.WithoutStatus. A plugin sends a hint that says it only on calls that
-	// announce it: a host from before refuses a hint with no status member, and with it
-	// the whole presentation of the type. It is sent the block without the conditions.
+	// announce it: a host from before the field refuses the whole catalog that carries
+	// it, so such a host is sent the block without the conditions.
 	FeatureConditionsWithoutStatus Feature = "conditionsWithoutStatus"
 	// FeatureAgentValues is announced by a host that reads
 	// ResourceType.AgentValues. A plugin sends the member only on calls that

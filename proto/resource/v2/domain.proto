@@ -276,7 +276,7 @@ message ConditionsHint {
   string time = 6;
   // The conditions have no status member, and status is empty. Sent only on calls
   // that announce the conditionsWithoutStatus feature; a receiver built before the
-  // field existed drops the whole presentation of a type whose hint has no status.
+  // field existed refuses the whole catalog that carries it.
   bool without_status = 7;
 }
 

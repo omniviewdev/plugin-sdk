@@ -22,8 +22,8 @@ func withoutStatusConditions(out *resourcepb.Response) {
 }
 
 // withoutConditionsWithoutStatus removes, from each type of an encoded response whose conditions have no status
-// member, the conditions hint and the status conditions that read it. The rest of the block stays: a host that predates
-// such a hint would refuse all of it.
+// member, the conditions hint and the status conditions that read it. The rest of the block stays. A host that predates
+// the field would refuse the whole catalog that carries it.
 func withoutConditionsWithoutStatus(out *resourcepb.Response) {
 	for _, t := range out.GetCatalog().GetTypes() {
 		if p := t.GetPresentation(); p.GetConditionsField().GetWithoutStatus() {

@@ -2033,7 +2033,7 @@ type ConditionsHint struct {
 	Time    string                 `protobuf:"bytes,6,opt,name=time,proto3" json:"time,omitempty"`
 	// The conditions have no status member, and status is empty. Sent only on calls
 	// that announce the conditionsWithoutStatus feature; a receiver built before the
-	// field existed drops the whole presentation of a type whose hint has no status.
+	// field existed refuses the whole catalog that carries it.
 	WithoutStatus bool `protobuf:"varint,7,opt,name=without_status,json=withoutStatus,proto3" json:"without_status,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

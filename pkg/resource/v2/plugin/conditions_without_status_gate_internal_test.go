@@ -24,7 +24,7 @@ func catalogWithoutStatus() resourcev2.Catalog {
 // v0700Announces is what a host of SDK v0.70.0 announces of presentation.
 const v0700Announces = "typePresentation,statusConditions"
 
-// A host from before conditions could have no status member refuses the whole block that holds such a hint, so it is
+// A host from before conditions could have no status member refuses the whole catalog that carries the field, so it is
 // sent the block without the hint and keeps the columns and the status.
 func TestConditionsWithoutStatusReachOnlyHostsThatAnnouncedThem(t *testing.T) {
 	old := sentPresentation(t, catalogWithoutStatus(), v0700Announces)

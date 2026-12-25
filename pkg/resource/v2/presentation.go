@@ -165,7 +165,7 @@ type ConditionsHint struct {
 	// WithoutStatus says that the conditions of the type have no status member: each is listed while it holds, as an
 	// error or a warning is. A host draws them with no verdict of their own. It travels only to a host that announced
 	// FeatureConditionsWithoutStatus; another is sent the block without the conditions.
-	WithoutStatus bool `json:"withoutStatus,omitempty" budget:"free-when-absent"`
+	WithoutStatus bool `budget:"free-when-absent" json:"withoutStatus,omitempty"`
 }
 
 // Validate checks every bound and rule of the declaration. A nil declaration is

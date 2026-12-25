@@ -467,7 +467,7 @@ What a host may conclude:
 
 No verdict is not "fine": Argo CD's conditions are mostly errors and warnings (`ComparisonError`, `SyncError`, `OrphanedResourceWarning`). The verdict of such a type comes from `StatusField`.
 
-A hint that says `WithoutStatus` travels only to a host that announced the `conditionsWithoutStatus` feature. A host from before refuses a hint with no status member and drops the type's whole presentation with it, so it is sent the block without `ConditionsField` and keeps the columns and the status.
+A hint that says `WithoutStatus` travels only to a host that announced the `conditionsWithoutStatus` feature. A host from before the field refuses the whole catalog that carries it, so it is sent the block without `ConditionsField` and keeps the columns and the status.
 
 **Status from a condition.** A type whose status is one of its conditions lists them in `StatusConditions`, as `[]StatusCondition{{Type, True, False}}` (`"statusConditions":[{"type":…,"true":…,"false":…}]` in JSON):
 
