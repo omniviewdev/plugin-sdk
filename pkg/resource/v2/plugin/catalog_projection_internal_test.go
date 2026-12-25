@@ -18,7 +18,8 @@ import (
 // declarations are gated the same way.
 func gatedAnnouncements() []string {
 	traits := []string{
-		"pointReads", "searchMetadata", "typePresentation", "statusConditions", "agentValues", "mutationDryRun", "deletesContents",
+		"pointReads", "searchMetadata", "typePresentation", "statusConditions", "agentValues", "mutationDryRun",
+		"deletesContents",
 	}
 	out := make([]string, 0, 1<<len(traits))
 	for mask := range 1 << len(traits) {
