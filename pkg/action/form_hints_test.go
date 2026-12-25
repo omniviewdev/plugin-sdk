@@ -2,6 +2,7 @@ package action_test
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -11,27 +12,47 @@ func scale(property action.SchemaProperty) action.Descriptor {
 	closed := false
 	return action.Descriptor{
 		ID: "scale", Label: "Scale", Scope: action.ScopeInstance, Effect: action.EffectWrite, FormState: "read-scale",
-		ParamsSchema: &action.Schema{Properties: map[string]action.SchemaProperty{"replicas": property}, AdditionalProperties: &closed},
+		ParamsSchema: &action.Schema{
+			Properties:           map[string]action.SchemaProperty{"replicas": property},
+			AdditionalProperties: &closed,
+		},
 	}
 }
 
 // A default is shown to a person as what the action will do, so one the action could not take is refused,
 // and no default at all stays apart from false and zero.
 func TestSchemaDefaultIsOfItsProperty(t *testing.T) {
+	const (
+		boolean, integer, number = action.SchemaBoolean, action.SchemaInteger, action.SchemaNumber
+		text, object, array      = action.SchemaString, action.SchemaObject, action.SchemaArray
+	)
+	type prop = action.SchemaProperty
+	raw := func(value string) json.RawMessage { return json.RawMessage(value) }
 	for name, test := range map[string]struct {
 		property action.SchemaProperty
 		admitted bool
 	}{
-		"none":            {action.SchemaProperty{Type: action.SchemaBoolean}, true},
-		"false":           {action.SchemaProperty{Type: action.SchemaBoolean, Default: json.RawMessage(`false`)}, true},
-		"zero":            {action.SchemaProperty{Type: action.SchemaInteger, Default: json.RawMessage(`0`)}, true},
-		"in the enum":     {action.SchemaProperty{Type: action.SchemaString, Enum: []string{"a"}, Default: json.RawMessage(`"a"`)}, true},
-		"not in the enum": {action.SchemaProperty{Type: action.SchemaString, Enum: []string{"a"}, Default: json.RawMessage(`"b"`)}, false},
-		"of another type": {action.SchemaProperty{Type: action.SchemaBoolean, Default: json.RawMessage(`"false"`)}, false},
-		"a fraction":      {action.SchemaProperty{Type: action.SchemaInteger, Default: json.RawMessage(`1.5`)}, false},
-		"below minimum":   {action.SchemaProperty{Type: action.SchemaInteger, Minimum: action.Number("1"), Default: json.RawMessage(`0`)}, false},
-		"null":            {action.SchemaProperty{Type: action.SchemaString, Default: json.RawMessage(`null`)}, false},
-		"two values":      {action.SchemaProperty{Type: action.SchemaInteger, Default: json.RawMessage(`1,2`)}, false},
+		"none":            {prop{Type: boolean}, true},
+		"false":           {prop{Type: boolean, Default: raw(`false`)}, true},
+		"zero":            {prop{Type: integer, Default: raw(`0`)}, true},
+		"in the enum":     {prop{Type: text, Enum: []string{"a"}, Default: raw(`"a"`)}, true},
+		"not in the enum": {prop{Type: text, Enum: []string{"a"}, Default: raw(`"b"`)}, false},
+		"of another type": {prop{Type: boolean, Default: raw(`"false"`)}, false},
+		"a fraction":      {prop{Type: integer, Default: raw(`1.5`)}, false},
+		"below minimum":   {prop{Type: integer, Minimum: action.Number("1"), Default: raw(`0`)}, false},
+		"null":            {prop{Type: text, Default: raw(`null`)}, false},
+		"two values":      {prop{Type: integer, Default: raw(`1,2`)}, false},
+		"a second member": {prop{Type: integer, Default: raw(`1,"x":2`)}, false},
+		"too short":       {prop{Type: text, MinLength: new(uint64(2)), Default: raw(`"a"`)}, false},
+		"past int64":      {prop{Type: integer, Default: raw(`18446744073709551615`)}, true},
+		"past uint64":     {prop{Type: integer, Default: raw(`18446744073709551616`)}, false},
+		"past doubles":    {prop{Type: number, Default: raw(`1e400`)}, false},
+		"of an object":    {prop{Type: object, Default: raw(`1`)}, false},
+		"of items":        {prop{Type: array, Items: &prop{Type: integer, Default: raw(`1`)}}, false},
+		"a title":         {prop{Type: boolean, Title: "Force it"}, true},
+		"a long title":    {prop{Type: boolean, Title: strings.Repeat("t", 65)}, false},
+		"two lines":       {prop{Type: boolean, Title: "Force\nit"}, false},
+		"turned text":     {prop{Type: boolean, Title: "Keep \u202edeleteF"}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := action.Validate(scale(test.property))
@@ -67,17 +88,56 @@ func TestFormHintsTravelAndCanBeLeftOut(t *testing.T) {
 	}
 }
 
-// What a plugin does not know it leaves out, and a host must not read that as zero.
-func TestFormStateKeepsUnknownApartFromZero(t *testing.T) {
-	state, err := action.ParseFormState([]byte(`{"fields":{"replicas":{"current":0,"maximum":8,"setBy":"HorizontalPodAutoscaler web","later":1}},"progress":{}}`))
+// A required property is always sent, so a default for it would name what never happens.
+func TestARequiredPropertyHasNoDefault(t *testing.T) {
+	descriptor := scale(action.SchemaProperty{Type: action.SchemaInteger, Default: json.RawMessage(`1`)})
+	descriptor.ParamsSchema.Required = []string{"replicas"}
+	if action.Validate(descriptor) == nil {
+		t.Fatal("admitted")
+	}
+}
+
+// A title is a label: an empty one on the wire is refused, and not read as none.
+func TestAnEmptyTitleIsRefused(t *testing.T) {
+	var schema action.Schema
+	const titled = `{"type":"object","properties":{"a":{"type":"boolean","title":""}}}`
+	if err := json.Unmarshal([]byte(titled), &schema); err == nil {
+		t.Fatalf("admitted: %+v", schema)
+	}
+}
+
+// Every depth is stripped for a host that does not read the hints.
+func TestHintsAreLeftOutAtEveryDepth(t *testing.T) {
+	leaf := action.SchemaProperty{Type: action.SchemaBoolean, Title: "Leaf", Default: json.RawMessage(`true`)}
+	titled := action.SchemaProperty{Type: action.SchemaBoolean, Title: "Item"}
+	full := scale(action.SchemaProperty{Type: action.SchemaObject, Properties: map[string]action.SchemaProperty{
+		"deep": {Type: action.SchemaObject, Properties: map[string]action.SchemaProperty{"leaf": leaf}},
+		"list": {Type: action.SchemaArray, Items: &action.SchemaProperty{Type: action.SchemaArray, Items: &titled}},
+		"rows": {
+			Type: action.SchemaArray,
+			Items: &action.SchemaProperty{
+				Type:       action.SchemaObject,
+				Properties: map[string]action.SchemaProperty{"leaf": leaf},
+			},
+		},
+	}})
+	full.OutputSchema = &action.Schema{Properties: map[string]action.SchemaProperty{"out": titled}}
+	full.Streaming, full.ProgressSchema = true, &action.Schema{
+		Properties: map[string]action.SchemaProperty{"step": titled},
+	}
+	raw, err := json.Marshal(full.WithoutFormHints())
 	if err != nil {
 		t.Fatal(err)
 	}
-	field := state.Fields["replicas"]
-	if field.Current == nil || *field.Current != "0" || field.Minimum != nil {
-		t.Fatalf("absent and zero were mixed up: %+v", field)
+	for _, member := range []string{`"title"`, `"default"`, `"formState"`} {
+		if strings.Contains(string(raw), member) {
+			t.Errorf("%s was left in %s", member, raw)
+		}
 	}
-	if _, err = action.ParseFormState([]byte(`{"fields":{"replicas":{"minimum":3,"maximum":2}}}`)); err == nil {
-		t.Fatal("a range that holds nothing was admitted")
+	if !full.ParamsSchema.HasFormHints() || full.WithoutFormHints().ParamsSchema.HasFormHints() {
+		t.Error("HasFormHints does not follow the depths")
+	}
+	if kept, _ := json.Marshal(full); !strings.Contains(string(kept), `"title":"Leaf"`) {
+		t.Error("the declaration itself was changed")
 	}
 }

@@ -185,6 +185,9 @@ func NewController[T any](cfg Config[T]) (*Controller[T], error) {
 		if err := validateAuthoredActionCatalog(r.Actions, sdkaction.ScopeType); err != nil {
 			return nil, err
 		}
+		if err := validateFormStates(r.Actions); err != nil {
+			return nil, err
+		}
 		if err := validateActionPreviews(r.Actions, r.PreviewAction != nil); err != nil {
 			return nil, err
 		}

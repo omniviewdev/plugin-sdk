@@ -1308,6 +1308,9 @@ func validateNativeQueryDescriptors(queries []NativeQueryDescriptor) error {
 		if err := actionValidationError(sdkaction.ValidateSchema(query.InputSchema)); err != nil {
 			return err
 		}
+		if query.InputSchema.HasFormHints() {
+			return invalid("a native query input takes no schema title or default")
+		}
 	}
 	return nil
 }

@@ -1,17 +1,23 @@
 package action
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/big"
 	"slices"
+	"strconv"
+
+	"github.com/omniviewdev/plugin-sdk/internal/credentialwire"
 )
 
-// formHints admits a property's Title and Default. A default is checked against the property's own
-// assertions: a form that showed one the action would refuse would be wrong.
+// formHints admits a property's Title and Default. A title is one bounded line that a person reads. A default is held
+// to the property's own assertions: a form that showed one the action would refuse would be wrong.
 func (b *schemaBudget) formHints(p SchemaProperty, depth int) error {
 	if p.Title != "" {
+		if len(p.Title) > credentialwire.MaxTitleBytes || !credentialwire.ValidPresentation(p.Title) {
+			return errors.New("schema title must be one short line of plain text")
+		}
 		if err := b.add(depth, 1, len(`,"title":`)); err != nil {
 			return err
 		}
@@ -25,52 +31,72 @@ func (b *schemaBudget) formHints(p SchemaProperty, depth int) error {
 	if err := b.add(depth, 1, len(`,"default":`)+len(p.Default)); err != nil {
 		return err
 	}
-	return checkSchemaDefault(p)
+	_, err := p.DefaultScalar()
+	return err
 }
 
-func checkSchemaDefault(p SchemaProperty) error {
-	decoder := json.NewDecoder(bytes.NewReader(p.Default))
-	decoder.UseNumber()
-	var value any
-	if err := decoder.Decode(&value); err != nil || decoder.InputOffset() != int64(len(p.Default)) {
-		return errors.New("schema default must be one JSON value")
+// defaultMember is the name of a property's stated default.
+const defaultMember = "default"
+
+// DefaultScalar is the stated Default as the value a run is given: of the property's type, within its enum, bounds and
+// minLength. An integer is int64, or uint64 above its range, and a number is a double. It is an error when there is
+// none.
+func (p SchemaProperty) DefaultScalar() (Scalar, error) {
+	bare := p
+	bare.Title, bare.Default = "", nil
+	switch p.Type {
+	case SchemaBoolean, SchemaString, SchemaInteger, SchemaNumber:
+	case SchemaObject, SchemaArray:
+		return Scalar{}, errors.New("only a string, number, integer or boolean property has a schema default")
+	default:
+		return Scalar{}, errors.New("only a string, number, integer or boolean property has a schema default")
 	}
-	switch typed := value.(type) {
-	case bool:
-		if p.Type == SchemaBoolean {
-			return nil
-		}
-	case string:
-		if p.Type == SchemaString && (p.Enum == nil || slices.Contains(p.Enum, typed)) {
-			return nil
-		}
-	case json.Number:
-		if p.Type == SchemaNumber || p.Type == SchemaInteger {
-			return checkNumericDefault(p, typed)
-		}
+	if !json.Valid(p.Default) {
+		return Scalar{}, errors.New("schema default must be one JSON value")
 	}
-	return errors.New("schema default does not fit its property")
+	one := Schema{Properties: map[string]SchemaProperty{defaultMember: bare}, Required: []string{defaultMember}}
+	wrapped := slices.Concat([]byte(`{"`+defaultMember+`":`), p.Default, []byte(`}`))
+	if err := ValidateJSONValue(one, wrapped); err != nil {
+		return Scalar{}, fmt.Errorf("schema default does not fit its property: %w", err)
+	}
+	var out Scalar
+	switch p.Type {
+	case SchemaBoolean:
+		out.Kind = scalarBool
+		return out, json.Unmarshal(p.Default, &out.Bool)
+	case SchemaString:
+		out.Kind = scalarString
+		return out, json.Unmarshal(p.Default, &out.String)
+	case SchemaInteger:
+		exact, ok := new(big.Rat).SetString(string(p.Default))
+		switch {
+		case ok && exact.IsInt() && exact.Num().IsInt64():
+			out.Kind, out.Int = scalarInt, exact.Num().String()
+		case ok && exact.IsInt() && exact.Num().IsUint64():
+			out.Kind, out.Uint = scalarUint, exact.Num().String()
+		default:
+			return Scalar{}, errors.New("schema default is outside the 64-bit integers")
+		}
+		return out, nil
+	case SchemaNumber, SchemaObject, SchemaArray: // the latter two were refused above
+		fallthrough
+	default:
+		number, err := strconv.ParseFloat(string(p.Default), 64)
+		if err != nil {
+			return Scalar{}, errors.New("schema default is outside the doubles")
+		}
+		out.Kind, out.Double = scalarDouble, number
+		return out, nil
+	}
 }
 
-func checkNumericDefault(p SchemaProperty, value json.Number) error {
-	if err := checkSchemaNumber(string(value)); err != nil {
-		return err
-	}
-	exact, ok := new(big.Rat).SetString(string(value))
-	if !ok || (p.Type == SchemaInteger && !exact.IsInt()) {
-		return errors.New("schema default does not fit its property")
-	}
-	if p.Minimum != nil {
-		if minimum, ok := new(big.Rat).SetString(string(*p.Minimum)); ok && exact.Cmp(minimum) < 0 {
-			return errors.New("schema default is below the minimum")
-		}
-	}
-	if p.Maximum != nil {
-		if maximum, ok := new(big.Rat).SetString(string(*p.Maximum)); ok && exact.Cmp(maximum) > 0 {
-			return errors.New("schema default is above the maximum")
-		}
-	}
-	return nil
+// HasFormHints reports whether any property states a Title or a Default. Only an action's descriptor takes them: it is
+// the one declaration that is sent without them to a host that does not read them.
+func (s Schema) HasFormHints() bool { return anyFormHint(s.Properties) }
+
+// HasFormHints reports whether the property, or one within it, states a Title or a Default.
+func (p SchemaProperty) HasFormHints() bool {
+	return anyFormHint(map[string]SchemaProperty{"": p})
 }
 
 // WithoutFormHints returns the descriptor without the members that only help a form: the Title and

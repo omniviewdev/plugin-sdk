@@ -133,6 +133,11 @@ func TestValidateRefusesEveryRule(t *testing.T) {
 		{"param schema of an unknown type", podCheck, func(c *check.Check) {
 			c.Params["odd"] = check.Param{Schema: action.SchemaProperty{Type: "tuple"}, Default: nil}
 		}, noText, "params.*.schema", "not valid in the schema dialect", false, nil},
+		{"param schema with a title", podCheck, func(c *check.Check) {
+			p := c.Params["restarts"]
+			p.Schema.Title = "Restarts"
+			c.Params["restarts"] = p
+		}, noText, "params.*.schema", "no title or default", false, nil},
 		{"param default of the wrong type", podCheck, func(c *check.Check) {
 			p := c.Params["restarts"]
 			p.Default = []byte(`"three"`)

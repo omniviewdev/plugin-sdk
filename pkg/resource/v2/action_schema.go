@@ -24,7 +24,7 @@ func ValidateActionDescriptorRequest(request ActionRequest, descriptor sdkaction
 
 // validateActionDescriptorRequest checks the dispatch lane of an admitted declaration.
 func validateActionDescriptorRequest(request ActionRequest, descriptor sdkaction.Descriptor, streaming bool) error {
-	if request.ExpectedDescriptor != nil && !equalActionDescriptors(*request.ExpectedDescriptor, descriptor) {
+	if request.ExpectedDescriptor != nil && !pinsDescriptor(*request.ExpectedDescriptor, descriptor) {
 		return NewError("RESET_REQUIRED", "Action descriptor changed.")
 	}
 	if descriptor.ID != request.Action {
@@ -42,10 +42,15 @@ func validateActionDescriptorRequest(request ActionRequest, descriptor sdkaction
 	return ValidateActionInput(descriptor, request.Input)
 }
 
+// pinsDescriptor reports whether a run pinned to pinned is a run of declared: of the declaration as it is, or as a host
+// that does not read the form hints was sent it.
+func pinsDescriptor(pinned, declared sdkaction.Descriptor) bool {
+	return equalActionDescriptors(pinned, declared) || equalActionDescriptors(pinned, declared.WithoutFormHints())
+}
+
 func equalActionDescriptors(a, b sdkaction.Descriptor) bool {
-	// What only helps a form changes nothing a run does, and a host that was not sent it pins without it.
-	left, leftErr := json.Marshal(a.WithoutFormHints())
-	right, rightErr := json.Marshal(b.WithoutFormHints())
+	left, leftErr := json.Marshal(a)
+	right, rightErr := json.Marshal(b)
 	return leftErr == nil && rightErr == nil && bytes.Equal(left, right)
 }
 
@@ -226,11 +231,22 @@ func validateResourceActionCatalog(actions []sdkaction.Descriptor, catalogScope 
 			(catalogScope != sdkaction.ScopeType || descriptor.Scope != sdkaction.ScopeInstance) {
 			return invalid("action catalog descriptor scope does not match target")
 		}
-		if id := descriptor.FormState; id != "" && !slices.ContainsFunc(actions, func(other sdkaction.Descriptor) bool {
-			return other.ID == id && other.Scope == descriptor.Scope && other.Effect == sdkaction.EffectRead &&
-				!other.Streaming && other.Confirmation == nil
+	}
+	return nil
+}
+
+// validateFormStates holds what a plugin declares to what a form can run: the action that FormState names is declared
+// with the one that names it, is a finite read of the same scope without a confirmation, and requires no input, since a
+// host has none to send. It is a rule of declarations alone: a host that reads a list without the read, as when it
+// resolves one run, shows a form with no state and keeps the action.
+func validateFormStates(actions []sdkaction.Descriptor) error {
+	for i := range actions {
+		id := actions[i].FormState
+		if id != "" && !slices.ContainsFunc(actions, func(read sdkaction.Descriptor) bool {
+			return read.ID == id && read.Scope == actions[i].Scope && read.Effect == sdkaction.EffectRead && !read.Streaming &&
+				read.Confirmation == nil && (read.ParamsSchema == nil || len(read.ParamsSchema.Required) == 0)
 		}) {
-			return invalid("action form state is not a read action of the same scope")
+			return invalid("action form state does not name a finite read of the same scope without confirmation or input")
 		}
 	}
 	return nil
@@ -490,6 +506,9 @@ func validateActionRegistration(
 	actions []sdkaction.Descriptor, scope sdkaction.Scope, finite, previews, streaming, access bool,
 ) error {
 	if err := validateAuthoredActionCatalog(actions, scope); err != nil {
+		return err
+	}
+	if err := validateFormStates(actions); err != nil {
 		return err
 	}
 	if err := validateActionPreviews(actions, previews); err != nil {

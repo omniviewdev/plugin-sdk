@@ -211,9 +211,10 @@ type Descriptor struct {
 	// finite action that writes: a read has nothing to preview and a stream cannot be
 	// previewed. It is not permission to run the action.
 	Preview PreviewMode `json:"preview,omitempty"`
-	// FormState names a finite read action of the same scope, without a Confirmation, whose result is a
-	// FormState: what a form of this action shows as current. A host runs it when the form opens and when
-	// the object changes, never on a timer. Empty: none, and a form shows no current value.
+	// FormState names a finite read action that the plugin declares with this one, of the same scope, without a
+	// Confirmation and with no required input, whose result is a resourcev2.FormState: what a form of this action
+	// shows as current. A host runs it when the form opens and, when the read declares Follows, again as that says,
+	// never on a timer. A host that does not have the read shows no current value. Empty: none.
 	FormState string `budget:"free-when-absent" json:"formState,omitempty"`
 	// Follows declares what the answer of a read action depends on. It needs a finite read action
 	// without a Confirmation: a host runs it again without asking anyone. Nil declares nothing:

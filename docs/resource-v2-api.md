@@ -1131,20 +1131,46 @@ The keys are the plugin's, not the host's. `ApplyConnectionOverlay` and `UpdateC
 ## What an action's form shows
 
 A host draws a form from `ParamsSchema`. Three members, sent only to a host that announces
-`actionFormHints`, let it show more than keys and empty fields. None of them changes what a run does,
-and a pinned run compares declarations without them.
+`actionFormHints`, let it show more than keys and empty fields. A host that does not announce them is
+sent the actions without them, and pins a run to what it was sent; any other pin must match the
+declaration in full.
 
-- `SchemaProperty.Title` is the label. The key stays the name on the wire.
-- `SchemaProperty.Default` is what the action uses when the property is not sent. A host shows it and
-  never sends it. **No default stated is not `false`, `0` or `""`**: the host shows no value at all.
-  A default must have the property's type and lie within its enum and bounds.
-- `Descriptor.FormState` names a finite read action of the same scope, without a `Confirmation`. Its
-  result is an `action.FormState`. The host runs it when the form opens and when the object changes,
-  never on a timer.
+- `SchemaProperty.Title` is the label: one line of plain text of at most 64 bytes. The key stays the
+  name on the wire.
+- `SchemaProperty.Default` is what the action uses when the property is not sent. It is what runs: the
+  SDK's controller puts it in the input of an absent property before it calls the handler, at any depth
+  of the objects and lists that were sent. A host shows it and never sends it. **No default stated is
+  not `false`, `0` or `""`**: the host shows no value at all. A required property has none, and a
+  default satisfies the property's type, enum, bounds and `minLength`.
+- `Descriptor.FormState` names a read that fills the form.
 
-A member of the state that is absent is **not known**. A plugin that could not read the autoscaler
-states no `minimum`, `maximum` or `setBy`; it does not state the schema's bounds or `0`. A host ignores
-members it does not know.
+Only an action's descriptor takes titles and defaults. A native query's input schema and a check
+param's schema refuse them.
+
+### The read
+
+The named action is declared with the one that names it: a finite read of the same scope, without a
+`Confirmation`, with no required input. A plugin that declares otherwise is refused. A host that reads a
+list without the read (it resolves one run against a list of one) shows the form with no state and
+keeps the action.
+
+Its result is a `resourcev2.FormState`; a handler returns `FormState.Value()` and a host reads it with
+`resourcev2.ParseFormState`, against the asking action's `ParamsSchema`. A field may state `current`, a
+scalar of the property's own type, `minimum` and `maximum` for a numeric property, `unit` and `setBy`.
+A member that is absent is **not known**: a plugin that could not read the autoscaler states no
+`minimum`, `maximum` or `setBy`; it does not state the schema's bounds or `0`.
+
+A host runs the read when the form opens and, when the read declares `Follows`, again when what it
+follows changes, no sooner than its `MinIntervalMs`; never on a timer. A read that the autoscaler
+changes declares the autoscaler's type in `Follows`. And:
+
+1. The state is for one object. A batch is never one read for each object.
+2. Closing the form cancels the read.
+3. An answer whose read began before the latest change is dropped.
+4. An answer never overwrites a field the person has edited.
+
+An empty field shows `current` beside it and sends nothing, so the default applies. Only a required
+field is prefilled with `current`, and it is sent.
 
 ### Example: scale
 
@@ -1159,16 +1185,21 @@ scale := action.Descriptor{
         Required: []string{"replicas"},
     },
 }
+read := action.Descriptor{
+    ID: "read-scale", Label: "Read scale", Scope: action.ScopeInstance, Effect: action.EffectRead, Hidden: true,
+    Follows: &action.Follows{Self: true, Types: []string{"autoscaling::v2::HorizontalPodAutoscaler"}, Where: action.FollowEverywhere},
+}
 ```
 
 `read-scale` answers, for a Deployment that an autoscaler holds between 2 and 8:
 
-```json
-{"fields": {"replicas": {"current": 3, "minimum": 2, "maximum": 8, "unit": "replicas",
-  "setBy": "HorizontalPodAutoscaler web"}}}
+```go
+whole := func(n string) *resourcev2.Value { return &resourcev2.Value{Kind: "int64", Int: n} }
+return resourcev2.FormState{Fields: map[string]resourcev2.FieldState{"replicas": {
+    Current: whole("3"), Minimum: whole("2"), Maximum: whole("8"), Unit: "replicas",
+    SetBy: "HorizontalPodAutoscaler web",
+}}}.Value()
 ```
 
-The form opens on 3, offers 2 to 8 and says that the autoscaler sets other values back. `current` is
-sent only if the person changes the field. With no autoscaler the answer is
-`{"fields": {"replicas": {"current": 3}}}`: the current value, and no range.
-
+`replicas` is required, so the form opens on 3 and sends what stands in the field. It offers 2 to 8 and
+says that the autoscaler sets other values back. With no autoscaler the read states `current` alone.
