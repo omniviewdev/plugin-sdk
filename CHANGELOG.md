@@ -3,6 +3,23 @@
 The contract changes of each release of the SDK, from the snapshots of its surfaces (pkg/contract/snapshots).
 Written by hack/release.sh; do not edit a section by hand.
 
+## v0.71.0 - 2026-12-25
+
+### Contract changes
+
+- `sdk/resource@5`: revision 8 → 9, 3 items added
+
+## Notes for plugin authors: v0.71.0
+
+No surface major moved, and nothing has to change in a plugin.
+
+### Conditions without a status
+
+- `ConditionsHint.WithoutStatus` is for a type whose conditions have no `status`, as those of Argo CD's `Application`. Set
+  either it or `Status`: neither or both is refused.
+- A host that does not announce the feature `conditionsWithoutStatus` gets such a type without its conditions; its
+  columns and its status stay.
+
 ## v0.70.0 - 2026-12-25
 
 ### Contract changes
