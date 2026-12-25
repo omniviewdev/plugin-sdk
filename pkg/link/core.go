@@ -14,6 +14,7 @@ var coreKinds = [...]Kind{
 	{Name: KindAWSProfile, Cardinality: Shared, Strength: Weak, normalize: normalizeProfile},
 	{Name: KindAWSVPCID, Cardinality: Exclusive, Strength: Strong, normalize: normalizeVPCID},
 	{Name: KindDNSName, Cardinality: Shared, Strength: Weak, normalize: normalizeDNS},
+	{Name: KindGitCommit, Cardinality: Shared, Strength: Strong, normalize: normalizeGitCommit},
 	{Name: KindHTTPOrigin, Cardinality: Shared, Strength: Strong, normalize: normalizeOrigin},
 	{Name: KindIPAddress, Cardinality: Shared, Strength: Weak, normalize: normalizeIP},
 	{Name: KindK8sCluster, Cardinality: Exclusive, Strength: Strong, normalize: normalizeUUID},
