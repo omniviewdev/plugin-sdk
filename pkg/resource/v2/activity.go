@@ -1,5 +1,7 @@
 package resourcev2
 
+import "slices"
+
 // ActivityPresentation is safe, data-only presentation independent of business output.
 type ActivityPresentation struct {
 	Title    string            `json:"title"`
@@ -38,6 +40,26 @@ type ResourceNavigationIntent struct {
 type ResourceActionIntent struct {
 	PluginID string        `json:"pluginID"`
 	Request  ActionRequest `json:"request"`
+}
+
+// WithoutFormHints is the presentation as a plugin sends it: the descriptor each resource-action intent pins carries no
+// form hints. Nothing tells these paths what the host reads, and a host from before the hints refuses the whole report
+// or event for one. The host holds the declaration, and a pin without the hints matches it. p is left as it was.
+func (p ActivityPresentation) WithoutFormHints() ActivityPresentation {
+	copied := false
+	for i := range p.Actions {
+		intent := p.Actions[i].Intent
+		if intent == nil || intent.Request.ExpectedDescriptor == nil {
+			continue
+		}
+		if !copied {
+			p.Actions, copied = slices.Clone(p.Actions), true
+		}
+		sent := *intent
+		sent.Request.ExpectedDescriptor = new(intent.Request.ExpectedDescriptor.WithoutFormHints())
+		p.Actions[i].Intent = &sent
+	}
+	return p
 }
 
 type ActivityAction struct {

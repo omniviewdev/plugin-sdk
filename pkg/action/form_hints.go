@@ -28,10 +28,15 @@ func (b *schemaBudget) formHints(p SchemaProperty, depth int) error {
 	if p.Default == nil {
 		return nil
 	}
-	if err := b.add(depth, 1, len(`,"default":`)+len(p.Default)); err != nil {
+	// As encoding/json writes it: compact and HTML-escaped, which is up to six times a character's size.
+	encoded, err := json.Marshal(p.Default)
+	if err != nil {
+		return errors.New("schema default must be one JSON value")
+	}
+	if err = b.add(depth, 1, len(`,"default":`)+len(encoded)); err != nil {
 		return err
 	}
-	_, err := p.DefaultScalar()
+	_, err = p.DefaultScalar()
 	return err
 }
 

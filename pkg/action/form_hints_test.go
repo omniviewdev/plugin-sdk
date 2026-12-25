@@ -141,3 +141,21 @@ func TestHintsAreLeftOutAtEveryDepth(t *testing.T) {
 		t.Error("the declaration itself was changed")
 	}
 }
+
+// A default is written HTML-escaped, which is up to six times its text: the budget counts what is written.
+func TestADefaultIsBudgetedAsItIsWritten(t *testing.T) {
+	written := json.RawMessage(`"<&>` + "\u2028" + `"`)
+	descriptor := scale(action.SchemaProperty{Type: action.SchemaString, Default: written})
+	raw, err := json.Marshal(descriptor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	size, err := action.DescriptorJSONSize(descriptor)
+	if err != nil || size != len(raw) {
+		t.Fatalf("size %d, %v, but %d bytes are written: %s", size, err, len(raw), raw)
+	}
+	long := json.RawMessage(`"` + strings.Repeat("<", 200_000) + `"`)
+	if action.Validate(scale(action.SchemaProperty{Type: action.SchemaString, Default: long})) == nil {
+		t.Fatal("a declaration that its own reader refuses was admitted")
+	}
+}

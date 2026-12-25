@@ -541,7 +541,7 @@ func (s *ancillaryServer) sendActionEvent(
 		if err := resourcev2.ValidateActivityPresentation(*v.Activity); err != nil {
 			return err
 		}
-		payload, err := json.Marshal(v.Activity)
+		payload, err := json.Marshal(v.Activity.WithoutFormHints())
 		if err != nil {
 			return err
 		}
