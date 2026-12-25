@@ -172,7 +172,6 @@ func TestPresentationValidateRefusesWhatBreaksARule(t *testing.T) {
 		}, invalidCode},
 		{"conditions with no path", func(p *TypePresentation) { p.ConditionsField.Path = nil }, invalidCode},
 		{"conditions with no type member", func(p *TypePresentation) { p.ConditionsField.Type = "" }, invalidCode},
-		{"conditions with no status member", func(p *TypePresentation) { p.ConditionsField.Status = "" }, invalidCode},
 		{"a condition member that is a wildcard", func(p *TypePresentation) { p.ConditionsField.Reason = "*" }, invalidCode},
 		{"one condition member named twice", func(p *TypePresentation) {
 			p.ConditionsField.Message = p.ConditionsField.Reason

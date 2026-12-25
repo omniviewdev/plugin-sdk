@@ -50,6 +50,8 @@ type catalogProjection struct {
 	typePresentation bool
 	// statusConditions: TypePresentation.StatusConditions.
 	statusConditions bool
+	// conditionsWithoutStatus: ConditionsHint.WithoutStatus and the hint that says it.
+	conditionsWithoutStatus bool
 	// agentValues: ResourceType.AgentValues.
 	agentValues bool
 	// dryRun: Capability.DryRun.
@@ -70,16 +72,17 @@ type catalogProjection struct {
 // announced, and whether the provider (features) states the traits a declaration needs.
 func catalogProjectionOf(ctx context.Context, features resourcev2.FeatureSet) catalogProjection {
 	return catalogProjection{
-		pointReads:       announcesFeature(ctx, resourcev2.FeaturePointReads),
-		searchMetadata:   announcesFeature(ctx, resourcev2.FeatureSearchMetadata),
-		typePresentation: announcesFeature(ctx, resourcev2.FeatureTypePresentation),
-		statusConditions: announcesFeature(ctx, resourcev2.FeatureStatusConditions),
-		agentValues:      announcesFeature(ctx, resourcev2.FeatureAgentValues),
-		dryRun:           announcesFeature(ctx, resourcev2.FeatureMutationDryRun),
-		dryRunStated:     features.Has(resourcev2.FeatureMutationDryRun),
-		patch:            announcesFeature(ctx, resourcev2.FeatureMutationPatch),
-		patchStated:      features.Has(resourcev2.FeatureMutationPatch),
-		unread:           announcesFeature(ctx, resourcev2.FeatureCatalogUnread),
+		pointReads:              announcesFeature(ctx, resourcev2.FeaturePointReads),
+		searchMetadata:          announcesFeature(ctx, resourcev2.FeatureSearchMetadata),
+		typePresentation:        announcesFeature(ctx, resourcev2.FeatureTypePresentation),
+		statusConditions:        announcesFeature(ctx, resourcev2.FeatureStatusConditions),
+		conditionsWithoutStatus: announcesFeature(ctx, resourcev2.FeatureConditionsWithoutStatus),
+		agentValues:             announcesFeature(ctx, resourcev2.FeatureAgentValues),
+		dryRun:                  announcesFeature(ctx, resourcev2.FeatureMutationDryRun),
+		dryRunStated:            features.Has(resourcev2.FeatureMutationDryRun),
+		patch:                   announcesFeature(ctx, resourcev2.FeatureMutationPatch),
+		patchStated:             features.Has(resourcev2.FeatureMutationPatch),
+		unread:                  announcesFeature(ctx, resourcev2.FeatureCatalogUnread),
 	}
 }
 

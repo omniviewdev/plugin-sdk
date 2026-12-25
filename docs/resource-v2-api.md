@@ -431,7 +431,7 @@ A type may say how it reads as data, so a host can draw a list and a detail of i
 | `Columns` | The columns of a list: `ID` (stable within the type), `Title`, `Path`, `Cell`, `Priority` (0 always shown, 1 wide screens only) and an optional `Description` | 32 columns; `ID` and `Title` 1 to 64 bytes, `Description` up to 256; `ID` unique; `Cell` is `text`, `number`, `bool`, `age`, `time` or `status` |
 | `CreatedField` | Where the creation time is | a `FieldPath` |
 | `StatusField` and `StatusRoles` | Where the status word is (with `StatusConditions`, used when they give no word), and the role of each word: `healthy`, `running`, `progress`, `attention`, `error`, `stopped` or `info` | 64 words of 1 to 128 bytes; a `status` column needs roles |
-| `ConditionsField` | Where the list of conditions is, and the member of each condition that holds its `Type`, `Status`, `Reason`, `Message` and `Time` | `Type` and `Status` are required; each member name is one plain key, and the names differ |
+| `ConditionsField` | Where the list of conditions is, and the member of each condition that holds its `Type`, `Status`, `Reason`, `Message` and `Time` | `Type` is required, and so is exactly one of `Status` and `WithoutStatus` (see below); each member name is one plain key, and the names differ |
 | `StatusConditions` | The type's status word from a named condition: each entry is a condition `Type` and the word when it is `True` and when it is `False` (see below) | 4 entries, each type once; `Type` 1 to 128 bytes; a word up to 128 bytes, at least one of the two set; an author needs `ConditionsField` |
 | `ReadOnlyPaths` | The paths the server owns: a person never writes them and a diff of an edit leaves them out | 64 paths, each once |
 | `Group` | The plugin's own grouping word for its sidebar. A host reads none of it | 64 bytes |
@@ -444,6 +444,30 @@ All text of a presentation (a title, a description, a column id, a group, a stat
 `TypePresentation.Validate` refuses a count or size over its bound with `RESOURCE_LIMIT` and any other violation with `INVALID_REQUEST`. **An author is held to it strictly**: `ValidateAuthoredCatalog` (which a plugin's controller and transport server run), `ToProtoCatalog` and the JSON encoder refuse a catalog with an invalid block, and the JSON decoder refuses the document. **A host that reads a catalog from the wire does not refuse it for one bad block.** `FromProtoCatalog` drops the block of that one type, keeps the type and the rest of the catalog, and counts the drop in `Catalog.Dropped.Presentation` (a count a host reads and a plugin never sets; it is not encoded). The wire walk (`ValidateWire`) still refuses a frame whose counts or texts exceed a bound before the generated decoder builds them, because that bound is what keeps a frame from costing memory. The JSON reader holds the same bounds token by token, before the typed decode builds a column, a path, a role map or a string.
 
 An absent presentation costs the reflection admission nothing, so a catalog whose types declare none is admitted exactly as it was before the member existed. A declaration that is all zero values is valid and says nothing.
+
+**Conditions with no status.** Some types list a condition only while it holds and give it no status member: a list of what is wrong. The author says so with `WithoutStatus` (`"withoutStatus":true` in JSON). A hint with neither `Status` nor `WithoutStatus`, or with both, is refused, so a status member that was forgotten is still told. `StatusConditions` read a status, so an author cannot declare them beside such a hint. Argo CD's Application is the example, with the verdict in a status field of its own:
+
+```go
+resourcev2.TypePresentation{
+	ConditionsField: &resourcev2.ConditionsHint{
+		Path: resourcev2.FieldPath{"status", "conditions"}, Type: "type",
+		Message: "message", Time: "lastTransitionTime", WithoutStatus: true,
+	},
+	StatusField: resourcev2.FieldPath{"status", "health", "status"},
+}
+```
+
+What a host may conclude:
+
+| Case | The host may say |
+| --- | --- |
+| The type declares no status (`WithoutStatus`) | The condition is present. No status column, no "Unknown", no good or bad colour |
+| The type names `Status`, and a condition lacks it or says `Unknown` | Unknown for that condition |
+| The list is empty | No conditions reported. Never "healthy" |
+
+No verdict is not "fine": Argo CD's conditions are mostly errors and warnings (`ComparisonError`, `SyncError`, `OrphanedResourceWarning`). The verdict of such a type comes from `StatusField`.
+
+A hint that says `WithoutStatus` travels only to a host that announced the `conditionsWithoutStatus` feature. A host from before the field refuses the whole catalog that carries it, so it is sent the block without `ConditionsField` and keeps the columns and the status.
 
 **Status from a condition.** A type whose status is one of its conditions lists them in `StatusConditions`, as `[]StatusCondition{{Type, True, False}}` (`"statusConditions":[{"type":…,"true":…,"false":…}]` in JSON):
 

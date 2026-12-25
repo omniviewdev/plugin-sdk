@@ -154,14 +154,18 @@ type StatusCondition struct {
 }
 
 // ConditionsHint says where the conditions of a record are and which member of each
-// condition holds what. Type and Status are required; the rest are optional.
+// condition holds what. Type is required, and so is exactly one of Status and WithoutStatus; the rest are optional.
 type ConditionsHint struct {
 	Path    FieldPath `json:"path"`
 	Type    string    `json:"type"`
-	Status  string    `json:"status"`
+	Status  string    `json:"status,omitempty"`
 	Reason  string    `json:"reason,omitempty"`
 	Message string    `json:"message,omitempty"`
 	Time    string    `json:"time,omitempty"`
+	// WithoutStatus says that the conditions of the type have no status member: each is listed while it holds, as an
+	// error or a warning is. A host draws them with no verdict of their own. It travels only to a host that announced
+	// FeatureConditionsWithoutStatus; another is sent the block without the conditions.
+	WithoutStatus bool `budget:"free-when-absent" json:"withoutStatus,omitempty"`
 }
 
 // Validate checks every bound and rule of the declaration. A nil declaration is
@@ -236,6 +240,9 @@ func (p *TypePresentation) validateAuthored() error {
 	}
 	if p != nil && len(p.StatusConditions) > 0 && p.ConditionsField == nil {
 		return invalid("presentation has status conditions and no conditions field")
+	}
+	if p != nil && len(p.StatusConditions) > 0 && p.ConditionsField.WithoutStatus {
+		return invalid("presentation has status conditions and its conditions have no status")
 	}
 	return nil
 }
@@ -336,8 +343,11 @@ func validateConditionsHint(c *ConditionsHint) error {
 	if err := validateFieldPath(c.Path); err != nil {
 		return err
 	}
-	if c.Type == "" || c.Status == "" {
-		return invalid("presentation conditions name no type or status member")
+	if c.Type == "" {
+		return invalid("presentation conditions name no type member")
+	}
+	if (c.Status == "") != c.WithoutStatus {
+		return invalid("presentation conditions name a status member or say that they have none, one of the two")
 	}
 	members := [...]string{c.Type, c.Status, c.Reason, c.Message, c.Time}
 	for i, member := range members {
@@ -575,7 +585,7 @@ func (c *ConditionsHint) UnmarshalJSON(data []byte) error {
 	}
 	type plain ConditionsHint
 	var out plain
-	if _, err := decodeDomainObject(data, &out, "path", "type", "status"); err != nil {
+	if _, err := decodeDomainObject(data, &out, "path", "type"); err != nil {
 		return err
 	}
 	value := ConditionsHint(out)

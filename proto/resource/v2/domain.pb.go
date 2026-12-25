@@ -2024,13 +2024,17 @@ func (x *ColumnHint) GetDescription() string {
 // ConditionsHint says where the list of conditions is and which member of each
 // condition holds what.
 type ConditionsHint struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Path          *FieldPath             `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
-	Type          string                 `protobuf:"bytes,2,opt,name=type,proto3" json:"type,omitempty"`
-	Status        string                 `protobuf:"bytes,3,opt,name=status,proto3" json:"status,omitempty"`
-	Reason        string                 `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
-	Message       string                 `protobuf:"bytes,5,opt,name=message,proto3" json:"message,omitempty"`
-	Time          string                 `protobuf:"bytes,6,opt,name=time,proto3" json:"time,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Path    *FieldPath             `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	Type    string                 `protobuf:"bytes,2,opt,name=type,proto3" json:"type,omitempty"`
+	Status  string                 `protobuf:"bytes,3,opt,name=status,proto3" json:"status,omitempty"`
+	Reason  string                 `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	Message string                 `protobuf:"bytes,5,opt,name=message,proto3" json:"message,omitempty"`
+	Time    string                 `protobuf:"bytes,6,opt,name=time,proto3" json:"time,omitempty"`
+	// The conditions have no status member, and status is empty. Sent only on calls
+	// that announce the conditionsWithoutStatus feature; a receiver built before the
+	// field existed refuses the whole catalog that carries it.
+	WithoutStatus bool `protobuf:"varint,7,opt,name=without_status,json=withoutStatus,proto3" json:"without_status,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2105,6 +2109,13 @@ func (x *ConditionsHint) GetTime() string {
 		return x.Time
 	}
 	return ""
+}
+
+func (x *ConditionsHint) GetWithoutStatus() bool {
+	if x != nil {
+		return x.WithoutStatus
+	}
+	return false
 }
 
 // KeyField declares one key the records of a type carry: a value at a path of the
@@ -4913,14 +4924,15 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"\x04path\x18\x03 \x01(\v2\x1f.omniview.resource.v2.FieldPathR\x04path\x12\x12\n" +
 	"\x04cell\x18\x04 \x01(\tR\x04cell\x12\x1a\n" +
 	"\bpriority\x18\x05 \x01(\x05R\bpriority\x12 \n" +
-	"\vdescription\x18\x06 \x01(\tR\vdescription\"\xb7\x01\n" +
+	"\vdescription\x18\x06 \x01(\tR\vdescription\"\xde\x01\n" +
 	"\x0eConditionsHint\x123\n" +
 	"\x04path\x18\x01 \x01(\v2\x1f.omniview.resource.v2.FieldPathR\x04path\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x12\x16\n" +
 	"\x06status\x18\x03 \x01(\tR\x06status\x12\x16\n" +
 	"\x06reason\x18\x04 \x01(\tR\x06reason\x12\x18\n" +
 	"\amessage\x18\x05 \x01(\tR\amessage\x12\x12\n" +
-	"\x04time\x18\x06 \x01(\tR\x04time\"\xa4\x01\n" +
+	"\x04time\x18\x06 \x01(\tR\x04time\x12%\n" +
+	"\x0ewithout_status\x18\a \x01(\bR\rwithoutStatus\"\xa4\x01\n" +
 	"\bKeyField\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x14\n" +
