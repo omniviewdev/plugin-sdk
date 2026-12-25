@@ -1127,3 +1127,48 @@ A host that predates the member refuses a connection that has it, and with it ev
 The keys are the plugin's, not the host's. `ApplyConnectionOverlay` and `UpdateConnection` discard submitted keys. An override inherits keys only when its private data is nil and its `ID`, `UID` and `Data` match the native profile or, failing that, the previous effective profile. A change of target drops the keys until the plugin lists them again. `UpdateConnection` returns the effective keys.
 
 `link.SPKIDigests` writes the certificates of a PEM bundle as values of `x509.spki`: for each `CERTIFICATE` block that parses, the lower-case hex SHA-256 of its `SubjectPublicKeyInfo`. It returns the first `link.MaxConnectionKeys` distinct values in sorted order, or none when the input exceeds `link.MaxSPKIBundleBytes` (1 MiB). Every plugin that holds a certificate authority as a key hashes it with this function and no other. A cluster whose configuration skips the verification of TLS states no authority, and the pair rule (`link.PairRules`: the authority and the origin of its API server) links it to no cluster.
+
+## What an action's form shows
+
+A host draws a form from `ParamsSchema`. Three members, sent only to a host that announces
+`actionFormHints`, let it show more than keys and empty fields. None of them changes what a run does,
+and a pinned run compares declarations without them.
+
+- `SchemaProperty.Title` is the label. The key stays the name on the wire.
+- `SchemaProperty.Default` is what the action uses when the property is not sent. A host shows it and
+  never sends it. **No default stated is not `false`, `0` or `""`**: the host shows no value at all.
+  A default must have the property's type and lie within its enum and bounds.
+- `Descriptor.FormState` names a finite read action of the same scope, without a `Confirmation`. Its
+  result is an `action.FormState`. The host runs it when the form opens and when the object changes,
+  never on a timer.
+
+A member of the state that is absent is **not known**. A plugin that could not read the autoscaler
+states no `minimum`, `maximum` or `setBy`; it does not state the schema's bounds or `0`. A host ignores
+members it does not know.
+
+### Example: scale
+
+```go
+scale := action.Descriptor{
+    ID: "scale", Label: "Scale", Scope: action.ScopeInstance, Effect: action.EffectWrite,
+    FormState: "read-scale",
+    ParamsSchema: &action.Schema{
+        Properties: map[string]action.SchemaProperty{
+            "replicas": {Type: action.SchemaInteger, Title: "Replicas", Minimum: action.Number("0")},
+        },
+        Required: []string{"replicas"},
+    },
+}
+```
+
+`read-scale` answers, for a Deployment that an autoscaler holds between 2 and 8:
+
+```json
+{"fields": {"replicas": {"current": 3, "minimum": 2, "maximum": 8, "unit": "replicas",
+  "setBy": "HorizontalPodAutoscaler web"}}}
+```
+
+The form opens on 3, offers 2 to 8 and says that the autoscaler sets other values back. `current` is
+sent only if the person changes the field. With no autoscaler the answer is
+`{"fields": {"replicas": {"current": 3}}}`: the current value, and no range.
+

@@ -187,6 +187,10 @@ const (
 	// announce it: a host from before the field refuses the whole catalog that carries
 	// it, so such a host is sent the block without the conditions.
 	FeatureConditionsWithoutStatus Feature = "conditionsWithoutStatus"
+	// FeatureActionFormHints is announced by a host that reads SchemaProperty.Title and Default and
+	// action.Descriptor.FormState. A plugin sends them only on calls that announce it: a host from before
+	// them refuses a catalog that carries one, so it is sent the actions without them.
+	FeatureActionFormHints Feature = "actionFormHints"
 	// FeatureAgentValues is announced by a host that reads
 	// ResourceType.AgentValues. A plugin sends the member only on calls that
 	// announce it, so a host that predates it never receives a field its strict
@@ -283,6 +287,7 @@ var knownFeatures = []Feature{
 	FeatureConnectionMetadata,
 	FeatureCatalogUnread,
 	FeatureConditionsWithoutStatus,
+	FeatureActionFormHints,
 }
 
 // KnownFeatures returns every transport trait that this SDK announces or states, in the order of the table. Each call
@@ -317,6 +322,7 @@ var negotiatedFeatures = []Feature{
 	FeatureMutationPatch,
 	FeatureCatalogUnread,
 	FeatureConditionsWithoutStatus,
+	FeatureActionFormHints,
 }
 
 // NegotiatedFeatures returns the traits that are announced before they are stated, in the order of the table. Each

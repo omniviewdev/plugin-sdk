@@ -32,6 +32,12 @@ func appendSchemaJSON(dst []byte, p SchemaProperty, root bool) []byte {
 	if !root {
 		dst = appendSchemaDescription(dst, &p)
 	}
+	if p.Title != "" {
+		dst = appendQuotedJSON(append(dst, `,"title":`...), p.Title)
+	}
+	if p.Default != nil {
+		dst = append(append(dst, `,"default":`...), p.Default...)
+	}
 	if p.Enum != nil {
 		dst = appendSchemaStrings(append(dst, `,"enum":`...), p.Enum)
 	}

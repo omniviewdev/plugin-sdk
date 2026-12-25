@@ -1,14 +1,14 @@
 {
   "id": "sdk/resource@5",
   "native": "ResourceWire",
-  "revision": 9,
+  "revision": 10,
   "kind": [
     "proto",
     "wire-json",
     "traits"
   ],
   "direction": "both",
-  "digest": "sha256:4a2bd6cb15daa23279940039e20406b103604fd1af907dbee90641970111e7e9",
+  "digest": "sha256:cac18ff3ac73882a5cfa5809e9c9dedbdc92484a6bbedccfa5affe1896d47b06",
   "items": [
     {
       "key": "enum:omniview.sdk.common.v1.ConnectionAutoConnectRetry",
@@ -2119,6 +2119,10 @@
       "since": 2
     },
     {
+      "key": "negotiated:trait:actionFormHints",
+      "since": 10
+    },
+    {
       "key": "negotiated:trait:actionPreview",
       "since": 2
     },
@@ -2325,6 +2329,10 @@
     {
       "key": "prop:action.Descriptor.follows:action.Follows:optional",
       "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.formState:string:optional",
+      "since": 10
     },
     {
       "key": "prop:action.Descriptor.group:string:optional",
@@ -3233,6 +3241,10 @@
     {
       "key": "trait:actionCatalog",
       "since": 0
+    },
+    {
+      "key": "trait:actionFormHints",
+      "since": 10
     },
     {
       "key": "trait:actionPreview",

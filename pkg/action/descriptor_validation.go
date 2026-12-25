@@ -135,6 +135,9 @@ func inspectDescriptor(d *Descriptor) (actionFootprint, error) {
 	if d.ConnectionOwner != "" && d.Availability != nil && d.Availability.Provider != nil {
 		return actionFootprint{}, errors.New("action provider availability cannot be combined with a connection owner")
 	}
+	if d.FormState != "" && (d.ParamsSchema == nil || d.FormState == d.ID) {
+		return actionFootprint{}, errors.New("action form state requires a params schema and another action")
+	}
 	if d.ProgressSchema != nil && !d.Streaming {
 		return actionFootprint{}, errors.New("action progress schema requires streaming")
 	}
@@ -175,8 +178,9 @@ func inspectDescriptor(d *Descriptor) (actionFootprint, error) {
 	size := actionContainer()
 	for _, field := range [...]struct{ name, value string }{
 		{"id", d.ID}, {"label", d.Label}, {"description", d.Description}, {"icon", d.Icon}, {"connectionOwner", d.ConnectionOwner},
+		{"formState", d.FormState},
 	} {
-		if field.name == "connectionOwner" && field.value == "" {
+		if (field.name == "connectionOwner" || field.name == "formState") && field.value == "" {
 			continue
 		}
 		if len(field.value) > maxDescriptorBytes-size.bytes {

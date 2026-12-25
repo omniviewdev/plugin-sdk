@@ -71,6 +71,23 @@ func schemaPropertyFromJSON(raw any) (SchemaProperty, error) {
 			}
 			p.Description = text
 			p.explicitEmptyDescription = text == ""
+		case "title":
+			text, ok := value.(string)
+			if !ok || text == "" {
+				return SchemaProperty{}, errors.New("schema title must be a non-empty string")
+			}
+			p.Title = text
+		case "default":
+			switch value.(type) {
+			case string, bool, json.Number:
+			default:
+				return SchemaProperty{}, errors.New("schema default must be a string, a number or a boolean")
+			}
+			text, err := json.Marshal(value)
+			if err != nil {
+				return SchemaProperty{}, err
+			}
+			p.Default = text
 		case "required", "enum":
 			list, err := schemaStrings(value)
 			if err != nil {

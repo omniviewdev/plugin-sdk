@@ -108,7 +108,7 @@ func TestActionExpectedDescriptorDecodersRejectLegacyAndMalformedJSON(t *testing
 		"null schema":          `{` + current + `,"paramsSchema":null}`,
 		"implicit object root": `{` + current + `,"paramsSchema":{"properties":{}}}`,
 		"nested duplicate":     `{` + current + `,"paramsSchema":{"type":"object","properties":{"n":{"type":"integer","minimum":1,"minimum":2}}}}`,
-		"unsupported keyword":  `{` + current + `,"paramsSchema":{"type":"object","properties":{"n":{"type":"integer","default":1}}}}`,
+		"unsupported keyword":  `{` + current + `,"paramsSchema":{"type":"object","properties":{"n":{"type":"integer","examples":1}}}}`,
 		"tools ownership":      `{` + current + `,"connectionOwner":"resource"}`,
 	} {
 		t.Run(name, func(t *testing.T) {

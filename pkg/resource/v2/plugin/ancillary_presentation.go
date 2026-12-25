@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"encoding/json"
+	"slices"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -203,6 +204,12 @@ func (s *ancillaryServer) actionCatalog(
 	}
 	if err = resourcev2.ValidateActionCatalogResponse(route, r.Type, v); err != nil {
 		return nil, err
+	}
+	if !announcesFeature(ctx, resourcev2.FeatureActionFormHints) {
+		v = slices.Clone(v) // The provider's own declarations stay whole.
+		for i := range v {
+			v[i] = v[i].WithoutFormHints()
+		}
 	}
 	return encodePresentationJSON(v)
 }

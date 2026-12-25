@@ -43,8 +43,9 @@ func validateActionDescriptorRequest(request ActionRequest, descriptor sdkaction
 }
 
 func equalActionDescriptors(a, b sdkaction.Descriptor) bool {
-	left, leftErr := json.Marshal(a)
-	right, rightErr := json.Marshal(b)
+	// What only helps a form changes nothing a run does, and a host that was not sent it pins without it.
+	left, leftErr := json.Marshal(a.WithoutFormHints())
+	right, rightErr := json.Marshal(b.WithoutFormHints())
 	return leftErr == nil && rightErr == nil && bytes.Equal(left, right)
 }
 
@@ -224,6 +225,12 @@ func validateResourceActionCatalog(actions []sdkaction.Descriptor, catalogScope 
 		if descriptor.Scope != catalogScope &&
 			(catalogScope != sdkaction.ScopeType || descriptor.Scope != sdkaction.ScopeInstance) {
 			return invalid("action catalog descriptor scope does not match target")
+		}
+		if id := descriptor.FormState; id != "" && !slices.ContainsFunc(actions, func(other sdkaction.Descriptor) bool {
+			return other.ID == id && other.Scope == descriptor.Scope && other.Effect == sdkaction.EffectRead &&
+				!other.Streaming && other.Confirmation == nil
+		}) {
+			return invalid("action form state is not a read action of the same scope")
 		}
 	}
 	return nil

@@ -31,6 +31,14 @@ type SchemaProperty struct {
 	Required             []string                  `json:"required,omitzero"`
 	AdditionalProperties *bool                     `json:"additionalProperties,omitempty"`
 	Items                *SchemaProperty           `json:"items,omitempty"`
+	// Title is what a person reads in place of the property's key, which stays the name on the wire.
+	// Empty: none is stated.
+	Title string `budget:"free-when-absent" json:"title,omitempty"`
+	// Default is the value the action uses when the property is not sent, as its JSON text: false, 30 or
+	// "fast". Nil: none is stated, which is not false, zero or empty. A host shows it and never sends it.
+	// Only a string, number, integer or boolean property has one, of its own type and within its enum and
+	// bounds.
+	Default json.RawMessage `budget:"free-when-absent" json:"default,omitempty"`
 
 	explicitEmptyDescription bool
 }
@@ -83,6 +91,7 @@ func cloneSchemaProperty(p SchemaProperty) SchemaProperty {
 	p.Properties = cloneSchemaProperties(p.Properties)
 	p.Required = slices.Clone(p.Required)
 	p.Enum = slices.Clone(p.Enum)
+	p.Default = slices.Clone(p.Default)
 	p.AdditionalProperties = cloneSchemaPointer(p.AdditionalProperties)
 	p.MinLength = cloneSchemaPointer(p.MinLength)
 	p.Minimum = cloneSchemaPointer(p.Minimum)
