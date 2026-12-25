@@ -3,6 +3,45 @@
 The contract changes of each release of the SDK, from the snapshots of its surfaces (pkg/contract/snapshots).
 Written by hack/release.sh; do not edit a section by hand.
 
+## v0.72.0 - 2026-12-25
+
+### Contract changes
+
+- `sdk/activity@1`: revision 1 → 5, 37 items added
+- `sdk/resource@5`: revision 9 → 14, 44 items added
+
+## Notes for plugin authors: v0.72.0
+
+No surface major moved, and nothing has to change in a plugin. An older host gets what it knows; the SDK leaves out the
+rest.
+
+### How a run stands
+
+- `ActivityPresentation.Run` says more than one progress bar: its phases, groups with counts, items such as the Pod that
+  crashes or the row that was refused, and the end of a log. A reported task and the events of a streaming action can
+  carry it. `docs/quickstart.md` has an example that imports a file.
+- It is only shown, so a mistake in it never ends the work: a wrong part is left out and counted, and the plugin's log
+  names the first mistake.
+- The limits are 16 phases, 64 groups, 200 items, 50 lines of log and 64 KB. What failed is kept first. Do not put a
+  secret into a reason or a message.
+
+### Forms of actions
+
+- `SchemaProperty.Title` is the label of a field, and `SchemaProperty.Default` what the action uses when the field is not
+  sent. The SDK puts the default into the input before it calls the handler.
+- `Descriptor.FormState` names a read that gives a form its current values and bounds.
+
+### The system that a connection points at
+
+- `types.Connection.Target` is an opaque name of the system. The same connection with another target is another system:
+  the SDK retires its running client, on every host. Leave it empty when it is not known. It holds no secret.
+
+### For hosts
+
+- `Client.Announce` names the features that ask something of the host: `activityRun`, `actionFormHints` and
+  `connectionTarget`. The SDK does not announce these for a host that only raises its version, and drops their members
+  when they come unasked.
+
 ## v0.71.0 - 2026-12-25
 
 ### Contract changes
