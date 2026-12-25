@@ -78,6 +78,11 @@ func ValidateActivityPresentation(p ActivityPresentation) error {
 			return NewError("INVALID_REQUEST", "Unknown activity action kind.")
 		}
 	}
+	if p.Run != nil {
+		if err := validateActivityRun(*p.Run); err != nil {
+			return err
+		}
+	}
 	encoded, err := json.Marshal(p)
 	if err != nil || len(encoded) > MaxActivityPresentationBytes {
 		return NewError("INVALID_REQUEST", "Activity presentation exceeds limit.")

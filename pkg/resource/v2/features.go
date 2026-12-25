@@ -81,6 +81,12 @@ const (
 	// A plugin states it and sends affected events only to a host that announces it.
 	// It does not guarantee that a provider reports evidence for any given action.
 	FeatureActionReceipts Feature = "actionReceipts"
+	// FeatureActivityRun is announced by a host that keeps ActivityPresentation.Run. A plugin sends the
+	// member only to a host that announced it: with the call for an action, and once when the host binds the
+	// activity reporter. Any other host is sent the rest of the presentation.
+	// The host announces it itself, where it takes the run out of what it records: plugin.Client.Announce
+	// and activity.RunKeeper. The SDK announces it for no host, and drops a run that comes unasked.
+	FeatureActivityRun Feature = "activityRun"
 	// FeatureActionPreview is stated by a plugin whose SDK answers a dry run: a request
 	// with dry_run set goes to the provider's PreviewAction, never to its Action, and is
 	// answered with a Preview. A host that reads previews announces it with every call,
@@ -151,6 +157,8 @@ const (
 	// reaches: types.Connection.Target. A plugin sends it only on calls that announce
 	// it, for the reason that FeatureConnectionKeys gives. A plugin states nothing
 	// for it: a connection with no Target says that it is not known.
+	// It asks the host not to go on by itself when the Target changed, so the host announces it with
+	// plugin.Client.Announce. The SDK announces it for no host.
 	FeatureConnectionTarget Feature = "connectionTarget"
 	// FeaturePointReads is announced by a host that reads Dimension.SelectsID and
 	// opens point reads (see ScopeForPointRead). A plugin sends the declaration only
@@ -195,13 +203,16 @@ const (
 	// FeatureActionFormHints is announced by a host that reads SchemaProperty.Title and Default and
 	// action.Descriptor.FormState. A plugin sends them only on calls that announce it: a host from before
 	// them refuses a catalog that carries one, so it is sent the actions without them.
+	// It asks the host to show the defaults that a run fills in, so the host announces it with
+	// plugin.Client.Announce. The SDK announces it for no host.
 	FeatureActionFormHints Feature = "actionFormHints"
 	// FeatureAgentValues is announced by a host that reads
 	// ResourceType.AgentValues. A plugin sends the member only on calls that
 	// announce it, so a host that predates it never receives a field its strict
 	// admission would refuse; such a host may hide nothing by type. A plugin built
-	// on an SDK without the member declares none. A host announces it only once it
-	// applies ResourceType.HiddenFromAgents.
+	// on an SDK without the member declares none. The SDK announces it for every host:
+	// a host that forgot to would never learn that a type is to be hidden from agents.
+	// A host that lets agents read applies ResourceType.HiddenFromAgents.
 	FeatureAgentValues Feature = "agentValues"
 	// FeatureMutationDryRun is stated by a plugin whose SDK reads MutationRequest.DryRun
 	// and Capability.DryRun, and refuses a dry run, before its provider is called, for a
@@ -275,6 +286,7 @@ var knownFeatures = []Feature{
 	FeatureActionCancellation,
 	FeaturePreparedActions,
 	FeatureActionReceipts,
+	FeatureActivityRun,
 	FeatureActionPreview,
 	FeatureActionRevision,
 	FeatureActionAccess,
@@ -312,6 +324,7 @@ var negotiatedFeatures = []Feature{
 	FeatureHistoryDeclarations,
 	FeatureActionCancellation,
 	FeatureActionReceipts,
+	FeatureActivityRun,
 	FeatureActionPreview,
 	FeatureActionRevision,
 	FeatureActionAccess,

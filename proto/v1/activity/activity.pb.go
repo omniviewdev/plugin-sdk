@@ -22,9 +22,11 @@ const (
 )
 
 type BindRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Version       uint32                 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
-	BrokerId      uint32                 `protobuf:"varint,2,opt,name=broker_id,json=brokerId,proto3" json:"broker_id,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Version  uint32                 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
+	BrokerId uint32                 `protobuf:"varint,2,opt,name=broker_id,json=brokerId,proto3" json:"broker_id,omitempty"`
+	// The features of a presentation that this host reads. A plugin leaves out what is not here.
+	Features      []string `protobuf:"bytes,3,rep,name=features,proto3" json:"features,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -71,6 +73,13 @@ func (x *BindRequest) GetBrokerId() uint32 {
 		return x.BrokerId
 	}
 	return 0
+}
+
+func (x *BindRequest) GetFeatures() []string {
+	if x != nil {
+		return x.Features
+	}
+	return nil
 }
 
 type BindResponse struct {
@@ -329,10 +338,11 @@ var File_proto_v1_activity_activity_proto protoreflect.FileDescriptor
 
 const file_proto_v1_activity_activity_proto_rawDesc = "" +
 	"\n" +
-	" proto/v1/activity/activity.proto\x12\x14omniview.activity.v1\"D\n" +
+	" proto/v1/activity/activity.proto\x12\x14omniview.activity.v1\"`\n" +
 	"\vBindRequest\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12\x1b\n" +
-	"\tbroker_id\x18\x02 \x01(\rR\bbrokerId\"(\n" +
+	"\tbroker_id\x18\x02 \x01(\rR\bbrokerId\x12\x1a\n" +
+	"\bfeatures\x18\x03 \x03(\tR\bfeatures\"(\n" +
 	"\fBindResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\"a\n" +
 	"\rReportRequest\x12\x18\n" +

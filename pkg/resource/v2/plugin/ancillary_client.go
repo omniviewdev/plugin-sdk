@@ -19,7 +19,7 @@ func (c *Client) ancillary(
 	in *resourcepb.AncillaryRequest,
 ) (*resourcepb.AncillaryResponse, error) {
 	var err error
-	ctx, err = outgoingSession(announceFeatureExtensions(ctx))
+	ctx, err = outgoingSession(c.announced(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -57,6 +57,7 @@ func (c *Client) ancillaryJSON(ctx context.Context, in *resourcepb.AncillaryRequ
 	if err = decodeConnection(p.Json, out); err != nil {
 		return err
 	}
+	c.received(out)
 	switch v := out.(type) {
 	case *resourcev2.ResourceDefinition:
 		return resourcev2.ValidateResourceDefinition(*v)
@@ -206,6 +207,11 @@ func (c *Client) GetActions(
 	var out []sdkaction.Descriptor
 	if err = json.Unmarshal(payload.Json, &out); err != nil {
 		return nil, actionDescriptorJSONError(err, "invalid action catalog JSON")
+	}
+	if !c.announces(resourcev2.FeatureActionFormHints) {
+		for i := range out {
+			out[i] = out[i].WithoutFormHints()
+		}
 	}
 	if err = resourcev2.ValidateActionCatalogResponse(route, key, out); err != nil {
 		return nil, err

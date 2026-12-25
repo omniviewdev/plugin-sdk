@@ -10,6 +10,8 @@ type ActivityPresentation struct {
 	Progress *ActivityProgress `json:"progress,omitempty"`
 	Metrics  []ActivityMetric  `json:"metrics,omitempty"`
 	Actions  []ActivityAction  `json:"actions,omitempty"`
+	// Run is the work in detail, for a host that announced FeatureActivityRun. Any other is sent the rest.
+	Run *ActivityRun `budget:"free-when-absent" json:"run,omitempty"`
 }
 
 type ActivityProgress struct {

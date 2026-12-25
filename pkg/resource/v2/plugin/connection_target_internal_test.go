@@ -10,6 +10,7 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
 
@@ -35,7 +36,7 @@ func TestConnectionTargetsReachOnlyHostsThatAnnouncedThem(t *testing.T) {
 	}{
 		"a host built before the trait": {beforeConnectionTargetAnnounces, false},
 		"a host that reads them only":   {"connectionTarget", true},
-		"this SDK's client":             {thisSDKAnnounces, true},
+		"this SDK's client":             {withDuties, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			provider := targetingProvider()
@@ -75,7 +76,9 @@ func TestConnectionTargetsReachOnlyHostsThatAnnouncedThem(t *testing.T) {
 
 	s := grpc.NewServer()
 	RegisterServer(s, targetingProvider())
-	loaded, err := NewClient(pipe(t, s)).LoadConnections(t.Context())
+	client := NewClient(pipe(t, s))
+	client.Announce(resourcev2.FeatureConnectionTarget)
+	loaded, err := client.LoadConnections(t.Context())
 	require.NoError(t, err)
 	require.NotEmpty(t, loaded)
 	assert.Equal(t, "sha256:of-"+loaded[0].ID, loaded[0].Target)

@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"slices"
 	"sync/atomic"
 
 	"google.golang.org/grpc"
@@ -9,6 +10,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/internal/actionoutcome"
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
 
@@ -19,10 +21,71 @@ type Client struct {
 	featureMode atomic.Uint32
 	features    atomic.Pointer[resourcev2.FeatureSet]
 	catalog     atomic.Pointer[clientCatalog]
+	duties      atomic.Pointer[[]resourcev2.Feature]
 }
 
 // NewClient binds resource operations to an existing gRPC connection.
 func NewClient(c grpc.ClientConnInterface) *Client { return &Client{conn: c} }
+
+// Announce tells the plugin, with every call from now on, that the host does what these features ask of it. They are
+// the features that give a host a duty, and a host names one where it does that duty:
+//   - FeatureActivityRun: it takes ActivityPresentation.Run out of every event before it records or passes one on.
+//   - FeatureActionFormHints: a form shows the defaults that a run fills in, and pins them as they are written.
+//   - FeatureConnectionTarget: it does not go on by itself with a connection whose Target changed.
+//
+// The SDK announces every other feature itself, and none of these: a host that only raises its SDK is sent none of
+// their members. One that comes all the same is dropped before the host sees it. Call Announce before the first call to
+// the plugin, since what was read before is not read again. A second call
+// adds to the first. Any other feature is ignored.
+func (c *Client) Announce(features ...resourcev2.Feature) {
+	for {
+		before := c.duties.Load()
+		var duties []resourcev2.Feature
+		if before != nil {
+			duties = slices.Clone(*before)
+		}
+		for _, feature := range features {
+			if slices.Contains(dutyFeatures, feature) && !slices.Contains(duties, feature) {
+				duties = append(duties, feature)
+			}
+		}
+		if c.duties.CompareAndSwap(before, &duties) {
+			return
+		}
+	}
+}
+
+func (c *Client) announces(feature resourcev2.Feature) bool {
+	duties := c.duties.Load()
+	return duties != nil && slices.Contains(*duties, feature)
+}
+
+// announced is ctx with the features this client announces.
+func (c *Client) announced(ctx context.Context) context.Context {
+	if duties := c.duties.Load(); duties != nil {
+		return announceFeatureExtensions(ctx, *duties...)
+	}
+	return announceFeatureExtensions(ctx)
+}
+
+// received drops from a decoded result the Target of a connection that this client did not ask for.
+func (c *Client) received(out any) {
+	if c.announces(resourcev2.FeatureConnectionTarget) {
+		return
+	}
+	switch v := out.(type) {
+	case *types.Connection:
+		v.Target = ""
+	case *[]types.Connection:
+		for i := range *v {
+			(*v)[i].Target = ""
+		}
+	case *types.ConnectionStatus:
+		if v.Connection != nil {
+			v.Connection.Target = ""
+		}
+	}
+}
 
 func (c *Client) call(
 	ctx context.Context, r *resourcepb.Request, opts ...grpc.CallOption,
@@ -35,7 +98,7 @@ func (c *Client) call(
 		}
 	}
 	var err error
-	ctx, err = outgoingSession(announceFeatureExtensions(ctx))
+	ctx, err = outgoingSession(c.announced(ctx))
 	if err != nil {
 		return nil, err
 	}

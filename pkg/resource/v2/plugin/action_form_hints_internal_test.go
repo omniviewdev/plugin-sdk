@@ -32,7 +32,7 @@ func TestFormHintsReachOnlyHostsThatAnnouncedThem(t *testing.T) {
 	for _, test := range []struct {
 		announced string
 		sent      bool
-	}{{thisSDKAnnounces, true}, {beforeConditionsWithoutStatusAnnounces + ",conditionsWithoutStatus", false}} {
+	}{{withDuties, true}, {beforeConditionsWithoutStatusAnnounces + ",conditionsWithoutStatus", false}} {
 		response, err := server.actionCatalog(announcing(test.announced),
 			&resourcepb.AncillaryRequest{Type: "opaque/type"}, resourcev2.AccessRoute{Connection: "c"})
 		if err != nil {

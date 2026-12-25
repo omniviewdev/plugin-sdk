@@ -25,8 +25,10 @@ const v037Announces = "scopeValuesWatch,derivedFacts,environmentIdentity,history
 
 // thisSDKAnnounces is what Client announces on every call: every extension trait
 // this SDK's host side understands.
-const thisSDKAnnounces = beforeConditionsWithoutStatusAnnounces +
-	",conditionsWithoutStatus,actionFormHints,connectionTarget"
+const thisSDKAnnounces = beforeConditionsWithoutStatusAnnounces + ",conditionsWithoutStatus"
+
+// withDuties is what the client of a host announces that does all that a feature can ask of it.
+const withDuties = thisSDKAnnounces + ",activityRun,actionFormHints,connectionTarget"
 
 // beforeConditionsWithoutStatusAnnounces is what the client of SDK v0.70.0 announces: every trait of this SDK but
 // conditions that have no status member.

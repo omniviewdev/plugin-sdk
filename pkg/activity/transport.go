@@ -36,6 +36,7 @@ type Binding struct {
 	mu    sync.RWMutex
 	conn  *grpc.ClientConn
 	bound bool
+	runs  bool
 
 	// cancels holds each cancellable task's OnCancel, wrapped to run once, by task id.
 	cancelMu sync.Mutex
@@ -81,6 +82,7 @@ func (b *Binding) call(ctx context.Context, operation string, request any) (Reco
 		log.Debugw(ctx, "activity report skipped", "operation", operation, "error_code", "unavailable")
 		return Record{}, ErrUnavailable
 	}
+	request = withRun(request, b.sendsRuns())
 	if err := ValidateRequest(operation, request); err != nil {
 		log.Debugw(ctx, "activity report invalid", "operation", operation, "error_code", "invalid_request")
 		return Record{}, err
@@ -253,6 +255,8 @@ func (s *reporterServer) Report(ctx context.Context, req *pb.ReportRequest) (*pb
 		if err = decode(req.Payload, v); err != nil {
 			return
 		}
+		_, keeps := s.reporter.(RunKeeper)
+		receiveRun(v, keeps)
 		if err = ValidateRequest(req.Operation, indirect(v)); err != nil {
 			return
 		}
@@ -339,6 +343,7 @@ type replyTask struct {
 
 // toReply is the record a plugin is told. The reporter's own record is not changed.
 func toReply(record Record) replyRecord {
+	record.Presentation = record.Presentation.WithoutRun() // The SDK of a plugin can be older than the member.
 	reply := replyRecord{
 		ID: record.ID, Revision: record.Revision, Source: record.Source, Kind: record.Kind, Severity: record.Severity,
 		CreatedAt: record.CreatedAt, UpdatedAt: record.UpdatedAt, ObservedAt: record.ObservedAt,

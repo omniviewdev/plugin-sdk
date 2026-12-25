@@ -166,6 +166,7 @@ func (c *Client) connection(ctx context.Context, operation, id string, out any, 
 	if err != nil {
 		return err
 	}
+	c.received(out)
 	return bindConnectionResult(operation, id, out)
 }
 

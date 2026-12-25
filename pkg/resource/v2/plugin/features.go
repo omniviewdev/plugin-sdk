@@ -30,6 +30,7 @@ var baselineFeatures = []resourcev2.Feature{
 // added later is added here once this SDK's host side can use it. Forgetting to is
 // safe, since a plugin withholds every trait outside the baseline that the host did
 // not announce: the trait is merely never stated.
+// A trait that gives the host a duty is in dutyFeatures instead.
 var extensionFeatures = []resourcev2.Feature{
 	resourcev2.FeatureScopeValuesWatch, resourcev2.FeatureDerivedFacts, resourcev2.FeatureEnvironmentIdentity,
 	resourcev2.FeatureHistoryDeclarations, resourcev2.FeatureActionCancellation,
@@ -39,7 +40,15 @@ var extensionFeatures = []resourcev2.Feature{
 	resourcev2.FeatureMutationDryRun, resourcev2.FeatureMutationPatch, resourcev2.FeatureStatusConditions,
 	resourcev2.FeatureAgentValues, resourcev2.FeatureActionRevision, resourcev2.FeatureConnectionSignIn,
 	resourcev2.FeatureConnectionFormerIDs, resourcev2.FeatureCatalogUnread,
-	resourcev2.FeatureConditionsWithoutStatus, resourcev2.FeatureActionFormHints, resourcev2.FeatureConnectionTarget,
+	resourcev2.FeatureConditionsWithoutStatus,
+}
+
+// dutyFeatures are the traits that ask a host to do something with what it is sent. A host that does not do it would
+// show or store what it must not, so the SDK announces none of them: the host does, with Client.Announce.
+//
+//nolint:gochecknoglobals // Read-only table.
+var dutyFeatures = []resourcev2.Feature{
+	resourcev2.FeatureActivityRun, resourcev2.FeatureActionFormHints, resourcev2.FeatureConnectionTarget,
 }
 
 const (
@@ -107,10 +116,10 @@ func (c *Client) setFeatureMode(features *resourcev2.FeatureSet) {
 // fingerprints, history declarations, action cancellation, affected-resource
 // receipts, link keys, the keys of a connection, type presentation and its status conditions, and what agents may
 // read. A plugin that predates the announcement ignores the metadata.
-func announceFeatureExtensions(ctx context.Context) context.Context {
-	names := make([]string, len(extensionFeatures))
-	for i, trait := range extensionFeatures {
-		names[i] = string(trait)
+func announceFeatureExtensions(ctx context.Context, duties ...resourcev2.Feature) context.Context {
+	names := make([]string, 0, len(extensionFeatures)+len(duties))
+	for _, trait := range slices.Concat(extensionFeatures, duties) {
+		names = append(names, string(trait))
 	}
 	return metadata.AppendToOutgoingContext(ctx, featureExtensionsMetadata, strings.Join(names, ","))
 }
@@ -168,6 +177,11 @@ func announcesActionCancellation(ctx context.Context) bool {
 // announcesActionReceipts reports whether the caller can read affected events.
 func announcesActionReceipts(ctx context.Context) bool {
 	return announcesFeature(ctx, resourcev2.FeatureActionReceipts)
+}
+
+// announcesActivityRun reports whether the caller keeps the run of an activity presentation.
+func announcesActivityRun(ctx context.Context) bool {
+	return announcesFeature(ctx, resourcev2.FeatureActivityRun)
 }
 
 // announcesActionPreview reports whether the caller of an incoming call announced

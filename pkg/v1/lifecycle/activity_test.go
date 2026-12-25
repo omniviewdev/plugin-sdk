@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	goplugin "github.com/hashicorp/go-plugin"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -195,5 +196,52 @@ func TestClientCancelTaskReportsOldPlugin(t *testing.T) {
 	client := &Client{activityClient: pb.NewActivityBindingClient(conn)}
 	if _, err := client.CancelTask(context.Background(), "task-1"); status.Code(err) != codes.Unimplemented {
 		t.Fatalf("got %v, want Unimplemented", err)
+	}
+}
+
+type runReporter struct {
+	activity.Reporter
+	began chan resourcev2.ActivityPresentation
+}
+
+func (r *runReporter) BeginTask(_ context.Context, v activity.BeginTaskRequest) (activity.Record, error) {
+	r.began <- v.Presentation
+	return activity.Record{ID: "task-1", Presentation: v.Presentation}, nil
+}
+
+func (*runReporter) KeepsActivityRuns() {}
+
+// The host names what it reads when it binds, so the run of a task crosses the real callback connection.
+func TestServeActivitiesTellsThePluginThatTheHostReadsRuns(t *testing.T) {
+	binding := &activity.Binding{}
+	plugins := goplugin.PluginSet{"lifecycle": &Plugin{Impl: &Server{Activities: binding}}}
+	client, _ := goplugin.TestPluginGRPCConn(t, false, plugins)
+	t.Cleanup(func() { _ = client.Close() })
+	raw, err := client.Dispense("lifecycle")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reporter := &runReporter{began: make(chan resourcev2.ActivityPresentation, 1)}
+	host, ok := raw.(*Client)
+	if !ok {
+		t.Fatalf("dispensed %T", raw)
+	}
+	stop, err := host.ServeActivities(t.Context(), reporter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(stop)
+	importing := resourcev2.ActivityPresentation{
+		Title: "Import", Run: &resourcev2.ActivityRun{Log: []string{"812 rows read"}},
+	}
+	record, err := binding.BeginTask(t.Context(), activity.BeginTaskRequest{Spec: activity.Spec{Presentation: importing}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := <-reporter.began; got.Run == nil || got.Run.Log[0] != "812 rows read" {
+		t.Fatalf("the host was sent %+v", got)
+	}
+	if record.Presentation.Run != nil {
+		t.Fatal("the reply carries the run")
 	}
 }
