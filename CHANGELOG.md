@@ -3,6 +3,24 @@
 The contract changes of each release of the SDK, from the snapshots of its surfaces (pkg/contract/snapshots).
 Written by hack/release.sh; do not edit a section by hand.
 
+## v0.73.0 - 2026-12-25
+
+### Contract changes
+
+- `sdk/resource@5`: revision 14 → 15, 3 items added
+
+## Notes for plugin authors: v0.73.0
+
+No surface major moved, and nothing has to change in a plugin.
+
+### Types whose delete takes more with it
+
+- Set `ResourceType.DeletesContents` on a type that is a container of separate things that people put there: a namespace,
+  a custom resource definition, a database. A host asks a person to type a word before it deletes one.
+- Do not set it for the parts that an object made itself, such as the Pods of a Deployment, nor for a type whose delete is
+  refused while it is full.
+- An older host does not get it. False says that nothing was declared, never that a delete is safe.
+
 ## v0.72.1 - 2026-12-25
 
 ### Contract changes
