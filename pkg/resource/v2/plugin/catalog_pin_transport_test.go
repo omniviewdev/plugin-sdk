@@ -201,6 +201,9 @@ func TestACatalogThatMovesEndsAStreamOnlyBeforeReady(t *testing.T) {
 			if resourcev2.ErrorCode(err) != tc.code || !slices.Equal(got, tc.want) {
 				t.Fatalf("events %v, err %v; want %v, code %q", got, err, tc.want, tc.code)
 			}
+			if tc.returned != nil && resourcev2.ErrorCode(rest[len(rest)-1].Error) != resourcev2.ErrorCode(tc.returned) {
+				t.Fatalf("the stream ended with %v, want the producer's own %v", rest[len(rest)-1].Error, tc.returned)
+			}
 		})
 	}
 }
