@@ -88,6 +88,60 @@ func TestCancelActionEndsAStreamingActionWithACancelledEvent(t *testing.T) {
 	}
 }
 
+// A producer can tell a stop that was asked for, by CancelAction alone, from every other end of its context.
+func TestActionStopRequestedIsOnlyTheStopThatWasAskedFor(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		end  func(*testing.T, *Client, *liveStream)
+		want bool
+	}{
+		{"CancelAction", func(t *testing.T, c *Client, _ *liveStream) {
+			if found, err := c.CancelAction(t.Context(), "op-1"); err != nil || !found {
+				t.Fatalf("CancelAction found=%v, err=%v", found, err)
+			}
+		}, true},
+		{"the host leaves", func(_ *testing.T, _ *Client, l *liveStream) { l.cancel() }, false},
+		{"the deadline", func(*testing.T, *Client, *liveStream) { time.Sleep(time.Minute) }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				descriptor := scriptedStreaming()
+				descriptor.DeadlineSeconds = 30
+				running, stopped := make(chan bool, 1), make(chan bool, 1)
+				c := scriptedPair(t, &scriptedActions{
+					descriptors: []sdkaction.Descriptor{descriptor},
+					stream: func(
+						ctx context.Context, _ resourcev2.ActionRequest,
+						out chan<- sdkaction.Event[
+							resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation,
+						],
+					) error {
+						running <- resourcev2.ActionStopRequested(ctx)
+						if err := emit(ctx, out, readyEvent()); err != nil {
+							return err
+						}
+						work, done := context.WithCancel(ctx) // What a producer does with its context keeps the answer.
+						defer done()
+						<-work.Done()
+						stopped <- resourcev2.ActionStopRequested(work)
+						return ctx.Err()
+					},
+				})
+				l := startStream(t, c, scriptedRequest("stream", "op-1"))
+				l.guard = time.Hour
+				l.next(t)
+				tc.end(t, c, l)
+				if <-running {
+					t.Fatal("a running action says that it was stopped")
+				}
+				if got := <-stopped; got != tc.want {
+					t.Fatalf("stop requested = %v, want %v", got, tc.want)
+				}
+			})
+		})
+	}
+}
+
 // CancelAction ends a finite action with CANCELLED and the SDK's sentence, whatever
 // the provider returned for having been stopped.
 func TestCancelActionEndsAFiniteActionWithCancelled(t *testing.T) {

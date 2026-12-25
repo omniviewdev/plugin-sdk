@@ -379,8 +379,9 @@ func (c *Controller[T]) actionAccess(
 }
 
 // StreamAction dispatches a streaming action, the twin of Action: the same
-// admission, scopes and lease, held until the registration's StreamAction returns,
-// and the same catalog fence after a return without error. The registration's
+// admission, scopes and lease, held until the registration's StreamAction returns.
+// It has no catalog fence after that: the revision admitted the work, and a catalog
+// that changed meanwhile does not undo its outcome. The registration's
 // StreamAction sends events on events, which the framework owns and the producer
 // never closes, and follows StreamingActioner's protocol; a registration without
 // one is UNSUPPORTED. The SDK server gives the producer's terminal event and its
@@ -398,13 +399,7 @@ func (c *Controller[T]) StreamAction(
 		return err
 	}
 	defer run.done()
-	if err = r.StreamAction(run.ctx, run.client, request, events); err != nil {
-		return err
-	}
-	if err = c.fenceAction(run, request); err != nil {
-		return actionoutcome.MarkUnknown(err)
-	}
-	return nil
+	return r.StreamAction(run.ctx, run.client, request, events)
 }
 
 // actionRun is an action request admitted on a lane: the context it runs under,

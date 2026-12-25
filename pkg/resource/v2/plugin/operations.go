@@ -8,6 +8,7 @@ import (
 
 	"google.golang.org/grpc"
 
+	"github.com/omniviewdev/plugin-sdk/internal/actionoutcome"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -29,7 +30,7 @@ const (
 // for and the deadline apart from any other end of the call.
 var (
 	// errCancelRequested ends an operation that CancelAction named.
-	errCancelRequested = errors.New("action cancellation requested")
+	errCancelRequested = actionoutcome.ErrStopRequested
 	// errDeadline ends an operation that ran past the deadline of its descriptor.
 	errDeadline = errors.New("action deadline exceeded")
 )
