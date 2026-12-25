@@ -154,7 +154,8 @@ type StatusCondition struct {
 }
 
 // ConditionsHint says where the conditions of a record are and which member of each
-// condition holds what. Type and Status are required; the rest are optional.
+// condition holds what. Type is required; the rest are optional. A type whose conditions say no status (each is there
+// while it holds) leaves Status empty: a host draws them with no verdict.
 type ConditionsHint struct {
 	Path    FieldPath `json:"path"`
 	Type    string    `json:"type"`
@@ -336,8 +337,8 @@ func validateConditionsHint(c *ConditionsHint) error {
 	if err := validateFieldPath(c.Path); err != nil {
 		return err
 	}
-	if c.Type == "" || c.Status == "" {
-		return invalid("presentation conditions name no type or status member")
+	if c.Type == "" {
+		return invalid("presentation conditions name no type member")
 	}
 	members := [...]string{c.Type, c.Status, c.Reason, c.Message, c.Time}
 	for i, member := range members {
