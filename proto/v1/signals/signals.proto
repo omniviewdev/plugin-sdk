@@ -646,6 +646,38 @@ message TestCheck {
   CheckResult result = 2;
   // How long the step took.
   int64 milliseconds = 3;
+  // Why the step came out as it did, where the step and the result do not say it. A host that does not know a number
+  // reads none.
+  CheckReason reason = 4;
+}
+
+// Why a step of a test of any data source came out as it did. The words are the host's.
+enum CheckReason {
+  CHECK_REASON_UNSPECIFIED = 0;
+  // No authority that the computer trusts signed the certificate of the server, or it is refused for another reason.
+  CHECK_REASON_CERTIFICATE_UNTRUSTED = 1;
+  // The certificate is for another name than the address.
+  CHECK_REASON_CERTIFICATE_WRONG_NAME = 2;
+  // The certificate has expired or is not yet valid.
+  CHECK_REASON_CERTIFICATE_EXPIRED = 3;
+  // The server did not answer in time.
+  CHECK_REASON_TOO_SLOW = 4;
+  // The server wants a sign-in, and the test sent none.
+  CHECK_REASON_SIGN_IN_WANTED = 5;
+  // The server answered with an error.
+  CHECK_REASON_SERVER_ERROR = 6;
+  // Something else than the source answered, such as a proxy or its sign-in page.
+  CHECK_REASON_UNEXPECTED_ANSWER = 7;
+  // The source does not offer what is asked of it, as an older version or one without an extension does not.
+  CHECK_REASON_NOT_OFFERED = 8;
+  // What was asked may not be read: a permission is lacking.
+  CHECK_REASON_NO_PERMISSION = 9;
+  // The name in the address cannot be resolved.
+  CHECK_REASON_ADDRESS_NOT_FOUND = 10;
+  // The machine at the address is there, and nothing listens.
+  CHECK_REASON_CONNECTION_REFUSED = 11;
+  // A quota, or a limit of the rate of requests, is reached.
+  CHECK_REASON_LIMIT_REACHED = 12;
 }
 
 message TestSample {

@@ -93,12 +93,65 @@ func (r CheckResult) Code() int { return codeOf(r, CheckResults()) }
 // CheckResultFromCode returns the result with the wire code, and the empty text for a number that none has.
 func CheckResultFromCode(code int) CheckResult { return wordOf(code, CheckResults()) }
 
+// CheckReason says why a step of a test came out as it did, where the step and its result do not. It is of any data
+// source, and the words are the host's.
+type CheckReason string
+
+const (
+	// ReasonCertificateUntrusted is a certificate that no authority the computer trusts signed, or that is refused for
+	// another reason than the two that follow.
+	ReasonCertificateUntrusted CheckReason = "certificateUntrusted"
+	// ReasonCertificateWrongName is a certificate for another name than the address.
+	ReasonCertificateWrongName CheckReason = "certificateWrongName"
+	// ReasonCertificateExpired is a certificate that has expired or is not yet valid.
+	ReasonCertificateExpired CheckReason = "certificateExpired"
+	// ReasonTooSlow is a server that did not answer in time.
+	ReasonTooSlow CheckReason = "tooSlow"
+	// ReasonSignInWanted is a server that wants a sign-in, of a test that sent none. A plugin's server says it of the
+	// sign-in step of such a test whose issues say that the source refused it.
+	ReasonSignInWanted CheckReason = "signInWanted"
+	// ReasonServerError is a server that answered with an error.
+	ReasonServerError CheckReason = "serverError"
+	// ReasonUnexpectedAnswer is an answer of something else than the source, such as a proxy or its sign-in page.
+	ReasonUnexpectedAnswer CheckReason = "unexpectedAnswer"
+	// ReasonNotOffered is a source that does not offer what is asked of it, as an older version of a server or one without
+	// an extension does not.
+	ReasonNotOffered CheckReason = "notOffered"
+	// ReasonNoPermission is something that may not be read for lack of a permission.
+	ReasonNoPermission CheckReason = "noPermission"
+	// ReasonAddressNotFound is a name that cannot be resolved.
+	ReasonAddressNotFound CheckReason = "addressNotFound"
+	// ReasonConnectionRefused is a machine that is there and on which nothing listens.
+	ReasonConnectionRefused CheckReason = "connectionRefused"
+	// ReasonLimitReached is a quota or a limit of the rate of requests.
+	ReasonLimitReached CheckReason = "limitReached"
+)
+
+// CheckReasons returns every reason, in the order of their wire codes.
+func CheckReasons() []CheckReason {
+	return []CheckReason{
+		ReasonCertificateUntrusted, ReasonCertificateWrongName, ReasonCertificateExpired, ReasonTooSlow,
+		ReasonSignInWanted, ReasonServerError, ReasonUnexpectedAnswer, ReasonNotOffered, ReasonNoPermission,
+		ReasonAddressNotFound, ReasonConnectionRefused, ReasonLimitReached,
+	}
+}
+
+// Code returns the number of the reason on the wire, and zero for a word that is no reason.
+func (r CheckReason) Code() int { return codeOf(r, CheckReasons()) }
+
+// CheckReasonFromCode returns the reason with the wire code, and the empty text for a number that none has, which is
+// what a reason of a later version is read as.
+func CheckReasonFromCode(code int) CheckReason { return wordOf(code, CheckReasons()) }
+
 // TestCheck is one step of a test.
 type TestCheck struct {
 	Step   CheckStep
 	Result CheckResult
 	// Milliseconds is how long the step took, at most MaxDeadline.
 	Milliseconds int64
+	// Reason says why, and is empty where the step and the result say all, or where the reason is one that is not
+	// known. No rule holds it to a step or a result, and a word that is none is sent as none.
+	Reason CheckReason
 }
 
 // TestChoices are the values that a source offers for one field of a type, such as the data sources inside a Grafana.

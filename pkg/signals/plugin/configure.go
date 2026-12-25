@@ -328,6 +328,15 @@ func uncredentialed(r *signals.TestResult) *signals.TestResult {
 		out.Choices = r.Choices
 	}
 	out.Checks = slices.Clone(r.Checks)
+	// That the source wanted a sign-in is what its own issue says: a step may fail for another cause, and a plugin may
+	// skip the step of one that it was not given.
+	if slices.ContainsFunc(r.Issues, func(i signals.SettingIssue) bool { return i.Code == signals.IssueUnauthorized }) {
+		for i, check := range out.Checks {
+			if check.Step == signals.CheckSignedIn && check.Reason == "" {
+				out.Checks[i].Reason = signals.ReasonSignInWanted
+			}
+		}
+	}
 	skipSignIn(out.Checks)
 	if out.OK {
 		out.Sample = r.Sample

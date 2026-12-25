@@ -228,6 +228,7 @@ func testResultToProto(r *TestResult) *signalspb.TestResult {
 				Step:         wireEnum[signalspb.CheckStep](check.Step.Code()),
 				Result:       wireEnum[signalspb.CheckResult](check.Result.Code()),
 				Milliseconds: check.Milliseconds,
+				Reason:       wireEnum[signalspb.CheckReason](check.Reason.Code()),
 			}
 		}
 	}
@@ -434,7 +435,7 @@ func testResultFromProto(m *signalspb.TestResult) (*TestResult, *Error) {
 		for i, check := range m.GetChecks() {
 			out.Checks[i] = TestCheck{
 				Step: CheckStepFromCode(int(check.GetStep())), Result: CheckResultFromCode(int(check.GetResult())),
-				Milliseconds: check.GetMilliseconds(),
+				Milliseconds: check.GetMilliseconds(), Reason: CheckReasonFromCode(int(check.GetReason())),
 			}
 		}
 	}

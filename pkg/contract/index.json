@@ -2261,17 +2261,21 @@
     {
       "id": "sdk/signals@1",
       "native": "SignalsFrameMajor",
-      "revision": 6,
+      "revision": 7,
       "kind": [
         "proto",
         "frame"
       ],
       "direction": "both",
-      "digest": "sha256:3d546339410b5c75da5b6da070a37c82864fc70d854167611922808fb8301190",
+      "digest": "sha256:e8314071ff0eb026d49c25ad7a94ac5291f981f9426d3db806d00476e9994de0",
       "items": [
         {
           "key": "enum:omniview.sdk.signals.v1.Cause",
           "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.signals.v1.CheckReason",
+          "since": 7
         },
         {
           "key": "enum:omniview.sdk.signals.v1.CheckResult",
