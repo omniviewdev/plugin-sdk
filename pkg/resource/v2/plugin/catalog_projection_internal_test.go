@@ -18,7 +18,7 @@ import (
 // declarations are gated the same way.
 func gatedAnnouncements() []string {
 	traits := []string{
-		"pointReads", "searchMetadata", "typePresentation", "statusConditions", "agentValues", "mutationDryRun",
+		"pointReads", "searchMetadata", "typePresentation", "statusConditions", "agentValues", "mutationDryRun", "deletesContents",
 	}
 	out := make([]string, 0, 1<<len(traits))
 	for mask := range 1 << len(traits) {
@@ -46,6 +46,7 @@ func TestCatalogConfirmationHoldsOnlyForTheSameAnnouncementOfEveryGatedFeature(t
 	catalog.Types[0].ShortNames = []string{"wd"}
 	catalog.Types[0].Presentation = typePresentation()
 	catalog.Types[0].AgentValues = resourcev2.AgentValuesHidden
+	catalog.Types[0].DeletesContents = true
 	for i := range catalog.Types[0].Capabilities {
 		if catalog.Types[0].Capabilities[i].Operation == resourcev2.OperationMutationUpdate {
 			catalog.Types[0].Capabilities[i].DryRun = true

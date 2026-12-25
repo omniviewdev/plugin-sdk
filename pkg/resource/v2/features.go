@@ -178,6 +178,9 @@ const (
 	// of an action descriptor (action.Descriptor.Keywords) are not under it: a descriptor member
 	// travels as it always has, so a plugin that declares them needs a host built on this SDK.
 	FeatureSearchMetadata Feature = "searchMetadata"
+	// FeatureDeletesContents is announced by a host that reads ResourceType.DeletesContents. A plugin sends it only on
+	// calls that announce it, so a host that predates it never receives a field its strict admission would refuse.
+	FeatureDeletesContents Feature = "deletesContents"
 	// FeatureTypePresentation is announced by a host that reads type presentation:
 	// ResourceType.Presentation, the column hints, status roles, conditions and
 	// read-only paths of a type, as data. A plugin sends the block only on calls that
@@ -306,6 +309,7 @@ var knownFeatures = []Feature{
 	FeatureConditionsWithoutStatus,
 	FeatureActionFormHints,
 	FeatureConnectionTarget,
+	FeatureDeletesContents,
 }
 
 // KnownFeatures returns every transport trait that this SDK announces or states, in the order of the table. Each call
@@ -343,6 +347,7 @@ var negotiatedFeatures = []Feature{
 	FeatureConditionsWithoutStatus,
 	FeatureActionFormHints,
 	FeatureConnectionTarget,
+	FeatureDeletesContents,
 }
 
 // NegotiatedFeatures returns the traits that are announced before they are stated, in the order of the table. Each

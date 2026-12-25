@@ -292,6 +292,11 @@ type ResourceType struct {
 	// plugin never names another plugin. A plugin sends it only to a host that
 	// announced FeatureLinkKeys.
 	Keys []link.KeyField `json:"keys,omitempty"`
+	// DeletesContents says that deleting one of this type also deletes what it holds, as deleting a container of other
+	// records does. A host asks a person to type a word before such a delete; false asks for nothing of the kind. It is
+	// descriptive: it grants no capability and changes no delete. A plugin sends it only to a host that announced
+	// FeatureDeletesContents.
+	DeletesContents bool `budget:"free-when-absent" json:"deletesContents,omitempty"`
 	// ShortNames are the names a person types for the type, such as "po" for pods: at most 8, each
 	// 1 to 16 lowercase letters or digits, none twice. A search matches them as it matches the display
 	// name. A plugin sends them only to a host that announced FeatureSearchMetadata.

@@ -49,6 +49,7 @@ var extensionFeatures = []resourcev2.Feature{
 //nolint:gochecknoglobals // Read-only table.
 var dutyFeatures = []resourcev2.Feature{
 	resourcev2.FeatureActivityRun, resourcev2.FeatureActionFormHints, resourcev2.FeatureConnectionTarget,
+	resourcev2.FeatureDeletesContents,
 }
 
 const (
