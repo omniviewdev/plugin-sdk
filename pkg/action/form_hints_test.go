@@ -159,3 +159,23 @@ func TestADefaultIsBudgetedAsItIsWritten(t *testing.T) {
 		t.Fatal("a declaration that its own reader refuses was admitted")
 	}
 }
+
+// A run is given the double nearest to the written default, and the bounds are compared with that double exactly.
+func TestADefaultWhoseDoubleCrossesABoundIsRefused(t *testing.T) {
+	for name, property := range map[string]action.SchemaProperty{
+		"above the maximum": {Type: action.SchemaNumber, Maximum: action.Number("0.1"), Default: json.RawMessage(`0.1`)},
+		"below the minimum": {Type: action.SchemaNumber, Minimum: action.Number("0.7"), Default: json.RawMessage(`0.7`)},
+	} {
+		if action.Validate(scale(property)) == nil {
+			t.Errorf("%s: a default that the run would be refused was admitted", name)
+		}
+	}
+}
+
+// A root has no label of its own, and one that was read and dropped would pass a reader that refuses titles.
+func TestASchemaRootTakesNoTitle(t *testing.T) {
+	var schema action.Schema
+	if err := json.Unmarshal([]byte(`{"type":"object","title":"Label"}`), &schema); err == nil {
+		t.Fatalf("the title was dropped: %#v", schema)
+	}
+}

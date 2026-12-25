@@ -1145,7 +1145,9 @@ adds a default.
   default satisfies the property's type, enum, bounds and `minLength`. A provider that serves actions
   itself, without the SDK's `Controller`, gets no fill: it applies its own declarations with
   `resourcev2.FillActionDefaults`, the function the controller uses. A host uses it to show what a run
-  will be given, with those values marked as defaults, and still sends the input unfilled.
+  will be given, with those values marked as defaults, and still sends the input unfilled. The filled
+  input has the limits of any input: it is refused when the defaults take it past one. A number's default
+  is held to its bounds as the double that a run is given.
 - `Descriptor.FormState` names a read that fills the form.
 
 Only an action's descriptor takes titles and defaults. A native query's input schema and a check

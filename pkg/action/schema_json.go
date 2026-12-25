@@ -44,6 +44,9 @@ func readSchemaProperty(data []byte, objectRoot bool) (SchemaProperty, error) {
 	if objectRoot && property.Type != SchemaObject {
 		return SchemaProperty{}, errors.New("schema root requires explicit object type")
 	}
+	if objectRoot && property.Title != "" {
+		return SchemaProperty{}, errors.New("a schema root takes no title")
+	}
 	var budget schemaBudget
 	if err := budget.property(property, 1, nil); err != nil {
 		return SchemaProperty{}, err

@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"unsafe"
 
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
@@ -383,11 +384,83 @@ func TestDefaultsAreFilledForAPreviewAndAStream(t *testing.T) {
 func TestFillActionDefaultsChangesNothingItIsGiven(t *testing.T) {
 	descriptor := scaleActions()[0]
 	input := Value{Kind: "map", Map: map[string]Value{"replicas": {Kind: "int64", Int: "5"}}}
-	filled := FillActionDefaults(&descriptor, input)
-	if !filled.Map["force"].Bool || filled.Map["wait"].String != "ready" || len(input.Map) != 1 {
-		t.Fatalf("filled %#v from %#v", filled.Map, input.Map)
+	filled, err := FillActionDefaults(&descriptor, input)
+	if err != nil || !filled.Map["force"].Bool || filled.Map["wait"].String != "ready" || len(input.Map) != 1 {
+		t.Fatalf("filled %#v from %#v: %v", filled.Map, input.Map, err)
 	}
-	if got := FillActionDefaults(nil, input); !reflect.DeepEqual(got, input) {
-		t.Fatalf("an action nobody described was filled: %#v", got)
+	if got, nothing := FillActionDefaults(nil, input); nothing != nil || !reflect.DeepEqual(got, input) {
+		t.Fatalf("an action nobody described was filled: %#v, %v", got, nothing)
+	}
+}
+
+// namedItems is an action whose list elements each have a string property with a default of size bytes.
+func namedItems(size int) sdkaction.Descriptor {
+	return sdkaction.Descriptor{
+		ID: "apply", Label: "Apply", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite,
+		ParamsSchema: &sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{
+			"items": {Type: sdkaction.SchemaArray, Items: &sdkaction.SchemaProperty{
+				Type: sdkaction.SchemaObject, Properties: map[string]sdkaction.SchemaProperty{
+					"name": {Type: sdkaction.SchemaString, Default: json.RawMessage(`"` + strings.Repeat("n", size) + `"`)},
+				},
+			}},
+		}},
+	}
+}
+
+func emptyItems(count int) Value {
+	items := make([]Value, count)
+	for i := range items {
+		items[i] = Value{Kind: "map"}
+	}
+	return Value{Kind: "map", Map: map[string]Value{"items": {Kind: "list", List: items}}}
+}
+
+// One default is read once, however many elements take it.
+func TestADefaultIsConvertedOncePerFill(t *testing.T) {
+	// Long: the JSON decoder shares short strings by itself.
+	descriptor := namedItems(4 << 10)
+	full, err := FillActionDefaults(&descriptor, emptyItems(2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	filled := full.Map["items"].List
+	if unsafe.StringData(filled[0].Map["name"].String) != unsafe.StringData(filled[1].Map["name"].String) {
+		t.Fatal("each element has its own copy of the default")
+	}
+}
+
+// What the defaults add is bounded like what was sent: a run over the limits is refused before its handler.
+func TestInputThatDefaultsMakeTooLargeIsRefused(t *testing.T) {
+	ran := false
+	cfg := controllerConfig()
+	cfg.Registrations = []Registration[string]{{
+		Type:    "opaque/type",
+		Actions: []sdkaction.Descriptor{namedItems(32 << 10)},
+		Action: func(context.Context, *string, ActionRequest) (Value, error) {
+			ran = true
+			return Value{Kind: "null"}, nil
+		},
+	}}
+	c := newTestController(t, cfg)
+	_, err := c.Action(acceptedControllerContext(context.Background(), t, c), ActionRequest{
+		Route: controllerTarget().Route, Reference: ResourceReference{Address: controllerAddress()},
+		Action: "apply", Input: emptyItems(10_000),
+	})
+	if err == nil || ran {
+		t.Fatalf("10,000 defaults of 32 KiB were given to the handler (ran %v, err %v)", ran, err)
+	}
+}
+
+// A double bound is the number the double is, not the number its shortest decimal text says.
+func TestAFormStateComparesADoubleBoundExactly(t *testing.T) {
+	whole := &Value{Kind: "int64", Int: "1000000000000000110"}
+	double := &Value{Kind: "double", Double: 1000000000000000128}
+	state := FormState{Fields: map[string]FieldState{"size": {Minimum: whole, Maximum: double}}}
+	if _, err := state.Value(); err != nil {
+		t.Errorf("a range that holds numbers was refused: %v", err)
+	}
+	state.Fields["size"] = FieldState{Minimum: double, Maximum: whole}
+	if _, err := state.Value(); err == nil {
+		t.Error("an inverted range was admitted")
 	}
 }

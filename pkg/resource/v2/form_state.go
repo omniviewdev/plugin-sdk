@@ -3,7 +3,6 @@ package resourcev2
 import (
 	"fmt"
 	"math/big"
-	"strconv"
 
 	"github.com/omniviewdev/plugin-sdk/internal/credentialwire"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -227,8 +226,7 @@ func exactNumber(v Value) *big.Rat {
 		}
 		return exact
 	case valueKindDouble:
-		exact, _ := new(big.Rat).SetString(strconv.FormatFloat(v.Double, 'g', -1, 64))
-		return exact
+		return new(big.Rat).SetFloat64(v.Double) // as the schema validator reads a double
 	default:
 		return nil
 	}

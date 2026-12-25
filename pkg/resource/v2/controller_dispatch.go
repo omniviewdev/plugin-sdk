@@ -242,7 +242,9 @@ func (c *Controller[T]) Action(ctx context.Context, request ActionRequest) (valu
 		return value, err
 	}
 	defer run.done()
-	request.Input = FillActionDefaults(run.descriptor, request.Input)
+	if request.Input, err = FillActionDefaults(run.descriptor, request.Input); err != nil {
+		return value, err
+	}
 	value, err = r.Action(run.ctx, run.client, request)
 	if err != nil {
 		return value, err
@@ -295,7 +297,9 @@ func (c *Controller[T]) previewAction(
 	if run.registration.PreviewAction == nil {
 		return sdkaction.Preview{}, NewError(errorCodeUnsupported, "Action preview handler is not registered.")
 	}
-	request.Input = FillActionDefaults(run.descriptor, request.Input)
+	if request.Input, err = FillActionDefaults(run.descriptor, request.Input); err != nil {
+		return sdkaction.Preview{}, err
+	}
 	preview, err := run.registration.PreviewAction(run.ctx, run.client, request)
 	if err != nil {
 		return sdkaction.Preview{}, err
@@ -401,7 +405,9 @@ func (c *Controller[T]) StreamAction(
 		return err
 	}
 	defer run.done()
-	request.Input = FillActionDefaults(run.descriptor, request.Input)
+	if request.Input, err = FillActionDefaults(run.descriptor, request.Input); err != nil {
+		return err
+	}
 	return r.StreamAction(run.ctx, run.client, request, events)
 }
 

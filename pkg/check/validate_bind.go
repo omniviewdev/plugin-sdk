@@ -32,10 +32,6 @@ func (x *checker) param(name string, p Param) {
 		x.fail("params.*.schema", "a param has a schema with a type")
 		return
 	}
-	if p.Schema.HasFormHints() {
-		x.fail("params.*.schema", "the schema of a param has no title or default: the default of the param is the one")
-		return
-	}
 	closed := false
 	validator, err := action.CompileSchema(action.Schema{
 		Properties:           map[string]action.SchemaProperty{name: p.Schema},
@@ -45,6 +41,11 @@ func (x *checker) param(name string, p Param) {
 	})
 	if err != nil {
 		x.fail("params.*.schema", "the schema of a param is not valid in the schema dialect of actions")
+		return
+	}
+	// Only after the schema compiled: one that holds itself has no end to walk.
+	if p.Schema.HasFormHints() {
+		x.fail("params.*.schema", "the schema of a param has no title or default: the default of the param is the one")
 		return
 	}
 	if len(p.Default) == 0 {

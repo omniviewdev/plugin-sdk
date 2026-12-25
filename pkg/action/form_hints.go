@@ -90,9 +90,27 @@ func (p SchemaProperty) DefaultScalar() (Scalar, error) {
 		if err != nil {
 			return Scalar{}, errors.New("schema default is outside the doubles")
 		}
+		if !p.boundsHold(number) {
+			return Scalar{}, errors.New("schema default is a double outside its property's bounds")
+		}
 		out.Kind, out.Double = scalarDouble, number
 		return out, nil
 	}
+}
+
+// boundsHold reports whether the double is within the property's bounds, compared exactly as a run's input is.
+// Rounding a written number to a double can move it across one.
+func (p SchemaProperty) boundsHold(number float64) bool {
+	exact := new(big.Rat).SetFloat64(number)
+	// beyond is what Cmp says of a number on the far side of the bound.
+	within := func(bound *json.Number, beyond int) bool {
+		if bound == nil {
+			return true
+		}
+		limit, ok := new(big.Rat).SetString(bound.String())
+		return ok && exact.Cmp(limit) != beyond
+	}
+	return within(p.Minimum, -1) && within(p.Maximum, 1)
 }
 
 // HasFormHints reports whether any property states a Title or a Default. Only an action's descriptor takes them: it is
