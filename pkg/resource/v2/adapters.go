@@ -155,6 +155,7 @@ func toResourceType(v ResourceType) *resourcepb.ResourceType {
 		Facts:                 toFactFields(v.Facts),
 		Links:                 copyLinkRelations(v.Links),
 		ShortNames:            copyStringList(v.ShortNames),
+		DeletesContents:       v.DeletesContents,
 		Categories:            copyStringList(v.Categories),
 		Keywords:              copyStringList(v.Keywords),
 	}
@@ -513,6 +514,7 @@ func (d *adapterDecoder) resourceType(p *resourcepb.ResourceType) ResourceType {
 		Facts:                 d.factFields(p.Facts),
 		Links:                 copyLinkRelations(p.Links),
 		ShortNames:            copyStringList(p.GetShortNames()),
+		DeletesContents:       p.GetDeletesContents(),
 		Categories:            copyStringList(p.GetCategories()),
 		Keywords:              copyStringList(p.GetKeywords()),
 	}

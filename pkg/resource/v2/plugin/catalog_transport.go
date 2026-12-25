@@ -66,6 +66,8 @@ type catalogProjection struct {
 	patchStated bool
 	// unread: Catalog.Unread.
 	unread bool
+	// deletesContents: ResourceType.DeletesContents.
+	deletesContents bool
 }
 
 // catalogProjectionOf reads which gated declarations the caller of an incoming call
@@ -74,6 +76,7 @@ func catalogProjectionOf(ctx context.Context, features resourcev2.FeatureSet) ca
 	return catalogProjection{
 		pointReads:              announcesFeature(ctx, resourcev2.FeaturePointReads),
 		searchMetadata:          announcesFeature(ctx, resourcev2.FeatureSearchMetadata),
+		deletesContents:         announcesFeature(ctx, resourcev2.FeatureDeletesContents),
 		typePresentation:        announcesFeature(ctx, resourcev2.FeatureTypePresentation),
 		statusConditions:        announcesFeature(ctx, resourcev2.FeatureStatusConditions),
 		conditionsWithoutStatus: announcesFeature(ctx, resourcev2.FeatureConditionsWithoutStatus),
