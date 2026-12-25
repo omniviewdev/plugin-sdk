@@ -201,9 +201,26 @@ func TestACatalogThatMovesEndsAStreamOnlyBeforeReady(t *testing.T) {
 			if resourcev2.ErrorCode(err) != tc.code || !slices.Equal(got, tc.want) {
 				t.Fatalf("events %v, err %v; want %v, code %q", got, err, tc.want, tc.code)
 			}
-			if tc.returned != nil && resourcev2.ErrorCode(rest[len(rest)-1].Error) != resourcev2.ErrorCode(tc.returned) {
-				t.Fatalf("the stream ended with %v, want the producer's own %v", rest[len(rest)-1].Error, tc.returned)
-			}
+			requireLastError(t, rest, tc.returned)
 		})
+	}
+}
+
+// requireLastError checks that the last event carries the producer's own error,
+// when the producer returned one.
+func requireLastError(
+	t *testing.T,
+	events []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation],
+	returned error,
+) {
+	t.Helper()
+	if returned == nil {
+		return
+	}
+	if len(events) == 0 || events[len(events)-1].Error == nil {
+		t.Fatalf("events %v have no error at the end, want %v", events, returned)
+	}
+	if last := events[len(events)-1].Error; last.Code != resourcev2.ErrorCode(returned) {
+		t.Fatalf("the stream ended with %v, want the producer's own %v", last, returned)
 	}
 }
