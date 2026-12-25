@@ -3,6 +3,59 @@
 The contract changes of each release of the SDK, from the snapshots of its surfaces (pkg/contract/snapshots).
 Written by hack/release.sh; do not edit a section by hand.
 
+## v0.70.0 - 2026-12-25
+
+### Contract changes
+
+- `sdk/manifest@1`: revision 1 → 2, 1 item added
+- `sdk/signals@1`: revision 5 → 7, 76 items added
+
+## Notes for plugin authors: v0.70.0
+
+No surface major moved, so no installed plugin and host have to move together. Rebuild a plugin on this release to get
+what is fixed below: each of the fixes is in the plugin's own process.
+
+### What can break a build
+
+- The generated `signalspb.SignalsPluginClient` and `SignalsPluginServer` have a new method, `FindSources`. A type that
+  implements one of them by hand needs it; a server that embeds `UnimplementedSignalsPluginServer` has it.
+- `signals.Form`, `Datasource` and `TestResult` have new fields. A linter that asks for every field of a struct asks for
+  them.
+
+### A running stream outlives a change of the catalog
+
+- The catalog revision admits a streaming action until its ready event has been sent, and not after it. Before, a catalog
+  that changed while the action ran, also by the action itself, ended the stream, and the host recorded an unknown outcome
+  for work that succeeded. Before ready, a changed catalog still answers `RESET_REQUIRED`. Finite actions are unchanged.
+- `resourcev2.ActionStopRequested(ctx)` is true when the action's context ended because the host asked to stop it. It is
+  false for the deadline, a closed connection and a host that went away, so work that must outlive a lost host can go on
+  there. It is also false with a host that stops an action by ending the call. See `docs/resource-v2-api.md`.
+
+### The oldest Omniview that a plugin runs on
+
+- `plugin.yaml` takes `min_ide_version: 0.37.0`: three numbers and nothing else. Omniview 0.37 and newer refuse to install
+  or start a plugin that needs a newer one. Omniview 0.36 and older ignore the key.
+- **A plugin with a backend that names it must be built on this release or later.** The SDK of a plugin built on v0.69.0
+  or earlier ends the process at a key that it does not know. `ov plugin pack` refuses such a package, and `ov plugin verify`
+  fails it (`K009`).
+- From this release on, a plugin's process leaves out a key of `plugin.yaml` that it does not know and names it in its log.
+  A misspelled key no longer stops the plugin at start: `ov plugin pack` and the host still refuse it.
+
+### Data sources
+
+- A `signals.Form` can list products (`Types`), each with its fields, help, example, slots and icon, and a `Datasource` says
+  which one it is of (`Type`). A form without types works as before.
+- `signals.TestResult` can say which steps passed (`Checks`), show one number of the source (`Sample`) and offer values for a
+  field (`Choices`).
+- A step may say why it came out as it did: `TestCheck.Reason`, one of twelve (`signals.CheckReasons()`), such as
+  `ReasonCertificateExpired` or `ReasonTooSlow`. The host writes the sentence. Say one only where the step and the issue do
+  not already say it. For a test that sent no sign-in, answer the issue `unauthorized` with a `signedIn` step, and the SDK
+  says `ReasonSignInWanted`. A host that does not know a reason shows the step without it.
+- `signals.SourceFinder` is a new optional interface: what a connection already holds that looks like a data source.
+- Leave `TriesSignIn` false: only a built-in of the host can use it.
+- All of it is additive on the wire. An older host shows one form with every field, and needs no `min_ide_version`. See
+  `docs/data-sources.md`.
+
 ## v0.69.0 - 2026-12-23
 
 ### Contract changes
