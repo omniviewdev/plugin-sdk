@@ -3,6 +3,28 @@
 The contract changes of each release of the SDK, from the snapshots of its surfaces (pkg/contract/snapshots).
 Written by hack/release.sh; do not edit a section by hand.
 
+## v0.72.1 - 2026-12-25
+
+### Contract changes
+
+No contract changes.
+
+## Notes for plugin authors: v0.72.1
+
+No surface changed, and nothing has to change in a plugin.
+
+### A plugin that sometimes did not load
+
+- A plugin that opens two callback connections at once, for activities and for credentials, could have them crossed. The
+  host then answered `Unimplemented`, and the plugin did not load. A host built on this release binds one at a time, so
+  plugins built on an older SDK load too.
+- A plugin built on this release keeps its callback connections open when they are idle. Opened again, two of them could
+  cross as well.
+
+### For hosts
+
+- A lifecycle bind returns only when the connection of the plugin has arrived. Give its context a deadline.
+
 ## v0.72.0 - 2026-12-25
 
 ### Contract changes
