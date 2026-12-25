@@ -79,6 +79,8 @@ func (c *Client) ServeHostGraph(
 	if c == nil || c.hostGraphClient == nil || c.broker == nil || service == nil {
 		return nil, errors.New("host graph broker is unavailable")
 	}
+	c.binding.Lock()
+	defer c.binding.Unlock()
 	return serveHostGraph(ctx, c.broker, c.hostGraphClient, service, options...)
 }
 
@@ -111,13 +113,14 @@ func serveHostGraph(
 			}
 		})
 	}
+	connected := newArrival()
 	id := broker.NextId()
 	ready := make(chan struct{})
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		broker.AcceptAndServe(id, func(brokerOptions []grpc.ServerOption) *grpc.Server {
-			current := grpc.NewServer(serverOptions(options, brokerOptions)...)
+			current := grpc.NewServer(append(serverOptions(options, brokerOptions), grpc.StatsHandler(connected))...)
 			retire := hostgraph.RegisterServer(current, service)
 			mu.Lock()
 			shutdown = func() {
@@ -151,6 +154,10 @@ func serveHostGraph(
 	if response.GetVersion() != contract.HostGraphWire {
 		stop()
 		return nil, errors.New("unsupported host graph version")
+	}
+	if err = connected.wait(ctx, done); err != nil {
+		stop()
+		return nil, err
 	}
 	return stop, nil
 }

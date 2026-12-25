@@ -27,6 +27,8 @@ type Client struct {
 	activityClient activitypb.ActivityBindingClient
 	// hostGraphClient binds the host graph service to the plugin process.
 	hostGraphClient hostgraphpb.HostGraphBindingClient
+	// binding is held while one callback is bound (arrival).
+	binding sync.Mutex
 }
 
 // NewClient creates a properly initialized lifecycle Client.
@@ -136,13 +138,16 @@ func (c *Client) serveCallback(ctx context.Context, register func(*grpc.Server),
 			}
 		})
 	}
+	c.binding.Lock()
+	defer c.binding.Unlock()
+	connected := newArrival()
 	brokerID := c.broker.NextId()
 	ready := make(chan struct{})
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		c.broker.AcceptAndServe(brokerID, func(options []grpc.ServerOption) *grpc.Server {
-			current := grpc.NewServer(append(options, opts...)...)
+			current := grpc.NewServer(append(append(options, opts...), grpc.StatsHandler(connected))...)
 			register(current)
 			mutex.Lock()
 			server = current
@@ -172,6 +177,10 @@ func (c *Client) serveCallback(ctx context.Context, register func(*grpc.Server),
 	if version != expected {
 		stop()
 		return nil, errors.New("unsupported host callback version")
+	}
+	if err = connected.wait(ctx, done); err != nil {
+		stop()
+		return nil, err
 	}
 	return stop, nil
 }

@@ -57,7 +57,11 @@ func (b *fakeBroker) dial(id uint32) (*grpc.ClientConn, error) {
 	b.mu.Lock()
 	listener := b.listeners[id]
 	b.mu.Unlock()
-	return dialBuffer(listener)
+	conn, err := dialBuffer(listener)
+	if err == nil {
+		conn.Connect() // As go-plugin's broker, which dials at once.
+	}
+	return conn, err
 }
 
 func dialBuffer(listener *bufconn.Listener) (*grpc.ClientConn, error) {

@@ -102,13 +102,16 @@ func (c *Client) ServeActivities(ctx context.Context, reporter activity.Reporter
 			}
 		})
 	}
+	c.binding.Lock()
+	defer c.binding.Unlock()
+	connected := newArrival()
 	id := c.broker.NextId()
 	ready := make(chan struct{})
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		c.broker.AcceptAndServe(id, func(options []grpc.ServerOption) *grpc.Server {
-			current := grpc.NewServer(options...)
+			current := grpc.NewServer(append(options, grpc.StatsHandler(connected))...)
 			activity.RegisterServer(current, reporter)
 			mu.Lock()
 			server = current
@@ -142,6 +145,10 @@ func (c *Client) ServeActivities(ctx context.Context, reporter activity.Reporter
 	if response.GetVersion() != contract.ActivityWire {
 		stop()
 		return nil, errors.New("unsupported activity version")
+	}
+	if err = connected.wait(ctx, done); err != nil {
+		stop()
+		return nil, err
 	}
 	return stop, nil
 }
