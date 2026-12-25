@@ -1,13 +1,13 @@
 {
   "id": "sdk/activity@1",
   "native": "ActivityWire",
-  "revision": 1,
+  "revision": 2,
   "kind": [
     "proto",
     "wire-json"
   ],
   "direction": "provided",
-  "digest": "sha256:da693f077ff88b7bfb9d658d91593036748387ce804b95f95c4e857d5ed28fab",
+  "digest": "sha256:5ddaa3d942b3f6d50340a2c8c1f521c6deb9eaaf1cd0012e5f7d3ab6019bcbbf",
   "items": [
     {
       "key": "field:omniview.activity.v1.BindRequest.broker_id=2:singular:uint32:json=brokerId",
@@ -152,6 +152,10 @@
     {
       "key": "prop:action.Descriptor.follows:action.Follows:optional",
       "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.formState:string:optional",
+      "since": 2
     },
     {
       "key": "prop:action.Descriptor.group:string:optional",

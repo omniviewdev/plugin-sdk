@@ -43,6 +43,11 @@ func (x *checker) param(name string, p Param) {
 		x.fail("params.*.schema", "the schema of a param is not valid in the schema dialect of actions")
 		return
 	}
+	// Only after the schema compiled: one that holds itself has no end to walk.
+	if p.Schema.HasFormHints() {
+		x.fail("params.*.schema", "the schema of a param has no title or default: the default of the param is the one")
+		return
+	}
 	if len(p.Default) == 0 {
 		return
 	}

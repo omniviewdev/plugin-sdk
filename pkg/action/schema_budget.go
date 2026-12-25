@@ -71,6 +71,9 @@ func (b *schemaBudget) property(p SchemaProperty, depth int, out *compiledNode) 
 			return err
 		}
 	}
+	if err := b.formHints(p, depth+1); err != nil {
+		return err
+	}
 	if p.Minimum != nil || p.Maximum != nil {
 		if p.Type != SchemaInteger && p.Type != SchemaNumber {
 			return errors.New("schema bounds require numeric type")
@@ -118,6 +121,9 @@ func (b *schemaBudget) property(p SchemaProperty, depth int, out *compiledNode) 
 	if p.Items != nil {
 		if p.Type != SchemaArray {
 			return errors.New("schema items requires array type")
+		}
+		if p.Items.Default != nil {
+			return errors.New("schema items have no default: no element is ever left unsent")
 		}
 		if err := b.add(depth+1, 0, len(`,"items":`)); err != nil {
 			return err
@@ -189,6 +195,11 @@ func (b *schemaBudget) number(keyword string, n *json.Number, depth int) error {
 func (b *schemaBudget) object(p SchemaProperty, depth int, out *compiledNode) error {
 	if _, err := b.strings("required", p.Required, depth, false); err != nil {
 		return err
+	}
+	for _, name := range p.Required {
+		if p.Properties[name].Default != nil {
+			return errors.New("a required schema property has no default: it is always sent")
+		}
 	}
 	if out != nil && len(p.Required) > 0 {
 		out.required = slices.Clone(p.Required)

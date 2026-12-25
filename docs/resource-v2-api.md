@@ -1127,3 +1127,85 @@ A host that predates the member refuses a connection that has it, and with it ev
 The keys are the plugin's, not the host's. `ApplyConnectionOverlay` and `UpdateConnection` discard submitted keys. An override inherits keys only when its private data is nil and its `ID`, `UID` and `Data` match the native profile or, failing that, the previous effective profile. A change of target drops the keys until the plugin lists them again. `UpdateConnection` returns the effective keys.
 
 `link.SPKIDigests` writes the certificates of a PEM bundle as values of `x509.spki`: for each `CERTIFICATE` block that parses, the lower-case hex SHA-256 of its `SubjectPublicKeyInfo`. It returns the first `link.MaxConnectionKeys` distinct values in sorted order, or none when the input exceeds `link.MaxSPKIBundleBytes` (1 MiB). Every plugin that holds a certificate authority as a key hashes it with this function and no other. A cluster whose configuration skips the verification of TLS states no authority, and the pair rule (`link.PairRules`: the authority and the origin of its API server) links it to no cluster.
+
+## What an action's form shows
+
+A host draws a form from `ParamsSchema`. Three members, sent only to a host that announces
+`actionFormHints`, let it show more than keys and empty fields. A host that does not announce them is
+sent the actions without them, and pins a run to what it was sent; any other pin must match the
+declaration in full. A pin that states no default is that older form too: it still passes after a plugin
+adds a default.
+
+- `SchemaProperty.Title` is the label: one line of plain text of at most 64 bytes. The key stays the
+  name on the wire.
+- `SchemaProperty.Default` is what the action uses when the property is not sent. It is what runs: the
+  SDK's controller puts it in the input of an absent property before it calls the handler, at any depth
+  of the objects and lists that were sent. A host shows it and never sends it. **No default stated is
+  not `false`, `0` or `""`**: the host shows no value at all. A required property has none, and a
+  default satisfies the property's type, enum, bounds and `minLength`. A provider that serves actions
+  itself, without the SDK's `Controller`, gets no fill: it applies its own declarations with
+  `resourcev2.FillActionDefaults`, the function the controller uses. A host uses it to show what a run
+  will be given, with those values marked as defaults, and still sends the input unfilled. The filled
+  input has the limits of any input: it is refused when the defaults take it past one. A number's default
+  is held to its bounds as the double that a run is given.
+- `Descriptor.FormState` names a read that fills the form.
+
+Only an action's descriptor takes titles and defaults. A native query's input schema and a check
+param's schema refuse them.
+
+### The read
+
+The named action is declared with the one that names it: a finite read of the same scope, without a
+`Confirmation`, with no required input. A plugin that declares otherwise is refused. A host that reads a
+list without the read (it resolves one run against a list of one) shows the form with no state and
+keeps the action.
+
+Its result is a `resourcev2.FormState`; a handler returns `FormState.Value()` and a host reads it with
+`resourcev2.ParseFormState`, against the asking action's `ParamsSchema`. A field may state `current`, a
+scalar of the property's own type, `minimum` and `maximum` for a numeric property, `unit` and `setBy`.
+A member that is absent is **not known**: a plugin that could not read the autoscaler states no
+`minimum`, `maximum` or `setBy`; it does not state the schema's bounds or `0`.
+
+A host runs the read when the form opens and, when the read declares `Follows`, again when what it
+follows changes, no sooner than its `MinIntervalMs`; never on a timer. A read that the autoscaler
+changes declares the autoscaler's type in `Follows`. And:
+
+1. The state is for one object. A batch is never one read for each object.
+2. Closing the form cancels the read.
+3. An answer whose read began before the latest change is dropped.
+4. An answer never overwrites a field the person has edited.
+
+An empty field shows `current` beside it and sends nothing, so the default applies. Only a required
+field is prefilled with `current`, and it is sent.
+
+### Example: scale
+
+```go
+scale := action.Descriptor{
+    ID: "scale", Label: "Scale", Scope: action.ScopeInstance, Effect: action.EffectWrite,
+    FormState: "read-scale",
+    ParamsSchema: &action.Schema{
+        Properties: map[string]action.SchemaProperty{
+            "replicas": {Type: action.SchemaInteger, Title: "Replicas", Minimum: action.Number("0")},
+        },
+        Required: []string{"replicas"},
+    },
+}
+read := action.Descriptor{
+    ID: "read-scale", Label: "Read scale", Scope: action.ScopeInstance, Effect: action.EffectRead, Hidden: true,
+    Follows: &action.Follows{Self: true, Types: []string{"autoscaling::v2::HorizontalPodAutoscaler"}, Where: action.FollowEverywhere},
+}
+```
+
+`read-scale` answers, for a Deployment that an autoscaler holds between 2 and 8:
+
+```go
+whole := func(n string) *resourcev2.Value { return &resourcev2.Value{Kind: "int64", Int: n} }
+return resourcev2.FormState{Fields: map[string]resourcev2.FieldState{"replicas": {
+    Current: whole("3"), Minimum: whole("2"), Maximum: whole("8"), Unit: "replicas",
+    SetBy: "HorizontalPodAutoscaler web",
+}}}.Value()
+```
+
+`replicas` is required, so the form opens on 3 and sends what stands in the field. It offers 2 to 8 and
+says that the autoscaler sets other values back. With no autoscaler the read states `current` alone.

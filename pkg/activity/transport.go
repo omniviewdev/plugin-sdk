@@ -85,7 +85,7 @@ func (b *Binding) call(ctx context.Context, operation string, request any) (Reco
 		log.Debugw(ctx, "activity report invalid", "operation", operation, "error_code", "invalid_request")
 		return Record{}, err
 	}
-	payload, err := json.Marshal(request)
+	payload, err := json.Marshal(withoutFormHints(request))
 	if err != nil {
 		log.Debugw(ctx, "activity report encode failed", "operation", operation, "error_type", fmt.Sprintf("%T", err))
 		return Record{}, err
@@ -109,6 +109,30 @@ func (b *Binding) call(ctx context.Context, operation string, request any) (Reco
 		return Record{}, err
 	}
 	return record, nil
+}
+
+// withoutFormHints is the request as it is sent: a presentation is the one place a report holds an action descriptor.
+func withoutFormHints(request any) any {
+	switch v := request.(type) {
+	case Spec:
+		v.Presentation = v.Presentation.WithoutFormHints()
+		return v
+	case BeginTaskRequest:
+		v.Presentation = v.Presentation.WithoutFormHints()
+		return v
+	case ReportTaskRequest:
+		v.Presentation = v.Presentation.WithoutFormHints()
+		return v
+	case FinishTaskRequest:
+		if v.Presentation != nil {
+			v.Presentation = new(v.Presentation.WithoutFormHints())
+		}
+		return v
+	case AlertRequest:
+		v.Presentation = v.Presentation.WithoutFormHints()
+		return v
+	}
+	return request
 }
 
 // BeginTask begins a task. With Cancellation, the binding keeps OnCancel until
