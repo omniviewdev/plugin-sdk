@@ -600,3 +600,60 @@ func TestASlowListCostsTheOfferedValuesAndNotTheTest(t *testing.T) {
 		require.Less(t, time.Since(started), short.Deadline)
 	})
 }
+
+func TestTheReasonOfAStepReachesTheHost(t *testing.T) {
+	for _, reason := range signals.CheckReasons() {
+		t.Run(string(reason), func(t *testing.T) {
+			answer := signals.ConfigureResponse{Test: &signals.TestResult{
+				Issues: []signals.SettingIssue{{Code: signals.IssueUnreachable}},
+				Checks: []signals.TestCheck{{Step: signals.CheckAnswered, Result: signals.CheckFailed, Reason: reason}},
+			}}
+			client := serveSettings(t, typedProvider(t,
+				func(context.Context, signals.ConfigureRequest) (signals.ConfigureResponse, error) { return answer, nil }))
+			got, err := client.Configure(t.Context(), testRequest(signedIn("cloud", "https://metrics.example")))
+			require.NoError(t, err)
+			require.Equal(t, answer.Test, got.Test)
+		})
+	}
+}
+
+// A sign-in step that failed of a test that sent no sign-in is a server that wants one: the step is skipped, and says so.
+// With a sign-in it is one that was refused, which the step says by itself.
+func TestASignInThatWasWantedAndNotSentIsSaidToBeWanted(t *testing.T) {
+	asked := signedIn("cloud", "https://metrics.example")
+	client := serveSettings(t, typedProvider(t,
+		func(context.Context, signals.ConfigureRequest) (signals.ConfigureResponse, error) {
+			return refusedSignIn(), nil
+		}))
+	got, err := client.Configure(t.Context(), testRequest(asked))
+	require.NoError(t, err)
+	assert.Empty(t, got.Test.Checks[1].Reason)
+
+	asked.CredentialSlot = ""
+	got, err = client.Configure(t.Context(), testRequest(asked))
+	require.NoError(t, err)
+	assert.Equal(t, signals.TestCheck{
+		Step: signals.CheckSignedIn, Result: signals.CheckSkipped, Milliseconds: 4, Reason: signals.ReasonSignInWanted,
+	}, got.Test.Checks[1])
+}
+
+// A plugin of a later version may say a reason that this host does not know: the step is kept as it is, with none.
+func TestAReasonOfALaterPluginIsNoReason(t *testing.T) {
+	answer := signals.ConfigureResponse{Test: &signals.TestResult{
+		Issues: []signals.SettingIssue{{Code: signals.IssueFailed}},
+		Checks: []signals.TestCheck{{Step: signals.CheckAnswered, Result: signals.CheckFailed}},
+	}}
+	message := answer.ToProto()
+	message.GetTest().GetChecks()[0].Reason = signalspb.CheckReason(99)
+	client := signalsplugin.NewClient(serveRogue(t, &rogue{
+		describe: func(context.Context, *signalspb.DescribeRequest) (*signalspb.Catalog, error) {
+			return &signalspb.Catalog{Configure: true}, nil
+		},
+		configure: func(context.Context, *signalspb.ConfigureRequest) (*signalspb.ConfigureResponse, error) {
+			return message, nil
+		},
+	}))
+	got, err := client.Configure(t.Context(), testRequest(signedIn("cloud", "https://metrics.example")))
+	require.NoError(t, err)
+	assert.Equal(t, answer.Test, got.Test)
+}

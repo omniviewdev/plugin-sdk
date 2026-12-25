@@ -302,10 +302,15 @@ func TestASampleAndTypesAreCountedBeforeTheyAreDecoded(t *testing.T) {
 // then decodes with.
 func oldSignals(t *testing.T) protoreflect.FileDescriptor {
 	t.Helper()
-	file := protodesc.ToFileDescriptorProto(signalspb.File_proto_v1_signals_signals_proto)
-	added := map[string][]string{
+	return without(t, map[string][]string{
 		"SettingsForm": {"types"}, "Datasource": {"type"}, "TestResult": {"checks", "sample", "choices"},
-	}
+	})
+}
+
+// without is the schema with none of the fields of the messages.
+func without(t *testing.T, added map[string][]string) protoreflect.FileDescriptor {
+	t.Helper()
+	file := protodesc.ToFileDescriptorProto(signalspb.File_proto_v1_signals_signals_proto)
 	for _, m := range file.GetMessageType() {
 		m.Field = slices.DeleteFunc(m.GetField(), func(f *descriptorpb.FieldDescriptorProto) bool {
 			return slices.Contains(added[m.GetName()], f.GetName())
@@ -477,4 +482,32 @@ func TestATypeWhoseSignInCannotBeHadIsLeftOut(t *testing.T) {
 	read := signals.ConfigureResponse{Settings: &form}.Redacted().Settings.Types
 	require.Len(t, read, 1)
 	require.Equal(t, "grafana_cloud", read[0].ID)
+}
+
+// A host that was built before reasons reads the rest of a step of a new plugin. What it keeps of it is what a plugin
+// that was built before them sends, which a new host reads with no reason.
+func TestAStepOfEitherSideOfTheReasonsIsRead(t *testing.T) {
+	sent := signals.ConfigureResponse{Test: &signals.TestResult{
+		Issues: []signals.SettingIssue{{Code: signals.IssueUnreachable}},
+		Checks: []signals.TestCheck{{
+			Step: signals.CheckAnswered, Result: signals.CheckFailed, Milliseconds: 7, Reason: signals.ReasonTooSlow,
+		}},
+	}}
+	old := dynamicpb.NewMessage(without(t, map[string][]string{"TestCheck": {"reason"}}).Messages().ByName("ConfigureResponse"))
+	require.NoError(t, proto.Unmarshal(marshal(t, sent.ToProto()), old))
+	field := func(m protoreflect.Message, name protoreflect.Name) protoreflect.Value {
+		return m.Get(m.Descriptor().Fields().ByName(name))
+	}
+	check := field(field(old, "test").Message(), "checks").List().Get(0).Message()
+	require.Nil(t, check.Descriptor().Fields().ByName("reason"))
+	require.Equal(t, int64(7), field(check, "milliseconds").Int())
+
+	// Without the member that it does not know, which it keeps as it came and a plugin of its time never writes.
+	check.SetUnknown(nil)
+	var read signalspb.ConfigureResponse
+	require.NoError(t, proto.Unmarshal(marshal(t, old), &read))
+	got, err := signals.ConfigureResponseFromProto(&read)
+	require.NoError(t, err)
+	sent.Test.Checks[0].Reason = ""
+	require.Equal(t, sent, got)
 }

@@ -335,10 +335,14 @@ func uncredentialed(r *signals.TestResult) *signals.TestResult {
 	return out
 }
 
-// skipSignIn says of the steps of a test that sent no sign-in that none was accepted or refused.
+// skipSignIn says of the steps of a test that sent no sign-in that none was accepted or refused, and of one that failed
+// there, with no reason of its own, that the server wants one.
 func skipSignIn(checks []signals.TestCheck) {
 	for i, check := range checks {
 		if check.Step == signals.CheckSignedIn {
+			if check.Result == signals.CheckFailed && check.Reason == "" {
+				checks[i].Reason = signals.ReasonSignInWanted
+			}
 			checks[i].Result = signals.CheckSkipped
 		}
 	}

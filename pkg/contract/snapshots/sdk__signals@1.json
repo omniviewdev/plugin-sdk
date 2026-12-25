@@ -1,17 +1,21 @@
 {
   "id": "sdk/signals@1",
   "native": "SignalsFrameMajor",
-  "revision": 6,
+  "revision": 7,
   "kind": [
     "proto",
     "frame"
   ],
   "direction": "both",
-  "digest": "sha256:3d546339410b5c75da5b6da070a37c82864fc70d854167611922808fb8301190",
+  "digest": "sha256:247df9e565bc3fcc658c80bafdb1848963ac23aa807d2cca0a908628e95d0d2f",
   "items": [
     {
       "key": "enum:omniview.sdk.signals.v1.Cause",
       "since": 1
+    },
+    {
+      "key": "enum:omniview.sdk.signals.v1.CheckReason",
+      "since": 7
     },
     {
       "key": "enum:omniview.sdk.signals.v1.CheckResult",
@@ -1230,6 +1234,10 @@
       "since": 6
     },
     {
+      "key": "field:omniview.sdk.signals.v1.TestCheck.reason=4:singular:omniview.sdk.signals.v1.CheckReason:json=reason",
+      "since": 7
+    },
+    {
       "key": "field:omniview.sdk.signals.v1.TestCheck.result=2:singular:omniview.sdk.signals.v1.CheckResult:json=result",
       "since": 6
     },
@@ -1696,6 +1704,46 @@
     {
       "key": "value:omniview.sdk.signals.v1.Cause.CAUSE_UTF8=4",
       "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.signals.v1.CheckReason.CHECK_REASON_CERTIFICATE_EXPIRED=3",
+      "since": 7
+    },
+    {
+      "key": "value:omniview.sdk.signals.v1.CheckReason.CHECK_REASON_CERTIFICATE_UNTRUSTED=1",
+      "since": 7
+    },
+    {
+      "key": "value:omniview.sdk.signals.v1.CheckReason.CHECK_REASON_CERTIFICATE_WRONG_NAME=2",
+      "since": 7
+    },
+    {
+      "key": "value:omniview.sdk.signals.v1.CheckReason.CHECK_REASON_NOT_OFFERED=8",
+      "since": 7
+    },
+    {
+      "key": "value:omniview.sdk.signals.v1.CheckReason.CHECK_REASON_NO_PERMISSION=9",
+      "since": 7
+    },
+    {
+      "key": "value:omniview.sdk.signals.v1.CheckReason.CHECK_REASON_SERVER_ERROR=6",
+      "since": 7
+    },
+    {
+      "key": "value:omniview.sdk.signals.v1.CheckReason.CHECK_REASON_SIGN_IN_WANTED=5",
+      "since": 7
+    },
+    {
+      "key": "value:omniview.sdk.signals.v1.CheckReason.CHECK_REASON_TOO_SLOW=4",
+      "since": 7
+    },
+    {
+      "key": "value:omniview.sdk.signals.v1.CheckReason.CHECK_REASON_UNEXPECTED_ANSWER=7",
+      "since": 7
+    },
+    {
+      "key": "value:omniview.sdk.signals.v1.CheckReason.CHECK_REASON_UNSPECIFIED=0",
+      "since": 7
     },
     {
       "key": "value:omniview.sdk.signals.v1.CheckResult.CHECK_RESULT_FAILED=2",

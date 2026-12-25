@@ -55,6 +55,23 @@ form := signals.Form{
 `skipped` and how long it took. After a failed step, no step passes. A test that sent no sign-in has `signedIn` as
 `skipped`.
 
+A step may also say why, as a `Reason`. The host writes the sentence for it, so it is the same for every data source.
+
+| `Reason` | When |
+| --- | --- |
+| `ReasonCertificateUntrusted` | The certificate of the server is refused: an unknown issuer, or another cause than the two below. |
+| `ReasonCertificateWrongName` | The certificate is for another name than the address. |
+| `ReasonCertificateExpired` | The certificate has expired or is not yet valid. |
+| `ReasonTooSlow` | The server did not answer in time. |
+| `ReasonSignInWanted` | The server wants a sign-in and the test sent none. The SDK says it of a `signedIn` step that failed in such a test. |
+| `ReasonServerError` | The server answered with an error. |
+| `ReasonUnexpectedAnswer` | Something else answered, such as a proxy or its sign-in page. |
+| `ReasonNotOffered` | This version of the server does not offer what is asked of it. |
+| `ReasonNoPermission` | The sign-in is accepted and lacks a permission. |
+
+Say a reason only where the steps and the issue do not already say what happened. A host that does not know a reason
+shows the step with none.
+
 `TestResult.Sample` is one number that the source says now, with at most 60 points. Give it for a test that passed. Its
 name is your own words: never put a text of the server in it.
 
