@@ -2267,7 +2267,7 @@
         "frame"
       ],
       "direction": "both",
-      "digest": "sha256:247df9e565bc3fcc658c80bafdb1848963ac23aa807d2cca0a908628e95d0d2f",
+      "digest": "sha256:e8314071ff0eb026d49c25ad7a94ac5291f981f9426d3db806d00476e9994de0",
       "items": [
         {
           "key": "enum:omniview.sdk.signals.v1.Cause",

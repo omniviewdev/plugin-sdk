@@ -607,25 +607,34 @@ const (
 	CheckReason_CHECK_REASON_SERVER_ERROR CheckReason = 6
 	// Something else than the source answered, such as a proxy or its sign-in page.
 	CheckReason_CHECK_REASON_UNEXPECTED_ANSWER CheckReason = 7
-	// This version of the server does not offer what is asked of it.
+	// The source does not offer what is asked of it, as an older version or one without an extension does not.
 	CheckReason_CHECK_REASON_NOT_OFFERED CheckReason = 8
-	// The sign-in is accepted, and it lacks a permission.
+	// What was asked may not be read: a permission is lacking.
 	CheckReason_CHECK_REASON_NO_PERMISSION CheckReason = 9
+	// The name in the address cannot be resolved.
+	CheckReason_CHECK_REASON_ADDRESS_NOT_FOUND CheckReason = 10
+	// The machine at the address is there, and nothing listens.
+	CheckReason_CHECK_REASON_CONNECTION_REFUSED CheckReason = 11
+	// A quota, or a limit of the rate of requests, is reached.
+	CheckReason_CHECK_REASON_LIMIT_REACHED CheckReason = 12
 )
 
 // Enum value maps for CheckReason.
 var (
 	CheckReason_name = map[int32]string{
-		0: "CHECK_REASON_UNSPECIFIED",
-		1: "CHECK_REASON_CERTIFICATE_UNTRUSTED",
-		2: "CHECK_REASON_CERTIFICATE_WRONG_NAME",
-		3: "CHECK_REASON_CERTIFICATE_EXPIRED",
-		4: "CHECK_REASON_TOO_SLOW",
-		5: "CHECK_REASON_SIGN_IN_WANTED",
-		6: "CHECK_REASON_SERVER_ERROR",
-		7: "CHECK_REASON_UNEXPECTED_ANSWER",
-		8: "CHECK_REASON_NOT_OFFERED",
-		9: "CHECK_REASON_NO_PERMISSION",
+		0:  "CHECK_REASON_UNSPECIFIED",
+		1:  "CHECK_REASON_CERTIFICATE_UNTRUSTED",
+		2:  "CHECK_REASON_CERTIFICATE_WRONG_NAME",
+		3:  "CHECK_REASON_CERTIFICATE_EXPIRED",
+		4:  "CHECK_REASON_TOO_SLOW",
+		5:  "CHECK_REASON_SIGN_IN_WANTED",
+		6:  "CHECK_REASON_SERVER_ERROR",
+		7:  "CHECK_REASON_UNEXPECTED_ANSWER",
+		8:  "CHECK_REASON_NOT_OFFERED",
+		9:  "CHECK_REASON_NO_PERMISSION",
+		10: "CHECK_REASON_ADDRESS_NOT_FOUND",
+		11: "CHECK_REASON_CONNECTION_REFUSED",
+		12: "CHECK_REASON_LIMIT_REACHED",
 	}
 	CheckReason_value = map[string]int32{
 		"CHECK_REASON_UNSPECIFIED":            0,
@@ -638,6 +647,9 @@ var (
 		"CHECK_REASON_UNEXPECTED_ANSWER":      7,
 		"CHECK_REASON_NOT_OFFERED":            8,
 		"CHECK_REASON_NO_PERMISSION":          9,
+		"CHECK_REASON_ADDRESS_NOT_FOUND":      10,
+		"CHECK_REASON_CONNECTION_REFUSED":     11,
+		"CHECK_REASON_LIMIT_REACHED":          12,
 	}
 )
 
@@ -6210,7 +6222,7 @@ const file_proto_v1_signals_signals_proto_rawDesc = "" +
 	"\x18CHECK_RESULT_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13CHECK_RESULT_PASSED\x10\x01\x12\x17\n" +
 	"\x13CHECK_RESULT_FAILED\x10\x02\x12\x18\n" +
-	"\x14CHECK_RESULT_SKIPPED\x10\x03*\xdf\x02\n" +
+	"\x14CHECK_RESULT_SKIPPED\x10\x03*\xc8\x03\n" +
 	"\vCheckReason\x12\x1c\n" +
 	"\x18CHECK_REASON_UNSPECIFIED\x10\x00\x12&\n" +
 	"\"CHECK_REASON_CERTIFICATE_UNTRUSTED\x10\x01\x12'\n" +
@@ -6221,7 +6233,11 @@ const file_proto_v1_signals_signals_proto_rawDesc = "" +
 	"\x19CHECK_REASON_SERVER_ERROR\x10\x06\x12\"\n" +
 	"\x1eCHECK_REASON_UNEXPECTED_ANSWER\x10\a\x12\x1c\n" +
 	"\x18CHECK_REASON_NOT_OFFERED\x10\b\x12\x1e\n" +
-	"\x1aCHECK_REASON_NO_PERMISSION\x10\t2\xe2\x03\n" +
+	"\x1aCHECK_REASON_NO_PERMISSION\x10\t\x12\"\n" +
+	"\x1eCHECK_REASON_ADDRESS_NOT_FOUND\x10\n" +
+	"\x12#\n" +
+	"\x1fCHECK_REASON_CONNECTION_REFUSED\x10\v\x12\x1e\n" +
+	"\x1aCHECK_REASON_LIMIT_REACHED\x10\f2\xe2\x03\n" +
 	"\rSignalsPlugin\x12V\n" +
 	"\bDescribe\x12(.omniview.sdk.signals.v1.DescribeRequest\x1a .omniview.sdk.signals.v1.Catalog\x12V\n" +
 	"\x05Query\x12%.omniview.sdk.signals.v1.QueryRequest\x1a&.omniview.sdk.signals.v1.QueryResponse\x12S\n" +

@@ -617,24 +617,52 @@ func TestTheReasonOfAStepReachesTheHost(t *testing.T) {
 	}
 }
 
-// A sign-in step that failed of a test that sent no sign-in is a server that wants one: the step is skipped, and says
-// so. With a sign-in it is one that was refused, which the step says by itself.
+// That a server wants a sign-in is what the plugin's own issue says, of a test that sent none: a step that failed for
+// another cause says nothing of it, and one that the plugin skipped does.
 func TestASignInThatWasWantedAndNotSentIsSaidToBeWanted(t *testing.T) {
 	asked := signedIn("cloud", "https://metrics.example")
-	client := serveSettings(t, typedProvider(t,
-		func(context.Context, signals.ConfigureRequest) (signals.ConfigureResponse, error) {
-			return refusedSignIn(), nil
-		}))
-	got, err := client.Configure(t.Context(), testRequest(asked))
-	require.NoError(t, err)
-	assert.Empty(t, got.Test.Checks[1].Reason)
-
 	asked.CredentialSlot = ""
-	got, err = client.Configure(t.Context(), testRequest(asked))
+	for name, c := range map[string]struct {
+		issue  signals.SettingIssueCode
+		step   signals.CheckResult
+		given  signals.CheckReason
+		reason signals.CheckReason
+	}{
+		"refused and failed":  {signals.IssueUnauthorized, signals.CheckFailed, "", signals.ReasonSignInWanted},
+		"refused and skipped": {signals.IssueUnauthorized, signals.CheckSkipped, "", signals.ReasonSignInWanted},
+		"a broken sign-in":    {signals.IssueFailed, signals.CheckFailed, "", ""},
+		"a reason of its own": {
+			signals.IssueUnauthorized, signals.CheckFailed, signals.ReasonLimitReached, signals.ReasonLimitReached,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client := serveSettings(t, typedProvider(t,
+				func(context.Context, signals.ConfigureRequest) (signals.ConfigureResponse, error) {
+					return signals.ConfigureResponse{Test: &signals.TestResult{
+						Issues: []signals.SettingIssue{{Code: c.issue}},
+						Checks: []signals.TestCheck{{Step: signals.CheckSignedIn, Result: c.step, Reason: c.given}},
+					}}, nil
+				}))
+			got, err := client.Configure(t.Context(), testRequest(asked))
+			require.NoError(t, err)
+			assert.Equal(t, signals.TestCheck{Step: signals.CheckSignedIn, Result: signals.CheckSkipped, Reason: c.reason},
+				got.Test.Checks[0])
+		})
+	}
+}
+
+// A host says no reason of its own for a plugin whose server says none.
+func TestTheClientInfersNoReason(t *testing.T) {
+	asked := signedIn("cloud", "https://metrics.example")
+	asked.CredentialSlot = ""
+	answer := signals.ConfigureResponse{Test: &signals.TestResult{
+		OK:     false,
+		Issues: []signals.SettingIssue{{Code: signals.IssueUnreachable}},
+		Checks: []signals.TestCheck{{Step: signals.CheckSignedIn, Result: signals.CheckFailed}},
+	}}
+	got, err := rogueSettings(t, answer, answer).Configure(t.Context(), testRequest(asked))
 	require.NoError(t, err)
-	assert.Equal(t, signals.TestCheck{
-		Step: signals.CheckSignedIn, Result: signals.CheckSkipped, Milliseconds: 4, Reason: signals.ReasonSignInWanted,
-	}, got.Test.Checks[1])
+	assert.Equal(t, signals.TestCheck{Step: signals.CheckSignedIn, Result: signals.CheckSkipped}, got.Test.Checks[0])
 }
 
 // A plugin of a later version may say a reason that this host does not know: the step is kept as it is, with none.

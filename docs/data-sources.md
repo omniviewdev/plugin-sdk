@@ -63,11 +63,14 @@ A step may also say why, as a `Reason`. The host writes the sentence for it, so 
 | `ReasonCertificateWrongName` | The certificate is for another name than the address. |
 | `ReasonCertificateExpired` | The certificate has expired or is not yet valid. |
 | `ReasonTooSlow` | The server did not answer in time. |
-| `ReasonSignInWanted` | The server wants a sign-in and the test sent none. The SDK says it of a `signedIn` step that failed in such a test. |
+| `ReasonSignInWanted` | The server wants a sign-in and the test sent none. The SDK says it of the `signedIn` step of such a test when an issue is `unauthorized`: give both. |
 | `ReasonServerError` | The server answered with an error. |
 | `ReasonUnexpectedAnswer` | Something else answered, such as a proxy or its sign-in page. |
-| `ReasonNotOffered` | This version of the server does not offer what is asked of it. |
-| `ReasonNoPermission` | The sign-in is accepted and lacks a permission. |
+| `ReasonNotOffered` | The source does not offer what is asked of it, as an older version or one without an extension does not. |
+| `ReasonNoPermission` | Something may not be read for lack of a permission. |
+| `ReasonAddressNotFound` | The name in the address cannot be resolved. |
+| `ReasonConnectionRefused` | The machine is there and nothing listens. |
+| `ReasonLimitReached` | A quota, or a limit of the rate of requests, is reached. |
 
 Say a reason only where the steps and the issue do not already say what happened. A host that does not know a reason
 shows the step with none.

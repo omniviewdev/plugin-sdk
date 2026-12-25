@@ -107,17 +107,24 @@ const (
 	ReasonCertificateExpired CheckReason = "certificateExpired"
 	// ReasonTooSlow is a server that did not answer in time.
 	ReasonTooSlow CheckReason = "tooSlow"
-	// ReasonSignInWanted is a server that wants a sign-in, of a test that sent none. A plugin's server says it of a
-	// sign-in step that failed in such a test.
+	// ReasonSignInWanted is a server that wants a sign-in, of a test that sent none. A plugin's server says it of the
+	// sign-in step of such a test whose issues say that the source refused it.
 	ReasonSignInWanted CheckReason = "signInWanted"
 	// ReasonServerError is a server that answered with an error.
 	ReasonServerError CheckReason = "serverError"
 	// ReasonUnexpectedAnswer is an answer of something else than the source, such as a proxy or its sign-in page.
 	ReasonUnexpectedAnswer CheckReason = "unexpectedAnswer"
-	// ReasonNotOffered is a version of the server that does not offer what is asked of it.
+	// ReasonNotOffered is a source that does not offer what is asked of it, as an older version of a server or one without
+	// an extension does not.
 	ReasonNotOffered CheckReason = "notOffered"
-	// ReasonNoPermission is a sign-in that is accepted and lacks a permission.
+	// ReasonNoPermission is something that may not be read for lack of a permission.
 	ReasonNoPermission CheckReason = "noPermission"
+	// ReasonAddressNotFound is a name that cannot be resolved.
+	ReasonAddressNotFound CheckReason = "addressNotFound"
+	// ReasonConnectionRefused is a machine that is there and on which nothing listens.
+	ReasonConnectionRefused CheckReason = "connectionRefused"
+	// ReasonLimitReached is a quota or a limit of the rate of requests.
+	ReasonLimitReached CheckReason = "limitReached"
 )
 
 // CheckReasons returns every reason, in the order of their wire codes.
@@ -125,6 +132,7 @@ func CheckReasons() []CheckReason {
 	return []CheckReason{
 		ReasonCertificateUntrusted, ReasonCertificateWrongName, ReasonCertificateExpired, ReasonTooSlow,
 		ReasonSignInWanted, ReasonServerError, ReasonUnexpectedAnswer, ReasonNotOffered, ReasonNoPermission,
+		ReasonAddressNotFound, ReasonConnectionRefused, ReasonLimitReached,
 	}
 }
 

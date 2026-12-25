@@ -668,10 +668,16 @@ enum CheckReason {
   CHECK_REASON_SERVER_ERROR = 6;
   // Something else than the source answered, such as a proxy or its sign-in page.
   CHECK_REASON_UNEXPECTED_ANSWER = 7;
-  // This version of the server does not offer what is asked of it.
+  // The source does not offer what is asked of it, as an older version or one without an extension does not.
   CHECK_REASON_NOT_OFFERED = 8;
-  // The sign-in is accepted, and it lacks a permission.
+  // What was asked may not be read: a permission is lacking.
   CHECK_REASON_NO_PERMISSION = 9;
+  // The name in the address cannot be resolved.
+  CHECK_REASON_ADDRESS_NOT_FOUND = 10;
+  // The machine at the address is there, and nothing listens.
+  CHECK_REASON_CONNECTION_REFUSED = 11;
+  // A quota, or a limit of the rate of requests, is reached.
+  CHECK_REASON_LIMIT_REACHED = 12;
 }
 
 message TestSample {
