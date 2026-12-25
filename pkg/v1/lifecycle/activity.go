@@ -9,6 +9,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/omniviewdev/plugin-sdk/internal/brokerbind"
 	"github.com/omniviewdev/plugin-sdk/pkg/activity"
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/activity"
@@ -29,7 +30,7 @@ func (s *activityBindingServer) Bind(_ context.Context, req *pb.BindRequest) (*p
 	if owner.broker == nil || owner.Activities == nil {
 		return nil, status.Error(codes.FailedPrecondition, "Activity reporter is unavailable.")
 	}
-	conn, err := owner.broker.Dial(req.BrokerId)
+	conn, err := dialHost(owner.broker, req.GetBrokerId())
 	if err != nil {
 		return nil, status.Error(codes.Unavailable, "Activity reporter is unavailable.")
 	}
@@ -83,6 +84,7 @@ func (c *Client) CancelTask(ctx context.Context, taskID string) (found bool, err
 // ServeActivities negotiates a process-scoped reporting backchannel independent of
 // delegated host connections. Context bounds negotiation only. Call stop when the
 // process retires. An uncertain binding failure requires retiring the process.
+// The context must have a deadline: the bind waits for any other bind of the process, and for the plugin's connection.
 func (c *Client) ServeActivities(ctx context.Context, reporter activity.Reporter) (stop func(), err error) {
 	if c == nil || c.activityClient == nil || c.broker == nil || reporter == nil {
 		return nil, errors.New("activity broker is unavailable")
@@ -102,13 +104,19 @@ func (c *Client) ServeActivities(ctx context.Context, reporter activity.Reporter
 			}
 		})
 	}
+	release, err := brokerbind.Lock(ctx, c.broker)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	connected := newArrival()
 	id := c.broker.NextId()
 	ready := make(chan struct{})
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		c.broker.AcceptAndServe(id, func(options []grpc.ServerOption) *grpc.Server {
-			current := grpc.NewServer(options...)
+			current := grpc.NewServer(append(options, grpc.StatsHandler(connected))...)
 			activity.RegisterServer(current, reporter)
 			mu.Lock()
 			server = current
@@ -142,6 +150,10 @@ func (c *Client) ServeActivities(ctx context.Context, reporter activity.Reporter
 	if response.GetVersion() != contract.ActivityWire {
 		stop()
 		return nil, errors.New("unsupported activity version")
+	}
+	if err = connected.wait(ctx, done); err != nil {
+		stop()
+		return nil, err
 	}
 	return stop, nil
 }

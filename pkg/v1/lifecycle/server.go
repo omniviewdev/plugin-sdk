@@ -220,7 +220,7 @@ func (s *Server) BindHostServices(_ context.Context, req *lifecyclepb.BindHostSe
 	if s.broker == nil || s.HostConnections == nil {
 		return nil, status.Error(codes.FailedPrecondition, "Host connections service is unavailable.")
 	}
-	conn, err := s.broker.Dial(req.GetHostConnectionsBrokerId())
+	conn, err := dialHost(s.broker, req.GetHostConnectionsBrokerId())
 	if err != nil {
 		return nil, status.Error(codes.Unavailable, "Host connections service is unavailable.")
 	}

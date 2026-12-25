@@ -12,6 +12,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
 
+	"github.com/omniviewdev/plugin-sdk/internal/brokerbind"
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	rp "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostconnections"
@@ -109,6 +110,7 @@ func (c *Client) BindHostServices(ctx context.Context, brokerID uint32, version 
 // The context bounds binding only; stop owns the accepted server's lifetime.
 // A binding error can follow remote acceptance. Retire the process on error
 // instead of retrying a binding whose outcome is uncertain.
+// The context must have a deadline: the bind waits for any other bind of the process, and for the plugin's connection.
 func (c *Client) ServeHostConnections(ctx context.Context, service hostconnections.Service) (stop func(), err error) {
 	if c == nil || c.client == nil || c.broker == nil || service == nil {
 		return nil, errors.New("host connections broker is unavailable")
@@ -136,13 +138,19 @@ func (c *Client) serveCallback(ctx context.Context, register func(*grpc.Server),
 			}
 		})
 	}
+	release, err := brokerbind.Lock(ctx, c.broker)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	connected := newArrival()
 	brokerID := c.broker.NextId()
 	ready := make(chan struct{})
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		c.broker.AcceptAndServe(brokerID, func(options []grpc.ServerOption) *grpc.Server {
-			current := grpc.NewServer(append(options, opts...)...)
+			current := grpc.NewServer(append(append(options, opts...), grpc.StatsHandler(connected))...)
 			register(current)
 			mutex.Lock()
 			server = current
@@ -172,6 +180,10 @@ func (c *Client) serveCallback(ctx context.Context, register func(*grpc.Server),
 	if version != expected {
 		stop()
 		return nil, errors.New("unsupported host callback version")
+	}
+	if err = connected.wait(ctx, done); err != nil {
+		stop()
+		return nil, err
 	}
 	return stop, nil
 }
