@@ -8,9 +8,9 @@ import (
 )
 
 // FillActionDefaults is input with the stated Default of every property of the action's ParamsSchema that input does
-// not send, at any depth of the objects and lists that it does send. It is what the SDK's Controller gives a handler, on a
-// run, a preview and a stream. A host may show it, with what it added marked as a default, and sends input as it is.
-// input is not changed; a nil descriptor, or one with no ParamsSchema, adds nothing.
+// not send, at any depth of the objects and lists that it does send. It is what the SDK's Controller gives a
+// handler, on a run, a preview and a stream. A host may show it, with what it added marked as a default, and sends
+// input as it is. input is not changed; a nil descriptor, or one with no ParamsSchema, adds nothing.
 func FillActionDefaults(descriptor *sdkaction.Descriptor, input Value) Value {
 	if descriptor == nil || descriptor.ParamsSchema == nil {
 		return input
