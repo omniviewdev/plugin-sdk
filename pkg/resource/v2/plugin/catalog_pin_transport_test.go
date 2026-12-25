@@ -2,12 +2,15 @@ package plugin
 
 import (
 	"context"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
@@ -124,5 +127,80 @@ func TestDirectProviderStaleCatalogDoesNotDispatch(t *testing.T) {
 	}
 	if p.calls.Load() != 0 {
 		t.Fatal("stale finite operation dispatched")
+	}
+}
+
+// movingCatalogActions is a provider whose catalog moves to another revision while its action runs.
+type movingCatalogActions struct {
+	scriptedActions
+
+	moved atomic.Bool
+}
+
+func (p *movingCatalogActions) Catalog(ctx context.Context, in resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	catalog, err := p.scriptedActions.Catalog(ctx, in)
+	if p.moved.Load() {
+		catalog.Revision += "-moved"
+	}
+	return catalog, err
+}
+
+// The catalog admits an action until it is ready. A catalog that moves before that refuses it; one that moves later
+// says nothing of the work, whose events and outcome still arrive.
+func TestACatalogThatMovesEndsAStreamOnlyBeforeReady(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		beforeReady bool
+		returned    error
+		want        []sdkaction.EventType
+		code        string
+	}{
+		{"before ready", true, nil, nil, "RESET_REQUIRED"},
+		{
+			"after ready, it succeeds", false, nil,
+			[]sdkaction.EventType{sdkaction.EventReady, sdkaction.EventProgress, sdkaction.EventComplete}, "",
+		},
+		{
+			"after ready, it fails", false, resourcev2.NewError("UNAVAILABLE", "The backend is unreachable."),
+			[]sdkaction.EventType{sdkaction.EventReady, sdkaction.EventProgress, sdkaction.EventError}, "",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &movingCatalogActions{}
+			move := make(chan struct{})
+			p.descriptors = []sdkaction.Descriptor{scriptedStreaming()}
+			p.stream = func(
+				ctx context.Context, _ resourcev2.ActionRequest,
+				out chan<- sdkaction.Event[
+					resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation,
+				],
+			) error {
+				if tc.beforeReady {
+					p.moved.Store(true)
+				}
+				if err := emit(ctx, out, readyEvent()); err != nil {
+					return err
+				}
+				<-move
+				p.moved.Store(true)
+				if err := emit(ctx, out, progressEvent("working")); err != nil {
+					return err
+				}
+				return tc.returned
+			}
+			s := grpc.NewServer()
+			RegisterServer(s, p)
+			l := startStream(t, NewClient(pipe(t, s)), scriptedRequest("stream", ""))
+			var got []sdkaction.EventType
+			if !tc.beforeReady {
+				got = append(got, l.next(t).Type) // The host has the ready event before the catalog moves.
+			}
+			close(move)
+			rest, err := l.finish(t)
+			got = append(got, eventTypes(rest)...)
+			if resourcev2.ErrorCode(err) != tc.code || !slices.Equal(got, tc.want) {
+				t.Fatalf("events %v, err %v; want %v, code %q", got, err, tc.want, tc.code)
+			}
+		})
 	}
 }

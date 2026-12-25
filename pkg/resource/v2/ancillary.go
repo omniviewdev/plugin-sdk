@@ -2,7 +2,9 @@ package resourcev2
 
 import (
 	"context"
+	"errors"
 
+	"github.com/omniviewdev/plugin-sdk/internal/actionoutcome"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -153,7 +155,9 @@ type ActionCatalog interface {
 // complete for a nil return, cancelled when the host cancelled the action,
 // error with TIMEOUT at the descriptor's deadline, and the classified error for any
 // other return while its context is live. Establishment failure returns an error
-// without ready; success without ready is invalid.
+// without ready; success without ready is invalid. The accepted catalog revision
+// admits the action until its ready event has been sent: a catalog that changes later
+// ends neither the action nor its events.
 //
 // Honor cancellation for establishment, event sends, and teardown: the context
 // ends when the host cancels the action, at the descriptor's deadline, and when
@@ -180,4 +184,12 @@ type StreamingActioner interface {
 // plugin that does not state FeatureActionCancellation does not serve it.
 type ActionCanceller interface {
 	CancelAction(ctx context.Context, operationID string) (found bool, err error)
+}
+
+// ActionStopRequested reports whether the context of an action, or one derived from it, ended because the host asked
+// to stop the action with CancelAction. It is false while the context is live and for every other end: the deadline,
+// a host that went away, a connection that closed, or a host that stops an action by ending the call. Work that must
+// outlive a lost host can go on there, on a context of its own (context.WithoutCancel, which loses this answer).
+func ActionStopRequested(ctx context.Context) bool {
+	return errors.Is(context.Cause(ctx), actionoutcome.ErrStopRequested)
 }

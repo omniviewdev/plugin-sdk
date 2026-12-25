@@ -3,6 +3,9 @@ package actionoutcome
 
 import "errors"
 
+// ErrStopRequested is the cause that ends the context of an action the host asked to stop.
+var ErrStopRequested = errors.New("action cancellation requested")
+
 type unknownError struct{ error }
 
 func (e unknownError) Unwrap() error            { return e.error }

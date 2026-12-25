@@ -488,8 +488,10 @@ func receiveActionEvent(
 	return v, nil
 }
 
-// sendActionEvent checks the catalog route (a plugin action has none), readiness,
-// event shape, and the declared data constraint or affected frame sequence.
+// sendActionEvent checks the catalog route until the action is ready (a plugin action
+// has none), readiness, event shape, and the declared data constraint or affected
+// frame sequence. The catalog says what may start. Work that runs reports its events
+// and its outcome whatever the catalog became: it may have changed it itself.
 func (s *ancillaryServer) sendActionEvent(
 	ctx context.Context,
 	stream grpc.ServerStream,
@@ -498,8 +500,10 @@ func (s *ancillaryServer) sendActionEvent(
 	validators actionEventValidators,
 	v sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation],
 ) error {
-	if err := s.owner.checkActionRoute(ctx, route); err != nil {
-		return err
+	if !sequence.ready {
+		if err := s.owner.checkActionRoute(ctx, route); err != nil {
+			return err
+		}
 	}
 	if v.Type == sdkaction.EventReady {
 		if sequence.ready {

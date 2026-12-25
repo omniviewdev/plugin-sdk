@@ -162,11 +162,14 @@ func TestControllerStreamActionAdmissionAndOutcomes(t *testing.T) {
 	if err := run(accepted, laneRequest("watch")); ErrorCode(err) != "INTERNAL" {
 		t.Fatalf("a panic was not contained: %v", err)
 	}
-	// A stream that returns nil after the catalog it was admitted under changed did
-	// not complete under it: the fence of every action applies.
+	// The catalog admits a stream and does not end it: one that returned nil completed,
+	// whatever the catalog became meanwhile. The next one is refused.
 	behave = func(context.Context) error { revision.Store("catalog-2"); return nil }
+	if err := run(accepted, laneRequest("watch")); err != nil {
+		t.Fatalf("a stream that completed was lost with its catalog: %v", err)
+	}
 	if err := run(accepted, laneRequest("watch")); ErrorCode(err) != "RESET_REQUIRED" {
-		t.Fatalf("a stream outlived its catalog without notice: %v", err)
+		t.Fatalf("a stream was admitted under a catalog that is gone: %v", err)
 	}
 }
 
