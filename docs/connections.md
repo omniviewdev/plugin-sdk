@@ -167,6 +167,50 @@ A profile may list the keys that identify what it reaches, read from your own co
 - The keys are yours, not the host's. The controller ignores keys submitted with an override. An override inherits keys only when it supplies no private data and its `ID`, `UID` and `Data` match the native or previous effective profile. Even an explicit empty private map clears the keys.
 - The SDK sends `keys` only to a host that announced `FeatureConnectionKeys`; a host that predates it is sent the same profiles without them, so a plugin may list keys for every host.
 
+## Say which system a connection points at
+
+A configuration can be pointed at another system under the same name: a cluster rebuilt, a context edited to another server. A plugin says what each profile reaches in `types.Connection.Target`, so that a host never acts on the new system as if it were the old one.
+
+- The value is opaque: at most 128 bytes (`types.MaxConnectionTargetBytes`) of visible ASCII. A host only compares it. It is not a key, holds no secret and needs no address: use a digest.
+- **Treat it like the server's address.** A digest of an address can be guessed. Keep it out of logs, telemetry, activity records and agent output, and out of pages that have no use for it.
+- **The same `ID` with another `Target` now reaches another system.** The host ends the connection, says that it now points elsewhere, and does not connect it again by itself; offer the person one step to connect again.
+- **Compare with the last known value.** Empty means unknown and nothing follows from it, but it forgets nothing either: `A`, then empty, then `B` is a change. A host keeps the last `Target` it knew for each connection, as the SDK's controller does for its clients.
+- A write that was running when the connection ended may have been applied by the old system: the host reports it as **outcome not known**, not as cancelled or failed. Logs and shells end the same way.
+- Build it from exactly what chooses the system. It must not change for a new credential, user, default namespace or display name, or every rotation ends the connection.
+- Set it wherever you build the profile: in `LoadConnections`, and in the profiles you send from `WatchConnections` or return from `CheckConnection`. It is known while the connection is closed. Leave it empty when you cannot read it for certain; never set a placeholder.
+- The controller retires a running client when the `Target` of its profile changes from the last known one, for every host. A saved profile (a host's override) with the same `ID`, `UID` and `Data` as the native one, and no private data of its own, has the native profile's `Target`. **A saved profile with its own configuration has none**, so a system repointed under it goes unseen.
+- The SDK sends it only to a host that announced `FeatureConnectionTarget`; an older host is sent the same profiles without it.
+
+For a kubeconfig context the system is chosen by the server (its origin and its path: a proxy may serve many clusters under one origin), the public keys of the certificate authority and the TLS server name, and not by the user or the namespace:
+
+```go
+// kubeTarget is empty when the configuration does not say for certain which cluster it is. ca holds
+// certificate-authority-data, or the file that certificate-authority names; a named file that cannot be read is also
+// unknown, so the caller then leaves Target empty.
+func kubeTarget(cluster *clientcmdapi.Cluster, ca []byte) string {
+	kind, _ := link.Core().Lookup(link.KindHTTPOrigin)
+	origin, ok := kind.Normalize(cluster.Server)
+	server, err := url.Parse(cluster.Server)
+	if !ok || err != nil {
+		return ""
+	}
+	parts := []string{origin, strings.TrimRight(server.EscapedPath(), "/"), cluster.TLSServerName}
+	if len(ca) != 0 {
+		digests := link.SPKIDigests(ca)
+		if len(digests) == 0 {
+			return "" // an authority is stated and none can be read from it
+		}
+		parts = append(parts, digests...)
+	}
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\n")))
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+```
+
+A certificate authority renewed with the same key leaves the value as it is. A new or an added key changes it and ends the connection: the host cannot tell that from a rebuilt cluster.
+
+A server URL with a user in it gives an empty `Target` (unknown), because `http.origin` refuses it, so a repoint of such a connection goes unseen. Never log the error of `url.Parse`: it can quote the URL, password included.
+
 ## Say what a connection was called before
 
 A plugin that changes how it makes connection ids lists the ids that each connection had in `types.Connection.FormerIDs`, and sets `Config.ConnectionFormerIDs`, so that a host keeps what a person set for the connection, such as a block.

@@ -238,6 +238,7 @@ func (c *Controller[T]) applyInventory(
 		c.overrides = overrides
 		c.disabled = disabled
 		c.connections = effective
+		c.rememberTargets(effective, changed)
 	}
 	for _, id := range changed {
 		delete(c.changing, id)
@@ -267,7 +268,7 @@ func (c *Controller[T]) inheritFormerIDs(effective, native, overrides map[string
 
 // inheritOverlayCredentials runs under mu and never changes desired overrides.
 // Only unchanged public configuration may inherit source-owned credentials, and
-// with them the keys and sign-in the source read from that configuration (Connection.Keys, SignIn):
+// with them the keys, the sign-in and the Target the source read from that configuration (Connection.Keys, SignIn):
 // a host's override carries none, so a display edit would otherwise erase them.
 func (c *Controller[T]) inheritOverlayCredentials(effective, native, overrides map[string]types.Connection) {
 	for id := range overrides {
@@ -295,7 +296,7 @@ func inheritConnectionCredentials(
 		return override, false
 	}
 	override.SetSensitiveData(connection.GetSensitiveData())
-	override.Keys, override.SignIn = connection.Keys, connection.SignIn
+	override.Keys, override.SignIn, override.Target = connection.Keys, connection.SignIn, connection.Target
 	return override, true
 }
 
@@ -306,7 +307,9 @@ func (c *Controller[T]) stageInventory(effective map[string]types.Connection) ([
 	for id := range c.connections {
 		previous := c.connections[id]
 		current, exists := effective[id]
-		if !exists || !SameConnectionClientConfig(previous, current) {
+		last := c.targets[id]
+		if !exists || !SameConnectionClientConfig(previous, current) ||
+			last != "" && current.Target != "" && last != current.Target {
 			c.changing[id] = true
 			changed = append(changed, id)
 			continue
@@ -335,6 +338,28 @@ func (c *Controller[T]) stageInventory(effective map[string]types.Connection) ([
 		}
 	}
 	return changed, retired
+}
+
+// rememberTargets runs under mu once effective is published. retired names the connections whose configuration changed:
+// their old client is gone, so their old Target says nothing about the next one. A connection that is no longer listed
+// is forgotten too.
+func (c *Controller[T]) rememberTargets(effective map[string]types.Connection, retired []string) {
+	for _, id := range retired {
+		delete(c.targets, id)
+	}
+	for id := range c.targets {
+		if _, listed := effective[id]; !listed {
+			delete(c.targets, id)
+		}
+	}
+	for id := range effective {
+		if target := effective[id].Target; target != "" {
+			if c.targets == nil {
+				c.targets = map[string]string{}
+			}
+			c.targets[id] = target
+		}
+	}
 }
 
 func preserveConnectionRuntime(current, previous types.Connection) types.Connection {
@@ -387,10 +412,12 @@ func (c *Controller[T]) UpdateConnection(ctx context.Context, connection types.C
 	if err := c.applyInventory(ctx, c.nativeConnections, overrides, disabled); err != nil {
 		return types.Connection{}, err
 	}
-	// Return the published keys, sign-in and former ids without exposing inherited private data or runtime handles.
+	// Return the published keys, sign-in, former ids and Target without exposing inherited private data or runtime
+	// handles.
 	c.mu.Lock()
-	connection.Keys, connection.SignIn = c.connections[connection.ID].Keys, c.connections[connection.ID].SignIn
-	connection.FormerIDs = c.connections[connection.ID].FormerIDs
+	published := c.connections[connection.ID]
+	connection.Keys, connection.SignIn = published.Keys, published.SignIn
+	connection.FormerIDs, connection.Target = published.FormerIDs, published.Target
 	c.mu.Unlock()
 	return cloneConnection(connection), nil
 }

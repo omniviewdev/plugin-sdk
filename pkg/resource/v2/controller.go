@@ -52,8 +52,12 @@ type Controller[ClientT any] struct {
 	overrides         map[string]types.Connection
 	disabled          map[string]struct{}
 	changing          map[string]bool
-	clients           map[string]*clientSlot[ClientT]
-	credentials       credentialgen.Provider
+	// targets holds, under mu, the last known Target of each listed connection: one that could not be read for a time is
+	// compared with what it was before, so that no change of system hides behind the unknown. It is made for the
+	// first Target that a plugin states.
+	targets     map[string]string
+	clients     map[string]*clientSlot[ClientT]
+	credentials credentialgen.Provider
 	// credentialHook is the module-internal slot for the credential capability.
 	credentialHook
 	// relatedReaders holds physical native reads, not merely live RPCs. A

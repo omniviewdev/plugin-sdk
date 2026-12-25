@@ -245,7 +245,20 @@ func validateConfiguredKeys(connection reflect.Value) error {
 	if !ok {
 		return invalid("invalid former connection ids")
 	}
-	return validateFormerIDs(former)
+	if err := validateFormerIDs(former); err != nil {
+		return err
+	}
+	return validateConnectionTarget(connection.FieldByName("Target").String())
+}
+
+// validateConnectionTarget admits what a connection says it reaches: nothing, or bounded visible ASCII. The error holds
+// none of it.
+func validateConnectionTarget(target string) error {
+	if len(target) > types.MaxConnectionTargetBytes ||
+		strings.ContainsFunc(target, func(r rune) bool { return r < '!' || r > '~' }) {
+		return invalid("the target of a connection is too long or not visible ASCII")
+	}
+	return nil
 }
 
 // validateFormerIDs bounds what a connection claims to have been called. The error holds no id.
