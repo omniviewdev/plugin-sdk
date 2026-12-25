@@ -617,8 +617,8 @@ func TestTheReasonOfAStepReachesTheHost(t *testing.T) {
 	}
 }
 
-// A sign-in step that failed of a test that sent no sign-in is a server that wants one: the step is skipped, and says so.
-// With a sign-in it is one that was refused, which the step says by itself.
+// A sign-in step that failed of a test that sent no sign-in is a server that wants one: the step is skipped, and says
+// so. With a sign-in it is one that was refused, which the step says by itself.
 func TestASignInThatWasWantedAndNotSentIsSaidToBeWanted(t *testing.T) {
 	asked := signedIn("cloud", "https://metrics.example")
 	client := serveSettings(t, typedProvider(t,

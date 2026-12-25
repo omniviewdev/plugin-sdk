@@ -383,7 +383,8 @@ func buildConfigureTables(c commonTables, p providerTables) (*wireMessage, *wire
 	previewed := message(signalsPackage+"QueryResponse",
 		nesteds("frames", c.frame, MaxPreviewFrames), str("next_cursor", MaxCursorBytes))
 	issue := message(signalsPackage+"SettingIssue", str("field", MaxSettingNameBytes), enumeration("code"))
-	check := message(signalsPackage+"TestCheck", enumeration("step"), enumeration("result"), varint("milliseconds"), enumeration("reason"))
+	check := message(signalsPackage+"TestCheck",
+		enumeration("step"), enumeration("result"), varint("milliseconds"), enumeration("reason"))
 	point := message(signalsPackage+"SamplePoint", varint("time"), double("value"))
 	sample := message(signalsPackage+"TestSample",
 		str("name", MaxDisplayBytes), str("unit", MaxNameBytes), double("value"),

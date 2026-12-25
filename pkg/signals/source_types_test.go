@@ -493,7 +493,8 @@ func TestAStepOfEitherSideOfTheReasonsIsRead(t *testing.T) {
 			Step: signals.CheckAnswered, Result: signals.CheckFailed, Milliseconds: 7, Reason: signals.ReasonTooSlow,
 		}},
 	}}
-	old := dynamicpb.NewMessage(without(t, map[string][]string{"TestCheck": {"reason"}}).Messages().ByName("ConfigureResponse"))
+	before := without(t, map[string][]string{"TestCheck": {"reason"}})
+	old := dynamicpb.NewMessage(before.Messages().ByName("ConfigureResponse"))
 	require.NoError(t, proto.Unmarshal(marshal(t, sent.ToProto()), old))
 	field := func(m protoreflect.Message, name protoreflect.Name) protoreflect.Value {
 		return m.Get(m.Descriptor().Fields().ByName(name))
