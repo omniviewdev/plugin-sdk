@@ -209,6 +209,8 @@ func kubeTarget(cluster *clientcmdapi.Cluster, ca []byte) string {
 
 A certificate authority renewed with the same key leaves the value as it is. A new or an added key changes it and ends the connection: the host cannot tell that from a rebuilt cluster.
 
+A server URL with a user in it gives an empty `Target` (unknown), because `http.origin` refuses it, so a repoint of such a connection goes unseen. Never log the error of `url.Parse`: it can quote the URL, password included.
+
 ## Say what a connection was called before
 
 A plugin that changes how it makes connection ids lists the ids that each connection had in `types.Connection.FormerIDs`, and sets `Config.ConnectionFormerIDs`, so that a host keeps what a person set for the connection, such as a block.

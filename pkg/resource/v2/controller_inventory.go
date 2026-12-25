@@ -238,7 +238,7 @@ func (c *Controller[T]) applyInventory(
 		c.overrides = overrides
 		c.disabled = disabled
 		c.connections = effective
-		c.rememberTargets(effective)
+		c.rememberTargets(effective, changed)
 	}
 	for _, id := range changed {
 		delete(c.changing, id)
@@ -340,9 +340,13 @@ func (c *Controller[T]) stageInventory(effective map[string]types.Connection) ([
 	return changed, retired
 }
 
-// rememberTargets runs under mu once effective is published. A connection that is no longer listed is forgotten: its
-// client has been retired.
-func (c *Controller[T]) rememberTargets(effective map[string]types.Connection) {
+// rememberTargets runs under mu once effective is published. retired names the connections whose configuration changed:
+// their old client is gone, so their old Target says nothing about the next one. A connection that is no longer listed
+// is forgotten too.
+func (c *Controller[T]) rememberTargets(effective map[string]types.Connection, retired []string) {
+	for _, id := range retired {
+		delete(c.targets, id)
+	}
 	for id := range c.targets {
 		if _, listed := effective[id]; !listed {
 			delete(c.targets, id)

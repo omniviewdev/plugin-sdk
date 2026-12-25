@@ -170,3 +170,37 @@ func TestATargetThatWasUnknownInBetweenStillRetiresTheClient(t *testing.T) {
 	load("sha256:two")
 	assert.Equal(t, 1, destroyed)
 }
+
+// A client that was started on a new configuration has no earlier system, so learning its Target retires nothing.
+func TestAChangedConfigurationForgetsTheOldTarget(t *testing.T) {
+	native := targetTestConnection("sha256:one")
+	destroyed := 0
+	cfg := controllerConfig()
+	cfg.Lifecycle = &Lifecycle[string]{
+		LoadConnections: func(context.Context) ([]types.Connection, error) { return []types.Connection{native}, nil },
+		CreateClient:    func(_ context.Context, c types.Connection) (*string, error) { return &c.ID, nil },
+		DestroyClient:   func(context.Context, *string) error { destroyed++; return nil },
+	}
+	c := newTestController(t, cfg)
+	ctx := t.Context()
+	load := func(target string) {
+		t.Helper()
+		native.Target = target
+		_, err := c.LoadConnections(ctx)
+		require.NoError(t, err)
+	}
+	start := func() {
+		t.Helper()
+		_, err := c.StartConnection(ctx, "cluster")
+		require.NoError(t, err)
+	}
+	load("sha256:one")
+	start()
+
+	native.Data = map[string]any{"server": "https://other"}
+	load("")
+	require.Equal(t, 1, destroyed, "the configuration changed")
+	start()
+	load("sha256:two")
+	assert.Equal(t, 1, destroyed)
+}
