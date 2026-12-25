@@ -117,79 +117,70 @@ func announceFeatureExtensions(ctx context.Context) context.Context {
 // announcesDerivedFacts reports whether the caller of an incoming call or source
 // open announced FeatureDerivedFacts.
 func announcesDerivedFacts(ctx context.Context) bool {
-	md, _ := metadata.FromIncomingContext(ctx)
-	return announcedIn(md.Get(featureExtensionsMetadata), resourcev2.FeatureDerivedFacts)
+	return announcesFeature(ctx, resourcev2.FeatureDerivedFacts)
 }
 
 // announcesEnvironmentIdentity reports whether the caller of an incoming call
 // announced FeatureEnvironmentIdentity.
 func announcesEnvironmentIdentity(ctx context.Context) bool {
-	md, _ := metadata.FromIncomingContext(ctx)
-	return announcedIn(md.Get(featureExtensionsMetadata), resourcev2.FeatureEnvironmentIdentity)
+	return announcesFeature(ctx, resourcev2.FeatureEnvironmentIdentity)
 }
 
 // announcesHistoryDeclarations reports whether the caller of an incoming call
 // announced FeatureHistoryDeclarations.
 func announcesHistoryDeclarations(ctx context.Context) bool {
-	md, _ := metadata.FromIncomingContext(ctx)
-	return announcedIn(md.Get(featureExtensionsMetadata), resourcev2.FeatureHistoryDeclarations)
+	return announcesFeature(ctx, resourcev2.FeatureHistoryDeclarations)
 }
 
 // announcesLinkKeys reports whether the caller of an incoming call announced
 // FeatureLinkKeys.
 func announcesLinkKeys(ctx context.Context) bool {
-	md, _ := metadata.FromIncomingContext(ctx)
-	return announcedIn(md.Get(featureExtensionsMetadata), resourcev2.FeatureLinkKeys)
+	return announcesFeature(ctx, resourcev2.FeatureLinkKeys)
 }
 
 // announcesConnectionKeys reports whether the caller of an incoming call announced
 // FeatureConnectionKeys: a host that reads the keys member of a connection. An older host
 // refuses a connection with a member it does not know.
 func announcesConnectionKeys(ctx context.Context) bool {
-	md, _ := metadata.FromIncomingContext(ctx)
-	return announcedIn(md.Get(featureExtensionsMetadata), resourcev2.FeatureConnectionKeys)
+	return announcesFeature(ctx, resourcev2.FeatureConnectionKeys)
 }
 
 // announcesConnectionSignIn reports whether the caller of an incoming call announced
 // FeatureConnectionSignIn: a host that reads the signIn member of a connection.
 func announcesConnectionSignIn(ctx context.Context) bool {
-	md, _ := metadata.FromIncomingContext(ctx)
-	return announcedIn(md.Get(featureExtensionsMetadata), resourcev2.FeatureConnectionSignIn)
+	return announcesFeature(ctx, resourcev2.FeatureConnectionSignIn)
 }
 
 // announcesConnectionFormerIDs reports whether the caller of an incoming call announced
 // FeatureConnectionFormerIDs: a host that reads the formerIds member of a connection.
 func announcesConnectionFormerIDs(ctx context.Context) bool {
-	md, _ := metadata.FromIncomingContext(ctx)
-	return announcedIn(md.Get(featureExtensionsMetadata), resourcev2.FeatureConnectionFormerIDs)
+	return announcesFeature(ctx, resourcev2.FeatureConnectionFormerIDs)
 }
 
 // announcesActionCancellation reports whether the caller of an incoming call announced
 // FeatureActionCancellation: a host that reads the error_message field of an action
 // event. An older host refuses a resource message with a field it does not know.
 func announcesActionCancellation(ctx context.Context) bool {
-	md, _ := metadata.FromIncomingContext(ctx)
-	return announcedIn(md.Get(featureExtensionsMetadata), resourcev2.FeatureActionCancellation)
+	return announcesFeature(ctx, resourcev2.FeatureActionCancellation)
 }
 
 // announcesActionReceipts reports whether the caller can read affected events.
 func announcesActionReceipts(ctx context.Context) bool {
-	md, _ := metadata.FromIncomingContext(ctx)
-	return announcedIn(md.Get(featureExtensionsMetadata), resourcev2.FeatureActionReceipts)
+	return announcesFeature(ctx, resourcev2.FeatureActionReceipts)
 }
 
 // announcesActionPreview reports whether the caller of an incoming call announced
 // FeatureActionPreview: a host that reads the preview_json arm of a response. A dry run
 // from a caller that did not is refused, as the trait is not stated to it.
 func announcesActionPreview(ctx context.Context) bool {
-	md, _ := metadata.FromIncomingContext(ctx)
-	return announcedIn(md.Get(featureExtensionsMetadata), resourcev2.FeatureActionPreview)
+	return announcesFeature(ctx, resourcev2.FeatureActionPreview)
 }
 
 // announcesFeature reports whether the caller of an incoming call announced trait.
+// A call asks it once for each trait, so it copies this one value and not all the
+// metadata, as metadata.FromIncomingContext does.
 func announcesFeature(ctx context.Context, trait resourcev2.Feature) bool {
-	md, _ := metadata.FromIncomingContext(ctx)
-	return announcedIn(md.Get(featureExtensionsMetadata), trait)
+	return announcedIn(metadata.ValueFromIncomingContext(ctx, featureExtensionsMetadata), trait)
 }
 
 // serverFeatures combines the provider's announced traits with those served
