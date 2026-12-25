@@ -7,12 +7,17 @@ import (
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
-// fillDefaults gives the input of an admitted request the stated defaults of the declaration that admitted it.
-func fillDefaults(request *ActionRequest, descriptor *sdkaction.Descriptor) {
-	if descriptor != nil && descriptor.ParamsSchema != nil {
-		root := sdkaction.SchemaProperty{Type: sdkaction.SchemaObject, Properties: descriptor.ParamsSchema.Properties}
-		request.Input, _ = withDefaults(root, request.Input)
+// FillActionDefaults is input with the stated Default of every property of the action's ParamsSchema that input does
+// not send, at any depth of the objects and lists that it does send. It is what the SDK's Controller gives a handler, on a
+// run, a preview and a stream. A host may show it, with what it added marked as a default, and sends input as it is.
+// input is not changed; a nil descriptor, or one with no ParamsSchema, adds nothing.
+func FillActionDefaults(descriptor *sdkaction.Descriptor, input Value) Value {
+	if descriptor == nil || descriptor.ParamsSchema == nil {
+		return input
 	}
+	root := sdkaction.SchemaProperty{Type: sdkaction.SchemaObject, Properties: descriptor.ParamsSchema.Properties}
+	filled, _ := withDefaults(root, input)
+	return filled
 }
 
 // withDefaults is value with the stated Default of every property that it does not send, at any depth of the objects

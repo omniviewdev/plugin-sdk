@@ -1133,7 +1133,8 @@ The keys are the plugin's, not the host's. `ApplyConnectionOverlay` and `UpdateC
 A host draws a form from `ParamsSchema`. Three members, sent only to a host that announces
 `actionFormHints`, let it show more than keys and empty fields. A host that does not announce them is
 sent the actions without them, and pins a run to what it was sent; any other pin must match the
-declaration in full.
+declaration in full. A pin that states no default is that older form too: it still passes after a plugin
+adds a default.
 
 - `SchemaProperty.Title` is the label: one line of plain text of at most 64 bytes. The key stays the
   name on the wire.
@@ -1141,7 +1142,10 @@ declaration in full.
   SDK's controller puts it in the input of an absent property before it calls the handler, at any depth
   of the objects and lists that were sent. A host shows it and never sends it. **No default stated is
   not `false`, `0` or `""`**: the host shows no value at all. A required property has none, and a
-  default satisfies the property's type, enum, bounds and `minLength`.
+  default satisfies the property's type, enum, bounds and `minLength`. A provider that serves actions
+  itself, without the SDK's `Controller`, gets no fill: it applies its own declarations with
+  `resourcev2.FillActionDefaults`, the function the controller uses. A host uses it to show what a run
+  will be given, with those values marked as defaults, and still sends the input unfilled.
 - `Descriptor.FormState` names a read that fills the form.
 
 Only an action's descriptor takes titles and defaults. A native query's input schema and a check

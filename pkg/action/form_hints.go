@@ -99,10 +99,11 @@ func (p SchemaProperty) HasFormHints() bool {
 	return anyFormHint(map[string]SchemaProperty{"": p})
 }
 
-// WithoutFormHints returns the descriptor without the members that only help a form: the Title and
-// Default of its schemas' properties and FormState. It is what a host that does not announce them is
-// sent, and what two declarations are compared by, since none of them changes what a run does. The
-// descriptor itself is not changed, and one that states none is returned as it is.
+// WithoutFormHints returns the descriptor without the Title and Default of its schemas' properties and
+// without FormState: what a host that does not announce them is sent, and therefore what such a host
+// pins a run to. A pin matches the declaration in full or this form of it. It is not the declaration
+// with the same effect: a Default is what a run is given. The descriptor itself is not changed, and one
+// that states none of them is returned as it is.
 func (d Descriptor) WithoutFormHints() Descriptor {
 	d.FormState = ""
 	d.ParamsSchema = schemaWithoutFormHints(d.ParamsSchema)

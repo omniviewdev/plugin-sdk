@@ -327,3 +327,67 @@ func TestANativeQueryInputTakesNoFormHints(t *testing.T) {
 		t.Fatalf("admitted: %v", err)
 	}
 }
+
+// A preview and a stream act on the stated defaults as a run does: what is previewed is what runs.
+func TestDefaultsAreFilledForAPreviewAndAStream(t *testing.T) {
+	forced := func() *sdkaction.Schema {
+		return &sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{
+			"force": {Type: sdkaction.SchemaBoolean, Default: json.RawMessage(`true`)},
+		}}
+	}
+	var previewed, streamed Value
+	cfg := controllerConfig()
+	cfg.Registrations = []Registration[string]{{
+		Type: "opaque/type",
+		Actions: []sdkaction.Descriptor{
+			{ID: "apply", Label: "Apply", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite,
+				Preview: sdkaction.PreviewDryRun, ParamsSchema: forced()},
+			{ID: "watch", Label: "Watch", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite,
+				Streaming: true, ParamsSchema: forced()},
+		},
+		Action: func(context.Context, *string, ActionRequest) (Value, error) { return Value{Kind: "null"}, nil },
+		PreviewAction: func(_ context.Context, _ *string, request ActionRequest) (sdkaction.Preview, error) {
+			previewed = request.Input
+			return sdkaction.Preview{}, nil
+		},
+		StreamAction: func(
+			_ context.Context, _ *string, request ActionRequest,
+			_ chan<- sdkaction.Event[Value, ResourceOperationError, ActivityPresentation],
+		) error {
+			streamed = request.Input
+			return nil
+		},
+	}}
+	c := newTestController(t, cfg)
+	ctx := acceptedControllerContext(context.Background(), t, c)
+	request := ActionRequest{
+		Route: controllerTarget().Route, Reference: ResourceReference{Address: controllerAddress()},
+		Action: "apply", Input: Value{Kind: "map"},
+	}
+	if _, err := c.PreviewAction(ctx, request); err != nil {
+		t.Fatal(err)
+	}
+	request.Action = "watch"
+	events := make(chan sdkaction.Event[Value, ResourceOperationError, ActivityPresentation], 1)
+	if err := c.StreamAction(ctx, request, events); err != nil {
+		t.Fatal(err)
+	}
+	for lane, input := range map[string]Value{"preview": previewed, "stream": streamed} {
+		if !input.Map["force"].Bool {
+			t.Errorf("%s was given %#v", lane, input.Map)
+		}
+	}
+}
+
+// A host shows what a run will be given with the same function, and sends its input as it was.
+func TestFillActionDefaultsChangesNothingItIsGiven(t *testing.T) {
+	descriptor := scaleActions()[0]
+	input := Value{Kind: "map", Map: map[string]Value{"replicas": {Kind: "int64", Int: "5"}}}
+	filled := FillActionDefaults(&descriptor, input)
+	if !filled.Map["force"].Bool || filled.Map["wait"].String != "ready" || len(input.Map) != 1 {
+		t.Fatalf("filled %#v from %#v", filled.Map, input.Map)
+	}
+	if got := FillActionDefaults(nil, input); !reflect.DeepEqual(got, input) {
+		t.Fatalf("an action nobody described was filled: %#v", got)
+	}
+}
