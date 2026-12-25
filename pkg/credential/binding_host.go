@@ -11,6 +11,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/omniviewdev/plugin-sdk/internal/brokerbind"
 	"github.com/omniviewdev/plugin-sdk/internal/credentialwire/channel"
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
@@ -134,6 +135,13 @@ func (p *PluginClient) ServeCredentials(ctx context.Context, service HostService
 	agreed := slices.Clone(p.features) // The callback server enforces what this bind negotiated.
 	p.mu.Unlock()
 
+	// The broker's one slot, shared with the lifecycle callbacks: held until this one has proven its connection.
+	release, err := brokerbind.Lock(ctx, p.broker)
+	if err != nil {
+		b.stop()
+		return nil, ProviderError(err)
+	}
+	defer release()
 	id := p.broker.NextId()
 	if id == 0 {
 		b.stop()

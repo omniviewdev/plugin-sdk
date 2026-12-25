@@ -26,6 +26,7 @@ const (
 
 // ServeTelemetryRefs binds a dedicated reverse RPC without granting access to
 // host connections. Stop retires the service with the plugin process.
+// The context must have a deadline: the bind waits for any other bind of the process, and for the plugin's connection.
 func (c *Client) ServeTelemetryRefs(ctx context.Context, ref func(string, string) string) (func(), error) {
 	if c == nil || c.client == nil || c.broker == nil || ref == nil {
 		return nil, errors.New("host telemetry broker is unavailable")
@@ -53,7 +54,7 @@ func (s *Server) bindRefs(req *pb.BindHostServicesRequest) (*pb.BindHostServices
 		s.broker == nil || s.Telemetry == nil || s.refConn != nil || s.refsClosed {
 		return nil, status.Error(codes.FailedPrecondition, "Unsupported telemetry binding.")
 	}
-	conn, err := s.broker.Dial(req.GetTelemetryBrokerId())
+	conn, err := dialHost(s.broker, req.GetTelemetryBrokerId())
 	if err != nil {
 		return nil, status.Error(codes.Unavailable, "Telemetry service is unavailable.")
 	}

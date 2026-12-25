@@ -11,6 +11,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/omniviewdev/plugin-sdk/internal/brokerbind"
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostgraph"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/hostgraph"
@@ -34,7 +35,7 @@ func (s *hostGraphBindingServer) Bind(_ context.Context, req *pb.BindRequest) (*
 	}
 	dial := owner.hostGraphDial
 	if dial == nil && owner.broker != nil {
-		dial = owner.broker.Dial
+		dial = func(id uint32) (*grpc.ClientConn, error) { return dialHost(owner.broker, id) }
 	}
 	if dial == nil || owner.HostGraph == nil {
 		return nil, status.Error(codes.FailedPrecondition, "Host graph service is unavailable.")
@@ -73,14 +74,14 @@ type callbackBroker interface {
 // refused by gRPC before any interceptor runs, so a host that counts those calls too reads them from a stats handler;
 // a stream interceptor does see a watch whose request is over it, as the status the call ends with. The call keeps
 // its own copy of the options.
+//
+// The context must have a deadline: the bind waits for any other bind of the process, and for the plugin's connection.
 func (c *Client) ServeHostGraph(
 	ctx context.Context, service hostgraph.Service, options ...grpc.ServerOption,
 ) (func(), error) {
 	if c == nil || c.hostGraphClient == nil || c.broker == nil || service == nil {
 		return nil, errors.New("host graph broker is unavailable")
 	}
-	c.binding.Lock()
-	defer c.binding.Unlock()
 	return serveHostGraph(ctx, c.broker, c.hostGraphClient, service, options...)
 }
 
@@ -113,6 +114,11 @@ func serveHostGraph(
 			}
 		})
 	}
+	release, err := brokerbind.Lock(ctx, broker)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	connected := newArrival()
 	id := broker.NextId()
 	ready := make(chan struct{})
