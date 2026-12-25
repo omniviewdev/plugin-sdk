@@ -621,7 +621,7 @@ Set `Effect` explicitly: `action.EffectRead`, `EffectWrite`, `EffectDestructive`
 
 `GetActions(ctx, route, "")` lists connection declarations without a catalog pin. The route selects connection scope and may belong to another plugin. Dispatch of a local connection action still requires the route's captured catalog revision and runs under the leased client. Plugin actions have no client lease and their context ends with the call or the controller. Both scopes require advertised descriptors. `NewController` validates each action catalog and checks handler consistency for connection and plugin actions. For instance and type actions, it validates descriptors at construction and rejects missing handlers at dispatch. An ID that resolves to more than one descriptor is refused as ambiguous.
 
-A streaming handler sends `action.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]`. Emit exactly one `EventReady` after native establishment, then zero or more `EventProgress` and `EventAffected` events, then one terminal event and return. `EventProgress` carries `Data` (validated by `ProgressSchema`), `Activity`, or both. `EventComplete` may carry `Data` validated by `OutputSchema`; `EventError` carries a typed public-safe error. `EventCancelled` and `EventUnknown` are distinct. Do not close the framework-owned channel or send anything after a terminal event.
+A streaming handler sends `action.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]`. Emit exactly one `EventReady` after native establishment, then zero or more `EventProgress` and `EventAffected` events, then one terminal event and return. `EventProgress` carries `Data` (validated by `ProgressSchema`), `Activity`, or both. `Activity.Run` says how the work stands in phases, groups, items and log lines ([example](quickstart.md#say-how-a-run-stands)). `EventComplete` may carry `Data` validated by `OutputSchema`; `EventError` carries a typed public-safe error. `EventCancelled` and `EventUnknown` are distinct. Do not close the framework-owned channel or send anything after a terminal event.
 
 Return setup errors before readiness. After readiness, if the producer returns without a terminal event, the SDK may derive one from the return and context: complete for a nil return, cancelled on host cancellation, or a classified error such as `TIMEOUT` at the deadline. On the client, a nil `StreamAction` error does not prove success. Read the terminal event to determine the outcome; EOF after readiness without one means the outcome is unknown.
 
@@ -1131,7 +1131,8 @@ The keys are the plugin's, not the host's. `ApplyConnectionOverlay` and `UpdateC
 ## What an action's form shows
 
 A host draws a form from `ParamsSchema`. Three members, sent only to a host that announces
-`actionFormHints`, let it show more than keys and empty fields. A host that does not announce them is
+`actionFormHints`, let it show more than keys and empty fields. The host announces it itself with `Client.Announce`, as it does
+`connectionTarget` and `activityRun`: the SDK does it for no host. A host that does not announce them is
 sent the actions without them, and pins a run to what it was sent; any other pin must match the
 declaration in full. A pin that states no default is that older form too: it still passes after a plugin
 adds a default.

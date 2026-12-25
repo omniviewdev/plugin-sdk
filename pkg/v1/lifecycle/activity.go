@@ -33,7 +33,7 @@ func (s *activityBindingServer) Bind(_ context.Context, req *pb.BindRequest) (*p
 	if err != nil {
 		return nil, status.Error(codes.Unavailable, "Activity reporter is unavailable.")
 	}
-	if err := owner.Activities.Bind(conn); err != nil {
+	if err = owner.Activities.BindHost(conn, req.GetFeatures()); err != nil {
 		conn.Close()
 		return nil, status.Error(codes.FailedPrecondition, "Activity reporter is already bound.")
 	}
@@ -133,6 +133,7 @@ func (c *Client) ServeActivities(ctx context.Context, reporter activity.Reporter
 	response, err := c.activityClient.Bind(ctx, &pb.BindRequest{
 		Version:  contract.ActivityWire,
 		BrokerId: id,
+		Features: activity.HostFeatures(reporter),
 	})
 	if err != nil {
 		stop()

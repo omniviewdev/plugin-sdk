@@ -62,6 +62,66 @@ windows read: `finishedAt`, `action`, `data` and `task.cancelEffect`. A plugin d
 not see them, and a reply that carries them would be refused by an SDK that
 predates them.
 
+### Say how a run stands
+
+`ActivityPresentation.Run` is the work in detail, for the page of that one run: `Phases` in their
+order, `Groups` with a count, `Items` with a state and a reason, and `Log`, the last lines. Every
+part is optional and none knows a product. It is the same for a task you report and for the progress
+of a streaming action. This task imports a file:
+
+```go
+task, err := plugin.Activities().BeginTask(ctx, activity.BeginTaskRequest{Spec: activity.Spec{
+	Presentation: resourcev2.ActivityPresentation{Title: "Import orders.csv"},
+}})
+// … and while it works:
+_, err = plugin.Activities().ReportTask(ctx, activity.ReportTaskRequest{
+	ID: task.ID,
+	Presentation: resourcev2.ActivityPresentation{
+		Title:    "Import orders.csv",
+		Progress: &resourcev2.ActivityProgress{Kind: "units", Current: "4100", Total: "9000", Unit: "rows"},
+		Run: &resourcev2.ActivityRun{
+			Phases: []resourcev2.ActivityPhase{
+				{ID: "read", Title: "Read", State: resourcev2.ActivityDone},
+				{ID: "write", Title: "Write", State: resourcev2.ActivityRunning},
+			},
+			Groups: []resourcev2.ActivityGroup{
+				{ID: "orders", Title: "orders", Kind: "Table", State: resourcev2.ActivityRunning, Done: 4098, Failed: 2, Total: 9000},
+			},
+			Items: []resourcev2.ActivityItem{
+				{ID: "812", Group: "orders", Title: "Row 812", State: resourcev2.ActivityFailed, Reason: "Invalid date", Message: "2026-02-30 in column shipped"},
+				{ID: "977", Group: "orders", Title: "Row 977", State: resourcev2.ActivityFailed, Reason: "Duplicate"},
+			},
+			Log: []string{"batch 41 written"},
+		},
+	},
+})
+```
+
+- **States** are `waiting`, `running`, `blocked` (it cannot get further, and may or may not go on
+  trying), `done`, `failed`, `unknown` (nobody knows whether it happened, such as a request that got
+  no answer) and `skipped` (with the reason `Stopped` for what a person stopped before it ran). A host
+  reads a state of a later SDK as `unknown`.
+- `Phase` on a group is the ID of its phase, for work that comes twice, such as an upgrade and its
+  rollback.
+- **Send the whole run each time.** A report without `Run` leaves the last one as it was.
+- **A run never costs the report or the work.** A part that is wrong (no ID, one of more than 512
+  bytes or one that came before, a state that there is not) is left out and counted, a wrong time or
+  resource is left out alone, and the SDK logs the first mistake once.
+- **Too much is cut**: 16 phases, 64 groups, 200 items, 50 lines of 512 bytes, 64 KB of JSON, which
+  is some 110 items with a resource and a message each. What failed, is unknown or is blocked is kept
+  first, each group keeps an item, and the order stays. `MorePhases`, `MoreGroups` and `MoreItems`
+  count what was left out. Set the counts of a group yourself: they are of all its items, and a
+  `Total` of 0 says that it is not known.
+- **Report a few times a second at most.** Each report replaces the last, and one can be 128 KB.
+- `Resource` on a group or item is a resource of the activity's connection. The host opens it, and
+  its log, so do not copy the log of a resource into `Log`.
+- `Old` is for work that replaces things: `Old` on an item marks one that goes, `Old` on a group
+  counts those still there.
+- **Only a person sees it.** It is not given to agents, and no line of `Log` is stored. Send no
+  secret all the same.
+- A host says itself that it keeps runs. One that does not is sent the presentation without it. Keep `Title`,
+  `Message` and `Progress` right on their own.
+
 Resource action streams send
 `action.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]`.
 Emit `action.EventReady`, then optional progress and affected-resource receipts,

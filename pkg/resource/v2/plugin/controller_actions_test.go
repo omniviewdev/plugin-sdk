@@ -447,7 +447,8 @@ func TestARoutelessMessageIsRefusedUnlessItTargetsThePlugin(t *testing.T) {
 			t.Fatal(err)
 		}
 		var sequence actionStreamSequence
-		if _, err = receiveActionEvent(stream, &sequence, actionEventValidators{}); resourcev2.ErrorCode(err) != "INVALID_REQUEST" {
+		_, err = (&Client{}).receiveActionEvent(stream, &sequence, actionEventValidators{})
+		if resourcev2.ErrorCode(err) != "INVALID_REQUEST" {
 			t.Fatalf("streaming %s action without a route: %v", name, err)
 		}
 	}

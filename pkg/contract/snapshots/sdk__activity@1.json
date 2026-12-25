@@ -1,17 +1,21 @@
 {
   "id": "sdk/activity@1",
   "native": "ActivityWire",
-  "revision": 2,
+  "revision": 5,
   "kind": [
     "proto",
     "wire-json"
   ],
   "direction": "provided",
-  "digest": "sha256:5ddaa3d942b3f6d50340a2c8c1f521c6deb9eaaf1cd0012e5f7d3ab6019bcbbf",
+  "digest": "sha256:b6b064a98d64bc40cf2c5c9a8b92a81a71d59ce72ab620f076cb36d66c8f1260",
   "items": [
     {
       "key": "field:omniview.activity.v1.BindRequest.broker_id=2:singular:uint32:json=brokerId",
       "since": 1
+    },
+    {
+      "key": "field:omniview.activity.v1.BindRequest.features=3:repeated:string:json=features",
+      "since": 3
     },
     {
       "key": "field:omniview.activity.v1.BindRequest.version=1:singular:uint32:json=version",
@@ -598,6 +602,86 @@
       "since": 1
     },
     {
+      "key": "prop:resourcev2.ActivityGroup.done:uint32:optional",
+      "since": 3
+    },
+    {
+      "key": "prop:resourcev2.ActivityGroup.failed:uint32:optional",
+      "since": 3
+    },
+    {
+      "key": "prop:resourcev2.ActivityGroup.id:string",
+      "since": 3
+    },
+    {
+      "key": "prop:resourcev2.ActivityGroup.kind:string:optional",
+      "since": 3
+    },
+    {
+      "key": "prop:resourcev2.ActivityGroup.message:string:optional",
+      "since": 4
+    },
+    {
+      "key": "prop:resourcev2.ActivityGroup.old:uint32:optional",
+      "since": 3
+    },
+    {
+      "key": "prop:resourcev2.ActivityGroup.phase:string:optional",
+      "since": 4
+    },
+    {
+      "key": "prop:resourcev2.ActivityGroup.reason:string:optional",
+      "since": 3
+    },
+    {
+      "key": "prop:resourcev2.ActivityGroup.resource:resourcev2.ResourceReference:optional",
+      "since": 3
+    },
+    {
+      "key": "prop:resourcev2.ActivityGroup.state:string",
+      "since": 3
+    },
+    {
+      "key": "prop:resourcev2.ActivityGroup.title:string",
+      "since": 3
+    },
+    {
+      "key": "prop:resourcev2.ActivityGroup.total:uint32:optional",
+      "since": 3
+    },
+    {
+      "key": "prop:resourcev2.ActivityItem.group:string:optional",
+      "since": 3
+    },
+    {
+      "key": "prop:resourcev2.ActivityItem.id:string",
+      "since": 3
+    },
+    {
+      "key": "prop:resourcev2.ActivityItem.message:string:optional",
+      "since": 3
+    },
+    {
+      "key": "prop:resourcev2.ActivityItem.old:bool:optional",
+      "since": 3
+    },
+    {
+      "key": "prop:resourcev2.ActivityItem.reason:string:optional",
+      "since": 3
+    },
+    {
+      "key": "prop:resourcev2.ActivityItem.resource:resourcev2.ResourceReference:optional",
+      "since": 3
+    },
+    {
+      "key": "prop:resourcev2.ActivityItem.state:string",
+      "since": 3
+    },
+    {
+      "key": "prop:resourcev2.ActivityItem.title:string",
+      "since": 3
+    },
+    {
       "key": "prop:resourcev2.ActivityMetric.id:string",
       "since": 1
     },
@@ -618,6 +702,34 @@
       "since": 1
     },
     {
+      "key": "prop:resourcev2.ActivityPhase.ended:string:optional",
+      "since": 3
+    },
+    {
+      "key": "prop:resourcev2.ActivityPhase.id:string",
+      "since": 3
+    },
+    {
+      "key": "prop:resourcev2.ActivityPhase.reason:string:optional",
+      "since": 3
+    },
+    {
+      "key": "prop:resourcev2.ActivityPhase.started:string:optional",
+      "since": 3
+    },
+    {
+      "key": "prop:resourcev2.ActivityPhase.state:string",
+      "since": 3
+    },
+    {
+      "key": "prop:resourcev2.ActivityPhase.title:string",
+      "since": 3
+    },
+    {
+      "key": "prop:resourcev2.ActivityPhase.until:string:optional",
+      "since": 3
+    },
+    {
       "key": "prop:resourcev2.ActivityPresentation.actions:[]resourcev2.ActivityAction:optional",
       "since": 1
     },
@@ -636,6 +748,10 @@
     {
       "key": "prop:resourcev2.ActivityPresentation.progress:resourcev2.ActivityProgress:optional",
       "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityPresentation.run:resourcev2.ActivityRun:optional",
+      "since": 3
     },
     {
       "key": "prop:resourcev2.ActivityPresentation.title:string",
@@ -664,6 +780,34 @@
     {
       "key": "prop:resourcev2.ActivityProgress.unit:string:optional",
       "since": 1
+    },
+    {
+      "key": "prop:resourcev2.ActivityRun.groups:[]resourcev2.ActivityGroup:optional",
+      "since": 3
+    },
+    {
+      "key": "prop:resourcev2.ActivityRun.items:[]resourcev2.ActivityItem:optional",
+      "since": 3
+    },
+    {
+      "key": "prop:resourcev2.ActivityRun.log:[]string:optional",
+      "since": 3
+    },
+    {
+      "key": "prop:resourcev2.ActivityRun.moreGroups:uint32:optional",
+      "since": 3
+    },
+    {
+      "key": "prop:resourcev2.ActivityRun.moreItems:uint32:optional",
+      "since": 3
+    },
+    {
+      "key": "prop:resourcev2.ActivityRun.morePhases:uint32:optional",
+      "since": 5
+    },
+    {
+      "key": "prop:resourcev2.ActivityRun.phases:[]resourcev2.ActivityPhase:optional",
+      "since": 3
     },
     {
       "key": "prop:resourcev2.QueryScope.@:[]resourcev2.ScopeConstraint",

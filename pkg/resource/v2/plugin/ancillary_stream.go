@@ -301,7 +301,7 @@ func (a *actionRelay) statusFailure(ctx context.Context, err error) error {
 }
 
 func (c *Client) openStream(ctx context.Context, index int, method string, request any) (grpc.ClientStream, error) {
-	ctx, err := outgoingSession(announceFeatureExtensions(ctx))
+	ctx, err := outgoingSession(c.announced(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -358,6 +358,7 @@ func (c *Client) WatchConnections(ctx context.Context, out chan<- []types.Connec
 		if err = decodeConnection(p.ConnectionsJson, &v); err != nil {
 			return err
 		}
+		c.received(&v)
 		select {
 		case out <- v:
 		case <-ctx.Done():
@@ -420,7 +421,7 @@ func (c *Client) streamAction(
 	}
 	var sequence actionStreamSequence
 	for {
-		v, receiveErr := receiveActionEvent(s, &sequence, validators)
+		v, receiveErr := c.receiveActionEvent(s, &sequence, validators)
 		if receiveErr != nil {
 			if errors.Is(receiveErr, io.EOF) {
 				if !sequence.ready {
@@ -457,7 +458,7 @@ type actionStreamSequence struct {
 // receiveActionEvent admits one envelope, readiness transition, event shape, and
 // either an affected frame in sequence or data that meets the descriptor's constraint.
 // EOF remains distinct for the stream's completion check.
-func receiveActionEvent(
+func (c *Client) receiveActionEvent(
 	stream grpc.ClientStream,
 	sequence *actionStreamSequence,
 	validators actionEventValidators,
@@ -474,7 +475,7 @@ func receiveActionEvent(
 	if e.err != nil {
 		return zero, actionoutcome.MarkUnknown(e.err)
 	}
-	v, err := decodeActionEvent(p, &sequence.ready)
+	v, err := decodeActionEvent(p, &sequence.ready, c.announces(resourcev2.FeatureActivityRun))
 	if err != nil {
 		return zero, actionoutcome.MarkUnknown(err)
 	}
@@ -538,6 +539,11 @@ func (s *ancillaryServer) sendActionEvent(
 	}
 	out := &resourcepb.ActionStreamEvent{Version: contract.ResourceWire, Type: string(v.Type)}
 	if v.Activity != nil {
+		activity := v.Activity.WithoutRun()
+		if announcesActivityRun(ctx) {
+			activity = v.Activity.WithBoundedRun()
+		}
+		v.Activity = &activity
 		if err := resourcev2.ValidateActivityPresentation(*v.Activity); err != nil {
 			return err
 		}
@@ -641,7 +647,7 @@ const genericActionFailure = "action operation failed"
 const unknownActionOutcome = "action outcome is not known"
 
 func decodeActionEvent(
-	p *resourcepb.ActionStreamEvent, ready *bool,
+	p *resourcepb.ActionStreamEvent, ready *bool, keepsRuns bool,
 ) (sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation], error) {
 	var zero sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]
 	if p.GetVersion() != contract.ResourceWire {
@@ -679,6 +685,10 @@ func decodeActionEvent(
 		if err := json.Unmarshal(p.ActivityJson, &presentation); err != nil {
 			return zero, invalid("invalid activity presentation")
 		}
+		if !keepsRuns {
+			presentation.Run = nil // Before it is validated: nobody asked for it.
+		}
+		presentation = presentation.WithReceivedRun()
 		if err := resourcev2.ValidateActivityPresentation(presentation); err != nil {
 			return zero, err
 		}

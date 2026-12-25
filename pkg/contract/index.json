@@ -174,14 +174,14 @@
     {
       "id": "sdk/resource@5",
       "native": "ResourceWire",
-      "revision": 11,
+      "revision": 14,
       "kind": [
         "proto",
         "wire-json",
         "traits"
       ],
       "direction": "both",
-      "digest": "sha256:ae05400fe286196a2cbc315fc259bda5d3e23a9ff4ded85754b16f9f36d2b658",
+      "digest": "sha256:3c974a9fcb38088093c6017f21935547c21528dbde50f27c85441e973eaa13e7",
       "items": [
         {
           "key": "enum:omniview.sdk.common.v1.ConnectionAutoConnectRetry",
@@ -676,6 +676,10 @@
           "since": 5
         },
         {
+          "key": "negotiated:trait:activityRun",
+          "since": 12
+        },
+        {
           "key": "negotiated:trait:agentValues",
           "since": 4
         },
@@ -802,6 +806,10 @@
         {
           "key": "trait:actionRevision",
           "since": 5
+        },
+        {
+          "key": "trait:activityRun",
+          "since": 12
         },
         {
           "key": "trait:agentValues",
@@ -1857,13 +1865,13 @@
     {
       "id": "sdk/activity@1",
       "native": "ActivityWire",
-      "revision": 2,
+      "revision": 5,
       "kind": [
         "proto",
         "wire-json"
       ],
       "direction": "provided",
-      "digest": "sha256:5ddaa3d942b3f6d50340a2c8c1f521c6deb9eaaf1cd0012e5f7d3ab6019bcbbf",
+      "digest": "sha256:b6b064a98d64bc40cf2c5c9a8b92a81a71d59ce72ab620f076cb36d66c8f1260",
       "items": [
         {
           "key": "message:omniview.activity.v1.BindRequest",

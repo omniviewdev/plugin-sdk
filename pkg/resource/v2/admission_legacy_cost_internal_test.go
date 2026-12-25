@@ -222,6 +222,7 @@ var legacyTypeFields = map[string]int{
 var typesAddedAfterV058 = map[string]bool{
 	"v2.TypePresentation": true, "v2.ColumnHint": true, "v2.ConditionsHint": true, "v2.FieldChange": true,
 	"v2.StatusCondition": true,
+	"v2.ActivityRun":     true, "v2.ActivityPhase": true, "v2.ActivityGroup": true, "v2.ActivityItem": true,
 }
 
 // TestEveryMemberAddedAfterV058IsFreeWhenAbsent is the guard of the rule. A member added to a type of the walk that
