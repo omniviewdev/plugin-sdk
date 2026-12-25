@@ -147,6 +147,11 @@ const (
 	// long), do not state the trait. A plugin whose ids never changed states it and
 	// lists none.
 	FeatureConnectionFormerIDs Feature = "connectionFormerIds"
+	// FeatureConnectionTarget is announced by a host that reads what a connection
+	// reaches: types.Connection.Target. A plugin sends it only on calls that announce
+	// it, for the reason that FeatureConnectionKeys gives. A plugin states nothing
+	// for it: a connection with no Target says that it is not known.
+	FeatureConnectionTarget Feature = "connectionTarget"
 	// FeaturePointReads is announced by a host that reads Dimension.SelectsID and
 	// opens point reads (see ScopeForPointRead). A plugin sends the declaration only
 	// on calls that announce it, so a host that predates it never receives a field its
@@ -288,6 +293,7 @@ var knownFeatures = []Feature{
 	FeatureCatalogUnread,
 	FeatureConditionsWithoutStatus,
 	FeatureActionFormHints,
+	FeatureConnectionTarget,
 }
 
 // KnownFeatures returns every transport trait that this SDK announces or states, in the order of the table. Each call
@@ -323,6 +329,7 @@ var negotiatedFeatures = []Feature{
 	FeatureCatalogUnread,
 	FeatureConditionsWithoutStatus,
 	FeatureActionFormHints,
+	FeatureConnectionTarget,
 }
 
 // NegotiatedFeatures returns the traits that are announced before they are stated, in the order of the table. Each

@@ -1,14 +1,14 @@
 {
   "id": "sdk/resource@5",
   "native": "ResourceWire",
-  "revision": 10,
+  "revision": 11,
   "kind": [
     "proto",
     "wire-json",
     "traits"
   ],
   "direction": "both",
-  "digest": "sha256:cac18ff3ac73882a5cfa5809e9c9dedbdc92484a6bbedccfa5affe1896d47b06",
+  "digest": "sha256:ae05400fe286196a2cbc315fc259bda5d3e23a9ff4ded85754b16f9f36d2b658",
   "items": [
     {
       "key": "enum:omniview.sdk.common.v1.ConnectionAutoConnectRetry",
@@ -2159,6 +2159,10 @@
       "since": 6
     },
     {
+      "key": "negotiated:trait:connectionTarget",
+      "since": 11
+    },
+    {
       "key": "negotiated:trait:derivedFacts",
       "since": 2
     },
@@ -2593,6 +2597,10 @@
     {
       "key": "prop:plugin.connectionOverlayUpsert.signIn:[]link.SignIn:optional",
       "since": 6
+    },
+    {
+      "key": "prop:plugin.connectionOverlayUpsert.target:string:optional",
+      "since": 11
     },
     {
       "key": "prop:plugin.connectionOverlayUpsert.uid:string",
@@ -3095,6 +3103,10 @@
       "since": 6
     },
     {
+      "key": "prop:types.Connection.target:string:optional",
+      "since": 11
+    },
+    {
       "key": "prop:types.Connection.uid:string",
       "since": 1
     },
@@ -3297,6 +3309,10 @@
     {
       "key": "trait:connectionSignIn",
       "since": 6
+    },
+    {
+      "key": "trait:connectionTarget",
+      "since": 11
     },
     {
       "key": "trait:connections",

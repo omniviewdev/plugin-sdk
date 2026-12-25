@@ -25,9 +25,13 @@ func CloneConnection(connection types.Connection) types.Connection {
 // private sensitive data. This does not establish native authority continuity.
 // Nil and empty configuration containers are distinct under this comparison.
 // Keep both inputs stable during comparison. Equality only decides client reuse;
-// it neither compares current network state nor authorizes resource access.
+// it neither compares current network state nor authorizes resource access. Two
+// Targets that are both known and differ are two systems, whatever else is equal.
+// An unknown Target says nothing here, so a caller that keeps a client compares with
+// the last Target it knew, not only with the previous profile.
 func SameConnectionClientConfig(a, b types.Connection) bool {
-	return sameConnectionPublicConfig(a, b) && reflect.DeepEqual(a.GetSensitiveData(), b.GetSensitiveData())
+	return (a.Target == b.Target || a.Target == "" || b.Target == "") &&
+		sameConnectionPublicConfig(a, b) && reflect.DeepEqual(a.GetSensitiveData(), b.GetSensitiveData())
 }
 
 func sameConnectionPublicConfig(a, b types.Connection) bool {
@@ -50,10 +54,10 @@ func claimOf(id string, former types.FormerIDs) types.FormerIDs {
 	return kept
 }
 
-// A host may submit a snapshot it fetched before editing the target. Its keys, its sign-in and its former ids are
-// never host-owned configuration.
+// A host may submit a snapshot it fetched before editing the target. Its keys, its sign-in, its former ids and its
+// Target are never host-owned configuration.
 func cloneConnectionOverride(connection types.Connection) types.Connection {
-	connection.Keys, connection.SignIn, connection.FormerIDs = nil, nil, nil
+	connection.Keys, connection.SignIn, connection.FormerIDs, connection.Target = nil, nil, nil, ""
 	return cloneConnection(connection)
 }
 
