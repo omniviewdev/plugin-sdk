@@ -69,10 +69,8 @@ func TestWhomAnActionIsForReachesOnlyHostsThatAnnouncedIt(t *testing.T) {
 			t.Errorf("announced %q: the other hints went too: %s", announced, response.GetJson())
 		}
 	}
-	for _, declared := range provider.declared[:2] {
-		if !declared.Presentation.AgentOnly {
-			t.Errorf("%s: the provider's own declaration was changed", declared.ID)
-		}
+	if !provider.declared[0].Presentation.AgentOnly || !provider.declared[1].Presentation.AgentOnly {
+		t.Error("the provider's own declarations were changed")
 	}
 }
 
