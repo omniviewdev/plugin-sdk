@@ -195,7 +195,8 @@ func normalizerRows() map[string][]row {
 			{"docker-pullable://registry.example/app@" + digestText, digestText},
 			{"nginx:1.25", ""}, {"sha256:abc", ""}, {"sha512:" + strings.Repeat("a", 128), ""}, {"", ""},
 		},
-		link.KindGitCommit: gitCommitRows(),
+		link.KindGitCommit:     gitCommitRows(),
+		link.KindGitRepository: gitRepositoryRows(),
 	}
 }
 
@@ -218,6 +219,73 @@ func gitCommitRows() []row {
 		{"my branch@sha1:" + id, ""}, {"actions/checkout@" + id, ""}, {"SHA1:" + id, ""}, {"sha1:sha1:" + id, ""},
 		{"main@sha1:" + id + " extra", ""}, {"main:" + id, ""},
 	}
+}
+
+// gitRepositoryRows are the values of git.repository: the URLs of Git, Flux, Argo CD, Terraform and OCI labels.
+func gitRepositoryRows() []row {
+	const repo = "github.com/acme/app"
+	rows := []row{
+		{repo, repo}, {"https://github.com/Acme/App.git", repo}, {"https://GitHub.com/acme/app/", repo},
+		{"http://github.com:80/acme/app", repo}, {"ssh://git@github.com/acme/app.git", repo},
+		{"ssh://git@github.com:22/acme/app", repo}, {"https://github.com:443/acme/app", repo},
+		{"git://github.com:9418/acme/app.git", repo}, {"git@github.com:acme/app.git", repo},
+		{"git@github.com:/acme/app", repo}, {"ssh://git@ssh.github.com:443/acme/app", repo},
+		{"git+https://github.com/acme/app", repo}, {"git+ssh://git@github.com/acme/app", repo},
+		{"https://github.com./acme/app.git/", repo}, {" https://github.com/acme/app\n", repo},
+		// Credentials are never written.
+		{"https://user:s3cret@github.com/acme/app", repo}, {"https://x-access-token:ghs_abc@github.com/acme/app", repo},
+		{"https://user:p@ss@github.com/acme/app", repo}, {"https://github.com/acme/app#readme", repo},
+		// Terraform module sources.
+		{"git::https://github.com/acme/app.git?ref=v1.2.0", repo}, {"git::git@github.com:acme/app.git", repo},
+		{"git::ssh://git@github.com/acme/app.git//modules/vpc?depth=1&ref=v1", repo},
+		{"github.com/acme/app//modules/vpc?ref=v1.2.0", repo},
+		{"git::https://example.com/vpc.git//modules/a", "example.com/vpc"},
+		// Another host keeps the case of the path, and a port of its own.
+		{"https://Git.Example.com/Team/App.git", "git.example.com/Team/App"},
+		{"https://git.example.com:8443/team/sub/app", "git.example.com:8443/team/sub/app"},
+		{"ssh://git@git.example.com:7999/team/app.git", "git.example.com:7999/team/app"},
+		{"https://10.0.0.1/team/app", "10.0.0.1/team/app"},
+		{"https://gitlab.com/Group/Sub/App", "gitlab.com/group/sub/app"},
+		{"https://bitbucket.org/Team/App", "bitbucket.org/team/app"},
+		{"https://gitlab.com/group/app/-/tree/main", "gitlab.com/group/app"},
+		{"https://gitlab.com/group/sub/app/-/", "gitlab.com/group/sub/app"},
+		// Names that are long, mixed or made of digits are names, and not secrets.
+	}
+	for _, name := range []string{
+		"aws-sdk-go-v2", "k8s-device-plugin", "oauth2-proxy", "terraform-aws-ec2-instance", "x86_64-w64-mingw32",
+		"DeepLearning4jExamples", "Log4j2ConfigurationExample", "h264bitstreamparser",
+		"cs224n-2023-assignment-1-solutions",
+	} {
+		rows = append(rows, row{"git.example.com/team/" + name, "git.example.com/team/" + name})
+	}
+	for _, refused := range []string{
+		// A query or "//" outside a Terraform source may tell two repositories apart.
+		"https://git.corp.io/gitweb?p=a.git", "https://github.com/acme/app?token=abc", "ssh://git.corp.io/a?b",
+		"https://git.corp.io/team/a//b.git", "https://git.corp.io/scm/proj//repo.git", "git+https://a.io/x/y//z",
+		// Segments that look like secrets.
+		"https://dl.cloudsmith.io/gqz5XcN2Z3pQ8vTk/acme/repo/helm/charts/",
+		"https://git.corp.io/ghp_abcdefghijklmnopqrstuvwxyz/app",
+		"https://git.corp.io/glpat-abcdefghijklmnopqrst/app",
+		"https://git.corp.io/github_pat_11ABCDEFG0abcdefghij_klmnop/app",
+		"https://git.corp.io/0f4c9a1d7be35a82c6d09e1f4b7a3c58d2e6f190/app",
+		"git.corp.io/team/3f2b8c1e-9d4a-4f6b-a1c2-7e8f9a0b1c2d", "git::https://git.corp.io/aB3dE5fG7hJ9kL1m/app",
+		// The three hosts whose shapes are known.
+		"github.com/acme", "https://github.com/acme/app/tree/main", "bitbucket.org/team", "bitbucket.org/t/a/src",
+		"gitlab.com/group", "gitlab.com/group/-/app",
+		// Not ASCII: the Kelvin sign folds to "k".
+		"https://github.com/o/\u212aube",
+		"", "app", "acme/app", "github.com", "https://github.com", "https://github.com/", "github.com/.git",
+		"/srv/git/app.git", "./modules/vpc", "../app", "file:///srv/git/app", "modules/vpc", "localhost/app",
+		"https://localhost/acme/app", "oci://ghcr.io/acme/app", "s3::https://s3.amazonaws.com/b/app.zip",
+		"hg::http://example.com/vpc.hg", "git@github.com", "git@github.com/acme/app", "user:tok@github.com/acme/app",
+		"nginx@sha256:" + digestHex, "ghcr.io/acme/app:1.0", "arn:aws:iam::123456789012:role/app", "10.0.0.0/8",
+		"1.2/3", "https://github.com/acme/../app", "https://github.com//app", "https://github.com/acme/a%20b",
+		"https://github.com:x/acme/app", "https://user:pa/ss@github.com/acme/app", "https://a.b:1/secret#x@github.com/r",
+		"https://a.b:12/34@github.com/r", "github.com/acme/app and more", "https://[::1]/acme/app",
+	} {
+		rows = append(rows, row{refused, ""})
+	}
+	return rows
 }
 
 // awsInstanceRows are the values of aws.ec2.instance: the identifier, and the provider ID of a node of Kubernetes in

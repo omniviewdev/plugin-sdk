@@ -93,6 +93,7 @@ const (
 	KindOCIRepository     = "oci.repository"
 	KindOCIDigest         = "oci.digest"
 	KindGitCommit         = "git.commit"
+	KindGitRepository     = "git.repository"
 )
 
 // Kind says what a value is and how to compare it. The zero Kind accepts nothing.

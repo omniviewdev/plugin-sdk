@@ -37,7 +37,7 @@ func TestDeclarationsOfAnIngressAreValid(t *testing.T) {
 
 func TestACoreKindIsDeclaredOnceAndNeverSensitive(t *testing.T) {
 	kinds := link.Core().Kinds()
-	require.Len(t, kinds, 17)
+	require.Len(t, kinds, 18)
 	names := make([]string, len(kinds))
 	for i, kind := range kinds {
 		names[i] = kind.Name
@@ -62,6 +62,7 @@ func TestACoreKindIsDeclaredOnceAndNeverSensitive(t *testing.T) {
 	}
 	shared := []string{
 		link.KindHTTPOrigin, link.KindX509SPKI, link.KindOCIRepository, link.KindOCIDigest, link.KindGitCommit,
+		link.KindGitRepository,
 	}
 	for _, name := range shared {
 		kind, _ := link.Core().Lookup(name)
