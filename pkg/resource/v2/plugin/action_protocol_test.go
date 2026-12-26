@@ -434,7 +434,7 @@ func TestStreamActionKeepsAffectedPrefixOnFailureAndCancel(t *testing.T) {
 				want = append(want, late, receiptTestEvent{Type: sdkaction.EventCancelled})
 			} else {
 				want = append(want, receiptTestEvent{
-					Type:  sdkaction.EventError,
+					Type:  sdkaction.EventUnknown,
 					Error: &resourcev2.ResourceOperationError{Code: "UNAVAILABLE", Message: "The cluster is unreachable."},
 				})
 			}
@@ -536,7 +536,7 @@ func TestStreamActionSendsTheTerminalEventTheProducerLeftOut(t *testing.T) {
 			name:     "a producer that fails while its context is live fails",
 			returned: resourcev2.NewError("UNAVAILABLE", "The cluster is unreachable."),
 			want: []sdkaction.EventType{
-				sdkaction.EventReady, sdkaction.EventProgress, sdkaction.EventError,
+				sdkaction.EventReady, sdkaction.EventProgress, sdkaction.EventUnknown,
 			},
 			code:     "UNAVAILABLE",
 			sentence: "The cluster is unreachable.",
@@ -707,13 +707,13 @@ func TestTerminalEventTable(t *testing.T) {
 		{"an error, after the host's cancel", errCancelRequested, failure, sdkaction.EventCancelled, "", ""},
 		{
 			"an error, after the deadline", errDeadline, failure,
-			sdkaction.EventError, "TIMEOUT", "The action did not finish within its deadline.",
+			sdkaction.EventUnknown, "TIMEOUT", "The action did not finish within its deadline.",
 		},
 		{"an error, stream closed", context.Canceled, failure, "", "", ""},
 		{"an error, generation retired", context.Cause(retiredContext()), failure, "", "", ""},
 		{
 			"an error, context live", nil, failure,
-			sdkaction.EventError, "UNAVAILABLE", "The cluster is unreachable.",
+			sdkaction.EventUnknown, "UNAVAILABLE", "The cluster is unreachable.",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1026,11 +1026,16 @@ func TestErrorEventSentenceCrossesForARegisteredClassOnly(t *testing.T) {
 					t.Fatal(err)
 				}
 				last := events[len(events)-1]
+				// What the producer returned, but for a class that names a refusal, ends as unknown.
+				typ, generic := sdkaction.EventError, genericActionFailure
+				if mode == "returned" && tc.code != "CONFLICT" {
+					typ, generic = sdkaction.EventUnknown, "action outcome is not known"
+				}
 				want := tc.sentence
 				if want == "" {
-					want = genericActionFailure
+					want = generic
 				}
-				if last.Type != sdkaction.EventError || last.Error == nil ||
+				if last.Type != typ || last.Error == nil ||
 					last.Error.Code != tc.code || last.Error.Message != want {
 					t.Fatalf("the host read %#v, want %s: %q", last.Error, tc.code, want)
 				}

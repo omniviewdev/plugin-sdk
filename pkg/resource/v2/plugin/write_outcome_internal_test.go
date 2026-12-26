@@ -447,3 +447,77 @@ func TestAStreamedActionSaysWhetherItMayHaveWritten(t *testing.T) {
 		})
 	}
 }
+
+// A stream that fails after readiness ends as a call would: unknown unless its answer says that nothing was written.
+func TestAStreamThatFailsAfterReadinessEndsAsACallWould(t *testing.T) {
+	for name, tt := range map[string]struct {
+		answer error
+		want   sdkaction.EventType
+	}{
+		"its own deadline":       {answer: context.DeadlineExceeded, want: sdkaction.EventUnknown},
+		"a lost connection":      {answer: io.ErrUnexpectedEOF, want: sdkaction.EventUnknown},
+		"a backend that is away": {answer: resourcev2.NewError("UNAVAILABLE", "away"), want: sdkaction.EventUnknown},
+		"a refusal it names":     {answer: resourcev2.NewError("FORBIDDEN", "no"), want: sdkaction.EventError},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := scriptedPair(t, &scriptedActions{
+				descriptors: []sdkaction.Descriptor{scriptedStreaming()},
+				stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- preparedTestEvent) error {
+					if err := emit(ctx, out, readyEvent()); err != nil {
+						return err
+					}
+					return tt.answer
+				},
+			})
+			events, err := runStream(t, c, scriptedRequest("stream", ""))
+			if err != nil || len(events) != 2 || events[1].Type != tt.want {
+				t.Fatalf("events %+v, err %v, want %v", events, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestAnUnknownMarkTakesAProofAway(t *testing.T) {
+	proven := resourcev2.WriteRefused(resourcev2.NewError("FORBIDDEN", "no"))
+	if !resourcev2.IsWriteRefused(proven) || resourcev2.IsWriteRefused(actionoutcome.MarkUnknown(proven)) {
+		t.Error("a proof beside an unknown mark was read")
+	}
+}
+
+func TestAnActionKeepsItsProofWhenItIsCancelled(t *testing.T) {
+	started := make(chan struct{}, 1)
+	c := scriptedPair(t, &scriptedActions{
+		descriptors: []sdkaction.Descriptor{scriptedFinite()},
+		finite: func(ctx context.Context, _ resourcev2.ActionRequest) (resourcev2.Value, error) {
+			started <- struct{}{}
+			<-ctx.Done()
+			return resourcev2.Value{}, resourcev2.WriteRefused(ctx.Err())
+		},
+	})
+	result := runFinite(t, c, scriptedRequest("finite", "op-busy"))
+	awaitEvent(t, started, "the action starting")
+
+	// Another request for the ID in use proves nothing: the run that holds it may be writing.
+	busy := awaitEvent(t, runFinite(t, c, scriptedRequest("finite", "op-busy")), "the second request")
+	if busy == nil || resourcev2.IsWriteRefused(busy) || actionoutcome.IsUnknown(busy) {
+		t.Errorf("a busy ID: %v, refused = %v", busy, resourcev2.IsWriteRefused(busy))
+	}
+
+	if found, err := c.CancelAction(t.Context(), "op-busy"); err != nil || !found {
+		t.Fatalf("CancelAction found=%v, err=%v", found, err)
+	}
+	err := awaitEvent(t, result, "the action's result")
+	if !resourcev2.IsWriteRefused(err) || resourcev2.ErrorCode(err) != "CANCELLED" {
+		t.Errorf("err = %v, refused = %v", err, resourcev2.IsWriteRefused(err))
+	}
+}
+
+func TestAStreamRefusedByAdmissionSaysThatNothingWasWritten(t *testing.T) {
+	c := scriptedPair(t, &scriptedActions{descriptors: []sdkaction.Descriptor{scriptedStreaming()}})
+
+	_, err := rawActionStream(t, c, scriptedRequest("nothing", ""))
+
+	if err == nil || !resourcev2.IsWriteRefused(domainError(err)) {
+		t.Errorf("err = %v", err)
+	}
+}

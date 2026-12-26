@@ -65,8 +65,8 @@ func rawStreamErrorMessage(t *testing.T, announced string) string {
 		}
 		last = event
 	}
-	if last == nil || last.Type != "error" || last.ErrorCode != "UNAVAILABLE" {
-		t.Fatalf("the stream ended with %v, want the UNAVAILABLE error event", last)
+	if last == nil || last.GetType() != "unknown" || last.GetErrorCode() != "UNAVAILABLE" {
+		t.Fatalf("the stream ended with %v, want the UNAVAILABLE event of an unknown outcome", last)
 	}
 	return last.ErrorMessage
 }

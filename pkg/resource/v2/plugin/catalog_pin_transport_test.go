@@ -162,7 +162,7 @@ func TestACatalogThatMovesEndsAStreamOnlyBeforeReady(t *testing.T) {
 		},
 		{
 			"after ready, it fails", false, resourcev2.NewError("UNAVAILABLE", "The backend is unreachable."),
-			[]sdkaction.EventType{sdkaction.EventReady, sdkaction.EventProgress, sdkaction.EventError}, "",
+			[]sdkaction.EventType{sdkaction.EventReady, sdkaction.EventProgress, sdkaction.EventUnknown}, "",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

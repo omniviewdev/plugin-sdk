@@ -278,16 +278,27 @@ func (a *actionRelay) terminalEvent(ctx context.Context, producerErr error) (eve
 	case errors.Is(a.cause, errCancelRequested):
 		return sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{Type: sdkaction.EventCancelled}, true
 	case errors.Is(a.cause, errDeadline):
+		// A run past its deadline may have written, unless its producer proves that it did not.
+		typ := sdkaction.EventUnknown
+		if actionoutcome.IsRefused(producerErr) {
+			typ = sdkaction.EventError
+		}
 		return sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
-			Type:  sdkaction.EventError,
+			Type:  typ,
 			Error: &resourcev2.ResourceOperationError{Code: "TIMEOUT", Message: actionDeadlineMessage},
 		}, true
 	case a.cause != nil:
 		return event, false
 	}
+	// What a finite action would answer as unknown ends a stream as unknown.
+	answered := a.s.owner.answered(producerErr)
+	typ := sdkaction.EventError
+	if actionoutcome.IsUnknown(answered) {
+		typ = sdkaction.EventUnknown
+	}
 	return sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
-		Type:  sdkaction.EventError,
-		Error: actionFailure(ctx, a.s.owner.classify(producerErr)),
+		Type:  typ,
+		Error: actionFailure(ctx, answered),
 	}, true
 }
 
