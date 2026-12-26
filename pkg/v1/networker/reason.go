@@ -6,11 +6,12 @@ import (
 	networkerpb "github.com/omniviewdev/plugin-sdk/proto/v1/networker"
 )
 
-// Reason says why a session looks for its tunnel again, or why it failed. It is a code
-// and never words of the plugin: what a login or a tunnel says can hold a sign-in code, a
-// credential or an address, and no filter finds every one. A reader has words of its own
-// for each. The set is closed for a plugin and open for a reader: a later release may add
-// one, and a reader takes a code that it does not know as ReasonUnspecified.
+// Reason says why a session looks for its tunnel again, why it failed, or why one was refused
+// its start. It is a code and never words of the plugin: what a login or a tunnel says can
+// hold a sign-in code, a credential or an address, and no filter finds every one. A reader
+// has words of its own for each. The set is closed for a plugin and open for a reader: a
+// later release may add one, and a reader takes a code that it does not know as
+// ReasonUnspecified.
 type Reason string
 
 const (
@@ -25,15 +26,16 @@ const (
 	// ReasonTargetScaledToZero means that it exists and is set to run nothing: a person
 	// scales it up.
 	ReasonTargetScaledToZero Reason = "TARGET_SCALED_TO_ZERO"
-	// ReasonTargetStarting means that a session that reconnects waits for it to start.
+	// ReasonTargetStarting means that it does not run yet: a session that reconnects waits
+	// for it, and a start can be made in a while.
 	ReasonTargetStarting Reason = "TARGET_STARTING"
 	// ReasonPortRemoved means that it does not serve the forwarded port any more.
 	ReasonPortRemoved Reason = "PORT_REMOVED"
 	// ReasonLoginFailed means that the login of the connection was refused: a person
 	// logs in again.
 	ReasonLoginFailed Reason = "LOGIN_FAILED"
-	// ReasonLoginPending means that a session that reconnects waits for a login that a
-	// person may have to give, as in a browser. A session that FAILED never says it.
+	// ReasonLoginPending means that a login that a person may have to give, as in a browser,
+	// is awaited. A session that FAILED never says it.
 	ReasonLoginPending Reason = "LOGIN_PENDING"
 	// ReasonAccessDenied means that the login is good and may not forward: another
 	// login does not help, a right does.
@@ -54,10 +56,12 @@ type ForwarderUpdate struct {
 	Reconnecting bool
 }
 
-// EndError is a fatal error of a forwarder that says why the session ends. The
-// session carries the Reason alone, and the manager logs the type and the class of Err: a
-// forwarder that wants its text in a log takes out what is secret and writes it itself. It is for a session that
-// started: before ForwarderResult.Ready it fails the start, whose answer has no reason.
+// EndError is a fatal error of a forwarder that says why. The session that it ends carries
+// the Reason alone. Before ForwarderResult.Ready, or as the error of the forwarder itself, it
+// refuses the start, and PluginClient returns an EndError with that Reason in turn.
+//
+// Err never leaves the plugin but for its class. The manager logs the type and the class of
+// it: a forwarder that wants its text in a log takes out what is secret and writes it itself.
 type EndError struct {
 	Reason Reason
 	Err    error
