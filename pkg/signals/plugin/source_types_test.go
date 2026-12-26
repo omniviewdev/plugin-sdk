@@ -148,10 +148,17 @@ func TestFoundSourcesReachTheHost(t *testing.T) {
 	_, err = client.FindSources(t.Context(), findRequest("staging"))
 	require.Equal(t, codes.NotFound, status.Code(err), "%v", err)
 
-	many := serveSettings(t, finder{fake: neverCalled(t), found: foundSources(signals.MaxFoundSources + 6)})
+	// A host shows 64 and takes out what a person hid first, so it is given more than it shows: hiding lets the next in.
+	more := serveSettings(t, finder{fake: neverCalled(t), found: foundSources(signals.MaxFoundSources + 6)})
+	got, err = more.FindSources(t.Context(), findRequest("prod"))
+	require.NoError(t, err)
+	require.Len(t, got.Sources, signals.MaxFoundSources+6)
+	require.False(t, got.More)
+
+	many := serveSettings(t, finder{fake: neverCalled(t), found: foundSources(signals.MaxFoundSourcesSent + 6)})
 	got, err = many.FindSources(t.Context(), findRequest("prod"))
 	require.NoError(t, err)
-	require.Len(t, got.Sources, signals.MaxFoundSources, "what is over the cap is left out")
+	require.Len(t, got.Sources, signals.MaxFoundSourcesSent, "what is over the cap is left out")
 	require.True(t, got.More)
 }
 
@@ -457,11 +464,11 @@ func TestACountOfALaterPluginIsCutAsItIsRead(t *testing.T) {
 				},
 			})).FindSources(t.Context(), findRequest("prod"))
 		}
-		got, err := found(4 * signals.MaxFoundSources)
+		// The whole of what a reader takes is given on: a host cuts it to what it shows.
+		got, err := found(signals.MaxFoundSourcesSent)
 		require.NoError(t, err)
-		require.Len(t, got.Sources, signals.MaxFoundSources)
-		require.True(t, got.More)
-		_, err = found(4*signals.MaxFoundSources + 1)
+		require.Len(t, got.Sources, signals.MaxFoundSourcesSent)
+		_, err = found(signals.MaxFoundSourcesSent + 1)
 		require.Equal(t, codes.Internal, status.Code(err), "%v", err)
 	})
 }
@@ -684,4 +691,37 @@ func TestAReasonOfALaterPluginIsNoReason(t *testing.T) {
 	got, err := client.Configure(t.Context(), testRequest(signedIn("cloud", "https://metrics.example")))
 	require.NoError(t, err)
 	assert.Equal(t, answer.Test, got.Test)
+}
+
+func TestAnAnswerWithAReadKindThatIsNoneIsRefused(t *testing.T) {
+	found := signals.FoundSources{Sources: foundSources(1).Sources, ReadKinds: []string{"a\tb"}}
+	_, err := serveSettings(t, finder{fake: neverCalled(t), found: found}).FindSources(t.Context(), findRequest("prod"))
+	require.Equal(t, codes.Internal, status.Code(err), "by the plugin's server: %v", err)
+
+	// And by the host, of a plugin whose server does not.
+	_, err = signalsplugin.NewClient(serveRogue(t, &rogue{
+		find: func(context.Context, *signalspb.FindSourcesRequest) (*signalspb.FindSourcesResponse, error) {
+			return found.ToProto(), nil
+		},
+	})).FindSources(t.Context(), findRequest("prod"))
+	require.Equal(t, codes.Internal, status.Code(err), "by the client: %v", err)
+}
+
+// A fact that is too long for the SDK's plugin server to send costs a host that fact, and not the answer, however long
+// it is.
+func TestAHostDropsAFactThatIsTooLongAndKeepsTheSource(t *testing.T) {
+	for _, length := range []int{signals.MaxFoundIDBytes + 1, 100 * signals.MaxFoundIDBytes} {
+		found := foundSources(1)
+		found.Sources[0].ID = strings.Repeat("a", length)
+		found.Sources[0].ObjectKind = strings.Repeat("a", length)
+
+		got, err := signalsplugin.NewClient(serveRogue(t, &rogue{
+			find: func(context.Context, *signalspb.FindSourcesRequest) (*signalspb.FindSourcesResponse, error) {
+				return found.ToProto(), nil
+			},
+		})).FindSources(t.Context(), findRequest("prod"))
+
+		require.NoError(t, err, length)
+		require.Equal(t, foundSources(1).Sources, got.Sources)
+	}
 }

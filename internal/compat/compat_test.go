@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -30,6 +31,8 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals"
+	signalsplugin "github.com/omniviewdev/plugin-sdk/pkg/signals/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/networker"
 )
@@ -66,7 +69,7 @@ func TestReleasesAndThisSDKReadEachOther(t *testing.T) {
 			t.Run("a host of the release reads a plugin of this SDK", func(t *testing.T) {
 				answers := &fields{seen: map[protoreflect.FullName]bool{}}
 				address := serveThisSDK(t, answers.record)
-				sent := readWithThisSDK(t, address)
+				sent, _ := readWithThisSDK(t, address)
 				maps.Copy(sent, answers.all())
 				for _, item := range newItems(t, program) {
 					require.Contains(t, sent, item, "it is new since %s, and nothing here sends it: add it to the "+
@@ -76,7 +79,12 @@ func TestReleasesAndThisSDKReadEachOther(t *testing.T) {
 				require.NoError(t, refused, "a host of %s refuses what this SDK sends without its announcement:\n%s", name, out)
 			})
 			t.Run("this SDK reads a plugin of the release", func(t *testing.T) {
-				readWithThisSDK(t, serveRelease(t, program))
+				_, found := readWithThisSDK(t, serveRelease(t, program))
+				// What a release does not say is not said, never a no.
+				require.Empty(t, found.ReadKinds)
+				require.NotEmpty(t, found.Sources)
+				require.Equal(t, signals.ReachUnknown, found.Sources[0].Reach)
+				require.Empty(t, found.Sources[0].ID)
 			})
 		})
 	}
@@ -245,9 +253,32 @@ func serveThisSDK(t *testing.T, record grpc.UnaryServerInterceptor) string {
 		grpc.ChainUnaryInterceptor(interceptors.UnaryPluginContext(), record))...)
 	require.NoError(t, (&networker.Plugin{Impl: manager}).GRPCServer(nil, server))
 	resourceplugin.RegisterServer(server, provider{})
+	signalsplugin.RegisterServer(server, finder{}, signalsplugin.WithConnections(connections{}))
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(server.Stop)
 	return listener.Addr().String()
+}
+
+// finder says everything that can be said of a found source, and more sources than a release shows. The signals
+// readers skip what they do not know in an answer, so nothing of it is announced.
+type finder struct{ signals.Provider }
+
+func (finder) FindSources(context.Context, signals.FindSourcesRequest) (signals.FoundSources, error) {
+	out := signals.FoundSources{ReadKinds: []string{"Service"}}
+	for i := range signals.MaxFoundSources + 1 {
+		out.Sources = append(out.Sources, signals.FoundSource{
+			Type: "prometheus", Name: strconv.Itoa(i), ID: strconv.Itoa(i), Reach: signals.ReachInside, ObjectKind: "Service",
+		})
+	}
+	return out, nil
+}
+
+type connections struct{}
+
+func (connections) WithConnection(
+	ctx context.Context, route resourcev2.AccessRoute, fn func(context.Context, types.Connection) error,
+) error {
+	return fn(ctx, types.Connection{ID: route.Connection})
 }
 
 type provider struct{}
@@ -274,7 +305,7 @@ func (provider) Catalog(context.Context, resourcev2.CatalogRequest) (resourcev2.
 
 // readWithThisSDK makes the calls of a host of this SDK, and answers with every field and enum value that was sent, by
 // it or to it.
-func readWithThisSDK(t *testing.T, address string) map[protoreflect.FullName]bool {
+func readWithThisSDK(t *testing.T, address string) (map[protoreflect.FullName]bool, signals.FoundSources) {
 	t.Helper()
 	sent := map[protoreflect.FullName]bool{}
 	var mu sync.Mutex
@@ -310,7 +341,10 @@ func readWithThisSDK(t *testing.T, address string) map[protoreflect.FullName]boo
 	list, err := sessions.ListPortForwardSessions(&types.PluginContext{RequestID: "compat", Context: t.Context()})
 	require.NoError(t, err)
 	require.Len(t, list, 1)
-	return sent
+	found, err := signalsplugin.NewClient(conn).FindSources(t.Context(),
+		signals.FindSourcesRequest{Connection: "one", Deadline: 5 * time.Second})
+	require.NoError(t, err)
+	return sent, found
 }
 
 func collect(message protoreflect.Message, into map[protoreflect.FullName]bool) {

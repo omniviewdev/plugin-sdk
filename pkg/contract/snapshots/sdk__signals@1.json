@@ -1,13 +1,13 @@
 {
   "id": "sdk/signals@1",
   "native": "SignalsFrameMajor",
-  "revision": 7,
+  "revision": 8,
   "kind": [
     "proto",
     "frame"
   ],
   "direction": "both",
-  "digest": "sha256:e8314071ff0eb026d49c25ad7a94ac5291f981f9426d3db806d00476e9994de0",
+  "digest": "sha256:9aaddc4c84a2e7c9ee02ab7fc30150308b803b16449c928e2843b87b2c6009ed",
   "items": [
     {
       "key": "enum:omniview.sdk.signals.v1.Cause",
@@ -32,6 +32,10 @@
     {
       "key": "enum:omniview.sdk.signals.v1.FieldType",
       "since": 1
+    },
+    {
+      "key": "enum:omniview.sdk.signals.v1.FoundReach",
+      "since": 8
     },
     {
       "key": "enum:omniview.sdk.signals.v1.IdentityScope",
@@ -402,6 +406,10 @@
       "since": 6
     },
     {
+      "key": "field:omniview.sdk.signals.v1.FindSourcesResponse.read_kinds=3:repeated:string:json=readKinds",
+      "since": 8
+    },
+    {
       "key": "field:omniview.sdk.signals.v1.FindSourcesResponse.sources=1:repeated:omniview.sdk.signals.v1.FoundSource:json=sources",
       "since": 6
     },
@@ -410,8 +418,20 @@
       "since": 6
     },
     {
+      "key": "field:omniview.sdk.signals.v1.FoundSource.id=5:singular:string:json=id",
+      "since": 8
+    },
+    {
       "key": "field:omniview.sdk.signals.v1.FoundSource.name=2:singular:string:json=name",
       "since": 6
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.FoundSource.object_kind=7:singular:string:json=objectKind",
+      "since": 8
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.FoundSource.reach=6:singular:omniview.sdk.signals.v1.FoundReach:json=reach",
+      "since": 8
     },
     {
       "key": "field:omniview.sdk.signals.v1.FoundSource.type=1:singular:string:json=type",
@@ -1848,6 +1868,18 @@
     {
       "key": "value:omniview.sdk.signals.v1.FieldType.FIELD_TYPE_UNSPECIFIED=0",
       "since": 1
+    },
+    {
+      "key": "value:omniview.sdk.signals.v1.FoundReach.FOUND_REACH_INSIDE=2",
+      "since": 8
+    },
+    {
+      "key": "value:omniview.sdk.signals.v1.FoundReach.FOUND_REACH_OUTSIDE=1",
+      "since": 8
+    },
+    {
+      "key": "value:omniview.sdk.signals.v1.FoundReach.FOUND_REACH_UNSPECIFIED=0",
+      "since": 8
     },
     {
       "key": "value:omniview.sdk.signals.v1.IdentityScope.IDENTITY_SCOPE_INCARNATION=1",

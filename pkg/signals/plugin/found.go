@@ -48,7 +48,11 @@ func (s *Server) FindSources(
 	if err != nil {
 		return nil, admissionStatus(err)
 	}
-	return found.Cleaned().ToProto(), nil
+	found = found.Cleaned()
+	if err = found.Validate(); err != nil {
+		return nil, answerRefused(err)
+	}
+	return found.ToProto(), nil
 }
 
 // FindSources asks the plugin what a connection holds, and returns a cleaned answer (signals.FoundSources.Cleaned).
@@ -68,8 +72,12 @@ func (c *Client) FindSources(
 		return signals.FoundSources{}, answerRefused(reply.err)
 	}
 	found, err := signals.FoundSourcesFromProto(out)
+	if err == nil {
+		found = found.Cleaned()
+		err = found.Validate()
+	}
 	if err != nil {
 		return signals.FoundSources{}, answerRefused(err)
 	}
-	return found.Cleaned(), nil
+	return found, nil
 }

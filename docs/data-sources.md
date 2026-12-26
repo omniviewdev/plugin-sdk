@@ -104,11 +104,32 @@ SDK's checks run in the plugin's process.
 
 A plugin of a connection may implement `signals.SourceFinder`: what looks like a data source, from what the plugin
 already reads. Give names only, and contact nothing. `Type` is the id of the product that it looks like. Leave
-`Address` empty when you know none that the host could reach. A source that breaks a rule is left out, at most 64 are
-sent, and `More` says that more were left out.
+`Address` empty when you know none that the host could reach. A source that breaks a rule is left out, at most 256 are
+sent, and `More` says that more were left out. A host shows 64, after it has taken out what a person hid: send them in
+the order that you want them shown, and cut nothing yourself.
+
+Say what you know, and leave out the rest:
+
+- `ID`: what you know the object by, such as its uid or its ARN. A host that has one hides that object alone, and not
+  what is made again under its name. At most 256 bytes: hash a longer one.
+- `Reach`: `ReachOutside`, `ReachInside` for one that only the inside of the connection reaches, or nothing.
+- `ObjectKind`, and `FoundSources.ReadKinds`: the kind of object that it was found as, and the kinds that you read for
+  this answer. Where you read only some, a host goes on saying what it was told of the others. Name every kind that you
+  read, at most 16: a source of a kind that is not named loses its `ObjectKind`, and a kind that is no word refuses the
+  answer.
+
+Where you could read nothing, answer an error such as `signals.Unavailable`, never an empty answer: an empty answer says
+that there is none. An `ID`, `Reach` or `ObjectKind` that breaks its rule is dropped from its source, and the source is
+still said.
 
 ```go
-signals.FoundSource{Type: "grafana", Name: "grafana", Where: "Service monitoring/grafana"}
+signals.FoundSources{
+	Sources: []signals.FoundSource{{
+		Type: "grafana", Name: "grafana", Where: "Service monitoring/grafana",
+		ID: string(service.GetUID()), Reach: signals.ReachInside, ObjectKind: "Service",
+	}},
+	ReadKinds: []string{"Service"}, // the ingresses are not read
+}
 ```
 
 ## Older hosts and older plugins
@@ -117,4 +138,6 @@ Every member here is additive. A host built before them skips them: it shows one
 passed". It sends no type. Of a later plugin that sends more types, offered values or found sources than the counts
 above, a host reads the first of them, and it leaves out a sample with more points. Leaving out is only for reading:
 what your plugin sends is held to the counts, and a test that sends 61 points is refused. A plugin built before them answers no types, no checks and no sample, and `Unimplemented` for
-found sources. You need no `min_ide_version` for any of it.
+found sources. The id, the reach and the kinds of a found source are skipped by a host built before them, which shows the
+first 64 of what you send; a plugin built before them says none, which a host reads as not said, never as no. You need
+no `min_ide_version` for any of it.

@@ -704,6 +704,16 @@ message FindSourcesResponse {
   repeated FoundSource sources = 1;
   // True when more were left out.
   bool more = 2;
+  // The kinds of object that were read for this answer, as FoundSource.object_kind names them. None says nothing of
+  // kinds. A plugin that could read nothing answers an error, never an empty answer.
+  repeated string read_kinds = 3;
+}
+
+// Where a found source is reached from.
+enum FoundReach {
+  FOUND_REACH_UNSPECIFIED = 0;
+  FOUND_REACH_OUTSIDE = 1;
+  FOUND_REACH_INSIDE = 2;
 }
 
 // Something in a connection that looks like a data source.
@@ -715,6 +725,12 @@ message FoundSource {
   string where = 3;
   // The http or https URL that a host could reach it at, and empty when the plugin knows none.
   string address = 4;
+  // What the plugin knows the object by, the same while it is the same object, such as a uid. Opaque to a host.
+  string id = 5;
+  // Unspecified where the plugin does not know.
+  FoundReach reach = 6;
+  // The kind of object that it was found as, such as Service.
+  string object_kind = 7;
 }
 
 // One thing that is wrong, with the name of the setting when it is one setting, and no text of the plugin.

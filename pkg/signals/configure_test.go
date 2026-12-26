@@ -663,12 +663,24 @@ func capRows() map[string]func(over int) error {
 				r.Sample.Points = samplePoints(signals.MaxSamplePoints + over)
 			}).Validate(unsavedTest())
 		},
-		"MaxFoundSources": func(over int) error {
+		"MaxFoundSourcesSent": func(over int) error {
 			found := signals.FoundSources{}
-			for range signals.MaxFoundSources + over {
+			for range signals.MaxFoundSourcesSent + over {
 				found.Sources = append(found.Sources, signals.FoundSource{Type: "t", Name: "n"})
 			}
 			return found.Validate()
+		},
+		"MaxFoundIDBytes": func(over int) error {
+			return signals.FoundSources{Sources: []signals.FoundSource{
+				{Type: "t", Name: "n", ID: a(signals.MaxFoundIDBytes + over)},
+			}}.Validate()
+		},
+		"MaxFoundKinds": func(over int) error {
+			kinds := make([]string, signals.MaxFoundKinds+over)
+			for i := range kinds {
+				kinds[i] = "Kind" + strconv.Itoa(i)
+			}
+			return signals.FoundSources{ReadKinds: kinds}.Validate()
 		},
 		"MaxFoundWhereBytes": func(over int) error {
 			return signals.FoundSources{Sources: []signals.FoundSource{

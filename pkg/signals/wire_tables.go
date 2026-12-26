@@ -335,8 +335,9 @@ func buildStreamTables(c commonTables, s sessionTables) (*wireMessage, *wireMess
 }
 
 // readHeadroom is how many times the count that is sent of them the types of a form, the values that a test offers,
-// the points of a sample and the found sources may be in a message that is read, so that a later version that raises
-// one of those counts is not refused: the reader cuts the list, or leaves the sample out.
+// the points of a sample and the read kinds of found sources may be in a message that is read, so that a later version
+// that raises one of those counts is not refused: the reader cuts the list, or leaves the sample out. Found sources are
+// sent up to as many times the count that a host shows (MaxFoundSourcesSent), which every release reads.
 const readHeadroom = 4
 
 // buildConfigureTables makes the request and the response of Configure.
@@ -427,8 +428,11 @@ func buildWireTables() (map[string]wireRoot, wireShape) {
 	found := message(signalsPackage+"FindSourcesResponse",
 		nesteds("sources", message(signalsPackage+"FoundSource",
 			str("type", MaxSettingNameBytes), str("name", MaxDisplayBytes), str("where", MaxFoundWhereBytes),
-			str("address", MaxSettingValueBytes)), readHeadroom*MaxFoundSources),
-		flag("more"))
+			// A host drops a fact that is over its cap and keeps the source, so a fact of any length is read: the cap of
+			// the message bounds it.
+			str("address", MaxSettingValueBytes), str("id", MaxWireMessageBytes), enumeration("reach"),
+			str("object_kind", MaxWireMessageBytes)), MaxFoundSourcesSent),
+		flag("more"), strs("read_kinds", readHeadroom*MaxFoundKinds, MaxSettingNameBytes))
 	return map[string]wireRoot{
 		signalsPackage + "FindSourcesRequest":  {msg: find, strict: true},
 		signalsPackage + "FindSourcesResponse": {msg: found},
