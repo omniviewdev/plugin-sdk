@@ -70,6 +70,8 @@ type catalogProjection struct {
 	kinds linkKinds
 	// deletesContents: ResourceType.DeletesContents.
 	deletesContents bool
+	// typePlural: ResourceType.Plural.
+	typePlural bool
 }
 
 // catalogProjectionOf reads which gated declarations the caller of an incoming call
@@ -79,6 +81,7 @@ func catalogProjectionOf(ctx context.Context, features resourcev2.FeatureSet) ca
 		pointReads:              announcesFeature(ctx, resourcev2.FeaturePointReads),
 		searchMetadata:          announcesFeature(ctx, resourcev2.FeatureSearchMetadata),
 		deletesContents:         announcesFeature(ctx, resourcev2.FeatureDeletesContents),
+		typePlural:              announcesFeature(ctx, resourcev2.FeatureTypePlural),
 		typePresentation:        announcesFeature(ctx, resourcev2.FeatureTypePresentation),
 		statusConditions:        announcesFeature(ctx, resourcev2.FeatureStatusConditions),
 		conditionsWithoutStatus: announcesFeature(ctx, resourcev2.FeatureConditionsWithoutStatus),

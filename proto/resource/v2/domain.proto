@@ -209,6 +209,9 @@ message ResourceType {
   // Deleting one of this type also deletes what it holds. A host asks for a typed word before it does. Sent only on
   // calls that announce the deletesContents feature, so a receiver that predates the field never sees it.
   bool deletes_contents = 23;
+  // What more than one of the type is called, such as "Network Policies". Sent only on calls that announce the
+  // typePlural feature, so a receiver that predates the field never sees it.
+  string plural = 24;
 }
 
 // FieldPath names one place in the body of a record by its plain keys, from the

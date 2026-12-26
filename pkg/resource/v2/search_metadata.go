@@ -130,6 +130,12 @@ func ValidateAuthoredCatalog(c Catalog) error {
 	if !validUnread(c.Unread) {
 		return invalid("unread is at most 64 selectors of at most 256 plain bytes, sorted and none twice")
 	}
+	// An author's test is told of a plural that a host would drop. A live catalog is not refused for it, on either side.
+	for i := range c.Types {
+		if err := validatePlural(c.Types[i].Plural); err != nil {
+			return err
+		}
+	}
 	return validateAuthoredDescriptions(c)
 }
 

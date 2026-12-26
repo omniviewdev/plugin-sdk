@@ -1,14 +1,14 @@
 {
   "id": "sdk/resource@5",
   "native": "ResourceWire",
-  "revision": 16,
+  "revision": 17,
   "kind": [
     "proto",
     "wire-json",
     "traits"
   ],
   "direction": "both",
-  "digest": "sha256:652e1f324fcdd2b646da5e133910a5171a1489708d59ce66db9ef90e2f551fa7",
+  "digest": "sha256:8e6a8cd9894b621e17e1a078ed28fa7b277f88e4a8105b599cd0e3e6dbbc86cb",
   "items": [
     {
       "key": "enum:omniview.sdk.common.v1.ConnectionAutoConnectRetry",
@@ -1057,6 +1057,10 @@
     {
       "key": "field:omniview.resource.v2.ResourceType.native_queries=10:repeated:omniview.resource.v2.NativeQueryDescriptor:json=nativeQueries",
       "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ResourceType.plural=24:singular:string:json=plural",
+      "since": 17
     },
     {
       "key": "field:omniview.resource.v2.ResourceType.presentation=21:singular:omniview.resource.v2.TypePresentation:json=presentation",
@@ -2213,6 +2217,10 @@
     {
       "key": "negotiated:trait:statusConditions",
       "since": 3
+    },
+    {
+      "key": "negotiated:trait:typePlural",
+      "since": 17
     },
     {
       "key": "negotiated:trait:typePresentation",
@@ -3561,6 +3569,10 @@
     {
       "key": "trait:streamingActions",
       "since": 0
+    },
+    {
+      "key": "trait:typePlural",
+      "since": 17
     },
     {
       "key": "trait:typePresentation",

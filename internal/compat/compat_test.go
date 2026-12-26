@@ -5,6 +5,7 @@ package compat_test
 import (
 	"bufio"
 	"context"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
@@ -65,8 +66,10 @@ func TestReleasesAndThisSDKReadEachOther(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			program := build(t, filepath.Base(release))
 			t.Run("a host of the release reads a plugin of this SDK", func(t *testing.T) {
-				address := serveThisSDK(t)
+				answers := &fields{seen: map[protoreflect.FullName]bool{}}
+				address := serveThisSDK(t, answers.record)
 				sent, _ := readWithThisSDK(t, address)
+				maps.Copy(sent, answers.all())
 				for _, item := range newItems(t, program) {
 					require.Contains(t, sent, item, "it is new since %s, and nothing here sends it: add it to the "+
 						"plugin or the calls in this file, or no test shows that a side of %s is not sent it", name, name)
@@ -190,7 +193,32 @@ func spoken() []protoreflect.FullName {
 }
 
 // serveThisSDK is a plugin that sends every field that a release in the list does not know.
-func serveThisSDK(t *testing.T) string {
+// fields collects what a server answered. A resource client reads an answer through an envelope of its own, which a
+// client interceptor cannot look into.
+type fields struct {
+	mu   sync.Mutex
+	seen map[protoreflect.FullName]bool
+}
+
+func (f *fields) record(
+	ctx context.Context, request any, _ *grpc.UnaryServerInfo, handle grpc.UnaryHandler,
+) (any, error) {
+	answer, err := handle(ctx, request)
+	if message, ok := answer.(proto.Message); ok && err == nil {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		collect(message.ProtoReflect(), f.seen)
+	}
+	return answer, err
+}
+
+func (f *fields) all() map[protoreflect.FullName]bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return maps.Clone(f.seen)
+}
+
+func serveThisSDK(t *testing.T, record grpc.UnaryServerInterceptor) string {
 	t.Helper()
 	ready, updates := make(chan struct{}), make(chan networker.ForwarderUpdate)
 	close(ready)
@@ -221,7 +249,7 @@ func serveThisSDK(t *testing.T) string {
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	server := grpc.NewServer(append(resourceplugin.ServerOptions(),
-		grpc.UnaryInterceptor(interceptors.UnaryPluginContext()))...)
+		grpc.ChainUnaryInterceptor(interceptors.UnaryPluginContext(), record))...)
 	require.NoError(t, (&networker.Plugin{Impl: manager}).GRPCServer(nil, server))
 	resourceplugin.RegisterServer(server, provider{})
 	signalsplugin.RegisterServer(server, finder{}, signalsplugin.WithConnections(connections{}))
@@ -265,6 +293,7 @@ func (provider) Catalog(context.Context, resourcev2.CatalogRequest) (resourcev2.
 			Representations:    []resourcev2.Representation{{ID: "document", Revision: "1"}},
 			Capabilities:       []resourcev2.Capability{},
 			DeletesContents:    true,
+			Plural:             "Things",
 		}},
 	}, nil
 }

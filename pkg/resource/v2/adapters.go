@@ -156,6 +156,7 @@ func toResourceType(v ResourceType) *resourcepb.ResourceType {
 		Links:                 copyLinkRelations(v.Links),
 		ShortNames:            copyStringList(v.ShortNames),
 		DeletesContents:       v.DeletesContents,
+		Plural:                v.Plural,
 		Categories:            copyStringList(v.Categories),
 		Keywords:              copyStringList(v.Keywords),
 	}
@@ -515,6 +516,7 @@ func (d *adapterDecoder) resourceType(p *resourcepb.ResourceType) ResourceType {
 		Links:                 copyLinkRelations(p.Links),
 		ShortNames:            copyStringList(p.GetShortNames()),
 		DeletesContents:       p.GetDeletesContents(),
+		Plural:                d.plural(p.GetPlural()),
 		Categories:            copyStringList(p.GetCategories()),
 		Keywords:              copyStringList(p.GetKeywords()),
 	}
@@ -592,7 +594,7 @@ func (d *adapterDecoder) catalog(p *resourcepb.Catalog) Catalog {
 	for i, p := range p.Types {
 		v.Types[i] = d.resourceType(p)
 	}
-	v.Dropped.Presentation = d.droppedPresentations
+	v.Dropped.Presentation, v.Dropped.Plural = d.droppedPresentations, d.droppedPlurals
 	return v
 }
 
