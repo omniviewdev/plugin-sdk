@@ -718,6 +718,11 @@ func TestTerminalEventTable(t *testing.T) {
 			"a proof after a named resource, after the deadline", errDeadline, resourcev2.WriteRefused(failure),
 			sdkaction.EventUnknown, "TIMEOUT", "The action did not finish within its deadline.",
 		},
+		// Without the proof the class is all there is: it does not say how the run ended.
+		{
+			"a proof after a named resource, context live", nil, resourcev2.WriteRefused(failure),
+			sdkaction.EventUnknown, "UNAVAILABLE", "The cluster is unreachable.",
+		},
 		{"an error, stream closed", context.Canceled, failure, "", "", ""},
 		{"an error, generation retired", context.Cause(retiredContext()), failure, "", "", ""},
 		{
