@@ -126,16 +126,7 @@ func TestARefusedRequestRunsNoProviderCode(t *testing.T) {
 // gRPC refuses a message over the cap of its method from the length that it announces, before it reads or allocates
 // for it. The cap is the 5 MiB of the signals wire and not the 32 MiB that the SDK's server allows every other service.
 // A message of exactly the cap is read, and refused by admission for what it holds.
-//
-// It is skipped under the race detector. When gRPC refuses a message from its announced length it writes the status
-// from a goroutine of its own while the handler goroutine of the stream is setting the stream's context, and the
-// detector reports that pair (transport.Stream.Context against ServerStream.SetContext, and the stats handler's read of
-// the same context). It is a race in gRPC's transport, it happens for a message over any cap, the 32 MiB one included,
-// and it is not in this package.
 func TestARequestOverTheWireCapIsRefusedByGRPCBeforeItIsRead(t *testing.T) {
-	if raceDetector {
-		t.Skip("gRPC's transport races with itself when it refuses a message from its announced length")
-	}
 	conn := serve(t, func(s *grpc.Server) { signalsplugin.RegisterServer(s, neverCalled(t)) })
 	padded := func(size int) []byte {
 		const unknown = 99

@@ -101,13 +101,7 @@ func TestTheStreamCarriesNothingOfTheContextOfWhoOpenedIt(t *testing.T) {
 
 // gRPC refuses a message of the host that is over the cap of the signals wire from the length that it announces, as
 // it does for Describe and Query.
-//
-// It is skipped under the race detector, for the reason that the test of the unary calls gives: gRPC's transport races
-// with itself when it refuses a message from its announced length.
 func TestAStreamMessageOverTheWireCapIsRefusedByGRPCBeforeItIsRead(t *testing.T) {
-	if raceDetector {
-		t.Skip("gRPC's transport races with itself when it refuses a message from its announced length")
-	}
 	provider := &streamProvider{fake: neverCalled(t)}
 	conn := serve(t, func(s *grpc.Server) { signalsplugin.RegisterServer(s, provider) })
 	for _, size := range []int{signals.MaxWireMessageBytes + 1, 20 << 20} {
@@ -126,9 +120,6 @@ func TestAStreamMessageOverTheWireCapIsRefusedByGRPCBeforeItIsRead(t *testing.T)
 // What a plugin sends is read as the host reads it: a message over the cap of the wire is refused by the client's own
 // limit, and the session that was open ends with a sentence of the SDK.
 func TestAStreamMessageOfAPluginOverTheCapEndsItsSessions(t *testing.T) {
-	if raceDetector {
-		t.Skip("gRPC's transport races with itself when it refuses a message from its announced length")
-	}
 	opened := make(chan struct{})
 	conn := serveRogue(t, &rogue{open: func(stream signalspb.SignalsPlugin_OpenServer) error {
 		in, err := stream.Recv()

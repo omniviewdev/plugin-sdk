@@ -1048,7 +1048,7 @@ that consumes this SDK must select the same fork in its own root `go.mod`:
 
 ```sh
 grpc_fork=github.com/omniviewdev/grpc-go
-grpc_version=v1.85.1-0.20261221020036-f971715c210a
+grpc_version=v1.85.2-0.20261226152344-6b9ef6035007
 go mod edit \
   "-replace=google.golang.org/grpc=${grpc_fork}@${grpc_version}"
 go mod tidy
