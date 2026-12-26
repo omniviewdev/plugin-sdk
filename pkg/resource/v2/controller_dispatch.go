@@ -133,8 +133,9 @@ func (c *Controller[T]) dispatchPage(
 
 // Mutate dispatches only the requested create, update, or delete verb after exact
 // catalog and registration admission. One Mutate callback does not advertise all
-// verbs. The call leases the native generation and validates returned identity
-// after the catalog fence. It never starts clients or grants resource authority.
+// verbs. The call leases the native generation and validates returned identity.
+// It has no catalog fence after the write: a catalog that changed meanwhile does not
+// undo the outcome the registration answered. It never starts clients or grants resource authority.
 // Inputs/results follow Registration's ownership rules. An error can occur after
 // the native write, so it does not prove the side effect failed or permit blind
 // replay; the returned record is not accepted on error. A request with DryRun set is
@@ -153,8 +154,8 @@ func (c *Controller[T]) Mutate(ctx context.Context, request MutationRequest) (Re
 // MutateDryRun answers a dry run of an update or create: the Record the write would
 // store, with nothing written. The request must have DryRun set, and its capability
 // must declare Capability.DryRun for the verb and scope; the registration that handles
-// the verb must have MutateDryRun. Admission, the lease, the catalog fence and the
-// result checks are Mutate's. The registration's Mutate is never called.
+// the verb must have MutateDryRun. Admission, the lease and the result checks are
+// Mutate's, and the answer is fenced by the catalog, which a write's is not. The registration's Mutate is never called.
 func (c *Controller[T]) MutateDryRun(ctx context.Context, request MutationRequest) (Record, error) {
 	if !request.DryRun {
 		return Record{}, NewError("INVALID_REQUEST", "MutateDryRun takes a dry run: DryRun must be set.")
@@ -166,7 +167,7 @@ func (c *Controller[T]) MutateDryRun(ctx context.Context, request MutationReques
 // stored. The request must have Patch set and DryRun clear: a dry run of a patch is
 // MutateDryRun's, for a capability that declares both. Its capability must declare
 // Capability.Patch for the update and scope, and the registration that handles the verb
-// must have MutatePatch. Admission, the lease, the catalog fence and the result checks are
+// must have MutatePatch. Admission, the lease and the result checks are
 // Mutate's. The registration's Mutate is never called.
 func (c *Controller[T]) MutatePatch(ctx context.Context, request MutationRequest) (Record, error) {
 	if request.Patch == nil {
@@ -222,7 +223,10 @@ func (c *Controller[T]) mutate(ctx context.Context, request MutationRequest) (re
 	if err != nil {
 		return record, err
 	}
-	if err = c.fenceCatalog(ctx, request.Route); err == nil {
+	if request.DryRun {
+		err = c.fenceCatalog(ctx, request.Route)
+	}
+	if err == nil {
 		record, err = admitRecordResult(ctx, "mutate", descriptor, record, func(r Record) error {
 			return checkRecord(r, descriptor, a.Provider, a.Authority, "", &request.Reference, nil)
 		})
@@ -235,7 +239,9 @@ func (c *Controller[T]) mutate(ctx context.Context, request MutationRequest) (re
 }
 
 // Action dispatches a finite action under admission and a native lease, then
-// fences the catalog and validates the returned Value. Instance and type actions
+// validates the returned Value. As in StreamAction, no catalog fence follows: the
+// revision admitted the work, and a catalog that changed meanwhile does not undo its
+// outcome. Instance and type actions
 // need the exact catalog and registration of their type. A connection action is
 // served by Config.ConnectionActions under the local catalog revision or the
 // server's binding for the declared owner. A plugin action is admitted by its descriptor alone and
@@ -263,9 +269,6 @@ func (c *Controller[T]) Action(ctx context.Context, request ActionRequest) (valu
 	if err != nil {
 		return value, err
 	}
-	if err = c.fenceAction(run, request); err != nil {
-		return value, actionoutcome.MarkUnknown(err)
-	}
 	if err = ValidateResolvedActionOutput(run.descriptor, value); err != nil {
 		return value, actionoutcome.MarkUnknown(&ResourceOperationError{
 			Code: "INTERNAL", Message: "Action returned an invalid result.", Err: err,
@@ -275,7 +278,7 @@ func (c *Controller[T]) Action(ctx context.Context, request ActionRequest) (valu
 }
 
 // PreviewAction dispatches a dry run of a finite action, the twin of Action: the same
-// admission, scopes, lease and catalog fence, and the same pin of the expected
+// admission, scopes and lease, with a catalog fence after it, and the same pin of the expected
 // descriptor, but to the registration's PreviewAction, and never to its Action. The
 // descriptor must declare sdkaction.PreviewDryRun; an action that declares none, and an
 // undescribed one, is UNSUPPORTED, whatever the registration holds. A preview changes
