@@ -1,6 +1,7 @@
 package pack
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -38,6 +40,8 @@ type Source struct {
 	// UIDir is the folder of the built UI and UIFiles the files under its assets/, as the build listed them.
 	UIDir   string
 	UIFiles []contract.UIFile
+	// SourceMaps packs source maps, which are refused otherwise.
+	SourceMaps bool
 }
 
 // Package is what an archive of a source holds, and the manifest as it is packed.
@@ -414,6 +418,11 @@ func (c *collector) ui(meta *config.PluginMeta) error {
 		if err = closeFile(); err != nil {
 			return err
 		}
+		if !c.src.SourceMaps {
+			if err = refuseSourceMap(c.src.UIDir, file.Path); err != nil {
+				return err
+			}
+		}
 		member := Member{
 			Name: file.Path, mode: fileMode, tree: c.src.UIDir, path: file.Path, size: size, digest: file.SHA256,
 		}
@@ -430,6 +439,31 @@ func (c *collector) ui(meta *config.PluginMeta) error {
 		c.members[i] = member
 	}
 	return nil
+}
+
+// inlineMap is the comment that carries a source map inside the file it maps, wherever it stands: a minifier leaves it
+// at the end of its one line. Code that only names the comment has no data after it.
+var inlineMap = regexp.MustCompile(`[/*][#@]\s+sourceMappingURL=(?i:data):[^\s,'"]*,[A-Za-z0-9+/%]`)
+
+// refuseSourceMap fails for a listed file that is a source map or carries one: anyone downloads an archive, and a map
+// holds the source it was built from.
+func refuseSourceMap(dir, name string) error {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".map":
+	case ".js", ".mjs", ".cjs", ".css":
+		file, _, closeFile, err := openRegular(dir, name)
+		if err != nil {
+			return err
+		}
+		found := inlineMap.MatchReader(bufio.NewReader(file))
+		if err = closeFile(); err != nil || !found {
+			return err
+		}
+	default:
+		return nil
+	}
+	return fmt.Errorf("pack: %q holds a source map, which would publish the source: "+
+		"build without source maps, or pass --source-maps to pack it", name)
 }
 
 // binary adds the binary of a plugin with a backend, with the digest it has now.

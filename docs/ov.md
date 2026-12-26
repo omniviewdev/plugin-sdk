@@ -37,6 +37,7 @@ It writes `dist/<id>-<os>_<arch>.tar.gz` for each binary, or `dist/<id>.tar.gz` 
 | `--version`, `--id` | Stamp a version or another id into the packed files. Build the binary and the UI with that id. |
 | `--host`, `--host-sdk` | Check against a host: its contract index folder and the `plugin-sdk` module folder it pins. Both or neither. |
 | `--facts-only` | Write `<out>/contract.json` and no archive. |
+| `--source-maps` | Pack source maps. Without it `pack` refuses a `*.map` file and a script or stylesheet with an inline `data:` map: anyone can download an archive, and a map holds your source. It does not look further: a map named `.json` or `.txt`, or inline in an `.html` file, is still packed. |
 
 `ov plugin describe <binary>` prints what a binary registered. It runs only a binary that links the SDK module of `--dir`, and only when that SDK can describe.
 

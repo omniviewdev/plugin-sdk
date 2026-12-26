@@ -56,6 +56,8 @@ type Options struct {
 	HostSDK string
 	// FactsOnly writes Out/contract.json and no archive.
 	FactsOnly bool
+	// SourceMaps packs source maps, which publishes the source they hold.
+	SourceMaps bool
 
 	tools tools
 }
@@ -537,6 +539,8 @@ func (p *plugin) archives(opts *Options, uses []contract.Use) ([]archive, contra
 		src := Source{
 			Dir: opts.Dir, Version: opts.Version, ID: opts.ID, Binary: target.path,
 			Windows: target.record.goos == "windows", UIDir: "", UIFiles: nil,
+			// With FactsOnly no archive is written, so no map leaves the machine.
+			SourceMaps: opts.SourceMaps || opts.FactsOnly,
 		}
 		if p.meta.HasUICapabilities() {
 			src.UIDir, src.UIFiles = opts.UI, p.ui.Files
