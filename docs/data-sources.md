@@ -114,9 +114,9 @@ Say what you know, and leave out the rest:
   what is made again under its name. At most 256 bytes: hash a longer one.
 - `Reach`: `ReachOutside`, `ReachInside` for one that only the inside of the connection reaches, or nothing.
 - `ObjectKind`, and `FoundSources.ReadKinds`: the kind of object that it was found as, and the kinds that you read for
-  this answer. Where you read only some, a host goes on saying what it was told of the others. Name every kind that you
-  read, at most 16: a source of a kind that is not named loses its `ObjectKind`, and a kind that is no word refuses the
-  answer.
+  this answer. Where you read only some, a host goes on saying what it was told of the others, also when you name none.
+  Name every kind that you read whole, at most 16, and none of which you read a part (only some namespaces, say): a
+  source of a kind that is not named loses its `ObjectKind`, and a kind that is no word refuses the answer.
 
 Where you could read nothing, answer an error such as `signals.Unavailable`, never an empty answer: an empty answer says
 that there is none. An `ID`, `Reach` or `ObjectKind` that breaks its rule is dropped from its source, and the source is

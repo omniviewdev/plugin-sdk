@@ -39,8 +39,9 @@ type FoundSources struct {
 	More bool
 	// ReadKinds are the kinds of object that were read for this answer, such as Service and Ingress, as the ObjectKind
 	// of a source names them: words of the plugin, at most MaxFoundKinds of at most MaxSettingNameBytes each. A host
-	// that was told of a source of a kind that is not among them may go on saying it. None says nothing of kinds, and
-	// the answer is then all that is known: a plugin that names kinds names every one that it read. One that is no word
+	// that was told of a source of a kind that is not among them may go on saying it, and so it may where none is named:
+	// an answer that names none says nothing of kinds, and is all that is known only to a host that was told of none. A
+	// plugin that names kinds names every one that it read whole, and none of which it read a part. One that is no word
 	// of a kind refuses the whole answer, so that no kind is lost without a word.
 	ReadKinds []string
 }
