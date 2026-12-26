@@ -227,8 +227,9 @@ type Descriptor struct {
 	// uncordon for cordon and for drain. It does not say that the run is undone. Only the action that opens a state names
 	// one, and scale and edit have none. Both are writes, and the named one is offered to people: neither hidden nor
 	// AgentOnly. A Controller refuses a registration that breaks this, and one from ResolveRegistration drops the member
-	// and keeps the action; an opposite that a list leaves out, by rights or an optional part, leaves the member. A plugin
-	// sends it only to a host that announced resource/v2.FeatureActionReversedBy.
+	// of a named action that cannot be the opposite and keeps the action; an opposite that a list leaves out, by rights
+	// or an optional part, leaves the member. A plugin sends it only to a host that announced
+	// resource/v2.FeatureActionReversedBy.
 	ReversedBy string `budget:"free-when-absent" json:"reversedBy,omitempty"`
 	// Follows declares what the answer of a read action depends on. It needs a finite read action
 	// without a Confirmation: a host runs it again without asking anyone. Nil declares nothing:
