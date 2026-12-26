@@ -456,6 +456,10 @@ func (provider) GetActions(_ context.Context, _ resourcev2.AccessRoute, typ stri
 	return []action.Descriptor{{
 		ID: "restart", Label: "Restart", Scope: action.ScopeInstance, Effect: action.EffectWrite,
 		ParamsSchema: &action.Schema{}, Presentation: &action.Presentation{AgentOnly: true},
+	}, {
+		ID: "suspend", Label: "Suspend", Scope: action.ScopeInstance, Effect: action.EffectWrite, ReversedBy: "resume",
+	}, {
+		ID: "resume", Label: "Resume", Scope: action.ScopeInstance, Effect: action.EffectWrite,
 	}}, nil
 }
 

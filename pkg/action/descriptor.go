@@ -223,6 +223,14 @@ type Descriptor struct {
 	// shows as current. A host runs it when the form opens and, when the read declares Follows, again as that says,
 	// never on a timer. A host that does not have the read shows no current value. Empty: none.
 	FormState string `budget:"free-when-absent" json:"formState,omitempty"`
+	// ReversedBy names the action of the same type and scope that ends the state that this one left: resume for suspend,
+	// uncordon for cordon and for drain. It does not say that the run is undone. Only the action that opens a state names
+	// one, and scale and edit have none. Both are writes, and the named one is offered to people: neither hidden nor
+	// AgentOnly. A Controller refuses a registration that breaks this, and one from ResolveRegistration drops the member
+	// of a named action that cannot be the opposite and keeps the action; an opposite that a list leaves out, by rights
+	// or an optional part, leaves the member. A plugin sends it only to a host that announced
+	// resource/v2.FeatureActionReversedBy.
+	ReversedBy string `budget:"free-when-absent" json:"reversedBy,omitempty"`
 	// Follows declares what the answer of a read action depends on. It needs a finite read action
 	// without a Confirmation: a host runs it again without asking anyone. Nil declares nothing:
 	// a host runs the action once, and again only when a person asks.
@@ -267,6 +275,13 @@ func (d Descriptor) WithoutAgentOnly() Descriptor {
 	if p == (Presentation{}) {
 		d.Presentation = nil
 	}
+	return d
+}
+
+// WithoutReversedBy returns the descriptor without ReversedBy: what a host that does not announce it is sent, and
+// therefore what such a host pins a run to. The descriptor itself is not changed.
+func (d Descriptor) WithoutReversedBy() Descriptor {
+	d.ReversedBy = ""
 	return d
 }
 

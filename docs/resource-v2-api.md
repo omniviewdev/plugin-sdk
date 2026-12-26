@@ -1159,6 +1159,12 @@ The keys are the plugin's, not the host's. `ApplyConnectionOverlay` and `UpdateC
 - It is no protection. A page of the plugin can still run the action, and a person sees its runs as any other, so give it a label that names the job.
 - The member travels only to a host that announced `actionAgentOnly` (`FeatureActionAgentOnly`). A host that predates it is sent the action without it, and offers it to people too. A run that such a host pins to that form is still a run of your declaration.
 
+## What takes an action back
+
+`Descriptor.ReversedBy` names the action of the same type and scope that ends the state that this one left, so that a host can keep what a person left open: `suspend` by `resume`, `cordon` by `uncordon`, and `drain` by `uncordon` too, though that brings no Pod back. It does not mean that the run is undone, and a host never says Undo: after a run that succeeded it shows the opposite's own label, while that action is offered. Name none for scale or edit: they leave no state that another action ends. Both actions are writes. The named one is offered to people (neither hidden nor agent-only), may require input, for which a host opens its form, and names no opposite of its own: only the action that opens a state does.
+
+A `Controller` refuses a registration, and connection or plugin actions, whose opposite is not in the same registration or breaks these rules. A registration from `ResolveRegistration` is never refused for the action that it names, since rights or an optional part can leave an action out: a missing opposite leaves the member, and one that breaks the rules drops the member and keeps the action (`FormState` is treated the same way). A member that its own descriptor cannot carry, on a read, naming itself or not visible text, is a fault of the descriptor like any other: listing the actions of that type fails. Where registrations of one type are merged, an opposite that the merge drops leaves a member that points nowhere, and a host then says nothing; an action that two of them declare differently, such as with two opposites, is itself left out of the catalog. A provider that is not a `Controller` is held only to what one descriptor says. The member travels only to a host that announced `actionReversedBy` (`FeatureActionReversedBy`); an older one is sent the action without it, and a run that it pins to that form is still a run of your declaration.
+
 ## What an action's form shows
 
 A host draws a form from `ParamsSchema`. Three members, sent only to a host that announces

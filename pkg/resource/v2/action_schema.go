@@ -43,9 +43,12 @@ func validateActionDescriptorRequest(request ActionRequest, descriptor sdkaction
 }
 
 // pinsDescriptor reports whether a run pinned to pinned is a run of declared: of the declaration as it is, or as a host
-// that does not read the form hints, or who an action is for, was sent it.
+// that does not read the form hints, who an action is for, or what takes it back, was sent it.
 func pinsDescriptor(pinned, declared sdkaction.Descriptor) bool {
 	if equalActionDescriptors(pinned, declared) || equalActionDescriptors(pinned, declared.WithoutFormHints()) {
+		return true
+	}
+	if declared.ReversedBy != "" && pinsDescriptor(pinned, declared.WithoutReversedBy()) {
 		return true
 	}
 	if declared.Presentation == nil || !declared.Presentation.AgentOnly {
@@ -241,21 +244,77 @@ func validateResourceActionCatalog(actions []sdkaction.Descriptor, catalogScope 
 	return nil
 }
 
-// validateFormStates holds what a plugin declares to what a form can run: the action that FormState names is declared
-// with the one that names it, is a finite read of the same scope without a confirmation, and requires no input, since a
-// host has none to send. It is a rule of declarations alone: a host that reads a list without the read, as when it
-// resolves one run, shows a form with no state and keeps the action.
-func validateFormStates(actions []sdkaction.Descriptor) error {
+// validateNamedActions holds the actions that a declaration names to what a host can do with them: every one is
+// declared in the same registration and is what its member says (see formStateRead and opposite). NewController holds
+// each registration, and the connection and plugin actions, to this.
+func validateNamedActions(actions []sdkaction.Descriptor) error {
 	for i := range actions {
-		id := actions[i].FormState
-		if id != "" && !slices.ContainsFunc(actions, func(read sdkaction.Descriptor) bool {
-			return read.ID == id && read.Scope == actions[i].Scope && read.Effect == sdkaction.EffectRead && !read.Streaming &&
-				read.Confirmation == nil && (read.ParamsSchema == nil || len(read.ParamsSchema.Required) == 0)
-		}) {
-			return invalid("action form state does not name a finite read of the same scope without confirmation or input")
+		action := &actions[i]
+		if action.ReversedBy != "" {
+			if _, fits := opposite(actions, action); !fits {
+				return invalid("action is reversed by no write of the same scope that a person is offered and that names " +
+					"no opposite of its own")
+			}
+		}
+		if action.FormState != "" {
+			if _, fits := formStateRead(actions, action); !fits {
+				return invalid("action form state does not name a finite read of the same scope without confirmation or input")
+			}
 		}
 	}
 	return nil
+}
+
+// fittingNamedActions is validateNamedActions for a registration built while the plugin runs, where rights or an
+// optional part can leave an action out: it never refuses. A member that names an action that is not there stays, and
+// one that names an action that cannot be what it says is dropped. The actions given are not changed.
+func fittingNamedActions(actions []sdkaction.Descriptor) []sdkaction.Descriptor {
+	out, copied := actions, false
+	drop := func(i int, member func(*sdkaction.Descriptor)) {
+		if !copied {
+			out, copied = slices.Clone(actions), true
+		}
+		member(&out[i])
+	}
+	for i := range actions {
+		action := &actions[i]
+		if action.ReversedBy != "" {
+			if declared, fits := opposite(actions, action); declared && !fits {
+				drop(i, func(d *sdkaction.Descriptor) { d.ReversedBy = "" })
+			}
+		}
+		if action.FormState != "" {
+			if declared, fits := formStateRead(actions, action); declared && !fits {
+				drop(i, func(d *sdkaction.Descriptor) { d.FormState = "" })
+			}
+		}
+	}
+	return out
+}
+
+// opposite reports whether the action that ReversedBy names is among actions, and whether it can take a state back: a
+// write of the same scope that a person is offered. It names no opposite itself: only the action that opens a state
+// does, or two that name each other would never end it.
+func opposite(actions []sdkaction.Descriptor, opener *sdkaction.Descriptor) (bool, bool) {
+	i := slices.IndexFunc(actions, func(a sdkaction.Descriptor) bool { return a.ID == opener.ReversedBy })
+	if i < 0 {
+		return false, false
+	}
+	named := &actions[i]
+	return true, named.Scope == opener.Scope && named.PersonEligible() && named.ReversedBy == "" &&
+		(named.Effect == sdkaction.EffectWrite || named.Effect == sdkaction.EffectDestructive)
+}
+
+// formStateRead reports whether the action that FormState names is among actions, and whether a form can run it: a
+// finite read of the same scope without a confirmation that requires no input, since a host has none to send.
+func formStateRead(actions []sdkaction.Descriptor, form *sdkaction.Descriptor) (bool, bool) {
+	i := slices.IndexFunc(actions, func(a sdkaction.Descriptor) bool { return a.ID == form.FormState })
+	if i < 0 {
+		return false, false
+	}
+	read := &actions[i]
+	return true, read.Scope == form.Scope && read.Effect == sdkaction.EffectRead && !read.Streaming &&
+		read.Confirmation == nil && (read.ParamsSchema == nil || len(read.ParamsSchema.Required) == 0)
 }
 
 // GetActions returns the descriptors of the scope its arguments name. A route and
@@ -336,7 +395,8 @@ func mergeScopedActionDescriptors[T any](registrations []Registration[T]) ([]sdk
 	if err := validateAuthoredActionCatalog(filtered, sdkaction.ScopeType); err != nil {
 		return nil, err
 	}
-	return cloneActionDescriptors(filtered), nil
+	// A registration alone may leave the opposite to another: here it is judged against the whole list.
+	return cloneActionDescriptors(fittingNamedActions(filtered)), nil
 }
 
 // resolveActionDescriptor selects the same registration and descriptor as dispatch
@@ -514,7 +574,7 @@ func validateActionRegistration(
 	if err := validateAuthoredActionCatalog(actions, scope); err != nil {
 		return err
 	}
-	if err := validateFormStates(actions); err != nil {
+	if err := validateNamedActions(actions); err != nil {
 		return err
 	}
 	if err := validateActionPreviews(actions, previews); err != nil {
