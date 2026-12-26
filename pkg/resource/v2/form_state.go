@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/big"
 
+	"github.com/omniviewdev/plugin-sdk/internal/credentialshape"
 	"github.com/omniviewdev/plugin-sdk/internal/credentialwire"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
@@ -14,6 +15,9 @@ const (
 	maxFormStateCurrent = 4 << 10
 	maxFormStateUnit    = 32
 	maxFormStateSetBy   = 253
+	maxFormFacts        = 8
+	maxFormFactValue    = 64
+	maxFormFactDetail   = 253
 )
 
 // The members of a FormState as a Value.
@@ -24,6 +28,11 @@ const (
 	formStateMaximum = "maximum"
 	formStateUnit    = "unit"
 	formStateSetBy   = "setBy"
+	formStateFacts   = "facts"
+	formFactValue    = "value"
+	formFactDetail   = "detail"
+	formFactTone     = "tone"
+	formFactUnknown  = "unknown"
 )
 
 // FormState is what the action that action.Descriptor.FormState names answers, as its result: what is true now of the
@@ -33,6 +42,68 @@ const (
 // need no new feature.
 type FormState struct {
 	Fields map[string]FieldState
+	// Lines are the lines about what the action would hit that the read declares, the same that [FormFactsSchema]
+	// was given. Value answers each of them: with its fact in Facts, or as unknown.
+	Lines []FormFactLine
+	// Facts answers the declared lines by their keys. A host reads them with [ParseFormFacts].
+	Facts map[string]FormFact
+}
+
+// FormFact is one line about what the action would hit, which a form draws beside its fields.
+type FormFact struct {
+	// Value is what the line says ("3 Pods"): one line of plain text of at most 64 bytes, with no angle bracket, no
+	// space at either end and nothing that has the form of a credential.
+	Value string
+	// Detail says more where there is room for it: one such line of at most 253 bytes. Empty says nothing.
+	Detail string
+	// Tone marks a line that a person should see before pressing. Empty marks nothing.
+	Tone FormFactTone
+	// Unknown says that the line could not be read. It has no Value then, and a host never draws it as zero or none.
+	Unknown bool
+}
+
+// FormFactTone is how a line of a form is marked.
+type FormFactTone string
+
+// The tones of a FormFact.
+const (
+	FormFactError   FormFactTone = "error"
+	FormFactWarning FormFactTone = "warning"
+)
+
+// FormFactLine is a line that a read declares before it answers, so that the form has its lines when it opens.
+type FormFactLine struct {
+	// Key is the line's key in FormState.Facts.
+	Key string
+	// Title is what a person reads in front of the value: one line of at most 64 bytes.
+	Title string
+}
+
+// FormFactReading is a declared line with its answer.
+type FormFactReading struct {
+	Line FormFactLine
+	Fact FormFact
+}
+
+// FormFactsSchema is the OutputSchema of a form-state read that answers these lines, which a host draws in this order.
+// It refuses no line, more than 8, a key twice and a key or title that is not one short line. A host that does not read
+// the titles of a schema draws none, and ignores the answers.
+func FormFactsSchema(lines ...FormFactLine) (*sdkaction.Schema, error) {
+	if len(lines) == 0 || len(lines) > maxFormFacts {
+		return nil, invalid("a form draws 1 to 8 lines of facts")
+	}
+	facts := sdkaction.SchemaProperty{Type: sdkaction.SchemaObject, Properties: map[string]sdkaction.SchemaProperty{}}
+	for _, line := range lines {
+		_, twice := facts.Properties[line.Key]
+		if twice || !factLine(line.Key, maxFormFactValue) || !factLine(line.Title, maxFormFactValue) {
+			return nil, invalid("each line of facts has its own key and a title, each one short line of plain text")
+		}
+		facts.Properties[line.Key] = sdkaction.SchemaProperty{Type: sdkaction.SchemaObject, Title: line.Title}
+		facts.Required = append(facts.Required, line.Key)
+	}
+	return &sdkaction.Schema{
+		Properties: map[string]sdkaction.SchemaProperty{formStateFacts: facts}, Required: []string{formStateFacts},
+	}, nil
 }
 
 // FieldState is what is known of one field now. Every member is optional, and an absent one is not known: it is never
@@ -78,7 +149,76 @@ func (s FormState) Value() (Value, error) {
 		}
 		fields[name] = Value{Kind: valueKindMap, Map: members}
 	}
-	return Value{Kind: valueKindMap, Map: map[string]Value{formStateFields: {Kind: valueKindMap, Map: fields}}}, nil
+	result := map[string]Value{formStateFields: {Kind: valueKindMap, Map: fields}}
+	switch {
+	case len(s.Lines) > maxFormFacts:
+		return Value{}, invalid("form state has too many lines of facts")
+	case len(s.Lines) == 0 && len(s.Facts) > 0:
+		return Value{}, invalid("form state answers facts for no declared line: set Lines")
+	case len(s.Lines) > 0:
+		result[formStateFacts] = factsValue(s.Lines, s.Facts)
+	}
+	return Value{Kind: valueKindMap, Map: result}, nil
+}
+
+// factsValue answers every declared line, and nothing else.
+func factsValue(lines []FormFactLine, facts map[string]FormFact) Value {
+	answers := make(map[string]Value, len(lines))
+	for _, line := range lines {
+		fact := facts[line.Key].drawn()
+		members := map[string]Value{}
+		if fact.Unknown {
+			members[formFactUnknown] = Value{Kind: valueKindBool, Bool: true}
+		}
+		texts := map[string]string{formFactValue: fact.Value, formFactDetail: fact.Detail, formFactTone: string(fact.Tone)}
+		for member, value := range texts {
+			if value != "" {
+				members[member] = Value{Kind: valueKindString, String: value}
+			}
+		}
+		answers[line.Key] = Value{Kind: valueKindMap, Map: members}
+	}
+	return Value{Kind: valueKindMap, Map: answers}
+}
+
+// drawn is a fact as a host draws it: what cannot be drawn is left out of it, and a line that has no value that can be
+// is unknown. A plugin writes and a host reads by this one rule, so that a bad line costs itself and nothing else.
+func (f FormFact) drawn() FormFact {
+	if !factLine(f.Detail, maxFormFactDetail) {
+		f.Detail = ""
+	}
+	if f.Unknown || !factLine(f.Value, maxFormFactValue) {
+		return FormFact{Unknown: true, Detail: f.Detail}
+	}
+	if f.Tone != FormFactError && f.Tone != FormFactWarning {
+		f.Tone = ""
+	}
+	return f
+}
+
+func factLine(text string, most int) bool {
+	return len(text) <= most && credentialwire.ValidPresentation(text) && !credentialshape.Value(text)
+}
+
+// ParseFormFacts reads the lines of a form-state result that the read declares in output, its OutputSchema, in the
+// declared order and at most 8. Each declared line is answered, as unknown where the result has nothing to draw; what
+// was not declared is not read.
+func ParseFormFacts(result Value, output sdkaction.Schema) []FormFactReading {
+	declared := output.Properties[formStateFacts]
+	var out []FormFactReading
+	for _, key := range declared.Required {
+		title := declared.Properties[key].Title
+		if len(out) == maxFormFacts || !factLine(title, maxFormFactValue) {
+			continue
+		}
+		answer := result.Map[formStateFacts].Map[key].Map
+		fact := FormFact{
+			Value: answer[formFactValue].String, Detail: answer[formFactDetail].String,
+			Tone: FormFactTone(answer[formFactTone].String), Unknown: answer[formFactUnknown].Bool,
+		}
+		out = append(out, FormFactReading{Line: FormFactLine{Key: key, Title: title}, Fact: fact.drawn()})
+	}
+	return out
 }
 
 // ParseFormState reads and admits the result of the action that fills the form of an action with params. A result
