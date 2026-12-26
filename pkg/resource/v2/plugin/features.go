@@ -43,7 +43,7 @@ var extensionFeatures = []resourcev2.Feature{
 	resourcev2.FeatureConditionsWithoutStatus,
 	// Announced by itself: a host that does not read it loses only a warning, and one that only raised its
 	// SDK is not left silently without it.
-	resourcev2.FeatureDeletesContents,
+	resourcev2.FeatureDeletesContents, resourcev2.FeatureSessionProgress,
 }
 
 // dutyFeatures are the traits that ask a host to do something with what it is sent. A host that does not do it would
@@ -196,6 +196,12 @@ func announcesActivityRun(ctx context.Context) bool {
 // from a caller that did not is refused, as the trait is not stated to it.
 func announcesActionPreview(ctx context.Context) bool {
 	return announcesFeature(ctx, resourcev2.FeatureActionPreview)
+}
+
+// Announced reports whether the caller of an incoming call reads what feature stands for, for the services beside the
+// resource one. Their clients announce with AnnounceFeatureExtensions.
+func Announced(ctx context.Context, feature resourcev2.Feature) bool {
+	return announcesFeature(ctx, feature)
 }
 
 // announcesFeature reports whether the caller of an incoming call announced trait.

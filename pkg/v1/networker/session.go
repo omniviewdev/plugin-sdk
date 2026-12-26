@@ -184,7 +184,7 @@ type sessionEntry struct {
 
 // transition performs a validated state transition. Returns an error if
 // the transition is not allowed by the state machine.
-func (e *sessionEntry) transition(to SessionState) error {
+func (e *sessionEntry) transition(to SessionState, reason Reason) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	from := e.session.State
@@ -192,8 +192,20 @@ func (e *sessionEntry) transition(to SessionState) error {
 		return NewInvalidStateTransitionError(e.session.ID, from, to)
 	}
 	e.session.State = to
+	e.session.Reconnecting, e.session.Reason = standing(to, false, reason)
 	e.session.UpdatedAt = time.Now()
 	return nil
+}
+
+// update takes how the tunnel stands now. A session that is not active keeps what it says.
+func (e *sessionEntry) update(update ForwarderUpdate) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.session.State != SessionStateActive {
+		return
+	}
+	e.session.Reconnecting, e.session.Reason = standing(SessionStateActive, update.Reconnecting, update.Reason)
+	e.session.UpdatedAt = time.Now()
 }
 
 // snapshot returns a deep copy of the session for safe reads.
@@ -260,8 +272,14 @@ type PortForwardSession struct {
 	ConnectionType PortForwardConnectionType    `json:"connection_type"`
 	Encryption     PortForwardSessionEncryption `json:"encryption"`
 	LocalHost      string                       `json:"local_host,omitempty"`
-	LocalPort      int32                        `json:"local_port"`
-	RemotePort     int32                        `json:"remote_port"`
+	// Reason is why the session looks for its tunnel again, or why it FAILED, if the
+	// plugin says so. A session that failed without one ended, and why is not known.
+	Reason     Reason `json:"reason,omitempty"`
+	LocalPort  int32  `json:"local_port"`
+	RemotePort int32  `json:"remote_port"`
+	// Reconnecting means that nothing is forwarded while the plugin looks for the
+	// tunnel of an ACTIVE session again.
+	Reconnecting bool `json:"reconnecting,omitempty"`
 }
 
 // ToProto validates and copies the session into a bounded wire frame.
@@ -275,22 +293,26 @@ func (s *PortForwardSession) ToProto() (*networkerpb.PortForwardSession, error) 
 	if err := validateResourceSession(*s); err != nil {
 		return nil, err
 	}
+	reconnecting, reason := standing(s.State, s.Reconnecting, s.Reason)
 	metadata := *s
 	metadata.Connection = nil
+	metadata.Reason = ReasonUnspecified
 	if err := resourcev2.ValidateMetadata(metadata); err != nil {
 		return nil, err
 	}
 	session := &networkerpb.PortForwardSession{
-		CreatedAt:  timestamppb.New(s.CreatedAt),
-		UpdatedAt:  timestamppb.New(s.UpdatedAt),
-		Labels:     maps.Clone(s.Labels),
-		Id:         s.ID,
-		State:      s.State.ToProto(),
-		Protocol:   s.Protocol.ToProto(),
-		Encryption: s.Encryption.ToProto(),
-		LocalHost:  s.LocalHost,
-		LocalPort:  s.LocalPort,
-		RemotePort: s.RemotePort,
+		CreatedAt:    timestamppb.New(s.CreatedAt),
+		UpdatedAt:    timestamppb.New(s.UpdatedAt),
+		Labels:       maps.Clone(s.Labels),
+		Id:           s.ID,
+		State:        s.State.ToProto(),
+		Protocol:     s.Protocol.ToProto(),
+		Encryption:   s.Encryption.ToProto(),
+		LocalHost:    s.LocalHost,
+		LocalPort:    s.LocalPort,
+		RemotePort:   s.RemotePort,
+		Reconnecting: reconnecting,
+		Reason:       reasons[reason],
 	}
 	if _, ok := resourceConnection(s.Connection); ok {
 		if err := session.CreatedAt.CheckValid(); err != nil {
@@ -390,19 +412,23 @@ func NewPortForwardSessionFromProto(s *networkerpb.PortForwardSession) (*PortFor
 		updatedAt = s.GetUpdatedAt().AsTime()
 	}
 
+	state := sessionStateFromProto(s.GetState())
+	reconnecting, reason := standing(state, s.GetReconnecting(), reasonFromProto(s.GetReason()))
 	return &PortForwardSession{
 		ID:             s.GetId(),
 		CreatedAt:      createdAt,
 		UpdatedAt:      updatedAt,
 		Labels:         s.GetLabels(),
 		Protocol:       PortForwardProtocolFromProto(s.GetProtocol()),
-		State:          sessionStateFromProto(s.GetState()),
+		State:          state,
 		Encryption:     PortForwardSessionEncryptionFromProto(s.GetEncryption()),
 		ConnectionType: connectionType,
 		Connection:     connection,
 		LocalHost:      s.GetLocalHost(),
 		LocalPort:      s.GetLocalPort(),
 		RemotePort:     s.GetRemotePort(),
+		Reconnecting:   reconnecting,
+		Reason:         reason,
 	}, nil
 }
 

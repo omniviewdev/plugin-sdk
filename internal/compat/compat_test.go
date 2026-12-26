@@ -1,0 +1,310 @@
+// Package compat holds this SDK against the releases that hosts and plugins in use are built on. A test beside the
+// code cannot show what an earlier side does with an answer of today, because the earlier code is not there.
+package compat_test
+
+import (
+	"bufio"
+	"context"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protodesc"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
+	"google.golang.org/protobuf/types/descriptorpb"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/interceptors"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
+	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/v1/networker"
+)
+
+// strict are the services whose reader refuses a field that it does not know.
+func strict() []protoreflect.FullName {
+	return []protoreflect.FullName{"omniview.resource.v2", "omniview.sdk.networker.v1"}
+}
+
+// A release that is out is held against from the next one on: hosts and plugins built on it stay in use.
+func TestTheLastReleaseIsHeldAgainst(t *testing.T) {
+	changelog, err := os.ReadFile("../../CHANGELOG.md")
+	require.NoError(t, err)
+	released := regexp.MustCompile(`(?m)^## (v\d+\.\d+\.\d+) `).FindAllStringSubmatch(string(changelog), 2)
+	require.Len(t, released, 2)
+	// The newest section is written before its tag, so a file for it cannot be asked for yet.
+	_, newest := os.Stat("released/" + released[0][1] + ".mod")
+	_, before := os.Stat("released/" + released[1][1] + ".mod")
+	require.True(t, newest == nil || before == nil,
+		"add released/%s.mod: docs/compatibility.md says how", released[1][1])
+}
+
+func TestReleasesAndThisSDKReadEachOther(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a program for each release")
+	}
+	releases, err := filepath.Glob("released/v*.mod")
+	require.NoError(t, err)
+	require.NotEmpty(t, releases)
+	for _, release := range releases {
+		name := strings.TrimSuffix(filepath.Base(release), ".mod")
+		t.Run(name, func(t *testing.T) {
+			program := build(t, filepath.Base(release))
+			t.Run("a host of the release reads a plugin of this SDK", func(t *testing.T) {
+				address := serveThisSDK(t)
+				sent := readWithThisSDK(t, address)
+				for _, item := range newItems(t, program) {
+					require.Contains(t, sent, item, "it is new since %s, and nothing here sends it: add it to the "+
+						"plugin or the calls in this file, or no test shows that a side of %s is not sent it", name, name)
+				}
+				out, refused := exec.CommandContext(t.Context(), program, "host", address).Output()
+				require.NoError(t, refused, "a host of %s refuses what this SDK sends without its announcement:\n%s", name, out)
+			})
+			t.Run("this SDK reads a plugin of the release", func(t *testing.T) {
+				readWithThisSDK(t, serveRelease(t, program))
+			})
+		})
+	}
+}
+
+func build(t *testing.T, modfile string) string {
+	t.Helper()
+	program := filepath.Join(t.TempDir(), "released")
+	command := exec.CommandContext(t.Context(), "go", "build", "-modfile="+modfile, "-o", program, ".")
+	command.Dir = "released"
+	command.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=readonly")
+	out, err := command.CombinedOutput()
+	require.NoError(t, err, "%s", out)
+	return program
+}
+
+// serveRelease runs the plugin of the release until the test ends.
+func serveRelease(t *testing.T, program string) string {
+	t.Helper()
+	command := exec.CommandContext(t.Context(), program, "plugin")
+	out, err := command.StdoutPipe()
+	require.NoError(t, err)
+	require.NoError(t, command.Start())
+	t.Cleanup(func() {
+		_ = command.Process.Kill()
+		_ = command.Wait()
+	})
+	address, err := bufio.NewReader(out).ReadString('\n')
+	require.NoError(t, err)
+	return strings.TrimSpace(address)
+}
+
+// newItems are the fields and enum values of the strict services that the release does not know, in the messages and
+// enums that it does know. What is inside a new message is held back with the field that carries it.
+func newItems(t *testing.T, program string) []protoreflect.FullName {
+	t.Helper()
+	out, err := exec.CommandContext(t.Context(), program, "describe").Output()
+	require.NoError(t, err)
+	var set descriptorpb.FileDescriptorSet
+	require.NoError(t, proto.Unmarshal(out, &set))
+	files, err := protodesc.NewFiles(&set)
+	require.NoError(t, err)
+	known := func(name protoreflect.FullName) bool {
+		_, missing := files.FindDescriptorByName(name)
+		return missing == nil
+	}
+	var found []protoreflect.FullName
+	for _, name := range spoken() {
+		descriptor, missing := protoregistry.GlobalFiles.FindDescriptorByName(name)
+		require.NoError(t, missing)
+		if !known(name) {
+			continue
+		}
+		switch d := descriptor.(type) {
+		case protoreflect.MessageDescriptor:
+			for i := range d.Fields().Len() {
+				if field := d.Fields().Get(i).FullName(); !known(field) {
+					found = append(found, field)
+				}
+			}
+		case protoreflect.EnumDescriptor:
+			for i := range d.Values().Len() {
+				if value := d.Values().Get(i).FullName(); !known(value) {
+					found = append(found, value)
+				}
+			}
+		}
+	}
+	return found
+}
+
+// spoken are the messages and enums that a request or an answer of the strict services can hold.
+func spoken() []protoreflect.FullName {
+	seen := map[protoreflect.FullName]bool{}
+	var names []protoreflect.FullName
+	var add func(protoreflect.MessageDescriptor)
+	add = func(message protoreflect.MessageDescriptor) {
+		if seen[message.FullName()] {
+			return
+		}
+		seen[message.FullName()] = true
+		names = append(names, message.FullName())
+		for i := range message.Fields().Len() {
+			field := message.Fields().Get(i)
+			if field.Message() != nil {
+				add(field.Message())
+			}
+			if enum := field.Enum(); enum != nil && !seen[enum.FullName()] {
+				seen[enum.FullName()] = true
+				names = append(names, enum.FullName())
+			}
+		}
+	}
+	for _, name := range strict() {
+		protoregistry.GlobalFiles.RangeFilesByPackage(name, func(file protoreflect.FileDescriptor) bool {
+			for i := range file.Services().Len() {
+				methods := file.Services().Get(i).Methods()
+				for j := range methods.Len() {
+					add(methods.Get(j).Input())
+					add(methods.Get(j).Output())
+				}
+			}
+			return true
+		})
+	}
+	return names
+}
+
+// serveThisSDK is a plugin that sends every field that a release in the list does not know.
+func serveThisSDK(t *testing.T) string {
+	t.Helper()
+	ready, updates := make(chan struct{}), make(chan networker.ForwarderUpdate)
+	close(ready)
+	forward := func(
+		context.Context, *types.PluginContext, networker.ResourcePortForwardHandlerOpts,
+	) (*networker.ForwarderResult, error) {
+		return &networker.ForwarderResult{Ready: ready, ErrCh: make(chan error), Updates: updates}, nil
+	}
+	manager := networker.NewManager(networker.ManagerConfig{}, networker.PluginOpts{
+		ResourceForwarders: map[string]networker.ResourceForwarder{"thing": networker.ResourceForwarderFunc(forward)},
+	})
+	t.Cleanup(manager.StopAll)
+	session, err := manager.StartResourcePortForwardSession(&types.PluginContext{Context: t.Context()},
+		networker.PortForwardSessionOptions{
+			Protocol: networker.PortForwardProtocolTCP, ConnectionType: networker.PortForwardConnectionTypeResource,
+			Connection: networker.PortForwardResourceConnection{PluginID: "compat", ResourceKey: "thing", ResourceID: "one"},
+			RemotePort: 80,
+		})
+	require.NoError(t, err)
+	updates <- networker.ForwarderUpdate{
+		Reconnecting: true, Reason: networker.ReasonTunnelLost,
+	}
+	require.Eventually(t, func() bool {
+		now, gone := manager.GetPortForwardSession(nil, session.ID)
+		return gone == nil && now.Reconnecting
+	}, 5*time.Second, time.Millisecond)
+
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	server := grpc.NewServer(append(resourceplugin.ServerOptions(),
+		grpc.UnaryInterceptor(interceptors.UnaryPluginContext()))...)
+	require.NoError(t, (&networker.Plugin{Impl: manager}).GRPCServer(nil, server))
+	resourceplugin.RegisterServer(server, provider{})
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(server.Stop)
+	return listener.Addr().String()
+}
+
+type provider struct{}
+
+func (provider) Catalog(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	complete := resourcev2.Coverage{Kind: "complete", Paths: []string{}}
+	return resourcev2.Catalog{
+		Provider: "compat", Revision: "1", Coverage: complete,
+		Types: []resourcev2.ResourceType{{
+			Type:               "thing",
+			IdentityDimensions: []resourcev2.Dimension{},
+			QueryDimensions:    []resourcev2.Dimension{},
+			Representations:    []resourcev2.Representation{{ID: "document", Revision: "1"}},
+			Capabilities:       []resourcev2.Capability{},
+			DeletesContents:    true,
+		}},
+	}, nil
+}
+
+// readWithThisSDK makes the calls of a host of this SDK, and answers with every field and enum value that was sent, by
+// it or to it.
+func readWithThisSDK(t *testing.T, address string) map[protoreflect.FullName]bool {
+	t.Helper()
+	sent := map[protoreflect.FullName]bool{}
+	var mu sync.Mutex
+	record := func(
+		ctx context.Context, method string, request, reply any, conn *grpc.ClientConn, call grpc.UnaryInvoker,
+		options ...grpc.CallOption,
+	) error {
+		err := call(ctx, method, request, reply, conn, options...)
+		mu.Lock()
+		defer mu.Unlock()
+		for _, side := range []any{request, reply} {
+			if message, ok := side.(proto.Message); ok && err == nil {
+				collect(message.ProtoReflect(), sent)
+			}
+		}
+		return err
+	}
+	conn, err := grpc.NewClient(address, grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithChainUnaryInterceptor(sdk.ClientPluginContextInterceptor(nil), record))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+	resources := resourceplugin.NewClient(conn)
+	_, err = resources.Features(t.Context())
+	require.NoError(t, err)
+	route := resourcev2.AccessRoute{Connection: "one"}
+	catalog, err := resources.Catalog(t.Context(), resourcev2.CatalogRequest{Route: route})
+	require.NoError(t, err)
+	require.Len(t, catalog.Types, 1)
+	raw, err := (&networker.Plugin{}).GRPCClient(t.Context(), nil, conn)
+	require.NoError(t, err)
+	sessions, ok := raw.(*networker.PluginClient)
+	require.True(t, ok)
+	list, err := sessions.ListPortForwardSessions(&types.PluginContext{RequestID: "compat", Context: t.Context()})
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	return sent
+}
+
+func collect(message protoreflect.Message, into map[protoreflect.FullName]bool) {
+	message.Range(func(field protoreflect.FieldDescriptor, value protoreflect.Value) bool {
+		into[field.FullName()] = true
+		each := func(kind protoreflect.FieldDescriptor, one protoreflect.Value) {
+			switch {
+			case kind.Message() != nil:
+				collect(one.Message(), into)
+			case kind.Enum() != nil:
+				if number := kind.Enum().Values().ByNumber(one.Enum()); number != nil {
+					into[number.FullName()] = true
+				}
+			}
+		}
+		switch {
+		case field.IsMap():
+			value.Map().Range(func(_ protoreflect.MapKey, one protoreflect.Value) bool {
+				each(field.MapValue(), one)
+				return true
+			})
+		case field.IsList():
+			for i := range value.List().Len() {
+				each(field, value.List().Get(i))
+			}
+		default:
+			each(field, value)
+		}
+		return true
+	})
+}

@@ -63,7 +63,7 @@ func (s *PluginServer) GetSupportedPortForwardTargets(
 ) (*networkerpb.GetSupportedPortForwardTargetsResponse, error) {
 	resp, err := s.Impl.GetSupportedPortForwardTargets(types.PluginContextFromContext(ctx))
 	if err != nil {
-		return nil, status.Errorf(grpcCodeForNetworkerError(err), "%v", err)
+		return nil, networkRPCError(err)
 	}
 
 	return &networkerpb.GetSupportedPortForwardTargetsResponse{
@@ -87,7 +87,7 @@ func (s *PluginServer) GetPortForwardSession(
 		return nil, resourceplugin.ResourceRPCError(err)
 	}
 
-	session, err := resp.ToProto()
+	session, err := sessionFor(ctx, resp)
 	if err != nil {
 		return nil, resourceplugin.ResourceRPCError(err)
 	}
@@ -111,7 +111,7 @@ func (s *PluginServer) ListPortForwardSessions(
 		if session == nil {
 			continue
 		}
-		p, conversionErr := session.ToProto()
+		p, conversionErr := sessionFor(ctx, session)
 		if conversionErr != nil {
 			return nil, resourceplugin.ResourceRPCError(conversionErr)
 		}
@@ -146,7 +146,7 @@ func (s *PluginServer) FindPortForwardSessions(
 		if session == nil {
 			continue
 		}
-		p, conversionErr := session.ToProto()
+		p, conversionErr := sessionFor(ctx, session)
 		if conversionErr != nil {
 			return nil, resourceplugin.ResourceRPCError(conversionErr)
 		}
@@ -183,7 +183,7 @@ func (s *PluginServer) StartPortForwardSession(
 		return nil, resourceplugin.ResourceRPCError(err)
 	}
 
-	session, err := resp.ToProto()
+	session, err := sessionFor(ctx, resp)
 	if err != nil {
 		return nil, resourceplugin.ResourceRPCError(err)
 	}
@@ -209,7 +209,7 @@ func (s *PluginServer) ClosePortForwardSession(
 		return nil, resourceplugin.ResourceRPCError(err)
 	}
 
-	session, err := resp.ToProto()
+	session, err := sessionFor(ctx, resp)
 	if err != nil {
 		return nil, resourceplugin.ResourceRPCError(err)
 	}
@@ -256,7 +256,7 @@ func (s *PluginServer) StartResourcePortForwardSession(
 	if err = preflightSessions([]*PortForwardSession{session}, true); err != nil {
 		return nil, resourceplugin.ResourceRPCError(err)
 	}
-	wire, err := session.ToProto()
+	wire, err := sessionFor(ctx, session)
 	if err != nil {
 		return nil, resourceplugin.ResourceRPCError(err)
 	}
@@ -270,10 +270,27 @@ func (s *PluginServer) StartResourcePortForwardSession(
 	return out, nil
 }
 
+// sessionFor encodes a session for the caller of ctx: how it stands is left out for
+// one that did not announce that it reads it.
+func sessionFor(ctx context.Context, session *PortForwardSession) (*networkerpb.PortForwardSession, error) {
+	encoded, err := session.ToProto()
+	if err != nil {
+		return nil, err
+	}
+	if !resourceplugin.Announced(ctx, resourcev2.FeatureSessionProgress) {
+		encoded.Reconnecting = false
+		encoded.Reason = networkerpb.PortForwardReason_PORT_FORWARD_REASON_UNSPECIFIED
+	}
+	return encoded, nil
+}
+
+// networkRPCError is err for a caller: its class and never its text. What a login or a
+// tunnel says can hold a sign-in code, a credential or an address, and a host logs what
+// it gets.
 func networkRPCError(err error) error {
 	var domain *resourcev2.ResourceOperationError
 	if errors.As(err, &domain) {
 		return resourceplugin.ResourceRPCError(err)
 	}
-	return status.Errorf(grpcCodeForNetworkerError(err), "%v", err)
+	return status.Error(grpcCodeForNetworkerError(err), "port forward request failed")
 }
