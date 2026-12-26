@@ -38,7 +38,8 @@ func TestAReasonCrossesTheWire(t *testing.T) {
 	for _, code := range []networker.ReasonCode{
 		networker.ReasonUnspecified, networker.ReasonTargetDeleted, networker.ReasonTargetFinished,
 		networker.ReasonTargetNotRunning,
-		networker.ReasonPortRemoved, networker.ReasonLoginFailed, networker.ReasonUnreachable, networker.ReasonTunnelLost,
+		networker.ReasonPortRemoved, networker.ReasonLoginFailed, networker.ReasonAccessDenied,
+		networker.ReasonUnreachable, networker.ReasonTunnelLost,
 	} {
 		session := sessionStating("")
 		session.Reconnecting = true
@@ -198,4 +199,82 @@ func TestAForwarderMayStopItsUpdates(t *testing.T) {
 	errs <- &networker.EndError{Reason: networker.Reason{Code: networker.ReasonTunnelLost}}
 	session := eventually(t, manager, id, failed)
 	require.Equal(t, networker.ReasonTunnelLost, session.Reason.Code)
+}
+
+// tunnel is a manager with one forwarder that ends in result.
+func tunnel(t *testing.T, result networker.ForwarderResult) (*networker.Manager, networker.PortForwardSessionOptions) {
+	t.Helper()
+	forward := func(
+		context.Context, *types.PluginContext, networker.StaticPortForwardHandlerOpts,
+	) (*networker.ForwarderResult, error) {
+		return &result, nil
+	}
+	manager := networker.NewManager(networker.ManagerConfig{}, networker.PluginOpts{
+		StaticForwarders: map[string]networker.StaticForwarder{"there": networker.StaticForwarderFunc(forward)},
+	})
+	t.Cleanup(manager.StopAll)
+	return manager, networker.PortForwardSessionOptions{
+		Protocol:       networker.PortForwardProtocolTCP,
+		ConnectionType: networker.PortForwardConnectionTypeStatic,
+		Connection:     networker.PortForwardStaticConnection{Address: "there"},
+		RemotePort:     80,
+	}
+}
+
+func TestAnUpdateBeforeTheTunnelStandsIsTaken(t *testing.T) {
+	type update = networker.ForwarderUpdate
+	lost := update{Reconnecting: true, Reason: networker.Reason{Code: networker.ReasonTunnelLost}}
+	for name, c := range map[string]struct {
+		sent   []update
+		closes bool
+		want   update
+	}{
+		"the last one counts":   {[]update{{Reconnecting: true}, lost}, false, lost},
+		"it found its tunnel":   {[]update{lost, {}}, false, update{}},
+		"and it sends no more":  {[]update{lost}, true, lost},
+		"a text that cannot be": {[]update{{Reason: networker.Reason{Text: "a\n"}}}, false, update{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ready, updates := make(chan struct{}), make(chan networker.ForwarderUpdate)
+			manager, options := tunnel(t, networker.ForwarderResult{
+				Ready: ready, ErrCh: make(chan error), Updates: updates,
+			})
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+			go func() {
+				for _, one := range c.sent {
+					select {
+					case updates <- one:
+					case <-ctx.Done():
+						return
+					}
+				}
+				if c.closes {
+					close(updates)
+				}
+				close(ready)
+			}()
+			session, err := manager.StartPortForwardSession(&types.PluginContext{Context: ctx}, options)
+			require.NoError(t, err)
+			require.Equal(t, c.want, update{Reconnecting: session.Reconnecting, Reason: session.Reason})
+		})
+	}
+}
+
+func TestAnEndErrorThatIsNilEndsTheSessionAlone(t *testing.T) {
+	manager, id, _, errs := started(t)
+	var end *networker.EndError
+	errs <- end
+	require.Zero(t, eventually(t, manager, id, failed).Reason)
+}
+
+// A plugin that does not use the manager of this SDK may send anything.
+func TestATextThatCannotBeStatedIsNotRead(t *testing.T) {
+	for _, text := range []string{"a\nb", "a\u202eb", strings.Repeat("x", 81)} {
+		got, err := networker.NewPortForwardSessionFromProto(&networkerpb.PortForwardSession{
+			Reason: &networkerpb.PortForwardReason{Code: networkerpb.PortForwardReason_CODE_LOGIN_FAILED, Text: text},
+		})
+		require.NoError(t, err)
+		require.Equal(t, networker.Reason{Code: networker.ReasonLoginFailed}, got.Reason)
+	}
 }

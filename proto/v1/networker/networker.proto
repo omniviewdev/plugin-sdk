@@ -72,6 +72,7 @@ message PortForwardReason {
     CODE_LOGIN_FAILED = 5;
     CODE_UNREACHABLE = 6;
     CODE_TUNNEL_LOST = 7;
+    CODE_ACCESS_DENIED = 8;
   }
   Code code = 1;
   // A few words of the plugin for a person, at most 80 bytes: never the text of

@@ -1349,7 +1349,7 @@
         "proto"
       ],
       "direction": "both",
-      "digest": "sha256:89b96b54eebb6a553248336484d525700b07fd950cd505077d7263afe89bc89d",
+      "digest": "sha256:9cbbaa0bcb098acc2df883532b72ccf33e3f05afc9de310ebdeea74d2f23c637",
       "items": [
         {
           "key": "enum:omniview.sdk.networker.v1.PortForwardProtocol",

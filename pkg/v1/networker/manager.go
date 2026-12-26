@@ -372,7 +372,8 @@ func (m *Manager) createPortForwardSession(
 		sessionID = result.SessionID
 	}
 
-	if readinessErr := m.waitForwarderReady(ctx, result); readinessErr != nil {
+	stands, readinessErr := m.waitForwarderReady(ctx, result)
+	if readinessErr != nil {
 		cancel(nil)
 		return nil, NewForwarderFailedError(sessionID, readinessErr)
 	}
@@ -398,6 +399,8 @@ func (m *Manager) createPortForwardSession(
 			LocalHost:      m.statedLocalHost(ctx, sessionID, result.LocalHost),
 			LocalPort:      opts.LocalPort,
 			RemotePort:     opts.RemotePort,
+			Reconnecting:   stands.Reconnecting,
+			Reason:         m.statedReason(ctx, sessionID, stands.Reason),
 		},
 		ctx:    ctx,
 		cancel: cancel,
@@ -433,31 +436,43 @@ func (m *Manager) resolveForwardEndpoint(opts PortForwardSessionOptions) (PortFo
 }
 
 // waitForwarderReady prefers readiness when both forwarder channels are ready.
-// Cancellation still wins at the caller's final admission fence.
-func (m *Manager) waitForwarderReady(ctx context.Context, result *ForwarderResult) error {
+// Cancellation still wins at the caller's final admission fence. It answers with
+// the last update that came meanwhile, and stops reading a channel of updates that
+// was closed.
+func (m *Manager) waitForwarderReady(ctx context.Context, result *ForwarderResult) (ForwarderUpdate, error) {
+	var last ForwarderUpdate
 	if result.Ready == nil {
-		return nil
+		return last, nil
 	}
-	select {
-	case <-result.Ready:
-		return nil
-	default:
-	}
-	select {
-	case <-result.Ready:
-		return nil
-	case err, ok := <-result.ErrCh:
-		if !ok {
-			return fmt.Errorf("forwarder error channel closed before ready")
+	timeout := m.clock.After(readyTimeout)
+	for {
+		select {
+		case <-result.Ready:
+			return last, nil
+		default:
 		}
-		if err == nil {
-			return fmt.Errorf("forwarder error channel returned nil error")
+		select {
+		case <-result.Ready:
+			return last, nil
+		case update, ok := <-result.Updates:
+			if !ok {
+				result.Updates = nil
+				continue
+			}
+			last = update
+		case err, ok := <-result.ErrCh:
+			if !ok {
+				return last, errors.New("forwarder error channel closed before ready")
+			}
+			if err == nil {
+				return last, errors.New("forwarder error channel returned nil error")
+			}
+			return last, err
+		case <-ctx.Done():
+			return last, ctx.Err()
+		case <-timeout:
+			return last, errors.New("timed out waiting for tunnel to be ready")
 		}
-		return err
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-m.clock.After(readyTimeout):
-		return fmt.Errorf("timed out waiting for tunnel to be ready")
 	}
 }
 
@@ -614,7 +629,7 @@ func (m *Manager) forwarderEnded(entry *sessionEntry, err error) {
 	m.log.Errorw(entry.ctx, "port forward session failed", "session_id", entry.session.ID, "error", err)
 	var reason Reason
 	var end *EndError
-	if errors.As(err, &end) {
+	if errors.As(err, &end) && end != nil {
 		reason = m.statedReason(entry.ctx, entry.session.ID, end.Reason)
 	}
 	m.endSession(entry, SessionStateFailed, reason)

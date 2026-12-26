@@ -66,7 +66,7 @@ func TestReleasesAndThisSDKReadEachOther(t *testing.T) {
 				sent := readWithThisSDK(t, address)
 				for _, item := range newItems(t, program) {
 					require.Contains(t, sent, item, "it is new since %s, and nothing here sends it: add it to the "+
-						"plugin in this file, or no test shows that a host of %s is not sent it", name, name)
+						"plugin or the calls in this file, or no test shows that a side of %s is not sent it", name, name)
 				}
 				out, refused := exec.CommandContext(t.Context(), program, "host", address).Output()
 				require.NoError(t, refused, "a host of %s refuses what this SDK sends without its announcement:\n%s", name, out)
@@ -120,7 +120,7 @@ func newItems(t *testing.T, program string) []protoreflect.FullName {
 		return missing == nil
 	}
 	var found []protoreflect.FullName
-	for _, name := range answers() {
+	for _, name := range spoken() {
 		descriptor, missing := protoregistry.GlobalFiles.FindDescriptorByName(name)
 		require.NoError(t, missing)
 		if !known(name) {
@@ -144,8 +144,8 @@ func newItems(t *testing.T, program string) []protoreflect.FullName {
 	return found
 }
 
-// answers are the messages and enums that an answer of the strict services can hold.
-func answers() []protoreflect.FullName {
+// spoken are the messages and enums that a request or an answer of the strict services can hold.
+func spoken() []protoreflect.FullName {
 	seen := map[protoreflect.FullName]bool{}
 	var names []protoreflect.FullName
 	var add func(protoreflect.MessageDescriptor)
@@ -171,6 +171,7 @@ func answers() []protoreflect.FullName {
 			for i := range file.Services().Len() {
 				methods := file.Services().Get(i).Methods()
 				for j := range methods.Len() {
+					add(methods.Get(j).Input())
 					add(methods.Get(j).Output())
 				}
 			}
@@ -237,7 +238,8 @@ func (provider) Catalog(context.Context, resourcev2.CatalogRequest) (resourcev2.
 	}, nil
 }
 
-// readWithThisSDK makes the calls of a host of this SDK, and answers with every field and enum value that came.
+// readWithThisSDK makes the calls of a host of this SDK, and answers with every field and enum value that was sent, by
+// it or to it.
 func readWithThisSDK(t *testing.T, address string) map[protoreflect.FullName]bool {
 	t.Helper()
 	sent := map[protoreflect.FullName]bool{}
@@ -247,10 +249,12 @@ func readWithThisSDK(t *testing.T, address string) map[protoreflect.FullName]boo
 		options ...grpc.CallOption,
 	) error {
 		err := call(ctx, method, request, reply, conn, options...)
-		if message, ok := reply.(proto.Message); ok && err == nil {
-			mu.Lock()
-			defer mu.Unlock()
-			collect(message.ProtoReflect(), sent)
+		mu.Lock()
+		defer mu.Unlock()
+		for _, side := range []any{request, reply} {
+			if message, ok := side.(proto.Message); ok && err == nil {
+				collect(message.ProtoReflect(), sent)
+			}
 		}
 		return err
 	}

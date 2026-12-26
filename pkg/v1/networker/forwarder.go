@@ -32,9 +32,10 @@ import (
 // computers, and empty is unknown and never loopback.
 //
 // Updates is optional: a forwarder that looks for a lost tunnel by itself sends
-// there that it does, and once more when it has it. The manager reads it until
-// the session ends, so a send must also wait for the end of ctx. An error on
-// ErrCh that is or wraps an *EndError gives the session its Reason.
+// there that it does, and once more, empty, when it has it: also for a tunnel that
+// broke before Ready. The manager reads it from the start until the session ends,
+// so a send must also wait for the end of ctx. An error on ErrCh that is or wraps
+// an *EndError gives the session its Reason.
 type ForwarderResult struct {
 	SessionID string
 	LocalHost string

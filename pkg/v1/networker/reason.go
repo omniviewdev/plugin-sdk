@@ -11,8 +11,9 @@ import (
 // maxReasonTextBytes bounds the text of a reason: a few words beside a row.
 const maxReasonTextBytes = 80
 
-// ReasonCode is the class of a Reason. The set is closed; a reader takes a code
-// that it does not know as ReasonUnspecified.
+// ReasonCode is the class of a Reason. The set is closed for a plugin and open for
+// a reader: a later release may add one, and a reader takes a code that it does not
+// know as ReasonUnspecified and still shows the text.
 type ReasonCode string
 
 const (
@@ -26,8 +27,12 @@ const (
 	ReasonTargetNotRunning ReasonCode = "TARGET_NOT_RUNNING"
 	// ReasonPortRemoved means that it does not serve the forwarded port any more.
 	ReasonPortRemoved ReasonCode = "PORT_REMOVED"
-	// ReasonLoginFailed means that the login of the connection was refused.
+	// ReasonLoginFailed means that the login of the connection was refused: a person
+	// logs in again.
 	ReasonLoginFailed ReasonCode = "LOGIN_FAILED"
+	// ReasonAccessDenied means that the login is good and may not forward: another
+	// login does not help, a right does.
+	ReasonAccessDenied ReasonCode = "ACCESS_DENIED"
 	// ReasonUnreachable means that the system behind the connection does not answer.
 	ReasonUnreachable ReasonCode = "UNREACHABLE"
 	// ReasonTunnelLost means that the tunnel broke.
@@ -37,10 +42,10 @@ const (
 // Reason says why a session looks for its tunnel again, or why it failed.
 //
 // Text is the plugin's own few words for a person ("Workload deleted"). It is
-// never the text of an error, and holds no address and no credential. The
-// manager drops a text that is longer than 80 bytes, is not UTF-8 or has a
-// character that does not print. A reader must not trust that: it shows the text
-// as the plugin's, cleaned and cut.
+// never the text of an error, and holds no address and no credential. One that is
+// longer than 80 bytes, is not UTF-8 or has a character that does not print is
+// dropped by the manager, and by PluginClient too. A reader shows it as the
+// plugin's words, and never as the host's.
 type Reason struct {
 	Code ReasonCode `json:"code,omitempty"`
 	Text string     `json:"text,omitempty"`
@@ -57,7 +62,8 @@ type ForwarderUpdate struct {
 }
 
 // EndError is a fatal error of a forwarder that says why the session ends. The
-// session carries the Reason alone; Err goes to the log.
+// session carries the Reason alone; Err goes to the log. It is for a session that
+// started: before ForwarderResult.Ready it fails the start, whose answer has no reason.
 type EndError struct {
 	Reason Reason
 	Err    error
@@ -65,6 +71,9 @@ type EndError struct {
 
 // Error is the text of Err, or that of the Reason without one.
 func (e *EndError) Error() string {
+	if e == nil {
+		return ""
+	}
 	if e.Err != nil {
 		return e.Err.Error()
 	}
@@ -72,7 +81,12 @@ func (e *EndError) Error() string {
 }
 
 // Unwrap returns Err.
-func (e *EndError) Unwrap() error { return e.Err }
+func (e *EndError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.Err
+}
 
 //nolint:gochecknoglobals // Read-only table.
 var reasonCodes = map[ReasonCode]networkerpb.PortForwardReason_Code{
@@ -82,6 +96,7 @@ var reasonCodes = map[ReasonCode]networkerpb.PortForwardReason_Code{
 	ReasonTargetNotRunning: networkerpb.PortForwardReason_CODE_TARGET_NOT_RUNNING,
 	ReasonPortRemoved:      networkerpb.PortForwardReason_CODE_PORT_REMOVED,
 	ReasonLoginFailed:      networkerpb.PortForwardReason_CODE_LOGIN_FAILED,
+	ReasonAccessDenied:     networkerpb.PortForwardReason_CODE_ACCESS_DENIED,
 	ReasonUnreachable:      networkerpb.PortForwardReason_CODE_UNREACHABLE,
 	ReasonTunnelLost:       networkerpb.PortForwardReason_CODE_TUNNEL_LOST,
 }
@@ -95,7 +110,10 @@ func (r Reason) toProto() *networkerpb.PortForwardReason {
 }
 
 func reasonFromProto(p *networkerpb.PortForwardReason) Reason {
-	reason := Reason{Text: p.GetText()}
+	var reason Reason
+	if text := p.GetText(); reasonTextFault(text) == "" {
+		reason.Text = text
+	}
 	for code, wire := range reasonCodes {
 		if wire == p.GetCode() {
 			reason.Code = code

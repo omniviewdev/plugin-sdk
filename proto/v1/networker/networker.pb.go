@@ -135,6 +135,7 @@ const (
 	PortForwardReason_CODE_LOGIN_FAILED       PortForwardReason_Code = 5
 	PortForwardReason_CODE_UNREACHABLE        PortForwardReason_Code = 6
 	PortForwardReason_CODE_TUNNEL_LOST        PortForwardReason_Code = 7
+	PortForwardReason_CODE_ACCESS_DENIED      PortForwardReason_Code = 8
 )
 
 // Enum value maps for PortForwardReason_Code.
@@ -148,6 +149,7 @@ var (
 		5: "CODE_LOGIN_FAILED",
 		6: "CODE_UNREACHABLE",
 		7: "CODE_TUNNEL_LOST",
+		8: "CODE_ACCESS_DENIED",
 	}
 	PortForwardReason_Code_value = map[string]int32{
 		"CODE_UNSPECIFIED":        0,
@@ -158,6 +160,7 @@ var (
 		"CODE_LOGIN_FAILED":       5,
 		"CODE_UNREACHABLE":        6,
 		"CODE_TUNNEL_LOST":        7,
+		"CODE_ACCESS_DENIED":      8,
 	}
 )
 
@@ -1106,10 +1109,10 @@ const file_proto_v1_networker_networker_proto_rawDesc = "" +
 	"\n" +
 	"\x06FAILED\x10\x03B\f\n" +
 	"\n" +
-	"connection\"\xb7\x02\n" +
+	"connection\"\xcf\x02\n" +
 	"\x11PortForwardReason\x12E\n" +
 	"\x04code\x18\x01 \x01(\x0e21.omniview.sdk.networker.v1.PortForwardReason.CodeR\x04code\x12\x12\n" +
-	"\x04text\x18\x02 \x01(\tR\x04text\"\xc6\x01\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\"\xde\x01\n" +
 	"\x04Code\x12\x14\n" +
 	"\x10CODE_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13CODE_TARGET_DELETED\x10\x01\x12\x18\n" +
@@ -1118,7 +1121,8 @@ const file_proto_v1_networker_networker_proto_rawDesc = "" +
 	"\x11CODE_PORT_REMOVED\x10\x04\x12\x15\n" +
 	"\x11CODE_LOGIN_FAILED\x10\x05\x12\x14\n" +
 	"\x10CODE_UNREACHABLE\x10\x06\x12\x14\n" +
-	"\x10CODE_TUNNEL_LOST\x10\a\"\xa1\x03\n" +
+	"\x10CODE_TUNNEL_LOST\x10\a\x12\x16\n" +
+	"\x12CODE_ACCESS_DENIED\x10\b\"\xa1\x03\n" +
 	"\x1dPortForwardResourceConnection\x12#\n" +
 	"\rconnection_id\x18\x01 \x01(\tR\fconnectionId\x12\x1b\n" +
 	"\tplugin_id\x18\x02 \x01(\tR\bpluginId\x12\x1f\n" +
