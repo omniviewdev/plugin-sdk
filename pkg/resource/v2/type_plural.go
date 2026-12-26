@@ -21,3 +21,11 @@ func validatePlural(plural string) error {
 	}
 	return nil
 }
+
+// sentPlural is the plural as it can be sent: the wire carries UTF-8 only. A host drops any other that breaks a rule.
+func sentPlural(plural string) string {
+	if !utf8.ValidString(plural) {
+		return ""
+	}
+	return plural
+}

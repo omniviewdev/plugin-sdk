@@ -117,6 +117,9 @@ type metadataFieldPlan struct {
 	// nil or empty it costs the admission nothing, so a catalog or a request that was admitted before the member
 	// existed is admitted now. A member that is present is charged like any other.
 	freeWhenAbsent bool
+	// droppedWhenBroken marks a text (broken:"dropped") that costs itself alone when it is not UTF-8: the catalog is
+	// not refused for it, and an encoder leaves it out.
+	droppedWhenBroken bool
 }
 
 // freeWhenAbsentTag is the value of the `budget` struct tag that marks a member added after SDK v0.58.0. Every such
@@ -166,9 +169,10 @@ func buildMetadataFieldPlans(roots ...reflect.Type) map[reflect.Type][]metadataF
 					continue
 				}
 				fields = append(fields, metadataFieldPlan{
-					index:          i,
-					omitEmpty:      strings.Contains(tag, ",omitempty"),
-					freeWhenAbsent: field.Tag.Get("budget") == freeWhenAbsentTag,
+					index:             i,
+					omitEmpty:         strings.Contains(tag, ",omitempty"),
+					freeWhenAbsent:    field.Tag.Get("budget") == freeWhenAbsentTag,
+					droppedWhenBroken: field.Tag.Get("broken") == "dropped",
 				})
 				add(field.Type)
 			}
@@ -305,6 +309,9 @@ func (b *metadataBudget) structFields(v reflect.Value, depth int) error {
 		for _, field := range fields {
 			value := v.Field(field.index)
 			if b.jsonOutput && field.omitEmpty && emptyJSONField(value) || field.freeWhenAbsent && absent(value) {
+				continue
+			}
+			if field.droppedWhenBroken && !utf8.ValidString(value.String()) {
 				continue
 			}
 			if err := b.visit(value, depth+1); err != nil {

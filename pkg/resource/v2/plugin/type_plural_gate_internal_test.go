@@ -3,6 +3,7 @@ package plugin
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -45,7 +46,8 @@ func TestTypePluralReachesOnlyHostsThatAnnouncedIt(t *testing.T) {
 func TestABadTypePluralCostsOnlyItself(t *testing.T) {
 	for plural, admitted := range map[string]bool{
 		"": true, "Network Policies": true, "Zugänge": true,
-		"two\nlines": false, " padded": false, "bidi\u202e": false, strings.Repeat("a", resourcev2.MaxPluralBytes+1): false,
+		"two\nlines": false, " padded": false,
+		"not \xff text": false, "bidi\u202e": false, strings.Repeat("a", resourcev2.MaxPluralBytes+1): false,
 	} {
 		catalog := pluralCatalog(plural)
 		if err := resourcev2.ValidateCatalog(catalog); err != nil {
@@ -61,6 +63,9 @@ func TestABadTypePluralCostsOnlyItself(t *testing.T) {
 		want, dropped := plural, 0
 		if !admitted {
 			want, dropped = "", 1
+		}
+		if !utf8.ValidString(plural) {
+			dropped = 0 // It cannot be sent, so the host has nothing to count.
 		}
 		if read.Types[0].Plural != want || read.Dropped.Plural != dropped {
 			t.Errorf("plural %q: the host read %q and dropped %d", plural, read.Types[0].Plural, read.Dropped.Plural)
