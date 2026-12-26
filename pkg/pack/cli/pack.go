@@ -53,5 +53,6 @@ func packCommand() *cobra.Command {
 	flags.StringVar(&opts.Host, "host", "", "contract index folder of a host to check against")
 	flags.StringVar(&opts.HostSDK, "host-sdk", "", "folder of the plugin-sdk module that the host pins")
 	flags.BoolVar(&opts.FactsOnly, "facts-only", false, "write <out>/contract.json and no archive")
+	flags.BoolVar(&opts.SourceMaps, "source-maps", false, "pack source maps, which publishes the source they hold")
 	return command
 }
