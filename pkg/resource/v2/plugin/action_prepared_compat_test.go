@@ -215,7 +215,8 @@ func TestPreparedActionChecksPublicMembershipAndExactTypedScope(t *testing.T) {
 	})
 }
 
-func TestPreparedActionsRetainResetCodeAfterDispatch(t *testing.T) {
+// A stream is held by the catalog until it is ready. What a finite action answered stands.
+func TestPreparedActionsOfACatalogThatMovesAfterDispatch(t *testing.T) {
 	testPreparedLanes(t, func(t *testing.T, streaming bool) {
 		p := &preparedActionProvider{descriptor: preparedDescriptor(sdkaction.ScopeType, streaming), retireOnExecution: true}
 		var calls preparedRPCs
@@ -227,7 +228,12 @@ func TestPreparedActionsRetainResetCodeAfterDispatch(t *testing.T) {
 		ctx, in, typ := discoverPreparedAction(t, base, c, p.descriptor)
 		calls.assertCalls(t, preparedCalls{unary: 3, features: 1})
 		result := runPreparedAction(ctx, c, in, typ, streaming)
-		if resourcev2.ErrorCode(result.err) != "RESET_REQUIRED" || !actionoutcome.IsUnknown(result.err) || len(result.events) != 0 || p.executions.Load() != 1 {
+		if !streaming {
+			if result.err != nil || result.value.Map["revision"].Int != preparedRevisionValue || p.executions.Load() != 1 {
+				t.Fatalf("answered: %+v, err=%v, executions=%d", result.value, result.err, p.executions.Load())
+			}
+		} else if resourcev2.ErrorCode(result.err) != "RESET_REQUIRED" || !actionoutcome.IsUnknown(result.err) ||
+			len(result.events) != 0 || p.executions.Load() != 1 {
 			t.Fatalf("post-dispatch reset: err=%v, events=%v, executions=%d; want unknown RESET_REQUIRED", result.err, eventTypes(result.events), p.executions.Load())
 		}
 		calls.assertCalls(t, onePreparedCall(streaming))

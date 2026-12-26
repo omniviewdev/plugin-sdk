@@ -255,9 +255,8 @@ func (p movingCatalog) Mutate(_ context.Context, request resourcev2.MutationRequ
 	return p.answer(request)
 }
 
-// A catalog that moves during a write says nothing against the handler's refusal; over a record it leaves the
-// outcome unknown.
-func TestACatalogThatMovesDuringAWriteKeepsARefusal(t *testing.T) {
+// A catalog that moves during a write says nothing against what the handler answered.
+func TestACatalogThatMovesDuringAWriteKeepsItsAnswer(t *testing.T) {
 	for name, tt := range map[string]struct {
 		answer  func(resourcev2.MutationRequest) (resourcev2.Record, error)
 		code    string
@@ -271,7 +270,12 @@ func TestACatalogThatMovesDuringAWriteKeepsARefusal(t *testing.T) {
 		},
 		"a written record": {
 			answer: func(resourcev2.MutationRequest) (resourcev2.Record, error) { return storedRecord(false), nil },
-			code:   "RESET_REQUIRED", unknown: true,
+		},
+		"an unknown outcome": {
+			answer: func(resourcev2.MutationRequest) (resourcev2.Record, error) {
+				return resourcev2.Record{}, actionoutcome.MarkUnknown(resourcev2.NewError("UNAVAILABLE", "lost"))
+			},
+			code: "UNAVAILABLE", unknown: true,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -283,6 +287,62 @@ func TestACatalogThatMovesDuringAWriteKeepsARefusal(t *testing.T) {
 			_, err := client.Mutate(ctx, dryRunRequest(false))
 			if resourcev2.ErrorCode(err) != tt.code || actionoutcome.IsUnknown(err) != tt.unknown {
 				t.Errorf("err = %v, unknown = %v", err, actionoutcome.IsUnknown(err))
+			}
+		})
+	}
+}
+
+// The SDK's own controller behind its server and client: none of them checks an answered write or action against the
+// catalog.
+func TestAnAnsweredWriteReachesTheClientWhenTheCatalogMoves(t *testing.T) {
+	revision := ""
+	moves := func() { revision = "moved" }
+	controller, err := resourcev2.NewController(resourcev2.Config[string]{
+		Catalog: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			action := resourcev2.Capability{Operation: resourcev2.OperationAction, Scope: resourcev2.QueryScope{}}
+			catalog := dryRunCatalog(updateCapability(false), action)
+			catalog.Revision += revision
+			return catalog, nil
+		},
+		Registrations: []resourcev2.Registration[string]{{
+			Type: "opaque/type",
+			Mutate: func(context.Context, *string, resourcev2.MutationRequest) (resourcev2.Record, error) {
+				moves()
+				return storedRecord(false), nil
+			},
+			Actions: []sdkaction.Descriptor{{ID: "restart", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite}},
+			Action: func(context.Context, *string, resourcev2.ActionRequest) (resourcev2.Value, error) {
+				moves()
+				return resourcev2.Value{Kind: "null"}, nil
+			},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = controller.Close() })
+	client := NewClient(pipe(t, serverOf(controller)))
+	for name, write := range map[string]func(context.Context) error{
+		"update": func(ctx context.Context) error {
+			_, answered := client.Mutate(ctx, dryRunRequest(false))
+			return answered
+		},
+		"action": func(ctx context.Context) error {
+			_, answered := client.Action(ctx, resourcev2.ActionRequest{
+				Route: testGet().Route, Reference: testGet().Reference, Action: "restart",
+				Input: resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{}},
+			})
+			return answered
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			revision = ""
+			answered := write(acceptedCatalogContext(context.Background(), t, client, testGet().Route))
+			if answered != nil {
+				t.Errorf("err = %v, unknown = %v", answered, actionoutcome.IsUnknown(answered))
+			}
+			if revision == "" {
+				t.Error("the handler did not run")
 			}
 		})
 	}

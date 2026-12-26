@@ -166,12 +166,11 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 		*resourcepb.Request_Enumerate,
 		*resourcepb.Request_NativeQuery,
 		*resourcepb.Request_Mutate:
-		// A write that was refused, or answered with a refusal, stays what it was when the catalog moved meanwhile.
-		settled := write && err != nil && !actionoutcome.IsUnknown(err)
-		if fenceErr := s.checkCatalogRoute(ctx, finiteRoute(r)); fenceErr != nil && !settled {
-			if write {
-				fenceErr = actionoutcome.MarkUnknown(fenceErr)
-			}
+		// How a write ended stays what it was when the catalog moved meanwhile.
+		if write {
+			break
+		}
+		if fenceErr := s.checkCatalogRoute(ctx, finiteRoute(r)); fenceErr != nil {
 			return nil, rpcErrorContext(ctx, "call", s.classify(fenceErr))
 		}
 	}
@@ -665,12 +664,8 @@ func (s *server) runAction(
 	in.DelegationToken = nil
 	*asked = true
 	value, err := provider.Action(actionCtx, in)
-	out, err := s.actionAnswer(run.end(), descriptor, value, err)
-	settled := err != nil && !actionoutcome.IsUnknown(err)
-	if fenceErr := s.checkActionRoute(ctx, actionRoute(op.Action)); fenceErr != nil && !settled {
-		return nil, actionoutcome.MarkUnknown(fenceErr)
-	}
-	return out, err
+	// No catalog fence follows: how the action ended stays what it was when the catalog moved meanwhile.
+	return s.actionAnswer(run.end(), descriptor, value, err)
 }
 
 // actionAnswer is what a finite action answers for what its provider returned, cause being why its context ended.
