@@ -151,6 +151,8 @@ const errorMessageLocale = "en"
 const actionOutcomeMetadata = "action_outcome"
 const actionOutcomeUnknown = "unknown"
 
+const actionOutcomeRefused = "refused"
+
 // carriedMessage returns the sentence of a provider's classified error as it may
 // cross the transport. A nil error, an error without Message, and an error of a class
 // that is not reviewed (the encoder sends INTERNAL for it) carry none. Title and
@@ -338,7 +340,11 @@ func wireStatus(ctx context.Context, operation string, err error, carrySentence 
 	}
 	failure := classifyWire(ctx, operation, err, carrySentence)
 	if failure.bare != nil {
-		return failure.bare
+		if !actionoutcome.IsUnknown(err) && !actionoutcome.IsRefused(err) {
+			return failure.bare
+		}
+		// A status alone carries no mark.
+		failure.code = bareClass(failure.bare)
 	}
 	grpcCode := codes.Internal
 	switch failure.code {
@@ -368,8 +374,11 @@ func wireStatus(ctx context.Context, operation string, err error, carrySentence 
 		grpcCode = codes.DeadlineExceeded
 	}
 	info := &errdetails.ErrorInfo{Reason: failure.code, Domain: resourceErrorDomain}
-	if actionoutcome.IsUnknown(err) {
+	switch {
+	case actionoutcome.IsUnknown(err):
 		info.Metadata = map[string]string{actionOutcomeMetadata: actionOutcomeUnknown}
+	case actionoutcome.IsRefused(err):
+		info.Metadata = map[string]string{actionOutcomeMetadata: actionOutcomeRefused}
 	}
 	details := []protoadapt.MessageV1{info}
 	if failure.sentence != "" {
@@ -397,14 +406,19 @@ func actionFailure(ctx context.Context, err error) *resourcev2.ResourceOperation
 	if failure.bare == nil {
 		return &resourcev2.ResourceOperationError{Code: failure.code, Message: failure.sentence}
 	}
-	code := status.Code(failure.bare)
+	return &resourcev2.ResourceOperationError{Code: bareClass(failure.bare)}
+}
+
+// bareClass is the class of a failure that has only a status.
+func bareClass(bare error) string {
+	code := status.Code(bare)
 	if code == codes.Canceled {
-		return &resourcev2.ResourceOperationError{Code: "CANCELLED"}
+		return "CANCELLED"
 	}
 	if code == codes.DeadlineExceeded {
-		return &resourcev2.ResourceOperationError{Code: "TIMEOUT"}
+		return "TIMEOUT"
 	}
-	return &resourcev2.ResourceOperationError{Code: "PROVIDER_ERROR"}
+	return "PROVIDER_ERROR"
 }
 
 func domainError(err error) error {
@@ -463,8 +477,11 @@ func domainError(err error) error {
 		var result error = &resourcev2.ResourceOperationError{
 			Err: err, Code: info.GetReason(), Message: message, Fields: fields,
 		}
-		if info.GetMetadata()[actionOutcomeMetadata] == actionOutcomeUnknown {
+		switch info.GetMetadata()[actionOutcomeMetadata] {
+		case actionOutcomeUnknown:
 			result = actionoutcome.MarkUnknown(result)
+		case actionOutcomeRefused:
+			result = actionoutcome.MarkRefused(result)
 		}
 		return result
 	}

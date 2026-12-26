@@ -428,7 +428,7 @@ func TestCancelActionAfterTheProducerReturnedLeavesItsOutcome(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := []sdkaction.EventType{
-			sdkaction.EventReady, sdkaction.EventProgress, sdkaction.EventError,
+			sdkaction.EventReady, sdkaction.EventProgress, sdkaction.EventUnknown,
 		}
 		if !slices.Equal(eventTypes(events), want) {
 			t.Fatalf("events %v, want %v: the late cancel changed the outcome", eventTypes(events), want)
@@ -471,7 +471,7 @@ func TestActionDeadlineEndsBothLanesWithTimeout(t *testing.T) {
 		}
 		want := []sdkaction.EventType{
 			sdkaction.EventReady, sdkaction.EventProgress, sdkaction.EventProgress,
-			sdkaction.EventError,
+			sdkaction.EventUnknown,
 		}
 		if !slices.Equal(eventTypes(events), want) {
 			t.Fatalf("stream events %v, want %v", eventTypes(events), want)
@@ -519,7 +519,7 @@ func TestActionWithoutADeadlineHasSixHundredSeconds(t *testing.T) {
 		}
 		time.Sleep(time.Second)
 		rest, err := l.finish(t)
-		if err != nil || len(rest) != 1 || rest[0].Type != sdkaction.EventError || rest[0].Error.Code != "TIMEOUT" {
+		if err != nil || len(rest) != 1 || rest[0].Type != sdkaction.EventUnknown || rest[0].Error.Code != "TIMEOUT" {
 			t.Fatalf("after 600 s: %#v, %v", rest, err)
 		}
 	})

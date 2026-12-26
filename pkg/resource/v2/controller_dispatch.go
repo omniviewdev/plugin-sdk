@@ -181,7 +181,13 @@ func (c *Controller[T]) MutatePatch(ctx context.Context, request MutationRequest
 //nolint:nonamedreturns // guardContext classifies the final error.
 func (c *Controller[T]) mutate(ctx context.Context, request MutationRequest) (record Record, err error) {
 	var r *Registration[T]
-	defer c.guardContext(ctx, "mutate", &r, &err)
+	asked := false
+	if request.DryRun {
+		defer c.guardContext(ctx, "mutate", &r, &err)
+	} else {
+		defer c.guardWrite(ctx, "mutate", &r, &err)
+	}
+	defer refusedUnasked(&asked, &err)
 	if err = ValidateMutationRequest(request); err != nil {
 		return record, err
 	}
@@ -204,6 +210,7 @@ func (c *Controller[T]) mutate(ctx context.Context, request MutationRequest) (re
 	if err != nil {
 		return record, err
 	}
+	asked = true
 	switch {
 	case request.DryRun:
 		record, err = r.MutateDryRun(ctx, client, request)
@@ -212,13 +219,17 @@ func (c *Controller[T]) mutate(ctx context.Context, request MutationRequest) (re
 	default:
 		record, err = r.Mutate(ctx, client, request)
 	}
-	if err == nil {
-		err = c.fenceCatalog(ctx, request.Route)
+	if err != nil {
+		return record, err
 	}
-	if err == nil {
+	if err = c.fenceCatalog(ctx, request.Route); err == nil {
 		record, err = admitRecordResult(ctx, "mutate", descriptor, record, func(r Record) error {
 			return checkRecord(r, descriptor, a.Provider, a.Authority, "", &request.Reference, nil)
 		})
+	}
+	// What fails from here on fails after the write: it does not say how the write ended.
+	if err != nil && !request.DryRun {
+		err = actionoutcome.MarkUnknown(err)
 	}
 	return record, err
 }
@@ -235,7 +246,9 @@ func (c *Controller[T]) mutate(ctx context.Context, request MutationRequest) (re
 // the returned Value on error.
 func (c *Controller[T]) Action(ctx context.Context, request ActionRequest) (value Value, err error) {
 	var r *Registration[T]
-	defer c.guardContext(ctx, "action", &r, &err)
+	asked := false
+	defer c.guardWrite(ctx, "action", &r, &err)
+	defer refusedUnasked(&asked, &err)
 	run, err := c.beginAction(ctx, request, false)
 	r = run.registration
 	if err != nil {
@@ -245,6 +258,7 @@ func (c *Controller[T]) Action(ctx context.Context, request ActionRequest) (valu
 	if request.Input, err = FillActionDefaults(run.descriptor, request.Input); err != nil {
 		return value, err
 	}
+	asked = true
 	value, err = r.Action(run.ctx, run.client, request)
 	if err != nil {
 		return value, err
@@ -398,7 +412,9 @@ func (c *Controller[T]) StreamAction(
 	events chan<- sdkaction.Event[Value, ResourceOperationError, ActivityPresentation],
 ) (err error) {
 	var r *Registration[T]
-	defer c.guardContext(ctx, "stream_action", &r, &err)
+	asked := false
+	defer c.guardWrite(ctx, "stream_action", &r, &err)
+	defer refusedUnasked(&asked, &err)
 	run, err := c.beginAction(ctx, request, true)
 	r = run.registration
 	if err != nil {
@@ -408,6 +424,7 @@ func (c *Controller[T]) StreamAction(
 	if request.Input, err = FillActionDefaults(run.descriptor, request.Input); err != nil {
 		return err
 	}
+	asked = true
 	return r.StreamAction(run.ctx, run.client, request, events)
 }
 

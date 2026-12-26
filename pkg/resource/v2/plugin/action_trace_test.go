@@ -110,7 +110,12 @@ func TestActionStreamTracePropagationAndRedaction(t *testing.T) {
 				}
 				<-out // readiness
 				event := <-out
-				if event.Type != "error" || resourcev2.ErrorCode(event.Error) != "UNAVAILABLE" {
+				// An error that the producer returned says nothing of how far it came.
+				want := sdkaction.EventUnknown
+				if tc.eventError {
+					want = sdkaction.EventError
+				}
+				if event.Type != want || resourcev2.ErrorCode(event.Error) != "UNAVAILABLE" {
 					t.Fatalf("error event changed: %#v", event)
 				}
 			} else if resourcev2.ErrorCode(err) != "UNAVAILABLE" {
