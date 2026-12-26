@@ -1200,11 +1200,14 @@ field is prefilled with `current`, and it is sent.
 ### Lines about what the action would hit
 
 A read may also answer lines that the form draws beside its fields ("Evicted: 3 Pods"). It declares them in its
-`OutputSchema` with `resourcev2.FormFactsSchema`, at most 8 in the order they are drawn, each with a key and a title, so
-the form has its lines when it opens and nothing moves when the answer comes. It answers each under its key in
-`FormState.Facts`: a `Value`, and optionally a `Detail` and a `Tone` (`error` or `warning`). The output schema requires
-every declared line: one that could not be read is said as not known in its `Value`, never as zero or none. A host that
-does not read the titles of a schema draws no lines.
+`OutputSchema` with `resourcev2.FormFactsSchema`, 1 to 8 in the order they are drawn, each with a key and a title, so
+the form has its lines when it opens and nothing moves when the answer comes. The handler gives the same lines as
+`FormState.Lines` and answers them by key in `FormState.Facts`: a `Value`, and optionally a `Detail` and a `Tone`
+(`error` or `warning`). Every declared line is sent. One that could not be read is `Unknown`, which is its own member
+and never a value of zero or none; so is one that is not answered or whose value cannot be drawn (too long, not one line
+of plain text, or with the form of a credential), so that a bad line costs itself and nothing else. A host reads the
+lines with `resourcev2.ParseFormFacts` and the read's `OutputSchema`, in the declared order, and reads no other. A host
+that does not read the titles of a schema draws no lines.
 
 ### Example: scale
 

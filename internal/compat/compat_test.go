@@ -26,6 +26,7 @@ import (
 	"google.golang.org/protobuf/types/descriptorpb"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/interceptors"
+	"github.com/omniviewdev/plugin-sdk/pkg/link"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
@@ -184,7 +185,6 @@ func spoken() []protoreflect.FullName {
 	return names
 }
 
-// serveThisSDK is a plugin that sends every field that a release in the list does not know.
 // fields collects what a server answered. A resource client reads an answer through an envelope of its own, which a
 // client interceptor cannot look into.
 type fields struct {
@@ -210,6 +210,7 @@ func (f *fields) all() map[protoreflect.FullName]bool {
 	return maps.Clone(f.seen)
 }
 
+// serveThisSDK is a plugin that sends every field that a release in the list does not know.
 func serveThisSDK(t *testing.T, record grpc.UnaryServerInterceptor) string {
 	t.Helper()
 	ready, updates := make(chan struct{}), make(chan networker.ForwarderUpdate)
@@ -263,6 +264,10 @@ func (provider) Catalog(context.Context, resourcev2.CatalogRequest) (resourcev2.
 			Capabilities:       []resourcev2.Capability{},
 			DeletesContents:    true,
 			Plural:             "Things",
+			// A kind that a release does not know must not reach it: its host would refuse the whole catalog.
+			Keys: []link.KeyField{
+				{Kind: link.KindAWSVPCID, Path: "spec.vpc"}, {Kind: link.KindGitCommit, Path: "status.commit"},
+			},
 		}},
 	}, nil
 }
