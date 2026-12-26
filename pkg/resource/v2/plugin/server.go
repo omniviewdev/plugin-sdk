@@ -135,13 +135,21 @@ func callHandler(
 }
 
 func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.Response, error) {
+	write := isWrite(r)
+	// What refuses a write before it is dispatched proves that nothing was written.
+	refused := func(err error) error {
+		if write {
+			return actionoutcome.MarkRefused(err)
+		}
+		return err
+	}
 	if r.GetVersion() != contract.ResourceWire {
-		return nil, rpcError(unsupported("unsupported resource wire version"))
+		return nil, rpcError(refused(unsupported("unsupported resource wire version")))
 	}
 	var err error
 	ctx, err = incomingSession(ctx, s.settings)
 	if err != nil {
-		return nil, rpcError(err)
+		return nil, rpcError(refused(err))
 	}
 	switch r.Operation.(type) {
 	case *resourcepb.Request_Get,
@@ -149,7 +157,7 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 		*resourcepb.Request_NativeQuery,
 		*resourcepb.Request_Mutate:
 		if routeErr := s.checkCatalogRoute(ctx, finiteRoute(r)); routeErr != nil {
-			return nil, rpcErrorContext(ctx, "call", s.classify(routeErr))
+			return nil, rpcErrorContext(ctx, "call", refused(s.classify(routeErr)))
 		}
 	}
 	out, err := s.dispatch(ctx, r)
@@ -158,7 +166,12 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 		*resourcepb.Request_Enumerate,
 		*resourcepb.Request_NativeQuery,
 		*resourcepb.Request_Mutate:
-		if fenceErr := s.checkCatalogRoute(ctx, finiteRoute(r)); fenceErr != nil {
+		// A write that was refused, or answered with a refusal, stays what it was when the catalog moved meanwhile.
+		settled := write && err != nil && !actionoutcome.IsUnknown(err)
+		if fenceErr := s.checkCatalogRoute(ctx, finiteRoute(r)); fenceErr != nil && !settled {
+			if write {
+				fenceErr = actionoutcome.MarkUnknown(fenceErr)
+			}
 			return nil, rpcErrorContext(ctx, "call", s.classify(fenceErr))
 		}
 	}
@@ -230,11 +243,23 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 	return out, nil
 }
 
+// isWrite reports whether a call changes something where it succeeds: a mutation or an action that is no dry run.
+func isWrite(r *resourcepb.Request) bool {
+	switch op := r.GetOperation().(type) {
+	case *resourcepb.Request_Mutate:
+		return !op.Mutate.GetDryRun()
+	case *resourcepb.Request_Action:
+		return !op.Action.GetDryRun()
+	default:
+		return false
+	}
+}
+
 func (s *server) classify(err error) (out error) {
 	out = err
 	defer func() {
 		if recover() != nil {
-			out = resourcev2.NewError("INTERNAL", "resource error classification failed")
+			out = actionoutcome.Preserve(err, resourcev2.NewError("INTERNAL", "resource error classification failed"))
 		}
 	}()
 	if err == nil {
@@ -246,10 +271,16 @@ func (s *server) classify(err error) (out error) {
 	}
 	if c, ok := s.impl.(resourcev2.ErrorClassifier); ok {
 		if classified := c.ClassifyError(err); classified != nil {
-			return actionoutcome.PreserveUnknown(err, classified)
+			return actionoutcome.Preserve(err, classified)
 		}
 	}
 	return err
+}
+
+// answered is what a write handler answered, classified and marked for the host.
+func (s *server) answered(err error) error {
+	classified := s.classify(err)
+	return actionoutcome.Answered(classified, resourcev2.ErrorCode(classified))
 }
 
 func (s *server) dispatch(ctx context.Context, r *resourcepb.Request) (*resourcepb.Response, error) {
@@ -435,17 +466,44 @@ func (s *server) dispatchMutate(ctx context.Context, op *resourcepb.Request_Muta
 	if len(op.Mutate.GetPatch()) != 0 {
 		provider, ok := s.impl.(resourcev2.PatchMutator)
 		if !ok {
-			return nil, unsupported("MutatePatch unsupported")
+			return nil, actionoutcome.MarkRefused(unsupported("MutatePatch unsupported"))
 		}
-		return finiteServerOperation(ctx, s, op.Mutate, resourcev2.FromProtoMutationRequest,
-			provider.MutatePatch, encodeRecordResponse)
+		return s.write(ctx, op.Mutate, provider.MutatePatch)
 	}
 	provider, ok := s.impl.(resourcev2.Mutator)
 	if !ok {
-		return nil, unsupported("Mutate unsupported")
+		return nil, actionoutcome.MarkRefused(unsupported("Mutate unsupported"))
 	}
-	return finiteServerOperation(ctx, s, op.Mutate, resourcev2.FromProtoMutationRequest,
-		provider.Mutate, encodeRecordResponse)
+	return s.write(ctx, op.Mutate, provider.Mutate)
+}
+
+// write dispatches a mutation that writes. What fails before the provider is asked proves that nothing was written;
+// what fails after it answered a record, in checking or encoding it, does not say how the write ended.
+func (s *server) write(
+	ctx context.Context,
+	input *resourcepb.MutationInput,
+	mutate func(context.Context, resourcev2.MutationRequest) (resourcev2.Record, error),
+) (*resourcepb.Response, error) {
+	asked, written := false, false
+	out, err := finiteServerOperation(ctx, s, input, resourcev2.FromProtoMutationRequest,
+		func(ctx context.Context, in resourcev2.MutationRequest) (resourcev2.Record, error) {
+			asked = true
+			record, err := mutate(ctx, in)
+			if err != nil {
+				return record, s.answered(err)
+			}
+			written = true
+			return record, nil
+		}, encodeRecordResponse)
+	switch {
+	case err == nil:
+		return out, nil
+	case written:
+		return nil, actionoutcome.MarkUnknown(err)
+	case !asked:
+		return nil, actionoutcome.MarkRefused(err)
+	}
+	return nil, err
 }
 
 // admitRevision refuses a request pinned to a revision for a provider that does not state FeatureActionRevision: it
@@ -550,6 +608,19 @@ func (s *server) dispatchAction(ctx context.Context, op *resourcepb.Request_Acti
 	if op.Action.GetDryRun() {
 		return s.dispatchActionPreview(ctx, op)
 	}
+	asked := false
+	out, err := s.runAction(ctx, op, &asked)
+	// What fails before the provider is asked proves that nothing was written.
+	if err != nil && !asked {
+		err = actionoutcome.MarkRefused(err)
+	}
+	return out, err
+}
+
+// runAction admits and runs a finite action, and sets asked once the provider may have written.
+func (s *server) runAction(
+	ctx context.Context, op *resourcepb.Request_Action, asked *bool,
+) (*resourcepb.Response, error) {
 	provider, ok := s.impl.(resourcev2.Actioner)
 	if !ok {
 		return nil, unsupported("Action unsupported")
@@ -578,6 +649,8 @@ func (s *server) dispatchAction(ctx context.Context, op *resourcepb.Request_Acti
 	}
 	run, err := s.operations.start(ctx, in.OperationID, descriptor)
 	if err != nil {
+		// The run that holds this ID may be writing: nothing is proven.
+		*asked = true
 		return nil, err
 	}
 	defer func() { _ = run.end() }() // Releases the ID when binding fails or the provider panics.
@@ -590,23 +663,34 @@ func (s *server) dispatchAction(ctx context.Context, op *resourcepb.Request_Acti
 	// the bearer; the controller recognizes this operation by its private marker.
 	clear(in.DelegationToken)
 	in.DelegationToken = nil
+	*asked = true
 	value, err := provider.Action(actionCtx, in)
-	if cause := run.end(); err != nil && !actionoutcome.IsUnknown(err) {
-		err = finiteActionFailure(cause, err)
-	}
-	var out *resourcepb.Response
-	if err == nil {
-		if err = resourcev2.ValidateResolvedActionOutput(descriptor, value); err == nil {
-			out, err = encodeValueResponse(value)
-		}
-		if err != nil {
-			err = invalidActionResponse(err)
-		}
-	}
-	if fenceErr := s.checkActionRoute(ctx, actionRoute(op.Action)); fenceErr != nil {
+	out, err := s.actionAnswer(run.end(), descriptor, value, err)
+	settled := err != nil && !actionoutcome.IsUnknown(err)
+	if fenceErr := s.checkActionRoute(ctx, actionRoute(op.Action)); fenceErr != nil && !settled {
 		return nil, actionoutcome.MarkUnknown(fenceErr)
 	}
 	return out, err
+}
+
+// actionAnswer is what a finite action answers for what its provider returned, cause being why its context ended.
+func (s *server) actionAnswer(
+	cause error, descriptor *sdkaction.Descriptor, value resourcev2.Value, err error,
+) (*resourcepb.Response, error) {
+	if err != nil {
+		if !actionoutcome.IsUnknown(err) {
+			err = actionoutcome.Preserve(err, finiteActionFailure(cause, err))
+		}
+		return nil, s.answered(err)
+	}
+	if err = resourcev2.ValidateResolvedActionOutput(descriptor, value); err != nil {
+		return nil, invalidActionResponse(err)
+	}
+	out, err := encodeValueResponse(value)
+	if err != nil {
+		return nil, invalidActionResponse(err)
+	}
+	return out, nil
 }
 
 func invalidActionResponse(err error) error {

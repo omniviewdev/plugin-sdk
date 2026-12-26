@@ -1,4 +1,4 @@
-// Package actionoutcome marks action errors that do not establish a native outcome.
+// Package actionoutcome marks what the error of a write says of how the write ended.
 package actionoutcome
 
 import "errors"
@@ -20,10 +20,45 @@ func IsUnknown(err error) bool {
 	return errors.As(err, &marked) && marked.ActionOutcomeUnknown()
 }
 
-// PreserveUnknown retains outcome uncertainty when a classifier replaces the error.
-func PreserveUnknown(original, classified error) error {
-	if IsUnknown(original) && !IsUnknown(classified) {
-		return MarkUnknown(classified)
+type refusedError struct{ error }
+
+func (e refusedError) Unwrap() error    { return e.error }
+func (refusedError) WriteRefused() bool { return true }
+
+// MarkRefused preserves err's classification and records proof that nothing was written.
+func MarkRefused(err error) error { return refusedError{err} }
+
+// IsRefused reports whether an error carries proof that nothing was written. A mark of an unknown outcome takes
+// that proof away, wherever it stands.
+func IsRefused(err error) bool {
+	var marked interface{ WriteRefused() bool }
+	return !IsUnknown(err) && errors.As(err, &marked) && marked.WriteRefused()
+}
+
+// Preserve retains the marks of original when a classifier or the SDK replaces the error.
+func Preserve(original, replaced error) error {
+	switch {
+	case IsUnknown(original) && !IsUnknown(replaced):
+		return MarkUnknown(replaced)
+	case IsRefused(original) && !IsUnknown(replaced) && !IsRefused(replaced):
+		return MarkRefused(replaced)
 	}
-	return classified
+	return replaced
+}
+
+// Answered marks the error that a write handler answered with, classified as code. A proven refusal stays one, and a
+// class that names an answer to the request stays unmarked. A failure, a deadline, a cancellation or a lost
+// connection says nothing of how the write ended.
+func Answered(err error, code string) error {
+	if err == nil || IsUnknown(err) || IsRefused(err) {
+		return err
+	}
+	switch code {
+	case "NOT_FOUND", "ALREADY_EXISTS", "PERMISSION_DENIED", "FORBIDDEN", "UNAUTHORIZED", "CONFLICT",
+		"INVALID_INPUT", "INVALID_REQUEST", "FILTER_UNKNOWN_FIELD", "FILTER_INVALID_OPERATOR", "UNSUPPORTED",
+		"RESOURCE_LIMIT", "CONTINUATION_EXPIRED", "RESET_REQUIRED", "GRANT_DENIED", "CONNECTION_NOT_STARTED",
+		"OWNER_UNAVAILABLE", "DELEGATION_NOT_ACTIVE":
+		return err
+	}
+	return MarkUnknown(err)
 }

@@ -86,40 +86,40 @@ func watchConnectionsHandler(srv any, stream grpc.ServerStream) error {
 func streamActionHandler(srv any, stream grpc.ServerStream) (result error) {
 	s, ok := srv.(*ancillaryServer)
 	if !ok {
-		return rpcError(invalid("invalid ancillary server"))
+		return rpcError(actionoutcome.MarkRefused(invalid("invalid ancillary server")))
 	}
 	r := &resourcepb.ActionStreamRequest{}
 	e := &envelope{message: r}
 	if err := stream.RecvMsg(e); err != nil {
-		return rpcError(invalid("malformed action stream request"))
+		return rpcError(actionoutcome.MarkRefused(invalid("malformed action stream request")))
 	}
 	if e.err != nil {
-		return rpcError(e.err)
+		return rpcError(actionoutcome.MarkRefused(e.err))
 	}
 	if r.GetVersion() != contract.ResourceWire {
-		return rpcError(unsupported("unsupported stream wire version"))
+		return rpcError(actionoutcome.MarkRefused(unsupported("unsupported stream wire version")))
 	}
 	// A dry run is a finite request: a stream that carried one would run the action.
 	if r.GetAction().GetDryRun() {
-		return rpcError(invalid("a stream cannot be a dry run"))
+		return rpcError(actionoutcome.MarkRefused(invalid("a stream cannot be a dry run")))
 	}
 	// A delegation is one finite call's grant: a stream outlives its first reply.
 	if len(r.GetAction().GetDelegationToken()) != 0 {
-		return rpcError(invalid("a stream carries no delegation token"))
+		return rpcError(actionoutcome.MarkRefused(invalid("a stream carries no delegation token")))
 	}
 	in, err := resourcev2.FromProtoActionRequest(r.Action)
 	if err != nil {
-		return rpcError(err)
+		return rpcError(actionoutcome.MarkRefused(err))
 	}
 	if err = checkDispatchPin(in); err != nil {
-		return rpcError(err)
+		return rpcError(actionoutcome.MarkRefused(err))
 	}
 	if err = s.owner.admitRevision(stream.Context(), in); err != nil {
-		return rpcError(err)
+		return rpcError(actionoutcome.MarkRefused(err))
 	}
 	base, err := streamContext(stream, s)
 	if err != nil {
-		return rpcError(err)
+		return rpcError(actionoutcome.MarkRefused(err))
 	}
 	// SDK servers already adopt the caller's traceparent in their interceptor
 	// chain; RegisterServer is also used on plain servers, so adopt it here too.
@@ -137,19 +137,19 @@ func streamActionHandler(srv any, stream grpc.ServerStream) (result error) {
 	defer cancel()
 	if fenceErr := s.owner.checkActionRoute(ctx, a.route); fenceErr != nil {
 		actionRejected(ctx, span, "fence", fenceErr)
-		return rpcErrorContext(ctx, "stream_action", s.owner.classify(fenceErr))
+		return rpcErrorContext(ctx, "stream_action", actionoutcome.MarkRefused(s.owner.classify(fenceErr)))
 	}
 	admit := in
 	admit.ExpectedDescriptor = nil // The resolver below checks the actual pin against both declarations.
 	if _, err = resourcev2.AdmitStreamingAction(ctx, s.owner.impl, admit); err != nil {
 		actionRejected(ctx, span, "admission", err)
-		return rpcErrorContext(ctx, "stream_action", err)
+		return rpcErrorContext(ctx, "stream_action", actionoutcome.MarkRefused(err))
 	}
 	span.AddEvent("action.admitted")
 	descriptor, err := resourcev2.ResolveAdvertisedActionDescriptor(ctx, s.owner.impl, in, true)
 	if err != nil {
 		actionRejected(ctx, span, "descriptor", err)
-		return rpcErrorContext(ctx, "stream_action", err)
+		return rpcErrorContext(ctx, "stream_action", actionoutcome.MarkRefused(err))
 	}
 	span.AddEvent("action.descriptor_resolved", trace.WithAttributes(attribute.Bool("described", descriptor != nil)))
 	p, ok := s.owner.impl.(resourcev2.StreamingActioner)
@@ -157,15 +157,16 @@ func streamActionHandler(srv any, stream grpc.ServerStream) (result error) {
 		unsupportedErr := unsupported("streaming action unsupported")
 		obs.Reject(ctx, nil, "stream_action", resourcev2.ErrorCode(unsupportedErr))
 		actionRejected(ctx, span, "admission", unsupportedErr)
-		return rpcErrorContext(ctx, "stream_action", unsupportedErr)
+		return rpcErrorContext(ctx, "stream_action", actionoutcome.MarkRefused(unsupportedErr))
 	}
 	if a.validators, err = compileActionEventValidators(descriptor); err != nil {
 		actionRejected(ctx, span, "descriptor", err)
-		return rpcErrorContext(ctx, "stream_action", err)
+		return rpcErrorContext(ctx, "stream_action", actionoutcome.MarkRefused(err))
 	}
 	op, err := s.owner.operations.start(ctx, in.OperationID, descriptor)
 	if err != nil {
 		actionRejected(ctx, span, "operation", err)
+		// The run that holds this ID may be writing: nothing is proven.
 		return rpcErrorContext(ctx, "stream_action", err)
 	}
 	a.stage = "pre_ready"
@@ -292,7 +293,7 @@ func (a *actionRelay) terminalEvent(ctx context.Context, producerErr error) (eve
 
 // statusFailure ends the stream with the status of the error the producer returned.
 func (a *actionRelay) statusFailure(ctx context.Context, err error) error {
-	wireErr := rpcErrorContext(ctx, "stream_action", a.s.owner.classify(err))
+	wireErr := rpcErrorContext(ctx, "stream_action", a.s.owner.answered(err))
 	a.span.AddEvent("action.provider.failure", trace.WithAttributes(
 		attribute.String("omniview.error.code", actionTraceErrorCode(wireErr)),
 		attribute.String("omniview.action.stage", a.stage),
@@ -400,11 +401,11 @@ func (c *Client) streamAction(
 	defer cancel()
 	p, descriptor, err := c.admitActionInput(ctx, in, typ, true)
 	if err != nil {
-		return err
+		return actionoutcome.MarkRefused(err)
 	}
 	validators, err := compileActionEventValidators(descriptor)
 	if err != nil {
-		return err
+		return actionoutcome.MarkRefused(err)
 	}
 	stage = "pre_ready"
 	// The host dials this connection with its own options, which may lack the SDK
@@ -417,7 +418,7 @@ func (c *Client) streamAction(
 		&resourcepb.ActionStreamRequest{Version: contract.ResourceWire, Action: p},
 	)
 	if err != nil {
-		return err
+		return actionoutcome.MarkUnknown(err)
 	}
 	var sequence actionStreamSequence
 	for {
@@ -442,7 +443,7 @@ func (c *Client) streamAction(
 		select {
 		case out <- v:
 		case <-ctx.Done():
-			return domainError(ctx.Err())
+			return actionoutcome.MarkUnknown(domainError(ctx.Err()))
 		}
 		if _, terminal := v.Type.Outcome(); terminal {
 			return nil
@@ -470,7 +471,14 @@ func (c *Client) receiveActionEvent(
 		if errors.Is(err, io.EOF) {
 			return zero, err
 		}
-		return zero, domainError(err)
+		err = domainError(err)
+		// Before readiness an error with a classification is the plugin's answer, marked by the plugin. After it,
+		// and for any error of the transport, nobody can say how far the action came.
+		var answered *resourcev2.ResourceOperationError
+		if sequence.ready || !errors.As(err, &answered) {
+			err = actionoutcome.MarkUnknown(err)
+		}
+		return zero, err
 	}
 	if e.err != nil {
 		return zero, actionoutcome.MarkUnknown(e.err)

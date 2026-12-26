@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync/atomic"
 
@@ -94,27 +95,34 @@ func (c *Client) call(
 		r.GetNativeQuery() != nil || r.GetMutate() != nil
 	if finiteOrCatalog && c.featureMode.Load() == 0 {
 		if _, err := c.negotiateFeatures(ctx); err != nil {
-			return nil, err
+			return nil, unsent(err)
 		}
 	}
 	var err error
 	ctx, err = outgoingSession(c.announced(ctx))
 	if err != nil {
-		return nil, err
+		return nil, unsent(err)
 	}
 	r.Version = contract.ResourceWire
 	out := &resourcepb.Response{}
 	e := &envelope{message: out}
 	opts = append(opts, grpc.MaxCallRecvMsgSize(MaxWireBytes), grpc.MaxCallSendMsgSize(MaxWireBytes))
 	if err = c.conn.Invoke(ctx, resourcepb.ResourceProvider_Call_FullMethodName, r, e, opts...); err != nil {
-		return nil, domainError(err)
+		err = domainError(err)
+		// An error with a classification is the plugin's answer, marked by the plugin where the write came before
+		// it. Any other is of the transport, which does not say how far the call came.
+		var answered *resourcev2.ResourceOperationError
+		if isWrite(r) && !errors.As(err, &answered) {
+			err = actionoutcome.MarkUnknown(err)
+		}
+		return nil, err
 	}
 	err = e.err
 	if err == nil && out.GetVersion() != contract.ResourceWire {
 		err = unsupported("unsupported response wire version")
 	}
 	if err != nil {
-		if r.GetAction() != nil && !r.GetAction().GetDryRun() {
+		if isWrite(r) {
 			err = actionoutcome.MarkUnknown(err)
 		}
 		return nil, err
@@ -185,6 +193,9 @@ func catalogResult(catalog resourcev2.Catalog, sourceType string) resourcev2.Cat
 	return catalog
 }
 
+// unsent marks what failed before a request left this host: nothing was written.
+func unsent(err error) error { return actionoutcome.MarkRefused(err) }
+
 // finiteClientOperation retains admission before encoding and validates decoded
 // results against that same descriptor, never a newly fetched catalog.
 func finiteClientOperation[I, P, O any](
@@ -198,22 +209,25 @@ func finiteClientOperation[I, P, O any](
 	var zero O
 	descriptor, err := resourcev2.AdmitOperation(ctx, c, in)
 	if err != nil {
-		return zero, err
+		return zero, unsent(err)
 	}
 	p, err := encode(in)
 	if err != nil {
-		return zero, err
+		return zero, unsent(err)
 	}
-	out, err := c.call(ctx, wrap(p))
+	request := wrap(p)
+	out, err := c.call(ctx, request)
 	if err != nil {
 		return zero, err
 	}
 	value, err := decode(out)
-	if err != nil {
-		return zero, err
+	if err == nil {
+		value, err = resourcev2.AdmitOperationResult(ctx, in, value, descriptor)
 	}
-	value, err = resourcev2.AdmitOperationResult(ctx, in, value, descriptor)
 	if err != nil {
+		if isWrite(request) {
+			err = actionoutcome.MarkUnknown(err)
+		}
 		return zero, err
 	}
 	return value, nil
@@ -274,10 +288,10 @@ var (
 // is sent.
 func (c *Client) Mutate(ctx context.Context, in resourcev2.MutationRequest) (resourcev2.Record, error) {
 	if in.DryRun {
-		return resourcev2.Record{}, invalid("a dry run goes to MutateDryRun, never to Mutate")
+		return resourcev2.Record{}, unsent(invalid("a dry run goes to MutateDryRun, never to Mutate"))
 	}
 	if in.Patch != nil {
-		return resourcev2.Record{}, invalid("a patch goes to MutatePatch, never to Mutate")
+		return resourcev2.Record{}, unsent(invalid("a patch goes to MutatePatch, never to Mutate"))
 	}
 	return c.mutate(ctx, in)
 }
@@ -310,10 +324,10 @@ func (c *Client) MutateDryRun(ctx context.Context, in resourcev2.MutationRequest
 // edits only.
 func (c *Client) MutatePatch(ctx context.Context, in resourcev2.MutationRequest) (resourcev2.Record, error) {
 	if in.Patch == nil {
-		return resourcev2.Record{}, invalid("MutatePatch takes a patch: Patch must be set")
+		return resourcev2.Record{}, unsent(invalid("MutatePatch takes a patch: Patch must be set"))
 	}
 	if in.DryRun {
-		return resourcev2.Record{}, invalid("a dry run of a patch goes to MutateDryRun, never to MutatePatch")
+		return resourcev2.Record{}, unsent(invalid("a dry run of a patch goes to MutateDryRun, never to MutatePatch"))
 	}
 	if err := c.checkMutationPatch(ctx, in); err != nil {
 		return resourcev2.Record{}, err

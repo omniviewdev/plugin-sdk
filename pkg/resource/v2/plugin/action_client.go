@@ -53,7 +53,7 @@ func (c *Client) callAction(
 ) (resourcev2.Value, error) {
 	p, descriptor, err := c.admitActionInput(ctx, in, typ, false)
 	if err != nil {
-		return resourcev2.Value{}, err
+		return resourcev2.Value{}, unsent(err)
 	}
 	out, err := c.call(ctx, &resourcepb.Request{Operation: &resourcepb.Request_Action{Action: p}})
 	if err != nil {

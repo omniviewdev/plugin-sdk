@@ -254,7 +254,7 @@ func (c *Controller[T]) classify(r *Registration[T], err error) (out error) {
 	}
 	defer func() {
 		if recover() != nil {
-			out = NewError("INTERNAL", "Provider error classifier panicked.")
+			out = actionoutcome.Preserve(err, NewError("INTERNAL", "Provider error classifier panicked."))
 		}
 	}()
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -266,12 +266,12 @@ func (c *Controller[T]) classify(r *Registration[T], err error) (out error) {
 	}
 	if r != nil && r.ErrorClassifier != nil {
 		if out := r.ErrorClassifier.ClassifyError(err); out != nil {
-			return actionoutcome.PreserveUnknown(err, out)
+			return actionoutcome.Preserve(err, out)
 		}
 	}
 	if c.cfg.ErrorClassifier != nil {
 		if out := c.cfg.ErrorClassifier.ClassifyError(err); out != nil {
-			return actionoutcome.PreserveUnknown(err, out)
+			return actionoutcome.Preserve(err, out)
 		}
 	}
 	return err
@@ -285,6 +285,23 @@ func (c *Controller[T]) guardContext(ctx context.Context, operation string, r **
 		*err = NewError("INTERNAL", "Provider handler panicked.")
 	}
 	*err = c.classify(*r, *err)
+}
+
+// guardWrite is guardContext for a handler that writes: one that panicked may have written.
+func (c *Controller[T]) guardWrite(ctx context.Context, operation string, r **Registration[T], err *error) {
+	if recovered := recover(); recovered != nil {
+		guardPanic(ctx, operation, recovered)
+		*err = actionoutcome.MarkUnknown(NewError("INTERNAL", "Provider handler panicked."))
+	}
+	*err = c.classify(*r, *err)
+}
+
+// refusedUnasked marks the error of a write whose handler was never asked: nothing was written. It is deferred after
+// the guard, so that it runs before it.
+func refusedUnasked(asked *bool, err *error) {
+	if *err != nil && !*asked {
+		*err = actionoutcome.MarkRefused(*err)
+	}
 }
 
 var (
