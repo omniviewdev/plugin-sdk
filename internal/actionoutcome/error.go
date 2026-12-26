@@ -35,6 +35,14 @@ func IsRefused(err error) bool {
 	return !IsUnknown(err) && errors.As(err, &marked) && marked.WriteRefused()
 }
 
+type unprovenError struct{ error }
+
+func (e unprovenError) Unwrap() error    { return e.error }
+func (unprovenError) WriteRefused() bool { return false }
+
+// Unproven takes the proof that nothing was written off err, whatever it wraps.
+func Unproven(err error) error { return unprovenError{err} }
+
 // Preserve retains the marks of original when a classifier or the SDK replaces the error.
 func Preserve(original, replaced error) error {
 	switch {

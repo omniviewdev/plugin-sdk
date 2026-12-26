@@ -291,8 +291,13 @@ func (a *actionRelay) terminalEvent(ctx context.Context, producerErr error) (eve
 	case a.cause != nil:
 		return event, false
 	}
-	// What a finite action would answer as unknown ends a stream as unknown.
-	answered := a.s.owner.answered(producerErr)
+	// What a finite action would answer as unknown ends a stream as unknown. A run that named a resource it wrote to
+	// has no proof left: its class alone says how it ended.
+	classified := a.s.owner.classify(producerErr)
+	if a.sequence.named {
+		classified = actionoutcome.Unproven(classified)
+	}
+	answered := actionoutcome.Answered(classified, resourcev2.ErrorCode(classified))
 	typ := sdkaction.EventError
 	if actionoutcome.IsUnknown(answered) {
 		typ = sdkaction.EventUnknown
