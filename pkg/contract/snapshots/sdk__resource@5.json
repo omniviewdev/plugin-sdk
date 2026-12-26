@@ -1,14 +1,14 @@
 {
   "id": "sdk/resource@5",
   "native": "ResourceWire",
-  "revision": 17,
+  "revision": 18,
   "kind": [
     "proto",
     "wire-json",
     "traits"
   ],
   "direction": "both",
-  "digest": "sha256:8e6a8cd9894b621e17e1a078ed28fa7b277f88e4a8105b599cd0e3e6dbbc86cb",
+  "digest": "sha256:5ff5c63aff2dc13b288da014957bf9e66c6e562de98813a828b8d85a5707620f",
   "items": [
     {
       "key": "enum:omniview.sdk.common.v1.ConnectionAutoConnectRetry",
@@ -2123,6 +2123,10 @@
       "since": 2
     },
     {
+      "key": "negotiated:trait:actionAgentOnly",
+      "since": 18
+    },
+    {
       "key": "negotiated:trait:actionCancellation",
       "since": 2
     },
@@ -2453,6 +2457,10 @@
     {
       "key": "prop:action.Presentation.agent:bool:optional",
       "since": 1
+    },
+    {
+      "key": "prop:action.Presentation.agentOnly:bool:optional",
+      "since": 18
     },
     {
       "key": "prop:action.Presentation.palette:bool:optional",
@@ -3409,6 +3417,10 @@
     {
       "key": "trait:actionAccess",
       "since": 0
+    },
+    {
+      "key": "trait:actionAgentOnly",
+      "since": 18
     },
     {
       "key": "trait:actionCancellation",

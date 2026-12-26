@@ -261,6 +261,12 @@ func inspectDescriptorMetadata(d *Descriptor, size *actionFootprint) error {
 		if d.Presentation.Agent != nil {
 			p.member("agent", actionBool(*d.Presentation.Agent))
 		}
+		if d.Presentation.AgentOnly {
+			if d.Streaming || !d.AgentEligible() {
+				return errors.New("agent-only action is offered to no agent: it is hidden, streams, opts out or has no params schema")
+			}
+			p.member("agentOnly", actionBool(true))
+		}
 		size.member("presentation", p)
 	}
 	for _, flag := range [...]struct {

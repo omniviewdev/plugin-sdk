@@ -55,7 +55,7 @@ func (d *Descriptor) UnmarshalJSON(data []byte) error {
 		}
 	}
 	if raw := fields["presentation"]; raw != nil {
-		if _, err := actionMetadataObject(raw, "primary", "palette", "agent"); err != nil {
+		if _, err := actionMetadataObject(raw, "primary", "palette", "agent", "agentOnly"); err != nil {
 			return err
 		}
 	}

@@ -205,10 +205,16 @@ func (s *ancillaryServer) actionCatalog(
 	if err = resourcev2.ValidateActionCatalogResponse(route, r.Type, v); err != nil {
 		return nil, err
 	}
-	if !announcesFeature(ctx, resourcev2.FeatureActionFormHints) {
+	hints := announcesFeature(ctx, resourcev2.FeatureActionFormHints)
+	if agentOnly := announcesFeature(ctx, resourcev2.FeatureActionAgentOnly); !hints || !agentOnly {
 		v = slices.Clone(v) // The provider's own declarations stay whole.
 		for i := range v {
-			v[i] = v[i].WithoutFormHints()
+			if !hints {
+				v[i] = v[i].WithoutFormHints()
+			}
+			if !agentOnly {
+				v[i] = v[i].WithoutAgentOnly()
+			}
 		}
 	}
 	return encodePresentationJSON(v)

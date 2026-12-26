@@ -25,6 +25,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/descriptorpb"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/interceptors"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
@@ -267,6 +268,14 @@ func (provider) Catalog(context.Context, resourcev2.CatalogRequest) (resourcev2.
 	}, nil
 }
 
+// GetActions answers one action that says all that the descriptors of today can say of whom they are for.
+func (provider) GetActions(context.Context, resourcev2.AccessRoute, string) ([]action.Descriptor, error) {
+	return []action.Descriptor{{
+		ID: "restart", Label: "Restart", Scope: action.ScopeInstance, Effect: action.EffectWrite,
+		ParamsSchema: &action.Schema{}, Presentation: &action.Presentation{AgentOnly: true},
+	}}, nil
+}
+
 // readWithThisSDK makes the calls of a host of this SDK, and answers with every field and enum value that was sent, by
 // it or to it.
 func readWithThisSDK(t *testing.T, address string) map[protoreflect.FullName]bool {
@@ -298,6 +307,8 @@ func readWithThisSDK(t *testing.T, address string) map[protoreflect.FullName]boo
 	catalog, err := resources.Catalog(t.Context(), resourcev2.CatalogRequest{Route: route})
 	require.NoError(t, err)
 	require.Len(t, catalog.Types, 1)
+	_, err = resources.GetActions(resourcev2.WithCatalogRevision(t.Context(), catalog.Revision), route, "thing")
+	require.NoError(t, err)
 	raw, err := (&networker.Plugin{}).GRPCClient(t.Context(), nil, conn)
 	require.NoError(t, err)
 	sessions, ok := raw.(*networker.PluginClient)
