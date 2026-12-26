@@ -441,13 +441,14 @@ func (c *collector) ui(meta *config.PluginMeta) error {
 	return nil
 }
 
-// inlineMap is the comment that carries a source map inside the file it maps.
-var inlineMap = regexp.MustCompile(`(?m)^[ \t]*/[/*][#@] sourceMappingURL=data:`)
+// inlineMap is the comment that carries a source map inside the file it maps, wherever it stands: a minifier leaves it
+// at the end of its one line. Code that only names the comment has no data after it.
+var inlineMap = regexp.MustCompile(`[/*][#@]\s+sourceMappingURL=(?i:data):[^\s,'"]*,[A-Za-z0-9+/%]`)
 
 // refuseSourceMap fails for a listed file that is a source map or carries one: anyone downloads an archive, and a map
 // holds the source it was built from.
 func refuseSourceMap(dir, name string) error {
-	switch path.Ext(name) {
+	switch strings.ToLower(path.Ext(name)) {
 	case ".map":
 	case ".js", ".mjs", ".cjs", ".css":
 		file, _, closeFile, err := openRegular(dir, name)
