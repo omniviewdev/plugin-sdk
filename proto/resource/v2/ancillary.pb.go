@@ -1180,7 +1180,10 @@ type ActionStreamEvent struct {
 	// activity fields, and only to a caller that announced actionReceipts.
 	// Frames are contiguous from sequence 1. An empty final frame marks complete
 	// reporting. No affected events may follow that watermark.
-	AffectedJson  []byte `protobuf:"bytes,7,opt,name=affected_json,json=affectedJson,proto3" json:"affected_json,omitempty"`
+	AffectedJson []byte `protobuf:"bytes,7,opt,name=affected_json,json=affectedJson,proto3" json:"affected_json,omitempty"`
+	// write_refused says that an error event proves that nothing was written. It is sent only to a caller that
+	// announced streamWriteProof, and is false on every other event.
+	WriteRefused  bool `protobuf:"varint,8,opt,name=write_refused,json=writeRefused,proto3" json:"write_refused,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1262,6 +1265,13 @@ func (x *ActionStreamEvent) GetAffectedJson() []byte {
 		return x.AffectedJson
 	}
 	return nil
+}
+
+func (x *ActionStreamEvent) GetWriteRefused() bool {
+	if x != nil {
+		return x.WriteRefused
+	}
+	return false
 }
 
 // CancelActionRequest asks the plugin to cancel the action it runs under
@@ -1563,7 +1573,7 @@ const file_proto_resource_v2_ancillary_proto_rawDesc = "" +
 	"\x06events\x18\x01 \x03(\v2#.omniview.resource.v2.ResourceEventR\x06events\"j\n" +
 	"\x13ActionStreamRequest\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x129\n" +
-	"\x06action\x18\x02 \x01(\v2!.omniview.resource.v2.ActionInputR\x06action\"\x80\x02\n" +
+	"\x06action\x18\x02 \x01(\v2!.omniview.resource.v2.ActionInputR\x06action\"\xa5\x02\n" +
 	"\x11ActionStreamEvent\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x12/\n" +
@@ -1572,7 +1582,8 @@ const file_proto_resource_v2_ancillary_proto_rawDesc = "" +
 	"error_code\x18\x04 \x01(\tR\terrorCode\x12#\n" +
 	"\ractivity_json\x18\x05 \x01(\fR\factivityJson\x12#\n" +
 	"\rerror_message\x18\x06 \x01(\tR\ferrorMessage\x12#\n" +
-	"\raffected_json\x18\a \x01(\fR\faffectedJson\"R\n" +
+	"\raffected_json\x18\a \x01(\fR\faffectedJson\x12#\n" +
+	"\rwrite_refused\x18\b \x01(\bR\fwriteRefused\"R\n" +
 	"\x13CancelActionRequest\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12!\n" +
 	"\foperation_id\x18\x02 \x01(\tR\voperationId\"F\n" +

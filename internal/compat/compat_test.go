@@ -70,10 +70,11 @@ func TestReleasesAndThisSDKReadEachOther(t *testing.T) {
 			program := build(t, filepath.Base(release))
 			t.Run("a host of the release reads a plugin of this SDK", func(t *testing.T) {
 				answers := &fields{seen: map[protoreflect.FullName]bool{}}
-				address := serveThisSDK(t, answers.record)
+				address := serveThisSDK(t, answers.record, answers.recordStream)
 				require.Equal(t, networker.ReasonTargetScaledToZero, refusedStart(t, address))
 				require.Equal(t, types.ConnectionWaitsForLogin, checked(t, address))
 				sent, _ := readWithThisSDK(t, address)
+				streamWithThisSDK(t, address)
 				maps.Copy(sent, answers.all())
 				for _, item := range newItems(t, program) {
 					require.Contains(t, sent, item, "it is new since %s, and nothing here sends it: add it to the "+
@@ -219,6 +220,27 @@ func (f *fields) record(
 	return answer, err
 }
 
+// recordStream collects what a server sends on its streams.
+func (f *fields) recordStream(
+	srv any, stream grpc.ServerStream, _ *grpc.StreamServerInfo, handle grpc.StreamHandler,
+) error {
+	return handle(srv, recordedStream{ServerStream: stream, fields: f})
+}
+
+type recordedStream struct {
+	grpc.ServerStream
+	fields *fields
+}
+
+func (s recordedStream) SendMsg(message any) error {
+	if sent, ok := message.(proto.Message); ok {
+		s.fields.mu.Lock()
+		collect(sent.ProtoReflect(), s.fields.seen)
+		s.fields.mu.Unlock()
+	}
+	return s.ServerStream.SendMsg(message)
+}
+
 func (f *fields) all() map[protoreflect.FullName]bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -226,7 +248,7 @@ func (f *fields) all() map[protoreflect.FullName]bool {
 }
 
 // serveThisSDK is a plugin that sends every field that a release in the list does not know.
-func serveThisSDK(t *testing.T, record grpc.UnaryServerInterceptor) string {
+func serveThisSDK(t *testing.T, record grpc.UnaryServerInterceptor, streamed grpc.StreamServerInterceptor) string {
 	t.Helper()
 	ready, updates := make(chan struct{}), make(chan networker.ForwarderUpdate)
 	close(ready)
@@ -262,7 +284,7 @@ func serveThisSDK(t *testing.T, record grpc.UnaryServerInterceptor) string {
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	server := grpc.NewServer(append(resourceplugin.ServerOptions(),
-		grpc.ChainUnaryInterceptor(interceptors.UnaryPluginContext(), record))...)
+		grpc.ChainUnaryInterceptor(interceptors.UnaryPluginContext(), record), grpc.ChainStreamInterceptor(streamed))...)
 	require.NoError(t, (&networker.Plugin{Impl: manager}).GRPCServer(nil, server))
 	resourceplugin.RegisterServer(server, provider{})
 	signalsplugin.RegisterServer(server, finder{}, signalsplugin.WithConnections(connections{}))
@@ -385,8 +407,52 @@ func checked(t *testing.T, address string) types.ConnectionWait {
 	return status.WaitsFor
 }
 
+// event is one event of a streaming action.
+type event = action.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]
+
+// StreamAction ends in a refusal that the SDK sends with its proof, to a host that reads it.
+func (provider) StreamAction(
+	ctx context.Context, _ resourcev2.ActionRequest,
+	events chan<- event,
+) error {
+	ready := event{Type: action.EventReady}
+	select {
+	case events <- ready:
+		return resourcev2.WriteRefused(resourcev2.NewError("FORBIDDEN", "no"))
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// streamWithThisSDK runs the streaming action as a host of this SDK. Only a plugin of this SDK serves it.
+func streamWithThisSDK(t *testing.T, address string) {
+	t.Helper()
+	conn, err := grpc.NewClient(address, grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithChainUnaryInterceptor(sdk.ClientPluginContextInterceptor(nil)))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+	resources := resourceplugin.NewClient(conn)
+	route := resourcev2.AccessRoute{Connection: "one"}
+	catalog, err := resources.Catalog(t.Context(), resourcev2.CatalogRequest{Route: route})
+	require.NoError(t, err)
+	events := make(chan event, 2)
+	err = resources.StreamAction(resourcev2.WithCatalogRevision(t.Context(), catalog.Revision), resourcev2.ActionRequest{
+		Route: route, Action: "rebuild", Input: resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{}},
+	}, events)
+	require.NoError(t, err)
+	require.Len(t, events, 2)
+	<-events
+	require.True(t, resourcev2.IsWriteRefused((<-events).Error))
+}
+
 // GetActions answers one action that says all that the descriptors of today can say of whom they are for.
-func (provider) GetActions(context.Context, resourcev2.AccessRoute, string) ([]action.Descriptor, error) {
+func (provider) GetActions(_ context.Context, _ resourcev2.AccessRoute, typ string) ([]action.Descriptor, error) {
+	if typ == "" {
+		return []action.Descriptor{{
+			ID: "rebuild", Label: "Rebuild", Scope: action.ScopeConnection, Effect: action.EffectWrite, Streaming: true,
+			ParamsSchema: &action.Schema{},
+		}}, nil
+	}
 	return []action.Descriptor{{
 		ID: "restart", Label: "Restart", Scope: action.ScopeInstance, Effect: action.EffectWrite,
 		ParamsSchema: &action.Schema{}, Presentation: &action.Presentation{AgentOnly: true},

@@ -13,32 +13,32 @@ import (
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
 
-// gatedAnnouncements lists every combination of the announcements that gate a part of the catalog: point reads, search
-// metadata, type presentation, status conditions, agent values and mutation dry runs. A feature is added here when its
-// declarations are gated the same way.
-func gatedAnnouncements() []string {
-	traits := []string{
+// gatedTraits are the announcements that gate a part of the catalog: point reads, search metadata, type presentation,
+// status conditions, agent values, mutation dry runs, deleted contents and type plurals. A feature is added here when
+// its declarations are gated the same way.
+func gatedTraits() []string {
+	return []string{
 		"pointReads", "searchMetadata", "typePresentation", "statusConditions", "agentValues", "mutationDryRun",
 		"deletesContents", "typePlural",
 	}
-	out := make([]string, 0, 1<<len(traits))
-	for mask := range 1 << len(traits) {
-		var announced []string
-		for i, trait := range traits {
-			if mask&(1<<i) != 0 {
-				announced = append(announced, trait)
-			}
+}
+
+// announcement is the traits of mask, one bit per trait.
+func announcement(traits []string, mask int) string {
+	var announced []string
+	for i, trait := range traits {
+		if mask&(1<<i) != 0 {
+			announced = append(announced, trait)
 		}
-		out = append(out, strings.Join(announced, ","))
 	}
-	return out
+	return strings.Join(announced, ",")
 }
 
 // A catalog that a host was sent with some gated declarations is confirmed only to a host whose announcement gives the
-// same declarations: for each pair of announcements, the token of the first is a confirmation for the second exactly
-// when the two are equal. One rule holds for point reads, search metadata, type presentation, status conditions, agent
-// values and mutation dry runs together. The provider states the dry run trait and its catalog declares one, so the
-// flag is what the announcement of that feature gates.
+// same declarations: a token confirms the announcement it was issued for, and none that differs from it in one feature.
+// A feature that the token does not hold shows there. It is asked from no feature, from all, and from each alone: every
+// pair of 2^n announcements would take four times as long for each feature. The provider states the dry run trait and
+// its catalog declares one, so the flag is what the announcement of that feature gates.
 func TestCatalogConfirmationHoldsOnlyForTheSameAnnouncementOfEveryGatedFeature(t *testing.T) {
 	provider := &dryRunSnapshotProvider{}
 	provider.stated.Store(true)
@@ -81,8 +81,18 @@ func TestCatalogConfirmationHoldsOnlyForTheSameAnnouncementOfEveryGatedFeature(t
 	// A host confirms only what it could have been sent in full, so every call announces the traits a catalog
 	// confirmation needs besides the ones under test.
 	const base = "derivedFacts,environmentIdentity,historyDeclarations,linkKeys,"
-	for _, first := range gatedAnnouncements() {
-		for _, second := range gatedAnnouncements() {
+	traits := gatedTraits()
+	bases := []int{0, 1<<len(traits) - 1}
+	for i := range traits {
+		bases = append(bases, 1<<i)
+	}
+	for _, from := range bases {
+		others := []int{from}
+		for i := range traits {
+			others = append(others, from^1<<i)
+		}
+		for _, to := range others {
+			first, second := announcement(traits, from), announcement(traits, to)
 			t.Run(first+" then "+second, func(t *testing.T) {
 				// The server keeps one slot, which a full read replaces: each pair starts from its own token.
 				full, token := read(base+first, fullCatalog)
@@ -91,7 +101,7 @@ func TestCatalogConfirmationHoldsOnlyForTheSameAnnouncementOfEveryGatedFeature(t
 				}
 				again, _ := read(base+second, token)
 				confirmed := again.GetCatalog() == nil
-				if want := first == second; confirmed != want {
+				if want := from == to; confirmed != want {
 					t.Fatalf("a token issued for %q confirmed a host that announces %q = %v, want %v",
 						first, second, confirmed, want)
 				}

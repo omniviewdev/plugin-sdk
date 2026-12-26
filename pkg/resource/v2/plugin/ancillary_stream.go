@@ -279,12 +279,13 @@ func (a *actionRelay) terminalEvent(ctx context.Context, producerErr error) (eve
 	case errors.Is(a.cause, errDeadline):
 		// A run past its deadline may have written, unless its producer proves that it did not.
 		typ := sdkaction.EventUnknown
+		failure := &resourcev2.ResourceOperationError{Code: timeoutCode, Message: actionDeadlineMessage}
 		if actionoutcome.IsRefused(producerErr) {
-			typ = sdkaction.EventError
+			typ, failure.Err = sdkaction.EventError, producerErr
 		}
 		return sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
 			Type:  typ,
-			Error: &resourcev2.ResourceOperationError{Code: "TIMEOUT", Message: actionDeadlineMessage},
+			Error: failure,
 		}, true
 	case a.cause != nil:
 		return event, false
@@ -295,9 +296,13 @@ func (a *actionRelay) terminalEvent(ctx context.Context, producerErr error) (eve
 	if actionoutcome.IsUnknown(answered) {
 		typ = sdkaction.EventUnknown
 	}
+	failure := actionFailure(ctx, answered)
+	if actionoutcome.IsRefused(answered) {
+		failure.Err = answered // The proof stays with the event.
+	}
 	return sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
 		Type:  typ,
-		Error: actionFailure(ctx, answered),
+		Error: failure,
 	}, true
 }
 
@@ -464,6 +469,8 @@ func (c *Client) streamAction(
 type actionStreamSequence struct {
 	ready    bool
 	affected sdkaction.AffectedSequence
+	// named says that the producer named a resource it wrote to: nothing proves afterwards that the run wrote nothing.
+	named bool
 }
 
 // receiveActionEvent admits one envelope, readiness transition, event shape, and
@@ -535,6 +542,7 @@ func (s *ancillaryServer) sendActionEvent(
 		if err := sequence.affected.Accept(v.Affected); err != nil {
 			return affectedFrameError(err)
 		}
+		sequence.named = sequence.named || len(v.Affected.Resources) > 0
 		// Older peers cannot read this event or its payload.
 		if !announcesActionReceipts(ctx) {
 			return nil
@@ -572,6 +580,8 @@ func (s *ancillaryServer) sendActionEvent(
 		if announcesActionCancellation(ctx) {
 			out.ErrorMessage = carriedMessage(v.Error)
 		}
+		out.WriteRefused = v.Type == sdkaction.EventError && !sequence.named && resourcev2.IsWriteRefused(v.Error) &&
+			announcesFeature(ctx, resourcev2.FeatureStreamWriteProof)
 	}
 	if v.Data != nil {
 		p, err := resourcev2.ToProtoValue(*v.Data)
@@ -659,6 +669,9 @@ const genericActionFailure = "action operation failed"
 // action did not fail as far as anyone knows, its outcome is not known.
 const unknownActionOutcome = "action outcome is not known"
 
+// errNothingWritten is the cause of an action error that came with the proof that nothing was written.
+var errNothingWritten = errors.New("the plugin proved that nothing was written")
+
 func decodeActionEvent(
 	p *resourcepb.ActionStreamEvent, ready *bool, keepsRuns bool,
 ) (sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation], error) {
@@ -729,6 +742,12 @@ func decodeActionEvent(
 		v.Error = &resourcev2.ResourceOperationError{Code: p.ErrorCode, Message: message}
 	} else if p.ErrorMessage != "" {
 		return zero, invalid("action error message without a classification")
+	}
+	if p.GetWriteRefused() {
+		if v.Type != sdkaction.EventError || v.Error == nil {
+			return zero, invalid("only an action error can prove that nothing was written")
+		}
+		v.Error.Err = actionoutcome.MarkRefused(errNothingWritten)
 	}
 	if err := validateActionEventShape(v); err != nil {
 		return zero, err
