@@ -19,6 +19,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/descriptorpb"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/interceptors"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
@@ -86,6 +87,12 @@ func host(address string) error {
 	call("catalog", err)
 	if len(catalog.Types) == 0 {
 		call("catalog", errors.New("no types"))
+	}
+	actions, err := resources.GetActions(resourcev2.WithCatalogRevision(ctx, catalog.Revision),
+		resourcev2.AccessRoute{Connection: "one"}, "thing")
+	call("actions", err)
+	if len(actions) == 0 {
+		call("actions", errors.New("none"))
 	}
 	list, err := sessions.ListPortForwardSessions(pctx)
 	call("list sessions", err)
@@ -175,4 +182,8 @@ func (provider) Catalog(context.Context, resourcev2.CatalogRequest) (resourcev2.
 			Capabilities:       []resourcev2.Capability{},
 		}},
 	}, nil
+}
+
+func (provider) GetActions(context.Context, resourcev2.AccessRoute, string) ([]action.Descriptor, error) {
+	return []action.Descriptor{{ID: "restart", Label: "Restart", Scope: action.ScopeInstance, Effect: action.EffectWrite}}, nil
 }

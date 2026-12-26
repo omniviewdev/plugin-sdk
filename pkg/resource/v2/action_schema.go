@@ -43,9 +43,15 @@ func validateActionDescriptorRequest(request ActionRequest, descriptor sdkaction
 }
 
 // pinsDescriptor reports whether a run pinned to pinned is a run of declared: of the declaration as it is, or as a host
-// that does not read the form hints was sent it.
+// that does not read the form hints, or who an action is for, was sent it.
 func pinsDescriptor(pinned, declared sdkaction.Descriptor) bool {
-	return equalActionDescriptors(pinned, declared) || equalActionDescriptors(pinned, declared.WithoutFormHints())
+	if equalActionDescriptors(pinned, declared) || equalActionDescriptors(pinned, declared.WithoutFormHints()) {
+		return true
+	}
+	if declared.Presentation == nil || !declared.Presentation.AgentOnly {
+		return false
+	}
+	return pinsDescriptor(pinned, declared.WithoutAgentOnly())
 }
 
 func equalActionDescriptors(a, b sdkaction.Descriptor) bool {

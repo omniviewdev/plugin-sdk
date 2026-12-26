@@ -100,6 +100,7 @@ func TestExpectedDescriptorEqualityCoversNewMembers(t *testing.T) {
 		"bulk":            func(d *sdkaction.Descriptor) { d.Bulk = true },
 		"palette opt-out": func(d *sdkaction.Descriptor) { d.Presentation.Palette = &off },
 		"agent opt-out":   func(d *sdkaction.Descriptor) { d.Presentation.Agent = &off },
+		"agent only":      func(d *sdkaction.Descriptor) { d.Presentation.AgentOnly = true },
 		"hidden":          func(d *sdkaction.Descriptor) { d.Hidden = true },
 		"group":           func(d *sdkaction.Descriptor) { d.Group = "h" },
 		"order":           func(d *sdkaction.Descriptor) { d.Order = 4 },

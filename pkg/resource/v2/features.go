@@ -216,6 +216,10 @@ const (
 	// It asks the host to show the defaults that a run fills in, so the host announces it with
 	// plugin.Client.Announce. The SDK announces it for no host.
 	FeatureActionFormHints Feature = "actionFormHints"
+	// FeatureActionAgentOnly is announced by a host that reads action.Presentation.AgentOnly. A plugin sends it only on
+	// calls that announce it: a host from before it refuses a catalog that carries one, so it is sent the action
+	// without it, and offers it to people too.
+	FeatureActionAgentOnly Feature = "actionAgentOnly"
 	// FeatureAgentValues is announced by a host that reads
 	// ResourceType.AgentValues. A plugin sends the member only on calls that
 	// announce it, so a host that predates it never receives a field its strict
@@ -319,6 +323,7 @@ var knownFeatures = []Feature{
 	FeatureDeletesContents,
 	FeatureSessionProgress,
 	FeatureTypePlural,
+	FeatureActionAgentOnly,
 }
 
 // KnownFeatures returns every transport trait that this SDK announces or states, in the order of the table. Each call
@@ -359,6 +364,7 @@ var negotiatedFeatures = []Feature{
 	FeatureDeletesContents,
 	FeatureSessionProgress,
 	FeatureTypePlural,
+	FeatureActionAgentOnly,
 }
 
 // NegotiatedFeatures returns the traits that are announced before they are stated, in the order of the table. Each

@@ -95,6 +95,13 @@ type Presentation struct {
 	Primary bool  `json:"primary,omitempty"`
 	Palette *bool `json:"palette,omitempty"`
 	Agent   *bool `json:"agent,omitempty"`
+	// AgentOnly offers the action to agents and to no person: a host leaves it, and its preview, out of every menu,
+	// button, palette, batch and shortcut. It is no protection: a page of the plugin can still run it, and a person
+	// still sees its runs. Use it for the finite form of an action that a person has as a stream. An action that no
+	// agent is offered cannot be agent-only (see AgentEligible): on a connection or for the plugin it also sets Agent
+	// to true, without which no agent is offered it. A plugin sends it only to a host that announced
+	// resource/v2.FeatureActionAgentOnly; any other host offers the action to people too.
+	AgentOnly bool `budget:"free-when-absent" json:"agentOnly,omitempty"`
 }
 
 // Availability is advisory availability for the UI. It never authorises: the conditions
@@ -239,6 +246,28 @@ func (d Descriptor) AgentEligible() bool {
 	default:
 		return false
 	}
+}
+
+// PersonEligible reports whether a host offers an action to a person. It is false for a hidden one and for one that is
+// for agents alone.
+func (d Descriptor) PersonEligible() bool {
+	return !d.Hidden && (d.Presentation == nil || !d.Presentation.AgentOnly)
+}
+
+// WithoutAgentOnly returns the descriptor without Presentation.AgentOnly: what a host that does not announce it is
+// sent, and therefore what such a host pins a run to. The descriptor itself is not changed, and one that does not
+// state it is returned as it is.
+func (d Descriptor) WithoutAgentOnly() Descriptor {
+	if d.Presentation == nil || !d.Presentation.AgentOnly {
+		return d
+	}
+	p := *d.Presentation
+	p.AgentOnly = false
+	d.Presentation = &p
+	if p == (Presentation{}) {
+		d.Presentation = nil
+	}
+	return d
 }
 
 // MinInterval is the shortest time a host lets pass between two runs that Follows causes:

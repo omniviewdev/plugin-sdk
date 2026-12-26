@@ -46,11 +46,13 @@ func TestFormHintsReachOnlyHostsThatAnnouncedThem(t *testing.T) {
 	}
 }
 
-// An action's events carry presentations too, and so pinned descriptors: they leave the plugin without the hints.
-func TestNoActionEventCarriesFormHints(t *testing.T) {
+// An action's events carry presentations too, and so pinned descriptors: they leave the plugin without the hints, and
+// without saying whom an action is for.
+func TestNoActionEventCarriesWhatAnOlderHostRefuses(t *testing.T) {
 	again := scriptedRequest("stream", "")
 	again.ExpectedDescriptor = &sdkaction.Descriptor{
 		ID: "stream", Label: "Stream", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead, FormState: "read-scale",
+		Presentation: &sdkaction.Presentation{AgentOnly: true},
 		ParamsSchema: &sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{
 			"force": {Type: sdkaction.SchemaBoolean, Title: "Force it", Default: json.RawMessage(`true`)},
 		}},
@@ -78,7 +80,7 @@ func TestNoActionEventCarriesFormHints(t *testing.T) {
 	if !strings.Contains(sent, `"expectedDescriptor"`) {
 		t.Fatalf("no pin was sent: %s", sent)
 	}
-	for _, hint := range []string{`"formState"`, "Force it", `"default"`} {
+	for _, hint := range []string{`"formState"`, "Force it", `"default"`, `"agentOnly"`} {
 		if strings.Contains(sent, hint) {
 			t.Errorf("an event carries %s: %s", hint, sent)
 		}
