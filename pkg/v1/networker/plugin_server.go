@@ -63,7 +63,7 @@ func (s *PluginServer) GetSupportedPortForwardTargets(
 ) (*networkerpb.GetSupportedPortForwardTargetsResponse, error) {
 	resp, err := s.Impl.GetSupportedPortForwardTargets(types.PluginContextFromContext(ctx))
 	if err != nil {
-		return nil, status.Errorf(grpcCodeForNetworkerError(err), "%v", err)
+		return nil, networkRPCError(err)
 	}
 
 	return &networkerpb.GetSupportedPortForwardTargetsResponse{
@@ -279,15 +279,18 @@ func sessionFor(ctx context.Context, session *PortForwardSession) (*networkerpb.
 	}
 	if !resourceplugin.Announced(ctx, resourcev2.FeatureSessionProgress) {
 		encoded.Reconnecting = false
-		encoded.Reason = nil
+		encoded.Reason = networkerpb.PortForwardReason_PORT_FORWARD_REASON_UNSPECIFIED
 	}
 	return encoded, nil
 }
 
+// networkRPCError is err for a caller: its class and never its text. What a login or a
+// tunnel says can hold a sign-in code, a credential or an address, and a host logs what
+// it gets.
 func networkRPCError(err error) error {
 	var domain *resourcev2.ResourceOperationError
 	if errors.As(err, &domain) {
 		return resourceplugin.ResourceRPCError(err)
 	}
-	return status.Errorf(grpcCodeForNetworkerError(err), "%v", err)
+	return status.Error(grpcCodeForNetworkerError(err), "port forward request failed")
 }

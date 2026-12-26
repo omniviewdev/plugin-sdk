@@ -6,14 +6,14 @@
     "proto"
   ],
   "direction": "both",
-  "digest": "sha256:199146800dab6b4d7b6d4ac527ac4e9da4e1c0c7c47dd2466fd083895e40b27b",
+  "digest": "sha256:b9dab099dbc28d8dcf7095f6294582be2ac5637728b427f4365d1a1bef8c486a",
   "items": [
     {
       "key": "enum:omniview.sdk.networker.v1.PortForwardProtocol",
       "since": 1
     },
     {
-      "key": "enum:omniview.sdk.networker.v1.PortForwardReason.Code",
+      "key": "enum:omniview.sdk.networker.v1.PortForwardReason",
       "since": 2
     },
     {
@@ -31,14 +31,6 @@
     {
       "key": "field:omniview.sdk.networker.v1.GetSupportedPortForwardTargetsResponse.resources=1:repeated:string:json=resources",
       "since": 1
-    },
-    {
-      "key": "field:omniview.sdk.networker.v1.PortForwardReason.code=1:singular:omniview.sdk.networker.v1.PortForwardReason.Code:json=code",
-      "since": 2
-    },
-    {
-      "key": "field:omniview.sdk.networker.v1.PortForwardReason.text=2:singular:string:json=text",
-      "since": 2
     },
     {
       "key": "field:omniview.sdk.networker.v1.PortForwardResourceConnection.connection_id=1:singular:string:json=connectionId",
@@ -205,10 +197,6 @@
       "since": 1
     },
     {
-      "key": "message:omniview.sdk.networker.v1.PortForwardReason",
-      "since": 2
-    },
-    {
       "key": "message:omniview.sdk.networker.v1.PortForwardResourceConnection",
       "since": 1
     },
@@ -297,43 +285,51 @@
       "since": 1
     },
     {
-      "key": "value:omniview.sdk.networker.v1.PortForwardReason.Code.CODE_ACCESS_DENIED=8",
+      "key": "value:omniview.sdk.networker.v1.PortForwardReason.PORT_FORWARD_REASON_ACCESS_DENIED=8",
       "since": 2
     },
     {
-      "key": "value:omniview.sdk.networker.v1.PortForwardReason.Code.CODE_LOGIN_FAILED=5",
+      "key": "value:omniview.sdk.networker.v1.PortForwardReason.PORT_FORWARD_REASON_LOGIN_FAILED=5",
       "since": 2
     },
     {
-      "key": "value:omniview.sdk.networker.v1.PortForwardReason.Code.CODE_LOGIN_PENDING=9",
+      "key": "value:omniview.sdk.networker.v1.PortForwardReason.PORT_FORWARD_REASON_LOGIN_PENDING=9",
       "since": 2
     },
     {
-      "key": "value:omniview.sdk.networker.v1.PortForwardReason.Code.CODE_PORT_REMOVED=4",
+      "key": "value:omniview.sdk.networker.v1.PortForwardReason.PORT_FORWARD_REASON_PORT_REMOVED=4",
       "since": 2
     },
     {
-      "key": "value:omniview.sdk.networker.v1.PortForwardReason.Code.CODE_TARGET_DELETED=1",
+      "key": "value:omniview.sdk.networker.v1.PortForwardReason.PORT_FORWARD_REASON_TARGET_DELETED=1",
       "since": 2
     },
     {
-      "key": "value:omniview.sdk.networker.v1.PortForwardReason.Code.CODE_TARGET_FINISHED=2",
+      "key": "value:omniview.sdk.networker.v1.PortForwardReason.PORT_FORWARD_REASON_TARGET_FINISHED=2",
       "since": 2
     },
     {
-      "key": "value:omniview.sdk.networker.v1.PortForwardReason.Code.CODE_TARGET_NOT_RUNNING=3",
+      "key": "value:omniview.sdk.networker.v1.PortForwardReason.PORT_FORWARD_REASON_TARGET_NOT_RUNNING=3",
       "since": 2
     },
     {
-      "key": "value:omniview.sdk.networker.v1.PortForwardReason.Code.CODE_TUNNEL_LOST=7",
+      "key": "value:omniview.sdk.networker.v1.PortForwardReason.PORT_FORWARD_REASON_TARGET_SCALED_TO_ZERO=10",
       "since": 2
     },
     {
-      "key": "value:omniview.sdk.networker.v1.PortForwardReason.Code.CODE_UNREACHABLE=6",
+      "key": "value:omniview.sdk.networker.v1.PortForwardReason.PORT_FORWARD_REASON_TARGET_STARTING=11",
       "since": 2
     },
     {
-      "key": "value:omniview.sdk.networker.v1.PortForwardReason.Code.CODE_UNSPECIFIED=0",
+      "key": "value:omniview.sdk.networker.v1.PortForwardReason.PORT_FORWARD_REASON_TUNNEL_LOST=7",
+      "since": 2
+    },
+    {
+      "key": "value:omniview.sdk.networker.v1.PortForwardReason.PORT_FORWARD_REASON_UNREACHABLE=6",
+      "since": 2
+    },
+    {
+      "key": "value:omniview.sdk.networker.v1.PortForwardReason.PORT_FORWARD_REASON_UNSPECIFIED=0",
       "since": 2
     },
     {

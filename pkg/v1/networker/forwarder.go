@@ -36,6 +36,9 @@ import (
 // broke before Ready. The manager reads it from the start until the session ends,
 // so a send must also wait for the end of ctx. An error on ErrCh that is or wraps
 // an *EndError gives the session its Reason.
+//
+// SessionID is optional: at most 64 ASCII letters, digits and "-". The manager makes
+// one where it is empty or anything else.
 type ForwarderResult struct {
 	SessionID string
 	LocalHost string

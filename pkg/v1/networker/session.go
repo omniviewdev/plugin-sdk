@@ -192,8 +192,7 @@ func (e *sessionEntry) transition(to SessionState, reason Reason) error {
 		return NewInvalidStateTransitionError(e.session.ID, from, to)
 	}
 	e.session.State = to
-	e.session.Reconnecting = false
-	e.session.Reason = reason
+	e.session.Reconnecting, e.session.Reason = standing(to, false, reason)
 	e.session.UpdatedAt = time.Now()
 	return nil
 }
@@ -205,8 +204,7 @@ func (e *sessionEntry) update(update ForwarderUpdate) {
 	if e.session.State != SessionStateActive {
 		return
 	}
-	e.session.Reconnecting = update.Reconnecting
-	e.session.Reason = update.Reason
+	e.session.Reconnecting, e.session.Reason = standing(SessionStateActive, update.Reconnecting, update.Reason)
 	e.session.UpdatedAt = time.Now()
 }
 
@@ -275,8 +273,8 @@ type PortForwardSession struct {
 	Encryption     PortForwardSessionEncryption `json:"encryption"`
 	LocalHost      string                       `json:"local_host,omitempty"`
 	// Reason is why the session looks for its tunnel again, or why it FAILED, if the
-	// plugin says so.
-	Reason     Reason `json:"reason,omitzero"`
+	// plugin says so. A session that failed without one ended, and why is not known.
+	Reason     Reason `json:"reason,omitempty"`
 	LocalPort  int32  `json:"local_port"`
 	RemotePort int32  `json:"remote_port"`
 	// Reconnecting means that nothing is forwarded while the plugin looks for the
@@ -295,9 +293,10 @@ func (s *PortForwardSession) ToProto() (*networkerpb.PortForwardSession, error) 
 	if err := validateResourceSession(*s); err != nil {
 		return nil, err
 	}
+	reconnecting, reason := standing(s.State, s.Reconnecting, s.Reason)
 	metadata := *s
 	metadata.Connection = nil
-	metadata.Reason = Reason{}
+	metadata.Reason = ReasonUnspecified
 	if err := resourcev2.ValidateMetadata(metadata); err != nil {
 		return nil, err
 	}
@@ -312,8 +311,8 @@ func (s *PortForwardSession) ToProto() (*networkerpb.PortForwardSession, error) 
 		LocalHost:    s.LocalHost,
 		LocalPort:    s.LocalPort,
 		RemotePort:   s.RemotePort,
-		Reconnecting: s.Reconnecting,
-		Reason:       s.Reason.toProto(),
+		Reconnecting: reconnecting,
+		Reason:       reasons[reason],
 	}
 	if _, ok := resourceConnection(s.Connection); ok {
 		if err := session.CreatedAt.CheckValid(); err != nil {
@@ -413,21 +412,23 @@ func NewPortForwardSessionFromProto(s *networkerpb.PortForwardSession) (*PortFor
 		updatedAt = s.GetUpdatedAt().AsTime()
 	}
 
+	state := sessionStateFromProto(s.GetState())
+	reconnecting, reason := standing(state, s.GetReconnecting(), reasonFromProto(s.GetReason()))
 	return &PortForwardSession{
 		ID:             s.GetId(),
 		CreatedAt:      createdAt,
 		UpdatedAt:      updatedAt,
 		Labels:         s.GetLabels(),
 		Protocol:       PortForwardProtocolFromProto(s.GetProtocol()),
-		State:          sessionStateFromProto(s.GetState()),
+		State:          state,
 		Encryption:     PortForwardSessionEncryptionFromProto(s.GetEncryption()),
 		ConnectionType: connectionType,
 		Connection:     connection,
 		LocalHost:      s.GetLocalHost(),
 		LocalPort:      s.GetLocalPort(),
 		RemotePort:     s.GetRemotePort(),
-		Reconnecting:   s.GetReconnecting(),
-		Reason:         reasonFromProto(s.GetReason()),
+		Reconnecting:   reconnecting,
+		Reason:         reason,
 	}, nil
 }
 

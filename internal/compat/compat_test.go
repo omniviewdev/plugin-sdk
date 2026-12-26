@@ -203,7 +203,7 @@ func serveThisSDK(t *testing.T) string {
 		})
 	require.NoError(t, err)
 	updates <- networker.ForwarderUpdate{
-		Reconnecting: true, Reason: networker.Reason{Code: networker.ReasonTunnelLost, Text: "Tunnel lost"},
+		Reconnecting: true, Reason: networker.ReasonTunnelLost,
 	}
 	require.Eventually(t, func() bool {
 		now, gone := manager.GetPortForwardSession(nil, session.ID)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -368,8 +369,11 @@ func (m *Manager) createPortForwardSession(
 	}
 
 	// Use session ID from the forwarder if it provided one, otherwise use ours.
-	if result.SessionID != "" {
-		sessionID = result.SessionID
+	if stated := result.SessionID; validSessionID(stated) {
+		sessionID = stated
+	} else if stated != "" {
+		m.log.Warnw(ctx, "port forwarder stated an id that is none; the session keeps its own",
+			"session_id", sessionID)
 	}
 
 	stands, readinessErr := m.waitForwarderReady(ctx, result)
@@ -385,6 +389,8 @@ func (m *Manager) createPortForwardSession(
 	}
 
 	now := m.clock.Now()
+	m.warnUnknown(ctx, sessionID, stands.Reason)
+	reconnecting, reason := standing(SessionStateActive, stands.Reconnecting, stands.Reason)
 	entry := &sessionEntry{
 		session: PortForwardSession{
 			CreatedAt:      now,
@@ -399,8 +405,8 @@ func (m *Manager) createPortForwardSession(
 			LocalHost:      m.statedLocalHost(ctx, sessionID, result.LocalHost),
 			LocalPort:      opts.LocalPort,
 			RemotePort:     opts.RemotePort,
-			Reconnecting:   stands.Reconnecting,
-			Reason:         m.statedReason(ctx, sessionID, stands.Reason),
+			Reconnecting:   reconnecting,
+			Reason:         reason,
 		},
 		ctx:    ctx,
 		cancel: cancel,
@@ -600,11 +606,11 @@ func (m *Manager) monitorSession(entry *sessionEntry, updates <-chan ForwarderUp
 				updates = nil
 				continue
 			}
-			update.Reason = m.statedReason(entry.ctx, entry.session.ID, update.Reason)
+			m.warnUnknown(entry.ctx, entry.session.ID, update.Reason)
 			entry.update(update)
 		case <-entry.ctx.Done():
 			// Session context cancelled (e.g. via ClosePortForwardSession or StopAll).
-			m.endSession(entry, SessionStateStopped, Reason{})
+			m.endSession(entry, SessionStateStopped, ReasonUnspecified)
 			return
 		case err := <-errCh:
 			m.forwarderEnded(entry, err)
@@ -613,29 +619,40 @@ func (m *Manager) monitorSession(entry *sessionEntry, updates <-chan ForwarderUp
 	}
 }
 
+// maxSessionIDBytes bounds the id that a forwarder states.
+const maxSessionIDBytes = 64
+
+// validSessionID reports whether an id is only that: letters, digits and "-" of ASCII.
+func validSessionID(id string) bool {
+	return id != "" && len(id) <= maxSessionIDBytes && !strings.ContainsFunc(id, func(r rune) bool {
+		return r != '-' && (r < '0' || r > '9') && (r < 'a' || r > 'z') && (r < 'A' || r > 'Z')
+	})
+}
+
+// errorClass is what a log says of an error that a forwarder, a login or a plugin made.
+func errorClass(err error) string { return grpcCodeForNetworkerError(err).String() }
+
 // forwarderEnded ends the session of a forwarder that ended with err, or cleanly
 // where err is nil: sent, or read from a closed channel.
 func (m *Manager) forwarderEnded(entry *sessionEntry, err error) {
 	if err == nil {
-		m.endSession(entry, SessionStateStopped, Reason{})
+		m.endSession(entry, SessionStateStopped, ReasonUnspecified)
 		return
 	}
 	// Intentional shutdown sentinels — treat as clean stop, not failure.
 	if isIntentionalStop(err) || isIntentionalStop(context.Cause(entry.ctx)) {
-		m.log.Debugw(entry.ctx, "monitor: intentional stop", "session_id", entry.session.ID, "cause", err)
-		m.endSession(entry, SessionStateStopped, Reason{})
+		m.log.Debugw(entry.ctx, "monitor: intentional stop", "session_id", entry.session.ID)
+		m.endSession(entry, SessionStateStopped, ReasonUnspecified)
 		return
 	}
-	m.log.Errorw(entry.ctx, "port forward session failed", "session_id", entry.session.ID, "error", err)
+	// Its class alone: the text of what a forwarder ends with can hold what a login printed.
+	m.log.Errorw(entry.ctx, "port forward session failed", "session_id", entry.session.ID,
+		"error_type", fmt.Sprintf("%T", err), "error_class", errorClass(err))
 	var reason Reason
 	var end *EndError
 	if errors.As(err, &end) && end != nil {
-		reason = m.statedReason(entry.ctx, entry.session.ID, end.Reason)
-		if reason.Code == ReasonLoginPending {
-			m.log.Warnw(entry.ctx, "port forwarder ended with a login that is awaited; the session states no code",
-				"session_id", entry.session.ID)
-			reason.Code = ReasonUnspecified
-		}
+		reason = end.Reason
+		m.warnUnknown(entry.ctx, entry.session.ID, reason)
 	}
 	m.endSession(entry, SessionStateFailed, reason)
 }
@@ -665,7 +682,7 @@ func (m *Manager) ClosePortForwardSession(
 	m.mu.Unlock()
 
 	entry.cancel(ErrSessionClosed)
-	if err := entry.transition(SessionStateStopped, Reason{}); err != nil {
+	if err := entry.transition(SessionStateStopped, ReasonUnspecified); err != nil {
 		m.log.Debugw(context.Background(), "port forward stop transition rejected",
 			"session_id", sessionID, "error_type", fmt.Sprintf("%T", err))
 	}
@@ -682,7 +699,7 @@ func (m *Manager) StopAll() {
 	m.stopped = true
 	for id, entry := range m.sessions {
 		entry.cancel(ErrManagerStopped)
-		if err := entry.transition(SessionStateStopped, Reason{}); err != nil {
+		if err := entry.transition(SessionStateStopped, ReasonUnspecified); err != nil {
 			m.log.Debugw(context.Background(), "port forward stop transition rejected",
 				"session_id", id, "error_type", fmt.Sprintf("%T", err))
 		}

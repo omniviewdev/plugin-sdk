@@ -61,25 +61,22 @@ message PortForwardSession {
   }
 }
 
-message PortForwardReason {
-  // A reader takes a code that it does not know as CODE_UNSPECIFIED.
-  enum Code {
-    CODE_UNSPECIFIED = 0;
-    CODE_TARGET_DELETED = 1;
-    CODE_TARGET_FINISHED = 2;
-    CODE_TARGET_NOT_RUNNING = 3;
-    CODE_PORT_REMOVED = 4;
-    CODE_LOGIN_FAILED = 5;
-    CODE_UNREACHABLE = 6;
-    CODE_TUNNEL_LOST = 7;
-    CODE_ACCESS_DENIED = 8;
-    CODE_LOGIN_PENDING = 9;
-  }
-  Code code = 1;
-  // A few words of the plugin for a person, at most 80 bytes: never the text of
-  // an error, no address and no credential. A reader words the code itself, and
-  // shows these as the plugin's or not at all.
-  string text = 2;
+// Why a session looks for its tunnel again, or why it failed. It is a code and never
+// words of the plugin: what a login or a tunnel says can hold a sign-in code, a
+// credential or an address. A reader takes a code that it does not know as unspecified.
+enum PortForwardReason {
+  PORT_FORWARD_REASON_UNSPECIFIED = 0;
+  PORT_FORWARD_REASON_TARGET_DELETED = 1;
+  PORT_FORWARD_REASON_TARGET_FINISHED = 2;
+  PORT_FORWARD_REASON_TARGET_NOT_RUNNING = 3;
+  PORT_FORWARD_REASON_PORT_REMOVED = 4;
+  PORT_FORWARD_REASON_LOGIN_FAILED = 5;
+  PORT_FORWARD_REASON_UNREACHABLE = 6;
+  PORT_FORWARD_REASON_TUNNEL_LOST = 7;
+  PORT_FORWARD_REASON_ACCESS_DENIED = 8;
+  PORT_FORWARD_REASON_LOGIN_PENDING = 9;
+  PORT_FORWARD_REASON_TARGET_SCALED_TO_ZERO = 10;
+  PORT_FORWARD_REASON_TARGET_STARTING = 11;
 }
 
 enum PortForwardProtocol {

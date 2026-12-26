@@ -1349,14 +1349,14 @@
         "proto"
       ],
       "direction": "both",
-      "digest": "sha256:199146800dab6b4d7b6d4ac527ac4e9da4e1c0c7c47dd2466fd083895e40b27b",
+      "digest": "sha256:b9dab099dbc28d8dcf7095f6294582be2ac5637728b427f4365d1a1bef8c486a",
       "items": [
         {
           "key": "enum:omniview.sdk.networker.v1.PortForwardProtocol",
           "since": 1
         },
         {
-          "key": "enum:omniview.sdk.networker.v1.PortForwardReason.Code",
+          "key": "enum:omniview.sdk.networker.v1.PortForwardReason",
           "since": 2
         },
         {
@@ -1370,10 +1370,6 @@
         {
           "key": "message:omniview.sdk.networker.v1.GetSupportedPortForwardTargetsResponse",
           "since": 1
-        },
-        {
-          "key": "message:omniview.sdk.networker.v1.PortForwardReason",
-          "since": 2
         },
         {
           "key": "message:omniview.sdk.networker.v1.PortForwardResourceConnection",
