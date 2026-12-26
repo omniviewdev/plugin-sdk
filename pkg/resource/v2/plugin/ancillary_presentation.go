@@ -206,7 +206,9 @@ func (s *ancillaryServer) actionCatalog(
 		return nil, err
 	}
 	hints := announcesFeature(ctx, resourcev2.FeatureActionFormHints)
-	if agentOnly := announcesFeature(ctx, resourcev2.FeatureActionAgentOnly); !hints || !agentOnly {
+	agentOnly := announcesFeature(ctx, resourcev2.FeatureActionAgentOnly)
+	reversedBy := announcesFeature(ctx, resourcev2.FeatureActionReversedBy)
+	if !hints || !agentOnly || !reversedBy {
 		v = slices.Clone(v) // The provider's own declarations stay whole.
 		for i := range v {
 			if !hints {
@@ -214,6 +216,9 @@ func (s *ancillaryServer) actionCatalog(
 			}
 			if !agentOnly {
 				v[i] = v[i].WithoutAgentOnly()
+			}
+			if !reversedBy {
+				v[i] = v[i].WithoutReversedBy()
 			}
 		}
 	}

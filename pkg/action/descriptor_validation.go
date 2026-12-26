@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -25,6 +26,7 @@ const (
 	maxConditionKeyBytes        = 128
 	maxFollowTypeBytes          = 256
 	maxFollowDimensionBytes     = 128
+	maxReversedByBytes          = 256
 
 	decimalBase = 10
 )
@@ -148,6 +150,9 @@ func inspectDescriptor(d *Descriptor) (actionFootprint, error) {
 	if d.FormState != "" && (d.ParamsSchema == nil || d.FormState == d.ID) {
 		return actionFootprint{}, errors.New("action form state requires a params schema and another action")
 	}
+	if err := validateReversedBy(d); err != nil {
+		return actionFootprint{}, err
+	}
 	if d.ProgressSchema != nil && !d.Streaming {
 		return actionFootprint{}, errors.New("action progress schema requires streaming")
 	}
@@ -188,9 +193,9 @@ func inspectDescriptor(d *Descriptor) (actionFootprint, error) {
 	size := actionContainer()
 	for _, field := range [...]struct{ name, value string }{
 		{"id", d.ID}, {"label", d.Label}, {"description", d.Description}, {"icon", d.Icon}, {"connectionOwner", d.ConnectionOwner},
-		{"formState", d.FormState},
+		{"formState", d.FormState}, {"reversedBy", d.ReversedBy},
 	} {
-		if (field.name == "connectionOwner" || field.name == "formState") && field.value == "" {
+		if (field.name == "connectionOwner" || field.name == "formState" || field.name == "reversedBy") && field.value == "" {
 			continue
 		}
 		if len(field.value) > maxDescriptorBytes-size.bytes {
@@ -306,6 +311,24 @@ func inspectDescriptorMetadata(d *Descriptor, size *actionFootprint) error {
 	}
 	if d.MinIntervalMs != 0 {
 		size.member("minIntervalMs", actionAtom(len(strconv.AppendUint(integer[:0], uint64(d.MinIntervalMs), decimalBase))))
+	}
+	return nil
+}
+
+// validateReversedBy admits what one descriptor alone can say of its opposite: the id of another action, visible text,
+// on a write. That the other action is one, and of what kind, is a rule of declarations (see resource/v2).
+func validateReversedBy(d *Descriptor) error {
+	id := d.ReversedBy
+	switch {
+	case id == "":
+		return nil
+	case d.Effect != EffectWrite && d.Effect != EffectDestructive:
+		return errors.New("only a write is reversed by an action")
+	case id == d.ID:
+		return errors.New("an action is not reversed by itself")
+	case !validActionText(id, 1, maxReversedByBytes) ||
+		strings.ContainsFunc(id, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }):
+		return errors.New("invalid reversed-by action ID")
 	}
 	return nil
 }

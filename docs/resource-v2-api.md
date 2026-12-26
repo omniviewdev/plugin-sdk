@@ -1159,6 +1159,10 @@ The keys are the plugin's, not the host's. `ApplyConnectionOverlay` and `UpdateC
 - It is no protection. A page of the plugin can still run the action, and a person sees its runs as any other, so give it a label that names the job.
 - The member travels only to a host that announced `actionAgentOnly` (`FeatureActionAgentOnly`). A host that predates it is sent the action without it, and offers it to people too. A run that such a host pins to that form is still a run of your declaration.
 
+## What takes an action back
+
+`Descriptor.ReversedBy` names the action of the same type and scope that takes back what this one did, so that a host can keep what a person left open: `suspend` is reversed by `resume`, `cordon` by `uncordon`, and `drain` by `uncordon` too. Name only an exact opposite; scale and edit have none, since the value from before is not kept. Both actions are writes, and the named one is offered to people: neither hidden nor agent-only. A plugin declares both together, and a declaration that names an action it does not have is refused. A list read later may leave the opposite out, by rights or an optional part of the backend: the member stays, and a host says nothing of it. The member travels only to a host that announced `actionReversedBy` (`FeatureActionReversedBy`); an older one is sent the action without it, and a run that it pins to that form is still a run of your declaration.
+
 ## What an action's form shows
 
 A host draws a form from `ParamsSchema`. Three members, sent only to a host that announces

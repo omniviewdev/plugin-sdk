@@ -45,7 +45,8 @@ type ResourceActionIntent struct {
 }
 
 // WithoutFormHints is the presentation as a plugin sends it: the descriptor each resource-action intent pins carries no
-// form hints, and does not say that an action is for agents alone. Nothing tells these paths what the host reads, and a
+// form hints, and does not say that an action is for agents alone or what takes it back. Nothing tells these paths what
+// the host reads, and a
 // host from before one of them refuses the whole report or event for it. The host holds the declaration, and a pin
 // without them matches it. p is left as it was.
 func (p ActivityPresentation) WithoutFormHints() ActivityPresentation {
@@ -59,7 +60,8 @@ func (p ActivityPresentation) WithoutFormHints() ActivityPresentation {
 			p.Actions, copied = slices.Clone(p.Actions), true
 		}
 		sent := *intent
-		sent.Request.ExpectedDescriptor = new(intent.Request.ExpectedDescriptor.WithoutFormHints().WithoutAgentOnly())
+		pinned := intent.Request.ExpectedDescriptor.WithoutFormHints().WithoutAgentOnly().WithoutReversedBy()
+		sent.Request.ExpectedDescriptor = &pinned
 		p.Actions[i].Intent = &sent
 	}
 	return p

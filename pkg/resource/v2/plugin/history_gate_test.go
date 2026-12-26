@@ -26,8 +26,8 @@ const v037Announces = "scopeValuesWatch,derivedFacts,environmentIdentity,history
 // thisSDKAnnounces is what Client announces on every call: every extension trait
 // this SDK's host side understands.
 const thisSDKAnnounces = beforeConditionsWithoutStatusAnnounces +
-	",conditionsWithoutStatus,deletesContents,sessionProgress,typePlural,actionAgentOnly,startRefusal,connectionWait" +
-	",streamWriteProof"
+	",conditionsWithoutStatus,deletesContents,sessionProgress,typePlural,actionAgentOnly,actionReversedBy" +
+	",startRefusal,connectionWait,streamWriteProof"
 
 // withDuties is what the client of a host announces that does all that a feature can ask of it.
 const withDuties = thisSDKAnnounces + ",activityRun,actionFormHints,connectionTarget"

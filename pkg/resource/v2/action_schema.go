@@ -43,9 +43,12 @@ func validateActionDescriptorRequest(request ActionRequest, descriptor sdkaction
 }
 
 // pinsDescriptor reports whether a run pinned to pinned is a run of declared: of the declaration as it is, or as a host
-// that does not read the form hints, or who an action is for, was sent it.
+// that does not read the form hints, who an action is for, or what takes it back, was sent it.
 func pinsDescriptor(pinned, declared sdkaction.Descriptor) bool {
 	if equalActionDescriptors(pinned, declared) || equalActionDescriptors(pinned, declared.WithoutFormHints()) {
+		return true
+	}
+	if declared.ReversedBy != "" && pinsDescriptor(pinned, declared.WithoutReversedBy()) {
 		return true
 	}
 	if declared.Presentation == nil || !declared.Presentation.AgentOnly {
@@ -241,12 +244,22 @@ func validateResourceActionCatalog(actions []sdkaction.Descriptor, catalogScope 
 	return nil
 }
 
-// validateFormStates holds what a plugin declares to what a form can run: the action that FormState names is declared
+// validateNamedActions holds the actions that a declaration names to what a host can do with them: the one of
+// ReversedBy is declared with the one that names it, is a write of the same scope, and is offered to people.
+//
+// The action that FormState names is declared
 // with the one that names it, is a finite read of the same scope without a confirmation, and requires no input, since a
-// host has none to send. It is a rule of declarations alone: a host that reads a list without the read, as when it
-// resolves one run, shows a form with no state and keeps the action.
-func validateFormStates(actions []sdkaction.Descriptor) error {
+// host has none to send. Both are rules of declarations alone: a host that reads a list without the named action, as
+// when it resolves one run or rights leave one out, keeps the action.
+func validateNamedActions(actions []sdkaction.Descriptor) error {
 	for i := range actions {
+		if reversedBy := actions[i].ReversedBy; reversedBy != "" &&
+			!slices.ContainsFunc(actions, func(opposite sdkaction.Descriptor) bool {
+				return opposite.ID == reversedBy && opposite.Scope == actions[i].Scope && opposite.PersonEligible() &&
+					(opposite.Effect == sdkaction.EffectWrite || opposite.Effect == sdkaction.EffectDestructive)
+			}) {
+			return invalid("action is reversed by no write of the same scope that a person is offered")
+		}
 		id := actions[i].FormState
 		if id != "" && !slices.ContainsFunc(actions, func(read sdkaction.Descriptor) bool {
 			return read.ID == id && read.Scope == actions[i].Scope && read.Effect == sdkaction.EffectRead && !read.Streaming &&
@@ -514,7 +527,7 @@ func validateActionRegistration(
 	if err := validateAuthoredActionCatalog(actions, scope); err != nil {
 		return err
 	}
-	if err := validateFormStates(actions); err != nil {
+	if err := validateNamedActions(actions); err != nil {
 		return err
 	}
 	if err := validateActionPreviews(actions, previews); err != nil {

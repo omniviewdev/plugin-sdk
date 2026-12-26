@@ -44,7 +44,8 @@ var extensionFeatures = []resourcev2.Feature{
 	// Announced by itself: a host that does not read it loses only a warning, and one that only raised its
 	// SDK is not left silently without it.
 	resourcev2.FeatureDeletesContents, resourcev2.FeatureSessionProgress, resourcev2.FeatureTypePlural,
-	resourcev2.FeatureActionAgentOnly, resourcev2.FeatureStartRefusal, resourcev2.FeatureConnectionWait,
+	resourcev2.FeatureActionAgentOnly, resourcev2.FeatureActionReversedBy, resourcev2.FeatureStartRefusal,
+	resourcev2.FeatureConnectionWait,
 	resourcev2.FeatureStreamWriteProof,
 }
 
