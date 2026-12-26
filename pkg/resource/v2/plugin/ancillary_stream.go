@@ -277,10 +277,11 @@ func (a *actionRelay) terminalEvent(ctx context.Context, producerErr error) (eve
 	case errors.Is(a.cause, errCancelRequested):
 		return sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{Type: sdkaction.EventCancelled}, true
 	case errors.Is(a.cause, errDeadline):
-		// A run past its deadline may have written, unless its producer proves that it did not.
+		// A run past its deadline may have written, unless its producer proves that it did not. A run that named a
+		// resource it wrote to has nothing left to prove.
 		typ := sdkaction.EventUnknown
 		failure := &resourcev2.ResourceOperationError{Code: timeoutCode, Message: actionDeadlineMessage}
-		if actionoutcome.IsRefused(producerErr) {
+		if actionoutcome.IsRefused(producerErr) && !a.sequence.named {
 			typ, failure.Err = sdkaction.EventError, producerErr
 		}
 		return sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
@@ -508,8 +509,13 @@ func (c *Client) receiveActionEvent(
 		if err = sequence.affected.Accept(v.Affected); err != nil {
 			return zero, actionoutcome.MarkUnknown(affectedFrameError(err))
 		}
+		sequence.named = sequence.named || len(v.Affected.Resources) > 0
 	} else if err = validators.validateData(v); err != nil {
 		return zero, actionoutcome.MarkUnknown(err)
+	}
+	// What the sending side holds, this side holds too, for a plugin that sends it all the same.
+	if sequence.named && v.Error != nil && resourcev2.IsWriteRefused(v.Error) {
+		return zero, actionoutcome.MarkUnknown(invalid("a run that named a resource cannot prove that nothing was written"))
 	}
 	return v, nil
 }
@@ -690,7 +696,7 @@ func decodeActionEvent(
 	v := sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{Type: sdkaction.EventType(p.Type)}
 	if v.Type == sdkaction.EventAffected {
 		if len(p.AffectedJson) == 0 || p.Data != nil || len(p.ActivityJson) != 0 ||
-			p.ErrorCode != "" || p.ErrorMessage != "" {
+			p.GetErrorCode() != "" || p.GetErrorMessage() != "" || p.GetWriteRefused() {
 			return zero, invalid("affected action event requires only an affected frame")
 		}
 		var frame sdkaction.AffectedFrame

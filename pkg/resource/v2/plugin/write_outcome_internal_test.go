@@ -10,6 +10,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/omniviewdev/plugin-sdk/internal/actionoutcome"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -767,6 +768,72 @@ func TestAnEventThatIsNotAnErrorSendsNoProof(t *testing.T) {
 	}
 	if resourcev2.IsWriteRefused(events[1].Error) {
 		t.Error("an unknown event reads as proven")
+	}
+}
+
+// hostileEvents is the stream of a plugin of another making: it sends these events, whatever the protocol says of them.
+type hostileEvents struct {
+	grpc.ClientStream
+	events []*resourcepb.ActionStreamEvent
+}
+
+func (s *hostileEvents) RecvMsg(m any) error {
+	e, ok := m.(*envelope)
+	if !ok {
+		return errors.New("not an envelope")
+	}
+	into, ok := e.message.(*resourcepb.ActionStreamEvent)
+	if !ok || len(s.events) == 0 {
+		return io.EOF
+	}
+	proto.Merge(into, s.events[0])
+	s.events = s.events[1:]
+	return nil
+}
+
+// The receiving side holds the same rule as the sending side: a proof on anything but an error event, or after a named
+// resource, ends the run as unknown.
+func TestAProofThatCannotStandEndsUnknown(t *testing.T) {
+	frame := func(v receiptTestEvent) *resourcepb.ActionStreamEvent {
+		payload, err := v.Affected.MarshalJSON()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &resourcepb.ActionStreamEvent{
+			Version: contract.ResourceWire, Type: string(sdkaction.EventAffected), AffectedJson: payload,
+		}
+	}
+	ready := &resourcepb.ActionStreamEvent{Version: contract.ResourceWire, Type: string(sdkaction.EventReady)}
+	refusal := &resourcepb.ActionStreamEvent{
+		Version: contract.ResourceWire, Type: string(sdkaction.EventError), ErrorCode: "FORBIDDEN", WriteRefused: true,
+	}
+	marked := frame(affectedEvent(1, "one", sdkaction.DispositionAccepted))
+	marked.WriteRefused = true
+	for name, tt := range map[string]struct {
+		events []*resourcepb.ActionStreamEvent
+		stands bool
+	}{
+		"a proof on a named resource": {[]*resourcepb.ActionStreamEvent{ready, marked}, false},
+		"a proof after a named resource": {[]*resourcepb.ActionStreamEvent{
+			ready, frame(affectedEvent(1, "one", sdkaction.DispositionAccepted)), refusal,
+		}, false},
+		"a proof after a watermark": {[]*resourcepb.ActionStreamEvent{ready, frame(affectedWatermark(1)), refusal}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			stream, sequence, client := &hostileEvents{events: tt.events}, &actionStreamSequence{}, NewClient(nil)
+			var err error
+			for range tt.events {
+				if _, err = client.receiveActionEvent(stream, sequence, actionEventValidators{}); err != nil {
+					break
+				}
+			}
+			if (err == nil) != tt.stands {
+				t.Fatalf("err = %v, want the proof to stand: %v", err, tt.stands)
+			}
+			if err != nil && !actionoutcome.IsUnknown(err) {
+				t.Errorf("the failure is not marked unknown: %v", err)
+			}
+		})
 	}
 }
 
