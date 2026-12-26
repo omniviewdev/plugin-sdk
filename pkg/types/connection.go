@@ -390,7 +390,21 @@ type ConnectionStatus struct {
 	Error string `json:"error"`
 	// Message is a human readable message that describes the status.
 	Details string `json:"details"`
+	// WaitsFor is what a PENDING status waits for, if the plugin says so. Empty is not said.
+	WaitsFor ConnectionWait `budget:"free-when-absent" json:"waitsFor,omitempty"`
 }
+
+// ConnectionWait is what a connection that is PENDING waits for: a code, and never words. The
+// set is closed for a plugin and open for a reader: a later release may add one, and what is
+// no code of the set is not sent, and read as not said.
+type ConnectionWait string
+
+// ConnectionWaitsForLogin is a login that is under way: a program that signs in runs, runs
+// again in a while, or waits for a person, as in a browser.
+const ConnectionWaitsForLogin ConnectionWait = "LOGIN"
+
+// Known reports whether w is a code of this release.
+func (w ConnectionWait) Known() bool { return w == ConnectionWaitsForLogin }
 
 // AllConnectionStatusCodes is a list of all setting types. Necessary for Wails
 // to bind the enums.

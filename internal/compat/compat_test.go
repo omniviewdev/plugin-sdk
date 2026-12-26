@@ -72,6 +72,7 @@ func TestReleasesAndThisSDKReadEachOther(t *testing.T) {
 				answers := &fields{seen: map[protoreflect.FullName]bool{}}
 				address := serveThisSDK(t, answers.record)
 				require.Equal(t, networker.ReasonTargetScaledToZero, refusedStart(t, address))
+				require.Equal(t, types.ConnectionWaitsForLogin, checked(t, address))
 				sent, _ := readWithThisSDK(t, address)
 				maps.Copy(sent, answers.all())
 				for _, item := range newItems(t, program) {
@@ -90,6 +91,7 @@ func TestReleasesAndThisSDKReadEachOther(t *testing.T) {
 				require.Equal(t, signals.ReachUnknown, found.Sources[0].Reach)
 				require.Empty(t, found.Sources[0].ID)
 				require.Equal(t, networker.ReasonUnspecified, refusedStart(t, address))
+				require.Empty(t, checked(t, address))
 			})
 		})
 	}
@@ -340,6 +342,47 @@ func (provider) Catalog(context.Context, resourcev2.CatalogRequest) (resourcev2.
 			},
 		}},
 	}, nil
+}
+
+// The checks of a connection. JSON has no descriptor to list what is new in it, so the call itself is the test.
+func (provider) LoadConnections(context.Context) ([]types.Connection, error) {
+	return []types.Connection{{ID: "one"}}, nil
+}
+
+func (provider) GetConnection(_ context.Context, id string) (types.Connection, error) {
+	return types.Connection{ID: id}, nil
+}
+
+func (provider) StartConnection(_ context.Context, id string) (types.ConnectionStatus, error) {
+	return pending(id), nil
+}
+
+func (provider) StopConnection(_ context.Context, id string) (types.Connection, error) {
+	return types.Connection{ID: id}, nil
+}
+
+func (provider) CheckConnection(_ context.Context, id string) (types.ConnectionStatus, error) {
+	return pending(id), nil
+}
+
+func pending(id string) types.ConnectionStatus {
+	return types.ConnectionStatus{
+		Connection: &types.Connection{ID: id}, Status: types.ConnectionStatusPending,
+		WaitsFor: types.ConnectionWaitsForLogin,
+	}
+}
+
+// checked is what a host of this SDK reads of a connection that is not up yet.
+func checked(t *testing.T, address string) types.ConnectionWait {
+	t.Helper()
+	conn, err := grpc.NewClient(address, grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithUnaryInterceptor(sdk.ClientPluginContextInterceptor(nil)))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+	status, err := resourceplugin.NewClient(conn).CheckConnection(t.Context(), "one")
+	require.NoError(t, err)
+	require.Equal(t, types.ConnectionStatusPending, status.Status)
+	return status.WaitsFor
 }
 
 // GetActions answers one action that says all that the descriptors of today can say of whom they are for.

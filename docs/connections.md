@@ -211,6 +211,15 @@ A certificate authority renewed with the same key leaves the value as it is. A n
 
 A server URL with a user in it gives an empty `Target` (unknown), because `http.origin` refuses it, so a repoint of such a connection goes unseen. Never log the error of `url.Parse`: it can quote the URL, password included.
 
+## Say what a pending check waits for
+
+`CheckConnection` may return `PENDING` while the connection is not up yet. Set `types.ConnectionStatus.WaitsFor` when you know what it waits for: `types.ConnectionWaitsForLogin` for a login that is under way, whether its program runs, runs again in a while or waits for a person.
+
+- It is a code from a closed set, and never words. `Details` stays free text that nobody matches. Anything that is no code of the set, or that comes with another status than `PENDING`, is not sent.
+- With the SDK's controller only `CheckConnection` can say it: a start answers `CONNECTED`, or fails.
+- The SDK sends it only to a host that announced `FeatureConnectionWait`; an older host is sent the same status without it.
+- A host reads empty as "not said": from an older plugin, from one that does not know, and for a code of a later release. It then shows what it shows for any `PENDING`.
+
 ## Say what a connection was called before
 
 A plugin that changes how it makes connection ids lists the ids that each connection had in `types.Connection.FormerIDs`, and sets `Config.ConnectionFormerIDs`, so that a host keeps what a person set for the connection, such as a block.
