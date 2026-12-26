@@ -612,3 +612,108 @@ func TestAPanicOfTheClassifierKeepsWhatIsKnownOfTheWrite(t *testing.T) {
 		t.Errorf("refused = %v: %v", resourcev2.IsWriteRefused(got), got)
 	}
 }
+
+// An error event proves that nothing was written where the run ended with a proven refusal: by the SDK's event for what
+// the handler returned, or by the handler's own.
+func TestAnActionErrorEventCarriesTheProof(t *testing.T) {
+	limited := func() error { return resourcev2.NewError("RESOURCE_LIMIT", "slow down") }
+	own := func(cause error) preparedTestEvent {
+		return preparedTestEvent{
+			Type:  sdkaction.EventError,
+			Error: &resourcev2.ResourceOperationError{Code: "RESOURCE_LIMIT", Message: "slow down", Err: cause},
+		}
+	}
+	for name, tt := range map[string]struct {
+		end    func(context.Context, chan<- preparedTestEvent) error
+		proven bool
+	}{
+		"a returned refusal": {func(context.Context, chan<- preparedTestEvent) error {
+			return resourcev2.WriteRefused(limited())
+		}, true},
+		"a returned limit with no proof": {func(context.Context, chan<- preparedTestEvent) error { return limited() }, false},
+		"the handler's own refusal": {func(ctx context.Context, out chan<- preparedTestEvent) error {
+			return emit(ctx, out, own(resourcev2.WriteRefused(limited())))
+		}, true},
+		"the handler's own error with no proof": {func(ctx context.Context, out chan<- preparedTestEvent) error {
+			return emit(ctx, out, own(nil))
+		}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := scriptedPair(t, &scriptedActions{
+				descriptors: []sdkaction.Descriptor{scriptedStreaming()},
+				stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- preparedTestEvent) error {
+					if err := emit(ctx, out, readyEvent()); err != nil {
+						return err
+					}
+					return tt.end(ctx, out)
+				},
+			})
+
+			events, err := runStream(t, c, scriptedRequest("stream", ""))
+
+			if err != nil || len(events) != 2 || events[1].Type != sdkaction.EventError {
+				t.Fatalf("events %+v, err %v", events, err)
+			}
+			if got := resourcev2.IsWriteRefused(events[1].Error); got != tt.proven {
+				t.Errorf("proven = %v, want %v", got, tt.proven)
+			}
+		})
+	}
+}
+
+// A host that did not announce the field is sent none: its strict reader would refuse the whole event.
+func TestAHostThatDoesNotReadTheProofIsNotSentIt(t *testing.T) {
+	c := scriptedPair(t, &scriptedActions{
+		descriptors: []sdkaction.Descriptor{scriptedStreaming()},
+		stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- preparedTestEvent) error {
+			if err := emit(ctx, out, readyEvent()); err != nil {
+				return err
+			}
+			return resourcev2.WriteRefused(resourcev2.NewError("FORBIDDEN", "no"))
+		},
+	})
+	request := scriptedRequest("stream", "")
+	wire, err := resourcev2.ToProtoActionRequest(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(acceptedCatalogContext(t.Context(), t, c, request.Route), scopeWatchGuard)
+	defer cancel()
+	// Without Client.announced: what a host on an SDK from before the field sends.
+	if ctx, err = outgoingSession(ctx); err != nil {
+		t.Fatal(err)
+	}
+	stream, err := c.conn.NewStream(ctx, &resourcepb.ResourceAncillary_ServiceDesc.Streams[1],
+		resourcepb.ResourceAncillary_StreamAction_FullMethodName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = stream.SendMsg(&resourcepb.ActionStreamRequest{Version: contract.ResourceWire, Action: wire}); err != nil {
+		t.Fatal(err)
+	}
+	if err = stream.CloseSend(); err != nil {
+		t.Fatal(err)
+	}
+	var last *resourcepb.ActionStreamEvent
+	for {
+		event := &resourcepb.ActionStreamEvent{}
+		if err = stream.RecvMsg(&envelope{message: event}); errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		last = event
+	}
+	if last.GetType() != string(sdkaction.EventError) || last.GetWriteRefused() {
+		t.Errorf("last event %v", last)
+	}
+}
+
+func TestOnlyAnActionErrorCanProveThatNothingWasWritten(t *testing.T) {
+	ready := true
+	event := &resourcepb.ActionStreamEvent{Version: contract.ResourceWire, Type: "complete", WriteRefused: true}
+	if _, err := decodeActionEvent(event, &ready, false); err == nil {
+		t.Error("a proof on a completed action was read")
+	}
+}

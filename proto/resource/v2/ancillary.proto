@@ -166,6 +166,9 @@ message ActionStreamEvent {
   // Frames are contiguous from sequence 1. An empty final frame marks complete
   // reporting. No affected events may follow that watermark.
   bytes affected_json = 7;
+  // write_refused says that an error event proves that nothing was written. It is sent only to a caller that
+  // announced streamWriteProof, and is false on every other event.
+  bool write_refused = 8;
 }
 
 // CancelActionRequest asks the plugin to cancel the action it runs under

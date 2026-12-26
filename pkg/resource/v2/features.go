@@ -188,6 +188,10 @@ const (
 	// FeatureTypePlural is announced by a host that reads ResourceType.Plural. A plugin sends it only on calls that
 	// announce it, so a host that predates it never receives a field its strict admission would refuse.
 	FeatureTypePlural Feature = "typePlural"
+	// FeatureStreamWriteProof is announced by a host that reads the proof that nothing was written on the error event
+	// of an action stream. A plugin sends it only on streams that announce it, so a host that predates it never
+	// receives a field its strict admission would refuse.
+	FeatureStreamWriteProof Feature = "streamWriteProof"
 	// FeatureTypePresentation is announced by a host that reads type presentation:
 	// ResourceType.Presentation, the column hints, status roles, conditions and
 	// read-only paths of a type, as data. A plugin sends the block only on calls that
@@ -334,6 +338,7 @@ var knownFeatures = []Feature{
 	FeatureActionAgentOnly,
 	FeatureStartRefusal,
 	FeatureConnectionWait,
+	FeatureStreamWriteProof,
 }
 
 // KnownFeatures returns every transport trait that this SDK announces or states, in the order of the table. Each call
@@ -377,6 +382,7 @@ var negotiatedFeatures = []Feature{
 	FeatureActionAgentOnly,
 	FeatureStartRefusal,
 	FeatureConnectionWait,
+	FeatureStreamWriteProof,
 }
 
 // NegotiatedFeatures returns the traits that are announced before they are stated, in the order of the table. Each

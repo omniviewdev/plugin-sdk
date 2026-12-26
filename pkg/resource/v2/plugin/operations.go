@@ -24,6 +24,7 @@ const defaultActionDeadline = 600 * time.Second
 const (
 	actionCancelledMessage = "The action was cancelled."
 	actionDeadlineMessage  = "The action did not finish within its deadline."
+	timeoutCode            = "TIMEOUT"
 )
 
 // The causes of an operation's context, which tell the cancellation the host asked
@@ -150,7 +151,7 @@ func finiteActionFailure(cause, err error) error {
 	case errors.Is(cause, errCancelRequested):
 		return resourcev2.NewError("CANCELLED", actionCancelledMessage)
 	case errors.Is(cause, errDeadline):
-		return resourcev2.NewError("TIMEOUT", actionDeadlineMessage)
+		return resourcev2.NewError(timeoutCode, actionDeadlineMessage)
 	}
 	return err
 }
