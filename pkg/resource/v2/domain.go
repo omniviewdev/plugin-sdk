@@ -303,7 +303,7 @@ type ResourceType struct {
 	// uses it where it counts objects of the type. It is at most [MaxPluralBytes] bytes of one line with no control or
 	// format character and no space at either end. Empty says nothing: a host then words the count by its own rule. A
 	// plugin sends it only to a host that announced FeatureTypePlural.
-	Plural string `budget:"free-when-absent" json:"plural,omitempty"`
+	Plural string `broken:"dropped" budget:"free-when-absent" json:"plural,omitempty"`
 	// ShortNames are the names a person types for the type, such as "po" for pods: at most 8, each
 	// 1 to 16 lowercase letters or digits, none twice. A search matches them as it matches the display
 	// name. A plugin sends them only to a host that announced FeatureSearchMetadata.

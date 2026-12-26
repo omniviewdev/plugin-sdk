@@ -156,7 +156,7 @@ func toResourceType(v ResourceType) *resourcepb.ResourceType {
 		Links:                 copyLinkRelations(v.Links),
 		ShortNames:            copyStringList(v.ShortNames),
 		DeletesContents:       v.DeletesContents,
-		Plural:                v.Plural,
+		Plural:                sentPlural(v.Plural),
 		Categories:            copyStringList(v.Categories),
 		Keywords:              copyStringList(v.Keywords),
 	}
