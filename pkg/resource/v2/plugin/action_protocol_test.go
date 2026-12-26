@@ -713,6 +713,11 @@ func TestTerminalEventTable(t *testing.T) {
 			"a proven refusal, after the deadline", errDeadline, resourcev2.WriteRefused(failure),
 			sdkaction.EventError, "TIMEOUT", "The action did not finish within its deadline.",
 		},
+		// The run said that it wrote to a resource: its proof no longer counts, and a deadline says nothing of the rest.
+		{
+			"a proof after a named resource, after the deadline", errDeadline, resourcev2.WriteRefused(failure),
+			sdkaction.EventUnknown, "TIMEOUT", "The action did not finish within its deadline.",
+		},
 		{"an error, stream closed", context.Canceled, failure, "", "", ""},
 		{"an error, generation retired", context.Cause(retiredContext()), failure, "", "", ""},
 		{
@@ -721,7 +726,7 @@ func TestTerminalEventTable(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a.cause = tc.cause
+			a.cause, a.sequence.named = tc.cause, strings.HasPrefix(tc.name, "a proof after a named resource")
 			event, sent := a.terminalEvent(t.Context(), tc.returned)
 			if (tc.want != "") != sent {
 				t.Fatalf("sent = %v (%#v), want an event: %v", sent, event, tc.want != "")
