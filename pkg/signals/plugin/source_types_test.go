@@ -707,17 +707,21 @@ func TestAnAnswerWithAReadKindThatIsNoneIsRefused(t *testing.T) {
 	require.Equal(t, codes.Internal, status.Code(err), "by the client: %v", err)
 }
 
-// A fact that is too long for the SDK's plugin server to send costs a host that fact, and not the answer.
+// A fact that is too long for the SDK's plugin server to send costs a host that fact, and not the answer, however long
+// it is.
 func TestAHostDropsAFactThatIsTooLongAndKeepsTheSource(t *testing.T) {
-	found := foundSources(1)
-	found.Sources[0].ID = strings.Repeat("a", signals.MaxFoundIDBytes+1)
+	for _, length := range []int{signals.MaxFoundIDBytes + 1, 100 * signals.MaxFoundIDBytes} {
+		found := foundSources(1)
+		found.Sources[0].ID = strings.Repeat("a", length)
+		found.Sources[0].ObjectKind = strings.Repeat("a", length)
 
-	got, err := signalsplugin.NewClient(serveRogue(t, &rogue{
-		find: func(context.Context, *signalspb.FindSourcesRequest) (*signalspb.FindSourcesResponse, error) {
-			return found.ToProto(), nil
-		},
-	})).FindSources(t.Context(), findRequest("prod"))
+		got, err := signalsplugin.NewClient(serveRogue(t, &rogue{
+			find: func(context.Context, *signalspb.FindSourcesRequest) (*signalspb.FindSourcesResponse, error) {
+				return found.ToProto(), nil
+			},
+		})).FindSources(t.Context(), findRequest("prod"))
 
-	require.NoError(t, err)
-	require.Equal(t, foundSources(1).Sources, got.Sources)
+		require.NoError(t, err, length)
+		require.Equal(t, foundSources(1).Sources, got.Sources)
+	}
 }

@@ -428,9 +428,10 @@ func buildWireTables() (map[string]wireRoot, wireShape) {
 	found := message(signalsPackage+"FindSourcesResponse",
 		nesteds("sources", message(signalsPackage+"FoundSource",
 			str("type", MaxSettingNameBytes), str("name", MaxDisplayBytes), str("where", MaxFoundWhereBytes),
-			// A host drops a fact that is over its cap and keeps the source, so it reads past the cap.
-			str("address", MaxSettingValueBytes), str("id", readHeadroom*MaxFoundIDBytes), enumeration("reach"),
-			str("object_kind", readHeadroom*MaxSettingNameBytes)), MaxFoundSourcesSent),
+			// A host drops a fact that is over its cap and keeps the source, so a fact of any length is read: the cap of
+			// the message bounds it.
+			str("address", MaxSettingValueBytes), str("id", MaxWireMessageBytes), enumeration("reach"),
+			str("object_kind", MaxWireMessageBytes)), MaxFoundSourcesSent),
 		flag("more"), strs("read_kinds", readHeadroom*MaxFoundKinds, MaxSettingNameBytes))
 	return map[string]wireRoot{
 		signalsPackage + "FindSourcesRequest":  {msg: find, strict: true},

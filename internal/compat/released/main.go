@@ -100,9 +100,9 @@ func host(address string) error {
 	}
 	found, err := signalsplugin.NewClient(conn).FindSources(ctx, findRequest())
 	call("find sources", err)
-	// A release shows as many as it takes, whatever more it is sent.
-	if len(found.Sources) == 0 || len(found.Sources) > signals.MaxFoundSources {
-		call("find sources", fmt.Errorf("%d sources", len(found.Sources)))
+	// A release shows as many as it takes of the more that it is sent, and says that there are more.
+	if len(found.Sources) != signals.MaxFoundSources || !found.More {
+		call("find sources", fmt.Errorf("%d sources, more %v", len(found.Sources), found.More))
 	}
 	return errors.Join(failed...)
 }
