@@ -1197,6 +1197,15 @@ changes declares the autoscaler's type in `Follows`. And:
 An empty field shows `current` beside it and sends nothing, so the default applies. Only a required
 field is prefilled with `current`, and it is sent.
 
+### Lines about what the action would hit
+
+A read may also answer lines that the form draws beside its fields ("Evicted: 3 Pods"). It declares them in its
+`OutputSchema` with `resourcev2.FormFactsSchema`, at most 8 in the order they are drawn, each with a key and a title, so
+the form has its lines when it opens and nothing moves when the answer comes. It answers each under its key in
+`FormState.Facts`: a `Value`, and optionally a `Detail` and a `Tone` (`error` or `warning`). The output schema requires
+every declared line: one that could not be read is said as not known in its `Value`, never as zero or none. A host that
+does not read the titles of a schema draws no lines.
+
 ### Example: scale
 
 ```go
