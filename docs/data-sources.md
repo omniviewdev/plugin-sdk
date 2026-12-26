@@ -110,11 +110,16 @@ the order that you want them shown, and cut nothing yourself.
 
 Say what you know, and leave out the rest:
 
-- `ID`: what you know the object by, such as its uid. A host that has one hides that object alone, and not what is made
-  again under its name. At most 64 bytes.
+- `ID`: what you know the object by, such as its uid or its ARN. A host that has one hides that object alone, and not
+  what is made again under its name. At most 256 bytes: hash a longer one.
 - `Reach`: `ReachOutside`, `ReachInside` for one that only the inside of the connection reaches, or nothing.
 - `ObjectKind`, and `FoundSources.ReadKinds`: the kind of object that it was found as, and the kinds that you read for
-  this answer. Where you read only some, a host goes on saying what it was told of the others.
+  this answer. Where you read only some, a host goes on saying what it was told of the others. Name every kind that you
+  read: a source of a kind that is not named loses its `ObjectKind`, and a kind that is no word refuses the answer.
+
+Where you could read nothing, answer an error such as `signals.Unavailable`, never an empty answer: an empty answer says
+that there is none. An `ID`, `Reach` or `ObjectKind` that breaks its rule is dropped from its source, and the source is
+still said.
 
 ```go
 signals.FoundSources{

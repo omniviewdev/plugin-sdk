@@ -5318,7 +5318,7 @@ type FindSourcesResponse struct {
 	// True when more were left out.
 	More bool `protobuf:"varint,2,opt,name=more,proto3" json:"more,omitempty"`
 	// The kinds of object that were read for this answer, as FoundSource.object_kind names them. None says nothing of
-	// what was read.
+	// kinds. A plugin that could read nothing answers an error, never an empty answer.
 	ReadKinds     []string `protobuf:"bytes,3,rep,name=read_kinds,json=readKinds,proto3" json:"read_kinds,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

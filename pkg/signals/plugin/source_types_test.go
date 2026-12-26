@@ -692,3 +692,32 @@ func TestAReasonOfALaterPluginIsNoReason(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, answer.Test, got.Test)
 }
+
+func TestAnAnswerWithAReadKindThatIsNoneIsRefused(t *testing.T) {
+	found := signals.FoundSources{Sources: foundSources(1).Sources, ReadKinds: []string{"a\tb"}}
+	_, err := serveSettings(t, finder{fake: neverCalled(t), found: found}).FindSources(t.Context(), findRequest("prod"))
+	require.Equal(t, codes.Internal, status.Code(err), "by the plugin's server: %v", err)
+
+	// And by the host, of a plugin whose server does not.
+	_, err = signalsplugin.NewClient(serveRogue(t, &rogue{
+		find: func(context.Context, *signalspb.FindSourcesRequest) (*signalspb.FindSourcesResponse, error) {
+			return found.ToProto(), nil
+		},
+	})).FindSources(t.Context(), findRequest("prod"))
+	require.Equal(t, codes.Internal, status.Code(err), "by the client: %v", err)
+}
+
+// A fact that is too long for the SDK's plugin server to send costs a host that fact, and not the answer.
+func TestAHostDropsAFactThatIsTooLongAndKeepsTheSource(t *testing.T) {
+	found := foundSources(1)
+	found.Sources[0].ID = strings.Repeat("a", signals.MaxFoundIDBytes+1)
+
+	got, err := signalsplugin.NewClient(serveRogue(t, &rogue{
+		find: func(context.Context, *signalspb.FindSourcesRequest) (*signalspb.FindSourcesResponse, error) {
+			return found.ToProto(), nil
+		},
+	})).FindSources(t.Context(), findRequest("prod"))
+
+	require.NoError(t, err)
+	require.Equal(t, foundSources(1).Sources, got.Sources)
+}

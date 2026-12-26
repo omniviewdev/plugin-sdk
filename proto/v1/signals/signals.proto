@@ -705,7 +705,7 @@ message FindSourcesResponse {
   // True when more were left out.
   bool more = 2;
   // The kinds of object that were read for this answer, as FoundSource.object_kind names them. None says nothing of
-  // what was read.
+  // kinds. A plugin that could read nothing answers an error, never an empty answer.
   repeated string read_kinds = 3;
 }
 
