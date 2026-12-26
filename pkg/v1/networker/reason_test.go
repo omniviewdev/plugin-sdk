@@ -38,7 +38,8 @@ func TestAReasonCrossesTheWire(t *testing.T) {
 	for _, code := range []networker.ReasonCode{
 		networker.ReasonUnspecified, networker.ReasonTargetDeleted, networker.ReasonTargetFinished,
 		networker.ReasonTargetNotRunning,
-		networker.ReasonPortRemoved, networker.ReasonLoginFailed, networker.ReasonAccessDenied,
+		networker.ReasonPortRemoved, networker.ReasonLoginFailed, networker.ReasonLoginPending,
+		networker.ReasonAccessDenied,
 		networker.ReasonUnreachable, networker.ReasonTunnelLost,
 	} {
 		session := sessionStating("")
@@ -167,6 +168,7 @@ func TestASessionSaysThatItLooksForItsTunnel(t *testing.T) {
 func TestAnEndSaysWhy(t *testing.T) {
 	type reason = networker.Reason
 	deleted := reason{Code: networker.ReasonTargetDeleted, Text: "Workload deleted"}
+	pending := reason{Code: networker.ReasonLoginPending, Text: "Logging in"}
 	raw := errors.New("GET https://10.0.0.1/api: 404")
 	long := reason{Code: networker.ReasonTunnelLost, Text: strings.Repeat("x", 81)}
 	for name, c := range map[string]struct {
@@ -179,6 +181,7 @@ func TestAnEndSaysWhy(t *testing.T) {
 		"with a code of its own": {&networker.EndError{Reason: reason{Code: "MINE", Text: "Mine"}}, reason{Text: "Mine"}},
 		"with a text too long":   {&networker.EndError{Reason: long}, reason{Code: networker.ReasonTunnelLost}},
 		"turning the line":       {&networker.EndError{Reason: reason{Text: "a\u202eb"}}, reason{}},
+		"still logging in":       {&networker.EndError{Reason: pending}, reason{Text: "Logging in"}},
 		"with bytes":             {&networker.EndError{Reason: reason{Text: "a\xff"}}, reason{}},
 	} {
 		t.Run(name, func(t *testing.T) {

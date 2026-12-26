@@ -73,11 +73,12 @@ message PortForwardReason {
     CODE_UNREACHABLE = 6;
     CODE_TUNNEL_LOST = 7;
     CODE_ACCESS_DENIED = 8;
+    CODE_LOGIN_PENDING = 9;
   }
   Code code = 1;
   // A few words of the plugin for a person, at most 80 bytes: never the text of
-  // an error, no address and no credential. A reader shows them as the plugin's,
-  // cleaned and cut.
+  // an error, no address and no credential. A reader words the code itself, and
+  // shows these as the plugin's or not at all.
   string text = 2;
 }
 

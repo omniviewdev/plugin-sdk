@@ -631,6 +631,11 @@ func (m *Manager) forwarderEnded(entry *sessionEntry, err error) {
 	var end *EndError
 	if errors.As(err, &end) && end != nil {
 		reason = m.statedReason(entry.ctx, entry.session.ID, end.Reason)
+		if reason.Code == ReasonLoginPending {
+			m.log.Warnw(entry.ctx, "port forwarder ended with a login that is awaited; the session states no code",
+				"session_id", entry.session.ID)
+			reason.Code = ReasonUnspecified
+		}
 	}
 	m.endSession(entry, SessionStateFailed, reason)
 }

@@ -30,6 +30,9 @@ const (
 	// ReasonLoginFailed means that the login of the connection was refused: a person
 	// logs in again.
 	ReasonLoginFailed ReasonCode = "LOGIN_FAILED"
+	// ReasonLoginPending means that a session that reconnects waits for a login that a
+	// person may have to give, as in a browser. A session that FAILED never says it.
+	ReasonLoginPending ReasonCode = "LOGIN_PENDING"
 	// ReasonAccessDenied means that the login is good and may not forward: another
 	// login does not help, a right does.
 	ReasonAccessDenied ReasonCode = "ACCESS_DENIED"
@@ -96,6 +99,7 @@ var reasonCodes = map[ReasonCode]networkerpb.PortForwardReason_Code{
 	ReasonTargetNotRunning: networkerpb.PortForwardReason_CODE_TARGET_NOT_RUNNING,
 	ReasonPortRemoved:      networkerpb.PortForwardReason_CODE_PORT_REMOVED,
 	ReasonLoginFailed:      networkerpb.PortForwardReason_CODE_LOGIN_FAILED,
+	ReasonLoginPending:     networkerpb.PortForwardReason_CODE_LOGIN_PENDING,
 	ReasonAccessDenied:     networkerpb.PortForwardReason_CODE_ACCESS_DENIED,
 	ReasonUnreachable:      networkerpb.PortForwardReason_CODE_UNREACHABLE,
 	ReasonTunnelLost:       networkerpb.PortForwardReason_CODE_TUNNEL_LOST,
