@@ -50,7 +50,6 @@ func TestTheRunOfAnActionReachesOnlyAHostThatAnnouncedIt(t *testing.T) {
 		err := s.sendActionEvent(
 			stream.ctx,
 			stream,
-			nil,
 			&actionStreamSequence{ready: true},
 			actionEventValidators{},
 			sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{

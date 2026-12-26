@@ -125,7 +125,7 @@ func streamActionHandler(srv any, stream grpc.ServerStream) (result error) {
 	// chain; RegisterServer is also used on plain servers, so adopt it here too.
 	base, span := startActionTrace(traceprop.ExtractIncoming(base), "resource.action.stream.server",
 		trace.SpanKindServer, in)
-	a := &actionRelay{s: s, stream: stream, route: r.Action.GetRoute(), span: span, stage: "admission"}
+	a := &actionRelay{s: s, stream: stream, span: span, stage: "admission"}
 	defer func() {
 		if result == nil && a.eventErrorCode != "" {
 			finishActionTrace(span, a.stage, resourcev2.NewError(a.eventErrorCode, ""))
@@ -135,7 +135,7 @@ func streamActionHandler(srv any, stream grpc.ServerStream) (result error) {
 	}()
 	ctx, cancel := context.WithCancel(base)
 	defer cancel()
-	if fenceErr := s.owner.checkActionRoute(ctx, a.route); fenceErr != nil {
+	if fenceErr := s.owner.checkActionRoute(ctx, r.GetAction().GetRoute()); fenceErr != nil {
 		actionRejected(ctx, span, "fence", fenceErr)
 		return rpcErrorContext(ctx, "stream_action", actionoutcome.MarkRefused(s.owner.classify(fenceErr)))
 	}
@@ -206,7 +206,6 @@ func streamActionHandler(srv any, stream grpc.ServerStream) (result error) {
 type actionRelay struct {
 	s          *ancillaryServer
 	stream     grpc.ServerStream
-	route      *resourcepb.AccessRoute
 	span       trace.Span
 	validators actionEventValidators
 	sequence   actionStreamSequence
@@ -224,7 +223,7 @@ func (a *actionRelay) send(ctx context.Context, v sdkaction.Event[resourcev2.Val
 	if a.terminal {
 		return actionoutcome.MarkUnknown(invalid("action event after terminal event"))
 	}
-	if err := a.s.sendActionEvent(ctx, a.stream, a.route, &a.sequence, a.validators, v); err != nil {
+	if err := a.s.sendActionEvent(ctx, a.stream, &a.sequence, a.validators, v); err != nil {
 		return actionoutcome.MarkUnknown(err)
 	}
 	if v.Type == sdkaction.EventReady {
@@ -508,23 +507,18 @@ func (c *Client) receiveActionEvent(
 	return v, nil
 }
 
-// sendActionEvent checks the catalog route until the action is ready (a plugin action
-// has none), readiness, event shape, and the declared data constraint or affected
-// frame sequence. The catalog says what may start. Work that runs reports its events
-// and its outcome whatever the catalog became: it may have changed it itself.
+// sendActionEvent checks readiness, event shape, and the declared data constraint or
+// affected frame sequence. The catalog says what may start, and is checked before the
+// producer runs. Work that runs reports its readiness, its events and its outcome
+// whatever the catalog became: it may have written before it was ready, and it may have
+// changed the catalog itself.
 func (s *ancillaryServer) sendActionEvent(
 	ctx context.Context,
 	stream grpc.ServerStream,
-	route *resourcepb.AccessRoute,
 	sequence *actionStreamSequence,
 	validators actionEventValidators,
 	v sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation],
 ) error {
-	if !sequence.ready {
-		if err := s.owner.checkActionRoute(ctx, route); err != nil {
-			return err
-		}
-	}
 	if v.Type == sdkaction.EventReady {
 		if sequence.ready {
 			actionReadinessViolation(ctx, "duplicate_ready")
