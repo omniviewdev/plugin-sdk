@@ -41,9 +41,14 @@ const (
 	// setting, and its name that of a display name.
 	MaxTestChoices = 200
 
-	// MaxFoundSources bounds the sources that are found in one connection. A name has the cap of a display name and
-	// an address that of the value of a setting.
-	MaxFoundSources = 64
+	// MaxFoundSourcesSent bounds the sources that a plugin sends of one connection, and that a host takes. It is above
+	// MaxFoundSources, so that a host that takes out what a person hid has the next ones to show: it cuts to
+	// MaxFoundSources itself, after that. A host built before this cuts the answer to MaxFoundSources as it reads it.
+	MaxFoundSourcesSent = readHeadroom * MaxFoundSources
+	// MaxFoundIDBytes bounds what a found source is known by.
+	MaxFoundIDBytes = 64
+	// MaxFoundKinds bounds the kinds of object that an answer says were read.
+	MaxFoundKinds = 16
 	// MaxFoundWhereBytes bounds where in its connection a found source is.
 	MaxFoundWhereBytes = 256
 

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -22,6 +23,8 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals"
+	signalsplugin "github.com/omniviewdev/plugin-sdk/pkg/signals/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/networker"
 )
@@ -95,7 +98,32 @@ func host(address string) error {
 		_, err = sessions.GetPortForwardSession(pctx, session.ID)
 		call("get session", err)
 	}
+	found, err := signalsplugin.NewClient(conn).FindSources(ctx, findRequest())
+	call("find sources", err)
+	// A release shows as many as it takes, whatever more it is sent.
+	if len(found.Sources) == 0 || len(found.Sources) > signals.MaxFoundSources {
+		call("find sources", fmt.Errorf("%d sources", len(found.Sources)))
+	}
 	return errors.Join(failed...)
+}
+
+func findRequest() signals.FindSourcesRequest {
+	return signals.FindSourcesRequest{Connection: "one", Deadline: 5 * time.Second}
+}
+
+// finder is a signals provider that only says what a connection holds.
+type finder struct{ signals.Provider }
+
+func (finder) FindSources(context.Context, signals.FindSourcesRequest) (signals.FoundSources, error) {
+	return signals.FoundSources{Sources: []signals.FoundSource{{Type: "prometheus", Name: "prometheus"}}}, nil
+}
+
+type connections struct{}
+
+func (connections) WithConnection(
+	ctx context.Context, route resourcev2.AccessRoute, fn func(context.Context, types.Connection) error,
+) error {
+	return fn(ctx, types.Connection{ID: route.Connection})
 }
 
 // plugin serves until it is killed, and writes its address first.
@@ -119,6 +147,7 @@ func plugin() error {
 		return err
 	}
 	resourceplugin.RegisterServer(server, provider{})
+	signalsplugin.RegisterServer(server, finder{}, signalsplugin.WithConnections(connections{}))
 	_, err = manager.StartResourcePortForwardSession(&types.PluginContext{Context: context.Background()},
 		networker.PortForwardSessionOptions{
 			Protocol: networker.PortForwardProtocolTCP, ConnectionType: networker.PortForwardConnectionTypeResource,

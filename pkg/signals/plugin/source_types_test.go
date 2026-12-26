@@ -148,10 +148,17 @@ func TestFoundSourcesReachTheHost(t *testing.T) {
 	_, err = client.FindSources(t.Context(), findRequest("staging"))
 	require.Equal(t, codes.NotFound, status.Code(err), "%v", err)
 
-	many := serveSettings(t, finder{fake: neverCalled(t), found: foundSources(signals.MaxFoundSources + 6)})
+	// A host shows 64 and takes out what a person hid first, so it is given more than it shows: hiding lets the next in.
+	more := serveSettings(t, finder{fake: neverCalled(t), found: foundSources(signals.MaxFoundSources + 6)})
+	got, err = more.FindSources(t.Context(), findRequest("prod"))
+	require.NoError(t, err)
+	require.Len(t, got.Sources, signals.MaxFoundSources+6)
+	require.False(t, got.More)
+
+	many := serveSettings(t, finder{fake: neverCalled(t), found: foundSources(signals.MaxFoundSourcesSent + 6)})
 	got, err = many.FindSources(t.Context(), findRequest("prod"))
 	require.NoError(t, err)
-	require.Len(t, got.Sources, signals.MaxFoundSources, "what is over the cap is left out")
+	require.Len(t, got.Sources, signals.MaxFoundSourcesSent, "what is over the cap is left out")
 	require.True(t, got.More)
 }
 
@@ -457,11 +464,11 @@ func TestACountOfALaterPluginIsCutAsItIsRead(t *testing.T) {
 				},
 			})).FindSources(t.Context(), findRequest("prod"))
 		}
-		got, err := found(4 * signals.MaxFoundSources)
+		// The whole of what a reader takes is given on: a host cuts it to what it shows.
+		got, err := found(signals.MaxFoundSourcesSent)
 		require.NoError(t, err)
-		require.Len(t, got.Sources, signals.MaxFoundSources)
-		require.True(t, got.More)
-		_, err = found(4*signals.MaxFoundSources + 1)
+		require.Len(t, got.Sources, signals.MaxFoundSourcesSent)
+		_, err = found(signals.MaxFoundSourcesSent + 1)
 		require.Equal(t, codes.Internal, status.Code(err), "%v", err)
 	})
 }

@@ -4,6 +4,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -460,11 +461,74 @@ func TestFoundSourcesAreNamesOnly(t *testing.T) {
 			requireRule(t, found(change).Validate(), signals.RuleSetting)
 		})
 	}
-	many := signals.FoundSources{Sources: make([]signals.FoundSource, signals.MaxFoundSources+1)}
+	many := signals.FoundSources{Sources: make([]signals.FoundSource, signals.MaxFoundSourcesSent+1)}
 	for i := range many.Sources {
 		many.Sources[i] = signals.FoundSource{Type: "prometheus", Name: strconv.Itoa(i)}
 	}
 	requireRule(t, many.Validate(), signals.RuleSetting)
+}
+
+// What a source is known by, where it is reached from and what kind of object it was found as come through the wire.
+func TestWhatIsKnownOfAFoundSourceComesThroughTheWire(t *testing.T) {
+	found := signals.FoundSources{
+		Sources: []signals.FoundSource{
+			{
+				Type: "prometheus", Name: "prometheus", ID: "0e8a7c1d-4b52-4a49-9d33-4c5f9e2a1b07", Reach: signals.ReachInside,
+				ObjectKind: "Service", Where: "Service monitoring/prometheus",
+			},
+			{Type: "grafana", Name: "grafana", ID: strings.Repeat("a", signals.MaxFoundIDBytes), Reach: signals.ReachOutside},
+			{Type: "grafana", Name: "other"},
+		},
+		ReadKinds: []string{"Service", "Ingress"},
+	}
+	require.NoError(t, found.Validate())
+
+	got, err := signals.FoundSourcesFromProto(found.ToProto())
+
+	require.NoError(t, err)
+	require.Equal(t, found, got)
+	require.Equal(t, found, got.Cleaned())
+
+	later := found.ToProto()
+	later.Sources[0].Reach = 99
+	got, err = signals.FoundSourcesFromProto(later)
+	require.NoError(t, err)
+	require.Equal(t, signals.ReachUnknown, got.Sources[0].Reach, "a later word says nothing here")
+}
+
+// A source with an id that is no id takes no other with it, and a kind that is no word of a kind is left unsaid.
+func TestWhatIsNoIDAndNoKindIsLeftOut(t *testing.T) {
+	good := signals.FoundSource{Type: "prometheus", Name: "kept", ID: "kept"}
+	over := func(limit int) string { return strings.Repeat("a", limit+1) }
+	for name, change := range map[string]func(*signals.FoundSource){
+		"an id over the cap":             func(s *signals.FoundSource) { s.ID = over(signals.MaxFoundIDBytes) },
+		"an id with a control character": func(s *signals.FoundSource) { s.ID = "a\nb" },
+		"an id that is a token":          func(s *signals.FoundSource) { s.ID = "ghp_" + strings.Repeat("A1b2", 9) },
+		"a reach that is none":           func(s *signals.FoundSource) { s.Reach = "sideways" },
+		"a kind over the cap":            func(s *signals.FoundSource) { s.ObjectKind = over(signals.MaxSettingNameBytes) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			bad := signals.FoundSource{Type: "prometheus", Name: "bad"}
+			change(&bad)
+			found := signals.FoundSources{Sources: []signals.FoundSource{bad, good}}
+
+			requireRule(t, found.Validate(), signals.RuleSetting)
+			require.Equal(t, signals.FoundSources{Sources: []signals.FoundSource{good}, More: true}, found.Cleaned())
+		})
+	}
+
+	kinds := []string{"Service", "", "a\tb", strings.Repeat("a", signals.MaxSettingNameBytes+1)}
+	for i := range signals.MaxFoundKinds {
+		kinds = append(kinds, "Kind"+strconv.Itoa(i))
+	}
+	found := signals.FoundSources{Sources: []signals.FoundSource{good}, ReadKinds: kinds}
+
+	requireRule(t, found.Validate(), signals.RuleSetting)
+	cleaned := found.Cleaned()
+	require.NoError(t, cleaned.Validate())
+	require.Len(t, cleaned.ReadKinds, signals.MaxFoundKinds)
+	require.Equal(t, []string{"Service", "Kind0"}, cleaned.ReadKinds[:2])
+	require.False(t, cleaned.More, "no source was left out")
 }
 
 func TestATypeThatNoDatasourceCouldSayIsNotOne(t *testing.T) {
