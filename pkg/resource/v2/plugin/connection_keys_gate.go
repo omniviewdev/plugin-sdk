@@ -4,10 +4,13 @@ import (
 	"context"
 	"slices"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/link"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
+// A key of a kind that the caller does not read is left out as well: see link_kinds_gate.go.
+//
 // A host that predates a member of a connection refuses a connection that has it: it decodes a connection strictly,
 // and a list that it refuses is every connection of the plugin. A plugin therefore sends the keys, the sign-in, the
 // former ids and the Target of a connection only on calls that announce the trait of each, on every path that carries
@@ -24,23 +27,37 @@ func connectionForHost(ctx context.Context, value any) (any, error) {
 	reads := connectionMembers{
 		keys: announcesConnectionKeys(ctx), signIn: announcesConnectionSignIn(ctx),
 		formerIDs: announcesConnectionFormerIDs(ctx), target: announcesFeature(ctx, resourcev2.FeatureConnectionTarget),
+		kinds: linkKindsOf(ctx),
 	}
-	if reads != (connectionMembers{keys: true, signIn: true, formerIDs: true, target: true}) {
-		value = reads.of(value)
-	}
-	return value, nil
+	return reads.of(value), nil
 }
 
 // connectionMembers is which of the optional members of a connection the caller reads.
-type connectionMembers struct{ keys, signIn, formerIDs, target bool }
+type connectionMembers struct {
+	keys, signIn, formerIDs, target bool
+	// kinds is which kinds of keys and sign-ins the caller reads.
+	kinds linkKinds
+}
 
 // lacks reports whether c holds a member that the caller does not read.
 func (m connectionMembers) lacks(c *types.Connection) bool {
 	return !m.keys && len(c.Keys) != 0 || !m.signIn && len(c.SignIn) != 0 ||
-		!m.formerIDs && len(c.FormerIDs) != 0 || !m.target && c.Target != ""
+		!m.formerIDs && len(c.FormerIDs) != 0 || !m.target && c.Target != "" ||
+		slices.ContainsFunc(c.Keys, m.unreadKey) || slices.ContainsFunc(c.SignIn, m.unreadSignIn)
 }
 
+func (m connectionMembers) unreadKey(key link.ConnectionKey) bool { return !m.kinds.reads(key.Kind) }
+
+func (m connectionMembers) unreadSignIn(entry link.SignIn) bool { return !m.kinds.reads(entry.Kind) }
+
+// trim removes from c what the caller does not read. It changes no slice in place: the provider holds them.
 func (m connectionMembers) trim(c *types.Connection) {
+	if slices.ContainsFunc(c.Keys, m.unreadKey) {
+		c.Keys = slices.DeleteFunc(slices.Clone(c.Keys), m.unreadKey)
+	}
+	if slices.ContainsFunc(c.SignIn, m.unreadSignIn) {
+		c.SignIn = slices.DeleteFunc(slices.Clone(c.SignIn), m.unreadSignIn)
+	}
 	if !m.keys {
 		c.Keys = nil
 	}
@@ -58,7 +75,9 @@ func (m connectionMembers) trim(c *types.Connection) {
 // forPlugin is what a plugin is sent of a connection, and given by its server: the keys, which it may have written
 // itself, and neither the sign-in, the former ids nor the Target, which a host never writes.
 func forPlugin() connectionMembers {
-	return connectionMembers{keys: true, signIn: false, formerIDs: false, target: false}
+	return connectionMembers{
+		keys: true, signIn: false, formerIDs: false, target: false, kinds: linkKinds{every: true, later: ""},
+	}
 }
 
 // of removes what the caller does not read from a connection, a list of connections, or the status of a connection.

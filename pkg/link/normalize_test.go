@@ -206,7 +206,7 @@ func gitCommitRows() []row {
 		{id, id}, {" " + id + "\n", id}, {strings.ToUpper(id), id},
 		// Flux: status.lastAppliedRevision of a Git source.
 		{"main@sha1:" + id, id}, {"refs/heads/main@sha1:" + id, id}, {"sha1:" + id, id},
-		{"refs/tags/v1.2.3@sha1:" + id, id}, {"feature/a@b@sha1:" + id, id},
+		{"refs/tags/v1.2.3@sha1:" + id, id}, {"@sha1:" + id, id}, {"feature/a@b@sha1:" + id, id},
 		// Flux: the revision of an OCI artifact, of a bucket and of a chart, and the form from before Flux 2.0.
 		{"latest@sha256:" + digestHex, ""}, {"sha256:" + digestHex, ""}, {"6.5.0@sha256:" + digestHex, ""},
 		{"main/" + id, ""}, {"6.5.0", ""},
@@ -214,7 +214,7 @@ func gitCommitRows() []row {
 		{"1.2.3", ""}, {"v1.2.3-rc.1+build.5", ""}, {"HEAD", ""}, {"main", ""},
 		// Short, long, SHA-256, null and malformed ids.
 		{id[:7], ""}, {id[:39], ""}, {id + "0", ""}, {digestHex, ""}, {strings.Repeat("0", 40), ""},
-		{strings.Repeat("g", 40), ""}, {"", ""}, {"sha1:", ""}, {"main@sha1:" + id[:12], ""}, {"@sha1:" + id, ""},
+		{strings.Repeat("g", 40), ""}, {"", ""}, {"sha1:", ""}, {"main@sha1:" + id[:12], ""},
 		{"my branch@sha1:" + id, ""}, {"actions/checkout@" + id, ""}, {"SHA1:" + id, ""}, {"sha1:sha1:" + id, ""},
 		{"main@sha1:" + id + " extra", ""}, {"main:" + id, ""},
 	}

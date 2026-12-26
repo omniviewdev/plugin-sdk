@@ -96,7 +96,8 @@
 // git.commit reads the full object id of a commit, 40 hex digits, plain or as Flux writes a revision, "sha1:<id>" and
 // "<ref>@sha1:<id>". It refuses an abbreviated id, so the version of a chart or the tag of a release that a field of
 // revisions holds instead is no commit. A commit is the same commit in a fork, so the kind says nothing of the
-// repository. A host built on an SDK from before a core kind refuses a catalog that declares a key of it.
+// repository. A key of a core kind that a reader of an earlier SDK does not have is not sent to it
+// (pkg/resource/v2/plugin), since it would refuse the whole catalog or list of connections.
 //
 // # Bounds
 //
