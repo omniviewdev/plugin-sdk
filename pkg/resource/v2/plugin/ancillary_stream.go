@@ -469,6 +469,8 @@ func (c *Client) streamAction(
 type actionStreamSequence struct {
 	ready    bool
 	affected sdkaction.AffectedSequence
+	// named says that the producer named a resource it wrote to: nothing proves afterwards that the run wrote nothing.
+	named bool
 }
 
 // receiveActionEvent admits one envelope, readiness transition, event shape, and
@@ -540,6 +542,7 @@ func (s *ancillaryServer) sendActionEvent(
 		if err := sequence.affected.Accept(v.Affected); err != nil {
 			return affectedFrameError(err)
 		}
+		sequence.named = sequence.named || len(v.Affected.Resources) > 0
 		// Older peers cannot read this event or its payload.
 		if !announcesActionReceipts(ctx) {
 			return nil
@@ -577,7 +580,7 @@ func (s *ancillaryServer) sendActionEvent(
 		if announcesActionCancellation(ctx) {
 			out.ErrorMessage = carriedMessage(v.Error)
 		}
-		out.WriteRefused = v.Type == sdkaction.EventError && resourcev2.IsWriteRefused(v.Error) &&
+		out.WriteRefused = v.Type == sdkaction.EventError && !sequence.named && resourcev2.IsWriteRefused(v.Error) &&
 			announcesFeature(ctx, resourcev2.FeatureStreamWriteProof)
 	}
 	if v.Data != nil {

@@ -94,6 +94,15 @@ func host(address string) error {
 	if len(actions) == 0 {
 		call("actions", errors.New("none"))
 	}
+	// A run that ends in a refusal with its proof: a release that did not ask for the proof is sent none.
+	events := make(chan action.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation], 2)
+	call("stream", resources.StreamAction(resourcev2.WithCatalogRevision(ctx, catalog.Revision), resourcev2.ActionRequest{
+		Route: resourcev2.AccessRoute{Connection: "one"}, Action: "rebuild",
+		Input: resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{}},
+	}, events))
+	if len(events) != 2 {
+		call("stream", fmt.Errorf("%d events", len(events)))
+	}
 	for name, ask := range map[string]func(context.Context, string) (types.ConnectionStatus, error){
 		"start connection": resources.StartConnection, "check connection": resources.CheckConnection,
 	} {

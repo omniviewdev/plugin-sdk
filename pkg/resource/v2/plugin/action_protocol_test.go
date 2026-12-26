@@ -741,6 +741,10 @@ func TestTerminalEventTable(t *testing.T) {
 			if event.Error == nil || event.Error.Code != tc.code || event.Error.Message != tc.sentence {
 				t.Fatalf("error %#v, want %s: %q", event.Error, tc.code, tc.sentence)
 			}
+			proven := tc.want == sdkaction.EventError && resourcev2.IsWriteRefused(tc.returned)
+			if got := resourcev2.IsWriteRefused(event.Error); got != proven {
+				t.Errorf("proven = %v, want %v", got, proven)
+			}
 		})
 	}
 }

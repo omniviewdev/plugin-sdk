@@ -710,6 +710,66 @@ func TestAHostThatDoesNotReadTheProofIsNotSentIt(t *testing.T) {
 	}
 }
 
+// A run that named a resource it wrote to proves nothing of itself afterwards, whatever it ends with. A frame that
+// names none, which closes the evidence, takes no proof away.
+func TestARunThatNamedAResourceProvesNothing(t *testing.T) {
+	for name, tt := range map[string]struct {
+		said   receiptTestEvent
+		proven bool
+	}{
+		"an accepted one":        {affectedEvent(1, "one", sdkaction.DispositionAccepted), false},
+		"one that may have been": {affectedEvent(1, "one", sdkaction.DispositionUncertain), false},
+		"a watermark alone":      {affectedWatermark(1), true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := scriptedPair(t, &scriptedActions{
+				descriptors: []sdkaction.Descriptor{scriptedStreaming()},
+				stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- preparedTestEvent) error {
+					if err := emitAll(ctx, out, readyEvent(), tt.said); err != nil {
+						return err
+					}
+					return resourcev2.WriteRefused(resourcev2.NewError("FORBIDDEN", "no"))
+				},
+			})
+
+			events, err := runStream(t, c, scriptedRequest("stream", ""))
+
+			if err != nil || len(events) < 2 || events[len(events)-1].Type != sdkaction.EventError {
+				t.Fatalf("events %+v, err %v", events, err)
+			}
+			if got := resourcev2.IsWriteRefused(events[len(events)-1].Error); got != tt.proven {
+				t.Errorf("proven = %v, want %v", got, tt.proven)
+			}
+		})
+	}
+}
+
+// Only an error event sends the proof: a handler's event of an outcome that nobody knows carries none, whatever its
+// error says, and the host reads it.
+func TestAnEventThatIsNotAnErrorSendsNoProof(t *testing.T) {
+	c := scriptedPair(t, &scriptedActions{
+		descriptors: []sdkaction.Descriptor{scriptedStreaming()},
+		stream: func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- preparedTestEvent) error {
+			return emitAll(ctx, out, readyEvent(), preparedTestEvent{
+				Type: sdkaction.EventUnknown,
+				Error: &resourcev2.ResourceOperationError{
+					Code: "UNAVAILABLE", Message: "gone",
+					Err: resourcev2.WriteRefused(resourcev2.NewError("UNAVAILABLE", "gone")),
+				},
+			})
+		},
+	})
+
+	events, err := runStream(t, c, scriptedRequest("stream", ""))
+
+	if err != nil || len(events) != 2 || events[1].Type != sdkaction.EventUnknown {
+		t.Fatalf("events %+v, err %v", events, err)
+	}
+	if resourcev2.IsWriteRefused(events[1].Error) {
+		t.Error("an unknown event reads as proven")
+	}
+}
+
 func TestOnlyAnActionErrorCanProveThatNothingWasWritten(t *testing.T) {
 	ready := true
 	event := &resourcepb.ActionStreamEvent{Version: contract.ResourceWire, Type: "complete", WriteRefused: true}
