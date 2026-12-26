@@ -1,0 +1,149 @@
+// Command released is one side of a call, built on an SDK that is released: a host that reads a plugin of this SDK,
+// or a plugin that a host of this SDK reads. Each .mod file here names one release; compat_test.go builds them.
+// It uses only what the oldest of them has.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protodesc"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
+	"google.golang.org/protobuf/types/descriptorpb"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/interceptors"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
+	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/v1/networker"
+)
+
+func main() {
+	var err error
+	switch os.Args[1] {
+	case "describe":
+		err = describe()
+	case "host":
+		err = host(os.Args[2])
+	case "plugin":
+		err = plugin()
+	}
+	if err != nil {
+		fmt.Println(err)
+		os.Exit(1)
+	}
+}
+
+// describe writes every message that this release knows.
+func describe() error {
+	var files descriptorpb.FileDescriptorSet
+	protoregistry.GlobalFiles.RangeFiles(func(file protoreflect.FileDescriptor) bool {
+		files.File = append(files.File, protodesc.ToFileDescriptorProto(file))
+		return true
+	})
+	encoded, err := proto.Marshal(&files)
+	if err != nil {
+		return err
+	}
+	_, err = os.Stdout.Write(encoded)
+	return err
+}
+
+// host makes the calls whose answers may hold a new field, and says which of them it refused.
+func host(address string) error {
+	conn, err := grpc.NewClient(address, grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithUnaryInterceptor(sdk.ClientPluginContextInterceptor(nil)))
+	if err != nil {
+		return err
+	}
+	ctx := context.Background()
+	raw, err := (&networker.Plugin{}).GRPCClient(ctx, nil, conn)
+	if err != nil {
+		return err
+	}
+	sessions, resources := raw.(*networker.PluginClient), resourceplugin.NewClient(conn)
+	pctx := &types.PluginContext{RequestID: "compat", Context: ctx}
+	var failed []error
+	call := func(name string, err error) {
+		if err != nil {
+			failed = append(failed, fmt.Errorf("%s: %w", name, err))
+		}
+	}
+	_, err = resources.Features(ctx)
+	call("features", err)
+	catalog, err := resources.Catalog(ctx, resourcev2.CatalogRequest{Route: resourcev2.AccessRoute{Connection: "one"}})
+	call("catalog", err)
+	if len(catalog.Types) == 0 {
+		call("catalog", errors.New("no types"))
+	}
+	list, err := sessions.ListPortForwardSessions(pctx)
+	call("list sessions", err)
+	if len(list) == 0 {
+		call("list sessions", errors.New("none"))
+	}
+	_, err = sessions.FindPortForwardSessions(pctx, networker.FindPortForwardSessionRequest{})
+	call("find sessions", err)
+	for _, session := range list {
+		_, err = sessions.GetPortForwardSession(pctx, session.ID)
+		call("get session", err)
+	}
+	return errors.Join(failed...)
+}
+
+// plugin serves until it is killed, and writes its address first.
+func plugin() error {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	forward := func(
+		context.Context, *types.PluginContext, networker.ResourcePortForwardHandlerOpts,
+	) (*networker.ForwarderResult, error) {
+		ready := make(chan struct{})
+		close(ready)
+		return &networker.ForwarderResult{Ready: ready, ErrCh: make(chan error)}, nil
+	}
+	manager := networker.NewManager(networker.ManagerConfig{}, networker.PluginOpts{
+		ResourceForwarders: map[string]networker.ResourceForwarder{"thing": networker.ResourceForwarderFunc(forward)},
+	})
+	server := grpc.NewServer(append(resourceplugin.ServerOptions(), grpc.UnaryInterceptor(interceptors.UnaryPluginContext()))...)
+	if err = (&networker.Plugin{Impl: manager}).GRPCServer(nil, server); err != nil {
+		return err
+	}
+	resourceplugin.RegisterServer(server, provider{})
+	_, err = manager.StartResourcePortForwardSession(&types.PluginContext{Context: context.Background()},
+		networker.PortForwardSessionOptions{
+			Protocol: networker.PortForwardProtocolTCP, ConnectionType: networker.PortForwardConnectionTypeResource,
+			Connection: networker.PortForwardResourceConnection{PluginID: "compat", ResourceKey: "thing", ResourceID: "one"},
+			RemotePort: 80,
+		})
+	if err != nil {
+		return err
+	}
+	fmt.Println(listener.Addr())
+	return server.Serve(listener)
+}
+
+type provider struct{}
+
+func (provider) Catalog(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	return resourcev2.Catalog{
+		Provider: "compat", Revision: "1",
+		Coverage: resourcev2.Coverage{Kind: "complete", Paths: []string{}},
+		Types: []resourcev2.ResourceType{{
+			Type:               "thing",
+			IdentityDimensions: []resourcev2.Dimension{},
+			QueryDimensions:    []resourcev2.Dimension{},
+			Representations:    []resourcev2.Representation{{ID: "document", Revision: "1"}},
+			Capabilities:       []resourcev2.Capability{},
+		}},
+	}, nil
+}

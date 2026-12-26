@@ -33,7 +33,7 @@ var _ Provider = (*PluginClient)(nil)
 // This preserves the caller's cancellation/deadline on the gRPC call.
 func rpcContext(ctx *types.PluginContext) (context.Context, *types.PluginContext) {
 	if ctx == nil {
-		return context.Background(), &types.PluginContext{}
+		return resourceplugin.AnnounceFeatureExtensions(context.Background()), &types.PluginContext{}
 	}
 	grpcCtx := ctx.Context
 	if grpcCtx == nil {
@@ -41,7 +41,7 @@ func rpcContext(ctx *types.PluginContext) (context.Context, *types.PluginContext
 	}
 	cp := *ctx
 	cp.Context = nil
-	return grpcCtx, &cp
+	return resourceplugin.AnnounceFeatureExtensions(grpcCtx), &cp
 }
 
 // GetSupportedPortForwardTargets returns the list of targets that are supported
@@ -53,7 +53,8 @@ func (p *PluginClient) GetSupportedPortForwardTargets(ctx *types.PluginContext) 
 		&emptypb.Empty{},
 	)
 	if err != nil {
-		return nil, err
+		// An older plugin sends the text of its error.
+		return nil, networkRPCError(err)
 	}
 
 	return resp.GetResources(), nil
@@ -227,7 +228,7 @@ func (p *PluginClient) StopAll() {
 		err = admissionError()
 	}
 	if err != nil {
-		log.Warnw(ctx, "StopAll: failed to list sessions", "error", err)
+		log.Warnw(ctx, "StopAll: failed to list sessions", "error_class", errorClass(err))
 		return
 	}
 
@@ -240,9 +241,9 @@ func (p *PluginClient) StopAll() {
 			&networkerpb.PortForwardSessionByIdRequest{Id: s.GetId()},
 			options...,
 		); closeErr != nil {
-			log.Warnw(ctx, "StopAll: failed to close session", "session_id", s.GetId(), "error", closeErr)
+			log.Warnw(ctx, "StopAll: failed to close session", "session_id", s.GetId(), "error_class", errorClass(closeErr))
 		} else if err := admissionError(); err != nil {
-			log.Warnw(ctx, "StopAll: failed to admit closed session", "session_id", s.GetId(), "error", err)
+			log.Warnw(ctx, "StopAll: failed to admit closed session", "session_id", s.GetId(), "error_class", errorClass(err))
 		}
 	}
 }
