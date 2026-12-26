@@ -174,14 +174,14 @@
     {
       "id": "sdk/resource@5",
       "native": "ResourceWire",
-      "revision": 15,
+      "revision": 16,
       "kind": [
         "proto",
         "wire-json",
         "traits"
       ],
       "direction": "both",
-      "digest": "sha256:7f0d386a6d1504f57338cdd71e24ed9df1e14c412c419b86a39e210d279d1c66",
+      "digest": "sha256:652e1f324fcdd2b646da5e133910a5171a1489708d59ce66db9ef90e2f551fa7",
       "items": [
         {
           "key": "enum:omniview.sdk.common.v1.ConnectionAutoConnectRetry",
@@ -744,6 +744,10 @@
           "since": 2
         },
         {
+          "key": "negotiated:trait:sessionProgress",
+          "since": 16
+        },
+        {
           "key": "negotiated:trait:statusConditions",
           "since": 3
         },
@@ -930,6 +934,10 @@
         {
           "key": "trait:searchMetadata",
           "since": 0
+        },
+        {
+          "key": "trait:sessionProgress",
+          "since": 16
         },
         {
           "key": "trait:sourceSessions",
@@ -1336,16 +1344,20 @@
     {
       "id": "sdk/networker-session@2",
       "native": "NetworkerSessionWire",
-      "revision": 1,
+      "revision": 2,
       "kind": [
         "proto"
       ],
       "direction": "both",
-      "digest": "sha256:c5e760059332e053a7c641652544e8591aa0983ad9c45ad4b1771ad017e20758",
+      "digest": "sha256:89b96b54eebb6a553248336484d525700b07fd950cd505077d7263afe89bc89d",
       "items": [
         {
           "key": "enum:omniview.sdk.networker.v1.PortForwardProtocol",
           "since": 1
+        },
+        {
+          "key": "enum:omniview.sdk.networker.v1.PortForwardReason.Code",
+          "since": 2
         },
         {
           "key": "enum:omniview.sdk.networker.v1.PortForwardSession.SessionState",
@@ -1358,6 +1370,10 @@
         {
           "key": "message:omniview.sdk.networker.v1.GetSupportedPortForwardTargetsResponse",
           "since": 1
+        },
+        {
+          "key": "message:omniview.sdk.networker.v1.PortForwardReason",
+          "since": 2
         },
         {
           "key": "message:omniview.sdk.networker.v1.PortForwardResourceConnection",

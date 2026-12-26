@@ -403,7 +403,7 @@ func (m *Manager) createPortForwardSession(
 		cancel: cancel,
 	}
 
-	if publishErr := m.publishSession(entry, result.ErrCh); publishErr != nil {
+	if publishErr := m.publishSession(entry, result); publishErr != nil {
 		cancel(nil)
 		return nil, publishErr
 	}
@@ -463,7 +463,7 @@ func (m *Manager) waitForwarderReady(ctx context.Context, result *ForwarderResul
 
 // publishSession checks shutdown and ID uniqueness under the same lock that
 // starts monitoring, so StopAll cannot race a new WaitGroup admission.
-func (m *Manager) publishSession(entry *sessionEntry, errCh <-chan error) error {
+func (m *Manager) publishSession(entry *sessionEntry, result *ForwarderResult) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	sessionID := entry.session.ID
@@ -475,7 +475,7 @@ func (m *Manager) publishSession(entry *sessionEntry, errCh <-chan error) error 
 	}
 	m.sessions[sessionID] = entry
 	m.wg.Add(1)
-	go m.monitorSession(entry, errCh)
+	go m.monitorSession(entry, result.Updates, result.ErrCh)
 	return nil
 }
 
@@ -572,70 +572,58 @@ func (m *Manager) handleStaticForward(
 	return forwarder.ForwardStatic(ctx, pctx, handlerOpts)
 }
 
-// monitorSession watches for post-start failures from a forwarder's ErrCh.
-func (m *Manager) monitorSession(entry *sessionEntry, errCh <-chan error) {
+// monitorSession takes the updates of a forwarder until its ErrCh or the session ends.
+func (m *Manager) monitorSession(entry *sessionEntry, updates <-chan ForwarderUpdate, errCh <-chan error) {
 	defer m.wg.Done()
 	// Native completion also releases the retained generation lease.
 	defer entry.cancel(nil)
 
-	select {
-	case <-entry.ctx.Done():
-		// Session context cancelled (e.g. via ClosePortForwardSession or StopAll).
-		if transErr := entry.transition(SessionStateStopped); transErr != nil {
-			m.log.Debugw(
-				entry.ctx,
-				"monitor: transition to STOPPED failed",
-				"session_id",
-				entry.session.ID,
-				"error",
-				transErr,
-			)
+	for {
+		select {
+		case update, ok := <-updates:
+			if !ok {
+				updates = nil
+				continue
+			}
+			update.Reason = m.statedReason(entry.ctx, entry.session.ID, update.Reason)
+			entry.update(update)
+		case <-entry.ctx.Done():
+			// Session context cancelled (e.g. via ClosePortForwardSession or StopAll).
+			m.endSession(entry, SessionStateStopped, Reason{})
+			return
+		case err := <-errCh:
+			m.forwarderEnded(entry, err)
+			return
 		}
+	}
+}
+
+// forwarderEnded ends the session of a forwarder that ended with err, or cleanly
+// where err is nil: sent, or read from a closed channel.
+func (m *Manager) forwarderEnded(entry *sessionEntry, err error) {
+	if err == nil {
+		m.endSession(entry, SessionStateStopped, Reason{})
 		return
-	case err, ok := <-errCh:
-		if !ok || err == nil {
-			// Channel closed or nil error — clean stop.
-			if transErr := entry.transition(SessionStateStopped); transErr != nil {
-				m.log.Debugw(
-					entry.ctx,
-					"monitor: transition to STOPPED failed",
-					"session_id",
-					entry.session.ID,
-					"error",
-					transErr,
-				)
-			}
-			return
-		}
+	}
+	// Intentional shutdown sentinels — treat as clean stop, not failure.
+	if isIntentionalStop(err) || isIntentionalStop(context.Cause(entry.ctx)) {
+		m.log.Debugw(entry.ctx, "monitor: intentional stop", "session_id", entry.session.ID, "cause", err)
+		m.endSession(entry, SessionStateStopped, Reason{})
+		return
+	}
+	m.log.Errorw(entry.ctx, "port forward session failed", "session_id", entry.session.ID, "error", err)
+	var reason Reason
+	var end *EndError
+	if errors.As(err, &end) {
+		reason = m.statedReason(entry.ctx, entry.session.ID, end.Reason)
+	}
+	m.endSession(entry, SessionStateFailed, reason)
+}
 
-		// Intentional shutdown sentinels — treat as clean stop, not failure.
-		if isIntentionalStop(err) || isIntentionalStop(context.Cause(entry.ctx)) {
-			m.log.Debugw(entry.ctx, "monitor: intentional stop", "session_id", entry.session.ID, "cause", err)
-			if transErr := entry.transition(SessionStateStopped); transErr != nil {
-				m.log.Debugw(
-					entry.ctx,
-					"monitor: transition to STOPPED failed",
-					"session_id",
-					entry.session.ID,
-					"error",
-					transErr,
-				)
-			}
-			return
-		}
-
-		// Fatal error — transition to FAILED.
-		m.log.Errorw(entry.ctx, "port forward session failed", "session_id", entry.session.ID, "error", err)
-		if transErr := entry.transition(SessionStateFailed); transErr != nil {
-			m.log.Debugw(
-				entry.ctx,
-				"monitor: transition to FAILED failed",
-				"session_id",
-				entry.session.ID,
-				"error",
-				transErr,
-			)
-		}
+func (m *Manager) endSession(entry *sessionEntry, state SessionState, reason Reason) {
+	if err := entry.transition(state, reason); err != nil {
+		m.log.Debugw(entry.ctx, "monitor: transition to "+state.String()+" failed",
+			"session_id", entry.session.ID, "error", err)
 	}
 }
 
@@ -657,7 +645,7 @@ func (m *Manager) ClosePortForwardSession(
 	m.mu.Unlock()
 
 	entry.cancel(ErrSessionClosed)
-	if err := entry.transition(SessionStateStopped); err != nil {
+	if err := entry.transition(SessionStateStopped, Reason{}); err != nil {
 		m.log.Debugw(context.Background(), "port forward stop transition rejected",
 			"session_id", sessionID, "error_type", fmt.Sprintf("%T", err))
 	}
@@ -674,7 +662,7 @@ func (m *Manager) StopAll() {
 	m.stopped = true
 	for id, entry := range m.sessions {
 		entry.cancel(ErrManagerStopped)
-		if err := entry.transition(SessionStateStopped); err != nil {
+		if err := entry.transition(SessionStateStopped, Reason{}); err != nil {
 			m.log.Debugw(context.Background(), "port forward stop transition rejected",
 				"session_id", id, "error_type", fmt.Sprintf("%T", err))
 		}

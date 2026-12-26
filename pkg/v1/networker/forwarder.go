@@ -30,11 +30,17 @@ import (
 // 127.0.0.0/8, ::1 or ::ffff:127.x.y.z. Any other host (0.0.0.0 and :: for
 // every interface, a LAN or a link-local address) is reachable from other
 // computers, and empty is unknown and never loopback.
+//
+// Updates is optional: a forwarder that looks for a lost tunnel by itself sends
+// there that it does, and once more when it has it. The manager reads it until
+// the session ends, so a send must also wait for the end of ctx. An error on
+// ErrCh that is or wraps an *EndError gives the session its Reason.
 type ForwarderResult struct {
 	SessionID string
 	LocalHost string
 	Ready     <-chan struct{} // closed when tunnel established
 	ErrCh     <-chan error    // receives fatal error; closed on clean exit
+	Updates   <-chan ForwarderUpdate
 }
 
 // ResourceForwarder initiates a port forward for a resource.

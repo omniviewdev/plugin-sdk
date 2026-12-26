@@ -33,7 +33,7 @@ var _ Provider = (*PluginClient)(nil)
 // This preserves the caller's cancellation/deadline on the gRPC call.
 func rpcContext(ctx *types.PluginContext) (context.Context, *types.PluginContext) {
 	if ctx == nil {
-		return context.Background(), &types.PluginContext{}
+		return resourceplugin.AnnounceFeatureExtensions(context.Background()), &types.PluginContext{}
 	}
 	grpcCtx := ctx.Context
 	if grpcCtx == nil {
@@ -41,7 +41,7 @@ func rpcContext(ctx *types.PluginContext) (context.Context, *types.PluginContext
 	}
 	cp := *ctx
 	cp.Context = nil
-	return grpcCtx, &cp
+	return resourceplugin.AnnounceFeatureExtensions(grpcCtx), &cp
 }
 
 // GetSupportedPortForwardTargets returns the list of targets that are supported

@@ -40,6 +40,10 @@ A forwarder states where it listens. `ForwarderResult.LocalHost` is the host its
 
 **Reading `local_host`.** A consumer takes the forward as reachable only from this computer if and only if the host is not empty and is `localhost` (ASCII, any case) or an IP address that is loopback once an IPv4-mapped IPv6 address is unmapped: `127.0.0.0/8`, `::1` or `::ffff:127.x.y.z` (parse it with its zone, which does not change the answer). Every other host is reachable from other computers: `0.0.0.0` and `::` (every interface), a LAN address, a link-local address. Empty is unknown and is never loopback.
 
+A forwarder says when it lost its tunnel. One that looks for a lost tunnel by itself sends a `ForwarderUpdate` on `ForwarderResult.Updates`: `Reconnecting` while nothing is forwarded, and an empty one when the tunnel is back. The session stays `ACTIVE` and carries `reconnecting`. One that ends sends a `*networker.EndError` on `ErrCh`, and the `FAILED` session carries its `reason`. A `Reason` is a code from a closed set (`networker.ReasonTargetDeleted` and the others) and a few words of the plugin for a person, at most 80 bytes that print. Never put the text of an error, an address or a credential there: the error belongs in `EndError.Err`, which only the log gets.
+
+**Reading `reconnecting` and `reason`.** Both are empty when the plugin predates them, which says nothing. A host that predates them refuses a field that it does not know, so the SDK sends both only to a client that announces them, as `networker.PluginClient` does on every call. Take a code that you do not know as no code, and show the text as the plugin's own, cleaned and cut.
+
 ## Agent-only work
 
 A plugin has no custom-tool capability. Work that only an agent should do is a connection or plugin action that opts in to agents:

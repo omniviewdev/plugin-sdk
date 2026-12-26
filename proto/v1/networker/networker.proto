@@ -45,11 +45,39 @@ message PortForwardSession {
   // plugin that predates this field decodes with it empty, and a reader that
   // predates it ignores it.
   string local_host = 10;
+  // The plugin looks for the tunnel of an ACTIVE session again, and nothing is
+  // forwarded meanwhile. The state stays ACTIVE, because a reader that predates
+  // this field refuses a state that it does not know. It refuses this field and
+  // reason too, so a plugin sends both only on a call that announces them. False
+  // says nothing: the plugin may predate the field.
+  bool reconnecting = 11;
+  // Why it looks again, or why the session FAILED. Absent means that the plugin
+  // did not say.
+  PortForwardReason reason = 12;
 
   oneof connection {
     PortForwardResourceConnection resource_connection = 20;
     PortForwardStaticConnection static_connection = 21;
   }
+}
+
+message PortForwardReason {
+  // A reader takes a code that it does not know as CODE_UNSPECIFIED.
+  enum Code {
+    CODE_UNSPECIFIED = 0;
+    CODE_TARGET_DELETED = 1;
+    CODE_TARGET_FINISHED = 2;
+    CODE_TARGET_NOT_RUNNING = 3;
+    CODE_PORT_REMOVED = 4;
+    CODE_LOGIN_FAILED = 5;
+    CODE_UNREACHABLE = 6;
+    CODE_TUNNEL_LOST = 7;
+  }
+  Code code = 1;
+  // A few words of the plugin for a person, at most 80 bytes: never the text of
+  // an error, no address and no credential. A reader shows them as the plugin's,
+  // cleaned and cut.
+  string text = 2;
 }
 
 enum PortForwardProtocol {

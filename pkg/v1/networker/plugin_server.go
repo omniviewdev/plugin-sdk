@@ -87,7 +87,7 @@ func (s *PluginServer) GetPortForwardSession(
 		return nil, resourceplugin.ResourceRPCError(err)
 	}
 
-	session, err := resp.ToProto()
+	session, err := sessionFor(ctx, resp)
 	if err != nil {
 		return nil, resourceplugin.ResourceRPCError(err)
 	}
@@ -111,7 +111,7 @@ func (s *PluginServer) ListPortForwardSessions(
 		if session == nil {
 			continue
 		}
-		p, conversionErr := session.ToProto()
+		p, conversionErr := sessionFor(ctx, session)
 		if conversionErr != nil {
 			return nil, resourceplugin.ResourceRPCError(conversionErr)
 		}
@@ -146,7 +146,7 @@ func (s *PluginServer) FindPortForwardSessions(
 		if session == nil {
 			continue
 		}
-		p, conversionErr := session.ToProto()
+		p, conversionErr := sessionFor(ctx, session)
 		if conversionErr != nil {
 			return nil, resourceplugin.ResourceRPCError(conversionErr)
 		}
@@ -183,7 +183,7 @@ func (s *PluginServer) StartPortForwardSession(
 		return nil, resourceplugin.ResourceRPCError(err)
 	}
 
-	session, err := resp.ToProto()
+	session, err := sessionFor(ctx, resp)
 	if err != nil {
 		return nil, resourceplugin.ResourceRPCError(err)
 	}
@@ -209,7 +209,7 @@ func (s *PluginServer) ClosePortForwardSession(
 		return nil, resourceplugin.ResourceRPCError(err)
 	}
 
-	session, err := resp.ToProto()
+	session, err := sessionFor(ctx, resp)
 	if err != nil {
 		return nil, resourceplugin.ResourceRPCError(err)
 	}
@@ -256,7 +256,7 @@ func (s *PluginServer) StartResourcePortForwardSession(
 	if err = preflightSessions([]*PortForwardSession{session}, true); err != nil {
 		return nil, resourceplugin.ResourceRPCError(err)
 	}
-	wire, err := session.ToProto()
+	wire, err := sessionFor(ctx, session)
 	if err != nil {
 		return nil, resourceplugin.ResourceRPCError(err)
 	}
@@ -268,6 +268,20 @@ func (s *PluginServer) StartResourcePortForwardSession(
 		return nil, resourceplugin.ResourceRPCError(err)
 	}
 	return out, nil
+}
+
+// sessionFor encodes a session for the caller of ctx: how it stands is left out for
+// one that did not announce that it reads it.
+func sessionFor(ctx context.Context, session *PortForwardSession) (*networkerpb.PortForwardSession, error) {
+	encoded, err := session.ToProto()
+	if err != nil {
+		return nil, err
+	}
+	if !resourceplugin.Announced(ctx, resourcev2.FeatureSessionProgress) {
+		encoded.Reconnecting = false
+		encoded.Reason = nil
+	}
+	return encoded, nil
 }
 
 func networkRPCError(err error) error {

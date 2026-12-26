@@ -123,6 +123,71 @@ func (PortForwardSession_SessionState) EnumDescriptor() ([]byte, []int) {
 	return file_proto_v1_networker_networker_proto_rawDescGZIP(), []int{0, 0}
 }
 
+// A reader takes a code that it does not know as CODE_UNSPECIFIED.
+type PortForwardReason_Code int32
+
+const (
+	PortForwardReason_CODE_UNSPECIFIED        PortForwardReason_Code = 0
+	PortForwardReason_CODE_TARGET_DELETED     PortForwardReason_Code = 1
+	PortForwardReason_CODE_TARGET_FINISHED    PortForwardReason_Code = 2
+	PortForwardReason_CODE_TARGET_NOT_RUNNING PortForwardReason_Code = 3
+	PortForwardReason_CODE_PORT_REMOVED       PortForwardReason_Code = 4
+	PortForwardReason_CODE_LOGIN_FAILED       PortForwardReason_Code = 5
+	PortForwardReason_CODE_UNREACHABLE        PortForwardReason_Code = 6
+	PortForwardReason_CODE_TUNNEL_LOST        PortForwardReason_Code = 7
+)
+
+// Enum value maps for PortForwardReason_Code.
+var (
+	PortForwardReason_Code_name = map[int32]string{
+		0: "CODE_UNSPECIFIED",
+		1: "CODE_TARGET_DELETED",
+		2: "CODE_TARGET_FINISHED",
+		3: "CODE_TARGET_NOT_RUNNING",
+		4: "CODE_PORT_REMOVED",
+		5: "CODE_LOGIN_FAILED",
+		6: "CODE_UNREACHABLE",
+		7: "CODE_TUNNEL_LOST",
+	}
+	PortForwardReason_Code_value = map[string]int32{
+		"CODE_UNSPECIFIED":        0,
+		"CODE_TARGET_DELETED":     1,
+		"CODE_TARGET_FINISHED":    2,
+		"CODE_TARGET_NOT_RUNNING": 3,
+		"CODE_PORT_REMOVED":       4,
+		"CODE_LOGIN_FAILED":       5,
+		"CODE_UNREACHABLE":        6,
+		"CODE_TUNNEL_LOST":        7,
+	}
+)
+
+func (x PortForwardReason_Code) Enum() *PortForwardReason_Code {
+	p := new(PortForwardReason_Code)
+	*p = x
+	return p
+}
+
+func (x PortForwardReason_Code) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (PortForwardReason_Code) Descriptor() protoreflect.EnumDescriptor {
+	return file_proto_v1_networker_networker_proto_enumTypes[2].Descriptor()
+}
+
+func (PortForwardReason_Code) Type() protoreflect.EnumType {
+	return &file_proto_v1_networker_networker_proto_enumTypes[2]
+}
+
+func (x PortForwardReason_Code) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use PortForwardReason_Code.Descriptor instead.
+func (PortForwardReason_Code) EnumDescriptor() ([]byte, []int) {
+	return file_proto_v1_networker_networker_proto_rawDescGZIP(), []int{1, 0}
+}
+
 // An active port forwarding session that is used to forward network traffic
 // from a remote resource to the local machine. Common use cases include:
 // - Kubernetes port forwarding
@@ -154,6 +219,15 @@ type PortForwardSession struct {
 	// plugin that predates this field decodes with it empty, and a reader that
 	// predates it ignores it.
 	LocalHost string `protobuf:"bytes,10,opt,name=local_host,json=localHost,proto3" json:"local_host,omitempty"`
+	// The plugin looks for the tunnel of an ACTIVE session again, and nothing is
+	// forwarded meanwhile. The state stays ACTIVE, because a reader that predates
+	// this field refuses a state that it does not know. It refuses this field and
+	// reason too, so a plugin sends both only on a call that announces them. False
+	// says nothing: the plugin may predate the field.
+	Reconnecting bool `protobuf:"varint,11,opt,name=reconnecting,proto3" json:"reconnecting,omitempty"`
+	// Why it looks again, or why the session FAILED. Absent means that the plugin
+	// did not say.
+	Reason *PortForwardReason `protobuf:"bytes,12,opt,name=reason,proto3" json:"reason,omitempty"`
 	// Types that are valid to be assigned to Connection:
 	//
 	//	*PortForwardSession_ResourceConnection
@@ -263,6 +337,20 @@ func (x *PortForwardSession) GetLocalHost() string {
 	return ""
 }
 
+func (x *PortForwardSession) GetReconnecting() bool {
+	if x != nil {
+		return x.Reconnecting
+	}
+	return false
+}
+
+func (x *PortForwardSession) GetReason() *PortForwardReason {
+	if x != nil {
+		return x.Reason
+	}
+	return nil
+}
+
 func (x *PortForwardSession) GetConnection() isPortForwardSession_Connection {
 	if x != nil {
 		return x.Connection
@@ -304,6 +392,61 @@ func (*PortForwardSession_ResourceConnection) isPortForwardSession_Connection() 
 
 func (*PortForwardSession_StaticConnection) isPortForwardSession_Connection() {}
 
+type PortForwardReason struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Code  PortForwardReason_Code `protobuf:"varint,1,opt,name=code,proto3,enum=omniview.sdk.networker.v1.PortForwardReason_Code" json:"code,omitempty"`
+	// A few words of the plugin for a person, at most 80 bytes: never the text of
+	// an error, no address and no credential. A reader shows them as the plugin's,
+	// cleaned and cut.
+	Text          string `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PortForwardReason) Reset() {
+	*x = PortForwardReason{}
+	mi := &file_proto_v1_networker_networker_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PortForwardReason) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PortForwardReason) ProtoMessage() {}
+
+func (x *PortForwardReason) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_networker_networker_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PortForwardReason.ProtoReflect.Descriptor instead.
+func (*PortForwardReason) Descriptor() ([]byte, []int) {
+	return file_proto_v1_networker_networker_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *PortForwardReason) GetCode() PortForwardReason_Code {
+	if x != nil {
+		return x.Code
+	}
+	return PortForwardReason_CODE_UNSPECIFIED
+}
+
+func (x *PortForwardReason) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
 // Port forwarding can happen to a resource via it's resource parameter, or via a static connection
 // to a specific address and port. This message encapsulates the options for the connection
 // to a resource.
@@ -323,7 +466,7 @@ type PortForwardResourceConnection struct {
 
 func (x *PortForwardResourceConnection) Reset() {
 	*x = PortForwardResourceConnection{}
-	mi := &file_proto_v1_networker_networker_proto_msgTypes[1]
+	mi := &file_proto_v1_networker_networker_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -335,7 +478,7 @@ func (x *PortForwardResourceConnection) String() string {
 func (*PortForwardResourceConnection) ProtoMessage() {}
 
 func (x *PortForwardResourceConnection) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_networker_networker_proto_msgTypes[1]
+	mi := &file_proto_v1_networker_networker_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -348,7 +491,7 @@ func (x *PortForwardResourceConnection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PortForwardResourceConnection.ProtoReflect.Descriptor instead.
 func (*PortForwardResourceConnection) Descriptor() ([]byte, []int) {
-	return file_proto_v1_networker_networker_proto_rawDescGZIP(), []int{1}
+	return file_proto_v1_networker_networker_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *PortForwardResourceConnection) GetConnectionId() string {
@@ -417,7 +560,7 @@ type PortForwardStaticConnection struct {
 
 func (x *PortForwardStaticConnection) Reset() {
 	*x = PortForwardStaticConnection{}
-	mi := &file_proto_v1_networker_networker_proto_msgTypes[2]
+	mi := &file_proto_v1_networker_networker_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -429,7 +572,7 @@ func (x *PortForwardStaticConnection) String() string {
 func (*PortForwardStaticConnection) ProtoMessage() {}
 
 func (x *PortForwardStaticConnection) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_networker_networker_proto_msgTypes[2]
+	mi := &file_proto_v1_networker_networker_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -442,7 +585,7 @@ func (x *PortForwardStaticConnection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PortForwardStaticConnection.ProtoReflect.Descriptor instead.
 func (*PortForwardStaticConnection) Descriptor() ([]byte, []int) {
-	return file_proto_v1_networker_networker_proto_rawDescGZIP(), []int{2}
+	return file_proto_v1_networker_networker_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *PortForwardStaticConnection) GetAddress() string {
@@ -463,7 +606,7 @@ type PortForwardSessionEncryption struct {
 
 func (x *PortForwardSessionEncryption) Reset() {
 	*x = PortForwardSessionEncryption{}
-	mi := &file_proto_v1_networker_networker_proto_msgTypes[3]
+	mi := &file_proto_v1_networker_networker_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -475,7 +618,7 @@ func (x *PortForwardSessionEncryption) String() string {
 func (*PortForwardSessionEncryption) ProtoMessage() {}
 
 func (x *PortForwardSessionEncryption) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_networker_networker_proto_msgTypes[3]
+	mi := &file_proto_v1_networker_networker_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -488,7 +631,7 @@ func (x *PortForwardSessionEncryption) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PortForwardSessionEncryption.ProtoReflect.Descriptor instead.
 func (*PortForwardSessionEncryption) Descriptor() ([]byte, []int) {
-	return file_proto_v1_networker_networker_proto_rawDescGZIP(), []int{3}
+	return file_proto_v1_networker_networker_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *PortForwardSessionEncryption) GetEnabled() bool {
@@ -532,7 +675,7 @@ type PortForwardSessionOptions struct {
 
 func (x *PortForwardSessionOptions) Reset() {
 	*x = PortForwardSessionOptions{}
-	mi := &file_proto_v1_networker_networker_proto_msgTypes[4]
+	mi := &file_proto_v1_networker_networker_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -544,7 +687,7 @@ func (x *PortForwardSessionOptions) String() string {
 func (*PortForwardSessionOptions) ProtoMessage() {}
 
 func (x *PortForwardSessionOptions) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_networker_networker_proto_msgTypes[4]
+	mi := &file_proto_v1_networker_networker_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -557,7 +700,7 @@ func (x *PortForwardSessionOptions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PortForwardSessionOptions.ProtoReflect.Descriptor instead.
 func (*PortForwardSessionOptions) Descriptor() ([]byte, []int) {
-	return file_proto_v1_networker_networker_proto_rawDescGZIP(), []int{4}
+	return file_proto_v1_networker_networker_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *PortForwardSessionOptions) GetLocalPort() int32 {
@@ -652,7 +795,7 @@ type PortForwardSessionByIdRequest struct {
 
 func (x *PortForwardSessionByIdRequest) Reset() {
 	*x = PortForwardSessionByIdRequest{}
-	mi := &file_proto_v1_networker_networker_proto_msgTypes[5]
+	mi := &file_proto_v1_networker_networker_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -664,7 +807,7 @@ func (x *PortForwardSessionByIdRequest) String() string {
 func (*PortForwardSessionByIdRequest) ProtoMessage() {}
 
 func (x *PortForwardSessionByIdRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_networker_networker_proto_msgTypes[5]
+	mi := &file_proto_v1_networker_networker_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -677,7 +820,7 @@ func (x *PortForwardSessionByIdRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PortForwardSessionByIdRequest.ProtoReflect.Descriptor instead.
 func (*PortForwardSessionByIdRequest) Descriptor() ([]byte, []int) {
-	return file_proto_v1_networker_networker_proto_rawDescGZIP(), []int{5}
+	return file_proto_v1_networker_networker_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *PortForwardSessionByIdRequest) GetId() string {
@@ -697,7 +840,7 @@ type FindPortForwardSessionRequest struct {
 
 func (x *FindPortForwardSessionRequest) Reset() {
 	*x = FindPortForwardSessionRequest{}
-	mi := &file_proto_v1_networker_networker_proto_msgTypes[6]
+	mi := &file_proto_v1_networker_networker_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -709,7 +852,7 @@ func (x *FindPortForwardSessionRequest) String() string {
 func (*FindPortForwardSessionRequest) ProtoMessage() {}
 
 func (x *FindPortForwardSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_networker_networker_proto_msgTypes[6]
+	mi := &file_proto_v1_networker_networker_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -722,7 +865,7 @@ func (x *FindPortForwardSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FindPortForwardSessionRequest.ProtoReflect.Descriptor instead.
 func (*FindPortForwardSessionRequest) Descriptor() ([]byte, []int) {
-	return file_proto_v1_networker_networker_proto_rawDescGZIP(), []int{6}
+	return file_proto_v1_networker_networker_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *FindPortForwardSessionRequest) GetResourceId() string {
@@ -748,7 +891,7 @@ type PortForwardSessionByIdResponse struct {
 
 func (x *PortForwardSessionByIdResponse) Reset() {
 	*x = PortForwardSessionByIdResponse{}
-	mi := &file_proto_v1_networker_networker_proto_msgTypes[7]
+	mi := &file_proto_v1_networker_networker_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -760,7 +903,7 @@ func (x *PortForwardSessionByIdResponse) String() string {
 func (*PortForwardSessionByIdResponse) ProtoMessage() {}
 
 func (x *PortForwardSessionByIdResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_networker_networker_proto_msgTypes[7]
+	mi := &file_proto_v1_networker_networker_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -773,7 +916,7 @@ func (x *PortForwardSessionByIdResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PortForwardSessionByIdResponse.ProtoReflect.Descriptor instead.
 func (*PortForwardSessionByIdResponse) Descriptor() ([]byte, []int) {
-	return file_proto_v1_networker_networker_proto_rawDescGZIP(), []int{7}
+	return file_proto_v1_networker_networker_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *PortForwardSessionByIdResponse) GetSession() *PortForwardSession {
@@ -792,7 +935,7 @@ type PortForwardSessionListResponse struct {
 
 func (x *PortForwardSessionListResponse) Reset() {
 	*x = PortForwardSessionListResponse{}
-	mi := &file_proto_v1_networker_networker_proto_msgTypes[8]
+	mi := &file_proto_v1_networker_networker_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -804,7 +947,7 @@ func (x *PortForwardSessionListResponse) String() string {
 func (*PortForwardSessionListResponse) ProtoMessage() {}
 
 func (x *PortForwardSessionListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_networker_networker_proto_msgTypes[8]
+	mi := &file_proto_v1_networker_networker_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -817,7 +960,7 @@ func (x *PortForwardSessionListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PortForwardSessionListResponse.ProtoReflect.Descriptor instead.
 func (*PortForwardSessionListResponse) Descriptor() ([]byte, []int) {
-	return file_proto_v1_networker_networker_proto_rawDescGZIP(), []int{8}
+	return file_proto_v1_networker_networker_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *PortForwardSessionListResponse) GetSessions() []*PortForwardSession {
@@ -837,7 +980,7 @@ type ResourcePortForwardSessionResponse struct {
 
 func (x *ResourcePortForwardSessionResponse) Reset() {
 	*x = ResourcePortForwardSessionResponse{}
-	mi := &file_proto_v1_networker_networker_proto_msgTypes[9]
+	mi := &file_proto_v1_networker_networker_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -849,7 +992,7 @@ func (x *ResourcePortForwardSessionResponse) String() string {
 func (*ResourcePortForwardSessionResponse) ProtoMessage() {}
 
 func (x *ResourcePortForwardSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_networker_networker_proto_msgTypes[9]
+	mi := &file_proto_v1_networker_networker_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -862,7 +1005,7 @@ func (x *ResourcePortForwardSessionResponse) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use ResourcePortForwardSessionResponse.ProtoReflect.Descriptor instead.
 func (*ResourcePortForwardSessionResponse) Descriptor() ([]byte, []int) {
-	return file_proto_v1_networker_networker_proto_rawDescGZIP(), []int{9}
+	return file_proto_v1_networker_networker_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ResourcePortForwardSessionResponse) GetResourceWireVersion() uint32 {
@@ -888,7 +1031,7 @@ type GetSupportedPortForwardTargetsResponse struct {
 
 func (x *GetSupportedPortForwardTargetsResponse) Reset() {
 	*x = GetSupportedPortForwardTargetsResponse{}
-	mi := &file_proto_v1_networker_networker_proto_msgTypes[10]
+	mi := &file_proto_v1_networker_networker_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -900,7 +1043,7 @@ func (x *GetSupportedPortForwardTargetsResponse) String() string {
 func (*GetSupportedPortForwardTargetsResponse) ProtoMessage() {}
 
 func (x *GetSupportedPortForwardTargetsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_networker_networker_proto_msgTypes[10]
+	mi := &file_proto_v1_networker_networker_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -913,7 +1056,7 @@ func (x *GetSupportedPortForwardTargetsResponse) ProtoReflect() protoreflect.Mes
 
 // Deprecated: Use GetSupportedPortForwardTargetsResponse.ProtoReflect.Descriptor instead.
 func (*GetSupportedPortForwardTargetsResponse) Descriptor() ([]byte, []int) {
-	return file_proto_v1_networker_networker_proto_rawDescGZIP(), []int{10}
+	return file_proto_v1_networker_networker_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *GetSupportedPortForwardTargetsResponse) GetResources() []string {
@@ -927,7 +1070,7 @@ var File_proto_v1_networker_networker_proto protoreflect.FileDescriptor
 
 const file_proto_v1_networker_networker_proto_rawDesc = "" +
 	"\n" +
-	"\"proto/v1/networker/networker.proto\x12\x19omniview.sdk.networker.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1eproto/resource/v2/domain.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xa1\a\n" +
+	"\"proto/v1/networker/networker.proto\x12\x19omniview.sdk.networker.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1eproto/resource/v2/domain.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x8b\b\n" +
 	"\x12PortForwardSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -946,7 +1089,9 @@ const file_proto_v1_networker_networker_proto_rawDesc = "" +
 	"encryption\x12\x1d\n" +
 	"\n" +
 	"local_host\x18\n" +
-	" \x01(\tR\tlocalHost\x12k\n" +
+	" \x01(\tR\tlocalHost\x12\"\n" +
+	"\freconnecting\x18\v \x01(\bR\freconnecting\x12D\n" +
+	"\x06reason\x18\f \x01(\v2,.omniview.sdk.networker.v1.PortForwardReasonR\x06reason\x12k\n" +
 	"\x13resource_connection\x18\x14 \x01(\v28.omniview.sdk.networker.v1.PortForwardResourceConnectionH\x00R\x12resourceConnection\x12e\n" +
 	"\x11static_connection\x18\x15 \x01(\v26.omniview.sdk.networker.v1.PortForwardStaticConnectionH\x00R\x10staticConnection\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
@@ -961,7 +1106,19 @@ const file_proto_v1_networker_networker_proto_rawDesc = "" +
 	"\n" +
 	"\x06FAILED\x10\x03B\f\n" +
 	"\n" +
-	"connection\"\xa1\x03\n" +
+	"connection\"\xb7\x02\n" +
+	"\x11PortForwardReason\x12E\n" +
+	"\x04code\x18\x01 \x01(\x0e21.omniview.sdk.networker.v1.PortForwardReason.CodeR\x04code\x12\x12\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\"\xc6\x01\n" +
+	"\x04Code\x12\x14\n" +
+	"\x10CODE_UNSPECIFIED\x10\x00\x12\x17\n" +
+	"\x13CODE_TARGET_DELETED\x10\x01\x12\x18\n" +
+	"\x14CODE_TARGET_FINISHED\x10\x02\x12\x1b\n" +
+	"\x17CODE_TARGET_NOT_RUNNING\x10\x03\x12\x15\n" +
+	"\x11CODE_PORT_REMOVED\x10\x04\x12\x15\n" +
+	"\x11CODE_LOGIN_FAILED\x10\x05\x12\x14\n" +
+	"\x10CODE_UNREACHABLE\x10\x06\x12\x14\n" +
+	"\x10CODE_TUNNEL_LOST\x10\a\"\xa1\x03\n" +
 	"\x1dPortForwardResourceConnection\x12#\n" +
 	"\rconnection_id\x18\x01 \x01(\tR\fconnectionId\x12\x1b\n" +
 	"\tplugin_id\x18\x02 \x01(\tR\bpluginId\x12\x1f\n" +
@@ -1039,71 +1196,75 @@ func file_proto_v1_networker_networker_proto_rawDescGZIP() []byte {
 	return file_proto_v1_networker_networker_proto_rawDescData
 }
 
-var file_proto_v1_networker_networker_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_proto_v1_networker_networker_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_proto_v1_networker_networker_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
+var file_proto_v1_networker_networker_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_proto_v1_networker_networker_proto_goTypes = []any{
 	(PortForwardProtocol)(0),                       // 0: omniview.sdk.networker.v1.PortForwardProtocol
 	(PortForwardSession_SessionState)(0),           // 1: omniview.sdk.networker.v1.PortForwardSession.SessionState
-	(*PortForwardSession)(nil),                     // 2: omniview.sdk.networker.v1.PortForwardSession
-	(*PortForwardResourceConnection)(nil),          // 3: omniview.sdk.networker.v1.PortForwardResourceConnection
-	(*PortForwardStaticConnection)(nil),            // 4: omniview.sdk.networker.v1.PortForwardStaticConnection
-	(*PortForwardSessionEncryption)(nil),           // 5: omniview.sdk.networker.v1.PortForwardSessionEncryption
-	(*PortForwardSessionOptions)(nil),              // 6: omniview.sdk.networker.v1.PortForwardSessionOptions
-	(*PortForwardSessionByIdRequest)(nil),          // 7: omniview.sdk.networker.v1.PortForwardSessionByIdRequest
-	(*FindPortForwardSessionRequest)(nil),          // 8: omniview.sdk.networker.v1.FindPortForwardSessionRequest
-	(*PortForwardSessionByIdResponse)(nil),         // 9: omniview.sdk.networker.v1.PortForwardSessionByIdResponse
-	(*PortForwardSessionListResponse)(nil),         // 10: omniview.sdk.networker.v1.PortForwardSessionListResponse
-	(*ResourcePortForwardSessionResponse)(nil),     // 11: omniview.sdk.networker.v1.ResourcePortForwardSessionResponse
-	(*GetSupportedPortForwardTargetsResponse)(nil), // 12: omniview.sdk.networker.v1.GetSupportedPortForwardTargetsResponse
-	nil,                           // 13: omniview.sdk.networker.v1.PortForwardSession.LabelsEntry
-	nil,                           // 14: omniview.sdk.networker.v1.PortForwardSessionOptions.LabelsEntry
-	nil,                           // 15: omniview.sdk.networker.v1.PortForwardSessionOptions.ParamsEntry
-	(*timestamppb.Timestamp)(nil), // 16: google.protobuf.Timestamp
-	(*v2.Value)(nil),              // 17: omniview.resource.v2.Value
-	(*v2.ResourceReference)(nil),  // 18: omniview.resource.v2.ResourceReference
-	(*v2.AccessRoute)(nil),        // 19: omniview.resource.v2.AccessRoute
-	(*emptypb.Empty)(nil),         // 20: google.protobuf.Empty
+	(PortForwardReason_Code)(0),                    // 2: omniview.sdk.networker.v1.PortForwardReason.Code
+	(*PortForwardSession)(nil),                     // 3: omniview.sdk.networker.v1.PortForwardSession
+	(*PortForwardReason)(nil),                      // 4: omniview.sdk.networker.v1.PortForwardReason
+	(*PortForwardResourceConnection)(nil),          // 5: omniview.sdk.networker.v1.PortForwardResourceConnection
+	(*PortForwardStaticConnection)(nil),            // 6: omniview.sdk.networker.v1.PortForwardStaticConnection
+	(*PortForwardSessionEncryption)(nil),           // 7: omniview.sdk.networker.v1.PortForwardSessionEncryption
+	(*PortForwardSessionOptions)(nil),              // 8: omniview.sdk.networker.v1.PortForwardSessionOptions
+	(*PortForwardSessionByIdRequest)(nil),          // 9: omniview.sdk.networker.v1.PortForwardSessionByIdRequest
+	(*FindPortForwardSessionRequest)(nil),          // 10: omniview.sdk.networker.v1.FindPortForwardSessionRequest
+	(*PortForwardSessionByIdResponse)(nil),         // 11: omniview.sdk.networker.v1.PortForwardSessionByIdResponse
+	(*PortForwardSessionListResponse)(nil),         // 12: omniview.sdk.networker.v1.PortForwardSessionListResponse
+	(*ResourcePortForwardSessionResponse)(nil),     // 13: omniview.sdk.networker.v1.ResourcePortForwardSessionResponse
+	(*GetSupportedPortForwardTargetsResponse)(nil), // 14: omniview.sdk.networker.v1.GetSupportedPortForwardTargetsResponse
+	nil,                           // 15: omniview.sdk.networker.v1.PortForwardSession.LabelsEntry
+	nil,                           // 16: omniview.sdk.networker.v1.PortForwardSessionOptions.LabelsEntry
+	nil,                           // 17: omniview.sdk.networker.v1.PortForwardSessionOptions.ParamsEntry
+	(*timestamppb.Timestamp)(nil), // 18: google.protobuf.Timestamp
+	(*v2.Value)(nil),              // 19: omniview.resource.v2.Value
+	(*v2.ResourceReference)(nil),  // 20: omniview.resource.v2.ResourceReference
+	(*v2.AccessRoute)(nil),        // 21: omniview.resource.v2.AccessRoute
+	(*emptypb.Empty)(nil),         // 22: google.protobuf.Empty
 }
 var file_proto_v1_networker_networker_proto_depIdxs = []int32{
 	0,  // 0: omniview.sdk.networker.v1.PortForwardSession.protocol:type_name -> omniview.sdk.networker.v1.PortForwardProtocol
-	16, // 1: omniview.sdk.networker.v1.PortForwardSession.created_at:type_name -> google.protobuf.Timestamp
-	16, // 2: omniview.sdk.networker.v1.PortForwardSession.updated_at:type_name -> google.protobuf.Timestamp
-	13, // 3: omniview.sdk.networker.v1.PortForwardSession.labels:type_name -> omniview.sdk.networker.v1.PortForwardSession.LabelsEntry
+	18, // 1: omniview.sdk.networker.v1.PortForwardSession.created_at:type_name -> google.protobuf.Timestamp
+	18, // 2: omniview.sdk.networker.v1.PortForwardSession.updated_at:type_name -> google.protobuf.Timestamp
+	15, // 3: omniview.sdk.networker.v1.PortForwardSession.labels:type_name -> omniview.sdk.networker.v1.PortForwardSession.LabelsEntry
 	1,  // 4: omniview.sdk.networker.v1.PortForwardSession.state:type_name -> omniview.sdk.networker.v1.PortForwardSession.SessionState
-	5,  // 5: omniview.sdk.networker.v1.PortForwardSession.encryption:type_name -> omniview.sdk.networker.v1.PortForwardSessionEncryption
-	3,  // 6: omniview.sdk.networker.v1.PortForwardSession.resource_connection:type_name -> omniview.sdk.networker.v1.PortForwardResourceConnection
-	4,  // 7: omniview.sdk.networker.v1.PortForwardSession.static_connection:type_name -> omniview.sdk.networker.v1.PortForwardStaticConnection
-	17, // 8: omniview.sdk.networker.v1.PortForwardResourceConnection.resource_data:type_name -> omniview.resource.v2.Value
-	18, // 9: omniview.sdk.networker.v1.PortForwardResourceConnection.reference:type_name -> omniview.resource.v2.ResourceReference
-	19, // 10: omniview.sdk.networker.v1.PortForwardResourceConnection.route:type_name -> omniview.resource.v2.AccessRoute
-	0,  // 11: omniview.sdk.networker.v1.PortForwardSessionOptions.protocol:type_name -> omniview.sdk.networker.v1.PortForwardProtocol
-	14, // 12: omniview.sdk.networker.v1.PortForwardSessionOptions.labels:type_name -> omniview.sdk.networker.v1.PortForwardSessionOptions.LabelsEntry
-	15, // 13: omniview.sdk.networker.v1.PortForwardSessionOptions.params:type_name -> omniview.sdk.networker.v1.PortForwardSessionOptions.ParamsEntry
-	5,  // 14: omniview.sdk.networker.v1.PortForwardSessionOptions.encryption:type_name -> omniview.sdk.networker.v1.PortForwardSessionEncryption
-	3,  // 15: omniview.sdk.networker.v1.PortForwardSessionOptions.resource_connection:type_name -> omniview.sdk.networker.v1.PortForwardResourceConnection
-	4,  // 16: omniview.sdk.networker.v1.PortForwardSessionOptions.static_connection:type_name -> omniview.sdk.networker.v1.PortForwardStaticConnection
-	2,  // 17: omniview.sdk.networker.v1.PortForwardSessionByIdResponse.session:type_name -> omniview.sdk.networker.v1.PortForwardSession
-	2,  // 18: omniview.sdk.networker.v1.PortForwardSessionListResponse.sessions:type_name -> omniview.sdk.networker.v1.PortForwardSession
-	2,  // 19: omniview.sdk.networker.v1.ResourcePortForwardSessionResponse.session:type_name -> omniview.sdk.networker.v1.PortForwardSession
-	20, // 20: omniview.sdk.networker.v1.NetworkerPlugin.GetSupportedPortForwardTargets:input_type -> google.protobuf.Empty
-	7,  // 21: omniview.sdk.networker.v1.NetworkerPlugin.GetPortForwardSession:input_type -> omniview.sdk.networker.v1.PortForwardSessionByIdRequest
-	20, // 22: omniview.sdk.networker.v1.NetworkerPlugin.ListPortForwardSessions:input_type -> google.protobuf.Empty
-	8,  // 23: omniview.sdk.networker.v1.NetworkerPlugin.FindPortForwardSessions:input_type -> omniview.sdk.networker.v1.FindPortForwardSessionRequest
-	6,  // 24: omniview.sdk.networker.v1.NetworkerPlugin.StartPortForwardSession:input_type -> omniview.sdk.networker.v1.PortForwardSessionOptions
-	6,  // 25: omniview.sdk.networker.v1.NetworkerPlugin.StartResourcePortForwardSession:input_type -> omniview.sdk.networker.v1.PortForwardSessionOptions
-	7,  // 26: omniview.sdk.networker.v1.NetworkerPlugin.ClosePortForwardSession:input_type -> omniview.sdk.networker.v1.PortForwardSessionByIdRequest
-	12, // 27: omniview.sdk.networker.v1.NetworkerPlugin.GetSupportedPortForwardTargets:output_type -> omniview.sdk.networker.v1.GetSupportedPortForwardTargetsResponse
-	9,  // 28: omniview.sdk.networker.v1.NetworkerPlugin.GetPortForwardSession:output_type -> omniview.sdk.networker.v1.PortForwardSessionByIdResponse
-	10, // 29: omniview.sdk.networker.v1.NetworkerPlugin.ListPortForwardSessions:output_type -> omniview.sdk.networker.v1.PortForwardSessionListResponse
-	10, // 30: omniview.sdk.networker.v1.NetworkerPlugin.FindPortForwardSessions:output_type -> omniview.sdk.networker.v1.PortForwardSessionListResponse
-	9,  // 31: omniview.sdk.networker.v1.NetworkerPlugin.StartPortForwardSession:output_type -> omniview.sdk.networker.v1.PortForwardSessionByIdResponse
-	11, // 32: omniview.sdk.networker.v1.NetworkerPlugin.StartResourcePortForwardSession:output_type -> omniview.sdk.networker.v1.ResourcePortForwardSessionResponse
-	9,  // 33: omniview.sdk.networker.v1.NetworkerPlugin.ClosePortForwardSession:output_type -> omniview.sdk.networker.v1.PortForwardSessionByIdResponse
-	27, // [27:34] is the sub-list for method output_type
-	20, // [20:27] is the sub-list for method input_type
-	20, // [20:20] is the sub-list for extension type_name
-	20, // [20:20] is the sub-list for extension extendee
-	0,  // [0:20] is the sub-list for field type_name
+	7,  // 5: omniview.sdk.networker.v1.PortForwardSession.encryption:type_name -> omniview.sdk.networker.v1.PortForwardSessionEncryption
+	4,  // 6: omniview.sdk.networker.v1.PortForwardSession.reason:type_name -> omniview.sdk.networker.v1.PortForwardReason
+	5,  // 7: omniview.sdk.networker.v1.PortForwardSession.resource_connection:type_name -> omniview.sdk.networker.v1.PortForwardResourceConnection
+	6,  // 8: omniview.sdk.networker.v1.PortForwardSession.static_connection:type_name -> omniview.sdk.networker.v1.PortForwardStaticConnection
+	2,  // 9: omniview.sdk.networker.v1.PortForwardReason.code:type_name -> omniview.sdk.networker.v1.PortForwardReason.Code
+	19, // 10: omniview.sdk.networker.v1.PortForwardResourceConnection.resource_data:type_name -> omniview.resource.v2.Value
+	20, // 11: omniview.sdk.networker.v1.PortForwardResourceConnection.reference:type_name -> omniview.resource.v2.ResourceReference
+	21, // 12: omniview.sdk.networker.v1.PortForwardResourceConnection.route:type_name -> omniview.resource.v2.AccessRoute
+	0,  // 13: omniview.sdk.networker.v1.PortForwardSessionOptions.protocol:type_name -> omniview.sdk.networker.v1.PortForwardProtocol
+	16, // 14: omniview.sdk.networker.v1.PortForwardSessionOptions.labels:type_name -> omniview.sdk.networker.v1.PortForwardSessionOptions.LabelsEntry
+	17, // 15: omniview.sdk.networker.v1.PortForwardSessionOptions.params:type_name -> omniview.sdk.networker.v1.PortForwardSessionOptions.ParamsEntry
+	7,  // 16: omniview.sdk.networker.v1.PortForwardSessionOptions.encryption:type_name -> omniview.sdk.networker.v1.PortForwardSessionEncryption
+	5,  // 17: omniview.sdk.networker.v1.PortForwardSessionOptions.resource_connection:type_name -> omniview.sdk.networker.v1.PortForwardResourceConnection
+	6,  // 18: omniview.sdk.networker.v1.PortForwardSessionOptions.static_connection:type_name -> omniview.sdk.networker.v1.PortForwardStaticConnection
+	3,  // 19: omniview.sdk.networker.v1.PortForwardSessionByIdResponse.session:type_name -> omniview.sdk.networker.v1.PortForwardSession
+	3,  // 20: omniview.sdk.networker.v1.PortForwardSessionListResponse.sessions:type_name -> omniview.sdk.networker.v1.PortForwardSession
+	3,  // 21: omniview.sdk.networker.v1.ResourcePortForwardSessionResponse.session:type_name -> omniview.sdk.networker.v1.PortForwardSession
+	22, // 22: omniview.sdk.networker.v1.NetworkerPlugin.GetSupportedPortForwardTargets:input_type -> google.protobuf.Empty
+	9,  // 23: omniview.sdk.networker.v1.NetworkerPlugin.GetPortForwardSession:input_type -> omniview.sdk.networker.v1.PortForwardSessionByIdRequest
+	22, // 24: omniview.sdk.networker.v1.NetworkerPlugin.ListPortForwardSessions:input_type -> google.protobuf.Empty
+	10, // 25: omniview.sdk.networker.v1.NetworkerPlugin.FindPortForwardSessions:input_type -> omniview.sdk.networker.v1.FindPortForwardSessionRequest
+	8,  // 26: omniview.sdk.networker.v1.NetworkerPlugin.StartPortForwardSession:input_type -> omniview.sdk.networker.v1.PortForwardSessionOptions
+	8,  // 27: omniview.sdk.networker.v1.NetworkerPlugin.StartResourcePortForwardSession:input_type -> omniview.sdk.networker.v1.PortForwardSessionOptions
+	9,  // 28: omniview.sdk.networker.v1.NetworkerPlugin.ClosePortForwardSession:input_type -> omniview.sdk.networker.v1.PortForwardSessionByIdRequest
+	14, // 29: omniview.sdk.networker.v1.NetworkerPlugin.GetSupportedPortForwardTargets:output_type -> omniview.sdk.networker.v1.GetSupportedPortForwardTargetsResponse
+	11, // 30: omniview.sdk.networker.v1.NetworkerPlugin.GetPortForwardSession:output_type -> omniview.sdk.networker.v1.PortForwardSessionByIdResponse
+	12, // 31: omniview.sdk.networker.v1.NetworkerPlugin.ListPortForwardSessions:output_type -> omniview.sdk.networker.v1.PortForwardSessionListResponse
+	12, // 32: omniview.sdk.networker.v1.NetworkerPlugin.FindPortForwardSessions:output_type -> omniview.sdk.networker.v1.PortForwardSessionListResponse
+	11, // 33: omniview.sdk.networker.v1.NetworkerPlugin.StartPortForwardSession:output_type -> omniview.sdk.networker.v1.PortForwardSessionByIdResponse
+	13, // 34: omniview.sdk.networker.v1.NetworkerPlugin.StartResourcePortForwardSession:output_type -> omniview.sdk.networker.v1.ResourcePortForwardSessionResponse
+	11, // 35: omniview.sdk.networker.v1.NetworkerPlugin.ClosePortForwardSession:output_type -> omniview.sdk.networker.v1.PortForwardSessionByIdResponse
+	29, // [29:36] is the sub-list for method output_type
+	22, // [22:29] is the sub-list for method input_type
+	22, // [22:22] is the sub-list for extension type_name
+	22, // [22:22] is the sub-list for extension extendee
+	0,  // [0:22] is the sub-list for field type_name
 }
 
 func init() { file_proto_v1_networker_networker_proto_init() }
@@ -1115,7 +1276,7 @@ func file_proto_v1_networker_networker_proto_init() {
 		(*PortForwardSession_ResourceConnection)(nil),
 		(*PortForwardSession_StaticConnection)(nil),
 	}
-	file_proto_v1_networker_networker_proto_msgTypes[4].OneofWrappers = []any{
+	file_proto_v1_networker_networker_proto_msgTypes[5].OneofWrappers = []any{
 		(*PortForwardSessionOptions_ResourceConnection)(nil),
 		(*PortForwardSessionOptions_StaticConnection)(nil),
 	}
@@ -1124,8 +1285,8 @@ func file_proto_v1_networker_networker_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_v1_networker_networker_proto_rawDesc), len(file_proto_v1_networker_networker_proto_rawDesc)),
-			NumEnums:      2,
-			NumMessages:   14,
+			NumEnums:      3,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
