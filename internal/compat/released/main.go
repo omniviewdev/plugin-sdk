@@ -94,6 +94,15 @@ func host(address string) error {
 	if len(actions) == 0 {
 		call("actions", errors.New("none"))
 	}
+	for name, ask := range map[string]func(context.Context, string) (types.ConnectionStatus, error){
+		"start connection": resources.StartConnection, "check connection": resources.CheckConnection,
+	} {
+		status, askErr := ask(ctx, "one")
+		call(name, askErr)
+		if askErr == nil && status.Status != types.ConnectionStatusPending {
+			call(name, fmt.Errorf("status %q", status.Status))
+		}
+	}
 	list, err := sessions.ListPortForwardSessions(pctx)
 	call("list sessions", err)
 	if len(list) == 0 {
@@ -198,6 +207,30 @@ func (provider) Catalog(context.Context, resourcev2.CatalogRequest) (resourcev2.
 			Capabilities:       []resourcev2.Capability{},
 		}},
 	}, nil
+}
+
+func (provider) LoadConnections(context.Context) ([]types.Connection, error) {
+	return []types.Connection{{ID: "one"}}, nil
+}
+
+func (provider) GetConnection(_ context.Context, id string) (types.Connection, error) {
+	return types.Connection{ID: id}, nil
+}
+
+func (provider) StartConnection(_ context.Context, id string) (types.ConnectionStatus, error) {
+	return pending(id), nil
+}
+
+func (provider) StopConnection(_ context.Context, id string) (types.Connection, error) {
+	return types.Connection{ID: id}, nil
+}
+
+func (provider) CheckConnection(_ context.Context, id string) (types.ConnectionStatus, error) {
+	return pending(id), nil
+}
+
+func pending(id string) types.ConnectionStatus {
+	return types.ConnectionStatus{Connection: &types.Connection{ID: id}, Status: types.ConnectionStatusPending}
 }
 
 func (provider) GetActions(context.Context, resourcev2.AccessRoute, string) ([]action.Descriptor, error) {

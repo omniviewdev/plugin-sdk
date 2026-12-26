@@ -44,7 +44,7 @@ var extensionFeatures = []resourcev2.Feature{
 	// Announced by itself: a host that does not read it loses only a warning, and one that only raised its
 	// SDK is not left silently without it.
 	resourcev2.FeatureDeletesContents, resourcev2.FeatureSessionProgress, resourcev2.FeatureTypePlural,
-	resourcev2.FeatureActionAgentOnly, resourcev2.FeatureStartRefusal,
+	resourcev2.FeatureActionAgentOnly, resourcev2.FeatureStartRefusal, resourcev2.FeatureConnectionWait,
 }
 
 // dutyFeatures are the traits that ask a host to do something with what it is sent. A host that does not do it would
