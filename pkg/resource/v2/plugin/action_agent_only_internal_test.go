@@ -55,21 +55,13 @@ func TestWhomAnActionIsForReachesOnlyHostsThatAnnouncedIt(t *testing.T) {
 		if strings.Contains(string(response.GetJson()), `"agentOnly"`) != sent {
 			t.Errorf("announced %q: %s", announced, response.GetJson())
 		}
-		var read []sdkaction.Descriptor
-		if err = json.Unmarshal(response.GetJson(), &read); err != nil {
-			t.Fatal(err)
-		}
+		read := readActions(t, response.GetJson())
 		for i := range read[:2] {
 			if read[i].PersonEligible() == sent || !read[i].AgentEligible() {
 				t.Errorf("announced %q: %s is for people %v and for agents %v", announced, read[i].ID,
 					read[i].PersonEligible(), read[i].AgentEligible())
 			}
-			request := resourcev2.ActionRequest{
-				Route: resourcev2.AccessRoute{Connection: "c"}, Action: read[i].ID, Input: resourcev2.Value{Kind: "map"},
-				Reference:          resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{Provider: "p", Authority: "a", Type: "opaque/type", ID: "one"}},
-				ExpectedDescriptor: &read[i],
-			}
-			if err = resourcev2.ValidateActionDescriptorRequest(request, provider.declared[i], false); err != nil {
+			if err = validatePinned(read[i], provider.declared[i]); err != nil {
 				t.Errorf("announced %q: the pin of %s: %v", announced, read[i].ID, err)
 			}
 		}
@@ -82,4 +74,24 @@ func TestWhomAnActionIsForReachesOnlyHostsThatAnnouncedIt(t *testing.T) {
 			t.Errorf("%s: the provider's own declaration was changed", declared.ID)
 		}
 	}
+}
+
+func readActions(t *testing.T, raw []byte) []sdkaction.Descriptor {
+	t.Helper()
+	var read []sdkaction.Descriptor
+	if err := json.Unmarshal(raw, &read); err != nil {
+		t.Fatal(err)
+	}
+	return read
+}
+
+// validatePinned judges a run of declared by a host that pins it to what it was sent.
+func validatePinned(sent, declared sdkaction.Descriptor) error {
+	return resourcev2.ValidateActionDescriptorRequest(resourcev2.ActionRequest{
+		Route: resourcev2.AccessRoute{Connection: "c"}, Action: sent.ID, Input: resourcev2.Value{Kind: "map"},
+		Reference: resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{
+			Provider: "p", Authority: "a", Type: "opaque/type", ID: "one",
+		}},
+		ExpectedDescriptor: &sent,
+	}, declared, false)
 }

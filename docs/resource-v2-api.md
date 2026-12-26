@@ -1150,7 +1150,7 @@ The keys are the plugin's, not the host's. `ApplyConnectionOverlay` and `UpdateC
 
 `Presentation.AgentOnly` offers an action to agents and to no person: a host leaves it, and its preview, out of every menu, button, palette, batch and shortcut. Use it for the finite form of an action that a person has as a stream: an agent is offered no streaming action, and a person would otherwise read two entries for one job.
 
-- An action that no agent would be offered is refused: a hidden or streaming one, one without a `ParamsSchema`, one with `Presentation.Agent` set to `false`, and an `open-ui` one. `Descriptor.PersonEligible` and `Descriptor.AgentEligible` answer whom an action is for.
+- An action that no agent would be offered is refused: a hidden or streaming one, one without a `ParamsSchema`, one with `Presentation.Agent` set to `false`, an `open-ui` one, and a connection or plugin action without `Presentation.Agent` set to `true`, which it needs to reach agents at all. `Descriptor.PersonEligible` and `Descriptor.AgentEligible` answer whom an action is for.
 - It is no protection. A page of the plugin can still run the action, and a person sees its runs as any other, so give it a label that names the job.
 - The member travels only to a host that announced `actionAgentOnly` (`FeatureActionAgentOnly`). A host that predates it is sent the action without it, and offers it to people too. A run that such a host pins to that form is still a run of your declaration.
 

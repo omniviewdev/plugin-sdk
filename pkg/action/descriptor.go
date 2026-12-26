@@ -98,7 +98,8 @@ type Presentation struct {
 	// AgentOnly offers the action to agents and to no person: a host leaves it, and its preview, out of every menu,
 	// button, palette, batch and shortcut. It is no protection: a page of the plugin can still run it, and a person
 	// still sees its runs. Use it for the finite form of an action that a person has as a stream. An action that no
-	// agent is offered cannot be agent-only (see AgentEligible). A plugin sends it only to a host that announced
+	// agent is offered cannot be agent-only (see AgentEligible): on a connection or for the plugin it also sets Agent
+	// to true, without which no agent is offered it. A plugin sends it only to a host that announced
 	// resource/v2.FeatureActionAgentOnly; any other host offers the action to people too.
 	AgentOnly bool `budget:"free-when-absent" json:"agentOnly,omitempty"`
 }

@@ -47,6 +47,16 @@ func DescriptorJSONSize(d Descriptor) (int, error) {
 	return size.bytes, err
 }
 
+// offeredToAgents reports whether a host offers an action to agents at all: a finite one that is eligible, and on a
+// connection or for the plugin only with an explicit Presentation.Agent.
+func offeredToAgents(d Descriptor) bool {
+	if d.Streaming || !d.AgentEligible() {
+		return false
+	}
+	asked := d.Presentation != nil && d.Presentation.Agent != nil
+	return asked || d.Scope != ScopeConnection && d.Scope != ScopePlugin
+}
+
 // ValidateCatalog admits a catalog of uniquely named descriptors without
 // changing its order or contents.
 func ValidateCatalog(catalog []Descriptor) error {
@@ -262,8 +272,8 @@ func inspectDescriptorMetadata(d *Descriptor, size *actionFootprint) error {
 			p.member("agent", actionBool(*d.Presentation.Agent))
 		}
 		if d.Presentation.AgentOnly {
-			if d.Streaming || !d.AgentEligible() {
-				return errors.New("agent-only action is offered to no agent: it is hidden, streams, opts out or has no params schema")
+			if !offeredToAgents(*d) {
+				return errors.New("agent-only action is offered to no agent")
 			}
 			p.member("agentOnly", actionBool(true))
 		}

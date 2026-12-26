@@ -20,9 +20,18 @@ func TestAnAgentOnlyActionIsOfferedToAgents(t *testing.T) {
 		change   func(*action.Descriptor)
 		admitted bool
 	}{
-		"as it is":           {func(*action.Descriptor) {}, true},
-		"agents asked for":   {func(d *action.Descriptor) { d.Presentation.Agent = &on }, true},
-		"no palette":         {func(d *action.Descriptor) { d.Presentation.Palette = &off }, true},
+		"as it is":         {func(*action.Descriptor) {}, true},
+		"agents asked for": {func(d *action.Descriptor) { d.Presentation.Agent = &on }, true},
+		"no palette":       {func(d *action.Descriptor) { d.Presentation.Palette = &off }, true},
+		"on a type":        {func(d *action.Descriptor) { d.Scope = action.ScopeType }, true},
+		"on a connection":  {func(d *action.Descriptor) { d.Scope = action.ScopeConnection }, false},
+		"of the plugin":    {func(d *action.Descriptor) { d.Scope = action.ScopePlugin }, false},
+		"on a connection, agents asked for": {func(d *action.Descriptor) {
+			d.Scope, d.Presentation.Agent = action.ScopeConnection, &on
+		}, true},
+		"of the plugin, agents asked for": {func(d *action.Descriptor) {
+			d.Scope, d.Presentation.Agent = action.ScopePlugin, &on
+		}, true},
 		"agents opted out":   {func(d *action.Descriptor) { d.Presentation.Agent = &off }, false},
 		"hidden":             {func(d *action.Descriptor) { d.Hidden = true }, false},
 		"a stream":           {func(d *action.Descriptor) { d.Streaming = true }, false},
