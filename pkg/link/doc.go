@@ -10,9 +10,10 @@
 // The package states one surface. These are its items, and a change to any of them is a change to the surface:
 //
 //   - The kinds: the names of [Core], each with its [Cardinality], its [Strength] and its normalizer
-//     ([Kind.Normalize]). The sixteen core kinds are aws.arn, aws.account, aws.ec2.instance, aws.ebs.volume,
+//     ([Kind.Normalize]). The eighteen core kinds are aws.arn, aws.account, aws.ec2.instance, aws.ebs.volume,
 //     aws.efs.filesystem, aws.efs.accesspoint, aws.vpc.id, aws.elb.dns, aws.profile, k8s.cluster, dns.name,
-//     ip.address, http.origin, x509.spki, oci.repository and oci.digest.
+//     ip.address, http.origin, x509.spki, oci.repository, oci.digest, git.commit and
+//     git.repository.
 //   - The kinds a plugin adds under its own name: [KindSpec] and its [Form]s, [NewKind].
 //   - The declarations: [KeyField] of a resource type, with its [KeyCondition], [ConnectionKey] of a connection,
 //     [Declarations] and [Validate].
@@ -92,6 +93,18 @@
 // aws.vpc.id, refuse a value that is not in lower case: AWS writes its identifiers in lower case, and the controller of
 // a load balancer reads "SG-0123abcd" as the name of a security group, which is no identifier and joins no group. A DNS
 // name is compared without its case, so aws.elb.dns still writes the name of a load balancer in lower case.
+//
+// git.commit reads the full object id of a commit, 40 hex digits, plain or as Flux writes a revision, "sha1:<id>" and
+// "<ref>@sha1:<id>". It refuses an abbreviated id, so the version of a chart or the tag of a release that a field of
+// revisions holds instead is no commit. A commit is the same commit in a fork, so the kind says nothing of the
+// repository.
+//
+// git.repository reads the URL of a Git repository in the forms of Git, of Flux, of Argo CD and of a Terraform module
+// source, and writes "host/path". The path keeps its case except on github.com, gitlab.com and bitbucket.org, and
+// nothing of a user or a password is written.
+//
+// A key of a core kind that a reader of an earlier SDK does not have is not sent to it
+// (pkg/resource/v2/plugin), since it would refuse the whole catalog or list of connections.
 //
 // # Bounds
 //

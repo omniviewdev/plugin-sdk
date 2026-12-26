@@ -187,6 +187,7 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 	if !announcesLinkKeys(ctx) {
 		withoutLinkKeys(out)
 	}
+	withoutUnreadKinds(out, linkKindsOf(ctx))
 	if !announcesFeature(ctx, resourcev2.FeatureCatalogUnread) {
 		withoutCatalogUnread(out)
 	}

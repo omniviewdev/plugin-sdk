@@ -117,14 +117,18 @@ func (c *Client) setFeatureMode(features *resourcev2.FeatureSet) {
 // understands. Client announces on every call and source open, since a plugin
 // withholds what a call did not announce: traits, derived facts, environment
 // fingerprints, history declarations, action cancellation, affected-resource
-// receipts, link keys, the keys of a connection, type presentation and its status conditions, and what agents may
-// read. A plugin that predates the announcement ignores the metadata.
+// receipts, link keys and the core kinds it reads, the keys of a connection, type presentation and its status
+// conditions, and what agents may read. A plugin that predates the announcement ignores the metadata.
 func announceFeatureExtensions(ctx context.Context, duties ...resourcev2.Feature) context.Context {
 	names := make([]string, 0, len(extensionFeatures)+len(duties))
 	for _, trait := range slices.Concat(extensionFeatures, duties) {
 		names = append(names, string(trait))
 	}
-	return metadata.AppendToOutgoingContext(ctx, featureExtensionsMetadata, strings.Join(names, ","))
+	pairs := []string{featureExtensionsMetadata, strings.Join(names, ",")}
+	for _, value := range linkKindsValues(laterLinkKinds) {
+		pairs = append(pairs, linkKindsMetadata, value)
+	}
+	return metadata.AppendToOutgoingContext(ctx, pairs...)
 }
 
 // announcesDerivedFacts reports whether the caller of an incoming call or source

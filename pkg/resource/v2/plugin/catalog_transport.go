@@ -66,6 +66,8 @@ type catalogProjection struct {
 	patchStated bool
 	// unread: Catalog.Unread.
 	unread bool
+	// kinds: the keys of the core kinds that a reader has to name.
+	kinds linkKinds
 	// deletesContents: ResourceType.DeletesContents.
 	deletesContents bool
 }
@@ -86,6 +88,7 @@ func catalogProjectionOf(ctx context.Context, features resourcev2.FeatureSet) ca
 		patch:                   announcesFeature(ctx, resourcev2.FeatureMutationPatch),
 		patchStated:             features.Has(resourcev2.FeatureMutationPatch),
 		unread:                  announcesFeature(ctx, resourcev2.FeatureCatalogUnread),
+		kinds:                   linkKindsOf(ctx),
 	}
 }
 
