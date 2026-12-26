@@ -709,6 +709,10 @@ func TestTerminalEventTable(t *testing.T) {
 			"an error, after the deadline", errDeadline, failure,
 			sdkaction.EventUnknown, "TIMEOUT", "The action did not finish within its deadline.",
 		},
+		{
+			"a proven refusal, after the deadline", errDeadline, resourcev2.WriteRefused(failure),
+			sdkaction.EventError, "TIMEOUT", "The action did not finish within its deadline.",
+		},
 		{"an error, stream closed", context.Canceled, failure, "", "", ""},
 		{"an error, generation retired", context.Cause(retiredContext()), failure, "", "", ""},
 		{

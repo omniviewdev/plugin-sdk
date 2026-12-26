@@ -521,3 +521,34 @@ func TestAStreamRefusedByAdmissionSaysThatNothingWasWritten(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestAStreamRefusedForItsTargetSaysThatNothingWasWritten(t *testing.T) {
+	c := scriptedPair(t, &scriptedActions{descriptors: []sdkaction.Descriptor{scriptedStreaming()}})
+	request := scriptedRequest("stream", "")
+	request.Reference.Address.Type = "no-such-type"
+
+	_, err := rawActionStream(t, c, request)
+
+	if err == nil || !resourcev2.IsWriteRefused(domainError(err)) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+type panickingClassifier struct{ *resourcev2.Controller[string] }
+
+func (panickingClassifier) ClassifyError(error) error { panic("boom") }
+
+// A classifier that panics does not take away what is known of the write.
+func TestAPanicOfTheClassifierKeepsWhatIsKnownOfTheWrite(t *testing.T) {
+	s := &server{impl: panickingClassifier{}}
+	lost := errors.New("the catalog could not be read")
+
+	got := s.classify(actionoutcome.MarkUnknown(lost))
+	if resourcev2.ErrorCode(got) != "INTERNAL" || !actionoutcome.IsUnknown(got) {
+		t.Errorf("unknown = %v: %v", actionoutcome.IsUnknown(got), got)
+	}
+	got = s.classify(resourcev2.WriteRefused(lost))
+	if resourcev2.ErrorCode(got) != "INTERNAL" || !resourcev2.IsWriteRefused(got) {
+		t.Errorf("refused = %v: %v", resourcev2.IsWriteRefused(got), got)
+	}
+}
