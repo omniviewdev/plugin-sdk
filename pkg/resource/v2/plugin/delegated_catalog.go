@@ -32,6 +32,9 @@ func ProjectDelegatedCatalog(ctx context.Context, out *resourcepb.Response) {
 	if !announcesFeature(ctx, resourcev2.FeatureDeletesContents) {
 		withoutDeletesContents(out)
 	}
+	if !announcesFeature(ctx, resourcev2.FeatureTypePlural) {
+		withoutTypePlural(out)
+	}
 	if !announcesFeature(ctx, resourcev2.FeatureTypePresentation) {
 		withoutTypePresentation(out)
 	}

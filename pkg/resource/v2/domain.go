@@ -299,6 +299,11 @@ type ResourceType struct {
 	// delete is safe. It is descriptive: it grants no capability and changes no delete. A plugin sends it only to a host
 	// that announced FeatureDeletesContents.
 	DeletesContents bool `budget:"free-when-absent" json:"deletesContents,omitempty"`
+	// Plural is what more than one of the type is called, as a person reads it: "Network Policies", "Endpoints". A host
+	// uses it where it counts objects of the type. It is at most [MaxPluralBytes] bytes of one line with no control or
+	// format character and no space at either end. Empty says nothing: a host then words the count by its own rule. A
+	// plugin sends it only to a host that announced FeatureTypePlural.
+	Plural string `budget:"free-when-absent" json:"plural,omitempty"`
 	// ShortNames are the names a person types for the type, such as "po" for pods: at most 8, each
 	// 1 to 16 lowercase letters or digits, none twice. A search matches them as it matches the display
 	// name. A plugin sends them only to a host that announced FeatureSearchMetadata.
@@ -439,6 +444,8 @@ type DroppedDeclarations struct {
 	// Presentation is the number of types whose ResourceType.Presentation broke a rule and was dropped. The rules
 	// are those of [TypePresentation.Validate], which an author is held to strictly (see [ValidateAuthoredCatalog]).
 	Presentation int
+	// Plural is the number of types whose ResourceType.Plural broke a rule and was dropped.
+	Plural int
 	// Unread is 1 when Catalog.Unread broke a rule and was read as "*".
 	Unread int
 }

@@ -84,6 +84,16 @@ func (d *adapterDecoder) typePresentation(p *resourcepb.TypePresentation) *TypeP
 	return v
 }
 
+// plural reads the plural of a type for a host: one that breaks a rule is dropped alone and counted, as a block of
+// presentation is.
+func (d *adapterDecoder) plural(plural string) string {
+	if validatePlural(plural) != nil {
+		d.droppedPlurals++
+		return ""
+	}
+	return plural
+}
+
 // presentation decodes a block, recording in d the first malformed part. A count
 // over its bound is refused before the list it counts is built.
 func (d *adapterDecoder) presentation(p *resourcepb.TypePresentation) *TypePresentation {
