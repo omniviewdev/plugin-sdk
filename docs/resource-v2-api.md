@@ -150,7 +150,9 @@ Pins are observations, not permissions. Do not replace a stale accepted pin with
 A plugin no longer resolves links across routes, so discovering relationships pins the source route only. A read of a linked resource is a separate read of its own route and needs that route's own accepted observation. Qualified observations override defaults; duplicates fail closed. See [full pin rules](resource-v2-contracts.md#route-qualified-admission).
 
 The controller retains its configured native-generation lease through admitted
-work and rejects late results after cancellation or retirement. An advertised
+work and rejects late results of reads and dry runs after cancellation or
+retirement. What a mutation or an action answered stands, also when the catalog
+changed while it ran. An advertised
 catalog/descriptor observation is not replaced with a fresh one to make a stale
 request succeed. These fences are not rollback guarantees: a native side effect
 may have begun before cancellation or retirement is observed.

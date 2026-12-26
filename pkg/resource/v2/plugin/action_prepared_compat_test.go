@@ -215,7 +215,9 @@ func TestPreparedActionChecksPublicMembershipAndExactTypedScope(t *testing.T) {
 	})
 }
 
-func TestPreparedActionsRetainResetCodeAfterDispatch(t *testing.T) {
+// The catalog admits an action before its handler runs. The handler may write before it says that it is ready, so what
+// it says from then on stands.
+func TestPreparedActionsOfACatalogThatMovesAfterDispatch(t *testing.T) {
 	testPreparedLanes(t, func(t *testing.T, streaming bool) {
 		p := &preparedActionProvider{descriptor: preparedDescriptor(sdkaction.ScopeType, streaming), retireOnExecution: true}
 		var calls preparedRPCs
@@ -227,8 +229,15 @@ func TestPreparedActionsRetainResetCodeAfterDispatch(t *testing.T) {
 		ctx, in, typ := discoverPreparedAction(t, base, c, p.descriptor)
 		calls.assertCalls(t, preparedCalls{unary: 3, features: 1})
 		result := runPreparedAction(ctx, c, in, typ, streaming)
-		if resourcev2.ErrorCode(result.err) != "RESET_REQUIRED" || !actionoutcome.IsUnknown(result.err) || len(result.events) != 0 || p.executions.Load() != 1 {
-			t.Fatalf("post-dispatch reset: err=%v, events=%v, executions=%d; want unknown RESET_REQUIRED", result.err, eventTypes(result.events), p.executions.Load())
+		if result.err != nil || p.executions.Load() != 1 {
+			t.Fatalf("err=%v, executions=%d", result.err, p.executions.Load())
+		}
+		if !streaming && result.value.Map["revision"].Int != preparedRevisionValue {
+			t.Fatalf("answered: %+v", result.value)
+		}
+		if streaming && (len(result.events) == 0 || result.events[0].Type != sdkaction.EventReady ||
+			result.events[len(result.events)-1].Type != sdkaction.EventComplete) {
+			t.Fatalf("events=%v", eventTypes(result.events))
 		}
 		calls.assertCalls(t, onePreparedCall(streaming))
 	})

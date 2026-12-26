@@ -145,9 +145,9 @@ func (p *movingCatalogActions) Catalog(ctx context.Context, in resourcev2.Catalo
 	return catalog, err
 }
 
-// The catalog admits an action until it is ready. A catalog that moves before that refuses it; one that moves later
-// says nothing of the work, whose events and outcome still arrive.
-func TestACatalogThatMovesEndsAStreamOnlyBeforeReady(t *testing.T) {
+// The catalog admits an action before its producer runs. One that moves later says nothing of the work, which may have
+// written before it is ready: its readiness, its events and its outcome still arrive.
+func TestACatalogThatMovesDoesNotEndAStream(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
 		beforeReady bool
@@ -155,7 +155,10 @@ func TestACatalogThatMovesEndsAStreamOnlyBeforeReady(t *testing.T) {
 		want        []sdkaction.EventType
 		code        string
 	}{
-		{"before ready", true, nil, nil, "RESET_REQUIRED"},
+		{
+			"before ready", true, nil,
+			[]sdkaction.EventType{sdkaction.EventReady, sdkaction.EventProgress, sdkaction.EventComplete}, "",
+		},
 		{
 			"after ready, it succeeds", false, nil,
 			[]sdkaction.EventType{sdkaction.EventReady, sdkaction.EventProgress, sdkaction.EventComplete}, "",
