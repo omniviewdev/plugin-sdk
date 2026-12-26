@@ -249,6 +249,10 @@ func gitRepositoryRows() []row {
 		{"https://bitbucket.org/Team/App", "bitbucket.org/team/app"},
 		{"https://gitlab.com/group/app/-/tree/main", "gitlab.com/group/app"},
 		{"https://gitlab.com/group/sub/app/-/", "gitlab.com/group/sub/app"},
+		{"ssh://git@altssh.bitbucket.org:443/team/app", "bitbucket.org/team/app"},
+		// With no scheme, a query and "//" are read on the known hosts and in the scp form.
+		{"gitlab.com/group/app?ref=v1", "gitlab.com/group/app"},
+		{"git@git.example.com:team/app.git//modules/a?ref=v1", "git.example.com/team/app"},
 		// Names that are long, mixed or made of digits are names, and not secrets.
 	}
 	for _, name := range []string{
@@ -269,6 +273,16 @@ func gitRepositoryRows() []row {
 		"https://git.corp.io/github_pat_11ABCDEFG0abcdefghij_klmnop/app",
 		"https://git.corp.io/0f4c9a1d7be35a82c6d09e1f4b7a3c58d2e6f190/app",
 		"git.corp.io/team/3f2b8c1e-9d4a-4f6b-a1c2-7e8f9a0b1c2d", "git::https://git.corp.io/aB3dE5fG7hJ9kL1m/app",
+		// With no scheme and no "git::", another host has no query and no "//".
+		"git.corp.io/gitweb?p=a.git", "git.corp.io/scm/proj//repo.git", "git.corp.io/team/app.git//modules",
+		// A host of downloads whose paths hold a token.
+		"https://dl.cloudsmith.io/basic/acme/repo/helm/charts/", "dl.cloudsmith.io/acme/repo",
+		"https://git.corp.io/hf_abcdefghijklmnopqrst/app", "https://git.corp.io/AKIAABCDEFGHIJKLMNOP/app",
+		"https://git.corp.io/dckr_pat_abcdefghijklmnopqrst/app", "https://git.corp.io/AIzaabcdefghijklmnopqrstuvwxyz/app",
+		"https://git.corp.io/hvs.abcdefghijklmnopqrstuvwxyz/app", "https://git.corp.io/sk_live_abcdefghijklmnop/app",
+		// The first segments that the three hosts keep for themselves.
+		"github.com/orgs/acme", "github.com/Settings/tokens", "gitlab.com/groups/g/-/x", "gitlab.com/-/snippets/1",
+		"bitbucket.org/-/app",
 		// The three hosts whose shapes are known.
 		"github.com/acme", "https://github.com/acme/app/tree/main", "bitbucket.org/team", "bitbucket.org/t/a/src",
 		"gitlab.com/group", "gitlab.com/group/-/app",

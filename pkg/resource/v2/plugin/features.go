@@ -124,8 +124,11 @@ func announceFeatureExtensions(ctx context.Context, duties ...resourcev2.Feature
 	for _, trait := range slices.Concat(extensionFeatures, duties) {
 		names = append(names, string(trait))
 	}
-	return metadata.AppendToOutgoingContext(ctx,
-		featureExtensionsMetadata, strings.Join(names, ","), linkKindsMetadata, strings.Join(laterLinkKinds, ","))
+	pairs := []string{featureExtensionsMetadata, strings.Join(names, ",")}
+	for _, value := range linkKindsValues(laterLinkKinds) {
+		pairs = append(pairs, linkKindsMetadata, value)
+	}
+	return metadata.AppendToOutgoingContext(ctx, pairs...)
 }
 
 // announcesDerivedFacts reports whether the caller of an incoming call or source

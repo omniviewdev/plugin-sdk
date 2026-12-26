@@ -54,6 +54,19 @@ var laterLinkKinds = func() []string {
 	return names
 }()
 
+// linkKindsValues writes the names as the values of the entry, none over the bound that a value is read within.
+func linkKindsValues(names []string) []string {
+	var values []string
+	for _, name := range names {
+		if last := len(values) - 1; last >= 0 && len(values[last])+1+len(name) <= maxFeatureExtensionsBytes {
+			values[last] += "," + name
+			continue
+		}
+		values = append(values, name)
+	}
+	return values
+}
+
 // linkKinds is which kinds a caller reads. It is comparable, so that it can be part of what a catalog is confirmed for.
 type linkKinds struct {
 	// every is set for a plugin, which is sent what it wrote.

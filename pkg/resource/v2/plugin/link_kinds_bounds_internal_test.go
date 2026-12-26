@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -38,8 +39,22 @@ func TestTheNamedKindsAreReadWithinABound(t *testing.T) {
 	assert.Empty(t, read(many...), "a value past the count")
 	many[0] = "git.repository"
 	assert.Equal(t, "git.repository", read(many...))
-	// This SDK's own announcement stays inside the bound, or no plugin would read it.
-	assert.LessOrEqual(t, len(strings.Join(laterLinkKinds, ",")), maxFeatureExtensionsBytes)
+	// This SDK's own announcement stays inside the bounds, or no plugin would read it.
+	assert.LessOrEqual(t, len(linkKindsValues(laterLinkKinds)), maxLinkKindsValues)
+}
+
+// A list that one value cannot hold is split over several, none over the bound and no name cut.
+func TestALongListOfKindsIsSplitOverValues(t *testing.T) {
+	names := make([]string, 200)
+	for i := range names {
+		names[i] = fmt.Sprintf("group.kind-number-%03d", i)
+	}
+	values := linkKindsValues(names)
+	require.Greater(t, len(values), 1)
+	for _, value := range values {
+		assert.LessOrEqual(t, len(value), maxFeatureExtensionsBytes)
+	}
+	assert.Equal(t, names, strings.Split(strings.Join(values, ","), ","))
 }
 
 // A catalog reaches the last reader through a middle one, which reads it from the plugin and answers for it. What the

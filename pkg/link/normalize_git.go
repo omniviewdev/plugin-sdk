@@ -62,8 +62,9 @@ var repositoryPorts = map[string]string{
 // normalizeGitRepository accepts the URL of a Git repository and writes it as "host/path", with no scheme, user,
 // default port, fragment, trailing slash or ".git": a URL of https, http, ssh, git, git+https or git+ssh, the
 // scp form "user@host:path", "host/path" itself, and the source of a Terraform module, with "git::" before the URL and
-// "//<subdirectory>" after it. A query and "//" are read only in a Terraform source, one with "git::" or no scheme:
-// elsewhere they may tell two repositories apart, so the value is refused. The host has a dot, so
+// "//<subdirectory>" after it. A query and "//" are read only in a Terraform source: one with "git::", or with no
+// scheme in the scp form or on a known host. Elsewhere they may tell two repositories apart, so the value is refused.
+// The host has a dot, so
 // "owner/repository", a path of a file system and a word are refused, as is every other scheme, such as "oci".
 // Nothing of a user or a password is ever written.
 //
@@ -77,8 +78,10 @@ var repositoryPorts = map[string]string{
 //
 // Some servers take a token in the path, so a segment that looks like a secret refuses the value: a known token prefix,
 // a UUID, or 16 or more letters and digits with no separator that change between digits and letters or cases 6 times.
-// That refuses a repository named by a hash or a UUID, and still keeps a token of letters only, a short one and one
-// that separators break up. So declare the kind only on a field that names a Git repository.
+// The rule is a best effort: a random token of 16 letters and digits passes about 1 time in 4, one of letters only,
+// of digits only or broken up by separators passes too. It also refuses a repository named by a hash or a UUID. So
+// declare the kind only on a field that names a Git repository, and never on the field of a Helm repository. The
+// paths of dl.cloudsmith.io hold tokens, and the host is refused.
 //
 // The record of the repository on its Git host holds the value, and what is built or deployed from it refers to it,
 // with a relationship. A fork is another repository.
@@ -98,13 +101,17 @@ func normalizeGitRepository(value string) (string, bool) {
 	if !known {
 		return "", false
 	}
+	query := false
 	if i := strings.IndexAny(rest, "?#"); i >= 0 {
 		// An "@" here may end a password that holds a "?" or a "#", whose start would be read as a path.
-		if rest[i] == '?' && hasScheme && !module || strings.ContainsRune(rest[i:], '@') {
+		if strings.ContainsRune(rest[i:], '@') {
 			return "", false
 		}
-		rest = rest[:i]
+		query, rest = rest[i] == '?', rest[:i]
 	}
+	// The scp form, with no scheme, names its user before the first "/".
+	authority, _, _ := strings.Cut(rest, "/")
+	scp := !hasScheme && strings.ContainsRune(authority, '@')
 	host, path, ok := splitRepository(rest, hasScheme)
 	if !ok {
 		return "", false
@@ -113,15 +120,15 @@ func normalizeGitRepository(value string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	if before, _, found := strings.Cut(path, "//"); found {
-		// A subdirectory follows a repository, which has an owner or says ".git": another "//" is not one.
-		if hasScheme && !module {
-			return "", false
-		}
-		if !module && !strings.Contains(before, "/") && !strings.HasSuffix(before, ".git") {
-			return "", false
-		}
-		path = before
+	// A query and "//" are what a Terraform source writes. With no "git::", only the scp form and the known hosts
+	// are read as one: on another server they may name the repository.
+	terraform := module || !hasScheme && (scp || knownHost(host))
+	if query && !terraform {
+		return "", false
+	}
+	path, ok = withoutSubdirectory(path, module, terraform)
+	if !ok {
+		return "", false
 	}
 	path, ok = hostedPath(host, path)
 	if !ok {
@@ -149,11 +156,34 @@ func repositoryHost(authority, defaultPort string) (string, string, bool) {
 		host = hostGitHub
 	case "altssh.gitlab.com":
 		host = hostGitLab
+	case "altssh.bitbucket.org":
+		host = hostBitbucket
+	}
+	// A host of downloads, whose paths hold a token.
+	if host == "dl.cloudsmith.io" {
+		return "", "", false
 	}
 	if !hasPort || port == "22" || port == "443" || port == defaultPort {
 		return host, "", true
 	}
 	return host, ":" + port, true
+}
+
+// withoutSubdirectory cuts the "//<subdirectory>" of the source of a module from the path. It follows a repository,
+// which has an owner or says ".git", unless "git::" says that the source is one: another "//" is refused.
+func withoutSubdirectory(path string, module, terraform bool) (string, bool) {
+	before, _, found := strings.Cut(path, "//")
+	if !found {
+		return path, true
+	}
+	if !terraform || !module && !strings.Contains(before, "/") && !strings.HasSuffix(before, ".git") {
+		return "", false
+	}
+	return before, true
+}
+
+func knownHost(host string) bool {
+	return host == hostGitHub || host == hostGitLab || host == hostBitbucket
 }
 
 // hostedPath writes the path of a repository of host, and refuses one that has not the shape of the host.
@@ -165,16 +195,23 @@ func hostedPath(host, path string) (string, bool) {
 	if !ok {
 		return "", false
 	}
+	if !knownHost(host) {
+		return path, true
+	}
+	// Folded after the path is judged: the case of a token is part of what gives it away.
+	path = strings.ToLower(path)
+	// The first segments that the hosts keep for pages of their own.
+	switch first, _, _ := strings.Cut(path, "/"); first {
+	case "orgs", "settings", "groups", "-":
+		return "", false
+	}
 	switch host {
 	case hostGitHub, hostBitbucket:
 		ok = strings.Count(path, "/") == 1
 	case hostGitLab:
 		ok = strings.Contains(path, "/")
-	default:
-		return path, true
 	}
-	// Folded after the path is judged: the case of a token is part of what gives it away.
-	return strings.ToLower(path), ok
+	return path, ok
 }
 
 // splitRepository splits what follows the scheme into the host, with its port, and the path, and drops the user.
@@ -210,12 +247,13 @@ func validRepositoryHost(s string) bool {
 
 func isPathByte(c byte) bool { return isAlnum(c) || c == '.' || c == '_' || c == '-' || c == '~' }
 
-// tokenPrefixes begin the tokens of GitHub, GitLab, Atlassian, Slack and npm.
+// tokenPrefixes begin the tokens of GitHub, GitLab, Atlassian, Slack, npm, Hugging Face, AWS, Docker, Google, Vault
+// and Stripe.
 //
 //nolint:gochecknoglobals // Read-only table.
 var tokenPrefixes = []string{
 	"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "gldt-", "glrt-", "ATBB", "ATATT", "xoxb-",
-	"xoxp-", "npm_",
+	"xoxp-", "npm_", "hf_", "AKIA", "dckr_pat_", "AIza", "hvs.", "sk_live_",
 }
 
 // The bounds of a segment of a path that looks like a secret.
