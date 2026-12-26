@@ -185,6 +185,9 @@ const (
 	// and reason of its session. A plugin sends them only on calls that announce it, so a host that predates
 	// them never receives a field that it would refuse, and with it all sessions of the plugin.
 	FeatureSessionProgress Feature = "sessionProgress"
+	// FeatureTypePlural is announced by a host that reads ResourceType.Plural. A plugin sends it only on calls that
+	// announce it, so a host that predates it never receives a field its strict admission would refuse.
+	FeatureTypePlural Feature = "typePlural"
 	// FeatureTypePresentation is announced by a host that reads type presentation:
 	// ResourceType.Presentation, the column hints, status roles, conditions and
 	// read-only paths of a type, as data. A plugin sends the block only on calls that
@@ -315,6 +318,7 @@ var knownFeatures = []Feature{
 	FeatureConnectionTarget,
 	FeatureDeletesContents,
 	FeatureSessionProgress,
+	FeatureTypePlural,
 }
 
 // KnownFeatures returns every transport trait that this SDK announces or states, in the order of the table. Each call
@@ -354,6 +358,7 @@ var negotiatedFeatures = []Feature{
 	FeatureConnectionTarget,
 	FeatureDeletesContents,
 	FeatureSessionProgress,
+	FeatureTypePlural,
 }
 
 // NegotiatedFeatures returns the traits that are announced before they are stated, in the order of the table. Each

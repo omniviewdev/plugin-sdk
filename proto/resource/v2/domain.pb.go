@@ -1467,8 +1467,11 @@ type ResourceType struct {
 	// Deleting one of this type also deletes what it holds. A host asks for a typed word before it does. Sent only on
 	// calls that announce the deletesContents feature, so a receiver that predates the field never sees it.
 	DeletesContents bool `protobuf:"varint,23,opt,name=deletes_contents,json=deletesContents,proto3" json:"deletes_contents,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// What more than one of the type is called, such as "Network Policies". Sent only on calls that announce the
+	// typePlural feature, so a receiver that predates the field never sees it.
+	Plural        string `protobuf:"bytes,24,opt,name=plural,proto3" json:"plural,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ResourceType) Reset() {
@@ -1660,6 +1663,13 @@ func (x *ResourceType) GetDeletesContents() bool {
 		return x.DeletesContents
 	}
 	return false
+}
+
+func (x *ResourceType) GetPlural() string {
+	if x != nil {
+		return x.Plural
+	}
+	return ""
 }
 
 // FieldPath names one place in the body of a record by its plain keys, from the
@@ -4878,7 +4888,8 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12 \n" +
 	"\vdescription\x18\x03 \x01(\tR\vdescription\x12\x14\n" +
-	"\x05track\x18\x04 \x01(\tR\x05track\"\xea\t\n" +
+	"\x05track\x18\x04 \x01(\tR\x05track\"\x82\n" +
+	"\n" +
 	"\fResourceType\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12!\n" +
 	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x12P\n" +
@@ -4906,7 +4917,8 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"\bkeywords\x18\x14 \x03(\tR\bkeywords\x12J\n" +
 	"\fpresentation\x18\x15 \x01(\v2&.omniview.resource.v2.TypePresentationR\fpresentation\x12!\n" +
 	"\fagent_values\x18\x16 \x01(\tR\vagentValues\x12)\n" +
-	"\x10deletes_contents\x18\x17 \x01(\bR\x0fdeletesContents\"'\n" +
+	"\x10deletes_contents\x18\x17 \x01(\bR\x0fdeletesContents\x12\x16\n" +
+	"\x06plural\x18\x18 \x01(\tR\x06plural\"'\n" +
 	"\tFieldPath\x12\x1a\n" +
 	"\bsegments\x18\x01 \x03(\tR\bsegments\"\xb5\x04\n" +
 	"\x10TypePresentation\x12:\n" +

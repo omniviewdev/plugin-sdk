@@ -115,6 +115,8 @@ type adapterDecoder struct {
 	nodes int
 	// droppedPresentations counts the type presentations that were dropped for breaking a rule.
 	droppedPresentations int
+	// droppedPlurals counts the plurals of types that were.
+	droppedPlurals int
 }
 
 func (d *adapterDecoder) fail(detail string) {
