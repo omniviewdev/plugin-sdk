@@ -132,9 +132,9 @@ func (f FoundSources) Validate() error {
 // Cleaned returns the answer with what Validate takes of it. Each source that breaks a rule is left out, then those
 // over MaxFoundSourcesSent, and either sets More. One bad name, which whoever may name a thing in the connection can
 // write, takes no other source with it, and an ID, a reach or a kind that breaks its rule is dropped from its source
-// alone. Read kinds over MaxFoundKinds are cut. A read kind that breaks a rule is left in, and Validate then refuses
-// the answer, as the plugin's server and the client do: left out, it would read as a kind that was never read. The
-// answer that it is given is not changed.
+// alone. Read kinds over MaxFoundKinds are cut, whatever they are. One of those that are left that breaks a rule stays,
+// and Validate then refuses the answer, as the plugin's server and the client do: left out, it would read as a kind
+// that was never read. The answer that it is given is not changed.
 func (f FoundSources) Cleaned() FoundSources {
 	out := FoundSources{More: f.More, ReadKinds: f.ReadKinds[:min(len(f.ReadKinds), MaxFoundKinds)]}
 	for i := range f.Sources {
