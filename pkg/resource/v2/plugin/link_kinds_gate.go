@@ -17,13 +17,21 @@ import (
 // connections that holds the key. So a reader names the core kinds it has beyond the ones below, and a plugin, or a
 // host that answers for one, leaves out the keys of any other such kind: the type keys and connection keys of a
 // catalog, and the keys and sign-ins of a connection. A reader that names none is one from before the announcement.
+// A host that answers for a plugin passes on only what it was sent: a key of a kind its own SDK does not have is left
+// out by the plugin, and a consumer that has the kind does not get it from that host. The plugin's log names the kind.
 // A kind added to the table of package link is gated by this alone. It is not a feature: a feature would be needed
 // for each kind.
 
 // linkKindsMetadata is the request metadata that carries the names: a comma-separated list.
 const linkKindsMetadata = "omniview-resource-link-kinds"
 
-// baselineLinkKinds are the core kinds that every reader of link keys has. The list is frozen: never add to it.
+// The entry comes from the caller, so it is read within a bound: this many values, each of at most
+// maxFeatureExtensionsBytes, and a longer one is ignored whole. Only a name equal to one of laterLinkKinds counts, so
+// an unknown name is nothing and a name said twice is said once.
+const maxLinkKindsValues = 8
+
+// baselineLinkKinds are the core kinds of the readers of link keys up to SDK v0.73.0, which name none. The list is
+// frozen: never add to it.
 //
 //nolint:gochecknoglobals // Read-only table.
 var baselineLinkKinds = []string{
@@ -57,9 +65,12 @@ type linkKinds struct {
 // linkKindsOf reads which kinds the caller of an incoming call named.
 func linkKindsOf(ctx context.Context) linkKinds {
 	values := metadata.ValueFromIncomingContext(ctx, linkKindsMetadata)
+	values = values[:min(len(values), maxLinkKindsValues)]
 	var named []string
 	for _, kind := range laterLinkKinds {
-		if slices.ContainsFunc(values, func(value string) bool { return listed(value, kind) }) {
+		if slices.ContainsFunc(values, func(value string) bool {
+			return len(value) <= maxFeatureExtensionsBytes && listed(value, kind)
+		}) {
 			named = append(named, kind)
 		}
 	}
@@ -87,7 +98,7 @@ var saidKinds sync.Map
 //nolint:gochecknoglobals // A test replaces it.
 var sayKindLeftOut = func(kind, reads string) {
 	logging.Default().Warnw(context.Background(),
-		"keys of a kind are not sent: the reader is built on an SDK that does not have it",
+		"keys of a kind are not sent: the reader is built on an SDK that does not have it, and passes none on",
 		"kind", kind, "readerNames", reads)
 }
 

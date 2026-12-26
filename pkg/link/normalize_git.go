@@ -27,7 +27,8 @@ const (
 //
 // An abbreviated id is refused, since what it names depends on the repository that reads it. So is the id of 64 digits
 // of a SHA-256 repository: Flux writes the digest of an OCI artifact or of a bucket as "[<tag>@]sha256:<hex>", which
-// cannot be told from such a commit. The null id, all zeros, names no commit.
+// cannot be told from such a commit. GitHub has SHA-256 repositories (public preview since 2026-12-03), so a commit of
+// one gets no link. The null id, all zeros, names no commit.
 func normalizeGitCommit(value string) (string, bool) {
 	text := strings.TrimSpace(value)
 	if at := strings.LastIndex(text, commitRefMarker); at >= 0 {
@@ -69,8 +70,9 @@ var repositoryPorts = map[string]string{
 // The host is written in lower case. The path keeps its case, except on github.com, gitlab.com and bitbucket.org,
 // which take a name in any case: folding it everywhere would join two repositories of a server that tells them apart,
 // and a link that is missing is better than one that is wrong. So two spellings that differ in case are two values on
-// any other host. So are the two forms of a server that writes its SSH and HTTPS paths differently, as Azure DevOps
-// does, or serves SSH on a port of its own. github.com and bitbucket.org have an owner and a name, and gitlab.com
+// any other host. The three are a fixed list, never guessed from a name or an answer.
+// So are the two forms of a server that writes its SSH and HTTPS paths differently, as Azure DevOps does, or serves SSH
+// on a port of its own. github.com and bitbucket.org have an owner and a name, and gitlab.com
 // groups and a name, up to "/-/": anything else there names no repository.
 //
 // Some servers take a token in the path, so a segment that looks like a secret refuses the value: a known token prefix,
