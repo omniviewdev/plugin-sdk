@@ -5,6 +5,7 @@ package compat_test
 import (
 	"bufio"
 	"context"
+	"errors"
 	"maps"
 	"net"
 	"os"
@@ -70,6 +71,7 @@ func TestReleasesAndThisSDKReadEachOther(t *testing.T) {
 			t.Run("a host of the release reads a plugin of this SDK", func(t *testing.T) {
 				answers := &fields{seen: map[protoreflect.FullName]bool{}}
 				address := serveThisSDK(t, answers.record)
+				require.Equal(t, networker.ReasonTargetScaledToZero, refusedStart(t, address))
 				sent, _ := readWithThisSDK(t, address)
 				maps.Copy(sent, answers.all())
 				for _, item := range newItems(t, program) {
@@ -80,12 +82,14 @@ func TestReleasesAndThisSDKReadEachOther(t *testing.T) {
 				require.NoError(t, refused, "a host of %s refuses what this SDK sends without its announcement:\n%s", name, out)
 			})
 			t.Run("this SDK reads a plugin of the release", func(t *testing.T) {
-				_, found := readWithThisSDK(t, serveRelease(t, program))
+				address := serveRelease(t, program)
+				_, found := readWithThisSDK(t, address)
 				// What a release does not say is not said, never a no.
 				require.Empty(t, found.ReadKinds)
 				require.NotEmpty(t, found.Sources)
 				require.Equal(t, signals.ReachUnknown, found.Sources[0].Reach)
 				require.Empty(t, found.Sources[0].ID)
+				require.Equal(t, networker.ReasonUnspecified, refusedStart(t, address))
 			})
 		})
 	}
@@ -229,16 +233,21 @@ func serveThisSDK(t *testing.T, record grpc.UnaryServerInterceptor) string {
 	) (*networker.ForwarderResult, error) {
 		return &networker.ForwarderResult{Ready: ready, ErrCh: make(chan error), Updates: updates}, nil
 	}
+	refuse := func(
+		context.Context, *types.PluginContext, networker.ResourcePortForwardHandlerOpts,
+	) (*networker.ForwarderResult, error) {
+		return nil, &networker.EndError{
+			Reason: networker.ReasonTargetScaledToZero, Err: resourcev2.NewError("UNAVAILABLE", ""),
+		}
+	}
 	manager := networker.NewManager(networker.ManagerConfig{}, networker.PluginOpts{
-		ResourceForwarders: map[string]networker.ResourceForwarder{"thing": networker.ResourceForwarderFunc(forward)},
+		ResourceForwarders: map[string]networker.ResourceForwarder{
+			"thing": networker.ResourceForwarderFunc(forward), "refused": networker.ResourceForwarderFunc(refuse),
+		},
 	})
 	t.Cleanup(manager.StopAll)
-	session, err := manager.StartResourcePortForwardSession(&types.PluginContext{Context: t.Context()},
-		networker.PortForwardSessionOptions{
-			Protocol: networker.PortForwardProtocolTCP, ConnectionType: networker.PortForwardConnectionTypeResource,
-			Connection: networker.PortForwardResourceConnection{PluginID: "compat", ResourceKey: "thing", ResourceID: "one"},
-			RemotePort: 80,
-		})
+	session, err := manager.StartResourcePortForwardSession(
+		&types.PluginContext{Context: t.Context()}, startOf("thing"))
 	require.NoError(t, err)
 	updates <- networker.ForwarderUpdate{
 		Reconnecting: true, Reason: networker.ReasonTunnelLost,
@@ -258,6 +267,35 @@ func serveThisSDK(t *testing.T, record grpc.UnaryServerInterceptor) string {
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(server.Stop)
 	return listener.Addr().String()
+}
+
+func startOf(key string) networker.PortForwardSessionOptions {
+	return networker.PortForwardSessionOptions{
+		Protocol: networker.PortForwardProtocolTCP, ConnectionType: networker.PortForwardConnectionTypeResource,
+		Connection: networker.PortForwardResourceConnection{PluginID: "compat", ResourceKey: key, ResourceID: "one"},
+		RemotePort: 80,
+	}
+}
+
+// refusedStart is what a host of this SDK makes of a start that the plugin refuses: its class, and why if it says so.
+func refusedStart(t *testing.T, address string) networker.Reason {
+	t.Helper()
+	conn, err := grpc.NewClient(address, grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithUnaryInterceptor(sdk.ClientPluginContextInterceptor(nil)))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+	raw, err := (&networker.Plugin{}).GRPCClient(t.Context(), nil, conn)
+	require.NoError(t, err)
+	sessions, ok := raw.(*networker.PluginClient)
+	require.True(t, ok)
+	_, err = sessions.StartPortForwardSession(
+		&types.PluginContext{RequestID: "compat", Context: t.Context()}, startOf("refused"))
+	require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err))
+	var end *networker.EndError
+	if !errors.As(err, &end) {
+		return networker.ReasonUnspecified
+	}
+	return end.Reason
 }
 
 // finder says everything that can be said of a found source, and more sources than a release shows. The signals

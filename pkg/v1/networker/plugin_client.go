@@ -168,7 +168,7 @@ func (p *PluginClient) StartPortForwardSession(
 		options...,
 	)
 	if err != nil {
-		return nil, resourceplugin.ResourceDomainError(err)
+		return nil, refusedStart(err, resourceplugin.ResourceDomainError(err))
 	}
 	if err := admissionError(); err != nil {
 		return nil, err
@@ -274,7 +274,7 @@ func (p *PluginClient) StartResourcePortForwardSession(
 		if status.Code(err) == codes.Unimplemented && resourcev2.ErrorCode(decoded) == "INTERNAL" {
 			return nil, resourceUnsupported()
 		}
-		return nil, decoded
+		return nil, refusedStart(err, decoded)
 	}
 	if err := admissionError(); err != nil {
 		return nil, err

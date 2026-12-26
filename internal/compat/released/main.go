@@ -105,13 +105,26 @@ func host(address string) error {
 		_, err = sessions.GetPortForwardSession(pctx, session.ID)
 		call("get session", err)
 	}
+	// A refused start has its class, whatever else the plugin says of it.
+	_, err = sessions.StartPortForwardSession(pctx, startOf("refused"))
+	if resourcev2.ErrorCode(err) != "UNAVAILABLE" {
+		call("refused start", fmt.Errorf("its class is not UNAVAILABLE: %w", err))
+	}
 	found, err := signalsplugin.NewClient(conn).FindSources(ctx, findRequest())
 	call("find sources", err)
-	// A release shows as many as it takes of the more that it is sent, and says that there are more.
-	if len(found.Sources) != signals.MaxFoundSources || !found.More {
+	// A release reads all that it is sent, or as many as it takes, and says then that there are more.
+	if n := len(found.Sources); n < signals.MaxFoundSources || n == signals.MaxFoundSources && !found.More {
 		call("find sources", fmt.Errorf("%d sources, more %v", len(found.Sources), found.More))
 	}
 	return errors.Join(failed...)
+}
+
+func startOf(key string) networker.PortForwardSessionOptions {
+	return networker.PortForwardSessionOptions{
+		Protocol: networker.PortForwardProtocolTCP, ConnectionType: networker.PortForwardConnectionTypeResource,
+		Connection: networker.PortForwardResourceConnection{PluginID: "compat", ResourceKey: key, ResourceID: "one"},
+		RemotePort: 80,
+	}
 }
 
 func findRequest() signals.FindSourcesRequest {
@@ -146,8 +159,15 @@ func plugin() error {
 		close(ready)
 		return &networker.ForwarderResult{Ready: ready, ErrCh: make(chan error)}, nil
 	}
+	refuse := func(
+		context.Context, *types.PluginContext, networker.ResourcePortForwardHandlerOpts,
+	) (*networker.ForwarderResult, error) {
+		return nil, resourcev2.NewError("UNAVAILABLE", "")
+	}
 	manager := networker.NewManager(networker.ManagerConfig{}, networker.PluginOpts{
-		ResourceForwarders: map[string]networker.ResourceForwarder{"thing": networker.ResourceForwarderFunc(forward)},
+		ResourceForwarders: map[string]networker.ResourceForwarder{
+			"thing": networker.ResourceForwarderFunc(forward), "refused": networker.ResourceForwarderFunc(refuse),
+		},
 	})
 	server := grpc.NewServer(append(resourceplugin.ServerOptions(), grpc.UnaryInterceptor(interceptors.UnaryPluginContext()))...)
 	if err = (&networker.Plugin{Impl: manager}).GRPCServer(nil, server); err != nil {
@@ -156,11 +176,7 @@ func plugin() error {
 	resourceplugin.RegisterServer(server, provider{})
 	signalsplugin.RegisterServer(server, finder{}, signalsplugin.WithConnections(connections{}))
 	_, err = manager.StartResourcePortForwardSession(&types.PluginContext{Context: context.Background()},
-		networker.PortForwardSessionOptions{
-			Protocol: networker.PortForwardProtocolTCP, ConnectionType: networker.PortForwardConnectionTypeResource,
-			Connection: networker.PortForwardResourceConnection{PluginID: "compat", ResourceKey: "thing", ResourceID: "one"},
-			RemotePort: 80,
-		})
+		startOf("thing"))
 	if err != nil {
 		return err
 	}

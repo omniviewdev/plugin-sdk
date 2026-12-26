@@ -174,7 +174,7 @@ func (s *PluginServer) StartPortForwardSession(
 	}
 	resp, err := s.Impl.StartPortForwardSession(types.PluginContextFromContext(ctx), *opts)
 	if err != nil {
-		return nil, networkRPCError(err)
+		return nil, startRPCError(ctx, err, networkRPCError(err))
 	}
 	if resp == nil {
 		return &networkerpb.PortForwardSessionByIdResponse{Session: nil}, nil
@@ -245,7 +245,7 @@ func (s *PluginServer) StartResourcePortForwardSession(
 	}
 	session, err := provider.StartResourcePortForwardSession(pctx, *opts)
 	if err != nil {
-		return nil, resourceplugin.ResourceRPCError(err)
+		return nil, startRPCError(ctx, err, resourceplugin.ResourceRPCError(err))
 	}
 	if session == nil {
 		return nil, resourceplugin.ResourceRPCError(resourceInvalidResponse())

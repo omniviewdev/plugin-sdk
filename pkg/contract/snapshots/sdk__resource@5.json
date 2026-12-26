@@ -1,14 +1,14 @@
 {
   "id": "sdk/resource@5",
   "native": "ResourceWire",
-  "revision": 18,
+  "revision": 19,
   "kind": [
     "proto",
     "wire-json",
     "traits"
   ],
   "direction": "both",
-  "digest": "sha256:5ff5c63aff2dc13b288da014957bf9e66c6e562de98813a828b8d85a5707620f",
+  "digest": "sha256:c9a81c8f4afc479f2e589a0642424217be8c7f084ef4c2d97c1c21771b61d8f0",
   "items": [
     {
       "key": "enum:omniview.sdk.common.v1.ConnectionAutoConnectRetry",
@@ -2219,6 +2219,10 @@
       "since": 16
     },
     {
+      "key": "negotiated:trait:startRefusal",
+      "since": 19
+    },
+    {
       "key": "negotiated:trait:statusConditions",
       "since": 3
     },
@@ -3573,6 +3577,10 @@
     {
       "key": "trait:sourceSessions",
       "since": 0
+    },
+    {
+      "key": "trait:startRefusal",
+      "since": 19
     },
     {
       "key": "trait:statusConditions",
