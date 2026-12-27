@@ -56,8 +56,9 @@ notes/
 | Part | What it says |
 | --- | --- |
 | `connections` | The connections a person can open: **Local**, which connects when the plugin starts. |
-| `catalog` | The type `note`, that it can be listed and read, and the columns of its list. |
-| `listNotes` | One page of notes, and where the next one starts. |
+| `catalog` | The type `note`, that it can be listed and read, the columns of its list, and `name`, which narrows a list to notes by their IDs. |
+| `ResolveSchema` | What the body of a note holds. The app shows a column, or a value on the note's page, only for a field that the schema declares. |
+| `listNotes` | One page of notes, and where the next one starts: all of them, or those whose IDs the request names. The page of one note reads it this way. |
 | `getNote` | The one note a request names. |
 
 Replace `notes`, and then `listNotes` and `getNote`, with what your plugin reads. Add a type to the catalog only with the operations you serve: see [resource tasks](resources.md).
@@ -66,12 +67,12 @@ Replace `notes`, and then `listNotes` and `getNote`, with what your plugin reads
 go test ./...
 ```
 
-The test connects, reads the catalog, lists a page at a time and reads one note. It does not test gRPC, installation or permission: a host does those.
+The tests connect, read the catalog, list a page at a time, read one note both ways, and hold the columns to the schema. They does not test gRPC, installation or permission: a host does those.
 
-The app's list needs no page code. `ui/src/entry.ts` opens it with one sidebar entry:
+The app's list needs no page code. `ui/src/entry.ts` opens it with one sidebar entry. Declare no `landing` beside it: the app sends every entry that names no connection to the landing.
 
 ```ts
-{ id: 'notes', label: 'Notes', icon: 'file-text', page: 'omniview.schema', params: { type: 'note' } }
+{ id: 'notes', label: 'Notes', icon: 'list', page: 'omniview.schema', params: { type: 'note' } }
 ```
 
 ## 3. Check the plugin

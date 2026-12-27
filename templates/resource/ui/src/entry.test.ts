@@ -15,3 +15,9 @@ test('the host admits the contribution', () => {
   expect(problems, problems.join('\n')).toEqual([]);
 });
 
+
+// The first page is read in no connection, and so is the entry that opens the list. A `landing` would take its place:
+// the app sends every entry that names no connection there.
+test('the list can be opened from the sidebar', () => {
+  expect(entry.contributionV1).not.toHaveProperty('landing');
+});

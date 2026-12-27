@@ -1,5 +1,21 @@
-import { PageHeader } from '@omniviewdev/kit';
+import { KeyValue, Link, PageHeader, SectionCard, Stack } from '@omniviewdev/kit';
 
+// The first page of the plugin: it says where the parts are. Make it what your reader needs first.
 export function Overview() {
-  return <PageHeader title="Overview" subtitle="Notes are in the sidebar." tile={{ icon: 'file-text', tone: 'blue' }} />;
+  return (
+    <>
+      <PageHeader title="Overview" tile={{ icon: 'house', tone: 'blue' }} />
+      <Stack pad={16} gap={12}>
+        <SectionCard title="Notes" pad actions={<Link to={{ page: 'omniview.schema', params: { type: 'note' } }}>Open notes</Link>}>
+          <KeyValue
+            labelWidth={130}
+            rows={[
+              { label: 'Data', value: 'pkg/provider.go', mono: true },
+              { label: 'This page', value: 'ui/src/page.tsx', mono: true },
+            ]}
+          />
+        </SectionCard>
+      </Stack>
+    </>
+  );
 }
