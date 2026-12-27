@@ -138,6 +138,20 @@ func TestANightlyTagThatWentBackIsSaid(t *testing.T) {
 	require.Equal(t, "the nightly tag of npm names the older "+older+" (--write goes back to it)", plan.PinNote)
 }
 
+// kept is a --write that leaves the pin, writes the section and says why.
+func (f *fixture) kept(c *commands, why string) {
+	f.t.Helper()
+	plan, err := f.run(release.Options{Version: "0.2.0", Write: true, NoFetch: true}, f.passing(c))
+	require.NoError(f.t, err)
+	require.Equal(f.t, nightly, plan.Pinned)
+	require.Empty(f.t, plan.MovedPins)
+	require.Contains(f.t, plan.PinNote, "--write keeps the pin: ")
+	require.Contains(f.t, plan.PinNote, why)
+	require.NotContains(f.t, plan.PinNote, "\n")
+	require.Equal(f.t, templateJSON(nightly), f.template())
+	require.FileExists(f.t, filepath.Join(f.dir, "CHANGELOG.md"), "the release goes on")
+}
+
 func TestThreePackagesThatDifferOnTheLine(t *testing.T) {
 	f := newFixture(t)
 	c := published(newer)
@@ -146,11 +160,33 @@ func TestThreePackagesThatDifferOnTheLine(t *testing.T) {
 	plan, err := f.run(release.Options{Version: "0.2.0", NoFetch: true}, f.passing(c))
 	require.NoError(t, err, "the pin is as good as before")
 	require.Contains(t, plan.PinNote, "differ under nightly")
+	f.kept(c, "differ under nightly")
+}
 
-	_, err = f.run(release.Options{Version: "0.2.0", Write: true, NoFetch: true}, f.passing(c))
-	require.Equal(t, release.ReasonPins, refusal(t, err))
-	require.Contains(t, err.Error(), "cannot bring the template up to date")
-	f.clean()
+// A broken nightly, or one that npm does not hold whole, does not stop a release whose own pin is good.
+func TestANewestThatCannotBeUsedDoesNotStopWrite(t *testing.T) {
+	broken := published(newer)
+	broken.fail = map[string]error{check + " --app " + newer + " --pins " + newer: errors.New("exit status 1")}
+	half := published(newer)
+	half.views["@omniviewdev/kit"] = view("0.36.0", newer, time.Now(), nightly)
+	for name, tc := range map[string]struct {
+		npm *commands
+		why string
+	}{
+		"it does not fit":        {broken, "does not install, build or fit"},
+		"npm does not hold it":   {half, "@omniviewdev/kit@" + newer + ", which the template would pin, is not on npm"},
+		"the line names nothing": {published(""), "names no version"},
+		"it is not a version":    {published(`1.0.0", "x": "`), "names no version"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			if tc.why == "names no version" {
+				// The app build that the pin is checked against is that of the nightly, which the runtime still names.
+				tc.npm.views["@omniviewdev/runtime"] = view("0.36.0", nightly, time.Now(), nightly)
+			}
+			f.kept(tc.npm, tc.why)
+		})
+	}
 }
 
 func TestAPinThatIsGoneOrOldIsRefused(t *testing.T) {
@@ -286,9 +322,8 @@ func TestWhatNpmDoesNotSayIsRefused(t *testing.T) {
 		"an answer of another shape": {answering(`{"dist-tags":[]}`), "gave no answer"},
 		"no time of the version": {answering(`{"dist-tags":{"nightly":"` + nightly + `"},"versions":["` + nightly +
 			`"],"time":{}}`), "does not say when"},
-		"no version on the line, with --write": {published(""), "names no version"},
-		"not a version on the line":            {published(`1.0.0", "x": "`), "names no version"},
-		"an answer without end":                {answering(strings.Repeat("1", 17<<20)), "is not known"},
+		"no app build to check against": {published(""), "npm names no nightly"},
+		"an answer without end":         {answering(strings.Repeat("1", 17<<20)), "is not known"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)

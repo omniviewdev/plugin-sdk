@@ -14,9 +14,10 @@ import (
 	"github.com/omniviewdev/plugin-sdk/internal/childproc"
 )
 
-// The templates that ov plugin new writes from name a version of the Omniview packages. A release is refused when that
-// version would give a new plugin something broken: it is not on npm, it is old, or the newest app build does not fit
-// what a plugin made with it uses. Being behind the newest version is only said: the packages are published daily.
+// The templates that ov plugin new writes from name a version of the Omniview packages. A release is refused when the
+// version that it will have would give a new plugin something broken: it is not on npm, it is old, or the newest app
+// build does not fit what a plugin made with it uses. Being behind the newest version is only said: the packages are
+// published daily.
 
 const (
 	// templatePins is the package.json of the UI template.
@@ -71,7 +72,10 @@ type pins struct {
 }
 
 // checkPins reads the version that the template pins, asks npm about it and checks a plugin made with it against the
-// newest app build. Whatever cannot be known is a refusal.
+// newest app build. Whatever cannot be known of the pin that the release will have is a refusal.
+//
+// --write is part of every release, since it writes the CHANGELOG: a newest version that cannot be used never stops
+// it. The pin that is there is kept, and judged as a dry run judges it.
 func checkPins(ctx context.Context, opts Options, tools ProtoTools) (pins, error) {
 	found, pinned, err := readPins(opts.Dir)
 	if err != nil {
@@ -84,51 +88,73 @@ func checkPins(ctx context.Context, opts Options, tools ProtoTools) (pins, error
 		}
 	}
 	line, newest, differ := newestLine(published)
-
-	found.version = pinned
-	switch {
-	case opts.Write && differ != "":
-		return pins{}, refuse(ReasonPins, "--write cannot bring the template up to date: %s", differ)
-	case opts.Write:
-		found.version = newest
-	case differ != "":
-		found.note = differ
-	case newest != pinned:
-		found.note = "the newest of the " + line + " line is " + newest + " (--write moves the template to it)"
-		if older(newest, pinned) {
-			found.note = "the " + line + " tag of npm names the older " + newest + " (--write goes back to it)"
-		}
+	// The newest app build of the line is the one that the newest runtime was published with.
+	found.app = published[slices.Index(pinnedPackages, runtimePackage)].Tags[line]
+	if _, ok := parseVersion(found.app); !ok {
+		return pins{}, refuse(ReasonPins, "npm names no %s of %s to check the template against", line, runtimePackage)
 	}
-	found.move(pinned)
-
 	now := opts.Now
 	if now.IsZero() {
 		now = time.Now()
 	}
-	for i, name := range pinnedPackages {
-		if !slices.Contains(published[i].Versions, found.version) {
-			return pins{}, refuse(ReasonPins, "%s@%s, which the template would pin, is not on npm", name, found.version)
-		}
-		since, known := published[i].Time[found.version]
-		switch {
-		case !known:
-			return pins{}, refuse(ReasonPins, "npm does not say when %s@%s was published", name, found.version)
-		case now.Sub(since) > maxPinAge:
-			return pins{}, refuse(ReasonPins, "%s@%s, published %s, is more than %d days old: run with --write and merge it",
-				name, found.version, since.UTC().Format(time.DateOnly), int(maxPinAge/day))
-		}
-	}
 
-	// The newest app build of the line is the one that the newest runtime was published with.
-	runtime := published[slices.Index(pinnedPackages, runtimePackage)]
-	found.app = runtime.Tags[line]
-	if _, ok := parseVersion(found.app); !ok {
-		return pins{}, refuse(ReasonPins, "npm names no %s of %s to check the template against", line, runtimePackage)
+	found.version = pinned
+	kept := ""
+	if opts.Write && differ == "" && newest != pinned {
+		moved := found
+		moved.version = newest
+		moved.move(pinned)
+		err = judgePin(ctx, opts.Dir, moved, published, now, tools)
+		if err == nil {
+			return moved, nil
+		}
+		var refused *RefusalError
+		if !errors.As(err, &refused) {
+			return pins{}, err
+		}
+		// The first line says what is wrong; what follows it is the output of the check.
+		kept, _, _ = strings.Cut(refused.Message, "\n")
+		kept = strings.TrimSuffix(kept, ":")
 	}
-	if err = checkFit(ctx, opts.Dir, found, tools); err != nil {
+	if err = judgePin(ctx, opts.Dir, found, published, now, tools); err != nil {
 		return pins{}, err
 	}
+
+	switch {
+	case kept != "":
+		found.note = "--write keeps the pin: " + kept
+	case differ != "" && opts.Write:
+		found.note = "--write keeps the pin: " + differ
+	case differ != "":
+		found.note = differ
+	case newest == pinned:
+	case older(newest, pinned):
+		found.note = "the " + line + " tag of npm names the older " + newest + " (--write goes back to it)"
+	default:
+		found.note = "the newest of the " + line + " line is " + newest + " (--write moves the template to it)"
+	}
 	return found, nil
+}
+
+// judgePin refuses a version of the pin that is not on npm, is too old, or gives a plugin that the newest app build
+// does not fit.
+func judgePin(ctx context.Context, dir string, template pins, published []npmPackage, now time.Time,
+	tools ProtoTools,
+) error {
+	for i, name := range pinnedPackages {
+		if !slices.Contains(published[i].Versions, template.version) {
+			return refuse(ReasonPins, "%s@%s, which the template would pin, is not on npm", name, template.version)
+		}
+		since, known := published[i].Time[template.version]
+		switch {
+		case !known:
+			return refuse(ReasonPins, "npm does not say when %s@%s was published", name, template.version)
+		case now.Sub(since) > maxPinAge:
+			return refuse(ReasonPins, "%s@%s, published %s, is more than %d days old: run with --write and merge it",
+				name, template.version, since.UTC().Format(time.DateOnly), int(maxPinAge/day))
+		}
+	}
+	return checkFit(ctx, dir, template, tools)
 }
 
 // readPins reads the package.json of the template and the one version that it pins the three packages at.

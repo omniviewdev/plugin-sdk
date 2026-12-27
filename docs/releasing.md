@@ -98,5 +98,6 @@ release. `hack/release.sh` refuses a tag when:
 
 Otherwise it prints one line, which says when the pin is behind. `--write` brings the three pins to the newest of their
 line, checks a plugin made with that version first, and changes nothing else of the file. Merge that through a pull
-request. The line is npm `latest` once all three have a stable release of 0.37.0 or newer under it, and `nightly` until
+request. When the newest cannot be used (it does not fit, npm does not hold it whole, or the three differ there),
+`--write` keeps the pin, judges it as a dry run does, and says why. The line is npm `latest` once all three have a stable release of 0.37.0 or newer under it, and `nightly` until
 then. When it first becomes `latest`, take "nightly" out of `templates/ui/README.md`.
