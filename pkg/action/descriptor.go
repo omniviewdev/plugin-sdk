@@ -82,7 +82,9 @@ const (
 )
 
 // Confirmation describes a question shown before dispatch. Only the title and
-// message interpolate {name}, and only for an instance action.
+// message interpolate {name}, and only for an instance action and for one that accepts
+// chosen objects: there it is the name of the one object, or how many were chosen. A host
+// on SDK v0.83.0 refuses an action that accepts objects and has {name}.
 type Confirmation struct {
 	Title   string `json:"title"`
 	Message string `json:"message,omitempty"`

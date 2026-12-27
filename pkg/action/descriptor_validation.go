@@ -245,7 +245,7 @@ func inspectDescriptor(d *Descriptor) (actionFootprint, error) {
 func inspectDescriptorMetadata(d *Descriptor, size *actionFootprint) error {
 	c := d.Confirmation
 	if c != nil {
-		confirmation, err := inspectConfirmation(c, d.Scope)
+		confirmation, err := inspectConfirmation(c, d.Scope == ScopeInstance || d.Accepts != nil)
 		if err != nil {
 			return err
 		}
@@ -471,7 +471,7 @@ func validActionText(s string, minBytes, maxBytes int) bool {
 	return len(s) >= minBytes && len(s) <= maxBytes && utf8.ValidString(s)
 }
 
-func inspectConfirmation(c *Confirmation, scope Scope) (actionFootprint, error) {
+func inspectConfirmation(c *Confirmation, named bool) (actionFootprint, error) {
 	if !validActionText(c.Title, 1, maxConfirmationTitleBytes) {
 		return actionFootprint{}, errors.New("invalid action confirmation title")
 	}
@@ -481,7 +481,7 @@ func inspectConfirmation(c *Confirmation, scope Scope) (actionFootprint, error) 
 	if !validActionText(c.Label, 1, maxConfirmationLabelBytes) {
 		return actionFootprint{}, errors.New("invalid action confirmation label")
 	}
-	if scope != ScopeInstance && (strings.Contains(c.Title, "{name}") || strings.Contains(c.Message, "{name}")) {
+	if !named && (strings.Contains(c.Title, "{name}") || strings.Contains(c.Message, "{name}")) {
 		return actionFootprint{}, errors.New("action confirmation names a target the scope does not have")
 	}
 	size := actionContainer()
