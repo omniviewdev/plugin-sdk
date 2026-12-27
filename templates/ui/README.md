@@ -63,4 +63,6 @@ ov plugin pack --version 0.1.0            # writes dist/<id>.tar.gz
 ov plugin verify dist/*.tar.gz
 ```
 
+`verify` ends with `verdict: unverified`, and that is normal: it was given no host to compare the plugin with. A broken archive says `fail`.
+
 [The `ov` command](https://github.com/omniviewdev/plugin-sdk/blob/main/docs/ov.md) says what an archive holds, and the [plugin author guides](https://github.com/omniviewdev/plugin-sdk/blob/main/docs/README.md) go on from here, for example to a backend in Go.

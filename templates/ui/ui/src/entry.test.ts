@@ -6,7 +6,7 @@ import manifest from '../../plugin.yaml?raw';
 import * as entry from './entry.js';
 import descriptor from './extension.js';
 
-const id = /^id:\s*(\S+)/m.exec(manifest)?.[1] ?? '';
+const id = /^id:\s*["']?([^"'\s#]+)/m.exec(manifest)?.[1] ?? '';
 
 // The host runs this check before it draws anything of a plugin. A contribution that fails here does not load.
 test('the host admits the contribution', () => {
