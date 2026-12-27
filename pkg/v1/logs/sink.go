@@ -5,6 +5,11 @@ import "context"
 // OutputSink receives log lines and stream events from the Manager.
 // Tests inject RecordingOutput; callers may inject a custom sink instead of
 // the Manager's default session-cancellable output channel.
+//
+// A sink must not remove a source from inside the event of that source's start, by an
+// options update on the goroutine that gives it the event: the removal waits for the event
+// to be taken, so the update never returns, and neither CloseSession nor Close frees it.
+// From a new goroutine it works.
 type OutputSink interface {
 	OnLine(line LogLine)
 	OnEvent(sessionID string, event LogStreamEvent)

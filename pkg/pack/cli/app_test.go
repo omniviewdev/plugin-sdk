@@ -199,7 +199,12 @@ func TestHostAloneThatDoesNotSayTheAppIsNeverAVerdict(t *testing.T) {
 	forged := runtimeFolder(t, "dev", "0.35.2", true)
 	require.NoError(t, os.WriteFile(filepath.Join(forged, "package.json"),
 		[]byte(`{"name":"@omniviewdev/runtime","version":"1.0.0\nverdict: pass"}`), 0o600))
+	// A folder whose dist/contract cannot be looked into may be a package: it is not read as a contract folder, whose
+	// package.json nothing would look at.
+	hidden := filepath.Join(runtimeFolder(t, "0.37.0", "0.37.0", true), "dist", "contract")
+	require.NoError(t, os.WriteFile(filepath.Join(hidden, "dist"), []byte("not a folder"), 0o600))
 	for name, held := range map[string]struct{ host, says string }{
+		"a dist that cannot be looked into":      {hidden, "not a directory"},
 		"a numbered package of a checkout":       {checkout, "dist/contract"},
 		"a version that is none":                 {forged, "@omniviewdev/runtime"},
 		"a package of another name":              {stranger, "@omniviewdev/runtime"},

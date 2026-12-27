@@ -24,21 +24,26 @@ var errNoHostSDK = errors.New("it does not hold the SDK that the app is built wi
 
 // contractFolder is the contract folder that --host names beside --host-sdk: the folder itself, or where it holds no
 // index, the dist/contract of a @omniviewdev/runtime package.
-func contractFolder(host string) string {
+func contractFolder(host string) (string, error) {
 	if _, err := os.Stat(filepath.Join(host, indexName)); !errors.Is(err, fs.ErrNotExist) {
-		return host
+		return host, nil
 	}
-	if inside, found := packaged(host); found {
-		return inside
+	inside, found, err := packaged(host)
+	if err != nil || !found {
+		return host, err
 	}
-	return host
+	return inside, nil
 }
 
-// packaged is the dist/contract in host, and whether it holds an index.
-func packaged(host string) (string, bool) {
+// packaged is the dist/contract in host, and whether it holds an index. Where that cannot be told, it is an error: a
+// package is never read as another kind of folder.
+func packaged(host string) (string, bool, error) {
 	inside := filepath.Join(host, "dist", "contract")
 	_, err := os.Stat(filepath.Join(inside, indexName))
-	return inside, err == nil
+	if errors.Is(err, fs.ErrNotExist) {
+		return inside, false, nil
+	}
+	return inside, err == nil, err
 }
 
 // hostAlone reads what --host names when there is no --host-sdk: a @omniviewdev/runtime package, or its dist/contract,
@@ -55,7 +60,10 @@ func hostAlone(host string) (*App, string, error) {
 // readHost takes a folder that holds a dist/contract for a package, which then has to be the runtime and to agree with
 // its contract on the version. Any other folder is the contract folder, whose own index says the build.
 func readHost(host string) (*App, string, error) {
-	dir, isPackage := packaged(host)
+	dir, isPackage, err := packaged(host)
+	if err != nil {
+		return nil, "", err
+	}
 	version := ""
 	if isPackage {
 		if _, err := os.Stat(filepath.Join(host, indexName)); !errors.Is(err, fs.ErrNotExist) {
