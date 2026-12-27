@@ -29,17 +29,41 @@ Do not add a second registry for utilities. Bind exec, logs, metrics, and forwar
 
 ## Share connection access
 
-An owner may declare `exports.connections` with `operations` and `resource_types`. A consumer may declare `requires.connections` entries with `plugin`, `operations`, and `resource_types`. Use `catalog`, `get`, `enumerate`, or `update` for operations. A resource type is a literal token or a nonempty literal prefix ending in `/*`. Wildcards match a nonempty suffix and are case-sensitive.
+An owner may declare `exports.connections` with `operations` and `resource_types`. A consumer may declare `requires.connections` entries, one for each owner. Use `catalog`, `get`, `enumerate`, or `update` for operations. A resource type is a literal token or a nonempty literal prefix ending in `/*`. Wildcards match a nonempty suffix and are case-sensitive.
+
+A requirement asks for pairs of an operation and a resource type. When every type needs the same operations, write them once:
+
+```yaml
+requires:
+  connections:
+    - plugin: kubernetes
+      operations: [catalog, get]
+      resource_types: ["k8s:/nodes"]
+```
+
+When they differ, write `grants`. An operation of one grant never reaches a type of another:
+
+```yaml
+requires:
+  connections:
+    - plugin: kubernetes
+      optional: true
+      grants:
+        - {operations: [catalog, get, update], resource_types: ["k8s:/nodes", "k8s:karpenter.sh/nodeclaims"]}
+        - {operations: [catalog, get], resource_types: ["k8s:karpenter.sh/nodepools"]}
+```
+
+The first form is one grant. A requirement holds `grants`, or `operations` and `resource_types`. **Never write both**: this SDK refuses it, and Omniview 0.36.0 (SDK v0.20.0), which does not know `grants`, ignores it and gives all of the two lists on each other. `catalog` is written out: `get` does not bring it. Ask for what the plugin does and no more: a person is shown the pairs.
 
 An export may also hold `*`: every type, for `catalog`, `get` and `enumerate`. `*` never lends `update`; that needs a named type or group beside it. A requirement may not hold `*`. A requirement with `optional: true` is one the plugin runs without.
 
 `*` includes sensitive types, and an owner cannot exclude one. So a host counts it only when it says in code (`config.LendEveryType()`) that it holds back sensitive types, types hidden from agents and write-only values; otherwise `*` lends nothing. A named type such as `k8s:/secrets` is lent whole until the host holds those back.
 
-**Known limit.** A requirement asks every operation for every type it lists, and a plugin has one requirement for each owner. So a plugin cannot ask to read many types of an owner and update few of them: ask `update` only with types the owner names for it, or the whole requirement is refused.
+**What is given** is never more than was asked and never more than is exported. A requirement that is not optional is given whole or refused: the host does not start the plugin, and names what is missing. Of an optional one, a pair that the owner does not export is left out and the others are given; of a group that is exported only in part, the exported part is given. A plugin with an optional requirement handles a type that is not shared. `ov plugin check --owner <folder or plugin.yaml>` warns of what a given owner does not export.
 
-**Minimum host version.** A host built on SDK v0.67.0 or earlier refuses the whole plugin whose `plugin.yaml` holds `*` or `optional`: `*` is an invalid pattern to it, and `optional` an unknown key. Publish a release that uses `*` with a minimum host version of the first Omniview release that holds sensitive types back and lends by it, and say so to people who install it by hand. A host that does not act on `optional` yet ignores it: the plugin does not start without its owner.
+**Minimum host version.** A host built on SDK v0.67.0 or earlier refuses the whole plugin whose `plugin.yaml` holds `*`, an invalid pattern to it. Of `optional`, a host that reads the manifest strictly refuses it as an unknown key, and Omniview 0.36.0 ignores it. `grants` needs a host of SDK v0.80.0 or later. A host of SDK v0.67.0 to v0.79.0 refuses it as an unknown key. Omniview 0.36.0 refuses an entry that holds `grants` alone, as one without operations, and accepts a mixed entry by its two lists, which is why a manifest never writes both. Publish a release that uses `*` with a minimum host version of the first Omniview release that holds sensitive types back and lends by it, and one that uses `grants` with the first release that reads it, and say so to people who install it by hand. A host that does not act on `optional` yet ignores it: the plugin does not start without its owner.
 
-Call `PluginMeta.Validate` on each manifest, then `config.GrantConnections(consumer, owner)` to require complete coverage. `ConnectionGrant.Allows` checks an individual operation and literal resource type. Catalog access permits discovery, target resolution, and schema documents for permitted types. It does not authorize reading or writing resource objects.
+Call `PluginMeta.Validate` on each manifest, then `config.GrantConnections(consumer, owner)`. It gives a required requirement whole or answers a `*NotExportedError` that lists the missing pairs; of an optional one it gives what is exported and names the rest in `ConnectionGrant.Missing`. `ConnectionRequirement.Pairs` and `ConnectionRequirement.Asks` read what is asked, in either form. `ConnectionGrant.Allows` checks an individual operation and literal resource type. Catalog access permits discovery, target resolution, and schema documents for permitted types. It does not authorize reading or writing resource objects.
 
 This is installation-level opt-in, not a sandbox or per-user approval. The host must enforce live policy, per-call capabilities, target identity, connection lifetime, and grants. The callback transports only resource requests and results. It does not share credentials, native clients, or connection profile data.
 

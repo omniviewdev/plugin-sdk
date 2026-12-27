@@ -4,6 +4,7 @@ What moved or was removed in plugin authoring, and where it went. The code keeps
 
 | You used | Now use |
 | --- | --- |
+| A `requires.connections` entry that asks `update` for every type it reads, because it had one list of operations and one of types | `grants: [{operations, resource_types}]` in place of the two lists, where types need different operations: see [share connection access](../connections.md#share-connection-access). The two lists stay valid and are one grant. **Version gate:** `grants` needs a host of SDK v0.80.0 or later. Never write both forms in one entry: Omniview 0.36.0 ignores `grants` and reads the two lists. Of an `optional` requirement, `GrantConnections` now gives what the owner exports and names the rest in `ConnectionGrant.Missing`, in place of refusing it all. |
 | `activity.Presentation` (`pkg/activity`) | `resourcev2.ActivityPresentation` from `pkg/resource/v2`, the type it was an alias of. The JSON is the same. |
 | `examples/resource-plugin/main.go`, `provider.go` and `data/` | The same files under `examples/resource-plugin/pkg/`. Run `go run ./examples/resource-plugin/pkg --smoke` and build it with the `go build -o` command in the [quickstart](../quickstart.md). |
 | A Go entry anywhere but `./pkg`, such as `main.go` at the plugin root | `./pkg/main.go`. Omniview builds a linked plugin with `go build -o <output> ./pkg` and refuses a folder without `pkg/`. See [Plugin layout and entry](layout.md). |

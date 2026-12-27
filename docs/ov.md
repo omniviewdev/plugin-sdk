@@ -38,6 +38,7 @@ ov plugin check                 # the folder you are in
 ov plugin check ./release-notes
 ov plugin check --quick         # reads files only: no go, no pnpm
 ov plugin check --publish       # what would keep it from being published is an error
+ov plugin check --owner ../omniview-plugin-kubernetes   # warn of what a required plugin does not export
 ```
 
 One run says all that is wrong, one line each with file, line and what to do:
@@ -49,7 +50,7 @@ README.md: warning publish.placeholder: The text of the template is still in the
 
 | Stage | What it does | `--quick` |
 | --- | --- | --- |
-| `manifest` | Loads `plugin.yaml` as the app does, and the data files it names. A backend needs a main package in `pkg/`. | yes |
+| `manifest` | Loads `plugin.yaml` as the app does, and the data files it names. A backend needs a main package in `pkg/`. With `--owner`, it warns of what the manifest asks of that plugin and the plugin does not export. | yes |
 | `versions` | The fork `replace` lines of `go.mod` against those of your `plugin-sdk`, one version of the three `@omniviewdev` packages, a lockfile. | yes |
 | `go` | `go build ./pkg`, `go vet` and `go test`, with `GOWORK=off` as the app builds a linked folder. | no |
 | `ui` | `pnpm install --frozen-lockfile` where the packages are missing or behind, then your `typecheck`, `test` and `build` scripts. A `typecheck` that `build` names is not run twice. | no |

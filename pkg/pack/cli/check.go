@@ -65,6 +65,8 @@ func checkCommand() *cobra.Command {
 	flags := command.Flags()
 	flags.BoolVar(&opts.Quick, "quick", false, "start no program: manifest, versions, data files and publishing data")
 	flags.BoolVar(&opts.Publish, "publish", false, "make errors of what would keep the plugin from being published")
+	flags.StringArrayVar(&opts.Owners, "owner", nil,
+		"the folder or plugin.yaml of a plugin that this one requires: warn of what it does not export (repeatable)")
 	flags.BoolVar(&verbose, "verbose", false, "write what the programs say to standard error")
 	flags.StringVar(&format, "format", formatText, "text or json")
 	return command

@@ -15,8 +15,9 @@ func TestEveryTypeIsLentOnlyByAHostThatOptsIn(t *testing.T) {
 	secrets := requiring([]string{"get"}, "flux/x", "k8s:/secrets")
 
 	_, err := GrantConnections(secrets, owner)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "resource type 1")
+	var refused *NotExportedError
+	require.ErrorAs(t, err, &refused)
+	assert.Equal(t, []ConnectionPair{{Operation: "get", ResourceType: "k8s:/secrets"}}, refused.Missing)
 
 	grant, err := GrantConnections(requiring([]string{"get", "update"}, "flux/x"), owner)
 	require.NoError(t, err, "a named group is lent as before")

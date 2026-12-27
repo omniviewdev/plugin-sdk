@@ -98,24 +98,18 @@ func TestNamedGroupsGrantWhatTheyDid(t *testing.T) {
 	assert.False(t, grant.Allows("get", "k8s:helm.toolkit.fluxcd.io/"))
 }
 
-func TestARefusedGrantSaysWhereAndNotWhat(t *testing.T) {
-	owner := exporting([]string{"get"}, "a/*")
+// The text of a refusal holds no value of a manifest; what is not exported is in Missing, for who tells a person.
+func TestARefusedGrantNamesWhatIsMissingApartFromItsText(t *testing.T) {
+	_, err := GrantConnections(requiring([]string{"get", "update"}, "a/b", "canary/x"), exporting([]string{"get"}, "a/*"))
 
-	_, err := GrantConnections(requiring([]string{"get"}, "a/b", "canary/x"), owner)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "resource type 1")
-	assert.Contains(t, err.Error(), "operation 0")
+	var refused *NotExportedError
+	require.ErrorAs(t, err, &refused)
 	assert.NotContains(t, err.Error(), "canary")
-
-	_, err = GrantConnections(requiring([]string{"get", "update"}, "a/b"), owner)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "operation 1")
-
-	narrow := exporting([]string{"get", "update"}, "*", "a/*")
-	_, err = GrantConnections(requiring([]string{"get", "update"}, "a/b", "canary/x"), narrow, LendEveryType())
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "resource type 1 of the requirement is not exported for update")
-	assert.NotContains(t, err.Error(), "canary")
+	assert.Equal(t, []ConnectionPair{
+		{Operation: "get", ResourceType: "canary/x"},
+		{Operation: "update", ResourceType: "a/b"},
+		{Operation: "update", ResourceType: "canary/x"},
+	}, refused.Missing)
 }
 
 func TestAnExportOfNothingIsRefused(t *testing.T) {

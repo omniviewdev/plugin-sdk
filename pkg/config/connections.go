@@ -27,13 +27,72 @@ type ConnectionExport struct {
 	ResourceTypes []string `json:"resource_types" yaml:"resource_types"`
 }
 
-// ConnectionRequirement names one owner and the complete access a consumer needs.
+// ConnectionRequirement names one owner and what a consumer needs of it: pairs of an operation and a resource type.
+// It is written in one of two forms and never both. Operations and ResourceTypes are one grant: each of its
+// operations on each of its types. Grants holds several, and an operation of one grant never reaches a type of
+// another. [ConnectionRequirement.Pairs] and [ConnectionRequirement.Asks] read both forms: a reader of what is asked
+// uses them and not the fields.
 type ConnectionRequirement struct {
-	Plugin        string   `json:"plugin" yaml:"plugin"`
-	Operations    []string `json:"operations" yaml:"operations"`
-	ResourceTypes []string `json:"resource_types" yaml:"resource_types"`
+	Plugin        string             `json:"plugin"                   yaml:"plugin"`
+	Operations    []string           `json:"operations,omitempty"     yaml:"operations,omitempty"`
+	ResourceTypes []string           `json:"resource_types,omitempty" yaml:"resource_types,omitempty"`
+	Grants        []RequirementGrant `json:"grants,omitempty"         yaml:"grants,omitempty"`
 	// Optional says the plugin runs without this access: a refusal stops the offers that need it, not the plugin.
 	Optional bool `json:"optional,omitempty" yaml:"optional,omitempty"`
+}
+
+// RequirementGrant asks each of its operations on each of its resource types.
+type RequirementGrant struct {
+	Operations    []string `json:"operations"     yaml:"operations"`
+	ResourceTypes []string `json:"resource_types" yaml:"resource_types"`
+}
+
+// ConnectionPair is one operation on one resource type pattern.
+type ConnectionPair struct {
+	Operation    string
+	ResourceType string
+}
+
+// AsGrants is what the requirement asks as grants, in whichever form it is written: the short form is one grant. A
+// reader that shows the grants apart uses it. The caller does not write into it.
+func (r ConnectionRequirement) AsGrants() []RequirementGrant {
+	if r.Grants != nil {
+		return r.Grants
+	}
+	return []RequirementGrant{{Operations: r.Operations, ResourceTypes: r.ResourceTypes}}
+}
+
+// Pairs is what the requirement asks for, each pair once, in the order written.
+func (r ConnectionRequirement) Pairs() []ConnectionPair {
+	var pairs []ConnectionPair
+	seen := map[ConnectionPair]bool{}
+	for _, grant := range r.AsGrants() {
+		for _, operation := range grant.Operations {
+			for _, pattern := range grant.ResourceTypes {
+				if pair := (ConnectionPair{Operation: operation, ResourceType: pattern}); !seen[pair] {
+					seen[pair] = true
+					pairs = append(pairs, pair)
+				}
+			}
+		}
+	}
+	return pairs
+}
+
+// Asks reports whether the requirement asks for the operation on a literal resource type. It says nothing of what
+// the owner gives: [ConnectionGrant.Allows] does.
+func (r ConnectionRequirement) Asks(operation, resourceType string) bool {
+	return literalType(resourceType) && slices.ContainsFunc(r.AsGrants(), func(grant RequirementGrant) bool {
+		return slices.Contains(grant.Operations, operation) && coveredBy(grant.ResourceTypes, resourceType)
+	})
+}
+
+func literalType(resourceType string) bool {
+	return resourceType != "" && !strings.Contains(resourceType, everyType)
+}
+
+func coveredBy(patterns []string, resourceType string) bool {
+	return slices.ContainsFunc(patterns, func(pattern string) bool { return patternCovers(pattern, resourceType) })
 }
 
 const (
@@ -117,7 +176,25 @@ func (m PluginMeta) validateRequires() error {
 			return fmt.Errorf("duplicate connection owner %q", r.Plugin)
 		}
 		seen[r.Plugin] = true
-		if err := validateConnectionLists(r.Operations, r.ResourceTypes, false); err != nil {
+		if err := r.validateGrants(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateGrants checks the one form that the requirement is written in.
+func (r ConnectionRequirement) validateGrants() error {
+	if r.Grants != nil {
+		if r.Operations != nil || r.ResourceTypes != nil {
+			return errors.New("a connection requirement holds grants, or operations and resource_types, never both")
+		}
+		if len(r.Grants) == 0 {
+			return errors.New("connection grants must not be empty")
+		}
+	}
+	for _, grant := range r.AsGrants() {
+		if err := validateConnectionLists(grant.Operations, grant.ResourceTypes, false); err != nil {
 			return err
 		}
 	}
@@ -130,14 +207,26 @@ func patternCovers(pattern, required string) bool {
 	return typeselect.Covers(pattern, required) && pattern != required+everyType
 }
 
-// exportedFor reports whether a pattern of an export lends what is required for the operation.
-func exportedFor(export []string, operation, required string, rules grantRules) bool {
-	return slices.ContainsFunc(export, func(pattern string) bool {
-		if pattern == everyType && (!rules.everyType || operation == operationUpdate) {
-			return false
+// offered is what an export gives of one asked pair: the asked pattern where a pattern of the export covers it, and
+// otherwise the patterns of the export that it covers, which are narrower. It is never more than was asked and never
+// more than is exported. The second answer is true where all of what was asked is given.
+func offered(export *ConnectionExport, asked ConnectionPair, rules grantRules) ([]string, bool) {
+	if !slices.Contains(export.Operations, asked.Operation) {
+		return nil, false
+	}
+	var narrower []string
+	for _, pattern := range export.ResourceTypes {
+		if pattern == everyType && (!rules.everyType || asked.Operation == operationUpdate) {
+			continue
 		}
-		return patternCovers(pattern, required)
-	})
+		if patternCovers(pattern, asked.ResourceType) {
+			return []string{asked.ResourceType}, true
+		}
+		if patternCovers(asked.ResourceType, pattern) {
+			narrower = append(narrower, pattern)
+		}
+	}
+	return narrower, false
 }
 
 // GrantOption is what a host says of itself when it grants.
@@ -152,14 +241,29 @@ type grantRules struct{ everyType bool }
 // (AgentValuesHidden), and the write-only values of what it lends.
 func LendEveryType() GrantOption { return func(rules *grantRules) { rules.everyType = true } }
 
-// ConnectionGrant is an immutable snapshot of an admitted consumer requirement: the patterns granted for each
-// operation.
+// ConnectionGrant is an immutable snapshot of what an owner gives of a consumer's requirement: the patterns granted
+// for each operation.
 type ConnectionGrant struct {
-	types map[string][]string
+	types   map[string][]string
+	missing []ConnectionPair
 }
 
-// GrantConnections requires full owner coverage and never returns a partial grant, also of an optional requirement.
-// Its error names an operation and a resource type by their positions in the requirement, never by their values.
+// NotExportedError refuses a requirement that the owner does not export: one that is not optional and is not
+// exported in full, or one of which nothing is exported. Its text holds no value of a manifest; Missing does, for a
+// caller that tells a person what is not offered.
+type NotExportedError struct {
+	// Missing are the asked pairs that the owner does not export, wholly or in part, in the order written.
+	Missing []ConnectionPair
+}
+
+func (e *NotExportedError) Error() string {
+	return "connection grant: the owner does not export what is required"
+}
+
+// GrantConnections gives what the owner exports of the requirement. A requirement that is not optional is given
+// whole or refused. Of an optional one, a pair that the owner does not export, wholly or in part, is left out and
+// answered by [ConnectionGrant.Missing], and the others are given; it is refused where nothing is left. A refusal for
+// what is not exported is a [*NotExportedError]. Its errors hold no value of a manifest.
 func GrantConnections(consumer, owner PluginMeta, options ...GrantOption) (ConnectionGrant, error) {
 	// Validate's errors quote what a manifest holds; a grant's error does not.
 	if consumer.Validate() != nil {
@@ -172,42 +276,41 @@ func GrantConnections(consumer, owner PluginMeta, options ...GrantOption) (Conne
 	for _, option := range options {
 		option(&rules)
 	}
-	if consumer.Requires == nil || owner.Exports == nil || owner.Exports.Connections == nil {
-		return ConnectionGrant{}, fmt.Errorf("connection grant missing")
+	ofOwner := func(r ConnectionRequirement) bool { return r.Plugin == owner.ID }
+	at := -1
+	if consumer.Requires != nil {
+		at = slices.IndexFunc(consumer.Requires.Connections, ofOwner)
 	}
-	var requirement *ConnectionRequirement
-	for i := range consumer.Requires.Connections {
-		if consumer.Requires.Connections[i].Plugin == owner.ID {
-			requirement = &consumer.Requires.Connections[i]
-			break
+	if at < 0 {
+		return ConnectionGrant{}, errors.New("connection requirement missing")
+	}
+	requirement := consumer.Requires.Connections[at]
+	if owner.Exports == nil || owner.Exports.Connections == nil {
+		return ConnectionGrant{}, &NotExportedError{Missing: requirement.Pairs()}
+	}
+	grant := ConnectionGrant{types: map[string][]string{}, missing: nil}
+	for _, asked := range requirement.Pairs() {
+		patterns, whole := offered(owner.Exports.Connections, asked, rules)
+		if !whole {
+			grant.missing = append(grant.missing, asked)
 		}
-	}
-	if requirement == nil {
-		return ConnectionGrant{}, fmt.Errorf("connection requirement missing")
-	}
-	export := owner.Exports.Connections
-	patterns := slices.Clone(requirement.ResourceTypes)
-	grant := ConnectionGrant{types: make(map[string][]string, len(requirement.Operations))}
-	for i, op := range requirement.Operations {
-		if !slices.Contains(export.Operations, op) {
-			return ConnectionGrant{}, fmt.Errorf("connection operation %d of the requirement is not exported", i)
-		}
-		for j, p := range patterns {
-			if !exportedFor(export.ResourceTypes, op, p, rules) {
-				// op is one of the four words that Validate admits, so naming it repeats nothing of the manifest.
-				return ConnectionGrant{}, fmt.Errorf(
-					"resource type %d of the requirement is not exported for %s (operation %d)", j, op, i)
+		for _, pattern := range patterns {
+			if !slices.Contains(grant.types[asked.Operation], pattern) {
+				grant.types[asked.Operation] = append(grant.types[asked.Operation], pattern)
 			}
 		}
-		grant.types[op] = patterns
+	}
+	if len(grant.types) == 0 || !requirement.Optional && len(grant.missing) != 0 {
+		return ConnectionGrant{}, &NotExportedError{Missing: grant.missing}
 	}
 	return grant, nil
 }
 
-// Allows checks an operation and literal resource type against the admitted requirement.
+// Allows checks an operation and literal resource type against what is granted.
 func (g ConnectionGrant) Allows(operation, resourceType string) bool {
-	if resourceType == "" || strings.Contains(resourceType, everyType) {
-		return false
-	}
-	return slices.ContainsFunc(g.types[operation], func(p string) bool { return patternCovers(p, resourceType) })
+	return literalType(resourceType) && coveredBy(g.types[operation], resourceType)
 }
+
+// Missing are the asked pairs of an optional requirement that the owner does not export, wholly or in part, in the
+// order written. Of a group that is exported only in part, [ConnectionGrant.Allows] says which types are given.
+func (g ConnectionGrant) Missing() []ConnectionPair { return slices.Clone(g.missing) }

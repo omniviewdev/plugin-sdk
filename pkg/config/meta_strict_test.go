@@ -331,6 +331,9 @@ func populatedManifest() config.PluginMeta {
 		}},
 		Requires: &config.RequiresSpec{Connections: []config.ConnectionRequirement{{
 			Plugin: "acme-gadgets", Operations: []string{"get"}, ResourceTypes: []string{"gadgets/*"}, Optional: true,
+		}, {
+			Plugin: "acme-gears",
+			Grants: []config.RequirementGrant{{Operations: []string{"get"}, ResourceTypes: []string{"gears"}}},
 		}}},
 		Visuals: &config.VisualsSpec{Packs: []string{"visuals/core.yaml"}},
 		Checks:  &config.ChecksSpec{Packs: []string{"checks/core.yaml"}},

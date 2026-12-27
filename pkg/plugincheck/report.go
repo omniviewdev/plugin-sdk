@@ -40,6 +40,7 @@ const (
 // The rules of this package. Findings of an archive and of an app carry the rules of pkg/contract (K001 to K010).
 const (
 	RuleManifest        = "manifest.invalid"
+	RuleNotExported     = "connections.not-exported"
 	RuleEntry           = "entry.missing"
 	RuleGoReplace       = "go.replace"
 	RuleUIVersions      = "ui.versions"
@@ -68,6 +69,7 @@ const (
 //nolint:gochecknoglobals // A table.
 var hints = map[string]string{
 	RuleManifest:        "Correct plugin.yaml; docs/plugins/layout.md lists its keys.",
+	RuleNotExported:     "Ask for what the owner exports, or show \"not shared\" where the plugin would use it.",
 	RuleEntry:           "Add the plugin's main package in pkg/, or take the backend capability out of plugin.yaml.",
 	RuleGoReplace:       "Put the replace line in go.mod as written here, then run go mod tidy.",
 	RuleUIVersions:      "Set the three @omniviewdev packages in ui/package.json to one version, then run pnpm install.",
@@ -163,7 +165,8 @@ type Asks struct {
 	Connections  []Connection `json:"connections"`
 }
 
-// Connection is a connection that the plugin borrows from another.
+// Connection is one grant of a connection that the plugin borrows from another: a plugin with several grants of one
+// owner has an entry for each.
 type Connection struct {
 	Plugin     string   `json:"plugin"`
 	Operations []string `json:"operations"`

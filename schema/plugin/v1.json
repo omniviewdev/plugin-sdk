@@ -352,6 +352,15 @@
             ]
           }
         },
+        "grants": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/RequirementGrant"
+          }
+        },
         "optional": {
           "type": [
             "boolean",
@@ -528,6 +537,43 @@
             "boolean",
             "null"
           ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "RequirementGrant": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "operations": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "resource_types": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
         }
       },
       "additionalProperties": false

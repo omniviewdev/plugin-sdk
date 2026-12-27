@@ -29,7 +29,11 @@ var loaderLine = regexp.MustCompile(`^(?:plugin\.yaml: )?line (\d+): `)
 
 // read is a file of the plugin's folder, if it is a regular file of at most limit bytes.
 func (c *checker) read(name string, limit int64) ([]byte, error) {
-	path := filepath.Join(c.dir, filepath.FromSlash(name))
+	return readRegular(filepath.Join(c.dir, filepath.FromSlash(name)), limit)
+}
+
+// readRegular reads a file of at most limit bytes.
+func readRegular(path string, limit int64) ([]byte, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, err
@@ -95,6 +99,7 @@ func (c *checker) checkManifest() outcome {
 			"The manifest declares a backend and pkg/ holds no main package.")
 	}
 	c.checkData(StageManifest)
+	c.checkOwners()
 	return ran
 }
 
