@@ -398,6 +398,28 @@ func iconMatches(name string) func([]byte) bool {
 // webpHeader is the bytes that say a file is WebP: "RIFF", the size and "WEBP".
 const webpHeader = 12
 
+// doctypeEnd is where the doctype that data begins with closes: the index of the first `>` outside a quoted literal.
+// It is -1 for one that does not close, and for one with an internal subset (a `[` outside a literal), which may
+// define entities.
+func doctypeEnd(data []byte) int {
+	var quote byte
+	for at, c := range data {
+		switch {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case c == '[':
+			return -1
+		case c == '>':
+			return at
+		}
+	}
+	return -1
+}
+
 // svgDocument is a host's rule of an SVG icon: after an optional byte order mark, XML declaration, comments and a
 // doctype with no internal subset, the svg element.
 func svgDocument(data []byte) bool {
@@ -411,8 +433,8 @@ func svgDocument(data []byte) bool {
 		case bytes.HasPrefix(rest, []byte("<!--")):
 			end = "-->"
 		case bytes.HasPrefix(rest, []byte("<!DOCTYPE")):
-			closing := bytes.IndexByte(rest, '>')
-			if closing < 0 || bytes.IndexByte(rest[:closing], '[') >= 0 {
+			closing := doctypeEnd(rest)
+			if closing < 0 {
 				return false
 			}
 			rest = rest[closing+1:]
