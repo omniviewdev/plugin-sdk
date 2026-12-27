@@ -211,11 +211,12 @@ func TestTheClockMovesOnlyWhenTheTestMovesIt(t *testing.T) {
 // failingTB turns the failure of a wait into a message the test can read.
 type failingTB struct {
 	testing.TB
-	msg chan string
+	msg    string
+	failed bool
 }
 
 func (f *failingTB) Fatalf(format string, args ...any) {
-	f.msg <- fmt.Sprintf(format, args...)
+	f.msg, f.failed = fmt.Sprintf(format, args...), true
 	runtime.Goexit()
 }
 
@@ -223,19 +224,18 @@ func (f *failingTB) Fatalf(format string, args ...any) {
 // that ends it.
 func failure(t *testing.T, fn func(tb testing.TB)) string {
 	t.Helper()
-	tb := &failingTB{TB: t, msg: make(chan string, 1)}
+	tb := &failingTB{TB: t}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		fn(tb)
 	}()
-	select {
-	case m := <-tb.msg:
-		return m
-	case <-done:
+	// The goroutine is over: what it recorded is read with no second channel to race it.
+	<-done
+	if !tb.failed {
 		t.Fatal("the helper did not fail")
 	}
-	return ""
+	return tb.msg
 }
 
 func TestAWaitThatCannotBeSatisfiedFailsWithWhatItAwaitedAndHowTheSessionLooks(t *testing.T) {
