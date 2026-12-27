@@ -103,12 +103,12 @@ func TestOrderPutsErrorsFirstDropsRepeatsAndStaysShort(t *testing.T) {
 	warning := finding(StageManifest, RuleManifest, contract.SeverityWarning, "a", 1, "w")
 	failure := finding(StageUI, RuleUIType, contract.SeverityError, "b", 2, "e")
 	require.Equal(t, []contract.Finding{failure, warning},
-		order([]contract.Finding{warning, failure, failure, warning}))
+		order([]contract.Finding{warning, failure, failure, warning}, false))
 	var many []contract.Finding
 	for i := range 250 {
 		many = append(many, finding(StageUI, RuleUIType, contract.SeverityError, "a", i+1, "e"))
 	}
-	kept := order(many)
+	kept := order(many, false)
 	require.Len(t, kept, maxFindings)
 	require.Equal(t, contract.RuleTruncated, kept[maxFindings-1].Rule)
 	require.Contains(t, kept[maxFindings-1].Message, "151 more")

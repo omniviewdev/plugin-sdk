@@ -245,7 +245,7 @@ func defuse(text string) string {
 
 // order sorts the findings, errors first, then by stage, file and line, drops what is said twice and keeps the list
 // short, with one line that says so.
-func order(findings []contract.Finding) []contract.Finding {
+func order(findings []contract.Finding, flooded bool) []contract.Finding {
 	stages := []string{StageManifest, StageVersions, StageGo, StageUI, StageArchive, StageContract, StagePublish}
 	ranks := []contract.Severity{contract.SeverityError, contract.SeverityWarning, contract.SeverityInfo}
 	sorted := slices.Clone(findings)
@@ -266,9 +266,12 @@ func order(findings []contract.Finding) []contract.Finding {
 		}
 	}
 	if len(kept) > maxFindings {
-		left := len(kept) - maxFindings + 1
+		left := strconv.Itoa(len(kept)-maxFindings+1) + " more findings are not listed."
+		if flooded {
+			left = "At least " + left
+		}
 		kept = append(kept[:maxFindings-1], finding(kept[maxFindings-1].Stage, contract.RuleTruncated,
-			contract.SeverityInfo, "", 0, strconv.Itoa(left)+" more findings are not listed."))
+			contract.SeverityInfo, "", 0, left))
 	}
 	return kept
 }

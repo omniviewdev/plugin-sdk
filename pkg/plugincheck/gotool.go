@@ -28,7 +28,7 @@ func goEnv() []string { return []string{"GOWORK=off"} }
 
 // runGo runs the go command. What it builds in is the check's own folder, which goes also when go is killed.
 func (c *checker) runGo(ctx context.Context, args ...string) result {
-	return c.run(ctx, c.dir, append(goEnv(), "GOTMPDIR="+c.temp), "go", args...)
+	return c.run(ctx, c.dir, append(goEnv(), "GOTMPDIR="+c.goTemp), "go", args...)
 }
 
 // checkGo builds what the app builds and runs vet and the tests of the plugin's packages.
@@ -62,7 +62,11 @@ func (c *checker) checkGo(ctx context.Context) outcome {
 		c.binaries = binaries
 	}
 	if len(packages) == 0 {
-		return ran
+		if !main {
+			return ran
+		}
+		// What go list leaves out, such as an ignored folder, go build has just built.
+		packages = []string{"./pkg"}
 	}
 	return c.vetAndTest(ctx, packages, folders)
 }

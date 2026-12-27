@@ -363,6 +363,30 @@ func TestAFolderWithBracketsInItsName(t *testing.T) {
 	require.NotContains(t, rules(check(t, plugincheck.Options{Dir: dir, Quick: true})), "error entry.missing")
 }
 
+// With `ignore ./pkg` go list names nothing and go build still builds it: vet and the tests are not to be left out.
+func TestAPackageThatGoListLeavesOutIsStillTested(t *testing.T) {
+	plugin := goFiles(files(), goMain)
+	plugin["go.mod"] += "\nignore ./pkg\n"
+	plugin["pkg/main_test.go"] = "package main\n\nimport \"testing\"\n\nfunc TestIt(t *testing.T) { t.Error(\"no\") }\n"
+	require.Contains(t, rules(check(t, plugincheck.Options{Dir: write(t, plugin)})), "error go.test")
+}
+
+// Someone sets GOTMPDIR because programs may not run in the usual temporary folder.
+func TestGoBuildsInsideTheAuthorsGOTMPDIR(t *testing.T) {
+	own := t.TempDir()
+	said := filepath.Join(t.TempDir(), "said")
+	fake(t, "go", `echo "$GOTMPDIR" > `+said+`; exit 1`)
+	dir := write(t, goFiles(files(), goMain))
+	t.Setenv("GOTMPDIR", own)
+	check(t, plugincheck.Options{Dir: dir})
+	data, err := os.ReadFile(said)
+	require.NoError(t, err)
+	require.True(t, strings.HasPrefix(string(data), own+string(os.PathSeparator)+"ov-check-"), string(data))
+	left, err := os.ReadDir(own)
+	require.NoError(t, err)
+	require.Empty(t, left)
+}
+
 // What go builds in is the check's own folder, which goes with it also when go is killed.
 func TestGoBuildsInTheChecksFolder(t *testing.T) {
 	said := filepath.Join(t.TempDir(), "said")
@@ -381,7 +405,7 @@ func TestAFloodOfErrorsIsCountedOnceAndStaysShort(t *testing.T) {
 	report := check(t, plugincheck.Options{Dir: write(t, uiFiles(files(), allScripts))})
 	require.Less(t, time.Since(began), 30*time.Second)
 	require.Len(t, report.Findings, 100)
-	require.Equal(t, "902 more findings are not listed.", report.Findings[99].Message)
+	require.Equal(t, "At least 902 more findings are not listed.", report.Findings[99].Message)
 }
 
 // A UI that nothing type-checks or tests has not passed either.

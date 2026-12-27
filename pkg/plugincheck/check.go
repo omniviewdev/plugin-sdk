@@ -41,6 +41,8 @@ type checker struct {
 	dir  string
 	// temp is where the run writes what it builds; nothing else is written by the check itself.
 	temp string
+	// goTemp is where go builds; it goes with the check also when go is killed.
+	goTemp string
 	// output guards Options.Output, which programs that run at once write to.
 	output sync.Mutex
 
@@ -51,6 +53,8 @@ type checker struct {
 	mu       sync.Mutex
 	findings []contract.Finding
 	held     map[string]int
+	// flooded is a stage that held as much as it takes, so that not all findings were counted.
+	flooded bool
 
 	// What the build stages made: the folder of binaries, whether the UI was built, and the facts of the archive.
 	binaries string
@@ -86,6 +90,7 @@ const maxPerStage = 1000
 func (c *checker) full(stage string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.flooded = c.flooded || c.held[stage] >= maxPerStage
 	return c.held[stage] >= maxPerStage
 }
 
@@ -156,7 +161,17 @@ func Run(ctx context.Context, opts Options) (Report, error) {
 		return Report{}, err
 	}
 	defer func() { _ = os.RemoveAll(temp) }()
-	c := &checker{opts: opts, dir: dir, temp: temp, bundled: make(chan struct{})}
+	c := &checker{opts: opts, dir: dir, temp: temp, goTemp: temp, bundled: make(chan struct{})}
+	// An author who set GOTMPDIR may not be able to run programs in the usual temporary folder.
+	if own := os.Getenv("GOTMPDIR"); own != "" {
+		// The author's own environment names the folder, as it does for the go command.
+		goTemp, mkErr := os.MkdirTemp(own, "ov-check-*") //nolint:gosec // Not from the plugin.
+		if mkErr != nil {
+			return Report{}, mkErr
+		}
+		defer func() { _ = os.RemoveAll(goTemp) }()
+		c.goTemp = goTemp
+	}
 
 	stages := []Stage{c.timed(StageManifest, c.checkManifest)}
 	if opts.Quick {
@@ -181,7 +196,7 @@ func Run(ctx context.Context, opts Options) (Report, error) {
 	}
 
 	report := Report{
-		Format: Format, Stages: stages, Targets: c.targets, Sizes: c.sizes, Findings: order(c.findings),
+		Format: Format, Stages: stages, Targets: c.targets, Sizes: c.sizes, Findings: order(c.findings, c.flooded),
 		Asks: Asks{Capabilities: []string{}, Connections: []Connection{}},
 	}
 	if report.Targets == nil {
