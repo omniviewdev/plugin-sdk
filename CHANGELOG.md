@@ -3,6 +3,38 @@
 The contract changes of each release of the SDK, from the snapshots of its surfaces (pkg/contract/snapshots).
 Written by hack/release.sh; do not edit a section by hand.
 
+## v0.84.0 - 2026-12-27
+
+### Contract changes
+
+- `sdk/capabilities@1`: revision 0 → 1, 1 item added
+- `sdk/manifest@1`: revision 4 → 5, 2 items added
+
+## Notes for plugin authors: v0.84.0
+
+No surface major moved, and nothing has to change in a plugin. **For a host:** one that pins this release must also hold
+the reader of view files (V6 PR 4). An app with the `views` capability and no reader takes such a plugin and draws
+nothing of it.
+
+### View files
+
+A plugin may describe the detail view of a type in data: a `.yaml` file in the format `omniview.view/v1`, named under
+`views.files` in `plugin.yaml`, with the new capability `views` (1 to 16 files; one view for a provider and type).
+
+- `ov view check [file or folder]... [--object sample.yaml]` checks files, and with a sample shows what they would
+  read. `ov view schema` writes the JSON schema, `schema/view/v1.json`. (#359)
+- `ov plugin pack`, `verify` and `check` hold the files to the format and refuse a bad one (`K010`). `check` warns of a
+  `.yaml` file under `views/` that the manifest does not name, and of a missing `min_ide_version`. (#360)
+- No released app draws views. Omniview 0.36 installs such a plugin and shows nothing of it. A later app without this
+  SDK refuses its manifest as incompatible.
+
+### Also
+
+- A finding of `verify` and `check` may have a `path`, a JSON Pointer into the file. A reader that holds the earlier
+  report schema, which allows no other member, refuses a report that has one. (#360)
+- A running plugin now leaves out and names a capability that its SDK does not know, as it does a key, instead of
+  refusing its manifest. (#360)
+
 ## v0.83.0 - 2026-12-27
 
 ### Contract changes
