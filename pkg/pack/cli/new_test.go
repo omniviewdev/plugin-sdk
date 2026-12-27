@@ -312,3 +312,79 @@ func TestNewWithoutPnpmKeepsTheFilesAndSaysWhatToRun(t *testing.T) {
 	require.Contains(t, diagnostics, "Run pnpm install in notes/ui")
 	require.Equal(t, "notes", manifestOf(t, "notes").ID)
 }
+
+func TestNewResourceHoldsNoStringOfTheTemplate(t *testing.T) {
+	for id, module := range map[string]string{"x-api": "", "true": "github.com/someone/true-notes"} {
+		t.Run(id, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			args := []string{"new", id, "--kind", "resource", "--no-install", "--name", `Ann's "notes": API`}
+			if module != "" {
+				args = append(args, "--module", module)
+			} else {
+				module = "omniview.local/" + id
+			}
+			status, out, diagnostics := run(t, args...)
+			require.Zero(t, status, diagnostics)
+			require.Contains(t, out, "go mod tidy")
+			files := tree(t, id)
+			for name, content := range files {
+				for _, left := range []string{"template-resource", "Template Resource", "template-ui", "Template UI"} {
+					require.NotContains(t, content, left, name)
+				}
+			}
+			meta := manifestOf(t, id)
+			require.Equal(t, id, meta.ID)
+			require.Equal(t, []string{"resource", "ui"}, meta.Capabilities)
+			require.Contains(t, files["go.mod"], "module "+module+"\n")
+			require.Contains(t, files["pkg/provider.go"], `pluginID = "`+id+`"`)
+			require.Contains(t, files["ui/package.json"], `"name": "omniview-plugin-`+id+`"`)
+			// A released SDK: never the version that a build of ov from a clone would call itself.
+			require.Regexp(t, `require github\.com/omniviewdev/plugin-sdk v\d+\.\d+\.\d+\n`, files["go.mod"])
+			require.NotContains(t, files, "go.mod.txt")
+			require.NotContains(t, files, "ui/src/extension.ts")
+		})
+	}
+}
+
+func TestNewRefusesAKindAndAModuleThatDoNotFit(t *testing.T) {
+	for _, args := range [][]string{
+		{"--kind", "theme"},
+		{"--module", "github.com/a/b"},
+		{"--kind", "resource", "--module", "has space"},
+		{"--kind", "resource", "--module", ""},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			dir := t.TempDir()
+			t.Chdir(dir)
+			status, _, diagnostics := run(t, append([]string{"new", "notes", "--no-install"}, args...)...)
+			require.Equal(t, 2, status, diagnostics)
+			require.Empty(t, tree(t, dir))
+		})
+	}
+}
+
+func TestNewResourceFetchesTheModulesAndThenThePackages(t *testing.T) {
+	// The stand-in for go is found before pnpm's, and writes where each ran and with which workspace.
+	pnpm(t, `echo "pnpm $@ $(basename "$PWD")" >> ../ran`)
+	bin := strings.Split(os.Getenv("PATH"), string(os.PathListSeparator))[0]
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "go"),
+		[]byte("#!/bin/sh\necho \"go $@ $(basename \"$PWD\") GOWORK=$GOWORK\" >> ran\n"), 0o700))
+	t.Chdir(t.TempDir())
+	t.Setenv("GOWORK", "/somewhere/go.work")
+	status, out, diagnostics := run(t, "new", "notes", "--kind", "resource")
+	require.Zero(t, status, diagnostics)
+	require.Equal(t, "go mod tidy notes GOWORK=off\npnpm install --no-frozen-lockfile ui\n", tree(t, "notes")["ran"])
+	require.NotContains(t, out, "pnpm install")
+}
+
+func TestNewResourceKeepsTheFilesWhenGoFails(t *testing.T) {
+	pnpm(t, `echo ran > ran`)
+	bin := strings.Split(os.Getenv("PATH"), string(os.PathListSeparator))[0]
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "go"), []byte("#!/bin/sh\necho no module >&2\nexit 1\n"), 0o700))
+	t.Chdir(t.TempDir())
+	status, _, diagnostics := run(t, "new", "notes", "--kind", "resource")
+	require.Equal(t, 5, status)
+	require.Contains(t, diagnostics, "Run go mod tidy in notes")
+	require.NotContains(t, tree(t, "notes"), "ui/ran")
+	require.Equal(t, "notes", manifestOf(t, "notes").ID)
+}

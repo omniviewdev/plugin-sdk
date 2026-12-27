@@ -68,9 +68,17 @@ func TestTheUITemplatePinsTheOmniviewPackagesToOneVersion(t *testing.T) {
 
 // ov holds the files of the template by name: one that is added to the folder is added to templates/embed.go, and what
 // a build in place leaves there is never part of ov.
-func TestOvHoldsTheFilesOfTheUITemplate(t *testing.T) {
+func TestOvHoldsTheFilesOfTheUITemplate(t *testing.T) { heldByOv(t, templates.UI, uiTemplate, "ui/") }
+
+func TestOvHoldsTheFilesOfTheResourceTemplate(t *testing.T) {
+	heldByOv(t, templates.Resource, "../../templates/resource/", "resource/")
+}
+
+// heldByOv fails unless ov holds each file of the template in folder, under root.
+func heldByOv(t *testing.T, ov fs.FS, folder, root string) {
+	t.Helper()
 	var onDisk []string
-	err := filepath.WalkDir(uiTemplate, func(p string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(folder, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -79,12 +87,12 @@ func TestOvHoldsTheFilesOfTheUITemplate(t *testing.T) {
 		}
 		// The README is of the template: a new plugin gets one of its own. The lockfile is what an install in place
 		// leaves.
-		if !d.IsDir() && d.Name() != "pnpm-lock.yaml" && p != filepath.Join(uiTemplate, "README.md") {
-			name, relErr := filepath.Rel(uiTemplate, p)
+		if !d.IsDir() && d.Name() != "pnpm-lock.yaml" && p != filepath.Join(folder, "README.md") {
+			name, relErr := filepath.Rel(folder, p)
 			if relErr != nil {
 				return relErr
 			}
-			onDisk = append(onDisk, "ui/"+filepath.ToSlash(name))
+			onDisk = append(onDisk, root+filepath.ToSlash(name))
 		}
 		return nil
 	})
@@ -92,7 +100,7 @@ func TestOvHoldsTheFilesOfTheUITemplate(t *testing.T) {
 		t.Fatal(err)
 	}
 	var held []string
-	err = fs.WalkDir(templates.UI, ".", func(p string, d fs.DirEntry, err error) error {
+	err = fs.WalkDir(ov, ".", func(p string, d fs.DirEntry, err error) error {
 		if err == nil && !d.IsDir() {
 			held = append(held, p)
 		}
@@ -104,6 +112,6 @@ func TestOvHoldsTheFilesOfTheUITemplate(t *testing.T) {
 	slices.Sort(onDisk)
 	slices.Sort(held)
 	if !slices.Equal(onDisk, held) {
-		t.Fatalf("templates/ui holds %q and ov holds %q", onDisk, held)
+		t.Fatalf("%s holds %q and ov holds %q", folder, onDisk, held)
 	}
 }

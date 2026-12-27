@@ -4,7 +4,7 @@
 
 [Documentation home](README.md) · [Quickstart](quickstart.md) · [Resource tasks](resources.md) · [API reference](resource-v2-api.md) · [Migration](sdk-v1-v2-overview.md)
 
-Use this guide when your plugin needs configured profiles and native clients. For immutable embedded data, keep the [quickstart's lifecycle-free controller](quickstart.md).
+Use this guide when your plugin needs configured profiles and native clients. For immutable embedded data, keep a lifecycle-free controller, as in [`examples/resource-plugin`](../examples/resource-plugin).
 
 ## Outcomes
 
@@ -23,7 +23,7 @@ Prerequisites: a route-qualified catalog and an operation implementation. See [r
 | Configured native SDK clients | `Config[T]` with `Lifecycle[T]` | Borrowed `*T` from an explicitly started generation |
 | Custom lifetime/admission implementation | Implement `Provider` and optional interfaces directly | Your ownership; controller fences are not supplied |
 
-No lifecycle does not mean no route. Catalogs and finite requests still carry an explicit route, such as the notes example's logical `local` route.
+No lifecycle does not mean no route. Catalogs and finite requests still carry an explicit route, such as the logical `local` route of [`examples/resource-plugin`](../examples/resource-plugin).
 
 Do not add a second registry for utilities. Bind exec, logs, metrics, and forwarding to the shared configured-client registry through `ConnectionContextConsumer`. See [SDK capabilities](capabilities.md).
 

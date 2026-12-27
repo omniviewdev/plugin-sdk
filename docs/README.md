@@ -11,7 +11,7 @@ Use the Go SDK to expose resources, terminals, logs, metrics, forwarding, and to
 
 **[Build your first resource plugin →](quickstart.md)**
 
-Create a read-only notes plugin, run it locally, and see an exact-value resource read succeed, then link the same folder into Omniview. No Kubernetes cluster or credentials are needed, and the local smoke needs no running host.
+`ov plugin new notes --kind resource` writes a plugin with a Go backend and a list; test it, check it and link its folder into Omniview. No Kubernetes, no cloud account.
 
 **[Start a plugin that is only UI →](ov.md#start-a-plugin)**
 
@@ -70,7 +70,7 @@ examples/resource-plugin/
     └── data/welcome.json  # immutable source document
 ```
 
-The [quickstart](quickstart.md) walks through these files, their expected output and linking the plugin into Omniview. [Plugin layout and entry](plugins/layout.md) explains the folder rules. The [resource guide](resources.md) shows how to extend the provider without advertising unsupported operations.
+[Plugin layout and entry](plugins/layout.md) explains the folder rules. The [resource guide](resources.md) shows how to extend the provider without advertising unsupported operations.
 
 ## Deeper contracts and review status
 

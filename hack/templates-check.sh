@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Proves `ov plugin new`, `ov plugin check` and templates/ui as an author gets them: ov is built from this tree, a new
-# plugin is made in an empty folder, installed from npm and checked (which type-checks, tests, builds and packs it),
-# then packed and verified. Needs Go, Node, pnpm and the npm registry. The SDK tree is not written to.
+# Proves `ov plugin new`, `ov plugin check` and the templates as an author gets them: ov is built from this tree, a new
+# plugin of each kind is made in an empty folder, installed from npm and checked (which builds, tests and packs it), and
+# the one of only UI is then packed and verified. Needs Go, Node, pnpm, the npm registry and the Go module proxy. The
+# SDK tree is not written to.
 #
 #   bash hack/templates-check.sh
 #
@@ -33,6 +34,48 @@ trap 'rm -rf "$work"' EXIT
 (cd "$root" && GOWORK=off go build -o "$work/ov" ./cmd/ov)
 cd "$work"
 
+# The packages of the UI of the plugin in the current folder, at another version than the template's.
+repin() {
+	for package in kit runtime vite-plugin; do
+		sed "s|\(\"@omniviewdev/$package\": \)\"[^\"]*\"|\1\"$pins\"|" package.json >package.json.new
+		mv package.json.new package.json
+	done
+	pnpm install --no-frozen-lockfile
+}
+
+# ov plugin check on the folder $1, with no error and no stage left out. It only warns of a UI with no test script, and
+# the template is to have one.
+checked() {
+	grep -q '"test": ' "$1/ui/package.json" || {
+		echo "templates-check: the template of $1 has no test script" >&2
+		exit 1
+	}
+	if ! said=$(./ov plugin check "$1"); then
+		printf '%s\n' "$said" >&2
+		echo "templates-check: ov plugin check finds an error in the new plugin $1" >&2
+		exit 1
+	fi
+	printf '%s\n' "$said"
+	# A stage that did not run says nothing: the comparison with an app too.
+	case $said in
+	*'not run: '*)
+		echo "templates-check: a stage of ov plugin check did not run on the new plugin $1" >&2
+		exit 1
+		;;
+	esac
+}
+
+# A plugin with a backend, built with the SDK of this tree in place of the release that the template names.
+./ov plugin new notes-api --kind resource --no-install
+(
+	cd notes-api
+	GOWORK=off go mod edit "-replace=github.com/omniviewdev/plugin-sdk=$root"
+	GOWORK=off go mod tidy
+	cd ui
+	if [ -z "$pins" ]; then pnpm install --no-frozen-lockfile; else repin; fi
+)
+checked notes-api
+
 # The id is the name of a package that the app shares, and the name has to be quoted in YAML and in TypeScript: a new
 # plugin of neither may break.
 if [ -z "$pins" ]; then
@@ -41,32 +84,10 @@ if [ -z "$pins" ]; then
 else
 	./ov plugin new react --name "Ann's \"notes\": React" --no-install
 	cd react/ui
-	for package in kit runtime vite-plugin; do
-		sed "s|\(\"@omniviewdev/$package\": \)\"[^\"]*\"|\1\"$pins\"|" package.json >package.json.new
-		mv package.json.new package.json
-	done
-	pnpm install --no-frozen-lockfile
+	repin
 fi
-
-# ov plugin check only warns of a UI with no test script; the template is to have one.
-grep -q '"test": ' package.json || {
-	echo "templates-check: the template has no test script" >&2
-	exit 1
-}
 cd ../..
-if ! said=$(./ov plugin check react); then
-	printf '%s\n' "$said" >&2
-	echo "templates-check: ov plugin check finds an error in a new plugin" >&2
-	exit 1
-fi
-printf '%s\n' "$said"
-# A stage that did not run says nothing: each one that a plugin of only UI has is to run, the comparison with an app too.
-case $said in
-*'not run: '*)
-	echo "templates-check: a stage of ov plugin check did not run on a new plugin" >&2
-	exit 1
-	;;
-esac
+checked react
 cd react/ui
 
 for file in assets/entry.js assets/extensions.v2.json assets/views.js ui-facts.json; do
@@ -96,4 +117,4 @@ if [ -n "$app" ]; then
 	esac
 fi
 
-echo "templates-check: ov plugin new makes a plugin that installs, passes ov plugin check and packs"
+echo "templates-check: ov plugin new makes plugins of both kinds that install and pass ov plugin check"

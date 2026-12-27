@@ -12,3 +12,12 @@ import "embed"
 //go:embed ui/ui/src/entry.test.ts ui/ui/src/entry.ts ui/ui/src/extension.ts
 //go:embed ui/ui/src/notes.ts ui/ui/src/page.tsx ui/ui/src/views.tsx
 var UI embed.FS
+
+// Resource is the template of a plugin with a backend, under "resource/": what differs from UI, whose files beside
+// ui/src/ it shares, so that the versions of the packages stand in one place. go.mod.txt becomes go.mod; under that
+// name here it would end the SDK's own module.
+//
+//go:embed resource/plugin.yaml resource/go.mod.txt
+//go:embed resource/pkg/main.go resource/pkg/provider.go resource/pkg/provider_test.go
+//go:embed resource/ui/src/entry.test.ts resource/ui/src/entry.ts resource/ui/src/page.tsx
+var Resource embed.FS
