@@ -20,6 +20,9 @@ func packCommand() *cobra.Command {
 			"--dir and the binary of this system in describe mode.",
 		Args: exactly(0),
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := emptyHost(cmd); err != nil {
+				return err
+			}
 			if !cmd.Flags().Changed("ui") {
 				opts.UI = filepath.Join(opts.Dir, "ui", "dist")
 			}

@@ -36,6 +36,9 @@ func verifyCommand() *cobra.Command {
 			if format != formatText && format != formatJSON {
 				return cliexit.Usage("--format is text or json")
 			}
+			if err := emptyHost(cmd); err != nil {
+				return err
+			}
 			opts.Archive = args[0]
 			if cmd.Flags().Changed("app") {
 				if opts.Host != "" || opts.HostSDK != "" {

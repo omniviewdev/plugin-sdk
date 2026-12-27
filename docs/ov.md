@@ -119,7 +119,7 @@ It writes `dist/<id>-<os>_<arch>.tar.gz` for each binary, or `dist/<id>.tar.gz` 
 | `--ui`, `--out` | The built UI (`<dir>/ui/dist`) and the folder for the archives (`<dir>/dist`). |
 | `--version`, `--id` | Stamp a version or another id into the packed files. Build the binary and the UI with that id. |
 | `--host` | Check against a host: a `@omniviewdev/runtime` package folder or its `dist/contract`. With `--host-sdk`: the contract index folder of a host. |
-| `--host-sdk` | The `plugin-sdk` module folder that the host pins, where `--host` does not hold it: a checkout's index, or a package up to 0.36.0. |
+| `--host-sdk` | The `plugin-sdk` module folder that the host pins, where `--host` does not hold it: the index of a checkout, or a package that holds its app's index alone. Releases up to 0.36.0 carry no contract at all, so nothing is known of those. |
 | `--facts-only` | Write `<out>/contract.json` and no archive. |
 | `--source-maps` | Pack source maps. Without it `pack` refuses a `*.map` file and a script or stylesheet with an inline `data:` map: anyone can download an archive, and a map holds your source. It does not look further: a map named `.json` or `.txt`, or inline in an `.html` file, is still packed. |
 

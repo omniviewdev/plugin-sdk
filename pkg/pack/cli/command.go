@@ -50,6 +50,17 @@ const (
 	hostSDKUsage = "folder of the plugin-sdk module that the host pins, where --host does not hold it"
 )
 
+// emptyHost refuses a --host or --host-sdk that is given with no value: the plugin would be taken for checked against a
+// host, and would not be.
+func emptyHost(cmd *cobra.Command) error {
+	for _, name := range [...]string{"host", "host-sdk"} {
+		if flag := cmd.Flags().Lookup(name); flag.Changed && flag.Value.String() == "" {
+			return cliexit.Usage("--" + name + " is empty")
+		}
+	}
+	return nil
+}
+
 func failure(cmd *cobra.Command, err error) error {
 	if errors.Is(err, pack.ErrHostPair) {
 		return cliexit.Usage(err.Error())

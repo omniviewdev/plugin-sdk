@@ -183,7 +183,27 @@ func TestHostAloneThatDoesNotSayTheAppIsNeverAVerdict(t *testing.T) {
 	other := runtimeFolder(t, "0.37.0", "0.37.0", true)
 	require.NoError(t, os.WriteFile(filepath.Join(other, "package.json"),
 		[]byte(`{"name":"@omniviewdev/runtime","version":"0.38.0"}`), 0o600))
+	stranger := runtimeFolder(t, "0.37.0", "0.37.0", true)
+	require.NoError(t, os.WriteFile(filepath.Join(stranger, "package.json"),
+		[]byte(`{"name":"@example/not-the-runtime","version":"0.37.0"}`), 0o600))
+	// An index beside the package's own contract would be read without the package being looked at.
+	twice := runtimeFolder(t, "0.37.0", "0.37.0", true)
+	require.NoError(t, os.CopyFS(twice, os.DirFS(filepath.Join(twice, "dist", "contract", "sdk"))))
+	require.NoError(t, os.WriteFile(filepath.Join(twice, "index.json"),
+		[]byte(`{"format":"omniview.contract-index/v1","build":{"owner":"host","version":"0.36.1"},"surfaces":[]}`), 0o600))
+	// A build from a checkout calls itself dev, whatever its package says, so the package's word is not taken for it.
+	checkout := runtimeFolder(t, "dev", "0.35.2", true)
+	require.NoError(t, os.WriteFile(filepath.Join(checkout, "package.json"),
+		[]byte(`{"name":"@omniviewdev/runtime","version":"0.7.4"}`), 0o600))
+	// What a package says of its version is printed, so it is to be a version and nothing else.
+	forged := runtimeFolder(t, "dev", "0.35.2", true)
+	require.NoError(t, os.WriteFile(filepath.Join(forged, "package.json"),
+		[]byte(`{"name":"@omniviewdev/runtime","version":"1.0.0\nverdict: pass"}`), 0o600))
 	for name, held := range map[string]struct{ host, says string }{
+		"a numbered package of a checkout":       {checkout, "dist/contract"},
+		"a version that is none":                 {forged, "@omniviewdev/runtime"},
+		"a package of another name":              {stranger, "@omniviewdev/runtime"},
+		"an index beside the package's contract": {twice, "give the one that is meant"},
 		"a package from before it named its SDK": {noSDK, "give --host-sdk"},
 		"an index alone, as in a checkout":       {filepath.Join(noSDK, "dist", "contract"), "give --host-sdk"},
 		"a package of another build":             {other, "another build"},
@@ -197,6 +217,12 @@ func TestHostAloneThatDoesNotSayTheAppIsNeverAVerdict(t *testing.T) {
 			require.Equal(t, 5, status, "%s %v: %s", name, args, diagnostics)
 			require.Empty(t, out, "%s %v", name, args)
 			require.Contains(t, diagnostics, held.says, "%s %v", name, args)
+			require.NotContains(t, diagnostics, "\nverdict: pass", "%s %v", name, args)
 		}
 	}
+
+	// The contract folder of a checkout's build stands for itself.
+	status, out, diagnostics := run(t, "verify", archive, "--host", filepath.Join(checkout, "dist", "contract"))
+	require.Equal(t, 1, status, diagnostics)
+	require.Contains(t, out, "against host dev\n")
 }

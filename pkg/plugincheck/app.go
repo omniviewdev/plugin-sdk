@@ -18,8 +18,6 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/mod/semver"
-
 	"github.com/omniviewdev/plugin-sdk/internal/childproc"
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/pack"
@@ -62,12 +60,9 @@ var (
 	npmCode = regexp.MustCompile(`(?m)^npm (?:error|ERR!) code (E[A-Z0-9_]{1,40})\b`)
 )
 
-// exactVersion is whether spec is one version, which never changes.
-func exactVersion(spec string) bool { return semver.Canonical("v"+spec) == "v"+spec }
-
 // CheckAppSpec refuses what is neither a version of @omniviewdev/runtime nor a tag of it.
 func CheckAppSpec(spec string) error {
-	if exactVersion(spec) || tagForm.MatchString(spec) && !rangeForm.MatchString(spec) {
+	if pack.ExactVersion(spec) || tagForm.MatchString(spec) && !rangeForm.MatchString(spec) {
 		return nil
 	}
 	return fmt.Errorf("%q is no version of %s, such as 0.37.0, and no tag, such as nightly", spec, runtimeName)
@@ -107,7 +102,7 @@ func FetchApp(ctx context.Context, spec string, opts FetchOptions) (*FetchedApp,
 
 func fetchApp(ctx context.Context, spec string, opts FetchOptions) (*FetchedApp, error) {
 	kept := appCache(opts.CacheDir)
-	if kept != "" && exactVersion(spec) {
+	if kept != "" && pack.ExactVersion(spec) {
 		if app := readKept(filepath.Join(kept, spec), spec); app != nil {
 			return &FetchedApp{App: app, Version: spec, From: "cache"}, nil
 		}
@@ -207,7 +202,7 @@ func unpackApp(ctx context.Context, work, spec string, timeout time.Duration) (*
 	if err != nil {
 		return nil, err
 	}
-	if !exactVersion(version) || exactVersion(spec) && version != spec {
+	if !pack.ExactVersion(version) || pack.ExactVersion(spec) && version != spec {
 		return nil, errors.New("what npm gave is not the version that was asked for")
 	}
 	if _, err = os.Stat(filepath.Join(contractDir, "index.json")); err != nil {
@@ -336,7 +331,11 @@ func versionOfWhole(stream *io.LimitedReader, manifest []byte) (string, error) {
 	if _, err := io.Copy(io.Discard, stream); err != nil || stream.N <= 0 {
 		return "", errUnreadablePackage
 	}
-	return packageVersion(manifest)
+	version, err := pack.RuntimeVersion(manifest)
+	if err != nil {
+		return "", fmt.Errorf("what npm gave is not %s: %w", runtimeName, err)
+	}
+	return version, nil
 }
 
 // readManifest is the whole package.json, never its start alone.
@@ -397,18 +396,6 @@ func writeEntry(root *os.Root, name string, from io.Reader) error {
 		return errUnpack
 	}
 	return nil
-}
-
-// packageVersion is the version in the package.json of the runtime.
-func packageVersion(manifest []byte) (string, error) {
-	var held struct {
-		Name    string `json:"name"`
-		Version string `json:"version"`
-	}
-	if json.Unmarshal(manifest, &held) != nil || held.Name != runtimeName {
-		return "", errors.New("what npm gave is not " + runtimeName)
-	}
-	return held.Version, nil
 }
 
 // checkContract compares what the plugin uses of the app with the app builds that were asked for. With none, it opens
