@@ -15,6 +15,7 @@ import (
 	agentcli "github.com/omniviewdev/plugin-sdk/pkg/agent/cli"
 	packcli "github.com/omniviewdev/plugin-sdk/pkg/pack/cli"
 	themecli "github.com/omniviewdev/plugin-sdk/pkg/theme/cli"
+	viewcli "github.com/omniviewdev/plugin-sdk/pkg/view/cli"
 )
 
 // version is stamped at release time with -ldflags "-X main.version=<version>". A source build leaves it empty.
@@ -90,6 +91,7 @@ func newRoot() *cobra.Command {
 		themecli.NewCommand(),
 		agentcli.NewCommand(),
 		packcli.NewCommand(),
+		viewcli.NewCommand(),
 	)
 	return root
 }

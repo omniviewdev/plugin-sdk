@@ -1,0 +1,18 @@
+format: omniview.view/v1
+kind: detail
+type: acme:widgets
+sections:
+  - id: state
+    kind: facts
+    title: State
+    rows:
+      - {id: a, label: A, value: /a, cell: link}
+      - {id: b, label: B, value: /a, cell: quantity}
+      - {id: c, label: C, value: /a, cell: text, unit: bytes}
+      - {id: d, label: D, value: /a, cell: status}
+      - {id: e, label: E, value: /a, cell: status, roles: {Ready: fine}}
+      - {id: f, label: F, value: /a, cell: number, roles: {Ready: healthy}}
+      - {id: g, label: G, value: /a, cell: quantity, unit: gigabytes}
+      - {id: h, label: H, value: /a, cell: status, roles: {}}
+      - {id: i, label: I, value: /a, cell: status, roles: {"": healthy}}
+      - {id: j, label: J, value: /a, unit: bytes}

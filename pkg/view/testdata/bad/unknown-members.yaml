@@ -1,0 +1,13 @@
+format: omniview.view/v1
+kind: detail
+type: acme:widgets
+description: A sentence
+sections:
+  - id: state
+    kind: facts
+    title: State
+    html: "<b>x</b>"
+    columns: []
+    rows:
+      - {id: name, label: Name, value: /metadata/name, url: "https://example.com", of: /spec/of}
+  - {id: fields, kind: fields, title: Everything}

@@ -1,0 +1,139 @@
+package cli_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/plugin-sdk/internal/cliexit"
+	"github.com/omniviewdev/plugin-sdk/pkg/view/cli"
+)
+
+func run(args ...string) (int, string, string) {
+	var out, diagnostics bytes.Buffer
+	command := cli.NewCommand()
+	command.SetArgs(args)
+	command.SetOut(&out)
+	command.SetErr(&diagnostics)
+	status := cliexit.Render(args, &out, &diagnostics, command.Execute())
+	return status, out.String(), diagnostics.String()
+}
+
+func write(t *testing.T, name, content string) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(filepath.Dir(name), 0o755))
+	require.NoError(t, os.WriteFile(name, []byte(content), 0o600))
+}
+
+const good = `format: omniview.view/v1
+kind: detail
+type: acme:widgets
+sections:
+  - id: state
+    kind: facts
+    title: State
+    rows:
+      - {id: cpu, label: CPU, value: /status/cpu, cell: quantity, unit: cores}
+      - {id: memory, label: Memory, value: /spec/memory}
+`
+
+func TestCheckSaysTheErrorsWithFileLineAndFix(t *testing.T) {
+	t.Chdir(t.TempDir())
+	write(t, "views/a.yaml", strings.Replace(good, "label: Memory", "label: a b c d", 1))
+	write(t, "views/notes.txt", "not a view")
+	write(t, "views/.a.yaml.swp.yaml", "not a view")
+
+	status, out, diagnostics := run("check")
+	assert.Equal(t, 1, status)
+	assert.Empty(t, diagnostics)
+	assert.Equal(t, "views/a.yaml:10: error: /sections/0/rows/1/label: "+
+		"A label is at most 3 words. Fix: Shorten the label.\n"+
+		"failed · 1 view, 1 error\n", out)
+}
+
+func TestCheckSaysWhatTheSampleHas(t *testing.T) {
+	t.Chdir(t.TempDir())
+	write(t, "views/nodepool.yaml", good)
+	write(t, "sample.yaml", "status: {cpu: \"40\"}\n")
+
+	status, out, _ := run("check", "views/", "--object", "sample.yaml")
+	assert.Equal(t, 0, status, "a value that is merely absent is no error")
+	assert.Equal(t, "views/nodepool.yaml  /sections/0/rows/0/value  /status/cpu   \"40\"  amount, cores\n"+
+		"views/nodepool.yaml  /sections/0/rows/1/value  /spec/memory  nothing there\n"+
+		"ok · 1 view, 0 errors\n", out)
+
+	status, out, _ = run("check", "views/nodepool.yaml", "--object=sample.yaml", "--json")
+	assert.Equal(t, 0, status)
+	var report map[string]any
+	require.NoError(t, json.Unmarshal([]byte(out), &report))
+	assert.JSONEq(t, `{"findings": [], "views": 1, "errors": 0, "values": [
+		{"file": "views/nodepool.yaml", "path": "/sections/0/rows/0/value", "pointer": "/status/cpu",
+		 "state": "present", "value": "\"40\"", "note": "amount, cores"},
+		{"file": "views/nodepool.yaml", "path": "/sections/0/rows/1/value", "pointer": "/spec/memory", "state": "absent"}
+	]}`, out)
+}
+
+func TestCheckGivesTheSameFindingsAsJSON(t *testing.T) {
+	t.Chdir(t.TempDir())
+	write(t, "a.yaml", good)
+	write(t, "b.yaml", good)
+	status, out, _ := run("check", "a.yaml", "b.yaml", "a.yaml", "--json")
+	assert.Equal(t, 1, status)
+	assert.JSONEq(t, `{"views": 2, "errors": 1, "findings": [{
+		"severity": "error", "file": "b.yaml", "line": 3, "path": "/type",
+		"message": "A plugin has one view of a type, and another file has the view of this one.",
+		"hint": "Join the sections into a.yaml and remove this file."}]}`, out)
+}
+
+func TestCheckCountsWhatItLeftOut(t *testing.T) {
+	t.Chdir(t.TempDir())
+	write(t, "a.yaml", good+strings.Repeat("      - {id: a}\n", 40))
+	status, out, _ := run("check", "a.yaml")
+	assert.Equal(t, 1, status)
+	assert.Contains(t, out, "error: and ")
+	assert.Contains(t, out, "failed · 1 view, 120 errors\n")
+}
+
+func TestCheckRefusesWhatItCannotRead(t *testing.T) {
+	t.Chdir(t.TempDir())
+	write(t, "views/a.yaml", good)
+	require.NoError(t, os.Mkdir("empty", 0o755))
+	write(t, "bad-sample.yaml", "a: \"s3cr3t")
+	for name, test := range map[string]struct {
+		args   []string
+		status int
+	}{
+		"no such folder":  {[]string{"check", "missing"}, 5},
+		"no view file":    {[]string{"check", "empty"}, 1},
+		"a device":        {[]string{"check", os.DevNull}, 5},
+		"no such sample":  {[]string{"check", "--object", "missing"}, 5},
+		"not a sample":    {[]string{"check", "--object", "bad-sample.yaml"}, 1},
+		"an empty flag":   {[]string{"check", "--object="}, 2},
+		"an unknown flag": {[]string{"check", "--nope"}, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			status, out, diagnostics := run(test.args...)
+			assert.Equal(t, test.status, status)
+			assert.NotContains(t, out+diagnostics, "s3cr3t")
+		})
+	}
+}
+
+func TestSchemaIsWritten(t *testing.T) {
+	t.Chdir(t.TempDir())
+	status, out, _ := run("schema")
+	require.Equal(t, 0, status)
+	require.True(t, json.Valid([]byte(out)))
+	status, quiet, _ := run("schema", "view.schema.json")
+	require.Equal(t, 0, status)
+	assert.Empty(t, quiet)
+	written, err := os.ReadFile("view.schema.json")
+	require.NoError(t, err)
+	assert.Equal(t, out, string(written))
+}

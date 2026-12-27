@@ -12,6 +12,7 @@ ov --version
 | `theme` | Create, lint, report on, preview, pack, import and export theme plugins. | [Author an Omniview theme plugin](themes.md), [theme import and export](theme-interchange.md) |
 | `agent` | Create an agent pack (instructions, prompts and skills), check it with the loader's rules, and run its evals with a command you name. | [Agent packs](agent-packs.md) |
 | `plugin` | Start a plugin, check it, pack it with what it uses, verify an archive and describe a binary. | [Start a plugin](#start-a-plugin), [check it](#check-a-plugin), [pack it](#pack-a-plugin), [verify an archive](#verify-an-archive) |
+| `view` | Check view files, the Overview of a type written as data, and write their JSON Schema. | [Check a view](#check-a-view) |
 
 More groups are added to this table as they ship.
 
@@ -175,6 +176,76 @@ The report's `fit` says the same:
 Omniview goes by `fit`, not by the verdict: it does not refuse a plugin whose `contract.json` it cannot read, while `verify` calls that an error, because there you can fix it. A surface whose entry in the host's index holds `negotiated:additions` is one of which that host leaves out what it does not know: a later revision or a missing item of it is a warning.
 
 An archive may be 1 GiB, compressed and not, and hold 16,384 entries of regular files and folders with names of at most 255 bytes, 64 MiB of data files, and 256 KiB of `plugin.yaml` and of `contract.json`.
+
+## Check a view
+
+A view file is the Overview of one type of object, written as data in YAML: no code, no Node, no backend. `ov view check` says whether a file holds to the format, and what a sample object has at each of its paths. No Omniview release reads view files yet, and `plugin.yaml` cannot name them yet.
+
+```yaml
+# yaml-language-server: $schema=view.schema.json
+format: omniview.view/v1
+kind: detail
+provider: kubernetes                 # left out: a type of your own plugin
+type: k8s:karpenter.sh/nodepools     # one exact type
+sections:
+  - id: limits
+    kind: meters
+    title: Limits
+    items:
+      - {id: cpu, label: CPU, value: /status/resources/cpu, of: /spec/limits/cpu, unit: cores}
+  - id: machines
+    kind: facts
+    title: Machines
+    rows:
+      - {id: weight, label: Weight, value: /spec/weight, cell: number}
+  - id: requirements
+    kind: table
+    title: Requirements
+    items: /spec/template/spec/requirements
+    columns:
+      - {id: key, title: Key, value: /key}
+      - {id: values, title: Values, value: /values, cell: tags}
+  - {id: conditions, kind: conditions}
+  - {id: fields, kind: fields}
+```
+
+```sh
+ov view schema view.schema.json              # for your editor
+ov view check                                # every .yaml and .yml file of views/
+ov view check views/ --object sample.yaml    # sample.yaml: kubectl get <type> <name> -o yaml
+ov view check views/ --json
+```
+
+Every problem is said at once, with file, line, the place in the file and what to write:
+
+```text
+views/nodepool.yaml:16: error: /sections/1/rows/0/label: A label is at most 3 words. Fix: Shorten the label.
+failed · 1 view, 1 error
+```
+
+With `--object`, each path says what the sample has: the value and how the cell reads it, `nothing there`, `not known` for a value of another form than the cell says, or `(hidden)` for a value that may be secret. Only errors of the view fail the command.
+
+```text
+views/nodepool.yaml  /sections/0/items/0/value  /status/resources/cpu  "40"  amount, cores
+views/nodepool.yaml  /sections/0/items/0/of     /spec/limits/cpu       nothing there
+```
+
+A value is hidden when its name, or a name beside or above it, is one of a secret, when it has the form of a credential, when it is under `data` or `stringData`, or when the object is of a kind such as `Secret`. These are rules of names and forms, not a guarantee: do not paste the output of a sample that holds real secrets into a place where they must not be.
+
+| Section | Members |
+| --- | --- |
+| `facts` | `title`, `rows`: each `id`, `label`, `value`, `cell`, `unit`, `roles` |
+| `meters` | `title`, `items`: each `id`, `label`, `value`, `of`, `unit` |
+| `table` | `title`, `items` (the path of a list of objects), `columns`: each `id`, `title`, `value` (a path from an item), `cell`, `unit`, `roles` |
+| `tags` | `title`, `items` (the path of a list of texts, or of an object of texts) |
+| `identity`, `conditions`, `fields` | The app's own: a view only places them. Conditions are shown also where a view does not place them. |
+
+- A `cell` is `text` (the default), `number`, `bool`, `age`, `time`, `status` with `roles`, `quantity` with `unit`, or `tags`. An amount is a number or a text such as `1500m` or `384Gi`. The units are those of [`pkg/signals/unit`](../pkg/signals/unit).
+- A path is an [RFC 6901](https://www.rfc-editor.org/rfc/rfc6901) pointer of plain keys: no index, no `-`, no wildcard. A `/` in a key is written `~1`.
+- A title or a label is at most 3 words and 24 characters.
+- `representations`, optional, lists the versions that the view fits.
+- A file is at most 64 KiB; a plugin has at most 16 view files of 256 KiB together and one view of a type. A view has at most 16 sections, a section 32 rows or amounts, a table 8 columns.
+- No alias, anchor, tag, repeated key or unknown member.
 
 ## Install
 

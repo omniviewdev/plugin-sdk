@@ -1,0 +1,7 @@
+format: omniview.view/v1
+kind: detail
+type: "k8s:karpenter.sh/*"
+provider: Not_A_Plugin
+representations: [v1, v1, ""]
+sections:
+  - {id: fields, kind: fields}

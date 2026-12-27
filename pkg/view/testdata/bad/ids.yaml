@@ -1,0 +1,14 @@
+format: omniview.view/v1
+kind: detail
+type: acme:widgets
+sections:
+  - {id: one, kind: identity}
+  - {id: one, kind: conditions}
+  - id: constructor
+    kind: facts
+    title: State
+    rows:
+      - {id: a, label: A, value: /a}
+      - {id: a, label: B, value: /b}
+      - {id: "__proto__", label: C, value: /c}
+      - {id: "a b", label: D, value: /d}

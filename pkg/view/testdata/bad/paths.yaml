@@ -1,0 +1,19 @@
+format: omniview.view/v1
+kind: detail
+type: acme:widgets
+sections:
+  - id: state
+    kind: facts
+    title: State
+    rows:
+      - {id: a, label: A, value: spec.name}
+      - {id: b, label: B, value: /spec/items/0/name}
+      - {id: c, label: C, value: /spec/items/-}
+      - {id: d, label: D, value: /spec/a~2b}
+      - {id: e, label: E, value: /spec//name}
+      - {id: f, label: F, value: /metadata/__proto__}
+      - {id: g, label: G, value: /metadata/constructor/name}
+      - {id: h, label: H, value: "/spec/*/name"}
+      - {id: i, label: I, value: /a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q}
+      - {id: j, label: J, value: ""}
+      - {id: k, label: K, value: "#/spec/name"}

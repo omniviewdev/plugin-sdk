@@ -1,0 +1,4 @@
+format: omniview.view/v1
+kind: detail
+type: acme:widgets
+sections: [

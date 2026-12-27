@@ -1,0 +1,11 @@
+format: omniview.view/v1
+kind: detail
+type: acme:widgets
+sections:
+  - {id: a, kind: facts, title: This one is far too long for a title, rows: [
+      {id: a, label: a b c d, value: /a},
+      {id: b, label: "Red \u202Eteem", value: /a},
+      {id: c, label: "Two\nlines", value: /a},
+      {id: d, label: "  ", value: /a},
+      {id: e, label: Omniview, value: /a},
+      {id: f, label: abcdefghijklmnopqrstuvwxy, value: /a}]}

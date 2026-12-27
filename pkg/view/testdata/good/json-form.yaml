@@ -1,0 +1,6 @@
+{
+  "format": "omniview.view/v1",
+  "kind": "detail",
+  "type": "acme:gadgets",
+  "sections": [{"id": "fields", "kind": "fields"}]
+}

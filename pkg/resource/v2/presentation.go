@@ -384,6 +384,11 @@ func validateOptionalPath(path FieldPath) error {
 	return validateFieldPath(path)
 }
 
+// ValidateFieldPath checks a path of plain keys by the rules of a presentation's paths (see FieldPath): one to
+// MaxFieldPathSegments keys, none of which is an index, holds "*", "?", "[", "]" or an invisible character, or names a
+// member that every object inherits.
+func ValidateFieldPath(path FieldPath) error { return validateFieldPath(path) }
+
 func validateFieldPath(path FieldPath) error {
 	if len(path) == 0 {
 		return invalid("presentation path is empty")
