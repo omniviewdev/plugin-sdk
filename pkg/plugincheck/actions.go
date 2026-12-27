@@ -31,6 +31,11 @@ const (
 	factsFile   = "ui/dist/ui-facts.json"
 	maxOffers   = 1 << 20
 
+	// maxPairs bounds the offers of one name that are compared with each other: the work is the square of their number.
+	maxPairs = 10_000
+	// maxNotLooked bounds the list of what was not compared.
+	maxNotLooked = 20
+
 	// actionsSDK is the first SDK whose binaries list their actions.
 	actionsSDK = "v0.82.0"
 
@@ -169,7 +174,12 @@ func (c *checker) listed(asset string) (string, error) {
 }
 
 func (c *checker) unlooked(what string) {
-	if what = oneLine(what); !slices.Contains(c.notLooked, what) {
+	what = oneLine(what)
+	switch {
+	case slices.Contains(c.notLooked, what) || len(c.notLooked) > maxNotLooked:
+	case len(c.notLooked) == maxNotLooked:
+		c.notLooked = append(c.notLooked, "more that is not listed")
+	default:
 		c.notLooked = append(c.notLooked, what)
 	}
 }
@@ -271,6 +281,7 @@ func (c *checker) checkSameLabel(built offers) {
 	type spot struct{ point, label string }
 	at := map[spot][]standing{}
 	said := map[[2]string]bool{}
+	pairs := 0
 	for _, binding := range built.Bindings {
 		point, _, _ := strings.Cut(binding.Target, "@")
 		noun, label := onePage[point], labels[binding.Offer]
@@ -278,6 +289,11 @@ func (c *checker) checkSameLabel(built offers) {
 			continue
 		}
 		here, key := stands(binding.Offer, binding.When), spot{point, label}
+		// Both bounds are asked before the pairs are made: the work, and what the report holds.
+		if pairs += len(at[key]); pairs > maxPairs || c.full(StageUI) {
+			c.unlooked("offers of one name (too many to compare)")
+			return
+		}
 		for _, other := range at[key] {
 			pair := [2]string{other.offer, here.offer}
 			if other.offer != here.offer && !said[pair] && together(other, here) {
@@ -355,8 +371,16 @@ func (c *checker) actions(ctx context.Context) ([]contract.DescribedAction, bool
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
-	out, err := pack.DescribeWithActions(ctx, filepath.Join(c.binaries, runtime.GOOS+"_"+runtime.GOARCH, name))
-	if err != nil {
+	notListed := "actions (the plugin's SDK does not list them; " + actionsSDK + " or newer does)"
+	// Only a binary that pack would run is run: one from before describe mode would start as a plugin.
+	out, err := pack.DescribeWithActions(ctx, pack.Options{Dir: c.dir, GoEnv: goEnv()},
+		filepath.Join(c.binaries, runtime.GOOS+"_"+runtime.GOARCH, name))
+	var notRun *pack.NotRunError
+	switch {
+	case errors.As(err, &notRun):
+		c.unlooked(notListed)
+		return nil, false
+	case err != nil:
 		c.unlooked("actions (the backend could not describe itself)")
 		return nil, false
 	}
@@ -367,7 +391,7 @@ func (c *checker) actions(ctx context.Context) ([]contract.DescribedAction, bool
 	case described.ActionsUnlisted:
 		c.unlooked("actions (the backend did not provide a list)")
 	case described.Actions == nil:
-		c.unlooked("actions (the plugin's SDK does not list them; " + actionsSDK + " or newer does)")
+		c.unlooked(notListed)
 	default:
 		return *described.Actions, true
 	}
@@ -388,7 +412,8 @@ func (c *checker) checkActions(ctx context.Context, built offers) {
 			declared, listed = c.actions(ctx)
 			asked = true
 		}
-		if !listed {
+		if !listed || c.full(StageUI) {
+			// A stage that is full says in the report that it counted no more.
 			return
 		}
 		at := slices.IndexFunc(declared, func(a contract.DescribedAction) bool { return a.ID == action.ID })
@@ -438,6 +463,10 @@ func (c *checker) checkFill(offer string, action contract.DescribedAction, fill 
 
 // actionFinding reports of an item; hint, when set, stands in place of the rule's.
 func (c *checker) actionFinding(rule string, severity contract.Severity, action, message, hint string) {
+	// One item can fill any number of parameters, and each finding is looked up in the sources.
+	if c.full(StageUI) {
+		return
+	}
 	file, line := c.inSources(action, false)
 	found := finding(StageUI, rule, severity, file, line, oneLine(message))
 	if hint != "" {

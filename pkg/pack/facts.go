@@ -309,6 +309,29 @@ func (p *plugin) sameCopy(binary string) error {
 // Describe runs the binary in describe mode and gives the document it printed. The binary must link the SDK module of
 // the source in opts.Dir, and one that can describe; any other is not run.
 func Describe(ctx context.Context, opts Options, binary string) ([]byte, error) {
+	out, err := printed(ctx, opts, binary)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = contract.ParseDescribe(out); err != nil {
+		return nil, fmt.Errorf("pack: the binary did not print a description: %w", err)
+	}
+	return out, nil
+}
+
+// DescribeWithActions is Describe asking for the declared actions of the plugin's connections too. It runs the same
+// binaries and no other, and gives what one printed, which is for contract.ParseDescribe to read.
+func DescribeWithActions(ctx context.Context, opts Options, binary string) ([]byte, error) {
+	if opts.tools.Describe == nil {
+		opts.tools.Describe = func(ctx context.Context, binary string) ([]byte, error) {
+			return runDescribe(ctx, binary, describeDeadline, describeActionsEnvironment+"=1")
+		}
+	}
+	return printed(ctx, opts, binary)
+}
+
+// printed is what a binary that may be run printed in describe mode.
+func printed(ctx context.Context, opts Options, binary string) ([]byte, error) {
 	opts.defaultTools()
 	info, err := opts.tools.BuildInfo(binary)
 	if err != nil {
@@ -325,21 +348,19 @@ func Describe(ctx context.Context, opts Options, binary string) ([]byte, error) 
 	if err = p.sameCopy(binary); err != nil {
 		return nil, err
 	}
-	out, err := p.run(ctx, &opts, binary)
-	if err != nil {
-		return nil, err
-	}
-	if _, err = contract.ParseDescribe(out); err != nil {
-		return nil, fmt.Errorf("pack: the binary did not print a description: %w", err)
-	}
-	return out, nil
+	return p.run(ctx, &opts, binary)
 }
+
+// NotRunError is a binary that was not run, because it cannot describe itself: run, it would start as a plugin.
+type NotRunError struct{ Why string }
+
+func (e *NotRunError) Error() string { return "pack: " + e.Why }
 
 // run runs a binary in describe mode, if the SDK module it links can describe: one from before is never run.
 func (p *plugin) run(ctx context.Context, opts *Options, binary string) ([]byte, error) {
 	if _, err := os.Stat(filepath.Join(p.module.Dir, filepath.FromSlash(describeSchema))); err != nil {
-		return nil, fmt.Errorf("pack: the SDK %s cannot describe a binary, so it is not run: build the plugin with a "+
-			"newer SDK", p.module.Version)
+		return nil, &NotRunError{Why: "the SDK " + p.module.Version + " cannot describe a binary, so it is not run: " +
+			"build the plugin with a newer SDK"}
 	}
 	// A build against a local copy of the SDK has no version to go by: the binary itself is asked.
 	if p.module.Version == develSDK {
@@ -348,8 +369,8 @@ func (p *plugin) run(ctx context.Context, opts *Options, binary string) ([]byte,
 			return nil, err
 		}
 		if !holds {
-			return nil, errors.New("pack: the binary cannot describe itself, so it is not run: build it again with " +
-				"the SDK of the source")
+			return nil, &NotRunError{Why: "the binary cannot describe itself, so it is not run: build it again with " +
+				"the SDK of the source"}
 		}
 	}
 	absolute, err := filepath.Abs(binary)

@@ -61,12 +61,6 @@ type UnfinishedError struct{ Why string }
 
 func (e *UnfinishedError) Error() string { return "pack: " + e.Why }
 
-// DescribeWithActions runs a binary that the author built in describe mode, asking for the declared actions of its
-// connections too, and gives what it printed, which is for contract.ParseDescribe to read.
-func DescribeWithActions(ctx context.Context, binary string) ([]byte, error) {
-	return runDescribe(ctx, binary, describeDeadline, describeActionsEnvironment+"=1")
-}
-
 // runDescribe runs a binary in describe mode and gives its standard output. The binary gets none of the author's
 // environment but PATH and the temporary folders, and an empty home, which is also its working folder. Its process
 // group is killed at the deadline, and it is killed when it writes more than a description may hold. This bounds a run;

@@ -42,6 +42,8 @@ const (
 	shownName = 128
 	// labelsMember is the member of an object that holds its labels.
 	labelsMember = "labels"
+	// maxNear bounds the names that are reported as near another: each is looked up in the sources.
+	maxNear = 100
 	// minLabel is how long a label key without a domain has to be to be compared: cpu and gpu are two words.
 	minLabel = 5
 	// The files of the plugin's own that are searched for what it names.
@@ -192,6 +194,19 @@ func odd(a, b *named) (*named, *named, bool) {
 	return b, a, true
 }
 
+// toSay is whether a name is to be reported now, which it is once, and while there is room.
+func (c *checker) toSay(said map[*named]bool, one *named) bool {
+	switch {
+	case said[one]:
+		return false
+	case len(said) >= maxNear:
+		c.unlooked("names one letter apart (too many to report)")
+		return false
+	}
+	said[one] = true
+	return true
+}
+
 // checkNames says the names of the plugin that differ by one letter.
 func (c *checker) checkNames(written *names) {
 	// A key that the backend names too is there, and the right one of a pair, however often the other is written.
@@ -213,10 +228,10 @@ func (c *checker) checkNames(written *names) {
 	said := map[*named]bool{}
 	written.pairs(func(a, b *named) {
 		reported, other, ok := odd(a, b)
-		if !ok {
+		// A name is said once: what is near many is one mistake, or none.
+		if !ok || !c.toSay(said, reported) {
 			return
 		}
-		said[reported] = true
 		at, found := c.where(reported)
 		there, _ := c.where(other)
 		c.near(reported, at, found, strconv.Quote(clipped(other.value))+" in "+there.said())
@@ -237,7 +252,7 @@ func (c *checker) checkLabelsOfBackend(labels []*named, held map[string]origin, 
 			continue
 		}
 		for _, key := range keys {
-			if comparedLabel(key) && oneLetterApart(one.value, key) {
+			if comparedLabel(key) && oneLetterApart(one.value, key) && c.toSay(said, one) {
 				at, found := c.where(one)
 				c.near(one, at, found, strconv.Quote(key)+" in "+held[key].said())
 				break

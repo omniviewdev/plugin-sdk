@@ -250,9 +250,37 @@ func TestTheLabelThatTheBackendReadsIsTheRightOne(t *testing.T) {
 		`letter away from "karpenter.sh/nodepool" in ui/src/extension.ts:2.`}, silent(report), report.Findings)
 }
 
-// backend is a plugin whose binary describes the actions of its connections, or, from an SDK before that, none.
-func backend(plugin map[string]string, lists bool) map[string]string {
+// linking makes the plugin's backend of an SDK module, one that can describe a binary or one from before that, and of
+// the main given: pack runs no other.
+func linking(t *testing.T, plugin map[string]string, describes bool, body string, imports ...string) map[string]string {
+	t.Helper()
+	index, err := os.ReadFile("../contract/index.json")
+	require.NoError(t, err)
 	plugin["plugin.yaml"] = strings.Replace(plugin["plugin.yaml"], "[agent, ui]", "[agent, ui, resource]", 1)
+	quoted := []string{}
+	for _, name := range append(imports, "os") {
+		quoted = append(quoted, "\t"+strconv.Quote(name)+"\n")
+	}
+	slices.Sort(quoted)
+	// The index is in the binary of a plugin, which is how pack knows it for the one of the source's SDK.
+	plugin = goFiles(plugin, "package main\n\nimport (\n"+strings.Join(slices.Compact(quoted), "")+
+		"\n\t\"github.com/omniviewdev/plugin-sdk/pkg/contract\"\n)\n\nfunc main() {\n"+
+		"\tif len(os.Args) > 100 {\n\t\tos.Stdout.WriteString(contract.Index)\n\t}\n"+body+"}\n")
+	plugin["go.mod"] += "\nrequire github.com/omniviewdev/plugin-sdk v0.99.0\n" +
+		"\nreplace github.com/omniviewdev/plugin-sdk => ./sdk\n"
+	plugin["sdk/go.mod"] = "module github.com/omniviewdev/plugin-sdk\n\ngo 1.26\n"
+	plugin["sdk/pkg/contract/index.go"] = "package contract\n\nimport _ \"embed\"\n\n" +
+		"//go:embed index.json\nvar Index string\n"
+	plugin["sdk/pkg/contract/index.json"] = string(index)
+	if describes {
+		plugin["sdk/schema/contract/describe/v1.json"] = "{}\n"
+	}
+	return plugin
+}
+
+// backend is a plugin whose binary describes the actions of its connections, or, from an SDK before that, none.
+func backend(t *testing.T, plugin map[string]string, lists bool) map[string]string {
+	t.Helper()
 	document := `{"format":"omniview.plugin-describe/v1","id":"notes","capabilities":["resource"],` +
 		`"traits":{"resource":[]}}`
 	with := strings.TrimSuffix(document, "}") + `,"actions":[` +
@@ -262,16 +290,75 @@ func backend(plugin map[string]string, lists bool) map[string]string {
 	if lists {
 		asked = "\tif os.Getenv(\"OMNIVIEW_DESCRIBE_ACTIONS\") == \"1\" {\n\t\tfmt.Println(`" + with + "`)\n\t\treturn\n\t}\n"
 	}
-	return goFiles(plugin, "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc main() {\n\t_ = os.Args\n"+asked+
-		"\tfmt.Println(`"+document+"`)\n}\n")
+	return linking(t, plugin, true, asked+"\tfmt.Println(`"+document+"`)\n", "fmt")
 }
 
 // describing is a plugin whose binary describes itself with the given id and members, whoever asks.
-func describing(plugin map[string]string, id, members string) map[string]string {
-	plugin["plugin.yaml"] = strings.Replace(plugin["plugin.yaml"], "[agent, ui]", "[agent, ui, resource]", 1)
+func describing(t *testing.T, plugin map[string]string, id, members string) map[string]string {
+	t.Helper()
 	document := `{"format":"omniview.plugin-describe/v1","id":"` + id + `","capabilities":["resource"],` +
 		`"traits":{"resource":[]},` + members + `}`
-	return goFiles(plugin, "package main\n\nimport \"fmt\"\n\nfunc main() { fmt.Println(`"+document+"`) }\n")
+	return linking(t, plugin, true, "\tfmt.Println(`"+document+"`)\n", "fmt")
+}
+
+// A binary of an SDK from before describe mode would start as a plugin: a check never runs it.
+func TestABinaryThatCannotDescribeIsNotRun(t *testing.T) {
+	ran := filepath.Join(t.TempDir(), "ran")
+	fills := obj{"kind": "action", "id": "gone", "fill": obj{"name": "id"}}
+	plugin := linking(t, authored(t, "export {}\n", item("on", fills)), false,
+		"\t_ = os.WriteFile("+strconv.Quote(ran)+", nil, 0o600)\n")
+	report := looked(t, plugin)
+	require.NoFileExists(t, ran)
+	require.Empty(t, silent(report), report.Findings)
+	require.Equal(t, []string{"actions (the plugin's SDK does not list them; v0.82.0 or newer does)"},
+		report.NotCompared)
+}
+
+// The work of comparing is the square of what a plugin writes: it has a bound, and past it what is left is said to be
+// not compared.
+func TestComparingIsBounded(t *testing.T) {
+	cases := map[string]struct {
+		offer func(i int) offered
+		want  string
+	}{
+		"offers of one name": {
+			func(i int) offered { return tab(fmt.Sprintf("t%d", i), "Capacity") },
+			"offers of one name (too many to compare)",
+		},
+		"names one letter apart": {
+			func(i int) offered {
+				return tab(fmt.Sprintf("t%d", i), fmt.Sprintf("L%d", i), obj{"label": fmt.Sprintf("x.example.com/key%04d", i)})
+			},
+			"names one letter apart (too many to report)",
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			offers := make([]offered, 1500)
+			for i := range offers {
+				offers[i] = tc.offer(i)
+			}
+			plugin := authored(t, "export {}\n", offers...)
+			builds(t)
+			dir := write(t, plugin)
+			start := time.Now()
+			report := check(t, plugincheck.Options{Dir: dir})
+			require.Less(t, time.Since(start), 10*time.Second)
+			require.Contains(t, report.NotCompared, tc.want)
+			require.NotEqual(t, contract.VerifyPass, report.Verdict)
+		})
+	}
+}
+
+// Nor does the list of what was not compared grow with the plugin.
+func TestWhatWasNotComparedIsAShortList(t *testing.T) {
+	offers := make([]offered, 200)
+	for i := range offers {
+		offers[i] = item(fmt.Sprintf("item%d", i), obj{"kind": "action", "id": fmt.Sprintf("other%d", i)})
+	}
+	report := looked(t, backend(t, authored(t, "export {}\n", offers...), true))
+	require.Len(t, report.NotCompared, 21)
+	require.Equal(t, "more that is not listed", report.NotCompared[20])
 }
 
 func TestOffersThatCannotStandTogetherMayShareAName(t *testing.T) {
@@ -341,7 +428,7 @@ func TestALinkThatAConditionNamesIsCompared(t *testing.T) {
 // A name that the SDK takes does not make the list of actions unreadable.
 func TestAnyNameOfAParameterIsRead(t *testing.T) {
 	fills := obj{"kind": "action", "id": "drainx", "fill": obj{"name": "id"}}
-	plugin := describing(authored(t, "export {}\n", item("on", fills)), "notes",
+	plugin := describing(t, authored(t, "export {}\n", item("on", fills)), "notes",
 		`"actions":[{"id":"drain","params":["durée","name"],"text":["name"],"required":[]}]`)
 	report := looked(t, plugin)
 	require.Empty(t, report.NotCompared)
@@ -367,7 +454,7 @@ func TestActionsThatCannotBeKnownJudgeNothing(t *testing.T) {
 	fills := obj{"kind": "action", "id": "drain", "fill": obj{"name": "id"}}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			report := looked(t, describing(authored(t, "export {}\n", item("on", fills)), tc.id, tc.members))
+			report := looked(t, describing(t, authored(t, "export {}\n", item("on", fills)), tc.id, tc.members))
 			require.Empty(t, silent(report), report.Findings)
 			require.Equal(t, []string{tc.want}, report.NotCompared)
 		})
@@ -377,7 +464,7 @@ func TestActionsThatCannotBeKnownJudgeNothing(t *testing.T) {
 // What only the person can type is left to the form.
 func TestARequiredParameterThatCannotBeFilledIsNotAskedFor(t *testing.T) {
 	fills := obj{"kind": "action", "id": "drain", "fill": obj{"name": "id"}}
-	report := looked(t, describing(authored(t, "export {}\n", item("on", fills)), "notes",
+	report := looked(t, describing(t, authored(t, "export {}\n", item("on", fills)), "notes",
 		`"actions":[{"id":"drain","params":["name","seconds"],"text":["name"],"required":["name","seconds"]}]`))
 	require.Empty(t, silent(report), report.Findings)
 }
@@ -473,7 +560,7 @@ func TestAnItemThatFillsWhatTheBackendDoesNotTake(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			plugin := backend(authored(t, source, item("nodeOn", tc.action)), true)
+			plugin := backend(t, authored(t, source, item("nodeOn", tc.action)), true)
 			report := looked(t, plugin)
 			got := silent(report)
 			for i := range got {
@@ -510,13 +597,13 @@ func TestWhatCouldNotBeLookedAtIsSaid(t *testing.T) {
 	mine := obj{"kind": "action", "id": "restart"}
 
 	// An SDK from before it listed its actions.
-	report := looked(t, backend(authored(t, "export {}\n", item("on", fills), item("restartItem", mine)), false))
+	report := looked(t, backend(t, authored(t, "export {}\n", item("on", fills), item("restartItem", mine)), false))
 	require.Empty(t, silent(report), report.Findings)
 	require.Equal(t, []string{"actions (the plugin's SDK does not list them; v0.82.0 or newer does)"},
 		report.NotCompared)
 
 	// An item that fills nothing may run an action of the plugin of the page.
-	report = looked(t, backend(authored(t, "export {}\n", item("restartItem", mine)), true))
+	report = looked(t, backend(t, authored(t, "export {}\n", item("restartItem", mine)), true))
 	require.Empty(t, silent(report), report.Findings)
 	require.Equal(t, []string{`action "restart" of "restartItem" (it may belong to the plugin of the page)`},
 		report.NotCompared)
