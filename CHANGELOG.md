@@ -3,6 +3,38 @@
 The contract changes of each release of the SDK, from the snapshots of its surfaces (pkg/contract/snapshots).
 Written by hack/release.sh; do not edit a section by hand.
 
+## v0.80.0 - 2026-12-27
+
+### Contract changes
+
+- `sdk/manifest@1`: revision 2 → 3, 3 items added
+
+## Notes for plugin authors: v0.80.0
+
+No surface major moved, and nothing has to change in a plugin.
+
+### `ov plugin check`
+
+- One run says all that is wrong with a plugin, one line each with the file, the line and what to do; `--quick` only reads
+  files. See [check a plugin](docs/ov.md#check-a-plugin).
+
+### `ov plugin new --kind resource`
+
+- Writes a plugin with a Go backend: one connection, one type that the app lists, and a page. See [start a
+  plugin](docs/ov.md#start-a-plugin).
+
+### Access that differs from type to type: `grants`
+
+- A `requires.connections` entry can hold `grants`, pairs of operations and types, so that asking to update one type no
+  longer asks to update all. The two lists stay valid and are one grant. See [share connection
+  access](docs/connections.md#share-connection-access).
+- **Version gate:** `grants` needs an Omniview built on SDK v0.80.0 or later, and an older one refuses the plugin or
+  ignores `grants` (0.36.0 does beside the two lists, and gives all of them), so never write both forms in one entry and
+  set `min_ide_version`.
+- Of an `optional` requirement, a pair that the owner does not export is now left out and the others are given; before,
+  the whole requirement was refused.
+- A host reads a requirement with `ConnectionRequirement.Pairs` or `Asks`, not from `Operations` and `ResourceTypes`.
+
 ## v0.79.0 - 2026-12-27
 
 ### Contract changes
