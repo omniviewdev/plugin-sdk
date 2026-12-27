@@ -14,7 +14,7 @@ import (
 )
 
 //nolint:gochecknoglobals // A table.
-var formats = []string{"index", "facts", "verify-report", "ui-facts", "describe"}
+var formats = []string{"index", "facts", "verify-report", "ui-facts", "describe", "check-report"}
 
 func compile(t *testing.T, format string) *jsonschema.Schema {
 	t.Helper()

@@ -1,0 +1,4 @@
+$ tsc --noEmit
+src/page.tsx(8,19): error TS2322: Type '{ titel: string; tile: { icon: "file-text"; tone: "blue"; }; }' is not assignable to type 'IntrinsicAttributes & { readonly title: string; readonly subtitle?: string | undefined; readonly level?: 1 | 2 | 3 | 4 | undefined; readonly path?: readonly PageHeaderCrumb[] | undefined; ... 12 more ...; readonly label?: string | undefined; } & Readonly<...>'.
+  Property 'titel' does not exist on type 'IntrinsicAttributes & { readonly title: string; readonly subtitle?: string | undefined; readonly level?: 1 | 2 | 3 | 4 | undefined; readonly path?: readonly PageHeaderCrumb[] | undefined; ... 12 more ...; readonly label?: string | undefined; } & Readonly<...>'. Did you mean 'title'?
+[ELIFECYCLE] Command failed with exit code 1.

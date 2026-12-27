@@ -1,0 +1,122 @@
+{
+  "format": "omniview.check-report/v1",
+  "subject": {
+    "id": "demo",
+    "version": "0.1.0"
+  },
+  "verdict": "unverified",
+  "stages": [
+    {
+      "stage": "manifest",
+      "state": "passed",
+      "seconds": 0.001
+    },
+    {
+      "stage": "versions",
+      "state": "passed"
+    },
+    {
+      "stage": "go",
+      "state": "not-run",
+      "reason": "there is no Go code"
+    },
+    {
+      "stage": "ui",
+      "state": "passed",
+      "seconds": 5.392
+    },
+    {
+      "stage": "archive",
+      "state": "passed",
+      "seconds": 0.015
+    },
+    {
+      "stage": "contract",
+      "state": "passed",
+      "seconds": 0.008
+    },
+    {
+      "stage": "publish",
+      "state": "passed"
+    }
+  ],
+  "targets": [
+    {
+      "app": "@omniviewdev/runtime@0.0.0-nightly.20261226.180.1",
+      "from": "ui/node_modules",
+      "fit": "fits",
+      "notCompared": [
+        "sdk/capabilities@1",
+        "sdk/manifest@1"
+      ]
+    }
+  ],
+  "asks": {
+    "capabilities": [
+      "ui"
+    ],
+    "connections": []
+  },
+  "sizes": [
+    {
+      "name": "archive",
+      "packed": 2328,
+      "unpacked": 6347
+    },
+    {
+      "name": "ui",
+      "packed": 2074,
+      "unpacked": 5549
+    }
+  ],
+  "findings": [
+    {
+      "stage": "publish",
+      "rule": "publish.licence",
+      "severity": "warning",
+      "file": "LICENSE",
+      "message": "There is no LICENSE file.",
+      "hint": "Add a LICENSE file with the licence you publish under."
+    },
+    {
+      "stage": "publish",
+      "rule": "publish.placeholder",
+      "severity": "warning",
+      "file": "README.md",
+      "message": "The text of the template is still in the README.",
+      "hint": "Say what your plugin does in the description of plugin.yaml and in README.md."
+    },
+    {
+      "stage": "publish",
+      "rule": "publish.missing",
+      "severity": "warning",
+      "file": "plugin.yaml",
+      "message": "missing required keys: repository, website, maintainers",
+      "hint": "Add the keys to plugin.yaml."
+    },
+    {
+      "stage": "publish",
+      "rule": "publish.icon",
+      "severity": "warning",
+      "file": "plugin.yaml",
+      "message": "There is no icon_url, so the listing has no picture.",
+      "hint": "Add an image to the plugin and name it with icon_url."
+    },
+    {
+      "stage": "publish",
+      "rule": "publish.placeholder",
+      "severity": "warning",
+      "file": "plugin.yaml",
+      "message": "The description is the text of the template.",
+      "hint": "Say what your plugin does in the description of plugin.yaml and in README.md."
+    },
+    {
+      "stage": "publish",
+      "rule": "publish.no-backend",
+      "severity": "warning",
+      "file": "plugin.yaml",
+      "message": "A plugin of only UI cannot be published yet.",
+      "hint": "The marketplace takes no plugin without a backend yet: share the archive as a file."
+    }
+  ]
+}

@@ -11,7 +11,7 @@ ov --version
 | --- | --- | --- |
 | `theme` | Create, lint, report on, preview, pack, import and export theme plugins. | [Author an Omniview theme plugin](themes.md), [theme import and export](theme-interchange.md) |
 | `agent` | Create an agent pack (instructions, prompts and skills), check it with the loader's rules, and run its evals with a command you name. | [Agent packs](agent-packs.md) |
-| `plugin` | Start a plugin, pack it with what it uses, verify an archive and describe a binary. | [Start a plugin](#start-a-plugin), [pack it](#pack-a-plugin), [verify an archive](#verify-an-archive) |
+| `plugin` | Start a plugin, check it, pack it with what it uses, verify an archive and describe a binary. | [Start a plugin](#start-a-plugin), [check it](#check-a-plugin), [pack it](#pack-a-plugin), [verify an archive](#verify-an-archive) |
 
 More groups are added to this table as they ship.
 
@@ -30,6 +30,38 @@ The id is the one argument: two to 63 lower-case letters, digits and hyphens. It
 A folder that exists is refused. With `--dir` it may exist when it holds nothing but `.git`, `README.md`, `LICENSE` and `.gitignore`, such as a fresh repository; those are kept. `.DS_Store`, `Thumbs.db` and `desktop.ini` do not count. A run that cannot write the plugin takes back what it made. If the install fails the files stay, the status is 5 and the message names the command to run; `--no-install` leaves it out.
 
 No `LICENSE`, repository or website is written: they are yours to choose before you publish. No `min_ide_version` is written while the template's packages are a nightly; see [below](#say-which-omniview-the-plugin-needs).
+
+## Check a plugin
+
+```sh
+ov plugin check                 # the folder you are in
+ov plugin check ./release-notes
+ov plugin check --quick         # reads files only: no go, no pnpm
+ov plugin check --publish       # what would keep it from being published is an error
+```
+
+One run says all that is wrong, one line each with file, line and what to do:
+
+```text
+ui/src/page.tsx:8: error ui.type: TS2322: … Did you mean 'title'? Fix: Run pnpm run typecheck in ui/.
+README.md: warning publish.placeholder: The text of the template is still in the README. Fix: Say what your plugin does in the description of plugin.yaml and in README.md.
+```
+
+| Stage | What it does | `--quick` |
+| --- | --- | --- |
+| `manifest` | Loads `plugin.yaml` as the app does, and the data files it names. A backend needs a main package in `pkg/`. | yes |
+| `versions` | The fork `replace` lines of `go.mod` against those of your `plugin-sdk`, one version of the three `@omniviewdev` packages, a lockfile. | yes |
+| `go` | `go build ./pkg`, `go vet` and `go test`, with `GOWORK=off` as the app builds a linked folder. | no |
+| `ui` | `pnpm install --frozen-lockfile` where the packages are missing or behind, then your `typecheck`, `test` and `build` scripts. A `typecheck` that `build` names is not run twice. | no |
+| `archive` | Packs what was built into a temporary folder and verifies it, as `pack` and `verify` do. | no |
+| `contract` | Compares what the plugin uses of the app with the app build of your installed `@omniviewdev/runtime`. | no |
+| `publish` | What a listing needs: the catalog keys, a GitHub repository, a README, `LICENSE`, an icon, your own words in place of the template's. Warnings, errors with `--publish`. | yes |
+
+A check writes what `pnpm install` and `pnpm run build` write (`node_modules`, `ui/dist`), and nothing else. It runs your build and test scripts with your environment, so check only code that you would run.
+
+The verdict is `fail` when there is an error. It is `pass` only when every stage ran and an app build was compared with all that the plugin uses. What the plugin uses of the SDK is not in the runtime package, so it is listed as not compared and the verdict is `unverified`; exit status 0 either way.
+
+The exit status is 1 with an error, and 5 when a stage could not run (no `go` or `pnpm`, no network, a program that ran for ten minutes or wrote without end). `--verbose` writes what the programs say to standard error. `--format json` prints one [`omniview.check-report/v1`](../schema/contract/check-report/v1.json) document.
 
 ## Pack a plugin
 

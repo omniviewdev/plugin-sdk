@@ -1,0 +1,291 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://omniview.dev/schema/contract/check-report/v1.json",
+  "title": "Omniview check report",
+  "description": "The result of ov plugin check: all that is wrong with the folder of a plugin, from one run.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "subject",
+    "verdict",
+    "stages",
+    "targets",
+    "asks",
+    "sizes",
+    "findings"
+  ],
+  "properties": {
+    "format": {
+      "const": "omniview.check-report/v1"
+    },
+    "subject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "description": "The plugin, as plugin.yaml names it; empty when plugin.yaml does not load."
+    },
+    "verdict": {
+      "enum": [
+        "pass",
+        "fail",
+        "unverified"
+      ],
+      "description": "fail when any finding has severity error. pass only when every stage that was asked for ran and an app build was compared with all that the plugin uses. unverified otherwise."
+    },
+    "stages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "stage",
+          "state"
+        ],
+        "properties": {
+          "stage": {
+            "enum": [
+              "manifest",
+              "versions",
+              "go",
+              "ui",
+              "archive",
+              "contract",
+              "publish"
+            ]
+          },
+          "state": {
+            "enum": [
+              "passed",
+              "failed",
+              "not-run"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Why the stage did not run."
+          },
+          "seconds": {
+            "type": "number",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "targets": {
+      "type": "array",
+      "description": "The app builds that the plugin was compared with.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "app",
+          "from",
+          "fit",
+          "notCompared"
+        ],
+        "properties": {
+          "app": {
+            "type": "string",
+            "minLength": 1
+          },
+          "from": {
+            "type": "string",
+            "minLength": 1
+          },
+          "fit": {
+            "enum": [
+              "fits",
+              "too-new",
+              "too-old",
+              "missing",
+              "unknown"
+            ]
+          },
+          "notCompared": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "What the plugin uses that the index says nothing about."
+          }
+        }
+      }
+    },
+    "asks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "capabilities",
+        "connections"
+      ],
+      "properties": {
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "connections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "plugin",
+              "operations",
+              "resourceTypes",
+              "optional"
+            ],
+            "properties": {
+              "plugin": {
+                "type": "string"
+              },
+              "operations": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "resourceTypes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "optional": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    "sizes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "packed",
+          "unpacked"
+        ],
+        "properties": {
+          "name": {
+            "enum": [
+              "archive",
+              "ui"
+            ]
+          },
+          "packed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unpacked": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "$ref": "#/$defs/finding"
+      }
+    }
+  },
+  "if": {
+    "required": [
+      "findings"
+    ],
+    "properties": {
+      "findings": {
+        "contains": {
+          "required": [
+            "severity"
+          ],
+          "properties": {
+            "severity": {
+              "const": "error"
+            }
+          }
+        }
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "verdict": {
+        "const": "fail"
+      }
+    }
+  },
+  "$defs": {
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stage",
+        "rule",
+        "severity",
+        "message"
+      ],
+      "properties": {
+        "stage": {
+          "type": "string",
+          "minLength": 1
+        },
+        "rule": {
+          "type": "string",
+          "pattern": "^(K[0-9]{3}|[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+)$",
+          "description": "A contract rule id such as K003, or the dotted id of another stage."
+        },
+        "severity": {
+          "enum": [
+            "error",
+            "warning",
+            "info"
+          ]
+        },
+        "surface": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*@(0|[1-9][0-9]*)$"
+        },
+        "item": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*:[^\\s]+$"
+        },
+        "file": {
+          "type": "string",
+          "minLength": 1
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        },
+        "hint": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

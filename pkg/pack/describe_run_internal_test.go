@@ -4,6 +4,7 @@ package pack
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,8 +37,24 @@ func TestADescribeRunIsBounded(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			_, err := runDescribe(context.Background(), script(t, c.body), c.deadline)
 			require.ErrorContains(t, err, c.want)
+			// A run that did not finish says nothing about the plugin; one that ended badly does.
+			var unfinished *UnfinishedError
+			require.Equal(t, name != "a failure", errors.As(err, &unfinished), err)
 		})
 	}
+}
+
+// The go command that finds the SDK ends with its context, also when what it started holds its output open.
+func TestFindingTheModuleEndsWithItsContext(t *testing.T) {
+	bin := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "go"), []byte("#!/bin/sh\nsleep 30 & wait\n"), 0o700))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	began := time.Now()
+	_, err := findModule(ctx, t.TempDir())
+	require.Error(t, err)
+	require.Less(t, time.Since(began), 10*time.Second)
 }
 
 // A failed run says what the binary wrote to standard error: the end of it, bounded, with no control character.

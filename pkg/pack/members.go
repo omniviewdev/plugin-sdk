@@ -99,6 +99,36 @@ type collector struct {
 	source func(name string, limit int) ([]byte, error)
 }
 
+// CheckData reads and validates what of a source needs no build: the manifest and the data files that it names, by the
+// rules of an archive. A file that is refused is an *InvalidError, as Collect has it.
+func CheckData(dir string) error {
+	c := &collector{src: Source{Dir: dir}, held: map[string]int{}}
+	meta, err := c.manifest()
+	if err != nil {
+		return err
+	}
+	// An icon under assets/ may be one that the UI build writes: without the list of the build, only Collect can say
+	// that it is missing.
+	icon := func(meta *config.PluginMeta) error {
+		built := path.Clean(strings.TrimSpace(meta.IconURL))
+		if meta.HasUICapabilities() && strings.HasPrefix(built, "assets/") && fs.ValidPath(built) {
+			if _, statErr := os.Lstat(filepath.Join(dir, filepath.FromSlash(built))); errors.Is(statErr, fs.ErrNotExist) {
+				return nil
+			}
+		}
+		return c.icon(meta)
+	}
+	for _, step := range []func(*config.PluginMeta) error{c.themes, c.checks, c.visuals, c.agent, icon, c.documents} {
+		if err = step(&meta); err != nil {
+			return err
+		}
+	}
+	if err = checkNames(c.members); err != nil || !meta.IsDataOnly() {
+		return err
+	}
+	return checkDataOnly(c.members)
+}
+
 // Collect reads and validates a source and lists what its archive holds. It runs nothing. A data file that its
 // validator refuses, or that is declared and not there, is an *InvalidError, and so is a manifest that does not load.
 func Collect(src Source) (Package, error) {
