@@ -3,6 +3,7 @@ package pack_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -73,4 +74,16 @@ func TestAFileThatACheckNamesAndIsNotThereIsRefused(t *testing.T) {
 	require.Len(t, findings, 2)
 	assert.Contains(t, findings[0].Message, "docs/stopped.md")
 	assert.Contains(t, findings[1].Message, "fixes/start.md")
+}
+
+// A host shows no file of a check over 64 KiB, so a package does not take one.
+func TestAFileOfACheckThatNoHostShowsIsRefused(t *testing.T) {
+	dir := checksPlugin(t)
+	put(t, dir, "fixes/start.md", strings.Repeat("a", 64<<10+1))
+	findings := refusals(t, dir)
+	require.Len(t, findings, 1)
+	assert.Contains(t, findings[0].Message, "fixes/start.md")
+
+	put(t, dir, "fixes/start.md", strings.Repeat("a", 64<<10))
+	require.NoError(t, pack.CheckData(dir))
 }

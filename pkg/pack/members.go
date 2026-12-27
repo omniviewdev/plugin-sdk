@@ -25,6 +25,8 @@ import (
 const (
 	maxManifestBytes = 256 << 10
 	maxDataBytes     = 64 << 20
+	// maxNamedBytes is the most bytes of a file that a check names: a host shows none that is larger.
+	maxNamedBytes = 64 << 10
 )
 
 // Source is what a pack is made from.
@@ -74,7 +76,7 @@ func (b broken) ValueFreeProblem() (string, int, string) { return "", 0, string(
 const (
 	brokenMissing     broken = "the manifest names this file, and it is not there or is over its size limit."
 	brokenSize        broken = "the file is over its size limit."
-	brokenNamed       broken = "a check names this file, and it is not there or is over its size limit."
+	brokenNamed       broken = "a check names this file, and it is not there or is over 64 KiB."
 	brokenUndeclared  broken = "the manifest declares no such file, or it is one that may run."
 	brokenFamily      broken = "the file is not a theme family that a host loads."
 	brokenFamilyTwice broken = "another theme family of the manifest has the same id."

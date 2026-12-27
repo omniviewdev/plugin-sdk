@@ -129,7 +129,7 @@ func (c *collector) named(packs []check.Pack) error {
 			return
 		}
 		seen[name] = true
-		data, err := c.file(name, check.MaxPackBytes)
+		data, err := c.file(name, maxNamedBytes)
 		switch {
 		case err == nil:
 			c.add(name, data)
