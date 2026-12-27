@@ -1,0 +1,5 @@
+format: omniview.view/v1
+kind: detail
+type: !!str acme::v1::Widget
+sections:
+  - {id: fields, kind: fields}

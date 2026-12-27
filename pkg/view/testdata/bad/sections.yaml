@@ -1,0 +1,12 @@
+format: omniview.view/v1
+kind: detail
+type: acme::v1::Widget
+sections:
+  - {id: a, kind: panel, offer: limitsPanel}
+  - {id: b}
+  - {id: c, kind: conditions}
+  - {id: d, kind: conditions}
+  - {id: e, kind: table, title: Parts}
+  - {id: f, kind: meters, title: Load, items: /a}
+  - {id: g, kind: tags, title: Tags}
+  - {id: h, kind: facts, title: State, rows: []}

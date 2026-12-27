@@ -1,0 +1,582 @@
+{
+  "$defs": {
+    "column": {
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "else": {
+            "not": {
+              "required": [
+                "roles"
+              ]
+            }
+          },
+          "if": {
+            "properties": {
+              "cell": {
+                "enum": [
+                  "status"
+                ]
+              }
+            },
+            "required": [
+              "cell"
+            ]
+          },
+          "then": {
+            "required": [
+              "roles"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "cell": {
+                "enum": [
+                  "quantity"
+                ]
+              }
+            },
+            "required": [
+              "cell"
+            ]
+          },
+          "then": {
+            "required": [
+              "unit"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "cell": {
+                "enum": [
+                  "duration"
+                ]
+              }
+            },
+            "required": [
+              "cell"
+            ]
+          },
+          "then": {
+            "properties": {
+              "unit": {
+                "const": "seconds"
+              }
+            }
+          }
+        },
+        {
+          "else": {
+            "not": {
+              "required": [
+                "unit"
+              ]
+            }
+          },
+          "if": {
+            "properties": {
+              "cell": {
+                "enum": [
+                  "number",
+                  "quantity",
+                  "duration"
+                ]
+              }
+            },
+            "required": [
+              "cell"
+            ]
+          }
+        }
+      ],
+      "properties": {
+        "cell": {
+          "enum": [
+            "text",
+            "number",
+            "bool",
+            "age",
+            "time",
+            "duration",
+            "status",
+            "quantity",
+            "tags"
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "roles": {
+          "additionalProperties": {
+            "enum": [
+              "healthy",
+              "running",
+              "progress",
+              "attention",
+              "error",
+              "stopped",
+              "info"
+            ]
+          },
+          "maxProperties": 64,
+          "minProperties": 1,
+          "type": "object"
+        },
+        "title": {
+          "$ref": "#/$defs/name"
+        },
+        "unit": {
+          "$ref": "#/$defs/unit"
+        },
+        "value": {
+          "$ref": "#/$defs/path"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "value"
+      ],
+      "type": "object"
+    },
+    "conditionsSection": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "const": "conditions"
+        }
+      },
+      "required": [
+        "id",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "factsSection": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "const": "facts"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/row"
+          },
+          "maxItems": 32,
+          "minItems": 1,
+          "type": "array"
+        },
+        "title": {
+          "$ref": "#/$defs/name"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "title",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "fieldsSection": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "const": "fields"
+        }
+      },
+      "required": [
+        "id",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "id": {
+      "not": {
+        "enum": [
+          "constructor",
+          "prototype"
+        ]
+      },
+      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+      "type": "string"
+    },
+    "identitySection": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "const": "identity"
+        }
+      },
+      "required": [
+        "id",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "meter": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "label": {
+          "$ref": "#/$defs/name"
+        },
+        "of": {
+          "$ref": "#/$defs/path"
+        },
+        "unit": {
+          "$ref": "#/$defs/unit"
+        },
+        "value": {
+          "$ref": "#/$defs/path"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "value"
+      ],
+      "type": "object"
+    },
+    "metersSection": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "const": "meters"
+        },
+        "meters": {
+          "items": {
+            "$ref": "#/$defs/meter"
+          },
+          "maxItems": 32,
+          "minItems": 1,
+          "type": "array"
+        },
+        "title": {
+          "$ref": "#/$defs/name"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "title",
+        "meters"
+      ],
+      "type": "object"
+    },
+    "name": {
+      "maxLength": 24,
+      "minLength": 1,
+      "pattern": "^\\S(.*\\S)?$",
+      "type": "string"
+    },
+    "path": {
+      "pattern": "^(/([^/~]|~0|~1)+)+$",
+      "type": "string"
+    },
+    "row": {
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "else": {
+            "not": {
+              "required": [
+                "roles"
+              ]
+            }
+          },
+          "if": {
+            "properties": {
+              "cell": {
+                "enum": [
+                  "status"
+                ]
+              }
+            },
+            "required": [
+              "cell"
+            ]
+          },
+          "then": {
+            "required": [
+              "roles"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "cell": {
+                "enum": [
+                  "quantity"
+                ]
+              }
+            },
+            "required": [
+              "cell"
+            ]
+          },
+          "then": {
+            "required": [
+              "unit"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "cell": {
+                "enum": [
+                  "duration"
+                ]
+              }
+            },
+            "required": [
+              "cell"
+            ]
+          },
+          "then": {
+            "properties": {
+              "unit": {
+                "const": "seconds"
+              }
+            }
+          }
+        },
+        {
+          "else": {
+            "not": {
+              "required": [
+                "unit"
+              ]
+            }
+          },
+          "if": {
+            "properties": {
+              "cell": {
+                "enum": [
+                  "number",
+                  "quantity",
+                  "duration"
+                ]
+              }
+            },
+            "required": [
+              "cell"
+            ]
+          }
+        }
+      ],
+      "properties": {
+        "cell": {
+          "enum": [
+            "text",
+            "number",
+            "bool",
+            "age",
+            "time",
+            "duration",
+            "status",
+            "quantity",
+            "tags"
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "label": {
+          "$ref": "#/$defs/name"
+        },
+        "roles": {
+          "additionalProperties": {
+            "enum": [
+              "healthy",
+              "running",
+              "progress",
+              "attention",
+              "error",
+              "stopped",
+              "info"
+            ]
+          },
+          "maxProperties": 64,
+          "minProperties": 1,
+          "type": "object"
+        },
+        "unit": {
+          "$ref": "#/$defs/unit"
+        },
+        "value": {
+          "$ref": "#/$defs/path"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "value"
+      ],
+      "type": "object"
+    },
+    "tableSection": {
+      "additionalProperties": false,
+      "properties": {
+        "columns": {
+          "items": {
+            "$ref": "#/$defs/column"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "type": "array"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "items": {
+          "$ref": "#/$defs/path"
+        },
+        "kind": {
+          "const": "table"
+        },
+        "title": {
+          "$ref": "#/$defs/name"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "title",
+        "items",
+        "columns"
+      ],
+      "type": "object"
+    },
+    "tagsSection": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "items": {
+          "$ref": "#/$defs/path"
+        },
+        "kind": {
+          "const": "tags"
+        },
+        "title": {
+          "$ref": "#/$defs/name"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "title",
+        "items"
+      ],
+      "type": "object"
+    },
+    "unit": {
+      "enum": [
+        "none",
+        "cores",
+        "bytes",
+        "seconds",
+        "count",
+        "ratio",
+        "percent",
+        "bytes_per_second",
+        "count_per_second"
+      ]
+    }
+  },
+  "$id": "https://omniview.dev/schema/view/v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The Overview of one type of object, written as data. ov view check is the authority: it also holds the rules that this schema does not.",
+  "properties": {
+    "format": {
+      "const": "omniview.view/v1"
+    },
+    "kind": {
+      "const": "detail"
+    },
+    "provider": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "representations": {
+      "items": {
+        "maxLength": 256,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 16,
+      "minItems": 1,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "sections": {
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/factsSection"
+          },
+          {
+            "$ref": "#/$defs/metersSection"
+          },
+          {
+            "$ref": "#/$defs/tableSection"
+          },
+          {
+            "$ref": "#/$defs/tagsSection"
+          },
+          {
+            "$ref": "#/$defs/identitySection"
+          },
+          {
+            "$ref": "#/$defs/conditionsSection"
+          },
+          {
+            "$ref": "#/$defs/fieldsSection"
+          }
+        ]
+      },
+      "maxItems": 16,
+      "minItems": 1,
+      "type": "array"
+    },
+    "type": {
+      "maxLength": 256,
+      "pattern": "^[^*\\s]+$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "format",
+    "kind",
+    "type",
+    "sections"
+  ],
+  "title": "Omniview view file",
+  "type": "object"
+}

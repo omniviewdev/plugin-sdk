@@ -1,0 +1,7 @@
+# A catalog sets no form for a type: a plain word is one.
+format: omniview.view/v1
+kind: detail
+provider: github-actions
+type: run
+sections:
+  - {id: fields, kind: fields}

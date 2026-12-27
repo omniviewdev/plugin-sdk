@@ -1,0 +1,19 @@
+format: omniview.view/v1
+kind: list
+type: acme::v1::Widget
+sections:
+  - id: 7
+    kind: facts
+    title: 2024
+    rows: {id: name}
+  - id: load
+    kind: meters
+    title: Load
+    meters: /status/load
+  - id: parts
+    kind: table
+    title:
+    items: [a]
+    columns:
+      - a
+  - just a text

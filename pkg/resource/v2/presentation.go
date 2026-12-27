@@ -384,7 +384,18 @@ func validateOptionalPath(path FieldPath) error {
 	return validateFieldPath(path)
 }
 
-func validateFieldPath(path FieldPath) error {
+// ValidateMemberPath checks a path of the keys of nested objects: one to MaxFieldPathSegments keys, none of which
+// holds "*", "?", "[", "]" or an invisible character, or names a member that every object inherits. It differs from the
+// rules of a presentation's paths (see FieldPath) in one thing: a key may be made of digits, as the key of a map of
+// ports is. The reader of such a path refuses an index by what it finds: where there is a list, a key is none.
+func ValidateMemberPath(path FieldPath) error {
+	return validatePath(path, func(segment string) error { return validatePlainSegment(segment, true) })
+}
+
+func validateFieldPath(path FieldPath) error { return validatePath(path, validateFieldPathSegment) }
+
+// validatePath holds a path to its length and each of its segments to a rule.
+func validatePath(path FieldPath, check func(string) error) error {
 	if len(path) == 0 {
 		return invalid("presentation path is empty")
 	}
@@ -392,7 +403,7 @@ func validateFieldPath(path FieldPath) error {
 		return limited("presentation path has too many segments")
 	}
 	for _, segment := range path {
-		if err := validateFieldPathSegment(segment); err != nil {
+		if err := check(segment); err != nil {
 			return err
 		}
 	}
@@ -412,6 +423,17 @@ func validateFieldPathSegment(segment string) error { return validateKeySegment(
 // validateKeySegment is validateFieldPathSegment, and with refuseInherited unset it admits the names of inherited
 // members as keys, which a patch path does: there they are plain data.
 func validateKeySegment(segment string, refuseInherited bool) error {
+	if err := validatePlainSegment(segment, refuseInherited); err != nil {
+		return err
+	}
+	if !strings.ContainsFunc(segment, func(r rune) bool { return r < '0' || r > '9' }) {
+		return invalid("presentation path segment is an index, not a key")
+	}
+	return nil
+}
+
+// validatePlainSegment is validateKeySegment without the refusal of a key of digits.
+func validatePlainSegment(segment string, refuseInherited bool) error {
 	if err := validateBoundedText(segment, MaxFieldPathSegmentBytes, "path segment"); err != nil {
 		return err
 	}
@@ -420,9 +442,6 @@ func validateKeySegment(segment string, refuseInherited bool) error {
 	}
 	if refuseInherited && isPrototypeKey(segment) {
 		return invalid("presentation path segment names an inherited member")
-	}
-	if !strings.ContainsFunc(segment, func(r rune) bool { return r < '0' || r > '9' }) {
-		return invalid("presentation path segment is an index, not a key")
 	}
 	return nil
 }

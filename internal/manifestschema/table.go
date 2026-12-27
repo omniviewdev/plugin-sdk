@@ -153,8 +153,14 @@ var ErrTooComplex = errors.New("document is too complex")
 type NodeError struct {
 	// Line is the 1-based line of the node in the document Check walked.
 	Line int
-	text string
-	kind error
+	// Reason is what is wrong with the node, in a sentence that holds nothing of the document. It is empty for an
+	// unknown key, whose sentence is the text of the error.
+	Reason string
+	// Pointer is the place of the node as an RFC 6901 pointer. Its keys are the document's own words: a caller that
+	// must not quote the document replaces those it does not know.
+	Pointer string
+	text    string
+	kind    error
 }
 
 func (e *NodeError) Error() string { return e.text }
@@ -181,6 +187,8 @@ type walker struct {
 	tolerate func(key string, value *yaml.Node) bool
 	nodes    int
 	path     []step
+	// noTags refuses every explicit tag, also one that only repeats what the parser would infer (CheckPlain).
+	noTags bool
 	// prune removes unknown keys and lists them in pruned (Prune).
 	prune  bool
 	pruned []string
@@ -206,6 +214,12 @@ func (t *Table) CheckTolerating(node *yaml.Node, tolerate func(key string, value
 		return w.path[0].key, err
 	}
 	return "", err
+}
+
+// CheckPlain is Check for a format that has no explicit tag at all: a tag of the core schema is refused too.
+func (t *Table) CheckPlain(node *yaml.Node) error {
+	w := walker{table: t, noTags: true}
+	return w.value(node, t.root)
 }
 
 // Prune is CheckTolerating for a reader that runs on: a key that the table does not know, at any depth, is walked as
@@ -242,7 +256,7 @@ func (w *walker) visit(node *yaml.Node, key bool) error {
 		// Accept only a redundant core tag. In particular a !!null mapping
 		// would otherwise bypass yaml.v3's UnmarshalYAML dispatch.
 		implicit := yaml.Node{Kind: node.Kind, Style: node.Style, Value: node.Value}
-		if node.Tag == "!!merge" || node.Tag != implicit.ShortTag() {
+		if w.noTags || node.Tag == "!!merge" || node.Tag != implicit.ShortTag() {
 			return w.reject(node, "unsupported YAML tag")
 		}
 	}
@@ -345,15 +359,33 @@ func (w *walker) mapping(node *yaml.Node, typ reflect.Type) error {
 }
 
 func (w *walker) reject(node *yaml.Node, reason string) error {
-	return &NodeError{Line: node.Line, text: fmt.Sprintf("line %d: %s (at %s)", node.Line, reason, w.location())}
+	return &NodeError{
+		Line: node.Line, Reason: reason, Pointer: w.pointer(),
+		text: fmt.Sprintf("line %d: %s (at %s)", node.Line, reason, w.location()),
+	}
 }
 
 func (w *walker) limit(node *yaml.Node, kind string) error {
+	reason := fmt.Sprintf("%v: %s limit exceeded", ErrTooComplex, kind)
 	return &NodeError{
-		Line: node.Line,
-		text: fmt.Sprintf("line %d: %v: %s limit exceeded (at %s)", node.Line, ErrTooComplex, kind, w.location()),
+		Line: node.Line, Reason: reason, Pointer: w.pointer(),
+		text: fmt.Sprintf("line %d: %s (at %s)", node.Line, reason, w.location()),
 		kind: ErrTooComplex,
 	}
+}
+
+// pointer is the path of the walk as an RFC 6901 pointer.
+func (w *walker) pointer() string {
+	var out strings.Builder
+	for _, s := range w.path {
+		out.WriteByte('/')
+		if s.index >= 0 {
+			out.WriteString(strconv.Itoa(s.index))
+			continue
+		}
+		out.WriteString(strings.ReplaceAll(strings.ReplaceAll(s.key, "~", "~0"), "/", "~1"))
+	}
+	return out.String()
 }
 
 func (w *walker) location() string {

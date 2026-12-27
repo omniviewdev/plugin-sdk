@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=view.schema.json
+format: omniview.view/v1
+kind: detail
+provider: kubernetes
+type: k8s:karpenter.sh/nodepools
+sections:
+  - id: limits
+    kind: meters
+    title: Limits
+    meters:
+      - {id: cpu, label: CPU, value: /status/resources/cpu, of: /spec/limits/cpu, unit: cores}
+      - {id: memory, label: Memory, value: /status/resources/memory, of: /spec/limits/memory, unit: bytes}
+  - id: machines
+    kind: facts
+    title: Machines
+    rows:
+      - {id: class, label: Class, value: /spec/template/spec/nodeClassRef/name}
+      - {id: weight, label: Weight, value: /spec/weight, cell: number}
+  - id: requirements
+    kind: table
+    title: Requirements
+    items: /spec/template/spec/requirements
+    columns:
+      - {id: key, title: Key, value: /key}
+      - {id: values, title: Values, value: /values, cell: tags}
+  - {id: conditions, kind: conditions}
+  - {id: fields, kind: fields}

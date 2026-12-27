@@ -1,0 +1,9 @@
+format: omniview.view/v1
+kind: detail
+type: acme::v1::Widget
+sections:
+  - id: load
+    kind: meters
+    title: Load
+    items:
+      - {id: pods, label: Pods, value: /status/pods}

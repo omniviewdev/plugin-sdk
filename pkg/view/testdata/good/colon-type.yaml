@@ -1,0 +1,7 @@
+# The Kubernetes plugin declares this type itself, with no group.
+format: omniview.view/v1
+kind: detail
+provider: kubernetes
+type: helm:releases
+sections:
+  - {id: fields, kind: fields}

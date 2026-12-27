@@ -1,0 +1,9 @@
+format: omniview.view/v1
+kind: detail
+type: acme::v1::Widget
+sections:
+  - id: state
+    kind: facts
+    title: State
+    rows:
+      - {id: a, label: A, value: /a, cell: status, roles: {True: healthy}}
