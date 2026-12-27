@@ -1,15 +1,19 @@
 package cli_test
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	xmodule "golang.org/x/mod/module"
+	"golang.org/x/mod/semver"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
@@ -341,7 +345,10 @@ func TestNewResourceHoldsNoStringOfTheTemplate(t *testing.T) {
 			require.Contains(t, files["pkg/provider.go"], `pluginID = "`+id+`"`)
 			require.Contains(t, files["ui/package.json"], `"name": "omniview-plugin-`+id+`"`)
 			// A released SDK: never the version that a build of ov from a clone would call itself.
-			require.Regexp(t, `require github\.com/omniviewdev/plugin-sdk v\d+\.\d+\.\d+\n`, files["go.mod"])
+			requireLine := regexp.MustCompile(`require github\.com/omniviewdev/plugin-sdk (\S+)\n`)
+			required := requireLine.FindStringSubmatch(files["go.mod"])
+			require.NotNil(t, required, files["go.mod"])
+			require.True(t, semver.IsValid(required[1]) && !xmodule.IsPseudoVersion(required[1]), required[1])
 			require.NotContains(t, files, "go.mod.txt")
 			require.NotContains(t, files, "ui/src/extension.ts")
 		})
@@ -356,6 +363,37 @@ func TestNewIgnoresWhatBuildingAndPackingMake(t *testing.T) {
 			status, _, diagnostics := run(t, "new", "notes", "--kind", kind, "--no-install")
 			require.Zero(t, status, diagnostics)
 			require.Subset(t, strings.Split(tree(t, "notes")[".gitignore"], "\n"), []string{"build/", "dist/"})
+		})
+	}
+}
+
+// A go.work above the folder cannot list a plugin that was just made: go test and go build refuse it there.
+func TestNewTurnsTheWorkspaceOffInTheGoCommandsItPrints(t *testing.T) {
+	off := "GOWORK=off go test ./...\n"
+	if runtime.GOOS == "windows" {
+		off = "$env:GOWORK = 'off'\n  go test ./...\n"
+	}
+	for _, above := range []bool{true, false} {
+		t.Run(fmt.Sprint("go.work above: ", above), func(t *testing.T) {
+			dir := t.TempDir()
+			t.Chdir(dir)
+			t.Setenv("GOWORK", "")
+			require.NoError(t, os.Mkdir("plugins", 0o700))
+			if above {
+				require.NoError(t, os.WriteFile("go.work", []byte("go 1.26\n"), 0o600))
+			}
+			t.Chdir(filepath.Join(dir, "plugins"))
+			status, out, diagnostics := run(t, "new", "notes", "--kind", "resource", "--no-install")
+			require.Zero(t, status, diagnostics)
+			readme := tree(t, "notes")["README.md"]
+			if above {
+				require.Contains(t, out, off)
+				require.Contains(t, readme, "\nGOWORK=off go test ./...\n")
+				require.Contains(t, readme, "\nGOWORK=off go build ")
+			} else {
+				require.Contains(t, out, "  go test ./...\n")
+				require.NotContains(t, out+readme, "GOWORK")
+			}
 		})
 	}
 }

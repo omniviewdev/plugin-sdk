@@ -35,7 +35,7 @@ plugin.Serve()
 
 This contextual excerpt is from the complete [example entrypoint](../examples/resource-plugin/pkg/main.go). `pluginID` is `"notes"` and `provider` comes from its `newProvider` constructor. Do not register a separate plugin capability for each resource type.
 
-**Try first:** [run the read-only example](quickstart.md) before connecting your existing native client.
+**Try first:** [run the read-only example](../examples/resource-plugin/README.md) before connecting your existing native client.
 
 ## 2. Write an honest catalog
 
@@ -88,7 +88,7 @@ This is a contextual Get-callback excerpt: `data` is the native document just ac
 - Bind compatible utilities to the resource provider's sole connection registry.
 - Preserve each utility's cancellation and accepted-session lifetime. Asynchronous logs do not currently share forwarding's retained-generation lease contract.
 
-Use the [quickstart checkpoints](quickstart.md), existing native-boundary conformance, and your backend's real workflows. Resource-v1 RPC fallback is not a migration path.
+Use the [example's checks](../examples/resource-plugin/README.md), existing native-boundary conformance, and your backend's real workflows. Resource-v1 RPC fallback is not a migration path.
 
 ### Version names are different things
 

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"golang.org/x/mod/modfile"
+	"golang.org/x/mod/module"
 	"golang.org/x/mod/semver"
 )
 
@@ -21,6 +22,10 @@ func goMod(t *testing.T, path string) *modfile.File {
 		t.Fatal(err)
 	}
 	return parsed
+}
+
+func isRelease(version string) bool {
+	return semver.IsValid(version) && !module.IsPseudoVersion(version) && !strings.HasPrefix(version, "v0.0.0")
 }
 
 func replaces(file *modfile.File) []string {
@@ -41,12 +46,11 @@ func TestTheGoModOfTheResourceTemplateHasTheReplaceLinesOfTheSDK(t *testing.T) {
 	if template.Go.Version != sdk.Go.Version {
 		t.Fatalf("go %s in the template and %s in the SDK", template.Go.Version, sdk.Go.Version)
 	}
-	// A release, which an author's go command can fetch.
+	// A release, which an author's go command can fetch: a prerelease is one, a pseudo-version is not.
 	i := slices.IndexFunc(template.Require, func(r *modfile.Require) bool {
 		return r.Mod.Path == "github.com/omniviewdev/plugin-sdk"
 	})
-	if i < 0 || semver.Prerelease(template.Require[i].Mod.Version) != "" ||
-		strings.HasPrefix(template.Require[i].Mod.Version, "v0.0.0") {
+	if i < 0 || !isRelease(template.Require[i].Mod.Version) {
 		t.Fatalf("the template requires %v", template.Require)
 	}
 }

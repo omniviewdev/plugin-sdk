@@ -240,4 +240,4 @@ does not mean work stopped. See [streaming actions and receipts](resource-v2-api
 - [Resource tasks](resources.md): add operations and representations deliberately.
 - [Connections](connections.md): introduce a real client lifecycle when your provider needs one.
 - [Resource v2 API lookup](resource-v2-api.md): find request types and callback contracts.
-- [`examples/resource-plugin`](../examples/resource-plugin): a provider with no client lifecycle that reads one embedded document, with a smoke run without a host.
+- [`examples/resource-plugin`](../examples/resource-plugin/README.md): a provider with no client lifecycle that reads one embedded document, with a smoke run without a host.

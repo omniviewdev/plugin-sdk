@@ -5,7 +5,7 @@ The SDK for creating plugins in Omniview, the Integrated DevOps Environment
 ## Plugin author documentation
 
 Start with the [plugin author guides](docs/README.md),
-[run the read-only plugin quickstart](docs/quickstart.md),
+[build your first resource plugin](docs/quickstart.md),
 [start a plugin that is only UI](docs/ov.md#start-a-plugin), or
 [build a theme plugin without code](docs/themes.md).
 Use the [resource API reference](docs/resource-v2-api.md) for signatures and

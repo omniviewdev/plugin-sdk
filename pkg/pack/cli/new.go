@@ -50,6 +50,8 @@ const (
 
 	kindUI       = "ui"
 	kindResource = "resource"
+	// windows is runtime.GOOS there, where the shells differ.
+	windows = "windows"
 
 	manifestName = "plugin.yaml"
 	readmeName   = "README.md"
@@ -173,21 +175,22 @@ func createPlugin(cmd *cobra.Command, id string, opts newOptions, h newHooks) er
 	if err := checkName(name); err != nil {
 		return cliexit.Usage(err.Error())
 	}
-	files, err := pluginFiles(id, name, opts.kind, opts.module)
-	if err != nil {
-		return cliexit.Fail(cliexit.StatusFailure, codeNew, err.Error())
-	}
 	folder := opts.dir
 	if folder == "" {
 		folder = id
 	}
-	kept, err := writePlugin(folder, opts.dir != "", files, h)
-	if err != nil {
-		return err
-	}
 	absolute, err := filepath.Abs(folder)
 	if err != nil {
 		return failedNew(err)
+	}
+	workspace := opts.kind == kindResource && workspaceAbove(absolute)
+	files, err := pluginFiles(id, name, opts.kind, opts.module, workspace)
+	if err != nil {
+		return cliexit.Fail(cliexit.StatusFailure, codeNew, err.Error())
+	}
+	kept, err := writePlugin(folder, opts.dir != "", files, h)
+	if err != nil {
+		return err
 	}
 
 	var out strings.Builder
@@ -207,21 +210,49 @@ func createPlugin(cmd *cobra.Command, id string, opts newOptions, h newHooks) er
 		}
 	}
 
-	if _, err = io.WriteString(cmd.OutOrStdout(), nextSteps(folder, absolute, opts)); err != nil {
+	if _, err = io.WriteString(cmd.OutOrStdout(), nextSteps(folder, absolute, opts, workspace)); err != nil {
 		return cliexit.Exit(cliexit.StatusFailure)
 	}
 	return nil
 }
 
+// workspaceAbove says that the go command, run in folder, would use a workspace. It cannot list a plugin that was just
+// made, so go test and go build would refuse the plugin there.
+func workspaceAbove(folder string) bool {
+	switch set := os.Getenv("GOWORK"); set {
+	case "off":
+		return false
+	case "", "auto":
+	default:
+		return true
+	}
+	for dir := folder; ; dir = filepath.Dir(dir) {
+		if _, err := os.Stat(filepath.Join(dir, "go.work")); err == nil {
+			return true
+		}
+		if dir == filepath.Dir(dir) {
+			return false
+		}
+	}
+}
+
 // nextSteps is what to type next, from the folder that ov ran in.
-func nextSteps(folder, absolute string, opts newOptions) string {
+func nextSteps(folder, absolute string, opts newOptions, workspace bool) string {
 	var out strings.Builder
 	if opts.kind == kindResource {
 		fmt.Fprintf(&out, "  cd %s\n", word(filepath.ToSlash(folder)))
 		if opts.noInstall {
 			out.WriteString("  go mod tidy\n  cd ui\n  pnpm install\n  cd ..\n")
 		}
-		out.WriteString("  go test ./...\n  ov plugin check\n")
+		switch {
+		case !workspace:
+			out.WriteString("  go test ./...\n")
+		case runtime.GOOS == windows:
+			out.WriteString("  $env:GOWORK = 'off'\n  go test ./...\n")
+		default:
+			out.WriteString("  GOWORK=off go test ./...\n")
+		}
+		out.WriteString("  ov plugin check\n")
 	} else {
 		fmt.Fprintf(&out, "  cd %s\n", word(filepath.ToSlash(filepath.Join(folder, uiDir))))
 		if opts.noInstall {
@@ -240,7 +271,7 @@ type pluginFile struct {
 
 // pluginFiles are the files of a new plugin of one kind: those of its template under its id, name and module path, a
 // README of its own and, last, the manifest, so that a folder that holds half a plugin cannot be linked.
-func pluginFiles(id, name, kind, modulePath string) ([]pluginFile, error) {
+func pluginFiles(id, name, kind, modulePath string, workspace bool) ([]pluginFile, error) {
 	yamlID, err := yamlScalar(id)
 	if err != nil {
 		return nil, err
@@ -294,12 +325,16 @@ func pluginFiles(id, name, kind, modulePath string) ([]pluginFile, error) {
 	if meta.ID != id || meta.Name != name {
 		return nil, errors.New("plugin.yaml would not hold the id and the name as given")
 	}
-	readme := newReadme
+	readme := fmt.Appendf(nil, newReadme, markdown(name), meta.Description, id)
 	if kind == kindResource {
-		readme = resourceReadme
+		goEnv := ""
+		if workspace {
+			goEnv = "GOWORK=off "
+		}
+		readme = fmt.Appendf(nil, resourceReadme, markdown(name), meta.Description, id, goEnv)
 	}
 	return append(files,
-		pluginFile{name: readmeName, data: fmt.Appendf(nil, readme, markdown(name), meta.Description, id)},
+		pluginFile{name: readmeName, data: readme},
 		pluginFile{name: manifestName, data: manifest}), nil
 }
 
@@ -314,14 +349,14 @@ const newReadme = "# %s\n\n%s\n\n" +
 const resourceReadme = "# %s\n\n%s\n\n" +
 	"`pkg/` is the backend: `provider.go` says which types there are and reads them. `ui/` is what the plugin adds to " +
 	"the window; its entry `Notes` opens the app's own list of the type.\n\n" +
-	"## Test\n\n```sh\ngo mod tidy\ngo test ./...\n(cd ui && pnpm install && pnpm test && pnpm run build)\n" +
+	"## Test\n\n```sh\ngo mod tidy\n%[4]sgo test ./...\n(cd ui && pnpm install && pnpm test && pnpm run build)\n" +
 	"ov plugin check\n```\n\nCommit `go.sum` and `ui/pnpm-lock.yaml`.\n\n" +
 	"## Run it in Omniview\n\nIn the desktop app of an Omniview with the new interface: **Plugins**, **+**, " +
 	"**Link a development folder…**, and pick the folder that holds `plugin.yaml`.\n\n" +
 	"## Pack it\n\n```sh\nmkdir -p build/$(go env GOOS)_$(go env GOARCH)\n" +
-	"go build -o build/$(go env GOOS)_$(go env GOARCH)/plugin ./pkg\n(cd ui && pnpm run build)\n" +
+	"%[4]sgo build -o build/$(go env GOOS)_$(go env GOARCH)/plugin ./pkg\n(cd ui && pnpm run build)\n" +
 	"ov plugin pack --binaries build --version 0.1.0\n" +
-	"ov plugin verify dist/%s-$(go env GOOS)_$(go env GOARCH).tar.gz\n```\n"
+	"ov plugin verify dist/%[3]s-$(go env GOOS)_$(go env GOARCH).tar.gz\n```\n"
 
 // templateFiles are the files of the template of the kind, each with its own strings replaced. Each replacer goes over
 // a file once: what replaces one string is never read for another.
@@ -638,9 +673,9 @@ func word(path string) string {
 	}
 	plain := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("._-/", r) }
 	switch {
-	case !strings.ContainsFunc(path, func(r rune) bool { return !plain(r) }) && runtime.GOOS != "windows":
+	case !strings.ContainsFunc(path, func(r rune) bool { return !plain(r) }) && runtime.GOOS != windows:
 		return path
-	case runtime.GOOS != "windows":
+	case runtime.GOOS != windows:
 		return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
 	// cmd.exe knows only double quotes, in which PowerShell still expands $ and a backtick.
 	case strings.ContainsAny(path, "$`"):
