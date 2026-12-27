@@ -3,6 +3,23 @@
 The contract changes of each release of the SDK, from the snapshots of its surfaces (pkg/contract/snapshots).
 Written by hack/release.sh; do not edit a section by hand.
 
+## v0.86.1 - 2026-12-27
+
+### Contract changes
+
+No contract changes.
+
+## Notes for plugin authors: v0.86.1
+
+No contract changes. `ov plugin pack`, `check` and `verify` treat the files that a check names differently. (#379)
+
+- A package holds the `docs` page of each check and the `steps` file of each manual fix now. Before, `pack` left them
+  out without a word.
+- The paths start beside `plugin.yaml`, not beside the check pack. A named file that is not there, is over 64 KiB, is a
+  link or not a regular file, or is empty or not UTF-8 is an error. Move the files, or correct their names.
+- `verify` refuses an archive that an earlier `ov` packed without these files.
+- More than 1 MiB of these files in one plugin is a warning: a host keeps no more.
+
 ## v0.86.0 - 2026-12-27
 
 ### Contract changes
