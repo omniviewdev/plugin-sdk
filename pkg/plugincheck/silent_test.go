@@ -294,6 +294,17 @@ func TestAnItemThatFillsWhatTheBackendDoesNotTake(t *testing.T) {
 			}
 			require.Equal(t, tc.want, got, report.Findings)
 			require.Empty(t, report.NotCompared)
+			// What to do is said of the mistake, not of the rule.
+			for _, f := range report.Findings {
+				switch {
+				case strings.Contains(f.Message, "does not take"), strings.Contains(f.Message, "is not text"):
+					require.Equal(t, "Fill a parameter that the action declares as text.", f.Hint)
+				case strings.Contains(f.Message, "does not fill"):
+					require.Equal(t, "Fill every parameter that the action requires and that no person types.", f.Hint)
+				case f.Rule == "action.unknown":
+					require.Equal(t, "Name an action that the backend declares.", f.Hint)
+				}
+			}
 			if tc.line > 0 {
 				require.Equal(t, "ui/src/extension.ts", report.Findings[0].File)
 				require.Equal(t, tc.line, report.Findings[0].Line)

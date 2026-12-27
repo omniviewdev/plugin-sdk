@@ -27,6 +27,9 @@ const (
 
 	// actionsSDK is the first SDK whose binaries list their actions.
 	actionsSDK = "v0.82.0"
+
+	// hintDeclared is what to do about a parameter that a host cannot fill, in place of the hint of the rule.
+	hintDeclared = "Fill a parameter that the action declares as text."
 )
 
 // onePage are the points where offers stand beside each other, with what a person calls them.
@@ -279,7 +282,7 @@ func (c *checker) checkActions(ctx context.Context, built offers) {
 			}
 			c.actionFinding(RuleActionUnknown, contract.SeverityError, action.ID, "The item "+
 				strconv.Quote(clipped(offer.ID))+" runs "+strconv.Quote(clipped(action.ID))+
-				", which the backend does not have. It has "+listOf(ids)+".")
+				", which the backend does not have. It has "+listOf(ids)+".", "")
 		default:
 			c.checkFill(offer.ID, declared[at], *action.Fill)
 		}
@@ -293,24 +296,31 @@ func (c *checker) checkFill(offer string, action contract.DescribedAction, fill 
 		switch {
 		case !slices.Contains(action.Params, name):
 			c.actionFinding(RuleActionParameter, contract.SeverityError, action.ID, item+" fills "+
-				strconv.Quote(clipped(name))+", which "+of+" does not take. It takes "+listOf(action.Params)+".")
+				strconv.Quote(clipped(name))+", which "+of+" does not take. It takes "+listOf(action.Params)+".",
+				hintDeclared)
 		case !slices.Contains(action.Text, name):
 			c.actionFinding(RuleActionParameter, contract.SeverityError, action.ID, item+" fills "+
-				strconv.Quote(clipped(name))+" of "+of+", which is not text, so the item is never offered.")
+				strconv.Quote(clipped(name))+" of "+of+", which is not text, so the item is never offered.",
+				hintDeclared)
 		}
 	}
 	for _, name := range action.Required {
 		if _, filled := fill[name]; !filled {
 			// The person is asked for what is not filled, so this may be meant.
 			c.actionFinding(RuleActionParameter, contract.SeverityWarning, action.ID, item+" does not fill "+
-				strconv.Quote(clipped(name))+", which "+of+" requires.")
+				strconv.Quote(clipped(name))+", which "+of+" requires.", "")
 		}
 	}
 }
 
-func (c *checker) actionFinding(rule string, severity contract.Severity, action, message string) {
+// actionFinding reports of an item; hint, when set, stands in place of the rule's.
+func (c *checker) actionFinding(rule string, severity contract.Severity, action, message, hint string) {
 	file, line := c.inSources(action, false)
-	c.report(StageUI, rule, severity, file, line, oneLine(message))
+	found := finding(StageUI, rule, severity, file, line, oneLine(message))
+	if hint != "" {
+		found.Hint = hint
+	}
+	c.add(found)
 }
 
 func listOf(names []string) string {
