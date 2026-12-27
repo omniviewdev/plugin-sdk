@@ -30,9 +30,16 @@ import (
 // states it only in answer, so a plugin that lists one the build lacks loses that feature and loads, and the finding
 // is a warning. The marker is read from the SDK index of this build, never inferred from the prefix of a key: a
 // capability is never negotiated, and a trait that no index marks is an error.
+//
+// The other exception is a surface whose row, in the index that is given, holds negotiated:additions: that build leaves
+// out what it does not know of the surface, so a higher revision and an item it lacks (K003, K004) are warnings.
+// Another major (K002) stays an error.
 
 // tier is the tier of the facts check.
 const tier = 1
+
+// additionsKey marks, as an item of an index row, a surface of which the build leaves out what it does not know.
+const additionsKey = NegotiatedKind + ":additions"
 
 // stageContract is the stage of the findings of this check.
 const stageContract = "contract"
@@ -169,6 +176,7 @@ func check(facts Facts, index Index, details detailSource) VerifyReport {
 	}
 	report.Findings = c.findings()
 	report.Verdict = c.verdict()
+	report.Fit, report.Reason = c.fit()
 	return report
 }
 
@@ -240,7 +248,7 @@ func newReport(subject Plugin, index Index) VerifyReport {
 	}
 	return VerifyReport{
 		Format: VerifyFormat, Subject: subject, Target: target, Tier: tier, Verdict: VerifyPass,
-		Findings: []Finding{},
+		Findings: []Finding{}, Fit: FitUnknown,
 	}
 }
 
@@ -258,6 +266,41 @@ type collector struct {
 	left       int
 	failed     bool
 	unverified bool
+	// The first thing that each kind of error was of: a newer build would have it, an older one would, or nothing
+	// says which.
+	newer, older, silent string
+}
+
+// lean keeps which way an error points: FitTooNew, FitTooOld or FitMissing.
+func (c *collector) lean(way Fit, reason string) {
+	first := &c.silent
+	switch way {
+	case FitTooNew:
+		first = &c.newer
+	case FitTooOld:
+		first = &c.older
+	case FitFits, FitMissing, FitUnknown:
+	}
+	if *first == "" {
+		*first = reason
+	}
+}
+
+// fit is which way the findings say the plugin does not fit, and what decided it.
+func (c *collector) fit() (Fit, string) {
+	switch {
+	case !c.failed && c.unverified:
+		return FitUnknown, ""
+	case !c.failed:
+		return FitFits, ""
+	case c.newer != "" && c.older == "":
+		return FitTooNew, c.newer
+	case c.older != "" && c.newer == "":
+		return FitTooOld, c.older
+	case c.silent != "":
+		return FitMissing, c.silent
+	}
+	return FitMissing, c.newer
 }
 
 func (c *collector) add(finding Finding) {
@@ -355,7 +398,7 @@ func hasKey(items []Item, key string) bool {
 func (r *reference) check(c *collector, use Use) bool {
 	at, found := r.rows[use.Surface]
 	if !found {
-		c.add(r.missing(use))
+		c.add(r.missing(c, use))
 		return true
 	}
 	if at < 0 {
@@ -367,14 +410,17 @@ func (r *reference) check(c *collector, use Use) bool {
 	}
 	hint := hintFor(row.Direction)
 	items := orderedKeys(use.Items)
+	leftOut := hasKey(row.Items, additionsKey)
 	if use.Required > row.Revision {
 		finding := Finding{
 			Stage: stageContract, Rule: "K003", Severity: SeverityError, Surface: use.Surface, Hint: hint,
 			Message: sentence("K003", "surface", shown(use.Surface), "n", strconv.Itoa(use.Required),
 				"m", strconv.Itoa(row.Revision)),
 		}
-		if lostNegotiated(use.Surface, row, items) {
+		if leftOut || lostNegotiated(use.Surface, row, items) {
 			finding.Severity = SeverityWarning
+		} else {
+			c.lean(FitTooNew, shown(use.Surface)+" needs "+strconv.Itoa(use.Required)+", has "+strconv.Itoa(row.Revision))
 		}
 		c.add(finding)
 	}
@@ -398,8 +444,11 @@ func (r *reference) check(c *collector, use Use) bool {
 			Stage: stageContract, Rule: "K004", Severity: SeverityError, Surface: use.Surface, Item: key, Hint: hint,
 			Message: sentence("K004", "item", shown(key), "surface", shown(use.Surface)),
 		}
-		if markedNegotiated(use.Surface, key) {
+		if leftOut || markedNegotiated(use.Surface, key) {
 			finding.Severity = SeverityWarning
+		} else {
+			// A name that a later revision has is told by the K003 of its surface; on its own it says no way.
+			c.lean(FitMissing, shown(key)+" is not in "+shown(use.Surface))
 		}
 		c.add(finding)
 	}
@@ -455,16 +504,27 @@ func (v *detailView) snapshot() (Snapshot, bool) {
 	return v.found, v.have
 }
 
-// missing is the finding for a surface that the index lacks: K002 when it has the name at other majors, else K001.
-func (r *reference) missing(use Use) Finding {
+// missing is the finding for a surface that the index lacks: K002 when it has the name at other majors, else K001. A
+// major above all of those the index has is of a newer build, one below all of them of an older one.
+func (r *reference) missing(c *collector, use Use) Finding {
 	name, _, _ := strings.Cut(use.Surface, "@")
 	have := r.majorsOf(name)
 	if len(have) == 0 {
+		c.lean(FitMissing, shown(use.Surface)+" is not here")
 		return Finding{
 			Stage: stageContract, Rule: "K001", Severity: SeverityError, Surface: use.Surface,
 			Message: sentence("K001", "surface", shown(use.Surface)),
 		}
 	}
+	way := FitMissing
+	switch {
+	case !validID(use.Surface):
+	case compareMajors(use.Surface, have[len(have)-1]) > 0:
+		way = FitTooNew
+	case compareMajors(use.Surface, have[0]) < 0:
+		way = FitTooOld
+	}
+	c.lean(way, shown(use.Surface)+", has "+list(have))
 	link := "docs/contract/MIGRATING.md"
 	hint := ""
 	if strings.HasPrefix(use.Surface, IndexOwnerSDK+"/") {

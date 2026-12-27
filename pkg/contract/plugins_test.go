@@ -190,6 +190,7 @@ func TestMarshalReport(t *testing.T) {
 	require.NotContains(t, string(first), `\u003c`)
 	var back contract.VerifyReport
 	require.NoError(t, json.Unmarshal(first, &back))
+	report.Reason = "" // Not part of the format.
 	require.Equal(t, report, back)
 
 	empty := contract.VerifyReport{Format: contract.VerifyFormat}
