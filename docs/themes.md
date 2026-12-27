@@ -4,13 +4,14 @@ A theme plugin can recolor the window, editor, terminal, charts, and other Omniv
 
 ## Quickstart
 
-Download `ov` from the [SDK releases](https://github.com/omniviewdev/plugin-sdk/releases), verify it, and put it on `PATH`. [The `ov` guide](ov.md) names the archives and shows the checksum check. The theme commands are the `ov theme` group.
-
-To build from source, run this in the SDK checkout with the Go version in [`go.mod`](../go.mod), then put Go's binary install directory on `PATH`:
+The theme commands are the `ov theme` group. `ov` has no download yet: build it, with [Go](https://go.dev/dl/), from a clone of the SDK.
 
 ```sh
-GOWORK=off go install ./cmd/ov
+git clone --depth 1 https://github.com/omniviewdev/plugin-sdk
+(cd plugin-sdk && go install ./cmd/ov)
 ```
+
+That puts `ov` in `$(go env GOPATH)/bin`, which has to be on your `PATH`. [The `ov` guide](ov.md#install) has the way for a plugin that holds `ov` as a tool of its own.
 
 Put Node.js on `PATH` for author commands that compile themes: `new`, `lint`, `report`, `pack`, `preview`, `export`, VS Code import, and DTCG import with `--base`. `ov` includes the compiler and does not require Omniview or a host source checkout. Only preview rendering needs Chromium or Chrome. Installing and using a finished theme in Omniview does not require Node.js or Chromium.
 

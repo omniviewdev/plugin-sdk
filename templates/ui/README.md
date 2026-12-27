@@ -3,7 +3,7 @@
 A plugin for [Omniview](https://github.com/omniviewdev/omniview) that is only UI: one page that lists the plugin's own notes, and a **Note** tab on each Kubernetes Deployment. It has no backend. Copy this folder, rename it, change it, and replace this file with your own: it goes into the archive you publish.
 
 ```sh
-git clone https://github.com/omniviewdev/plugin-sdk
+git clone --depth 1 https://github.com/omniviewdev/plugin-sdk
 cp -R plugin-sdk/templates/ui my-plugin
 cd my-plugin/ui
 pnpm install
@@ -53,7 +53,7 @@ Omniview runs `pnpm run dev` in `ui/`, and an edit shows without a reload.
 
 ## Pack it
 
-`ov` is the plugin author's tool. It has no download yet, and `go install …@latest` cannot install it, so build it from the clone. This needs [Go](https://go.dev/dl/):
+`ov` is the plugin author's tool. It has no download yet, and `go install …@latest` cannot install it, so build it from the clone. This needs [Go](https://go.dev/dl/), and `$(go env GOPATH)/bin` on your `PATH`. From the folder that holds both `plugin-sdk` and `my-plugin`:
 
 ```sh
 (cd plugin-sdk && go install ./cmd/ov)    # puts ov in "$(go env GOPATH)/bin"

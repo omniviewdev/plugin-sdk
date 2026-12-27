@@ -73,33 +73,29 @@ An archive may be 1 GiB, compressed and not, and hold 16,384 entries of regular 
 
 ## Install
 
-Download the archive for your system from the [SDK releases](https://github.com/omniviewdev/plugin-sdk/releases) page, from the first release that lists `ov_<version>_<goos>_<goarch>` files. Earlier releases have no `ov`.
-
-| System | Archive |
-| --- | --- |
-| macOS | `ov_<version>_darwin_<goarch>.tar.gz` |
-| Linux | `ov_<version>_linux_<goarch>.tar.gz` |
-| Windows | `ov_<version>_windows_<goarch>.zip` |
-
-Use `amd64` for x86-64 and `arm64` for ARM64, including Apple silicon. `<version>` has no leading `v`.
-
-Check the archive against the release's `SHA256SUMS` file before you extract it:
+`ov` has no download yet: no SDK release holds its files. Build it, with [Go](https://go.dev/dl/), from a clone of the SDK:
 
 ```sh
-shasum -a 256 --check --ignore-missing SHA256SUMS
+git clone --depth 1 https://github.com/omniviewdev/plugin-sdk
+cd plugin-sdk
+go install ./cmd/ov
 ```
 
-On Linux, `sha256sum --check --ignore-missing SHA256SUMS` does the same. In PowerShell, compare `(Get-FileHash <archive>).Hash` with the line for that archive. Extract the archive and put `ov` (`ov.exe` on Windows) on `PATH`. The archive holds the binary and `LICENSE`.
+That puts `ov` in `$(go env GOPATH)/bin`, which has to be on your `PATH`.
 
-`ov --version` prints the release version. A binary built from a source checkout prints the module version Go records, or `(devel)`.
-
-### Build from source
-
-`go install github.com/omniviewdev/plugin-sdk/cmd/ov@<version>` does not work while the SDK replaces `google.golang.org/grpc` with the omniviewdev fork in [`go.mod`](../go.mod). Build from a checkout instead, with the Go version in `go.mod`:
+A plugin can instead hold `ov` as a tool of its own, in a `tools/ov` module, without a clone. In the plugin's folder:
 
 ```sh
-GOWORK=off go build -o ov ./cmd/ov
+mkdir -p tools/ov
+(cd tools/ov && go mod init tools/ov && go get -tool github.com/omniviewdev/plugin-sdk/cmd/ov@latest)
+go build -C tools/ov -o "$PWD/ov" github.com/omniviewdev/plugin-sdk/cmd/ov
 ```
+
+The `go.mod` and `go.sum` of `tools/ov` hold the SDK release, so commit them; a plugin that has them needs the last command alone.
+
+`go install github.com/omniviewdev/plugin-sdk/cmd/ov@<version>` does not work: the SDK's [`go.mod`](../go.mod) replaces modules with the omniviewdev forks, and `go install` refuses such a module.
+
+`ov --version` prints the module version that Go records for the build, or `(devel)`.
 
 ## Exit status and errors
 
@@ -116,7 +112,7 @@ On failure `ov` writes one line, `code: message`, to standard error. A command t
 
 ## Releases
 
-A person builds the release archives by hand at each SDK tag and uploads them. No workflow does it.
+No SDK release holds `ov` archives yet, and no workflow builds them. A person builds them by hand for a tag and uploads them:
 
 ```sh
 scripts/release-ov.sh <version> dist
