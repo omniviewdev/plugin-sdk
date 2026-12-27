@@ -2,6 +2,7 @@ package resourcev2
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"runtime/debug"
@@ -326,7 +327,7 @@ func (c *Controller[T]) StartConnection(ctx context.Context, id string) (status 
 	}
 	connection = cloneConnection(connection)
 	lifecycleLogger().Infow(ctx, "connection started", "connection_id", id)
-	return types.ConnectionStatus{Connection: &connection, Status: types.ConnectionStatusConnected}, nil
+	return types.ConnectionStatus{Connection: &connection, Status: types.ConnectionStatusConnected, ClientID: s.id}, nil
 }
 
 // startSlotLocked publishes one pending generation under mu. stopSlot owns its
@@ -342,7 +343,7 @@ func (c *Controller[T]) startSlotLocked(
 	if err != nil {
 		return nil, false, err
 	}
-	s := &clientSlot[T]{connection: connection, ready: make(chan struct{}), catalogNonce: nonce}
+	s := &clientSlot[T]{connection: connection, ready: make(chan struct{}), catalogNonce: nonce, id: rand.Text()}
 	//nolint:gosec // G118: stopSlot cancels and drains the owned generation.
 	s.ctx, s.cancel = context.WithCancel(c.ctx)
 	session, _ := SessionFromContext(ctx)
@@ -471,7 +472,7 @@ func (c *Controller[T]) GetConnectionStatus(ctx context.Context, id string) (typ
 		c.mu.Unlock()
 		return types.ConnectionStatus{}, NewError("NOT_FOUND", "Connection was not loaded.")
 	}
-	state := types.ConnectionStatusDisconnected
+	state, clientID := types.ConnectionStatusDisconnected, ""
 	if c.failedStarts[id] {
 		state = types.ConnectionStatusFailed
 	}
@@ -480,7 +481,7 @@ func (c *Controller[T]) GetConnectionStatus(ctx context.Context, id string) (typ
 		select {
 		case <-slot.ready:
 			if slot.err == nil {
-				state = types.ConnectionStatusConnected
+				state, clientID = types.ConnectionStatusConnected, slot.id
 			} else {
 				state = types.ConnectionStatusFailed
 			}
@@ -490,7 +491,7 @@ func (c *Controller[T]) GetConnectionStatus(ctx context.Context, id string) (typ
 	}
 	c.mu.Unlock()
 	owned := cloneConnection(connection)
-	return types.ConnectionStatus{Connection: &owned, Status: state}, nil
+	return types.ConnectionStatus{Connection: &owned, Status: state, ClientID: clientID}, nil
 }
 
 // CheckConnection optionally probes a configured profile under an active lease.
@@ -520,8 +521,12 @@ func (c *Controller[T]) CheckConnection(ctx context.Context, id string) (status 
 	defer done()
 	session, _ := SessionFromContext(ctx)
 	connection = *session.Connection
+	// The leased client is the one that is checked: s may have retired since.
+	held, _ := ctx.Value(catalogSlotKey{}).(*clientSlot[T])
 	if c.cfg.Lifecycle.CheckConnection == nil {
-		return types.ConnectionStatus{Connection: &connection, Status: types.ConnectionStatusConnected}, nil
+		return types.ConnectionStatus{
+			Connection: &connection, Status: types.ConnectionStatusConnected, ClientID: held.id,
+		}, nil
 	}
 	status, err = c.cfg.Lifecycle.CheckConnection(ctx, connection, client)
 	if err == nil {
@@ -535,6 +540,7 @@ func (c *Controller[T]) CheckConnection(ctx context.Context, id string) (status 
 		owned.FormerIDs = claimOf(owned.ID, owned.FormerIDs)
 		status.Connection = &owned
 	}
+	status.ClientID = held.id
 	return status, err
 }
 

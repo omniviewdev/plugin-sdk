@@ -46,7 +46,7 @@ var extensionFeatures = []resourcev2.Feature{
 	resourcev2.FeatureDeletesContents, resourcev2.FeatureSessionProgress, resourcev2.FeatureTypePlural,
 	resourcev2.FeatureActionAgentOnly, resourcev2.FeatureActionReversedBy, resourcev2.FeatureStartRefusal,
 	resourcev2.FeatureConnectionWait,
-	resourcev2.FeatureStreamWriteProof,
+	resourcev2.FeatureStreamWriteProof, resourcev2.FeatureConnectionClientID,
 }
 
 // dutyFeatures are the traits that ask a host to do something with what it is sent. A host that does not do it would

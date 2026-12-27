@@ -392,6 +392,10 @@ type ConnectionStatus struct {
 	Details string `json:"details"`
 	// WaitsFor is what a PENDING status waits for, if the plugin says so. Empty is not said.
 	WaitsFor ConnectionWait `budget:"free-when-absent" json:"waitsFor,omitempty"`
+	// ClientID names the client that the status of a start, a check or a status read speaks of: equal is the same
+	// client, different is another one, and empty is not said. It is 1 to 64 of [A-Za-z0-9._-], holds no secret and is
+	// derived from none.
+	ClientID string `budget:"free-when-absent" json:"clientId,omitempty"`
 }
 
 // ConnectionWait is what a connection that is PENDING waits for: a code, and never words. The

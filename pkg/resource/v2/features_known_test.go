@@ -71,6 +71,7 @@ func TestNegotiatedFeaturesAreAnnouncementGated(t *testing.T) {
 		resourcev2.FeatureActionAgentOnly, resourcev2.FeatureActionReversedBy,
 		resourcev2.FeatureStartRefusal,
 		resourcev2.FeatureConnectionWait,
+		resourcev2.FeatureConnectionClientID,
 		resourcev2.FeatureStreamWriteProof,
 	} {
 		require.Contains(t, negotiated, announced)

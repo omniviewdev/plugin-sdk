@@ -94,7 +94,7 @@ func encodeConnectionResult(
 	if err := bindConnectionResult(in.Operation, in.Id, value); err != nil {
 		return nil, err
 	}
-	value, err := connectionForHost(ctx, waitForHost(ctx, in.GetOperation(), value))
+	value, err := connectionForHost(ctx, statusForHost(ctx, in.GetOperation(), value))
 	if err != nil {
 		return nil, err
 	}
@@ -167,7 +167,7 @@ func (c *Client) connection(ctx context.Context, operation, id string, out any, 
 		return err
 	}
 	if status, ok := out.(*types.ConnectionStatus); ok {
-		*status = saidWait(*status)
+		*status = saidStatus(*status)
 	}
 	c.received(out)
 	return bindConnectionResult(operation, id, out)
