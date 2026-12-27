@@ -59,7 +59,8 @@
 // CheckWithFolder or CheckDocumentWithFolder, or a directory given to CheckWithSnapshots, which looks in the directory
 // only); without one it is unverifiable, a finding of its own, never a pass. A plugin built before facts existed
 // (Kubernetes and AWS today) has no document, which is K007 and unverified: not the same as incompatible. A file that
-// is there and cannot be read, empty included, fails the verdict and leaves the fit unknown; an index that cannot be believed is the
+// is there and cannot be read, empty included, fails the verdict and leaves the fit unknown; an index
+// that cannot be believed is the
 // checker's failure, a warning with the verdict unverified. Nothing that could not be read is a pass.
 // ManifestFindings adds K009 for what the manifest loader refused. A host acts on VerifyReport.Fit (Fit.Refuses); the
 // verdict, and VerifyReport.Refused, are what an author's tools act on.

@@ -18,7 +18,8 @@ import (
 //   - It reads nothing but its arguments: no file, no network. The embedded index and snapshots are memory, and each
 //     is parsed once per process.
 //   - The answer is conservative. A surface or item the index lacks, another major, and a revision above the build's
-//     are errors, and an error fails the verdict; a plugin with no facts, an index that cannot be believed and an item that
+//     are errors, and an error fails the verdict; a plugin with no facts, an index that cannot be believed and an
+//     item that
 //     cannot be resolved are not the plugin's fault and are not refused, but they are never a pass: the verdict is
 //     unverified and a finding says why.
 //
