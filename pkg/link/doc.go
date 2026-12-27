@@ -10,10 +10,10 @@
 // The package states one surface. These are its items, and a change to any of them is a change to the surface:
 //
 //   - The kinds: the names of [Core], each with its [Cardinality], its [Strength] and its normalizer
-//     ([Kind.Normalize]). The eighteen core kinds are aws.arn, aws.account, aws.ec2.instance, aws.ebs.volume,
-//     aws.efs.filesystem, aws.efs.accesspoint, aws.vpc.id, aws.elb.dns, aws.profile, k8s.cluster, dns.name,
-//     ip.address, http.origin, x509.spki, oci.repository, oci.digest, git.commit and
-//     git.repository.
+//     ([Kind.Normalize]). The twenty-two core kinds are aws.arn, aws.account, aws.ec2.instance, aws.ebs.volume,
+//     aws.efs.filesystem, aws.efs.accesspoint, aws.vpc.id, aws.elb.dns, aws.profile, ceph.fsid, ceph.host,
+//     ceph.pool, ceph.rbd.image, k8s.cluster, dns.name, ip.address, http.origin, x509.spki, oci.repository,
+//     oci.digest, git.commit and git.repository.
 //   - The kinds a plugin adds under its own name: [KindSpec] and its [Form]s, [NewKind].
 //   - The declarations: [KeyField] of a resource type, with its [KeyCondition], [ConnectionKey] of a connection,
 //     [Declarations] and [Validate].
@@ -102,6 +102,44 @@
 // git.repository reads the URL of a Git repository in the forms of Git, of Flux, of Argo CD and of a Terraform module
 // source, and writes "host/path". The path keeps its case except on github.com, gitlab.com and bitbucket.org, and
 // nothing of a user or a password is written.
+//
+// ceph.fsid reads the identifier of a Ceph cluster, its fsid, a UUID. The other Ceph kinds write "<fsid>/<name>", so
+// that a pool "rbd" or a host "pve1" of two clusters are two values. They are written by what both sides know. A
+// plugin that reads the Proxmox VE storage configuration knows names and not identifiers, and a Ceph plugin knows both,
+// so the kinds use the names that Proxmox VE has:
+//
+//   - ceph.pool is "<fsid>/<pool name>". The name keeps its case. A pool has a numeric id that never changes and is
+//     never reused, but the storage configuration of Proxmox VE holds the name ("pool" of an rbd storage), so
+//     only the name lets it hold or refer to the key. A pool that is renamed ("ceph osd pool rename") is a new value:
+//     the storage that names the old name then points at no pool, which is true.
+//   - ceph.rbd.image is "<fsid>/<pool>/<image>", or "<fsid>/<pool>/<namespace>/<image>" for an image in a namespace
+//     (the default namespace has no segment). Proxmox VE knows the pool and the namespace from the storage and the
+//     image from the volume name ("vm-100-disk-0"), and does not know the id of the image (the "id" of "rbd info"),
+//     which survives a rename. A name never holds "/" or "@", so the parts are unambiguous. An image that is renamed
+//     is a new value. The image is the part of the volume name of Proxmox VE after the last "/": a linked clone is the
+//     volume "base-9000-disk-0/vm-101-disk-0" and its key is "<fsid>/<pool>/vm-101-disk-0". The key
+//     "<fsid>/<pool>/base-9000-disk-0/vm-101-disk-0" is another thing, an image in the namespace "base-9000-disk-0",
+//     and the kind cannot tell the two apart, so a plugin that writes the volume name whole links no image. The
+//     "base-.../" part names the parent, which a link to it would hold.
+//   - ceph.host is "<fsid>/<host>", where host is one label of a host name in lower case, as "hostname -s" writes it. A
+//     CRUSH host bucket takes that name by default (crush_location), and Proxmox VE names a node after its host name.
+//     A name with dots is refused, never cut at the first dot, so a bucket named by a fully qualified name has no key.
+//
+// These kinds never trim a name, and refuse one with a space at either end, in any position: "vm-1" and "vm-1 " are
+// never one key, also with U+00A0, U+0085, U+2003 and U+3000. (A key field with a separator trims each item before its
+// kind reads it, as for every kind.) No space comes between the fsid and the "/"; only a lone ceph.fsid loses the space
+// around it, as every UUID does. The nil UUID and the maximum UUID are no fsid. Invisible characters inside a name,
+// such as U+200B, stay exact matches, for Ceph permits them.
+//
+// Who holds and who refers. The Ceph plugin holds ceph.fsid on its connection and its cluster record, and ceph.host,
+// ceph.pool and ceph.rbd.image on its hosts, pools and images. Proxmox VE refers to them (with a relationship) from a
+// node, a storage and a guest disk, and holds none of the four. A record that holds ceph.fsid would be one thing with
+// the Ceph cluster, so the cluster record of Proxmox VE refers to it. A [ConnectionKey] has no relationship and is
+// always held, so a Proxmox VE connection never lists ceph.fsid.
+// A storage names its pool by its "pool" option, which a storage of type rbd may omit (the pool is then
+// "rbd"); a cephfs storage has no pool option, so it makes no ceph.pool key. An external cluster has "monhost" in
+// storage.cfg and no fsid: its author obtains the fsid or writes no key. A connection that lists one malformed key
+// makes the whole list of connections fail, as for every kind ([ValidateConnectionKeys]).
 //
 // A key of a core kind that a reader of an earlier SDK does not have is not sent to it
 // (pkg/resource/v2/plugin), since it would refuse the whole catalog or list of connections.
