@@ -681,7 +681,12 @@ func (c *Check) expression(
 		c.failf(errs, field, "%s", err)
 		return nil, nil
 	}
-	prog, err := env.Program(checked, append(slices.Clone(options), orderLiterals())...)
+	options = append(slices.Clone(options), orderLiterals())
+	// What judges a subject is run once with the bindings unknown, before any of them is read (binding.decide).
+	if len(c.bindings) > 0 {
+		options = append(options, cel.EvalOptions(cel.OptPartialEval))
+	}
+	prog, err := env.Program(checked, options...)
 	if err != nil {
 		c.failf(errs, field, "the expression cannot be run")
 		return nil, nil

@@ -96,6 +96,7 @@ func (b *binding) verdicts(
 	b.meter, b.reasonMeter = meter{spent: 0}, meter{spent: 0}
 	clear(b.act.bound)
 	clear(b.evalMemo)
+	b.unread, b.blocked = b.unread[:0], noFailure()
 	b.now = r.now
 	b.act = activation{self: b.self, params: r.params, now: nil, element: nil, as: "", bound: b.act.bound}
 	if p.check.step > 0 {
@@ -138,7 +139,11 @@ func (b *binding) verdicts(
 				Evaluation{Check: p.check.data.ID, Part: nil, Result: cleared},
 			), 0, nil
 		}
-		return append(dst, Evaluation{Check: p.check.data.ID, Part: nil, Result: b.judge(ctx, p)}), b.meter.spent, nil
+		result := b.judge(ctx, p)
+		if b.blocked.failed() {
+			return append(dst, b.unknown(p, b.blocked)), b.meter.spent, nil
+		}
+		return append(dst, Evaluation{Check: p.check.data.ID, Part: nil, Result: result}), b.meter.spent, nil
 	}
 	return b.judgeEach(ctx, p, r.fired, dst)
 }
@@ -149,7 +154,7 @@ func (b *binding) verdicts(
 func (b *binding) judge(ctx context.Context, p *Program) check.Result {
 	before := b.meter.spent
 	var result check.Result
-	value, fail := b.run(p.when)
+	value, fail := b.decide(ctx, p, p.when, true)
 	switch {
 	case fail.failed():
 		result = unknownResult(fail)
@@ -213,7 +218,7 @@ func (b *binding) judgeEach(
 ) ([]Evaluation, uint64, error) {
 	each := p.check.data.Each
 	start := len(dst)
-	value, fail := b.run(p.in)
+	value, fail := b.decide(ctx, p, p.in, false)
 	if fail.failed() {
 		return append(dst, b.unknown(p, fail)), b.meter.spent, nil
 	}
@@ -249,7 +254,7 @@ func (b *binding) judgeEach(
 		}
 		spentBefore := b.meter.spent
 		b.act.element = list.Get(i)
-		name, keyFail := b.keyOf(p)
+		name, keyFail := b.keyOf(ctx, p)
 		if keyFail.failed() {
 			return append(dst[:start], b.unknown(p, keyFail)), b.meter.spent, nil
 		}
@@ -261,6 +266,10 @@ func (b *binding) judgeEach(
 			}
 		}
 		result := b.judge(ctx, p)
+		// A binding that cannot be read leaves no element judged, as a list that cannot be.
+		if b.blocked.failed() {
+			return append(dst[:start], b.unknown(p, b.blocked)), b.meter.spent, nil
+		}
 		// The cost of an element is its key and its judgment.
 		result.Cost = b.meter.spent - spentBefore
 		dst = append(
@@ -283,8 +292,8 @@ func comparePart(a, b resourcev2.Part) int {
 
 // keyOf evaluates the key of the element in the activation: the name of its part.
 // Two elements may not have the same key, because a finding is one per part.
-func (b *binding) keyOf(p *Program) (string, failure) {
-	value, fail := b.run(p.key)
+func (b *binding) keyOf(ctx context.Context, p *Program) (string, failure) {
+	value, fail := b.decide(ctx, p, p.key, false)
 	if fail.failed() {
 		return "", fail
 	}

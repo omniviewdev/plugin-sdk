@@ -41,11 +41,14 @@
 // # Bindings
 //
 // An expression reads each binding of its check (check.Binding) as a variable with the binding's name. The
-// Subject's BindingReader gives the values. Every declared binding is read once in an evaluation, before any
-// program runs, in the order of the names; one that cannot be read makes the evaluation unknown with its
-// reason, never a clear. One that only explains names (Read.LinkOnly) is the exception: it is no part of a
-// verdict and is not read. A variable of a macro shadows a binding of its name. The shapes are those of package
-// check, and testdata/bindings pins them:
+// Subject's BindingReader gives the values, and it is asked only when the verdict needs them: the predicate, the
+// list of Each and its key are first run with the bindings unknown (CEL partial evaluation). Where the predicate
+// is false whatever they hold, the result is clear and nothing is read, so a binding that cannot be read does not
+// make it unknown. Else every binding of the check is read, once in an evaluation and in the order of the names,
+// and the expression is run again: one that cannot be read then makes the evaluation unknown with its reason,
+// never a clear, also where the predicate was true without it, since what a check says of what it found reads
+// them. One that only explains names (Read.LinkOnly) is no part of a verdict and is not read. A variable of a
+// macro shadows a binding of its name. The shapes are those of package check, and testdata/bindings pins them:
 //
 //   - related: a list of {type, name, relation, direction, facts}, at most related.max, or
 //     check.MaxRelatedNodes
