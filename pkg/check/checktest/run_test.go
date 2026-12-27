@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -266,6 +267,25 @@ func TestTheLinksOfAFixtureAreHeld(t *testing.T) {
 	got := run(t, map[string]string{"f.yaml": header + missing}, cause(), effect())
 	if len(got) == 0 {
 		t.Error("a binding that cannot be read passed")
+	}
+	// A reason that is expected is held filled.
+	reasoned := cause()
+	reasoned.Explains[0].Reason = "it is {self.facts.status}"
+	expected := strings.Replace(linked, "  outcome: fire\n", "  outcome: fire\n  reasons: [it is failed]\n", 1)
+	if said := run(t, map[string]string{"f.yaml": header + expected}, reasoned, effect()); len(said) != 0 {
+		t.Error(said)
+	}
+	other := strings.Replace(expected, "[it is failed]", "[it is slow]", 1)
+	wants(t, "another reason", run(t, map[string]string{"f.yaml": header + other}, reasoned, effect()),
+		"reasons", "it is failed", "it is slow")
+	// A binding is given no more objects than its max.
+	bounded := cause()
+	bounded.Bind["owners"].Related.Max = 1
+	twice := strings.Replace(linked, "related: [{subject: slow, relation: owns, direction: in}]",
+		"related: [{subject: slow, relation: owns, direction: in}, {subject: mute, relation: owns, direction: in}]", 1)
+	said := run(t, map[string]string{"f.yaml": header + twice}, bounded, effect())
+	if !slices.ContainsFunc(said, func(f string) bool { return strings.Contains(f, "gives at most 1") }) {
+		t.Errorf("max: %q", said)
 	}
 	// The check fires and reaches nothing: only the link is missing.
 	none := strings.Replace(linked, "related: [{subject: slow, relation: owns, direction: in}]", "related: []", 1)
