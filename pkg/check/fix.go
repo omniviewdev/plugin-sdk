@@ -22,7 +22,8 @@ type Fix struct {
 	Rollback *Rollback `json:"rollback,omitempty" yaml:"rollback,omitempty"`
 	// Automation says whether a person may allow the fix to run without being asked. It is never when empty.
 	Automation Automation `json:"automation,omitempty" yaml:"automation,omitempty"`
-	// Steps is the path of a Markdown file in the pack, for a manual fix. It is empty for an action fix.
+	// Steps is the Markdown file of a manual fix. It is a path from the plugin's folder, the one that holds
+	// plugin.yaml, and not from the file of the check pack. It is empty for an action fix.
 	Steps string `json:"steps,omitempty" yaml:"steps,omitempty"`
 }
 

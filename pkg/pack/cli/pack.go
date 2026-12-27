@@ -38,6 +38,11 @@ func packCommand() *cobra.Command {
 					return failure(cmd, err)
 				}
 			}
+			for _, finding := range result.Warnings {
+				if _, err = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s %s\n", finding.Rule, finding.Message); err != nil {
+					return failure(cmd, err)
+				}
+			}
 			for _, written := range result.Written {
 				if _, err = fmt.Fprintln(cmd.OutOrStdout(), written); err != nil {
 					return failure(cmd, err)
