@@ -55,7 +55,11 @@ func Verify(ctx context.Context, opts VerifyOptions) (contract.VerifyReport, err
 		}
 		opts.App, opts.Host = app, ""
 	case opts.Host != "":
-		opts.Host = contractFolder(opts.Host)
+		dir, err := contractFolder(opts.Host)
+		if err != nil {
+			return none, err
+		}
+		opts.Host = dir
 	}
 	if opts.buildInfo == nil {
 		opts.buildInfo = guardedBuildInfo

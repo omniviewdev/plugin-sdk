@@ -134,7 +134,11 @@ func Build(ctx context.Context, opts Options) (Result, error) {
 		}
 		opts.Host, opts.HostSDK = dir, filepath.Join(dir, "sdk")
 	case opts.Host != "":
-		opts.Host = contractFolder(opts.Host)
+		dir, err := contractFolder(opts.Host)
+		if err != nil {
+			return Result{}, err
+		}
+		opts.Host = dir
 	}
 	p, err := readPlugin(ctx, &opts)
 	if err != nil {
