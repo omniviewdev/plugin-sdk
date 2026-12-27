@@ -42,7 +42,11 @@ func (c *checker) checkOwner(path string) {
 		return
 	}
 	if owner.Exports != nil && owner.Exports.Connections != nil {
-		c.exported = append(c.exported, exporter{id: owner.ID, types: owner.Exports.Connections.ResourceTypes})
+		var lent []string
+		for _, grant := range owner.Exports.Connections.AsGrants() {
+			lent = append(lent, grant.ResourceTypes...)
+		}
+		c.exported = append(c.exported, exporter{id: owner.ID, types: lent})
 	}
 	warn := func(message string) {
 		c.report(StageManifest, RuleNotExported, contract.SeverityWarning, manifestName, 0, message)

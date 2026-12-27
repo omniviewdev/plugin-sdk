@@ -172,6 +172,11 @@ func TestATypeOneLetterFromOneThatIsAskedForIsNamed(t *testing.T) {
 	i := slices.IndexFunc(report.Findings, func(f contract.Finding) bool { return f.Rule == "types.near" })
 	require.Equal(t, "If both mean the same, write them the same.", report.Findings[i].Hint)
 	require.Equal(t, plugincheck.StageManifest, report.Findings[i].Stage)
+	// A type that the owner lends in one of its grants is a type of its own, not a slip.
+	owner := write(t, map[string]string{"plugin.yaml": "id: kubernetes\nexports:\n  connections:\n" +
+		"    grants:\n      - {operations: [get], resource_types: [\"k8s:karpenter.sh/nodepool\"]}\n"})
+	report = check(t, plugincheck.Options{Dir: write(t, plugin), Quick: true, Owners: []string{owner}})
+	require.NotContains(t, strings.Join(silent(report), "\n"), "types.near")
 }
 
 func TestAGroupAPluginAndALabelOneLetterOffAreNamed(t *testing.T) {
