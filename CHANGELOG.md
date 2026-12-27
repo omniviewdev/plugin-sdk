@@ -3,6 +3,54 @@
 The contract changes of each release of the SDK, from the snapshots of its surfaces (pkg/contract/snapshots).
 Written by hack/release.sh; do not edit a section by hand.
 
+## v0.85.0 - 2026-12-27
+
+### Contract changes
+
+- `sdk/manifest@1`: revision 5 → 6, 1 item added
+- `sdk/resource@5`: revision 25 → 26, 6 items added
+
+## Notes for plugin authors: v0.85.0
+
+No surface major moved, and nothing has to change in a plugin. What is new in the contract is sent only to a host that
+announces it, or is a manifest key.
+
+### A shared sign-in
+
+`types.Connection.UnpromptedSignIn` is an opaque key of the sign-in that a connection uses, stated only where a start
+with it asks nobody: one value, so never one word without the other. It is sent only to a host that announced
+`FeatureConnectionUnpromptedSignIn`. See [sign in once](docs/connections.md). (#364)
+
+### What stands now, in the form of a planned action
+
+`SchemaProperty.Path` is a JSON Pointer (RFC 6901) below the root of the chosen object's body: the host shows what stands
+there in the field, and no code of the plugin runs. Only a string, number, integer or boolean parameter of an action with
+`Accepts` has one, with no `Default` and not in `Required`; anywhere else the descriptor is refused. A host from before it
+is sent the action without the paths. A pointer is one place. (#367, #370)
+
+### Suggested actions
+
+An export may name, in `exports.connections.actions`, its own actions that a fix of another plugin's check may suggest,
+on a type it lends for `update`. Without the list no action is open. A list holds 1 to 100 action ids. Omniview 0.36
+ignores the key; a host built with an earlier SDK after 0.36 refuses it as unknown. (#366)
+
+### Checks of another plugin's types
+
+A plugin of only checks may require another plugin's connections, to read (`catalog`, `get`, `enumerate`), with
+`min_ide_version: 0.37.0` or later. `update` is refused. `check.not-run` now warns of a check of a type that `requires`
+does not ask to `enumerate`. The host needs its own fix to take such a plugin. See [checks on a shared
+type](docs/connections.md#checks-on-a-shared-type). (#369)
+
+### Views
+
+- `ov view check` and `ov plugin check` (rule `views.provider`) warn of a view whose `provider` is another plugin: the
+  app draws a view only of a plugin's own types. A view file that is no YAML says what is wrong. (#365)
+- A word of a later view format now costs the section that holds it, not the file: a host that reads with `Drawn` leaves
+  that section out and draws the rest. For an author nothing changes: `check` and `pack` report every such word as an
+  error. (#371)
+- A plugin with views still fails `ov plugin check` against the runtime that `ov plugin new` pins, which does not know
+  views. (#365)
+
 ## v0.84.0 - 2026-12-27
 
 ### Contract changes
