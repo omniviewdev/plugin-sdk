@@ -199,8 +199,9 @@ func createPlugin(cmd *cobra.Command, id string, opts newOptions, h newHooks) er
 		return cliexit.Exit(cliexit.StatusFailure)
 	}
 	if !opts.noInstall {
-		for _, step := range installs(folder, opts.kind) {
-			if err = install(cmd, step, h); err != nil {
+		steps := installs(folder, opts.kind)
+		for i := range steps {
+			if err = install(cmd, steps[i:], h); err != nil {
 				return err
 			}
 		}
@@ -431,7 +432,8 @@ func writePlugin(folder string, mayExist bool, files []pluginFile, h newHooks) (
 	err = c.Mkdir(uiDir)
 	for i := 0; err == nil && i < len(files); i++ {
 		file := files[i]
-		if file.name == readmeName && slices.Contains(kept, readmeName) {
+		// What the repository already has is the author's: its README and its .gitignore stay.
+		if slices.Contains(kept, file.name) {
 			continue
 		}
 		if dir := path.Dir(file.name); dir != "." {
@@ -559,8 +561,14 @@ func installs(folder, kind string) []step {
 	return []step{tidy, pnpm}
 }
 
-func install(cmd *cobra.Command, s step, h newHooks) error {
-	later := "; the files are kept. Run " + s.command()
+// install runs the first of the steps that are left, and says all of them when it fails.
+func install(cmd *cobra.Command, left []step, h newHooks) error {
+	s := left[0]
+	commands := make([]string, len(left))
+	for i, next := range left {
+		commands[i] = next.command()
+	}
+	later := "; the files are kept. Run " + strings.Join(commands, ", then ")
 	program, err := exec.LookPath(s.program)
 	if err != nil {
 		return cliexit.Fail(cliexit.StatusFailure, "install", s.program+" was not found ("+s.missing+")"+later)
@@ -603,7 +611,8 @@ func lastLines(output []byte, n int) string {
 	lines := strings.Split(strings.TrimRight(escapes.ReplaceAllString(string(output), ""), "\r\n"), "\n")
 	var out strings.Builder
 	for _, line := range lines[max(0, len(lines)-n):] {
-		if line = strings.TrimRight(printable(line), " ?"); line != "" {
+		// A tab is how go sets a reason apart, not something to replace with a mark.
+		if line = strings.TrimRight(printable(strings.ReplaceAll(line, "\t", " ")), " ?"); line != "" {
 			out.WriteString("  " + line + "\n")
 		}
 	}

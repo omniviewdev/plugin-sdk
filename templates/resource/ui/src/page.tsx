@@ -8,10 +8,10 @@ export function Overview() {
       <Stack pad={16} gap={12}>
         <SectionCard title="Notes" pad actions={<Link to={{ page: 'omniview.schema', params: { type: 'note' } }}>Open notes</Link>}>
           <KeyValue
-            labelWidth={130}
+            labelWidth={160}
             rows={[
-              { label: 'Data', value: 'pkg/provider.go', mono: true },
-              { label: 'This page', value: 'ui/src/page.tsx', mono: true },
+              { label: 'Change the notes in', value: 'pkg/provider.go', mono: true },
+              { label: 'Change this page in', value: 'ui/src/page.tsx', mono: true },
             ]}
           />
         </SectionCard>

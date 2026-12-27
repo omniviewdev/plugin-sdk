@@ -67,7 +67,7 @@ Replace `notes`, and then `listNotes` and `getNote`, with what your plugin reads
 go test ./...
 ```
 
-The tests connect, read the catalog, list a page at a time, read one note both ways, and hold the columns to the schema. They does not test gRPC, installation or permission: a host does those.
+The tests connect, read the catalog, list a page at a time, read one note both ways, and hold the columns to the schema. They do not test gRPC, installation or permission: a host does those.
 
 The app's list needs no page code. `ui/src/entry.ts` opens it with one sidebar entry. Declare no `landing` beside it: the app sends every entry that names no connection to the landing.
 
@@ -115,6 +115,8 @@ Linking is a step a person takes in the app, because Omniview builds and runs co
 3. Pick the folder that holds `plugin.yaml` and `pkg/`.
 4. Confirm with **Link folder**. No plugin with the id `notes` may be installed already.
 5. Open the plugin from the rail and choose **Notes** in its sidebar.
+
+When something fails, a build error is under **Show build output** on the plugin's page, and what the running plugin writes to standard error is in `~/.omniview/logs/plugin.notes.log`.
 
 A development build of Omniview offers the same link from a terminal (`omniview-dev plugin dev link --path <folder> --workspace <workspace> --wait`); see the [development CLI guide](https://github.com/omniviewdev/omniview/blob/main/docs/development-cli.md).
 

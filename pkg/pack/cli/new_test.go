@@ -167,6 +167,7 @@ func TestNewInAFreshRepositoryKeepsItsFiles(t *testing.T) {
 	require.NoError(t, os.WriteFile(".git/HEAD", []byte("ref: refs/heads/main\n"), 0o600))
 	require.NoError(t, os.WriteFile("README.md", []byte("my own readme"), 0o600))
 	require.NoError(t, os.WriteFile("LICENSE", []byte("my licence"), 0o600))
+	require.NoError(t, os.WriteFile(".gitignore", []byte("mine/\n"), 0o600))
 	// What a desktop leaves in a folder it has shown.
 	for _, left := range []string{".DS_Store", "Thumbs.db", "Desktop.ini"} {
 		require.NoError(t, os.WriteFile(left, []byte("system"), 0o600))
@@ -174,10 +175,11 @@ func TestNewInAFreshRepositoryKeepsItsFiles(t *testing.T) {
 
 	status, out, diagnostics := run(t, "new", "notes", "--dir", ".", "--no-install")
 	require.Zero(t, status, diagnostics)
-	require.Contains(t, out, "kept LICENSE\nkept README.md\n")
+	require.Contains(t, out, "kept .gitignore\nkept LICENSE\nkept README.md\n")
 	files := tree(t, dir)
 	require.Equal(t, "my own readme", files["README.md"])
 	require.Equal(t, "my licence", files["LICENSE"])
+	require.Equal(t, "mine/\n", files[".gitignore"])
 	require.Equal(t, "notes", manifestOf(t, ".").ID)
 
 	// A second run finds a folder that holds more.
@@ -346,6 +348,18 @@ func TestNewResourceHoldsNoStringOfTheTemplate(t *testing.T) {
 	}
 }
 
+// The README has the author make build/ and dist/ in the plugin folder: neither is to be committed.
+func TestNewIgnoresWhatBuildingAndPackingMake(t *testing.T) {
+	for _, kind := range []string{"ui", "resource"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			status, _, diagnostics := run(t, "new", "notes", "--kind", kind, "--no-install")
+			require.Zero(t, status, diagnostics)
+			require.Subset(t, strings.Split(tree(t, "notes")[".gitignore"], "\n"), []string{"build/", "dist/"})
+		})
+	}
+}
+
 func TestNewRefusesAKindAndAModuleThatDoNotFit(t *testing.T) {
 	for _, args := range [][]string{
 		{"--kind", "theme"},
@@ -380,11 +394,15 @@ func TestNewResourceFetchesTheModulesAndThenThePackages(t *testing.T) {
 func TestNewResourceKeepsTheFilesWhenGoFails(t *testing.T) {
 	pnpm(t, `echo ran > ran`)
 	bin := strings.Split(os.Getenv("PATH"), string(os.PathListSeparator))[0]
-	require.NoError(t, os.WriteFile(filepath.Join(bin, "go"), []byte("#!/bin/sh\necho no module >&2\nexit 1\n"), 0o700))
+	goStub := []byte("#!/bin/sh\nprintf 'go: no module\\n\\tbecause\\n' >&2\nexit 1\n")
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "go"), goStub, 0o700))
 	t.Chdir(t.TempDir())
 	status, _, diagnostics := run(t, "new", "notes", "--kind", "resource")
 	require.Equal(t, 5, status)
-	require.Contains(t, diagnostics, "Run go mod tidy in notes")
+	// go indents its reasons with tabs.
+	require.Contains(t, diagnostics, "   because\n")
+	// Neither step has run.
+	require.Contains(t, diagnostics, "Run go mod tidy in notes, then pnpm install in notes/ui")
 	require.NotContains(t, tree(t, "notes"), "ui/ran")
 	require.Equal(t, "notes", manifestOf(t, "notes").ID)
 }
