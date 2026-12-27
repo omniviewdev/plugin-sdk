@@ -362,6 +362,7 @@ func judge(opts *VerifyOptions, subject contract.Plugin, facts []byte) (contract
 		report := contract.CheckDocument(subject, facts, index)
 		if _, err = contract.ParseFacts(facts); err == nil {
 			report.Findings, report.Verdict = []contract.Finding{}, contract.VerifyPass
+			report.Fit, report.Reason = contract.FitUnknown, ""
 		}
 		return report.Add(contract.NoHost()), nil
 	}

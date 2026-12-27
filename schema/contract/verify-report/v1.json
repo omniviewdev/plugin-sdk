@@ -38,7 +38,11 @@
       "enum": ["pass", "fail", "unverified"],
       "description": "fail when any finding has severity error. unverified when the archive has no facts."
     },
-    "findings": { "type": "array", "items": { "$ref": "#/$defs/finding" } }
+    "findings": { "type": "array", "items": { "$ref": "#/$defs/finding" } },
+    "fit": {
+      "enum": ["fits", "too-new", "too-old", "missing", "unknown"],
+      "description": "Which way the plugin does not fit the target: too-new needs a newer build, too-old was built for an older one, missing uses a part with no such direction, unknown was not judged. A host refuses on fit, not on verdict. Absent from reports of an older build."
+    }
   },
   "if": {
     "required": ["findings"],

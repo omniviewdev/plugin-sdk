@@ -52,9 +52,16 @@ type VerifyReport struct {
 	Tier     int           `json:"tier"`
 	Verdict  VerifyVerdict `json:"verdict"`
 	Findings []Finding     `json:"findings"`
+	// Fit is which way the plugin does not fit, as the check of the surfaces found it. A report of another kind, or
+	// of an older build, holds none.
+	Fit Fit `json:"fit,omitempty"`
+	// Reason is the one surface or item that decided a Fit that is not fits or unknown, for a line of text. It is not
+	// part of the format.
+	Reason string `json:"-"`
 }
 
-// Refused is whether a host is to refuse the plugin: the verdict is fail. An unverified plugin is not refused.
+// Refused is whether the verdict is fail, which is what `ov plugin verify` and `ov plugin pack` go by: there the
+// author can fix what is wrong. A host goes by Fit.Refuses, which never refuses for a file it cannot read.
 func (r VerifyReport) Refused() bool { return r.Verdict == VerifyFail }
 
 // Add is the report with more findings, from another stage (the manifest's K009, for one). The findings are bounded

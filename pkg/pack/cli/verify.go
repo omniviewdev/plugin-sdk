@@ -62,8 +62,14 @@ func verifyCommand() *cobra.Command {
 	return command
 }
 
-// writeReport writes one line for each finding and then the verdict.
+// writeReport writes which way the plugin does not fit, if it does not, then one line for each finding and then the
+// verdict.
 func writeReport(w io.Writer, report contract.VerifyReport) error {
+	if words := report.Fit.Words(); words != "" {
+		if _, err := fmt.Fprintln(w, cliexit.SingleLine(words+": "+report.Reason)); err != nil {
+			return err
+		}
+	}
 	for _, finding := range report.Findings {
 		parts := slices.DeleteFunc([]string{
 			finding.Rule, string(finding.Severity), finding.File, finding.Surface, finding.Item, finding.Message,

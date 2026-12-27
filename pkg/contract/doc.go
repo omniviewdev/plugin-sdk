@@ -59,9 +59,15 @@
 // CheckWithFolder or CheckDocumentWithFolder, or a directory given to CheckWithSnapshots, which looks in the directory
 // only); without one it is unverifiable, a finding of its own, never a pass. A plugin built before facts existed
 // (Kubernetes and AWS today) has no document, which is K007 and unverified: not the same as incompatible. A file that
-// is there and cannot be read, empty included, is a refusal of the plugin; an index that cannot be believed is the
+// is there and cannot be read, empty included, fails the verdict and leaves the fit unknown; an index
+// that cannot be believed is the
 // checker's failure, a warning with the verdict unverified. Nothing that could not be read is a pass.
-// ManifestFindings adds K009 for what the manifest loader refused. VerifyReport.Refused is what a host acts on.
+// ManifestFindings adds K009 for what the manifest loader refused. A host acts on VerifyReport.Fit (Fit.Refuses); the
+// verdict, and VerifyReport.Refused, are what an author's tools act on.
+//
+// The Fit is of the surfaces alone. It does not know that the facts are of another plugin, another version or another
+// manifest than the archive's (K005, which only the verdict of a report that holds it shows): a host that reads an
+// archive must find that out first, and takes such facts as unknown without reading the Fit.
 //
 // The package imports only the standard library, so every package of the SDK can import it, and a tool that checks a
 // plugin against a host can import it without carrying gRPC. What reads the code and the table together, to say that

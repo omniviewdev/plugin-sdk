@@ -69,6 +69,24 @@ ov plugin verify dist/example-linux_amd64.tar.gz --host <contractindex> --host-s
 
 The exit status is 1 when the verdict is `fail` or the archive is not one that can be read, and 0 for `pass` and `unverified`. `--format json` prints an [`omniview.verify-report/v1`](../schema/contract/verify-report/v1.json) report.
 
+When the plugin does not fit the host, the first line says which way, in the words Omniview uses, with the one surface or item that decides it:
+
+```text
+needs a newer Omniview: host/kit@0 needs 19, has 17
+```
+
+The report's `fit` says the same:
+
+| `fit` | The first line | Meaning |
+| --- | --- | --- |
+| `fits` | none | everything the plugin uses is there |
+| `too-new` | `needs a newer Omniview` | the host has the part, in an older form |
+| `too-old` | `is for an older Omniview` | the host has the part only in a newer major |
+| `missing` | `uses something this Omniview does not have` | a part is not there and nothing says whether the host is older or newer, or the parts point both ways |
+| `unknown` | none | not judged: no host, no `contract.json` or one that cannot be read, an item that cannot be looked up, or nothing amiss but a surface that another plugin owns |
+
+Omniview goes by `fit`, not by the verdict: it does not refuse a plugin whose `contract.json` it cannot read, while `verify` calls that an error, because there you can fix it. A surface whose entry in the host's index holds `negotiated:additions` is one of which that host leaves out what it does not know: a later revision or a missing item of it is a warning.
+
 An archive may be 1 GiB, compressed and not, and hold 16,384 entries of regular files and folders with names of at most 255 bytes, 64 MiB of data files, and 256 KiB of `plugin.yaml` and of `contract.json`.
 
 ## Install

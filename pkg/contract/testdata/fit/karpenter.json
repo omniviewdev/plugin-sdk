@@ -1,0 +1,172 @@
+{
+  "format": "omniview.plugin-facts/v1",
+  "plugin": {
+    "id": "karpenter",
+    "version": "0.1.0"
+  },
+  "built": {
+    "sdk": "v0.77.0",
+    "sdkIndex": "sha256:160d53cacdedfee88db773a5ca6e1c78a1bc0e2700876676cdb2d32959d29c85",
+    "go": "go1.27.4",
+    "runtime": "0.36.1-feature-ui-next.1574.1",
+    "kit": "0.36.1-feature-ui-next.1574.1",
+    "vitePreset": "0.36.1-feature-ui-next.1574.1"
+  },
+  "manifestDigest": "sha256:e06376495346cb39b123bd5b279f08957c92170efa98dc2ef9993868a8527cef",
+  "binaries": [
+    {
+      "os": "darwin",
+      "arch": "arm64",
+      "sha256": "b9d024d45e7f16bdb4d1d7ec32b4404b34b4d450beef968c7be336e9ea553cf0"
+    }
+  ],
+  "uses": [
+    {
+      "surface": "host/extension-manifest@2",
+      "required": 3,
+      "items": [
+        "key:bindings",
+        "key:bindings[].offer",
+        "key:bindings[].target",
+        "key:bindings[].when",
+        "key:bindings[].when[].label",
+        "key:bindings[].when[].serves",
+        "key:bindings[].when[].serves[].provider",
+        "key:bindings[].when[].serves[].type",
+        "key:bindings[].when[].type",
+        "key:bindings[].when[].type[].provider",
+        "key:bindings[].when[].type[].type",
+        "key:id",
+        "key:offers",
+        "key:offers[].action",
+        "key:offers[].action.fill",
+        "key:offers[].action.id",
+        "key:offers[].action.kind",
+        "key:offers[].fields",
+        "key:offers[].id",
+        "key:offers[].kind",
+        "key:offers[].label",
+        "key:offers[].linked",
+        "key:offers[].linked.kinds",
+        "key:offers[].linked.of",
+        "key:offers[].optional",
+        "key:offers[].order",
+        "key:offers[].protocol",
+        "key:offers[].requests",
+        "key:offers[].schema",
+        "key:offers[].schema.label",
+        "key:offers[].schema.value",
+        "key:points",
+        "key:schemaVersion"
+      ]
+    },
+    {
+      "surface": "host/extension-roles@1",
+      "required": 0,
+      "items": [
+        "import:views:@omniviewdev/kit",
+        "import:views:react",
+        "import:views:react/jsx-runtime"
+      ]
+    },
+    {
+      "surface": "host/kit@0",
+      "required": 0,
+      "items": [
+        "export:Link",
+        "export:Text"
+      ]
+    },
+    {
+      "surface": "host/react-jsx-runtime@19",
+      "required": 0,
+      "items": [
+        "export:Fragment",
+        "export:jsx",
+        "export:jsxs"
+      ]
+    },
+    {
+      "surface": "host/react@19",
+      "required": 0,
+      "items": [
+        "export:Fragment"
+      ]
+    },
+    {
+      "surface": "host/ui-extensions@2",
+      "required": 2,
+      "items": [
+        "export:defineItemOffer",
+        "export:defineMenuOffer",
+        "export:defineOffer",
+        "export:definePlugin",
+        "export:defineViewOffer",
+        "export:hostPoints",
+        "export:types"
+      ]
+    },
+    {
+      "surface": "sdk/capabilities@1",
+      "required": 0,
+      "items": [
+        "capability:agent",
+        "capability:resource",
+        "capability:ui",
+        "capability:visuals"
+      ]
+    },
+    {
+      "surface": "sdk/handshake@1",
+      "required": 0,
+      "items": []
+    },
+    {
+      "surface": "sdk/manifest@1",
+      "required": 1,
+      "items": [
+        "key:agent",
+        "key:agent.skills",
+        "key:author",
+        "key:author.name",
+        "key:capabilities",
+        "key:description",
+        "key:icon_url",
+        "key:id",
+        "key:license",
+        "key:name",
+        "key:requires",
+        "key:requires.connections",
+        "key:requires.connections[].operations",
+        "key:requires.connections[].optional",
+        "key:requires.connections[].plugin",
+        "key:requires.connections[].resource_types",
+        "key:version",
+        "key:visuals",
+        "key:visuals.packs"
+      ]
+    },
+    {
+      "surface": "sdk/plugin-info@1",
+      "required": 0,
+      "items": []
+    },
+    {
+      "surface": "sdk/resource@5",
+      "required": 0,
+      "items": [
+        "trait:actionCatalog"
+      ]
+    },
+    {
+      "surface": "sdk/rpcmeta@2",
+      "required": 0,
+      "items": []
+    },
+    {
+      "surface": "sdk/settings@1",
+      "required": 0,
+      "items": []
+    }
+  ]
+}
