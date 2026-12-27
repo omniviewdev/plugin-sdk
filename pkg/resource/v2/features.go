@@ -163,7 +163,9 @@ const (
 	// FeatureConnectionUnpromptedSignIn is announced by a host that reads which
 	// connections share a sign-in that asks nobody: types.Connection.UnpromptedSignIn.
 	// A plugin sends it only on calls that announce it, for the reason that
-	// FeatureConnectionKeys gives. A plugin states nothing for it.
+	// FeatureConnectionKeys gives. A plugin states nothing for it. It lets the host
+	// start connections by itself, so the host announces it with
+	// plugin.Client.Announce. The SDK announces it for no host.
 	FeatureConnectionUnpromptedSignIn Feature = "connectionUnpromptedSignIn"
 	// FeaturePointReads is announced by a host that reads Dimension.SelectsID and
 	// opens point reads (see ScopeForPointRead). A plugin sends the declaration only

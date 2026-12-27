@@ -260,7 +260,9 @@ Where several connections use one sign-in, a person who signs in again should no
 The one value says two things, and a plugin states both or neither:
 
 1. **Which connections use one sign-in:** the same value, at most 128 bytes (`types.MaxUnpromptedSignInBytes`) of visible ASCII. Use a digest of what the sign-in is. It holds no secret, account or profile name.
-2. **That a start with it asks nobody:** no browser, no login program or dialog that prompts, no code to type.
+2. **That a start with it asks nobody,** in everything the start does: no browser, no login program or dialog that prompts, no code to type, no security key to touch, no fingerprint, no keychain or password manager to unlock.
+
+A host compares the value only between connections of one plugin, never across plugins.
 
 State it only where the configuration proves it, read without a call to the target and without running the login. A login program that might prompt gets no value: a host starts such a connection only when a person asks. A connection that needs no sign-in at all (a client certificate, a static token) has nothing to share and gets none. A saved profile with its own configuration has none, as for `Target`. The SDK sends it only to a host that announced `FeatureConnectionUnpromptedSignIn`.
 
