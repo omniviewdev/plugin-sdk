@@ -13,7 +13,7 @@ import (
 
 // A UI file that another member's name already holds is still checked against its own digest, and is what is written.
 func TestEveryListedUIFileIsCheckedUnderItsName(t *testing.T) {
-	const svg = `<svg xmlns="http://www.w3.org/2000/svg"/>`
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>`
 	held := func(t *testing.T, built string) pack.Source {
 		t.Helper()
 		src := source(t, "ui-only")

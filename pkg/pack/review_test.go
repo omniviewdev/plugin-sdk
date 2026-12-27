@@ -158,9 +158,49 @@ func TestAnIconIsOneThatAHostServes(t *testing.T) {
 	require.Equal(t, "K010", refused(t, theme)[0].Rule, "a host refuses an icon in a theme bundle")
 }
 
+// An icon with nothing drawn in it is an empty box wherever the host draws it, in place of the glyph that would
+// stand for a plugin with no icon.
+func TestAnSVGIconDrawsSomething(t *testing.T) {
+	icon := func(t *testing.T, content string) pack.Source {
+		t.Helper()
+		src := source(t, "data-only")
+		put(t, src.Dir, "icon.svg", content)
+		return src
+	}
+	const open = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8">`
+	for name, content := range map[string]string{
+		"no element":             open + `</svg>`,
+		"self-closed":            `<svg xmlns="http://www.w3.org/2000/svg"/>`,
+		"groups and words":       open + `<title>Acme</title><g><g/></g><style>path{fill:red}</style></svg>`,
+		"a path with no outline": open + `<path d=" "/><path/></svg>`,
+		"only definitions": open + `<defs><g><path d="M0 0h8v8z"/></g></defs><symbol><circle r="4"/></symbol>` +
+			`<clipPath><rect width="1" height="1"/></clipPath></svg>`,
+		"a commented shape": open + `<!-- <rect width="1" height="1"/> --></svg>`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			findings := refused(t, icon(t, content))
+			require.Equal(t, "K010", findings[0].Rule)
+			require.Contains(t, findings[0].Message, "nothing drawn")
+		})
+	}
+	for name, content := range map[string]string{
+		"a path":                    open + `<g><path d="M0 0h8v8z"/></g></svg>`,
+		"a use of a definition":     open + `<defs><path id="a" d="M0 0h8v8z"/></defs><use href="#a"/></svg>`,
+		"a shape after definitions": open + `<defs><g/></defs><circle cx="4" cy="4" r="4"/></svg>`,
+		"an embedded picture":       open + `<image href="data:image/png;base64,AA==" width="8" height="8"/></svg>`,
+		"a doctype and named space": `<?xml version="1.0" encoding="ISO-8859-1"?>` +
+			`<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "x.dtd">` + open + `<text>a&nbsp;b</text></svg>`,
+		"elements named by prefix": `<svg xmlns:s="http://www.w3.org/2000/svg"><s:rect width="1" height="1"/></svg>`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			written(t, icon(t, content))
+		})
+	}
+}
+
 func TestAnIconThatTheUIBuiltIsThatFile(t *testing.T) {
 	src := source(t, "ui-only")
-	put(t, src.UIDir, "assets/icon.svg", `<svg xmlns="http://www.w3.org/2000/svg"/>`)
+	put(t, src.UIDir, "assets/icon.svg", `<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>`)
 	src.UIFiles = uiFiles(t, src.UIDir, "assets/views.js", "assets/icon.svg")
 	put(t, src.Dir, "plugin.yaml", "id: ui-only\nversion: 0.1.0\ncapabilities: [ui]\nicon_url: assets/icon.svg\n")
 	_, names, _ := written(t, src)
@@ -225,7 +265,7 @@ func TestEveryPartOfANameIsPortable(t *testing.T) {
 func TestADataOnlyPluginHoldsNothingThatLooksLikeABinary(t *testing.T) {
 	for _, path := range []string{"bin/icon.svg", "backend/bin/icon.svg"} {
 		src := source(t, "data-only")
-		put(t, src.Dir, path, `<svg xmlns="http://www.w3.org/2000/svg"/>`)
+		put(t, src.Dir, path, `<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>`)
 		manifest, err := os.ReadFile(filepath.Join(src.Dir, "plugin.yaml"))
 		require.NoError(t, err)
 		put(t, src.Dir, "plugin.yaml", strings.Replace(string(manifest), "icon.svg", path, 1))

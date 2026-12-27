@@ -43,7 +43,7 @@ func files() map[string]string {
 	return map[string]string{
 		"plugin.yaml":           manifest,
 		"agent/instructions.md": "Keep notes short.\n",
-		"icon.svg":              `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"></svg>`,
+		"icon.svg":              `<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>`,
 		"README.md":             "# Notes\n\nKeeps notes.\n",
 		"LICENSE":               "MIT\n",
 	}

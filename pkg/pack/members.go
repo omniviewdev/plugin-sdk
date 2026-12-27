@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -80,6 +81,7 @@ const (
 	brokenVisuals     broken = "the file is not part of a visual pack that a host loads."
 	brokenIconPath    broken = "icon_url is not the path of an svg, png, webp or jpeg image in the archive."
 	brokenIconContent broken = "the content of the icon is not of the kind that its name says."
+	brokenIconEmpty   broken = "the icon is an SVG with nothing drawn in it, which a host would show as an empty box."
 	brokenText        broken = "the text is not one that a host shows."
 )
 
@@ -352,6 +354,9 @@ func (c *collector) icon(meta *config.PluginMeta) error {
 	if !iconMatches(name)(data) {
 		return invalidData(name, brokenIconContent)
 	}
+	if strings.EqualFold(path.Ext(name), ".svg") && !svgDraws(data) {
+		return invalidData(name, brokenIconEmpty)
+	}
 	c.add(name, data)
 	return nil
 }
@@ -427,6 +432,53 @@ func svgDocument(data []byte) bool {
 		}
 		rest = rest[at+len(end):]
 	}
+}
+
+// svgDraws says whether an SVG has an element that puts something on the screen: a shape, a path with an outline, text,
+// an image or a use of one. What stands in a definition is drawn only where another element refers to it.
+func svgDraws(data []byte) bool {
+	decoder := xml.NewDecoder(bytes.NewReader(data))
+	decoder.Strict = false
+	decoder.Entity = xml.HTMLEntity
+	// Element and attribute names are ASCII in every encoding an SVG is written in: the text is not converted.
+	decoder.CharsetReader = func(_ string, input io.Reader) (io.Reader, error) { return input, nil }
+	aside := 0
+	for {
+		token, err := decoder.Token()
+		if err != nil {
+			return false
+		}
+		switch element := token.(type) {
+		case xml.StartElement:
+			switch element.Name.Local {
+			case "defs", "symbol", "clipPath", "mask", "pattern", "marker":
+				aside++
+				continue
+			}
+			if aside > 0 {
+				aside++
+			} else if drawn(element) {
+				return true
+			}
+		case xml.EndElement:
+			if aside > 0 {
+				aside--
+			}
+		}
+	}
+}
+
+// drawn says whether an element of an SVG, where it stands, puts something on the screen.
+func drawn(element xml.StartElement) bool {
+	switch element.Name.Local {
+	case "rect", "circle", "ellipse", "line", "polyline", "polygon", "text", "image", "use", "foreignObject":
+		return true
+	case "path":
+		return slices.ContainsFunc(element.Attr, func(attribute xml.Attr) bool {
+			return attribute.Name.Local == "d" && strings.TrimSpace(attribute.Value) != ""
+		})
+	}
+	return false
 }
 
 // ui lists the files that the UI build listed; they are read as they are written.
