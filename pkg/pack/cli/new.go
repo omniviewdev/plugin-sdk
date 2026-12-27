@@ -13,6 +13,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -295,8 +296,14 @@ func withMinVersion(manifest []byte, pin string) []byte {
 	return append(bytes.Join(kept, nil), "min_ide_version: "+pin+"\n"...)
 }
 
-// keptFiles may be in the folder of --dir: what a fresh repository holds.
-var keptFiles = []string{".git", ".gitignore", "LICENSE", readmeName} //nolint:gochecknoglobals // A fixed list.
+// keptFiles may be in the folder of --dir: what a fresh repository holds. systemFiles are those that a desktop leaves
+// in any folder it has shown: they are nobody's, and do not count.
+//
+//nolint:gochecknoglobals // Fixed lists.
+var (
+	keptFiles   = []string{".git", ".gitignore", "LICENSE", readmeName}
+	systemFiles = []string{".DS_Store", "Thumbs.db", "desktop.ini"}
+)
 
 // writePlugin writes files into folder, and gives the files of the folder that it left as they were. A folder that is
 // there is refused unless mayExist and it holds nothing but keptFiles. A failed run removes what it made and nothing
@@ -396,10 +403,12 @@ func openExisting(folder string) (*os.Root, []string, error) {
 	}
 	var kept, others []string
 	for _, entry := range entries {
-		if slices.Contains(keptFiles, entry.Name()) {
-			kept = append(kept, entry.Name())
-		} else {
-			others = append(others, printable(entry.Name()))
+		name := entry.Name()
+		switch {
+		case slices.Contains(keptFiles, name):
+			kept = append(kept, name)
+		case entry.IsDir() || !slices.ContainsFunc(systemFiles, func(f string) bool { return strings.EqualFold(f, name) }):
+			others = append(others, printable(name))
 		}
 	}
 	if len(others) > 0 {
@@ -482,12 +491,26 @@ func printable(s string) string {
 	}, s)
 }
 
-// word is s as one word of a shell command line.
-func word(s string) string {
-	if strings.ContainsAny(s, " \t'\"$&;|<>()*?#~`\\!") {
-		return `"` + printable(s) + `"`
+// word is path as one word of the command that ov prints: nothing in it is run or expanded when the line is pasted.
+func word(path string) string {
+	path = printable(path)
+	// A name that begins with a dash would be read as a flag.
+	if strings.HasPrefix(path, "-") {
+		path = "./" + path
 	}
-	return printable(s)
+	plain := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("._-/", r) }
+	switch {
+	case !strings.ContainsFunc(path, func(r rune) bool { return !plain(r) }) && runtime.GOOS != "windows":
+		return path
+	case runtime.GOOS != "windows":
+		return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
+	// cmd.exe knows only double quotes, in which PowerShell still expands $ and a backtick.
+	case strings.ContainsAny(path, "$`"):
+		return "'" + strings.ReplaceAll(path, "'", "''") + "'"
+	case strings.ContainsFunc(path, func(r rune) bool { return !plain(r) && r != ':' }):
+		return `"` + path + `"`
+	}
+	return path
 }
 
 // markdown is s as plain text of a Markdown line.

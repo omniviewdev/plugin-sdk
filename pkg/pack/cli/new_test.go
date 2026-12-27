@@ -3,6 +3,7 @@ package cli_test
 import (
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -166,6 +167,10 @@ func TestNewInAFreshRepositoryKeepsItsFiles(t *testing.T) {
 	require.NoError(t, os.WriteFile(".git/HEAD", []byte("ref: refs/heads/main\n"), 0o600))
 	require.NoError(t, os.WriteFile("README.md", []byte("my own readme"), 0o600))
 	require.NoError(t, os.WriteFile("LICENSE", []byte("my licence"), 0o600))
+	// What a desktop leaves in a folder it has shown.
+	for _, left := range []string{".DS_Store", "Thumbs.db", "Desktop.ini"} {
+		require.NoError(t, os.WriteFile(left, []byte("system"), 0o600))
+	}
 
 	status, out, diagnostics := run(t, "new", "notes", "--dir", ".", "--no-install")
 	require.Zero(t, status, diagnostics)
@@ -189,9 +194,43 @@ func TestNewMakesTheFolderOfDir(t *testing.T) {
 	status, out, diagnostics := run(t, "new", "notes", "--dir", "work/my notes", "--no-install")
 	require.Zero(t, status, diagnostics)
 	require.Contains(t, out, "Created work/my notes\n")
-	require.Contains(t, out, `  cd "work/my notes/ui"`+"\n  pnpm install\n")
+	cd := `  cd 'work/my notes/ui'`
+	if runtime.GOOS == "windows" {
+		cd = `  cd "work/my notes/ui"`
+	}
+	require.Contains(t, out, cd+"\n  pnpm install\n")
 	require.Equal(t, "notes", manifestOf(t, "work/my notes").ID)
 	require.Equal(t, "Notes", manifestOf(t, "work/my notes").Name)
+}
+
+// The printed cd line is pasted into a shell: it arrives in the folder, and runs nothing that the name holds.
+func TestTheCdLineOfNewIsSafeToPaste(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the line is run by a POSIX shell here")
+	}
+	folders := []string{"a $(touch ran) b", "a `touch ran` \"b\"", "it's; touch ran", "-x", "~", "a*", "Näme"}
+	for _, folder := range folders {
+		t.Run(folder, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Chdir(dir)
+			status, out, diagnostics := run(t, "new", "notes", "--dir="+folder, "--no-install")
+			require.Zero(t, status, diagnostics)
+			var line string
+			for l := range strings.Lines(out) {
+				if strings.HasPrefix(l, "  cd ") {
+					line = strings.TrimSpace(l)
+				}
+			}
+			require.NotEmpty(t, line, out)
+			shell := exec.CommandContext(t.Context(), "/bin/sh", "-c", line+" && cat ../plugin.yaml")
+			shell.Dir = dir
+			said, err := shell.CombinedOutput()
+			require.NoError(t, err, "%s: %s", line, said)
+			require.Contains(t, string(said), "id: notes", line)
+			require.NoFileExists(t, filepath.Join(dir, "ran"), line)
+			require.NoFileExists(t, filepath.Join(dir, folder, "ui", "ran"), line)
+		})
+	}
 }
 
 func TestTwoRunsAtOnceOnOneNameOneWins(t *testing.T) {

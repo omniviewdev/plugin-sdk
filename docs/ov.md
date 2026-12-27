@@ -27,7 +27,7 @@ It writes a plugin that is only UI, from [`templates/ui`](../templates/ui/README
 
 The id is the one argument: two to 63 lower-case letters, digits and hyphens. It cannot change after the plugin is first installed. `--name` is what people see, by default made from the id.
 
-A folder that exists is refused. With `--dir` it may exist when it holds nothing but `.git`, `README.md`, `LICENSE` and `.gitignore`, such as a fresh repository; those are kept. A run that cannot write the plugin takes back what it made. If the install fails the files stay, the status is 5 and the message names the command to run; `--no-install` leaves it out.
+A folder that exists is refused. With `--dir` it may exist when it holds nothing but `.git`, `README.md`, `LICENSE` and `.gitignore`, such as a fresh repository; those are kept. `.DS_Store`, `Thumbs.db` and `desktop.ini` do not count. A run that cannot write the plugin takes back what it made. If the install fails the files stay, the status is 5 and the message names the command to run; `--no-install` leaves it out.
 
 No `LICENSE`, repository or website is written: they are yours to choose before you publish. No `min_ide_version` is written while the template's packages are a nightly; see [below](#say-which-omniview-the-plugin-needs).
 

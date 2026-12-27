@@ -24,7 +24,13 @@ var version string
 // runs another process (ov agent eval) stops it. A second interrupt, after the first has been seen, is not
 // caught, so it ends ov whatever a command does with its context.
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	// A terminal that is closed hangs up: what ov runs must end with it, as it is in a session of its own. Under nohup
+	// the signal is ignored and stays so.
+	if !signal.Ignored(syscall.SIGHUP) {
+		signals = append(signals, syscall.SIGHUP)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), signals...)
 	go func() {
 		<-ctx.Done()
 		stop()
