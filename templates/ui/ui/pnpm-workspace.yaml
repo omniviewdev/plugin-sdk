@@ -1,0 +1,9 @@
+packages: []
+linkWorkspacePackages: false
+autoInstallPeers: false
+strictPeerDependencies: true
+# The Omniview packages of one release are installed together, also on the day they are published.
+minimumReleaseAgeExclude:
+  - '@omniviewdev/*'
+allowBuilds:
+  esbuild: true

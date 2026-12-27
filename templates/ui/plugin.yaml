@@ -1,0 +1,6 @@
+id: template-ui
+name: Template UI
+version: 0.1.0
+description: A plugin with one page and one tab.
+capabilities:
+  - ui
