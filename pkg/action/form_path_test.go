@@ -41,6 +41,9 @@ func TestAPathThatNoHostCanReadIsRefused(t *testing.T) {
 		"a bad escape":        planned(field(sdkaction.SchemaString, "/a~2")),
 		"a control character": planned(field(sdkaction.SchemaString, "/a\n")),
 		"on an object":        planned(field(sdkaction.SchemaObject, "/spec")),
+		"with a default": planned(&sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{
+			"cpu": {Type: sdkaction.SchemaString, Path: "/spec", Default: json.RawMessage(`"1"`)},
+		}}),
 		"within a parameter": planned(&sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{"limits": {
 			Type: sdkaction.SchemaObject, Properties: field(sdkaction.SchemaString, "/spec").Properties,
 		}}}),
