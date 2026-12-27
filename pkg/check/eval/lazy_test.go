@@ -220,8 +220,9 @@ func TestALongListReadsItsBindingsBeforeItRunsOutOfBudget(t *testing.T) {
 		names[i] = strconv.Quote("n" + strconv.Itoa(i))
 	}
 	list := "[" + strings.Join(names, ",") + "]"
+	const dozen = `[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]`
 	data := boundCheck("ev", warnings(), `ev.exists(e, e.reason == p) && `+
-		`[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].all(a, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].all(b, p != string(a + b))) && p == "never"`)
+		dozen+`.all(a, `+dozen+`.all(b, p != string(a + b))) && p == "never"`)
 	data.Each = &check.Each{In: list, As: "p", Key: "p"}
 
 	out, asked := judgeWidget(t, data, said(), "Running")
