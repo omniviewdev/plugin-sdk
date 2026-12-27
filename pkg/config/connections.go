@@ -103,6 +103,8 @@ const (
 
 	// maxRequirementPairs bounds what one requirement asks, over all its grants.
 	maxRequirementPairs = 1000
+	// maxExportTypes bounds the types of an export: a grant compares each asked pair with each of them.
+	maxExportTypes = 1000
 )
 
 // validateConnectionLists rejects empty, duplicate, or unsupported declarations. Only an export may hold "*".
@@ -152,6 +154,9 @@ func (m PluginMeta) validateAt() (string, error) {
 	}
 	if m.Exports != nil && m.Exports.Connections != nil {
 		export := m.Exports.Connections
+		if len(export.ResourceTypes) > maxExportTypes {
+			return pathExportsConnections, fmt.Errorf("an export holds at most %d resource types", maxExportTypes)
+		}
 		if err := validateConnectionLists(export.Operations, export.ResourceTypes, true); err != nil {
 			return pathExportsConnections, err
 		}
