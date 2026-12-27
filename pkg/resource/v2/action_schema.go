@@ -444,7 +444,8 @@ func (c *Controller[T]) selectAction(
 	if streaming && registration.StreamAction == nil {
 		return registration, nil, NewError(errorCodeUnsupported, "Streaming action handler is not registered.")
 	}
-	if !streaming && registration.Action == nil {
+	// A planned action has no run: see PlanAction.
+	if !streaming && registration.Action == nil && (descriptor == nil || descriptor.Accepts == nil) {
 		return registration, nil, NewError(errorCodeUnsupported, "Action handler is not registered.")
 	}
 	return registration, descriptor, nil
@@ -491,11 +492,12 @@ func (c *Controller[T]) selectActionRegistration(
 func connectionActionRegistration[T any](c *ConnectionActionRegistration[T]) (*Registration[T], error) {
 	if err := validateActionRegistration(
 		c.Actions, sdkaction.ScopeConnection, c.Action != nil, c.PreviewAction != nil, c.StreamAction != nil,
-		c.ActionAccess != nil,
+		c.ActionAccess != nil, c.PlanAction != nil,
 	); err != nil {
 		return nil, err
 	}
 	return &Registration[T]{
+		planAction:    c.PlanAction,
 		Action:        c.Action,
 		PreviewAction: c.PreviewAction,
 		StreamAction:  c.StreamAction,
@@ -509,7 +511,7 @@ func connectionActionRegistration[T any](c *ConnectionActionRegistration[T]) (*R
 // handlers are adapted once, here, to the signature of a registration's.
 func pluginActionRegistration[T any](p *PluginActionRegistration) (*Registration[T], error) {
 	if err := validateActionRegistration(
-		p.Actions, sdkaction.ScopePlugin, p.Action != nil, p.PreviewAction != nil, p.StreamAction != nil, false,
+		p.Actions, sdkaction.ScopePlugin, p.Action != nil, p.PreviewAction != nil, p.StreamAction != nil, false, false,
 	); err != nil {
 		return nil, err
 	}
@@ -575,7 +577,7 @@ func validateActionAccess(actions []sdkaction.Descriptor, handler bool) error {
 // validateActionRegistration checks a connection or plugin catalog and requires
 // handlers for every executable declaration on its advertised lane.
 func validateActionRegistration(
-	actions []sdkaction.Descriptor, scope sdkaction.Scope, finite, previews, streaming, access bool,
+	actions []sdkaction.Descriptor, scope sdkaction.Scope, finite, previews, streaming, access, plans bool,
 ) error {
 	if err := validateAuthoredActionCatalog(actions, scope); err != nil {
 		return err
@@ -589,9 +591,16 @@ func validateActionRegistration(
 	if err := validateActionAccess(actions, access); err != nil {
 		return err
 	}
+	planned := slices.ContainsFunc(actions, func(d sdkaction.Descriptor) bool { return d.Accepts != nil })
+	switch {
+	case planned && !plans:
+		return invalid("Action registration declares an action that accepts objects without PlanAction.")
+	case plans && !planned:
+		return invalid("Action registration has PlanAction and declares no action that accepts objects.")
+	}
 	for i := range actions {
 		switch descriptor := &actions[i]; {
-		case descriptor.Effect == sdkaction.EffectOpenUI:
+		case descriptor.Effect == sdkaction.EffectOpenUI || descriptor.Accepts != nil:
 			continue
 		case descriptor.Streaming && !streaming:
 			return invalid("Action registration declares a streaming action without StreamAction.")

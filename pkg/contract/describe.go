@@ -49,6 +49,10 @@ type DescribedAction struct {
 	Params   []string `json:"params"`
 	Text     []string `json:"text"`
 	Required []string `json:"required"`
+	// Accepts are the types of the owner's objects that a planned action runs on, and Selection whether it takes "one" or
+	// "many". Both are absent from any other action.
+	Accepts   []string `json:"accepts,omitempty"`
+	Selection string   `json:"selection,omitempty"`
 }
 
 // ParseDescribe reads a describe document, which a binary that is not trusted printed: through MaxDescribeBytes, with
@@ -125,6 +129,10 @@ func describedActions(actions []DescribedAction) bool {
 			}
 		}
 		if slices.ContainsFunc(a.Text, func(name string) bool { return !slices.Contains(a.Params, name) }) {
+			return false
+		}
+		if (a.Accepts == nil) != (a.Selection == "") || a.Accepts != nil &&
+			(a.Selection != "one" && a.Selection != "many" || len(a.Accepts) == 0 || !declaredNames(a.Accepts)) {
 			return false
 		}
 	}

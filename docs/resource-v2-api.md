@@ -771,6 +771,55 @@ Treat raw protobuf messages as credentials. The SDK omits payloads from RPC logs
 
 Not every refusal is the SDK's. The host issues the token for one call and retires it when the call ends, so it also refuses a token that has expired or whose call has ended. A provider access arm cannot be combined with an owner: an access request carries no token.
 
+#### Actions on what a person chose, planned and then written by the host
+
+A connection action with a `ConnectionOwner` can declare `Accepts`: the person chooses objects of the owner's, the plugin answers what it would change, the person says yes to that list, and the host writes exactly it. The action has no run of its own, and its planner cannot write.
+
+```go
+ConnectionActions: &resourcev2.ConnectionActionRegistration[Client]{
+	Actions: []action.Descriptor{{
+		ID: "drain", Label: "Stop new pods here", Scope: action.ScopeConnection, Effect: action.EffectWrite,
+		ConnectionOwner: "kubernetes",
+		Accepts:         &action.Accepts{Types: []string{"core/Node"}, Selection: action.SelectMany},
+	}},
+	PlanAction: func(ctx context.Context, _ *Client, in resourcev2.ActionRequest) (resourcev2.ActionPlan, error) {
+		owner, err := hostconnections.FromContext(ctx)
+		if err != nil {
+			return resourcev2.ActionPlan{}, err
+		}
+		var plan resourcev2.ActionPlan
+		for _, chosen := range in.Chosen {
+			node, err := hostconnections.Chosen(ctx, owner, "kubernetes", in.Route, chosen)
+			if err != nil {
+				return resourcev2.ActionPlan{}, err
+			}
+			if value, ok := hostconnections.Field(node, "spec", "unschedulable"); ok && value.Bool {
+				plan.Skipped = append(plan.Skipped, resourcev2.PlanSkip{Reference: node.Reference, Reason: "Already closed"})
+				continue
+			}
+			if node.SourceRevision == nil {
+				plan.Skipped = append(plan.Skipped, resourcev2.PlanSkip{Reference: node.Reference, Reason: "It has no revision"})
+				continue
+			}
+			plan.Targets = append(plan.Targets, resourcev2.PlanTarget{
+				Reference: node.Reference, Revision: *node.SourceRevision,
+				Changes: []resourcev2.PlanChange{{
+					Path: "/spec/unschedulable", Op: resourcev2.PlanAdd,
+					Value: &resourcev2.Value{Kind: "bool", Bool: true},
+				}},
+			})
+		}
+		return plan, nil
+	},
+},
+```
+
+- `Accepts.Types` are 1 to 8 exact types of the owner, and `Selection` is `one` or `many`: there is no default. The action writes or destroys, and neither streams nor previews, is not `Bulk` and declares no `Availability`. It may declare a `Confirmation`. A registration with such an action needs `PlanAction`, and one with `PlanAction` and no such action is refused.
+- `ActionRequest.Chosen` are 1 to 64 objects, each of an accepted type, with its incarnation. The planner reads them with `hostconnections.Chosen`, which answers `CONFLICT` for one that is gone or replaced. The borrowed connection of a plan refuses `Update`. A plan has 30 seconds.
+- An `ActionPlan` has at most 64 targets and 64 changes (1 to 16 per target), values of at most 1 KiB and 32 KiB in all. A target names the object, the revision it was read at and its changes; each object is in the plan once, as a target or as skipped with a reason, and only a chosen object is skipped. A path is a JSON Pointer through maps, at most 256 bytes, and no two paths of a target overlap. `add` and `replace` have a value, `remove` has none. A plan over a bound is refused whole. No target and no blocker says there is nothing to change; a blocker says why it cannot run.
+- The host refuses what a plugin may not write (the object's identity, write-only fields, anything outside the grant), writes each target under its revision, and reports what became of each. A target's changes are one write.
+- Only a host that announced `FeatureActionPlan` (`plugin.Client.Announce`) is offered the action, on every catalog answer. It runs on no other host, and a run of it is refused on all.
+
 ### Read actions that follow changes
 
 A host can keep a page's view of a read action current without polling, if the action says what its answer depends on. Declare it on the descriptor. The host runs the action again when that changes, and never on a timer:

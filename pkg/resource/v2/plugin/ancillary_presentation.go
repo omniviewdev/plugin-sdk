@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"slices"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
@@ -204,6 +205,10 @@ func (s *ancillaryServer) actionCatalog(
 	}
 	if err = resourcev2.ValidateActionCatalogResponse(route, r.Type, v); err != nil {
 		return nil, err
+	}
+	// A host that does not plan is not offered what only a plan runs.
+	if !announcesFeature(ctx, resourcev2.FeatureActionPlan) {
+		v = slices.DeleteFunc(slices.Clone(v), func(d sdkaction.Descriptor) bool { return d.Accepts != nil })
 	}
 	hints := announcesFeature(ctx, resourcev2.FeatureActionFormHints)
 	agentOnly := announcesFeature(ctx, resourcev2.FeatureActionAgentOnly)

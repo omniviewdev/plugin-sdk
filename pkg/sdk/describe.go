@@ -75,6 +75,9 @@ func (p *Plugin) declaredActions() *[]contract.DescribedAction {
 			}
 			described.Required = schema.Required
 		}
+		if accepts := descriptor.Accepts; accepts != nil {
+			described.Accepts, described.Selection = accepts.Types, string(accepts.Selection)
+		}
 		listed = append(listed, described)
 	}
 	return &listed

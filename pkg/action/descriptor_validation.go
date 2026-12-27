@@ -254,6 +254,18 @@ func inspectDescriptorMetadata(d *Descriptor, size *actionFootprint) error {
 	if d.Follows != nil {
 		size.member("follows", followsFootprint(d.Follows))
 	}
+	if d.Accepts != nil {
+		if err := validateAccepts(d); err != nil {
+			return err
+		}
+		accepts, types := actionContainer(), actionContainer()
+		for _, typ := range d.Accepts.Types {
+			types.element(actionText(typ))
+		}
+		accepts.member("types", types)
+		accepts.member("selection", actionText(string(d.Accepts.Selection)))
+		size.member("accepts", accepts)
+	}
 	if d.Effect == EffectDestructive && (c == nil || strings.TrimSpace(c.Title) == "" ||
 		strings.TrimSpace(c.Message) == "" || strings.TrimSpace(c.Label) == "") {
 		return errors.New("destructive action requires confirmation title, message and label")

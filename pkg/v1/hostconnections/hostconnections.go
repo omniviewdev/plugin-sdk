@@ -125,6 +125,20 @@ func (b *Binding) Context(ctx context.Context, owner string, route resourcev2.Ac
 	return context.WithValue(ctx, contextKey{}, delegated), nil
 }
 
+// PlanContext is Context for the plan of an action: the connection it carries reads, and refuses every write. The host
+// refuses one through the plan's grant too; this tells a planner that writes by mistake at once.
+func (b *Binding) PlanContext(
+	ctx context.Context, owner string, route resourcev2.AccessRoute, token []byte,
+) (context.Context, error) {
+	bound, err := b.Context(ctx, owner, route, token)
+	if err != nil {
+		return nil, err
+	}
+	delegated, _ := bound.Value(contextKey{}).(*client)
+	delegated.plans = true
+	return bound, nil
+}
+
 // tokenHolder owns only the invocation copy. Each RPC needs independent storage:
 // cancellation may erase the grant while gRPC is still serializing a request.
 type tokenHolder struct{ token []byte }
@@ -146,6 +160,8 @@ func (c *client) retire() {
 }
 
 type client struct {
+	// plans says that the call is a plan: nothing is written through it.
+	plans bool
 	mu    sync.Mutex
 	grant *tokenHolder
 	rpc   pb.HostConnectionsClient
@@ -407,6 +423,9 @@ func (c *client) Update(ctx context.Context, owner, target string, in resourcev2
 	if target == "" || in.Operation != "update" || in.DryRun || in.Patch != nil ||
 		in.ExpectedRevision == nil || *in.ExpectedRevision == "" {
 		return z, invalid()
+	}
+	if c.plans {
+		return z, resourcev2.WriteRefused(resourcev2.NewError("UNSUPPORTED", "A plan reads: the host writes what it says."))
 	}
 	if err := c.check(in.Route); err != nil {
 		return z, err
