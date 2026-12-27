@@ -11,6 +11,7 @@ import (
 	"cel.dev/cel-go/common/types"
 	"cel.dev/cel-go/common/types/traits"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/celprofile"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -242,7 +243,18 @@ func (b *binding) judgeEach(
 	parts := make([]resourcev2.Part, 0, size)
 	clear(b.keys)
 	b.act.as = each.As
-	for i := range size {
+	// What the list itself cost, and so the meter before any element of it is judged.
+	listed := b.meter
+	for i := types.Int(0); i < size; i++ {
+		// Elements judged without the bindings run the rest of the predicate, which a binding read first may cut
+		// short: once that has cost a tenth of the budget, they are read and the list is judged from its start.
+		if len(b.unread) > 0 && b.meter.spent-listed.spent > celprofile.MaxCost/10 {
+			if b.blocked = b.load(ctx, p); b.blocked.failed() {
+				return append(dst[:start], b.unknown(p, b.blocked)), b.meter.spent, nil
+			}
+			dst, parts, b.meter, i = dst[:start], parts[:0], listed, 0
+			clear(b.keys)
+		}
 		if err := ctx.Err(); err != nil {
 			return dst[:start], 0, err
 		}

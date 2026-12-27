@@ -3,6 +3,7 @@ package eval_test
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -208,5 +209,31 @@ func TestACauseReadsItsStepOnlyWhenThePredicateNeedsIt(t *testing.T) {
 		if len(reader.asked) != reads || (got.Outcome == check.OutcomeClear) != (reads == 0) {
 			t.Errorf("%s: %d reads, %+v", status, len(reader.asked), got)
 		}
+	}
+}
+
+// A list whose elements each run a heavy test beside the binding costs no more than it did when the binding was
+// read first: after a tenth of the budget the bindings are read and the list is judged again.
+func TestALongListReadsItsBindingsBeforeItRunsOutOfBudget(t *testing.T) {
+	names := make([]string, 60)
+	for i := range names {
+		names[i] = strconv.Quote("n" + strconv.Itoa(i))
+	}
+	list := "[" + strings.Join(names, ",") + "]"
+	data := boundCheck("ev", warnings(), `ev.exists(e, e.reason == p) && `+
+		`[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].all(a, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].all(b, p != string(a + b))) && p == "never"`)
+	data.Each = &check.Each{In: list, As: "p", Key: "p"}
+
+	out, asked := judgeWidget(t, data, said(), "Running")
+	var cost uint64
+	for _, one := range out {
+		cost += one.Result.Cost
+	}
+	if asked != 1 || len(out) != 60 || out[59].Result.Outcome != check.OutcomeClear || cost > 20_000 {
+		t.Fatalf("%d reads, %d results, cost %d, first %+v", asked, len(out), cost, out[0].Result)
+	}
+	out, _ = judgeWidget(t, data, refused(), "Running")
+	if len(out) != 1 || out[0].Part != nil || out[0].Result.Reason != check.ReasonForbidden {
+		t.Fatalf("%+v", out)
 	}
 }
