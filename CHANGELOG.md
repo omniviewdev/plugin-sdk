@@ -3,6 +3,37 @@
 The contract changes of each release of the SDK, from the snapshots of its surfaces (pkg/contract/snapshots).
 Written by hack/release.sh; do not edit a section by hand.
 
+## v0.81.0 - 2026-12-27
+
+### Contract changes
+
+- `sdk/resource@5`: revision 23 → 24, 3 items added
+
+## Notes for plugin authors: v0.81.0
+
+No surface major moved, and nothing has to change in a plugin.
+
+### An object that is being deleted says so
+
+- `TypePresentation.LeavingField` (`"leavingField"` in JSON) is where the time is at which an object was asked to go, such
+  as `metadata.deletionTimestamp`. While a record has an RFC 3339 time there, Omniview says Deleting for its status, with
+  since when, over its conditions and status field. Declare it for a type whose objects stay until something lets them
+  go. An older Omniview is not sent it and says the status as before. See [type
+  presentation](docs/resource-v2-api.md#type-presentation).
+
+### Ceph records link across plugins
+
+- New core link kinds `ceph.fsid`, `ceph.host`, `ceph.pool` and `ceph.rbd.image`, so that a Ceph plugin and another one,
+  such as Proxmox VE, link a storage to its pool and a VM to its disk. An older Omniview is not sent them and loses only
+  those links. A plugin that declares a kind of its own with one of these names is now refused. See [link
+  keys](docs/resource-v2-api.md#link-keys).
+
+### Manifest and icons
+
+- A `requires.connections` requirement asks at most 1,000 pairs of an operation and a resource type, over all its
+  grants.
+- An SVG icon whose doctype has an internal subset is refused also where a quoted `>` hid it.
+
 ## v0.80.1 - 2026-12-27
 
 ### Contract changes
