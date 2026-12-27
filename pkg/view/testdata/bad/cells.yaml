@@ -1,6 +1,6 @@
 format: omniview.view/v1
 kind: detail
-type: acme:widgets
+type: acme::v1::Widget
 sections:
   - id: state
     kind: facts
@@ -16,3 +16,5 @@ sections:
       - {id: h, label: H, value: /a, cell: status, roles: {}}
       - {id: i, label: I, value: /a, cell: status, roles: {"": healthy}}
       - {id: j, label: J, value: /a, unit: bytes}
+      - {id: k, label: K, value: /a, cell: duration, unit: bytes}
+      - {id: m, label: M, value: /a, cell: status, roles: {"True": ok, "False": hunter2hunter2hunter2}}

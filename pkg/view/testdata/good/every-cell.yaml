@@ -1,6 +1,6 @@
 format: omniview.view/v1
 kind: detail
-type: acme:widgets
+type: acme::v1::Widget
 representations: [v1, v1beta1]
 sections:
   - {id: identity, kind: identity}
@@ -20,6 +20,10 @@ sections:
         roles: {Ready: healthy, Failed: error, Waiting: progress, Old: stopped, Note: info, Slow: attention, Up: running}
       - {id: memory, label: Memory, value: /spec/memory, cell: quantity, unit: bytes}
       - {id: zones, label: Zones, value: /spec/zones, cell: tags}
+      - {id: grace, label: Grace, value: /spec/grace, cell: duration}
+      - {id: timeout, label: Timeout, value: /spec/timeoutSeconds, cell: duration, unit: seconds}
+      - {id: full, label: Full, value: /status/full, cell: number, unit: percent}
+      - {id: plain, label: Plain, value: /status/ports/8080}
       - {id: owner, label: Owner, value: "/metadata/annotations/acme.example~1owner~0team"}
   - id: labels
     kind: tags
@@ -28,6 +32,6 @@ sections:
   - id: load
     kind: meters
     title: Load
-    items:
+    meters:
       - {id: pods, label: Pods, value: /status/pods}
       - {id: share, label: Share, value: /status/share, unit: percent}

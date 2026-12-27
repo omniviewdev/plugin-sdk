@@ -1,0 +1,6 @@
+format: omniview.view/v1
+kind: detail
+provider: aws
+type: aws:elbv2/loadbalancers
+sections:
+  - {id: fields, kind: fields}

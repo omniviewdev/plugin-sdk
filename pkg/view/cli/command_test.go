@@ -33,7 +33,7 @@ func write(t *testing.T, name, content string) {
 
 const good = `format: omniview.view/v1
 kind: detail
-type: acme:widgets
+type: acme::v1::Widget
 sections:
   - id: state
     kind: facts
@@ -115,6 +115,7 @@ func TestCheckRefusesWhatItCannotRead(t *testing.T) {
 		"no such sample":  {[]string{"check", "--object", "missing"}, 5},
 		"not a sample":    {[]string{"check", "--object", "bad-sample.yaml"}, 1},
 		"an empty flag":   {[]string{"check", "--object="}, 2},
+		"values alone":    {[]string{"check", "--values"}, 2},
 		"an unknown flag": {[]string{"check", "--nope"}, 2},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -136,4 +137,56 @@ func TestSchemaIsWritten(t *testing.T) {
 	written, err := os.ReadFile("view.schema.json")
 	require.NoError(t, err)
 	assert.Equal(t, out, string(written))
+}
+
+func TestCheckShowsWholeValuesWhenAsked(t *testing.T) {
+	t.Chdir(t.TempDir())
+	write(t, "views/a.yaml", good)
+	long := strings.Repeat("7", 50)
+	write(t, "sample.yaml", "spec: {memory: \""+long+"\"}\n")
+
+	_, out, _ := run("check", "--object", "sample.yaml")
+	assert.Contains(t, out, `"`+long[:40]+`"…  text, 50 characters`)
+	status, out, _ := run("check", "--object", "sample.yaml", "--values")
+	assert.Equal(t, 0, status)
+	assert.Contains(t, out, `"`+long+`"  text`)
+}
+
+func TestCheckRefusesASampleThatIsNotOfTheType(t *testing.T) {
+	t.Chdir(t.TempDir())
+	pools := strings.Replace(good, "acme::v1::Widget", "k8s:karpenter.sh/nodepools", 1)
+	claims := strings.Replace(good, "acme::v1::Widget", "k8s:karpenter.sh/nodeclaims", 1)
+	write(t, "views/pool.yaml", pools)
+	write(t, "pool.yaml", "{apiVersion: karpenter.sh/v1, kind: NodePool, status: {cpu: \"1\"}}")
+	write(t, "pod.yaml", "{apiVersion: v1, kind: Pod, status: {cpu: \"1\"}}")
+	write(t, "other.yaml", "{spec: {other: 1}}")
+	write(t, "list.yaml", "{status: [1]}")
+
+	status, out, _ := run("check", "--object", "pool.yaml")
+	assert.Equal(t, 0, status, out)
+	status, out, _ = run("check", "--object", "pod.yaml")
+	assert.Equal(t, 1, status)
+	assert.Contains(t, out, "views/pool.yaml: error: /type: The sample's apiVersion and kind are not those")
+	status, out, _ = run("check", "--object", "other.yaml")
+	assert.Equal(t, 1, status)
+	assert.Contains(t, out, "views/pool.yaml: error: The sample has nothing at any path of this view.")
+
+	// Among several views, those of other types are left out.
+	write(t, "views/claim.yaml", claims)
+	status, out, _ = run("check", "--object", "pool.yaml")
+	assert.Equal(t, 0, status, out)
+	assert.Contains(t, out, "not compared: views/claim.yaml, the sample is not of its type\nok · 2 views, 0 errors\n")
+	assert.NotContains(t, out, "views/claim.yaml  /")
+	status, out, _ = run("check", "--object", "pod.yaml")
+	assert.Equal(t, 1, status)
+	assert.Contains(t, out, "failed · 2 views, 2 errors")
+}
+
+func TestCheckRefusesAnIndexThatTheSampleShows(t *testing.T) {
+	t.Chdir(t.TempDir())
+	write(t, "views/a.yaml", strings.Replace(good, "/spec/memory", "/spec/ports/0", 1))
+	write(t, "sample.yaml", "{status: {cpu: 1}, spec: {ports: [80]}}")
+	status, out, _ := run("check", "--object", "sample.yaml")
+	assert.Equal(t, 1, status)
+	assert.Contains(t, out, "views/a.yaml: error: /sections/0/rows/1/value: A path has no index")
 }

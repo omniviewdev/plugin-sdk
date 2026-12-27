@@ -76,7 +76,7 @@ func TestDecodeGivesTheViewOfTheFile(t *testing.T) {
 	assert.Equal(t, view.Meter{
 		ID: "cpu", Label: "CPU", Value: "/status/resources/cpu", Of: "/spec/limits/cpu", Unit: unit.Cores,
 	}, read.Sections[0].Meters[0])
-	assert.Equal(t, view.CellText, read.Sections[1].Rows[0].Cell, "a row with no cell is text")
+	assert.Empty(t, read.Sections[1].Rows[0].Cell, "a row that states no cell has none")
 	assert.Equal(t, view.Path("/spec/template/spec/requirements"), read.Sections[2].Items)
 	assert.Equal(t, view.CellTags, read.Sections[2].Columns[1].Cell)
 	assert.Equal(t, view.SectionFields, read.Sections[4].Kind)
@@ -91,7 +91,7 @@ func TestPathKeys(t *testing.T) {
 
 // minimal is a good view with these sections.
 func minimal(sections ...string) string {
-	return "format: omniview.view/v1\nkind: detail\ntype: acme:widgets\nsections:\n" + strings.Join(sections, "")
+	return "format: omniview.view/v1\nkind: detail\ntype: acme::v1::Widget\nsections:\n" + strings.Join(sections, "")
 }
 
 func fields(id string) string { return "  - {id: " + id + ", kind: fields}\n" }
@@ -131,7 +131,7 @@ func TestLimitsAtTheirEdge(t *testing.T) {
 	}
 	rowsOf := func(n int) string { return minimal(facts(repeat(n, func(i int) string { return row(name(i), "") }))) }
 	metersOf := func(n int) string {
-		return minimal("  - id: load\n    kind: meters\n    title: Load\n    items:\n" +
+		return minimal("  - id: load\n    kind: meters\n    title: Load\n    meters:\n" +
 			repeat(n, func(i int) string { return row(name(i), "") }))
 	}
 	columnsOf := func(n int) string {
@@ -143,10 +143,12 @@ func TestLimitsAtTheirEdge(t *testing.T) {
 	}
 	identified := func(id string) string { return minimal(fields(id)) }
 	typed := func(n int) string {
-		return "format: omniview.view/v1\nkind: detail\ntype: " + strings.Repeat("t", n) + "\nsections:\n" + fields("a")
+		return "format: omniview.view/v1\nkind: detail\ntype: k8s:/" + strings.Repeat("t", n-len("k8s:/")) +
+			"\nsections:\n" + fields("a")
 	}
 	represented := func(list string) string {
-		return "format: omniview.view/v1\nkind: detail\ntype: a\nrepresentations: [" + list + "]\nsections:\n" + fields("a")
+		return "format: omniview.view/v1\nkind: detail\ntype: k8s:/a\nrepresentations: [" + list +
+			"]\nsections:\n" + fields("a")
 	}
 	representations := func(n int) string {
 		return represented(strings.TrimSuffix(repeat(n, func(i int) string { return name(i) + "," }), ","))
@@ -201,7 +203,7 @@ func TestCheckHoldsTheLimitsOfAPluginsFiles(t *testing.T) {
 	many := func(n, size int) []view.File {
 		files := make([]view.File, n)
 		for i := range files {
-			files[i] = file("v"+strconv.Itoa(i)+".yaml", "t"+strconv.Itoa(i), size)
+			files[i] = file("v"+strconv.Itoa(i)+".yaml", "k8s:/t"+strconv.Itoa(i), size)
 		}
 		return files
 	}
@@ -210,15 +212,29 @@ func TestCheckHoldsTheLimitsOfAPluginsFiles(t *testing.T) {
 		return issues
 	}
 	assert.Empty(t, check(many(view.MaxViews, 0)))
-	require.Len(t, check(many(view.MaxViews+1, 0)), 1)
-	assert.Contains(t, check(many(view.MaxViews+1, 0))[0].Message, "at most 16")
+	over := many(view.MaxViews+1, 0)
+	// The seventeenth file is named and not read: what is wrong in it is not looked for.
+	over[view.MaxViews].Data = []byte("not: a view")
+	results, issues := view.Check(over)
+	require.Len(t, issues, 1)
+	assert.Equal(t, "v16.yaml", issues[0].File)
+	assert.Contains(t, issues[0].Message, "at most 16 view files: this one is not read")
+	assert.True(t, results[view.MaxViews-1].OK)
+	assert.False(t, results[view.MaxViews].OK)
+	assert.Empty(t, results[view.MaxViews].View.Sections)
 
 	four := many(4, view.MaxFileBytes)
 	assert.Empty(t, check(four), "256 KiB together")
-	require.Len(t, check(append(four, file("v4.yaml", "t4", 0))), 1)
+	results, issues = view.Check(append(four, file("v4.yaml", "k8s:/t4", 0)))
+	require.Len(t, issues, 1)
+	assert.Equal(t, "v4.yaml", issues[0].File)
+	assert.False(t, results[4].OK)
+	assert.Empty(t, results[4].View.Sections)
 
-	views, issues := view.Check([]view.File{file("a.yaml", "acme:a", 0), file("b.yaml", "acme:a", 0)})
-	require.Len(t, views, 2)
+	results, issues = view.Check([]view.File{file("a.yaml", "k8s:/a", 0), file("b.yaml", "k8s:/a", 0)})
+	require.Len(t, results, 2)
+	assert.True(t, results[0].OK)
+	assert.False(t, results[1].OK)
 	require.Len(t, issues, 1)
 	assert.Equal(t, view.Issue{
 		File: "b.yaml", Line: 3, Path: "/type",
@@ -226,9 +242,9 @@ func TestCheckHoldsTheLimitsOfAPluginsFiles(t *testing.T) {
 		Hint:    "Join the sections into a.yaml and remove this file.",
 	}, issues[0])
 
-	other := file("b.yaml", "acme:a", 0)
+	other := file("b.yaml", "k8s:/a", 0)
 	other.Data = append([]byte("provider: other\n"), other.Data...)
-	assert.Empty(t, check([]view.File{file("a.yaml", "acme:a", 0), other}), "one type of each provider")
+	assert.Empty(t, check([]view.File{file("a.yaml", "k8s:/a", 0), other}), "one type of each provider")
 }
 
 func TestEveryProblemAtOnceUpToTheLimit(t *testing.T) {
@@ -244,10 +260,26 @@ func TestEveryProblemAtOnceUpToTheLimit(t *testing.T) {
 	assert.Equal(t, "/sections/0/rows/0/value", issues[1].Path)
 	_, issues = view.Decode([]byte(bad(63)))
 	assert.Len(t, issues, view.MaxIssues)
+}
 
-	files := []view.File{{Name: "a", Data: []byte(bad(64))}, {Name: "b", Data: []byte(bad(64))}}
-	_, issues = view.Check(files)
+// A file whose problems are all left out of the list is still not good, and is named.
+func TestCheckNamesTheFilesThatItCouldNotList(t *testing.T) {
+	bad := minimal(facts(repeat(65, func(i int) string {
+		return "      - {id: a" + strconv.Itoa(i) + ", label: A, value: a}\n"
+	})))
+	good := minimal(fields("a"))
+	results, issues := view.Check([]view.File{
+		{Name: "a.yaml", Data: []byte(bad)},
+		{Name: "b.yaml", Data: []byte("format: omniview.view/v1\nkind: detail\ntype: k8s:/b\n")},
+		{Name: "c.yaml", Data: []byte(strings.Replace(good, "acme::v1::Widget", "k8s:/c", 1))},
+	})
 	require.Len(t, issues, view.MaxIssues+1, "one limit for all the files")
+	require.Len(t, results, 3)
+	assert.False(t, results[0].OK)
+	assert.False(t, results[1].OK, "its issue is not listed")
+	assert.True(t, results[2].OK)
+	last := issues[view.MaxIssues]
+	assert.True(t, strings.HasSuffix(last.Message, ", among them every problem of b.yaml"), last.Message)
 }
 
 // An issue is written to logs: nothing that the file chose is in it.
@@ -326,8 +358,8 @@ func (c catalog) Representations(provider, resourceType string) ([]string, bool)
 }
 
 func TestResolve(t *testing.T) {
-	types := catalog{{"kubernetes", "acme:widgets"}: {"v1"}}
-	of := view.View{Provider: "kubernetes", Type: "acme:widgets"}
+	types := catalog{{"kubernetes", "acme::v1::Widget"}: {"v1"}}
+	of := view.View{Provider: "kubernetes", Type: "acme::v1::Widget"}
 	assert.Empty(t, view.Resolve(of, types))
 	of.Representations = []string{"v2", "v1"}
 	assert.Empty(t, view.Resolve(of, types), "one of them is served")
@@ -343,17 +375,45 @@ func TestParseAmount(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("testdata", "amounts.json"))
 	require.NoError(t, err)
 	var cases struct {
-		Amounts map[string]float64 `json:"amounts"`
-		Not     []string           `json:"not"`
+		Amounts      map[string]float64 `json:"amounts"`
+		Not          []string           `json:"not"`
+		NotInSeconds []string           `json:"notInSeconds"`
 	}
 	require.NoError(t, json.Unmarshal(data, &cases))
 	for text, want := range cases.Amounts {
-		got, ok := view.ParseAmount(text)
+		got, ok := view.ParseAmount(text, unit.Cores)
 		assert.True(t, ok, "%q", text)
 		assert.InEpsilon(t, want+1, got+1, 1e-15, "%q", text)
 	}
 	for _, text := range cases.Not {
-		_, ok := view.ParseAmount(text)
+		_, ok := view.ParseAmount(text, unit.None)
+		assert.False(t, ok, "%q", text)
+	}
+	require.NotEmpty(t, cases.NotInSeconds)
+	for _, text := range cases.NotInSeconds {
+		_, ok := view.ParseAmount(text, unit.Seconds)
+		assert.False(t, ok, "%q", text)
+	}
+	got, ok := view.ParseAmount("1.5e3", unit.Seconds)
+	assert.True(t, ok)
+	assert.InEpsilon(t, 1500, got, 1e-15)
+}
+
+func TestParseDuration(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("testdata", "durations.json"))
+	require.NoError(t, err)
+	var cases struct {
+		Seconds map[string]float64 `json:"seconds"`
+		Not     []string           `json:"not"`
+	}
+	require.NoError(t, json.Unmarshal(data, &cases))
+	for text, want := range cases.Seconds {
+		got, ok := view.ParseDuration(text)
+		assert.True(t, ok, "%q", text)
+		assert.InDelta(t, want, got, 1e-9, "%q", text)
+	}
+	for _, text := range cases.Not {
+		_, ok := view.ParseDuration(text)
 		assert.False(t, ok, "%q", text)
 	}
 }

@@ -191,7 +191,7 @@ sections:
   - id: limits
     kind: meters
     title: Limits
-    items:
+    meters:
       - {id: cpu, label: CPU, value: /status/resources/cpu, of: /spec/limits/cpu, unit: cores}
   - id: machines
     kind: facts
@@ -213,36 +213,75 @@ sections:
 ov view schema view.schema.json              # for your editor
 ov view check                                # every .yaml and .yml file of views/
 ov view check views/ --object sample.yaml    # sample.yaml: kubectl get <type> <name> -o yaml
+ov view check views/ --object sample.yaml --values   # whole values
 ov view check views/ --json
 ```
 
-Every problem is said at once, with file, line, the place in the file and what to write:
+The problems of a file are said at once, at most 64, each with file, line, the place in the file and what to write. A fault of the YAML itself, such as an anchor, a tag or a repeated key, is said one at a time:
 
 ```text
 views/nodepool.yaml:16: error: /sections/1/rows/0/label: A label is at most 3 words. Fix: Shorten the label.
 failed · 1 view, 1 error
 ```
 
-With `--object`, each path says what the sample has: the value and how the cell reads it, `nothing there`, `not known` for a value of another form than the cell says, or `(hidden)` for a value that may be secret. Only errors of the view fail the command.
+With `--object`, each path says what the sample has: the first 40 characters of the value and how it is read, `nothing there`, `not known` for a value of another form than the cell says (`is a number, cell says text`), or `(hidden)` for a value that may be secret. `--values` shows whole values, and nothing that is hidden without it.
+
+`--object` fails, with status 1, when the sample is not one of the view's type: its `apiVersion` and `kind` are those of another type, or it has nothing at any path of the view. With several views, those of other types are left out and named. It fails too when a key of digits lands in a list, since a path has no index. A value that is absent or of another form does not fail the command.
 
 ```text
-views/nodepool.yaml  /sections/0/items/0/value  /status/resources/cpu  "40"  amount, cores
-views/nodepool.yaml  /sections/0/items/0/of     /spec/limits/cpu       nothing there
+views/nodepool.yaml  /sections/0/meters/0/value  /status/resources/cpu  "40"  amount, cores
+views/nodepool.yaml  /sections/0/meters/0/of     /spec/limits/cpu       nothing there
 ```
 
-A value is hidden when its name, or a name beside or above it, is one of a secret, when it has the form of a credential, when it is under `data` or `stringData`, or when the object is of a kind such as `Secret`. These are rules of names and forms, not a guarantee: do not paste the output of a sample that holds real secrets into a place where they must not be.
+What no rule hides is printed. A value is hidden when its name, or a name beside or above it, is one of a secret, when it has the form of a credential, when it is under `data` or `stringData`, or when the object is of a kind such as `Secret`. These are rules of names and forms, not a guarantee: do not paste the output of a sample that holds real secrets into a place where they must not be.
+
+### The type
+
+`type` is one exact type, written as the catalog of its provider writes it. It is the `Type` that the plugin declares in its catalog.
+
+| Provider | Written | Example |
+| --- | --- | --- |
+| `kubernetes` | `k8s:<group>/<plural>`, with no group for the core types. `kubectl api-resources` lists both. | `k8s:karpenter.sh/nodepools`, `k8s:/pods` |
+| `aws` | `<service>::v1::<Kind>` | `elbv2::v1::LoadBalancer` |
+| A plugin whose types are plain words | The word, with `provider` naming the plugin, also for your own. | `provider: github-actions`, `type: run` |
+
+The check is offline: it holds a type to these forms and does not ask whether it exists.
+
+### Sections
 
 | Section | Members |
 | --- | --- |
 | `facts` | `title`, `rows`: each `id`, `label`, `value`, `cell`, `unit`, `roles` |
-| `meters` | `title`, `items`: each `id`, `label`, `value`, `of`, `unit` |
+| `meters` | `title`, `meters`: each `id`, `label`, `value`, `of`, `unit` |
 | `table` | `title`, `items` (the path of a list of objects), `columns`: each `id`, `title`, `value` (a path from an item), `cell`, `unit`, `roles` |
 | `tags` | `title`, `items` (the path of a list of texts, or of an object of texts) |
 | `identity`, `conditions`, `fields` | The app's own: a view only places them. Conditions are shown also where a view does not place them. |
 
-- A `cell` is `text` (the default), `number`, `bool`, `age`, `time`, `status` with `roles`, `quantity` with `unit`, or `tags`. An amount is a number or a text such as `1500m` or `384Gi`. The units are those of [`pkg/signals/unit`](../pkg/signals/unit).
-- A path is an [RFC 6901](https://www.rfc-editor.org/rfc/rfc6901) pointer of plain keys: no index, no `-`, no wildcard. A `/` in a key is written `~1`.
-- A title or a label is at most 3 words and 24 characters.
+A section never disappears for lack of a value. Every row and every amount of the file is drawn: `—` where the object has nothing, `?` ("Not known") where it has another form than the cell says. A table or a `tags` section whose list is missing or empty keeps its title and reads `—`.
+
+### Cells
+
+Without a `cell`, a row or a column draws any plain value as it stands: a text, a number or a boolean. A `cell` draws its own form only.
+
+| `cell` | Draws | `unit` |
+| --- | --- | --- |
+| `text` | A text | |
+| `number` | A number | Optional, any unit: `percent` is 0 to 100, `ratio` 0 to 1 |
+| `bool` | `true` or `false`, also as the texts `"true"` and `"false"` | |
+| `age`, `time` | A time of RFC 3339 | |
+| `duration` | A text such as `30s`, `1m` (a minute), `720h` or `1h30m`, or ISO 8601 without years and months (`PT1M`, `P1D`) | `seconds`, for a field that is a number |
+| `status` | A word, with the role that `roles` gives it | |
+| `quantity` | A number, or a text such as `1500m` or `384Gi` | Required |
+| `tags` | A list of texts, or an object of texts | |
+
+- The units are those of [`pkg/signals/unit`](../pkg/signals/unit): `none`, `cores`, `bytes`, `seconds`, `count`, `ratio`, `percent`, `bytes_per_second`, `count_per_second`.
+- Under `unit: seconds` an amount takes no suffix: `1m` would be a thousandth of a second to an amount and a minute to a person. Use `cell: duration`.
+- `roles` maps each status word to one of `healthy`, `running`, `progress`, `attention`, `error`, `stopped` or `info`. Put a word such as `"True"` in quotes: `roles: {"True": healthy, "False": error}`.
+
+### Paths, names and limits
+
+- A path is an [RFC 6901](https://www.rfc-editor.org/rfc/rfc6901) pointer of plain keys: no `-`, no wildcard, and no index into a list. A key of digits, as in `/status/ports/8080`, is a key of an object. A `/` in a key is written `~1`.
+- A title or a label is at most 3 words and 24 characters, with no invisible character and no space at an end.
 - `representations`, optional, lists the versions that the view fits.
 - A file is at most 64 KiB; a plugin has at most 16 view files of 256 KiB together and one view of a type. A view has at most 16 sections, a section 32 rows or amounts, a table 8 columns.
 - No alias, anchor, tag, repeated key or unknown member.

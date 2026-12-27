@@ -23,13 +23,18 @@ const MaxObjectBytes = 4 << 20
 
 // Object is a sample of an object of a type, in which an author looks up the paths of a view.
 type Object struct {
+	// WholeValues shows each value whole, not its first characters only. It shows no value that is hidden without it.
+	WholeValues bool
+
 	root *yaml.Node
 	// secret says that the object is of a kind that holds secrets, so that none of its values is shown.
 	secret bool
 }
 
 // ParseObject reads a sample object, in YAML or JSON, as kubectl get -o yaml writes one. It refuses an alias and a
-// repeated key, so that a lookup is bounded and has one answer. Its errors are fixed sentences that quote nothing.
+// repeated key, so that a lookup is bounded and has one answer, and a List, which is not one object. A date of YAML
+// that is not quoted is the text it is written as, as a host reads the JSON of an object. Its errors are fixed
+// sentences that quote nothing.
 func ParseObject(data []byte) (Object, error) {
 	switch {
 	case len(data) > MaxObjectBytes:
@@ -53,6 +58,12 @@ func ParseObject(data []byte) (Object, error) {
 		return Object{}, err
 	}
 	kind := member(root, memberKind)
+	if kind != nil && strings.HasSuffix(kind.Value, "List") {
+		if items := member(root, memberItems); items != nil && items.Kind == yaml.SequenceNode {
+			return Object{}, errors.New("the sample is a list of objects: give one, as kubectl get <type> <name> -o yaml " +
+				"writes it")
+		}
+	}
 	return Object{root: root, secret: kind != nil && namesSecret(kind.Value)}, nil
 }
 
@@ -70,6 +81,10 @@ func notAnObject(err error) error {
 func checkSample(node *yaml.Node) error {
 	if node.Kind == yaml.AliasNode {
 		return errors.New("the sample has a YAML alias at line " + strconv.Itoa(node.Line) + ": write the value out")
+	}
+	// A date of YAML is a text of JSON, which is what a host reads.
+	if node.Kind == yaml.ScalarNode && node.ShortTag() == "!!timestamp" {
+		node.Tag = tagString
 	}
 	var keys map[string]bool
 	if node.Kind == yaml.MappingNode {
@@ -120,16 +135,21 @@ type Reading struct {
 	// Pointer is the path into the object. The pointer of a column is from each item of its table.
 	Pointer Path  `json:"pointer"`
 	State   State `json:"state"`
-	// Value is the value as it is shown: quoted, cut to a short text, and empty when it is not shown.
+	// Value is the value as it is shown: quoted, its first 40 characters unless the object shows whole values, and empty
+	// when it is not shown.
 	Value string `json:"value,omitempty"`
 	// Note says what the cell reads the value as, or why it cannot.
 	Note string `json:"note,omitempty"`
+	// Refused says that the path itself is wrong for this object: it takes a key of digits where there is a list, and
+	// a path has no index.
+	Refused bool `json:"refused,omitempty"`
 }
 
 // Read says for each path of a view what the object has there, in the order of the view. A value that may be secret is
 // never in it: one under a name of a credential, of a secret or of a payload, one beside such a name, one with the form
 // of a credential, a text of several lines or that holds a serialized object, and every value of an object of a kind
-// of secrets. A schema can mark a value as secret too, which a sample does not say.
+// of secrets. A schema can mark a value as secret too, which a sample does not say: what no rule of names or forms
+// hides is shown.
 func (o Object) Read(view View) []Reading {
 	var out []Reading
 	for i := range view.Sections {
@@ -144,23 +164,100 @@ func (o Object) Read(view View) []Reading {
 		case SectionFacts:
 			for j := range section.Rows {
 				row := &section.Rows[j]
-				add("/rows/"+strconv.Itoa(j)+"/value", row.Value, shape{row.Cell, row.Unit, row.Roles})
+				add("/rows/"+strconv.Itoa(j)+"/value", row.Value, shape{cell: row.Cell, unit: row.Unit, roles: row.Roles})
 			}
 		case SectionMeters:
 			for j := range section.Meters {
 				meter := &section.Meters[j]
-				item, amount := "/items/"+strconv.Itoa(j), shape{cell: CellQuantity, unit: meter.Unit}
+				item, amount := "/meters/"+strconv.Itoa(j), shape{cell: CellQuantity, unit: meter.Unit, implied: true}
 				add(item+"/value", meter.Value, amount)
 				add(item+"/of", meter.Of, amount)
 			}
 		case SectionTags:
-			add("/items", section.Items, shape{cell: CellTags})
+			add("/items", section.Items, shape{cell: CellTags, implied: true})
 		case SectionTable:
 			out = o.table(out, base, section)
 		case SectionIdentity, SectionConditions, SectionFields:
 		}
 	}
 	return out
+}
+
+// Unfit is why a sample is none of the type of a view.
+type Unfit struct {
+	Issue Issue
+	// MayBeOther says that the sample may well be of another type, which a set of views allows for.
+	MayBeOther bool
+}
+
+// Unfit says why the object is none of the type of a view, from what Read gave of it: its apiVersion and kind are
+// those of another type, or it has nothing at any path of the view. It is nil where the object can be of the type.
+func (o Object) Unfit(view View, readings []Reading) *Unfit {
+	of := o.typeIs(view.Type)
+	if of == isNot {
+		return &Unfit{MayBeOther: true, Issue: Issue{
+			Path: pointerType, Message: "The sample's apiVersion and kind are not those of the view's type.",
+			Hint: "Give a sample of the type, or correct the type: it names the plural of the kind.",
+		}}
+	}
+	if len(readings) == 0 {
+		return nil
+	}
+	for i := range readings {
+		if readings[i].State != StateAbsent {
+			return nil
+		}
+	}
+	return &Unfit{MayBeOther: of == mayBe, Issue: Issue{
+		Message: "The sample has nothing at any path of this view.",
+		Hint:    "Give a sample of the type of this view, or correct the paths.",
+	}}
+}
+
+// What a sample says of a type.
+type typed uint8
+
+const (
+	// mayBe is a sample that does not say what it is, or a type whose objects do not.
+	mayBe typed = iota
+	is
+	isNot
+)
+
+// typeIs reads the apiVersion and the kind of a sample against a type.
+func (o Object) typeIs(resourceType string) typed {
+	version, kind := member(o.root, "apiVersion"), member(o.root, memberKind)
+	if version == nil || kind == nil || version.Value == "" || kind.Value == "" {
+		return mayBe
+	}
+	rest, kubernetes := strings.CutPrefix(resourceType, "k8s:")
+	if !kubernetes {
+		if versionedType.MatchString(resourceType) {
+			return isNot
+		}
+		return mayBe
+	}
+	group, plural, _ := strings.Cut(rest, "/")
+	got, _, grouped := strings.Cut(version.Value, "/")
+	if !grouped {
+		got = ""
+	}
+	if got == group && isPluralOf(plural, strings.ToLower(kind.Value)) {
+		return is
+	}
+	return isNot
+}
+
+// isPluralOf reports whether plural is how Kubernetes writes the plural of a kind that is written one in lower case.
+func isPluralOf(plural, one string) bool {
+	switch plural {
+	case one + "s", one + "es":
+		return true
+	case one:
+		return strings.HasSuffix(one, "s")
+	}
+	stem, y := strings.CutSuffix(one, "y")
+	return y && plural == stem+"ies"
 }
 
 // table reads the list of a table and, for each column, what its items have: the first value that can be shown and in
@@ -203,13 +300,15 @@ func (s spot) column(items []*yaml.Node, column *Column) found {
 	// The first value of each state.
 	first := make(map[State]found)
 	count := make(map[State]int)
+	refused := false
 	for _, item := range items {
-		at := spot{node: item, hidden: s.hidden, depth: s.depth + 1}.walk(column.Value)
-		value := at.read(shape{column.Cell, column.Unit, column.Roles})
+		at := spot{node: item, hidden: s.hidden, depth: s.depth + 1, room: s.room}.walk(column.Value)
+		value := at.read(shape{cell: column.Cell, unit: column.Unit, roles: column.Roles})
 		if count[value.state] == 0 {
 			first[value.state] = value
 		}
 		count[value.state]++
+		refused = refused || value.refused
 	}
 	result := found{state: StateAbsent}
 	for _, state := range []State{StatePresent, StateHidden, StateUnknown} {
@@ -226,7 +325,7 @@ func (s spot) column(items []*yaml.Node, column *Column) found {
 	if result.note != "" {
 		in = result.note + ", " + in
 	}
-	result.note = in
+	result.note, result.refused = in, refused
 	return result
 }
 
@@ -239,9 +338,12 @@ func plural(n int, noun string) string {
 
 // shape is how a value is read: the cell and what goes with it.
 type shape struct {
+	// cell is empty for a row or a column that states none.
 	cell  CellKind
 	unit  unit.ID
 	roles map[string]string
+	// implied says that the cell is the one of the section, which the file does not state.
+	implied bool
 }
 
 // spot is a place in a sample: the node there, or why there is none.
@@ -249,12 +351,20 @@ type spot struct {
 	node   *yaml.Node
 	hidden bool
 	depth  int
+	// room is the most characters of a value that are shown.
+	room int
 	// onWay says what stood in the place of an object on the way, and is empty otherwise.
 	onWay string
+	// refused says that the path takes an index into a list.
+	refused bool
 }
 
 func (o Object) at(path Path) spot {
-	return spot{node: o.root, hidden: o.secret}.walk(path)
+	room := shownRunes
+	if o.WholeValues {
+		room = math.MaxInt
+	}
+	return spot{node: o.root, hidden: o.secret, room: room}.walk(path)
 }
 
 // walk goes down the keys of a path. A place is hidden when the name of a member on the way says that what it holds may
@@ -263,6 +373,9 @@ func (s spot) walk(path Path) spot {
 	for _, key := range path.Keys() {
 		if s.node == nil || s.node.ShortTag() == tagNull {
 			return spot{hidden: s.hidden}
+		}
+		if s.node.Kind == yaml.SequenceNode && isDigits(key) {
+			return spot{hidden: s.hidden, onWay: "a list is on the way, and a path has no index", refused: true}
 		}
 		if s.node.Kind != yaml.MappingNode {
 			return spot{hidden: s.hidden, onWay: formOf(s.node) + " is on the way"}
@@ -323,19 +436,24 @@ func secretText(text string) bool {
 	if start := strings.TrimSpace(text); start != "" && (start[0] == '{' || start[0] == '[') && json.Valid([]byte(start)) {
 		return true
 	}
+	// An assignment to a name of a secret, as NAME=value of an environment or --key=value of a command.
+	if name, _, assigned := strings.Cut(text, "="); assigned && namesSecret(name) {
+		return true
+	}
 	address, err := url.Parse(text)
 	return err == nil && address.Host != "" && (address.User != nil || address.RawQuery != "")
 }
 
 // found is what a spot reads as.
 type found struct {
-	state State
-	value string
-	note  string
+	state   State
+	value   string
+	note    string
+	refused bool
 }
 
 func (f found) reading(path string, pointer Path) Reading {
-	return Reading{Path: path, Pointer: pointer, State: f.state, Value: f.value, Note: f.note}
+	return Reading{Path: path, Pointer: pointer, State: f.state, Value: f.value, Note: f.note, Refused: f.refused}
 }
 
 func unknown(why string) found { return found{state: StateUnknown, note: why} }
@@ -344,47 +462,92 @@ func unknown(why string) found { return found{state: StateUnknown, note: why} }
 func (s spot) missing() (found, bool) {
 	switch {
 	case s.onWay != "":
-		return unknown(s.onWay), true
+		return found{state: StateUnknown, note: s.onWay, refused: s.refused}, true
 	case s.node == nil || s.node.ShortTag() == tagNull:
 		return found{state: StateAbsent}, true
 	}
 	return found{}, false
 }
 
-// read reads a spot as a cell. A row or a column whose cell could not be read is shown as text.
+// read reads a spot as a cell.
 func (s spot) read(as shape) found {
 	if nothing, is := s.missing(); is {
 		return nothing
 	}
 	if as.cell == CellTags {
-		return s.tags()
+		return s.tags(as)
 	}
 	node := s.node
 	if node.Kind != yaml.ScalarNode {
-		return unknown(formOf(node) + ", not " + wantedBy(as.cell))
+		return unknown(as.mismatch(node))
 	}
 	note, ok := scalarAs(node, as)
 	switch {
 	case s.hidden || node.ShortTag() == tagString && secretText(node.Value):
 		return found{state: StateHidden}
 	case !ok:
-		return unknown(formOf(node) + ", not " + wantedBy(as.cell))
+		return unknown(as.mismatch(node))
 	}
-	return found{state: StatePresent, value: show(node), note: note}
+	value, cut := (&values{room: s.room}).scalar(node)
+	if cut {
+		note += ", " + plural(utf8.RuneCountInString(node.Value), "character")
+	}
+	return found{state: StatePresent, value: value, note: note}
+}
+
+// mismatch says what a value is that a cell cannot read.
+func (as shape) mismatch(node *yaml.Node) string {
+	form, tag := "is "+formOf(node), node.ShortTag()
+	number := tag == tagInt || tag == tagFloat
+	if number && !isNumber(node) {
+		form += " that is not finite"
+	}
+	stated := as.cell != "" && !as.implied
+	switch {
+	case tag == tagString && as.cell == CellQuantity && as.unit == unit.Seconds && hasSuffixOfTime(node.Value):
+		// 1m is a minute to a person and a thousandth of a second to the rules of an amount.
+		form += " with a suffix, which under unit seconds is ambiguous"
+		if stated {
+			form += ": write cell: duration"
+		}
+		return form
+	case as.cell == CellDuration && number:
+		return form + " with no unit: write unit: seconds"
+	case !stated:
+		return form + ", not " + wantedBy(as.cell)
+	case tag == tagString && as.cell == CellQuantity:
+		// A text has the form of an amount, a time and a duration: what it holds is what is wrong.
+		form += " that is no amount"
+	case tag == tagString && (as.cell == CellAge || as.cell == CellTime):
+		form += " that is no time of RFC 3339"
+	case tag == tagString && as.cell == CellDuration:
+		form += " that is no duration"
+	}
+	return form + ", cell says " + string(as.cell)
+}
+
+// hasSuffixOfTime reports whether a text is a duration, or an amount with a suffix.
+func hasSuffixOfTime(text string) bool {
+	if _, duration := ParseDuration(text); duration {
+		return true
+	}
+	_, amount := ParseAmount(text, unit.None)
+	return amount
 }
 
 // scalarAs says what a cell reads a scalar as, and false when it cannot.
 func scalarAs(node *yaml.Node, as shape) (string, bool) {
 	tag := node.ShortTag()
 	switch as.cell {
+	case "":
+		return asItStands(node)
 	case CellNumber:
-		return "number", isNumber(node)
+		return noteWithUnit("number", as.unit), isNumber(node)
 	case CellBool:
-		return "bool", tag == "!!bool"
+		return "bool", tag == tagBool || tag == tagString && (node.Value == "true" || node.Value == "false")
+	case CellDuration:
+		return durationOf(node, as.unit)
 	case CellAge, CellTime:
-		if tag == "!!timestamp" {
-			return string(as.cell), true
-		}
 		_, err := time.Parse(time.RFC3339, node.Value)
 		return string(as.cell), tag == tagString && err == nil
 	case CellStatus:
@@ -394,22 +557,53 @@ func scalarAs(node *yaml.Node, as shape) (string, bool) {
 		}
 		return "status, " + role, tag == tagString
 	case CellQuantity:
-		note := "amount"
-		if as.unit != "" && as.unit != unit.None {
-			note += ", " + string(as.unit)
-		}
+		note := noteWithUnit("amount", as.unit)
 		if tag == tagString {
-			_, ok := ParseAmount(node.Value)
+			_, ok := ParseAmount(node.Value, as.unit)
 			return note, ok
 		}
 		return note, isNumber(node)
 	case CellText, CellTags:
 	}
-	return "text", tag == tagString
+	return noteText, tag == tagString
+}
+
+func noteWithUnit(form string, id unit.ID) string {
+	if id != "" && id != unit.None {
+		form += ", " + string(id)
+	}
+	return form
+}
+
+// durationOf reads a text of a duration, or a number where the cell states its unit, and says how long it is.
+func durationOf(node *yaml.Node, id unit.ID) (string, bool) {
+	var seconds float64
+	switch {
+	case node.ShortTag() == tagString:
+		length, ok := ParseDuration(node.Value)
+		if !ok {
+			return "", false
+		}
+		seconds = length
+	case id != unit.Seconds || !isNumber(node) || node.Decode(&seconds) != nil:
+		return "", false
+	}
+	return "duration, " + strconv.FormatFloat(seconds, 'f', -1, 64) + " s", true
+}
+
+// asItStands says what a scalar is that no cell is stated for: any plain value is drawn.
+func asItStands(node *yaml.Node) (string, bool) {
+	switch node.ShortTag() {
+	case tagString:
+		return noteText, true
+	case tagBool:
+		return "bool", true
+	}
+	return "number", isNumber(node)
 }
 
 func isNumber(node *yaml.Node) bool {
-	if tag := node.ShortTag(); tag != "!!int" && tag != "!!float" {
+	if tag := node.ShortTag(); tag != tagInt && tag != tagFloat {
 		return false
 	}
 	var number float64
@@ -426,9 +620,15 @@ func wantedBy(cell CellKind) string {
 		return "a time of RFC 3339"
 	case CellQuantity:
 		return "an amount"
-	case CellStatus, CellText, CellTags:
+	case CellDuration:
+		return "a duration"
+	case CellTags:
+		return "a list or an object of texts"
+	case "":
+		return "a plain value"
+	case CellStatus, CellText:
 	}
-	return "text"
+	return noteText
 }
 
 // formOf names the form of a node, and nothing of its value.
@@ -438,9 +638,9 @@ func formOf(node *yaml.Node) string {
 		return "an object"
 	case node.Kind == yaml.SequenceNode:
 		return "a list"
-	case node.ShortTag() == "!!int" || node.ShortTag() == "!!float":
+	case node.ShortTag() == tagInt || node.ShortTag() == tagFloat:
 		return "a number"
-	case node.ShortTag() == "!!bool":
+	case node.ShortTag() == tagBool:
 		return "true or false"
 	case node.ShortTag() == tagString:
 		return "a text"
@@ -454,7 +654,7 @@ func (s spot) list() found {
 		return nothing
 	}
 	if s.node.Kind != yaml.SequenceNode {
-		return unknown(formOf(s.node) + ", not a list")
+		return unknown("is " + formOf(s.node) + ", not a list")
 	}
 	for _, item := range s.node.Content {
 		if item.Kind != yaml.MappingNode {
@@ -468,10 +668,10 @@ func (s spot) list() found {
 const maxShownTags = 6
 
 // tags reads a list of texts, or an object of texts such as the labels of an object.
-func (s spot) tags() found {
+func (s spot) tags(as shape) found {
 	pairs := s.node.Kind == yaml.MappingNode
 	if !pairs && s.node.Kind != yaml.SequenceNode {
-		return unknown(formOf(s.node) + ", not a list or an object of texts")
+		return unknown(as.mismatch(s.node))
 	}
 	step := 1
 	if pairs {
@@ -486,9 +686,17 @@ func (s spot) tags() found {
 	if s.hidden {
 		return found{state: StateHidden}
 	}
-	shown, open, shut := shownList(s.node.Content), "[", "]"
+	out := values{room: s.room}
+	most := count
+	if s.room != math.MaxInt {
+		most = min(most, maxShownTags)
+	}
+	var shown []string
+	open, shut := "[", "]"
 	if pairs {
-		shown, open, shut = shownPairs(s.node.Content), "{", "}"
+		shown, open, shut = out.pairs(s, most), "{", "}"
+	} else {
+		shown = out.list(s.node.Content, most)
 	}
 	if count > len(shown) {
 		shown = append(shown, "…")
@@ -500,56 +708,69 @@ func (s spot) tags() found {
 
 const hiddenTag = "(hidden)"
 
-// shownPairs writes the first tags of an object of texts, without what may be secret.
-func shownPairs(content []*yaml.Node) []string {
+// shownRunes is the most characters of a value that a reading shows, unless whole values are asked for.
+const shownRunes = 40
+
+// values writes the values of one reading.
+type values struct {
+	// room is how many more characters of the object are shown.
+	room int
+}
+
+// pairs writes the first tags of an object of texts, without what may be secret: each is hidden by the rules of the
+// member that it is, its name and what stands beside it.
+func (v *values) pairs(object spot, most int) []string {
+	content := object.node.Content
 	var shown []string
-	for i := 0; i+1 < len(content) && len(shown) < maxShownTags; i += pairSize {
+	for i := 0; i+1 < len(content) && len(shown) < most && v.room > 0; i += pairSize {
 		key, value := hiddenTag, hiddenTag
 		if !secretText(content[i].Value) {
-			key = show(content[i])
+			key, _ = v.scalar(content[i])
 		}
-		if !namesSecret(content[i].Value) && !secretText(content[i+1].Value) {
-			value = show(content[i+1])
+		if !hidesMember(object.node, content[i].Value, object.depth) && !secretText(content[i+1].Value) {
+			value, _ = v.scalar(content[i+1])
 		}
 		shown = append(shown, key+": "+value)
 	}
 	return shown
 }
 
-// shownList writes the first tags of a list of texts, without what may be secret.
-func shownList(content []*yaml.Node) []string {
+// list writes the first tags of a list of texts, without what may be secret.
+func (v *values) list(content []*yaml.Node, most int) []string {
 	var shown []string
 	// afterFlag says that the item before is a flag that names a credential, so that this one holds it.
 	afterFlag := false
-	for _, item := range content[:min(len(content), maxShownTags)] {
-		if afterFlag || secretText(item.Value) {
-			shown = append(shown, hiddenTag)
-		} else {
-			shown = append(shown, show(item))
+	for _, item := range content {
+		if len(shown) == most || v.room <= 0 {
+			break
 		}
+		text := hiddenTag
+		if !afterFlag && !secretText(item.Value) {
+			text, _ = v.scalar(item)
+		}
+		shown = append(shown, text)
 		afterFlag = strings.HasPrefix(item.Value, "-") && !strings.Contains(item.Value, "=") && namesSecret(item.Value)
 	}
 	return shown
 }
 
-// maxShownRunes is the most characters of a value that a reading shows.
-const maxShownRunes = 60
-
-// show writes a scalar: a text quoted, with every character that does not print escaped.
-func show(node *yaml.Node) string {
-	value, cut := node.Value, ""
+// scalar writes a scalar, a text quoted and every character that does not print escaped, as far as there is room, and
+// says whether it was cut.
+func (v *values) scalar(node *yaml.Node) (string, bool) {
+	value, mark := node.Value, ""
 	runes := 0
 	for i := range value {
-		if runes == maxShownRunes {
-			value, cut = value[:i], "…"
+		if runes == v.room {
+			value, mark = value[:i], "…"
 			break
 		}
 		runes++
 	}
-	if node.ShortTag() == tagString {
-		return strconv.Quote(value) + cut
-	}
-	// A number, a boolean and a date are printable as they are written, but for what a block may hold.
+	v.room -= runes
 	quoted := strconv.Quote(value)
-	return quoted[1:len(quoted)-1] + cut
+	// A number, a boolean and a date are printable as they are written, but for what a block may hold.
+	if node.ShortTag() != tagString {
+		quoted = quoted[1 : len(quoted)-1]
+	}
+	return quoted + mark, mark != ""
 }

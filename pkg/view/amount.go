@@ -3,17 +3,22 @@ package view
 import (
 	"math"
 	"strconv"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/signals/unit"
 )
 
 // maxAmountBytes is the most bytes of a text that is read as an amount.
 const maxAmountBytes = 64
 
-// ParseAmount reads an amount as Kubernetes writes one, such as 1500m, 384Gi, 12 or 1.5e3, into the base unit of its
-// unit: cores, bytes or a count. It reports false for text that is no amount or one that no number holds. An amount is
-// then not known: it is never zero.
+// ParseAmount reads an amount as Kubernetes writes one, such as 1500m, 384Gi, 12 or 1.5e3, into the base unit of the
+// unit it is in: cores, bytes or a count. It reports false for text that is no amount or one that no number holds. An
+// amount is then not known: it is never zero.
+//
+// In seconds an amount has no suffix: 1m reads as one minute to a person and as a thousandth of a second to the rules
+// of an amount, so it is neither. ParseDuration reads it.
 //
 // testdata/amounts.json holds cases that another implementation is held to as well.
-func ParseAmount(text string) (float64, bool) {
+func ParseAmount(text string, in unit.ID) (float64, bool) {
 	if len(text) > maxAmountBytes {
 		return 0, false
 	}
@@ -33,6 +38,9 @@ func ParseAmount(text string) (float64, bool) {
 		return 0, false
 	}
 	number, suffix := text[:at], text[at:]
+	if in == unit.Seconds && suffix != "" && !isExponent(suffix) {
+		return 0, false
+	}
 	scale, known := scaleOf(suffix)
 	if !known {
 		if !isExponent(suffix) {

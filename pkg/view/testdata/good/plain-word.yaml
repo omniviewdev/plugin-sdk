@@ -1,0 +1,7 @@
+# A plugin whose types are plain words names itself as provider, also for a view of its own.
+format: omniview.view/v1
+kind: detail
+provider: github-actions
+type: run
+sections:
+  - {id: fields, kind: fields}

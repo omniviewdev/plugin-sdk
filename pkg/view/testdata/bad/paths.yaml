@@ -1,13 +1,13 @@
 format: omniview.view/v1
 kind: detail
-type: acme:widgets
+type: acme::v1::Widget
 sections:
   - id: state
     kind: facts
     title: State
     rows:
       - {id: a, label: A, value: spec.name}
-      - {id: b, label: B, value: /spec/items/0/name}
+      - {id: b, label: B, value: /spec/list/*/name}
       - {id: c, label: C, value: /spec/items/-}
       - {id: d, label: D, value: /spec/a~2b}
       - {id: e, label: E, value: /spec//name}

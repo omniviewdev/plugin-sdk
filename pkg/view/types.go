@@ -81,13 +81,15 @@ const (
 // CellKind is how a value is drawn: the cell kinds of a type's presentation, and two of a view.
 type CellKind string
 
-// The cells of a view. A row or a column with no cell is text.
+// The cells of a view. A row or a column with no cell has none: any plain value there, a text, a number or a boolean,
+// is drawn as it stands. A cell that is stated draws its own form only.
 const (
 	CellText     = CellKind(resourcev2.CellKindText)
 	CellNumber   = CellKind(resourcev2.CellKindNumber)
 	CellBool     = CellKind(resourcev2.CellKindBool)
 	CellAge      = CellKind(resourcev2.CellKindAge)
 	CellTime     = CellKind(resourcev2.CellKindTime)
+	CellDuration = CellKind("duration")
 	CellStatus   = CellKind(resourcev2.CellKindStatus)
 	CellQuantity = CellKind("quantity")
 	CellTags     = CellKind("tags")
@@ -102,7 +104,9 @@ func sectionKinds() []SectionKind {
 }
 
 func cellKinds() []CellKind {
-	return []CellKind{CellText, CellNumber, CellBool, CellAge, CellTime, CellStatus, CellQuantity, CellTags}
+	return []CellKind{
+		CellText, CellNumber, CellBool, CellAge, CellTime, CellDuration, CellStatus, CellQuantity, CellTags,
+	}
 }
 
 func statusRoles() []string {
@@ -124,6 +128,7 @@ const (
 	memberID              = "id"
 	memberTitle           = "title"
 	memberRows            = "rows"
+	memberMeters          = "meters"
 	memberItems           = "items"
 	memberColumns         = "columns"
 	memberLabel           = "label"
@@ -146,7 +151,9 @@ func sectionMembers(kind SectionKind) []string {
 	switch kind {
 	case SectionFacts:
 		return []string{memberID, memberKind, memberTitle, memberRows}
-	case SectionMeters, SectionTags:
+	case SectionMeters:
+		return []string{memberID, memberKind, memberTitle, memberMeters}
+	case SectionTags:
 		return []string{memberID, memberKind, memberTitle, memberItems}
 	case SectionTable:
 		return []string{memberID, memberKind, memberTitle, memberItems, memberColumns}
@@ -154,7 +161,7 @@ func sectionMembers(kind SectionKind) []string {
 		return []string{memberID, memberKind}
 	}
 	// A section whose kind is not known may have any member of any section.
-	return []string{memberID, memberKind, memberTitle, memberRows, memberItems, memberColumns}
+	return []string{memberID, memberKind, memberTitle, memberRows, memberMeters, memberItems, memberColumns}
 }
 
 func rowMembers() []string {
@@ -170,7 +177,8 @@ func meterMembers() []string {
 }
 
 // Path is an RFC 6901 pointer of plain keys, such as /spec/limits/cpu: it names one member of a body, through objects
-// only. It has no index, no "-" and no wildcard, and no name of a member that every object inherits.
+// only. It has no "-" and no wildcard, and no name of a member that every object inherits. A key may be made of digits,
+// as in /status/ports/8080: it is a key of an object, and a reader that finds a list there refuses it as an index.
 type Path string
 
 // Keys returns the keys of the path, from the root. It is nil for the empty path.
@@ -208,7 +216,7 @@ type Section struct {
 	Title string      `json:"title,omitempty"`
 	// Rows are the rows of a facts section.
 	Rows []Row `json:"rows,omitempty"`
-	// Meters are the items of a meters section.
+	// Meters are the amounts of a meters section.
 	Meters []Meter `json:"meters,omitempty"`
 	// Items is the path of the list of a table section, and of the list or the object of a tags section.
 	Items Path `json:"items,omitempty"`
@@ -218,11 +226,12 @@ type Section struct {
 
 // Row is a label over one value.
 type Row struct {
-	ID    string   `json:"id"`
-	Label string   `json:"label"`
-	Value Path     `json:"value"`
-	Cell  CellKind `json:"cell"`
-	// Unit is the unit of a quantity cell, and empty for any other.
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	Value Path   `json:"value"`
+	// Cell is empty where the file states none.
+	Cell CellKind `json:"cell,omitempty"`
+	// Unit is the unit of a number, a quantity or a duration cell, and empty for any other.
 	Unit unit.ID `json:"unit,omitempty"`
 	// Roles maps a status word to a role, for a status cell.
 	Roles map[string]string `json:"roles,omitempty"`
@@ -233,7 +242,7 @@ type Column struct {
 	ID    string            `json:"id"`
 	Title string            `json:"title"`
 	Value Path              `json:"value"`
-	Cell  CellKind          `json:"cell"`
+	Cell  CellKind          `json:"cell,omitempty"`
 	Unit  unit.ID           `json:"unit,omitempty"`
 	Roles map[string]string `json:"roles,omitempty"`
 }

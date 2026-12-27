@@ -15,16 +15,19 @@ type obj = map[string]any
 
 // The words of JSON Schema that the schema writes more than twice. Its "type" is the member name memberType.
 const (
-	kwArray     = "array"
-	kwConst     = "const"
-	kwEnum      = "enum"
-	kwString    = "string"
-	kwMinLength = "minLength"
-	kwMaxItems  = "maxItems"
-	kwMinItems  = "minItems"
-	kwMaxLength = "maxLength"
-	kwPattern   = "pattern"
-	kwRequired  = "required"
+	kwArray      = "array"
+	kwConst      = "const"
+	kwEnum       = "enum"
+	kwNot        = "not"
+	kwProperties = "properties"
+	kwThen       = "then"
+	kwString     = "string"
+	kwMinLength  = "minLength"
+	kwMaxItems   = "maxItems"
+	kwMinItems   = "minItems"
+	kwMaxLength  = "maxLength"
+	kwPattern    = "pattern"
+	kwRequired   = "required"
 )
 
 // Schema is the JSON Schema of a view file, for an editor. schema/view/v1.json holds it. A schema cannot state every
@@ -35,9 +38,9 @@ func Schema() ([]byte, error) {
 	defs := obj{
 		memberID: obj{
 			memberType: kwString, kwPattern: "^[A-Za-z][A-Za-z0-9_-]{0," + strconv.Itoa(MaxIDBytes-1) + "}$",
-			"not": obj{kwEnum: []string{"constructor", "prototype"}},
+			kwNot: obj{kwEnum: []string{"constructor", "prototype"}},
 		},
-		"name":     obj{memberType: kwString, kwMinLength: 1, kwMaxLength: MaxTitleUnits},
+		"name":     obj{memberType: kwString, kwMinLength: 1, kwMaxLength: MaxTitleUnits, kwPattern: `^\S(.*\S)?$`},
 		"path":     obj{memberType: kwString, kwPattern: "^(/([^/~]|~0|~1)+)+$"},
 		memberUnit: obj{kwEnum: unitIDs()},
 		"row":      valueSchema(rowMembers(), memberLabel),
@@ -50,11 +53,9 @@ func Schema() ([]byte, error) {
 		properties := obj{
 			memberID: ref(memberID), memberKind: obj{kwConst: kind}, memberTitle: ref("name"),
 			memberRows:    listSchema("row", MaxRows),
+			memberMeters:  listSchema("meter", MaxRows),
 			memberColumns: listSchema("column", MaxColumns),
 			memberItems:   ref("path"),
-		}
-		if kind == SectionMeters {
-			properties[memberItems] = listSchema("meter", MaxRows)
 		}
 		defs[name] = memberSchema(members, members, properties)
 		sections = append(sections, ref(name))
@@ -63,7 +64,10 @@ func Schema() ([]byte, error) {
 		memberFormat:   obj{kwConst: Format},
 		memberKind:     obj{kwConst: KindDetail},
 		memberProvider: obj{memberType: kwString, kwMinLength: 1},
-		memberType:     obj{memberType: kwString, kwPattern: `^[^*]+$`, kwMaxLength: MaxTypeBytes},
+		memberType: obj{
+			memberType: kwString, kwMaxLength: MaxTypeBytes,
+			kwPattern: "^(" + kubernetesForm + "|" + versionedForm + "|" + wordForm + ")$",
+		},
 		memberRepresentations: obj{
 			memberType: kwArray, kwMinItems: 1, kwMaxItems: MaxRepresentations, "uniqueItems": true,
 			memberItems: obj{memberType: kwString, kwMinLength: 1, kwMaxLength: MaxTypeBytes},
@@ -95,7 +99,7 @@ func memberSchema(names, required []string, properties obj) obj {
 	for _, name := range names {
 		kept[name] = properties[name]
 	}
-	return obj{memberType: "object", "additionalProperties": false, "properties": kept, kwRequired: required}
+	return obj{memberType: "object", "additionalProperties": false, kwProperties: kept, kwRequired: required}
 }
 
 func meterProperties() obj {
@@ -115,16 +119,30 @@ func valueSchema(members []string, name string) obj {
 			"additionalProperties": obj{kwEnum: statusRoles()},
 		},
 	})
-	out["allOf"] = []any{onlyFor(CellQuantity, memberUnit), onlyFor(CellStatus, memberRoles)}
+	out["allOf"] = []any{
+		onlyFor(CellStatus, memberRoles),
+		// A number, a quantity and a duration may have a unit: a quantity always, a duration only seconds.
+		obj{"if": cellIs(CellQuantity), kwThen: obj{kwRequired: []string{memberUnit}}},
+		obj{"if": cellIs(CellDuration), kwThen: obj{kwProperties: obj{memberUnit: obj{kwConst: unit.Seconds}}}},
+		obj{
+			"if":   cellIs(CellNumber, CellQuantity, CellDuration),
+			"else": obj{kwNot: obj{kwRequired: []string{memberUnit}}},
+		},
+	}
 	return out
+}
+
+// cellIs is the condition that a row or a column states one of cells.
+func cellIs(cells ...CellKind) obj {
+	return obj{kwProperties: obj{memberCell: obj{kwEnum: cells}}, kwRequired: []string{memberCell}}
 }
 
 // onlyFor requires member of the cell and refuses it of any other.
 func onlyFor(cell CellKind, member string) obj {
 	return obj{
-		"if":   obj{"properties": obj{memberCell: obj{kwConst: cell}}, kwRequired: []string{memberCell}},
-		"then": obj{kwRequired: []string{member}},
-		"else": obj{"not": obj{kwRequired: []string{member}}},
+		"if":   cellIs(cell),
+		kwThen: obj{kwRequired: []string{member}},
+		"else": obj{kwNot: obj{kwRequired: []string{member}}},
 	}
 }
 

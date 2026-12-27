@@ -48,25 +48,31 @@ func NewCommand() *cobra.Command {
 
 func checkCommand() *cobra.Command {
 	var object string
-	var asJSON bool
+	var asJSON, values bool
 	command := &cobra.Command{
 		Use:   "check [file or folder]...",
 		Short: "Say all that is wrong with the view files of a plugin",
 		Long: "Check view files, by default those of the folder views: every .yaml and .yml file of a folder that is " +
-			"named. Every problem is said at once, with file, line, place and what to write.\n\n" +
+			"named. The problems of a file are said at once, with file, line, place and what to write, at most 64 of " +
+			"them. A fault of the YAML itself, such as an anchor or a repeated key, is said one at a time.\n\n" +
 			"With --object, a sample object of the type, in YAML or JSON as kubectl get -o yaml writes one, each path " +
-			"of a view also says what the sample has there. A value that may be secret is (hidden). A path that the " +
-			"sample has nothing at is no error.\n\n" +
+			"of a view also says what the sample has there: its shape and the first 40 characters of its value, or " +
+			"with --values the whole value. A value that may be secret is (hidden) either way. A path that the " +
+			"sample has nothing at is no error. A sample whose apiVersion and kind are those of another type, or that " +
+			"has nothing at any path, is one.\n\n" +
 			"The check is offline: it does not ask whether a type exists.\n\n" +
 			"Exit status: 0 no error, 1 errors, 2 command usage, 5 a file cannot be read.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if cmd.Flags().Changed("object") && object == "" {
 				return cliexit.Usage("--object is empty")
 			}
+			if values && object == "" {
+				return cliexit.Usage("--values shows what a sample has: give --object")
+			}
 			if len(args) == 0 {
 				args = []string{"views"}
 			}
-			report, err := check(args, object)
+			report, err := check(args, object, values)
 			if err != nil {
 				return err
 			}
@@ -88,6 +94,7 @@ func checkCommand() *cobra.Command {
 		},
 	}
 	command.Flags().StringVar(&object, "object", "", "a sample object in YAML or JSON: say what it has at each path")
+	command.Flags().BoolVar(&values, "values", false, "with --object, show each value whole")
 	command.Flags().BoolVar(&asJSON, "json", false, "write one JSON document")
 	return command
 }
@@ -130,11 +137,19 @@ type value struct {
 type report struct {
 	Findings []finding `json:"findings"`
 	Values   []value   `json:"values,omitempty"`
-	Views    int       `json:"views"`
-	Errors   int       `json:"errors"`
+	// NotCompared are the views of a set that the sample is not of the type of.
+	NotCompared []string `json:"notCompared,omitempty"`
+	Views       int      `json:"views"`
+	Errors      int      `json:"errors"`
 }
 
-func check(paths []string, object string) (report, error) {
+// add puts an issue among the findings and counts it, with those that it says were left out.
+func (r *report) add(issue view.Issue) {
+	r.Findings = append(r.Findings, finding{Severity: "error", Issue: issue})
+	r.Errors += max(1, issue.More)
+}
+
+func check(paths []string, object string, wholeValues bool) (report, error) {
 	files, err := readViews(paths)
 	if err != nil {
 		return report{}, err
@@ -148,23 +163,52 @@ func check(paths []string, object string) (report, error) {
 		if sample, err = view.ParseObject(data); err != nil {
 			return report{}, cliexit.Fail(cliexit.StatusInvalid, "object", printable(object)+": "+err.Error())
 		}
+		sample.WholeValues = wholeValues
 	}
-	views, issues := view.Check(files)
-	out := report{Findings: make([]finding, len(issues)), Views: len(files), Errors: len(issues)}
-	for i, issue := range issues {
-		out.Findings[i] = finding{Severity: "error", Issue: issue}
-		if issue.More > 0 {
-			out.Errors += issue.More - 1
-		}
+	results, issues := view.Check(files)
+	out := report{Findings: []finding{}, Views: len(files)}
+	for _, issue := range issues {
+		out.add(issue)
 	}
 	if object != "" {
-		for i := range views {
-			for _, reading := range sample.Read(views[i]) {
-				out.Values = append(out.Values, value{File: files[i].Name, Reading: reading})
+		out.compare(sample, files, results)
+	}
+	return out, nil
+}
+
+// compare reads each view against the sample. A view whose type the sample is not of is an error, but where the sample
+// is one of another view of the set: that view is then left out.
+func (r *report) compare(sample view.Object, files []view.File, results []view.Result) {
+	readings := make([][]view.Reading, len(results))
+	unfit := make([]*view.Unfit, len(results))
+	fits := false
+	for i := range results {
+		readings[i] = sample.Read(results[i].View)
+		unfit[i] = sample.Unfit(results[i].View, readings[i])
+		fits = fits || unfit[i] == nil && results[i].View.Type != ""
+	}
+	for i := range results {
+		name := files[i].Name
+		if unfit[i] != nil {
+			if unfit[i].MayBeOther && fits {
+				r.NotCompared = append(r.NotCompared, name)
+				continue
+			}
+			issue := unfit[i].Issue
+			issue.File = name
+			r.add(issue)
+		}
+		for _, reading := range readings[i] {
+			r.Values = append(r.Values, value{File: name, Reading: reading})
+			if reading.Refused {
+				r.add(view.Issue{
+					File: name, Path: reading.Path,
+					Message: "A path has no index, and what is there in the sample is a list.",
+					Hint:    "Name members of objects only. A table shows what a list holds.",
+				})
 			}
 		}
 	}
-	return out, nil
 }
 
 // readViews reads the files that paths name, and the view files of the folders among them.
@@ -282,6 +326,9 @@ func writeText(out io.Writer, r report) error {
 	}
 	if err := columns.Flush(); err != nil {
 		return err
+	}
+	for _, name := range r.NotCompared {
+		text.WriteString("not compared: " + printable(name) + ", the sample is not of its type\n")
 	}
 	verdict := "ok"
 	if r.Errors > 0 {

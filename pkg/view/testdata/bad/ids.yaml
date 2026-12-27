@@ -1,6 +1,6 @@
 format: omniview.view/v1
 kind: detail
-type: acme:widgets
+type: acme::v1::Widget
 sections:
   - {id: one, kind: identity}
   - {id: one, kind: conditions}

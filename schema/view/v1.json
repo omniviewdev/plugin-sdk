@@ -7,14 +7,35 @@
           "else": {
             "not": {
               "required": [
-                "unit"
+                "roles"
               ]
             }
           },
           "if": {
             "properties": {
               "cell": {
-                "const": "quantity"
+                "enum": [
+                  "status"
+                ]
+              }
+            },
+            "required": [
+              "cell"
+            ]
+          },
+          "then": {
+            "required": [
+              "roles"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "cell": {
+                "enum": [
+                  "quantity"
+                ]
               }
             },
             "required": [
@@ -28,17 +49,12 @@
           }
         },
         {
-          "else": {
-            "not": {
-              "required": [
-                "roles"
-              ]
-            }
-          },
           "if": {
             "properties": {
               "cell": {
-                "const": "status"
+                "enum": [
+                  "duration"
+                ]
               }
             },
             "required": [
@@ -46,8 +62,33 @@
             ]
           },
           "then": {
+            "properties": {
+              "unit": {
+                "const": "seconds"
+              }
+            }
+          }
+        },
+        {
+          "else": {
+            "not": {
+              "required": [
+                "unit"
+              ]
+            }
+          },
+          "if": {
+            "properties": {
+              "cell": {
+                "enum": [
+                  "number",
+                  "quantity",
+                  "duration"
+                ]
+              }
+            },
             "required": [
-              "roles"
+              "cell"
             ]
           }
         }
@@ -60,6 +101,7 @@
             "bool",
             "age",
             "time",
+            "duration",
             "status",
             "quantity",
             "tags"
@@ -220,16 +262,16 @@
         "id": {
           "$ref": "#/$defs/id"
         },
-        "items": {
+        "kind": {
+          "const": "meters"
+        },
+        "meters": {
           "items": {
             "$ref": "#/$defs/meter"
           },
           "maxItems": 32,
           "minItems": 1,
           "type": "array"
-        },
-        "kind": {
-          "const": "meters"
         },
         "title": {
           "$ref": "#/$defs/name"
@@ -239,13 +281,14 @@
         "id",
         "kind",
         "title",
-        "items"
+        "meters"
       ],
       "type": "object"
     },
     "name": {
       "maxLength": 24,
       "minLength": 1,
+      "pattern": "^\\S(.*\\S)?$",
       "type": "string"
     },
     "path": {
@@ -259,14 +302,35 @@
           "else": {
             "not": {
               "required": [
-                "unit"
+                "roles"
               ]
             }
           },
           "if": {
             "properties": {
               "cell": {
-                "const": "quantity"
+                "enum": [
+                  "status"
+                ]
+              }
+            },
+            "required": [
+              "cell"
+            ]
+          },
+          "then": {
+            "required": [
+              "roles"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "cell": {
+                "enum": [
+                  "quantity"
+                ]
               }
             },
             "required": [
@@ -280,17 +344,12 @@
           }
         },
         {
-          "else": {
-            "not": {
-              "required": [
-                "roles"
-              ]
-            }
-          },
           "if": {
             "properties": {
               "cell": {
-                "const": "status"
+                "enum": [
+                  "duration"
+                ]
               }
             },
             "required": [
@@ -298,8 +357,33 @@
             ]
           },
           "then": {
+            "properties": {
+              "unit": {
+                "const": "seconds"
+              }
+            }
+          }
+        },
+        {
+          "else": {
+            "not": {
+              "required": [
+                "unit"
+              ]
+            }
+          },
+          "if": {
+            "properties": {
+              "cell": {
+                "enum": [
+                  "number",
+                  "quantity",
+                  "duration"
+                ]
+              }
+            },
             "required": [
-              "roles"
+              "cell"
             ]
           }
         }
@@ -312,6 +396,7 @@
             "bool",
             "age",
             "time",
+            "duration",
             "status",
             "quantity",
             "tags"
@@ -482,7 +567,7 @@
     },
     "type": {
       "maxLength": 256,
-      "pattern": "^[^*]+$",
+      "pattern": "^(k8s:([a-z0-9]([a-z0-9.-]*[a-z0-9])?)?/[a-z][a-z0-9-]*|[a-z][a-z0-9-]*::v[0-9]+::[A-Za-z][A-Za-z0-9]*|[a-z][a-z0-9_-]*)$",
       "type": "string"
     }
   },

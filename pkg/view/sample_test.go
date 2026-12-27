@@ -45,20 +45,20 @@ func TestReadSaysWhatTheSampleHasAtEachPath(t *testing.T) {
 	present, absent, unknown := view.StatePresent, view.StateAbsent, view.StateUnknown
 	assert.Equal(t, []view.Reading{
 		{
-			Path: "/sections/0/items/0/value", Pointer: "/status/resources/cpu",
+			Path: "/sections/0/meters/0/value", Pointer: "/status/resources/cpu",
 			State: present, Value: `"40"`, Note: "amount, cores",
 		},
 		{
-			Path: "/sections/0/items/0/of", Pointer: "/spec/limits/cpu",
+			Path: "/sections/0/meters/0/of", Pointer: "/spec/limits/cpu",
 			State: present, Value: "96", Note: "amount, cores",
 		},
 		{
-			Path: "/sections/0/items/1/value", Pointer: "/status/resources/memory",
+			Path: "/sections/0/meters/1/value", Pointer: "/status/resources/memory",
 			State: absent,
 		},
 		{
-			Path: "/sections/0/items/1/of", Pointer: "/spec/limits/memory",
-			State: unknown, Note: "a text, not an amount",
+			Path: "/sections/0/meters/1/of", Pointer: "/spec/limits/memory",
+			State: unknown, Note: "is a text, not an amount",
 		},
 		{
 			Path: "/sections/1/rows/0/value", Pointer: "/spec/template/spec/nodeClassRef/name",
@@ -66,7 +66,7 @@ func TestReadSaysWhatTheSampleHasAtEachPath(t *testing.T) {
 		},
 		{
 			Path: "/sections/1/rows/1/value", Pointer: "/spec/weight",
-			State: unknown, Note: "a text, not a number",
+			State: unknown, Note: "is a text, cell says number",
 		},
 		{
 			Path: "/sections/2/items", Pointer: "/spec/template/spec/requirements",
@@ -87,7 +87,10 @@ func TestReadSaysWhatTheSampleHasAtEachPath(t *testing.T) {
 func TestReadEachCell(t *testing.T) {
 	cell := func(cell, value string) view.Reading {
 		t.Helper()
-		out := readings(t, minimal(facts(row("a", ", cell: "+cell))), "a: "+value+"\n")
+		if cell != "" {
+			cell = ", cell: " + cell
+		}
+		out := readings(t, minimal(facts(row("a", cell))), "a: "+value+"\n")
 		require.Len(t, out, 1)
 		return out[0]
 	}
@@ -96,27 +99,58 @@ func TestReadEachCell(t *testing.T) {
 		state       view.State
 		note        string
 	}{
+		// No cell is stated: any plain value is drawn as it stands.
+		{"", "x", view.StatePresent, "text"},
+		{"", "3", view.StatePresent, "number"},
+		{"", "false", view.StatePresent, "bool"},
+		{"", "null", view.StateAbsent, ""},
+		{"", "{b: 1}", view.StateUnknown, "is an object, not a plain value"},
+		{"", "[1]", view.StateUnknown, "is a list, not a plain value"},
+		{"", ".nan", view.StateUnknown, "is a number that is not finite, not a plain value"},
 		{"text", "x", view.StatePresent, "text"},
 		{"text", `""`, view.StatePresent, "text"},
 		{"text", "null", view.StateAbsent, ""},
-		{"text", "3", view.StateUnknown, "a number, not text"},
-		{"text", "{b: 1}", view.StateUnknown, "an object, not text"},
+		{"text", "3", view.StateUnknown, "is a number, cell says text"},
+		{"text", "true", view.StateUnknown, "is true or false, cell says text"},
+		{"text", "{b: 1}", view.StateUnknown, "is an object, cell says text"},
 		{"number", "3.5", view.StatePresent, "number"},
-		{"number", ".inf", view.StateUnknown, "a number, not a number"},
-		{"number", "true", view.StateUnknown, "true or false, not a number"},
+		{"number", ".inf", view.StateUnknown, "is a number that is not finite, cell says number"},
+		{"number", "true", view.StateUnknown, "is true or false, cell says number"},
 		{"bool", "false", view.StatePresent, "bool"},
-		{"bool", `"false"`, view.StateUnknown, "a text, not true or false"},
+		{"bool", `"false"`, view.StatePresent, "bool"},
+		{"bool", `"true"`, view.StatePresent, "bool"},
+		{"bool", `"True"`, view.StateUnknown, "is a text, cell says bool"},
+		{"", `"true"`, view.StatePresent, "text"},
+		{"number, unit: percent", "40", view.StatePresent, "number, percent"},
+		{"number, unit: percent", `"40"`, view.StateUnknown, "is a text, cell says number"},
+		{"duration", "1m", view.StatePresent, "duration, 60 s"},
+		{"duration", "720h", view.StatePresent, "duration, 2592000 s"},
+		{"duration", "PT1M", view.StatePresent, "duration, 60 s"},
+		{"duration", "Never", view.StateUnknown, "is a text that is no duration, cell says duration"},
+		{"duration", "30", view.StateUnknown, "is a number with no unit: write unit: seconds"},
+		{"duration, unit: seconds", "30", view.StatePresent, "duration, 30 s"},
+		{"duration, unit: seconds", "1m", view.StatePresent, "duration, 60 s"},
+		{"duration, unit: seconds", `"30"`, view.StateUnknown, "is a text that is no duration, cell says duration"},
+		{"quantity, unit: seconds", "30", view.StatePresent, "amount, seconds"},
+		{"quantity, unit: seconds", "1m", view.StateUnknown,
+			"is a text with a suffix, which under unit seconds is ambiguous: write cell: duration"},
+		{"quantity, unit: seconds", "720h", view.StateUnknown,
+			"is a text with a suffix, which under unit seconds is ambiguous: write cell: duration"},
+		// A date that is not quoted is the text that a host reads.
+		{"", "2026-12-27", view.StatePresent, "text"},
+		{"time", "2026-12-27", view.StateUnknown, "is a text that is no time of RFC 3339, cell says time"},
+		{"text", "2026-12-27T10:00:00Z", view.StatePresent, "text"},
 		{"age", `"2026-12-27T10:00:00Z"`, view.StatePresent, "age"},
 		{"time", "2026-12-27T10:00:00Z", view.StatePresent, "time"},
-		{"time", "yesterday", view.StateUnknown, "a text, not a time of RFC 3339"},
+		{"time", "yesterday", view.StateUnknown, "is a text that is no time of RFC 3339, cell says time"},
 		{"'status', roles: {Ready: healthy}", "Ready", view.StatePresent, "status, healthy"},
 		{"'status', roles: {Ready: healthy}", "Other", view.StatePresent, "status, no role"},
 		{"quantity, unit: bytes", "384Gi", view.StatePresent, "amount, bytes"},
 		{"quantity, unit: none", "3", view.StatePresent, "amount"},
-		{"quantity, unit: cores", "1e400", view.StateUnknown, "a text, not an amount"},
+		{"quantity, unit: cores", "1e400", view.StateUnknown, "is a text that is no amount, cell says quantity"},
 		{"tags", "[a, b]", view.StatePresent, "2 tags"},
 		{"tags", "[a, 1]", view.StateUnknown, "a tag is not a text"},
-		{"tags", "x", view.StateUnknown, "a text, not a list or an object of texts"},
+		{"tags", "x", view.StateUnknown, "is a text, cell says tags"},
 	} {
 		got := cell(test.cell, test.value)
 		assert.Equal(t, test.state, got.State, "%s of %s", test.cell, test.value)
@@ -156,12 +190,12 @@ func TestReadHidesWhatMayBeSecret(t *testing.T) {
 		"a number under a password": {"/password", "password: 918273"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			for _, cell := range []string{"text", "number", "tags"} {
-				out := readings(t, minimal(facts("      - {id: a, label: A, value: "+test.path+", cell: "+cell+"}\n")), test.sample)
+			for _, cell := range []string{"", ", cell: text", ", cell: number", ", cell: tags"} {
+				out := readings(t, minimal(facts("      - {id: a, label: A, value: "+test.path+cell+"}\n")), test.sample)
 				require.Len(t, out, 1)
 				assert.NotContains(t, out[0].Value+out[0].Note, mark, cell)
 				assert.NotContains(t, out[0].Value+out[0].Note, "918273", cell)
-				if cell == "text" && name != "a number under a password" {
+				if cell == ", cell: text" && name != "a number under a password" {
 					assert.Equal(t, view.StateHidden, out[0].State)
 				}
 			}
@@ -206,9 +240,40 @@ func TestReadHidesInTagsAndTables(t *testing.T) {
 func TestReadEscapesAndCutsAValue(t *testing.T) {
 	out := readings(t, minimal(facts(row("a", ""))), "a: \"\\e[31m\\u202Eword "+strings.Repeat("x", 100)+"\"")
 	require.Len(t, out, 1)
-	assert.True(t, strings.HasPrefix(out[0].Value, `"\x1b[31m\u202eword x`), out[0].Value)
-	assert.True(t, strings.HasSuffix(out[0].Value, `x"…`), out[0].Value)
-	assert.Less(t, len(out[0].Value), 100)
+	assert.Equal(t, `"\x1b[31m\u202eword `+strings.Repeat("x", 29)+`"…`, out[0].Value, "the first 40 characters")
+	assert.Equal(t, "text, 111 characters", out[0].Note)
+}
+
+func TestReadShowsWholeValuesWhenAsked(t *testing.T) {
+	long, secret := strings.Repeat("é", 100), "ghp_"+strings.Repeat("a", 30)
+	read, issues := view.Decode([]byte(minimal(facts(row("a", ""),
+		"      - {id: b, label: B, value: /list, cell: tags}\n",
+		"      - {id: c, label: C, value: /password}\n"))))
+	require.Empty(t, issues)
+	sample := "a: " + long + "\nlist: [a, b, c, d, e, f, g, " + long + ", " + secret + "]\npassword: " + long + "\n"
+	object, err := view.ParseObject([]byte(sample))
+	require.NoError(t, err)
+
+	short := object.Read(read)
+	require.Len(t, short, 3)
+	assert.Equal(t, `"`+strings.Repeat("é", 40)+`"…`, short[0].Value)
+	assert.Equal(t, `["a", "b", "c", "d", "e", "f", …]`, short[1].Value)
+	assert.Equal(t, "9 tags", short[1].Note)
+
+	object.WholeValues = true
+	whole := object.Read(read)
+	assert.Equal(t, `"`+long+`"`, whole[0].Value)
+	assert.Equal(t, "text", whole[0].Note)
+	assert.Equal(t, `["a", "b", "c", "d", "e", "f", "g", "`+long+`", (hidden)]`, whole[1].Value)
+	assert.Equal(t, view.StateHidden, whole[2].State, "asking for whole values shows nothing that is hidden")
+}
+
+// The tags of one reading share its 40 characters.
+func TestReadCutsTags(t *testing.T) {
+	out := readings(t, minimal("  - {id: a, kind: tags, title: Tags, items: /a}\n"),
+		"a: ["+strings.Repeat("x", 30)+", "+strings.Repeat("y", 30)+", z]")
+	require.Len(t, out, 1)
+	assert.Equal(t, `["`+strings.Repeat("x", 30)+`", "`+strings.Repeat("y", 10)+`"…, …]`, out[0].Value)
 }
 
 func TestParseObjectRefuses(t *testing.T) {
@@ -233,7 +298,8 @@ func TestParseObjectRefuses(t *testing.T) {
 	}
 }
 
-// A row whose cell could not be read is read as text: its file has an issue, and the sample is still looked up.
+// A row whose cell could not be read is read as one that states none: its file has an issue, and the sample is still
+// looked up.
 func TestReadAViewWithAnIssue(t *testing.T) {
 	read, issues := view.Decode([]byte(minimal(facts(row("a", ", cell: link")))))
 	require.Len(t, issues, 1)
@@ -253,4 +319,82 @@ func TestReadTheFirstRowsOfATable(t *testing.T) {
 	assert.Equal(t, "501 items", out[0].Note)
 	assert.Equal(t, view.StateAbsent, out[1].State)
 	assert.Equal(t, "in 0 of the first 500 items", out[1].Note)
+}
+
+// Inside tags a value is hidden by the same rules as under a path of its own.
+func TestReadHidesAssignmentsAndPairs(t *testing.T) {
+	const mark = "hunter2"
+	table := "  - id: parts\n    kind: table\n    title: Parts\n    items: /parts\n    columns:\n" +
+		"      - {id: env, title: Env, value: /env, cell: tags}\n"
+	for name, test := range map[string]struct{ sample, path string }{
+		"a name beside the value": {"{name: DB_PASSWORD, value: " + mark + "}", "/env"},
+		"an assignment":           {"[DB_PWD=" + mark + "]", "/env"},
+		"an assigned flag":        {"[--client-key=" + mark + "]", "/env"},
+		"an assigned label":       {"{a: dbPwd=" + mark + "}", "/env"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			views := minimal(
+				"  - {id: a, kind: tags, title: Tags, items: "+test.path+"}\n",
+				facts(row("a", ", cell: tags"))+"      - {id: b, label: B, value: "+test.path+", cell: tags}\n",
+				table)
+			out := readings(t, views, "{env: "+test.sample+", a: "+test.sample+", parts: [{env: "+test.sample+"}]}")
+			require.Len(t, out, 5)
+			for _, reading := range out {
+				assert.NotContains(t, reading.Value, mark, reading.Path)
+			}
+		})
+	}
+}
+
+// A key of digits is a key of an object. Where there is a list, it would be an index, which a path has not.
+func TestReadAKeyOfDigits(t *testing.T) {
+	view1 := minimal(facts("      - {id: a, label: A, value: /status/ports/8080}\n",
+		"      - {id: b, label: B, value: /spec/list/0}\n"))
+	out := readings(t, view1, "{status: {ports: {\"8080\": open}}, spec: {list: [a]}}")
+	require.Len(t, out, 2)
+	assert.Equal(t, `"open"`, out[0].Value)
+	assert.False(t, out[0].Refused)
+	assert.Equal(t, view.StateUnknown, out[1].State)
+	assert.True(t, out[1].Refused)
+	assert.Equal(t, "a list is on the way, and a path has no index", out[1].Note)
+}
+
+func TestUnfit(t *testing.T) {
+	read, issues := view.Decode([]byte(minimal(facts(row("a", "")))))
+	require.Empty(t, issues)
+	of := func(resourceType, sample string) *view.Unfit {
+		t.Helper()
+		read.Type = resourceType
+		object, err := view.ParseObject([]byte(sample))
+		require.NoError(t, err)
+		return object.Unfit(read, object.Read(read))
+	}
+	for _, fits := range [][2]string{
+		{"k8s:karpenter.sh/nodepools", "{apiVersion: karpenter.sh/v1, kind: NodePool, a: x}"},
+		{"k8s:/pods", "{apiVersion: v1, kind: Pod, a: x}"},
+		{"k8s:/endpoints", "{apiVersion: v1, kind: Endpoints, a: x}"},
+		{"k8s:networking.k8s.io/ingresses", "{apiVersion: networking.k8s.io/v1, kind: Ingress, a: x}"},
+		{"k8s:networking.k8s.io/networkpolicies", "{apiVersion: networking.k8s.io/v1, kind: NetworkPolicy, a: x}"},
+		{"k8s:gateway.networking.k8s.io/gateways", "{apiVersion: gateway.networking.k8s.io/v1, kind: Gateway, a: x}"},
+		{"elbv2::v1::LoadBalancer", "{a: x}"},
+		{"run", "{a: x}"},
+	} {
+		assert.Nil(t, of(fits[0], fits[1]), "%s of %s", fits[0], fits[1])
+	}
+	for _, other := range [][2]string{
+		{"k8s:karpenter.sh/nodepool", "{apiVersion: karpenter.sh/v1, kind: NodePool, a: x}"},
+		{"k8s:karpenter.sh/nodeclaims", "{apiVersion: karpenter.sh/v1, kind: NodePool, a: x}"},
+		{"k8s:apps/deployments", "{apiVersion: v1, kind: Deployment, a: x}"},
+		{"elbv2::v1::LoadBalancer", "{apiVersion: v1, kind: Pod, a: x}"},
+	} {
+		unfit := of(other[0], other[1])
+		require.NotNil(t, unfit, "%s of %s", other[0], other[1])
+		assert.Contains(t, unfit.Issue.Message, "apiVersion and kind", "%s of %s", other[0], other[1])
+	}
+	nothing := of("k8s:/pods", "{apiVersion: v1, kind: Pod}")
+	require.NotNil(t, nothing)
+	assert.Contains(t, nothing.Issue.Message, "nothing at any path")
+	assert.False(t, nothing.MayBeOther, "the sample says it is of the type: the paths are wrong")
+	require.NotNil(t, of("run", "{b: x}"))
+	assert.True(t, of("run", "{b: x}").MayBeOther)
 }

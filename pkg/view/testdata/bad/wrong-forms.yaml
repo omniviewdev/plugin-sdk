@@ -1,6 +1,6 @@
 format: omniview.view/v1
 kind: list
-type: acme:widgets
+type: acme::v1::Widget
 sections:
   - id: 7
     kind: facts
@@ -9,7 +9,7 @@ sections:
   - id: load
     kind: meters
     title: Load
-    items: /status/load
+    meters: /status/load
   - id: parts
     kind: table
     title:

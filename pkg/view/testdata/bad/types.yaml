@@ -1,0 +1,5 @@
+format: omniview.view/v1
+kind: detail
+type: banana
+sections:
+  - {id: fields, kind: fields}

@@ -3,6 +3,7 @@ package view_test
 import (
 	"testing"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/signals/unit"
 	"github.com/omniviewdev/plugin-sdk/pkg/view"
 )
 
@@ -24,10 +25,12 @@ func FuzzDecode(f *testing.F) {
 		if len(issues) > view.MaxIssues+1 {
 			t.Fatal("more issues than the limit")
 		}
+		view.ParseDuration(string(sample))
+		view.ParseAmount(string(sample), unit.Seconds)
 		object, err := view.ParseObject(sample)
 		if err != nil {
 			return
 		}
-		object.Read(read)
+		object.Unfit(read, object.Read(read))
 	})
 }

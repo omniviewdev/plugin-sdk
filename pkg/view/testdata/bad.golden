@@ -1,14 +1,17 @@
 anchor.yaml:5: /sections/0: An anchor is not allowed. Fix: Remove the &name.
-cells.yaml:9: /sections/0/rows/0/cell: This is not a cell. Fix: Use text, number, bool, age, time, status, quantity or tags.
+cells.yaml:9: /sections/0/rows/0/cell: This version does not know this cell. Fix: Use text, number, bool, age, time, duration, status, quantity or tags.
 cells.yaml:10: /sections/0/rows/1/unit: The member unit is missing. Fix: Add the unit of the amount: none, cores, bytes, seconds, count, ratio, percent, bytes_per_second or count_per_second.
-cells.yaml:11: /sections/0/rows/2/unit: Only a quantity cell has a unit. Fix: Write cell: quantity, or remove unit.
+cells.yaml:11: /sections/0/rows/2/unit: Only a number, quantity or duration cell has a unit. Fix: Write one of these cells, or remove unit.
 cells.yaml:12: /sections/0/rows/3/roles: The member roles is missing. Fix: Add roles: which status word means which role, such as {"True": healthy}.
-cells.yaml:13: /sections/0/rows/4/roles: This is not a role. Fix: Use healthy, running, progress, attention, error, stopped or info.
+cells.yaml:13: /sections/0/rows/4/roles: This version does not know the role "fine". Fix: Use healthy, running, progress, attention, error, stopped or info.
 cells.yaml:14: /sections/0/rows/5/roles: Only a status cell has roles. Fix: Write cell: status, or remove roles.
-cells.yaml:15: /sections/0/rows/6/unit: This is not a unit. Fix: Use none, cores, bytes, seconds, count, ratio, percent, bytes_per_second or count_per_second.
+cells.yaml:15: /sections/0/rows/6/unit: This version does not know this unit. Fix: Use none, cores, bytes, seconds, count, ratio, percent, bytes_per_second or count_per_second.
 cells.yaml:16: /sections/0/rows/7/roles: Roles are a mapping of status words to roles. Fix: Use healthy, running, progress, attention, error, stopped or info.
 cells.yaml:17: /sections/0/rows/8/roles: A status word is 1 to 128 bytes of plain text. Fix: Write the word as the object has it.
-cells.yaml:18: /sections/0/rows/9/unit: Only a quantity cell has a unit. Fix: Write cell: quantity, or remove unit.
+cells.yaml:18: /sections/0/rows/9/unit: Only a number, quantity or duration cell has a unit. Fix: Write one of these cells, or remove unit.
+cells.yaml:19: /sections/0/rows/10/unit: A duration cell takes unit: seconds, for a number of the object. Fix: Write unit: seconds, or remove unit for a text such as 1m.
+cells.yaml:20: /sections/0/rows/11/roles: This version does not know the role "ok". Fix: Use healthy, running, progress, attention, error, stopped or info.
+cells.yaml:20: /sections/0/rows/11/roles: This version does not know this role. Fix: Use healthy, running, progress, attention, error, stopped or info.
 duplicate-key.yaml:7: /sections/0/id: This member is written twice. Fix: Keep one of the two.
 empty.yaml: The file is empty. Fix: A view file starts with format: omniview.view/v1, kind: detail, type and sections.
 ids.yaml:6: /sections/1/id: Another section has this id. Fix: Give each section an id of its own.
@@ -18,15 +21,17 @@ ids.yaml:13: /sections/2/rows/2/id: An id is a letter and then letters, digits, 
 ids.yaml:14: /sections/2/rows/3/id: An id is a letter and then letters, digits, - or _, at most 64 bytes. Fix: Write an id such as node-class.
 list-root.yaml:1: A view is a mapping. Fix: A view file starts with format: omniview.view/v1, kind: detail, type and sections.
 merge.yaml:5: /sections/0: A merge key is not allowed. Fix: Write the members out.
+meters-as-items.yaml:5: /sections/0/meters: The member meters is missing. Fix: Add meters with one amount or more.
+meters-as-items.yaml:8: /sections/0/items: This version has no member "items" in a meters section. Fix: Its members are id, kind, title, meters.
 missing.yaml:1: /kind: The member kind is missing. Fix: Write kind: detail.
 missing.yaml:1: /type: The member type is missing. Fix: Write the one type that the view is for, such as type: k8s:karpenter.sh/nodepools.
 missing.yaml:1: /sections: The member sections is missing. Fix: Add sections with one section or more.
 no-sections.yaml:4: /sections: This list is empty. Fix: Add one of the sections, or remove what holds the list.
 not-yaml.yaml:4: The file is not valid YAML. Fix: Correct the YAML at this line.
-number-key.yaml:5: /sections/0: A key is not a text. Fix: Use the names of the format as keys.
+number-key.yaml:5: /sections/0: A key is not a text. Fix: Put it in quotes, as in {"True": healthy}.
 paths.yaml:9: /sections/0/rows/0/value: A path is an RFC 6901 pointer, which begins with /. Fix: Write a path such as /spec/name.
-paths.yaml:10: /sections/0/rows/1/value: A path has no index and no "-". Fix: Name members of objects only. A table shows what a list holds.
-paths.yaml:11: /sections/0/rows/2/value: A path has no index and no "-". Fix: Name members of objects only. A table shows what a list holds.
+paths.yaml:10: /sections/0/rows/1/value: A path is at most 16 plain keys of 256 bytes. A key holds no *, ?, [, ] or invisible character and is not __proto__, constructor or prototype. Fix: Write a path such as /spec/name.
+paths.yaml:11: /sections/0/rows/2/value: A path has no "-": it names members of objects only. Fix: A table shows what a list holds.
 paths.yaml:12: /sections/0/rows/3/value: In a path, ~ is written ~0 and / is written ~1. Fix: Write ~0 or ~1 for the ~.
 paths.yaml:13: /sections/0/rows/4/value: A path has no empty key. Fix: Remove the extra /.
 paths.yaml:14: /sections/0/rows/5/value: A path is at most 16 plain keys of 256 bytes. A key holds no *, ?, [, ] or invisible character and is not __proto__, constructor or prototype. Fix: Write a path such as /spec/name.
@@ -35,42 +40,49 @@ paths.yaml:16: /sections/0/rows/7/value: A path is at most 16 plain keys of 256 
 paths.yaml:17: /sections/0/rows/8/value: A path is at most 16 plain keys of 256 bytes. A key holds no *, ?, [, ] or invisible character and is not __proto__, constructor or prototype. Fix: Write a path such as /spec/name.
 paths.yaml:18: /sections/0/rows/9/value: A path is an RFC 6901 pointer, which begins with /. Fix: Write a path such as /spec/name.
 paths.yaml:19: /sections/0/rows/10/value: A path is an RFC 6901 pointer, which begins with /. Fix: Write a path such as /spec/name.
-sections.yaml:5: /sections/0: A section has no such member. Fix: Its members are id, kind, title, rows, items, columns.
-sections.yaml:5: /sections/0/kind: This is not a kind of section. Fix: Use facts, meters, table, tags, identity, conditions or fields.
+roles-word.yaml:9: /sections/0/rows/0/roles: A key is not a text. Fix: Put it in quotes, as in {"True": healthy}.
+sections.yaml:5: /sections/0: This version does not know this member of a section. Fix: Its members are id, kind, title, rows, meters, items, columns.
+sections.yaml:5: /sections/0/kind: This version does not know this kind of section. Fix: Use facts, meters, table, tags, identity, conditions or fields.
 sections.yaml:6: /sections/1/kind: The member kind is missing. Fix: Use facts, meters, table, tags, identity, conditions or fields.
 sections.yaml:8: /sections/3: A view places conditions once. Fix: Remove the second conditions section.
 sections.yaml:9: /sections/4/items: The member items is missing. Fix: Add items: the path of the list that the table shows.
 sections.yaml:9: /sections/4/columns: The member columns is missing. Fix: Add columns with one column or more.
-sections.yaml:10: /sections/5/items: The member items is missing. Fix: Add items with one amount or more.
+sections.yaml:10: /sections/5/items: This version has no member "items" in a meters section. Fix: Its members are id, kind, title, meters.
+sections.yaml:10: /sections/5/meters: The member meters is missing. Fix: Add meters with one amount or more.
 sections.yaml:11: /sections/6/items: The member items is missing. Fix: Add items: the path of the list or the object that the tags show.
 sections.yaml:12: /sections/7/rows: This list is empty. Fix: Add one of the rows, or remove what holds the list.
 tag.yaml:3: /type: A tag is not allowed. Fix: Remove the !tag.
 titles.yaml:5: /sections/0/title: A title is at most 24 characters. Fix: Shorten the title.
 titles.yaml:6: /sections/0/rows/0/label: A label is at most 3 words. Fix: Shorten the label.
-titles.yaml:7: /sections/0/rows/1/label: A label has no control or format character. Fix: Remove the invisible characters, such as a tab, a line break or a direction mark.
-titles.yaml:8: /sections/0/rows/2/label: A label has no control or format character. Fix: Remove the invisible characters, such as a tab, a line break or a direction mark.
+titles.yaml:7: /sections/0/rows/1/label: A label has no invisible character. Fix: Remove it: a tab, a line break, a direction mark or a filler.
+titles.yaml:8: /sections/0/rows/2/label: A label has no invisible character. Fix: Remove it: a tab, a line break, a direction mark or a filler.
 titles.yaml:9: /sections/0/rows/3/label: A label is empty. Fix: Name the row.
 titles.yaml:10: /sections/0/rows/4/label: A label does not name Omniview. Fix: Name what is shown.
 titles.yaml:11: /sections/0/rows/5/label: A label is at most 24 characters. Fix: Shorten the label.
+titles.yaml:12: /sections/0/rows/6/label: A label has no invisible character. Fix: Remove it: a tab, a line break, a direction mark or a filler.
+titles.yaml:13: /sections/0/rows/7/label: A label has no space at its start or end. Fix: Remove the space.
+titles.yaml:14: /sections/0/rows/8/label: A label has no invisible character. Fix: Remove it: a tab, a line break, a direction mark or a filler.
 two-documents.yaml:5: A view file holds one document. Fix: Put each view in a file of its own.
 type-and-provider.yaml:3: /type: A view is for one exact type. Fix: Write the id of the type, with no *.
 type-and-provider.yaml:4: /provider: This is not the id of a plugin. Fix: Write the id of the plugin that owns the type, or remove provider for a type of your own.
 type-and-provider.yaml:5: /representations/1: This representation is named twice. Fix: Keep one of the two.
 type-and-provider.yaml:5: /representations/2: A representation is 1 to 256 bytes of plain text. Fix: Write the version as the host says it.
+type-form.yaml:4: /type: A type of AWS is written <service>::v1::<Kind>. Fix: Write it such as elbv2::v1::LoadBalancer.
+types.yaml:3: /type: A type that is a plain word names its plugin. Fix: Add provider: the id of the plugin that has the type, also for your own.
 unknown-alias.yaml: An alias is not allowed. Fix: Write the value out where it is used.
-unknown-format.yaml:1: /format: This format is not known. Fix: Write format: omniview.view/v1.
-unknown-members.yaml:4: A view has no such member. Fix: Its members are format, kind, provider, type, representations, sections.
-unknown-members.yaml:9: /sections/0: A facts section has no such member. Fix: Its members are id, kind, title, rows.
-unknown-members.yaml:10: /sections/0/columns: A facts section has no member "columns". Fix: Its members are id, kind, title, rows.
-unknown-members.yaml:12: /sections/0/rows/0: A row has no such member. Fix: Its members are id, label, value, cell, unit, roles.
-unknown-members.yaml:12: /sections/0/rows/0/of: A row has no member "of". Fix: Its members are id, label, value, cell, unit, roles.
-unknown-members.yaml:13: /sections/1/title: A fields section has no member "title". Fix: Its members are id, kind.
-wrong-forms.yaml:2: /kind: This format has one kind of view. Fix: Write kind: detail.
+unknown-format.yaml:1: /format: This version does not know this format. Fix: Write format: omniview.view/v1, or check the file with a newer ov.
+unknown-members.yaml:4: This version does not know this member of a view. Fix: Its members are format, kind, provider, type, representations, sections.
+unknown-members.yaml:9: /sections/0: This version does not know this member of a facts section. Fix: Its members are id, kind, title, rows.
+unknown-members.yaml:10: /sections/0/columns: This version has no member "columns" in a facts section. Fix: Its members are id, kind, title, rows.
+unknown-members.yaml:12: /sections/0/rows/0: This version does not know this member of a row. Fix: Its members are id, label, value, cell, unit, roles.
+unknown-members.yaml:12: /sections/0/rows/0/of: This version has no member "of" in a row. Fix: Its members are id, label, value, cell, unit, roles.
+unknown-members.yaml:13: /sections/1/title: This version has no member "title" in a fields section. Fix: Its members are id, kind.
+wrong-forms.yaml:2: /kind: This version does not know this kind of view. Fix: Write kind: detail.
 wrong-forms.yaml:5: /sections/0/id: A text is expected here. Fix: Put it in quotes.
 wrong-forms.yaml:7: /sections/0/title: A text is expected here. Fix: Put it in quotes.
 wrong-forms.yaml:8: /sections/0/rows: A list is expected here. Fix: Write each of the rows on a line that starts with -.
-wrong-forms.yaml:12: /sections/1/items: A list is expected here. Fix: Write each of the items on a line that starts with -.
+wrong-forms.yaml:12: /sections/1/meters: A list is expected here. Fix: Write each of the meters on a line that starts with -.
 wrong-forms.yaml:15: /sections/2/title: This member has no value. Fix: Write a value, or remove the member.
 wrong-forms.yaml:16: /sections/2/items: A single text is expected here. Fix: Write one text.
 wrong-forms.yaml:18: /sections/2/columns/0: A mapping is expected here. Fix: Write the members id, title, value, cell, unit, roles.
-wrong-forms.yaml:19: /sections/3: A mapping is expected here. Fix: Write the members id, kind, title, rows, items, columns.
+wrong-forms.yaml:19: /sections/3: A mapping is expected here. Fix: Write the members id, kind, title, rows, meters, items, columns.

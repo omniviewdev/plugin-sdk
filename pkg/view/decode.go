@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,6 +25,13 @@ import (
 const (
 	tagString = "!!str"
 	tagNull   = "!!null"
+	tagBool   = "!!bool"
+	tagInt    = "!!int"
+	tagFloat  = "!!float"
+	// noteText says of a value that it is read as a text.
+	noteText = "text"
+	// pointerType is the place of the type in a view file.
+	pointerType = "/type"
 	// pairSize is the number of nodes that one member of a mapping takes.
 	pairSize = 2
 
@@ -151,7 +159,7 @@ func (d *decoder) refused(err error) {
 	case "unsupported YAML tag":
 		message, hint = "A tag is not allowed.", "Remove the !tag."
 	case "mapping keys must be strings":
-		message, hint = "A key is not a text.", "Use the names of the format as keys."
+		message, hint = "A key is not a text.", `Put it in quotes, as in {"True": healthy}.`
 	case "duplicate key":
 		message, hint = "This member is written twice.", "Keep one of the two."
 	}
@@ -174,7 +182,7 @@ func ownWords(pointer string) string {
 }
 
 func listMembers() []string {
-	return []string{memberSections, memberRows, memberItems, memberColumns, memberRepresentations}
+	return []string{memberSections, memberRows, memberMeters, memberColumns, memberRepresentations}
 }
 
 // isMember reports whether some object of the format has a member of this name.
@@ -219,9 +227,9 @@ func (d *decoder) members(node *yaml.Node, what string, allowed []string) (membe
 		case slices.Contains(allowed, key.Value):
 			out.values[key.Value] = value
 		case isMember(key.Value):
-			d.report(key.Line, "A "+what+` has no member "`+key.Value+`".`, hint, key.Value)
+			d.report(key.Line, `This version has no member "`+key.Value+`" in a `+what+".", hint, key.Value)
 		default:
-			d.report(key.Line, "A "+what+" has no such member.", hint)
+			d.report(key.Line, "This version does not know this member of a "+what+".", hint)
 		}
 	}
 	return out, true
@@ -279,7 +287,8 @@ func (d *decoder) view(root *yaml.Node) (View, int) {
 	for i := 0; i < len(root.Content); i += pairSize {
 		if value := root.Content[i+1]; root.Content[i].Value == memberFormat &&
 			(value.Kind != yaml.ScalarNode || value.Value != Format) {
-			d.report(value.Line, "This format is not known.", "Write format: "+Format+".", memberFormat)
+			d.report(value.Line, "This version does not know this format.",
+				"Write format: "+Format+", or check the file with a newer ov.", memberFormat)
 			return out, 0
 		}
 	}
@@ -287,7 +296,7 @@ func (d *decoder) view(root *yaml.Node) (View, int) {
 	d.required(m, memberFormat, "Write format: "+Format+".", func(node *yaml.Node) { out.Format, _ = d.text(node) })
 	d.required(m, memberKind, "Write kind: detail.", func(node *yaml.Node) {
 		if text, ok := d.text(node); ok && text != KindDetail {
-			d.report(node.Line, "This format has one kind of view.", "Write kind: detail.")
+			d.report(node.Line, "This version does not know this kind of view.", "Write kind: detail.")
 		} else {
 			out.Kind = text
 		}
@@ -305,7 +314,10 @@ func (d *decoder) view(root *yaml.Node) (View, int) {
 	})
 	typeLine := 0
 	d.required(m, memberType, "Write the one type that the view is for, such as type: k8s:karpenter.sh/nodepools.",
-		func(node *yaml.Node) { out.Type, typeLine = d.resourceType(node), node.Line })
+		func(node *yaml.Node) {
+			_, named := m.values[memberProvider]
+			out.Type, typeLine = d.resourceType(node, out.Provider, named), node.Line
+		})
 	d.optional(m, memberRepresentations, func(node *yaml.Node) { out.Representations = d.representations(node) })
 	d.required(m, memberSections, "Add sections with one section or more.", func(node *yaml.Node) {
 		out.Sections = d.sections(node)
@@ -313,7 +325,43 @@ func (d *decoder) view(root *yaml.Node) (View, int) {
 	return out, typeLine
 }
 
-func (d *decoder) resourceType(node *yaml.Node) string {
+// The written forms of a type, as the catalogs of plugins write one.
+var (
+	kubernetesType = regexp.MustCompile(`^` + kubernetesForm + `$`)
+	versionedType  = regexp.MustCompile(`^` + versionedForm + `$`)
+	wordType       = regexp.MustCompile(`^` + wordForm + `$`)
+)
+
+const (
+	kubernetesForm = `k8s:([a-z0-9]([a-z0-9.-]*[a-z0-9])?)?/[a-z][a-z0-9-]*`
+	versionedForm  = `[a-z][a-z0-9-]*::v[0-9]+::[A-Za-z][A-Za-z0-9]*`
+	wordForm       = `[a-z][a-z0-9_-]*`
+
+	hintTypeForms = "Write it as the provider's catalog does: k8s:<group>/<plural> such as k8s:/pods, " +
+		"<service>::v1::<Kind> such as elbv2::v1::LoadBalancer, or a plain word beside provider."
+)
+
+// typeForm reports a type that is not written as a catalog writes one. named says that the file has a provider.
+func (d *decoder) typeForm(node *yaml.Node, text, provider string, named bool) bool {
+	kubernetes, versioned := kubernetesType.MatchString(text), versionedType.MatchString(text)
+	switch {
+	case provider == "kubernetes" && !kubernetes:
+		d.report(node.Line, "A type of Kubernetes is written k8s:<group>/<plural>.",
+			"Write it such as k8s:apps/deployments or k8s:/pods.")
+	case provider == "aws" && !versioned:
+		d.report(node.Line, "A type of AWS is written <service>::v1::<Kind>.", "Write it such as elbv2::v1::LoadBalancer.")
+	case kubernetes || versioned || named && wordType.MatchString(text):
+		return true
+	case wordType.MatchString(text):
+		d.report(node.Line, "A type that is a plain word names its plugin.",
+			"Add provider: the id of the plugin that has the type, also for your own.")
+	default:
+		d.report(node.Line, "A type is written as the catalog of its provider writes it.", hintTypeForms)
+	}
+	return false
+}
+
+func (d *decoder) resourceType(node *yaml.Node, provider string, named bool) string {
 	text, ok := d.text(node)
 	switch {
 	case !ok:
@@ -322,7 +370,7 @@ func (d *decoder) resourceType(node *yaml.Node) string {
 			"Write the id of the type.")
 	case text == "" || strings.Contains(text, "*") || !typeselect.Valid(text):
 		d.report(node.Line, "A view is for one exact type.", "Write the id of the type, with no *.")
-	default:
+	case d.typeForm(node, text, provider, named):
 		return text
 	}
 	return ""
@@ -398,9 +446,9 @@ func (d *decoder) title(m members, name, what string) string {
 		if !ok {
 			return
 		}
-		if !isPlain(text) {
-			d.report(node.Line, "A "+name+" has no control or format character.",
-				"Remove the invisible characters, such as a tab, a line break or a direction mark.")
+		if !isPlain(text) || strings.ContainsFunc(text, isBlank) {
+			d.report(node.Line, "A "+name+" has no invisible character.",
+				"Remove it: a tab, a line break, a direction mark or a filler.")
 			return
 		}
 		units := 0
@@ -411,6 +459,8 @@ func (d *decoder) title(m members, name, what string) string {
 		switch {
 		case len(words) == 0:
 			d.report(node.Line, "A "+name+" is empty.", "Name the "+what+".")
+		case strings.TrimSpace(text) != text:
+			d.report(node.Line, "A "+name+" has no space at its start or end.", "Remove the space.")
 		case units > MaxTitleUnits:
 			d.report(node.Line, "A "+name+" is at most "+strconv.Itoa(MaxTitleUnits)+" characters.", "Shorten the "+name+".")
 		case len(words) > MaxTitleWords:
@@ -422,6 +472,12 @@ func (d *decoder) title(m members, name, what string) string {
 		}
 	})
 	return title
+}
+
+// isBlank reports whether a character draws nothing though it is no control or format character, such as the fillers
+// of Hangul and the blank pattern of Braille.
+func isBlank(r rune) bool {
+	return unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r) || r == '\u2800'
 }
 
 // isPlain reports whether a text holds no control or format character and no line or paragraph separator.
@@ -454,10 +510,10 @@ func (d *decoder) pathAt(node *yaml.Node) Path {
 		d.report(node.Line, "In a path, ~ is written ~0 and / is written ~1.", "Write ~0 or ~1 for the ~.")
 	case slices.Contains(keys, ""):
 		d.report(node.Line, "A path has no empty key.", "Remove the extra /.")
-	case slices.ContainsFunc(keys, func(key string) bool { return key == "-" || isDigits(key) }):
-		d.report(node.Line, `A path has no index and no "-".`,
-			"Name members of objects only. A table shows what a list holds.")
-	case resourcev2.ValidateFieldPath(keys) != nil:
+	case slices.Contains(keys, "-"):
+		d.report(node.Line, `A path has no "-": it names members of objects only.`,
+			"A table shows what a list holds.")
+	case resourcev2.ValidateMemberPath(keys) != nil:
 		d.report(node.Line, "A path is at most "+strconv.Itoa(resourcev2.MaxFieldPathSegments)+" plain keys of "+
 			strconv.Itoa(resourcev2.MaxFieldPathSegmentBytes)+" bytes. A key holds no *, ?, [, ] or invisible "+
 			"character and is not __proto__, constructor or prototype.", hintPath)
@@ -513,7 +569,7 @@ func (d *decoder) section(node *yaml.Node, seen ids, placed map[SectionKind]bool
 	hint := "Use " + joinNames(sectionKinds()) + "."
 	d.required(m, memberKind, hint, func(node *yaml.Node) {
 		if _, text := d.text(node); text && kind == "" {
-			d.report(node.Line, "This is not a kind of section.", hint)
+			d.report(node.Line, "This version does not know this kind of section.", hint)
 		}
 	})
 	out.Kind = kind
@@ -523,7 +579,7 @@ func (d *decoder) section(node *yaml.Node, seen ids, placed map[SectionKind]bool
 		d.required(m, memberRows, "Add rows with one row or more.", func(node *yaml.Node) { out.Rows = d.rows(node) })
 	case SectionMeters:
 		out.Title = d.title(m, memberTitle, "section")
-		d.required(m, memberItems, "Add items with one amount or more.", func(node *yaml.Node) {
+		d.required(m, memberMeters, "Add meters with one amount or more.", func(node *yaml.Node) {
 			out.Meters = d.meters(node)
 		})
 	case SectionTable:
@@ -585,7 +641,7 @@ func (d *decoder) columns(node *yaml.Node) []Column {
 }
 
 func (d *decoder) meters(node *yaml.Node) []Meter {
-	items := d.list(node, MaxRows, "items")
+	items := d.list(node, MaxRows, "meters")
 	out := make([]Meter, len(items))
 	seen := ids{}
 	for i, item := range items {
@@ -595,8 +651,8 @@ func (d *decoder) meters(node *yaml.Node) []Meter {
 				return
 			}
 			meter := &out[i]
-			meter.ID = d.id(m, seen, "item")
-			meter.Label = d.title(m, memberLabel, "item")
+			meter.ID = d.id(m, seen, "meter")
+			meter.Label = d.title(m, memberLabel, "meter")
 			meter.Value = d.pathTo(m, memberValue, "Add value: the path of the amount.")
 			d.optional(m, memberOf, func(node *yaml.Node) { meter.Of = d.pathAt(node) })
 			d.optional(m, memberUnit, func(node *yaml.Node) { meter.Unit = d.unit(node) })
@@ -605,32 +661,47 @@ func (d *decoder) meters(node *yaml.Node) []Meter {
 	return out
 }
 
-// cell reads the cell of a row or a column, and the unit and the roles that only one kind of cell has.
+// cell reads the cell of a row or a column, which is empty where none is stated, and the unit and the roles that only
+// one kind of cell has.
 func (d *decoder) cell(m members) (CellKind, unit.ID, map[string]string) {
 	var (
+		cell  CellKind
 		id    unit.ID
 		roles map[string]string
 	)
-	cell := CellText
+	// A cell that is stated and cannot be read says nothing of what else its row may have.
+	unread := false
 	d.optional(m, memberCell, func(node *yaml.Node) {
 		text, ok := d.text(node)
-		cell = CellKind(text)
-		if ok && !slices.Contains(cellKinds(), cell) {
-			d.report(node.Line, "This is not a cell.", "Use "+joinNames(cellKinds())+".")
+		if slices.Contains(cellKinds(), CellKind(text)) {
+			cell = CellKind(text)
+			return
 		}
-		if !slices.Contains(cellKinds(), cell) {
-			cell = ""
+		unread = true
+		if ok {
+			d.report(node.Line, "This version does not know this cell.", "Use "+joinNames(cellKinds())+".")
 		}
 	})
-	if cell == CellQuantity {
+	switch node, stated := m.values[memberUnit]; {
+	case cell == CellQuantity:
 		d.required(m, memberUnit, "Add the unit of the amount: "+unitNames()+".", func(node *yaml.Node) { id = d.unit(node) })
-	} else if node, ok := m.values[memberUnit]; ok && cell != "" {
-		d.report(node.Line, "Only a quantity cell has a unit.", "Write cell: quantity, or remove unit.", memberUnit)
+	case cell == CellNumber:
+		d.optional(m, memberUnit, func(node *yaml.Node) { id = d.unit(node) })
+	case cell == CellDuration:
+		d.optional(m, memberUnit, func(node *yaml.Node) {
+			if id = d.unit(node); id != "" && id != unit.Seconds {
+				d.report(node.Line, "A duration cell takes unit: seconds, for a number of the object.",
+					"Write unit: seconds, or remove unit for a text such as 1m.")
+			}
+		})
+	case stated && !unread:
+		d.report(node.Line, "Only a number, quantity or duration cell has a unit.",
+			"Write one of these cells, or remove unit.", memberUnit)
 	}
 	if cell == CellStatus {
 		d.required(m, memberRoles, "Add roles: which status word means which role, such as {\"True\": healthy}.",
 			func(node *yaml.Node) { roles = d.roles(node) })
-	} else if node, ok := m.values[memberRoles]; ok && cell != "" {
+	} else if node, ok := m.values[memberRoles]; ok && !unread {
 		d.report(node.Line, "Only a status cell has roles.", "Write cell: status, or remove roles.", memberRoles)
 	}
 	return cell, id, roles
@@ -639,11 +710,14 @@ func (d *decoder) cell(m members) (CellKind, unit.ID, map[string]string) {
 func (d *decoder) unit(node *yaml.Node) unit.ID {
 	text, ok := d.text(node)
 	if ok && !unit.Valid(unit.ID(text)) {
-		d.report(node.Line, "This is not a unit.", "Use "+unitNames()+".")
+		d.report(node.Line, "This version does not know this unit.", "Use "+unitNames()+".")
 		return ""
 	}
 	return unit.ID(text)
 }
+
+// shortWord is a wrong role that is safe to say: no token or password is a handful of letters.
+var shortWord = regexp.MustCompile(`^[A-Za-z_-]{1,16}$`)
 
 // roles reads the role of each status word, by the rules of a type's presentation.
 func (d *decoder) roles(node *yaml.Node) map[string]string {
@@ -665,7 +739,12 @@ func (d *decoder) roles(node *yaml.Node) map[string]string {
 			continue
 		}
 		if !slices.Contains(statusRoles(), role) {
-			d.report(node.Content[i+1].Line, "This is not a role.", hint)
+			// The one value of a file that an issue says, and only as a short word of letters, which holds no secret.
+			message := "This version does not know this role."
+			if shortWord.MatchString(role) {
+				message = `This version does not know the role "` + role + `".`
+			}
+			d.report(node.Content[i+1].Line, message, hint)
 			continue
 		}
 		pair := resourcev2.TypePresentation{StatusRoles: map[string]string{word: role}}

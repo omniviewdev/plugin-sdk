@@ -7,7 +7,7 @@ sections:
   - id: limits
     kind: meters
     title: Limits
-    items:
+    meters:
       - {id: cpu, label: CPU, value: /status/resources/cpu, of: /spec/limits/cpu, unit: cores}
       - {id: memory, label: Memory, value: /status/resources/memory, of: /spec/limits/memory, unit: bytes}
   - id: machines

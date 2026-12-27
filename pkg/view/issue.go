@@ -60,6 +60,9 @@ type issues struct {
 
 func (s *issues) full() bool { return len(s.kept) >= MaxIssues }
 
+// count is the number of issues that were added, kept or not.
+func (s *issues) count() int { return len(s.kept) + s.more }
+
 func (s *issues) add(issue Issue) {
 	if s.full() {
 		s.more++
