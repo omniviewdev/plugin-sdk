@@ -131,7 +131,7 @@ const (
 
 // Reading is what a sample has at one path of a view.
 type Reading struct {
-	// Path is the place of the path in the view file, such as /sections/0/items/0/value.
+	// Path is the place of the path in the view file, such as /sections/0/meters/0/value.
 	Path string `json:"path"`
 	// Pointer is the path into the object. The pointer of a column is from each item of its table.
 	Pointer Path  `json:"pointer"`
