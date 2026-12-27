@@ -41,6 +41,7 @@ ov plugin check                 # the folder you are in
 ov plugin check ./release-notes
 ov plugin check --quick         # reads files only: no go, no pnpm
 ov plugin check --publish       # what would keep it from being published is an error
+ov plugin check --source-maps   # your build writes source maps and you publish them, as pack --source-maps does
 ov plugin check --owner ../omniview-plugin-kubernetes   # warn of what a required plugin does not export
 ov plugin check --app 0.37.0 --app nightly               # does it run in these builds of Omniview?
 ```

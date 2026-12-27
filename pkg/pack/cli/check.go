@@ -75,6 +75,8 @@ func checkCommand() *cobra.Command {
 	flags := command.Flags()
 	flags.BoolVar(&opts.Quick, "quick", false, "start no program: manifest, versions, data files and publishing data")
 	flags.BoolVar(&opts.Publish, "publish", false, "make errors of what would keep the plugin from being published")
+	flags.BoolVar(&opts.SourceMaps, "source-maps", false, "pack the source maps of the built UI, which publishes the "+
+		"source they hold")
 	flags.StringArrayVar(&opts.Owners, "owner", nil,
 		"the folder or plugin.yaml of a plugin that this one requires: warn of what it does not export (repeatable)")
 	flags.StringArrayVar(&opts.Apps, "app", nil, "an app to compare with: a version of @omniviewdev/runtime, such as "+

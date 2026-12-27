@@ -22,6 +22,9 @@ type Options struct {
 	Quick bool
 	// Publish makes an error of what would keep the plugin from being published well.
 	Publish bool
+	// SourceMaps packs the source maps of the built UI, which publishes the source they hold. Without it a build
+	// that wrote one is an error, as ov plugin pack refuses it.
+	SourceMaps bool
 	// Owners are plugins that this one requires connections of, each a folder that holds plugin.yaml or the file
 	// itself. A pair that the manifest asks and an owner does not export is a warning.
 	Owners []string

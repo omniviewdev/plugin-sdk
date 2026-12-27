@@ -35,6 +35,7 @@ func (c *checker) checkArchive(ctx context.Context) outcome {
 	}
 	opts := pack.Options{
 		Dir: c.dir, UI: filepath.Join(c.dir, "ui", "dist"), Out: filepath.Join(c.temp, "out"), GoEnv: goEnv(),
+		SourceMaps: c.opts.SourceMaps,
 	}
 	if c.meta.HasBackendCapabilities() {
 		opts.Binaries = c.binaries
