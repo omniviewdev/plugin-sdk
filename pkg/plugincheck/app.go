@@ -53,7 +53,7 @@ var (
 	// tagForm is a name that npm knows as a tag, and that no path, URL or range looks like.
 	tagForm = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._-]{0,127}$`)
 	// rangeForm is what npm reads as a range of versions, of which it gives the newest, and not as a tag.
-	rangeForm = regexp.MustCompile(`^(?:[vV][0-9xX*]|[xX](?:\.|$))`)
+	rangeForm = regexp.MustCompile(`^(?:[vV](?:\d+|[xX])|[xX])(?:\.(?:\d+|[xX*])(?:\.(?:\d+|[xX*])[0-9A-Za-z.+-]*)?)?$`)
 	// contractFile is what a contract is made of. Nothing else that a package holds there is written.
 	contractFile = regexp.MustCompile(`^(?:app\.json|(?:sdk/pkg/contract/)?(?:index\.json|` +
 		`snapshots/[A-Za-z0-9_@.-]{1,128}\.json))$`)

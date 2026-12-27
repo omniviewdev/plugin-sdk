@@ -353,13 +353,15 @@ func TestTwoRunsFillTheCacheAtOnce(t *testing.T) {
 func TestWhatIsNoVersionAndNoTagIsRefused(t *testing.T) {
 	for _, spec := range []string{
 		// npm reads these as ranges, and gives the newest that matches.
-		"x", "X", "x.x", "v1", "v0.37", "v1.x",
+		"x", "X", "x.x", "x.x.x", "v1", "v0.37", "v1.x", "v1.2.x", "v1.2.3", "v1.2.3beta",
 		"", "file:../x", "https://example.com/x.tgz", "../x", "a b", "x@1", "1.0.0+build", "-h", "^1.0.0", "a;b",
 	} {
 		require.Error(t, plugincheck.CheckAppSpec(spec), "%q", spec)
 	}
 	for _, spec := range []string{
 		"0.37.0", "0.36.1-feature-ui-next.1627.1", "nightly", "feature-ui-next", "latest", "vnext", "xyz",
+		// They start as a range does, and are none.
+		"v2-lts", "x.dev", "vxrelease", "v1.next",
 	} {
 		require.NoError(t, plugincheck.CheckAppSpec(spec), "%q", spec)
 	}
