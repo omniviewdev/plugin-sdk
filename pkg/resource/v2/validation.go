@@ -1195,22 +1195,12 @@ func validateCatalogTypes(c Catalog) error {
 }
 
 // ValidateCatalogFeatures validates declarations in the context of negotiated provider features.
-// Legacy updates remain inert and are valid only without source sessions.
 func ValidateCatalogFeatures(c Catalog, features FeatureSet) error {
 	if err := ValidateFeatures(features); err != nil {
 		return err
 	}
 	if err := ValidateCatalog(c); err != nil {
 		return err
-	}
-	if features.Has(FeatureSourceSessions) {
-		for _, typ := range c.Types {
-			for _, capability := range typ.Capabilities {
-				if capability.Operation == "update" {
-					return invalid("legacy update conflicts with source sessions")
-				}
-			}
-		}
 	}
 	if !features.Has(FeatureMutationDryRun) && catalogDeclaresDryRun(c) {
 		return invalid("dry run capability requires the mutationDryRun trait")

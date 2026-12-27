@@ -43,8 +43,6 @@ const (
 	FeatureConnectionMetadata Feature = "connectionMetadata"
 	// FeatureSourceSessions enables phased source snapshot/update sessions.
 	FeatureSourceSessions Feature = "sourceSessions"
-	// featureLegacyBestEffortUpdates is accepted for old providers but grants no transport.
-	featureLegacyBestEffortUpdates Feature = "bestEffortUpdates"
 	// FeatureDerivedFacts is announced by a host that reads derived facts:
 	// ResourceType.Facts and Links, Record.Derived and SourceObservation.Derived.
 	// A plugin sends them only on calls that announce it, so a host that predates
@@ -438,12 +436,9 @@ func ValidateFeatures(f FeatureSet) error {
 			return NewError("INVALID_REQUEST", "duplicate ancillary feature")
 		}
 		seen[feature] = true
-		if feature != featureLegacyBestEffortUpdates && !slices.Contains(knownFeatures, feature) {
+		if !slices.Contains(knownFeatures, feature) {
 			return NewError("UNSUPPORTED", "unknown ancillary feature")
 		}
-	}
-	if seen[FeatureSourceSessions] && seen[featureLegacyBestEffortUpdates] {
-		return NewError("INVALID_REQUEST", "legacy updates conflict with source sessions")
 	}
 	return nil
 }

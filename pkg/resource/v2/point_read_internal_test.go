@@ -517,7 +517,6 @@ func TestAGetOnlyControllerKeepsItsLegacyCatalog(t *testing.T) {
 		d := controllerTypeWithoutPoint()
 		d.Capabilities = []Capability{
 			{Operation: OperationGet, Scope: QueryScope{}},
-			{Operation: "update", Scope: QueryScope{}, Guarantee: ContinuityBestEffort},
 		}
 		return d
 	}

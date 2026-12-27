@@ -105,6 +105,6 @@ Resource-aware utility lanes keep their independent wire version `2`; their unch
 
 Resource bodies still require a map root. Older metric `ResourceNamespace` fields and common GVK/namespaced protobuf structures remain outside the new resource core. Their existence is not a requirement to use Kubernetes identities, but SDK-wide removal is not claimed.
 
-Admission/lifecycle helper breadth, create request/result semantics, candidate wire ceilings, and asynchronous log-generation ownership remain review decisions. Detailed findings and proof limits belong in the [specification review](resource-v2-spec-review.md), not in the authoring path.
+Admission/lifecycle helper breadth, create request/result semantics, candidate wire ceilings, and asynchronous log-generation ownership remain review decisions.
 
 **Next:** [Resource tasks](resources.md) · [Connection guide](connections.md) · [API lookup](resource-v2-api.md)
