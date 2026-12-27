@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Proves `ov plugin new` and templates/ui as an author gets them: ov is built from this tree, and a new plugin is made
-# in an empty folder, installed from npm, type-checked, tested, built, packed and verified. Needs Go, Node, pnpm and
-# the npm registry. The SDK tree is not written to.
+# Proves `ov plugin new`, `ov plugin check` and templates/ui as an author gets them: ov is built from this tree, a new
+# plugin is made in an empty folder, installed from npm and checked (which type-checks, tests, builds and packs it),
+# then packed and verified. Needs Go, Node, pnpm and the npm registry. The SDK tree is not written to.
 #
 #   bash hack/templates-check.sh
 #
@@ -48,9 +48,21 @@ else
 	pnpm install --no-frozen-lockfile
 fi
 
-pnpm run typecheck
-pnpm run test
-pnpm run build
+cd ../..
+if ! said=$(./ov plugin check react); then
+	printf '%s\n' "$said" >&2
+	echo "templates-check: ov plugin check finds an error in a new plugin" >&2
+	exit 1
+fi
+printf '%s\n' "$said"
+# A stage that did not run says nothing: each one that a plugin of only UI has is to run, the comparison with an app too.
+case $said in
+*'not run: '*)
+	echo "templates-check: a stage of ov plugin check did not run on a new plugin" >&2
+	exit 1
+	;;
+esac
+cd react/ui
 
 for file in assets/entry.js assets/extensions.v2.json assets/views.js ui-facts.json; do
 	[ -s "dist/$file" ] || {
@@ -79,4 +91,4 @@ if [ -n "$app" ]; then
 	esac
 fi
 
-echo "templates-check: ov plugin new makes a plugin that installs, type-checks, tests, builds and packs"
+echo "templates-check: ov plugin new makes a plugin that installs, passes ov plugin check and packs"

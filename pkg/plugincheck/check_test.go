@@ -1,0 +1,495 @@
+//go:build unix
+
+package plugincheck_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
+	"github.com/omniviewdev/plugin-sdk/pkg/plugincheck"
+)
+
+const manifest = `id: notes
+version: 1.0.0
+name: Notes
+description: Keeps notes.
+category: development
+license: MIT
+repository: https://github.com/example/notes
+website: https://example.com
+maintainers:
+  - name: A
+    email: a@example.com
+icon_url: icon.svg
+capabilities: [agent]
+agent:
+  instructions: agent/instructions.md
+`
+
+// files is a plugin with nothing to say about it. A test adds or changes what one rule is about.
+func files() map[string]string {
+	return map[string]string{
+		"plugin.yaml":           manifest,
+		"agent/instructions.md": "Keep notes short.\n",
+		"icon.svg":              `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"></svg>`,
+		"README.md":             "# Notes\n\nKeeps notes.\n",
+		"LICENSE":               "MIT\n",
+	}
+}
+
+// uiFiles is a UI beside it, with its packages taken as installed.
+func uiFiles(into map[string]string, scripts string) map[string]string {
+	into["ui/package.json"] = `{
+  "version": "1.0.0",
+  "scripts": {` + scripts + `},
+  "dependencies": {"@omniviewdev/kit": "1.0.0", "@omniviewdev/runtime": "1.0.0"}
+}
+`
+	into["ui/pnpm-lock.yaml"] = "lockfileVersion: '9.0'\n"
+	into["ui/node_modules/.modules.yaml"] = "{}\n"
+	return into
+}
+
+func goFiles(into map[string]string, main string) map[string]string {
+	into["go.mod"] = "module example.com/notes\n\ngo 1.26\n"
+	into["pkg/main.go"] = main
+	return into
+}
+
+const goMain = "package main\n\nfunc main() {}\n"
+
+func write(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, body := range files {
+		if body == "" {
+			continue
+		}
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
+		require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
+	}
+	// The install is newer than what it was made from, however the files were written.
+	installed := time.Now().Add(time.Minute)
+	for name := range files {
+		if strings.HasSuffix(name, ".modules.yaml") && files[name] != "" {
+			require.NoError(t, os.Chtimes(filepath.Join(dir, filepath.FromSlash(name)), installed, installed))
+		}
+	}
+	return dir
+}
+
+// fake puts a shell script in front of the program of that name.
+func fake(t *testing.T, name, script string) {
+	t.Helper()
+	bin := t.TempDir()
+	body := []byte("#!/bin/sh\n" + script + "\n")
+	require.NoError(t, os.WriteFile(filepath.Join(bin, name), body, 0o700))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func check(t *testing.T, opts plugincheck.Options) plugincheck.Report {
+	t.Helper()
+	report, err := plugincheck.Run(context.Background(), opts)
+	require.NoError(t, err)
+	return report
+}
+
+func rules(report plugincheck.Report) []string {
+	out := []string{}
+	for _, f := range report.Findings {
+		// That no app was compared is said of every plugin that has no runtime installed.
+		if f.Rule != contract.RuleNoHost {
+			out = append(out, string(f.Severity)+" "+f.Rule)
+		}
+	}
+	return out
+}
+
+func stage(t *testing.T, report plugincheck.Report, name string) plugincheck.Stage {
+	t.Helper()
+	i := slices.IndexFunc(report.Stages, func(s plugincheck.Stage) bool { return s.Stage == name })
+	require.GreaterOrEqual(t, i, 0, name)
+	return report.Stages[i]
+}
+
+func TestAPluginWithNothingWrongHasNoFindingAndIsNotCalledAPass(t *testing.T) {
+	report := check(t, plugincheck.Options{Dir: write(t, files()), Publish: true})
+	require.Empty(t, rules(report))
+	data, err := json.Marshal(report)
+	require.NoError(t, err)
+	require.NotContains(t, string(data), "null", "a list with nothing in it is a list")
+	// No app was compared with.
+	require.Equal(t, contract.VerifyUnverified, report.Verdict)
+	require.False(t, report.Incomplete())
+	require.Equal(t, plugincheck.StatePassed, stage(t, report, plugincheck.StageArchive).State)
+	require.Equal(t, "archive", report.Sizes[0].Name)
+	require.Equal(t, "notes", report.Subject.ID)
+}
+
+// The tests of either language may read the built UI, so both run after the build.
+func TestTestsRunAfterTheUIIsBuilt(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "log")
+	fake(t, "pnpm", `[ "$2" = build ] && sleep 1; echo "pnpm $2" >> `+log)
+	fake(t, "go", `case "$1" in list) echo "example.com/notes/pkg|$PWD/pkg";; *) echo "go $1" >> `+log+`;; esac`)
+	plugin := goFiles(uiFiles(files(), `"test": "x", "build": "x"`), goMain)
+	check(t, plugincheck.Options{Dir: write(t, plugin)})
+	data, err := os.ReadFile(log)
+	require.NoError(t, err)
+	said := string(data)
+	built := strings.Index(said, "pnpm build")
+	require.GreaterOrEqual(t, built, 0, said)
+	require.Greater(t, strings.Index(said, "pnpm test"), built, said)
+	require.Greater(t, strings.Index(said, "go test"), built, said)
+}
+
+// A newer fork than the SDK names is the author's own choice.
+func TestANewerForkIsNoError(t *testing.T) {
+	plugin := files()
+	plugin["go.mod"] = "module example.com/notes\n\ngo 1.26\n\nrequire (\n\tgithub.com/omniviewdev/plugin-sdk v0.99.0\n" +
+		"\tgoogle.golang.org/grpc v1.70.0\n)\n\nreplace github.com/omniviewdev/plugin-sdk => ./sdk\n" +
+		"replace google.golang.org/grpc => github.com/omniviewdev/grpc-go v1.0.1\n"
+	plugin["sdk/go.mod"] = "module github.com/omniviewdev/plugin-sdk\n\ngo 1.26\n\n" +
+		"replace google.golang.org/grpc => github.com/omniviewdev/grpc-go v1.0.0\n"
+	require.Empty(t, rules(check(t, plugincheck.Options{Dir: write(t, plugin), Quick: true})))
+}
+
+// Each rule that needs no program: its change makes that finding and no other.
+func TestEachRuleOfTheFilesFiresAlone(t *testing.T) {
+	set := func(name, body string) func(map[string]string) {
+		return func(f map[string]string) { f[name] = body }
+	}
+	in := func(old, replacement string) func(map[string]string) {
+		return func(f map[string]string) { f["plugin.yaml"] = strings.Replace(f["plugin.yaml"], old, replacement, 1) }
+	}
+	withUI := func(change func(map[string]string)) func(map[string]string) {
+		return func(f map[string]string) { uiFiles(f, ""); change(f) }
+	}
+	sdk := func(replace string) func(map[string]string) {
+		return func(f map[string]string) {
+			f["go.mod"] = "module example.com/notes\n\ngo 1.26\n\nrequire (\n\tgithub.com/omniviewdev/plugin-sdk v0.99.0\n" +
+				"\tgoogle.golang.org/grpc v1.70.0\n)\n\nreplace github.com/omniviewdev/plugin-sdk => ./sdk\n" + replace
+			f["sdk/go.mod"] = "module github.com/omniviewdev/plugin-sdk\n\ngo 1.26\n\n" +
+				"replace google.golang.org/grpc => github.com/omniviewdev/grpc-go v1.0.0\n"
+		}
+	}
+	cases := map[string]struct {
+		change func(map[string]string)
+		want   string
+		line   int
+	}{
+		"no manifest":    {set("plugin.yaml", ""), "error manifest.invalid", 0},
+		"an unknown key": {in("name: Notes", "naem: Notes"), "error manifest.invalid", 3},
+		"not yaml":       {set("plugin.yaml", "id: [\n"), "error manifest.invalid", 1},
+		"a data file":    {set("agent/instructions.md", ""), "error K010", 0},
+		"a backend and no main": {func(f map[string]string) {
+			f["plugin.yaml"] = strings.Replace(f["plugin.yaml"], "[agent]", "[agent, resource]", 1)
+		}, "error entry.missing", 0},
+		"packages that differ": {withUI(func(f map[string]string) {
+			f["ui/package.json"] = strings.Replace(f["ui/package.json"], `runtime": "1.0.0"`, `runtime": "1.1.0"`, 1)
+		}), "error ui.versions", 4},
+		"no lockfile": {withUI(set("ui/pnpm-lock.yaml", "")), "error ui.lock", 0},
+		"another version": {withUI(func(f map[string]string) {
+			f["ui/package.json"] = strings.Replace(f["ui/package.json"], `"version": "1.0.0"`, `"version": "2.0.0"`, 1)
+		}), "warning version.mismatch", 2},
+		"a fork line missing": {sdk(""), "error go.replace", 7},
+		"a fork line of another version": {sdk("replace google.golang.org/grpc => github.com/omniviewdev/grpc-go v0.9.0\n"),
+			"error go.replace", 11},
+		"no website": {in("website: https://example.com\n", ""), "error publish.missing", 0},
+		"a repository elsewhere": {in("https://github.com/example/notes", "https://gitlab.com/example/notes"),
+			"error publish.repository", 0},
+		"no readme":                {set("README.md", ""), "error publish.readme", 0},
+		"a readme that is no text": {set("README.md", "a\x00b"), "error publish.readme", 0},
+		"no licence":               {set("LICENSE", ""), "error publish.licence", 0},
+		"no icon":                  {in("icon_url: icon.svg\n", ""), "error publish.icon", 0},
+		"template words": {
+			in("Keeps notes.", "A plugin with one page and one tab."), "error publish.placeholder", 0,
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			plugin := files()
+			tc.change(plugin)
+			report := check(t, plugincheck.Options{Dir: write(t, plugin), Quick: true, Publish: true})
+			require.Equal(t, []string{tc.want}, rules(report), report.Findings)
+			require.Equal(t, tc.line, report.Findings[0].Line, report.Findings[0].Message)
+			require.NotEmpty(t, report.Findings[0].Hint)
+		})
+	}
+}
+
+func TestAPluginOfOnlyUICannotBePublishedYet(t *testing.T) {
+	plugin := uiFiles(files(), "")
+	plugin["plugin.yaml"] = strings.Replace(manifest, "[agent]", "[agent, ui]", 1)
+	report := check(t, plugincheck.Options{Dir: write(t, plugin), Quick: true})
+	require.Equal(t, []string{"warning publish.no-backend"}, rules(report))
+	require.Equal(t, contract.VerifyUnverified, report.Verdict)
+}
+
+// The forks are compared only when the replace lines of the SDK can be read, and that is said.
+func TestForkLinesThatCannotBeComparedAreSaid(t *testing.T) {
+	t.Setenv("GOMODCACHE", t.TempDir())
+	plugin := files()
+	plugin["go.mod"] = "module example.com/notes\n\ngo 1.26\n\nrequire github.com/omniviewdev/plugin-sdk v0.99.0\n"
+	report := check(t, plugincheck.Options{Dir: write(t, plugin), Quick: true})
+	require.Equal(t, []string{"info go.replace"}, rules(report))
+}
+
+func TestQuickStartsNoProgram(t *testing.T) {
+	started := filepath.Join(t.TempDir(), "started")
+	fake(t, "go", "touch "+started)
+	fake(t, "pnpm", "touch "+started)
+	plugin := goFiles(uiFiles(files(), `"build": "x", "test": "x", "typecheck": "x"`), goMain)
+	report := check(t, plugincheck.Options{Dir: write(t, plugin), Quick: true})
+	require.NoFileExists(t, started)
+	require.Equal(t, []string{"manifest", "versions", "publish"},
+		[]string{report.Stages[0].Stage, report.Stages[1].Stage, report.Stages[2].Stage})
+}
+
+func TestTheGoToolsFindingsHaveFileAndLine(t *testing.T) {
+	cases := map[string]struct {
+		file, body, want string
+		line             int
+	}{
+		"build": {"pkg/main.go", "package main\n\nfunc main() {\n\tnope()\n}\n", "error go.build", 4},
+		"vet": {
+			"pkg/main.go",
+			"package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Printf(\"%d\", \"x\")\n}\n", "error go.vet", 6,
+		},
+		"test": {
+			"pkg/main_test.go",
+			"package main\n\nimport \"testing\"\n\nfunc TestIt(t *testing.T) {\n\tt.Error(\"no\")\n}\n", "error go.test", 6,
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			plugin := goFiles(files(), goMain)
+			plugin[tc.file] = tc.body
+			// A linked folder is built with no workspace file, whatever the author's shell says.
+			t.Setenv("GOWORK", "/nowhere/go.work")
+			report := check(t, plugincheck.Options{Dir: write(t, plugin)})
+			// vet says what the test build would, and finds what a test of a wrong call would not.
+			require.Contains(t, rules(report), tc.want, report.Findings)
+			i := slices.IndexFunc(report.Findings, func(f contract.Finding) bool { return f.Rule == tc.want[6:] })
+			require.Equal(t, tc.file, report.Findings[i].File)
+			require.Equal(t, tc.line, report.Findings[i].Line)
+			require.Equal(t, contract.VerifyFail, report.Verdict)
+		})
+	}
+}
+
+func TestABackendWithNoMainPackageIsOneFinding(t *testing.T) {
+	for name, plugin := range map[string]map[string]string{
+		"no Go at all": files(), "a module": goFiles(files(), "package other\n"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			plugin["plugin.yaml"] = strings.Replace(manifest, "[agent]", "[agent, resource]", 1)
+			report := check(t, plugincheck.Options{Dir: write(t, plugin)})
+			require.Equal(t, []string{"error entry.missing"}, rules(report), report.Findings)
+		})
+	}
+}
+
+// Both builds run, so that one run says all.
+func TestABrokenBuildOfEachIsBothSaid(t *testing.T) {
+	fake(t, "pnpm", `echo "src/a.ts(3,1): error TS1005: ';' expected."; exit 1`)
+	plugin := goFiles(uiFiles(files(), `"typecheck": "tsc"`), "package main\n\nfunc main() {\n\tnope()\n}\n")
+	report := check(t, plugincheck.Options{Dir: write(t, plugin)})
+	require.Equal(t, []string{"error go.build", "error ui.type"}, rules(report))
+	require.Equal(t, plugincheck.StateFailed, stage(t, report, plugincheck.StageGo).State)
+	require.Equal(t, plugincheck.StateFailed, stage(t, report, plugincheck.StageUI).State)
+}
+
+func TestAPackageJSONThatCannotBeReadIsSaidAndNoUIIsNotClaimed(t *testing.T) {
+	plugin := uiFiles(files(), "")
+	plugin["ui/package.json"] = "{"
+	report := check(t, plugincheck.Options{Dir: write(t, plugin)})
+	require.Equal(t, []string{"error ui.build"}, rules(report))
+	require.Empty(t, stage(t, report, plugincheck.StageUI).Reason)
+}
+
+func TestEachScriptThatFailsUnreadHasOneFinding(t *testing.T) {
+	for script, want := range map[string]string{
+		"typecheck": "error ui.type", "test": "error ui.test", "build": "error ui.build",
+	} {
+		t.Run(script, func(t *testing.T) {
+			fake(t, "pnpm", `for i in $(seq 1 50); do echo "line $i"; done; exit 1`)
+			report := check(t, plugincheck.Options{Dir: write(t, uiFiles(files(), `"`+script+`": "x"`))})
+			require.Equal(t, []string{want}, rules(report))
+			require.Contains(t, report.Findings[0].Message, "line 50")
+			require.NotContains(t, report.Findings[0].Message, "line 30\n")
+		})
+	}
+}
+
+func TestAGoCommandThatFailsUnreadHasOneFinding(t *testing.T) {
+	fake(t, "go", `case "$1" in list) echo "example.com/notes/pkg|$PWD/pkg";;
+	*) echo "something odd" >&2; exit 1;; esac`)
+	report := check(t, plugincheck.Options{Dir: write(t, goFiles(files(), goMain))})
+	require.Equal(t, []string{"error go.build"}, rules(report))
+	require.Contains(t, report.Findings[0].Message, "something odd")
+}
+
+func TestNoNetworkIsNotTheFaultOfThePlugin(t *testing.T) {
+	fake(t, "pnpm", `echo "ERR_PNPM_META_FETCH_FAIL GET https://registry.npmjs.org/x failed" ; exit 1`)
+	fake(t, "go", `echo "go: example.com/x@v1: Get https://proxy.golang.org: dial tcp: lookup: no such host" >&2; exit 1`)
+	plugin := goFiles(uiFiles(files(), `"test": "x"`), goMain)
+	delete(plugin, "ui/node_modules/.modules.yaml")
+	report := check(t, plugincheck.Options{Dir: write(t, plugin)})
+	require.Empty(t, rules(report), report.Findings)
+	require.True(t, report.Incomplete())
+	require.Equal(t, contract.VerifyUnverified, report.Verdict)
+	for _, name := range []string{plugincheck.StageGo, plugincheck.StageUI} {
+		require.Equal(t, plugincheck.StateNotRun, stage(t, report, name).State, name)
+	}
+}
+
+func TestAMissingProgramIsNotRunAndNeverAPass(t *testing.T) {
+	plugin := goFiles(uiFiles(files(), `"test": "x"`), goMain)
+	dir := write(t, plugin)
+	t.Setenv("PATH", t.TempDir())
+	report := check(t, plugincheck.Options{Dir: dir})
+	require.True(t, report.Incomplete())
+	require.Equal(t, "go was not found", stage(t, report, plugincheck.StageGo).Reason)
+	require.Contains(t, stage(t, report, plugincheck.StageUI).Reason, "was not found")
+}
+
+// The packages are installed only when they are missing or behind, and only from a lockfile.
+func TestAnInstallIsFromTheLockfileAndOnlyWhenNeeded(t *testing.T) {
+	said := filepath.Join(t.TempDir(), "said")
+	fake(t, "pnpm", `echo "$@" >> `+said)
+	calls := func(change func(dir string), plugin map[string]string) string {
+		require.NoError(t, os.RemoveAll(said))
+		dir := write(t, plugin)
+		change(dir)
+		check(t, plugincheck.Options{Dir: dir})
+		data, _ := os.ReadFile(said)
+		return string(data)
+	}
+	keep := func(string) {}
+	require.Equal(t, "run test\n", calls(keep, uiFiles(files(), `"test": "x"`)))
+	later := func(dir string) {
+		at := time.Now().Add(time.Hour)
+		require.NoError(t, os.Chtimes(filepath.Join(dir, "ui", "pnpm-lock.yaml"), at, at))
+	}
+	require.Equal(t, "install --frozen-lockfile\nrun test\n", calls(later, uiFiles(files(), `"test": "x"`)))
+	without := uiFiles(files(), `"test": "x"`)
+	delete(without, "ui/pnpm-lock.yaml")
+	delete(without, "ui/node_modules/.modules.yaml")
+	require.Empty(t, calls(keep, without))
+}
+
+func TestAPageThatNoTestAdmitsIsAWarning(t *testing.T) {
+	fake(t, "pnpm", "exit 0")
+	plugin := uiFiles(files(), "")
+	plugin["ui/src/entry.ts"] = "export default {}\n"
+	require.Equal(t, []string{"warning ui.no-admission"}, rules(check(t, plugincheck.Options{Dir: write(t, plugin)})))
+	plugin["ui/src/entry.test.ts"] = "admit(entry, id)\n"
+	require.Empty(t, rules(check(t, plugincheck.Options{Dir: write(t, plugin)})))
+}
+
+func TestAManifestThatChangesWhileItIsCheckedIsSaid(t *testing.T) {
+	fake(t, "pnpm", `echo "# edited" >> ../plugin.yaml`)
+	report := check(t, plugincheck.Options{Dir: write(t, uiFiles(files(), `"test": "x"`))})
+	require.Equal(t, []string{"error archive.changed"}, rules(report))
+}
+
+// A program that does not end, or writes without end, is ended with all that it started.
+func TestAProgramCannotHoldTheCheck(t *testing.T) {
+	for name, tc := range map[string]struct{ script, why string }{
+		"it hangs":        {"sleep 60", "did not end within"},
+		"it writes a lot": {"yes 0123456789012345678901234567890123456789", "wrote more than a check reads"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pid := filepath.Join(t.TempDir(), "pid")
+			fake(t, "pnpm", "sleep 60 &\necho $! > "+pid+"\n"+tc.script)
+			dir := write(t, uiFiles(files(), `"test": "x"`))
+			began := time.Now()
+			report := check(t, plugincheck.Options{Dir: dir, Timeout: 3 * time.Second})
+			require.Less(t, time.Since(began), 30*time.Second)
+			require.Contains(t, stage(t, report, plugincheck.StageUI).Reason, tc.why)
+			require.True(t, report.Incomplete())
+			ended(t, pid)
+		})
+	}
+}
+
+// What a program left running is ended when the program ends.
+func TestWhatAProgramStartedEndsWithIt(t *testing.T) {
+	pid := filepath.Join(t.TempDir(), "pid")
+	fake(t, "pnpm", "sleep 60 &\necho $! > "+pid)
+	began := time.Now()
+	check(t, plugincheck.Options{Dir: write(t, uiFiles(files(), `"test": "x"`))})
+	require.Less(t, time.Since(began), 30*time.Second)
+	ended(t, pid)
+}
+
+func ended(t *testing.T, pidFile string) {
+	t.Helper()
+	data, err := os.ReadFile(pidFile)
+	require.NoError(t, err)
+	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return syscall.Kill(pid, 0) != nil }, 5*time.Second, 10*time.Millisecond)
+}
+
+func TestAnInterruptEndsTheCheckAndLeavesNoFolder(t *testing.T) {
+	temp := t.TempDir()
+	pid := filepath.Join(t.TempDir(), "pid")
+	fake(t, "pnpm", "sleep 60 &\necho $! > "+pid+"\nwait")
+	dir := write(t, uiFiles(files(), `"test": "x"`))
+	t.Setenv("TMPDIR", temp)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		for {
+			if data, err := os.ReadFile(pid); err == nil && len(data) > 0 {
+				cancel()
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
+	began := time.Now()
+	_, err := plugincheck.Run(ctx, plugincheck.Options{Dir: dir})
+	require.ErrorIs(t, err, context.Canceled)
+	require.Less(t, time.Since(began), 10*time.Second)
+	left, err := os.ReadDir(temp)
+	require.NoError(t, err)
+	require.Empty(t, left)
+	ended(t, pid)
+}
+
+// What a program writes reaches neither a terminal nor a CI runner as a command, in the report or with Output.
+func TestAHostileProgramCannotDriveTheTerminalOrTheRunner(t *testing.T) {
+	fake(t, "pnpm", `printf '\033]0;pwned\007\033[2J::error::fake\n##[error]fake\n'
+	printf 'src/a.ts(1,1): error TS1: \033[31m::stop-commands::x\r\n'; exit 1`)
+	var shown bytes.Buffer
+	report := check(t, plugincheck.Options{Dir: write(t, uiFiles(files(), `"test": "x"`)), Output: &shown})
+	require.Contains(t, shown.String(), "stop-commands")
+	texts := []string{shown.String()}
+	for _, f := range report.Findings {
+		texts = append(texts, f.Message, f.File)
+	}
+	for _, text := range texts {
+		require.NotContains(t, text, "\x1b")
+		require.NotContains(t, text, "\x07")
+		require.NotContains(t, text, "\r")
+		require.NotContains(t, text, "##[")
+		for _, line := range strings.Split(text, "\n") {
+			require.False(t, strings.HasPrefix(strings.TrimSpace(line), "::"), line)
+		}
+	}
+}

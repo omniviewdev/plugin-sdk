@@ -31,6 +31,27 @@ jobs:
           cache: true
       - name: Exercise exec contracts
         run: go test ./pkg/v1/exec/... -count=1
+      # ov plugin new and check as an author on Windows gets them: pnpm is a script there, and its processes are held in
+      # a job. The SDK suite proves the same on Ubuntu, in hack/templates-check.sh.
+      - uses: actions/setup-node@v4
+        if: runner.os == 'Windows'
+        with:
+          node-version: "26.13.0"
+      - uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
+        if: runner.os == 'Windows'
+        with:
+          version: 12.14.0
+          node-version-file: "false"
+          install: false
+      - name: New plugin, checked
+        if: runner.os == 'Windows'
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          go build -o "$RUNNER_TEMP/ov.exe" ./cmd/ov
+          cd "$RUNNER_TEMP"
+          ./ov.exe plugin new release-notes
+          ./ov.exe plugin check release-notes
   sdk:
     name: SDK suite
     runs-on: ubuntu-latest

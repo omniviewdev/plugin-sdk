@@ -1,0 +1,9 @@
+{"ImportPath":"example.com/fx/internal/x [example.com/fx/internal/x.test]","Action":"build-output","Output":"# example.com/fx/internal/x [example.com/fx/internal/x.test]\n"}
+{"ImportPath":"example.com/fx/internal/x [example.com/fx/internal/x.test]","Action":"build-output","Output":"internal/x/x_test.go:5:28: undefined: nothing\n"}
+{"ImportPath":"example.com/fx/internal/x [example.com/fx/internal/x.test]","Action":"build-fail"}
+{"Time":"2026-12-26T22:57:33.451179-06:00","Action":"start","Package":"example.com/fx/internal/x"}
+{"Time":"2026-12-26T22:57:33.451274-06:00","Action":"output","Package":"example.com/fx/internal/x","Output":"FAIL\texample.com/fx/internal/x [build failed]\n","OutputType":"frame"}
+{"Time":"2026-12-26T22:57:33.451302-06:00","Action":"fail","Package":"example.com/fx/internal/x","Elapsed":0,"FailedBuild":"example.com/fx/internal/x [example.com/fx/internal/x.test]"}
+{"Time":"2026-12-26T22:57:33.451681-06:00","Action":"start","Package":"example.com/fx/pkg"}
+{"Time":"2026-12-26T22:57:33.4517-06:00","Action":"output","Package":"example.com/fx/pkg","Output":"?   \texample.com/fx/pkg\t[no test files]\n"}
+{"Time":"2026-12-26T22:57:33.451717-06:00","Action":"skip","Package":"example.com/fx/pkg","Elapsed":0}

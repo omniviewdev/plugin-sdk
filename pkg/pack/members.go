@@ -99,6 +99,22 @@ type collector struct {
 	source func(name string, limit int) ([]byte, error)
 }
 
+// CheckData reads and validates what of a source needs no build: the manifest and the data files that it names, by the
+// rules of an archive. A file that is refused is an *InvalidError, as Collect has it.
+func CheckData(dir string) error {
+	c := &collector{src: Source{Dir: dir}, held: map[string]int{}}
+	meta, err := c.manifest()
+	if err != nil {
+		return err
+	}
+	for _, step := range []func(*config.PluginMeta) error{c.themes, c.checks, c.visuals, c.agent, c.icon, c.documents} {
+		if err = step(&meta); err != nil {
+			return err
+		}
+	}
+	return checkNames(c.members)
+}
+
 // Collect reads and validates a source and lists what its archive holds. It runs nothing. A data file that its
 // validator refuses, or that is declared and not there, is an *InvalidError, and so is a manifest that does not load.
 func Collect(src Source) (Package, error) {

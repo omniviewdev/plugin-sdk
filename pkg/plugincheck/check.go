@@ -1,0 +1,210 @@
+package plugincheck
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
+)
+
+// Options is one check.
+type Options struct {
+	// Dir is the folder of the plugin, which holds plugin.yaml.
+	Dir string
+	// Quick starts no program: the manifest, the versions, the data files and the publishing data.
+	Quick bool
+	// Publish makes an error of what would keep the plugin from being published well.
+	Publish bool
+	// Output, when set, receives what the programs write.
+	Output io.Writer
+	// Timeout is how long one program has; zero is ten minutes.
+	Timeout time.Duration
+}
+
+func (o Options) timeout() time.Duration {
+	if o.Timeout > 0 {
+		return o.Timeout
+	}
+	return defaultTimeout
+}
+
+// checker is the state of one run.
+type checker struct {
+	opts Options
+	dir  string
+	// temp is where the run writes what it builds; nothing else is written by the check itself.
+	temp string
+	// output guards Options.Output, which programs that run at once write to.
+	output sync.Mutex
+
+	// meta is the manifest, and manifest its bytes; meta is nil when it does not load.
+	meta     *config.PluginMeta
+	manifest []byte
+
+	mu       sync.Mutex
+	findings []contract.Finding
+
+	// What the build stages made: the folder of binaries, whether the UI was built, and the facts of the archive.
+	binaries string
+	uiBuilt  bool
+	facts    []byte
+
+	targets []Target
+	sizes   []Size
+
+	// bundled is closed when the UI is built, or will not be: tests of either language may read what it wrote.
+	bundled     chan struct{}
+	onceBundled sync.Once
+}
+
+func (c *checker) doneBundling() { c.onceBundled.Do(func() { close(c.bundled) }) }
+
+func (c *checker) add(findings ...contract.Finding) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.findings = append(c.findings, findings...)
+}
+
+func (c *checker) report(stage, rule string, severity contract.Severity, file string, line int, message string) {
+	c.add(finding(stage, rule, severity, file, line, message))
+}
+
+func (c *checker) fail(stage, rule, file string, line int, message string) {
+	c.report(stage, rule, contract.SeverityError, file, line, message)
+}
+
+// errorsOf is how many errors the stage has found.
+func (c *checker) errorsOf(stage string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := 0
+	for _, f := range c.findings {
+		if f.Stage == stage && f.Severity == contract.SeverityError {
+			n++
+		}
+	}
+	return n
+}
+
+// outcome is what a stage says of itself: it ran, or why it did not. blocked is for a stage that was asked for and
+// could not run.
+type outcome struct {
+	skipped         string
+	blocked, absent bool
+}
+
+//nolint:gochecknoglobals // A value.
+var ran = outcome{}
+
+func notRun(why string) outcome   { return outcome{skipped: why} }
+func couldNot(why string) outcome { return outcome{skipped: why, blocked: true} }
+func nothing(why string) outcome  { return outcome{skipped: why, absent: true} }
+
+// timed runs a stage and turns what it says into its line of the report.
+func (c *checker) timed(name string, run func() outcome) Stage {
+	start := time.Now()
+	said := run()
+	stage := Stage{Stage: name, State: StatePassed, Seconds: time.Since(start).Round(time.Millisecond).Seconds()}
+	switch {
+	case c.errorsOf(name) > 0:
+		stage.State, stage.Reason, stage.blocked = StateFailed, said.skipped, said.blocked
+	case said.skipped != "":
+		stage.State, stage.Reason, stage.blocked, stage.absent = StateNotRun, clean(said.skipped), said.blocked, said.absent
+	}
+	return stage
+}
+
+// Run checks the folder of opts. Every stage that can run does, whatever an earlier one found. An error is a failure of
+// the check itself; what is wrong with the plugin is in the report.
+func Run(ctx context.Context, opts Options) (Report, error) {
+	dir, err := filepath.Abs(opts.Dir)
+	if err != nil {
+		return Report{}, err
+	}
+	temp, err := os.MkdirTemp("", "ov-check-*")
+	if err != nil {
+		return Report{}, err
+	}
+	defer func() { _ = os.RemoveAll(temp) }()
+	c := &checker{opts: opts, dir: dir, temp: temp, bundled: make(chan struct{})}
+
+	stages := []Stage{c.timed(StageManifest, c.checkManifest)}
+	if opts.Quick {
+		stages = append(stages, c.timed(StageVersions, c.checkVersions))
+	} else {
+		var build sync.WaitGroup
+		var goStage, uiStage Stage
+		build.Go(func() { goStage = c.timed(StageGo, func() outcome { return c.checkGo(ctx) }) })
+		build.Go(func() {
+			defer c.doneBundling()
+			uiStage = c.timed(StageUI, func() outcome { return c.checkUI(ctx) })
+		})
+		build.Wait()
+		// After the builds, which download the SDK that the versions are compared with.
+		stages = append(stages, c.timed(StageVersions, c.checkVersions), goStage, uiStage,
+			c.timed(StageArchive, func() outcome { return c.checkArchive(ctx) }),
+			c.timed(StageContract, c.checkContract))
+	}
+	stages = append(stages, c.timed(StagePublish, c.checkPublish))
+	if err = ctx.Err(); err != nil {
+		return Report{}, errors.Join(errors.New("plugincheck: the check was interrupted"), err)
+	}
+
+	report := Report{
+		Format: Format, Stages: stages, Targets: c.targets, Sizes: c.sizes, Findings: order(c.findings),
+		Asks: Asks{Capabilities: []string{}, Connections: []Connection{}},
+	}
+	if report.Targets == nil {
+		report.Targets = []Target{}
+	}
+	if report.Sizes == nil {
+		report.Sizes = []Size{}
+	}
+	if c.meta != nil {
+		report.Subject = contract.Plugin{ID: clean(c.meta.ID), Version: clean(c.meta.Version)}
+		report.Asks = asks(*c.meta)
+	}
+	report.Verdict = verdict(report, opts.Quick)
+	return report, nil
+}
+
+// verdict is fail for an error, pass only when an app build was compared with all that the plugin uses, and unverified
+// otherwise.
+func verdict(report Report, quick bool) contract.VerifyVerdict {
+	if report.Errors() > 0 {
+		return contract.VerifyFail
+	}
+	compared := func(t Target) bool { return t.Fit == contract.FitFits && len(t.NotCompared) == 0 }
+	if quick || report.Incomplete() || len(report.Targets) == 0 ||
+		slices.ContainsFunc(report.Targets, func(t Target) bool { return !compared(t) }) {
+		return contract.VerifyUnverified
+	}
+	return contract.VerifyPass
+}
+
+func asks(meta config.PluginMeta) Asks {
+	out := Asks{Capabilities: []string{}, Connections: []Connection{}}
+	for _, capability := range meta.Capabilities {
+		out.Capabilities = append(out.Capabilities, clean(capability))
+	}
+	if meta.Requires == nil {
+		return out
+	}
+	for _, r := range meta.Requires.Connections {
+		operations := []string{}
+		for _, operation := range r.Operations {
+			operations = append(operations, clean(operation))
+		}
+		out.Connections = append(out.Connections, Connection{
+			Plugin: clean(r.Plugin), Operations: operations, ResourceTypes: len(r.ResourceTypes), Optional: r.Optional,
+		})
+	}
+	return out
+}

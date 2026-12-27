@@ -1,0 +1,120 @@
+{
+  "format": "omniview.check-report/v1",
+  "subject": {
+    "id": "demo",
+    "version": "0.1.0"
+  },
+  "verdict": "fail",
+  "stages": [
+    {
+      "stage": "manifest",
+      "state": "passed",
+      "seconds": 0.001
+    },
+    {
+      "stage": "versions",
+      "state": "passed",
+      "seconds": 0.001
+    },
+    {
+      "stage": "go",
+      "state": "not-run",
+      "reason": "there is no Go code"
+    },
+    {
+      "stage": "ui",
+      "state": "failed",
+      "seconds": 1.651
+    },
+    {
+      "stage": "archive",
+      "state": "not-run",
+      "reason": "the UI did not build"
+    },
+    {
+      "stage": "contract",
+      "state": "not-run",
+      "reason": "there is no archive"
+    },
+    {
+      "stage": "publish",
+      "state": "passed"
+    }
+  ],
+  "targets": [],
+  "asks": {
+    "capabilities": [
+      "ui"
+    ],
+    "connections": []
+  },
+  "sizes": [],
+  "findings": [
+    {
+      "stage": "ui",
+      "rule": "ui.test",
+      "severity": "error",
+      "file": "ui/src/entry.test.ts",
+      "line": 16,
+      "message": "the host admits the contribution: AssertionError: home \"nope\" is not one of the pages: expected [ Array(1) ] to deeply equal []",
+      "hint": "Run pnpm test in ui/."
+    },
+    {
+      "stage": "ui",
+      "rule": "ui.type",
+      "severity": "error",
+      "file": "ui/src/page.tsx",
+      "line": 8,
+      "message": "TS2322: Property 'titel' does not exist on type 'IntrinsicAttributes & { readonly title: string; readonly subtitle?: string | undefined; readonly level?: 1 | 2 | 3 | 4 | undefined; readonly path?: readonly PageHeaderCrumb[] | undefined; ... 12 more ...; readonly label?: string | undefined; } & Readonly<...>'. Did you mean 'title'?",
+      "hint": "Run pnpm run typecheck in ui/."
+    },
+    {
+      "stage": "publish",
+      "rule": "publish.licence",
+      "severity": "warning",
+      "file": "LICENSE",
+      "message": "There is no LICENSE file.",
+      "hint": "Add a LICENSE file with the licence you publish under."
+    },
+    {
+      "stage": "publish",
+      "rule": "publish.placeholder",
+      "severity": "warning",
+      "file": "README.md",
+      "message": "The text of the template is still in the README.",
+      "hint": "Say what your plugin does in the description of plugin.yaml and in README.md."
+    },
+    {
+      "stage": "publish",
+      "rule": "publish.missing",
+      "severity": "warning",
+      "file": "plugin.yaml",
+      "message": "missing required keys: repository, website, maintainers",
+      "hint": "Add the keys to plugin.yaml."
+    },
+    {
+      "stage": "publish",
+      "rule": "publish.icon",
+      "severity": "warning",
+      "file": "plugin.yaml",
+      "message": "There is no icon_url, so the listing has no picture.",
+      "hint": "Add an image to the plugin and name it with icon_url."
+    },
+    {
+      "stage": "publish",
+      "rule": "publish.placeholder",
+      "severity": "warning",
+      "file": "plugin.yaml",
+      "message": "The description is the text of the template.",
+      "hint": "Say what your plugin does in the description of plugin.yaml and in README.md."
+    },
+    {
+      "stage": "publish",
+      "rule": "publish.no-backend",
+      "severity": "warning",
+      "file": "plugin.yaml",
+      "message": "A plugin of only UI cannot be published yet.",
+      "hint": "The marketplace takes no plugin without a backend yet: share the archive as a file."
+    }
+  ]
+}

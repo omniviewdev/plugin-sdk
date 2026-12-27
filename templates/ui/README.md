@@ -44,6 +44,14 @@ In the desktop app, with `node` and `pnpm` on its `PATH`:
 
 Omniview runs `pnpm run dev` in `ui/`, and an edit shows without a reload.
 
+## Check it
+
+```sh
+ov plugin check
+```
+
+In the plugin's folder, it says all that is wrong in one run, with file and line: the manifest, the typecheck, the tests, the build, the archive, the fit with the app build of your installed runtime, and what publishing needs. [Check a plugin](../../docs/ov.md#check-a-plugin) says more.
+
 ## Pack it
 
 ```sh

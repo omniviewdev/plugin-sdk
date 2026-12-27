@@ -171,8 +171,8 @@ func createPlugin(cmd *cobra.Command, id string, opts newOptions, h newHooks) er
 	if opts.noInstall {
 		out.WriteString("  pnpm install\n")
 	}
-	fmt.Fprintf(&out, "  pnpm test\n  pnpm run build\n  Omniview: Plugins > + > Link a development folder… > %s\n",
-		printable(filepath.ToSlash(absolute)))
+	out.WriteString("  pnpm test\n  pnpm run build\n  ov plugin check ..\n")
+	fmt.Fprintf(&out, "  Omniview: Plugins > + > Link a development folder… > %s\n", printable(filepath.ToSlash(absolute)))
 	if _, err = io.WriteString(cmd.OutOrStdout(), out.String()); err != nil {
 		return cliexit.Exit(cliexit.StatusFailure)
 	}
@@ -252,7 +252,7 @@ func pluginFiles(id, name string) ([]pluginFile, error) {
 }
 
 const newReadme = "# %s\n\n%s\n\n" +
-	"## Test and build\n\n```sh\ncd ui\npnpm install\npnpm test\npnpm run build\ncd ..\n```\n\n" +
+	"## Test and build\n\n```sh\ncd ui\npnpm install\npnpm test\npnpm run build\ncd ..\nov plugin check\n```\n\n" +
 	"Commit `ui/pnpm-lock.yaml`.\n\n" +
 	"## Run it in Omniview\n\nIn the desktop app of an Omniview with the new interface: **Plugins**, **+**, " +
 	"**Link a development folder…**, and pick the folder that holds `plugin.yaml`.\n\n" +

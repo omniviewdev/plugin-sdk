@@ -1,0 +1,37 @@
+$ vitest run
+
+ RUN  v5.1.2 /plugin/ui
+
+ ❯ src/entry.test.ts (2 tests | 1 failed) 6ms
+   × the host admits the contribution 5ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/entry.test.ts > the host admits the contribution
+AssertionError: expected [ Array(1) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "home \"nope\" is not one of the pages",
++ ]
+
+ ❯ src/entry.test.ts:14:44
+     12| test('the host admits the contribution', () => {
+     13|   const result = admit(entry, id);
+     14|   expect(result.ok ? [] : result.problems).toEqual([]);
+       |                                            ^
+     15| });
+     16|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 1 passed (2)
+   Start at  22:57:15
+   Duration  391ms (transform 60%, import 35%, tests 3%, worker 2%)
+
+[ELIFECYCLE] Test failed. See above for more details.

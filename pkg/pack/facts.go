@@ -58,6 +58,8 @@ type Options struct {
 	FactsOnly bool
 	// SourceMaps packs source maps, which publishes the source they hold.
 	SourceMaps bool
+	// GoEnv is added to the environment of the go command that finds the SDK module, such as GOWORK=off.
+	GoEnv []string
 
 	tools tools
 }
@@ -84,7 +86,8 @@ func (o *Options) defaultTools() {
 		o.tools.BuildInfo = guardedBuildInfo
 	}
 	if o.tools.Module == nil {
-		o.tools.Module = findModule
+		env := o.GoEnv
+		o.tools.Module = func(ctx context.Context, dir string) (Module, error) { return findModule(ctx, dir, env...) }
 	}
 	if o.tools.Describe == nil {
 		o.tools.Describe = func(ctx context.Context, binary string) ([]byte, error) {

@@ -27,11 +27,11 @@ type moduleFinder func(ctx context.Context, dir string) (Module, error)
 type describer func(ctx context.Context, binary string) ([]byte, error)
 
 // findModule asks the Go command of the author which SDK module the source in dir builds against.
-func findModule(ctx context.Context, dir string) (Module, error) {
+func findModule(ctx context.Context, dir string, env ...string) (Module, error) {
 	cmd := exec.CommandContext(ctx, "go", "list", "-m", "-json", sdkPath)
 	cmd.Dir = dir
 	// Nothing is downloaded: the module that built the binaries is in the cache.
-	cmd.Env = append(os.Environ(), "GOPROXY=off", "GONOPROXY=none")
+	cmd.Env = append(append(os.Environ(), env...), "GOPROXY=off", "GONOPROXY=none")
 	out, err := cmd.Output()
 	if err != nil {
 		return Module{}, vendored(dir, fmt.Errorf("pack: go list cannot find %s in the source: %w", sdkPath, err))
