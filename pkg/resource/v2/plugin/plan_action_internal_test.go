@@ -105,7 +105,8 @@ func (f *planFixture) planRequest(chosen ...resourcev2.ResourceReference) resour
 func TestPlannedActionIsPlannedAndNeverRun(t *testing.T) {
 	f := newPlanFixture(t, true)
 	node := chosenOf("opaque/type", "node-a")
-	plan, err := f.client.PlanAction(f.ctx, f.planRequest(node))
+	// The host has no catalog of the plugin for the owner's route, so a plan needs none.
+	plan, err := f.client.PlanAction(context.Background(), f.planRequest(node))
 	if err != nil {
 		t.Fatal(err)
 	}
