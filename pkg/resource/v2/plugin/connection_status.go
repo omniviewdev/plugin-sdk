@@ -21,13 +21,13 @@ func saidStatus(status types.ConnectionStatus) types.ConnectionStatus {
 }
 
 // statusForHost is a connection result for the caller of ctx: a status says what it waits for, and the ID of its
-// client, only to one that reads it, and the registered state, which is no check, says nothing of a wait.
-func statusForHost(ctx context.Context, operation string, value any) any {
+// client, only to one that reads it.
+func statusForHost(ctx context.Context, value any) any {
 	status, ok := value.(types.ConnectionStatus)
 	if !ok {
 		return value
 	}
-	if operation == connectionStateOperation || !announcesFeature(ctx, resourcev2.FeatureConnectionWait) {
+	if !announcesFeature(ctx, resourcev2.FeatureConnectionWait) {
 		status.WaitsFor = ""
 	}
 	if !announcesFeature(ctx, resourcev2.FeatureConnectionClientID) {

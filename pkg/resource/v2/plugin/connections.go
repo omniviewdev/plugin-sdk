@@ -94,7 +94,7 @@ func encodeConnectionResult(
 	if err := bindConnectionResult(in.Operation, in.Id, value); err != nil {
 		return nil, err
 	}
-	value, err := connectionForHost(ctx, statusForHost(ctx, in.GetOperation(), value))
+	value, err := connectionForHost(ctx, statusForHost(ctx, value))
 	if err != nil {
 		return nil, err
 	}
