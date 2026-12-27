@@ -360,7 +360,9 @@ func (provider) Catalog(context.Context, resourcev2.CatalogRequest) (resourcev2.
 			Capabilities:       []resourcev2.Capability{},
 			DeletesContents:    true,
 			Plural:             "Things",
-			Presentation:       &resourcev2.TypePresentation{LeavingField: resourcev2.FieldPath{"metadata", "deletionTimestamp"}},
+			Presentation: &resourcev2.TypePresentation{
+				LeavingField: resourcev2.FieldPath{"metadata", "deletionTimestamp"},
+			},
 			// A kind that a release does not know must not reach it: its host would refuse the whole catalog.
 			Keys: []link.KeyField{
 				{Kind: link.KindAWSVPCID, Path: "spec.vpc"}, {Kind: link.KindGitCommit, Path: "status.commit"},
