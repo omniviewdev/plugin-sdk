@@ -39,19 +39,19 @@ func compileCheck(label string, data *check.Check) (*Check, problems, problems) 
 		data: clone(
 			*data,
 		),
-		label:     label,
-		owner:     "",
-		major:     0,
-		step:      0,
-		needsBody: false,
-		params:    nil,
-		evidence:  nil,
-		template:  nil,
-		facts:     nil,
-		anchors:   nil,
-		bindings:  nil,
-		factReads: readList{reads: nil, seen: nil},
-		explained: nil,
+		label:        label,
+		owner:        "",
+		major:        0,
+		step:         0,
+		needsBody:    false,
+		params:       nil,
+		evidence:     nil,
+		template:     nil,
+		facts:        nil,
+		anchors:      nil,
+		bindings:     nil,
+		factReads:    readList{reads: nil, seen: nil},
+		explainReads: nil,
 
 		keyOfSubject: false,
 		programs:     programCache{mu: sync.Mutex{}, entries: nil},
@@ -172,6 +172,8 @@ type Program struct {
 	segments []segment
 	// static says the message has no placeholder, and segments holds the one text.
 	static bool
+	// reasons are the sentences of explains, in the order of the check.
+	reasons []sentence
 	// disabled holds the ids of the fixes of which an expression does not compile.
 	disabled []string
 	// fixes binds the action fixes that are not disabled, in the order of the check.
@@ -197,7 +199,14 @@ type evidenceProgram struct {
 	prog cel.Program
 }
 
-// segment is a piece of the message: literal text, the value of one evidence item, or the value of a path that
+// sentence is a compiled text with placeholders: a message, or a reason of explains.
+type sentence struct {
+	segments []segment
+	// static says the text has no placeholder, and segments holds the one text.
+	static bool
+}
+
+// segment is a piece of a sentence: literal text, the value of one evidence item, or the value of a path that
 // a program reads.
 type segment struct {
 	// text is the literal text, or the source of the path of a quoted program.
@@ -293,6 +302,7 @@ func (c *Check) compile(env Env) programEntry {
 		evidence: nil,
 		segments: nil,
 		static:   false,
+		reasons:  nil,
 		disabled: nil,
 		fixes:    nil,
 	}
@@ -332,7 +342,9 @@ func (c *Check) compile(env Env) programEntry {
 			evidence[source.name] = valueType
 		}
 	}
-	p.segments, p.static = c.compileMessage(checking, kinds, &errs)
+	message := c.compileSentence(checking, kinds, "message", c.template, &errs)
+	p.segments, p.static = message.segments, message.static
+	c.compileReasons(p, checking, kinds)
 	// An evidence expression that does not compile would be reported again by every fix that reads it.
 	if len(evidence) == len(c.evidence) {
 		c.compileFixes(p, kinds, checking, structs, evidence)
@@ -551,21 +563,75 @@ func typeName(t *types.Type) string {
 	}
 }
 
-// compileMessage compiles the placeholders of the message that read the subject or the element of Each.
-func (c *Check) compileMessage(env *cel.Env, kinds kindCheck, errs *problems) ([]segment, bool) {
-	if len(c.template) == 1 && c.template[0].path == "" && c.template[0].evidence == "" {
-		return []segment{{text: c.template[0].literal, evidence: -1, prog: nil}}, true
+// compileReasons compiles the sentences of explains. A placeholder reads what one of a message may read. They
+// are no part of the verdict, so what is refused is advice to the author and reads as a value that is not
+// available.
+func (c *Check) compileReasons(p *Program, env *cel.Env, kinds kindCheck) {
+	if len(c.data.Explains) == 0 {
+		return
 	}
-	segments := make([]segment, 0, len(c.template))
-	// A path that the message repeats is compiled, and refused, once.
+	if kinds.facts != nil {
+		for _, read := range c.explainReads {
+			if _, ok := kinds.facts.fields[read.name]; !ok {
+				c.failf(kinds.advice, read.field, "%s", undeclared(read.name))
+			}
+		}
+	}
+	p.reasons = make([]sentence, len(c.data.Explains))
+	for i := range c.data.Explains {
+		var found problems
+		field, template := reasonField(i), parseTemplate(c.data.Explains[i].Reason)
+		for j := range template {
+			if problem := c.refusedPath(env, template[j].path); problem != "" {
+				c.failf(&found, field, "%s", problem)
+				template[j] = templatePart{literal: unavailableText, evidence: "", path: ""}
+			}
+		}
+		p.reasons[i] = c.compileSentence(env, kinds, field, template, &found)
+		for _, problem := range found.kept {
+			kinds.advice.add(problem)
+		}
+	}
+}
+
+// refusedPath says why a placeholder may not read what its path reads, by the rules of every expression on self,
+// or nothing.
+func (c *Check) refusedPath(env *cel.Env, path string) string {
+	if path == "" {
+		return ""
+	}
+	ast, problem := c.parse(env, path)
+	if problem != "" {
+		return problem
+	}
+	found, problem := analyze(ast)
+	if problem == "" && found.usesBody && !c.needsBody {
+		problem = fmt.Sprintf("the expression reads self.body, so the check must list %q in needs", check.NeedBody)
+	}
+	return problem
+}
+
+// compileSentence compiles the placeholders of a sentence that read the subject or the element of Each.
+func (c *Check) compileSentence(
+	env *cel.Env, kinds kindCheck, field string, template []templatePart, errs *problems,
+) sentence {
+	if len(template) == 1 && template[0].path == "" && template[0].evidence == "" {
+		return sentence{segments: []segment{{text: template[0].literal, evidence: -1, prog: nil}}, static: true}
+	}
+	segments := make([]segment, 0, len(template))
+	// A path that the sentence repeats is compiled, and refused, once.
 	paths := make(map[string]cel.Program)
-	for _, part := range c.template {
+	for _, part := range template {
 		switch {
 		case part.path != "":
 			prog, done := paths[part.path]
 			if !done {
-				prog, _ = c.expression(env, kinds, "message", part.path, errs)
+				prog, _ = c.expression(env, kinds, field, part.path, errs)
 				paths[part.path] = prog
+			}
+			if prog == nil {
+				segments = append(segments, segment{text: unavailableText, evidence: -1, prog: nil})
+				continue
 			}
 			segments = append(segments, segment{text: part.path, evidence: -1, prog: prog})
 		case part.evidence != "":
@@ -578,7 +644,7 @@ func (c *Check) compileMessage(env *cel.Env, kinds kindCheck, errs *problems) ([
 			segments = append(segments, segment{text: part.literal, evidence: -1, prog: nil})
 		}
 	}
-	return segments, false
+	return sentence{segments: segments, static: false}
 }
 
 // expression compiles one expression: it parses it, applies the gates of the profile, type-checks it against env and

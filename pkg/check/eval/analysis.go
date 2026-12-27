@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"cel.dev/cel-go/cel"
@@ -93,8 +94,8 @@ func (c *Check) readSet(errs *problems) {
 	}
 	c.factReads.seen = nil
 	c.admitNames(names)
-	c.readExplains(parser)
-	c.readFixes(parser, explained)
+	c.readExplains(parser, explained)
+	c.markLinkOnly(c.readFixes(parser, explained))
 	for _, name := range slices.Sorted(maps.Keys(explained)) {
 		c.facts = append(c.facts, Fact{Name: name, Required: plain[name] && !optional[name]})
 	}
@@ -146,9 +147,9 @@ const (
 	problemSelf = "self is read only as self.facts or self.body"
 )
 
-// readExplains records the facts that the sentences of explains read. They are uses of the check, and no part
-// of its verdict.
-func (c *Check) readExplains(parser *cel.Env) {
+// readExplains adds the facts that the sentences of explains read. They are facts of the check, and none is
+// required: a sentence is no part of the verdict.
+func (c *Check) readExplains(parser *cel.Env, facts map[string]bool) {
 	for i := range c.data.Explains {
 		for _, path := range messagePaths(parseTemplate(c.data.Explains[i].Reason)) {
 			ast, problem := c.parse(parser, path)
@@ -157,22 +158,59 @@ func (c *Check) readExplains(parser *cel.Env) {
 			}
 			found, _ := analyze(ast)
 			for _, fact := range found.reads {
-				c.explained = append(c.explained, fact.name)
+				facts[fact.name] = true
+				c.explainReads = append(c.explainReads, fieldFact{field: reasonField(i), name: fact.name})
 			}
 		}
 	}
 }
 
-// readFixes adds the facts that the expressions of the fixes read. One that does not compile reads nothing:
-// compileFixes reports it.
-func (c *Check) readFixes(parser *cel.Env, facts map[string]bool) {
+// reasonField names the sentence of the link of cause at a position.
+func reasonField(i int) string { return "explains[" + strconv.Itoa(i) + "].reason" }
+
+// readFixes adds the facts that the expressions of the fixes read, and returns the names they read from their
+// environment and those that a fix or its rollback runs on. One that does not compile reads nothing: compileFixes
+// reports it.
+func (c *Check) readFixes(parser *cel.Env, facts map[string]bool) []string {
+	var names []string
+	for i := range c.data.Fixes {
+		fix := &c.data.Fixes[i]
+		names = append(names, fix.Target)
+		if fix.Rollback != nil {
+			names = append(names, fix.Rollback.Target)
+		}
+	}
 	for _, e := range c.fixExpressions() {
 		if ast, problem := c.fixSyntax(parser, e.source, nil); problem == "" {
 			found, _ := analyze(ast)
 			for _, fact := range found.reads {
 				facts[fact.name] = true
 			}
+			if len(c.data.Explains) > 0 {
+				names = append(names, globalNames(ast)...)
+			}
 		}
+	}
+	return names
+}
+
+// markLinkOnly marks the bindings that explains names and that no expression reads, no fix uses and no other
+// binding is of.
+func (c *Check) markLinkOnly(fixNames []string) {
+	used := fixNames
+	for _, binding := range c.data.Bind {
+		if binding.History != nil {
+			used = append(used, binding.History.Of)
+		}
+		if binding.Findings != nil {
+			used = append(used, binding.Findings.Of)
+		}
+	}
+	for i := range c.bindings {
+		declared := &c.bindings[i]
+		declared.linkOnly = !declared.named && declared.declaration.Related != nil &&
+			!slices.Contains(used, declared.name) &&
+			slices.ContainsFunc(c.data.Explains, func(e check.Explain) bool { return e.Via == declared.name })
 	}
 }
 

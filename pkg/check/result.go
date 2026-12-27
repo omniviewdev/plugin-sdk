@@ -90,6 +90,10 @@ type Result struct {
 	Message string `json:"message,omitempty"`
 	// Evidence holds the evidence values of a check that fired, ordered by name.
 	Evidence []EvidenceItem `json:"evidence,omitempty"`
+	// Reasons holds, for a check that fired and declares explains, the reason of each link of cause with its
+	// placeholders filled in, in the order of Check.Explains. Each is cut and cleaned as Message is. A sensitive
+	// subject gives none.
+	Reasons []string `json:"reasons,omitempty"`
 	// Cost is the work the evaluation did, as the evaluator counts it in its own units.
 	Cost uint64 `json:"cost,omitempty"`
 }

@@ -61,6 +61,8 @@ type binding struct {
 	now   time.Time
 	act   activation
 	meter meter
+	// reasonMeter is the meter of the sentences of explains, which are no part of the cost of a verdict.
+	reasonMeter meter
 	// json and keys are scratch for the evidence and for the keys of an Each list.
 	json []byte
 	keys map[string]struct{}
@@ -266,11 +268,11 @@ func (b *binding) prepare(ctx context.Context, p *Program) failure {
 		}
 	}
 	// Each binding is read once, before any program runs, so that one that cannot be read is never a clear.
-	// A subject with no reader at all is one whose host serves no bindings: one that no expression names is left
-	// out rather than unknown.
+	// One that only explains names decides nothing and is not read. A subject with no reader at all is one whose
+	// host serves no bindings: one that no expression names is left out rather than unknown.
 	for i := range p.check.bindings {
 		declared := &p.check.bindings[i]
-		if b.subject.Bindings == nil && !declared.named {
+		if declared.linkOnly || (b.subject.Bindings == nil && !declared.named) {
 			continue
 		}
 		fail := b.readBinding(ctx, p, declared)

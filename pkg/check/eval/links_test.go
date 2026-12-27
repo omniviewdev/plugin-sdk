@@ -74,17 +74,13 @@ func TestDeclaredLinksAreBounded(t *testing.T) {
 			Related: map[string][]string{"owners": {"s"}},
 		}, eval.LinkedFinding{Check: owner + "/widget.effect", Subject: "s", Fingerprint: "e" + strconv.Itoa(i)})
 	}
-	crowded := []eval.LinkedFinding{{
-		Check: owner + "/widget.cause", Subject: "secret-subject", Fingerprint: "c",
-		Related: map[string][]string{"owners": make([]string, check.MaxRelatedNodes+1)},
-	}}
 	wide := map[string][]string{}
 	for i := range check.MaxBindings + 1 {
 		wide["b"+strconv.Itoa(i)] = nil
 	}
 	bound := []eval.LinkedFinding{{Check: owner + "/widget.cause", Subject: "s", Fingerprint: "c", Related: wide}}
 	for name, findings := range map[string][]eval.LinkedFinding{
-		"findings": many, "links": dense, "related": crowded, "bindings": bound,
+		"findings": many, "links": dense, "bindings": bound,
 	} {
 		got, err := eval.DeclaredLinks(lib, findings)
 		if got != nil || !errors.Is(err, eval.ErrTooManyLinks) {

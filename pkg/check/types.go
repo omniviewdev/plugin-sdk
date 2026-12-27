@@ -98,6 +98,10 @@ type Check struct {
 // Explain declares that a finding of a check is the cause of findings of another class on the objects that a related
 // binding of the same check reached. The finding of the cause and the findings it explains show as one group, and the
 // others stay findings of their own.
+//
+// A binding that only explains names is no part of the verdict of the check: an evaluation does not read it, so a
+// graph that cannot answer leaves the links out and never the finding. A check that fires gives each reason filled
+// (Result.Reasons).
 type Explain struct {
 	// Class is the class of the findings that this check explains. It is a class, or a prefix ending in .*.
 	Class string `json:"class" yaml:"class"`

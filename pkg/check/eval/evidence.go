@@ -339,27 +339,49 @@ func (b *binding) evidence(ctx context.Context, p *Program) []check.EvidenceItem
 // is not available is a question mark, so that a finding is not held back by the
 // evidence that explains it. The message is cut to check.MaxMessageBytes.
 func (b *binding) message(ctx context.Context, p *Program, items []check.EvidenceItem) string {
-	if p.static {
-		return p.segments[0].text
+	return b.fill(ctx, sentence{segments: p.segments, static: p.static}, items)
+}
+
+// reasons fills the sentences of explains of a check that fired, in the order of the check, cut and cleaned as
+// the message is. They say why a link of cause holds and decide nothing: their cost has a meter of its own, so
+// that no sentence makes a verdict unknown. A sensitive subject gives none.
+func (b *binding) reasons(ctx context.Context, p *Program, items []check.EvidenceItem) []string {
+	if len(p.reasons) == 0 || b.subject.Sensitive {
+		return nil
+	}
+	verdict := b.meter
+	b.meter = b.reasonMeter
+	out := make([]string, len(p.reasons))
+	for i := range p.reasons {
+		out[i] = b.fill(ctx, p.reasons[i], items)
+	}
+	b.reasonMeter, b.meter = b.meter, verdict
+	return out
+}
+
+// fill is the text of a sentence with its placeholders filled in, cut to check.MaxMessageBytes.
+func (b *binding) fill(ctx context.Context, s sentence, items []check.EvidenceItem) string {
+	if s.static {
+		return s.segments[0].text
 	}
 	var out strings.Builder
-	b.render(ctx, p, items, &out)
+	b.render(ctx, s.segments, items, &out)
 	return clip(out.String())
 }
 
-// render writes the segments of a message with placeholders into out, and at most one byte past the cap, which
+// render writes the segments of a sentence with placeholders into out, and at most one byte past the cap, which
 // is enough for clip to know that it cuts: a pack can repeat a placeholder many thousand times. Every path
 // placeholder still runs, so that the cost does not depend on how much of the message is kept. It stops when
 // ctx is done.
-func (b *binding) render(ctx context.Context, p *Program, items []check.EvidenceItem, out *strings.Builder) {
+func (b *binding) render(ctx context.Context, segments []segment, items []check.EvidenceItem, out *strings.Builder) {
 	write := func(text string) {
 		out.WriteString(text[:min(len(text), check.MaxMessageBytes+1-out.Len())])
 	}
-	for i := range p.segments {
+	for i := range segments {
 		if ctx.Err() != nil {
 			return
 		}
-		part := &p.segments[i]
+		part := &segments[i]
 		full := out.Len() > check.MaxMessageBytes
 		switch {
 		case part.prog != nil && full:

@@ -52,7 +52,8 @@ type request struct {
 }
 
 // evaluate judges a subject with the programs of one check, appends what it finds
-// to dst and returns it with the CEL cost units the evaluation spent. A check that
+// to dst and returns it with the CEL cost units the evaluation spent, those of the
+// sentences of explains included, which no Result.Cost holds. A check that
 // judges the subject whole gives one evaluation. A check with Each gives one for
 // every element of the list, and one clear for every part of fired that the list
 // no longer has. It gives one unknown with no part when the whole list cannot be
@@ -82,7 +83,7 @@ func (b *binding) evaluate(
 		b.prefiltered = prefiltered
 		return out[:start], 0, err
 	}
-	return out, spent, nil
+	return out, spent + b.reasonMeter.spent, nil
 }
 
 // verdicts is evaluate without the last look at the context.
@@ -92,7 +93,7 @@ func (b *binding) verdicts(
 	r request,
 	dst []Evaluation,
 ) ([]Evaluation, uint64, error) {
-	b.meter = meter{spent: 0}
+	b.meter, b.reasonMeter = meter{spent: 0}, meter{spent: 0}
 	clear(b.act.bound)
 	clear(b.evalMemo)
 	b.now = r.now
@@ -129,6 +130,7 @@ func (b *binding) verdicts(
 				Detail:   "",
 				Message:  "",
 				Evidence: nil,
+				Reasons:  nil,
 				Cost:     0,
 			}
 			return append(
@@ -159,8 +161,13 @@ func (b *binding) judge(ctx context.Context, p *Program) check.Result {
 			Detail:   "",
 			Message:  b.message(ctx, p, items),
 			Evidence: items,
+			Reasons:  nil,
 			Cost:     0,
 		}
+		// The cost of the verdict is taken before the sentences of explains, which are no part of it.
+		result.Cost = b.meter.spent - before
+		result.Reasons = b.reasons(ctx, p, items)
+		return result
 	case value == types.False:
 		result = check.Result{
 			Outcome:  check.OutcomeClear,
@@ -168,6 +175,7 @@ func (b *binding) judge(ctx context.Context, p *Program) check.Result {
 			Detail:   "",
 			Message:  "",
 			Evidence: nil,
+			Reasons:  nil,
 			Cost:     0,
 		}
 	default:
@@ -184,6 +192,7 @@ func unknownResult(fail failure) check.Result {
 		Detail:   fail.detail,
 		Message:  "",
 		Evidence: nil,
+		Reasons:  nil,
 		Cost:     0,
 	}
 }
@@ -316,6 +325,7 @@ func (b *binding) clearGone(
 				Detail:   "",
 				Message:  "",
 				Evidence: nil,
+				Reasons:  nil,
 				Cost:     0,
 			},
 		})

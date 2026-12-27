@@ -59,8 +59,8 @@ type BindingValue struct {
 }
 
 // BindingReader computes the bindings of one subject. An error says that the binding cannot be read now. A reader
-// is called by one evaluation at a time, once for each binding that the check declares, and the value that it
-// gives is not changed until Evaluate returns.
+// is called by one evaluation at a time, once for each binding that the check declares and that is not
+// Read.LinkOnly, and the value that it gives is not changed until Evaluate returns.
 type BindingReader interface {
 	Binding(ctx context.Context, subject *Subject, request BindingRequest) (BindingValue, error)
 }
@@ -75,6 +75,8 @@ type declaredBinding struct {
 	longest time.Duration
 	// named says that an expression that judges a subject names the binding, and hidden that no expression can.
 	named, hidden bool
+	// linkOnly says that explains names the binding and no expression does, those of the fixes included.
+	linkOnly bool
 }
 
 // declaredBindings returns the bindings of a check in the order of their names, which is the order in which
@@ -83,7 +85,7 @@ func declaredBindings(bind map[string]check.Binding) []declaredBinding {
 	out := make([]declaredBinding, 0, len(bind))
 	for _, name := range slices.Sorted(maps.Keys(bind)) {
 		declared := declaredBinding{
-			name: name, declaration: bind[name], window: "", longest: 0, named: false, hidden: false,
+			name: name, declaration: bind[name], window: "", longest: 0, named: false, hidden: false, linkOnly: false,
 		}
 		switch d := bind[name]; {
 		case d.History != nil:

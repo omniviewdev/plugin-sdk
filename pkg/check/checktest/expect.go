@@ -97,6 +97,9 @@ func held(want *expectation, got *result) []string {
 	if want.Message != nil && is.Message != *want.Message {
 		add("message: got %q, want %q", is.Message, *want.Message)
 	}
+	if want.Reasons != nil && !slices.Equal(is.Reasons, want.Reasons) {
+		add("reasons: got %q, want %q", is.Reasons, want.Reasons)
+	}
 	if want.Fingerprint != "" && got.fingerprint != want.Fingerprint {
 		add("fingerprint: got %s, want %s", got.fingerprint, want.Fingerprint)
 	}

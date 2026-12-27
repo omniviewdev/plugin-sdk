@@ -455,8 +455,8 @@ func TestTheActionsOfAPluginAreNamedByTheirIds(t *testing.T) {
 	}
 }
 
-// A sentence of explains is shown with a finding, so a fact that only it reads is used, and needed to judge
-// nothing.
+// A sentence of explains is shown with a finding, so a fact that only it reads is used and is read with the
+// subject, and needed to judge nothing.
 func TestAFactThatOnlyExplainsReadsIsUsed(t *testing.T) {
 	data := boundCheck("owners", related(), "true")
 	data.Class = "a.cause"
@@ -470,7 +470,7 @@ func TestAFactThatOnlyExplainsReadsIsUsed(t *testing.T) {
 	compiled, _ := lib.Check(data.ID)
 	uses, _ := eval.Uses(lib)
 	if got := items(uses, check.SurfaceCheckFacts); !slices.Equal(got, []string{"fact:region"}) ||
-		len(compiled.Facts()) != 0 {
+		!slices.Equal(compiled.Facts(), []eval.Fact{{Name: "region", Required: false}}) {
 		t.Errorf("%v, %v", got, compiled.Facts())
 	}
 }
