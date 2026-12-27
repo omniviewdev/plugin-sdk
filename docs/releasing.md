@@ -81,6 +81,13 @@ artifact to attach to the release.
    says the section is already there and prints the tag command for that exact commit. Run the two commands it prints.
 5. Attach `/tmp/contract-index.json` to the release.
 
+### After the tag: `ov`
+
+`ov` is a module of its own, `cmd/ov/go.mod`, so that `go install` takes it, and it has tags of its own. It requires a released SDK and never replaces it.
+
+1. `GOWORK=off go get github.com/omniviewdev/plugin-sdk@v0.60.0 && GOWORK=off go mod tidy` in `cmd/ov`; merge that by a pull request.
+2. `git tag -a cmd/ov/v0.60.0 <the merged commit> -m "ov v0.60.0"` and push it. `go install github.com/omniviewdev/plugin-sdk/cmd/ov@v0.60.0` then takes it.
+
 ## The UI template
 
 `templates/ui` pins `@omniviewdev/kit`, `@omniviewdev/runtime` and `@omniviewdev/vite-plugin` at one exact version. Before a

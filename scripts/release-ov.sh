@@ -88,10 +88,14 @@ stage=$(mktemp -d "${TMPDIR:-/tmp}/release-ov.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 
 cd "$root"
-export GOWORK=off CGO_ENABLED=0
+export CGO_ENABLED=0
 export GOFLAGS="${GOFLAGS:--mod=readonly}"
 export GOPROXY="${GOPROXY:-off}"
 export GOTOOLCHAIN="${GOTOOLCHAIN:-local}"
+
+# ov is a module of its own (cmd/ov/go.mod). A workspace of the two builds it with the SDK of this tree.
+export GOWORK="$stage/go.work"
+(cd "$stage" && go work init "$root" "$root/cmd/ov")
 
 set --
 for target in $targets; do

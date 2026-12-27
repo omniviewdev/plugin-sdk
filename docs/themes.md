@@ -9,7 +9,8 @@ Download `ov` from the [SDK releases](https://github.com/omniviewdev/plugin-sdk/
 To build from source, run this in the SDK checkout with the Go version in [`go.mod`](../go.mod), then put Go's binary install directory on `PATH`:
 
 ```sh
-GOWORK=off go install ./cmd/ov
+go work init . ./cmd/ov   # once; go.work is not committed
+go install ./cmd/ov
 ```
 
 Put Node.js on `PATH` for author commands that compile themes: `new`, `lint`, `report`, `pack`, `preview`, `export`, VS Code import, and DTCG import with `--base`. `ov` includes the compiler and does not require Omniview or a host source checkout. Only preview rendering needs Chromium or Chrome. Installing and using a finished theme in Omniview does not require Node.js or Chromium.

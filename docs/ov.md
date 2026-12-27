@@ -95,10 +95,11 @@ On Linux, `sha256sum --check --ignore-missing SHA256SUMS` does the same. In Powe
 
 ### Build from source
 
-`go install github.com/omniviewdev/plugin-sdk/cmd/ov@<version>` does not work while the SDK replaces `google.golang.org/grpc` with the omniviewdev fork in [`go.mod`](../go.mod). Build from a checkout instead, with the Go version in `go.mod`:
+`go install github.com/omniviewdev/plugin-sdk/cmd/ov@<version>` does not work yet. `ov` is a module of its own, [`cmd/ov/go.mod`](../cmd/ov/go.mod), so that it can be installed: the SDK's `go.mod` replaces modules with the omniviewdev forks, and `go install` refuses such a module. Build from a checkout, with the Go version in `go.mod`:
 
 ```sh
-GOWORK=off go build -o ov ./cmd/ov
+go work init . ./cmd/ov   # once; go.work is not committed
+go build -o ov ./cmd/ov
 ```
 
 ## Exit status and errors

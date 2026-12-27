@@ -224,7 +224,8 @@ func TestReleaseScript(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the release script is a POSIX shell script")
 	}
-	probe := exec.CommandContext(t.Context(), "go", "build", "-o", os.DevNull, "../../cmd/ov")
+	probe := exec.CommandContext(t.Context(), "go", "build",
+		"../../pkg/agent/cli", "../../pkg/pack/cli", "../../pkg/theme/cli")
 	probe.Env = append(os.Environ(), "GOPROXY=off", "GOFLAGS=-mod=readonly", "GOTOOLCHAIN=local")
 	if probeOutput, probeErr := probe.CombinedOutput(); probeErr != nil {
 		t.Skipf("the modules of ov are not in the module cache and the test never uses the network: %s", probeOutput)

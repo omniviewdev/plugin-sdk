@@ -25,7 +25,6 @@ func TestInterchangeThroughTheBinary(t *testing.T) {
 		binary += ".exe"
 	}
 	build := exec.CommandContext(t.Context(), "go", "build", "-o", binary, ".")
-	build.Env = append(os.Environ(), "GOWORK=off")
 	output, err := build.CombinedOutput()
 	require.NoError(t, err, "%s", output)
 	run := func(status int, args ...string) (string, string) {

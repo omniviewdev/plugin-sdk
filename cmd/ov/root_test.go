@@ -169,7 +169,6 @@ func TestStampedBinaryReportsItsVersion(t *testing.T) {
 		binary += ".exe"
 	}
 	build := exec.CommandContext(t.Context(), "go", "build", "-ldflags", "-X main.version=9.8.7", "-o", binary, ".")
-	build.Env = append(os.Environ(), "GOWORK=off")
 	output, err := build.CombinedOutput()
 	require.NoError(t, err, "%s", output)
 	got, err := exec.CommandContext(t.Context(), binary, "--version").Output()
