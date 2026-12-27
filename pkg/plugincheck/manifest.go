@@ -50,9 +50,10 @@ func (c *checker) read(name string, limit int64) ([]byte, error) {
 	return data, err
 }
 
+// exists is whether there is anything of that name. What cannot be looked at is there: reading it says why.
 func (c *checker) exists(name string) bool {
 	_, err := os.Stat(filepath.Join(c.dir, filepath.FromSlash(name)))
-	return err == nil
+	return !errors.Is(err, fs.ErrNotExist)
 }
 
 // checkManifest loads plugin.yaml as the app does, with the loader's own sentence and line, then the data files it

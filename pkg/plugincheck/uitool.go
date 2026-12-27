@@ -33,6 +33,8 @@ var (
 	// unreached is what pnpm says when it cannot reach the registry.
 	unreached = regexp.MustCompile(`META_FETCH_FAIL|ERR_PNPM_FETCH|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ETIMEDOUT|` +
 		`Failed to fetch metadata|[Cc]onnection refused|dns error`)
+	// runsTypecheck is a build that runs the typecheck script itself.
+	runsTypecheck = regexp.MustCompile(`\b(?:pnpm|npm|yarn)\s+(?:run\s+)?typecheck(?:$|[\s&;|])`)
 	// admits is a test that asks the host's admission.
 	admits = regexp.MustCompile(`\badmit\(`)
 )
@@ -95,7 +97,7 @@ func (c *checker) runScripts(ctx context.Context, manifest *packageJSON, data []
 	}
 	// A UI that nothing type-checks or tests has not passed either.
 	if _, ok := manifest.Scripts[scriptTypecheck]; !ok && !strings.Contains(build, "tsc") &&
-		!strings.Contains(build, scriptTypecheck) {
+		!runsTypecheck.MatchString(build) {
 		c.report(StageUI, RuleUIType, contract.SeverityWarning, "ui/package.json", 0,
 			"No typecheck script, and the build names none: the types are not checked.")
 	}
@@ -107,9 +109,7 @@ func (c *checker) runScripts(ctx context.Context, manifest *packageJSON, data []
 		if script == scriptTest {
 			c.doneBundling()
 		}
-		// A build that names the typecheck runs it itself.
-		if _, ok := manifest.Scripts[script]; !ok ||
-			script == scriptTypecheck && strings.Contains(build, scriptTypecheck) {
+		if _, ok := manifest.Scripts[script]; !ok || script == scriptTypecheck && runsTypecheck.MatchString(build) {
 			continue
 		}
 		start := time.Now()

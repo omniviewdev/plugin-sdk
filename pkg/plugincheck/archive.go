@@ -41,10 +41,18 @@ func (c *checker) checkArchive(ctx context.Context) outcome {
 	if c.meta.HasBackendCapabilities() {
 		opts.Binaries = c.binaries
 	}
+	// Packing runs programs too: the go command and the binary.
+	ctx, cancel := context.WithTimeout(ctx, c.opts.timeout())
+	defer cancel()
 	packed, err := pack.Build(ctx, opts)
 	var refused *pack.InvalidError
+	var unfinished *pack.UnfinishedError
 	var program *exec.Error
 	switch {
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return couldNot("packing did not end within " + c.opts.timeout().String())
+	case errors.As(err, &unfinished):
+		return couldNot(unfinished.Why)
 	case errors.As(err, &refused):
 		for _, f := range refused.Findings {
 			c.fail(StageArchive, f.Rule, f.File, f.Line, f.Message)

@@ -53,6 +53,12 @@ func said(stderr *childproc.Tail) string {
 	return "; standard error ends " + strconv.QuoteToASCII(string(stderr.Bytes()))
 }
 
+// UnfinishedError is a run of a program that did not end as a run does: out of time, or with no end of output. It says
+// nothing of what the program would have answered.
+type UnfinishedError struct{ Why string }
+
+func (e *UnfinishedError) Error() string { return "pack: " + e.Why }
+
 // runDescribe runs a binary in describe mode and gives its standard output. The binary gets none of the author's
 // environment but PATH and the temporary folders, and an empty home, which is also its working folder. Its process
 // group is killed at the deadline, and it is killed when it writes more than a description may hold. This bounds a run;
@@ -89,11 +95,11 @@ func describeIn(ctx context.Context, home, binary string, deadline time.Duration
 	err := childproc.Run(cmd)
 	switch {
 	case stdout.exceeded:
-		return nil, errors.New("pack: the binary wrote more than a description holds")
+		return nil, &UnfinishedError{Why: "the binary wrote more than a description holds"}
 	case ctx.Err() != nil:
-		return nil, fmt.Errorf("pack: the binary did not describe itself in %s", deadline)
+		return nil, &UnfinishedError{Why: "the binary did not describe itself in " + deadline.String()}
 	case errors.Is(err, exec.ErrWaitDelay):
-		return nil, errors.New("pack: the binary left its output open")
+		return nil, &UnfinishedError{Why: "the binary left its output open"}
 	case err != nil:
 		return nil, fmt.Errorf("pack: the binary could not describe itself: %w%s", err, said(stderr))
 	}

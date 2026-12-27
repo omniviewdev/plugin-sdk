@@ -261,6 +261,73 @@ func TestAnOldBuildIsNotPackedAsTheNewOne(t *testing.T) {
 	require.Equal(t, plugincheck.StateNotRun, stage(t, report, plugincheck.StageArchive).State)
 }
 
+// An icon that the UI build writes is in no source folder: the archive stage is what can miss it.
+func TestAnIconThatTheUIBuildWritesIsNotCalledMissing(t *testing.T) {
+	plugin := uiFiles(files(), "")
+	delete(plugin, "icon.svg")
+	plugin["plugin.yaml"] = strings.NewReplacer("[agent]", "[agent, ui]", "icon.svg", "assets/icon.svg").Replace(manifest)
+	report := check(t, plugincheck.Options{Dir: write(t, plugin), Quick: true})
+	require.Equal(t, []string{"warning publish.no-backend"}, rules(report), report.Findings)
+}
+
+// pack refuses a data-only plugin with a file of a kind that such an archive does not hold.
+func TestQuickRefusesWhatADataOnlyArchiveDoesNotHold(t *testing.T) {
+	plugin := files()
+	plugin["plugin.yaml"] = strings.Replace(manifest, "icon.svg", "bin/icon.svg", 1)
+	plugin["bin/icon.svg"] = plugin["icon.svg"]
+	report := check(t, plugincheck.Options{Dir: write(t, plugin), Quick: true})
+	require.Len(t, rules(report), 1, report.Findings)
+	require.Equal(t, contract.SeverityError, report.Findings[0].Severity)
+}
+
+// What cannot be read is not the same as what is not there.
+func TestWhatCannotBeReadIsSaid(t *testing.T) {
+	t.Run("go.mod", func(t *testing.T) {
+		dir := write(t, files())
+		require.NoError(t, os.Mkdir(filepath.Join(dir, "go.mod"), 0o700))
+		report := check(t, plugincheck.Options{Dir: dir, Quick: true})
+		require.Equal(t, []string{"error go.replace"}, rules(report), report.Findings)
+	})
+	t.Run("ui", func(t *testing.T) {
+		dir := write(t, uiFiles(files(), ""))
+		require.NoError(t, os.Chmod(filepath.Join(dir, "ui"), 0))
+		t.Cleanup(func() { _ = os.Chmod(filepath.Join(dir, "ui"), 0o700) })
+		report := check(t, plugincheck.Options{Dir: dir, Quick: true})
+		require.Contains(t, rules(report), "error ui.build", report.Findings)
+	})
+}
+
+// A word in the build script is not a run of the typecheck script.
+func TestOnlyABuildThatRunsTheTypecheckLeavesItOut(t *testing.T) {
+	said := filepath.Join(t.TempDir(), "said")
+	fake(t, "pnpm", `echo "$2" >> `+said)
+	for build, want := range map[string]string{
+		"vite build --mode typecheck":            "typecheck\nbuild\ntest\n",
+		"pnpm run typecheck && vite build":       "build\ntest\n",
+		"pnpm typecheck; vite build":             "build\ntest\n",
+		"pnpm run typecheck:views && vite build": "typecheck\nbuild\ntest\n",
+	} {
+		require.NoError(t, os.RemoveAll(said))
+		scripts := `"typecheck": "x", "test": "x", "build": "` + build + `"`
+		check(t, plugincheck.Options{Dir: write(t, uiFiles(files(), scripts))})
+		data, err := os.ReadFile(said)
+		require.NoError(t, err)
+		require.Equal(t, want, string(data), build)
+	}
+}
+
+// A program that cannot be started has said nothing about the plugin.
+func TestAProgramThatCannotBeStartedIsNotRunWithItsReason(t *testing.T) {
+	bin := t.TempDir()
+	body := []byte("#!/nowhere/sh\n")
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "pnpm"), body, 0o700))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	report := check(t, plugincheck.Options{Dir: write(t, uiFiles(files(), allScripts))})
+	require.Empty(t, rules(report), report.Findings)
+	require.True(t, report.Incomplete())
+	require.Contains(t, stage(t, report, plugincheck.StageUI).Reason, "could not be started")
+}
+
 // Each rule that needs no program: its change makes that finding and no other.
 func TestEachRuleOfTheFilesFiresAlone(t *testing.T) {
 	set := func(name, body string) func(map[string]string) {

@@ -99,22 +99,35 @@ func checkText(report plugincheck.Report) string {
 		}
 		out.WriteByte('\n')
 	}
-	var skipped []string
-	for _, stage := range report.Stages {
-		if stage.State == plugincheck.StateNotRun && !stage.Absent() {
-			skipped = append(skipped, fmt.Sprintf("%s (%s)", stage.Stage, stage.Reason))
-		}
-	}
-	if len(skipped) > 0 {
-		fmt.Fprintf(&out, "not run: %s\n", strings.Join(skipped, ", "))
-	}
+	skipped := writeUnrun(&out, report.Stages)
 	fmt.Fprintf(&out, "%s · %s, %s", report.Verdict, counted(report.Errors(), "error"),
 		counted(report.Warnings(), "warning"))
-	if len(skipped) > 0 {
-		fmt.Fprintf(&out, ", %s not run", counted(len(skipped), "stage"))
+	if skipped > 0 {
+		fmt.Fprintf(&out, ", %s not run", counted(skipped, "stage"))
 	}
 	out.WriteByte('\n')
 	return out.String()
+}
+
+// writeUnrun says which stages did not run, and why one that has errors stopped early. It gives how many did not run.
+func writeUnrun(out *strings.Builder, stages []plugincheck.Stage) int {
+	var skipped, stopped []string
+	for _, stage := range stages {
+		why := fmt.Sprintf("%s (%s)", stage.Stage, stage.Reason)
+		switch {
+		case stage.State == plugincheck.StateNotRun && !stage.Absent():
+			skipped = append(skipped, why)
+		case stage.State == plugincheck.StateFailed && stage.Reason != "":
+			stopped = append(stopped, why)
+		}
+	}
+	if len(stopped) > 0 {
+		fmt.Fprintf(out, "not finished: %s\n", strings.Join(stopped, ", "))
+	}
+	if len(skipped) > 0 {
+		fmt.Fprintf(out, "not run: %s\n", strings.Join(skipped, ", "))
+	}
+	return len(skipped)
 }
 
 // writeCheckFinding writes `file:line: severity rule: message. Fix: hint`, with further lines of a message below.

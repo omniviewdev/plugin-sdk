@@ -1,6 +1,7 @@
 package pack
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime/debug"
+
+	"github.com/omniviewdev/plugin-sdk/internal/childproc"
 )
 
 // buildInfoReader reads the Go build info of a binary without running it.
@@ -32,7 +35,11 @@ func findModule(ctx context.Context, dir string, env ...string) (Module, error) 
 	cmd.Dir = dir
 	// Nothing is downloaded: the module that built the binaries is in the cache.
 	cmd.Env = append(append(os.Environ(), env...), "GOPROXY=off", "GONOPROXY=none")
-	out, err := cmd.Output()
+	var stdout bytes.Buffer
+	cmd.Stdout, cmd.WaitDelay = &stdout, pipeDeadline
+	// The go command and whatever it starts end with the context.
+	err := childproc.Run(cmd)
+	out := stdout.Bytes()
 	if err != nil {
 		return Module{}, vendored(dir, fmt.Errorf("pack: go list cannot find %s in the source: %w", sdkPath, err))
 	}

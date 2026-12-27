@@ -32,9 +32,10 @@ var escapes = regexp.MustCompile("\x1b(\\[[0-?]*[ -/]*[@-~]|\\][^\x07\x1b]*(\x07
 // result is how a program ended and what it wrote.
 type result struct {
 	stdout, stderr string
-	// missing is a program that was not found, timedOut and flooded one that was ended.
-	missing, timedOut, flooded bool
-	err                        error
+	// missing is a program that was not found, unstarted one that could not be started, timedOut and flooded one that
+	// was ended.
+	missing, unstarted, timedOut, flooded bool
+	err                                   error
 }
 
 func (r result) ok() bool { return r.err == nil && !r.missing && !r.timedOut && !r.flooded }
@@ -48,6 +49,8 @@ func (r result) could(name string, timeout time.Duration) string {
 		return name + " did not end within " + timeout.String()
 	case r.flooded:
 		return name + " wrote more than a check reads"
+	case r.unstarted:
+		return name + " could not be started: " + reason(r.err)
 	}
 	return ""
 }
@@ -134,9 +137,11 @@ func (c *checker) run(ctx context.Context, dir string, env []string, name string
 	if errors.Is(err, exec.ErrWaitDelay) && ctx.Err() == nil {
 		err = nil
 	}
+	var ended *exec.ExitError
 	return result{
 		stdout: stdout.held.String(), stderr: stderr.held.String(), err: err,
-		timedOut: errors.Is(ctx.Err(), context.DeadlineExceeded),
-		flooded:  stdout.flooded || stderr.flooded,
+		unstarted: err != nil && !errors.As(err, &ended) && ctx.Err() == nil,
+		timedOut:  errors.Is(ctx.Err(), context.DeadlineExceeded),
+		flooded:   stdout.flooded || stderr.flooded,
 	}
 }

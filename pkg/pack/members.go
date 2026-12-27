@@ -107,12 +107,26 @@ func CheckData(dir string) error {
 	if err != nil {
 		return err
 	}
-	for _, step := range []func(*config.PluginMeta) error{c.themes, c.checks, c.visuals, c.agent, c.icon, c.documents} {
+	// An icon under assets/ may be one that the UI build writes: without the list of the build, only Collect can say
+	// that it is missing.
+	icon := func(meta *config.PluginMeta) error {
+		built := path.Clean(strings.TrimSpace(meta.IconURL))
+		if meta.HasUICapabilities() && strings.HasPrefix(built, "assets/") && fs.ValidPath(built) {
+			if _, statErr := os.Lstat(filepath.Join(dir, filepath.FromSlash(built))); errors.Is(statErr, fs.ErrNotExist) {
+				return nil
+			}
+		}
+		return c.icon(meta)
+	}
+	for _, step := range []func(*config.PluginMeta) error{c.themes, c.checks, c.visuals, c.agent, icon, c.documents} {
 		if err = step(&meta); err != nil {
 			return err
 		}
 	}
-	return checkNames(c.members)
+	if err = checkNames(c.members); err != nil || !meta.IsDataOnly() {
+		return err
+	}
+	return checkDataOnly(c.members)
 }
 
 // Collect reads and validates a source and lists what its archive holds. It runs nothing. A data file that its

@@ -2,6 +2,8 @@ package plugincheck
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -112,8 +114,12 @@ func (c *checker) checkVersions() outcome {
 // checkReplaces compares the replace lines of go.mod with those of the SDK it uses: Go does not inherit them.
 func (c *checker) checkReplaces() {
 	data, err := c.read("go.mod", maxText)
-	if err != nil {
-		return // No Go module, or one the go stage says is broken.
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return // No Go module.
+	case err != nil:
+		c.fail(StageVersions, RuleGoReplace, "go.mod", 0, "go.mod cannot be read: "+reason(err))
+		return
 	}
 	own, err := modfile.Parse("go.mod", data, nil)
 	if err != nil {

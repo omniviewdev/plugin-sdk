@@ -48,6 +48,11 @@ else
 	pnpm install --no-frozen-lockfile
 fi
 
+# ov plugin check only warns of a UI with no test script; the template is to have one.
+grep -q '"test": ' package.json || {
+	echo "templates-check: the template has no test script" >&2
+	exit 1
+}
 cd ../..
 if ! said=$(./ov plugin check react); then
 	printf '%s\n' "$said" >&2
