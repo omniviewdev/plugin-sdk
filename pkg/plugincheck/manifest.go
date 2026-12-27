@@ -109,7 +109,10 @@ func (c *checker) checkManifest() outcome {
 
 // checkData runs the archive's own rules over the manifest and the data files.
 func (c *checker) checkData(stage string) {
-	err := pack.CheckData(c.dir)
+	warnings, err := pack.CheckDataWarnings(c.dir)
+	for _, f := range warnings {
+		c.forward(stage, f.Severity, f)
+	}
 	var refused *pack.InvalidError
 	switch {
 	case errors.As(err, &refused):
