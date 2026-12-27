@@ -221,6 +221,9 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 	if !announcesFeature(ctx, resourcev2.FeatureStatusConditions) {
 		withoutStatusConditions(out)
 	}
+	if !announcesFeature(ctx, resourcev2.FeatureLeavingField) {
+		withoutLeavingField(out)
+	}
 	if !announcesFeature(ctx, resourcev2.FeatureConditionsWithoutStatus) {
 		withoutConditionsWithoutStatus(out)
 	}

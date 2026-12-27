@@ -9,7 +9,7 @@ import resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 //
 // TypePresentation.StatusConditions came after the block, so a host may read the
 // one and not the other: it travels only on calls that also announce
-// FeatureStatusConditions.
+// FeatureStatusConditions; so does TypePresentation.LeavingField, on calls that announce FeatureLeavingField.
 
 // withoutStatusConditions removes the status conditions of each type from an
 // encoded response.
@@ -17,6 +17,15 @@ func withoutStatusConditions(out *resourcepb.Response) {
 	for _, t := range out.GetCatalog().GetTypes() {
 		if p := t.GetPresentation(); p != nil {
 			p.StatusConditions = nil
+		}
+	}
+}
+
+// withoutLeavingField removes the leaving field of each type from an encoded response.
+func withoutLeavingField(out *resourcepb.Response) {
+	for _, t := range out.GetCatalog().GetTypes() {
+		if p := t.GetPresentation(); p != nil {
+			p.LeavingField = nil
 		}
 	}
 }

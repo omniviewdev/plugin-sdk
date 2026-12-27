@@ -101,7 +101,7 @@ func (r *jsonTreeReader) presentationBlock() error {
 		switch key {
 		case "columns":
 			return r.presentationColumns()
-		case "createdField", "statusField":
+		case "createdField", "statusField", "leavingField":
 			return r.presentationPath()
 		case "statusRoles":
 			return r.presentationRoles()

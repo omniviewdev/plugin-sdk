@@ -209,6 +209,9 @@ const (
 	// block and takes the status word from StatusField. A plugin built on an SDK
 	// without the member ignores the announcement and declares none.
 	FeatureStatusConditions Feature = "statusConditions"
+	// FeatureLeavingField is announced by a host that reads TypePresentation.LeavingField. A plugin sends the member
+	// only on calls that announce it, so a host from before it is never sent a field its strict admission would refuse.
+	FeatureLeavingField Feature = "leavingField"
 	// FeatureConditionsWithoutStatus is announced by a host that reads
 	// ConditionsHint.WithoutStatus. A plugin sends a hint that says it only on calls that
 	// announce it: a host from before the field refuses the whole catalog that carries
@@ -349,6 +352,7 @@ var knownFeatures = []Feature{
 	FeatureConnectionWait,
 	FeatureStreamWriteProof,
 	FeatureConnectionClientID,
+	FeatureLeavingField,
 }
 
 // KnownFeatures returns every transport trait that this SDK announces or states, in the order of the table. Each call
@@ -395,6 +399,7 @@ var negotiatedFeatures = []Feature{
 	FeatureConnectionWait,
 	FeatureStreamWriteProof,
 	FeatureConnectionClientID,
+	FeatureLeavingField,
 }
 
 // NegotiatedFeatures returns the traits that are announced before they are stated, in the order of the table. Each

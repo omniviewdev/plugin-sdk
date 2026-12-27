@@ -41,6 +41,9 @@ func ProjectDelegatedCatalog(ctx context.Context, out *resourcepb.Response) {
 	if !announcesFeature(ctx, resourcev2.FeatureStatusConditions) {
 		withoutStatusConditions(out)
 	}
+	if !announcesFeature(ctx, resourcev2.FeatureLeavingField) {
+		withoutLeavingField(out)
+	}
 	if !announcesFeature(ctx, resourcev2.FeatureConditionsWithoutStatus) {
 		withoutConditionsWithoutStatus(out)
 	}

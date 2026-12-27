@@ -1741,8 +1741,11 @@ type TypePresentation struct {
 	// The conditions that give the status word, in the order they are looked for.
 	// At most 4. Sent only to a host that announced "statusConditions".
 	StatusConditions []*StatusCondition `protobuf:"bytes,9,rep,name=status_conditions,json=statusConditions,proto3" json:"status_conditions,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Where the time is at which an object was asked to go. While a record has an RFC 3339 time there, a host says that
+	// the object is being deleted, over its status.
+	LeavingField  *FieldPath `protobuf:"bytes,10,opt,name=leaving_field,json=leavingField,proto3" json:"leaving_field,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TypePresentation) Reset() {
@@ -1834,6 +1837,13 @@ func (x *TypePresentation) GetList() string {
 func (x *TypePresentation) GetStatusConditions() []*StatusCondition {
 	if x != nil {
 		return x.StatusConditions
+	}
+	return nil
+}
+
+func (x *TypePresentation) GetLeavingField() *FieldPath {
+	if x != nil {
+		return x.LeavingField
 	}
 	return nil
 }
@@ -4920,7 +4930,7 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"\x10deletes_contents\x18\x17 \x01(\bR\x0fdeletesContents\x12\x16\n" +
 	"\x06plural\x18\x18 \x01(\tR\x06plural\"'\n" +
 	"\tFieldPath\x12\x1a\n" +
-	"\bsegments\x18\x01 \x03(\tR\bsegments\"\xb5\x04\n" +
+	"\bsegments\x18\x01 \x03(\tR\bsegments\"\xfb\x04\n" +
 	"\x10TypePresentation\x12:\n" +
 	"\acolumns\x18\x01 \x03(\v2 .omniview.resource.v2.ColumnHintR\acolumns\x12D\n" +
 	"\rcreated_field\x18\x02 \x01(\v2\x1f.omniview.resource.v2.FieldPathR\fcreatedField\x12B\n" +
@@ -4930,7 +4940,9 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"\x0fread_only_paths\x18\x06 \x03(\v2\x1f.omniview.resource.v2.FieldPathR\rreadOnlyPaths\x12\x14\n" +
 	"\x05group\x18\a \x01(\tR\x05group\x12\x12\n" +
 	"\x04list\x18\b \x01(\tR\x04list\x12R\n" +
-	"\x11status_conditions\x18\t \x03(\v2%.omniview.resource.v2.StatusConditionR\x10statusConditions\"a\n" +
+	"\x11status_conditions\x18\t \x03(\v2%.omniview.resource.v2.StatusConditionR\x10statusConditions\x12D\n" +
+	"\rleaving_field\x18\n" +
+	" \x01(\v2\x1f.omniview.resource.v2.FieldPathR\fleavingField\"a\n" +
 	"\x0fStatusCondition\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12\x1b\n" +
 	"\ttrue_word\x18\x02 \x01(\tR\btrueWord\x12\x1d\n" +
@@ -5271,72 +5283,73 @@ var file_proto_resource_v2_domain_proto_depIdxs = []int32{
 	28, // 30: omniview.resource.v2.TypePresentation.conditions_field:type_name -> omniview.resource.v2.ConditionsHint
 	23, // 31: omniview.resource.v2.TypePresentation.read_only_paths:type_name -> omniview.resource.v2.FieldPath
 	25, // 32: omniview.resource.v2.TypePresentation.status_conditions:type_name -> omniview.resource.v2.StatusCondition
-	23, // 33: omniview.resource.v2.ColumnHint.path:type_name -> omniview.resource.v2.FieldPath
-	23, // 34: omniview.resource.v2.ConditionsHint.path:type_name -> omniview.resource.v2.FieldPath
-	30, // 35: omniview.resource.v2.KeyField.when:type_name -> omniview.resource.v2.KeyCondition
-	22, // 36: omniview.resource.v2.Catalog.types:type_name -> omniview.resource.v2.ResourceType
-	42, // 37: omniview.resource.v2.Catalog.coverage:type_name -> omniview.resource.v2.Coverage
-	31, // 38: omniview.resource.v2.Catalog.key_kinds:type_name -> omniview.resource.v2.KeyKind
-	32, // 39: omniview.resource.v2.Catalog.connection_keys:type_name -> omniview.resource.v2.ConnectionKey
-	2,  // 40: omniview.resource.v2.CatalogRequest.route:type_name -> omniview.resource.v2.AccessRoute
-	2,  // 41: omniview.resource.v2.ReadTarget.route:type_name -> omniview.resource.v2.AccessRoute
-	7,  // 42: omniview.resource.v2.ReadTarget.scope:type_name -> omniview.resource.v2.QueryScope
-	2,  // 43: omniview.resource.v2.GetInput.route:type_name -> omniview.resource.v2.AccessRoute
-	3,  // 44: omniview.resource.v2.GetInput.reference:type_name -> omniview.resource.v2.ResourceReference
-	38, // 45: omniview.resource.v2.EnumerateInput.target:type_name -> omniview.resource.v2.ReadTarget
-	38, // 46: omniview.resource.v2.NativeQueryInput.target:type_name -> omniview.resource.v2.ReadTarget
-	13, // 47: omniview.resource.v2.NativeQueryInput.query:type_name -> omniview.resource.v2.Value
-	45, // 48: omniview.resource.v2.FactStringMap.entries:type_name -> omniview.resource.v2.FactMapEntry
-	44, // 49: omniview.resource.v2.FactValue.strings_value:type_name -> omniview.resource.v2.FactStrings
-	46, // 50: omniview.resource.v2.FactValue.string_map_value:type_name -> omniview.resource.v2.FactStringMap
-	47, // 51: omniview.resource.v2.FactEntry.value:type_name -> omniview.resource.v2.FactValue
-	48, // 52: omniview.resource.v2.DerivedPart.facts:type_name -> omniview.resource.v2.FactEntry
-	3,  // 53: omniview.resource.v2.DerivedLink.target:type_name -> omniview.resource.v2.ResourceReference
-	48, // 54: omniview.resource.v2.DerivedLink.facts:type_name -> omniview.resource.v2.FactEntry
-	48, // 55: omniview.resource.v2.DerivedFacts.facts:type_name -> omniview.resource.v2.FactEntry
-	49, // 56: omniview.resource.v2.DerivedFacts.parts:type_name -> omniview.resource.v2.DerivedPart
-	50, // 57: omniview.resource.v2.DerivedFacts.links:type_name -> omniview.resource.v2.DerivedLink
-	3,  // 58: omniview.resource.v2.Record.reference:type_name -> omniview.resource.v2.ResourceReference
-	13, // 59: omniview.resource.v2.Record.body:type_name -> omniview.resource.v2.Value
-	17, // 60: omniview.resource.v2.Record.representation:type_name -> omniview.resource.v2.Representation
-	42, // 61: omniview.resource.v2.Record.coverage:type_name -> omniview.resource.v2.Coverage
-	51, // 62: omniview.resource.v2.Record.derived:type_name -> omniview.resource.v2.DerivedFacts
-	52, // 63: omniview.resource.v2.SourcePage.records:type_name -> omniview.resource.v2.Record
-	43, // 64: omniview.resource.v2.SourcePage.count:type_name -> omniview.resource.v2.Count
-	42, // 65: omniview.resource.v2.SourcePage.coverage:type_name -> omniview.resource.v2.Coverage
-	2,  // 66: omniview.resource.v2.MutationInput.route:type_name -> omniview.resource.v2.AccessRoute
-	3,  // 67: omniview.resource.v2.MutationInput.reference:type_name -> omniview.resource.v2.ResourceReference
-	13, // 68: omniview.resource.v2.MutationInput.input:type_name -> omniview.resource.v2.Value
-	55, // 69: omniview.resource.v2.MutationInput.patch:type_name -> omniview.resource.v2.FieldChange
-	23, // 70: omniview.resource.v2.FieldChange.path:type_name -> omniview.resource.v2.FieldPath
-	13, // 71: omniview.resource.v2.FieldChange.value:type_name -> omniview.resource.v2.Value
-	13, // 72: omniview.resource.v2.FieldChange.expected:type_name -> omniview.resource.v2.Value
-	7,  // 73: omniview.resource.v2.TypeActionTarget.scope:type_name -> omniview.resource.v2.QueryScope
-	2,  // 74: omniview.resource.v2.ActionInput.route:type_name -> omniview.resource.v2.AccessRoute
-	3,  // 75: omniview.resource.v2.ActionInput.reference:type_name -> omniview.resource.v2.ResourceReference
-	13, // 76: omniview.resource.v2.ActionInput.input:type_name -> omniview.resource.v2.Value
-	56, // 77: omniview.resource.v2.ActionInput.type_target:type_name -> omniview.resource.v2.TypeActionTarget
-	37, // 78: omniview.resource.v2.Request.catalog_request:type_name -> omniview.resource.v2.CatalogRequest
-	39, // 79: omniview.resource.v2.Request.get:type_name -> omniview.resource.v2.GetInput
-	40, // 80: omniview.resource.v2.Request.enumerate:type_name -> omniview.resource.v2.EnumerateInput
-	41, // 81: omniview.resource.v2.Request.native_query:type_name -> omniview.resource.v2.NativeQueryInput
-	54, // 82: omniview.resource.v2.Request.mutate:type_name -> omniview.resource.v2.MutationInput
-	57, // 83: omniview.resource.v2.Request.action:type_name -> omniview.resource.v2.ActionInput
-	61, // 84: omniview.resource.v2.Request.connection:type_name -> omniview.resource.v2.ConnectionInput
-	58, // 85: omniview.resource.v2.Request.features:type_name -> omniview.resource.v2.FeatureRequest
-	36, // 86: omniview.resource.v2.Response.catalog:type_name -> omniview.resource.v2.Catalog
-	52, // 87: omniview.resource.v2.Response.record:type_name -> omniview.resource.v2.Record
-	53, // 88: omniview.resource.v2.Response.page:type_name -> omniview.resource.v2.SourcePage
-	13, // 89: omniview.resource.v2.Response.value:type_name -> omniview.resource.v2.Value
-	62, // 90: omniview.resource.v2.Response.connection:type_name -> omniview.resource.v2.ConnectionOutput
-	59, // 91: omniview.resource.v2.Response.features:type_name -> omniview.resource.v2.FeatureSet
-	60, // 92: omniview.resource.v2.ResourceProvider.Call:input_type -> omniview.resource.v2.Request
-	63, // 93: omniview.resource.v2.ResourceProvider.Call:output_type -> omniview.resource.v2.Response
-	93, // [93:94] is the sub-list for method output_type
-	92, // [92:93] is the sub-list for method input_type
-	92, // [92:92] is the sub-list for extension type_name
-	92, // [92:92] is the sub-list for extension extendee
-	0,  // [0:92] is the sub-list for field type_name
+	23, // 33: omniview.resource.v2.TypePresentation.leaving_field:type_name -> omniview.resource.v2.FieldPath
+	23, // 34: omniview.resource.v2.ColumnHint.path:type_name -> omniview.resource.v2.FieldPath
+	23, // 35: omniview.resource.v2.ConditionsHint.path:type_name -> omniview.resource.v2.FieldPath
+	30, // 36: omniview.resource.v2.KeyField.when:type_name -> omniview.resource.v2.KeyCondition
+	22, // 37: omniview.resource.v2.Catalog.types:type_name -> omniview.resource.v2.ResourceType
+	42, // 38: omniview.resource.v2.Catalog.coverage:type_name -> omniview.resource.v2.Coverage
+	31, // 39: omniview.resource.v2.Catalog.key_kinds:type_name -> omniview.resource.v2.KeyKind
+	32, // 40: omniview.resource.v2.Catalog.connection_keys:type_name -> omniview.resource.v2.ConnectionKey
+	2,  // 41: omniview.resource.v2.CatalogRequest.route:type_name -> omniview.resource.v2.AccessRoute
+	2,  // 42: omniview.resource.v2.ReadTarget.route:type_name -> omniview.resource.v2.AccessRoute
+	7,  // 43: omniview.resource.v2.ReadTarget.scope:type_name -> omniview.resource.v2.QueryScope
+	2,  // 44: omniview.resource.v2.GetInput.route:type_name -> omniview.resource.v2.AccessRoute
+	3,  // 45: omniview.resource.v2.GetInput.reference:type_name -> omniview.resource.v2.ResourceReference
+	38, // 46: omniview.resource.v2.EnumerateInput.target:type_name -> omniview.resource.v2.ReadTarget
+	38, // 47: omniview.resource.v2.NativeQueryInput.target:type_name -> omniview.resource.v2.ReadTarget
+	13, // 48: omniview.resource.v2.NativeQueryInput.query:type_name -> omniview.resource.v2.Value
+	45, // 49: omniview.resource.v2.FactStringMap.entries:type_name -> omniview.resource.v2.FactMapEntry
+	44, // 50: omniview.resource.v2.FactValue.strings_value:type_name -> omniview.resource.v2.FactStrings
+	46, // 51: omniview.resource.v2.FactValue.string_map_value:type_name -> omniview.resource.v2.FactStringMap
+	47, // 52: omniview.resource.v2.FactEntry.value:type_name -> omniview.resource.v2.FactValue
+	48, // 53: omniview.resource.v2.DerivedPart.facts:type_name -> omniview.resource.v2.FactEntry
+	3,  // 54: omniview.resource.v2.DerivedLink.target:type_name -> omniview.resource.v2.ResourceReference
+	48, // 55: omniview.resource.v2.DerivedLink.facts:type_name -> omniview.resource.v2.FactEntry
+	48, // 56: omniview.resource.v2.DerivedFacts.facts:type_name -> omniview.resource.v2.FactEntry
+	49, // 57: omniview.resource.v2.DerivedFacts.parts:type_name -> omniview.resource.v2.DerivedPart
+	50, // 58: omniview.resource.v2.DerivedFacts.links:type_name -> omniview.resource.v2.DerivedLink
+	3,  // 59: omniview.resource.v2.Record.reference:type_name -> omniview.resource.v2.ResourceReference
+	13, // 60: omniview.resource.v2.Record.body:type_name -> omniview.resource.v2.Value
+	17, // 61: omniview.resource.v2.Record.representation:type_name -> omniview.resource.v2.Representation
+	42, // 62: omniview.resource.v2.Record.coverage:type_name -> omniview.resource.v2.Coverage
+	51, // 63: omniview.resource.v2.Record.derived:type_name -> omniview.resource.v2.DerivedFacts
+	52, // 64: omniview.resource.v2.SourcePage.records:type_name -> omniview.resource.v2.Record
+	43, // 65: omniview.resource.v2.SourcePage.count:type_name -> omniview.resource.v2.Count
+	42, // 66: omniview.resource.v2.SourcePage.coverage:type_name -> omniview.resource.v2.Coverage
+	2,  // 67: omniview.resource.v2.MutationInput.route:type_name -> omniview.resource.v2.AccessRoute
+	3,  // 68: omniview.resource.v2.MutationInput.reference:type_name -> omniview.resource.v2.ResourceReference
+	13, // 69: omniview.resource.v2.MutationInput.input:type_name -> omniview.resource.v2.Value
+	55, // 70: omniview.resource.v2.MutationInput.patch:type_name -> omniview.resource.v2.FieldChange
+	23, // 71: omniview.resource.v2.FieldChange.path:type_name -> omniview.resource.v2.FieldPath
+	13, // 72: omniview.resource.v2.FieldChange.value:type_name -> omniview.resource.v2.Value
+	13, // 73: omniview.resource.v2.FieldChange.expected:type_name -> omniview.resource.v2.Value
+	7,  // 74: omniview.resource.v2.TypeActionTarget.scope:type_name -> omniview.resource.v2.QueryScope
+	2,  // 75: omniview.resource.v2.ActionInput.route:type_name -> omniview.resource.v2.AccessRoute
+	3,  // 76: omniview.resource.v2.ActionInput.reference:type_name -> omniview.resource.v2.ResourceReference
+	13, // 77: omniview.resource.v2.ActionInput.input:type_name -> omniview.resource.v2.Value
+	56, // 78: omniview.resource.v2.ActionInput.type_target:type_name -> omniview.resource.v2.TypeActionTarget
+	37, // 79: omniview.resource.v2.Request.catalog_request:type_name -> omniview.resource.v2.CatalogRequest
+	39, // 80: omniview.resource.v2.Request.get:type_name -> omniview.resource.v2.GetInput
+	40, // 81: omniview.resource.v2.Request.enumerate:type_name -> omniview.resource.v2.EnumerateInput
+	41, // 82: omniview.resource.v2.Request.native_query:type_name -> omniview.resource.v2.NativeQueryInput
+	54, // 83: omniview.resource.v2.Request.mutate:type_name -> omniview.resource.v2.MutationInput
+	57, // 84: omniview.resource.v2.Request.action:type_name -> omniview.resource.v2.ActionInput
+	61, // 85: omniview.resource.v2.Request.connection:type_name -> omniview.resource.v2.ConnectionInput
+	58, // 86: omniview.resource.v2.Request.features:type_name -> omniview.resource.v2.FeatureRequest
+	36, // 87: omniview.resource.v2.Response.catalog:type_name -> omniview.resource.v2.Catalog
+	52, // 88: omniview.resource.v2.Response.record:type_name -> omniview.resource.v2.Record
+	53, // 89: omniview.resource.v2.Response.page:type_name -> omniview.resource.v2.SourcePage
+	13, // 90: omniview.resource.v2.Response.value:type_name -> omniview.resource.v2.Value
+	62, // 91: omniview.resource.v2.Response.connection:type_name -> omniview.resource.v2.ConnectionOutput
+	59, // 92: omniview.resource.v2.Response.features:type_name -> omniview.resource.v2.FeatureSet
+	60, // 93: omniview.resource.v2.ResourceProvider.Call:input_type -> omniview.resource.v2.Request
+	63, // 94: omniview.resource.v2.ResourceProvider.Call:output_type -> omniview.resource.v2.Response
+	94, // [94:95] is the sub-list for method output_type
+	93, // [93:94] is the sub-list for method input_type
+	93, // [93:93] is the sub-list for extension type_name
+	93, // [93:93] is the sub-list for extension extendee
+	0,  // [0:93] is the sub-list for field type_name
 }
 
 func init() { file_proto_resource_v2_domain_proto_init() }

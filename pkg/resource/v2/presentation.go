@@ -115,6 +115,14 @@ type TypePresentation struct {
 	//
 	// It travels only to a host that announced FeatureStatusConditions.
 	StatusConditions []StatusCondition `budget:"free-when-absent" json:"statusConditions,omitempty"`
+	// LeavingField is where the time is at which the object was asked to go. Only a time of RFC 3339 counts there: any
+	// other value, and none, says nothing. While a record has such a time, a host says Deleting for its status, over
+	// every condition and StatusField, with since when. The word and its role are the host's: neutral at first, a
+	// warning once it has taken longer than the host allows. Declare it for a type whose objects stay until something
+	// lets them go.
+	//
+	// It travels only to a host that announced FeatureLeavingField.
+	LeavingField FieldPath `budget:"free-when-absent" json:"leavingField,omitempty"`
 	// ReadOnlyPaths are the paths the server owns: a person never writes them, and
 	// a diff of an edit leaves them out. At most MaxPresentationReadOnlyPaths.
 	ReadOnlyPaths []FieldPath `json:"readOnlyPaths,omitempty"`
@@ -194,6 +202,9 @@ func (p *TypePresentation) Validate() error {
 		return err
 	}
 	if err := validateOptionalPath(p.StatusField); err != nil {
+		return err
+	}
+	if err := validateOptionalPath(p.LeavingField); err != nil {
 		return err
 	}
 	if err := validateStatusRoles(p.StatusRoles); err != nil {
@@ -476,7 +487,7 @@ func (p *TypePresentation) Clone() *TypePresentation {
 		return nil
 	}
 	out := *p
-	total := len(p.CreatedField) + len(p.StatusField)
+	total := len(p.CreatedField) + len(p.StatusField) + len(p.LeavingField)
 	for i := range p.Columns {
 		total += len(p.Columns[i].Path)
 	}
@@ -497,6 +508,7 @@ func (p *TypePresentation) Clone() *TypePresentation {
 	}
 	out.CreatedField = take(p.CreatedField)
 	out.StatusField = take(p.StatusField)
+	out.LeavingField = take(p.LeavingField)
 	if p.Columns != nil {
 		out.Columns = make([]ColumnHint, len(p.Columns))
 		for i := range p.Columns {
