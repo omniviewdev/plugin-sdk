@@ -143,6 +143,8 @@ func TestReadEachCell(t *testing.T) {
 		{"age", `"2026-12-27T10:00:00Z"`, view.StatePresent, "age"},
 		{"time", "2026-12-27T10:00:00Z", view.StatePresent, "time"},
 		{"time", "yesterday", view.StateUnknown, "is a text that is no time of RFC 3339, cell says time"},
+		{"time", `"2026-12-27T10:00:00,5Z"`, view.StateUnknown, "is a text that is no time of RFC 3339, cell says time"},
+		{"age", `"2026-12-27T1:00:00Z"`, view.StateUnknown, "is a text that is no time of RFC 3339, cell says age"},
 		{"'status', roles: {Ready: healthy}", "Ready", view.StatePresent, "status, healthy"},
 		{"'status', roles: {Ready: healthy}", "Other", view.StatePresent, "status, no role"},
 		{"quantity, unit: bytes", "384Gi", view.StatePresent, "amount, bytes"},

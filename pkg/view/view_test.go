@@ -417,3 +417,24 @@ func TestParseDuration(t *testing.T) {
 		assert.False(t, ok, "%q", text)
 	}
 }
+
+func TestParseTime(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("testdata", "times.json"))
+	require.NoError(t, err)
+	var cases struct {
+		Milliseconds map[string]int64 `json:"milliseconds"`
+		Not          []string         `json:"not"`
+	}
+	require.NoError(t, json.Unmarshal(data, &cases))
+	require.NotEmpty(t, cases.Milliseconds)
+	for text, want := range cases.Milliseconds {
+		got, ok := view.ParseTime(text)
+		assert.True(t, ok, "%q", text)
+		assert.Equal(t, want, got.UnixMilli(), "%q", text)
+	}
+	require.NotEmpty(t, cases.Not)
+	for _, text := range cases.Not {
+		_, ok := view.ParseTime(text)
+		assert.False(t, ok, "%q", text)
+	}
+}

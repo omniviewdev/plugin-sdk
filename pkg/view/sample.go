@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
@@ -555,8 +554,8 @@ func scalarAs(node *yaml.Node, as shape) (string, bool) {
 	case CellDuration:
 		return durationOf(node, as.unit)
 	case CellAge, CellTime:
-		_, err := time.Parse(time.RFC3339, node.Value)
-		return string(as.cell), tag == tagString && err == nil
+		_, ok := ParseTime(node.Value)
+		return string(as.cell), tag == tagString && ok
 	case CellStatus:
 		role, ok := as.roles[node.Value]
 		if !ok {
