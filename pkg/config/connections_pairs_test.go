@@ -114,6 +114,39 @@ func TestJSONReadIntoAUsedManifestKeepsNothingOfItsConnections(t *testing.T) {
 	assert.Nil(t, used.Requires)
 }
 
+// typesNamed are n exact types, all different, from the given first one.
+func typesNamed(first, n int) []string {
+	names := make([]string, n)
+	for i := range names {
+		names[i] = "a/t" + strconv.Itoa(first+i)
+	}
+	return names
+}
+
+// The count is of operations times types, over all the grants of one requirement.
+func TestARequirementAsksAtMostAThousandPairs(t *testing.T) {
+	asking := func(grants ...config.RequirementGrant) config.PluginMeta {
+		return config.PluginMeta{ID: "consumer", Requires: &config.RequiresSpec{
+			Connections: []config.ConnectionRequirement{{Plugin: "owner", Grants: grants}},
+		}}
+	}
+	grant := func(first, types int, operations ...string) config.RequirementGrant {
+		return config.RequirementGrant{Operations: operations, ResourceTypes: typesNamed(first, types)}
+	}
+
+	require.NoError(t, asking(grant(0, 1000, "get")).Validate())
+	require.Error(t, asking(grant(0, 1001, "get")).Validate())
+	require.NoError(t, asking(grant(0, 250, everyOperation()...)).Validate())
+	require.Error(t, asking(grant(0, 251, everyOperation()...)).Validate(), "several operations")
+	require.NoError(t, asking(grant(0, 600, "get"), grant(600, 400, "get")).Validate())
+	require.Error(t, asking(grant(0, 600, "get"), grant(600, 401, "get")).Validate(), "over only together")
+}
+
+func TestAnExportHoldsAtMostAThousandTypes(t *testing.T) {
+	require.NoError(t, ownerOf([]string{"get"}, typesNamed(0, 1000)...).Validate())
+	require.Error(t, ownerOf([]string{"get"}, typesNamed(0, 1001)...).Validate())
+}
+
 // optional is the requirement as one that the plugin runs without.
 func optional(connections string) string { return connections + "      optional: true\n" }
 
