@@ -200,3 +200,47 @@ func TestPIDRange(t *testing.T) {
 		t.Error("a pid beyond the native range counted as alive")
 	}
 }
+
+// Printed by a Go 1.27.4 program built with -trimpath: the goroutine that panics, and one it started, have pprof labels.
+const labelledDump = `panic: crash while profiling
+
+goroutine 1 [running] {handler: apply, "resource type": "apps::v1::Deployment [x] {y}:"}:
+main.apply(...)
+	lbl/main.go:12
+main.main()
+	lbl/main.go:21 +0xd8
+
+goroutine 5 [sleep]:
+time.Sleep(0x34630b8a000)
+	runtime/time.go:368 +0x150
+main.wait()
+	lbl/main.go:10 +0x28
+created by main.main in goroutine 1
+	lbl/main.go:16 +0x34
+
+goroutine 6 [sleep] {handler: apply, "resource type": "apps::v1::Deployment [x] {y}:"}:
+time.Sleep(0x34630b8a000)
+	runtime/time.go:368 +0x150
+main.wait()
+	lbl/main.go:10 +0x28
+created by main.main in goroutine 1
+	lbl/main.go:19 +0xb4
+`
+
+// A crash while profiling names the goroutine that crashed, not the first one that has no labels.
+func TestAGoroutineHeaderWithLabelsIsRead(t *testing.T) {
+	p := Parse(labelledDump, func(string) bool { return true })
+	if len(p.Goroutines) != 3 || p.Crashed != 0 {
+		t.Fatalf("goroutines = %d, crashed = %d: %#v", len(p.Goroutines), p.Crashed, p.Goroutines)
+	}
+	crashed, labelled := p.Goroutines[0], p.Goroutines[2]
+	if crashed.ID != 1 || crashed.State != "running" || len(crashed.Frames) != 2 || crashed.Frames[0].Function != "main.apply" {
+		t.Fatalf("crashed goroutine: %#v", crashed)
+	}
+	if labelled.ID != 6 || labelled.State != "sleep" {
+		t.Fatalf("labelled goroutine: %#v", labelled)
+	}
+	if p.Kind != KindPanic || p.Message != "crash while profiling" {
+		t.Fatalf("header: kind %q, message %q", p.Kind, p.Message)
+	}
+}

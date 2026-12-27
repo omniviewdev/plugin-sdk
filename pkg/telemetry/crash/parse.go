@@ -37,7 +37,8 @@ type Parsed struct {
 }
 
 var (
-	reGoroutine = regexp.MustCompile(`^goroutine (\d+)(?: gp=\S+)?(?: m=\S+)?(?: mp=\S+)? \[([^\]]*)\]:\s*$`)
+	// Since Go 1.27 the header of a goroutine with pprof labels states them between the state and the colon.
+	reGoroutine = regexp.MustCompile(`^goroutine (\d+)(?: gp=\S+)?(?: m=\S+)?(?: mp=\S+)? \[([^\]]*)\](?: \{.*\})?:\s*$`)
 	reSigLine   = regexp.MustCompile(`^SIG[A-Z0-9]+: `)
 	reFileLine  = regexp.MustCompile(`^\s+(.+?):(\d+)(?: \+0x[0-9a-f]+)?(?: fp=.*)?$`)
 )
