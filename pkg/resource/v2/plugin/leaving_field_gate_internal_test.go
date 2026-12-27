@@ -77,10 +77,10 @@ func TestAHostThatPredatesTheLeavingFieldAdmitsWhatAPluginSends(t *testing.T) {
 		}
 		return ValidateWire(encoded, old)
 	}
-	if err := admit(beforeStatusConditionsAnnounces); err != nil {
-		t.Errorf("an earlier host refused the catalog: %v", err)
+	if refused := admit(beforeStatusConditionsAnnounces); refused != nil {
+		t.Errorf("an earlier host refused the catalog: %v", refused)
 	}
-	if err := admit(thisSDKAnnounces); err == nil {
+	if admit(thisSDKAnnounces) == nil {
 		t.Error("the check does not tell a catalog with the field from one without it")
 	}
 }
