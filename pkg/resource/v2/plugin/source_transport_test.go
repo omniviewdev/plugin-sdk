@@ -1216,8 +1216,8 @@ func TestSourceFeatureAndCapabilityAdmissionTCP(t *testing.T) {
 		provider *transportSourceProvider
 		mode     string
 	}{
-		{"no source sessions, snapshot", &transportSourceProvider{features: &without}, resourcev2.SourceModeSnapshot},
-		{"no source sessions, updates", &transportSourceProvider{features: &without}, resourcev2.SourceModeSnapshotAndUpdates},
+		{"sessionless snapshot", &transportSourceProvider{features: &without}, resourcev2.SourceModeSnapshot},
+		{"sessionless updates", &transportSourceProvider{features: &without}, resourcev2.SourceModeSnapshotAndUpdates},
 		{"missing update capability", &transportSourceProvider{noSourceUpdates: true}, resourcev2.SourceModeSnapshotAndUpdates},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
