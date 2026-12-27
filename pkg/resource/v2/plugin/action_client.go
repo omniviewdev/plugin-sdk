@@ -270,3 +270,49 @@ func validatePreparedAction(
 	}
 	return resourcev2.ValidateActionDescriptorRequest(in, *descriptor, streaming)
 }
+
+var _ resourcev2.ActionPlanner = (*Client)(nil)
+
+// PlanAction asks the plugin what an action that accepts chosen objects would change. The request is that of a
+// delegated finite action: the pinned descriptor and the token of a grant that reads and writes nothing, with the
+// chosen objects. A host announces FeatureActionPlan with Announce, and the client sends nothing to a plugin that
+// does not state it. A request carries no operation ID and no revision: a plan is not a run. Cancel it with ctx.
+func (c *Client) PlanAction(ctx context.Context, in resourcev2.ActionRequest) (resourcev2.ActionPlan, error) {
+	if in.OperationID != "" || in.ExpectedRevision != nil {
+		return resourcev2.ActionPlan{}, invalid("a plan is no run: it carries no operation id or revision")
+	}
+	if !in.Delegated() {
+		return resourcev2.ActionPlan{}, resourcev2.DelegationNotActive()
+	}
+	features, err := c.negotiateFeatures(ctx)
+	if err != nil {
+		return resourcev2.ActionPlan{}, err
+	}
+	if !features.Has(resourcev2.FeatureActionPlan) {
+		return resourcev2.ActionPlan{}, unsupported("action plans unsupported")
+	}
+	p, descriptor, err := c.admitActionInput(ctx, in, &resourcev2.ResourceType{}, false)
+	if err != nil {
+		return resourcev2.ActionPlan{}, err
+	}
+	if err = resourcev2.CheckActionChosen(in, descriptor); err != nil {
+		return resourcev2.ActionPlan{}, err
+	}
+	p.Plan = true
+	out, err := c.call(ctx, &resourcepb.Request{Operation: &resourcepb.Request_Action{Action: p}})
+	if err != nil {
+		return resourcev2.ActionPlan{}, err
+	}
+	if out.GetPlan() == nil {
+		return resourcev2.ActionPlan{}, invalid("unexpected response result")
+	}
+	plan, err := resourcev2.FromProtoActionPlan(out.GetPlan())
+	if err == nil {
+		// Held here too: a provider with no Controller answers for itself.
+		err = resourcev2.CheckActionPlanSkips(plan.Skipped, in.Chosen)
+	}
+	if err != nil {
+		return resourcev2.ActionPlan{}, err
+	}
+	return plan, nil
+}

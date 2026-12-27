@@ -96,6 +96,40 @@ func TestADelegatedUpdateNeverCarriesADryRun(t *testing.T) {
 	require.EqualValues(t, 1, service.updates.Load())
 }
 
+// The connection a plan borrows reads, and nothing is written through it: the host writes what the plan says.
+func TestAPlanWritesNothingThroughItsConnection(t *testing.T) {
+	listener := bufconn.Listen(1024 * 1024)
+	server := grpc.NewServer()
+	service := &updateCounter{}
+	RegisterServer(server, service)
+	go func() { _ = server.Serve(listener) }()
+	defer server.Stop()
+	conn, err := grpc.NewClient("passthrough:///plan", grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
+			return listener.DialContext(ctx)
+		}))
+	require.NoError(t, err)
+	defer conn.Close()
+	binding := &Binding{}
+	require.NoError(t, binding.Bind(conn))
+	route := resourcev2.AccessRoute{Connection: "route"}
+	ctx, err := binding.PlanContext(context.Background(), "owner", route, []byte("token"))
+	require.NoError(t, err)
+	client, err := FromContext(ctx)
+	require.NoError(t, err)
+
+	revision := "1"
+	_, err = client.Update(ctx, "owner", "target", resourcev2.MutationRequest{
+		Route: route, Operation: "update", ExpectedRevision: &revision,
+		Reference: resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{
+			Provider: "example", Authority: "authority", Type: "document", ID: "fixture", Scope: []resourcev2.ScopeEntry{},
+		}},
+		Input: resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{}},
+	})
+	require.Equal(t, "UNSUPPORTED", resourcev2.ErrorCode(err))
+	require.Zero(t, service.updates.Load())
+}
+
 // catalogService answers the delegated catalog with the owner's catalog, as the host does.
 type catalogService struct {
 	testService

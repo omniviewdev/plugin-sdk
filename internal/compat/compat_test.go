@@ -288,7 +288,9 @@ func serveThisSDK(t *testing.T, record grpc.UnaryServerInterceptor, streamed grp
 	server := grpc.NewServer(append(resourceplugin.ServerOptions(),
 		grpc.ChainUnaryInterceptor(interceptors.UnaryPluginContext(), record), grpc.ChainStreamInterceptor(streamed))...)
 	require.NoError(t, (&networker.Plugin{Impl: manager}).GRPCServer(nil, server))
-	resourceplugin.RegisterServer(server, provider{})
+	resources := &resourceplugin.GRPCPlugin{Impl: planner{}}
+	resources.BindConnections(binder{})
+	require.NoError(t, resources.GRPCServer(nil, server))
 	signalsplugin.RegisterServer(server, finder{}, signalsplugin.WithConnections(connections{}))
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(server.Stop)
@@ -483,7 +485,7 @@ func (provider) GetActions(_ context.Context, _ resourcev2.AccessRoute, typ stri
 		return []action.Descriptor{{
 			ID: "rebuild", Label: "Rebuild", Scope: action.ScopeConnection, Effect: action.EffectWrite, Streaming: true,
 			ParamsSchema: &action.Schema{},
-		}}, nil
+		}, drain()}, nil
 	}
 	return []action.Descriptor{{
 		ID: "restart", Label: "Restart", Scope: action.ScopeInstance, Effect: action.EffectWrite,
@@ -493,6 +495,74 @@ func (provider) GetActions(_ context.Context, _ resourcev2.AccessRoute, typ stri
 	}, {
 		ID: "resume", Label: "Resume", Scope: action.ScopeInstance, Effect: action.EffectWrite,
 	}}, nil
+}
+
+// drain is an action on what a person chose. Only a host that says it plans is offered it.
+func drain() action.Descriptor {
+	return action.Descriptor{
+		ID: "drain", Label: "Drain", Scope: action.ScopeConnection, Effect: action.EffectWrite, ConnectionOwner: "owner",
+		Accepts: &action.Accepts{Types: []string{"thing"}, Selection: action.SelectMany},
+	}
+}
+
+func chosen(id string) resourcev2.ResourceReference {
+	incarnation := "uid-" + id
+	return resourcev2.ResourceReference{
+		Address:     resourcev2.ResourceAddress{Provider: "p", Authority: "a", Type: "thing", ID: id},
+		Incarnation: &incarnation,
+	}
+}
+
+type binder struct{}
+
+func (binder) Context(ctx context.Context, _ string, _ resourcev2.AccessRoute, _ []byte) (context.Context, error) {
+	return ctx, nil
+}
+
+func (binder) PlanContext(
+	ctx context.Context, _ string, _ resourcev2.AccessRoute, _ []byte,
+) (context.Context, error) {
+	return ctx, nil
+}
+
+// planner is the provider that also says that it plans.
+type planner struct{ provider }
+
+func (p planner) Features(ctx context.Context) (resourcev2.FeatureSet, error) {
+	features, err := resourcev2.DetectFeatures(ctx, p.provider)
+	features.Traits = append(features.Traits, resourcev2.FeatureActionPlan)
+	return features, err
+}
+
+// Action is what a provider with actions has. An action that is planned is never run by it.
+func (planner) Action(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error) {
+	return resourcev2.Value{}, resourcev2.NewError("UNSUPPORTED", "")
+}
+
+// PlanAction answers a plan that says all that a plan can say.
+func (planner) PlanAction(_ context.Context, in resourcev2.ActionRequest) (resourcev2.ActionPlan, error) {
+	return resourcev2.ActionPlan{
+		Targets: []resourcev2.PlanTarget{{
+			Reference: in.Chosen[0], Revision: "1",
+			Changes: []resourcev2.PlanChange{{
+				Path: "/spec/paused", Op: resourcev2.PlanAdd, Value: &resourcev2.Value{Kind: "bool", Bool: true},
+			}},
+		}},
+		Skipped:  []resourcev2.PlanSkip{{Reference: in.Chosen[1], Reason: "Already so"}},
+		Warnings: []string{"w"}, Blockers: []string{"b"},
+	}, nil
+}
+
+func planWithThisSDK(t *testing.T, resources *resourceplugin.Client) {
+	t.Helper()
+	declared := drain()
+	_, err := resources.PlanAction(t.Context(), resourcev2.ActionRequest{
+		Route: resourcev2.AccessRoute{Connection: "one"}, Action: declared.ID, ExpectedDescriptor: &declared,
+		Input:           resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{}},
+		DelegationToken: resourcev2.DelegationToken("0123456789abcdef0123456789abcdef"),
+		Chosen:          []resourcev2.ResourceReference{chosen("a"), chosen("b")},
+	})
+	require.NoError(t, err, "%#v", err)
 }
 
 // readWithThisSDK makes the calls of a host of this SDK, and answers with every field and enum value that was sent, by
@@ -520,8 +590,13 @@ func readWithThisSDK(t *testing.T, address string) (map[protoreflect.FullName]bo
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 	resources := resourceplugin.NewClient(conn)
-	_, err = resources.Features(t.Context())
+	resources.Announce(resourcev2.FeatureActionPlan)
+	features, err := resources.Features(t.Context())
 	require.NoError(t, err)
+	// A plugin of a release that does not plan is asked for none.
+	if features.Has(resourcev2.FeatureActionPlan) {
+		planWithThisSDK(t, resources)
+	}
 	route := resourcev2.AccessRoute{Connection: "one"}
 	catalog, err := resources.Catalog(t.Context(), resourcev2.CatalogRequest{Route: route})
 	require.NoError(t, err)

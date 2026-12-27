@@ -242,6 +242,9 @@ type Descriptor struct {
 	// ConnectionOwner names the plugin that owns the connection borrowed by
 	// a finite connection action without a preview.
 	ConnectionOwner string `json:"connectionOwner,omitempty"`
+	// Accepts makes the action one that runs on chosen objects of ConnectionOwner and is
+	// planned: see Accepts. Nil: it is none.
+	Accepts *Accepts `budget:"free-when-absent" json:"accepts,omitempty"`
 }
 
 // AgentEligible reports whether an action can be discovered by an agent. The
@@ -308,6 +311,11 @@ func (d Descriptor) Clone() Descriptor {
 		d.ProgressSchema = d.ProgressSchema.Clone().Ptr()
 	}
 	d.Confirmation = cloneDescriptorMember(d.Confirmation)
+	if d.Accepts != nil {
+		a := *d.Accepts
+		a.Types = slices.Clone(a.Types)
+		d.Accepts = &a
+	}
 	if d.Follows != nil {
 		f := *d.Follows
 		f.Types = slices.Clone(f.Types)

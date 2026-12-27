@@ -261,6 +261,10 @@ func (c *Controller[T]) Action(ctx context.Context, request ActionRequest) (valu
 		return value, err
 	}
 	defer run.done()
+	// The host writes what was planned: a plan that a person said yes to is not run by the plugin.
+	if run.descriptor != nil && run.descriptor.Accepts != nil {
+		return value, NewError(errorCodeUnsupported, plannedNotRun)
+	}
 	if request.Input, err = FillActionDefaults(run.descriptor, request.Input); err != nil {
 		return value, err
 	}
@@ -275,6 +279,100 @@ func (c *Controller[T]) Action(ctx context.Context, request ActionRequest) (valu
 		})
 	}
 	return value, nil
+}
+
+const (
+	plannedNotRun = "This action is planned: what it changes is written by the host, and it has no run."
+	invalidPlan   = "Action returned an invalid plan."
+)
+
+// PlanAction asks what an action that accepts chosen objects would change: the admission of Action, and then the
+// registration's PlanAction and never its Action. The request names what was chosen, each of an accepted type and
+// exactly one where the action takes one, and carries the token of a call that borrows the owner's connection to read
+// it. A plan changes nothing, so an error is never an unknown outcome. A plan that breaks its bounds is INTERNAL and is
+// not returned.
+func (c *Controller[T]) PlanAction(ctx context.Context, request ActionRequest) (ActionPlan, error) {
+	var (
+		plan ActionPlan
+		err  error
+		r    *Registration[T]
+	)
+	func() {
+		defer c.guardContext(ctx, "plan_action", &r, &err)
+		plan, err = c.planAction(ctx, request, &r)
+	}()
+	return plan, err
+}
+
+func (c *Controller[T]) planAction(
+	ctx context.Context, request ActionRequest, r **Registration[T],
+) (ActionPlan, error) {
+	run, err := c.beginAction(ctx, request, false)
+	*r = run.registration
+	if err != nil {
+		return ActionPlan{}, err
+	}
+	defer run.done()
+	if err = CheckActionChosen(request, run.descriptor); err != nil {
+		return ActionPlan{}, err
+	}
+	if request.Input, err = FillActionDefaults(run.descriptor, request.Input); err != nil {
+		return ActionPlan{}, err
+	}
+	plan, err := run.registration.planAction(run.ctx, run.client, request)
+	if err != nil {
+		return ActionPlan{}, err
+	}
+	if _, err = ToProtoActionPlan(plan); err == nil {
+		err = CheckActionPlanSkips(plan.Skipped, request.Chosen)
+	}
+	if err != nil {
+		return ActionPlan{}, &ResourceOperationError{Code: errorCodeInternal, Message: invalidPlan, Err: err}
+	}
+	return plan, nil
+}
+
+// CheckActionPlanSkips refuses a plan that says it leaves out what nobody chose: a skipped object is a chosen one, at
+// its address and incarnation.
+func CheckActionPlanSkips(skipped []PlanSkip, chosen []ResourceReference) error {
+	if len(skipped) == 0 {
+		return nil
+	}
+	incarnations := make(map[string]string, len(chosen))
+	for _, reference := range chosen {
+		key, err := AddressKey(reference.Address)
+		if err != nil || reference.Incarnation == nil {
+			return invalid("a chosen object is named with its incarnation")
+		}
+		incarnations[key] = *reference.Incarnation
+	}
+	for _, skip := range skipped {
+		key, err := AddressKey(skip.Reference.Address)
+		if err != nil {
+			return err
+		}
+		incarnation, picked := incarnations[key]
+		if !picked || skip.Reference.Incarnation == nil || *skip.Reference.Incarnation != incarnation {
+			return invalid("a plan skips only chosen objects")
+		}
+	}
+	return nil
+}
+
+// CheckActionChosen holds a request for a plan to what its action accepts.
+func CheckActionChosen(request ActionRequest, descriptor *sdkaction.Descriptor) error {
+	switch {
+	case descriptor == nil || descriptor.Accepts == nil:
+		return NewError(errorCodeUnsupported, "Action is not planned.")
+	case len(request.Chosen) == 0 || descriptor.Accepts.Selection == sdkaction.SelectOne && len(request.Chosen) != 1:
+		return invalid("The action takes another number of chosen objects.")
+	}
+	for _, chosen := range request.Chosen {
+		if !descriptor.Accepts.Takes(chosen.Address.Type) {
+			return invalid("The action does not accept a chosen object's type.")
+		}
+	}
+	return nil
 }
 
 // PreviewAction dispatches a dry run of a finite action, the twin of Action: the same

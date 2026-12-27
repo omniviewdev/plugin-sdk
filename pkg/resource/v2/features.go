@@ -231,6 +231,11 @@ const (
 	// calls that announce it: a host from before it refuses a catalog that carries one, so it is sent the action
 	// without it.
 	FeatureActionReversedBy Feature = "actionReversedBy"
+	// FeatureActionPlan is announced by a host that asks for the plan of an action that accepts chosen objects
+	// (action.Descriptor.Accepts), shows it to a person and writes it. A plugin sends such an action only on calls that
+	// announce it: a host from before it is not offered the action, and nothing runs it without a plan. It asks the host
+	// to plan, so the host announces it with plugin.Client.Announce. The SDK announces it for no host.
+	FeatureActionPlan Feature = "actionPlan"
 	// FeatureStartRefusal is announced by a host that reads why a port forward was refused its start: the code of a
 	// networker.Reason beside the class of the error. A plugin sends it only on calls that announce it. A host from
 	// before it is told the class alone, as it always was.
@@ -348,6 +353,7 @@ var knownFeatures = []Feature{
 	FeatureTypePlural,
 	FeatureActionAgentOnly,
 	FeatureActionReversedBy,
+	FeatureActionPlan,
 	FeatureStartRefusal,
 	FeatureConnectionWait,
 	FeatureStreamWriteProof,
@@ -395,6 +401,7 @@ var negotiatedFeatures = []Feature{
 	FeatureTypePlural,
 	FeatureActionAgentOnly,
 	FeatureActionReversedBy,
+	FeatureActionPlan,
 	FeatureStartRefusal,
 	FeatureConnectionWait,
 	FeatureStreamWriteProof,
@@ -427,9 +434,9 @@ func ValidateFeatures(f FeatureSet) error {
 
 // DetectFeatures derives real optional interfaces unless a configurable provider
 // explicitly reports which of its transport traits are installed. A declared
-// SchemaResolver, ScopeValuesWatch, ActionPreview, MutationDryRun (DryRunMutator) or MutationPatch
-// (PatchMutator) trait whose interface the provider does not implement is withdrawn, and the provider's own
-// trait list is never rewritten.
+// SchemaResolver, ScopeValuesWatch, ActionPreview, ActionPlan (ActionPlanner), MutationDryRun (DryRunMutator) or
+// MutationPatch (PatchMutator) trait whose interface the provider does not implement is withdrawn, and the provider's
+// own trait list is never rewritten.
 func DetectFeatures(ctx context.Context, p Provider) (FeatureSet, error) {
 	if explicit, ok := p.(FeatureNegotiator); ok {
 		f, err := explicit.Features(ctx)
@@ -457,6 +464,9 @@ func DetectFeatures(ctx context.Context, p Provider) (FeatureSet, error) {
 		}
 		if _, installed := p.(PatchMutator); !installed {
 			f = withoutTrait(f, FeatureMutationPatch)
+		}
+		if _, installed := p.(ActionPlanner); !installed {
+			f = withoutTrait(f, FeatureActionPlan)
 		}
 		return f, nil
 	}

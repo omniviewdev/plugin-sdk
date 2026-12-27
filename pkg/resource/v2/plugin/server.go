@@ -237,7 +237,7 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 		withoutMutationPatch(out)
 	}
 	if err = responseError(out, nil); err != nil {
-		if r.GetAction() != nil && !r.GetAction().GetDryRun() {
+		if r.GetAction() != nil && !r.GetAction().GetDryRun() && !r.GetAction().GetPlan() {
 			err = invalidActionResponse(err)
 		}
 		return nil, rpcError(err)
@@ -245,13 +245,14 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 	return out, nil
 }
 
-// isWrite reports whether a call changes something where it succeeds: a mutation or an action that is no dry run.
+// isWrite reports whether a call changes something where it succeeds: a mutation, or an action that is no dry run and
+// no plan.
 func isWrite(r *resourcepb.Request) bool {
 	switch op := r.GetOperation().(type) {
 	case *resourcepb.Request_Mutate:
 		return !op.Mutate.GetDryRun()
 	case *resourcepb.Request_Action:
-		return !op.Action.GetDryRun()
+		return !op.Action.GetDryRun() && !op.Action.GetPlan()
 	default:
 		return false
 	}
@@ -607,6 +608,9 @@ func (s *server) dispatchActionPreview(
 }
 
 func (s *server) dispatchAction(ctx context.Context, op *resourcepb.Request_Action) (*resourcepb.Response, error) {
+	if op.Action.GetPlan() {
+		return s.dispatchActionPlan(ctx, op)
+	}
 	if op.Action.GetDryRun() {
 		return s.dispatchActionPreview(ctx, op)
 	}
@@ -617,6 +621,76 @@ func (s *server) dispatchAction(ctx context.Context, op *resourcepb.Request_Acti
 		err = actionoutcome.MarkRefused(err)
 	}
 	return out, err
+}
+
+const (
+	// maxPlanDuration bounds a plan: a person waits for it.
+	maxPlanDuration = 30 * time.Second
+	codeInternal    = "INTERNAL"
+)
+
+// dispatchActionPlan answers the plan of an action that accepts chosen objects. It is the one path a plan takes: it
+// calls the provider's PlanAction and never its Action, under a borrowed connection that reads and writes nothing, and
+// it answers only a host that announced actionPlan. A plan changes nothing, so no error of it is an unknown outcome.
+func (s *server) dispatchActionPlan(ctx context.Context, op *resourcepb.Request_Action) (*resourcepb.Response, error) {
+	if !announcesFeature(ctx, resourcev2.FeatureActionPlan) {
+		return nil, unsupported("action plans unsupported")
+	}
+	provider, ok := s.impl.(resourcev2.ActionPlanner)
+	if !ok {
+		return nil, unsupported("PlanAction unsupported")
+	}
+	if op.Action.GetDryRun() || op.Action.GetOperationId() != "" || op.Action.ExpectedRevision != nil {
+		return nil, invalid("a plan is no run: it carries no dry run, operation id or revision")
+	}
+	in, err := resourcev2.FromProtoActionRequest(op.Action)
+	if err != nil {
+		return nil, err
+	}
+	if err = checkDispatchPin(in); err != nil {
+		return nil, err
+	}
+	if err = s.checkActionRoute(ctx, actionRoute(op.Action)); err != nil {
+		return nil, err
+	}
+	admit := in
+	admit.ExpectedDescriptor = nil // The resolver below checks the actual pin against both declarations.
+	if _, err = resourcev2.AdmitOperation(ctx, s.impl, admit); err != nil {
+		return nil, err
+	}
+	descriptor, err := resourcev2.ResolveAdvertisedActionDescriptor(ctx, s.impl, in, false)
+	if err != nil {
+		return nil, err
+	}
+	if err = resourcev2.CheckActionChosen(in, descriptor); err != nil {
+		return nil, err
+	}
+	deadline, cancel := context.WithTimeout(ctx, maxPlanDuration)
+	defer cancel()
+	run, err := s.operations.start(deadline, "", descriptor)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = run.end() }() // Releases the deadline when binding fails or the provider panics.
+	planCtx, release, err := s.bindDelegation(run.ctx, in, descriptor, true)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	clear(in.DelegationToken)
+	in.DelegationToken = nil
+	plan, err := provider.PlanAction(planCtx, in)
+	if cause := run.end(); err != nil {
+		return nil, finiteActionFailure(cause, err)
+	}
+	encoded, err := resourcev2.ToProtoActionPlan(plan)
+	if err != nil {
+		return nil, &resourcev2.ResourceOperationError{
+			Code: codeInternal, Message: "Action returned an invalid plan.", Err: err,
+		}
+	}
+	// The route is the owner's, which no catalog of this plugin holds: there is nothing of it to hold the answer to.
+	return &resourcepb.Response{Result: &resourcepb.Response_Plan{Plan: encoded}}, nil
 }
 
 // runAction admits and runs a finite action, and sets asked once the provider may have written.
@@ -649,6 +723,13 @@ func (s *server) runAction(
 	if err != nil {
 		return nil, err
 	}
+	// The host writes what was planned: the provider is never asked to run it.
+	if descriptor != nil && descriptor.Accepts != nil {
+		return nil, unsupported("action is planned, and has no run")
+	}
+	if len(in.Chosen) != 0 {
+		return nil, invalid("chosen objects belong to a plan")
+	}
 	run, err := s.operations.start(ctx, in.OperationID, descriptor)
 	if err != nil {
 		// The run that holds this ID may be writing: nothing is proven.
@@ -656,7 +737,7 @@ func (s *server) runAction(
 		return nil, err
 	}
 	defer func() { _ = run.end() }() // Releases the ID when binding fails or the provider panics.
-	actionCtx, release, err := s.bindDelegation(run.ctx, in, descriptor)
+	actionCtx, release, err := s.bindDelegation(run.ctx, in, descriptor, false)
 	if err != nil {
 		return nil, err
 	}

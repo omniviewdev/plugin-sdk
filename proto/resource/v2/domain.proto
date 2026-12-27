@@ -535,6 +535,43 @@ message ActionInput {
   // it only to a plugin that states actionRevision. A plugin built before it refuses the
   // field as unknown.
   optional string expected_revision = 10;
+  // plan asks for the plan of an action that accepts chosen objects. The plugin answers with the plan of the response
+  // and writes nothing: the call borrows the owner's connection to read it, and the delegation_token of it lets through
+  // no write. A host sends it only to a plugin that states actionPlan, on the finite lane, with no dry_run, no
+  // operation_id and no expected_revision. A plugin built before it refuses the field as unknown.
+  bool plan = 11;
+  // chosen are the objects a person chose, each with its incarnation. It is present only beside plan.
+  repeated ResourceReference chosen = 12;
+}
+
+// PlanChange is one change of a field of an object: what is shown to the person, and what the host writes.
+message PlanChange {
+  // path is a JSON Pointer into the object's body, through maps only.
+  string path = 1;
+  // op is add, replace or remove.
+  string op = 2;
+  // value is what add and replace set. remove has none.
+  Value value = 3;
+}
+
+message PlanTarget {
+  ResourceReference reference = 1;
+  // revision is the one the planner read the object at.
+  string revision = 2;
+  repeated PlanChange changes = 3;
+}
+
+message PlanSkip {
+  ResourceReference reference = 1;
+  string reason = 2;
+}
+
+// ActionPlan is what a plugin answers to a plan: at most 64 objects and 64 changes, at most 32 KiB.
+message ActionPlan {
+  repeated PlanTarget targets = 1;
+  repeated PlanSkip skipped = 2;
+  repeated string warnings = 3;
+  repeated string blockers = 4;
 }
 
 // Every call negotiates resource wire version independently of utility transports.
@@ -588,6 +625,8 @@ message Response {
     // preview_json is the answer to a dry run: one nonempty Preview JSON document of at
     // most 32 KiB. It is present only in the response to an action with dry_run set.
     bytes preview_json = 8;
+    // plan is the answer to an action with plan set, and to no other.
+    ActionPlan plan = 9;
   }
 }
 

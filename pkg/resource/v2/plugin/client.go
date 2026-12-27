@@ -32,6 +32,7 @@ func NewClient(c grpc.ClientConnInterface) *Client { return &Client{conn: c} }
 // the features that give a host a duty, and a host names one where it does that duty:
 //   - FeatureActivityRun: it takes ActivityPresentation.Run out of every event before it records or passes one on.
 //   - FeatureActionFormHints: a form shows the defaults that a run fills in, and pins them as they are written.
+//   - FeatureActionPlan: it asks for the plan of an action that accepts chosen objects, shows it and writes it.
 //   - FeatureConnectionTarget: it does not go on by itself with a connection whose Target changed.
 //
 // The SDK announces every other feature itself, and none of these: a host that only raises its SDK is sent none of

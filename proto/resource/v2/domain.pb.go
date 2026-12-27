@@ -4141,8 +4141,15 @@ type ActionInput struct {
 	// it only to a plugin that states actionRevision. A plugin built before it refuses the
 	// field as unknown.
 	ExpectedRevision *string `protobuf:"bytes,10,opt,name=expected_revision,json=expectedRevision,proto3,oneof" json:"expected_revision,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// plan asks for the plan of an action that accepts chosen objects. The plugin answers with the plan of the response
+	// and writes nothing: the call borrows the owner's connection to read it, and the delegation_token of it lets through
+	// no write. A host sends it only to a plugin that states actionPlan, on the finite lane, with no dry_run, no
+	// operation_id and no expected_revision. A plugin built before it refuses the field as unknown.
+	Plan bool `protobuf:"varint,11,opt,name=plan,proto3" json:"plan,omitempty"`
+	// chosen are the objects a person chose, each with its incarnation. It is present only beside plan.
+	Chosen        []*ResourceReference `protobuf:"bytes,12,rep,name=chosen,proto3" json:"chosen,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ActionInput) Reset() {
@@ -4245,6 +4252,266 @@ func (x *ActionInput) GetExpectedRevision() string {
 	return ""
 }
 
+func (x *ActionInput) GetPlan() bool {
+	if x != nil {
+		return x.Plan
+	}
+	return false
+}
+
+func (x *ActionInput) GetChosen() []*ResourceReference {
+	if x != nil {
+		return x.Chosen
+	}
+	return nil
+}
+
+// PlanChange is one change of a field of an object: what is shown to the person, and what the host writes.
+type PlanChange struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// path is a JSON Pointer into the object's body, through maps only.
+	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	// op is add, replace or remove.
+	Op string `protobuf:"bytes,2,opt,name=op,proto3" json:"op,omitempty"`
+	// value is what add and replace set. remove has none.
+	Value         *Value `protobuf:"bytes,3,opt,name=value,proto3" json:"value,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlanChange) Reset() {
+	*x = PlanChange{}
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[58]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlanChange) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlanChange) ProtoMessage() {}
+
+func (x *PlanChange) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[58]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlanChange.ProtoReflect.Descriptor instead.
+func (*PlanChange) Descriptor() ([]byte, []int) {
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{58}
+}
+
+func (x *PlanChange) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *PlanChange) GetOp() string {
+	if x != nil {
+		return x.Op
+	}
+	return ""
+}
+
+func (x *PlanChange) GetValue() *Value {
+	if x != nil {
+		return x.Value
+	}
+	return nil
+}
+
+type PlanTarget struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Reference *ResourceReference     `protobuf:"bytes,1,opt,name=reference,proto3" json:"reference,omitempty"`
+	// revision is the one the planner read the object at.
+	Revision      string        `protobuf:"bytes,2,opt,name=revision,proto3" json:"revision,omitempty"`
+	Changes       []*PlanChange `protobuf:"bytes,3,rep,name=changes,proto3" json:"changes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlanTarget) Reset() {
+	*x = PlanTarget{}
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[59]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlanTarget) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlanTarget) ProtoMessage() {}
+
+func (x *PlanTarget) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[59]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlanTarget.ProtoReflect.Descriptor instead.
+func (*PlanTarget) Descriptor() ([]byte, []int) {
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{59}
+}
+
+func (x *PlanTarget) GetReference() *ResourceReference {
+	if x != nil {
+		return x.Reference
+	}
+	return nil
+}
+
+func (x *PlanTarget) GetRevision() string {
+	if x != nil {
+		return x.Revision
+	}
+	return ""
+}
+
+func (x *PlanTarget) GetChanges() []*PlanChange {
+	if x != nil {
+		return x.Changes
+	}
+	return nil
+}
+
+type PlanSkip struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Reference     *ResourceReference     `protobuf:"bytes,1,opt,name=reference,proto3" json:"reference,omitempty"`
+	Reason        string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlanSkip) Reset() {
+	*x = PlanSkip{}
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[60]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlanSkip) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlanSkip) ProtoMessage() {}
+
+func (x *PlanSkip) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[60]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlanSkip.ProtoReflect.Descriptor instead.
+func (*PlanSkip) Descriptor() ([]byte, []int) {
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{60}
+}
+
+func (x *PlanSkip) GetReference() *ResourceReference {
+	if x != nil {
+		return x.Reference
+	}
+	return nil
+}
+
+func (x *PlanSkip) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+// ActionPlan is what a plugin answers to a plan: at most 64 objects and 64 changes, at most 32 KiB.
+type ActionPlan struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Targets       []*PlanTarget          `protobuf:"bytes,1,rep,name=targets,proto3" json:"targets,omitempty"`
+	Skipped       []*PlanSkip            `protobuf:"bytes,2,rep,name=skipped,proto3" json:"skipped,omitempty"`
+	Warnings      []string               `protobuf:"bytes,3,rep,name=warnings,proto3" json:"warnings,omitempty"`
+	Blockers      []string               `protobuf:"bytes,4,rep,name=blockers,proto3" json:"blockers,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ActionPlan) Reset() {
+	*x = ActionPlan{}
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[61]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ActionPlan) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ActionPlan) ProtoMessage() {}
+
+func (x *ActionPlan) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[61]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ActionPlan.ProtoReflect.Descriptor instead.
+func (*ActionPlan) Descriptor() ([]byte, []int) {
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{61}
+}
+
+func (x *ActionPlan) GetTargets() []*PlanTarget {
+	if x != nil {
+		return x.Targets
+	}
+	return nil
+}
+
+func (x *ActionPlan) GetSkipped() []*PlanSkip {
+	if x != nil {
+		return x.Skipped
+	}
+	return nil
+}
+
+func (x *ActionPlan) GetWarnings() []string {
+	if x != nil {
+		return x.Warnings
+	}
+	return nil
+}
+
+func (x *ActionPlan) GetBlockers() []string {
+	if x != nil {
+		return x.Blockers
+	}
+	return nil
+}
+
 // Every call negotiates resource wire version independently of utility transports.
 type FeatureRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -4254,7 +4521,7 @@ type FeatureRequest struct {
 
 func (x *FeatureRequest) Reset() {
 	*x = FeatureRequest{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[58]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4266,7 +4533,7 @@ func (x *FeatureRequest) String() string {
 func (*FeatureRequest) ProtoMessage() {}
 
 func (x *FeatureRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[58]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4279,7 +4546,7 @@ func (x *FeatureRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FeatureRequest.ProtoReflect.Descriptor instead.
 func (*FeatureRequest) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{58}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{62}
 }
 
 type FeatureSet struct {
@@ -4291,7 +4558,7 @@ type FeatureSet struct {
 
 func (x *FeatureSet) Reset() {
 	*x = FeatureSet{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[59]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4303,7 +4570,7 @@ func (x *FeatureSet) String() string {
 func (*FeatureSet) ProtoMessage() {}
 
 func (x *FeatureSet) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[59]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4316,7 +4583,7 @@ func (x *FeatureSet) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FeatureSet.ProtoReflect.Descriptor instead.
 func (*FeatureSet) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{59}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *FeatureSet) GetTraits() []string {
@@ -4350,7 +4617,7 @@ type Request struct {
 
 func (x *Request) Reset() {
 	*x = Request{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[60]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4362,7 +4629,7 @@ func (x *Request) String() string {
 func (*Request) ProtoMessage() {}
 
 func (x *Request) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[60]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4375,7 +4642,7 @@ func (x *Request) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Request.ProtoReflect.Descriptor instead.
 func (*Request) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{60}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *Request) GetVersion() uint32 {
@@ -4526,7 +4793,7 @@ type ConnectionInput struct {
 
 func (x *ConnectionInput) Reset() {
 	*x = ConnectionInput{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[61]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4538,7 +4805,7 @@ func (x *ConnectionInput) String() string {
 func (*ConnectionInput) ProtoMessage() {}
 
 func (x *ConnectionInput) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[61]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4551,7 +4818,7 @@ func (x *ConnectionInput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectionInput.ProtoReflect.Descriptor instead.
 func (*ConnectionInput) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{61}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *ConnectionInput) GetOperation() string {
@@ -4579,7 +4846,7 @@ type ConnectionOutput struct {
 
 func (x *ConnectionOutput) Reset() {
 	*x = ConnectionOutput{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[62]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4591,7 +4858,7 @@ func (x *ConnectionOutput) String() string {
 func (*ConnectionOutput) ProtoMessage() {}
 
 func (x *ConnectionOutput) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[62]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4604,7 +4871,7 @@ func (x *ConnectionOutput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectionOutput.ProtoReflect.Descriptor instead.
 func (*ConnectionOutput) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{62}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *ConnectionOutput) GetConnectionJson() []byte {
@@ -4633,6 +4900,7 @@ type Response struct {
 	//	*Response_Connection
 	//	*Response_Features
 	//	*Response_PreviewJson
+	//	*Response_Plan
 	Result        isResponse_Result `protobuf_oneof:"result"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4640,7 +4908,7 @@ type Response struct {
 
 func (x *Response) Reset() {
 	*x = Response{}
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[63]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4652,7 +4920,7 @@ func (x *Response) String() string {
 func (*Response) ProtoMessage() {}
 
 func (x *Response) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_resource_v2_domain_proto_msgTypes[63]
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4665,7 +4933,7 @@ func (x *Response) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Response.ProtoReflect.Descriptor instead.
 func (*Response) Descriptor() ([]byte, []int) {
-	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{63}
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *Response) GetVersion() uint32 {
@@ -4745,6 +5013,15 @@ func (x *Response) GetPreviewJson() []byte {
 	return nil
 }
 
+func (x *Response) GetPlan() *ActionPlan {
+	if x != nil {
+		if x, ok := x.Result.(*Response_Plan); ok {
+			return x.Plan
+		}
+	}
+	return nil
+}
+
 type isResponse_Result interface {
 	isResponse_Result()
 }
@@ -4779,6 +5056,11 @@ type Response_PreviewJson struct {
 	PreviewJson []byte `protobuf:"bytes,8,opt,name=preview_json,json=previewJson,proto3,oneof"`
 }
 
+type Response_Plan struct {
+	// plan is the answer to an action with plan set, and to no other.
+	Plan *ActionPlan `protobuf:"bytes,9,opt,name=plan,proto3,oneof"`
+}
+
 func (*Response_Catalog) isResponse_Result() {}
 
 func (*Response_Record) isResponse_Result() {}
@@ -4792,6 +5074,8 @@ func (*Response_Connection) isResponse_Result() {}
 func (*Response_Features) isResponse_Result() {}
 
 func (*Response_PreviewJson) isResponse_Result() {}
+
+func (*Response_Plan) isResponse_Result() {}
 
 var File_proto_resource_v2_domain_proto protoreflect.FileDescriptor
 
@@ -5115,7 +5399,7 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x1c\n" +
 	"\tauthority\x18\x02 \x01(\tR\tauthority\x12\x12\n" +
 	"\x04type\x18\x03 \x01(\tR\x04type\x126\n" +
-	"\x05scope\x18\x04 \x01(\v2 .omniview.resource.v2.QueryScopeR\x05scope\"\x8a\x04\n" +
+	"\x05scope\x18\x04 \x01(\v2 .omniview.resource.v2.QueryScopeR\x05scope\"\xdf\x04\n" +
 	"\vActionInput\x127\n" +
 	"\x05route\x18\x01 \x01(\v2!.omniview.resource.v2.AccessRouteR\x05route\x12E\n" +
 	"\treference\x18\x02 \x01(\v2'.omniview.resource.v2.ResourceReferenceR\treference\x12\x16\n" +
@@ -5128,8 +5412,29 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"\adry_run\x18\b \x01(\bR\x06dryRun\x12)\n" +
 	"\x10delegation_token\x18\t \x01(\fR\x0fdelegationToken\x120\n" +
 	"\x11expected_revision\x18\n" +
-	" \x01(\tH\x00R\x10expectedRevision\x88\x01\x01B\x14\n" +
-	"\x12_expected_revision\"\x10\n" +
+	" \x01(\tH\x00R\x10expectedRevision\x88\x01\x01\x12\x12\n" +
+	"\x04plan\x18\v \x01(\bR\x04plan\x12?\n" +
+	"\x06chosen\x18\f \x03(\v2'.omniview.resource.v2.ResourceReferenceR\x06chosenB\x14\n" +
+	"\x12_expected_revision\"c\n" +
+	"\n" +
+	"PlanChange\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x0e\n" +
+	"\x02op\x18\x02 \x01(\tR\x02op\x121\n" +
+	"\x05value\x18\x03 \x01(\v2\x1b.omniview.resource.v2.ValueR\x05value\"\xab\x01\n" +
+	"\n" +
+	"PlanTarget\x12E\n" +
+	"\treference\x18\x01 \x01(\v2'.omniview.resource.v2.ResourceReferenceR\treference\x12\x1a\n" +
+	"\brevision\x18\x02 \x01(\tR\brevision\x12:\n" +
+	"\achanges\x18\x03 \x03(\v2 .omniview.resource.v2.PlanChangeR\achanges\"i\n" +
+	"\bPlanSkip\x12E\n" +
+	"\treference\x18\x01 \x01(\v2'.omniview.resource.v2.ResourceReferenceR\treference\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xba\x01\n" +
+	"\n" +
+	"ActionPlan\x12:\n" +
+	"\atargets\x18\x01 \x03(\v2 .omniview.resource.v2.PlanTargetR\atargets\x128\n" +
+	"\askipped\x18\x02 \x03(\v2\x1e.omniview.resource.v2.PlanSkipR\askipped\x12\x1a\n" +
+	"\bwarnings\x18\x03 \x03(\tR\bwarnings\x12\x1a\n" +
+	"\bblockers\x18\x04 \x03(\tR\bblockers\"\x10\n" +
 	"\x0eFeatureRequest\"$\n" +
 	"\n" +
 	"FeatureSet\x12\x16\n" +
@@ -5154,7 +5459,7 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"\x10ConnectionOutput\x12'\n" +
 	"\x0fconnection_json\x18\x01 \x01(\fR\x0econnectionJson\x12\x1f\n" +
 	"\vstatus_json\x18\x02 \x01(\fR\n" +
-	"statusJson\"\xbd\x03\n" +
+	"statusJson\"\xf5\x03\n" +
 	"\bResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x129\n" +
 	"\acatalog\x18\x02 \x01(\v2\x1d.omniview.resource.v2.CatalogH\x00R\acatalog\x126\n" +
@@ -5165,7 +5470,8 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"connection\x18\x06 \x01(\v2&.omniview.resource.v2.ConnectionOutputH\x00R\n" +
 	"connection\x12>\n" +
 	"\bfeatures\x18\a \x01(\v2 .omniview.resource.v2.FeatureSetH\x00R\bfeatures\x12#\n" +
-	"\fpreview_json\x18\b \x01(\fH\x00R\vpreviewJsonB\b\n" +
+	"\fpreview_json\x18\b \x01(\fH\x00R\vpreviewJson\x126\n" +
+	"\x04plan\x18\t \x01(\v2 .omniview.resource.v2.ActionPlanH\x00R\x04planB\b\n" +
 	"\x06result2Y\n" +
 	"\x10ResourceProvider\x12E\n" +
 	"\x04Call\x12\x1d.omniview.resource.v2.Request\x1a\x1e.omniview.resource.v2.ResponseB@Z>github.com/omniviewdev/plugin-sdk/proto/resource/v2;resourcepbb\x06proto3"
@@ -5182,7 +5488,7 @@ func file_proto_resource_v2_domain_proto_rawDescGZIP() []byte {
 	return file_proto_resource_v2_domain_proto_rawDescData
 }
 
-var file_proto_resource_v2_domain_proto_msgTypes = make([]protoimpl.MessageInfo, 64)
+var file_proto_resource_v2_domain_proto_msgTypes = make([]protoimpl.MessageInfo, 68)
 var file_proto_resource_v2_domain_proto_goTypes = []any{
 	(*ScopeEntry)(nil),              // 0: omniview.resource.v2.ScopeEntry
 	(*ResourceAddress)(nil),         // 1: omniview.resource.v2.ResourceAddress
@@ -5242,114 +5548,126 @@ var file_proto_resource_v2_domain_proto_goTypes = []any{
 	(*FieldChange)(nil),             // 55: omniview.resource.v2.FieldChange
 	(*TypeActionTarget)(nil),        // 56: omniview.resource.v2.TypeActionTarget
 	(*ActionInput)(nil),             // 57: omniview.resource.v2.ActionInput
-	(*FeatureRequest)(nil),          // 58: omniview.resource.v2.FeatureRequest
-	(*FeatureSet)(nil),              // 59: omniview.resource.v2.FeatureSet
-	(*Request)(nil),                 // 60: omniview.resource.v2.Request
-	(*ConnectionInput)(nil),         // 61: omniview.resource.v2.ConnectionInput
-	(*ConnectionOutput)(nil),        // 62: omniview.resource.v2.ConnectionOutput
-	(*Response)(nil),                // 63: omniview.resource.v2.Response
+	(*PlanChange)(nil),              // 58: omniview.resource.v2.PlanChange
+	(*PlanTarget)(nil),              // 59: omniview.resource.v2.PlanTarget
+	(*PlanSkip)(nil),                // 60: omniview.resource.v2.PlanSkip
+	(*ActionPlan)(nil),              // 61: omniview.resource.v2.ActionPlan
+	(*FeatureRequest)(nil),          // 62: omniview.resource.v2.FeatureRequest
+	(*FeatureSet)(nil),              // 63: omniview.resource.v2.FeatureSet
+	(*Request)(nil),                 // 64: omniview.resource.v2.Request
+	(*ConnectionInput)(nil),         // 65: omniview.resource.v2.ConnectionInput
+	(*ConnectionOutput)(nil),        // 66: omniview.resource.v2.ConnectionOutput
+	(*Response)(nil),                // 67: omniview.resource.v2.Response
 }
 var file_proto_resource_v2_domain_proto_depIdxs = []int32{
-	0,  // 0: omniview.resource.v2.ResourceAddress.scope:type_name -> omniview.resource.v2.ScopeEntry
-	1,  // 1: omniview.resource.v2.ResourceReference.address:type_name -> omniview.resource.v2.ResourceAddress
-	4,  // 2: omniview.resource.v2.ScopeConstraint.any:type_name -> omniview.resource.v2.AnyScope
-	5,  // 3: omniview.resource.v2.ScopeConstraint.one_of:type_name -> omniview.resource.v2.OneOfScope
-	6,  // 4: omniview.resource.v2.QueryScope.constraints:type_name -> omniview.resource.v2.ScopeConstraint
-	13, // 5: omniview.resource.v2.ListValue.values:type_name -> omniview.resource.v2.Value
-	12, // 6: omniview.resource.v2.MapValue.entries:type_name -> omniview.resource.v2.ValueEntry
-	13, // 7: omniview.resource.v2.ValueEntry.value:type_name -> omniview.resource.v2.Value
-	8,  // 8: omniview.resource.v2.Value.null_value:type_name -> omniview.resource.v2.NullValue
-	9,  // 9: omniview.resource.v2.Value.timestamp_value:type_name -> omniview.resource.v2.TimestampValue
-	10, // 10: omniview.resource.v2.Value.list_value:type_name -> omniview.resource.v2.ListValue
-	11, // 11: omniview.resource.v2.Value.map_value:type_name -> omniview.resource.v2.MapValue
-	14, // 12: omniview.resource.v2.SchemaDocument.reference:type_name -> omniview.resource.v2.SchemaDocumentReference
-	14, // 13: omniview.resource.v2.SchemaBinding.document_ref:type_name -> omniview.resource.v2.SchemaDocumentReference
-	7,  // 14: omniview.resource.v2.Capability.scope:type_name -> omniview.resource.v2.QueryScope
-	18, // 15: omniview.resource.v2.ResourceType.identity_dimensions:type_name -> omniview.resource.v2.Dimension
-	18, // 16: omniview.resource.v2.ResourceType.query_dimensions:type_name -> omniview.resource.v2.Dimension
-	17, // 17: omniview.resource.v2.ResourceType.representations:type_name -> omniview.resource.v2.Representation
-	19, // 18: omniview.resource.v2.ResourceType.capabilities:type_name -> omniview.resource.v2.Capability
-	33, // 19: omniview.resource.v2.ResourceType.native_authority_hint:type_name -> omniview.resource.v2.NativeAuthorityHint
-	20, // 20: omniview.resource.v2.ResourceType.native_queries:type_name -> omniview.resource.v2.NativeQueryDescriptor
-	21, // 21: omniview.resource.v2.ResourceType.facts:type_name -> omniview.resource.v2.FactField
-	34, // 22: omniview.resource.v2.ResourceType.environment:type_name -> omniview.resource.v2.EnvironmentIdentity
-	35, // 23: omniview.resource.v2.ResourceType.history:type_name -> omniview.resource.v2.HistoryPolicy
-	29, // 24: omniview.resource.v2.ResourceType.keys:type_name -> omniview.resource.v2.KeyField
-	24, // 25: omniview.resource.v2.ResourceType.presentation:type_name -> omniview.resource.v2.TypePresentation
-	27, // 26: omniview.resource.v2.TypePresentation.columns:type_name -> omniview.resource.v2.ColumnHint
-	23, // 27: omniview.resource.v2.TypePresentation.created_field:type_name -> omniview.resource.v2.FieldPath
-	23, // 28: omniview.resource.v2.TypePresentation.status_field:type_name -> omniview.resource.v2.FieldPath
-	26, // 29: omniview.resource.v2.TypePresentation.status_roles:type_name -> omniview.resource.v2.StatusRole
-	28, // 30: omniview.resource.v2.TypePresentation.conditions_field:type_name -> omniview.resource.v2.ConditionsHint
-	23, // 31: omniview.resource.v2.TypePresentation.read_only_paths:type_name -> omniview.resource.v2.FieldPath
-	25, // 32: omniview.resource.v2.TypePresentation.status_conditions:type_name -> omniview.resource.v2.StatusCondition
-	23, // 33: omniview.resource.v2.TypePresentation.leaving_field:type_name -> omniview.resource.v2.FieldPath
-	23, // 34: omniview.resource.v2.ColumnHint.path:type_name -> omniview.resource.v2.FieldPath
-	23, // 35: omniview.resource.v2.ConditionsHint.path:type_name -> omniview.resource.v2.FieldPath
-	30, // 36: omniview.resource.v2.KeyField.when:type_name -> omniview.resource.v2.KeyCondition
-	22, // 37: omniview.resource.v2.Catalog.types:type_name -> omniview.resource.v2.ResourceType
-	42, // 38: omniview.resource.v2.Catalog.coverage:type_name -> omniview.resource.v2.Coverage
-	31, // 39: omniview.resource.v2.Catalog.key_kinds:type_name -> omniview.resource.v2.KeyKind
-	32, // 40: omniview.resource.v2.Catalog.connection_keys:type_name -> omniview.resource.v2.ConnectionKey
-	2,  // 41: omniview.resource.v2.CatalogRequest.route:type_name -> omniview.resource.v2.AccessRoute
-	2,  // 42: omniview.resource.v2.ReadTarget.route:type_name -> omniview.resource.v2.AccessRoute
-	7,  // 43: omniview.resource.v2.ReadTarget.scope:type_name -> omniview.resource.v2.QueryScope
-	2,  // 44: omniview.resource.v2.GetInput.route:type_name -> omniview.resource.v2.AccessRoute
-	3,  // 45: omniview.resource.v2.GetInput.reference:type_name -> omniview.resource.v2.ResourceReference
-	38, // 46: omniview.resource.v2.EnumerateInput.target:type_name -> omniview.resource.v2.ReadTarget
-	38, // 47: omniview.resource.v2.NativeQueryInput.target:type_name -> omniview.resource.v2.ReadTarget
-	13, // 48: omniview.resource.v2.NativeQueryInput.query:type_name -> omniview.resource.v2.Value
-	45, // 49: omniview.resource.v2.FactStringMap.entries:type_name -> omniview.resource.v2.FactMapEntry
-	44, // 50: omniview.resource.v2.FactValue.strings_value:type_name -> omniview.resource.v2.FactStrings
-	46, // 51: omniview.resource.v2.FactValue.string_map_value:type_name -> omniview.resource.v2.FactStringMap
-	47, // 52: omniview.resource.v2.FactEntry.value:type_name -> omniview.resource.v2.FactValue
-	48, // 53: omniview.resource.v2.DerivedPart.facts:type_name -> omniview.resource.v2.FactEntry
-	3,  // 54: omniview.resource.v2.DerivedLink.target:type_name -> omniview.resource.v2.ResourceReference
-	48, // 55: omniview.resource.v2.DerivedLink.facts:type_name -> omniview.resource.v2.FactEntry
-	48, // 56: omniview.resource.v2.DerivedFacts.facts:type_name -> omniview.resource.v2.FactEntry
-	49, // 57: omniview.resource.v2.DerivedFacts.parts:type_name -> omniview.resource.v2.DerivedPart
-	50, // 58: omniview.resource.v2.DerivedFacts.links:type_name -> omniview.resource.v2.DerivedLink
-	3,  // 59: omniview.resource.v2.Record.reference:type_name -> omniview.resource.v2.ResourceReference
-	13, // 60: omniview.resource.v2.Record.body:type_name -> omniview.resource.v2.Value
-	17, // 61: omniview.resource.v2.Record.representation:type_name -> omniview.resource.v2.Representation
-	42, // 62: omniview.resource.v2.Record.coverage:type_name -> omniview.resource.v2.Coverage
-	51, // 63: omniview.resource.v2.Record.derived:type_name -> omniview.resource.v2.DerivedFacts
-	52, // 64: omniview.resource.v2.SourcePage.records:type_name -> omniview.resource.v2.Record
-	43, // 65: omniview.resource.v2.SourcePage.count:type_name -> omniview.resource.v2.Count
-	42, // 66: omniview.resource.v2.SourcePage.coverage:type_name -> omniview.resource.v2.Coverage
-	2,  // 67: omniview.resource.v2.MutationInput.route:type_name -> omniview.resource.v2.AccessRoute
-	3,  // 68: omniview.resource.v2.MutationInput.reference:type_name -> omniview.resource.v2.ResourceReference
-	13, // 69: omniview.resource.v2.MutationInput.input:type_name -> omniview.resource.v2.Value
-	55, // 70: omniview.resource.v2.MutationInput.patch:type_name -> omniview.resource.v2.FieldChange
-	23, // 71: omniview.resource.v2.FieldChange.path:type_name -> omniview.resource.v2.FieldPath
-	13, // 72: omniview.resource.v2.FieldChange.value:type_name -> omniview.resource.v2.Value
-	13, // 73: omniview.resource.v2.FieldChange.expected:type_name -> omniview.resource.v2.Value
-	7,  // 74: omniview.resource.v2.TypeActionTarget.scope:type_name -> omniview.resource.v2.QueryScope
-	2,  // 75: omniview.resource.v2.ActionInput.route:type_name -> omniview.resource.v2.AccessRoute
-	3,  // 76: omniview.resource.v2.ActionInput.reference:type_name -> omniview.resource.v2.ResourceReference
-	13, // 77: omniview.resource.v2.ActionInput.input:type_name -> omniview.resource.v2.Value
-	56, // 78: omniview.resource.v2.ActionInput.type_target:type_name -> omniview.resource.v2.TypeActionTarget
-	37, // 79: omniview.resource.v2.Request.catalog_request:type_name -> omniview.resource.v2.CatalogRequest
-	39, // 80: omniview.resource.v2.Request.get:type_name -> omniview.resource.v2.GetInput
-	40, // 81: omniview.resource.v2.Request.enumerate:type_name -> omniview.resource.v2.EnumerateInput
-	41, // 82: omniview.resource.v2.Request.native_query:type_name -> omniview.resource.v2.NativeQueryInput
-	54, // 83: omniview.resource.v2.Request.mutate:type_name -> omniview.resource.v2.MutationInput
-	57, // 84: omniview.resource.v2.Request.action:type_name -> omniview.resource.v2.ActionInput
-	61, // 85: omniview.resource.v2.Request.connection:type_name -> omniview.resource.v2.ConnectionInput
-	58, // 86: omniview.resource.v2.Request.features:type_name -> omniview.resource.v2.FeatureRequest
-	36, // 87: omniview.resource.v2.Response.catalog:type_name -> omniview.resource.v2.Catalog
-	52, // 88: omniview.resource.v2.Response.record:type_name -> omniview.resource.v2.Record
-	53, // 89: omniview.resource.v2.Response.page:type_name -> omniview.resource.v2.SourcePage
-	13, // 90: omniview.resource.v2.Response.value:type_name -> omniview.resource.v2.Value
-	62, // 91: omniview.resource.v2.Response.connection:type_name -> omniview.resource.v2.ConnectionOutput
-	59, // 92: omniview.resource.v2.Response.features:type_name -> omniview.resource.v2.FeatureSet
-	60, // 93: omniview.resource.v2.ResourceProvider.Call:input_type -> omniview.resource.v2.Request
-	63, // 94: omniview.resource.v2.ResourceProvider.Call:output_type -> omniview.resource.v2.Response
-	94, // [94:95] is the sub-list for method output_type
-	93, // [93:94] is the sub-list for method input_type
-	93, // [93:93] is the sub-list for extension type_name
-	93, // [93:93] is the sub-list for extension extendee
-	0,  // [0:93] is the sub-list for field type_name
+	0,   // 0: omniview.resource.v2.ResourceAddress.scope:type_name -> omniview.resource.v2.ScopeEntry
+	1,   // 1: omniview.resource.v2.ResourceReference.address:type_name -> omniview.resource.v2.ResourceAddress
+	4,   // 2: omniview.resource.v2.ScopeConstraint.any:type_name -> omniview.resource.v2.AnyScope
+	5,   // 3: omniview.resource.v2.ScopeConstraint.one_of:type_name -> omniview.resource.v2.OneOfScope
+	6,   // 4: omniview.resource.v2.QueryScope.constraints:type_name -> omniview.resource.v2.ScopeConstraint
+	13,  // 5: omniview.resource.v2.ListValue.values:type_name -> omniview.resource.v2.Value
+	12,  // 6: omniview.resource.v2.MapValue.entries:type_name -> omniview.resource.v2.ValueEntry
+	13,  // 7: omniview.resource.v2.ValueEntry.value:type_name -> omniview.resource.v2.Value
+	8,   // 8: omniview.resource.v2.Value.null_value:type_name -> omniview.resource.v2.NullValue
+	9,   // 9: omniview.resource.v2.Value.timestamp_value:type_name -> omniview.resource.v2.TimestampValue
+	10,  // 10: omniview.resource.v2.Value.list_value:type_name -> omniview.resource.v2.ListValue
+	11,  // 11: omniview.resource.v2.Value.map_value:type_name -> omniview.resource.v2.MapValue
+	14,  // 12: omniview.resource.v2.SchemaDocument.reference:type_name -> omniview.resource.v2.SchemaDocumentReference
+	14,  // 13: omniview.resource.v2.SchemaBinding.document_ref:type_name -> omniview.resource.v2.SchemaDocumentReference
+	7,   // 14: omniview.resource.v2.Capability.scope:type_name -> omniview.resource.v2.QueryScope
+	18,  // 15: omniview.resource.v2.ResourceType.identity_dimensions:type_name -> omniview.resource.v2.Dimension
+	18,  // 16: omniview.resource.v2.ResourceType.query_dimensions:type_name -> omniview.resource.v2.Dimension
+	17,  // 17: omniview.resource.v2.ResourceType.representations:type_name -> omniview.resource.v2.Representation
+	19,  // 18: omniview.resource.v2.ResourceType.capabilities:type_name -> omniview.resource.v2.Capability
+	33,  // 19: omniview.resource.v2.ResourceType.native_authority_hint:type_name -> omniview.resource.v2.NativeAuthorityHint
+	20,  // 20: omniview.resource.v2.ResourceType.native_queries:type_name -> omniview.resource.v2.NativeQueryDescriptor
+	21,  // 21: omniview.resource.v2.ResourceType.facts:type_name -> omniview.resource.v2.FactField
+	34,  // 22: omniview.resource.v2.ResourceType.environment:type_name -> omniview.resource.v2.EnvironmentIdentity
+	35,  // 23: omniview.resource.v2.ResourceType.history:type_name -> omniview.resource.v2.HistoryPolicy
+	29,  // 24: omniview.resource.v2.ResourceType.keys:type_name -> omniview.resource.v2.KeyField
+	24,  // 25: omniview.resource.v2.ResourceType.presentation:type_name -> omniview.resource.v2.TypePresentation
+	27,  // 26: omniview.resource.v2.TypePresentation.columns:type_name -> omniview.resource.v2.ColumnHint
+	23,  // 27: omniview.resource.v2.TypePresentation.created_field:type_name -> omniview.resource.v2.FieldPath
+	23,  // 28: omniview.resource.v2.TypePresentation.status_field:type_name -> omniview.resource.v2.FieldPath
+	26,  // 29: omniview.resource.v2.TypePresentation.status_roles:type_name -> omniview.resource.v2.StatusRole
+	28,  // 30: omniview.resource.v2.TypePresentation.conditions_field:type_name -> omniview.resource.v2.ConditionsHint
+	23,  // 31: omniview.resource.v2.TypePresentation.read_only_paths:type_name -> omniview.resource.v2.FieldPath
+	25,  // 32: omniview.resource.v2.TypePresentation.status_conditions:type_name -> omniview.resource.v2.StatusCondition
+	23,  // 33: omniview.resource.v2.TypePresentation.leaving_field:type_name -> omniview.resource.v2.FieldPath
+	23,  // 34: omniview.resource.v2.ColumnHint.path:type_name -> omniview.resource.v2.FieldPath
+	23,  // 35: omniview.resource.v2.ConditionsHint.path:type_name -> omniview.resource.v2.FieldPath
+	30,  // 36: omniview.resource.v2.KeyField.when:type_name -> omniview.resource.v2.KeyCondition
+	22,  // 37: omniview.resource.v2.Catalog.types:type_name -> omniview.resource.v2.ResourceType
+	42,  // 38: omniview.resource.v2.Catalog.coverage:type_name -> omniview.resource.v2.Coverage
+	31,  // 39: omniview.resource.v2.Catalog.key_kinds:type_name -> omniview.resource.v2.KeyKind
+	32,  // 40: omniview.resource.v2.Catalog.connection_keys:type_name -> omniview.resource.v2.ConnectionKey
+	2,   // 41: omniview.resource.v2.CatalogRequest.route:type_name -> omniview.resource.v2.AccessRoute
+	2,   // 42: omniview.resource.v2.ReadTarget.route:type_name -> omniview.resource.v2.AccessRoute
+	7,   // 43: omniview.resource.v2.ReadTarget.scope:type_name -> omniview.resource.v2.QueryScope
+	2,   // 44: omniview.resource.v2.GetInput.route:type_name -> omniview.resource.v2.AccessRoute
+	3,   // 45: omniview.resource.v2.GetInput.reference:type_name -> omniview.resource.v2.ResourceReference
+	38,  // 46: omniview.resource.v2.EnumerateInput.target:type_name -> omniview.resource.v2.ReadTarget
+	38,  // 47: omniview.resource.v2.NativeQueryInput.target:type_name -> omniview.resource.v2.ReadTarget
+	13,  // 48: omniview.resource.v2.NativeQueryInput.query:type_name -> omniview.resource.v2.Value
+	45,  // 49: omniview.resource.v2.FactStringMap.entries:type_name -> omniview.resource.v2.FactMapEntry
+	44,  // 50: omniview.resource.v2.FactValue.strings_value:type_name -> omniview.resource.v2.FactStrings
+	46,  // 51: omniview.resource.v2.FactValue.string_map_value:type_name -> omniview.resource.v2.FactStringMap
+	47,  // 52: omniview.resource.v2.FactEntry.value:type_name -> omniview.resource.v2.FactValue
+	48,  // 53: omniview.resource.v2.DerivedPart.facts:type_name -> omniview.resource.v2.FactEntry
+	3,   // 54: omniview.resource.v2.DerivedLink.target:type_name -> omniview.resource.v2.ResourceReference
+	48,  // 55: omniview.resource.v2.DerivedLink.facts:type_name -> omniview.resource.v2.FactEntry
+	48,  // 56: omniview.resource.v2.DerivedFacts.facts:type_name -> omniview.resource.v2.FactEntry
+	49,  // 57: omniview.resource.v2.DerivedFacts.parts:type_name -> omniview.resource.v2.DerivedPart
+	50,  // 58: omniview.resource.v2.DerivedFacts.links:type_name -> omniview.resource.v2.DerivedLink
+	3,   // 59: omniview.resource.v2.Record.reference:type_name -> omniview.resource.v2.ResourceReference
+	13,  // 60: omniview.resource.v2.Record.body:type_name -> omniview.resource.v2.Value
+	17,  // 61: omniview.resource.v2.Record.representation:type_name -> omniview.resource.v2.Representation
+	42,  // 62: omniview.resource.v2.Record.coverage:type_name -> omniview.resource.v2.Coverage
+	51,  // 63: omniview.resource.v2.Record.derived:type_name -> omniview.resource.v2.DerivedFacts
+	52,  // 64: omniview.resource.v2.SourcePage.records:type_name -> omniview.resource.v2.Record
+	43,  // 65: omniview.resource.v2.SourcePage.count:type_name -> omniview.resource.v2.Count
+	42,  // 66: omniview.resource.v2.SourcePage.coverage:type_name -> omniview.resource.v2.Coverage
+	2,   // 67: omniview.resource.v2.MutationInput.route:type_name -> omniview.resource.v2.AccessRoute
+	3,   // 68: omniview.resource.v2.MutationInput.reference:type_name -> omniview.resource.v2.ResourceReference
+	13,  // 69: omniview.resource.v2.MutationInput.input:type_name -> omniview.resource.v2.Value
+	55,  // 70: omniview.resource.v2.MutationInput.patch:type_name -> omniview.resource.v2.FieldChange
+	23,  // 71: omniview.resource.v2.FieldChange.path:type_name -> omniview.resource.v2.FieldPath
+	13,  // 72: omniview.resource.v2.FieldChange.value:type_name -> omniview.resource.v2.Value
+	13,  // 73: omniview.resource.v2.FieldChange.expected:type_name -> omniview.resource.v2.Value
+	7,   // 74: omniview.resource.v2.TypeActionTarget.scope:type_name -> omniview.resource.v2.QueryScope
+	2,   // 75: omniview.resource.v2.ActionInput.route:type_name -> omniview.resource.v2.AccessRoute
+	3,   // 76: omniview.resource.v2.ActionInput.reference:type_name -> omniview.resource.v2.ResourceReference
+	13,  // 77: omniview.resource.v2.ActionInput.input:type_name -> omniview.resource.v2.Value
+	56,  // 78: omniview.resource.v2.ActionInput.type_target:type_name -> omniview.resource.v2.TypeActionTarget
+	3,   // 79: omniview.resource.v2.ActionInput.chosen:type_name -> omniview.resource.v2.ResourceReference
+	13,  // 80: omniview.resource.v2.PlanChange.value:type_name -> omniview.resource.v2.Value
+	3,   // 81: omniview.resource.v2.PlanTarget.reference:type_name -> omniview.resource.v2.ResourceReference
+	58,  // 82: omniview.resource.v2.PlanTarget.changes:type_name -> omniview.resource.v2.PlanChange
+	3,   // 83: omniview.resource.v2.PlanSkip.reference:type_name -> omniview.resource.v2.ResourceReference
+	59,  // 84: omniview.resource.v2.ActionPlan.targets:type_name -> omniview.resource.v2.PlanTarget
+	60,  // 85: omniview.resource.v2.ActionPlan.skipped:type_name -> omniview.resource.v2.PlanSkip
+	37,  // 86: omniview.resource.v2.Request.catalog_request:type_name -> omniview.resource.v2.CatalogRequest
+	39,  // 87: omniview.resource.v2.Request.get:type_name -> omniview.resource.v2.GetInput
+	40,  // 88: omniview.resource.v2.Request.enumerate:type_name -> omniview.resource.v2.EnumerateInput
+	41,  // 89: omniview.resource.v2.Request.native_query:type_name -> omniview.resource.v2.NativeQueryInput
+	54,  // 90: omniview.resource.v2.Request.mutate:type_name -> omniview.resource.v2.MutationInput
+	57,  // 91: omniview.resource.v2.Request.action:type_name -> omniview.resource.v2.ActionInput
+	65,  // 92: omniview.resource.v2.Request.connection:type_name -> omniview.resource.v2.ConnectionInput
+	62,  // 93: omniview.resource.v2.Request.features:type_name -> omniview.resource.v2.FeatureRequest
+	36,  // 94: omniview.resource.v2.Response.catalog:type_name -> omniview.resource.v2.Catalog
+	52,  // 95: omniview.resource.v2.Response.record:type_name -> omniview.resource.v2.Record
+	53,  // 96: omniview.resource.v2.Response.page:type_name -> omniview.resource.v2.SourcePage
+	13,  // 97: omniview.resource.v2.Response.value:type_name -> omniview.resource.v2.Value
+	66,  // 98: omniview.resource.v2.Response.connection:type_name -> omniview.resource.v2.ConnectionOutput
+	63,  // 99: omniview.resource.v2.Response.features:type_name -> omniview.resource.v2.FeatureSet
+	61,  // 100: omniview.resource.v2.Response.plan:type_name -> omniview.resource.v2.ActionPlan
+	64,  // 101: omniview.resource.v2.ResourceProvider.Call:input_type -> omniview.resource.v2.Request
+	67,  // 102: omniview.resource.v2.ResourceProvider.Call:output_type -> omniview.resource.v2.Response
+	102, // [102:103] is the sub-list for method output_type
+	101, // [101:102] is the sub-list for method input_type
+	101, // [101:101] is the sub-list for extension type_name
+	101, // [101:101] is the sub-list for extension extendee
+	0,   // [0:101] is the sub-list for field type_name
 }
 
 func init() { file_proto_resource_v2_domain_proto_init() }
@@ -5388,7 +5706,7 @@ func file_proto_resource_v2_domain_proto_init() {
 	file_proto_resource_v2_domain_proto_msgTypes[53].OneofWrappers = []any{}
 	file_proto_resource_v2_domain_proto_msgTypes[54].OneofWrappers = []any{}
 	file_proto_resource_v2_domain_proto_msgTypes[57].OneofWrappers = []any{}
-	file_proto_resource_v2_domain_proto_msgTypes[60].OneofWrappers = []any{
+	file_proto_resource_v2_domain_proto_msgTypes[64].OneofWrappers = []any{
 		(*Request_CatalogRequest)(nil),
 		(*Request_Get)(nil),
 		(*Request_Enumerate)(nil),
@@ -5398,7 +5716,7 @@ func file_proto_resource_v2_domain_proto_init() {
 		(*Request_Connection)(nil),
 		(*Request_Features)(nil),
 	}
-	file_proto_resource_v2_domain_proto_msgTypes[63].OneofWrappers = []any{
+	file_proto_resource_v2_domain_proto_msgTypes[67].OneofWrappers = []any{
 		(*Response_Catalog)(nil),
 		(*Response_Record)(nil),
 		(*Response_Page)(nil),
@@ -5406,6 +5724,7 @@ func file_proto_resource_v2_domain_proto_init() {
 		(*Response_Connection)(nil),
 		(*Response_Features)(nil),
 		(*Response_PreviewJson)(nil),
+		(*Response_Plan)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -5413,7 +5732,7 @@ func file_proto_resource_v2_domain_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_resource_v2_domain_proto_rawDesc), len(file_proto_resource_v2_domain_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   64,
+			NumMessages:   68,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

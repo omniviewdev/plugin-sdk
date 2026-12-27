@@ -29,10 +29,10 @@ func TestReversedByIsCheckedForConnectionAndPluginActions(t *testing.T) {
 	for _, scope := range []sdkaction.Scope{sdkaction.ScopeConnection, sdkaction.ScopePlugin} {
 		actions := suspendAndResume()
 		actions[0].Scope, actions[1].Scope = scope, scope
-		require.NoError(t, validateActionRegistration(actions, scope, true, false, false, false), scope)
-		require.Error(t, validateActionRegistration(actions[:1], scope, true, false, false, false), scope)
+		require.NoError(t, validateActionRegistration(actions, scope, true, false, false, false, false), scope)
+		require.Error(t, validateActionRegistration(actions[:1], scope, true, false, false, false, false), scope)
 		actions[1].ReversedBy = "suspend"
-		require.Error(t, validateActionRegistration(actions, scope, true, false, false, false), scope)
+		require.Error(t, validateActionRegistration(actions, scope, true, false, false, false, false), scope)
 	}
 }
 

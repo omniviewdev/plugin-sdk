@@ -132,6 +132,8 @@ type Registration[ClientT any] struct {
 	// on the framework-owned channel and returns, as StreamingActioner describes. A
 	// streaming request to a registration without it is UNSUPPORTED.
 	StreamAction func(context.Context, *ClientT, ActionRequest, chan<- sdkaction.Event[Value, ResourceOperationError, ActivityPresentation]) error
+	// planAction plans the actions of a connection registration that accept chosen objects.
+	planAction func(context.Context, *ClientT, ActionRequest) (ActionPlan, error)
 	// Actions declares instance and type actions on this type. Executable actions
 	// name the lane served by Action or StreamAction.
 	Actions []sdkaction.Descriptor
@@ -163,6 +165,11 @@ type ConnectionActionRegistration[ClientT any] struct {
 	// ActionAccess answers the provider arm of availability, as Registration's does.
 	// A descriptor in Actions that declares Availability.Provider needs it.
 	ActionAccess func(context.Context, *ClientT, ActionAccessRequest) ([]ActionAccess, error)
+	// PlanAction answers what an action that accepts chosen objects (Descriptor.Accepts) would change: the host asks it,
+	// shows the answer to a person and, on a yes, writes it. Such an action has no run. The call borrows the owner's
+	// connection (hostconnections.FromContext) to read it, and can write nothing through it. A descriptor in Actions
+	// that declares Accepts needs it, and a registration that has it and declares none is refused.
+	PlanAction func(context.Context, *ClientT, ActionRequest) (ActionPlan, error)
 }
 
 // PluginActionRegistration binds plugin-scoped actions, whose requests name
