@@ -3,6 +3,12 @@
 The contract changes of each release of the SDK, from the snapshots of its surfaces (pkg/contract/snapshots).
 Written by hack/release.sh; do not edit a section by hand.
 
+## v0.78.0 - 2026-12-27
+
+### Contract changes
+
+- `sdk/resource@5`: revision 22 → 23, 3 items added
+
 ## v0.73.0 - 2026-12-25
 
 ### Contract changes
