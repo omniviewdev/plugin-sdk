@@ -27,7 +27,7 @@ missing.yaml:1: /kind: The member kind is missing. Fix: Write kind: detail.
 missing.yaml:1: /type: The member type is missing. Fix: Write the one type that the view is for, as its catalog writes it.
 missing.yaml:1: /sections: The member sections is missing. Fix: Add sections with one section or more.
 no-sections.yaml:4: /sections: This list is empty. Fix: Add one of the sections, or remove what holds the list.
-not-yaml.yaml:4: The file is not valid YAML. Fix: Correct the YAML at this line.
+not-yaml.yaml:4: The file is not valid YAML: a value is missing, or a [ or { is not closed. Fix: Write the value, or close the [ or {.
 number-key.yaml:5: /sections/0: A key is not a text. Fix: Put it in quotes, as in {"True": healthy}.
 paths.yaml:9: /sections/0/rows/0/value: A path is an RFC 6901 pointer, which begins with /. Fix: Write a path such as /spec/name.
 paths.yaml:10: /sections/0/rows/1/value: A path is at most 16 plain keys of 256 bytes. A key holds no *, ?, [, ] or invisible character and is not __proto__, constructor or prototype. Fix: Write a path such as /spec/name.
