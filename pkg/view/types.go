@@ -224,6 +224,9 @@ type Section struct {
 	Items Path `json:"items,omitempty"`
 	// Columns are the columns of a table section.
 	Columns []Column `json:"columns,omitempty"`
+	// skipped is the number of sections of the file before this one that were left out, so that a place in the file is
+	// still said right.
+	skipped int
 }
 
 // Row is a label over one value.
