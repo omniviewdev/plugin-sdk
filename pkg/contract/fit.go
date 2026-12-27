@@ -1,8 +1,8 @@
 package contract
 
 // Fit says which way a plugin does not fit a build, or that it does, or that nothing can be said. It is made from all
-// the findings of a check, before they are cut to MaxFindings. A host refuses on the Fit and not on the verdict: a
-// facts file that cannot be used has the verdict fail, and the Fit unknown.
+// the findings of a check, before they are cut to MaxFindings. A host refuses on the Fit (Refuses) and not on the
+// verdict: a facts file that cannot be used has the verdict fail, and the Fit unknown.
 type Fit string
 
 // The fits.
@@ -19,6 +19,10 @@ const (
 	// be looked up.
 	FitUnknown Fit = "unknown"
 )
+
+// Refuses is whether a host is to refuse the plugin: it is too new, too old or misses a part. A plugin that was not
+// judged is not refused, nor is a value that this build does not know.
+func (f Fit) Refuses() bool { return f == FitTooNew || f == FitTooOld || f == FitMissing }
 
 // Words is what follows the name of a plugin that does not fit, the same wherever it is said. It is empty for a plugin
 // that fits and for one that was not judged.

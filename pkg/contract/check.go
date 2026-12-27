@@ -18,7 +18,7 @@ import (
 //   - It reads nothing but its arguments: no file, no network. The embedded index and snapshots are memory, and each
 //     is parsed once per process.
 //   - The answer is conservative. A surface or item the index lacks, another major, and a revision above the build's
-//     are errors, and an error is a refusal; a plugin with no facts, an index that cannot be believed and an item that
+//     are errors, and an error fails the verdict; a plugin with no facts, an index that cannot be believed and an item that
 //     cannot be resolved are not the plugin's fault and are not refused, but they are never a pass: the verdict is
 //     unverified and a finding says why.
 //
@@ -77,7 +77,8 @@ func markedNegotiated(surface, key string) bool { return sdkMarkers()[surface][k
 
 // CheckDocument checks the facts file of a plugin archive against an index. document is the bytes of contract.json, or
 // nil when the archive has none, which is K007 and not a refusal. A file that is there and cannot be read, an empty
-// one included, is a refusal (contract.facts-invalid): the archive is defective. subject names the plugin for a report
+// one included, fails the verdict (contract.facts-invalid): the archive is defective. The Fit is then unknown, so a
+// host does not refuse it. subject names the plugin for a report
 // that has no readable facts; it is written only if it is fit to be.
 func CheckDocument(subject Plugin, document []byte, index Index) VerifyReport {
 	return checkDocument(subject, document, index, embeddedDetails)

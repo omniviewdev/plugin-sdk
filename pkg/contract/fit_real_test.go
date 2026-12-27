@@ -73,7 +73,7 @@ func TestRealPluginsAgainstRealBuilds(t *testing.T) {
 				require.NoError(t, read)
 				report := contract.CheckDocumentWithFolder(contract.Plugin{}, data, index, folder)
 				require.Equal(t, want[commit], report.Fit, "%s %v", report.Reason, report.Findings)
-				require.Equal(t, want[commit] != fits, report.Refused(), report.Findings)
+				require.Equal(t, want[commit] != fits, report.Fit.Refuses(), report.Findings)
 			})
 		}
 	}

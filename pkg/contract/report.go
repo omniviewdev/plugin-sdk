@@ -60,7 +60,8 @@ type VerifyReport struct {
 	Reason string `json:"-"`
 }
 
-// Refused is whether a host is to refuse the plugin: the verdict is fail. An unverified plugin is not refused.
+// Refused is whether the verdict is fail, which is what `ov plugin verify` and `ov plugin pack` go by: there the
+// author can fix what is wrong. A host goes by Fit.Refuses, which never refuses for a file it cannot read.
 func (r VerifyReport) Refused() bool { return r.Verdict == VerifyFail }
 
 // Add is the report with more findings, from another stage (the manifest's K009, for one). The findings are bounded

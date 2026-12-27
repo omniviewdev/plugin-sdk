@@ -80,6 +80,7 @@ func TestFitSaysWhichWay(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			report := contract.Check(fitFacts(c.uses...), app)
 			require.Equal(t, c.fit, report.Fit)
+			require.Equal(t, c.fit != contract.FitFits, report.Fit.Refuses())
 			if c.reason != "" {
 				require.Equal(t, c.reason, report.Reason)
 			}
@@ -150,6 +151,7 @@ func TestFitIsUnknownWhenNothingWasJudged(t *testing.T) {
 			report := contract.CheckDocument(subject, c.document, app)
 			require.Equal(t, c.verdict, report.Verdict)
 			require.Equal(t, contract.FitUnknown, report.Fit)
+			require.False(t, report.Fit.Refuses())
 		})
 	}
 	require.Equal(t, contract.FitUnknown, contract.Check(fitFacts(), contract.Index{}).Fit, "no index")
