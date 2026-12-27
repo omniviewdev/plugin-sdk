@@ -15,6 +15,7 @@ func toTypePresentation(v *TypePresentation) *resourcepb.TypePresentation {
 	p := &resourcepb.TypePresentation{
 		CreatedField: toFieldPath(v.CreatedField),
 		StatusField:  toFieldPath(v.StatusField),
+		LeavingField: toFieldPath(v.LeavingField),
 		Group:        v.Group,
 		List:         string(v.List),
 	}
@@ -114,6 +115,7 @@ func (d *adapterDecoder) presentation(p *resourcepb.TypePresentation) *TypePrese
 	v := &TypePresentation{
 		CreatedField:     d.fieldPath(p.GetCreatedField()),
 		StatusField:      d.fieldPath(p.GetStatusField()),
+		LeavingField:     d.fieldPath(p.GetLeavingField()),
 		Columns:          d.columnHints(p.GetColumns()),
 		StatusRoles:      d.statusRoles(p.GetStatusRoles()),
 		StatusConditions: d.statusConditions(p.GetStatusConditions()),

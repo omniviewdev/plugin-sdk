@@ -50,6 +50,8 @@ type catalogProjection struct {
 	typePresentation bool
 	// statusConditions: TypePresentation.StatusConditions.
 	statusConditions bool
+	// leavingField: TypePresentation.LeavingField.
+	leavingField bool
 	// conditionsWithoutStatus: ConditionsHint.WithoutStatus and the hint that says it.
 	conditionsWithoutStatus bool
 	// agentValues: ResourceType.AgentValues.
@@ -84,6 +86,7 @@ func catalogProjectionOf(ctx context.Context, features resourcev2.FeatureSet) ca
 		typePlural:              announcesFeature(ctx, resourcev2.FeatureTypePlural),
 		typePresentation:        announcesFeature(ctx, resourcev2.FeatureTypePresentation),
 		statusConditions:        announcesFeature(ctx, resourcev2.FeatureStatusConditions),
+		leavingField:            announcesFeature(ctx, resourcev2.FeatureLeavingField),
 		conditionsWithoutStatus: announcesFeature(ctx, resourcev2.FeatureConditionsWithoutStatus),
 		agentValues:             announcesFeature(ctx, resourcev2.FeatureAgentValues),
 		dryRun:                  announcesFeature(ctx, resourcev2.FeatureMutationDryRun),

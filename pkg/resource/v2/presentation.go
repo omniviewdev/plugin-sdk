@@ -115,6 +115,13 @@ type TypePresentation struct {
 	//
 	// It travels only to a host that announced FeatureStatusConditions.
 	StatusConditions []StatusCondition `budget:"free-when-absent" json:"statusConditions,omitempty"`
+	// LeavingField is where the time is at which the object was asked to go, as a time of RFC 3339. While a record has
+	// a value there, a host says Deleting for its status, over every condition and StatusField, with since when. The word
+	// and its role are the host's: neutral at first, a warning once it has taken longer than the host allows. Declare
+	// it for a type whose objects stay until something lets them go.
+	//
+	// It travels only to a host that announced FeatureLeavingField.
+	LeavingField FieldPath `budget:"free-when-absent" json:"leavingField,omitempty"`
 	// ReadOnlyPaths are the paths the server owns: a person never writes them, and
 	// a diff of an edit leaves them out. At most MaxPresentationReadOnlyPaths.
 	ReadOnlyPaths []FieldPath `json:"readOnlyPaths,omitempty"`
@@ -194,6 +201,9 @@ func (p *TypePresentation) Validate() error {
 		return err
 	}
 	if err := validateOptionalPath(p.StatusField); err != nil {
+		return err
+	}
+	if err := validateOptionalPath(p.LeavingField); err != nil {
 		return err
 	}
 	if err := validateStatusRoles(p.StatusRoles); err != nil {

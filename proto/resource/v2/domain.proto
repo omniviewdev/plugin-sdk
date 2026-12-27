@@ -242,6 +242,10 @@ message TypePresentation {
   // The conditions that give the status word, in the order they are looked for.
   // At most 4. Sent only to a host that announced "statusConditions".
   repeated StatusCondition status_conditions = 9;
+
+  // Where the time is at which an object was asked to go. While a record has a value there, a host says that the object
+  // is being deleted, over its status.
+  FieldPath leaving_field = 10;
 }
 
 // StatusCondition names one condition type and the status word for each outcome
