@@ -11,6 +11,7 @@ import (
 	"cel.dev/cel-go/common/types"
 	"cel.dev/cel-go/common/types/traits"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/celprofile"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -96,6 +97,7 @@ func (b *binding) verdicts(
 	b.meter, b.reasonMeter = meter{spent: 0}, meter{spent: 0}
 	clear(b.act.bound)
 	clear(b.evalMemo)
+	b.unread, b.blocked = b.unread[:0], noFailure()
 	b.now = r.now
 	b.act = activation{self: b.self, params: r.params, now: nil, element: nil, as: "", bound: b.act.bound}
 	if p.check.step > 0 {
@@ -138,7 +140,11 @@ func (b *binding) verdicts(
 				Evaluation{Check: p.check.data.ID, Part: nil, Result: cleared},
 			), 0, nil
 		}
-		return append(dst, Evaluation{Check: p.check.data.ID, Part: nil, Result: b.judge(ctx, p)}), b.meter.spent, nil
+		result := b.judge(ctx, p)
+		if b.blocked.failed() {
+			return append(dst, b.unknown(p, b.blocked)), b.meter.spent, nil
+		}
+		return append(dst, Evaluation{Check: p.check.data.ID, Part: nil, Result: result}), b.meter.spent, nil
 	}
 	return b.judgeEach(ctx, p, r.fired, dst)
 }
@@ -149,7 +155,7 @@ func (b *binding) verdicts(
 func (b *binding) judge(ctx context.Context, p *Program) check.Result {
 	before := b.meter.spent
 	var result check.Result
-	value, fail := b.run(p.when)
+	value, fail := b.decide(ctx, p, p.when, true)
 	switch {
 	case fail.failed():
 		result = unknownResult(fail)
@@ -213,7 +219,7 @@ func (b *binding) judgeEach(
 ) ([]Evaluation, uint64, error) {
 	each := p.check.data.Each
 	start := len(dst)
-	value, fail := b.run(p.in)
+	value, fail := b.decide(ctx, p, p.in, false)
 	if fail.failed() {
 		return append(dst, b.unknown(p, fail)), b.meter.spent, nil
 	}
@@ -237,7 +243,18 @@ func (b *binding) judgeEach(
 	parts := make([]resourcev2.Part, 0, size)
 	clear(b.keys)
 	b.act.as = each.As
-	for i := range size {
+	// What the list itself cost, and so the meter before any element of it is judged.
+	listed := b.meter
+	for i := types.Int(0); i < size; i++ {
+		// Elements judged without the bindings run the rest of the predicate, which a binding read first may cut
+		// short: once that has cost a tenth of the budget, they are read and the list is judged from its start.
+		if len(b.unread) > 0 && b.meter.spent-listed.spent > celprofile.MaxCost/10 {
+			if b.blocked = b.load(ctx, p); b.blocked.failed() {
+				return append(dst[:start], b.unknown(p, b.blocked)), b.meter.spent, nil
+			}
+			dst, parts, b.meter, i = dst[:start], parts[:0], listed, 0
+			clear(b.keys)
+		}
 		if err := ctx.Err(); err != nil {
 			return dst[:start], 0, err
 		}
@@ -249,7 +266,7 @@ func (b *binding) judgeEach(
 		}
 		spentBefore := b.meter.spent
 		b.act.element = list.Get(i)
-		name, keyFail := b.keyOf(p)
+		name, keyFail := b.keyOf(ctx, p)
 		if keyFail.failed() {
 			return append(dst[:start], b.unknown(p, keyFail)), b.meter.spent, nil
 		}
@@ -261,6 +278,10 @@ func (b *binding) judgeEach(
 			}
 		}
 		result := b.judge(ctx, p)
+		// A binding that cannot be read leaves no element judged, as a list that cannot be.
+		if b.blocked.failed() {
+			return append(dst[:start], b.unknown(p, b.blocked)), b.meter.spent, nil
+		}
 		// The cost of an element is its key and its judgment.
 		result.Cost = b.meter.spent - spentBefore
 		dst = append(
@@ -283,8 +304,8 @@ func comparePart(a, b resourcev2.Part) int {
 
 // keyOf evaluates the key of the element in the activation: the name of its part.
 // Two elements may not have the same key, because a finding is one per part.
-func (b *binding) keyOf(p *Program) (string, failure) {
-	value, fail := b.run(p.key)
+func (b *binding) keyOf(ctx context.Context, p *Program) (string, failure) {
+	value, fail := b.decide(ctx, p, p.key, false)
 	if fail.failed() {
 		return "", fail
 	}

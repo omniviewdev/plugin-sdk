@@ -19,6 +19,7 @@ const selfFields = 2
 
 const (
 	detailSensitive = "the body of this type is sensitive and no check may read it"
+	detailBindings  = "the bindings cannot be left unread"
 	// detailSensitiveKey refuses a part whose name would be data of a sensitive subject.
 	detailSensitiveKey = "the key of each reads data of a sensitive subject"
 	detailNoBody       = "the subject has no body"
@@ -61,6 +62,10 @@ type binding struct {
 	now   time.Time
 	act   activation
 	meter meter
+	// unread are the bindings of the check in evaluation that decide something and are not read yet, and blocked is why
+	// one that was needed cannot be.
+	unread  []*cel.AttributePatternType
+	blocked failure
 	// reasonMeter is the meter of the sentences of explains, which are no part of the cost of a verdict.
 	reasonMeter meter
 	// json and keys are scratch for the evidence and for the keys of an Each list.
@@ -267,17 +272,54 @@ func (b *binding) prepare(ctx context.Context, p *Program) failure {
 			)
 		}
 	}
-	// Each binding is read once, before any program runs, so that one that cannot be read is never a clear.
-	// One that only explains names decides nothing and is not read. A subject with no reader at all is one whose
-	// host serves no bindings: one that no expression names is left out rather than unknown.
+	// No binding is read yet: decide reads them when the verdict needs them. One that only explains names decides
+	// nothing and is never read here.
+	for i := range p.check.bindings {
+		if declared := &p.check.bindings[i]; !declared.linkOnly {
+			b.unread = append(b.unread, cel.AttributePattern(declared.name))
+		}
+	}
+	return noFailure()
+}
+
+// decide runs a program that judges the subject. While the bindings are not read it is run with them unknown: what it
+// answers whatever they hold stands, and nothing is read for it. Else they are read and it is run again. For the
+// predicate only false stands, since a check that fires says what its bindings hold, and a failure never does.
+func (b *binding) decide(ctx context.Context, p *Program, prog cel.Program, predicate bool) (ref.Val, failure) {
+	if len(b.unread) == 0 {
+		return b.run(prog)
+	}
+	partial, err := cel.PartialVars(&b.act, b.unread...)
+	if err != nil {
+		return nil, failure{reason: check.ReasonInvalid, detail: detailBindings}
+	}
+	before := b.meter
+	value, fail := b.runWith(prog, partial)
+	if !fail.failed() && !types.IsUnknown(value) && (!predicate || value == types.False) {
+		return value, fail
+	}
+	// The run that decides is the one that is charged.
+	b.meter = before
+	if b.blocked = b.load(ctx, p); b.blocked.failed() {
+		return nil, b.blocked
+	}
+	return b.run(prog)
+}
+
+// load reads every binding of the check that decides something, so that one that cannot be read is never a clear. A
+// subject with no reader at all is one whose host serves no bindings: one that no expression names is left out rather
+// than unknown.
+func (b *binding) load(ctx context.Context, p *Program) failure {
+	b.unread = b.unread[:0]
 	for i := range p.check.bindings {
 		declared := &p.check.bindings[i]
 		if declared.linkOnly || (b.subject.Bindings == nil && !declared.named) {
 			continue
 		}
 		fail := b.readBinding(ctx, p, declared)
+		// The read may have outlived the context: evaluate then gives no verdict, and nothing else is asked.
 		if ctx.Err() != nil {
-			return fail
+			return failure{reason: check.ReasonUnavailable, detail: ""}
 		}
 		if fail.failed() {
 			return unknownBecause(fail.reason, "the binding "+declared.name+" cannot be read")
@@ -329,7 +371,12 @@ func (*activation) Parent() cel.Activation { return nil }
 // program fails, or when the cost of the evaluation as a whole has passed the
 // limit.
 func (b *binding) run(prog cel.Program) (ref.Val, failure) {
-	value, details, err := prog.Eval(&b.act)
+	return b.runWith(prog, &b.act)
+}
+
+// runWith is run with the activation act, which wraps that of the binding.
+func (b *binding) runWith(prog cel.Program, act cel.Activation) (ref.Val, failure) {
+	value, details, err := prog.Eval(act)
 	over := b.meter.charge(details, err)
 	switch {
 	case over:
