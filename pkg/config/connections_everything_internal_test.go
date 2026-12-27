@@ -48,10 +48,8 @@ func TestEveryTypeNeverCarriesUpdate(t *testing.T) {
 	assert.True(t, grant.Allows("update", "flux/source/git"))
 	_, err = GrantConnections(requiring([]string{"update"}, "k8s:/pods"), mixed, LendEveryType())
 	require.Error(t, err)
-	grant, err = GrantConnections(requiring([]string{"update"}, "flux/*"), mixed, LendEveryType())
-	require.NoError(t, err)
-	assert.True(t, grant.Allows("update", "flux/source/git"))
-	assert.False(t, grant.Allows("update", "flux/helm/release"), "wider than the named group")
+	_, err = GrantConnections(requiring([]string{"update"}, "flux/*"), mixed, LendEveryType())
+	require.Error(t, err, "wider than the named group")
 }
 
 // namedByExport reports whether a pattern of the export other than "*" holds the type.
@@ -100,14 +98,18 @@ func TestNamedGroupsGrantWhatTheyDid(t *testing.T) {
 	assert.False(t, grant.Allows("get", "k8s:helm.toolkit.fluxcd.io/"))
 }
 
-func TestARefusedGrantSaysNothingOfTheManifests(t *testing.T) {
-	_, err := GrantConnections(requiring([]string{"get"}, "canary/x"), exporting([]string{"get"}, "a/*"))
-	require.Error(t, err)
-	assert.NotContains(t, err.Error(), "canary")
+// The text of a refusal holds no value of a manifest; what is not exported is in Missing, for who tells a person.
+func TestARefusedGrantNamesWhatIsMissingApartFromItsText(t *testing.T) {
+	_, err := GrantConnections(requiring([]string{"get", "update"}, "a/b", "canary/x"), exporting([]string{"get"}, "a/*"))
 
-	_, err = GrantConnections(requiring([]string{"update"}, "canary/x"), exporting([]string{"get"}, "a/*", "canary/x"))
-	require.Error(t, err)
+	var refused *NotExportedError
+	require.ErrorAs(t, err, &refused)
 	assert.NotContains(t, err.Error(), "canary")
+	assert.Equal(t, []ConnectionPair{
+		{Operation: "get", ResourceType: "canary/x"},
+		{Operation: "update", ResourceType: "a/b"},
+		{Operation: "update", ResourceType: "canary/x"},
+	}, refused.Missing)
 }
 
 func TestAnExportOfNothingIsRefused(t *testing.T) {

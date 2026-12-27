@@ -2,6 +2,7 @@ package plugincheck
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,15 +24,15 @@ func (c *checker) checkOwner(path string) {
 	if info, err := os.Stat(path); err == nil && info.IsDir() {
 		path = filepath.Join(path, manifestName)
 	}
-	refused := func(message string) { c.fail(StageManifest, RuleNotExported, oneLine(path), 0, message) }
+	unreadable := func(message string) { c.fail(StageManifest, RuleNotExported, oneLine(path), 0, message) }
 	data, err := readRegular(path, maxManifest)
 	if err != nil {
-		refused("The owner's plugin.yaml cannot be read: " + reason(err))
+		unreadable("The owner's plugin.yaml cannot be read: " + reason(err))
 		return
 	}
 	var owner config.PluginMeta
 	if err = owner.Load(bytes.NewReader(data)); err != nil || owner.Validate() != nil {
-		refused("The owner's plugin.yaml is not a valid manifest.")
+		unreadable("The owner's plugin.yaml is not a valid manifest.")
 		return
 	}
 	warn := func(message string) {
@@ -51,16 +52,21 @@ func (c *checker) checkOwner(path string) {
 	}
 	// The app counts an export of every type, as it holds back what may not be lent.
 	grant, err := config.GrantConnections(*c.meta, owner, config.LendEveryType())
-	if err != nil {
-		then := "the plugin does not start"
-		if requirement.Optional {
-			then = "the plugin runs without it"
-		}
-		warn(oneLine(owner.ID) + " exports nothing of what the plugin asks: " + then + ".")
+	missing := grant.Missing()
+	var refused *config.NotExportedError
+	switch {
+	case errors.As(err, &refused):
+		missing = refused.Missing
+	case err != nil:
+		warn(oneLine(owner.ID) + " exports no connection.")
 		return
 	}
-	for _, line := range leftOut(grant.Missing()) {
-		warn(oneLine(owner.ID) + " does not export " + line + ": the plugin runs without it.")
+	then := "the app does not start the plugin"
+	if requirement.Optional {
+		then = "the plugin runs without it"
+	}
+	for _, line := range leftOut(missing) {
+		warn(oneLine(owner.ID) + " does not export " + line + ": " + then + ".")
 	}
 }
 

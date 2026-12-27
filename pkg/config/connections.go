@@ -248,10 +248,22 @@ type ConnectionGrant struct {
 	missing []ConnectionPair
 }
 
-// GrantConnections gives, of each pair of the requirement, what the owner exports of it. A pair that the owner does
-// not export, wholly or in part, is left out and answered by [ConnectionGrant.Missing]; the others are given. It
-// fails where the owner exports nothing of the requirement. It reads no [ConnectionRequirement.Optional]: whether a
-// plugin runs with a part of what it asked is the host's decision. Its errors hold no value of a manifest.
+// NotExportedError refuses a requirement that the owner does not export: one that is not optional and is not
+// exported in full, or one of which nothing is exported. Its text holds no value of a manifest; Missing does, for a
+// caller that tells a person what is not offered.
+type NotExportedError struct {
+	// Missing are the asked pairs that the owner does not export, wholly or in part, in the order written.
+	Missing []ConnectionPair
+}
+
+func (e *NotExportedError) Error() string {
+	return "connection grant: the owner does not export what is required"
+}
+
+// GrantConnections gives what the owner exports of the requirement. A requirement that is not optional is given
+// whole or refused. Of an optional one, a pair that the owner does not export, wholly or in part, is left out and
+// answered by [ConnectionGrant.Missing], and the others are given; it is refused where nothing is left. A refusal for
+// what is not exported is a [*NotExportedError]. Its errors hold no value of a manifest.
 func GrantConnections(consumer, owner PluginMeta, options ...GrantOption) (ConnectionGrant, error) {
 	// Validate's errors quote what a manifest holds; a grant's error does not.
 	if consumer.Validate() != nil {
@@ -273,7 +285,8 @@ func GrantConnections(consumer, owner PluginMeta, options ...GrantOption) (Conne
 		return ConnectionGrant{}, errors.New("connection requirement missing")
 	}
 	grant := ConnectionGrant{types: map[string][]string{}, missing: nil}
-	for _, asked := range consumer.Requires.Connections[at].Pairs() {
+	requirement := consumer.Requires.Connections[at]
+	for _, asked := range requirement.Pairs() {
 		patterns, whole := offered(owner.Exports.Connections, asked, rules)
 		if !whole {
 			grant.missing = append(grant.missing, asked)
@@ -284,8 +297,8 @@ func GrantConnections(consumer, owner PluginMeta, options ...GrantOption) (Conne
 			}
 		}
 	}
-	if len(grant.types) == 0 {
-		return ConnectionGrant{}, errors.New("connection grant: the owner exports nothing of what is required")
+	if len(grant.types) == 0 || !requirement.Optional && len(grant.missing) != 0 {
+		return ConnectionGrant{}, &NotExportedError{Missing: grant.missing}
 	}
 	return grant, nil
 }
@@ -295,6 +308,6 @@ func (g ConnectionGrant) Allows(operation, resourceType string) bool {
 	return literalType(resourceType) && coveredBy(g.types[operation], resourceType)
 }
 
-// Missing are the asked pairs that the owner does not export, wholly or in part, in the order written. Of a group that
-// is exported only in part, [ConnectionGrant.Allows] says which types are given.
+// Missing are the asked pairs of an optional requirement that the owner does not export, wholly or in part, in the
+// order written. Of a group that is exported only in part, [ConnectionGrant.Allows] says which types are given.
 func (g ConnectionGrant) Missing() []ConnectionPair { return slices.Clone(g.missing) }

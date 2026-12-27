@@ -50,13 +50,16 @@ func TestCheckWarnsOfWhatAnOwnerDoesNotExport(t *testing.T) {
 
 	report := check(t, plugincheck.Options{Dir: dir, Quick: true, Owners: []string{ownerDir(t, "a/nodes")}})
 
-	assert.Equal(t, []string{
-		string(contract.SeverityWarning) + " owner does not export a/pools for get: the plugin runs without it.",
-	}, notExported(report))
+	warned := string(contract.SeverityWarning) + " owner does not export a/pools for get: "
+	assert.Equal(t, []string{warned + "the app does not start the plugin."}, notExported(report))
 	require.Len(t, report.Asks.Connections, 2, "a grant is said apart from another")
 	assert.Equal(t, []string{"get", "update"}, report.Asks.Connections[0].Operations)
 	assert.Equal(t, 1, report.Asks.Connections[0].ResourceTypes)
 	assert.Equal(t, []string{"get"}, report.Asks.Connections[1].Operations)
+
+	plugin["plugin.yaml"] += "      optional: true\n"
+	report = check(t, plugincheck.Options{Dir: write(t, plugin), Quick: true, Owners: []string{ownerDir(t, "a/nodes")}})
+	assert.Equal(t, []string{warned + "the plugin runs without it."}, notExported(report))
 
 	report = check(t, plugincheck.Options{Dir: dir, Quick: true, Owners: []string{ownerDir(t, "a/nodes, a/pools")}})
 	assert.Empty(t, notExported(report))

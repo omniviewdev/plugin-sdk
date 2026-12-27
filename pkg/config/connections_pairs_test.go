@@ -51,6 +51,9 @@ const karpenter = `    - plugin: owner
         - {operations: [catalog, get], resource_types: ["k8s:karpenter.sh/nodepools"]}
 `
 
+// optional is the requirement as one that the plugin runs without.
+func optional(connections string) string { return connections + "      optional: true\n" }
+
 func TestAnOperationOfOneGrantNeverReachesATypeOfAnother(t *testing.T) {
 	consumer := consumerOf(t, karpenter)
 
@@ -170,7 +173,7 @@ func TestARequirementHoldsOneFormAndNoEmptyList(t *testing.T) {
 }
 
 func TestATypeThatIsNotExportedLosesThatTypeAlone(t *testing.T) {
-	consumer := consumerOf(t, karpenter)
+	consumer := consumerOf(t, optional(karpenter))
 
 	grant, err := config.GrantConnections(consumer, ownerOf(everyOperation(), nodes, nodeClaims))
 
@@ -186,7 +189,7 @@ func TestATypeThatIsNotExportedLosesThatTypeAlone(t *testing.T) {
 func TestAnOperationThatIsNotExportedLosesThatOperationAlone(t *testing.T) {
 	owner := ownerOf([]string{"catalog", "get"}, nodes, nodeClaims, nodePools)
 
-	grant, err := config.GrantConnections(consumerOf(t, karpenter), owner)
+	grant, err := config.GrantConnections(consumerOf(t, optional(karpenter)), owner)
 
 	require.NoError(t, err)
 	assert.True(t, grant.Allows("get", nodes))
@@ -196,8 +199,19 @@ func TestAnOperationThatIsNotExportedLosesThatOperationAlone(t *testing.T) {
 	}, grant.Missing())
 }
 
+func TestARequiredRequirementIsGivenWholeOrRefused(t *testing.T) {
+	_, err := config.GrantConnections(consumerOf(t, karpenter), ownerOf(everyOperation(), nodes, nodeClaims))
+
+	var refused *config.NotExportedError
+	require.ErrorAs(t, err, &refused)
+	assert.Equal(t, []config.ConnectionPair{
+		{Operation: "catalog", ResourceType: nodePools}, {Operation: "get", ResourceType: nodePools},
+	}, refused.Missing)
+	assert.NotContains(t, err.Error(), "karpenter")
+}
+
 func TestWhatIsGivenIsTheNarrowerOfWhatIsAskedAndExported(t *testing.T) {
-	group := consumerOf(t, "    - plugin: owner\n      operations: [get]\n      resource_types: [a/*]\n")
+	group := consumerOf(t, optional("    - plugin: owner\n      operations: [get]\n      resource_types: [a/*]\n"))
 	grant, err := config.GrantConnections(group, ownerOf([]string{"get"}, "a/b", "c"))
 	require.NoError(t, err)
 	assert.True(t, grant.Allows("get", "a/b"))
@@ -214,10 +228,11 @@ func TestWhatIsGivenIsTheNarrowerOfWhatIsAskedAndExported(t *testing.T) {
 }
 
 func TestAnOwnerThatOffersNothingOfARequirementGrantsNothing(t *testing.T) {
-	_, err := config.GrantConnections(consumerOf(t, karpenter), ownerOf(everyOperation(), "other/*"))
+	_, err := config.GrantConnections(consumerOf(t, optional(karpenter)), ownerOf(everyOperation(), "other/*"))
 
-	require.Error(t, err)
-	assert.NotContains(t, err.Error(), "karpenter")
+	var refused *config.NotExportedError
+	require.ErrorAs(t, err, &refused)
+	assert.Len(t, refused.Missing, 8)
 }
 
 func TestAGrantSurvivesTheJSONOfTheHostsState(t *testing.T) {
@@ -264,7 +279,7 @@ func FuzzAGrantIsAskedAndExported(f *testing.F) {
 	f.Add(uint16(0b100), uint16(0b1000), uint16(0b1100), false)
 	f.Fuzz(func(t *testing.T, first, second, exported uint16, everyType bool) {
 		operations := []string{"get", "update"}
-		requirement := config.ConnectionRequirement{Plugin: "owner", Grants: []config.RequirementGrant{
+		requirement := config.ConnectionRequirement{Plugin: "owner", Optional: true, Grants: []config.RequirementGrant{
 			{Operations: []string{"get"}, ResourceTypes: picked(first, "*")},
 			{Operations: []string{"update"}, ResourceTypes: picked(second, "*")},
 		}}
@@ -277,6 +292,13 @@ func FuzzAGrantIsAskedAndExported(f *testing.F) {
 			options = append(options, config.LendEveryType())
 		}
 		grant, err := config.GrantConnections(consumer, owner, options...)
+		required := requirement
+		required.Optional = false
+		whole := config.PluginMeta{ID: "consumer", Requires: &config.RequiresSpec{
+			Connections: []config.ConnectionRequirement{required},
+		}}
+		_, wholeErr := config.GrantConnections(whole, owner, options...)
+		assert.Equal(t, err == nil && len(grant.Missing()) == 0, wholeErr == nil, "required is all or nothing")
 		if err != nil {
 			return
 		}

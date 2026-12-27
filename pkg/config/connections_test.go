@@ -18,9 +18,8 @@ func TestConnectionGrants(t *testing.T) {
 		}
 	}
 	consumer.Requires.Connections[0].ResourceTypes = []string{"x/*"}
-	grant, err = GrantConnections(consumer, owner)
-	if err != nil || grant.Allows("get", "x/other") || !grant.Allows("get", "x/group/object") {
-		t.Fatalf("a group wider than the export is given as far as the export holds it: %v", err)
+	if _, err = GrantConnections(consumer, owner); err == nil {
+		t.Fatal("overbroad requirement granted")
 	}
 }
 func TestConnectionValidation(t *testing.T) {
