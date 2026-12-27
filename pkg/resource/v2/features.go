@@ -236,6 +236,11 @@ const (
 	// announce it: a host from before it is not offered the action, and nothing runs it without a plan. It asks the host
 	// to plan, so the host announces it with plugin.Client.Announce. The SDK announces it for no host.
 	FeatureActionPlan Feature = "actionPlan"
+	// FeatureActionFormPaths is announced by a host that reads SchemaProperty.Path and shows what stands at it in the
+	// chosen objects. A plugin sends it only on calls that announce it: a host from before it refuses a catalog that
+	// carries one, so it is sent the action without it. The SDK announces it for every host: one that only raised its
+	// SDK and shows nothing there leaves the field as empty as before.
+	FeatureActionFormPaths Feature = "actionFormPaths"
 	// FeatureStartRefusal is announced by a host that reads why a port forward was refused its start: the code of a
 	// networker.Reason beside the class of the error. A plugin sends it only on calls that announce it. A host from
 	// before it is told the class alone, as it always was.
@@ -353,6 +358,7 @@ var knownFeatures = []Feature{
 	FeatureTypePlural,
 	FeatureActionAgentOnly,
 	FeatureActionReversedBy,
+	FeatureActionFormPaths,
 	FeatureActionPlan,
 	FeatureStartRefusal,
 	FeatureConnectionWait,
@@ -401,6 +407,7 @@ var negotiatedFeatures = []Feature{
 	FeatureTypePlural,
 	FeatureActionAgentOnly,
 	FeatureActionReversedBy,
+	FeatureActionFormPaths,
 	FeatureActionPlan,
 	FeatureStartRefusal,
 	FeatureConnectionWait,

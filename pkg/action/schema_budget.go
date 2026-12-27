@@ -74,6 +74,9 @@ func (b *schemaBudget) property(p SchemaProperty, depth int, out *compiledNode) 
 	if err := b.formHints(p, depth+1); err != nil {
 		return err
 	}
+	if err := b.formPath(p, depth+1); err != nil {
+		return err
+	}
 	if p.Minimum != nil || p.Maximum != nil {
 		if p.Type != SchemaInteger && p.Type != SchemaNumber {
 			return errors.New("schema bounds require numeric type")
