@@ -74,10 +74,9 @@ func TestDescribeHelperProcess(t *testing.T) {
 		sdk.RegisterResourcePlugin(p, featureProvider{err: errors.New("no features")})
 	case "name":
 		p.RegisterCapability("not a name", &execsdk.Plugin{})
-	case "legacy":
-		sdk.RegisterResourcePlugin(p, featureProvider{traits: []resourcev2.Feature{
-			"bestEffortUpdates", resourcev2.FeatureHealth,
-		}})
+	case "unlisting":
+		// A provider that serves resources and cannot say which actions it has.
+		sdk.RegisterResourcePlugin(p, featureProvider{traits: []resourcev2.Feature{resourcev2.FeatureHealth}})
 	case "actions":
 		sdk.RegisterResourcePlugin(p, acting(t, "durée"))
 	case "unlistable":
@@ -166,11 +165,11 @@ func TestDescribeListsActionsOnlyWhenAsked(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, &[]contract.DescribedAction{}, described.Actions)
 	stdout.Reset()
-	require.NoError(t, describeAs(t, &stdout, describeFault+"=legacy", asked))
+	require.NoError(t, describeAs(t, &stdout, describeFault+"=unlisting", asked))
 	require.NotContains(t, stdout.String(), `"actions"`)
 
 	// Actions that cannot be written are said to be there, which an SDK that does not list them never says.
-	for _, fault := range []string{"legacy", "unlistable"} {
+	for _, fault := range []string{"unlisting", "unlistable"} {
 		stdout.Reset()
 		require.NoError(t, describeAs(t, &stdout, describeFault+"="+fault, asked))
 		described, err = contract.ParseDescribe(stdout.Bytes())
@@ -190,15 +189,6 @@ func describeAs(t *testing.T, stdout io.Writer, variables ...string) error {
 	}, variables...)...)
 	cmd.Stdout = stdout
 	return cmd.Run()
-}
-
-// Only a trait that the SDK's index can name is written.
-func TestDescribeWritesKnownTraitsOnly(t *testing.T) {
-	var stdout bytes.Buffer
-	require.NoError(t, describeAs(t, &stdout, describeFault+"=legacy"))
-	described, err := contract.ParseDescribe(stdout.Bytes())
-	require.NoError(t, err)
-	require.Equal(t, []string{"health"}, described.Traits.Resource)
 }
 
 // A run that cannot describe says so by its exit status and writes no document.

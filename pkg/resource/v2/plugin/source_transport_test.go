@@ -1209,14 +1209,15 @@ func TestSourceBindingMismatchTCP(t *testing.T) {
 }
 
 func TestSourceFeatureAndCapabilityAdmissionTCP(t *testing.T) {
-	legacy := resourcev2.FeatureSet{Traits: []resourcev2.Feature{"bestEffortUpdates"}}
+	// A provider that states no source sessions gets none.
+	without := resourcev2.FeatureSet{Traits: []resourcev2.Feature{}}
 	for _, tc := range []struct {
 		name     string
 		provider *transportSourceProvider
 		mode     string
 	}{
-		{"legacy snapshot", &transportSourceProvider{features: &legacy}, resourcev2.SourceModeSnapshot},
-		{"legacy updates", &transportSourceProvider{features: &legacy}, resourcev2.SourceModeSnapshotAndUpdates},
+		{"no source sessions, snapshot", &transportSourceProvider{features: &without}, resourcev2.SourceModeSnapshot},
+		{"no source sessions, updates", &transportSourceProvider{features: &without}, resourcev2.SourceModeSnapshotAndUpdates},
 		{"missing update capability", &transportSourceProvider{noSourceUpdates: true}, resourcev2.SourceModeSnapshotAndUpdates},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

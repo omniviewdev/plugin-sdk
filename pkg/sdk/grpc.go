@@ -128,15 +128,3 @@ func withClientOpts(opts []grpc.DialOption, log logging.Logger) []grpc.DialOptio
 	)
 	return opts
 }
-
-// Deprecated: use ClientPluginContextInterceptor(log).
-func LegacyClientPluginContextInterceptor(
-	ctx context.Context,
-	method string,
-	req, reply any,
-	cc *grpc.ClientConn,
-	invoker grpc.UnaryInvoker,
-	opts ...grpc.CallOption,
-) error {
-	return ClientPluginContextInterceptor(logging.Default())(ctx, method, req, reply, cc, invoker, opts...)
-}
