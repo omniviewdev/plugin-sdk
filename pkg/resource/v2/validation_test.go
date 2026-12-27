@@ -408,6 +408,26 @@ func TestSourceUpdatesCatalogCapability(t *testing.T) {
 	}
 }
 
+func TestACatalogNamesNoUnknownOperation(t *testing.T) {
+	target := controllerTarget()
+	catalog := Catalog{
+		Provider: target.Provider, Revision: "catalog-1", Coverage: Coverage{Kind: "complete"},
+		Types: []ResourceType{{
+			Type: target.Type, Representations: []Representation{controllerRepresentation()},
+			Capabilities: []Capability{{Operation: OperationEnumerate, Scope: QueryScope{}}},
+		}},
+	}
+	if err := ValidateCatalog(catalog); err != nil {
+		t.Fatal(err)
+	}
+	// "update" was an operation of the first transport: a change to an object is mutationUpdate.
+	catalog.Types[0].Capabilities = append(catalog.Types[0].Capabilities,
+		Capability{Operation: "update", Scope: QueryScope{}, Guarantee: ContinuityBestEffort})
+	if err := ValidateCatalog(catalog); ErrorCode(err) != "INVALID_REQUEST" {
+		t.Fatalf("a catalog that states update: %v", err)
+	}
+}
+
 func TestUnavailableSchemaKeepsKnownProvenance(t *testing.T) {
 	binding := SchemaBinding{
 		State:       "unavailable",
