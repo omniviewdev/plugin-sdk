@@ -121,3 +121,12 @@ func manyTypes(from, count int) []string {
 	}
 	return types
 }
+
+func TestAnUpdateOfEveryTypeIsNoPairOfAnExport(t *testing.T) {
+	export := config.ConnectionExport{Operations: []string{"get", "update"}, ResourceTypes: []string{"*", "a"}}
+
+	assert.Equal(t, []config.ConnectionPair{
+		{Operation: "get", ResourceType: "*"}, {Operation: "get", ResourceType: "a"},
+		{Operation: "update", ResourceType: "a"},
+	}, export.Pairs())
+}

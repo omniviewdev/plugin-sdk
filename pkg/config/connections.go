@@ -43,8 +43,13 @@ func (e ConnectionExport) AsGrants() []RequirementGrant {
 	return append([]RequirementGrant{{Operations: e.Operations, ResourceTypes: e.ResourceTypes}}, e.Grants...)
 }
 
-// Pairs is what the export lends, each pair of an operation and a pattern once, in the order written.
-func (e ConnectionExport) Pairs() []ConnectionPair { return pairsOf(e.AsGrants()) }
+// Pairs is what the export lends, each pair of an operation and a pattern once, in the order written. An update of
+// every type is written by no grant's meaning and is left out.
+func (e ConnectionExport) Pairs() []ConnectionPair {
+	return slices.DeleteFunc(pairsOf(e.AsGrants()), func(pair ConnectionPair) bool {
+		return pair.Operation == operationUpdate && pair.ResourceType == everyType
+	})
+}
 
 // ConnectionRequirement names one owner and what a consumer needs of it: pairs of an operation and a resource type.
 // It is written in one of two forms and never both. Operations and ResourceTypes are one grant: each of its
@@ -261,9 +266,9 @@ func patternCovers(pattern, required string) bool {
 // offered is what an export gives of one asked pair: the asked pattern where a pattern of the export covers it, and
 // otherwise the patterns of the export that it covers, which are narrower. It is never more than was asked and never
 // more than is exported. The second answer is true where all of what was asked is given.
-func offered(export *ConnectionExport, asked ConnectionPair, rules grantRules) ([]string, bool) {
+func offered(lent []RequirementGrant, asked ConnectionPair, rules grantRules) ([]string, bool) {
 	var narrower []string
-	for _, grant := range export.AsGrants() {
+	for _, grant := range lent {
 		if !slices.Contains(grant.Operations, asked.Operation) {
 			continue
 		}
@@ -342,8 +347,9 @@ func GrantConnections(consumer, owner PluginMeta, options ...GrantOption) (Conne
 		return ConnectionGrant{}, &NotExportedError{Missing: requirement.Pairs()}
 	}
 	grant := ConnectionGrant{types: map[string][]string{}, missing: nil}
+	lent := owner.Exports.Connections.AsGrants()
 	for _, asked := range requirement.Pairs() {
-		patterns, whole := offered(owner.Exports.Connections, asked, rules)
+		patterns, whole := offered(lent, asked, rules)
 		if !whole {
 			grant.missing = append(grant.missing, asked)
 		}
