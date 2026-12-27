@@ -39,6 +39,7 @@ const (
 	ReasonCheck       Reason = "check"         // The proto check fails against the latest tag.
 	ReasonPath        Reason = "path"          // A file that the release would write is not one that it may write.
 	ReasonPins        Reason = "pins"          // What the templates pin is gone, old, unfit or unknown.
+	ReasonReleased    Reason = "released"      // internal/compat lacks the files of the latest release.
 )
 
 // RefusalError is the error of a release that was refused. Its message says what to change; it holds no file content.
@@ -68,7 +69,8 @@ type Options struct {
 	// additional comparison: the checks that gate the release, and the breaking level of the version, are always
 	// against the latest release tag.
 	Previous string
-	// Write writes the CHANGELOG.md section and the package versions of the templates; without it nothing is written.
+	// Write writes the CHANGELOG.md section, the package versions of the templates and the files of the latest release
+	// in internal/compat/released; without it nothing is written.
 	Write bool
 	// IndexOut is where the stamped index is written, if it is: a file that does not exist yet, outside the working
 	// tree (nothing inside it, and nothing under .git, is a destination), in a folder that is there.
@@ -103,7 +105,9 @@ type Plan struct {
 	// CheckedAgainst is the version of the runtime whose app build a plugin of the template was checked against.
 	CheckedAgainst string
 	// MovedPins names the pins that --write replaced, as package@version; a release with such is not yet clear to tag.
-	MovedPins   []string
+	MovedPins []string
+	// Released names the files of the latest release that --write added to internal/compat/released.
+	Released    []string
 	TagCommand  string
 	PushCommand string
 }
@@ -115,10 +119,11 @@ const documentMode = 0o644
 
 // Run checks the release in this order, stopping at the first refusal, and each check only reads: the version; a clean
 // tree; the branch main; origin/main fetched and the tree exactly at it; where the stamped index would go; the latest
-// release tag, and the version above it; a major that moved since the latest tag needing a breaking version; the
-// package version of the templates (on npm, not too old, and fitting the newest app build); then the whole proto check
-// (lint, breaking, contract rules, apidiff) against the latest tag, in which a tool that is missing or fails is a
-// refusal. Only then does it build the section, write what --write asks for and say what it did.
+// release tag, and the version above it; without --write, the files of that release in internal/compat; a major that
+// moved since the latest tag needing a breaking version; the package version of the templates (on npm, not too old, and
+// fitting the newest app build); then the whole proto check (lint, breaking, contract rules, apidiff) against the
+// latest tag, in which a tool that is missing or fails is a refusal. Only then does it build the section, write what
+// --write asks for and say what it did.
 func Run(ctx context.Context, opts Options, tools ProtoTools) (Plan, error) {
 	target, ok := parseVersion(opts.Version)
 	if !ok {
@@ -145,6 +150,15 @@ func Run(ctx context.Context, opts Options, tools ProtoTools) (Plan, error) {
 		return Plan{}, err
 	}
 	latest, _ := parseVersion(plan.Latest)
+	unheld, err := releasedMissing(opts.Dir, plan.Latest)
+	if err != nil {
+		return Plan{}, err
+	}
+	if unheld && !opts.Write {
+		files := releasedFiles(plan.Latest)
+		return Plan{}, refuse(ReasonReleased,
+			"%s and .sum are not there: run hack/release.sh %s --write, which adds them", files[0], plan.Version)
+	}
 
 	snapshotsNow, err := contractgen.CommittedSnapshots(os.DirFS(opts.Dir))
 	if err != nil {
@@ -186,7 +200,14 @@ func Run(ctx context.Context, opts Options, tools ProtoTools) (Plan, error) {
 	plan.TagCommand = fmt.Sprintf("git tag -a %s %s -m %q", plan.Tag, plan.Commit, "plugin-sdk "+plan.Tag)
 	plan.PushCommand = "git push origin " + plan.Tag
 
+	takeBack := func() {}
+	if unheld {
+		if plan.Released, takeBack, err = addReleased(ctx, opts.Dir, plan.Latest, tools); err != nil {
+			return Plan{}, err
+		}
+	}
 	if plan.InChangelog, err = settleChangelog(opts, plan); err != nil {
+		takeBack()
 		return Plan{}, err
 	}
 	if len(template.old) > 0 {
@@ -316,6 +337,7 @@ func say(opts Options, plan Plan, report string) {
 		if len(plan.MovedPins) > 0 {
 			wrote = append(wrote, templatePins)
 		}
+		wrote = append(wrote, plan.Released...)
 		if opts.IndexOut != "" {
 			wrote = append(wrote, opts.IndexOut)
 		}
@@ -344,6 +366,13 @@ func say(opts Options, plan Plan, report string) {
 		_, _ = fmt.Fprintf(out, "CHANGELOG.md already has this section.\n\n")
 	case !opts.Write:
 		_, _ = fmt.Fprintf(out, "Add --write to put this section in CHANGELOG.md.\n\n")
+	}
+	if len(plan.Released) > 0 {
+		_, _ = fmt.Fprintf(out, "%s go into the same pull request: the SDK suite is red without them.\n",
+			strings.Join(plan.Released, " and "))
+		if plan.InChangelog {
+			_, _ = fmt.Fprintf(out, "Merge them and run this again. This commit is not the one to tag.\n\n")
+		}
 	}
 	if len(plan.MovedPins) > 0 {
 		_, _ = fmt.Fprintf(out, "%s moved from %s to %s: merge it through a pull request and run this again. "+

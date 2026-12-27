@@ -16,14 +16,6 @@ There is one list of features, sent with each call. The kinds of link keys have 
 
 **The released code is asked.** `internal/compat` builds a small host and plugin on each release in `internal/compat/released` and lets it talk to this SDK, both ways. It lists by reflection what is new since that release, and fails for a new field that its plugin does not send, so a field cannot be forgotten. Add the field to `serveThisSDK` or `provider` in `compat_test.go`. It covers the protobuf requests and answers of the catalog, the features and the list of port forward sessions; a new field in any other fails until a call for it is added. It does not see members of JSON documents (connections, previews), nor streams.
 
-**A release is added after its tag.** A test fails when the release before the newest has no file:
-
-```bash
-cd internal/compat/released
-sed 's/plugin-sdk v[0-9.]*$/plugin-sdk v0.74.0/' v0.73.0.mod > v0.74.0.mod
-go mod tidy -modfile=v0.74.0.mod
-```
-
-Its `replace` lines are those of the `go.mod` of that release.
+**A release is added by the one after it.** `hack/release.sh <version> --write` adds `<last tag>.mod` and `.sum`: it requires that release, with the `replace` lines of its `go.mod`, and runs `go mod tidy`, which asks the module proxy. Commit them with `CHANGELOG.md`. A dry run refuses while they are missing, and a test fails when the release before the newest has no file.
 
 Keep the file of a release for as long as an app built on it is in use.
