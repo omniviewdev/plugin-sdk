@@ -85,6 +85,18 @@ An operation of one grant never reaches a type of another, and what two grants h
 
 An older host never lends more than the newer one means. Omniview 0.36.0 ignores `grants` and lends the first block alone, so keep in it what such a host is to lend (it needs a first block: without one it drops the plugin). A host built with plugin SDK v0.57 to v0.81 refuses the manifest for the unknown key. Publish with a `min_ide_version` of the first Omniview that reads `grants`: it keeps the release from older stable versions only, since a preview or nightly build passes it and refuses the package itself.
 
+## Checks on a shared type
+
+Omniview 0.37 runs a plugin's check on another plugin's connection. The check names the owner under `target.provider`, and the manifest asks to `enumerate` the type. It runs where all of this holds:
+
+- the owner lends the type, which is neither sensitive nor hidden from agents;
+- a check of the owner's, or one the person wrote, reads the type already, and reads bodies if yours does: your check opens no source of its own;
+- your check reads no signal and no fact of the owner's plugin, only what the host derives from the object. A body is masked as every shared read is, and no action is bound.
+
+The Checks page of the connection says why a check did not run. When the sharing ends, what was found goes with it.
+
+A plugin of only checks may require connections, to read only (`catalog`, `get`, `enumerate`), and then names `min_ide_version: 0.37.0` or later. It has no process to change anything with, and an older Omniview refuses its manifest. A data-only plugin with `views` or `agent` requires no connection.
+
 ## Wire the controller and hooks
 
 `pkg/resource/v2/provider_options.go` — contextual declarations from [source](../pkg/resource/v2/provider_options.go), with comments omitted. These types use that package's `context`, `types`, and resource declarations.

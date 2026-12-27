@@ -693,7 +693,7 @@ func TestTwoOffersWithOneNameOnOnePage(t *testing.T) {
 	require.Empty(t, silent(looked(t, other)))
 }
 
-func TestACheckOfAnotherPluginsTypeNeverRuns(t *testing.T) {
+func TestACheckOfAnotherPluginsTypeThatIsNotAskedForNeverRuns(t *testing.T) {
 	plugin := files()
 	plugin["plugin.yaml"] += requiring + "checks:\n  packs: [checks/nodepools.yaml]\n"
 	// A plugin of only data requires no connection: this one has a backend too.
@@ -714,8 +714,12 @@ checks:
 `
 	report := check(t, plugincheck.Options{Dir: write(t, plugin), Quick: true})
 	require.Equal(t, []string{`checks/nodepools.yaml:3: warning check.not-run: "notes/nodepool.not-ready" checks a ` +
-		`type of kubernetes. Omniview runs a plugin's checks on its own connections only, so this one never runs.`},
+		`type of kubernetes that requires.connections does not ask to enumerate, so it never runs.`},
 		silent(report), report.Findings)
+
+	// Once the type is asked for to be enumerated, Omniview may run it.
+	plugin["plugin.yaml"] = strings.Replace(plugin["plugin.yaml"], "[catalog, get, update]", "[catalog, enumerate]", 1)
+	require.Empty(t, silent(check(t, plugincheck.Options{Dir: write(t, plugin), Quick: true})))
 }
 
 func TestWhatIsNotOneMistakeOfTheSameThingIsNotNamed(t *testing.T) {
