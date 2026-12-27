@@ -276,16 +276,19 @@ func GrantConnections(consumer, owner PluginMeta, options ...GrantOption) (Conne
 	for _, option := range options {
 		option(&rules)
 	}
-	if consumer.Requires == nil || owner.Exports == nil || owner.Exports.Connections == nil {
-		return ConnectionGrant{}, errors.New("connection grant missing")
-	}
 	ofOwner := func(r ConnectionRequirement) bool { return r.Plugin == owner.ID }
-	at := slices.IndexFunc(consumer.Requires.Connections, ofOwner)
+	at := -1
+	if consumer.Requires != nil {
+		at = slices.IndexFunc(consumer.Requires.Connections, ofOwner)
+	}
 	if at < 0 {
 		return ConnectionGrant{}, errors.New("connection requirement missing")
 	}
-	grant := ConnectionGrant{types: map[string][]string{}, missing: nil}
 	requirement := consumer.Requires.Connections[at]
+	if owner.Exports == nil || owner.Exports.Connections == nil {
+		return ConnectionGrant{}, &NotExportedError{Missing: requirement.Pairs()}
+	}
+	grant := ConnectionGrant{types: map[string][]string{}, missing: nil}
 	for _, asked := range requirement.Pairs() {
 		patterns, whole := offered(owner.Exports.Connections, asked, rules)
 		if !whole {

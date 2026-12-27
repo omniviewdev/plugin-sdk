@@ -63,4 +63,8 @@ func TestCheckWarnsOfWhatAnOwnerDoesNotExport(t *testing.T) {
 
 	report = check(t, plugincheck.Options{Dir: dir, Quick: true, Owners: []string{ownerDir(t, "a/nodes, a/pools")}})
 	assert.Empty(t, notExported(report))
+
+	bare := write(t, map[string]string{"plugin.yaml": "id: owner\n"})
+	report = check(t, plugincheck.Options{Dir: dir, Quick: true, Owners: []string{bare}})
+	assert.Len(t, notExported(report), 2, "each type that an owner without exports does not offer")
 }

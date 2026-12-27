@@ -51,6 +51,69 @@ const karpenter = `    - plugin: owner
         - {operations: [catalog, get], resource_types: ["k8s:karpenter.sh/nodepools"]}
 `
 
+// A list or an item written as null is not a list without it: nothing of a requirement is read over a null.
+func TestARequirementHoldsNoNull(t *testing.T) {
+	const head = "    - plugin: owner\n"
+	const lists = head + "      operations: [get]\n      resource_types: [a/b]\n"
+	for name, connections := range map[string]string{
+		"grants beside the short form": lists + "      grants: null\n",
+		"grants beside, written empty": lists + "      grants:\n",
+		"operations beside grants": head + "      operations: null\n" +
+			"      grants: [{operations: [get], resource_types: [a/b]}]\n",
+		"null grants alone":           head + "      grants: null\n",
+		"a null grant":                head + "      grants: [null, {operations: [get], resource_types: [a/b]}]\n",
+		"a null list in a grant":      head + "      grants: [{operations: [get], resource_types: null}]\n",
+		"a null type in a grant":      head + "      grants: [{operations: [get], resource_types: [null, a/b]}]\n",
+		"a null operation in a grant": head + "      grants: [{operations: [~, get], resource_types: [a/b]}]\n",
+		"a null type":                 head + "      operations: [get]\n      resource_types: [null, a/b]\n",
+		"a null operation":            head + "      operations: [get, null]\n      resource_types: [a/b]\n",
+		"a null list":                 head + "      operations: [get]\n      resource_types:\n",
+		"a null requirement":          "    - null\n" + lists,
+	} {
+		_, err := loadConsumer(t, connections)
+		assert.Error(t, err, name)
+	}
+}
+
+// An owner that exports no connection offers nothing, and is said so like one that exports other types.
+func TestAnOwnerWithoutExportsOffersNothing(t *testing.T) {
+	for name, exports := range map[string]*config.ExportsSpec{"no exports": nil, "empty exports": {}} {
+		owner := config.PluginMeta{ID: "owner", Exports: exports}
+
+		_, err := config.GrantConnections(consumerOf(t, optional(karpenter)), owner)
+
+		var refused *config.NotExportedError
+		require.ErrorAs(t, err, &refused, name)
+		assert.Len(t, refused.Missing, 8, name)
+	}
+}
+
+// JSON that is read into a value that held another manifest keeps none of the other's connections.
+func TestJSONReadIntoAUsedManifestKeepsNothingOfItsConnections(t *testing.T) {
+	long := consumerOf(t, `    - plugin: owner
+      optional: true
+      grants: [{operations: [get, update], resource_types: [a/b]}]
+`)
+	long.Exports = ownerOf([]string{"get"}, "a/b").Exports
+	short := consumerOf(t, "    - plugin: owner\n      operations: [get]\n      resource_types: [a/b]\n")
+	var used config.PluginMeta
+	read := func(from config.PluginMeta) {
+		t.Helper()
+		data, err := json.Marshal(from)
+		require.NoError(t, err)
+		require.NoError(t, json.Unmarshal(data, &used))
+	}
+	read(long)
+
+	read(short)
+
+	assert.Equal(t, short.Requires, used.Requires)
+	assert.False(t, used.Requires.Connections[0].Asks("update", "a/b"))
+	assert.Nil(t, used.Exports)
+	read(config.PluginMeta{ID: "consumer"})
+	assert.Nil(t, used.Requires)
+}
+
 // optional is the requirement as one that the plugin runs without.
 func optional(connections string) string { return connections + "      optional: true\n" }
 

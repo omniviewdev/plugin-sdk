@@ -295,6 +295,75 @@ func checkDeclarationShapes(node *yaml.Node) error {
 			if err := checkRoles(value); err != nil {
 				return err
 			}
+		case "requires":
+			if err := checkRequirementShapes(value); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// checkRequirementShapes holds the lists of requires.connections to what is written. yaml.v3 reads a list without
+// its null items and a null list as none, so that `resource_types: [null, a]` would ask for a, and `grants: null`
+// beside the short form would be the short form. None of these says what its author meant.
+func checkRequirementShapes(requires *yaml.Node) error {
+	connections := valueOf(requires, "connections")
+	if connections == nil || nullNode(connections) {
+		return nil
+	}
+	for _, requirement := range connections.Content {
+		if err := checkRequirementShape(requirement); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkRequirementShape is checkRequirementShapes of one entry, in whichever form it is written.
+func checkRequirementShape(requirement *yaml.Node) error {
+	if requirement.Kind != yaml.MappingNode {
+		return errors.New("requires.connections must be a list of mappings")
+	}
+	grants := valueOf(requirement, "grants")
+	if grants == nil {
+		return checkGrantLists(requirement)
+	}
+	if valueOf(requirement, "operations") != nil || valueOf(requirement, "resource_types") != nil {
+		return errors.New("a connection requirement holds grants, or operations and resource_types, never both")
+	}
+	if grants.Kind != yaml.SequenceNode {
+		return errors.New("requires.connections grants must be a list")
+	}
+	for _, grant := range grants.Content {
+		if grant.Kind != yaml.MappingNode {
+			return errors.New("requires.connections grants must be a list of mappings")
+		}
+		if err := checkGrantLists(grant); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkGrantLists refuses a list of a grant that is written and is not a list of values.
+func checkGrantLists(grant *yaml.Node) error {
+	for _, key := range []string{"operations", "resource_types"} {
+		if list := valueOf(grant, key); list != nil && !yamlStringList(list) {
+			return fmt.Errorf("requires.connections %s must be a list of strings", key)
+		}
+	}
+	return nil
+}
+
+// valueOf is the value of a key of a mapping, or nil where the node is no mapping or has no such key.
+func valueOf(mapping *yaml.Node, key string) *yaml.Node {
+	if mapping.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		if mapping.Content[i].Value == key {
+			return mapping.Content[i+1]
 		}
 	}
 	return nil
@@ -352,7 +421,9 @@ func (m *PluginMeta) UnmarshalJSON(data []byte) error {
 	}
 	type plain PluginMeta
 	next := plain(*m)
-	next.Capabilities = nil
+	// JSON fills what a pointer and the elements of a slice already hold: a connection of an earlier read would keep
+	// what the new one does not say.
+	next.Capabilities, next.Exports, next.Requires = nil, nil, nil
 	next.Telemetry = copyYAMLMapping(m.Telemetry)
 	wire := struct {
 		*plain

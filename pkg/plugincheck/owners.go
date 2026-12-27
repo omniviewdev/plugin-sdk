@@ -58,7 +58,7 @@ func (c *checker) checkOwner(path string) {
 	case errors.As(err, &refused):
 		missing = refused.Missing
 	case err != nil:
-		warn(oneLine(owner.ID) + " exports no connection.")
+		warn(oneLine(owner.ID) + " cannot be compared with the manifest.")
 		return
 	}
 	then := "the app does not start the plugin"
