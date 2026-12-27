@@ -2,7 +2,6 @@ package cli
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,6 +12,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/omniviewdev/plugin-sdk/internal/cliexit"
+	"github.com/omniviewdev/plugin-sdk/internal/scaffold"
 	"github.com/omniviewdev/plugin-sdk/pkg/theme"
 	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
@@ -316,58 +316,20 @@ func writeScaffold(family authorFamily, familyPath string, data []byte) error {
 		{name: manifestName, data: manifest},
 	}); writeErr != nil {
 		info, _ := root.Stat(".")
-		removeOwned(parent, family.ID, info)
+		scaffold.RemoveIfSame(parent, family.ID, info)
 		return writeErr
 	}
 	return nil
 }
 
 func writeScaffoldFiles(root *os.Root, files []archiveMember) error {
-	if err := root.Mkdir("themes", publicDirMode); err != nil {
-		return err
+	c := &scaffold.Creator{Root: root}
+	err := c.Mkdir("themes")
+	for i := 0; err == nil && i < len(files); i++ {
+		err = c.CreateFile(files[i].name, files[i].data)
 	}
-	themes, err := openSubdirectory(root, "themes")
 	if err != nil {
-		return err
+		c.Rollback()
 	}
-	defer themes.Close()
-	type createdFile struct {
-		root *os.Root
-		name string
-		info os.FileInfo
-	}
-	created := make([]createdFile, 0, len(files))
-	for _, input := range files {
-		target, name := root, input.name
-		if file, inside := strings.CutPrefix(name, "themes/"); inside {
-			target, name = themes, file
-		}
-		file, writeErr := target.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, publicFileMode)
-		if writeErr == nil {
-			var info os.FileInfo
-			info, writeErr = file.Stat()
-			if writeErr == nil {
-				created = append(created, createdFile{root: target, name: name, info: info})
-				_, writeErr = file.Write(input.data)
-			}
-			writeErr = errors.Join(writeErr, file.Close())
-		}
-		if writeErr != nil {
-			for _, output := range created {
-				removeOwned(output.root, output.name, output.info)
-			}
-			info, _ := themes.Stat(".")
-			removeOwned(root, "themes", info)
-			return writeErr
-		}
-	}
-	return nil
-}
-
-func removeOwned(root *os.Root, name string, owned os.FileInfo) {
-	if owned != nil {
-		if current, err := root.Lstat(name); err == nil && os.SameFile(current, owned) {
-			_ = root.Remove(name)
-		}
-	}
+	return err
 }

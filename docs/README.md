@@ -13,9 +13,9 @@ Use the Go SDK to expose resources, terminals, logs, metrics, forwarding, and to
 
 Create a read-only notes plugin, run it locally, and see an exact-value resource read succeed, then link the same folder into Omniview. No Kubernetes cluster or credentials are needed, and the local smoke needs no running host.
 
-**[Start a plugin that is only UI →](../templates/ui/README.md)**
+**[Start a plugin that is only UI →](ov.md#start-a-plugin)**
 
-A template with one page and one tab, built from the Omniview npm packages. No Go code.
+`ov plugin new` writes a plugin with one page and one tab, built from the Omniview npm packages. No Go code.
 
 **[Build your first theme plugin →](themes.md#quickstart)**
 

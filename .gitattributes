@@ -5,3 +5,5 @@ pkg/contract/snapshots/*.json text eol=lf
 # Describe mode's documents are compared byte for byte too.
 pkg/sdk/testdata/*.json text eol=lf
 schema/contract/describe/examples/*.json text eol=lf
+# ov embeds the templates and writes them as they are.
+templates/** text eol=lf

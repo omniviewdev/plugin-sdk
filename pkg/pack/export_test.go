@@ -1,5 +1,7 @@
 package pack
 
+import "github.com/omniviewdev/plugin-sdk/internal/childproc"
+
 // CheckDataOnly is the rule of the members of a plugin of data only.
 var CheckDataOnly = checkDataOnly //nolint:gochecknoglobals // A test's name for it.
 
@@ -7,7 +9,7 @@ var CheckDataOnly = checkDataOnly //nolint:gochecknoglobals // A test's name for
 //
 //nolint:gochecknoglobals // A test's names for them.
 var (
-	Isolate    = isolate
+	Isolate    = childproc.Isolate
 	FindModule = findModule
 )
 

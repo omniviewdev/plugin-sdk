@@ -11,9 +11,25 @@ ov --version
 | --- | --- | --- |
 | `theme` | Create, lint, report on, preview, pack, import and export theme plugins. | [Author an Omniview theme plugin](themes.md), [theme import and export](theme-interchange.md) |
 | `agent` | Create an agent pack (instructions, prompts and skills), check it with the loader's rules, and run its evals with a command you name. | [Agent packs](agent-packs.md) |
-| `plugin` | Pack a plugin with what it uses, verify an archive and describe a binary. | [Pack a plugin](#pack-a-plugin), [verify an archive](#verify-an-archive) |
+| `plugin` | Start a plugin, pack it with what it uses, verify an archive and describe a binary. | [Start a plugin](#start-a-plugin), [pack it](#pack-a-plugin), [verify an archive](#verify-an-archive) |
 
 More groups are added to this table as they ship.
+
+## Start a plugin
+
+```sh
+ov plugin new release-notes                       # ./release-notes, named Release Notes
+ov plugin new release-notes --name "Ship log"
+ov plugin new release-notes --dir ../notes-repo   # a folder of your choice
+```
+
+It writes a plugin that is only UI, from [`templates/ui`](../templates/ui/README.md): one page, one tab on each Kubernetes Deployment, their tests and a short README. Then it runs `pnpm install` in `ui/`, which needs Node 22.12 or newer, pnpm and the npm registry. For a theme use [`ov theme new`](themes.md), for an agent pack [`ov agent new`](agent-packs.md).
+
+The id is the one argument: two to 63 lower-case letters, digits and hyphens. It cannot change after the plugin is first installed. `--name` is what people see, by default made from the id.
+
+A folder that exists is refused. With `--dir` it may exist when it holds nothing but `.git`, `README.md`, `LICENSE` and `.gitignore`, such as a fresh repository; those are kept. A run that cannot write the plugin takes back what it made. If the install fails the files stay, the status is 5 and the message names the command to run; `--no-install` leaves it out.
+
+No `LICENSE`, repository or website is written: they are yours to choose before you publish. No `min_ide_version` is written while the template's packages are a nightly; see [below](#say-which-omniview-the-plugin-needs).
 
 ## Pack a plugin
 

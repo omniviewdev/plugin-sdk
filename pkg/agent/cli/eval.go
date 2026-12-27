@@ -17,6 +17,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/omniviewdev/plugin-sdk/internal/cliexit"
+	"github.com/omniviewdev/plugin-sdk/internal/scaffold"
 	"github.com/omniviewdev/plugin-sdk/pkg/agent"
 	"github.com/omniviewdev/plugin-sdk/pkg/agent/eval"
 )
@@ -353,9 +354,9 @@ func describe(skill string, err error) string {
 // writeResults writes the result files of every skill under base/<skill>/<run>/ in root. Every folder and file it
 // makes is recorded; a failure removes those, and only those that are still what it made.
 func writeResults(root *os.Root, h hooks, base, run string, results []*eval.Result, agentTree []os.FileInfo) error {
-	c := &creator{root: root, h: h}
+	c := &scaffold.Creator{Root: root, Before: h.beforeCreate}
 	if err := writeRuns(c, base, run, results, agentTree); err != nil {
-		c.rollback()
+		c.Rollback()
 		var failure *cliexit.Error
 		if errors.As(err, &failure) {
 			return failure
@@ -365,22 +366,22 @@ func writeResults(root *os.Root, h hooks, base, run string, results []*eval.Resu
 	return nil
 }
 
-func writeRuns(c *creator, base, run string, results []*eval.Result, agentTree []os.FileInfo) error {
+func writeRuns(c *scaffold.Creator, base, run string, results []*eval.Result, agentTree []os.FileInfo) error {
 	for _, result := range results {
 		files, err := result.Files()
 		if err != nil {
 			return err
 		}
 		skillDir := path.Join(base, result.Skill)
-		if err = c.ensureDir(skillDir); err != nil {
+		if err = c.EnsureDir(skillDir); err != nil {
 			return err
 		}
 		// The check again on what is there now: nothing is created in a folder of the agent tree.
-		if err = checkNotInAgent(c.root, skillDir, agentTree); err != nil {
+		if err = checkNotInAgent(c.Root, skillDir, agentTree); err != nil {
 			return err
 		}
 		runDir := path.Join(skillDir, run)
-		if err = c.mkdir(runDir); err != nil {
+		if err = c.Mkdir(runDir); err != nil {
 			if errors.Is(err, fs.ErrExist) {
 				return cliexit.Fail(cliexit.StatusFailure, codeEvalFailed,
 					fmt.Sprintf("the run %s of the skill already exists", run))
@@ -388,7 +389,7 @@ func writeRuns(c *creator, base, run string, results []*eval.Result, agentTree [
 			return err
 		}
 		for _, f := range files {
-			if err = c.createFile(path.Join(runDir, f.Name), f.Data); err != nil {
+			if err = c.CreateFile(path.Join(runDir, f.Name), f.Data); err != nil {
 				return err
 			}
 		}

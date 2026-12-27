@@ -1,15 +1,15 @@
 //go:build unix
 
-package pack
+package childproc
 
 import (
 	"os/exec"
 	"syscall"
 )
 
-// isolate puts the command in a session of its own, with no controlling terminal, whose process group is killed as one,
+// Isolate puts the command in a session of its own, with no controlling terminal, whose process group is killed as one,
 // and returns what kills it.
-func isolate(cmd *exec.Cmd) (func() error, func()) {
+func Isolate(cmd *exec.Cmd) (func() error, func()) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	kill := func() {
 		if cmd.Process != nil {

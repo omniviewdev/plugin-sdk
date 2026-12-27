@@ -4,12 +4,15 @@ package templates_test
 
 import (
 	"encoding/json"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"testing"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/templates"
 )
 
 const uiTemplate = "../../templates/ui/"
@@ -60,5 +63,46 @@ func TestTheUITemplatePinsTheOmniviewPackagesToOneVersion(t *testing.T) {
 		if got != runtime {
 			t.Errorf("%s is %q and @omniviewdev/runtime is %q", name, got, runtime)
 		}
+	}
+}
+
+// ov holds the files of the template by name: one that is added to the folder is added to templates/embed.go, and what
+// a build in place leaves there is never part of ov.
+func TestOvHoldsTheFilesOfTheUITemplate(t *testing.T) {
+	var onDisk []string
+	err := filepath.WalkDir(uiTemplate, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && (d.Name() == "node_modules" || d.Name() == "dist") {
+			return fs.SkipDir
+		}
+		// The README is of the template: a new plugin gets one of its own.
+		if !d.IsDir() && p != filepath.Join(uiTemplate, "README.md") {
+			name, relErr := filepath.Rel(uiTemplate, p)
+			if relErr != nil {
+				return relErr
+			}
+			onDisk = append(onDisk, "ui/"+filepath.ToSlash(name))
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var held []string
+	err = fs.WalkDir(templates.UI, ".", func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			held = append(held, p)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(onDisk)
+	slices.Sort(held)
+	if !slices.Equal(onDisk, held) {
+		t.Fatalf("templates/ui holds %q and ov holds %q", onDisk, held)
 	}
 }

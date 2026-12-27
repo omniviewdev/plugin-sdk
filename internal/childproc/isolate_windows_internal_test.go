@@ -1,6 +1,6 @@
 //go:build windows
 
-package pack
+package childproc
 
 import (
 	"bufio"
@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const treeRole = "OV_PACK_TEST_TREE"
+const treeRole = "OV_CHILDPROC_TEST_TREE"
 
 // TestProcessTree is not a test: as parent it starts a child that holds its output, and as child it waits.
 func TestProcessTree(t *testing.T) {
@@ -29,7 +29,7 @@ func TestProcessTree(t *testing.T) {
 	}
 }
 
-// What a describe run starts ends with it: the output closes only when no process of the job holds it.
+// What a run starts ends with it: the output closes only when no process of the job holds it.
 func TestAKilledDescribeRunTakesItsChildren(t *testing.T) {
 	read, write, err := os.Pipe()
 	require.NoError(t, err)
@@ -37,7 +37,7 @@ func TestAKilledDescribeRunTakesItsChildren(t *testing.T) {
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestProcessTree$")
 	cmd.Env = append(os.Environ(), treeRole+"=parent")
 	cmd.Stdout = write
-	started, kill := isolate(cmd)
+	started, kill := Isolate(cmd)
 	require.NoError(t, cmd.Start())
 	require.NoError(t, write.Close())
 	require.NoError(t, started())
